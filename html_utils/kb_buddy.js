@@ -11,6 +11,7 @@
 //   the page, not about one passage: a new conversation each time, in a card under the toolbar that can be dragged anywhere; on the landing
 //   page a question about the whole knowledge base, the only tool there besides Conversations, sync and Settings), Send (shown only when there are new marks
 //   or ink: Claude reads nothing until it is tapped), Conversations, the Notebook, sync, Settings. Only Tom Riddle's diary answers by itself.
+// Every Ask box has a mic beside Draw: the browser's speech recognition fills the box as it hears; Send or Enter sends (dictation section).
 // On the page: with a pen chosen, the Apple Pencil and the mouse write (fingers still scroll and work the page). Marks stay, pinned to
 //   the element they were drawn on, so they follow reflow and tabs; a highlight made from a selection is drawn from its words, so it
 //   stays on them at any screen width. Claude's replies are sticky notes by them, in the empty margin beside the passage when there is
@@ -159,6 +160,9 @@ html.kb-noai #kbMarks>.kb-loop,html.kb-noai #kbMarks .kb-links,html.kb-noai #kbN
 #kbAskPop .kb-pr .kb-pen,.kb-selbar .kb-pr .kb-pen{background:var(--soft);color:var(--ink);border:1px solid var(--line);min-width:36px;padding:4px 8px;font-size:15px}
 #kbAskPop .kb-pr [data-ask],.kb-selbar .kb-pr .kb-go{min-width:36px;padding:4px 10px;font-size:16px;font-weight:700}
 .kb-pen.kb-inked{color:var(--acc)!important;border-color:var(--acc)!important;box-shadow:inset 0 0 0 1px var(--acc)}
+button.kb-mic{display:inline-flex;align-items:center;justify-content:center;flex:none;min-width:36px;padding:4px 8px;background:var(--soft)!important;color:var(--ink)!important;border:1px solid var(--line)!important;border-radius:10px;cursor:pointer}button.kb-mic svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+button.kb-mic.kb-on{background:#e03131!important;border-color:#e03131!important;color:#fff!important;animation:kbMic 1.2s ease-in-out infinite}@keyframes kbMic{50%{box-shadow:0 0 0 4px color-mix(in srgb,#e03131 30%,transparent)}}
+html.kb-nomic .kb-mic,html.kb-noai .kb-mic{display:none!important}
 #kbSheetBg{position:fixed;inset:0;z-index:72;background:rgba(0,0,0,.18);touch-action:none}#kbSheetBg[hidden]{display:none}
 #kbInkView{position:fixed;inset:0;z-index:74;background:rgba(0,0,0,.45);overflow:auto;overscroll-behavior:contain;padding:5vh 4vw;box-sizing:border-box;cursor:zoom-out}#kbInkView[hidden]{display:none}
 #kbInkView .kb-ivb{width:max-content;max-width:100%;margin:0 auto;padding:16px;background:var(--card,var(--bg));color:var(--ink);border-radius:14px;box-shadow:0 10px 40px rgba(0,0,0,.3)}#kbInkView svg{display:block;max-width:100%;height:auto}
@@ -568,7 +572,50 @@ html.kb-pen #kbBar,html.kb-pen #kbBar *,html.kb-pen #kbBuddy .kb-h,html.kb-pen #
   // asked for a picture without saying where: its two places, as buttons (askWhere)
   const WHERE_ROW = '<div class="kb-vrow"><button type="button" data-v="note" title="Claude draws a sketch in this conversation; the page is not changed">In this chat</button><button type="button" data-v="page" title="Claude adds an interactive visual to the page, after this passage">On the page</button><button type="button" data-v="" title="No picture: just answer the question">Just answer</button></div>';
   // every Ask box is its question, Draw (the drawing sheet) and Send; a drawing waits in its box until it is sent or cleared
-  const DRAWB = '<button type="button" class="kb-pen" data-draw title="Draw: a big sheet for a diagram or a workflow, sent with your words" aria-label="Draw">&#x270E;</button>';
+  // dictation: a mic button in every Ask box (beside Draw, so DRAWB carries it); see the dictation section below
+  const MICB = '<button type="button" class="kb-mic" data-mic title="Dictate: speak your question, tap again to stop; then Send" aria-label="Dictate"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button>';
+  const DRAWB = MICB + '<button type="button" class="kb-pen" data-draw title="Draw: a big sheet for a diagram or a workflow, sent with your words" aria-label="Draw">&#x270E;</button>';
+  // ---- dictation: the mic in every Ask box uses the browser's own speech recognition (Chrome sends the sound to Google, Safari to Apple
+  // or the device). The words fill the box as they are heard; nothing is sent until Send or Enter, as with typing. Where the browser has
+  // none (or its service is turned off, which this tab then remembers) the mic is hidden, and the system's own dictation stays: the
+  // keyboard's mic key on the iPad, the dictation key or Fn twice on the Mac ----
+  const SpeechRec = () => window.SpeechRecognition || window.webkitSpeechRecognition;
+  const micGone = () => !SpeechRec() || sessionStorage.getItem('kbBuddy.nomic') === '1';
+  document.documentElement.classList.toggle('kb-nomic', micGone());
+  const MIC_FALLBACK = navigator.maxTouchPoints > 1 ? 'the keyboard\'s mic key' : 'your computer\'s dictation (the dictation key, or Fn twice on a Mac)';
+  let mic = null;   // the dictation running: {rec, btn, inp, base, dead}
+  const micBox = b => b && b.closest('.kb-pr, .kb-nf, .kb-shf');
+  function micEnd(drop){ const m = mic; if (!m) return; mic = null; m.dead = !!drop; m.btn.classList.remove('kb-on'); m.btn.setAttribute('aria-pressed', 'false'); m.btn.title = 'Dictate: speak your question, tap again to stop; then Send'; try { drop ? m.rec.abort() : m.rec.stop() } catch(e) {} }
+  function micStart(btn){
+    const box = micBox(btn), inp = box && box.querySelector('input'); if (!inp) return;
+    const was = mic && mic.btn === btn; micEnd(false); if (was) return;   // a second tap stops it, keeping what was heard
+    let rec; try { rec = new (SpeechRec())() } catch(e) { micUnavailable(); return }
+    rec.lang = document.documentElement.lang && document.documentElement.lang.length > 2 ? document.documentElement.lang : navigator.language || 'en-US';
+    rec.interimResults = true; rec.continuous = !!window.chrome;   // Safari's continuous mode is unreliable: there it stops after a pause
+    const m = mic = {rec, btn, inp, base:inp.value.trim() ? inp.value.replace(/\s*$/, ' ') : '', heard:''};
+    rec.onresult = e => { if (m.dead) return; if (!inp.isConnected) { micEnd(true); return }
+      let t = ''; for (let i = 0; i < e.results.length; i++) { const x = e.results[i][0].transcript || ''; t += (t && !/\s$/.test(t) && !/^\s/.test(x) ? ' ' : '') + x }   // results heard one after another, a space between them
+      m.heard = t.trim(); inp.value = m.base + m.heard; inp.scrollLeft = inp.scrollWidth;
+      inp.dispatchEvent(new Event('input', {bubbles:true})) };
+    rec.onerror = e => { if (m.dead) return; const k = e.error;
+      if (k === 'no-speech') toast('Nothing was heard. Tap the mic and speak', 3500);
+      else if (k === 'not-allowed') toast('The microphone is blocked for this site: allow it in the browser\'s settings, or use ' + MIC_FALLBACK, 7000);
+      else if (k === 'service-not-allowed' || k === 'language-not-supported') { micUnavailable(); }
+      else if (k === 'network') toast('Dictation needs the internet here. Or use ' + MIC_FALLBACK, 6000);
+      else if (k !== 'aborted') toast('Dictation stopped (' + k + '). Or use ' + MIC_FALLBACK, 6000) };
+    rec.onend = () => { if (mic === m) micEnd(false) };
+    try { rec.start() } catch(e) { mic = null; micUnavailable(); return }
+    btn.classList.add('kb-on'); btn.setAttribute('aria-pressed', 'true'); btn.title = 'Listening: tap to stop';
+  }
+  function micUnavailable(){ micEnd(true); try { sessionStorage.setItem('kbBuddy.nomic', '1') } catch(e) {} document.documentElement.classList.add('kb-nomic'); toast('Dictation is not available in this browser: use ' + MIC_FALLBACK, 7000) }
+  // the mic's own tap; Send, Enter or anything else in its box while it listens stops it first, and words heard after that are dropped
+  document.addEventListener('pointerdown', e => { if (e.target.closest && e.target.closest('[data-mic]')) e.preventDefault() }, true);   // keeps the text selection and the box open
+  document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-mic]');
+    if (b) { e.preventDefault(); e.stopPropagation(); micStart(b); return }
+    if (mic && micBox(mic.btn) && micBox(mic.btn).contains(e.target) && e.target.closest('button')) micEnd(true) }, true);
+  document.addEventListener('keydown', e => { if (mic && e.target === mic.inp && (e.key === 'Enter' || e.key === 'Escape')) micEnd(e.key === 'Enter') }, true);
+  document.addEventListener('submit', e => { if (mic && micBox(mic.btn) === e.target) micEnd(true) }, true);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) micEnd(false) });
   const kept = new Map();   // drawings waiting in their box: a conversation's id, 'pop' (a selection), 'blk' (a block's menu), 'psel' and 'nbsel' (loops)
   // a drawing's colour is a hex colour or '' (the ink), its width a plain number: what comes from storage or the repo is checked with these
   const inkC = c => c === '' || (typeof c === 'string' && /^#[0-9a-f]{3,8}$/i.test(c)), inkW = w => Number.isFinite(w) && w >= 1 && w <= 12;
@@ -1970,7 +2017,7 @@ Output format, always: in the notebook first <at>the letter of the spot you choo
       + (staleIds.has(x.id) ? '<small>The page was updated here after this was written; the new text shows until you choose.</small><div class="kb-chr"><button type="button" data-c="stcmp" aria-pressed="' + staleCmp.has(x.id) + '">Compare</button><button type="button" class="kb-go" data-c="stmerge">Combine the two</button><button type="button" data-c="stmine">Use Claude\'s rewrite</button><button type="button" data-c="stpage">Keep the new text</button></div>'
         : x.kind === 'rewrite' ? '<div class="kb-chr"><button type="button" data-c="toggle">' + (x.show === 'orig' ? 'Show Claude\'s version' : 'Show the original') + '</button><button type="button" data-c="diff" aria-pressed="' + (df === 'orig') + '">What changed</button>' + (x.cur > 0 ? '<button type="button" data-c="diffprev" aria-pressed="' + (df === 'prev') + '">Since the version before</button>' : '') + '</div>'
         : x.kind === 'insert' || x.kind === 'visual' ? '<div class="kb-chr"><button type="button" data-c="toggle">' + (x.show === 'orig' ? 'Show it' : 'Hide it for now') + '</button>' + (x.kind === 'visual' && x.show !== 'orig' ? '<button type="button" data-c="pick" title="Tap the part of the visual you want changed">Point at a part</button>' : '') + '</div>' + (picks.has(x.id) ? '<small>Pointing at: ' + esc(picks.get(x.id).text || picks.get(x.id).tag || 'a spot') + ' (' + picks.get(x.id).x + '%, ' + picks.get(x.id).y + '%)</small>' : '') : '')
-      + (R ? '<div class="kb-chips">' + R.map((r, k) => '<button type="button" data-rf="' + k + '" title="' + esc(r[1]) + '">' + esc(r[0]) + '</button>').join('') + '</div><div class="kb-pr"><input type="text" placeholder="Or say how to change it…" enterkeyhint="send" aria-label="How to change it"><button type="button" class="kb-go" data-c="go">Go</button></div>' : '')
+      + (R ? '<div class="kb-chips">' + R.map((r, k) => '<button type="button" data-rf="' + k + '" title="' + esc(r[1]) + '">' + esc(r[0]) + '</button>').join('') + '</div><div class="kb-pr"><input type="text" placeholder="Or say how to change it…" enterkeyhint="send" aria-label="How to change it">' + MICB + '<button type="button" class="kb-go" data-c="go">Go</button></div>' : '')
       + '<div class="kb-chr">' + (x.st !== 'kept' ? '<button type="button" class="kb-go" data-c="keep" title="Mark it as reviewed and worth keeping: kept changes are the ones to fold into the page itself later">Keep</button>' : '<button type="button" data-c="unkeep" title="Mark it as not reviewed again">Kept \u2713 \u00B7 undo</button>') + '<button type="button" data-c="discard">' + (x.kind === 'hide' ? 'Show it again' : x.kind === 'move' ? 'Put it back' : 'Remove') + '</button>' + (grp > 1 ? '<button type="button" data-c="group">Undo the whole request (' + grp + ')</button>' : '') + '</div>'
       + (ask ? '<small>You asked: ' + esc(String(ask).slice(0, 160)) + '</small>' : '') + (x.st !== 'kept' && x.by !== 'you' ? '<small>Changes stay until you remove them. Keep marks one as reviewed and worth folding into the page.</small>' : '');
     chg.hidden = false; posPop(chg, chgNear);
@@ -3355,7 +3402,7 @@ Output format, always: in the notebook first <at>the letter of the spot you choo
     + '<button type="button" data-sk="clear" title="Clear the drawing" aria-label="Clear the drawing">Clear</button><span class="kb-sp"></span>'
     + '<button type="button" data-sk="done" title="Done: the drawing waits in your question box (Esc)">Done</button></div>'
     + '<div class="kb-shs"><svg class="kb-shc" xmlns="http://www.w3.org/2000/svg" aria-label="Your drawing"></svg><span class="kb-shint"></span></div>'
-    + '<form class="kb-shf"><input type="text" enterkeyhint="send" aria-label="Your question"><button type="submit" title="Send the drawing with your question" aria-label="Send">&#x2191;</button></form>'
+    + '<form class="kb-shf"><input type="text" enterkeyhint="send" aria-label="Your question">' + MICB + '<button type="submit" title="Send the drawing with your question" aria-label="Send">&#x2191;</button></form>'
     + '<div class="kb-shrz" title="Drag to resize" aria-hidden="true"></div>');
   const sheetBg = el('div', {id:'kbSheetBg', hidden:''}); document.body.append(sheetBg, sheet);
   sheetBg.addEventListener('pointerdown', ev => { ev.preventDefault(); ev.stopPropagation() }); sheetBg.addEventListener('click', ev => { ev.preventDefault(); ev.stopPropagation(); closeSheet(false) }); sheetBg.addEventListener('wheel', ev => ev.preventDefault(), {passive:false});
@@ -3490,7 +3537,7 @@ Output format, always: in the notebook first <at>the letter of the spot you choo
   }
   let noteZ = 1;
   function noteNode(n){
-    const e = el('div', {class:'kb-note' + (n.fold || n.resolved ? ' kb-folded' : '') + (n.resolved ? ' kb-resolved' : ''), role:'note', 'aria-label':'Conversation with Claude'}, '<div class="kb-nh"><b>Claude</b><span class="kb-sp"></span><button type="button" data-n="ovw" class="kb-maxonly" title="Back to every conversation ' + (HOME ? 'about the knowledge base' : 'on this page') + '">&#x2039; Conversations</button><button type="button" data-n="goto" class="kb-maxonly" title="Close this and go to the place on the page">Show on page</button><button type="button" data-n="del" class="kb-maxonly" title="Delete this conversation (Undo brings it back)">Delete</button><button type="button" data-n="max" title="Full screen: the whole conversation, big" aria-label="Full screen">&#x2922;</button><button type="button" data-n="resolve" title="Resolve: done with this; it shrinks to a tick on the page" aria-label="Resolve">&#x2713;</button><button type="button" data-n="close" title="Close: it stays on the page as its numbered dot, and in Conversations" aria-label="Close">&#x2715;</button></div><div class="kb-nb"></div><form class="kb-nf"><input type="text" placeholder="Ask a follow-up…" enterkeyhint="send" aria-label="Ask a follow-up"><button type="button" class="kb-pen" data-n="draw" title="Draw in this conversation" aria-label="Draw in this conversation">&#x270E;</button><button type="submit" aria-label="Send the question" title="Send the question">&#x2191;</button></form><button type="button" class="kb-dot" data-n="open" title="Open this conversation" aria-label="Open this conversation">C</button>');
+    const e = el('div', {class:'kb-note' + (n.fold || n.resolved ? ' kb-folded' : '') + (n.resolved ? ' kb-resolved' : ''), role:'note', 'aria-label':'Conversation with Claude'}, '<div class="kb-nh"><b>Claude</b><span class="kb-sp"></span><button type="button" data-n="ovw" class="kb-maxonly" title="Back to every conversation ' + (HOME ? 'about the knowledge base' : 'on this page') + '">&#x2039; Conversations</button><button type="button" data-n="goto" class="kb-maxonly" title="Close this and go to the place on the page">Show on page</button><button type="button" data-n="del" class="kb-maxonly" title="Delete this conversation (Undo brings it back)">Delete</button><button type="button" data-n="max" title="Full screen: the whole conversation, big" aria-label="Full screen">&#x2922;</button><button type="button" data-n="resolve" title="Resolve: done with this; it shrinks to a tick on the page" aria-label="Resolve">&#x2713;</button><button type="button" data-n="close" title="Close: it stays on the page as its numbered dot, and in Conversations" aria-label="Close">&#x2715;</button></div><div class="kb-nb"></div><form class="kb-nf"><input type="text" placeholder="Ask a follow-up…" enterkeyhint="send" aria-label="Ask a follow-up">' + MICB + '<button type="button" class="kb-pen" data-n="draw" title="Draw in this conversation" aria-label="Draw in this conversation">&#x270E;</button><button type="submit" aria-label="Send the question" title="Send the question">&#x2191;</button></form><button type="button" class="kb-dot" data-n="open" title="Open this conversation" aria-label="Open this conversation">C</button>');
     e.style.width = Math.min(n.w || 340, innerWidth - 16) + 'px'; const body = e.querySelector('.kb-nb'); if (n.bh) Object.assign(body.style, {height:Math.min(n.bh, Math.round(innerHeight * 0.75)) + 'px', maxHeight:'none'});   // a size made on a bigger screen fits this one
     // the corner handle: drag to make the note wider or taller (mouse, finger or Pencil); its size is kept
     const rz = el('div', {class:'kb-rz', title:'Drag to resize', 'aria-hidden':'true'}); e.appendChild(rz);

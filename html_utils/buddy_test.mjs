@@ -25,6 +25,8 @@
 //                   asks about the page (no passage) and its answer streams into the card, which stays put while the page scrolls; a
 //                   follow-up sends the earlier turn; Ask again starts another; a drawing can be a first question; an empty answer
 //                   leaves Ask working; Conversations lists them; after a reload no card is open and one opens in full from Conversations
+//   dictating    19 the mic beside Draw in the selection's Ask box and in an Ask card (a fake recognizer): the words fill the box after what
+//                   was typed, nothing goes to Claude until Enter, which stops it; a turned-off service or none at all hides every mic
 //   landing page 16 on the built site: the landing page's toolbar has Ask and nothing to draw with; Ask there is about the whole
 //                   knowledge base (Claude is told to search it and link its pages, with the tools to do so); Conversations lists it
 //                17 Continue reading goes back to the same tab and the same place on the page
@@ -905,6 +907,51 @@ async function newerStore({ context }) {
   });
 }
 
+// a fake of the browser's speech recognition: each one made is kept in window.__recs; say() hands it what was heard so far, as the browser does
+const FAKE_SPEECH = () => {
+  window.__recs = [];
+  class FakeRec { constructor() { this.heard = []; this.live = false; window.__recs.push(this) }
+    start() { this.live = true } stop() { this.end() } abort() { this.aborted = true; this.end() }
+    end() { if (!this.live) return; this.live = false; setTimeout(() => this.onend && this.onend(), 0) }
+    say(t) { this.heard.push(t); const r = this.heard.map(x => Object.assign([{ transcript: x }], { isFinal: true })); this.onresult && this.onresult({ results: r }) }
+    fail(k) { this.onerror && this.onerror({ error: k }); this.end() } }
+  window.SpeechRecognition = window.webkitSpeechRecognition = FakeRec;
+};
+async function dictating({ context, claude }) {
+  await context.addInitScript(FAKE_SPEECH);
+  const page = await openPage(context), card = '.kb-note.kb-gen.kb-active', box = card + ' .kb-nf input', mic = card + ' [data-mic]';
+  const rec = (fn, arg) => page.evaluate(([fn, arg]) => { const r = window.__recs.at(-1); return r[fn](arg) }, [fn, arg]);
+  const listening = sel => page.$eval(sel, b => b.classList.contains('kb-on'));
+  await check('19 the selection\'s Ask box has the mic beside Draw; a tap listens, keeps the box open, and the words fill the question', async () => {
+    await ready(page); await select(page, (await paragraphs(page, 2))[1]); await page.waitForSelector('#kbAskPop:not([hidden])');
+    same(await page.$$eval('#kbAskPop .kb-pr > *', es => es.filter(e => e.getClientRects().length).map(e => e.dataset.mic != null ? 'mic' : e.dataset.draw != null ? 'draw' : e.tagName.toLowerCase())).then(a => a.slice(0, 3)), ['input', 'mic', 'draw'], 'the box\'s first three parts');
+    await page.click('#kbAskPop [data-mic]'); assert(await listening('#kbAskPop [data-mic]'), 'the mic does not show it is listening');
+    assert(await page.$eval('#kbAskPop', p => !p.hidden), 'the box closed'); await rec('say', 'why does the slope');
+    same(await page.inputValue('#kbAskPop input'), 'why does the slope', 'the question');
+    await page.click('#kbAskPop [data-mic]'); await shows(page, 'a second tap did not stop it', () => !document.querySelector('#kbAskPop [data-mic]').classList.contains('kb-on'));
+    same(await page.inputValue('#kbAskPop input'), 'why does the slope', 'the question after stopping');
+    await page.press('#kbAskPop input', 'Escape');
+  });
+  await check('19 in an Ask card: words heard are added after what was typed; Claude is asked nothing until Enter', async () => {
+    await page.click('#kbBar [data-b=claude]'); await page.waitForSelector(mic); await page.fill(box, 'Tell me'); const n0 = claude.requests.length;
+    await page.click(mic); await rec('say', 'what this page'); await rec('say', 'is about');
+    same(await page.inputValue(box), 'Tell me what this page is about', 'the question'); same(claude.requests.length, n0, 'the requests to Claude while dictating');
+    const A = 'About activation functions.'; claude.say(A); await page.press(box, 'Enter');
+    await reads(page, card + ' .kb-na', A); assert(!await listening(mic), 'still listening after Enter');
+    assert(texts(claude.requests.at(-1).body.messages.at(-1)).includes('Tell me what this page is about'), 'the dictated question was not sent');
+    assert(await page.evaluate(() => window.__recs.at(-1).aborted), 'Enter did not drop what came after');
+  });
+  await check('19 a turned-off speech service hides every mic and says to use the system\'s dictation', async () => {
+    await page.click(mic); await rec('fail', 'service-not-allowed');
+    await notice(page, 'Dictation is not available'); await shows(page, 'a mic still shows', () => [...document.querySelectorAll('[data-mic]')].every(b => !b.getClientRects().length));
+  });
+  await check('19 a browser without speech recognition shows no mic', async () => {
+    const p2 = await context.newPage(); await p2.addInitScript(() => { window.SpeechRecognition = window.webkitSpeechRecognition = undefined }); await p2.goto(PAGE_URL); await ready(p2);
+    await p2.click('#kbBar [data-b=claude]'); await p2.waitForSelector(card + ' .kb-nf input');
+    same(await p2.$$eval('[data-mic]', bs => bs.filter(b => b.getClientRects().length).length), 0, 'the mics shown'); await p2.close();
+  });
+}
+
 // ---------------- run
 const WITH_KEY = { 'kbAsk.key': KEY };
 let bad = 0;
@@ -916,6 +963,7 @@ for (const engine of only ? [only] : Object.keys(ENGINES)) {
   await visit(browser, 'first visit', {}, firstVisit);
   await visit(browser, 'reading', WITH_KEY, reading);
   await visit(browser, 'asking', WITH_KEY, asking);
+  await visit(browser, 'dictating', WITH_KEY, dictating);
   await visit(browser, 'landing page', WITH_KEY, landing, SITE);
   await visit(browser, 'touch', WITH_KEY, touching, ORIGIN, { hasTouch: true, viewport: { width: 820, height: 1180 } });
   await visit(browser, 'syncing', { ...WITH_KEY, 'kbBuddy.ghToken': TOKEN }, syncing);
