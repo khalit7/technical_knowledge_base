@@ -1,0 +1,14 @@
+# Visual ideas: Mixture-of-Loops Transformer (P-mixture_of_loops_transformer)
+
+| id | Visual | Kind | Decision | Why |
+|---|---|---|---|---|
+| P-mixture_of_loops_transformer.1 | Fig. 1: what one query reads, four steps (Loop model, MoLT-R, MoLT-KV, U-MoLT), redrawn from the paper's Fig. 3 | 2D stepper, RD.anim, step list sx-vis | built (hero) | The whole design is "which KV does a query see"; a before/after on the same grid of tokens and layers. Flat: layers and tokens are two axes, depth adds nothing. |
+| P-mixture_of_loops_transformer.2 | Fig. 2: tiny U-MoLT run in the browser, distance from a 20-loop unroll per loop and token; loop-residual twin; scale and seed | widget (no autoplay), live model | built (live ingredient) | Shows Proposition 1 as a staircase of bit-identical cells and that residual loops never settle; checked against numpy (check_forward.mjs). Found the staircase is t+1, one loop earlier than the paper's bound. |
+| P-mixture_of_loops_transformer.3 | Fig. 3: prefill plus 64 decode steps, Table 7, with block passes per step | static bar chart, prompt-length toggle | built | Latency follows block passes (24, 18, 12); every number from Table 7. |
+| P-mixture_of_loops_transformer.4 | Fig. 4: all 32 ablations as a dot plot, decodable filled | static | built | Shows that the best row (29) cannot decode in one pass and how small neighbouring gaps are. |
+| P-mixture_of_loops_transformer.5 | Fig. 5: tokens to match per domain against the FLOP-equal line; accuracy gain per task (COPA) | static, two views | built | Corrects the "1.7x efficiency" reading (it is tokens; compute is 1.17x) and shows COPA's share. |
+| P-mixture_of_loops_transformer.6 | 3D stage of two loops stacked with flows of KV | 3D | rejected | A flat grid of tokens by layers carries the same; 3D would be for looks (2026-11-19 rule). |
+| P-mixture_of_loops_transformer.7 | A separate "one softmax" figure for MoLA (memory keys plus depth keys in one row) | static | rejected | Fig. 1 already shows exactly these keys per variant; the equation box carries the rest. |
+| P-mixture_of_loops_transformer.8 | Train a toy U-MoLT against a 2-loop residual model on a synthetic task | live toy | rejected | The quality claims are about 400B-token pretraining at 113M to 3B; a toy could only show that an extra loop helps on a task built for it. The exact, scale-free claim (single-pass equivalence) is what the toy tests instead. |
+| P-mixture_of_loops_transformer.9 | KV-cache calculator for loops | slider | rejected | KV sizing is owned by Long context (#t-kv); the page states the 1x/1.5x/2x counts in a sentence. |
+| P-mixture_of_loops_transformer.10 | Redraw of the paper's Fig. 6/7 training curves | chart | rejected | Only images in the PDF; Table 10 holds the match points, which Fig. 5 shows. |

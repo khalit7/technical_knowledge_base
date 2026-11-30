@@ -1,0 +1,27 @@
+
+<section id="s-use"><h2>What it takes to use this</h2>
+[[S5|§5]]
+<p><b>Pick U-MoLT for a pure-attention model you will pretrain, decode it with MoL-Hybrid-2, and budget twice the training compute.</b> That is the authors' own default (Table 9, {{§5|ax:S5}}): MoLT-R when quality under fixed loops is all that matters, MoLT-KV for a plain stack or a generation-heavy workload, U-MoLT otherwise. The code released so far covers U-MoLT only, at small scale.</p>
+<details class="mist"><summary>The details: code, hardware, what worked</summary><div class="b">
+<ul>
+<li><b>Code</b> ({{hustvl/MoLT|https://github.com/hustvl/MoLT}}, commit 1313b83, read 30 November 2026): a 487-line PyTorch U-MoLT with fixed-loop unrolling and token-by-token recurrent inference, the S config of Table 2's method (26) (6+6 layers, width 768, 12 query and 3 KV heads, sparse loop KV at encoder layers 0, 2, 4, Muon at learning rate 0.001, 5,722 updates of 512 × 1,024 tokens, seed 11), and a fused MoLA Triton kernel with tests. Not released: MoLT-R, MoLT-KV, MoL-Hybrid decoding, the 700M to 3B recipes, the Qwen adaptation, any checkpoint. No licence file. Code and paper agree on what we read; the code's defaults (detached feedback gradients, loop weights 1:2) differ from the Table 2 config, which sets open gradients and 1:1, as the paper says.</li>
+<li><b>Hardware</b>: the 700M run took 219.2 hours on 64 H20 GPUs (14,026 GPU-hours) against 110.1 for the baseline, peak memory 58.4 GiB against 43.6 ({{Table 11|ax:T11}}).</li>
+<li><b>Sizes</b>: from scratch at 113M, 700M, 1.5B dense and 3B MoE; continued pretraining at 0.8B on a hybrid GDN backbone, where exact decoder skipping is lost. Nothing above 3B.</li>
+<li><b>When it pays</b>: decode-heavy serving where an unlooped model's latency and cache are the budget, and training compute is not. MoL decoding needs a parallel prefill (MoL-Hybrid) for any real prompt. Cross-loop depth reads (the best ablation) give up single-pass decoding.</li>
+</ul>
+</div></details>
+</section>
+
+<details class="mist"><summary>Since the paper (checked 30 November 2026)</summary><div class="b">
+<p>arXiv shows v1 only (25 November), with no HTML rendering; the e-print LaTeX is public, and the tables on this page are transcribed from it. The GitHub repository's latest commit is dated 26 November 2026 and its to-do list still names MoLT-R, MoLT-KV, MoL-Hybrid decoding and the large-scale recipes as to do. No checkpoints, no independent reproduction found.</p>
+</div></details>
+
+<section id="s-why"><h2>Where it sits (beyond the paper)</h2>
+<p><b>Looped transformers moved from research to production the same week, and the open question became the cache.</b> Z.ai's GLM-5.4 (documentation read 30 November 2026, maker) loops 28 middle layers of the about-750B GLM-5 base twice, adapted by continued training rather than from scratch, and avoids a second full cache the way MoLT's related work does: the second loop reuses the first loop's sparse KV selections and keeps only its own sliding window, "so an extra loop only costs one sliding window of KV cache" ({{GLM-5.4 overview|https://docs.z.ai/guides/llm/glm-5.4}}). That is a shared-cache design in the family of LPT ({{arXiv 2610.02383|https://arxiv.org/abs/2610.02383}}), still two passes per token; MoLT-KV is the published design that removes the second pass. LoopRes ({{arXiv 2611.31094|https://arxiv.org/abs/2611.31094}}, 23 November) answers the paper's question the other way, letting looped layers of pretrained models attend to earlier loops' outputs, and Tencent's Loop-PP ({{arXiv 2611.30581|https://arxiv.org/abs/2611.30581}}) builds the pipeline schedule that looped stacks need in training. Thinking Machines' Inkling 2 Mini (20 November, 26.4B total, 3.4B active) runs its two middle blocks, layers 7 to 18 of 24, three times per token with shared weights (<a href="https://thinkingmachines.ai/news/inkling-2-mini/" target="_blank" rel="noopener noreferrer">Thinking Machines</a>, maker).</p>
+<p>For the knowledge base, MoLT changes two standing statements. "Looping saves weights, not compute or cache" ({{Test-time compute and reasoning|n:4035c17b0d0d813f9fb2d62cff1f09ef}}, section 9; {{Long context|n:3fd5c17b0d0d81059ee1ce20c0326dc5}}) holds for residual feedback; with loop KV, decoding compute and cache drop to the unlooped model's, while training compute stays doubled. And the {{looped transformers article|n:4255c17b0d0d8184806ec432efac7550}}'s "recurrent cache" case is now a trained, published architecture.</p>
+</section>
+
+<section id="s-conn"><h2>Connections</h2>
+<p>Lineage: Universal Transformer and Huginn's residual loops ({{Test-time compute and reasoning|n:4035c17b0d0d813f9fb2d62cff1f09ef}}, section 9); the authors' MoDA for the joint softmax; LCKV for the strict-prefix triangular argument; YOCO for the encoder-decoder split. In this knowledge base: the {{Topic: llm-architecture|n:3fd5c17b0d0d8172b490dc9f9ac281df}} map, {{Attention variants|n:3fd5c17b0d0d8120859ecc2d0236e846}} (GQA, sparse and sliding-window attention), {{Mixture of experts|n:3fd5c17b0d0d81fda06bf955af7c2b58}} (the 3B MoE), {{Beyond attention|n:3fd5c17b0d0d8142bc9ecac1fc366966}} (Gated DeltaNet in Qwen3.5), {{Batching, KV cache and scheduling|n:3c65c17b0d0d819db53bd2c48909e5b2}} (why batch-1 decoding is pass-bound), and the {{OLMo 2 paper|n:3c65c17b0d0d81fb9857fb956165ae1c}} for the baseline recipe's lineage. Every source is in {{Further reading|tab:t-more}}.</p>
+</section>
+</section>

@@ -1,0 +1,35 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="s-scale"><h2>At scale: 700M, 1.5B and 3B MoE, 400B tokens</h2>
+[[S4.3|§4.3]]
+<p><b>Against OLMo3-style models the authors trained in the same pipeline, U-MoLT improves every scale they ran.</b> The baselines are not Ai2's released OLMo 3 checkpoints but OLMo3-architecture models of 700M, 1.5B and 3B MoE (660M active) parameters, trained for 400B tokens of <code>OLMo-mix-0625-official</code> with 4,096-token contexts; the looped models use two loops and are evaluated with two fixed loops, not with MoL decoding ({{§4.1|ax:S4.1}}, {{§4.3|ax:S4.3}}). Mean accuracy over 10 tasks rises 2.5, 1.4 and 2.1 points (MoLT-R at 700M: 2.6), and perplexity falls in all 10 domains at every scale, from 13.99 to 13.24 on the MoE ({{Tables 4|ax:T4}} {{and 5|ax:T5}}).</p>
+<p><b>The 1.7× is tokens, not compute (Fig. 5, first view).</b> In a separate paired 700M run, U-MoLT reaches OLMo3's final 11-domain mean CE after 232.8B tokens, 400/232.8 = 1.7× ({{Table 10|ax:T10}}). But each U-MoLT token costs 2.01× the training FLOPs (76 block executions against 38), 1.99× the GPU-hours (14,026 against 7,049 on 64 H20s) and 1.34× the peak memory ({{Table 11|ax:T11}}). So matching the baseline's loss took about 232.8 × 2.01 / 400 = 1.17× its compute (derived). The authors say so in their own way: U-MoLT spends the baseline's whole FLOP budget by 198.9B tokens, and a fair equal-compute comparison needs a run decayed at that budget ({{§A.1|ax:A.1}}). Only ICE, at 187.9B, matches before that line. That point is mid-schedule, before the learning rate decayed, which flatters the baseline; the honest summary is that the equal-compute comparison was not run.</p>
+<p><b>The accuracy gains are broad except where one small task carries them (second view).</b> At 700M, COPA alone (its scores move in whole points, consistent with a 100-question set) moves from 69.0 to 81.0, 12.0 of the 25.4 summed points: 47% of U-MoLT's mean gain; the other nine tasks average 1.49 points. At 3B MoE the gain survives without COPA (2.00 over the other nine) and every task improves; at 1.5B nine tasks improve and ARC-E ties (derived from {{Table 4|ax:T4}}).</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card ml-fig" id="mlSc">
+<h4 id="mlScH">Fig. 5 · Fewer tokens to the baseline's loss, more compute per token</h4>
+<div class="ml-ctlrow"><div class="seg" id="mlScM" role="group" aria-label="View"><button data-m="tok" class="on" aria-pressed="true">Tokens to match (700M)</button><button data-m="acc" aria-pressed="false">Accuracy gain by task</button></div></div>
+<div class="an-svg" id="mlScSvg"></div>
+<p class="ml-sum small mute" id="mlScSum"></p>
+</div></div></div></div>
+
+<section id="s-qwen"><h2>Retrofitting a pretrained model: Qwen3.5-0.8B</h2>
+[[S4.5|§4.5]]
+<p><b>Looping an existing hybrid model helps a little, everywhere.</b> From Qwen3.5-0.8B-Base (24 layers: 18 Gated DeltaNet and 6 full attention), the authors continue pretraining three variants on the same 100B tokens: the unchanged model (Qwen3.5-CT) and two U-MoLT conversions that split it 12+12 and loop the encoder twice, with the encoder's 3 attention layers as MoLA feedback layers and its GDN states reset every loop ({{§4.5|ax:S4.5}}). Mean CE over 11 domains: 2.496, 2.480 (CT1) and 2.483 (CT2); both lower in every domain, for 3.15M added parameters (0.42% of 752.39M). CT1 reaches the baseline's final CE after 66.3B to 78.3B tokens, 1.4× on average ({{Table 8|ax:T8}}, {{Fig. 5|ax:F5}}). Two caveats from the text: the encoder runs twice, so per-token training compute rises, and the better variant (CT1) lets its decoder GDN layers keep their own recurrent state, so it is not strictly cross-only and loses U-MoLT's exact decoder skipping. The CE gain (0.016) is a third of the 700M from-scratch gain (0.045, {{Table 10|ax:T10}}).</p>
+</section>
+
+<section id="s-trust"><h2>How much of this to believe</h2>
+[[S5|§5]]
+<p><b>What holds up.</b> The mechanism is exact and checkable: the stabilisation argument is a few lines of induction, the released code implements the token-by-token recurrence, and our independent toy reproduces Proposition 1 bit for bit. The numbers are internally consistent: all {{104 printed values we recomputed|tab:t-tables}} agree (Table 4 and 5 means, every speedup and ΔPPL of Table 10, every latency sum and percentage in §4.4, all of §4.2's deltas). The latency table makes physical sense: decode time tracks block passes per token (24, 18, 12). Comparisons are like for like in data, tokenizer, context and pipeline, and the gains appear at all three scales and in every domain. Several weaknesses below are the authors' own, which counts in their favour: they say an equal-compute run is missing, that scaling stopped at 3B for lack of compute, and that MoL-Hybrid is not exactly equivalent.</p>
+<p><b>The weaknesses, concretely.</b></p>
+<ul>
+<li><b>Compute is not matched.</b> Every looped model trains with about twice the baseline's FLOPs; no baseline gets the same compute (a deeper or longer-trained OLMo3). The 1.7× token efficiency is about 1.17× compute to reach the baseline's loss (derived from {{Tables 10 and 11|ax:T11}}). The quality gains are what two loops buy, not a saving.</li>
+<li><b>Single runs.</b> One seed for all 32 ablations, one run per model at scale, no error bars; gaps of 0.002 to 0.006 CE between neighbouring ablations have no measured noise to be compared with ({{§4.2|ax:S4.2}}).</li>
+<li><b>Small benchmarks carry part of the accuracy story.</b> At 700M, 47% of U-MoLT's mean gain is COPA's 12 points, on a task scored in whole points; perplexity, which improves in every domain, is the sturdier evidence ({{Table 4|ax:T4}}).</li>
+<li><b>The fast decoding is shown only at 113M</b>, on checkpoints trained differently (detached gradients) from the ablations, on 8 windows; the 700M to 3B quality numbers all use two fixed loops ({{§4.4|ax:S4.4}}). Whether MoL decoding stays within 0.001 CE at scale, and over thousands of generated tokens, is untested.</li>
+<li><b>"Beyond the training loop horizon" is a statement about the computation, not a measured gain</b>: decoding computes an unroll of depth <i>T</i> + 1, but the measured quality equals two loops, no more ({{§B.2|ax:B.2}}).</li>
+<li><b>Latency is batch-1 on a 113M model</b>, where decoding is bound by passes over small weights; at serving batch sizes and model sizes the ratio of block passes still holds, absolute times will not ({{Table 7|ax:T7}}).</li>
+<li><b>The best ablation is not the deployable one</b>: method (29) at 3.273 needs fixed loops; the decodable designs reach 3.279 ({{Table 2|ax:T2}}).</li>
+</ul>
+<p><b>Verdict.</b> Believe that loop KV makes looped models decode at the cost of an unlooped one with no measurable quality loss at 113M, and that two-loop U-MoLT beats an equal-parameter, half-compute OLMo3 baseline at 700M to 3B. Do not read it as a compute saving; whether a looped U-MoLT beats an unlooped model given the same FLOPs is the open question.</p>
+</section>

@@ -1,0 +1,57 @@
+<section class="tab" id="t-read" role="tabpanel">
+<style>.mq{color:var(--c2);font-weight:600}.mm{color:var(--c1);font-weight:600}.md{color:var(--c6);font-weight:600}.mr{color:var(--c4);font-weight:600}
+.ml-terms{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr);gap:3px 12px;font-size:14.5px;margin:6px 0 14px}.ml-terms dt{font-weight:600}.ml-terms dd{margin:0}
+@media (max-width:520px){.ml-terms{grid-template-columns:minmax(0,1fr)}.ml-terms dd{margin-bottom:6px}}
+.ml-fig .an-svg{min-height:120px}.ml-fig h4{margin:0 0 4px;font-size:15px}.ml-sum{font-size:14px;margin:6px 0 0}
+.ml-eq{font-size:15px;margin:4px 0 10px;padding:8px 10px;background:var(--soft);border-radius:8px;overflow-x:auto;line-height:1.9}
+.ml-ctlrow{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:4px 0}
+table.ml-t td,table.ml-t th{padding:3px 8px}table.ml-t td.num,table.ml-t th.num{text-align:right;font-variant-numeric:tabular-nums}
+.ml-hm{display:grid;gap:2px;font-size:12px;font-variant-numeric:tabular-nums}.ml-hm div{padding:5px 0;text-align:center;border-radius:3px;min-width:0;overflow:hidden}
+.ml-hm .h{color:var(--mute);background:none}.ml-hm .z{outline:1.5px solid var(--c3);color:var(--ink)}</style>
+@@CARD@@
+<nav class="nav" id="rd-nav"><a href="#s-core">Core idea</a><a href="#s-prob">What passes</a><a href="#s-mola">MoLA</a><a href="#s-stab">One pass</a><a href="#s-umolt">U-MoLT</a><a href="#s-abl">Ablations</a><a href="#s-scale">At scale</a><a href="#s-qwen">Qwen</a><a href="#s-trust">Believe?</a><a href="#s-use">Use it</a><a href="#s-why">Where it sits</a></nav>
+
+<div class="s3sp"><div class="s3R"><div class="card ml-fig s3stick" id="mlVis">
+<h4>Fig. 1 · What one query can read, four ways to loop</h4>
+<div class="an-svg" id="mlVisSvg"></div>
+<p class="an-cap small" id="mlVisCap"></p>
+<div class="an-ctl" id="mlVisCtl"></div>
+<p class="small mute" style="margin:4px 0 0">Redrawn from the paper's {{Fig. 3|ax:F3}}: columns are tokens, rows are layers of two loops of a 3-layer stack. The <span class="mq">query</span> sits at layer 1 of loop <i>r</i>, token <i>t</i> = 3. Filled cells are the keys and values it reads: <span class="mm">sequence or memory KV</span> along tokens, <span class="md">depth KV</span> at its own token.</p>
+</div></div><div class="s3L">
+<section id="s-core"><h2>The idea in one sentence</h2>
+[[abs|abstract]]
+<p class="lead">A looped transformer runs the same layers several times per token; MoLT changes <b>what the next loop receives</b>: instead of only the previous loop's residual stream, each layer reads the previous loop's outputs as <span class="mm">keys and values (KV)</span>, and in the variant that matters most, MoLT-KV, it reads them only at earlier tokens, so a token never waits for its own previous loop and decoding needs <b>one pass through the stack per token</b> instead of one per loop ({{abstract and §1|ax:S1}}).</p>
+<p>Fig. 1 is the whole design in four steps. Each step is one way to connect loop <i>r</i>−1 to loop <i>r</i>, shown by which cells one query can read:</p>
+<ol class="sx" id="sx-vis">
+<li><b>Loop model (the baseline).</b> The query reads layer 1's keys at tokens 0 to 3 of its own loop, as in any decoder. The previous loop reaches it only through the residual stream: loop <i>r</i> starts from loop <i>r</i>−1's output at the same token (purple arrow). 4 KV entries; each token must finish loop <i>r</i>−1 before loop <i>r</i> starts.</li>
+<li><b>MoLT-R: add depth reads.</b> Same residual feedback, plus the keys of earlier layers at the same token: layer 0 of this loop and all three layers of the previous loop. 8 entries, no new parameters. Better quality, same sequential loops.</li>
+<li><b>MoLT-KV: restart and read memory.</b> Loop <i>r</i> starts again from the token embedding, not from the previous loop. Sequence context comes from <span class="mm">memory KV</span>, projected from the previous loop's normalised output <i>z</i><sup><i>r</i>−1</sup>, at tokens 0 to 2 only; token 3's own previous-loop output is excluded (the cross). <span class="md">Depth KV</span>: layers 0 and 1 of this loop at token 3, its own included. 5 entries. Nothing at token 3 depends on token 3's earlier loop.</li>
+<li><b>U-MoLT: split building from reading.</b> The looped stack becomes an encoder that only builds memory; a separate, unlooped decoder (top rows) predicts the next token, reading the encoder output <i>z</i><sup><i>r</i></sup> at tokens 0 to 3 as KV. The decoder never feeds back, so it can be skipped at every position and loop whose prediction nobody asked for.</li>
+</ol>
+<p><b>You need</b>: what a transformer block, a KV cache and grouped-query attention are ({{The transformer from zero|n:3fd5c17b0d0d8174980ddde4a20c7b3c}}, section 9; {{Attention variants|n:3fd5c17b0d0d8120859ecc2d0236e846}}); looped transformers and recurrent depth as test-time compute inside the network ({{Test-time compute and reasoning|n:4035c17b0d0d813f9fb2d62cff1f09ef}}, section 9). The KV cache's size per token is owned by {{Long context|n:3fd5c17b0d0d81059ee1ce20c0326dc5}}; QK-norm by {{Normalisation, residuals and stability|n:3fd5c17b0d0d8163b50dc5e9d9240e89}}.</p>
+<p><b>New terms</b></p>
+<dl class="ml-terms">
+<dt>Loop, feedback loop</dt><dd>one pass through the shared stack; loops after the first are feedback loops ({{§3|ax:S3}}).</dd>
+<dt>Loop residual, loop KV</dt><dd>the two ways a loop hands over: its output as the next loop's starting state (residual), or as KV the next loop attends to at earlier tokens while restarting from embeddings (loop KV).</dd>
+<dt><span class="mm">Memory KV</span></dt><dd>keys and values projected, per layer and with their own weights, from the previous loop's normalised output <i>z</i><sup><i>r</i>−1</sup>, read only at tokens <i>j</i> &lt; <i>t</i>.</dd>
+<dt><span class="md">Local and depth KV</span></dt><dd>the ordinary KV a layer projects from its own input; read at the query's own token by later layers, they are depth KV. A layer's own KV at <i>t</i> is its "own KV".</dd>
+<dt>MoLA</dt><dd>Mixture-of-Loops Attention: one softmax over sequence KV and depth KV together, no gate.</dd>
+<dt>Loop forcing</dt><dd>training every loop's next-token loss in parallel, each feedback loop reading the previous loop's memory, as teacher forcing trains a decoder ({{§3.4|ax:S3.4}}).</dd>
+<dt>MoL decoding, MoL-Hybrid</dt><dd>one traversal of the stack per token, reading cached memory KV of earlier tokens; MoL-Hybrid-<i>k</i> first fills the prompt's memory with <i>k</i> parallel loops ({{§3.5|ax:S3.5}}).</dd>
+</dl>
+</section>
+
+<section id="s-prob"><h2>The problem: what should pass between loops</h2>
+[[S1|§1]]
+<p><b>The standard answer, passing the loop's output as the next loop's input, costs a loop's worth of time and cache per token.</b> Each token depends on its own previous-loop state, so at inference every new token runs all <i>N</i> loops in order, and each loop keeps its own KV cache: two loops of a 12-layer stack decode with 24 block passes per token and keep the cache of a 24-layer model ({{§3.5|ax:S3.5}}). The knowledge base's {{looped transformers article|n:4255c17b0d0d8184806ec432efac7550}} puts the same fact the other way: looping saves weights, not compute or cache. The authors add an expressivity complaint: squeezing every loop through one residual stream dilutes information across layers and loops ({{§1|ax:S1}}), which the MoLT-R ablations test.</p>
+</section>
+
+<section id="s-mola"><h2>MoLA: one softmax over sequence and depth</h2>
+[[S3.2|§3.2]]
+<p><b>Every MoLT layer attends to one pooled set of keys: the sequence KV along tokens and the depth KV at its own token, normalised together.</b> For a query at loop <i>r</i>, layer ℓ, token <i>t</i> ({{Eq. (5)|ax:E5}}):</p>
+<div class="ml-eq"><span class="mq">q</span> = RoPE<sub>t</sub>(Norm(X W<sub>Q</sub>)), &nbsp; o = Σ<sub>(k,v) ∈ <span class="mm">S</span> ⊔ <span class="md">D</span></sub> exp(qᵀk/√h) v / Σ<sub>(k,v) ∈ <span class="mm">S</span> ⊔ <span class="md">D</span></sub> exp(qᵀk/√h)<br>
+MoLT-KV: <span class="mm">S</span> = memory KV of <i>z</i><sup><i>r</i>−1</sup> at <i>j</i> &lt; <i>t</i> &nbsp;(loop 1: its own sequence KV at <i>j</i> &lt; <i>t</i>), &nbsp; <span class="md">D</span> = local KV of layers 0 to ℓ at <i>t</i></div>
+<p>The query alone decides how much weight goes to earlier tokens and how much to earlier layers; there is no learned gate over loops. Because both kinds compete in one softmax, their logit scales matter, so every query and key head gets its own RMS normalisation before RoPE, and stored depth keys keep their writer's normalisation ({{§3.2|ax:S3.2}}). This joint softmax is the authors' earlier Mixture-of-Depths Attention (MoDA, {{arXiv 2603.15619|https://arxiv.org/abs/2603.15619}}) carried across loops. The cost is small: a layer's depth KV are projections it computes anyway, and with full depth history a length-<i>T</i> loop adds attention work of order <i>L</i><sub>E</sub>/<i>T</i> of the sequence attention ({{§B.3|ax:B.3}}). Memory KV do need new projection matrices: 2<i>D</i>·<i>H</i><sub>kv</sub><i>h</i> parameters per feedback layer, 3.54M on the 12-layer S model ({{Table 2|ax:T2}}).</p>
+<p><b>The own-KV detail matters more than it looks.</b> Memory reads stop at <i>j</i> &lt; <i>t</i>, so without depth KV a feedback layer cannot see the current token at all through attention. Table 2's no-depth MoLT-KV rows (7) and (8) lose to the plain 2-loop baseline, and dense (7) even to the 1-loop model (3.322 against 3.318); adding own KV alone brings (10) to 3.296 ({{§4.2|ax:S4.2}}).</p>
+</section>
+</div></div>

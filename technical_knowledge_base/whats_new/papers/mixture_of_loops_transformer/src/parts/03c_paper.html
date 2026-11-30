@@ -1,0 +1,37 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="s-umolt"><h2>U-MoLT, and what decoding costs</h2>
+[[S3.3|§3.3]]
+<p><b>U-MoLT gives memory and prediction separate layers.</b> In MoLT-KV the loop output <i>z</i> must do two jobs: feed the vocabulary head and serve as clean memory for later tokens. U-MoLT keeps the loop KV stack as an encoder of <i>L</i><sub>E</sub> layers and adds a cross-only decoder of <i>L</i><sub>D</sub> layers that starts from the encoder's raw output and reads <i>z</i> through its own per-layer KV projections at <i>j</i> ≤ <i>t</i>, after YOCO ({{§3.3|ax:S3.3}}). The decoder's states never feed back and never become KV for other positions, so (Proposition 2, {{§B.3|ax:B.3}}) its work can be skipped wherever no prediction is requested: at intermediate loops and at every prompt position but the last, with identical outputs.</p>
+<p><b>Block passes per decoding step, for a 12-layer budget</b> (calculated from {{Table 12|ax:T12}}): a two-loop residual model or MoLT-KV runs 24; U-MoLT 6+6 with two loops runs 2 × 6 + 6 = 18, since only the last loop's decoder runs; with MoL decoding both run 12, like the unlooped model. Persistent KV follows the same counts: under two fixed loops U-MoLT keeps 1.5× the cache of a 12-layer model instead of 2×, and under MoL decoding 1× ({{§B.3|ax:B.3}}).</p>
+<p><b>Measured (Fig. 3), the passes are the latency.</b> On the 113M models, one H20 GPU, batch 1, a 4,096-token prompt and 64 decoding steps: OLMo3 1.001 s; two fixed loops 1.97 to 1.98 s for the residual baseline, MoLT-R and MoLT-KV; U-MoLT's fixed two loops 1.468 s; MoL-Hybrid 0.990 to 1.007 s for both ({{Table 7|ax:T7}}). Decode time follows the block count; prefill is a small share. Pure MoL decoding is the trap: it processes the prompt one token at a time, 72.9 s of prefill for MoLT-KV at 4,096 tokens, which is why MoL-Hybrid fills the prompt's memory with one or two parallel loops first.</p>
+<p><b>Quality under the fast schedules (Table 6).</b> The same 113M checkpoints, scored on 8 windows of 128 prompt tokens plus 896 teacher-forced targets (7,168 targets per schedule): continuation CE moves by −0.0005 to +0.0014 from fixed two-loop decoding, while total time on 895 steps falls 28.0% to 46.7% ({{Table 6|ax:T6}}). MoL-Hybrid-2 is the quality choice (prompt memory from loop 2), MoL-Hybrid-1 the speed choice. These are checkpoints trained with detached feedback gradients, not the Table 2 ones, and MoL-Hybrid trades exact equivalence for parallel prefill: its prompt states stay at <i>k</i> loops (Corollary 2, {{§B.1|ax:B.1}}).</p>
+<details class="mist"><summary>Path depth: why one pass per token is not a one-loop model</summary><div class="b">
+<p>In a plain <i>L</i>-layer decoder, layer ℓ reads only layer ℓ of earlier tokens, so any causal path crosses at most <i>L</i> blocks. With memory KV every layer reads the finished output of earlier tokens, so information climbs the stack again at every token. Under MoL decoding the longest causal path from token <i>j</i> to <i>t</i> crosses (<i>t</i> − <i>j</i> + 1)<i>L</i> blocks in MoLT-KV, (<i>t</i> − <i>j</i> + 1)<i>L</i><sub>E</sub> + <i>L</i><sub>D</sub> in U-MoLT; under two fixed loops, 2<i>L</i> and 2<i>L</i><sub>E</sub> + <i>L</i><sub>D</sub> ({{§B.1|ax:B.1}}). The current token itself still crosses the stack once: loop KV trades same-token looping for depth carried across tokens. This is the "recurrent cache" case of the {{looped transformers article|n:4255c17b0d0d8184806ec432efac7550}}, section 8, where a hidden chain grows with the answer instead of stopping at layers × loops.</p>
+</div></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card ml-fig" id="mlLat">
+<h4>Fig. 3 · One pass per token decodes at unlooped speed</h4>
+<div class="ml-ctlrow"><div class="seg" id="mlLatP" role="group" aria-label="Prompt length"><button data-m="1" class="on" aria-pressed="true">4,096-token prompt</button><button data-m="0" aria-pressed="false">128-token prompt</button></div></div>
+<div class="an-svg" id="mlLatSvg"></div>
+<p class="ml-sum small mute" id="mlLatSum"></p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="s-abl"><h2>Ablations: what each piece buys, at 113M</h2>
+[[S4.2|§4.2]]
+<p><b>Table 2 is 32 models of about 113M parameters, each trained once on 3B FineWeb tokens with the same seed (11) and initialisation</b>, compared by final-loop validation CE at update 5,722 ({{§4.2|ax:S4.2}}). Fig. 4 places every row; the readings that matter:</p>
+<ul>
+<li><b>Looping itself</b>: two residual loops (2) against one (1): 3.318 to 3.299, −0.019, for twice the training FLOPs (494 to 942 ms an update).</li>
+<li><b>MoLT-R</b>: depth reads add −0.006 (current loop, 3) and −0.015 (previous loop too, 5) on top of (2), with no new parameters.</li>
+<li><b>MoLT-KV</b> needs depth KV to work at all (see MoLA above); with them, sparse placement (MoLA at alternating layers) beats dense in all four source settings by 0.011 to 0.012.</li>
+<li><b>U-MoLT's decoder</b>: independent per-layer projections of <i>z</i> ("re-proj.") beat decoder self-attention ("self") by 0.014 to 0.021 and one shared projection by 0.009 to 0.018, in all 6 matched triplets, the most consistent effect in the table.</li>
+<li><b>The best row is not the fast one.</b> (29), 3.273, reads the previous loop's local KV at the same token, which reintroduces same-position dependence: it cannot use MoL decoding. The best decodable rows, (23) and (26), reach 3.279, 0.020 below the plain two-loop baseline: about the size of looping's own gain.</li>
+</ul>
+<p>All gaps here are single runs at one seed. The differences between neighbouring rows (0.002 to 0.006) are of a size a second seed could move; the paper reports no seed spread, so the orderings are suggestive one by one, and the consistent triplet ordering is the strongest evidence.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card ml-fig" id="mlAbl">
+<h4>Fig. 4 · Every ablation, and which ones can decode in one pass</h4>
+<div class="an-svg" id="mlAblSvg"></div>
+<p class="small mute" style="margin:4px 0 0">Final-loop validation CE of the 32 models of {{Table 2|ax:T2}} (lower is better). Filled dots allow single-pass MoL decoding (loop KV with current-loop depth KV only); hollow dots need fixed loops. Grey lines: the 1-loop (1) and 2-loop (2) baselines. Every value is also in {{the tables tab|tab:t-tables}}.</p>
+</div></div></div></div>
