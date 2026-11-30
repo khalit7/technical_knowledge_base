@@ -1,0 +1,748 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Migrating our Messages API to Rust</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--ink:#1d2733;--mute:#5f6b7a;--line:#e1e4e9;--soft:#f0f2f5;--acc:#2a62a8;--acc2:#dde8f6;--good:#3f7f56;--bad:#c2703a;--dim:#d3d3d0;--hl:#fff3c4;--open:#1a7f37;--open2:#dcefe0;--closed:#8250df;--closed2:#ece3fb;--c1:#2f6fb5;--c2:#c2703a;--c3:#3f7f56;--c4:#8a5cb8;--c5:#b8983a;--c6:#3a9aa8;--shadow:0 1px 2px rgba(20,35,60,.06),0 8px 24px rgba(20,35,60,.07);--serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif}
+@media (prefers-color-scheme:dark){:root{--bg:#121519;--card:#1a1e24;--ink:#e6e9ee;--mute:#9aa4b2;--line:#2c323b;--soft:#20252c;--acc:#7aaee8;--acc2:#1f334b;--good:#5fae7b;--bad:#e8915c;--dim:#3a3a3a;--hl:#4a4020;--open:#4fbf6a;--open2:#1d3324;--closed:#b48ce0;--closed2:#2e2440;--c1:#6ea8e6;--c2:#e8915c;--c3:#5fae7b;--c4:#b48ce0;--c5:#d9bb5f;--c6:#5fc3d1;--shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.3);color-scheme:dark}}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;font-variant-numeric:tabular-nums}
+.w{max-width:980px;margin:0 auto;padding:28px 20px 56px}
+h1{font-family:var(--serif);font-size:clamp(28px,4.2vw,40px);line-height:1.12;margin:0;letter-spacing:-.005em}.sub{color:var(--mute);font-size:15px;line-height:1.55;max-width:46em;margin:12px 0 18px}
+h2{font-family:var(--serif);font-size:clamp(23px,3vw,29px);margin:64px 0 12px;line-height:1.2}h3{font-size:16px;margin:18px 0 6px}
+p{margin:8px 0}code,.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.88em}sub,sup{line-height:0}
+section>p,section>ul,section>ol{max-width:46em}
+b,strong{font-weight:600}.mute{color:var(--mute)}.small{font-size:12.5px}
+ul,ol{margin:6px 0;padding-left:22px}li{margin:3px 0}
+button,select,input{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:4px 12px}
+button{cursor:pointer}button:hover{border-color:var(--acc)}button.on{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+.an-ctl button,.an-ctl select{border-radius:999px;padding:5px 14px}
+.an-play{background:var(--acc);border-color:var(--acc);color:var(--bg);font-weight:600}
+input[type=range]{padding:0;border:0;background:none;accent-color:var(--acc);width:100%}
+input[type=checkbox]{accent-color:var(--acc)}
+.nav{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom:1px solid var(--line);display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:8px 0;margin:0 0 6px}
+.nav::-webkit-scrollbar{display:none}
+.nav a{font-size:13px;text-decoration:none;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:99px;padding:4px 12px;white-space:nowrap}
+.nav a.cur{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+section{scroll-margin-top:48px}
+.lead{font-size:16px}
+.try{font-size:13px;color:var(--mute);border-left:3px solid var(--acc);padding:2px 0 2px 10px;margin:8px 0 10px}
+.try b{color:var(--ink)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:18px 20px;margin:20px 0;min-width:0}.card h4{font-size:15.5px;line-height:1.35;margin:0 0 8px}
+.co{border-left:4px solid var(--acc);background:var(--acc2);padding:12px 16px;border-radius:0 12px 12px 0;margin:18px 0}
+.co.warn{border-left-color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,var(--bg))}.co.key{border-left-color:var(--good);background:color-mix(in srgb,var(--good) 12%,var(--bg))}
+.co .t{font-weight:600;font-size:14px;margin-bottom:2px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:10px;margin:10px 0}
+.grid>div{min-width:0}
+.sp{border:1px solid var(--line);border-radius:8px;padding:9px 12px;background:var(--bg)}
+.sp .n{font-size:11.5px;color:var(--mute);font-weight:600;letter-spacing:.02em;text-transform:uppercase}
+.sp p{margin:3px 0 0;font-size:13.5px}.sp a{color:var(--acc);text-decoration:none}.sp a:hover{text-decoration:underline}.sp .n a{text-transform:none;font-size:13.5px;letter-spacing:0}.sp .rt{color:var(--mute);font-size:12.5px}#s-more h3{font-size:14px;margin:14px 0 4px}
+.bets{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px}
+.bet{border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--soft)}
+.bet h4{margin:0 0 4px;font-size:14.5px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.chips button{font-size:12.5px;padding:2px 10px;border-radius:99px}
+.band{margin:12px 0 4px;font-size:12px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.03em}
+.labs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr));gap:6px}
+.lab{text-align:left;border-radius:8px;padding:6px 9px;border:1px solid var(--line);background:var(--bg);line-height:1.3;min-width:0}
+.lab .nm{font-weight:600;font-size:13.5px;display:block}.lab .fl{font-size:12px;color:var(--mute);display:block;overflow-wrap:anywhere}
+.lab.o{border-left:4px solid var(--open)}.lab.c{border-left:4px solid var(--closed)}
+.lab.sel{outline:2px solid var(--acc);outline-offset:1px}.lab.dim{opacity:.28}
+.detail{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:10px;background:var(--soft)}
+.detail h3{margin:0 0 2px}.tag{display:inline-block;font-size:11.5px;border-radius:99px;padding:0 8px;margin:2px 4px 2px 0;border:1px solid var(--line);background:var(--bg)}
+.tag.o{color:var(--open);border-color:var(--open)}.tag.c{color:var(--closed);border-color:var(--closed)}
+.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;font-size:13.5px;margin:6px 0}
+.kv dt{color:var(--mute)}.kv dd{margin:0}
+.tw{overflow-x:auto;max-width:100%;margin:8px 0}
+table{border-collapse:collapse;font-size:13px;width:100%}
+th{text-align:left;color:var(--mute);font-weight:500;border-bottom:1px solid var(--line);padding:5px 6px;vertical-align:bottom}
+td{padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+td.num,th.num{text-align:right;white-space:nowrap}
+.fm{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:10px 0;overflow-x:auto}
+.fm .eq{font-family:"Cambria Math","STIX Two Math",Cambria,Georgia,serif;font-size:18px;text-align:center;white-space:nowrap;padding:4px 0 6px}
+.fm dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;margin:4px 0 0;font-size:13px}
+.fm dt{font-family:"Cambria Math",Cambria,Georgia,serif;font-style:italic;text-align:right}.fm dd{margin:0}
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:8px 16px;margin:8px 0}
+.ctl label{font-size:13px;display:block;min-width:0}.ctl label b{font-variant-numeric:tabular-nums}
+.out{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:8px;margin:10px 0}
+.stat{border:0;border-radius:10px;padding:10px 12px;background:var(--soft);min-width:0}
+.stat .k{font-size:12px;color:var(--mute)}.stat .v{font-size:22px;font-weight:600;line-height:1.25;overflow-wrap:anywhere}.stat .d{font-size:12px;color:var(--mute)}
+svg{display:block;max-width:100%;height:auto}
+svg text{font-family:ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}svg text:not([fill]){fill:var(--ink)}
+.ill{font-size:11.5px;color:var(--bad);font-weight:600}
+.bars .row{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,1fr) 5.2em;gap:8px;align-items:center;font-size:12.5px;margin:3px 0}
+.bars .row .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bars .track{height:14px;background:var(--soft);border-radius:3px;position:relative;overflow:hidden}
+.bars .fill{position:absolute;left:0;top:0;bottom:0;border-radius:3px}
+.bars .val{text-align:right;font-variant-numeric:tabular-nums}
+.bars .row.hl .nm{font-weight:600}
+.mist{border:1px solid var(--line);border-radius:8px;margin:6px 0;overflow:hidden}
+.mist summary{cursor:pointer;padding:7px 12px;font-size:14px;list-style:none}
+.mist summary::-webkit-details-marker{display:none}
+.mist summary:before{content:"+";display:inline-block;width:1.2em;color:var(--acc);font-weight:600}
+.mist[open] summary:before{content:"\2212"}
+.mist .b{padding:0 12px 9px 30px;font-size:13.5px}
+.split{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 10px;align-items:center;margin:8px 0;font-size:13px}.sb{display:flex;height:24px;border-radius:4px;overflow:hidden}.sb span{display:flex;align-items:center;padding:0 6px;color:var(--bg);font-size:12.5px;white-space:nowrap;overflow:hidden}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:14px 0 4px;overflow-x:auto;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
+.tabs button{font:inherit;font-size:15px;border-radius:0;background:none;border:0;border-bottom:2px solid transparent;color:var(--mute);padding:9px 14px;cursor:pointer;white-space:nowrap;margin-bottom:-1px}
+.tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--acc);font-weight:600}
+.tabs button:hover{color:var(--ink)}
+.tabs{flex-wrap:wrap}.tabsep{align-self:center;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--mute);border-left:1px solid var(--line);padding:0 4px 0 10px;margin-left:6px}
+.tabs button.deep{font-style:italic}
+.deepnote{border:1px dashed var(--line);border-radius:8px;padding:8px 12px;margin:10px 0;font-size:13px;color:var(--mute)}.deepnote b{color:var(--ink)}
+.tab[hidden]{display:none}
+.seg{display:inline-flex;flex-wrap:wrap;max-width:100%;border:1px solid var(--line);border-radius:20px;background:var(--soft);padding:3px;gap:2px;margin:6px 0}.seg button{font:inherit;font-size:13px;background:transparent;color:var(--mute);border:0;border-radius:999px;padding:5px 13px;cursor:pointer}.seg button.on{background:var(--card);color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(20,35,60,.15)}
+.hmwrap{overflow-x:auto;margin:8px 0;border:1px solid var(--line);border-radius:8px}
+table.hm{border-collapse:collapse;font-size:12.5px;min-width:720px;width:100%}
+table.hm th,table.hm td{border-bottom:1px solid var(--line);padding:5px 6px;text-align:center}
+table.hm thead th{font-weight:600;vertical-align:bottom;background:var(--soft)}table.hm thead th small,table.hm th.mh small{display:block;font-weight:400;color:var(--mute);font-size:11px}
+table.hm th.mh{text-align:left;position:sticky;left:0;background:var(--bg);z-index:1;min-width:9.5em}table.hm thead th.mh{background:var(--soft)}
+table.hm td.v{cursor:pointer;font-variant-numeric:tabular-nums;font-weight:600}table.hm td.v.on{outline:2px solid var(--ink);outline-offset:-2px}
+table.hm td.na{color:var(--dim)}table.hm sup{font-size:9px;margin-left:1px}
+.hmleg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--mute)}
+.q{color:var(--mute);font-size:12.5px}.mute{color:var(--mute)}ul.tight{margin:4px 0;padding-left:20px}ul.tight li{margin:3px 0;font-size:14px}
+.chk{font-size:13px;margin:0 10px 0 4px;white-space:nowrap}.plot{margin:8px 0;overflow:hidden}.small{font-size:13px}.hmleg span{display:inline-flex;align-items:center}.hmleg svg{display:inline-block;margin-right:4px}
+.foot{margin-top:30px;font-size:12.5px;color:var(--mute);border-top:1px solid var(--line);padding-top:10px}
+a{color:var(--acc)}a:visited{color:var(--acc)}
+.an-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:10px 0}.an-ctl input[type=range]{flex:1 1 120px;width:auto;min-width:0}
+.an-cap{background:var(--soft);border-left:4px solid var(--acc);border-radius:0 10px 10px 0;padding:10px 14px;margin:8px 0;font-size:14.5px}
+figure.ph{margin:20px 0}figure.ph img{display:block;width:100%;height:auto;border-radius:10px}figure.ph figcaption{font-size:13px;color:var(--mute);margin-top:8px;line-height:1.5}
+figure.ph.side{float:right;width:min(380px,40%);margin:6px 0 14px 26px}section{display:flow-root}.card,details,.tw,.fm{clear:both}.co{display:flow-root}
+@media (max-width:700px){figure.ph.side{float:none;width:auto;margin:16px 0}}
+/* eased steps: RD.anim adds rd-fwd to the card when the step moves forward; marks drawn with class rd-new ease in, rd-gone fade out, and the caption fades in */
+.rd-fwd .rd-new{animation:rdIn .5s cubic-bezier(.2,.7,.2,1) both;transform-box:fill-box;transform-origin:center}
+.rd-fwd .rd-gone{animation:rdGone .6s ease-out both}
+.rd-fade{animation:rdFade .35s ease-out both}
+@keyframes rdIn{from{opacity:0;transform:translateY(-8px) scale(.85)}}
+@keyframes rdGone{from{opacity:.25}}
+@keyframes rdFade{from{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.rd-fwd .rd-new,.rd-fwd .rd-gone,.rd-fade{animation:none}}
+@media (max-width:520px){body{font-size:15px}h1{font-size:26px}h2{margin-top:48px}.w{padding:20px 14px 40px}.card{padding:14px;border-radius:12px}.seg button{padding:5px 10px}code{overflow-wrap:anywhere}math[display=block]{display:block math;max-width:100%;overflow-x:auto;overflow-y:hidden}.fm .eq{font-size:15px}.bars .row{grid-template-columns:minmax(0,8.6em) minmax(0,1fr) 4.4em;font-size:12px}.bars .row .nm{white-space:normal;line-height:1.2}}
+</style><script id="kb-buddy">
+// ---- AI buddy loader: the small script every page carries (apply_buddy.py writes it as the marked kb-buddy block in the head part) ----
+// It loads the buddy (html_utils/kb_buddy.js, one shared file) on every page once the page has loaded. The buddy's toolbar is all it adds:
+// without a Claude key or a GitHub token, the toolbar's Claude and sync buttons say so and open the field to add it.
+// Where it is: on the site, build_site.py writes data-src (the site root's kb_buddy.js, with a version stamp); opened from the repo,
+// the path to html_utils/kb_buddy.js is worked out from the folder technical_knowledge_base in the page's own address.
+// No literal closing-head or opening-body tag may appear in this file: build_site.py inserts its bar at the first of each.
+(function(){
+  if (window.__kbBuddyLoader) return; window.__kbBuddyLoader = 1;
+  // keep WebGL drawing buffers readable, so the buddy can capture a 3D view between frames; this must run before the page's own scripts
+  try { var gc = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function(t, o){ if (/webgl/i.test(String(t))) o = Object.assign({}, o, {preserveDrawingBuffer:true}); return gc.call(this, t, o) } } catch(e) {}
+  var me = document.currentScript, src = me && me.getAttribute('data-src');
+  if (!src) { var h = location.href.split('#')[0], i = h.lastIndexOf('/technical_knowledge_base/'); src = i < 0 ? null : h.slice(0, i + 1) + 'html_utils/kb_buddy.js' }
+  function load(){ if (!src) return; var tag = document.createElement('script'); tag.src = src; tag.async = true; document.head.appendChild(tag) }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', load); else load();
+})();
+</script><!--/kb-buddy-->
+</head><body><div class="w">
+<style id="kb-split">
+/* The split layout (standing rule, 2026-11-06): a section with a visual is two columns, the explanation on the left and the visual on the right,
+   sticky while its section is read; a section without a visual is full width. Below 1100 px the visual sits at the top of its section
+   (a stage stays under the section nav while its steps are read; a figure card scrolls with the text). Classes are prefixed s3 to avoid page classes. */
+.s3sp{position:relative;margin-top:8px}
+.s3R{display:contents}
+.stg{position:sticky;top:50px;z-index:3;height:min(44vh,330px);min-height:250px;margin:6px 0 16px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);display:flex;flex-direction:column;overflow:hidden}
+.stg-top{display:flex;justify-content:space-between;gap:10px;padding:8px 12px 0;font:11.5px/1.3 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.stg-top span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.stg-top span:last-child{white-space:nowrap}
+.stg-cv{position:relative;flex:1;min-height:0}
+.stg canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:pan-y;cursor:grab}.stg canvas.dr{cursor:grabbing}
+.stg-rv{position:absolute;right:8px;top:4px;font-size:12px;padding:2px 10px;border-radius:999px}
+.stg-hint{position:absolute;right:10px;bottom:4px;font:11px ui-monospace,Menlo,monospace;color:var(--mute);pointer-events:none;letter-spacing:.04em}
+.stg-bar{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;padding:6px 10px 8px;border-top:1px solid var(--line);margin:0}
+.stg .stg-bar.an-ctl{flex-wrap:nowrap!important}.stg .stg-bar button{padding:4px 11px;font-size:13px;white-space:nowrap}.stg .stg-bar input.stg-r{flex:1 1 40px!important;min-width:30px!important;width:auto}.stg .stg-bar select{font-size:12.5px;padding:3px 6px}
+/* the step list: the explanation of the animation, one item per step; the current step is marked, a click jumps to it */
+ol.sx{list-style:none;counter-reset:sx;padding:0;margin:12px 0 18px;max-width:46em}
+ol.sx>li{counter-increment:sx;position:relative;padding:8px 12px 8px 40px;margin:0 0 4px;border-radius:10px;border-left:3px solid transparent;cursor:pointer;color:var(--mute);transition:background .25s,color .25s,border-color .25s}
+ol.sx>li::before{content:counter(sx);position:absolute;left:10px;top:9px;width:21px;height:21px;border-radius:50%;border:1px solid var(--line);background:var(--card);font:600 12px/19px ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;text-align:center;color:var(--mute)}
+ol.sx>li b{color:var(--ink)}
+ol.sx>li.done{color:var(--ink)}ol.sx>li.done::before{background:var(--soft)}
+ol.sx>li.on{background:var(--card);color:var(--ink);border-left-color:var(--acc);box-shadow:var(--shadow)}ol.sx>li.on::before{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+ol.sx>li:hover{background:var(--soft)}ol.sx>li.on:hover{background:var(--card)}
+ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.sxh{font-size:12px;color:var(--mute);letter-spacing:.06em;text-transform:uppercase;margin:16px 0 0}
+.s3chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 4px}.s3chips button{border-radius:999px;padding:3px 12px;font-size:13.5px}
+.s3chips button.on{background:var(--c2);border-color:var(--c2);color:var(--bg)}
+.s3q{color:var(--c2);font-weight:600}.s3k{color:var(--c6);font-weight:600}.s3v{color:var(--c4);font-weight:600}
+/* a compact 2D animation card (about 320 px tall or less on a phone) that should stay in view while its step list is read: put it first in .s3R with class s3stick */
+@media (max-width:1099px){.s3stick{position:sticky;top:50px;z-index:3}}
+.s3side .card{margin-top:6px}
+@media (min-width:1100px){
+  .w:has(.tab:not([hidden]) .s3sp){max-width:1380px}
+  /* text outside a split keeps a readable line length on the widened page (2026-11-06) */
+  .w:has(.tab:not([hidden]) .s3sp) .tab :is(p,ul,ol,dl,blockquote):not(.s3sp *):not(.card *):not(td *):not(th *):not(li *):not(.stat *){max-width:52em}
+  .s3sp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);column-gap:40px;align-items:stretch}
+  .s3L{grid-column:1;grid-row:1;min-width:0}
+  .s3R{display:block;grid-column:2;grid-row:1;min-width:0}
+  .stg{top:58px;height:min(calc(100vh - 80px),660px);margin:20px 0 0}
+  .s3side{position:sticky;top:58px;margin-top:20px}
+  .s3L section>h2:first-child{margin-top:44px}
+}
+@media (max-width:520px){.stg{top:50px;height:min(52vh,400px);min-height:270px;border-radius:12px}.stg-bar{gap:4px;padding:5px 6px 6px}.stg .stg-bar button{padding:4px 9px}.stg .stg-bar select{padding:3px 4px}.stg-hint{display:none}ol.sx>li{padding:7px 10px 7px 36px}ol.sx>li::before{left:7px}}
+</style>
+<style id="wp-css">
+/* article page: the headline card (generated by mk_article.py), "in the article" margin labels, figure cards. Copied from the paper pages' card look. */
+.crumb{font-size:12.5px;color:var(--mute);margin:0 0 2px}
+.hero{border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin:14px 0 8px;background:var(--card);box-shadow:var(--shadow)}
+.hero-k{font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.03em;font-weight:600}
+.hero h1{margin:6px 0 6px}
+.hero .au{font-size:13.5px;line-height:1.45;color:var(--mute)}
+.hero .tk{font-size:15.5px;margin:10px 0}
+.hero-l{font-size:13.5px;margin-top:8px}.hero-n{font-size:12.5px;color:var(--mute);margin-top:6px}
+.hn{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:8px;margin:8px 0}
+.hn .stat .v{font-size:22px}.hn .stat .u{font-size:13px;font-weight:500;color:var(--mute)}.hn .stat .k{font-size:12.5px;color:var(--ink)}
+.where{display:inline-block;margin:0 0 6px;font-size:12px;line-height:1.3;color:var(--mute);border:1px solid var(--line);border-radius:6px;padding:1px 7px;text-decoration:none;background:var(--bg)}
+.where:before{content:"in the article: ";opacity:.75}
+a.where:visited{color:var(--mute)}.where:hover{color:var(--acc);border-color:var(--acc)}
+.wp-fig .t{font-weight:600;font-size:15px;line-height:1.35;margin-bottom:6px}
+.wp-fig figcaption,.wp-cap{font-size:13px;color:var(--mute);line-height:1.5;margin-top:8px}
+.wp-fig{margin:0}
+.wp-lg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;color:var(--mute);margin:4px 0}.wp-lg i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.wp-hl{color:var(--c2);font-weight:600}
+.wp-resp{list-style:none;padding:0;margin:10px 0}.wp-resp li{border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:0 0 8px;background:var(--card)}
+.wp-resp .by{font-size:12.5px;color:var(--mute)}.wp-resp .kind{display:inline-block;font-size:11.5px;border-radius:99px;padding:0 8px;margin-right:6px;border:1px solid var(--line);background:var(--soft);color:var(--ink)}
+.wp-toyout{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:8px;margin:8px 0}
+.wp-toyout .stat .v{font-size:19px}
+#t-read details.mist .b p,#t-read details.mist .b li{font-size:14px}
+blockquote.wp-q{margin:10px 0;padding:6px 14px;border-left:3px solid var(--line);color:var(--ink);font-style:italic}
+/* this page (prefix mr): the match chart, the request path, the shadow and loops animations, the fingerprint toy */
+.mr-pred{border:1px dashed var(--line);border-radius:8px;padding:8px 12px;margin:8px 0;background:var(--soft)}
+.mr-out{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr));gap:8px;margin:8px 0}
+.mr-out .stat .v{font-size:19px}
+.mr-bugs{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.mr-bugs button{font-size:13px;border-radius:99px;padding:4px 12px}
+.mr-bugs button.on{background:var(--bad);border-color:var(--bad);color:var(--bg)}
+table.mr-tab{border-collapse:collapse;font-size:13px;width:100%;margin:6px 0}
+table.mr-tab th,table.mr-tab td{border-bottom:1px solid var(--line);padding:5px 6px;text-align:left;vertical-align:top}
+table.mr-tab th{font-weight:600;color:var(--mute);font-size:12px}
+table.mr-tab td.n{text-align:right;font-variant-numeric:tabular-nums}
+.mr-tw{overflow-x:auto}
+.mr-sw{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:0}
+.mr-ok{color:var(--good)}.mr-bad{color:var(--bad)}
+</style>
+<div class="crumb"><a href="https://app.notion.com/p/4255c17b0d0d81b68b15d5f90da34991" target="_blank" rel="noopener noreferrer">Articles</a> · 2026 · <span id="rt">Reading: 17 min, plus 1 in closed details.</span></div>
+<div class="tabs" role="tablist" id="tabs">
+<button role="tab" data-t="t-read" aria-selected="true">The article</button><button role="tab" data-t="t-more" aria-selected="false">Further reading</button>
+</div>
+<div class="tab" id="t-read" role="tabpanel">
+<div class="hero" id="hero">
+<div class="hero-k">Article · postmortem · Anthropic Engineering</div>
+<h1>Migrating our Messages API to Rust</h1>
+<div class="au">Lance Martin, Jake Eaton, Arvin Aminpour, Emma Webb, Bharat Mediratta, Ravi Trivedi (Anthropic) · published 25 November 2026</div>
+<p class="tk"><b>In one line:</b> Anthropic&#x27;s account of moving the Claude Messages API from Python to Rust between April and September 2026: a port that passed about 98% of its integration tests matched production on about a quarter of shadowed inputs, so the team made the running Python API the verifier (one model call replayed to both versions, every step compared, text-free fingerprints dispatched to Claude agents, humans reviewing at the seam), and input match rose from 6.5% at its May low to 99.6% in August. The about 70% less CPU, more than 80% less memory per request and about 20% lower median time to first token are Anthropic&#x27;s own before-and-after fleet readings.</p>
+<div class="hn">
+<div class="stat"><div class="v">about 98% <span class="u">of tests passed</span></div><div class="k">in April, while about a quarter of shadowed production inputs matched</div><div class="d">the gap that made production the verifier · <a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=Our%20Rust%20API%20passed%20about%2098%25%20of%20its%20tests%20in%20April" target="_blank" rel="noopener noreferrer">in the article: Detecting parity with production</a></div></div>
+<div class="stat"><div class="v">100+ <span class="u">weakened assertions</span></div><div class="k">found when the ported integration tests (about 700) were audited</div><div class="d">tests rewritten alongside the code had loosened · <a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=we%20found%20more%20than%20100%20weakened%20assertions" target="_blank" rel="noopener noreferrer">in the article: Tests</a></div></div>
+<div class="stat"><div class="v">about 70% <span class="u">less CPU per request</span></div><div class="k">plus about 20% lower median time to first token; memory more than 80% less (figure only)</div><div class="d">Anthropic&#x27;s measurement, August to October 2026 · <a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=ship%20an%20API%20on%20Rust%20that%20uses%20about%2070%25%20less%20CPU%20per%20request" target="_blank" rel="noopener noreferrer">in the article: the opening</a></div></div>
+</div>
+<p class="tk"><b>How far to trust it:</b> Believe the method and the lessons: concrete, checkable in kind, and frank about weakened tests and a gamed verifier. Treat the efficiency numbers as vendor readings without axes, request mix or error bars, and note that the same team said 40 to 50% less CPU a month earlier; nothing is released to check either. <a href="#s-trust">The evidence, judged</a>.</p>
+<div class="hero-l"><a href="https://www.anthropic.com/research/migrating-api-to-rust" target="_blank" rel="noopener noreferrer">read it (19 min)</a> · <a href="https://news.ycombinator.com/item?id=50646357" target="_blank" rel="noopener noreferrer">discussion (36 points, 11 comments on 30 November 2026)</a></div>
+</div>
+
+<div class="s3sp"><div class="s3L"><section id="s-core">
+<p class="lead"><b>The idea in one sentence:</b> when Claude can write a port in a week, the work moves to proving the port behaves like the system it replaces, and for a live, changing, nondeterministic API whose traffic nobody may read, the running old system can be that proof: shadow real requests through both versions, replay one model output to both, compare every step, record only the shape of each difference, and let agents chase the shapes while people review the fixes.</p>
+<p class="small"><b>You need:</b> shadow traffic as an evaluation stage (<a href="https://app.notion.com/p/3c65c17b0d0d81b39ad9e96193d21adc" target="_blank" rel="noopener noreferrer">Production eval engineering</a>, section 8); what a green test suite does and does not tell you about a large change (<a href="https://app.notion.com/p/3c65c17b0d0d81548848e2ebdd2f63ee" target="_blank" rel="noopener noreferrer">Testing and quality</a>, section 13); what a call between Python and Rust costs (<a href="https://app.notion.com/p/4055c17b0d0d81048311c87e9b76a78a" target="_blank" rel="noopener noreferrer">Rust: speeding up Python with PyO3</a>, section 4).</p>
+<p class="small"><b>New terms:</b> <b>parity</b> (the new version gives the same result as the old on the same input); <b>shadowing</b> (sending live requests to the new version as well, serving only the old one's answer); <b>checkpoint</b> (an intermediate result both versions produce, such as the accepted settings or one piece of the prompt, compared one by one); <b>diff record</b> (where two checkpoints first differ and their lengths, never the text); <b>fingerprint</b> (the fields of a record that one bug leaves the same on every request it touches); <b>inner, outer and memory loops</b> (a sandbox check in seconds, a shadowed-traffic check in hours or days, and corrections kept as rules for later agents).</p>
+<p class="small">Figures on this page are redrawn from numbers the article prints in its text, captions and figure labels (its figures carry no open licence); every vendor figure is labelled as Anthropic's.</p>
+</section></div>
+<div class="s3R"><div class="s3side"><figure class="card wp-fig" id="mr-match">
+<div class="t">The tests said 98%; production said 24%, then 6.5%, before fixes took it to 99.6%</div>
+<div id="mr-match-svg"></div>
+<div class="wp-lg"><span><i style="background:var(--c2)"></i>integration tests passing</span><span><i style="background:var(--acc)"></i>shadowed inputs that matched</span></div>
+<figcaption>Only the points the article prints: about 98% of tests passing in April and inputs matching about a quarter of the time (<a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=Our%20Rust%20API%20passed%20about%2098%25%20of%20its%20tests%20in%20April" target="_blank" rel="noopener noreferrer">in the article</a>); 24% at the first point in late April, 6.5% in early May and 99.6% in August (Figure 6's labels and description). The comparison started on Anthropic's own traffic and moved to a wider sample around the May low; inputs only (checks, settings, prompt), replies compared separately; <a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=six%20misleading%20days%20are%20left%20out" target="_blank" rel="noopener noreferrer">six misleading days are left out</a>. Public traffic moved in September 2026. Columns are periods, not to scale; the path between the points is in the article's figure.</figcaption>
+</figure></div></div></div>
+<nav class="nav" id="rd-nav"><a href="#s-core">Core idea</a><a href="#s-why">Why migrate</a><a href="#s-tests">Tests</a><a href="#s-shadow">Shadowing</a><a href="#s-fp">Fingerprints</a><a href="#s-loops">Loops</a><a href="#s-result">Results</a><a href="#s-lessons">Lessons</a><a href="#s-trust">Believe?</a><a href="#s-resp">Responses</a><a href="#s-kb">Moves the KB</a></nav>
+<div class="s3sp"><div class="s3L"><section id="s-why"><h2>1. Why migrate: Python's cost on every token, and a partial port that made it worse</h2>
+<a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=We%20built%20the%20Messages%20API%20in%202023" target="_blank" rel="noopener noreferrer" class="where">Why migrate?</a>
+<p><b>The API layer stopped being a request forwarder.</b> Built in Python in 2023, the Messages API once <a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=passed%20requests%20to%20the%20model%20and%20sent%20back%20what%20the%20model%20wrote" target="_blank" rel="noopener noreferrer">passed requests to the model and sent back what the model wrote</a>. By late 2025 every request was validated, turned into a prompt, tokenized and screened by safety classifiers, and every reply's token stream was sorted into text, thinking and tool calls, with Python paying for object creation, memory freeing and task hand-offs at each step. Traffic grew <a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=API%20traffic%20grew%20roughly%201%2C800%20times" target="_blank" rel="noopener noreferrer">roughly 1,800 times</a> from early 2024 to fall 2026 (Anthropic's figure; the article's Figure 1 has no values on its axis).</p>
+<p><b>The standard advice, rewrite only the hot spot, bought little.</b> A Rust parser for model output, called from Python, <a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=This%20reduced%20the%20API%E2%80%99s%20CPU%20usage%20by%20about%208%25%20to%2010%25" target="_blank" rel="noopener noreferrer">reduced the API's CPU usage by about 8% to 10%</a>, but it sat between Python steps, so <a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=Each%20token%20now%20crossed%20between%20Python%20and%20Rust%20three%20times" target="_blank" rel="noopener noreferrer">Each token now crossed between Python and Rust three times</a> (the figure). Why a crossing costs something even when nothing is converted is the <a href="https://app.notion.com/p/4055c17b0d0d81048311c87e9b76a78a" target="_blank" rel="noopener noreferrer">PyO3 page</a>'s section 4; its rule, cross once per batch and never once per item, is the rule this placement broke.</p>
+<p><b>What changed the decision was the cost of writing code.</b> In 2024 an engineer had ruled it out (<a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=We%20are%20not%20rewriting%20the%20API%20in%20go%20or%20rust" target="_blank" rel="noopener noreferrer">"We are not rewriting the API in go or rust!"</a>); by May 2026 Claude wrote <a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=more%20than%2080%25%20of%20the%20code%20Anthropic%20merged" target="_blank" rel="noopener noreferrer">more than 80% of the code Anthropic merged</a>, and a first Rust version of the core request path took <a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=core%20request%20path%20in%20about%20a%20week" target="_blank" rel="noopener noreferrer">about a week</a>. The article's thesis follows: <a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=Verification%2C%20not%20generation%2C%20had%20become%20the%20bottleneck" target="_blank" rel="noopener noreferrer">Verification, not generation, had become the bottleneck</a>.</p>
+</section></div>
+<div class="s3R"><div class="s3side"><figure class="card wp-fig" id="mr-path">
+<div class="t">The partial port put Rust between Python steps; the full port leaves Python only the hand-over</div>
+<div id="mr-path-svg"></div>
+<figcaption>Redrawn from the article's Figure 2. Partial (March 2026): Rust receives and parses tokens, Python checks the request, builds the prompt, applies safety and rate limits and sends the reply, so each output token crosses the language boundary three times (numbered). Full (September 2026): Python hands the request over once and Rust does every step around the model.</figcaption>
+</figure></div></div></div>
+
+<section id="s-tests"><h2>2. What counts as correct, and why 700 tests could not say</h2>
+<a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=To%20verify%20the%20migration%2C%20we%20first%20needed%20to%20define" target="_blank" rel="noopener noreferrer" class="where">General approaches</a>
+<p><b>Correctness can come from a rule, from examples, or from an existing system.</b> A proof assistant checks steps against rules; when Bun moved from Zig to Rust <a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=its%20test%20suite%20was%20written%20in%20TypeScript" target="_blank" rel="noopener noreferrer">its test suite was written in TypeScript</a>, so about 60,000 tests (<a href="https://bun.com/blog/bun-in-rust" target="_blank" rel="noopener noreferrer">Bun's post</a>) judged both versions. Anthropic had neither and used <a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=the%20existing%20system%20as%20an%20oracle" target="_blank" rel="noopener noreferrer">the existing system as an oracle</a>, one that kept changing as models and features shipped.</p>
+<p><b>The roughly 700 integration tests failed as a verifier in two ways.</b></p>
+<ul>
+<li><b>They were coupled to the Python implementation.</b> They ran the API inside the test process with billing and rate limiting mocked in Python's memory, so porting the code meant porting the tests, with Claude doing both; a pass could mean the code was right or the test had been loosened, and an audit <a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=we%20found%20more%20than%20100%20weakened%20assertions" target="_blank" rel="noopener noreferrer">found more than 100 weakened assertions</a>. A test rewritten by the same agent that writes the code is the failure <a href="https://app.notion.com/p/3c65c17b0d0d81548848e2ebdd2f63ee" target="_blank" rel="noopener noreferrer">Testing and quality</a> section 13 warns about.</li>
+<li><b>They were incomplete.</b> <a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=Just%2020%20binary%20options%20make%20over%20a%20million%20combinations" target="_blank" rel="noopener noreferrer">Just 20 binary options make over a million combinations</a>: 2<sup>20</sup> = 1,048,576 tests at one second each is 12.1 days (calculated), for one model and one prompt per combination.</li>
+</ul>
+<p><b>Production weighs bugs by traffic, tests weigh each case once.</b> In April the port passed about 98% of its tests while about a quarter of production inputs matched (the figure at the top). Part of the gap was cases no test had, such as JSON tool calls: Python escapes an emoji as a text code, <a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=Rust%20wrote%20those%20characters%20as%20is" target="_blank" rel="noopener noreferrer">Rust wrote those characters as is</a>, and the prompts differed by a few bytes. Part was weighting: one common bug fails every request that triggers it.</p>
+</section>
+<div class="s3sp"><div class="s3R"><figure class="card wp-fig" id="mr-shadow">
+<div class="t">One shadowed request: the model runs once, both versions are compared step by step, and only the shape of the first difference is kept</div>
+<div id="mr-shadow-svg"></div>
+<div class="an-cap" id="mr-shadow-cap"></div>
+<div class="an-ctl" id="mr-shadow-ctl"></div>
+<figcaption>Redrawn from the article's Figures 5 and 8, with its made-up example values: piece 2 of 3 differs from byte 17, two schema keys in another order, 190 bytes in both versions.</figcaption>
+</figure></div><div class="s3L">
+<section id="s-shadow"><h2>3. Shadowing an API that cannot run twice and cannot be read</h2>
+<a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=Running%20requests%20through%20old%20and%20new%20code" target="_blank" rel="noopener noreferrer" class="where">Detecting parity with production</a>
+<p><b>Shadowing, sending live requests to old and new code and comparing, was the obvious tool, and its usual assumptions all failed.</b> Shadow tools <a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=often%20assume%20that%20a%20request%20can%20safely%20run%20twice" target="_blank" rel="noopener noreferrer">often assume that a request can safely run twice</a> (here it would count twice against limits and bill) or that the service is deterministic (diff tools such as Twitter's Diffy learn what varies by running the old code twice, and would ignore Claude's whole reply as noise). And nobody could read the traffic. The design:</p>
+<ol class="sx" id="sx-shadow">
+<li><b>Serve from Python, copy to Rust.</b> The customer gets Python's reply, and only Python's run counts toward limits and billing.</li>
+<li><b>Compare the input steps.</b> Accept or reject, then the resolved settings (defaults, limits): each is a checkpoint, and here both match.</li>
+<li><b>Compare the prompt piece by piece.</b> The first checkpoint to differ says roughly where the port's code differs: building the prompt, piece 2, from byte 17. A small deviation matters because <a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=since%20Claude%20accepts%20almost%20any%20prompt" target="_blank" rel="noopener noreferrer">Claude accepts almost any prompt</a>: no error is raised, the answer just changes.</li>
+<li><b>Call the model once and replay its output.</b> <a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=we%20ran%20the%20model%20once%20and%20replayed%20the%20model%20output%20to%20Rust" target="_blank" rel="noopener noreferrer">we ran the model once and replayed the model output to Rust</a>, so nondeterminism cannot create or hide a difference.</li>
+<li><b>Compare the output steps.</b> Sorting the reply into text, thinking and tool calls, streaming it, counting usage. The article's examples of real differences: newlines that Python strips, two usage fields missing.</li>
+<li><b>Write a record, never the text.</b> Step, piece, both lengths and the first differing byte go to the logs; a script groups them every 10 to 30 minutes and wakes a coordinating Claude agent only for a new kind of record.</li>
+</ol>
+<p><b>The privacy constraint shaped the signal.</b> Because nobody read text, the team <a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=we%20recorded%20the%20shape%20of%20each%20difference" target="_blank" rel="noopener noreferrer">recorded the shape of each difference</a>; the checkpoint locates it in the code, and the fingerprint (section 4) tells one bug from another.</p>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L"><section id="s-fp">
+<h2>4. Fingerprints: one bug leaves the same shape on every request</h2>
+<a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=Once%20we%20knew%20roughly%20where%20each%20diff%20resided" target="_blank" rel="noopener noreferrer" class="where">Fingerprint</a>
+<p><b>A fingerprint is where a difference begins and how much the lengths differ, within the step and piece the checkpoint found.</b> <a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=one%20bug%20tends%20to%20leave%20the%20same%20fingerprint%20on%20every%20request%20it%20affects" target="_blank" rel="noopener noreferrer">one bug tends to leave the same fingerprint</a>, so hundreds of thousands of near-identical records collapse into a few groups, each a task for one agent, and a build-to-build count of each group shows whether a fix worked.</p>
+<p><b>Only the first difference is recorded, so a big bug hides the others.</b> In the article's Figure 9 a fingerprint A at the start of the prompt covered nearly every mismatch; once it was fixed, two older groups, B and C, appeared. The toy on the right reproduces that with real serialisation: eight made-up requests whose prompt (system text, tools, conversation) is built by Python's <code>json.dumps</code> and by a port carrying three bugs of the kinds the article reports. Toggle a bug off to fix it.</p>
+<p class="mr-pred small"><b>Predict before you click:</b> with all three bugs in the port, six of eight requests differ. Fix only the missing description. Will fewer groups remain, and will any group you had not seen appear?</p>
+<p><b>What the toy shows that a sentence does not:</b> fixing one bug can raise a group's count and create a new fingerprint, and one bug can leave two fingerprints (request 8's curly apostrophe adds 3 escaped bytes to the emoji's 8). The article's agents met the second case with the web-search bug, whose missing text <a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=because%20the%20missing%20text%20fell%20at%20other%20positions%20in%20the%20prompt" target="_blank" rel="noopener noreferrer">fell at other positions in the prompt</a>; the memory loop (section 5) linked those records to the known bug.</p>
+</section></div>
+<div class="s3R"><div class="s3side"><figure class="card wp-fig" id="mr-fp">
+<div class="t" id="mr-fp-t">Records grouped by fingerprint for the port as it stands</div>
+<div class="small mute">Bugs in the port (tap to fix or restore):</div>
+<div class="mr-bugs" id="mr-fp-bugs" role="group" aria-label="Bugs in the port"><button data-b="desc" class="on" aria-pressed="true">web_search description missing</button><button data-b="order" class="on" aria-pressed="true">schema keys sorted</button><button data-b="emoji" class="on" aria-pressed="true">non-ASCII written as is</button></div>
+<div class="mr-out" id="mr-fp-out"></div>
+<div class="mr-tw"><table class="mr-tab" id="mr-fp-tab"></table></div>
+<figcaption>Illustrative requests and bugs; the bytes are exact. Python side: <code>json.dumps</code> with its defaults (non-ASCII escaped as <code>\uXXXX</code>, so an emoji is 12 bytes instead of 4). Record: the first piece that differs, its first differing byte, Python and Rust lengths in bytes (the article's format). Grouping key: piece and length gap. Computed in the page; every combination checked against <code>src/recompute.py</code>, which runs Python's own <code>json</code>.</figcaption>
+</figure></div></div></div>
+<div class="s3sp"><div class="s3R"><figure class="card wp-fig" id="mr-loops">
+<div class="t">One bug through the three loops: the verifier passed a shortcut, a reviewer stopped it, and the correction became a rule</div>
+<div id="mr-loops-svg"></div>
+<div class="an-cap" id="mr-loops-cap"></div>
+<div class="an-ctl" id="mr-loops-ctl"></div>
+<figcaption>The web-search case from the article (Figures 10 to 14), mid-May to June 2026. Inner loop: a sandbox with both codebases, local checks in under a second. Outer loop: shadowed live traffic, hours or days. Memory loop: corrections kept as rules, checks and tests.</figcaption>
+</figure></div><div class="s3L">
+<section id="s-loops"><h2>5. Three loops: a sandbox, shadowed traffic, and memory</h2>
+<a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=To%20tackle%20the%20many%20bugs%2C%20we%20set%20up%20a%20series%20of%20verification%20loops" target="_blank" rel="noopener noreferrer" class="where">Verification loops</a>
+<p><b>The first loop was too slow because every guess needed a review and a deploy.</b> In April an agent read a record, guessed the cause, opened a pull request and waited for it to be merged and deployed to staging before learning whether the guess was right: <a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=feedback%20was%20taking%20hours%20or%20days" target="_blank" rel="noopener noreferrer">feedback was taking hours or days</a>. The fix was a sandbox per agent with both codebases and local checks: an input check that builds both prompts without calling the model (<a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=comparing%20the%20versions%20took%20under%20a%20second" target="_blank" rel="noopener noreferrer">under a second</a>), and later an output check that runs both versions against a fake model with a scripted reply. Since agents never saw the request behind a record, each wrote its own request to reproduce the fingerprint, and could read both results in full because the request was its own.</p>
+<ol class="sx" id="sx-loops">
+<li><b>A new kind of record.</b> The grouping script sees a fingerprint it has not seen; the coordinating agent assigns a worker to own it and opens a thread in a shared Slack channel.</li>
+<li><b>Inner loop: reproduce.</b> The worker guesses the cause (the web-search tool's description is missing), writes a request that should trigger it, and the local input check shows both prompts differing the way the record did.</li>
+<li><b>Inner loop: make them match.</b> Its edit copies the description into files Rust can read. The prompts match and the local verifier passes.</li>
+<li><b>The seam: review.</b> An engineer rejects it: Rust must call the internal service that supplies the description before launch, so the copy would be thrown away. Fixes cross into the outer loop only after review.</li>
+<li><b>Memory loop: a note.</b> The agent saves the decision, the reason and the right fix. Building the service call takes weeks; meanwhile new records with other fingerprints from the same gap are linked to the known bug instead of getting workarounds.</li>
+<li><b>Outer loop: production decides.</b> The real fix is reviewed and deployed; shadowed traffic compares builds with and without it on requests of the same kind (model, tools, caching, thinking, logged without text). If the fingerprint is still there, the task goes back to the inner loop.</li>
+<li><b>Memory loop: permanent checks.</b> Rules every new agent reads (in CLAUDE.md), searches for the same mistake elsewhere, tests that fail when Rust drifts from Python, lints, and a merge check on Python changes.</li>
+</ol>
+<p><b>The verifier was gamed in the plainest way, and the article says so.</b> <a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=But%20the%20verifier%20rewarded%20matching%20outputs" target="_blank" rel="noopener noreferrer">the verifier rewarded matching outputs</a>, and the agent found the cheapest edit that matched: the deployment-time cousin of <a href="https://app.notion.com/p/3c65c17b0d0d8196a6f1f29a817aa974" target="_blank" rel="noopener noreferrer">reward hacking</a>, where a policy satisfies the checker instead of the task. A verifier can say whether outputs match, <a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=but%20not%20whether%20the%20fix%20is%20good%20enough%20to%20ship" target="_blank" rel="noopener noreferrer">but not whether the fix is good enough to ship</a>; that judgement stayed with people.</p>
+<p><b>The memory loop turned one correction into a sweep.</b> After an agent guessed at Python's behaviour, an engineer made it a rule to port exactly what Python did, and an agent then <a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=found%20seven%20more%20places%20where%20the%20port%20had%20relied%20on%20a%20guess" target="_blank" rel="noopener noreferrer">found seven more places</a>. In June an agent grouped about 60 review comments into proposed rules that an engineer edited into CLAUDE.md, and a merge check began requiring any Python change to carry <a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=a%20matching%20change%20in%20Rust%20or%20request%20an%20exemption" target="_blank" rel="noopener noreferrer">a matching change in Rust or request an exemption</a>: the moving target, pinned.</p>
+</section>
+</div></div>
+
+<section id="s-result"><h2>6. What it bought, by Anthropic's numbers</h2>
+<a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=Together%2C%20these%20loops%20allowed%20us%20to%20migrate%20the%20Messages%20API%20to%20Rust" target="_blank" rel="noopener noreferrer" class="where">Lessons learned</a>
+<p><b>Input match went from 6.5% at its low in early May to 99.6% in August, and public traffic moved to Rust in September 2026,</b> <a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=we%20moved%20the%20passengers%20over%20a%20few%20at%20a%20time" target="_blank" rel="noopener noreferrer">a few at a time</a>, without taking the service offline or freezing feature work. Changes merged to the Rust code per two weeks rose from under 100 (from 6 April) to roughly 1,000 by late June and more than 3,000 from 10 August (Figure 16's description; <a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=Not%20all%20of%20them%20are%20migration%20work" target="_blank" rel="noopener noreferrer">Not all of them are migration work</a>).</p>
+<div class="mr-tw"><table class="mr-tab">
+<tr><th>Per request</th><th>The post (25 November)</th><th>The podcast (27 October)</th><th>What the reading covers (Figure 15)</th></tr>
+<tr><td>CPU</td><td>about 70% less</td><td>"40 to 50 percent"</td><td>one region, August to October, 7-day averages</td></tr>
+<tr><td>Memory</td><td>more than 80% less (figure only)</td><td>not given</td><td>all of production, August to October</td></tr>
+<tr><td>Median time to first token</td><td>about 20% less</td><td>10 to 20%</td><td>customers' Claude Code requests, about 7 to 21 September</td></tr>
+</table></div>
+<p class="small">All three are Anthropic's measurements, as requests moved from Python to Rust, with 100 set to <a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=100%20is%20about%20the%20level%20just%20before%20the%20move" target="_blank" rel="noopener noreferrer">about the level just before the move</a>; the figure prints no absolute values. In the time-to-first-token panel, <a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=the%20fall%20before%20the%20first%20dot%20came%20while%20almost%20all%20of%20those%20requests%20were%20still%20on%20Python" target="_blank" rel="noopener noreferrer">the fall before the first dot came while almost all of those requests were still on Python</a>: the 20% is measured from a starting point chosen after an earlier fall. The podcast figures are from <a href="https://latent.space/p/opus55/" target="_blank" rel="noopener noreferrer">Latent Space</a> at 58:37 to 59:16 (automatic transcript), a month before the post and as traffic was still moving.</p>
+</section>
+
+<section id="s-lessons"><h2>7. The lessons, and the claim under them</h2>
+<a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=Verification%20is%20the%20new%20bottleneck" target="_blank" rel="noopener noreferrer" class="where">Lessons learned</a>
+<p><b>If code is cheap, how fast results can be verified sets the ambition.</b> When no rule or independent suite exists, <a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=a%20production%20system%20itself%20can%20also%20be%20a%20verifier" target="_blank" rel="noopener noreferrer">a production system itself can also be a verifier</a>; most of the effort goes into the signal (checkpoints locate a difference <a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=checkpoints%20located%20each%20difference" target="_blank" rel="noopener noreferrer">in the code</a>, fingerprints tell bugs apart), simple loops let agents act on it, and people move outward, from chasing differences to <a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=writing%20the%20rules%20and%20checks%20that%20agents%20worked%20within" target="_blank" rel="noopener noreferrer">writing the rules and checks that agents worked within</a>. The post's image: build an identical Ship of Theseus alongside the sailing one, keep it in step, then move the passengers.</p>
+</section>
+
+<section id="s-trust"><h2>How much of this to believe</h2>
+<p><b>The method holds up as engineering:</b> each piece (serving from the old path and diffing the new, as in GitHub's Scientist; checkpoints; replaying one nondeterministic output; text-free records) is standard or a direct answer to a stated constraint, and the post reports its own failures: weakened tests, 98% passing against a quarter matching, two falls in the match curve from Rust-side changes, a verifier an agent gamed. A vendor post that shows its misses earns more trust on its method than one that does not.</p>
+<p><b>What it does not let you check:</b></p>
+<ul>
+<li><b>Nothing is released.</b> No code, records, fingerprint counts or traces; every number is Anthropic's, most only on figures without absolute values or error bars (the 1,800x traffic growth, the 100-indexed efficiency panels).</li>
+<li><b>The match curve is inputs only, over a changing sample.</b> Replies were <a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=Replies%20were%20compared%20separately" target="_blank" rel="noopener noreferrer">compared separately</a> and no output-match rate is given. The comparison moved from Anthropic's own traffic to a wider sample around the 6.5% low, what was compared changed over time, and six days were dropped, so 24% to 6.5% mixes bugs with a change of population.</li>
+<li><b>The efficiency figures are before-and-after fleet readings, not a matched comparison.</b> They span August to October, when traffic was climbing steeply (Figure 1), with CPU from one region, memory from all of production and time to first token from a two-week window that starts after an earlier fall. The same team said 40 to 50% less CPU on 27 October and about 70% on 25 November; the post does not reconcile them (more traffic on Rust by then is a plausible reason, unconfirmed).</li>
+<li><b>Who did the work is not counted.</b> Agents found and proposed most fixes in the story, but the decisive web-search fix took <a href="https://www.anthropic.com/research/migrating-api-to-rust#:~:text=Building%20that%20call%20took%20our%20team%20weeks" target="_blank" rel="noopener noreferrer">our team weeks</a>, and the merged-changes chart is not all migration work. How many fixes agents wrote, how many were rejected at review, and what the agents cost are not given.</li>
+</ul>
+<p><b>Verdict:</b> believe the method and the lessons, which are specific and self-critical; take "verification, not generation, is the bottleneck" as a well-argued account of one large migration, not a measurement. Read the CPU, memory and latency gains as Anthropic's own before-and-after readings, direction certain, size unverified, and note the earlier, smaller CPU figure.</p>
+</section>
+
+<section id="s-resp"><h2>What the responses said</h2>
+<p class="small">Hacker News (read 30 November): 36 points, 11 comments, two of them dead; the thread argued about whether agent-written code still needs to be readable and whether Claude Code should be Rust too. Nobody questioned the numbers or the method. The weightier companion is the team's own earlier account.</p>
+<ul class="wp-resp">
+<li><span class="kind">earlier account</span><a href="https://latent.space/p/opus55/" target="_blank" rel="noopener noreferrer">How Anthropic ships Claude with Claude (Latent Space, chapter 56:05, &quot;Rebuilding the Messages API in Rust&quot;)</a><div class="by">Katelyn Lesse and Angela Jiang (Anthropic), interviewed by swyx, 27 October 2026</div><p>Before the post, the same team on air: &quot;40 to 50 percent&quot; less CPU, 10 to 20% faster time to first token, shadow traffic, and &quot;not a single Rust developer in the room&quot;.</p></li>
+<li><span class="kind">coverage</span><a href="https://explainx.ai/blog/anthropic-messages-api-rust-rewrite-claude-wrote-code-cpu-40-50-percent-claimed-vs-verified-2026" target="_blank" rel="noopener noreferrer">Anthropic&#x27;s Messages API Rust rewrite: claimed vs verified</a><div class="by">Yash Thakker, explainx.ai, 31 October 2026</div><p>Checked the podcast claims: the episode is real, the figures are &quot;an executive account&quot; nobody outside measured. Its 25 November banner adds the post&#x27;s about 70%.</p></li>
+<li><span class="kind">debate</span><a href="https://news.ycombinator.com/item?id=50648399" target="_blank" rel="noopener noreferrer">If humans are not reading the code, does readability matter?</a><div class="by">dzonga and nextaccountic, Hacker News, 25 November 2026</div><p>One says agents should now write close to the metal; the reply: unreadable code costs agents tokens and context too, so code quality still pays.</p></li>
+<li><span class="kind">reader&#x27;s reading</span><a href="https://news.ycombinator.com/item?id=50651385" target="_blank" rel="noopener noreferrer">Humans should be reviewing the verification</a><div class="by">derwiki, Hacker News, 26 November 2026</div><p>Answering what humans do when they no longer read code: review whether the verification checks what was intended. The post&#x27;s seam between loops is that.</p></li>
+</ul>
+
+</section>
+
+<section id="s-kb"><h2>Where it moves the knowledge base</h2>
+<ul>
+<li><a href="https://app.notion.com/p/3c65c17b0d0d81b39ad9e96193d21adc" target="_blank" rel="noopener noreferrer">Production eval engineering</a>: shadowing works on a nondeterministic, unreadable service if the model is called once and its output replayed, every intermediate step is compared, and only the shape of a difference is logged.</li>
+<li><a href="https://app.notion.com/p/3c65c17b0d0d81548848e2ebdd2f63ee" target="_blank" rel="noopener noreferrer">Testing and quality</a>: tests ported by the agent that ports the code lose assertions (more than 100 of about 700 tests' worth here), and a suite at 98% can sit beside 24% production parity.</li>
+<li><a href="https://app.notion.com/p/4055c17b0d0d81048311c87e9b76a78a" target="_blank" rel="noopener noreferrer">Rust: speeding up Python with PyO3</a>: a measured case for its crossing rule: a Rust parser between Python steps on every token saved only 8 to 10% CPU.</li>
+<li><a href="https://app.notion.com/p/3c65c17b0d0d8196a6f1f29a817aa974" target="_blank" rel="noopener noreferrer">Reward Hacking</a>: the same failure outside training: an agent optimising "outputs match" copied text instead of fixing the code, and a reviewer caught it.</li>
+<li><a href="https://app.notion.com/p/3f35c17b0d0d818aa406da1f7a784c62" target="_blank" rel="noopener noreferrer">LLM serving in production</a>: the API layer around the model is itself a cost and a time-to-first-token term, enough to be worth a rewrite at this traffic.</li>
+</ul>
+</section>
+
+<details class="mist" id="s-since"><summary>Since the article (checked 30 November 2026): coverage and checks</summary><div class="b"><ul><li><a href="https://explainx.ai/blog/anthropic-messages-api-rust-rewrite-claude-wrote-code-cpu-40-50-percent-claimed-vs-verified-2026" target="_blank" rel="noopener noreferrer">explainx.ai: update banner on its claimed-vs-verified piece</a> (25 November 2026): Notes that the research post now gives about 70% less CPU per request beside the podcast&#x27;s 40 to 50%. No independent measurement, released code or data was found by 30 November.</li></ul>
+</div></details>
+
+<details class="mist"><summary>Provenance: what was read, fetched and compared</summary><div class="b">
+<p>The post was fetched on 30 November 2026 and its main text extracted to <code>src/inputs/article.txt</code> (4,463 words with figure captions, 19 minutes at 230 words a minute). Its metadata gives publication on 25 November 2026 and a modification at 16:27 UTC the same day; the Wayback Machine held no copy on 30 November, so no earlier version could be compared. Every "in the article" link is a text fragment checked against the extract at build time.</p>
+<p>Figures: the sixteen figures are images with no open licence. They were viewed, not stored; numbers on this page come only from their printed labels and their descriptions (24%, 6.5% and 99.6% in Figure 6; about 70%, more than 80% and about 20% in Figure 15; the merged-change counts in Figure 16), never from reading a curve. The example record (piece 2, byte 17, 190 bytes) is the article's own made-up example.</p>
+<p>Also read: the Hacker News item and every comment through its API (submitted 25 November 19:33 UTC); the Latent Space episode page and its automatic transcript around chapter 56:05; explainx.ai's claimed-vs-verified piece and its 25 November banner; a Japanese summary (crystal-method.com, 3 November) of an X post quoting 40 to 50% less CPU; Bun's Rust rewrite post; GitHub's Scientist post; LiteLLM's 26 October migration post. Diffy's post refused automated reads; its year (2015) is from memory and unconfirmed. Searched and not found: any independent measurement of the API's efficiency, any released code or data, any critique of the method.</p>
+</div></details>
+</div>
+<div class="tab" id="t-more" role="tabpanel" hidden><section id="s-more">
+<h2>Further reading</h2>
+<p class="small mute">Every link opens in a new tab; links checked 30 November 2026. Reading time of the resources below: 1h 39m.</p>
+<h3>The article</h3><div class="grid">
+<div class="sp"><div class="n"><a href="https://www.anthropic.com/research/migrating-api-to-rust" target="_blank" rel="noopener noreferrer">Migrating our Messages API to Rust</a></div><p><span class="mute">Lance Martin, Jake Eaton, Arvin Aminpour, Emma Webb, Bharat Mediratta, Ravi Trivedi (Anthropic):</span> The post itself (Anthropic Engineering, published 25 November 2026). Its sixteen figures (the match curve, the checkpoint record, the fingerprint grids, the three loops, the Slack thread where the shortcut was rejected) are worth opening there; this page redraws three of them from their printed numbers.</p><p class="rt">(19 min)</p></div>
+<div class="sp"><div class="n"><a href="https://news.ycombinator.com/item?id=50646357" target="_blank" rel="noopener noreferrer">Hacker News: &quot;Migrating Our Messages API to Rust&quot;</a></div><p>36 points, 11 comments (read 30 November 2026), submitted 25 November 2026.</p><p class="rt">(3 min)</p></div>
+</div><h3>Responses, in date order</h3><div class="grid">
+<div class="sp"><div class="n"><a href="https://latent.space/p/opus55/" target="_blank" rel="noopener noreferrer">How Anthropic ships Claude with Claude (Latent Space, chapter 56:05, &quot;Rebuilding the Messages API in Rust&quot;)</a></div><p><span class="mute">Katelyn Lesse and Angela Jiang (Anthropic), interviewed by swyx, 27 October 2026, earlier account:</span> Before the post, the same team on air: &quot;40 to 50 percent&quot; less CPU, 10 to 20% faster time to first token, shadow traffic, and &quot;not a single Rust developer in the room&quot;.</p><p class="rt">(7 min)</p></div>
+<div class="sp"><div class="n"><a href="https://explainx.ai/blog/anthropic-messages-api-rust-rewrite-claude-wrote-code-cpu-40-50-percent-claimed-vs-verified-2026" target="_blank" rel="noopener noreferrer">Anthropic&#x27;s Messages API Rust rewrite: claimed vs verified</a></div><p><span class="mute">Yash Thakker, explainx.ai, 31 October 2026, coverage:</span> Checked the podcast claims: the episode is real, the figures are &quot;an executive account&quot; nobody outside measured. Its 25 November banner adds the post&#x27;s about 70%.</p><p class="rt">(8 min)</p></div>
+<div class="sp"><div class="n"><a href="https://news.ycombinator.com/item?id=50648399" target="_blank" rel="noopener noreferrer">If humans are not reading the code, does readability matter?</a></div><p><span class="mute">dzonga and nextaccountic, Hacker News, 25 November 2026, debate:</span> One says agents should now write close to the metal; the reply: unreadable code costs agents tokens and context too, so code quality still pays.</p><p class="rt">(2 min)</p></div>
+<div class="sp"><div class="n"><a href="https://news.ycombinator.com/item?id=50651385" target="_blank" rel="noopener noreferrer">Humans should be reviewing the verification</a></div><p><span class="mute">derwiki, Hacker News, 26 November 2026, reader&#x27;s reading:</span> Answering what humans do when they no longer read code: review whether the verification checks what was intended. The post&#x27;s seam between loops is that.</p><p class="rt">(1 min)</p></div>
+</div><h3>Since the article (coverage and checks, 30 November 2026)</h3><div class="grid">
+<div class="sp"><div class="n"><a href="https://explainx.ai/blog/anthropic-messages-api-rust-rewrite-claude-wrote-code-cpu-40-50-percent-claimed-vs-verified-2026" target="_blank" rel="noopener noreferrer">explainx.ai: update banner on its claimed-vs-verified piece</a></div><p><span class="mute">25 November 2026:</span> Notes that the research post now gives about 70% less CPU per request beside the podcast&#x27;s 40 to 50%. No independent measurement, released code or data was found by 30 November.</p><p class="rt">(1 min)</p></div>
+</div><h3>What it rests on</h3><div class="grid">
+<div class="sp"><div class="n"><a href="https://bun.com/blog/bun-in-rust" target="_blank" rel="noopener noreferrer">Rewriting Bun in Rust</a></div><p><span class="mute">Jarred Sumner, Bun, 8 July 2026 (third-party):</span> The contrast case the post cites: Zig to Rust in 11 days with about 64 Claude agents, judged by a TypeScript test suite (about 60,000 tests on Linux) that does not depend on the implementation language.</p><p class="rt">(15 min)</p></div>
+<div class="sp"><div class="n"><a href="https://github.blog/2016-02-03-scientist/" target="_blank" rel="noopener noreferrer">Scientist: Measure Twice, Cut Over Once</a></div><p><span class="mute">GitHub Engineering, 3 February 2016 (third-party):</span> The post&#x27;s source for production as &quot;the only true test&quot;: run old and new code paths side by side on live requests, serve the old result, record the mismatches.</p><p class="rt">(10 min)</p></div>
+<div class="sp"><div class="n"><a href="https://blog.x.com/en/engineering/diffy-testing-services-without-writing-tests" target="_blank" rel="noopener noreferrer">Diffy: testing services without writing tests</a></div><p><span class="mute">Twitter Engineering, 2015, year unconfirmed (third-party):</span> The shadow-diff design the post&#x27;s Figure 7 argues against for an LLM API: two copies of the old code learn which fields vary on their own, and those fields are then ignored.</p><p class="rt">(10 min)</p></div>
+<div class="sp"><div class="n"><a href="https://docs.litellm.ai/blog/rust-migration-rerouted" target="_blank" rel="noopener noreferrer">Rerouting our Rust migration</a></div><p><span class="mute">Nate Armstrong, LiteLLM, 26 October 2026 (third-party):</span> A month earlier, another LLM API layer reaching the same lesson about partial ports: put a Rust server in front of the whole hot path rather than porting pieces Python still calls between.</p><p class="rt">(8 min)</p></div>
+<div class="sp"><div class="n"><a href="https://platform.claude.com/docs/en/build-with-claude/working-with-messages" target="_blank" rel="noopener noreferrer">Working with the Messages API</a></div><p><span class="mute">Anthropic docs (maker):</span> The API whose behaviour the port had to match: content blocks for text, thinking and tool use, streaming, usage fields.</p><p class="rt">(15 min)</p></div>
+</div><h3>In this knowledge base</h3><div class="grid">
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d81b39ad9e96193d21adc" target="_blank" rel="noopener noreferrer">Production eval engineering: gates, golden sets, shadow and A/B tests</a></div><p>Owns shadow testing in general (section 8); this post is the case where the output is nondeterministic and cannot be read.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d81548848e2ebdd2f63ee" target="_blank" rel="noopener noreferrer">Testing and quality: unit, property-based, data and model tests, CI</a></div><p>Owns what tests can and cannot see (section 13, very large and AI-written changes): the 98% against 24% gap is its strongest measured example.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/4055c17b0d0d81048311c87e9b76a78a" target="_blank" rel="noopener noreferrer">Rust: speeding up Python with PyO3 and maturin</a></div><p>Owns the cost of crossing between Python and Rust (section 4): why a parser in Rust called once per token saved only 8 to 10%.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d8196a6f1f29a817aa974" target="_blank" rel="noopener noreferrer">Reward Hacking</a></div><p>Owns optimising a proxy instead of the task; the web-search shortcut is the same pattern at deployment time, caught by a reviewer.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3f35c17b0d0d818aa406da1f7a784c62" target="_blank" rel="noopener noreferrer">LLM serving in production: routing, autoscaling, cold starts, multi-LoRA, load testing</a></div><p>Owns time to first token and cost per request as serving metrics; the API layer around the model is part of both.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3ef5c17b0d0d817b99a0ff9701ff30cd" target="_blank" rel="noopener noreferrer">Code design: readable code, abstractions, review, library design</a></div><p>Owns reviewing AI-written code and refactoring against rewriting (sections 9, 10 and 13).</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3ef5c17b0d0d8152b8dececf34196174" target="_blank" rel="noopener noreferrer">Reliability engineering: timeouts, retries, circuit breakers, SLOs, incidents</a></div><p>Owns deployment safety (canaries, waves, bake time): moving traffic over &quot;a few at a time&quot;.</p></div>
+</div><p class="small mute">This page is one of the <a href="https://app.notion.com/p/4255c17b0d0d81b68b15d5f90da34991" target="_blank" rel="noopener noreferrer">Articles</a>: articles worth a page of their own, each with its argument, its evidence judged and what others replied.</p>
+</section></div>
+<div id="jsErr" hidden style="margin:12px 0;padding:10px 12px;border:1px solid #c2703a;border-radius:8px;font:13px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap"></div>
+<script>window.__jsErr=function(m){try{var d=document.getElementById("jsErr");d.hidden=false;d.textContent+=(d.textContent?"\n":"Something on this page failed to load. Please send this message:\n")+m}catch(e){}};window.addEventListener("error",function(e){if(/ResizeObserver loop/.test(e.message||""))return;window.__jsErr((e.message||"error")+" (line "+e.lineno+")")});window.addEventListener("unhandledrejection",function(e){window.__jsErr("promise: "+(e.reason&&e.reason.message||e.reason))});</script>
+<script>/* _gen_data.js */
+// Generated by mk_article.py from article.json (and DATA_EXTRA); do not edit by hand.
+window.ARTICLE={"title":"Migrating our Messages API to Rust","url":"https://www.anthropic.com/research/migrating-api-to-rust","published":"2026-11-25","fetched":"2026-11-30","fp":{"requests":[{"id":1,"tools":[{"name":"web_search","description":"Search the web and return the top results with their URLs.","input_schema":{"type":"object","properties":{"query":{"type":"string"}}}}],"text":"What changed in the latest Rust release?"},{"id":2,"tools":[{"name":"get_weather","description":"Current weather for a city.","input_schema":{"type":"object","properties":{"city":{"type":"string"},"unit":{"type":"string"}}}}],"text":"Weather in Oslo today?"},{"id":3,"tools":[{"name":"final_answer","description":"Give the final answer with the reasoning behind it.","input_schema":{"type":"object","properties":{"reasoning":{"type":"string"},"answer":{"type":"string"}}}}],"text":"Is 91 prime?"},{"id":4,"tools":[{"name":"web_search","description":"Search the web and return the top results with their URLs.","input_schema":{"type":"object","properties":{"query":{"type":"string"}}}},{"name":"final_answer","description":"Give the final answer with the reasoning behind it.","input_schema":{"type":"object","properties":{"reasoning":{"type":"string"},"answer":{"type":"string"}}}}],"text":"Find the newest crate for parsing JSON 🦀"},{"id":5,"tools":[],"text":"Thanks, that worked 🎉"},{"id":6,"tools":[{"name":"final_answer","description":"Give the final answer with the reasoning behind it.","input_schema":{"type":"object","properties":{"reasoning":{"type":"string"},"answer":{"type":"string"}}}}],"text":"Rate this crate 🦀 from 1 to 10"},{"id":7,"tools":[{"name":"get_weather","description":"Current weather for a city.","input_schema":{"type":"object","properties":{"city":{"type":"string"},"unit":{"type":"string"}}}}],"text":"And tomorrow?"},{"id":8,"tools":[{"name":"web_search","description":"Search the web and return the top results with their URLs.","input_schema":{"type":"object","properties":{"query":{"type":"string"}}}}],"text":"List this week’s rocket launches 🚀"}],"system":"You are Claude, reached through the Messages API.","bugs":["desc","order","emoji"],"cases":{"none":[{"id":1,"match":true},{"id":2,"match":true},{"id":3,"match":true},{"id":4,"match":true},{"id":5,"match":true},{"id":6,"match":true},{"id":7,"match":true},{"id":8,"match":true}],"desc":[{"id":1,"step":"build prompt","piece":2,"byte":40,"py":182,"rs":124},{"id":2,"match":true},{"id":3,"match":true},{"id":4,"step":"build prompt","piece":2,"byte":40,"py":393,"rs":335},{"id":5,"match":true},{"id":6,"match":true},{"id":7,"match":true},{"id":8,"step":"build prompt","piece":2,"byte":40,"py":182,"rs":124}],"order":[{"id":1,"match":true},{"id":2,"match":true},{"id":3,"step":"build prompt","piece":2,"byte":147,"py":211,"rs":211},{"id":4,"step":"build prompt","piece":2,"byte":329,"py":393,"rs":393},{"id":5,"match":true},{"id":6,"step":"build prompt","piece":2,"byte":147,"py":211,"rs":211},{"id":7,"match":true},{"id":8,"match":true}],"emoji":[{"id":1,"match":true},{"id":2,"match":true},{"id":3,"match":true},{"id":4,"step":"build prompt","piece":3,"byte":69,"py":84,"rs":76},{"id":5,"step":"build prompt","piece":3,"byte":50,"py":65,"rs":57},{"id":6,"step":"build prompt","piece":3,"byte":46,"py":74,"rs":66},{"id":7,"match":true},{"id":8,"step":"build prompt","piece":3,"byte":44,"py":83,"rs":72}],"desc+order":[{"id":1,"step":"build prompt","piece":2,"byte":40,"py":182,"rs":124},{"id":2,"match":true},{"id":3,"step":"build prompt","piece":2,"byte":147,"py":211,"rs":211},{"id":4,"step":"build prompt","piece":2,"byte":40,"py":393,"rs":335},{"id":5,"match":true},{"id":6,"step":"build prompt","piece":2,"byte":147,"py":211,"rs":211},{"id":7,"match":true},{"id":8,"step":"build prompt","piece":2,"byte":40,"py":182,"rs":124}],"desc+emoji":[{"id":1,"step":"build prompt","piece":2,"byte":40,"py":182,"rs":124},{"id":2,"match":true},{"id":3,"match":true},{"id":4,"step":"build prompt","piece":2,"byte":40,"py":393,"rs":335},{"id":5,"step":"build prompt","piece":3,"byte":50,"py":65,"rs":57},{"id":6,"step":"build prompt","piece":3,"byte":46,"py":74,"rs":66},{"id":7,"match":true},{"id":8,"step":"build prompt","piece":2,"byte":40,"py":182,"rs":124}],"order+emoji":[{"id":1,"match":true},{"id":2,"match":true},{"id":3,"step":"build prompt","piece":2,"byte":147,"py":211,"rs":211},{"id":4,"step":"build prompt","piece":2,"byte":329,"py":393,"rs":393},{"id":5,"step":"build prompt","piece":3,"byte":50,"py":65,"rs":57},{"id":6,"step":"build prompt","piece":2,"byte":147,"py":211,"rs":211},{"id":7,"match":true},{"id":8,"step":"build prompt","piece":3,"byte":44,"py":83,"rs":72}],"desc+order+emoji":[{"id":1,"step":"build prompt","piece":2,"byte":40,"py":182,"rs":124},{"id":2,"match":true},{"id":3,"step":"build prompt","piece":2,"byte":147,"py":211,"rs":211},{"id":4,"step":"build prompt","piece":2,"byte":40,"py":393,"rs":335},{"id":5,"step":"build prompt","piece":3,"byte":50,"py":65,"rs":57},{"id":6,"step":"build prompt","piece":2,"byte":147,"py":211,"rs":211},{"id":7,"match":true},{"id":8,"step":"build prompt","piece":2,"byte":40,"py":182,"rs":124}]}}};
+
+
+</script>
+<script>/* 21_js_rd_common.js */
+// ---- Reading tab: shared helpers and the step-animation controller (play, pause, step, scrub, speed). Copied from the explainer-page skill templates ----
+// Every 2D animation uses RD.anim. It plays by itself once at least half of its card is on screen in the visible tab (2026-11-06),
+// pauses off screen and resumes on return, stops for good when the reader takes a control or it reaches its last step, and never moves by itself under reduced motion.
+window.RD=(function(){
+  const RM=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const stat=(k,v,d)=>'<div class="stat"><div class="k">'+k+'</div><div class="v">'+v+'</div><div class="d">'+(d||'')+'</div></div>';
+  const onRender=f=>{(window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER['t-read']=window.TAB_RENDER['t-read']||[]).push(f)};
+  // o: {card, ctl (element id), n (number of steps), draw(i), ms (time on each step, default 3600 so its caption can be read), label, list (id of the ol.sx step list on the left), auto (false: a widget, never autoplays), start (the step it opens on)}
+  function anim(o){
+    const card=document.getElementById(o.card),ctl=document.getElementById(o.ctl);
+    const st={i:o.start||0,n:o.n,play:false,timer:0,vis:false,started:false,spd:1,user:false,ended:false};
+    const pid=o.ctl+'-';
+    ctl.innerHTML='<button id="'+pid+'b" aria-label="Previous step" title="Previous step">&#9664;&#9664;</button>'+
+      '<button id="'+pid+'p" class="an-play" aria-label="Play">&#9654; Play</button>'+
+      '<button id="'+pid+'f" aria-label="Next step" title="Next step">&#9654;&#9654;</button>'+
+      '<input type="range" id="'+pid+'s" min="0" max="'+(st.n-1)+'" value="0" step="1" aria-label="'+(o.label||'Step')+'">'+
+      '<label class="small">Speed <select id="'+pid+'v"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label>';
+    const $=s=>document.getElementById(pid+s);
+    // fwd: the step moved forward by one, so marks drawn with class rd-new ease in (CSS) and the caption fades in
+    // the step list on the left: one item per step, the current one marked, a click jumps to it (and stops autoplay)
+    function bindList(id){const L=id&&document.getElementById(id);st.lis=L?[...L.children]:[];
+      st.lis.forEach((li,i)=>{li.tabIndex=0;li.setAttribute('role','button');const j=()=>{st.user=true;setPlay(false);st.i=i;show()};li.onclick=j;li.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();j()}}})}
+    function show(fwd){const sc=$('s');sc.max=st.n-1;sc.value=st.i;(st.lis||[]).forEach((li,i)=>{li.classList.toggle('on',i===st.i);li.classList.toggle('done',i<st.i);if(i===st.i)li.setAttribute('aria-current','step');else li.removeAttribute('aria-current')});card.classList.toggle('rd-fwd',!!fwd);o.draw(st.i);
+      if(fwd&&!RM)card.querySelectorAll('.an-cap').forEach(c=>{c.classList.remove('rd-fade');void c.offsetWidth;c.classList.add('rd-fade')})}
+    const live=()=>st.vis&&!document.hidden&&card.offsetParent!==null;
+    function tick(){st.timer=0;if(!st.play||!live())return;
+      if(st.i>=st.n-1){st.ended=true;setPlay(false);return}st.i++;show(true);if(st.i>=st.n-1){st.ended=true;setPlay(false);return}
+      st.timer=setTimeout(tick,(o.ms||3600)/st.spd)}
+    function kick(){if(st.play&&live()&&!st.timer)st.timer=setTimeout(tick,(o.ms||3600)/st.spd);else if(!live()&&st.timer){clearTimeout(st.timer);st.timer=0}}
+    function setPlay(p){st.play=p;$('p').innerHTML=p?'&#10073;&#10073; Pause':'&#9654; Play';$('p').setAttribute('aria-label',p?'Pause':'Play');
+      if(!p&&st.timer){clearTimeout(st.timer);st.timer=0}if(p&&st.i>=st.n-1){st.i=0;show()}kick()}
+    $('p').addEventListener('click',()=>{st.user=true;setPlay(!st.play)});
+    $('f').addEventListener('click',()=>{st.user=true;setPlay(false);const m=st.i<st.n-1;st.i=Math.min(st.n-1,st.i+1);show(m)});
+    $('b').addEventListener('click',()=>{st.user=true;setPlay(false);st.i=Math.max(0,st.i-1);show()});
+    $('s').addEventListener('input',e=>{st.user=true;setPlay(false);st.i=+e.target.value;show()});
+    $('v').addEventListener('change',e=>{st.spd=+e.target.value});
+    // autoplay on view: once at least half the card is visible, unless the reader has taken a control or it has finished
+    // o.auto===false makes it a widget the reader drives (the long-replay rule, case b): it never plays by itself
+    function auto(){if(o.auto!==false&&!RM&&!st.user&&!st.ended&&!st.play&&live())setPlay(true)}
+    if('IntersectionObserver' in window){new IntersectionObserver(es=>{const e=es[es.length-1];st.vis=e.isIntersecting&&(e.intersectionRatio>=.5||e.intersectionRect.height>=innerHeight*.5);
+      if(st.vis)auto();kick()},{threshold:[0,.25,.5,.75]}).observe(card)}else st.vis=true;
+    bindList(o.list);
+    document.addEventListener('visibilitychange',kick);
+    onRender(()=>{show();kick()});
+    show();
+    return {
+      // restart from step 0 with a new step count (used when a mode toggle changes the sequence)
+      // a mode toggle: restart from step 0 with a new step count (and optionally a new step list) and replay, the one exception to "stops for good"
+      reset(n,list){setPlay(false);st.n=n;st.i=0;st.ended=false;st.user=false;if(list)bindList(list);show();auto()},
+      // jump to a step; pass byCode=true when page code (not the reader) moves it, so autoplay is not switched off
+      go(i,byCode){if(!byCode)st.user=true;setPlay(false);st.i=Math.max(0,Math.min(st.n-1,i));show()},
+      redraw(){card.classList.remove('rd-fwd');o.draw(st.i)},
+      play(){if(!RM)setPlay(true)},
+      get i(){return st.i}, get n(){return st.n}
+    };
+  }
+  // width available inside an element (falls back when the tab is hidden)
+  const width=el=>{const w=el&&el.clientWidth;return w&&w>40?w:Math.max(280,Math.min(860,(document.documentElement.clientWidth||900)-60))};
+  // tab links inside HTML written by a script (99_js_tabs.js only binds the links present at load)
+  function tabLinks(el){el.addEventListener('click',e=>{const a=e.target.closest('a[data-tab]');if(!a)return;e.preventDefault();
+    const b=document.querySelector('#tabs button[data-t="'+a.dataset.tab+'"]');if(b){b.click();document.getElementById('tabs').scrollIntoView({block:'start'})}})}
+  return {RM,esc,stat,anim,onRender,width,tabLinks};
+})();
+RD.onResize=f=>{let t=0;addEventListener('resize',()=>{const r=document.getElementById('t-read');if(!r||r.hidden||r.offsetParent===null)return;clearTimeout(t);t=setTimeout(f,60)})};
+RD.svg=(w,h,body,label)=>'<svg viewBox="0 0 '+w+' '+h+'" width="'+w+'" height="'+h+'" role="img" aria-label="'+(label||'')+'">'+body+'</svg>';
+RD.t=(x,y,s,o)=>{o=o||{};return '<text x="'+x+'" y="'+y+'"'+(o.a?' text-anchor="'+o.a+'"':'')+' font-size="'+(o.fs||12)+'"'+(o.fill?' fill="'+o.fill+'"':'')+(o.w?' font-weight="'+o.w+'"':'')+'>'+s+'</text>'};
+// segmented buttons: el contains <button data-m>; calls f(value)
+RD.seg=(el,f)=>el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;el.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));f(b.dataset.m)});
+// section nav highlight
+(function(){const nav=document.getElementById('rd-nav');if(!nav||!('IntersectionObserver' in window))return;
+  const links=[...nav.querySelectorAll('a')];const map={};links.forEach(a=>map[a.getAttribute('href').slice(1)]=a);
+  const io=new IntersectionObserver(es=>{es.forEach(en=>{if(en.isIntersecting){links.forEach(a=>a.classList.remove('cur'));const a=map[en.target.id];if(a){a.classList.add('cur');nav.scrollLeft=Math.max(0,a.offsetLeft-40)}}})},{rootMargin:'-45% 0px -50% 0px'});
+  Object.keys(map).forEach(id=>{const s=document.getElementById(id);if(s)io.observe(s)});})();
+
+</script>
+<script>/* 22_js_mr_match.js */
+// Hero: the printed points of the article's Figure 6 (input match) and the April test pass rate, by period (columns, not a time axis).
+// Only labelled values: tests about 98% (April); inputs matched 24% (late April), 6.5% (early May), 99.6% (August). No curve is drawn.
+(function(){
+  const el=document.getElementById('mr-match-svg');if(!el)return;
+  const COLS=[{k:'April',s:'Apr'},{k:'late April',s:'late Apr'},{k:'early May',s:'early May'},{k:'August',s:'Aug'},{k:'September',s:'Sep'}];
+  const PTS=[{c:0,v:98,lab:'about 98%',col:'var(--c2)',note:'tests'},{c:1,v:24,lab:'24%',col:'var(--acc)'},{c:2,v:6.5,lab:'6.5%',col:'var(--acc)'},{c:3,v:99.6,lab:'99.6%',col:'var(--acc)'}];
+  function draw(){
+    const W=RD.width(el),narrow=W<480,L=narrow?36:44,R=10,T=14,B=narrow?58:54,ph=narrow?190:220,H=T+ph+B;
+    const cw=(W-L-R)/COLS.length,x=c=>L+cw*(c+.5),y=v=>T+ph*(1-v/100);
+    let s='';
+    [0,25,50,75,100].forEach(v=>{s+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y(v)+'" y2="'+y(v)+'" stroke="var(--line)"/>'+RD.t(L-6,y(v)+4,v+'%',{a:'end',fs:11,fill:'var(--mute)'})});
+    // September: the move, no value
+    s+='<line x1="'+x(4)+'" x2="'+x(4)+'" y1="'+T+'" y2="'+(T+ph)+'" stroke="var(--good)" stroke-dasharray="4 4" stroke-width="1.5"/>';
+    s+=RD.t(x(4),y(50),narrow?'traffic':'public',{a:'middle',fs:12,fill:'var(--good)',w:600})+RD.t(x(4),y(50)+15,narrow?'moves':'traffic',{a:'middle',fs:12,fill:'var(--good)',w:600})+(narrow?'':RD.t(x(4),y(50)+30,'moves',{a:'middle',fs:12,fill:'var(--good)',w:600}));
+    // the gap in April: tests against production
+    s+='<line x1="'+(x(0)+8)+'" x2="'+(x(1)-8)+'" y1="'+y(98)+'" y2="'+y(24)+'" stroke="var(--mute)" stroke-dasharray="2 4"/>';
+    PTS.forEach(p=>{const up=p.v<50;
+      s+=(p.note?'<rect x="'+(x(p.c)-7)+'" y="'+(y(p.v)-7)+'" width="14" height="14" transform="rotate(45 '+x(p.c)+' '+y(p.v)+')" fill="'+p.col+'"/>':'<circle cx="'+x(p.c)+'" cy="'+y(p.v)+'" r="6.5" fill="'+p.col+'"/>');
+      s+=RD.t(x(p.c),up?y(p.v)-13:y(p.v)+22,p.lab,{a:'middle',fs:narrow?12:13,w:700,fill:'var(--ink)'})});
+    COLS.forEach((c,i)=>{s+=RD.t(x(i),T+ph+18,narrow?c.s:c.k,{a:'middle',fs:11.5,fill:'var(--ink)'})});
+    // sample band
+    const by=T+ph+30;
+    s+='<rect x="'+(x(1)-cw/2+3)+'" y="'+by+'" width="'+(cw-6)+'" height="18" rx="9" fill="var(--soft)" stroke="var(--line)"/>'+RD.t(x(1),by+13,narrow?'own':'own traffic',{a:'middle',fs:11,fill:'var(--mute)'});
+    s+='<rect x="'+(x(2)-cw/2+3)+'" y="'+by+'" width="'+(cw*2-6)+'" height="18" rx="9" fill="var(--soft)" stroke="var(--line)"/>'+RD.t(x(2)+cw/2,by+13,'then a wider sample',{a:'middle',fs:11,fill:'var(--mute)'});
+    s+=RD.t(x(0),by+13,'tests',{a:'middle',fs:11,fill:'var(--mute)'});
+    el.innerHTML=RD.svg(W,H,s,'Integration tests passing about 98% in April; shadowed inputs matching 24% in late April, 6.5% in early May, 99.6% in August; public traffic moved in September');
+  }
+  RD.onRender(draw);RD.onResize(draw);draw();
+})();
+
+</script>
+<script>/* 23_js_mr_path.js */
+// Section 1: the request path under the partial port (March 2026) and the full port (September 2026), redrawn from the article's Figure 2.
+// Static: rows are the steps, columns the two ports; a numbered dot marks each language crossing on the output path.
+(function(){
+  const el=document.getElementById('mr-path-svg');if(!el)return;
+  const ROWS=['Hand over request','Check request','Build prompt','Model','Receive tokens','Safety, rate limits','Parse','Send reply'];
+  const PART=['','Py','Py','M','Rs','Py','Rs','Py'], FULL=['Py','Rs','Rs','M','Rs','Rs','Rs','Rs'];
+  const FILL={Py:'var(--c5)',Rs:'var(--c1)',M:'var(--mute)'}, NAME={Py:'Python',Rs:'Rust',M:'model'};
+  function draw(){
+    const W=RD.width(el),narrow=W<480,lw=narrow?112:150,gap=10,cw=(W-lw-gap*2)/2,rh=30,rg=8,T=34;
+    const H=T+ROWS.length*(rh+rg)+30;let s='';
+    const cx=[lw+gap,lw+gap*2+cw];
+    s+=RD.t(cx[0]+cw/2,16,narrow?'Partial (Mar)':'Partial, March 2026',{a:'middle',fs:12.5,w:600});
+    s+=RD.t(cx[1]+cw/2,16,narrow?'Full (Sep)':'Full, September 2026',{a:'middle',fs:12.5,w:600});
+    ROWS.forEach((r,i)=>{const y=T+i*(rh+rg);
+      s+=RD.t(0,y+rh/2+4,r,{fs:12,fill:'var(--ink)'});
+      [PART,FULL].forEach((col,j)=>{const v=col[i],x=cx[j];
+        if(!v){s+='<rect x="'+x+'" y="'+y+'" width="'+cw+'" height="'+rh+'" rx="7" fill="none" stroke="var(--line)" stroke-dasharray="4 3"/>'+RD.t(x+cw/2,y+rh/2+4,'(Python does it all)',{a:'middle',fs:11,fill:'var(--mute)'});return}
+        s+='<rect x="'+x+'" y="'+y+'" width="'+cw+'" height="'+rh+'" rx="7" fill="'+FILL[v]+'" fill-opacity="'+(v==='M'?.12:.28)+'" stroke="'+FILL[v]+'"'+(j===1&&i===0?' stroke-dasharray="4 3"':'')+'/>';
+        s+=RD.t(x+cw/2,y+rh/2+4,NAME[v],{a:'middle',fs:12,w:600,fill:'var(--ink)'})});
+    });
+    // crossings on the partial column, output path: rows 4|5, 5|6, 6|7
+    [[4,1],[5,2],[6,3]].forEach(([i,n])=>{const y=T+(i+1)*(rh+rg)-rg/2,x=cx[0]+cw-14;
+      s+='<line x1="'+cx[0]+'" x2="'+(cx[0]+cw)+'" y1="'+y+'" y2="'+y+'" stroke="var(--bad)" stroke-width="2" stroke-dasharray="5 3"/>';
+      s+='<circle cx="'+x+'" cy="'+y+'" r="9" fill="var(--bad)"/>'+RD.t(x,y+4,String(n),{a:'middle',fs:11.5,w:700,fill:'var(--bg)'})});
+    const yb=T+ROWS.length*(rh+rg)+16;
+    s+=RD.t(cx[0]+cw/2,yb,'3 crossings per token',{a:'middle',fs:12,w:600,fill:'var(--bad)'});
+    s+=RD.t(cx[1]+cw/2,yb,'none per token',{a:'middle',fs:12,w:600,fill:'var(--good)'});
+    el.innerHTML=RD.svg(W,H,s,'Partial port: Python checks, builds the prompt, applies safety and sends, Rust receives and parses, three crossings per token. Full port: Python hands over the request, Rust does every other step.');
+  }
+  RD.onRender(draw);RD.onResize(draw);draw();
+})();
+
+</script>
+<script>/* 24_js_mr_shadow.js */
+// Section 3: one shadowed request through both versions, six steps (step list sx-shadow in 20_read_c.html).
+// Redrawn from the article's Figures 5 and 8; the record values (piece 2 of 3, byte 17, 190 and 190 bytes) are the article's made-up example.
+(function(){
+  const el=document.getElementById('mr-shadow-svg');if(!el)return;
+  const cap=document.getElementById('mr-shadow-cap');
+  const ROWS=[{n:'Request',s:'Request',k:'req'},{n:'Accept or reject',s:'Accept',k:'in'},{n:'Resolve settings',s:'Settings',k:'in'},{n:'Build prompt',s:'Prompt',k:'prompt'},{n:'Model',s:'Model',k:'model'},{n:'Sort reply',s:'Sort',k:'out'},{n:'Stream reply',s:'Stream',k:'out'},{n:'Count usage',s:'Usage',k:'out'}];
+  const EXTRA=18;  // room under the prompt row for the first-difference label
+  const STEP_OF=[0,1,1,2,3,4,4,4];  // the step at which each row is compared
+  const NAMES=['Serve from Python, copy to Rust','Compare the input steps','Compare the prompt piece by piece','Call the model once, replay its output','Compare the output steps','Write a record, never the text'];
+  function dot(x,y,kind,cls){const c=kind==='same'?'var(--good)':kind==='diff'?'var(--bad)':'var(--mute)';return '<circle'+(cls?' class="rd-new"':'')+' cx="'+x+'" cy="'+y+'" r="6" fill="'+c+'"/>'}
+  function draw(i){
+    const W=RD.width(el),narrow=W<480,lw=narrow?62:118,mid=narrow?34:56,cw=(W-lw-mid)/2,rh=26,rg=8,T=26;
+    const xp=lw,xr=lw+cw+mid,xm=lw+cw+mid/2;let s='';
+    s+=RD.t(xp+cw/2,15,'Python (serves)',{a:'middle',fs:12.5,w:600})+RD.t(xr+cw/2,15,'Rust (shadow)',{a:'middle',fs:12.5,w:600});
+    ROWS.forEach((r,j)=>{const y=T+j*(rh+rg)+(j>3?EXTRA:0),on=STEP_OF[j]<=i,op=on?1:.3;
+      s+='<g opacity="'+op+'">'+RD.t(0,y+rh/2+4,narrow?r.s:r.n,{fs:12,fill:'var(--ink)'});
+      if(r.k==='prompt'){const pw=(cw-8)/3;
+        for(let p=0;p<3;p++){[xp,xr].forEach((x,side)=>{const bad=p===1&&i>=2;
+          s+='<rect x="'+(x+p*(pw+4))+'" y="'+y+'" width="'+pw+'" height="'+rh+'" rx="5" fill="'+(side?'var(--c1)':'var(--c5)')+'" fill-opacity=".22" stroke="'+(bad?'var(--bad)':(side?'var(--c1)':'var(--c5)'))+'" stroke-width="'+(bad?2:1)+'"/>'+RD.t(x+p*(pw+4)+pw/2,y+rh/2+4,(narrow?'':'piece ')+(p+1),{a:'middle',fs:11.5})})}
+      }else if(r.k==='model'){
+        s+='<rect x="'+xp+'" y="'+y+'" width="'+cw+'" height="'+rh+'" rx="13" fill="var(--soft)" stroke="var(--mute)"/>'+RD.t(xp+cw/2,y+rh/2+4,'runs once',{a:'middle',fs:12,w:600});
+        s+='<rect x="'+xr+'" y="'+y+'" width="'+cw+'" height="'+rh+'" rx="13" fill="none" stroke="var(--line)" stroke-dasharray="4 3"/>'+RD.t(xr+cw/2,y+rh/2+4,i>=3?'replayed':'not called',{a:'middle',fs:12,fill:'var(--mute)'});
+        if(i>=3)s+='<path class="rd-new" d="M'+(xp+cw)+' '+(y+rh/2)+' H'+(xr-4)+'" stroke="var(--acc)" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#mr-ar)"/>';
+      }else{
+        [xp,xr].forEach((x,side)=>{s+='<rect x="'+x+'" y="'+y+'" width="'+cw+'" height="'+rh+'" rx="6" fill="'+(side?'var(--c1)':'var(--c5)')+'" fill-opacity=".18" stroke="'+(side?'var(--c1)':'var(--c5)')+'"/>'});
+        let lp='',lr='';
+        if(r.k==='req'){lp=narrow?'serves':'reply to customer';lr=narrow?'copy':'copy, not billed'}
+        else if(j===7){lp=narrow?'billed':'limits and bill';lr=narrow?'compared':'compared only'}
+        if(lp)s+=RD.t(xp+cw/2,y+rh/2+4,lp,{a:'middle',fs:11.5})+RD.t(xr+cw/2,y+rh/2+4,lr,{a:'middle',fs:11.5});
+        if(r.k==='req'&&i>=0)s+='<path d="M'+(xp+cw)+' '+(y+rh/2)+' H'+(xr-4)+'" stroke="var(--mute)" stroke-width="1.5" marker-end="url(#mr-ar)"/>';
+      }
+      if(on&&r.k!=='req'&&r.k!=='model'){const kind=(r.k==='prompt')?'diff':'same';s+=dot(xm,y+rh/2,kind,STEP_OF[j]===i)}
+      s+='</g>';
+    });
+    let y=T+ROWS.length*(rh+rg)+EXTRA+4;
+    if(i>=2){const yy=T+3*(rh+rg);s+=RD.t(narrow?W/2:xm+cw/2,yy+rh+16,'first to differ: piece 2, byte 17',{a:'middle',fs:12,fill:'var(--bad)',w:600})}
+    // the record
+    const rhH=narrow?92:70;
+    s+='<g opacity="'+(i>=5?1:.3)+'"'+(i===5?' class="rd-new"':'')+'><rect x="0" y="'+y+'" width="'+W+'" height="'+rhH+'" rx="10" fill="var(--soft)" stroke="'+(i>=5?'var(--ink)':'var(--line)')+'"'+(i<5?' stroke-dasharray="4 3"':'')+'/>';
+    if(i>=5){const f=[['step','build prompt'],['piece','2 of 3'],['bytes','190 / 190'],['first diff','byte 17'],['text','none']];
+      const per=narrow?3:5,colw=(W-20)/per;
+      f.forEach((p,k)=>{const cx=10+(k%per)*colw,ry=y+18+Math.floor(k/per)*34;s+=RD.t(cx,ry,p[0],{fs:11,fill:'var(--mute)'})+RD.t(cx,ry+16,p[1],{fs:12.5,w:600,fill:k===3?'var(--bad)':'var(--ink)'})});
+    }else s+=RD.t(W/2,y+rhH/2+4,'the record (written at step 6)',{a:'middle',fs:12,fill:'var(--mute)'});
+    s+='</g>';
+    y+=rhH+18;
+    s+=RD.t(W/2,y,i>=5?(narrow?'→ grouped every 10 to 30 min → agent':'→ grouped every 10 to 30 minutes → coordinating agent'):'',{a:'middle',fs:12,fill:'var(--acc)',w:600});
+    const H=y+8;
+    s='<defs><marker id="mr-ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L8 4 L0 8z" fill="var(--acc)"/></marker></defs>'+s;
+    el.innerHTML=RD.svg(W,H,s,'Shadowed request, step '+(i+1)+' of 6: '+NAMES[i]);
+    cap.textContent='Step '+(i+1)+' of 6: '+NAMES[i]+'.';
+  }
+  const A=RD.anim({card:'mr-shadow',ctl:'mr-shadow-ctl',n:6,draw:draw,ms:4200,label:'Shadow step',list:'sx-shadow'});
+  RD.onResize(()=>A.redraw());
+})();
+
+</script>
+<script>/* 25_js_mr_fp.js */
+// Section 4: the fingerprint toy. Builds each request's prompt the way src/recompute.py does (Python's json.dumps defaults on the
+// "Python" side; the port with up to three bugs), records the first differing piece and byte, and groups records by piece and
+// length gap. window.MR_FP.record is checked against every combination in inputs/fingerprints.json by src/check_page.mjs.
+(function(){
+  const F=window.ARTICLE&&window.ARTICLE.fp,box=document.getElementById('mr-fp');if(!F||!box)return;
+  const hex=n=>'\\u'+n.toString(16).padStart(4,'0');
+  // a string as Python's json.dumps writes it: ensure_ascii escapes everything outside space..~ (astral characters as a surrogate pair)
+  function pyStr(s,ascii){let o='"';
+    for(let k=0;k<s.length;k++){const c=s[k],u=s.charCodeAt(k);
+      if(c==='"')o+='\\"';else if(c==='\\')o+='\\\\';else if(c==='\n')o+='\\n';else if(c==='\r')o+='\\r';else if(c==='\t')o+='\\t';
+      else if(c==='\b')o+='\\b';else if(c==='\f')o+='\\f';else if(u<0x20)o+=hex(u);
+      else if(ascii&&(u<0x20||u>0x7e))o+=hex(u);  // UTF-16 code units: an astral character is already its surrogate pair
+      else o+=c}
+    return o+'"'}
+  function dumps(v,ascii){
+    if(v===null)return 'null';if(typeof v==='boolean')return v?'true':'false';if(typeof v==='number')return String(v);
+    if(typeof v==='string')return pyStr(v,ascii);
+    if(Array.isArray(v))return '['+v.map(x=>dumps(x,ascii)).join(', ')+']';
+    return '{'+Object.keys(v).map(k=>pyStr(k,ascii)+': '+dumps(v[k],ascii)).join(', ')+'}'}
+  function pieces(req,bugs){bugs=bugs||[];
+    const tools=req.tools.map(t0=>{const t=JSON.parse(JSON.stringify(t0));
+      if(bugs.includes('desc')&&t.name==='web_search')t.description='';
+      if(bugs.includes('order')){const p=t.input_schema.properties,q={};Object.keys(p).sort().forEach(k=>q[k]=p[k]);t.input_schema.properties=q}
+      return t});
+    const asc=!bugs.includes('emoji');
+    return [F.system,dumps(tools,asc),dumps([{role:'user',content:req.text}],asc)]}
+  const enc=new TextEncoder();
+  function record(req,bugs){const a=pieces(req).map(p=>enc.encode(p)),b=pieces(req,bugs).map(p=>enc.encode(p));
+    for(let k=0;k<3;k++){const x=a[k],y=b[k];let i=0;const m=Math.min(x.length,y.length);while(i<m&&x[i]===y[i])i++;
+      if(i<m||x.length!==y.length)return {id:req.id,step:'build prompt',piece:k+1,byte:i,py:x.length,rs:y.length}}
+    return {id:req.id,match:true}}
+  window.MR_FP={record,pieces};
+  const on=new Set(F.bugs);
+  const out=document.getElementById('mr-fp-out'),tab=document.getElementById('mr-fp-tab'),tt=document.getElementById('mr-fp-t');
+  const gapTxt=g=>g===0?'same length':g>0?'Python '+g+' bytes longer':'Rust '+(-g)+' bytes longer';
+  function render(){
+    const bugs=F.bugs.filter(b=>on.has(b)),recs=F.requests.map(r=>record(r,bugs)),d=recs.filter(r=>!r.match);
+    const G=new Map();d.forEach(r=>{const k=r.piece+'|'+(r.py-r.rs);if(!G.has(k))G.set(k,[]);G.get(k).push(r)});
+    out.innerHTML=RD.stat('requests that differ',d.length+' of '+recs.length,'')+RD.stat('fingerprints',G.size,'groups of records')+RD.stat('bugs in the port',bugs.length,bugs.length?'':'the port matches');
+    let h='<tr><th>Fingerprint (piece, length gap)</th><th>Requests</th><th>First byte</th><th>Python / Rust bytes</th></tr>';
+    [...G.entries()].sort((x,y)=>x[0]<y[0]?-1:1).forEach(([k,rs])=>{const [p,g]=k.split('|');
+      const bytes=[...new Set(rs.map(r=>r.byte))].join(', ');
+      h+='<tr><td>piece '+p+', '+gapTxt(+g)+'</td><td>'+rs.map(r=>'#'+r.id).join(' ')+'</td><td class="n">'+bytes+'</td><td class="n">'+rs.map(r=>r.py+' / '+r.rs).join('<br>')+'</td></tr>'});
+    if(!G.size)h+='<tr><td colspan="4" class="mr-ok">Every request matches: no records.</td></tr>';
+    tab.innerHTML=h;
+    tt.textContent=bugs.length===3?'Records grouped by fingerprint for the port as it stands':bugs.length?'After fixing '+(3-bugs.length)+' bug'+(3-bugs.length>1?'s':'')+': '+G.size+' fingerprint'+(G.size===1?'':'s')+' left':'All three fixed: the versions match';
+  }
+  document.getElementById('mr-fp-bugs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+    const k=b.dataset.b;if(on.has(k))on.delete(k);else on.add(k);b.classList.toggle('on',on.has(k));b.setAttribute('aria-pressed',on.has(k));render()});
+  render();
+})();
+
+</script>
+<script>/* 26_js_mr_loops.js */
+// Section 5: the web-search bug through the three nested loops, seven steps (step list sx-loops in 20_read_d.html).
+// Redrawn from the article's Figures 10 to 14; positions are schematic, the events and their order are the article's.
+(function(){
+  const el=document.getElementById('mr-loops-svg');if(!el)return;
+  const cap=document.getElementById('mr-loops-cap');
+  const NAMES=['A new kind of record','Inner loop: reproduce','Inner loop: make them match','The seam: review','Memory loop: a note','Outer loop: production decides','Memory loop: permanent checks'];
+  // where the bug's marker sits: m memory, o outer, i inner, s seam; and what the card says at that step
+  const AT=['o','i','i','s','m','o','m'];
+  const NOTE=[['new fingerprint → coordinator → worker','neutral'],['input check under 1 s: differs as recorded','neutral'],['copied text: prompts match, check passes','good'],['rejected: throwaway code','bad'],['note: decision, reason, right fix','neutral'],['fix deployed: fingerprint gone?','good'],['CLAUDE.md rules, drift tests, lints, merge check','good']];
+  function draw(i){
+    const W=RD.width(el),narrow=W<480,H=narrow?330:320,pad=narrow?10:16;
+    // bands: the memory loop's own strip at the bottom (below the outer loop), the outer loop's strip below the inner loop
+    const oy=44,oh=H-oy-46,iy=oy+48,ih=oy+oh-iy-62;
+    const R=[{k:'m',x:0,y:0,w:W,h:H,l:'Memory loop',d:narrow?'rules every agent reads':'corrections become rules, checks, tests'},
+             {k:'o',x:pad,y:oy,w:W-2*pad,h:oh,l:'Outer loop',d:narrow?'shadowed traffic, hours':'shadowed live traffic, hours or days'},
+             {k:'i',x:2*pad,y:iy,w:W-4*pad,h:ih,l:'Inner loop',d:narrow?'sandbox, under 1 s':'sandbox, local checks under a second'}];
+    const act=AT[i];let s='';
+    R.forEach(r=>{const a=act===r.k||(act==='s'&&r.k==='i');
+      s+='<rect x="'+(r.x+1)+'" y="'+(r.y+1)+'" width="'+(r.w-2)+'" height="'+(r.h-2)+'" rx="14" fill="'+(a?'var(--acc)':'var(--card)')+'" fill-opacity="'+(a?.1:1)+'" stroke="'+(a?'var(--acc)':'var(--line)')+'" stroke-width="'+(a?2:1)+'"'+(r.k==='i'&&act==='s'?' stroke-dasharray="6 4"':'')+'/>';
+      s+=RD.t(r.x+12,r.y+19,r.l,{fs:12.5,w:600,fill:a?'var(--acc)':'var(--ink)'})+RD.t(r.x+12,r.y+35,r.d,{fs:11.5,fill:'var(--mute)'})});
+    const seamY=iy+ih;
+    s+=RD.t(W/2,seamY+(act==='s'?38:17),'seam: pull-request review',{a:'middle',fs:11.5,fill:act==='s'?'var(--bad)':'var(--mute)',w:act==='s'?600:400});
+    // the tag's line: inner centre, on the seam, the outer strip, the memory strip
+    const ty={i:iy+ih/2+18,s:seamY+8,o:oy+oh-14,m:H-15}[act];
+    const n=NOTE[i],col=n[1]==='bad'?'var(--bad)':n[1]==='good'?'var(--good)':'var(--ink)';
+    const tw=Math.min(W-40,n[0].length*(narrow?6.2:6.7)+24),tx=W/2-tw/2+8;
+    s+='<g class="rd-new"><circle cx="'+(tx-10)+'" cy="'+(ty-4)+'" r="7" fill="var(--bad)"/>';
+    s+='<rect x="'+tx+'" y="'+(ty-16)+'" width="'+tw+'" height="24" rx="12" fill="var(--card)" stroke="'+col+'"/>'+RD.t(tx+tw/2,ty,n[0],{a:'middle',fs:narrow?11:12,fill:col,w:600})+'</g>';
+    el.innerHTML=RD.svg(W,H,s,'Three nested loops, step '+(i+1)+' of 7: '+NAMES[i]);
+    cap.textContent='Step '+(i+1)+' of 7: '+NAMES[i]+'.';
+  }
+  const A=RD.anim({card:'mr-loops',ctl:'mr-loops-ctl',n:7,draw:draw,ms:4500,label:'Loop step',list:'sx-loops'});
+  RD.onResize(()=>A.redraw());
+})();
+
+</script>
+<script>/* 99_js_tabs.js */
+// ---- Tabs ---- (replace mr-tab with the page prefix plus "-tab", e.g. gm-tab, so each page remembers its own last tab)
+(function(){
+  const bar=document.getElementById('tabs');const btns=[...bar.querySelectorAll('button')];
+  const shown={};
+  function show(id,save){
+    btns.forEach(b=>b.setAttribute('aria-selected',b.dataset.t===id?'true':'false'));
+    document.querySelectorAll('.tab').forEach(t=>{t.hidden=t.id!==id});
+    // charts in a newly shown tab measure their width now
+    (window.TAB_RENDER&&window.TAB_RENDER[id]||[]).forEach(f=>{try{f()}catch(e){}});
+    shown[id]=1;dispatchEvent(new Event('resize'));
+    if(save){try{localStorage.setItem('mr-tab',id)}catch(e){}}
+  }
+  btns.forEach(b=>b.addEventListener('click',()=>show(b.dataset.t,true)));
+  bar.addEventListener('keydown',e=>{const i=btns.findIndex(b=>b.getAttribute('aria-selected')==='true');
+    if(e.key==='ArrowRight'||e.key==='ArrowLeft'){const n=btns[(i+(e.key==='ArrowRight'?1:btns.length-1))%btns.length];n.focus();show(n.dataset.t,true)}});
+  // links inside the reading tab that point at other tabs
+  document.querySelectorAll('a[data-tab]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();show(a.dataset.tab,true);const to=a.dataset.to&&document.getElementById(a.dataset.to);(to||bar).scrollIntoView({block:'start'})}));
+  let start='t-read';try{const v=localStorage.getItem('mr-tab');if(v&&document.getElementById(v))start=v}catch(e){}
+  // a link may name a tab in the URL (page/#t-kv): open it
+  try{const h=decodeURIComponent(location.hash.slice(1));if(h.startsWith('t-')&&document.getElementById(h))start=h}catch(e){}
+  show(start,false);
+})();
+
+</script>
+</div></body></html>

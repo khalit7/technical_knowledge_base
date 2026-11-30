@@ -24,3 +24,6 @@ The best technical articles of each window (long-form posts, explainers, essays 
 - [After 600 experiments, here's what I discovered about JEPA world models](jepa_600_experiments/) (Haddy Alchaer; 11 November 2026)
 - [How well do agents use test/verification techniques?](danluu_agentic_testing/) (Dan Luu; 7 September 2026)
 - [WorldTUI: I trained a 360M model to pretend to be a terminal](worldtui_terminal_world_model/) (Simon Edwardsson; 21 October 2026)
+- [Does Task Framing Change How Claude Code Works? A Preliminary Study](claude_code_task_framing/) (Xinya Du; November 2026)
+- [Predicting LoRA size for any dataset](lora_size_prediction/) (Engram; 24 November 2026)
+- [Migrating our Messages API to Rust](messages_api_rust_migration/) (Anthropic; 25 November 2026)

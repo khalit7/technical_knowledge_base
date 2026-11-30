@@ -1,0 +1,38 @@
+<div class="s3sp"><div class="s3R"><figure class="card wp-fig" id="mr-shadow">
+<div class="t">One shadowed request: the model runs once, both versions are compared step by step, and only the shape of the first difference is kept</div>
+<div id="mr-shadow-svg"></div>
+<div class="an-cap" id="mr-shadow-cap"></div>
+<div class="an-ctl" id="mr-shadow-ctl"></div>
+<figcaption>Redrawn from the article's Figures 5 and 8, with its made-up example values: piece 2 of 3 differs from byte 17, two schema keys in another order, 190 bytes in both versions.</figcaption>
+</figure></div><div class="s3L">
+<section id="s-shadow"><h2>3. Shadowing an API that cannot run twice and cannot be read</h2>
+[[ar:Running requests through old and new code|Detecting parity with production]]
+<p><b>Shadowing, sending live requests to old and new code and comparing, was the obvious tool, and its usual assumptions all failed.</b> Shadow tools {{often assume that a request can safely run twice|ar:often assume that a request can safely run twice}} (here it would count twice against limits and bill) or that the service is deterministic (diff tools such as Twitter's Diffy learn what varies by running the old code twice, and would ignore Claude's whole reply as noise). And nobody could read the traffic. The design:</p>
+<ol class="sx" id="sx-shadow">
+<li><b>Serve from Python, copy to Rust.</b> The customer gets Python's reply, and only Python's run counts toward limits and billing.</li>
+<li><b>Compare the input steps.</b> Accept or reject, then the resolved settings (defaults, limits): each is a checkpoint, and here both match.</li>
+<li><b>Compare the prompt piece by piece.</b> The first checkpoint to differ says roughly where the port's code differs: building the prompt, piece 2, from byte 17. A small deviation matters because {{Claude accepts almost any prompt|ar:since Claude accepts almost any prompt}}: no error is raised, the answer just changes.</li>
+<li><b>Call the model once and replay its output.</b> {{we ran the model once and replayed the model output to Rust|ar:we ran the model once and replayed the model output to Rust}}, so nondeterminism cannot create or hide a difference.</li>
+<li><b>Compare the output steps.</b> Sorting the reply into text, thinking and tool calls, streaming it, counting usage. The article's examples of real differences: newlines that Python strips, two usage fields missing.</li>
+<li><b>Write a record, never the text.</b> Step, piece, both lengths and the first differing byte go to the logs; a script groups them every 10 to 30 minutes and wakes a coordinating Claude agent only for a new kind of record.</li>
+</ol>
+<p><b>The privacy constraint shaped the signal.</b> Because nobody read text, the team {{recorded the shape of each difference|ar:we recorded the shape of each difference}}; the checkpoint locates it in the code, and the fingerprint (section 4) tells one bug from another.</p>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L"><section id="s-fp">
+<h2>4. Fingerprints: one bug leaves the same shape on every request</h2>
+[[ar:Once we knew roughly where each diff resided|Fingerprint]]
+<p><b>A fingerprint is where a difference begins and how much the lengths differ, within the step and piece the checkpoint found.</b> {{one bug tends to leave the same fingerprint|ar:one bug tends to leave the same fingerprint on every request it affects}}, so hundreds of thousands of near-identical records collapse into a few groups, each a task for one agent, and a build-to-build count of each group shows whether a fix worked.</p>
+<p><b>Only the first difference is recorded, so a big bug hides the others.</b> In the article's Figure 9 a fingerprint A at the start of the prompt covered nearly every mismatch; once it was fixed, two older groups, B and C, appeared. The toy on the right reproduces that with real serialisation: eight made-up requests whose prompt (system text, tools, conversation) is built by Python's <code>json.dumps</code> and by a port carrying three bugs of the kinds the article reports. Toggle a bug off to fix it.</p>
+<p class="mr-pred small"><b>Predict before you click:</b> with all three bugs in the port, six of eight requests differ. Fix only the missing description. Will fewer groups remain, and will any group you had not seen appear?</p>
+<p><b>What the toy shows that a sentence does not:</b> fixing one bug can raise a group's count and create a new fingerprint, and one bug can leave two fingerprints (request 8's curly apostrophe adds 3 escaped bytes to the emoji's 8). The article's agents met the second case with the web-search bug, whose missing text {{fell at other positions in the prompt|ar:because the missing text fell at other positions in the prompt}}; the memory loop (section 5) linked those records to the known bug.</p>
+</section></div>
+<div class="s3R"><div class="s3side"><figure class="card wp-fig" id="mr-fp">
+<div class="t" id="mr-fp-t">Records grouped by fingerprint for the port as it stands</div>
+<div class="small mute">Bugs in the port (tap to fix or restore):</div>
+<div class="mr-bugs" id="mr-fp-bugs" role="group" aria-label="Bugs in the port"><button data-b="desc" class="on" aria-pressed="true">web_search description missing</button><button data-b="order" class="on" aria-pressed="true">schema keys sorted</button><button data-b="emoji" class="on" aria-pressed="true">non-ASCII written as is</button></div>
+<div class="mr-out" id="mr-fp-out"></div>
+<div class="mr-tw"><table class="mr-tab" id="mr-fp-tab"></table></div>
+<figcaption>Illustrative requests and bugs; the bytes are exact. Python side: <code>json.dumps</code> with its defaults (non-ASCII escaped as <code>\uXXXX</code>, so an emoji is 12 bytes instead of 4). Record: the first piece that differs, its first differing byte, Python and Rust lengths in bytes (the article's format). Grouping key: piece and length gap. Computed in the page; every combination checked against <code>src/recompute.py</code>, which runs Python's own <code>json</code>.</figcaption>
+</figure></div></div></div>

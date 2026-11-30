@@ -20,7 +20,8 @@
     {d:'2026-08-14',n:'GLM-5.3',l:'f',p:744,a:40,ctx:'1M',lic:'GLM-5.3 License'},
     {d:'2026-08-26',n:'GLM-5.3-Flash',l:'s',p:320,a:18,ctx:'1M',lic:'MIT'},
     {d:'2026-09-11',n:'Atria Dawn Preview',l:'d',p:744,ctx:'256K',lic:'MIT'},
-    {d:'2026-10-12',n:'GLM-Legal',l:'s',ctx:'',lic:'closed, by application'}];
+    {d:'2026-10-12',n:'GLM-Legal',l:'s',ctx:'',lic:'closed, by application'},
+    {d:'2026-11-23',n:'GLM-5.4',l:'f',p:750,ctx:'1M',lic:'Coding Plan only'}];
   const LANES=[['f','Flagship'],['s','Flash and small'],['v','Vision'],['d','Built on GLM'],['c','Corporate']],LC={f:'var(--c1)',s:'var(--c3)',v:'var(--c4)',d:'var(--c2)',c:'var(--mute)'};
   const t=s=>new Date(s+'T00:00:00Z').getTime();
   let zoom=false,sel=null;
