@@ -123,6 +123,9 @@ hand(key="minimax-m2", label="MiniMax-M2", fam="dense", groups=[{"n": 62, "e": 2
 hand(key="minimax-m3", label="MiniMax-M3", fam="latent", groups=[{"n": 57, "e": 1024, "win": 0, "idx": 128, "topk": 2048}, {"n": 3, "e": 1024, "win": 0, "idx": 0, "topk": 0}],
      params=427040140160, paramsNote="Hugging Face safetensors total", maxCtx=1048576, src=MM.format("MiniMax-M3"), rev="f0e1c1e04d",
      **{"from": "MiniMax page and config.json (60 layers, GQA 64/4 x 128: 120 KiB per token; 57 MSA layers (sparse_attention_freq) with one 128-number index key per token, BF16 assumed: 14.25 KiB; top 16 blocks of 128)"})
+hand(key="minimax-m4", label="MiniMax-M4", fam="latent", groups=[{"n": 68, "e": 256, "win": 0, "idx": 32, "topk": 2048}],
+     params=2.74e12, paramsNote="MiniMax's stated total (weights not released)", maxCtx=1048576, src="https://arxiv.org/abs/2612.07395", rev="v1",
+     **{"from": "MSA2 paper page (68 MSA2 layers; one 256-number key-value vector per token shared by all 128 query heads; a 128-number index key per 4 tokens, 32 per token; top 128 blocks of 16; 288 numbers per token and layer against M3's 1,152; stored in FP8 in M4, bf16 here)"})
 hand(key="deepseek-v4-pro", label="DeepSeek-V4-Pro", fam="latent", tokB=4939.5, fixB=128 * 576 * 61, groups=[],
      src="https://arxiv.org/abs/2606.19348", **{"from": "DeepSeek page (30 CSA x 160 B + 31 HCA x 4.5 B per token; FP8 entries, FP4 indexer; 128-token windows of 576 B in 61 layers)"})
 hand(key="deepseek-v4-flash", label="DeepSeek-V4-Flash", fam="latent", tokB=3450, fixB=128 * 576 * 43, groups=[], pubTokB=3514,

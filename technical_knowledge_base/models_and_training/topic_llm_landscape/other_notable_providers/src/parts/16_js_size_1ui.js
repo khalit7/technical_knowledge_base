@@ -7,7 +7,7 @@
     const narrow=$('sz').clientWidth<560,W=narrow?360:760,H=narrow?380:440,pl=narrow?42:52,pr=narrow?8:14,pt=14,pb=38;
     const rows=MODELS.filter(m=>refs||!m.ref);let s='',f;
     if(view==='time'){
-      const t0=Date.parse('2024-07-01'),t1=Date.parse('2026-11-25'),lx=v=>pl+(W-pl-pr)*(v-t0)/(t1-t0);
+      const t0=Date.parse('2024-07-01'),t1=Date.parse('2026-12-10'),lx=v=>pl+(W-pl-pr)*(v-t0)/(t1-t0);
       const lg=Math.log10,ly=v=>pt+(H-pt-pb)*(1-(lg(v)-lg(1.5))/(lg(9000)-lg(1.5)));
       [[2,'2B'],[10,'10B'],[100,'100B'],[1000,'1T']].forEach(([v,l])=>{s+='<line x1="'+pl+'" x2="'+(W-pr)+'" y1="'+ly(v)+'" y2="'+ly(v)+'" stroke="var(--line)"/><text x="'+(pl-5)+'" y="'+(ly(v)+4)+'" font-size="10.5" text-anchor="end" fill="var(--mute)">'+l+'</text>'});
       ['2024-07-01','2025-01-01','2025-07-01','2026-01-01','2026-07-01'].forEach(d=>{const x=lx(Date.parse(d));s+='<line x1="'+x+'" x2="'+x+'" y1="'+pt+'" y2="'+(H-pb)+'" stroke="var(--line)"/><text x="'+x+'" y="'+(H-pb+15)+'" font-size="10.5" text-anchor="middle" fill="var(--mute)">'+(d.slice(5,7)==='01'?'Jan ':'Jul ')+d.slice(0,4)+'</text>'});

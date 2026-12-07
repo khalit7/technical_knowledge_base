@@ -77,3 +77,4 @@ Not an HTML page: in Notion it is a one-line description followed by the Papers 
 - `dense_rewards_grpo/`: Are Dense Rewards Worth Their Tokens in GRPO?
 - `budget_internalization/`: Budget Internalization: Fixed-Budget RLVR Trades Test-Time Scaling for In-Budget Accuracy
 - `mixture_of_loops_transformer/`: Mixture-of-Loops Transformer
+- `minimax_sparse_attention_2/`: MiniMax Sparse Attention 2: Hardware-Efficient Long-Context Modeling at Frontier Scale

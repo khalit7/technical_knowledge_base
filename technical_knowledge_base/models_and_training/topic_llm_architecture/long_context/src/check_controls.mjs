@@ -12,7 +12,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   p.on('pageerror', e => errs.push('pageerror ' + e.message)); p.on('console', m => m.type() === 'error' && errs.push('console ' + m.text()));
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto('file://' + path.resolve(page)); await new Promise(r => setTimeout(r, 300));
-  const tabs = await p.$$eval('button[data-t]', bs => bs.map(b => b.dataset.t));
+  const tabs = await p.$$eval('#tabs button[data-t]', bs => bs.map(b => b.dataset.t));
   for (const t of tabs) {
     if (only && t !== only) continue;
     await p.click(`button[data-t=${t}]`); await new Promise(r => setTimeout(r, 150));

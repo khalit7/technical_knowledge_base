@@ -90,7 +90,6 @@ const TIER=(p,ctx)=>p.hi&&ctx>p.hi.over?Object.assign({},p,p.hi):p;
     ['Opus 4.6',T(OFF,A,'Extended thinking (deprecated)',X,OFF),'high',0,1],
     ['Sonnet 4.6',T(OFF,A,'Extended thinking (deprecated)',X,OFF),'high',0,1],
     ['Opus 4.5',T(OFF,X,EXT,X,OFF),'high',0,0],
-    ['Sonnet 4.5',T(OFF,X,EXT,X,OFF),null,0,0],
     ['Haiku 4.5',T(OFF,X,EXT,X,OFF),null,0,0]
   ];
   function draw(){

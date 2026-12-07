@@ -1,0 +1,58 @@
+Short extracts from the MiniMax-M4 technical report (docs/MiniMax_M4_Technical_Report.pdf in github.com/MiniMax-AI/MiniMax-M4, read 7 December 2026 with pdftotext -layout; long dashes replaced by --). Section labels are the report's.
+
+[README, release status] We will release the weights soon.
+
+[abstract] 2.74T total parameters, 66B active parameters per token, and a 1M-token context window.
+
+[4.2, Model Architecture]
+Model Architecture. M4 has a hidden size of 7,168 and comprises 68 layers, of which the first
+four are dense layers. All attention layers adopt MSA2, with the first two layers omitting indexer
+lookahead. Each attention layer uses 128 query heads and a single KV head with a head dimension
+of 256; in the Main Branch, the block size is 16 and 2,048 tokens are retrieved per query. The Index
+Branch uses 16 query heads and a single key head with a head dimension of 128. Each MoE layer
+comprises 384 routed experts with top-4 routing alongside one shared expert, where each expert
+has an FFN intermediate size of 5,120.
+
+[3.1, kernel benchmark]
+Finally, we compare the achieved throughput (TFLOP/s) of the sparse attention kernels for QSA (Qiu
+et al., 2026), GLM DSA (GLM-5 Team et al., 2026), DeepSeek-V4-Pro CSA (DeepSeek-AI, 2026a),
+MSA (Lai et al., 2026a), and MSA2 (Figure 6). Timings cover only the attention kernels (excluding
+indexer computation and TopK selection), with each method retaining its native head configuration.
+Throughput is computed from useful attention FLOPs, including attention-probability recomputation
+in the backward pass. Relative to MSA, MSA2 delivers 3.98× the throughput in BF16 forward, 1.54×
+in BF16 backward, 4.48× in FP8 prefill, and 8.00× in FP8 decode. Across all four workloads, MSA2
+achieves the highest throughput among the tested implementations and configurations.
+
+[2.4.2, Quantization Aware Training]
+keeps backward computation consistent with the quantized forward pass. Sparse attention uses FP8
+E4M3 qkv without block scaling. Both indexer queries and keys undergo block-scaled FP4 quanti-
+zation. Their dequantized representations are used for BF16 score computation, exposing sparse
+selection to index quantization error during training. For the value gradient, backward reconstructs
+
+[3.3.1, inference on Zhenwu M890 and Ascend 950DT supernodes]
+Speculative online softmax for MSA2 sparse attention. This optimization exploits an empirical
+property of the indexer: tokens receiving high indexer scores largely coincide with those receiving
+high scores in main attention. Moreover, because TopK emits selected KV blocks in descending order
+long-sequence, many-block sparse regimes. The kernel falls back to the full online softmax update
+only when this assumption is violated. This fallback preserves numerical accuracy while accelerating
+the MSA2 kernel by roughly 10%.
+Standalone placement of the 2-layer lookahead indexer. M4 employs a 2-layer lookahead in-
+dexer originally designed to overlap indexer computation with communication. On domestic supern-
+odes, however, inter-device communication is already so fast that such overlap yields limited benefit,
+leaving the indexer as a serialized step on the main model’s critical path. We therefore decouple the
+indexer from the main model and place it on a separate group of devices, using a device allocation ra-
+tio that allows indexer computation to proceed independently and in parallel with the main model’s
+forward path. This layout reduces end-to-end inference latency by about 10%, with less than a 2%
+reduction in throughput.
+
+[3.3.2, MFlashKV]
+histories for changing sparse selections. MFlashKV extends this capacity through model--storage co-
+design. In its SSD-backed configuration, complete histories reside on local or remote SSDs, while
+HBM holds active sessions’ compressed indices, pinned sink and local blocks, and cached historical
+KV. This organization retains frequently accessed state close to computation while allowing cold
+histories to grow beyond HBM capacity.
+
+[cover figure note]
+2.7T M4 on Huawei Ascend 950DT to match smaller peer models on NVIDIA’s flagship GPUs. With
+0.50× GB300’s HBM capacity/bandwidth and 0.13× its FP4 peak computation (inset), M4 reaches
+1,589 tps/chip at 100 tps/user, matching GB300 peers and beating all GB200 baselines2 .

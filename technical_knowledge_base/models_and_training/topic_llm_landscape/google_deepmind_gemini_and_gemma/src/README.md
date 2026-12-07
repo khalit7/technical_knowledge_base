@@ -118,3 +118,5 @@ Set `SEL='#id'` to screenshot one element. The screenshots are in `shots/`.
 - `viz_ideas.md`: the candidates, how they scored, where each one went, and what was rejected.
 
 Overlap fix (19 October 2026): the Gemma tab's batching section no longer derives the touched-experts formula E(B) = n[1 − (1 − k/n)^B]; it points to Mixture of experts section 8 (3fd5c17b0d0d81fda06bf955af7c2b58) and keeps Gemma's own numbers (the back-solved P_shared and P_expert, the chip peaks, the crossovers, the calculator).
+
+2026-12-07 update: header 32 to 34 min core, 16 to 17 closed. Added the durable lesson that a deprecation which reroutes a model code is a model change (cost section, core); Gemini 4 Live, the Argon deprecation and the 2.5 reroutes in the lineup, release notes and timeline; Gemini's own caching facts in the lineup with a link to Caching (section 11) for cross-provider economics. The cost widget now prices Argon at its list rate (introductory period over).

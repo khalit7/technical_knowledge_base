@@ -27,3 +27,6 @@ The best technical articles of each window (long-form posts, explainers, essays 
 - [Does Task Framing Change How Claude Code Works? A Preliminary Study](claude_code_task_framing/) (Xinya Du; November 2026)
 - [Predicting LoRA size for any dataset](lora_size_prediction/) (Engram; 24 November 2026)
 - [Migrating our Messages API to Rust](messages_api_rust_migration/) (Anthropic; 25 November 2026)
+- [Agent Harnesses Need Their eBPF](agent_harnesses_ebpf/) (Ron Yifeng Wang and Aditya Akella, UT Austin; 1 December 2026)
+- [Measuring model capabilities for pacing the frontier](kaplan_pacing_frontier/) (Jared Kaplan, Anthropic; 4 December 2026)
+- [How Far Behind Are Open-Weight Models?](raschka_open_weight_lag/) (Sebastian Raschka; 3 December 2026)

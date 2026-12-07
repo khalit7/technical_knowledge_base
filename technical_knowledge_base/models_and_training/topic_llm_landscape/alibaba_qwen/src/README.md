@@ -127,3 +127,6 @@ Whole-model KV-cache sizing now lives only on [Long context](n:3fd5c17b0d0d81059
 
 ## 2026-10-26 trim
 The one-screen table overlapped the hero: the open table now keeps the four differences the figure cannot show (global-batch balancing, extra capacity, reasoning modes, distillation); the full eight-row table moved unchanged into a closed block below it (ledger 53 depth). Core still 23 min.
+
+## 2026-12-07 update: Qwen4-35B-A3B
+Header 26 to 27 min core (13 closed unchanged): one paragraph in the QSA section saying the Qwen4 open model keeps Flash-Next's design (layout, QSA, n-gram table, gated residual; 1,048,576 native context; 20 KiB of cache per token, calculated from its config), the licence box and lineage paragraph, a lineup row, a release note, a timeline dot and a Licence checker row. The length is right: the new model adds no mechanism, only confirmation that the preview's design shipped. Not done: the Configs tab still recomputes eight checkpoints; Qwen4-35B-A3B's config would be the ninth (its experts are about 92% of its 35B, which would make the "97 to 99%" bullet untrue).

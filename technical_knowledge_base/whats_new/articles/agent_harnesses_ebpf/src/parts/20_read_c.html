@@ -1,0 +1,86 @@
+
+<section id="s-eval"><h2>The results, with the runs behind each</h2>
+[[ah:evaluation|Evaluation]]
+<p><b>Every number below is the authors' own, from runs nobody outside can repeat yet</b> (the code is promised; there is a waitlist). The run counts matter as much as the gains, so they sit in the table. All but the first row use Claude Code as the harness.</p>
+<div class="tw"><table>
+<tr><th>Workload</th><th>Setup</th><th>Vanilla</th><th>With ext</th><th>Runs</th></tr>
+<tr><td>Five long tasks (bash-only harness)</td><td>Haiku 5.5, 32K budget</td><td>92% success</td><td>100% at 1.30x cost (extra-high effort: 100% at 1.79x; masking all but 10 outputs: 100% at 2.37x)</td><td>25 per setting</td></tr>
+<tr><td>Multi-hop research QA, 24 questions over about 1,650 documents</td><td>Haiku 5.5, 100K budget</td><td>33% all 24 right; 75% mean accuracy; 4.4 compactions</td><td>53% (+20 points, 95% CI 6 to 33); 87%; 2.6 compactions; 0.92x cost (1.00x with policy writing)</td><td>102 per setup</td></tr>
+<tr><td>Incident audit, 204 fields over 18 dossiers</td><td>Sonnet 4.6, default 200K window</td><td>0/204 twice (breaker after 10 requests)</td><td>199/204 and 204/204</td><td>2 per setup</td></tr>
+<tr><td>Same audit</td><td>Haiku 5.5, 200K</td><td>0/204 three times; a fixed policy 0/204 twice at $5</td><td>197, 154, 198 at $5; 204 twice at $9 (spending under $6)</td><td>2 or 3</td></tr>
+<tr><td>SWE-Marathon builds (Stripe-like API, 83 tests; Mastodon-like server, 150)</td><td>Haiku, Sonnet, Opus 5.5, 100K budget</td><td colspan="2">ext: +12 points of tests passed at 0.85x cost, about half as many compactions</td><td>not stated</td></tr>
+<tr><td>Nine coding tasks (DeepSWE, SWE-bench Pro, Terminal-Bench 2.1)</td><td>default 1M window, one reusable policy</td><td>Opus 14/27; Sonnet 15/27; Haiku 15/27</td><td>Opus 22/27 (+29.6 points, CI 18.5 to 44.4) at 0.99x; Sonnet 18/27 (CI -7.4 to 29.6) at 1.19x; Haiku 15/27 at 0.40x</td><td>27 per model</td></tr>
+<tr><td>Incident-log QA under a $0.30 cap</td><td>Haiku, Sonnet, Opus 5.5</td><td colspan="2">ext within $0.30 in 6 of 6 runs, all three answers in 5; Exo, told the budget, overspent in 2 of 6</td><td>2 per model</td></tr>
+<tr><td>Policies written by Qwen3.5-9B (LoRA), executed by Claude Code with Haiku 5.5</td><td>held-out research QA, 100K</td><td>base model: 12.5% of runs get a verified policy</td><td>stage 1 (verifier as GRPO reward): 97.8% (313 of 320), 80.9% accuracy; stage 2 (expert iteration on outcomes): 100%, 86.4% (+5.6 points, CI 1.1 to 9.8) at 1.03x cost</td><td>320 per author</td></tr>
+<tr><td>Log audit of the implementation</td><td>all ext runs</td><td colspan="2">zero dropped task constraints, zero requests over the context budget, zero modified test files</td><td>556 runs, 13,717 requests</td></tr>
+</table></div>
+<p class="small mute">Against vanilla Claude Code (80 runs), the stage-2 policy author raised Haiku 5.5's research-QA accuracy from 69.8% to 89.2% (+19.4 points, CI 10.6 to 28.4) at 1.06x cost; a fixed 80% compaction threshold alone reached 78.8%. ({{in the article|ah:rl-training-learning-to-write-better-policies}}; the coding policy: {{in the article|ah:short-coding-tasks-learning-better-policies-across-runs}}; the audit: {{in the article|ah:independent-safety-audit}}.)</p>
+<p><b>The coding gain came from what the policy says, learned from failures.</b> The authors replayed 12 Opus trials and asked Opus, before its first edit, what would help; in five of eight failed trials it named the exact ambiguous decision that later sank it. The distilled policy appends short guidance at the start (follow the task's wording and examples, no unrequested changes, fix environment problems locally), holds the first attempt to stop and asks the agent to revisit decisions it would have asked about, and compacts before a higher price tier. Task-specific policies before that had cut Haiku's cost to 0.60x but not raised Opus's accuracy ({{in the article|ar:queried Opus before its first code edit}}).</p>
+</section>
+
+<div class="s3sp"><div class="s3L"><section id="s-thrash">
+<h2>Compaction thrashing: the failure the policies fix most clearly</h2>
+[[ah:compaction-thrashing-keeping-long-tasks-running|Compaction thrashing]]
+<p><b>When the summary and re-attached files fill most of the window, one large read triggers the next compaction.</b> Claude Code stops the session after the context refills within three turns of a compaction three times in a row; its warning reads "Autocompact is thrashing", and the post cites four GitHub issues about it ({{issue 85489, beyond the article|https://github.com/anthropics/claude-code/issues/85489}}; {{in the article|ar:built-in breaker terminates the session}}). In the audit above the initial request alone took 84K of Sonnet 4.6's 200K, and whole-dossier reads (about 90K each) tripped the breaker after 10 requests. The agent's policy capped how much of each oversized output entered the context, which is all it took to finish.</p>
+<p><b>The figure is one Mastodon build per setup at a 100K budget.</b> Opus 5.5 in vanilla Claude Code compacted six times in 22 tool calls, hit the breaker and passed 0 of 150 tests; with ext it compacted ten times (nine chosen by the policy) over 128 calls and passed 147 of 150. One run each: it shows the mechanism, not a rate.</p>
+</section></div>
+<div class="s3R"><div class="s3side"><figure class="card wp-fig" id="eb-saw">
+<div class="t">Vanilla compactions come back to back and end the run; the policy's are spread out</div>
+<div id="eb-saw-svg"></div>
+<div class="wp-lg"><span><i style="background:var(--mute)"></i>vanilla Claude Code</span><span><i style="background:var(--c1)"></i>ext</span><span><i style="border:2px solid var(--ink);background:none;border-radius:99px"></i>compaction</span></div>
+<figcaption>Context tokens after each tool call, Opus 5.5 building a Mastodon-style server under a 100K budget; redrawn from the post's figure data. Vanilla: 22 calls, compactions after calls 8, 10, 12, 17, 19 and 21, peak 88,724 tokens, 0/150 tests. ext: 128 calls, compactions after calls 10, 14, 18, 28, 29, 36, 43, 55, 63 and 87, peak 97,262 tokens, 147/150 tests.</figcaption>
+</figure></div></div></div>
+
+<div class="s3sp"><div class="s3L"><section id="s-spend">
+<h2>A spending cap that does not strand the agent</h2>
+[[ah:enforcing-a-spending-limit|Enforcing a spending limit]]
+<p><b>A hard cap alone ends the run; a cap plus output shaping lets it finish.</b> The task: three questions about a 15,818-line log (about 1.2M tokens) whose prompt tells the agent to read it all in 400-line chunks, though searching finds every answer. The proxy reserves each request's worst-case cost (input at the highest applicable rate plus the maximum output) before forwarding it, refuses any call that would pass $0.30, and reconciles with the bill afterwards ({{in the article|ar:reserving each request's estimated input cost}}). On its own that aborts the session after a few chunks. So the operator adds two rules: an output over 2,000 tokens may not enter whole if the remaining budget cannot pay for it, and a shaped output must fit what remains (with a 500-token floor). The full output is saved on disk, so the agent learns the file exists and searches it.</p>
+<p><b>In the traced Haiku run</b> 20 outputs passed the hook, 15 were shaped, and 104,276 of 500,961 offered tokens were let in. The one ext miss was an Opus run with a cold provider cache whose first call cost $0.154; it was refused 11 times and answered nothing, while its warm-cache twin answered all three for $0.201. Exo agents were told the budget in the prompt instead (Exo has no cap): all answered, and both Opus runs overspent, by 45% and 85%. The authors warn the dollar columns are not comparable, since the two harnesses differ in prompt overhead and caching.</p>
+</section></div>
+<div class="s3R"><div class="s3side"><figure class="card wp-fig" id="eb-spend">
+<div class="t">Every ext run stayed under the cap without being told it; Opus overspent when only told</div>
+<div id="eb-spend-svg"></div>
+<div class="wp-lg"><span><i style="background:var(--good)"></i>all three answers right</span><span><i style="background:var(--bad)"></i>none right</span></div>
+<figcaption>Spend per run, two runs per model and harness, against the $0.30 cap; redrawn from the post's table. ext: Haiku $0.188 and $0.167, Sonnet $0.143 and $0.096, Opus $0.284 (0/3, cold cache) and $0.201. Exo (budget stated in the prompt, priced without caching): Haiku $0.012 and $0.015, Sonnet $0.240 and $0.141, Opus $0.436 and $0.554.</figcaption>
+</figure></div></div></div>
+
+<section id="s-trust"><h2>How much of this to believe</h2>
+<p><b>What holds up.</b> The argument is an old systems idea applied carefully: split mechanism from policy, keep enforcement where the policy cannot reach, and accept only policies a checker can prove against written rules. The motivating experiments are concrete and mostly about other systems' failure modes that anyone can recognise: a reviewer approving a token-count bug, a guardian the agent can rewrite, seven spending guards that all missed some pricing rule. The larger result rows have real samples and intervals that exclude zero (research QA on 102 runs per setup, the RL author on 320), and the authors state their trust model and what the verifier does not cover.</p>
+<p><b>Where the evidence is thinner than the TL;DR.</b></p>
+<ul>
+<li><b>Small samples on the strongest claims.</b> The thrashing rescue is two runs per setup, the Mastodon figure one, the spending table two per model; the effort table that motivates the whole design is five runs per level, where "needed extra-high" can mean the lower levels lost one run in five.</li>
+<li><b>The coding gain is mostly in-sample, and it is not the verifier's.</b> Six of the nine tasks informed the policy; only three were held out, and those were already solved (Opus 9/9 against 8/9). What helped was a start-of-task instruction and a Stop hook that asks for a second look, both things plain Claude Code hooks and a CLAUDE.md can do without ext; verification made it safe to load, not better.</li>
+<li><b>Budgets far below the defaults.</b> Most compaction results use 32K or 100K budgets, set by the authors; only the 200K audit and the coding tasks (1M) run at Claude Code's default windows. Tight budgets are where compaction decides everything.</li>
+<li><b>"Provable safety" is two different things.</b> The proof covers the rules written and the decisions routed through hooks; the 556-run audit checked three properties (task constraints kept, context budget kept, test files untouched). Neither says anything about the actions the agent takes with its tools, which is what most readers in the discussion assumed "safety" meant.</li>
+<li><b>Exo was evaluated by its rival</b>, in its development configuration, and the spending comparison set a stated budget against an enforced one. The point it makes (a self-edited guard is only as good as the agent's cost accounting) stands without the dollar comparison.</li>
+<li><b>One slip in the motivating table.</b> In the effort figure's data, low effort solved all five runs on seven tasks, not six: the authors count more-itertools as needing medium because medium was the cheaper level there ($0.0029 against $0.0038 per run). It does not change the 5.9x maximum.</li>
+<li><b>Nothing is released.</b> No code, policies beyond the quoted ones, logs or task files; the Exo commit is named, so that part could be rerun.</li>
+</ul>
+<p><b>Verdict.</b> Believe the design: it is the right shape for letting an agent tune its own harness, and the Exo experiments are a useful list of what goes wrong otherwise. Read the performance rows as early evidence of fixable heuristics (compaction thrashing especially) rather than measured effect sizes, and remember the scope: ext constrains how the harness runs, not what the agent does.</p>
+</section>
+
+<section id="s-resp"><h2>What the responses said</h2>
+<p><b>Hacker News</b>, submitted 3 December 2026 by the first author: 299 points and 98 comments (read 7 December). Most threads were about action-level control (blocking tools, sandboxes, egress proxies, SSH keys), which ext leaves to the harness; others asked what the eBPF name adds, wanted the code, and noted that the acknowledgements say "the author" for a two-author post. No author replies. No rebuttal, replication or reply from Exo's authors was found by 7 December ({{thread|https://news.ycombinator.com/item?id=50740535}}).</p>
+@@RESP@@
+</section>
+
+<section id="s-kb"><h2>Where it moves the knowledge base</h2>
+<ul>
+<li>{{Harnesses for training and evaluation, section 7|n:3f15c17b0d0d815ea579d6c80065aa36}}: a third way between a fixed harness and a self-edited one, verified policies at typed hooks; and the verifier's accept or reject as an RL reward (12.5% to 97.8% valid policies on a 9B author).</li>
+<li>{{Claude Code, taken apart|n:3c65c17b0d0d81db9c7fc54987c1ab65}}: PreCompact, PostToolUse and Stop are enough for an outside runtime to steer compaction and output admission without changing Claude Code; and its thrashing breaker (three refills in a row) ends sessions that an output cap would have saved.</li>
+<li>{{Context engineering|n:3f15c17b0d0d811292cee46514370431}}: compaction timing chosen by the agent at subtask boundaries beat a fixed threshold in one research-QA setup; a visible meter made a small model rush (Haiku, 32K), while Freehand, which gives frontier models a meter, did well with it (its ablation removes the meter only together with self-management, so it does not isolate the meter).</li>
+<li>{{Building a harness, section 10|n:3c65c17b0d0d817ca14fc32338707c2f}}: a cost cap must reserve the worst case before each call and count cache writes and long-context prices; refusal alone strands the run.</li>
+<li>{{Agent security|n:3f15c17b0d0d81ad9fb7d1dd74217335}}: a guard the agent can edit is not a control (Exo's guardian rewritten); ext and AWS Greenlight both enforce from outside the agent's reach.</li>
+</ul>
+</section>
+
+<details class="mist" id="s-since"><summary>Since the article (checked 7 December 2026)</summary><div class="b">
+<ul>
+<li>The code had not been released by 7 December; the post points to a waitlist.</li>
+<li>Claude Code issue 85489 (the misleading thrashing warning) was still open and marked stale on 6 December; a maintainer had noted fixes in 2.1.309 and 2.1.311 for refills caused by large CLAUDE.md files.</li>
+</ul></div></details>
+
+<details class="mist"><summary>Provenance: what was read, fetched and compared</summary><div class="b">
+<p>The post was fetched on 7 December 2026 and its main text extracted to <code>src/inputs/article.txt</code> (about 7,800 words of body without the references, 34 minutes at 230 words a minute; kept locally, not in this repository); every "in the article" link is a text fragment or heading id checked against it at build time. No Wayback Machine copy existed, so no earlier version could be compared; the post carries no edit note.</p>
+<p>The figures are interactive SVG drawn from data embedded in the page; this page redraws three of them from that data (the guardrail counts, the sawtooth series, the spending table) because no licence is stated. The effort-table recount (seven tasks at low) comes from the same data. The Hacker News thread was read through the Algolia API on 7 December; the Freehand abstract and AWS's Greenlight page on 7 December. Claude Code's thrashing warning text was read from issue 85489.</p>
+</div></details>

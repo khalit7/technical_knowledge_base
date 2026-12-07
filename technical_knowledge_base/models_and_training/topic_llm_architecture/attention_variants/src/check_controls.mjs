@@ -13,7 +13,7 @@ try {
     p.on('pageerror', e => errs.push('pageerror ' + e.message)); p.on('console', m => m.type() === 'error' && errs.push('console ' + m.text()));
     await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
     await p.goto('file://' + PAGE); await new Promise(r => setTimeout(r, 300));
-    const tabs = await p.$$eval('button[data-t]', bs => bs.map(x => x.dataset.t));
+    const tabs = await p.$$eval('#tabs button[data-t]', bs => bs.map(x => x.dataset.t));
     let n = 0;
     for (const t of tabs) {
       await p.click(`button[data-t=${t}]`); await new Promise(r => setTimeout(r, 150));
@@ -37,7 +37,7 @@ try {
   }
   const p = await b.newPage(); await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
   await p.setViewport({ width: 920, height: 900 }); await p.goto('file://' + PAGE);
-  const tabs = await p.$$eval('button[data-t]', bs => bs.map(x => x.dataset.t)); const playing = [];
+  const tabs = await p.$$eval('#tabs button[data-t]', bs => bs.map(x => x.dataset.t)); const playing = [];
   for (const t of tabs) { await p.click(`button[data-t=${t}]`); await new Promise(r => setTimeout(r, 1500));
     playing.push(...await p.$$eval('#' + t + ' .an-play', bs => bs.filter(x => /Pause/.test(x.textContent)).map(x => x.id))) }
   console.log('reduced motion autoplay', playing.length ? playing : 'none'); bad += playing.length; await p.close();

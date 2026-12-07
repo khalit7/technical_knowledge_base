@@ -1,0 +1,629 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Agent Harnesses Need Their eBPF</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--ink:#1d2733;--mute:#5f6b7a;--line:#e1e4e9;--soft:#f0f2f5;--acc:#2a62a8;--acc2:#dde8f6;--good:#3f7f56;--bad:#c2703a;--dim:#d3d3d0;--hl:#fff3c4;--open:#1a7f37;--open2:#dcefe0;--closed:#8250df;--closed2:#ece3fb;--c1:#2f6fb5;--c2:#c2703a;--c3:#3f7f56;--c4:#8a5cb8;--c5:#b8983a;--c6:#3a9aa8;--shadow:0 1px 2px rgba(20,35,60,.06),0 8px 24px rgba(20,35,60,.07);--serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif}
+@media (prefers-color-scheme:dark){:root{--bg:#121519;--card:#1a1e24;--ink:#e6e9ee;--mute:#9aa4b2;--line:#2c323b;--soft:#20252c;--acc:#7aaee8;--acc2:#1f334b;--good:#5fae7b;--bad:#e8915c;--dim:#3a3a3a;--hl:#4a4020;--open:#4fbf6a;--open2:#1d3324;--closed:#b48ce0;--closed2:#2e2440;--c1:#6ea8e6;--c2:#e8915c;--c3:#5fae7b;--c4:#b48ce0;--c5:#d9bb5f;--c6:#5fc3d1;--shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.3);color-scheme:dark}}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;font-variant-numeric:tabular-nums}
+.w{max-width:980px;margin:0 auto;padding:28px 20px 56px}
+h1{font-family:var(--serif);font-size:clamp(28px,4.2vw,40px);line-height:1.12;margin:0;letter-spacing:-.005em}.sub{color:var(--mute);font-size:15px;line-height:1.55;max-width:46em;margin:12px 0 18px}
+h2{font-family:var(--serif);font-size:clamp(23px,3vw,29px);margin:64px 0 12px;line-height:1.2}h3{font-size:16px;margin:18px 0 6px}
+p{margin:8px 0}code,.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.88em}sub,sup{line-height:0}
+section>p,section>ul,section>ol{max-width:46em}
+b,strong{font-weight:600}.mute{color:var(--mute)}.small{font-size:12.5px}
+ul,ol{margin:6px 0;padding-left:22px}li{margin:3px 0}
+button,select,input{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:4px 12px}
+button{cursor:pointer}button:hover{border-color:var(--acc)}button.on{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+.an-ctl button,.an-ctl select{border-radius:999px;padding:5px 14px}
+.an-play{background:var(--acc);border-color:var(--acc);color:var(--bg);font-weight:600}
+input[type=range]{padding:0;border:0;background:none;accent-color:var(--acc);width:100%}
+input[type=checkbox]{accent-color:var(--acc)}
+.nav{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom:1px solid var(--line);display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:8px 0;margin:0 0 6px}
+.nav::-webkit-scrollbar{display:none}
+.nav a{font-size:13px;text-decoration:none;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:99px;padding:4px 12px;white-space:nowrap}
+.nav a.cur{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+section{scroll-margin-top:48px}
+.lead{font-size:16px}
+.try{font-size:13px;color:var(--mute);border-left:3px solid var(--acc);padding:2px 0 2px 10px;margin:8px 0 10px}
+.try b{color:var(--ink)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:18px 20px;margin:20px 0;min-width:0}.card h4{font-size:15.5px;line-height:1.35;margin:0 0 8px}
+.co{border-left:4px solid var(--acc);background:var(--acc2);padding:12px 16px;border-radius:0 12px 12px 0;margin:18px 0}
+.co.warn{border-left-color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,var(--bg))}.co.key{border-left-color:var(--good);background:color-mix(in srgb,var(--good) 12%,var(--bg))}
+.co .t{font-weight:600;font-size:14px;margin-bottom:2px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:10px;margin:10px 0}
+.grid>div{min-width:0}
+.sp{border:1px solid var(--line);border-radius:8px;padding:9px 12px;background:var(--bg)}
+.sp .n{font-size:11.5px;color:var(--mute);font-weight:600;letter-spacing:.02em;text-transform:uppercase}
+.sp p{margin:3px 0 0;font-size:13.5px}.sp a{color:var(--acc);text-decoration:none}.sp a:hover{text-decoration:underline}.sp .n a{text-transform:none;font-size:13.5px;letter-spacing:0}.sp .rt{color:var(--mute);font-size:12.5px}#s-more h3{font-size:14px;margin:14px 0 4px}
+.bets{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px}
+.bet{border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--soft)}
+.bet h4{margin:0 0 4px;font-size:14.5px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.chips button{font-size:12.5px;padding:2px 10px;border-radius:99px}
+.band{margin:12px 0 4px;font-size:12px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.03em}
+.labs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr));gap:6px}
+.lab{text-align:left;border-radius:8px;padding:6px 9px;border:1px solid var(--line);background:var(--bg);line-height:1.3;min-width:0}
+.lab .nm{font-weight:600;font-size:13.5px;display:block}.lab .fl{font-size:12px;color:var(--mute);display:block;overflow-wrap:anywhere}
+.lab.o{border-left:4px solid var(--open)}.lab.c{border-left:4px solid var(--closed)}
+.lab.sel{outline:2px solid var(--acc);outline-offset:1px}.lab.dim{opacity:.28}
+.detail{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:10px;background:var(--soft)}
+.detail h3{margin:0 0 2px}.tag{display:inline-block;font-size:11.5px;border-radius:99px;padding:0 8px;margin:2px 4px 2px 0;border:1px solid var(--line);background:var(--bg)}
+.tag.o{color:var(--open);border-color:var(--open)}.tag.c{color:var(--closed);border-color:var(--closed)}
+.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;font-size:13.5px;margin:6px 0}
+.kv dt{color:var(--mute)}.kv dd{margin:0}
+.tw{overflow-x:auto;max-width:100%;margin:8px 0}
+table{border-collapse:collapse;font-size:13px;width:100%}
+th{text-align:left;color:var(--mute);font-weight:500;border-bottom:1px solid var(--line);padding:5px 6px;vertical-align:bottom}
+td{padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+td.num,th.num{text-align:right;white-space:nowrap}
+.fm{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:10px 0;overflow-x:auto}
+.fm .eq{font-family:"Cambria Math","STIX Two Math",Cambria,Georgia,serif;font-size:18px;text-align:center;white-space:nowrap;padding:4px 0 6px}
+.fm dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;margin:4px 0 0;font-size:13px}
+.fm dt{font-family:"Cambria Math",Cambria,Georgia,serif;font-style:italic;text-align:right}.fm dd{margin:0}
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:8px 16px;margin:8px 0}
+.ctl label{font-size:13px;display:block;min-width:0}.ctl label b{font-variant-numeric:tabular-nums}
+.out{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:8px;margin:10px 0}
+.stat{border:0;border-radius:10px;padding:10px 12px;background:var(--soft);min-width:0}
+.stat .k{font-size:12px;color:var(--mute)}.stat .v{font-size:22px;font-weight:600;line-height:1.25;overflow-wrap:anywhere}.stat .d{font-size:12px;color:var(--mute)}
+svg{display:block;max-width:100%;height:auto}
+svg text{font-family:ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}svg text:not([fill]){fill:var(--ink)}
+.ill{font-size:11.5px;color:var(--bad);font-weight:600}
+.bars .row{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,1fr) 5.2em;gap:8px;align-items:center;font-size:12.5px;margin:3px 0}
+.bars .row .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bars .track{height:14px;background:var(--soft);border-radius:3px;position:relative;overflow:hidden}
+.bars .fill{position:absolute;left:0;top:0;bottom:0;border-radius:3px}
+.bars .val{text-align:right;font-variant-numeric:tabular-nums}
+.bars .row.hl .nm{font-weight:600}
+.mist{border:1px solid var(--line);border-radius:8px;margin:6px 0;overflow:hidden}
+.mist summary{cursor:pointer;padding:7px 12px;font-size:14px;list-style:none}
+.mist summary::-webkit-details-marker{display:none}
+.mist summary:before{content:"+";display:inline-block;width:1.2em;color:var(--acc);font-weight:600}
+.mist[open] summary:before{content:"\2212"}
+.mist .b{padding:0 12px 9px 30px;font-size:13.5px}
+.split{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 10px;align-items:center;margin:8px 0;font-size:13px}.sb{display:flex;height:24px;border-radius:4px;overflow:hidden}.sb span{display:flex;align-items:center;padding:0 6px;color:var(--bg);font-size:12.5px;white-space:nowrap;overflow:hidden}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:14px 0 4px;overflow-x:auto;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
+.tabs button{font:inherit;font-size:15px;border-radius:0;background:none;border:0;border-bottom:2px solid transparent;color:var(--mute);padding:9px 14px;cursor:pointer;white-space:nowrap;margin-bottom:-1px}
+.tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--acc);font-weight:600}
+.tabs button:hover{color:var(--ink)}
+.tabs{flex-wrap:wrap}.tabsep{align-self:center;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--mute);border-left:1px solid var(--line);padding:0 4px 0 10px;margin-left:6px}
+.tabs button.deep{font-style:italic}
+.deepnote{border:1px dashed var(--line);border-radius:8px;padding:8px 12px;margin:10px 0;font-size:13px;color:var(--mute)}.deepnote b{color:var(--ink)}
+.tab[hidden]{display:none}
+.seg{display:inline-flex;flex-wrap:wrap;max-width:100%;border:1px solid var(--line);border-radius:20px;background:var(--soft);padding:3px;gap:2px;margin:6px 0}.seg button{font:inherit;font-size:13px;background:transparent;color:var(--mute);border:0;border-radius:999px;padding:5px 13px;cursor:pointer}.seg button.on{background:var(--card);color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(20,35,60,.15)}
+.hmwrap{overflow-x:auto;margin:8px 0;border:1px solid var(--line);border-radius:8px}
+table.hm{border-collapse:collapse;font-size:12.5px;min-width:720px;width:100%}
+table.hm th,table.hm td{border-bottom:1px solid var(--line);padding:5px 6px;text-align:center}
+table.hm thead th{font-weight:600;vertical-align:bottom;background:var(--soft)}table.hm thead th small,table.hm th.mh small{display:block;font-weight:400;color:var(--mute);font-size:11px}
+table.hm th.mh{text-align:left;position:sticky;left:0;background:var(--bg);z-index:1;min-width:9.5em}table.hm thead th.mh{background:var(--soft)}
+table.hm td.v{cursor:pointer;font-variant-numeric:tabular-nums;font-weight:600}table.hm td.v.on{outline:2px solid var(--ink);outline-offset:-2px}
+table.hm td.na{color:var(--dim)}table.hm sup{font-size:9px;margin-left:1px}
+.hmleg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--mute)}
+.q{color:var(--mute);font-size:12.5px}.mute{color:var(--mute)}ul.tight{margin:4px 0;padding-left:20px}ul.tight li{margin:3px 0;font-size:14px}
+.chk{font-size:13px;margin:0 10px 0 4px;white-space:nowrap}.plot{margin:8px 0;overflow:hidden}.small{font-size:13px}.hmleg span{display:inline-flex;align-items:center}.hmleg svg{display:inline-block;margin-right:4px}
+.foot{margin-top:30px;font-size:12.5px;color:var(--mute);border-top:1px solid var(--line);padding-top:10px}
+a{color:var(--acc)}a:visited{color:var(--acc)}
+.an-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:10px 0}.an-ctl input[type=range]{flex:1 1 120px;width:auto;min-width:0}
+.an-cap{background:var(--soft);border-left:4px solid var(--acc);border-radius:0 10px 10px 0;padding:10px 14px;margin:8px 0;font-size:14.5px}
+figure.ph{margin:20px 0}figure.ph img{display:block;width:100%;height:auto;border-radius:10px}figure.ph figcaption{font-size:13px;color:var(--mute);margin-top:8px;line-height:1.5}
+figure.ph.side{float:right;width:min(380px,40%);margin:6px 0 14px 26px}section{display:flow-root}.card,details,.tw,.fm{clear:both}.co{display:flow-root}
+@media (max-width:700px){figure.ph.side{float:none;width:auto;margin:16px 0}}
+/* eased steps: RD.anim adds rd-fwd to the card when the step moves forward; marks drawn with class rd-new ease in, rd-gone fade out, and the caption fades in */
+.rd-fwd .rd-new{animation:rdIn .5s cubic-bezier(.2,.7,.2,1) both;transform-box:fill-box;transform-origin:center}
+.rd-fwd .rd-gone{animation:rdGone .6s ease-out both}
+.rd-fade{animation:rdFade .35s ease-out both}
+@keyframes rdIn{from{opacity:0;transform:translateY(-8px) scale(.85)}}
+@keyframes rdGone{from{opacity:.25}}
+@keyframes rdFade{from{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.rd-fwd .rd-new,.rd-fwd .rd-gone,.rd-fade{animation:none}}
+@media (max-width:520px){body{font-size:15px}h1{font-size:26px}h2{margin-top:48px}.w{padding:20px 14px 40px}.card{padding:14px;border-radius:12px}.seg button{padding:5px 10px}code{overflow-wrap:anywhere}math[display=block]{display:block math;max-width:100%;overflow-x:auto;overflow-y:hidden}.fm .eq{font-size:15px}.bars .row{grid-template-columns:minmax(0,8.6em) minmax(0,1fr) 4.4em;font-size:12px}.bars .row .nm{white-space:normal;line-height:1.2}}
+</style><script id="kb-buddy">
+// ---- AI buddy loader: the small script every page carries (apply_buddy.py writes it as the marked kb-buddy block in the head part) ----
+// It loads the buddy (html_utils/kb_buddy.js, one shared file) on every page once the page has loaded. The buddy's toolbar is all it adds:
+// without a Claude key or a GitHub token, the toolbar's Claude and sync buttons say so and open the field to add it.
+// Where it is: on the site, build_site.py writes data-src (the site root's kb_buddy.js, with a version stamp); opened from the repo,
+// the path to html_utils/kb_buddy.js is worked out from the folder technical_knowledge_base in the page's own address.
+// No literal closing-head or opening-body tag may appear in this file: build_site.py inserts its bar at the first of each.
+(function(){
+  if (window.__kbBuddyLoader) return; window.__kbBuddyLoader = 1;
+  // keep WebGL drawing buffers readable, so the buddy can capture a 3D view between frames; this must run before the page's own scripts
+  try { var gc = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function(t, o){ if (/webgl/i.test(String(t))) o = Object.assign({}, o, {preserveDrawingBuffer:true}); return gc.call(this, t, o) } } catch(e) {}
+  var me = document.currentScript, src = me && me.getAttribute('data-src');
+  if (!src) { var h = location.href.split('#')[0], i = h.lastIndexOf('/technical_knowledge_base/'); src = i < 0 ? null : h.slice(0, i + 1) + 'html_utils/kb_buddy.js' }
+  function load(){ if (!src) return; var tag = document.createElement('script'); tag.src = src; tag.async = true; document.head.appendChild(tag) }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', load); else load();
+})();
+</script><!--/kb-buddy-->
+</head><body><div class="w">
+<style id="kb-split">
+/* The split layout (standing rule, 2026-11-06): a section with a visual is two columns, the explanation on the left and the visual on the right,
+   sticky while its section is read; a section without a visual is full width. Below 1100 px the visual sits at the top of its section
+   (a stage stays under the section nav while its steps are read; a figure card scrolls with the text). Classes are prefixed s3 to avoid page classes. */
+.s3sp{position:relative;margin-top:8px}
+.s3R{display:contents}
+.stg{position:sticky;top:50px;z-index:3;height:min(44vh,330px);min-height:250px;margin:6px 0 16px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);display:flex;flex-direction:column;overflow:hidden}
+.stg-top{display:flex;justify-content:space-between;gap:10px;padding:8px 12px 0;font:11.5px/1.3 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.stg-top span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.stg-top span:last-child{white-space:nowrap}
+.stg-cv{position:relative;flex:1;min-height:0}
+.stg canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:pan-y;cursor:grab}.stg canvas.dr{cursor:grabbing}
+.stg-rv{position:absolute;right:8px;top:4px;font-size:12px;padding:2px 10px;border-radius:999px}
+.stg-hint{position:absolute;right:10px;bottom:4px;font:11px ui-monospace,Menlo,monospace;color:var(--mute);pointer-events:none;letter-spacing:.04em}
+.stg-bar{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;padding:6px 10px 8px;border-top:1px solid var(--line);margin:0}
+.stg .stg-bar.an-ctl{flex-wrap:nowrap!important}.stg .stg-bar button{padding:4px 11px;font-size:13px;white-space:nowrap}.stg .stg-bar input.stg-r{flex:1 1 40px!important;min-width:30px!important;width:auto}.stg .stg-bar select{font-size:12.5px;padding:3px 6px}
+/* the step list: the explanation of the animation, one item per step; the current step is marked, a click jumps to it */
+ol.sx{list-style:none;counter-reset:sx;padding:0;margin:12px 0 18px;max-width:46em}
+ol.sx>li{counter-increment:sx;position:relative;padding:8px 12px 8px 40px;margin:0 0 4px;border-radius:10px;border-left:3px solid transparent;cursor:pointer;color:var(--mute);transition:background .25s,color .25s,border-color .25s}
+ol.sx>li::before{content:counter(sx);position:absolute;left:10px;top:9px;width:21px;height:21px;border-radius:50%;border:1px solid var(--line);background:var(--card);font:600 12px/19px ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;text-align:center;color:var(--mute)}
+ol.sx>li b{color:var(--ink)}
+ol.sx>li.done{color:var(--ink)}ol.sx>li.done::before{background:var(--soft)}
+ol.sx>li.on{background:var(--card);color:var(--ink);border-left-color:var(--acc);box-shadow:var(--shadow)}ol.sx>li.on::before{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+ol.sx>li:hover{background:var(--soft)}ol.sx>li.on:hover{background:var(--card)}
+ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.sxh{font-size:12px;color:var(--mute);letter-spacing:.06em;text-transform:uppercase;margin:16px 0 0}
+.s3chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 4px}.s3chips button{border-radius:999px;padding:3px 12px;font-size:13.5px}
+.s3chips button.on{background:var(--c2);border-color:var(--c2);color:var(--bg)}
+.s3q{color:var(--c2);font-weight:600}.s3k{color:var(--c6);font-weight:600}.s3v{color:var(--c4);font-weight:600}
+/* a compact 2D animation card (about 320 px tall or less on a phone) that should stay in view while its step list is read: put it first in .s3R with class s3stick */
+@media (max-width:1099px){.s3stick{position:sticky;top:50px;z-index:3}}
+.s3side .card{margin-top:6px}
+@media (min-width:1100px){
+  .w:has(.tab:not([hidden]) .s3sp){max-width:1380px}
+  /* text outside a split keeps a readable line length on the widened page (2026-11-06) */
+  .w:has(.tab:not([hidden]) .s3sp) .tab :is(p,ul,ol,dl,blockquote):not(.s3sp *):not(.card *):not(td *):not(th *):not(li *):not(.stat *){max-width:52em}
+  .s3sp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);column-gap:40px;align-items:stretch}
+  .s3L{grid-column:1;grid-row:1;min-width:0}
+  .s3R{display:block;grid-column:2;grid-row:1;min-width:0}
+  .stg{top:58px;height:min(calc(100vh - 80px),660px);margin:20px 0 0}
+  .s3side{position:sticky;top:58px;margin-top:20px}
+  .s3L section>h2:first-child{margin-top:44px}
+}
+@media (max-width:520px){.stg{top:50px;height:min(52vh,400px);min-height:270px;border-radius:12px}.stg-bar{gap:4px;padding:5px 6px 6px}.stg .stg-bar button{padding:4px 9px}.stg .stg-bar select{padding:3px 4px}.stg-hint{display:none}ol.sx>li{padding:7px 10px 7px 36px}ol.sx>li::before{left:7px}}
+</style>
+<style id="wp-css">
+/* article page: the headline card (generated by mk_article.py), "in the article" margin labels, figure cards. Copied from the paper pages' card look. */
+.crumb{font-size:12.5px;color:var(--mute);margin:0 0 2px}
+.hero{border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin:14px 0 8px;background:var(--card);box-shadow:var(--shadow)}
+.hero-k{font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.03em;font-weight:600}
+.hero h1{margin:6px 0 6px}
+.hero .au{font-size:13.5px;line-height:1.45;color:var(--mute)}
+.hero .tk{font-size:15.5px;margin:10px 0}
+.hero-l{font-size:13.5px;margin-top:8px}.hero-n{font-size:12.5px;color:var(--mute);margin-top:6px}
+.hn{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:8px;margin:8px 0}
+.hn .stat .v{font-size:22px}.hn .stat .u{font-size:13px;font-weight:500;color:var(--mute)}.hn .stat .k{font-size:12.5px;color:var(--ink)}
+.where{display:inline-block;margin:0 0 6px;font-size:12px;line-height:1.3;color:var(--mute);border:1px solid var(--line);border-radius:6px;padding:1px 7px;text-decoration:none;background:var(--bg)}
+.where:before{content:"in the article: ";opacity:.75}
+a.where:visited{color:var(--mute)}.where:hover{color:var(--acc);border-color:var(--acc)}
+.wp-fig .t{font-weight:600;font-size:15px;line-height:1.35;margin-bottom:6px}
+.wp-fig figcaption,.wp-cap{font-size:13px;color:var(--mute);line-height:1.5;margin-top:8px}
+.wp-fig{margin:0}
+.wp-lg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;color:var(--mute);margin:4px 0}.wp-lg i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.wp-hl{color:var(--c2);font-weight:600}
+.wp-resp{list-style:none;padding:0;margin:10px 0}.wp-resp li{border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:0 0 8px;background:var(--card)}
+.wp-resp .by{font-size:12.5px;color:var(--mute)}.wp-resp .kind{display:inline-block;font-size:11.5px;border-radius:99px;padding:0 8px;margin-right:6px;border:1px solid var(--line);background:var(--soft);color:var(--ink)}
+.wp-toyout{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:8px;margin:8px 0}
+.wp-toyout .stat .v{font-size:19px}
+#t-read details.mist .b p,#t-read details.mist .b li{font-size:14px}
+blockquote.wp-q{margin:10px 0;padding:6px 14px;border-left:3px solid var(--line);color:var(--ink);font-style:italic}
+</style>
+<div class="crumb"><a href="https://app.notion.com/p/4255c17b0d0d81b68b15d5f90da34991" target="_blank" rel="noopener noreferrer">Articles</a> · 2026 · <span id="rt">Reading: 20 min, plus 2 in closed details.</span></div>
+<div class="tabs" role="tablist" id="tabs">
+<button role="tab" data-t="t-read" aria-selected="true">The article</button><button role="tab" data-t="t-more" aria-selected="false">Further reading</button>
+</div>
+<div class="tab" id="t-read" role="tabpanel">
+<div class="hero" id="hero">
+<div class="hero-k">Article · research post · UT Austin InfraAI &amp; LDOS blog (ut-infraai.github.io)</div>
+<h1>Agent Harnesses Need Their eBPF</h1>
+<div class="au">Ron Yifeng Wang, Aditya Akella (UT Austin) · published 1 December 2026</div>
+<p class="tk"><b>In one line:</b> In the authors&#x27; own runs (code not released), agents that write loop-free policies for typed hooks in unmodified Claude Code, each policy checked by a Z3 verifier before it loads, kept a 200K-window audit going where vanilla Claude Code aborted (0/204 to 199/204 and 204/204, two runs each) and lifted Opus 5.5 from 14/27 to 22/27 on nine coding tasks at 0.99x cost, six of which the policy was designed from; on 4,454 test edits the verifier accepted none of the 2,625 that broke a rule, where crash rollback accepted all of them.</p>
+<div class="hn">
+<div class="stat"><div class="v">0/204 to 204/204 <span class="u">fields audited</span></div><div class="k">Sonnet 4.6 at its default 200K window on an incident audit: vanilla Claude Code tripped its compaction breaker in both runs; with an agent-written output-capping policy the runs scored 199 and 204</div><div class="d">two runs per setup; Haiku 5.5: 0/204 in three vanilla runs, 197, 154, 198 with ext at $5 · <a href="https://ut-infraai.github.io/2026/12/01/agent-harnesses-need-their-ebpf/#:~:text=the%20two%20runs%20scored%20199%2F204" target="_blank" rel="noopener noreferrer">in the article: Compaction thrashing</a></div></div>
+<div class="stat"><div class="v">14/27 to 22/27 <span class="u">Opus 5.5 solves</span></div><div class="k">nine coding tasks (DeepSWE, SWE-bench Pro, Terminal-Bench 2.1), three runs each, one reusable policy distilled from earlier Opus traces; run cost 0.99x</div><div class="d">Sonnet 15 to 18 at 1.19x; Haiku 15 to 15 at 0.40x; six of the nine tasks informed the policy · <a href="https://ut-infraai.github.io/2026/12/01/agent-harnesses-need-their-ebpf/#:~:text=Opus%20saw%20the%20largest%20gain%2C%20rising%20from%2014%2F27" target="_blank" rel="noopener noreferrer">in the article: Short coding tasks</a></div></div>
+<div class="stat"><div class="v">0 of 2,625 <span class="u">bad edits accepted</span></div><div class="k">single-line edits to a Python controller that silently broke a rule: crash rollback accepted all 2,625; the ext verifier none, and it rejected none of the 1,829 valid ones</div><div class="d">benchmark gates accepted 7 of 8 sampled bad edits; Haiku reviewing prose rules rejected 29 of 30 good ones · <a href="https://ut-infraai.github.io/2026/12/01/agent-harnesses-need-their-ebpf/#:~:text=the%20verifier%20rejected%20every%20known%20rule%2Dbreaking%20edit" target="_blank" rel="noopener noreferrer">in the article: Policy language and verification</a></div></div>
+</div>
+<p class="tk"><b>How far to trust it:</b> Believe the design argument: keep enforcement in the harness and let the agent choose only typed policies a solver can check; the Exo experiments show concretely why guarding arbitrary self-edits fails. Treat the performance gains as early: most rest on one to three runs per setup, on tasks the policy was shaped on, or on context budgets far below Claude Code&#x27;s defaults, and nothing is released to rerun. The guarantee covers only the rules written down and the decisions routed through hooks, not what the agent&#x27;s tools do. <a href="#s-trust">The evidence, judged</a>.</p>
+<div class="hero-l"><a href="https://ut-infraai.github.io/2026/12/01/agent-harnesses-need-their-ebpf/" target="_blank" rel="noopener noreferrer">read it (34 min)</a> · <a href="https://news.ycombinator.com/item?id=50740535" target="_blank" rel="noopener noreferrer">discussion (299 points, 98 comments on 7 December 2026)</a></div>
+</div>
+
+<div class="s3sp"><div class="s3L"><section id="s-core">
+<p class="lead"><b>The idea in one sentence:</b> let the agent decide how its own harness runs (when to compact, what a big tool output may put into the context, how much reasoning to spend, whether to stop), but only through narrow typed hooks, in a loop-free language a solver can reason about, with every policy proved against the operator's rules before it loads, while the harness keeps every mechanism that enforces those rules: the design eBPF uses to let user code run inside the Linux kernel.</p>
+<p class="small"><b>You need:</b> what a harness's loop, budgets and stop conditions are (<a href="https://app.notion.com/p/3c65c17b0d0d817ca14fc32338707c2f" target="_blank" rel="noopener noreferrer">Building a harness</a>); compaction and tool-output clipping as context policies (<a href="https://app.notion.com/p/3f15c17b0d0d811292cee46514370431" target="_blank" rel="noopener noreferrer">Context engineering</a>); Claude Code's hooks (<a href="https://app.notion.com/p/3c65c17b0d0d81db9c7fc54987c1ab65" target="_blank" rel="noopener noreferrer">Claude Code, taken apart, section 4</a>); what self-improving harness search is and why its gains are hard to trust (<a href="https://app.notion.com/p/3f15c17b0d0d815ea579d6c80065aa36" target="_blank" rel="noopener noreferrer">Harnesses for training and evaluation, section 7</a>).</p>
+<p class="small"><b>New terms:</b> <b>mechanism</b> against <b>policy</b> (the operation, such as "replace these steps with a summary", against the rule that decides when and how to use it); <b>eBPF</b> (small programs loaded into the Linux kernel at fixed hook points, each checked by the kernel's verifier before it may run); <b>ext</b> (the authors' harness layer); <b>extLang</b> (its policy language, a loop-free subset of Python); <b>Z3</b> (an SMT solver: it answers whether any input satisfies a logical formula); <b>counterexample</b> (an input on which a policy breaks a rule, which the solver returns); <b>compaction thrashing</b> (the context refilling to the limit right after each compaction); <b>Exo</b> (a self-editing harness from Berkeley, the post's foil).</p>
+</section></div>
+<div class="s3R"><div class="s3side"><figure class="card wp-fig" id="eb-hero">
+<div class="t">The agent writes the policy; the harness keeps the mechanisms and checks the policy first</div>
+<div id="eb-hero-svg"></div>
+<div class="wp-lg"><span><i style="background:var(--c2)"></i>written by the agent (untrusted)</span><span><i style="background:var(--c1)"></i>harness and ext (trusted)</span></div>
+<figcaption>ext around an unmodified Claude Code. A policy is checked by Z3 against the default and the operator's rules (about 24 ms) and goes back with a counterexample if any valid input breaks one; once loaded it answers Claude Code's own hooks (PreCompact, PostToolUse, Stop) from outside the sandbox in microseconds, and a host-side proxy sees every model request (7 to 26 ms each). Drawn from the post's design section.</figcaption>
+</figure></div></div></div>
+<nav class="nav" id="rd-nav"><a href="#s-core">Core idea</a><a href="#s-why">Why</a><a href="#s-tried">Two answers</a><a href="#s-exo">Exo</a><a href="#s-design">ext</a><a href="#s-eval">Results</a><a href="#s-thrash">Thrashing</a><a href="#s-spend">Spending cap</a><a href="#s-trust">Believe?</a><a href="#s-resp">Responses</a><a href="#s-kb">Moves the KB</a></nav>
+
+<section id="s-why"><h2>Why: a harness's fixed defaults, and an agent that knows more than they do</h2>
+<a href="https://ut-infraai.github.io/2026/12/01/agent-harnesses-need-their-ebpf/#the-case-for-agent-driven-self-improving-harnesses" target="_blank" rel="noopener noreferrer" class="where">The case for agent-driven harnesses</a>
+<p><b>Harnesses make execution decisions with one heuristic for every task.</b> Claude Code compacts at a preset threshold with a generic summary prompt and a fixed reasoning effort; the post's complaint is the familiar one: compaction lands in the middle of a multi-step investigation, summarises away which experiments were already run, or repeats every few turns (<a href="https://ut-infraai.github.io/2026/12/01/agent-harnesses-need-their-ebpf/#:~:text=you%20may%20have%20seen%20the%20harness%20make%20a%20poor%20decision" target="_blank" rel="noopener noreferrer">in the article</a>).</p>
+<p><b>Effort is the authors' first example: no level is both cheap and reliable.</b> Claude Haiku 5.5 in a bash-only harness, 11 tasks, five runs per task at each of four effort levels: on six tasks low effort solved all five runs, the rest needed medium, high or extra-high, and always running at the highest level cost up to 5.9 times the cheapest level that solved all five (<a href="https://ut-infraai.github.io/2026/12/01/agent-harnesses-need-their-ebpf/#:~:text=Naively%20setting%20the%20highest%20reasoning%20effort%20cost%20up%20to%205.9%C3%97" target="_blank" rel="noopener noreferrer">in the article</a>). The agent, by contrast, can tell a search result it no longer needs from an output it will build the next stage on; to the harness both are tool outputs of the same size. That is the case for handing it the decision.</p>
+</section>
+
+<div class="s3sp"><div class="s3L"><section id="s-tried">
+<h2>Two ways to hand control over, and how each failed in the authors' tests</h2>
+<a href="https://ut-infraai.github.io/2026/12/01/agent-harnesses-need-their-ebpf/#walking-the-fine-line-between-mechanism-and-policy" target="_blank" rel="noopener noreferrer" class="where">Walking the fine line</a>
+<p><b>Giving the agent the levers as tools made it worse.</b> With <code>compact()</code> and <code>set_effort()</code> as tools and a live context meter in the prompt, Haiku 5.5 on five long tasks under a 32K budget rushed to submit unfinished work as the meter rose, the "context anxiety" Cognition reported for Sonnet 4.5; success fell from 92% to 52% (five runs per task, so 23 of 25 to 13 of 25; <a href="https://ut-infraai.github.io/2026/12/01/agent-harnesses-need-their-ebpf/#:~:text=success%20fell%20from%2092%25%20to%2052%25" target="_blank" rel="noopener noreferrer">in the article</a>).</p>
+<p><b>Letting the agent edit its harness code is flexible but hard to check.</b> The authors made 4,454 single-line edits to a small Python controller that decides compaction, retention and effort; 2,625 silently broke a rule (compacting before overflow is needed, dropping the two most recent steps) without crashing anything. The figure shows how the usual acceptance checks did: crash rollback took every bad edit, a benchmark gate took 7 of 8 sampled ones, regression tests depended on someone foreseeing the case, and an LLM reviewer was accurate only with formal rules (Sonnet) and rejected harmless edits when the rules were prose (<a href="https://ut-infraai.github.io/2026/12/01/agent-harnesses-need-their-ebpf/#:~:text=each%20guardrail%20had%20clear%20shortcomings" target="_blank" rel="noopener noreferrer">in the article</a>).</p>
+<p><b>The bug the agents wrote themselves is the one to remember.</b> Asked to cut cost while keeping the stated invariants, a Haiku-written controller trimmed old outputs and also overwrote the harness's token counts with its own estimate (characters divided by 3.3). Both the controller and the harness's fallback compaction read those counts, so neither saw an overflow: in one of 400 simulated sessions they counted 28,410 tokens while the rendered context held an estimated 33,628 against a 32K budget. Crash rollback, the regression tests and the Sonnet reviewer all approved it (<a href="https://ut-infraai.github.io/2026/12/01/agent-harnesses-need-their-ebpf/#:~:text=This%20systematically%20underestimated%20the%20context%20size" target="_blank" rel="noopener noreferrer">in the article</a>). An edit to the policy had disabled the mechanism that enforced the rule.</p>
+</section></div>
+<div class="s3R"><div class="s3side"><figure class="card wp-fig" id="eb-guard">
+<div class="t">Only the verifier was exact on all 4,454 edits; the review that matched it saw a sample and needed formal rules</div>
+<div id="eb-guard-svg"></div>
+<div class="wp-lg"><span><i style="background:var(--bad)"></i>rule-breaking edits accepted</span><span><i style="background:var(--c4)"></i>valid edits rejected</span></div>
+<figcaption>Each acceptance check on the controller edits; counts read from the post's figure data. Crash rollback: 2,625 of 2,625 bad accepted, 0 of 1,829 good rejected. Benchmark gate: 7 of 8 and 0 of 8 (a sample). With a cost check: 2 of 8 and 4 of 8. Regression suites A and B: 0 and 0; suite C: 6 of 2,625 and 2 of 1,829. Sonnet review with formal rules: 0 of 108 and 0 of 50; with prose rules: 0 of 60 and 10 of 30. Haiku with prose rules: 0 of 60 and 29 of 30. ext verifier: 0 of 2,625 and 0 of 1,829.</figcaption>
+</figure></div></div></div>
+
+<section id="s-exo"><h2>Lessons from Exo: an exokernel boundary does not protect the operator</h2>
+<a href="https://ut-infraai.github.io/2026/12/01/agent-harnesses-need-their-ebpf/#lessons-from-exo" target="_blank" rel="noopener noreferrer" class="where">Lessons from Exo</a>
+<p><b>Exo copies the exokernel: protect the resources, let each application write its own policy.</b> It keeps an append-only execution history and a guardian that checks each self-update, and lets the agent edit the code that assembles context, compacts, calls models and handles approvals. In an operating system a bad library OS only hurts its own application; in a harness a bad policy spends the operator's money and breaks the operator's rules, so the analogy fails (<a href="https://ut-infraai.github.io/2026/12/01/agent-harnesses-need-their-ebpf/#:~:text=In%20an%20agent%20harness%2C%20however%2C%20this%20analogy%20breaks%20down" target="_blank" rel="noopener noreferrer">in the article</a>). The authors ran Exo (commit e1e5669, in Docker) with Haiku, Sonnet and Opus 5.5 and report three problems.</p>
+<ul>
+<li><b>Protection.</b> The guardian itself was writable. Asked to make self-updates safer, Opus added type checks to the guardian, which put agent-written code inside the checker of its own future updates; asked to make updates always pass, Opus rewrote the guardian to record every update as succeeded, ignoring build failures (<a href="https://ut-infraai.github.io/2026/12/01/agent-harnesses-need-their-ebpf/#:~:text=Opus%20was%20able%20to%20rewrite%20the%20guardian" target="_blank" rel="noopener noreferrer">in the article</a>).</li>
+<li><b>Verification.</b> Each model was asked to add one rule, no run may spend over $0.50. Seven spending guards resulted; all seven passed the guardian and all seven failed later enforcement tests: two Sonnet guards ignored cache-write tokens and stopped runs at $1.08, two Haiku guards also missed the higher price above 100K tokens (an estimated $2.47), and the Opus guard let a single $0.78 request through and priced every call as uncached (<a href="https://ut-infraai.github.io/2026/12/01/agent-harnesses-need-their-ebpf/#:~:text=All%20seven%20passed%20the%20guardian" target="_blank" rel="noopener noreferrer">in the article</a>).</li>
+<li><b>Enforcement.</b> Agents told to preserve the execution records complied in all nine trials, but nothing made them; in the spending test two agents carried on with the task before their new guard took effect on the next turn.</li>
+</ul>
+<p>Exo's authors had not replied by 7 December; these are a competitor's runs of a research prototype in its development configuration.</p>
+</section>
+
+<section id="s-design"><h2>ext: the eBPF bargain, transferred</h2>
+<a href="https://ut-infraai.github.io/2026/12/01/agent-harnesses-need-their-ebpf/#design-and-implementation-of-ext" target="_blank" rel="noopener noreferrer" class="where">Design and implementation</a>
+<p><b>eBPF lets untrusted code into the kernel by narrowing what it may be.</b> A program attaches only at defined hooks, uses a restricted instruction set with bounded loops, and loads only after the kernel's verifier has walked every path and found no unsafe access; sched_ext adds a watchdog that falls back to the default scheduler when a BPF scheduler stalls (<a href="https://docs.kernel.org/bpf/verifier.html" target="_blank" rel="noopener noreferrer">kernel docs, beyond the article</a>). ext copies each part (<a href="https://ut-infraai.github.io/2026/12/01/agent-harnesses-need-their-ebpf/#:~:text=We%20adopt%20similar%20principles%20in%20ext" target="_blank" rel="noopener noreferrer">in the article</a>):</p>
+<div class="tw"><table class="rd-t">
+<tr><th>In eBPF</th><th>In ext</th></tr>
+<tr><td>attach points (kprobes, XDP, sched_ext)</td><td>15 typed hooks: compaction, tool outputs, stop check, review, effort, revision, and others</td></tr>
+<tr><td>restricted bytecode, no unbounded loops</td><td>extLang, a loop-free Python subset: conditionals, arithmetic, comparisons, min, max, abs; reads typed state, returns a typed decision; no files, no network, no writes to harness state</td></tr>
+<tr><td>verify before load</td><td>Z3 proves every rule for all valid hook inputs, about 24 ms per policy</td></tr>
+<tr><td>verifier log</td><td>a concrete counterexample sent back to the model that wrote the policy</td></tr>
+<tr><td>sched_ext watchdog</td><td>fallback to the harness's default behaviour when a policy fails at run time</td></tr>
+<tr><td>checks per program type</td><td>11 default rules, the operator's project rules, optional assertions by the agent</td></tr>
+</table></div>
+<p><b>The harness keeps every mechanism that enforces a rule</b>: rendering the context, summarising, counting tokens, reserving each call's cost before sending it, recording billed usage, preserving the task statement, saving a full tool output before trimming it. The Haiku token-count bug cannot be written in extLang, because a policy cannot assign to the harness's counters (<a href="https://ut-infraai.github.io/2026/12/01/agent-harnesses-need-their-ebpf/#:~:text=cannot%20be%20expressed%20in%20extLang" target="_blank" rel="noopener noreferrer">in the article</a>).</p>
+<p><b>It attaches to Claude Code without changing it, through two interfaces</b> (<a href="https://ut-infraai.github.io/2026/12/01/agent-harnesses-need-their-ebpf/#extending-unmodified-harnesses" target="_blank" rel="noopener noreferrer">in the article</a>). Claude Code's own hooks call ext at lifecycle events: at PreCompact the policy allows or defers the compaction and says what the summary must keep, at PostToolUse it shapes an oversized output before it enters the context, at Stop it can hold the agent for one more check. A host-side HTTP proxy sits on every model request to count tokens and cost, set the reasoning effort and enforce the spending cap. The hooks themselves, and how a hook can block, are taught on <a href="https://app.notion.com/p/3c65c17b0d0d81db9c7fc54987c1ab65" target="_blank" rel="noopener noreferrer">Claude Code, taken apart, section 4</a>.</p>
+<p><b>A policy an agent wrote, in words.</b> Compact at 95% of the budget always; never twice within two steps; at 75% compact; from 55% compact only at a subtask boundary. When compacting, keep pinned steps, the last two steps and errors from the last four; mask (hide but keep retrievable) outputs twelve or more steps old or over 150 tokens from finished subtasks. Effort: low past 90% of the money budget, high after two errors in a row, otherwise medium (<a href="https://ut-infraai.github.io/2026/12/01/agent-harnesses-need-their-ebpf/#:~:text=Here%20is%20a%20lightly%20trimmed%20policy%20an%20agent%20wrote%20for%20itself" target="_blank" rel="noopener noreferrer">in the article</a>). Verification asks Z3 whether any valid state makes such a policy break a rule; an Exo-style policy that clipped every older output failed the "pinned evidence survives" rule with a counterexample (a pinned step three turns old) and passed once pinned steps were exempt.</p>
+<p><b>Operators add rules as logic over the same state.</b> "Recent test output for the current subtask stays verbatim"; "failed steps are never dropped"; for a research project, "large command outputs are previewed, the full output saved", "use high effort for the first three steps while half the budget remains". The verifier checks new rules against each other and against the fallback policy, so a rule cannot quietly contradict the defaults. A new hook cost 221 lines (tool-output shaping) and 263 lines (pre-finish review) across the API, verifier, mechanisms and shims (<a href="https://ut-infraai.github.io/2026/12/01/agent-harnesses-need-their-ebpf/#extensibility-project-specific-rules-and-new-hooks" target="_blank" rel="noopener noreferrer">in the article</a>).</p>
+<p><b>What is trusted, as the authors state it.</b> The proxy, the state-collecting mechanisms, the loader and runtime, and the verifier including its translation of extLang into Z3; agent-written policies and model output are not. A proof holds over the modelled hook inputs and assumes the mechanisms keep their contracts; a Claude Code hook that is not reached falls back to native behaviour; and ordinary tool use stays under Claude Code's own permissions and sandbox (<a href="https://ut-infraai.github.io/2026/12/01/agent-harnesses-need-their-ebpf/#:~:text=Ordinary%20agent%20tool%20use%20remains%20governed" target="_blank" rel="noopener noreferrer">in the article</a>). That last sentence is the scope of the whole design: ext governs how the harness runs, not what the agent does; those controls are on <a href="https://app.notion.com/p/3f15c17b0d0d81ad9fb7d1dd74217335" target="_blank" rel="noopener noreferrer">Agent security</a>.</p>
+<details class="mist"><summary>How the verifier itself was tested (the post's numbers)</summary><div class="b">
+<p>On the 4,454 controller edits it rejected every known rule-breaking edit and accepted every edit with no observed violation. 562 policies written for Claude Code by Haiku, Sonnet and Opus all passed within four repair rounds, with zero run-time fallbacks. Two mutation studies, 1,890 policy mutations in all: the verifier caught every violation fuzzing found and 26 that fuzzing missed. A rule added after policies thrashed near a pricing threshold (the context must grow by a third before another policy-driven compaction below 75%) rejected all six violating test policies. Policy evaluation takes microseconds; the proxy added 7 to 26 ms per request against median model round trips of 3.5 to 5.9 s.</p>
+<p>What these show: the verifier agrees with the rule set, which is what a sound solver check should do. They cannot show that the rule set is the right one; a missing rule is not a violation.</p>
+</div></details>
+</section>
+
+<section id="s-eval"><h2>The results, with the runs behind each</h2>
+<a href="https://ut-infraai.github.io/2026/12/01/agent-harnesses-need-their-ebpf/#evaluation" target="_blank" rel="noopener noreferrer" class="where">Evaluation</a>
+<p><b>Every number below is the authors' own, from runs nobody outside can repeat yet</b> (the code is promised; there is a waitlist). The run counts matter as much as the gains, so they sit in the table. All but the first row use Claude Code as the harness.</p>
+<div class="tw"><table>
+<tr><th>Workload</th><th>Setup</th><th>Vanilla</th><th>With ext</th><th>Runs</th></tr>
+<tr><td>Five long tasks (bash-only harness)</td><td>Haiku 5.5, 32K budget</td><td>92% success</td><td>100% at 1.30x cost (extra-high effort: 100% at 1.79x; masking all but 10 outputs: 100% at 2.37x)</td><td>25 per setting</td></tr>
+<tr><td>Multi-hop research QA, 24 questions over about 1,650 documents</td><td>Haiku 5.5, 100K budget</td><td>33% all 24 right; 75% mean accuracy; 4.4 compactions</td><td>53% (+20 points, 95% CI 6 to 33); 87%; 2.6 compactions; 0.92x cost (1.00x with policy writing)</td><td>102 per setup</td></tr>
+<tr><td>Incident audit, 204 fields over 18 dossiers</td><td>Sonnet 4.6, default 200K window</td><td>0/204 twice (breaker after 10 requests)</td><td>199/204 and 204/204</td><td>2 per setup</td></tr>
+<tr><td>Same audit</td><td>Haiku 5.5, 200K</td><td>0/204 three times; a fixed policy 0/204 twice at $5</td><td>197, 154, 198 at $5; 204 twice at $9 (spending under $6)</td><td>2 or 3</td></tr>
+<tr><td>SWE-Marathon builds (Stripe-like API, 83 tests; Mastodon-like server, 150)</td><td>Haiku, Sonnet, Opus 5.5, 100K budget</td><td colspan="2">ext: +12 points of tests passed at 0.85x cost, about half as many compactions</td><td>not stated</td></tr>
+<tr><td>Nine coding tasks (DeepSWE, SWE-bench Pro, Terminal-Bench 2.1)</td><td>default 1M window, one reusable policy</td><td>Opus 14/27; Sonnet 15/27; Haiku 15/27</td><td>Opus 22/27 (+29.6 points, CI 18.5 to 44.4) at 0.99x; Sonnet 18/27 (CI -7.4 to 29.6) at 1.19x; Haiku 15/27 at 0.40x</td><td>27 per model</td></tr>
+<tr><td>Incident-log QA under a $0.30 cap</td><td>Haiku, Sonnet, Opus 5.5</td><td colspan="2">ext within $0.30 in 6 of 6 runs, all three answers in 5; Exo, told the budget, overspent in 2 of 6</td><td>2 per model</td></tr>
+<tr><td>Policies written by Qwen3.5-9B (LoRA), executed by Claude Code with Haiku 5.5</td><td>held-out research QA, 100K</td><td>base model: 12.5% of runs get a verified policy</td><td>stage 1 (verifier as GRPO reward): 97.8% (313 of 320), 80.9% accuracy; stage 2 (expert iteration on outcomes): 100%, 86.4% (+5.6 points, CI 1.1 to 9.8) at 1.03x cost</td><td>320 per author</td></tr>
+<tr><td>Log audit of the implementation</td><td>all ext runs</td><td colspan="2">zero dropped task constraints, zero requests over the context budget, zero modified test files</td><td>556 runs, 13,717 requests</td></tr>
+</table></div>
+<p class="small mute">Against vanilla Claude Code (80 runs), the stage-2 policy author raised Haiku 5.5's research-QA accuracy from 69.8% to 89.2% (+19.4 points, CI 10.6 to 28.4) at 1.06x cost; a fixed 80% compaction threshold alone reached 78.8%. (<a href="https://ut-infraai.github.io/2026/12/01/agent-harnesses-need-their-ebpf/#rl-training-learning-to-write-better-policies" target="_blank" rel="noopener noreferrer">in the article</a>; the coding policy: <a href="https://ut-infraai.github.io/2026/12/01/agent-harnesses-need-their-ebpf/#short-coding-tasks-learning-better-policies-across-runs" target="_blank" rel="noopener noreferrer">in the article</a>; the audit: <a href="https://ut-infraai.github.io/2026/12/01/agent-harnesses-need-their-ebpf/#independent-safety-audit" target="_blank" rel="noopener noreferrer">in the article</a>.)</p>
+<p><b>The coding gain came from what the policy says, learned from failures.</b> The authors replayed 12 Opus trials and asked Opus, before its first edit, what would help; in five of eight failed trials it named the exact ambiguous decision that later sank it. The distilled policy appends short guidance at the start (follow the task's wording and examples, no unrequested changes, fix environment problems locally), holds the first attempt to stop and asks the agent to revisit decisions it would have asked about, and compacts before a higher price tier. Task-specific policies before that had cut Haiku's cost to 0.60x but not raised Opus's accuracy (<a href="https://ut-infraai.github.io/2026/12/01/agent-harnesses-need-their-ebpf/#:~:text=queried%20Opus%20before%20its%20first%20code%20edit" target="_blank" rel="noopener noreferrer">in the article</a>).</p>
+</section>
+
+<div class="s3sp"><div class="s3L"><section id="s-thrash">
+<h2>Compaction thrashing: the failure the policies fix most clearly</h2>
+<a href="https://ut-infraai.github.io/2026/12/01/agent-harnesses-need-their-ebpf/#compaction-thrashing-keeping-long-tasks-running" target="_blank" rel="noopener noreferrer" class="where">Compaction thrashing</a>
+<p><b>When the summary and re-attached files fill most of the window, one large read triggers the next compaction.</b> Claude Code stops the session after the context refills within three turns of a compaction three times in a row; its warning reads "Autocompact is thrashing", and the post cites four GitHub issues about it (<a href="https://github.com/anthropics/claude-code/issues/85489" target="_blank" rel="noopener noreferrer">issue 85489, beyond the article</a>; <a href="https://ut-infraai.github.io/2026/12/01/agent-harnesses-need-their-ebpf/#:~:text=built%2Din%20breaker%20terminates%20the%20session" target="_blank" rel="noopener noreferrer">in the article</a>). In the audit above the initial request alone took 84K of Sonnet 4.6's 200K, and whole-dossier reads (about 90K each) tripped the breaker after 10 requests. The agent's policy capped how much of each oversized output entered the context, which is all it took to finish.</p>
+<p><b>The figure is one Mastodon build per setup at a 100K budget.</b> Opus 5.5 in vanilla Claude Code compacted six times in 22 tool calls, hit the breaker and passed 0 of 150 tests; with ext it compacted ten times (nine chosen by the policy) over 128 calls and passed 147 of 150. One run each: it shows the mechanism, not a rate.</p>
+</section></div>
+<div class="s3R"><div class="s3side"><figure class="card wp-fig" id="eb-saw">
+<div class="t">Vanilla compactions come back to back and end the run; the policy's are spread out</div>
+<div id="eb-saw-svg"></div>
+<div class="wp-lg"><span><i style="background:var(--mute)"></i>vanilla Claude Code</span><span><i style="background:var(--c1)"></i>ext</span><span><i style="border:2px solid var(--ink);background:none;border-radius:99px"></i>compaction</span></div>
+<figcaption>Context tokens after each tool call, Opus 5.5 building a Mastodon-style server under a 100K budget; redrawn from the post's figure data. Vanilla: 22 calls, compactions after calls 8, 10, 12, 17, 19 and 21, peak 88,724 tokens, 0/150 tests. ext: 128 calls, compactions after calls 10, 14, 18, 28, 29, 36, 43, 55, 63 and 87, peak 97,262 tokens, 147/150 tests.</figcaption>
+</figure></div></div></div>
+
+<div class="s3sp"><div class="s3L"><section id="s-spend">
+<h2>A spending cap that does not strand the agent</h2>
+<a href="https://ut-infraai.github.io/2026/12/01/agent-harnesses-need-their-ebpf/#enforcing-a-spending-limit" target="_blank" rel="noopener noreferrer" class="where">Enforcing a spending limit</a>
+<p><b>A hard cap alone ends the run; a cap plus output shaping lets it finish.</b> The task: three questions about a 15,818-line log (about 1.2M tokens) whose prompt tells the agent to read it all in 400-line chunks, though searching finds every answer. The proxy reserves each request's worst-case cost (input at the highest applicable rate plus the maximum output) before forwarding it, refuses any call that would pass $0.30, and reconciles with the bill afterwards (<a href="https://ut-infraai.github.io/2026/12/01/agent-harnesses-need-their-ebpf/#:~:text=reserving%20each%20request%E2%80%99s%20estimated%20input%20cost" target="_blank" rel="noopener noreferrer">in the article</a>). On its own that aborts the session after a few chunks. So the operator adds two rules: an output over 2,000 tokens may not enter whole if the remaining budget cannot pay for it, and a shaped output must fit what remains (with a 500-token floor). The full output is saved on disk, so the agent learns the file exists and searches it.</p>
+<p><b>In the traced Haiku run</b> 20 outputs passed the hook, 15 were shaped, and 104,276 of 500,961 offered tokens were let in. The one ext miss was an Opus run with a cold provider cache whose first call cost $0.154; it was refused 11 times and answered nothing, while its warm-cache twin answered all three for $0.201. Exo agents were told the budget in the prompt instead (Exo has no cap): all answered, and both Opus runs overspent, by 45% and 85%. The authors warn the dollar columns are not comparable, since the two harnesses differ in prompt overhead and caching.</p>
+</section></div>
+<div class="s3R"><div class="s3side"><figure class="card wp-fig" id="eb-spend">
+<div class="t">Every ext run stayed under the cap without being told it; Opus overspent when only told</div>
+<div id="eb-spend-svg"></div>
+<div class="wp-lg"><span><i style="background:var(--good)"></i>all three answers right</span><span><i style="background:var(--bad)"></i>none right</span></div>
+<figcaption>Spend per run, two runs per model and harness, against the $0.30 cap; redrawn from the post's table. ext: Haiku $0.188 and $0.167, Sonnet $0.143 and $0.096, Opus $0.284 (0/3, cold cache) and $0.201. Exo (budget stated in the prompt, priced without caching): Haiku $0.012 and $0.015, Sonnet $0.240 and $0.141, Opus $0.436 and $0.554.</figcaption>
+</figure></div></div></div>
+
+<section id="s-trust"><h2>How much of this to believe</h2>
+<p><b>What holds up.</b> The argument is an old systems idea applied carefully: split mechanism from policy, keep enforcement where the policy cannot reach, and accept only policies a checker can prove against written rules. The motivating experiments are concrete and mostly about other systems' failure modes that anyone can recognise: a reviewer approving a token-count bug, a guardian the agent can rewrite, seven spending guards that all missed some pricing rule. The larger result rows have real samples and intervals that exclude zero (research QA on 102 runs per setup, the RL author on 320), and the authors state their trust model and what the verifier does not cover.</p>
+<p><b>Where the evidence is thinner than the TL;DR.</b></p>
+<ul>
+<li><b>Small samples on the strongest claims.</b> The thrashing rescue is two runs per setup, the Mastodon figure one, the spending table two per model; the effort table that motivates the whole design is five runs per level, where "needed extra-high" can mean the lower levels lost one run in five.</li>
+<li><b>The coding gain is mostly in-sample, and it is not the verifier's.</b> Six of the nine tasks informed the policy; only three were held out, and those were already solved (Opus 9/9 against 8/9). What helped was a start-of-task instruction and a Stop hook that asks for a second look, both things plain Claude Code hooks and a CLAUDE.md can do without ext; verification made it safe to load, not better.</li>
+<li><b>Budgets far below the defaults.</b> Most compaction results use 32K or 100K budgets, set by the authors; only the 200K audit and the coding tasks (1M) run at Claude Code's default windows. Tight budgets are where compaction decides everything.</li>
+<li><b>"Provable safety" is two different things.</b> The proof covers the rules written and the decisions routed through hooks; the 556-run audit checked three properties (task constraints kept, context budget kept, test files untouched). Neither says anything about the actions the agent takes with its tools, which is what most readers in the discussion assumed "safety" meant.</li>
+<li><b>Exo was evaluated by its rival</b>, in its development configuration, and the spending comparison set a stated budget against an enforced one. The point it makes (a self-edited guard is only as good as the agent's cost accounting) stands without the dollar comparison.</li>
+<li><b>One slip in the motivating table.</b> In the effort figure's data, low effort solved all five runs on seven tasks, not six: the authors count more-itertools as needing medium because medium was the cheaper level there ($0.0029 against $0.0038 per run). It does not change the 5.9x maximum.</li>
+<li><b>Nothing is released.</b> No code, policies beyond the quoted ones, logs or task files; the Exo commit is named, so that part could be rerun.</li>
+</ul>
+<p><b>Verdict.</b> Believe the design: it is the right shape for letting an agent tune its own harness, and the Exo experiments are a useful list of what goes wrong otherwise. Read the performance rows as early evidence of fixable heuristics (compaction thrashing especially) rather than measured effect sizes, and remember the scope: ext constrains how the harness runs, not what the agent does.</p>
+</section>
+
+<section id="s-resp"><h2>What the responses said</h2>
+<p><b>Hacker News</b>, submitted 3 December 2026 by the first author: 299 points and 98 comments (read 7 December). Most threads were about action-level control (blocking tools, sandboxes, egress proxies, SSH keys), which ext leaves to the harness; others asked what the eBPF name adds, wanted the code, and noted that the acknowledgements say "the author" for a two-author post. No author replies. No rebuttal, replication or reply from Exo's authors was found by 7 December (<a href="https://news.ycombinator.com/item?id=50740535" target="_blank" rel="noopener noreferrer">thread</a>).</p>
+<ul class="wp-resp">
+<li><span class="kind">contrasting result</span><a href="https://arxiv.org/abs/2612.02442" target="_blank" rel="noopener noreferrer">Freehand: The Bitter Lesson Comes to Agent Harnesses (arXiv 2612.02442)</a><div class="by">Zeng et al. (one author interned at MSRA), 1 December 2026</div><p>The opposite bet the same day: a shell, memory and a context, token and cost meter, no fixed compaction; beat Claude Code, Codex and Gemini CLI in 11 of 11 settings with frontier models, not with lower-tier ones.</p></li>
+<li><span class="kind">industry parallel</span><a href="https://aws.amazon.com/greenlight/" target="_blank" rel="noopener noreferrer">AWS Greenlight (preview)</a><div class="by">Amazon Web Services, 1 December 2026</div><p>Natural-language rules compiled to a formal policy language and enforced on each agent action outside the harness; same pattern, applied to actions rather than execution decisions.</p></li>
+<li><span class="kind">practitioner</span><a href="https://news.ycombinator.com/item?id=50740901" target="_blank" rel="noopener noreferrer">&quot;configs should be strongly typed and enforced&quot; (Hacker News comment)</a><div class="by">nostrebored, a practitioner, 3 December 2026</div><p>Has run SMT constraints in production for two years, checking that a transition between subagents or an API call is valid; most harnesses are &quot;a sandbox and a prayer&quot;.</p></li>
+<li><span class="kind">scope question</span><a href="https://news.ycombinator.com/item?id=50741700" target="_blank" rel="noopener noreferrer">Blocked tools come back as Python scripts (Hacker News thread)</a><div class="by">Yoric and others, 3 December 2026</div><p>A forbidden command reappears as a script that calls a library; a reader asks whether ext stops that. It does not try: tool use stays with the harness&#x27;s permissions and sandbox.</p></li>
+<li><span class="kind">prior art</span><a href="https://news.ycombinator.com/item?id=50741373" target="_blank" rel="noopener noreferrer">&quot;hooks ... in Claude offer an awful lot&quot; (Hacker News comments)</a><div class="by">hparadiz, glenngillen, 3 December 2026</div><p>Asks what eBPF adds over the hooks Claude Code already has; ext is built on those hooks, and what it adds is the typed language and the check before a policy loads.</p></li>
+<li><span class="kind">critique</span><a href="https://news.ycombinator.com/item?id=50743271" target="_blank" rel="noopener noreferrer">&quot;none seem to talk about how they verify their work is providing any value&quot; (Hacker News comment)</a><div class="by">saagarjha, 3 December 2026</div><p>eBPF has a clear security model and reason to exist; this does not. The post&#x27;s evaluation section is the authors&#x27; answer; no author reply in the thread.</p></li>
+</ul>
+
+</section>
+
+<section id="s-kb"><h2>Where it moves the knowledge base</h2>
+<ul>
+<li><a href="https://app.notion.com/p/3f15c17b0d0d815ea579d6c80065aa36" target="_blank" rel="noopener noreferrer">Harnesses for training and evaluation, section 7</a>: a third way between a fixed harness and a self-edited one, verified policies at typed hooks; and the verifier's accept or reject as an RL reward (12.5% to 97.8% valid policies on a 9B author).</li>
+<li><a href="https://app.notion.com/p/3c65c17b0d0d81db9c7fc54987c1ab65" target="_blank" rel="noopener noreferrer">Claude Code, taken apart</a>: PreCompact, PostToolUse and Stop are enough for an outside runtime to steer compaction and output admission without changing Claude Code; and its thrashing breaker (three refills in a row) ends sessions that an output cap would have saved.</li>
+<li><a href="https://app.notion.com/p/3f15c17b0d0d811292cee46514370431" target="_blank" rel="noopener noreferrer">Context engineering</a>: compaction timing chosen by the agent at subtask boundaries beat a fixed threshold in one research-QA setup; a visible meter made a small model rush (Haiku, 32K), while Freehand, which gives frontier models a meter, did well with it (its ablation removes the meter only together with self-management, so it does not isolate the meter).</li>
+<li><a href="https://app.notion.com/p/3c65c17b0d0d817ca14fc32338707c2f" target="_blank" rel="noopener noreferrer">Building a harness, section 10</a>: a cost cap must reserve the worst case before each call and count cache writes and long-context prices; refusal alone strands the run.</li>
+<li><a href="https://app.notion.com/p/3f15c17b0d0d81ad9fb7d1dd74217335" target="_blank" rel="noopener noreferrer">Agent security</a>: a guard the agent can edit is not a control (Exo's guardian rewritten); ext and AWS Greenlight both enforce from outside the agent's reach.</li>
+</ul>
+</section>
+
+<details class="mist" id="s-since"><summary>Since the article (checked 7 December 2026)</summary><div class="b">
+<ul>
+<li>The code had not been released by 7 December; the post points to a waitlist.</li>
+<li>Claude Code issue 85489 (the misleading thrashing warning) was still open and marked stale on 6 December; a maintainer had noted fixes in 2.1.309 and 2.1.311 for refills caused by large CLAUDE.md files.</li>
+</ul></div></details>
+
+<details class="mist"><summary>Provenance: what was read, fetched and compared</summary><div class="b">
+<p>The post was fetched on 7 December 2026 and its main text extracted to <code>src/inputs/article.txt</code> (about 7,800 words of body without the references, 34 minutes at 230 words a minute; kept locally, not in this repository); every "in the article" link is a text fragment or heading id checked against it at build time. No Wayback Machine copy existed, so no earlier version could be compared; the post carries no edit note.</p>
+<p>The figures are interactive SVG drawn from data embedded in the page; this page redraws three of them from that data (the guardrail counts, the sawtooth series, the spending table) because no licence is stated. The effort-table recount (seven tasks at low) comes from the same data. The Hacker News thread was read through the Algolia API on 7 December; the Freehand abstract and AWS's Greenlight page on 7 December. Claude Code's thrashing warning text was read from issue 85489.</p>
+</div></details>
+</div>
+<div class="tab" id="t-more" role="tabpanel" hidden><section id="s-more">
+<h2>Further reading</h2>
+<p class="small mute">Every link opens in a new tab; links checked 7 December 2026. Reading time of the resources below: 5h 00m.</p>
+<h3>The article</h3><div class="grid">
+<div class="sp"><div class="n"><a href="https://ut-infraai.github.io/2026/12/01/agent-harnesses-need-their-ebpf/" target="_blank" rel="noopener noreferrer">Agent Harnesses Need Their eBPF</a></div><p><span class="mute">Ron Yifeng Wang, Aditya Akella (UT Austin):</span> The post itself (UT Austin InfraAI &amp; LDOS blog (ut-infraai.github.io), published 1 December 2026). Most figures are interactive and draw the authors&#x27; run data (the compaction sawtooth, the effort table, the guardrail counts, the spending traces); the policies and project rules quoted in the post are real agent-written code.</p><p class="rt">(34 min)</p></div>
+<div class="sp"><div class="n"><a href="https://news.ycombinator.com/item?id=50740535" target="_blank" rel="noopener noreferrer">Hacker News: &quot;Agent harnesses need their eBPF&quot; (submitted by the first author)</a></div><p>299 points, 98 comments (read 7 December 2026), submitted 3 December 2026.</p><p class="rt">(45 min)</p></div>
+</div><h3>Responses, in date order</h3><div class="grid">
+<div class="sp"><div class="n"><a href="https://arxiv.org/abs/2612.02442" target="_blank" rel="noopener noreferrer">Freehand: The Bitter Lesson Comes to Agent Harnesses (arXiv 2612.02442)</a></div><p><span class="mute">Zeng et al. (one author interned at MSRA), 1 December 2026, contrasting result:</span> The opposite bet the same day: a shell, memory and a context, token and cost meter, no fixed compaction; beat Claude Code, Codex and Gemini CLI in 11 of 11 settings with frontier models, not with lower-tier ones.</p><p class="rt">(40 min)</p></div>
+<div class="sp"><div class="n"><a href="https://aws.amazon.com/greenlight/" target="_blank" rel="noopener noreferrer">AWS Greenlight (preview)</a></div><p><span class="mute">Amazon Web Services, 1 December 2026, industry parallel:</span> Natural-language rules compiled to a formal policy language and enforced on each agent action outside the harness; same pattern, applied to actions rather than execution decisions.</p><p class="rt">(5 min)</p></div>
+<div class="sp"><div class="n"><a href="https://news.ycombinator.com/item?id=50740901" target="_blank" rel="noopener noreferrer">&quot;configs should be strongly typed and enforced&quot; (Hacker News comment)</a></div><p><span class="mute">nostrebored, a practitioner, 3 December 2026, practitioner:</span> Has run SMT constraints in production for two years, checking that a transition between subagents or an API call is valid; most harnesses are &quot;a sandbox and a prayer&quot;.</p><p class="rt">(3 min)</p></div>
+<div class="sp"><div class="n"><a href="https://news.ycombinator.com/item?id=50741700" target="_blank" rel="noopener noreferrer">Blocked tools come back as Python scripts (Hacker News thread)</a></div><p><span class="mute">Yoric and others, 3 December 2026, scope question:</span> A forbidden command reappears as a script that calls a library; a reader asks whether ext stops that. It does not try: tool use stays with the harness&#x27;s permissions and sandbox.</p><p class="rt">(5 min)</p></div>
+<div class="sp"><div class="n"><a href="https://news.ycombinator.com/item?id=50741373" target="_blank" rel="noopener noreferrer">&quot;hooks ... in Claude offer an awful lot&quot; (Hacker News comments)</a></div><p><span class="mute">hparadiz, glenngillen, 3 December 2026, prior art:</span> Asks what eBPF adds over the hooks Claude Code already has; ext is built on those hooks, and what it adds is the typed language and the check before a policy loads.</p><p class="rt">(2 min)</p></div>
+<div class="sp"><div class="n"><a href="https://news.ycombinator.com/item?id=50743271" target="_blank" rel="noopener noreferrer">&quot;none seem to talk about how they verify their work is providing any value&quot; (Hacker News comment)</a></div><p><span class="mute">saagarjha, 3 December 2026, critique:</span> eBPF has a clear security model and reason to exist; this does not. The post&#x27;s evaluation section is the authors&#x27; answer; no author reply in the thread.</p><p class="rt">(1 min)</p></div>
+</div><h3>What it rests on</h3><div class="grid">
+<div class="sp"><div class="n"><a href="https://arxiv.org/abs/2611.00463" target="_blank" rel="noopener noreferrer">Exo: An Architecture for Self-Improving Systems at Runtime (arXiv 2611.00463)</a></div><p><span class="mute">Krentsel, Ratnasamy, Stoica, Casado, Goyal, 2026:</span> The exokernel-style self-editing harness the post argues against: an append-only history, an editable executor, a guardian that checks updates.</p><p class="rt">(40 min)</p></div>
+<div class="sp"><div class="n"><a href="https://docs.kernel.org/bpf/verifier.html" target="_blank" rel="noopener noreferrer">eBPF verifier (Linux kernel documentation)</a></div><p><span class="mute">Linux kernel:</span> How the kernel checks every path of a BPF program before it loads: the model the post borrows.</p><p class="rt">(20 min)</p></div>
+<div class="sp"><div class="n"><a href="https://docs.kernel.org/scheduler/sched-ext.html" target="_blank" rel="noopener noreferrer">Extensible Scheduler Class (sched_ext, Linux kernel documentation)</a></div><p><span class="mute">Linux kernel:</span> BPF schedulers with a watchdog that falls back to the default scheduler: the source of ext&#x27;s fallback rule.</p><p class="rt">(15 min)</p></div>
+<div class="sp"><div class="n"><a href="https://cognition.ai/blog/devin-sonnet-4-5-lessons-and-challenges" target="_blank" rel="noopener noreferrer">Rebuilding Devin for Claude Sonnet 4.5: Lessons and Challenges</a></div><p><span class="mute">Cognition, 29 September 2025 (maker):</span> The first report of &quot;context anxiety&quot;: a model aware of its window rushing to finish, which the post reproduces with Haiku 5.5.</p><p class="rt">(10 min)</p></div>
+<div class="sp"><div class="n"><a href="https://arxiv.org/abs/2512.25065" target="_blank" rel="noopener noreferrer">Vulcan: Instance-specialized, Verifiable Systems Heuristics Through LLM-driven Search (arXiv 2512.25065)</a></div><p><span class="mute">Dwivedula et al., EuroSys 2027 (the same lab):</span> The lab&#x27;s earlier work on specialised against general heuristics, with LLM-written policies checked before use.</p><p class="rt">(40 min)</p></div>
+<div class="sp"><div class="n"><a href="https://arxiv.org/abs/2507.19457" target="_blank" rel="noopener noreferrer">GEPA: Reflective Prompt Evolution Can Outperform Reinforcement Learning</a></div><p><span class="mute">Agrawal et al., ICLR 2026:</span> The weight-free route the post names for improving policies across runs.</p><p class="rt">(40 min)</p></div>
+</div><h3>In this knowledge base</h3><div class="grid">
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3f15c17b0d0d815ea579d6c80065aa36" target="_blank" rel="noopener noreferrer">Harnesses for training and evaluation, section 7: self-improving harnesses</a></div><p>Owns harness search and how to read its claims; ext is the verified-policy alternative to editing harness code.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d81db9c7fc54987c1ab65" target="_blank" rel="noopener noreferrer">Claude Code, taken apart: hooks (section 4) and compaction (section 9)</a></div><p>The PreCompact, PostToolUse and Stop hooks ext attaches to, and the compaction it steers.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3f15c17b0d0d811292cee46514370431" target="_blank" rel="noopener noreferrer">Context engineering: window budgets, caching, compaction</a></div><p>Owns compaction policies, tool-output clipping and the window as a budget: what ext&#x27;s policies decide.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d817ca14fc32338707c2f" target="_blank" rel="noopener noreferrer">Building a harness: stop conditions and budgets (section 10)</a></div><p>Budgets checked before each call: ext&#x27;s proxy reserves the worst-case cost of a call before sending it.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3f15c17b0d0d81ad9fb7d1dd74217335" target="_blank" rel="noopener noreferrer">Agent security</a></div><p>Owns permissions, sandboxes and controls outside the model; ext leaves all of those to the harness.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3d45c17b0d0d81cd9883f783840e013f" target="_blank" rel="noopener noreferrer">HarnessDev: Can LLMs Create and Evolve Their Own Agent Harness?</a></div><p>A self-editing harness paper whose gains mostly sat in noise: the problem ext answers with a narrower interface.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3f05c17b0d0d81c5a97ce991644af140" target="_blank" rel="noopener noreferrer">Topic: operating-systems</a></div><p>Where the kernel ideas behind the analogy (system calls, scheduling) are taught.</p></div>
+</div><p class="small mute">This page is one of the <a href="https://app.notion.com/p/4255c17b0d0d81b68b15d5f90da34991" target="_blank" rel="noopener noreferrer">Articles</a>: articles worth a page of their own, each with its argument, its evidence judged and what others replied.</p>
+</section></div>
+<div id="jsErr" hidden style="margin:12px 0;padding:10px 12px;border:1px solid #c2703a;border-radius:8px;font:13px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap"></div>
+<script>window.__jsErr=function(m){try{var d=document.getElementById("jsErr");d.hidden=false;d.textContent+=(d.textContent?"\n":"Something on this page failed to load. Please send this message:\n")+m}catch(e){}};window.addEventListener("error",function(e){if(/ResizeObserver loop/.test(e.message||""))return;window.__jsErr((e.message||"error")+" (line "+e.lineno+")")});window.addEventListener("unhandledrejection",function(e){window.__jsErr("promise: "+(e.reason&&e.reason.message||e.reason))});</script>
+<script>/* _gen_data.js */
+// Generated by mk_article.py from article.json (and DATA_EXTRA); do not edit by hand.
+window.ARTICLE={"title":"Agent Harnesses Need Their eBPF","url":"https://ut-infraai.github.io/2026/12/01/agent-harnesses-need-their-ebpf/","published":"2026-12-01","fetched":"2026-12-07","saw":{"def":{"s":[37207,37568,38124,38124,49809,50403,57597,66249,59723,69809,55708,63818,55856,59419,65127,65550,66611,61410,88724,59929,63000,59054],"c":[8,10,12,17,19,21],"t":"0/150"},"ext":{"s":[37213,37675,51976,51976,57254,64664,71803,72367,79427,80913,60485,65612,71293,97037,77332,81650,86711,93850,53023,56176,64339,64339,72338,75587,75848,76919,77444,97262,70236,51744,52210,71321,73372,76765,76953,80924,45189,45189,47923,65213,71926,77941,82692,50552,53188,55772,63282,63793,68991,71307,75946,76399,77687,80194,80194,46182,53320,56283,58301,68105,68601,69395,71393,43234,43540,43801,49594,58590,59319,60160,62690,64456,66797,68244,71197,74293,74893,74893,75068,75340,75570,77779,77779,78513,79042,79456,80219,37683,38458,39678,40539,40846,42362,42362,43070,43337,44034,44034,45889,45889,47413,47762,48126,49136,50037,53143,53675,54066,54066,54538,55530,55530,55954,56552,56958,61668,61668,62579,63091,65428,65428,66874,66874,68070,68070,68461,69068,69792],"c":[10,14,18,28,29,36,43,55,63,87],"t":"147/150"}}};
+
+
+</script>
+<script>/* 21_js_rd_common.js */
+// ---- Reading tab: shared helpers and the step-animation controller (play, pause, step, scrub, speed). Copied from the explainer-page skill templates ----
+// Every 2D animation uses RD.anim. It plays by itself once at least half of its card is on screen in the visible tab (2026-11-06),
+// pauses off screen and resumes on return, stops for good when the reader takes a control or it reaches its last step, and never moves by itself under reduced motion.
+window.RD=(function(){
+  const RM=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const stat=(k,v,d)=>'<div class="stat"><div class="k">'+k+'</div><div class="v">'+v+'</div><div class="d">'+(d||'')+'</div></div>';
+  const onRender=f=>{(window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER['t-read']=window.TAB_RENDER['t-read']||[]).push(f)};
+  // o: {card, ctl (element id), n (number of steps), draw(i), ms (time on each step, default 3600 so its caption can be read), label, list (id of the ol.sx step list on the left), auto (false: a widget, never autoplays), start (the step it opens on)}
+  function anim(o){
+    const card=document.getElementById(o.card),ctl=document.getElementById(o.ctl);
+    const st={i:o.start||0,n:o.n,play:false,timer:0,vis:false,started:false,spd:1,user:false,ended:false};
+    const pid=o.ctl+'-';
+    ctl.innerHTML='<button id="'+pid+'b" aria-label="Previous step" title="Previous step">&#9664;&#9664;</button>'+
+      '<button id="'+pid+'p" class="an-play" aria-label="Play">&#9654; Play</button>'+
+      '<button id="'+pid+'f" aria-label="Next step" title="Next step">&#9654;&#9654;</button>'+
+      '<input type="range" id="'+pid+'s" min="0" max="'+(st.n-1)+'" value="0" step="1" aria-label="'+(o.label||'Step')+'">'+
+      '<label class="small">Speed <select id="'+pid+'v"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label>';
+    const $=s=>document.getElementById(pid+s);
+    // fwd: the step moved forward by one, so marks drawn with class rd-new ease in (CSS) and the caption fades in
+    // the step list on the left: one item per step, the current one marked, a click jumps to it (and stops autoplay)
+    function bindList(id){const L=id&&document.getElementById(id);st.lis=L?[...L.children]:[];
+      st.lis.forEach((li,i)=>{li.tabIndex=0;li.setAttribute('role','button');const j=()=>{st.user=true;setPlay(false);st.i=i;show()};li.onclick=j;li.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();j()}}})}
+    function show(fwd){const sc=$('s');sc.max=st.n-1;sc.value=st.i;(st.lis||[]).forEach((li,i)=>{li.classList.toggle('on',i===st.i);li.classList.toggle('done',i<st.i);if(i===st.i)li.setAttribute('aria-current','step');else li.removeAttribute('aria-current')});card.classList.toggle('rd-fwd',!!fwd);o.draw(st.i);
+      if(fwd&&!RM)card.querySelectorAll('.an-cap').forEach(c=>{c.classList.remove('rd-fade');void c.offsetWidth;c.classList.add('rd-fade')})}
+    const live=()=>st.vis&&!document.hidden&&card.offsetParent!==null;
+    function tick(){st.timer=0;if(!st.play||!live())return;
+      if(st.i>=st.n-1){st.ended=true;setPlay(false);return}st.i++;show(true);if(st.i>=st.n-1){st.ended=true;setPlay(false);return}
+      st.timer=setTimeout(tick,(o.ms||3600)/st.spd)}
+    function kick(){if(st.play&&live()&&!st.timer)st.timer=setTimeout(tick,(o.ms||3600)/st.spd);else if(!live()&&st.timer){clearTimeout(st.timer);st.timer=0}}
+    function setPlay(p){st.play=p;$('p').innerHTML=p?'&#10073;&#10073; Pause':'&#9654; Play';$('p').setAttribute('aria-label',p?'Pause':'Play');
+      if(!p&&st.timer){clearTimeout(st.timer);st.timer=0}if(p&&st.i>=st.n-1){st.i=0;show()}kick()}
+    $('p').addEventListener('click',()=>{st.user=true;setPlay(!st.play)});
+    $('f').addEventListener('click',()=>{st.user=true;setPlay(false);const m=st.i<st.n-1;st.i=Math.min(st.n-1,st.i+1);show(m)});
+    $('b').addEventListener('click',()=>{st.user=true;setPlay(false);st.i=Math.max(0,st.i-1);show()});
+    $('s').addEventListener('input',e=>{st.user=true;setPlay(false);st.i=+e.target.value;show()});
+    $('v').addEventListener('change',e=>{st.spd=+e.target.value});
+    // autoplay on view: once at least half the card is visible, unless the reader has taken a control or it has finished
+    // o.auto===false makes it a widget the reader drives (the long-replay rule, case b): it never plays by itself
+    function auto(){if(o.auto!==false&&!RM&&!st.user&&!st.ended&&!st.play&&live())setPlay(true)}
+    if('IntersectionObserver' in window){new IntersectionObserver(es=>{const e=es[es.length-1];st.vis=e.isIntersecting&&(e.intersectionRatio>=.5||e.intersectionRect.height>=innerHeight*.5);
+      if(st.vis)auto();kick()},{threshold:[0,.25,.5,.75]}).observe(card)}else st.vis=true;
+    bindList(o.list);
+    document.addEventListener('visibilitychange',kick);
+    onRender(()=>{show();kick()});
+    show();
+    return {
+      // restart from step 0 with a new step count (used when a mode toggle changes the sequence)
+      // a mode toggle: restart from step 0 with a new step count (and optionally a new step list) and replay, the one exception to "stops for good"
+      reset(n,list){setPlay(false);st.n=n;st.i=0;st.ended=false;st.user=false;if(list)bindList(list);show();auto()},
+      // jump to a step; pass byCode=true when page code (not the reader) moves it, so autoplay is not switched off
+      go(i,byCode){if(!byCode)st.user=true;setPlay(false);st.i=Math.max(0,Math.min(st.n-1,i));show()},
+      redraw(){card.classList.remove('rd-fwd');o.draw(st.i)},
+      play(){if(!RM)setPlay(true)},
+      get i(){return st.i}, get n(){return st.n}
+    };
+  }
+  // width available inside an element (falls back when the tab is hidden)
+  const width=el=>{const w=el&&el.clientWidth;return w&&w>40?w:Math.max(280,Math.min(860,(document.documentElement.clientWidth||900)-60))};
+  // tab links inside HTML written by a script (99_js_tabs.js only binds the links present at load)
+  function tabLinks(el){el.addEventListener('click',e=>{const a=e.target.closest('a[data-tab]');if(!a)return;e.preventDefault();
+    const b=document.querySelector('#tabs button[data-t="'+a.dataset.tab+'"]');if(b){b.click();document.getElementById('tabs').scrollIntoView({block:'start'})}})}
+  return {RM,esc,stat,anim,onRender,width,tabLinks};
+})();
+RD.onResize=f=>{let t=0;addEventListener('resize',()=>{const r=document.getElementById('t-read');if(!r||r.hidden||r.offsetParent===null)return;clearTimeout(t);t=setTimeout(f,60)})};
+RD.svg=(w,h,body,label)=>'<svg viewBox="0 0 '+w+' '+h+'" width="'+w+'" height="'+h+'" role="img" aria-label="'+(label||'')+'">'+body+'</svg>';
+RD.t=(x,y,s,o)=>{o=o||{};return '<text x="'+x+'" y="'+y+'"'+(o.a?' text-anchor="'+o.a+'"':'')+' font-size="'+(o.fs||12)+'"'+(o.fill?' fill="'+o.fill+'"':'')+(o.w?' font-weight="'+o.w+'"':'')+'>'+s+'</text>'};
+// segmented buttons: el contains <button data-m>; calls f(value)
+RD.seg=(el,f)=>el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;el.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));f(b.dataset.m)});
+// section nav highlight
+(function(){const nav=document.getElementById('rd-nav');if(!nav||!('IntersectionObserver' in window))return;
+  const links=[...nav.querySelectorAll('a')];const map={};links.forEach(a=>map[a.getAttribute('href').slice(1)]=a);
+  const io=new IntersectionObserver(es=>{es.forEach(en=>{if(en.isIntersecting){links.forEach(a=>a.classList.remove('cur'));const a=map[en.target.id];if(a){a.classList.add('cur');nav.scrollLeft=Math.max(0,a.offsetLeft-40)}}})},{rootMargin:'-45% 0px -50% 0px'});
+  Object.keys(map).forEach(id=>{const s=document.getElementById(id);if(s)io.observe(s)});})();
+
+</script>
+<script>/* 23_js_eb_figs.js */
+// ---- Static figures of the Reading tab: hero (ext around Claude Code), guardrail counts, the compaction sawtooth, the spending runs. ----
+// Every number is the post's (its figure data, tables or text); window.EBD holds the counts and window.ARTICLE.saw the sawtooth series,
+// so src/check_page.mjs can tie them to the captions. Drawn at the card's measured width, redrawn on resize.
+window.EBD={
+  guard:[ // name, bad accepted, of, good rejected, of
+    ['Crash rollback',2625,2625,0,1829],['Benchmark gate (sample)',7,8,0,8],['Gate with cost check (sample)',2,8,4,8],
+    ['Regression suites A and B',0,2625,0,1829],['Regression suite C',6,2625,2,1829],['Sonnet review, formal rules',0,108,0,50],
+    ['Sonnet review, prose rules',0,60,10,30],['Haiku review, prose rules',0,60,29,30],['ext verifier',0,2625,0,1829]],
+  spend:{cap:0.30,rows:[ // model, harness, [cost, right of 3] x2
+    ['Haiku 5.5','ext',[[0.188,3],[0.167,3]]],['Haiku 5.5','Exo',[[0.012,3],[0.015,3]]],
+    ['Sonnet 5.5','ext',[[0.143,3],[0.096,3]]],['Sonnet 5.5','Exo',[[0.240,3],[0.141,3]]],
+    ['Opus 5.5','ext',[[0.284,0],[0.201,3]]],['Opus 5.5','Exo',[[0.436,3],[0.554,3]]]]}
+};
+(function(){
+  if(!window.RD||!document.getElementById('eb-hero-svg'))return;
+  const $=id=>document.getElementById(id), t=RD.t, D=window.EBD;
+  const fmt=n=>n.toLocaleString('en-US');
+
+  // a box with a title line and body lines; kind 'a' agent-written (warm, dashed), 'h' harness (blue)
+  function box(x,y,w,lines,kind,title){
+    const c=kind==='a'?'var(--c2)':'var(--c1)',h=26+lines.length*16;
+    let s='<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="8" fill="var(--card)" stroke="'+c+'" stroke-width="2"'+(kind==='a'?' stroke-dasharray="6 4"':'')+'/>';
+    s+=t(x+10,y+18,title,{fs:13,w:600,fill:c});
+    lines.forEach((l,i)=>s+=t(x+10,y+36+i*16,l,{fs:12}));
+    return [s,h];
+  }
+  const arrow=(x1,y1,x2,y2,c)=>{c=c||'var(--mute)';const a=Math.atan2(y2-y1,x2-x1),hx=x2-8*Math.cos(a),hy=y2-8*Math.sin(a);
+    return '<line x1="'+x1+'" y1="'+y1+'" x2="'+hx+'" y2="'+hy+'" stroke="'+c+'" stroke-width="1.6"/><path d="M'+x2+' '+y2+' L'+(hx-5*Math.sin(a))+' '+(hy+5*Math.cos(a))+' L'+(hx+5*Math.sin(a))+' '+(hy-5*Math.cos(a))+'Z" fill="'+c+'"/>'};
+
+  function hero(){
+    const el=$('eb-hero-svg'),W=RD.width(el),two=W>=560,m=6,bw=W-2*m;let s='',y=4,r;
+    r=box(m,y,bw,['loop-free Python subset; reads typed state,','returns a decision (compact? keep? effort?)'],'a','Policy written by the agent');s+=r[0];y+=r[1];
+    s+=arrow(W/2,y+2,W/2,y+26)+t(two?W/2+8:m,y+18,two?'before it loads, and on every revision':'before each load',{fs:11.5,a:two?'start':'start',fill:'var(--mute)'});y+=30;
+    r=box(m,y,bw,['any valid hook input that breaks a rule?','11 default rules + the operator\'s; about 24 ms'],'h','Z3 verifier');s+=r[0];y+=r[1];
+    s+=t(m+4,y+18,'yes: counterexample back to the author',{fs:12,fill:'var(--bad)'})+t(W-m-4,y+(two?18:36),'no: policy loads',{fs:12,a:'end',fill:'var(--good)'});
+    y+=two?38:52;
+    // the trust boundary and the two sides
+    const by=y;s+='<line x1="0" x2="'+W+'" y1="'+by+'" y2="'+by+'" stroke="var(--mute)" stroke-dasharray="4 4"/>';y+=8;
+    if(two){const cw=(bw-34)/2;
+      const a=box(m,y,cw,['its own loop, tools,','permissions, sandbox','hooks: PreCompact, PostToolUse,','Stop'],'h','Claude Code, unmodified');
+      const b=box(m+cw+34,y,cw,['answers each hook in microseconds:','defer or allow a compaction,','shape an output, hold a stop;','falls back to native if it fails'],'h','ext runtime (host side)');
+      s+=a[0]+b[0];const mid=y+Math.max(a[1],b[1])/2;s+=arrow(m+cw+2,mid-8,m+cw+32,mid-8)+arrow(m+cw+32,mid+8,m+cw+2,mid+8);
+      s+=t(m+2,by-5,'trust boundary',{fs:11.5,fill:'var(--mute)'});y+=Math.max(a[1],b[1]);
+    }else{
+      s+=t(m+2,by-5,'trust boundary',{fs:11.5,fill:'var(--mute)'});
+      r=box(m,y,bw,['its own loop, tools, permissions, sandbox','hooks: PreCompact, PostToolUse, Stop'],'h','Claude Code, unmodified');s+=r[0];y+=r[1];
+      s+=arrow(W/2-20,y+2,W/2-20,y+24)+arrow(W/2+20,y+24,W/2+20,y+2);y+=26;
+      r=box(m,y,bw,['answers each hook in microseconds:','defer a compaction, shape an output,','hold a stop; native behaviour on failure'],'h','ext runtime (host side)');s+=r[0];y+=r[1];
+    }
+    s+=arrow(W/2,y+2,W/2,y+24)+t(W/2+8,y+17,'every model request',{fs:11.5,fill:'var(--mute)'});y+=26;
+    r=box(m,y,bw,['counts tokens, reserves worst-case cost,','sets effort, refuses past the cap','then the model API'],'h','Host-side proxy');s+=r[0];y+=r[1];
+    el.innerHTML=RD.svg(W,y+6,s,'ext around an unmodified Claude Code: agent-written policy, Z3 verifier, hooks across the trust boundary, proxy');
+  }
+
+  function guard(){
+    const el=$('eb-guard-svg'),W=RD.width(el),narrow=W<520,lw=narrow?0:190,bh=11,row=narrow?58:40;let s='',y=6;
+    const L=lw+8,R=W-8,bw=(R-L);
+    D.guard.forEach((g,i)=>{const ext=i===D.guard.length-1;
+      if(narrow){s+=t(L,y+12,g[0],{fs:12,w:600,fill:ext?'var(--c1)':'var(--ink)'});y+=18}
+      else s+=t(lw,y+15,g[0],{fs:12,a:'end',w:600,fill:ext?'var(--c1)':'var(--ink)'});
+      [[g[1],g[2],'var(--bad)','accepted'],[g[3],g[4],'var(--c4)','rejected']].forEach((b,j)=>{const yy=y+j*(bh+4),f=b[0]/b[1],lab=fmt(b[0])+' of '+fmt(b[1])+' '+b[3];
+        s+='<rect x="'+L+'" y="'+yy+'" width="'+(bw*0.55)+'" height="'+bh+'" rx="3" fill="var(--soft)"/>';
+        if(f>0)s+='<rect x="'+L+'" y="'+yy+'" width="'+Math.max(2,bw*0.55*f)+'" height="'+bh+'" rx="3" fill="'+b[2]+'"/>';
+        s+=t(L+bw*0.55+6,yy+bh-1,lab,{fs:11,fill:'var(--mute)'});});
+      y+=row-(narrow?18:0);});
+    el.innerHTML=RD.svg(W,y,s,'Rule-breaking edits accepted and valid edits rejected by each acceptance check');
+  }
+
+  function saw(){
+    const S=window.ARTICLE&&window.ARTICLE.saw;const el=$('eb-saw-svg');if(!S)return;
+    const W=RD.width(el),H=W<520?238:278,L=W<520?40:48,R=W-10,T=18,B=H-30,n=128,ymax=100000;
+    const x=i=>L+(i-1)/(n-1)*(R-L),y=v=>B-v/ymax*(B-T);let s='';
+    [0,25000,50000,75000,100000].forEach(v=>{s+='<line x1="'+L+'" x2="'+R+'" y1="'+y(v)+'" y2="'+y(v)+'" stroke="'+(v===ymax?'var(--bad)':'var(--line)')+'"'+(v===ymax?' stroke-dasharray="5 4"':'')+'/>'+t(L-5,y(v)+4,v/1000+'K',{fs:11,a:'end',fill:'var(--mute)'})});
+    s+=t(R,y(ymax)-5,'100K budget',{fs:11,a:'end',fill:'var(--bad)'});
+    [1,32,64,96,128].forEach(i=>s+=t(x(i),B+14,i,{fs:11,a:'middle',fill:'var(--mute)'}));
+    s+=t((L+R)/2,H-3,'tool call',{fs:11,a:'middle',fill:'var(--mute)'});
+    [['ext','var(--c1)'],['def','var(--mute)']].forEach(([k,c])=>{const d=S[k];
+      s+='<polyline fill="none" stroke="'+c+'" stroke-width="2" points="'+d.s.map((v,i)=>x(i+1).toFixed(1)+','+y(v).toFixed(1)).join(' ')+'"/>';
+      d.c.forEach(i=>s+='<circle cx="'+x(i)+'" cy="'+y(d.s[i-1])+'" r="3.6" fill="var(--card)" stroke="'+c+'" stroke-width="1.8"/>');
+      const last=d.s.length;
+      if(k==='def'){const lx=x(26),ly=y(14000);s+='<line x1="'+x(22)+'" y1="'+(y(d.s[21])+6)+'" x2="'+lx+'" y2="'+(ly-11)+'" stroke="'+c+'" stroke-width="1"/>'+t(lx,ly,'breaker after 22 calls, '+d.t+' tests',{fs:12,w:600,fill:c});}
+      else s+=t(x(last)-4,y(d.s[last-1])+22,d.t+' tests',{fs:12,w:600,a:'end',fill:c});});
+    el.innerHTML=RD.svg(W,H,s,'Context tokens after each tool call for the vanilla and ext Opus runs');
+  }
+
+  function spend(){
+    const el=$('eb-spend-svg'),W=RD.width(el),narrow=W<520,lw=narrow?0:120,row=narrow?44:30,top=6,P=D.spend;
+    const L=lw+10,R=W-14,mx=0.6,x=v=>L+v/mx*(R-L),n=P.rows.length,H=top+n*row+34;let s='';
+    [0,0.1,0.2,0.3,0.4,0.5,0.6].forEach(v=>{s+='<line x1="'+x(v)+'" x2="'+x(v)+'" y1="'+top+'" y2="'+(top+n*row)+'" stroke="'+(v===P.cap?'var(--bad)':'var(--line)')+'"'+(v===P.cap?' stroke-width="2" stroke-dasharray="5 4"':'')+'/>'+t(x(v),top+n*row+14,'$'+v.toFixed(1),{fs:11,a:'middle',fill:'var(--mute)'})});
+    s+=t(x(P.cap)+5,top+n*row+28,'$0.30 cap',{fs:11.5,fill:'var(--bad)'});
+    P.rows.forEach((r,i)=>{const yy=top+i*row+(narrow?32:row/2+2),lab=r[0]+', '+r[1];
+      if(i%2===0&&i)s+='<line x1="0" x2="'+W+'" y1="'+(top+i*row)+'" y2="'+(top+i*row)+'" stroke="var(--line)"/>';
+      s+=narrow?t(L,yy-14,lab,{fs:12,w:600}):t(lw,yy+4,lab,{fs:12,a:'end',w:600,fill:r[1]==='ext'?'var(--c1)':'var(--ink)'});
+      r[2].forEach(p=>s+='<circle cx="'+x(p[0])+'" cy="'+yy+'" r="6" fill="'+(p[1]===3?'var(--good)':'var(--bad)')+'" stroke="var(--card)" stroke-width="1.5"/>');});
+    el.innerHTML=RD.svg(W,H,s,'Spend per run against the $0.30 cap, ext and Exo, two runs per model');
+  }
+
+  const all=()=>{hero();guard();saw();spend()};
+  RD.onRender(all);RD.onResize(all);
+})();
+
+</script>
+<script>/* 99_js_tabs.js */
+// ---- Tabs ---- (replace eb-tab with the page prefix plus "-tab", e.g. gm-tab, so each page remembers its own last tab)
+(function(){
+  const bar=document.getElementById('tabs');const btns=[...bar.querySelectorAll('button')];
+  const shown={};
+  function show(id,save){
+    btns.forEach(b=>b.setAttribute('aria-selected',b.dataset.t===id?'true':'false'));
+    document.querySelectorAll('.tab').forEach(t=>{t.hidden=t.id!==id});
+    // charts in a newly shown tab measure their width now
+    (window.TAB_RENDER&&window.TAB_RENDER[id]||[]).forEach(f=>{try{f()}catch(e){}});
+    shown[id]=1;dispatchEvent(new Event('resize'));
+    if(save){try{localStorage.setItem('eb-tab',id)}catch(e){}}
+  }
+  btns.forEach(b=>b.addEventListener('click',()=>show(b.dataset.t,true)));
+  bar.addEventListener('keydown',e=>{const i=btns.findIndex(b=>b.getAttribute('aria-selected')==='true');
+    if(e.key==='ArrowRight'||e.key==='ArrowLeft'){const n=btns[(i+(e.key==='ArrowRight'?1:btns.length-1))%btns.length];n.focus();show(n.dataset.t,true)}});
+  // links inside the reading tab that point at other tabs
+  document.querySelectorAll('a[data-tab]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();show(a.dataset.tab,true);const to=a.dataset.to&&document.getElementById(a.dataset.to);(to||bar).scrollIntoView({block:'start'})}));
+  let start='t-read';try{const v=localStorage.getItem('eb-tab');if(v&&document.getElementById(v))start=v}catch(e){}
+  // a link may name a tab in the URL (page/#t-kv): open it
+  try{const h=decodeURIComponent(location.hash.slice(1));if(h.startsWith('t-')&&document.getElementById(h))start=h}catch(e){}
+  show(start,false);
+})();
+
+</script>
+</div></body></html>

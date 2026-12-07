@@ -1,0 +1,61 @@
+<section class="tab" id="t-read" role="tabpanel">
+<style>#t-read .mq{color:var(--c2);font-weight:600}#t-read .mk{color:var(--c6);font-weight:600}#t-read .mi{color:var(--c4);font-weight:600}#t-read .mn{color:var(--c1);font-weight:600}
+#t-read .ms-terms{display:grid;grid-template-columns:minmax(0,12em) minmax(0,1fr);gap:3px 12px;font-size:14.5px;margin:6px 0 14px}#t-read .ms-terms dt{font-weight:600}#t-read .ms-terms dd{margin:0}
+@media (max-width:520px){#t-read .ms-terms{grid-template-columns:minmax(0,1fr)}#t-read .ms-terms dd{margin-bottom:6px}}
+#t-read .ms-fig h4{margin:0 0 4px;font-size:15px}#t-read .ms-fig .an-svg{min-height:120px}
+#t-read .ms-eq{font-size:15px;margin:4px 0 10px;padding:8px 10px;background:var(--soft);border-radius:8px;overflow-x:auto;line-height:1.9}
+#t-read .ms-ctlrow{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:6px 0}
+#t-read table.ms-t td,#t-read table.ms-t th{padding:3px 8px}#t-read table.ms-t td.num,#t-read table.ms-t th.num{text-align:right;font-variant-numeric:tabular-nums}
+#t-read .ms-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,118px),1fr));gap:8px;margin:8px 0}
+#t-read .ms-stats .stat{background:var(--soft);border-radius:8px;padding:6px 8px;min-width:0}
+#t-read .ms-stats .k{font-size:11.5px;color:var(--mute);line-height:1.3}#t-read .ms-stats .v{font-size:17px;font-weight:600;font-variant-numeric:tabular-nums}#t-read .ms-stats .d{font-size:11.5px;color:var(--mute)}</style>
+@@CARD@@
+<nav class="nav" id="rd-nav"><a href="#s-core">Core idea</a><a href="#s-prob">Not FLOPs</a><a href="#s-main">Main branch</a><a href="#s-qual">Does sharing hurt</a><a href="#s-index">Index branch</a><a href="#s-pool">Pooling keys</a><a href="#s-look">Lookahead</a><a href="#s-infra">Kernels, parallelism</a><a href="#s-trust">Believe?</a><a href="#s-use">Use it</a><a href="#s-why">Where it sits</a></nav>
+
+<div class="s3sp"><div class="s3R"><div class="card ms-fig" id="msTok">
+<h4>Fig. 1 · One decoded token through one layer: M3's MSA, M4's MSA2</h4>
+<div class="ms-ctlrow" id="msTokM" role="group" aria-label="Attention design"><button class="on" data-m="msa2" aria-pressed="true">MSA2 (M4)</button><button data-m="msa" aria-pressed="false">MSA (M3)</button></div>
+<div class="an-svg" id="msTokSvg"></div>
+<p class="an-cap small" id="msTokCap"></p>
+<div class="an-ctl" id="msTokCtl"></div>
+<p class="small mute" style="margin:4px 0 0">One square is 32 cached numbers, both designs to the same scale. Counts from the two configurations ({{§2.2|ax:S2.SS2}} and the {{M4 report|https://github.com/MiniMax-AI/MiniMax-M4/blob/main/docs/MiniMax_M4_Technical_Report.pdf}} §4.2 for MSA2; M3's <code>config.json</code> for MSA), arithmetic in {{src/recompute.py|tab:t-tables}}. Which blocks are selected is <span class="ill">illustrative</span>; everything counted is computed.</p>
+</div></div><div class="s3L">
+<section id="s-core"><h2>The idea in one sentence</h2>
+[[S1|§1]]
+<p class="lead">Sparse attention already reads only a few blocks of the cache; MSA2 re-shapes both of its branches so the reading is fast on the hardware that does it: <b>128 query heads share one 256-number vector per token that serves as both key and value</b>, the selector scores blocks with <b>matrix multiplications and maximums only, no exponentials</b>, its keys are <b>pooled four to one</b>, and every layer's selection is computed <b>two layers early</b>, which takes it off the critical path and lets the whole cache live outside the GPU ({{§1|ax:S1}}).</p>
+<p>Fig. 1 puts one decoded token through one layer under each design, with the cache drawn to scale. The step list is the layer's order of work:</p>
+<ol class="sx" id="sx-tok-msa2">
+<li><b>Write 288 numbers.</b> The token projects one 256-number vector <span class="mk">c</span>, cached once and used as both key and value, and (once per four tokens) one 128-number index key. 288 numbers per token and layer against M3's 1,152: the abstract's 4x, exact. In FP8 that is 17.0 KiB per token over 68 layers, 17.0 GiB for a 1M-token session.</li>
+<li><b>Score the blocks, two layers back.</b> The <span class="mi">index branch</span> of this layer ran during layer <i>n</i>−2 on that layer's pre-MoE state: 16 index heads against every pooled key, a block's score is the largest logit over heads and over its 4 pooled keys. No exponentials, so nothing waits on the special-function units.</li>
+<li><b>Take the top 128 blocks of 16 tokens.</b> 2,048 tokens, the same budget as MSA, in blocks 8 times finer, and the <b>same selection for all 128 query heads</b>, so one fetch serves the whole layer. The local block is always included.</li>
+<li><b>Fetch while earlier layers run.</b> Each 16-token block is exactly 4 KiB of FP8, one SSD page; the copy engine pulls the selected blocks from host memory or SSD during layers <i>n</i>−2 and <i>n</i>−1, so HBM never has to hold the history.</li>
+<li><b>Attend.</b> All 128 query heads read the same 2,048 tokens: the key is the whole 256-number vector, the value its 192 non-rotary dimensions. 234.9M FLOPs in this layer for this token, <b>3.5 times MSA's 67.1M</b>, on a quarter of the bytes: that is the trade the kernel numbers have to be read against.</li>
+</ol>
+<ol class="sx" id="sx-tok-msa" hidden>
+<li><b>Write 1,152 numbers.</b> M3's token projects keys and values for 4 KV heads of 128 (1,024 numbers) plus one 128-number index key: 1,152 per token and layer, 120 KiB per token in BF16 over 60 layers, 120 GiB for a 1M-token session.</li>
+<li><b>Score every token, now.</b> One index query head per GQA group (4 of them) scores every earlier token against the shared index key; at a 1M context that reads 134.2M numbers in this layer, for this one token.</li>
+<li><b>Each group takes its own top 16 blocks of 128.</b> 2,048 tokens per group, four different sets, so the four groups fetch four different parts of the cache.</li>
+<li><b>Read, with nothing hidden.</b> Scoring and fetching sit on this layer's critical path, so the cache stays in HBM; the kernel loops over KV blocks and gathers queries ({{the KV-outer kernel|n:3c65c17b0d0d813ba1c0cb4ba00659b8}}), which is why MSA needs blocks as coarse as 128 tokens.</li>
+<li><b>Attend.</b> 64 query heads over their group's 2,048 tokens, 128-wide keys and values: 67.1M FLOPs, 16 FLOPs per byte of selected KV read.</li>
+</ol>
+<p><b>You need</b>: what sparse attention, an indexer and a top-k selection are, and how MQA, GQA and MLA differ ({{Attention variants|n:3fd5c17b0d0d8120859ecc2d0236e846}}, sections 2 and 5); what a KV cache costs per token ({{Long context|n:3fd5c17b0d0d81059ee1ce20c0326dc5}}); MSA itself, the design this one replaces ({{MiniMax|n:3c65c17b0d0d813ba1c0cb4ba00659b8}}, the MSA section). RoPE is owned by {{Positional Encodings|n:3c65c17b0d0d81a5b7c9e578fcdfac00}}, FP8 and unit roundoff by {{Quantization and Precision|n:3c65c17b0d0d817b8f41ff66fba4cd0e}}, and tiles, online softmax and atomics by {{Writing kernels|n:3c65c17b0d0d81b9ab89c1bb7238cb6c}}.</p>
+<p><b>New terms</b></p>
+<dl class="ms-terms">
+<dt><span class="mn">Main Branch</span></dt><dd>the attention that actually runs, over the selected blocks; in MSA2 a multi-query attention whose single cached vector is key and value ({{§2.2|ax:S2.SS2}}).</dd>
+<dt><span class="mi">Index Branch</span></dt><dd>the small attention-like network that scores blocks and picks the top k; trained by a KL loss towards the Main Branch, with its input detached ({{§2.1|ax:S2.SS1}}).</dd>
+<dt>Shared-KV MQA</dt><dd>one key-value head for all query heads, and one vector per token serving both roles: <span class="mk">k</span> is the whole vector with RoPE on 64 of its dimensions, <span class="mn">v</span> the 192 dimensions RoPE did not touch ({{Eq. 2|ax:S2.E2}}).</dd>
+<dt>Arithmetic intensity</dt><dd>matrix-multiply FLOPs per byte of memory traffic, <i>F</i><sub>MMA</sub> / IO: what decides whether the matrix units are busy or waiting ({{§3.1.1|ax:S3.SS1.SSS1}}).</dd>
+<dt>MMA-to-exponential ratio</dt><dd><i>F</i><sub>MMA</sub> / <i>N</i><sub>exp</sub>: matrix FLOPs available to hide one softmax exponential, which runs on the slower special-function units ({{Eq. 6|ax:S3.E6}}).</dd>
+<dt>Max-Max scoring</dt><dd>a block's score is the largest raw logit over the index heads and over the keys inside it, with no softmax normaliser ({{Eq. 8|ax:S3.E8}}).</dd>
+<dt>Softmax Pool</dt><dd>merging every 4 index keys into 1 with weights from a learnable probe query, so the index cache and the scoring work shrink 4x ({{Eq. 17|ax:S3.E17}}).</dd>
+<dt>Lookahead</dt><dd>feeding layer <i>n</i>'s Index Branch from the hidden state of layer <i>n</i>−2, so selection and KV loading overlap earlier layers ({{Eq. 14|ax:S3.E14}}).</dd>
+</dl>
+</section>
+
+<section id="s-prob"><h2>Why fewer FLOPs were not fewer milliseconds</h2>
+[[S1|§1]]
+<p><b>MSA's own kernel shape was set by the hardware, not by the algorithm, and it had reached its limits.</b> Under grouped-query attention each loaded KV token is reused only inside one group, so with 16 query heads per group there were not enough rows to fill a matrix-unit tile; MSA answered with a KV-outer kernel that gathers queries across positions, which in turn needs blocks of 128 tokens to keep the tiles busy ({{§2.1|ax:S2.SS1}}). Three further walls followed: keys and values kept separately make the cache large; the indexer still scans the whole history, token by token, at every step; and because both scoring and fetching sit on the layer's critical path, moving the cache out of HBM would expose the transfer.</p>
+<p><b>A fourth wall is newer: exponentials.</b> Matrix throughput has grown faster than special-function throughput, and low precision widens the gap, so in a kernel with few matmuls to hide them the <span class="m">exp</span> calls set the floor ({{FlashAttention-4|https://arxiv.org/abs/2603.05451}}, cited at {{§1|ax:S1}}). The indexer is exactly that kind of kernel: it has no value matrix and no <i>PV</i> product to overlap with, so normalising multi-head scores with a softmax would stall it. MSA2's two branches are the two answers: raise the main branch's arithmetic intensity and its matmul-to-exponential ratio, and remove exponentials from the index branch entirely.</p>
+<p class="small mute">The paper opens with the same warning from outside: in a published evaluation, an NSA implementation ran slower than full attention in some settings despite doing fewer useful operations ({{§4.1|ax:S4.SS1}}).</p>
+</section>
+</div></div>

@@ -5,7 +5,7 @@
 
 <div class="s3sp"><div class="s3L">
 <section id="s-top">
-<div class="core"><div class="t">The idea in one sentence</div>MiniMax, a Shanghai lab founded in December 2021 ({{Wikipedia|@wiki}}), has run one experiment three times at production scale: replace most softmax attention with linear attention (MiniMax-01, M1), go back to full attention when exact recall broke at scale (M2), then keep full attention's cache but let each query read only 16 selected blocks (M3), in every layer from M3.1 Flash on.</div>
+<div class="core"><div class="t">The idea in one sentence</div>MiniMax, a Shanghai lab founded in December 2021 ({{Wikipedia|@wiki}}), has run one experiment four times at production scale: replace most softmax attention with linear attention (MiniMax-01, M1), go back to full attention when exact recall broke at scale (M2), then keep full attention's cache but let each query read only 16 selected blocks (M3, in every layer from M3.1 Flash on), then keep the selection and shrink the cache itself fourfold by sharing one key-value vector across all query heads (M4).</div>
 
 
 <p><b>You need:</b> GQA and trained sparse attention (DSA, NSA) from {{Attention variants|n:3fd5c17b0d0d8120859ecc2d0236e846}}; linear attention and hybrids from {{Beyond attention|n:3fd5c17b0d0d8142bc9ecac1fc366966}}; KV-cache sizing from {{Long context|n:3fd5c17b0d0d81059ee1ce20c0326dc5}}; the PPO clip and GRPO from {{RL for LLMs|n:3c65c17b0d0d818c9bcff7177325fe56}}. This page says what MiniMax chose, with its numbers, and explains its own variants in full.</p>
@@ -13,6 +13,7 @@
 <dt>Lightning attention</dt><dd>MiniMax's block-wise kernel for causal linear attention (01, M1).</dd>
 <dt>7:1 hybrid</dt><dd>seven lightning layers, then one softmax layer, repeating.</dd>
 <dt>MSA</dt><dd>MiniMax Sparse Attention (M3): a light index branch picks 16 blocks of 128 tokens per GQA group; exact softmax runs on those.</dd>
+<dt>MSA2</dt><dd>M4's successor to MSA: all 128 query heads share one 256-wide key-value vector per token, and a light indexer picks 128 blocks of 16 tokens, two layers ahead ({{MSA2 paper|n:42f5c17b0d0d813f8980d457e160e316}}).</dd>
 <dt>KV outer, gather Q</dt><dd>MSA's kernel loop order: load each selected key block once and serve every query that chose it.</dd>
 <dt>CISPO</dt><dd>M1's RL objective: clip the importance weight, not the update.</dd>
 </dl>
@@ -21,7 +22,7 @@
 <div class="s3R"><div class="s3side"><div class="fig card" id="hero">
 <p class="ft">Which layers keep a cache that grows with every token, in each generation</p>
 <div id="heroSvg"></div>
-<p class="cap">One square per layer, from each model's config.json ({{01|@c01}}, {{M2|@cm2}}, {{M3|@cm3}}). Bytes are BF16 keys and values per token, summed over layers. The question each generation answers differently: what a decoded token must <b>store</b> and <b>read</b>.</p>
+<p class="cap">One square per layer, from each model's config.json ({{01|@c01}}, {{M2|@cm2}}, {{M3|@cm3}}) and, for M4, from the {{MSA2 paper|n:42f5c17b0d0d813f8980d457e160e316}}. Bytes are BF16 keys and values per token, summed over layers. The question each generation answers differently: what a decoded token must <b>store</b> and <b>read</b>.</p>
 </div></div></div></div>
 
 <section id="s-gen">
@@ -30,6 +31,7 @@
 <tr><td><a href="#s-light">MiniMax-01, M1</a></td><td>Lightning attention (linear) in 7 of every 8 layers, softmax GQA in the 8th</td><td>Linear layers: a fixed-size state, no cache. Softmax layers: a full KV cache, read in full</td><td>1M in training, 4M claimed at inference</td></tr>
 <tr><td><a href="#s-m2">M2, M2.x</a></td><td>Softmax GQA in every layer</td><td>A full KV cache in every layer, read in full</td><td>192K trained ({{M2 report|@pm2}}); 204,800 on the API ({{MiniMax docs|@tg}})</td></tr>
 <tr><td><a href="#s-msa">M3, M3.1 Flash</a></td><td>Softmax GQA in every layer, plus MSA in every layer after the first three (M3) or in every layer (M3.1 Flash)</td><td>A full KV cache in every layer, but each query reads only 16 selected blocks of 128 tokens (M3's first three layers read in full)</td><td>1M</td></tr>
+<tr><td><a href="#s-msa3">M4</a></td><td>MSA2 in all 68 layers: one shared 256-wide key-value vector per token serves all 128 query heads</td><td>A cache a quarter of M3's per token and layer (288 numbers against 1,152); each query reads 128 selected blocks of 16 tokens, chosen two layers ahead ({{MSA2 paper|n:42f5c17b0d0d813f8980d457e160e316}})</td><td>1M</td></tr>
 </table></div>
 </section>
 
@@ -41,7 +43,7 @@
 </div>
 <div class="s3R"><div class="s3side"><div class="fig card" id="ln">
 <p class="ft">Every MiniMax language model since January 2025, by attention route</p>
-<div class="leg"><span><i style="background:var(--c3);height:10px"></i>lightning hybrid</span><span><i style="background:var(--c2);height:10px"></i>full softmax GQA</span><span><i style="background:var(--acc);height:10px"></i>GQA + MSA</span><span><i style="background:var(--mute);height:10px"></i>not published</span></div>
+<div class="leg"><span><i style="background:var(--c3);height:10px"></i>lightning hybrid</span><span><i style="background:var(--c2);height:10px"></i>full softmax GQA</span><span><i style="background:var(--acc);height:10px"></i>GQA + MSA</span><span><i style="background:var(--c4);height:10px"></i>shared KV + MSA2</span><span><i style="background:var(--mute);height:10px"></i>not published</span></div>
 <div id="lnSvg"></div>
 <p class="cap">Dot area grows with total parameters where published. Click a dot to open its row in the release notes below. Dates from MiniMax's {{release notes|@rel}}.</p>
 </div></div></div></div>
@@ -58,6 +60,7 @@
 <tr data-i="6"><td><b>MiniMax-M3</b>, 1 June 2026</td><td>~428B / ~23B</td><td>1,000,000 (512K on the standard price tier)</td><td>MiniMax Community License</td><td>GQA (4 KV heads) plus MSA in every layer after the first three; native multimodality (text, image and video in, vision encoder trained in from pretraining). MiniMax call it the first open-weight model to combine frontier-level coding, a 1M context and native multimodality ({{announcement|@m3b}}; {{card|@km3}}).</td></tr>
 <tr data-i="7"><td><b>MiniMax-M3.1-Flash-Preview</b>, 27 September 2026</td><td>not published</td><td>1,000,000</td><td>not open (MiniMax Code and M Plan only)</td><td>Shipped only inside MiniMax's own coding agent: five effort levels (low to max, default max), thinking cannot be switched off, no published price, speed, benchmark or architecture ({{DataNorth|@dn}}).</td></tr>
 <tr data-i="8"><td><b>MiniMax-M3.1 Flash</b>, 19 October 2026 (API); weights 23 October</td><td>about 428B / 23B (model card)</td><td>1,000,000</td><td>MiniMax Community License</td><td>The preview on the API, M Plan and MiniMax Code ({{MiniMax|@m31f}}), then open weights four days later ({{model card|https://huggingface.co/MiniMaxAI/MiniMax-M3.1-Flash}}): MSA in every layer, replacing the three full-attention layers M3 kept, and quantisation-aware training on the routed experts and attention; prices and scores in <a href="#s-now">Models today</a>.</td></tr>
+<tr data-i="9"><td><b>MiniMax-M4</b>, 3 December 2026 (API)</td><td>2.74T / 66B</td><td>1,000,000</td><td>API only: no weights released by 7 December 2026 (MiniMax says they follow safety evaluations)</td><td>MSA2 in all 68 layers, replacing GQA plus MSA: one key-value vector shared by all 128 query heads cuts the cache per token and layer 4 times against M3, and each layer's block selection is computed two layers early ({{announcement|@m4}}; {{MSA2 paper|n:42f5c17b0d0d813f8980d457e160e316}}); prices and score in <a href="#s-now">Models today</a>.</td></tr>
 </table></div>
 </details>
 </div>

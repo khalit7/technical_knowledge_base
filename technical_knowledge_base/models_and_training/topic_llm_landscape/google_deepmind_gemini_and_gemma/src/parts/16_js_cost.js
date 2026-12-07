@@ -1,6 +1,7 @@
 // ---- Reading, "works harder": the 3.7 vs 3.8 card and one task taken apart (the price-list and index-vs-cost charts were removed on 2026-10-24) ----
 const AA={};AAR.forEach(r=>{AA[r[11]]={n:r[0],lab:r[1],idx:r[2],cpt:r[3],tot:r[4],tin:r[5],tout:r[6],trs:r[7],pin:r[8],pout:r[9],pc:r[10],slug:r[11]}});
-const INTRO={'gemini-3-8-flash':1,'gemini-3-7-flash':1,'gemini-4-argon':1};
+const INTRO={'gemini-3-8-flash':1,'gemini-3-7-flash':1};
+const LIST={'gemini-4-argon':2}; // introductory period over (30 November 2026): list price over the price AA measured at
 // cached share back-solved from the run total: tot = [tin((1-h)pin + h pc) + tout pout]/1e6
 const hFit=m=>(m.tin*m.pin+m.tout*m.pout-m.tot*1e6)/(m.tin*(m.pin-m.pc));
 (function(){ // Reading: 3.7 vs 3.8
@@ -16,7 +17,7 @@ const hFit=m=>(m.tin*m.pin+m.tout*m.pout-m.tot*1e6)/(m.tin*(m.pin-m.pc));
   function setH(){const m=AA[$('tkM').value];$('tkH').value=Math.round(hFit(m)*100)}
   function draw(){
     const m=AA[$('tkM').value],g=m.lab==='Google DeepMind',pf=+$('tkP').value;
-    const f=g?(pf===2?(INTRO[m.slug]?2:1):pf):1;
+    const f=g?(LIST[m.slug]?LIST[m.slug]*(pf===0.5?0.5:1):(pf===2?(INTRO[m.slug]?2:1):pf)):1;
     const h=+$('tkH').value/100,om=+$('tkO').value/100,h0=hFit(m),k=m.cpt/m.tot;
     $('tkHv').textContent=Math.round(h*100)+'% (fitted '+Math.round(h0*100)+'%)';$('tkOv').textContent=om.toFixed(2);
     const Ti=m.tin*k,To=m.tout*k*om;
@@ -31,7 +32,7 @@ const hFit=m=>(m.tin*m.pin+m.tout*m.pout-m.tot*1e6)/(m.tin*(m.pin-m.pc));
       +stat('Input share of the bill',Math.round((cu+cc)/C*100)+'%','output '+Math.round(co/C*100)+'%');
     const atDef=Math.abs(h-Math.round(h0*100)/100)<0.005&&om===1&&f===1;
     $('tkPin').innerHTML='<div class="t">'+(atDef?'Defaults reproduce AA\'s $'+m.cpt.toFixed(2)+' per task, by construction':'Against AA\'s published $'+m.cpt.toFixed(2))+'</div>'+
-      (g&&INTRO[m.slug]?'Independent of the fit: Google\'s 2027 prices double every component, so this task costs $'+(m.cpt*2).toFixed(2)+' with no change to the model. ':'')+
+      (g&&INTRO[m.slug]?'Independent of the fit: Google\'s 2027 prices double every component, so this task costs $'+(m.cpt*2).toFixed(2)+' with no change to the model. ':'')+(g&&LIST[m.slug]?'AA ran this model at its introductory price; at the list price it costs $'+(m.cpt*LIST[m.slug]).toFixed(2)+' per task with no change to the model. ':'')+
       'Without any caching it would cost $'+((Ti*m.pin+m.tout*k*m.pout)*f/1e6).toFixed(2)+'. Fitted from AA\'s run: '+fmt(m.tin/1e9,2)+'B input and '+fmt(m.tout/1e6)+'M output tokens for $'+fmt(m.tot)+' in total.';
   }
   $('tkM').addEventListener('input',()=>{setH();draw()});['tkP','tkH','tkO'].forEach(id=>$(id).addEventListener('input',draw));

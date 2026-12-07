@@ -25,7 +25,7 @@
   function draw(R,k,e){const P=R.P,nar=R.W<520;R.grid(-3.8,2.2,-1.2,1.2,.5);
     // the window's limit: a glass ceiling over the stack
     R.glass([XS-.85,LIM,-.6],[1.7,0,0],[0,0,1.2],{c:P.bad,a:k===1?1:.35,nu:4,nv:3});
-    R.label([XS-.85,LIM,-.6],nar?'limit':'limit · about 967K of 1M',{fs:12.5,b:k===1,c:P.bad,al:'right',dx:-8,a:k===1?1:.6});
+    R.label([XS-.85,LIM,-.6],nar?'limit':'limit · the auto-compact window',{fs:12.5,b:k===1,c:P.bad,al:'right',dx:-8,a:k===1?1:.6});
     // the disk the harness re-reads from
     const da=k>=4?1:.35;R.box([XD,0,0],[1.3,.08,1.2],{fill:mix(P.paper,P.soft,.5),a:da});
     [['CLAUDE.md',-.35,'c4'],['skills/',.0,'c6'],['modified files',.35,'c2']].forEach(([t,z,c],i)=>{R.box([XD+(i-1)*.38,.08,z],[.3,.3,.3],{fill:mix(P.paper,P[c],.4),a:da});});
