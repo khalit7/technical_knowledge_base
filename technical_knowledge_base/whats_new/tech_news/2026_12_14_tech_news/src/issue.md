@@ -56,6 +56,12 @@ One frontier release: GPT-6.3 Astra, at GPT-6.2 Astra's price, scored 64 on Arti
 ## Updated
 - [OpenAI](n:3c65c17b0d0d814abf90d5b9e567d72f) and [LLM landscape](n:3c65c17b0d0d812d9e00f6ec89965286): GPT-6.3 Astra, persistent reasoning as a job, the gpt-5 and o3 retirement, the who-leads reading on index v5.0.2 and four new rows in the release history.
 - [Google DeepMind: Gemini and Gemma](n:3c65c17b0d0d8173a0aafcb27cf7a5f3), [Meta](n:3c65c17b0d0d81949ad8e17bcb3567f1) and [Other notable providers](n:3c65c17b0d0d8154ba44e521a4ed8749): Gemini's cache-write premium and Transcribe 1; Muse Ember 1.1's flat long-context price; Ling-3.2-flash and Inkling 2 Mini Base.
+- [Agent security](n:3f15c17b0d0d81ad9fb7d1dd74217335): a skill or package is untrusted code wherever the agent meets it, so the controls sit outside the model; the fake skill, the counterfeit SDK, GitLab's hidden context block and the MCP git server advisories.
+- [Building a harness](n:3c65c17b0d0d817ca14fc32338707c2f): the harness effect measured as cost rather than success (HarnessTax), and as safety behaviour (up to 46 points).
+- [Agentic retrieval](n:3c65c17b0d0d8105a68cfb504ed4b0e8), [The retrieval pipeline](n:3c65c17b0d0d819899fde889e1e8b782) and [Agent and trajectory evaluation](n:3ef5c17b0d0d81fdbabaf3582bff37f2): audit a research agent's queries as well as its citations; where HyDE's move fails; query audits as a grading check.
+- [TLS and certificates](n:3c65c17b0d0d8105a37ff2d2f602a421) and [Math benchmarks](n:3ef5c17b0d0d81ec942edf0040a2f596): the Chrome, Edge and Apple P-256 root-programme dates, the elliptic-curve resource estimate and Buterin's argument; how the sub-n-log-n multiplication result was checked.
+- [Extraction and filtering](n:3c65c17b0d0d81579b32c07c92b7472b), [Quality classifiers](n:3f95c17b0d0d810baaabe41da6c9c50f), [Decontamination, PII and governance](n:3f95c17b0d0d8100b7e4e0f96074c309), [Alignment](n:3c65c17b0d0d81d5bed7e608d4061c7a) and [Safety and honesty benchmarks](n:3ef5c17b0d0d818da9d5efda1a443166): misalignment-risk content as a filter class, recall over precision for risk filters, safety material as contamination, dispositions that survive post-training, goal-guarding in base models.
+- [Test-time compute and reasoning](n:4035c17b0d0d813f9fb2d62cff1f09ef) and [Mixture of experts](n:3fd5c17b0d0d81fda06bf955af7c2b58): the expert-tied loop at 700B, where sharing the experts keeps a second pass's gain.
 
 # Further reading
 ## Models
