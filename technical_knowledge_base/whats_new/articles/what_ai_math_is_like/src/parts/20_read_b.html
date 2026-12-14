@@ -1,0 +1,50 @@
+
+<section id="s-walsh"><h2>2. One big FFT as many small ones, run together as Walsh transforms</h2>
+[[ah:implementing-an-fft-with-walshes|Implementing an FFT with Walshes]]
+<p><b>A transform whose length is a product of distinct primes splits into one small transform per prime.</b> Put entry x of a list of length p<sub>1</sub>p<sub>2</sub>...p<sub>k</sub> at position (x mod p<sub>1</sub>, ..., x mod p<sub>k</sub>) of a k-dimensional box, transform along each axis, read back by the same rule, and {{you get a valid FFT of the whole thing|ar:you get a valid FFT of the whole thing}} (the article draws 15 = 3 &times; 5, mod 241; this is Good's prime-factor mapping of 1958). Because {{you can only use each prime once|ar:you can only use each prime once}}, the primes grow with the length, and transforms of prime length are done by Rader's algorithm, which turns them into a mix of butterflies and pointwise multiplications.</p>
+<p><b>Every butterfly is the same 2 by 2 matrix</b>, which the article calls the square root of NOT {{because if you apply it twice it sends|ar:because if you apply it twice it sends}} (a, b) to (b, a). <b>The core trick is to run all the small transforms at once</b>: wherever butterflies happen along several axes simultaneously, {{we replace them with a k-dimensional Walsh transform|ar:we replace them with a k-dimensional Walsh transform}}, which is that 2 by 2 matrix applied along each axis of a 2<sup>k</sup>-entry hypercube in turn. The paper uses Bluestein's algorithm for the same purpose because it {{can be broken down into parts that get tensored|ar:can be broken down into parts that get tensored}}. The problem is now: do a huge batch of Walsh transforms in slightly less than the k steps each one normally takes.</p>
+<p class="small mute">The paper itself follows Harvey and van der Hoeven's route (Gaussian resampling onto power-of-two axes, then synthetic transforms over C[y]/(y<sup>r</sup> + 1)) and speeds up the step H<sub>0</sub>(u, v) = ((u + v)/2, (u &minus; v)/2) ({{preprint, section 1.1|https://github.com/openai/math/tree/main/preprints/Integer-multiplication-below-n-log-n-September-23-2026}}); the article's Rader and Walsh framing simplifies the route but keeps the counting argument.</p>
+</section>
+
+<div class="s3sp"><div class="s3R"><figure class="card wp-fig s3stick" id="wm-rec">
+<div class="t">Ten X values ride in six centre wires; side wires cancel everything except the one wanted</div>
+<div id="wm-rec-svg"></div>
+<div class="an-cap" id="wm-rec-cap"></div>
+<div class="an-ctl" id="wm-rec-ctl"></div>
+<figcaption>The article's d = 5 example: ten weight-3 directions (columns), six centre wires (rows); colour is how many axes a direction shares with 123. Recomputed in src/recompute.py.</figcaption>
+</figure></div><div class="s3L">
+<section id="s-pairs"><h2>3. Saving a step per pair: types, go-between wires and a cheap shared summary</h2>
+[[ah:implementing-a-walsh-with-slightly-less-than-on-logn-work|Implementing a Walsh with slightly less than O(n log n) work]]
+<p><b>A partially transformed array has a type, and only arrays of the same type can be added.</b> The type records which axes have been transformed so far ({{the AI paper uses "frame"|ar:The type refers to the "step" along a Walsh}}). A transform need not start at type 000...0: it can start anywhere, as long as it ends at the opposite type. So two arrays X and Y can be set up so that X starts at 100...0 and Y at 000...0, and a <i>shear</i> (additions and subtractions) can swap them along the way. In principle that moves 2k &minus; 2 steps instead of 2k; but to add into X, Y must at some point match X's type, so it has to flip its first bit to 1 and back, and the saving is lost.</p>
+<p><b>The construction removes that round trip in three moves.</b></p>
+<ul>
+<li><b>Diagonal directions.</b> A transform can step along any set of axes at once, as long as {{the directions must be odd-weight and even-intersection|ar:the directions must be odd-weight and even-intersection}} (orthonormal over the field with two elements). Over d axes there are only d axis-parallel directions but about d<sup>3</sup>/6 of weight 3, so about d<sup>3</sup>/6 (X, Y) pairs can each be given its own direction D.</li>
+<li><b>Go-between wires.</b> X starts at type D and Y must end at "everything but D", so Y can never touch X's type, and nothing that touches Y may touch X. The values travel through {{two types of go-betweens, called side wires and center wires|ar:two types of go-betweens, called side wires and center wires}}: d + 1 centre wires carry a lossy summary of all the X values, and the side wires (one per pair and per other direction orthogonal to it) carry the corrections.</li>
+<li><b>Borrowed registers.</b> The go-betweens already hold values the algorithm is computing, so they are used by {{a standard reversible-computing trick|ar:a standard reversible-computing trick}}: subtract s from y, add x to s, add s to y, subtract x from s. y gains x and s is restored, whatever s held.</li>
+</ul>
+<ol class="sx" id="sx-rec">
+<li><b>Gather.</b> Each of the d = 5 axis wires collects the X of the six directions through its axis; c<sub>*</sub> collects all ten. Six wires now hold a mix of ten values.</li>
+<li><b>Combine.</b> c<sub>1</sub> + c<sub>2</sub> + c<sub>3</sub> &minus; c<sub>*</sub> weights each direction by its shared axes with 123, minus one: X<sub>123</sub> twice, the six sharing two axes once, the three sharing one axis not at all.</li>
+<li><b>Correct.</b> Halve it and subtract the six side wires (with six or more axes, directions sharing no axis appear and their sides are added): only X<sub>123</sub> is left.</li>
+</ol>
+<p><b>Only the centre wires pay the round trip.</b> {{Each side wire never shares a type with|ar:Each side wire never shares a type with}} its own X: its path 0, D, all but D, all is a legal transform order. The d + 1 centre wires do go back and forth, costing 2d(d + 1) extra steps, against two steps saved on each of the about d<sup>3</sup>/6 pairs; cubic beats quadratic once d is large enough.</p>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="s-count"><h2>4. Three shears in a cube, then recursion: the count, and how small the saving is</h2>
+[[ar:we need to do three shears|Three shears and recursion]]
+<p><b>A swap needs three shears, so the construction is tensored in a cube.</b> Each pair gets a triple of directions (D<sub>1</sub>, D<sub>2</sub>, D<sub>3</sub>); each shear moves along one coordinate of the cube and needs fresh side wires, so one step of the second shear expands into d steps and one of the third into d<sup>2</sup> (with d = 6, "6 of 216 steps" are done after the first shear and "35 or 36 of 216" after the second). Then, {{To get asymptotic gains, we still need to recurse it|ar:To get asymptotic gains, we still need to recurse it}}: replace each axis by a bucket of axes and the 2 by 2 step by a whole Walsh transform. A batch that needs W m slice calls is done in fewer, and recursing turns that constant saving into the (log n)<sup>&minus;kappa</sup> factor.</p>
+<p><b>Harvey's independent count shows how thin the margin is.</b> In his note on the algorithm, the one-shear version on h axes costs W h &minus; 2|T| + 2(h<sup>2</sup> + h) slice calls (|T| = C(h, 3) directions, W registers): exactly the article's "two saved per pair, 2d(d + 1) wasted". The three-shear cube on m = h<sup>3</sup> axes costs W h<sup>3</sup> &minus; |T|<sup>2</sup>(2|T| &minus; 6h(h + 1)) ({{Harvey, sections 7.5 and 7.6|https://web.maths.unsw.edu.au/~davidharvey/research/subnlogn.pdf}}). Computed from those formulas (src/recompute.py):</p>
+<ul>
+<li>one shear saves anything only from <b>h = 10</b>; the full cube only from <b>h = 22</b>, which means m = 10,648 axes, arrays of 2<sup>10,648</sup> entries (a 3,206-digit count), and W = 11,249,136,760,400 registers;</li>
+<li>at h = 22 the cube saves 8.71 &times; 10<sup>&minus;10</sup> of its slice calls; the best h, 25, saves 4.04 &times; 10<sup>&minus;9</sup>, which by Harvey's amplification formula gives kappa = 4.18 &times; 10<sup>&minus;10</sup>, about 2<sup>&minus;31.15</sup>, for the butterfly count alone (a Boolean-circuit count that ignores moving data);</li>
+<li>the paper's kappa = 2<sup>&minus;182</sup> is smaller still because it also pays for the tape movement, precision and the rest of the 2019 machinery on a Turing machine.</li>
+</ul>
+<p><b>The article's own summary of the exponent</b> is O(d<sup>15</sup>) &minus; O(d<sup>9</sup>) steps on O(d<sup>12</sup>) wires, which after recursion {{in practice is about 2<sup>&minus;182</sup>|ar:Once you recurse this, you can do}}. With that saving, (log n)<sup>kappa</sup> reaches a factor of 2 only when log<sub>2</sub> log<sub>2</sub> n exceeds 2<sup>182</sup>, about 6.13 &times; 10<sup>54</sup>.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><figure class="card wp-fig" id="wm-count">
+<div class="t">Saved steps overtake wasted ones only at h = 10 for one shear, h = 22 for the cube</div>
+<div id="wm-count-svg"></div>
+<figcaption>Slice calls saved over slice calls wasted, from Harvey's formulas: one shear 2C(h, 3) / 2h(h + 1); cube 2|T|<sup>3</sup> / 6h(h + 1)|T|<sup>2</sup>. Above 1 the gadget saves work; at h = 40 the cube's ratio is still only 2.0. Derived here, not an article figure.</figcaption>
+</figure></div></div></div>

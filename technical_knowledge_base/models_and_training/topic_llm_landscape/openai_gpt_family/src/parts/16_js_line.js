@@ -36,7 +36,8 @@
     ['2026-10-06','p','Decisions API (beta)','POST /v1/decisions on GPT-6 Luna only: typed answers for routing and classification at $0.10 per 1M input tokens, no output charge.','','{{Decisions guide|@dec}}'],
     ['2026-10-07','p','GPT-6 in ChatGPT Chat','Sol for paid plans, Luna for Free and Go (from 8 October), with Intelligent UI; Work and Codex unchanged.','','{{ghacks|@gh6}}'],
     ['2026-11-17','u','GPT-6.2 Astra, Sol','Astra $8/$40, 20% below GPT-6 Astra; Sol unchanged at $2/$10; Astra the first OpenAI release rated High for AI self-improvement; 62 and 57 on the Artificial Analysis index v5.0.1.','not disclosed','{{OpenAI|@o62}}'],
-    ['2026-11-17','p','ARC-AGI-3: 70.3% or 100.0%','GPT-6.2 Astra, standard harness against Provider Adapter; the "first to 100%" headline is the adapter column.','','{{ARC Prize|@arclb}}']
+    ['2026-11-17','p','ARC-AGI-3: 70.3% or 100.0%','GPT-6.2 Astra, standard harness against Provider Adapter; the "first to 100%" headline is the adapter column.','','{{ARC Prize|@arclb}}'],
+    ['2026-12-11','u','GPT-6.3 Astra','Same $8/$40 as 6.2 Astra; audio input, a video_read tool and persistent reasoning (one turn up to 24 hours); 64 on the Artificial Analysis index v5.0.2, second to Claude Fable 5.2 at 65.','not disclosed','{{OpenAI|@o63}}']
   ].map(([d,k,n,t,sz,src],i)=>({d:Date.parse(d+'T00:00:00Z'),ds:d,k,n,t,sz,src,id:'ln'+i}));
   const BETS=[['2018-06-01','2022-01-01','pretraining scale'],['2022-01-01','2024-09-01','post-training'],['2024-09-01','2025-08-01','inference compute'],['2025-08-01','2026-07-01','router'],['2026-07-01','2026-09-02','tiers'],['2026-09-02','2026-11-24','inside the network, behind the API']].map(([a,b,n])=>[Date.parse(a),Date.parse(b),n]);
   const mon=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];

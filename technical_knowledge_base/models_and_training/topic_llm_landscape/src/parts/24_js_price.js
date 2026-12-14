@@ -1,9 +1,10 @@
 // ---- Cost per task: C = (Tc*pc + Ti*pi + To*po) / 1e6 ----
 (function(){
   const $=id=>document.getElementById(id);
-  // [name, cached $/M, input $/M, output $/M, open?] from Artificial Analysis and the labs' price pages, read 1 and 19 Oct 2026, the Claude Fable 5.2, Kimi K3.1 Pro and Gemini 4 rows 16 Nov 2026, GPT-6.2 and Gemini 4 Neon 23 Nov 2026 (each lab's own API price; null cached: no cache price published)
+  // [name, cached $/M, input $/M, output $/M, open?] from Artificial Analysis and the labs' price pages, read 1 and 19 Oct 2026, the Claude Fable 5.2, Kimi K3.1 Pro and Gemini 4 rows 16 Nov 2026, GPT-6.2 and Gemini 4 Neon 23 Nov 2026, GPT-6.3 Astra 14 Dec 2026 (each lab's own API price; null cached: no cache price published)
   const P=[
     ['Claude Fable 5.2',0.20,8,40,0],
+    ['GPT-6.3 Astra',0.40,8,40,0],
     ['GPT-6.2 Astra',0.40,8,40,0],
     ['GPT-6 Astra',1,10,50,0],
     ['Claude Opus 5.5',0.20,4,20,0],

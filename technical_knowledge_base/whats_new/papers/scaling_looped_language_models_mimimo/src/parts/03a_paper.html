@@ -1,0 +1,37 @@
+<section class="tab" id="t-read" role="tabpanel">
+<style>#t-read .lt{color:var(--c2);font-weight:600}#t-read .lu{color:var(--c4);font-weight:600}#t-read .lv{color:var(--mute);font-weight:600}
+#t-read .lp-terms{display:grid;grid-template-columns:minmax(0,12em) minmax(0,1fr);gap:3px 12px;font-size:14.5px;margin:6px 0 14px}#t-read .lp-terms dt{font-weight:600}#t-read .lp-terms dd{margin:0}
+@media (max-width:520px){#t-read .lp-terms{grid-template-columns:minmax(0,1fr)}#t-read .lp-terms dd{margin-bottom:6px}}
+#t-read .lp-fig h4{margin:0 0 4px;font-size:15px}#t-read .lp-fig .an-svg{min-height:120px}
+#t-read .lp-ctlrow{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:6px 0}
+#t-read table.lp-t td,#t-read table.lp-t th{padding:3px 8px}#t-read table.lp-t td.num,#t-read table.lp-t th.num{text-align:right;font-variant-numeric:tabular-nums}</style>
+@@CARD@@
+<nav class="nav" id="rd-nav"><a href="#s-core">Core idea</a><a href="#s-setup">The setup</a><a href="#s-share">What to share</a><a href="#s-reg">Fits less, generalises more</a><a href="#s-heavy">Heavier training</a><a href="#s-tok">Fewer tokens</a><a href="#s-trust">Believe?</a><a href="#s-use">Use it</a><a href="#s-why">Where it sits</a></nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="s-core"><h2>The idea in one sentence</h2>
+[[S1|§1]]
+<p class="lead">Take a pretrained 700B mixture-of-experts model, run 22 of its 47 layers a <b>second time</b> on every token, and let the second pass reuse the first pass's <span class="lt">routed experts</span> (98% of those layers' weights) while getting <span class="lu">its own copy of everything else</span> (attention, router, shared expert, norms): the model gains depth for <b>0.74% more parameters</b>, and on agentic trajectories that training repeats up to eight times it ends fitting the training data <i>less</i> and unseen data <i>better</i> than the model without the loop ({{abstract|ax:S1}}, {{Figure 1|ax:S0.F1}}).</p>
+<p>Fig. 1 is the whiteboard picture behind the whole paper, redrawn from its {{Figure 2b|ax:S2.F2}}: five models built from the same pretrained checkpoint, each row one token's trip through the layers in the order they run, each colour one set of weights. Everything the paper measures is a comparison between these rows. The vanilla model is the control with no second pass; <b>depth upcycling</b> is the control with the same second pass and nothing shared, so it costs the same compute per token as the loops but 38% more parameters.</p>
+<p>The paper calls the HySparse2 base model with the expert-tied loop <b>MiMiMo</b>; below, "the loop" means that variant, as in the paper.</p>
+</section>
+<section id="s-need"><h2>You need</h2>
+<ul>
+<li>{{Mixture of experts|n:3fd5c17b0d0d81fda06bf955af7c2b58}}: a router sends each token to a few of many expert MLPs; experts hold most of the parameters, a shared expert sees every token. The loop shares exactly those routed experts.</li>
+<li>{{Test-time compute and reasoning|n:4035c17b0d0d813f9fb2d62cff1f09ef}}, section 9: what a looped transformer is (the same layers applied again to the same token, depth without new weights) and why a loop's gain is evidence only against a control of the same shape and compute. This page does not re-teach it.</li>
+</ul>
+<h3>New terms</h3>
+<dl class="lp-terms">
+<dt>Block</dt><dd>Layers 2 to 23, the part of the self-decoder that runs twice: 22 layers, so 69 layer executions per token instead of 47.</dd>
+<dt>Layer loop</dt><dd>Each layer of the block applied twice in place (2, 2, 3, 3, ...), same weights.</dd>
+<dt>Model loop</dt><dd>The whole block twice (2 to 23, then 2 to 23 again), every weight shared: the standard looped transformer.</dd>
+<dt>Expert-tied loop</dt><dd>The model loop's order, but only the routed experts shared; each pass has its own attention, router, shared expert, expert input and output projections, norms and residual-mixing weights, both copies starting from the pretrained layer.</dd>
+<dt>Depth upcycling</dt><dd>The second pass gets a full copy of the block, experts included, trained separately: same depth and compute, nothing tied.</dd>
+<dt>Validation, held-out</dt><dd>Validation: 8,555 never-trained trajectories from the 158 training sources. Held-out: 5,047 trajectories from 36 other sources and another data pipeline.</dd>
+</dl>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card lp-fig" id="lpHero">
+<h4>Fig. 1 · Same layers, five ways to run them: what is repeated, what is tied</h4>
+<div id="lpHeroSvg"></div>
+<p class="small" style="margin:6px 0 0">One cell is one layer execution, in the order a token meets them (layers 0 and 1 first, then the block, then the cross-decoder's 24 to 46). <span style="color:var(--c1);font-weight:600">Blue</span>: weights run once. <span class="lt">Orange</span>: the same weights run again (tied). <span class="lu">Purple</span>: a separate copy. In the expert-tied loop each second-pass cell is half and half: the routed experts tied (top), everything else copied (bottom). The bars on the right are total parameters to one scale: 708.9B for the vanilla, layer-loop and model-loop models, 714.2B (+5.26B, 0.74%) for the expert-tied loop, 979.9B (+271.0B, 38.2%) for upcycling ({{Appendix A|ax:A1.SS0.SSS0.Px3}}; arithmetic in {{src/recompute.py|tab:t-tables}}). Redrawn from {{Figure 2b|ax:S2.F2}}.</p>
+</div></div></div></div>

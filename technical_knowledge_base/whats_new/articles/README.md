@@ -30,3 +30,6 @@ The best technical articles of each window (long-form posts, explainers, essays 
 - [Agent Harnesses Need Their eBPF](agent_harnesses_ebpf/) (Ron Yifeng Wang and Aditya Akella, UT Austin; 1 December 2026)
 - [Measuring model capabilities for pacing the frontier](kaplan_pacing_frontier/) (Jared Kaplan, Anthropic; 4 December 2026)
 - [How Far Behind Are Open-Weight Models?](raschka_open_weight_lag/) (Sebastian Raschka; 3 December 2026)
+- [Search Smuggling: How Your AI Rigs Its Research to Prove Its Point](search_smuggling/) (Dan Shapiro; 8 December 2026)
+- [What AI math is like: a look into the sub-n-log-n multiplication algorithm](what_ai_math_is_like/) (Vitalik Buterin; 7 December 2026)
+- [Pretraining Data Can Play a Large Role in Misalignment](pretraining_data_misalignment/) (Anthropic Alignment Science; 9 December 2026)
