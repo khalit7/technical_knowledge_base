@@ -6,7 +6,8 @@ A lesson keeps its terms in src/terms.json, a list of objects:
 - "use": a regular expression matching any use of the term (symbol or words), case sensitive;
 - "def": a phrase (plain text, not a regex) that appears where the lesson defines it.
 The check reads the Reading tab (div#t-read) of the built index.html in document order, with the text of
-scripts, styles and SVG drawings left out but step lists, captions, tables and closed <details> included, and
+scripts, styles, SVG drawings and <nav> elements (the section menu, the opening's core ideas by name) left out
+but step lists, captions, tables and closed <details> included, and
 reports every term whose first use comes before its definition, every definition phrase not found, and every
 term never used. Terms taught by an earlier lesson are listed too: a lesson re-defines each foundation in a
 clause where it first uses it (teaching-contract.md, How terms are introduced).
@@ -20,7 +21,7 @@ from pathlib import Path
 
 
 class ReadText(HTMLParser):
-    SKIP = {'script', 'style', 'svg', 'annotation'}
+    SKIP = {'script', 'style', 'svg', 'annotation', 'nav'}   # nav: section menus and the opening's list of core ideas by name
     BLOCK = {'p', 'li', 'h1', 'h2', 'h3', 'h4', 'td', 'th', 'figcaption', 'summary', 'div', 'section', 'tr', 'dt', 'dd'}
 
     def __init__(self):

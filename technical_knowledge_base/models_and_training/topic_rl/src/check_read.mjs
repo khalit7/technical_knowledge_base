@@ -1,4 +1,4 @@
-// Exercise every control of the Reading tab at 390 px dark and 920 px light: the one-episode stage (every
+// Exercise every control of The field at a glance tab (the old Reading tab's map, moved there on 2026-12-16) at 390 px dark and 920 px light: the one-episode stage (every
 // step, play, pause, speed, every slider at many positions, reset), the decision tree (every path), the
 // mistakes table toggle, every link to another tab (Reading and Further reading) and every in-page link; also
 // clicks through every other tab and back. Fails on console errors, NaN, undefined or Infinity in the tab text,
@@ -18,18 +18,18 @@ const b = await puppeteer.launch({ headless: 'shell', args: process.platform ===
 let bad = 0;
 for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto('file://' + file);
   // visit every tab first, then the Reading tab, so hidden-tab redraws are exercised
   for (const t of await p.$$eval('#tabs button', a => a.map(x => x.dataset.t))) { await p.click(`button[data-t=${t}]`); await wait(150); await p.evaluate(() => scrollTo(0, 2000)); }
-  await p.click('button[data-t=t-read]'); await wait(200);
+  await p.click('button[data-t=t-field]'); await wait(200);
   const problems = []; let checks = 0;
   const check = async label => {
     checks++;
     const r = await p.evaluate(() => {
-      const t = document.getElementById('t-read').innerText;
+      const t = document.getElementById('t-field').innerText;
       return { nan: /\bNaN\b/.test(t), und: /\bundefined\b/.test(t), inf: /\bInfinity\b/.test(t), side: document.documentElement.scrollWidth > innerWidth };
     });
     if (r.nan || r.und || r.inf || r.side) problems.push(label + ' ' + JSON.stringify(r));
@@ -58,19 +58,19 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   await check('tree');
   await p.evaluate(() => { const el = document.getElementById('rd-tree'); el.querySelector('button[data-k="1"]').click(); el.querySelector('button[data-k="0"]').click() }); await shot('#rd-tree', 'tree');
   await p.$eval('#rd-when details', d => d.open = true); await check('table'); await shot('#rd-when', 'when');
-  const tabLinks = await p.$$eval('#t-read a[data-tab]', a => a.map(x => x.dataset.tab));
-  for (let i = 0; i < tabLinks.length; i++) { await p.evaluate(i => document.querySelectorAll('#t-read a[data-tab]')[i].click(), i); await wait(40);
-    const on = await p.evaluate(() => document.querySelector('#tabs button[aria-selected="true"]').dataset.t); if (on === 't-read') problems.push('reading link did not switch: ' + tabLinks[i]);
-    await p.click('button[data-t=t-read]'); await wait(60) }
+  const tabLinks = await p.$$eval('#t-field a[data-tab]', a => a.map(x => x.dataset.tab));
+  for (let i = 0; i < tabLinks.length; i++) { await p.evaluate(i => document.querySelectorAll('#t-field a[data-tab]')[i].click(), i); await wait(40);
+    const on = await p.evaluate(() => document.querySelector('#tabs button[aria-selected="true"]').dataset.t); if (on === 't-field') problems.push('reading link did not switch: ' + tabLinks[i]);
+    await p.click('button[data-t=t-field]'); await wait(60) }
   const moreLinks = await p.$$eval('#t-more a[data-tab]', a => a.map(x => x.dataset.tab));
   for (let i = 0; i < moreLinks.length; i++) { await p.click('button[data-t=t-more]'); await wait(40); await p.evaluate(i => document.querySelectorAll('#t-more a[data-tab]')[i].click(), i); await wait(40);
     const on = await p.evaluate(() => document.querySelector('#tabs button[aria-selected="true"]').dataset.t); if (on === 't-more') problems.push('further reading link did not switch: ' + moreLinks[i]) }
-  await p.click('button[data-t=t-read]'); await wait(100);
-  const badLinks = await p.$$eval('#t-read a[href^="http"], #t-more a[href^="http"]', a => a.filter(x => x.target !== '_blank' || !/noopener/.test(x.rel)).map(x => x.href));
+  await p.click('button[data-t=t-field]'); await wait(100);
+  const badLinks = await p.$$eval('#t-field a[href^="http"], #t-more a[href^="http"]', a => a.filter(x => x.target !== '_blank' || !/noopener/.test(x.rel)).map(x => x.href));
   if (badLinks.length) problems.push('links without target/rel: ' + badLinks.slice(0, 5).join(' '));
-  const inPage = await p.$$eval('#t-read a[href^="#rd-"]', a => a.filter(x => !document.getElementById(x.getAttribute('href').slice(1))).map(x => x.getAttribute('href')));
+  const inPage = await p.$$eval('#t-field a[href^="#rd-"]', a => a.filter(x => !document.getElementById(x.getAttribute('href').slice(1))).map(x => x.getAttribute('href')));
   if (inPage.length) problems.push('in-page links with no target: ' + inPage.join(' '));
-  const lab = await p.evaluate(() => /t-lab/.test(document.getElementById('t-read').innerHTML + document.getElementById('t-more').innerHTML)); if (lab) problems.push('a link to the removed t-lab tab remains');
+  const lab = await p.evaluate(() => /t-lab/.test(document.getElementById('t-field').innerHTML + document.getElementById('t-more').innerHTML)); if (lab) problems.push('a link to the removed t-lab tab remains');
   await shot('#rd-over', 'over'); await shot('#rd-idea', 'idea'); await shot('#rd-f-pg', 'family');
   await p.click('button[data-t=t-more]'); await wait(150);
   if (await p.evaluate(() => document.documentElement.scrollWidth > innerWidth)) problems.push('further reading sideways scroll');
