@@ -27,6 +27,8 @@ One small, concrete object every section, lab and child page uses, so before/aft
 - **It exercises every lab**: its queueing, launch, failure and checkpoint I/O (ML infra); its functions for jit, grad and vmap, and its weights for sharding (JAX).
 - **Defined once** by a setup agent in the root's `src/data/README.md` (shared code, manifest, smoke-test times); every lab and child reads it first.
 
+**Names in the running world must not collide with the subject's notation** (2026-12-16): the RL room first named its cells A1 to D4 like a chessboard, and "S_1 = A1, A_1 = right" read as nonsense because A_t is the action; cells became lowercase a1 to d4 (as in chess notation). Before writing the world's spec, list the subject's standard symbols and pick names, colours and labels that cannot be read as them; say once on each page which letters are names and which are variables.
+
 Examples that worked:
 - **JAX**: a tiny decoder LM written twice (PyTorch and Flax NNX) with identical weights, equal to float rounding over 500 steps.
 - **Generative**: Fashion-MNIST for the tiny models, plus 16 fixed colour test images run through SD 1.5, CLIP, SigLIP 2 and SmolVLM.

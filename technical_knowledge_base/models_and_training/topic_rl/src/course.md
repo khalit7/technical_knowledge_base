@@ -54,3 +54,7 @@ Khalid's buddy questions on the old pages (2026-12-16) are listed where they bel
 1. The shared world: `src/world/` (engine, Python reference, checks), built first; every lesson's numbers come from it ([world README](world/README.md)).
 2. Pilot: lesson 0 and lesson 2, then the review (`build/review.md`), then publish and tell Khalid. The rules are revised from what the pilot shows before the other lessons start.
 3. The other lessons, at most about four agents at once, each reviewed and published as it passes; the synthesis page with them; finally the wiring pass (course list times, Further reading, `pages.json` order and prereqs, Notion link pages).
+
+## Status
+- 2026-12-16: the world built (cells renamed to lowercase a1 to d4 the same day: `A1` read as the action A_t). Pilot published: lesson 0 (six review rounds) and lesson 2 (five), reports in each page's `src/review/`. What the pilot taught is folded into the contract (named headings, the main line and the asides, never-fat details), the lesson brief (models and common gaps), `build/review.md` (extraction with `html_utils/lesson_text.py`, the aside-aware prompt, one combined fix list per round, the stopping rule) and `orchestration/topic-pipeline.md` (A course).
+- 2026-12-16: lessons 1, 3, 4 and 5 started together; then 6, 7, 8 and the synthesis page; then the wiring pass.
