@@ -72,7 +72,7 @@ Written by `world.py` into `numbers.json` (run `.venv/bin/python3 world.py`, abo
 
 **The LLM bridge** (tokens U D L R END, at most 10; walked from a1, walls stay put, reaching d4 does not stop the walk; reward 1 if the walk ends on d4, given once at the end; gamma 1):
 - The shortest route: R R R D D D END (cells a1 b1 c1 d1 d2 d3 d4), reward 1.
-- The toy policy (the same at every prefix: U 0.1, D 0.3, L 0.1, R 0.3, END 0.2) succeeds with probability 0.0441 (exact).
+- The toy policy (the same at every prefix: U 0.1, D 0.3, L 0.1, R 0.3, END 0.2) succeeds with probability 0.04407 (exactly 0.0440700912..., in `numbers.json`).
 - A fixed group of 4 routes (seed hs(8, 1, 1), the first with mixed rewards): "R END" (0), "D D END" (0), "R U R R L D D R R D" (1: ten tokens, cut off by the cap, ends on d4), "L U D L D D L D END" (0). Mean 0.25, std 0.433 (population std, as the existing RL pages), GRPO advantages −0.577, −0.577, +1.732, −0.577. Their log-probabilities are in `logprobs`.
 
 ## How a page includes it
