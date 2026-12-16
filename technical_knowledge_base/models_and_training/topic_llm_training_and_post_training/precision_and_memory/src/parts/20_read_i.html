@@ -1,0 +1,43 @@
+<section id="pm-sum">
+<h2>Summary for later</h2>
+<div class="sum">
+<p><b>You can now</b> say what fp32, bf16 and fp16 keep and lose (range against precision); explain why mixed precision computes in bf16 but keeps fp32 master weights, and what pure bf16 loses; say why fp16 needs a loss scale and what <code>GradScaler</code> does; write a step's memory ledger (16 bytes per weight of model states, plus activations that grow with the batch, plus temporary buffers) and measure it with <code>torch.cuda.memory_allocated</code>; decide when activation checkpointing is worth about a third more compute; and compute a step's MFU.</p>
+<p><b>The lesson in one sentence.</b> A training step holds four fp32 numbers per weight (weight, gradient and Adam's two averages, 16 bytes) plus the forward pass's saved activations, which grow with the batch and are usually the largest item; it multiplies in bf16 for the speed of the tensor cores (and smaller saved activations) but keeps and adds up the weights in fp32 so small updates are not rounded away, needs a loss scale only in fp16, and can trade a second forward pass for most of its activation memory.</p>
+<p class="slogan">Training memory is four numbers per weight, plus the activations you keep.</p>
+<div class="fm">
+<div class="eq">Model states (mixed precision, AdamW): 16 bytes × <i>N</i> &nbsp; (inference: 2 bytes × <i>N</i>)</div>
+<div class="eq">Activations: about <i>c</i> × <i>B</i> × <i>T</i> × <i>d</i> bytes per layer (<i>c</i> ≈ [[act_c]] on the world's model in bf16 autocast), plus the logits</div>
+<div class="eq">Checkpointing every block: one <i>B</i> × <i>T</i> × <i>d</i> input per block kept; about 8<i>N</i> instead of 6<i>N</i> FLOPs per token</div>
+<div class="eq">MFU = model FLOPs per step ÷ step time ÷ peak FLOP/s</div></div>
+<div class="tw"><table class="dl-t">
+<tr><th>Setting</th><th>What it changes</th><th>Memory</th><th>Time</th><th>Risk</th><th>Measured here</th></tr>
+<tr><td>fp32</td><td>nothing: the reference</td><td>16 B per weight; activations at 4 B per number</td><td>slowest</td><td>none</td><td>wren held-out [[r_fp32_heldout32]]</td></tr>
+<tr><td>Mixed precision (bf16)</td><td>matmuls in bf16; fp32 master weights</td><td>same model states; smaller activations</td><td>[[sp_heron_bf16_vs_fp32]]× faster on heron</td><td>none seen</td><td>wren held-out [[r_bf16_heldout32]]</td></tr>
+<tr><td>Pure bf16</td><td>weights and Adam's state in bf16</td><td>8 B per weight</td><td>like mixed</td><td>small updates rounded away</td><td>wren held-out [[r_pure_heldout32]]</td></tr>
+<tr><td>fp16 + loss scaling</td><td>matmuls in fp16; loss × <i>S</i></td><td>like mixed</td><td>like mixed</td><td>underflow without the scale; steps skipped on overflow (none here)</td><td>wren held-out [[r_fp16s_heldout32]] (unscaled [[r_fp16_heldout32]])</td></tr>
+<tr><td>Activation checkpointing</td><td>keep block inputs only; recompute</td><td>heron at 64: [[h_peak_bf16_64_gb]] to [[h_peak_ckpt_64_gb]] GB</td><td>[[ck_time_ratio]]× the step time</td><td>none to the loss; costs time</td><td>[[ck_ckpt_limit_short]]</td></tr>
+<tr><td>torch.compile, fused AdamW</td><td>fewer, fused kernels</td><td>[[cmp_mem_short]]</td><td>[[cmp_time_short]]</td><td>compile time (and again for each new input shape)</td><td>MFU heron [[mfu_heron_bf16]] to [[mfu_heron_cmp]]</td></tr>
+</table></div>
+<p><b>This lesson's 7 core ideas</b></p>
+<ol class="dl-core"><li><b>Floating-point formats</b>: a sign, an exponent (range) and a mantissa (precision); bf16 has fp32's range and about 2 to 3 digits, fp16 more digits but a range from about 6 × 10<sup>−8</sup> to 65,504.</li><li><b>Mixed precision and master weights</b>: matrix multiplications in bf16, weights, gradients and optimiser state kept and updated in fp32.</li><li><b>Loss scaling</b>: multiply the loss by <i>S</i> before backward so fp16 gradients do not underflow, divide by <i>S</i> before the step; skip steps that overflow.</li><li><b>The memory ledger: model states</b>: weights, gradients, <i>m</i>, <i>v</i>: 16 bytes per weight, whatever the batch.</li><li><b>Activation memory</b>: what the forward pass saves for backward, about <i>c</i> × <i>B</i> × <i>T</i> × <i>d</i> bytes per layer, growing with the batch.</li><li><b>Activation checkpointing</b>: keep each block's input, recompute its inside in backward; memory for about a third more compute.</li><li><b>MFU</b>: the model's FLOPs per second as a share of the GPU's peak.</li></ol>
+<p><b>New terms</b></p>
+<dl class="terms">
+<dt>Exponent, mantissa, range, precision</dt><dd>the bits that set a number's scale and its significant digits; how large and small, and how finely spaced, its numbers are.</dd>
+<dt>fp32, bf16, fp16, TF32</dt><dd>32-bit floats; 16-bit with fp32's range; 16-bit with more digits and little range; the tensor cores' fp32 mode with 10 mantissa bits.</dd>
+<dt>Overflow, underflow</dt><dd>a number too large for the format becomes infinity; too small, 0.</dd>
+<dt>Autocast, master weights</dt><dd>PyTorch's per-operation choice of format; the fp32 weights the optimiser updates.</dd>
+<dt>Loss scale <i>S</i>, GradScaler</dt><dd>the factor the loss is multiplied by for fp16; PyTorch's tool that adjusts it and skips overflowing steps.</dd>
+<dt>Model states, memory ledger</dt><dd>weights, gradients and optimiser state; the list of everything a step holds, with sizes.</dd>
+<dt>Activations, saved tensors</dt><dd>the forward pass's results kept for the backward pass.</dd>
+<dt><i>B</i>, <i>T</i>, <i>d</i>, <i>N</i></dt><dd>windows per batch; tokens per window; numbers per token (the model's width); weights.</dd>
+<dt>Activation checkpointing</dt><dd>keeping only segment inputs and recomputing the rest in backward.</dd>
+<dt>Kernel, fusion, torch.compile</dt><dd>one program the GPU runs; doing several operations in one kernel; PyTorch's compiler that fuses them.</dd>
+<dt>Peak FLOP/s, MFU, HFU</dt><dd>the GPU's rated arithmetic rate; the model's FLOPs per second as a share of it; the same counting recomputation.</dd>
+</dl>
+<div class="s3sp"><div class="s3L">
+<p><b>Where this lesson sits.</b> Every training stage of the pipeline on the right runs lesson 1's step, so every one pays this lesson's ledger: pretraining at the largest scale, and the later stages too (lesson 9 makes fine-tuning's ledger smaller by training only a few weights; lesson 13 stores the finished model in 8 or 4 bits).</p>
+<p><b>Still broken:</b> heron's model states are 3.3 GB and fit one GPU; a 7B model's are about 112 GB, and no single GPU holds them, however much checkpointing frees. Two questions follow: how big a model is worth training for a given compute budget (lesson 4, Scaling laws and compute-optimal training), and how to split the ledger across several GPUs (lesson 5, Data parallelism and sharding).</p>
+</div><div class="s3R"><div class="s3side"><div class="card"><div class="rd-ph">The course on one picture</div><div id="pm-pipe"></div><p class="small mute">The pipeline of lesson 0: pretraining, SFT, preference tuning and RL, then the techniques that make a model cheaper. Pretraining is lit: it is where this lesson's costs are largest.</p></div></div></div></div>
+</div>
+</section>
+</div>

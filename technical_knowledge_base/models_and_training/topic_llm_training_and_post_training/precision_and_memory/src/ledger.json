@@ -1,0 +1,3782 @@
+[
+ {
+  "id": 1,
+  "tab": "page",
+  "section": "",
+  "text": "Precision and memory: what a training step costs Precision and memory: what a training step costs Lesson 3 of the LLM training course that starts at Topic: llm-training-and-post-training : why a model that fits for inference does not fit for training, measured on the course's models wren (5.85M weights) and heron (206M): number formats (fp32, bf16, fp16), mixed precision with master weights, loss scaling, the memory ledger of a step, activation checkpointing, and how much of the GPU a step uses.",
+  "label": "core",
+  "key": "Precision and memory: what a training step costs",
+  "where": ""
+ },
+ {
+  "id": 2,
+  "tab": "page",
+  "section": "",
+  "text": "The Advanced tab keeps the formats in full, the byte conventions, the activation formula and the runs behind every number.",
+  "label": "core",
+  "key": "The Advanced tab keeps the formats in full,",
+  "where": ""
+ },
+ {
+  "id": 3,
+  "tab": "page",
+  "section": "",
+  "text": "Numbers measured here on one RTX 5090 (32 GB, torch 2.15, December 2026) by src/measure.py , or from the course's world; sources at the end of each section.",
+  "label": "core",
+  "key": "Numbers measured here on one RTX",
+  "where": ""
+ },
+ {
+  "id": 4,
+  "tab": "page",
+  "section": "",
+  "text": "READING_TIME Reading Advanced Further reading",
+  "label": "fat",
+  "key": "READING_TIME Reading Advanced Further reading",
+  "where": ""
+ },
+ {
+  "id": 5,
+  "tab": "t-read",
+  "section": "",
+  "text": "Start 1 Floating-point formats 2 Mixed precision 3 Loss scaling 4 Model states 5 Activation memory 6 Activation checkpointing 7 MFU Summary",
+  "label": "core",
+  "key": "Start 1 Floating-point formats 2 Mixed precision 3",
+  "where": ""
+ },
+ {
+  "id": 6,
+  "tab": "t-read",
+  "section": "where we are",
+  "text": "Where we are In lesson 1, we traced one training step of wren, the course's model with 5,852,416 weights (the numbers a model learns): a packed batch of 64 windows, each a stretch of 256 consecutive tokens (pieces of text, a word or part of one), the cross-entropy loss, loss.backward() giving one gradient per weight, clipping, and AdamW, which keeps two running averages for every weight ( m , the average gradient, and v , the average squared gradient) and moves each weight by up to about the learning rate.",
+  "label": "core",
+  "key": "Where we are In lesson 1, we traced",
+  "where": ""
+ },
+ {
+  "id": 7,
+  "tab": "t-read",
+  "section": "where we are",
+  "text": "Lesson 2, Reading a training run, reads whole runs of such steps.",
+  "label": "core",
+  "key": "reads whole runs of such steps",
+  "where": ""
+ },
+ {
+  "id": 8,
+  "tab": "t-read",
+  "section": "where we are",
+  "text": "Two remarks of lesson 1 were left open: its matrix multiplications ran in \"bfloat16\", a 16-bit number format, and backward \"reuses the intermediate results the forward pass kept, which is why training needs more memory than running the model\".",
+  "label": "core",
+  "key": "Two remarks of lesson 1 were left open:",
+  "where": ""
+ },
+ {
+  "id": 9,
+  "tab": "t-read",
+  "section": "where we are",
+  "text": "What that could not say.",
+  "label": "core",
+  "key": "What that could not say.",
+  "where": ""
+ },
+ {
+  "id": 10,
+  "tab": "t-read",
+  "section": "where we are",
+  "text": "What a step costs: how many bytes it holds on the GPU, and why, and how fast it runs.",
+  "label": "core",
+  "key": "What a step costs: how many bytes it",
+  "where": ""
+ },
+ {
+  "id": 11,
+  "tab": "t-read",
+  "section": "where we are",
+  "text": "On wren nobody cares; on a bigger model it decides whether training is possible at all.",
+  "label": "core",
+  "key": "On wren nobody cares; on a bigger model",
+  "where": ""
+ },
+ {
+  "id": 12,
+  "tab": "t-read",
+  "section": "where we are",
+  "text": "This lesson's question: heron, the largest model of the course's world (the models, data and numbers every lesson shares), has 205,882,368 weights.",
+  "label": "core",
+  "key": "This lesson's question: heron, the largest model of",
+  "where": ""
+ },
+ {
+  "id": 13,
+  "tab": "t-read",
+  "section": "where we are",
+  "text": "To run it (generate stories) you need its weights in 16-bit numbers: 0.41 GB (1 GB is 10 9 bytes on this page).",
+  "label": "core",
+  "key": "To run it (generate stories) you need its",
+  "where": ""
+ },
+ {
+  "id": 14,
+  "tab": "t-read",
+  "section": "where we are",
+  "text": "Training it with the world's own step, batch 64 × 256 tokens, peaks at 14.6 GB on our GPU, 35 times as much; in fp32, a batch of 128 windows does not fit the GPU at all.",
+  "label": "core",
+  "key": "Training it with the world's",
+  "where": ""
+ },
+ {
+  "id": 15,
+  "tab": "t-read",
+  "section": "where we are",
+  "text": "Where do those gigabytes go, and what can be done about them?",
+  "label": "core",
+  "key": "Where do those gigabytes go, and what can",
+  "where": ""
+ },
+ {
+  "id": 16,
+  "tab": "t-read",
+  "section": "where we are",
+  "text": "Every number here is measured on one RTX 5090 (a GPU sold as having 32 GB of memory; PyTorch reports 33.7 GB in this page's units) by this page's script, src/measure.py , running the world's training step unchanged except for the setting under test, or comes from the course's world (wren, robin and heron name model sizes, not symbols).",
+  "label": "core",
+  "key": "Every number here is measured on one RTX",
+  "where": ""
+ },
+ {
+  "id": 17,
+  "tab": "t-read",
+  "section": "where we are",
+  "text": "By the end you will be able to write down what any training step holds in memory and how much, choose a number format and know what it risks, decide when to trade compute for memory, and say how much of the GPU a step actually uses.",
+  "label": "core",
+  "key": "By the end you will be able to",
+  "where": ""
+ },
+ {
+  "id": 18,
+  "tab": "t-read",
+  "section": "where we are",
+  "text": "This lesson's 7 core ideas: Floating-point formats Mixed precision and master weights Loss scaling The memory ledger: model states Activation memory Activation checkpointing Model FLOPs utilisation (MFU) You need: lesson 1, The training step (the step, AdamW's m and v , the count of about six arithmetic operations per weight per token); lesson 0 (robin, the stories, the pipeline); a PyTorch training loop.",
+  "label": "core",
+  "key": "This lesson's 7 core ideas: Floating-point formats Mixed",
+  "where": ""
+ },
+ {
+  "id": 19,
+  "tab": "t-read",
+  "section": "where we are",
+  "text": "This lesson applies two reference pages to the world and links them for depth: Numerical computing for ML (number formats, loss-scaling arithmetic) and Performance math (memory and FLOP accounting in general).",
+  "label": "core",
+  "key": "This lesson applies two reference pages to the",
+  "where": ""
+ },
+ {
+  "id": 20,
+  "tab": "t-read",
+  "section": "1 floating-point formats: what does a 16-bit number keep?",
+  "text": "1 Floating-point formats: what does a 16-bit number keep?",
+  "label": "core",
+  "key": "1 Floating-point formats: what does a 16-bit number",
+  "where": ""
+ },
+ {
+  "id": 21,
+  "tab": "t-read",
+  "section": "1 floating-point formats: what does a 16-bit number keep?",
+  "text": "A floating-point format stores a number as a sign, an exponent and a mantissa, like 1.25 × 2 −6 written in binary.",
+  "label": "core",
+  "key": "A floating-point format stores a number as a",
+  "where": ""
+ },
+ {
+  "id": 22,
+  "tab": "t-read",
+  "section": "1 floating-point formats: what does a 16-bit number keep?",
+  "text": "The exponent's bits set the range (how large and how small a number can be); the mantissa's bits set the precision (how many significant digits are kept). fp32 uses 1 + 8 + 23 bits, bf16 (bfloat16) 1 + 8 + 7, fp16 (half precision) 1 + 5 + 10.",
+  "label": "core",
+  "key": "The exponent's bits set the range (how large",
+  "where": ""
+ },
+ {
+  "id": 23,
+  "tab": "t-read",
+  "section": "1 floating-point formats: what does a 16-bit number keep?",
+  "text": "Why look at formats at all?",
+  "label": "core",
+  "key": "Why look at formats at all?",
+  "where": ""
+ },
+ {
+  "id": 24,
+  "tab": "t-read",
+  "section": "1 floating-point formats: what does a 16-bit number keep?",
+  "text": "Every number in lesson 1's step (each weight, each intermediate result, each gradient, each of Adam's two averages) is stored in some format, and the format decides two costs: memory (an fp32 number takes 4 bytes, a 16-bit one 2) and speed (the GPU's matrix units, its tensor cores, multiply 16-bit numbers much faster).",
+  "label": "core",
+  "key": "Every number in lesson 1's step (each weight,",
+  "where": ""
+ },
+ {
+  "id": 25,
+  "tab": "t-read",
+  "section": "1 floating-point formats: what does a 16-bit number keep?",
+  "text": "Going to 16 bits halves the memory; what does it lose?",
+  "label": "core",
+  "key": "Going to 16 bits halves the memory; what",
+  "where": ""
+ },
+ {
+  "id": 26,
+  "tab": "t-read",
+  "section": "1 floating-point formats: what does a 16-bit number keep?",
+  "text": "Precision: the gap to the next number.",
+  "label": "core",
+  "key": "Precision: the gap to the next number.",
+  "where": ""
+ },
+ {
+  "id": 27,
+  "tab": "t-read",
+  "section": "1 floating-point formats: what does a 16-bit number keep?",
+  "text": "A format can store only some numbers; between two neighbours there is nothing.",
+  "label": "core",
+  "key": "A format can store only some numbers; between",
+  "where": ""
+ },
+ {
+  "id": 28,
+  "tab": "t-read",
+  "section": "1 floating-point formats: what does a 16-bit number keep?",
+  "text": "Just above 1, the next number fp32 can store is 1.00000012; fp16's is 1.00098; bf16's is 1.0078.",
+  "label": "core",
+  "key": "Just above 1, the next number fp32 can",
+  "where": ""
+ },
+ {
+  "id": 29,
+  "tab": "t-read",
+  "section": "1 floating-point formats: what does a 16-bit number keep?",
+  "text": "So bf16 keeps about 2 to 3 significant decimal digits, fp16 about 3, fp32 about 7.",
+  "label": "core",
+  "key": "So bf16 keeps about 2 to 3 significant",
+  "where": ""
+ },
+ {
+  "id": 30,
+  "tab": "t-read",
+  "section": "1 floating-point formats: what does a 16-bit number keep?",
+  "text": "The gap grows with the number: near 0.02, a typical size for one of wren's weights, the gap is 0.000122 in bf16, 0.0000153 in fp16 and 0.0000000019 in fp32.",
+  "label": "core",
+  "key": "The gap grows with the",
+  "where": ""
+ },
+ {
+  "id": 31,
+  "tab": "t-read",
+  "section": "1 floating-point formats: what does a 16-bit number keep?",
+  "text": "A number between two neighbours is rounded to the nearer one.",
+  "label": "core",
+  "key": "A number between two neighbours is rounded to",
+  "where": ""
+ },
+ {
+  "id": 32,
+  "tab": "t-read",
+  "section": "1 floating-point formats: what does a 16-bit number keep?",
+  "text": "Range: the largest and the smallest. fp16 has only 5 exponent bits: its largest number is 65,504, so 70,000 becomes infinity (an overflow), and its smallest positive number is about 6 × 10 −8 , so anything smaller becomes 0 (an underflow). bf16 has fp32's 8 exponent bits, so it reaches the same 3.4 × 10 38 and down to about 10 −38 (it stores 70,000 as 70,144, rounded but finite). bf16 is fp32 with the last 16 bits of the mantissa cut off: same range, fewer digits. fp16 made the opposite trade: more digits, far less range.",
+  "label": "core",
+  "key": "Range: the largest and the smallest. fp16 has",
+  "where": ""
+ },
+ {
+  "id": 33,
+  "tab": "t-read",
+  "section": "1 floating-point formats: what does a 16-bit number keep?",
+  "text": "Where training's numbers sit.",
+  "label": "core",
+  "key": "Where training's numbers sit.",
+  "where": ""
+ },
+ {
+  "id": 34,
+  "tab": "t-read",
+  "section": "1 floating-point formats: what does a 16-bit number keep?",
+  "text": "The figure puts three numbers from the world on the formats' ranges: a weight (0.02), the size of a weight's move by AdamW late in a run (0.00003), and the gradient of one logit (the model's score for one vocabulary token at one position) in wren's first step (0.000000015, section 3 explains it).",
+  "label": "core",
+  "key": "The figure puts three numbers from the world",
+  "where": ""
+ },
+ {
+  "id": 35,
+  "tab": "t-read",
+  "section": "1 floating-point formats: what does a 16-bit number keep?",
+  "text": "All three are inside bf16's range; the smallest is outside fp16's.",
+  "label": "core",
+  "key": "All three are inside bf16's range; the smallest",
+  "where": ""
+ },
+ {
+  "id": 36,
+  "tab": "t-read",
+  "section": "1 floating-point formats: what does a 16-bit number keep?",
+  "text": "Whether the middle one survives is a question of precision, not range: section 2. bf16 keeps fp32's range and drops its digits; fp16 keeps more digits and drops range.",
+  "label": "core",
+  "key": "Whether the middle one survives is a question",
+  "where": ""
+ },
+ {
+  "id": 37,
+  "tab": "t-read",
+  "section": "1 floating-point formats: what does a 16-bit number keep?",
+  "text": "Tempting, but wrong: \"fp16 has more digits than bf16, so it is the better 16-bit format for training\" For training, range matters more. fp16's three-and-a-bit digits do not help a gradient that is smaller than its smallest number: it becomes 0.",
+  "label": "core",
+  "key": "Tempting, but wrong: \"fp16 has more digits than",
+  "where": ""
+ },
+ {
+  "id": 38,
+  "tab": "t-read",
+  "section": "1 floating-point formats: what does a 16-bit number keep?",
+  "text": "Section 3 shows how many of wren's gradients would be lost that way, and what fp16 training does about it. bf16 never has this problem, which is why it is the default today.",
+  "label": "core",
+  "key": "Section 3 shows how many of wren's gradients",
+  "where": ""
+ },
+ {
+  "id": 39,
+  "tab": "t-read",
+  "section": "1 floating-point formats: what does a 16-bit number keep?",
+  "text": "Check (optional): which of the three formats can store 0.00000001 (10 −8 ) as a non-zero number? fp32 and bf16 (both reach about 10 −38 ). fp16's smallest positive number is 2 −24 ≈ 6.0 × 10 −8 , so 10 −8 is rounded to 0.",
+  "label": "core",
+  "key": "Check (optional): which of the three formats can",
+  "where": ""
+ },
+ {
+  "id": 40,
+  "tab": "t-read",
+  "section": "1 floating-point formats: what does a 16-bit number keep?",
+  "text": "A fourth name you will see: TF32 , a mode in which the tensor cores multiply fp32 matrices using fp32's range but only 10 mantissa bits, faster than full fp32.",
+  "label": "core",
+  "key": "A fourth name you will see: TF32 ,",
+  "where": ""
+ },
+ {
+  "id": 41,
+  "tab": "t-read",
+  "section": "1 floating-point formats: what does a 16-bit number keep?",
+  "text": "PyTorch leaves it off for matrix multiplications by default, and so does the world, so \"fp32\" on this page means full fp32.",
+  "label": "core",
+  "key": "PyTorch leaves it off for matrix multiplications by",
+  "where": ""
+ },
+ {
+  "id": 42,
+  "tab": "t-read",
+  "section": "1 floating-point formats: what does a 16-bit number keep?",
+  "text": "AT SCALE Data-centre GPUs make the trade vivid: an H100's tensor cores reach 989.5 TFLOPS (trillion floating-point operations a second) in bf16, against 67 TFLOPS for plain fp32 arithmetic, about 15 times fewer.",
+  "label": "core",
+  "key": "AT SCALE Data-centre GPUs make the trade vivid:",
+  "where": ""
+ },
+ {
+  "id": 43,
+  "tab": "t-read",
+  "section": "1 floating-point formats: what does a 16-bit number keep?",
+  "text": "That gap, not the memory, is why frontier models compute in 16 bits (Llama 3 405B in bf16) or now 8 (section 2's box).",
+  "label": "core",
+  "key": "That speed, more than the memory saved, is why frontier",
+  "where": ""
+ },
+ {
+  "id": 44,
+  "tab": "t-read",
+  "section": "1 floating-point formats: what does a 16-bit number keep?",
+  "text": "So far: a format trades range against precision; bf16 has fp32's range with about 2 to 3 digits, fp16 has more digits but stops at 65,504 and at about 6 × 10 −8 .",
+  "label": "core",
+  "key": "So far: a format trades range against precision;",
+  "where": ""
+ },
+ {
+  "id": 45,
+  "tab": "t-read",
+  "section": "1 floating-point formats: what does a 16-bit number keep?",
+  "text": "Next: if bf16 keeps only 2 to 3 digits, can the weights themselves be bf16?",
+  "label": "core",
+  "key": "Next: if bf16 keeps only 2 to 3",
+  "where": ""
+ },
+ {
+  "id": 46,
+  "tab": "t-read",
+  "section": "1 floating-point formats: what does a 16-bit number keep?",
+  "text": "Sources: every limit and gap above is computed by src/measure.py formats with torch.finfo and torch.nextafter ( out/formats.json ); the bit layouts are IEEE 754 (fp32, fp16) and Google's bfloat16.",
+  "label": "core",
+  "key": "Sources: every limit and gap above is computed",
+  "where": ""
+ },
+ {
+  "id": 47,
+  "tab": "t-read",
+  "section": "1 floating-point formats: what does a 16-bit number keep?",
+  "text": "H100 SXM: NVIDIA's datasheet (dense bf16 989.5 TFLOPS, fp32 67 TFLOPS), as tabled on GPU architecture .",
+  "label": "core",
+  "key": "H100 SXM: NVIDIA's datasheet (dense",
+  "where": ""
+ },
+ {
+  "id": 48,
+  "tab": "t-read",
+  "section": "1 floating-point formats: what does a 16-bit number keep?",
+  "text": "Llama 3: Llama Team 2024, section 3.3.",
+  "label": "core",
+  "key": "Llama 3: Llama Team 2024, section 3.3.",
+  "where": ""
+ },
+ {
+  "id": 49,
+  "tab": "t-read",
+  "section": "1 floating-point formats: what does a 16-bit number keep?",
+  "text": "How the bits encode a number, rounding and subnormals in full: Numerical computing for ML and the Advanced tab, A1.",
+  "label": "core",
+  "key": "How the bits encode a number, rounding and",
+  "where": ""
+ },
+ {
+  "id": 50,
+  "tab": "t-read",
+  "section": "1 floating-point formats: what does a 16-bit number keep?",
+  "text": "Three formats: where their bits go, and the numbers they can reach Top: the 16 or 32 bits of each format, coloured by job (sign, exponent, mantissa).",
+  "label": "core",
+  "key": "Three formats: where their bits go, and the",
+  "where": ""
+ },
+ {
+  "id": 51,
+  "tab": "t-read",
+  "section": "1 floating-point formats: what does a 16-bit number keep?",
+  "text": "Bottom: each format's range of positive numbers on a log scale (each tick a factor of 10 10 ), with three of training's numbers marked: a weight 0.02, a late AdamW move 3 × 10 −5 , a logit gradient at birth 1.5 × 10 −8 . fp16 stops at 6.0 × 10 −8 and 65,504; fp32 and bf16 run from about 1.4 × 10 −45 and 9.2 × 10 −41 (their smallest, less precise numbers) to 3.4 × 10 38 .",
+  "label": "core",
+  "key": "Bottom: each format's range of positive numbers on",
+  "where": ""
+ },
+ {
+  "id": 52,
+  "tab": "t-read",
+  "section": "1 floating-point formats: what does a 16-bit number keep?",
+  "text": "The gap to the next number above 1: fp32 1.2 × 10 −7 , fp16 0.00098, bf16 0.0078.",
+  "label": "core",
+  "key": "The gap to the next number above 1:",
+  "where": ""
+ },
+ {
+  "id": 53,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "2 Mixed precision and master weights: which numbers can be 16-bit?",
+  "label": "core",
+  "key": "2 Mixed precision and master weights: which numbers",
+  "where": ""
+ },
+ {
+  "id": 54,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "Mixed precision : running the matrix multiplications of the forward and backward passes in a 16-bit format, while the weights, their updates and the few operations that need range or accuracy (softmax, which turns scores into probabilities; the loss; normalisation; sums) stay in fp32.",
+  "label": "core",
+  "key": "Mixed precision : running the matrix multiplications of",
+  "where": ""
+ },
+ {
+  "id": 55,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "The fp32 copy of the weights that the optimiser updates is called the master weights .",
+  "label": "core",
+  "key": "the 16-bit copies exist only during the forward and backward passes",
+  "where": ""
+ },
+ {
+  "id": 56,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "The problem: small moves vanish.",
+  "label": "core",
+  "key": "The problem: small moves vanish.",
+  "where": ""
+ },
+ {
+  "id": 57,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "Take one of wren's weights at 0.02 and an AdamW move of 0.00003.",
+  "label": "core",
+  "key": "Take one of wren's weights at 0.02 and",
+  "where": ""
+ },
+ {
+  "id": 58,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "In fp32 the weight becomes 0.02003.",
+  "label": "core",
+  "key": "In fp32 the weight becomes 0.02003.",
+  "where": ""
+ },
+ {
+  "id": 59,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "In bf16 the neighbours of 0.02 are 0.000122 apart (section 1), so 0.02 + 0.00003 rounds straight back to 0.02: the move is lost, exactly.",
+  "label": "core",
+  "key": "In bf16 the neighbours of 0.02 are 0.000122",
+  "where": ""
+ },
+ {
+  "id": 60,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "Are moves that small?",
+  "label": "core",
+  "key": "Are moves that small?",
+  "where": ""
+ },
+ {
+  "id": 61,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "In wren's fp32 run below, at its last step, 3,000, with the learning rate down to 0.0003, the median weight moved 0.000046 (the median weight's size was 0.046), and 77% of all the moves of that step were smaller than half the bf16 gap at their weight: stored in bf16, they would have been rounded away.",
+  "label": "core",
+  "key": "In wren's fp32 run below, at its last",
+  "where": ""
+ },
+ {
+  "id": 62,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "Three wren runs of 3,000 steps (49,152,000 tokens), each with the world's step (peak learning rate 0.003, 300 warmup steps, cosine down to 10%, the same windows in the same order) and only the number format changed: fp32 : everything in 32 bits (TF32 off).",
+  "label": "core",
+  "key": "Three wren runs of 3,000 steps (49,152,000 tokens),",
+  "where": ""
+ },
+ {
+  "id": 63,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "Held-out loss (the loss on stories never trained on) 1.845.",
+  "label": "core",
+  "key": "Held-out loss (the loss on stories never trained",
+  "where": ""
+ },
+ {
+  "id": 64,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "Mixed precision , the world's setting: weights, gradients and Adam's averages in fp32; matrix multiplications in bf16.",
+  "label": "core",
+  "key": "Mixed precision , the world's setting: weights, gradients",
+  "where": ""
+ },
+ {
+  "id": 65,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "Pure bf16 : the weights themselves, and Adam's m and v , stored in bf16.",
+  "label": "core",
+  "key": "Pure bf16 : the weights themselves, and Adam's",
+  "where": ""
+ },
+ {
+  "id": 66,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "At step 3,000, 82% of its weights did not change at all in that step.",
+  "label": "core",
+  "key": "At step 3,000, 82% of its weights did",
+  "where": ""
+ },
+ {
+  "id": 67,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "Mixed precision lands on fp32's loss (1.8450 against 1.8448), while running 2.1 times faster on wren and 2.8 times on heron (section 7).",
+  "label": "core",
+  "key": "Mixed precision lands on fp32's",
+  "where": ""
+ },
+ {
+  "id": 68,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "Pure bf16 stays within about 0.01 to 0.02 of the others while the learning rate is high and falls further behind as it decays: the share of its weights that a step leaves unchanged grows from 11% at step 250 to 82% at step 3,000 (figure), and it ends 0.028 nats worse.",
+  "label": "core",
+  "key": "Pure bf16 stays within about 0.01 to 0.02",
+  "where": ""
+ },
+ {
+  "id": 69,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "The idea: compute in 16 bits, accumulate in 32.",
+  "label": "core",
+  "key": "The idea: compute in 16 bits, accumulate in",
+  "where": ""
+ },
+ {
+  "id": 70,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "A rounding error in one multiplication is noise that the next step averages out; a rounding error in the weights is permanent and repeats every step, in the same direction.",
+  "label": "core",
+  "key": "A rounding error in one multiplication is noise",
+  "where": ""
+ },
+ {
+  "id": 71,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "So mixed precision rounds where errors average out (the matrix multiplications, whose inputs are cast to bf16 on the fly) and keeps 32 bits where they would pile up (the stored weights and the optimiser's averages, where many tiny moves must add up).",
+  "label": "core",
+  "key": "So mixed precision rounds where errors average out",
+  "where": ""
+ },
+ {
+  "id": 72,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "Inside the multiplications, the tensor cores also add the products in fp32 before rounding the result.",
+  "label": "core",
+  "key": "Inside the multiplications, the tensor cores also add",
+  "where": ""
+ },
+ {
+  "id": 73,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "Multiply in 16 bits; keep and add up in 32.",
+  "label": "core",
+  "key": "Multiply in 16 bits; keep and add up",
+  "where": ""
+ },
+ {
+  "id": 74,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "In PyTorch , one context manager does it: torch.autocast casts the inputs of each matrix multiplication to bf16 and runs a listed set of sensitive operations (softmax, log-softmax, layer norm, the loss) in fp32; the weights stay fp32 parameters and the optimiser never sees a 16-bit number.",
+  "label": "core",
+  "key": "In PyTorch , one context manager does it:",
+  "where": ""
+ },
+ {
+  "id": 75,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "This is the world's step from lesson 1, unchanged: model = build(\"wren\") # weights in fp32: the master weights opt = torch.optim.AdamW(param_groups(model, 0.1), lr=3e-3, betas=(0.9, 0.95), fused=True) with torch.autocast(\"cuda\", dtype=torch.bfloat16): # matmuls in bf16; softmax, norms, loss in fp32 loss = model(x, y)[1] # the loss comes out in fp32 loss.backward() # gradients land in fp32 .grad, one per weight clip_grad_norm_(model.parameters(), 1.0); opt.step() # fp32 update of fp32 weights Tempting, but wrong: \"mixed precision halves the memory of training\" Not for the weights and the optimiser: with autocast they stay in fp32, 16 bytes per weight in all (section 4).",
+  "label": "core",
+  "key": "This is the world's step from lesson 1,",
+  "where": ""
+ },
+ {
+  "id": 76,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "The 16-bit savings are in the intermediate results the forward pass keeps for backward (section 5) and in speed.",
+  "label": "core",
+  "key": "The 16-bit savings are in the intermediate results",
+  "where": ""
+ },
+ {
+  "id": 77,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "Halving the weights' memory is what pure bf16 does, and it costs loss, as above.",
+  "label": "core",
+  "key": "Halving the weights' memory is what pure bf16",
+  "where": ""
+ },
+ {
+  "id": 78,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "Why are the gradients in fp32 if the multiplications are bf16?",
+  "label": "core",
+  "key": "the gradients in",
+  "where": ""
+ },
+ {
+  "id": 79,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "(optional) The backward pass of a bf16 multiplication produces bf16 results, but a weight's gradient is accumulated into its .grad , which has the weight's own dtype, fp32.",
+  "label": "core",
+  "key": "The backward pass",
+  "where": ""
+ },
+ {
+  "id": 80,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "Autocast's bf16 copy of each weight is a temporary (Advanced, A2); the parameter PyTorch updates is the fp32 one.",
+  "label": "core",
+  "key": "bf16 copy of each weight",
+  "where": ""
+ },
+ {
+  "id": 81,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "Check (optional): late in the run the learning rate is 10 times smaller than at its peak.",
+  "label": "core",
+  "key": "Check (optional): late in the run the learning",
+  "where": ""
+ },
+ {
+  "id": 82,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "Does that make pure bf16 better or worse?",
+  "label": "core",
+  "key": "Does that make pure bf16 better or worse?",
+  "where": ""
+ },
+ {
+  "id": 83,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "AdamW moves a weight by at most about the learning rate, so smaller rates mean smaller moves, and a larger share of them falls under half the bf16 gap and vanishes.",
+  "label": "core",
+  "key": "AdamW moves a weight by at most about",
+  "where": ""
+ },
+ {
+  "id": 84,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "That is why the pure-bf16 curve parts from the others late, not early.",
+  "label": "core",
+  "key": "That is why the pure-bf16 curve parts from",
+  "where": ""
+ },
+ {
+  "id": 85,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "AT SCALE Frontier runs go one step further, to 8-bit numbers (FP8) for the matrix multiplications, keeping master weights and weight gradients in fp32.",
+  "label": "core",
+  "key": "AT SCALE Frontier runs go one step further,",
+  "where": ""
+ },
+ {
+  "id": 86,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "DeepSeek-V3 (671B weights) trained this way, with a separate scale for every 1 × 128 tile of each layer's inputs and every 128 × 128 block of its weights, and reports a loss within 0.25% (relative) of a bf16 run; it stores Adam's two averages in bf16 to save memory.",
+  "label": "core",
+  "key": "DeepSeek-V3 (671B weights) trained this way, with a",
+  "where": ""
+ },
+ {
+  "id": 87,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "The details: Advanced, A8.",
+  "label": "core",
+  "key": "The details: Advanced, A8.",
+  "where": ""
+ },
+ {
+  "id": 88,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "So far: bf16 rounds away the small moves late training depends on, so the weights and the optimiser stay fp32 (master weights) while the multiplications run in bf16; on wren that matches fp32's loss and runs faster.",
+  "label": "core",
+  "key": "bf16 rounds away most of the small moves",
+  "where": ""
+ },
+ {
+  "id": 89,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "Next: fp16 has more digits than bf16.",
+  "label": "core",
+  "key": "Next: fp16 has more digits than bf16.",
+  "where": ""
+ },
+ {
+  "id": 90,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "Why does it need a special trick?",
+  "label": "core",
+  "key": "Why does it need a special trick?",
+  "where": ""
+ },
+ {
+  "id": 91,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "Sources: the runs and the moves, src/measure.py runs ( out/runs.json ; every run seed 0, the world's window order); speeds, measure.py speed ( out/speed.json , rough: shared machine).",
+  "label": "core",
+  "key": "Sources: the runs and the moves, src/measure.py runs",
+  "where": ""
+ },
+ {
+  "id": 92,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "Mixed precision: Micikevicius et al.",
+  "label": "core",
+  "key": "Mixed precision: Micikevicius et al.",
+  "where": ""
+ },
+ {
+  "id": 93,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "2018, Mixed precision training; autocast's operation lists: PyTorch's torch.amp documentation.",
+  "label": "core",
+  "key": "2018, Mixed precision training; autocast's operation lists: PyTorch's",
+  "where": ""
+ },
+ {
+  "id": 94,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "DeepSeek-V3: DeepSeek-AI 2024, section 3.3, and the DeepSeek-V3 paper page .",
+  "label": "core",
+  "key": "DeepSeek-V3: DeepSeek-AI 2024, section 3.3, and the DeepSeek-V3",
+  "where": ""
+ },
+ {
+  "id": 95,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "Autocast and its fp16 tools as levers in practice: Making training fast .",
+  "label": "core",
+  "key": "Autocast and its fp16 tools as levers in",
+  "where": ""
+ },
+ {
+  "id": 96,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "Mixed precision matches fp32; pure bf16 falls behind as the steps shrink wren, 3,000 steps of 16,384 tokens each, the world's schedule (peak learning rate 0.003, cosine to 0.0003), seed 0.",
+  "label": "core",
+  "key": "Mixed precision matches fp32; pure bf16 falls behind",
+  "where": ""
+ },
+ {
+  "id": 97,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "Training loss averaged over 30-step stretches; the training loss of each step is noisy, so curves within about 0.01 of each other are the same.",
+  "label": "core",
+  "key": "Training loss averaged over 30-step stretches; the training",
+  "where": ""
+ },
+ {
+  "id": 98,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "Held-out loss at the end: fp32 1.845, mixed precision 1.845, pure bf16 1.873.",
+  "label": "core",
+  "key": "Held-out loss at the end: fp32 1.845, mixed",
+  "where": ""
+ },
+ {
+  "id": 99,
+  "tab": "t-read",
+  "section": "2 mixed precision and master weights: which numbers can be 16-bit?",
+  "text": "Below: in pure bf16, the share of weights a step left unchanged, at steps 250, 500, ..., 3,000: 11%, 14%, 19%, 23%, 27%, 34%, 41%, 49%, 60%, 70%, 79%, 82%.",
+  "label": "core",
+  "key": "Below: in pure bf16, the share of weights",
+  "where": ""
+ },
+ {
+  "id": 100,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "3 Loss scaling: why does fp16 training need it?",
+  "label": "core",
+  "key": "3 Loss scaling: why does fp16 training need",
+  "where": ""
+ },
+ {
+  "id": 101,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "Loss scaling : multiplying the loss by a large factor S (the loss scale) before backward() , so that every gradient is S times larger and clears fp16's smallest number, then dividing the gradients by S in fp32 before clipping and the optimiser step.",
+  "label": "core",
+  "key": "Loss scaling : multiplying the loss by a",
+  "where": ""
+ },
+ {
+  "id": 102,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "With bf16 it is not needed.",
+  "label": "core",
+  "key": "With bf16 it is not needed.",
+  "where": ""
+ },
+ {
+  "id": 103,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "The problem: gradients smaller than fp16's smallest number.",
+  "label": "core",
+  "key": "The problem: gradients smaller than fp16's smallest number.",
+  "where": ""
+ },
+ {
+  "id": 104,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "Recall from lesson 1 how a logit's gradient is made: at each of the 16,384 graded positions, the gradient of the loss with respect to a vocabulary row's logit is (its probability − 1 if it is the target, else its probability) divided by 16,384, because the loss is a mean.",
+  "label": "core",
+  "key": "How a logit's gradient is made",
+  "where": ""
+ },
+ {
+  "id": 105,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "At birth every row has probability about 1/4,160, so a typical non-target logit's gradient is (1/4,160) / 16,384 ≈ 0.000000015, or 1.5 × 10 −8 . fp16's smallest positive number is 6.0 × 10 −8 : in fp16 this gradient is 0.",
+  "label": "core",
+  "key": "At birth every row has probability about 1/4,160,",
+  "where": ""
+ },
+ {
+  "id": 106,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "Measured on wren's first batch.",
+  "label": "core",
+  "key": "Measured on wren's first batch.",
+  "where": ""
+ },
+ {
+  "id": 107,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "Under fp16 autocast (section 2's mixed precision with fp16 in place of bf16), the logit gradients reach the output layer in fp16.",
+  "label": "core",
+  "key": "Under fp16 autocast (section 2's mixed precision with",
+  "where": ""
+ },
+ {
+  "id": 108,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "Of the logit gradients that are non-zero in fp32, 99.1% are rounded to exactly 0.",
+  "label": "core",
+  "key": "Of the logit gradients that are non-zero in",
+  "where": ""
+ },
+ {
+  "id": 109,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "On robin-base, a trained model that gives its wrong guesses far smaller probabilities, 99.2%.",
+  "label": "core",
+  "key": "On robin-base, a trained model that gives its",
+  "where": ""
+ },
+ {
+  "id": 110,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "In bf16, which reaches 10 −38 , none are lost.",
+  "label": "core",
+  "key": ", none are lost.",
+  "where": ""
+ },
+ {
+  "id": 111,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "What the loss costs.",
+  "label": "core",
+  "key": "is never pushed down, while the target",
+  "where": ""
+ },
+ {
+  "id": 112,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "The lost numbers are the tiny pushes down on the 4,159 wrong rows at each position; the large pushes up on the targets (about −1/16,384 each) survive.",
+  "label": "core",
+  "key": "the zeroed gradients are the pushes down on the wrong rows",
+  "where": ""
+ },
+ {
+  "id": 113,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "So the logit gradient barely changes length, and the whole-model gradient still points almost the same way: cosine similarity 0.993 with the fp32 gradient for wren at birth and 0.981 for robin-base (1 means the same direction, 0 unrelated), with 1.1% of robin-base's weight gradients now exactly 0.",
+  "label": "core",
+  "key": "for wren at birth and",
+  "where": ""
+ },
+ {
+  "id": 114,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "A step that is slightly wrong in a direction that is the same every step can still matter over thousands of steps; the run below measures whether it does here.",
+  "label": "core",
+  "key": "the same pushes are missing at every step",
+  "where": ""
+ },
+ {
+  "id": 115,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "The fix: scale up, then scale back.",
+  "label": "core",
+  "key": "The fix: scale up, then scale back.",
+  "where": ""
+ },
+ {
+  "id": 116,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "Multiply the loss by S = 65,536 (2 16 ).",
+  "label": "core",
+  "key": "Multiply the loss by S = 65,536 (2",
+  "where": ""
+ },
+ {
+  "id": 117,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "By the chain rule every gradient in the backward pass is then 65,536 times larger: the 1.5 × 10 −8 becomes 0.00096, comfortably inside fp16.",
+  "label": "core",
+  "key": "By the chain rule every gradient in the",
+  "where": ""
+ },
+ {
+  "id": 118,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "After backward() , the fp32 .grad of every weight is divided by 65,536, so clipping and AdamW see the true gradient.",
+  "label": "core",
+  "key": "After backward() , the fp32 .grad of every",
+  "where": ""
+ },
+ {
+  "id": 119,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "With this scale no logit gradient of wren's at birth is lost; robin-base's smallest are so tiny (the median is 5.3 × 10 −12 ) that 22% still underflow, but they now carry so little that the whole-model gradient's cosine with fp32's is 0.999996.",
+  "label": "core",
+  "key": "With this scale no logit gradient of wren's",
+  "where": ""
+ },
+ {
+  "id": 120,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "But a scale can overflow. fp16 also stops at 65,504 above, and a gradient times S can exceed it and become infinity.",
+  "label": "core",
+  "key": "But a scale can overflow. fp16 also stops",
+  "where": ""
+ },
+ {
+  "id": 121,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "So in practice the scale is dynamic : PyTorch's GradScaler starts high, checks every step's gradients for infinities, and if it finds one it skips that step (no update) and halves S ; after 2,000 steps without one it doubles S again.",
+  "label": "core",
+  "key": "So in practice the scale is dynamic :",
+  "where": ""
+ },
+ {
+  "id": 122,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "In wren's fp16 run with the scaler, 0 of 3,000 steps were skipped and the scale ended at 131,072. fp16 has the digits but not the room; loss scaling moves the gradients into the room. scaler = torch.amp.GradScaler(\"cuda\") # fp16 only; bf16 needs none of this with torch.autocast(\"cuda\", dtype=torch.float16): loss = model(x, y)[1] scaler.scale(loss).backward() # gradients S times larger scaler.unscale_(opt) # divide .grad by S, in fp32 clip_grad_norm_(model.parameters(), 1.0) # clip the true gradient scaler.step(opt); scaler.update() # skip the step if any inf; adjust S The runs.",
+  "label": "core",
+  "key": "In wren's fp16 run with the scaler, 0",
+  "where": ""
+ },
+ {
+  "id": 123,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "The same 3,000 wren steps as section 2, in fp16 autocast: without the scaler the held-out loss ends at 3.555; with it, 1.846, against 1.845 for bf16.",
+  "label": "core",
+  "key": "The same 3,000 wren steps as section 2,",
+  "where": ""
+ },
+ {
+  "id": 124,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "Without the scale the run fell behind within its first 30 steps and never caught up: its training loss ended at 3.06, and it scores 1.7 nats worse on held-out stories.",
+  "label": "core",
+  "key": "behind from the first 30 steps",
+  "where": ""
+ },
+ {
+  "id": 125,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "With the scale, fp16 matches bf16; no step had to be skipped, and the scale doubled once, at step 2,000.",
+  "label": "core",
+  "key": "of 3,000 steps were skipped",
+  "where": ""
+ },
+ {
+  "id": 126,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "Why the unscaled run fails so badly when one step's gradient at birth keeps cosine 0.993 was not tested here.",
+  "label": "core",
+  "key": "gradient at birth",
+  "where": ""
+ },
+ {
+  "id": 127,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "Our reading: the logits are not the only place gradients underflow (the gradients flowing back through every layer are fp16 too), and the share lost grows as the model's probabilities for wrong tokens shrink, as robin-base's 0.981 suggests.",
+  "label": "core",
+  "key": "Our reading: the",
+  "where": ""
+ },
+ {
+  "id": 128,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "Tempting, but wrong: \"fp16 has more digits than bf16, so with loss scaling it must be the more accurate choice\" It can be, per number, but you pay for it with a loss scale to manage, steps skipped on overflow, and a check on every step, and the scale only moves the window of fp16's range: on robin-base 22% of the logit gradients underflow even at 65,536. bf16 has none of this, which is why it replaced fp16 wherever GPUs support it.",
+  "label": "core",
+  "key": "Tempting, but wrong: \"fp16 has more digits than",
+  "where": ""
+ },
+ {
+  "id": 129,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "Check (optional): why does a scale of 65,536 not change the update AdamW makes?",
+  "label": "core",
+  "key": "Check (optional): why does a scale of 65,536",
+  "where": ""
+ },
+ {
+  "id": 130,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "The gradients are divided by the same 65,536 in fp32 before clipping and the step, so the optimiser sees the true gradient.",
+  "label": "core",
+  "key": "The gradients are divided by the same 65,536",
+  "where": ""
+ },
+ {
+  "id": 131,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "The scale only changes which numbers fp16 could represent on the way.",
+  "label": "core",
+  "key": "The scale only changes which numbers fp16 could",
+  "where": ""
+ },
+ {
+  "id": 132,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "AT SCALE Loss scaling made fp16 training of large models possible (Micikevicius et al.",
+  "label": "core",
+  "key": "AT SCALE Loss scaling made fp16 training of",
+  "where": ""
+ },
+ {
+  "id": 133,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "2018, on NVIDIA's Volta GPUs, which had no bf16), and the fp16 runs of that time used it (Megatron-LM, 2019).",
+  "label": "core",
+  "key": "2018, on NVIDIA's Volta GPUs, which had no",
+  "where": ""
+ },
+ {
+  "id": 134,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "Since GPUs gained bf16 (NVIDIA's A100, 2020), frontier runs use bf16 and need no scaler.",
+  "label": "core",
+  "key": "Since GPUs gained bf16 (NVIDIA's A100, 2020), frontier",
+  "where": ""
+ },
+ {
+  "id": 135,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "It returns in FP8 training, where each tile or block of a tensor gets its own scale (section 2's box).",
+  "label": "core",
+  "key": "It returns in FP8 training, where each tile",
+  "where": ""
+ },
+ {
+  "id": 136,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "So far: the number format decides what a step keeps of its gradients and updates: bf16 compute with fp32 master weights is safe; fp16 also works once a loss scale lifts its gradients into range.",
+  "label": "core",
+  "key": "So far: the number format decides what a",
+  "where": ""
+ },
+ {
+  "id": 137,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "Next: what all those fp32 copies cost in memory.",
+  "label": "core",
+  "key": "Next: what all those fp32 copies cost in",
+  "where": ""
+ },
+ {
+  "id": 138,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "Sources: src/measure.py underflow ( out/underflow.json : wren at birth and robin-base on wren's first batch, 64 × 256 positions, gradients compared with the same computation in fp32) and measure.py runs ( out/runs.json ).",
+  "label": "core",
+  "key": "Sources: src/measure.py underflow ( out/underflow.json : wren at",
+  "where": ""
+ },
+ {
+  "id": 139,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "GradScaler's defaults (initial scale 65,536, halving on an infinity, doubling after 2,000 good steps): PyTorch's torch.amp documentation.",
+  "label": "core",
+  "key": "GradScaler's defaults (initial scale 65,536, halving on an",
+  "where": ""
+ },
+ {
+  "id": 140,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "The arithmetic of subnormals and scaling in full: Numerical computing for ML ; Advanced, A3.",
+  "label": "core",
+  "key": "The arithmetic of subnormals and scaling in full:",
+  "where": ""
+ },
+ {
+  "id": 141,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "Almost every logit gradient is below fp16's smallest number; times 65,536, wren's all fit The sizes of the logit gradients (64 × 256 positions × 4,160 rows) on wren's first batch, computed in fp32, for wren at birth and for robin-base, as percentiles on a log scale, and the same values times 65,536. wren at birth: 1% below 6.6 × 10 −9 , half below 1.4 × 10 −8 , 99% below 2.9 × 10 −8 . robin-base: 1% below 2.0 × 10 −15 , half below 5.3 × 10 −12 , 99% below 2.1 × 10 −8 .",
+  "label": "core",
+  "key": "Almost every logit gradient is below fp16's smallest",
+  "where": ""
+ },
+ {
+  "id": 142,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "The red line is fp16's smallest positive number, 6.0 × 10 −8 ; everything left of it is 0 in fp16.",
+  "label": "core",
+  "key": "The red line is fp16's smallest positive number,",
+  "where": ""
+ },
+ {
+  "id": 143,
+  "tab": "t-read",
+  "section": "3 loss scaling: why does fp16 training need it?",
+  "text": "The targets' own gradients (median 6.1 × 10 −5 for wren) sit far to the right, off the bars. heron's GPU memory through one training step",
+  "label": "core",
+  "key": "The targets' own gradients (median 6.1 × 10",
+  "where": ""
+ },
+ {
+  "id": 144,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "4 The memory ledger, model states: what does a step hold besides the data?",
+  "label": "core",
+  "key": "4 The memory ledger, model states: what does",
+  "where": ""
+ },
+ {
+  "id": 145,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "Model states : everything a training step keeps per weight, whatever the batch: the weights, their gradients and the optimiser's state (for AdamW, m and v ).",
+  "label": "core",
+  "key": "Model states : everything a training step keeps",
+  "where": ""
+ },
+ {
+  "id": 146,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "With fp32 for all four, that is 4 + 4 + 4 + 4 = 16 bytes per weight .",
+  "label": "core",
+  "key": "With fp32 for all four, that is 4",
+  "where": ""
+ },
+ {
+  "id": 147,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "The memory ledger of a step is this list of what is held, plus the activations (the forward pass's results kept for the backward pass, section 5) and temporary buffers, each with its size.",
+  "label": "core",
+  "key": "The memory ledger of a step is this",
+  "where": ""
+ },
+ {
+  "id": 148,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "To run heron you hold one thing per weight, the weight itself, in 16 bits: 205,882,368 × 2 bytes = 0.41 GB Training holds four, in 32 bits.",
+  "label": "core",
+  "key": "To run heron you hold one thing per",
+  "where": ""
+ },
+ {
+  "id": 149,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "The stepper on the right follows heron's GPU memory through the world's step, measured by PyTorch's own counter ( torch.cuda.memory_allocated , which counts every tensor PyTorch has placed on the GPU), at batch 64 × 256 with mixed precision.",
+  "label": "core",
+  "key": "The stepper on the right follows heron's GPU",
+  "where": ""
+ },
+ {
+  "id": 150,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "Its steps: The setup. heron (205,882,368 weights, 16 layers, 1,024 wide), the world's step, batch 64 windows of 256 tokens, bf16 autocast; the bar is the memory PyTorch holds, in GB, measured at each point of the third step (the first creates Adam's state).",
+  "label": "core",
+  "key": "Its steps: The setup. heron (205,882,368 weights, 16",
+  "where": ""
+ },
+ {
+  "id": 151,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "The fp32 master weights: 0.82 GB, 4 bytes each.",
+  "label": "core",
+  "key": "The fp32 master weights: 0.82 GB, 4 bytes",
+  "where": ""
+ },
+ {
+  "id": 152,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "This is all one forward pass of inference needs, and in bf16 only half of it.",
+  "label": "core",
+  "key": "This is all one forward pass of inference needs",
+  "where": ""
+ },
+ {
+  "id": 153,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "Adam's state. m and v stay between steps, 8 bytes per weight: 1.65 GB.",
+  "label": "core",
+  "key": "Adam's state. m and v stay between steps,",
+  "where": ""
+ },
+ {
+  "id": 154,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "Weights plus state, held all the time: 2.47 GB.",
+  "label": "core",
+  "key": "Weights plus state, held all the time: 2.47",
+  "where": ""
+ },
+ {
+  "id": 155,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "After the forward pass.",
+  "label": "core",
+  "key": "After the forward pass.",
+  "where": ""
+ },
+ {
+  "id": 156,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "The activations the backward pass will need have piled up: 11.5 GB more (11.1 GB of activations and 0.4 GB of autocast's bf16 copies of the weights), the largest item.",
+  "label": "core",
+  "key": "The activations the backward pass will need have",
+  "where": ""
+ },
+ {
+  "id": 157,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "The gradients appear (4 bytes per weight, 0.82 GB) while the activations are freed layer by layer; the step's peak, 14.6 GB, comes early in the backward pass, when the first gradients exist and most activations are still held.",
+  "label": "core",
+  "key": "The gradients appear (4 bytes per weight, 0.82",
+  "where": ""
+ },
+ {
+  "id": 158,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "After the optimiser step.",
+  "label": "core",
+  "key": "After the optimiser step.",
+  "where": ""
+ },
+ {
+  "id": 159,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "Weights, gradients, m and v : 3.29 GB, which is 16 bytes × 205,882,368 = 3.29 GB, as counted.",
+  "label": "core",
+  "key": "Weights, gradients, m and v : 3.29 GB,",
+  "where": ""
+ },
+ {
+  "id": 160,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "After zero_grad. zero_grad(set_to_none=True) frees the gradients: back to the weights and state, 2.47 GB, until the next forward pass.",
+  "label": "core",
+  "key": "After zero_grad. zero_grad(set_to_none=True) frees the gradients: back to",
+  "where": ""
+ },
+ {
+  "id": 161,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "A step's memory has a part fixed by the model (16 bytes per weight, whatever the batch) and a part that grows with the batch (the activations).",
+  "label": "core",
+  "key": "A step's memory has a part fixed by",
+  "where": ""
+ },
+ {
+  "id": 162,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "For heron the fixed part is 3.3 GB, eight times the 0.41 GB needed to run it; wren's is 94 MB.",
+  "label": "core",
+  "key": "For heron the fixed part is 3.3 GB,",
+  "where": ""
+ },
+ {
+  "id": 163,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "The same rule makes the gap brutal at scale: a model that runs on one GPU in bf16 can need eight of them for its model states alone.",
+  "label": "core",
+  "key": "The same rule makes the gap brutal at",
+  "where": ""
+ },
+ {
+  "id": 164,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "Training memory is the weights times four, plus the activations you keep.",
+  "label": "core",
+  "key": "four numbers per weight, plus the activations you keep",
+  "where": ""
+ },
+ {
+  "id": 165,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "The rule of 16 bytes holds for other ways of doing mixed precision too.",
+  "label": "core",
+  "key": "The rule of 16 bytes holds for other",
+  "where": ""
+ },
+ {
+  "id": 166,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "Some frameworks keep a bf16 copy of the weights and bf16 gradients beside fp32 master weights and Adam's averages: 2 + 2 + 4 + 4 + 4, again 16 bytes (the count in the ZeRO paper).",
+  "label": "core",
+  "key": "copy of the weights and",
+  "where": ""
+ },
+ {
+  "id": 167,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "Pure bf16, section 2's lossy run, halves it to 8: measured on heron, 1.24 GB of weights and state.",
+  "label": "core",
+  "key": "Pure bf16, section 2's lossy",
+  "where": ""
+ },
+ {
+  "id": 168,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "The variants (18 and 20 bytes, 8-bit Adam) are in Advanced, A4.",
+  "label": "core",
+  "key": "The variants (18 and 20 bytes, 8-bit Adam)",
+  "where": ""
+ },
+ {
+  "id": 169,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "Tempting, but wrong: \"if the weights take X GB, training needs about 2X: weights and gradients\" Adam keeps two more numbers per weight, and in mixed precision all four are fp32, so training holds 16 bytes per weight against inference's 2: eight times, before a single activation.",
+  "label": "core",
+  "key": "Tempting, but wrong: \"if the weights take X",
+  "where": ""
+ },
+ {
+  "id": 170,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "SGD without momentum would need only weights and gradients, which is one reason optimisers with less state (Advanced, A4) exist.",
+  "label": "core",
+  "key": "SGD without momentum would need only weights and",
+  "where": ""
+ },
+ {
+  "id": 171,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "Check (optional): robin has 27,435,520 weights.",
+  "label": "core",
+  "key": "Check (optional): robin has 27,435,520 weights.",
+  "where": ""
+ },
+ {
+  "id": 172,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "How much do its model states take?",
+  "label": "core",
+  "key": "How much do its model states take?",
+  "where": ""
+ },
+ {
+  "id": 173,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "16 × 27,435,520 = 439 MB (0.44 GB).",
+  "label": "core",
+  "key": "16 × 27,435,520 = 439 MB (0.44 GB).",
+  "where": ""
+ },
+ {
+  "id": 174,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "The world's robin-base file with Adam's state, without gradients, is 0.33 GB: 12 bytes per weight.",
+  "label": "core",
+  "key": "The world's robin-base file with Adam's state, without",
+  "where": ""
+ },
+ {
+  "id": 175,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "AT SCALE Llama 3 8B, 8.0 billion weights, runs from 16 GB of bf16 weights, which fits one 24 GB GPU.",
+  "label": "core",
+  "key": "AT SCALE Llama 3 8B, 8.0 billion weights,",
+  "where": ""
+ },
+ {
+  "id": 176,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "Its model states for training take 16 × 8.0 billion = 128 GB, more than an 80 GB H100 holds, before any activation.",
+  "label": "core",
+  "key": "Its model states for training take 16 ×",
+  "where": ""
+ },
+ {
+  "id": 177,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "That is why model states are split across GPUs (lesson 5, ZeRO and FSDP).",
+  "label": "core",
+  "key": "That is why model states are split across",
+  "where": ""
+ },
+ {
+  "id": 178,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "So far: model states cost 16 bytes per weight in mixed precision, eight times what running the model needs, held whatever the batch.",
+  "label": "core",
+  "key": "So far: model states cost 16 bytes per",
+  "where": ""
+ },
+ {
+  "id": 179,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "Next: the largest item on heron's ledger, the activations.",
+  "label": "core",
+  "key": "Next: the largest item on heron's ledger, the",
+  "where": ""
+ },
+ {
+  "id": 180,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "What are they and why are they kept?",
+  "label": "core",
+  "key": "What are they and why are they kept?",
+  "where": ""
+ },
+ {
+  "id": 181,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "Sources: heron's and wren's ledgers, src/measure.py ledger ( out/ledger.json ; torch.cuda.memory_allocated and max_memory_allocated at each point of the third step; PyTorch's allocator reserves a little more than it allocates).",
+  "label": "core",
+  "key": "Sources: heron's and wren's ledgers, src/measure.py ledger (",
+  "where": ""
+ },
+ {
+  "id": 182,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "The 16 bytes: Rajbhandari et al.",
+  "label": "core",
+  "key": "The 16 bytes: Rajbhandari et al.",
+  "where": ""
+ },
+ {
+  "id": 183,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "2020 (ZeRO), section 3.1.",
+  "label": "core",
+  "key": "2020 (ZeRO), section 3.1.",
+  "where": ""
+ },
+ {
+  "id": 184,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "Llama 3 8B: Llama Team 2024.",
+  "label": "core",
+  "key": "Llama 3 8B: Llama Team 2024.",
+  "where": ""
+ },
+ {
+  "id": 185,
+  "tab": "t-read",
+  "section": "4 the memory ledger, model states: what does a step hold besides the data?",
+  "text": "The general accounting: Performance math .",
+  "label": "core",
+  "key": "The general accounting: Performance math .",
+  "where": ""
+ },
+ {
+  "id": 186,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "5 Activation memory: what does the forward pass keep, and why?",
+  "label": "core",
+  "key": "5 Activation memory: what does the forward pass",
+  "where": ""
+ },
+ {
+  "id": 187,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "Activations (in this sense): the intermediate results of the forward pass that autograd saves because the backward pass needs them to compute gradients.",
+  "label": "core",
+  "key": "Activations (in this sense): the intermediate results of",
+  "where": ""
+ },
+ {
+  "id": 188,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "Their size grows with the number of tokens in the batch ( B × T ), the model's width and its number of layers, and does not depend on the optimiser.",
+  "label": "core",
+  "key": "Their size grows with the number of tokens",
+  "where": ""
+ },
+ {
+  "id": 189,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "Take one linear layer, y = x W .",
+  "label": "core",
+  "key": "Take one linear layer, y = x W",
+  "where": ""
+ },
+ {
+  "id": 190,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "Its weight's gradient is x ⊤ times the gradient arriving at y : the backward pass needs x , the layer's input, so the forward pass must save it.",
+  "label": "core",
+  "key": "Its weight's gradient is x ⊤ times the",
+  "where": ""
+ },
+ {
+  "id": 191,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "The same holds for every operation whose derivative depends on its input: a GELU needs its input, a layer norm its input and statistics, attention its queries, keys and values.",
+  "label": "core",
+  "key": "The same holds for every operation whose derivative",
+  "where": ""
+ },
+ {
+  "id": 192,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "A forward pass without gradients ( torch.no_grad() , as when the model generates) saves none of this, which is the second half of why running a model is so much cheaper than training it.",
+  "label": "core",
+  "key": "A forward pass without gradients ( torch.no_grad() ,",
+  "where": ""
+ },
+ {
+  "id": 193,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "Measured: what one of heron's layers keeps.",
+  "label": "core",
+  "key": "Measured: what one of heron's layers keeps.",
+  "where": ""
+ },
+ {
+  "id": 194,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "PyTorch can report every tensor autograd saves for backward ( torch.autograd.graph.saved_tensors_hooks ).",
+  "label": "core",
+  "key": "PyTorch can report every tensor autograd saves for",
+  "where": ""
+ },
+ {
+  "id": 195,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "For heron at batch 64 × 256 in mixed precision, one transformer block saves 672 MB, in the kinds the figure shows.",
+  "label": "core",
+  "key": "For heron at batch 64 × 256 in",
+  "where": ""
+ },
+ {
+  "id": 196,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "Write B = 64 for the windows, T = 256 for the tokens per window and d = 1,024 for the numbers per token (heron's width): a block saves about 40 × B × T × d bytes, 40 bytes per token per unit of width.",
+  "label": "core",
+  "key": "Write B = 64 for the windows, T",
+  "where": ""
+ },
+ {
+  "id": 197,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "Sixteen blocks, plus the output layer's logits (64 × 256 positions × 4,160 rows, kept in fp32 for the loss: 273 MB), make 11.1 GB of activations.",
+  "label": "core",
+  "key": "plus the output layer's logits",
+  "where": ""
+ },
+ {
+  "id": 198,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "Where the bytes come from.",
+  "label": "core",
+  "key": "Where the bytes come from.",
+  "where": ""
+ },
+ {
+  "id": 199,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "The linear layers' inputs are the largest share (268 MB per block): each linear layer keeps its input, cast to bf16 by autocast.",
+  "label": "core",
+  "key": "The linear layers' inputs are the largest share",
+  "where": ""
+ },
+ {
+  "id": 200,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "The two layer norms keep theirs in fp32, 4 bytes a number, so the two together take 134 MB, as much as attention's queries, keys, values and output.",
+  "label": "core",
+  "key": "The two layer norms keep their inputs in fp32",
+  "where": ""
+ },
+ {
+  "id": 201,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "The GELU keeps its input, which is four times as wide as the model (134 MB).",
+  "label": "core",
+  "key": "the GELU's input, four times as wide",
+  "where": ""
+ },
+ {
+  "id": 202,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "The 16-bit copies are mixed precision's saving: with fp32 everywhere heron keeps 17.6 GB of activations at the same batch, against 11.1 GB.",
+  "label": "core",
+  "key": "The 16-bit copies are mixed precision's saving: with",
+  "where": ""
+ },
+ {
+  "id": 203,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "Activations are the part of the ledger you choose: they scale with the tokens per step, so halving the batch halves them, and heron's 11.1 GB at 64 windows would be 44.6 GB at 256.",
+  "label": "core",
+  "key": "Activations are the part of the ledger you",
+  "where": ""
+ },
+ {
+  "id": 204,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "Unlike the model states, nothing about them needs to persist between steps; they exist only between a forward pass and its backward pass. activations per block ≈ c × B × T × d bytes, c ≈ 40 here (bf16 autocast, no dropout, attention computed without storing its T × T scores) Tempting, but wrong: \"attention's T × T score matrix is the big activation\" It was, when attention was computed by materialising the scores.",
+  "label": "core",
+  "key": "Unlike the model states, nothing about them needs",
+  "where": ""
+ },
+ {
+  "id": 205,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "PyTorch's scaled_dot_product_attention , which the world's model calls, uses a fused kernel (one GPU program that does all of attention's steps, FlashAttention's method) that recomputes the scores in backward instead of saving them: heron saves only queries, keys, values, the output and one number per row.",
+  "label": "core",
+  "key": "PyTorch's scaled_dot_product_attention , which the world's model calls,",
+  "where": ""
+ },
+ {
+  "id": 206,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "With windows of 256 the scores would have been 64 × 16 heads × 256 × 256 × 2 bytes = 134 MB per layer, which the measured block does not hold.",
+  "label": "core",
+  "key": "With windows of 256 the scores would have",
+  "where": ""
+ },
+ {
+  "id": 207,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "Why does the coefficient differ from the 34 that papers quote?",
+  "label": "core",
+  "key": "Why does the coefficient differ from the 34",
+  "where": ""
+ },
+ {
+  "id": 208,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "(optional) The widely cited count, 34 × B × T × d bytes per layer plus a term for the attention scores (Korthikanti et al.",
+  "label": "core",
+  "key": "(optional) The widely cited count, 34 × B",
+  "where": ""
+ },
+ {
+  "id": 209,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "2022), assumes 16-bit activations everywhere, dropout masks (one byte per element) and a model where every saved tensor is counted once.",
+  "label": "core",
+  "key": "2022), assumes 16-bit activations everywhere, dropout masks (one",
+  "where": ""
+ },
+ {
+  "id": 210,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "The world's model has no dropout, runs its layer norms in fp32 under autocast (so their inputs are kept in 4 bytes) and keeps autocast's bf16 copies of each layer's input.",
+  "label": "core",
+  "key": "The world's model has no dropout, runs its",
+  "where": ""
+ },
+ {
+  "id": 211,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "The tensor-by-tensor count is in Advanced, A5.",
+  "label": "core",
+  "key": "The tensor-by-tensor count is in Advanced, A5.",
+  "where": ""
+ },
+ {
+  "id": 212,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "Check (optional): wren is 256 wide with 6 layers.",
+  "label": "core",
+  "key": "Check (optional): wren is 256 wide with 6",
+  "where": ""
+ },
+ {
+  "id": 213,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "Using the coefficient, how much do its blocks keep at batch 64 × 256?",
+  "label": "core",
+  "key": "Using the coefficient, how much do its blocks",
+  "where": ""
+ },
+ {
+  "id": 214,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "40 × 64 × 256 × 256 × 6 bytes ≈ 1,007 MB; measured, 1,011 MB.",
+  "label": "core",
+  "key": "40 × 64 × 256 × 256 ×",
+  "where": ""
+ },
+ {
+  "id": 215,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "Then add the logits, the same size as heron's because the vocabulary is the same: 273 MB, which on wren is a large share.",
+  "label": "core",
+  "key": "Then add the logits, the same size as",
+  "where": ""
+ },
+ {
+  "id": 216,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "AT SCALE For Llama 3 8B (32 layers, width 4,096) with windows of 8,192 tokens, the count of 34 × T × d bytes per layer gives 34 × 8,192 × 4,096 × 32 ≈ 36.5 GB of activations for a single window.",
+  "label": "core",
+  "key": "AT SCALE For Llama 3 8B (32 layers,",
+  "where": ""
+ },
+ {
+  "id": 217,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "Activations, not weights, are what limit the batch and the context length of a large run, which is the next section's lever.",
+  "label": "core",
+  "key": "Activations, not weights, are what limit the batch",
+  "where": ""
+ },
+ {
+  "id": 218,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "So far: the forward pass keeps each layer's inputs for the backward pass, about 40 bytes per token per unit of width per layer here; on heron at the world's batch that is 11.1 GB, more than its model states.",
+  "label": "core",
+  "key": "So far: the forward pass keeps each layer's",
+  "where": ""
+ },
+ {
+  "id": 219,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "Next: could we keep less, and recompute the rest?",
+  "label": "core",
+  "key": "Next: could we keep less, and recompute the",
+  "where": ""
+ },
+ {
+  "id": 220,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "Sources: src/measure.py ledger ( out/ledger.json : saved tensors counted once per storage, sorted by the module that saved them).",
+  "label": "core",
+  "key": "Sources: src/measure.py ledger ( out/ledger.json : saved tensors",
+  "where": ""
+ },
+ {
+  "id": 221,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "The 34 sbh count: Korthikanti et al.",
+  "label": "core",
+  "key": "The 34 sbh count: Korthikanti et al.",
+  "where": ""
+ },
+ {
+  "id": 222,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "FlashAttention: Dao et al.",
+  "label": "core",
+  "key": "FlashAttention: Dao et al.",
+  "where": ""
+ },
+ {
+  "id": 223,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "Llama 3 8B's shape: Llama Team 2024, table 3; the 36.5 GB is the count used on Distributed Training , section 1.",
+  "label": "core",
+  "key": "Llama 3 8B's shape: Llama Team 2024, table",
+  "where": ""
+ },
+ {
+  "id": 224,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "Activations counted per tensor in general: Performance math .",
+  "label": "core",
+  "key": "Activations counted per tensor in general: Performance math",
+  "where": ""
+ },
+ {
+  "id": 225,
+  "tab": "t-read",
+  "section": "5 activation memory: what does the forward pass keep, and why?",
+  "text": "One of heron's blocks: what it saves for the backward pass heron, batch 64 × 256, mixed precision: the bytes one transformer block saves, by the operation that saved them and their format (bf16 2 bytes, fp32 4 bytes per number), measured with saved_tensors_hooks . linear layers' inputs (bf16) 268 MB; layer norms' inputs (fp32) 134 MB; attention: q, k, v, output (bf16) 134 MB; GELU's input (4 × wide) (bf16) 134 MB; attention's row statistics (fp32) 1 MB; in all 672 MB.",
+  "label": "core",
+  "key": "One of heron's blocks: what it saves for",
+  "where": ""
+ },
+ {
+  "id": 226,
+  "tab": "t-read",
+  "section": "6 activation checkpointing: can we keep less and recompute the rest?",
+  "text": "6 Activation checkpointing: can we keep less and recompute the rest?",
+  "label": "core",
+  "key": "6 Activation checkpointing: can we keep less and",
+  "where": ""
+ },
+ {
+  "id": 227,
+  "tab": "t-read",
+  "section": "6 activation checkpointing: can we keep less and recompute the rest?",
+  "text": "Activation checkpointing (also called gradient checkpointing or activation recomputation): during the forward pass, keep only the input of each chosen segment of the model (here each transformer block) and discard everything inside it; during the backward pass, run that segment's forward again to rebuild its activations just before they are needed.",
+  "label": "core",
+  "key": "Activation checkpointing (also called gradient checkpointing or activation",
+  "where": ""
+ },
+ {
+  "id": 228,
+  "tab": "t-read",
+  "section": "6 activation checkpointing: can we keep less and recompute the rest?",
+  "text": "It trades extra computation for memory.",
+  "label": "core",
+  "key": "It trades extra computation for memory.",
+  "where": ""
+ },
+ {
+  "id": 229,
+  "tab": "t-read",
+  "section": "6 activation checkpointing: can we keep less and recompute the rest?",
+  "text": "The problem. heron's activations grow with the batch while the GPU stays at 33.7 GB.",
+  "label": "core",
+  "key": "The problem. heron's activations grow with the batch",
+  "where": ""
+ },
+ {
+  "id": 230,
+  "tab": "t-read",
+  "section": "6 activation checkpointing: can we keep less and recompute the rest?",
+  "text": "The figure plots heron's peak memory against the batch (windows of 256 tokens) for three settings.",
+  "label": "core",
+  "key": "The figure plots heron's peak memory against the",
+  "where": ""
+ },
+ {
+  "id": 231,
+  "tab": "t-read",
+  "section": "6 activation checkpointing: can we keep less and recompute the rest?",
+  "text": "In fp32, batch 64 already peaks at 20.6 GB and 128 windows do not fit; with mixed precision, 128 windows fit at 26.2 GB and 256 do not.",
+  "label": "core",
+  "key": "In fp32, batch 64 already peaks at 20.6",
+  "where": ""
+ },
+ {
+  "id": 232,
+  "tab": "t-read",
+  "section": "6 activation checkpointing: can we keep less and recompute the rest?",
+  "text": "With every block checkpointed, the forward pass saves only each block's input, one fp32 tensor of B × T × d numbers (4 bytes each, so 4 bytes per token per unit of width instead of 40), plus the output layer's logits.",
+  "label": "core",
+  "key": "With every block checkpointed, the forward pass saves",
+  "where": ""
+ },
+ {
+  "id": 233,
+  "tab": "t-read",
+  "section": "6 activation checkpointing: can we keep less and recompute the rest?",
+  "text": "In the backward pass, when the gradient reaches block 16, PyTorch reruns block 16's forward from its saved input, with saving switched on, uses those activations for block 16's backward, frees them, and moves on to block 15.",
+  "label": "core",
+  "key": "In the backward pass, when the gradient reaches",
+  "where": ""
+ },
+ {
+  "id": 234,
+  "tab": "t-read",
+  "section": "6 activation checkpointing: can we keep less and recompute the rest?",
+  "text": "Only one block's full activations exist at any moment.",
+  "label": "core",
+  "key": "Only one block's full activations exist at any",
+  "where": ""
+ },
+ {
+  "id": 235,
+  "tab": "t-read",
+  "section": "6 activation checkpointing: can we keep less and recompute the rest?",
+  "text": "Measured on heron at batch 64.",
+  "label": "core",
+  "key": "Measured on heron at batch 64.",
+  "where": ""
+ },
+ {
+  "id": 236,
+  "tab": "t-read",
+  "section": "6 activation checkpointing: can we keep less and recompute the rest?",
+  "text": "Peak memory falls from 14.6 GB to 4.7 GB, and the step takes 1.23 times as long (0.174 s against 0.142 s).",
+  "label": "core",
+  "key": "Peak memory falls from 14.6 GB to 4.7",
+  "where": ""
+ },
+ {
+  "id": 237,
+  "tab": "t-read",
+  "section": "6 activation checkpointing: can we keep less and recompute the rest?",
+  "text": "With checkpointing, even 256 windows (65,536 tokens a step) fit, at 10.4 GB.",
+  "label": "core",
+  "key": "With checkpointing, even 256 windows (65,536 tokens a",
+  "where": ""
+ },
+ {
+  "id": 238,
+  "tab": "t-read",
+  "section": "6 activation checkpointing: can we keep less and recompute the rest?",
+  "text": "Why less than a third more time?",
+  "label": "core",
+  "key": "Why less than a third more time?",
+  "where": ""
+ },
+ {
+  "id": 239,
+  "tab": "t-read",
+  "section": "6 activation checkpointing: can we keep less and recompute the rest?",
+  "text": "Lesson 1 counted a step, for a model with N weights, as about 6 N floating-point operations (FLOPs) per token: 2 N for the forward pass and 4 N for the backward.",
+  "label": "core",
+  "key": "Lesson 1 counted a step, for a model",
+  "where": ""
+ },
+ {
+  "id": 240,
+  "tab": "t-read",
+  "section": "6 activation checkpointing: can we keep less and recompute the rest?",
+  "text": "Checkpointing every block runs the blocks' forward twice, 8 N instead of 6 N , at most 33% more arithmetic; the logits' layer is not recomputed, so the measured cost can be a little lower or, with overheads, a little higher.",
+  "label": "core",
+  "key": "Checkpointing every block runs the blocks' forward twice,",
+  "where": ""
+ },
+ {
+  "id": 241,
+  "tab": "t-read",
+  "section": "6 activation checkpointing: can we keep less and recompute the rest?",
+  "text": "Checkpointing buys memory with a second forward pass. from torch.utils.checkpoint import checkpoint for blk in model.blocks: # keep each block's input, recompute its inside f = blk.forward blk.forward = lambda *a, f=f, **k: checkpoint(f, *a, use_reentrant=False, **k) Tempting, but wrong: \"checkpointing is a way to save the model during training\" The name collides with saving a training checkpoint to disk (lesson 1's robin-base files, lesson 5's resume).",
+  "label": "core",
+  "key": "Checkpointing buys memory with a second forward pass.",
+  "where": ""
+ },
+ {
+  "id": 242,
+  "tab": "t-read",
+  "section": "6 activation checkpointing: can we keep less and recompute the rest?",
+  "text": "Activation checkpointing never touches the disk; it chooses which activations to keep in GPU memory during one step.",
+  "label": "core",
+  "key": "Activation checkpointing never touches the disk; it chooses",
+  "where": ""
+ },
+ {
+  "id": 243,
+  "tab": "t-read",
+  "section": "6 activation checkpointing: can we keep less and recompute the rest?",
+  "text": "Check (optional): when should you not turn it on?",
+  "label": "core",
+  "key": "Check (optional): when should you not turn it",
+  "where": ""
+ },
+ {
+  "id": 244,
+  "tab": "t-read",
+  "section": "6 activation checkpointing: can we keep less and recompute the rest?",
+  "text": "When the batch you want already fits: you would pay the extra time for memory you do not need.",
+  "label": "core",
+  "key": "When the batch you want already fits: you",
+  "where": ""
+ },
+ {
+  "id": 245,
+  "tab": "t-read",
+  "section": "6 activation checkpointing: can we keep less and recompute the rest?",
+  "text": "Use it when it lets a larger model, a longer window or a larger micro-batch fit; a larger micro-batch can win back part of the lost time, since small batches use the GPU less efficiently (section 7).",
+  "label": "core",
+  "key": "Use it when it lets a larger model,",
+  "where": ""
+ },
+ {
+  "id": 246,
+  "tab": "t-read",
+  "section": "6 activation checkpointing: can we keep less and recompute the rest?",
+  "text": "AT SCALE Large runs checkpoint selectively: Korthikanti et al. recompute only attention's operations that hold much memory and do little arithmetic, and together with sequence parallelism (lesson 6) cut activation memory about 5 times while removing over 90% of full recomputation's extra time, on GPT-style models up to 1 trillion weights.",
+  "label": "core",
+  "key": "AT SCALE Large runs checkpoint selectively: Korthikanti et",
+  "where": ""
+ },
+ {
+  "id": 247,
+  "tab": "t-read",
+  "section": "6 activation checkpointing: can we keep less and recompute the rest?",
+  "text": "PyTorch's compiler can also choose what to recompute against a memory budget (Advanced, A6).",
+  "label": "core",
+  "key": "PyTorch's compiler can also choose what to recompute",
+  "where": ""
+ },
+ {
+  "id": 248,
+  "tab": "t-read",
+  "section": "6 activation checkpointing: can we keep less and recompute the rest?",
+  "text": "So far: the ledger is model states (16 bytes per weight) plus activations (40 bytes per token per unit of width per layer here); checkpointing shrinks the second to one tensor per block for about a third more compute.",
+  "label": "core",
+  "key": "So far: the ledger is model states (16",
+  "where": ""
+ },
+ {
+  "id": 249,
+  "tab": "t-read",
+  "section": "6 activation checkpointing: can we keep less and recompute the rest?",
+  "text": "Next: with all this, how much of the GPU's arithmetic does a step actually use?",
+  "label": "core",
+  "key": "Next: with all this, how much of the",
+  "where": ""
+ },
+ {
+  "id": 250,
+  "tab": "t-read",
+  "section": "6 activation checkpointing: can we keep less and recompute the rest?",
+  "text": "Sources: src/measure.py batch ( out/batch.json ; peaks from max_memory_allocated , times rough, median of 12 steps).",
+  "label": "core",
+  "key": "Sources: src/measure.py batch ( out/batch.json ; peaks from",
+  "where": ""
+ },
+ {
+  "id": 251,
+  "tab": "t-read",
+  "section": "6 activation checkpointing: can we keep less and recompute the rest?",
+  "text": "Checkpointing: Chen et al.",
+  "label": "core",
+  "key": "Checkpointing: Chen et al.",
+  "where": ""
+ },
+ {
+  "id": 252,
+  "tab": "t-read",
+  "section": "6 activation checkpointing: can we keep less and recompute the rest?",
+  "text": "2016, Training deep nets with sublinear memory cost; selective recomputation: Korthikanti et al.",
+  "label": "core",
+  "key": "2016, Training deep nets with sublinear memory cost;",
+  "where": ""
+ },
+ {
+  "id": 253,
+  "tab": "t-read",
+  "section": "6 activation checkpointing: can we keep less and recompute the rest?",
+  "text": "2022, sections 5 and 6.",
+  "label": "core",
+  "key": "2022, sections 5 and 6.",
+  "where": ""
+ },
+ {
+  "id": 254,
+  "tab": "t-read",
+  "section": "6 activation checkpointing: can we keep less and recompute the rest?",
+  "text": "How torch.utils.checkpoint works inside: Tensors, the dispatcher and autograd ; with model parallelism: Distributed Training . heron's peak memory grows with the batch; checkpointing flattens it heron (206M weights), one training step at each batch (windows of 256 tokens), peak memory in GB measured by PyTorch, against the GPU's 33.7 GB (dashed).",
+  "label": "core",
+  "key": "How torch.utils.checkpoint works inside: Tensors, the dispatcher and",
+  "where": ""
+ },
+ {
+  "id": 255,
+  "tab": "t-read",
+  "section": "6 activation checkpointing: can we keep less and recompute the rest?",
+  "text": "Three settings: fp32; mixed precision (bf16 autocast, the world's); mixed precision with every block checkpointed.",
+  "label": "core",
+  "key": "Three settings: fp32; mixed precision (bf16 autocast, the",
+  "where": ""
+ },
+ {
+  "id": 256,
+  "tab": "t-read",
+  "section": "6 activation checkpointing: can we keep less and recompute the rest?",
+  "text": "A line stops where the batch no longer fit.",
+  "label": "core",
+  "key": "A line stops where the batch no longer",
+  "where": ""
+ },
+ {
+  "id": 257,
+  "tab": "t-read",
+  "section": "6 activation checkpointing: can we keep less and recompute the rest?",
+  "text": "Values: fp32: 8 → 4.7, 16 → 7.0, 32 → 11.5, 64 → 20.6, 128 → does not fit; mixed: 8 → 4.3, 16 → 5.8, 32 → 8.7, 64 → 14.6, 128 → 26.2, 256 → does not fit; mixed + checkpointing: 8 → 3.4, 16 → 3.5, 32 → 3.8, 64 → 4.7, 128 → 6.6, 256 → 10.4 (GB).",
+  "label": "core",
+  "key": "Values: fp32: 8 → 4.7, 16 → 7.0,",
+  "where": ""
+ },
+ {
+  "id": 258,
+  "tab": "t-read",
+  "section": "7 model flops utilisation (mfu): how much of the gpu does a step use?",
+  "text": "7 Model FLOPs utilisation (MFU): how much of the GPU does a step use?",
+  "label": "core",
+  "key": "7 Model FLOPs utilisation (MFU): how much of",
+  "where": ""
+ },
+ {
+  "id": 259,
+  "tab": "t-read",
+  "section": "7 model flops utilisation (mfu): how much of the gpu does a step use?",
+  "text": "Model FLOPs utilisation (MFU) : the floating-point operations a training step must do (counted from the model, not including recomputation), divided by the step's time, as a fraction of the GPU's peak rate for the format used.",
+  "label": "core",
+  "key": "Model FLOPs utilisation (MFU) : the floating-point operations",
+  "where": ""
+ },
+ {
+  "id": 260,
+  "tab": "t-read",
+  "section": "7 model flops utilisation (mfu): how much of the gpu does a step use?",
+  "text": "100% would mean every tensor core busy every moment.",
+  "label": "core",
+  "key": "100% would mean",
+  "where": ""
+ },
+ {
+  "id": 261,
+  "tab": "t-read",
+  "section": "7 model flops utilisation (mfu): how much of the gpu does a step use?",
+  "text": "PyTorch's FLOP counter ( torch.utils.flop_counter.FlopCounterMode , used in lesson 1) gives, for one step at batch 64 × 256: wren 6.59 × 10 11 , robin 2.92 × 10 12 , heron 2.12 × 10 13 FLOPs (lesson 1's 6 N per token plus attention's own products).",
+  "label": "core",
+  "key": "PyTorch's FLOP counter ( torch.utils.flop_counter.FlopCounterMode , used in",
+  "where": ""
+ },
+ {
+  "id": 262,
+  "tab": "t-read",
+  "section": "7 model flops utilisation (mfu): how much of the gpu does a step use?",
+  "text": "The RTX 5090's published peak for bf16 with fp32 accumulation, the setting training uses, is 209.5 × 10 12 FLOPs a second (209.5 TFLOPS).",
+  "label": "core",
+  "key": "with fp32 accumulation,",
+  "where": ""
+ },
+ {
+  "id": 263,
+  "tab": "t-read",
+  "section": "7 model flops utilisation (mfu): how much of the gpu does a step use?",
+  "text": "With the world's step (bf16 autocast, fused AdamW): wren runs 1.87 million tokens a second, MFU 36%; robin 681,000, MFU 58%; heron 116,000, MFU 71%.",
+  "label": "core",
+  "key": "With the world's step (bf16 autocast, fused AdamW):",
+  "where": ""
+ },
+ {
+  "id": 264,
+  "tab": "t-read",
+  "section": "7 model flops utilisation (mfu): how much of the gpu does a step use?",
+  "text": "A single large bf16 matrix multiplication (8,192 × 8,192) reaches 236 TFLOPS, more than the published peak (our reading, not tested: the published figure assumes NVIDIA's stated boost clock, and the card runs above it while it is cool).",
+  "label": "core",
+  "key": "The published 209.5 TFLOPS assumes a boost clock",
+  "where": ""
+ },
+ {
+  "id": 265,
+  "tab": "t-read",
+  "section": "7 model flops utilisation (mfu): how much of the gpu does a step use?",
+  "text": "So MFU against the published peak flatters a little; against the measured ceiling, heron's MFU is 63% and wren's 32%.",
+  "label": "core",
+  "key": "heron's MFU is",
+  "where": ""
+ },
+ {
+  "id": 266,
+  "tab": "t-read",
+  "section": "7 model flops utilisation (mfu): how much of the gpu does a step use?",
+  "text": "We quote the published peak, as papers do, so the numbers compare.",
+  "label": "core",
+  "key": "We divide by the published peaks, as papers do",
+  "where": ""
+ },
+ {
+  "id": 267,
+  "tab": "t-read",
+  "section": "7 model flops utilisation (mfu): how much of the gpu does a step use?",
+  "text": "In fp32 (TF32 off) the same GPU multiplies at 68 TFLOPS, which is why section 2's fp32 runs were slower.",
+  "label": "core",
+  "key": "why section 2's fp32 runs",
+  "where": ""
+ },
+ {
+  "id": 268,
+  "tab": "t-read",
+  "section": "7 model flops utilisation (mfu): how much of the gpu does a step use?",
+  "text": "Why small models waste the GPU.",
+  "label": "core",
+  "key": "Why small models waste the GPU.",
+  "where": ""
+ },
+ {
+  "id": 269,
+  "tab": "t-read",
+  "section": "7 model flops utilisation (mfu): how much of the gpu does a step use?",
+  "text": "MFU rises with size because a step is not only matrix multiplications.",
+  "label": "core",
+  "key": "MFU rises with size because a step is",
+  "where": ""
+ },
+ {
+  "id": 270,
+  "tab": "t-read",
+  "section": "7 model flops utilisation (mfu): how much of the gpu does a step use?",
+  "text": "Layer norms, GELUs, softmax, adding the residual, the optimiser and the launch of each of hundreds of GPU kernels (the small programs the GPU runs, one per operation) take time that does little arithmetic: they are limited by memory traffic and overhead.",
+  "label": "core",
+  "key": "Layer norms, GELUs, softmax, adding the residual, the",
+  "where": ""
+ },
+ {
+  "id": 271,
+  "tab": "t-read",
+  "section": "7 model flops utilisation (mfu): how much of the gpu does a step use?",
+  "text": "On wren the matrices are small (256 wide), so these dominate; on heron they are four times wider and the matrix multiplications, which grow faster, take a larger share.",
+  "label": "core",
+  "key": "On wren the matrices are small (256 wide),",
+  "where": ""
+ },
+ {
+  "id": 272,
+  "tab": "t-read",
+  "section": "7 model flops utilisation (mfu): how much of the gpu does a step use?",
+  "text": "Two levers, each in a clause. torch.compile turns the model into fused GPU kernels (several element-wise operations done in one pass over memory): on heron it cut the step from 142 to 128 ms (1.11 times faster) and the peak memory from 14.56 to 13.08 GB, on wren from 8.8 to 6.3 ms (1.38 times) and 1.94 to 1.43 GB, after a first step of 8.8 s spent compiling.",
+  "label": "core",
+  "key": "Two levers, each in a clause. torch.compile turns",
+  "where": ""
+ },
+ {
+  "id": 273,
+  "tab": "t-read",
+  "section": "7 model flops utilisation (mfu): how much of the gpu does a step use?",
+  "text": "A fused optimiser ( AdamW(..., fused=True) , the world's choice) updates every weight in one kernel instead of a few per weight tensor: on heron the optimiser step takes 4.14 ms fused, 11.01 ms with PyTorch's default ( foreach , a few kernels covering all tensors) and 6.68 ms one tensor at a time; on wren, 0.18, 0.38 and 1.32 ms.",
+  "label": "core",
+  "key": "A fused optimiser ( AdamW(..., fused=True) , the",
+  "where": ""
+ },
+ {
+  "id": 274,
+  "tab": "t-read",
+  "section": "7 model flops utilisation (mfu): how much of the gpu does a step use?",
+  "text": "That foreach was the slowest on heron surprised us and was not investigated; either way the optimiser is a few percent of heron's step.",
+  "label": "core",
+  "key": "One plausible reading is memory traffic",
+  "where": ""
+ },
+ {
+  "id": 275,
+  "tab": "t-read",
+  "section": "7 model flops utilisation (mfu): how much of the gpu does a step use?",
+  "text": "MFU is the share of the GPU's arithmetic the step turns into training.",
+  "label": "core",
+  "key": "MFU is the share of the GPU's arithmetic",
+  "where": ""
+ },
+ {
+  "id": 276,
+  "tab": "t-read",
+  "section": "7 model flops utilisation (mfu): how much of the gpu does a step use?",
+  "text": "MFU = (FLOPs per step ÷ seconds per step) ÷ peak FLOP/s heron: 2.12 × 10 13 ÷ 0.1419 s ÷ 209.5 × 10 12 = 71% Tempting, but wrong: \"checkpointing lowers MFU, so it is waste\" MFU counts only the model's FLOPs, so recomputed work lowers it by design; a related measure, hardware FLOPs utilisation (HFU), counts the recomputation too.",
+  "label": "core",
+  "key": "MFU = (FLOPs per step ÷ seconds per",
+  "where": ""
+ },
+ {
+  "id": 277,
+  "tab": "t-read",
+  "section": "7 model flops utilisation (mfu): how much of the gpu does a step use?",
+  "text": "Checkpointing is worth its cost when the memory it frees buys something: a larger batch, a longer window or a larger model.",
+  "label": "core",
+  "key": "Checkpointing is worth its cost when the memory",
+  "where": ""
+ },
+ {
+  "id": 278,
+  "tab": "t-read",
+  "section": "7 model flops utilisation (mfu): how much of the gpu does a step use?",
+  "text": "Check (optional): robin-base's pretraining took 720 s for 485,801,984 tokens.",
+  "label": "core",
+  "key": "Check (optional): robin-base's pretraining took 720 s for",
+  "where": ""
+ },
+ {
+  "id": 279,
+  "tab": "t-read",
+  "section": "7 model flops utilisation (mfu): how much of the gpu does a step use?",
+  "text": "Roughly what MFU is that, with lesson 1's 6 N per token?",
+  "label": "core",
+  "key": "Roughly what MFU is that, with lesson 1's",
+  "where": ""
+ },
+ {
+  "id": 280,
+  "tab": "t-read",
+  "section": "7 model flops utilisation (mfu): how much of the gpu does a step use?",
+  "text": "6 × 27,435,520 × 485,801,984 ≈ 8.0 × 10 16 FLOPs in 720 s is 1.1 × 10 14 FLOP/s, about 53% of 209.5 × 10 12 by 6 N alone; the counter's attention products add a little more.",
+  "label": "core",
+  "key": "6 × 27,435,520 × 485,801,984 ≈ 8.0 ×",
+  "where": ""
+ },
+ {
+  "id": 281,
+  "tab": "t-read",
+  "section": "7 model flops utilisation (mfu): how much of the gpu does a step use?",
+  "text": "That run also included evaluation and logging time, so it is a rough figure.",
+  "label": "core",
+  "key": "evaluation and logging",
+  "where": ""
+ },
+ {
+  "id": 282,
+  "tab": "t-read",
+  "section": "7 model flops utilisation (mfu): how much of the gpu does a step use?",
+  "text": "AT SCALE Llama 3 405B trained at 38% to 43% MFU in bf16 on up to 16,384 H100s (380 to 430 TFLOPS per GPU against the H100's 989), and PaLM 540B reported 46.2%.",
+  "label": "core",
+  "key": "AT SCALE Llama 3 405B trained at 38%",
+  "where": ""
+ },
+ {
+  "id": 283,
+  "tab": "t-read",
+  "section": "7 model flops utilisation (mfu): how much of the gpu does a step use?",
+  "text": "At that scale the losses are communication between GPUs and waiting (lessons 5 and 6), on top of what wren shows.",
+  "label": "core",
+  "key": "At that scale the losses are communication between",
+  "where": ""
+ },
+ {
+  "id": 284,
+  "tab": "t-read",
+  "section": "7 model flops utilisation (mfu): how much of the gpu does a step use?",
+  "text": "So far: a step's work is fixed by the model; MFU says how much of the GPU's arithmetic it uses, from 36% on wren to 71% on heron here; compilation and fused kernels close part of the gap on small operations.",
+  "label": "core",
+  "key": "So far: a step's work is fixed by",
+  "where": ""
+ },
+ {
+  "id": 285,
+  "tab": "t-read",
+  "section": "7 model flops utilisation (mfu): how much of the gpu does a step use?",
+  "text": "Sources: src/measure.py speed ( out/speed.json ; medians of 30 steps after 5 warm-up steps; times rough, shared machine).",
+  "label": "core",
+  "key": "Sources: src/measure.py speed ( out/speed.json ; medians of",
+  "where": ""
+ },
+ {
+  "id": 286,
+  "tab": "t-read",
+  "section": "7 model flops utilisation (mfu): how much of the gpu does a step use?",
+  "text": "RTX 5090 peak: NVIDIA RTX Blackwell GPU architecture whitepaper, as tabled on GPU architecture .",
+  "label": "core",
+  "key": "RTX 5090 peak: NVIDIA RTX Blackwell GPU architecture",
+  "where": ""
+ },
+ {
+  "id": 287,
+  "tab": "t-read",
+  "section": "7 model flops utilisation (mfu): how much of the gpu does a step use?",
+  "text": "MFU and HFU: Chowdhery et al.",
+  "label": "core",
+  "key": "MFU and HFU: Chowdhery et al.",
+  "where": ""
+ },
+ {
+  "id": 288,
+  "tab": "t-read",
+  "section": "7 model flops utilisation (mfu): how much of the gpu does a step use?",
+  "text": "2022 (PaLM), appendix B.",
+  "label": "core",
+  "key": "2022 (PaLM), appendix B.",
+  "where": ""
+ },
+ {
+  "id": 289,
+  "tab": "t-read",
+  "section": "7 model flops utilisation (mfu): how much of the gpu does a step use?",
+  "text": "Llama 3: Llama Team 2024, table 4. robin-base's run: the world's numbers.json .",
+  "label": "core",
+  "key": "Llama 3: Llama Team 2024, table 4. robin-base's",
+  "where": ""
+ },
+ {
+  "id": 290,
+  "tab": "t-read",
+  "section": "7 model flops utilisation (mfu): how much of the gpu does a step use?",
+  "text": "MFU and costing in general: Performance math ; the compiler: torch.compile from the user's side .",
+  "label": "core",
+  "key": "MFU and costing in general: Performance math ;",
+  "where": ""
+ },
+ {
+  "id": 291,
+  "tab": "t-read",
+  "section": "7 model flops utilisation (mfu): how much of the gpu does a step use?",
+  "text": "Bigger models use more of the GPU Tokens a second and MFU for one training step at batch 64 × 256 on one RTX 5090, for wren (5.85M weights), robin (27.4M) and heron (206M), in four settings: fp32 (TF32 off), fp32 with TF32, bf16 autocast (the world's), bf16 with torch.compile.",
+  "label": "core",
+  "key": "Bigger models use more of the GPU Tokens",
+  "where": ""
+ },
+ {
+  "id": 292,
+  "tab": "t-read",
+  "section": "7 model flops utilisation (mfu): how much of the gpu does a step use?",
+  "text": "MFU against the format's peak (bf16: 209.5 TFLOPS; fp32 and TF32: 104.8).",
+  "label": "core",
+  "key": "MFU against the",
+  "where": ""
+ },
+ {
+  "id": 293,
+  "tab": "t-read",
+  "section": "7 model flops utilisation (mfu): how much of the gpu does a step use?",
+  "text": "Values: wren: fp32 872k tokens/s, MFU 33%; TF32 1,088k tokens/s, MFU 42%; bf16 1,865k tokens/s, MFU 36%; bf16 + compile 2,583k tokens/s, MFU 50%. robin: fp32 263k tokens/s, MFU 45%; TF32 361k tokens/s, MFU 61%; bf16 681k tokens/s, MFU 58%; bf16 + compile 806k tokens/s, MFU 69%. heron: fp32 41k tokens/s, MFU 51%; TF32 59k tokens/s, MFU 73%; bf16 116k tokens/s, MFU 71%; bf16 + compile 128k tokens/s, MFU 79%.",
+  "label": "core",
+  "key": "Values: wren: fp32 872k tokens/s, MFU 33%; TF32",
+  "where": ""
+ },
+ {
+  "id": 294,
+  "tab": "t-read",
+  "section": "summary for later",
+  "text": "Summary for later You can now say what fp32, bf16 and fp16 keep and lose (range against precision); explain why mixed precision computes in bf16 but keeps fp32 master weights, and what pure bf16 loses; say why fp16 needs a loss scale and what GradScaler does; write a step's memory ledger (16 bytes per weight of model states, plus activations that grow with the batch, plus temporary buffers) and measure it with torch.cuda.memory_allocated ; decide when activation checkpointing is worth about a third more compute; and compute a step's MFU.",
+  "label": "core",
+  "key": "Summary for later You can now say what",
+  "where": ""
+ },
+ {
+  "id": 295,
+  "tab": "t-read",
+  "section": "summary for later",
+  "text": "The lesson in one sentence.",
+  "label": "core",
+  "key": "The lesson in one sentence.",
+  "where": ""
+ },
+ {
+  "id": 296,
+  "tab": "t-read",
+  "section": "summary for later",
+  "text": "A training step holds four fp32 numbers per weight (weight, gradient and Adam's two averages, 16 bytes) plus the forward pass's saved activations, which grow with the batch and are usually the largest item; it multiplies in bf16 to save memory and time but keeps and adds up the weights in fp32 so small updates are not rounded away, needs a loss scale only in fp16, and can trade a second forward pass for most of its activation memory.",
+  "label": "core",
+  "key": "A training step holds four fp32 numbers per",
+  "where": ""
+ },
+ {
+  "id": 297,
+  "tab": "t-read",
+  "section": "summary for later",
+  "text": "Training memory is the weights times four, plus the activations you keep.",
+  "label": "core",
+  "key": "four numbers per weight, plus the activations you keep",
+  "where": ""
+ },
+ {
+  "id": 298,
+  "tab": "t-read",
+  "section": "summary for later",
+  "text": "Model states (mixed precision, AdamW): 16 bytes × N (inference: 2 bytes × N ) Activations: about c × B × T × d bytes per layer ( c ≈ 40 on the world's model in bf16 autocast), plus the logits Checkpointing every block: one B × T × d input per block kept; about 8 N instead of 6 N FLOPs per token MFU = model FLOPs per step ÷ step time ÷ peak FLOP/s Setting What it changes Memory Time Risk Measured here fp32 nothing: the reference 16 B per weight; activations at 4 B per number slowest none wren held-out 1.845 Mixed precision (bf16) matmuls in bf16; fp32 master weights same model states; smaller activations 2.8× faster on heron none seen wren held-out 1.845 Pure bf16 weights and Adam's state in bf16 8 B per weight like mixed small updates rounded away wren held-out 1.873 fp16 + loss scaling matmuls in fp16; loss × S like mixed like mixed underflow without the scale; steps skipped on overflow (none here) wren held-out 1.846 (unscaled 3.555) Activation checkpointing keep block inputs only; recompute heron at 64: 14.6 to 4.7 GB 1.23× the step time none 256 windows fit in 10.4 GB (without: at most 128) torch.compile, fused AdamW fewer, fused kernels heron peak 14.56 to 13.08 GB 1.11× on heron, 1.38× on wren compile time; recompiles MFU heron 71% to 79% This lesson's 7 core ideas Floating-point formats : a sign, an exponent (range) and a mantissa (precision); bf16 has fp32's range and about 2 to 3 digits, fp16 more digits but a range from about 6 × 10 −8 to 65,504.",
+  "label": "core",
+  "key": "Model states (mixed precision, AdamW): 16 bytes ×",
+  "where": ""
+ },
+ {
+  "id": 299,
+  "tab": "t-read",
+  "section": "summary for later",
+  "text": "Mixed precision and master weights : matrix multiplications in bf16, weights, gradients and optimiser state kept and updated in fp32.",
+  "label": "core",
+  "key": "Mixed precision and master weights : matrix multiplications",
+  "where": ""
+ },
+ {
+  "id": 300,
+  "tab": "t-read",
+  "section": "summary for later",
+  "text": "Loss scaling : multiply the loss by S before backward so fp16 gradients do not underflow, divide by S before the step; skip steps that overflow.",
+  "label": "core",
+  "key": "Loss scaling : multiply the loss by S",
+  "where": ""
+ },
+ {
+  "id": 301,
+  "tab": "t-read",
+  "section": "summary for later",
+  "text": "The memory ledger: model states : weights, gradients, m , v : 16 bytes per weight, whatever the batch.",
+  "label": "core",
+  "key": "The memory ledger: model states : weights, gradients,",
+  "where": ""
+ },
+ {
+  "id": 302,
+  "tab": "t-read",
+  "section": "summary for later",
+  "text": "Activation memory : what the forward pass saves for backward, about c × B × T × d bytes per layer, growing with the batch.",
+  "label": "core",
+  "key": "Activation memory : what the forward pass saves",
+  "where": ""
+ },
+ {
+  "id": 303,
+  "tab": "t-read",
+  "section": "summary for later",
+  "text": "Activation checkpointing : keep each block's input, recompute its inside in backward; memory for about a third more compute.",
+  "label": "core",
+  "key": "Activation checkpointing : keep each block's input, recompute",
+  "where": ""
+ },
+ {
+  "id": 304,
+  "tab": "t-read",
+  "section": "summary for later",
+  "text": "MFU : the model's FLOPs per second as a share of the GPU's peak.",
+  "label": "core",
+  "key": "MFU : the model's FLOPs per second as",
+  "where": ""
+ },
+ {
+  "id": 305,
+  "tab": "t-read",
+  "section": "summary for later",
+  "text": "New terms Exponent, mantissa, range, precision the bits that set a number's scale and its significant digits; how large and small, and how finely spaced, its numbers are. fp32, bf16, fp16, TF32 32-bit floats; 16-bit with fp32's range; 16-bit with more digits and little range; the tensor cores' fp32 mode with 10 mantissa bits.",
+  "label": "core",
+  "key": "New terms Exponent, mantissa, range, precision the bits",
+  "where": ""
+ },
+ {
+  "id": 306,
+  "tab": "t-read",
+  "section": "summary for later",
+  "text": "Overflow, underflow a number too large for the format becomes infinity; too small, 0.",
+  "label": "core",
+  "key": "Overflow, underflow a number too large for the",
+  "where": ""
+ },
+ {
+  "id": 307,
+  "tab": "t-read",
+  "section": "summary for later",
+  "text": "Autocast, master weights PyTorch's per-operation choice of format; the fp32 weights the optimiser updates.",
+  "label": "core",
+  "key": "Autocast, master weights PyTorch's per-operation choice of format;",
+  "where": ""
+ },
+ {
+  "id": 308,
+  "tab": "t-read",
+  "section": "summary for later",
+  "text": "Loss scale S , GradScaler the factor the loss is multiplied by for fp16; PyTorch's tool that adjusts it and skips overflowing steps.",
+  "label": "core",
+  "key": "Loss scale S , GradScaler the factor the",
+  "where": ""
+ },
+ {
+  "id": 309,
+  "tab": "t-read",
+  "section": "summary for later",
+  "text": "Model states, memory ledger weights, gradients and optimiser state; the list of everything a step holds, with sizes.",
+  "label": "core",
+  "key": "Model states, memory ledger weights, gradients and optimiser",
+  "where": ""
+ },
+ {
+  "id": 310,
+  "tab": "t-read",
+  "section": "summary for later",
+  "text": "Activations, saved tensors the forward pass's results kept for the backward pass.",
+  "label": "core",
+  "key": "Activations, saved tensors the forward pass's results kept",
+  "where": ""
+ },
+ {
+  "id": 311,
+  "tab": "t-read",
+  "section": "summary for later",
+  "text": "B , T , d , N windows per batch; tokens per window; numbers per token (the model's width); weights.",
+  "label": "core",
+  "key": "B , T , d , N windows",
+  "where": ""
+ },
+ {
+  "id": 312,
+  "tab": "t-read",
+  "section": "summary for later",
+  "text": "Activation checkpointing keeping only segment inputs and recomputing the rest in backward.",
+  "label": "core",
+  "key": "Activation checkpointing keeping only segment inputs and recomputing",
+  "where": ""
+ },
+ {
+  "id": 313,
+  "tab": "t-read",
+  "section": "summary for later",
+  "text": "Kernel, fusion, torch.compile one program the GPU runs; doing several operations in one kernel; PyTorch's compiler that fuses them.",
+  "label": "core",
+  "key": "Kernel, fusion, torch.compile one program the GPU runs;",
+  "where": ""
+ },
+ {
+  "id": 314,
+  "tab": "t-read",
+  "section": "summary for later",
+  "text": "Peak FLOP/s, MFU, HFU the GPU's rated arithmetic rate; the model's FLOPs per second as a share of it; the same counting recomputation.",
+  "label": "core",
+  "key": "Peak FLOP/s, MFU, HFU the GPU's rated arithmetic",
+  "where": ""
+ },
+ {
+  "id": 315,
+  "tab": "t-read",
+  "section": "summary for later",
+  "text": "Where this lesson sits.",
+  "label": "core",
+  "key": "Where this lesson sits.",
+  "where": ""
+ },
+ {
+  "id": 316,
+  "tab": "t-read",
+  "section": "summary for later",
+  "text": "Every training stage of the pipeline on the right runs lesson 1's step, so every one pays this lesson's ledger: pretraining at the largest scale, and the later stages too (lesson 9 makes fine-tuning's ledger smaller by training only a few weights; lesson 13 stores the finished model in 8 or 4 bits).",
+  "label": "core",
+  "key": "Every training stage of the pipeline on the",
+  "where": ""
+ },
+ {
+  "id": 317,
+  "tab": "t-read",
+  "section": "summary for later",
+  "text": "Still broken: heron's model states are 3.3 GB and fit one GPU; a 7B model's are about 112 GB, and no single GPU holds them, however much checkpointing frees.",
+  "label": "core",
+  "key": "Still broken: heron's model states are 3.3 GB",
+  "where": ""
+ },
+ {
+  "id": 318,
+  "tab": "t-read",
+  "section": "summary for later",
+  "text": "Two questions follow: how big a model is worth training for a given compute budget (lesson 4, Scaling laws and compute-optimal training, being built), and how to split the ledger across several GPUs (lesson 5, Data parallelism and sharding).",
+  "label": "core",
+  "key": "Two questions follow: how big a model is",
+  "where": ""
+ },
+ {
+  "id": 319,
+  "tab": "t-read",
+  "section": "summary for later",
+  "text": "The course on one picture The pipeline of lesson 0: pretraining, SFT, preference tuning and RL, then the techniques that make a model cheaper.",
+  "label": "core",
+  "key": "The course on one picture The pipeline of",
+  "where": ""
+ },
+ {
+  "id": 320,
+  "tab": "t-read",
+  "section": "summary for later",
+  "text": "Pretraining is lit: it is where this lesson's costs are largest.",
+  "label": "core",
+  "key": "Pretraining is lit: it is where this lesson's",
+  "where": ""
+ },
+ {
+  "id": 321,
+  "tab": "t-adv",
+  "section": "",
+  "text": "Detail the lesson does not need, for when you want it.",
+  "label": "fat",
+  "key": "Detail the lesson does not need, for when",
+  "where": ""
+ },
+ {
+  "id": 322,
+  "tab": "t-adv",
+  "section": "",
+  "text": "Each section opens by naming the Reading section it extends.",
+  "label": "fat",
+  "key": "Each section opens by naming the Reading section",
+  "where": ""
+ },
+ {
+  "id": 323,
+  "tab": "t-adv",
+  "section": "",
+  "text": "Every number is from src/measure.py ( src/out/ ) unless a source is named.",
+  "label": "depth",
+  "key": "Every number is from src/measure.py ( src/out/ )",
+  "where": ""
+ },
+ {
+  "id": 324,
+  "tab": "t-adv",
+  "section": "",
+  "text": "A1 Formats in full A2 Autocast A3 Loss scaling in full A4 Byte conventions A5 The activation formula A6 Checkpointing variants A7 Speed details A8 FP8 training",
+  "label": "depth",
+  "key": "A1 Formats in full A2 Autocast A3 Loss",
+  "where": ""
+ },
+ {
+  "id": 325,
+  "tab": "t-adv",
+  "section": "a1 formats in full",
+  "text": "A1 Formats in full Extends section 1 (floating-point formats).",
+  "label": "depth",
+  "key": "A1 Formats in full Extends section 1 (floating-point",
+  "where": ""
+ },
+ {
+  "id": 326,
+  "tab": "t-adv",
+  "section": "a1 formats in full",
+  "text": "A normal float is (−1) sign × 1.mantissa × 2 exponent − bias , the leading 1 implied.",
+  "label": "depth",
+  "key": "A normal float is (−1) sign × 1.mantissa",
+  "where": ""
+ },
+ {
+  "id": 327,
+  "tab": "t-adv",
+  "section": "a1 formats in full",
+  "text": "With e exponent bits the bias is 2 e−1 − 1 (127 for fp32 and bf16, 15 for fp16); the all-zeros and all-ones exponents are reserved for zero, subnormals, infinity and not-a-number values.",
+  "label": "depth",
+  "key": "With e exponent bits the bias is 2",
+  "where": ""
+ },
+ {
+  "id": 328,
+  "tab": "t-adv",
+  "section": "a1 formats in full",
+  "text": "Subnormals drop the implied 1 to reach below the smallest normal number with fewer significant bits: fp16's normal numbers stop at 2 −14 ≈ 6.1 × 10 −5 , its subnormals at 2 −24 ≈ 6.0 × 10 −8 .",
+  "label": "depth",
+  "key": "Subnormals drop the implied 1 to reach below",
+  "where": ""
+ },
+ {
+  "id": 329,
+  "tab": "t-adv",
+  "section": "a1 formats in full",
+  "text": "Format Sign / exponent / mantissa bits Largest Smallest normal Smallest subnormal Gap above 1 (machine epsilon) fp32 1 / 8 / 23 3.40 × 10 38 1.18 × 10 −38 1.40 × 10 −45 1.19 × 10 −7 TF32 (inside tensor cores) 1 / 8 / 10 as fp32 as fp32 as fp32 9.8 × 10 −4 bf16 1 / 8 / 7 3.39 × 10 38 1.18 × 10 −38 9.18 × 10 −41 7.8 × 10 −3 fp16 1 / 5 / 10 65,504 6.10 × 10 −5 5.96 × 10 −8 9.8 × 10 −4 Rounding.",
+  "label": "depth",
+  "key": "Format Sign / exponent / mantissa bits Largest",
+  "where": ""
+ },
+ {
+  "id": 330,
+  "tab": "t-adv",
+  "section": "a1 formats in full",
+  "text": "Conversion and arithmetic round to the nearest representable number, ties to the one with an even last bit.",
+  "label": "depth",
+  "key": "Conversion and arithmetic round to the nearest representable",
+  "where": ""
+ },
+ {
+  "id": 331,
+  "tab": "t-adv",
+  "section": "a1 formats in full",
+  "text": "A sum a + b where b is under half the gap at a returns a exactly: section 2's lost update.",
+  "label": "depth",
+  "key": "A sum a + b where b is",
+  "where": ""
+ },
+ {
+  "id": 332,
+  "tab": "t-adv",
+  "section": "a1 formats in full",
+  "text": "Two remedies besides fp32 master weights: stochastic rounding (round up with probability proportional to the distance, so small updates survive on average; used by some bf16-only optimisers) and Kahan (compensated) summation , which keeps a second bf16 number holding the rounding error of each add.",
+  "label": "depth",
+  "key": "Two remedies besides fp32 master weights: stochastic rounding",
+  "where": ""
+ },
+ {
+  "id": 333,
+  "tab": "t-adv",
+  "section": "a1 formats in full",
+  "text": "Both cost less memory than a full fp32 copy; neither is in the world's code.",
+  "label": "depth",
+  "key": "Both cost less memory than a full fp32",
+  "where": ""
+ },
+ {
+  "id": 334,
+  "tab": "t-adv",
+  "section": "a1 formats in full",
+  "text": "Ampere and later tensor cores can take fp32 inputs, round them to 10 mantissa bits, multiply and accumulate in fp32. torch.backends.cuda.matmul.allow_tf32 (or torch.set_float32_matmul_precision(\"high\") ) turns it on; PyTorch leaves it off for matrix multiplications by default since version 1.12, and the world sets it off explicitly so its fp32 runs are full fp32.",
+  "label": "depth",
+  "key": "Ampere and later tensor cores can take fp32",
+  "where": ""
+ },
+ {
+  "id": 335,
+  "tab": "t-adv",
+  "section": "a1 formats in full",
+  "text": "Section 7 measures what it buys on the RTX 5090.",
+  "label": "depth",
+  "key": "Section 7 measures what it buys on the",
+  "where": ""
+ },
+ {
+  "id": 336,
+  "tab": "t-adv",
+  "section": "a1 formats in full",
+  "text": "Sources: torch.finfo (out/formats.json); IEEE 754-2019; NVIDIA, \"TensorFloat-32 in the A100 GPU\" (2020); PyTorch documentation, CUDA semantics, TensorFloat-32.",
+  "label": "depth",
+  "key": "Sources: torch.finfo (out/formats.json); IEEE 754-2019; NVIDIA, \"TensorFloat-32 in",
+  "where": ""
+ },
+ {
+  "id": 337,
+  "tab": "t-adv",
+  "section": "a1 formats in full",
+  "text": "The full treatment of bits and rounding: Numerical computing for ML .",
+  "label": "depth",
+  "key": "The full treatment of bits and rounding: Numerical",
+  "where": ""
+ },
+ {
+  "id": 338,
+  "tab": "t-adv",
+  "section": "a2 autocast in detail",
+  "text": "A2 Autocast in detail Extends section 2 (mixed precision and master weights). torch.autocast decides per operation.",
+  "label": "depth",
+  "key": "A2 Autocast in detail Extends section 2 (mixed",
+  "where": ""
+ },
+ {
+  "id": 339,
+  "tab": "t-adv",
+  "section": "a2 autocast in detail",
+  "text": "On CUDA, operations on its lower-precision list (matrix multiplications, linear layers, convolutions, scaled_dot_product_attention ) cast their floating inputs to the autocast dtype; operations on its fp32 list (softmax, log-softmax, layer norm, cross-entropy, exponentials, sums) cast to fp32; the rest run in the widest input type.",
+  "label": "depth",
+  "key": "On CUDA, operations on its lower-precision list (matrix",
+  "where": ""
+ },
+ {
+  "id": 340,
+  "tab": "t-adv",
+  "section": "a2 autocast in detail",
+  "text": "The world's model also calls logits.float() before the loss, so the loss is computed in fp32 even outside autocast.",
+  "label": "depth",
+  "key": "The world's model also calls logits.float() before the",
+  "where": ""
+ },
+ {
+  "id": 341,
+  "tab": "t-adv",
+  "section": "a2 autocast in detail",
+  "text": "Inside one autocast region, the bf16 copy of each weight is made once and reused (and saved for backward, which needs it to compute input gradients).",
+  "label": "depth",
+  "key": "Inside one autocast region, the bf16 copy of",
+  "where": ""
+ },
+ {
+  "id": 342,
+  "tab": "t-adv",
+  "section": "a2 autocast in detail",
+  "text": "That is a temporary 2 bytes per weight during the forward and backward passes: heron's ledger counted 403 MB of bf16 weight copies among the saved tensors.",
+  "label": "depth",
+  "key": "That is a temporary 2 bytes per weight",
+  "where": ""
+ },
+ {
+  "id": 343,
+  "tab": "t-adv",
+  "section": "a2 autocast in detail",
+  "text": "The cache is cleared when the region exits.",
+  "label": "depth",
+  "key": "The cache is cleared when the region exits.",
+  "where": ""
+ },
+ {
+  "id": 344,
+  "tab": "t-adv",
+  "section": "a2 autocast in detail",
+  "text": "What stays fp32 in the world's step: the parameters, their .grad , AdamW's m and v , the residual stream between blocks (layer norms return fp32 under autocast, and the residual additions mix fp32 and bf16 into fp32), the logits passed to the loss, and the loss.",
+  "label": "depth",
+  "key": "What stays fp32 in the world's step: the",
+  "where": ""
+ },
+ {
+  "id": 345,
+  "tab": "t-adv",
+  "section": "a2 autocast in detail",
+  "text": "Sources: PyTorch documentation, Automatic Mixed Precision package ( torch.amp ), CUDA op-specific behaviour; out/ledger.json .",
+  "label": "depth",
+  "key": "Sources: PyTorch documentation, Automatic Mixed Precision package (",
+  "where": ""
+ },
+ {
+  "id": 346,
+  "tab": "t-adv",
+  "section": "a3 loss scaling in full",
+  "text": "A3 Loss scaling in full Extends section 3 (loss scaling).",
+  "label": "depth",
+  "key": "A3 Loss scaling in full Extends section 3",
+  "where": ""
+ },
+ {
+  "id": 347,
+  "tab": "t-adv",
+  "section": "a3 loss scaling in full",
+  "text": "Dynamic scaling, as GradScaler runs it.",
+  "label": "depth",
+  "key": "Dynamic scaling, as GradScaler runs it.",
+  "where": ""
+ },
+ {
+  "id": 348,
+  "tab": "t-adv",
+  "section": "a3 loss scaling in full",
+  "text": "Defaults: initial scale 2 16 = 65,536, growth factor 2, backoff factor 0.5, growth interval 2,000.",
+  "label": "depth",
+  "key": "Defaults: initial scale 2 16 = 65,536, growth",
+  "where": ""
+ },
+ {
+  "id": 349,
+  "tab": "t-adv",
+  "section": "a3 loss scaling in full",
+  "text": "Every step: scale(loss) multiplies the loss; unscale_(opt) divides each .grad by the scale in fp32 and records whether any is infinite or not a number; step(opt) skips the optimiser step if so; update() halves the scale after a bad step, or doubles it after 2,000 good ones in a row.",
+  "label": "depth",
+  "key": "Every step: scale(loss) multiplies the loss; unscale_(opt) divides",
+  "where": ""
+ },
+ {
+  "id": 350,
+  "tab": "t-adv",
+  "section": "a3 loss scaling in full",
+  "text": "Clipping must come after unscale_ , or it would clip the scaled gradient. wren's fp16 run with the scaler (0 skipped steps of 3,000): the scale at every 100th step, 65,536, 65,536, 65,536, 65,536, 65,536, 65,536, 65,536, 65,536, 65,536, 65,536, 65,536, 65,536, 65,536, 65,536, 65,536, 65,536, 65,536, 65,536, 65,536, 65,536, 131,072, 131,072, 131,072, 131,072, 131,072, 131,072, 131,072, 131,072, 131,072, 131,072.",
+  "label": "depth",
+  "key": "Clipping must come after unscale_ , or it",
+  "where": ""
+ },
+ {
+  "id": 351,
+  "tab": "t-adv",
+  "section": "a3 loss scaling in full",
+  "text": "Underflow measured, every case (share of the logit gradients non-zero in fp32 that become exactly 0; cosine of the whole-model gradient with fp32's): Model Format, scale Logit gradients lost Cosine, logits Cosine, all weights wren at birth fp16, no scale 99.1% 0.99987 0.99293 wren at birth fp16, × 1,024 0.0% 1.00000 1.00000 wren at birth fp16, × 65,536 0.0% 1.00000 1.00000 wren at birth bf16, no scale 0.0% 1.00000 0.99999 robin-base fp16, no scale 99.2% 0.99999 0.98062 robin-base fp16, × 1,024 71.2% 1.00000 0.99999 robin-base fp16, × 65,536 22.2% 1.00000 1.00000 robin-base bf16, no scale 0.0% 0.99995 0.99978 Why not always scale bf16 too?",
+  "label": "depth",
+  "key": "Underflow measured, every case (share of the logit",
+  "where": ""
+ },
+ {
+  "id": 352,
+  "tab": "t-adv",
+  "section": "a3 loss scaling in full",
+  "text": "Scaling helps only with underflow; bf16's smallest normal number is 1.2 × 10 −38 , far below any gradient here, so a scale would change nothing but risk overflow.",
+  "label": "depth",
+  "key": "Scaling helps only with underflow; bf16's smallest normal",
+  "where": ""
+ },
+ {
+  "id": 353,
+  "tab": "t-adv",
+  "section": "a3 loss scaling in full",
+  "text": "Sources: PyTorch documentation, torch.amp.GradScaler ; Micikevicius et al.",
+  "label": "depth",
+  "key": "Sources: PyTorch documentation, torch.amp.GradScaler ; Micikevicius et al.",
+  "where": ""
+ },
+ {
+  "id": 354,
+  "tab": "t-adv",
+  "section": "a3 loss scaling in full",
+  "text": "2018, section 3.2; out/underflow.json , out/runs.json .",
+  "label": "depth",
+  "key": "2018, section 3.2; out/underflow.json , out/runs.json .",
+  "where": ""
+ },
+ {
+  "id": 355,
+  "tab": "t-adv",
+  "section": "a4 byte conventions for model states",
+  "text": "A4 Byte conventions for model states Extends section 4 (the memory ledger: model states).",
+  "label": "depth",
+  "key": "A4 Byte conventions for model states Extends section",
+  "where": ""
+ },
+ {
+  "id": 356,
+  "tab": "t-adv",
+  "section": "a4 byte conventions for model states",
+  "text": "Scheme Bytes per weight What is held fp32 training, Adam 16 fp32 weights 4, gradients 4, m 4, v 4 PyTorch autocast, Adam (the world) 16 (+2 temporary) as fp32; autocast's bf16 weight copies during forward and backward (A2) ZeRO's mixed-precision Adam 16 fp16 weights 2, fp16 gradients 2, fp32 master weights 4, m 4, v 4 With an fp32 gradient buffer as well 18 to 20 as ZeRO's, plus an fp32 copy of the gradients for accumulation (4), sometimes also an fp32 weight copy for the optimiser DeepSeek-V3 about 12 plus compute copies fp32 master weights and weight gradients; m and v in bf16; FP8 and bf16 copies for computing 8-bit Adam about 10 fp32 weights 4 and gradients 4; m and v in 8 bits with block-wise scales (Dettmers et al.",
+  "label": "depth",
+  "key": "Scheme Bytes per weight What is held fp32",
+  "where": ""
+ },
+ {
+  "id": 357,
+  "tab": "t-adv",
+  "section": "a4 byte conventions for model states",
+  "text": "2022) Pure bf16, Adam 8 everything in bf16 (section 2's lossy run); heron measured 1.24 GB of weights and state SGD without momentum 8 (fp32) weights and gradients only The ZeRO paper writes the total as (2 + 2 + K ) × N with K = 12 for mixed-precision Adam, which is where \"16 bytes per parameter\" comes from; lesson 5 divides these 16 bytes across GPUs. wren's ledger (batch 64 × 256, MB, measured as for heron in section 4): weights 23; weights and Adam state 70; after forward 1,391; after backward 94; peak 1,937 (fp32: 2,537; with checkpointing: 1,016).",
+  "label": "depth",
+  "key": "2022) Pure bf16, Adam 8 everything in bf16",
+  "where": ""
+ },
+ {
+  "id": 358,
+  "tab": "t-adv",
+  "section": "a4 byte conventions for model states",
+  "text": "Sources: Rajbhandari et al.",
+  "label": "depth",
+  "key": "Sources: Rajbhandari et al.",
+  "where": ""
+ },
+ {
+  "id": 359,
+  "tab": "t-adv",
+  "section": "a4 byte conventions for model states",
+  "text": "2020 (ZeRO), section 3.1; DeepSeek-AI 2024, section 3.3.3; Dettmers et al.",
+  "label": "depth",
+  "key": "2020 (ZeRO), section 3.1; DeepSeek-AI 2024, section 3.3.3;",
+  "where": ""
+ },
+ {
+  "id": 360,
+  "tab": "t-adv",
+  "section": "a4 byte conventions for model states",
+  "text": "2022, 8-bit optimizers via block-wise quantization; out/ledger.json .",
+  "label": "depth",
+  "key": "2022, 8-bit optimizers via block-wise quantization; out/ledger.json .",
+  "where": ""
+ },
+ {
+  "id": 361,
+  "tab": "t-adv",
+  "section": "a5 the activation formula, tensor by tensor",
+  "text": "A5 The activation formula, tensor by tensor Extends section 5 (activation memory).",
+  "label": "depth",
+  "key": "A5 The activation formula, tensor by tensor Extends",
+  "where": ""
+ },
+ {
+  "id": 362,
+  "tab": "t-adv",
+  "section": "a5 the activation formula, tensor by tensor",
+  "text": "Write s = T (tokens per window), b = B (windows), h = d (width), a = heads.",
+  "label": "depth",
+  "key": "Write s = T (tokens per window), b",
+  "where": ""
+ },
+ {
+  "id": 363,
+  "tab": "t-adv",
+  "section": "a5 the activation formula, tensor by tensor",
+  "text": "Measured on heron (one block, batch 64 × 256, bf16 autocast), in bytes per sbh , by the module that saved them: the linear layers' inputs, cast to bf16 by autocast, 16 (the query, key and value projections each keep their own bf16 copy of the layer norm's output, 2 bytes a number, 6 in all, because autocast casts an activation afresh for each operation; the MLP's up projection keeps its input, 2; the down projection keeps the GELU's output, 4 h wide, 8; the output projection's input is attention's output, the same storage, counted under attention); the two layer norms' fp32 inputs, 8 (4 + 4: under autocast a layer norm runs in fp32 and its input is the fp32 residual stream); attention's queries, keys, values and output, saved by the fused kernel in bf16, 8, plus one fp32 number per row and head (the softmax's normaliser, under 0.1); the GELU's 4 h -wide bf16 input, 8.",
+  "label": "depth",
+  "key": "Measured on heron (one block, batch 64 ×",
+  "where": ""
+ },
+ {
+  "id": 364,
+  "tab": "t-adv",
+  "section": "a5 the activation formula, tensor by tensor",
+  "text": "In all 40 sbh per block, 672 MB on heron.",
+  "label": "depth",
+  "key": "In all 40 sbh per block, 672 MB",
+  "where": ""
+ },
+ {
+  "id": 365,
+  "tab": "t-adv",
+  "section": "a5 the activation formula, tensor by tensor",
+  "text": "The same count on wren predicts 1,007 MB for its six blocks; measured, 1,011 MB.",
+  "label": "depth",
+  "key": "The same count on wren predicts 1,007 MB",
+  "where": ""
+ },
+ {
+  "id": 366,
+  "tab": "t-adv",
+  "section": "a5 the activation formula, tensor by tensor",
+  "text": "In fp32 everywhere the coefficient is 64.",
+  "label": "depth",
+  "key": "In fp32 everywhere the coefficient is 64.",
+  "where": ""
+ },
+ {
+  "id": 367,
+  "tab": "t-adv",
+  "section": "a5 the activation formula, tensor by tensor",
+  "text": "Korthikanti et al.'s 34 + 5 as / h .",
+  "label": "depth",
+  "key": "Korthikanti et al.'s 34 + 5 as /",
+  "where": ""
+ },
+ {
+  "id": 368,
+  "tab": "t-adv",
+  "section": "a5 the activation formula, tensor by tensor",
+  "text": "Their count for a GPT block in 16 bits with dropout: attention 11 sbh + 5 as 2 b (the QK ⊤ input 4 sbh , the softmax output and its dropout mask 2 as 2 b + as 2 b , attention over values 2 as 2 b + 2 sbh , projections and dropout 2 sbh + 2 sbh + sbh ), MLP 19 sbh , two layer norms 4 sbh : in total sbh (34 + 5 as / h ).",
+  "label": "depth",
+  "key": "Their count for a GPT block in 16",
+  "where": ""
+ },
+ {
+  "id": 369,
+  "tab": "t-adv",
+  "section": "a5 the activation formula, tensor by tensor",
+  "text": "FlashAttention-style kernels remove the 5 as 2 b term (no scores are stored), and a model without dropout drops the masks; fp32 layer-norm inputs, as autocast keeps them, add some back.",
+  "label": "depth",
+  "key": "FlashAttention-style kernels remove the 5 as 2 b",
+  "where": ""
+ },
+ {
+  "id": 370,
+  "tab": "t-adv",
+  "section": "a5 the activation formula, tensor by tensor",
+  "text": "The old Distributed Training page quoted the formula without this derivation.",
+  "label": "depth",
+  "key": "The old Distributed Training page quoted the formula",
+  "where": ""
+ },
+ {
+  "id": 371,
+  "tab": "t-adv",
+  "section": "a5 the activation formula, tensor by tensor",
+  "text": "Beyond what is saved, a step briefly holds working memory: the fp32 copy of the logits for the loss and its gradient (each 64 × 256 × 4,160 × 4 bytes = 273 MB, the same for every model in the world because the vocabulary is shared), the gradient flowing back through each layer, and the allocator's cache.",
+  "label": "depth",
+  "key": "Beyond what is saved, a step briefly holds",
+  "where": ""
+ },
+ {
+  "id": 372,
+  "tab": "t-adv",
+  "section": "a5 the activation formula, tensor by tensor",
+  "text": "They are why the measured peak is above weights + state + gradients + activations.",
+  "label": "depth",
+  "key": "They are why the measured peak is above",
+  "where": ""
+ },
+ {
+  "id": 373,
+  "tab": "t-adv",
+  "section": "a5 the activation formula, tensor by tensor",
+  "text": "Sources: Korthikanti et al.",
+  "label": "depth",
+  "key": "Sources: Korthikanti et al.",
+  "where": ""
+ },
+ {
+  "id": 374,
+  "tab": "t-adv",
+  "section": "a5 the activation formula, tensor by tensor",
+  "text": "2022, section 4.1; Dao et al.",
+  "label": "depth",
+  "key": "2022, section 4.1; Dao et al.",
+  "where": ""
+ },
+ {
+  "id": 375,
+  "tab": "t-adv",
+  "section": "a5 the activation formula, tensor by tensor",
+  "text": "2022; the world's model code ( topic_llm_architecture/src/data/tiny_gpt.py ); out/ledger.json .",
+  "label": "depth",
+  "key": "2022; the world's model code ( topic_llm_architecture/src/data/tiny_gpt.py );",
+  "where": ""
+ },
+ {
+  "id": 376,
+  "tab": "t-adv",
+  "section": "a6 checkpointing variants",
+  "text": "A6 Checkpointing variants Extends section 6 (activation checkpointing).",
+  "label": "depth",
+  "key": "A6 Checkpointing variants Extends section 6 (activation checkpointing).",
+  "where": ""
+ },
+ {
+  "id": 377,
+  "tab": "t-adv",
+  "section": "a6 checkpointing variants",
+  "text": "2016 checkpoint every √ L of L layers for memory growing as √ L at one extra forward pass; checkpointing every block, as here, keeps L small inputs.",
+  "label": "depth",
+  "key": "2016 checkpoint every √ L of L layers",
+  "where": ""
+ },
+ {
+  "id": 378,
+  "tab": "t-adv",
+  "section": "a6 checkpointing variants",
+  "text": "Recompute only operations with much memory and little arithmetic (attention's softmax and score products in Korthikanti et al.); with FlashAttention those are already recomputed inside the kernel.",
+  "label": "depth",
+  "key": "Recompute only operations with much memory and little",
+  "where": ""
+ },
+ {
+  "id": 379,
+  "tab": "t-adv",
+  "section": "a6 checkpointing variants",
+  "text": "Compiler-chosen. torch.compile's partitioner decides what to save between forward and backward, and its activation_memory_budget setting trades memory for recomputation automatically.",
+  "label": "depth",
+  "key": "Compiler-chosen. torch.compile's partitioner decides what to save between",
+  "where": ""
+ },
+ {
+  "id": 380,
+  "tab": "t-adv",
+  "section": "a6 checkpointing variants",
+  "text": "Move saved activations to CPU memory during forward and back during backward ( torch.autograd.graph.save_on_cpu ); limited by the PCIe link, so it pays only when computation hides the transfer. use_reentrant=False is PyTorch's recommended implementation (it supports keyword arguments and inputs that do not require gradients); the older reentrant one is the default only for compatibility.",
+  "label": "depth",
+  "key": "Move saved activations to CPU memory during forward",
+  "where": ""
+ },
+ {
+  "id": 381,
+  "tab": "t-adv",
+  "section": "a6 checkpointing variants",
+  "text": "Sources: Chen et al.",
+  "label": "depth",
+  "key": "Sources: Chen et al.",
+  "where": ""
+ },
+ {
+  "id": 382,
+  "tab": "t-adv",
+  "section": "a6 checkpointing variants",
+  "text": "2016; Korthikanti et al.",
+  "label": "depth",
+  "key": "2016; Korthikanti et al.",
+  "where": ""
+ },
+ {
+  "id": 383,
+  "tab": "t-adv",
+  "section": "a6 checkpointing variants",
+  "text": "2022; PyTorch documentation, torch.utils.checkpoint and torch.autograd.graph ; torch.compile from the user's side .",
+  "label": "depth",
+  "key": "2022; PyTorch documentation, torch.utils.checkpoint and torch.autograd.graph ; torch.compile",
+  "where": ""
+ },
+ {
+  "id": 384,
+  "tab": "t-adv",
+  "section": "a7 speed details",
+  "text": "A7 Speed details Extends section 7 (MFU).",
+  "label": "depth",
+  "key": "A7 Speed details Extends section 7 (MFU).",
+  "where": ""
+ },
+ {
+  "id": 385,
+  "tab": "t-adv",
+  "section": "a7 speed details",
+  "text": "Every measured setting (batch 64 × 256, median of 30 steps after 5 warm-up steps, one RTX 5090, rough): Model Setting Step (ms) Tokens/s Optimiser step (ms) Peak memory (GB) MFU wren fp32 18.8 871,804 0.19 2.54 33% wren fp32 + TF32 15.1 1,087,833 0.19 2.54 42% wren bf16 8.8 1,865,375 0.18 1.94 36% wren bf16 + compile 6.3 2,582,953 0.20 1.43 50% robin fp32 62.4 262,574 0.67 5.52 45% robin fp32 + TF32 45.4 360,646 0.64 5.52 61% robin bf16 24.1 680,654 0.63 3.94 58% robin bf16 + compile 20.3 805,555 0.63 3.27 69% heron fp32 396.1 41,363 4.27 20.62 51% heron fp32 + TF32 277.4 59,057 4.16 20.62 73% heron bf16 141.9 115,501 4.14 14.56 71% heron bf16 + compile 127.7 128,306 3.98 13.08 79% wren bf16, AdamW foreach 9.0 1,822,387 0.38 1.94 35% wren bf16, AdamW one tensor at a time 9.9 1,651,057 1.32 1.94 32% heron bf16, AdamW foreach 148.6 110,227 11.01 14.56 68% heron bf16, AdamW one tensor at a time 144.3 113,512 6.68 14.56 70% Single 8,192 × 8,192 matrix multiplications: bf16 236, fp16 230, TF32 115, fp32 68 TFLOPS (published peaks: 209.5 bf16 and fp16 with fp32 accumulation, 104.8 TF32 and fp32).",
+  "label": "depth",
+  "key": "Every measured setting (batch 64 × 256, median",
+  "where": ""
+ },
+ {
+  "id": 386,
+  "tab": "t-adv",
+  "section": "a7 speed details",
+  "text": "FLOPs per step counted by PyTorch: wren 6.59 × 10 11 , robin 2.92 × 10 12 , heron 2.12 × 10 13 .",
+  "label": "depth",
+  "key": "FLOPs per step counted by PyTorch: wren 6.59",
+  "where": ""
+ },
+ {
+  "id": 387,
+  "tab": "t-adv",
+  "section": "a7 speed details",
+  "text": "Sources: out/speed.json ; NVIDIA RTX Blackwell GPU architecture whitepaper.",
+  "label": "depth",
+  "key": "Sources: out/speed.json ; NVIDIA RTX Blackwell GPU architecture",
+  "where": ""
+ },
+ {
+  "id": 388,
+  "tab": "t-adv",
+  "section": "a8 fp8 training",
+  "text": "A8 FP8 training Extends section 2's At scale box.",
+  "label": "depth",
+  "key": "A8 FP8 training Extends section 2's At scale",
+  "where": ""
+ },
+ {
+  "id": 389,
+  "tab": "t-adv",
+  "section": "a8 fp8 training",
+  "text": "FP8 has two common variants: E4M3 (4 exponent, 3 mantissa bits, largest 448) and E5M2 (5 and 2, largest 57,344).",
+  "label": "depth",
+  "key": "FP8 has two common variants: E4M3 (4 exponent,",
+  "where": ""
+ },
+ {
+  "id": 390,
+  "tab": "t-adv",
+  "section": "a8 fp8 training",
+  "text": "Its range is so small that a tensor must be scaled into it, as fp16 gradients are by loss scaling, but per tensor or finer.",
+  "label": "depth",
+  "key": "Its range is so small that a tensor",
+  "where": ""
+ },
+ {
+  "id": 391,
+  "tab": "t-adv",
+  "section": "a8 fp8 training",
+  "text": "DeepSeek-V3's recipe (671B weights, 14.8T tokens): E4M3 for all three matrix multiplications of each linear layer (forward, input gradient, weight gradient), with a scale for each 1 × 128 tile of activations and each 128 × 128 block of weights; partial sums promoted to fp32 every 128 elements, because the tensor cores' own FP8 accumulation keeps too few bits; the embedding, the output head, the gates of its mixture of experts, normalisation and attention kept in bf16 or fp32; master weights and weight gradients in fp32, Adam's moments in bf16.",
+  "label": "depth",
+  "key": "DeepSeek-V3's recipe (671B weights, 14.8T tokens): E4M3 for",
+  "where": ""
+ },
+ {
+  "id": 392,
+  "tab": "t-adv",
+  "section": "a8 fp8 training",
+  "text": "Against bf16 runs at 16B and 230B weights for about 1T tokens, the relative loss gap stayed below 0.25%.",
+  "label": "depth",
+  "key": "Against bf16 runs at 16B and 230B weights",
+  "where": ""
+ },
+ {
+  "id": 393,
+  "tab": "t-adv",
+  "section": "a8 fp8 training",
+  "text": "The RTX 5090 has FP8 tensor cores (419 TFLOPS dense with fp32 accumulation, twice its bf16 rate); this lesson does not run FP8.",
+  "label": "depth",
+  "key": "The RTX 5090 has FP8 tensor cores (419",
+  "where": ""
+ },
+ {
+  "id": 394,
+  "tab": "t-adv",
+  "section": "a8 fp8 training",
+  "text": "Sources: DeepSeek-AI 2024, sections 3.3 and appendix B.1; the DeepSeek-V3 paper page animates the tiles; FP8 and 4-bit recipes compared: Quantization and Precision , section 6.",
+  "label": "depth",
+  "key": "Sources: DeepSeek-AI 2024, sections 3.3 and appendix B.1;",
+  "where": ""
+ },
+ {
+  "id": 395,
+  "tab": "t-more",
+  "section": "",
+  "text": "The first group follows this lesson most closely; then the course and the knowledge-base pages that own what this lesson only applies; then the primary sources.",
+  "label": "depth",
+  "key": "The first group follows this lesson most closely;",
+  "where": ""
+ },
+ {
+  "id": 396,
+  "tab": "t-more",
+  "section": "the best companions to this lesson",
+  "text": "The best companions to this lesson Stanford CS336, Language modeling from scratch (2025): lecture 2, PyTorch and resource accounting (lecture, about 1.5 h) : floats, FLOPs and the memory of a step counted tensor by tensor; the closest companion to this lesson.",
+  "label": "depth",
+  "key": "The best companions to this lesson Stanford CS336,",
+  "where": ""
+ },
+ {
+  "id": 397,
+  "tab": "t-more",
+  "section": "the best companions to this lesson",
+  "text": "Hugging Face, The Ultra-Scale Playbook: \"Memory usage in transformers\" and \"Activation recomputation\" (online book chapters, about 40 min) : the same ledger and checkpointing with interactive memory plots, at larger scale.",
+  "label": "depth",
+  "key": "Hugging Face, The Ultra-Scale Playbook: \"Memory usage in",
+  "where": ""
+ },
+ {
+  "id": 398,
+  "tab": "t-more",
+  "section": "the best companions to this lesson",
+  "text": "PyTorch, Automatic mixed precision recipe and the torch.amp documentation (autocast op lists, GradScaler) (docs, about 20 min) .",
+  "label": "depth",
+  "key": "PyTorch, Automatic mixed precision recipe and the torch.amp",
+  "where": ""
+ },
+ {
+  "id": 399,
+  "tab": "t-more",
+  "section": "the best companions to this lesson",
+  "text": "PyTorch, Understanding GPU memory (the memory snapshot tool) (blog post, about 15 min) : how to see your own step's ledger as a timeline.",
+  "label": "depth",
+  "key": "PyTorch, Understanding GPU memory (the memory snapshot tool)",
+  "where": ""
+ },
+ {
+  "id": 400,
+  "tab": "t-more",
+  "section": "in this course and this knowledge base",
+  "text": "In this course and this knowledge base Lesson 0, Topic: llm-training-and-post-training : the course, robin and the pipeline.",
+  "label": "depth",
+  "key": "In this course and this knowledge base Lesson",
+  "where": ""
+ },
+ {
+  "id": 401,
+  "tab": "t-more",
+  "section": "in this course and this knowledge base",
+  "text": "Lesson 1, The training step: from text to one update (41 min, plus 11) : the step whose cost this lesson counts.",
+  "label": "depth",
+  "key": "Lesson 1, The training step: from text to",
+  "where": ""
+ },
+ {
+  "id": 402,
+  "tab": "t-more",
+  "section": "in this course and this knowledge base",
+  "text": "Lesson 4, Scaling laws and compute-optimal training: the next lesson; lesson 5 (data parallelism and sharding) splits the ledger over GPUs.",
+  "label": "depth",
+  "key": "Lesson 4, Scaling laws and compute-optimal training: the next lesson",
+  "where": ""
+ },
+ {
+  "id": 403,
+  "tab": "t-more",
+  "section": "in this course and this knowledge base",
+  "text": "Numerical computing for ML (40 min, plus 9) : how bits encode a float, rounding, subnormals, loss-scaling arithmetic.",
+  "label": "depth",
+  "key": "Numerical computing for ML (40 min, plus 9)",
+  "where": ""
+ },
+ {
+  "id": 404,
+  "tab": "t-more",
+  "section": "in this course and this knowledge base",
+  "text": "Performance math (24 min, plus 11) : the general accounting of FLOPs, memory, MFU and costing a run.",
+  "label": "depth",
+  "key": "Performance math (24 min, plus 11) : the",
+  "where": ""
+ },
+ {
+  "id": 405,
+  "tab": "t-more",
+  "section": "in this course and this knowledge base",
+  "text": "Making training fast (38 min, plus 20) : the profiler loop, autocast and GradScaler in practice, fused optimisers, memory budgets. torch.compile from the user's side (36 min, plus 14) : what the compiler does and its activation memory budget.",
+  "label": "depth",
+  "key": "Making training fast (38 min, plus 20) :",
+  "where": ""
+ },
+ {
+  "id": 406,
+  "tab": "t-more",
+  "section": "in this course and this knowledge base",
+  "text": "Tensors, the dispatcher and autograd (27 min, plus 29) : saved tensors and how torch.utils.checkpoint works inside.",
+  "label": "depth",
+  "key": "Tensors, the dispatcher and autograd (27 min, plus",
+  "where": ""
+ },
+ {
+  "id": 407,
+  "tab": "t-more",
+  "section": "in this course and this knowledge base",
+  "text": "GPU architecture (34 min, plus 9) : tensor cores and the peak FLOP/s of each format.",
+  "label": "depth",
+  "key": "GPU architecture (34 min, plus 9) : tensor",
+  "where": ""
+ },
+ {
+  "id": 408,
+  "tab": "t-more",
+  "section": "in this course and this knowledge base",
+  "text": "Distributed Training (32 min, plus 5) : the activation formula at Llama scale and checkpointing with model parallelism.",
+  "label": "depth",
+  "key": "Distributed Training (32 min, plus 5) : the",
+  "where": ""
+ },
+ {
+  "id": 409,
+  "tab": "t-more",
+  "section": "in this course and this knowledge base",
+  "text": "Quantization and Precision (34 min, plus 11) : FP8 and 4-bit formats and training recipes.",
+  "label": "depth",
+  "key": "Quantization and Precision (34 min, plus 11) :",
+  "where": ""
+ },
+ {
+  "id": 410,
+  "tab": "t-more",
+  "section": "in this course and this knowledge base",
+  "text": "DeepSeek-V3 technical report (paper page) (32 min, plus 6) : FP8 training at 671B, animated.",
+  "label": "depth",
+  "key": "DeepSeek-V3 technical report (paper page) (32 min, plus",
+  "where": ""
+ },
+ {
+  "id": 411,
+  "tab": "t-more",
+  "section": "primary sources",
+  "text": "Primary sources Micikevicius et al.",
+  "label": "depth",
+  "key": "Primary sources Micikevicius et al.",
+  "where": ""
+ },
+ {
+  "id": 412,
+  "tab": "t-more",
+  "section": "primary sources",
+  "text": "2018, Mixed precision training (paper; master weights and loss scaling, about 25 min) .",
+  "label": "depth",
+  "key": "2018, Mixed precision training (paper; master weights and",
+  "where": ""
+ },
+ {
+  "id": 413,
+  "tab": "t-more",
+  "section": "primary sources",
+  "text": "2019, A study of BFLOAT16 for deep learning training (paper, about 25 min) .",
+  "label": "depth",
+  "key": "2019, A study of BFLOAT16 for deep learning",
+  "where": ""
+ },
+ {
+  "id": 414,
+  "tab": "t-more",
+  "section": "primary sources",
+  "text": "2020, ZeRO: memory optimizations toward training trillion parameter models (paper; section 3.1 for the 16 bytes per weight, about 15 min) .",
+  "label": "depth",
+  "key": "2020, ZeRO: memory optimizations toward training trillion parameter",
+  "where": ""
+ },
+ {
+  "id": 415,
+  "tab": "t-more",
+  "section": "primary sources",
+  "text": "2016, Training deep nets with sublinear memory cost (paper; activation checkpointing, about 25 min) .",
+  "label": "depth",
+  "key": "2016, Training deep nets with sublinear memory cost",
+  "where": ""
+ },
+ {
+  "id": 416,
+  "tab": "t-more",
+  "section": "primary sources",
+  "text": "2022, Reducing activation recomputation in large transformer models (paper; section 4 for activation memory per layer, about 30 min) .",
+  "label": "depth",
+  "key": "2022, Reducing activation recomputation in large transformer models",
+  "where": ""
+ },
+ {
+  "id": 417,
+  "tab": "t-more",
+  "section": "primary sources",
+  "text": "2022, FlashAttention (paper, about 30 min) : why attention no longer keeps its B × heads × T × T scores.",
+  "label": "depth",
+  "key": "2022, FlashAttention (paper, about 30 min) : why",
+  "where": ""
+ },
+ {
+  "id": 418,
+  "tab": "t-more",
+  "section": "primary sources",
+  "text": "2022, PaLM, appendix B (paper; the definition of MFU, about 10 min) .",
+  "label": "depth",
+  "key": "2022, PaLM, appendix B (paper; the definition of",
+  "where": ""
+ },
+ {
+  "id": 419,
+  "tab": "t-more",
+  "section": "primary sources",
+  "text": "DeepSeek-AI 2024, DeepSeek-V3 technical report, section 3.3 (paper; FP8 training, about 20 min) ; Llama Team 2024, The Llama 3 herd of models, section 3.3 (paper; the 405B run's layout and MFU, about 15 min) .",
+  "label": "depth",
+  "key": "DeepSeek-AI 2024, DeepSeek-V3 technical report, section 3.3 (paper;",
+  "where": ""
+ },
+ {
+  "id": 420,
+  "tab": "t-more",
+  "section": "primary sources",
+  "text": "NVIDIA RTX Blackwell GPU architecture whitepaper (the RTX 5090's peak rates, appendix tables) .",
+  "label": "depth",
+  "key": "NVIDIA RTX Blackwell GPU architecture whitepaper (the RTX",
+  "where": ""
+ }
+]

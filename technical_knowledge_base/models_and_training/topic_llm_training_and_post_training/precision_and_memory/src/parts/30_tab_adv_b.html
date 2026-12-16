@@ -1,0 +1,78 @@
+
+<section id="pa-2">
+<h2>A2 Autocast in detail</h2>
+<p class="open">Extends section 2 (mixed precision and master weights).</p>
+<p><code>torch.autocast</code> decides per operation. On CUDA, operations on its lower-precision list (matrix multiplications, linear layers, convolutions, <code>scaled_dot_product_attention</code>) cast their floating inputs to the autocast dtype; operations on its fp32 list (softmax, log-softmax, layer norm, cross-entropy, exponentials, sums) cast to fp32; the rest run in the widest input type. The world's model also calls <code>logits.float()</code> before the loss, so the loss is computed in fp32 even outside autocast.</p>
+<p><b>The weight cache.</b> Inside one autocast region, the bf16 copy of each weight is made once and reused (and saved for backward, which needs it to compute input gradients). That is a temporary 2 bytes per weight during the forward and backward passes: heron's ledger counted [[h_wcopy_mb]] MB of bf16 weight copies among the saved tensors. The cache is cleared when the region exits.</p>
+<p><b>What stays fp32</b> in the world's step: the parameters, their <code>.grad</code>, AdamW's <i>m</i> and <i>v</i>, the residual stream between blocks (layer norms return fp32 under autocast, and the residual additions mix fp32 and bf16 into fp32), the logits passed to the loss, and the loss.</p>
+<p class="srcs">Sources: PyTorch documentation, Automatic Mixed Precision package (<code>torch.amp</code>), CUDA op-specific behaviour; <code>out/ledger.json</code>.</p>
+</section>
+
+<section id="pa-3">
+<h2>A3 Loss scaling in full</h2>
+<p class="open">Extends section 3 (loss scaling).</p>
+<p><b>Dynamic scaling, as <code>GradScaler</code> runs it.</b> Defaults: initial scale 2<sup>16</sup> = 65,536, growth factor 2, backoff factor 0.5, growth interval 2,000. Every step: <code>scale(loss)</code> multiplies the loss; <code>unscale_(opt)</code> divides each <code>.grad</code> by the scale in fp32 and records whether any is infinite or not a number; <code>step(opt)</code> skips the optimiser step if so; <code>update()</code> halves the scale after a bad step, or doubles it after 2,000 good ones in a row. Clipping must come after <code>unscale_</code>, or it would clip the scaled gradient.</p>
+<p><b>wren's fp16 run with the scaler</b> ([[r_fp16s_skipped]] skipped steps of 3,000): the scale at every 100th step, [[r_fp16s_scales]].</p>
+<p><b>Underflow measured, every case</b> (share of the logit gradients non-zero in fp32 that become exactly 0; cosine of the whole-model gradient with fp32's):</p>
+<div class="tw"><table class="dl-t" id="pa-uf"><tr><th>Model</th><th>Format, scale</th><th>Logit gradients lost</th><th>Cosine, logits</th><th>Cosine, all weights</th></tr>[[uf_table_rows]]</table></div>
+<p><b>Why not always scale bf16 too?</b> Scaling helps only with underflow; bf16's smallest normal number is 1.2 × 10<sup>−38</sup>, far below any gradient here, so a scale would change nothing but risk overflow.</p>
+<p class="srcs">Sources: PyTorch documentation, <code>torch.amp.GradScaler</code>; Micikevicius et al. 2018, section 3.2; <code>out/underflow.json</code>, <code>out/runs.json</code>.</p>
+</section>
+
+<section id="pa-4">
+<h2>A4 Byte conventions for model states</h2>
+<p class="open">Extends section 4 (the memory ledger: model states).</p>
+<div class="tw"><table class="dl-t">
+<tr><th>Scheme</th><th>Bytes per weight</th><th>What is held</th></tr>
+<tr><td>fp32 training, Adam</td><td>16</td><td>fp32 weights 4, gradients 4, <i>m</i> 4, <i>v</i> 4</td></tr>
+<tr><td>PyTorch autocast, Adam (the world)</td><td>16 (+2 temporary)</td><td>as fp32; autocast's bf16 weight copies during forward and backward (A2)</td></tr>
+<tr><td>ZeRO's mixed-precision Adam</td><td>16</td><td>fp16 weights 2, fp16 gradients 2, fp32 master weights 4, <i>m</i> 4, <i>v</i> 4</td></tr>
+<tr><td>With an fp32 gradient buffer as well</td><td>18 to 20</td><td>as ZeRO's, plus an fp32 copy of the gradients for accumulation (4), sometimes also an fp32 weight copy for the optimiser</td></tr>
+<tr><td>DeepSeek-V3</td><td>about 12 plus compute copies</td><td>fp32 master weights and weight gradients; <i>m</i> and <i>v</i> in bf16; FP8 and bf16 copies for computing</td></tr>
+<tr><td>8-bit Adam</td><td>about 10</td><td>fp32 weights 4 and gradients 4; <i>m</i> and <i>v</i> in 8 bits with block-wise scales (Dettmers et al. 2022)</td></tr>
+<tr><td>Pure bf16, Adam</td><td>8</td><td>everything in bf16 (section 2's lossy run); heron measured [[h_pure_static_gb]] GB of weights and state</td></tr>
+<tr><td>SGD without momentum</td><td>8 (fp32)</td><td>weights and gradients only</td></tr>
+</table></div>
+<p>The ZeRO paper writes the total as (2 + 2 + <i>K</i>) × <i>N</i> with <i>K</i> = 12 for mixed-precision Adam, which is where "16 bytes per parameter" comes from; lesson 5 divides these 16 bytes across GPUs.</p>
+<p><b>wren's ledger</b> (batch 64 × 256, MB, measured as for heron in section 4): [[w_ledger_sentence]]</p>
+<p class="srcs">Sources: Rajbhandari et al. 2020 (ZeRO), section 3.1; DeepSeek-AI 2024, section 3.3.3; Dettmers et al. 2022, 8-bit optimizers via block-wise quantization; <code>out/ledger.json</code>.</p>
+</section>
+
+<section id="pa-5">
+<h2>A5 The activation formula, tensor by tensor</h2>
+<p class="open">Extends section 5 (activation memory).</p>
+<p>Write <i>s</i> = <i>T</i> (tokens per window), <i>b</i> = <i>B</i> (windows), <i>h</i> = <i>d</i> (width), <i>a</i> = heads. Measured on heron (one block, batch 64 × 256, bf16 autocast), in bytes per <i>sbh</i>, by the module that saved them: the linear layers' inputs, cast to bf16 by autocast, 16 (the query, key and value projections each keep their own bf16 copy of the layer norm's output, 2 bytes a number, 6 in all, because autocast casts an activation afresh for each operation; the MLP's up projection keeps its input, 2; the down projection keeps the GELU's output, 4<i>h</i> wide, 8; the output projection's input is attention's output, the same storage, counted under attention); the two layer norms' fp32 inputs, 8 (4 + 4: under autocast a layer norm runs in fp32 and its input is the fp32 residual stream); attention's queries, keys, values and output, saved by the fused kernel in bf16, 8, plus one fp32 number per row and head (the softmax's normaliser, under 0.1); the GELU's 4<i>h</i>-wide bf16 input, 8. In all [[act_c]] <i>sbh</i> per block, [[h_layer_mb]] MB on heron. The same count on wren predicts [[w_blocks_pred_mb]] MB for its six blocks; measured, [[w_blocks_meas_mb]] MB. In fp32 everywhere the coefficient is [[act_c_fp32]].</p>
+<p><b>Korthikanti et al.'s 34 + 5<i>as</i>/<i>h</i>.</b> Their count for a GPT block in 16 bits with dropout: attention 11<i>sbh</i> + 5<i>as</i><sup>2</sup><i>b</i> (the <i>QK</i><sup>⊤</sup> input 4<i>sbh</i>, the softmax output and its dropout mask 2<i>as</i><sup>2</sup><i>b</i> + <i>as</i><sup>2</sup><i>b</i>, attention over values 2<i>as</i><sup>2</sup><i>b</i> + 2<i>sbh</i>, projections and dropout 2<i>sbh</i> + 2<i>sbh</i> + <i>sbh</i>), MLP 19<i>sbh</i>, two layer norms 4<i>sbh</i>: in total <i>sbh</i>(34 + 5<i>as</i>/<i>h</i>). FlashAttention-style kernels remove the 5<i>as</i><sup>2</sup><i>b</i> term (no scores are stored), and a model without dropout drops the masks; fp32 layer-norm inputs, as autocast keeps them, add some back. The old Distributed Training page quoted the formula without this derivation.</p>
+<p><b>Temporary buffers.</b> Beyond what is saved, a step briefly holds working memory: the fp32 copy of the logits for the loss and its gradient (each 64 × 256 × 4,160 × 4 bytes = 273 MB, the same for every model in the world because the vocabulary is shared), the gradient flowing back through each layer, and the allocator's cache. They are why the measured peak is above weights + state + gradients + activations.</p>
+<p class="srcs">Sources: Korthikanti et al. 2022, section 4.1; Dao et al. 2022; the world's model code (<code>topic_llm_architecture/src/data/tiny_gpt.py</code>); <code>out/ledger.json</code>.</p>
+</section>
+
+<section id="pa-6">
+<h2>A6 Checkpointing variants</h2>
+<p class="open">Extends section 6 (activation checkpointing).</p>
+<ul>
+<li><b>Every k-th block.</b> Chen et al. 2016 checkpoint every √<i>L</i> of <i>L</i> layers for memory growing as √<i>L</i> at one extra forward pass; checkpointing every block, as here, keeps <i>L</i> small inputs.</li>
+<li><b>Selective recomputation.</b> Recompute only operations with much memory and little arithmetic (attention's softmax and score products in Korthikanti et al.); with FlashAttention those are already recomputed inside the kernel.</li>
+<li><b>Compiler-chosen.</b> torch.compile's partitioner decides what to save between forward and backward, and its <code>activation_memory_budget</code> setting trades memory for recomputation automatically.</li>
+<li><b>Offloading.</b> Move saved activations to CPU memory during forward and back during backward (<code>torch.autograd.graph.save_on_cpu</code>); limited by the PCIe link, so it pays only when computation hides the transfer.</li>
+<li><b><code>use_reentrant=False</code></b> is PyTorch's recommended implementation (it supports keyword arguments and inputs that do not require gradients); the older reentrant one is the default only for compatibility.</li>
+</ul>
+<p class="srcs">Sources: Chen et al. 2016; Korthikanti et al. 2022; PyTorch documentation, <code>torch.utils.checkpoint</code> and <code>torch.autograd.graph</code>; {{torch.compile from the user's side|n:3c65c17b0d0d8123a232d75bd7339ecb}}.</p>
+</section>
+
+<section id="pa-7">
+<h2>A7 Speed details</h2>
+<p class="open">Extends section 7 (MFU).</p>
+<p>Every measured setting (batch 64 × 256, median of 30 steps after 5 warm-up steps, one RTX 5090, rough):</p>
+<div class="tw"><table class="dl-t"><tr><th>Model</th><th>Setting</th><th>Step (ms)</th><th>Tokens/s</th><th>Optimiser step (ms)</th><th>Peak memory (GB)</th><th>MFU</th></tr>[[sp_table_rows]]</table></div>
+<p>Single 8,192 × 8,192 matrix multiplications: bf16 [[mm_bf16]], fp16 [[mm_fp16]], TF32 [[mm_tf32]], fp32 [[mm_fp32]] TFLOPS (published peaks: 209.5 bf16 and fp16 with fp32 accumulation, 104.8 TF32 and fp32). FLOPs per step counted by PyTorch: wren [[fl_wren]], robin [[fl_robin]], heron [[fl_heron]].</p>
+<p class="srcs">Sources: <code>out/speed.json</code>; NVIDIA RTX Blackwell GPU architecture whitepaper.</p>
+</section>
+
+<section id="pa-8">
+<h2>A8 FP8 training</h2>
+<p class="open">Extends section 2's At scale box.</p>
+<p>FP8 has two common variants: E4M3 (4 exponent, 3 mantissa bits, largest 448) and E5M2 (5 and 2, largest 57,344). Its range is so small that a tensor must be scaled into it, as fp16 gradients are by loss scaling, but per tensor or finer. DeepSeek-V3's recipe (671B weights, 14.8T tokens): E4M3 for all three matrix multiplications of each linear layer (forward, input gradient, weight gradient), with a scale for each 1 × 128 tile of activations and each 128 × 128 block of weights; partial sums promoted to fp32 every 128 elements, because the tensor cores' own FP8 accumulation keeps too few bits; the embedding, the output head, the gates of its mixture of experts, normalisation and attention kept in bf16 or fp32; master weights and weight gradients in fp32, Adam's moments in bf16. Against bf16 runs at 16B and 230B weights for about 1T tokens, the relative loss gap stayed below 0.25%. The RTX 5090 has FP8 tensor cores (419 TFLOPS dense with fp32 accumulation, twice its bf16 rate); this lesson does not run FP8.</p>
+<p class="srcs">Sources: DeepSeek-AI 2024, sections 3.3 and appendix B.1; the {{DeepSeek-V3 paper page|n:3c65c17b0d0d815fb8dac9ba1e35ab81}} animates the tiles; FP8 and 4-bit recipes compared: {{Quantization and Precision|n:3c65c17b0d0d817b8f41ff66fba4cd0e}}, section 6.</p>
+</section>
+</div>
