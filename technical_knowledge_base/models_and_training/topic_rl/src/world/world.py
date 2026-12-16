@@ -163,7 +163,7 @@ def stage4(w=6):
 
 
 def stage5():
-    walls = ['F%d' % r for r in range(1, 16)] + ['K%d' % r for r in range(6, 21)] + ['P%d' % r for r in range(1, 16)]
+    walls = ['f%d' % r for r in range(1, 16)] + ['k%d' % r for r in range(6, 21)] + ['p%d' % r for r in range(1, 16)]
     return make_grid(20, 20, 'a1', {'t20': -1}, walls=walls, name='5. The big room')
 
 
@@ -536,7 +536,7 @@ def bandit_experiment(means, steps, runs, strategy, seed, **kw):
 
 # ---------------- the fog (stage 6) ----------------
 def obs(g, s):
-    """Which of the four sides (U D L R) are walls: e.g. 'UD' for B1 and D1."""
+    """Which of the four sides (U D L R) are walls: e.g. 'UD' for b1 and d1."""
     return ''.join(ACT[d] for d in range(4) if move(g, s, d) == s)
 
 
@@ -575,7 +575,7 @@ MAX_TOKENS = 10
 
 
 def walk_route(tokens, g=None):
-    """Walk a route from A1 on the room's floor (walls stay put; reaching D4 does not stop the walk); stops at END.
+    """Walk a route from a1 on the room's floor (walls stay put; reaching d4 does not stop the walk); stops at END.
     Reward 1 if the walk ends on D4, else 0, given once at the end."""
     g = g or stage1(); s = g['start']; cells = [cname(g, s)]
     for tk in tokens:
@@ -792,7 +792,7 @@ def canonical():
                     **dr}
     # ---- stage 5 ----
     g5 = stage5(); v5 = value_iteration(g5, 1.0)
-    out['stage5'] = {'rule': '20 x 20, start A1, goal T20, walls F1-F15, K6-K20, P1-P15; -1 per move', 'cells': len(g5['live']) + 1,
+    out['stage5'] = {'rule': '20 x 20, start a1, goal t20, walls f1-f15, k6-k20, p1-p15; -1 per move', 'cells': len(g5['live']) + 1,
                      'V_opt_A1': v5['V'][g5['start']], 'xy_A1': list(xy(g5, 0)), 'xy_T20': list(xy(g5, 399))}
     # ---- stage 6 ----
     g6 = stage6(); A = g6['start']; E = cidx(g6, 'e1'); O = sorted(set(obs(g6, s) for s in g6['live']))

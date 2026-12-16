@@ -43,7 +43,7 @@ const stage2=()=>makeGrid({name:'2. The slippery floor',w:4,h:4,start:'a1',termi
 const stage3=()=>Object.assign(stage2(),{name:'3. The hidden model'});
 function stage4(w){w=w||6;const cols=[];for(let c=0;c<w;c++)cols.push(String.fromCharCode(97+c));
   return makeGrid({name:'4. The cliff',w,h:4,start:'a4',terminals:{[cols[w-1]+'4']:-1},cliff:cols.slice(1,-1).map(c=>c+'4')})}
-function stage5(){const walls=[];for(let r=1;r<=15;r++)walls.push('F'+r);for(let r=6;r<=20;r++)walls.push('K'+r);for(let r=1;r<=15;r++)walls.push('P'+r);
+function stage5(){const walls=[];for(let r=1;r<=15;r++)walls.push('f'+r);for(let r=6;r<=20;r++)walls.push('k'+r);for(let r=1;r<=15;r++)walls.push('p'+r);
   return makeGrid({name:'5. The big room',w:20,h:20,start:'a1',terminals:{t20:-1},walls})}
 const stage6=()=>makeGrid({name:'6. The fog',w:5,h:2,start:'a1',terminals:{a2:-10,c2:10,e2:-10},walls:['b2','d2']});
 const xy=(g,s)=>[(s%g.w)/(g.w-1),Math.floor(s/g.w)/(g.h-1)];

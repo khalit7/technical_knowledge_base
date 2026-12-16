@@ -64,7 +64,7 @@ Written by `world.py` into `numbers.json` (run `.venv/bin/python3 world.py`, abo
 - Epsilon-greedy (0.1): 0.942 per step, best door 84.9% (91.6% at step 1000).
 - UCB (c = 2, as in the book's Figure 2.4): 0.936 per step, best door 83.3% (92.5% at step 1000); 0.969 over the last 100 steps against 0.964 for epsilon-greedy. Curves in blocks of 50 steps.
 
-**Stage 5, the big room**: 20 x 20, start a1, goal t20, walls f1--F15, k6--K20, p1--P15; V*(a1) = −60 (a 60-move path); the input for a network is (x, y) = (column / 19, row / 19), so a1 is (0, 0) and t20 (1, 1).
+**Stage 5, the big room**: 20 x 20, start a1, goal t20, walls f1--f15, k6--k20, p1--p15; V*(a1) = −60 (a 60-move path); the input for a network is (x, y) = (column / 19, row / 19), so a1 is (0, 0) and t20 (1, 1).
 
 **Stage 6, the fog** (choices this setup made: −1 per move, +10 into the goal c2, −10 into a pit, gamma 1, the episode starts in a1 or e1 with probability 1/2 each): the observations are a1 "UL", b1 "UD", c1 "U", d1 "UD", e1 "UR" (walls up, down, left, right), so b1 and d1 look the same. `RLW.stage6()` marks a1 as its start (the S in figures); the canonical values average a start in a1 and one in e1, so a figure of the fog should say the episode starts in either corner.
 - Best deterministic policy (all 256 checked): −1: from one corner it walks to the goal (+8) and from the other it must jump into the pit (−10), because any deterministic choice in the aliased cells sends it back towards that corner forever (value minus infinity).
