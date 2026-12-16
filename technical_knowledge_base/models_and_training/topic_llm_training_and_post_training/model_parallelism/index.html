@@ -1,0 +1,1196 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Model parallelism: tensor, pipeline, context and expert</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--ink:#1d2733;--mute:#5f6b7a;--line:#e1e4e9;--soft:#f0f2f5;--acc:#2a62a8;--acc2:#dde8f6;--good:#3f7f56;--bad:#c2703a;--dim:#d3d3d0;--hl:#fff3c4;--open:#1a7f37;--open2:#dcefe0;--closed:#8250df;--closed2:#ece3fb;--c1:#2f6fb5;--c2:#c2703a;--c3:#3f7f56;--c4:#8a5cb8;--c5:#b8983a;--c6:#3a9aa8;--shadow:0 1px 2px rgba(20,35,60,.06),0 8px 24px rgba(20,35,60,.07);--serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif}
+@media (prefers-color-scheme:dark){:root{--bg:#121519;--card:#1a1e24;--ink:#e6e9ee;--mute:#9aa4b2;--line:#2c323b;--soft:#20252c;--acc:#7aaee8;--acc2:#1f334b;--good:#5fae7b;--bad:#e8915c;--dim:#3a3a3a;--hl:#4a4020;--open:#4fbf6a;--open2:#1d3324;--closed:#b48ce0;--closed2:#2e2440;--c1:#6ea8e6;--c2:#e8915c;--c3:#5fae7b;--c4:#b48ce0;--c5:#d9bb5f;--c6:#5fc3d1;--shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.3);color-scheme:dark}}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;font-variant-numeric:tabular-nums}
+.w{max-width:980px;margin:0 auto;padding:28px 20px 56px}
+h1{font-family:var(--serif);font-size:clamp(28px,4.2vw,40px);line-height:1.12;margin:0;letter-spacing:-.005em}.sub{color:var(--mute);font-size:15px;line-height:1.55;max-width:46em;margin:12px 0 18px}
+h2{font-family:var(--serif);font-size:clamp(23px,3vw,29px);margin:64px 0 12px;line-height:1.2}h3{font-size:16px;margin:18px 0 6px}
+p{margin:8px 0}code,.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.88em}sub,sup{line-height:0}
+section>p,section>ul,section>ol{max-width:46em}
+b,strong{font-weight:600}.mute{color:var(--mute)}.small{font-size:12.5px}
+ul,ol{margin:6px 0;padding-left:22px}li{margin:3px 0}
+button,select,input{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:4px 12px}
+button{cursor:pointer}button:hover{border-color:var(--acc)}button.on{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+.an-ctl button,.an-ctl select{border-radius:999px;padding:5px 14px}
+.an-play{background:var(--acc);border-color:var(--acc);color:var(--bg);font-weight:600}
+input[type=range]{padding:0;border:0;background:none;accent-color:var(--acc);width:100%}
+input[type=checkbox]{accent-color:var(--acc)}
+.nav{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom:1px solid var(--line);display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:8px 0;margin:0 0 6px}
+.nav::-webkit-scrollbar{display:none}
+.nav a{font-size:13px;text-decoration:none;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:99px;padding:4px 12px;white-space:nowrap}
+.nav a.cur{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+section{scroll-margin-top:48px}
+.lead{font-size:16px}
+.try{font-size:13px;color:var(--mute);border-left:3px solid var(--acc);padding:2px 0 2px 10px;margin:8px 0 10px}
+.try b{color:var(--ink)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:18px 20px;margin:20px 0;min-width:0}.card h4{font-size:15.5px;line-height:1.35;margin:0 0 8px}
+.co{border-left:4px solid var(--acc);background:var(--acc2);padding:12px 16px;border-radius:0 12px 12px 0;margin:18px 0}
+.co.warn{border-left-color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,var(--bg))}.co.key{border-left-color:var(--good);background:color-mix(in srgb,var(--good) 12%,var(--bg))}
+.co .t{font-weight:600;font-size:14px;margin-bottom:2px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:10px;margin:10px 0}
+.grid>div{min-width:0}
+.sp{border:1px solid var(--line);border-radius:8px;padding:9px 12px;background:var(--bg)}
+.sp .n{font-size:11.5px;color:var(--mute);font-weight:600;letter-spacing:.02em;text-transform:uppercase}
+.sp p{margin:3px 0 0;font-size:13.5px}.sp a{color:var(--acc);text-decoration:none}.sp a:hover{text-decoration:underline}.sp .n a{text-transform:none;font-size:13.5px;letter-spacing:0}.sp .rt{color:var(--mute);font-size:12.5px}#s-more h3{font-size:14px;margin:14px 0 4px}
+.bets{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px}
+.bet{border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--soft)}
+.bet h4{margin:0 0 4px;font-size:14.5px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.chips button{font-size:12.5px;padding:2px 10px;border-radius:99px}
+.band{margin:12px 0 4px;font-size:12px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.03em}
+.labs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr));gap:6px}
+.lab{text-align:left;border-radius:8px;padding:6px 9px;border:1px solid var(--line);background:var(--bg);line-height:1.3;min-width:0}
+.lab .nm{font-weight:600;font-size:13.5px;display:block}.lab .fl{font-size:12px;color:var(--mute);display:block;overflow-wrap:anywhere}
+.lab.o{border-left:4px solid var(--open)}.lab.c{border-left:4px solid var(--closed)}
+.lab.sel{outline:2px solid var(--acc);outline-offset:1px}.lab.dim{opacity:.28}
+.detail{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:10px;background:var(--soft)}
+.detail h3{margin:0 0 2px}.tag{display:inline-block;font-size:11.5px;border-radius:99px;padding:0 8px;margin:2px 4px 2px 0;border:1px solid var(--line);background:var(--bg)}
+.tag.o{color:var(--open);border-color:var(--open)}.tag.c{color:var(--closed);border-color:var(--closed)}
+.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;font-size:13.5px;margin:6px 0}
+.kv dt{color:var(--mute)}.kv dd{margin:0}
+.tw{overflow-x:auto;max-width:100%;margin:8px 0}
+table{border-collapse:collapse;font-size:13px;width:100%}
+th{text-align:left;color:var(--mute);font-weight:500;border-bottom:1px solid var(--line);padding:5px 6px;vertical-align:bottom}
+td{padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+td.num,th.num{text-align:right;white-space:nowrap}
+.fm{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:10px 0;overflow-x:auto}
+.fm .eq{font-family:"Cambria Math","STIX Two Math",Cambria,Georgia,serif;font-size:18px;text-align:center;white-space:nowrap;padding:4px 0 6px}
+.fm dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;margin:4px 0 0;font-size:13px}
+.fm dt{font-family:"Cambria Math",Cambria,Georgia,serif;font-style:italic;text-align:right}.fm dd{margin:0}
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:8px 16px;margin:8px 0}
+.ctl label{font-size:13px;display:block;min-width:0}.ctl label b{font-variant-numeric:tabular-nums}
+.out{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:8px;margin:10px 0}
+.stat{border:0;border-radius:10px;padding:10px 12px;background:var(--soft);min-width:0}
+.stat .k{font-size:12px;color:var(--mute)}.stat .v{font-size:22px;font-weight:600;line-height:1.25;overflow-wrap:anywhere}.stat .d{font-size:12px;color:var(--mute)}
+svg{display:block;max-width:100%;height:auto}
+svg text{font-family:ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}svg text:not([fill]){fill:var(--ink)}
+.ill{font-size:11.5px;color:var(--bad);font-weight:600}
+.bars .row{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,1fr) 5.2em;gap:8px;align-items:center;font-size:12.5px;margin:3px 0}
+.bars .row .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bars .track{height:14px;background:var(--soft);border-radius:3px;position:relative;overflow:hidden}
+.bars .fill{position:absolute;left:0;top:0;bottom:0;border-radius:3px}
+.bars .val{text-align:right;font-variant-numeric:tabular-nums}
+.bars .row.hl .nm{font-weight:600}
+.mist{border:1px solid var(--line);border-radius:8px;margin:6px 0;overflow:hidden}
+.mist summary{cursor:pointer;padding:7px 12px;font-size:14px;list-style:none}
+.mist summary::-webkit-details-marker{display:none}
+.mist summary:before{content:"+";display:inline-block;width:1.2em;color:var(--acc);font-weight:600}
+.mist[open] summary:before{content:"\2212"}
+.mist .b{padding:0 12px 9px 30px;font-size:13.5px}
+.split{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 10px;align-items:center;margin:8px 0;font-size:13px}.sb{display:flex;height:24px;border-radius:4px;overflow:hidden}.sb span{display:flex;align-items:center;padding:0 6px;color:var(--bg);font-size:12.5px;white-space:nowrap;overflow:hidden}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:14px 0 4px;overflow-x:auto;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
+.tabs button{font:inherit;font-size:15px;border-radius:0;background:none;border:0;border-bottom:2px solid transparent;color:var(--mute);padding:9px 14px;cursor:pointer;white-space:nowrap;margin-bottom:-1px}
+.tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--acc);font-weight:600}
+.tabs button:hover{color:var(--ink)}
+.tabs{flex-wrap:wrap}.tabsep{align-self:center;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--mute);border-left:1px solid var(--line);padding:0 4px 0 10px;margin-left:6px}
+.tabs button.deep{font-style:italic}
+.deepnote{border:1px dashed var(--line);border-radius:8px;padding:8px 12px;margin:10px 0;font-size:13px;color:var(--mute)}.deepnote b{color:var(--ink)}
+.tab[hidden]{display:none}
+.seg{display:inline-flex;flex-wrap:wrap;max-width:100%;border:1px solid var(--line);border-radius:20px;background:var(--soft);padding:3px;gap:2px;margin:6px 0}.seg button{font:inherit;font-size:13px;background:transparent;color:var(--mute);border:0;border-radius:999px;padding:5px 13px;cursor:pointer}.seg button.on{background:var(--card);color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(20,35,60,.15)}
+.hmwrap{overflow-x:auto;margin:8px 0;border:1px solid var(--line);border-radius:8px}
+table.hm{border-collapse:collapse;font-size:12.5px;min-width:720px;width:100%}
+table.hm th,table.hm td{border-bottom:1px solid var(--line);padding:5px 6px;text-align:center}
+table.hm thead th{font-weight:600;vertical-align:bottom;background:var(--soft)}table.hm thead th small,table.hm th.mh small{display:block;font-weight:400;color:var(--mute);font-size:11px}
+table.hm th.mh{text-align:left;position:sticky;left:0;background:var(--bg);z-index:1;min-width:9.5em}table.hm thead th.mh{background:var(--soft)}
+table.hm td.v{cursor:pointer;font-variant-numeric:tabular-nums;font-weight:600}table.hm td.v.on{outline:2px solid var(--ink);outline-offset:-2px}
+table.hm td.na{color:var(--dim)}table.hm sup{font-size:9px;margin-left:1px}
+.hmleg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--mute)}
+.q{color:var(--mute);font-size:12.5px}.mute{color:var(--mute)}ul.tight{margin:4px 0;padding-left:20px}ul.tight li{margin:3px 0;font-size:14px}
+.chk{font-size:13px;margin:0 10px 0 4px;white-space:nowrap}.plot{margin:8px 0;overflow:hidden}.small{font-size:13px}.hmleg span{display:inline-flex;align-items:center}.hmleg svg{display:inline-block;margin-right:4px}
+.foot{margin-top:30px;font-size:12.5px;color:var(--mute);border-top:1px solid var(--line);padding-top:10px}
+a{color:var(--acc)}a:visited{color:var(--acc)}
+.an-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:10px 0}.an-ctl input[type=range]{flex:1 1 120px;width:auto;min-width:0}
+.an-cap{background:var(--soft);border-left:4px solid var(--acc);border-radius:0 10px 10px 0;padding:10px 14px;margin:8px 0;font-size:14.5px}
+figure.ph{margin:20px 0}figure.ph img{display:block;width:100%;height:auto;border-radius:10px}figure.ph figcaption{font-size:13px;color:var(--mute);margin-top:8px;line-height:1.5}
+figure.ph.side{float:right;width:min(380px,40%);margin:6px 0 14px 26px}section{display:flow-root}.card,details,.tw,.fm{clear:both}.co{display:flow-root}
+@media (max-width:700px){figure.ph.side{float:none;width:auto;margin:16px 0}}
+/* eased steps: RD.anim adds rd-fwd to the card when the step moves forward; marks drawn with class rd-new ease in, rd-gone fade out, and the caption fades in */
+.rd-fwd .rd-new{animation:rdIn .5s cubic-bezier(.2,.7,.2,1) both;transform-box:fill-box;transform-origin:center}
+.rd-fwd .rd-gone{animation:rdGone .6s ease-out both}
+.rd-fade{animation:rdFade .35s ease-out both}
+@keyframes rdIn{from{opacity:0;transform:translateY(-8px) scale(.85)}}
+@keyframes rdGone{from{opacity:.25}}
+@keyframes rdFade{from{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.rd-fwd .rd-new,.rd-fwd .rd-gone,.rd-fade{animation:none}}
+@media (max-width:520px){body{font-size:15px}h1{font-size:26px}h2{margin-top:48px}.w{padding:20px 14px 40px}.card{padding:14px;border-radius:12px}.seg button{padding:5px 10px}code{overflow-wrap:anywhere}math[display=block]{display:block math;max-width:100%;overflow-x:auto;overflow-y:hidden}.fm .eq{font-size:15px}.bars .row{grid-template-columns:minmax(0,8.6em) minmax(0,1fr) 4.4em;font-size:12px}.bars .row .nm{white-space:normal;line-height:1.2}}
+</style><script id="kb-buddy">
+// ---- AI buddy loader: the small script every page carries (apply_buddy.py writes it as the marked kb-buddy block in the head part) ----
+// It loads the buddy (html_utils/kb_buddy.js, one shared file) on every page once the page has loaded. The buddy's toolbar is all it adds:
+// without a Claude key or a GitHub token, the toolbar's Claude and sync buttons say so and open the field to add it.
+// Where it is: on the site, build_site.py writes data-src (the site root's kb_buddy.js, with a version stamp); opened from the repo,
+// the path to html_utils/kb_buddy.js is worked out from the folder technical_knowledge_base in the page's own address.
+// No literal closing-head or opening-body tag may appear in this file: build_site.py inserts its bar at the first of each.
+(function(){
+  if (window.__kbBuddyLoader) return; window.__kbBuddyLoader = 1;
+  // keep WebGL drawing buffers readable, so the buddy can capture a 3D view between frames; this must run before the page's own scripts
+  try { var gc = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function(t, o){ if (/webgl/i.test(String(t))) o = Object.assign({}, o, {preserveDrawingBuffer:true}); return gc.call(this, t, o) } } catch(e) {}
+  var me = document.currentScript, src = me && me.getAttribute('data-src');
+  if (!src) { var h = location.href.split('#')[0], i = h.lastIndexOf('/technical_knowledge_base/'); src = i < 0 ? null : h.slice(0, i + 1) + 'html_utils/kb_buddy.js' }
+  function load(){ if (!src) return; var tag = document.createElement('script'); tag.src = src; tag.async = true; document.head.appendChild(tag) }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', load); else load();
+})();
+</script><!--/kb-buddy-->
+</head><body><div class="w">
+<style id="kb-split">
+/* The split layout (standing rule, 2026-11-06): a section with a visual is two columns, the explanation on the left and the visual on the right,
+   sticky while its section is read; a section without a visual is full width. Below 1100 px the visual sits at the top of its section
+   (a stage stays under the section nav while its steps are read; a figure card scrolls with the text). Classes are prefixed s3 to avoid page classes. */
+.s3sp{position:relative;margin-top:8px}
+.s3R{display:contents}
+.stg{position:sticky;top:50px;z-index:3;height:min(44vh,330px);min-height:250px;margin:6px 0 16px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);display:flex;flex-direction:column;overflow:hidden}
+.stg-top{display:flex;justify-content:space-between;gap:10px;padding:8px 12px 0;font:11.5px/1.3 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.stg-top span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.stg-top span:last-child{white-space:nowrap}
+.stg-cv{position:relative;flex:1;min-height:0}
+.stg canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:pan-y;cursor:grab}.stg canvas.dr{cursor:grabbing}
+.stg-rv{position:absolute;right:8px;top:4px;font-size:12px;padding:2px 10px;border-radius:999px}
+.stg-hint{position:absolute;right:10px;bottom:4px;font:11px ui-monospace,Menlo,monospace;color:var(--mute);pointer-events:none;letter-spacing:.04em}
+.stg-bar{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;padding:6px 10px 8px;border-top:1px solid var(--line);margin:0}
+.stg .stg-bar.an-ctl{flex-wrap:nowrap!important}.stg .stg-bar button{padding:4px 11px;font-size:13px;white-space:nowrap}.stg .stg-bar input.stg-r{flex:1 1 40px!important;min-width:30px!important;width:auto}.stg .stg-bar select{font-size:12.5px;padding:3px 6px}
+/* the step list: the explanation of the animation, one item per step; the current step is marked, a click jumps to it */
+ol.sx{list-style:none;counter-reset:sx;padding:0;margin:12px 0 18px;max-width:46em}
+ol.sx>li{counter-increment:sx;position:relative;padding:8px 12px 8px 40px;margin:0 0 4px;border-radius:10px;border-left:3px solid transparent;cursor:pointer;color:var(--mute);transition:background .25s,color .25s,border-color .25s}
+ol.sx>li::before{content:counter(sx);position:absolute;left:10px;top:9px;width:21px;height:21px;border-radius:50%;border:1px solid var(--line);background:var(--card);font:600 12px/19px ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;text-align:center;color:var(--mute)}
+ol.sx>li b{color:var(--ink)}
+ol.sx>li.done{color:var(--ink)}ol.sx>li.done::before{background:var(--soft)}
+ol.sx>li.on{background:var(--card);color:var(--ink);border-left-color:var(--acc);box-shadow:var(--shadow)}ol.sx>li.on::before{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+ol.sx>li:hover{background:var(--soft)}ol.sx>li.on:hover{background:var(--card)}
+ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.sxh{font-size:12px;color:var(--mute);letter-spacing:.06em;text-transform:uppercase;margin:16px 0 0}
+.s3chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 4px}.s3chips button{border-radius:999px;padding:3px 12px;font-size:13.5px}
+.s3chips button.on{background:var(--c2);border-color:var(--c2);color:var(--bg)}
+.s3q{color:var(--c2);font-weight:600}.s3k{color:var(--c6);font-weight:600}.s3v{color:var(--c4);font-weight:600}
+/* a compact 2D animation card (about 320 px tall or less on a phone) that should stay in view while its step list is read: put it first in .s3R with class s3stick */
+@media (max-width:1099px){.s3stick{position:sticky;top:50px;z-index:3}}
+.s3side .card{margin-top:6px}
+@media (min-width:1100px){
+  .w:has(.tab:not([hidden]) .s3sp){max-width:1380px}
+  /* text outside a split keeps a readable line length on the widened page (2026-11-06) */
+  .w:has(.tab:not([hidden]) .s3sp) .tab :is(p,ul,ol,dl,blockquote):not(.s3sp *):not(.card *):not(td *):not(th *):not(li *):not(.stat *){max-width:52em}
+  .s3sp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);column-gap:40px;align-items:stretch}
+  .s3L{grid-column:1;grid-row:1;min-width:0}
+  .s3R{display:block;grid-column:2;grid-row:1;min-width:0}
+  .stg{top:58px;height:min(calc(100vh - 80px),660px);margin:20px 0 0}
+  .s3side{position:sticky;top:58px;margin-top:20px}
+  .s3L section>h2:first-child{margin-top:44px}
+}
+@media (max-width:520px){.stg{top:50px;height:min(52vh,400px);min-height:270px;border-radius:12px}.stg-bar{gap:4px;padding:5px 6px 6px}.stg .stg-bar button{padding:4px 9px}.stg .stg-bar select{padding:3px 4px}.stg-hint{display:none}ol.sx>li{padding:7px 10px 7px 36px}ol.sx>li::before{left:7px}}
+</style>
+<h1>Model parallelism: tensor, pipeline, context and expert</h1>
+<div class="sub">Lesson 6 of the LLM training course that starts at <a href="https://app.notion.com/p/3c65c17b0d0d81b6876ee72b7056793b" target="_blank" rel="noopener noreferrer">Topic: llm-training-and-post-training</a>: the four ways to split one model across GPUs (its matrices, its layers, its sequence, its experts), worked by hand on robin's shapes, checked on robin-base's real weights on two GPUs, then put together in Llama 3 405B's layout on 16,384 GPUs. The Advanced tab keeps every pipeline schedule, the published layouts and the old page's numbers. Numbers counted by the scripts in the page's <code>src/</code>, measured on two RTX 5090s (torch 2.15, December 2026), or from the papers cited at the end of each section. <span id="rd-time">Reading: 48 min (the optional "Why?" asides and checks 9 min more; the Advanced tab 15 min).</span></div>
+<div class="tabs" role="tablist" id="tabs">
+<button role="tab" data-t="t-read" aria-selected="true">Reading</button><button role="tab" data-t="t-adv" aria-selected="false">Advanced</button><button role="tab" data-t="t-more" aria-selected="false">Further reading</button>
+</div>
+<div class="tab" id="t-read" role="tabpanel">
+<style>
+#t-read h2 .num{color:var(--mute);font-weight:500;margin-right:6px}
+#t-read .rd-ph{font-size:14px;color:var(--ink);font-weight:600;margin:2px 0 8px}
+#t-read .an-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:8px 0}
+#t-read .an-ctl input[type=range]{flex:1 1 120px;width:auto;min-width:0}
+#t-read .an-ctl select{padding:3px 6px}#t-read .an-play{min-width:6.4em}
+#t-read .an-cap{font-size:13px;color:var(--mute);margin:6px 0 0;min-height:1.5em}
+#t-read .dl-open{font-size:16.5px;line-height:1.55}
+#t-read .dl-q{font-weight:600;color:var(--ink)}
+#t-read .dl-def{background:color-mix(in srgb,var(--acc) 9%,var(--bg));border-left:3px solid var(--acc);border-radius:6px;padding:8px 12px;margin:6px 0 12px;font-size:15px}
+#t-read ol.dl-core{margin:4px 0 12px 1.4em;padding:0}#t-read ol.dl-core li{margin:2px 0}
+#t-read ol.chain{margin:.4em 0 .9em 1.3em;padding:0}#t-read ol.chain li{margin:.35em 0}
+#t-read .slogan{font-family:var(--serif);font-size:18px;border-left:4px solid var(--acc);padding:6px 0 6px 14px;margin:14px 0}
+#t-read details.dl-chk{border:1px dashed var(--line);border-radius:10px;margin:14px 0;background:var(--bg)}
+#t-read details.dl-chk>summary{cursor:pointer;padding:8px 12px;font-size:14px;white-space:normal;overflow-wrap:anywhere}
+#t-read details.dl-chk>summary b{color:var(--acc)}
+#t-read details.dl-chk>div{padding:0 12px 10px;font-size:14px}
+#t-read .at{border:1px solid var(--line);border-left:4px solid var(--c4);background:color-mix(in srgb,var(--c4) 7%,var(--bg));border-radius:0 12px 12px 0;padding:10px 14px;margin:18px 0;font-size:14.5px}
+#t-read .at .t{font-weight:700;color:var(--c4);font-size:13px;letter-spacing:.02em;margin-bottom:2px}
+#t-read .at p{margin:6px 0}
+#t-read .recap{font-size:14.5px;color:var(--ink);background:var(--soft);border-radius:10px;padding:8px 12px;margin:14px 0}
+#t-read .recap b:first-child{color:var(--acc)}
+#t-read .wrong{border-left:3px solid var(--bad);padding:4px 0 4px 12px;margin:12px 0}
+#t-read .wrong .t{font-weight:600;color:var(--bad);font-size:13px}
+#t-read .srcs{font-size:12.5px;color:var(--mute);margin:10px 0 0}
+#t-read table.dl-t{font-size:13.5px}#t-read table.dl-t td,#t-read table.dl-t th{padding:5px 8px}
+#t-read .fm{background:var(--soft);border-radius:10px;padding:8px 12px;margin:10px 0;overflow-x:auto}
+#t-read .fm .eq{font-family:"Cambria Math","STIX Two Math",Cambria,Georgia,serif;font-size:16px;padding:3px 0;white-space:normal}
+#t-read pre.code{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px 12px;overflow-x:auto;font-size:12.5px;line-height:1.5;margin:10px 0}
+#t-read .terms{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:3px 14px;font-size:14px;margin:6px 0}
+#t-read .terms dt{font-weight:600}#t-read .terms dd{margin:0}
+#t-read .sum{border:1px solid var(--line);border-radius:14px;padding:6px 16px 12px;background:var(--card);box-shadow:var(--shadow);margin:16px 0;min-width:0;overflow:hidden}
+#t-read .sum .tw{max-width:100%}
+#t-read .mp-leg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;color:var(--mute);margin:4px 0}
+#t-read .mp-leg i{display:inline-block;width:14px;height:10px;border-radius:2px;margin-right:5px;vertical-align:middle}
+@media (max-width:520px){#t-read .terms{grid-template-columns:minmax(0,1fr)}#t-read .terms dd{margin:0 0 6px}#t-read .slogan{font-size:16.5px}}
+#t-read .mp-tbl{font-size:13.5px;width:100%;border-collapse:collapse}
+#t-read .mp-tbl td,#t-read .mp-tbl th{padding:4px 7px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+#t-read .mp-tbl td.n,#t-read .mp-tbl th.n{text-align:right;font-variant-numeric:tabular-nums}
+#t-read .mp-chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 8px}
+#t-read .mp-chips button{font-size:13px;padding:4px 10px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+#t-read .mp-chips button.on{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+#t-read .mp-ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:6px 14px;margin:8px 0;font-size:13px}
+#t-read .mp-ctl label{display:flex;flex-direction:column;gap:2px}
+#t-read .mp-ctl input[type=range]{width:100%}
+#t-read .mp-read{font-size:13.5px;margin:6px 0 0}
+</style>
+<nav class="nav" id="rd-nav">
+<a href="#mp-top">Start</a><a href="#mp-tp">1 Tensor parallelism</a><a href="#mp-pp">2 Pipeline parallelism</a><a href="#mp-sch">3 1F1B and interleaving</a><a href="#mp-cp">4 Context parallelism</a><a href="#mp-ep">5 Expert parallelism</a><a href="#mp-4d">6 The 4D layout</a><a href="#mp-sum">Summary</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="mp-top">
+<h2 style="margin-top:14px">Where we are</h2>
+<p class="dl-open"><b>In lesson 5,</b> robin, the course's 27,435,520-weight storyteller, trained on two GPUs by splitting the batch: each GPU kept a whole copy of the model, took its share of the batch's windows and averaged its gradients with the other GPU (data parallelism, DDP); then each GPU stopped storing what it could share, keeping only a slice of the weights, the gradients and Adam's two averages and fetching the rest when it needed them (sharding: ZeRO and FSDP).</p>
+<p class="dl-open"><b>What lesson 5 could not do.</b> Both methods split the batch. However the stored state is shared out, every GPU still runs whole sequences (a sequence is one window of text: 256 tokens for robin) through every layer of the model. At robin's size that is no limit at all.</p>
+<p class="dl-open"><span class="dl-q">This lesson's question, on a guest model. Llama 3 405B, a 405-billion-weight model, was pretrained on 16,384 H100 GPUs with 80 GB of memory each. One step took 16,777,216 tokens: 2,048 sequences of 8,192 tokens. Two walls stand in the way of lesson 5's methods (Figure 0), and the first is the one that binds:</span></p>
+<ul class="tight">
+<li><b>Too few sequences.</b> Data parallelism gives each GPU at least one whole sequence (a sequence cannot simply be cut by tokens, since attention needs the earlier tokens; section 4 shows what that takes), so at most 2,048 of the 16,384 GPUs could work and 14,336 would wait. Why not take 8 times more sequences per step? Because the batch is set by the training recipe, not by the number of GPUs. Llama 3 grew its batch during the run, from 4M to 8M to 16M tokens, starting small "to improve training stability" and growing it "to improve efficiency", and stopped at 16M. Our reading of why it stopped, not the paper's: past the critical batch size (lesson 2), more sequences per step buy little extra progress per token, so a bigger batch would spend tokens for nothing. So to use every GPU, 8 GPUs must work on every sequence at the same time.</li>
+<li><b>One sequence is big.</b> For the backward pass, a GPU keeps each layer's intermediate results, its activations (lesson 3), until the backward pass has used them. For one 8,192-token sequence through Llama's 126 layers they are several times an H100's 80 GB, and sharding never splits one sequence's activations. On its own this wall would not force several GPUs onto one sequence: recomputation (activation checkpointing, lesson 3) would make one sequence fit on one GPU, and still leave 14,336 GPUs idle.</li>
+</ul>
+<p class="dl-open"><b>What each wall decides.</b> Too few sequences decides that 8 GPUs must share every sequence; the first split of this lesson (section 1) does that on its own, with 8 GPUs sharing every layer. Memory then decides what else is needed. With that split alone, each GPU would still hold an eighth of all 126 layers: 50.7 billion weights, 101 GB in 16-bit numbers for the weights alone, over an H100's 80 GB, plus most or all of an H100 in activations (section 1). There are three ways to fit: recomputation (a third more arithmetic), sharding the weights with FSDP and gathering each layer again in the backward pass (more traffic), or a pipeline that cuts the layers among more GPUs, so each holds fewer layers' weights (at the price of GPUs waiting at the start and end of every step, section 2). Llama 3 chose the pipeline, 16 groups of consecutive layers. The paper says only that its splits make each GPU's weights, optimiser state, gradients and activations fit, that it picked the configuration with a memory estimator and a performance-projection tool, and that it does not reshard the weights after the forward pass, to avoid the extra gather; why a pipeline rather than recomputation is not stated. (The aside below has the activation numbers; section 6 counts the fit.)</p>
+<p class="dl-open"><span class="dl-q">So how can 8 GPUs work on the same sequence at once, and what does each way of doing it cost?</span></p>
+<details class="dl-chk dl-why"><summary><b>How big is one sequence, and would recomputation fit? (optional)</b></summary><div>
+<p><b>575 GB.</b> The standard estimate for a GPT-style layer whose attention scores are not stored (a fused attention kernel such as FlashAttention recomputes them in the backward pass) is about 34 bytes per token per unit of width per layer, in 16-bit numbers (Korthikanti et al. 2022, who count every tensor a layer keeps; the formula's terms are in the <a href="#" data-tab="t-adv">Advanced tab, A1</a>, and lesson 3 derives it): 34 × 8,192 tokens × 16,384 (Llama 3 405B's width) = 4.56 GB per layer, × 126 layers = 575 GB, 7.2 times an H100's 80 GB. Llama's layer differs in detail (its MLP has three matrices, and its attention uses grouped-query attention, where several query heads share one key head and one value head), so read it as an estimate, not a count. Lesson 3 measured about 40 bytes on heron, partly because its runs keep some tensors, each block's input among them, in 32-bit numbers, where Korthikanti's count assumes 16-bit storage throughout.</p>
+<p><b>Recomputation would fit.</b> It keeps each layer's input, 2 bytes per token per unit of width (8,192 × 16,384 × 2 bytes × 126 layers = 33.8 GB), and rebuilds the rest of a layer's activations when the backward pass reaches it, running the forward pass a second time (about a third more arithmetic, since the backward costs about twice the forward). With the weights, gradients and Adam state sharded over all 16,384 GPUs (0.4 GB each) and one layer's 4.56 GB of activations being worked on, that is about 39 GB; one layer's weights, gathered whole to compute it (6.4 GB in 16 bits), bring it to about 45 GB, and that layer's weight gradient, held whole until the GPUs sum their gradients (another 6.4 GB in 16 bits, twice that in 32), to about 52 GB (58 GB), still under 80 GB.</p>
+<p><b>What Llama 3 did.</b> It used no recomputation: the splits of this lesson divide the activations, and it freed every tensor as soon as it was no longer needed (Llama 3 paper, section 3.3.2).</p></div></details>
+<p>robin fits on one GPU, so it needs none of this; we split it anyway, on our two GPUs, because its shapes are small enough to follow by hand and the split model can be checked against the whole one. Llama 3 405B, the guest, gives the scale at the end of each section. Each split gets a short name where it is defined; the name also stands for the split's size. Bird names (robin, wren, heron) name the course's model sizes.</p>
+<p>By the end you will be able to say, for each of the four splits, what it cuts, what communication it needs, how often and how big, and over which wire; and to read the layout Llama 3 used on its 16,384 GPUs.</p>
+<p><b>This lesson's 6 core ideas:</b></p>
+<nav aria-label="This lesson's core ideas"><ol class="dl-core"><li>Tensor parallelism</li><li>Pipeline parallelism</li><li>1F1B and interleaved schedules</li><li>Context parallelism</li><li>Expert parallelism</li><li>The 4D layout</li></ol></nav>
+<p class="small"><b>You need:</b> lesson 5, Data parallelism and sharding (being built: DDP, ZeRO, FSDP and the communication between GPUs, each re-defined here in a clause); <a href="https://app.notion.com/p/4385c17b0d0d817e9dfdc0b66d44be70" target="_blank" rel="noopener noreferrer">lesson 1, The training step</a> (the step these splits share out); lesson 3, Precision and memory (being built: what a step keeps in memory); <a href="https://app.notion.com/p/3fd5c17b0d0d8174980ddde4a20c7b3c" target="_blank" rel="noopener noreferrer">The transformer from zero</a> (attention heads, the MLP, the causal mask).</p>
+<p class="srcs">Sources: Llama 3 paper (<a href="https://arxiv.org/abs/2407.21783" target="_blank" rel="noopener noreferrer">Dubey et al. 2024</a>), section 3.3.2 and Table 4 (16,384 GPUs; 16M tokens per step; 128 data-parallel groups of 16 sequences of 8,192 tokens); activation estimate from <a href="https://arxiv.org/abs/2205.05198" target="_blank" rel="noopener noreferrer">Korthikanti et al. 2022</a>; arithmetic in <code>src/counts.py</code>.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">Figure 0. Lesson 5's methods on Llama 3 405B: too few sequences is the wall that binds</div>
+<div id="mp-f0"></div>
+<p class="an-cap">Top: GPUs against sequences in one step; data parallelism can give work to at most one GPU per sequence (2,048 of 16,384). Bottom: one 8,192-token sequence's activations through 126 layers (about 575 GB, estimate), and the layer inputs recomputation would keep instead (33.8 GB), against one H100's 80 GB. The bottom wall can be climbed by recomputing; the top one cannot.</p>
+</div></div></div></div>
+<div class="s3sp"><div class="s3R"><div class="card s3stick" id="mp-f1c">
+<div class="rd-ph">Figure 1. robin's MLP on two GPUs: columns, then rows, then one sum</div>
+<div id="mp-f1"></div>
+<div class="an-ctl" id="mp-f1k"></div>
+<p class="an-cap" id="mp-f1cap"></p>
+</div></div><div class="s3L">
+<section id="mp-tp">
+<h2><span class="num">1</span>Tensor parallelism: can several GPUs share one layer?</h2>
+<p class="dl-def"><b>Tensor parallelism</b> (TP; "TP 8" means 8 GPUs share each layer): each weight matrix of a layer is cut into slices that live on different GPUs; every GPU multiplies the same tokens by its own slice, and the GPUs then combine the slices' results. The number of GPUs that share a layer is the TP degree, written <i>t</i>.</p>
+<p><b>Where is the work to share?</b> Almost all of a transformer layer's arithmetic is in its matrix multiplications: four in attention (queries, keys, values and the output) and two in the MLP. Start with robin's MLP. A batch of tokens, 512 numbers per token, is multiplied by the up matrix <i>W</i><sub>up</sub> (512 × 2,048); each of the 2,048 results goes through GELU (a function applied to each number on its own); the result is multiplied by the down matrix <i>W</i><sub>down</sub> (2,048 × 512), back to 512 numbers per token. Figure 1 shares it between two GPUs; its steps play by themselves, and you can click any of them.</p>
+<ol class="sx" id="sx-f1">
+<li><b>Setup.</b> Two GPUs, GPU 0 (blue) and GPU 1 (orange), both hold the same tokens: the grey block is the batch, one row per token, 512 numbers wide. The matrices are drawn to scale: <i>W</i><sub>up</sub> is 512 × 2,048, <i>W</i><sub>down</sub> 2,048 × 512.</li>
+<li><b>Cut <i>W</i><sub>up</sub> by columns.</b> GPU 0 holds columns 0 to 1,023 (512 × 1,024, 524,288 weights), GPU 1 columns 1,024 to 2,047. A hidden number needs one column and the whole token, so each GPU computes its 1,024 hidden numbers per token completely.</li>
+<li><b>GELU, no communication.</b> GELU acts on each number alone, so each GPU applies it to its own 1,024 numbers.</li>
+<li><b>Cut <i>W</i><sub>down</sub> by rows.</b> Each GPU holds the 1,024 rows that multiply its own hidden numbers. Its product is tokens × 512, but only a partial sum: each output number needs the contributions of all 2,048 hidden numbers, half of which are on the other GPU.</li>
+<li><b>Add the partial sums.</b> The two GPUs exchange and add their partial sums (an all-reduce, defined below the steps); both end with the full output, tokens × 512, exactly what one GPU would have computed. One sum per MLP.</li>
+</ol>
+<p><b>The all-reduce.</b> An all-reduce is a collective (an operation that every GPU of a group takes part in, lesson 5) after which every GPU holds the element-wise sum of the tensors they all put in. Here each GPU puts in its partial sum and gets the full output back.</p>
+<p><b>The same trick in attention.</b> Attention's heads work independently of each other until the output matrix mixes them. So robin's 8 heads are shared out: heads 0 to 3 on GPU 0, heads 4 to 7 on GPU 1 (the query, key and value matrices cut by columns, 256 of their 512 columns each). Each GPU runs attention for its own heads without talking to the other; the output matrix is cut by rows, which leaves partial sums and a second all-reduce. So each transformer block makes <b>two all-reduces in the forward pass</b>. The backward pass makes <b>two more</b>, one at the input of the attention sub-block and one at the input of the MLP. Each GPU's column slice used the whole input <i>X</i>, so each GPU computes only its part of <i>X</i>'s gradient, and an all-reduce adds the parts. Where the forward pass adds (after the row-split matrices), the backward pass needs nothing: both GPUs already hold the same gradient for the output, because everything after the forward all-reduce, up to the next split matrix, runs identically on both GPUs on identical inputs, so its gradients come out identical too (the equation is below, with the forward ones).</p>
+
+<p><b>Does the split change the result?</b> We ran robin-base on our two GPUs exactly this way, in 32-bit numbers, on the first 16 windows of the held-out text (4,096 tokens, a small sample that happens to be easier than average: robin-base's loss over the whole held-out text is 1.372): the loss was 1.1117351 split against 1.1117352 on one GPU (a difference of 1.2 × 10<sup>−7</sup>), and every gradient matched the whole model's to within 2 × 10<sup>−5</sup> of its size. Counted: 16 all-reduces in the forward pass and 16 in the backward (2 per block, 8 blocks), each of 16 × 256 × 512 = 2,097,152 numbers. Each GPU held 12,582,912 of the blocks' 25,165,824 matrix weights; the embedding, the position table and the LayerNorms stay whole on both. Each GPU also holds the gradients and Adam's two averages of only its own slices, so TP divides the stored state of the split matrices by <i>t</i> as well, with no extra communication: each slice's gradient is complete on its own GPU.</p>
+<p class="slogan">Cut the first matrix by columns and the second by rows: one sum per pair.</p>
+<div class="fm">
+<div class="eq"><i>W</i><sub>up</sub> = [<i>W</i><sub>up,0</sub> &nbsp;<i>W</i><sub>up,1</sub>] (columns) &nbsp;⇒&nbsp; GELU(<i>X</i> <i>W</i><sub>up</sub>) = [GELU(<i>X</i> <i>W</i><sub>up,0</sub>) &nbsp;GELU(<i>X</i> <i>W</i><sub>up,1</sub>)] = [<i>H</i><sub>0</sub> &nbsp;<i>H</i><sub>1</sub>]</div>
+<div class="eq"><i>W</i><sub>down</sub> = [<i>W</i><sub>down,0</sub> ; <i>W</i><sub>down,1</sub>] (rows) &nbsp;⇒&nbsp; <i>Z</i> = <i>H</i><sub>0</sub> <i>W</i><sub>down,0</sub> + <i>H</i><sub>1</sub> <i>W</i><sub>down,1</sub> &nbsp;(the all-reduce)</div>
+<div class="eq">d<i>X</i> = d<i>A</i><sub>0</sub> <i>W</i><sub>up,0</sub><sup>T</sup> + d<i>A</i><sub>1</sub> <i>W</i><sub>up,1</sub><sup>T</sup>, where <i>A</i><sub><i>r</i></sub> = <i>X</i> <i>W</i><sub>up,<i>r</i></sub> is GPU <i>r</i>'s result before GELU &nbsp;(the backward all-reduce, at the MLP's input; the same with the query, key and value slices at attention's input)</div>
+</div>
+<p class="small"><i>X</i> is the batch's tokens (one row each, 512 numbers), <i>H</i><sub><i>r</i></sub> the hidden numbers GPU <i>r</i> computes (1,024 per token), <i>Z</i> the MLP's output. In code, on GPU <i>r</i> of 2 (the matrices written as input × output, as in the figure):</p>
+<pre class="code">h = x @ W_up[:, r*1024:(r+1)*1024]      # (tokens, 1024): this GPU's hidden numbers, complete
+h = gelu(h)                             # one number at a time: no communication
+z = h @ W_down[r*1024:(r+1)*1024, :]    # (tokens, 512): a partial sum
+dist.all_reduce(z)                      # now z is the full output, on both GPUs</pre>
+<div class="wrong"><div class="t">Tempting, but wrong: "cut the first matrix by rows too, and save a step"</div>If <i>W</i><sub>up</sub> were cut by rows, each GPU would multiply half of each token's 512 numbers by half of the matrix and get a partial sum of the numbers that go into GELU. But GELU of a partial sum is not part of the answer: GELU(<i>a</i>) + GELU(<i>b</i>) is not GELU(<i>a</i> + <i>b</i>). On robin's first block the result was 34% wrong (relative). Repairing it needs an all-reduce before GELU and another after <i>W</i><sub>down</sub>: twice the communication. Columns first is what makes one sum per pair enough.</div>
+<p><b>What does it cost?</b> Both all-reduces sit between matrix multiplications, and the next multiplication needs their result, so the GPUs wait for them. The usual way to run an all-reduce is a ring: the GPUs pass pieces of the tensor to their neighbour in a loop, adding as they go, then pass the sums round again. Each GPU then sends and receives 2(<i>t</i> − 1)/<i>t</i> of the tensor per all-reduce (the aside "Where do the collectives go" below shows why): 1 times it for 2 GPUs, 1.75 times for 8. Their size grows with the number of tokens exactly as the arithmetic does, so a bigger batch does not make them relatively cheaper. On our two GPUs, which are connected only through PCIe (the computer's ordinary expansion bus), robin's training step took 78 ms split against 23 ms on one GPU, of which about 63 ms went to the all-reduces. Tensor parallelism needs the fastest link there is: NVLink, which joins the 8 GPUs inside one server (450 GB/s each way per H100), not InfiniBand between servers (50 GB/s per GPU, 9 times less). So a TP group (the GPUs that share a layer) stays inside one server.</p>
+<p><b>What it does to the activations.</b> Each GPU keeps only its slice of the hidden numbers (its 1,024 of 2,048 in the MLP, its 4 of 8 heads in attention), so the activations inside the split parts are divided by <i>t</i>. The rest still keeps every token on every GPU: the LayerNorms, the residual additions, the inputs to the column-split matrices and the dropout masks (dropout, used in training by many models though not by robin, zeroes random numbers, and its mask is kept for the backward pass). <b>Sequence parallelism</b>, used together with TP, removes that last copy: there, each GPU keeps only its own share of the tokens. It costs no extra traffic, because a LayerNorm needs only its own tokens (an aside shows where the collectives move).</p>
+<details class="dl-chk dl-why"><summary><b>Where do the collectives go under sequence parallelism? (optional)</b></summary><div>
+<p>Two collectives replace each all-reduce. A <b>reduce-scatter</b> takes the partial sums after the row-split matrix and leaves each GPU the full sum for its own share of the tokens only; the LayerNorm and residual addition then run on those tokens. Just before the next column-split matrix, which needs every token, an <b>all-gather</b> gives each GPU everyone's pieces. Together they are how an all-reduce is usually done anyway: with <i>t</i> GPUs each tensor is cut into <i>t</i> pieces; in the reduce-scatter GPU <i>r</i> collects and adds everyone's piece <i>r</i>; in the all-gather every GPU sends its summed piece to all the others. Each phase sends (<i>t</i> − 1)/<i>t</i> of the tensor per GPU in a ring, 2(<i>t</i> − 1)/<i>t</i> in all, the same bytes as one all-reduce. Sequence parallelism only splits the two phases and puts the LayerNorm between them. The exact activation formulas, with and without it, are in the <a href="#" data-tab="t-adv">Advanced tab, A1</a>.</p></div></details>
+<details class="dl-chk"><summary><b>Check (optional):</b> with TP over 4 GPUs instead of 2, how many all-reduces does robin's forward pass make, and how many numbers is each?</summary><div>Still 16, each of tokens × 512 numbers (2,097,152 for 16 windows): the count is set by the blocks (two per block) and the size by the tokens and the width. What shrinks is each GPU's share of the matrices and of the arithmetic, a quarter instead of a half; each GPU also sends a little more of each all-reduce, 2 × 3/4 of it instead of 2 × 1/2.</div></details>
+<div class="at"><div class="t">AT SCALE</div>
+<p>Llama 3 405B used TP 8: one group per 8-GPU server, on NVLink. Each GPU held 16 of the 128 query heads, 1 of the 8 key-and-value heads (grouped-query attention: several query heads share one key head and one value head) and 6,656 of the MLP's 53,248 hidden numbers per token. One all-reduce of one 8,192-token sequence is 8,192 × 16,384 numbers, 268 MB in 16-bit numbers, four per layer per sequence (two forward, two backward). With 8 key-and-value heads, 8 is also as far as TP can go without copying heads.</p></div>
+<p class="recap"><b>So far:</b> tensor parallelism lets <i>t</i> GPUs share every layer of the same sequence, for 2 all-reduces per block forward and 2 backward that the GPUs must wait for; so it lives inside one server and stops at about 8. Next: with TP 8, each Llama GPU still holds an eighth of all 126 layers, and of one sequence's activations: about 72 GB with sequence parallelism (575 GB ÷ 8: all 34 bytes per token per unit of width divided by 8), about 220 GB without (Korthikanti et al. count 10 of the 34 bytes in the parts TP leaves whole and 24 in the split parts, so TP alone keeps 10 + 24/8 = 13 bytes: 575 GB × 13/34), either way most or all of an H100. That is what a pipeline buys: it cuts the layers among more GPUs, so each holds fewer layers' weights, without recomputing anything (what it does to the activations depends on the order in which the forwards and backwards run: section 3, and section 6 counts the fit). Can we split the model where little data crosses, so the split can span servers?</p>
+<p class="srcs">Sources: <a href="https://arxiv.org/abs/1909.08053" target="_blank" rel="noopener noreferrer">Shoeybi et al. 2019, Megatron-LM</a> (the column-then-row split; the knowledge base's <a href="https://app.notion.com/p/3c65c17b0d0d8133ae92fbe90a1f308e" target="_blank" rel="noopener noreferrer">Megatron-LM page</a>); <a href="https://arxiv.org/abs/2205.05198" target="_blank" rel="noopener noreferrer">Korthikanti et al. 2022</a> (sequence parallelism); Llama 3 paper section 3.3.2 and its released configuration (heads, width, MLP size); NVLink and InfiniBand: NVIDIA H100 SXM (900 GB/s NVLink in both directions together) and a 400 Gb/s network card per GPU. robin: <code>src/tp_robin.py</code> (<code>out/tp.json</code>; timings rough, shared machine).</p>
+</section>
+</div></div>
+<div class="s3sp"><div class="s3L">
+<section id="mp-pp">
+<h2><span class="num">2</span>Pipeline parallelism: can we split where little data crosses?</h2>
+<p class="dl-def"><b>Pipeline parallelism</b> (PP): the model's layers are cut into consecutive groups, the stages, each on its own GPU (or TP group); the batch is cut into micro-batches, and each micro-batch's activations flow forward from stage to stage while their gradients flow back.</p>
+<p><b>Where little data crosses.</b> Inside a block, TP exchanges data twice. Between two consecutive blocks only one thing passes: each token's hidden numbers, tokens × width. Cut there. robin on our two GPUs: stage 1 is the embedding, the position table and blocks 1 to 4 on GPU 0; stage 2 is blocks 5 to 8, the final LayerNorm, the output layer and the loss on GPU 1. A micro-batch of 32 windows crosses as 32 × 256 × 512 = 4,194,304 numbers going forward (8.4 MB in 16-bit numbers; our timed runs sent them as 32-bit numbers, 16.8 MB), and their gradient, the same size, comes back. This is point-to-point communication: one GPU sends a tensor and one other GPU receives it, once per micro-batch per stage boundary in each direction, instead of TP's two collectives inside every block.</p>
+<p><b>Idle stages.</b> Run the whole batch as one piece and the stages take turns: GPU 1 waits while GPU 0 runs the forward pass of blocks 1 to 4; GPU 0 waits while GPU 1 runs the forward and backward of blocks 5 to 8; GPU 1 waits while GPU 0 runs the backward of blocks 1 to 4. Each GPU is idle half the time. That idle time is the <b>bubble</b>. The fix is lesson 1's micro-batches: cut the batch into <i>m</i> pieces whose gradients add up before the optimiser step (gradient accumulation), and as soon as GPU 0 has sent micro-batch 1 forward, it starts micro-batch 2 while GPU 1 works on micro-batch 1. Running every forward first and then every backward, as in Figure 2, is the order of GPipe (Huang et al. 2019).</p>
+<p><b>Figure 2</b> draws a pipeline of 4 stages (rows are GPUs, time runs to the right; a forward box is 1 time unit and a backward box 2, since a backward pass costs about twice a forward; the number in a box is its micro-batch; hatched grey is idle). Write <i>p</i> for the number of stages and <i>m</i> for the number of micro-batches. With one batch, each GPU is idle 3 of every 4 time units: 75%. With 8 micro-batches, the start (the pipeline filling) and the end (draining) are still idle, but the middle is full: 27%.</p>
+<p class="slogan">Cut the layers; keep every stage busy with micro-batches.</p>
+<div class="fm">
+<div class="eq">idle share = (<i>p</i> − 1) / (<i>m</i> + <i>p</i> − 1)</div>
+<div class="eq">4 stages: <i>m</i> = 1 → 3/4 = 75%; &nbsp;<i>m</i> = 8 → 3/11 = 27%; &nbsp;robin, 2 stages, <i>m</i> = 16 → 1/17 = 5.9%</div>
+</div>
+<p class="small">Why: call a <b>slot</b> the time one stage takes for one micro-batch's forward and backward. Each GPU has <i>m</i> slots of work, but the last backward finishes <i>p</i> − 1 slots later than it would if all stages could start at once: the time to fill the pipeline and to drain it. It drains in every step, because the optimiser step needs every micro-batch's gradient before it changes the weights, and the next step's micro-batches must use the new weights. So the step lasts <i>m</i> + <i>p</i> − 1 slots, of which <i>p</i> − 1 are idle. The 2-to-1 cost of backward to forward changes how long a slot is, not how many slots are idle, so it drops out. The formula assumes equal stages. A small simulator in <code>src/pipe_sim.py</code> draws Figure 2 and gives exactly the formula's numbers.</p>
+<p><b>Measured on robin.</b> We ran this pipeline on our two GPUs with micro-batches of 32 windows (Figure 3). First, it computes the same thing: four micro-batches through the two stages gave the same loss and gradients as one GPU accumulating the same four (to within 6 × 10<sup>−8</sup> of each gradient's size, in 32-bit numbers). Then the bubble: each GPU's idle share, measured from the time it spent computing, against the formula 1/(<i>m</i> + 1) for two stages. We ran two orders of the micro-batches: Figure 2's, and one that starts each backward pass as soon as it can (1F1B, explained in section 3; it changes the memory, not the formula). In the second, GPU 1 was idle 53%, 36%, 22%, 12%, 6% for 1, 2, 4, 8, 16 micro-batches, close to the formula's 50%, 33%, 20%, 11%, 6%. GPU 0 did not follow the formula: it was idle more, 62% falling to 27%, for a reason the formula assumes away: the stages are not equal. Stage 2 also runs the output layer and the loss, so at 16 micro-batches it computed for 117 ms of the 125-ms step against stage 1's 92 ms, and GPU 0 waited for it; Llama 3 lists the same computation imbalance as a problem of pipelines (section 3.3.2). Every number is in the <a href="#" data-tab="t-adv">Advanced tab, A8</a>.</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "<i>p</i> GPUs in a pipeline make a step <i>p</i> times faster"</div>Each micro-batch still goes through all <i>p</i> stages one after another; the GPUs work at the same time only on different micro-batches. With one micro-batch two stages are no faster than one GPU (15 ms a step on two GPUs against 13 ms on one, for one micro-batch of 32 windows; with 16 micro-batches, 125 ms against 202 ms), and the gain approaches <i>p</i> only when <i>m</i> is many times <i>p</i>. So a pipeline needs many micro-batches in every step, which ties it to the batch size.</div>
+<details class="dl-chk"><summary><b>Check (optional):</b> at 16,384 GPUs, each of Llama 3 405B's pipelines had 16 stages and got 16 sequences per step. If each sequence is one micro-batch, what is the idle share?</summary><div>(16 − 1) / (16 + 16 − 1) = 15/31 = 48%: almost half the time. It does not contradict the reported 41% of peak arithmetic by itself, but it makes it hard: with 52% of the time busy, 41% over the whole step needs the GPUs to run at 41/52 = 79% of peak whenever they are busy, attention, LayerNorms and the waits for TP's all-reduces included. That points (it does not prove) to a smaller bubble than 48%; the next section shows how Llama 3 cut it.</div></details>
+<div class="at"><div class="t">AT SCALE</div>
+<p>Llama 3 405B used PP 16: its 126 layers, about 8 per stage, with one layer fewer on the first and last stages to leave room for the embedding and for the output layer and loss. One sequence's activations at a stage boundary are 8,192 × 16,384 numbers, 268 MB in 16-bit numbers, and with TP 8 after TP's last all-reduce all 8 GPUs of the stage hold the same whole activation, so each sends a different eighth, 34 MB, over its own network link, and the receiving stage's 8 GPUs rebuild the whole with an all-gather over NVLink (Narayanan et al.'s scatter-gather): little next to TP's traffic, so the pipeline can cross servers. The paper also lists PP's other prices: a batch-size constraint, the first stage's extra memory, and the last stage's extra work for the output layer and loss.</p></div>
+<p class="recap"><b>So far:</b> pipeline parallelism cuts the model between layers; only activations and their gradients cross, so it can span servers; its price is the bubble, (<i>p</i> − 1)/(<i>m</i> + <i>p</i> − 1) of the time, small only with many more micro-batches than stages. Next: in Figure 2 the first GPU keeps the activations of all 8 micro-batches until their backward passes begin. Is there an order that needs less memory, and can the bubble shrink without more micro-batches?</p>
+<p class="srcs">Sources: <a href="https://arxiv.org/abs/1811.06965" target="_blank" rel="noopener noreferrer">Huang et al. 2019, GPipe</a> (micro-batches and the bubble); <a href="https://arxiv.org/abs/2104.04473" target="_blank" rel="noopener noreferrer">Narayanan et al. 2021</a> (the bubble formula, sending an eighth per TP rank); Llama 3 paper section 3.3.2 (PP's three problems, one layer fewer on the first and last stages) and Table 4 (16 sequences per data-parallel group at 16,384 GPUs). robin: <code>src/pp_robin.py</code> (<code>out/pp.json</code>; timings rough, shared machine, two GPUs over PCIe); timelines: <code>src/pipe_sim.py</code>.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">Figure 2. Four stages: one batch leaves each GPU idle 75% of the time, 8 micro-batches 27%</div>
+<div class="mp-chips" id="mp-f2m"><button data-m="1" class="on">One batch (m = 1)</button><button data-m="8">8 micro-batches</button></div>
+<div id="mp-f2"></div>
+<p class="an-cap" id="mp-f2cap"></p>
+</div><div class="card">
+<div class="rd-ph">Figure 3. robin in two stages on two GPUs: measured idle share against the formula</div>
+<div id="mp-f3"></div>
+<p class="an-cap">Each GPU's idle share of the step (1 − its computing time ÷ the step's time) for 1 to 16 micro-batches of 32 windows, in both orders (GPipe and 1F1B), against 1/(<i>m</i> + 1). Rough timings on a shared machine.</p>
+</div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="mp-sch">
+<h2><span class="num">3</span>1F1B and interleaved schedules: how do we shrink the memory and the bubble?</h2>
+<p class="dl-def"><b>A pipeline schedule</b> is the order in which each stage runs its micro-batches' forward and backward passes. In <b>1F1B</b> (one forward, one backward), each stage, after a short start-up, alternates one forward and one backward. In an <b>interleaved</b> schedule, each GPU holds <i>v</i> separate groups of consecutive layers (layer groups) instead of one run of them, so every micro-batch visits every GPU <i>v</i> times.</p>
+<p><b>The input: what a stage must keep.</b> A micro-batch's activations stay on a stage from its forward pass until its backward pass has used them. So a stage's memory is set by how many micro-batches are between their forward and their backward at once, and that number is what the order decides.</p>
+<p><b>1F1B's rule.</b> Stage <i>i</i> (counting from 0) runs at most <i>p</i> − <i>i</i> forwards before its first backward, then strictly alternates one backward and one forward (Narayanan et al. 2021, PipeDream-Flush). So the first stage holds at most <i>p</i> micro-batches (<i>m</i> if <i>m</i> is smaller), the last only 1, however large <i>m</i> grows.</p>
+<p><b>Why stopping there costs nothing.</b> The first backward cannot reach stage <i>i</i> before micro-batch 1 has gone forward through every later stage and come back: that wait is the pipeline's fill, the same as in GPipe. More forwards run during the wait would not make the step shorter, because the last stage, once its first micro-batch arrives, already alternates forward and backward without a gap; the extra micro-batches could only queue in front of it, held in memory. <i>p</i> − <i>i</i> forwards are just enough to keep the stages after stage <i>i</i> fed. Figure 4 plays the three orders on 4 stages and 8 micro-batches, with the number each GPU holds at its peak on the right:</p>
+<ol class="sx" id="sx-f4">
+<li><b>GPipe.</b> Every forward, then every backward (Figure 2's order). GPU 0 finishes all 8 forwards by time 8 and its first backward starts only at time 17, so it holds all 8 micro-batches: memory grows with <i>m</i>, the very number that shrinks the bubble. Idle 27%.</li>
+<li><b>1F1B, start-up.</b> Count a forward as 1 unit of time and a backward as 2. GPU 0 runs forwards 1 to 4 (its cap, <i>p</i> − 0 = 4) by time 4. Micro-batch 1 reached GPU 3 at time 3; its backward runs there from 4 to 6, on GPU 2 from 6 to 8, on GPU 1 from 8 to 10, and reaches GPU 0 at time 10. GPU 0 waits from 4 to 10 instead of running forwards 5 to 8, which GPU 1 could not take any sooner: GPU 1 is under its own cap, <i>p</i> − 1 = 3 forwards before its first backward, which comes only at time 8. GPU 0 holds 4 micro-batches. (This start-up has nothing to do with lesson 1's learning-rate warmup.)</li>
+<li><b>1F1B, steady state.</b> From then on each stage alternates: one backward, which frees one micro-batch, then one forward, which adds one. The count stays where the start-up left it, whatever <i>m</i> is: 4 on GPU 0, 3 on GPU 1, 2 on GPU 2 and 1 on GPU 3.</li>
+<li><b>1F1B, drain.</b> When the forwards run out, only backwards remain and the counts fall to 0. The pipeline filled at the start and drains at the end exactly as in GPipe, so the idle share is the same, 27%. 1F1B changed the memory, not the bubble.</li>
+<li><b>Interleaved, v = 2.</b> Each GPU now holds two layer groups of half a stage each (the lighter boxes are its second group). A micro-batch makes 8 hops, 0, 1, 2, 3, 0, 1, 2, 3, each half as long. But only the first 3 hops are waited for: once micro-batch 1 has passed GPUs 0, 1 and 2, GPU 3 has work. The later hops cost no waiting, because while micro-batch 1 travels on, the GPUs behind it are busy with the micro-batches that follow: by the time micro-batch 1 comes back to GPU 0 for its second group, GPU 0 has been busy with micro-batches 2, 3 and 4. Idle 16%.</li>
+</ol>
+<p><b>Measured on robin.</b> With 16 micro-batches of 32 windows, GPU 0's memory above its weights peaked at 11.5 GB under GPipe against 1.82 GB under 1F1B; GPipe's peak grew with <i>m</i> (0.81, 1.52, 2.95, 5.81, 11.53 GB for <i>m</i> = 1 to 16), while 1F1B's stayed at or under 1.82 GB (Figure 4b). With 2 stages 1F1B holds 2 micro-batches at every <i>m</i>, and at <i>m</i> = 2 its peak equals GPipe's, 1.52 GB; its slow rise to 1.82 GB at <i>m</i> = 16 is not explained by what it holds, and we did not trace it. The idle shares were not quite equal on our machine: at 16 micro-batches GPU 1 idled 14% under GPipe against 6% under 1F1B (Figure 3). The timing model predicts no difference; our guess, not tested, is that the sends over PCIe overlap less with the arithmetic when GPipe issues them in one burst.</p>
+<p><b>Why interleaving shrinks the bubble.</b> The waiting is still the first <i>p</i> − 1 hops at the start and the last <i>p</i> − 1 at the end, as in Figure 4's last step, but each hop is now a layer group, 1/<i>v</i> of a stage's work. The idle time is divided by <i>v</i> while the useful work is not:</p>
+<div class="fm">
+<div class="eq">idle share (interleaved) = (<i>p</i> − 1) / (<i>v</i> <i>m</i> + <i>p</i> − 1)</div>
+<div class="eq">4 stages, 8 micro-batches: <i>v</i> = 1 → 3/11 = 27%; &nbsp;<i>v</i> = 2 → 3/19 = 16%</div>
+</div>
+<p>The price: a micro-batch now crosses between GPUs <i>v</i> times as often, so there are <i>v</i> times as many sends (each the same size), and GPU 0 holds a little more during the start-up. Megatron's interleaved start-up runs (<i>p</i> − <i>i</i> − 1) × 2 + (<i>v</i> − 1) × <i>p</i> layer-group forwards on stage <i>i</i>, then one more before its first backward: for GPU 0 in Figure 4, 3 × 2 + 1 × 4 + 1 = 11 layer groups, each half a stage's layers, so (counting a group's activations as half a stage's) 5.5 micro-batches' worth instead of 4. That is also why <i>v</i> cannot grow without limit: every send is waited for by the next GPU, so a layer group must keep enough arithmetic that its sends stay small next to it, and the layers must split roughly evenly into <i>p</i> × <i>v</i> groups.</p>
+<p class="slogan">1F1B caps the memory; interleaving cuts the bubble.</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "1F1B shrinks the bubble"</div>It does not: GPipe and 1F1B wait for the same filling and draining and idle the same (<i>p</i> − 1)/(<i>m</i> + <i>p</i> − 1). 1F1B changes the memory, at most <i>p</i> micro-batches held instead of <i>m</i>. The bubble shrinks with more micro-batches, with interleaving, or with the schedules in the aside below.</div>
+<p><b>Try it (Figure 4c).</b> Before moving the sliders, predict: for Llama's 16 stages and 16 micro-batches, what does interleaving with <i>v</i> = 2 do to the idle share of 48%, and <i>v</i> = 4?</p>
+<details class="dl-chk"><summary><b>Check (optional):</b> 8 stages and 20 micro-batches. Switching from GPipe to 1F1B does what to the idle share, and to the first stage's memory?</summary><div>The idle share stays 7/27 = 26%; the first stage's activations fall from 20 micro-batches to 8. Interleaving with <i>v</i> = 2 would take the idle share to 7/47 = 15%.</div></details>
+<details class="dl-chk dl-why"><summary><b>Two ways to write the bubble (optional)</b></summary><div>
+<p>This page gives the bubble as a share of the step's whole time, (<i>p</i> − 1)/(<i>v</i> <i>m</i> + <i>p</i> − 1). Megatron-LM's paper and the Llama 3 paper give it as a fraction of the ideal time (the time with no bubble): (<i>p</i> − 1)/(<i>v</i> <i>m</i>), so 15/16 = 94% for Llama's 16 stages and 16 micro-batches, where this page says 48%. They describe the same waiting: 94% more time than ideal is 48% of the total.</p></div></details>
+<details class="dl-chk dl-why"><summary><b>Zero-bubble schedules and DualPipe (optional)</b></summary><div>
+<p>A backward pass computes two things: the gradient for the stage's input, which the previous stage is waiting for, and the gradient for the stage's weights, which nobody is waiting for. Zero-bubble schedules (Qi et al. 2023) split them and push the weight gradients into the idle slots; ZB-H1 cuts the bubble to a third of 1F1B's at the same memory, ZB-H2 removes it for about twice the activations. DeepSeek-V3's DualPipe feeds micro-batches in from both ends of the pipeline and overlaps each forward pass of a layer group with a backward pass of another, hiding the communication of section 5 inside the arithmetic; it keeps two copies of the weights. Their bubble formulas, and Llama 3's tunable schedule, are in the <a href="#" data-tab="t-adv">Advanced tab, A3</a>.</p></div></details>
+<div class="at"><div class="t">AT SCALE</div>
+<p>Llama 3 405B used an interleaved schedule with <i>V</i> layer groups per GPU and wrote its bubble as (PP − 1)/(<i>V</i> × <i>M</i>) of the ideal time; the paper does not say what <i>V</i> was. With 16 stages and 16 micro-batches, <i>v</i> = 2 would take the idle share from 48% to 32%, <i>v</i> = 4 to 19%. At Llama's <i>p</i> = <i>m</i> = 16, 1F1B holds 16 micro-batches on the first stage, as many as GPipe would: 1F1B pays off only when <i>m</i> is larger than <i>p</i>. Its MFU (model FLOPs utilisation: the share of the GPUs' peak arithmetic actually used) fell from 43% to 41% when each pipeline's share went from 32 sequences to 16, which the paper puts down to the smaller batch per data-parallel group: fewer micro-batches, more bubble.</p></div>
+<p class="recap"><b>So far:</b> the schedule decides memory and bubble: GPipe holds <i>m</i> micro-batches, 1F1B at most <i>p</i>, with the same bubble; interleaving divides the bubble's time by <i>v</i> for <i>v</i> times the sends. Next: TP and PP divide a sequence's activations, but the activations also grow with its length. What if one sequence is 16 times longer?</p>
+<p class="srcs">Sources: <a href="https://arxiv.org/abs/2104.04473" target="_blank" rel="noopener noreferrer">Narayanan et al. 2021</a> (PipeDream-Flush 1F1B, the interleaved schedule, (p − 1)/(v · m)); <a href="https://arxiv.org/abs/1806.03377" target="_blank" rel="noopener noreferrer">Harlap et al. 2018, PipeDream</a>; <a href="https://arxiv.org/abs/2401.10241" target="_blank" rel="noopener noreferrer">Qi et al. 2023, Zero bubble pipeline parallelism</a>; DeepSeek-V3 report section 3.2.1 and Table 2; Llama 3 paper section 3.3.2. robin: <code>src/pp_robin.py</code>; timelines and the widget: <code>src/pipe_sim.py</code> (the page runs the same simulator).</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="mp-f4c0">
+<div class="rd-ph">Figure 4. The same 4 stages and 8 micro-batches under three schedules</div>
+<div id="mp-f4"></div>
+<div class="an-ctl" id="mp-f4k"></div>
+<p class="an-cap" id="mp-f4cap"></p>
+</div><div class="card">
+<div class="rd-ph">Figure 4b. robin, GPU 0: memory above the weights grows with m under GPipe, not under 1F1B</div>
+<div id="mp-f4b"></div>
+<p class="an-cap" id="mp-f4bcap"></p>
+</div><div class="card" id="mp-f4c">
+<div class="rd-ph">Figure 4c. Idle share for any pipeline: move p, m and v</div>
+<div class="mp-ctl">
+<label><span>Stages, <i>p</i> = <b id="mp-pv">16</b></span><input type="range" id="mp-p" min="2" max="32" step="1" value="16" aria-label="stages"></label>
+<label><span>Micro-batches, <i>m</i> = <b id="mp-mv">16</b></span><input type="range" id="mp-m" min="1" max="64" step="1" value="16" aria-label="micro-batches"></label>
+<label><span>Layer groups per GPU, <i>v</i> = <b id="mp-vv">1</b></span><input type="range" id="mp-v" min="1" max="4" step="1" value="1" aria-label="layer groups per GPU"></label>
+</div>
+<div id="mp-f4cb"></div>
+<p class="an-cap" id="mp-f4ccap"></p>
+</div></div></div></div>
+<div class="s3sp"><div class="s3R"><div class="card s3stick" id="mp-f5c">
+<div class="rd-ph">Figure 5. One window on two GPUs: who computes which part of causal attention</div>
+<div class="mp-chips" id="mp-f5m"><button data-m="bal" class="on">Balanced chunks</button><button data-m="half">Plain halves</button></div>
+<div id="mp-f5"></div>
+<div class="an-ctl" id="mp-f5k"></div>
+<p class="an-cap" id="mp-f5cap"></p>
+</div></div><div class="s3L">
+<section id="mp-cp">
+<h2><span class="num">4</span>Context parallelism: what if one sequence is too long?</h2>
+<p class="dl-def"><b>Context parallelism</b> (CP): each sequence's tokens are shared out among GPUs, every GPU running every layer on its own tokens; attention, the only place where tokens look at each other, gets the other GPUs' keys and values.</p>
+<p><b>Why it is needed.</b> TP and PP divide the activations by the size of their groups, but the activations of one sequence also grow with its length. Llama 3's long-context stage grew its sequences in six steps up to 131,072 tokens (128K), 16 times the 8,192 of the main stage; the activations grow with the length, so one such sequence's are about 16 times 575 GB, some 9,200 GB by the same estimate. The cure is to cut the sequence itself.</p>
+<p><b>Most of a layer needs nothing from the other GPUs.</b> Take one of robin's 256-token windows on two GPUs. The MLP, the LayerNorms and the query, key and value matrices work on each token by itself, so each GPU runs them on its own tokens, with whole weights and no communication. Attention is different: with the causal mask, the query of token 200 must be compared with the keys of tokens 0 to 200 and must sum their values, wherever those tokens live.</p>
+<p><b>The causal mask makes plain halves unfair.</b> Count the work as query-key pairs. Token <i>k</i> (counting from 0) is compared with <i>k</i> + 1 keys, so late tokens cost more than early ones. With plain halves, GPU 0 (tokens 0 to 127) computes 8,256 pairs and GPU 1 (tokens 128 to 255) computes 24,640, three times as many, and GPU 0 waits. Llama 3's fix: cut the sequence into 2 × CP chunks and give GPU <i>i</i> chunks <i>i</i> and 2 × CP − 1 − <i>i</i>, one early and one late. For robin on two GPUs, that is 4 chunks of 64 tokens: GPU 0 takes chunks 0 and 3, GPU 1 chunks 1 and 2, and each computes exactly 16,448 pairs.</p>
+<p><b>Ring attention: bringing the keys to the queries.</b> Each GPU starts with the keys and values of its own tokens. Figure 5 plays the two steps of the ring on two GPUs:</p>
+<ol class="sx" id="sx-f5">
+<li><b>Setup.</b> The square is causal attention for one 256-token window: rows are queries, columns are keys, both in 4 chunks of 64 tokens; only the lower triangle is computed (a token sees itself and earlier tokens). Each row of chunks belongs to the GPU that holds those queries (blue GPU 0, orange GPU 1).</li>
+<li><b>Ring step 1: own keys.</b> Each GPU compares its queries with the keys it holds, its own, and keeps a partial result for every query.</li>
+<li><b>Pass the block on.</b> Each GPU sends its keys and values to the next GPU in the ring and receives the previous one's (with two GPUs, they swap).</li>
+<li><b>Ring step 2: the other keys.</b> Each GPU compares its queries with the block it received and merges the new partial results into the old ones. After CP steps every query has met every earlier key, and the two GPUs did equal work. In the backward pass the gradients of the keys and values travel round the ring the same way, so the traffic doubles.</li>
+</ol>
+<p><b>How partial results are merged.</b> A softmax over a row of scores needs the whole row, yet each GPU sees the row in pieces. But attention is a ratio of two sums over the keys (the exponentials of the scores times the values, over the exponentials alone), and sums can be built a block at a time: keep, for each query, the two running sums. One more number is kept, the largest score seen so far, which is subtracted inside every exponential so that e to a large score does not overflow; when a new block brings a larger score, both old sums are multiplied by the same factor to put them on the new largest score. Because both sums are scaled alike, their ratio, the attention, comes out exactly as if it had been computed at once, and the order of the blocks does not matter. (The same trick, called the online softmax, is how a fused attention kernel works inside one GPU: the <a href="https://app.notion.com/p/3c65c17b0d0d81b9ab89c1bb7238cb6c" target="_blank" rel="noopener noreferrer">Writing kernels page</a> owns it.) On robin-base's real first layer, simulated on the CPU, the ring's output matched ordinary attention on the whole window to within 4.2 × 10<sup>−7</sup> (the largest output number is 0.70), for two GPUs and for four.</p>
+<details class="dl-chk dl-why"><summary><b>Why does the running rescale give exactly the softmax? (optional)</b></summary><div>
+<p>For one query with scores <i>s</i><sub><i>j</i></sub> and values <i>v</i><sub><i>j</i></sub>, attention is Σ<sub><i>j</i></sub> e<sup><i>s</i><sub><i>j</i></sub></sup> <i>v</i><sub><i>j</i></sub> / Σ<sub><i>j</i></sub> e<sup><i>s</i><sub><i>j</i></sub></sup>: two sums, over all keys, divided at the end. Sums can be built block by block. The running maximum <i>M</i> is subtracted only so that e to a large score does not overflow: keeping <i>ℓ</i> = Σ<sub><i>j</i></sub> exp(<i>s</i><sub><i>j</i></sub> − <i>M</i>) and <i>o</i> = Σ<sub><i>j</i></sub> exp(<i>s</i><sub><i>j</i></sub> − <i>M</i>) <i>v</i><sub><i>j</i></sub>, a new block with a larger maximum <i>M</i>′ multiplies both by exp(<i>M</i> − <i>M</i>′) before adding its own terms. At the end <i>o</i> / <i>ℓ</i> is the same ratio, because every term was scaled by the same factor. The code is <code>src/ring_cpu.py</code>.</p></div></details>
+<p><b>Llama 3's variant: gather once.</b> Instead of passing blocks round a ring, every GPU can collect all the keys and values at once with an all-gather (each GPU receives every other GPU's piece) and then attend its own queries. The ring's passes can hide behind the arithmetic, since each GPU computes on the block it holds while the next one is on its way; the gather cannot, because nothing can be computed until the keys arrive. But with grouped-query attention the keys and values are small (in Llama 3 405B, keys and values together have 8 times fewer numbers per token than the queries), and it handles document masks (lesson 1) easily: once a GPU holds every key and value, it applies any mask locally, while a ring must work out, block by block, which tokens of a passing block its queries may see. Llama 3 chose it. Either way CP moves far fewer bytes than TP: per layer it sends only keys and values (8 times fewer numbers per token than the activation), where TP all-reduces the whole activation four times. Per GPU and per layer in Llama 3's 128K stage (TP 8, CP 16, forward and backward), that is about 126 MB for CP against 1,879 MB for TP, about 15 times less. The inputs: each GPU holds 131,072 / 16 = 8,192 tokens; for CP it receives the other 15/16 of the sequence's keys and values, 256 numbers per token for its TP rank (its 1 key head and 1 value head of 128 numbers each), in 2 bytes, once forward and once backward: 15/16 × 131,072 × 256 × 2 bytes × 2 = 126 MB; for TP it runs 4 all-reduces of its 8,192 tokens × 16,384 numbers × 2 bytes (268 MB), each sending 1.75 times that: 4 × 1.75 × 268 MB = 1,879 MB.</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "context parallelism is sequence parallelism"</div>Both cut along the tokens, but sequence parallelism (section 1) lives inside a TP group and cuts only the parts TP leaves whole, LayerNorm and dropout, while attention still sees every token on every GPU. Context parallelism cuts attention itself, works across its own group of GPUs, and can be used without TP. Neither shrinks the weights: CP keeps whole weights on every GPU, so it is combined with TP or sharding for those.</div>
+<details class="dl-chk"><summary><b>Check (optional):</b> robin's window on CP 4. How many chunks, and which does GPU 2 take?</summary><div>2 × 4 = 8 chunks of 32 tokens; GPU 2 takes chunks 2 and 8 − 1 − 2 = 5. Every GPU then computes 8,224 query-key pairs (a quarter of 32,896); plain quarters would give 2,080, 6,176, 10,272 and 14,368.</div></details>
+<div class="at"><div class="t">AT SCALE</div>
+<p>Llama 3 405B's 128K stage ran TP 8 × CP 16 × PP 16 on the same 16,384 GPUs, with 8 copies of the pipeline instead of 128: each sequence of 131,072 tokens was cut into 32 chunks of 4,096, GPU 0 of a CP group holding chunks 0 and 31. The copies fell from 128 to 8 to make room, because a step still held 16M tokens, now 128 sequences.</p></div>
+<p class="recap"><b>So far:</b> context parallelism cuts one sequence's tokens across GPUs; only attention needs the others' keys and values, passed round a ring (or gathered at once) and merged exactly, with chunks paired early with late so the causal mask gives equal work. Next: the last split is for a different kind of model, where each token uses only a few of many MLPs.</p>
+<p class="srcs">Sources: Llama 3 paper section 3.3.2 (2 × CP chunks, the all-gather variant and its two reasons) and Table 4; <a href="https://arxiv.org/abs/2310.01889" target="_blank" rel="noopener noreferrer">Liu, Zaharia and Abbeel 2023, Ring Attention</a>; the merge rule from <a href="https://app.notion.com/p/3c65c17b0d0d81e4a3e8e7a2c4771381" target="_blank" rel="noopener noreferrer">FlashAttention</a>. robin: <code>src/ring_cpu.py</code> (<code>out/ring.json</code>, robin-base's first layer, held-out window 0); counts in <code>src/counts.py</code>.</p>
+</section>
+</div></div>
+<div class="s3sp"><div class="s3R"><div class="card s3stick" id="mp-f6c">
+<div class="rd-ph">Figure 6. Four GPUs, one MLP each: tokens travel to the MLP they were routed to, and back</div>
+<div id="mp-f6"></div>
+<div class="an-ctl" id="mp-f6k"></div>
+<p class="an-cap" id="mp-f6cap"></p>
+</div></div><div class="s3L">
+<section id="mp-ep">
+<h2><span class="num">5</span>Expert parallelism: where do the experts live?</h2>
+<p class="dl-def"><b>Expert parallelism</b> (EP): some models replace an MLP by several MLPs, the experts, of which each token uses only a few (a mixture-of-experts layer); expert parallelism shares the experts out among GPUs; each token is sent to the GPU that holds its chosen expert in one all-to-all (a collective in which every GPU sends a different piece to every other GPU), and its result comes back in a second all-to-all.</p>
+<p><b>A different kind of model.</b> In a mixture-of-experts (MoE) model, some layers have several MLPs, the experts, instead of one; a small router (a matrix that scores the experts for each token) picks the top <i>k</i> experts for each token, and only those run on it. The model holds many more weights than one token uses: DeepSeek-V3 holds 671 billion and uses about 37 billion per token. robin is dense (one MLP per block), so picture a hypothetical robin whose every MLP is replaced by 4 experts of the same size, each token routed to one of them (<i>k</i> = 1). The <a href="https://app.notion.com/p/3fd5c17b0d0d81fda06bf955af7c2b58" target="_blank" rel="noopener noreferrer">Mixture of experts</a> page teaches routers and balancing.</p>
+<p><b>Why the experts are a natural cut.</b> Each expert is a separate MLP that only some tokens visit, so putting one expert on each GPU splits the expert weights four ways without cutting any matrix. The rest of the block (attention, LayerNorms, the router) is ordinary and stays copied on every GPU, which runs it on its own tokens as in data parallelism. Figure 6 plays one MoE layer:</p>
+<ol class="sx" id="sx-f6">
+<li><b>Setup.</b> Four GPUs, each holding one expert (its colour) and 1,024 tokens of its own batch. Each token's colour is the expert the router chose for it; here the router spreads them evenly, 256 tokens of each colour on every GPU.</li>
+<li><b>Dispatch: an all-to-all.</b> Every GPU sends each token to the GPU that holds its expert: it keeps 256 and sends 768 (256 to each of the other three), 768 × 512 numbers, 786 KB in 16-bit numbers; it receives 768. An all-to-all is the collective in which every GPU sends a different piece to every other GPU.</li>
+<li><b>The experts run.</b> Each GPU runs its expert on the 1,024 tokens that chose it, its own 256 and 768 from the others.</li>
+<li><b>Combine: a second all-to-all.</b> Each result goes back to the GPU its token came from, so the next layer finds every token where it started.</li>
+<li><b>An uneven router.</b> If 40% of all tokens choose expert 0, GPU 0 must run 1,638 tokens while the others run about 819 each: the layer takes 1.6 times as long as balanced, and three GPUs wait for one.</li>
+</ol>
+<p><b>The price.</b> Two all-to-alls per MoE layer in the forward pass and two in the backward (the gradients travel the same routes in reverse), and the slowest GPU sets the pace, which is why MoE training adds a balancing term or bias that pushes the router towards even loads (the Mixture of experts page). What happens past an even load depends on the system: some give each expert a capacity and drop the overflow (Switch Transformers): a dropped token skips the expert layer and goes on through the residual connection unchanged; others, DeepSeek-V3 among them, drop none and rely on the balancing. Gradients follow the weights: an expert's gradient is complete on its own GPU, since every token routed to it was computed there, so it needs no all-reduce among the GPUs that share the experts; only if the same expert is held on several GPUs, as when there are more GPUs than one set of experts needs (section 6 shows such a case), do those copies average their gradients. The copied parts, attention and the rest, are averaged as in lesson 5. What EP saves is the expert weights: each GPU holds one of the four experts, so the model can grow by adding experts without each GPU holding more.</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "expert parallelism shrinks every GPU's memory"</div>It spreads only the experts. Attention, the embedding and the LayerNorms are still copied on every GPU, as are their gradients and optimiser state, so EP is combined with sharding (lesson 5) or another split for those parts.</div>
+<details class="dl-chk"><summary><b>Check (optional):</b> with balanced top-2 routing (each token goes to two experts), how many token copies leave each GPU in the dispatch?</summary><div>Each of the 1,024 tokens goes to 2 experts, and 3 in 4 of the experts are on other GPUs: 2 × 1,024 × 3/4 = 1,536 copies, twice top-1's 768. Each copy comes back in the combine, where its two results are added.</div></details>
+<div class="at"><div class="t">AT SCALE</div>
+<p>DeepSeek-V3 has 256 routed experts (the router picks among them) and 1 shared expert (one every token goes through, no routing) in each MoE layer, and sends each token to 8 of the routed ones; it drops no tokens, keeping the loads even with its balancing instead of a capacity cap. It trained on 2,048 H800 GPUs (the H100's export version, with slower NVLink) with 64-way EP spread over 8 servers (4 experts per GPU), so the all-to-alls cross InfiniBand; it caps each token at 4 servers to limit that traffic, and gives 20 of each GPU's 132 processor cores (SMs) to communication: its all-to-all is a GPU program that packs, forwards and unpacks the tokens, so it runs on cores taken from the arithmetic. Even so, computation and communication took about equal time (about 1:1), which is why its pipeline schedule overlaps one micro-batch's all-to-all with another's arithmetic (section 3's aside). It used no tensor parallelism at all; the report's stated reason is that it "meticulously" cut the training's memory footprint (recomputing its RMSNorms and some attention projections in the backward pass, keeping a running average of the weights in CPU memory, and sharing the embedding with the output layer of its extra prediction module, section 3.2.3), which made "costly tensor parallelism" unnecessary.</p></div>
+<p class="recap"><b>So far:</b> expert parallelism puts different experts on different GPUs and moves the tokens to them and back with two all-to-alls per layer, forward and backward; the busiest expert sets the pace. Next: four splits plus data parallelism, on 16,384 GPUs at once. Which goes where?</p>
+<p class="srcs">Sources: <a href="https://arxiv.org/abs/2412.19437" target="_blank" rel="noopener noreferrer">DeepSeek-V3 technical report</a> section 3.2 (64-way EP over 8 nodes, at most 4 nodes per token, 20 SMs, the 1:1 ratio, "without using costly tensor parallelism"), section 2 (256 routed and 1 shared expert, 8 per token; 671B total, 37B per token); the knowledge base's <a href="https://app.notion.com/p/3c65c17b0d0d815fb8dac9ba1e35ab81" target="_blank" rel="noopener noreferrer">DeepSeek-V3 page</a>; <a href="https://arxiv.org/abs/2006.16668" target="_blank" rel="noopener noreferrer">Lepikhin et al. 2020, GShard</a> (experts on devices with all-to-all routing). The 4-expert robin is hypothetical; its counts are in <code>src/counts.py</code>.</p>
+</section>
+</div></div>
+<div class="s3sp"><div class="s3L">
+<section id="mp-4d">
+<h2><span class="num">6</span>The 4D layout: where does each split go?</h2>
+<p class="dl-def"><b>A 4D layout</b> (also called a device mesh) arranges the GPUs in a grid with one axis per kind of split, here TP × CP × PP × DP (DP for data parallelism, lesson 5); each GPU has one coordinate on each axis, the GPUs that differ only on one axis form that axis's group (they run its collectives together), and the product of the axis sizes is the number of GPUs.</p>
+<p><b>Llama 3 405B's grid.</b> Its main stage used 16,384 = 8 × 1 × 16 × 128 GPUs: TP 8, CP 1 (no context parallelism at 8,192 tokens), PP 16, DP 128. Read it from the inside out (Figure 7). A TP group is the 8 GPUs of one server, sharing every matrix of a stage. A pipeline is 16 such servers in a row, one per stage: 128 GPUs that together hold one copy of the whole model. And there are 128 copies of that pipeline, the data-parallel axis, each taking its own 16 sequences per step and averaging gradients with the others as in lesson 5 (Llama 3 sharded the optimiser state and gradients along this axis, FSDP-style).</p>
+<p><b>A GPU's coordinates.</b> Llama 3 numbers its GPUs with TP innermost, then CP, PP and DP, so GPUs 0 to 7 are one TP group, the next 8 are the next stage, and so on. For GPU number <i>g</i>: TP rank = <i>g</i> mod 8, stage = ⌊<i>g</i> / 8⌋ mod 16, copy = ⌊<i>g</i> / 128⌋. GPU 1,234: 1,234 mod 8 = 2, ⌊1,234 / 8⌋ = 154 and 154 mod 16 = 10, ⌊1,234 / 128⌋ = 9. So GPU 1,234 holds slice 2 of the 8 slices of every matrix of stage 10's layers, in pipeline copy 9.</p>
+<p><b>Why this order.</b> Llama 3 states its rule in terms of what each axis needs from the network: the innermost axis needs the highest bandwidth and the lowest latency, so it stays inside one server; the outermost may cross many network hops, so it must tolerate latency. TP is innermost: it sends the most (two all-reduces per block forward and two backward) and the GPUs wait for every one of them. CP comes next: its exchanges of keys and values are also waited for, layer by layer, but they are smaller (only keys and values, and with grouped-query attention those are 8 times smaller than the queries). PP sends little, one activation per micro-batch per stage boundary, so it can cross servers even though the next stage waits for it. DP is outermost because it can hide its latency: FSDP fetches the next layer's sharded weights ahead and reduces gradients as they are ready, while the arithmetic runs.</p>
+<p><b>Why these sizes.</b> TP stops at 8, the GPUs of one server. As the opening said, TP 8 alone would leave each GPU 101 GB of 16-bit weights, and Llama 3 cut the layers into a pipeline rather than recompute or reshard. The pipeline divides the weights: with 16 stages each GPU holds 6.34 GB of them. It does not divide the first stage's activations: under 1F1B that stage holds <i>p</i> micro-batches of 1/<i>p</i> of the layers each, so about 72 GB whatever <i>p</i> is (when <i>m</i> ≥ <i>p</i>). Why 16 stages and not 8 the paper does not say (it explored configurations with a memory estimator and a performance-projection tool, section 3.3.2); our count, by the 34-bytes estimate that probably overstates, suggests one reason: with 8 stages each GPU would hold 12.7 GB of weights, about 85 GB in all, over 80 GB (the memory aside below). DP then takes the rest: 16,384 / (8 × 16) = 128 copies.</p>
+<p><b>What the order is worth.</b> By the layout model (the aside below gives its inputs), TP sends 236.8 GB per GPU per step on NVLink, 0.53 s; put the 8 GPUs of a TP group in 8 different servers and the same bytes cross InfiniBand at 50 GB/s, 4.7 s, every second of it waited for, in a step that takes 6.15 s in all.</p>
+<p><b>Where expert parallelism goes.</b> EP splits only the experts; the rest of each layer is copied as in data parallelism. Look at how DeepSeek-V3 places it. Its 2,048 GPUs are PP 16, so each stage has 128 GPUs; take stage 0's, numbered here 0 to 127 for illustration (DeepSeek-V3 does not publish its numbering). Each of the 128 holds the whole attention part of the stage's layers and takes its own tokens. For the experts, GPUs 0 to 63 hold the 256 routed experts, 4 each, and GPUs 64 to 127 hold a second copy, 4 each again. A token on GPU 70 whose router picks expert 9 goes to GPU 66 (experts 8 to 11), in its own group of 64. Expert 9's two copies, on GPUs 2 and 66, average their gradients like data-parallel copies. So the same 128 GPUs are one data-parallel group of 128 for attention and two EP groups of 64 for the experts: the EP axis lies inside the data-parallel axis, and the product rule counts it once, as PP 16 × DP 128, not as an extra factor of 64.</p>
+<details class="dl-chk dl-why"><summary><b>Traffic and time per step, and what goes into them (optional)</b></summary><div>
+<p>The layout model counts the bytes each GPU sends per step on each axis, at the links' peak speeds, with no overlap credited. Inputs for the 16,384-GPU stage: 405,853,388,800 weights; 126 layers, so 7.875 per stage; width 16,384; sequences of 8,192 tokens, 16 micro-batches of one sequence per pipeline; each GPU holds 1/128 of the weights (TP 8 × PP 16), 3.17 billion. Links: NVLink 450 GB/s each way, InfiniBand 50 GB/s per GPU. A ring all-reduce over <i>n</i> GPUs sends 2(<i>n</i> − 1)/<i>n</i> of the tensor per GPU, a reduce-scatter or all-gather half that.</p>
+<ul class="tight">
+<li><b>TP</b>, waited for: 4 all-reduces per layer × 1.75 (= 2 × 7/8) × 268 MB (8,192 × 16,384 × 2 bytes) × 7.875 layers × 16 micro-batches = 236.8 GB, 0.53 s on NVLink.</li>
+<li><b>PP</b>, waited for: one activation forward and its gradient back, each an eighth of 268 MB (each TP rank sends its share), × 16 = 1.07 GB, 0.02 s on InfiniBand.</li>
+<li><b>DP</b>, overlapped: a reduce-scatter of the 32-bit gradients (Llama 3 reduces in 32-bit) and an all-gather of the 16-bit weights, each × 127/128, over 3.17 billion weights = 18.9 GB, 0.38 s on InfiniBand.</li>
+<li><b>The step</b>: lesson 1's 6 × weights × tokens = 6 × 405.85 × 10<sup>9</sup> × 16,777,216 operations, shared by 16,384 GPUs. At an H100's peak of 989.5 × 10<sup>12</sup> 16-bit operations a second that would take 2.52 s; the run measured 41% of peak (its MFU, model FLOPs utilisation), so a step took about 2.52 / 0.41 = 6.15 s. That is the whole step: the bubble and any communication the GPUs waited for, TP's 0.53 s included, are inside it.</li>
+</ul>
+<p>TP sends 12.5 times DP's bytes, on a link 9 times faster. The code is <code>layout()</code> in <code>src/counts.py</code>.</p></div></details>
+<details class="dl-chk dl-why"><summary><b>Did it fit in 80 GB? One GPU's memory, counted (optional)</b></summary><div>
+<p>The first pipeline stage holds the most, so count one of its GPUs in the 16,384-GPU stage, by the opening's 34-bytes estimate and assuming sequence parallelism:</p>
+<ul class="tight">
+<li><b>Activations per micro-batch</b>: an eighth (TP 8) of a sixteenth (PP 16) of one sequence's 575 GB = 4.49 GB.</li>
+<li><b>Micro-batches held</b>: 1F1B holds at most <i>p</i> = 16, and here <i>m</i> is also 16, so 1F1B holds as many as GPipe would: 16 × 4.49 = 71.9 GB. (1F1B saves memory only when <i>m</i> is larger than <i>p</i>.)</li>
+<li><b>16-bit weights</b>, whole on the GPU through the backward pass (Llama 3's FSDP gathers each stage's weights for the forward pass and does not reshard them after it, to avoid a second gather): 3.17 billion × 2 bytes = 6.34 GB.</li>
+<li><b>Sharded 32-bit gradients and Adam state</b>: 16 bytes per weight, shared by the 128 data-parallel copies: 0.40 GB. This assumes the 32-bit gradient accumulator (Llama 3 adds micro-batches' gradients in 32-bit numbers) is sharded too; the paper does not say. Held whole for the GPU's 3.17 billion weights, it would add 12.7 GB, about 91 GB in all, past 80 GB.</li>
+<li><b>Total</b>: about 78.6 GB of an H100's 80 GB, leaving almost nothing for working buffers, the gradients of the layer being computed, or communication buffers.</li>
+</ul>
+<p><b>With 8 stages instead of 16</b> (DP 256, so 8 sequences per pipeline): 1F1B holds 8 micro-batches, each twice as big, so the activations stay 71.9 GB, but the weights double to 12.7 GB: about 85 GB, over 80 GB.</p>
+<p>What is known: Llama 3 trained these sequences with no activation checkpointing; it reports the first stage's extra memory as a problem, gave the first and last stages one layer fewer, and freed every tensor it would not use again (section 3.3.2). What is not: whether it used sequence parallelism, its interleaving <i>V</i> (at <i>p</i> = <i>m</i> = 16 the first stage holds 16 micro-batches' worth whatever <i>V</i> is; only at larger <i>m</i> would <i>V</i> raise the start-up count), and what its layers really keep. The 34-bytes estimate assumes a standard layer that keeps every intermediate tensor, so it probably overstates what Llama 3 held; the count shows only that the splits bring one GPU to the edge of 80 GB, and Llama 3's own measures did the rest.</p></div></details>
+<div class="wrong"><div class="t">Tempting, but wrong: "the order of the axes does not matter, as long as the product is the number of GPUs"</div>The product fixes how much each GPU computes, not which wire each collective crosses. Swap the axes so that the 8 GPUs of a TP group sit in 8 different servers, and the 236.8 GB of TP traffic crosses InfiniBand: 4.7 s per step instead of 0.53 s, waited for.</div>
+<details class="dl-chk"><summary><b>Check (optional):</b> the 128K stage ran TP 8 × CP 16 × PP 16 × DP 8. How many GPUs is that, and why did DP shrink from 128 to 8?</summary><div>8 × 16 × 16 × 8 = 16,384, the same GPUs. A step still held 16M tokens, but now as 128 sequences of 131,072 tokens; each sequence needs 16 times as many GPUs (CP 16), so only 8 copies of the pipeline remain, each taking 16 sequences.</div></details>
+<details class="dl-chk dl-why"><summary><b>How do practitioners choose a layout? (optional)</b></summary><div>
+<p>The Ultra-Scale Playbook's rules, from 4,100 benchmarked runs on up to 512 GPUs: first make one step fit (under 10B weights one technique is enough, "tensor parallelism or ZeRO-3/DP with full recompute across 8 GPUs"; from 10B to 100B, TP 8 with PP, TP 8 with ZeRO-3, or ZeRO-3 alone); keep the bandwidth-hungry axes (TP, the experts' all-to-all) inside a server; then reach the target batch with DP and gradient accumulation, or CP for long sequences; then tune for speed. The full list, its correction of the old page's rule, and more published layouts are in the <a href="#" data-tab="t-adv">Advanced tab, A7</a>.</p></div></details>
+<div class="at"><div class="t">AT SCALE</div>
+<p>Llama 3 405B changed its grid between stages on the same idea (Figure 7's table): 8,192 GPUs at DP 64 first (43% MFU), 16,384 at DP 128 (41%: each pipeline got 16 sequences instead of 32, so a larger share of bubble), then the 128K stage with CP 16 (38%, for which the paper gives no separate reason). DeepSeek-V3 chose another grid for its MoE model: 2,048 H800 GPUs as PP 16 × EP 64 with ZeRO-1 data parallelism over each stage's 128 GPUs, and no TP.</p></div>
+<p class="recap"><b>So far:</b> a layout is a grid of GPUs with one axis per split; its size on each axis is chosen so the model and one micro-batch fit and every GPU has work, and its order follows what each axis needs from the network: TP, the most bytes and always waited for, inside the server; then CP and PP; DP, which can overlap, outermost.</p>
+<p class="srcs">Sources: Llama 3 paper section 3.3.2 (the order [TP, CP, PP, DP] and its reason; FSDP sharding optimiser state and gradients; memory imbalance, deallocating, no activation checkpointing at 8K) and Table 4 (the three stages; its 41% computes to 40.4% from 400 TFLOPs over 989.5); <a href="https://arxiv.org/abs/2412.19437" target="_blank" rel="noopener noreferrer">DeepSeek-V3 report</a> section 3.2; <a href="https://nanotron-ultrascale-playbook.static.hf.space/index.html" target="_blank" rel="noopener noreferrer">Ultra-Scale Playbook</a>. Bytes and seconds: the layout model in <code>src/counts.py</code>, ported from the old Distributed Training page's calculator (H100: 450 GB/s NVLink, 50 GB/s InfiniBand, 989.5 TFLOPs in 16-bit); peak bandwidths, no overlap credited.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">Figure 7. Llama 3 405B on 16,384 GPUs: TP inside the server, the pipeline across servers, copies outside</div>
+<div id="mp-f7"></div>
+<p class="an-cap">One server (8 GPUs, a TP group) is one stage; 16 servers make a pipeline (one copy of the model); 128 pipelines make the data-parallel axis (4 of them drawn). GPU 1,234 is marked: TP slice 2, stage 10, copy 9. Bars: bytes each GPU sends per step on each axis and the seconds they take at peak speed, against the whole 6.15-s step.</p>
+<div class="tw"><table class="mp-tbl">
+<tr><th>Run</th><th class="n">GPUs</th><th class="n">TP</th><th class="n">CP</th><th class="n">PP</th><th class="n">DP</th><th class="n">EP (inside DP)</th><th>MFU, notes</th></tr>
+<tr><td>Llama 3 405B, 8K, first</td><td class="n">8,192</td><td class="n">8</td><td class="n">1</td><td class="n">16</td><td class="n">64</td><td class="n">1</td><td>43%; 32 sequences per pipeline</td></tr>
+<tr><td>Llama 3 405B, 8K</td><td class="n">16,384</td><td class="n">8</td><td class="n">1</td><td class="n">16</td><td class="n">128</td><td class="n">1</td><td>41%; 16 per pipeline</td></tr>
+<tr><td>Llama 3 405B, 128K</td><td class="n">16,384</td><td class="n">8</td><td class="n">16</td><td class="n">16</td><td class="n">8</td><td class="n">1</td><td>38%</td></tr>
+<tr><td>DeepSeek-V3 671B</td><td class="n">2,048</td><td class="n">1</td><td class="n">1</td><td class="n">16</td><td class="n">128</td><td class="n">64</td><td>ZeRO-1 data parallel; no TP; H800 GPUs (the H100's export version, with slower NVLink)</td></tr>
+</table></div>
+</div></div></div></div>
+
+<section id="mp-sum">
+<h2>Summary for later</h2>
+<div class="sum">
+<p><b>You can now</b> say why data parallelism and sharding stop working for a model like Llama 3 405B (too few sequences, one sequence's activations too big); split an MLP or an attention layer by columns then rows and count its all-reduces; compute a pipeline's idle share from its stages and micro-batches and say what 1F1B and interleaving change; share a long sequence's attention across GPUs with balanced chunks and an exact merge; route tokens to experts on other GPUs and say what an uneven router costs; and read a layout such as TP 8 × CP 1 × PP 16 × DP 128, saying where each axis's traffic goes and why.</p>
+<p><b>The idea in one sentence.</b> When one GPU cannot hold or keep busy with even one sequence, the model itself is split: its matrices (tensor), its layers (pipeline), its tokens (context) or its experts (expert), each split paid for in a different collective on a different wire, and the splits are stacked in a grid with the chattiest on the fastest link.</p>
+<p class="slogan">Split the matrix, the layers, the sequence or the experts, and pay in communication.</p>
+<div class="fm">
+<div class="eq">Tensor: <i>Z</i> = <i>H</i><sub>0</sub> <i>W</i><sub>down,0</sub> + <i>H</i><sub>1</sub> <i>W</i><sub>down,1</sub>, &nbsp;<i>H</i><sub><i>r</i></sub> = GELU(<i>X</i> <i>W</i><sub>up,<i>r</i></sub>): 2 all-reduces per block forward, 2 backward</div>
+<div class="eq">Pipeline: idle share = (<i>p</i> − 1) / (<i>v</i> <i>m</i> + <i>p</i> − 1) &nbsp;(<i>v</i> = 1 without interleaving); 1F1B holds at most <i>p</i> micro-batches, GPipe <i>m</i></div>
+<div class="eq">Context: GPU <i>i</i> takes chunks <i>i</i> and 2 CP − 1 − <i>i</i> of 2 CP</div>
+<div class="eq">Layout: GPUs = TP × CP × PP × DP (EP lies inside DP)</div>
+</div>
+<div class="tw"><table class="dl-t">
+<tr><th>Split</th><th>What it cuts</th><th>Collective</th><th>How often</th><th>Wire</th><th>robin here</th><th>At scale</th></tr>
+<tr><td>Tensor (TP)</td><td>every weight matrix</td><td>all-reduce (or reduce-scatter + all-gather)</td><td>2 per block forward, 2 backward</td><td>NVLink, inside a server</td><td>2 GPUs, loss equal to 1.2 × 10<sup>−7</sup></td><td>Llama 3 405B: TP 8</td></tr>
+<tr><td>Pipeline (PP)</td><td>the layers, into stages</td><td>send and receive</td><td>per micro-batch per stage boundary</td><td>between servers</td><td>2 stages of 4 blocks</td><td>PP 16</td></tr>
+<tr><td>Context (CP)</td><td>each sequence's tokens</td><td>ring passes or an all-gather of keys and values</td><td>per layer</td><td>inside or between servers</td><td>4 chunks of 64, 16,448 pairs each</td><td>CP 16 at 128K</td></tr>
+<tr><td>Expert (EP)</td><td>the experts of MoE layers</td><td>all-to-all</td><td>2 per MoE layer forward, 2 backward</td><td>inside a server if the EP group fits in one, else across (DeepSeek-V3: 8 servers)</td><td>(hypothetical 4-expert robin)</td><td>DeepSeek-V3: EP 64</td></tr>
+<tr><td>Data (DP, lesson 5)</td><td>the batch (and the stored state)</td><td>all-reduce, or reduce-scatter + all-gather</td><td>once per step, overlapped</td><td>outermost</td><td>lesson 5</td><td>DP 128</td></tr>
+</table></div>
+<p>Not every run uses every split: DeepSeek-V3 used no TP and Llama 3 no EP; "4D" names the axes a layout can use, and a size of 1 means the axis is unused.</p>
+<p><b>This lesson's 6 core ideas</b></p>
+<ol class="dl-core"><li><b>Tensor parallelism</b>: each weight matrix of a layer is cut into slices on different GPUs; cut the first of a pair by columns and the second by rows, and one all-reduce per pair combines them.</li><li><b>Pipeline parallelism</b>: the layers are cut into consecutive stages on different GPUs; micro-batches flow through them, only activations and their gradients cross, and the stages are idle (p − 1)/(m + p − 1) of the time, the bubble.</li><li><b>1F1B and interleaved schedules</b>: 1F1B alternates one forward and one backward after a start-up, so a stage holds at most p micro-batches instead of m, with the same bubble; interleaving gives each GPU v layer groups and divides the bubble's time by v, for v times the sends.</li><li><b>Context parallelism</b>: a sequence's tokens are shared out; only attention needs the other GPUs' keys and values (a ring or an all-gather), merged exactly; chunks i and 2 CP − 1 − i balance the causal work.</li><li><b>Expert parallelism</b>: the experts of a mixture-of-experts layer live on different GPUs; an all-to-all sends each token to its expert and another brings it back; the busiest expert sets the pace.</li><li><b>The 4D layout</b>: the GPUs form a grid with one axis per split (TP × CP × PP × DP), ordered from the most bandwidth-hungry inside the server to the most tolerant outside.</li></ol>
+<p><b>New terms</b></p>
+<dl class="terms">
+<dt>Tensor parallelism, <i>t</i></dt><dd>matrices cut into slices on <i>t</i> GPUs that all see the same tokens.</dd>
+<dt>Column split, row split, partial sum</dt><dd>each GPU holds some of a matrix's columns (complete outputs) or rows (outputs that must be added).</dd>
+<dt>Collective; all-reduce, reduce-scatter, all-gather, all-to-all</dt><dd>an operation all the GPUs of a group take part in; everyone gets the sum; each gets the sum of its piece; everyone gets every piece; everyone sends a different piece to each other.</dd>
+<dt>Send and receive</dt><dd>one GPU passes a tensor to one other (point-to-point).</dd>
+<dt>NVLink, InfiniBand, PCIe</dt><dd>the fast link inside a server; the network between servers; the ordinary bus of our two GPUs.</dd>
+<dt>Sequence parallelism</dt><dd>inside a TP group, the parts TP leaves whole split by tokens.</dd>
+<dt>Stage, micro-batch, <i>p</i>, <i>m</i></dt><dd>a run of consecutive layers on one GPU (or TP group); a slice of the batch that flows through the stages; their numbers.</dd>
+<dt>Bubble, idle share</dt><dd>the time stages wait while the pipeline fills and drains; its share of the step.</dd>
+<dt>Schedule; GPipe, 1F1B, interleaved, <i>v</i></dt><dd>the order of forwards and backwards on each stage; all forwards then all backwards; alternating after a start-up; <i>v</i> layer groups per GPU.</dd>
+<dt>Context parallelism, chunk, ring attention</dt><dd>a sequence's tokens on different GPUs; one of the 2 CP pieces; keys and values passed round, partial results merged.</dd>
+<dt>Mixture of experts, expert, router, top <i>k</i></dt><dd>layers with several MLPs; one of them; the matrix that scores them per token; how many each token uses.</dd>
+<dt>Expert parallelism, dispatch, combine</dt><dd>experts on different GPUs; the all-to-all that sends tokens to experts; the one that brings results back.</dd>
+<dt>4D layout (device mesh), group, MFU</dt><dd>the grid of GPUs; the GPUs that differ on one axis; the share of peak arithmetic actually used.</dd>
+</dl>
+<div class="s3sp"><div class="s3L">
+<p><b>Where this lesson sits.</b> These splits serve every stage of the pipeline on the right whenever the model is large, but they were invented for pretraining, where a model is biggest and the runs longest; post-training a large model reuses the same layout.</p>
+<p><b>Still broken:</b> we can now spread one training step of a model like Llama 3 405B over 16,384 GPUs, but the step was the same one robin-base took 29,651 times on stories. What does a real pretraining run add around the step: the mixture of data, annealing at the end, longer context, guards against instability, and the evaluation of the base model? Lesson 7, Pretraining a real model (being built), answers it, with robin-base as the reference checkpoint.</p>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">The course's pipeline: these splits serve pretraining at scale first</div>
+<div id="mp-pipe"></div>
+</div></div></div></div>
+</div>
+</section>
+</div>
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<style>
+#t-adv h2{font-size:21px}#t-adv .lead{color:var(--mute);font-size:14px;margin:0 0 8px}
+#t-adv table.dl-t{font-size:13.5px}#t-adv table.dl-t td,#t-adv table.dl-t th{padding:5px 8px}
+#t-adv pre.code{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px 12px;overflow-x:auto;font-size:12.5px;line-height:1.5;margin:10px 0}
+#t-adv .srcs{font-size:12.5px;color:var(--mute);margin:10px 0 0}
+</style>
+<p>Everything here is true and useful but not needed to follow the lesson. Each section names the Reading section it extends. Numbers from <code>src/counts.py</code> (<code>out/counts.json</code>) and the runs on robin (<code>out/tp.json</code>, <code>out/pp.json</code>, <code>out/ring.json</code>) unless a source is named.</p>
+
+<section id="ad-tp">
+<h2>A1. Tensor and sequence parallelism precisely</h2>
+<p class="lead">Extends section 1 (Tensor parallelism).</p>
+<p><b>Megatron's two operators.</b> Megatron-LM writes the split block with two conjugate operators. <i>f</i> sits before the column-split matrix: it is the identity going forward (every GPU already has the whole input) and an all-reduce going backward (the input's gradient is the sum of the slices' contributions). <i>g</i> sits after the row-split matrix: an all-reduce going forward, the identity going backward. One <i>f</i> and one <i>g</i> per MLP and per attention block give the two all-reduces forward and two backward of section 1. <code>src/tp_robin.py</code> implements them as two small autograd functions, and counted exactly 16 all-reduces each way for robin's 8 blocks.</p>
+<p><b>The activations, with and without sequence parallelism.</b> Korthikanti et al. count the activations one layer keeps for its backward pass, in bytes, for a sequence of <i>s</i> tokens, micro-batch <i>b</i>, width <i>h</i>, <i>a</i> heads, in 16-bit numbers: <i>sbh</i>(34 + 5<i>as</i>/<i>h</i>) without parallelism, <i>sbh</i>(10 + 24/<i>t</i> + 5<i>as</i>/(<i>ht</i>)) with TP over <i>t</i> GPUs (the 10 is the LayerNorm and dropout regions TP leaves whole), and <i>sbh</i>/<i>t</i> × (34 + 5<i>as</i>/<i>h</i>) with TP plus sequence parallelism. The 5<i>as</i>/<i>h</i> term is the attention score matrix; FlashAttention never stores it, leaving 34<i>sbh</i>, the estimate this lesson uses (34 × 8,192 × 16,384 = 4.56 GB per layer for one Llama 3 405B sequence, 575 GB for 126 layers).</p>
+<p><b>Details that bite in practice.</b></p>
+<ul>
+<li>With sequence parallelism, the LayerNorm weights see only each GPU's tokens, so their gradients are partial sums and need an all-reduce over the TP group (the <a href="https://app.notion.com/p/3c65c17b0d0d815e85aff8decd8f35ab" target="_blank" rel="noopener noreferrer">Distributed PyTorch page</a>, section 6, shows it on a real block).</li>
+<li>The TP degree should divide the number of heads (the number of key-and-value heads with grouped-query attention), or attention is reshuffled: 1.33 times the predicted bytes for 4 heads over 8 devices, measured on the <a href="https://app.notion.com/p/3c65c17b0d0d8125b084e6720cc66b3d" target="_blank" rel="noopener noreferrer">Sharding and scale (JAX) page</a>.</li>
+<li>TP's bytes per FLOP do not depend on the batch, so a bigger batch does not hide them: Llama 3 70B at TP 8 over a 400 Gb/s network card would spend 141% of its compute time communicating (the <a href="https://app.notion.com/p/3c65c17b0d0d81808563fd41fb163af0" target="_blank" rel="noopener noreferrer">Interconnects and scaling page</a>, section 9). The all-reduces sit between the matrix multiplications that need their result, so overlap cannot hide them.</li>
+<li>Megatron's guidance is TP "up to degree g when using g-GPU servers", then pipeline parallelism across servers (Narayanan et al. 2021); the Ultra-Scale Playbook measured "around 43% performance degradation" when TP grows from 8 GPUs in one server to 16 across two, and 14% when PP grows from 8 to 16 stages across two servers at few micro-batches: different measurements, not one like-for-like comparison, but both say that crossing servers costs TP the most.</li>
+</ul>
+<p class="srcs">Sources: <a href="https://arxiv.org/abs/1909.08053" target="_blank" rel="noopener noreferrer">Shoeybi et al. 2019</a> (<i>f</i> and <i>g</i>); <a href="https://arxiv.org/abs/2205.05198" target="_blank" rel="noopener noreferrer">Korthikanti et al. 2022</a> (the activation formulas, sequence parallelism); <a href="https://arxiv.org/abs/2104.04473" target="_blank" rel="noopener noreferrer">Narayanan et al. 2021</a>; <a href="https://nanotron-ultrascale-playbook.static.hf.space/index.html" target="_blank" rel="noopener noreferrer">Ultra-Scale Playbook</a>.</p>
+</section>
+
+<section id="ad-act">
+<h2>A2. The activation estimate and its limits</h2>
+<p class="lead">Extends the opening (the two walls).</p>
+<p>The 575 GB of the opening is 34<i>sbh</i> × layers, a count for a standard transformer layer in 16-bit numbers with FlashAttention. It is an estimate, not a measurement of Llama 3: SwiGLU's MLP (three matrices, a wider hidden layer of 53,248) keeps more than the 34 assumes, and a framework that frees tensors early (Llama 3 says it did) keeps less; section 6's aside shows that, taken literally with TP 8 and PP 16, it would leave almost no room beside the weights on an 80 GB GPU (about 78.6 GB), so it probably overstates what Llama 3 held. On its own it does not force several GPUs onto one sequence. Full recomputation keeps only each layer's input (2<i>sbh</i> bytes per layer, 33.8 GB for one sequence over 126 layers) and recomputes the rest in the backward pass at about a third more arithmetic; with the 6.49 TB of weights, gradients and Adam state sharded over all 16,384 GPUs (0.40 GB each), one layer's 4.56 GB of activations, its gathered weights and its weight gradient (6.4 GB each in 16 bits), one sequence would need about 52 GB, which fits. What cannot be fixed this way is the first wall: 2,048 sequences for 16,384 GPUs. Once TP 8 answers that wall, what each GPU must hold (101 GB of weights alone with TP 8 and nothing else) is what the pipeline answers, as the opening says. Activation checkpointing itself is taught in lesson 3 (Precision and memory, being built).</p>
+<p>For Llama 3 8B, the old Distributed Training page's example: 1.14 GB per layer per 8,192-token sequence, 36.5 GB for 32 layers; a 32,768-token sequence holds four times that.</p>
+<p class="srcs">Sources: Korthikanti et al. 2022 (34<i>sbh</i>); Llama 3 paper section 3.3.2 (deallocating tensors, no activation checkpointing at 8K).</p>
+</section>
+
+<section id="ad-sched">
+<h2>A3. Every pipeline schedule, with its bubble and its memory</h2>
+<p class="lead">Extends sections 2 and 3 (Pipeline parallelism; 1F1B and interleaved schedules).</p>
+<p>Times as in DeepSeek-V3's Table 2 and the zero-bubble paper: a forward pass through one stage's part <i>F</i> = 1, a full backward <i>B</i> = 2, of which the weight-gradient part <i>W</i> = 1. Bubbles as a fraction of the ideal time (Megatron's form, (<i>p</i> − 1)/<i>m</i> for GPipe), for DeepSeek's README example of 8 stages and 20 micro-batches:</p>
+<div class="tw"><table class="dl-t">
+<tr><th>Schedule</th><th>Bubble (of the ideal time)</th><th>p = 8, m = 20</th><th>Activations held (first stage)</th><th>Weights</th></tr>
+<tr><td>GPipe (Huang et al. 2019)</td><td>(<i>p</i> − 1)/<i>m</i></td><td>35%</td><td><i>m</i> micro-batches</td><td>1 copy</td></tr>
+<tr><td>1F1B, PipeDream-Flush (Harlap et al. 2018; Narayanan et al. 2021)</td><td>(<i>p</i> − 1)/<i>m</i></td><td>35%</td><td><i>p</i></td><td>1</td></tr>
+<tr><td>Interleaved 1F1B, <i>v</i> = 2</td><td>(<i>p</i> − 1)/(<i>v</i> <i>m</i>)</td><td>17.5%</td><td>a little over <i>p</i></td><td>1</td></tr>
+<tr><td>ZB-H1 (Qi et al. 2023)</td><td>a third of 1F1B's</td><td>11.7%</td><td><i>p</i></td><td>1</td></tr>
+<tr><td>DualPipe (DeepSeek-V3)</td><td>(<i>p</i>/2 − 1)(<i>F</i>&amp;<i>B</i> + <i>B</i> − 3<i>W</i>)</td><td>10% (5% to 10%)</td><td><i>p</i> + 1</td><td>2 copies</td></tr>
+</table></div>
+<p>With <i>m</i> = 8 instead of 20, GPipe and 1F1B rise to 88% of the ideal time (7/8). The 2-to-1 cost of backward to forward is what makes ZB-H1 exactly a third of 1F1B here; ZB-H2 removes the bubble for about twice the activations. DualPipe's <i>F</i>&amp;<i>B</i> is the time of a forward and a backward run overlapped: the 10% assumes the overlap saves no time (<i>F</i>&amp;<i>B</i> = <i>F</i> + <i>B</i> = 3); with real overlap it is less, 7.5% at <i>F</i>&amp;<i>B</i> = 2.5 and 5% at 2. V-shaped schedules (DualPipeV, ZBV) give rank 0 both the first and the last stage, so the embedding and the output layer sit on one GPU; DeepSeek-V3 likewise puts the shallowest and deepest layers on the same pipeline rank. The knowledge base's <a href="https://app.notion.com/p/3c65c17b0d0d815fb8dac9ba1e35ab81" target="_blank" rel="noopener noreferrer">DeepSeek-V3 page</a> (Numerics and systems) animates 1F1B, ZB1P, DualPipe and DualPipeV; the <a href="https://app.notion.com/p/3c65c17b0d0d815e85aff8decd8f35ab" target="_blank" rel="noopener noreferrer">Distributed PyTorch page</a>, section 8, runs every PyTorch pipeline schedule and measures it.</p>
+<p><b>Llama 3's schedule.</b> An interleaved schedule with <i>V</i> chunks per GPU and a tunable number <i>N</i> of consecutive micro-batches per stage, so the number of micro-batches need not be a multiple of the stages; one layer fewer on the first and the last stage (the embedding, and the output layer and loss, take their place); asynchronous point-to-point communication; tensors freed as soon as no later computation uses them. The paper lists PP's problems as a batch-size constraint, memory imbalance and computation imbalance. The price list of PP in general adds invasive code changes: the model has to be cut into stages and the training loop rewritten around a schedule.</p>
+<p><b>What crosses a boundary.</b> One activation of 2<i>sbh</i> bytes per micro-batch forward and its gradient backward: 268 MB for one Llama 3 405B sequence, 34 MB per GPU when each of a TP group's 8 GPUs sends its eighth (Narayanan et al.'s scatter-gather optimisation).</p>
+<p class="srcs">Sources: <a href="https://arxiv.org/abs/1811.06965" target="_blank" rel="noopener noreferrer">GPipe</a>; <a href="https://arxiv.org/abs/1806.03377" target="_blank" rel="noopener noreferrer">PipeDream</a>; <a href="https://arxiv.org/abs/2104.04473" target="_blank" rel="noopener noreferrer">Narayanan et al. 2021</a>; <a href="https://arxiv.org/abs/2401.10241" target="_blank" rel="noopener noreferrer">Qi et al. 2023</a> ("The bubble size is reduced to a third of 1F1B's size"); <a href="https://arxiv.org/abs/2412.19437" target="_blank" rel="noopener noreferrer">DeepSeek-V3 report</a> Table 2 and its <a href="https://github.com/deepseek-ai/DualPipe" target="_blank" rel="noopener noreferrer">DualPipe repository</a>; Llama 3 paper section 3.3.2. Bubble values: <code>counts.py</code> (<code>bubbles</code>).</p>
+</section>
+
+<section id="ad-cp">
+<h2>A4. Context parallelism: three traffic patterns</h2>
+<p class="lead">Extends section 4 (Context parallelism).</p>
+<ul>
+<li><b>Ring attention</b> (Liu et al. 2023): key and value blocks go round a ring, each step's transfer overlapped with attention on the block already received; partial outputs are merged with their log-sum-exp, so no GPU holds all keys or a full score matrix. It costs CP sequential steps; with a plain causal ring (contiguous chunks) device 0 has work in only 1 of 8 steps. On the <a href="https://app.notion.com/p/3c65c17b0d0d8125b084e6720cc66b3d" target="_blank" rel="noopener noreferrer">Sharding and scale (JAX) page</a>: 123 MB of temporary memory per device for the ring against 273 MB for all-gather at 8,192 tokens.</li>
+<li><b>All-gather</b> (Llama 3's choice): gather every key and value, then attend the local queries. The gather is exposed rather than overlapped, but it grows with <i>S</i> against attention's <i>S</i>², and grouped-query attention makes keys and values small: per Llama 3 405B layer, 4.29 GB of queries against 0.54 GB of keys and values for one 131,072-token sequence (8 times smaller). It handles document masks easily.</li>
+<li><b>DeepSpeed Ulysses</b> (Jacobs et al. 2023): an all-to-all regroups the data so each GPU holds the whole sequence for a subset of heads, computes ordinary attention, and a second all-to-all swaps back. Its communication volume stays constant when sequence length and GPU count grow together; it trained "2.5x faster with 4x longer sequence length" than the baseline it compared with (reported); because it splits by heads, its degree is bounded by the number of heads.</li>
+</ul>
+<p>PyTorch's context parallel, shipped in torchtitan, implements Ring Attention with two rotate methods, "allgather" (the default) and "alltoall" (passing blocks round the ring), and trained Llama 3 8B on 1M-token sequences on 32 H100s. <b>Correction</b> of the old Distributed Training page: it said torchtitan "ships both" Ring Attention and Ulysses; its context parallel is Ring Attention (with the all-gather rotation), and Ulysses is DeepSpeed's. It also implied Llama 3 used Ring Attention; Llama 3 chose an all-gather variant instead.</p>
+<p class="srcs">Sources: <a href="https://arxiv.org/abs/2310.01889" target="_blank" rel="noopener noreferrer">Ring Attention</a>; <a href="https://arxiv.org/abs/2309.14509" target="_blank" rel="noopener noreferrer">DeepSpeed Ulysses</a>; <a href="https://docs.pytorch.org/tutorials/prototype/context_parallel.html" target="_blank" rel="noopener noreferrer">PyTorch context parallel tutorial</a>; Llama 3 paper section 3.3.2. The ring with the merge on robin: <code>src/ring_cpu.py</code>; the Distributed PyTorch page, section 7, runs it on a CPU too.</p>
+</section>
+
+<section id="ad-ep">
+<h2>A5. Expert parallelism at scale</h2>
+<p class="lead">Extends section 5 (Expert parallelism).</p>
+<p><b>Lineage.</b> Experts were sharded across devices with all-to-all routing by GShard (Lepikhin et al. 2020, the work DeepSeek-V3 cites for EP); Switch Transformers simplified routing to one expert and laid out how expert, data and model parallelism combine (its section 5). Mixtral's paper describes EP the same way: tokens "are routed to the corresponding GPU for processing, and the expert's output is returned to the original token location", and it "introduces challenges in load balancing" (section 2.1).</p>
+<p><b>DeepSeek-V3.</b> 256 fine-grained routed experts per MoE layer, 8 per token, 64-way EP over 8 servers; each token is capped at 4 servers so it crosses InfiniBand once and NVLink forwards it inside the server (NVLink 160 GB/s against InfiniBand 50 GB/s on H800s, 3.2 times), which leaves headroom: the same communication could serve up to about 13 experts per token (4 servers × 3.2 per server), against the 8 used; dispatch in FP8; 20 of 132 SMs drive the communication; cross-node EP gave "an inefficient computation-to-communication ratio of approximately 1:1". The layout model in <code>counts.py</code> puts its expert all-to-all at 704 GB per GPU per step, 14.1 s at peak InfiniBand against 20.4 s of computation: the largest term, close to compute, the 1:1 that DualPipe hides by overlapping. The <a href="https://app.notion.com/p/3fd5c17b0d0d81fda06bf955af7c2b58" target="_blank" rel="noopener noreferrer">Mixture of experts page</a>, section 7, works through this layout and the all-to-all; the <a href="https://app.notion.com/p/3c65c17b0d0d81808563fd41fb163af0" target="_blank" rel="noopener noreferrer">Interconnects and scaling page</a>, section 8, shows an all-to-all on the wire.</p>
+<p><b>Others.</b> Qwen3's MoE models (Qwen3-235B-A22B: 128 experts, 8 per token) are trained and fine-tuned with expert parallelism in Megatron-based stacks; Qwen has not published its own pretraining layout (unconfirmed). The memory side of long-context MoE training (dispatch buffers, the vocabulary projection, checkpoints, optimiser state) is worked through on the <a href="https://app.notion.com/p/3e95c17b0d0d8148a1f3d412918234fc" target="_blank" rel="noopener noreferrer">Bounding the memory bottlenecks of large mixture-of-experts training</a> paper page.</p>
+<p class="srcs">Sources: <a href="https://arxiv.org/abs/2006.16668" target="_blank" rel="noopener noreferrer">GShard</a>; <a href="https://arxiv.org/abs/2101.03961" target="_blank" rel="noopener noreferrer">Switch Transformers</a> (knowledge-base <a href="https://app.notion.com/p/3c65c17b0d0d81a8b541c9babbf40c94" target="_blank" rel="noopener noreferrer">page</a>); <a href="https://arxiv.org/abs/2401.04088" target="_blank" rel="noopener noreferrer">Mixtral</a> (knowledge-base <a href="https://app.notion.com/p/3c65c17b0d0d81eba72af0ac91ddc6b3" target="_blank" rel="noopener noreferrer">page</a>); <a href="https://arxiv.org/abs/2412.19437" target="_blank" rel="noopener noreferrer">DeepSeek-V3 report</a> section 3.2; Qwen3-235B-A22B <a href="https://huggingface.co/Qwen/Qwen3-235B-A22B/blob/main/config.json" target="_blank" rel="noopener noreferrer">config.json</a>.</p>
+</section>
+
+<section id="ad-8b">
+<h2>A6. One step of Llama 3 8B on four GPUs, split each way</h2>
+<p class="lead">Extends sections 1 to 5; carried over from the old Distributed Training page's animation.</p>
+<p>Llama 3 8B (32 layers, width 4,096, 8.03B weights recounted from its configuration), one step of 4 sequences of 8,192 tokens on 4 GPUs, split one way at a time. Bytes each GPU sends in the step and its stored state (16 bytes per weight: 16-bit weights and gradients, 32-bit Adam):</p>
+<div class="tw"><table class="dl-t">
+<tr><th>Split</th><th>Sends per GPU</th><th>Stored state per GPU</th><th>Note</th></tr>
+<tr><td>Data parallelism (lesson 5)</td><td>24.1 GB</td><td>128.5 GB</td><td>one gradient all-reduce</td></tr>
+<tr><td>Tensor, TP 4</td><td>51.5 GB</td><td>32.1 GB</td><td>the most bytes of all: 4 all-reduces per layer, each of 268 MB (4 sequences), 0.40 GB sent per GPU per all-reduce; so it stays on NVLink</td></tr>
+<tr><td>Pipeline, 4 stages</td><td>0.54 GB</td><td>32.1 GB</td><td>an interior stage: 4 activations forward and 4 gradients back</td></tr>
+<tr><td>Context, CP 4</td><td>30.5 GB</td><td>128.5 GB</td><td>keys and values, plus the gradient all-reduce (the weights are whole on every GPU)</td></tr>
+<tr><td>Expert, EP 4 (MoE twin)</td><td>13.6 GB</td><td>128.5 GB</td><td>a hypothetical twin with four experts per MLP, 24.9B weights, top-1; one 32,768-token sequence on one GPU makes it send 20.1 GB, a hot spot</td></tr>
+</table></div>
+<p>Neither CP nor EP shrinks the stored state by itself (both stay at 128.5 GB): they are combined with sharding, ZeRO-1 or TP for the weights. EP's gain is the other way round: per GPU the MoE twin needs what the dense model needed, 128.5 GB, while holding three times the weights in all. The pipeline at 4 stages and 4 micro-batches idles 3/7 = 43% of the step (75% of the ideal time).</p>
+<p class="srcs">Source: <code>counts.py</code> (<code>l8b4</code>), ported unchanged from the old page's <code>recompute.py</code>; the model's configuration from Meta's released config.json.</p>
+</section>
+
+<section id="ad-layout">
+<h2>A7. Layouts and rules of thumb</h2>
+<p class="lead">Extends section 6 (The 4D layout).</p>
+<p><b>The standard mental model</b>, outermost to innermost: DP (FSDP or HSDP) × PP × CP × TP (with sequence parallelism), with EP as a further axis for the MoE layers, usually inside the data-parallel axis. Llama 3 orders its groups [TP, CP, PP, DP] from innermost to outermost because "the innermost parallelism requires the highest network bandwidth and lowest latency, and hence is usually constrained to within the same server", while DP tolerates latency by prefetching the sharded weights and reducing gradients as they are ready.</p>
+<p><b>Llama 3's Table 4</b> gives GPUs = TP × CP × PP × DP and tokens per batch = DP × sequences per DP group × sequence length (16M in every stage), and MFU = TFLOPs per GPU ÷ 989.5: 430/989.5 = 43.5%, 400/989.5 = 40.4% (the paper prints 41%), 380/989.5 = 38.4% (printed 38%). FSDP in Llama 3 shards the optimiser state and gradients but keeps the weights gathered after the forward pass, so the backward pass does not gather them again.</p>
+<p><b>The layout model's numbers</b> for the 16,384-GPU stage: TP 236.8 GB per GPU per step over NVLink (0.53 s at 450 GB/s), DP 18.9 GB (0.38 s at 50 GB/s), PP 1.07 GB (0.02 s), against a 6.15-s step (the whole step at the measured 41% MFU): TP moves 12.5 times the bytes DP does on a link 9 times faster, and all three together take under a sixth of the step. DeepSeek-V3's preset: no TP; the 64-way expert all-to-all crosses InfiniBand and is the largest term (A5).</p>
+<p><b>Rules of thumb</b>, from the Ultra-Scale Playbook's 4,100 benchmarked runs on up to 512 GPUs (its step 1, "Fitting a training step in memory"):</p>
+<ul>
+<li>Fit the model first. Under 10B weights one technique is enough, "tensor parallelism or ZeRO-3/DP with full recompute across 8 GPUs". From 10B to 100B: TP = 8 with PP, TP = 8 with ZeRO-3, or ZeRO-3 alone. At 512+ GPUs pure ZeRO-3 starts to lose efficiency to communication cost; at 1,024+ a recommended setup is TP = 8 with ZeRO-2 and PP.</li>
+<li>Add CP across servers for very long sequences, and EP across servers for MoE.</li>
+<li>Then reach the target global batch with DP and gradient accumulation, and only then tune for throughput.</li>
+</ul>
+<p>The old Distributed Training page's Layout calculator, which loads these layouts as presets, stays with that page (lesson 5). The <a href="https://app.notion.com/p/3c65c17b0d0d8133ae92fbe90a1f308e" target="_blank" rel="noopener noreferrer">Megatron-LM page</a>'s Then and now tab lays out more runs from 2019 to 2026, and the <a href="https://app.notion.com/p/3c65c17b0d0d81aca58ccb9d720b474e" target="_blank" rel="noopener noreferrer">Llama 3 page</a> maps every rank of its mesh.</p>
+<p class="srcs">Sources: Llama 3 paper section 3.3.2 and Table 4; <a href="https://nanotron-ultrascale-playbook.static.hf.space/index.html" target="_blank" rel="noopener noreferrer">Ultra-Scale Playbook</a>; the layout model in <code>counts.py</code> (peak bandwidths; no overlap credited).</p>
+</section>
+
+<section id="ad-runs">
+<h2>A8. The runs on robin, in full</h2>
+<p class="lead">Extends sections 1 to 4. Two RTX 5090 GPUs connected by PCIe, one job at a time; timings are rough (a shared machine) and serve only for comparisons within one run.</p>
+<p><b>Tensor parallelism</b> (<code>tp_robin.py</code>, robin-base, 16 held-out windows, 32-bit): loss 1.111735224723816 on one GPU against 1.1117351055145264 split; the largest gradient error relative to the gradient's size 1.81 × 10<sup>−5</sup> (a key matrix), 1.04 × 10<sup>−5</sup> for the first LayerNorm, 1.5 × 10<sup>−6</sup> for the embedding. The row-first split's output was 33.8% off (relative), while summing the partial products first and then applying GELU gave 4 × 10<sup>−7</sup>. Timing (bf16, 64 windows a step, averaged over repeats with synchronisation): 23.1 ms on one GPU, 77.9 ms split, of which 63.3 ms in the all-reduces (16,777,216 bytes each).</p>
+<p><b>Pipeline parallelism</b> (<code>pp_robin.py</code>, two stages of four blocks, micro-batches of 32 windows, bf16):</p>
+<div class="tw"><table class="dl-t"><tr><th rowspan="2">m</th><th colspan="3">GPipe</th><th colspan="3">1F1B</th><th rowspan="2">formula idle</th><th rowspan="2">one GPU, ms</th></tr><tr><th>ms</th><th>idle GPU 0 / 1</th><th>GB above weights, GPU 0</th><th>ms</th><th>idle GPU 0 / 1</th><th>GB above weights, GPU 0</th></tr><tr><td>1</td><td>14.9</td><td>62% / 53%</td><td>0.81</td><td>14.9</td><td>62% / 53%</td><td>0.81</td><td>50%</td><td>12.6</td></tr><tr><td>2</td><td>23.0</td><td>50% / 38%</td><td>1.52</td><td>22.4</td><td>49% / 36%</td><td>1.52</td><td>33%</td><td>25.4</td></tr><tr><td>4</td><td>39.1</td><td>41% / 26%</td><td>2.95</td><td>37.2</td><td>38% / 22%</td><td>1.62</td><td>20%</td><td>51.0</td></tr><tr><td>8</td><td>71.2</td><td>35% / 18%</td><td>5.81</td><td>66.4</td><td>31% / 12%</td><td>1.68</td><td>11%</td><td>102.0</td></tr><tr><td>16</td><td>135.8</td><td>32% / 14%</td><td>11.53</td><td>125.2</td><td>27% / 6%</td><td>1.82</td><td>6%</td><td>202.3</td></tr></table></div><p>Equality (32-bit, 4 micro-batches of 4 windows): the pipeline's loss 1.1117352 against 1.1117352 accumulated on one GPU; largest gradient error relative to its size 0.0e+00, tied embedding 6.1e-08. Idle share is 1 minus the GPU's computing time (CUDA events around every forward and backward) over the step's time; memory is the peak above the stage's weights at the start of the step (activations, gradients and buffers); medians of 5 steps after 2 warm-ups.</p>
+<p><b>Context parallelism</b> (<code>ring_cpu.py</code>, robin-base's first layer, held-out window 0, simulated on the CPU): the ring's output against ordinary attention, largest difference 4.17 × 10<sup>−7</sup> for CP 2 and CP 4 (largest output 0.698). Query-key pairs per GPU: CP 2 balanced 16,448 and 16,448, halves 8,256 and 24,640; CP 4 balanced 8,224 each, quarters 2,080, 6,176, 10,272 and 14,368 (of 32,896).</p>
+</section>
+
+<section id="ad-mist">
+<h2>A9. Common mistakes</h2>
+<p class="lead">Collected from sections 1 to 6.</p>
+<ul>
+<li><b>"1F1B shrinks the pipeline bubble."</b> It does not; it caps the activations in flight at <i>p</i> micro-batches. Interleaving (÷ <i>v</i>), zero-bubble schedules and DualPipe are what shrink the bubble.</li>
+<li><b>"Context parallelism (or expert parallelism) shrinks the weights."</b> Neither does by itself: CP cuts activations; EP spreads experts but each GPU still holds the dense parts and their state.</li>
+<li><b>"Sequence parallelism and context parallelism are the same thing."</b> Sequence parallelism splits only the regions TP leaves whole and lives inside the TP group; context parallelism splits attention itself across its own group and can be used without TP.</li>
+<li><b>"Tensor parallelism across servers is just slower."</b> It is much slower: four latency-bound collectives per layer per micro-batch on the critical path; about 43% degradation when TP crosses servers in the Playbook's runs (its 14% for PP measures a different change, A1).</li>
+<li><b>"Data parallelism can always use more GPUs."</b> Only while there are sequences to hand out: a fixed token budget per step caps it, which is why Llama 3's 16K-GPU stage had fewer sequences per data-parallel group and a lower MFU (41% against 43%). This is the first wall of the opening.</li>
+<li><b>"Any TP degree works."</b> It should divide the number of (key-and-value) heads, A1.</li>
+</ul>
+</section>
+</div>
+<div class="tab" id="t-more" role="tabpanel" hidden>
+<style>#t-more li{margin:6px 0}#t-more .rt{color:var(--mute);font-size:13px}</style>
+<p>Checked December 2026. The first group follows this lesson most closely; then the course and the knowledge-base pages that own what this lesson only re-defined or runs in code; then the primary sources.</p>
+<h2>The best companions to this lesson</h2>
+<ul>
+<li><a href="https://nanotron-ultrascale-playbook.static.hf.space/index.html" target="_blank" rel="noopener noreferrer">Hugging Face, The Ultra-Scale Playbook: training LLMs on GPU clusters</a> <span class="rt">(long article, about 3 h; the tensor, sequence, context, pipeline and expert parallelism sections, about 1.5 h)</span>: every split of this lesson with measured benchmarks and the layout rules of section 6.</li>
+<li><a href="https://stanford-cs336.github.io/spring2025/" target="_blank" rel="noopener noreferrer">Stanford CS336, Language modeling from scratch (2025): lectures 7 and 8, parallelism</a> <span class="rt">(lectures, about 1.5 h each)</span>: collectives, tensor, pipeline and expert parallelism, derived carefully, with their costs.</li>
+<li><a href="https://arxiv.org/abs/2407.21783" target="_blank" rel="noopener noreferrer">Llama Team 2024, The Llama 3 herd of models, section 3.3.2</a> <span class="rt">(paper section, about 15 min)</span>: the 4D layout, the pipeline changes and the all-gather context parallelism this lesson walks through.</li>
+</ul>
+<h2>In this course and this knowledge base</h2>
+<ul>
+<li><a href="https://app.notion.com/p/3c65c17b0d0d81b6876ee72b7056793b" target="_blank" rel="noopener noreferrer">Lesson 0, Topic: llm-training-and-post-training</a>: the course, robin and the pipeline.</li>
+<li><a href="https://app.notion.com/p/4385c17b0d0d817e9dfdc0b66d44be70" target="_blank" rel="noopener noreferrer">Lesson 1, The training step</a>: the step these splits share out, with micro-batches and gradient accumulation.</li>
+<li>Lesson 3, Precision and memory (being built): what one GPU holds and activation checkpointing.</li>
+<li><a href="https://app.notion.com/p/3c65c17b0d0d8103a916c4824abbd82e" target="_blank" rel="noopener noreferrer">Lesson 5, Distributed Training</a> (being rebuilt as the lesson on data parallelism, ZeRO and FSDP): the data-parallel axis, the collectives in detail, and the Layout calculator.</li>
+<li>Lesson 7, Pretraining a real model (being built): the next lesson.</li>
+<li><a href="https://app.notion.com/p/3c65c17b0d0d815e85aff8decd8f35ab" target="_blank" rel="noopener noreferrer">Distributed PyTorch</a>: DTensor, tensor and sequence parallelism on a real block, ring attention on a CPU, every PyTorch pipeline schedule, measured.</li>
+<li><a href="https://app.notion.com/p/3c65c17b0d0d8125b084e6720cc66b3d" target="_blank" rel="noopener noreferrer">Sharding and scale (JAX)</a>: the same splits written with GSPMD and shard_map, ring attention against all-gather measured.</li>
+<li><a href="https://app.notion.com/p/3c65c17b0d0d81808563fd41fb163af0" target="_blank" rel="noopener noreferrer">Interconnects and scaling</a>: NVLink, InfiniBand, collectives on the wire, why TP stays inside the server.</li>
+<li><a href="https://app.notion.com/p/3fd5c17b0d0d81fda06bf955af7c2b58" target="_blank" rel="noopener noreferrer">Mixture of experts</a>: routers, load balancing and DeepSeek-V3's expert layout.</li>
+<li><a href="https://app.notion.com/p/3c65c17b0d0d81faad1ef390b0e54d08" target="_blank" rel="noopener noreferrer">Performance math</a>: FLOPs, MFU and costing a run.</li>
+<li>Paper pages: <a href="https://app.notion.com/p/3c65c17b0d0d8133ae92fbe90a1f308e" target="_blank" rel="noopener noreferrer">Megatron-LM</a> (and its Then and now tab of layouts); <a href="https://app.notion.com/p/3c65c17b0d0d81aca58ccb9d720b474e" target="_blank" rel="noopener noreferrer">The Llama 3 herd of models</a>; <a href="https://app.notion.com/p/3c65c17b0d0d815fb8dac9ba1e35ab81" target="_blank" rel="noopener noreferrer">DeepSeek-V3</a> (DualPipe animated); <a href="https://app.notion.com/p/3c65c17b0d0d81eba72af0ac91ddc6b3" target="_blank" rel="noopener noreferrer">Mixtral</a>; <a href="https://app.notion.com/p/3c65c17b0d0d81a8b541c9babbf40c94" target="_blank" rel="noopener noreferrer">Switch Transformers</a>.</li>
+</ul>
+<h2>Primary sources</h2>
+<ul>
+<li><a href="https://arxiv.org/abs/1909.08053" target="_blank" rel="noopener noreferrer">Shoeybi et al. 2019, Megatron-LM</a> <span class="rt">(paper; section 3, about 20 min)</span>: tensor parallelism, columns then rows.</li>
+<li><a href="https://arxiv.org/abs/2104.04473" target="_blank" rel="noopener noreferrer">Narayanan et al. 2021, Efficient large-scale language model training on GPU clusters using Megatron-LM</a> <span class="rt">(paper, about 45 min)</span>: PTD-P, the 1F1B and interleaved schedules, how to combine the splits.</li>
+<li><a href="https://arxiv.org/abs/2205.05198" target="_blank" rel="noopener noreferrer">Korthikanti et al. 2022, Reducing activation recomputation in large transformer models</a> <span class="rt">(paper, about 30 min)</span>: the activation count and sequence parallelism.</li>
+<li><a href="https://arxiv.org/abs/1811.06965" target="_blank" rel="noopener noreferrer">Huang et al. 2019, GPipe</a>; <a href="https://arxiv.org/abs/1806.03377" target="_blank" rel="noopener noreferrer">Harlap et al. 2018, PipeDream</a>; <a href="https://arxiv.org/abs/2401.10241" target="_blank" rel="noopener noreferrer">Qi et al. 2023, Zero bubble pipeline parallelism</a> <span class="rt">(papers, about 20 min each)</span>.</li>
+<li><a href="https://arxiv.org/abs/2412.19437" target="_blank" rel="noopener noreferrer">DeepSeek-AI 2024, DeepSeek-V3 technical report, section 3.2</a> and the <a href="https://github.com/deepseek-ai/DualPipe" target="_blank" rel="noopener noreferrer">DualPipe repository</a> <span class="rt">(about 20 min)</span>.</li>
+<li><a href="https://arxiv.org/abs/2310.01889" target="_blank" rel="noopener noreferrer">Liu, Zaharia and Abbeel 2023, Ring Attention</a>; <a href="https://arxiv.org/abs/2309.14509" target="_blank" rel="noopener noreferrer">Jacobs et al. 2023, DeepSpeed Ulysses</a> <span class="rt">(papers, about 20 min each)</span>.</li>
+<li><a href="https://arxiv.org/abs/2006.16668" target="_blank" rel="noopener noreferrer">Lepikhin et al. 2020, GShard</a>; <a href="https://arxiv.org/abs/2101.03961" target="_blank" rel="noopener noreferrer">Fedus, Zoph and Shazeer 2021, Switch Transformers</a> <span class="rt">(papers; expert parallelism, about 30 min each)</span>.</li>
+<li><a href="https://github.com/pytorch/torchtitan" target="_blank" rel="noopener noreferrer">torchtitan</a> <span class="rt">(code)</span>: PyTorch's reference for 4D training (FSDP, TP, PP, CP) on Llama models.</li>
+</ul>
+</div>
+<div id="jsErr" hidden style="margin:12px 0;padding:10px 12px;border:1px solid #c2703a;border-radius:8px;font:13px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap"></div>
+<script>window.__jsErr=function(m){try{var d=document.getElementById("jsErr");d.hidden=false;d.textContent+=(d.textContent?"\n":"Something on this page failed to load. Please send this message:\n")+m}catch(e){}};window.addEventListener("error",function(e){if(/ResizeObserver loop/.test(e.message||""))return;window.__jsErr((e.message||"error")+" (line "+e.lineno+")")});window.addEventListener("unhandledrejection",function(e){window.__jsErr("promise: "+(e.reason&&e.reason.message||e.reason))});</script>
+<script>/* world: world_draw.js */
+// ---- LTWD: SVG and HTML drawings of the LLM training course's running world (src/world/README.md). ----
+// Five figures every lesson reuses: lossCurves, tokenStrip, sampleCard, ladder, pipeline. No network, no libraries.
+// Colours come from the page theme's CSS variables (--ink, --mute, --line, --card, --soft, --acc, --acc2, --good, --bad,
+// --c1..--c6), so light and dark both work. Every function takes o.width (px) and fits it: at 390 px nothing scrolls sideways.
+// LTWD.draw(el, kind, o) draws at the element's measured width; redraw on resize.
+// The word rule (wordsUsed) is the same rule as common.py's words_used; check_draw.mjs checks the two agree.
+(function(root){
+'use strict';
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const r1=x=>Math.round(x*10)/10;
+const PAL=['var(--c1)','var(--c2)','var(--c3)','var(--c4)','var(--c5)','var(--c6)'];
+function style(){if(typeof document==='undefined'||document.getElementById('ltwd-style'))return;const st=document.createElement('style');st.id='ltwd-style';
+  st.textContent='.ltwd text{font-family:inherit}.ltwd .halo{paint-order:stroke;stroke:var(--card);stroke-width:3px;stroke-linejoin:round}'+
+  '.ltwd-strip{display:flex;flex-wrap:wrap;gap:3px 2px;line-height:1.2;font-variant-numeric:tabular-nums}'+
+  '.ltwd-tok{display:inline-flex;flex-direction:column;align-items:center;border-radius:4px;padding:2px 3px 1px;border:1px solid var(--line);min-width:14px}'+
+  '.ltwd-tok b{font-weight:500;white-space:pre;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;color:var(--ink)}'+
+  '.ltwd-tok i{font-style:normal;font-size:10.5px;color:var(--mute)}'+
+  '.ltwd-tok.sp{border-style:dashed;border-color:var(--acc)}.ltwd-tok.sp b{color:var(--acc);font-weight:600}'+
+  '.ltwd-tok.hl{outline:2px solid var(--acc);outline-offset:1px}'+
+  '.ltwd-card{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:10px 12px;font-size:14.5px;line-height:1.55;overflow-wrap:anywhere}'+
+  '.ltwd-card .hd{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline;margin-bottom:6px;font-size:12.5px;color:var(--mute)}'+
+  '.ltwd-card .pr{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;color:var(--ink);background:var(--soft);border-radius:5px;padding:1px 6px}'+
+  '.ltwd-card .tx{white-space:pre-wrap}'+
+  '.ltwd-card mark.u{background:color-mix(in srgb,var(--good) 26%,transparent);color:inherit;border-radius:3px;padding:0 2px;font-weight:600}'+
+  '.ltwd-card .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;font-size:12.5px}'+
+  '.ltwd-card .chip{border-radius:999px;padding:1px 9px;border:1px solid var(--line)}'+
+  '.ltwd-card .chip.ok{border-color:var(--good);color:var(--good)}.ltwd-card .chip.no{border-color:var(--bad);color:var(--bad);border-style:dashed}'+
+  '.ltwd-card .ft{margin-top:6px;font-size:12.5px;color:var(--mute)}';
+  (document.head||document.documentElement).appendChild(st)}
+const T=(x,y,s,o)=>{o=o||{};return '<text x="'+r1(x)+'" y="'+r1(y)+'" font-size="'+(o.fs||12)+'" fill="'+(o.fill||'var(--ink)')+'"'+(o.a?' text-anchor="'+o.a+'"':'')+(o.w?' font-weight="'+o.w+'"':'')+(o.cls?' class="'+o.cls+'"':'')+(o.rot?' transform="rotate('+o.rot+' '+r1(x)+' '+r1(y)+')"':'')+'>'+esc(s)+'</text>'};
+const svg=(w,h,body,label)=>'<svg class="ltwd" viewBox="0 0 '+r1(w)+' '+r1(h)+'" width="'+r1(w)+'" height="'+r1(h)+'" role="img" aria-label="'+esc(label||'')+'" style="display:block;max-width:100%;margin:0 auto">'+body+'</svg>';
+
+// numbers as a reader wants them: a true minus sign, k and M for big counts
+function fmt(v,d){if(!isFinite(v))return String(v);d=d===undefined?2:d;const s=Math.abs(v-Math.round(v))<1e-9&&Math.abs(v)<1e4?String(Math.round(v)):v.toFixed(d);return s.replace(/^-/,'−')}
+function big(v){const a=Math.abs(v);if(a>=1e9)return fmt(v/1e9,a>=1e10?0:1)+'B';if(a>=1e6)return fmt(v/1e6,a>=1e7?0:1)+'M';if(a>=1e3)return fmt(v/1e3,a>=1e4?0:1)+'k';return fmt(v,a<1?2:0)}
+
+// ------------------------------------------------------------------ the word rule (same as common.py)
+function forms(w){const f=new Set([w,w+'s',w+'es',w+'ed',w+'d',w+'ing',w+'er',w+'est',w+'ly',w+"'s"]);
+  if(w.endsWith('e'))f.add(w.slice(0,-1)+'ing');
+  if(w.endsWith('y')&&w.length>2)for(const s of ['ied','ies','ier','iest','ily'])f.add(w.slice(0,-1)+s);
+  const V='aeiou';if(w.length>=3&&!'aeiouwxy'.includes(w[w.length-1])&&V.includes(w[w.length-2])&&!V.includes(w[w.length-3]))for(const s of ['ed','ing','er','est','y'])f.add(w+w[w.length-1]+s);
+  return f}
+function wordList(text){return (text.toLowerCase().match(/[a-z']+/g)||[])}
+function wordsUsed(words,text){const seen=new Set(wordList(text));for(const s of [...seen])if(s.endsWith("'s"))seen.add(s.slice(0,-2));
+  return words.map(w=>{for(const f of forms(w.toLowerCase()))if(seen.has(f))return true;return false})}
+
+// ------------------------------------------------------------------ nice axis ticks
+function ticks(lo,hi,n){const span=hi-lo||1,step0=span/n,mag=Math.pow(10,Math.floor(Math.log10(step0))),err=step0/mag;
+  const step=(err>=7.5?10:err>=3.5?5:err>=1.5?2:1)*mag,out=[];for(let v=Math.ceil(lo/step)*step;v<=hi+step*1e-9;v+=step)out.push(+v.toFixed(12));return out}
+function logTicks(lo,hi){const out=[];for(let e=Math.floor(Math.log10(lo));e<=Math.ceil(Math.log10(hi));e++)for(const m of [1,2,5]){const v=m*Math.pow(10,e);if(v>=lo*0.999&&v<=hi*1.001)out.push(v)}return out}
+
+// ------------------------------------------------------------------ 1. loss curves
+// o: {width, height, runs:[{name, points:[[x,y],...], color, dash, width}], logX, logY, xLabel, yLabel, xFmt (fn), yFmt,
+//     xRange:[lo,hi], yRange:[lo,hi], hlines:[{y, label, color}], vlines:[{x, label}], legend (default true), title (aria)}
+function lossCurves(o){o=o||{};style();const W=o.width||600,narrow=W<480,H=o.height||Math.round(Math.max(220,Math.min(360,W*0.58)));
+  const runs=o.runs||[];let xs=[],ys=[];for(const r of runs)for(const p of r.points){xs.push(p[0]);ys.push(p[1])}
+  for(const h of o.hlines||[])ys.push(h.y);
+  let [x0,x1]=o.xRange||[Math.min(...xs),Math.max(...xs)],[y0,y1]=o.yRange||[Math.min(...ys),Math.max(...ys)];
+  if(!o.yRange&&!o.logY){const pad=(y1-y0)*0.06||0.1;y0-=pad;y1+=pad}
+  if(o.logX&&x0<=0)x0=Math.min(...xs.filter(v=>v>0));
+  const fx=o.logX?Math.log10:(v=>v),fy=o.logY?Math.log10:(v=>v);
+  const legendRows=o.legend===false?0:(narrow?Math.ceil(runs.length/2):Math.ceil(runs.length/4));
+  const L=narrow?44:52,R=12,Tp=10+legendRows*18,B=o.xLabel?44:28,pw=W-L-R,ph=H-Tp-B;
+  const X=v=>L+(fx(v)-fx(x0))/((fx(x1)-fx(x0))||1)*pw,Y=v=>Tp+ph-(fy(v)-fy(y0))/((fy(y1)-fy(y0))||1)*ph;
+  const xf=o.xFmt||big,yf=o.yFmt||(v=>fmt(v,Math.abs(y1-y0)<0.5?2:1));let b='';
+  const xt=o.logX?logTicks(x0,x1):ticks(x0,x1,narrow?4:6),yt=o.logY?logTicks(y0,y1):ticks(y0,y1,5);
+  for(const v of yt){const y=Y(v);if(y<Tp-1||y>Tp+ph+1)continue;b+='<line x1="'+L+'" x2="'+(L+pw)+'" y1="'+r1(y)+'" y2="'+r1(y)+'" stroke="var(--line)"/>'+T(L-6,y+4,yf(v),{a:'end',fs:11,fill:'var(--mute)'})}
+  for(const v of xt){const x=X(v);if(x<L-1||x>L+pw+1)continue;b+='<line x1="'+r1(x)+'" x2="'+r1(x)+'" y1="'+Tp+'" y2="'+(Tp+ph)+'" stroke="var(--line)" stroke-opacity=".6"/>'+T(x,Tp+ph+16,xf(v),{a:'middle',fs:11,fill:'var(--mute)'})}
+  b+='<rect x="'+L+'" y="'+Tp+'" width="'+pw+'" height="'+ph+'" fill="none" stroke="var(--line)"/>';
+  if(o.xLabel)b+=T(L+pw/2,H-8,o.xLabel,{a:'middle',fs:12,fill:'var(--mute)'});
+  if(o.yLabel)b+=T(12,Tp+ph/2,o.yLabel,{a:'middle',fs:12,fill:'var(--mute)',rot:-90});
+  for(const h of o.hlines||[]){const y=Y(h.y);b+='<line x1="'+L+'" x2="'+(L+pw)+'" y1="'+r1(y)+'" y2="'+r1(y)+'" stroke="'+(h.color||'var(--mute)')+'" stroke-dasharray="4 4"/>';
+    if(h.label)b+=T(L+pw-4,y-4,h.label,{a:'end',fs:11,fill:h.color||'var(--mute)',cls:'halo'})}
+  for(const v of o.vlines||[]){const x=X(v.x);b+='<line x1="'+r1(x)+'" x2="'+r1(x)+'" y1="'+Tp+'" y2="'+(Tp+ph)+'" stroke="var(--mute)" stroke-dasharray="3 4"/>';if(v.label)b+=T(x+4,Tp+13,v.label,{fs:11,fill:'var(--mute)',cls:'halo'})}
+  b+='<clipPath id="ltwd-clip-'+W+'-'+H+'"><rect x="'+L+'" y="'+Tp+'" width="'+pw+'" height="'+ph+'"/></clipPath><g clip-path="url(#ltwd-clip-'+W+'-'+H+')">';
+  runs.forEach((r,i)=>{const col=r.color||PAL[i%PAL.length],pts=r.points.filter(p=>!(o.logX&&p[0]<=0)&&!(o.logY&&p[1]<=0));if(!pts.length)return;
+    if(r.dots)for(const p of pts)b+='<circle cx="'+r1(X(p[0]))+'" cy="'+r1(Y(p[1]))+'" r="3" fill="'+col+'"/>';
+    else b+='<path d="'+pts.map((p,j)=>(j?'L':'M')+r1(X(p[0]))+' '+r1(Y(p[1]))).join('')+'" fill="none" stroke="'+col+'" stroke-width="'+(r.width||2)+'"'+(r.dash?' stroke-dasharray="'+r.dash+'"':'')+' stroke-linejoin="round"/>'});
+  b+='</g>';
+  if(legendRows){const per=narrow?2:4,cw=(W-L)/per;runs.forEach((r,i)=>{const x=L+(i%per)*cw,y=4+Math.floor(i/per)*18,col=r.color||PAL[i%PAL.length];
+    b+='<line x1="'+r1(x)+'" x2="'+r1(x+16)+'" y1="'+(y+8)+'" y2="'+(y+8)+'" stroke="'+col+'" stroke-width="3"'+(r.dash?' stroke-dasharray="'+r.dash+'"':'')+'/>'+T(x+21,y+12,r.name,{fs:12})})}
+  return svg(W,H,b,o.title||('Loss curves: '+runs.map(r=>r.name).join(', ')))}
+
+// ------------------------------------------------------------------ 2. token strip
+// o: {tokens:[{t:'text piece', id:123}], ids (default true), hl:[indices to outline], max (cut after n, with a count)}
+// Pieces come from Python (common.encode / tokenizer), never re-tokenised in the browser. Special tokens (ids 0 and 4096+)
+// are drawn dashed in the accent colour. Spaces show as a middle dot, newlines as a return arrow, so every piece is visible.
+function tokenStrip(o){o=o||{};style();const toks=o.tokens||[],n=o.max?Math.min(o.max,toks.length):toks.length;let h='<div class="ltwd-strip" role="list">';
+  for(let i=0;i<n;i++){const k=toks[i],sp=k.id===0||k.id>=4096,col=sp?'':' style="background:color-mix(in srgb,'+PAL[i%PAL.length]+' 15%,var(--card))"';
+    const shown=sp?k.t:k.t.replace(/ /g,'·').replace(/\n/g,'↵');
+    h+='<span role="listitem" class="ltwd-tok'+(sp?' sp':'')+(o.hl&&o.hl.includes(i)?' hl':'')+'"'+col+' title="id '+k.id+'"><b>'+esc(shown)+'</b>'+(o.ids===false?'':'<i>'+k.id+'</i>')+'</span>'}
+  if(n<toks.length)h+='<span class="ltwd-tok" style="border-style:dotted"><b>…</b><i>+'+(toks.length-n)+'</i></span>';
+  return h+'</div>'}
+
+// ------------------------------------------------------------------ 3. sample card
+// o: {model ('robin-sft'), prompt ('Words: dog, ball, happy'), words:['dog','ball','happy'], text, seed, note, maxChars}
+// Each use of a required word (any form the rule accepts) is highlighted; chips under the text say used or missing.
+function sampleCard(o){o=o||{};style();const words=o.words||[],used=wordsUsed(words,o.text||'');let text=o.text||'',cut='';
+  if(o.maxChars&&text.length>o.maxChars){cut=' … ('+(text.length-o.maxChars)+' more characters)';text=text.slice(0,o.maxChars)}
+  const fs=words.map(w=>forms(w.toLowerCase()));
+  const body=esc(text).replace(/[A-Za-z']+/g,m=>{const l=m.toLowerCase(),l2=l.endsWith("'s")?l.slice(0,-2):l;return fs.some(f=>f.has(l)||f.has(l2))?'<mark class="u">'+m+'</mark>':m});
+  let h='<div class="ltwd-card"><div class="hd">'+(o.model?'<b style="color:var(--ink)">'+esc(o.model)+'</b>':'')+(o.prompt?'<span class="pr">'+esc(o.prompt)+'</span>':'')+(o.seed!==undefined?'<span>seed '+esc(o.seed)+'</span>':'')+'</div>';
+  h+='<div class="tx">'+body+esc(cut)+'</div>';
+  if(words.length){const k=used.filter(Boolean).length;h+='<div class="chips">'+words.map((w,i)=>'<span class="chip '+(used[i]?'ok':'no')+'">'+(used[i]?'✓ ':'✗ ')+esc(w)+'</span>').join('')+
+    '<span class="chip" style="border:none;color:var(--mute)">'+k+' of '+words.length+(k===words.length?': all three':'')+'</span></div>'}
+  if(o.note)h+='<div class="ft">'+esc(o.note)+'</div>';
+  return h+'</div>'}
+
+// ------------------------------------------------------------------ 4. the size ladder
+// o: {width, sizes:[{name, params, d_model, n_layer}], hl:'robin', log (default true), roles:{robin:'main model', ...}}
+const LADDER=[{name:'pip',params:1352832,d_model:128,n_layer:4},{name:'wren',params:5852416,d_model:256,n_layer:6},
+  {name:'finch',params:15858048,d_model:384,n_layer:8},{name:'robin',params:27435520,d_model:512,n_layer:8},
+  {name:'owl',params:88345344,d_model:768,n_layer:12},{name:'heron',params:205882368,d_model:1024,n_layer:16}];
+const ROLES={pip:'distillation student',wren:'one step, many runs',finch:'scaling',robin:'the main model',owl:'distillation teacher',heron:'memory and sharding'};
+function ladder(o){o=o||{};style();const W=o.width||600,sz=o.sizes||LADDER,roles=o.roles||ROLES,narrow=W<520,log=o.log!==false;
+  const rowH=narrow?46:34,Tp=6,H=Tp+sz.length*rowH+(log?26:8),nameW=narrow?52:60,numW=narrow?52:64,barX=nameW+numW,barW=W-barX-(narrow?8:250);
+  const mx=Math.max(...sz.map(s=>s.params)),mn=Math.min(...sz.map(s=>s.params));
+  const len=p=>log?Math.max(6,barW*(Math.log10(p)-Math.log10(mn/3))/(Math.log10(mx)-Math.log10(mn/3))):Math.max(3,barW*p/mx);let b='';
+  sz.forEach((s,i)=>{const y=Tp+i*rowH,hl=o.hl===s.name,bh=narrow?16:18;
+    b+=T(0,y+bh-4,s.name,{fs:13,w:hl?700:500,fill:hl?'var(--acc)':'var(--ink)'})+T(nameW+numW-8,y+bh-4,big(s.params),{a:'end',fs:12,fill:'var(--mute)'});
+    b+='<rect x="'+barX+'" y="'+y+'" width="'+r1(len(s.params))+'" height="'+bh+'" rx="3" fill="'+(hl?'var(--acc)':'var(--c1)')+'" fill-opacity="'+(hl?0.85:0.35)+'"/>';
+    const lab=(s.d_model?s.d_model+' wide, '+s.n_layer+' layers':'')+(roles[s.name]?(s.d_model?' · ':'')+roles[s.name]:'');
+    if(narrow)b+=T(barX,y+bh+14,lab,{fs:11,fill:'var(--mute)'});else b+=T(barX+len(s.params)+8,y+bh-4,lab,{fs:11.5,fill:'var(--mute)'})});
+  if(log)b+=T(narrow?0:barX,H-8,narrow?'bar length: parameters, log scale':'bar length: parameters, log scale (each step right is about 3x)',{fs:11,fill:'var(--mute)'});
+  return svg(W,H,b,'The size ladder: '+sz.map(s=>s.name+' '+big(s.params)).join(', '))}
+
+// ------------------------------------------------------------------ 5. the pipeline
+// o: {width, hl:'sft' | ['sft','dpo'] (stage ids: pretrain sft pref rl lora quant distil), checkpoints (default true)}
+// Row 1: the training stages, each producing a checkpoint; row 2: making the trained model cheaper.
+const STAGES=[{id:'pretrain',name:'Pretrain',sub:'robin-base',note:'next token, ~486M tokens'},{id:'sft',name:'SFT',sub:'robin-sft',note:'answers, graded on the answer'},
+  {id:'pref',name:'Preference',sub:'robin-dpo',note:'this one is better'},{id:'rl',name:'RL',sub:'robin-grpo',note:'sample, check, reinforce'}];
+const CHEAP=[{id:'lora',name:'LoRA',note:'train a small change'},{id:'quant',name:'Quantize',note:'fewer bits per weight'},{id:'distil',name:'Distil',note:'a big model teaches a small one'}];
+function pipeline(o){o=o||{};style();const W=o.width||640,narrow=W<560,hl=new Set([].concat(o.hl||[])),ck=o.checkpoints!==false;
+  const gap=narrow?12:22,bw=(W-2-3*gap)/4,bh=ck?(narrow?62:56):40,y1=6;let b='';
+  const box=(x,y,w,h,s,on)=>{b+='<rect x="'+r1(x)+'" y="'+r1(y)+'" width="'+r1(w)+'" height="'+r1(h)+'" rx="9" fill="'+(on?'var(--acc2)':'var(--soft)')+'" stroke="'+(on?'var(--acc)':'var(--line)')+'" stroke-width="'+(on?2:1)+'"/>';
+    b+=T(x+w/2,y+18,s.name,{a:'middle',fs:narrow?12.5:13.5,w:700,fill:on?'var(--acc)':'var(--ink)'});
+    if(s.sub&&ck)b+=T(x+w/2,y+35,s.sub,{a:'middle',fs:11,fill:'var(--ink)'});
+    if(!narrow&&s.note&&ck)b+=T(x+w/2,y+50,s.note.length*5.6>w-6?s.note.slice(0,Math.floor((w-14)/5.6))+'…':s.note,{a:'middle',fs:10.5,fill:'var(--mute)'});
+    if(narrow&&s.note&&ck&&!s.sub)b+=''};
+  const arrow=(xa,xb,y)=>{b+='<line x1="'+r1(xa+2)+'" x2="'+r1(xb-5)+'" y1="'+r1(y)+'" y2="'+r1(y)+'" stroke="var(--mute)" stroke-width="1.6"/><path d="M'+r1(xb-1)+' '+r1(y)+'l-6 -4v8z" fill="var(--mute)"/>'};
+  STAGES.forEach((s,i)=>{const x=1+i*(bw+gap);box(x,y1,bw,bh,s,hl.has(s.id));if(i<3)arrow(x+bw,x+bw+gap,y1+bh/2)});
+  // row 2: make it cheaper, fed by the finished model
+  const y2=y1+bh+(narrow?38:40),cw=narrow?(W-2-2*gap)/3:Math.min(bw*1.05,(W-2-2*gap)/3),cx0=W-1-3*cw-2*gap,ch=narrow?40:46;
+  const rx=1+3*(bw+gap)+bw/2;b+='<path d="M'+r1(rx)+' '+r1(y1+bh)+'V'+r1(y2-16)+'" stroke="var(--mute)" stroke-width="1.6" fill="none"/>';
+  b+='<path d="M'+r1(cx0+cw/2)+' '+r1(y2-16)+'H'+r1(cx0+2.5*cw+2*gap)+'" stroke="var(--mute)" stroke-width="1.6" fill="none"/>';
+  for(let i=0;i<3;i++){const x=cx0+i*(cw+gap)+cw/2;b+='<path d="M'+r1(x)+' '+r1(y2-16)+'V'+r1(y2-5)+'" stroke="var(--mute)" stroke-width="1.6"/><path d="M'+r1(x)+' '+r1(y2-1)+'l-4 -6h8z" fill="var(--mute)"/>'}
+  b+=T(narrow?1:cx0-10,y2-(narrow?22:21),'then make it cheaper',{a:narrow?'start':'end',fs:11.5,fill:'var(--mute)'});
+  CHEAP.forEach((s,i)=>{const x=cx0+i*(cw+gap),on=hl.has(s.id);b+='<rect x="'+r1(x)+'" y="'+r1(y2)+'" width="'+r1(cw)+'" height="'+ch+'" rx="9" fill="'+(on?'var(--acc2)':'var(--card)')+'" stroke="'+(on?'var(--acc)':'var(--line)')+'" stroke-width="'+(on?2:1)+'" stroke-dasharray="'+(on?'':'5 4')+'"/>';
+    b+=T(x+cw/2,y2+18,s.name,{a:'middle',fs:narrow?12.5:13,w:700,fill:on?'var(--acc)':'var(--ink)'});
+    b+=T(x+cw/2,y2+34,narrow?'':s.note,{a:'middle',fs:10.5,fill:'var(--mute)'})});
+  const H=y2+ch+4;
+  return svg(W,H,b,'The pipeline: pretrain, SFT, preference, RL, then LoRA, quantize, distil'+(hl.size?'; highlighted: '+[...hl].join(', '):''))}
+
+// draw into an element at its measured width: LTWD.draw(el, 'lossCurves'|'tokenStrip'|'sampleCard'|'ladder'|'pipeline', o)
+function draw(el,kind,o){if(!el)return;const w=Math.max(260,Math.floor(el.clientWidth||Math.min(860,(typeof innerWidth!=='undefined'?innerWidth:400)-40)));
+  const f={lossCurves,tokenStrip,sampleCard,ladder,pipeline}[kind];el.innerHTML=f(Object.assign({width:w},o||{}))}
+
+root.LTWD={lossCurves,tokenStrip,sampleCard,ladder,pipeline,draw,wordsUsed,forms,fmt,big,LADDER,STAGES,CHEAP};
+})(typeof window!=='undefined'?window:globalThis);
+</script>
+<script>/* 21_js_rd_common.js */
+// ---- Reading tab: shared helpers and the step-animation controller (play, pause, step, scrub, speed). Copied from the explainer-page skill templates ----
+// Every 2D animation uses RD.anim. It plays by itself once at least half of its card is on screen in the visible tab (2026-11-06),
+// pauses off screen and resumes on return, stops for good when the reader takes a control or it reaches its last step, and never moves by itself under reduced motion.
+window.RD=(function(){
+  const RM=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const stat=(k,v,d)=>'<div class="stat"><div class="k">'+k+'</div><div class="v">'+v+'</div><div class="d">'+(d||'')+'</div></div>';
+  const onRender=f=>{(window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER['t-read']=window.TAB_RENDER['t-read']||[]).push(f)};
+  // o: {card, ctl (element id), n (number of steps), draw(i), ms (time on each step, default 3600 so its caption can be read), label, list (id of the ol.sx step list on the left), auto (false: a widget, never autoplays), start (the step it opens on)}
+  function anim(o){
+    const card=document.getElementById(o.card),ctl=document.getElementById(o.ctl);
+    const st={i:o.start||0,n:o.n,play:false,timer:0,vis:false,started:false,spd:1,user:false,ended:false};
+    const pid=o.ctl+'-';
+    ctl.innerHTML='<button id="'+pid+'b" aria-label="Previous step" title="Previous step">&#9664;&#9664;</button>'+
+      '<button id="'+pid+'p" class="an-play" aria-label="Play">&#9654; Play</button>'+
+      '<button id="'+pid+'f" aria-label="Next step" title="Next step">&#9654;&#9654;</button>'+
+      '<input type="range" id="'+pid+'s" min="0" max="'+(st.n-1)+'" value="0" step="1" aria-label="'+(o.label||'Step')+'">'+
+      '<label class="small">Speed <select id="'+pid+'v"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label>';
+    const $=s=>document.getElementById(pid+s);
+    // fwd: the step moved forward by one, so marks drawn with class rd-new ease in (CSS) and the caption fades in
+    // the step list on the left: one item per step, the current one marked, a click jumps to it (and stops autoplay)
+    function bindList(id){const L=id&&document.getElementById(id);st.lis=L?[...L.children]:[];
+      st.lis.forEach((li,i)=>{li.tabIndex=0;li.setAttribute('role','button');const j=()=>{st.user=true;setPlay(false);st.i=i;show()};li.onclick=j;li.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();j()}}})}
+    function show(fwd){const sc=$('s');sc.max=st.n-1;sc.value=st.i;(st.lis||[]).forEach((li,i)=>{li.classList.toggle('on',i===st.i);li.classList.toggle('done',i<st.i);if(i===st.i)li.setAttribute('aria-current','step');else li.removeAttribute('aria-current')});card.classList.toggle('rd-fwd',!!fwd);o.draw(st.i);
+      if(fwd&&!RM)card.querySelectorAll('.an-cap').forEach(c=>{c.classList.remove('rd-fade');void c.offsetWidth;c.classList.add('rd-fade')})}
+    const live=()=>st.vis&&!document.hidden&&card.offsetParent!==null;
+    function tick(){st.timer=0;if(!st.play||!live())return;
+      if(st.i>=st.n-1){st.ended=true;setPlay(false);return}st.i++;show(true);if(st.i>=st.n-1){st.ended=true;setPlay(false);return}
+      st.timer=setTimeout(tick,(o.ms||3600)/st.spd)}
+    function kick(){if(st.play&&live()&&!st.timer)st.timer=setTimeout(tick,(o.ms||3600)/st.spd);else if(!live()&&st.timer){clearTimeout(st.timer);st.timer=0}}
+    function setPlay(p){st.play=p;$('p').innerHTML=p?'&#10073;&#10073; Pause':'&#9654; Play';$('p').setAttribute('aria-label',p?'Pause':'Play');
+      if(!p&&st.timer){clearTimeout(st.timer);st.timer=0}if(p&&st.i>=st.n-1){st.i=0;show()}kick()}
+    $('p').addEventListener('click',()=>{st.user=true;setPlay(!st.play)});
+    $('f').addEventListener('click',()=>{st.user=true;setPlay(false);const m=st.i<st.n-1;st.i=Math.min(st.n-1,st.i+1);show(m)});
+    $('b').addEventListener('click',()=>{st.user=true;setPlay(false);st.i=Math.max(0,st.i-1);show()});
+    $('s').addEventListener('input',e=>{st.user=true;setPlay(false);st.i=+e.target.value;show()});
+    $('v').addEventListener('change',e=>{st.spd=+e.target.value});
+    // autoplay on view: once at least half the card is visible, unless the reader has taken a control or it has finished
+    // o.auto===false makes it a widget the reader drives (the long-replay rule, case b): it never plays by itself
+    function auto(){if(o.auto!==false&&!RM&&!st.user&&!st.ended&&!st.play&&live())setPlay(true)}
+    if('IntersectionObserver' in window){new IntersectionObserver(es=>{const e=es[es.length-1];st.vis=e.isIntersecting&&(e.intersectionRatio>=.5||e.intersectionRect.height>=innerHeight*.5);
+      if(st.vis)auto();kick()},{threshold:[0,.25,.5,.75]}).observe(card)}else st.vis=true;
+    bindList(o.list);
+    document.addEventListener('visibilitychange',kick);
+    onRender(()=>{show();kick()});
+    show();
+    return {
+      // restart from step 0 with a new step count (used when a mode toggle changes the sequence)
+      // a mode toggle: restart from step 0 with a new step count (and optionally a new step list) and replay, the one exception to "stops for good"
+      reset(n,list){setPlay(false);st.n=n;st.i=0;st.ended=false;st.user=false;if(list)bindList(list);show();auto()},
+      // jump to a step; pass byCode=true when page code (not the reader) moves it, so autoplay is not switched off
+      go(i,byCode){if(!byCode)st.user=true;setPlay(false);st.i=Math.max(0,Math.min(st.n-1,i));show()},
+      redraw(){card.classList.remove('rd-fwd');o.draw(st.i)},
+      play(){if(!RM)setPlay(true)},
+      get i(){return st.i}, get n(){return st.n}
+    };
+  }
+  // width available inside an element (falls back when the tab is hidden)
+  const width=el=>{const w=el&&el.clientWidth;return w&&w>40?w:Math.max(280,Math.min(860,(document.documentElement.clientWidth||900)-60))};
+  // tab links inside HTML written by a script (99_js_tabs.js only binds the links present at load)
+  function tabLinks(el){el.addEventListener('click',e=>{const a=e.target.closest('a[data-tab]');if(!a)return;e.preventDefault();
+    const b=document.querySelector('#tabs button[data-t="'+a.dataset.tab+'"]');if(b){b.click();document.getElementById('tabs').scrollIntoView({block:'start'})}})}
+  return {RM,esc,stat,anim,onRender,width,tabLinks};
+})();
+RD.onResize=f=>{let t=0;addEventListener('resize',()=>{const r=document.getElementById('t-read');if(!r||r.hidden||r.offsetParent===null)return;clearTimeout(t);t=setTimeout(f,60)})};
+RD.svg=(w,h,body,label)=>'<svg viewBox="0 0 '+w+' '+h+'" width="'+w+'" height="'+h+'" role="img" aria-label="'+(label||'')+'">'+body+'</svg>';
+RD.t=(x,y,s,o)=>{o=o||{};return '<text x="'+x+'" y="'+y+'"'+(o.a?' text-anchor="'+o.a+'"':'')+' font-size="'+(o.fs||12)+'"'+(o.fill?' fill="'+o.fill+'"':'')+(o.w?' font-weight="'+o.w+'"':'')+'>'+s+'</text>'};
+// segmented buttons: el contains <button data-m>; calls f(value)
+RD.seg=(el,f)=>el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;el.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));f(b.dataset.m)});
+// section nav highlight
+(function(){const nav=document.getElementById('rd-nav');if(!nav||!('IntersectionObserver' in window))return;
+  const links=[...nav.querySelectorAll('a')];const map={};links.forEach(a=>map[a.getAttribute('href').slice(1)]=a);
+  const io=new IntersectionObserver(es=>{es.forEach(en=>{if(en.isIntersecting){links.forEach(a=>a.classList.remove('cur'));const a=map[en.target.id];if(a){a.classList.add('cur');nav.scrollLeft=Math.max(0,a.offsetLeft-40)}}})},{rootMargin:'-45% 0px -50% 0px'});
+  Object.keys(map).forEach(id=>{const s=document.getElementById(id);if(s)io.observe(s)});})();
+</script>
+<script>/* 22_js_mp_0data.js */
+// written by src/make_data.py from src/out/*.json; do not edit by hand
+window.MPD={"counts":{"robin":{"width":512,"layers":8,"heads":8,"head_dim":64,"mlp":2048,"vocab":4160,"ctx":256,"attn_mats":1048576,"mlp_mats":2097152,"block_mats":3145728,"block_params":3146752,"up_shape":[512,2048],"down_shape":[2048,512],"up_half":[512,1024],"down_half":[1024,512],"up_half_n":524288,"block_mats_per_gpu_tp2":1572864,"heads_per_gpu_tp2":4,"batch_windows":64,"batch_tokens":16384,"allreduce_values":8388608,"allreduce_bytes_bf16":16777216,"allreduces_per_step_fwd":16,"allreduces_per_step":32,"pp_stage_layers":4,"pp_msg_bytes_mb16":4194304,"pp_msg_bytes_mb32":8388608,"cp":{"CP":2,"chunks":4,"chunk_tokens":64,"work_per_chunk":[1,2,3,4],"balanced":{"0":{"chunks":[0,3],"work":5},"1":{"chunks":[1,2],"work":5}},"naive":{"0":{"chunks":[0,1],"work":3},"1":{"chunks":[2,3],"work":7}},"total_work":10},"cp4":{"balanced":[9,9,9,9],"naive":[3,7,11,15]},"ep":{"experts":4,"gpus":4,"tokens_per_gpu":1024,"kept":256,"sent":768,"bytes_sent_bf16":786432,"alltoalls_per_moe_layer_step":4,"hot_share":0.4,"hot_tokens":1638,"hot_ratio":1.6}},"llama":{"seqs_per_step":2048,"gpus":16384,"gpus_per_seq":8,"act_seq_GB":574.989,"tokens_per_step":16777216,"layer_inputs_seq_GB":33.8229},"mesh":{"stage8k":{"TP":8,"CP":1,"PP":16,"DP":64,"gpus":8192},"stage16k":{"TP":8,"CP":1,"PP":16,"DP":128,"gpus":16384},"stage128k":{"TP":8,"CP":16,"PP":16,"DP":8,"gpus":16384},"ex_gpu":1234,"ex_coords":{"tp":2,"cp":0,"pp":10,"dp":9},"ex_gpu_128k":1234,"ex_coords_128k":{"tp":2,"cp":10,"pp":9,"dp":0},"gpus_per_pipeline":128,"mfu_check":[0.4346,0.4042,0.384]},"layout":{"l405_8k_16k":{"comm":{"DP":18.8757,"TP":236.76,"CP":0.0,"PP":1.07374,"EP":0.0},"t":{"DP":0.377515,"TP":0.526133,"CP":0.0,"PP":0.0214748,"EP":0.0},"t_comp":6.1464},"l405_8k_8k":{"comm":{"DP":18.7271,"TP":473.52,"CP":0.0,"PP":2.14748,"EP":0.0},"t":{"DP":0.374542,"TP":1.05227,"CP":0.0,"PP":0.0429497,"EP":0.0},"t_comp":11.721},"l405_128k":{"comm":{"DP":18.8757,"TP":236.76,"CP":15.8545,"PP":1.07374,"EP":0.0},"t":{"DP":0.377515,"TP":0.526133,"CP":0.317089,"PP":0.0214748,"EP":0.0},"t_comp":6.63164},"dsv3":{"comm":{"DP":16.5694,"TP":0.0,"CP":0.0,"PP":14.0929,"EP":704.038},"t":{"DP":0.331389,"TP":0.0,"CP":0.0,"PP":0.281857,"EP":14.0808},"t_comp":20.4117}}},"tp":{"loss_one":1.111735224723816,"loss_tp":1.1117351055145264,"ar_fwd":16,"ar_bwd":16,"numel":2097152,"row_first":0.33807647228240967,"ms_one":23.144640500322566,"ms_tp":77.9180699501012,"ms_comm":63.267061405349516},"pp":{"sweep":{"gpipe_m1":{"sched":"gpipe","m":1,"idle0":0.6208,"idle1":0.5262,"wall_ms":14.89,"mem0":0.809,"mem1":1.136,"held0":1,"formula":0.5},"gpipe_m2":{"sched":"gpipe","m":2,"idle0":0.5033,"idle1":0.3787,"wall_ms":23.03,"mem0":1.524,"mem1":2.0,"held0":2,"formula":0.3333},"gpipe_m4":{"sched":"gpipe","m":4,"idle0":0.4114,"idle1":0.2611,"wall_ms":39.08,"mem0":2.953,"mem1":3.727,"held0":4,"formula":0.2},"gpipe_m8":{"sched":"gpipe","m":8,"idle0":0.3525,"idle1":0.1839,"wall_ms":71.24,"mem0":5.811,"mem1":7.182,"held0":8,"formula":0.1111},"gpipe_m16":{"sched":"gpipe","m":16,"idle0":0.3204,"idle1":0.1399,"wall_ms":135.8,"mem0":11.528,"mem1":14.091,"held0":16,"formula":0.0588},"1f1b_m1":{"sched":"1f1b","m":1,"idle0":0.6215,"idle1":0.5252,"wall_ms":14.9,"mem0":0.809,"mem1":1.136,"held0":1,"formula":0.5},"1f1b_m2":{"sched":"1f1b","m":2,"idle0":0.4897,"idle1":0.3559,"wall_ms":22.45,"mem0":1.524,"mem1":1.212,"held0":2,"formula":0.3333},"1f1b_m4":{"sched":"1f1b","m":4,"idle0":0.3823,"idle1":0.2162,"wall_ms":37.18,"mem0":1.617,"mem1":1.245,"held0":2,"formula":0.2},"1f1b_m8":{"sched":"1f1b","m":8,"idle0":0.308,"idle1":0.1205,"wall_ms":66.41,"mem0":1.684,"mem1":1.313,"held0":2,"formula":0.1111},"1f1b_m16":{"sched":"1f1b","m":16,"idle0":0.2654,"idle1":0.064,"wall_ms":125.17,"mem0":1.818,"mem1":1.447,"held0":2,"formula":0.0588}},"one":{"m1":12.61,"m2":25.43,"m4":51.03,"m8":102.02,"m16":202.32},"eq":{"gpipe":{"grad":0.0,"emb":6.058949963971827e-08,"loss_pp":1.111735224723816,"loss_one":1.111735224723816},"1f1b":{"grad":0.0,"emb":6.058949963971827e-08,"loss_pp":1.111735224723816,"loss_one":1.111735224723816}}},"ring":{"cp2":{"pairs_balanced":[16448,16448],"pairs_halves":[8256,24640],"err":4.172325134277344e-07},"cp4":{"pairs_balanced":[8224,8224,8224,8224],"pairs_halves":[2080,6176,10272,14368],"err":4.172325134277344e-07}},"sim":[{"p":4,"m":1,"v":1,"sched":"gpipe","idle_share":0.75,"peak_held":[1.0,1.0,1.0,1.0]},{"p":4,"m":8,"v":1,"sched":"gpipe","idle_share":0.2727272727272727,"peak_held":[8.0,8.0,8.0,8.0]},{"p":4,"m":8,"v":1,"sched":"1f1b","idle_share":0.2727272727272727,"peak_held":[4.0,3.0,2.0,1.0]},{"p":4,"m":8,"v":2,"sched":"interleaved","idle_share":0.15789473684210525,"peak_held":[5.5,4.5,3.5,2.5]},{"p":2,"m":1,"v":1,"sched":"gpipe","idle_share":0.5,"peak_held":[1.0,1.0]},{"p":2,"m":4,"v":1,"sched":"1f1b","idle_share":0.2,"peak_held":[2.0,1.0]},{"p":2,"m":16,"v":1,"sched":"1f1b","idle_share":0.058823529411764705,"peak_held":[2.0,1.0]},{"p":8,"m":20,"v":1,"sched":"1f1b","idle_share":0.25925925925925924,"peak_held":[8.0,7.0,6.0,5.0,4.0,3.0,2.0,1.0]},{"p":8,"m":24,"v":2,"sched":"interleaved","idle_share":0.12727272727272726,"peak_held":[11.5,10.5,9.5,8.5,7.5,6.5,5.5,4.5]},{"p":16,"m":16,"v":1,"sched":"1f1b","idle_share":0.4838709677419355,"peak_held":[16.0,15.0,14.0,13.0,12.0,11.0,10.0,9.0,8.0,7.0,6.0,5.0,4.0,3.0,2.0,1.0]},{"p":16,"m":32,"v":1,"sched":"1f1b","idle_share":0.3191489361702128,"peak_held":[16.0,15.0,14.0,13.0,12.0,11.0,10.0,9.0,8.0,7.0,6.0,5.0,4.0,3.0,2.0,1.0]},{"p":16,"m":16,"v":2,"sched":"interleaved","idle_share":0.3191489361702128,"peak_held":[16.0,16.0,16.0,16.0,16.0,16.0,16.0,16.0,15.5,14.5,13.5,12.5,11.5,10.5,9.5,8.5]},{"p":16,"m":16,"v":4,"sched":"interleaved","idle_share":0.189873417721519,"peak_held":[16.0,16.0,16.0,16.0,16.0,16.0,16.0,16.0,15.75,15.25,14.75,14.25,13.75,13.25,12.75,12.25]},{"p":4,"m":16,"v":1,"sched":"gpipe","idle_share":0.15789473684210525,"peak_held":[16.0,16.0,16.0,16.0]},{"p":4,"m":16,"v":1,"sched":"1f1b","idle_share":0.15789473684210525,"peak_held":[4.0,3.0,2.0,1.0]}]};
+</script>
+<script>/* 22_js_mp_figs.js */
+// ---- Reading tab figures of lesson 6 (prefix mp). Data: window.MPD (22_js_mp_0data.js, written by src/make_data.py).
+// The pipeline simulator below is the same algorithm as src/pipe_sim.py (check_page.mjs compares their results).
+(function(){
+'use strict';
+const D=window.MPD;if(!D||!window.RD)return;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const r1=x=>Math.round(x*10)/10;
+const T=(x,y,s,o)=>{o=o||{};return '<text x="'+r1(x)+'" y="'+r1(y)+'" font-size="'+(o.fs||12)+'" fill="'+(o.fill||'var(--ink)')+'"'+(o.a?' text-anchor="'+o.a+'"':'')+(o.w?' font-weight="'+o.w+'"':'')+(o.cls?' class="'+o.cls+'"':'')+'>'+esc(s)+'</text>'};
+const SVG=(w,h,b,l)=>'<svg viewBox="0 0 '+r1(w)+' '+r1(h)+'" width="'+r1(w)+'" height="'+r1(h)+'" role="img" aria-label="'+esc(l||'')+'" style="display:block;max-width:100%;margin:0 auto">'+b+'</svg>';
+const R=(x,y,w,h,o)=>{o=o||{};return '<rect x="'+r1(x)+'" y="'+r1(y)+'" width="'+r1(Math.max(0,w))+'" height="'+r1(Math.max(0,h))+'"'+(o.rx!==undefined?' rx="'+o.rx+'"':' rx="3"')+' fill="'+(o.fill||'none')+'"'+(o.fo!==undefined?' fill-opacity="'+o.fo+'"':'')+(o.stroke?' stroke="'+o.stroke+'"':'')+(o.sw?' stroke-width="'+o.sw+'"':'')+(o.dash?' stroke-dasharray="'+o.dash+'"':'')+(o.cls?' class="'+o.cls+'"':'')+'/>'};
+const fmtI=n=>Math.round(n).toLocaleString('en-GB');
+const pc=x=>Math.round(100*x)+'%';
+const GC=['var(--c1)','var(--c2)','var(--c3)','var(--c4)'];
+const HATCH='<defs><pattern id="mp-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--soft)"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--line)" stroke-width="2.4"/></pattern></defs>';
+
+// ---------------------------------------------------------------- the pipeline simulator (same as src/pipe_sim.py)
+function tasks(p,m,v,sched){const L=[];for(let r=0;r<p;r++)L.push([]);
+  if(sched==='gpipe'){for(let r=0;r<p;r++){for(let i=0;i<m;i++)L[r].push(['F',r,i]);for(let i=0;i<m;i++)L[r].push(['B',r,i])}}
+  else if(sched==='1f1b'){for(let r=0;r<p;r++){const w=Math.min(p-r-1,m),s=[];for(let i=0;i<w;i++)s.push(['F',r,i]);
+    for(let j=0;j<m-w;j++){s.push(['F',r,w+j]);s.push(['B',r,j])}for(let j=m-w;j<m;j++)s.push(['B',r,j]);L[r]=s}}
+  else{const tot=m*v,ch=(k,f)=>{const c=Math.floor((k%(p*v))/p);return f?c:v-c-1},mb=k=>Math.floor(k/(p*v))*p+k%p;
+    for(let r=0;r<p;r++){const w=Math.min((p-r-1)*2+(v-1)*p,tot),s=[];for(let k=0;k<w;k++)s.push(['F',ch(k,true)*p+r,mb(k)]);
+      for(let j=0;j<tot-w;j++){s.push(['F',ch(w+j,true)*p+r,mb(w+j)]);s.push(['B',ch(j,false)*p+r,mb(j)])}
+      for(let j=tot-w;j<tot;j++)s.push(['B',ch(j,false)*p+r,mb(j)]);L[r]=s}}
+  return L}
+function simulate(p,m,v,sched){const S=p*v,L=tasks(p,m,v,sched),done=new Map(),free=new Array(p).fill(0),ptr=new Array(p).fill(0),tr=[];
+  const dur={F:1/v,B:2/v},held=new Array(p).fill(0),peak=new Array(p).fill(0);for(let r=0;r<p;r++)tr.push([]);
+  let left=L.reduce((a,x)=>a+x.length,0);const key=(k,s,i)=>k+s+'_'+i;
+  while(left){let prog=false;for(let r=0;r<p;r++){if(ptr[r]>=L[r].length)continue;const [k,s,i]=L[r][ptr[r]];
+      let deps=k==='F'?(s>0?[key('F',s-1,i)]:[]):[key('F',s,i)].concat(s<S-1?[key('B',s+1,i)]:[]);
+      if(deps.every(d=>done.has(d))){const t0=Math.max(free[r],...deps.map(d=>done.get(d))),t1=t0+dur[k];done.set(key(k,s,i),t1);free[r]=t1;ptr[r]++;left--;prog=true;
+        tr[r].push({k,s,i,t0,t1});held[r]+=k==='F'?1:-1;peak[r]=Math.max(peak[r],held[r]/v)}}
+    if(!prog)throw new Error('pipeline deadlock '+sched)}
+  const Tt=Math.max(...free),ideal=m*3;return {time:Tt,idle:(Tt-ideal)/Tt,peak,tr}}
+window.MPSIM=simulate;
+
+// timeline drawing: rows are GPUs, boxes forward (blue) and backward (green), numbers are micro-batches
+function timeline(el,p,m,v,sched,o){o=o||{};const W=RD.width(el),narrow=W<480,res=simulate(p,m,v,sched);
+  const lab=narrow?40:54,pr=o.peak?(narrow?34:54):6,pw=W-lab-pr,rh=narrow?22:26,gap=6,Tt=res.time,X=t=>lab+t/Tt*pw;let b=HATCH;
+  for(let r=0;r<p;r++){const y=8+r*(rh+gap);b+=T(lab-6,y+rh/2+4,'GPU '+r,{fs:11.5,a:'end',fill:'var(--mute)'});
+    b+=R(lab,y,pw,rh,{fill:'url(#mp-hatch)',rx:2});
+    for(const t of res.tr[r]){const x=X(t.t0),w=X(t.t1)-X(t.t0),chunk=Math.floor(t.s/p),col=t.k==='F'?'var(--c1)':'var(--c3)';
+      b+=R(x+0.5,y+1,w-1,rh-2,{fill:col,fo:chunk?0.45:0.85,rx:2});
+      if(w>=(narrow?9:11))b+=T(x+w/2,y+rh/2+4,String(t.i+1),{fs:narrow?10.5:11.5,a:'middle',fill:chunk?'var(--ink)':'var(--card)',w:600})}
+    if(o.peak)b+=T(W-2,y+rh/2+4,(narrow?'':'holds ')+(Math.round(res.peak[r]*10)/10),{fs:11,a:'end',fill:'var(--ink)'})}
+  if(o.band){const x0=X(o.band[0]),x1=X(o.band[1]);b+=R(x0,2,x1-x0,p*(rh+gap)+2,{fill:'var(--acc)',fo:.12,stroke:'var(--acc)',rx:4,cls:'rd-new'})}
+  const yb=8+p*(rh+gap);
+  b+=T(lab,yb+12,'time →',{fs:11,fill:'var(--mute)'});
+  b+=R(lab+48,yb+3,12,10,{fill:'var(--c1)',fo:.85})+T(lab+64,yb+12,'forward',{fs:11,fill:'var(--mute)'});
+  b+=R(lab+118,yb+3,12,10,{fill:'var(--c3)',fo:.85})+T(lab+134,yb+12,'backward',{fs:11,fill:'var(--mute)'});
+  if(!narrow)b+=R(lab+194,yb+3,12,10,{fill:'url(#mp-hatch)'})+T(lab+210,yb+12,'idle',{fs:11,fill:'var(--mute)'});
+  if(o.peak)b+=T(W-2,yb+12,narrow?'held':'micro-batches held',{fs:11,a:'end',fill:'var(--mute)'});
+  el.innerHTML=SVG(W,yb+20,b,'Pipeline timeline: '+p+' stages, '+m+' micro-batches, '+sched);return res}
+
+// ---------------------------------------------------------------- figure 0: the two walls
+function f0(){const el=$('mp-f0');if(!el)return;const W=RD.width(el),narrow=W<480,L=narrow?92:118,pw=W-L-8,c=D.counts.llama;let b='';
+  const bar=(y,frac,col,label,val)=>R(L,y,pw*frac,18,{fill:col,fo:.8})+T(L-6,y+13,label,{fs:12,a:'end'})+T(L+pw*frac+(frac>0.7?-4:4),y+13,val,{fs:12,a:frac>0.7?'end':'start',w:600,fill:frac>0.7?'var(--card)':'var(--ink)'});
+  b+=T(0,12,'Too few sequences',{fs:12.5,w:600});
+  b+=bar(20,1,'var(--c4)','GPUs',fmtI(c.gpus));
+  b+=bar(44,c.seqs_per_step/c.gpus,'var(--c1)','sequences',fmtI(c.seqs_per_step)+(narrow?'':' per step (1 in 8)'));
+  b+=T(0,92,'One sequence is big (this wall has another way round)',{fs:12.5,w:600});
+  const mx=c.act_seq_GB*1.04;
+  b+=bar(100,c.act_seq_GB/mx,'var(--c2)','activations',Math.round(c.act_seq_GB)+' GB');
+  b+=bar(124,c.layer_inputs_seq_GB/mx,'var(--c5)',narrow?'recomputed':'with recomputation',c.layer_inputs_seq_GB.toFixed(1)+' GB');
+  b+=bar(148,80/mx,'var(--c3)','one H100','80 GB');
+  b+='<line x1="'+r1(L+pw*80/mx)+'" x2="'+r1(L+pw*80/mx)+'" y1="96" y2="170" stroke="var(--bad)" stroke-dasharray="3 3"/>';
+  el.innerHTML=SVG(W,180,b,'Llama 3 405B: 16,384 GPUs against 2,048 sequences; 575 GB of activations against 80 GB')}
+
+// ---------------------------------------------------------------- figure 1: tensor parallelism stepper
+const F1N=5;
+function f1draw(i){const el=$('mp-f1');if(!el)return;const W=RD.width(el),narrow=W<480;let b='';
+  const lane=narrow?96:112,top=26,gapL=narrow?34:40;
+  // widths: proportional to the matrix's columns (512 -> u)
+  const lw=narrow?0:0,avail=W-8-(narrow?54:64);const u=avail/7.2;const xX=4,xW=xX+u+10,xH=xW+2*u*0.9+10,xD=xH+2*u*0.9+10,xZ=xD+u+10,xS=xZ+u+14;
+  const th=narrow?46:56;
+  for(let r=0;r<2;r++){const y=top+r*(lane+gapL),col=GC[r],cy=y+(lane-th)/2;
+    b+=T(xX,y-4,'GPU '+r,{fs:12,w:600,fill:col});
+    b+=R(xX,cy,u,th,{fill:'var(--mute)',fo:.35,stroke:'var(--mute)'})+(narrow?T(xX+u/2,cy+th/2+4,'X',{fs:12,a:'middle',w:600}):T(xX+u/2,cy+th/2-2,'X',{fs:12,a:'middle',w:600})+T(xX+u/2,cy+th/2+12,'tokens × 512',{fs:10.5,a:'middle',fill:'var(--ink)'}));
+    // W_up slice: 512 x 1024 (height ~ u, width 2u*0.9)
+    const wh=Math.min(lane-8,u*1.1),wy=y+(lane-wh)/2,ww=2*u*0.9;
+    if(i>=1){b+=R(xW,wy,ww,wh,{fill:col,fo:.75,cls:i===1?'rd-new':''})+T(xW+ww/2,wy+wh/2-2,'W_up,'+r,{fs:11.5,a:'middle',w:600,fill:'var(--card)'})+T(xW+ww/2,wy+wh/2+12,narrow?'512×1,024':'512 × 1,024',{fs:narrow?9.5:11,a:'middle',fill:'var(--card)'});}
+    else b+=R(xW,wy,ww,wh,{stroke:'var(--line)',dash:'4 3'})+T(xW+ww/2,wy+wh/2+4,'W_up',{fs:11.5,a:'middle',fill:'var(--mute)'});
+    // H slice: tokens x 1024
+    if(i>=1){const hc=i>=2?'var(--c5)':col;b+=R(xH,cy,ww,th,{fill:hc,fo:i>=2?.55:.35,stroke:col,cls:i===1||i===2?'rd-new':''})+T(xH+ww/2,cy+th/2-2,(i>=2&&!narrow?'GELU(':'')+'H'+r+(i>=2&&!narrow?')':''),{fs:11.5,a:'middle',w:600})+T(xH+ww/2,cy+th/2+12,narrow?(i>=2?'GELU':'×1,024'):'tokens × 1,024',{fs:narrow?9.5:11,a:'middle',fill:'var(--mute)'})}
+    else b+=R(xH,cy,ww,th,{stroke:'var(--line)',dash:'4 3'});
+    // W_down slice: 1024 x 512 (taller than wide)
+    const dh=Math.min(lane-4,u*1.6),dy=y+(lane-dh)/2;
+    if(i>=3)b+=R(xD,dy,u,dh,{fill:col,fo:.75,cls:i===3?'rd-new':''})+T(xD+u/2,dy+dh/2-2,narrow?'W_dn':'W_dn,'+r,{fs:narrow?10:11,a:'middle',w:600,fill:'var(--card)'})+T(xD+u/2,dy+dh/2+12,narrow?'rows':'1,024 × 512',{fs:narrow?9.5:10.5,a:'middle',fill:'var(--card)'});
+    else b+=R(xD,dy,u,dh,{stroke:'var(--line)',dash:'4 3'})+T(xD+u/2,dy+dh/2+4,'W_down',{fs:11,a:'middle',fill:'var(--mute)'});
+    // partial Z
+    if(i>=3)b+=R(xZ,cy,u,th,{fill:col,fo:.3,stroke:col,dash:i>=4?'':'4 2',cls:i===3?'rd-new':''})+T(xZ+u/2,cy+th/2-2,'Z'+r,{fs:12,a:'middle',w:600})+T(xZ+u/2,cy+th/2+12,'partial',{fs:11,a:'middle',fill:'var(--mute)'});
+    else b+=R(xZ,cy,u,th,{stroke:'var(--line)',dash:'4 3'});
+    // arrows
+    const ay=y+lane/2;for(const [x0,x1] of [[xX+u,xW],[xW+ww,xH],[xH+ww,xD],[xD+u,xZ]])b+='<path d="M'+r1(x0+1)+' '+r1(ay)+'H'+r1(x1-2)+'" stroke="var(--mute)" stroke-width="1.2"/>';
+    if(i>=4)b+=R(xS,cy,W-xS-4,th,{fill:'var(--c6)',fo:.55,stroke:'var(--c6)',cls:'rd-new'})+T(xS+(W-xS-4)/2,cy+th/2-2,'Z',{fs:12.5,a:'middle',w:600})+T(xS+(W-xS-4)/2,cy+th/2+12,'full',{fs:11,a:'middle',fill:'var(--ink)'})}
+  if(i>=4){const y0=top+(lane)/2,y1=top+lane+gapL+lane/2,xm=xZ+u+6;b+='<path class="rd-new" d="M'+r1(xm)+' '+r1(y0)+'H'+r1(xm+4)+'V'+r1(y1)+'H'+r1(xm)+'" fill="none" stroke="var(--acc)" stroke-width="2"/>';
+    b+=T(xm-6,top+lane+gapL/2+4,narrow?'all-reduce':'all-reduce: Z0 + Z1',{fs:11.5,a:'end',w:600,fill:'var(--acc)',cls:'rd-new'})}
+  if(i===2)b+=T(xH+u*0.9,top+lane+gapL/2+4,'no communication',{fs:11.5,a:'middle',fill:'var(--good)',cls:'rd-new'});
+  const H=top+2*lane+gapL+8;el.innerHTML=SVG(W,H,b,'Tensor parallelism on robin MLP, step '+(i+1))}
+let a1=null;function f1(){if(!$('mp-f1c'))return;if(!a1){const items=[...$('sx-f1').children];
+  a1=RD.anim({card:'mp-f1c',ctl:'mp-f1k',n:F1N,list:'sx-f1',label:'Step of the tensor-parallel MLP',ms:4600,draw:i=>{f1draw(i);$('mp-f1cap').textContent=(i+1)+' of '+F1N+': '+items[i].textContent}})}else a1.redraw()}
+
+// ---------------------------------------------------------------- figure 2: pipeline, one batch vs micro-batches
+let f2m=1;function f2(){const el=$('mp-f2');if(!el)return;const res=timeline(el,4,f2m,1,'gpipe');
+  $('mp-f2cap').textContent=(f2m===1?'One batch through 4 stages: ':'8 micro-batches through 4 stages (GPipe): ')+'each GPU idle '+pc(res.idle)+' of the step; formula (p − 1)/(m + p − 1) = 3/'+(f2m+3)+'.'}
+
+// ---------------------------------------------------------------- figure 3: robin's measured idle share
+function f3(){const el=$('mp-f3');if(!el||!window.LTWD)return;const S=D.pp.sweep,ms=[1,2,4,8,16];
+  const pts=(s,g)=>ms.map(m=>[m,S[s+'_m'+m][g]]);
+  LTWD.draw(el,'lossCurves',{runs:[{name:'formula 1/(m + 1)',points:ms.map(m=>[m,1/(m+1)]),color:'var(--mute)',dash:'5 4'},
+      {name:'1F1B, GPU 0',points:pts('1f1b','idle0'),color:'var(--c1)'},{name:'1F1B, GPU 1',points:pts('1f1b','idle1'),color:'var(--c2)'},
+      {name:'GPipe, GPU 0 (dots)',points:pts('gpipe','idle0'),color:'var(--c4)',dots:true}],
+    logX:true,xLabel:'micro-batches per step, m',yLabel:'idle share',yRange:[0,0.7],xFmt:v=>String(v),yFmt:v=>Math.round(v*100)+'%',height:240})}
+
+// ---------------------------------------------------------------- figure 4: three schedules, 4 stages, 8 micro-batches (stepper)
+const F4N=5;
+function f4draw(i){const el=$('mp-f4');if(!el)return;
+  const sched=i===0?'gpipe':i===4?'interleaved':'1f1b',v=i===4?2:1;let band=null;
+  if(sched==='1f1b'){const r=simulate(4,8,1,'1f1b'),g0=r.tr[0],fb=g0.find(t=>t.k==='B'),lf=g0.filter(t=>t.k==='F').pop();
+    band=i===1?[0,fb.t0]:i===2?[fb.t0,lf.t1]:[lf.t1,r.time]}
+  return timeline(el,4,8,v,sched,{peak:true,band})}
+let a4=null;function f4(){if(!$('mp-f4c0'))return;if(!a4){const items=[...$('sx-f4').children];
+  a4=RD.anim({card:'mp-f4c0',ctl:'mp-f4k',n:F4N,list:'sx-f4',label:'Step of the pipeline schedules',ms:5200,draw:i=>{const res=f4draw(i);
+    $('mp-f4cap').textContent=(i+1)+' of '+F4N+': '+items[i].textContent+' (Held at the peak, GPUs 0 to 3: '+res.peak.map(x=>Math.round(x*10)/10).join(', ')+'; idle '+pc(res.idle)+'.)'}})}else a4.redraw()}
+
+// ---------------------------------------------------------------- figure 4b: robin's measured memory, GPU 0
+function f4b(){const el=$('mp-f4b');if(!el)return;const S=D.pp.sweep,ms=[1,2,4,8,16],W=RD.width(el),narrow=W<480;
+  const L=narrow?34:44,pw=W-L-8,ph=150,top=10,top0=Math.max(...ms.map(m=>S['gpipe_m'+m].mem0)),stp=top0>8?4:top0>4?2:1,mx=Math.ceil(top0*1.08/stp)*stp;let b='';
+  for(let v=0;v<=mx+1e-9;v+=stp){const y=top+ph-ph*v/mx;b+='<line x1="'+L+'" x2="'+(L+pw)+'" y1="'+r1(y)+'" y2="'+r1(y)+'" stroke="var(--line)"/>'+T(L-4,y+4,String(v),{fs:11,a:'end',fill:'var(--mute)'})}
+  const gw=pw/ms.length,bw=Math.min(26,gw*0.34);
+  ms.forEach((m,k)=>{const x=L+k*gw+gw/2;[['gpipe','var(--c4)'],['1f1b','var(--c1)']].forEach(([s,c],j)=>{const val=S[s+'_m'+m].mem0,h=ph*val/mx;
+      b+=R(x-bw-1+j*(bw+2),top+ph-h,bw,h,{fill:c,fo:.8,rx:2})+(narrow?'':T(x-bw/2-1+j*(bw+2),top+ph-h-4,val.toFixed(2),{fs:10.5,a:'middle',fill:'var(--mute)'}))});
+    b+=T(x,top+ph+14,'m = '+m,{fs:11.5,a:'middle'})});
+  b+=T(L,top+ph+30,'GB above the weights, GPU 0',{fs:11,fill:'var(--mute)'});
+  b+=R(L,top+ph+37,11,10,{fill:'var(--c4)',fo:.8})+T(L+15,top+ph+46,'GPipe',{fs:11,fill:'var(--mute)'})+R(L+64,top+ph+37,11,10,{fill:'var(--c1)',fo:.8})+T(L+79,top+ph+46,'1F1B',{fs:11,fill:'var(--mute)'});
+  el.innerHTML=SVG(W,top+ph+52,b,'robin GPU 0 peak memory above weights, GPipe against 1F1B');
+  $('mp-f4bcap').textContent='Peak memory on GPU 0 above its weights, micro-batches of 32 windows: GPipe '+ms.map(m=>S['gpipe_m'+m].mem0.toFixed(2)).join(', ')+' GB; 1F1B '+ms.map(m=>S['1f1b_m'+m].mem0.toFixed(2)).join(', ')+' GB, for m = 1, 2, 4, 8, 16. Most of it is activations held for the backward pass; it also includes the gradients and temporary buffers, which is our reading of why 1F1B\'s peak creeps up with m although it never holds more than 2 micro-batches (not measured separately).'}
+
+// ---------------------------------------------------------------- figure 4c: the bubble widget (formula; never autoplays)
+function f4c(){const el=$('mp-f4cb');if(!el)return;const p=+$('mp-p').value,m=+$('mp-m').value,v=+$('mp-v').value;
+  $('mp-pv').textContent=p;$('mp-mv').textContent=m;$('mp-vv').textContent=v;
+  const W=RD.width(el),narrow=W<480,L=narrow?92:120,pw=W-L-50;let b='';
+  const rows=[['GPipe',(p-1)/(m+p-1),'var(--c4)','holds '+m],['1F1B',(p-1)/(m+p-1),'var(--c1)','holds ≤ '+Math.min(p,m)],[narrow?'Interleaved':'Interleaved, v = '+v,(p-1)/(v*m+p-1),'var(--c3)',(narrow?'v = '+v+': ':'')+(v>1?v+'× the sends':'plain 1F1B')]];
+  rows.forEach(([n,x,c,note],k)=>{const y=6+k*34;b+=T(L-6,y+14,n,{fs:12,a:'end'})+R(L,y+2,pw,16,{fill:'var(--soft)'})+R(L,y+2,pw*x,16,{fill:c,fo:.8})+T(L+pw*x+4,y+15,pc(x),{fs:12,w:600});
+    b+=T(L,y+31,note,{fs:11,fill:'var(--mute)'})});
+  el.innerHTML=SVG(W,6+3*34+4,b,'Idle share for p='+p+', m='+m+', v='+v);
+  $('mp-f4ccap').textContent='Idle share of the step, (p − 1)/(v m + p − 1): GPipe and 1F1B '+pc((p-1)/(m+p-1))+', interleaved '+pc((p-1)/(v*m+p-1))+'. Defaults: Llama 3 405B at 16,384 GPUs, 16 stages and 16 micro-batches per pipeline. Megatron\'s interleaved schedule also needs m to be a multiple of p.'}
+
+// ---------------------------------------------------------------- figure 5: context parallelism, ring attention on 2 GPUs
+let f5mode='bal';const F5N=4;
+function f5draw(i){const el=$('mp-f5');if(!el)return;const W=RD.width(el),narrow=W<480,n=4,own=f5mode==='bal'?[0,1,1,0]:[0,0,1,1];
+  const lab=narrow?52:66,side=Math.min(W-lab-10,narrow?250:300),c=side/n,top=20;let b='';
+  b+=T(lab+side/2,12,'keys (chunks of 64 tokens) →',{fs:11,a:'middle',fill:'var(--mute)'});
+  const lit=(q,k)=>{if(i===0||i===2&&false)return false;const g=own[q],h=own[k];if(i===1||i===2)return g===h;return true};
+  for(let q=0;q<n;q++){const y=top+q*c;b+=T(lab-6,y+c/2+4,(narrow?'q':'queries ')+q,{fs:11,a:'end',fill:GC[own[q]],w:600});
+    for(let k=0;k<n;k++){const x=lab+k*c;if(k>q){b+=R(x+1,y+1,c-2,c-2,{stroke:'var(--line)',dash:'3 3',rx:2});continue}
+      const on=lit(q,k),col=GC[own[q]],fo=on?0.8:0.12;
+      if(k<q)b+=R(x+1,y+1,c-2,c-2,{fill:col,fo,stroke:col,rx:2,cls:on&&(i===1||i===3)&&(i===1?own[k]===own[q]:own[k]!==own[q])?'rd-new':''});
+      else b+='<path d="M'+r1(x+1)+' '+r1(y+1)+'L'+r1(x+1)+' '+r1(y+c-1)+'L'+r1(x+c-1)+' '+r1(y+c-1)+'Z" fill="'+col+'" fill-opacity="'+fo+'" stroke="'+col+'"/>'}}
+  for(let k=0;k<n;k++)b+=T(lab+k*c+c/2,top+n*c+14,'k'+k,{fs:11,a:'middle',fill:GC[own[k]]});
+  // work per GPU
+  const pairs=D.ring.cp2[f5mode==='bal'?'pairs_balanced':'pairs_halves'];
+  const yb=top+n*c+26;
+  [0,1].forEach(g=>{b+=T(lab+(g?side/2+6:0),yb+12,'GPU '+g+': '+fmtI(pairs[g])+' pairs',{fs:12,w:600,fill:GC[g]})});
+  if(i===2){b+=T(lab+side/2,yb+30,'GPUs swap their keys and values',{fs:11.5,a:'middle',fill:'var(--acc)',cls:'rd-new'})}
+  el.innerHTML=SVG(W,yb+(i===2?36:20),b,'Context parallelism on robin window, '+(f5mode==='bal'?'balanced chunks':'plain halves')+', step '+(i+1))}
+let a5=null;function f5(){if(!$('mp-f5c'))return;if(!a5){const items=[...$('sx-f5').children];
+  a5=RD.anim({card:'mp-f5c',ctl:'mp-f5k',n:F5N,list:'sx-f5',label:'Step of ring attention',ms:4600,draw:i=>{f5draw(i);
+    const pr=D.ring.cp2[f5mode==='bal'?'pairs_balanced':'pairs_halves'];$('mp-f5cap').textContent=(i+1)+' of '+F5N+': '+items[i].textContent+(i===3?' Work: '+fmtI(pr[0])+' and '+fmtI(pr[1])+' query-key pairs.':'')}})}else a5.redraw()}
+
+// ---------------------------------------------------------------- figure 6: expert parallelism on 4 GPUs
+const F6N=5;
+function f6draw(i){const el=$('mp-f6');if(!el)return;const W=RD.width(el),narrow=W<480,n=4,gw=(W-8)/n,top=24;let b='';
+  const per=16,cols=4,dot=Math.min(9,(gw-24)/cols/2.2);
+  const ep=D.counts.robin.ep,bh=16+Math.ceil(Math.round(ep.hot_tokens/64)/cols)*dot*2.3+20;
+  for(let g=0;g<n;g++){const x=4+g*gw;b+=R(x+3,top,gw-6,bh,{fill:'var(--soft)',stroke:i===2?GC[g]:'var(--line)',sw:i===2?2:1})+T(x+gw/2,top-8,'GPU '+g,{fs:12,a:'middle',w:600})+T(x+gw/2,top+bh-8,'expert '+g,{fs:11.5,a:'middle',fill:GC[g],w:600});
+    let toks=[];
+    if(i===0||i===3){for(let k=0;k<per;k++)toks.push(k%4)}
+    else if(i===1||i===2){for(let k=0;k<per;k++)toks.push(g)}
+    else{const cnt=g===0?Math.round(ep.hot_tokens/64):Math.round((4*ep.tokens_per_gpu-ep.hot_tokens)/3/64);for(let k=0;k<cnt;k++)toks.push(g)}
+    toks.forEach((e,k)=>{const cx=x+gw/2+((k%cols)-(cols-1)/2)*dot*2.3,cy=top+16+Math.floor(k/cols)*dot*2.3;b+='<circle class="'+(i===1||i===3||i===4?'rd-new':'')+'" cx="'+r1(cx)+'" cy="'+r1(cy)+'" r="'+r1(dot)+'" fill="'+GC[e]+'" fill-opacity=".85"/>'})}
+  const yb=top+bh+16;
+  const note=['each dot: 64 tokens; colour: the expert the router chose','dispatch: each GPU keeps 256 tokens, sends 768 (786 KB)','each expert runs on the 1,024 tokens that chose it','combine: results return to their tokens\' GPUs',narrow?'GPU 0 runs '+fmtI(ep.hot_tokens)+' tokens, the others 819':'40% choose expert 0: GPU 0 runs '+fmtI(ep.hot_tokens)+' tokens, the others about 819'][i];
+  b+=T(W/2,yb,note,{fs:11.5,a:'middle',fill:i===4?'var(--bad)':'var(--mute)',cls:'rd-new'});
+  el.innerHTML=SVG(W,yb+8,b,'Expert parallelism on four GPUs, step '+(i+1))}
+let a6=null;function f6(){if(!$('mp-f6c'))return;if(!a6){const items=[...$('sx-f6').children];
+  a6=RD.anim({card:'mp-f6c',ctl:'mp-f6k',n:F6N,list:'sx-f6',label:'Step of expert parallelism',ms:4600,draw:i=>{f6draw(i);$('mp-f6cap').textContent=(i+1)+' of '+F6N+': '+items[i].textContent}})}else a6.redraw()}
+
+// ---------------------------------------------------------------- figure 7: Llama 3 405B's layout
+function f7(){const el=$('mp-f7');if(!el)return;const W=RD.width(el),narrow=W<480,lab=narrow?54:62,pw=W-lab-4,sw=pw/16,lay=D.counts.layout.l405_8k_16k,ex=D.counts.mesh.ex_coords;let b='';
+  const rows=[0,1,'…',9,'…',127],rh=narrow?18:22;
+  b+=T(lab,10,narrow?'stages 0 … 15, one server each →':'stage 0 … 15 (one server each, 8 GPUs = TP group) →',{fs:11,fill:'var(--mute)'});
+  rows.forEach((d,k)=>{const y=16+k*(rh+4);if(d==='…'){b+=T(lab+pw/2,y+rh/2+4,'⋮',{fs:14,a:'middle',fill:'var(--mute)'});return}
+    b+=T(lab-6,y+rh/2+4,'copy '+d,{fs:11,a:'end',fill:d===ex.dp?'var(--acc)':'var(--mute)',w:d===ex.dp?600:400});
+    for(let s=0;s<16;s++){const x=lab+s*sw;b+=R(x+1,y,sw-2,rh,{fill:'var(--soft)',stroke:'var(--line)',rx:2});
+      const cw=(sw-4)/4,ch=(rh-4)/2;for(let t=0;t<8;t++){const hot=d===ex.dp&&s===ex.pp&&t===ex.tp;b+=R(x+2+(t%4)*cw,y+2+Math.floor(t/4)*ch,cw-1,ch-1,{fill:hot?'var(--bad)':'var(--c1)',fo:hot?1:.45,rx:1})}}});
+  let y=16+rows.length*(rh+4)+6;
+  b+=T(lab,y+8,'GPU 1,234: TP slice '+ex.tp+', stage '+ex.pp+', copy '+ex.dp,{fs:11.5,fill:'var(--bad)',w:600});
+  y+=22;const L=narrow?58:62,bw=W-L-(narrow?96:80),tc=lay.t_comp;
+  const items=[['TP',lay.comm.TP,lay.t.TP,'NVLink'],['PP',lay.comm.PP,lay.t.PP,'network'],['DP',lay.comm.DP,lay.t.DP,'network'],['step',null,tc,'41% MFU']];
+  b+=T(L,y+6,narrow?'seconds per step (GB per GPU)':'seconds per step at peak link speed (bytes per GPU per step)',{fs:11,fill:'var(--mute)'});
+  items.forEach(([n,gb,t,link],k)=>{const yy=y+14+k*22,c=n==='step'?'var(--c5)':n==='TP'?'var(--c1)':n==='PP'?'var(--c3)':'var(--c4)';
+    b+=T(L-6,yy+12,n,{fs:12,a:'end'})+R(L,yy,bw*t/tc,15,{fill:c,fo:.8,rx:2})+T(L+bw*t/tc+4,yy+12,(t<0.1?t.toFixed(2):t.toFixed(2))+' s'+(gb!==null?' ('+(gb<10?gb.toFixed(2):gb.toFixed(1))+' GB)':''),{fs:11.5})});
+  el.innerHTML=SVG(W,y+14+4*22+4,b,'Llama 3 405B layout: TP 8 inside servers, 16 pipeline stages, 128 data-parallel copies')}
+
+function pipe(){const el=$('mp-pipe');if(el&&window.LTWD)LTWD.draw(el,'pipeline',{hl:'pretrain'})}
+function all(){f0();f1();f2();f3();f4();f4b();f4c();f5();f6();f7();pipe()}
+const m2=$('mp-f2m');if(m2)RD.seg(m2,v=>{f2m=+v;f2()});
+const m5=$('mp-f5m');if(m5)RD.seg(m5,v=>{f5mode=v;if(a5)a5.reset(F5N)});
+['mp-p','mp-m','mp-v'].forEach(id=>{const e=$(id);if(e)e.addEventListener('input',f4c)});
+RD.onRender(all);RD.onResize(()=>{f0();if(a1)a1.redraw();f2();f3();if(a4)a4.redraw();f4b();f4c();if(a5)a5.redraw();if(a6)a6.redraw();f7();pipe()});
+if(document.readyState!=='loading')all();else addEventListener('DOMContentLoaded',all);
+})();
+</script>
+<script>/* 99_js_tabs.js */
+// ---- Tabs ---- (replace mp-tab with the page prefix plus "-tab", e.g. gm-tab, so each page remembers its own last tab)
+(function(){
+  const bar=document.getElementById('tabs');const btns=[...bar.querySelectorAll('button')];
+  const shown={};
+  function show(id,save){
+    btns.forEach(b=>b.setAttribute('aria-selected',b.dataset.t===id?'true':'false'));
+    document.querySelectorAll('.tab').forEach(t=>{t.hidden=t.id!==id});
+    // charts in a newly shown tab measure their width now
+    (window.TAB_RENDER&&window.TAB_RENDER[id]||[]).forEach(f=>{try{f()}catch(e){}});
+    shown[id]=1;dispatchEvent(new Event('resize'));
+    if(save){try{localStorage.setItem('mp-tab',id)}catch(e){}}
+  }
+  btns.forEach(b=>b.addEventListener('click',()=>show(b.dataset.t,true)));
+  bar.addEventListener('keydown',e=>{const i=btns.findIndex(b=>b.getAttribute('aria-selected')==='true');
+    if(e.key==='ArrowRight'||e.key==='ArrowLeft'){const n=btns[(i+(e.key==='ArrowRight'?1:btns.length-1))%btns.length];n.focus();show(n.dataset.t,true)}});
+  // links inside the reading tab that point at other tabs
+  document.querySelectorAll('a[data-tab]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();show(a.dataset.tab,true);const to=a.dataset.to&&document.getElementById(a.dataset.to);(to||bar).scrollIntoView({block:'start'})}));
+  let start='t-read';try{const v=localStorage.getItem('mp-tab');if(v&&document.getElementById(v))start=v}catch(e){}
+  // a link may name a tab in the URL (page/#t-kv): open it
+  try{const h=decodeURIComponent(location.hash.slice(1));if(h.startsWith('t-')&&document.getElementById(h))start=h}catch(e){}
+  show(start,false);
+})();
+</script>
+</body></html>

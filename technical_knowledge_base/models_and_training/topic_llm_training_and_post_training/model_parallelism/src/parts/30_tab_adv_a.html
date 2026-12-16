@@ -1,0 +1,125 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<style>
+#t-adv h2{font-size:21px}#t-adv .lead{color:var(--mute);font-size:14px;margin:0 0 8px}
+#t-adv table.dl-t{font-size:13.5px}#t-adv table.dl-t td,#t-adv table.dl-t th{padding:5px 8px}
+#t-adv pre.code{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px 12px;overflow-x:auto;font-size:12.5px;line-height:1.5;margin:10px 0}
+#t-adv .srcs{font-size:12.5px;color:var(--mute);margin:10px 0 0}
+</style>
+<p>Everything here is true and useful but not needed to follow the lesson. Each section names the Reading section it extends. Numbers from <code>src/counts.py</code> (<code>out/counts.json</code>) and the runs on robin (<code>out/tp.json</code>, <code>out/pp.json</code>, <code>out/ring.json</code>) unless a source is named.</p>
+
+<section id="ad-tp">
+<h2>A1. Tensor and sequence parallelism precisely</h2>
+<p class="lead">Extends section 1 (Tensor parallelism).</p>
+<p><b>Megatron's two operators.</b> Megatron-LM writes the split block with two conjugate operators. <i>f</i> sits before the column-split matrix: it is the identity going forward (every GPU already has the whole input) and an all-reduce going backward (the input's gradient is the sum of the slices' contributions). <i>g</i> sits after the row-split matrix: an all-reduce going forward, the identity going backward. One <i>f</i> and one <i>g</i> per MLP and per attention block give the two all-reduces forward and two backward of section 1. <code>src/tp_robin.py</code> implements them as two small autograd functions, and counted exactly 16 all-reduces each way for robin's 8 blocks.</p>
+<p><b>The activations, with and without sequence parallelism.</b> Korthikanti et al. count the activations one layer keeps for its backward pass, in bytes, for a sequence of <i>s</i> tokens, micro-batch <i>b</i>, width <i>h</i>, <i>a</i> heads, in 16-bit numbers: <i>sbh</i>(34 + 5<i>as</i>/<i>h</i>) without parallelism, <i>sbh</i>(10 + 24/<i>t</i> + 5<i>as</i>/(<i>ht</i>)) with TP over <i>t</i> GPUs (the 10 is the LayerNorm and dropout regions TP leaves whole), and <i>sbh</i>/<i>t</i> × (34 + 5<i>as</i>/<i>h</i>) with TP plus sequence parallelism. The 5<i>as</i>/<i>h</i> term is the attention score matrix; FlashAttention never stores it, leaving 34<i>sbh</i>, the estimate this lesson uses (34 × 8,192 × 16,384 = 4.56 GB per layer for one Llama 3 405B sequence, 575 GB for 126 layers).</p>
+<p><b>Details that bite in practice.</b></p>
+<ul>
+<li>With sequence parallelism, the LayerNorm weights see only each GPU's tokens, so their gradients are partial sums and need an all-reduce over the TP group (the {{Distributed PyTorch page|n:3c65c17b0d0d815e85aff8decd8f35ab}}, section 6, shows it on a real block).</li>
+<li>The TP degree should divide the number of heads (the number of key-and-value heads with grouped-query attention), or attention is reshuffled: 1.33 times the predicted bytes for 4 heads over 8 devices, measured on the {{Sharding and scale (JAX) page|n:3c65c17b0d0d8125b084e6720cc66b3d}}.</li>
+<li>TP's bytes per FLOP do not depend on the batch, so a bigger batch does not hide them: Llama 3 70B at TP 8 over a 400 Gb/s network card would spend 141% of its compute time communicating (the {{Interconnects and scaling page|n:3c65c17b0d0d81808563fd41fb163af0}}, section 9). The all-reduces sit between the matrix multiplications that need their result, so overlap cannot hide them.</li>
+<li>Megatron's guidance is TP "up to degree g when using g-GPU servers", then pipeline parallelism across servers (Narayanan et al. 2021); the Ultra-Scale Playbook measured "around 43% performance degradation" when TP grows from 8 GPUs in one server to 16 across two, and 14% when PP grows from 8 to 16 stages across two servers at few micro-batches: different measurements, not one like-for-like comparison, but both say that crossing servers costs TP the most.</li>
+</ul>
+<p class="srcs">Sources: {{Shoeybi et al. 2019|https://arxiv.org/abs/1909.08053}} (<i>f</i> and <i>g</i>); {{Korthikanti et al. 2022|https://arxiv.org/abs/2205.05198}} (the activation formulas, sequence parallelism); {{Narayanan et al. 2021|https://arxiv.org/abs/2104.04473}}; {{Ultra-Scale Playbook|https://nanotron-ultrascale-playbook.static.hf.space/index.html}}.</p>
+</section>
+
+<section id="ad-act">
+<h2>A2. The activation estimate and its limits</h2>
+<p class="lead">Extends the opening (the two walls).</p>
+<p>The 575 GB of the opening is 34<i>sbh</i> × layers, a count for a standard transformer layer in 16-bit numbers with FlashAttention. It is an estimate, not a measurement of Llama 3: SwiGLU's MLP (three matrices, a wider hidden layer of 53,248) keeps more than the 34 assumes, and a framework that frees tensors early (Llama 3 says it did) keeps less; section 6's aside shows that, taken literally with TP 8 and PP 16, it would leave almost no room beside the weights on an 80 GB GPU (about 78.6 GB), so it probably overstates what Llama 3 held. On its own it does not force several GPUs onto one sequence. Full recomputation keeps only each layer's input (2<i>sbh</i> bytes per layer, 33.8 GB for one sequence over 126 layers) and recomputes the rest in the backward pass at about a third more arithmetic; with the 6.49 TB of weights, gradients and Adam state sharded over all 16,384 GPUs (0.40 GB each), one layer's 4.56 GB of activations, its gathered weights and its weight gradient (@@RC_LW@@ each in 16 bits), one sequence would need about @@RC_FIT_G16@@, which fits. What cannot be fixed this way is the first wall: 2,048 sequences for 16,384 GPUs. Once TP 8 answers that wall, what each GPU must hold (@@TP8_WGB@@ of weights alone with TP 8 and nothing else) is what the pipeline answers, as the opening says. Activation checkpointing itself is taught in lesson 3 (Precision and memory, being built).</p>
+<p>For Llama 3 8B, the old Distributed Training page's example: 1.14 GB per layer per 8,192-token sequence, 36.5 GB for 32 layers; a 32,768-token sequence holds four times that.</p>
+<p class="srcs">Sources: Korthikanti et al. 2022 (34<i>sbh</i>); Llama 3 paper section 3.3.2 (deallocating tensors, no activation checkpointing at 8K).</p>
+</section>
+
+<section id="ad-sched">
+<h2>A3. Every pipeline schedule, with its bubble and its memory</h2>
+<p class="lead">Extends sections 2 and 3 (Pipeline parallelism; 1F1B and interleaved schedules).</p>
+<p>Times as in DeepSeek-V3's Table 2 and the zero-bubble paper: a forward pass through one stage's part <i>F</i> = 1, a full backward <i>B</i> = 2, of which the weight-gradient part <i>W</i> = 1. Bubbles as a fraction of the ideal time (Megatron's form, (<i>p</i> − 1)/<i>m</i> for GPipe), for DeepSeek's README example of 8 stages and 20 micro-batches:</p>
+<div class="tw"><table class="dl-t">
+<tr><th>Schedule</th><th>Bubble (of the ideal time)</th><th>p = 8, m = 20</th><th>Activations held (first stage)</th><th>Weights</th></tr>
+<tr><td>GPipe (Huang et al. 2019)</td><td>(<i>p</i> − 1)/<i>m</i></td><td>35%</td><td><i>m</i> micro-batches</td><td>1 copy</td></tr>
+<tr><td>1F1B, PipeDream-Flush (Harlap et al. 2018; Narayanan et al. 2021)</td><td>(<i>p</i> − 1)/<i>m</i></td><td>35%</td><td><i>p</i></td><td>1</td></tr>
+<tr><td>Interleaved 1F1B, <i>v</i> = 2</td><td>(<i>p</i> − 1)/(<i>v</i> <i>m</i>)</td><td>17.5%</td><td>a little over <i>p</i></td><td>1</td></tr>
+<tr><td>ZB-H1 (Qi et al. 2023)</td><td>a third of 1F1B's</td><td>11.7%</td><td><i>p</i></td><td>1</td></tr>
+<tr><td>DualPipe (DeepSeek-V3)</td><td>(<i>p</i>/2 − 1)(<i>F</i>&amp;<i>B</i> + <i>B</i> − 3<i>W</i>)</td><td>10% (5% to 10%)</td><td><i>p</i> + 1</td><td>2 copies</td></tr>
+</table></div>
+<p>With <i>m</i> = 8 instead of 20, GPipe and 1F1B rise to 88% of the ideal time (7/8). The 2-to-1 cost of backward to forward is what makes ZB-H1 exactly a third of 1F1B here; ZB-H2 removes the bubble for about twice the activations. DualPipe's <i>F</i>&amp;<i>B</i> is the time of a forward and a backward run overlapped: the 10% assumes the overlap saves no time (<i>F</i>&amp;<i>B</i> = <i>F</i> + <i>B</i> = 3); with real overlap it is less, 7.5% at <i>F</i>&amp;<i>B</i> = 2.5 and 5% at 2. V-shaped schedules (DualPipeV, ZBV) give rank 0 both the first and the last stage, so the embedding and the output layer sit on one GPU; DeepSeek-V3 likewise puts the shallowest and deepest layers on the same pipeline rank. The knowledge base's {{DeepSeek-V3 page|n:3c65c17b0d0d815fb8dac9ba1e35ab81}} (Numerics and systems) animates 1F1B, ZB1P, DualPipe and DualPipeV; the {{Distributed PyTorch page|n:3c65c17b0d0d815e85aff8decd8f35ab}}, section 8, runs every PyTorch pipeline schedule and measures it.</p>
+<p><b>Llama 3's schedule.</b> An interleaved schedule with <i>V</i> chunks per GPU and a tunable number <i>N</i> of consecutive micro-batches per stage, so the number of micro-batches need not be a multiple of the stages; one layer fewer on the first and the last stage (the embedding, and the output layer and loss, take their place); asynchronous point-to-point communication; tensors freed as soon as no later computation uses them. The paper lists PP's problems as a batch-size constraint, memory imbalance and computation imbalance. The price list of PP in general adds invasive code changes: the model has to be cut into stages and the training loop rewritten around a schedule.</p>
+<p><b>What crosses a boundary.</b> One activation of 2<i>sbh</i> bytes per micro-batch forward and its gradient backward: 268 MB for one Llama 3 405B sequence, 34 MB per GPU when each of a TP group's 8 GPUs sends its eighth (Narayanan et al.'s scatter-gather optimisation).</p>
+<p class="srcs">Sources: {{GPipe|https://arxiv.org/abs/1811.06965}}; {{PipeDream|https://arxiv.org/abs/1806.03377}}; {{Narayanan et al. 2021|https://arxiv.org/abs/2104.04473}}; {{Qi et al. 2023|https://arxiv.org/abs/2401.10241}} ("The bubble size is reduced to a third of 1F1B's size"); {{DeepSeek-V3 report|https://arxiv.org/abs/2412.19437}} Table 2 and its {{DualPipe repository|https://github.com/deepseek-ai/DualPipe}}; Llama 3 paper section 3.3.2. Bubble values: <code>counts.py</code> (<code>bubbles</code>).</p>
+</section>
+
+<section id="ad-cp">
+<h2>A4. Context parallelism: three traffic patterns</h2>
+<p class="lead">Extends section 4 (Context parallelism).</p>
+<ul>
+<li><b>Ring attention</b> (Liu et al. 2023): key and value blocks go round a ring, each step's transfer overlapped with attention on the block already received; partial outputs are merged with their log-sum-exp, so no GPU holds all keys or a full score matrix. It costs CP sequential steps; with a plain causal ring (contiguous chunks) device 0 has work in only 1 of 8 steps. On the {{Sharding and scale (JAX) page|n:3c65c17b0d0d8125b084e6720cc66b3d}}: 123 MB of temporary memory per device for the ring against 273 MB for all-gather at 8,192 tokens.</li>
+<li><b>All-gather</b> (Llama 3's choice): gather every key and value, then attend the local queries. The gather is exposed rather than overlapped, but it grows with <i>S</i> against attention's <i>S</i>², and grouped-query attention makes keys and values small: per Llama 3 405B layer, 4.29 GB of queries against 0.54 GB of keys and values for one 131,072-token sequence (8 times smaller). It handles document masks easily.</li>
+<li><b>DeepSpeed Ulysses</b> (Jacobs et al. 2023): an all-to-all regroups the data so each GPU holds the whole sequence for a subset of heads, computes ordinary attention, and a second all-to-all swaps back. Its communication volume stays constant when sequence length and GPU count grow together; it trained "2.5x faster with 4x longer sequence length" than the baseline it compared with (reported); because it splits by heads, its degree is bounded by the number of heads.</li>
+</ul>
+<p>PyTorch's context parallel, shipped in torchtitan, implements Ring Attention with two rotate methods, "allgather" (the default) and "alltoall" (passing blocks round the ring), and trained Llama 3 8B on 1M-token sequences on 32 H100s. <b>Correction</b> of the old Distributed Training page: it said torchtitan "ships both" Ring Attention and Ulysses; its context parallel is Ring Attention (with the all-gather rotation), and Ulysses is DeepSpeed's. It also implied Llama 3 used Ring Attention; Llama 3 chose an all-gather variant instead.</p>
+<p class="srcs">Sources: {{Ring Attention|https://arxiv.org/abs/2310.01889}}; {{DeepSpeed Ulysses|https://arxiv.org/abs/2309.14509}}; {{PyTorch context parallel tutorial|https://docs.pytorch.org/tutorials/prototype/context_parallel.html}}; Llama 3 paper section 3.3.2. The ring with the merge on robin: <code>src/ring_cpu.py</code>; the Distributed PyTorch page, section 7, runs it on a CPU too.</p>
+</section>
+
+<section id="ad-ep">
+<h2>A5. Expert parallelism at scale</h2>
+<p class="lead">Extends section 5 (Expert parallelism).</p>
+<p><b>Lineage.</b> Experts were sharded across devices with all-to-all routing by GShard (Lepikhin et al. 2020, the work DeepSeek-V3 cites for EP); Switch Transformers simplified routing to one expert and laid out how expert, data and model parallelism combine (its section 5). Mixtral's paper describes EP the same way: tokens "are routed to the corresponding GPU for processing, and the expert's output is returned to the original token location", and it "introduces challenges in load balancing" (section 2.1).</p>
+<p><b>DeepSeek-V3.</b> 256 fine-grained routed experts per MoE layer, 8 per token, 64-way EP over 8 servers; each token is capped at 4 servers so it crosses InfiniBand once and NVLink forwards it inside the server (NVLink 160 GB/s against InfiniBand 50 GB/s on H800s, 3.2 times), which leaves headroom: the same communication could serve up to about 13 experts per token (4 servers × 3.2 per server), against the 8 used; dispatch in FP8; 20 of 132 SMs drive the communication; cross-node EP gave "an inefficient computation-to-communication ratio of approximately 1:1". The layout model in <code>counts.py</code> puts its expert all-to-all at 704 GB per GPU per step, 14.1 s at peak InfiniBand against 20.4 s of computation: the largest term, close to compute, the 1:1 that DualPipe hides by overlapping. The {{Mixture of experts page|n:3fd5c17b0d0d81fda06bf955af7c2b58}}, section 7, works through this layout and the all-to-all; the {{Interconnects and scaling page|n:3c65c17b0d0d81808563fd41fb163af0}}, section 8, shows an all-to-all on the wire.</p>
+<p><b>Others.</b> Qwen3's MoE models (Qwen3-235B-A22B: 128 experts, 8 per token) are trained and fine-tuned with expert parallelism in Megatron-based stacks; Qwen has not published its own pretraining layout (unconfirmed). The memory side of long-context MoE training (dispatch buffers, the vocabulary projection, checkpoints, optimiser state) is worked through on the {{Bounding the memory bottlenecks of large mixture-of-experts training|n:3e95c17b0d0d8148a1f3d412918234fc}} paper page.</p>
+<p class="srcs">Sources: {{GShard|https://arxiv.org/abs/2006.16668}}; {{Switch Transformers|https://arxiv.org/abs/2101.03961}} (knowledge-base {{page|n:3c65c17b0d0d81a8b541c9babbf40c94}}); {{Mixtral|https://arxiv.org/abs/2401.04088}} (knowledge-base {{page|n:3c65c17b0d0d81eba72af0ac91ddc6b3}}); {{DeepSeek-V3 report|https://arxiv.org/abs/2412.19437}} section 3.2; Qwen3-235B-A22B {{config.json|https://huggingface.co/Qwen/Qwen3-235B-A22B/blob/main/config.json}}.</p>
+</section>
+
+<section id="ad-8b">
+<h2>A6. One step of Llama 3 8B on four GPUs, split each way</h2>
+<p class="lead">Extends sections 1 to 5; carried over from the old Distributed Training page's animation.</p>
+<p>Llama 3 8B (32 layers, width 4,096, 8.03B weights recounted from its configuration), one step of 4 sequences of 8,192 tokens on 4 GPUs, split one way at a time. Bytes each GPU sends in the step and its stored state (16 bytes per weight: 16-bit weights and gradients, 32-bit Adam):</p>
+<div class="tw"><table class="dl-t">
+<tr><th>Split</th><th>Sends per GPU</th><th>Stored state per GPU</th><th>Note</th></tr>
+<tr><td>Data parallelism (lesson 5)</td><td>24.1 GB</td><td>128.5 GB</td><td>one gradient all-reduce</td></tr>
+<tr><td>Tensor, TP 4</td><td>51.5 GB</td><td>32.1 GB</td><td>the most bytes of all: 4 all-reduces per layer, each of 268 MB (4 sequences), 0.40 GB sent per GPU per all-reduce; so it stays on NVLink</td></tr>
+<tr><td>Pipeline, 4 stages</td><td>0.54 GB</td><td>32.1 GB</td><td>an interior stage: 4 activations forward and 4 gradients back</td></tr>
+<tr><td>Context, CP 4</td><td>30.5 GB</td><td>128.5 GB</td><td>keys and values, plus the gradient all-reduce (the weights are whole on every GPU)</td></tr>
+<tr><td>Expert, EP 4 (MoE twin)</td><td>13.6 GB</td><td>128.5 GB</td><td>a hypothetical twin with four experts per MLP, 24.9B weights, top-1; one 32,768-token sequence on one GPU makes it send 20.1 GB, a hot spot</td></tr>
+</table></div>
+<p>Neither CP nor EP shrinks the stored state by itself (both stay at 128.5 GB): they are combined with sharding, ZeRO-1 or TP for the weights. EP's gain is the other way round: per GPU the MoE twin needs what the dense model needed, 128.5 GB, while holding three times the weights in all. The pipeline at 4 stages and 4 micro-batches idles 3/7 = 43% of the step (75% of the ideal time).</p>
+<p class="srcs">Source: <code>counts.py</code> (<code>l8b4</code>), ported unchanged from the old page's <code>recompute.py</code>; the model's configuration from Meta's released config.json.</p>
+</section>
+
+<section id="ad-layout">
+<h2>A7. Layouts and rules of thumb</h2>
+<p class="lead">Extends section 6 (The 4D layout).</p>
+<p><b>The standard mental model</b>, outermost to innermost: DP (FSDP or HSDP) × PP × CP × TP (with sequence parallelism), with EP as a further axis for the MoE layers, usually inside the data-parallel axis. Llama 3 orders its groups [TP, CP, PP, DP] from innermost to outermost because "the innermost parallelism requires the highest network bandwidth and lowest latency, and hence is usually constrained to within the same server", while DP tolerates latency by prefetching the sharded weights and reducing gradients as they are ready.</p>
+<p><b>Llama 3's Table 4</b> gives GPUs = TP × CP × PP × DP and tokens per batch = DP × sequences per DP group × sequence length (16M in every stage), and MFU = TFLOPs per GPU ÷ 989.5: 430/989.5 = 43.5%, 400/989.5 = 40.4% (the paper prints 41%), 380/989.5 = 38.4% (printed 38%). FSDP in Llama 3 shards the optimiser state and gradients but keeps the weights gathered after the forward pass, so the backward pass does not gather them again.</p>
+<p><b>The layout model's numbers</b> for the 16,384-GPU stage: TP 236.8 GB per GPU per step over NVLink (0.53 s at 450 GB/s), DP 18.9 GB (0.38 s at 50 GB/s), PP 1.07 GB (0.02 s), against a 6.15-s step (the whole step at the measured 41% MFU): TP moves 12.5 times the bytes DP does on a link 9 times faster, and all three together take under a sixth of the step. DeepSeek-V3's preset: no TP; the 64-way expert all-to-all crosses InfiniBand and is the largest term (A5).</p>
+<p><b>Rules of thumb</b>, from the Ultra-Scale Playbook's 4,100 benchmarked runs on up to 512 GPUs (its step 1, "Fitting a training step in memory"):</p>
+<ul>
+<li>Fit the model first. Under 10B weights one technique is enough, "tensor parallelism or ZeRO-3/DP with full recompute across 8 GPUs". From 10B to 100B: TP = 8 with PP, TP = 8 with ZeRO-3, or ZeRO-3 alone. At 512+ GPUs pure ZeRO-3 starts to lose efficiency to communication cost; at 1,024+ a recommended setup is TP = 8 with ZeRO-2 and PP.</li>
+<li>Add CP across servers for very long sequences, and EP across servers for MoE.</li>
+<li>Then reach the target global batch with DP and gradient accumulation, and only then tune for throughput.</li>
+</ul>
+<p>The old Distributed Training page's Layout calculator, which loads these layouts as presets, stays with that page (lesson 5). The {{Megatron-LM page|n:3c65c17b0d0d8133ae92fbe90a1f308e}}'s Then and now tab lays out more runs from 2019 to 2026, and the {{Llama 3 page|n:3c65c17b0d0d81aca58ccb9d720b474e}} maps every rank of its mesh.</p>
+<p class="srcs">Sources: Llama 3 paper section 3.3.2 and Table 4; {{Ultra-Scale Playbook|https://nanotron-ultrascale-playbook.static.hf.space/index.html}}; the layout model in <code>counts.py</code> (peak bandwidths; no overlap credited).</p>
+</section>
+
+<section id="ad-runs">
+<h2>A8. The runs on robin, in full</h2>
+<p class="lead">Extends sections 1 to 4. Two RTX 5090 GPUs connected by PCIe, one job at a time; timings are rough (a shared machine) and serve only for comparisons within one run.</p>
+<p><b>Tensor parallelism</b> (<code>tp_robin.py</code>, robin-base, 16 held-out windows, 32-bit): loss 1.111735224723816 on one GPU against 1.1117351055145264 split; the largest gradient error relative to the gradient's size 1.81 × 10<sup>−5</sup> (a key matrix), 1.04 × 10<sup>−5</sup> for the first LayerNorm, 1.5 × 10<sup>−6</sup> for the embedding. The row-first split's output was 33.8% off (relative), while summing the partial products first and then applying GELU gave 4 × 10<sup>−7</sup>. Timing (bf16, 64 windows a step, averaged over repeats with synchronisation): 23.1 ms on one GPU, 77.9 ms split, of which 63.3 ms in the all-reduces (16,777,216 bytes each).</p>
+<p><b>Pipeline parallelism</b> (<code>pp_robin.py</code>, two stages of four blocks, micro-batches of 32 windows, bf16):</p>
+@@PP_TABLE@@
+<p><b>Context parallelism</b> (<code>ring_cpu.py</code>, robin-base's first layer, held-out window 0, simulated on the CPU): the ring's output against ordinary attention, largest difference 4.17 × 10<sup>−7</sup> for CP 2 and CP 4 (largest output 0.698). Query-key pairs per GPU: CP 2 balanced 16,448 and 16,448, halves 8,256 and 24,640; CP 4 balanced 8,224 each, quarters 2,080, 6,176, 10,272 and 14,368 (of 32,896).</p>
+</section>
+
+<section id="ad-mist">
+<h2>A9. Common mistakes</h2>
+<p class="lead">Collected from sections 1 to 6.</p>
+<ul>
+<li><b>"1F1B shrinks the pipeline bubble."</b> It does not; it caps the activations in flight at <i>p</i> micro-batches. Interleaving (÷ <i>v</i>), zero-bubble schedules and DualPipe are what shrink the bubble.</li>
+<li><b>"Context parallelism (or expert parallelism) shrinks the weights."</b> Neither does by itself: CP cuts activations; EP spreads experts but each GPU still holds the dense parts and their state.</li>
+<li><b>"Sequence parallelism and context parallelism are the same thing."</b> Sequence parallelism splits only the regions TP leaves whole and lives inside the TP group; context parallelism splits attention itself across its own group and can be used without TP.</li>
+<li><b>"Tensor parallelism across servers is just slower."</b> It is much slower: four latency-bound collectives per layer per micro-batch on the critical path; about 43% degradation when TP crosses servers in the Playbook's runs (its 14% for PP measures a different change, A1).</li>
+<li><b>"Data parallelism can always use more GPUs."</b> Only while there are sequences to hand out: a fixed token budget per step caps it, which is why Llama 3's 16K-GPU stage had fewer sequences per data-parallel group and a lower MFU (41% against 43%). This is the first wall of the opening.</li>
+<li><b>"Any TP degree works."</b> It should divide the number of (key-and-value) heads, A1.</li>
+</ul>
+</section>
+</div>
