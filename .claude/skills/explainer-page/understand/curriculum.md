@@ -71,7 +71,7 @@ Present the child list with the root plan or right after the root, as Khalid pre
 - **Handoffs**: when a child depends on another's results, say so, so the order can be planned (Distributed systems wrote handoff notes for Queues and Reliability).
 
 ## The teaching plan you present
-Keep it to one screen:
+For a course (a from-zero topic), present the course plan instead: the root's `src/course.md` in the shape of `topic_rl/src/course.md` (lessons in order with question, world stage, slogan, core path, what moves to Advanced), plus the running world's outline; the steps are in [../orchestration/topic-pipeline.md](../orchestration/topic-pipeline.md), A course. For a map root, keep it to one screen:
 1. **Reader**: his answers (level, goals, evidence allowed).
 2. **Spine**, in one sentence, and the running example.
 3. **Reading sections** in order, one line each, with the target reading time (root: 15 to 30 minutes).
