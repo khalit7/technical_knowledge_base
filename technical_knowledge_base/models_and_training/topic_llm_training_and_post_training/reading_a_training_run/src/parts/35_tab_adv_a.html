@@ -1,0 +1,102 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<style>
+#t-adv h2{font-size:21px}#t-adv .lead{color:var(--mute);font-size:14px;margin:0 0 8px}
+#t-adv table.dl-t{font-size:13.5px}#t-adv table.dl-t td,#t-adv table.dl-t th{padding:5px 8px}
+#t-adv table.dl-t td.n,#t-adv table.dl-t th.n{text-align:right;font-variant-numeric:tabular-nums}
+#t-adv .fm{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:10px 0;font-family:Georgia,serif}
+#t-adv .srcs{font-size:12.5px;color:var(--mute);margin:10px 0 0}
+</style>
+<p>Everything here is true and useful but not needed to follow the lesson. Each section names the Reading section it extends. Numbers from <code>src/runs.py</code> (results in <code>src/out/</code>) unless a source is named.</p>
+
+<section id="ad-runs">
+<h2>A1. Every run in this lesson</h2>
+<p class="lead">Extends every section.</p>
+<p>All runs are wren (5,852,416 weights; finch where marked) on TinyStories with the world's training code reused: AdamW (0.9, 0.95), weight decay 0.1 on the matrices, clipping at 1.0, bfloat16 for the matrix products, 64 windows of 256 tokens a step unless the batch is the setting, data order and starting weights from seed 0. The reference run is 2,000 steps, peak 0.003, 300 warmup steps, cosine to a tenth. The held-out loss during a run is measured on 512 windows spread evenly over the validation split; the final number on all 19,003 validation windows. One run takes 10 to 50 seconds on one GPU; the 81 runs saved, about 27 minutes of training in all.</p>
+<div class="tw"><table class="dl-t">
+<tr><th>Group (<code>runs.py</code>)</th><th class="n">Runs</th><th>What changes</th><th>Reading section</th></tr>
+<tr><td><code>lr</code>, <code>lr2</code></td><td class="n">10</td><td>peak 0.0001 to 0.1</td><td>2, 7</td></tr>
+<tr><td><code>seeds</code></td><td class="n">6</td><td>seeds 1 and 2 at 0.001, 0.003, 0.01</td><td>2, A2</td></tr>
+<tr><td><code>finch</code></td><td class="n">4</td><td>finch at 0.0003 to 0.01</td><td>2, A6</td></tr>
+<tr><td><code>sched</code></td><td class="n">8</td><td>cosine for 1,000, 2,000, 4,000 steps; cosine to zero; constant to 4,000 with three WSD branches</td><td>3, 4</td></tr>
+<tr><td><code>warm</code></td><td class="n">10</td><td>warmup 1, 30, 100, 300, 1,000 steps at 0.003 and 0.01</td><td>3</td></tr>
+<tr><td><code>batch</code>, <code>batch_low</code></td><td class="n">25</td><td>7 batches by 3 rates, plus 4 lower rates at 8, 16 and 32 windows, constant rate, stopped at 2.30</td><td>5, A5</td></tr>
+<tr><td><code>noise</code></td><td class="n">1</td><td>the reference run, with the gradient noise scale measured at 5 steps</td><td>5, A5</td></tr>
+<tr><td><code>repeat</code></td><td class="n">5</td><td>slices of 128,000 to 500 windows</td><td>6</td></tr>
+<tr><td><code>spike</code></td><td class="n">4</td><td>peak 0.03; replay, skip and lower rate from step 250</td><td>8</td></tr>
+<tr><td><code>inject</code></td><td class="n">3</td><td>garbage batches at step 1,001 of the reference run</td><td>8</td></tr>
+<tr><td><code>bugs</code></td><td class="n">5</td><td>one bug each: no shift, same batch, targets from another window, no <code>zero_grad</code>, schedule not stepped</td><td>{{Diagnose a run|#t-lab}}</td></tr>
+</table></div>
+<p>Each run is deterministic on one GPU: the spike group's replay reproduced the original's held-out loss to every printed digit (3.31464), and the reference run, rerun inside two other groups, gave 1.94314 each time.</p>
+</section>
+
+<section id="ad-seeds">
+<h2>A2. Seeds: how big is a difference that matters?</h2>
+<p class="lead">Extends section 2.</p>
+<p>The seed sets the starting weights and the order of the windows. Three seeds at three peaks:</p>
+<div class="tw"><table class="dl-t">
+<tr><th>Peak</th><th class="n">seed 0</th><th class="n">seed 1</th><th class="n">seed 2</th><th class="n">spread</th></tr>
+<tr><td>0.001</td><td class="n">2.062</td><td class="n">2.061</td><td class="n">2.063</td><td class="n">0.002</td></tr>
+<tr><td>0.003</td><td class="n">1.943</td><td class="n">1.946</td><td class="n">1.944</td><td class="n">0.003</td></tr>
+<tr><td>0.01</td><td class="n">1.936</td><td class="n">1.941</td><td class="n">1.928</td><td class="n">0.013</td></tr>
+</table></div>
+<p>So on wren a difference of a few thousandths between two single runs says nothing at 0.001 or 0.003, and near the cliff the spread grows to about 0.01 (0.01 is closer to it than 0.003). That is why the Reading tab calls 0.003 to 0.01 a flat bottom rather than naming 0.006 (1.930) the best. A careful comparison runs two or three seeds of each setting, or compares settings whose gap is well above the seed spread.</p>
+</section>
+
+<section id="ad-heldout">
+<h2>A3. Measuring the held-out loss on a sample</h2>
+<p class="lead">Extends section 1.</p>
+<p>Scoring all 19,003 validation windows takes a few seconds, too long every 50 steps, so runs score a sample. Which sample matters: on the 200-step check run, all windows gave 3.565, 512 windows spread evenly 3.556, and the first 512 windows 3.495. The first windows of the validation file apparently hold easier stories, so a prefix reads low; the world's own run logs use the first 512 windows and say so. This page uses the spread sample during runs and all windows for every final number. The fast function here was checked against the world's: 3.565455164 against 3.565455168.</p>
+</section>
+
+<section id="ad-sched">
+<h2>A4. Schedules in practice: more shapes, real runs</h2>
+<p class="lead">Extends sections 3 and 4. Carried over from the Pretraining page, whose schedule material this lesson now owns in the course.</p>
+<p><b>Decay to a tenth or to zero.</b> On wren, cosine to zero gave 1.953 against 1.943 for cosine to a tenth: slightly worse. Large runs differ: Llama 3 405B decays to a hundredth of its peak, SmolLM3 to zero.</p>
+<p><b>The variants in published runs.</b></p>
+<ul>
+<li><b>GPT-3</b>: one cosine to 10% of the peak over 260 billion tokens, after a 375-million-token warmup, then trained on at 10%.</li>
+<li><b>OLMo 2 7B</b>: peak 0.0003, 2,000 warmup steps (8.39 billion tokens), a cosine planned to reach 10% at 5 trillion tokens but cut at 3.90 trillion, where the rate was still about 20% of the peak (0.1 + 0.9 × ½(1 + cos(π × 3.90/5)) = 0.203, derived); then 50 billion tokens of a better mix with the rate falling linearly to zero.</li>
+<li><b>SmolLM3</b>: WSD with 2,000 warmup steps to 0.0002, flat to 10 trillion tokens, then linearly to zero by 11.1 trillion (the last 10%), with the data mix changing during the flat stretch and again in the decay.</li>
+<li><b>DeepSeek-V3</b>: 2,000 warmup steps to 0.00022, constant to 10 trillion tokens, a cosine to 0.000022 over 4.3 trillion, then 0.000022 for 333 billion tokens and 0.0000073 for the last 167 billion.</li>
+<li><b>Kimi K2</b>: 500 warmup steps, 0.0002 constant for 10 trillion tokens, a cosine to 0.00002 over 5.5 trillion, then an anneal to 0.000007 over 400 + 60 billion tokens.</li>
+</ul>
+<p><b>Without a decay.</b> WSM merges (averages) checkpoints from the stable stretch instead of decaying the rate, and reports matching or beating WSD ({{WSM paper page|n:3c75c17b0d0d8105b452d2c1bc1d087a}}). Schedule-free optimisers fold the averaging into the optimiser ({{Optimisers and learning-rate schedulers, section 8|n:3c65c17b0d0d817080bbc90954681d09}}).</p>
+<p><b>The cost of several lengths, on another problem.</b> The optimisers page animates one run serving many lengths: models at three lengths cost 1,750 steps with cosine and 1,150 with WSD, the same kind of saving as wren's 7,000 against 4,600.</p>
+<p><b>How long a decay.</b> Hägele et al. found cooldowns under 20% of the steps enough to match cosine, with a "1 − sqrt" shape doing better than a straight line; the decay length here (20%, straight) was not tuned.</p>
+<p class="srcs">Sources: GPT-3, {{Brown et al. 2020, appendix B|https://arxiv.org/abs/2005.14165}}; OLMo 2, {{OLMo et al. 2025, Table 3 and section 2.3|https://arxiv.org/abs/2501.00656}}; SmolLM3, {{Hugging Face 2025|https://huggingface.co/blog/smollm3}}; DeepSeek-V3, {{DeepSeek-AI 2024, section 4.2|https://arxiv.org/abs/2412.19437}}; Kimi K2, {{Kimi Team 2025|https://arxiv.org/abs/2507.20534}}; {{Hägele et al. 2024|https://arxiv.org/abs/2405.18392}}; Llama 3, {{Llama Team 2024, section 3.4.1|https://arxiv.org/abs/2407.21783}}.</p>
+</section>
+
+<section id="ad-batch">
+<h2>A5. The critical batch fit and the noise scale, in detail</h2>
+<p class="lead">Extends section 5.</p>
+<p><b>The fit.</b> <code>src/fit_batch.py</code> takes, for each batch and target, the fewest steps among its rates (the first step at which the mean of the last 20 training losses reaches the target). Since S = S<sub>min</sub> + S<sub>min</sub>B<sub>crit</sub> × (1/B) is a straight line in 1/B, it fits that line by least squares, weighting each point by 1/S² so that every point counts by its relative error.</p>
+<div class="tw"><table class="dl-t">
+<tr><th>Target loss</th><th class="n">S<sub>min</sub> (steps)</th><th class="n">B<sub>crit</sub> (windows)</th><th class="n">B<sub>crit</sub> (tokens)</th><th class="n">E<sub>min</sub> (tokens)</th></tr>
+<tr><td>3.0</td><td class="n">159</td><td class="n">65</td><td class="n">16,700</td><td class="n">2.6 million</td></tr>
+<tr><td>2.6</td><td class="n">210</td><td class="n">110</td><td class="n">28,100</td><td class="n">5.9 million</td></tr>
+<tr><td>2.3</td><td class="n">258</td><td class="n">192</td><td class="n">49,200</td><td class="n">12.7 million</td></tr>
+</table></div>
+<p><b>The rates.</b> The rates of each batch were 0.003 × √(B/64) times ½, 1 and 2: a guess that grows with the square root of the batch. The rule is older; Malladi et al. 2022 derived it for Adam, together with a rescaling of AdamW's &beta;<sub>1</sub>, &beta;<sub>2</sub> and &epsilon; that wren's runs did not apply (they keep 0.9, 0.95 and 10<sup>&minus;8</sup>), so here it only centred the grid. At loss 2.3 the best rate for 8, 16 and 32 windows was the lowest of the three, so after the first review one lower rate (¼, and ⅛ at 8 windows) was run for each: all were slower (for example 8,337 steps to 2.30 against 6,861 at 8 windows), so the best rate now lies between two tried rates at every batch except 512, where the lowest of the three was best (369 steps at 0.0042, 379 at 0.0085, while 0.017 failed); a slightly lower rate might do a little better there, and the fit barely depends on that point. At the easier targets 3.0 and 2.6 the best rate of a few batches still sits at the edge of its grid (32, 256 and 512 windows at 3.0; 256 and 512 at 2.6), mostly in near ties (471 against 473 steps at 32 windows), so those two fits carry a little more uncertainty. The rates are a factor 2 apart, so each point's step count is the best of a coarse grid, which adds some scatter. The constant rate after warmup means each run's loss at a target is not the best a decayed run could reach, but all batches are treated alike.</p>
+<p><b>The noise scale estimator.</b> At steps 0, 100, 300, 1,000 and 2,000 of the reference run, the gradients of 16 groups of 64 windows the run never trains on were taken. With |G<sub>64</sub>|² the mean squared length of the 16 small-batch gradients and |G<sub>1024</sub>|² that of their average (a batch of 1,024):</p>
+<div class="fm">|G|² ≈ (1024 |G<sub>1024</sub>|² − 64 |G<sub>64</sub>|²) / 960, &nbsp; tr(&Sigma;) ≈ (|G<sub>64</sub>|² − |G<sub>1024</sub>|²) / (1/64 − 1/1024), &nbsp; B<sub>simple</sub> = tr(&Sigma;) / |G|²</div>
+<p>Both are unbiased estimates built from two batch sizes (McCandlish et al., appendix A.1); three repeats on separate windows agreed within about 8% (for example 466, 494 and 460 windows at step 2,000).</p>
+<p><b>Batch ramps in published runs.</b> GPT-3 raised its batch linearly from 32,000 tokens to the full batch over the first 4 to 12 billion tokens; Llama 3 405B went from 4 million to 8 million tokens a step after 252 million tokens and to 16 million after 2.87 trillion, and its paper says the smaller early batch was for stability, with few loss spikes and no interventions needed; record 46 of the NanoGPT speedrun was a batch-size schedule. Kaplan et al. fitted the critical batch as a power of the loss; it is plotted on the {{Scaling Laws paper page|n:3c65c17b0d0d81b08a1debb0c15cd252}}. Lesson 4, Scaling laws and compute-optimal training (being built), uses it.</p>
+<p class="srcs">Sources: {{McCandlish et al. 2018|https://arxiv.org/abs/1812.06162}}; GPT-3, {{appendix B|https://arxiv.org/abs/2005.14165}}; Llama 3, {{section 3.4.1|https://arxiv.org/abs/2407.21783}}; speedrun, {{modded-nanogpt|https://github.com/KellerJordan/modded-nanogpt}}; {{Kaplan et al. 2020|https://arxiv.org/abs/2001.08361}}.</p>
+</section>
+
+<section id="ad-sizes">
+<h2>A6. The learning rate across model sizes, and the late rise of the gradient norm</h2>
+<p class="lead">Extends sections 2 and 7.</p>
+<p><b>Across sizes.</b> finch (15,858,048 weights) on the same 2,000 steps ended at 2.157, 1.889, 1.844 and 2.710 at peaks 0.0003, 0.001, 0.003 and 0.01; wren at 0.01 was still on its flat bottom (1.936), finch was past its cliff. The best rate falls as models widen, which is why GPT-3 used 0.0006 for its 125M model and 0.00006 for 175B. Instead of a new sweep for every size, a parameterisation such as μP (μTransfer) scales each layer's rate and initialisation with its width so that the best rate found on a narrow model carries over to wider ones: owned by {{Normalisation and initialisation|n:3c65c17b0d0d81369e1cc38ed4e11d48}}; the optimisers page carries the batch and rate rules.</p>
+<p><b>The late rise.</b> robin-base's gradient norm fell to about 0.27 near step 6,900 and rose to 0.41 by the end while its loss kept falling (section 7). Defazio (2025) traces this to the interaction of weight decay, normalisation layers and the decaying rate: with the weights' size held by weight decay and the rate falling, the balance between them shifts and the gradient's length grows; the paper proposes scaling weight decay with the rate to remove it. The rise was not tested here beyond seeing it in robin-base's log.</p>
+<p class="srcs">Sources: <code>out/finch.json</code>; robin-base, the world's <code>runs/robin-base.json</code>; {{Defazio 2025|https://arxiv.org/abs/2506.02285}}; GPT-3, {{Brown et al. 2020, table 2.1|https://arxiv.org/abs/2005.14165}}; μP, {{Yang et al. 2022|https://arxiv.org/abs/2203.03466}}.</p>
+</section>
+
+<section id="ad-guards">
+<h2>A7. Stability guards, the spike score and failures</h2>
+<p class="lead">Extends section 8.</p>
+<p><b>Guards.</b> Every large run stacks cheap guards against spikes and divergence: bfloat16 matrix products with 32-bit master weights (lesson 3); gradient clipping at 1.0 (GPT-3, OLMo 2, SmolLM3 and every run here); z-loss or logit soft-capping on the output softmax; QK-norm on the attention logits. OLMo 2 moved to QK-norm and reordered norms for stability. Why each works, with an explorer of spikes: {{Normalisation, residuals and stability|n:3fd5c17b0d0d8163b50dc5e9d9240e89}}.</p>
+<p><b>The spike score.</b> OLMo 2 counts the share of steps whose gradient norm (or loss) is at least seven standard deviations away from a rolling average of the previous 1,000 steps. In a test run made to spike on purpose (its warmup shortened), a new way of initialising the weights alone took the gradient-norm spike score from 0.40% to 0.03% of steps; the ablations are replayed on the {{OLMo 2 paper page|n:3c65c17b0d0d81fb9857fb956165ae1c}}.</p>
+<p><b>Failures are not spikes.</b> Over a 54-day snapshot of Llama 3 405B's pretraining on 16,000 H100s there were 466 interruptions, 419 unexpected (78% hardware), yet the job kept "higher than 90% effective training time". Those are machines failing, not the loss; the same checkpoints serve both rewinds and restarts. Checkpoint and restart design: {{Fault tolerance at scale|n:3fc5c17b0d0d815786d1c1dddb311a9b}}; the paper: {{The Llama 3 Herd of Models|n:3c65c17b0d0d81aca58ccb9d720b474e}}.</p>
+</section>
+</div>
