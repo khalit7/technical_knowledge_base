@@ -22,8 +22,9 @@ Update this table at every change of stage (it is the record a resumed session t
 |---|---|---|
 | Plan | done | `../course.md` approved 2026-12-16 |
 | World | done | `../world/` built and checked by the lead 2026-12-16 (check_world 0 mismatches; params recounted by hand; demo screenshots fine). Base/sft/dpo/grpo all-three rate 0.004/0.361/0.818/0.956. Known flaw: pipeline boxes truncate sub-labels at 1400 px |
-| Lesson 0 (root) | final polish | cap reached after r6 (5,5,5,5,3,4,5,4,5; no explain-back error; expert 2 small errors). Final polish `l0/fix_final.txt` sent (DPO loss-curve figure); then publish |
-| Lesson 1 The training step (new folder `the_training_step`) | final polish | r6: every section 4-5, no explain-back error, expert 1 small error. Final polish `l1/fix_final.txt` sent; then publish (new page: pages.json entry and Notion page) |
-| Lessons 2-14 | waiting | after the pilot is published |
+| Lesson 0 (root) | published | commit 730991efb, live 2026-12-16; cap reached after r6 with section 4 (DPO) at 3, final polish added the DPO loss-curve figure |
+| Lesson 1 The training step (`the_training_step`) | published | commit 223f3d963; Notion 4385c17b0d0d817e9dfdc0b66d44be70; pages.json entry (prereq lesson 0). r6 every section 4-5 |
+| Lessons 2, 3, 4, 6 | authoring (batch 1) | briefs `review_work/brief_l{2,3,4,6}.txt`; folders reading_a_training_run, precision_and_memory, scaling_laws, model_parallelism. Started 2026-12-16 evening |
+| Lessons 5, 7-14 | waiting | batch 2 after batch 1 (lesson 5 needs both GPUs: run it when no other GPU lesson is running) |
 | Synthesis (15) | waiting | after the lessons |
 | Wiring pass | waiting | course list and times on lesson 0, pages.json order and prereqs (RL Lesson 8's prereq moves from the old Alignment page to lesson 8, SFT), Notion pages, check_times --fix |
