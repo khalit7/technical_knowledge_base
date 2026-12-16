@@ -2,7 +2,7 @@
 """Lesson text: the Reading tab of a built page as plain text, for the newcomer review (explainer-page build/review.md).
 
 Reads div#t-read of index.html in document order with term_order.py's reader (scripts, styles, SVG drawings and
-<nav> menus left out; step lists, captions, tables and closed <details> kept), and keeps what a reader needs:
+<nav> menus left out, except the core-ideas list; step lists, captions, tables and closed <details> kept), and keeps what a reader needs:
   - a subscript is written after "_" and a superscript after "^" (S_1, R_t+1, γ^k), so S<sub>1</sub> does not
     read as "S1", which once looked like a cell name to the reviewer;
   - the title of every closed aside (<summary>) starts with "[CLOSED ASIDE, optional]", so the reviewer can judge
@@ -23,6 +23,8 @@ import term_order  # noqa: E402
 def lesson_text(page):
     p = Path(page)
     html = (p / 'index.html' if p.is_dir() else p).read_text()
+    # the core-ideas list is a <nav> (the reader skips menus), but it is lesson text: read it as a div
+    html = re.sub(r'<nav([^>]*core ideas[^>]*)>(.*?)</nav>', r'<div\1>\2</div>', html, flags=re.S)
     html = re.sub(r'<sub>', '_', html)
     html = re.sub(r'<sup>', '^', html)
     html = re.sub(r'<summary([^>]*)>', r'<summary\1>[CLOSED ASIDE, optional] ', html)
