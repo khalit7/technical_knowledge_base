@@ -118,7 +118,7 @@
     for(let k=0;k<n;k++){const o=corRun(kind,at,aw,episodes,s0+k,eps,maxT);for(let e=0;e<episodes;e++)m[e]+=o.tot[e]/n;for(let e=0;e<=episodes;e++)mp[e]+=o.ps[e]/n;cut+=o.cut}
     return {m,mp,cut}}
 
-  // ---- 7. Natural gradient on a two-action policy p = sigmoid(z) (section 8) ----
+  // ---- 7. Natural gradient on a two-action policy p = sigmoid(z) (A8) ----
   // KL(old || new) between Bernoulli(p) and Bernoulli(q); the Fisher information of z is p(1 - p);
   // a plain step dz, and the natural step for a KL budget delta: dz = sqrt(2 delta / F).
   function klB(p,q){return p*Math.log(p/q)+(1-p)*Math.log((1-p)/(1-q))}

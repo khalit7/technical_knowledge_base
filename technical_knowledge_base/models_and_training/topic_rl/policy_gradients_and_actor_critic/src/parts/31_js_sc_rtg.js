@@ -1,4 +1,4 @@
-// ---- Scene (section 2, Fig. 2): the whole return against the reward-to-go on one four-step episode, as a field of signed bars
+// ---- Scene (A2, Fig. 2): the whole return against the reward-to-go on one four-step episode, as a field of signed bars
 // (rows: the actions a0..a3, columns: the rewards r1..r4 = 1, 0, 2, -1, gamma = 1; illustrative). Causality turns the lower triangle to glass
 // and each row's weight drops from 2 to its reward-to-go 2, 1, 1, -1. Renderer v2: flows where reward moves into a weight. ----
 (function(){

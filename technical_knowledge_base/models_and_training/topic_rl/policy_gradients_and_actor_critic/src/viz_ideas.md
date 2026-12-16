@@ -42,3 +42,15 @@ What the methodology lacked: guidance for a published learning-curve figure that
 | PG-26 | GAE's backward pass as a 3D chain (δ row, Â row filling backward with flows) | Reading section 6 | 3D | rejected for now: the bars sit on one time axis and the Â₀-against-λ curve is a curve; the 2D card keeps its three sliders beside it. Grouped into four explained steps instead |
 | PG-27 | The three corridor learners, the 60-update baseline run and PPO's ten epochs | Reading sections 4, 5, 9 | 2D, long replays | kept 2D (points on a curve, bars on one axis) and grouped into 8, 5 and 4 explained stretches (the 2026-11-06 long-replay rule) |
 | PG-28 | A3C against A2C as workers in 3D around a shared parameter block | Reading section 7 | 3D | rejected: the message is timing on one clock axis, which reads best flat |
+
+## Lesson 5 figures (2026-12-16 course rebuild; the rows above now live in the Advanced tab)
+| Id | Figure | Where | Data | Status |
+|---|---|---|---|---|
+| L5-1 | The fog: observations, a fixed move trapping one corner, the coin toss (stepper) and J(p) against p | Reading §1 | world engine, `fog_pg.py` scan | built |
+| L5-2 | The doors: exact gradient, one try's estimate, the average of all tries (stepper, arrows per logit) | Reading §2 | `fog_pg.py` doors | built |
+| L5-3 | One episode and one REINFORCE step on the fog (stepper); 20-run curves at α = 0.01 and 0.03 | Reading §3 | `fog_pg.py` episode, curves | built |
+| L5-4 | The doors with and without a baseline (stepper) | Reading §4 | `fog_pg.py` doors | built |
+| L5-5 | Values of the random policy and one TD error; three learners' curves | Reading §5 | world engine, `fog_pg.py` curves | built |
+| L5-6 | GAE tables for λ = 0, 0.5, 0.95, 1 with the exact and an untrained critic | Reading §6 | `fog_pg.py` episode | built |
+| L5-7 | The clip for Â > 0 and Â < 0; PPO curves for one epoch, ten unclipped, ten clipped | Reading §7 | `fog_pg.py` ppo | built |
+| L5-8 | GPI picture: the critic evaluates, the actor improves | Reading summary | none (diagram) | built |

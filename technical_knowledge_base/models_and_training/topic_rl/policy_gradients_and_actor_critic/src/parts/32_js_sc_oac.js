@@ -1,6 +1,6 @@
-// ---- Scene (sections 11 to 13, Fig. 11): the off-policy actor-critic loop shared by DDPG, TD3 and SAC (renderer v2).
+// ---- Scene (A11 to A13, Fig. 11): the off-policy actor-critic loop shared by DDPG, TD3 and SAC (renderer v2).
 // Networks are glass plates (actor orange, critic blue, slow target copies teal), the environment a block, the replay buffer a rack of transitions;
-// each step shows one hop of data as a flow and moves the camera to the two parts it joins. The settings drawn are the papers' (sections 11 to 13). ----
+// each step shows one hop of data as a flow and moves the camera to the two parts it joins. The settings drawn are the papers' (A11 to A13). ----
 (function(){
   if(!document.getElementById('stg-oac'))return;const {at,off,lerp,mix}=S3;
   const M={ddpg:{actor:'actor μθ(s)',aSub:'deterministic + noise',critic:['critic Q'],targ:['Q′, μ′'],tau:'τ = 0.001',batch:'minibatch 64',y:'y = r + γ Q′(s′, μ′(s′))',grad:'∇ₐQ(s, μ(s))',hi:[],

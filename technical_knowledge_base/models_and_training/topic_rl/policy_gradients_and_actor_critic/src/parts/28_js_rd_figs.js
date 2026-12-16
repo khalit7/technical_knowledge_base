@@ -1,5 +1,5 @@
-// ---- Static 2D figures: the two-dial map (top, beside New terms; the hero until 2026-11-06), the short corridor and J(p) (section 1),
-// A3C against A2C (section 7) and the natural-gradient slider (section 8). Nothing here moves by itself.
+// ---- Static 2D figures: the two-dial map (top, beside New terms; the hero until 2026-11-06), the short corridor and J(p) (A1),
+// A3C against A2C (A7) and the natural-gradient slider (A8). Nothing here moves by itself.
 // The reward-to-go grid and the off-policy loop became 3D stages on 2026-11-06 (31_js_sc_rtg.js, 32_js_sc_oac.js). ----
 (function(){
   const $=id=>document.getElementById(id),E=window.PGE;if(!$('rd-hero'))return;
@@ -35,7 +35,7 @@
     el.innerHTML=RD.svg(W,H,s,'Two dials: what weights the score function, from sampled returns to a learned critic; and how far one batch may move the policy, from a step size to a KL limit, a clip, replay and an entropy bonus')}
   jump($('rd-hero'));
 
-  // ---------- Section 1: the short corridor and J(p) ----------
+  // ---------- A1: the short corridor and J(p) ----------
   function corridor(){const el=$('rd-jpW'),W=RD.width(el),n=4,g=Math.min(40,W*0.06),bw=Math.min(120,(W-8-3*g)/n),x0=(W-(n*bw+3*g))/2,y=22,h=40,nar=bw<100;let s=mk('rd-jA');
     for(let i=0;i<n;i++){const x=x0+i*(bw+g);s+=box(x,y,bw,h,{fill:i===3?'var(--acc2)':(i===1?'var(--hl)':'var(--soft)')});
       if(i===0)s+=T(x+bw/2,y+25,'start',{a:'middle',fs:11.5});
@@ -54,7 +54,7 @@
     s+=T(X(0.5),H-b-8,'J(p), the value of the start state',{a:'middle',fs:11,fill:'var(--mute)'});
     el.innerHTML=RD.svg(W,H,s,'Value of the start state against the probability of right, with the optimum at 0.586')}
 
-  // ---------- Section 7: A3C against A2C on one clock (illustrative timings) ----------
+  // ---------- A7: A3C against A2C on one clock (illustrative timings) ----------
   const DUR=[2.0,2.6,3.4,2.3],TEND=7.2,GAP=0.2;
   function a3cEvents(){const seg=[];DUR.forEach((d,w)=>{let t=0;while(t+d<=TEND){seg.push({w,t0:t,t1:t+d});t+=d+GAP}});
     const ends=seg.map(x=>x.t1).sort((a,b)=>a-b);
@@ -74,7 +74,7 @@
     s+='<line x1="'+l+'" x2="'+(W-r)+'" y1="'+(2*H1+12)+'" y2="'+(2*H1+12)+'" stroke="var(--line)"/>'+T(W-r,2*H1+26,'time →',{a:'end',fs:11,fill:'var(--mute)'});
     el.innerHTML=RD.svg(W,2*H1+30,s,'Four workers on one clock: A3C applies gradients as they finish, A2C waits at a barrier')}
 
-  // ---------- Section 8: the natural gradient on a two-action policy ----------
+  // ---------- A8: the natural gradient on a two-action policy ----------
   function ng(){const el=$('rd-ng');if(!el)return;const p=0.5+0.005*(+$('rd-ngP').value),d=(+$('rd-ngD').value)/1000,o=E.ngStep(p,1,d);
     $('rd-ngPv').textContent=p.toFixed(3);$('rd-ngDv').textContent=d.toFixed(3);
     const W=RD.width(el),H=200,l=36,r=12,t=12,b=34,z0=-1.5,z1=10.5,X=z=>l+(W-l-r)*(z-z0)/(z1-z0),Y=v=>t+(H-t-b)*(1-v),sg=z=>1/(1+Math.exp(-z));let s=mk('rd-nA');

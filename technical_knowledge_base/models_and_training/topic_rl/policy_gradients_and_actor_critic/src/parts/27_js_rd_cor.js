@@ -1,5 +1,5 @@
 // ---- The short corridor in the Reading tab (moved from its own tab on 2026-10-24): one run of each learner animated on J(p)
-// (section 5) and Figures 13.1 and 13.2 rerun (section 4) ----
+// (A5) and Figures 13.1 and 13.2 rerun (A4) ----
 (function(){
   const E=window.PGE,$=id=>document.getElementById(id);if(!$('co-ex'))return;
   const reg=RD.onRender,onRes=RD.onResize;

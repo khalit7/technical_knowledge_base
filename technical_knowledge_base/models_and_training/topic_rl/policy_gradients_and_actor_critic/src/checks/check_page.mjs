@@ -3,6 +3,7 @@
 // Motion (Khalid, 2026-11-06; replaces the no-autoplay assertion): every 3D stage and 2D animation plays by itself once scrolled into view,
 // stepping reaches its last step, its step list has one item per step, and under prefers-reduced-motion nothing moves by itself.
 // usage (from src/checks): node check_page.mjs [quick]
+// Since 2026-12-16 the lesson's steppers are in Reading and the former Reading tab (stages, widgets, the short corridor) is the Advanced tab, t-adv.
 import {createRequire} from 'node:module';import path from 'node:path';import {fileURLToPath} from 'node:url';import fs from 'node:fs';
 const here=path.dirname(fileURLToPath(import.meta.url)),root=path.resolve(here,'../../../../../..');
 const puppeteer=createRequire(path.join(root,'html_utils/package.json'))('puppeteer');
@@ -29,6 +30,18 @@ for(const [scheme,width] of (quick?[['dark',390]]:[['dark',390],['light',920],['
   await probe('read open');
   // split layout at 1400 px: every .s3sp is two columns
   if(width>=1100){probes++;const cols=await p.$$eval('#t-read .s3sp',xs=>xs.map(x=>getComputedStyle(x).display));if(!cols.length||cols.some(d=>d!=='grid')){fails++;say('FAIL split',scheme,width,cols)}}
+  // the lesson's 2D steppers (Reading tab, 2026-12-16): autoplay in view, one list item per step, a click on the last item stops there; mid and last shots
+  for(const [card,ctl,list] of [['pg-f1k','pg-f1n','sx-f1'],['pg-f2k','pg-f2n','sx-f2'],['pg-f3k','pg-f3n','sx-f3'],['pg-f4k','pg-f4n','sx-f4']]){
+    await p.$eval('#'+card,e=>e.scrollIntoView({block:'center'}));await sleep(1500);probes++;
+    const r=await p.evaluate((ctl,list)=>({play:/Pause/.test(document.getElementById(ctl+'-p').textContent),n:+document.getElementById(ctl+'-s').max+1,li:document.getElementById(list).children.length,on:document.querySelectorAll('#'+list+' li.on').length}),ctl,list);
+    if(!r.play||r.n!==r.li||r.on!==1){fails++;say('FAIL lesson anim',scheme,width,card,JSON.stringify(r))}
+    const n=r.n;for(let k=0;k<n;k++){await p.evaluate((l,k)=>document.getElementById(l).children[k].click(),list,k);await sleep(120);await probe(card+' step '+(k+1))}
+    await p.evaluate((l,k)=>document.getElementById(l).children[k].click(),list,Math.floor((n-1)/2));await sleep(300);await shot('#'+card,card+'-mid');
+    await p.evaluate((l,k)=>document.getElementById(l).children[k].click(),list,n-1);await sleep(300);await shot('#'+card,card+'-last');}
+  for(const id of ['pg-f1b','pg-f3b','pg-f5a','pg-f5b','pg-f7a','pg-f7b','pg-gpi','pg-gae-t1'])await shot('#'+id,id);
+  // ---------------- Advanced (the former Reading tab) ----------------
+  await tab('t-adv');await probe('adv open');
+  if(width>=1100){probes++;const cols=await p.$$eval('#t-adv .s3sp',xs=>xs.map(x=>getComputedStyle(x).display));if(!cols.length||cols.some(d=>d!=='grid')){fails++;say('FAIL adv split',scheme,width,cols)}}
   // the numbers Fig. 1's step list quotes, from the page's own engine
   if(width===920){probes++;const h=await p.evaluate(()=>{const H=window.PG3.hero,f=v=>v.map(x=>x.toFixed(2)).join(',');return [f(H.score),f(H.u0),f(H.uB),f(H.grad),H.var0.toFixed(2),H.varB.toFixed(2),f(H.pi1),H.ratio.toFixed(2),window.PG3.rtg.TOGO.join(',')].join(' | ')});
     const want='0.67,-0.33,-0.33 | 0.67,-0.33,-0.33 | -1.33,0.67,0.67 | -0.67,-0.33,1.00 | 7.56 | 1.56 | 0.22,0.26,0.51 | 1.54 | 2,1,1,-1';
@@ -44,7 +57,7 @@ for(const [scheme,width] of (quick?[['dark',390]]:[['dark',390],['light',920],['
     if(r2.play||r2.i!==r2.n){fails++;say('FAIL anim stop',scheme,width,card,JSON.stringify(r2))}
     await probe(card+' last')}
   // 3D stages: autoplay on view, list length, every list item, step to the end, mid and last screenshots, stopped stays stopped
-  for(const id of await p.$$eval('#t-read .stg',xs=>xs.map(x=>x.id))){
+  for(const id of await p.$$eval('#t-adv .stg',xs=>xs.map(x=>x.id))){
     await p.$eval('#'+id,e=>e.scrollIntoView({block:'center'}));await sleep(2400);probes++;
     if(!((await p.$eval('#'+id,e=>+e.dataset.frames||0))>0)){fails++;say('FAIL stage did not play',scheme,width,id)}
     const modes=id==='stg-oac'?['ddpg','td3','sac']:[null];
@@ -106,7 +119,10 @@ for(const [scheme,width] of (quick?[['dark',390]]:[['dark',390],['light',920],['
 { // reduced motion: no stage or animation moves by itself
   const p=await b.newPage();await p.setViewport({width:1400,height:900});await p.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
   await p.goto('file://'+page);await p.evaluate(()=>{try{localStorage.clear()}catch(e){}});await p.goto('file://'+page);
-  for(const id of await p.$$eval('#t-read .stg',xs=>xs.map(x=>x.id))){await p.$eval('#'+id,e=>e.scrollIntoView({block:'center'}));await sleep(1500);probes++;
+  for(const [card,ctl] of [['pg-f1k','pg-f1n','sx-f1'],['pg-f2k','pg-f2n','sx-f2'],['pg-f3k','pg-f3n','sx-f3'],['pg-f4k','pg-f4n','sx-f4']].map(x=>x.slice(0,2))){await p.$eval('#'+card,e=>e.scrollIntoView({block:'center'}));await sleep(1500);probes++;
+    const r=await p.evaluate(ctl=>({play:/Pause/.test(document.getElementById(ctl+'-p').textContent),i:+document.getElementById(ctl+'-s').value}),ctl);if(r.play||r.i!==0){fails++;say('FAIL reduced motion',card,JSON.stringify(r))}}
+  await p.click('button[data-t=t-adv]');await sleep(300);
+  for(const id of await p.$$eval('#t-adv .stg',xs=>xs.map(x=>x.id))){await p.$eval('#'+id,e=>e.scrollIntoView({block:'center'}));await sleep(1500);probes++;
     const r=await p.$eval('#'+id,e=>({f:+e.dataset.frames||0,st:e.querySelector('.stg-st').textContent,n:+e.querySelector('.stg-r').max+1}));
     if(r.f>0||r.st!=='step 1 of '+r.n){fails++;say('FAIL reduced motion',id,JSON.stringify(r))}}
   for(const [card,ctl] of [['rd-pgc','rd-pgC'],['co-ex','co-exC'],['rd-ga','rd-gaC'],['rd-pp','rd-ppC']]){await p.$eval('#'+card,e=>e.scrollIntoView({block:'center'}));await sleep(1500);probes++;

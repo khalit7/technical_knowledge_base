@@ -1,4 +1,4 @@
-// ---- Reading section 9: PPO. The objective against the ratio (new), and ten epochs on one sample with and without the clip (from Topic: rl; four explained steps since 2026-11-06) ----
+// ---- Reading A9: PPO. The objective against the ratio (new), and ten epochs on one sample with and without the clip (from Topic: rl; four explained steps since 2026-11-06) ----
 (function(){
   const E=window.PGE;
   // ---- The clipped surrogate against the ratio, for a positive and a negative advantage side by side (new on this page) ----

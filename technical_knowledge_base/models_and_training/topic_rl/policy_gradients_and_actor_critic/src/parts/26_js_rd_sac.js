@@ -1,4 +1,4 @@
-// ---- Reading section 13: maximum entropy on a one-dimensional action. The temperature alpha, the soft-optimal policy,
+// ---- Reading A13: maximum entropy on a one-dimensional action. The temperature alpha, the soft-optimal policy,
 // the best Gaussian actor, and SAC's automatic temperature (new on this page; illustrative reward, exact computation) ----
 (function(){
   const E=window.PGE,$=id=>document.getElementById(id);

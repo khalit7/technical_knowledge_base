@@ -1,4 +1,4 @@
-// ---- Scene (top, Fig. 1): one policy-gradient update on section 4's worked example (renderer v2: few large objects per step, flows, glass, camera per step).
+// ---- Scene (top, Fig. 1): one policy-gradient update on A4's worked example (renderer v2: few large objects per step, flows, glass, camera per step).
 // A softmax over three actions with rewards 1, 2 and 6 and every logit 0; the score of a sampled action; the weight without and with a baseline;
 // the spread of single samples around the exact gradient; one step of eta = 0.5 against PPO's clip band. Every number comes from PGE (21_js_pg_engine.js). ----
 (function(){

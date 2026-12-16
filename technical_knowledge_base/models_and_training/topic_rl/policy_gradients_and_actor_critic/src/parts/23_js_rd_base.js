@@ -1,4 +1,4 @@
-// ---- Reading section 4: the baseline. Variance against b (new), and 60 updates with and without a baseline (from Topic: rl; five explained stretches since 2026-11-06) ----
+// ---- Reading A4: the baseline. Variance against b (new), and 60 updates with and without a baseline (from Topic: rl; five explained stretches since 2026-11-06) ----
 (function(){
   const E=window.PGE;
   // ---- Any constant baseline: the mean gradient stays put, the variance is a parabola in b (new on this page) ----

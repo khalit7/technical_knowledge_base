@@ -1,4 +1,4 @@
-// ---- Reading section 6: GAE computed backwards on one episode, A_t = delta_t + gamma lambda A_{t+1} (new on this page) ----
+// ---- Reading A6: GAE computed backwards on one episode, A_t = delta_t + gamma lambda A_{t+1} (new on this page) ----
 (function(){
   const E=window.PGE,$=id=>document.getElementById(id);
   const P=$('rd-gaP'),Q=$('rd-gaQ'),Xp=$('rd-gaX'),N=$('rd-gaN');if(!P)return;
