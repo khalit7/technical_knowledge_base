@@ -1,8 +1,7 @@
-// The 3D stages and step animations under the 2026-11-06 motion rules, at 1400 px light, 920 px light and 390 px dark:
-// each plays by itself once scrolled into view, steps to its last step, has one step-list item per step; nothing moves under reduced motion;
-// every split is two columns at 1400 px; no errors, NaN, undefined, Infinity or sideways scroll in any tab.
-// Stages: The field at a glance stg-map, stg-one (stg-loop retired 2026-12-16; the Reading tab, lesson 0, has 2D step animations checked by check_lesson0.mjs); Method atlas stg-axes. Own controllers: the Method atlas chains (#at-anim-card, two chains)
-// and the Milestones climb (#ms-an-card, two views).
+// The page's tabs at 1400 px light, 920 px light and 390 px dark: every split is two columns at 1400 px; no errors, NaN, undefined, Infinity or sideways scroll in any tab;
+// any 3D stage (none since the 2026-12-16 wiring: The field at a glance, Taxonomy, Method atlas and Milestones moved to the_whole_field with stg-map, stg-one, stg-axes and the two own controllers)
+// plays by itself once scrolled into view, steps to its last step, has one step-list item per step, and does not move under reduced motion.
+// The Reading tab's 2D step animations (lesson 0) are checked by check_lesson0.mjs.
 // Run from the repo root: node technical_knowledge_base/models_and_training/topic_rl/src/check_stages.mjs [shot folder outside the repo]
 import { createRequire } from 'node:module'; import path from 'node:path'; import { fileURLToPath } from 'node:url'; import fs from 'node:fs';
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -12,10 +11,9 @@ if (shots) fs.mkdirSync(shots, { recursive: true });
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
 const problems = []; let actions = 0;
-const TABS = ['t-read', 't-adv', 't-field', 't-tax', 't-atlas', 't-miles', 't-more'];
+const TABS = ['t-read', 't-adv', 't-more'];
 // own controllers: card, list, the step buttons, the mode buttons
-const OWN = [{ tab: 't-atlas', card: 'at-anim-card', list: 'at-steps', f: '#at-next', p: '#at-play', s: '#at-scrub', modes: ['#at-chain button[data-c=value]', '#at-chain button[data-c=llm]'] },
-  { tab: 't-miles', card: 'ms-an-card', list: 'ms-sx', f: '#ms-fwd', p: '#ms-play', s: '#ms-scrub', modes: ['#ms-mode button[data-v=climb]', '#ms-mode button[data-v=games]'] }];
+const OWN = []; // own controllers (card, list, step buttons, mode buttons): none left on this page
 const bad = async (p, label, sel) => { const t = await p.$eval(sel, e => e.innerText); if (/\bNaN\b|\bundefined\b|\bInfinity\b/.test(t)) problems.push(label + ' shows NaN/undefined') };
 for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) {
   const p = await b.newPage(); const errs = [];

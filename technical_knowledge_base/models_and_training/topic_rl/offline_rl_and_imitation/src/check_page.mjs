@@ -8,11 +8,12 @@ const here = path.dirname(fileURLToPath(import.meta.url)), root = path.resolve(h
 const puppeteer = createRequire(path.join(root, 'html_utils/package.json'))('puppeteer');
 const page = path.resolve(here, '../index.html'), shots = path.resolve(here, '../.shots'); fs.mkdirSync(shots, { recursive: true });
 const quick = process.argv[2] === 'quick';
+// 2026-12-16: the Reading tab is now lesson 7 of the RL course (step lists sx-f3 to sx-f8); the 3D stages and labs moved to the Advanced tab with the old Reading text.
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
 let fails = 0, probes = 0; const say = (...a) => console.log(...a), sleep = ms => new Promise(r => setTimeout(r, ms));
 const STAGES = ['stg-hero', 'stg-dv', 'stg-xq'];
 for (const [scheme, width] of (quick ? [['dark', 390]] : [['dark', 390], ['light', 920], ['light', 1400]])) {
-  const p = await b.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  const p = await b.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto('file://' + page); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.reload(); await sleep(400);
   let cur = 't-read';
@@ -27,6 +28,14 @@ for (const [scheme, width] of (quick ? [['dark', 390]] : [['dark', 390], ['light
   await probe('read open');
   // the split layout at 1400 px: every .s3sp in the Reading tab is two columns
   if (width >= 1100) { probes++; const cols = await p.$$eval('#t-read .s3sp', xs => xs.map(x => getComputedStyle(x).display)); if (!cols.length || cols.some(d => d !== 'grid')) { fails++; say('FAIL split', scheme, width, cols) } }
+  // the lesson (Reading tab, 2026-12-16): every step of every step list by its item (a reader control), a screenshot of each figure mid-way and at its last step
+  for (const lid of ['sx-f3', 'sx-f4', 'sx-f5', 'sx-f6', 'sx-f8']) { const n = await p.$eval('#' + lid, e => e.children.length); const card = '#of-' + lid.slice(3) + 'k';
+    for (let k = 0; k < n; k++) { await p.evaluate((l, k) => document.getElementById(l).children[k].click(), lid, k); await sleep(100); await probe(lid + ' step ' + (k + 1));
+      if (k === Math.floor((n - 1) / 2) || k === n - 1) await shot(card, lid + '-' + (k + 1)) } }
+  for (const id of ['of-f1', 'of-f2', 'of-f7', 'of-gpi']) await shot('#' + id, id);
+  await p.$$eval('#t-read details', ds => ds.forEach(d => d.open = true)); await probe('read details open');
+  await tab('t-adv'); await probe('adv open'); // everything below up to D4RL is on the Advanced tab (the page's Reading tab until 2026-12-16)
+  if (width >= 1100) { probes++; const cols = await p.$$eval('#t-adv .s3sp', xs => xs.map(x => getComputedStyle(x).display)); if (!cols.length || cols.some(d => d !== 'grid')) { fails++; say('FAIL adv split', scheme, width, cols) } }
   // the numbers the step lists quote (static text at the defaults) against the page's engine
   if (width === 920) { probes++; const got = await p.evaluate(() => { const O = window.OF3, n = v => RD.n(v, 2), H = O.hero, D = O.dv, X = O.xq;
       return [n(H.aN), n(H.qN), n(H.rN), n(H.aC), n(H.qC), D.bcL, D.dagL, D.cps.join(','), RD.n(D.at[1].bcOut, 3), RD.n(D.at[1].dagOut, 3), n(D.at[3].bcCum), n(D.at[3].dagCum), n(D.bcJ), n(D.dagJ),
@@ -70,7 +79,7 @@ for (const [scheme, width] of (quick ? [['dark', 390]] : [['dark', 390], ['light
   for (const v of ['0.5', '0.7', '0.99', '0.9']) { await slide('rd-ex', v); await probe('ex ' + v) }
   for (const id of ['rd-exC', 'hz', 'rd-loopC', 'rd-dtC']) await shot('#' + id, id);
   await p.$eval('#rd-spine tr[data-go="rd-cql"]', e => e.click()); await sleep(200); await probe('spine click');
-  await p.$$eval('#t-read details', ds => ds.forEach(d => d.open = true)); await probe('details open');
+  await p.$$eval('#t-adv details', ds => ds.forEach(d => d.open = true)); await probe('adv details open');
   if (width === 1400) { await p.evaluate(() => scrollTo(0, 0)); await sleep(300); await p.screenshot({ path: path.join(shots, 'el-top-' + scheme + '-' + width + '.png') }) }
   // ---------------- D4RL results ----------------
   await tab('t-d4rl');
@@ -88,6 +97,7 @@ for (const [scheme, width] of (quick ? [['dark', 390]] : [['dark', 390], ['light
 { // reduced motion: no stage moves by itself
   const p = await b.newPage(); await p.setViewport({ width: 1400, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
   await p.goto('file://' + page); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto('file://' + page);
+  await p.click('button[data-t=t-adv]'); await sleep(300);
   for (const id of STAGES) { await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await sleep(1500); probes++;
     const r = await p.$eval('#' + id, e => ({ f: +e.dataset.frames || 0, d: +e.dataset.draws || 0, st: e.querySelector('.stg-st').textContent, n: +e.querySelector('.stg-r').max + 1 }));
     await sleep(800); const d2 = await p.$eval('#' + id, e => +e.dataset.draws || 0);

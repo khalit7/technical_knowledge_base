@@ -41,12 +41,12 @@ _, sds, As = grpo([1, 0, 0, 0], ddof=1)
 out['ex4_sample_std'] = dict(std=sds, A_pos=As[0], A_neg=As[1])
 # DAPO clip-higher: a token at p = 0.01 can rise to p (1 + eps) in one update
 out['cliphigh'] = dict(sym=0.01 * 1.2, high=0.01 * 1.28, p09_cap=min(1.0, 0.9 * 1.2))
-# DAPO soft overlong punishment, L_max = 16,384, L_cache = 4,096
-def overlong(y, Lmax=16384, Lc=4096):
+# DAPO soft overlong punishment, L_max = 20,480 (16,384 expected maximum + 4,096 cache; DAPO Eq. 13 and its settings), L_cache = 4,096
+def overlong(y, Lmax=20480, Lc=4096):
     if y <= Lmax - Lc: return 0.0
     if y <= Lmax: return ((Lmax - Lc) - y) / Lc
     return -1.0
-out['overlong'] = {str(y): overlong(y) for y in (12288, 14336, 16384, 16385)}
+out['overlong'] = {str(y): overlong(y) for y in (16384, 18432, 20480, 20481)}
 # GSPO: sequence ratio of a 3-token response with token ratios 1.1, 0.9, 1.0
 ml = (math.log(1.1) + math.log(0.9) + math.log(1.0)) / 3
 out['gspo3'] = dict(mean_log=ml, s=math.exp(ml))

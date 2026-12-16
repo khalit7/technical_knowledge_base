@@ -25,6 +25,8 @@ def lesson_text(page):
     html = (p / 'index.html' if p.is_dir() else p).read_text()
     # the core-ideas list is a <nav> (the reader skips menus), but it is lesson text: read it as a div
     html = re.sub(r'<nav([^>]*core ideas[^>]*)>(.*?)</nav>', r'<div\1>\2</div>', html, flags=re.S)
+    # or a bare <nav> holding the dl-core list right after a "core ideas" line (lesson 6)
+    html = re.sub(r'<nav([^>]*)>(\s*<ol class="dl-core".*?)</nav>', r'<div\1>\2</div>', html, flags=re.S)
     html = re.sub(r'<sub>', '_', html)
     html = re.sub(r'<sup>', '^', html)
     html = re.sub(r'<summary([^>]*)>', r'<summary\1>[CLOSED ASIDE, optional] ', html)

@@ -1,4 +1,4 @@
-// ---- Reading: static figures (the IRL/GAIL loop, Decision Transformer tokens) and the expectile slider (section 9); the hero is the 3D Fig. 1 (27_js_sc_hero.js) since 2026-11-06 ----
+// ---- Reading: static figures (the IRL/GAIL loop, Decision Transformer tokens) and the expectile slider (A9); the hero is the 3D Fig. 1 (27_js_sc_hero.js) since 2026-11-06 ----
 (function(){
   const $=id=>document.getElementById(id);
   const T=(x,y,s,o)=>RD.t(x.toFixed(1),y.toFixed(1),s,o);

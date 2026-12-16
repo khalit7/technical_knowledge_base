@@ -43,3 +43,19 @@ Data principle: real where possible. 160 responses sampled for this page from Qw
 ## 2026-11-06 (split layout and 3D pass)
 - Built: Fig. 1 hero stage (a real group of 16, scored, baselined, credited; PPO's critic on answer 7), Fig. 2 four-model PPO stage, Fig. 3 engine/trainer stage. Sync/async timeline turned into a static before/after widget.
 - Rejected: per-token KL as bars in Fig. 2 (one token's term dwarfs the rest, so the bars were invisible; a running sum shows where the tax accrues honestly); the group and before/after widgets in 3D (bar charts over tokens with many toggles; the hero already gives the group in depth); 3D for the curves and scatters.
+
+## Lesson 8 figures (2026-12-16), Reading tab
+
+| Figure | Kind | Why this kind |
+|---|---|---|
+| `l8-f1` an answer as an episode (bridge route, tokens, π and ln π per step, returns) | stepper | the change token by token is the point: state grows, log-probability sums, reward only at the end |
+| real-answer card (GSM8K problem 3, Qwen tokens) | static | the same shape at full size, read once |
+| `l8-f2` the reward model's 16 scores on a number line | static chart | the misranking (wrong 8.46 above right 7.10) must be seen at a glance |
+| `l8-f3a` RLHF's four networks | static diagram | structure, not change |
+| `l8-f3b` per-token probabilities, penalties and returns on a trained route | static chart | every number of the worked example in one place |
+| `l8-f4` GRPO on the world's group of 4 (rewards, mean, spread, advantages, first-token bars) | stepper | the computation is a sequence; each step adds one quantity |
+| `l8-f5` 20-run GRPO training with uniform-group bars | chart | the slow start explained by the bars |
+| `l8-f6` three checkers' pass counts, beside the checker code | bar chart | the counts are the lesson |
+| `l8-f7` R1-Zero and R1 pipelines | static diagram | a recipe is a sequence of stages |
+| `l8-f8` reward hacking: lenient reward against true success | chart | the gap between two curves is the idea |
+| `l8-gpi` generalised policy iteration | static | the course's recurring picture, placed for this lesson |

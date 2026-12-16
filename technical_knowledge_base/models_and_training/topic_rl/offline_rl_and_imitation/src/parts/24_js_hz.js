@@ -1,4 +1,4 @@
-// ---- Reading, section 3: expected cost against horizon (log-log), behaviour cloning against DAgger, exact (2D: a log-log curve reads best flat) ----
+// ---- Reading, A3: expected cost against horizon (log-log), behaviour cloning against DAgger, exact (2D: a log-log curve reads best flat) ----
 (function(){
   const E=window.OF,$=id=>document.getElementById(id);if(!$('hz-A'))return;
   // ---- cost against horizon, log-log ----

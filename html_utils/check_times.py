@@ -28,7 +28,8 @@ for p in pages:
     by_id[p["id"].replace("-", "")] = p
     for a in p.get("aliases", []):
         by_id[a.replace("-", "")] = p
-HDR = re.compile(r"Reading:\s*(\d+)\s*min(?:,\s*plus\s*(\d+)\s*in closed details)?")
+# Two header forms: "Reading: N min, plus M in closed details." and the course lessons' "Reading: N min (the optional ... asides ... M min more; ...)"
+HDR = re.compile(r"Reading:\s*(\d+)\s*min(?:,\s*plus\s*(\d+)\s*in closed details|(?:,[^(.<]*)?\s*\([^)]*?(\d+)\s*min more)?")
 LINK = re.compile(r"\{\{([^|{}]+)\|n:([0-9a-f]{32})([^}]*)\}\}"
                   r"|<a\s[^>]*href=\"https://(?:app\.notion\.com|www\.notion\.so)/p/([0-9a-f]{32})([^\"]*)\"[^>]*>(.*?)</a>", re.S)
 
@@ -58,7 +59,7 @@ def header(p):
         if f.exists():
             m = HDR.search(f.read_text(errors="ignore"))
             if m:
-                return (int(m.group(1)), int(m.group(2) or 0))
+                return (int(m.group(1)), int(m.group(2) or m.group(3) or 0))
     return None
 
 

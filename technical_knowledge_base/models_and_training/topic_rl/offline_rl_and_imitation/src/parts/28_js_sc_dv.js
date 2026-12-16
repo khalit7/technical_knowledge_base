@@ -1,4 +1,4 @@
-// ---- Scene (section 2, Fig. 2): behaviour cloning and DAgger on the lane-keeping task, side by side (renderer v2: few large objects per step, flows, camera per step).
+// ---- Scene (A2, Fig. 2): behaviour cloning and DAgger on the lane-keeping task, side by side (renderer v2: few large objects per step, flows, camera per step).
 // Each road: lanes across, time running toward the viewer; a bar is the exact probability of that lane at that step (OF.exact), blue where the learner has an
 // expert label for the state, red where it has none. The tiles behind each road are the 27 states (lane by heading), raised where labelled. The ball is one
 // sampled car (same draws for both learners). A 61-frame replay grouped into four stretches (2026-11-06 rule), each playing its frames during its step. ----

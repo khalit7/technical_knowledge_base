@@ -1,0 +1,6 @@
+# Reinforcement learning: the whole field (read last)
+
+Notion: https://app.notion.com/p/4385c17b0d0d8134ac3df75273b2a654 (a link page)
+Site: https://khalit7.github.io/technical_knowledge_base/models_and_training/topic_rl/the_whole_field/
+
+Interactive page: `index.html`, built from `src/` (`bash src/build.sh`; see `src/README.md`). The read-last page of the reinforcement learning course that starts at Topic: rl (lesson 9 in `topic_rl/src/course.md`): a **reference**, not a lesson. Its Reading tab opens with the answer (every method estimates the expected return and improves against it, by generalised policy iteration) and a map of the nine lessons, then Silver's unified view of backups on the course's room, one walk giving every target (TD, n-step, the λ-return, Monte Carlo, DP's expectation, and the same targets as policy-gradient weights), generalised policy iteration with what each lesson swaps in it, every method on four axes, each family with what only shows across lessons, which family when, the cross-lesson confusions and the lessons in order; every method links to the lesson that teaches it. The data tabs Taxonomy, Method atlas and Milestones and benchmarks moved here from lesson 0 (sources read 2026-10-03). Tabs: Reading, Taxonomy, Method atlas, Milestones and benchmarks, Further reading. No child pages, databases or video.

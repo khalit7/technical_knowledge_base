@@ -1,6 +1,6 @@
 // ---- Scene (top, Fig. 1): two ways off the data (renderer v2: a few large objects per step, flows, glass, camera per step).
 // Floor: action across (left to right), state in depth (front to back). The data band, a cloned policy drifting off it in state, DAgger's labels,
-// then one state's action slice: section 6's toy computed by OF.runX (the first fit of naive fitted Q iteration and of CQL, seed 1), against the true reward.
+// then one state's action slice: A6's toy computed by OF.runX (the first fit of naive fitted Q iteration and of CQL, seed 1), against the true reward.
 // The state axis and the band's shape are a sketch (illustrative); every number on the action slice is the page's engine. ----
 (function(){
   const E=window.OF;if(!E||!document.getElementById('stg-hero'))return;const {at,off,lerp,mix}=S3;

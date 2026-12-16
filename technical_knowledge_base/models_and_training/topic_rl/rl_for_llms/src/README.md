@@ -71,3 +71,96 @@ Last build, 24 October 2026: `checkpage.sh` fail=0, emdash 0, errbox 1, clipped 
 2026-10-24 (topic close of Topic: rl): Further reading quotes the root as "17 min, plus 2" and siblings and neighbours as their headers; Fault tolerance at scale and the DSec paper page quoted as their headers; ledger keys that quoted old times re-keyed.
 
 2026-10-26 (final follow-up sweep): section 9's Sharpening Tax sentence corrected against the paper page: tax positive in 36 of 42 pairs, base ahead at pass@128 in 26 (clearly 18); PTGS within noise and beaten by a fixed temperature of 0.5 (ledger unit 206 re-keyed).
+
+## Rebuilt as lesson 8 (2026-12-16 course)
+
+**What changed and why.** The course rebuild (teach from zero, one running world) made this page lesson 8: how everything lessons 0 to 7 built trains a language model. The new Reading tab (`parts/20_read_a.html` to `20_read_e.html`, figures `41_js_l8_figs.js`, data `40_js_l8_0data.js` from `make_l8_data.py`) opens on the course's LLM bridge (lesson 0's route written as tokens, one reward at the end) and a real GSM8K answer, then teaches seven core ideas, each a heading with a definition box, a worked example, a "Tempting, but wrong", an optional check and a "So far ... Next" recap:
+
+1. The token MDP: an answer is an episode (stepper on the bridge; the real 202-token answer; why every token's return is the score).
+2. The reward model (Bradley-Terry by hand on the real reward model's scores: answer 7, wrong, 8.46 above answer 1, right, 7.10; DPO in an aside).
+3. RLHF with PPO (per-token KL penalty and the score at the end, worked on the bridge with a trained route and on real answer 7; the four networks).
+4. GRPO (the world's group of 4 by hand, a NumPy step shown with its output, self-inclusion against RLOO, uniform groups; 20-run training on the bridge).
+5. RLVR (the page's real checker code; three checkers pass 37, 43 or 66 of 160 answers).
+6. DeepSeek-R1 (R1-Zero and R1's four stages, numbers from the R1 paper page).
+7. Reward hacking (a lenient bridge checker: reward 0.985 while true success stalls at 0.674; the guards).
+
+Then the summary (formulas, a comparison table, the seven ideas, new terms) and the "Still broken" pointer to lesson 9, The whole field (not yet in pages.json, so named in text only).
+
+**The old Reading tab is kept whole as Advanced** (`31_tab_adv_a.html` to `_c.html`, `id="t-adv"`): sections renumbered A1 to A14, internal references updated, an intro line (its symbols: G for the lesson's K, q and o for x and y) and a one-line "Extends section N" or "Beyond the lesson" under each heading. `RD.ctx` defaults the older scripts to `t-adv`; the lesson's figures pass `'t-read'`. `30_tab_roll` became `35_tab_roll` (tab order). Further reading gained "For this lesson" (Silver lecture 7, Sutton and Barto ch. 13, InstructGPT, DeepSeekMath, R1, Tülu 3, Lambert's book); its resource total now counts that block and parses "1h 30m" (it read only the hours before).
+
+**Numbers.** Every number is from the course world (`src/world`), `l8_numbers.py` (bridge: toy success, group step, 20 seeded GRPO runs with K = 8 and step size 1, the lenient-checker runs, the KL route; real: problem 3's group, the reward model's AUC and Bradley-Terry numbers, checker counts), `grpo_step.py` (pasted into section 4 by the build), the page's rollouts, or a cited source. `check_l8.py` finds each prose number in the built Reading tab and checks the shown code equals the script.
+
+**Reading time.** Before: Reading 53 min core plus 13 in closed blocks (one long reference page). After: the lesson 39 min plus 3 in its asides and checks; the Advanced tab 54 min, 67 with its closed blocks. The lesson is shorter than the old page because the method zoo (Dr. GRPO, DAPO, CISPO, GSPO), off-policy corrections, pass@k, agentic RL and infrastructure are beyond a first lesson and stay in Advanced.
+
+**Ledger** (`ledger.py check`: problems 0): 459 units: core 23, depth 416, fat 18, owned 2. The old page's 278 core units became depth (they live on, whole, in Advanced; keys updated where "section N" became "AN"); 20 new core units carry the lesson's definitions and worked numbers. All 18 fat units were re-read and stay fat.
+
+**Checks** (2026-12-16): `checkpage.sh` fail=0; `term_order.py` 0 problems (`src/terms.json`, 34 terms); `check_l8.py` ok (the bridge's and the real answers' numbers in the prose, the NumPy code against `grpo_step.py`, section 5's checker against `rollouts/rollouts_lib.py`); `check_page.mjs` 0 problems (steps the lesson's two steppers, screenshots its ten figures, then the Advanced tab's animations; every animation plays in view); `check_stages.mjs` 0 problems (it opens the Advanced tab first); `verify_layout.mjs`: lesson 8 splits and 2 step lists, Advanced 14 splits, 3 stages and 7 step lists; its only reported "problems" are the buddy's `kb_index.json` fetch over `file://`, which every page shows locally (`check_page.mjs` and `check_stages.mjs` ignore it); `check_times.py` 0 stale quotes on this page; screenshots at 1400 light and 390 dark read.
+
+**Quoted elsewhere.** Ten pages still quote this page's old "53 min" (topic_llm_landscape, topic_llm_training_and_post_training and three of its children, and five RL lessons); `python3 html_utils/check_times.py --fix` updates them when those pages are next touched.
+
+## Review round 1 (2026-12-16)
+
+Fixes from the cold read, the checker and the expert (`src/review/2026-12-16_*_v1.md`):
+- Section 3: "its greedy route" (not the most probable one); the clip stated by cases. New "What the critic buys" paragraph, with the exact prefix values V on the greedy route (computed in `l8_numbers.py` with the same per-token rewards) and the advantages G − V drawn in the figure. "On a real answer" names its stand-ins once and moves the details to an aside (early tokens +3.6, tokens after the 97th −0.3 to −0.9). KL defined in a clause, with an aside on why it is never negative. Asides on β and a clause on λ.
+- Section 4: U and END's zero gradient tied to the advantages summing to 0; RLOO and the spread's bias moved to asides; the summary table calls the division a rescaling.
+- Section 5: Tülu 3 named and popularised RLVR (ReFT came earlier); "thinking block" glossed.
+- Section 6: base model size (671B, 37B active); settings and the batch arithmetic (512 answers per step, 8,192 per rollout, 650 rollouts) in an aside; "judge" defined; the AlphaZero link called an analogy; 2.788M hours are DeepSeek-V3's whole training (2.664M pretraining); "smaller models".
+- Section 7: step 100 "close, within noise" with the standard errors in an aside; the stall tied to all-paid groups (82 to 85% late in the lenient run, `l8_numbers.py`). Gao et al. 2023 everywhere.
+- Opening and section 1: the bridge introduced; RL "usually" starts from SFT; credit assignment defined; the DPO aside links lesson 7's box.
+- Advanced: A7's DAPO L_max is 20,480 (soft zone 16,384 to 20,480; the slider, the drawing, the engine and `recompute.py` follow); A3's QORL figures marked as the article's (its −0.02 is the duplicate penalty; −0.18 comes from an unrounded speedup).
+
+## Review round 2 (2026-12-16)
+
+Reports in `review/2026-12-16_*_v2.md`. Changes:
+- Section 2: −1.37 is from the unrounded scores (7.097, 8.463).
+- Section 3: "What the critic measures": V(empty) = 0.05 explained (the trained policy succeeds 16.5% of the time and pays 0.11 in expected penalties, `kl_route` in `l8_numbers.json`); Â at λ = 1 as outcome against expectation, the moves' near-equal credit as a shared surprise, END lower because V is already high, GAE with λ < 1 as what would separate moves; the c4 wall step named; answer 7's jump tied to its misreading by the 97th token; the critic from there 8.2 to 8.7; InstructGPT named, the critic-from-reward-model choice explained as a matching shape (the paper gives no reason).
+- Section 4: "a random guesser"; +1.155 / 4 = +0.289 shown.
+- Section 5: RLVR named by Tülu 3 (PPO, a KL penalty, α = 10); GRPO from DeepSeekMath (with a reward model), GRPO with a checker from R1; a checker is exact for what it checks.
+- Section 6: the length cap and its raise at step 8,200 in the main line; rollout redefined; mixture of experts and H800 glossed; R1's 79.8% AIME; 650 rollouts marked derived; the authors' reason distillation wins (Appendix F.1); the fresh fine-tune's restart has no stated reason.
+- Section 7: "true" success defined as the strict checker's verdict. Summary table: RLHF answers per prompt "not fixed by the method"; GRPO 1 network if the KL term is dropped.
+- Advanced: A6's 2.788M hours are V3's whole training; A3's −0.02 explained. Links to the root's Taxonomy, Method atlas and Milestones tabs now go to lesson 9, the whole field.
+- `check_l8.py` checks the new numbers. Reading 43 min plus 5; Advanced 55, 68 with its closed blocks.
+
+## Review round 3 (2026-12-16)
+
+Reports in `review/2026-12-16_*_v3.md`; the expert found no errors. Changes:
+- Section 1: an answer cut off by the 10-token cap is scored where it stops. "You need" claims only what lessons 0, 1 and 7 teach.
+- Section 3: β defined as the penalty's weight in the main line; "On a real answer" gives the late returns (7.82 to 7.83 against the critic's 8.2 to 8.7) and says why those tokens go down; "Four models in memory" is now a three-item list (the networks, the ratio ρ as lesson 5's r_t, the clip in one line).
+- Section 4: the −p terms cancel for every token, stated before use (D and L −0.144); the k3 estimator named (A3) and DeepSeekMath's reason for the KL in the loss quoted.
+- Section 5: "a reward of 10" (α is the step size).
+- Section 6: the four stages as a numbered list naming each starting model; 600,000 accepted plus 200,000 non-reasoning samples make the 800,000; lesson 6's own name for the loop (expert iteration, or rejection-sampling fine-tuning).
+- Section 7: answer 7's early tokens up, later ones a little down; the guards paired with the proxies (KL for a reward model; a stricter or audited checker for a checker bug; the bridge's runs had no KL term). Done late: this was round 2's item 8.
+- Summary table: RLVR networks per algorithm.
+- `check_l8.py` checks the late returns. Reading 44 min plus 5; Advanced 55, 68 with its closed blocks.
+
+## Review round 4 (2026-12-16)
+
+Reports in `review/2026-12-16_*_v4.md`; scores: section 5 at 5, intro, 1, 2, 6, 7 and the summary at 4, sections 3 and 4 at 3. Changes (restructured and moved, little added):
+- Section 1: the trained route policy is a table, one row of five probabilities per sequence of tokens written so far, all starting at the toy's (the root of sections 3 and 4 at 3).
+- Section 2: the reward model's training data (26 million curated preference pairs, people and language models together, from its model card); "correct" means the strict checker's verdict; the 85% pooled over all correct-wrong pairs across problems (37 correct, 123 wrong) against problem 3's 30 of 60 same-prompt pairs; the sources line says what the AUC is. DPO aside: why β log(π / π_ref) can stand in for a score (the KL-regularised optimum, a per-prompt constant that cancels).
+- Section 3: main line cut to the per-token reward, the critic and the advantage, the bridge result in two sentences, the four networks, and the ratio and clip as lesson 5's (one bullet). The bridge's penalties, returns and exact values moved to a closed aside; answer 7's numbers and the stand-ins to another, with one main-line sentence of the result. Late returns corrected to 7.82 to 7.89 (the expert's error: 7.82 to 7.84 up to token 225, up to 7.89 on the closing tokens; checked by `check_l8.py` over every token). Figure title: "credit measured against what was expected".
+- Section 4: the per-prefix table stated before the step; the first-token step updates one row, so "U and END ... their logits in this row do not move" is true. The std division puts every group on one scale (its bias stays in the aside). DAPO's dynamic sampling (Yu et al. 2025; A7) for all-equal groups. "Sorted out across many answers" shown: pushes from winners and losers cancel on average (R's +1.732 − 0.577).
+- Section 6: R1-Zero 77.9% against R1 79.8%: the stages bought readability and generality; the released weights descend from the base through stages 3 and 4, R1-Zero supplied stage 1's data. Reflective words: five to seven times as frequent as at step 200, per training step, while answers grew 28 times.
+- Section 7: "82 to 85%" was already on the page; "would learn to mention many numbers" marked as not run.
+- Summary: RLOO marked "(aside, section 4)" in the formulas and the table; "compute RLOO by hand" dropped from "You can now".
+- `check_l8.py` checks the new numbers (late returns over every token, 6 correct times 10 wrong). Checks: `checkpage.sh` fail=0; `check_l8.py` ok; `ledger.py check` problems 0 (one key renamed to the moved text); `term_order.py` 0 problems (the ratio's definition phrase updated; the DPO aside no longer says "KL" before section 3 defines it); `check_engine.mjs` PASS 42; `check_page.mjs` 350 actions, 0 problems; `check_stages.mjs` 0 problems. Reading 43 min plus 8 in asides and checks (`audit_pages.mjs`; section 3's worked numbers moved into asides); Advanced 55, 68 with its closed blocks.
+
+## Review round 5 (2026-12-16)
+
+Reports in `review/2026-12-16_{coldread,expert}_v5.md` (section 3 at 3, the rest 4 or 5; the expert found no errors). Small, in-place changes:
+- Opening: the 4.4% toy "(section 1 builds it)". Section 1: cell names as lesson 0's (column a to d, then row 1 to 4 from the top); the table's point made concrete (raise R as the first token without changing the probabilities after "R"); why a known transition is not searched in training (151,936 branches per token, hundreds deep; best-of-N at answer time, lesson 6).
+- Section 2: 80%, 225 of 281, over all ten problems' same-prompt pairs (expert); DPO aside: π_ref e^(r/β) / Z is the exact maximiser of the KL-penalised objective (Rafailov et al. 2023, Eq. 4).
+- Section 3: main line names the critic's ideal (the exact value under run 0 after 60 steps, penalties included; 0.05 because its routes succeed 16.5% of the time, `l8_numbers.json` kl_route) and why answer 7's later tokens go down (critic 8.2 to 8.7 against 7.8 delivered); the KL penalty held fixed within one PPO update, so each update sees a fixed reward; β tuned against the reward's scale.
+- Section 4: k3 = q − 1 − log q, q = π_ref / π_θ (DeepSeekMath Eq. 4); why 1/|y_i| matters (long wrong answers lose less per token; Dr. GRPO, A7); real runs take several steps per batch, where the clip binds.
+- Section 6: expert iteration defined in a clause; the 200,000 non-reasoning samples (writing, factual questions, translation) reused from DeepSeek-V3's SFT data (R1 §2.3.3). The reference reset every 400 steps was already stated, with its source, in the settings aside.
+- Section 7: hacking needs no intent.
+- `check_l8.py` checks 225 of 281 and the 0.05. Checks: `checkpage.sh` fail=0; `check_l8.py` ok; `ledger.py` problems 0; `term_order.py` 0 problems; `check_engine.mjs` PASS 42; `check_page.mjs` 350 actions, 0 problems; `check_stages.mjs` 0 problems. Reading 45 min plus 9 in asides and checks.
+
+## Review round 6 (final polish, 2026-12-16)
+
+Reports in `review/2026-12-16_{coldread,expert}_v6.md`: sections 1, 5, 7 and the summary at 5; the opening, 2, 4 and 6 at 4; section 3 at 3; the expert found no errors. **The six-round cap is reached with section 3 still at 3**; its remaining LOST ATs go to Khalid's reading. Changes:
+- Section 3: the bridge example stands on its own in the main line: "a partly trained route policy (section 4 shows how it was trained)", β = 0.1, the value before the first token as 0.165 success minus about 0.11 expected penalties, about 0.05 (`l8_numbers.json` kl_route: 0.1653, 0.1139, 0.0514), the first token's return 1 − 0.55 = 0.45 and advantage 0.40; the critic spreads credit almost evenly here; answer 7's 7.8 is its score 8.46 minus the penalties still to come.
+- Section 2: why the same-prompt 80% is the cleaner number (scores have no fixed zero, so cross-prompt pairs mix offsets; the pooled 85% is rough); the strict checker as the page's working definition of correct, not ground truth; the DPO aside names the Kullback-Leibler divergence with a clause and points to section 3.
+- Section 4: why k3 replaces the plain log-ratio (never negative, lower variance as a one-sample KL estimate; Schulman 2020); the DAPO clause shortened; "many real runs take several gradient steps per batch, R1-Zero 16 per rollout; DeepSeekMath took one" (expert, A3).
+- Section 1: "not searched in the standard training recipes (some research runs do use tree search in training)" (expert).
+- `check_l8.py` recomputes 225 of 281 from `inputs/rollouts_extract.json` and checks the 0.05 arithmetic. Checks: `checkpage.sh` fail=0; `check_l8.py` ok; `ledger.py` problems 0; `term_order.py` 0 problems; `check_engine.mjs` PASS 42; `check_page.mjs` 350 actions, 0 problems; `check_stages.mjs` 0 problems. Reading 45 min plus 9 in asides and checks.

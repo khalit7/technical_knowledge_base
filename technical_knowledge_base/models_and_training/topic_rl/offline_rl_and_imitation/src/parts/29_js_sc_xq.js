@@ -1,4 +1,4 @@
-// ---- Scene (sections 6 to 9, Fig. 3): one dataset, four offline learners (renderer v2: few large objects per step, flows, glass, camera per step).
+// ---- Scene (A6 to A9, Fig. 3): one dataset, four offline learners (renderer v2: few large objects per step, flows, glass, camera per step).
 // Action across, Q as height; the current iteration's Q is a filled ribbon at the front and earlier iterations recede behind it as thin lines (depth = age, square-root
 // spacing); the true value r(a)/(1 − γ) dashed; the 30 data actions as white pillars, the data's range (mean ± 2 s.d.) as a glass strip; the policy as bars on the floor.
 // Every number is OF.runX (21_js_of_engine.js), equal to src/recompute.py. A 41-frame replay grouped into explained stretches (2026-11-06 rule). ----

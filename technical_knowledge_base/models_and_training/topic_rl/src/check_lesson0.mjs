@@ -84,7 +84,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   const tl = await p.$$eval('#t-read a[data-tab]', a => a.map(x => x.dataset.tab));
   for (let i = 0; i < tl.length; i++) { await p.evaluate(i => document.querySelectorAll('#t-read a[data-tab]')[i].click(), i); await wait(60);
     const on = await p.evaluate(() => document.querySelector('#tabs button[aria-selected="true"]').dataset.t); if (on !== tl[i]) problems.push('tab link did not switch: ' + tl[i]); await p.$eval('button[data-t=t-read]', e => e.click()); await wait(60) }
-  for (const t of ['t-adv', 't-field']) { await p.$eval(`button[data-t=${t}]`, e => e.click()); await wait(300); if (shots) await p.screenshot({ path: path.join(shots, `${t}-top-${scheme}-${width}.png`) });
+  for (const t of ['t-adv', 't-more']) { await p.$eval(`button[data-t=${t}]`, e => e.click()); await wait(300); if (shots) await p.screenshot({ path: path.join(shots, `${t}-top-${scheme}-${width}.png`) });
     if (t === 't-adv') { for (const bt of await p.$$('#ad-gg button')) { await bt.click(); actions++ } await p.$eval('#ad-gamma', e => e.scrollIntoView()); await wait(200); if (shots) await p.screenshot({ path: path.join(shots, `t-adv-gamma-${scheme}-${width}.png`) });
       const t2 = await p.$eval('#t-adv', e => e.innerText); if (/\bNaN\b|\bundefined\b|\bInfinity\b/.test(t2)) problems.push('t-adv NaN') } }
   const box = await p.$eval('#jsErr', d => d.hidden ? '' : d.textContent); if (box) errs.push(box);

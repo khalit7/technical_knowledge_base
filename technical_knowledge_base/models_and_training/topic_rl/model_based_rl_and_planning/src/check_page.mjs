@@ -20,6 +20,12 @@ const bad = async (where) => { const t = await p.evaluate(() => document.body.in
 const shot = async (sel, name) => { const el = await p.$(sel); if (el) await el.screenshot({ path: path.join(out, 'c-' + name + '-' + scheme + '-' + width + '.png') }) };
 const slide = async (id, v) => p.evaluate((id, v) => { const s = document.getElementById(id); s.value = v; s.dispatchEvent(new Event('input')) }, id, v);
 const view = async id => { await p.evaluate(id => document.getElementById(id).scrollIntoView(), id); await wait(500) };
+// the lesson (Reading tab): every step of every step animation by its list item, and the charts
+for (const lid of ['sx-l6f1', 'sx-l6f2', 'sx-l6f3', 'sx-l6f4', 'sx-l6f6']) { const n = await p.$eval('#' + lid, e => e.children.length);
+  for (let k = 0; k < n; k++) { await p.evaluate((lid, k) => document.getElementById(lid).children[k].click(), lid, k); await wait(80); await bad(lid + ' ' + k) }
+  await shot('#' + lid.replace('sx-', '') + 'k', lid) }
+for (const id of ['l6-f2b', 'l6-f5', 'l6-f6b', 'l6-gpi']) await shot('#' + id, id);
+await p.click('button[data-t=t-adv]'); await wait(400); // everything below is on the Advanced tab
 // the 3D stages: every step of every mode by its list item (a reader control: playback stops)
 const stepAll = async (id, tag) => { const n = await p.$eval(`#${id}-r`, e => +e.max + 1); for (let k = 0; k < n; k++) { await p.evaluate((id, k) => document.getElementById(id).closest('.s3sp').querySelector('ol.sx:not([hidden])').children[k].click(), id, k); await wait(60); await bad(tag + ' ' + k) } await wait(1800); await shot('#' + id, tag) };
 // Reading: the hero stage plays by itself once in view (2026-11-06: autoplay replaces "nothing moves before the reader acts")

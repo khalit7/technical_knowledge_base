@@ -1,6 +1,6 @@
 // ---- Scene: one search path stepped by the rules (AlphaZero) or by a learned model (MuZero), and what trains it (section 8) ----
 // Depth is search depth: the root at the front, each simulated step one row further back. Glass plates are the learned functions h, g and f.
-// AlphaZero mode: three real tic-tac-toe positions and the prior and value of this page's trained network (§7, checkpoint 60).
+// AlphaZero mode: three real tic-tac-toe positions and the prior and value of this page's trained network (A7, checkpoint 60).
 // MuZero mode: hidden states, rewards, priors and values are illustrative bars (a picture of "a vector the network chose", not activations).
 (function(){
   if(!document.getElementById('stg-mu'))return;const {at,off,lerp,mix}=S3;

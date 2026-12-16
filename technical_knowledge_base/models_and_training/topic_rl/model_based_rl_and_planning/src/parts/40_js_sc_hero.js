@@ -17,7 +17,7 @@
       const v=lerp(V0[i],V1[i],fv),h=Math.max(.012,v*HS);R.box([x,.08,z],[CS*.72,h,CS*.72],{fill:v>0?mix(P.paper,P.acc,Math.min(1,.25+v*1.6)):P.paper,a:dim,shadow:false,lw:.6})}
     const g=mz.goal,gc=cell(g[0],g[1]),sc=cell(mz.start[0],mz.start[1]);
     R.label([gc[0],.15,gc[1]],'G',{fs:12.5,b:1,c:P.good,dy:-10,a:dim});R.label([sc[0],.15,sc[1]],'S',{fs:12.5,b:1,c:P.mute,dy:-10,a:dim});
-    R.label([VX,0,VZ+mz.R*CS/2+.1],'values Q · the maze of §2'+(k>=3?' · '+cnt1+' cells with a value':''),{fs:13,b:1,dy:14,a:Math.max(.5,dim),c:k>=3?P.acc:P.ink});
+    R.label([VX,0,VZ+mz.R*CS/2+.1],'values Q · the maze of A2'+(k>=3?' · '+cnt1+' cells with a value':''),{fs:13,b:1,dy:14,a:Math.max(.5,dim),c:k>=3?P.acc:P.ink});
     // the environment: real experience
     R.box([EX,0,EZ],[1.4,.9,1.1],{fill:mix(P.paper,P.q,.18)});R.label([EX,.85,EZ],'environment',{fs:13,b:1,dy:-12});R.label([EX,0,EZ+.5],'real: s, a → r, s′',{mono:true,fs:12,dy:12,c:P.q});
     // the model: a glass table of remembered transitions, filling as it learns

@@ -22,15 +22,15 @@
     RD.onRender(draw);RD.onResize(draw);draw()})();
   // overlong penalty
   (function(){const P=document.getElementById('rd-olP'),S=document.getElementById('rd-olS'),V=document.getElementById('rd-olV'),T=document.getElementById('rd-olT');if(!P)return;
-    function draw(){const y=+S.value,W=RD.width(P),H=150,l=34,r=12,t=10,b=26,X=v=>l+(W-l-r)*v/20000,Y=v=>t+(H-t-b)*(0.1-v)/1.2;let s='';
-      s+='<rect x="'+X(12288)+'" y="'+t+'" width="'+(X(16384)-X(12288))+'" height="'+(H-t-b)+'" fill="var(--soft)"/>';
-      const pts=[];for(let v=0;v<=20000;v+=32)pts.push(X(v).toFixed(1)+','+Y(E.overlong(v)).toFixed(1));
+    function draw(){const y=+S.value,W=RD.width(P),H=150,l=34,r=12,t=10,b=26,X=v=>l+(W-l-r)*v/24000,Y=v=>t+(H-t-b)*(0.1-v)/1.2;let s='';
+      s+='<rect x="'+X(16384)+'" y="'+t+'" width="'+(X(20480)-X(16384))+'" height="'+(H-t-b)+'" fill="var(--soft)"/>';
+      const pts=[];for(let v=0;v<=24000;v+=32)pts.push(X(v).toFixed(1)+','+Y(E.overlong(v)).toFixed(1));
       s+='<polyline fill="none" stroke="var(--c2)" stroke-width="2.2" points="'+pts.join(' ')+'"/>';
       [0,-0.5,-1].forEach(v=>s+=RD.t(l-4,Y(v)+4,RD.n(v,1),{a:'end',fs:9.5,fill:'var(--mute)'}));
-      [[0,'0'],[12288,'12,288'],[16384,'16,384']].forEach(([v,lab])=>s+=RD.t(X(v),H-8,lab,{a:v?'middle':'start',fs:9.5,fill:'var(--mute)'}));
+      [[0,'0'],[16384,'16,384'],[20480,'20,480']].forEach(([v,lab])=>s+=RD.t(X(v),H-8,lab,{a:v?'middle':'start',fs:9.5,fill:'var(--mute)'}));
       const R=E.overlong(y);s+='<circle cx="'+X(y)+'" cy="'+Y(R)+'" r="5" fill="var(--c1)" stroke="var(--bg)"/>';
       P.innerHTML=RD.svg(W,H,s,'Overlong penalty');V.textContent=y.toLocaleString('en-US');
-      T.innerHTML='Length reward '+RD.n(R,3)+(y<=12288?': below the soft zone, no penalty.':y<=16384?' = (12,288 − '+y.toLocaleString('en-US')+') / 4,096: inside the soft zone (shaded), the penalty grows linearly.':': past L<sub>max</sub>, the response is truncated and gets −1.')+' The real 0.5B responses on this page stay below 512 tokens, so none would be touched.'}
+      T.innerHTML='Length reward '+RD.n(R,3)+(y<=16384?': below the soft zone, no penalty.':y<=20480?' = (16,384 − '+y.toLocaleString('en-US')+') / 4,096: inside the soft zone (shaded), the penalty grows linearly.':': past L<sub>max</sub>, the response is truncated and gets −1.')+' The real 0.5B responses on this page stay below 512 tokens, so none would be touched.'}
     S.addEventListener('input',draw);RD.onRender(draw);RD.onResize(draw);draw()})();
   // pass@k: sharpening against expansion (illustrative, exact)
   (function(){const P=document.getElementById('rd-pkP'),T=document.getElementById('rd-pkT'),M=document.getElementById('rd-pkM');if(!P)return;let mode='sharp';

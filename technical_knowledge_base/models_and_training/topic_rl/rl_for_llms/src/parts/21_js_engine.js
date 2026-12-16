@@ -19,7 +19,7 @@
   // PPO-RLHF shaped reward: -beta * log-ratio on every token, plus the reward-model score on the last
   function shaped(lr,rm,beta){return lr.map((x,t)=>-beta*x+(t===lr.length-1?rm:0))}
   // DAPO soft overlong punishment
-  function overlong(y,Lmax,Lc){Lmax=Lmax||16384;Lc=Lc||4096;if(y<=Lmax-Lc)return 0;if(y<=Lmax)return ((Lmax-Lc)-y)/Lc;return -1}
+  function overlong(y,Lmax,Lc){Lmax=Lmax||20480;Lc=Lc||4096;if(y<=Lmax-Lc)return 0;if(y<=Lmax)return ((Lmax-Lc)-y)/Lc;return -1}
   // GSPO sequence ratio from per-token log-ratios
   const gspo=lrs=>Math.exp(mean(lrs));
   // truncated importance weight and masked (rejection) importance sampling

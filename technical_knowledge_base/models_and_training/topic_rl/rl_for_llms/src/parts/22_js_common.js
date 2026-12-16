@@ -1,9 +1,9 @@
 // ---- This page's helpers on top of the skill template's RD (21_js_rd_common.js) ----
-// onRender and onResize take a tab id here (the Real rollouts tab registers its own). RD.anim (the template) plays once in view; RD.stretch groups a long replay into explained stretches.
-RD.onRender=(f,tab)=>{tab=tab||'t-read';(window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER[tab]=window.TAB_RENDER[tab]||[]).push(f)};
+// onRender and onResize take a tab id here (default RD.ctx: 't-adv' for the old scripts, set in 21_js_rd_common.js; the lesson's scripts pass 't-read') (the Real rollouts tab registers its own). RD.anim (the template) plays once in view; RD.stretch groups a long replay into explained stretches.
+RD.onRender=(f,tab)=>{tab=tab||RD.ctx||'t-read';(window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER[tab]=window.TAB_RENDER[tab]||[]).push(f)};
 // ---- helpers shared by this page's Reading visuals ----
 // redraw on window resize only while the Reading tab is visible (the tab bar fires resize on every tab switch)
-RD.onResize=(f,tab)=>{let tm=0;addEventListener('resize',()=>{const t=document.getElementById(tab||'t-read');if(!t||t.hidden||t.offsetParent===null)return;clearTimeout(tm);tm=setTimeout(f,60)})};
+RD.onResize=(f,tab)=>{let tm=0;addEventListener('resize',()=>{const t=document.getElementById(tab||RD.ctx||'t-read');if(!t||t.hidden||t.offsetParent===null)return;clearTimeout(tm);tm=setTimeout(f,60)})};
 // numbers with a true minus sign; percentages; powers of ten with a superscript exponent
 RD.pct=(v,n)=>(100*v).toFixed(n==null?1:n)+'%';
 RD.e=(v,n)=>{if(v===0)return '0';const a=Math.abs(v),ex=Math.floor(Math.log10(a)),m=v/Math.pow(10,ex);return m.toFixed(n?n-1:1)+' &times; 10<sup>'+(ex<0?'&minus;'+(-ex):ex)+'</sup>'};
