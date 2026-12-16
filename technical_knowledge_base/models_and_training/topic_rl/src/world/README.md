@@ -30,7 +30,7 @@ Lesson agents may add a guest example where it makes one point better (Silver's 
 - How a page uses it: its `src/build.sh` concatenates `../../src/world/world.js` and `world_draw.js` (or `../src/world/` from the root) into the page's scripts, so every page stays one self-contained file and every lesson's numbers come from the same code.
 
 ## Canonical numbers
-Written by `world.py` into `numbers.json` (run `.venv/bin/python3 world.py`, about 20 s) and checked by `node check_world.mjs` (world.js against numbers.json: 1234 numbers, 0 mismatches; every seeded run is bit for bit equal, because both use the same mulberry32 stream and the same ln and cos written with + - * / only). Quote from `numbers.json`; the prose below is for finding them. Values are rounded here, never in the file.
+Written by `world.py` into `numbers.json` (run `.venv/bin/python3 world.py`, about 20 s) and checked by `node check_world.mjs` (world.js against numbers.json: 1283 numbers, 0 mismatches; every seeded run is bit for bit equal, because both use the same mulberry32 stream and the same ln and cos written with + - * / only). Quote from `numbers.json`; the prose below is for finding them. Values are rounded here, never in the file.
 
 **Stage 1, the room** (gamma 1 unless said):
 - Optimal values: V*(s) = minus the moves to D4: A1 −6, B1 and A2 −5, ..., D3 and C4 −1. Optimal policy: down or right everywhere (both tied) except column D (down) and row 4 (right).
@@ -57,7 +57,7 @@ Written by `world.py` into `numbers.json` (run `.venv/bin/python3 world.py`, abo
 - Expected SARSA: all 100 runs learn the row-2 path; −16.0 over 500, −13.2 over the last 100.
 - Curves in blocks of 10 episodes (`curve_blocks_of_10`).
 
-**Sutton and Barto check** (`book_check_cliff_12x4`; the book's own 12 x 4 cliff, 50 runs): Example 6.6 (2020 edition, p. 132) states only epsilon 0.1; it does not state alpha. Its plot is an unnumbered figure (Figure 6.4 is the backup diagrams, p. 134). With alpha 0.5, the value most reproductions use: mean sum of rewards over episodes 101 to 500 SARSA −27.7, Q-learning −49.9, against the book's plateaus of about −25 and −50 (reproduces). Over the first 100 episodes: SARSA −70.4, Q-learning −82.3, Expected SARSA −56.7, consistent with the interim curves of Figure 6.3 (p. 133) read at alpha 0.5 (about −70, −80 and −60; read by eye).
+**Sutton and Barto check** (`book_check_cliff_12x4`; the book's own 12 x 4 cliff, 50 runs): Example 6.6 (2020 edition, p. 132) states only epsilon 0.1; it does not state alpha. Its plot is an unnumbered figure (Figure 6.4 is the backup diagrams, p. 134). With alpha 0.5 (our choice; widely used in public reproductions of this figure, but not from the book): mean sum of rewards over episodes 101 to 500 SARSA −27.7, Q-learning −49.9, against the book's plateaus of about −25 and −50 (reproduces). Over the first 100 episodes: SARSA −70.4, Q-learning −82.3, Expected SARSA −56.7, consistent with the interim curves of Figure 6.3 (p. 133) read at alpha 0.5 (about −70, −80 and −60; read by eye).
 
 **The doors** (means 0.4, 1.0, 0.7 for doors 1, 2, 3, sd 1; incremental mean from Q = 0; 1000 steps; 2000 seeded runs, as the book's testbed averages):
 - Greedy: 0.773 reward per step, the best door 46.1% of the time; in 1077 of 2000 runs its most-pulled door is not door 2 (stuck).
@@ -66,7 +66,7 @@ Written by `world.py` into `numbers.json` (run `.venv/bin/python3 world.py`, abo
 
 **Stage 5, the big room**: 20 x 20, start A1, goal T20, walls F1--F15, K6--K20, P1--P15; V*(A1) = −60 (a 60-move path); the input for a network is (x, y) = (column / 19, row / 19), so A1 is (0, 0) and T20 (1, 1).
 
-**Stage 6, the fog** (choices this setup made: −1 per move, +10 into the goal C2, −10 into a pit, gamma 1, the episode starts in A1 or E1 with probability 1/2 each): the observations are A1 "UL", B1 "UD", C1 "U", D1 "UD", E1 "UR" (walls up, down, left, right), so B1 and D1 look the same.
+**Stage 6, the fog** (choices this setup made: −1 per move, +10 into the goal C2, −10 into a pit, gamma 1, the episode starts in A1 or E1 with probability 1/2 each): the observations are A1 "UL", B1 "UD", C1 "U", D1 "UD", E1 "UR" (walls up, down, left, right), so B1 and D1 look the same. `RLW.stage6()` marks A1 as its start (the S in figures); the canonical values average a start in A1 and one in E1, so a figure of the fog should say the episode starts in either corner.
 - Best deterministic policy (all 256 checked): −1: from one corner it walks to the goal (+8) and from the other it must jump into the pit (−10), because any deterministic choice in the aliased cells sends it back towards that corner forever (value minus infinity).
 - Best stochastic policy: left or right with probability 1/2 in the aliased cells (scanned 0.01 to 0.99): 6 from either corner (exactly 10 − 1/p − 1/(1 − p) at p = 0.5); at p = 0.25 or 0.75 it is 4.67, at 0.1 or 0.9 −1.11.
 
