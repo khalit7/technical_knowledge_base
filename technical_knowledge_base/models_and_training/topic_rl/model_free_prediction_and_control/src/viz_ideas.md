@@ -42,3 +42,18 @@ What the methodology lacked: guidance for a figure whose free parameter the book
 
 ## 2026-11-19 visual pass (3D step fixes)
 - Hero (`37_js_sc_hero.js`), step 8 (three targets for Q(S, right)): crowded at 1400 px (the target shelf sat against S, the Expected SARSA label on S's square, four S′ labels and the full cliff around the streams). The shelf moves further back (z -2.75) with the camera framing it, the cliff recedes to .25 and S′ names only the two values the targets use (down -100, right -4; up and left are named at step 7). Step count and list text unchanged.
+
+## Lesson 3 figures (2026-12-16 rebuild; Reading)
+| # | Idea | Placement | Decision |
+|---|---|---|---|
+| ML-0 | The hidden model: route policy and a1's three unknown outcomes | Reading, opening | built (static) |
+| ML-1 | Monte Carlo on five seeded walks, 7 steps | section 1 | built (stepper) |
+| ML-3 | TD(0) on the same walks, 6 steps; plus a timeline of which cells change per move, TD against MC | section 2 | built (stepper + static) |
+| ML-4 | Three targets for V(a1) on one axis: returns, TD with true values, TD with the agent's estimates | section 3 | built (static) |
+| ML-5 | lambda slider: weights of G(1) to the return and the lambda-return on walk 1 | section 4 | built (widget) |
+| ML-6 | The cliff and three paths (7, 9, 11 moves) | section 5 | built (static) |
+| ML-7 | One SARSA update from the optimal Q (-5 to -56.5) | section 6 | built (stepper) |
+| ML-8 | Q-learning's update on the same move, then 100 x 500 walks: paths and reward curves | section 7 | built (stepper; computed on first view) |
+| ML-9 | Importance sampling on the cliff: ratios per move, weight 0 off the path, the average -7 | section 9 | built (stepper) |
+| ML-10 | GPI picture with this lesson's two swaps | summary | built (static) |
+| ML-11 | A 3D hero for the lesson | rejected: depth carries no information here; every figure is 2D |

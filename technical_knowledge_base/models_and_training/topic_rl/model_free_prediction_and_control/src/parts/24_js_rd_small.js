@@ -11,7 +11,7 @@ const M=window.MFE;if(!M||!window.RD)return;const $=id=>document.getElementById(
     const y=8+3*34;s+='<text x="0" y="'+(y+13)+'" font-size="11" font-weight="600">G&#955; target for C</text><rect x="'+lw+'" y="'+(y+2)+'" width="'+Math.max(1,X(o.v)-lw).toFixed(1)+'" height="15" rx="2" fill="var(--ink)" opacity=".7"/><text x="'+(X(o.v)+5).toFixed(1)+'" y="'+(y+14)+'" font-size="11" font-weight="600">'+n(o.v,4)+'</text>';
     el.innerHTML=RD.svg(W,H,s,'Weights of the n-step returns in the lambda-return');
     $('rd-lamT').innerHTML='Weights (1 &minus; &lambda;)&lambda;<sup>n&minus;1</sup> = '+o.w.slice(0,2).map(w=>n(w,3)).join(' and ')+' on the one- and two-step returns, and the lump &lambda;<sup>2</sup> = '+n(o.w[2],3)+' on the full return; G<sup>&lambda;</sup> = '+o.w.map((w,i)=>n(w,3)+' &times; '+n(o.G[i],1)).join(' + ')+' = <b>'+n(o.v,4)+'</b> <i class="nl d">derived</i>. TD(0)\'s target is 0.5 (&lambda; = 0), Monte Carlo\'s is 1 (&lambda; = 1). The bars are the weights; each row\'s right-hand number is weight &times; return.'}
-  sl.addEventListener('input',draw);RD.onRender(draw);RD.onResize(draw);draw()})();
+  sl.addEventListener('input',draw);RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');draw()})();
 // ---------- one transition, two targets ----------
 (function(){const box=$('rd-ttS');if(!box)return;
   const P=[['R','reward R',-1,-10,10,1],['q','Q(S, right) now',-5,-20,0,0.5],['qBest','Q(S&prime;, right)',-4,-20,0,0.5],['qDown','Q(S&prime;, down), into the cliff',-100,-120,0,1],['a','step size &alpha;',0.5,0.05,1,0.05],['eps','&epsilon; (Expected SARSA)',0.1,0,1,0.05]];

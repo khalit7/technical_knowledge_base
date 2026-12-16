@@ -1,5 +1,6 @@
 // Exercises every control on the page in headless Chrome, at 390 px dark, 920 px light and 1400 px light: no console errors, no NaN or undefined in the visible tab's text,
-// no sideways scroll, error box hidden. Motion (2026-11-06 rules): both 3D stages play by themselves once scrolled into view, each steps to its last step
+// no sideways scroll, error box hidden. Since the lesson rebuild (2026-12-16) the old Reading is the Advanced tab (t-adv); the lesson's own figures (Reading) are stepped and probed first.
+// Motion (2026-11-06 rules): the 3D stage plays by themselves once scrolled into view, each steps to its last step
 // with one list item per step, and with prefers-reduced-motion nothing moves by itself. The five lab transports are long replays the reader drives
 // (the long-replay rule, case b): they never play by themselves, open on their informative frame, and play when the reader presses Play. The numbers the two step lists
 // quote are recomputed from the page's engine. At 1400 px every .s3sp is two columns and section 3 is full width.
@@ -13,7 +14,7 @@ const quick=process.argv[2]==='quick';
 const b=await puppeteer.launch({headless:'shell',executablePath:process.env.CHROME_PATH||undefined,args:process.platform==='linux'?['--no-sandbox']:[]});
 let fails=0,probes=0;const say=(...a)=>console.log(...a),sleep=ms=>new Promise(r=>setTimeout(r,ms));
 for(const [scheme,width] of (quick?[['dark',390]]:[['dark',390],['light',920],['light',1400]])){
-  const p=await b.newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));p.on('console',m=>{if(m.type()==='error')errs.push(m.text())});
+  const p=await b.newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));p.on('console',m=>{if(m.type()==='error'&&!/kb_index\.json/.test(m.text()))errs.push(m.text())});   // the buddy's search index cannot load from file:// (it loads on the site)
   await p.setViewport({width,height:900});await p.emulateMediaFeatures([{name:'prefers-color-scheme',value:scheme}]);
   await p.goto('file://'+page);await p.evaluate(()=>{try{localStorage.clear()}catch(e){}});await p.reload();await sleep(300);
   let cur='t-read';
@@ -28,8 +29,17 @@ for(const [scheme,width] of (quick?[['dark',390]]:[['dark',390],['light',920],['
   const shot=async(sel,name)=>{const el=await p.$(sel);if(el){await el.scrollIntoView();await sleep(150);await el.screenshot({path:path.join(shots,'el-'+name+'-'+scheme+'-'+width+'.png')})}};
   // ---------------- Reading ----------------
   await probe('read open');
+  // ---- the lesson (Reading): every stepper to every step, the lambda slider, the closed details ----
+  for(const [card,list] of [['ml-f1k','sx-f1'],['ml-f3k','sx-f3'],['ml-f7k','sx-f7'],['ml-f8k','sx-f8'],['ml-f9k','sx-f9']]){
+    await p.$eval('#'+card,e=>e.scrollIntoView({block:'center'}));await sleep(300);
+    const n=await p.$eval('#'+list,e=>e.children.length);for(let i=0;i<n;i++){await p.$eval('#'+list+' li:nth-child('+(i+1)+')',e=>e.click());await sleep(80);await probe(card+' step '+(i+1))}
+    await shot('#'+card,card)}
+  for(const v of [0,0.25,0.5,1]){await slide('ml-f5s',v);await probe('lambda '+v)}
+  await p.$$eval('#t-read details',ds=>ds.forEach(d=>d.open=true));await probe('lesson details open');
+  for(const id of ['ml-f0','ml-f3t','ml-f4','ml-f5','ml-f6','ml-gpi'])await shot('#'+id,id);
+  await tab('t-adv');await probe('adv open');
   // ---- the two 3D stages: autoplay on view, one list item per step, the last step reachable, numbers in the step lists from the engine ----
-  for(const [id,n] of [['stg-hero',8],['stg-four',7]]){
+  for(const [id,n] of [['stg-four',7]]){
     await p.$eval('#'+id,e=>e.scrollIntoView({block:'center'}));await sleep(2500);
     const r=await p.evaluate(id=>{const h=document.getElementById(id);return{fr:+(h.dataset.frames||0),play:/Pause/.test(h.querySelector('.stg-p').textContent),items:document.getElementById(id.replace('stg-','sx-')).children.length}},id);
     if(!(r.fr>0||r.play)){fails++;say('FAIL',scheme,width,id,'does not play by itself',JSON.stringify(r))}
@@ -39,9 +49,6 @@ for(const [scheme,width] of (quick?[['dark',390]]:[['dark',390],['light',920],['
     await probe(id+' last');
     await p.$eval('#'+id.replace('stg-','sx-')+' li:nth-child('+Math.ceil(n/2)+')',e=>e.click());await sleep(1600);await shot('#'+id,id.replace('stg-','')+'-mid')}
   probes++;const nums=await p.evaluate(()=>{const M=window.MFE,bad=[],f=v=>(v<0?'−':'')+Math.abs(v).toFixed(2),txt=id=>document.getElementById(id).textContent;
-    // hero: the lambda-return and the three targets of section 4's transition
-    const LR=M.lamReturn([0,0,1],[0.5,0.5],1,0.5),TT=M.twoTargets({R:-1,q:-5,qBest:-4,qDown:-100,qO1:-5,qO2:-6,qAp:-100,a:0.5,g:1,eps:0.1}),h=txt('sx-hero');
-    [String(LR.v),'0.5, 0.25 and 0.25','−'+Math.abs(TT.sarsa.tg),'−'+(+Math.abs(TT.es.tg).toFixed(3)),'−'+Math.abs(TT.q.tg)].forEach(x=>{if(!h.includes(x))bad.push('hero '+x)});
     // four learners: the moment, the fall, SARSA's recovery, Monte Carlo's three visits, the end values and total changes
     const D=M.mDefault(),L=M.fourLearners(D.Q0,D.T,0.5,0.1),F=L.F,k=D.T.findIndex(s=>s.r===-100),pr=D.T[k-1].s*4+D.T[k-1].a,dn=D.T[k].s*4+D.T[k].a,t=txt('sx-four');
     const u=F[k].u,v=F[k+1].u,want=[f(u.sarsa.boot),f(u.sarsa.tg),f(u.sarsa.old),f(u.sarsa.nw),f(u.esarsa.tg),f(u.esarsa.nw),f(u.q.tg),f(v.sarsa.old),f(v.sarsa.nw),f(v.esarsa.nw),String(D.T.length)+' pairs','\u2212'+Math.abs(L.G[0])];
@@ -60,7 +67,7 @@ for(const [scheme,width] of (quick?[['dark',390]]:[['dark',390],['light',920],['
   await click('#rd-triF button[data-m="linear"]');await click('#rd-triT button[data-m="td"]');await click('#rd-triD button[data-m="off"]');await shot('#rd-triad','triad');
   await click('#rd-triT button[data-m="mc"]');await shot('#rd-triad','triad-mc');await click('#rd-triT button[data-m="td"]');
   // the lab transports are widgets (long-replay rule, case b): no autoplay, an informative opening frame, Play plays and a step stops it
-  await p.$$eval('#t-read details',ds=>ds.forEach(d=>d.open=true));await probe('details open');
+  await p.$$eval('#t-adv details',ds=>ds.forEach(d=>d.open=true));await probe('details open');
   const OPEN={'lb-rw':'episode 10 of 100','mx':'episode 100 of 300','is':'episode 200 of 200','lb-cl':'episode 500 of 500'};
   for(const [card,pid] of [['lb-rw','lb-rw'],['lb-nl','lb-nl'],['lb-cl','lb-cl'],['mx-run','mx'],['is-bj','is']]){
     await p.$eval('#'+card,e=>e.scrollIntoView({block:'start'}));await sleep(1500);
@@ -74,7 +81,7 @@ for(const [scheme,width] of (quick?[['dark',390]]:[['dark',390],['light',920],['
     await p.$eval('#'+pid+'-fwd',e=>e.click());await sleep(300);
     const off=await p.$eval('#'+pid+'-play',b=>b.getAttribute('aria-pressed')==='false');if(!off){fails++;say('FAIL',scheme,width,card,'a step does not stop it')}}
   // the split layout at 1400 px: two columns where a section has a visual, full width where it has none
-  if(width>=1100){probes++;const lay=await p.evaluate(()=>{const bad=[];document.querySelectorAll('#t-read .s3sp').forEach((sp,i)=>{const L=sp.querySelector('.s3L'),R=sp.querySelector('.s3R');
+  if(width>=1100){probes++;const lay=await p.evaluate(()=>{const bad=[];document.querySelectorAll('#t-adv .s3sp').forEach((sp,i)=>{const L=sp.querySelector('.s3L'),R=sp.querySelector('.s3R');
       if(!(R.getBoundingClientRect().left>L.getBoundingClientRect().right-1))bad.push('split '+i+' not two columns')});
     const c=document.getElementById('rd-ctl');if(c.getBoundingClientRect().width<1000)bad.push('section 3 not full width');return bad});
     if(lay.length){fails++;say('FAIL',scheme,width,lay)}}
@@ -116,14 +123,15 @@ for(const [scheme,width] of (quick?[['dark',390]]:[['dark',390],['light',920],['
   for(const id of ['mx-lg','is-lg','is-ivlg']){await click('#'+id+' button');await probe('legend '+id);await click('#'+id+' button')}
   // ---------------- Further reading and tab links ----------------
   await tab('t-more');await probe('more');
-  await p.$eval('#t-more a[data-sec="mx-run"]',e=>e.click());await sleep(300);cur='t-read';await probe('link to mx section');
+  await p.$eval('#t-more a[data-sec="mx-run"]',e=>e.click());await sleep(300);cur='t-adv';await probe('link to mx section');
   await p.setViewport({width:width===390?360:1100,height:900});await sleep(400);await probe('resize');
   say(scheme,width,'done');await p.close()}
 // reduced motion: nothing moves by itself (light, 1400 px)
 {const p=await b.newPage();await p.setViewport({width:1400,height:900});await p.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
   await p.goto('file://'+page);await sleep(400);
-  for(const id of ['stg-hero','stg-four','lb-rw','lb-nl','lb-cl','mx-run','is-bj']){await p.$eval('#'+id,e=>e.scrollIntoView({block:'center'}));await sleep(1500)}
-  probes++;const moved=await p.evaluate(()=>{const m=[];['stg-hero','stg-four'].forEach(id=>{const h=document.getElementById(id);if(+(h.dataset.frames||0)>0||/Pause/.test(h.querySelector('.stg-p').textContent)||h.querySelector('.stg-st').textContent!=='step 1 of '+document.getElementById(id.replace('stg-','sx-')).children.length)m.push(id)});
+  await p.$eval('button[data-t=t-adv]',e=>e.click());await sleep(300);
+  for(const id of ['stg-four','lb-rw','lb-nl','lb-cl','mx-run','is-bj']){await p.$eval('#'+id,e=>e.scrollIntoView({block:'center'}));await sleep(1500)}
+  probes++;const moved=await p.evaluate(()=>{const m=[];['stg-four'].forEach(id=>{const h=document.getElementById(id);if(+(h.dataset.frames||0)>0||/Pause/.test(h.querySelector('.stg-p').textContent)||h.querySelector('.stg-st').textContent!=='step 1 of '+document.getElementById(id.replace('stg-','sx-')).children.length)m.push(id)});
     document.querySelectorAll('.lb-pl').forEach(b=>{if(b.getAttribute('aria-pressed')==='true')m.push(b.id)});return m});
   if(moved.length){fails++;say('FAIL reduced motion: moved by itself',moved)}else say('reduced motion: nothing moves by itself');await p.close()}
 await b.close();say(fails?'check_page: '+fails+' failures of '+probes+' probes':'check_page: pass ('+probes+' probes)');process.exit(fails?1:0);

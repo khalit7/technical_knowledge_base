@@ -17,6 +17,6 @@ function draw(){const r=run(S.fa,S.tg,S.dist),all=run('linear','td','off'),xs=[]
     RD.stat('Largest |value|',U.f(r.vmax[0],1)+' &rarr; <b>'+U.f(r.vmax[N],S.fa==='linear'&&r.vmax[N]<10?2:1)+'</b>','start and after '+N.toLocaleString('en-US')+' sweeps')+
     RD.stat(grow?'Growing':'Not growing',grow?'diverges':'bounded',S.fa==='linear'?'w<sub>8</sub> = '+U.f(w[7],2)+', w<sub>7</sub> = '+U.f(w[6],2):'v(7) = '+U.f(w[6],2)+', upper states '+U.f(w[0],2))}
 ['rd-triF','rd-triT','rd-triD'].forEach((id,j)=>U.seg($(id),b=>{S[['fa','tg','dist'][j]]=b.dataset.m;draw()}));
-U.onRender('t-read',draw);
+U.onRender('t-adv',draw);
 window.LB_TEST=Object.assign(window.LB_TEST||{},{triad:()=>({S,run})});
 })();
