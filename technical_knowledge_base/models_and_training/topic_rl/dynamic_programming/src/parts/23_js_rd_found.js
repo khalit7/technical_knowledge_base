@@ -25,7 +25,7 @@
     document.getElementById('rd-mc10').addEventListener('click',()=>sample(10));
     document.getElementById('rd-mc100').addEventListener('click',()=>sample(100));
     document.getElementById('rd-mcR').addEventListener('click',reset);Gs.addEventListener('change',reset);
-    RD.onRender(draw);RD.onResize(draw);reset();
+    RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');reset();
   })();
 
   // ---- the student MRP and MDP diagram ----
@@ -73,6 +73,6 @@
         const b=q.indexOf(Math.max(...q));X.textContent='Greedy on these Q values picks '+acts[b][0]+': one improvement step from the uniform policy already gives the optimal policy (Study, Study, Study, Quit).'}}
     P.addEventListener('click',e=>{const g=e.target.closest('.rd-smN');if(!g)return;sel=+g.dataset.i;draw()});
     document.getElementById('rd-smM').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;mode=b.dataset.m;[...b.parentNode.children].forEach(x=>x.classList.toggle('on',x===b));if(mode!=='mrp'&&!(sel in MI))sel=2;draw()});
-    Gs.addEventListener('input',draw);RD.onRender(draw);RD.onResize(draw);draw();
+    Gs.addEventListener('input',draw);RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');draw();
   })();
 })();

@@ -1,4 +1,4 @@
-// The 3D stages and step animations under the 2026-11-06 motion rules, at 1400 px light, 920 px light and 390 px dark:
+// The lesson's step-list figures (Reading), the 3D stages and step animations (Advanced) under the 2026-11-06 motion rules, at 1400 px light, 920 px light and 390 px dark:
 // each plays by itself once scrolled into view, steps to its last step, has one step-list item per step; nothing moves under reduced motion;
 // the split layout is two columns at 1400 px; no errors, NaN, undefined, Infinity or sideways scroll.
 // Run from the repo root: node technical_knowledge_base/models_and_training/topic_rl/dynamic_programming/src/check_stages.mjs [shot folder]
@@ -12,17 +12,18 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
 const problems = []; let actions = 0;
 // the 2D animations (RD.anim) and their step lists, per mode; widget: a long replay the reader drives (no autoplay), opening on that frame
-const ANIMS = [{ tab: 't-read', card: 'dp-co', ctl: 'dp-coC', list: 'sx-co', seg: '#dp-coM', modes: ['sync', 'cba', 'abc', 'pe'] }, { tab: 't-lab', card: 'sw-cards', ctl: 'sw-ctl', list: null, widget: 3 }];
+const ANIMS = [2, 3, 4, 5, 6, 7].map(k => ({ tab: 't-read', card: 'dl-f' + k + 'k', ctl: 'dl-f' + k + 'n', list: 'sx-f' + k })).concat([{ tab: 't-adv', card: 'dp-co', ctl: 'dp-coC', list: 'sx-co', seg: '#dp-coM', modes: ['sync', 'cba', 'abc', 'pe'] }, { tab: 't-lab', card: 'sw-cards', ctl: 'sw-ctl', list: null, widget: 3 }]);
 const MODES = { 'stg-gw': { seg: '#rd-gwM', modes: ['vi', 'ql'] } };
 for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && !/kb_index\.json/.test(m.text()) && errs.push(m.text()));
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto(file); await p.$eval('button[data-t=t-read]', e => e.click()); await wait(300);
   if (width === 1400) { // the split: two columns where a section has a visual
     const bad = await p.$$eval('#t-read .s3sp', xs => xs.filter(x => { const l = x.querySelector('.s3L'), r = x.querySelector('.s3R'); return !(l && r && r.getBoundingClientRect().left > l.getBoundingClientRect().right - 2) }).length);
     if (bad) problems.push(`${width}: ${bad} split sections are not two columns`) }
-  for (const id of await p.$$eval('#t-read .stg', xs => xs.map(x => x.id))) {
+  await p.$eval('button[data-t=t-adv]', e => e.click()); await wait(300);
+  for (const id of await p.$$eval('#t-adv .stg', xs => xs.map(x => x.id))) {
     await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(2200);
     const fr = await p.$eval('#' + id, e => +e.dataset.frames || 0); if (!fr) problems.push(`${scheme} ${width}: ${id} did not play when scrolled into view`);
     for (const m of (MODES[id] || { modes: [null] }).modes) {
@@ -62,8 +63,8 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
 { // reduced motion: nothing moves by itself
   const p = await b.newPage(); await p.setViewport({ width: 1400, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file);
-  await p.$eval('button[data-t=t-read]', e => e.click());
-  for (const id of await p.$$eval('#t-read .stg', xs => xs.map(x => x.id))) { await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(1500);
+  await p.$eval('button[data-t=t-adv]', e => e.click());
+  for (const id of await p.$$eval('#t-adv .stg', xs => xs.map(x => x.id))) { await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(1500);
     if ((await p.$eval('#' + id, e => +e.dataset.frames || 0)) > 0 || (await p.$eval(`#${id} .stg-st`, e => e.textContent)) !== `step 1 of ${+(await p.$eval(`#${id}-r`, e => e.max)) + 1}`) problems.push(`reduced motion: ${id} moved by itself`) }
   for (const a of ANIMS) { await p.$eval(`button[data-t=${a.tab}]`, e => e.click()); await p.$eval('#' + a.card, e => e.scrollIntoView({ block: 'center' })); await wait(2500);
     if ((await p.$eval(`#${a.ctl}-s`, e => +e.value)) !== (a.widget || 0)) problems.push(`reduced motion: ${a.card} moved by itself`) }

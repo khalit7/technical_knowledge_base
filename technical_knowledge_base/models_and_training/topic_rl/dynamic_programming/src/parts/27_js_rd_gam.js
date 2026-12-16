@@ -15,6 +15,6 @@
       P2.innerHTML=RD.svg(W,H2,q,'Gambler optimal stakes');
       const multi=R.ties.filter(x=>x.length>1).length;
       T.innerHTML='p<sub>h</sub> = '+ph+': converged after '+(R.hist.length-1)+' in-place sweeps. V(50) = '+RD.n(R.V[50],4)+'; smallest optimal stake at 50 is '+R.pol[49]+', at 51 it is '+R.pol[50]+'. '+multi+' of the 99 capitals have more than one optimal stake.'}
-    S.addEventListener('change',draw);document.getElementById('dp-gm').addEventListener('toggle',draw);RD.onRender(draw);RD.onResize(draw);draw()})();
+    S.addEventListener('change',draw);document.getElementById('dp-gm').addEventListener('toggle',draw);RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');draw()})();
 
 })();

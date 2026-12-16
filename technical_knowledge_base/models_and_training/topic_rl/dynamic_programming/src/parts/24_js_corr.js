@@ -37,7 +37,7 @@
     P.innerHTML=RD.svg(W,H,s,'Corridor A, B, C, goal');
     const err=Math.max(...[0,1,2].map(k=>Math.abs(st.V[k]-tgt[k])));
     N.innerHTML=RD.stat('Sweep',String(st.sweep),'')+RD.stat('Backups',String(st.idx),'one state each')+RD.stat('Largest gap to '+(mode==='pe'?'V<sub>π</sub>':'V<sub>*</sub>'),RD.n(err,4),'over A, B, C')}
-  const an=RD.anim({card:'dp-co',ctl:'dp-coC',n:steps.length,ms:3200,draw,label:'Backup',list:'sx-co'});
+  const an=RD.anim({card:'dp-co',ctl:'dp-coC',n:steps.length,ms:3200,draw,label:'Backup',list:'sx-co',tab:'t-adv'});
   document.getElementById('dp-coM').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;mode=b.dataset.m;[...b.parentNode.children].forEach(x=>x.classList.toggle('on',x===b));steps=build(mode);fill();an.reset(steps.length,'sx-co')});
-  RD.onResize(()=>an.redraw());
+  RD.onResize(()=>an.redraw(),'t-adv');
 })();

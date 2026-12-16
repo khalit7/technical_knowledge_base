@@ -21,7 +21,7 @@
         RD.stat('Bound says, worst case',g<1?String(D.sweepsFor(g,1e-4/Math.max(rows[0].da,1e-12))):'no bound','γ<sup>k</sup> × starting error ≤ 10<sup>−4</sup>')+
         RD.stat('Contraction held every sweep',viol?'no':'yes','gap shrank by at least γ = '+g.toFixed(2))+
         RD.stat('Stop at a last change of 0.001',g<1?'error ≤ '+RD.n(D.stopBound(g,0.001),3):'no bound','γθ/(1 − γ)')}
-    S.addEventListener('input',draw);RD.onRender(draw);RD.onResize(draw);draw();
+    S.addEventListener('input',draw);RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');draw();
   })();
   // ---- curse of dimensionality ----
   (function(){

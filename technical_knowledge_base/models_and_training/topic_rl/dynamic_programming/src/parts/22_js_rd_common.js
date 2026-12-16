@@ -82,8 +82,9 @@ RD.colorScale=(v,lo,hi)=>{// diverging: negative orange, positive blue, via colo
 (function(){
   const tb=document.getElementById('rd-spine');
   if(tb)tb.addEventListener('click',e=>{const r=e.target.closest('tr[data-go]');if(!r||e.target.closest('a'))return;const s=document.getElementById(r.dataset.go);if(s)s.scrollIntoView({behavior:RD.RM?'auto':'smooth',block:'start'})});
-  const nav=document.getElementById('rd-nav');if(!nav||!('IntersectionObserver' in window))return;
+  if(!('IntersectionObserver' in window))return;
+  ['rd-nav','ad-nav'].forEach(nid=>{const nav=document.getElementById(nid);if(!nav)return;   // the lesson's nav and the Advanced tab's
   const links=[...nav.querySelectorAll('a')];const map={};links.forEach(a=>map[a.getAttribute('href').slice(1)]=a);
   const io=new IntersectionObserver(es=>{es.forEach(en=>{if(en.isIntersecting){links.forEach(a=>a.classList.remove('cur'));const a=map[en.target.id];if(a){a.classList.add('cur');nav.scrollLeft=Math.max(0,a.offsetLeft-40)}}})},{rootMargin:'-45% 0px -50% 0px'});
-  Object.keys(map).forEach(id=>{const s=document.getElementById(id);if(s)io.observe(s)});
+  Object.keys(map).forEach(id=>{const s=document.getElementById(id);if(s)io.observe(s)})});
 })();
