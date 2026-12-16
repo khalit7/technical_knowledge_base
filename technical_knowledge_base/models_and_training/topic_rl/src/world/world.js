@@ -16,8 +16,8 @@ function gauss(r){const u=r(),v=r();return sqrt(-2*ln(1-u))*cos2pi(v)}
 
 // ---- grids ----
 const DIRS=[[-1,0],[1,0],[0,-1],[0,1]],ACT='UDLR',PERP=[[2,3],[2,3],[0,1],[0,1]];
-const cname=(g,i)=>String.fromCharCode(65+i%g.w)+(Math.floor(i/g.w)+1);
-const cidx=(g,nm)=>(parseInt(nm.slice(1),10)-1)*g.w+(nm.charCodeAt(0)-65);
+const cname=(g,i)=>String.fromCharCode(97+i%g.w)+(Math.floor(i/g.w)+1);
+const cidx=(g,nm)=>(parseInt(nm.slice(1),10)-1)*g.w+(nm.charCodeAt(0)-97);
 // terminals: {cell: reward of the move entering it}; walls stop a move; a cliff cell gives cliffReward and sends the agent to start; slip: probability of each perpendicular way
 function makeGrid(o){
   const g={name:o.name||'',w:o.w,h:o.h,n:o.w*o.h,slip:o.slip||0,step:o.stepReward===undefined?-1:o.stepReward,cliffR:o.cliffReward===undefined?-100:o.cliffReward};
@@ -38,14 +38,14 @@ function outcomes(g,s,a){if(g.slip===0){const x=result(g,s,a);return[[1,x[0],x[1
 // sample one move: {s, r, done, d (direction taken), fell}; one uniform only when the floor slips
 function step(g,s,a,r){let d=a;if(g.slip>0){const u=r();d=u<1-2*g.slip?a:u<1-g.slip?PERP[a][0]:PERP[a][1]}
   const x=result(g,s,d);return{s:x[0],r:x[1],done:x[2],d,fell:x[3]}}
-const stage1=()=>makeGrid({name:'1. The room',w:4,h:4,start:'A1',terminals:{D4:-1}});
-const stage2=()=>makeGrid({name:'2. The slippery floor',w:4,h:4,start:'A1',terminals:{D4:-1},slip:0.1});
+const stage1=()=>makeGrid({name:'1. The room',w:4,h:4,start:'a1',terminals:{d4:-1}});
+const stage2=()=>makeGrid({name:'2. The slippery floor',w:4,h:4,start:'a1',terminals:{d4:-1},slip:0.1});
 const stage3=()=>Object.assign(stage2(),{name:'3. The hidden model'});
-function stage4(w){w=w||6;const cols=[];for(let c=0;c<w;c++)cols.push(String.fromCharCode(65+c));
-  return makeGrid({name:'4. The cliff',w,h:4,start:'A4',terminals:{[cols[w-1]+'4']:-1},cliff:cols.slice(1,-1).map(c=>c+'4')})}
+function stage4(w){w=w||6;const cols=[];for(let c=0;c<w;c++)cols.push(String.fromCharCode(97+c));
+  return makeGrid({name:'4. The cliff',w,h:4,start:'a4',terminals:{[cols[w-1]+'4']:-1},cliff:cols.slice(1,-1).map(c=>c+'4')})}
 function stage5(){const walls=[];for(let r=1;r<=15;r++)walls.push('F'+r);for(let r=6;r<=20;r++)walls.push('K'+r);for(let r=1;r<=15;r++)walls.push('P'+r);
-  return makeGrid({name:'5. The big room',w:20,h:20,start:'A1',terminals:{T20:-1},walls})}
-const stage6=()=>makeGrid({name:'6. The fog',w:5,h:2,start:'A1',terminals:{A2:-10,C2:10,E2:-10},walls:['B2','D2']});
+  return makeGrid({name:'5. The big room',w:20,h:20,start:'a1',terminals:{t20:-1},walls})}
+const stage6=()=>makeGrid({name:'6. The fog',w:5,h:2,start:'a1',terminals:{a2:-10,c2:10,e2:-10},walls:['b2','d2']});
 const xy=(g,s)=>[(s%g.w)/(g.w-1),Math.floor(s/g.w)/(g.h-1)];
 
 // ---- policies (arrays over cells: 4 probabilities, null off the live cells) and Bellman backups ----
@@ -194,7 +194,7 @@ const TOKENS=['U','D','L','R','END'],MAX_TOKENS=10;
 // walk from A1 on the room (walls stay put; reaching D4 does not stop the walk) until END; reward 1 if it ends on D4
 function walkRoute(tokens,g){g=g||stage1();let s=g.start;const cells=[cname(g,s)];
   for(const tk of tokens){if(tk==='END')break;s=move(g,s,'UDLR'.indexOf(tk));cells.push(cname(g,s))}
-  return{cells,reward:cname(g,s)==='D4'?1:0}}
+  return{cells,reward:cname(g,s)==='d4'?1:0}}
 // a toy tabular policy over prefixes: table['R R D'] = 5 probabilities over U D L R END; other prefixes use the default
 const routePolicy=(def,table)=>({default:def,table:table||{}});
 const routeProbs=(pol,prefix)=>pol.table[prefix.join(' ')]||pol.default;
@@ -205,7 +205,7 @@ function sampleRoute(pol,r){const toks=[];let lp=0;
 function groupAdv(rw){const G=rw.length;let m=0;for(const x of rw)m=m+x;m=m/G;let v=0;for(const x of rw)v=v+(x-m)*(x-m);const sd=sqrt(v/G);
   return{mean:m,std:sd,adv:rw.map(x=>sd>0?(x-m)/sd:0)}}
 // P(reward 1) under a prefix-independent policy, by dynamic programming over (cell, tokens used)
-function routeSuccess(pol){const g=stage1(),p=pol.default,D4=cidx(g,'D4');let dist={[g.start]:1},win=0;
+function routeSuccess(pol){const g=stage1(),p=pol.default,D4=cidx(g,'d4');let dist={[g.start]:1},win=0;
   for(let k=0;k<MAX_TOKENS;k++){const nd={};for(const s of Object.keys(dist).map(Number).sort((a,b)=>a-b)){const pr=dist[s];
       if(s===D4)win=win+pr*p[4];for(let a=0;a<4;a++){const n=move(g,s,a);nd[n]=(nd[n]===undefined?0:nd[n])+pr*p[a]}}dist=nd}
   for(const s of Object.keys(dist).map(Number).sort((a,b)=>a-b))if(s===D4)win=win+dist[s];

@@ -34,7 +34,7 @@ J.stage1 = {
 const g2 = W.stage2();
 const pi2 = W.policyIteration(g2, 1), vi2 = W.valueIteration(g2, 1, 1e-6), pi1 = W.policyIteration(g1, 1), vi1 = W.valueIteration(g1, 1, 1e-6);
 const vr2 = W.evalExact(g2, W.uniform(g2), 1);
-const c3 = cidx(g2, 'C3'), bk = {};
+const c3 = cidx(g2, 'c3'), bk = {};
 for (let a = 0; a < 4; a++) bk[ACT[a]] = { outcomes: W.outcomes(g2, c3, a).map(o => [o[0], cname(g2, o[1]), o[2], pi2.V[o[1]]]), Q: W.qBackup(g2, pi2.V, c3, a, 1) };
 const firstOpt = (g, hist, fin) => hist.findIndex(V => W.samePolicy(g, W.greedy(g, V, 1).pi, fin));
 const firstV = (g, res) => res.history.findIndex(h => g.live.every(s => Math.abs(h.V[s] - res.V[s]) < 1e-9));
@@ -75,7 +75,7 @@ for (const m of ['sarsa', 'q', 'expected_sarsa']) {
     for (let e = 0; e < E4; e++) curve[e] = curve[e] + o.sums[e];
     const p = W.greedyPath(g4, o.Q).join(' '); paths[p] = (paths[p] || 0) + 1;
     for (let e = E4 - 100; e < E4; e++) falls += o.falls[e];
-    const gp = W.greedyPath(g4, o.Q), row = gp[gp.length - 1] !== 'F4' ? 'loops' : 'row ' + gp.find(c => c[0] === 'D')[1]; rows[row] = (rows[row] || 0) + 1;
+    const gp = W.greedyPath(g4, o.Q), row = gp[gp.length - 1] !== 'f4' ? 'loops' : 'row ' + gp.find(c => c[0] === 'd')[1]; rows[row] = (rows[row] || 0) + 1;
   }
   for (let e = 0; e < E4; e++) curve[e] = curve[e] / R4;
   for (let e = 0; e < E4; e++) allm = allm + curve[e];
@@ -102,7 +102,7 @@ for (const [nm, st, kw] of [['greedy', 'greedy', {}], ['epsilon_0.1', 'eps', { e
 const g5 = W.stage5(), v5 = W.valueIteration(g5, 1);
 J.stage5 = { cells: g5.live.length + 1, V_opt_A1: v5.V[g5.start], xy_A1: W.xy(g5, 0), xy_T20: W.xy(g5, 399) };
 // ---- stage 6 ----
-const g6 = W.stage6(), A = g6.start, E = cidx(g6, 'E1'), O = [...new Set(g6.live.map(s => W.obs(g6, s)))].sort();
+const g6 = W.stage6(), A = g6.start, E = cidx(g6, 'e1'), O = [...new Set(g6.live.map(s => W.obs(g6, s)))].sort();
 let best = null;
 for (let c = 0; c < 256; c++) {
   const combo = [Math.floor(c / 64) % 4, Math.floor(c / 16) % 4, Math.floor(c / 4) % 4, c % 4], tab = {}, key = {};
@@ -135,7 +135,7 @@ J.engine_checks = {
   in_place_random_V_sweep_3: namesV(g1, peIp.history[3]),
   'bandit_eps_constant_alpha_0.1_run0_Q': W.banditRun(W.DOORS, 1000, 'eps', W.rng(hs(1, 1, 0)), W.rng(hs(1, 2, 0)), { alpha: 0.1 }).Q,
   route_table_policy_samples: [0, 1, 2].map(() => W.sampleRoute(rt, rr).tokens.join(' ')),
-  q_keep_seed7: { steps_per_episode: tq.episodes.map(e => e.steps.length), lens: tq.lens, first_transition: tq.episodes[0].steps[0], Q_A3_after_3: tq.episodes[2].Q[cidx(g4, 'A3')] },
+  q_keep_seed7: { steps_per_episode: tq.episodes.map(e => e.steps.length), lens: tq.lens, first_transition: tq.episodes[0].steps[0], Q_A3_after_3: tq.episodes[2].Q[cidx(g4, 'a3')] },
 };
 
 // ---- compare ----

@@ -81,11 +81,11 @@ PERP = [[2, 3], [2, 3], [0, 1], [0, 1]]     # U, D slip to L, R; L, R slip to U,
 
 
 def cname(g, i):
-    return chr(65 + i % g['w']) + str(i // g['w'] + 1)
+    return chr(97 +  i % g['w']) + str(i // g['w'] + 1)
 
 
 def cidx(g, name):
-    return (int(name[1:]) - 1) * g['w'] + (ord(name[0]) - 65)
+    return (int(name[1:]) - 1) * g['w'] + (ord(name[0]) - 97)
 
 
 def make_grid(w, h, start, terminals, walls=(), cliff=(), cliff_reward=-100, step_reward=-1, slip=0.0, name=''):
@@ -147,28 +147,28 @@ def step(g, s, a, r):
 
 # the stages
 def stage1():
-    return make_grid(4, 4, 'A1', {'D4': -1}, name='1. The room')
+    return make_grid(4, 4, 'a1', {'d4': -1}, name='1. The room')
 
 
 def stage2():
-    return make_grid(4, 4, 'A1', {'D4': -1}, slip=0.1, name='2. The slippery floor')
+    return make_grid(4, 4, 'a1', {'d4': -1}, slip=0.1, name='2. The slippery floor')
 
 
 stage3 = stage2   # the same world; only what the agent is told changes
 
 
 def stage4(w=6):
-    cols = [chr(65 + c) for c in range(w)]
-    return make_grid(w, 4, 'A4', {cols[-1] + '4': -1}, cliff=[c + '4' for c in cols[1:-1]], name='4. The cliff')
+    cols = [chr(97 +  c) for c in range(w)]
+    return make_grid(w, 4, 'a4', {cols[-1] + '4': -1}, cliff=[c + '4' for c in cols[1:-1]], name='4. The cliff')
 
 
 def stage5():
     walls = ['F%d' % r for r in range(1, 16)] + ['K%d' % r for r in range(6, 21)] + ['P%d' % r for r in range(1, 16)]
-    return make_grid(20, 20, 'A1', {'T20': -1}, walls=walls, name='5. The big room')
+    return make_grid(20, 20, 'a1', {'t20': -1}, walls=walls, name='5. The big room')
 
 
 def stage6():
-    return make_grid(5, 2, 'A1', {'A2': -10, 'C2': 10, 'E2': -10}, walls=['B2', 'D2'], name='6. The fog')
+    return make_grid(5, 2, 'a1', {'a2': -10, 'c2': 10, 'e2': -10}, walls=['b2', 'd2'], name='6. The fog')
 
 
 def xy(g, s):
@@ -581,7 +581,7 @@ def walk_route(tokens, g=None):
     for tk in tokens:
         if tk == 'END': break
         s = move(g, s, 'UDLR'.index(tk)); cells.append(cname(g, s))
-    return {'cells': cells, 'reward': 1 if cname(g, s) == 'D4' else 0}
+    return {'cells': cells, 'reward': 1 if cname(g, s) == 'd4' else 0}
 
 
 def route_policy(default, table=None):
@@ -620,12 +620,12 @@ def route_success(pol):
         nd = {}
         for s in sorted(dist):
             pr = dist[s]
-            if cname(g, s) == 'D4': win = win + pr * p[4]
+            if cname(g, s) == 'd4': win = win + pr * p[4]
             for a in range(4):
                 n = move(g, s, a); nd[n] = nd.get(n, 0.0) + pr * p[a]
         dist = nd
     for s in sorted(dist):
-        if cname(g, s) == 'D4': win = win + dist[s]
+        if cname(g, s) == 'd4': win = win + dist[s]
     return win
 
 
@@ -672,7 +672,7 @@ def canonical():
     pi1 = policy_iteration(g1, 1.0)
     vi1 = value_iteration(g1, 1.0, theta=1e-6)
     vr2 = eval_exact(g2, uniform(g2), 1.0)
-    c3 = cidx(g2, 'C3'); bk = {}
+    c3 = cidx(g2, 'c3'); bk = {}
     for a in range(4):
         bk[ACT[a]] = {'outcomes': [[p, cname(g2, n), rw, pi2['V'][n]] for p, n, rw, dn, _ in outcomes(g2, c3, a)],
                       'Q': q_backup(g2, pi2['V'], c3, a, 1.0)}
@@ -742,7 +742,7 @@ def canonical():
             p = ' '.join(greedy_path(g4, o['Q'])); paths[p] = paths.get(p, 0) + 1
             for e in range(EP4 - 100, EP4): falls += o['falls'][e]
             gp = greedy_path(g4, o['Q'])
-            row = 'loops' if gp[-1] != 'F4' else 'row ' + next(c[1] for c in gp if c[0] == 'D')
+            row = 'loops' if gp[-1] != 'f4' else 'row ' + next(c[1] for c in gp if c[0] == 'd')
             rows[row] = rows.get(row, 0) + 1
         for e in range(EP4): curve[e] = curve[e] / RUNS4
         for e in range(EP4): allm = allm + curve[e]
@@ -795,7 +795,7 @@ def canonical():
     out['stage5'] = {'rule': '20 x 20, start A1, goal T20, walls F1-F15, K6-K20, P1-P15; -1 per move', 'cells': len(g5['live']) + 1,
                      'V_opt_A1': v5['V'][g5['start']], 'xy_A1': list(xy(g5, 0)), 'xy_T20': list(xy(g5, 399))}
     # ---- stage 6 ----
-    g6 = stage6(); A = g6['start']; E = cidx(g6, 'E1'); O = sorted(set(obs(g6, s) for s in g6['live']))
+    g6 = stage6(); A = g6['start']; E = cidx(g6, 'e1'); O = sorted(set(obs(g6, s) for s in g6['live']))
     best_det = None; det_list = []
     import itertools
     for combo in itertools.product(range(4), repeat=len(O)):
@@ -849,7 +849,7 @@ def canonical():
         'bandit_eps_constant_alpha_0.1_run0_Q': bandit_run(DOORS, 1000, 'eps', Rng(hs(1, 1, 0)), Rng(hs(1, 2, 0)), alpha=0.1)['Q'],
         'route_table_policy_samples': [' '.join(sample_route(rt, rr)[0]) for _ in range(3)],
         'q_keep_seed7': {'steps_per_episode': [len(e['steps']) for e in tq['episodes']], 'lens': tq['lens'],
-                         'first_transition': tq['episodes'][0]['steps'][0], 'Q_A3_after_3': tq['episodes'][2]['Q'][cidx(g4, 'A3')]},
+                         'first_transition': tq['episodes'][0]['steps'][0], 'Q_A3_after_3': tq['episodes'][2]['Q'][cidx(g4, 'a3')]},
     }
     return out
 

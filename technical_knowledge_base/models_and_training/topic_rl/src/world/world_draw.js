@@ -35,7 +35,7 @@ function grid(g,o){o=o||{};style();const Lo=layout(g,o),c=Lo.c,R=W(),ix=x=>typeo
   const fsV=c>=64?14:c>=44?12:11,fsS=11,hasQ=!!o.Q,names=o.names===undefined?(c>=40&&!hasQ):o.names;
   // shading range
   let lo=Infinity,hi=-Infinity;if(o.V){for(const s of g.live){if(o.V[s]<lo)lo=o.V[s];if(o.V[s]>hi)hi=o.V[s]}if(o.range){lo=o.range[0];hi=o.range[1]}}
-  if(Lo.co){for(let x=0;x<g.w;x++)if(c>=22||x%5===0||x===g.w-1)b+=T(Lo.L+x*c+c/2,13,String.fromCharCode(65+x),{a:'middle',fill:'var(--mute)',fs:fsS});
+  if(Lo.co){for(let x=0;x<g.w;x++)if(c>=22||x%5===0||x===g.w-1)b+=T(Lo.L+x*c+c/2,13,String.fromCharCode(97+x),{a:'middle',fill:'var(--mute)',fs:fsS});
     for(let y=0;y<g.h;y++)if(c>=22||y%5===0||y===g.h-1)b+=T(Lo.L-5,Lo.T+y*c+c/2+4,String(y+1),{a:'end',fill:'var(--mute)',fs:fsS})}
   for(let s=0;s<g.n;s++){const[x,y]=cxy(g,Lo,s);const wall=g.walls.has(s),cl=g.cliff.has(s),tm=(s in g.term),pit=tm&&g.term[s]<-1,goal=tm&&!pit;
     let f='var(--card)',fo='';
