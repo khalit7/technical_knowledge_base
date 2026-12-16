@@ -1,0 +1,111 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<style>
+#t-adv h2{font-size:21px}#t-adv .lead{color:var(--mute);font-size:14px;margin:0 0 8px}
+#t-adv table.dl-t{font-size:13.5px}#t-adv table.dl-t td,#t-adv table.dl-t th{padding:5px 8px}
+#t-adv pre.code{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px 12px;overflow-x:auto;font-size:12.5px;line-height:1.5;margin:10px 0}
+#t-adv .srcs{font-size:12.5px;color:var(--mute);margin:10px 0 0}
+</style>
+<p>Everything here is true and useful but not needed to follow the lesson. Each section names the Reading section it extends. Numbers from <code>src/trace_step.py</code> (<code>out/trace.json</code>, <code>out/runs.json</code>) unless a source is named.</p>
+
+<section id="ad-flops">
+<h2>A1. The FLOP count of a step, in full</h2>
+<p class="lead">Extends section 4 (Backpropagation).</p>
+<p>PyTorch's FLOP counter (<code>torch.utils.flop_counter.FlopCounterMode</code>) on wren's first step, 16,384 tokens:</p>
+<div class="tw"><table class="dl-t">
+<tr><th>What</th><th>FLOPs</th><th>Per token</th></tr>
+<tr><td>Forward</td><td>215,285,235,712</td><td>13,139,968</td></tr>
+<tr><td>Backward</td><td>443,455,373,312</td><td>27,066,368 (2.06 × forward)</td></tr>
+<tr><td>6<i>N</i><i>D</i>, <i>N</i> = 5,852,416</td><td>575,315,902,464</td><td>35,114,496</td></tr>
+<tr><td>Measured total ÷ 6<i>N</i><i>D</i></td><td colspan="2">1.145</td></tr></table></div>
+<p><b>Which weights count.</b> The forward count per token is exactly 2 × 5,783,552 + 1,572,864. The 5,783,552 are the weights that sit in matrices a token's numbers are multiplied by: every linear layer plus the token embedding table used as the output layer, counted once. The position table (65,536) and the LayerNorm gains (3,328) are added or multiplied element by element, not used in matrix products: 5,852,416 − 65,536 − 3,328 = 5,783,552. The input lookup of the embedding table is an indexing operation, also free. The 1,572,864 are attention's own products: comparing each position with all 256 (256 × 256 multiply-adds per layer and head-concatenated width) and the weighted sum of values (the same again), 2 × 2 × 6 × 256 × 256 per token. The counter charges the full 256 × 256 square; a causal kernel can skip the upper half.</p>
+<p><b>When the attention term matters.</b> Per token per layer it is 4<i>T</i><i>d</i> in the forward pass (<i>d</i> the width), against roughly 24<i>d</i>² for the layer's matrices, so its share is about <i>T</i> / (6<i>d</i>): 17% on wren (<i>T</i> = <i>d</i> = 256), 8% on robin (<i>T</i> = 256, <i>d</i> = 512), and for Llama 3 405B (126 layers, width 16,384, windows of 8,192 for most of pretraining) our own calculation from its published shape, not a reported figure, gives about 8% of 6<i>N</i> for the full square, about 4% for the causal half. 6<i>N</i><i>D</i> is a rule for wide models and moderate windows; very long windows need the attention term.</p>
+<p><b>Why backward is a little over 2x.</b> The 2<i>N</i> + 4<i>N</i> argument counts the matrix products. Attention's backward recomputes or reuses its scores and also takes two products per forward product, and element-wise work (LayerNorm, GELU, softmax) adds a little; 2.06 is what the counter saw. Times on the GPU: forward 3.0 ms, backward 5.7 ms, clipping and AdamW 0.15 ms (rough, shared machine): the optimiser step is cheap next to the passes.</p>
+<p><b>This page's convention and Kaplan's.</b> This page counts <i>N</i> with the embedding table and charges attention 4<i>T</i><i>d</i> per layer per token (the two products, as the FLOP counter measures them). Kaplan et al. count only non-embedding parameters (their <i>C</i> ≈ 6<i>N</i><i>B</i><i>S</i> is "non-embedding training compute") and write the attention term as 2 <i>n</i><sub>layer</sub> <i>n</i><sub>ctx</sub> <i>d</i><sub>attn</sub>, half of ours. The difference is small but real: robin-base's pretraining is 8.0 × 10<sup>16</sup> FLOPs with this page's <i>N</i> (27,435,520) and 7.3 × 10<sup>16</sup> with Kaplan's (25,174,528, without the token and position tables).</p>
+<p class="srcs">The 6<i>N</i> rule and its attention term in Kaplan's convention: {{Kaplan et al. 2020, section 2.1 and table 1|https://arxiv.org/abs/2001.08361}}. Llama 3 405B's shape: {{Llama Team 2024, table 3|https://arxiv.org/abs/2407.21783}}. Costing runs with it (MFU, GPU-hours): {{Performance math|n:3c65c17b0d0d81faad1ef390b0e54d08}}.</p>
+</section>
+
+<section id="ad-adam">
+<h2>A2. Adam in full</h2>
+<p class="lead">Extends section 6 (AdamW).</p>
+<p><b>Why bias correction divides by 1 − <i>β</i><sup><i>k</i></sup>.</b> With <i>m</i> started at 0, after <i>k</i> steps <i>m</i> = (1 − <i>β</i><sub>1</sub>) Σ<sub><i>j</i>≤<i>k</i></sub> <i>β</i><sub>1</sub><sup><i>k</i>−<i>j</i></sup> <i>g</i><sub><i>j</i></sub>. If the gradients had a steady mean, the weights (1 − <i>β</i><sub>1</sub>) <i>β</i><sub>1</sub><sup><i>k</i>−<i>j</i></sup> sum to 1 − <i>β</i><sub>1</sub><sup><i>k</i></sup>, not 1, so <i>m</i> would be that fraction of the mean; dividing by it removes the shortfall. The shortfall <i>β</i><sup><i>k</i></sup> fades slowly: at step 10 it is still 35% for <i>m</i> (0.9<sup>10</sup>), at step 20 still 36% for <i>v</i> (0.95<sup>20</sup>), and it first falls below 10% at step 22 for <i>m</i> (0.9<sup>22</sup> = 0.098) and step 45 for <i>v</i> (0.95<sup>45</sup> = 0.099). A consequence shown in the lesson: at step 1, <i>m̂</i> = <i>g</i> and <i>v̂</i> = <i>g</i>², so the first move is <i>η</i> × sign(<i>g</i>) for every weight whose |<i>g</i>| is well above <i>ε</i>. On wren 94.1% of weights moved by <i>η</i> to within 1%; 6.0% of all gradients were below 10<sup>−6</sup> in size, and they make up 99.9% of the weights that moved less.</p>
+<p><b>Where <i>ε</i> sits.</b> PyTorch adds <i>ε</i> after the square root, √<i>v̂</i> + <i>ε</i>. Some implementations put it inside; with <i>ε</i> = 10<sup>−8</sup> the difference only matters for gradients near 10<sup>−8</sup>. Llama 2 used <i>ε</i> = 10<sup>−5</sup>; a larger <i>ε</i> damps the moves of weights with tiny gradients.</p>
+<p><b>The hand step reproduces PyTorch.</b> Section 6's three formulas, written out:</p>
+<pre class="code">for w in weights:                                   # one tensor at a time; every line is element-wise
+    m[w] = 0.9  * m[w] + 0.1  * w.grad              # running average of the gradient
+    v[w] = 0.95 * v[w] + 0.05 * w.grad ** 2         # running average of its square
+    m_hat = m[w] / (1 - 0.9 ** k); v_hat = v[w] / (1 - 0.95 ** k)
+    decay = 0.1 if w.dim() >= 2 else 0.0            # matrices decay; LayerNorm gains do not
+    w -= lr * decay * w + lr * m_hat / (v_hat.sqrt() + 1e-8)</pre>
+<p>These six lines, applied to every wren weight with the step-1 gradients, differ from <code>torch.optim.AdamW(..., fused=True)</code> by at most 7.5 × 10<sup>−9</sup>, single-precision rounding.</p>
+<p><b>Which weights decay.</b> The world's <code>param_groups</code> puts weight decay 0.1 on every tensor with two or more dimensions (the token and position tables and all linear layers) and none on the LayerNorm gains (one dimension). The gains set the scale of each layer's input; decaying them towards 0 would fight that job. Whether embeddings should decay is a choice that differs between codebases (nanoGPT decays them, as the world does; some recipes do not).</p>
+<p><b>Adam's memory.</b> <i>m</i> and <i>v</i> are kept in 32 bits: 8 bytes per weight, 46.8 MB for wren, 219 MB for robin, and for a 405-billion-parameter model 3.24 TB before any weights or gradients (calculations: 8 × <i>N</i> bytes). Lesson 3 adds up a step's whole memory.</p>
+<p><b>Decoupled against coupled decay.</b> With L2 in the loss, <i>λ</i><i>θ</i> is added to every gradient before Adam's averages, so the decay passes through <i>m̂</i> and is then divided by √<i>v̂</i>, the weight's own gradient scale. AdamW's decay <i>η</i><i>λ</i><i>θ</i> is applied outside the averages and is not. Loshchilov and Hutter showed the decoupled form generalises better and makes the best <i>λ</i> less dependent on <i>η</i>. Note that the decay per step is <i>η</i><i>λ</i>, so it follows the learning-rate schedule: during warmup it is tiny too.</p>
+<p class="srcs">{{Kingma and Ba, ICLR 2015 (arXiv 2014), section 3 (bias correction)|https://arxiv.org/abs/1412.6980}}; {{Loshchilov and Hutter 2019|https://arxiv.org/abs/1711.05101}}; {{Touvron et al. 2023, section 2.2|https://arxiv.org/abs/2307.09288}}; {{nanoGPT's configure_optimizers|https://github.com/karpathy/nanoGPT/blob/master/model.py}}. Optimisers beyond Adam (Lion, Muon, Shampoo) and schedules: {{Optimisers and learning-rate schedulers|n:3c65c17b0d0d817080bbc90954681d09}}.</p>
+</section>
+
+<section id="ad-clip">
+<h2>A3. Clipping: variants, and the norm as a signal</h2>
+<p class="lead">Extends section 5 (Gradient clipping).</p>
+<p><b>wren's first step, exactly.</b> After clipping the norm is 1.0 to within 10<sup>−6</sup> (PyTorch divides by the norm plus 10<sup>−6</sup>), and the cosine between the gradient before and after is 1.0000000: the direction is unchanged. In the 1,000-step run the clipped steps were 1 to 44, 48, 49, 168 and 388.</p>
+<p><b>Variants.</b> Clipping by value caps each gradient number separately (changes the direction); per-tensor norm clipping caps each weight tensor's norm separately (changes the balance between layers); adaptive gradient clipping (AGC) caps each unit's gradient relative to the size of its weights, which let normaliser-free ResNets train without batch normalisation. Language-model pretraining almost always uses one global norm.</p>
+<p><b>With Adam, clipping does less than it seems.</b> Adam divides by √<i>v̂</i>, so scaling one step's gradient down does not scale that step's move down in proportion; what clipping prevents is one huge gradient entering <i>m</i> and <i>v</i> at full size and distorting the next tens of steps. A rare clipped step on robin or wren is normal; clipping on most steps for a long stretch is a symptom (lesson 2).</p>
+<p><b>The norm over a long run.</b> robin-base's log (every 100th step) never showed a norm above 1.0 after its start: 0.86 at step 100, 0.48 at step 1,000, 0.29 at step 5,000, then rising slowly to 0.41 at its last step, 29,651; lesson 2 reads what such a late rise means.</p>
+<p><b>Across GPUs.</b> When the weights or gradients are split over GPUs (lesson 5), each GPU sums the squares of its own share, the sums are added across all GPUs, and only then can each GPU scale its share. Getting this wrong (clipping each shard by its own norm) changes the direction silently.</p>
+<p class="srcs">robin-base: the world's <code>runs/robin-base.json</code>. AGC: {{Brock et al. 2021|https://arxiv.org/abs/2102.06171}}. Clipping's origin: {{Pascanu, Mikolov and Bengio 2013|https://arxiv.org/abs/1211.5063}}. Loss spikes and the stability guards (z-loss, QK-norm): {{Normalisation, residuals and stability|n:3fd5c17b0d0d8163b50dc5e9d9240e89}}.</p>
+</section>
+
+<section id="ad-pack">
+<h2>A4. Packing and document masks, in full</h2>
+<p class="lead">Extends section 2 (Packing).</p>
+<div class="tw"><table class="dl-t">
+<tr><th>The training text</th><th>Value</th></tr>
+<tr><td>Stories (each with its separator)</td><td>2,119,489</td></tr>
+<tr><td>Length: mean, median</td><td>229.2, 197 tokens</td></tr>
+<tr><td>10th and 90th percentiles</td><td>146, 364 tokens</td></tr>
+<tr><td>Shortest, longest</td><td>7, 1,871 tokens</td></tr>
+<tr><td>Longer than 256</td><td>21.1%</td></tr>
+<tr><td>One story per row of 256: filler, tokens cut</td><td>21.9% of the batch, 12.7% of tokens</td></tr>
+<tr><td>Windows of 257 in the stream</td><td>1,897,709</td></tr>
+<tr><td>wren's first batch: windows with a story start, starts, targets that see an earlier story</td><td>59 of 64, 72, 53.7%</td></tr></table></div>
+<p><b>How the mask was built here.</b> A story starts at its <span style="font-family:ui-monospace,monospace">&lt;|endoftext|&gt;</span>; the story number of each position is the running count of separators; position <i>i</i> may attend to <i>j</i> when <i>j</i> ≤ <i>i</i> and both have the same story number. Positions were not reset at story starts (the learned position vectors still count from the window's start); some implementations reset them. Efficient kernels take the story boundaries directly (variable-length FlashAttention, PyTorch's FlexAttention) instead of a dense mask.</p>
+<p><b>Better than cutting at random.</b> Packing by concatenation cuts many documents at window edges (window 0 of the lesson starts mid-story). Best-fit packing first splits only documents longer than the window, then fills windows with whole pieces by a bin-packing heuristic, with almost no filler; its authors report better reading comprehension and fewer hallucinations than plain concatenation.</p>
+<p class="srcs">Runs and statistics: <code>src/trace_step.py</code>. {{Ding et al. 2024, Fewer truncations improve language modeling|https://arxiv.org/abs/2404.10830}}. The loader's side (token files, shuffling, sharding): {{Storage and loading at scale|n:3f95c17b0d0d81398782efcb29d950d4}}.</p>
+</section>
+
+<section id="ad-acc">
+<h2>A5. Gradient accumulation, in full</h2>
+<p class="lead">Extends section 8 (Gradient accumulation).</p>
+<p><b>The numbers on wren's first batch.</b> 32-bit: full-batch and accumulated norms both 4.86207, largest difference of any gradient number 2.2 × 10<sup>−8</sup>, relative difference of the whole gradient 2.2 × 10<sup>−7</sup>; the four micro-batch losses (each ÷ 4) add up to the full loss, 8.36476. bfloat16 autocast: norms 4.86039 and 4.86030, relative difference 0.21%, largest difference 0.00036. Without the ÷ 4: norm 19.448, a ratio of 4.000.</p>
+<p><b>What forgetting the division does.</b> Adam divides by √<i>v̂</i>, so a gradient 4 times too large gives almost the same moves; but the logged norm is 4 times too large, and clipping at 1.0 now acts on a different set of steps, which does change the run. With plain gradient descent the learning rate would be effectively 4 times larger.</p>
+<p><b>The variable-length bug, worked (illustrative numbers).</b> Two micro-batches: the first has 300 graded tokens with mean loss 2.0 (sum 600), the second 3,000 graded tokens with mean loss 1.0 (sum 3,000). The loss of the whole batch is (600 + 3,000) / 3,300 = 1.091. Averaging the two micro-batch means gives (2.0 + 1.0) / 2 = 1.5: each of the first micro-batch's tokens counts ten times as much as one of the second's. The fix: sum each micro-batch's losses over its graded tokens and divide by the total number of graded tokens across all micro-batches (3,300), known before the backward passes. With packed pretraining windows every micro-batch has the same count, so the bug cannot appear; with masked fine-tuning (lesson 8) it does.</p>
+<p><b>Across GPUs.</b> Data parallelism averages the gradients of different GPUs' micro-batches, which is the same arithmetic as accumulation; lesson 5 checks on two GPUs that the losses agree.</p>
+<p class="srcs">{{Hugging Face, "Fixing gradient accumulation" (2024)|https://huggingface.co/blog/gradient_accumulation}}; {{Unsloth, "Bugs in LLM training: gradient accumulation fix" (2024)|https://unsloth.ai/blog/gradient}}.</p>
+</section>
+
+<section id="ad-warm">
+<h2>A6. Warmup runs, in full</h2>
+<p class="lead">Extends section 7 (Learning-rate warmup).</p>
+<p>wren, 1,000 steps of 16,384 tokens, cosine schedule to 10% of the peak, seed 0 unless stated; held-out loss on the full validation text.</p>
+<div class="tw"><table class="dl-t">
+<tr><th>Peak learning rate</th><th>Warmup 300 steps</th><th>No warmup</th><th>Steps clipped of 1,000: warmup, none</th></tr>
+<tr><td>0.003 (the world's)</td><td>2.191 (seeds 1, 2: 2.192, 2.196)</td><td>3.364 (seeds 1, 2: 3.047, 3.318)</td><td>48, 15</td></tr>
+<tr><td>0.01</td><td>2.165</td><td>4.010</td><td>28, 547</td></tr>
+<tr><td>0.03</td><td>3.505</td><td>4.325</td><td>334, 440</td></tr></table></div>
+<p>With warmup, a peak of 0.01 was slightly better than 0.003 over these 1,000 steps and 0.03 much worse; without warmup every peak was worse, and at 0.01 the loss jumped to 12.4 at step 5 and the gradient norm stayed above the threshold on most later steps. Whether the best peak at 1,000 steps is also best for a full run is lesson 2's question.</p>
+<p><b>Why warmup works, in the literature.</b> Adam's second average is estimated from few gradients early on, which makes its moves high-variance (RAdam corrects for this and needs less warmup); large-batch SGD needed warmup to survive its first steps (Goyal et al.); and Kosson et al. argue that warmup mainly limits the size of the early updates, which are otherwise large relative to the weights (the effect section 6 shows at step 1), and reduce the need for it by normalising the update directly. These are complementary readings, not rivals.</p>
+<p class="srcs">Runs: <code>out/runs.json</code>. {{Liu et al. 2019 (RAdam)|https://arxiv.org/abs/1908.03265}}; {{Goyal et al. 2017|https://arxiv.org/abs/1706.02677}}; {{Kosson et al. 2024, Analyzing and reducing the need for learning rate warmup|https://arxiv.org/abs/2410.23922}}.</p>
+</section>
+
+<section id="ad-tied">
+<h2>A7. The tied embedding's two gradients</h2>
+<p class="lead">Extends sections 3 and 4.</p>
+<p>The token embedding table is used twice: as a lookup at the input and as the output layer. Untying a copy for measurement only: at wren's first step the input use gave a gradient of norm 0.471, touching only the 1,862 rows of tokens that occur in the batch; the output use gave 0.747, touching all 4,160 rows, because the softmax pushes down every token at every position. Their sum is the tied gradient exactly (norm 0.880). This is why rows of tokens that never occur in pretraining, such as the three reserved chat tokens, are still changed by pretraining: only ever pushed down by the output side. Lesson 8 shows them being learned.</p>
+</section>
+
+<section id="ad-det">
+<h2>A8. Determinism and resuming</h2>
+<p class="lead">Extends the whole step.</p>
+<p>On this machine and torch version the world's step is bit-identical at a fixed seed: two 488-step wren runs gave identical losses, gradient norms and held-out loss, and this lesson's trace rerun gave the same loss, norms, moves and FLOP counts (only GPU timings and the measured memory, 456.2 against 456.5 MiB, changed). The data order is a fixed shuffle of the windows, so the position in the data is simply the step number: to resume a run, save the weights, Adam's <i>m</i> and <i>v</i>, the step number and the random states, which the world's full training state holds. Identity across torch versions, GPUs or GPU counts is not promised.</p>
+<p class="srcs">The world's determinism checks: <code>src/world/README.md</code> (Determinism) and <code>runs/determinism.json</code>.</p>
+</section>
+</div>

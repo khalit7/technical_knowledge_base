@@ -1,0 +1,75 @@
+
+<div class="s3sp"><div class="s3R"><div class="card s3stick" id="ts-all-card">
+<div class="rd-ph">One step of wren, line by line</div>
+<div class="ts-code" id="ts-code"><span>lr = lr_at(step, total, 3e-3, 300, "cosine")     # warmup: 0.00001 at the first step</span><span>for g in opt.param_groups: g["lr"] = lr</span><span>xy = next 64 packed windows                     # (64, 257) token ids</span><span>x, y = xy[:, :-1], xy[:, 1:]                    # inputs, targets: (64, 256) each</span><span>with torch.autocast("cuda", dtype=torch.bfloat16):</span><span>    loss = model(x, y)[1]                       # returns (logits, loss)</span><span>                                                # loss 8.365, computed in 32 bits</span><span>loss.backward()                                 # 5,852,416 gradients; norm 4.86</span><span>norm = clip_grad_norm_(model.parameters(), 1.0) # scaled by 0.2057 to norm 1.0</span><span>opt.step()                                      # AdamW: about 0.00001 per weight</span><span>opt.zero_grad(set_to_none=True)                 # clear .grad for the next step</span></div>
+<div class="an-ctl" id="ts-all-ctl"></div>
+<p class="an-cap" id="ts-all-cap"></p>
+</div></div><div class="s3L">
+<section id="ts-all">
+<h2>The whole step, start to finish</h2>
+<p>Here is the world's pretraining step (<code>src/world/pretrain.py</code>, shortened only in how the windows are fetched), with the numbers of wren's first step beside each line. Given the targets, the model computes section 3's loss itself, in 32 bits. <code>torch.autocast</code> runs the matrix multiplications in bfloat16 (section 8) while the weights stay in 32 bits; every number in this lesson was measured this way except section 8's 32-bit check (in 32 bits throughout, the first loss would read 8.36476, not 8.36465). Lesson 3 teaches the trade. The steps play by themselves; click any of them.</p>
+<ol class="sx" id="sx-all">
+<li><b>Set the learning rate.</b> The figure is wren's code; every number is from its first step. Warmup: <i>η</i> = 0.003 × 1/300 = 0.00001 at step 1 (section 7).</li>
+<li><b>Fetch a packed batch.</b> 64 windows of 257 tokens, cut from the stream of stories, 72 story starts among them (section 2).</li>
+<li><b>Shift by one.</b> Inputs and targets, (64, 256) each: 16,384 graded guesses (section 1).</li>
+<li><b>Forward pass and loss.</b> Logits (64, 256, 4,160); the mean of −ln(probability of the right token) is 8.365 (section 3).</li>
+<li><b>Backward pass.</b> One gradient per weight, 5,852,416 numbers; their norm is 4.86 (section 4).</li>
+<li><b>Clip.</b> 4.86 is above 1.0, so every gradient is multiplied by 0.2057; the direction is unchanged (section 5).</li>
+<li><b>AdamW step.</b> Update the two averages, then move each weight, at step 1 by about <i>η</i>: the " dog" weight goes from −0.0506335 to −0.0506435 (section 6).</li>
+<li><b>Clear the gradients.</b> The batch's loss is now 8.310 (from 8.365), and the next batch, which wren has not seen, scores 8.311 (8.363 before the step): one step learned something general, mostly section 4's shared push (on held-out windows, 0.042 of the step's 0.051 gain is the average prediction moving towards the token frequencies; <code>src/shared_push.py</code>). Repeat 999 more times and the held-out loss is 2.19.</li>
+</ol>
+
+</section>
+</div></div>
+
+<section id="ts-sum">
+<h2>Summary for later</h2>
+<div class="sum">
+<p><b>You can now</b> trace a language model's training step line by line with the tensor shapes; say where the labels come from and how stories are packed into a batch counted in tokens; compute the cross-entropy loss of a guess and say what a loss of 8.4 or 1.4 means; say what <code>loss.backward()</code> produces and what the logged gradient norm is; explain clipping by global norm, AdamW's two averages, bias correction and decoupled weight decay, and why warmup is needed; and set up gradient accumulation that gives the same gradient as the full batch.</p>
+<p><b>The idea in one sentence.</b> A training step grades every position of a packed batch on the probability it gave the true next token, backpropagates that one number to a gradient for every weight, caps the gradient's length, and lets AdamW move each weight by up to about the learning rate (about that much when its recent gradients agree, less when they disagree), with the learning rate ramped up from almost zero at the start.</p>
+<p class="slogan">Predict the next token; nudge every weight to make the right one likelier.</p>
+<div class="fm">
+<div class="eq">Loss: <i>L</i> = − (1 / (<i>B</i>·<i>T</i>)) Σ<sub><i>b</i>, <i>t</i></sub> ln <i>p</i><sub><i>θ</i></sub>( <i>x</i><sub><i>b</i>, <i>t</i>+1</sub> | <i>x</i><sub><i>b</i>, ≤<i>t</i></sub> )</div>
+<div class="eq">Clip: <i>g</i> ← <i>g</i> · min(1, <i>c</i> / ‖<i>g</i>‖)</div>
+<div class="eq">AdamW: <i>θ</i> ← <i>θ</i> − <i>η</i> <i>λ</i> <i>θ</i> − <i>η</i> <i>m̂</i> / (√<i>v̂</i> + <i>ε</i>)</div>
+<div class="eq">Warmup: <i>η</i><sub><i>k</i></sub> = <i>η</i><sub>peak</sub> × <i>k</i> / <i>W</i>, &nbsp; <i>k</i> ≤ <i>W</i></div>
+<div class="eq">Cost: about 6<i>N</i> FLOPs per token, 6<i>N</i><i>D</i> for a run</div></div>
+<div class="tw"><table class="dl-t">
+<tr><th>Part of the step</th><th>What it does</th><th>Its setting</th><th>wren, first step</th><th>Llama 3 405B (Llama 2 where marked: the Llama 3 paper does not give it)</th></tr>
+<tr><td>Next-token prediction</td><td>the text, shifted by one, is the label</td><td>window length <i>T</i></td><td><i>T</i> = 256</td><td>8,192, then up to 128K in a later, long-context stage</td></tr>
+<tr><td>Packing</td><td>stories end to end, equal windows, no filler</td><td>document mask or not</td><td>no mask; 72 story starts in the batch</td><td>document mask</td></tr>
+<tr><td>Batch</td><td>tokens per optimiser step</td><td><i>B</i> × <i>T</i></td><td>16,384</td><td>4M, then 8M, then 16M</td></tr>
+<tr><td>Cross-entropy loss</td><td>mean −ln p(right token)</td><td>none</td><td>8.365 (robin-base: 1.375)</td><td>the same quantity</td></tr>
+<tr><td>Backpropagation</td><td>a gradient for every weight</td><td>none</td><td>norm 4.86; about 6<i>N</i> FLOPs per token</td><td>3.8 × 10<sup>25</sup> FLOPs in all</td></tr>
+<tr><td>Gradient clipping</td><td>caps the gradient's length</td><td>threshold <i>c</i></td><td>1.0; scaled by 0.2057</td><td>Llama 2: 1.0</td></tr>
+<tr><td>AdamW</td><td>moves each weight by up to about <i>η</i></td><td><i>β</i><sub>1</sub>, <i>β</i><sub>2</sub>, <i>ε</i>, <i>λ</i></td><td>0.9, 0.95, 10<sup>−8</sup>, 0.1</td><td>Llama 2: 0.9, 0.95, 10<sup>−5</sup>, 0.1</td></tr>
+<tr><td>Warmup</td><td>ramps <i>η</i> up from almost zero</td><td><i>W</i>, <i>η</i><sub>peak</sub></td><td>300 steps to 0.003</td><td>8,000 steps to 0.00008</td></tr>
+<tr><td>Gradient accumulation</td><td>several micro-batches, one step</td><td>accumulation steps</td><td>4 × 16 windows = the same gradient</td><td>spread over GPUs (lessons 5, 6)</td></tr>
+</table></div>
+<p><b>This lesson's 8 core ideas</b></p>
+<ol class="dl-core"><li><b>Next-token prediction</b>: train the model to give, at every position, a high probability to the token that actually comes next, seeing only the tokens before it; the text is its own label.</li><li><b>Packing</b>: documents joined into one stream, each opened by a separator token, and cut into windows of equal length, so a batch holds no padding; a document mask optionally stops attention across documents.</li><li><b>The cross-entropy loss</b>: the mean, over every graded position, of minus the natural log of the probability given to the true next token, in nats per token.</li><li><b>Backpropagation</b>: the chain rule applied backwards from the loss, giving every weight its gradient; about twice the forward pass's arithmetic.</li><li><b>Gradient clipping</b>: if the gradient's global norm is above a threshold, scale every gradient number by threshold / norm; the direction is kept.</li><li><b>AdamW</b>: each weight moves by the learning rate times its average gradient over the square root of its average squared gradient (both bias-corrected), and the matrices shrink by <i>η</i><i>λ</i> of themselves.</li><li><b>Learning-rate warmup</b>: start with a tiny learning rate and raise it to its peak over the first steps.</li><li><b>Gradient accumulation</b>: add the gradients of several micro-batches before one clip and one step, for the gradient of the whole batch.</li></ol>
+<p><b>New terms</b></p>
+<dl class="terms">
+<dt>Token, id</dt><dd>a piece of text from the fixed vocabulary of 4,096; its number.</dd>
+<dt>Window, context, target</dt><dd>257 consecutive tokens of the stream; what a position can see; the token it must predict.</dd>
+<dt>Causal mask, document mask</dt><dd>attention limited to earlier positions; and, in addition, to the same document.</dd>
+<dt><i>B</i>, <i>T</i>, <i>V</i></dt><dd>windows per batch (64), input tokens per window (256), vocabulary rows (4,160).</dd>
+<dt>Logits, softmax</dt><dd>one score per vocabulary row at every position; the function that turns them into probabilities.</dd>
+<dt>Nats, perplexity</dt><dd>the unit of a loss computed with the natural log; e to the loss.</dd>
+<dt><i>θ</i>, gradient, gradient norm</dt><dd>all the weights; the slope of the loss for each weight; the length of all the gradients as one vector.</dd>
+<dt>FLOPs, <i>N</i>, <i>D</i></dt><dd>floating-point operations; parameters; training tokens.</dd>
+<dt><i>η</i>, <i>m</i>, <i>v</i>, <i>β</i><sub>1</sub>, <i>β</i><sub>2</sub>, <i>ε</i>, <i>λ</i></dt><dd>learning rate; Adam's average gradient and average squared gradient and their decay rates; the guard against division by zero; weight decay.</dd>
+<dt>Bias correction</dt><dd>dividing Adam's averages by 1 − <i>β</i><sup><i>k</i></sup> at step <i>k</i>, because they start at zero.</dd>
+<dt>Micro-batch, global batch</dt><dd>one forward and backward's share of the batch; all the tokens behind one optimiser step.</dd>
+<dt>bfloat16</dt><dd>a 16-bit number format for the matrix multiplications (lesson 3).</dd>
+</dl>
+<div class="s3sp"><div class="s3L">
+<p><b>Where this lesson sits.</b> Every stage of the pipeline on the right repeats this step: pretraining with the next-token loss on stories, and the later stages with other data and, from preference tuning on, other losses.</p>
+<p><b>Still broken:</b> one step is now clear, but robin-base took 29,651 of them, with settings someone chose (wren's peak learning rate 0.003 and 300 warmup steps; robin-base's peak 0.0015; 16,384 tokens a batch). How do you tell from the logged loss and gradient norm whether a run is healthy, and which setting to change when it is not? Lesson 2, Reading a training run (being built), answers it on many wren runs.</p>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">The step that every stage repeats, first in pretraining</div>
+<div id="ts-pipe"></div>
+</div></div></div></div>
+</div>
+</section>
+</div>
