@@ -134,7 +134,16 @@ details.dp{background:var(--card);border-radius:12px}
 .pr,.dr,.detail,.bet,.fm{background:var(--card);border-radius:12px}
 @media (max-width:520px){body{font-size:15px}h1{font-size:26px}h2{margin-top:44px}.w{padding:20px 14px 40px}.card{padding:14px;border-radius:12px}.seg button{padding:5px 10px}
 code{overflow-wrap:anywhere}math[display=block]{display:block math;max-width:100%;overflow-x:auto;overflow-y:hidden}}
-</style><!--/kb-look--><script id="kb-buddy">
+</style><!--/kb-look--><style id="dp-motion">
+/* forward steps of a 2D animation ease in (RD.anim adds rd-fwd to the card); none under reduced motion */
+.rd-fwd .rd-new{animation:rdIn .5s cubic-bezier(.2,.7,.2,1) both;transform-box:fill-box;transform-origin:center}
+.rd-fwd .rd-gone{animation:rdGone .6s ease-out both}
+.rd-fade{animation:rdFade .35s ease-out both}
+@keyframes rdIn{from{opacity:0;transform:translateY(-8px) scale(.85)}}
+@keyframes rdGone{from{opacity:.25}}
+@keyframes rdFade{from{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.rd-fwd .rd-new,.rd-fwd .rd-gone,.rd-fade{animation:none}}
+</style><script id="kb-buddy">
 // ---- AI buddy loader: the small script every page carries (apply_buddy.py writes it as the marked kb-buddy block in the head part) ----
 // It loads the buddy (html_utils/kb_buddy.js, one shared file) on every page once the page has loaded. The buddy's toolbar is all it adds:
 // without a Claude key or a GitHub token, the toolbar's Claude and sync buttons say so and open the field to add it.
@@ -166,7 +175,7 @@ code{overflow-wrap:anywhere}math[display=block]{display:block math;max-width:100
 .stg-rv{position:absolute;right:8px;top:4px;font-size:12px;padding:2px 10px;border-radius:999px}
 .stg-hint{position:absolute;right:10px;bottom:4px;font:11px ui-monospace,Menlo,monospace;color:var(--mute);pointer-events:none;letter-spacing:.04em}
 .stg-bar{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;padding:6px 10px 8px;border-top:1px solid var(--line);margin:0}
-.stg .stg-bar.an-ctl{flex-wrap:nowrap}.stg .stg-bar button{padding:4px 11px;font-size:13px;white-space:nowrap}.stg .stg-bar input.stg-r{flex:1 1 40px;min-width:30px}.stg .stg-bar select{font-size:12.5px;padding:3px 6px}
+.stg .stg-bar.an-ctl{flex-wrap:nowrap!important}.stg .stg-bar button{padding:4px 11px;font-size:13px;white-space:nowrap}.stg .stg-bar input.stg-r{flex:1 1 40px!important;min-width:30px!important;width:auto}.stg .stg-bar select{font-size:12.5px;padding:3px 6px}
 /* the step list: the explanation of the animation, one item per step; the current step is marked, a click jumps to it */
 ol.sx{list-style:none;counter-reset:sx;padding:0;margin:12px 0 18px;max-width:46em}
 ol.sx>li{counter-increment:sx;position:relative;padding:8px 12px 8px 40px;margin:0 0 4px;border-radius:10px;border-left:3px solid transparent;cursor:pointer;color:var(--mute);transition:background .25s,color .25s,border-color .25s}
@@ -253,18 +262,342 @@ table.rp tr.drop td{color:var(--mute)}
 @media (max-width:520px){.terms{grid-template-columns:minmax(0,1fr)}.terms dd{margin:0 0 4px}}
 </style>
 <h1>Bandits and exploration</h1>
-<div class="sub">Child of <a href="https://app.notion.com/p/3c65c17b0d0d8195a6c6c11ad093c16e" target="_blank" rel="noopener noreferrer">Topic: rl</a>. How an agent decides between using what it knows and finding out more: bandit algorithms and their regret, contextual bandits and A/B tests in production, and exploration in full RL. Simulations run on the page's seeded engine, checked against Python; sources linked inline. Data as of October 2026. <span id="rd-time">Reading: 27 min, plus 9 in closed details.</span></div>
+<div class="sub">Lesson 1 of the reinforcement learning course that starts at <a href="https://app.notion.com/p/3c65c17b0d0d8195a6c6c11ad093c16e" target="_blank" rel="noopener noreferrer">Topic: rl</a>: one cell, three doors that pay at random, and a limited number of tries. How to estimate what each door is worth, why always taking the best-looking door fails, and how ε-greedy and UCB explore; the update rule every later lesson reuses is introduced here. The Advanced tab keeps Thompson sampling, the theory of regret, contextual bandits in production and exploration in deep RL. Numbers from the course's shared world, computed on the page; sources at the end of each section. <span id="rd-time">Reading: 34 min (the optional "Why?" asides, checks and code 4 min more; the Advanced tab 29 min, 38 with its closed blocks).</span> <span class="mute">Best resources +17h 45m.</span></div>
 <div class="tabs" role="tablist" id="tabs">
-<button role="tab" data-t="t-read" aria-selected="true">Reading</button><button role="tab" data-t="t-test" aria-selected="false">10-armed testbed</button><button role="tab" data-t="t-more" aria-selected="false">Further reading</button>
+<button role="tab" data-t="t-read" aria-selected="true">Reading</button><button role="tab" data-t="t-adv" aria-selected="false">Advanced</button><button role="tab" data-t="t-test" aria-selected="false">10-armed testbed</button><button role="tab" data-t="t-more" aria-selected="false">Further reading</button>
 </div>
 <div class="tab" id="t-read" role="tabpanel">
+<style>
+#t-read h2 .num{color:var(--mute);font-weight:500;margin-right:6px}
+#t-read .rd-ph{font-size:14px;color:var(--ink);font-weight:600;margin:2px 0 8px}
+#t-read .an-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:8px 0}
+#t-read .an-ctl input[type=range]{flex:1 1 120px;width:auto;min-width:0}
+#t-read .an-ctl select{padding:3px 6px}#t-read .an-play{min-width:6.4em}
+#t-read .an-cap{font-size:13px;color:var(--mute);margin:6px 0 0;min-height:1.5em;text-align:center}
+#t-read .dl-open{font-size:16.5px;line-height:1.55}
+#t-read .dl-q{font-weight:600;color:var(--ink)}
+#t-read .hl{color:var(--acc);font-weight:600}
+#t-read .dl-run{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:10px 0 4px}#t-read .dl-run figure{margin:0;text-align:center}#t-read .dl-run figcaption{font-size:12px;color:var(--mute);max-width:190px;margin:2px auto 0;line-height:1.3}#t-read .dl-def{background:var(--acc-bg,rgba(37,99,235,.08));border-left:3px solid var(--acc);border-radius:6px;padding:8px 12px;margin:6px 0 12px;font-size:15px}#t-read ol.dl-core{margin:4px 0 12px 1.4em;padding:0}#t-read ol.dl-core li{margin:2px 0}#t-read ol.chain{margin:.4em 0 .9em 1.3em;padding:0}#t-read ol.chain li{margin:.35em 0}#t-read .slogan{font-family:var(--serif);font-size:18px;border-left:4px solid var(--acc);padding:6px 0 6px 14px;margin:14px 0}
+#t-read details.dl-chk{border:1px dashed var(--line);border-radius:10px;margin:14px 0;background:var(--bg)}
+#t-read details.dl-chk>summary{cursor:pointer;padding:8px 12px;font-size:14px;white-space:normal;overflow-wrap:anywhere}
+#t-read .sum{min-width:0;overflow:hidden}#t-read .sum .tw{max-width:100%}
+#t-read details.dl-chk>summary b{color:var(--acc)}
+#t-read details.dl-chk>div{padding:0 12px 10px;font-size:14px}
+#t-read .llm{border:1px solid var(--line);border-left:4px solid var(--c4);background:color-mix(in srgb,var(--c4) 7%,var(--bg));border-radius:0 12px 12px 0;padding:10px 14px;margin:18px 0;font-size:14.5px}
+#t-read .llm .t{font-weight:700;color:var(--c4);font-size:13px;letter-spacing:.02em;margin-bottom:2px}
+#t-read .llm p{margin:6px 0}
+#t-read .recap{font-size:14.5px;color:var(--ink);background:var(--soft);border-radius:10px;padding:8px 12px;margin:14px 0}
+#t-read .recap b:first-child{color:var(--acc)}
+#t-read .wrong{border-left:3px solid var(--bad);padding:4px 0 4px 12px;margin:12px 0}
+#t-read .wrong .t{font-weight:600;color:var(--bad);font-size:13px}
+#t-read .srcs{font-size:12.5px;color:var(--mute);margin:10px 0 0}
+#t-read table.dl-t{font-size:13.5px}#t-read table.dl-t td,#t-read table.dl-t th{padding:5px 8px}
+#t-read .fm .eq{white-space:normal}
+#t-read pre.code{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px 12px;overflow-x:auto;font-size:12.5px;line-height:1.45;margin:10px 0}
+#t-read .terms{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:3px 14px;font-size:14px;margin:6px 0}
+#t-read .terms dt{font-weight:600}#t-read .terms dd{margin:0}
+#t-read .sum{border:1px solid var(--line);border-radius:14px;padding:6px 16px 12px;background:var(--card);box-shadow:var(--shadow);margin:16px 0}
+@media (max-width:520px){#t-read .terms{grid-template-columns:minmax(0,1fr)}#t-read .terms dd{margin:0 0 6px}#t-read .slogan{font-size:16.5px}}
+
+#t-read .bl-num{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:6px;margin:8px 0}
+#t-read .bl-num .stat .v{font-size:16px}
+#t-read .bl-leg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;color:var(--mute);margin:4px 0}
+#t-read .bl-leg i{display:inline-block;width:16px;height:3px;margin-right:5px;vertical-align:middle}
+</style>
 <nav class="nav" id="rd-nav">
-<a href="#rd-over">The idea</a><a href="#rd-trade">1 The trade-off</a><a href="#rd-est">2 Action values</a><a href="#rd-str">3 Strategies</a><a href="#rd-reg">4 Regret</a><a href="#rd-ctx">5 Contextual bandits and A/B tests</a><a href="#rd-deep">6 Exploration in full RL</a><a href="#rd-llm">7 In LLM training</a><a href="#rd-wrong">Mistakes</a>
+<a href="#bl-top">Start</a><a href="#bl-bandit">1 Multi-armed bandit</a><a href="#bl-upd">2 Incremental update</a><a href="#bl-dil">3 Exploration-exploitation dilemma</a><a href="#bl-eps">4 ε-greedy</a><a href="#bl-reg">5 Regret</a><a href="#bl-ucb">6 Optimism and UCB</a><a href="#bl-ctx">7 Contextual bandits</a><a href="#bl-sum">Summary</a>
+</nav>
+
+<section id="bl-top">
+<h2 style="margin-top:14px">Where we are</h2>
+<p class="dl-open"><b>In lesson 0,</b> an agent (the learner that acts) was put in the room: a 4 × 4 grid of cells, start in a1 (top left), goal d4 (bottom right), every move paying a reward of −1. The return of an episode (one walk from the start to the goal) is its rewards added up; a policy is a rule that picks a move in each cell; and the value of a move, written <i>Q</i>(<i>s</i>, <i>a</i>) for move <i>a</i> in cell <i>s</i>, is the average return that follows it, measured by walking many times and averaging. Lesson 0 also noted that the agent's own moves choose the data it learns from. Here that becomes the agent's basic choice: <b>exploitation</b>, using the move it believes is best, against <b>exploration</b>, trying another in case it is better.</p>
+<p class="dl-open"><b>What that could not do.</b> In lesson 0 the agent never chose anything for itself: we handed it a policy and averaged thousands of walks. A real agent has to find good moves by trying them, and every try costs.</p>
+<p class="dl-open"><span class="dl-q">This lesson's question: the agent stands in a1, facing three doors. Opening a door pays a random amount, and then the agent is back in front of the same three doors. It may make 1,000 openings of the three doors in all and wants the largest total. In one run, its first try opened door 2, which paid −0.03; its second opened door 1, which paid 1.61. Which door would you open next, and how many tries would you spend finding out which door is best?</span></p>
+<p>The room's grid is not used in this lesson: the agent stays in a1, and only its choice of door matters. By the end you will estimate what each door is worth with one line of arithmetic, the update that every later lesson reuses; see why always opening the best-looking door can fail for good; measure what learning costs (regret); and compare three ways of choosing on the doors, with numbers from 2,000 simulated runs.</p>
+<p><b>This lesson's 7 core ideas:</b></p>
+<nav aria-label="This lesson's core ideas"><ol class="dl-core"><li>The multi-armed bandit</li><li>The incremental update</li><li>The exploration-exploitation dilemma</li><li>ε-greedy</li><li>Regret</li><li>Optimism and UCB</li><li>Contextual bandits</li></ol></nav>
+<p class="small"><b>You need:</b> <a href="https://app.notion.com/p/3c65c17b0d0d8195a6c6c11ad093c16e" target="_blank" rel="noopener noreferrer">lesson 0, Topic: rl</a> (the room, rewards, returns, policies and values).</p>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="bl-bandit">
+<h2><span class="num">1</span>The multi-armed bandit: what is the problem, and what is a door worth?</h2>
+<p class="dl-def"><b>Multi-armed bandit</b>: a choice among <i>k</i> actions, repeated many times, where each action pays a random reward drawn from its own fixed distribution that the agent does not know; the goal is the largest total reward over all the choices.</p>
+<p><b>What exactly is the agent facing?</b> The three doors are the course's shared world (the set of rooms every lesson uses) in its simplest form: one cell, a1, and three actions. Door 1 pays 0.4 on average, door 2 pays 1.0 and door 3 pays 0.7; each payout is that average plus random noise from a bell curve (a normal distribution) with standard deviation 1, drawn afresh at every opening. The figure draws the three curves. They overlap heavily: about two payouts in three land within 1 of their door's average, so a single payout of door 1, the worst door, is often larger than one of door 2, the best.</p>
+<p><b>The agent sees none of this.</b> It sees only the payout of the door it opens, never what the other two would have paid. The opening's run is run 18 of the 2,000 simulated runs used in this lesson, all from the course's world engine, the small program behind every figure here. A run fixes each step's luck: the payout at a step is the true value of the door opened plus that step's noise, so the same run under another rule, opening other doors, sees different payouts. In run 18, door 2 paid −0.03 and door 1 paid 1.61: the two dots on the curves. Judged on one try each, the worst door looks like the best. No label ever says which door was right: lesson 0's "reward says how good, not what is right", in its purest form.</p>
+<p><b>What is a door worth?</b> Each opening is a whole episode of one step: open a door, get paid, stand in a1 again. So an episode's return is just its payout, and lesson 0's value of a move, the average return after it, becomes the average payout of a door. Write <i>q</i>(<i>a</i>) for this true value of door <i>a</i>: <i>q</i>(1) = 0.4, <i>q</i>(2) = 1.0, <i>q</i>(3) = 0.7. Here <i>a</i> stands for any door (an action, as in lesson 0), never a cell: cell names always carry a letter and a digit, like a1. With one cell there is no <i>s</i> to write.</p>
+<p><b>The agent's estimate.</b> Not knowing <i>q</i>(<i>a</i>), the agent keeps an estimate, written <i>Q</i>(<i>a</i>): the average of the payouts it has seen from door <i>a</i>, starting at 0 before the first opening. It also counts <i>N</i>(<i>a</i>), how many times it has opened door <i>a</i>. (Lesson 0 wrote <i>Q</i> for the true average; from here on, as in Sutton and Barto, a lowercase <i>q</i> is the true value and a capital <i>Q</i> the agent's estimate of it.) Each step of a run draws one noise number, and whichever door is opened at that step gets it, added to that door's true value. In run 18, greedy (section 3) opened door 1 at steps 2 to 6, and door 1's first five payouts were 1.61, 0.65, 0.32, −0.19 and 0.47, so after five openings <i>Q</i>(1) = (1.61 + 0.65 + 0.32 − 0.19 + 0.47) / 5 = 2.86 / 5 = 0.57, against the true 0.4. Averages get better slowly: with noise of standard deviation 1, the typical error of an average of <i>N</i> payouts is 1/√<i>N</i>, about 0.45 after 5 payouts and 0.1 after 100.</p>
+<p><b>This problem is the multi-armed bandit</b> of the box above. The name comes from slot machines, once called one-armed bandits: a row of <i>k</i> of them, each paying at its own unknown rate, is a <i>k</i>-armed bandit, and each machine is an <b>arm</b>. The doors are a 3-armed bandit: arm, door and action are three names for the same thing, and <i>k</i> = 3. It is RL with everything removed except one thing: choosing what to try.</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "one try tells you which door is better"</div>Door 2 paid −0.03 and door 1 paid 1.61, yet door 2 is worth 1.0 and door 1 only 0.4. With noise as large as the differences between the doors, one payout says little; only averages over many openings tell the doors apart.</div>
+<details class="dl-chk"><summary><b>Check (optional):</b> after door 1's first two payouts, 1.61 and 0.65, what is <i>Q</i>(1)?</summary><div>(1.61 + 0.65) / 2 = 1.13. Still far above the true 0.4: two payouts are not enough.</div></details>
+<div class="llm"><div class="t">IN AN LLM</div>
+<p>A language model answering one prompt is a bandit if you treat each whole answer as one action (lesson 0 had one token per action; lesson 8 joins the two views): every answer it could write is a door, and a checker's score (1 if the answer is right, 0 if not) is the payout. In lesson 0's route example (the model writes a route through the room as the tokens U, D, L, R and END, and scores 1 if the route ends on d4), a small toy policy that picks each token with fixed probabilities has an average score of 0.044 over the answers it samples. That is the policy's value; each answer's own payout, from a 0/1 checker, is 0 or 1.</p></div>
+<p class="recap"><b>So far:</b> a bandit is one situation, repeated: <i>k</i> doors, each with an unknown average payout <i>q</i>(<i>a</i>); the agent estimates it by averaging what it has seen, <i>Q</i>(<i>a</i>), and counts its tries, <i>N</i>(<i>a</i>). Next: does it have to store every payout to keep that average?</p>
+<p class="srcs">Sources: the multi-armed bandit and its action values, <a href="http://incompleteideas.net/book/RLbook2020.pdf#page=47" target="_blank" rel="noopener noreferrer">Sutton and Barto §2.1 and §2.2</a>; <a href="https://davidstarsilver.wordpress.com/wp-content/uploads/2025/04/lecture-9-exploration-and-exploitation.pdf" target="_blank" rel="noopener noreferrer">Silver, Lecture 9, slide 6</a>. The doors (means 0.4, 1.0, 0.7, standard deviation 1) are the course's world; run 18 uses that world's canonical seeds. The route example's 0.044 is the world's canonical number (exactly 0.0441). Bandits in more detail: Advanced, <a href="#" data-tab="t-adv">A3</a>.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">Three doors, three overlapping curves: one payout says little</div>
+<div id="bl-f1d"></div>
+<div id="bl-f1"></div>
+<p class="an-cap">The doors stage of the course's world: one cell, a1, with three doors. Curves: how likely each payout is, door by door (normal, means 0.4, 1.0 and 0.7, dashed lines; standard deviation 1). The agent never sees them. Dots: run 18's first two payouts, door 2's −0.03 and door 1's 1.61.</p>
+</div></div></div></div>
+<div class="s3sp"><div class="s3R"><div class="card" id="bl-f2k">
+<div class="rd-ph">Each payout moves the estimate part of the way towards it</div>
+<div id="bl-f2"></div>
+<p class="an-cap" id="bl-f2c"></p>
+<div class="an-ctl" id="bl-f2n"></div>
+</div></div><div class="s3L">
+<section id="bl-upd">
+<h2><span class="num">2</span>The incremental update: new = old + α (target − old)</h2>
+<p class="dl-def"><b>The incremental update</b>: new estimate = old estimate + α × (target − old estimate). The <b>target</b> is the new piece of evidence (here a payout), target − old is the <b>error</b>, and α (alpha), the <b>step size</b>, is the fraction of the error by which the estimate moves.</p>
+<p><b>Does the agent have to store every payout to know its average?</b> No. Watch door 1's average after each of its first five payouts: 1.61, 1.13, 0.86, 0.60, 0.57. Each new average is the old one moved towards the newest payout by a fraction of the gap between them, and the fraction is 1 divided by the number of payouts so far. The figure steps through it:</p>
+<ol class="sx" id="sx-f2">
+<li><b>Setup.</b> The line is the payout scale. The crosses are door 1's first five payouts in run 18: 1.61, 0.65, 0.32, −0.19 and 0.47. The blue dot is the estimate <i>Q</i>(1), 0 before any opening. At each step the newest payout is the target, and the arrow is the move: α × (target − old).</li>
+<li><b>Payout 1: 1.61.</b> α = 1/1: <i>Q</i> = 0 + 1 × (1.61 − 0) = 1.61. The first payout replaces the starting 0 completely.</li>
+<li><b>Payout 2: 0.65.</b> α = 1/2: <i>Q</i> = 1.61 + ½ (0.65 − 1.61) = 1.61 − 0.48 = 1.13, the average of the two.</li>
+<li><b>Payout 3: 0.32.</b> α = 1/3: <i>Q</i> = 1.13 + ⅓ (0.32 − 1.13) = 1.13 − 0.27 = 0.86.</li>
+<li><b>Payout 4: −0.19.</b> α = 1/4: <i>Q</i> = 0.86 + ¼ (−0.19 − 0.86) = 0.86 − 0.26 = 0.60.</li>
+<li><b>Payout 5: 0.47.</b> α = 1/5: <i>Q</i> = 0.60 + ⅕ (0.47 − 0.60) = 0.60 − 0.03 = 0.57, which is 2.86 / 5, the plain average of the five.</li>
+<li><b>A constant α = 0.1 instead.</b> The same five payouts, the same update, but the same α = 0.1 every time, from the same start, 0 (orange row): 0.16, 0.21, 0.22, 0.18, 0.21. After five payouts it is still nearer its start than the average.</li>
+</ol>
+<p><b>This is the incremental update</b> of the box above. One line of arithmetic and one count per door replace the list of payouts. Written for door <i>a</i> just after it pays <i>R</i>:</p>
+<div class="fm"><div class="eq"><i>Q</i>(<i>a</i>) ← <i>Q</i>(<i>a</i>) + α [ <i>R</i> − <i>Q</i>(<i>a</i>) ], &nbsp;&nbsp; α = 1 / <i>N</i>(<i>a</i>)</div>
+<dl><dt>←</dt><dd>"replace with": the left side gets the value of the right side, as <code>=</code> in code</dd><dt>R</dt><dd>the payout door <i>a</i> just paid: the target</dd><dt>R − Q(a)</dt><dd>the error: how far the payout is from the current estimate</dd><dt>α</dt><dd>the step size; here 1/<i>N</i>(<i>a</i>), where the count <i>N</i>(<i>a</i>) already includes this opening, so the estimate is exactly the average</dd></dl></div>
+<details class="dl-chk dl-why"><summary><b>Why does α = 1/<i>N</i> give exactly the average?</b></summary><div>Let <i>Q</i><sub><i>n</i></sub> be the average of the first <i>n</i> − 1 payouts <i>R</i><sub>1</sub>, ..., <i>R</i><sub><i>n</i>−1</sub> (here the index counts this door's payouts, not steps), and <i>R</i><sub><i>n</i></sub> the next one. The new average is <i>Q</i><sub><i>n</i>+1</sub> = (<i>R</i><sub>1</sub> + ... + <i>R</i><sub><i>n</i></sub>) / <i>n</i> = ((<i>n</i> − 1) <i>Q</i><sub><i>n</i></sub> + <i>R</i><sub><i>n</i></sub>) / <i>n</i> = <i>Q</i><sub><i>n</i></sub> + (1/<i>n</i>)(<i>R</i><sub><i>n</i></sub> − <i>Q</i><sub><i>n</i></sub>). On the figure: (2 × 1.13 + 0.32) / 3 = 0.86, the estimate after the figure's third payout.</div></details>
+<p><b>You already know this step.</b> Treat <i>Q</i>(<i>a</i>) as a single parameter and the squared error ½ (<i>R</i> − <i>Q</i>(<i>a</i>))<sup>2</sup> as the loss. Its gradient with respect to <i>Q</i>(<i>a</i>) is −(<i>R</i> − <i>Q</i>(<i>a</i>)), so one SGD step with learning rate α is <i>Q</i>(<i>a</i>) + α (<i>R</i> − <i>Q</i>(<i>a</i>)): the update. α is a learning rate, the target is the label, and with α = 1/<i>N</i> the parameter is exactly the mean of the labels seen so far.</p>
+<p><b>Why would anyone use a constant α?</b> Rewrite the update as <i>Q</i> ← (1 − α) <i>Q</i> + α <i>R</i>: each payout keeps 1 − α = 0.9 of the old estimate and adds 0.1 of the new payout. Unrolled, the starting guess keeps a weight of 0.9<sup>5</sup> = 0.59 after five payouts, so a constant α starts slowly (the figure's last step), and it never treats payouts equally: the newest gets weight 0.1, the one before 0.09, the one before that 0.081, each 0.9 times the next. That is a fault when the target's average never changes, as with the doors. It is what you want when it does change: picture a door whose average payout drifts from 0.4 up to 1.0 over a few hundred openings; the plain average would still be dragged down by the early payouts, while a constant α follows the drift, because old targets are out of date and should fade. Lesson 3 meets exactly that case, with targets built from other estimates that are still improving, and uses a constant α = 0.1 for it. The same line, new = old + α (target − old), returns in every later lesson with a different target.</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "α = 1/N and α = 0.1 are the same rule at different speeds"</div>They compute different things. α = 1/<i>N</i> gives every payout the same weight and forgets the starting guess at once: the exact average. A constant α weights recent payouts more, forever, and keeps a fading trace of its starting guess. On door 1's five payouts: 0.57 against 0.21.</div>
+<details class="dl-chk"><summary><b>Check (optional):</b> after the figure's five payouts <i>Q</i>(1) = 0.57. Door 1's sixth payout is 0.91. What is the new <i>Q</i>(1)?</summary><div>α = 1/6: 0.57 + (1/6)(0.91 − 0.57) = 0.57 + 0.06 = 0.63, the average of all six payouts.</div></details>
+<p class="recap"><b>So far:</b> one line keeps any average: new = old + α (target − old), with α = 1/<i>N</i> for the exact average, or a constant α to let old targets fade. Next: with an estimate for every door, which door should the agent open next?</p>
+<p class="srcs">Sources: the incremental implementation and its general form "NewEstimate ← OldEstimate + StepSize [Target − OldEstimate]", <a href="http://incompleteideas.net/book/RLbook2020.pdf#page=52" target="_blank" rel="noopener noreferrer">Sutton and Barto §2.4, eqs. 2.3 and 2.4</a>; constant step sizes and their weights, <a href="http://incompleteideas.net/book/RLbook2020.pdf#page=54" target="_blank" rel="noopener noreferrer">§2.5</a>. The weights as a slider, and when a step-size schedule converges: Advanced, <a href="#" data-tab="t-adv">A3</a>. The payouts: run 18 of the course's world engine.</p>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3R"><div class="card" id="bl-f3k">
+<div class="rd-ph">Greedy follows its first lucky payout and never looks back</div>
+<div id="bl-f3"></div>
+<p class="an-cap" id="bl-f3c"></p>
+<div class="an-ctl" id="bl-f3n"></div>
+</div></div><div class="s3L">
+<section id="bl-dil">
+<h2><span class="num">3</span>The exploration-exploitation dilemma: why greedy gets stuck</h2>
+<p class="dl-def"><b>Exploration-exploitation dilemma</b>: every choice either exploits (takes the action with the best estimate, to earn now) or explores (takes another, to improve its estimates and perhaps earn more later); an agent needs both, and a try spent on one is a try not spent on the other.</p>
+<p><b>With an estimate for every door, which door should the agent open next?</b> The obvious answer is the door with the largest estimate. That rule is called <b>greedy</b>: it always exploits. Follow it from the very first step, in run 18, the run whose first two payouts the opening showed:</p>
+<ol class="sx" id="sx-f3">
+<li><b>Setup.</b> The three doors; under each, its estimate <i>Q</i> and its count <i>N</i>, both 0 at the start. The greedy rule: open the door with the largest <i>Q</i>; when several tie, pick one of them at random. The opened door is shaded, with its payout above it.</li>
+<li><b>Step 1.</b> All three tie at 0, and the random pick is door 2. It pays −0.03, so <i>Q</i>(2) = −0.03.</li>
+<li><b>Step 2.</b> Doors 1 and 3 tie at 0, both above door 2's −0.03; the random pick is door 1. It pays 1.61: <i>Q</i>(1) = 1.61.</li>
+<li><b>Step 3.</b> Door 1 has the largest estimate, so greedy opens it again: it pays 0.65 and <i>Q</i>(1) = 1.13. Door 3 is still untried at 0; door 2 stays at its one unlucky payout.</li>
+<li><b>Step 20.</b> Door 1 has been opened 19 times; <i>Q</i>(1) = 0.33, still above door 3's 0 and door 2's −0.03, so nothing changes.</li>
+<li><b>Step 1,000.</b> Door 1 999 times, door 2 once, door 3 never. <i>Q</i>(1) = 0.43, close to its true 0.4, but door 2 is still judged on one payout and door 3 on none. The true values, now shown in green: greedy spent 999 tries on the worst door.</li>
+</ol>
+<p><b>Why did it never recover?</b> Every estimate starts at 0, below every door's true value, so the first door to pay above 0 looks best and keeps getting opened. An estimate improves only when its door is opened, and greedy opens only the door that already looks best. Door 2's single payout was unlucky (door 2 pays below 0 about one time in six), and door 3 was never tried, so its estimate stayed at its starting 0. Door 1's average, around 0.4, stays above both for good. Greedy's own choices decided which payouts it saw, and so which mistakes it could ever correct.</p>
+<p><b>Is run 18 unusual?</b> Not very. Over the 2,000 runs, greedy opens door 2 on 46.1% of its steps, and in 1,077 of the 2,000 runs the door it opens most is not door 2. Whichever door first pays more than the untried doors' 0 tends to keep the lead.</p>
+<p><b>This is the exploration-exploitation dilemma</b> of the box above, the trade-off lesson 0 named. Exploiting earns now; exploring buys information that may earn later; greedy never pays for information, so a wrong estimate can stay wrong forever.</p>
+<p class="slogan">Estimate by averaging; explore because your estimates are wrong.</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "with enough data, greedy fixes itself"</div>Greedy collected 999 payouts, all from door 1. Its estimate of door 1 is good (0.43 against 0.4); its estimates of doors 2 and 3 never change, because it never opens them. More data on the door you already favour does not tell you about the others.</div>
+<details class="dl-chk"><summary><b>Check (optional):</b> in run 18, suppose door 2's first payout had been 0.5 instead of −0.03. What would greedy do at step 2?</summary><div>Open door 2 again: 0.5 beats the untried doors' 0. It would then keep opening door 2 as long as door 2's average stays above 0, which for a door worth 1.0 is likely. The whole run hinges on one payout, which is the problem.</div></details>
+<p class="recap"><b>So far:</b> always exploiting can lock onto a worse door for good, because only the doors you open get better estimates. Next: what is the smallest change to greedy that makes it keep trying the other doors?</p>
+<p class="srcs">Sources: the dilemma, <a href="https://davidstarsilver.wordpress.com/wp-content/uploads/2025/04/lecture-9-exploration-and-exploitation.pdf" target="_blank" rel="noopener noreferrer">Silver, Lecture 9, slides 3 and 4</a>; greedy "can lock onto a suboptimal action forever", slide 10; <a href="http://incompleteideas.net/book/RLbook2020.pdf#page=49" target="_blank" rel="noopener noreferrer">Sutton and Barto §2.2</a>. The 2,000-run numbers: the course's world, canonical numbers (doors). The trade-off solved in theory, at a cost nobody pays: Advanced, <a href="#" data-tab="t-adv">A2</a>.</p>
+</section>
+</div></div>
+<div class="s3sp"><div class="s3R"><div class="card" id="bl-f4k">
+<div class="rd-ph">A random door one step in ten: door 2 is found at step 85, and keeps the lead</div>
+<div id="bl-f4"></div>
+<p class="an-cap" id="bl-f4c"></p>
+<div class="an-ctl" id="bl-f4n"></div>
+</div>
+<div class="card">
+<div class="rd-ph">Over 2,000 runs, ε-greedy ends on door 2 far more often than greedy</div>
+<div id="bl-f4b"></div>
+<p class="an-cap">Share of the 2,000 runs whose door at each step is door 2, the best, averaged over blocks of 50 steps (the course's world, canonical numbers). Greedy stays at about 46%; ε-greedy (ε = 0.1) climbs to 92% by step 1,000, near its ceiling of 93.3% (it still opens a random door one step in ten).</p>
+<div class="bl-leg"><span><i style="background:var(--mute)"></i>greedy</span><span><i style="background:var(--c5)"></i>ε-greedy, ε = 0.1</span></div>
+</div></div><div class="s3L">
+<section id="bl-eps">
+<h2><span class="num">4</span>ε-greedy: explore at random, a little</h2>
+<p class="dl-def"><b>ε-greedy</b>: at each step, with probability 1 − ε take the greedy action (the one with the largest estimate); with probability ε (epsilon, a small number such as 0.1) take an action chosen uniformly at random among all of them.</p>
+<p><b>What is the smallest change that keeps greedy trying the other doors?</b> Flip a biased coin before each choice: usually act greedily, but one time in ten open a door at random. With three doors and ε = 0.1, the greedy door is opened with probability 0.9 + 0.1 × ⅓ = 0.933 (a random pick can land on it too), and each other door with 0.1 × ⅓ = 0.033, about one step in 30. No door is ever abandoned. The figure follows one run:</p>
+<ol class="sx" id="sx-f4">
+<li><b>Setup.</b> The same doors, estimates and greedy rule, except that at every step, with probability ε = 0.1, the agent opens a random door instead. This is run 7, chosen because its rescue comes late enough to watch step by step. (On run 18, where greedy locked onto door 1, ε-greedy opens door 2 on its second step and ends with 924 of 1,000 openings on it: regret 35.1.) Under each door: <i>Q</i> and <i>N</i>.</li>
+<li><b>Step 10.</b> Ten openings of door 1 (it won the first tie, and its first payout was above the untried doors' 0); <i>Q</i>(1) = 0.43. No random pick yet.</li>
+<li><b>Step 84.</b> Counts so far: door 1 28, door 2 0, door 3 56. Door 3 leads: <i>Q</i>(3) = 0.54 against <i>Q</i>(1) = 0.42. Random picks happened at steps 28 and 70 only (the one at step 70 opened door 1). The one at step 28 opened door 3 for the first time; it paid more than door 1's average, and greedy has chosen door 3 since. Two random picks in 84 steps is fewer than the eight or so that one in ten gives on average, and door 2 is still unopened.</li>
+<li><b>Step 85.</b> A random pick opens door 2 for the first time. It pays 3.26, a lucky payout: <i>Q</i>(2) = 3.26 takes the lead.</li>
+<li><b>Step 100.</b> Door 2 has been opened 15 times and <i>Q</i>(2) = 1.02 has fallen towards its true 1.0; it still leads (<i>Q</i>(1) = 0.42, <i>Q</i>(3) = 0.54).</li>
+<li><b>Step 1,000.</b> Door 2 860 times, door 1 51, door 3 89. Door 2 has led since step 85; the random picks keep opening the other two, about one step in 30 each.</li>
+</ol>
+<p><b>Over 2,000 runs</b> (the course's world, canonical numbers), ε-greedy opens door 2 on 84.9% of its steps, and on 91.6% of runs at step 1,000; greedy's 46.1% never rises (lower figure). Only 90 of the 2,000 ε-greedy runs end with another door opened most, against greedy's 1,077. A wrong estimate is no longer permanent: every door keeps being opened now and then, so every estimate keeps improving.</p>
+<p><b>The cost.</b> ε-greedy never stops exploring. At step 1,000, with every estimate good, it still opens a random door one step in ten, and two times in three that door is worse: door 1, worth 0.6 less than door 2, or door 3, worth 0.3 less. That keeps it below the 93.3% ceiling forever.</p>
+<details class="dl-chk"><summary><b>Check (optional):</b> once door 2 leads, how often does ε-greedy (ε = 0.1, three doors) open door 1?</summary><div>Only through a random pick that lands on door 1: 0.1 × ⅓ = 0.033, one step in 30. Over the 915 steps from 86 to 1,000, about 30 openings; run 7 opened door 1 23 more times after step 85 (28 before, 51 in all).</div></details>
+<div class="llm"><div class="t">IN AN LLM</div>
+<p>A language model writes each token by sampling from its probabilities, after a <b>temperature</b> reshapes them (its scores for each token are divided by the temperature before they are turned into probabilities: below 1 sharpens them, above 1 flattens them): at temperature 0 it always takes its most likely token (greedy), and at temperature 1 it samples from its own probabilities, so less likely tokens, and so other answers, get written now and then. Like ε, this is how it explores: RL training such as GRPO (which samples several answers per prompt and scores each against the group's average, dividing by the group's spread) samples its answers at a temperature around 1, because an answer that is never written can never be rewarded. Unlike ε-greedy, the exploration follows the model's own probabilities rather than being uniform (Advanced, <a href="#" data-tab="t-adv">A8</a>; lesson 8).</p></div>
+<p class="recap"><b>So far:</b> ε-greedy explores a fixed fraction of the time, so no door is abandoned and every estimate keeps improving; the price is a steady stream of worse choices that never ends. Next: how do we put a number on that price, so that rules can be compared?</p>
+<p class="srcs">Sources: ε-greedy, <a href="https://davidstarsilver.wordpress.com/wp-content/uploads/2025/04/lecture-9-exploration-and-exploitation.pdf" target="_blank" rel="noopener noreferrer">Silver, Lecture 9, slide 11</a> and <a href="http://incompleteideas.net/book/RLbook2020.pdf#page=49" target="_blank" rel="noopener noreferrer">Sutton and Barto §2.2</a>. Run 7 and the 2,000-run numbers: the course's world engine. Decaying ε, and ε-greedy on the 10-armed testbed: Advanced, <a href="#" data-tab="t-adv">A4</a>, and the <a href="#" data-tab="t-test">10-armed testbed</a> tab.</p>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="bl-reg">
+<h2><span class="num">5</span>Regret: what does learning cost?</h2>
+<p class="dl-def"><b>Regret</b>: the payout lost by learning, counted against an agent that knew the best action from the start: over <i>T</i> steps, the sum, over every action taken, of how much less that action is worth than the best one.</p>
+<p><b>How do we compare greedy with ε-greedy fairly?</b> Comparing the payouts they collected mixes their choices with their luck: a lucky draw from a bad door looks like a good choice. Score the choices instead. Let <i>q</i>* = 1.0 be the value of the best door, door 2, and call the <b>gap</b> of a door how much less it is worth: Δ(<i>a</i>) = <i>q</i>* − <i>q</i>(<i>a</i>) (Δ is "delta"). Door 1's gap is 0.6, door 3's 0.3 and door 2's 0. Each opening of a door costs its gap, whatever it happened to pay.</p>
+<div class="fm"><div class="eq">Regret after <i>T</i> steps = Σ<sub><i>t</i> = 1..<i>T</i></sub> ( <i>q</i>* − <i>q</i>(<i>A<sub>t</sub></i>) ) = Σ<sub><i>a</i></sub> <i>N</i>(<i>a</i>) Δ(<i>a</i>)</div>
+<dl><dt>A<sub>t</sub></dt><dd>the door opened at step <i>t</i> (lesson 0's action at step <i>t</i>)</dd><dt>q*</dt><dd>the best door's value, 1.0</dd><dt>Δ(a)</dt><dd>door <i>a</i>'s gap, <i>q</i>* − <i>q</i>(<i>a</i>): 0.6, 0 and 0.3 for doors 1, 2 and 3</dd><dt>N(a)</dt><dd>how many of the <i>T</i> steps opened door <i>a</i>. The second form groups the steps by door</dd></dl></div>
+<p><b>Worked on the two runs above.</b> Greedy in run 18 opened door 1 999 times and door 2 once: 999 × 0.6 + 1 × 0 = 599.4. ε-greedy in run 7 opened door 1 51 times and door 3 89 times: 51 × 0.6 + 89 × 0.3 = 30.6 + 26.7 = 57.3. Over 1,000 steps the always-door-2 agent would expect a total payout of 1,000; greedy's choices in run 18 were worth 400.6 of it, ε-greedy's in run 7 942.7. So, in expectation, maximising the total payout and minimising regret are the same goal, seen from the two ends. Regret is an evaluator's measure: the agent itself cannot compute it, because it never knows <i>q</i>* or any <i>q</i>(<i>a</i>); we can, because we built the doors.</p>
+<p><b>Averaged over the 2,000 runs</b> (figure), regret after 1,000 steps is 227 for greedy and 58.5 for ε-greedy; after 10,000 steps, 2,271 and 330. Both grow in a straight line in the long run. Greedy's slope is 0.227 per step: the runs stuck on a worse door pay its gap every step. ε-greedy's slope settles at 0.03 per step (from step 5,000 to 10,000 it adds 150), which is exactly its exploration price: one step in ten is random, and a random door's average gap is (0.6 + 0 + 0.3) / 3 = 0.3, so 0.1 × 0.3 = 0.03.</p>
+<p><b>Regret that grows in a straight line is called linear regret</b>: the agent pays about the same amount every step, forever. Greedy has it because it may never find the best door; ε-greedy because it never stops exploring at the same rate. Could regret grow more and more slowly? Only if exploration fades as the evidence grows, without ever stopping completely: the next section's idea.</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "regret counts the bad payouts"</div>It counts the bad choices. Door 2's first payout in run 18, −0.03, costs nothing in regret, because door 2 was the right door to open; door 1's payout of 1.61 costs 0.6, because door 1 was the wrong one. Luck averages out of regret; choices do not.</div>
+<details class="dl-chk"><summary><b>Check (optional):</b> what is greedy's regret after 1,000 steps in a run whose first payout comes from door 2 and is above 0, and which then never leaves door 2?</summary><div>0: every step opened the best door, so every gap is 0. Greedy's average regret of 227 comes from the runs that locked onto door 1 or door 3.</div></details>
+<p class="recap"><b>So far:</b> regret, the sum of the gaps of the doors opened, measures what learning costs; greedy and ε-greedy both have linear regret. Next: can exploration aim at the doors that might be best and fade as the evidence grows?</p>
+<p class="srcs">Sources: regret and its decomposition into counts and gaps, <a href="https://davidstarsilver.wordpress.com/wp-content/uploads/2025/04/lecture-9-exploration-and-exploitation.pdf" target="_blank" rel="noopener noreferrer">Silver, Lecture 9, slides 7 to 9</a> (he writes the total regret as <i>L<sub>t</sub></i>, and uses <i>Q</i>(<i>a</i>) for the true value). The 2,000-run curves: the course's world engine, <code>src/lesson_numbers.mjs</code>. The best regret any rule can reach, and the proofs: Advanced, <a href="#" data-tab="t-adv">A5</a>.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">Greedy and ε-greedy both pay the same amount every step: linear regret</div>
+<div id="bl-f5"></div>
+<p class="an-cap">Regret (the sum of the gaps of the doors opened) against the step, averaged over the same 2,000 runs, to step 10,000 (the course's world engine). Greedy reaches 227 at step 1,000 and leaves the chart at about step 1,800, reaching 2,271 at step 10,000; ε-greedy (ε = 0.1) reaches 58.5 at step 1,000 and 330 at step 10,000.</p>
+<div class="bl-leg"><span><i style="background:var(--mute)"></i>greedy</span><span><i style="background:var(--c5)"></i>ε-greedy, ε = 0.1</span></div>
+</div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="bl-ucb">
+<h2><span class="num">6</span>Optimism and UCB: explore the doors that might be best</h2>
+<p class="dl-def"><b>Optimism in the face of uncertainty</b>: act as if each action were as good as it could plausibly be, given the evidence so far. <b>UCB</b> (upper confidence bound) does it by adding to each estimate a bonus that is large when the action has been tried few times and shrinks as it is tried more.</p>
+<p><b>Can exploration aim at the doors that might be best, and fade as the evidence grows?</b> ε-greedy explores blindly: its random picks go as often to a door it has tried 500 times as to one it has tried twice. A better reason to try a door is that it <i>might</i> be the best: its estimate is uncertain enough that its true value could be higher than the leader's. Either the optimism was right, and the agent has found a better door, or the opening shows it was not, and the door's estimate gets more certain. Both outcomes are useful.</p>
+<p><b>The simplest version: optimistic starting values.</b> Start every estimate at 5, far above any door's value, and act greedily. Whichever door is opened disappoints and its estimate falls, so another door now looks best: every door gets tried. With the constant step α = 0.1 of section 2, the starting 5 fades slowly, so this goes on for a while. Over the same 2,000 runs: regret 64.5 after 1,000 steps (greedy from 0: 227). With α = 1/<i>N</i> instead, the first payout replaces the 5 entirely (the average of one payout is that payout), so each door is tried once and then plain greedy takes over: regret 140. Either way the exploration happens only at the start; by step 10,000 the α = 0.1 version is at 196.7, growing in a straight line again. A constant-α estimate keeps a share of the noise for good (it never averages it away), and that noise is large next to the 0.3 gap between doors 2 and 3, so it puts the wrong door ahead for stretches. Once every door has been tried enough times, the constant α has forgotten the starting 5, and what is left is greedy on constant-α estimates, which still switch doors now and then; its regret still grows linearly.</p>
+<p><b>UCB keeps the optimism for the whole run.</b> Instead of a starting value, each door gets a bonus that depends on how often it has been opened, and the agent opens the door with the largest estimate plus bonus. The box gives the rule; the figure then follows it on run 18 again, the run where greedy locked onto door 1.</p>
+<div class="fm"><div class="eq"><i>A<sub>t</sub></i> = argmax<sub><i>a</i></sub> [ <i>Q</i>(<i>a</i>) + <i>c</i> √( ln <i>t</i> / <i>N</i>(<i>a</i>) ) ]</div>
+<dl><dt>argmax<sub>a</sub></dt><dd>the door <i>a</i> whose bracket is largest</dd><dt>t</dt><dd>the step number, 1 to 1,000 here</dd><dt>ln</dt><dd>the natural logarithm</dd><dt>N(a)</dt><dd>how often door <i>a</i> has been opened before step <i>t</i>; a door with <i>N</i>(<i>a</i>) = 0 is opened first</dd><dt>c</dt><dd>how wide the bonus is, on the scale of the payouts: 2 here, the value Sutton and Barto use in their Figure 2.4 (with payouts in the thousands, c would need scaling, or the payouts normalising). Larger <i>c</i> explores more</dd><dt>c √(ln t / N(a))</dt><dd>the bonus. It shrinks like 1/√<i>N</i>(<i>a</i>) as the door is opened, just as the typical error of an average of <i>N</i> payouts does (section 1), and grows slowly, like √(ln <i>t</i>), while the door is left alone, so no door is abandoned for good</dd></dl></div>
+<ol class="sx" id="sx-f6">
+<li><b>Setup.</b> Each door's score is <i>Q</i>(<i>a</i>) + 2 √(ln <i>t</i> / <i>N</i>(<i>a</i>)), with <i>t</i> the step number; UCB opens the door with the highest score, and a door never opened goes first. The solid bar is the estimate <i>Q</i>, the whisker on top the bonus, and its tip the score. Run 18.</li>
+<li><b>Steps 1 to 3.</b> Every door is opened once, untried doors first, in random order: door 2 pays −0.03, door 1 1.61, door 3 0.95. So far exactly what greedy saw for door 2 and door 1.</li>
+<li><b>Step 4.</b> Every door has <i>N</i> = 1, so every bonus is 2 √(ln 4 / 1) = 2.35, and the scores (three decimals, so the sums add up) are 1.608 + 2.355 = 3.963, −0.034 + 2.355 = 2.321 and 0.952 + 2.355 = 3.307: door 1, as greedy would choose. It pays 0.32, so <i>Q</i>(1) = (1.61 + 0.32) / 2 = 0.96 (exactly 0.963; the payouts are rounded).</li>
+<li><b>Steps 5 and 6.</b> Step 5: door 1 (opened twice) has bonus 2 √(ln 5 / 2) = 1.794, the others 2.537; scores 0.963 + 1.794 = 2.757, −0.034 + 2.537 = 2.503 and 0.952 + 2.537 = 3.489: door 3, which pays 0.11, so <i>Q</i>(3) = (0.95 + 0.11) / 2 = 0.53. Step 6: scores 2.86, 2.64 and 2.42: door 1, which pays 0.47 (door 1 is opened at step 6 under both rules, so it gets the same luck as greedy's fifth door-1 payout in section 1: 0.47; under UCB it is door 1's third opening). Counts now 3, 1, 2.</li>
+<li><b>Step 7.</b> Estimates 0.80, −0.03 and 0.53, from 3, 1 and 2 openings. Bonuses 2 √(ln 7 / 3) = 1.61, 2 √(ln 7 / 1) = 2.79 and 2 √(ln 7 / 2) = 1.97. Scores 2.41, 2.76 and 2.50: door 2, the worst estimate but the least evidence. It pays 1.51 and <i>Q</i>(2) rises to 0.74. Greedy never went back to door 2.</li>
+<li><b>Step 100.</b> Counts 27, 47 and 25; estimates 0.63, 0.92 and 0.59; bonuses 0.83, 0.63 and 0.86; scores 1.45, 1.55 and 1.45: door 2. The bonuses now differ little, and the estimates decide.</li>
+<li><b>Step 1,000.</b> Counts 54, 856 and 89 before this step; bonuses 0.72, 0.18 and 0.56; scores 1.2125, 1.2128 and 1.1943, so close that door 2 wins by 0.0003. The other doors still get an opening when their bonus has grown enough, ever more rarely. After the step: 54, 857 and 89.</li>
+</ol>
+
+<details class="dl-chk dl-why"><summary><b>Why "upper confidence bound"?</b></summary><div>The score is meant to be a number the door's true value is very unlikely to exceed: the estimate plus a margin for its uncertainty, an upper bound of a confidence interval, as in statistics. The margin's form, √(ln <i>t</i> / <i>N</i>), comes from Hoeffding's inequality, which bounds how far an average of <i>N</i> samples between 0 and 1 can be from the true mean (Gaussian payouts like the doors' obey a similar bound); choosing it to grow with ln <i>t</i> makes the chance of underrating the best door shrink as the run goes on. The proof that this gives the slow regret growth below is Auer, Cesa-Bianchi and Fischer's (2002), for rewards between 0 and 1; the same logarithmic result holds for Gaussian (more generally sub-Gaussian) payouts like the doors', with this index and c = 2 (<a href="https://tor-lattimore.com/downloads/book/book.pdf" target="_blank" rel="noopener noreferrer">Lattimore and Szepesvári, Bandit Algorithms, ch. 7 and 8</a>). More in Advanced, <a href="#" data-tab="t-adv">A5</a>.</div></details>
+<p><b>The result on the doors</b> (lower figure, 2,000 runs): UCB's regret is 64.1 after 1,000 steps, a little above ε-greedy's 58.5, because it spends more on exploration early. So here (these doors, ε = 0.1, c = 2) ε-greedy is the better choice over a short run; over longer runs UCB wins: by step 2,000 it is lower (84.2 against 89.9), and at step 10,000 it is 134.7 against 330. From step 5,000 to 10,000 UCB adds 22 and ε-greedy 150. Each doubling of the number of steps adds about the same amount to UCB's regret (20 from step 1,000 to 2,000, 22 from 5,000 to 10,000): it grows like the logarithm of the number of steps, while greedy's and ε-greedy's grow in proportion to it. No rule that works on every bandit can grow more slowly than logarithmically (a proven floor: Advanced, <a href="#" data-tab="t-adv">A5</a>).</p>
+<details class="dl-chk dl-why"><summary><b>The whole agent, in code (optional)</b></summary><div><p>Greedy, ε-greedy and UCB differ in one line, the choice; the estimate is the update of section 2. This is <code>src/doors.py</code>, which uses the course world's random numbers so its runs are the figures' runs:</p>
+<pre class="code">import math
+import sys, os
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../src/world'))
+from world import Rng, hs, gauss   # the course world's random numbers, so the runs match the page
+
+means = [0.4, 1.0, 0.7]            # true values q(a) of doors 1, 2, 3: hidden from the agent
+
+def update(old, target, alpha):    # the update every later lesson reuses
+    return old + alpha * (target - old)
+
+def run(rule, seed_run, steps=1000, eps=0.1, c=2.0):
+    noise, choose = Rng(hs(1, 1, seed_run)), Rng(hs(1, 2, seed_run))
+    Q, N = [0.0] * 3, [0] * 3       # estimates and counts
+    for t in range(1, steps + 1):
+        z = gauss(noise)            # this step's luck: payout = q(door) + z
+        if rule == 'ucb' and 0 in N:                       # UCB: open every door once first
+            untried = [a for a in range(3) if N[a] == 0]
+            a = untried[int(choose() * len(untried))]
+        elif rule == 'eps' and choose() &lt; eps:              # epsilon-greedy: a random door
+            a = int(choose() * 3)
+        else:                                               # the best score; ties at random
+            score = [Q[b] + (c * math.sqrt(math.log(t) / N[b]) if rule == 'ucb' else 0) for b in range(3)]
+            best = [b for b in range(3) if score[b] == max(score)]
+            a = best[int(choose() * len(best))] if len(best) &gt; 1 else best[0]
+        N[a] += 1
+        Q[a] = update(Q[a], means[a] + z, 1 / N[a])         # alpha = 1/N: the running average
+    regret = sum(N[a] * (max(means) - means[a]) for a in range(3))
+    return N, [round(q, 2) for q in Q], round(regret, 1)
+
+print('greedy  run 18:', run('greedy', 18))
+print('eps 0.1 run 7: ', run('eps', 7))
+print('UCB c=2 run 18:', run('ucb', 18))</pre>
+<pre class="code">greedy  run 18: ([999, 1, 0], [0.43, -0.03, 0.0], 599.4)
+eps 0.1 run 7:  ([51, 860, 89], [0.43, 0.97, 0.51], 57.3)
+UCB c=2 run 18: ([54, 857, 89], [0.5, 1.03, 0.64], 59.1)</pre></div></details>
+<div class="wrong"><div class="t">Tempting, but wrong: "UCB is a smarter way of exploring at random"</div>UCB has no randomness at all, except to break exact ties: given the same estimates and counts it always makes the same choice. It explores the doors whose estimates are least certain, and less and less as they become certain; over 10,000 steps it explores far less than ε-greedy.</div>
+<details class="dl-chk"><summary><b>Check (optional):</b> at step 7, suppose door 2 had been opened 3 times and door 1 once (counts 1, 3, 2: still six openings), with the same estimates 0.80, −0.03 and 0.53. Which door would UCB open?</summary><div>Door 1. The bonuses would be 2 √(ln 7 / 1) = 2.79 for door 1, 2 √(ln 7 / 3) = 1.61 for door 2 and 1.97 for door 3, so the scores would be 0.80 + 2.79 = 3.59, −0.03 + 1.61 = 1.58 and 0.53 + 1.97 = 2.50. Door 2 would now have the lowest score: the bonus rewards little evidence, not a low estimate.</div></details>
+<p class="recap"><b>So far:</b> optimism makes uncertain doors attractive; starting values do it once, and UCB's bonus does it all the time, shrinking as each door is tried, so its regret grows only like the logarithm of time. Next: what if the best door depends on something the agent can see before choosing?</p>
+<p class="srcs">Sources: optimistic initial values, <a href="http://incompleteideas.net/book/RLbook2020.pdf#page=56" target="_blank" rel="noopener noreferrer">Sutton and Barto §2.6</a>; UCB, <a href="http://incompleteideas.net/book/RLbook2020.pdf#page=57" target="_blank" rel="noopener noreferrer">§2.7, eq. 2.10</a> (c = 2 in Figure 2.4); optimism in the face of uncertainty, <a href="https://davidstarsilver.wordpress.com/wp-content/uploads/2025/04/lecture-9-exploration-and-exploitation.pdf" target="_blank" rel="noopener noreferrer">Silver, Lecture 9, slides 12 and 15 to 21</a>; <a href="https://homes.di.unimi.it/~cesabian/Pubblicazioni/ml-02.pdf" target="_blank" rel="noopener noreferrer">Auer, Cesa-Bianchi and Fischer 2002</a>. The runs and curves: the course's world engine. Thompson sampling, the other strategy with logarithmic regret: Advanced, <a href="#" data-tab="t-adv">A4</a>.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="bl-f6k">
+<div class="rd-ph">Optimism opens the door that could still be best: its estimate plus a bonus for little evidence</div>
+<div id="bl-f6"></div>
+<p class="an-cap" id="bl-f6c"></p>
+<div class="an-ctl" id="bl-f6n"></div>
+</div>
+<div class="card">
+<div class="rd-ph">Exploring where the estimates are uncertain: regret bends over</div>
+<div id="bl-f6b"></div>
+<p class="an-cap">The regret chart of section 5 with UCB (c = 2) added, the same 2,000 runs. At step 1,000 UCB's regret is 64.1, above ε-greedy's 58.5; at step 2,000 84.2 against 89.9; at step 10,000 134.7 against 330 (the course's world engine).</p>
+<div class="bl-leg"><span><i style="background:var(--mute)"></i>greedy</span><span><i style="background:var(--c5)"></i>ε-greedy, ε = 0.1</span><span><i style="background:var(--acc)"></i>UCB, c = 2</span></div>
+</div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="bl-ctx">
+<h2><span class="num">7</span>Contextual bandits: when the best door depends on what you see</h2>
+<p class="dl-def"><b>Contextual bandit</b>: a bandit in which the agent sees a context before each choice (who is asking, what they are looking at), the best action depends on that context, and the agent's choice does not change the next context.</p>
+<p><b>What if the best door depends on something the agent can see before choosing?</b> The doors always paid the same way. Most real uses are not like that. A news site choosing which article to show at the top of its page faces a bandit, with articles as doors and a click as the payout, but the best article depends on the reader: their country, their device, what they read before. The reader is the <b>context</b>. The agent now needs an estimate per context and door (in practice, a model that predicts the payout from the context's features), like lesson 0's <i>Q</i>(<i>s</i>, <i>a</i>) per cell and move: the context plays the part of the state, except that the action does not change the next context; its policy maps contexts to doors. Exploration works as before: ε-greedy uses the model's predictions as its estimates, and UCB adds a bonus for how uncertain the model's prediction is for this context (LinUCB, Advanced <a href="#" data-tab="t-adv">A6</a>). The next reader arrives whatever the site showed the last one: the choice earns a payout but does not change the next situation.</p>
+<p><b>The bandit you have probably run: an A/B test.</b> Two versions of a page are two doors, and a conversion is the payout. A classic A/B test opens both doors equally for a fixed time (explore), then ships the winner (commit). A bandit rule such as UCB shifts visitors to the better version as the evidence comes in, so it loses fewer conversions during the test, but it learns the size of the difference less precisely, because the worse version gets fewer visitors. Which one you want depends on whether the goal is reward now or a precise answer at the end (Advanced, <a href="#" data-tab="t-adv">A6</a>, runs both on 20,000 simulated visitors). Show different versions to different users and it becomes a contextual bandit.</p>
+<p><b>What a bandit cannot do.</b> In the room of lesson 0, a move changes the cell you are in, so it changes every choice that follows, and its worth shows only later. That is full RL: the next situation depends on the action. A bandit, contextual or not, has no such consequences, which is why it is the place to study exploration on its own.</p>
+<div class="llm"><div class="t">IN AN LLM</div>
+<p>RL training of a language model on many prompts is a contextual bandit if each whole answer is treated as one action: the prompt is the context, the answer is the action, and the next prompt does not depend on this answer. The payout is a reward-model score at the end plus a KL penalty at every token, which compares the trained model's token probabilities with those of the model it started from, the SFT (supervised fine-tuning) model; the summed penalty depends only on the prompt and the answer, so it is still a bandit (InstructGPT §3.5). The InstructGPT paper describes its RL stage exactly so: "a bandit environment which presents a random customer prompt and expects a response to the prompt". Seen token by token, the same answer is full RL, because each token changes the text written so far, which is the next state; lesson 8 uses both views.</p></div>
+<p class="recap"><b>So far:</b> a contextual bandit adds a situation to recognise before each choice, but no consequences; it is one of the most widely deployed forms of RL (news, ads, A/B tests). Full RL adds the consequences.</p>
+<p class="srcs">Sources: contextual bandits (associative search), <a href="http://incompleteideas.net/book/RLbook2020.pdf#page=63" target="_blank" rel="noopener noreferrer">Sutton and Barto §2.9</a>; <a href="https://davidstarsilver.wordpress.com/wp-content/uploads/2025/04/lecture-9-exploration-and-exploitation.pdf" target="_blank" rel="noopener noreferrer">Silver, Lecture 9, slides 33 to 38</a>; the InstructGPT quote, <a href="https://arxiv.org/abs/2203.02155" target="_blank" rel="noopener noreferrer">Ouyang et al. 2022, §3.5</a>. LinUCB on Yahoo! news, evaluating a policy from logs, the A/B test as explore-then-commit, where bandits run in production: Advanced, <a href="#" data-tab="t-adv">A6</a>.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">What each step up adds: a situation to recognise, then consequences that last</div>
+<div class="cx-grid">
+<div><div class="nm">Bandit (the doors)</div><div class="cx-flow"><span>open door a</span><i>→</i><span>payout of a</span><i>↺ the same three doors</i></div><p>One situation, repeated. Only exploration is left.</p></div>
+<div><div class="nm">Contextual bandit (a news site)</div><div class="cx-flow"><span class="new">context: the reader</span><i>→</i><span>article a</span><i>→</i><span>click or not, for a only</span></div><p>The next reader arrives whatever the site showed. Learn which article suits which reader.</p></div>
+<div><div class="nm">Full RL (the room)</div><div class="cx-flow"><span>cell</span><i>→</i><span>move a</span><i>→</i><span>reward −1</span><i>+</i><span class="new">next cell depends on a</span></div><p>Moves have consequences that show later: lesson 2 onwards.</p></div>
+</div>
+<p class="an-cap">Outlined: what each step adds. A bandit has one situation; a contextual bandit sees a new one each time, unaffected by its choices; in full RL the choice decides the next situation.</p>
+</div></div></div></div>
+
+<section id="bl-sum">
+<h2>Summary for later</h2>
+<div class="sum">
+<p><b>You can now</b> say what a multi-armed bandit is and why it isolates exploration; keep an average with the incremental update, and say what α does; explain why greedy can lock onto a worse door for good; run ε-greedy and UCB by hand on a few steps; and compare rules by their regret, linear or logarithmic.</p>
+<p><b>The idea in one sentence.</b> When the only way to learn what an action is worth is to take it, an agent must spend some choices on exploring: always exploiting can stay wrong forever (linear regret), exploring at a fixed rate pays forever (linear regret), and exploring where the estimates are still uncertain, less and less as they firm up, pays only logarithmically.</p>
+<p class="slogan">Estimate by averaging; explore because your estimates are wrong.</p>
+<div class="fm"><div class="eq">Update: <i>Q</i>(<i>a</i>) ← <i>Q</i>(<i>a</i>) + α [ <i>R</i> − <i>Q</i>(<i>a</i>) ], &nbsp; α = 1/<i>N</i>(<i>a</i>) for the average, or a constant</div>
+<div class="eq">ε-greedy: the greedy door with probability 1 − ε + ε/<i>k</i>, each other door ε/<i>k</i></div>
+<div class="eq">Regret after <i>T</i> steps = Σ<sub><i>t</i></sub> ( <i>q</i>* − <i>q</i>(<i>A<sub>t</sub></i>) ) = Σ<sub><i>a</i></sub> <i>N</i>(<i>a</i>) Δ(<i>a</i>)</div>
+<div class="eq">UCB: <i>A<sub>t</sub></i> = argmax<sub><i>a</i></sub> [ <i>Q</i>(<i>a</i>) + <i>c</i> √( ln <i>t</i> / <i>N</i>(<i>a</i>) ) ]</div></div>
+<div class="tw"><table class="dl-t">
+<tr><th>Rule, on the doors</th><th>How it explores</th><th>Regret, step 1,000</th><th>Regret, step 10,000</th><th>Steps on door 2 (first 1,000)</th></tr>
+<tr><td>Greedy</td><td>never</td><td>227</td><td>2,271</td><td>46.1%</td></tr>
+<tr><td>ε-greedy, ε = 0.1</td><td>a random door one step in ten, forever</td><td>58.5</td><td>330</td><td>84.9%</td></tr>
+<tr><td>Optimistic start, 5 with α = 0.1</td><td>every door disappoints in turn, at the start only</td><td>64.5</td><td>196.7</td><td>83.0%</td></tr>
+<tr><td>UCB, c = 2</td><td>a bonus for little evidence, fading</td><td>64.1</td><td>134.7</td><td>83.3%</td></tr>
+</table></div>
+<p class="small mute">The last column is the first 1,000 steps only: there UCB is still spending openings on its uncertain doors, so it sits just below ε-greedy; its bonuses keep shrinking, and by step 10,000 it explores far less (regret 134.7 against 330). 2,000 runs each, the course's world (canonical numbers and <code>src/lesson_numbers.mjs</code>).</p>
+<p><b>This lesson's 7 core ideas</b></p>
+<ol class="dl-core"><li><b>Multi-armed bandit</b>: a choice among <i>k</i> actions, repeated many times, where each action pays a random reward drawn from its own fixed distribution that the agent does not know; the goal is the largest total reward over all the choices.</li><li><b>The incremental update</b>: new estimate = old estimate + α × (target − old estimate); the target is the new evidence, target − old the error, α the step size.</li><li><b>Exploration-exploitation dilemma</b>: every choice either exploits (takes the action with the best estimate, to earn now) or explores (takes another, to improve its estimates and perhaps earn more later); an agent needs both.</li><li><b>ε-greedy</b>: with probability 1 − ε take the greedy action; with probability ε take an action chosen uniformly at random.</li><li><b>Regret</b>: the payout lost by learning, counted against an agent that knew the best action from the start: the sum of the gaps of the actions taken.</li><li><b>Optimism and UCB</b>: act as if each action were as good as it could plausibly be; UCB adds to each estimate a bonus that is large when the action has been tried few times.</li><li><b>Contextual bandit</b>: a bandit that sees a context before each choice; the best action depends on it, and the choice does not change the next context.</li></ol>
+<p><b>New terms</b></p>
+<dl class="terms">
+<dt>Arm</dt><dd>one action of a bandit (here a door).</dd>
+<dt><i>q</i>(<i>a</i>), <i>Q</i>(<i>a</i>), <i>N</i>(<i>a</i>)</dt><dd>an action's true value (its average payout), the agent's estimate of it, and how often the agent has taken it.</dd>
+<dt>Target, error, step size α</dt><dd>the new evidence an estimate moves towards; target − old estimate; the fraction of the error the estimate moves.</dd>
+<dt>Greedy</dt><dd>always take the action with the largest estimate.</dd>
+<dt>Gap Δ(<i>a</i>), <i>q</i>*</dt><dd>how much less an action is worth than the best one, whose value is <i>q</i>*.</dd>
+<dt>Linear, logarithmic regret</dt><dd>regret growing in proportion to the number of steps (the same price every step), or only like its logarithm.</dd>
+<dt>Optimistic starting values</dt><dd>estimates started far above any real value, so every action disappoints in turn and gets tried.</dd>
+<dt>Context</dt><dd>what a contextual bandit sees before choosing.</dd>
+<dt>Temperature</dt><dd>how a language model's token probabilities are reshaped before sampling: 0 is greedy, 1 samples its own probabilities.</dd>
+</dl>
+<p><b>Still broken:</b> the doors have one situation and no consequences: nothing the agent does changes where it is. In the room every move changes the cell, and a move's worth shows only in the moves that follow. Lesson 2, <a href="https://app.notion.com/p/3c65c17b0d0d81baada7e1c05ce69d01" target="_blank" rel="noopener noreferrer">Dynamic programming</a>, puts the states back, assuming at first that the rules of the room are known exactly; exploration returns in lesson 3, when they are not.</p>
+</div>
+</section>
+</div>
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<nav class="nav" id="ad-nav">
+<a href="#ad-over">A1 At a glance</a><a href="#ad-trade">A2 The trade-off in theory</a><a href="#ad-est">A3 Step sizes</a><a href="#ad-str">A4 Strategies, Thompson, gradient</a><a href="#ad-reg">A5 Regret bounds</a><a href="#ad-ctx">A6 Contextual bandits, A/B tests</a><a href="#ad-deep">A7 Exploration in full RL</a><a href="#ad-llm">A8 In LLM training</a><a href="#ad-wrong">A9 Mistakes</a>
 </nav>
 
 <div class="s3sp"><div class="s3R"><div id="stg-hr"></div></div><div class="s3L">
-<section id="rd-over">
-<h2>Bandits and exploration: the idea</h2>
+<section id="ad-over">
+<p class="small mute" id="ad-intro">This tab keeps what is true and useful about bandits and exploration but not needed to follow the lesson: more strategies (Thompson sampling, gradient bandits, explore-then-commit), the theory of regret, contextual bandits in production, and exploration in full RL and in LLM training. Each section says which lesson section it extends. Its simulations use this tab's own seeded engine (checked against Python), not the course's doors, so its arms and numbers differ from the lesson's.</p>
+<h2><span class="num">A1</span>At a glance: the same evidence, three choices</h2>
+<p class="small mute">Extends the lesson as a whole: its sections 3 to 6, plus Thompson sampling (A4), on 0/1 arms instead of the doors.</p>
 <p class="core">An agent only sees the reward of the action it takes, so it must spend some reward finding out; random exploration pays the same price every step forever (<b>linear regret</b>), while exploring where its estimates are <span class="hl">uncertain</span> makes the price shrink, growing only like the logarithm of time, which is the proven floor.</p>
 <p class="sxh">The same evidence, three choices; the same arms, four very different bills</p>
 <ol class="sx" id="sx-hr">
@@ -272,13 +605,13 @@ table.rp tr.drop td{color:var(--mute)}
 <li><b>Greedy pulls A.</b> A has the best estimate, so <b>greedy</b> pulls it. Nothing in that rule asks how much evidence stands behind each estimate: B's five pulls count as much as A's forty.</li>
 <li><b>UCB pulls B.</b> <b>UCB</b> adds a bonus √(2 ln t / n) that is large where n is small (the translucent green blocks). B's estimate (0.40) is weak and its upper bound Q + √(2 ln t / n) is the highest, 1.69 against A's 1.08 and C's 0.95, so UCB pulls B to find out.</li>
 <li><b>Thompson sampling draws.</b> <b>Thompson sampling</b> keeps a Beta posterior per arm (the shapes on the glass plates: narrow for A, wide for B), draws a plausible mean for each and pulls the highest draw: A 83%, B 17%, C 0.7% of the time (100,000 seeded draws). It explores B in proportion to the chance that B is best.</li>
-<li><b>The bill.</b> Expected regret on four 0/1 arms with means 0.9, 0.8, 0.6, 0.5 (the regret chart's far preset in section 4), 200 runs, over 10,000 pulls: greedy 650 and ε-greedy (ε = 0.1) 213 grow in a straight line; UCB1 170 and Thompson sampling 20 bend over. <span class="small mute">Derived on this page's engine (src/make_data.mjs); the arm means are illustrative.</span></li>
+<li><b>The bill.</b> Expected regret on four 0/1 arms with means 0.9, 0.8, 0.6, 0.5 (the regret chart's far preset in A5), 200 runs, over 10,000 pulls: greedy 650 and ε-greedy (ε = 0.1) 213 grow in a straight line; UCB1 170 and Thompson sampling 20 bend over. <span class="small mute">Derived on this page's engine (src/make_data.mjs); the arm means are illustrative.</span></li>
 </ol>
 </section>
 </div></div>
 
-<div id="rd-top">
-<p><b>You need</b>: the vocabulary of <a href="https://app.notion.com/p/3c65c17b0d0d8195a6c6c11ad093c16e" target="_blank" rel="noopener noreferrer">Topic: rl</a> (reward, action value <i>Q</i>, policy). Section 6 assumes states and the Bellman equation, taught on <a href="https://app.notion.com/p/3c65c17b0d0d81baada7e1c05ce69d01" target="_blank" rel="noopener noreferrer">Dynamic programming</a>.</p>
+<div id="ad-top">
+<p><b>You need</b>: the lesson on the Reading tab. A7 also assumes states and the Bellman equation, taught in lesson 2, <a href="https://app.notion.com/p/3c65c17b0d0d81baada7e1c05ce69d01" target="_blank" rel="noopener noreferrer">Dynamic programming</a>.</p>
 <dl class="terms">
 <dt>Arm</dt><dd>one of the <i>k</i> actions of a bandit; its rewards come from a fixed, unknown distribution with mean μ<sub>a</sub> (or <i>q</i>*(<i>a</i>)).</dd>
 <dt>Regret</dt><dd>reward lost against always pulling the best arm: the pulls of each worse arm times its gap Δ<sub>a</sub> = μ* − μ<sub>a</sub>.</dd>
@@ -304,8 +637,9 @@ table.rp tr.drop td{color:var(--mute)}
 <p class="small mute">Each row is derived and sourced in the section that covers it. Exploration is also one of the axes of the Taxonomy tab on <a href="https://app.notion.com/p/3c65c17b0d0d8195a6c6c11ad093c16e" target="_blank" rel="noopener noreferrer">Topic: rl</a>.</p>
 </div>
 
-<section id="rd-trade">
-<h2><span class="num">1</span>The exploration-exploitation trade-off</h2>
+<section id="ad-trade">
+<h2><span class="num">A2</span>The exploration-exploitation trade-off, in theory</h2>
+<p class="small mute">Extends lesson section 3 (the dilemma).</p>
 <p><b>Exploitation</b> takes the action believed best, maximising reward now; <b>exploration</b> takes one that looks worse, to buy information that may pay later (Silver's examples: your favourite restaurant or a new one, the best-known advert or a different one; <a href="https://davidstarsilver.wordpress.com/wp-content/uploads/2025/04/lecture-9-exploration-and-exploitation.pdf" target="_blank" rel="noopener noreferrer">Silver, Lecture 9</a>). Pure exploitation gets stuck on the first decent option, because it never collects the evidence that something else is better; pure exploration never cashes in.</p>
 <p>What makes this special to reinforcement learning: in supervised learning the labels arrive whatever the model predicts, but here <b>the agent's own choices decide which data it sees</b>, so a wrong belief about an action is never corrected if the agent stops taking it. A <b>multi-armed bandit</b> isolates exactly this: one situation repeated, <i>k</i> actions with unknown mean payoffs, no state and no delay, so nothing is left but exploration (<a href="http://incompleteideas.net/book/RLbook2020.pdf#page=47" target="_blank" rel="noopener noreferrer">Sutton and Barto, chapter 2</a>).</p>
 <details class="dp"><summary>The trade-off is "solved" in theory: Bayes-optimal play and the Gittins index <span class="mute">(1 min)</span></summary><div class="b">
@@ -314,8 +648,9 @@ table.rp tr.drop td{color:var(--mute)}
 </section>
 
 <div class="s3sp"><div class="s3L">
-<section id="rd-est">
-<h2><span class="num">2</span>The k-armed bandit and action values</h2>
+<section id="ad-est">
+<h2><span class="num">A3</span>The k-armed bandit, action values and step sizes</h2>
+<p class="small mute">Extends lesson sections 1 and 2 (the bandit, the incremental update): constant step sizes on drifting arms, and when a step-size schedule converges.</p>
 <p>At each step <i>t</i> the agent picks an action <i>A<sub>t</sub></i> from <i>k</i> options and receives a reward <i>R<sub>t</sub></i> from that action's distribution. An action's <b>value</b> is its expected reward, <i>q</i>*(<i>a</i>) = E[<i>R<sub>t</sub></i> | <i>A<sub>t</sub></i> = <i>a</i>]; the agent keeps an estimate <i>Q<sub>t</sub></i>(<i>a</i>), usually the sample average, updated without storing past rewards:</p>
 <div class="fm"><div class="eq">Q<sub>n+1</sub> = Q<sub>n</sub> + α<sub>n</sub> [R<sub>n</sub> − Q<sub>n</sub>],&nbsp;&nbsp; α<sub>n</sub> = 1/n (sample average) or α (constant)</div>
 <dl><dt>R<sub>n</sub> − Q<sub>n</sub></dt><dd>the error: how surprising the new reward is. The form NewEstimate ← OldEstimate + StepSize [Target − OldEstimate] recurs through all of RL, from TD learning to the deep methods (<a href="http://incompleteideas.net/book/RLbook2020.pdf#page=52" target="_blank" rel="noopener noreferrer">Sutton and Barto §2.4, eq. 2.3</a>)</dd>
@@ -335,9 +670,10 @@ table.rp tr.drop td{color:var(--mute)}
 <p class="small mute">Blue: sample average, every reward 1/20 = 0.05 and the initial guess erased. Orange: constant α, weight α(1 − α)<sup>20−i</sup> on reward i and (1 − α)<sup>20</sup> on the initial guess Q₁. At α = 0.1 the oldest reward gets 0.014 and Q₁ still 0.12: the constant step tracks an arm whose mean drifts (a <b>nonstationary</b> problem) but keeps a shrinking bias from its start, which is the lever behind optimistic initial values (<a href="http://incompleteideas.net/book/RLbook2020.pdf#page=56" target="_blank" rel="noopener noreferrer">§2.6</a>). The testbed tab's Nonstationary preset runs both on drifting arms: <a href="#" data-tab="t-test">10-armed testbed</a>.</p>
 </div>
 </div></div></div>
-<section id="rd-str">
+<section id="ad-str">
 <div class="s3sp"><div class="s3R"><div id="stg-bd"></div></div><div class="s3L">
-<h2><span class="num">3</span>The strategies</h2>
+<h2><span class="num">A4</span>The strategies, Thompson sampling and gradient bandits</h2>
+<p class="small mute">Extends lesson sections 3, 4 and 6 (greedy, ε-greedy, optimism and UCB) with more detail, and adds two strategies the lesson leaves out: Thompson sampling and the gradient bandit.</p>
 <p>Five ways to choose, run on the same five arms with the same pre-drawn rewards, so they differ only in the choices they make. <b>Predict</b> before the stage plays: which strategy ends with the least regret after 300 pulls, and which one's regret line never bends?</p>
 <p class="sxh">Five strategies on the same five arms, the same reward for the same arm at the same step (seed 3)</p>
 <ol class="sx" id="sx-bd">
@@ -348,9 +684,9 @@ table.rp tr.drop td{color:var(--mute)}
 <li><b>Pull 300: the bills.</b> Greedy 390, a straight line; ε-greedy 86.4, still paying on bad arms one pull in ten at the same rate as on the first day; optimistic 98.8 (its optimism used up, from here it is greedy with a constant step size); UCB 50.6 and Thompson 35.6, each with 250 of 300 pulls on arm 4. Rarely pulled arms keep a large bonus or a wide belief, so UCB and Thompson still try them now and then, less often as the evidence grows.</li>
 </ol>
 <h3>Greedy and ε-greedy</h3>
-<p><b>Greedy</b> always takes argmax<sub><i>a</i></sub> <i>Q<sub>t</sub></i>(<i>a</i>) and locks onto whichever arm looked good first. <b>ε-greedy</b> takes the greedy action with probability 1 − ε and otherwise picks uniformly among all <i>m</i> actions, so the greedy action has probability 1 − ε + ε/<i>m</i>: with ε = 0.1 and <i>m</i> = 4 that is 0.9 + 0.025 = 0.925, and each other action 0.025 (<a href="https://davidstarsilver.wordpress.com/wp-content/uploads/2025/04/lecture-5-model-free-control-.pdf" target="_blank" rel="noopener noreferrer">Silver, Lecture 5</a>). Every estimate converges, but ε-greedy keeps picking bad arms at the same rate forever, so its regret grows linearly. Decaying ε towards 0 while still trying every action infinitely often is <b>GLIE</b> (greedy in the limit with infinite exploration), the condition under which SARSA and Monte Carlo control converge; it is used on <a href="https://app.notion.com/p/3c65c17b0d0d81898a0cd4c05c744969" target="_blank" rel="noopener noreferrer">Model-free prediction and control</a>.</p>
+<p><b>Greedy</b> always takes argmax<sub><i>a</i></sub> <i>Q<sub>t</sub></i>(<i>a</i>) and locks onto whichever arm looked good first. <b>ε-greedy</b> takes the greedy action with probability 1 − ε and otherwise picks uniformly among all <i>m</i> actions, so the greedy action has probability 1 − ε + ε/<i>m</i>: with ε = 0.1 and <i>m</i> = 4 that is 0.9 + 0.025 = 0.925, and each other action 0.025 (<a href="https://davidstarsilver.wordpress.com/wp-content/uploads/2025/04/lecture-5-model-free-control-.pdf" target="_blank" rel="noopener noreferrer">Silver, Lecture 5</a>). Every estimate converges, but ε-greedy keeps picking bad arms at the same rate forever, so its regret grows linearly. Decaying ε towards 0 while still trying every action infinitely often is <b>GLIE</b> (greedy in the limit with infinite exploration), a condition for SARSA and Monte Carlo control to converge (SARSA also needs step sizes that satisfy the Robbins-Monro conditions, <a href="http://incompleteideas.net/book/RLbook2020.pdf#page=151" target="_blank" rel="noopener noreferrer">Sutton and Barto §6.4</a>); it is used on <a href="https://app.notion.com/p/3c65c17b0d0d81898a0cd4c05c744969" target="_blank" rel="noopener noreferrer">Model-free prediction and control</a>.</p>
 <h3>Optimistic initial values</h3>
-<p>Start every estimate far above any plausible reward (Sutton and Barto use +5 when true values are drawn from N(0, 1)). Whatever greedy tries disappoints it, so it moves on, and every arm is tried several times before the estimates settle (<a href="http://incompleteideas.net/book/RLbook2020.pdf#page=56" target="_blank" rel="noopener noreferrer">§2.6</a>). It needs a constant step size (a sample average erases the optimism on the first pull), and the book calls it "a simple trick that can be quite effective on stationary problems, but it is far from being a generally useful approach": its drive is spent at the start. Made principled, it is R-MAX in full RL (section 6).</p>
+<p>Start every estimate far above any plausible reward (Sutton and Barto use +5 when true values are drawn from N(0, 1)). Whatever greedy tries disappoints it, so it moves on, and every arm is tried several times before the estimates settle (<a href="http://incompleteideas.net/book/RLbook2020.pdf#page=56" target="_blank" rel="noopener noreferrer">§2.6</a>). It needs a constant step size (a sample average erases the optimism on the first pull), and the book calls it "a simple trick that can be quite effective on stationary problems, but it is far from being a generally useful approach": its drive is spent at the start. Made principled, it is R-MAX in full RL (A7).</p>
 </div></div>
 
 <div class="s3sp"><div class="s3L">
@@ -358,14 +694,14 @@ table.rp tr.drop td{color:var(--mute)}
 <p>ε-greedy explores indiscriminately; UCB prefers arms that could plausibly be the best, given how uncertain their estimates are (<a href="http://incompleteideas.net/book/RLbook2020.pdf#page=57" target="_blank" rel="noopener noreferrer">§2.7, eq. 2.10</a>):</p>
 <div class="fm"><div class="eq">A<sub>t</sub> = argmax<sub>a</sub> [ Q<sub>t</sub>(a) + c √( ln t / N<sub>t</sub>(a) ) ]</div>
 <dl><dt>N<sub>t</sub>(a)</dt><dd>how often a has been pulled before t; an unpulled arm counts as maximising</dd><dt>√(ln t / N)</dt><dd>shrinks each time a is pulled and grows slowly while it is not, so every arm is eventually retried, ever more rarely</dd><dt>c</dt><dd>the confidence level; <a href="https://homes.di.unimi.it/~cesabian/Pubblicazioni/ml-02.pdf#page=3" target="_blank" rel="noopener noreferrer">UCB1 (Auer et al. 2002)</a> uses x̄<sub>j</sub> + √(2 ln n / n<sub>j</sub>), that is c = √2, for rewards in [0, 1] (the hero's left panel)</dd></dl></div>
-<p>This is <b>optimism in the face of uncertainty</b>: act as if each arm is as good as it plausibly could be; either the optimism was right and you collect, or the pull shrinks the bonus. The book's caution: UCB "is more difficult than ε-greedy to extend beyond bandits", to nonstationary problems and to large state spaces where counting visits is not practical; section 6 is about how deep RL works around that.</p>
+<p>This is <b>optimism in the face of uncertainty</b>: act as if each arm is as good as it plausibly could be; either the optimism was right and you collect, or the pull shrinks the bonus. The book's caution: UCB "is more difficult than ε-greedy to extend beyond bandits", to nonstationary problems and to large state spaces where counting visits is not practical; A7 is about how deep RL works around that.</p>
 <h3>Thompson sampling</h3>
 <p>Keep a <b>posterior distribution</b> over each arm's mean; at every step draw one sample from each and pull the arm whose sample is highest, then update that arm's posterior. An arm is pulled with exactly the probability that it is the best under the current belief ("probability matching"). For 0/1 rewards with a uniform prior the posterior is Beta(1 + successes, 1 + failures), so the algorithm is two counters per arm and one Beta draw. Uncertain arms have wide posteriors and sometimes draw high; a bad arm's posterior narrows below the best arm's and it stops being chosen. It is the oldest method here: <a href="https://doi.org/10.1093/biomet/25.3-4.285" target="_blank" rel="noopener noreferrer">Thompson (1933)</a> proposed it "for allocating experimental effort in two-armed bandit problems arising in clinical trials" (<a href="https://arxiv.org/abs/1707.02038" target="_blank" rel="noopener noreferrer">Russo et al., tutorial</a>), and Sutton and Barto note that it "often performs similarly to the best of the distribution-free methods" (<a href="http://incompleteideas.net/book/RLbook2020.pdf#page=65" target="_blank" rel="noopener noreferrer">§2.10</a>).</p>
 <details class="dp"><summary>Gradient bandits: the one-state policy gradient <span class="mute">(1 min)</span></summary><div class="b">
 <p>Instead of estimating values, learn a <b>preference</b> <i>H<sub>t</sub></i>(<i>a</i>) per action and act by softmax, π<sub>t</sub>(<i>a</i>) = e<sup><i>H<sub>t</sub></i>(<i>a</i>)</sup> / Σ<sub><i>b</i></sub> e<sup><i>H<sub>t</sub></i>(<i>b</i>)</sup>. After each reward (<a href="http://incompleteideas.net/book/RLbook2020.pdf#page=59" target="_blank" rel="noopener noreferrer">§2.8, eq. 2.12</a>):</p>
 <div class="fm"><div class="eq">H(A<sub>t</sub>) ← H(A<sub>t</sub>) + α (R<sub>t</sub> − R̄<sub>t</sub>)(1 − π<sub>t</sub>(A<sub>t</sub>)),&nbsp;&nbsp; H(a) ← H(a) − α (R<sub>t</sub> − R̄<sub>t</sub>) π<sub>t</sub>(a) for a ≠ A<sub>t</sub></div>
 <dl><dt>R̄<sub>t</sub></dt><dd>the baseline: the average reward so far (the book's experiments include R<sub>t</sub> itself, per its footnote on p. 37)</dd><dt>R<sub>t</sub> − R̄<sub>t</sub></dt><dd>better than usual raises the chosen action's probability; worse lowers it; the others move the opposite way</dd></dl></div>
-<p>The box in §2.8 proves that the expected update equals the gradient of expected reward, so this is stochastic gradient ascent: the one-state case of the <b>policy gradient</b> (REINFORCE with a baseline). The baseline does not change the expected update, only its variance; Figure 2.5 shows what happens without it when all rewards are shifted by +4 (<a href="#" data-tab="t-test">10-armed testbed</a>, Fig. 2.5). The general case lives on <a href="https://app.notion.com/p/3ee5c17b0d0d8101a262d3620e75747c" target="_blank" rel="noopener noreferrer">Policy gradients and actor-critic</a> (section 2 for the theorem, section 4 for baselines).</p>
+<p>The box in §2.8 proves that the expected update equals the gradient of expected reward, so this is stochastic gradient ascent: the one-state case of the <b>policy gradient</b> (REINFORCE with a baseline). The baseline does not change the expected update, only its variance; Figure 2.5 shows what happens without it when all rewards are shifted by +4 (<a href="#" data-tab="t-test">10-armed testbed</a>, Fig. 2.5). The general case lives on <a href="https://app.notion.com/p/3ee5c17b0d0d8101a262d3620e75747c" target="_blank" rel="noopener noreferrer">Policy gradients and actor-critic</a> (the policy gradient theorem and baselines).</p>
 </div></details>
 <p><b>Across 2,000 tasks.</b> The <a href="#" data-tab="t-test">10-armed testbed</a> tab reruns Sutton and Barto's Figures 2.2 to 2.6 live, with Thompson sampling added and the nonstationary exercise. Its defaults reproduce the book's printed numbers independently: the best possible average reward is the expected maximum of ten standard normals, 1.539 by integration (book: "about 1.54"); greedy settles near 1.0 per step and finds the best arm in about 35% of tasks (book: "only about 1" and "approximately one-third"); ε = 0.1 stays below its 91% ceiling (src/recompute.py, 2,000 tasks).</p>
 </div><div class="s3R"><div class="s3side"><div class="card" id="bd">
@@ -381,8 +717,9 @@ table.rp tr.drop td{color:var(--mute)}
 </section>
 
 <div class="s3sp"><div class="s3L">
-<section id="rd-reg">
-<h2><span class="num">4</span>Regret, and the floor under it</h2>
+<section id="ad-reg">
+<h2><span class="num">A5</span>Regret, and the floor under it</h2>
+<p class="small mute">Extends lesson section 5 (regret): how slowly regret can grow at best, and which strategies reach that floor.</p>
 <p>Testbed curves average over a family of tasks; theory asks how much a strategy loses on <i>any</i> task against an oracle that always pulls the best arm. That loss is the <b>regret</b>, and it splits into pulls wasted on each bad arm times its gap:</p>
 <div class="fm"><div class="eq">Regret(T) = T μ* − E[ Σ<sub>t=1..T</sub> μ<sub>A<sub>t</sub></sub> ] = Σ<sub>a</sub> Δ<sub>a</sub> E[N<sub>a</sub>(T)]</div>
 <dl><dt>μ*</dt><dd>the best arm's mean; Δ<sub>a</sub> = μ* − μ<sub>a</sub> is arm a's gap</dd><dt>N<sub>a</sub>(T)</dt><dd>how often arm a is pulled in T steps (the regret decomposition, <a href="https://tor-lattimore.com/downloads/book/book.pdf#page=71" target="_blank" rel="noopener noreferrer">Lattimore and Szepesvári, Lemma 4.5</a>)</dd></dl></div>
@@ -418,19 +755,12 @@ table.rp tr.drop td{color:var(--mute)}
 <p class="small mute" id="rg-X"></p>
 <p class="small mute">At 10,000 pulls, 200 runs, close arms: greedy 607, ε-greedy 193, UCB1 261, Thompson 55; far arms: 650, 213, 170 and 20 (src/make_data.mjs, the page's engine). The Lai and Robbins constant is 12.28 per unit of ln T on close arms and 4.00 on far ones, from the formula above. On close arms UCB1 trails ε-greedy at this horizon: its constant is large when gaps are small.</p>
 </div></div></div></div>
-<section id="rd-ctx">
-<div class="s3sp"><div class="s3L">
-<h2><span class="num">5</span>Contextual bandits, A/B tests, and where bandits run in production</h2>
-<p>A <b>contextual bandit</b> sees a context first (a user's features, the page being viewed), picks an action, and sees the reward of that action only; the goal is a policy from contexts to actions. Sutton and Barto call it <b>associative search</b> and place it exactly between the bandit and full RL (<a href="http://incompleteideas.net/book/RLbook2020.pdf#page=63" target="_blank" rel="noopener noreferrer">§2.9</a>). It is the most deployed form of RL, because many products face exactly this loop: show something, see a click or not, never see what the other options would have earned.</p>
+<section id="ad-ctx">
+<h2><span class="num">A6</span>Contextual bandits, A/B tests, and where bandits run in production</h2>
+<p class="small mute">Extends lesson section 7 (contextual bandits).</p>
+<p>A <b>contextual bandit</b> sees a context first (a user's features, the page being viewed), picks an action, and sees the reward of that action only; the goal is a policy from contexts to actions. Sutton and Barto call it <b>associative search</b> and place it exactly between the bandit and full RL (<a href="http://incompleteideas.net/book/RLbook2020.pdf#page=63" target="_blank" rel="noopener noreferrer">§2.9</a>). It is one of the most widely deployed forms of RL, because many products face exactly this loop: show something, see a click or not, never see what the other options would have earned.</p>
 <div class="co warn"><div class="t">What a bandit does not do</div>A bandit's action does not change the next context. If showing an article changes what the user does next week, or a treatment changes the patient's later state, the problem is full RL with delayed consequences, and a bandit optimising the immediate click can be confidently wrong about the long run.</div>
-</div><div class="s3R"><div class="s3side"><div class="card">
-<h4>What each step up adds: a situation to recognise, then consequences that last</h4>
-<div class="cx-grid">
-<div><div class="nm">Bandit</div><div class="cx-flow"><span>pull arm a</span><i>→</i><span>reward of a</span><i>↺ same situation</i></div><p>One situation, repeated. Only exploration is left.</p></div>
-<div><div class="nm">Contextual bandit</div><div class="cx-flow"><span class="new">context x<sub>t</sub></span><i>→</i><span>action a</span><i>→</i><span>reward of a only</span></div><p>The next context arrives whatever the agent did. Learn which action suits which context.</p></div>
-<div><div class="nm">Full RL (an MDP)</div><div class="cx-flow"><span>state s<sub>t</sub></span><i>→</i><span>action a</span><i>→</i><span>reward</span><i>+</i><span class="new">next state depends on a</span></div><p>Actions have delayed consequences: credit assignment and planning (<a href="https://app.notion.com/p/3c65c17b0d0d81baada7e1c05ce69d01" target="_blank" rel="noopener noreferrer">Dynamic programming</a>).</p></div>
-</div>
-</div></div></div></div>
+<p class="small">The bandit, the contextual bandit and full RL side by side: lesson section 7, <a href="#" data-tab="t-read">on the Reading tab</a>.</p>
 
 <div class="s3sp"><div class="s3L">
 <h3>LinUCB, and evaluating a policy offline</h3>
@@ -476,13 +806,14 @@ table.rp tr.drop td{color:var(--mute)}
 <li><b>Recommendation and content:</b> Yahoo! news (above). Microsoft's Decision Service, a general contextual-bandit system, reported "two live production deployments for content recommendation that achieved click-through improvements of 25-30%, another with 18% revenue lift in the landing page" (<a href="https://arxiv.org/abs/1606.03966" target="_blank" rel="noopener noreferrer">Agarwal et al. 2016</a>).</li>
 <li><b>Advertising:</b> Bing's adPredictor paper proposes that instead of always feeding the expected click rate to the auction, "the system can sample from the posterior weight distribution", an idea it traces to Thompson, which has "the effect of bubbling up ads about whose CTR the system has a high degree of uncertainty left" (<a href="https://icml.cc/Conferences/2010/papers/901.pdf#page=7" target="_blank" rel="noopener noreferrer">Graepel et al. 2010, §5</a>; the paper says "can", not that this was the deployed default). Yahoo!'s <a href="https://proceedings.neurips.cc/paper/2011/hash/e53a0a2978c28872a4505bdb51db06dc-Abstract.html" target="_blank" rel="noopener noreferrer">Chapelle and Li (2011)</a> found on display ads and news that "Thompson sampling achieves state-of-the-art results, and in some cases significantly outperforms other alternatives like UCB", which revived the method.</li>
 <li><b>Clinical trials:</b> the field's origin (Thompson 1933) and its sharpest tension. Assigning more patients to the arm that looks better is an ethical gain, but it weakens the trial's statistical power (the A/B card's interval, in medicine): <a href="https://doi.org/10.1214/14-STS504" target="_blank" rel="noopener noreferrer">Villar, Bowden and Wason (2015)</a> find bandit designs "offer significant advantages, in terms of assigning more patients to better treatments, and severe limitations, in terms of their resulting statistical power", and propose a rule that keeps power. The cautionary example is the 1985 ECMO trial, which used randomised play-the-winner: one infant was assigned to conventional treatment and died, eleven to ECMO and all survived (<a href="https://pubmed.ncbi.nlm.nih.gov/3900904/" target="_blank" rel="noopener noreferrer">Bartlett et al. 1985</a>), a result too lopsided for many to accept as evidence.</li>
-<li><b>Inside other learners:</b> Agent57's policy chooser and UCT's tree search (section 4).</li>
+<li><b>Inside other learners:</b> Agent57's policy chooser and UCT's tree search (A5).</li>
 </ul>
 </section>
 
-<section id="rd-deep">
+<section id="ad-deep">
 <div class="s3sp"><div class="s3R"><div id="stg-gx"></div></div><div class="s3L">
-<h2><span class="num">6</span>Exploration in full RL, in brief</h2>
+<h2><span class="num">A7</span>Exploration in full RL, in brief</h2>
+<p class="small mute">Extends lesson sections 4 and 6 from one state to many: why ε-greedy is too shallow when a reward is many moves away.</p>
 <p>With states, an exploratory action's payoff may only show up many steps later, after a specific sequence of further actions. Three things get harder:</p>
 <ul>
 <li><b>Dithering is exponentially slow.</b> If a reward sits at the end of a chain of N decisions where only one of two actions keeps you on track, a uniformly random policy reaches it with probability 2<sup>−N</sup> per attempt, so it needs about 2<sup>N</sup> attempts <span class="nl d">derived</span>. What is needed is <b>deep</b> (temporally extended) exploration: "Unlike dithering strategies such as epsilon-greedy exploration, bootstrapped DQN carries out temporally-extended (or deep) exploration; this can lead to exponentially faster learning" (<a href="https://arxiv.org/abs/1602.04621" target="_blank" rel="noopener noreferrer">Osband et al. 2016</a>).</li>
@@ -539,7 +870,7 @@ table.rp tr.drop td{color:var(--mute)}
 <p><b>Pseudo-counts and hashing.</b> <a href="https://arxiv.org/abs/1606.01868" target="_blank" rel="noopener noreferrer">Bellemare et al. (2016)</a> derive a <b>pseudo-count</b> N̂(x) from a density model of observations: how much the model's probability of x rises after one more look at x says how familiar x is. The bonus is β (N̂ + 0.01)<sup>−1/2</sup> with β = 0.05. On Montezuma's Revenge their agent "consistently navigates through 15 rooms" of the first level's 24 within 50 million frames, where the agent without the bonus saw two, and scored 3,439 on average by 100 million frames. <a href="https://arxiv.org/abs/1611.04717" target="_blank" rel="noopener noreferrer">Tang et al. (2017)</a> count hashed states instead (SimHash of pixels or of learned features), bonus β/√n(φ(s)).</p>
 <p><b>Curiosity.</b> The <b>Intrinsic Curiosity Module</b> uses "the error in an agent's ability to predict the consequence of its own actions in a visual feature space learned by a self-supervised inverse dynamics model" (<a href="https://arxiv.org/abs/1705.05363" target="_blank" rel="noopener noreferrer">Pathak et al. 2017</a>); learning features through an inverse model is meant to ignore what the agent cannot affect. A <a href="https://arxiv.org/abs/1808.04355" target="_blank" rel="noopener noreferrer">large-scale study</a> trained agents with curiosity alone, no extrinsic reward, on 54 environments, and documented the <b>noisy TV</b>: add a TV with a channel-changing action to a maze and "the presence of the TV drastically slows down learning". Prediction error mixes up "new" with "random".</p>
 <p><b>RND.</b> <a href="https://arxiv.org/abs/1810.12894" target="_blank" rel="noopener noreferrer">Burda et al. (2018)</a> fix the target: a randomly initialised network that is never trained maps each observation to a feature vector, and a second network is trained to predict those features; because the target is a deterministic function of the observation, noise does not keep the error high. RND was the "first method that achieves better than average human performance on this game without using demonstrations or having access to the underlying state": a mean of 8,152 on Montezuma's Revenge against an average human 4,753 (Table 1), the best agent often finding "22 out of the 24 rooms on the first level".</p>
-<p><b>Remember and return.</b> <b>Never Give Up</b> combines a per-episode novelty bonus with RND's lifelong one and was the "first algorithm to achieve non-zero rewards (with a mean score of 8,400) in the game of Pitfall! without using demonstrations" (<a href="https://arxiv.org/abs/2002.06038" target="_blank" rel="noopener noreferrer">Badia et al. 2020a</a>); <b>Agent57</b> adds the bandit meta-controller of section 4 and is "the first deep RL agent that outperforms the standard human benchmark on all 57 Atari games" (<a href="https://arxiv.org/abs/2003.13350" target="_blank" rel="noopener noreferrer">Badia et al. 2020b</a>; the <a href="https://app.notion.com/p/3c65c17b0d0d8195a6c6c11ad093c16e" target="_blank" rel="noopener noreferrer">Milestones and benchmarks tab of Topic: rl</a> has its scores, including two mistyped MuZero entries found there). <b>Go-Explore</b> (<a href="https://arxiv.org/abs/1901.10995" target="_blank" rel="noopener noreferrer">Ecoffet et al. 2019</a>) keeps an archive of distinct states ("cells") reached so far, picks a promising one, <i>returns</i> to it (by restoring the emulator's state), explores from there, then trains a robust policy from the best trajectories. Without domain knowledge its policies averaged 43,763 on Montezuma's Revenge, "higher than the human expert mean of 34,900", and solved level 1 in 99.8% of attempts. The journal version, <a href="https://doi.org/10.1038/s41586-020-03157-9" target="_blank" rel="noopener noreferrer">"First return, then explore"</a>, adds a policy that learns to return without resets and reports that it "solves all heretofore unsolved Atari games"; with easy-to-provide domain knowledge it reaches 102,571 on Pitfall and 1,731,645 on Montezuma's Revenge (figures from the <a href="https://arxiv.org/abs/2004.12919" target="_blank" rel="noopener noreferrer">preprint</a>).</p>
+<p><b>Remember and return.</b> <b>Never Give Up</b> combines a per-episode novelty bonus with RND's lifelong one and was the "first algorithm to achieve non-zero rewards (with a mean score of 8,400) in the game of Pitfall! without using demonstrations" (<a href="https://arxiv.org/abs/2002.06038" target="_blank" rel="noopener noreferrer">Badia et al. 2020a</a>); <b>Agent57</b> adds the bandit meta-controller of A5 and is "the first deep RL agent that outperforms the standard human benchmark on all 57 Atari games" (<a href="https://arxiv.org/abs/2003.13350" target="_blank" rel="noopener noreferrer">Badia et al. 2020b</a>; the <a href="https://app.notion.com/p/3c65c17b0d0d8195a6c6c11ad093c16e" target="_blank" rel="noopener noreferrer">Milestones and benchmarks tab of Topic: rl</a> has its scores, including two mistyped MuZero entries found there). <b>Go-Explore</b> (<a href="https://arxiv.org/abs/1901.10995" target="_blank" rel="noopener noreferrer">Ecoffet et al. 2019</a>) keeps an archive of distinct states ("cells") reached so far, picks a promising one, <i>returns</i> to it (by restoring the emulator's state), explores from there, then trains a robust policy from the best trajectories. Without domain knowledge its policies averaged 43,763 on Montezuma's Revenge, "higher than the human expert mean of 34,900", and solved level 1 in 99.8% of attempts. The journal version, <a href="https://doi.org/10.1038/s41586-020-03157-9" target="_blank" rel="noopener noreferrer">"First return, then explore"</a>, adds a policy that learns to return without resets and reports that it "solves all heretofore unsolved Atari games"; with easy-to-provide domain knowledge it reaches 102,571 on Pitfall and 1,731,645 on Montezuma's Revenge (figures from the <a href="https://arxiv.org/abs/2004.12919" target="_blank" rel="noopener noreferrer">preprint</a>).</p>
 <p><b>Posterior sampling.</b> Thompson sampling's deep-RL form keeps several plausible value functions and acts greedily on one of them for a whole episode, the temporally extended exploration per-step noise lacks: <b>Bootstrapped DQN</b> trains several Q heads on bootstrapped data (<a href="https://arxiv.org/abs/1602.04621" target="_blank" rel="noopener noreferrer">Osband et al. 2016</a>), developed in <a href="https://jmlr.org/papers/v20/18-339.html" target="_blank" rel="noopener noreferrer">Osband, Van Roy, Russo and Wen (2019)</a>. <b>NoisyNet</b> learns noise in the network's weights, replacing ε-greedy and entropy bonuses, with initial noise scale σ<sub>0</sub> = 0.5 (<a href="https://arxiv.org/abs/1706.10295" target="_blank" rel="noopener noreferrer">Fortunato et al. 2017</a>); it is one of the six extensions Rainbow combines (Method atlas tab of <a href="https://app.notion.com/p/3c65c17b0d0d8195a6c6c11ad093c16e" target="_blank" rel="noopener noreferrer">Topic: rl</a>).</p>
 <p><b>Entropy.</b> A3C adds the policy's entropy to the objective, "with a weight β = 0.01 for all Atari and TORCS experiments" (<a href="https://arxiv.org/abs/1602.01783" target="_blank" rel="noopener noreferrer">Mnih et al. 2016</a>); SAC makes it the objective itself, J(π) = Σ<sub>t</sub> E[r(s<sub>t</sub>, a<sub>t</sub>) + α H(π(·|s<sub>t</sub>))], "to succeed at the task while acting as randomly as possible", with the temperature α weighing entropy against reward (<a href="https://arxiv.org/abs/1801.01290" target="_blank" rel="noopener noreferrer">Haarnoja et al. 2018</a>).</p>
 <div class="tw"><table class="rd-t">
@@ -556,18 +887,19 @@ table.rp tr.drop td{color:var(--mute)}
 </div></details>
 </section>
 
-<section id="rd-llm">
-<h2><span class="num">7</span>Exploration when training language models</h2>
+<section id="ad-llm">
+<h2><span class="num">A8</span>Exploration when training language models</h2>
+<p class="small mute">Extends the lesson's "In an LLM" boxes.</p>
 <p>RL on a pretrained language model starts from a policy that already produces sensible answers, so exploration is inherited from pretraining and controlled through sampling: several responses per prompt at a temperature around 1, so that some are right and some wrong and the advantage has something to compare (GRPO's group). In bandit terms, RL concentrates probability on arms the base model already pulls sometimes; it rarely finds arms the base model never pulls. Three results frame this, each taught on <a href="https://app.notion.com/p/3c65c17b0d0d818c9bcff7177325fe56" target="_blank" rel="noopener noreferrer">RL for LLMs</a>: base models overtake their RL-trained versions on pass@k at large k (Yue et al. 2025); performance follows R = −a e<sup>H</sup> + b in the policy's entropy H, capped at −a + b when entropy runs out (Cui et al. 2025, with Clip-Cov and KL-Cov to slow the collapse); and DAPO's Clip-Higher (ε<sub>low</sub> = 0.2, ε<sub>high</sub> = 0.28) lets rare tokens grow to keep exploring. The pipeline around them is on <a href="https://app.notion.com/p/3c65c17b0d0d81d5bed7e608d4061c7a" target="_blank" rel="noopener noreferrer">Alignment: SFT, RLHF, DPO Family, RLVR</a>; <a href="https://app.notion.com/p/3c65c17b0d0d817f9fc5cb9a9fbcbee5" target="_blank" rel="noopener noreferrer">DeepSeekMath</a> (GRPO) and <a href="https://app.notion.com/p/3c65c17b0d0d813faca4f7a51eaa0c65" target="_blank" rel="noopener noreferrer">DeepSeek-R1</a> (RL from a base model without supervised warm-up) show what this exploration produced at scale.</p>
 </section>
 
-<section id="rd-wrong">
-<h2>Common mistakes</h2>
+<section id="ad-wrong">
+<h2><span class="num">A9</span>Common mistakes</h2>
 <details class="mist"><summary>Breaking ties by taking the first arm</summary><div class="b">With all estimates equal at the start, "argmax" in most libraries returns the first index, so a greedy agent always starts on arm 1 and the results depend on arm order. Sutton and Barto break ties at random; so does every simulation on this page except the strategies animation, where the fixed tie rule is visible and stated.</div></details>
-<details class="mist"><summary>Reading one run, or a few, as a result</summary><div class="b">A single bandit run is dominated by luck (try the five seeds in section 3). The book averages 2,000 tasks; on the testbed tab, compare 200 with 2,000 to see how much of a curve's wiggle is noise.</div></details>
+<details class="mist"><summary>Reading one run, or a few, as a result</summary><div class="b">A single bandit run is dominated by luck (try the five seeds in A4). The book averages 2,000 tasks; on the testbed tab, compare 200 with 2,000 to see how much of a curve's wiggle is noise.</div></details>
 <details class="mist"><summary>Using UCB's constant outside its scale</summary><div class="b">UCB1's √(2 ln n / n<sub>j</sub>) assumes rewards in [0, 1]. With rewards in the hundreds the bonus is negligible and UCB is greedy; with rewards in [0, 0.01] it explores almost uniformly. Rescale the rewards or tune c (Figure 2.6 shows how much c matters).</div></details>
 <details class="mist"><summary>Treating optimistic initial values as a general method</summary><div class="b">Optimism explores only at the start. With sample averages it vanishes after one pull of each arm, and in a nonstationary task it never comes back (§2.6). R-MAX makes it principled by tying optimism to counts.</div></details>
-<details class="mist"><summary>Reading the Lai and Robbins bound as a finite-time floor</summary><div class="b">It is a statement about the slope against ln T in the limit. A good algorithm can sit below the line at any T you can afford to run (the regret chart in section 4 shows Thompson sampling doing exactly that).</div></details>
+<details class="mist"><summary>Reading the Lai and Robbins bound as a finite-time floor</summary><div class="b">It is a statement about the slope against ln T in the limit. A good algorithm can sit below the line at any T you can afford to run (the regret chart in A5 shows Thompson sampling doing exactly that).</div></details>
 <details class="mist"><summary>Crediting Thompson sampling for a matched prior</summary><div class="b">On the 10-armed testbed Thompson sampling with a N(0, 1) prior uses the exact distribution the tasks are drawn from. With a wrong or overconfident prior it can under-explore; report the prior with the result.</div></details>
 <details class="mist"><summary>Stopping an A/B test the first time it looks significant</summary><div class="b">The test's p-values and intervals assume its length was fixed in advance; they "are wholly unreliable if users endogenously choose samples sizes by <i>continuously monitoring</i> their tests" (<a href="https://arxiv.org/abs/1512.04922" target="_blank" rel="noopener noreferrer">Johari, Pekelis and Walsh, Always valid inference</a>). To stop early, use a sequential test built for it (their always-valid p-values) or a bandit, which needs no stopping rule.</div></details>
 <details class="mist"><summary>Expecting a novelty bonus to ignore noise</summary><div class="b">Prediction-error curiosity is drawn to anything unpredictable (the noisy TV). RND's fixed random target and counts of states avoid that particular trap, but any bonus can distract from the task if it is not scaled down as the task reward appears.</div></details>
@@ -601,18 +933,36 @@ table.rp tr.drop td{color:var(--mute)}
 <div class="tab" id="t-more" role="tabpanel" hidden>
 <section id="s-more">
 <h2>Further reading</h2>
-<p>The Reading tab (27 minutes, plus 9 in closed details) goes from the trade-off through bandit algorithms, regret, contextual bandits and A/B tests, and exploration in full RL to LLM training. Links open in a new tab, with reading times (estimated for external resources).</p>
+<p>Links open in a new tab. Times are estimates: for knowledge base pages, the page's own reading time where it states one.</p>
+<h3 id="more-best">For this lesson</h3>
+<div class="grid">
+<div class="sp"><div class="n"><a href="https://davidstarsilver.wordpress.com/teaching/" target="_blank" rel="noopener noreferrer">David Silver, Lecture 9 "Exploration and Exploitation"</a></div><p>The lecture this lesson follows (slides: <a href="https://davidstarsilver.wordpress.com/wp-content/uploads/2025/04/lecture-9-exploration-and-exploitation.pdf" target="_blank" rel="noopener noreferrer">PDF</a>). Slides 3 to 5: the dilemma (section 3); 6: the multi-armed bandit (section 1); 7 to 9: regret, counts and gaps, linear regret (section 5); 10 and 11: greedy and ε-greedy (sections 3 and 4); 12: optimistic initialisation (section 6); 13 and 14: decaying ε and the lower bound (Advanced A4, A5); 15 to 21: optimism and UCB (section 6); 22 to 25: Bayesian bandits and Thompson sampling (A4); 26 to 32: information state search (A2); 33 to 38: contextual bandits and LinUCB (section 7, A6); 39 to 47: exploration in MDPs (A7). Silver writes <i>Q</i>(<i>a</i>) for the true value and <i>Q̂</i> for the estimate, where this lesson writes <i>q</i>(<i>a</i>) and <i>Q</i>(<i>a</i>). <span class="rt">(about 45 min)</span></p></div>
+<div class="sp"><div class="n"><a href="http://incompleteideas.net/book/RLbook2020.pdf#page=47" target="_blank" rel="noopener noreferrer">Sutton and Barto, chapter 2 "Multi-armed Bandits"</a></div><p>The same material in the book, with the 10-armed testbed: §2.1 and §2.2 the bandit and action values (sections 1 and 3), §2.3 the testbed (the <a href="#" data-tab="t-test">10-armed testbed</a> tab), §2.4 the incremental update (section 2), §2.5 constant step sizes (section 2, A3), §2.6 optimistic initial values and §2.7 UCB (section 6), §2.8 gradient bandits (A4), §2.9 contextual bandits (section 7), §2.10 Thompson sampling and the Gittins index (A2, A4). <span class="rt">(about 1h 30m)</span></p></div>
+</div>
+<h3>More of the best resources</h3>
+<div class="grid">
+<div class="sp"><div class="n"><a href="https://lilianweng.github.io/posts/2018-01-23-multi-armed-bandit/" target="_blank" rel="noopener noreferrer">Lilian Weng: The Multi-Armed Bandit Problem and Its Solutions</a></div><p>A compact walk through ε-greedy, UCB and Thompson sampling with code. <span class="rt">(about 20 min)</span></p></div>
+<div class="sp"><div class="n"><a href="https://lilianweng.github.io/posts/2020-06-07-exploration-drl/" target="_blank" rel="noopener noreferrer">Lilian Weng: Exploration Strategies in Deep RL</a></div><p>A map of count-based, prediction-based and memory-based exploration (Advanced A7's families, with many more). <span class="rt">(about 50 min)</span></p></div>
+<div class="sp"><div class="n"><a href="https://arxiv.org/abs/1707.02038" target="_blank" rel="noopener noreferrer">Russo et al.: A Tutorial on Thompson Sampling</a></div><p>When and why probability matching works, with examples beyond Bernoulli arms. <span class="rt">(about 2h)</span></p></div>
+<div class="sp"><div class="n"><a href="https://tor-lattimore.com/downloads/book/book.pdf" target="_blank" rel="noopener noreferrer">Lattimore and Szepesvári: Bandit Algorithms</a></div><p>The reference text: regret decomposition, UCB and KL-UCB, lower bounds, linear and contextual bandits. Chapters 4 to 10 and 15 cover lesson section 5 and Advanced A5; chapter 6 (explore-then-commit) and §1.2 the A/B test. <span class="rt">(about 6h for those chapters)</span></p></div>
+<div class="sp"><div class="n"><a href="https://arxiv.org/abs/1904.07272" target="_blank" rel="noopener noreferrer">Slivkins: Introduction to Multi-Armed Bandits</a></div><p>A shorter book-length survey, good on contextual bandits. <span class="rt">(about 4h)</span></p></div>
+<div class="sp"><div class="n"><a href="https://arxiv.org/abs/1003.0146" target="_blank" rel="noopener noreferrer">Li et al. 2010: LinUCB on Yahoo! news</a></div><p>The contextual bandit paper behind Advanced A6, with its offline replay evaluation. <span class="rt">(about 40 min)</span></p></div>
+<div class="sp"><div class="n"><a href="https://arxiv.org/abs/1810.12894" target="_blank" rel="noopener noreferrer">Burda et al. 2018: Random Network Distillation</a></div><p>A short, clear paper on the novelty bonus most used in deep RL. <span class="rt">(about 40 min)</span></p></div>
+<div class="sp"><div class="n"><a href="https://arxiv.org/abs/2004.12919" target="_blank" rel="noopener noreferrer">Ecoffet et al.: First return, then explore</a></div><p>Go-Explore's full version: detachment, derailment, and the archive. <span class="rt">(about 1h)</span></p></div>
+</div>
+<span id="more-end-best"></span>
 <h3>On this page</h3>
 <div class="grid">
+<div class="sp"><div class="n"><a href="#" data-tab="t-adv">Advanced</a></div><p>The old Reading tab, kept whole: Thompson sampling, gradient bandits, step sizes, regret bounds (Lai and Robbins), contextual bandits in production and A/B tests, exploration in deep RL and in LLM training, and common mistakes.</p></div>
 <div class="sp"><div class="n"><a href="#" data-tab="t-test">10-armed testbed</a></div><p>Sutton and Barto's Figures 2.2 to 2.6 rerun live over 2,000 tasks, plus Thompson sampling and the nonstationary exercise, with the book's printed numbers checked.</p></div>
 </div>
-<h3>The parent topic and its tabs</h3>
+<h3>The course: lesson 0 and its tabs</h3>
 <div class="grid">
-<div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d8195a6c6c11ad093c16e" target="_blank" rel="noopener noreferrer">Topic: rl</a></div><p>The short intuitive overview of RL: one target (the Bellman equation), many estimators. Its <b>Taxonomy</b> tab classifies methods on 18 axes, exploration among them; its <b>Method atlas</b> tab puts 47 methods on one grid (DQN, Rainbow, PPO, SAC, GRPO...); its <b>Milestones and benchmarks</b> tab has the Atari results this page's Montezuma's Revenge table sits among (Agent57, MuZero). <span class="rt">(17 min, plus 2 in closed details)</span></p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d8195a6c6c11ad093c16e" target="_blank" rel="noopener noreferrer">Topic: rl</a></div><p>Lesson 0: what RL is, on the room (the loop, the return, policies, values). Its deeper tabs map the whole field: <b>The field at a glance</b>, <b>Taxonomy</b> (methods on many axes, exploration among them), <b>Method atlas</b> and <b>Milestones and benchmarks</b> (the Atari results that Advanced A7's Montezuma's Revenge table sits among). <span class="rt">(25 min, plus 1 in closed details)</span></p></div>
 </div>
-<h3>Sibling pages, in reading order</h3>
+<h3>The other lessons, in reading order</h3>
 <div class="grid">
-<div class="sp"><div class="n">Bandits and exploration</div><p>This page: the first of the eight.</p></div>
+<div class="sp"><div class="n">Bandits and exploration</div><p>This page: lesson 1 of the course.</p></div>
 <div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d81baada7e1c05ce69d01" target="_blank" rel="noopener noreferrer">Dynamic programming</a></div><p>Planning with a known model: policy evaluation, policy and value iteration. No exploration needed, because the model is given.</p></div>
 <div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d81898a0cd4c05c744969" target="_blank" rel="noopener noreferrer">Model-free prediction and control</a></div><p>Monte Carlo, TD, SARSA and Q-learning, where ε-greedy and GLIE do their work; cliff walking shows on-policy exploration's cost.</p></div>
 <div class="sp"><div class="n"><a href="https://app.notion.com/p/3ee5c17b0d0d818689b2c0dbce434ece" target="_blank" rel="noopener noreferrer">Value-based deep RL</a></div><p>DQN and its fixes, including NoisyNet inside Rainbow.</p></div>
@@ -627,24 +977,355 @@ table.rp tr.drop td{color:var(--mute)}
 <div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d817f9fc5cb9a9fbcbee5" target="_blank" rel="noopener noreferrer">DeepSeekMath (2024)</a></div><p>Introduces GRPO, whose group of samples per prompt is its exploration. <span class="rt">(25 min read)</span></p></div>
 <div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d813faca4f7a51eaa0c65" target="_blank" rel="noopener noreferrer">DeepSeek-R1 (2025)</a></div><p>RL from a base model with no supervised warm-up (R1-Zero): what inherited exploration can reach. <span class="rt">(34 min read)</span></p></div>
 </div>
-<h3>Best resources</h3>
-<div class="grid">
-<div class="sp"><div class="n"><a href="http://incompleteideas.net/book/RLbook2020.pdf#page=47" target="_blank" rel="noopener noreferrer">Sutton and Barto, chapter 2: Multi-armed Bandits</a></div><p>The source of the testbed, every strategy in sections 2 and 3, and the exercises. <span class="rt">(about 1h 30m)</span></p></div>
-<div class="sp"><div class="n"><a href="https://davidstarsilver.wordpress.com/wp-content/uploads/2025/04/lecture-9-exploration-and-exploitation.pdf" target="_blank" rel="noopener noreferrer">David Silver, Lecture 9: Exploration and Exploitation</a></div><p>Slides: regret, optimism, probability matching, information state search, contextual bandits, and the MDP extensions. <span class="rt">(about 45 min)</span></p></div>
-<div class="sp"><div class="n"><a href="https://lilianweng.github.io/posts/2018-01-23-multi-armed-bandit/" target="_blank" rel="noopener noreferrer">Lilian Weng: The Multi-Armed Bandit Problem and Its Solutions</a></div><p>A compact walk through ε-greedy, UCB and Thompson sampling with code. <span class="rt">(about 20 min)</span></p></div>
-<div class="sp"><div class="n"><a href="https://lilianweng.github.io/posts/2020-06-07-exploration-drl/" target="_blank" rel="noopener noreferrer">Lilian Weng: Exploration Strategies in Deep RL</a></div><p>A map of count-based, prediction-based and memory-based exploration (section 6's families, with many more). <span class="rt">(about 50 min)</span></p></div>
-<div class="sp"><div class="n"><a href="https://arxiv.org/abs/1707.02038" target="_blank" rel="noopener noreferrer">Russo et al.: A Tutorial on Thompson Sampling</a></div><p>When and why probability matching works, with examples beyond Bernoulli arms. <span class="rt">(about 2h)</span></p></div>
-<div class="sp"><div class="n"><a href="https://tor-lattimore.com/downloads/book/book.pdf" target="_blank" rel="noopener noreferrer">Lattimore and Szepesvári: Bandit Algorithms</a></div><p>The reference text: regret decomposition, UCB and KL-UCB, lower bounds, linear and contextual bandits. Chapters 4 to 10 and 15 cover this page's section 4; chapter 6 (explore-then-commit) and §1.2 the A/B test. <span class="rt">(about 6h for those chapters)</span></p></div>
-<div class="sp"><div class="n"><a href="https://arxiv.org/abs/1904.07272" target="_blank" rel="noopener noreferrer">Slivkins: Introduction to Multi-Armed Bandits</a></div><p>A shorter book-length survey, good on contextual bandits. <span class="rt">(about 4h)</span></p></div>
-<div class="sp"><div class="n"><a href="https://arxiv.org/abs/1003.0146" target="_blank" rel="noopener noreferrer">Li et al. 2010: LinUCB on Yahoo! news</a></div><p>The contextual bandit paper behind section 5, with its offline replay evaluation. <span class="rt">(about 40 min)</span></p></div>
-<div class="sp"><div class="n"><a href="https://arxiv.org/abs/1810.12894" target="_blank" rel="noopener noreferrer">Burda et al. 2018: Random Network Distillation</a></div><p>A short, clear paper on the novelty bonus most used in deep RL. <span class="rt">(about 40 min)</span></p></div>
-<div class="sp"><div class="n"><a href="https://arxiv.org/abs/2004.12919" target="_blank" rel="noopener noreferrer">Ecoffet et al.: First return, then explore</a></div><p>Go-Explore's full version: detachment, derailment, and the archive. <span class="rt">(about 1h)</span></p></div>
-</div>
-<p class="foot">Built from the repository's source (src/). The simulations run on a seeded engine checked value for value against an independent Python implementation (src/recompute.py, src/check_engine.mjs). Read 4 October 2026; rebuilt 24 October 2026.</p>
+<p class="foot">Built from the repository's source (src/). The simulations run on a seeded engine checked value for value against an independent Python implementation (src/recompute.py, src/check_engine.mjs). Read 4 October 2026; rebuilt 24 October 2026; rebuilt as lesson 1 of the course 16 December 2026 (the lesson's numbers come from the course's shared world: src/lesson_numbers.mjs and src/doors.py).</p>
 </section>
 </div>
 <div id="jsErr" hidden style="margin:12px 0;padding:10px 12px;border:1px solid #c2703a;border-radius:8px;font:13px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap"></div>
 <script>window.__jsErr=function(m){try{var d=document.getElementById("jsErr");d.hidden=false;d.textContent+=(d.textContent?"\n":"Something on this page failed to load. Please send this message:\n")+m}catch(e){}};window.addEventListener("error",function(e){if(/ResizeObserver loop/.test(e.message||""))return;window.__jsErr((e.message||"error")+" (line "+e.lineno+")")});window.addEventListener("unhandledrejection",function(e){window.__jsErr("promise: "+(e.reason&&e.reason.message||e.reason))});</script>
+<script>/* world: world.js */
+// ---- RLW: the RL course's running world (src/world/README.md). Pure functions, no DOM. world.py is the reference; check_world.mjs compares them. ----
+// Same operations in the same order as world.py, so seeded runs match bit for bit: plain loops, powers by repeated multiplication,
+// ln and cos from + - * / only (V8 and libm differ in the last bit of Math.log and Math.cos).
+// Cells are numbered i = row * w + column (row 0 at the top); names like a chessboard (A1 top left). Actions 0..3 = U D L R.
+(function(root){
+'use strict';
+// ---- random numbers ----
+function rng(seed){let a=seed>>>0;return function(){a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296}}
+const hs=(seed,a,b)=>(seed*7919+a*104729+b*15485863+13)%4294967296;
+const LN2=0.6931471805599453,PI=3.141592653589793;
+function ln(x){let e=0;while(x>=1.4142135623730951){x=x/2;e+=1}while(x<0.7071067811865476){x=x*2;e-=1}
+  const z=(x-1)/(x+1),z2=z*z;let s=0;for(let k=13;k>0;k--)s=s*z2+1/(2*k-1);return 2*z*s+e*LN2}
+function cos2pi(v){const x=2*PI*v-PI,x2=x*x;let s=1;for(let k=22;k>0;k--)s=1-x2/((2*k)*(2*k-1))*s;return -s}
+const sqrt=x=>x>0?Math.sqrt(x):0;
+function gauss(r){const u=r(),v=r();return sqrt(-2*ln(1-u))*cos2pi(v)}
+
+// ---- grids ----
+const DIRS=[[-1,0],[1,0],[0,-1],[0,1]],ACT='UDLR',PERP=[[2,3],[2,3],[0,1],[0,1]];
+const cname=(g,i)=>String.fromCharCode(97+i%g.w)+(Math.floor(i/g.w)+1);
+const cidx=(g,nm)=>(parseInt(nm.slice(1),10)-1)*g.w+(nm.charCodeAt(0)-97);
+// terminals: {cell: reward of the move entering it}; walls stop a move; a cliff cell gives cliffReward and sends the agent to start; slip: probability of each perpendicular way
+function makeGrid(o){
+  const g={name:o.name||'',w:o.w,h:o.h,n:o.w*o.h,slip:o.slip||0,step:o.stepReward===undefined?-1:o.stepReward,cliffR:o.cliffReward===undefined?-100:o.cliffReward};
+  g.start=cidx(g,o.start);g.term={};for(const k in o.terminals)g.term[cidx(g,k)]=o.terminals[k];
+  g.walls=new Set((o.walls||[]).map(k=>cidx(g,k)));g.cliff=new Set((o.cliff||[]).map(k=>cidx(g,k)));
+  g.goal=Object.keys(o.terminals).filter(k=>o.terminals[k]>=-1).map(k=>cidx(g,k));
+  g.live=[];for(let i=0;i<g.n;i++)if(!g.walls.has(i)&&!(i in g.term)&&!g.cliff.has(i))g.live.push(i);
+  return g}
+function move(g,s,d){const r=Math.floor(s/g.w),c=s%g.w,nr=r+DIRS[d][0],nc=c+DIRS[d][1];
+  if(nr<0||nr>=g.h||nc<0||nc>=g.w)return s;const n=nr*g.w+nc;return g.walls.has(n)?s:n}
+// [next, reward, done, fell]
+function result(g,s,d){const n=move(g,s,d);if(g.cliff.has(n))return[g.start,g.cliffR,false,true];
+  if(n in g.term)return[n,g.term[n],true,false];return[n,g.step,false,false]}
+// [[p, next, reward, done, direction taken]]: the intended way first, then the two perpendicular ways
+function outcomes(g,s,a){if(g.slip===0){const x=result(g,s,a);return[[1,x[0],x[1],x[2],a]]}
+  const x=result(g,s,a),out=[[1-2*g.slip,x[0],x[1],x[2],a]];
+  for(const d of PERP[a]){const y=result(g,s,d);out.push([g.slip,y[0],y[1],y[2],d])}return out}
+// sample one move: {s, r, done, d (direction taken), fell}; one uniform only when the floor slips
+function step(g,s,a,r){let d=a;if(g.slip>0){const u=r();d=u<1-2*g.slip?a:u<1-g.slip?PERP[a][0]:PERP[a][1]}
+  const x=result(g,s,d);return{s:x[0],r:x[1],done:x[2],d,fell:x[3]}}
+const stage1=()=>makeGrid({name:'1. The room',w:4,h:4,start:'a1',terminals:{d4:-1}});
+const stage2=()=>makeGrid({name:'2. The slippery floor',w:4,h:4,start:'a1',terminals:{d4:-1},slip:0.1});
+const stage3=()=>Object.assign(stage2(),{name:'3. The hidden model'});
+function stage4(w){w=w||6;const cols=[];for(let c=0;c<w;c++)cols.push(String.fromCharCode(97+c));
+  return makeGrid({name:'4. The cliff',w,h:4,start:'a4',terminals:{[cols[w-1]+'4']:-1},cliff:cols.slice(1,-1).map(c=>c+'4')})}
+function stage5(){const walls=[];for(let r=1;r<=15;r++)walls.push('f'+r);for(let r=6;r<=20;r++)walls.push('k'+r);for(let r=1;r<=15;r++)walls.push('p'+r);
+  return makeGrid({name:'5. The big room',w:20,h:20,start:'a1',terminals:{t20:-1},walls})}
+const stage6=()=>makeGrid({name:'6. The fog',w:5,h:2,start:'a1',terminals:{a2:-10,c2:10,e2:-10},walls:['b2','d2']});
+const xy=(g,s)=>[(s%g.w)/(g.w-1),Math.floor(s/g.w)/(g.h-1)];
+
+// ---- policies (arrays over cells: 4 probabilities, null off the live cells) and Bellman backups ----
+function uniform(g){const p=new Array(g.n).fill(null);for(const s of g.live)p[s]=[0.25,0.25,0.25,0.25];return p}
+function detPolicy(g,acts){const p=new Array(g.n).fill(null);for(const s of g.live)p[s]=[0,1,2,3].map(a=>a===acts[s]?1:0);return p}
+function qBackup(g,V,s,a,gamma){let q=0;for(const o of outcomes(g,s,a))q=q+o[0]*(o[2]+(o[3]?0:gamma*V[o[1]]));return q}
+function vBackup(g,V,pi,s,gamma){let v=0;for(let a=0;a<4;a++)if(pi[s][a]>0)v=v+pi[s][a]*qBackup(g,V,s,a,gamma);return v}
+const zeros=g=>new Array(g.n).fill(0);
+// iterative policy evaluation from V = 0 (synchronous, or in place in cell order); history[k] = V after k sweeps
+function policyEval(g,pi,gamma,o){o=o||{};const th=o.theta===undefined?1e-10:o.theta,mx=o.maxSweeps||100000;
+  const V=zeros(g),hist=[V.slice()],deltas=[];
+  for(let k=0;k<mx;k++){const src=o.inPlace?V:V.slice();let delta=0;
+    for(const s of g.live){const v=vBackup(g,src,pi,s,gamma),d=Math.abs(v-V[s]);if(d>delta)delta=d;V[s]=v}
+    hist.push(V.slice());deltas.push(delta);if(delta<th)break}
+  return{history:hist,deltas,sweeps:deltas.length}}
+// Gaussian elimination with partial pivoting
+function solve(A,b){const n=b.length,M=A.map((r,i)=>r.concat([b[i]]));
+  for(let c=0;c<n;c++){let p=c;for(let r=c+1;r<n;r++)if(Math.abs(M[r][c])>Math.abs(M[p][c]))p=r;
+    const t=M[c];M[c]=M[p];M[p]=t;
+    for(let r=0;r<n;r++)if(r!==c&&M[r][c]!==0){const f=M[r][c]/M[c][c];for(let k=c;k<=n;k++)M[r][k]=M[r][k]-f*M[c][k]}}
+  return M.map((r,i)=>r[n]/r[i])}
+// V^pi exactly: (I - gamma P) V = r over the live cells
+function evalExact(g,pi,gamma){const L=g.live,ix={},n=L.length;L.forEach((s,i)=>ix[s]=i);
+  const A=L.map(()=>new Array(n).fill(0)),b=new Array(n).fill(0);
+  for(const s of L){const i=ix[s];A[i][i]=A[i][i]+1;
+    for(let a=0;a<4;a++){const pa=pi[s][a];if(pa===0)continue;
+      for(const o of outcomes(g,s,a)){const w=pa*o[0];b[i]=b[i]+w*o[2];if(!o[3]&&(o[1] in ix))A[i][ix[o[1]]]=A[i][ix[o[1]]]-w*gamma}}}
+  const x=solve(A,b),V=zeros(g);for(const s of L)V[s]=x[ix[s]];return V}
+// greedy policy, uniform over the actions within tol of the best; also the Q table
+function greedy(g,V,gamma,tol){tol=tol===undefined?1e-9:tol;const pi=new Array(g.n).fill(null),Q=new Array(g.n).fill(null);
+  for(const s of g.live){const q=[0,1,2,3].map(a=>qBackup(g,V,s,a,gamma));let best=q[0];for(let a=1;a<4;a++)if(q[a]>best)best=q[a];
+    const ties=[0,1,2,3].filter(a=>q[a]>=best-tol);pi[s]=[0,1,2,3].map(a=>ties.includes(a)?1/ties.length:0);Q[s]=q}
+  return{pi,Q}}
+const samePolicy=(g,p1,p2)=>g.live.every(s=>p1[s].every((x,a)=>x===p2[s][a]));
+// from pi0 (default uniform random): evaluate exactly, improve greedily keeping ties, until the policy repeats
+function policyIteration(g,gamma,pi0){let pi=pi0||uniform(g);const hist=[];
+  for(;;){const V=evalExact(g,pi,gamma),np=greedy(g,V,gamma).pi;hist.push({V,pi:np});if(samePolicy(g,np,pi)||hist.length>100)break;pi=np}
+  const last=hist[hist.length-1];return{history:hist,iterations:hist.length,V:last.V,pi:last.pi}}
+// synchronous value iteration from V = 0 until the largest change < theta
+function valueIteration(g,gamma,theta,mx){theta=theta===undefined?1e-10:theta;mx=mx||100000;const V=zeros(g),hist=[V.slice()],deltas=[];
+  for(let k=0;k<mx;k++){const old=V.slice();let delta=0;
+    for(const s of g.live){let best=-Infinity;for(let a=0;a<4;a++){const q=qBackup(g,old,s,a,gamma);if(q>best)best=q}
+      const d=Math.abs(best-old[s]);if(d>delta)delta=d;V[s]=best}
+    hist.push(V.slice());deltas.push(delta);if(delta<theta)break}
+  return{history:hist,deltas,sweeps:deltas.length,V,pi:greedy(g,V,gamma).pi}}
+
+// ---- episodes and prediction ----
+function sampleAction(p,r){const u=r();let c=0;for(let a=0;a<p.length;a++){c=c+p[a];if(u<c)return a}for(let a=p.length-1;a>=0;a--)if(p[a]>0)return a}
+// one episode: {s:[S0..ST], a, r:[R1..RT], d (directions taken), done}; a deterministic policy draws no random numbers for its choices
+function episode(g,pi,r,start,maxSteps){let s=start===undefined||start===null?g.start:start;maxSteps=maxSteps||1000;
+  const S=[s],A=[],R=[],D=[];let done=false;
+  for(let t=0;t<maxSteps;t++){const p=pi[s],a=p.indexOf(1)>=0?p.indexOf(1):sampleAction(p,r),x=step(g,s,a,r);
+    A.push(a);R.push(x.r);D.push(x.d);S.push(x.s);s=x.s;done=x.done;if(done)break}
+  return{s:S,a:A,r:R,d:D,done}}
+function returns(ep,gamma){const T=ep.r.length,G=new Array(T+1).fill(0);for(let t=T-1;t>=0;t--)G[t]=ep.r[t]+gamma*G[t+1];return G.slice(0,T)}
+// constant-alpha Monte Carlo (every visit, or first visit), applied after each episode in time order
+function mcPredict(g,eps,gamma,alpha,firstVisit,V0){const V=V0?V0.slice():zeros(g),hist=[];
+  for(const ep of eps){const G=returns(ep,gamma),seen=new Set(),ups=[];
+    for(let t=0;t<G.length;t++){const s=ep.s[t];if(firstVisit&&seen.has(s))continue;seen.add(s);const old=V[s];V[s]=old+alpha*(G[t]-old);ups.push({t,s,G:G[t],old,new:V[s]})}
+    hist.push({updates:ups,V:V.slice()})}
+  return{history:hist,V}}
+// TD(0) after every step; V(terminal) = 0
+function td0(g,eps,gamma,alpha,V0){const V=V0?V0.slice():zeros(g),hist=[];
+  for(const ep of eps){const ups=[],T=ep.r.length;
+    for(let t=0;t<T;t++){const s=ep.s[t],n=ep.s[t+1],last=ep.done&&t===T-1,target=ep.r[t]+(last?0:gamma*V[n]),old=V[s];
+      V[s]=old+alpha*(target-old);ups.push({t,s,r:ep.r[t],next:n,target,old,new:V[s]})}
+    hist.push({updates:ups,V:V.slice()})}
+  return{history:hist,V}}
+// n-step TD (Sutton and Barto 7.1), in time order
+function nstepTD(g,eps,n,gamma,alpha,V0){const V=V0?V0.slice():zeros(g),hist=[];
+  for(const ep of eps){const T=ep.r.length,ups=[];
+    for(let t=0;t<T;t++){let G=0,gk=1;for(let i=t;i<Math.min(t+n,T);i++){G=G+gk*ep.r[i];gk=gk*gamma}
+      if(t+n<T||!ep.done)G=G+gk*V[ep.s[Math.min(t+n,T)]];
+      const s=ep.s[t],old=V[s];V[s]=old+alpha*(G-old);ups.push({t,s,target:G,old,new:V[s]})}
+    hist.push({updates:ups,V:V.slice()})}
+  return{history:hist,V}}
+// the lambda-return for every t with V fixed: G^l_t = R_{t+1} + gamma ((1 - lam) V(S_{t+1}) + lam G^l_{t+1})
+function lambdaReturns(ep,V,gamma,lam){const T=ep.r.length,out=new Array(T).fill(0);let nxt=0;
+  for(let t=T-1;t>=0;t--){const last=ep.done&&t===T-1,vn=last?0:V[ep.s[t+1]];if(t===T-1&&!last)nxt=vn;
+    out[t]=ep.r[t]+gamma*((1-lam)*vn+lam*nxt);nxt=out[t]}
+  return out}
+function offlineLambda(g,eps,gamma,lam,alpha,V0){const V=V0?V0.slice():zeros(g),hist=[];
+  for(const ep of eps){const Gl=lambdaReturns(ep,V,gamma,lam),ups=[];
+    for(let t=0;t<Gl.length;t++){const s=ep.s[t],old=V[s];V[s]=old+alpha*(Gl[t]-old);ups.push({t,s,target:Gl[t],old,new:V[s]})}
+    hist.push({updates:ups,V:V.slice()})}
+  return{history:hist,V}}
+
+// ---- control ----
+function epsGreedy(Qs,eps,r){if(r()<eps)return Math.floor(r()*4);let best=Qs[0],ties=[0];
+  for(let a=1;a<4;a++){if(Qs[a]>best){best=Qs[a];ties=[a]}else if(Qs[a]===best)ties.push(a)}
+  return ties.length===1?ties[0]:ties[Math.floor(r()*ties.length)]}
+// method 'sarsa' | 'expected_sarsa' | 'q'; Q starts at 0; per-episode sums of rewards, lengths, falls; keep: every episode's transitions [s,a,r,next] and Q after it
+function tdControl(g,method,episodes,alpha,eps,gamma,seed,o){o=o||{};const mx=o.maxSteps||10000,r=rng(seed);
+  const Q=[];for(let i=0;i<g.n;i++)Q.push([0,0,0,0]);const sums=[],lens=[],falls=[],log=[];
+  for(let e=0;e<episodes;e++){let s=g.start,a=epsGreedy(Q[s],eps,r),tot=0,nf=0,t=0;const tr=[];
+    for(t=0;t<mx;t++){const x=step(g,s,a,r),n=x.s;tot+=x.r;if(x.fell)nf++;let target,a2=0;
+      if(x.done)target=x.r;
+      else if(method==='sarsa'){a2=epsGreedy(Q[n],eps,r);target=x.r+gamma*Q[n][a2]}
+      else if(method==='q'){let m=Q[n][0];for(let b=1;b<4;b++)if(Q[n][b]>m)m=Q[n][b];target=x.r+gamma*m;a2=epsGreedy(Q[n],eps,r)}
+      else{let m=Q[n][0],nt=1;for(let b=1;b<4;b++){if(Q[n][b]>m){m=Q[n][b];nt=1}else if(Q[n][b]===m)nt++}
+        let ex=0;for(let b=0;b<4;b++){const p=eps/4+(Q[n][b]===m?(1-eps)/nt:0);ex=ex+p*Q[n][b]}target=x.r+gamma*ex;a2=epsGreedy(Q[n],eps,r)}
+      const old=Q[s][a];Q[s][a]=old+alpha*(target-old);if(o.keep)tr.push([s,a,x.r,n]);
+      if(x.done)break;s=n;a=a2}
+    sums.push(tot);lens.push(Math.min(t+1,mx));falls.push(nf);if(o.keep)log.push({steps:tr,Q:Q.map(q=>q.slice())})}
+  return{Q,sums,lens,falls,episodes:log}}
+// argmax Q from the start (ties to the first of U D L R), no slipping; cell names, a fall marked with '!'
+function greedyPath(g,Q,mx){mx=mx||60;let s=g.start;const path=[cname(g,s)];
+  for(let t=0;t<mx;t++){let a=0;for(let b=1;b<4;b++)if(Q[s][b]>Q[s][a])a=b;const x=result(g,s,a);path.push(cname(g,x[0])+(x[3]?'!':''));s=x[0];if(x[2])break}
+  return path}
+
+// ---- the doors (bandit) ----
+const DOORS=[0.4,1.0,0.7];
+// strategy 'greedy' | 'eps' | 'ucb'; o.alpha null: incremental mean, else constant alpha; one Gaussian per step from rNoise (door k pays means[k] + sd z_t)
+function banditRun(means,steps,strategy,rNoise,rAct,o){o=o||{};const eps=o.eps===undefined?0.1:o.eps,c=o.c===undefined?2:o.c,alpha=o.alpha===undefined?null:o.alpha,sd=o.sd===undefined?1:o.sd;
+  const k=means.length,Q=new Array(k).fill(o.q0||0),N=new Array(k).fill(0),acts=[],rews=[],hist=[];
+  for(let t=1;t<=steps;t++){const z=gauss(rNoise);let a;
+    if(strategy==='ucb'&&N.includes(0)){const un=[];for(let b=0;b<k;b++)if(N[b]===0)un.push(b);a=un.length>1?un[Math.floor(rAct()*un.length)]:un[0]}
+    else if(strategy==='eps'&&rAct()<eps)a=Math.floor(rAct()*k);
+    else{let sc=Q;if(strategy==='ucb'){const lt=ln(t);sc=Q.map((q,b)=>q+c*sqrt(lt/N[b]))}
+      let best=sc[0],ties=[0];for(let b=1;b<k;b++){if(sc[b]>best){best=sc[b];ties=[b]}else if(sc[b]===best)ties.push(b)}
+      a=ties.length===1?ties[0]:ties[Math.floor(rAct()*ties.length)]}
+    const rw=means[a]+sd*z;N[a]+=1;Q[a]=Q[a]+(alpha===null?(rw-Q[a])/N[a]:alpha*(rw-Q[a]));acts.push(a);rews.push(rw);if(o.keep)hist.push(Q.slice())}
+  return{a:acts,r:rews,Q,N,history:hist}}
+function banditExperiment(means,steps,runs,strategy,seed,o){let best=0;for(let a=1;a<means.length;a++)if(means[a]>means[best])best=a;
+  const avg=new Array(steps).fill(0),opt=new Array(steps).fill(0);let stuck=0;
+  for(let run=0;run<runs;run++){const x=banditRun(means,steps,strategy,rng(hs(seed,1,run)),rng(hs(seed,2,run)),o);
+    for(let t=0;t<steps;t++){avg[t]=avg[t]+x.r[t];if(x.a[t]===best)opt[t]++}
+    let most=0;for(let a=1;a<means.length;a++)if(x.N[a]>x.N[most])most=a;if(most!==best)stuck++}
+  for(let t=0;t<steps;t++)avg[t]=avg[t]/runs;
+  return{avg,opt,runs,notBestMost:stuck}}
+
+// ---- the fog (stage 6) ----
+const obs=(g,s)=>[0,1,2,3].filter(d=>move(g,s,d)===s).map(d=>ACT[d]).join('');
+function obsPolicy(g,table){const p=new Array(g.n).fill(null);for(const s of g.live)p[s]=table[obs(g,s)];return p}
+// V^pi(start), or -Infinity when from some reachable state the policy can never finish
+function evalFrom(g,pi,start,gamma){gamma=gamma===undefined?1:gamma;const reach=new Set([start]),stack=[start];
+  while(stack.length){const s=stack.pop();for(let a=0;a<4;a++){if(pi[s][a]===0)continue;for(const o of outcomes(g,s,a))if(!o[3]&&!reach.has(o[1])){reach.add(o[1]);stack.push(o[1])}}}
+  const can=new Set();let ch=true;
+  while(ch){ch=false;for(const s of reach){if(can.has(s))continue;
+    for(let a=0;a<4;a++){if(pi[s][a]===0)continue;if(outcomes(g,s,a).some(o=>o[3]||can.has(o[1]))){can.add(s);ch=true;break}}}}
+  for(const s of reach)if(!can.has(s))return -Infinity;
+  const sub=Object.assign({},g,{live:[...reach].sort((a,b)=>a-b)});return evalExact(sub,pi,gamma)[start]}
+
+// ---- the LLM bridge: routes as tokens ----
+const TOKENS=['U','D','L','R','END'],MAX_TOKENS=10;
+// walk from A1 on the room (walls stay put; reaching D4 does not stop the walk) until END; reward 1 if it ends on D4
+function walkRoute(tokens,g){g=g||stage1();let s=g.start;const cells=[cname(g,s)];
+  for(const tk of tokens){if(tk==='END')break;s=move(g,s,'UDLR'.indexOf(tk));cells.push(cname(g,s))}
+  return{cells,reward:cname(g,s)==='d4'?1:0}}
+// a toy tabular policy over prefixes: table['R R D'] = 5 probabilities over U D L R END; other prefixes use the default
+const routePolicy=(def,table)=>({default:def,table:table||{}});
+const routeProbs=(pol,prefix)=>pol.table[prefix.join(' ')]||pol.default;
+function sampleRoute(pol,r){const toks=[];let lp=0;
+  while(toks.length<MAX_TOKENS){const p=routeProbs(pol,toks),k=sampleAction(p,r);lp=lp+ln(p[k]);toks.push(TOKENS[k]);if(TOKENS[k]==='END')break}
+  return{tokens:toks,logprob:lp}}
+// GRPO: (r - mean) / std over the group, population std; 0 when std is 0
+function groupAdv(rw){const G=rw.length;let m=0;for(const x of rw)m=m+x;m=m/G;let v=0;for(const x of rw)v=v+(x-m)*(x-m);const sd=sqrt(v/G);
+  return{mean:m,std:sd,adv:rw.map(x=>sd>0?(x-m)/sd:0)}}
+// P(reward 1) under a prefix-independent policy, by dynamic programming over (cell, tokens used)
+function routeSuccess(pol){const g=stage1(),p=pol.default,D4=cidx(g,'d4');let dist={[g.start]:1},win=0;
+  for(let k=0;k<MAX_TOKENS;k++){const nd={};for(const s of Object.keys(dist).map(Number).sort((a,b)=>a-b)){const pr=dist[s];
+      if(s===D4)win=win+pr*p[4];for(let a=0;a<4;a++){const n=move(g,s,a);nd[n]=(nd[n]===undefined?0:nd[n])+pr*p[a]}}dist=nd}
+  for(const s of Object.keys(dist).map(Number).sort((a,b)=>a-b))if(s===D4)win=win+dist[s];
+  return win}
+
+root.RLW={rng,hs,ln,cos2pi,sqrt,gauss,DIRS,ACT,PERP,cname,cidx,makeGrid,move,result,outcomes,step,stage1,stage2,stage3,stage4,stage5,stage6,xy,
+  uniform,detPolicy,qBackup,vBackup,zeros,policyEval,solve,evalExact,greedy,samePolicy,policyIteration,valueIteration,
+  sampleAction,episode,returns,mcPredict,td0,nstepTD,lambdaReturns,offlineLambda,epsGreedy,tdControl,greedyPath,
+  DOORS,banditRun,banditExperiment,obs,obsPolicy,evalFrom,TOKENS,MAX_TOKENS,walkRoute,routePolicy,routeProbs,sampleRoute,groupAdv,routeSuccess};
+})(typeof window!=='undefined'?window:globalThis);
+</script>
+<script>/* world: world_draw.js */
+// ---- RLWD: SVG drawings of the RL course's world (src/world/README.md). Needs world.js (RLW). Returns SVG strings; a page composes figures from them. ----
+// Colours come from the page theme's CSS variables (light and dark); the cliff and pits use --rlw-cliff, defined below for both themes.
+// Size from the measured width of the container (RLWD.draw does it); text is at least 11 px on screen at any width.
+(function(root){
+'use strict';
+const W=()=>root.RLW;
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const r1=x=>Math.round(x*10)/10;
+// numbers as a reader wants them: integers plainly, otherwise d decimals (default 1), a true minus sign
+function fmt(v,d){if(v===-Infinity)return '−∞';if(v===Infinity)return '∞';d=d===undefined?1:d;
+  const s=Math.abs(v-Math.round(v))<1e-9?String(Math.round(v)):v.toFixed(d);return s.replace(/^-/,'−').replace(/^−0(\.0*)?$/,'0')}
+// the two colours the theme lacks (a dark red for the cliff and pits, and the text on it), injected once
+function style(){if(typeof document==='undefined'||document.getElementById('rlwd-style'))return;const st=document.createElement('style');st.id='rlwd-style';
+  st.textContent=':root{--rlw-cliff:#9a3030;--rlw-on-cliff:#fff;--rlw-walk:var(--c2)}@media (prefers-color-scheme:dark){:root{--rlw-cliff:#a8403a;--rlw-on-cliff:#fff}}'+
+    '.rlwd text{font-family:inherit}.rlwd .halo{paint-order:stroke;stroke:var(--card);stroke-width:3px;stroke-linejoin:round}';
+  (document.head||document.documentElement).appendChild(st)}
+const T=(x,y,s,o)=>{o=o||{};return '<text x="'+r1(x)+'" y="'+r1(y)+'" font-size="'+(o.fs||12)+'" fill="'+(o.fill||'var(--ink)')+'"'+(o.a?' text-anchor="'+o.a+'"':'')+(o.w?' font-weight="'+o.w+'"':'')+(o.cls?' class="'+o.cls+'"':'')+(o.op?' opacity="'+o.op+'"':'')+'>'+esc(s)+'</text>'};
+const svg=(w,h,body,label)=>'<svg class="rlwd" viewBox="0 0 '+r1(w)+' '+r1(h)+'" width="'+r1(w)+'" height="'+r1(h)+'" role="img" aria-label="'+esc(label||'')+'" style="display:block;max-width:100%;margin:0 auto">'+body+'</svg>';
+function arrowHead(x1,y1,x2,y2,sz,col,op){const a=Math.atan2(y2-y1,x2-x1),b=0.5;
+  return '<path d="M'+r1(x2)+' '+r1(y2)+'L'+r1(x2-sz*Math.cos(a-b))+' '+r1(y2-sz*Math.sin(a-b))+'L'+r1(x2-sz*Math.cos(a+b))+' '+r1(y2-sz*Math.sin(a+b))+'Z" fill="'+col+'"'+(op<1?' opacity="'+op+'"':'')+'/>'}
+
+// layout of a grid inside width px: o.maxCell caps the cell (default 92), o.coords draws column letters and row numbers outside
+function layout(g,o){const co=o.coords!==false,L=co?18:2,Tp=co?18:2,width=o.width||360;
+  const c=Math.max(12,Math.min(o.maxCell||104,Math.floor((width-L-4)/g.w)));
+  return{c,L,T:Tp,w:L+g.w*c+2,h:Tp+g.h*c+2,co}}
+const cxy=(g,Lo,s)=>[Lo.L+(s%g.w)*Lo.c,Lo.T+Math.floor(s/g.w)*Lo.c];
+
+// the grid. o: {width, maxCell, coords, names (cell names in the corner; default on when the cell has room and no Q),
+//  V (array over cells: printed and shaded), vDigits, shade (default true with V), range [lo, hi] for the shading, vTerminal (print V on terminals),
+//  Q (array of [U,D,L,R] per cell, at the edges), qDigits, pi (policy: arrows, thinner and fainter for lower probability), arrows ('pi' only on live cells),
+//  walk (cell indices or names, a line with a dot per step), walkUpto (draw the first k moves; the agent sits at the end), agent (a cell: the agent's dot),
+//  hl (cells outlined in --acc, or {cell: css colour}), fill ({cell: css colour}: a soft tint), text ({cell: string} in the centre), sides (draw the walls each cell observes: the fog),
+//  label (aria-label)}
+function grid(g,o){o=o||{};style();const Lo=layout(g,o),c=Lo.c,R=W(),ix=x=>typeof x==='string'?R.cidx(g,x):x;let b='';
+  const fsV=c>=64?14:c>=44?12:11,fsS=11,hasQ=!!o.Q,names=o.names===undefined?(c>=40&&!hasQ):o.names;
+  // shading range
+  let lo=Infinity,hi=-Infinity;if(o.V){for(const s of g.live){if(o.V[s]<lo)lo=o.V[s];if(o.V[s]>hi)hi=o.V[s]}if(o.range){lo=o.range[0];hi=o.range[1]}}
+  if(Lo.co){for(let x=0;x<g.w;x++)if(c>=22||x%5===0||x===g.w-1)b+=T(Lo.L+x*c+c/2,13,String.fromCharCode(97+x),{a:'middle',fill:'var(--mute)',fs:fsS});
+    for(let y=0;y<g.h;y++)if(c>=22||y%5===0||y===g.h-1)b+=T(Lo.L-5,Lo.T+y*c+c/2+4,String(y+1),{a:'end',fill:'var(--mute)',fs:fsS})}
+  for(let s=0;s<g.n;s++){const[x,y]=cxy(g,Lo,s);const wall=g.walls.has(s),cl=g.cliff.has(s),tm=(s in g.term),pit=tm&&g.term[s]<-1,goal=tm&&!pit;
+    let f='var(--card)',fo='';
+    if(wall){f='var(--mute)';fo=' fill-opacity=".55"'}else if(cl||pit)f='var(--rlw-cliff)';else if(goal){f='var(--good)';fo=' fill-opacity=".32"'}
+    else if(o.fill&&o.fill[R.cname(g,s)]!==undefined){f=o.fill[R.cname(g,s)];fo=' fill-opacity=".35"'}
+    else if(o.V&&o.shade!==false&&hi>lo){const t=Math.max(0,Math.min(1,(o.V[s]-lo)/(hi-lo)));f='var(--c1)';fo=' fill-opacity="'+(0.05+0.4*t).toFixed(3)+'"'}
+    b+='<rect x="'+x+'" y="'+y+'" width="'+c+'" height="'+c+'" fill="'+f+'"'+fo+' stroke="var(--line)" stroke-width="1"/>';
+    if(c<26)continue;
+    const nm=R.cname(g,s);
+    if(cl)b+=T(x+c/2,y+c/2+4,c>=40?fmt(g.cliffR):'',{a:'middle',fill:'var(--rlw-on-cliff)',fs:11});
+    if(pit)b+=T(x+c/2,y+c/2+(c>=48?-2:4),c>=48?'pit':fmt(g.term[s]),{a:'middle',fill:'var(--rlw-on-cliff)',fs:11,w:600})+(c>=48?T(x+c/2,y+c/2+12,fmt(g.term[s]),{a:'middle',fill:'var(--rlw-on-cliff)',fs:11}):'');
+    const gy=o.walk||o.agent!==undefined?y+c-7-(g.term[s]>0&&c>=48?12:0):y+c/2+(g.term[s]>0&&c>=48?-2:4);
+    if(goal&&!(o.V&&o.vTerminal))b+=T(x+c/2,gy,'goal',{a:'middle',fill:'var(--good)',fs:c>=48?12:11,w:600})+(g.term[s]>0&&c>=48?T(x+c/2,gy+14,'+'+g.term[s],{a:'middle',fill:'var(--good)',fs:11}):'');
+    if(names&&!wall&&!cl&&!pit&&!(goal&&c<80))b+=o.sides?T(x+9,y+19,nm,{fill:'var(--mute)',fs:fsS}):T(x+6,y+15,nm,{fill:'var(--mute)',fs:fsS});
+    if(s===g.start&&!cl)b+=c>=44||!o.V?T(x+c-4,y+c-5,'S',{a:'end',fill:'var(--acc)',fs:12,w:700}):'<rect x="'+(x+1.5)+'" y="'+(y+1.5)+'" width="'+(c-3)+'" height="'+(c-3)+'" fill="none" stroke="var(--acc)" stroke-width="2"/>';
+  }
+  // the sides a cell observes as walls (the fog)
+  if(o.sides)for(const s of g.live){const[x,y]=cxy(g,Lo,s),i=4,m=[[x+i,y+i,x+c-i,y+i],[x+i,y+c-i,x+c-i,y+c-i],[x+i,y+i,x+i,y+c-i],[x+c-i,y+i,x+c-i,y+c-i]];
+    for(let d=0;d<4;d++)if(R.move(g,s,d)===s){const q=m[d];b+='<line x1="'+q[0]+'" y1="'+q[1]+'" x2="'+q[2]+'" y2="'+q[3]+'" stroke="var(--ink)" stroke-width="3" stroke-linecap="round"/>'}}
+  // Q at the edges: four triangles by the diagonals, the number in each, the best in bold
+  if(hasQ&&c>=26)for(const s of g.live){const q=o.Q[s];if(!q)continue;const[x,y]=cxy(g,Lo,s);
+    b+='<path d="M'+x+' '+y+'L'+(x+c)+' '+(y+c)+'M'+(x+c)+' '+y+'L'+x+' '+(y+c)+'" stroke="var(--line)" stroke-width="1"/>';
+    let bm=q[0];for(let a=1;a<4;a++)if(q[a]>bm)bm=q[a];
+    const nar=c<70,pos=[[x+c/2,y+c*0.2+4,'middle'],[x+c/2,y+c*0.8+4,'middle'],nar?[x+3,y+c/2+4,'start']:[x+c*0.22,y+c/2+4,'middle'],nar?[x+c-3,y+c/2+4,'end']:[x+c*0.78,y+c/2+4,'middle']];
+    for(let a=0;a<4;a++)b+=T(pos[a][0],pos[a][1],fmt(q[a],Math.abs(q[a])>=10?0:(o.qDigits===undefined?(nar?0:1):o.qDigits)),{a:pos[a][2],fs:11,w:q[a]>=bm-1e-9?700:400,fill:q[a]>=bm-1e-9?'var(--ink)':'var(--mute)'})}
+  // values in the centre (or custom text)
+  for(const s of g.live.concat(o.vTerminal?Object.keys(g.term).map(Number):[])){const[x,y]=cxy(g,Lo,s);
+    const nm=R.cname(g,s),txt=o.text&&o.text[nm]!==undefined?o.text[nm]:(o.V&&!hasQ&&c>=26?fmt(o.V[s],o.vDigits):null);
+    if(txt!==null&&txt!==undefined&&txt!=='')b+=T(x+c/2,o.pi&&!hasQ&&o.pi[s]?y+c*0.8+1:y+c/2+(names?7:5),txt,{a:'middle',fs:fsV,w:600,cls:'halo'})}
+  // policy arrows
+  if(o.pi&&!hasQ)for(const s of g.live){const p=o.pi[s];if(!p)continue;let pm=0;for(const v of p)if(v>pm)pm=v;const[x,y]=cxy(g,Lo,s),both=!!(o.V||o.text),cx=x+c/2,cy=both?y+c*0.36:y+c/2;
+    const len=c*(both?0.25:0.34);
+    for(let a=0;a<4;a++){if(!(p[a]>0))continue;const k=p[a]/pm,sw=(1.2+2*k*(c>=40?1:0.6)),op=0.45+0.55*k,d=W().DIRS[a],x0=cx+d[1]*c*0.06,y0=cy+d[0]*c*0.06,x2=cx+d[1]*len,y2=cy+d[0]*len;
+      b+='<line x1="'+r1(x0)+'" y1="'+r1(y0)+'" x2="'+r1(x2-d[1]*4)+'" y2="'+r1(y2-d[0]*4)+'" stroke="var(--acc)" stroke-width="'+sw.toFixed(2)+'" opacity="'+op.toFixed(2)+'" stroke-linecap="round"/>'+arrowHead(x0,y0,x2,y2,Math.max(5,c*0.09),'var(--acc)',op)}}
+  // highlights
+  if(o.hl){const H=Array.isArray(o.hl)?Object.fromEntries(o.hl.map(k=>[k,'var(--acc)'])):o.hl;
+    for(const k in H){const s=ix(isNaN(+k)?k:+k),[x,y]=cxy(g,Lo,s);b+='<rect x="'+(x+2)+'" y="'+(y+2)+'" width="'+(c-4)+'" height="'+(c-4)+'" fill="none" stroke="'+H[k]+'" stroke-width="3" rx="3"/>'}}
+  // the walk: a line through cell centres, a dot per step, dashed for a jump (a fall sends the agent back to the start), a ring when the agent stayed put
+  if(o.walk&&o.walk.length){const cells=o.walk.map(ix),k=o.walkUpto===undefined?cells.length-1:Math.min(o.walkUpto,cells.length-1),ctr=s=>{const[x,y]=cxy(g,Lo,s);return[x+c/2,y+c/2]};
+    const lw=Math.max(2,c*0.045),dr=Math.max(2.6,c*0.05);
+    for(let i=1;i<=k;i++){const[a1,b1]=ctr(cells[i-1]),[a2,b2]=ctr(cells[i]),man=Math.abs(cells[i]%g.w-cells[i-1]%g.w)+Math.abs(Math.floor(cells[i]/g.w)-Math.floor(cells[i-1]/g.w));
+      if(man===0)b+='<circle cx="'+r1(a2)+'" cy="'+r1(b2)+'" r="'+r1(dr*2.2)+'" fill="none" stroke="var(--rlw-walk)" stroke-width="1.5"/>';
+      else b+='<line x1="'+r1(a1)+'" y1="'+r1(b1)+'" x2="'+r1(a2)+'" y2="'+r1(b2)+'" stroke="var(--rlw-walk)" stroke-width="'+r1(lw)+'" stroke-linecap="round"'+(man>1?' stroke-dasharray="5 5" opacity=".7"':'')+'/>'}
+    for(let i=0;i<=k;i++){const[a,bb]=ctr(cells[i]);b+='<circle cx="'+r1(a)+'" cy="'+r1(bb)+'" r="'+r1(dr)+'" fill="var(--rlw-walk)"/>'}
+    if(o.agent===undefined){const[a,bb]=ctr(cells[k]);b+='<circle cx="'+r1(a)+'" cy="'+r1(bb)+'" r="'+r1(Math.max(6,c*0.12))+'" fill="var(--acc)" stroke="var(--card)" stroke-width="2"/>'}}
+  if(o.agent!==undefined&&o.agent!==null){const s=ix(o.agent),[x,y]=cxy(g,Lo,s);b+='<circle cx="'+r1(x+c/2)+'" cy="'+r1(y+c/2)+'" r="'+r1(Math.max(6,c*0.12))+'" fill="var(--acc)" stroke="var(--card)" stroke-width="2"/>'}
+  return svg(Lo.w,Lo.h,b,o.label||(g.name+': grid'))}
+
+// the three doors of lesson 1. o: {width, means (true means; shown when o.showMeans), Q (estimates), N (pulls), pick (the door just opened, 0-based), reward (what it paid), best (outline)}
+function doors(o){o=o||{};style();const k=(o.means||W().DOORS).length,width=o.width||360,gap=Math.max(10,width*0.04);
+  const dw=Math.min(120,(width-gap*(k+1))/k),dh=Math.min(150,dw*1.35),top=o.reward!==undefined?30:8,rows=(o.Q?1:0)+(o.N?1:0)+(o.showMeans?1:0),h=top+dh+10+rows*17+4;
+  const x0=(width-(k*dw+(k-1)*gap))/2;let b='';
+  for(let d=0;d<k;d++){const x=x0+d*(dw+gap),y=top,pk=o.pick===d,best=o.best===d;
+    b+='<path d="M'+r1(x)+' '+r1(y+dh)+'V'+r1(y+dw/2)+'A'+r1(dw/2)+' '+r1(dw/2)+' 0 0 1 '+r1(x+dw)+' '+r1(y+dw/2)+'V'+r1(y+dh)+'Z" fill="'+(pk?'var(--acc2)':'var(--soft)')+'" stroke="'+(pk?'var(--acc)':best?'var(--good)':'var(--line)')+'" stroke-width="'+(pk||best?2.5:1.2)+'"/>';
+    b+='<circle cx="'+r1(x+dw*0.78)+'" cy="'+r1(y+dh*0.6)+'" r="'+r1(Math.max(2.5,dw*0.04))+'" fill="var(--mute)"/>';
+    b+=T(x+dw/2,y+dh*0.55,'Door '+(d+1),{a:'middle',fs:dw>=70?14:12,w:600});
+    let yy=y+dh+16;
+    if(o.Q){b+=T(x+dw/2,yy,'Q '+(o.Q[d]===null?'?':fmt(o.Q[d],2)),{a:'middle',fs:12,w:600});yy+=17}
+    if(o.N){b+=T(x+dw/2,yy,'N '+o.N[d],{a:'middle',fs:11,fill:'var(--mute)'});yy+=17}
+    if(o.showMeans){b+=T(x+dw/2,yy,'true '+fmt((o.means||W().DOORS)[d],1),{a:'middle',fs:11,fill:'var(--good)'});yy+=17}
+    if(pk&&o.reward!==undefined)b+=T(x+dw/2,20,'paid '+fmt(o.reward,2),{a:'middle',fs:12,w:700,fill:'var(--acc)'})}
+  return svg(width,h,b,o.label||'The three doors')}
+
+// the route-as-tokens bridge: the room with the route walked, and the tokens under it. o: {width, tokens, upto (tokens shown so far; default all), maxCell, reward (show the reward chip at the end; default true)}
+function route(o){o=o||{};style();const R=W(),g=R.stage1(),toks=o.tokens||[],k=o.upto===undefined?toks.length:o.upto,width=o.width||360;
+  const shown=toks.slice(0,k),wr=R.walkRoute(shown),done=k>=toks.length&&(toks[toks.length-1]==='END'||toks.length>=R.MAX_TOKENS);
+  const map=grid(g,{width:Math.min(width,o.mapWidth||Math.min(width,340)),maxCell:o.maxCell||68,walk:wr.cells,names:false,label:'The room with the route walked'});
+  // chips: one per token slot (10), filled as tokens arrive, then the reward
+  const n=R.MAX_TOKENS,gap=4,cw=Math.min(40,(width-8-gap*n)/(n+1.6)),ch=Math.max(24,Math.min(30,cw*0.9)),rw=cw*1.6;let b='';const x0=4;
+  for(let i=0;i<n;i++){const x=x0+i*(cw+gap),t=toks[i],has=i<k&&t!==undefined,cur=i===k-1;
+    b+='<rect x="'+r1(x)+'" y="4" width="'+r1(cw)+'" height="'+r1(ch)+'" rx="5" fill="'+(has?(cur?'var(--acc2)':'var(--soft)'):'none')+'" stroke="'+(has?(cur?'var(--acc)':'var(--line)'):'var(--line)')+'"'+(has?'':' stroke-dasharray="3 3"')+'/>';
+    if(has)b+=T(x+cw/2,4+ch/2+4,t==='END'?(cw>=34?'END':'E'):t,{a:'middle',fs:t==='END'&&cw<34?12:12,w:600})}
+  if(o.reward!==false){const x=x0+n*(cw+gap);const rv=done?wr.reward:null;
+    b+='<rect x="'+r1(x)+'" y="4" width="'+r1(rw)+'" height="'+r1(ch)+'" rx="5" fill="'+(rv===1?'var(--good)':'none')+'" fill-opacity=".3" stroke="'+(rv===null?'var(--line)':rv===1?'var(--good)':'var(--mute)')+'"'+(rv===null?' stroke-dasharray="3 3"':'')+'/>';
+    b+=T(x+rw/2,4+ch/2+4,rv===null?'r ?':'r = '+rv,{a:'middle',fs:12,w:600,fill:rv===null?'var(--mute)':'var(--ink)'})}
+  const chips=svg(x0+n*(cw+gap)+rw+4,ch+8,b,'The route as tokens: '+shown.join(' '));
+  return '<div class="rlwd-route" style="display:flex;flex-direction:column;align-items:center;gap:8px">'+map+chips+'</div>'}
+
+// draw into an element at its measured width: RLWD.draw(el, 'grid', g, o) or RLWD.draw(el, 'doors', o) / 'route'
+function draw(el,kind,a,b){if(!el)return;const w=Math.max(260,(el.clientWidth||Math.min(860,(typeof innerWidth!=='undefined'?innerWidth:400)-40)));
+  if(kind==='grid')el.innerHTML=grid(a,Object.assign({width:w},b||{}));else if(kind==='doors')el.innerHTML=doors(Object.assign({width:w},a||{}));else el.innerHTML=route(Object.assign({width:w},a||{}))}
+
+root.RLWD={grid,doors,route,draw,fmt,layout,style};
+})(typeof window!=='undefined'?window:globalThis);
+</script>
 <script>/* 21_js_bx_engine.js */
 // ---- Computation engine for every visual on this page (no drawing here) ----
 // Checked against an independent Python implementation: src/recompute.py writes src/expected.json, src/check_engine.mjs compares.
@@ -764,7 +1445,8 @@ window.RD=(function(){
   const RM=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
   const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const stat=(k,v,d)=>'<div class="stat"><div class="k">'+k+'</div><div class="v">'+v+'</div><div class="d">'+(d||'')+'</div></div>';
-  const onRender=f=>{(window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER['t-read']=window.TAB_RENDER['t-read']||[]).push(f)};
+  // draws for the Reading tab (the lesson) and the Advanced tab (the old Reading material, moved there 2026-12-16) register for both: each draw checks that its own element exists
+  const onRender=f=>{(window.TAB_RENDER=window.TAB_RENDER||{});['t-read','t-adv'].forEach(id=>(window.TAB_RENDER[id]=window.TAB_RENDER[id]||[]).push(f))};
   // o: {card, ctl (element id), n (number of steps), draw(i), ms (time on each step, default 3600 so its caption can be read), label, list (id of the ol.sx step list on the left)}
   function anim(o){
     const card=document.getElementById(o.card),ctl=document.getElementById(o.ctl);
@@ -820,16 +1502,16 @@ window.RD=(function(){
     const b=document.querySelector('#tabs button[data-t="'+a.dataset.tab+'"]');if(b){b.click();document.getElementById('tabs').scrollIntoView({block:'start'})}})}
   return {RM,esc,stat,anim,onRender,width,tabLinks};
 })();
-RD.onResize=f=>{let t=0;addEventListener('resize',()=>{const r=document.getElementById('t-read');if(!r||r.hidden||r.offsetParent===null)return;clearTimeout(t);t=setTimeout(f,60)})};
+RD.onResize=f=>{let t=0;addEventListener('resize',()=>{const on=['t-read','t-adv'].some(id=>{const r=document.getElementById(id);return r&&!r.hidden&&r.offsetParent!==null});if(!on)return;clearTimeout(t);t=setTimeout(f,60)})};
 RD.svg=(w,h,body,label)=>'<svg viewBox="0 0 '+w+' '+h+'" width="'+w+'" height="'+h+'" role="img" aria-label="'+(label||'')+'">'+body+'</svg>';
 RD.t=(x,y,s,o)=>{o=o||{};return '<text x="'+x+'" y="'+y+'"'+(o.a?' text-anchor="'+o.a+'"':'')+' font-size="'+(o.fs||12)+'"'+(o.fill?' fill="'+o.fill+'"':'')+(o.w?' font-weight="'+o.w+'"':'')+'>'+s+'</text>'};
 // segmented buttons: el contains <button data-m>; calls f(value)
 RD.seg=(el,f)=>el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;el.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));f(b.dataset.m)});
 // section nav highlight
-(function(){const nav=document.getElementById('rd-nav');if(!nav||!('IntersectionObserver' in window))return;
+['rd-nav','ad-nav'].forEach(nid=>(function(){const nav=document.getElementById(nid);if(!nav||!('IntersectionObserver' in window))return;
   const links=[...nav.querySelectorAll('a')];const map={};links.forEach(a=>map[a.getAttribute('href').slice(1)]=a);
   const io=new IntersectionObserver(es=>{es.forEach(en=>{if(en.isIntersecting){links.forEach(a=>a.classList.remove('cur'));const a=map[en.target.id];if(a){a.classList.add('cur');nav.scrollLeft=Math.max(0,a.offsetLeft-40)}}})},{rootMargin:'-45% 0px -50% 0px'});
-  Object.keys(map).forEach(id=>{const s=document.getElementById(id);if(s)io.observe(s)});})();
+  Object.keys(map).forEach(id=>{const s=document.getElementById(id);if(s)io.observe(s)});})());
 // ---- helpers shared by this page's visuals (kept from the page's earlier common file) ----
 // numbers with a true minus sign; percentages
 RD.pct=(v,n)=>(100*v).toFixed(n==null?1:n)+'%';
@@ -1166,6 +1848,127 @@ RD.legend=(el,series)=>{el.innerHTML=series.filter(s=>s.lab).map(s=>'<span><i st
     // the same, for something that leaves at step s
     off:(k,e,s)=>k>s?0:k===s?1-e:1};
 })(window);
+</script>
+<script>/* 26_js_bl_0data.js */
+// written by src/lesson_numbers.mjs (the course world engine; bestFrac copied from src/world/numbers.json); do not edit by hand
+window.BLD={every:50,runs:2000,steps:10000,regret:{"greedy":[0,11.57,22.93,34.28,45.64,56.99,68.35,79.7,91.06,102.41,113.77,125.12,136.48,147.83,159.19,170.54,181.9,193.25,204.61,215.96,227.32,238.67,250.03,261.38,272.74,284.09,295.45,306.8,318.16,329.51,340.87,352.22,363.58,374.93,386.29,397.64,409,420.35,431.71,443.06,454.42,465.77,477.13,488.48,499.84,511.19,522.55,533.9,545.26,556.61,567.97,579.32,590.68,602.03,613.39,624.74,636.1,647.45,658.81,670.16,681.52,692.87,704.23,715.58,726.94,738.29,749.65,761,772.36,783.71,795.07,806.42,817.78,829.13,840.49,851.84,863.2,874.55,885.91,897.26,908.62,919.97,931.33,942.68,954.04,965.39,976.75,988.1,999.46,1010.81,1022.17,1033.52,1044.88,1056.23,1067.59,1078.94,1090.3,1101.65,1113.01,1124.36,1135.72,1147.07,1158.43,1169.78,1181.14,1192.49,1203.85,1215.2,1226.56,1237.91,1249.27,1260.62,1271.98,1283.33,1294.69,1306.04,1317.4,1328.75,1340.11,1351.46,1362.82,1374.17,1385.53,1396.88,1408.24,1419.59,1430.95,1442.3,1453.66,1465.01,1476.37,1487.72,1499.08,1510.43,1521.79,1533.14,1544.5,1555.85,1567.21,1578.56,1589.92,1601.27,1612.63,1623.98,1635.34,1646.69,1658.05,1669.4,1680.76,1692.11,1703.47,1714.82,1726.18,1737.53,1748.89,1760.24,1771.6,1782.95,1794.31,1805.66,1817.02,1828.37,1839.73,1851.08,1862.44,1873.79,1885.15,1896.5,1907.86,1919.21,1930.57,1941.92,1953.28,1964.63,1975.99,1987.34,1998.7,2010.05,2021.41,2032.76,2044.12,2055.47,2066.83,2078.18,2089.54,2100.89,2112.25,2123.6,2134.96,2146.31,2157.67,2169.02,2180.38,2191.73,2203.09,2214.44,2225.8,2237.15,2248.51,2259.86,2271.22],"eps":[0,9.74,15.94,20.56,24.33,27.5,30.29,32.83,35.25,37.54,39.71,41.78,43.81,45.79,47.74,49.67,51.56,53.33,55.09,56.82,58.52,60.21,61.88,63.54,65.1,66.67,68.29,69.85,71.41,72.97,74.53,76.08,77.6,79.14,80.7,82.26,83.82,85.36,86.88,88.38,89.87,91.44,92.92,94.47,95.98,97.47,98.97,100.5,101.98,103.47,104.95,106.48,107.98,109.49,110.98,112.49,114,115.52,117.01,118.48,119.98,121.5,123,124.51,126.01,127.53,129.02,130.53,132.05,133.57,135.05,136.53,138.01,139.52,141.02,142.52,144.04,145.53,147.02,148.53,150.03,151.51,153,154.51,156.01,157.52,159.02,160.51,161.99,163.5,164.97,166.49,167.97,169.44,170.96,172.44,173.93,175.42,176.87,178.36,179.86,181.37,182.87,184.36,185.88,187.37,188.84,190.31,191.83,193.3,194.79,196.27,197.77,199.29,200.77,202.25,203.77,205.27,206.78,208.29,209.75,211.25,212.75,214.25,215.76,217.25,218.72,220.23,221.74,223.25,224.75,226.27,227.77,229.31,230.81,232.34,233.83,235.35,236.84,238.35,239.84,241.33,242.81,244.33,245.83,247.34,248.87,250.36,251.85,253.35,254.83,256.32,257.82,259.3,260.78,262.27,263.76,265.25,266.74,268.26,269.77,271.27,272.76,274.27,275.8,277.33,278.8,280.3,281.81,283.3,284.8,286.28,287.77,289.26,290.76,292.25,293.76,295.24,296.75,298.27,299.78,301.25,302.74,304.25,305.73,307.21,308.73,310.22,311.73,313.21,314.74,316.25,317.71,319.21,320.7,322.19,323.67,325.2,326.69,328.19,329.68],"ucb":[0,9.95,16.78,22.32,27.04,31.14,34.61,37.73,40.72,43.44,45.99,48.42,50.62,52.72,54.62,56.4,58.11,59.7,61.18,62.72,64.13,65.42,66.75,68.03,69.24,70.37,71.48,72.55,73.64,74.65,75.72,76.68,77.65,78.52,79.33,80.21,80.99,81.84,82.63,83.4,84.17,85,85.75,86.43,87.07,87.71,88.44,89.09,89.78,90.32,90.87,91.5,92.16,92.75,93.32,93.91,94.5,95.03,95.59,96.13,96.69,97.18,97.65,98.14,98.6,99.04,99.53,100.01,100.44,100.89,101.33,101.74,102.16,102.6,103.02,103.48,103.93,104.39,104.78,105.13,105.51,105.89,106.24,106.56,106.92,107.27,107.64,107.97,108.31,108.68,109.06,109.41,109.79,110.18,110.54,110.84,111.17,111.5,111.85,112.2,112.5,112.85,113.18,113.52,113.82,114.15,114.42,114.7,115.06,115.34,115.64,115.97,116.26,116.56,116.86,117.14,117.46,117.72,118,118.28,118.52,118.76,119.05,119.29,119.52,119.77,120.03,120.26,120.46,120.68,120.92,121.18,121.41,121.65,121.87,122.12,122.35,122.58,122.79,123.01,123.21,123.45,123.65,123.86,124.15,124.36,124.57,124.74,124.98,125.2,125.43,125.65,125.87,126.04,126.28,126.49,126.75,126.98,127.18,127.39,127.59,127.78,127.98,128.19,128.39,128.57,128.77,128.99,129.21,129.41,129.61,129.8,129.99,130.18,130.38,130.58,130.8,131,131.17,131.34,131.5,131.68,131.86,132.01,132.18,132.32,132.47,132.6,132.76,132.92,133.09,133.27,133.47,133.64,133.78,133.93,134.08,134.25,134.42,134.56,134.72]},bestFrac:{"greedy":[0.45453,0.4615,0.4615,0.4615,0.4615,0.4615,0.4615,0.4615,0.4615,0.4615,0.4615,0.4615,0.4615,0.4615,0.4615,0.4615,0.4615,0.4615,0.4615,0.4615],"eps":[0.52214,0.669,0.74778,0.79087,0.82569,0.84859,0.86471,0.87261,0.88011,0.88882,0.89358,0.89794,0.90065,0.90366,0.90482,0.90932,0.91502,0.91575,0.91803,0.92002],"ucb":[0.52191,0.65356,0.71354,0.75229,0.78535,0.8163,0.83478,0.83931,0.85283,0.86408,0.86852,0.88093,0.88534,0.89727,0.90359,0.90885,0.91345,0.91995,0.91535,0.92287]}};
+</script>
+<script>/* 26_js_bl_figs.js */
+// ---- Lesson 1 (Reading tab): the figures on the doors, drawn with the course's world (RLW engine, RLWD drawings; ../../src/world).
+// Single runs are recomputed here by the engine from the canonical seeds; the 2,000-run curves come from window.BLD (26_js_bl_0data.js, written by src/lesson_numbers.mjs).
+(function(){
+if(!window.RLW||!window.RLWD||!window.RD)return;
+const R=RLW,D=RLWD,$=id=>document.getElementById(id),M=R.DOORS;
+const COL=['var(--c2)','var(--c3)','var(--c4)'];           // door 1, 2, 3
+const n2=v=>RD.n(v,2),W=el=>RD.width(el);
+const run=(st,r,o)=>R.banditRun(M,1000,st,R.rng(R.hs(1,1,r)),R.rng(R.hs(1,2,r)),Object.assign({keep:true},o||{}));
+const cnt=(x,t)=>{const N=[0,0,0];for(let i=0;i<t;i++)N[x.a[i]]++;return N};
+const Qat=(x,t)=>t>0?x.history[t-1]:[0,0,0];               // estimates after t steps
+const g18=run('greedy',18),e7=run('eps',7),u18=run('ucb',18);
+const d1=[];for(let t=0;t<1000&&d1.length<5;t++)if(g18.a[t]===0)d1.push(g18.r[t]);
+const inc=[0],a01=[0];d1.forEach((r,i)=>{inc.push(inc[i]+(r-inc[i])/(i+1));a01.push(a01[i]+0.1*(r-a01[i]))});
+const ucbAt=t=>{const Q=Qat(u18,t-1),N=cnt(u18,t-1),lt=Math.log(t);return{t,Q,N,bonus:N.map(n=>n?2*Math.sqrt(lt/n):null),score:N.map((n,a)=>n?Q[a]+2*Math.sqrt(lt/n):null),pick:u18.a[t-1],paid:u18.r[t-1]}};
+window.BLX={g18,e7,u18,d1,inc,a01,ucbAt};                  // for src/check_lesson.mjs
+const T=(x,y,s,o)=>{o=o||{};return '<text x="'+(+x).toFixed(1)+'" y="'+(+y).toFixed(1)+'" font-size="'+(o.fs||12)+'" text-anchor="'+(o.a||'middle')+'" fill="'+(o.fill||'var(--ink)')+'"'+(o.w?' font-weight="'+o.w+'"':'')+(o.cls?' class="'+o.cls+'"':'')+'>'+s+'</text>'};
+const L=(x1,y1,x2,y2,c,sw,da)=>'<line x1="'+x1.toFixed(1)+'" y1="'+y1.toFixed(1)+'" x2="'+x2.toFixed(1)+'" y2="'+y2.toFixed(1)+'" stroke="'+c+'" stroke-width="'+(sw||1)+'"'+(da?' stroke-dasharray="'+da+'"':'')+'/>';
+const C=(x,y,r,f,s,cls)=>'<circle cx="'+x.toFixed(1)+'" cy="'+y.toFixed(1)+'" r="'+r+'" fill="'+f+'"'+(s?' stroke="'+s+'" stroke-width="2"':'')+(cls?' class="'+cls+'"':'')+'/>';
+function arrow(x1,y,x2,c){const s=x2>x1?1:-1,h=7;if(Math.abs(x2-x1)<h+2)return '';return L(x1,y,x2-s*h*.8,y,c,2.5)+'<path d="M'+x2.toFixed(1)+' '+y.toFixed(1)+'L'+(x2-s*h).toFixed(1)+' '+(y-4.5).toFixed(1)+'L'+(x2-s*h).toFixed(1)+' '+(y+4.5).toFixed(1)+'Z" fill="'+c+'"/>'}
+
+// ---- Fig 1: the doors and their payout curves (static) ----
+(function(){const el=$('bl-f1'),ed=$('bl-f1d');if(!el)return;
+  function draw(){const w=W(el);if(ed)ed.innerHTML=D.doors({width:Math.min(w,360),label:'The three doors in a1'});
+    const h=Math.round(Math.min(230,Math.max(190,w*.42))),pl=12,pr=12,pt=34,pb=34,x0=-2.4,x1=4,X=v=>pl+(v-x0)/(x1-x0)*(w-pl-pr),pk=.3989,Y=v=>h-pb-v/pk*(h-pb-pt);
+    let b=L(pl,h-pb,w-pr,h-pb,'var(--line)');
+    for(let v=-2;v<=4;v++){b+=L(X(v),h-pb,X(v),h-pb+4,'var(--line)')+T(X(v),h-pb+17,RD.n(v,0),{fs:11,fill:'var(--mute)'})}
+    b+=T((pl+w-pr)/2,h-4,'payout',{fs:11,fill:'var(--mute)'});
+    M.forEach((m,d)=>{let p='';for(let i=0;i<=120;i++){const v=x0+(x1-x0)*i/120,y=Math.exp(-(v-m)*(v-m)/2)/Math.sqrt(2*Math.PI);p+=(i?'L':'M')+X(v).toFixed(1)+' '+Y(y).toFixed(1)}
+      b+='<path d="'+p+'" fill="none" stroke="'+COL[d]+'" stroke-width="2.2"/>'+L(X(m),Y(pk),X(m),h-pb,COL[d],1.2,'4 4')});
+    // legend on the figure (short labels)
+    const lw=(w-pl-pr)/3;M.forEach((m,d)=>{const lx=pl+d*lw+4;b+=L(lx,12,lx+16,12,COL[d],3)+T(lx+21,16,'door '+(d+1)+', mean '+RD.n(m,1),{fs:w<420?11:12,a:'start'})});
+    // run 18's first two payouts, on their curves
+    [[1,g18.r[0]],[0,g18.r[1]]].forEach(([d,v],k)=>{const y=Math.exp(-(v-M[d])*(v-M[d])/2)/Math.sqrt(2*Math.PI);
+      b+=C(X(v),Y(y),6,COL[d],'var(--card)')+L(X(v),Y(y)+6,X(v),h-pb,COL[d],1,'2 3')+T(X(v)+(k?10:-10),Y(y)-10,'door '+(d+1)+': '+n2(v),{fs:12,w:700,a:k?'start':'end',fill:COL[d]})});
+    el.innerHTML=RD.svg(w,h,b,'Payout curves of the three doors (normal, means 0.4, 1.0, 0.7, standard deviation 1), with run 18\'s first two payouts')}
+  RD.onRender(draw);RD.onResize(draw);draw()})();
+
+// ---- Fig 2: the incremental update on a number line (stepper) ----
+(function(){const el=$('bl-f2');if(!el)return;const cap=$('bl-f2c');
+  const fr=['1/1','1/2','1/3','1/4','1/5'];
+  function svg(w,i){const pl=18,pr=18,x0=-0.4,x1=1.85,X=v=>pl+(v-x0)/(x1-x0)*(w-pl-pr),two=i===6,h=two?262:202,ya=74,yq=130,yc=208;
+    let b=L(pl,ya,w-pr,ya,'var(--line)');
+    for(let v=0;v<=1.5;v+=.5)b+=L(X(v),ya-3,X(v),ya+3,'var(--line)')+T(X(v),ya+16,RD.n(v,1),{fs:11,fill:'var(--mute)'});
+    b+=T(pl,14,'door 1\'s payouts (×)',{fs:12,a:'start',fill:'var(--mute)'});
+    d1.forEach((r,k)=>{const cur=k===i-1||(two),past=k<i-1,op=cur?1:past?.45:.18,x=X(r),y=ya-16,s=cur&&!two?7:5;
+      b+='<g opacity="'+op+'">'+L(x-s,y-s,x+s,y+s,'var(--c2)',2.4)+L(x-s,y+s,x+s,y-s,'var(--c2)',2.4)+T(x,y-11-(k%2)*12,n2(r),{fs:11,fill:'var(--c2)',w:cur?700:400})+'</g>'});
+    // estimate track, alpha = 1/n
+    const row=(y,vals,lab,col,k)=>{let s=L(pl,y,w-pr,y,'var(--line)',1,'2 4')+T(pl,y-14,lab,{fs:12,a:'start',w:600,fill:col});
+      for(let j=0;j<k;j++)s+=C(X(vals[j]),y,3.2,col);
+      if(k>=1){const o=vals[k-1],nw=vals[k];s+=C(X(o),y,6,'var(--card)',col)+arrow(X(o),y,X(nw),col)+C(X(nw),y,7,col,'var(--card)','rd-new')+T(X(nw),y+22,n2(nw),{fs:12,w:700,fill:col})}
+      else s+=C(X(vals[0]),y,7,col,'var(--card)')+T(X(vals[0]),y+22,n2(vals[0]),{fs:12,w:700,fill:col});
+      return s};
+    const k=Math.min(i,5);
+    b+=row(yq,inc,i===0?'estimate Q(1), before any payout':i<=5?'α = '+fr[i-1]+':  Q = '+n2(inc[i-1])+' + '+fr[i-1]+' × ('+n2(d1[i-1])+' − '+n2(inc[i-1])+') = '+n2(inc[i]):'α = 1/n: the average, '+n2(inc[5]),'var(--acc)',k);
+    if(two)b+=row(yc,a01,'α = 0.1 throughout: '+a01.slice(1).map(n2).join(', '),'var(--c5)',5);
+    return RD.svg(w,h,b,'The incremental update on door 1\'s first five payouts')}
+  const caps=['Q(1) = 0; payouts 1.61, 0.65, 0.32, −0.19, 0.47'].concat(d1.map((r,k)=>'payout '+(k+1)+': '+n2(r)+', α = '+fr[k]+', Q(1) '+n2(inc[k])+' → '+n2(inc[k+1]))).concat(['α = 1/n gives '+n2(inc[5])+'; α = 0.1 gives '+n2(a01[5])]);
+  const an=RD.anim({card:'bl-f2k',ctl:'bl-f2n',n:7,ms:5200,list:'sx-f2',label:'Step',draw:i=>{el.innerHTML=svg(W(el),i);cap.textContent=caps[i]}});
+  RD.onResize(()=>an.redraw())})();
+
+// ---- doors steppers: greedy (run 18) and epsilon-greedy (run 7) ----
+function doorsStep(elId,capId,ctl,card,list,x,ts,o){const el=$(elId);if(!el)return;const cap=$(capId);
+  const st=ts.map(t=>{if(t===0)return{t,Q:[0,0,0],N:[0,0,0]};return{t,Q:Qat(x,t),N:cnt(x,t),pick:x.a[t-1],paid:x.r[t-1]}});
+  const draw=i=>{const s=st[i],w=W(el),last=i===st.length-1&&o.reveal;
+    el.innerHTML=D.doors({width:Math.min(w,420),Q:s.Q,N:s.N,pick:s.pick,reward:s.paid,showMeans:last,best:last?1:undefined,label:'The doors at step '+s.t});
+    cap.textContent=(s.t?'step '+s.t.toLocaleString('en-GB')+(s.pick!==undefined?': door '+(s.pick+1)+' paid '+n2(s.paid):''):'before step 1')+' · Q = '+s.Q.map(n2).join(', ')+' · N = '+s.N.join(', ')};
+  const an=RD.anim({card,ctl,n:st.length,ms:o.ms||5000,list,label:'Step',draw});RD.onResize(()=>an.redraw())}
+doorsStep('bl-f3','bl-f3c','bl-f3n','bl-f3k','sx-f3',g18,[0,1,2,3,20,1000],{reveal:true});
+doorsStep('bl-f4','bl-f4c','bl-f4n','bl-f4k','sx-f4',e7,[0,10,84,85,100,1000],{reveal:true,ms:5600});
+
+// ---- line charts: share of runs on door 2 (Fig 4b), regret (Fig 5, Fig 6b) ----
+function lines(el,o){const w=W(el),h=o.h||220,pl=46,pr=o.pr||70,pt=14,pb=36,X=v=>pl+v/o.xmax*(w-pl-pr),Y=v=>h-pb-Math.min(v,o.ymax)/o.ymax*(h-pb-pt);
+  let b='';o.yt.forEach(v=>{b+=L(pl,Y(v),w-pr,Y(v),'var(--line)',1,v?'2 4':'')+T(pl-6,Y(v)+4,o.yf(v),{fs:11,a:'end',fill:'var(--mute)'})});
+  o.xt.forEach(v=>{b+=L(X(v),h-pb,X(v),h-pb+4,'var(--line)')+T(X(v),h-pb+17,v.toLocaleString('en-GB'),{fs:11,fill:'var(--mute)'})});
+  b+=T((pl+w-pr)/2,h-3,o.xl,{fs:11,fill:'var(--mute)'});
+  (o.extra||[]).forEach(e=>{b+=L(X(0),Y(e.y),X(o.xmax),Y(e.y),'var(--mute)',1,'5 4')+T(X(o.xmax)+4,Y(e.y)+4,e.lab,{fs:11,a:'start',fill:'var(--mute)'})});
+  o.series.forEach(s=>{let p='',clip=null;s.pts.forEach(([x,y],i)=>{if(clip)return;if(y>o.ymax){clip=[x,y];const[xa,ya]=s.pts[i-1];const xc=xa+(o.ymax-ya)/(y-ya)*(x-xa);p+='L'+X(xc).toFixed(1)+' '+Y(o.ymax).toFixed(1);clip=[xc];return}p+=(i?'L':'M')+X(x).toFixed(1)+' '+Y(y).toFixed(1)});
+    b+='<path d="'+p+'" fill="none" stroke="'+s.col+'" stroke-width="2.4" stroke-linejoin="round"/>';
+    if(clip)b+=T(X(clip[0])+6,Y(o.ymax)+14,s.clipLab,{fs:12,a:'start',w:700,fill:s.col});
+    else{const[x,y]=s.pts[s.pts.length-1];b+=T(X(x)+5,Y(y)+4+(s.dy||0),s.lab,{fs:12,a:'start',w:700,fill:s.col})}});
+  el.innerHTML=RD.svg(w,h,b,o.label)}
+(function(){const el=$('bl-f4b');if(!el||!window.BLD)return;const F=BLD.bestFrac;
+  const pts=a=>a.map((v,i)=>[(i+1)*50,100*v]);
+  const draw=()=>lines(el,{h:200,xmax:1000,ymax:100,yt:[0,25,50,75,100],yf:v=>v+'%',xt:[0,250,500,750,1000],xl:'step',pr:64,extra:[{y:93.33,lab:'93.3%'}],
+    series:[{pts:pts(F.greedy),col:'var(--mute)',lab:'greedy'},{pts:pts(F.eps),col:'var(--c5)',lab:'ε-greedy',dy:10}],label:'Share of runs on door 2 per step, greedy against epsilon-greedy'});
+  RD.onRender(draw);RD.onResize(draw);draw()})();
+function regret(elId,keys){const el=$(elId);if(!el||!window.BLD)return;const B=BLD.regret,e=BLD.every;
+  const S={greedy:{col:'var(--mute)',lab:'greedy',clipLab:'greedy: 2,271 at step 10,000 ↑'},eps:{col:'var(--c5)',lab:'ε-greedy 330'},ucb:{col:'var(--acc)',lab:'UCB 135'}};
+  const draw=()=>lines(el,{h:230,xmax:10000,ymax:400,yt:[0,100,200,300,400],yf:v=>String(v),xt:[0,2500,5000,7500,10000],xl:'step',pr:88,
+    series:keys.map(k=>Object.assign({pts:B[k].map((v,i)=>[i*e,v])},S[k])),label:'Regret against the step, averaged over 2,000 runs'});
+  RD.onRender(draw);RD.onResize(draw);draw()}
+regret('bl-f5',['greedy','eps']);
+regret('bl-f6b',['greedy','eps','ucb']);
+
+// ---- Fig 6: UCB on run 18, estimate plus bonus (stepper) ----
+(function(){const el=$('bl-f6');if(!el)return;const cap=$('bl-f6c');
+  const close=s=>s.score&&Math.max(...s.score)-Math.min(...s.score)<0.02,ns=(s,v)=>close(s)?RD.n(v,3):n2(v);
+  const st=[{t:0,Q:[null,null,null],N:[0,0,0]},{t:3,Q:Qat(u18,3),N:cnt(u18,3),paid3:u18.r.slice(0,3),order:u18.a.slice(0,3)}].concat([4,6,7,100,1000].map(ucbAt));
+  function svg(w,i){const s=st[i],h=250,pl=40,pr=10,pt=26,pb=46,y0=-0.5,y1=4.3,Y=v=>h-pb-(v-y0)/(y1-y0)*(h-pb-pt),cw=(w-pl-pr)/3,bw=Math.min(46,cw*.36);
+    let b='';[0,1,2,3,4].forEach(v=>{b+=L(pl,Y(v),w-pr,Y(v),'var(--line)',1,v?'2 4':'')+T(pl-6,Y(v)+4,String(v),{fs:11,a:'end',fill:'var(--mute)'})});
+    for(let d=0;d<3;d++){const cx=pl+cw*(d+.5),q=s.Q[d],pk=s.pick===d;
+      b+=T(cx,h-pb+18,'door '+(d+1),{fs:12,w:pk?700:600,fill:pk?'var(--acc)':'var(--ink)'})+T(cx,h-pb+34,'N '+s.N[d],{fs:11,fill:'var(--mute)'});
+      if(q===null){b+=T(cx,Y(1),'?',{fs:16,fill:'var(--mute)'});continue}
+      b+='<rect x="'+(cx-bw/2).toFixed(1)+'" y="'+Math.min(Y(q),Y(0)).toFixed(1)+'" width="'+bw.toFixed(1)+'" height="'+Math.max(1.5,Math.abs(Y(q)-Y(0))).toFixed(1)+'" fill="'+COL[d]+'" opacity=".85" rx="2"/>';
+      b+=T(cx-bw/2-4,Y(q)+(q<0.25?-6:4),'Q '+n2(q),{fs:11,a:'end',fill:COL[d],w:600});
+      if(s.bonus&&s.bonus[d]!==null){const tip=s.score[d];b+=L(cx,Y(q),cx,Y(tip),pk?'var(--acc)':'var(--mute)',2.5)+L(cx-9,Y(tip),cx+9,Y(tip),pk?'var(--acc)':'var(--mute)',2.5);
+        b+=T(cx+bw/2+3,(Y(q)+Y(tip))/2+4,'+'+n2(s.bonus[d]),{fs:11,a:'start',fill:'var(--mute)'})+T(cx,Y(tip)-7,ns(s,tip),{fs:12,w:700,fill:pk?'var(--acc)':'var(--ink)'})}}
+    if(s.t===3)b+=T(pl+4,14,'steps 1 to 3: one opening each (order: door '+s.order.map(a=>a+1).join(', door ')+')',{fs:12,a:'start',fill:'var(--mute)'});
+    else if(s.t)b+=T(pl+4,14,'step '+s.t.toLocaleString('en-GB')+': highest score opens door '+(s.pick+1),{fs:12,a:'start',w:600,fill:'var(--acc)'});
+    else b+=T(pl+4,14,'no door opened yet',{fs:12,a:'start',fill:'var(--mute)'});
+    return RD.svg(w,h,b,'UCB scores on the three doors')}
+  const caps=st.map(s=>!s.t?'Q unknown, N = 0, 0, 0':s.t===3?'after 3 steps · Q = '+s.Q.map(n2).join(', ')+' · N = 1, 1, 1':'step '+s.t.toLocaleString('en-GB')+' · bonus = '+s.bonus.map(n2).join(', ')+' · score = '+s.score.map(v=>ns(s,v)).join(', ')+' · opens door '+(s.pick+1));
+  const an=RD.anim({card:'bl-f6k',ctl:'bl-f6n',n:st.length,ms:5600,list:'sx-f6',label:'Step',draw:i=>{el.innerHTML=svg(W(el),i);cap.textContent=caps[i]}});
+  RD.onResize(()=>an.redraw())})();
+})();
 </script>
 <script>/* 27_js_ab.js */
 // ---- Reading, section 5: an A/B test (explore, then commit) against Thompson sampling on the same two variants and the same

@@ -39,18 +39,18 @@ for (const [scheme, width] of configs) {
   const tag = scheme + ' ' + width, p = await b.newPage();
   p.on('pageerror', e => errs.push(tag + ': ' + e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(tag + ': ' + m.text()) });
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
-  await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) {} }); await p.goto(file);
+  await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) {} }); await p.goto(file); await p.$eval('button[data-t=t-adv]', e => e.click()); await wait(300);
   const bad = async where => { const t = await p.evaluate(() => [...document.querySelectorAll('.tab:not([hidden])')].map(x => x.innerText).join(' ')); const m = t.match(/.{0,40}\b(NaN|undefined|Infinity)\b.{0,40}/g); if (m) errs.push(tag + ' ' + where + ': ' + m.slice(0, 3).join(' | '));
     if (await p.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) errs.push(tag + ' ' + where + ': sideways scroll') };
   const shot = async (sel, name) => { const el = await p.$(sel); if (el) await el.screenshot({ path: path.join(out, name + '-' + scheme + '-' + width + '.png') }) };
   const clk = async sel => { await p.$eval(sel, e => e.click()); actions++ };
   if (width === 1400) { const e = await p.evaluate(expect); for (const k in want) if (JSON.stringify(e[k]) !== JSON.stringify(want[k])) errs.push('step-list numbers changed: ' + k + ' ' + JSON.stringify(e[k])) }
   // split layout at 1400: two columns where a section has a visual
-  if (width >= 1100) { const cols = await p.$$eval('#t-read .s3sp', xs => xs.map(x => getComputedStyle(x).display)); if (cols.some(d => d !== 'grid')) errs.push(tag + ': a split is not two columns: ' + cols) }
+  if (width >= 1100) { const cols = await p.$$eval('#t-adv .s3sp', xs => xs.map(x => getComputedStyle(x).display)); if (cols.some(d => d !== 'grid')) errs.push(tag + ': a split is not two columns: ' + cols) }
   // static figures drawn
   for (const id of ['ab-S', 'ab-R', 'wt-P', 'bd-A', 'bd-R']) { const n = await p.evaluate(i => document.querySelectorAll('#' + i + ' svg').length, id); if (!n) errs.push(tag + ': ' + id + ' not drawn') }
   // 3D stages: autoplay on view, step to the end, list length, every list item, mid-step screenshots
-  for (const id of await p.$$eval('#t-read .stg', xs => xs.map(x => x.id))) {
+  for (const id of await p.$$eval('#t-adv .stg', xs => xs.map(x => x.id))) {
     await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(2200);
     if (!((await p.$eval('#' + id, e => +e.dataset.frames || 0)) > 0)) errs.push(`${tag}: ${id} did not play when scrolled into view`);
     if (!(await p.$eval(`#${id}-p`, e => /Pause/.test(e.textContent)))) { const st = await p.$eval(`#${id} .stg-st`, e => e.textContent); if (!/step [2-9]/.test(st)) errs.push(`${tag}: ${id} is not playing (${st})`) }
@@ -91,7 +91,7 @@ for (const [scheme, width] of configs) {
   facts.rgF = await p.evaluate(() => document.getElementById('rg-N').innerText.replace(/\n+/g, ' / '));
   if (width === 920) { await p.select('#rg-runs', '50'); actions++; await p.waitForFunction(() => /50 runs/.test(document.getElementById('rg-X').textContent), { timeout: 120000 }); await bad('rg far 50') }
   facts.gxY = await p.evaluate(() => document.getElementById('gx-Y').innerText.replace(/\n+/g, ' / '));
-  await p.evaluate(() => scrollTo(0, 0)); await shot('#t-read .s3sp', 'top');
+  await p.evaluate(() => scrollTo(0, 0)); await shot('#t-adv .s3sp', 'top');
   // testbed tab: Fig 2.2 at 200 tasks always; every figure with --testbed
   await clk('button[data-t=t-test]'); await wait(200); await p.select('#tb-runs', '200');
   for (const f of testbed ? ['f22', 'f23', 'f24', 'f25', 'f26', 'fall', 'fns'] : ['f22', 'f26']) { await clk(`#tb-fig button[data-f=${f}]`);
@@ -103,8 +103,8 @@ for (const [scheme, width] of configs) {
   await p.close() }
 { // reduced motion: no stage moves by itself
   const p = await b.newPage(); await p.setViewport({ width: 1400, height: 900 });
-  await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file);
-  for (const id of await p.$$eval('#t-read .stg', xs => xs.map(x => x.id))) { await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(1500);
+  await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file); await p.$eval('button[data-t=t-adv]', e => e.click()); await wait(300);
+  for (const id of await p.$$eval('#t-adv .stg', xs => xs.map(x => x.id))) { await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(1500);
     if ((await p.$eval('#' + id, e => +e.dataset.frames || 0)) > 0) errs.push(`reduced motion: ${id} moved by itself`);
     if ((await p.$eval(`#${id} .stg-st`, e => e.textContent)) !== 'step 1 of ' + (await p.$eval(`#${id} .stg-r`, e => +e.max + 1))) errs.push(`reduced motion: ${id} advanced by itself`) }
   await p.close() }

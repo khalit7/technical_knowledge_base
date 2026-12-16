@@ -83,3 +83,53 @@ The growth is the step lists: about 330 words for the hero, 390 for the strategi
 - Step lists: one sentence each where the flows or the plate are new (hero step 1 and 4, strategies step 1, optimistic step 1); the gridworld note says orange dots. All quoted numbers unchanged (`check_page.mjs` recomputes them).
 - The pull-by-pull explorer (`24_js_bd.js`) already follows the long-replay rule (a widget: no autoplay, no step list, opens on UCB at pull 40); its live caption explains the current pull and repeats no step list. The testbed tab has no replay.
 - Reading, core: 6,485 words (28.2 min, header still 28); closed details unchanged (9). Ledger: problems 0.
+
+## Rebuilt as lesson 1 (2026-12-16 course)
+
+**What changed.** The Reading tab is now lesson 1 of the from-zero course (`../../src/course.md`), taught on the course world's doors stage (one cell, a1, three doors with means 0.4, 1.0 and 0.7, standard deviation 1; canonical numbers in `../../src/world/numbers.json`, `doors`). The opening recaps lesson 0 and asks the lesson's question on run 18's first two payouts; seven named sections follow, each with a definition box, worked numbers from the engine, a "Tempting, but wrong" box, an optional check, a "So far ... Next" recap and a sources line: 1 the multi-armed bandit (q(a), Q(a), N(a)); 2 the incremental update new = old + α (target − old), with α = 1/N and constant α worked on door 1's first five payouts; 3 the dilemma (greedy locking onto door 1 in run 18); 4 ε-greedy (run 7); 5 regret (599.4 and 57.3 worked from counts and gaps; linear regret); 6 optimistic starting values and UCB (run 18 stepped, logarithmic regret; `src/doors.py` in a closed aside); 7 contextual bandits (A/B tests; the bandit, contextual bandit and full RL ladder, moved here from the old section 5). Summary for later: formulas, a table of the four rules, the 7 core ideas with definitions, new terms, what is still broken.
+
+The old Reading tab is the **Advanced** tab (`t-adv`), kept whole and renumbered A1 to A9 (parts `30_tab_adv_b/c/d.html`, its nav `ad-nav`, sections `ad-*`); each section says which lesson section it extends, and its 3D stages and widgets run as before. Only the ladder card moved out (A6 links to lesson section 7).
+
+**Numbers.** `src/lesson_numbers.mjs` computes every number the lesson quotes with the course world engine (`world.js`, seeds `hs(1,1,run)` for noise, `hs(1,2,run)` for choices) and writes `src/lesson_numbers.json` and `parts/26_js_bl_0data.js` (the 2,000-run regret curves); `--check` compares both with a fresh run. `src/check_lesson.mjs` checks that 74 numbers formatted from that file appear on the Reading tab and that the regret examples add up. `src/doors.py` is the whole agent in 30 lines of Python on the world's random numbers; the build runs it and shows code and output. The figures (`parts/26_js_bl_figs.js`) recompute single runs live from the engine.
+
+**Checks.** `bash src/build.sh`; `sh html_utils/checkpage.sh <page>` (fail=0); `python3 html_utils/term_order.py <page>` (23 terms in `src/terms.json`, 0 problems; four definitions are a named heading followed at once by its definition box, noted in the file); `python3 html_utils/ledger.py check <page>` (0 problems); `node src/lesson_numbers.mjs --check`; `node src/check_lesson.mjs`; `node src/check_stages.mjs <shots dir>` (the four Reading steppers: autoplay, list length, every list item, reduced motion; Advanced stages and widgets draw; no NaN or sideways scroll); the old checks still pass: `recompute.py` + `check_engine.mjs` (0 mismatches), `make_data.mjs --check`, `check_page.mjs` (now drives `#t-adv`). Under file:// the shared buddy logs failed `kb_index.json` fetches; they are not the page's.
+
+**Reading time.** Before: Reading 6,123 core words (27 to 28 min) plus 2,018 in closed details (9 min); 10-armed testbed 2.8 min. After (audit_pages, 230 words per minute): Reading 7,166 words, 31 min, plus 3 min of closed asides, checks and code; Advanced 29 min, 38 with its closed blocks; testbed 2.8 min; Further reading 3.6 min. The lesson is a little longer than the old core because it teaches from zero: every term is defined before use, every step of the four steppers is written out in numbers, and the worked examples (door 1's five payouts, regret from counts and gaps, UCB's scores at steps 4, 7, 100 and 1,000) are what make the update and the bonus unambiguous. The research depth (Thompson sampling, gradient bandits, the Lai and Robbins bound, LinUCB and offline evaluation, exploration in deep RL and in LLM training) is not lost: it is the Advanced tab.
+
+**Ledger.** 284 units: core 63, depth 202, fat 16, owned 3. Units of the old Reading tab now live in Advanced and are depth, except the 10 whose key is also in the lesson (core); the old header lines, Further reading's old intro and the old tab descriptions are fat; resource entries re-keyed to the new "For this lesson" block.
+
+**Further reading.** "For this lesson" at the top: Silver's Lecture 9 (with a slide map to the lesson and Advanced sections, and his notation next to the lesson's) and Sutton and Barto chapter 2 (section by section). The other best resources follow; the old "On this page" block lists Advanced and the testbed.
+
+## Review round 1 (2026-12-16)
+
+Reports: `src/review/2026-12-16_coldread_v1.md` (newcomer, FOLLOW 4,4,4,5,4,4,3,4), `_checker_v1.md` (explain-backs all correct), `_expert_v1.md` (one error). One fix list, applied:
+- Errors. §6 check rewritten with consistent counts (1, 3, 2, still six openings before step 7); the answer is door 1 (3.59 against 1.58 and 2.50), not door 3 as the fix list suggested, because the list's door 3 answer came from counts 3, 3, 2, which add up to 8 openings, not 6. The UCB aside now says the logarithmic result also holds for Gaussian (sub-Gaussian) payouts with c = 2 (Lattimore and Szepesvári ch. 7).
+- §6 main line: the formula box and its glossary now come before the run 18 step list; a "Steps 5 and 6" item (and a figure step) makes the step-7 counts follow; one clause on why optimistic starts with α = 0.1 go linear again; one sentence that ε-greedy is better over short runs and UCB over longer ones, with the numbers.
+- §4: step 84 states the counts and the random picks at 28 and 70; "run 18's random picks would send it elsewhere" replaced by what ε-greedy does on run 18 (door 2 from its second step, 924 of 1,000 openings, regret 35.1; new `eps18` in lesson_numbers).
+- §2: Q ← (1 − α)Q + αR before the weights; a drifting door as the case for a constant α; the aside points to "the figure's third payout".
+- §1 and opening: "1,000 openings of the three doors"; the room's grid is not used; §3 says lock-in comes from every estimate starting at 0, below every door's value.
+- §5: regret is an evaluator's measure; "the same goal, in expectation".
+- §7: the per-context estimate tied to lesson 0's Q(s, a); LLM box with the reward-model score plus a per-token KL penalty (InstructGPT §3.5), still a bandit; "most deployed" softened here and in A6.
+- §1 LLM box: whole answer as one action against lesson 0's one token per action; 0.044 marked as the world's canonical number. §4 box: "RL training such as GRPO".
+- A4: GLIE is "a condition"; SARSA also needs Robbins-Monro step sizes (S&B §6.4).
+Checks after: checkpage fail=0; term_order 0; ledger 0 (unit 106 re-keyed); lesson_numbers --check equal; check_lesson 86 numbers, 0; check_stages 0 (sx-f6 now 7 steps). Reading 33 min plus 4 in closed asides.
+
+## Review round 2 (2026-12-16)
+
+Reports: `src/review/2026-12-16_coldread_v2.md` (FOLLOW 5,4,5,5,4,5,3,4), `_checker_v2.md`, `_expert_v2.md` (no errors; confirms the round 1 step-7 correction). Applied:
+- §1: one sentence on what a run fixes (each step's noise; another rule opening other doors sees other payouts). §6 step list: every payout stated (step 4 door 1 pays 0.32, so Q(1) = 0.96; step 5 door 3 pays 0.11, so Q(3) = 0.53; step 6's 0.47 is door 1's third opening under UCB); steps 4 and 5 sums printed to three decimals so they add up (check_lesson checks those to three decimals).
+- §6: "here (these doors, ε = 0.1, c = 2)" on the short-run comparison; optimistic starts end as greedy on constant-α estimates that still switch doors, with linear regret; UCB aside cites Lattimore and Szepesvári ch. 7 and 8.
+- Opening: lesson 0 noted that the agent's moves choose its data; exploitation and exploration are now named and defined here.
+- Summary: a note under the table on why UCB's door-2 share at 1,000 steps sits below ε-greedy's.
+- LLM boxes: §1's 0.044 is the toy policy's value (average score over its answers) from lesson 0's route example; §4 defines GRPO in a clause and says how temperature reshapes the probabilities; §7's KL penalty compares the trained model's token probabilities with the SFT model's.
+- §7: the "model that predicts the payout" clause sits after "estimate"; one sentence on exploring with such a model (LinUCB, A6).
+Checks: checkpage fail=0; term_order 0; ledger 0; lesson_numbers --check equal; check_lesson 87 numbers, 0; check_stages 0. Reading 34 min plus 4 in closed asides.
+
+## Review round 3 (2026-12-16)
+
+Newcomer read v3 (`src/review/2026-12-16_coldread_v3.md`): every section 4 or 5. Applied:
+- §1: each step of a run draws one noise number, given to whichever door is opened; door 1's five listed payouts are what greedy saw at steps 2 to 6. §6 step 6 note reworded: door 1 is opened at step 6 under both rules, so it gets the same luck (0.47); under UCB it is door 1's third opening.
+- §6: why optimistic starts with constant α go linear (a constant-α estimate keeps noise for good, large next to the 0.3 gap between doors 2 and 3); c sets the bonus's scale relative to the payouts.
+- §1 LLM box: 0.044 is the policy's value, the average over the answers it samples; each answer's own payout is 0 or 1. §7 box: SFT expanded, sentence split.
+- Opening "In lesson 0,"; §4 step 84 says the step-70 random pick opened door 1.
+Checks: checkpage fail=0; term_order 0; ledger 0; lesson_numbers --check equal; check_lesson 87, 0; check_stages 0. Reading still 34 min plus 4 in closed asides.

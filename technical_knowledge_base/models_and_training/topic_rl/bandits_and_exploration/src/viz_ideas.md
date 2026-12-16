@@ -28,3 +28,6 @@ Scores follow `.claude/skills/explainer-page/visuals/choosing.md` (0 to 2 per qu
 | BE20 | Regret chart, A/B card, weights slider or testbed curves in 3D | | | | none | rejected 2026-11-06: curves over a log or linear axis read best flat |
 
 What the methodology lacked for this page: a rule for asymptotic bounds drawn next to finite-time simulations (the page draws the bound and states plainly that it constrains a slope, not a level), and a rule for runs computed in the browser (the page shows progress, computes only when the tab or card is visible, and checks its engine value for value against Python).
+
+## Lesson 1 figures (2026-12-16)
+Reading tab, all from the course world (`world_draw.js` doors, engine runs 18 and 7): F1 the doors and their payout curves with run 18's first two payouts; F2 the incremental update on a number line (stepper, 7 steps, α = 1/n then α = 0.1); F3 greedy on run 18 (doors stepper, true values revealed at the end); F4 ε-greedy on run 7 (doors stepper) and the share of runs on door 2; F5 regret curves greedy and ε-greedy to 10,000 steps; F6 UCB on run 18 as estimate bars with bonus whiskers (stepper) and the regret chart with UCB. Ideas not built: a door-by-door "regret meter" filling as a run proceeds; an interactive ε slider on the doors (the testbed tab already has one on 10 arms).
