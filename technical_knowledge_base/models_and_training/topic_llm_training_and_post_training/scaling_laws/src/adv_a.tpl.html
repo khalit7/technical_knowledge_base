@@ -1,0 +1,64 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<!-- written by src/make_data.py from src/adv_a.tpl.html and src/out/; edit the template, not this file -->
+<style>
+#t-adv h2{font-size:21px}#t-adv .lead{color:var(--mute);font-size:14px;margin:0 0 8px}
+#t-adv table.dl-t{font-size:13px}#t-adv table.dl-t td,#t-adv table.dl-t th{padding:4px 7px;text-align:right}#t-adv table.dl-t td:first-child,#t-adv table.dl-t th:first-child{text-align:left}
+#t-adv pre.code{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px 12px;overflow-x:auto;font-size:12.5px;line-height:1.5;margin:10px 0}
+#t-adv .srcs{font-size:12.5px;color:var(--mute);margin:10px 0 0}
+#t-adv ol.chain{margin:.4em 0 .9em 1.3em;padding:0}#t-adv ol.chain li{margin:.35em 0}
+</style>
+<p>Everything here is true and useful but not needed to follow the lesson. Each section names the Reading section it extends. A1 to A3 are this lesson's own runs and fits (<code>src/sweep.py</code>, <code>src/fit.py</code>, <code>src/kaplan.py</code>, <code>src/downstream.py</code> and their outputs in <code>src/out/</code>); A4 to A9 are the published laws at frontier scale, recomputed by <code>src/inherited.py</code> or quoted with their sources.</p>
+
+<section id="ad-sweep">
+<h2>A1. The sweep in full</h2>
+<p class="lead">Extends sections 1 and 2.</p>
+<p><b>Recipe.</b> Every run is the world's <code>pretrain.py</code> step, imported unchanged (its learning-rate function and parameter groups): AdamW with β<sub>1</sub> 0.9 and β<sub>2</sub> 0.95, weight decay 0.1 on the matrices, gradient clipping at 1.0, bf16 autocast, seed 0 for the weights and the data order, batches of 64 windows of 256 tokens (16,384 tokens a step). Two things differ from robin-base, as a sweep needs: each run's cosine is planned for its own number of steps (warmup min(300, steps / 10), then cosine to 10% of the peak at its last step), and a run longer than one epoch continues on a second shuffle of the windows. The peak learning rate is the world's fixed value for each size (pip and wren 0.003, finch 0.002, robin 0.0015, owl 0.0006), not tuned per run: a weakness (A9). <i>N</i> counts every parameter, the tied embedding table once. Held-out loss: all 4,883,843 validation tokens, as for robin-base. Times are training only, on one RTX 5090, rough (a shared machine).</p>
+<div class="tw"><table class="dl-t">
+<tr><th>Run</th><th><i>N</i></th><th><i>D</i> (tokens)</th><th>6<i>N</i><i>D</i></th><th>Tokens per parameter</th><th>Steps</th><th>Warmup</th><th>Epochs</th><th>Held-out loss</th><th>Formula − measured</th><th>Seconds</th></tr>
+@@SWEEP_ROWS@@
+</table></div>
+<p>Total training time @@TOTAL_MIN@@ minutes. robin-base (the world's run: 8.0 × 10<sup>16</sup> FLOPs, 485,801,984 tokens, 17.7 per parameter, held-out 1.372) is in no fit.</p>
+<p class="srcs">Run logs: <code>src/out/sweep/&lt;size&gt;_&lt;budget&gt;.json</code> (training loss every 50 steps, the held-out loss at the end); weights outside the repo.</p>
+</section>
+
+<section id="ad-fit">
+<h2>A2. The fits in detail</h2>
+<p class="lead">Extends sections 2, 3 and 4.</p>
+<p><b>Parabolas (section 2).</b> At each budget, held-out loss against log<sub>10</sub> <i>N</i>, least squares through every run of that budget:</p>
+<div class="tw"><table class="dl-t">
+<tr><th>Budget</th><th>Sizes</th><th><i>c</i><sub>2</sub>, <i>c</i><sub>1</sub>, <i>c</i><sub>0</sub></th><th><i>N</i><sub>opt</sub></th><th><i>D</i><sub>opt</sub></th><th>Tokens per parameter</th><th><i>L</i><sub>min</sub></th><th>Best run measured</th></tr>
+@@ISO_ROWS@@
+</table></div>
+<p><b>Why <i>L</i><sub>min</sub> can sit below every run.</b> At 10<sup>15</sup> the parabola's lowest loss, 1.912, is below the best measured run (wren, 1.997): the steep right side (finch 2.364, robin 2.730) bends a three-constant curve so that it dips between pip and wren. Only the position of the bottom feeds the frontier; its depth is not used to fit anything. Section 4's formula, fitted to all 17 runs together, puts the 10<sup>15</sup> optimum at 2.9M as well.</p>
+<p><b>The frontier (section 3).</b> Least squares of log<sub>10</sub> <i>N</i><sub>opt</sub> on log<sub>10</sub> <i>C</i> over the four bottoms: <i>a</i> = @@A@@, <i>k</i> = @@K@@. With non-embedding parameters instead (the token table and position table left out, Kaplan's convention) the same runs give <i>a</i> = @@ANE@@ (@@NEROWS@@). @@NETEXT@@</p>
+<p><b>The formula (section 4).</b> Chinchilla's method: minimise the Huber loss (quadratic for small errors, linear for large ones, threshold 10<sup>−3</sup>) of log <i>L</i><sub>pred</sub> − log <i>L</i><sub>measured</sub> over all 17 runs. Because the fit is non-convex, it is started many times: for every pair of exponents on a grid (α and β from 0.05 to 1.5 in steps of 0.025), <i>E</i>, <i>A</i> and <i>B</i> enter linearly and are solved by least squares with all three positive; the 20 best starts are then refined with L-BFGS in 64-bit floats. Result: <i>E</i> = @@E@@, <i>A</i> = @@AA@@, α = @@AL@@, <i>B</i> = @@BB@@, β = @@BE@@; root-mean-square error over the 17 runs @@RMS@@ nats (the last-but-one column of A1). With only 17 points and five constants, <i>A</i>, <i>B</i> and the exponents trade off against each other: quite different constant sets give almost the same losses inside the fitted range, so read the exponents to one significant figure.</p>
+<p><b>Leave one budget out.</b> Refit without one budget's runs and predict them:</p>
+<div class="tw"><table class="dl-t">
+<tr><th>Budget left out</th><th>α</th><th>β</th><th><i>E</i></th><th>Largest error on the left-out runs</th><th>robin-base predicted</th></tr>
+@@LOO_ROWS@@
+</table></div>
+<p>@@LOOTEXT@@</p>
+<p class="srcs"><code>src/fit.py</code> writes every number here to <code>src/out/fit.json</code>.</p>
+</section>
+
+<section id="ad-sched">
+<h2>A3. A run read mid-schedule against a run planned for its length</h2>
+<p class="lead">Extends section 2's aside "Why does each run get its own schedule?" and section 3's aside on Kaplan.</p>
+<p>robin-base logged a quick held-out loss (the first 512 validation windows, which read lower than the full set) every 16,384,000 tokens of its one-epoch cosine. Each robin run of the sweep stopped at its budget with a schedule planned for its own length. Both measured the same quick way (<code>src/kaplan.py</code>), at the same token count (robin-base's log interpolated linearly between its two nearest points):</p>
+<div class="tw"><table class="dl-t">
+<tr><th>robin run</th><th>Tokens</th><th>Its own schedule</th><th>robin-base's log at that point</th><th>Gap</th></tr>
+@@KAP_ROWS@@
+</table></div>
+<p>@@KAPTEXT@@</p>
+</section>
+
+<section id="ad-ds">
+<h2>A3b. The downstream runs in full</h2>
+<p class="lead">Extends section 6.</p>
+<p>Each base checkpoint got the world's SFT recipe unchanged (<code>sft.py</code>'s functions imported: 13,259 training-pool examples, two epochs of 414 steps, batch 32, peak learning rate 3 × 10<sup>−4</sup>, 50 warmup steps, the loss on the answer only), then the world's measurement (<code>evaluate.py</code>'s: 200 held-out prompts × 4 answers at temperature 0.8, each answer seeded by its index).</p>
+<div class="tw"><table class="dl-t">
+<tr><th>Base model</th><th><i>N</i></th><th>Base held-out loss</th><th>Base: all three</th><th>After SFT: word use</th><th>After SFT: all three</th><th>After SFT: answer tokens</th><th>After SFT: held-out loss</th></tr>
+@@DS_ROWS@@
+</table></div>
+<p class="srcs"><code>src/downstream.py</code> (<code>src/out/downstream.json</code>). robin-base's row repeats the world's robin-sft run with the same recipe and seed: @@DSRB@@.</p>
+</section>
