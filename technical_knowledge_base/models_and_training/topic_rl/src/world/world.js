@@ -1,7 +1,7 @@
 // ---- RLW: the RL course's running world (src/world/README.md). Pure functions, no DOM. world.py is the reference; check_world.mjs compares them. ----
 // Same operations in the same order as world.py, so seeded runs match bit for bit: plain loops, powers by repeated multiplication,
 // ln and cos from + - * / only (V8 and libm differ in the last bit of Math.log and Math.cos).
-// Cells are numbered i = row * w + column (row 0 at the top); names like a chessboard (A1 top left). Actions 0..3 = U D L R.
+// Cells are numbered i = row * w + column (row 0 at the top); names are column letter then row number, a1 top left (row 1 at the top, unlike chess). Actions 0..3 = U D L R.
 (function(root){
 'use strict';
 // ---- random numbers ----
