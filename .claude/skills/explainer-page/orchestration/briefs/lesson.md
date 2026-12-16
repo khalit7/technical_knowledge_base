@@ -1,0 +1,32 @@
+# Brief: build or rebuild a page as a lesson
+
+Fill in the `{{...}}` slots and give it to one agent per page. For a course ([../../understand/curriculum.md](../../understand/curriculum.md)), lessons can be built in parallel once the course plan and the running world exist; each is reviewed ([../../build/review.md](../../build/review.md)) by the lead, not by its author.
+
+---
+
+You are building one lesson of Khalid's technical knowledge base (repo root: the current git checkout). Page: `{{PAGE_PATH}}` ({{TITLE}}; build with `bash src/build.sh`; read `src/README.md` first). It is lesson {{N}} of the course in `{{COURSE_PLAN}}`.
+
+READER AND GOAL: Khalid, an ML engineer who trains models in PyTorch daily, maths rusty, a visual learner. He is learning {{SUBJECT}} FROM ZERO, {{APPLICATION}}. He has read the lessons before this one and nothing more about the subject. The goal is that he understands this lesson deeply and without ambiguity. He is happy to spend more time; what wastes his time is a sentence he cannot follow, which sends him to another course or to the AI buddy to decode it. More words is not the fix: good teaching is. The old version of this page was written for an expert and failed him (`audit/rl_learnability_2026-12-16.md`).
+
+READ FIRST, in this order, and follow them:
+1. `.claude/skills/explainer-page/teaching/teaching-contract.md` (governs; especially The shape of a lesson, How terms, symbols and numbers are introduced, Length).
+2. `.claude/skills/explainer-page/teaching/evidence-for-teaching.md` (why; part B shows how Silver, Sutton and Barto and others teach each idea: copy their moves).
+3. `{{COURSE_PLAN}}` (your lesson's row and its paragraph: the question, the world stage, the slogan, the core path, what moves to Advanced, Khalid's real questions to answer) and the running world `{{WORLD_README}}`.
+4. `.claude/skills/explainer-page/build/review.md` (how your lesson will be judged: a newcomer model will quote every sentence where it gets lost and every question you leave open).
+5. `teaching/page-quality.md`, `visuals/choosing.md`, `visuals/mechanics.md`, `teaching/writing-style.md`, `build/checks.md`, `build/scaffold.md`.
+6. The page as it is now: `src/README.md`, every part, `src/ledger.json`, and its Further reading. The previous lessons' pages (their Reading tabs as rebuilt, or the course plan's summary of them if not rebuilt yet).
+{{EXTRA_READING}}
+
+METHOD
+1. Measure before: `node html_utils/audit_pages.mjs <scratch>/before.jsonl {{PAGE_PATH}}`; `python3 html_utils/ledger.py init {{PAGE_PATH}}` if the ledger is stale, then label every unit (contract, Length): `core` (in the lesson), `depth` (Advanced tab or a closed block), `owned:<path>`, `volatile`, `fat`. Recap and re-definition for teaching are not fat.
+2. Write the lesson plan in `src/lesson_plan.md` before any HTML: the opening (last lesson, this lesson, the question as a failure or puzzle on the world); then per section: the question, the worked instance on the world with its numbers (from `numbers.json` of the world, or computed by the world engine), the plain statement, the slogan if it lands here, the formula and its code form, the tempting wrong idea, the skippable check, the recap; the "In an LLM" boxes; the summary for later; what is still broken; what goes to Advanced. Then the list of terms and symbols with where each is shown, named and defined.
+3. Build the Reading tab as the lesson, new parts from `20_read_a.html`; the split layout; visuals from the world's `world_draw.js` (include the world scripts from `{{WORLD_DIR}}` in `src/build.sh`; do not copy their code), a stepper or a widget only where it answers a question the text asked; every figure's first step states its setup. Keep the page's existing verified visuals and labs where they still teach, moved to the place the lesson needs them or to the Advanced tab.
+4. Build the Advanced tab (`3x_tab_adv.html`, id `t-adv`, named "Advanced") from the old Reading material that is true and useful but not on the core path, with a one-line opening per section naming the lesson section it extends; old proofs, provenance, reproduction notes and benchmark detail go here. Other tabs (labs) stay if they still teach, after Advanced; Further reading last, with Silver's lecture for this lesson and the matching Sutton and Barto chapter at the top.
+5. Write `src/terms.json` (every term and symbol the Reading tab uses, including those from earlier lessons, with the phrase that defines it on this page) and run `python3 html_utils/term_order.py {{PAGE_PATH}}` until it reports 0 problems.
+6. Rebuild; run `bash src/build.sh`, `sh html_utils/checkpage.sh {{PAGE_PATH}}` (fail=0), `python3 html_utils/ledger.py check {{PAGE_PATH}}` (every non-fat unit found on the page, in Advanced or at its owner), the page's own checks in `src/`, `node html_utils/verify_layout.mjs {{PAGE_PATH}}/index.html` if present; screenshot the Reading and Advanced tabs at 1400 px light and 390 px dark, and every figure mid-way; Read the screenshots and fix anything unclear or ugly.
+7. Read your lesson once as the newcomer in `build/review.md` would (only the knowledge it is told it has) and fix what you find; the real review is done by others after you report.
+8. `src/README.md`: a dated section "Rebuilt as lesson {{N}} (2026-12-16 course)": what changed and why, the core reading time before and after and why that length is what clarity needs, the ledger counts, what moved to Advanced.
+
+HARD RULES: do the work yourself; do not spawn subagents. Never run a git command that changes the index or history (no `git add`, `git mv`, `git rm`, `git commit`, `git stash`); move files with plain `mv`. Do not edit `pages.json`, other pages' files or the world's files (suggest changes to the world in your report). No em-dashes anywhere. Privacy: `build/checks.md`. Every number on the page from the world engine, a source (cited in the section's sources line or in Advanced) or a script kept in `src/`; never invent a number. Do not publish.
+
+REPORT (under 500 words): reading minutes before and after (Reading, Advanced, other tabs); the lesson's sections in one line each; where the example questions listed in the course plan are answered (they are samples of the gaps to prevent, not the whole list); ledger counts; what moved to Advanced; checks; suggestions for the world engine, the course plan or the neighbouring lessons; anything uncertain.
