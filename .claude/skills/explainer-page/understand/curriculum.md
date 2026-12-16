@@ -12,15 +12,15 @@ Pick one sentence that the whole topic hangs on, usually a journey or a single o
 | math | follow one prediction through one training step of a tiny next-token model |
 | operating-systems | follow one training job through the OS |
 | protocols | follow one LLM request on the wire (DNS, TCP, TLS, HTTP, SSE, auth, MCP) |
-| rl | one target, many estimators |
+| rl | one gridworld grown lesson by lesson, from a known 4 x 4 grid to too many states, fog and an LLM writing the route as tokens (2026-12-16; it replaced "one target, many estimators", an expert's summary that made a poor spine for a newcomer and now lives on the synthesis page) |
 | evaluation | eval as an instrument (layers, who grades, calibration, statistics, failure modes) |
 | programming-languages | one program, four languages; philosophy-first design space with Python as the reference column |
 | generative-and-multimodal | the topic's own order from zero (families, latents, diffusion and flow, the text-to-image system, encoders, VLMs, native multimodal, video and audio, evaluation, choosing), with the comparison axes in section 0's table |
 
-When the topic is new to him, order the sections from zero (each term before it is used); use comparison axes as the organiser only when the things compared are already known. Two spines can combine (benchmarks: how to read a benchmark number, plus the families in brief).
+**For a from-zero topic the spine is a concrete object or journey, never an abstraction or a comparison axis.** Order the lessons by prerequisite, each solving a small but complete version of the real problem, each new method arriving as the fix for a failure the reader has just seen. The unifying abstraction ("every method estimates one target") is a conclusion the reader reaches; it belongs on the synthesis page and in each lesson's closing summary, not at the start. Use comparison axes as the organiser only when the things compared are already known. Two spines can combine (benchmarks: how to read a benchmark number, plus the families in brief).
 
 ## One running example
-One small, concrete object every section, lab and child page uses, so before/after comparisons share an input and numbers line up across pages.
+One small, concrete object every section, lab and child page uses, so before/after comparisons share an input and numbers line up across pages. In a course it is a **running world that grows**: each lesson changes one thing about it (a slippery floor, a hidden model, a cliff, too many states), so the reader always holds one picture and sees each new method against the last. Guest examples are fine when they make one point better, introduced as guests; Silver uses one main world family plus guests (Driving Home, AB, blackjack). When Khalid learns a topic for an application (RL for LLMs), the running world has one small bridge example in that application, used in every lesson's application box.
 - **Small and runnable**: it trains or runs on the build machine in minutes (CPU, or a GPU under the bench lock).
 - **Public and licensed**: dataset URL, licence and sha256 recorded; open models with revision and licence.
 - **Deterministic**: fixed seeds, splits and batch order, so a rerun reproduces it bit for bit where possible.
@@ -34,6 +34,7 @@ Examples that worked:
 - **Others**: a Common Crawl slice with the same URLs in FineWeb and DCLM (data curation); SciFact (RAG); a small repo with two planted bugs (agent harnesses).
 
 ## Root breadth, child depth
+- **On a from-zero topic (a course)**: the root is lesson 0, each child a lesson in prerequisite order, and a synthesis page read last owns the comparison, the unifying pictures and the data that spans all lessons ([../page-kinds/topic-root.md](../page-kinds/topic-root.md)). The rest of this section describes a map root, for a topic he already works in.
 - **The root owns** the comparison, every cross-cutting concept needed to read it, and data that spans all children: atlases, maps, benchmarks, prices.
 - **A child owns** one specific thing in depth: a lab, a family, a stage, a technique, a tool.
 - **A concept that explains an axis is not a child page**; it lives in the root. Khalid folded Mixture-of-Experts, reasoning models and release history into Topic: llms (now Topic: llm-landscape) for this reason. When a mechanism grows into a subject of its own it can move again: on 2026-10-18 the MoE tab became the Mixture of experts child of the new Topic: llm-architecture. When the children are stages or techniques, keep them as children and compare them on the root.

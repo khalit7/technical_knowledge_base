@@ -8,7 +8,7 @@ Reference children:
 - `.../topic_llm_training_and_post_training/distributed_training/`: one training step under nine parallelism schemes.
 
 ## What it is for
-The reader's question: **"how does this work, exactly, and what is the evidence?"** A child owns every detail of its subject: mechanisms, formulas, configs, numbers, common mistakes. Each fact is said once and clearly; the core carries what is needed to understand, and the rest of the detail sits in closed blocks. Nothing important is cut (the ledger proves it), but restatement, wind-ups and chronicle are.
+In a from-zero topic a child is **a lesson** in a course ([../teaching/teaching-contract.md](../teaching/teaching-contract.md), Two kinds of page). The reader's question: **"how does this work, and why is it built this way?"**, asked by someone who has read the lessons before it and nothing more. The page owns every detail of its subject, but its Reading tab teaches only the core path; variants, proofs, history, provenance and benchmark detail go to an **Advanced** tab or closed blocks. Nothing important is cut (the ledger proves it); wind-ups and chronicle are. In a topic that is not from zero, a child can be a reference on its subject (the old shape: core idea and summary first).
 
 ## Read before you write
 1. **The parent root**: its `index.html` and `src/`, especially:
@@ -21,16 +21,17 @@ The reader's question: **"how does this work, exactly, and what is the evidence?
 5. **The existing page this child replaces**, if any: a floor of facts to carry or correct ([migrate-or-fold.md](migrate-or-fold.md)).
 
 ## Who owns what
-- **Do not repeat the root.** Link its grid, axis sections and lab tabs by name: a Notion link to the root, naming the tab ("see the root's Diffusion lab").
+- **Build on the lessons before this one, do not re-teach them.** Open with a line or two of where we are, re-define in a clause each foundation you use, and link the lesson that teaches it. Cross-lesson comparisons belong on the synthesis page; a lesson ends with the comparison of its own methods only.
+- **Link the root's and the synthesis page's tabs by name** rather than redrawing them: a Notion link to the page, naming the tab.
 - **Do not rebuild the root's animations.** Go deeper than the lab on your subject.
 - **Reuse the lab's recordings, checkpoints, seeds and scripts.** When you measure what a root lab measured, the numbers must agree. Reproduce one or two of the lab's numbers first to prove it.
 - **Do not repeat siblings or neighbouring topics.** Link them by id. Until a sibling has a Notion id, name it in plain text and list those mentions in your report for the wiring pass.
 - **Do not edit the root's or siblings' files.** Put what they should change in your report (it feeds the root fix list), with the evidence.
 
 ## Shape that worked
-- **Reading tab** organised by the subject's own logic:
+- **Reading tab** of a lesson: the lesson shape of the contract (opening with where we are and the problem; one idea per section on the running world, worked numbers, plain words, formula, code, the tempting wrong idea, a skippable check; recaps; "you can now"; the summary for later; what is still broken; the application lens after each core algorithm). Of a reference child:
   - the core idea, the hero figure, then an "in one screen" summary or comparison table;
-  - the mechanisms in order, from zero for this subject, each with its visual in the right column of its section (split layout);
+  - the mechanisms in order, each with its visual in the right column of its section (split layout);
   - what is in production now (real configs and recipes);
   - common mistakes with real errors, when they teach;
   - optional interview rehearsal in a closed block.
@@ -81,6 +82,7 @@ The reader's question: **"how does this work, exactly, and what is the evidence?
 - Runs still pending, with their commands and time estimates.
 
 ## Lessons (dated)
+- **2026-12-16** (rl): eight RL children opened with a one-screen summary, a hero stepping through every method, New terms and a table of all methods (800 to 1,000 words before section 1); a newcomer could not follow them. Lesson children open with the problem and put the summary at the end.
 - **2026-10-03**: judge periodic angles modulo a turn (RoPE "unseen pairs" were overcounted without it).
 - **2026-10-03**: when a figure gives fitted coefficients only as plotted dots, reading the dots with a stated precision is acceptable if labelled "read from figure"; curves are still never read.
 - **2026-10-03**: with generated model text (GPT-2 at high temperature), filter what is displayed, keep it in the measures, and say so on the page.

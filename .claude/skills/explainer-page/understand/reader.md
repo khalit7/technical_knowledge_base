@@ -3,8 +3,10 @@
 Every page in this knowledge base is written for one reader. Read this before planning any topic, paper or child page.
 
 ## Who he is
-- An ML, AI and research engineer whose main interest is **training models**, who wants to be really good at his job. He reads the pages on the reading site, on a laptop and on a phone.
+- An ML, AI and research engineer whose main interest is **training models**, who wants to be really good at his job. He reads the pages on the reading site, on a laptop (Chrome) and an iPad (from the Home Screen).
 - He learns best when he is **taught**, not briefed: define every term, give the intuition and a picture first, follow one running example, then the detail and the evidence. His words (2026-10-04): "you should be teaching me, I don't know what I don't know, so I can't make decisions about what to include".
+- **Most topics are taught from zero** (2026-12-16), and the goal is understanding without ambiguity, not the least reading time: "I am happy to spend more time in learning ... making it ambiguous actually wastes more time for me", and "just increasing the number of words is not going to help me". The RL pages, written for an expert, failed him; he learned RL from Silver's course instead ([../teaching/teaching-contract.md](../teaching/teaching-contract.md)).
+- **Know his application.** He learns some subjects for one use (RL: to train LLMs). Each lesson then shows its core algorithm in that setting in a few lines.
 - He distrusts unverified material: "don't trust the current content". Old Notion pages are notes to verify, not truth.
 - He likes **animations**, above all before/after on the same input (his favourite is the DeepSeek MLA explainer: one input stepped through the new method and, with a toggle, through the method it replaced). See [../visuals/animation-types.md](../visuals/animation-types.md).
 - He values completeness and solid evidence over speed, disk or usage (see "Standing preferences" below).
@@ -21,7 +23,8 @@ Every page in this knowledge base is written for one reader. Read this before pl
 | Protocols, inference and serving | "use them, never studied" | from zero, starting from what he already runs |
 | GPUs, CUDA | never written a kernel | real kernels and profiles can run on the build machine's GPUs under the bench lock |
 | Agents | uses Claude Code; agents taught from what an agent loop is | traces from his Claude subscription (`claude -p`), never an API key |
-| RL, RAG, data curation, JAX, ML infra, generative and multimodal | from zero | from zero, all four goals |
+| RL | from zero; for use with LLMs (2026-12-16) | a course of lessons on one growing gridworld, each with an "In an LLM" box |
+| RAG, data curation, JAX, ML infra, generative and multimodal | from zero | from zero, all four goals |
 | Operating systems | reads OSTEP; wants processes, memory, OS APIs, concurrency with an ML focus | systems-programmer depth plus ML practice, targeted Linux source reads |
 
 The build machine and its resource rules: [../evidence/resource-safety.md](../evidence/resource-safety.md).
@@ -63,7 +66,7 @@ Ask a topic-specific question only when the decision is genuinely his: a split i
 - **Link the knowledge base pages he has already read** instead of re-teaching them. Search `technical_knowledge_base/pages.json` for neighbouring subjects.
 
 ## Standing preferences (apply without asking)
-- **Roots are short.** A root is an intuitive overview plus definitions, about 15 to 30 minutes of Reading; depth lives on child pages. Flag a longer root to him ([../page-kinds/topic-root.md](../page-kinds/topic-root.md)).
+- **Roots.** On a from-zero topic the root is lesson 0, a light start (about 20 to 40 minutes), and a synthesis page read last carries the map and comparisons; on a topic he already works in, the root may be a short map ([../page-kinds/topic-root.md](../page-kinds/topic-root.md)).
 - **No usage caps.** Never shrink agent work or runs to save his Claude subscription usage. Keep runs purposeful; waste (idle waits, sleep loops) is what to cut.
 - **Cheap runs over expensive ones** ([../evidence/local-runs.md](../evidence/local-runs.md)); machine safety and disk: [../evidence/resource-safety.md](../evidence/resource-safety.md).
 - **Methods are suggestions.** The shapes in [../page-kinds/](../page-kinds/) record what he approved, not templates. Depart where the content needs it and say why in `src/README.md`.

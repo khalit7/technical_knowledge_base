@@ -5,7 +5,7 @@ description: Build an interactive explainer page for Khalid's Technical knowledg
 
 # explainer-page
 
-**The goal: Khalid understands the subject deeply in the least time.** Read [teaching/teaching-contract.md](teaching/teaching-contract.md) first: the page shape, length judged per page with a knowledge ledger, and choosing each visual by what the concept is.
+**The goal: Khalid understands the subject deeply and without ambiguity.** He is happy to spend more time; unclear text is what wastes it. Read [teaching/teaching-contract.md](teaching/teaching-contract.md) first: lessons and references, the shape of a lesson, how terms are introduced, length with a knowledge ledger, and choosing each visual by what the concept is. Most topics are taught from zero as a course of lessons; every lesson passes the newcomer review in [build/review.md](build/review.md) before it is published.
 
 **Golden rule: understand the topic well enough to teach it before building anything.** A page is a teacher, not a summary. If you cannot explain the problem, the mechanism, the cost, when it matters and how to check it, with a running example and the numbers traced to sources, you are not ready to write a tab or brief an agent.
 
@@ -29,7 +29,7 @@ The repository is the source of truth. Every page is one interactive `index.html
 4. **Choose the evidence.** [evidence/sourcing.md](evidence/sourcing.md) for published numbers; [evidence/local-runs.md](evidence/local-runs.md) for when running locally is genuinely useful; [evidence/resource-safety.md](evidence/resource-safety.md) before any heavy run.
 5. **Choose the visuals.** [visuals/choosing.md](visuals/choosing.md), the catalogue [visuals/animation-types.md](visuals/animation-types.md) (before/after on the same input first), [visuals/three-d.md](visuals/three-d.md) (3D stages) and [visuals/mechanics.md](visuals/mechanics.md) (including the split layout).
 6. **Write to teach.** [teaching/teaching-contract.md](teaching/teaching-contract.md), [teaching/page-quality.md](teaching/page-quality.md) and [teaching/writing-style.md](teaching/writing-style.md).
-7. **Build and check.** [build/scaffold.md](build/scaffold.md), [build/templates/](build/templates/), [build/checks.md](build/checks.md).
+7. **Build and check.** [build/scaffold.md](build/scaffold.md), [build/templates/](build/templates/), [build/checks.md](build/checks.md), then for a lesson the review in [build/review.md](build/review.md): term order, the cold read by a newcomer model checked by a second model, and an expert read for correctness.
 8. **Publish** with the `sync-kb-github` skill. Concept owners: add a row to `technical_knowledge_base/OWNERS.md` when the page owns something new. Present pages to Khalid before publishing unless he has said to publish.
 9. **Keep the lessons.** Add a dated lesson to the page-kind file or [lessons.md](lessons.md) when something new is learned; add a new page kind when Khalid approves a new shape.
 

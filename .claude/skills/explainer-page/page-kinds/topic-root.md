@@ -1,38 +1,35 @@
-# Page kind: a topic root (`Topic: *`)
+# Page kind: a topic root (`Topic: *`) and its synthesis page
 
-The root page of a topic: an intuitive overview, the comparisons and the definitions needed to follow them, and the map to its child pages. A suggestion, not a template: take the shape the content needs and say why in `src/README.md`. [../teaching/teaching-contract.md](../teaching/teaching-contract.md) governs.
+A topic taught from zero is a **course**: the root is its first lesson, the children are the lessons in order, and a **synthesis page** read last compares the whole field. A suggestion, not a template: take the shape the content needs and say why in `src/README.md`. [../teaching/teaching-contract.md](../teaching/teaching-contract.md) governs. (Rewritten 2026-12-16, Khalid: "start learning immediately"; the root of a from-zero topic stops being a map of the field, which overwhelmed him as a newcomer on Topic: rl.)
 
-Reference roots:
-- `technical_knowledge_base/models_and_training/topic_generative_and_multimodal/`: from zero, five labs, a model map, nine children;
-- `.../systems_and_performance/topic_jax_and_tpu/` and `.../topic_ml_infra_and_orchestration/`;
-- `.../models_and_training/topic_llm_landscape/`: labs as children;
-- `.../topic_llm_training_and_post_training/`: stages as children, with a stage x axis grid.
+Reference roots (built as maps before 2026-12-16; their data tabs are still good references): `technical_knowledge_base/models_and_training/topic_generative_and_multimodal/`, `.../systems_and_performance/topic_jax_and_tpu/`, `.../topic_ml_infra_and_orchestration/`, `.../models_and_training/topic_llm_landscape/`, `.../topic_llm_training_and_post_training/`. The first course in the new shape: `.../models_and_training/topic_rl/` (rebuilt from 2026-12-16).
 
-## What it is for
-The reader's question: **"what is this field, how do its parts compare, and on what?"** The root gives intuition and the comparison; depth lives on the children. Khalid (2026-10-04, Topic: rl): "The page shouldn't explain the concepts in depth, this is the children page's responsibility. It should give a quick overview or a quick intuitive explanation."
+## The root of a from-zero topic: lesson 0, "start here"
+The reader's question: **"what is this subject, and what problem does it solve?"** A light first lesson for someone who has never met the subject, in the lesson shape of the contract:
+- the problem the field exists for, shown on the topic's running world (for RL, an agent that must cross a small grid without being told how);
+- the handful of objects every later lesson uses, each shown before it is named (for RL: the loop, reward, return, policy, value), worked with numbers on the world, at the depth the next lessons need and no further;
+- the application lens, once, if the topic has one (for RL: the same loop when the agent is an LLM);
+- the course: the lessons in order, one plain line each on the question it answers, with reading times;
+- a closing "you can now" and a pointer to lesson 1.
+It does not carry the map of the field, the comparison tables, the taxonomy or the method atlas: those are on the synthesis page. About 20 to 40 minutes; judged per topic.
+
+## The synthesis page (a child, read last)
+The reader's question: **"now that I know the pieces, how does the whole field fit together?"** A reference page, placed last in the course and named so ("... : the whole field, read last"). It owns:
+- the unifying pictures (for RL: Silver's unified view of backups; generalised policy iteration with what each method swaps in it);
+- the comparisons across every lesson on the field's axes, and the "which method when" chooser;
+- the field-wide data tabs: taxonomy, method atlas, milestones and benchmarks, lineage;
+- every cross-cutting confusion that only shows across lessons.
+It opens with the answer (reference shape) and links each method back to the lesson that teaches it.
+
+## A topic that is not from zero
+When Khalid already works in a subject and wants an overview, the root may stay a map: the core idea, the comparison in one screen, one short section per axis with a "Go deeper" link, choosing, and the child cards ([../understand/reader.md](../understand/reader.md) gives his level per topic). Say which shape in `src/README.md`.
 
 ## Who owns what
-- **The root owns**:
-  - the comparison;
-  - every cross-cutting concept needed to read an axis;
-  - data that spans all the children: atlases, model or tool maps, benchmarks, prices, recipes.
-- **A child owns** one specific thing in depth ([topic-child.md](topic-child.md)).
-- **A concept that explains an axis is not a child page.** Fold it into the root; when the children are stages or techniques, keep them and compare them on the root ([../understand/curriculum.md](../understand/curriculum.md)).
+- **Lessons own the teaching** of their idea; the synthesis page owns the comparisons and the field-wide data; a concept that explains an axis is taught in the lesson where it first matters and compared on the synthesis page.
 - **Neighbouring topics own their subjects**: link them by Notion id, never repeat them.
 
-## Reading tab
-- **Order.** From zero when the topic is new to him (each term before use); by axes when the things compared are already known. The generative root put the axes in section 0's table and then taught in the topic's own order.
-- **Sections**:
-  - the core idea and the hero figure: the map of the field (what the parts are and how they relate);
-  - the comparison in one screen (a table, or a clickable grid such as stage x axis);
-  - one short section per axis or part of the spine: the definition, the one distinction that only shows across the children, one visual at most, and a "Go deeper" link (`.deepnote`) to the child that owns it;
-  - choosing, when the topic is about choices;
-  - the child pages as cards with what each covers and its reading time.
-- **A root never re-teaches a child.** If a section explains a mechanism step by step, that explanation belongs on the child; the root keeps one orienting sentence and the link. Move it (checking the child carries every unit, per the ledger) before cutting it here.
-- **Length is judged per root** ([../teaching/teaching-contract.md](../teaching/teaching-contract.md)): a root that only maps, compares and defines is usually short. Record the judgement in `src/README.md`.
-
-## Tabs
-None of these is mandatory; each earns its place by answering a question the Reading tab cannot. A lab that teaches one child's mechanism belongs on that child.
+## Tabs (on a map root, or on the synthesis page of a course)
+None of these is mandatory; each earns its place by answering a question the Reading tab cannot. A lab that teaches one lesson's mechanism belongs on that lesson. On a course, the data tabs below live on the synthesis page, not on lesson 0.
 - **Labs**: a subject that spans the children, on the running example; a before/after where a method replaced another. Measured where measuring teaches ([../evidence/local-runs.md](../evidence/local-runs.md)).
 - **A map tab** (Tool map, Model map, Protocol atlas, Chip atlas, Harness atlas):
   - every tool or model with what it is, family, size, licence, release and last-commit dates, and status (alive, maintained, deprecated, archived), all checked live and dated;
@@ -74,3 +71,4 @@ Like any page: the `sync-kb-github` skill (its Notion page has child pages, so o
 - **2026-10-06** (agents): two roots on adjacent subjects take a sharp split. Harnesses: how a complete agent works, plus products. Frameworks: the building blocks. Link, do not repeat.
 - **2026-10-17** (generative): set lab data budgets early (page 1.42 MB after five labs). A Reading tab written before the labs needs a final pass that fills every TODO from recorded outputs and applies the corrections the children found (guidance interval, autoguidance, model names).
 
+- **2026-12-16** (rl): a root built as a map of the field (one target, many estimators; a 3D map of eight pages; a ten-row method table five minutes in) could not teach a newcomer; Khalid learned RL from Silver's course instead. A from-zero topic is a course: lesson 0 at the root, lessons as children, a synthesis page read last.
