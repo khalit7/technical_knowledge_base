@@ -1,0 +1,50 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<style>
+#t-adv .ad-from{font-size:12.5px;color:var(--mute);margin:0 0 6px}
+#t-adv .ad-note{border:1px solid var(--line);border-left:4px solid var(--c5);border-radius:0 10px 10px 0;background:var(--soft);padding:10px 14px;margin:18px 0;max-width:52em}
+#t-adv table.ad-t{font-size:13.5px}#t-adv table.ad-t td,#t-adv table.ad-t th{padding:4px 8px;vertical-align:top}
+</style>
+<section id="ad-open">
+<h2>Advanced: more on lesson 0</h2>
+<p>True and useful, not needed to follow the lesson. Sections A1 to A5 extend the lesson's sections with the details of robin's runs; each names the section it extends. After them comes the old overview of this topic, kept whole.</p>
+</section>
+
+<section id="ad-check">
+<h2>A1. The word check, in full</h2>
+<p class="ad-from">Extends section 2 (measuring the job).</p>
+<p>The check (<code>common.words_used</code> in the world; the same rule in the page's JavaScript, <code>LTWD.wordsUsed</code>, checked equal on every gold story and every evaluation sample) lowercases the answer and splits it into words made of letters and apostrophes. A required word counts as used if some word of the answer is the word itself or one of its regular forms: +s, +es, +ed, +d, +ing, +er, +est, +ly, +'s; a final e dropped before -ing (dance, dancing); a final y turned into -ied, -ies, -ier, -iest, -ily (happy, happily); a doubled final consonant after a short vowel (run, running; hop, hopped; sun, sunny). Irregular forms ("ran", "went") do not count. Word use is the share of the three words used; all three is 1 when all are used.</p>
+<p>Under this rule the 13,459 usable TinyStories-Instruct stories themselves score 0.983 word use and 0.950 all three: the ceiling of human-quality data, since some stories use an irregular form or skip a word. robin-grpo's 0.956 is above that ceiling, which says more about the check than about the stories (lesson 12).</p>
+<p>The data: 25,028 TinyStories-Instruct validation examples, 16,675 with a three-word Words line, 13,459 that fit 256 tokens as a chat example; a seeded shuffle (<code>random.Random(2026)</code>) sets aside the 200 held-out prompts and leaves the 13,259 of the training pool. The Instruct file's card states no licence; the course assumes it follows TinyStories' CDLA-Sharing-1.0 (unconfirmed).</p>
+</section>
+
+<section id="ad-pre">
+<h2>A2. How robin was pretrained, and what the numbers mean</h2>
+<p class="ad-from">Extends section 1.</p>
+<p>robin is the architecture topic's <code>tiny_gpt.py</code> baseline block (pre-norm LayerNorm, learned positions, GELU feed-forward 4 times wide, tied input and output embeddings, no biases), 512 wide, 8 blocks of 8 heads, context 256. Its embedding table has 4,160 rows: the 4,096 tokens, the three chat tokens reserved from the start (ids 4,096 to 4,098, never in the pretraining data, so their rows are only ever pushed down by the softmax), padded to a multiple of 64. After pretraining the three rows' norms are 1.98; after SFT 1.91, 1.94 and 2.00: SFT learned them without the model being resized.</p>
+<p>Training: AdamW with betas (0.9, 0.95), weight decay 0.1 on matrices only, peak learning rate 1.5 × 10<sup>−3</sup> after 300 warm-up steps, cosine decay to 10% of the peak, gradient clipping at norm 1.0, bf16 autocast, seed 0. 29,651 steps of 64 × 256 graded tokens: 485,801,984 tokens, 17.7 per parameter. The training file holds 485,813,681 tokens; the last 11,697, too few for a full step, are never graded, so the lesson's "one pass" means about once each. About 720 seconds on one RTX 5090 (0.68 million tokens a second, peak memory 3.9 GB; rough, shared machine). Lessons 1 to 3 explain each of these choices.</p>
+<p>Two held-out numbers exist. The run log's periodic estimate uses the first 512 validation windows only and ends at 1.285; the number quoted everywhere, 1.372, is the loss on all 4,883,843 validation tokens. Quote the second.</p>
+<p>Determinism: on this machine and torch version (2.15.0, one RTX 5090, TF32 off) the training losses, final weights (each run logs a sha256 of its weights), held-out losses and samples at a fixed seed are bit-identical across reruns; not across torch versions, GPUs or batch sizes.</p>
+</section>
+
+<section id="ad-dpo">
+<h2>A3. The SFT and DPO runs' own numbers</h2>
+<p class="ad-from">Extends sections 3 and 4.</p>
+<p><b>SFT.</b> Answer-only loss 1.324 at the first logged step and 0.912 at the end of the second epoch; on the 200 held-out gold stories the answer-only loss is 1.123, above the training loss: two epochs on 13,259 examples begin to overfit. Answers grew from robin-base's 84 tokens to 178, towards the Instruct stories' own mean of 178.5 (story and end token; a whole example, request included, is 190.4, <code>src/l0/story_len.json</code>).</p>
+<p><b>DPO.</b> At the first logged step the loss is 0.6925, almost ln 2 = 0.693, the value when the policy equals the reference (every log-ratio is 0, σ(0) = 1/2). Over the last logged steps (391 to 396): loss 0.619, pair accuracy (the share of pairs where the chosen answer's implicit reward, <i>β</i> times its log-ratio to the reference, is above the rejected one's) 0.62, margin 0.27 (over the whole pass the logged margin averages about 0.16; measured afterwards on the finished robin-dpo, its median over all pairs is 0.57 and the chosen answer gains in 84%, <code>src/l0/dpo_scan.json</code>; the log differs because <code>dpo.py</code> logs each batch just before stepping on it, in bf16, while the scan measures the finished model); both implicit rewards are negative (chosen −0.62, rejected −0.89): both answers became less likely than under the reference, the rejected ones more so. These numbers are noisy (a small model, one epoch) and modest, yet all three rose from 0.361 to 0.818, because the judge mostly rewards exactly what the check measures. The judge is a rule standing in for raters, not a human preference.</p>
+</section>
+
+<section id="ad-grpo">
+<h2>A4. The GRPO run's own numbers</h2>
+<p class="ad-from">Extends section 5.</p>
+<p>Each step: 16 prompts from the training pool in a fixed seeded order, a group of 16 answers each at temperature 1.0 (up to 256 tokens in all), reward 1 if all three words are used; advantage (reward − group mean) / (group standard deviation + 10<sup>−4</sup>), with the unbiased standard deviation; per-token loss −(ratio × <i>A</i>, clipped PPO-style to [0.8, 1.2]) + <i>β</i> × KL<sub><i>t</i></sub>, where the ratio is π(token) / π<sub>old</sub>(token), exactly 1 here because each batch of answers gets one update (so the clip never acts), and KL<sub><i>t</i></sub> = e<sup><i>q</i></sup> − <i>q</i> − 1 with <i>q</i> = log π<sub>ref</sub>(token) − log π(token), always ≥ 0; each answer's token losses averaged, then the answers'. AdamW, learning rate 10<sup>−5</sup>, <i>β</i> = 0.04, 200 steps.</p>
+<p>Measured: training reward (training prompts, temperature 1.0) 0.786 over the first 10 steps, 0.909 over the last 10 (robin-dpo scores 0.818 on the held-out prompts at temperature 0.8 and 0.757 in section 6's groups at 1.0: the rate depends on prompts and temperature); KL at the end about 0.017 nats per token; answers grew from 190 to 201 tokens and fewer ended by themselves in training (0.93 to 0.89). On the held-out prompts held-out loss barely moved (1.724 to 1.728). Signs of optimising the check: grammar bent to fit a word ("Benny was feeling very excite to find a chest", prompt "excite, chest, chubby"), and repeated three-word phrases per answer rose from 4.6 (robin-dpo) to 5.9. The run without the KL term is lesson 12's.</p>
+</section>
+
+<section id="ad-groups">
+<h2>A5. Measuring "why this order"</h2>
+<p class="ad-from">Extends section 6.</p>
+<p><code>src/l0/groups.py</code> takes GRPO's own first 200 prompts of the training pool (its seeded order) and, for each checkpoint, samples 16 answers per prompt at temperature 1.0 with seeds 0 to 3,199 (one random stream per answer, so the result does not depend on batching), scores them with the GRPO reward and counts groups that are all 0, all 1 or mixed. Run twice, identical. The all-three rates at temperature 1.0 (0.003, 0.275, 0.757, 0.927) are lower than the evaluation's at 0.8, since a higher temperature samples more unlikely tokens. robin-grpo itself was trained on some of these prompts; the row is there to show the groups running out of spread, not as a held-out score.</p>
+<p>The section's worked group is the first of these prompts ("decide, message, harsh") answered by robin-dpo: rewards 1, 1, 0, 1, 0, 0, 1, 1, 1, 1, 1, 1, 0, 1, 1, 0.</p>
+</section>
+
+<div class="ad-note" id="ad-moves"><b>The old overview, kept whole: it moves to the read-last synthesis page.</b> Everything below is the Reading tab of this page as it was before it became lesson 0 (rebuilt 23 October and 10 November 2026): the lifecycle stage, the stage grid, the four axes, the machinery, running the job, choosing a path, the old child cards, the history, five misreadings and the 2026 evidence with its corrections. It is a reference for someone who already knows the stages; it will move, intact, to the course's last page, "LLM training: the whole pipeline", when that page is built. Corrected on 16 December 2026: GRPO's model count, OLMo 2's mid-training gain, MiMo-V2.6's tasks and Flash cost, the LoRA cost line, Llama 3's effective training time, and the R1 SFT comparison.</div>

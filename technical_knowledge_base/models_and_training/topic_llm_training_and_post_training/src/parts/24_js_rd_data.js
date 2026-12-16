@@ -20,7 +20,7 @@
     {y:4,p:'e',n:'DeepSeek-R1 distillation',v:800e3,f:'800K',w:'ai',st:'samples for students'},
     {y:5,p:'t',n:'Thomson Reuters mid-training',v:200e9,f:'200B of 19T',w:'web',st:'selected tokens'},
     {y:5,p:'e',n:'Mercor RL tasks',v:1928,f:'1,928',w:'ppl',st:'expert-made tasks'},
-    {y:5,p:'e',n:'MiMo-V2.6 RL environments',v:7000,f:'7,000+',w:'chk',st:'task environments'},
+    {y:5,p:'e',n:'MiMo-V2.6 RL tasks',v:7000,f:'about 7K',w:'chk',st:'tasks ("7,000+ environments" in its press)'},
     {y:5,p:'e',n:'Postgres planner RL',v:13646,f:'13,646',w:'chk',st:'queries, timed by Postgres'},
     {y:5,p:'e',n:'Postgres planner SFT',v:400,f:'400',w:'ai',st:'GPT-6 Astra trajectories'},
     {y:5,p:'e',n:'ToolGrad SFT',v:500,f:'500',w:'chk',st:'verified API chains'}
@@ -38,5 +38,5 @@
     return h}
   function draw(i){$('rd-dtSvg').innerHTML=panel('t',i)+panel('e',i);
 }
-  RD.anim({card:'rd-dt',ctl:'rd-dtC',n:NS,list:'sx-dt',draw,ms:5200,label:'Year'});
+  RD.anim({card:'rd-dt',ctl:'rd-dtC',n:NS,list:'sx-dt',draw,ms:5200,label:'Year',tab:'t-adv'});
 })();

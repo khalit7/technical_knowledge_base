@@ -1,4 +1,4 @@
-// Exercise every control of the Reading tab at 390 px dark and 920 px light: grid cells, the two animations
+// Exercise every control of the old overview (the Reading tab until 2026-12-16, now in the Advanced tab, t-adv) at 390 px dark and 920 px light: grid cells, the two animations
 // (every mode, every step, play, pause, speed; each plays by itself once scrolled into view, 2026-11-06), the path chips and script-written tab links.
 // Fails on console errors, NaN or undefined in the tab text, or sideways scroll. Screenshots land in ../.shots/rd-*.png.
 // usage: node src/check_read.mjs   (from the page folder or anywhere)
@@ -14,15 +14,15 @@ const b = await puppeteer.launch({ headless: 'shell', args: process.platform ===
 let bad = 0;
 for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/Fetch API cannot load file:.*kb_index\.json/.test(m.text())) errs.push(m.text()) });   // the shared AI buddy looks for the site's kb_index.json, which a file:// page cannot fetch
   await p.setViewport({ width, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto('file://' + file);
-  await p.click('button[data-t=t-read]'); await wait(200);
+  await p.click('button[data-t=t-adv]'); await wait(200);
   const problems = [];
   const check = async label => {
     const r = await p.evaluate(() => {
-      const t = document.getElementById('t-read').innerText;
+      const t = document.getElementById('t-adv').innerText;
       return { nan: /\bNaN\b/.test(t), und: /\bundefined\b/.test(t), side: document.documentElement.scrollWidth > innerWidth };
     });
     if (r.nan || r.und || r.side) problems.push(label + ' ' + JSON.stringify(r));
@@ -36,8 +36,8 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   // a script-written tab link (Scaling calculator) switches tabs, then come back
   await p.evaluate(() => document.querySelector('#rd-gdet a[data-tab]').click()); await wait(150);
   const onTab = await p.evaluate(() => document.querySelector('#tabs button[aria-selected="true"]').dataset.t);
-  if (onTab === 't-read') problems.push('grid detail tab link did not switch tab');
-  await p.click('button[data-t=t-read]'); await wait(150);
+  if (onTab === 't-adv') problems.push('grid detail tab link did not switch tab');
+  await p.click('button[data-t=t-adv]'); await wait(150);
   // step-through helper for an animation controller
   const stepAll = async (ctl, label) => {
     const n = await p.$eval(`#${ctl}-s`, s => +s.max + 1);
@@ -69,7 +69,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   }
   // Choosing
   const nch = await clickAll('#rd-chF button'); await check('choose'); await shot('#rd-choose', 'choose');
-  const det = await clickAll('#t-read details.mist summary'); await check('mistakes');
+  const det = await clickAll('#t-adv details.mist summary'); await check('mistakes');
   if (errs.length) problems.push('errors ' + JSON.stringify(errs));
   console.log(`${scheme} ${width}: grid cells ${cells}, data steps ${ndt}, rl steps ${nrl}, paths ${nch}, mistakes ${det}; problems ${problems.length}`);
   problems.slice(0, 10).forEach(x => console.log('  ' + x));

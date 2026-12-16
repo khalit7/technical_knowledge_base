@@ -1,0 +1,72 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="l0-pipe">
+<h2><span class="num">6</span>The post-training pipeline: what each stage adds, and why in this order</h2>
+<p class="l0-def"><b>The post-training pipeline</b>: the stages after pretraining run one after another on the same weights, each starting from the checkpoint the one before produced: here SFT, then preference tuning, then RL.</p>
+<p><b>Every checkpoint, measured the same way</b> (200 held-out prompts, 4 answers each at temperature 0.8; held-out loss on all of TinyStories' validation stories):</p>
+<div class="tw"><table class="l0-n">
+<thead><tr><th>Checkpoint</th><th>Made by</th><th>Held-out loss</th><th>Word use</th><th>All three</th><th>Answer tokens</th><th>Ended by itself</th></tr></thead>
+<tbody>
+<tr><td>robin-base</td><td>pretraining</td><td>1.372</td><td>0.130</td><td>0.004</td><td>84</td><td>0.97</td></tr>
+<tr><td>robin-sft</td><td>SFT</td><td>1.718</td><td>0.713</td><td>0.361</td><td>178</td><td>0.98</td></tr>
+<tr><td>robin-dpo</td><td>DPO</td><td>1.724</td><td>0.935</td><td>0.818</td><td>184</td><td>0.96</td></tr>
+<tr><td>robin-grpo</td><td>GRPO</td><td>1.728</td><td>0.985</td><td>0.956</td><td>192</td><td>0.94</td></tr>
+</tbody></table></div>
+<p class="small">Answer tokens: mean answer length. Ended by itself: share of answers that stopped with an end token before the 256-token limit.</p>
+<details class="l0-chk"><summary>The last two columns, read (optional)</summary><p>"Answer tokens" is the mean length of an answer: it doubles at SFT, towards the length of the Instruct stories it copied (about 178.5 tokens with the end token; 190 is a whole example, the 11.85-token request included), and then barely changes. "Ended by itself" is the share of answers that stopped with an end token before the 256-token limit (the check counts <code>&lt;|end|&gt;</code> or <code>&lt;|endoftext|&gt;</code>): robin-base never saw <code>&lt;|end|&gt;</code>, so its only end token is the story separator. From robin-sft to robin-grpo the share slips from 0.98 to 0.94, probably because longer answers reach the limit more often (not measured).</p></details>
+<p><b>What each stage added.</b> SFT made the job possible, from almost never to a third of the time; DPO, from robin's own judged pairs, more than doubled that; GRPO, checking every answer, took most of what was left. The figure shows robin-base and robin-grpo on the same prompt and seed.</p>
+<p><b>What each cost.</b> Rough GPU time on one card: pretraining 12 minutes; SFT 12 seconds; DPO 13 seconds plus about 3 minutes to make the pairs; GRPO about 6 minutes, mostly writing answers. Frontier post-training is a few percent of the compute or less (At scale), rising with reasoning RL (RL that rewards correct final answers to maths and code problems, with long worked solutions). The other cost: plain-story loss rose from 1.372 to 1.728, almost all at SFT.</p>
+<p><b>Why this order: RL needs something to reinforce.</b> A group where every answer fails teaches nothing (section 5). How often does that happen? For each checkpoint, groups of 16 answers at temperature 1.0 were written for GRPO's first 200 training prompts and sorted by their rewards. Its rates differ from the table above because the prompts (training, not held-out) and the temperature (1.0, not 0.8) differ: robin-sft 0.275 here, 0.361 above.</p>
+<div class="tw"><table class="l0-n">
+<thead><tr><th>Checkpoint</th><th>All three (these answers, temperature 1.0)</th><th>Groups all 0</th><th>Groups all 1</th><th>Mixed groups (can teach)</th></tr></thead>
+<tbody>
+<tr><td>robin-base</td><td>0.003</td><td>191</td><td>0</td><td><b>9</b> of 200</td></tr>
+<tr><td>robin-sft</td><td>0.275</td><td>15</td><td>0</td><td><b>185</b> of 200</td></tr>
+<tr><td>robin-dpo</td><td>0.757</td><td>1</td><td>13</td><td><b>186</b> of 200</td></tr>
+<tr><td>robin-grpo</td><td>0.927</td><td>1</td><td>90</td><td><b>109</b> of 200</td></tr>
+</tbody></table></div>
+<p>From robin-base, 191 of 200 groups would teach nothing; after SFT, 185 can: SFT makes the job likely enough for RL to have something to reinforce. After RL, 90 groups are all passes: the check has less left to teach. So for robin, SFT must come before RL. DPO need not: robin-sft and robin-dpo have about as many mixed groups (185 and 186), though the count does not predict how far RL goes. Still, starting RL from the better model ended higher here: the same GRPO run started from robin-sft, as an extra test, reached 0.886 all three, against 0.956 from robin-dpo. With one seed each, that does not show DPO is necessary (aside). DPO is cheap, about 3 minutes in all, and real recipes such as Tulu 3 use it.</p>
+<details class="l0-chk"><summary>Why ... is 0.886 against 0.956 not proof? (optional)</summary><p>Each run is one seed; the run from robin-dpo had DPO's extra training behind it; each run's reference is its own starting model, so the penalty holds them near different points; and a longer run from robin-sft is untested here.</p></details>
+<p><b>The tempting wrong idea</b> is that the stages are separate models, or interchangeable. They are one set of weights trained four times (pretraining, then three post-training stages), each working on what the one before left; RL needs a model that sometimes passes, which a strong enough base already is (R1-Zero, next box).</p>
+<p class="l0-slogan">Pretraining teaches the language; post-training teaches the job.</p>
+<div class="l0-llm"><div class="k">At scale</div><p>InstructGPT's SFT and its RL stage took 0.13% and 1.6% of GPT-3's pretraining compute; DeepSeek-R1's RL stages and the SFT data they produced took 147,000 H800 GPU-hours, against 2,788,000 for DeepSeek-V3's whole official training run: 5.3%. The open Tulu 3 recipe runs exactly robin's order, SFT, then DPO, then RL with verifiable rewards. R1-Zero (the paper's pure-RL model; DeepSeek-R1 itself adds SFT stages before and between its RL stages) could go from base straight to RL, since DeepSeek-V3's base already solved 15.6% of its contest problems: enough mixed groups.</p></div>
+<div class="l0-chk"><div class="k">Check yourself (optional)</div>
+<p>robin-base passes all three in 0.3% of its answers at temperature 1.0. Before looking at the table: about what share of groups of 16 would have at least one pass?</p>
+<details><summary>Show the answer</summary><p>1 − (1 − 0.003)<sup>16</sup> ≈ 0.047, about 5%, or 9 to 10 groups of 200. The measured count is 9. (The estimate treats every prompt as equally hard; the 16 answers to one prompt are independent draws, each with its own seed.)</p></details></div>
+<div class="l0-recap"><div class="k">So far</div><p>One set of weights, four trainings: pretraining (the language), SFT (the format and the job), DPO (better of two), GRPO (checked by a program). Each stage needs what the last one gave it. On robin: all three 0.4%, 36%, 82%, 96%. <b>Next:</b> the trained model is the right model; how do you make it cheaper to train further, to store and to run?</p></div>
+<details class="l0-src"><summary>Sources</summary><p>the table, <code>src/world/numbers.json</code> (<code>evaluate.py</code>); GPU times, <code>numbers.json</code> <code>gpu_time_rough_s</code> and the world's README (pair sampling); the groups, <code>src/l0/groups.py</code> and <code>groups.json</code> (seeded, one random stream per answer, rerun identical); GRPO from robin-sft, <code>src/world/grpo.py --init robin-sft</code> and <code>evaluate.py</code> (<code>src/l0/l0-grpo-from-sft.json</code>, <code>eval_l0-grpo-from-sft.json</code>; seed 0, one run, about 6 minutes); InstructGPT (Ouyang et al. 2022, section 5.1); DeepSeek-R1 and DeepSeek-V3 reports, as quoted on the old overview (Advanced tab); Tulu 3, Lambert et al. 2024.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l0-ttl">One network, four trainings</div>
+<div class="l0-fig" id="l0-f6p"></div>
+<p class="l0-cap"><b>The pipeline.</b> Top row: the stages that train robin, each producing the checkpoint named in it. Bottom row (lesson section 7): what makes a trained model cheaper.</p>
+<div class="l0-bars" id="l0-f6b"></div>
+<p class="l0-cap">All three on the 800 held-out answers, after each stage.</p>
+<div class="l0-seg" id="l0-f6s" role="group" aria-label="Seed"><button data-m="0" class="on">Seed 0</button><button data-m="1">Seed 1</button><button data-m="2">Seed 2</button></div>
+<div class="l0-lab mu">Before: robin-base</div><div id="l0-f6a"></div>
+<div class="l0-lab ok">After: robin-grpo</div><div id="l0-f6c"></div>
+<p class="l0-cap"><b>Before and after</b>, the prompt "Words: dog, ball, happy", the same seed, temperature 0.8. robin-grpo uses all three words in all three seeds.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l0-cheap">
+<h2><span class="num">7</span>Making a model cheaper: LoRA, quantization, distillation</h2>
+<p class="l0-def"><b>LoRA</b> (low-rank adaptation): train a small add-on to each weight matrix instead of the matrix itself. <b>Quantization</b>: store, and compute with, the weights in fewer bits. <b>Distillation</b>: train a smaller model (the student) to copy a bigger one's outputs (the teacher).</p>
+<p>The four training stages (pretraining and the three after it) decide what the model does. Three more techniques, which can follow any of them, decide what it costs: to train further, to store, and to run. Each gets its own lesson (9, 13 and 14); here is what each would do to robin, from robin's own sizes.</p>
+<ul class="l0-rules">
+<li><b>LoRA</b>: robin has 48 weight matrices in its blocks (in each of its 8 blocks, four of 512 × 512 for attention and two of 512 × 2,048 for the feed-forward network). LoRA freezes them and trains, beside each, two thin matrices whose product is the change; their shared inner width is the <b>rank</b>. At rank 8 that is <b>589,824</b> numbers to train, 2.15% of robin's 27.4 million, and a file of that size per fine-tuned task. The frozen weights need no gradients, no optimiser state (AdamW's two running averages per weight, lesson 1) and no per-task copy, though every step still runs through them (lesson 9).</li>
+<li><b>Quantization</b>: robin takes 110 MB in 32-bit floats and about 14.6 MB in 4-bit, counting its scale factors (each group of 64 weights shares one 16-bit number saying how large one 4-bit step is); the figure has every precision. Lesson 13 asks what the lost precision does to word use and loss.</li>
+<li><b>Distillation</b>: owl, 88 million parameters, trained like robin, teaches pip, 1.3 million: pip learns from owl's whole probability over the next token rather than only from the token that came next. (A second form trains the student on text the teacher wrote, which is what the R1 example below does.) Lesson 14 measures whether pip learns more that way than from the text alone.</li>
+</ul>
+<details class="l0-chk"><summary>Why ... 589,824? The LoRA count (optional)</summary><p>A weight matrix with <i>d</i><sub>in</sub> inputs and <i>d</i><sub>out</sub> outputs gets two matrices, <i>d</i><sub>out</sub> × <i>r</i> and <i>r</i> × <i>d</i><sub>in</sub>: <i>r</i>(<i>d</i><sub>in</sub> + <i>d</i><sub>out</sub>) numbers. Per block at <i>r</i> = 8: four attention matrices, 4 × 8 × (512 + 512) = 32,768; the feed-forward pair, 2 × 8 × (512 + 2,048) = 40,960; together 73,728. Times 8 blocks: 589,824 (<code>src/l0/cheap.py</code> counts it on the built model).</p></details>
+<p><b>The tempting wrong idea</b> is that these are stages like the four above. They do not teach the job: LoRA is a cheaper way to run any training stage, quantization usually involves no training, and distillation makes a new, smaller model; hence the pipeline's second row.</p>
+<div class="l0-llm"><div class="k">At scale</div><p>LoRA on GPT-3 175B, in a setting with 4.7 million trained parameters, matched full fine-tuning within half a point on a text-to-SQL benchmark (WikiSQL: 73.4 against 73.8). In another setting (rank 4 on two attention matrices per layer), a fine-tuned copy is a 35 MB file instead of 350 GB. QLoRA (LoRA over a 4-bit base) fine-tuned a 65-billion-parameter model on one 48 GB GPU, where 16-bit fine-tuning needs over 780 GB (weights, gradients and optimiser states: lesson 3). A 32B model trained on 800,000 answers written by DeepSeek-R1 (the second form: the teacher's text, not its probabilities) scored 72.6% on AIME 2024, against 47.0% for the same base trained by RL directly.</p></div>
+<div class="l0-recap"><div class="k">So far</div><p>LoRA trains a small change, quantization stores fewer bits, distillation copies a big model into a small one. LoRA and quantization teach nothing; distillation can pass a teacher's skill to a student (At scale), but it cannot create a skill no model has. Each makes a stage, or the result, cheaper. <b>Next:</b> the summary for later.</p></div>
+<details class="l0-src"><summary>Sources</summary><p>robin's sizes, <code>src/l0/cheap.py</code> and <code>cheap.json</code> (counted on the built model; the bytes are parameters times bytes per number); the ladder, <code>src/world/numbers.json</code>; LoRA (Hu et al. 2021, table 4), QLoRA (Dettmers et al. 2023), DeepSeek-R1 (table 6), as quoted on the old overview (Advanced tab).</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l0-ttl">The cheap half of the pipeline</div>
+<div class="l0-fig" id="l0-f7p"></div>
+<div class="tw"><table class="l0-n" id="l0-f7t"></table></div>
+<p class="l0-cap"><b>robin's weights at four precisions</b>, 27,435,520 parameters times bytes per parameter (MB = 10<sup>6</sup> bytes; 4-bit shown as weights plus scale factors), and a rank-8 LoRA on its 48 block matrices.</p>
+</div></div></div></div>

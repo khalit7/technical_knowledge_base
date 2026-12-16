@@ -61,7 +61,7 @@
       RD.stat('Answers generated',mode==='dpo'?'0':(sh?rollouts:0),mode==='dpo'?'pairs come from the dataset':'this batch')+
       RD.stat(mode==='grpo'?'Answers with a learning signal':'Learning signals',sh==='a'?signals:'not yet',mode==='grpo'?'groups with no spread give none':'');
   }
-  A=RD.anim({card:'rd-rl',ctl:'rd-rlC',n:MODES.ppo.steps.length,list:'sx-ppo',draw,ms:4600,label:'Step'});
+  A=RD.anim({card:'rd-rl',ctl:'rd-rlC',n:MODES.ppo.steps.length,list:'sx-ppo',draw,ms:4600,label:'Step',tab:'t-adv'});
   // a mode toggle swaps the step list on the left (one item per step) and replays from step 1
   $('rd-rlM').addEventListener('click',e=>{const b=e.target.closest('button[data-m]');if(!b)return;mode=b.dataset.m;
     ['ppo','grpo','dpo'].forEach(m=>{const L=$('sx-'+m);L.hidden=m!==mode;L.previousElementSibling.hidden=m!==mode});A.reset(MODES[mode].steps.length,'sx-'+mode)});

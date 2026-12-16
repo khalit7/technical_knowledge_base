@@ -13,6 +13,7 @@ R=$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null) && [ -x "$R/
 # Never put a literal backslash-n through echo here; keep such snippets in part files and cat them.
 cd "$(dirname "$0")" || exit 1
 P=parts
+WD=world   # the course world (src/world): its world_draw.js is included before the parts' scripts
 reads=$(ls $P/20_read_*.html 2>/dev/null | LC_ALL=C sort)
 tabs=$(ls $P/3*_tab_*.html 2>/dev/null | LC_ALL=C sort)
 js=$(ls $P/*.js 2>/dev/null | LC_ALL=C sort)
@@ -24,6 +25,7 @@ js=$(ls $P/*.js 2>/dev/null | LC_ALL=C sort)
   for f in $tabs; do cat "$f"; done
   echo '<div id="jsErr" hidden style="margin:12px 0;padding:10px 12px;border:1px solid #c2703a;border-radius:8px;font:13px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap"></div>'
   cat $P/05z_errbox.js.html
+  echo "<script>/* world/world_draw.js (the course world's shared figures, WD=world) */"; cat $WD/world_draw.js; echo '</script>'
   for f in $js; do [ "$(basename "$f")" = 99_js_tabs.js ] && continue; echo "<script>/* $(basename "$f") */"; cat "$f"; echo '</script>'; done
   echo "<script>/* 99_js_tabs.js */"; cat $P/99_js_tabs.js; echo '</script>'
   echo '</body></html>'; } | perl -CSD -pe '

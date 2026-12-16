@@ -14,7 +14,7 @@
     {k:'mid',n:'Mid-training',s:'Mid',sig:'the next token, new mix',dat:'curated · 50B tokens ×3',src:'OLMo 2 7B',who:'web',pct:'5 to 10%'},
     {k:'sft',n:'SFT',s:'SFT',sig:'imitate a demonstration',dat:'people · about 13k demos',src:'InstructGPT',who:'ppl',pct:SH.sft.toFixed(2)+'%'},
     {k:'pref',n:'Preference',s:'Pref',sig:'the answer ranked higher',dat:'people · 33k ranked prompts',src:'InstructGPT',who:'ppl',pct:SH.pref.toFixed(1)+'%'},
-    {k:'rl',n:'RLVR',s:'RLVR',sig:'what a checker accepts',dat:'checker · 7,000+ environments',src:'MiMo-V2.6',who:'chk',pct:SH.rl.toFixed(1)+'%'}];
+    {k:'rl',n:'RLVR',s:'RLVR',sig:'what a checker accepts',dat:'checker · about 7K tasks ("7,000+ environments")',src:'MiMo-V2.6',who:'chk',pct:SH.rl.toFixed(1)+'%'}];
   const XS=[-6,-3,0,3,6],DXD=-.95,DXP=-.35,DXC=.68,ZC=.15,ZD=-1.75,HM=2.6,PY=.1,PW=1.15,PH=1.05,ROW=2.7;
   const HY=p=>HM*(Math.log10(p)+2)/4,TICKS=[100,10,1,0.1];
   window.LIFE={stages:ST.map(s=>({stage:s.n,share:SH[s.k],label:s.pct,height:HY(SH[s.k])}))};
