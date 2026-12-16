@@ -53,7 +53,7 @@
   const full={cam:[-.35,.66],bounds:[[-3.9,0,-2.7],[3.8,1.9,2.2]]};
   // the draws are seen up close (inputs, then outputs); the field and the bias column in the full view
   const V0=[{cam:[-.25,.55],bounds:[[-2.8,0,-2.7],[2.8,1.8,-1.6]]},{cam:[-1.05,.5],bounds:[[-3.8,0,-2.7],[2.4,2.1,1.6]]}];
-  const st=S3.stage({id:'stg-nz',list:'sx-nz',fig:'§9 · factorised noise for a 6-input, 4-output layer',cam:full.cam,bounds:full.bounds,aspect:.62,draw,dur:1500,hold:4600,
+  const st=S3.stage({id:'stg-nz',list:'sx-nz',fig:'A10 · factorised noise for a 6-input, 4-output layer',cam:full.cam,bounds:full.bounds,aspect:.62,draw,dur:1500,hold:4600,
     margin:w=>w<520?[16,10,14,10]:[20,16,16,16],view:k=>V0[k]||full});
   const btn=document.getElementById('vb-nzR');
   if(st&&btn)btn.addEventListener('click',()=>{seed++;N=noise();st.st.user=true;st.pause();st.draw()});

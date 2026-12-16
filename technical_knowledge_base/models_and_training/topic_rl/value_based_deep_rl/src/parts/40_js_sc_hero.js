@@ -67,8 +67,8 @@
     // where each later fix acts
     if(k===6){const u=e,T=(p,t,o)=>R.label(p,t,Object.assign({fs:12.5,b:1,c:P.acc,a:u},o||{}));
       [[ON,.7,NZ],[SLAB(13),.4,BZ],[MB[0],.4,MB[2]],[TG,.7,NZ],[ENV[0],.5,ENV[2]]].forEach(p=>R.glow(p,.8,{c:P.acc,a:u*.5}));
-      T([ON,1.15,NZ],ph?'head §5 §8':'online head: dueling §5 · distributional §8',{dy:-14});T([ENV[0],1.0,ENV[2]],ph?'acting §9':'acting: NoisyNet §9',{dy:-14});
-      T([SLAB(13),.68,BZ],ph?'stored §7':'stored: multi-step §7, n rewards',{dy:-14});T([MB[0],.7,MB[2]],ph?'sampled §6':'sampled: prioritised §6',{dy:-14});T([TG,1.15,NZ],ph?'target §4':'target: Double §4, θ picks, θ⁻ values',{dy:-14})}
+      T([ON,1.15,NZ],ph?'head A6 A9':'online head: dueling A6 · distributional A9',{dy:-14});T([ENV[0],1.0,ENV[2]],ph?'acting A10':'acting: NoisyNet A10',{dy:-14});
+      T([SLAB(13),.68,BZ],ph?'stored A8':'stored: multi-step A8, n rewards',{dy:-14});T([MB[0],.7,MB[2]],ph?'sampled A7':'sampled: prioritised A7',{dy:-14});T([TG,1.15,NZ],ph?'target A5':'target: Double A5, θ picks, θ⁻ values',{dy:-14})}
   }
   const full={cam:[-.12,.72],bounds:[[-5.7,0,-2.4],[5.0,1.3,2.5]]};
   // each step but the last moves in close on the parts it uses; on a phone the frames are tighter still

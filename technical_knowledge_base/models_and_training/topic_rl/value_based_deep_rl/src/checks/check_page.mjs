@@ -16,6 +16,7 @@ p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type(
 await p.setViewport({ width: +width, height: 1000 });
 await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
 await p.goto('file://' + file);
+await p.evaluate(() => document.querySelector('button[data-t=t-adv]').click());   // the widgets below live in the Advanced tab since the lesson rebuild (2026-12-16)
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const bad = async (where) => { const t = await p.evaluate(() => document.body.innerText); const m = t.match(/.{0,40}(NaN|undefined|Infinity).{0,40}/g); if (m) errs.push(where + ': ' + m.slice(0, 3).join(' | ')) };
 const shot = async (sel, name) => { const el = await p.$(sel); if (el) await el.screenshot({ path: path.join(out, name + '-' + scheme + '-' + width + '.png') }) };
@@ -32,7 +33,7 @@ for (const m of ['on', 'tn']) { await click(`#vb-tnM button[data-m=${m}]`);
   await slide('vb-tnC', 3); await scrub('vb-tnK-s', 5); await wait(100); await shot('#vb-tn', 'tn-' + m); res['tn ' + m] = await txt('sx-tn') }
 for (const d of [20, 50, 90]) { await slide('vb-tnD', d); await bad('tn d ' + d) } for (const a of [5, 50]) { await slide('vb-tnA', a); await bad('tn a ' + a) }
 await slide('vb-tnD', 67); await slide('vb-tnA', 30);
-await click('#vb-edM button[data-m=raw]'); await bad('ed raw'); await shot('#vb-ed', 'ed-raw'); await click('#vb-edM button[data-m=rel]'); await shot('#vb-ed', 'ed-rel');
+await click('button[data-t=t-read]'); await wait(200); await click('#vb-edM button[data-m=raw]'); await bad('ed raw'); await shot('#vb-ed', 'ed-raw'); await click('#vb-edM button[data-m=rel]'); await shot('#vb-ed', 'ed-rel'); await click('button[data-t=t-adv]'); await wait(200);
 // overestimation
 await p.evaluate(() => document.getElementById('vb-ov').scrollIntoView()); await wait(200);
 for (const f of ['sin|6', 'bump|6', 'bump|9']) { await click(`#vb-ovF button[data-f="${f}"]`); for (const v of [0, 1, 2, 3, 4, 5]) { await scrub('vb-ovC-s', v); await bad('ov ' + f + ' ' + v) }
@@ -65,7 +66,7 @@ const side = await p.evaluate(() => document.documentElement.scrollWidth > inner
 await click('button[data-t=t-more]'); await bad('more');
 const box = await p.evaluate(() => { const d = document.getElementById('jsErr'); return d && !d.hidden ? d.textContent : '' }); if (box) errs.push('errbox: ' + box);
 // autoplay on view under normal motion (Khalid, 2026-11-06): scroll every animation into view, wait, and check each has started playing
-const q = await b.newPage(); await q.setViewport({ width: +width, height: 1000 }); await q.goto('file://' + file); await q.evaluate(() => document.querySelector('button[data-t=t-read]').click()); // the first pass left Further reading open (remembered)
+const q = await b.newPage(); await q.setViewport({ width: +width, height: 1000 }); await q.goto('file://' + file); await q.evaluate(() => document.querySelector('button[data-t=t-adv]').click()); // the first pass left Further reading open (remembered)
 const still = [];
 for (const [id, c] of [['vb-tn', 'vb-tnK'], ['vb-ov', 'vb-ovC'], ['vb-c5', 'vb-c5C']]) { await q.evaluate(id => document.getElementById(id).scrollIntoView({ block: 'center' }), id); await wait(1500);
   if (await q.evaluate(c => document.getElementById(c + '-p').getAttribute('aria-label') !== 'Pause' && +document.getElementById(c + '-s').value === 0, c)) still.push(id) }

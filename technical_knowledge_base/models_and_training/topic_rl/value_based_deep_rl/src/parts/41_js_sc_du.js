@@ -52,7 +52,7 @@
   const full={cam:[-.18,.66],bounds:[[-5.4,-.8,-1.5],[5.6,2.0,1.7]]};
   // the streams are seen up close while they split; the numbers' steps frame the bars; a phone drops the convolutions sooner
   const V0=[[[-5.4,0,-1.5],[1.3,1.0,1.7]],[[-5.4,0,-1.5],[1.0,1.0,1.7]],[[-2.4,-.4,-1.5],[3.4,1.8,1.7]],[[-1.7,-.8,-1.3],[3.4,1.6,1.7]],[[-.4,-.8,-1.5],[5.6,2.2,1.7]],[[-.4,-1.3,-1.5],[5.6,2.2,1.7]]];
-  S3.stage({id:'stg-du',list:'sx-du',fig:'§5 · one stream, then value plus advantage',cam:full.cam,bounds:full.bounds,aspect:.56,draw,dur:1500,hold:4600,
+  S3.stage({id:'stg-du',list:'sx-du',fig:'A6 · one stream, then value plus advantage',cam:full.cam,bounds:full.bounds,aspect:.56,draw,dur:1500,hold:4600,
     margin:w=>w<520?[16,10,14,10]:[20,16,16,16],
     view:k=>({cam:k<=1?[-.6,.55]:k===3?[-.1,.5]:[-.18,.6],bounds:V0[k]})});
 })();

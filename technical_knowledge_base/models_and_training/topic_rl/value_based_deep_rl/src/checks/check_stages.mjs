@@ -21,9 +21,9 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   const p = await b.newPage(); const errs = [];
   p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
-  await p.goto(file); await p.$eval('button[data-t=t-read]', e => e.click()); await wait(300);
+  await p.goto(file); await p.$eval('button[data-t=t-adv]', e => e.click()); await wait(300);
   if (width === 1400) {
-    const bad = await p.$$eval('#t-read .s3sp', xs => xs.filter(x => { const l = x.querySelector('.s3L'), r = x.querySelector('.s3R'); return !(l && r && r.getBoundingClientRect().left > l.getBoundingClientRect().right - 2) }).length);
+    const bad = await p.$$eval('#t-adv .s3sp', xs => xs.filter(x => { const l = x.querySelector('.s3L'), r = x.querySelector('.s3R'); return !(l && r && r.getBoundingClientRect().left > l.getBoundingClientRect().right - 2) }).length);
     if (bad) problems.push(`${width}: ${bad} split sections are not two columns`);
     // the numbers the scenes quote, recomputed from the scenes' own data and found in the static step lists
     const V = await p.evaluate(() => window.VB3); const txt = async id => p.$eval('#' + id, e => e.textContent);
@@ -42,7 +42,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     ['360 actors', '0.4', 'about 0.0007', '434%', '22.8 billion', '256 actors', '80 steps', 'first 40', 'other 40', '1920.6%'].forEach(s => { if (!ta.includes(s)) problems.push('Ape-X list lacks ' + s) });
     const t11 = await txt('rd-scale'); ['360 actors', '434%', '22.8 billion', '256 actors', 'sequences of 80 steps', 'burn-in of 40 steps', '1920.6%'].forEach(s => { if (!t11.includes(s)) problems.push('section 11 lacks ' + s) });
   }
-  for (const id of await p.$$eval('#t-read .stg', xs => xs.map(x => x.id))) {
+  for (const id of await p.$$eval('#t-adv .stg', xs => xs.map(x => x.id))) {
     await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(2200);
     const fr = await p.$eval('#' + id, e => +e.dataset.frames || 0); if (!fr) problems.push(`${scheme} ${width}: ${id} did not play when scrolled into view`);
     const lis = await p.$eval('#' + id, h => { const l = h.closest('.s3sp').querySelector('ol.sx'); return l ? l.children.length : 0 });
@@ -78,8 +78,8 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
 { // reduced motion: nothing moves by itself
   const p = await b.newPage(); await p.setViewport({ width: 1400, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file);
-  await p.$eval('button[data-t=t-read]', e => e.click());
-  for (const id of await p.$$eval('#t-read .stg', xs => xs.map(x => x.id))) { await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(1500);
+  await p.$eval('button[data-t=t-adv]', e => e.click());
+  for (const id of await p.$$eval('#t-adv .stg', xs => xs.map(x => x.id))) { await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(1500);
     if ((await p.$eval('#' + id, e => +e.dataset.frames || 0)) > 0 || (await p.$eval(`#${id} .stg-st`, e => e.textContent)) !== `step 1 of ${+(await p.$eval(`#${id}-r`, e => e.max)) + 1}`) problems.push(`reduced motion: ${id} moved by itself`) }
   for (const a of ANIMS) { await p.$eval('#' + a.card, e => e.scrollIntoView({ block: 'center' })); await wait(2500);
     if ((await p.$eval(`#${a.ctl}-s`, e => +e.value)) !== 0 || (await p.$eval(`#${a.ctl}-p`, e => e.getAttribute('aria-label'))) === 'Pause') problems.push(`reduced motion: ${a.card} moved by itself`) }

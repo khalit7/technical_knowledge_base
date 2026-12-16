@@ -1,5 +1,5 @@
 // ---- Scene (section 11): Ape-X's actors, one shared prioritised replay and one learner, then R2D2's sequences (renderer v2: flows, glass learner, camera per step) ----
-// Numbers (window.VB3.ax, checked by src/checks/check_stages.mjs) are the ones section 11 quotes: Ape-X 360 actors with eps_i = 0.4^(1 + 7i/359)
+// Numbers (window.VB3.ax, checked by src/checks/check_stages.mjs) are the ones A12 quotes: Ape-X 360 actors with eps_i = 0.4^(1 + 7i/359)
 // (0.4 down to 0.4^8, about 0.0007), median 434% after 22.8 billion frames; R2D2 256 actors, sequences of 80 steps, burn-in 40, median 1920.6%.
 (function(){
   const N=360,EPS=.4,AL=7,eps=i=>Math.pow(EPS,1+i*AL/(N-1)),R2=256,SEQ=80,BURN=40;
@@ -45,6 +45,6 @@
   const full={cam:[-.25,.7],bounds:[[-5.5,0,-2.1],[4.6,2.0,2.1]]};
   // the actors are seen up close first; the replay and learner steps frame them; the weights going back and R2D2 use the whole picture
   const V0=[{cam:[-.3,.62],bounds:[[-5.5,0,-2.1],[-1,1.2,2.1]]},{cam:[-.25,.62],bounds:[[-5.5,0,-2.1],[2.8,1.6,2.1]]},{cam:[-.2,.55],bounds:[[-.4,0,-1],[4.6,1.6,1]]},full,full];
-  S3.stage({id:'stg-ax',list:'sx-ax',fig:'§11 · Ape-X: many actors, one replay, one learner',cam:full.cam,bounds:full.bounds,aspect:.62,draw,dur:1500,hold:4800,
+  S3.stage({id:'stg-ax',list:'sx-ax',fig:'A12 · Ape-X: many actors, one replay, one learner',cam:full.cam,bounds:full.bounds,aspect:.62,draw,dur:1500,hold:4800,
     margin:w=>w<520?[16,10,14,10]:[20,16,16,16],view:k=>V0[k]});
 })();

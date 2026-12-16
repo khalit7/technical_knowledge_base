@@ -39,3 +39,21 @@ What the methodology lacked for this page: a rule for figures that are drawn as 
 - Built: 3D hero (the DQN loop in space, one update, where each fix acts); 3D dueling head; 3D NoisyNet noise field (rank one against independent). The 2D hero diagram, dueling toggle and noise matrix were retired.
 - Considered and kept 2D: van Hasselt et al.'s ten fits as ten plates in depth (depth would separate the fits but hide the sign of the error curve, which is the point); Rainbow's 6 × 55 ablation as a bar field (a heatmap reads better flat, and the summary is a ranking); C51's projection with the next-state plate behind the target plate (one return axis is enough); Extended Data Table 3 as a 5 × 4 bar field (a comparison along one axis).
 - Built 2026-11-06 (v2 pass): Ape-X's 360 actors, one shared replay and one learner, then R2D2's sequences (section 11, `43_js_sc_ax.js`).
+
+## Lesson 4 (2026-12-16): the Reading tab's figures on the big room
+
+All from `big_room_dqn.py` or `lesson_numbers.py`; the VB figures above now sit in the Advanced tab, except VB-6 (Extended Data Table 3), which moved into the lesson.
+
+| # | Figure | Kind | Section | Status |
+|---|---|---|---|---|
+| L4-1 | V* on the big room, the 106 given cells, the network's guesses, its errors | stepper (5 steps), world_draw grids | 1 | built |
+| L4-2 | One move: Q(a1, down) and its label over ten gradient steps | stepper (4 steps), chart | 2 | built |
+| L4-3 | The two-state triad: off-policy, on-policy, Monte Carlo, table; then the naive runs' largest Q on a log scale | stepper (7 steps), charts | 3 | built |
+| L4-4 | One minibatch without and with replay | static, two grids | 4 | built |
+| L4-5 | Moving against frozen label on the same move | static chart | 5 | built |
+| L4-6 | DQN's loop, part by part | stepper (7 steps), diagram | 6 | built |
+| L4-6b | The 4-version ablation: RMS error or largest Q, three seeds each | chart with a toggle, log scale | 6 | built |
+| L4-7 | Expected max of m noisy estimates, the decoupled estimate, then the bias on the big room | stepper (4 steps), bars and chart | 7 | built |
+| L4-8 | Generalised policy iteration with this lesson's evaluation and improvement | static | Summary | built |
+| idea | Snapshots of max Q over the room during training (naive against DQN): the data are in `big_room_out.json` (`snaps`) | grids | 3 or 6 | not built: the curves already carry the point |
+
