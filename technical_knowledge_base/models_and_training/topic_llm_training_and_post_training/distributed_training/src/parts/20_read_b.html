@@ -1,84 +1,60 @@
-
-<section id="rd-dp">
-<div class="s3sp"><div class="s3R"><div id="stg-dp"></div></div><div class="s3L">
-<h2>3. Data parallelism (DP, DDP)</h2>
-<p>Replicate the model on every GPU and give each replica a different micro-batch. After backward, an <b>all-reduce</b> averages the gradients, so every replica takes the identical optimiser step. Fig. 4 plays one step of Llama 3 8B on four GPUs, four sequences of 8,192 tokens (given one sequence of 32,768 instead, three GPUs would have nothing to do: data parallelism cannot cut a single sequence). The same step, on the same four GPUs, returns under every split below:</p>
-<ol class="sx" id="sx-dp" data-mode="DP">
-<li><b>Setup: four full copies.</b> Every GPU holds the whole model, its gradients and its optimiser state: 16 bytes per parameter, 128.5 GB, past the 80 GB line of an H100. This is the memory ceiling the other splits remove. Each GPU gets its own sequence.</li>
-<li><b>Forward.</b> Each GPU runs its own sequence through all 32 layers and keeps the activations for backward, so the green slab grows. No communication.</li>
-<li><b>Backward, with the all-reduce starting.</b> Gradients appear from the last layer back. DDP groups them into buckets of 25 MiB and starts an all-reduce on each bucket as soon as it is ready, so the dots start flowing round the ring while backward is still running.</li>
-<li><b>All-reduce finishes.</b> Every GPU now holds the average gradient. A ring all-reduce sends 2(n − 1)/n of the buffer per GPU: 1.5 × 16.1 GB = 24.1 GB each, whatever the number of GPUs.</li>
-<li><b>Optimiser step.</b> Every GPU applies the same update to its own copy, so the four copies stay identical. Four times the optimiser work and memory for one result: the redundancy ZeRO removes.</li>
+<section id="dp-ddp">
+<div class="s3sp"><div class="s3R"><div class="card s3stick" id="dp-f1c">
+<div class="rd-ph">Figure 1. One step of data parallelism on two GPUs</div>
+<div id="dp-f1"></div>
+<div class="an-ctl" id="dp-f1k"></div>
+<p class="an-cap" id="dp-f1cap"></p>
+</div></div><div class="s3L">
+<h2><span class="num">1</span>Data parallelism (DDP): can two GPUs share one step and give the same result?</h2>
+<p class="dl-def"><b>Data parallelism</b>: every GPU holds a whole copy of the model and takes a different share of the batch; before every optimiser step the GPUs average their gradients, so every copy takes the same step and the copies stay identical. <b>DDP</b> (PyTorch's <code>DistributedDataParallel</code>) is the standard way to run it.</p>
+<p><b>Who does the work.</b> A data-parallel run starts one process per GPU, each with a number, its <b>rank</b>: rank 0 drives GPU 0, rank 1 drives GPU 1. Every rank runs the same script, started by a launcher such as <code>torchrun</code> (the {{Launching distributed training page|n:3fc5c17b0d0d81b3a8a5c58224bff9fa}}). The number of GPUs that share the batch is the <b>data-parallel degree</b>, written <i>n</i>: here <i>n</i> = 2. Figure 1 follows one of robin's steps.</p>
+<ol class="sx" id="sx-f1">
+<li><b>Setup.</b> Two GPUs, GPU 0 (blue) and GPU 1 (orange), each holding a whole copy of robin, all 27,435,520 weights, with the same starting values: DDP <i>broadcasts</i> rank 0's weights when it starts, sending the same tensor from one GPU to all the others. The squares are the step's batch, robin-base's 64 windows of 256 tokens.</li>
+<li><b>Split the batch.</b> GPU 0 takes windows 0 to 31, GPU 1 windows 32 to 63. Each GPU runs every layer on its own 32 windows.</li>
+<li><b>Forward and backward, each on its own.</b> Each GPU computes the mean loss over its 32 windows and, by backward, its gradient: <i>g</i><sub>0</sub> on GPU 0, <i>g</i><sub>1</sub> on GPU 1, one number per weight, 27,435,520 each. They differ, as the windows do.</li>
+<li><b>Average the gradients.</b> The GPUs exchange gradients so that both end with the same (<i>g</i><sub>0</sub> + <i>g</i><sub>1</sub>) / 2. This is an <b>all-reduce</b>: every GPU puts in a tensor and gets back the element-wise sum; DDP averages, each GPU dividing its gradient by <i>n</i> before the sum (section 2).</li>
+<li><b>The same step on both.</b> Each GPU clips the averaged gradient and runs AdamW. Same weights, gradient and optimiser state: the copies stay identical.</li>
 </ol>
-<p class="small dt-ro" id="ro-dp"></p>
-<p>DDP sends the gradients in buckets (25 MiB by default in PyTorch's <a href="https://github.com/pytorch/pytorch/blob/main/torch/nn/parallel/distributed.py" target="_blank" rel="noopener noreferrer">DistributedDataParallel</a>) as soon as each is ready, so the all-reduce overlaps the rest of backward. PyTorch's old <code>DataParallel</code> was a single process driving the GPUs of one machine by threads; DDP runs one process per GPU, works across machines, and is the baseline everything else builds on (<a href="https://arxiv.org/abs/2006.15704" target="_blank" rel="noopener noreferrer">Li et al. 2020</a>). It scales nearly linearly while the all-reduce hides behind backward, and that has a size condition: a replica sends about 2 × 2Ψ bytes and computes 6Ψ FLOPs per token, so the transfer hides when each replica processes <span class="fx"><i>T</i> ≥ 2<i>I</i>/3</span> tokens per step, where <i>I</i> is the GPU's sustained FLOP/s over the link's bytes per second. For an H100 at 40% of its BF16 peak over a 400 Gb/s card that is about <b>5,300 tokens</b> per replica ({{Interconnects and scaling|n:3c65c17b0d0d81808563fd41fb163af0}} section 9 <i class="nl d">derived</i>); Llama 3 405B's 16M-token batches over 128 replicas give 131,072 tokens each, far above it.</p>
-<p>Its cost is memory: the full 16 bytes per parameter on every GPU, the ceiling ZeRO and FSDP remove. The global batch is micro-batch × gradient-accumulation steps × data-parallel degree (<a href="https://nanotron-ultrascale-playbook.static.hf.space/index.html" target="_blank" rel="noopener noreferrer">Playbook</a>), so DP is also how a layout reaches its target batch once the model fits, and a fixed token budget per step caps it: Llama 3's 16K-GPU run had fewer sequences per DP rank than its 8K-GPU run and a lower MFU (41% against 43%, §3.3.2).</p>
+<p><b>Why is the average the right gradient?</b> The loss of the step is the mean over all 64 windows, which is the average of the two GPUs' means over 32 (the halves are equal). The gradient of an average is the average of the gradients. So (<i>g</i><sub>0</sub> + <i>g</i><sub>1</sub>) / 2 is exactly the gradient one GPU would get from all 64 windows. It is lesson 1's <b>gradient accumulation</b> (one GPU runs the batch in pieces, each a <b>micro-batch</b>, and adds their gradients before one optimiser step), with the micro-batches on different GPUs at the same time. The <b>global batch</b> is everything behind one optimiser step, over all GPUs.</p>
+<p class="slogan">Copy the model, split the batch, average the gradients.</p>
+<div class="fm">
+<div class="eq"><i>g</i> = (1/<i>n</i>) (<i>g</i><sub>0</sub> + <i>g</i><sub>1</sub> + … + <i>g</i><sub><i>n</i>−1</sub>) &nbsp;&nbsp;(<i>g</i><sub><i>r</i></sub>: the gradient of rank <i>r</i>'s mean loss over its share)</div>
+<div class="eq">global batch = windows per micro-batch × accumulation steps × <i>n</i> &nbsp;&nbsp;(here 32 × 1 × 2 = 64)</div>
+</div>
+<p class="small">In code, every rank runs this, with <code>rank</code> 0 or 1:</p>
+<pre class="code">dist.init_process_group("nccl")       # connect the ranks (section 2)
+model = build("robin").cuda(rank)     # any seed: DDP overwrites it
+ddp = DDP(model, device_ids=[rank])   # broadcasts rank 0's weights to all
+opt = AdamW(model.parameters(), lr=lr)  # each rank its own, identical
+for step in range(steps):
+    xy = windows(step)[rank*32:(rank+1)*32]   # my 32 of 64
+    loss = ddp(xy[:, :-1], xy[:, 1:])[1]  # the model returns (logits, loss)
+    loss.backward()                   # DDP averages the gradients
+    clip_grad_norm_(model.parameters(), 1.0)
+    opt.step(); opt.zero_grad()</pre>
 </div></div>
-<p class="small impl"><b>Implemented in:</b> {{Distributed PyTorch|n:3c65c17b0d0d815e85aff8decd8f35ab}} section 3 (DDP's reducer, buckets, comm hooks); {{Sharding and scale (JAX)|n:3c65c17b0d0d8125b084e6720cc66b3d}}; {{Launching distributed training|n:3fc5c17b0d0d81b3a8a5c58224bff9fa}} (torchrun, rendezvous).</p>
-</section>
 
-<section id="rd-zero">
 <div class="s3sp"><div class="s3L">
-<h2>4. ZeRO and FSDP: sharded data parallelism</h2>
-<p>Data parallelism stores the same 16 bytes per parameter <i>n</i> times. ZeRO ({{paper page|n:3c65c17b0d0d81879a7ed90bca007699}}, <a href="https://arxiv.org/abs/1910.02054" target="_blank" rel="noopener noreferrer">Rajbhandari et al. 2019</a>) shards them across the data-parallel group instead, in three stages.</p>
-<div class="pr" id="zpr"><div class="q">Predict: the ZeRO paper's 7.5B model needs 120 GB per GPU under plain data parallelism. Shard only the optimiser state over 64 GPUs (ZeRO-1). About how much is left per GPU?</div>
-<div class="opts"><button data-a="0">about 60 GB</button><button data-a="1">about 31 GB</button><button data-a="0">about 2 GB</button></div>
-<div class="ans" hidden>31.4 GB. The 12 bytes of fp32 master weights and Adam moments become 12/64, but the 4 bytes of bf16 weights and gradients stay whole on every GPU: 4 + 12/64 = 4.19 bytes per parameter. Sharding the 4 is what stages 2 and 3 do.</div></div>
-<p><b>ZeRO-1</b> shards the optimiser state: each GPU updates its 1/<i>n</i> of the fp32 master weights, then an all-gather shares the updated bf16 weights. <b>ZeRO-2</b> also shards the gradients, reduce-scattered as backward produces them; stages 1 and 2 send what DDP sends. <b>ZeRO-3</b> also shards the parameters: each layer's weights are all-gathered just in time for forward and again for backward, then freed. Communication is 3Ψ against DP's 2Ψ, 1.5 times (§7), and model-state memory falls as 1/<i>N</i>.</p>
-</div>
-<div class="s3R"><div class="s3side">
-<div class="fig"><h4>Fig. 5 · Each stage shards one more block; the part left whole sets the floor</h4>
-<div class="ctl"><label>Data-parallel GPUs, <i>n</i> = <b id="zNv">64</b><input type="range" id="zN" min="0" max="10" step="1" value="6" aria-label="Data-parallel GPUs, powers of two"></label></div>
-<div id="zBars"></div>
-<div class="leg"><span><i style="background:var(--c1)"></i>bf16 weights</span><span><i style="background:var(--c5)"></i>bf16 gradients</span><span><i style="background:var(--c4)"></i>fp32 optimiser state</span><span><i style="background:var(--bad)"></i>80 GB</span></div>
-<p class="small mute">Model states per GPU for 7.5B parameters, full bar 120 GB. ZeRO-1 keeps 4 + 12/<i>n</i> bytes per parameter, ZeRO-2 2 + 14/<i>n</i>, ZeRO-3 16/<i>n</i>. At <i>n</i> = 64 the bars reproduce ZeRO Table 1 independently: 31.4, 16.6 and 1.88 GB.</p>
-</div>
-</div></div></div>
+<p><b>Does it give the same result? We ran it.</b> The first @@EQ_STEPS@@ steps of robin-base's own recipe, twice: on one GPU, accumulating two micro-batches of 32 windows per step; and with DDP on two GPUs, 32 windows each. The logged loss is the mean over the step's 64 windows (under DDP, the two ranks' losses gathered and averaged). Every one of the @@EQ_STEPS@@ logged losses was identical, and so were the final weights, bit for bit (the same SHA-256 hash, a fingerprint of every weight's bits). Both reached a held-out loss of @@EQ_HELDOUT@@ (the 512-window quick estimate); Figure 2 plots both.</p>
+<p><b>"Equal within rounding" is the usual promise, and here it was better,</b> which matters because the same bits let a two-GPU run be checked against one GPU exactly, under three conditions, all true here:</p>
+<ol class="chain"><li><b>One addition.</b> With two GPUs each gradient number is one addition of two numbers, and a + b = b + a exactly, even in floating point.</li>
+<li><b>Exact halving.</b> Both sides scale by ½ (one GPU halves each micro-batch's loss, DDP each rank's gradient), and halving is exact in binary floating point.</li>
+<li><b>The same computation.</b> Identical GPUs run the same operations on the same shapes, with the matrix library cuBLAS given a fixed workspace (its scratch memory; a fixed size makes it pick the same algorithm, so the same sums in the same order) and TF32 (a faster, less precise mode for 32-bit multiplications) off (the world's deterministic settings); PyTorch's stricter deterministic mode was not needed here.</li></ol>
+<p>With three GPUs dividing by 3 is not exact, so equality is not guaranteed (we did not run it). With more micro-batches the additions come in a different order, and floating-point addition is not associative, so the runs drift apart by rounding: measured with two micro-batches of 16 windows on each GPU against four on one GPU, 100-step average losses within @@EQ4_MAX100@@ after 1,000 steps (aside).</p>
+<details class="dl-chk dl-why"><summary><b>Why bit for bit here, and what drifts in general? (optional)</b></summary><div>
+<p><b>Two ranks.</b> DDP divides each rank's gradient by <i>n</i> before the all-reduce adds them (PyTorch's reference code for DDP's sending does exactly this); dividing by 2 is exact in binary floating point, so DDP computes <i>g</i><sub>0</sub>/2 + <i>g</i><sub>1</sub>/2. Accumulation on one GPU divides each micro-batch's loss by 2 before backward (lesson 1), which scales its gradient exactly by 1/2, and adds the second micro-batch's gradient to the first: the same single addition of the same two numbers. Both GPUs are the same model, running the same GPU programs on the same shapes, so <i>g</i><sub>0</sub> and <i>g</i><sub>1</sub> come out the same on either. Hence identical.</p>
+<p><b>Four micro-batches.</b> One GPU accumulating 4 × 16 adds ((<i>a</i> + <i>b</i>) + <i>c</i>) + <i>d</i>; DDP with each rank accumulating 2 × 16 adds (<i>a</i> + <i>b</i>) + (<i>c</i> + <i>d</i>). The first loss to differ was at step @@EQ4_FIRST_STEP@@, by @@EQ4_FIRST_DIFF@@ (steps 1 and 2 matched to the last bit). The differences then grew: a single step's loss differed by up to @@EQ4_MAXSTEP@@ late in the run, because the two runs' weights were no longer the same; their 100-step averages stayed within @@EQ4_MAX100@@, and the held-out losses were @@EQ_HELDOUT_4X16@@ and @@EQ_HELDOUT_2X2X16@@. So "the same within rounding" means the same curve, not the same weights.</p>
+<p><b>Even one GPU drifts.</b> One micro-batch of 64 against two of 32, on the same GPU, also drifts (different matrix shapes add in a different order): 100-step averages within @@EQ1_MAX100@@, held-out @@EQ_HELDOUT_1X64@@ against @@EQ_HELDOUT@@. The one-micro-batch run reproduced robin-base's own logged losses exactly, every 100-step average to the five printed digits.</p></div></details>
+<div class="wrong"><div class="t">Tempting, but wrong: "each GPU trains its own robin, and we average the two models at the end"</div>Data parallelism averages the <i>gradients</i> at every step, so the copies never differ: one run done by two GPUs. Averaging two separately trained models afterwards is a different method with a different result.</div>
 
-<div class="s3sp"><div class="s3R"><div id="stg-zero"></div></div><div class="s3L">
-<p>Fig. 6 plays the same step as Fig. 4 under each stage, and under hybrid sharding (HSDP) across two servers. Pick one; the readout under the steps compares it with DP: the slabs fall to a quarter under ZeRO-3 while the bytes grow by half, and HSDP sends only 8.0 GB per GPU across InfiniBand.</p>
-<div class="s3chips" id="stg-zero-m"><button data-m="ZeRO-1">ZeRO-1</button><button data-m="ZeRO-2">ZeRO-2</button><button data-m="ZeRO-3" class="on">ZeRO-3 (FSDP)</button><button data-m="HSDP">HSDP</button></div>
-<ol class="sx" id="sx-z1" data-mode="ZeRO-1" hidden>
-<li><b>Setup: optimiser state sharded.</b> Weights and gradients stay whole; each GPU keeps a quarter of the 12 bytes of fp32 master weights and Adam moments: 2 + 2 + 12/4 = 7 bytes per parameter, 56.2 GB. The purple slab is a quarter of DP's.</li>
-<li><b>Forward.</b> As in DP: each GPU runs its own sequence through the whole model.</li>
-<li><b>Backward.</b> Full gradients are computed and held on every GPU.</li>
-<li><b>Reduce-scatter of the gradients.</b> Instead of an all-reduce, each GPU receives the sum only for its own quarter: (n − 1)/n × 16.1 GB = 12.0 GB sent per GPU, half an all-reduce.</li>
-<li><b>Optimiser step on a quarter.</b> Each GPU updates only its quarter of the fp32 master weights with its quarter of the Adam state.</li>
-<li><b>All-gather of the updated weights.</b> Each GPU broadcasts its updated bf16 quarter; another 12.0 GB. Reduce-scatter plus all-gather is exactly an all-reduce, so ZeRO-1 and 2 cost the same 24.1 GB as DP while holding 56.2 or 44.2 GB instead of 128.5.</li>
-</ol>
-<ol class="sx" id="sx-z2" data-mode="ZeRO-2" hidden>
-<li><b>Setup: optimiser state and gradients sharded.</b> Weights stay whole; each GPU keeps a quarter of the gradients and of the optimiser state: 2 + 14/4 = 5.5 bytes per parameter, 44.2 GB.</li>
-<li><b>Forward.</b> As in DP: each GPU runs its own sequence through the whole model.</li>
-<li><b>Backward with reduce-scatter.</b> Each bucket is reduce-scattered as soon as it is ready: GPU i receives the summed gradients for its quarter only and frees the rest. (n − 1)/n × 16.1 GB = 12.0 GB sent per GPU.</li>
-<li><b>Optimiser step on a quarter.</b> Each GPU updates only its quarter of the fp32 master weights with its quarter of the Adam state.</li>
-<li><b>All-gather of the updated weights.</b> Each GPU broadcasts its updated bf16 quarter; another 12.0 GB. Reduce-scatter plus all-gather is exactly an all-reduce, so ZeRO-1 and 2 cost the same 24.1 GB as DP while holding 56.2 or 44.2 GB instead of 128.5.</li>
-</ol>
-<ol class="sx" id="sx-z3" data-mode="ZeRO-3">
-<li><b>Setup: everything sharded.</b> Each GPU holds a quarter of every layer's weights, gradients and optimiser state: 16/4 = 4 bytes per parameter, 32.1 GB. This is FSDP's default (FULL_SHARD).</li>
-<li><b>Forward, layer by layer.</b> Before each layer runs, its quarters are all-gathered into a full copy (the pale layer climbing the stack), used, and freed. One layer's full weights exist at a time. 32 all-gathers, (n − 1)/n × 16.1 GB = 12.0 GB sent per GPU.</li>
-<li><b>Backward: gather again, then reduce-scatter.</b> Each layer is all-gathered again for backward (12.0 GB), and its gradients are reduce-scattered straight away so each GPU keeps only its quarter (12.0 GB).</li>
-<li><b>Optimiser step, no final gather.</b> Each GPU updates its own quarter. The weights stay sharded until the next forward gathers them. Total 36.1 GB per GPU: 1.5 times DP, the price of holding a quarter of the weights.</li>
-</ol>
-<ol class="sx" id="sx-hsdp" data-mode="HSDP" hidden>
-<li><b>Setup: shard inside the server, replicate across.</b> Two servers of two GPUs. Inside each server the model is sharded in halves (8 bytes per parameter, 64.2 GB); the two servers are replicas of each other. A 2-D device mesh: shard on one axis, replicate on the other.</li>
-<li><b>Forward: all-gather over NVLink.</b> Each layer is gathered from its two halves inside the server, just in time: (2 − 1)/2 × 16.1 GB = 8.0 GB per GPU, all on NVLink.</li>
-<li><b>Backward: gather and reduce-scatter over NVLink.</b> Gather again for backward, then reduce-scatter the gradients inside the server: 16.1 GB more on NVLink.</li>
-<li><b>All-reduce across servers.</b> Only now does traffic cross InfiniBand: each GPU all-reduces its half of the gradients with its twin in the other server, 8.0 GB. Plain ZeRO-3 over all four GPUs would push its whole 36.1 GB through a ring that crosses the servers.</li>
-<li><b>Optimiser step.</b> Each GPU updates its half; the twins stay identical. A failed server leaves a complete replica behind, which is what fault-tolerant HSDP (torchft) builds on.</li>
-</ol>
-<p class="small dt-ro" id="ro-zero"></p>
-<p>The extra gathers are not free: with gradient accumulation ZeRO-3 gathers the weights again for every micro-batch, forward and backward, and across servers that traffic lands on the slow link; HSDP or ZeRO-2 are the usual fixes. Re-gathering for backward is itself a choice: keeping each layer's gathered weights from forward to backward saves the second all-gather (2Ψ again instead of 3Ψ) for activation-like memory. FSDP2's <code>reshard_after_forward</code> controls it (by default every module reshards except the root); XLA kept the weights on the {{Sharding and scale (JAX)|n:3c65c17b0d0d8125b084e6720cc66b3d}} page's measured run; Llama 3's FSDP shards optimiser state and gradients but keeps weights gathered after forward (§3.3.2).</p>
-</div></div>
-<p><b>FSDP</b> is PyTorch's native version, "motivated by" ZeRO with a design aligned with the rest of PyTorch (<a href="https://arxiv.org/abs/2304.11277" target="_blank" rel="noopener noreferrer">Zhao et al. 2023</a>); its default full sharding is ZeRO-3, and it has a ZeRO-2-like mode as well. <b>FSDP2</b> (<code>fully_shard</code>) shards each parameter on its own dimension 0 as a DTensor, so it composes with TP, PP and EP on a device mesh. The 2026 default: on PyTorch, without a need for NVMe offload, use FSDP2 rather than DeepSpeed; the arithmetic is the same, the composition cleaner.</p>
-<p><b>Hybrid sharding (HSDP)</b> builds "a 2-D DeviceMesh that contains replica groups on one dimension and shard groups on the other" (torchtitan paper): FSDP-shard within a server (or a small group), DDP-replicate across groups. The heavy per-layer all-gathers stay on NVLink and only the gradient all-reduce crosses servers (8.0 GB per GPU on InfiniBand against 36.1 GB for ZeRO-3 across both servers). It also bounds the blast radius of a failure: a lost server leaves complete replicas, which is how {{torchft|https://github.com/pytorch/torchft}} does "fault tolerance across the replicated dimension". Use it when the model fits in one server's (or group's) aggregate memory.</p>
-<details class="dp"><summary>Offload, and what FSDP2's per-parameter sharding buys <span class="mute">(depth)</span></summary><div class="b">
-<ul class="tight">
-<li><b>ZeRO-Offload</b> moves optimiser state and its update to CPU memory (<a href="https://arxiv.org/abs/2101.06840" target="_blank" rel="noopener noreferrer">Ren et al. 2021</a>); <b>ZeRO-Infinity</b> adds NVMe, enough to "fine-tune trillion parameter models on a single NVIDIA DGX-2 node" (<a href="https://arxiv.org/abs/2104.07857" target="_blank" rel="noopener noreferrer">Rajbhandari et al. 2021</a>).</li>
-<li>FSDP2 "replac[ed] the original FSDP1 FlatParameter sharding. Specifically, parameters are now represented as DTensors sharded on the tensor dimension 0" (<a href="https://arxiv.org/abs/2410.06511" target="_blank" rel="noopener noreferrer">torchtitan paper</a>). A 2026 {{framework survey|https://megacpp.com/blog/framework-survey-fsdp-vs-megatron-vs-deepspeed/}} reaches the same split as the default above: DeepSpeed remains the pragmatic choice mainly for memory-bound runs that need ZeRO-Infinity offload.</li>
-<li>Because every FSDP2 parameter keeps its own identity, <code>state_dict</code> handling is sane through Distributed Checkpoint (DCP), and partial freezing works, so LoRA-style fine-tuning is straightforward.</li>
-<li>FSDP2 "records an average of 7% lower GPU memory versus FSDP1" and "an average gain of 1.5% faster throughput" <i class="nl r">reported</i> (torchtitan paper).</li>
-<li>The stage names across DeepSpeed, FSDP1 and FSDP2 are matched on the ZeRO page's {{Then and now|n:3c65c17b0d0d81879a7ed90bca007699}} tab; the stages layer by layer on 2 to 8 GPUs are stepped through in its {{Communication|n:3c65c17b0d0d81879a7ed90bca007699#s-comm}} section.</li>
-</ul>
-</div></details>
-<p class="small impl"><b>Implemented in:</b> {{Distributed PyTorch|n:3c65c17b0d0d815e85aff8decd8f35ab}} section 4 (FSDP2, HSDP, prefetching, state dicts); {{Sharding and scale (JAX)|n:3c65c17b0d0d8125b084e6720cc66b3d}} (FSDP along a mesh axis, measured).</p>
+<details class="dl-chk"><summary><b>Check (optional):</b> four GPUs share robin's 64-window step. How many windows does each take, what does the all-reduce compute, and which one-GPU run does it equal?</summary><div>16 windows each. The all-reduce leaves every GPU (<i>g</i><sub>0</sub> + <i>g</i><sub>1</sub> + <i>g</i><sub>2</sub> + <i>g</i><sub>3</sub>) / 4. It equals one GPU accumulating 4 micro-batches of 16: the same gradient in exact arithmetic, the same curve within rounding in floating point (four numbers per weight can be added in different orders).</div></details>
+<div class="at"><div class="t">AT SCALE</div>
+<p>Llama 3 405B's main pretraining stage ran on 16,384 GPUs with a data-parallel degree of 128: 128 copies of the model, each taking 16 of the step's 2,048 sequences of 8,192 tokens. Each copy was itself spread over 128 GPUs by the splits of lesson 6, because one copy of a 405-billion-weight model fits on no single GPU.</p></div>
+<p class="recap"><b>So far:</b> data parallelism gives every GPU a whole model and a share of the batch, and averages the gradients every step; it is gradient accumulation run in parallel, and on two GPUs it reproduced the one-GPU run bit for bit. Next: the averaging needs every GPU's gradient, 27,435,520 numbers each, to reach every other GPU. How is that done, and what does it cost?</p>
+<p class="srcs">Sources: <code>src/dp_runs.py equal</code> (<code>out/equal.json</code>: five runs of 1,000 steps on robin, compared step by step and by a hash of the final weights); robin-base's recipe and logged losses from the world (<code>runs/robin-base.json</code>). DDP: {{Li et al. 2020|https://arxiv.org/abs/2006.15704}}. Llama 3: {{Llama Team 2024|https://arxiv.org/abs/2407.21783}}, section 3.3.2 and Table 4.</p>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">Figure 2. DDP on two GPUs lands exactly on one GPU's accumulated run</div>
+<div id="dp-f2"></div>
+<p class="an-cap">robin, the first @@EQ_STEPS@@ steps of robin-base's recipe, training loss averaged over every 20 steps (nats per token). Line: one GPU, two micro-batches of 32 windows accumulated. Dots: DDP on two GPUs, 32 windows each. Identical at every step.</p>
+</div></div></div></div>
 </section>

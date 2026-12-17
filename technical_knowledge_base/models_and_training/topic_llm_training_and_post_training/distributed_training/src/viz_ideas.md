@@ -92,3 +92,15 @@ Rejected again: a pipeline schedule animation (the DeepSeek and Llama 3 pages ha
 Rejected: a 3D hero (six stages would be small and slow); a 3D checkpointing stack (the message is three numbers); redrawing DualPipe (the DeepSeek page owns it).
 
 2026-11-19: Fig. 9 (stg-pp) on a phone: the 1F1B timeline's ops yet to run are tinted more strongly (.45 tint at .8 instead of .25 at .6), so the whole schedule stays visible in dark mode at 390 px, still clearly lighter than the ops already run.
+
+## Lesson 5 rebuild (2026-12-17): what each core idea got, and why
+
+The 3D stages went with the content they drew (lesson 6 keeps the model-parallel splits). For data parallelism and sharding the change across a step is the point, so each core idea is a 2D stepper or a measured chart:
+- Opening: two small bars (720 s on GPU 0, GPU 1 idle; the 2.28B model's four 9.1 GB blocks against 33.7 GB).
+- 1 DDP: a 5-step stepper (batch split, two gradients, the average, the same step) and the measured curves of DDP over one-GPU accumulation (identical: dots on the line).
+- 2 Collectives: a 7-step ring on four GPUs whose cells carry the colours of every GPU summed into them; the measured table of sizes in an aside.
+- 3 Overlap: measured step-time bars with the no-overlap and perfect-overlap bounds as dashed lines, robin and heron.
+- 4 ZeRO: a 5-step stepper of heron's measured GB per GPU, stage by stage, then the peak with activations.
+- 5 FSDP: a 5-step stepper of three blocks, each GPU's half solid and the gathered half faded.
+- 6 Resume: measured loss curves (full run, exact resume, no optimiser state, no data position).
+Not built: a 3D view (no depth carries information here); a live NCCL ring simulator (the Interconnects page owns it).

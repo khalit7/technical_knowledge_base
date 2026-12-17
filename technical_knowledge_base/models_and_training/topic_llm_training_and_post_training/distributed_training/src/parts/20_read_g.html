@@ -1,0 +1,43 @@
+<div class="s3sp"><div class="s3L">
+<section id="dp-ckpt">
+<h2><span class="num">6</span>Distributed checkpointing and resume: what must be saved to continue exactly?</h2>
+<p class="dl-def"><b>Distributed checkpointing</b>: every GPU writes its own shards of the training state to storage, in parallel, with a small file of metadata saying which piece is where; <b>resume</b> loads them back, possibly onto a different number of GPUs (whether exactly, we did not test). An <b>exact resume</b> continues as if the run had never stopped: the same losses and the same weights, bit for bit.</p>
+<p><b>What "the training state" is.</b> Lesson 2's checkpoint was the weights and the optimiser's state. An exact continuation needs everything the next step depends on: the weights; the optimiser state (AdamW's <i>m</i>, <i>v</i> and its step count); the step number (for the learning-rate schedule); the <b>data position</b> (which windows come next); and the <b>random-number generator states</b> (RNG states: where each GPU's random numbers have got to, for dropout or sampling). Under FSDP the weights and optimiser state exist only as shards, so each rank writes its own with PyTorch's distributed checkpoint (<b>DCP</b>, <code>torch.distributed.checkpoint</code>), whose metadata records each shard's place so it can reload onto a different number of GPUs (resharded; whether such a resume is bit-exact we did not test, and with a different split of the additions it need not be).</p>
+<p><b>The test.</b> robin under FSDP on our two GPUs, robin-base's recipe, three runs. (1) 300 steps uninterrupted. (2) The same, saved at step 150 and killed without warning at step 200 (SIGKILL, as when a machine fails). (3) New processes that load the step-150 checkpoint and train on to 300.</p>
+<p><b>What we saw.</b> The checkpoint was two shard files of @@CK_SHARD0@@ MB, one per GPU (27,435,520 × 12 bytes ÷ 2 = 165 MB of weights, <i>m</i> and <i>v</i>; no gradient, which the next step recomputes; plus 4.26 MB because robin's input and output layers share one matrix, 4,160 × 512 numbers, saved under both names; only the weight is stored twice, <i>m</i> and <i>v</i> once), @@CK_META_KB@@ kB of metadata, and a tiny file per rank with the step and the RNG states; it took @@CK_SAVE_S@@ s to write. The resumed run's losses for steps 151 to 300 equal the uninterrupted run's, and its final weights have the same SHA-256 hash.</p>
+<ul class="tight">
+<li><b>Without the optimiser state</b> (weights, step number, data position and RNG states restored; only AdamW fresh): the loss at step 152 (the first one computed after a fresh update) jumped by @@NOOPT_152@@ nats, the gap grew to @@NOOPT_MAX@@ and was still @@NOOPT_300@@ at step 300. A fresh AdamW has <i>m</i> = <i>v</i> = 0 and a step count of 0, so after lesson 1's bias correction its first updates move every one of the 27 million weights by about the full learning rate, with the sign of one noisy gradient, all at once; and at step 150 the learning rate is already 7.55 × 10<sup>−4</sup>, half its peak, halfway through the 300-step warmup.</li>
+<li><b>Without the data position</b> (the windows restarted from the beginning of the order): the losses differ from step 151 on, by up to @@NODATA_MAX@@, as the model sees windows again and misses others: a different run.</li>
+<li><b>The RNG states</b> made no difference here (robin has no dropout, its windows a fixed order); a model with dropout or a shuffling data loader needs them.</li>
+</ul>
+<p class="slogan">A checkpoint you can continue from is the whole training state, not just the weights.</p>
+<pre class="code">import torch.distributed.checkpoint as dcp
+from torch.distributed.checkpoint.state_dict import (
+    get_state_dict, set_state_dict)
+# save at step 150, on every rank
+msd, osd = get_state_dict(model, opt)       # this rank's shards
+dcp.save({"model": msd, "optim": osd}, checkpoint_id="ck150")
+torch.save({"step": 150, "rng_cpu": torch.get_rng_state(),
+            "rng_cuda": torch.cuda.get_rng_state()},
+           f"ck150/trainer_rank{rank}.pt")
+# resume in new processes, after fully_shard and AdamW are rebuilt
+msd, osd = get_state_dict(model, opt)       # the shapes to fill
+state = {"model": msd, "optim": osd}
+dcp.load(state, checkpoint_id="ck150")      # each rank reads its shards
+set_state_dict(model, opt, model_state_dict=state["model"],
+               optim_state_dict=state["optim"])
+# then restore the step (schedule and data position follow) and RNG</pre>
+<details class="dl-chk dl-why"><summary><b>Why can a resume be bit-identical at all? (optional)</b></summary><div>
+<p>A training step is a deterministic function of its inputs if the kernels are (the course's world fixes cuBLAS's workspace and turns TF32 off, without PyTorch's deterministic mode, and a short pretraining run of the course, repeated, gave the same losses to the last bit): the same weights, optimiser state, learning rate and windows give the same next weights. A checkpoint that stores all of them exactly (DCP writes the 32-bit numbers themselves) restores the inputs exactly, so the rest of the run repeats. Anything left out (the optimiser state, the data position, an RNG state the step uses) changes an input, and training does the rest: section 1's aside showed how even a last-bit difference grows into a different run.</p></div></details>
+
+<details class="dl-chk"><summary><b>Check (optional):</b> robin-base's 29,651 steps took @@RB_WALL_S@@ s. If the machine failed at a random moment and the last checkpoint is written every 1,000 steps, how much work is lost on average, and what does it cost to write each one?</summary><div>On average half the interval, 500 steps, about 12 s of training at about 24 ms a step. Each checkpoint took about 0.2 s here, so checkpointing every 1,000 steps costs about 6 s over the run. At scale the same trade-off decides how often to checkpoint: writing more often loses less work per failure and pays more writing time.</div></details>
+<div class="at"><div class="t">AT SCALE</div>
+<p>Over a 54-day period of Llama 3 405B's pretraining on 16,384 GPUs there were 466 job interruptions, 419 of them unexpected, mostly hardware (GPUs and their memory); the team still reached more than 90% effective training time. At that scale restarting from the last checkpoint, quickly and exactly, is routine: the {{Fault tolerance at scale page|n:3fc5c17b0d0d815786d1c1dddb311a9b}} covers how often to save and how to restart.</p></div>
+<p class="recap"><b>So far:</b> a sharded run is saved as one shard per GPU plus metadata, and with the whole training state (weights, optimiser state, step, data position, RNG states) it resumed bit for bit after a hard kill; drop the optimiser state or the data position and it does not. Next, the summary.</p>
+<p class="srcs">Sources: <code>src/dp_runs.py resume</code> (<code>out/resume.json</code>: losses of every run and hashes of the final weights). DCP: the PyTorch documentation (<code>torch.distributed.checkpoint</code>, <code>get_state_dict</code>, <code>set_state_dict</code>); Llama 3: section 3.3.4 and Table 5. Launch mechanics (torchrun, rendezvous, timeouts): the {{Launching distributed training page|n:3fc5c17b0d0d81b3a8a5c58224bff9fa}}.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">Figure 7. A resume with the whole state lands exactly on the uninterrupted run</div>
+<div id="dp-f7"></div>
+<p class="an-cap">robin under FSDP on two GPUs, steps 100 to 300: the training loss at steps 151, 152, 153 and every 10th step (the script compared every step). Grey: uninterrupted. Blue dots: resumed from step 150 with the whole state. Orange: without the optimiser state. Green: without the data position. The saving run was killed at step 200 (marked).</p>
+</div></div></div></div>

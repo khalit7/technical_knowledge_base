@@ -1,0 +1,56 @@
+<section id="dp-sum">
+<h2>Summary for later</h2>
+<div class="sum">
+
+<p><b>The idea in one sentence.</b> Data parallelism copies the model to every GPU, splits the batch and averages the gradients with an all-reduce every step; ZeRO and FSDP keep the same computation but stop storing the same model states on every GPU, paying in all-gathers; and a sharded run is saved as one shard per GPU of the whole training state.</p>
+<p class="slogan">Copy the model, split the batch; then stop copying what you can shard.</p>
+<div class="fm">
+<div class="eq">DDP: <i>g</i> = (1/<i>n</i>) Σ<sub><i>r</i></sub> <i>g</i><sub><i>r</i></sub>; &nbsp;global batch = micro-batch × accumulation steps × <i>n</i></div>
+<div class="eq">Ring all-reduce: 2(<i>n</i> − 1)/<i>n</i> × size per GPU = reduce-scatter + all-gather, (<i>n</i> − 1)/<i>n</i> each</div>
+<div class="eq">Step with perfect overlap ≈ forward + max(backward, all-reduce) + optimiser</div>
+<div class="eq">Model-state bytes per weight per GPU (32-bit, as in the course): DDP 16; stage 1: 4 + 4 + 8/<i>n</i>; stage 2: 4 + 12/<i>n</i>; stage 3: 16/<i>n</i></div>
+</div>
+<div class="tw"><table class="dl-t">
+<tr><th>Method</th><th>Each GPU stores</th><th>Bytes per weight (<i>n</i> = 2)</th><th>Sent per GPU per step</th><th>heron here: states after a step, peak, step time</th><th>At scale</th></tr>
+<tr><td>DDP</td><td>everything</td><td>16</td><td>all-reduce of the gradients, 2(<i>n</i> − 1)/<i>n</i></td><td>@@DDP_STATES@@ GB, @@DDP_PEAK@@ GB, @@DDP_MS@@ ms</td><td>Llama 3 405B: 128 data-parallel copies, with FSDP, not DDP</td></tr>
+<tr><td>ZeRO stage 1</td><td>its shard of <i>m</i> and <i>v</i></td><td>12</td><td>reduce-scatter + all-gather: the same</td><td>@@Z1_STATES@@ GB, @@Z1_PEAK@@ GB, @@Z1_MS@@ ms</td><td>DeepSeek-V3</td></tr>
+<tr><td>ZeRO stage 2</td><td>also its shard of the gradients</td><td>10</td><td>the same</td><td>@@Z2_STATES@@ GB, @@Z2_PEAK@@ GB, @@Z2_MS@@ ms</td><td>7.5B on 64 GPUs: 16.6 GB</td></tr>
+<tr><td>ZeRO stage 3 = FSDP</td><td>also its shard of the weights</td><td>8</td><td>2 all-gathers + reduce-scatter: 3(<i>n</i> − 1)/<i>n</i>, 1.5 times</td><td>@@Z3_STATES@@ GB, @@Z3_PEAK@@ GB, @@Z3_MS@@ ms</td><td>Llama 3 (no reshard after forward)</td></tr>
+</table></div>
+<p><b>This lesson's 6 core ideas</b></p>
+<ol class="dl-core"><li><b>Data parallelism (DDP)</b>: every GPU holds the whole model and a share of the batch; the gradients are averaged every step, so it is gradient accumulation run in parallel (bit for bit on two GPUs here, the same curve within rounding in general).</li><li><b>The collectives</b>: all-reduce leaves every GPU the sum and is a reduce-scatter (each gets the sum of its piece) followed by an all-gather (each gets every piece); a ring sends 2(<i>n</i> − 1)/<i>n</i> of the tensor per GPU; our PCIe link ran at about 13 GB/s.</li><li><b>Gradient bucketing and overlap</b>: gradients are sent in buckets while backward still computes, the only computation the all-reduce can hide behind; it is free only if backward lasts longer. At robin-base's batch two GPUs gave @@T_DDP32_GAIN@@% more tokens a second with DDP, which did not overlap on this machine, @@T_HAND32_GAIN@@% with a hand-written overlap hook, and at most @@T_IDEAL_GAIN@@% with perfect overlap, because robin's all-reduce outlasts its backward.</li><li><b>ZeRO</b>: shard the optimiser state, then the gradients, then the weights: 16, 12, 10, 8 bytes per weight on two GPUs after a step; DDP's losses (stage 3 bit for bit, stages 1 and 2 within 6 × 10<sup>−5</sup>), and DDP's bytes for stages 1 and 2; activations are not sharded.</li><li><b>FSDP</b>: ZeRO stage 3 in PyTorch: each block gathered just before it runs and freed after; 1.5 times DDP's bytes (or the same with more memory); it trained big, a 2.28-billion-weight model, on two GPUs that cannot each hold it.</li><li><b>Distributed checkpointing and resume</b>: each GPU saves its shards of the whole training state (weights, optimiser state, step, data position, RNG states); with all of it a killed run resumed bit for bit on the same two GPUs (onto another number of GPUs, not tested for exactness).</li></ol>
+<p><b>New terms</b></p>
+<dl class="terms">
+<dt>Rank, degree <i>n</i></dt><dd>the number of a process, one per GPU; how many GPUs share the batch (the data-parallel degree).</dd>
+<dt>Data parallelism, DDP</dt><dd>whole model on every GPU, a share of the batch, gradients averaged every step; PyTorch's implementation.</dd>
+<dt>Micro-batch, global batch</dt><dd>what one forward and backward pass handles; everything behind one optimiser step, over all GPUs.</dd>
+<dt>Collective</dt><dd>an operation every GPU of a group calls together.</dd>
+<dt>All-reduce</dt><dd>everyone gets the element-wise sum.</dd>
+<dt>Reduce-scatter</dt><dd>each GPU gets the sum of its own piece.</dd>
+<dt>All-gather</dt><dd>everyone gets every piece.</dd>
+<dt>NCCL, ring</dt><dd>NVIDIA's library that runs the collectives; the algorithm that passes pieces round a loop of GPUs.</dd>
+<dt>Bus bandwidth</dt><dd>size ÷ time (the algorithm bandwidth) × 2(<i>n</i> − 1)/<i>n</i> for an all-reduce: the rate each link carried.</dd>
+<dt>Latency</dt><dd>the fixed cost of one call, whatever its size.</dd>
+<dt>PCIe, NVLink, InfiniBand</dt><dd>the ordinary bus of our two GPUs; the fast direct link inside a server; the network between servers.</dd>
+<dt>Kernel, stream</dt><dd>one GPU program; a queue of them (different streams may run together).</dd>
+<dt>Bucket, overlap</dt><dd>a group of gradients sent together; communication running while computation does.</dd>
+<dt>Scaling efficiency</dt><dd>tokens per second on <i>n</i> GPUs ÷ (<i>n</i> × tokens per second on one).</dd>
+<dt>ZeRO, shard</dt><dd>sharding the model states over the data-parallel GPUs, stage 1 (optimiser state), 2 (also gradients), 3 (also weights); the 1/<i>n</i> each GPU owns.</dd>
+<dt>FSDP, FSDP unit</dt><dd>PyTorch's stage 3; the block whose weights are gathered together.</dd>
+<dt>Prefetching</dt><dd>starting the next block's all-gather while this one computes.</dd>
+<dt>Reshard after forward</dt><dd>whether a block's gathered weights are freed between forward and backward.</dd>
+<dt>HSDP</dt><dd>shard inside a group of GPUs, replicate across groups.</dd>
+<dt>DCP</dt><dd>PyTorch's distributed checkpoint: shards written by every GPU plus metadata.</dd>
+<dt>Training state</dt><dd>everything the next step depends on: weights, optimiser state, step, data position (which windows come next), RNG states (where each random-number stream has got to).</dd>
+<dt>Exact resume</dt><dd>continuing bit for bit, as if the run had never stopped.</dd>
+</dl>
+<div class="s3sp"><div class="s3L">
+<p><b>Where this lesson sits.</b> Data parallelism and sharding serve every stage of the pipeline on the right that uses more than one GPU, pretraining first, fine-tuning later.</p>
+<p><b>Still broken:</b> data parallelism needs every GPU to run the whole model on at least one sequence. At Llama 3 405B's scale there are not enough sequences in a batch for 16,384 GPUs (2,048 of them), and one long sequence's activations do not fit on one GPU even with every model state sharded. The model's computation itself has to be split: its matrices, its layers, its tokens or its experts. {{Lesson 6, Model parallelism|n:4385c17b0d0d81dfbea8f0adfb65d515}} answers it, on robin with the same two GPUs.</p>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">The course's pipeline: these methods serve pretraining at scale first</div>
+<div id="dp-pipe"></div>
+</div></div></div></div>
+</div>
+</section>
+</div>
