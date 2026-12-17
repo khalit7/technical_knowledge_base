@@ -1,0 +1,44 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<style>
+#t-adv h2{font-size:21px}#t-adv .lead{color:var(--mute);font-size:14px;margin:0 0 8px}
+#t-adv table.dl-t{font-size:13.5px}#t-adv table.dl-t td,#t-adv table.dl-t th{padding:5px 8px}
+#t-adv table.dl-t td.n,#t-adv table.dl-t th.n{text-align:right;font-variant-numeric:tabular-nums}
+#t-adv .fm{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:10px 0;font-family:Georgia,serif;overflow-x:auto}
+#t-adv .srcs{font-size:12.5px;color:var(--mute);margin:10px 0 0}
+#t-adv .an-cap{font-size:13px;color:var(--mute);margin:6px 0 0}
+#t-adv .box{border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:12px 0;background:var(--card)}
+#t-adv pre.code{font:12.5px/1.45 ui-monospace,Menlo,monospace;background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px 12px;overflow-x:auto;white-space:pre}
+</style>
+<p>Everything here is true and useful but not needed to follow the lesson. Each section names the Reading section it extends. Numbers measured on robin come from the page's scripts (<code>src/rl_runs.py</code>, <code>src/extras.py</code>, <code>src/check_audit.py</code>; the guest, <code>src/guest_grpo.py</code>; results in <code>src/out/</code>) or from the world's <code>src/world/</code>.</p>
+
+<section id="ra-loss">
+<h2>A1. GRPO's loss in full, and the choices inside it</h2>
+<p class="lead">Extends section 1: the shortened code left out PPO's ratio and clip, and three choices that published variants make differently.</p>
+<pre class="code">r   = rewards.view(n_prompts, G)
+adv = ((r - r.mean(1, keepdim=True)) / (r.std(1, keepdim=True) + 1e-4)).view(-1)
+lp, m  = token_logp(policy, seqs, plen)          # log pi_theta of each answer token; m = 1 on the answer
+lp_old = lp.detach()                             # the policy that sampled: one update per batch, so ratio = 1
+ratio  = torch.exp(lp - lp_old)
+A  = adv[:, None]
+pg = -torch.min(ratio * A, ratio.clamp(1 - 0.2, 1 + 0.2) * A)    # PPO's clipped objective
+q  = lp_ref - lp
+kl = torch.exp(q) - q - 1
+per_tok = pg + beta * kl
+loss = ((per_tok * m).sum(1) / m.sum(1).clamp(min=1)).mean()</pre>
+<p><b>The ratio and the clip.</b> PPO lets a run reuse one batch of samples for several updates; the ratio π<sub>θ</sub> / π<sub>old</sub> corrects for the policy having moved since it sampled, and the clip at 1 ± 0.2 stops any token's weight from growing once the ratio leaves that band (the clipped objective is owned by {{RL lesson 5, Policy gradients and actor-critic|n:3ee5c17b0d0d8101a262d3620e75747c}}). robin-grpo updates once per batch, so the ratio is exactly 1 and the clip never acts: the loss is the plain policy gradient with the group baseline. The clip starts to matter only with several updates per batch, as in DeepSeek-R1 (16 per set of samples).</p>
+<p><b>Three choices that differ between implementations.</b></p>
+<ul>
+<li><b>Which standard deviation.</b> PyTorch's default <code>std</code> divides by <i>G</i> − 1; RL lesson 8 writes the population form (divide by <i>G</i>). With <i>G</i> = 16 the advantages differ by a factor √(16/15) = 1.033, which only rescales the step.</li>
+<li><b>Dividing by the standard deviation at all.</b> Dr. GRPO (2025) argues it gives the most weight to prompts with nearly all-same groups (a small spread makes a large advantage), and removes it, along with the per-answer length average.</li>
+<li><b>How tokens are averaged.</b> robin's loss averages each answer's tokens, then the answers (the GRPO paper's form). A long answer's tokens then each weigh less than a short one's, which Dr. GRPO showed lets long wrong answers off lightly; DAPO averages over all tokens of the batch instead (Dr. GRPO's own fix divides by a constant).</li>
+</ul>
+<p class="srcs">The world's <code>grpo.py</code>; {{Shao et al. 2024, DeepSeekMath, section 4.1|https://arxiv.org/abs/2402.03300}}; {{Liu et al. 2025, Dr. GRPO|https://arxiv.org/abs/2503.20783}}; {{Yu et al. 2025, DAPO|https://arxiv.org/abs/2503.14476}}. Derivations: {{RL lesson 8, Advanced|n:3c65c17b0d0d818c9bcff7177325fe56}}.</p>
+</section>
+
+<section id="ra-kl">
+<h2>A2. Two ways to measure the KL, on robin</h2>
+<p class="lead">Extends section 5: the run's logged KL and the evaluation's KL are different estimates of the same divergence.</p>
+<p>The KL divergence from the reference, per token, is the average of log π<sub>θ</sub>(<i>y</i>) − log π<sub>ref</sub>(<i>y</i>) over tokens <i>y</i> drawn from π<sub>θ</sub>. With <i>q</i> = log π<sub>ref</sub> − log π<sub>θ</sub> for the token drawn, two unbiased one-sample estimates are −<i>q</i> (<b>k1</b>; it can be negative for a single token) and e<sup><i>q</i></sup> − <i>q</i> − 1 (<b>k3</b>; never negative, with lower variance when the two models are close). The run logs k3 on its training answers at temperature 1; the evaluation computes k1, summed over each answer, on fresh answers at temperature 1 (seeds 4,000,000 onwards), per answer and per token.</p>
+<p>@@KL_TWO_SENTENCE@@</p>
+<p class="srcs"><code>src/rl_runs.py</code> <code>eval</code> (<code>kl_t1</code>) and the run logs (<code>kl</code>); the estimators: {{Schulman 2020, Approximating KL divergence|http://joschu.net/blog/kl-approx.html}}, worked in {{RL lesson 8, section 3|n:3c65c17b0d0d818c9bcff7177325fe56}}.</p>
+</section>
