@@ -1,4 +1,5 @@
-// The 2026-11-06 rollout checks for Distillation and Small Language Models (2026-11-10), adapted from Alignment's check_stages.mjs:
+// The 2026-11-06 rollout checks for Distillation and Small Language Models (2026-11-10), adapted from Alignment's check_stages.mjs;
+// since lesson 14 (2026-12-17) Figs. A2 and A4 (stg-dk, stg-fl) and the small-models widget live in the Advanced tab, the pruning stage in Reading section 7:
 // the four 3D stages (Fig. 1 soft targets, Fig. 2 forward against reverse KL, Fig. 3 whose text, Fig. 4 prune then distil) play by themselves once
 // scrolled into view, step to their last step with one step-list item per step, stop redrawing off screen and never move under reduced motion;
 // the prompt chips (Fig. 1) and the sliders (Fig. 2) replay their stage; the toy and small-models replays are widgets that never play by themselves;
@@ -14,8 +15,9 @@ const require = createRequire(path.resolve(here, '../../../../../html_utils/pack
 const puppeteer = require('puppeteer');
 const html = path.resolve(here, '../index.html'), file = 'file://' + html, shots = process.argv[2] || path.resolve(here, '../.shots');
 fs.mkdirSync(shots, { recursive: true });
-const STAGES = [['stg-dk', 'sx-dk'], ['stg-fl', 'sx-fl'], ['stg-pr', 'sx-pr']];
-const WIDGETS = [['t-toy', 'tw', 'twC'], ['t-small', 'sm', 'smA']];
+const STAGES = [['stg-dk', 'sx-dk', 't-adv'], ['stg-fl', 'sx-fl', 't-adv'], ['stg-pr', 'sx-pr', 't-read']];
+const TAB = async (p, t) => { await p.click(`#tabs button[data-t="${t}"]`); await new Promise(r => setTimeout(r, 300)) };
+const WIDGETS = [['t-toy', 'tw', 'twC'], ['t-adv', 'sm', 'smA']];
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const problems = [];
 // the static numbers in the step lists, as written in index.html before any script runs
@@ -25,7 +27,7 @@ if (Object.keys(staticSpans).length < 30) problems.push(`only ${Object.keys(stat
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
 for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !m.text().includes('kb_index.json')) errs.push(m.text()) });   // the AI buddy's index fetch fails under file:// only
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(400);
   const tag = `${scheme} ${width}`, shoot = width === 1400 || width === 390;
@@ -51,8 +53,8 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
       return out });
     r.forEach(x => problems.push(`${tag}: ${x}`));
   }
-  for (const [id] of STAGES) {
-    await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(2400);
+  for (const [id, , t] of STAGES) {
+    await TAB(p, t); await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(2400);
     if (!((await p.$eval('#' + id, e => +e.dataset.frames || 0)) > 0)) problems.push(`${tag}: ${id} did not play when scrolled into view`);
     if (shoot) { await wait(300); await (await p.$('#' + id)).screenshot({ path: `${shots}/x-${id}-autoplay-${scheme}-${width}.png` }) }
   }
@@ -75,25 +77,26 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     }
     await wait(2600);
     const sh = await p.$eval(`#${id} .stg-st`, e => e.textContent); if (sh !== `step ${n} of ${n}`) problems.push(`${tag}: ${id}${label} ended on ${sh}`);
-    await audit(`${id}${label} last step`);
+    await audit(`${id}${label} last step`, (STAGES.find(x => x[0] === id) || [])[2] || 't-read');
     for (let k = 0; k < n; k++) await p.evaluate((lid, k) => document.getElementById(lid).children[k].click(), lid, k);
     const cur = await p.$eval('#' + lid, e => [...e.children].findIndex(li => li.classList.contains('on')));
     if (cur !== n - 1) problems.push(`${tag}: ${id}${label} list does not mark the last step`);
   };
-  for (const [id, lid] of STAGES) await stepAll(id, lid, '');
+  for (const [id, lid, t] of STAGES) { await TAB(p, t); await stepAll(id, lid, '') }
+  await TAB(p, 't-adv');
   // Fig. 1: every prompt replays from step 1 and rewrites its numbers; the temperature slider stops the stage and redraws
   const ps = await p.$$eval('#dkP button', bs => bs.length); if (ps !== 4) problems.push(`${tag}: ${ps} prompts in Fig. 1`);
   for (let i = 0; i < ps; i++) { await p.evaluate(i => document.querySelectorAll('#dkP button')[i].click(), i); await wait(150);
     const st = await p.$eval('#stg-dk .stg-st', e => e.textContent); if (!/^step 1 of 5/.test(st)) problems.push(`${tag}: prompt ${i} did not restart Fig. 1 (${st})`);
     for (const v of [-2, 0, 1, 3]) { await p.$eval('#dkT', (e, v) => { e.value = v; e.dispatchEvent(new Event('input')) }, v); await wait(60) }
     if (shoot && i === 2) { await p.$eval('#stg-dk', e => e.scrollIntoView({ block: 'center' })); await wait(600); await (await p.$('#stg-dk')).screenshot({ path: `${shots}/x-stg-dk-animal-T8-${scheme}-${width}.png` }) }
-    await audit(`Fig. 1 prompt ${i}`) }
+    await audit(`Fig. 1 prompt ${i}`, 't-adv') }
   await p.evaluate(() => document.querySelectorAll('#dkP button')[0].click());
   // Fig. 2: the sliders rerun both fits and replay
   for (const [id, v] of [['klW', .3], ['klS', 8], ['klS', 30], ['klW', .6], ['klS', 22]]) { await p.$eval('#' + id, (e, v) => { e.value = v; e.dispatchEvent(new Event('input')) }, v); await wait(120);
     const st = await p.$eval('#sx-kl', e => [...e.children].findIndex(li => li.classList.contains('on'))); if (st !== 0) problems.push(`${tag}: ${id}=${v} did not restart Fig. 2 (step ${st + 1})`) }   // Fig. 2 is a 2D animation since 2026-11-19
-  await audit('Fig. 2 sliders');
-  await audit('end');
+  await audit('Fig. 2 sliders', 't-adv');
+  await audit('end', 't-adv');
   // the tab widgets never play by themselves
   for (const [t, card, ctl] of WIDGETS) { await p.click(`#tabs button[data-t="${t}"]`); await wait(300); await p.$eval('#' + card, e => e.scrollIntoView({ block: 'center' })); await wait(2500);
     const fr = await p.$eval('#' + card, c => c.querySelector('.an-play').getAttribute('aria-label')); if (fr !== 'Play') problems.push(`${tag}: ${card} played by itself`);
@@ -106,7 +109,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
 { // reduced motion: nothing moves by itself
   const p = await b.newPage(); await p.setViewport({ width: 1400, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file);
-  for (const [id] of STAGES) { await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(1500);
+  for (const [id, , t] of STAGES) { await TAB(p, t); await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(1500);
     const r = await p.$eval('#' + id, e => [+e.dataset.frames || 0, e.querySelector('.stg-st').textContent]); if (r[0] > 0 || !/^step 1 of/.test(r[1])) problems.push(`reduced motion: ${id} moved by itself (${r})`) }
   const d0 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0)); await wait(1200); const d1 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0));
   if (d1.some((v, i) => v !== d0[i])) problems.push(`reduced motion: flows kept redrawing (${d0} -> ${d1})`);

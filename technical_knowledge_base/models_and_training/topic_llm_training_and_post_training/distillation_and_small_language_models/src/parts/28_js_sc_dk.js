@@ -1,4 +1,4 @@
-// ---- Scene (Soft targets, Fig. 1): real Qwen2.5-0.5B-Instruct logits through the softmax at T = 1, 2, 4 (renderer v2) ----
+// ---- Scene (Soft targets, Fig. A2): real Qwen2.5-0.5B-Instruct logits through the softmax at T = 1, 2, 4 (renderer v2) ----
 // Back row: the top seven logits; the glass plate: exp(z / T) normalised; front row: the probabilities, with the other 151,929 tokens as one grey column.
 // The top 40 logits are exact and the rest a histogram (DS.logits, from real_logits.py); dist() is the same log-sum-exp the old widget used.
 (function(){
@@ -64,7 +64,7 @@
       R.label([X(N),0,ZP+.32],narrow?'the rest':'other '+NREST.toLocaleString('en-US'),{mono:true,fs:12,dy:16,c:P.mute})}
   }
   const full={cam:[.18,.7],bounds:[[-4.3,0,-2.4],[4.4,2.1,1.7]]};
-  const st=S3.stage({id:'stg-dk',list:'sx-dk',fig:'Fig. 1 · real logits, softmax at a temperature',cam:full.cam,bounds:full.bounds,aspect:.52,dur:1700,hold:4800,draw,
+  const st=S3.stage({id:'stg-dk',list:'sx-dk',fig:'Fig. A2 · real logits, softmax at a temperature',cam:full.cam,bounds:full.bounds,aspect:.52,dur:1700,hold:4800,draw,
     margin:w=>w<520?[18,10,30,10]:[22,30,44,170],
     view:k=>k===0?{cam:[.2,.42],bounds:[[-4.3,0,.4],[4.4,1.4,1.6]]}:full,
     onStep:k=>{Tover=null;sync(Tat(k,1))}});

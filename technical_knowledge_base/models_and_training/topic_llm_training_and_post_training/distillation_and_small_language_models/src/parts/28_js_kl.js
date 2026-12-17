@@ -1,4 +1,4 @@
-// ---- Fig. 2 (Forward or reverse KL): a one-bump student fitted to a two-mode teacher by exact gradient descent, both directions, flat (2026-11-19: was a
+// ---- Fig. A3 (Forward or reverse KL): a one-bump student fitted to a two-mode teacher by exact gradient descent, both directions, flat (2026-11-19: was a
 // 3D stage with the three distributions as rows in depth; stacked flat rows on one token axis compare heights without perspective). Illustrative teacher
 // and student family; the 40 steps of each fit are computed here (the same engine as the 2026-10-23 widget); each fit plays its 40 steps within one explained step. ----
 (function(){

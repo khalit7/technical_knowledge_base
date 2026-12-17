@@ -2,7 +2,7 @@
 (function(){
   const $=id=>document.getElementById(id);if(!$('sm'))return;
   const L=DS.land,R=L.rows;
-  const reg=f=>{(window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER['t-small']=window.TAB_RENDER['t-small']||[]).push(f)};
+  const reg=f=>{(window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER['t-adv']=window.TAB_RENDER['t-adv']||[]).push(f)};
   const MEAS=[['gpqa','GPQA Diamond (%)',25],['aa_index','Intelligence Index v4.3',null],['ifbench','IFBench (%)',null],['hle','Humanity\'s Last Exam (%)',null],['aime25','AIME 2025 (%)',null],['livecodebench','LiveCodeBench (%)',null],['tau2','τ²-Bench (%)',null],['terminalbenchHard','Terminal-Bench Hard (%)',null]];
   $('smM').innerHTML=MEAS.map(m=>'<option value="'+m[0]+'">'+m[1]+' · '+R.filter(r=>r[m[0]]!=null).length+' models</option>').join('');
   const HOW={seq:'--c4',s2w:'--c2',logit:'--c6',prune:'--c5'};

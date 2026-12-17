@@ -29,6 +29,6 @@
   ];
   $('heroG').innerHTML=P.map((p,i)=>'<div><div class="hh">'+(i+1)+'. '+p.h+'</div><div class="hs">'+p.s+'</div><div id="heroB'+i+'"></div><p class="hc">'+p.c+'</p></div>').join('');
   function draw(){P.forEach((p,i)=>bars($('heroB'+i),p.rows(),'--c1'))}
-  $('heroF').innerHTML='Real numbers from this page\'s toy (routes on a 32-node graph, from '+NM[A.s]+' to '+NM[A.t]+'): teacher '+PF.comma(DS.toy.teacher.params)+' parameters, student '+PF.comma(DS.toy.student.params)+' at checkpoint "'+A.ckpt+'". Blue is the training target; orange is the student\'s own choice. Pruning, the third choice, is drawn in <a href="#s-prune">Prune, then distil</a>.';
+  $('heroF').innerHTML='Real numbers from this page\'s toy (routes on a 32-node graph, from '+NM[A.s]+' to '+NM[A.t]+'): teacher '+PF.comma(DS.toy.teacher.params)+' parameters, student '+PF.comma(DS.toy.student.params)+' at checkpoint "'+A.ckpt+'". Blue is the training target; orange is the student\'s own choice. Pruning, the third choice, is drawn in <a href="#ds-prune">Reading section 7, Pruning and distillation</a>.';
   RD.onRender(draw);RD.onResize(draw);draw();
 })();

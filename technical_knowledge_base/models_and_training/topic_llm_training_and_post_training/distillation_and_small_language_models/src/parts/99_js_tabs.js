@@ -15,6 +15,10 @@
     if(e.key==='ArrowRight'||e.key==='ArrowLeft'){const n=btns[(i+(e.key==='ArrowRight'?1:btns.length-1))%btns.length];n.focus();show(n.dataset.t,true)}});
   // links inside the reading tab that point at other tabs
   document.querySelectorAll('a[data-tab]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();show(a.dataset.tab,true);const to=a.dataset.to&&document.getElementById(a.dataset.to);(to||bar).scrollIntoView({block:'start'})}));
+  // a link to a section in another tab (#s-..., #ds-...) opens that tab first
+  document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('a[href^="#"]:not([data-tab])');if(!a)return;
+    const el=document.getElementById(decodeURIComponent(a.getAttribute('href').slice(1)));const tab=el&&el.closest('.tab');
+    if(tab&&tab.hidden){e.preventDefault();show(tab.id,true);el.scrollIntoView({block:'start'})}});
   let start='t-read';try{const v=localStorage.getItem('dsl-tab');if(v&&document.getElementById(v))start=v}catch(e){}
   // a link may name a tab in the URL (page/#t-kv): open it
   try{const h=decodeURIComponent(location.hash.slice(1));if(h.startsWith('t-')&&document.getElementById(h))start=h}catch(e){}

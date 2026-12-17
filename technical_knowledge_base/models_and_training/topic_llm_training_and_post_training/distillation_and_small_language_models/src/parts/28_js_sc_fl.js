@@ -1,4 +1,4 @@
-// ---- Scene (Whose text, Fig. 3): one toy prompt, the teacher's route against the student's own, graded token by token (renderer v2) ----
+// ---- Scene (Whose text, Fig. A4): one toy prompt, the teacher's route against the student's own, graded token by token (renderer v2) ----
 // Everything drawn is the trained toy's own (DS.toy.anim, from toy/mk_toy.py): the 32-node graph, a route sampled from the teacher, one sampled from
 // the student checkpoint, the teacher's next-node distribution at each position and the reverse KL there.
 (function(){
@@ -50,7 +50,7 @@
   const a0=P3(TP.at);
   // the grading step frames the student's route, the teacher plate and the totals, not the whole graph (2026-11-19: the last step was busy)
   const SB=(()=>{const xs=sPath.map(v=>P3(v)[0]),zs=sPath.map(v=>P3(v)[2]);return [[Math.min(-4.4,Math.min(...xs)-.5),0,Math.min(-3.3,Math.min(...zs)-.5)],[Math.max(...xs)+.6,2.5,Math.max(3.1,Math.max(...zs)+.5)]]})();
-  S3.stage({id:'stg-fl',list:'sx-fl',fig:'Fig. 3 · the teacher’s text against the student’s own',cam:full.cam,bounds:full.bounds,aspect:.64,dur:1600,hold:4800,draw,
+  S3.stage({id:'stg-fl',list:'sx-fl',fig:'Fig. A4 · the teacher’s text against the student’s own',cam:full.cam,bounds:full.bounds,aspect:.64,dur:1600,hold:4800,draw,
     margin:w=>w<520?[16,10,18,10]:[22,18,26,18],
     view:k=>k===2?{cam:[.25,.72],bounds:[[a0[0]-2.8,0,a0[2]-2.1],[a0[0]+2.8,1.9,a0[2]+2.1]]}:k===4?{cam:[.1,.75],bounds:SB}:full});
   writeList();

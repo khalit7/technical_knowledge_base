@@ -1,67 +1,17 @@
-<div class="s3sp"><div class="s3R"><div id="stg-dk"></div></div><div class="s3L">
-<section id="s-dark">
-<h2>What the teacher knows: soft targets and temperature</h2>
-<p>A trained model rates every possible next token, and the wrong ones are not noise. In {{Hinton, Vinyals and Dean (2015)|https://arxiv.org/abs/1503.02531}}'s example, a BMW "may only have a very small chance of being mistaken for a garbage truck, but that mistake is still many times more probable than mistaking it for a carrot." Those ratios say how the model generalises (later called <b>dark knowledge</b>), and a one-hot label throws them away. Fig. 1 runs real next-token logits from Qwen2.5-0.5B-Instruct through the softmax.</p>
-<p class="try"><b>Predict, then watch:</b> on the confident prompts (the capital, the multiplication), how high must <i>T</i> go before the second answer gets 10%? Then compare the open prompt (the favourite animal), where the top token has only 9.4% at <i>T</i> = 1.</p>
-<div class="s3chips" id="dkP" role="group" aria-label="Prompt"></div>
-<p class="small mute" id="dkPrompt"></p>
-<ol class="sx" id="sx-dk">
-<li><b>The logits.</b> The model scores all 151,936 tokens of its vocabulary after the prompt; the back row is the top seven: <span data-dk="z">Canberra 17.98, Melbourne 13.50, Sydney 12.97</span>.</li>
-<li><b>Softmax at <i>T</i> = 1: the soft target.</b> Each logit goes through exp(<i>z</i><sub>i</sub> / <i>T</i>) and the glass plate normalises: <span data-dk="p1">Canberra 96.9%, Melbourne 1.1%, Sydney 0.6%</span>; the grey column is the other <span data-dk="nrest">151,929</span> tokens together, <span data-dk="r1">0.7%</span>.</li>
-<li><b>The hard label.</b> A one-hot target keeps only <span data-dk="top">Canberra</span> at 100% (orange outline) and throws away the <span data-dk="lost">3.1%</span> the teacher spread over the rest, including which wrong answers it found plausible.</li>
-<li><b><i>T</i> = 2.</b> Halving every logit flattens the row: second over first rises from <span data-dk="q1">0.011</span> to <span data-dk="q2">0.106</span>, but the top token falls to <span data-dk="p2">13.3%</span> and the long tail takes <span data-dk="r2">82.2%</span>.</li>
-<li><b><i>T</i> = 4.</b> The tail holds <span data-dk="r4">99.6%</span>; <span data-dk="pk">the second answer never reaches 10% (its peak is 3.2% near <i>T</i> = 1.5)</span>. With 152K tokens a high temperature mostly teaches the tail, which is why LLM distillation keeps <i>T</i> near 1 (below).</li>
-</ol>
-<div class="ctl"><label>Any temperature: <i>T</i> = <b id="dkTv">1.00</b><input type="range" id="dkT" min="-2" max="3" step="0.05" value="0" aria-label="Temperature, log scale"></label></div>
-<div class="out" id="dkO"></div>
-<p class="small mute" id="dkNote"></p>
-<p>A confident teacher's wrong-answer probabilities are tiny, so they barely move a cross-entropy loss. Hinton's fix is the same temperature in the teacher's and the student's softmax during training, and a mixed loss:</p>
-<div class="fm"><div class="eq">q<sub>i</sub> = exp(z<sub>i</sub> / T) / Σ<sub>j</sub> exp(z<sub>j</sub> / T)</div>
-<div class="eq" style="font-size:15px">L = (1 − α) · CE(y, q<sup>(T=1)</sup>) + α · T<sup>2</sup> · KL(p<sub>teacher</sub><sup>(T)</sup> ‖ q<sub>student</sub><sup>(T)</sup>)</div>
-<dl><dt>z<sub>i</sub></dt><dd>the logit of token <i>i</i>; <i>T</i> = 1 is the ordinary softmax</dd><dt>y</dt><dd>the true next token (the hard label), when there is one</dd><dt>T<sup>2</sup></dt><dd>"the magnitudes of the gradients produced by the soft targets scale as 1/T<sup>2</sup>", so the soft term is multiplied back up to keep the mix stable as <i>T</i> changes; "a considerably lower weight" on the hard term worked best (§2)</dd></dl></div>
-<div class="pred" id="hp">
-<div class="q">Predict: soft targets with 3% of the data</div>
-<p class="small">Hinton's speech model (85M parameters) reaches 58.9% frame accuracy trained on all 2,000 hours. On only 3% of the data with hard labels it overfits and peaks at 44.5%. On the same 3% with soft targets from the model that saw everything, what does it reach?</p>
-<div class="opts"><button data-v="46">about 46%</button><button data-v="51">about 51%</button><button data-v="57" data-right="1">about 57%</button><button data-v="60">about 60%, above the full-data model</button></div>
-<div class="ans"><b>57.0%</b>, within 1.9 points of the full-data model, and "we did not have to do early stopping: the system with soft targets simply 'converged' to 57%" ({{Table 5|https://arxiv.org/abs/1503.02531}}): <i class="nl d">derived</i> (57.0 − 44.5) / (58.9 − 44.5) = 86.8% of the gap closed by the soft targets alone.</div>
-</div>
-<h3>What changes for language models</h3>
-<ul class="tight">
-<li><b>The distribution is huge.</b> One soft target is 151,936 numbers for Qwen2.5's vocabulary and 262K for Gemma's, against one integer for a hard label. Gemma 3 keeps a sample: "We sample 256 logits per token, weighted by teacher probabilities", trains on those with cross-entropy and sets the rest to zero ({{Gemma 3 §2.2|https://arxiv.org/html/2503.19786}}); why storing them all is impractical over 14T tokens is drawn on the {{Google DeepMind page|n:3c65c17b0d0d8173a0aafcb27cf7a5f3}}.</li>
-<li><b>The temperature is usually 1.</b> Minitron tried τ = 0.1, 0.5, 1.0 and 3.0 when distilling a pruned LLM and did best at 1.0, because "LLM logit distributions have higher entropy" than an image classifier's; keeping only the teacher's top <i>K</i> ≤ 100 logits gave "a significant drop in accuracy" ({{Minitron, appendix|https://arxiv.org/html/2407.14679}}). Gemma 2 and 3 and Qwen3 §4.5 report no temperature. With 150K tokens the tail already carries a lot at <i>T</i> = 1.</li>
-</ul>
-<details class="dp"><summary>Hinton's other results, and temperature for small students <span class="mute">(depth)</span></summary><div class="b"><p>The same paper distilled a 10-model ensemble (61.1%) into one model (60.8%) that kept 86% of the ensemble's gain over the baseline (Table 1), and an MNIST student that never saw a 3 still got 98.6% of the test 3s right once its bias for 3 was corrected, purely from what the soft targets for other digits said about 3s (§3).</p><p>For a small MNIST student (30 units per layer), "temperatures in the range 2.5 to 4 worked significantly better than higher or lower temperatures"; with 300 or more units per layer, everything above 8 was similar (§3). Tune <i>T</i> and anneal the mix α of hard and soft loss; this page's toy runs one variant at <i>T</i> = 2 ({{Distil a toy student|#t-toy}}).</p></div></details>
+<div class="s3sp"><div class="s3L">
+<section id="ds-top">
+<h2 style="margin-top:14px">Where we are</h2>
+<p class="dl-open"><b>Lessons 9 and 13</b> made a trained model cheaper without changing what it is: LoRA (lesson 9) trains a small change to the weights of robin, the course's storyteller with [[robin_params]] weights, and quantization (lesson 13, Quantization and precision for deployment) stores the same weights in fewer bits. Neither makes the network smaller: each token (a piece of text from a fixed vocabulary) still passes through every weight. Decoding speed follows the bytes read, the weights times the bits each is stored in (lesson 13); quantization cuts the bits, and cutting the weights needs a different, smaller network, and a small network trained on the same data is simply worse. This lesson asks whether a big model can make up some of the difference.</p>
+<p class="dl-open"><b>The two models.</b> pip is the smallest of the course's six model sizes, named after birds in lesson 0: [[pip_params]] weights. Trained on 100 million tokens of TinyStories (the children's stories of the whole course, cut into tokens from its vocabulary of 4,096), the ordinary way, predicting each next token of the text (in this lesson, the label), pip reaches a held-out loss of [[label_100M]] nats per token (its loss on TinyStories' 4.9 million validation tokens, [[pr_positions]] predicted positions, which it never trains on; lesson 2). owl is the second largest, [[owl_params]] weights, 65 times pip (the sixth, heron, 206M, is the largest). For this lesson owl was pretrained exactly like robin-base in lesson 7, one pass over the [[owl_tokens]] training tokens, in [[owl_min]] minutes on one GPU (about 5.5 tokens per weight, well short of the compute-optimal 13 to 20 of lesson 4, and still far better than pip); the result, called owl-base here, reaches [[owl_hl]]. The figure on the right puts both, and robin-base, on one scale. Four times as much text, 400 million tokens, only brings pip to [[label_400M]].</p>
+<p class="dl-open"><span class="dl-q">This lesson's question: owl-base has learned far more about these stories than pip can from the same text. Can owl, as the teacher, teach pip, the student, on the same 100 million tokens, more than the text alone teaches it? What exactly does it hand over, how do you set the run up, and how are published small models made this way?</span></p>
+<p>By the end you will be able to set up such a run, which is called distillation, read its result as a share of the gap between student and teacher, measured against seed noise (how much runs differ when only their random seed changes), and say how the published small models were made. Every number on owl and pip comes from runs made for this lesson: owl-base and [[n_pip_runs]] pip runs of 25 to 400 million tokens, the longest [[pip_max_min]] minutes on one GPU (the Advanced tab's A12 lists them all). owl, pip and robin are model sizes, owl-base and robin-base saved sets of weights. In formulas, <i>p</i> is the teacher's next-token distribution (its probability for every token of the vocabulary), <i>q</i> the student's, <i>v</i> any token of the vocabulary, <i>y</i> the token that actually came next, and every other letter is defined where it appears.</p>
+<p><b>This lesson's 6 core ideas:</b></p>
+<nav aria-label="This lesson's core ideas"><ol class="dl-core"><li>Knowledge distillation</li><li>Soft targets and dark knowledge</li><li>Logit distillation (the KL loss)</li><li>Temperature and the mixing weight</li><li>Sequence-level distillation</li><li>Pruning and distillation (small-model recipes)</li></ol></nav>
+<p class="small">Section 6, how long the gain lasts and whether the teacher matters, applies them and adds no new idea.</p>
+<p class="small"><b>You need:</b> {{lesson 0, Topic: llm-training-and-post-training|n:3c65c17b0d0d81b6876ee72b7056793b}} (the pipeline; owl and pip); {{lesson 1, The training step|n:4385c17b0d0d817e9dfdc0b66d44be70}} (the next-token loss; logits, a model's scores for every token of the vocabulary, and the softmax that turns them into probabilities); {{lesson 2, Reading a training run|n:4385c17b0d0d810cacc8c9989902ef54}} (held-out loss; runs compared at equal tokens); {{lesson 4, Scaling laws and compute-optimal training|n:4385c17b0d0d815ab964dac30e4d3e1d}} (the size ladder, tokens per parameter, over-training); {{lesson 7, Pretraining a real model|n:3c65c17b0d0d814f82cffd0d5c0dd5ba}} (robin-base's recipe, which owl-base copies).</p>
 </section>
-
-</div></div>
-
-<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="dsl-kl-card">
-<p class="small" style="margin:0 0 4px"><b>Fig. 2 · one bump fitted to two, both directions</b></p>
-<div id="dsl-kl"></div>
-<div class="an-ctl" id="dsl-kl-ctl"></div>
-</div></div></div><div class="s3L">
-<section id="s-kl">
-<h2>Forward or reverse KL</h2>
-<p>A student smaller than its teacher cannot match it everywhere, so the divergence decides <i>where</i> it is wrong. With teacher <i>p</i> and student <i>q</i>:</p>
-<div class="fm"><div class="eq">forward KL(p ‖ q) = Σ<sub>x</sub> p(x) log [p(x) / q(x)]&nbsp;&nbsp;&nbsp;&nbsp;reverse KL(q ‖ p) = Σ<sub>x</sub> q(x) log [q(x) / p(x)]</div>
-<dl><dt>forward</dt><dd>expectation under the teacher: missing anything the teacher finds likely is expensive, so the student <b>covers</b> every mode, even by putting mass between them</dd><dt>reverse</dt><dd>expectation under the student: mass where the teacher has little is expensive, so the student <b>seeks one mode</b> and ignores the rest</dd></dl></div>
-<p class="try"><b>Predict, then watch:</b> a two-mode teacher and a student that can make only one bump (a position and a width). Where will each objective put the student? Both runs start from the same student and take real gradient steps on the exact KL, in your browser.</p>
-<ol class="sx" id="sx-kl">
-<li><b>The teacher.</b> Two modes over 40 tokens, centred on 11 and 29, with <span data-kl="w">60%</span> of the mass on the left; the shaded valley (tokens 16 to 24) holds <span data-kl="pv">3.5%</span> of it.</li>
-<li><b>One student, two copies.</b> A single narrow bump at token <span data-kl="s0">22</span> (width 2), the same start for both objectives: the blue row will follow forward KL, the orange row reverse KL.</li>
-<li><b>Forward KL, 40 steps.</b> The error is weighted by the teacher's probability, so both modes pull (the streams): the student widens and settles at <span data-kl="fend">centre 17.8, width 10.8</span>, with <span data-kl="fv">33.9%</span> of its mass in the valley.</li>
-<li><b>Reverse KL, 40 steps.</b> The error is weighted by the student's own probability, so only the mode it already overlaps pulls: it slides to the <span data-kl="near">right</span> mode and narrows, to <span data-kl="rend">centre 29.0, width 2.5</span>.</li>
-<li><b>Cover or commit.</b> In the valley: forward <span data-kl="fv2">33.9%</span>, reverse <span data-kl="rv">3.6%</span>, teacher <span data-kl="pv2">3.5%</span>. Forward KL samples tokens the teacher almost never writes; reverse KL never does, and never writes the other mode either. <span data-kl="note">It picked the right mode because it started nearer, even though that mode holds less of the teacher's mass.</span></li>
-</ol>
-<div class="ctl"><label>Teacher's weight on the left mode <b id="klWv">0.60</b><input type="range" id="klW" min="0.2" max="0.8" step="0.05" value="0.6" aria-label="Weight of the left mode"></label><label>Student starts at token <b id="klSv">22</b><input type="range" id="klS" min="4" max="36" step="1" value="22" aria-label="Student starting position"></label></div>
-<div class="out" id="klN"></div>
-<p class="small mute"><span class="ill">Illustrative</span> teacher (two Gaussian bumps over 40 tokens, centres 11 and 29) and student family; the optimisation is real: plain gradient descent on the exact KL, gradients by central differences, 40 steps: 8 × the gradient on the position (capped at 1.5 tokens a step) and 0.15 × the gradient on the log-width (capped at 0.15). Moving a slider reruns both fits and replays Fig. 2.</p>
-<p>In a language model the same happens per position, across 150K tokens: a forward-KL student hedges between the teacher's ways of saying something and samples blends of them; a reverse-KL student commits to one and says it well, at the cost of diversity. Classic logit distillation and SFT on teacher samples both minimise forward KL. The published choices disagree because the jobs differ:</p>
-<ul class="tight">
-<li>{{MiniLLM|https://arxiv.org/abs/2306.08543}}: forward KL makes the student "overestimate the low-probability regions of the teacher distribution", text the teacher would never write, so it uses reverse KL for generation.</li>
-<li>{{GKD|https://arxiv.org/abs/2306.13649}} makes the divergence a parameter ("useful when the student lacks the expressivity to mimic the teacher's distribution"): a generalised Jensen-Shannon divergence for translation, forward KL for summarisation and arithmetic (Figure 1).</li>
-<li>Minitron, healing a pruned model with pretraining-style logit distillation, measured the opposite of MiniLLM: forward KL reached an LM loss of 2.155 against 2.665 for reverse KL (Table 16).</li>
-<li>Thinking Machines chose reverse KL for on-policy distillation because it is "mode seeking": "it learns one specific behavior (the teacher's) instead of spreading its distribution across several suboptimal options" ({{blog|https://thinkingmachines.ai/blog/on-policy-distillation/}}).</li>
-</ul>
-</section>
-</div></div>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">Where pip, robin and owl stand</div>
+<div id="ds-f0"></div>
+<p class="an-cap">Held-out loss (nats per token, on all 4.9 million validation tokens) of owl-base ([[owl_params]] weights, this lesson's run), robin-base (lesson 7) and pip trained on 100 million and 400 million tokens of the text. Lower is better. The last row, pip distilled from owl-base on 100 million tokens, is section 1's answer.</p>
+</div></div></div></div>

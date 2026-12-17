@@ -40,7 +40,7 @@
       R.label([XS.w,0,Z(0)+.4],'width won (Table 1)',{mono:true,fs:12.5,b:1,dy:32,c:P.good,a:e,wide:1})}
   }
   const full={cam:[.38,.5],bounds:[[-3.8,0,-2.8],[3.8,2.3,2.9]]};
-  S3.stage({id:'stg-pr',list:'sx-pr',fig:'Fig. 4 · Llama 3.1 8B pruned two ways, to scale',cam:full.cam,bounds:full.bounds,aspect:.66,dur:1600,hold:4800,draw,
+  S3.stage({id:'stg-pr',list:'sx-pr',fig:'Llama 3.1 8B pruned two ways, to scale',cam:full.cam,bounds:full.bounds,aspect:.66,dur:1600,hold:4800,draw,
     margin:w=>w<520?[16,10,34,10]:[22,30,40,30],
     view:k=>k<=1?{cam:[.45,.42],bounds:[[-4.2,0,-2.8],[-1.2,2.2,2.9]]}:full});
 })();
