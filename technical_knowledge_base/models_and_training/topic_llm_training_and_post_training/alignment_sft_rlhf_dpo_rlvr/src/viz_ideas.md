@@ -45,3 +45,23 @@ Rejected: the same prompt through each stage's checkpoint (the parent's Axis 1 o
 
 ## 10 November 2026 (split layout, renderer v2)
 Built as 3D stages: batching (padding, packing, leak, per-token weight), reward model from one ranking, PPO against GRPO, one pair through eight losses, the verifier group. Kept 2D: hero, loss-mask chips, agreement bars, online/offline evidence, recipes, push-against-margin curves, tree. Rejected: a 3D hero (text per stage would be lost), the loss mask in 3D (Post-training data owns that drawing), 3D bar charts of published percentages.
+
+## 2026-12-17: rebuilt as lesson 10 (robin world)
+
+The course's running world replaces the old guest toys on the Reading tab. Figures, each from `src/out/` through `make_data.py` (window.PTD) and drawn with the world's `world_draw.js` or the page's own SVG:
+
+| Figure | Section | What it shows | Status |
+|---|---|---|---|
+| pt-f0, two sample cards | opening | one request, robin-sft's two answers, chosen and rejected (pair picked by a stated rule) | built |
+| pt-f1, words-used grid + repeats pair | 1 | the 12,680 pairs by words used by each side; what the check can and cannot separate | built |
+| pt-f2, reward-model scores and best of 4 | 2 | four answers scored; random, RM and perfect pick | built |
+| pt-f3, run curve and bars | 3 | training and held-out ranking accuracy; all three and win rate | built |
+| pt-f4, beta sweep | 4 | all three and KL against beta, log axes | built |
+| pt-f5, displacement curves | 5 | held-out chosen and rejected log-ratios, one and four passes | built |
+| pt-f6, four losses | 6 | all three and KL for IPO, DPO, no reference, SimPO | built |
+| lfx, push against margin | 6 | kept from the old page (guest toy numbers from the DPO paper page) | kept |
+| pt-f7, online rounds | 7 | fresh pairs round by round; offline against online | built |
+| pt-pipe | summary | the course pipeline with preference tuning lit | built |
+
+Retired: the five 3D stages (batching and packing went to lesson 8; the reward-model, PPO/GRPO and verifier stages to RL lesson 8 and lesson 11; the eight-loss pair stage is now a table in Advanced A3, `src/pair_toy.py`).
+Not built, for a later pass: a live widget that recomputes one pair's DPO loss as the reader drags beta (lesson 0 already walks one pair by hand); a token-level view of where robin-dpo's probability moved (needs per-token log-probs saved by `dpo_runs.py`).
