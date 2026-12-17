@@ -62,3 +62,8 @@ DeepSeek MLA explainer (before/after with counters, RD.anim controller from the 
 | Every existing animation (best-of-n riddle, buggy test, CoT monitor) | stepper | Reading | now start on step 0 and never play by themselves; mode switches reset without playing |
 
 Judgement on the RL half of the curves: kept. The figure-read beta_RL scaled by 0.88 and the estimated alpha_RL make its numbers by construction, so the figure says so in place and the stats say "by construction"; the qualitative finding it pictures (RL peaks at several times BoN's KL, KL is not a common currency) holds under either beta source (Figure 3c as plotted: 3M RL peak at KL 7.4 against BoN 4.2), so the half earns its place as a shape, not as numbers.
+
+## Lesson 12 rebuild (2026-12-16)
+- Reading figures are 2D and drawn from this lesson's data: opening bars (score and uses), three answers scored by the check, a five-step stepper of the unbraked run (each panel added when its step's text reaches it), before/after answer cards, the over-optimisation curve on a square-root KL axis (as Gao et al.), an alarm grid (standard errors from robin-dpo at every save), and one proxy-against-intent plane reused for sections 5, 6 and the summary so the fixes are compared in one picture.
+- The three 3D stages were dropped: none carried information in depth (2026-11-19 rule). The riddle became a 2D two-line chart beside its step list.
+- Ideas not built: an interactive β slider over the plane (only four β values were run, so it would interpolate); a live "read the answers" sampler (answers are shown by a stated rule instead).
