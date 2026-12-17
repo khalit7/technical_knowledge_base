@@ -66,6 +66,6 @@
   // the findings are static text in 20_read_e.html; these are the values check_data.py compares it with
   window.PT_TOYF={acc:A1,text:T,m_answer:AN};
   grid();
-  RD.onRender(plot);
+  (window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER["t-adv"]=window.TAB_RENDER["t-adv"]||[]).push(plot);
   addEventListener('resize',()=>{if($('ty-plot').offsetParent)plot()});
 })();

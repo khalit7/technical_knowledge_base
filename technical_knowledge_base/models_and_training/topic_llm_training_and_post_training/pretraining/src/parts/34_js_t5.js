@@ -1,4 +1,4 @@
-// ---- Reading, Objective: T5's objective ablations as one picture (families against variants) ----
+// ---- Advanced A1: T5's objective ablations as one picture (families against variants) ----
 (function(){
   const el=document.getElementById('t5-bars');if(!el)return;
   const G=[

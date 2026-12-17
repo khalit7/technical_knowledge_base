@@ -1,4 +1,4 @@
-// ---- Reading, Objective: one sentence through five objectives (step animation, mode toggle; each objective's four steps are explained by its own step list, sx-ob-<mode>) ----
+// ---- Advanced A1: one sentence through five objectives (step animation, mode toggle; each objective's four steps are explained by its own step list, sx-ob-<mode>) ----
 (function(){
   const $=id=>document.getElementById(id);
   if(!$('ob-card'))return;

@@ -1,5 +1,25 @@
 # Pretraining: visualisation ideas
 
+## Lesson 7 rebuild (2026-12-16 course)
+Lesson question: **what does a full pretraining run add around lesson 1's step, and how do you tell whether the base model it makes is any good?** One visual per core idea, chosen by what the concept is:
+
+| Core idea | Visual | Kind | Data |
+|---|---|---|---|
+| Opening | Figure 0: two robins, near-equal held-out loss, very different Words-task scores | static before/after bars | `runs/anneal_robin.json` (decay and both branches) |
+| Quality filtering | Figure 1a FineWeb funnel; 1b robin-base's quality scores as percentiles | static bars | FineWeb paper; `runs/quality.json` |
+| Deduplication | Figure 2: copies histogram and loss read twice / once / never | static bars | `runs/data_stats.json`, `runs/memorize.json` |
+| Data mixture | Figure 3: GPT-3 / OLMo 2 / SmolLM3 stepper (kept from the old page, idea 1 below) | step animation per run | papers |
+| Annealing | Figure 4a learning rate of trunk and branches; 4b the 2x2 of branches; 4c OLMo 2 Table 11 with a predict (idea 2 below) | static line, static grid, bars with a question | `runs/anneal_robin.json`; OLMo 2 Table 11 |
+| Long-context extension | Figure 5a loss by position at 512 for five wrens; 5b copy test | static line, static bars | `runs/longctx.json` |
+| Base-model evaluation | Figure 6: held-out loss and story-ending accuracy (summed and per token) along the trunk | static lines | `runs/anneal_robin.json` trunk evals |
+| Contamination | Figure 7: held-out loss split by copy, story-ending split, planted branch | static bars | `runs/memorize.json`, `runs/cloze_split.json`, `runs/contam_probe.json`, `runs/anneal_robin.json` |
+| Summary | the course pipeline with pretraining highlighted | world figure | `world_draw.js` |
+
+Nothing animates except the kept recipe stepper: every other figure shows a comparison, not a change over time. Rejected: a 3D view of anything (no depth carries information here); an animated dedup (MinHash banding) figure, owned by the deduplication page.
+Moved to Advanced with the old page's text: the five-objective stepper and T5 bars (A1), the toy anneal widget (A2). Dropped with their sections: the two 3D stages (loss surface and per-character loss) and the scaling sliders (lesson 4 owns scaling and its figures); the SmolLM3 hero (its numbers are in A4).
+
+## Before the lesson 7 rebuild
+
 Page question (one sentence): **what does pretraining optimise, and which decisions (objective, size against tokens, data stages, run hygiene) decide how much model a fixed budget buys?**
 
 ## What already exists, so it is not rebuilt here
