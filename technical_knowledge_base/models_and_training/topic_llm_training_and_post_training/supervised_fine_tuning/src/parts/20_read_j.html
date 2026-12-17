@@ -1,0 +1,48 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="sf-sum">
+<h2>Summary for later</h2>
+<div class="sum">
+<p><b>You can now</b> set up an SFT run from a base model: lay out examples in a chat template with special tokens, mask the loss to the answer (and say what grading the prompt does), choose and check the data (distinct, correct demonstrations; synthetic data filtered by a check), pick the learning rate by the job on held-out requests, batch examples with padding or packing that keeps the masks, average the loss over tokens, choose the number of epochs against forgetting and overfitting, reduce forgetting with replay, run a round of rejection-sampling fine-tuning, and say when SFT is enough.</p>
+<p><b>The idea in one sentence.</b> SFT runs pretraining's loop on demonstrations written in the chat template, grading only the answer, which teaches a base model where an answer starts and stops and how it follows the request, in a few seconds on robin, at the price of drifting from the pretraining distribution; on robin it stopped well short of the demonstrations' own level (why is not measured here; lessons 10 and 11 test one reading).</p>
+<p class="slogan">Show it the answers you want, and grade only the answer.</p>
+<div class="fm">
+<div class="eq">SFT loss: <i>L</i><sub>SFT</sub>(θ) = − (1 / Σ<sub><i>t</i></sub> <i>m</i><sub><i>t</i></sub>) Σ<sub><i>t</i></sub> <i>m</i><sub><i>t</i></sub> ln <i>p</i><sub>θ</sub>(<i>x</i><sub><i>t</i>+1</sub> | <i>x</i><sub>1</sub> … <i>x</i><sub><i>t</i></sub>), &nbsp; <i>m</i><sub><i>t</i></sub> = 1 on the answer, 0 on the prompt and padding</div></div>
+<div class="tw"><table class="dl-t">
+<tr><th>Setting</th><th>On robin (all three, plain-story loss)</th><th>At scale</th></tr>
+<tr><td>Template</td><td><code>&lt;|user|&gt;</code> request <code>&lt;|assistant|&gt;</code> answer <code>&lt;|end|&gt;</code>; P(<code>&lt;|end|&gt;</code>) at a story's end 2.3 × 10<sup>−8</sup> to 0.81; served with plain-text markers 0.268 (own template 0.356 in that run; 0.361 in the evaluation, the same seeds batched differently)</td><td>Tulu 3: 51.6 to 53.0 across training templates</td></tr>
+<tr><td>Loss mask</td><td>answer only 0.325, every token 0.295 (three seeds each)</td><td>Llama 3, Tulu 3: answer only; TRL's conversational default grades every token</td></tr>
+<tr><td>Data</td><td>300 distinct 0.120, 13,259 0.361; half wrong 0.030</td><td>InstructGPT about 13k; LIMA 1,000; Tulu 3 939,344</td></tr>
+<tr><td>Learning rate</td><td>3 × 10<sup>−5</sup> 0.168; 3 × 10<sup>−4</sup> 0.361 (1.718); 10<sup>−3</sup> 0.374 (2.012)</td><td>Tulu 3 8B 5 × 10<sup>−6</sup>; Llama 3 10<sup>−5</sup></td></tr>
+<tr><td>Epochs</td><td>1: 0.239 (1.616); 2: 0.361 (1.718); 16: 0.401 (4.517)</td><td>Tulu 3 2; InstructGPT 16 for its SFT models, 2 for the one that went on to RL; LIMA 15</td></tr>
+<tr><td>Replay</td><td>8 plain windows per batch: 0.294 (1.396)</td><td>InstructGPT: 10% pretraining data</td></tr>
+<tr><td>RFT</td><td>one round: 0.486; human-data controls 0.346 and 0.359</td><td>Llama 3: 10 to 30 samples a prompt, six rounds</td></tr>
+</table></div>
+<p><b>This lesson's 7 core ideas</b></p>
+<ol class="dl-core"><li><b>Supervised fine-tuning (SFT)</b>: next-token training from a pretrained model on demonstrations, graded on the answer; the same model, loss and optimiser as pretraining, new text.</li><li><b>The chat template</b>: the fixed layout of request, answer and end as one sequence, marked by special tokens; it becomes part of the model, so serve with the template it was trained on.</li><li><b>Loss masking</b>: a 1 or 0 per position saying whether its loss counts; the whole sequence is read, only the answer graded (target −100 elsewhere).</li><li><b>SFT data</b>: demonstrations written by people, selected, or written by models; distinct and correct beat many, repeated or wrong.</li><li><b>The SFT recipe</b>: a peak rate below pretraining's chosen by the job on held-out requests, few epochs, padding or packing that keeps each example's mask, the loss averaged over graded tokens.</li><li><b>Catastrophic forgetting</b>: the loss of what was learned from data no longer seen, measured here as the story-words loss (the raw plain-story loss is mostly format); it grows with the rate and the epochs, and replaying old data pays it back.</li><li><b>Rejection-sampling fine-tuning (RFT)</b>: sample the model, keep the answers that pass a check, fine-tune on them.</li></ol>
+<p><b>New terms</b></p>
+<dl class="terms">
+<dt>Demonstration</dt><dd>a prompt with the answer the model should give.</dd>
+<dt>Chat template, special token</dt><dd>the layout of a conversation as one sequence; a token reserved for a marker, never produced from ordinary text.</dd>
+<dt><code>&lt;|user|&gt;</code>, <code>&lt;|assistant|&gt;</code>, <code>&lt;|end|&gt;</code></dt><dd>robin's three chat tokens, ids 4,096 to 4,098: request, answer, end of answer.</dd>
+<dt>Prompt</dt><dd>what the model is given before it writes, here up to and including <code>&lt;|assistant|&gt;</code>.</dd>
+<dt>Embedding row, tied embeddings</dt><dd>a token's row of numbers in the token table; one table used both to read a token and to score it as the next.</dd>
+<dt>Loss mask, <i>m</i><sub><i>t</i></sub>, −100</dt><dd>which positions are graded; the mask at position <i>t</i>; the target value PyTorch's cross-entropy ignores.</dd>
+<dt>Instruction modelling</dt><dd>grading the instruction's tokens as well as the answer's.</dd>
+<dt>Synthetic data</dt><dd>training data written by a model.</dd>
+<dt>Epoch</dt><dd>one full pass over the demonstrations.</dd>
+<dt>Padding, packing</dt><dd>filling each row of a batch out to its longest example; putting several examples end to end in a row, each with its mask and a document mask.</dd>
+<dt>Per-token and per-example averaging</dt><dd>every graded token weighs the same; every example weighs the same.</dd>
+<dt>Catastrophic forgetting, alignment tax, replay</dt><dd>losing old abilities to new training; the name for that cost after post-training; mixing old data back in.</dd>
+<dt>Superficial alignment hypothesis</dt><dd>knowledge comes from pretraining; fine-tuning selects the format.</dd>
+<dt>Rejection sampling, RFT</dt><dd>keeping only sampled answers that pass a check; fine-tuning on them.</dd>
+</dl>
+</div>
+<p><b>Where this lesson sits.</b> SFT is the first stage after pretraining in the pipeline on the right, and robin-sft is the checkpoint every later stage of the course starts from: LoRA trains the same SFT run cheaply (lesson 9), preference tuning starts from robin-sft (lesson 10), and RL follows (lesson 11).</p>
+<p><b>Still broken:</b> robin-sft updated and stored all 27 million weights to learn a small change (they moved by 8.6% of their size). On a model of billions of weights, a full SFT run needs memory for every weight's gradient and optimiser state (lesson 3), and every fine-tuned version is a full copy. How do you fine-tune when you cannot afford to update or store every weight? Lesson 9, Fine-tuning cheaply: LoRA, QLoRA and model merging, answers it. And SFT only imitates: lesson 10 then teaches robin from comparisons of its own answers.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">Supervised fine-tuning, the first stage after pretraining</div>
+<div id="sf-pipe"></div>
+<p class="an-cap">The course's pipeline (lesson 0): pretraining, SFT, preference tuning and RL in order on the same weights, then three ways to make the result cheaper. Lit: SFT, this lesson, which turns robin-base into robin-sft.</p>
+</div></div></div></div>
