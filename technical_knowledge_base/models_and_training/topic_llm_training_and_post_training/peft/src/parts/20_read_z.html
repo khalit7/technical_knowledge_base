@@ -1,0 +1,40 @@
+<section id="lo-sum">
+<h2>Summary for later</h2>
+<div class="sum">
+<p><b>You can now</b> say what a frozen weight still costs in training (2 bytes instead of 16) and what freezing does not save (activations); write LoRA's forward pass, its trainable count r(d<sub>in</sub> + d<sub>out</sub>) and why <i>B</i> starts at zero; test the low-rank hypothesis by training at a few ranks rather than by the shape of a full fine-tune's change; set a LoRA run's rank, learning rate (about ten times full fine-tuning's), targets and new-token rows; place a fine-tune on the learn–forget plane; say what QLoRA stores in 4 bits and what it costs in time; merge an adapter and say why the merged model samples differently in bf16; and scale, average or TIES-merge fine-tunes of one base.</p>
+<p><b>The lesson in one sentence.</b> Freezing the base and training a low-rank change beside each weight matrix (LoRA) cuts a frozen weight's training state from 16 bytes to 2, or about half a byte with a 4-bit base (QLoRA), and on robin it learned much of the job (rank 64: [[r64_share]] of full fine-tuning's score, rank 1: [[r1_share]]) while forgetting less, about as a gentler full fine-tune would (so the low-rank hypothesis held only in part); the change merges back into the weights for free inference, and whole fine-tunes of one base can be scaled, averaged and merged the same way.</p>
+<p class="slogan">Learn a small change, not a new model.</p>
+<div class="fm">
+<div class="eq">LoRA: h = W x + (α/r) · B A x; &nbsp; trainable numbers per matrix r(d<sub>in</sub> + d<sub>out</sub>); &nbsp; B = 0 at the start</div>
+<div class="eq">Model states before activations: full 16N; &nbsp; LoRA 2N + 16P; &nbsp; QLoRA about 0.52 × (matrix weights) + 2 × (the rest) + 16P &nbsp; (N model, P adapter)</div>
+<div class="eq">Merge: W′ = W + (α/r) B A; &nbsp; task vector τ = fine-tuned − base, model = base + λτ</div></div>
+<div class="tw"><table class="dl-t">
+<tr><th>Run on robin (2 epochs)</th><th>Trained numbers (LoRA: adapter + 1,536 chat-token numbers)</th><th>All three</th><th>Story-words loss (forgetting)</th></tr>
+<tr><td>robin-base (no fine-tuning)</td><td>0</td><td>[[base_a3]]</td><td>[[base_pn]]</td></tr>
+<tr><td>Full fine-tuning, robin-sft (3 seeds: mean all three [[fs_mean]])</td><td>27,435,520</td><td>[[sft_a3]]</td><td>[[sft_pn]]</td></tr>
+<tr><td>Full fine-tuning at a third of the learning rate</td><td>27,435,520</td><td>[[fl_1em4]]</td><td>[[fl_1em4_pn]]</td></tr>
+<tr><td>LoRA rank 1</td><td>[[r1_tr]]</td><td>[[r1_a3]]</td><td>[[r1_pn]]</td></tr>
+<tr><td>LoRA rank 16</td><td>[[r16_tr]]</td><td>[[r16_a3]]</td><td>[[r16_pn]]</td></tr>
+<tr><td>LoRA rank 64</td><td>[[r64_tr]]</td><td>[[r64_a3]]</td><td>[[r64_pn]]</td></tr>
+<tr><td>robin-base + 1.25 × task vector (no training; level with robin-sft within noise)</td><td>0</td><td>[[tv125]]</td><td>[[tv125_pn]]</td></tr>
+</table></div>
+<p><b>This lesson's 8 core ideas:</b></p>
+<ol class="dl-core">
+<li><b>Parameter-efficient fine-tuning (PEFT)</b>: freeze the base and train a small adapter. A frozen weight needs 2 bytes instead of 16 of training state and no copy per task; activations stay (robin: [[full_between_gb]] to [[lora_between_gb]] GB between steps, peak [[full_peak_gb]] to [[lora_peak_gb]] GB).</li>
+<li><b>LoRA</b>: <i>h</i> = <i>W</i><i>x</i> + (α/<i>r</i>)<i>B</i><i>A</i><i>x</i>, <i>A</i> random, <i>B</i> zero, so training starts at the base; <i>r</i>(<i>d</i><sub>in</sub> + <i>d</i><sub>out</sub>) numbers per matrix ([[r16_trainable]] on robin at rank 16).</li>
+<li><b>The low-rank hypothesis</b>: much of the change a job needs fits in a few directions; on robin it held in part (rank 1 reached [[r1_share]] of full fine-tuning's score, rank 64 [[r64_share]], none reached it), and full fine-tuning's own change is spread out; measure it by training at a few ranks.</li>
+<li><b>The LoRA recipe</b>: a learning rate about ten times full fine-tuning's (robin: 3 × 10<sup>−3</sup> against 3 × 10<sup>−4</sup>), the same across ranks thanks to α/<i>r</i>; a rank raised until the job stops improving; adapters on the MLP at least, all matrices by default; and every new token's embedding rows trained, or the model never learns to stop ([[nr_ended_pct]]% of stories ended without them).</li>
+<li><b>LoRA against full fine-tuning</b>: it learns less and forgets less (robin: the story-words loss rose [[r16_pnr]] at rank 16 against robin-sft's [[sft_pnr]]); gentler full fine-tunes forgot as little or less at the same score, and lesson 8's replay was the better cure for forgetting. At scale: set up right (every layer, about ten times the learning rate, modest batches, since large ones hurt LoRA more), LoRA matches full fine-tuning on post-training-sized data and falls behind on pretraining-sized data (Biderman et al. 2024; Thinking Machines 2025).</li>
+<li><b>QLoRA</b>: the frozen base in NF4 (4-bit, with double quantization of its scales), the adapter in 16 or 32 bits, paged optimisers; smaller and slower (guest model: [[g_lora_between]] to [[g_qlora_between]] GB between steps; [[g_qlora_slow1]]% slower per step at batch 1).</li>
+<li><b>Merging and serving adapters</b>: merge <i>W</i> + (α/<i>r</i>)<i>B</i><i>A</i> for free inference (exact in fp32; in bf16 the same job scores, different samples: [[mc_ident]] of 800 stories identical), or keep adapters separate so one base serves many (S-LoRA: 2,000 adapters on one GPU).</li>
+<li><b>Model merging</b>: fine-tunes of one base combined by weight arithmetic: averaging, task vectors scaled by λ, TIES; no training, no guarantee, so every merge is evaluated (robin: λ = 1.25 matched robin-sft within noise, with more forgetting; the average of three seeds scored about their mean).</li>
+</ol>
+<p><b>Interview check</b> (each answered above): Why does LoRA start with <i>B</i> = 0? (Section 2.) Rank 8 or rank 64, and how do you decide? (Sections 3 and 4.) Why does LoRA want a larger learning rate than full fine-tuning? (Section 4.) Why does a LoRA model sometimes never stop generating, and what fixes it? (Section 4.) When does LoRA fall short of full fine-tuning? (Section 5, Advanced A6.) What does QLoRA keep in 4 bits, and what not? (Section 6.) Is the merged model the same as base plus adapter? (Section 7.)</p>
+</div>
+<div class="s3sp"><div class="s3L">
+<p><b>Where this lesson sits.</b> The pipeline on the right: pretraining, SFT, preference, RL, then the ways to make a model cheaper. LoRA is drawn among the cheaper ways, and it is used inside the stages too: this lesson ran SFT through it, and it is common for RL (Advanced, A6).</p>
+<p><b>Next, lesson 10: Preference tuning, reward models and the DPO family.</b> SFT, full or LoRA, copies example answers. When there is no single right answer, lesson 10 teaches robin from comparisons instead: "this one is better".</p>
+</div><div class="s3R"><div class="s3side"><div class="card"><div class="rd-ph">Where this lesson sits: the SFT stage, made cheaper</div><div id="lo-pipe"></div>
+<p class="small mute">The course's pipeline of lesson 0, with SFT and LoRA lit.</p></div></div></div></div>
+</section>
+</div>

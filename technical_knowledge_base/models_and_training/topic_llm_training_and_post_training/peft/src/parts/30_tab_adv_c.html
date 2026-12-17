@@ -1,0 +1,62 @@
+<div class="s3sp"><div class="s3R"><div class="s3side">
+<div class="card" id="dr">
+<h4>The same 60° turn: LoRA's length dips and recovers on the way; DoRA turns at constant length, with the length as its own number</h4>
+<div class="plotbox" id="drP"></div>
+<div class="stats" id="drN"></div>
+<div class="an-ctl" id="drCtl"></div>
+<p class="small mute"><i class="nl i">illustrative</i> one 2-D column moved toward a target turned 60° at the same length, along the straight path each parametrisation takes in its own parameters; not a trained model. Both reach the target: it shows how each moves, not which is more accurate.</p>
+</div>
+</div></div><div class="s3L">
+<section id="ad-dora">
+<h2><span class="num">A7</span>DoRA: magnitude and direction</h2>
+<p class="ext">A LoRA variant (section 2), in a 2-D picture.</p>
+<p>{{DoRA|https://arxiv.org/abs/2402.09353}} (Liu et al., ICML 2024) starts from a measurement: across training checkpoints, full fine-tuning's changes in each weight column's length and in its direction were negatively correlated (a large turn with a small stretch, or the reverse), while LoRA's were positively correlated, because one low-rank update moves both together. DoRA separates them: it trains each column's length directly and its direction with LoRA. The figure's steps:</p>
+<ol class="sx" id="sx-dr">
+<li><b>The start.</b> One column of <i>W</i><sub>0</sub>, length 1, and the target: the same column turned 60° at the same length (on the dotted circle).</li>
+<li><b>LoRA's path.</b> Training adds the update's column (<i>BA</i>) to the original, so the tip moves along the straight chord. The length is not a separate number: turning drags it down, <span data-dr="dip">13%</span> shorter halfway, then back up.</li>
+<li><b>DoRA's path.</b> The column is split into a length <i>m</i> (the bar) and a unit direction. LoRA updates only the direction, which turns along the arc; <i>m</i> is its own trainable number and need not move at all.</li>
+<li><b>Both reach the target.</b> In LoRA a change of length and a change of angle come from the same few numbers, so they move together: the positive correlation the paper measured in LoRA. DoRA decouples them, so one can change a lot while the other barely moves, the pattern it measured in full fine-tuning.</li>
+</ol>
+<div class="fm"><div class="eq">W′ = m · (W<sub>0</sub> + BA) / ‖W<sub>0</sub> + BA‖<sub>c</sub></div>
+<dl><dt>m</dt><dd>a trainable magnitude vector, one number per column (per output unit in PyTorch's layout), initialised to ‖W<sub>0</sub>‖<sub>c</sub></dd>
+<dt>‖·‖<sub>c</sub></dt><dd>"the vector-wise norm of a matrix across each column vector"</dd></dl></div>
+<p>The results ({{Table 1|https://arxiv.org/html/2402.09353v6}}): on eight commonsense-reasoning tasks, LLaMA-7B averaged 74.7 with LoRA (0.83% of parameters trained), 78.4 with DoRA (0.84%) and 77.5 with DoRA at half the rank (0.43%); LLaMA3-8B 80.8 against 85.2. Two cautions: the LoRA numbers for LLaMA 7B and 13B are taken from an earlier paper (LLM-Adapters) rather than re-tuned, while DoRA kept LoRA's configuration "adjusting only the learning rate"; and the extra 0.01% is the magnitude vector (the {{Trainable parameters|#t-count}} tab's LLaMA-7B preset reproduces 0.83%, 0.84% and 0.43%). To save memory DoRA treats the norm as a constant in the backward pass, which cut training memory by about 24.4% on LLaMA with a 0.2-point difference in accuracy. Once trained, DoRA merges like LoRA, so serving is free; PEFT enables it with <code>use_dora=True</code>.</p>
+</section>
+</div></div>
+
+<section id="ad-serve">
+<h2><span class="num">A8</span>Serving many adapters: S-LoRA and the engines</h2>
+<p class="ext">Extends section 7 (merging and serving).</p>
+<p>{{S-LoRA|https://arxiv.org/abs/2311.03285}} (Sheng et al.) keeps one copy of the base and every adapter in host memory: one copy of <i>W</i><sub>0</sub> serves the whole batch in one batched matmul, <i>x</i> · <i>W</i><sub>0</sub>, and each request adds <i>x</i> · <i>A</i><sub><i>i</i></sub> · <i>B</i><sub><i>i</i></sub> beside the base, per request for whichever adapter it asked for. The adapters the running requests need are paged onto the GPU into one memory pool shared with the KV cache ("Unified Paging"), and its kernels batch requests for adapters of different ranks. The baseline that merges each adapter into its own copy (vLLM-packed) ran 2.04 requests per second with 5 adapters, ran out of memory at 100, and was 4 times slower even with five: <i class="nl d">derived</i> 8.05 / 2.04 = 3.9 times; S-LoRA was 7.99 / 0.25 = 32 times faster than the PEFT library, which swaps adapters between batches (Table 3, setting S1: Llama-7B, rank 8; requests per second on one A100 80GB).</p>
+<p>{{Punica|https://arxiv.org/abs/2310.18547}} introduced the batching kernel for many LoRA models against one copy of the base; {{vLLM|https://docs.vllm.ai/en/latest/features/lora.html}} (<code>--enable-lora</code>) and {{SGLang|https://docs.sglang.ai/advanced_features/lora.html}} ("techniques from S-LoRA and Punica") ship it; vLLM's limits (<code>max_loras</code>, <code>max_lora_rank</code>, <code>max_cpu_loras</code>), their defaults and what each costs are on {{vLLM: inside the default engine|n:3c65c17b0d0d8113b976d8bcaf2c0722}}, section 5; routing, adapter limits and engine settings in production on {{LLM serving in production|n:3f35c17b0d0d818aa406da1f7a784c62}}. The memory side of serving (KV cache, paging) is {{PagedAttention|n:3c65c17b0d0d81bf8b90ca93fee19f5f}}.</p>
+<details class="dp"><summary>LoRA in products <span class="mute">(optional)</span></summary><div class="b">
+<p>Apple's on-device foundation model swaps rank-16 adapters, "10s of megabytes" each, per feature ({{Apple, June 2024|https://machinelearning.apple.com/research/introducing-apple-foundation-models}}), and Thinking Machines' {{Tinker|https://thinkingmachines.ai/tinker/}} fine-tuning service is built on LoRA.</p>
+</div></details>
+</section>
+
+<section id="ad-choose">
+<h2><span class="num">A9</span>Choosing a method (2026)</h2>
+<p class="ext">A reference table for after the lesson.</p>
+<div class="tw"><table>
+<thead><tr><th>Situation</th><th>Choice</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td>Post-training on one node, model fits in bf16</td><td>LoRA on all linear layers, r = 16 to 64 (256 for large SFT sets), learning rate about 10 times full fine-tuning's, modest batches, any new tokens' embedding rows trained; FSDP2 if the base needs sharding</td><td>Matches full fine-tuning in the low-regret regime at a fraction of the memory (lesson 5, or {{Distributed Training|n:3c65c17b0d0d8103a916c4824abbd82e}}, for sharding)</td></tr>
+<tr><td>Short of GPU memory, large base</td><td>QLoRA (NF4 base, bf16 adapters)</td><td>65B on one 48 GB card; costs training time; evaluate after merging</td></tr>
+<tr><td>RL fine-tuning (GRPO and its family)</td><td>LoRA, low rank (1 to 32)</td><td>RL absorbs about a bit per episode ({{RL for LLMs|n:3c65c17b0d0d818c9bcff7177325fe56}}; lesson 11)</td></tr>
+<tr><td>Domain adaptation on billions of tokens</td><td>Full fine-tuning or continued pretraining ({{Data mixing|n:3c65c17b0d0d819ea5d6c59471e66875}}, section 6)</td><td>Exceeds LoRA's capacity; LoRA learns less there</td></tr>
+<tr><td>Many tenants or tasks on one deployment</td><td>One LoRA adapter per task, multi-LoRA serving</td><td>One base in memory; S-LoRA-style batching</td></tr>
+<tr><td>Thousands of adapters where storage dominates</td><td>VeRA or (IA)³</td><td>Ten to a hundred times fewer numbers than LoRA; check quality on your task</td></tr>
+<tr><td>Several fine-tunes of one base to combine</td><td>Weight averaging or task arithmetic, TIES when tasks conflict; evaluate every merge</td><td>Section 8: cheap, no training, but no guarantee</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="ad-runs">
+<h2><span class="num">A10</span>The runs behind the numbers on robin</h2>
+<p class="ext">Reproduction notes for every section.</p>
+<p><b>The training loop</b> is the world's <code>sft.py</code>, imported by <code>src/lora_runs.py</code>: 2 epochs of the 13,259 training-pool examples, batch 32 (828 steps), 50 warmup steps then cosine to 10% of the peak rate, AdamW (0.9, 0.95), gradient clipping at 1.0, the loss on the answer only, seed 0, bf16 autocast, one RTX 5090. Through the same script with every weight trained (<code>--full</code>), it reproduces robin-sft ([[repro_note]]). A LoRA run changes only: the targeted matrices frozen and stored in bf16 (the multiplications already ran in bf16); <i>A</i> Kaiming-uniform, <i>B</i> zeros, α = 16; AdamW without weight decay on the adapter (full SFT uses 0.1 on matrices); with the three chat-token rows of the embedding table trained unless the run says otherwise. Each LoRA run trained in about [[lora_wall]] s against [[full_wall]] s for full SFT (rough: shared machine).</p>
+<p><b>The evaluation</b> is the world's <code>evaluate.py</code> on the merged checkpoint: 200 held-out prompts × 4 samples at temperature 0.8, each answer with its own seed; held-out loss on all of TinyStories validation (the raw plain-story loss; this page's forgetting figure is the story-words loss, out/plain_norm.json). Lesson 8's full fine-tuning runs (its learning-rate and epoch sweeps and its seeds) use the same data, loop and evaluation, so their numbers are reused here as they are.</p>
+<p><b>Noise</b> (stated once in the Reading tab's opening). Lesson 8's three seeds of full SFT gave all three 0.361, 0.313 and 0.303 (spread about 0.06); this lesson's three seeds of LoRA at rank 16: [[seed_list]]. LoRA's three are close together, but three runs are a small sample, not a lower noise level: lesson 13's re-sampling of robin-sft's own weights ([[rs_list]], range [[rs_range]]) sets the floor, so one score is good to within about 0.04, and a gap between two runs counts only above about 0.06, the spread of lesson 8's training seeds (a gap between two separately scored models has a standard deviation of about 0.024); the raw plain-story loss is far steadier (full SFT's seeds: 1.718, 1.710, 1.712).</p>
+<div class="tw">[[runs_table]]</div>
+<p class="small mute">Sources: <code>src/lora_runs.py</code> (logs in <code>src/out/</code>), <code>src/guest_mem.py</code> (<code>out/guest_mem.json</code>), lesson 8's <code>out/</code>, the world's <code>runs/</code>; the table is written by <code>src/make_data.py</code>.</p>
+</section>
+</div>

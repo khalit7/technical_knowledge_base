@@ -61,3 +61,20 @@ A rule for "best possible" overlays: when a method cannot reproduce a real artif
 
 ## 2026-11-19 3D step polish
 - 2026-11-19, Fig. 8 (stg-serve, `28_js_sc_serve.js`): the stage was dense with flow dots on every path at every step and its objects were small in the card. The batch's flow through W0 now streams only at step 2 (fewer dots), the small products' flows only at step 3, the pool's paging flows only at step 4 (three dots each); the scene is narrower (requests and outputs closer in, the pool tighter) and the camera higher, with its own view per step (merged copies, the shared base, the small products in front, the whole card); the five adapter plates are larger and lettered A to E; the "x · Aᵢ · Bᵢ per request" label hides on phones (it ran across the scene); the pool label no longer sits on W0's; the throughputs sit in a band in front at step 5 instead of on the KV cache pages. All numbers stay.
+
+## 2026-12-16: lesson 9 (the from-zero course)
+
+The question changed to the course's: **how do you fine-tune when you cannot afford to update or store every weight?** Every Reading figure now shows robin or the guest model, from runs kept in `lora_runs.py` and `guest_mem.py`; all 2D (no figure needed depth).
+
+| Fig. | Figure | Kind | Why this kind |
+|---|---|---|---|
+| 1 | robin's memory, full fine-tuning against a frozen base with a rank-16 LoRA, between steps and at the peak | static bars | two measured quantities; the point is the gap and what does not shrink (activations) |
+| 2 | W, A and B of one robin query matrix to scale, rank chips 1 / 4 / 16 / 64 | static diagram with a selector | sizes are the idea; the chips show how thin rank r is |
+| 3 | top-r share of full fine-tuning's change (attention, MLP, evenly spread), and all three against LoRA rank | two line charts | the two tests of the low-rank hypothesis side by side |
+| 4 | all three against the peak learning rate, full (lesson 8) and LoRA ranks 1, 16, 64 | line chart, log x | the 10x shift is a horizontal offset |
+| 5 | the learn–forget plane: every full and LoRA run | labelled scatter | the claim is about two axes at once |
+| 6 | the guest's memory, full / LoRA / QLoRA, between steps and peaks at batch 1 and 4 | static bars | measured, three settings |
+| 7 | S-LoRA throughput (kept from the earlier page, `26_js_sl.js`) | bars with a setting selector | published table |
+| 8 | merges on the learn–forget plane: the task-vector path, seeds, average, TIES | labelled scatter with a path | the same plane as Fig. 5, so merges read against training |
+
+Retired: the five 3D stages of 2026-11-10 (LoRA on a real matrix, the singular values, which matrices, memory, serving); their knowledge lives in the Advanced tab (A3 heatmap, A4, A5, A8) and in figures 2, 3 and 7. The DoRA figure, the heatmap, the Biderman chart and the hero card moved to the Advanced tab unchanged.

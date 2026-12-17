@@ -1,0 +1,46 @@
+<div class="s3sp"><div class="s3L">
+<section id="lo-lora">
+<h2><span class="num">2</span>LoRA (low-rank adaptation): which small set of numbers can stand for a matrix's change?</h2>
+<p class="dl-def"><b>LoRA</b> (low-rank adaptation): keep a weight matrix <i>W</i> frozen and learn its change as the product of two thin matrices, scaled by a fixed number α over <i>r</i>: Δ<i>W</i> = (α/<i>r</i>)·<i>B</i><i>A</i>, where <i>A</i> has <i>r</i> rows and <i>B</i> has <i>r</i> columns, and <i>r</i>, the <b>rank</b>, is far smaller than the matrix's sides. <i>B</i> starts at zero, so training starts exactly at the pretrained model.</p>
+<p><b>One of robin's matrices.</b> Take the query matrix of robin's first attention layer, <i>W</i>: it turns each token's 512 numbers <i>x</i> into 512 numbers <i>h</i> = <i>W</i><i>x</i>, so it is 512 × 512 = 262,144 weights. Full fine-tuning changes all of them: <i>W</i> + Δ<i>W</i>, with Δ<i>W</i> another 262,144 numbers. LoRA writes the change as a product instead, with <i>r</i> = 16:</p>
+<ol class="chain">
+<li><i>A</i> is 16 × 512 (8,192 numbers): it reads the token's 512 numbers and squeezes them to 16, <i>A</i><i>x</i>.</li>
+<li><i>B</i> is 512 × 16 (8,192 numbers): it spreads those 16 numbers back to 512, <i>B</i>(<i>A</i><i>x</i>).</li>
+<li>The result is scaled by α/<i>r</i> and added to the frozen path: <i>h</i> = <i>W</i><i>x</i> + (α/<i>r</i>)·<i>B</i><i>A</i><i>x</i>. With α = 16 (fixed in this lesson) the scale is 16 at rank 1, 4 at rank 4, 1 at rank 16 and 0.25 at rank 64.</li>
+</ol>
+<p>That is 16,384 trained numbers instead of 262,144, 6.25% (the figure on the right draws the three matrices to scale). Every change Δ<i>W</i> = <i>B</i><i>A</i> made this way has <b>rank</b> at most 16: the rank of a matrix is the number of independent directions its outputs can point in, and every output of <i>B</i><i>A</i> is a mix of <i>B</i>'s 16 columns. So LoRA bets that the change fine-tuning needs points in few directions; section 3 tests that bet.</p>
+<p><b>Why <i>B</i> starts at zero.</b> With <i>B</i> = 0 the product <i>B</i><i>A</i> is 0, so before the first step the model is exactly robin-base, whatever <i>A</i> is; <i>A</i> starts random (the same random start as an ordinary <code>nn.Linear</code>). The gradient that reaches <i>A</i> passes through <i>B</i>, so the first step moves only <i>B</i>; after that both move.</p>
+<p><b>The scale α/<i>r</i>.</b> α is a fixed number (16 in this lesson), and dividing by <i>r</i> keeps the useful part of each step, what lowers the loss, the same at every rank, so one learning rate serves several ranks (section 4).</p>
+<div class="fm"><div class="eq">h = W x + (α / r) · B A x &nbsp;&nbsp;&nbsp; trainable numbers per matrix: r (d<sub>in</sub> + d<sub>out</sub>) instead of d<sub>in</sub> d<sub>out</sub></div></div>
+<p>Here <i>d</i><sub>in</sub> and <i>d</i><sub>out</sub> are the matrix's input and output sizes (512 and 512 for the query matrix; 512 and 2,048 for the first matrix of robin's MLP, the two-layer network in each block that follows attention). The same thing in code, from <code>src/lora_runs.py</code>:</p>
+<pre class="code">import math, torch, torch.nn as nn
+
+class LoRALinear(nn.Module):        # wraps one frozen nn.Linear
+    def __init__(self, base, r, alpha):
+        super().__init__()
+        self.base = base                # W: frozen, kept in bf16
+        self.base.weight.requires_grad_(False)
+        self.base.weight.data = self.base.weight.data.to(torch.bfloat16)
+        self.scale = alpha / r
+        self.A = nn.Parameter(torch.empty(r, base.in_features))   # r x d_in
+        self.B = nn.Parameter(torch.zeros(base.out_features, r))  # zeros
+        nn.init.kaiming_uniform_(self.A, a=math.sqrt(5))   # random
+    def forward(self, x):
+        return self.base(x) + (x @ self.A.t() @ self.B.t()) * self.scale
+
+layer = LoRALinear(nn.Linear(512, 512, bias=False), r=16, alpha=16)
+with torch.autocast("cpu", dtype=torch.bfloat16):   # as in training: matmuls in bf16
+    h = layer(torch.randn(4, 512))                     # ("cuda" on a GPU)
+print(h.shape)                                         # torch.Size([4, 512])</pre>
+<p><b>All of robin.</b> Wrap the six weight matrices of each of robin's 8 blocks (attention's query, key, value and output matrices, 512 × 512 each, and the MLP's two, 512 × 2,048 and 2,048 × 512): 48 matrices, [[per_rank]] new numbers per unit of rank, so [[r16_trainable]] at rank 16 ([[r16_trainable_pct]]% of robin; robin is small, so the share is large: on an 8-billion-weight model the same rank is about 0.5%). One more set is trained beside the adapters: the rows of the three chat tokens in robin's token table, 3 × 512 = 1,536 numbers (section 4 shows why they are needed), so a run trains 73,728 × <i>r</i> + 1,536 numbers: 75,264 at rank 1, 1,181,184 at rank 16. Everything else is lesson 8's run unchanged except the learning rate (section 4). Every score on this page is measured after adding the trained change into the weights once, <i>W</i> + (α/<i>r</i>)<i>B</i><i>A</i>; section 7 checks that this makes no difference beyond noise (rank 16: [[mc_a3_m]] this way, [[mc_a3_u]] with the adapter kept separate). The result: all three <b>[[r16_a3]]</b> against full fine-tuning's [[sft_a3]], and it forgets less of plain storytelling (section 5 measures how much). About two-thirds of the job score, and less drift from plain stories, from [[r16_trainable_pct]]% as many trained numbers.</p>
+<details class="dl-chk"><summary><b>Check</b> (optional): why not start both <i>A</i> and <i>B</i> at zero?</summary><div>Then neither could ever move. <i>B</i>'s gradient is built from <i>A</i><i>x</i>, which would be 0, and <i>A</i>'s gradient passes through <i>B</i>, which would be 0: both gradients are zero at every step. One of the two must start random; LoRA picks <i>A</i>, so the product still starts at 0.</div></details>
+<div class="at"><div class="t">AT SCALE</div><p>One query matrix of Llama 3 8B is 4,096 × 4,096 = 16,777,216 weights; a rank-16 LoRA on it trains 16 × (4,096 + 4,096) = 131,072 numbers, 0.78% of the matrix. Rank 8 to 64 is the usual range in post-training; the variants (DoRA, rsLoRA, LoRA+) each change one detail: Advanced, A2 and A7.</p></div>
+<p class="recap"><b>So far:</b> LoRA trains two thin matrices per weight matrix, a rank-<i>r</i> change that starts at zero; on robin at rank 16 it learned [[r16_a3_share]] of full fine-tuning's job score. <b>Next:</b> full fine-tuning's change was not limited to 16 directions. How many directions did it actually use, and how few does the job need?</p>
+<p class="srcs">Sources: LoRA, Hu et al. 2021 (the {{LoRA paper page|n:3c65c17b0d0d81018f15edd19fa5c28a}} animates it and has a LoRA you can train in the browser); the runs, <code>src/lora_runs.py</code> (rank 16, learning rate [[best_lr_txt]], α = 16; <code>out/</code>); full fine-tuning, the world's robin-sft (<code>runs/eval_robin-sft.json</code>).</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">One of robin's query matrices and its LoRA, to scale</div>
+<div class="seg" id="lo-f2r" role="group" aria-label="LoRA rank"><button data-r="1">rank 1</button><button data-r="4">rank 4</button><button data-r="16" class="on">rank 16</button><button data-r="64">rank 64</button></div>
+<div id="lo-f2"></div>
+<p class="small mute">Block 1's attention query matrix <i>W</i>, 512 × 512, frozen (grey); <i>A</i> (<i>r</i> × 512) and <i>B</i> (512 × <i>r</i>) drawn at their true sizes beside it; the token's 512 numbers <i>x</i> go through both paths and the results are added. Trained numbers at rank 1, 4, 16 and 64: 1,024, 4,096, 16,384 and 65,536 (0.39%, 1.6%, 6.25% and 25% of the matrix).</p>
+</div></div></div></div>

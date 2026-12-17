@@ -1,0 +1,107 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<style>
+#t-adv h2 .num{color:var(--mute);font-weight:500;margin-right:6px}
+#t-adv .ext{font-size:14px;color:var(--mute);margin:0 0 8px}
+#t-adv .fm{background:var(--soft);border-radius:10px;padding:8px 12px;margin:10px 0;overflow-x:auto}
+#t-adv .fm .eq{font-family:"Cambria Math","STIX Two Math",Cambria,Georgia,serif;font-size:16px;padding:3px 0}
+#t-adv .fm dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;font-size:14px;margin:6px 0 0}#t-adv .fm dd{margin:0}
+#t-adv table.dl-t{font-size:13.5px}#t-adv table.dl-t td,#t-adv table.dl-t th{padding:5px 8px}
+</style>
+<nav class="nav" aria-label="Advanced sections"><a href="#ad-fam">A1 The PEFT family</a><a href="#ad-lora">A2 LoRA's details</a><a href="#ad-smol">A3 A real update at 135M</a><a href="#ad-where">A4 Which matrices at 8B</a><a href="#ad-mem">A5 Memory at scale</a><a href="#ad-regret">A6 LoRA against full at scale</a><a href="#ad-dora">A7 DoRA</a><a href="#ad-serve">A8 Serving many adapters</a><a href="#ad-choose">A9 Choosing a method</a><a href="#ad-runs">A10 The runs on robin</a></nav>
+<p style="margin-top:14px">The Reading tab teaches the core on robin. This tab keeps what is true and useful but not on that path: the other ways to fine-tune a few numbers, the published evidence at scale, the memory arithmetic for real models, DoRA, serving and the run details. Each section names the lesson section it extends.</p>
+
+<div class="s3sp"><div class="s3L">
+<section id="ad-fam">
+<h2><span class="num">A1</span>The PEFT family, and what each method trains</h2>
+<p class="ext">Extends section 1 (parameter-efficient fine-tuning).</p>
+<p>Every method answers one question differently: <b>which numbers are trained, and where do they touch the frozen network?</b> The diagram places each on one decoder block of Llama 3 8B (8.03B parameters, 32 blocks, each with attention matrices W<sub>q</sub>, W<sub>k</sub>, W<sub>v</sub>, W<sub>o</sub> and a gated MLP W<sub>gate</sub>, W<sub>up</sub>, W<sub>down</sub>); the table below counts them.</p>
+<p><b>Why LoRA won.</b> Adapters sit in series, so every token runs extra sequential layers: the LoRA paper measured a forward pass of GPT-2 medium 20.7% to 30.3% slower at batch size 1 and 128 tokens, shrinking to 2.2% to 3.0% at batch 32 and 512 tokens ({{LoRA Table 1|n:3c65c17b0d0d81018f15edd19fa5c28a}}). Soft prompts spend context positions, train less stably and score lower: on LLaMA-7B commonsense reasoning, prefix tuning averaged 64.6 against LoRA's 74.7 ({{DoRA Table 1|https://arxiv.org/html/2402.09353v6}}, baselines from LLM-Adapters). LoRA sits in parallel and merges away, so it costs nothing at serving time; its descendants each change one thing (QLoRA the base's storage, DoRA magnitude against direction, LoRA-FA and VeRA what is trained, rsLoRA and LoRA+ the scale and learning rates).</p>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card" id="fam">
+<h4>Where each method touches one decoder block: in series (adds work per token), in parallel (merges away), or at the input</h4>
+<div class="fam-d">
+<div class="blk">Input tokens<small>embeddings</small></div><div class="tg"><span>prompt tuning: <i>n</i> virtual tokens prepended</span></div>
+<div class="arr">↓</div><div></div>
+<div class="blk">Attention<small>W<sub>q</sub> W<sub>k</sub> W<sub>v</sub> W<sub>o</sub></small></div><div class="tg"><span class="lo">LoRA, DoRA, VeRA, LoRA-FA: <i>BA</i> beside each matrix, in parallel</span><span>prefix tuning: <i>n</i> keys and values per layer</span><span>(IA)³: scales keys and values</span></div>
+<div class="arr">↓</div><div></div>
+<div class="blk ser">Adapter<small>bottleneck MLP, in series</small></div><div class="tg"><span>adapters (Houlsby): down to <i>m</i>, up to <i>d</i></span></div>
+<div class="arr">↓</div><div></div>
+<div class="blk">MLP<small>W<sub>gate</sub> W<sub>up</sub> W<sub>down</sub></small></div><div class="tg"><span class="lo">LoRA family: beside each matrix</span><span>(IA)³: scales the hidden units</span></div>
+<div class="arr">↓</div><div></div>
+<div class="blk ser">Adapter<small>in series</small></div><div class="tg"><span>adapters (Houlsby)</span></div>
+<div class="arr">↓ × 32 blocks</div><div></div>
+<div class="blk">Output head</div><div class="tg"><span>head-only tuning: a new head, backbone frozen</span></div>
+</div>
+<p class="small mute">Grey boxes are frozen; dashed boxes are new layers in the token's path. Methods in the highlight colour add nothing to the path once merged.</p>
+</div>
+</div></div></div>
+<section id="ad-fam2">
+<div class="tw"><table class="fam">
+<thead><tr><th>Method</th><th>What is trained</th><th class="num">Trainable on Llama 3 8B</th><th>Extra cost when serving</th></tr></thead>
+<tbody>
+<tr><td>Full fine-tuning</td><td>Every weight</td><td class="num">8.03B (100%)</td><td>None, but one full copy per task</td></tr>
+<tr><td>Head only</td><td>A new output layer</td><td class="num">task-sized</td><td>None</td></tr>
+<tr><td>Adapters (Houlsby 2019)</td><td>Two bottleneck MLPs per block</td><td class="num">33.8M at <i>m</i> = 64</td><td>Extra sequential layers on every token</td></tr>
+<tr><td>Prompt tuning</td><td><i>n</i> "virtual token" embeddings</td><td class="num">81,920 at <i>n</i> = 20</td><td><i>n</i> more tokens of context</td></tr>
+<tr><td>Prefix tuning, P-tuning v2</td><td><i>n</i> keys and values per layer</td><td class="num">1.31M at <i>n</i> = 20</td><td><i>n</i> more cached positions</td></tr>
+<tr><td>(IA)³</td><td>One scaling vector each for keys, values and the MLP hidden units</td><td class="num">0.52M</td><td>None once folded into the weights</td></tr>
+<tr><td><b>LoRA</b></td><td>Two thin matrices <i>B</i>, <i>A</i> per adapted matrix</td><td class="num">41.9M at <i>r</i> = 16, all 7 matrices</td><td>None once merged</td></tr>
+<tr><td>LoRA-FA</td><td>LoRA with <i>A</i> frozen at its random start; only <i>B</i> trains</td><td class="num">22.0M at <i>r</i> = 16, all</td><td>None once merged</td></tr>
+<tr><td>VeRA</td><td>Two scaling vectors per matrix; one random <i>B</i>, <i>A</i> pair shared by all layers and frozen</td><td class="num">1.61M at <i>r</i> = 1,024, all 7</td><td>None once merged</td></tr>
+<tr><td><b>QLoRA</b></td><td>LoRA, on a base stored in 4-bit NF4</td><td class="num">as LoRA</td><td>Merge needs care (A5)</td></tr>
+<tr><td><b>DoRA</b></td><td>LoRA for each weight's direction plus one magnitude per output unit</td><td class="num">43.3M at <i>r</i> = 16, all</td><td>None once merged</td></tr>
+</tbody></table></div>
+<p class="small mute">Counts from the {{config.json|https://huggingface.co/NousResearch/Meta-Llama-3-8B/blob/main/config.json}} by the page's formulas, identical to the counts the {{PEFT library|https://huggingface.co/docs/peft}} itself reports; the {{Trainable parameters|#t-count}} tab recomputes them for any model, rank and target set. (IA)³ scales keys, values and the input of the MLP's down projection, as PEFT does for Llama; VeRA's rank 1,024 on every linear layer is the VeRA paper's instruction-tuning setup ({{VeRA §4.3|https://arxiv.org/html/2310.11454v2}}). Adapter count from the LoRA paper's formula 2<i>L</i>(2<i>dm</i> + <i>m</i> + <i>d</i>) ({{LoRA §5.1|n:3c65c17b0d0d81018f15edd19fa5c28a}}), with <i>L</i> blocks, width <i>d</i> and bottleneck <i>m</i>.</p>
+<details class="dp"><summary>The families one by one, with their papers <span class="mute">(optional)</span></summary><div class="b">
+<ol>
+<li><b>Head-only tuning</b>: freeze the backbone, train a task head. The classic transfer-learning baseline; too weak to change how a generative model behaves, because nothing inside the network moves.</li>
+<li><b>Adapters</b> ({{Houlsby et al. 2019|https://arxiv.org/abs/1902.00751}}): small bottleneck MLPs inserted into each block. On GLUE they came within 0.4% of full fine-tuning while adding 3.6% parameters per task.</li>
+<li><b>Soft prompts</b>: learn embeddings instead of words. <b>Prompt tuning</b> ({{Lester et al. 2021|https://arxiv.org/abs/2104.08691}}) prepends them to the input only, and "closes the gap" with full tuning only as T5 models exceed billions of parameters. <b>Prefix tuning</b> ({{Li and Liang 2021|https://arxiv.org/abs/2101.00190}}) prepends keys and values at every layer, about 0.1% of the parameters; <b>P-tuning v2</b> ({{Liu et al. 2021|https://arxiv.org/abs/2110.07602}}) made deep prompts match fine-tuning on understanding tasks with 0.1% to 3% of the parameters. Niche today.</li>
+<li><b>(IA)³</b> ({{Liu et al. 2022|https://arxiv.org/abs/2205.05638}}): rescale activations with learned vectors; among the fewest parameters of any method here (fewer than LoRA by about 80 times on Llama 3 8B), built for few-shot fine-tuning of T0 (the T-Few recipe).</li>
+<li><b>LoRA</b> ({{Hu et al. 2021|n:3c65c17b0d0d81018f15edd19fa5c28a}}): learn the <i>change</i> to a frozen matrix as a product of two thin matrices.</li>
+<li><b>LoRA-FA</b> ({{Zhang et al.|https://arxiv.org/abs/2308.03303}}) freezes <i>A</i>, arguing the update collapses to a regression on <i>B</i>, which saves activation memory; <b>VeRA</b> ({{Kopiczko et al.|https://arxiv.org/abs/2310.11454}}) shares one frozen random pair across all layers and trains only scaling vectors, for storage-bound settings with many adapters.</li>
+</ol>
+</div></details>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="ad-lora">
+<h2><span class="num">A2</span>LoRA's details: initialisation, the scale, and one 8B matrix to scale</h2>
+<p class="ext">Extends sections 2 and 4 (LoRA, the recipe).</p>
+<p><b>Initialisation.</b> The LoRA paper starts <i>A</i> Gaussian and <i>B</i> at zero. Microsoft's own {{loralib|https://github.com/microsoft/LoRA/blob/main/loralib/layers.py}} initialises <i>A</i> Kaiming-uniform (the default of <code>nn.Linear</code>), "different than what is described in the paper but should not affect performance"; the PEFT library does the same (its <code>init_lora_weights=True</code>), and so does this lesson's <code>lora_runs.py</code>.</p>
+<p><b>The scale α/<i>r</i> and its conventions.</b> PEFT's default (version 0.22.0, checked December 2026) is α = 8 with <i>r</i> = 8, a scale of 1; LoRA Without Regret used α = 32; this lesson uses α = 16. Dividing by <i>r</i> keeps the optimal learning rate roughly independent of rank; Thinking Machines found the learning curves of different ranks "exactly the same at the beginning of training" ({{LoRA Without Regret|https://thinkingmachines.ai/blog/lora/}}). {{rsLoRA|https://arxiv.org/abs/2312.03732}} argues the right divisor is √<i>r</i>, because 1/<i>r</i> "results in slowed learning and stunted performance" at higher ranks; PEFT switches with <code>use_rslora=True</code>. Biderman et al. instead recommend α = 2<i>r</i> (a scale of 2 at every rank). Changing <i>r</i> under one convention while keeping α from a recipe written for the other changes the effective learning rate; know which one your library applies.</p>
+<p><b>LoRA+.</b> {{LoRA+ (Hayou et al. 2024)|https://arxiv.org/abs/2402.12354}} shows that one learning rate for <i>A</i> and <i>B</i> is suboptimal at large width and gives <i>B</i> a larger one: 1 to 2% better and up to about 2 times faster, at the same cost.</p>
+<p><b>A full copy against an adapter.</b> A full fine-tune of GPT-3 175B is a 350 GB checkpoint; its LoRA adapter (rank 4 on the query and value matrices) is about 35 MB ({{LoRA §4.2|n:3c65c17b0d0d81018f15edd19fa5c28a}}; <i class="nl d">derived</i> 18.9M numbers × 2 bytes = 37.7 MB, 36 MiB). Adapters swap in seconds. The figure on the right draws one query matrix of Llama 3 8B to scale: full fine-tuning trains all 16,777,216 numbers; LoRA at rank 16 trains 131,072 (0.78%) beside the frozen matrix.</p>
+<p>The LoRA paper's own animation of a token through LoRA against an adapter, its GPT-3 parameter calculator, and a LoRA you can train in the browser on a task whose true update is known are on the {{LoRA paper page|n:3c65c17b0d0d81018f15edd19fa5c28a}}.</p>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card" id="hero">
+<h4>One query matrix of Llama 3 8B, to scale: full fine-tuning trains all 16,777,216 numbers; LoRA at rank 16 trains 131,072 (0.78%) beside the frozen matrix</h4>
+<div class="seg" id="heroR" role="group" aria-label="LoRA rank"><button data-m="1">r = 1</button><button data-m="16" class="on">r = 16</button><button data-m="64">r = 64</button><button data-m="256">r = 256</button></div>
+<div class="hero-svg" id="heroS"></div>
+<div class="stats" id="heroN"></div>
+<p class="small mute">Shapes from the {{config|https://huggingface.co/NousResearch/Meta-Llama-3-8B/blob/main/config.json}} (q_proj is 4,096 × 4,096). <i class="nl d">derived</i> training state: 16 bytes per trained number (bf16 weight and gradient, fp32 master copy and two Adam moments, the {{ZeRO|n:3c65c17b0d0d81879a7ed90bca007699}} accounting) and 2 bytes per frozen one, so 268 MB against 35.7 MB for this matrix at rank 16. <i>B</i> and <i>A</i> are drawn at their true thickness, at least 1.5 px.</p>
+</div>
+</div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ad-smol">
+<h2><span class="num">A3</span>A real update on a 135M model: SmolLM2</h2>
+<p class="ext">Extends section 3 (the low-rank hypothesis), with a second model and a published fine-tune.</p>
+<p>The same measurement as section 3, on a model fine-tuned by its makers: {{SmolLM2-135M|https://huggingface.co/HuggingFaceTB/SmolLM2-135M}} against {{SmolLM2-135M-Instruct|https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct}}, which its model card says was made from the base by SFT and then DPO. Full fine-tuning produced that update; LoRA cannot, because it is limited to rank <i>r</i>, so what a rank-<i>r</i> matrix can do here is the <b>closest rank-<i>r</i> matrix to it</b> (its truncated SVD, the best any rank-<i>r</i> update can do in squared error).</p>
+<p><b>One matrix.</b> The query projection of layer 14, 576 × 576 = 331,776 numbers. The update's size is 8.3% of the weight's; its largest singular value is σ₁ = 1.42, against 16.6 for <i>W</i><sub>0</sub> itself. The best rank-1 update keeps 2.3% of the update's squared size, rank 4 7.8%, rank 16 23%, rank 64 57% (Rank 64 recovers 57%), and 90% needs 198 of 576 directions: the singular values fall off slowly, so most of the update is spread over hundreds of directions. At rank 16 LoRA's training state for this matrix is 958 KB (2 B per frozen number plus 16 B per trained one, 18,432 numbers trained), and it ships 37 KB per task; full fine-tuning holds 5.31 MB of training state for it (8 times the frozen 2 bytes) and ships the whole matrix per task, 664 KB here, 269 MB for the whole 135M model in bf16.</p>
+<p><b>Every matrix.</b> The heatmap shows all 210 and the table their medians over the 30 layers: about 200 of 576 directions for 90% of the attention query and output, about 350 for the MLP matrices. Some single matrices did change in few directions: layer 0's value projection moved by 33% of its size with 90% of that in 22 directions.</p>
+<div class="co key"><div class="t">What this does not show</div>That LoRA would be worse here. Full fine-tuning has no reason to keep its update low-rank, so much of it may be directions that do not matter for the task. LoRA finds a different solution, not a compressed copy of this one; the share held is an upper bound on how closely any rank-<i>r</i> update could <i>copy</i> this one, nothing more. Whether LoRA scores as well is measured by training both, as section 5 does on robin and A6 at scale.</div>
+<p class="small mute"><i class="nl m">measured</i> by <code>src/delta_probe.py</code> from the two published checkpoints (bf16; storing the fine-tuned weights in bf16 can account for well under 0.1% of the update's squared size). Bytes: 2 per bf16 number shipped; training state 16 bytes per trained number and 2 per frozen one.</p>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card" id="hm">
+<h4>All 210 matrices (30 layers × 7): the MLP updates are the most spread out; a rank-16 LoRA could hold a quarter to a third of an attention query or output update and about a sixth of an MLP one</h4>
+<div class="seg" id="hmM" role="group" aria-label="Measure"><button data-m="r90" class="on">Rank for 90% of the update</button><button data-m="rel">Update size ‖ΔW‖ / ‖W<sub>0</sub>‖</button><button data-m="e16">Share a rank-16 LoRA could hold</button></div>
+<div class="hmx" id="hmP"></div>
+<p class="small" id="hmD">Click or tap a cell.</p>
+<div class="tw"><table id="hmT"></table></div>
+<p class="small mute"><i class="nl m">measured</i> SmolLM2-135M to SmolLM2-135M-Instruct, every layer; medians over the 30 layers in the table. Rank shares are of min(<i>d</i><sub>in</sub>, <i>d</i><sub>out</sub>): 576 for q, o and the MLP, 192 for k and v (grouped-query attention: fewer key and value heads than query heads).</p>
+</div>
+</div></div></div>
