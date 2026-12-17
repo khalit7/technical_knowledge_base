@@ -28,8 +28,11 @@ const want = [
   'the step is ' + h.tscale.toFixed(3), 'all ' + h.tzero + ' weights round to zero', 'a step of ' + h.bscale.toFixed(4) + ', ' + h.bzero + ' zeros and ' + pct(h.berr, 1) + ' error',
   'falls from ' + r.plain.ratio.toFixed(1) + ' to ' + r.hadamard.ratio.toFixed(1), 'from ' + pct(r.plain.a4, 1) + ' to ' + pct(r.hadamard.a4, 1), pct(r.plain.w4a4, 1) + ' to ' + pct(r.hadamard.w4a4, 1),
 ];
-const wantT = ['the output error is ' + pct(g.outGPTQ, 1) + ' against ' + pct(g.outRTN, 1) + ', with a slightly higher weight error (' + pct(g.wGPTQ, 1) + ' against ' + pct(g.wRTN, 1) + ')',
-  'all 802,816 weights sets one step for every weight: 1.664 / 7 = ' + h.tscale.toFixed(3)];
+// lesson 13: the GPTQ example moved to Reading section 6's step list
+const wantT = ['(error ' + pct(g.wGPTQ, 1) + ' against ' + pct(g.wRTN, 1) + '), but the layer\'s output on the six inputs is much closer (error ' + pct(g.outGPTQ, 1) + ' against ' + pct(g.outRTN, 1) + ')',
+  'all 802,816 weights sets one step for every weight: 1.664 / 7 = ' + h.tscale.toFixed(3),
+  // round 1: the moves column 1's error makes, quoted in the step list and the Why-H aside
+  ...g.states[1].moved.slice(1).map(x => (x < 0 ? '−' : '+') + Math.abs(x).toFixed(3))];
 for (const w of wantT) if (!pageT.includes(w)) bad.push('prose missing: ' + w);
 for (const w of want) if (!page.includes(w)) bad.push('prose missing: ' + w);
 if (!page.includes((h.tscale / h.bamax).toFixed(1) + ' times this block')) bad.push('hero ratio missing: ' + (h.tscale / h.bamax).toFixed(2));

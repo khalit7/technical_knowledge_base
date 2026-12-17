@@ -19,5 +19,5 @@
     (iw<520?[-149,-75,0,64,128]:[-149,-126,-100,-75,-50,-24,0,16,64,128]).forEach(t=>{const xx=lw+(t-lo)/(hi-lo)*iw;s+='<line x1="'+xx+'" x2="'+xx+'" y1="4" y2="'+yb+'" stroke="var(--line)"/><text x="'+xx+'" y="'+(yb+12)+'" font-size="10" text-anchor="'+(t===128?'end':t===-149?'start':'middle')+'" fill="var(--mute)">2^'+t+'</text>'});
     $('rd-fr').innerHTML='<svg viewBox="0 0 '+W+' '+(yb+16)+'" width="'+W+'" height="'+(yb+16)+'" role="img" aria-label="Dynamic range of each format on a log2 axis">'+s+'</svg>';
   }
-  RD.onRender(draw);draw();addEventListener('resize',draw);
+  RD.onRenderAdv(draw);draw();addEventListener('resize',draw);
 })();

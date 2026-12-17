@@ -69,6 +69,6 @@
   }
   function all(){scatter();flip();table();w8();curves()}
   RD.seg($('rd-lyB'),m=>{band=m;scatter()});
-  document.querySelectorAll('#t-read details').forEach(d=>d.addEventListener('toggle',()=>{if(d.open)curves()}));
-  RD.onRender(all);RD.onResize(()=>{scatter();curves()});all();
+  document.querySelectorAll('#t-adv details').forEach(d=>d.addEventListener('toggle',()=>{if(d.open)curves()}));
+  RD.onRenderAdv(all);RD.onResizeAdv(()=>{scatter();curves()});all();
 })();

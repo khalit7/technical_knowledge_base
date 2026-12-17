@@ -1,4 +1,4 @@
-// ---- Scene (outliers, Fig. 6): 16 real tokens x 64 input channels entering Qwen2.5-0.5B layer 8 q_proj, then SmoothQuant and a Hadamard rotation (renderer v2) ----
+// ---- Scene (outliers, Fig. A-6): 16 real tokens x 64 input channels entering Qwen2.5-0.5B layer 8 q_proj, then SmoothQuant and a Hadamard rotation (renderer v2) ----
 // Data: QV.mig('w8' | 'sq', 0.75) and QV.rot() (the shipped slice: 16 evaluation tokens, the 8 channels with the largest calibration activations plus 56 at random,
 // 8 output rows; visuals_ref.py checks every number). X stands as a field of bars, height |x|, gold for the 8 outlier channels; behind it, each input channel's
 // largest |W| over the 8 rows, green. SmoothQuant divides each X channel by s and multiplies its weight column by s (purple dots carry s across);
@@ -45,7 +45,7 @@
     if(showC)lab([xc(C-1)+.15,.05,zt(T-1)],'orange: '+pct(k===4?SQ.coarse:P0.coarse,0)+' within 4 steps',{al:'left',dx:8,mono:true,fs:12,c:P.bad,grp:'r',a:t});
     if(k===4||k===5)lab([0,1.9,ZW],k===4?'output error, this slice: '+pct(P0.err)+' → '+pct(SQ.err):'largest over median channel peak: '+RT.plain.ratio.toFixed(1)+' → '+RT.hadamard.ratio.toFixed(1),{mono:true,fs:12.5,b:1,c:P.acc,a:t})}
   const full={cam:[.3,.72],bounds:[[-4.7,0,-2.0],[4.7,.85,2.3]]};
-  const st=S3.stage({id:'stg-out',list:'sx-out',fig:'Fig. 6 · 16 real tokens × 64 channels entering one layer',cam:full.cam,bounds:full.bounds,aspect:.46,dur:1600,hold:5200,draw,
+  const st=S3.stage({id:'stg-out',list:'sx-out',fig:'Fig. A-6 · 16 real tokens × 64 channels entering one layer',cam:full.cam,bounds:full.bounds,aspect:.46,dur:1600,hold:5200,draw,
     margin:w=>w<520?[14,10,12,10]:[16,205,8,10],
     view:k=>k===3?{cam:[.55,.45],bounds:[[-4.7,0,-2.0],[4.7,1.0,2.3]]}:full});
   (window.QSTG=window.QSTG||{})['stg-out']=st;texts();

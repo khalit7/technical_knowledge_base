@@ -1,0 +1,74 @@
+<section id="qz-sum">
+<h2>Summary for later</h2>
+<div class="sum">
+<p><b>You can now</b> quantize a weight to an int8 or int4 code with an absmax scale and dequantize it; say when a zero point pays; choose a granularity and count its bits per weight; judge a quantized model by held-out loss, KL, flips and a task score against its noise floor; say why weight-only quantization speeds up generation and when it does not; explain why activations are harder than weights and what SmoothQuant does; say what GPTQ and AWQ add over round-to-nearest; and say what QAT costs and buys.</p>
+<p><b>The lesson in one sentence.</b> How much a model loses in fewer bits depends less on the bit count than on how the scale is shared and what the outliers do: on robin-sft, int8 costs no measurable loss at any granularity (per tensor still moves the model five times as far by KL), int4 costs 0.02 nats with groups of 64 and is broken with one scale per matrix, activations cost more than weights, and calibration or training can win back part of what rounding loses.</p>
+<p class="slogan">Spend the bits where the errors hurt.</p>
+<div class="fm">
+<div class="eq">Symmetric: <i>s</i> = max |<i>w</i>| / (2<sup>(<i>b</i>−1)</sup> − 1)   (7 for int4, 127 for int8),   <i>q</i> = round(<i>w</i> / <i>s</i>),   <i>w</i>′ = <i>q</i> <i>s</i>   (int4: codes −7 to 7)</div>
+<div class="eq">Zero point: <i>s</i> = (max − min) / (2<sup><i>b</i></sup> − 1),   <i>z</i> = round(−min / <i>s</i>),   <i>w</i>′ = (<i>q</i> − <i>z</i>) <i>s</i></div>
+<div class="eq">Bits per weight: <i>b</i> + 16 / <i>g</i>   (a zero point: + 16 / <i>g</i> more)</div>
+<div class="eq">Decoding time ≈ bytes of weights / memory bandwidth   (memory-bound: small batches)</div>
+<div class="eq">SmoothQuant: <i>s<sub>j</sub></i> = (max |<i>X<sub>j</sub></i>|)<sup>α</sup> / (max |<i>W<sub>j</sub></i>|)<sup>1−α</sup>;   <i>X</i> / <i>s</i> and <i>W</i> <i>s</i> give the same product</div>
+<div class="eq">GPTQ: <i>H</i> = 2<i>X</i><sup>T</sup><i>X</i>; round a column, spread its error over the later columns with <i>H</i><sup>−1</sup></div>
+<div class="eq">QAT: <i>w</i><sub>used</sub> = <i>w</i> + (Q(<i>w</i>) − <i>w</i>).detach()</div>
+</div>
+<div class="tw"><table class="dl-t">
+<tr><th>robin-sft (unquantized: held-out 1.7177, word use 0.713)</th><th>Bits per weight</th><th>Held-out loss</th><th>KL</th><th>Word use</th><th>Verdict</th></tr>
+<tr><td>int8 per channel (W8A16)</td><td>8.03</td><td>1.7176</td><td>0.0005</td><td>0.703</td><td>free</td></tr>
+<tr><td>int8 weights and activations, per token (W8A8)</td><td>8.03</td><td>1.7198</td><td>0.0035</td><td>0.707</td><td>nearly free; per tensor costs 0.016 KL</td></tr>
+<tr><td>int4 per tensor, round to nearest</td><td>4</td><td>5.4833</td><td>4.20</td><td>0.058</td><td>broken</td></tr>
+<tr><td>int4 per channel, round to nearest</td><td>4.03</td><td>1.7593</td><td>0.071</td><td>0.694</td><td>small loss, inside the task's noise</td></tr>
+<tr><td>int4 per channel, GPTQ</td><td>4.03</td><td>1.7405</td><td>0.035</td><td>0.671</td><td>half the KL; word use just below the four-sample range, within one standard error: too close to call</td></tr>
+<tr><td>int4 groups of 64, round to nearest</td><td>4.25</td><td>1.7366</td><td>0.034</td><td>0.699</td><td>the usual default</td></tr>
+<tr><td>int3 groups of 64, round to nearest</td><td>3.25</td><td>1.8974</td><td>0.241</td><td>0.622</td><td>visibly worse</td></tr>
+<tr><td>int3 groups of 64, GPTQ</td><td>3.25</td><td>1.7813</td><td>0.099</td><td>0.652</td><td>calibration wins back most of the loss and KL; word use still below the noise floor</td></tr>
+<tr><td>int3 groups of 64, QAT (one more epoch, then round)</td><td>3.25</td><td>1.7942</td><td>0.094</td><td>0.696</td><td>KL just below GPTQ's though the loss is worse: KL is distance from robin-sft, which QAT trained away from; loss a little worse than GPTQ, word use inside the floor (one sample: trust loss and KL); needs training data and compute</td></tr>
+<tr><td>int2 groups of 64</td><td>2.25</td><td>6.3466</td><td>5.05</td><td>0.042</td><td>broken</td></tr>
+</table></div>
+<p class="small">SmoothQuant and AWQ have no row: on robin each was beaten by a neighbour in the table (SmoothQuant at α = 0.5, KL 0.011, by per-token scales, 0.0035; AWQ by GPTQ at every setting, section 6).</p>
+<p><b>This lesson's 7 core ideas</b></p>
+<ol class="dl-core">
+<li><b>Quantization: scale and zero point:</b> a small integer code times a shared scale; absmax sets the scale; round-to-nearest is the baseline; a zero point for numbers not centred on zero; fp8, fp4, MXFP4 and NF4 are other codes on the same idea.</li>
+<li><b>Granularity:</b> one scale per tensor, per channel or per group of <i>g</i>; a large weight spoils its whole scale, so finer groups help, at 16 / <i>g</i> bits per weight.</li>
+<li><b>Measuring the damage:</b> held-out loss (precise), KL and top-1 flips against the original (every change counts), a task score read against its noise floor.</li>
+<li><b>Weight-only or weight-and-activation:</b> W4A16 saves memory and, because decoding is memory-bound, time; W8A8 also saves arithmetic, which matters for large batches; the KV cache is quantized like activations.</li>
+<li><b>Activation outliers:</b> a few channels large on every token; per-token scales help, clipping hurts; SmoothQuant moves them into the weights with an exact rescaling.</li>
+<li><b>GPTQ and AWQ:</b> calibrated post-training quantization aims at the layer's output: GPTQ corrects later weights for each rounding error, AWQ scales up the weights that meet large inputs.</li>
+<li><b>Quantization-aware training:</b> train with fake quantization in the forward pass and a straight-through gradient, so the weights learn to survive rounding.</li>
+</ol>
+<p><b>New terms</b></p>
+<dl class="terms">
+<dt>Quantize, dequantize</dt><dd>store as a code and a scale; turn back into code × scale.</dd>
+<dt>Code, scale, zero point</dt><dd>the small integer; the shared float; the integer offset of an asymmetric code.</dd>
+<dt>int8, int4, int3</dt><dd>8-, 4- and 3-bit integer codes (symmetric: −127 to 127, −7 to 7, −3 to 3).</dd>
+<dt>Symmetric, asymmetric</dt><dd>levels centred on zero; levels placed from the minimum to the maximum, with a zero point.</dd>
+<dt>Absmax</dt><dd>the scale that puts the largest magnitude on the largest code.</dd>
+<dt>Round-to-nearest (RTN)</dt><dd>each weight to its nearest level, nothing else.</dd>
+<dt>Fake quantization</dt><dd>quantize and dequantize at once, computing in 16 bits with the rounded values.</dd>
+<dt>fp8, fp4, MXFP4, NVFP4, NF4</dt><dd>8- and 4-bit float codes; fp4 in groups of 32 with a power-of-two scale; fp4 in groups of 16 with an fp8 scale; 4-bit levels at a normal distribution's quantiles.</dd>
+<dt>Granularity: per tensor, per channel, per group</dt><dd>one scale per matrix, per output row, per <i>g</i> weights of a row.</dd>
+<dt>Bits per weight</dt><dd>code bits plus the scale's (and zero point's) share.</dd>
+<dt>KL divergence, top-1 flips</dt><dd>how far the next-token distribution moved; how often the most likely token changed.</dd>
+<dt>Noise floor</dt><dd>how much a score moves with nothing changed.</dd>
+<dt>W4A16, W8A8</dt><dd>weight bits and activation bits.</dd>
+<dt>Memory-bound</dt><dd>limited by reading memory, not by arithmetic.</dd>
+<dt>KV cache</dt><dd>the keys and values of earlier tokens, kept during generation.</dd>
+<dt>Static, dynamic, per-token (activation scales)</dt><dd>fixed from calibration; computed on the fly per tensor; one per token.</dd>
+<dt>Activation outliers</dt><dd>channels with huge values on almost every token.</dd>
+<dt>SmoothQuant, α</dt><dd>divide activations and multiply weights by <i>s</i>, per channel; how much difficulty moves to the weights.</dd>
+<dt>PTQ, calibration set</dt><dd>quantizing after training; the example inputs it uses.</dd>
+<dt>GPTQ, H</dt><dd>column-by-column rounding with error correction; 2<i>X</i><sup>T</sup><i>X</i>, which input channels are large together.</dd>
+<dt>AWQ</dt><dd>activation-aware scaling of weights before rounding.</dd>
+<dt>QAT, straight-through estimator, master weights</dt><dd>training with rounding in the forward pass; passing the gradient through the rounding unchanged; the full-precision weights the optimizer updates.</dd>
+</dl>
+</div>
+<div class="s3sp"><div class="s3L">
+<p><b>Where this lesson sits.</b> Quantization is the last step before serving: the trained model, after pretraining, fine-tuning, preference tuning and RL, is stored and run in fewer bits. It also enters training twice: lesson 3's mixed precision computes in bf16 (Advanced A6 extends it to fp8 and 4-bit training), and lesson 9's QLoRA fine-tunes adapters on a base model frozen in NF4.</p>
+<p><b>What is still missing.</b> Quantization makes the same model cheaper; at 4 bits per weight plain rounding costs little, at 3 it is visibly worse, at 2 plain rounding breaks robin; 2-bit methods such as QuIP# and AQLM, and ternary training (BitNet b1.58), are not tested here. A different way to be cheap is a smaller model with fewer weights, taught by the big one. Lesson 14, Distillation and small models, asks: how does a big model teach a small one more than the data alone can?</p>
+<p class="small">Going further: the Advanced tab keeps the old Quantization and Precision page whole, corrected: every number format in full (A1), block formats MXFP4 and NVFP4 on a real layer of Qwen2.5-0.5B (A2), GPTQ, AWQ, SmoothQuant and rotations on that layer (A3, A4), QAT in practice and ternary models (A5), fp8 and 4-bit training (A6), serving and quantization names with the defaults table (A7), sparsity and pruning (A8) and this lesson's runs in full (A9).</p>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">Where quantization sits in the pipeline</div>
+<div id="qz-pipe"></div>
+</div></div></div></div>
+</section>

@@ -22,5 +22,5 @@
     $('rd-hero-na').innerHTML='step '+f(H.tscale)+': <b>'+H.tzero+' of 32</b> stored as 0, error '+(100*H.terr).toFixed(0)+'%';
     $('rd-hero-nb').innerHTML='step '+f(H.bscale,4)+': <b>'+H.bzero+' of 32</b> stored as 0, error '+(100*H.berr).toFixed(1)+'%';
   }
-  RD.onRender(draw);RD.onResize(draw);draw();
+  RD.onRenderAdv(draw);RD.onResizeAdv(draw);draw();
 })();

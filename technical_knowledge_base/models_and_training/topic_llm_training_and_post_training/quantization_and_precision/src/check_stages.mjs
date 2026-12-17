@@ -1,4 +1,5 @@
 // The 2026-11-06 rollout checks for Quantization and Precision (2026-11-10), adapted from PEFT's and Distributed training's check_stages.mjs:
+// lesson 13 (2026-12-16): the stages and figures moved to the Advanced tab (t-adv); the GPTQ stage became Reading section 6's 2D stepper.
 // the four 3D stages (Fig. 2 sharing a scale, Fig. 4 GPTQ, Fig. 6 outliers, Fig. 10 training formats) play by themselves once scrolled into view,
 // step to their last step with one step-list item per step, stop redrawing off screen and never move under reduced motion; the recipe buttons of Fig. 10
 // stop the stage, redraw it and show their own caption; no errors, NaN, undefined or sideways scroll; splits are two columns at 1400 px and one below 1100 px;
@@ -14,22 +15,23 @@ const require = createRequire(path.resolve(here, '../../../../../html_utils/pack
 const puppeteer = require('puppeteer');
 const html = path.resolve(here, '../index.html'), file = 'file://' + html, shots = process.argv[2] || path.resolve(here, '../.shots');
 fs.mkdirSync(shots, { recursive: true });
-const STAGES = [['stg-sc', 'sx-sc'], ['stg-gq', 'sx-gq'], ['stg-out', 'sx-out'], ['stg-tr', 'sx-tr']];
-const SPANS = ['sc', 'gq', 'out'];
+const STAGES = [['stg-sc', 'sx-sc'], ['stg-out', 'sx-out'], ['stg-tr', 'sx-tr']];
+const SPANS = ['sc', 'out'];
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const problems = [];
 // the static numbers in the step lists, as written in index.html before any script runs
 const raw = fs.readFileSync(html, 'utf8'), staticSpans = {};
-for (const m of raw.matchAll(/<span data-(sc|gq|out)="(\w+)">(.*?)<\/span>/g)) (staticSpans[m[1] + ':' + m[2]] = staticSpans[m[1] + ':' + m[2]] || new Set()).add(m[3].replace(/<[^>]+>/g, ''));
-if (Object.keys(staticSpans).length < 60) problems.push(`only ${Object.keys(staticSpans).length} data spans found in the step lists`);
+for (const m of raw.matchAll(/<span data-(sc|out)="(\w+)">(.*?)<\/span>/g)) (staticSpans[m[1] + ':' + m[2]] = staticSpans[m[1] + ':' + m[2]] || new Set()).add(m[3].replace(/<[^>]+>/g, ''));
+if (Object.keys(staticSpans).length < 45) problems.push(`only ${Object.keys(staticSpans).length} data spans found in the step lists`);
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
 for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) {
   const p = await b.newPage(); const errs = [];
   p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(400);
+  await p.click('#tabs button[data-t="t-adv"]'); await wait(400);
   const tag = `${scheme} ${width}`, shoot = width === 1400 || width === 390;
-  const audit = async (where, tab = 't-read') => {
+  const audit = async (where, tab = 't-adv') => {
     const r = await p.evaluate(tab => { const c = document.getElementById(tab).cloneNode(true); c.querySelectorAll('pre,code').forEach(x => x.remove());
       return { bad: (c.innerText.match(/.{0,30}\b(NaN|undefined|Infinity)\b.{0,30}/g) || []).filter(s => !/overflow to infinity|to infinity once|for NaN|or NaN|infinity or|NaN, which/i.test(s)), side: document.documentElement.scrollWidth > innerWidth, box: (b => b && !b.hidden ? b.textContent : '')(document.getElementById('jsErr')) } }, tab);
     if (r.bad.length) problems.push(`${tag} ${where}: ${r.bad.join(' | ')}`); if (r.side) problems.push(`${tag} ${where}: sideways scroll`); if (r.box) problems.push(`${tag} ${where}: error box ${r.box}`);
@@ -49,14 +51,14 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     if (r === null) { problems.push(`${tag}: ${id} is not registered in window.QSTG`); return }
     r.forEach(x => problems.push(`${tag}: ${id} ${where}: ${x}`));
   };
-  const cols = await p.$$eval('#t-read .s3sp', xs => xs.map(x => getComputedStyle(x).display));
+  const cols = await p.$$eval('#t-adv .s3sp', xs => xs.map(x => getComputedStyle(x).display));
   if (width === 1400 && (!cols.length || cols.some(c => c !== 'grid'))) problems.push(`${tag}: a split is not two columns (${cols})`);
   if (width < 1100 && cols.some(c => c === 'grid')) problems.push(`${tag}: a split is two columns below 1100 px`);
   if (width === 1400) {
-    const over = await p.$$eval('#t-read .s3R', xs => xs.map(x => { const r = x.getBoundingClientRect(), k = x.firstElementChild && x.firstElementChild.getBoundingClientRect(); return k && (k.right > r.right + 1 || k.left < r.left - 1) ? x.innerHTML.slice(0, 40) : '' }).filter(Boolean));
+    const over = await p.$$eval('#t-adv .s3R', xs => xs.map(x => { const r = x.getBoundingClientRect(), k = x.firstElementChild && x.firstElementChild.getBoundingClientRect(); return k && (k.right > r.right + 1 || k.left < r.left - 1) ? x.innerHTML.slice(0, 40) : '' }).filter(Boolean));
     over.forEach(o => problems.push(`${tag}: right-column content wider than its column: ${o}`));
     // the static step-list numbers are what the scenes write from the data
-    const live = await p.evaluate(sp => [...document.querySelectorAll(sp.map(s => '[data-' + s + ']').join(','))].map(e => { const k = sp.find(x => e.getAttribute('data-' + x) != null); return [k + ':' + e.getAttribute('data-' + k), e.textContent] }), SPANS);
+    const live = await p.evaluate(sp => [...document.querySelectorAll(sp.map(s => 'ol.sx [data-' + s + ']').join(','))].map(e => { const k = sp.find(x => e.getAttribute('data-' + x) != null); return [k + ':' + e.getAttribute('data-' + k), e.textContent] }), SPANS);
     for (const [k, v] of live) if (!staticSpans[k]) problems.push(`span ${k} missing from the static page`); else if (![...staticSpans[k]].some(s => s.replace(/&amp;/g, '&') === v)) problems.push(`span ${k}: static "${[...staticSpans[k]]}" but the data gives "${v}"`);
     // independent recomputes from the shipped data
     const r = await p.evaluate(() => { const out = [], D = QD, R = QF.bf16(D.rows_bf16), K = D.K, row = r => R.slice(D.rows.indexOf(r) * K, (D.rows.indexOf(r) + 1) * K);
@@ -114,7 +116,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   }
   await audit('end');
   await p.click('#tabs button[data-t="t-more"]'); await wait(300); await audit('t-more', 't-more');
-  await p.click('#tabs button[data-t="t-read"]');
+  await p.click('#tabs button[data-t="t-adv"]');
   if (errs.length) problems.push(`${tag}: errors ${errs.join(' | ')}`);
   console.log(tag, 'done'); await p.close();
 }

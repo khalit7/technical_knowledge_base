@@ -1,4 +1,4 @@
-// ---- Scene (training in low precision, Fig. 10): one linear layer's three matmuls per training step, the format of each input under six recipes (renderer v2) ----
+// ---- Scene (training in low precision, Fig. A-10): one linear layer's three matmuls per training step, the format of each input under six recipes (renderer v2) ----
 // Each matmul's two inputs stand as glass plates tinted by bit width (16-bit blue, 8-bit orange, 4-bit green); a plate's grid is its scaling
 // (one cell: no scale or one per tensor; strips: 1 x 128 tiles or 1 x 16 blocks; squares: 128 x 128 or 16 x 16 blocks; the cell counts are illustrative, the sizes are in the labels).
 // Dots stream from both inputs into the sum, which accumulates in higher precision, and on to the output; the last step sends dW to the optimiser
@@ -43,7 +43,7 @@
       lab([OX,r.state.length*.42+.1,ZS-.2],'optimiser',{mono:true,fs:12.5,b:1,dy:-12,c:P.ink,a:oa});
       lab([GX[0]+1.8,PY+PH+1.9,ZI],'new '+r.rows[1][1].replace(' copy','')+' copy of W',{mono:true,fs:12,c:mix(P.ink,famC(P,wb),.5),a:oa})}}
   const full={cam:[.08,.4],bounds:[[-5,0,-.3],[9.7,2.4,2.8]]},close=i=>({cam:[.2,.42],bounds:[[GX[i]-1.9,0,-.3],[GX[i]+1.9,2.4,2.9]]});
-  const st=S3.stage({id:'stg-tr',list:'sx-tr',fig:'Fig. 10 · one linear layer, three matmuls, one recipe',cam:full.cam,bounds:full.bounds,aspect:.5,dur:1500,hold:5200,draw,
+  const st=S3.stage({id:'stg-tr',list:'sx-tr',fig:'Fig. A-10 · one linear layer, three matmuls, one recipe',cam:full.cam,bounds:full.bounds,aspect:.5,dur:1500,hold:5200,draw,
     margin:w=>w<520?[16,10,12,10]:[20,26,14,26],view:k=>k<3?close(k):full});
   (window.QSTG=window.QSTG||{})['stg-tr']=st;
   const M=$('rd-trM');

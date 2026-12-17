@@ -25,5 +25,5 @@
   }
   RD.seg($('rd-rtM'),m=>{mode=m;draw()});
   $('rd-rtTk').addEventListener('input',e=>{tk=+e.target.value;draw()});
-  RD.onRender(draw);RD.onResize(draw);draw();
+  RD.onRenderAdv(draw);RD.onResizeAdv(draw);draw();
 })();

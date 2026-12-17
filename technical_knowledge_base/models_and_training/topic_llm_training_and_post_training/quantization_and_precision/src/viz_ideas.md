@@ -56,3 +56,9 @@ Built:
 - **Fig. 10, training formats** (`35_js_sc_tr.js`): one layer's three matmuls, each input a glass plate tinted by bit width with its scaling as the plate's grid, dots into the higher-precision sum, the update to the fp32 optimiser state; the recipe buttons redraw it. Replaces the 2D chip table.
 Kept 2D: the hero (two strips drawn to scale with their levels, a flat comparison), the range bars (a log axis), the bit explorer (a tool), error against bits (a log-scale scatter), weight error against output error (bars), the migration explorer (heat maps the reader drives with α and method; the stage teaches the mechanism), the W8A8 bars and α curve, the rotation close-up of one token's 4-bit grid (a toggle widget), the QAT diagram (a flow, flat).
 Rejected: a 3D number-format bit layout (range against precision reads best flat, and Numerical computing owns the bits); NF4's codebook in 3D (owned by QLoRA's page).
+
+## Lesson 13 (2026-12-16)
+- Kept: the old page's 2D and 3D figures, all in the Advanced tab now (Fig. A-1 to A-10).
+- Rejected: the 3D GPTQ stage (`33_js_sc_gptq.js`, removed). Depth carried no information there; a 2D stepper of the same four weights (Reading Fig. 7, step list on the left) is easier to follow.
+- New, Reading: Fig. 1 a 4-step stepper of 64 real robin weights rounded to int4; Fig. 2 the same 64 under three scales; Fig. 3 held-out loss against granularity for int8, int4 and int3; Fig. 4 word use against the noise floor; Fig. 5 a real int4 kernel against bf16 by batch; Fig. 6 the guest's massive activations at the first position; Fig. 7 GPTQ stepper; Fig. 8 RTN, GPTQ and AWQ bars; Fig. 9 QAT training curves with the control; sample cards (per-tensor against groups of 64) and the course pipeline with Quantize lit.
+- Idea not built: a live "quantize robin in the browser" widget (needs the weights shipped, about 50 MB).

@@ -38,5 +38,5 @@
     $('rd-mgN').innerHTML=h}
   $('rd-mgM').addEventListener('click',e=>{const b=e.target.closest('button[data-i]');if(!b)return;mi=+b.dataset.i;draw()});
   $('rd-mgA').addEventListener('input',e=>{alpha=+e.target.value;$('rd-mgAv').textContent=alpha.toFixed(2);draw()});
-  RD.onRender(draw);RD.onResize(draw);draw();
+  RD.onRenderAdv(draw);RD.onResizeAdv(draw);draw();
 })();

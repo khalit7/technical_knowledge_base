@@ -1,4 +1,4 @@
-// ---- Scene (sharing a scale, Fig. 2): four real rows x 64 input columns of Qwen2.5-0.5B layer 8 q_proj under five scopes (renderer v2) ----
+// ---- Scene (sharing a scale, Fig. A-2): four real rows x 64 input columns of Qwen2.5-0.5B layer 8 q_proj under five scopes (renderer v2) ----
 // Data: QV.scope() (the shipped rows 223, 222, 448 and 0, quantised by QF.qgroup, the exact port of qformats.py; visuals_ref.py checks it).
 // Each row is a white plinth with its 64 weights as signed bars (up positive, down negative), heights proportional to the square root of |w|
 // so the ordinary weights stay visible beside the outlier. A step lays the scale groups under the bars as glass tiles, tinted by that group's error,
@@ -53,7 +53,7 @@
     const title=k===0?'bf16 weights · height ∝ √|w|':(close?m.n+', block 0':m.n)+' · '+(m.bpw%1?m.bpw.toFixed(m.k==='row'?2:2):m.bpw)+' bits per weight';
     lab(close?[xc(15),Y0+1.05,ZR[N-1]-.3]:[0,Y0+1.05,ZR[N-1]-.3],title,{mono:true,fs:12.5,b:1,c:k===0?P.ink:P.acc,dy:-6,wide:1})}
   const full={cam:[.1,.74],bounds:[[-4.9,0,-2.2],[4.9,2.6,2.2]]};
-  const st=S3.stage({id:'stg-sc',list:'sx-sc',fig:'Fig. 2 · four real rows of one layer, five ways to share a scale',cam:full.cam,bounds:full.bounds,aspect:.5,dur:1500,hold:5200,draw,
+  const st=S3.stage({id:'stg-sc',list:'sx-sc',fig:'Fig. A-2 · four real rows of one layer, five ways to share a scale',cam:full.cam,bounds:full.bounds,aspect:.5,dur:1500,hold:5200,draw,
     margin:w=>w<520?[16,10,12,10]:[24,140,8,86],
     view:k=>k===4?{cam:[.18,.7],bounds:[[-7.4,0,-2.2],[-.1,2.6,2.3]]}:full});
   (window.QSTG=window.QSTG||{})['stg-sc']=st;texts();
