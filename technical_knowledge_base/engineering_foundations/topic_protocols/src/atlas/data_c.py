@@ -222,7 +222,7 @@ C = [
   srcs=[("Anthropic: Previewing the Model Hardware Standard (27 August 2026)", "https://www.anthropic.com/news/model-hardware-standard-research-preview")],
   versions=[("2026-08", "Model Hardware Standard research preview", "https://www.anthropic.com/news/model-hardware-standard-research-preview")]),
 
- # GPU fabric: one line each, linking out (Distributed Training, Interconnects and scaling, Topic: hardware)
+ # GPU fabric: one line each, linking out (Data parallelism and sharding, Interconnects and scaling, Topic: hardware)
  dict(id="rdma", name="RDMA", full="Remote direct memory access", group="fabric", brief=True, year=None, body="InfiniBand Trade Association (verbs); vendors",
   plain="One machine's network card reads and writes another machine's memory directly, without the kernel's network stack copying the data on either side: the reason training traffic avoids TCP when it can.",
   runs_on=[], uses=[], srcs=[("NCCL documentation: environment variables (IB and socket transports)", "https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/env.html")]),
@@ -240,6 +240,6 @@ C = [
         ("gh", "NVIDIA/nccl", "v2.32.3-1")]),
 ]
 
-FABRIC_LINKS = [("Distributed Training", "3c65c17b0d0d8103a916c4824abbd82e"),
+FABRIC_LINKS = [("Data parallelism and sharding: DDP, ZeRO and FSDP", "3c65c17b0d0d8103a916c4824abbd82e"),
                 ("Interconnects and scaling", "3c65c17b0d0d81808563fd41fb163af0"),
                 ("Topic: hardware", "3c65c17b0d0d8118beeefaed56da6f8e")]

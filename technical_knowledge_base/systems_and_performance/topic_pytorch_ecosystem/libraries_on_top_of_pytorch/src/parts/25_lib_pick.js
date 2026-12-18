@@ -23,7 +23,7 @@
     const mac=hw==='mac';
     if(task==='pre'){
       if(mac){s='A plain PyTorch loop (FSDP2 on gloo across processes to learn the API)';alt='torchtitan with this page\'s four CPU patches, to read its loop running';avoid='torchtune';why=[F.titan,F.flex];set=['FSDP2 needs mesh=init_device_mesh("cpu", ...) on macOS (root Distributed lab)'];}
-      else if(own==='none'&&hw==='nv'&&scale==='many'){s='Megatron Core recipes (NVIDIA\'s stack)';alt='torchtitan';avoid='torchtune, NeMo for LLMs (now speech only)';why=['Megatron Core is GPU-optimised with its own DDP, its own FSDP and an FSDP2 wrapper (section 9)',F.dead];set=['Read the recipe\'s parallel layout against Distributed Training\'s memory maths'];}
+      else if(own==='none'&&hw==='nv'&&scale==='many'){s='Megatron Core recipes (NVIDIA\'s stack)';alt='torchtitan';avoid='torchtune, NeMo for LLMs (now speech only)';why=['Megatron Core is GPU-optimised with its own DDP, its own FSDP and an FSDP2 wrapper (section 9)',F.dead];set=['Read the recipe\'s parallel layout against the memory maths of the data parallelism and model parallelism lessons'];}
       else{s='torchtitan, forked';alt=hw==='nv'?'Megatron Core when committed to NVIDIA at the largest scale':'Megatron Core is NVIDIA-only; stay with torchtitan (it has ROCm code paths, not run here)';avoid='torchtune (dead), torchforge (paused), Lightning for frontier-scale parallelism';why=['FSDP2, TP, PP, CP and EP on one DeviceMesh, written to be edited (section 6)',F.tdef,F.dead];set=['debug.seed','training.mixed_precision_param','training.max_norm','the activation checkpointing policy','the optimizer\'s weight-decay groups'];}
     } else if(task==='ft'||task==='lora'){
       const lora=task==='lora';
