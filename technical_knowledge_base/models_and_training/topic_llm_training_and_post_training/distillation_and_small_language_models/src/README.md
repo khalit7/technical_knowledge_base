@@ -183,3 +183,5 @@ The 2026-11-06 rollout (briefs `rebuild-page.md` and the layout-rollout brief (r
 - Fig. 2 (forward or reverse KL): 3D stage `stg-kl` redrawn flat as `dsl-kl-card` (`28_js_kl.js`, RD.anim with the same 5 steps, sliders and numbers; each fit plays its 40 gradient steps within its step): teacher, forward-KL and reverse-KL students as stacked bar rows on one token axis, the valley shaded. Why: rows in depth hid heights behind each other; flat rows compare the three distributions directly.
 - Fig. 3 (route graph, 3D, kept: bar heights are per-state reverse KL): the last step was busy; there the graph edges fade to .12, the nodes off both routes to .1, the teacher route to .18, and the camera frames the student route, the teacher plate and the totals (audit kind 5).
 - `src/check_stages.mjs` still names the removed stage ids; the converted figures are checked by `html_utils/checkpage.sh` and `verify_layout.mjs` until it is updated.
+
+2026-12-18 (course wiring pass): pip's held-out split: 30% of its stories also occur in the training split (lesson 7).

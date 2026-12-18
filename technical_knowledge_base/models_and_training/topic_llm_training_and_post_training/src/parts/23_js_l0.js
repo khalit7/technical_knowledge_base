@@ -47,8 +47,9 @@
   // 7: the cheap row and robin's sizes
   function f7(){W.draw($('l0-f7p'),'pipeline',{hl:['lora','quant','distil'],checkpoints:false});
     const c=D.cheap,mb=b=>fx(b/1e6,1)+' MB';
+    const K16=139776; // lesson 13: the position table and the normalisation weights stay bf16; every other number 4 bits plus a 16-bit scale per 64 (4.25 bits): 14.8 MB
     $('l0-f7t').innerHTML='<thead><tr><th>robin stored as</th><th>Size</th></tr></thead><tbody>'+
-      [['32-bit floats',mb(c.bytes.fp32)],['16-bit (bf16)',mb(c.bytes.bf16)],['8-bit integers',mb(c.bytes.int8)],['4-bit, plus scales',mb(c.bytes.int4)+' + '+mb(c.int4_group64_fp16_scales_bytes)],
+      [['32-bit floats',mb(c.bytes.fp32)],['16-bit (bf16)',mb(c.bytes.bf16)],['8-bit integers',mb(c.bytes.int8)],['4-bit, groups of 64 (lesson 13)',mb((c.params-K16)*4.25/8+K16*2)],
        ['rank-8 LoRA (trained numbers)',c.lora_trainable.toLocaleString('en-US')+' ('+fx(100*c.lora_share,2)+'%)']].map(r=>'<tr><td>'+r[0]+'</td><td>'+r[1]+'</td></tr>').join('')+'</tbody>'}
   // summary: the whole pipeline
   function f8(){W.draw($('l0-f8'),'pipeline',{hl:['pretrain','sft','pref','rl']})}

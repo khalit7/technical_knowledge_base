@@ -179,3 +179,5 @@ checker: no wrong statement; expert: three errors, all fixed). Six rounds, the c
 - Main line held at its round-5 length (9,600 words) by trims in sections 1, 3, 4, 5 and 7. Reading time 43 min,
   plus 4 in closed asides; Advanced 11. All checks pass; verify_layout only the 3 known kb_index fetch errors;
   em-dash and privacy clean.
+
+2026-12-18 (course wiring pass): story-words loss's stories no longer called never trained on (lesson 7: 30% also in pretraining text).

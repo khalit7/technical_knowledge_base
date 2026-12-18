@@ -147,3 +147,5 @@ Cold read v6: sections 4 and 5 at 3, the rest 4; checker: no wrong statement; ex
 - Section 4: the toy and "useful push" defined where first used; the best rate is set by the whole run, so 55 does not predict 10.
 - Section 3: per-doubling steps are under the 0.06 gap, the 1-to-64 trend counts; LoRA's directions defined; W_q and W_v named. Opening: which noise figure applies when.
 Reading time: 40 min plus 8 in asides.
+
+2026-12-18 (course wiring pass): opening question names the story-words loss as the forgetting measure; section 4's rate aside gives forgetting as the story-words rise (0.030, 0.047) and labels the raw plain-story loss as mostly format.

@@ -74,3 +74,5 @@ The cap was reached at round 6 with every section at 4 or 5. Cold-read section s
 - Section 3: "schedules ending in a straight-line decay"; Hägele et al. 2024 (1 - sqrt slightly better than linear), added to the sources.
 - Opening: most runs change one setting; the batch runs and run 4 qualified. Section 2: "roughly a factor 2 to 3"; why the high side costs more. Section 7 aside: the 0.48 ratio labelled. Summary: warmup row gives none and 30 steps (4.08, 3.89); norm "above 1.0 on 1,982 of 2,000 steps".
 - Reading time: Reading 52 min (51 before), asides and checks 6, Diagnose a run 6, Advanced 9. Ledger re-drafted: 605 units, core 498, depth 104, fat 3; the 8 reworded sentences checked against the round-5 ledger.
+
+2026-12-18 (course wiring pass): held-out stories called kept apart from training, with lesson 7's finding that 30% of the validation stories also occur in the training split; ledger keys of units 14 and 20 and terms.json phrase updated.

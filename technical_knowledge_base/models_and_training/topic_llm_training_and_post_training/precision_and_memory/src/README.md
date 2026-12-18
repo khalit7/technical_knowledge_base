@@ -125,3 +125,5 @@ Other final-polish changes, each checked first:
 - Smaller: the logit gradient stated instead of "recall"; weight tying named and explained (in the new aside); cosine similarity defined; the ZeRO paper named (Rajbhandari et al. 2020, lesson 5).
 
 Reading 43 min (the optional asides and checks 9 min more; Advanced 10 min).
+
+2026-12-18 (course wiring pass): held-out loss described as TinyStories' validation stories, 30% of which also occur in training (lesson 7); ledger unit 63 and terms.json phrase updated.

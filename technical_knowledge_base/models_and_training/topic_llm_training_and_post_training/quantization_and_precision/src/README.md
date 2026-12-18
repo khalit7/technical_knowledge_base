@@ -175,3 +175,5 @@ Reports: `review/2026-12-16_{checker,coldread,expert}_v6.md`; every number check
 - Smaller: the summary's QAT row explains KL against loss; the opening's quarter bit without "group"; "Fig. 3"; the length limit; a labelled likely reason why one more bit beat finer scales; the control's worse rounding (0.22 against 0.18) stated as not measured; Hopper, SiLU, SwiGLU, tinygemm, GGUF and Q4_0 glossed where first used.
 
 Reading time: Reading 43 min plus 7 in asides and checks; Advanced 41 min plus 11 closed.
+
+2026-12-18 (course wiring pass): held-out loss no longer described as stories robin never trained on (lesson 7: 30% also in training); token-table int4 model reads 1.743 (out/weights.json 1.74349), not 1.744; QAT's extra-epoch cost labelled as held-out loss, 0.03 on the stories' own tokens; terms.json phrase updated.

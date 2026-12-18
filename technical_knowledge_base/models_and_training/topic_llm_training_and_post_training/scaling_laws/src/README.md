@@ -121,3 +121,5 @@ The checker found no wrong explanation in rounds 1 to 3. The expert's only round
 - Summary: the formula's exponent is no longer labelled a; tokens per parameter read 19 to 20, with a rough 13.
 
 Reading: main line 32 min, asides and checks 8 min, Advanced 18 min. Ledger 504 units, problems 0; term order 0 problems; checkpage fail=0.
+
+2026-12-18 (course wiring pass): validation split no longer said to be unseen by every run: lesson 7 found 30% of its stories in the training split.
