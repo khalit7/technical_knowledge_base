@@ -1,0 +1,6 @@
+# What a processor does: transistors, clocks and FLOPs
+
+Notion: https://app.notion.com/p/43a5c17b0d0d817e96c9fc10a12fd4d1
+Site: https://khalit7.github.io/technical_knowledge_base/systems_and_performance/topic_hardware/what_a_processor_does/
+
+Interactive page: `index.html`, built from `src/` (`bash src/build.sh`; see `src/README.md`). Lesson 1 of the hardware course (root: Topic: hardware, lesson 0), taught from zero on the course's bench (a Ryzen 9 9950X and two RTX 5090s): transistors and logic gates (a 4-bit ripple-carry adder stepped through), the clock and the critical path, the FLOP and the multiply-add, pipelining (latency against throughput, measured with independent chains on both chips), SIMD lanes and cores (the CPU and GPU ladders of multiply-adds per tick, measured), peak throughput rebuilt as units x FLOPs per tick x clock and read at the clock held, and latency-oriented against throughput-oriented processors, with which CPU-against-GPU comparisons are fair. Tabs: Reading, Advanced (the old map page's "Why GPUs" tile race rebuilt on the bench with its M1 Pro and H100 numbers kept, the four kinds of engine, inside an FMA unit, run details) and Further reading. Built 2026-12-18; no child pages, databases or video.

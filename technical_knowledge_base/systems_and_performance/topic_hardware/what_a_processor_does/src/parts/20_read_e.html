@@ -1,0 +1,48 @@
+<div class="s3sp"><div class="s3L">
+<section id="wp-pipe">
+<h2><span class="num">4</span>Pipelining: latency against throughput</h2>
+<p class="dl-def"><b>Pipelining</b>: splitting an operation into stages, one per tick, with registers between them, so that the hardware starts a new operation every tick while the earlier ones are still moving through. <b>Latency</b> is the number of ticks from an operation's start to its result; <b>throughput</b> is the number of results it finishes per tick.</p>
+<p><b>The problem.</b> A floating-point multiply-add has to multiply the fractions, add the exponents, add the third number and round: far too many gates in a row for one 0.18 ns tick. So the hardware that does it, an <b>FMA unit</b>, is cut into stages with registers between them, each stage short enough for one tick, the way an assembly line cuts one long job into stations. An operation then takes several ticks to come out, but a new one can enter every tick.</p>
+<p><b>The experiment.</b> This lesson's program runs <i>c</i> independent chains at once, each repeating <i>x</i> = <i>x</i> &times; <i>a</i> + <i>b</i>: within a chain every multiply-add needs the result of the one before (it is <b>dependent</b>), while different chains have nothing to do with each other (they are <b>independent</b>). It counts how many multiply-adds finish per second and divides by the clock. On one CPU core, with ordinary instructions that each work on one number (section 5 shows instructions that work on 16):</p>
+<div class="tw"><table class="dl-t">
+<tr><th>Independent chains</th><td class="n">1</td><td class="n">2</td><td class="n">4</td><td class="n">8</td><td class="n">10</td><td class="n">12</td></tr>
+<tr><th>Multiply-adds per tick</th><td class="n">0.25</td><td class="n">0.50</td><td class="n">1.00</td><td class="n">1.94</td><td class="n">2.00</td><td class="n">1.99</td></tr>
+</table></div>
+<p>One chain finishes one multiply-add every 4 ticks: the latency is 4. Each extra chain adds another 0.25, because the FMA unit has room for more operations in flight than one chain can give it, until the count stops at 2 per tick: the core has two FMA units (AMD's design, as an independent analysis reports), each finishing one per tick once full. The figure, drawn with 4 stages as an illustration, steps through an FMA unit with one chain and with four (the buttons above it switch); its steps:</p>
+<ol class="sx" id="wp-f4s1">
+<li><b>Setup.</b> One FMA unit cut into 4 stages, one tick each, and 8 ticks to watch (an illustration: the real stage counts are not published; 4 matches the measured latency). One chain: each multiply-add needs the result of the one before.</li>
+<li><b>Tick 1.</b> The first multiply-add, a1, enters stage 1; a2 cannot enter, because it needs a1's result.</li>
+<li><b>Ticks 2 to 4.</b> a1 moves through stages 2 to 4 while the other stages sit empty; its result is ready at the end of tick 4: the latency is 4.</li>
+<li><b>Ticks 5 to 8.</b> Only now can a2 enter; 2 results in 8 ticks.</li>
+<li><b>Result.</b> 0.25 results per tick, three stages always empty: the measured 0.25.</li>
+</ol>
+<ol class="sx" id="wp-f4s4" hidden>
+<li><b>Setup.</b> The same 4-stage FMA unit and 8 ticks, now with four independent chains, a, b, c and d.</li>
+<li><b>Tick 1.</b> a1 enters stage 1.</li>
+<li><b>Ticks 2 to 4.</b> b1, c1 and d1 enter one per tick, none waiting for another; at tick 4 every stage is busy and a1 finishes.</li>
+<li><b>Ticks 5 to 8.</b> a2 enters at tick 5, right after a1's result is ready, then b2, c2, d2: one result leaves every tick.</li>
+<li><b>Result.</b> 1 result per tick from 4 chains: latency 4 &times; 1 FMA unit. The measured core reached 1.00 per tick with 4 chains (it has 2 FMA units, so it kept rising to 2.00).</li>
+</ol>
+<p><b>The rule.</b> An FMA unit is busy only if every stage holds an instruction, so at every moment a core needs</p>
+<div class="fm"><div class="eq">independent instructions in flight = latency &times; FMA units</div><div class="eq">CPU core: 4 ticks &times; 2 FMA units = 8</div><div class="eq">measured: 1.94 per tick at 8 chains, 2.00 at 10</div></div>
+<p>A GPU lane follows the same rule with 4 in flight (section 5).</p>
+
+<details class="why"><summary>Why 1.94 and not 2 at exactly 8 chains?</summary><div><p>The program repeats a loop; on the CPU each pass does 8 steps of every chain and then jumps back to the top, so 8 chains make 64 multiply-adds, 32 ticks for two FMA units. The passes took about 33 ticks (1.94 per tick); whether that tick is the loop's or a scheduling hiccup the page cannot tell. With 10 chains the rate is 2.00. The loop's own instructions otherwise cost the core almost nothing: it guesses where each jump goes and keeps working on the guess (branch prediction), running each instruction as soon as its inputs are ready (out-of-order execution; both in section 7), most likely why.</p></div></details>
+<p><b>Why it matters for a matmul.</b> Section 3's running sum is one chain: summed alone, each output would run at a quarter of the FMA unit's speed. Real matmul code keeps the sums of many outputs going at once, so the pipelines always hold independent work.</p>
+<p class="slogan">Latency is how long one result takes; throughput is how many finish per tick. Keep latency &times; FMA units of independent instructions in flight.</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "a multiply-add takes 4 ticks, so an FMA unit does a quarter of one per tick"</div>Only for a chain of dependent ones. The measured core finished 0.25 per tick on one chain and 2.00 on ten: the same hardware, eight times the throughput, because the other chains filled the pipeline's empty stages.</div>
+<details class="why"><summary>Why split the FMA unit into stages, and why not into more of them?</summary><div>The stages follow the steps of a floating-point multiply-add (multiply the fractions, add the exponents, line up and add the third number, round; {{Advanced, A3|#t-adv}}). More, shorter stages would allow a faster tick but a longer latency, so dependent code would gain less, and each extra register costs area and power. AMD and NVIDIA do not publish their stage counts; the 4 ticks here are the measured latency on both chips.</div></details>
+<details class="dl-chk"><summary><b>Check (optional):</b> a core has 2 FMA units whose latency is 5 ticks. How many independent chains does it need to reach its full rate?</summary><div>Latency &times; FMA units = 5 &times; 2 = 10 chains. With fewer, some stages sit empty every tick.</div></details>
+<div class="llm"><div class="t">AT SCALE</div>
+<p>Training uses the same idea one level up. In pipeline parallelism (splitting a model across GPUs by layers) each GPU holds a few layers of the model, a stage, and a batch is cut into micro-batches (small slices of the batch) that flow through the GPUs like operations through stages; with too few micro-batches in flight, GPUs sit idle. {{Lesson 6 of the LLM training course, Model parallelism|n:4385c17b0d0d81dfbea8f0adfb65d515}}, not needed here, works out that idle time, the pipeline bubble.</p></div>
+<p class="recap"><b>So far:</b> an FMA unit is pipelined, with a latency of 4 ticks (the GPU's too, section 5): one instruction per tick per FMA unit, but only with latency &times; FMA units independent instructions in flight (8 on a CPU core); one dependent chain gets a quarter of one. Next: one lane finishes one multiply-add per tick at best. How does a chip finish thousands?</p>
+<p class="srcs">Sources: the chain runs, this page's <code>src/bench/fma_cpu.c</code> and <code>run_cpu.py</code> (<code>runs/cpu_fma.json</code>: gcc 11.4, <code>-O2 -mavx512f -mfma</code>, the scalar instruction <code>vfmadd132ss</code>, one core); two FMA units per Zen 5 core, {{Alexander Yee, Zen 5's AVX-512 teardown (2024)|https://www.numberworld.org/blogs/2024_8_7_zen5_avx512_teardown}}.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card s3stick" id="wp-pipecard">
+<div class="rd-ph">An FMA unit in 4 stages (an illustration): one chain leaves it mostly empty, four chains fill it</div>
+<div class="wp-modes" id="wp-f4m"><button data-m="1" class="on">One chain</button><button data-m="4">Four chains</button></div>
+<div id="wp-f4" class="wp-fig"></div>
+<div class="an-ctl" id="wp-f4c"></div>
+<p class="an-cap" id="wp-f4cap"></p>
+</div>
+</div></div></div>
