@@ -1,0 +1,71 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="l7-token">
+<h2>The token's watts: where does the course's token spend its energy?</h2>
+<p>The course's token is one decode step of Qwen2.5-0.5B at batch 1, run as a CUDA graph: 2.40 ms on the bench (lesson 0). This lesson measured it at 235 W and 2,947 MHz with the power-cap flag clear: 564 mJ per token, or 235 W &times; 2.40 ms. Put each section on it:</p>
+<ul>
+<li><b>Ready power (section 2):</b> 86 W of the 235, 37%: what the GPU draws at working clocks with nothing running (leakage, the ticking clock, memory, fans, conversion).</li>
+<li><b>What the work adds (sections 1 and 2):</b> the other 149 W. About 76 W, an estimate, is reading the weights: 988 MB 417 times a second (412 GB/s) at lesson 3's 184 pJ a byte. Lesson 3 measured that on a full-speed stream with its own ready power (91 W, its counterpart of this lesson's 86 W) taken off; whether it holds at 412 GB/s is not measured. The other 73 W is not split; whether a lower clock would save the token energy is not measured either.</li>
+<li><b>Boost and the limit (sections 3 and 4):</b> at 235 W the token is far under the 600 W limit, so it runs at 2,947 MHz; memory and launch overhead hold its step, not the clock (lesson 4).</li>
+<li><b>Capping and heat (sections 5 and 6):</b> a cap above 235 W would not slow it, and at 49 C heat is far off.</li>
+<li><b>Energy per token (section 7):</b> 564 mJ at batch 1; in a batch of 256 the same model's token cost 7.1 mJ.</li>
+</ul>
+<p>So the token is not limited by watts; it spends them badly. Batching, the answer to memory-bound decode (lesson 4), is also the answer to its energy.</p>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><h4 style="margin:0 0 4px;font-size:14.5px">The token's 235 W: the ready power and the rest</h4><div class="l7-fig" id="l7-tokw"></div><p class="l7-cap">GPU 0, the 0.5B model's batch-1 decode step (CUDA graph), median of the last 4 s of a 10 s run. The bar is split at the 86 W ready power (section 2); the line under it splits the rest with lesson 3&#39;s energy per byte. The 600 W limit for scale.</p></div>
+</div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l7-sum">
+<h2>Summary for later</h2>
+<div class="sum">
+<p class="slogan">Speed is bought with watts, and watts become heat: the clock is whatever the power limit allows, and the energy of a token is power over throughput.</p>
+<p><b>This lesson's 7 core ideas:</b></p>
+<ol class="dl-core">
+<li><b>Dynamic power</b>: <i>a</i> &times; <i>C</i> &times; <i>V</i><sup>2</sup> &times; <i>f</i>, paid per bit that flips; the bench's matmul drew 494 W on zeros and 597 W on random signs at about the same clock.</li>
+<li><b>Static power</b>: drawn whether or not anything switches, mostly leakage; about 1.6 W more per degree at a fixed clock. The ready power (86 W at working clocks, nothing running) holds it with the clock still ticking, memory, fans and conversion; deep idle is 10.6 W.</li>
+<li><b>Boost and the power limit</b>: the controller raises the clock until a limit binds, judging an averaged power; on the bench the 600 W limit sets the clock within about a second, and an undocumented second limit held two runs near 485 W.</li>
+<li><b>The voltage-frequency curve</b>: a faster clock needs a higher voltage; the same matmul's power grew about as the clock to the 2.7 (19% more watts for 6.5% more clock; a fit to three runs, all flagged).</li>
+<li><b>Power capping</b>: a lower limit costs little speed and saves energy: in the bench's model 16% fewer watts cost 5% of the speed and saved 11% per FLOP.</li>
+<li><b>Thermal throttling</b>: above 90 C the bench would slow itself; it settled at 65 C at 497 W and has never thermally throttled.</li>
+<li><b>Energy per token</b>: power over tokens per second; 564 mJ alone, 7.1 mJ in a batch of 256, 3.0 mJ in prefill; per FLOP, 2.7 pJ for the matmul at the cap.</li>
+</ol>
+<p><b>The opening's puzzles, answered.</b></p>
+<div class="tw"><table class="dl-t">
+<tr><th>Measured</th><th>Why</th><th>Section</th></tr>
+<tr><td>Same matmul: 2,655 MHz on random numbers, 2,932 on zeros</td><td>Random numbers flip more bits, so more watts per tick; above 600 W the controller lowers the clock</td><td>1, 3</td></tr>
+<tr><td>fp32 matmul held at 2,175 MHz</td><td>20% more energy per clock tick than bf16 on tensor cores (272 against 226 nJ): the cap is reached at a lower clock</td><td>1</td></tr>
+<tr><td>Lesson 3's L1 stream: flag set at 485 W</td><td>A second power limit the driver's board reading does not show; which one is not documented</td><td>3</td></tr>
+<tr><td>86 W with nothing running, then 10.6 W</td><td>The ready floor at working clocks, voltage and memory speed; deep idle lowers all three</td><td>2</td></tr>
+<tr><td>564 mJ per token alone, 7.1 in a batch of 256</td><td>Power rose 1.9 times (with a dip at batch 8, not explained), tokens per second 150 times</td><td>7</td></tr>
+</table></div>
+<div class="tw"><table class="dl-t">
+<tr><th>Formula</th><th>Use</th></tr>
+<tr><td>dynamic power = <i>a</i> &times; <i>C</i> &times; <i>V</i><sup>2</sup> &times; <i>f</i></td><td>why data, voltage and clock change the watts</td></tr>
+<tr><td>total power = static + dynamic</td><td>why a GPU draws power doing nothing</td></tr>
+<tr><td>power &prop; <i>f</i><sup><i>k</i></sup>, <i>k</i> &asymp; 2.7 near the bench's top clocks</td><td>what more clock costs, or a cap saves</td></tr>
+<tr><td>burst power = (average &minus; idle fraction &times; pause power) / busy fraction</td><td>a burst's power from a slow average</td></tr>
+<tr><td>energy per token = power / tokens per second; per FLOP = power / FLOP rate</td><td>comparing runs, batch sizes and chips</td></tr>
+</table></div>
+<div class="tw"><table class="dl-t">
+<tr><th>Term</th><th>Meaning</th></tr>
+<tr><td>Dynamic power, activity factor, capacitance</td><td>Power spent switching; the fraction switched each tick; the charge a wire holds per volt</td></tr>
+<tr><td>Static power, leakage</td><td>Power drawn without switching; current through transistors that are off</td></tr>
+<tr><td>V-f curve, DVFS</td><td>The lowest safe voltage for each clock; moving along it while running</td></tr>
+<tr><td>Boost, power limit, power cap, SW Power Cap flag</td><td>The controller raising the clock; the board power not to be exceeded; set lower on purpose; the driver's sign that power holds the clock</td></tr>
+<tr><td>Thermal throttling, maximum operating temperature</td><td>Slowing because of heat; the temperature where it starts (90 C here)</td></tr>
+<tr><td>TDP, TGP, TBP</td><td>Thermal design power, total graphics power, total board power: a maker's stated power for a chip or board, not its average draw</td></tr>
+<tr><td>Energy per token, pJ per FLOP</td><td>Power over tokens per second; power over FLOPs per second</td></tr>
+</table></div>
+</div>
+<p><b>Still open.</b> The second power limit's nature, and why the bursts at 70% busy and below kept the flag on under 600 W (Advanced, A1 and A3); the bench's voltage, which the driver does not show.</p>
+<p><b>Next: lesson 8, Connecting GPUs in a node: PCIe, NVLink and collectives (coming).</b> One GPU's limits are now known: compute, memory and power. Lesson 8 adds a second GPU and asks what the wire between them costs.</p>
+<p class="small mute">The Advanced tab keeps the run details (every busy fraction, every input pattern), the second limit, watts and energy per FLOP by chip generation with the sources, the power terms makers use (TDP, TGP, TBP), how to reproduce the runs, and mistakes and interview questions.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">The zoom ladder: this lesson stays on the fourth rung, the whole GPU</div>
+<div id="l7-zoom"></div>
+<p class="an-cap">The course's seven rungs, from one multiply-add to the data centre.</p>
+</div></div></div></div>
+</div>

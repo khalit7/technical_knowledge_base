@@ -1,0 +1,31 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="l7-heat">
+<h2><span class="num">6</span>Thermal throttling: what does temperature do to the clock?</h2>
+<div class="dl-def"><b>Thermal throttling:</b> the GPU lowering its clock because it is too hot rather than because it draws too much power. Every watt a chip draws ends as heat in the chip; the cooler (on the bench, a heatsink and fans) carries it away, and the chip settles at the temperature where the heat carried away matches the power. Above set temperatures the GPU protects itself: the driver reports a maximum operating temperature (90 C on GPU 0; software slows the clock above it), a slowdown temperature (93 C; hardware cuts the clock "by a factor of 2 or more") and a shutdown temperature (96 C).</div>
+<p><b>The experiment: run hot and watch.</b> The zeros matmul (494 W, under the power limit, so power does not hold the clock) ran for 60 s from a cool start at 40 C (the figure):</p>
+<div class="tw"><table class="dl-t" id="l7-warm-t">
+<tr><th>Time</th><th>Temperature</th><th>Fan</th><th>Board power</th><th>Clock</th><th>Flags</th></tr>
+<tr><td>first 5 s</td><td class="n">53 to 56 C</td><td class="n">30%</td><td class="n">485 W</td><td class="n">2,932 MHz</td><td>none</td></tr>
+<tr><td>at about 30 s</td><td class="n">63 C</td><td class="n">about 47%</td><td class="n">495 W</td><td class="n">2,932 &rarr; 2,917 MHz</td><td>none</td></tr>
+<tr><td>last 5 s</td><td class="n">65 C</td><td class="n">57%</td><td class="n">497 W</td><td class="n">2,917 MHz</td><td>none</td></tr>
+</table></div>
+<p><b>What it shows.</b> The chip settled near 65 C, 25 C below its maximum operating temperature, with the fans speeding up. At 63 C the clock stepped down 15 MHz with no flag: a temperature step the driver does not report as a limit (undocumented; one run). Over the minute the power rose 12 W at that slightly lower clock, part leakage (section 2), part fans. The driver's counters (section 3) show no thermal slowdown ever: on this card, power is the limit and heat is not.</p>
+<div class="slogan">"Every watt becomes heat; the cooler decides whether heat or power binds first."</div>
+<div class="fm"><div class="eq">steady temperature &asymp; air temperature + power &times; thermal resistance</div><div class="eq">thermal resistance: degrees per watt from chip to air, set by the cooler and the fan speed</div></div>
+<pre class="code"># the cooler's degrees per watt above the air
+# (the air temperature is assumed, not measured)
+def thermal_resistance_c_per_w(chip_c, air_c, power_w):
+    return (chip_c - air_c) / power_w
+
+thermal_resistance_c_per_w(65, 25, 497)
+# about 0.08 C per W, if the air were 25 C</pre>
+<div class="wrong"><div class="t">Tempting, but wrong: "a hot GPU is a throttling GPU"</div>65 C is normal under load; throttling starts at the driver's thresholds (90 C here) and shows as a flag. A slower clock with the power-cap flag set at 65 C is a power limit: read the flags before blaming the cooling.</div>
+<details class="dl-chk"><summary><b>Check (optional):</b> a GPU in a hot room shows 88 C, its clock lower than usual and no power-cap flag. Which limit is it near?</summary><div>The thermal one: 88 C is within 2 C of a 90 C maximum operating temperature, and with no power-cap flag the power limit is not what holds it. The driver's thermal slowdown flags (set beside the power-cap flag in the same report, section 3) would confirm it.</div></details>
+<div class="llm"><div class="t">AT SCALE</div><p>In a data centre the cooling is shared and the air or water warms with the weather. Meta's Llama 3 report (July 2024) saw training throughput on 16,384 H100s vary 1 to 2% with the time of day, put down to mid-day heat acting on the GPUs' DVFS. Racks, liquid cooling and the building's power are lesson 12's (The data centre, coming).</p></div>
+<div class="recap"><b>So far:</b> every watt becomes heat; above 90 C the bench would slow itself, but in a minute at 497 W it settled at 65 C, trimmed its clock by 15 MHz without any flag, and has never thermally throttled. <b>Next:</b> watts per second over time is energy. What does a token cost in joules?</div>
+<p class="srcs">Sources: this page's <code>src/bench/m_l7.py warm</code> and <code>counters</code> (GPU 0, 60 s, sampled every 50 ms; <code>runs/l7_warm.json</code>, <code>runs/l7_counters.json</code>); thresholds and flags, NVML and the <code>nvidia-smi</code> manual page (GPU Max Operating Temp, Slowdown Temp, Shutdown Temp; HW Thermal Slowdown "by a factor of 2 or more"); Llama 3, Grattafiori et al., "The Llama 3 Herd of Models", arXiv 2407.21783, &sect;3.3.4.</p>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><h4 style="margin:0 0 4px;font-size:14.5px">One minute of a matmul from cool: temperature climbs, the clock barely moves</h4><div class="l7-fig" id="l7-warm"></div><p class="l7-cap">GPU 0, the zeros bf16 matmul (under the power limit) for 60 s from 40 C, one run, readings every 50 ms. Top: chip temperature, with the 90 C maximum operating temperature dashed. Middle: fan speed. Bottom: the clock, which steps from 2,932 to 2,917 MHz at 63 C with no flag set.</p></div>
+</div></div></div>

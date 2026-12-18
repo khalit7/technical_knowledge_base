@@ -1,0 +1,52 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="l7-tok">
+<h2><span class="num">7</span>Energy per token: what does a token cost in joules?</h2>
+<div class="dl-def"><b>Energy per token:</b> the energy a GPU spends to produce one token, in joules: its power divided by the tokens it produces per second (W = J/s, so W / (tokens/s) = J per token). <b>Energy per FLOP</b> is the same division by FLOPs per second, usually in picojoules. Both count the whole board, its 86 W ready power included, so they fall when the same watts do more work.</div>
+<p><b>The experiment: the course's two guest models, many batch sizes.</b> Each run decoded (one new token per sequence per step, as a CUDA graph) or prefilled (a whole prompt at once) for 10 s on GPU 0; power is the median of the last 4 s (one run each; rough):</p>
+<div class="tw"><table class="dl-t" id="l7-tok-t">
+<tr><th>Model, work, batch</th><th>Tokens/s</th><th>Board power</th><th>Energy per token</th><th>Clock</th></tr>
+<tr><td>Qwen2.5-0.5B, decode, 1</td><td class="n">417</td><td class="n">235 W</td><td class="n">564 mJ</td><td class="n">2,947 MHz</td></tr>
+<tr><td>Qwen2.5-0.5B, decode, 8</td><td class="n">2,849</td><td class="n">206 W</td><td class="n">72 mJ</td><td class="n">2,955 MHz</td></tr>
+<tr><td>Qwen2.5-0.5B, decode, 64</td><td class="n">22,675</td><td class="n">322 W</td><td class="n">14.2 mJ</td><td class="n">2,940 MHz</td></tr>
+<tr><td>Qwen2.5-0.5B, decode, 256</td><td class="n">62,564</td><td class="n">444 W</td><td class="n">7.1 mJ</td><td class="n">2,925 MHz</td></tr>
+<tr><td>Qwen2.5-0.5B, prefill, 64 prompts</td><td class="n">197,894</td><td class="n">593 W (capped)</td><td class="n">3.0 mJ</td><td class="n">2,895 MHz</td></tr>
+<tr><td>Qwen2.5-7B, decode, 1</td><td class="n">93</td><td class="n">457 W</td><td class="n">4.92 J</td><td class="n">2,925 MHz</td></tr>
+<tr><td>Qwen2.5-7B, decode, 64</td><td class="n">3,673</td><td class="n">396 W</td><td class="n">108 mJ</td><td class="n">2,940 MHz</td></tr>
+<tr><td>Qwen2.5-7B, prefill, 8 prompts</td><td class="n">14,685</td><td class="n">600 W (capped)</td><td class="n">40.9 mJ</td><td class="n">2,745 MHz</td></tr>
+</table></div>
+<p class="small mute">The course world's batch-1 and batch-64 runs of the small model (8 s) gave 574 and 14.2 mJ. A token is one position of one sequence; a decode step at batch 64 makes 64 tokens.</p>
+<p><b>What it shows.</b> The small model's batch-1 token cost 564 mJ, its batch-256 token 7.1 mJ: 79 times less. The power changed far less than the work: from 235 W at batch 1 it even fell to 206 W at batch 8, then rose to 444 W at batch 256 (less than 2 times), while the tokens per second rose 150 times. The energy per token falls because a decode step reads all the weights from DRAM once whatever the batch (lesson 3) and a bigger batch shares that read and the ready power among more tokens. Prefill, which works on whole prompts (128 tokens each here) and runs near the matmul's speed, reached 3.0 mJ: 188 times less than one token decoded alone. Per FLOP (lesson 6's 0.999 GFLOP a token), the batch-1 token cost 564 pJ against the matmul's 2.7 pJ: its energy goes to moving weights and staying ready, not to arithmetic.</p>
+<details class="why"><summary>Why the power moves with the model and the batch</summary><div>The 7B's batch 1 drew 457 W against the 0.5B's 235 W, mostly because it reads more bytes a second: its 14.15 GB a step (lesson 0) 93 times a second is about 1,316 GB/s, against the 0.5B's 988 MB 417 times a second, 412 GB/s. At lesson 3's 184 pJ a byte that is about 242 W against 76 W: three quarters of the 222 W gap (an estimate, as in the closing); the rest is not split. Why batch 8 drew less than batch 1, and the 7B's batch 64 less than its batch 1 (396 against 457 W), these runs do not show.</div></details>
+<div class="slogan">"Joules per token are watts over throughput: batch the tokens, share the watts."</div>
+<div class="fm"><div class="eq">energy per token = board power / tokens per second</div><div class="eq">235 W / 417 tokens/s = 0.564 J = 564 mJ</div></div>
+<pre class="code"># energy per token and per FLOP from a measured run
+def joules_per_token(power_w, tokens_per_s):
+    return power_w / tokens_per_s
+
+def pj_per_flop(power_w, flops_per_s):
+    return power_w / flops_per_s * 1e12
+
+joules_per_token(444.3, 62564)  # 0.0071 J, batch 256
+pj_per_flop(600, 221.1e12)      # 2.71 pJ, the matmul</pre>
+<div class="wrong"><div class="t">Tempting, but wrong: "a bigger batch draws more power, so each token costs more"</div>From batch 1 to 256 the power rose from 235 to 444 W, far less than the work (and at batch 8 it was lower than at batch 1): each token of the batch-256 run cost 79 times less energy. What matters is power over throughput, never power alone.</div>
+<details class="dl-chk"><summary><b>Check (optional):</b> the 7B model's batch-1 decode drew 457 W at 93 tokens/s. How many tokens per watt-hour (3,600 J)?</summary><div>One token costs 457 / 93 = 4.9 J, so about 3,600 / 4.9 = 730 tokens per watt-hour; at batch 64 (108 mJ) about 33,000.</div></details>
+<p><b>Chips compared on their datasheets.</b> Makers state a chip's power as TDP (thermal design power, what the cooling must remove), TGP (total graphics power, NVIDIA's for a graphics card) or TBP (total board power, AMD's): a design limit, not an average draw (Advanced, A5). A chip's stated power over its peak gives the energy per FLOP it would spend at full speed and full power: a <b>consistency check</b> across chips, not a measurement. Dense bf16 peaks (no 2:4 sparsity, NVIDIA and AMD's figures):</p>
+<div class="tw"><table class="dl-t" id="l7-pub-t">
+<tr><th>Chip</th><th>Power (as stated)</th><th>Dense bf16 peak</th><th>pJ per FLOP at the limit</th></tr>
+<tr><td>H100 SXM (2022)</td><td class="n">up to 700 W</td><td class="n">989.5 TFLOP/s</td><td class="n">0.71</td></tr>
+<tr><td>MI300X (2023)</td><td class="n">750 W board</td><td class="n">1,307.4 TFLOP/s</td><td class="n">0.57</td></tr>
+<tr><td>B200 in a GB200 NVL72 (2024)</td><td class="n">up to 1,200 W</td><td class="n">2,500 TFLOP/s</td><td class="n">0.48</td></tr>
+<tr><td>B300 in a GB300 NVL72 (2025)</td><td class="n">up to 1,400 W</td><td class="n">2,500 TFLOP/s</td><td class="n">0.56</td></tr>
+<tr><td>RTX 5090, the bench (2025)</td><td class="n">575 W</td><td class="n">209.5 TFLOP/s</td><td class="n">2.74</td></tr>
+</table></div>
+<p>The bench's datasheet figure, 2.74 pJ (at NVIDIA's rated 575 W; GPU 0's board is set to 600 W), is close to the 2.71 pJ measured at that limit. A datacenter chip spends a sixth to a quarter of the gaming card's energy per bf16 FLOP. A lower clock explains under 2 times of it; the rest is design (aside). The B300 against the B200: Advanced, A4.</p>
+<details class="why"><summary>How much of the H100&#39;s lower energy per FLOP its clock explains</summary><div>The H100's lower clock explains under 2 times, if the bench's curve held that far down: energy per FLOP is power (as clock<sup><i>k</i></sup>) over the FLOP rate (as clock), so it goes as the clock to the <i>k</i> &minus; 1 = 1.7, and (1.83 / 2.655)<sup>1.7</sup> = 0.53. The rest is design, not split: both chips are made on TSMC 4N, the same chipmaker's process (lesson 2), and the H100 has fewer SMs (132 against 170) but 8 times the dense bf16 FLOPs per SM per clock (4,096 against the bench's half-rate row, 512), half of that factor the GeForce half rate (lesson 5).</div></details>
+<div class="llm"><div class="t">AT SCALE</div><p>The table's B200 and B300 figures are per GPU of a 72-GPU rack (a GB300 NVL72 gives 180 PFLOP/s dense bf16, 2.5 each). Energy per token at fleet scale (the whole building, cooling included) is lesson 12's (The data centre, coming).</p></div>
+<div class="recap"><b>So far:</b> energy per token is power over tokens per second; on the bench a token of the small model cost 564 mJ alone and 7.1 mJ in a batch of 256, and 3.0 mJ in prefill; per FLOP, the arithmetic at the cap costs 2.7 pJ, the datacenter chips' datasheets a sixth to a quarter of that. <b>Next:</b> the closing puts the whole lesson on the course's token.</div>
+<p class="srcs">Sources: this page's <code>src/bench/m_l7.py tokens</code> (Qwen2.5-0.5B and 7B in bf16, CUDA graphs, 10 s per run, power the median of the last 4 s; <code>runs/l7_tokens.json</code>); the course world's <code>runs/power.json</code>; FLOPs per token, lesson 6 (<code>performance_math/src/out/l6.json</code>); the 7B's bytes a step, lesson 0; H100, NVIDIA H100 page (dense bf16 is half the listed 1,979 with sparsity); MI300X, AMD MI300X data sheet; B200 and B300 power, NVIDIA, "Inside NVIDIA Blackwell Ultra" (22 Aug 2025), Table 2; their dense bf16, NVIDIA's GB200 NVL72 and GB300 NVL72 pages (180 PFLOP/s dense per rack; 360 with sparsity), read 2026-12-18; RTX 5090, NVIDIA RTX Blackwell whitepaper, Appendix A (575 W TGP; bf16 with fp32 accumulation, dense, at 2,407 MHz).</p>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><h4 style="margin:0 0 4px;font-size:14.5px">Energy per token falls as the batch grows</h4><div class="l7-fig" id="l7-tokc"></div><p class="l7-cap">GPU 0, 10 s runs, board power over the last 4 s divided by tokens per second; one run each, rough. Log scale: each grid step is 10 times. Decode of the 0.5B model at batch 1, 8, 64 and 256, its prefill, and the 7B model's decode at batch 1 and 64 and its prefill.</p></div>
+<div class="card" style="margin-top:12px"><h4 style="margin:0 0 4px;font-size:14.5px">Energy per dense bf16 FLOP at the power limit, from datasheets</h4><div class="l7-fig" id="l7-pubc"></div><p class="l7-cap">Each chip's stated power over its dense bf16 peak (a consistency check, not a measurement). The bench's own measured value at 600 W, 2.71 pJ, is marked beside its datasheet bar.</p></div>
+</div></div></div>

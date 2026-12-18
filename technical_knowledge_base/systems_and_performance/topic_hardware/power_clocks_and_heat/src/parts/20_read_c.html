@@ -1,0 +1,32 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="l7-static">
+<h2><span class="num">2</span>Static power: what does a GPU draw doing nothing?</h2>
+<div class="dl-def"><b>Static power:</b> the power a chip draws whether or not anything switches, mostly <b>leakage</b>: a transistor that is "off" still lets a small current through, and billions of them together leak watts. Static power = supply voltage &times; leakage current; it grows with the voltage and with temperature, and stops only when the supply is lowered or cut.</div>
+<p><b>The experiment: stop the work and watch.</b> On GPU 0 the random matmul ran for 2 s, then nothing ran for 25 s; the driver's board power and clock were sampled every 50 ms (the second figure; the readings refresh a few times a second). Four levels appear:</p>
+<div class="tw"><table class="dl-t" id="l7-idle-t">
+<tr><th>State</th><th>How long</th><th>Board power</th><th>GPU clock; memory</th></tr>
+<tr><td>The matmul running</td><td class="n">2 s</td><td class="n">600 W</td><td class="n">2,655 MHz; full speed</td></tr>
+<tr><td>Nothing running, still at working clocks</td><td class="n">about 1.5 s</td><td class="n">86 W</td><td class="n">2,955 MHz; full speed</td></tr>
+<tr><td>Nothing running, clock lowered</td><td class="n">about 15 s</td><td class="n">62 W</td><td class="n">2,542 MHz; full speed</td></tr>
+<tr><td>Deep idle</td><td class="n">from then on</td><td class="n">10.6 W</td><td class="n">195 MHz; slowed</td></tr>
+</table></div>
+<p class="small mute">One run, 41 C at the end; the course world's own idle reading was 10.0 W, and its ready state between runs about 91 W. "Memory" is the GDDR7's own clock (lesson 3), which the driver drops about 34 times in deep idle.</p>
+<p><b>What it shows.</b> With no kernel running and the clock still at 2,955 MHz the board drew 86 W: that is the price of being ready, this lesson's <b>ready power</b>. It is not leakage alone: it holds leakage at the working voltage, the clock still ticking through the chip's flip-flops (switching without arithmetic, so strictly dynamic), memory at full speed, fans and the board's power conversion (the circuits that turn the supply's voltage into the chip's lower one lose a share as heat); one total, which this run cannot split. A middle state followed for about 15 s (2,542 MHz, memory at full speed, 62 W); only when the driver dropped the GPU to 195 MHz and the memory too, which also lowers the voltage, did the board fall to 10.6 W, <b>deep idle</b>. "Idle" alone means any of these states.</p>
+<p><b>Leakage alone, at one clock.</b> The zeros matmul ran 60 s from a cool start (section 6's run). Over 10 s of it at one clock (2,932 MHz) and one fan speed (30%), the chip warmed from 55 to 59 C and the board's power rose from 484.2 to 490.6 W: 6.4 W more for the same work at the same clock, about 1.6 W per degree. Nothing in the formula of section 1 changed, so the rise is mostly leakage growing as the silicon warms (the memory and the board's power conversion also warm, and the board total cannot separate them).</p>
+<div class="slogan">"A ready GPU pays rent: watts that do no work."</div>
+<div class="fm"><div class="eq">total power = static power + dynamic power</div><div class="eq">static power = <i>V</i> &times; <i>I</i><sub>leak</sub>(<i>V</i>, temperature)</div></div>
+<pre class="code"># energy a ready GPU spends waiting, between requests
+def idle_energy_j(ready_w, seconds):
+    return ready_w * seconds
+
+idle_energy_j(86, 0.010)  # 0.86 J: 10 ms ready</pre>
+<div class="wrong"><div class="t">Tempting, but wrong: "an idle GPU costs nothing"</div>At working clocks it drew 86 W with nothing to do, 37% of the 235 W the small model's batch-1 decode draws (section 7). Only after seconds of nothing did it drop to about 10 W, and the next kernel then waits for the clock to come back.</div>
+<details class="dl-chk"><summary><b>Check (optional):</b> a server keeps its GPU at working clocks and gets one request every 100 ms, each taking 20 ms at 300 W. What fraction of the energy is spent waiting?</summary><div>Per 100 ms: 0.02 &times; 300 = 6 J working, 0.08 &times; 86 = 6.9 J waiting (with the bench's 86 W). Slightly more than half the energy is spent waiting.</div></details>
+<div class="llm"><div class="t">AT SCALE</div><p>Google counts this rent in its published energy for a Gemini text prompt (Elsworth et al., August 2025): its 0.24 Wh (watt-hours; 864 J) per median prompt counts the accelerators, their hosts, the idle machines kept ready for traffic and the data centre's overhead, not the active work alone. The building-level side is lesson 12's (The data centre, coming).</p></div>
+<div class="recap"><b>So far:</b> part of a GPU's power does no work: 86 W of ready power at working clocks on the bench, 10.6 W in deep idle, and about 1.6 W more per degree as the chip warms at a fixed clock, mostly leakage. <b>Next:</b> the GPU picks its own clock while it runs. How does it choose, and what stops it?</div>
+<p class="srcs">Sources: this page's <code>src/bench/m_l7.py idle</code> and <code>warm</code> (GPU 0; board power, clocks, temperature and fan sampled every 50 ms; <code>runs/l7_idle.json</code>, <code>runs/l7_warm.json</code>); the course world's <code>runs/power.json</code> (10.0 W idle); leakage, Hennessy and Patterson, 6th ed., &sect;1.5; Google, "Measuring the environmental impact of delivering AI at Google Scale", arXiv 2508.15734 (August 2025), median Gemini Apps text prompt.</p>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><h4 style="margin:0 0 4px;font-size:14.5px">After the work stops: 600 W, then 86, 62, and 10.6 W</h4><div class="l7-fig" id="l7-idle"></div><p class="l7-cap">GPU 0: the random bf16 matmul for 2 s, then 25 s of nothing; driver readings every 50 ms (one run). Top: board power. Bottom: the GPU clock. The power falls to 86 W as the work stops, while the clock rises, then steps down only as the clock and voltage are lowered.</p></div>
+</div></div></div>

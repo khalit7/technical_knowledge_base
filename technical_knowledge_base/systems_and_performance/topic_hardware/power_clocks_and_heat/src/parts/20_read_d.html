@@ -1,0 +1,50 @@
+
+<div class="s3sp"><div class="s3R"><div class="card" id="l7-boost-card">
+<h4 style="margin:0 0 4px;font-size:14.5px">The power limit at work: the first seconds of a matmul, and after</h4>
+<p class="small mute" style="margin:0 0 4px">GPU 0, the random 8192 bf16 matmul for 2 s from a warm start, one run, read every 50 ms. Top: board power; thin: the driver's "instant" field, half a second to a second ahead. Bottom: the clock. Shaded: the power-cap flag set. Both readings and the flag: section 3, beside.</p>
+<div class="l7-fig" id="l7-boost"></div>
+<div class="an-ctl" id="l7-boost-ctl"></div>
+<div class="an-cap" id="l7-boost-cap"></div>
+</div></div><div class="s3L">
+<section id="l7-boost">
+<h2><span class="num">3</span>Boost and the power limit: how does the GPU choose its clock?</h2>
+<div class="dl-def"><b>Boost</b> (NVIDIA calls it GPU Boost): the GPU's own controller raises the clock, and the supply voltage with it (section 4), step by step up to the highest clock that keeps every limit satisfied. <b>Power limit</b> (or power cap): the board power the controller may not exceed for long; GPU 0's is 600 W, the most this board allows (NVIDIA rates the RTX 5090 at 575 W, GPU 1's default: the boards differ). When the power limit is what holds the clock down, the driver sets a flag, "SW Power Cap": its documentation says the algorithm "is reducing the clocks below requested clocks because the GPU is consuming too much power".</div>
+<p><b>The controller, measured.</b> The driver gives two power readings: the board power, an average over a short window that changes about every half second, and an "instant" field that moves half a second to a second ahead of it (Advanced, A2). The clock moves in steps of 7.5 MHz: the driver lists 389 clocks from 180 to 3,090 MHz. Under light work the bench ran at about 2,950 MHz, the highest it reached here, flag clear; why not 3,090 the driver does not report. Under the matmul it climbs down the list until the board's power fits:</p>
+<p class="sxh">The first seconds, step by step</p>
+<ol class="sx" id="sx-boost">
+<li><b>The setup.</b> GPU 0, its power limit 600 W, the random matmul about to start from a warm GPU at 2,932 MHz.</li>
+<li><b>The work starts.</b> For the first 0.4 s the clock stays at 2,932 MHz; the driver's readings have not caught up yet.</li>
+<li><b>Over the limit.</b> The flag is set and the clock steps down to 2,850 MHz; the instant field shows at least 612 W: the board briefly drew more than its limit.</li>
+<li><b>At the limit.</b> About 0.9 s after the start the clock reaches 2,655 MHz and the board reads 600 W.</li>
+<li><b>Held there.</b> For the rest of the run the clock stays at 2,655 MHz and the power at 600.0 W, the flag set throughout.</li>
+<li><b>The work ends.</b> Power falls within half a second, the flag clears, and the clock goes back up to 2,955 MHz: with nothing to do, nothing holds it down (section 2's 86 W).</li>
+</ol>
+<p><b>So the limit sets the clock.</b> The controller knows nothing of matmuls or data: it moves the clock until an <i>average</i> of the power fits (the board briefly read at least 612 W before the clock came down; as section 4 will show, 19 ms bursts above 600 W leave the clock unmoved). So each run at the limit held the highest clock at which its own power fitted under 600 W: 2,655 MHz for the random numbers. The zeros never reached the limit (flag clear) and ran at 2,932 MHz; what kept them below about 2,950 is not reported.</p>
+<p><b>A second limit the reading does not show.</b> Two runs, lesson 3's L1 stream among them, had the flag set near 485 W, well under 600 W: some other, undocumented power limit held them (aside; Advanced, A3).</p>
+<details class="why"><summary>The runs flagged under 600 W</summary><div><p style="margin:0 0 8px">Two runs had the flag set at well under 600 W (GPU 0, 10 ms sampling, last 2 s of 8 s runs; one run each):</p>
+<div class="tw"><table class="dl-t" id="l7-lim-t">
+<tr><th>Run</th><th>Board power</th><th>Clock</th><th>Power-cap flag</th></tr>
+<tr><td>Random bf16 matmul</td><td class="n">600 W</td><td class="n">2,655 MHz</td><td>set</td></tr>
+<tr><td>Lesson 3's L1 read stream (each SM rereading 32 KiB)</td><td class="n">485 W</td><td class="n">2,317 MHz</td><td>set</td></tr>
+<tr><td>fp16 matmul accumulating in fp16, zeros</td><td class="n">481 W</td><td class="n">2,670 MHz</td><td>set</td></tr>
+<tr><td>A DRAM read (summing 4 GiB)</td><td class="n">403 W</td><td class="n">2,947 MHz</td><td>clear</td></tr>
+</table></div>
+<p>The L1 stream held 2,317 MHz with the flag on at 485 W, and no reading exceeded 487 W. So some other power limit, one the board reading does not show, held those runs. Which one the bench cannot tell: the driver gives only the board's total (its readings for the memory and for the GPU module, the chip with its memory, are "not available" here) and NVIDIA does not document the limits behind the flag. Lesson 3's puzzle stays open, narrowed to an undocumented power limit (Advanced, A3).</p></div></details>
+<p><b>What the driver counts.</b> Since the driver loaded: 53.7 hours of the power cap holding GPU 0's clock, zero of thermal slowdown (section 6) or the power brake (a supply's signal that cuts the clock).</p>
+<div class="slogan">"Under a power limit, the clock is whatever the watts allow."</div>
+<div class="fm"><div class="eq">clock held = the highest clock <i>f</i> on the list with power(<i>f</i>, the work's activity) &le; the limit</div></div>
+<pre class="code"># clock, power and the power-cap flag from the driver
+# (pip install nvidia-ml-py)
+import pynvml as N
+N.nvmlInit(); h = N.nvmlDeviceGetHandleByIndex(0)
+mhz  = N.nvmlDeviceGetClockInfo(h, N.NVML_CLOCK_SM)
+watt = N.nvmlDeviceGetPowerUsage(h) / 1000  # mW to W
+why = N.nvmlDeviceGetCurrentClocksEventReasons(h)
+capped = bool(why &amp; N.nvmlClocksEventReasonSwPowerCap)</pre>
+<div class="wrong"><div class="t">Tempting, but wrong: "the GPU runs at its boost clock"</div>The <b>boost clock</b> on a datasheet (2,407 MHz for the RTX 5090), a different thing from boost the mechanism, is a clock NVIDIA says the card typically reaches, not what it runs at. The bench ran anywhere from 2,175 MHz (fp32) to 2,955 MHz in this lesson, set by the power each piece of work draws. Every speed measurement needs its clock beside it.</div>
+<details class="dl-chk"><summary><b>Check (optional):</b> a kernel runs at 2,950 MHz with the power-cap flag clear and the board at 350 W. Is it power-bound?</summary><div>No: the flag is clear and the clock is near the highest the bench reaches (about 2,950 MHz), so no power limit is holding it down; it is limited by its own work (memory or launch overhead, {{lesson 4|n:43a5c17b0d0d81d3b56ff233fb3e0298}}). A power-bound run shows the flag and a lower clock.</div></details>
+<div class="llm"><div class="t">AT SCALE</div><p>Datacenter GPUs work the same way, with their own limits: an H100 SXM's is up to 700 W, a B200's in a GB200 NVL72 rack up to 1,200 W and a B300's up to 1,400 W (NVIDIA, August 2025). An administrator can lower the limit, within the range the board allows, with <code>nvidia-smi -pl</code>; on the bench the allowed range is 400 to 600 W, but changing it needs administrator rights.</p></div>
+<div class="recap"><b>So far:</b> boost raises the clock until a limit binds; on the bench that limit is power, judged on an average: the clock drops within about a second to whatever clock fits under 600 W, and the driver's flag says so. A second, undocumented power limit held two runs at about 485 W. <b>Next:</b> each step down the clock list saved some watts. How many watts does each megahertz cost?</div>
+<p class="srcs">Sources: this page's <code>src/bench/m_l7.py idle</code>, <code>limit</code> and <code>counters</code> (<code>runs/l7_idle.json</code>, <code>runs/l7_limit.json</code>, <code>runs/l7_counters.json</code>); the flag and counters, the <code>nvidia-smi</code> manual page (Clocks Event Reasons) and NVML's <code>nvmlClocksEventReasonSwPowerCap</code>; boost clock, NVIDIA RTX Blackwell whitepaper, Appendix A; limits, NVIDIA, "Inside NVIDIA Blackwell Ultra" (22 Aug 2025), Table 2.</p>
+</section>
+</div></div>
