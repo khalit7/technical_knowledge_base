@@ -1,0 +1,49 @@
+<section id="l6-sum">
+<h2>Summary for later</h2>
+<p>You can now count a model's FLOPs per token for serving (2<i>N</i> plus attention) and for training (6<i>N</i> plus attention), knowing which weights count; compute a run's MFU against a named peak and split a step's time into parts with their floors; work out decode's and prefill's ceilings in tokens per second and read a measured rate against them (MBU for decode); and turn FLOPs, MFU, prices and goodput into GPU-hours, dollars and a fleet size.</p>
+<div class="sum">
+<p class="slogan">Count it first, then measure the gap.</p>
+<p><b>The puzzle, answered.</b></p>
+<div class="tw"><table class="dl-t">
+<tr><th>Measured on the bench</th><th>Counted ceiling</th><th>Measured &divide; ceiling</th><th>Why the gap</th><th>Section</th></tr>
+<tr><td>Training 35,788 tokens/s (114.5 ms per 4,096 tokens)</td><td class="n">62,000 tokens/s (the step's floor, 66.1 ms: matmuls and causal attention at 220.7 TFLOP/s, the optimizer's bytes at 1,684 GB/s)</td><td class="n">58% (MFU 52.9%)</td><td>matmuls at 93% of the measured roof; 34 ms of kernels that do no model FLOPs, 14 ms of slow attention, 4 ms of gaps</td><td>2, 3</td></tr>
+<tr><td>Decode, batch 1: 416 tokens/s</td><td class="n">1,701 (990 MB at 1,684 GB/s)</td><td class="n">24% (MBU 23%)</td><td>about 1,200 small kernels with fixed costs (lesson 4)</td><td>4</td></tr>
+<tr><td>Decode, batch 64: 22,670 tokens/s</td><td class="n">96,750</td><td class="n">23% (MBU 22%)</td><td>likely the same fixed costs, shared by 64 sequences</td><td>4</td></tr>
+<tr><td>Prefill, 64 prompts: 197,500 tokens/s</td><td class="n">308,000 (0.716 GFLOP per token at 220.7)</td><td class="n">64% (MFU 67.7%)</td><td>not profiled here</td><td>4</td></tr>
+<tr><td>18 trillion tokens</td><td class="n">5.34 &times; 10<sup>22</sup> FLOPs</td><td></td><td>133,000 RTX 5090-hours, about $185,000 rented; $127,000 on B200s at 40% MFU</td><td>5</td></tr>
+</table></div>
+<p><b>This lesson's 6 core ideas:</b></p>
+<ol class="dl-core">
+<li><b>FLOPs per token</b>: 2 FLOPs per multiplied weight, so a forward pass is about 2<i>N</i> plus attention's 4 &times; positions &times; width &times; layers; a looked-up table costs nothing (the 0.5B guest's tied table is multiplied once as its output layer). The 0.5B guest's decode token: 0.999 GFLOP; the 7B's 14.19.</li>
+<li><b>Training compute, 6ND</b>: backward multiplies every weight twice more, so training is 6<i>N</i> per token plus attention (1.10 times 6<i>N</i> at 1,024 tokens per sequence, 1.42 at 4,096, counted on the bench); a run is <i>C</i> &asymp; 6<i>ND</i>.</li>
+<li><b>Model FLOPs utilization (MFU)</b>: the model's FLOPs per second over the datasheet's dense peak, with the attention count stated: 52.9% for the bench's training step (attention by its causal half, backward at twice forward), 55.5% compiled; HFU also counts recomputation.</li>
+<li><b>Tokens per second: prefill and decode</b>: decode is bounded by bandwidth over bytes per step (tokens/s = batch &divide; step time; MBU its utilization), prefill by peak over FLOPs per token; TTFT and TPOT are what each user waits.</li>
+<li><b>Costing a training run</b>: GPU-hours = <i>C</i> &divide; (peak &times; MFU) &divide; 3,600; cost = hours &times; price &divide; goodput. The cheapest hour is not the cheapest run.</li>
+<li><b>Costing a serving fleet</b>: $ per million tokens = price per hour &divide; (tokens/s &times; 3,600) &times; 10<sup>6</sup>; GPUs = load &divide; tokens/s per GPU; the batch, capped by latency and the caches, sets both.</li>
+</ol>
+<p><b>Formulas</b></p>
+<div class="fm"><div class="eq">forward FLOPs per token &asymp; 2<i>N</i> + 4 &times; positions &times; width &times; layers</div><div class="eq">training compute <i>C</i> &asymp; 6<i>ND</i> (+ attention)</div><div class="eq">MFU = tokens/s &times; FLOPs per token &divide; peak FLOP/s</div><div class="eq">decode tokens/s &le; <i>B</i> &times; bandwidth &divide; (weight bytes + <i>B</i> &times; KV bytes per sequence); prefill tokens/s &le; peak &divide; FLOPs per token</div><div class="eq">GPU-hours = <i>C</i> &divide; (peak &times; MFU) &divide; 3,600; cost = GPU-hours &times; price &divide; goodput</div><div class="eq">$ per million tokens = price &divide; (tokens/s &times; 3,600) &times; 10<sup>6</sup></div></div>
+<div class="tw"><table class="dl-t">
+<tr><th>Term</th><th>Meaning</th></tr>
+<tr><td>FLOPs per token, <i>N</i></td><td>Arithmetic to push one token through the model; the number of weights that are multiplied</td></tr>
+<tr><td>Tied embeddings</td><td>One table used both to look up input tokens and as the output layer</td></tr>
+<tr><td>KV cache</td><td>The keys and values of earlier positions, kept between decode steps</td></tr>
+<tr><td>Training compute <i>C</i>, <i>D</i>, 6<i>ND</i></td><td>A run's FLOPs; its training tokens; the rule <i>C</i> &asymp; 6<i>ND</i></td></tr>
+<tr><td>MFU, HFU</td><td>Model FLOPs per second over the peak; the same counting recomputed FLOPs too</td></tr>
+<tr><td>Peak (datasheet, at the clock held)</td><td>The datasheet's dense rate at its boost clock; the same scaled to the clock the GPU actually ran</td></tr>
+<tr><td>Prefill, decode</td><td>Reading a prompt in one pass; one new token per sequence per step</td></tr>
+<tr><td>Throughput, TTFT, TPOT</td><td>Tokens per second over all sequences; time to first token; time per output token (one decode step)</td></tr>
+<tr><td>MBU</td><td>Bytes the model must read per second over the peak bandwidth</td></tr>
+<tr><td>GPU-hour, goodput</td><td>One GPU for one hour; the share of time spent on useful training</td></tr>
+</table></div>
+</div>
+<div class="s3sp"><div class="s3L">
+<p><b>Still open.</b> Every rate in this lesson moved with the clock: the training step held 2,917 MHz at 517 W, the compiled one 2,895 MHz at 567 W, the 8192 matmul 2,647 MHz at its 600 W limit, and the decode steps nearly 2,950 MHz at a few hundred watts. Why does a GPU slow its clock as it draws more power, what does a power limit cost a run, and what do the watts cost?</p>
+<p><b>Next: lesson 7, Power, clocks and heat (coming).</b></p>
+<p class="small mute">The Advanced tab keeps the earlier version of this page, worked on Llama 3.1 8B and one H100: the FLOP count part by part and its four corrections, the memory of a training step, published runs' MFU and PaLM's HFU rebuilt, an M1 Pro measurement, serving and costing tables, and communication bytes per kind of parallelism. The FLOP and memory ledger and the Run and serving planner tabs are its calculators.</p>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">The zoom ladder: this lesson worked on the whole GPU, and priced the cluster</div>
+<div id="l6-ladder"></div>
+<p class="an-cap">The course's seven rungs, from one multiply-add to the data centre; lesson 7 stays on the whole GPU and asks about its power.</p>
+</div></div></div></div>
+</section>

@@ -6,9 +6,9 @@
 // Heights in the memory tray are drawn to scale (80 GB = 2 units); the work block's size, positions and the tile field's layout are illustrative.
 (function(){
   if(!document.getElementById('stg-hero')||!window.PMD)return;const {at,off,mix,lerp}=S3;
-  const D=window.PMD,G=1e9,WB=2*D.l8_P/G,KV=D.kv_seq_4k_GB,ST=D.states_fsdp8_GB,AL=D.act_layers_flash_GB,LG=D.act_post_GB;
+  const D=window.PMD,G=1e9,WB=D.l8_wread_GB,KV=D.kv_seq_4k_GB,ST=D.states_fsdp8_GB,AL=D.act_layers_flash_GB,LG=D.act_post_GB;
   const n=(v,d)=>v.toLocaleString('en-US',{minimumFractionDigits:d||0,maximumFractionDigits:d||0});
-  const NG=Math.round(D.gpus_30d_h100);
+  const NG=D.gpus_30d_h100;
   window.PM_HERO={step_tf:D.step_tf_8k,step_s:D.anim_time_s.flash,peak:D.anim_peaks_GB.flash,state:ST,act:AL+LG,read:WB+KV,ms:D.tpot_b1_ms,tps:D.tps_b1,
     flops:D.c8_15t,gpuh:D.gpuh_h100,usd:D.usd_h100,gpus:NG}; // checked by check/check_stages.mjs
   const HU=2/80,DIE=[-.75,.06,0],TRAY=[1.25,.06,0],TW=1.3,TD=1.7,WORK=[-3.9,0,0],FIELD=[-.6,0,-5.4];
@@ -51,7 +51,7 @@
       R.box(WORK,[1.0,.5,1.0],{fill:mix(P.paper,P.c5,.5),a:e});lab([WORK[0],.5,0],'15T tokens',{dy:-14,b:1,c:P.c5,a:e});
       R.flowArc([WORK[0],.55,-.3],[FIELD[0]-1.4,.05,FIELD[2]+1.6],1.2,{c:P.c5,a:e,r:.09,n:14,speed:1.6});
       lab([FIELD[0],0,FIELD[2]-3.2],n(NG)+' H100s × 30 days (90% goodput)',{dy:-12,b:1,c:P.c1,a:e});
-      lab([-.6,0,1.3],'7.2e23 FLOPs ÷ (989.5 TFLOP/s × 40%) = '+n(D.gpuh_h100/1e3)+'K H100-hours · $'+n(D.usd_h100/1e6,2)+'M',{dy:24,b:1,a:e})}
+      lab([-.6,0,1.3],n(D.c8_15t/1e23,2)+'e23 FLOPs ÷ (989.5 TFLOP/s × 40%) = '+n(D.gpuh_h100/1e3)+'K H100-hours · $'+n(D.usd_h100/1e6,2)+'M',{dy:24,b:1,a:e})}
   }
   const views=[{cam:[.32,.5],bounds:[[-4.6,0,-1.4],[2.2,1.4,1.4]]},{cam:[.42,.42],bounds:[[-1.6,0,-1.3],[3.4,2.2,1.3]]},{cam:[.42,.52],bounds:[[-1.8,0,-1.4],[2.2,.8,1.4]]},
     {cam:[.38,.78],bounds:[[-4.6,0,-8.4],[2.2,1,2]]}];

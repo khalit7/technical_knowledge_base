@@ -9,7 +9,7 @@ cd "$(dirname "$0")"
 [ -n "$M1" ] && sh code/run_m1.sh
 python3 recompute.py > /dev/null      # out/recompute.json; asserts formula = traced count
 python3 code/gen_data.py              # parts/24_js_pmd.js
-sh build.sh                           # ../index.html
+bash build.sh                          # ../index.html
 python3 check/check_embed.py          # prose numbers = out/recompute.json; embedded data = recompute
 PAGE="$(cd .. && pwd)"
 cd ../../../../..                     # repo root

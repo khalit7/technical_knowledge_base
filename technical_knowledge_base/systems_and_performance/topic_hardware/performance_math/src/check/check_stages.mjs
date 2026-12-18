@@ -24,9 +24,9 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   const p = await b.newPage(); const errs = [];
   p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
-  await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(400);
+  await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(400); await p.click('#tabs button[data-t="t-adv"]'); await wait(400);
   const tag = `${scheme} ${width}`, shoot = width === 1400 || width === 390;
-  const audit = async (where, tab = 't-read') => {
+  const audit = async (where, tab = 't-adv') => {
     const r = await p.evaluate(tab => { const c = document.getElementById(tab).cloneNode(true); c.querySelectorAll('pre,code').forEach(x => x.remove());
       return { bad: (c.innerText.match(/.{0,30}(?<![-\w])(NaN|undefined|Infinity)\b.{0,30}/g) || []), side: document.documentElement.scrollWidth > innerWidth, box: (b => b && !b.hidden ? b.textContent : '')(document.getElementById('jsErr')) } }, tab);
     if (r.bad.length) problems.push(`${tag} ${where}: ${r.bad.join(' | ')}`); if (r.side) problems.push(`${tag} ${where}: sideways scroll`); if (r.box) problems.push(`${tag} ${where}: error box ${r.box}`);
@@ -45,11 +45,11 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     if (r === null) { problems.push(`${tag}: ${id} is not registered in window.PMSTG`); return }
     r.forEach(x => problems.push(`${tag}: ${id} ${where}: labels overlap or leave the card: ${x}`));
   };
-  const cols = await p.$$eval('#t-read .s3sp', xs => xs.map(x => getComputedStyle(x).display));
+  const cols = await p.$$eval('#t-adv .s3sp', xs => xs.map(x => getComputedStyle(x).display));
   if (width === 1400 && (cols.length !== SPLITS || cols.some(c => c !== 'grid'))) problems.push(`${tag}: splits are not ${SPLITS} two-column grids (${cols.length}: ${cols})`);
   if (width < 1100 && cols.some(c => c === 'grid')) problems.push(`${tag}: a split is two columns below 1100 px`);
   if (width === 1400) {
-    const over = await p.$$eval('#t-read .s3R', xs => xs.map(x => { const r = x.getBoundingClientRect(), k = x.firstElementChild && x.firstElementChild.getBoundingClientRect(); return k && r.width && (k.right > r.right + 1 || k.left < r.left - 1) ? x.innerHTML.slice(0, 40) : '' }).filter(Boolean));
+    const over = await p.$$eval('#t-adv .s3R', xs => xs.map(x => { const r = x.getBoundingClientRect(), k = x.firstElementChild && x.firstElementChild.getBoundingClientRect(); return k && r.width && (k.right > r.right + 1 || k.left < r.left - 1) ? x.innerHTML.slice(0, 40) : '' }).filter(Boolean));
     over.forEach(o => problems.push(`${tag}: right-column content wider than its column: ${o}`));
     // the step lists against the page's own data, recomputed here
     const r = await p.evaluate(() => { const out = [], txt = el => el.textContent.replace(/\s+/g, ' ').trim(), n = (x, d = 0) => x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -59,9 +59,9 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
       const H = window.PM_HERO;
       need('sx-hero', 0, n(H.step_tf) + ' TFLOP'); need('sx-hero', 0, n(H.step_s, 2) + ' s'); need('sx-hero', 0, n(D.ledger_l8['8192'].traced_total / G, 1) + ' GFLOP per token');
       need('sx-hero', 1, n(H.state, 1) + ' GB of model state'); need('sx-hero', 1, n(H.act, 1) + ' GB of activations'); need('sx-hero', 1, 'about ' + n(H.peak) + ' GB');
-      need('sx-hero', 2, n(2 * D.l8_P / G, 2) + ' GB of weights'); need('sx-hero', 2, n(D.kv_seq_4k_GB, 2) + ' GB KV cache'); need('sx-hero', 2, n(H.ms, 2) + ' ms'); need('sx-hero', 2, n(H.tps) + ' tokens/s');
+      need('sx-hero', 2, n(D.l8_wread_GB, 2) + ' GB of multiplied weights'); need('sx-hero', 2, n(D.kv_seq_4k_GB, 2) + ' GB KV cache'); need('sx-hero', 2, n(H.ms, 2) + ' ms'); need('sx-hero', 2, n(H.tps) + ' tokens/s');
       need('sx-hero', 3, n(H.gpuh / 1e3) + 'K H100-hours'); need('sx-hero', 3, '$' + n(H.usd / 1e6, 2) + 'M'); need('sx-hero', 3, n(H.gpus) + ' H100s');
-      if (Math.abs(H.flops - 7.2e23) / 7.2e23 > .01) out.push('Fig. 1 run FLOPs ' + H.flops);
+      if (Math.abs(H.flops - 6 * D.l8_matmulN * 15e12) > 1e12) out.push('Fig. 1 run FLOPs ' + H.flops);   // N: multiplied weights (review round 1)
       // Fig. 2: the volume
       const F = window.PM_FLOPS, L8 = D.ledger_l8['8192'], L128 = D.ledger_l8['131072'];
       need('sx-flops', 0, n(F.mm1 / 1e6, 1) + ' MFLOP'); need('sx-flops', 0, n(F.mm8k / G) + ' GFLOP');
@@ -143,7 +143,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   }
   await audit('end');
   for (const t of ['t-ledger', 't-plan', 't-more']) { await p.click(`#tabs button[data-t="${t}"]`); await wait(400); await audit(t, t); if (shoot) await p.screenshot({ path: `${shots}/x-tab-${t}-${scheme}-${width}.png`, fullPage: true }); }
-  await p.click('#tabs button[data-t="t-read"]');
+  await p.click('#tabs button[data-t="t-adv"]');
   if (errs.length) problems.push(`${tag}: errors ${errs.join(' | ')}`);
   console.log(tag, 'done'); await p.close();
 }

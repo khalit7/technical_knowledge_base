@@ -63,3 +63,17 @@ Rejected for 3D (kept 2D):
 - Serving's prefill and decode: the decode step reading weights and KV cache is the sibling Memory technology's Fig. 3; linked instead of redrawn.
 - Communication bytes per parallelism scheme: Distributed Training and Interconnects own the layouts and the collectives.
 - The ledger and planner tabs: calculators; stay full width.
+
+## Lesson 6 rebuild (2026-12-18): the Reading tab's visuals
+The ideas above now sit in the Advanced tab (the earlier Reading tab). The new Reading tab draws from `out/l6.json` (`parts/28_js_l6_figs.js`, data `window.L6`) and the course world's `world_draw.js`:
+| Figure | Concept | Kind | Why this kind |
+|---|---|---|---|
+| The bench card (world) | the machine every number comes from | static card | shared across the course |
+| f1: decode FLOPs by part | FLOPs per token | horizontal bars, linear | parts of one sum; the lookup's 0 is the point |
+| f2: training GFLOP per token at 1,024 and 4,096 tokens, 6N line | 6ND and what it leaves out | stacked bars | 6N as a fixed block, attention growing on top |
+| f3: one training step by kernel group, floors as ticks | MFU, where the time goes | bars with floor ticks | measured against counted, group by group |
+| f4: decode tokens/s against batch, measured and ceiling | tokens per second | log-log lines | a ceiling that grows with batch and a measured rate that follows |
+| f5: GPU-hours and dollars for 18T tokens on three chips | costing a run | paired bars | hours and dollars rank the chips differently |
+| f6: dollars per million tokens against batch | costing a fleet | log-log lines | the batch sets the price |
+| Zoom ladder (world) | where the lesson sits | static | course convention |
+Rejected: an animation of the step's kernels on a timeline (the change in time is not the point; the split is); a 3D view (no depth carries information).

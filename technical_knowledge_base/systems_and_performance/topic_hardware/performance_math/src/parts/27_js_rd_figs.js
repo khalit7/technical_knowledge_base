@@ -38,7 +38,7 @@
   function mfu(){const el=$('rd-mfu');if(!el)return;const W=RD.width(el),narrow=W<560;
     const m1=P.m1.map(r=>r.mfu),rows=[
       ['MT-NLG 530B, 2,240 A100',P.mtnlg_mfu,0,'var(--c1)'],['PaLM 540B, 6,144 TPU v4',P.palm_mfu,P.palm_hfu_ours,'var(--c3)'],
-      ['Llama 3 405B, 8,192 H100',P.l3_mfu_430,0,'var(--c4)'],['DeepSeek-V3, H800',P.dsv3_mfu_bf16,0,'var(--c2)'],
+      ['Llama 3 405B, 8,192 H100',P.l3_mfu_430,0,'var(--c4)'],['DeepSeek-V3, H800 (FP8)',P.dsv3_mfu_fp8,0,'var(--c2)'],
       ['Two 8B layers, M1 Pro (measured)',Math.max(...m1),0,'var(--c6)',Math.min(...m1)],['Llama 3.1 8B, model-card hours',P.card_mfu_l8,0,'var(--dim)']];
     const lw=narrow?0:200,pr=44,rh=narrow?42:28,pt=6,H=pt+rows.length*rh+22,sx=v=>lw+(W-lw-pr)*v;let b='';
     b+='<defs><pattern id="rd-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--soft)"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--c3)" stroke-width="3"/></pattern></defs>';

@@ -47,10 +47,12 @@ close(js.act.l8, rc.act_layer_tok_l8, 'act l8'); close(js.act.l70, rc.act_layer_
 close(js.act.tot / 1e9, rc.act_total_formula_flash_GB, 'act total');
 for (const m of ['eager', 'flash', 'ckpt']) close(js.anim[m].peak / 1e9, rc.anim_peaks_GB[m], 'anim peak ' + m);
 close(js.anim.flash.total, rc.step_tf_8k * 1e12, 'anim flops (trace adds 128 FLOPs per token of RoPE)', 1e-8);
-close(js.run.gpuh, rc.gpuh_h100, 'gpuh h100'); close(js.run.cost / 0.9 * 0.9, rc.usd_h100_good90, 'usd h100 good');
-close(js.run.gpus, rc.gpus_30d_h100, 'gpus 30d'); close(js.run.gpuh_b, rc.gpuh_b200, 'gpuh b200'); close(js.run.cost_b, rc.usd_b200_good90, 'usd b200');
-close(js.serve.b1.usd, rc.usd_mtok_b1, 'usd b1'); close(js.serve.b64.usd, rc.usd_mtok_b64, 'usd b64'); close(js.serve.b64.B, 64, 'batch 64 row');
-close(js.serve.b1.t_ms, rc.tpot_b1_ms, 'tpot b1'); close(js.serve.b64.total, rc.tps_b64, 'tps b64');
+// the planner is the root's calculator (copied unchanged): it is checked against the root model's values (root_*), which count
+// Llama's untied input table in full; the page's prose uses the corrected ones (review round 1, 2026-12-18)
+close(js.run.gpuh, rc.root_gpuh_h100, 'gpuh h100'); close(js.run.cost / 0.9 * 0.9, rc.root_usd_h100_good90, 'usd h100 good');
+close(js.run.gpus, rc.root_gpus_30d_h100, 'gpus 30d'); close(js.run.gpuh_b, rc.root_gpuh_b200, 'gpuh b200'); close(js.run.cost_b, rc.root_usd_b200_good90, 'usd b200');
+close(js.serve.b1.usd, rc.root_usd_mtok_b1, 'usd b1'); close(js.serve.b64.usd, rc.root_usd_mtok_b64, 'usd b64'); close(js.serve.b64.B, 64, 'batch 64 row');
+close(js.serve.b1.t_ms, rc.root_tpot_b1_ms, 'tpot b1'); close(js.serve.b64.total, rc.root_tps_b64, 'tps b64');
 close(js.roof.ridge, rc.ridge_h100, 'ridge'); close(js.roof.i1, rc.roof_mm['1'].I, 'I m=1'); close(js.roof.i64, rc.roof_mm['64'].I, 'I m=64'); close(js.roof.i8k, rc.roof_mm['8192'].I, 'I m=8192'); close(js.roof.iR, rc.ridge_h100, 'm at ridge');
 for (const k in rc.cost_presets) { close(js.cost[k].fl, rc.cost_presets[k].flops, 'cost flops ' + k); close(js.cost[k].h, rc.cost_presets[k].hours, 'cost hours ' + k); }
 console.log(`check_page: ${n - bad} of ${n} comparisons match` + (bad ? `, ${bad} MISMATCH` : ''));

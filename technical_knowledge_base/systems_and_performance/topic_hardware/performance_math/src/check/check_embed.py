@@ -1,7 +1,7 @@
 """Confirm that the numbers written in the page's prose and tables equal out/recompute.json (rounded as printed),
 and that the embedded data (window.PMD) is exactly out/recompute.json without the animation steps.
 Run from anywhere: python3 check/check_embed.py"""
-import json, os, re
+import json, math, os, re
 here = os.path.dirname(os.path.abspath(__file__))
 src = os.path.join(here, "..")
 html = open(os.path.join(src, "..", "index.html"), encoding="utf-8").read()
@@ -53,7 +53,7 @@ need = [
     (f"{R['palm_hw_tf_tok_ours']:.3f} TFLOP, against Table 22", "palm hw"), (f"that is {R['kor_530_ratio']:.3f}", "kor ratio"),
     (f"56.0 &times; 1.017 = {100 * R['kor_530_hfu_from_mfu']:.1f}", "kor hfu"),
     # section 5
-    (f">{pc(R['mtnlg_mfu'])}<", "mtnlg"), (f">{pc(R['l3_mfu_430'])}<", "l3"), (f">{pc(R['dsv3_mfu_bf16'])}<", "dsv3"), (f"{pc(R['dsv3_mfu_fp8'])}.", "dsv3 fp8"),
+    (f">{pc(R['mtnlg_mfu'])}<", "mtnlg"), (f">{pc(R['l3_mfu_430'])}<", "l3"), (f">{pc(R['dsv3_mfu_fp8'])}<", "dsv3 fp8"), (f"BF16 peak it would read {pc(R['dsv3_mfu_bf16'])}.", "dsv3 bf16"),
     (f"{c(R['l3_tokens_batch'])} tokens per step", "l3 tokens"), (f"<b>{R['l3_step_s_6n']:.1f} s</b>", "l3 step"), (f"{R['l3_step_s_attn']:.1f} s. Meta", "l3 step attn"),
     (f"({pc(R['l3_attn_share'])} more FLOPs)", "l3 attn"), (f"that is {R['l3_tok_s_gpu']:.0f} tokens per second", "l3 tok/s"),
     (f"an implied {pc(R['card_mfu_l8'])}", "card mfu"),
@@ -75,7 +75,7 @@ need = [
     (f">${R['usd_b200'] / 1e6:.2f}M; ${R['usd_b200_good90'] / 1e6:.2f}M with goodput", "usd b200"), (f">{R['gpus_30d_b200']:.0f}<", "gpus b200"),
     (f"{R['card_gpuh_l8'] / R['gpuh_h100']:.1f} times our {R['gpuh_h100'] / 1e3:.0f}K: at list price ${R['card_usd_l8'] / 1e6:.1f}M", "card"),
     (f"takes {R['ft_1b_hours']:.1f} hours", "ft hours"), (f"about ${R['ft_1b_usd']:.0f} at list", "ft usd"),
-    (f"about {R['serve_capacity_h100']:.0f} H100s at batch 64, or {R['serve_capacity_h100_b1']:.0f} at batch 1", "capacity"),
+    (f"about {math.ceil(R['serve_capacity_h100'])} H100s at batch 64, or {math.ceil(R['serve_capacity_h100_b1'])} at batch 1", "capacity"),
     # section 2 (roofline) and section 7 (run cost), added 2026-10-23
     (f"finishes the arithmetic in {R['roof_ex']['1']['t_compute_us']:.3f} &micro;s and then waits {R['roof_ex']['1']['t_read_us']:.1f} &micro;s", "roof b1"),
     (f"{R['roof_ex']['1']['flops'] / 1e6:.1f} MFLOP for {R['roof_ex']['1']['bytes'] / 1e6:.1f} MB moved", "roof b1 bytes"),

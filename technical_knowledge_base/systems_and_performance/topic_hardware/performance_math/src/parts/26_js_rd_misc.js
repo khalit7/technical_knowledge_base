@@ -56,7 +56,7 @@
       d.innerHTML='<div class="q">9. Two Llama 3.1 8B layers, 2,048 tokens, forward and backward: '+X.sig(a.flops/1e12,3)+' TFLOP in '+X.sig(a.median_s,3)+' s on the M1 Pro GPU (peak 5.06 TFLOP/s). What MFU?</div><div class="opts"><button data-a="0">About 15%</button><button data-a="0">About 40%</button><button data-a="1">About 70%</button></div><div class="ans" hidden>'+X.sig(a.flops/1e12,3)+'e12 / '+X.sig(a.median_s,3)+' s = '+X.sig(a.achieved_tf,3)+' TFLOP/s, '+X.sig(a.mfu*100,3)+'% of 5.06. High, because the M1 has no tensor cores (a low ridge) and nothing else (network, pipeline) gets in the way.</div>'}}
   function all(){led();saved();m1();m1text()}
   all();RD.onRender(()=>{led();saved();m1()});RD.onResize(()=>{led();m1()});
-  document.querySelectorAll('#t-read .pr').forEach(pr=>{const ans=pr.querySelector('.ans');
+  document.querySelectorAll('#t-adv .pr').forEach(pr=>{const ans=pr.querySelector('.ans');
     pr.querySelectorAll('.opts button').forEach(b=>b.addEventListener('click',()=>{
       pr.querySelectorAll('.opts button').forEach(x=>x.classList.remove('right','wrong'));
       b.classList.add(b.dataset.a==='1'?'right':'wrong');pr.querySelectorAll('.opts button[data-a="1"]').forEach(x=>x.classList.add('right'));ans.hidden=false}))});

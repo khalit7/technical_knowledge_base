@@ -19,6 +19,7 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   await page.goto(url, { waitUntil: 'load' });
+  await page.click('#tabs button[data-t="t-adv"]');   // the earlier Reading tab moved to Advanced (lesson 6 rebuild, 2026-12-18)
   const bad = async tag => {
     checks++;
     const r = await page.evaluate(() => { const t = document.body.innerText; return { nan: /\bNaN\b/.test(t), und: /\bundefined\b/.test(t), inf: /\bInfinity\b/.test(t), sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, err: document.getElementById('jsErr').hidden ? '' : document.getElementById('jsErr').textContent }; });
@@ -26,15 +27,15 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
     if (p.length) { fails++; console.log('FAIL', w, scheme, tag, p.join(', ')); }
   };
   const setVal = (id, v) => page.evaluate((id, v) => { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); }, id, v);
-  // Reading: the memory animation became the 3D stage Fig. 3 (2026-11-12); check_stages.mjs steps it, checks autoplay and reduced motion
-  // Reading: the roofline slider over every position, the run-cost presets at both MFU ends (added 2026-10-23)
+  // Advanced: the memory animation became the 3D stage Fig. 3 (2026-11-12); check_stages.mjs steps it, checks autoplay and reduced motion
+  // Advanced: the roofline slider over every position, the run-cost presets at both MFU ends (added 2026-10-23)
   for (let v = 0; v <= 14; v++) { await setVal('rd-roof-m', v); await bad('roof ' + v); if (v === 9 || v === 14) { const el = await page.$('#rd-roof-card'); await el.screenshot({ path: `${shots}/rd-roof-${v}-${w}-${scheme}.png` }); } }
   await setVal('rd-roof-m', 0);
   for (const pr of ['l8', 'dsv3', 'l405']) { await page.evaluate(pr => document.querySelector('#rd-cost-p button[data-m="' + pr + '"]').click(), pr);
     for (const v of [0.1, 0.6]) { await setVal('rd-cost-mfu', v); await bad('cost ' + pr + ' ' + v); }
     const el = await page.$('#rd-cost-card'); await el.screenshot({ path: `${shots}/rd-cost-${pr}-${w}-${scheme}.png` }); }
   await page.evaluate(() => document.querySelector('#rd-cost-p button[data-m="l405"]').click());
-  await page.evaluate(() => document.querySelectorAll('#t-read .pr .opts button').forEach(b => b.click()));
+  await page.evaluate(() => document.querySelectorAll('#t-adv .pr .opts button').forEach(b => b.click()));
   await bad('read drills');
   for (const id of ['rd-led-card']) { const el = await page.$('#' + id); await el.screenshot({ path: `${shots}/${id}-${w}-${scheme}.png` }); }
   { const el = await page.$('#rd-m1'); await el.screenshot({ path: `${shots}/rd-m1-${w}-${scheme}.png` }); }

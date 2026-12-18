@@ -28,10 +28,10 @@ Update this table at every change of stage (it is the record a resumed session t
 | Lesson 3 Memory (`memory_technology`, reused) | PUBLISHED | 44 + 6 min; retitled "Memory: the hierarchy from registers to DRAM" (pages.json, Notion, OWNERS); time quotes updated on 13 pages (performance_math: L6 author) |
 | Lesson 4 The roofline (`the_roofline`, new) | PUBLISHED | 36 + 6 min; Notion 43a5c17b0d0d81d3b56ff233fb3e0298; linked from L0, L2, L3; L5 relinks at its publish |
 | Lesson 5 Number formats in silicon (`number_formats_in_silicon`, new) | PUBLISHED | 39 + 4 min; Notion 43a5c17b0d0d817f82e3f8e8d545a450; linked from L0, L1, L2, L4 |
-| Lesson 6 Performance math (`performance_math`, reused) | authoring | brief_l6.txt; author running |
-| Lesson 7 Power, clocks and heat (`power_clocks_and_heat`, new) | authoring | brief_l7.txt; author running |
-| Lesson 8 Connecting GPUs in a node (`connecting_gpus_in_a_node`, new) | todo | |
-| Lesson 9 Networks for clusters (`interconnects_and_scaling`, reused) | todo | prereqs L8, LLM L6 |
+| Lesson 6 Performance math (`performance_math`, reused) | final polish | r6: s2 s3 s4 at 3; expert no errors; `l6/fix_final.txt` sent; then publish |
+| Lesson 7 Power, clocks and heat (`power_clocks_and_heat`, new) | final polish | r6: s4 s5 at 3; expert no errors; `l7/fix_final.txt` sent; then publish |
+| Lesson 8 Connecting GPUs in a node (`connecting_gpus_in_a_node`, new) | fixing r3 | r3: s4 s7 at 3; expert 2 errors (last bucket, NVLink width); `l8/fix_r3.txt` sent |
+| Lesson 9 Networks for clusters (`interconnects_and_scaling`, reused) | review r3 | r2 fixes applied (43 + 5 min); r3 cold read + expert |
 | Lesson 10 TPUs and other accelerators (`tpus_and_other_accelerators`, reused) | todo | |
 | Lesson 11 Making chips (`making_chips`, new) | todo | |
 | Lesson 12 The data centre (`power_cooling_and_reliability`, reused) | todo | |

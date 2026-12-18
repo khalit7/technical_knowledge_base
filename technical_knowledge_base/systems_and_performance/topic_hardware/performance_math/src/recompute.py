@@ -253,17 +253,42 @@ R["mem_b64_GB"] = d64["mem_need"]
 p70 = prefill(dict(base, model="l70", chips=8, prompt=32768, eff=0.5))
 R["ttft_70b_32k_s"] = p70["t_ms"] / 1e3
 R["prefill_70b_32k_attn_share"] = (p70["flops"] - 2 * L70["P"] * 32768) / p70["flops"]
+# Review round 1 (2026-12-18): the root's decode() and prefill() count Llama's untied input table as read and multiplied in
+# full; a step only looks up one row per token (the lesson's own rule, section 1). The root's values are kept as root_* for
+# check_page.mjs (the planner tab is the root's calculator, copied unchanged); the page's prose uses the corrected ones.
+for k in ("ttft_4k_ms", "tpot_b1_ms", "tps_b1", "tpot_b64_ms", "tps_b64", "usd_mtok_b1", "usd_mtok_b64"):
+    R["root_" + k] = R[k]
+emb8, emb70 = L8["h"] * L8["V"], L70["h"] * L70["V"]
+def dec_untied(B, ctx=4096):
+    by = 2 * (L8["P"] - emb8) + B * (2 * L8["h"] + d1["kv_seq"] * 1e9)   # weights once, one table row and one cache per sequence
+    return by / (H100["bw"] * 1e9)
+for B, tag in ((1, "b1"), (64, "b64")):
+    t = dec_untied(B)
+    R[f"tpot_{tag}_ms"], R[f"tps_{tag}"] = t * 1e3, B / t
+    R[f"usd_mtok_{tag}"] = H100["price"] / (B / t * 3600) * 1e6
+R["tps_b64_seq"] = 1 / dec_untied(64)
+R["l8_wread_GB"] = 2 * (L8["P"] - emb8) / 1e9
+p8 = prefill(dict(base, prompt=4096))
+R["ttft_4k_ms"] = (p8["flops"] - 2 * emb8 * 4096) / (H100["peak"]["bf16"] * 1e12) * 1e3
+R["ttft_4k_ms_eff50"] = 2 * R["ttft_4k_ms"]
+fl70 = p70["flops"] - 2 * emb70 * 32768
+R["ttft_70b_32k_s"] = fl70 / (8 * H100["peak"]["bf16"] * 1e12 * 0.5)
+R["prefill_70b_32k_attn_share"] = (fl70 - 2 * (L70["P"] - emb70) * 32768) / fl70
 
 # ---------------- 6. costing a run ----------------
 D15 = 15e12
-C8 = 6 * L8["P"] * D15
+C8 = 6 * (L8["P"] - emb8) * D15   # review round 1: N = multiplied weights (input table only looked up)
 R["c8_15t"] = C8
 for k, ch in (("h100", H100), ("b200", B200)):
     gh = C8 / (ch["peak"]["bf16"] * 1e12 * 0.40) / 3600
     R[f"gpuh_{k}"] = gh
     R[f"usd_{k}"] = gh * ch["price"]
     R[f"usd_{k}_good90"] = gh / 0.9 * ch["price"]
-    R[f"gpus_30d_{k}"] = gh / 0.9 / (30 * 24)
+    R[f"gpus_30d_{k}"] = math.ceil(gh / 0.9 / (30 * 24))   # whole GPUs, rounded up
+C8r = 6 * L8["P"] * D15
+for k, ch in (("h100", H100), ("b200", B200)):
+    ghr = C8r / (ch["peak"]["bf16"] * 1e12 * 0.40) / 3600
+    R[f"root_gpuh_{k}"], R[f"root_usd_{k}_good90"], R[f"root_gpus_30d_{k}"] = ghr, ghr / 0.9 * ch["price"], ghr / 0.9 / (30 * 24)
 R["card_gpuh_l8"] = 1.46e6
 R["card_mfu_l8"] = C8 / (1.46e6 * 3600 * H100["peak"]["bf16"] * 1e12)
 R["card_usd_l8"] = 1.46e6 * H100["price"]
@@ -311,7 +336,7 @@ for m in (1, 8192):
 CP = {}
 CP["l405"] = dict(name="Llama 3 405B", N=L405["P"], D=15.6e12, mfu=400 / 989.5, price=H100["price"], gpus=16384,
                   pub_flops=3.8e25, pub_hours=30.84e6)
-CP["l8"] = dict(name="Llama 3.1 8B", N=L8["P"], D=15e12, mfu=0.40, price=H100["price"], gpus=None, pub_flops=None, pub_hours=1.46e6)
+CP["l8"] = dict(name="Llama 3.1 8B", N=L8["P"] - emb8, D=15e12, mfu=0.40, price=H100["price"], gpus=None, pub_flops=None, pub_hours=1.46e6)
 CP["dsv3"] = dict(name="DeepSeek-V3", N=DS["Pact"], D=14.8e12, mfu=R["dsv3_mfu_bf16"], price=2.0, gpus=2048, pub_flops=None, pub_hours=2.664e6)
 for k, c in CP.items():
     c["flops"] = 6 * c["N"] * c["D"]

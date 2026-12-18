@@ -1,0 +1,22 @@
+
+<section id="rd-s6">
+<h2>A6. Serving: prefill, decode, and tokens per second</h2>
+<p class="small mute"><b>Extends</b> the lesson's section 4 (tokens per second) to Llama 3.1 8B on an H100 with long conversations, where the KV cache dominates. Batching and the KV cache themselves are owned by {{Batching, KV cache and scheduling in depth|n:3c65c17b0d0d819db53bd2c48909e5b2}}.</p>
+<p>A served request has two phases on opposite sides of section 2's ridge. <dfn>Prefill</dfn> runs the whole prompt through the model at once: thousands of tokens per weight read, compute-bound. <dfn>Decode</dfn> then produces one token per step, and each step must read every weight it uses plus the conversation's KV cache (the keys and values of every earlier token, which attention needs): one token per weight read, memory-bound.</p>
+<div class="fm"><div class="eq">time to first token &asymp; prefill FLOPs / (peak &times; efficiency) &nbsp;&nbsp;&nbsp; time per output token &asymp; bytes read per step / bandwidth</div>
+<dl><dt>prefill FLOPs</dt><dd>2N per prompt token, plus attention over the prompt (causal: about half the score square)</dd><dt>bytes per step</dt><dd>weights used (all of them for a dense model) plus every sequence's KV cache</dd></dl></div>
+<div class="tw"><table class="tbl-sm">
+<tr><th>Llama 3.1 8B, BF16, one H100</th><th class="num">Value</th><th>Arithmetic</th></tr>
+<tr><td>Prefill of a 4,096-token prompt</td><td class="num">66.6 ms</td><td>at 100% of 989.5 TFLOP/s; 133.2 ms at 50% (2 &times; 7.50e9 multiplied weights plus causal attention per token)</td></tr>
+<tr><td>KV cache of one 4,096-token conversation</td><td class="num">0.54 GB</td><td>2 (K and V) &times; 32 layers &times; 8 heads &times; 128 &times; 2 bytes = 128 KiB per token</td></tr>
+<tr><td>Decode step, batch 1</td><td class="num">4.64 ms</td><td>(15.01 GB of multiplied weights + 0.54 GB cache) / 3.35 TB/s: <b>215 tokens/s</b> at most</td></tr>
+<tr><td>Decode step, batch 64</td><td class="num">14.7 ms</td><td>weights read once, 64 caches read: 4,343 tokens/s in total, 68 per user; memory 50.4 GB</td></tr>
+<tr><td>Cost per million output tokens at $3.99 per GPU-hour</td><td class="num">$5.14 / $0.26</td><td>batch 1 / batch 64: price / (tokens/s &times; 3,600) &times; 10<sup>6</sup></td></tr>
+</table></div>
+<p class="small mute">The parent's calculator functions (decode, prefill), copied unchanged; ceilings at full bandwidth or full peak, real serving reaches less <span class="der">derived</span>. Lambda on-demand H100 price fetched 2026-10-05 (the Reading tab uses prices read 2026-12-18; they had risen).</p>
+<p><b>Batching is the whole economics of serving.</b> Each step reads the weights once whatever the batch, so 64 users share the 15 GB read and cost 20 times less per token, at the price of each user waiting 3 times longer per token. The cache does not share: at long contexts each conversation's KV reads dominate and batching stops helping, the reason grouped-query attention, latent attention and FP8 caches exist. Cache sizing is {{Long context|n:3fd5c17b0d0d81059ee1ce20c0326dc5}}'s subject, and what one decode step reads is drawn in 3D on the sibling {{Memory technology|n:3f05c17b0d0d818ab063e327e3d7009f}} (its Fig. 3); the step at batch 1 and 64 is animated in the parent's {{Performance calculator|n:3c65c17b0d0d8118beeefaed56da6f8e}}, and tokens per second against cost for any model, chip and batch is the {{Run and serving planner|#t-plan}} tab.</p>
+<p><b>Mixture of experts.</b> At batch 1 a decode step reads only the routed experts: DeepSeek-V3 in FP8 reads 37.6 GB of its 671 GB. But 64 tokens with 8 of 256 experts each touch about 222 experts per layer (uniform routing, 256 &times; (1 &minus; (1 &minus; 8/256)<sup>64</sup>)), so the step reads 585 GB: an MoE's bandwidth advantage disappears at the batch sizes that make serving cheap, while its FLOP advantage stays <span class="der">derived</span>.</p>
+<details class="dp"><summary>Long prompts: prefill grows faster than the prompt <span class="mute">(under a minute)</span></summary><div class="b">
+<p>Llama 3.1 70B with a 32,768-token prompt on 8 H100s at 50% of peak: 1.51 s before the first token, and attention is 24% of those FLOPs (causal count). Prefill time grows faster than linearly with the prompt. Scheduling, paged caches and speculative decoding are {{Topic: inference-and-serving|n:3c65c17b0d0d81c08b3bc95ff45c7b13}}'s.</p>
+</div></details>
+</section>

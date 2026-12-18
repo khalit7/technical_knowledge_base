@@ -1,52 +1,34 @@
-<div class="s3sp"><div class="s3R"><div id="stg-flops"></div></div><div class="s3L">
-<section id="rd-s1">
-<h2>1. FLOPs: 6ND, and what it leaves out</h2>
-<p><b>One matrix multiply.</b> Llama 3.1 8B's query projection is a 4,096 &times; 4,096 weight. Applied to 8,192 tokens it makes 8,192 &times; 4,096 outputs, each a sum of 4,096 products: 4,096 multiplies and 4,096 adds, so 2 &times; 8,192 &times; 4,096 &times; 4,096 = 275 GFLOP. In general an (m &times; k) by (k &times; n) multiply is <b>2mkn FLOPs</b>, and almost all of a transformer's work is of this kind: tokens (m) times a weight matrix (k &times; n).</p>
-<ol class="sx" id="sx-flops">
-<li><b>One matrix multiply.</b> Llama 3.1 8B's query weight W (4,096 &times; 4,096, drawn larger than the model's scale) meets one token's 4,096 numbers: every weight does a multiply and an add, 2 FLOPs, so 33.6 MFLOP per token; for 8,192 tokens, 2 &times; 8,192 &times; 4,096 &times; 4,096 = 275 GFLOP.</li>
-<li><b>Forward: 2N per token.</b> Now the floor is the whole model, one square per billion weights: projections 1.34B, MLP 5.64B, output head 0.53B. Each is 2 FLOPs high, so the forward pass is 2 &times; 7.50B = 15.0 GFLOP per token. The input embedding (0.53B) lies flat: it looks a row up and does no arithmetic.</li>
-<li><b>Backward: 4N more.</b> Every weight is used twice more going back, 2 FLOPs for the gradient of its input (to keep backpropagating) and 2 for the gradient of the weight itself: the blocks reach 6 high, 45.0 GFLOP per token. 6N with N = 8.03B gives 48.18, because it also counts the embedding (the dashed ghost): 6.5% too much at short sequences.</li>
-<li><b>Attention: FLOPs without weights.</b> Each query meets every earlier key and value: 2 &times; 32 layers &times; 8,192 &times; 4,096 = 2.15B numbers per token, 2 FLOPs each forward and 5 backward (FlashAttention recomputes the scores, 2.5 times its forward): 15.0 GFLOP. Counted total 60.06 GFLOP per token, 1.25 &times; 6N; times 8,192 tokens, 492 TFLOP for the step.</li>
-<li><b>At 131,072 tokens.</b> The weights do not change, but the attention floor grows 16 times, to 34.4B numbers: 240.5 GFLOP per token on its own. The step costs 285.5 GFLOP per token, 5.9 &times; 6N; long-context training pays for attention, not for weights.</li>
-</ol>
-<p class="stg-note">Floor areas and heights are to scale (volume is FLOPs per token); positions are illustrative. Parameter counts from the config; GFLOP per token are PyTorch's count of the real model on the meta device, with the full score square counted (the convention of PaLM's formula and of PyTorch's counter) <span class="meas">counted</span>.</p>
-<div class="fm"><div class="eq">forward &asymp; 2N per token &nbsp;&nbsp; backward &asymp; 4N per token &nbsp;&nbsp; training C &asymp; 6 N D</div>
-<dl><dt>N</dt><dd>parameters that take part in a matrix multiply</dd><dt>D</dt><dd>training tokens</dd></dl></div>
-<p>The rule is Kaplan et al.'s ({{Scaling Laws, section 2.1|https://arxiv.org/abs/2001.08361}}; Kaplan's Table 1 is recounted on the {{Scaling Laws paper page|n:3c65c17b0d0d81b08a1debb0c15cd252}}), and PaLM's Appendix B made it the basis of MFU ({{PaLM|https://arxiv.org/abs/2204.02311}}). The {{Matrix calculus and backprop|n:3f05c17b0d0d817e9892e01088179c93}} page derives the factor 2 for backward and measures it on a small model (exactly 2.00 for the matrix products).</p>
-<details class="dp"><summary>The count part by part, with its formulas <span class="mute">(under a minute)</span></summary><div class="b">
-<p>Per token at 8,192 tokens, training (forward and backward), with the full score square counted:</p>
-<div class="tw"><table class="tbl-sm led">
-<tr><th>Part</th><th>Formula per token (training, forward + backward)</th><th class="num">GFLOP</th></tr>
-<tr><td>Attention projections (q, k, v, o)</td><td>6 &times; L &times; (2 h&middot;h + 2 h&middot;1,024)</td><td class="num">8.05</td></tr>
-<tr><td>MLP (gate, up, down)</td><td>6 &times; L &times; 3 h&middot;14,336</td><td class="num">33.82</td></tr>
-<tr><td>Output head (vocabulary 128,256)</td><td>6 &times; h &times; V</td><td class="num">3.15</td></tr>
-<tr><td>Attention core forward (QK<sup>T</sup> and AV)</td><td>L &times; 4 &times; T &times; h</td><td class="num">4.29</td></tr>
-<tr><td>Attention core backward, FlashAttention</td><td>2.5 &times; forward (recomputes the scores)</td><td class="num">10.74</td></tr>
-<tr><td>Input embedding</td><td>a table lookup: 0</td><td class="num">0</td></tr>
-<tr><td><b>Total</b>, counted by PyTorch on the real model</td><td></td><td class="num"><b>60.06</b></td></tr>
-<tr><td>6N, with N = 8.03B</td><td></td><td class="num">48.18</td></tr>
-</table></div>
-<p class="small mute">L = 32 layers, h = 4,096, T = 8,192, V = 128,256. The formula column equals the traced count to within 128 FLOPs per token (the RoPE frequency table) at 2,048, 8,192, 32,768 and 131,072 tokens, and for Llama 3.1 70B at 8,192 <span class="meas">counted</span>. Script: <code>src/code/trace_llama.py</code>.</p>
-</div></details>
-</section>
-</div></div>
-
 <div class="s3sp"><div class="s3L">
-<section id="rd-s1b">
-<p>Four things move the count away from 6N:</p>
-<ul>
-<li><b>The input embedding is not a multiply</b>, it looks a row up. Its 525M parameters are 6.5% of N, so 6N over-counts by that much at short sequences. The output head <i>is</i> a multiply and counts.</li>
-<li><b>Attention over the context</b>: each query meets every earlier key, 4 &times; T &times; h forward FLOPs per layer per token, growing with the sequence while 6N does not. At 2,048 tokens the two effects nearly cancel (+1.3% over 6N); at 8,192 attention adds 24.7%, at 32,768 118%, at 131,072 it is five times 6N.</li>
-<li><b>Causal masking</b>: a causal kernel skips the blocks above the diagonal, about half the score square. Counting full squares (PaLM's 12LHQT, PyTorch's counter) gives the upper figure; the work done is nearer half the attention term. Say which convention you use.</li>
-<li><b>FlashAttention's backward recomputes the scores</b> instead of reading them back, so its attention backward is 2.5 times its forward, not 2 times (counted: 10.74 against 4.29 GFLOP per token).</li>
-</ul>
-<p><b>Mixture of experts.</b> Each token passes through only k of E experts, so FLOPs follow the <dfn>active</dfn> parameters and memory follows the total: DeepSeek-V3 is 671.0B total and 37.55B active, 17.9 times fewer FLOPs per token than a dense model of the same size (parameter counts recounted from its config by the parent's calculator). The router's own FLOPs are tiny; the cost moves to the network (section 8).</p>
-<div class="pr"><div class="q">Predict: training Llama 3.1 8B at 131,072-token sequences. How many times 6N does one token cost?</div><div class="opts"><button data-a="0">About the same</button><button data-a="0">About 1.5 times</button><button data-a="1">About 6 times</button><button data-a="0">About 60 times</button></div><div class="ans" hidden>285.5 GFLOP per token counted, against 48.2 for 6N: <b>5.9 times</b>. The attention core alone is 241 GFLOP per token (counted in full; a causal kernel does about half). This is why long-context training runs as a short final stage (Llama 3 used 131,072 tokens only at the end, at 38% MFU) and why context parallelism exists.</div></div>
-<details class="dp"><summary>The two attention conventions, worked at 8,192 tokens <span class="mute">(1 min)</span></summary><div class="b">
-<p>At 8,192 tokens the attention term is 26.7% of 6N counted in full, 14.3% of the matmul-only 6N counted causally: both conventions are in use.</p>
-<div class="corr"><div class="t">Conventions differ: say which one you use</div>The parent's calculator adds attention as PaLM's 12LHQT in full (15% for 70B at 8,192), the convention published MFUs use; the causal half over matmul-only 6N is 14% for 8B at 8,192. Both are right under their own convention. Counted in full with FlashAttention's backward, the whole step is 24.7% above 6N for 8B and 16.3% for 70B.</div>
-</div></details>
+<section id="l6-flops">
+<h2><span class="num">1</span>FLOPs per token: how much arithmetic is one token?</h2>
+<p class="dl-def"><b>FLOPs per token</b>: the floating-point operations a model does to push one token through it. In a forward pass every weight that is multiplied takes part in one multiply-add with that token's numbers, 2 FLOPs, so a forward pass costs about <b>2<i>N</i></b> FLOPs per token, where <i>N</i> is the number of weights that are multiplied.</p>
+<p><b>The worked instance: the 0.5B guest's decode token.</b> The guest has 24 layers of width 896 (each token is a row of 896 numbers between layers). Count its weights by the part of the model they sit in, and the FLOPs one new token costs in each part:</p>
+<div class="tw"><table class="dl-t" id="l6-t1">
+<tr><th>Part (all 24 layers)</th><th>Weights</th><th>FLOPs for one token</th></tr>
+<tr><td>Attention projections: query, key, value and output matrices, with the biases</td><td class="n">44.07 M</td><td class="n">88.1 M</td></tr>
+<tr><td>MLP: three matrices of 896 &times; 4,864</td><td class="n">313.79 M</td><td class="n">627.6 M</td></tr>
+<tr><td>Output layer: the 151,936 &times; 896 vocabulary table, one score per word</td><td class="n">136.13 M</td><td class="n">272.3 M</td></tr>
+<tr><td>Normalisation scales (elementwise; the 2<i>N</i> rule counts them at 2 FLOPs too)</td><td class="n">0.04 M</td><td class="n">0.1 M</td></tr>
+<tr><td>Input embedding: one row of the same table looked up</td><td class="n">(the same table)</td><td class="n">0</td></tr>
+<tr><td>Attention itself: the new query against 129 cached keys and values (the 128-token prompt and the token)</td><td class="n">none</td><td class="n">11.1 M</td></tr>
+<tr><td><b>The token</b></td><td class="n"><b>494.03 M</b></td><td class="n"><b>999 M = 0.999 GFLOP</b></td></tr>
+</table></div>
+<p>Three things decide the count. <b>Multiplied weights cost 2 FLOPs each</b>: one multiply-add with the token's row. Its attention has 14 query heads of 64 numbers that share 2 key-value heads (<b>grouped-query attention</b>: query heads share keys and values, so fewer are kept and read per token, but attention's FLOPs, set by the 14 query heads, do not shrink; owned by {{Attention variants|n:3fd5c17b0d0d8120859ecc2d0236e846}}), so in each layer the query and output matrices are 896 &times; 896 and the key and value matrices 896 &times; 128; with the query, key and value biases that is 1.84 M weights a layer, 44.07 M over 24 layers. Its MLP has three matrices, each 896 &times; 4,864: up, gate (whose output, through a SiLU, a smooth function that passes positives and damps negatives, scales the up matrix's output number by number) and down: 13.07 M a layer, 313.79 M in all.</p>
+<p><b>A table that is only looked up costs nothing.</b> The first thing the model does is fetch one row of its vocabulary table for the token: a copy, no arithmetic. The 0.5B guest uses the same table again as its output layer, where it is multiplied in full to score every word of the vocabulary; a model built this way is said to have <b>tied embeddings</b>. So every one of its 494.03 million weights is multiplied once per token, except 71,552 biases and normalisation scales that are added or scaled elementwise. We keep them in <i>N</i>, as the table does, so <i>N</i> is the whole parameter count; the error is 0.015%.</p>
+<p><b>Attention adds FLOPs that no weight explains.</b> In every layer each of the 14 query heads compares the token's 64-number query with the 64-number key kept for every earlier position, then sums the positions' 64-number values: so per position 2 (a score and a value sum) &times; 2 (FLOPs a multiply-add) &times; 14 heads &times; 64 numbers &times; 24 layers = 86,016 FLOPs. The keys and values of earlier positions are kept in memory between steps (the <b>KV cache</b>); with the course's 128-token prompt and the new token there are 129 positions, 11.1 MFLOP.</p>
+<p class="slogan">Every multiplied weight costs 2 FLOPs per token; attention adds a term that grows with the context.</p>
+<div class="fm"><div class="eq">forward FLOPs per token &asymp; 2<i>N</i> + 4 &times; positions &times; width &times; layers</div>
+<div class="eq">0.5B guest: 2 &times; 494.03 M + 4 &times; 129 &times; 896 &times; 24 = 988.1 M + 11.1 M = 0.999 GFLOP</div></div>
+<p class="small mute">Here width = 896 = 14 query heads &times; 64; <i>N</i> counts only multiplied weights.</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "N is the parameter count on the model card"</div>Only if every weight is multiplied. The 7B guest, Qwen2.5-7B-Instruct, has 7,615.6 million weights, but its input table (152,064 &times; 3,584 = 545.0 million) is not tied to its output layer: it is only looked up, one row per token. So its <i>N</i> is 7,070.6 million, and its token costs 2 &times; 7,070.6 M plus 52 M of attention (4 &times; 129 positions &times; 3,584 width &times; 28 layers, {{lesson 4|n:43a5c17b0d0d81d3b56ff233fb3e0298}}) = 14.19 GFLOP, 7% less than 2 &times; the card's count.</div>
+<details class="dl-chk"><summary><b>Check (optional):</b> how many FLOPs does the 0.5B guest's token cost when 4,096 positions are cached, and what share of them is attention?</summary><div>Attention: 86,016 &times; 4,097 = 352.4 MFLOP (4,096 earlier positions and the new one). Total 988.1 + 352.4 = 1.34 GFLOP, of which attention is 26%, against 1.1% at 129 positions. The weights' share does not change with the context; attention's grows with every position.</div></details>
+<div class="llm"><div class="t">AT SCALE</div>
+<p>Llama 3.1 8B has 8.03 billion weights; its 0.53-billion input table is only looked up and its output layer is a separate matrix, so <i>N</i> = 7.50 billion and its forward pass is about 15.0 GFLOP per token before attention (counted by PyTorch on the real model; Advanced, A1).</p></div>
+<p class="recap"><b>So far:</b> one token costs 2 FLOPs per multiplied weight plus attention's 4 &times; positions &times; width &times; layers: 0.999 GFLOP for the 0.5B guest at 129 positions, 14.19 GFLOP for the 7B. Next: what training adds to that.</p>
+<p class="srcs">Sources: the shapes from the 0.5B guest's config (Hugging Face, Qwen/Qwen2.5-0.5B-Instruct: <code>tie_word_embeddings: true</code>, 2 key-value heads of 64) and the course world's parameter count (494,032,768); the 7B's counts as lesson 4 makes them (its config: <code>tie_word_embeddings: false</code>); computed in <code>src/lesson_numbers.py</code> (<code>out/l6.json</code>). Llama 3.1 8B: the counts in Advanced A1 (PyTorch on the meta device).</p>
 </section>
-</div><div class="s3R"><div class="s3side"><div class="fig" id="rd-led-card"><h4>At 8,192 tokens the real step costs 25% more than 6N; at 131,072 it costs six times as much</h4>
-<div class="rd-chart" id="rd-led"></div>
-<p class="small mute">Training FLOPs per token of Llama 3.1 8B by part, against 6N (dashed). The bars are PyTorch's count on the real model at each sequence length <span class="meas">counted</span>. The {{FLOP and memory ledger|#t-ledger}} tab draws it for any length and for 70B and 405B.</p></div></div></div></div>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">One decode token of the 0.5B guest: most of the arithmetic is the MLP and the output layer</div>
+<div id="l6-f1" class="l6-fig"></div>
+<p class="an-cap">FLOPs for one new token, by part of the model, counted from the 0.5B guest's shapes (millions of FLOPs, linear scale): MLP 627.6, output layer 272.3, attention projections 88.1, attention over 129 cached positions 11.1, normalisation 0.1; total 0.999 GFLOP. The input embedding's lookup is 0.</p>
+</div></div></div></div>
