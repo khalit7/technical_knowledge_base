@@ -1,8 +1,7 @@
 // ---- Scene, Fig. 2 (section 4): HBM against GDDR7, from window.MEMD. H100 SXM: 5 HBM3 stacks of 1,024 bits (chips h100: 80 GB, 3.35 TB/s;
 // the pin rate nums.h100_pin_gbps derived as bandwidth x 8 / 5,120). RTX 5090: a 512-bit GDDR7 bus at 28 Gb/s (nums.rtx5090_gbs = 1,792 GB/s,
 // the rate is 1,792 x 8 / 512), 32 GB. Energy per bit nums.hbm2_pj and nums.gddr5_pj (O'Connor et al. 2017). One lane is drawn per 64 wires
-// (16 per stack, 8 for the GDDR7 bus) and the dots move at a speed proportional to the pin rate. The 8 DRAM dies per stack, the 8 GDDR7
-// packages (one per 64 bits) and all positions and sizes are illustrative, as the note under the step list says. ----
+// (16 per stack; one per 32-bit GDDR7 package, 16 in all) and the dots move at a speed proportional to the pin rate. The 8 DRAM dies per stack and all positions and sizes are illustrative, as the note under the step list says. ----
 (function(){
   if(!document.getElementById('stg-hbm')||!window.MEMD)return;const {at,off,mix}=S3;
   const D=window.MEMD,h=D.chips.find(c=>c.id==='h100'),g=D.chips.find(c=>c.id==='rtx5090'),N=D.nums;
@@ -10,7 +9,7 @@
   window.MT_HBM={hw:HW,hr:HR,hgbs:HW*HR/8,gw:GW,gr:GR,ggbs:GW*GR/8,lanesH:HL,lanesG:GL,bwx:(h.tbs*1000)/N.rtx5090_gbs,capx:h.gb/g.gb}; // checked by check/check_stages.mjs
   const HX=-3.2,GX=3.4,SX=[-1.08,1.08],SZ=[-.8,0,.8],DIES=8,f0=v=>Math.round(v).toLocaleString('en-US');
   const used=(i,j)=>!(i===1&&j===2),OPEN=[0,0];   // the stack opened in step 2: left column, back row
-  const chips=[[-1.65,-.55],[-1.65,.55],[1.65,-.55],[1.65,.55],[-.55,-1.3],[.55,-1.3],[-.55,1.3],[.55,1.3]];
+  const chips=[];[-.9,-.3,.3,.9].forEach(t=>{chips.push([-1.65,t],[1.65,t],[t,-1.3],[t,1.3])});   // 16 GDDR7 packages of 32 bits (512 / 32)
   function stack(R,c,k,e,a){const P=R.P,op=k===1?e:k>1?1-Math.min(1,k===2?e:1):0,gap=.055*op,dh=.04;
     R.box(c,[.55,.06,.66],{fill:mix(P.paper,P.ink,.22),a,shadow:false});
     for(let d=0;d<DIES;d++)R.box([c[0],c[1]+.06+d*(dh+gap)+gap,c[2]],[.55,dh,.66],{fill:mix(P.paper,P.c1,.35+.04*d),a,shadow:false,lw:.6});
@@ -26,7 +25,7 @@
     const hb=k===2?e:k===4?1:0;
     if(hb>0)SX.forEach((sx,i)=>SZ.forEach((sz,j)=>{if(!used(i,j))return;for(let l=0;l<16;l++){const z=sz-.3+.6*(l+.5)/16,a0=[HX+sx-Math.sign(sx)*.27,.42,z],b0=[HX+Math.sign(sx)*.5,.19,z];
       R.arc(a0,b0,.12,{c:P.c1,w:1,a:hb*.5});R.flowArc(a0,b0,.12,{c:P.c1,r:.03,n:2,speed:.12*HR,a:hb})}}));
-    // RTX 5090: the board, the GPU package, eight GDDR7 packages; one lane per 64 bits at 28 Gb/s
+    // RTX 5090: the board, the GPU package, sixteen GDDR7 packages; one lane per package (32 bits) at 28 Gb/s
     R.box([GX,0,0],[4.4,.05,3.6],{fill:mix(P.paper,P.good,.22),a:ga,dz:100});R.box([GX,.05,0],[1.5,.14,1.5],{fill:mix(P.paper,P.ink,.18),a:ga});
     chips.forEach(([dx,dz])=>R.box([GX+dx,.05,dz],[.5,.08,.5],{fill:mix(P.paper,P.c2,.55),a:ga,shadow:false}));
     const gb=k>=3?(k===3?e:1):0;

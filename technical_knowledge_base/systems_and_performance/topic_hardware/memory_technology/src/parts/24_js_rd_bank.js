@@ -43,7 +43,7 @@ window.BANKSIM=function(mode,P){
     if(k>0){const tn=sim.ev[k-1].data[1];s+='<line x1="'+X(tn)+'" x2="'+X(tn)+'" y1="'+T+'" y2="'+yA+'" style="stroke:var(--ink)" stroke-dasharray="3 3"/>'}
     el.innerHTML=RD.svg(W,H,s,'DRAM bank timeline');
     const done=sim.ev.slice(0,k),acts=done.filter(e=>e.act).length,tn=k?sim.ev[k-1].data[1]:0;
-    cnt.innerHTML=RD.stat('Time',tn+' ns','of '+sim.end+' ns for all 16')+RD.stat('Rows opened',acts,'activates')+RD.stat('Bytes opened / used',MC.fmtN(acts*P.row/1024,0)+' KB / '+MC.fmtN(k*P.req/1024,2)+' KB','activation energy follows rows opened')+RD.stat('Effective rate',k?MC.fmtN(k*P.req/tn,2)+' GB/s':'-','bytes delivered / time');
+    cnt.innerHTML=RD.stat('Time',tn+' ns','of '+sim.end+' ns for all 16')+RD.stat('Rows opened',acts,'activates')+RD.stat('Bytes opened / used',MC.fmtN(acts*P.row/1024,0)+' KiB / '+MC.fmtN(k*P.req/1024,2)+' KiB','activation energy follows rows opened')+RD.stat('Effective rate',k?MC.fmtN(k*P.req/tn,2)+' GB/s':'-','bytes delivered / time');
   }
   // a forward step plays its stretch read by read (about 1.2 s); back, the scrubber and reduced motion jump
   function draw(i){clearInterval(tw);tw=0;const to=K[i],from=i>0?K[i-1]:0;

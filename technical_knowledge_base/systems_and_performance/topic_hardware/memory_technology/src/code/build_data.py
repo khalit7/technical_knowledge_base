@@ -68,7 +68,8 @@ U = {
     "h200": "https://www.nvidia.com/en-us/data-center/h200/",
     "hgx": "https://www.nvidia.com/en-us/data-center/hgx/",
     "bu": "https://developer.nvidia.com/blog/inside-nvidia-blackwell-ultra-the-chip-powering-the-ai-factory-era/",
-    "rubin": "https://developer.nvidia.com/blog/inside-nvidia-rubin-gpu-architecture-powering-the-era-of-agentic-ai/",
+    "rubin": "https://www.nvidia.com/en-us/data-center/vera-rubin-nvl72/",  # 19.2 TB/s per GPU (read 2026-12-18); 22 as first announced
+    "rubin_blog": "https://developer.nvidia.com/blog/inside-nvidia-rubin-gpu-architecture-powering-the-era-of-agentic-ai/",
     "mi300x": "https://www.amd.com/content/dam/amd/en/documents/instinct-tech-docs/data-sheets/amd-instinct-mi300x-data-sheet.pdf",
     "mi355x": "https://www.amd.com/content/dam/amd/en/documents/instinct-tech-docs/product-briefs/amd-instinct-mi355x-gpu-brochure.pdf",
     "rtx": "https://images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf",
@@ -83,7 +84,7 @@ GENS = [
     {"id": "h200", "name": "H200 SXM", "year": 2023, "bf16": 989.5, "gb": 141, "tbs": 4.8, "mem": "HBM3e", "src": U["h200"]},
     {"id": "b200", "name": "B200 (HGX)", "year": 2024, "bf16": 2250, "gb": 180, "tbs": 8.0, "mem": "HBM3e", "src": U["hgx"]},
     {"id": "b300", "name": "B300 (HGX)", "year": 2025, "bf16": 2250, "gb": 288, "tbs": 8.0, "mem": "HBM3e", "src": U["bu"]},
-    {"id": "rubin", "name": "Rubin", "year": 2026, "bf16": 4000, "gb": 288, "tbs": 22.0, "mem": "HBM4", "src": U["rubin"]},
+    {"id": "rubin", "name": "Rubin", "year": 2026, "bf16": 4000, "gb": 288, "tbs": 19.2, "tbs_announced": 22.0, "mem": "HBM4", "src": U["rubin"]},
 ]
 for g in GENS:
     g["ridge"] = rnd(g["bf16"] / g["tbs"], 3)          # FLOPs per byte of HBM traffic at the ridge
@@ -94,7 +95,7 @@ CHIPS = [
     {"id": "h200", "name": "H200 SXM", "gb": 141, "tbs": 4.8, "src": U["h200"]},
     {"id": "b200", "name": "B200 (HGX)", "gb": 180, "tbs": 8.0, "src": U["dgxb200"]},
     {"id": "b300", "name": "B300 (HGX)", "gb": 288, "tbs": 8.0, "src": U["bu"]},
-    {"id": "rubin", "name": "Rubin (announced)", "gb": 288, "tbs": 22.0, "src": U["rubin"]},
+    {"id": "rubin", "name": "Rubin", "gb": 288, "tbs": 19.2, "src": U["rubin"]},
     {"id": "mi300x", "name": "MI300X", "gb": 192, "tbs": 5.3, "src": U["mi300x"]},
     {"id": "mi355x", "name": "MI355X", "gb": 288, "tbs": 8.0, "src": U["mi355x"]},
     {"id": "tpu7", "name": "TPU7x (Ironwood)", "gb": 206.2, "tbs": 7.38, "src": U["tpu7"]},
@@ -230,7 +231,7 @@ def bank_sim(mode, P=BANK):
 LADDER = [
     {"name": "Cerebras WSE-3 on-wafer SRAM", "gbs": 21e6, "cap": "44 GB", "k": "vend", "src": "https://www.cerebras.ai/press-release/cerebras-announces-third-generation-wafer-scale-engine"},
     {"name": "Groq 3 LPX rack SRAM (announced)", "gbs": 40e6, "cap": "128 GB per rack", "k": "vend", "src": "https://groq.com/lpu-architecture"},
-    {"name": "Rubin HBM4 (announced)", "gbs": 22000, "cap": "288 GB", "k": "vend", "src": U["rubin"]},
+    {"name": "Rubin HBM4 (revised from 22 TB/s)", "gbs": 19200, "cap": "288 GB", "k": "vend", "src": U["rubin"]},
     {"name": "B200 HBM3e", "gbs": 8000, "cap": "180 GB", "k": "vend", "src": U["dgxb200"]},
     {"name": "H100 SXM HBM3", "gbs": 3350, "cap": "80 GB", "k": "vend", "src": U["h100"]},
     {"name": "NVLink 5, GPU to GPU (both directions)", "gbs": 1800, "cap": "other GPUs' memory", "k": "vend", "src": U["hgx"]},
@@ -260,10 +261,10 @@ def main():
         "h100_onchip_share_pct": (2 * 132 * 256 * 1024 / 1e6 + 50) / 80e3 * 100,
         "horowitz_dram_over_fmul": 640 / 3.7, "horowitz_dram_over_sram": 640 / 5,
         "hbm2_pj": 3.92, "gddr5_pj": 14.0,
-        "h100_hbm_w": 3.35e12 * 8 * 3.92e-12, "rubin_hbm_w": 22e12 * 8 * 3.92e-12,
+        "h100_hbm_w": 3.35e12 * 8 * 3.92e-12, "rubin_hbm_w": 19.2e12 * 8 * 3.92e-12, "rubin_hbm_w_announced": 22e12 * 8 * 3.92e-12,
         "l8_token_j": l8["wbytes"] * 8 * 3.92e-12,
         "h100_pin_gbps": 3350e9 * 8 / 5120 / 1e9, "mi300x_pin_gbps": 5300e9 * 8 / 8192 / 1e9,
-        "rtx5090_gbs": 512 * 28 / 8, "rubin_stacks_at_jedec": 22e12 / 2048e9,
+        "rtx5090_gbs": 512 * 28 / 8, "rubin_stacks_at_jedec": 19.2e12 / 2048e9, "rubin_pin_gbps_8_stacks": 19.2e12 * 8 / (8 * 2048) / 1e9,
         "gen_bf16_x": g["rubin"]["bf16"] / g["a100"]["bf16"], "gen_bw_x": g["rubin"]["tbs"] / g["a100"]["tbs"],
         "gen_gb_x": g["rubin"]["gb"] / g["a100"]["gb"],
         "opt_l8_gb": 12 * 8030261248 / 1e9,

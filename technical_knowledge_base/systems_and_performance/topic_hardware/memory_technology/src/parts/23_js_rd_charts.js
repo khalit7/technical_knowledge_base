@@ -54,7 +54,7 @@ window.MC=(function(){
       {xticks:xs,xfmt:v=>String(v),yfmt:v=>MC.fmtN(v,0)+'x',yl:'times the A100',label:'Growth since A100'});
       note.innerHTML='A100 80GB = 1. Rubin against A100: BF16 '+MC.fmtN(D.nums.gen_bf16_x,1)+'&times;, bandwidth '+MC.fmtN(D.nums.gen_bw_x,1)+'&times;, capacity '+MC.fmtN(D.nums.gen_gb_x,1)+'&times;. Points: '+g.map(x=>x.name+' '+x.year).join(', ')+' (year announced; Rubin in production 2026). Dense BF16, HBM per GPU, vendor pages (sources in the Further reading tab).'}
     else if(mode==='ridge'){MC.line(el,[{name:'FLOPs per byte at the ridge',color:'var(--c4)',pts:g.map(x=>({x:x.year,y:x.ridge}))}],{xticks:xs,xfmt:v=>String(v),yl:'FLOPs per byte',label:'Ridge point'});
-      note.innerHTML='Dense BF16 FLOP/s divided by HBM bytes/s: a kernel needs at least this many FLOPs per byte it moves to be compute-bound. '+g.map(x=>x.name+' '+MC.fmtN(x.ridge,0)).join(', ')+'. It rose to the B200 and falls with Rubin\'s 22 TB/s.'}
+      note.innerHTML='Dense BF16 FLOP/s divided by HBM bytes/s: a kernel needs at least this many FLOPs per byte it moves to be compute-bound. '+g.map(x=>x.name+' '+MC.fmtN(x.ridge,0)).join(', ')+'. It rose to the B200 and falls with Rubin\'s 19.2 TB/s (208; 182 at the announced 22).'}
     else{MC.line(el,[{name:'full-memory reads per second',color:'var(--c6)',pts:g.map(x=>({x:x.year,y:x.reads}))}],{xticks:xs,xfmt:v=>String(v),yl:'reads of all HBM per s',label:'Reads per second'});
       note.innerHTML='Bandwidth / capacity: the batch-1 decode ceiling, in tokens per second, for a model that fills the memory. '+g.map(x=>x.name+' '+MC.fmtN(x.reads,0)).join(', ')+'.'}}
   RD.seg(document.getElementById('rd-gen-mode'),m=>{mode=m;draw()});RD.onRender(draw);RD.onResize(draw);draw();
@@ -97,5 +97,5 @@ window.MC=(function(){
 })();
 
 // ---- predict-then-reveal ----
-document.querySelectorAll('#t-read .pr').forEach(pr=>{const right=pr.dataset.right||'0';pr.querySelectorAll('.opts button').forEach(b=>b.addEventListener('click',()=>{
+document.querySelectorAll('#t-read .pr,#t-adv .pr').forEach(pr=>{const right=pr.dataset.right||'0';pr.querySelectorAll('.opts button').forEach(b=>b.addEventListener('click',()=>{
   pr.querySelectorAll('.opts button').forEach(x=>x.classList.remove('right','wrong'));b.classList.add(b.dataset.a===right?'right':'wrong');pr.querySelector('.ans').hidden=false}))});

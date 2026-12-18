@@ -25,10 +25,10 @@ Update this table at every change of stage (it is the record a resumed session t
 | Lesson 0 (root) | PUBLISHED 07ddf8138 | 38 + 15 min; s6 ended at 3 (recorded); links lesson 1 as (coming): relink at L1 publish |
 | Lesson 1 What a processor does (`what_a_processor_does`, new) | PUBLISHED | 39 + 4 min; Notion 43a5c17b0d0d817e96c9fc10a12fd4d1; relinked in L0 and L2; L3/L4/L5 relink at their publish |
 | Lesson 2 Inside a GPU (`gpu_architecture`, reused) | PUBLISHED 783bb2972 | 40 + 8 min; s3 ended at 3 (recorded); retitled everywhere |
-| Lesson 3 Memory (`memory_technology`, reused) | final polish | r6: s2, s4 bench, s7 at 3; expert 2 errors; `l3/fix_final.txt` sent; then publish (retitle, OWNERS, check_times incl. six "27 min, plus 9") |
-| Lesson 4 The roofline (`the_roofline`, new) | fixing r4 | r4: s4, s5 at 3; expert 1 error (prefill activations); `l4/fix_r4.txt` sent |
-| Lesson 5 Number formats in silicon (`number_formats_in_silicon`, new) | fixing r3 | r3: s2, s3, s4 at 3; expert 1 error (half-rate listed, not confirmed for fp8); `l5/fix_r3.txt` sent (swap sections 3 and 4) |
-| Lesson 6 Performance math (`performance_math`, reused) | todo | |
+| Lesson 3 Memory (`memory_technology`, reused) | PUBLISHED | 44 + 6 min; retitled "Memory: the hierarchy from registers to DRAM" (pages.json, Notion, OWNERS); time quotes updated on 13 pages (performance_math: L6 author) |
+| Lesson 4 The roofline (`the_roofline`, new) | fixing r5 | r5: s4 at 3 only; expert 1 error (fusion ceiling); `l4/fix_r5.txt` sent; round 6 last |
+| Lesson 5 Number formats in silicon (`number_formats_in_silicon`, new) | fixing r4 | r4: s3 at 2, s4 s5 at 3; expert 2 errors; `l5/fix_r4.txt` sent (split section 3) |
+| Lesson 6 Performance math (`performance_math`, reused) | authoring | brief_l6.txt; author running |
 | Lesson 7 Power, clocks and heat (`power_clocks_and_heat`, new) | todo | |
 | Lesson 8 Connecting GPUs in a node (`connecting_gpus_in_a_node`, new) | todo | |
 | Lesson 9 Networks for clusters (`interconnects_and_scaling`, reused) | todo | prereqs L8, LLM L6 |

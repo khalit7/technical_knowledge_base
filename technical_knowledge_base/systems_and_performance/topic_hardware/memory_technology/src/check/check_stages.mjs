@@ -28,6 +28,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(400);
   const tag = `${scheme} ${width}`, shoot = width === 1400 || width === 390;
+  const showTab = async id => { const t = await p.$eval('#' + id, e => e.closest('.tab').id); if (await p.$eval('#' + t, e => e.hidden)) { await p.click(`#tabs button[data-t="${t}"]`); await wait(600) } return t };  // since 2026-12-18 the hero and KV stages live in the Advanced tab
   const audit = async (where, tab = 't-read') => {
     const r = await p.evaluate(tab => { const c = document.getElementById(tab).cloneNode(true); c.querySelectorAll('pre,code').forEach(x => x.remove());
       return { bad: (c.innerText.match(/.{0,30}(?<![-\w])(NaN|undefined|Infinity)\b.{0,30}/g) || []), side: document.documentElement.scrollWidth > innerWidth, box: (b => b && !b.hidden ? b.textContent : '')(document.getElementById('jsErr')) } }, tab);
@@ -88,12 +89,12 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   }
   // every stage and animation plays once scrolled into view; the two widgets do not move
   for (const [id] of STAGES) {
-    await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(2400);
+    await showTab(id); await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(2400);
     if (!((await p.$eval('#' + id, e => +e.dataset.frames || 0)) > 0)) problems.push(`${tag}: ${id} did not play when scrolled into view`);
     if (shoot) { await wait(300); await (await p.$('#' + id)).screenshot({ path: `${shots}/x-${id}-autoplay-${scheme}-${width}.png` }) }
   }
   for (const [card, ctl] of ANIMS) {
-    await p.$eval('#' + card, e => e.scrollIntoView({ block: 'center' })); await wait(1500);
+    await showTab(card); await p.$eval('#' + card, e => e.scrollIntoView({ block: 'center' })); await wait(1500);
     const lab = await p.$eval(`#${ctl}-p`, e => e.getAttribute('aria-label')); if (lab !== 'Pause') problems.push(`${tag}: ${card} did not play when scrolled into view`);
   }
   await p.evaluate(() => window.scrollTo(0, 0)); await wait(800);
@@ -101,6 +102,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   const d1 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0));
   if (d1.some((v, i) => v !== d0[i])) problems.push(`${tag}: a stage redrew while off screen (${d0} -> ${d1})`);
   const stepAll = async (id, lid, label) => {
+    const tb = await showTab(id);
     await p.$eval(`#${id}-b`, e => e.click());
     await p.evaluate(id => { const e = document.getElementById(id + '-r'); e.value = 0; e.dispatchEvent(new Event('input')) }, id);
     const n = await p.$eval(`#${id}-r`, e => +e.max + 1), lis = await p.$eval('#' + lid, e => e.children.length);
@@ -115,7 +117,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     }
     await wait(1900);
     const sh = await p.$eval(`#${id} .stg-st`, e => e.textContent); if (sh !== `step ${n} of ${n}`) problems.push(`${tag}: ${id}${label} ended on ${sh}`);
-    await audit(`${id}${label} last step`);
+    await audit(`${id}${label} last step`, tb);
     for (let k = 0; k < n; k++) await p.evaluate((lid, k) => document.getElementById(lid).children[k].click(), lid, k);
     const cur = await p.$eval('#' + lid, e => [...e.children].findIndex(li => li.classList.contains('on')));
     if (cur !== n - 1) problems.push(`${tag}: ${id}${label} list does not mark the last step`);
@@ -123,6 +125,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   for (const [id, lid] of STAGES) await stepAll(id, lid, '');
   // 2D animations: step to the end with the forward button; one list item per step; the mode switch swaps the list and replays
   const step2d = async (card, ctl, lid, label) => {
+    const tb = await showTab(card);
     await p.$eval(`#${ctl}-b`, e => e.click()); await p.evaluate(ctl => { const e = document.getElementById(ctl + '-s'); e.value = 0; e.dispatchEvent(new Event('input')) }, ctl);
     const n = await p.$eval(`#${ctl}-s`, e => +e.max + 1), lis = await p.$eval('#' + lid, e => e.children.length), vis = await p.$eval('#' + lid, e => !e.hidden);
     if (lis !== n || !vis) problems.push(`${tag}: ${card}${label} has ${n} steps but list ${lid} shows ${lis}${vis ? '' : ' (hidden)'}`);
@@ -131,7 +134,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
       if (shoot && k === Math.floor(n / 2)) await (await p.$('#' + card)).screenshot({ path: `${shots}/x-${card}${label}-mid-${scheme}-${width}.png` }) }
     const cur = await p.$eval('#' + lid, e => [...e.children].findIndex(li => li.classList.contains('on')));
     if (cur !== n - 1) problems.push(`${tag}: ${card}${label} list does not mark the last step (${cur})`);
-    await audit(`${card}${label} last step`);
+    await audit(`${card}${label} last step`, tb);
   };
   for (const [card, ctl, lid, modes] of ANIMS) {
     await step2d(card, ctl, lid, '');
@@ -142,7 +145,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
       await step2d(card, ctl, ml, '-' + m);
     }
   }
-  await audit('end');
+  await audit('end'); { await p.click('#tabs button[data-t="t-adv"]'); await wait(300); await audit('t-adv', 't-adv'); }
   { await p.click('#tabs button[data-t="t-more"]'); await wait(300); await audit('t-more', 't-more'); }
   await p.click('#tabs button[data-t="t-read"]');
   if (errs.length) problems.push(`${tag}: errors ${errs.join(' | ')}`);
@@ -151,9 +154,10 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
 { // reduced motion: nothing moves by itself
   const p = await b.newPage(); await p.setViewport({ width: 1400, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file);
-  for (const [id] of STAGES) { await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(1400);
+  const showTab = async id => { const t = await p.$eval('#' + id, e => e.closest('.tab').id); if (await p.$eval('#' + t, e => e.hidden)) { await p.click(`#tabs button[data-t="${t}"]`); await wait(600) } return t };
+  for (const [id] of STAGES) { await showTab(id); await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(1400);
     const r = await p.$eval('#' + id, e => [+e.dataset.frames || 0, e.querySelector('.stg-st').textContent]); if (r[0] > 0 || !/^step 1 of/.test(r[1])) problems.push(`reduced motion: ${id} moved by itself (${r})`) }
-  for (const [card, ctl] of ANIMS) { await p.$eval('#' + card, e => e.scrollIntoView({ block: 'center' })); await wait(1200);
+  for (const [card, ctl] of ANIMS) { await showTab(card); await p.$eval('#' + card, e => e.scrollIntoView({ block: 'center' })); await wait(1200);
     const r = await p.$eval(`#${ctl}-p`, e => e.getAttribute('aria-label')); if (r !== 'Play') problems.push(`reduced motion: ${card} played by itself`) }
   const d0 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0)); await wait(1200); const d1 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0));
   if (d1.some((v, i) => v !== d0[i])) problems.push(`reduced motion: flows kept redrawing (${d0} -> ${d1})`);
