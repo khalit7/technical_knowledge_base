@@ -21,7 +21,7 @@ Update this table at every change of stage (it is the record a resumed session t
 | Stage | State | Notes |
 |---|---|---|
 | Plan | done | `../course.md` approved 2026-12-18 |
-| World | running | setup agent started 2026-12-18 with `world_brief.txt`; output `../world/` |
+| World | done | `../world/` built 2026-12-18, checked by the lead (bf16 8192 matmul 2x8192^3/4.98 ms = 220.8 TFLOP/s, 96% of datasheet at 2647 MHz; 0.5B and 7B memory floors recomputed from bf16 weights / 1684 GB/s; CPU 104x; check_world 681 OK; demo screenshots fine). fp8: cuBLAS accumulates fp32 yet runs 1.32-1.51x the whitepaper FP8-with-FP32-accumulate peak (half-rate row does not bind fp8 here; power cap holds it). Known flaws for authors: the roofline has one outlier bf16 point near intensity 15 and an fp32 dip past the ridge (unexplained); its legend overlaps points at 390 px; MI300X/MI355X numbers from search excerpts (re-read amd.com); 0.5B eager batch 1 cheaper than batch 2 unexplained. |
 | Lesson 0 (root) | todo | pilot |
 | Lesson 1 What a processor does (`what_a_processor_does`, new) | todo | |
 | Lesson 2 Inside a GPU (`gpu_architecture`, reused) | todo | pilot |
