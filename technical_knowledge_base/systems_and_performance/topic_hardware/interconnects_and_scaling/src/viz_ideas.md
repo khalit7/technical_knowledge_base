@@ -43,3 +43,10 @@ Rejected: an animated packet-level PFC congestion tree (illustrative only; the s
 
 ## 2026-11-19 visual pass (3D step fixes)
 - Fig. 5 (`42_js_sc_par.js`): busy at mid steps (both servers' NVLink, all sixteen rail cables and the spine at near full strength while one tier carried the traffic). Each step now lights only the tier its traffic uses: NVLink .15 and rails .35 to .7 on the NIC steps (pipeline's trickle on the faintest rails), rails .12 on the NVLink step, rails .3 under the spine for expert parallelism, idle spine boxes .08. Step count and list text unchanged.
+
+## 2026-12-18 lesson 9 rebuild
+- New: Fig. 3, Llama 3's cluster layer by layer (rack, pod at 1:1, cluster at 7:1, the job's 5.33 pods, per-GPU bars); 4 of 5: real published layout, the one picture the oversubscription convention needed.
+- New: Fig. 4, hierarchical all-reduce on two p5 servers (flat ring 644 ms, NVLink levels, network level, AWS's 66.1 ms; then the latency term at 16,384 GPUs on a log axis); 4 of 5.
+- Reused: Fig. 1 3D ladder (step texts rewritten for scale-up and scale-out, 7:1), Fig. 6 3D parallelism stage (now on Llama 3 405B from `IC.l9`), the RDMA stepper (setup first), the credits-against-pause card, the fabric explorer (now in section 5, as a simulation).
+- Removed: old Fig. 2 (3D server, switch against mesh): the in-node story belongs to lesson 8; its text stays in Advanced A1. Three side tables that repeated the prose.
+- Idea not built: a cross-pod traffic meter on Fig. 3 for each parallelism (would need the per-kind bytes per pod in the world).

@@ -1,6 +1,6 @@
 // ---- Scene, Fig. 1 (the idea in one screen): the ladder climbed on two HGX H100 servers, rails and a spine. Bandwidths per GPU, each direction,
-// from window.IC.ladder (HBM 3,350, NVLink 4 450, PCIe 5.0 x16 63, 400 Gb/s NIC 50 GB/s); the spine's 1:7 is Meta's oversubscription between pods
-// (section 5), so traffic crossing it gets 50 / 7 GB/s per GPU when every GPU sends (derived). HBM: 3,350 GB/s over the H100's 5 used stacks.
+// from window.IC.ladder (HBM 3,350, NVLink 4 450, PCIe 5.0 x16 63, 400 Gb/s NIC 50 GB/s); the top layer's 7:1 is Meta's oversubscription between pods (Meta writes 1:7)
+// (section 4), so traffic crossing it gets 50 / 7 GB/s per GPU when every GPU sends (derived). HBM: 3,350 GB/s over the H100's 5 used stacks.
 // Pipe cross-section area is proportional to bandwidth (ICG.pipe). Steps are explained by #sx-hero on the left. ----
 (function(){
   if(!document.getElementById('stg-hero')||!window.ICG||!window.IC)return;const {mix,lerp}=S3,G=ICG;
@@ -51,7 +51,7 @@
       lab(G.top(S0.nic(HG)),'server 0 · GPU 3',{dy:18,fs:12,a:e});lab(G.top(S1.nic(HG)),'server 1 · GPU 3',{dy:-14,fs:12,a:e,wide:1})}
     if(k===4){const L0=G.leaf(0),L5=G.leaf(5),Sp=G.spine(1);
       R.flow([G.top(S0.nic(0)),[L0[0],L0[1]-.15,0],[L0[0],L0[1]+.15,0],[Sp[0],Sp[1]-.18,0],[L5[0],L5[1]+.15,0],[L5[0],L5[1]-.15,0],G.top(S1.nic(5))],{c:P.bad,a:e,r:.06,n:18,speed:1.3});
-      lab([0,G.YS+.2,0],'spine · 1:7 oversubscribed · ≈'+BW.spine.toFixed(1)+' GB/s per GPU',{dy:-16,b:1,c:P.bad,a:e});
+      lab([0,G.YS+.2,0],'top layer · e.g. 7:1 · ≈'+BW.spine.toFixed(1)+' GB/s per GPU',{dy:-16,b:1,c:P.bad,a:e});
       lab(G.top(S0.nic(0)),'GPU 0, server 0',{dy:18,fs:12,a:e,wide:1});lab(G.top(S1.nic(5)),'GPU 5, server 1',{dy:-14,fs:12,a:e,wide:1})}
   }
   const full={cam:[.42,.36],bounds:[[-7.2,0,-3.6],[7.2,5.6,3.6]]};

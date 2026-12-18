@@ -1,103 +1,40 @@
-<section id="ic-s8">
-<h2>8. All-to-all and mixture-of-experts</h2>
-<p>A mixture-of-experts layer sends each token to a few of many experts, which live on different GPUs (expert parallelism). Every MoE layer does two all-to-alls going forward (dispatch tokens to experts, combine the results) and two going back. In bytes an all-to-all looks cheap: each GPU sends (n&minus;1)/n of its buffer, once. But every GPU talks to every other at once, so its traffic crosses the spine (section 5's prediction: 83% of it on 16 servers) and nothing is reduced on the way. It is limited by the narrowest cut it crosses: the NVLink port inside a domain; across servers the NIC if the fabric has full bisection, or the spine if it is oversubscribed. Two tricks keep it off the spine. <b>Forwarding through NVLink</b> (NCCL calls it PXN): a GPU hands a piece destined for rail <i>k</i> of another server to its own server's GPU <i>k</i> over NVLink, which sends it on rail <i>k</i> (tick PXN in section 5's explorer). <b>Limiting the fan-out</b>: route each token to fewer servers.</p>
-<div class="ff"><div class="t">DeepSeek-V3: an MoE designed around its network</div><ul>
-<li>2,048 H800s; "NVLink offers a bandwidth of 160 GB/s, roughly 3.2 times that of IB (50 GB/s)" (the H800's NVLink is cut to 400 GB/s total from the H100's 900, per DeepSeek's later paper). 256 routed experts per layer, 8 per token, spread over 64 GPUs in 8 servers ({{DeepSeek-V3 report|https://arxiv.org/html/2412.19437v2}}).</li>
-<li><b>Node-limited routing:</b> "we limit each token to be dispatched to at most 4 nodes, thereby reducing IB traffic". A token is sent once over InfiniBand to the same-index GPU on each target server, "then instantaneously forwarded via NVLink" to the right experts there; "only 20 SMs are sufficient to fully utilize the bandwidths of IB and NVLink".</li>
-<li><b>Their cost:</b> "the communication overhead introduced by cross-node expert parallelism results in an inefficient computation-to-communication ratio of approximately 1:1", which they hide with the DualPipe schedule (computation of one micro-batch overlapping communication of another).</li>
-</ul></div>
-<p>Per-token arithmetic from DeepSeek-V3's config reproduces the 1:1 at a realistic fraction of FP8 peak (closed block).</p>
-<details class="dp"><summary>Checking DeepSeek's 1:1 <span class="mute">(1 min)</span></summary><div class="b">
-<p><b>Checking the 1:1.</b> Per token per MoE layer going forward, the InfiniBand traffic is at most 4 servers &times; (7,168 bytes of FP8 dispatch + 14,336 bytes of BF16 combine) = <b id="ic-epB">86,016 bytes</b>, which takes <b id="ic-epT">1.72 &micro;s</b> at 50 GB/s. The experts' matmuls for that token are 9 experts (8 routed, 1 shared) &times; 3 matrices of 7,168 &times; 2,048 &times; 2 FLOPs = <b>0.79 GFLOP</b>. For compute to take as long as the transfer, the GPU must run them at <b id="ic-epF">461 TFLOP/s</b>: <span id="ic-epP"></span> of an H100-class chip's dense FP8 peak (1,979), the format DeepSeek trained in <span class="pill d">derived</span>. A realistic fraction of peak, so "approximately 1:1" is what the arithmetic predicts. (Sizes from the {{DeepSeek-V3 config|https://huggingface.co/deepseek-ai/DeepSeek-V3/blob/main/config.json}}; attention and the backward pass left out, both of which scale the same way.)</p>
-
-</div></details>
-<p><b>The rack-scale answer.</b> An NVL72 rack makes 72 GPUs one NVLink domain, so expert parallelism up to 72 never touches the network. DeepSeek's own hardware wish list asks for the same thing from the other side: "future hardware should integrate intra-node (scale-up) and inter-node (scale-out) communication into a unified framework" ({{Zhao et al., ISCA 2025|https://arxiv.org/html/2505.09343}}).</p>
-</section>
-
-<div class="s3sp"><div class="s3R"><div id="stg-par"></div></div><div class="s3L">
-<section id="ic-s9">
-<h2>9. Why the network picks your parallelism</h2>
-<p><b>One number per link.</b> Divide the FLOP/s a GPU actually sustains by the bandwidth of the link its traffic crosses: the <dfn>link intensity</dfn> I = F / &beta;, the FLOPs the GPU does in the time one byte crosses. It plays the role the ridge point plays in the parent page's roofline: a parallelism whose computation per byte sent is below I waits on the link. For an H100 at 40% of its dense BF16 peak (F = 396 TFLOP/s): <b id="ic-Inv"></b> FLOPs per byte over NVLink 4, <b id="ic-Iib"></b> over a 400 Gb/s NIC <span class="pill d">derived</span>.</p>
-<p>Fig. 5 puts each kind of parallelism on the two servers of Fig. 1, its traffic on the link it crosses, and beside them a pair of bars: the step's compute time and its communication time, to scale, with no overlap (the table below).</p>
-<ol class="sx" id="sx-par">
-<li><b>Two rungs, two link intensities.</b> Over NVLink 4 an H100 at 40% of its dense BF16 peak does 880 FLOPs in the time one byte crosses; over a 400 Gb/s NIC, 7,916, nine times more. The bars are those two numbers.</li>
-<li><b>Tensor parallelism 8 inside the server: 16%.</b> Four all-reduces of the activations per layer stay on NVLink; for Llama 3.1 70B the communication is 16% of the layer's compute.</li>
-<li><b>The same tensor parallelism across the NIC: 141%.</b> The same bytes over a link nine times slower: with no overlap the GPUs wait 59% of the time, and the next matmul needs the result, so nothing hides it. Bigger batches do not help, because the ratio depends only on t, h and I.</li>
-<li><b>Pipeline across servers: 0.34%.</b> Llama 3.1 405B in 16 stages sends one activation forward (and one gradient back) per stage boundary, each GPU its 1/8 over its own NIC: a trickle against the stage's compute.</li>
-<li><b>Data parallelism across replicas: about 4%.</b> The gradient all-reduce, once per step, rides the rails (GPU <i>k</i> with GPU <i>k</i>, never the spine) and overlaps backward. It breaks even at 5,277 tokens per replica on a 400 Gb/s NIC; Llama 3 405B ran about 131,000 (16M tokens over 128 replicas), so it costs about 4% of compute <span class="pill d">derived: 5,277 / 131,072</span>.</li>
-<li><b>Expert parallelism: all-to-all over the spine, about 1:1.</b> Every GPU sends a different piece to every other, so most bytes cross the spine (83% on 16 servers, section 5) and nothing is reduced on the way; DeepSeek-V3 reports computation to communication of about 1:1 across servers and limits each token to 4 nodes (section 8).</li>
-</ol>
-</section>
-</div></div>
-<section>
-<div class="tw"><table>
-<thead><tr><th>Parallelism</th><th>Traffic per step, per GPU</th><th>Compute it is set against</th><th>Fits a link when</th><th>H100, 40%: NVLink 4 / 400G NIC</th></tr></thead>
-<tbody>
-<tr><td>Data (DDP)</td><td>2 &times; 2P bytes (bf16 gradients, ring, large n)</td><td>6P &times; T tokens per replica</td><td>T &ge; 2I/3</td><td><span id="ic-dpT"></span> tokens</td></tr>
-<tr><td>Fully sharded (FSDP, ZeRO-3)</td><td>3 &times; 2P bytes (gather forward, gather backward, reduce-scatter)</td><td>6P &times; T</td><td>T &ge; I</td><td><span id="ic-fsT"></span> tokens</td></tr>
-<tr><td>Tensor (TP, degree t)</td><td>4 all-reduces of the activations per layer: 16(t&minus;1)/t &middot; h bytes per token</td><td>6 &times; layer parameters / t per token</td><td>ratio = 2(t&minus;1)I / (9h) small (layer &asymp; 12h&sup2; parameters)</td><td>70B, t = 8: <span id="ic-tpR"></span></td></tr>
-<tr><td>Pipeline (PP)</td><td>one activation and one gradient per stage boundary</td><td>the stage's layers</td><td>almost always</td><td>405B, 16 stages: <span id="ic-ppR"></span></td></tr>
-<tr><td>Expert (EP)</td><td>4 all-to-alls of the routed tokens per MoE layer</td><td>the experts' matmuls</td><td>see section 8</td><td>about 1:1 across servers (DeepSeek)</td></tr>
-</tbody></table></div>
-<details class="dp"><summary>Assumptions behind the table <span class="mute">(under 1 min)</span></summary><div class="b">
-<p class="small">P parameters, T tokens per data-parallel replica per step, h hidden size. The TP column is the parent page's Performance calculator model (Megatron-LM's two all-reduces forward and two backward per layer; Llama 3.1 70B, 8,192 tokens, real layer sizes); the simplified 12h&sup2; formula gives <span id="ic-tpS"></span>. PP: Llama 3.1 405B, one 8,192-token micro-batch, 126/16 layers per stage with TP 8 inside the server, each GPU sending its 1/8 over its own NIC. All rows assume no overlap; overlap hides the data-parallel and pipeline traffic, never the tensor-parallel all-reduces, whose result the next matmul needs. <span class="pill d">derived</span></p>
-</div></details>
-</section>
 <div class="s3sp"><div class="s3L">
-<section>
-<p><b>Reading the table.</b> Data parallelism over a 400 Gb/s NIC breaks even at about 5,300 tokens per replica per step, and real runs are far above that: Llama 3 405B's 16M-token batches over 128 replicas are about 131,000 tokens each <span class="pill d">derived: 16,384 GPUs / (TP 8 &times; PP 16) = 128 replicas</span>. So data parallelism crosses the slowest rung comfortably and overlaps the rest. Tensor parallelism is the opposite: its ratio does not depend on batch size at all, only on t, h and I, so a slow link cannot be fixed by bigger batches. Over NVLink it costs <span id="ic-tpR2"></span> of the layer's compute; over a NIC the GPUs would wait <span id="ic-tpW"></span> of the time. That is the whole rule: <b>tensor and expert parallelism inside the NVLink domain, pipeline and data parallelism across it</b>, and the NVL72 rack exists to make "inside" bigger. TPU slices follow it too: FSDP and tensor parallelism on ICI, data parallelism over DCN (section 6).</p>
-<div class="ff"><div class="t">Two real runs that follow the rule</div><ul>
-<li><b>Llama 3 405B</b>: tensor parallelism 8 (one server), pipeline 16, data parallelism across the rest, on a fabric oversubscribed 1:7 above each 3,072-GPU pod ({{Llama 3 report|https://arxiv.org/html/2407.21783v3}}). Alibaba places pipeline traffic across its oversubscribed pods for the same reason.</li>
-<li><b>DeepSeek-V3</b>: no tensor parallelism at all in training; 16-way pipeline, 64-way expert parallelism over 8 servers, ZeRO-1 data parallelism; the expert traffic shaped to the network as in section 8.</li></ul></div>
-<div class="co corr"><div class="t">Corrections to the old page</div><ul class="tight">
-<li>"Running TP across InfiniBand wastes 90%+ of your FLOPs waiting": for 70B with TP 8 over a 400 Gb/s NIC the communication is 141% of the compute, so with no overlap the GPUs wait about 59% of the time. Bad enough, not 90%.</li>
-<li>"TP=2 attention+MLP all-reduces for one 8B-scale layer stack easily exceed PCIe budgets at inference batch 1": at batch 1 each all-reduce carries one token, 8 KB (4,096 values in bf16), far below PCIe's n<sub>&frac12;</sub> of about 315 KB (with its assumed 5 &micro;s latency). The cost is latency, not bandwidth: 64 all-reduces per token (2 per layer, 32 layers) at several microseconds each.</li>
-</ul></div>
+<section id="l9-s5">
+<h2><span class="num">5</span>Rail-optimised fabrics: how does most traffic avoid the top of the network?</h2>
+<p class="dl-def">In a <b>rail-optimised</b> fabric, GPU <i>k</i> of every server connects (through its own NIC) to leaf switch <i>k</i>; the set of GPU <i>k</i>'s and their leaf is <b>rail</b> <i>k</i>. Same-index GPUs of all servers under one rail are one switch apart, and only traffic between different indices on different servers climbs to the spine. A rail reaches only the servers one leaf serves: 32 in a scalable unit (SU) of NVIDIA's DGX SuperPOD, whose guide says "Traffic per rail ... is always one hop away from the other 31 nodes in a SU." Beyond them, same-index traffic climbs too.</p>
+<p><b>Why rails fit training.</b> Inside a server, NVLink already joins all 8 GPUs at 450 GB/s. So an all-reduce across servers can run in two steps (a <b>hierarchical all-reduce</b>, built in section 6): first the 8 GPUs of each server sum over NVLink, leaving GPU <i>k</i> holding one eighth of the server's sum; then GPU <i>k</i> of each server sums that eighth only with GPU <i>k</i> of the other servers. That second level is exactly rail <i>k</i>'s traffic.</p>
+<p><b>The worked instance.</b> 16 servers of 8 GPUs, 128 GPUs, on rails. Every GPU sends 1 GB.</p>
+<ul>
+<li><b>Data-parallel all-reduce</b>, second step: rings (a ring passes slices from neighbour to neighbour, section 6), one per GPU index, every message from GPU <i>k</i> to GPU <i>k</i> of another server, through leaf <i>k</i>. None crosses the spine.</li>
+<li><b>Pipeline sends</b> to the next server: GPU <i>k</i> sends its stage's activations to GPU <i>k</i> of the next server. None crosses the spine.</li>
+<li><b>All-to-all</b> (every GPU sends a different piece to every other GPU; expert parallelism's pattern): of the 127 other GPUs, 7 are in the same server (NVLink) and 15 on the same rail in other servers; the other 105 are on another rail and another server. 105 &divide; 127 = 83% of each GPU's bytes cross the spine.</li>
+</ul>
+<p>NCCL has one more trick for the all-to-all, <b>PXN</b> (it forwards through NVLink): a piece bound for GPU <i>j</i> of another server first goes over NVLink to GPU <i>j</i> of its own server, which sends it on rail <i>j</i>. The spine is spared at the cost of NVLink traffic, which is nine times faster per byte. The explorer beside this text simulates it.</p>
+<details class="why"><summary>What is the explorer's third fabric, rail-only?</summary><div><b>Rail-only</b> (Wang et al. 2023) drops the spine altogether: every cross-rail byte goes over NVLink first, as with PXN, which works for rail-aligned traffic and needs one switch port per NIC where a rail fabric at 1:1 needs three (a leaf port down, a leaf port up, a spine port; the explorer counts ports as a rough proxy for cost).</div></details>
+<div class="fm"><div class="eq">all-to-all over <i>S</i> servers of <i>g</i> GPUs, rail-optimised: share of bytes crossing the spine = (<i>S</i> &minus; 1)(<i>g</i> &minus; 1) &divide; (<i>Sg</i> &minus; 1)</div>
+<div class="eq"><i>S</i> = 16, <i>g</i> = 8: 15 &times; 7 &divide; 127 = 105 &divide; 127 = 83%</div></div>
+<p><b>Not every cluster uses rails.</b> Meta's has none: two servers share one top-of-rack switch (section 4). Its data-parallel traffic still runs GPU <i>k</i> to GPU <i>k</i> (GPU <i>k</i> of every replica, one full copy of the model, holds the same TP slice, so its partners are the other replicas' GPU <i>k</i>), but between racks that crosses the Cluster Switches, which costs nothing inside a pod at full bisection. Rails matter where the layer above the leaves is oversubscribed or expensive: NVIDIA's SuperPOD and Alibaba's HPN use them.</p>
+<p class="slogan">Pair same-index GPUs, and the spine sees almost nothing.</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "an oversubscribed spine slows every job by the same factor"</div>A rail-aligned all-reduce within one rail never touches the spine, so its oversubscription costs it nothing; an all-to-all sends 83% of its bytes there and slows by up to the full ratio. Oversubscription is a price paid by some traffic patterns and not others.</div>
+<details class="dl-chk"><summary><b>Check (optional):</b> with 64 servers instead of 16, what share of an all-to-all's bytes crosses the spine?</summary><div>63 &times; 7 &divide; 511 = 441 &divide; 511 = 86%. It approaches 7/8 as servers are added: only the 1 in 8 bytes that stay on the sender's own rail avoid the spine.</div></details>
+<div class="llm"><div class="t">AT SCALE</div>
+<p>NVIDIA's DGX SuperPOD with DGX B200 is built from those SUs on rail-optimised leaves, "rail-optimized, balanced, full-fat tree"; a four-unit system of 127 servers (one of the 128 slots goes to the fabric manager, UFM) uses 32 leaf and 16 spine switches for its compute network (NVIDIA's DGX SuperPOD B200 reference architecture, its network fabrics and components pages).</p></div>
+<p class="recap"><b>So far:</b> rails keep same-index traffic one hop away, while an all-to-all sends 83% of its bytes over the spine. <b>Next:</b> the collectives themselves at thousands of GPUs: ring, tree and the two-level all-reduce rails are made for.</p>
+<p class="srcs">Sources: NVIDIA DGX SuperPOD B200 reference architecture, "Network fabrics" and "Components" pages; NCCL's environment-variable documentation (PXN); Llama Team 2024, section 3.3.1; Qian et al. 2024. The 83% and the explorer are computed here (<code>src/fabric.py</code>, checked on 216 cases).</p>
 </section>
-</div><div class="s3R"><div class="s3side"><div class="card" id="ic-pcard">
-<h4>Move the link down the ladder: data parallelism's break-even rises with I, tensor parallelism's cost rises with no batch to absorb it</h4>
+</div><div class="s3R"><div class="s3side"><div class="card" id="fab-card">
+<div class="rd-ph">The same fabric under three traffic patterns: which class of link limits each one (a simulation)</div>
+<p class="small">Servers of 8 GPUs, each GPU with one 400 Gb/s NIC (50 GB/s each way) and NVLink 4 (450 GB/s each way) inside its server; each GPU sends 1 GB. The drawing shows the first few servers; the numbers are for the whole cluster. Start with all-to-all at 1:1, raise the oversubscription, then tick PXN.</p>
 <div class="ctl">
-<label>GPU <select id="ic-pchip"></select></label>
-<label>Link the traffic crosses <select id="ic-plink"></select></label>
-<label>Fraction of peak sustained <b id="ic-pmfuv">40%</b><input type="range" id="ic-pmfu" min="0.2" max="0.7" step="0.05" value="0.4"></label>
+<label>Fabric <select id="fab-f"><option value="rail">Rail-optimised (leaf per GPU index) + spine</option><option value="tor">Top-of-rack (2 servers per leaf) + spine</option><option value="railonly">Rail-only (no spine; cross-rail over NVLink)</option></select></label>
+<label>Traffic <select id="fab-p"><option value="a2a">All-to-all over all GPUs (expert parallelism)</option><option value="dp_ring">Ring all-reduce across servers, one ring per GPU index (data parallelism)</option><option value="pp">Pipeline send to the next server</option></select></label>
+<label>Servers <select id="fab-s"><option>2</option><option>4</option><option>8</option><option selected>16</option><option>32</option><option>64</option></select></label>
+<label>Spine oversubscription <select id="fab-o"><option value="1">1:1 (full bisection)</option><option value="2">2:1</option><option value="3">3:1</option><option value="7">7:1 (like the top of Llama 3's cluster)</option></select></label>
+<label class="chk"><input type="checkbox" id="fab-x"> forward cross-rail traffic over NVLink first (NCCL's PXN)</label>
 </div>
-<div class="out" id="ic-pout"></div>
-<p class="small mute" id="ic-pnote"></p>
+<div id="fab-svg" class="plot"></div>
+<div class="out" id="fab-out"></div>
+<div class="bars" id="fab-bars"></div>
+<p class="small" id="fab-note"></p>
+<p class="small mute">Fluid model (<code>src/fabric.py</code>, mirrored here and checked on 216 cases): perfect load balance across spine switches, no congestion control or flow collisions (real ECMP hashing does worse), all GPUs sending at once. Time = the largest load / capacity over link classes. <span class="pill d">derived</span></p>
 </div></div></div></div>
-<section>
-<div class="deepnote"><b>Go deeper.</b> How the splits compose into 3-D and 4-D layouts, and what each holds and sends: {{Model parallelism: tensor, pipeline, context and expert|n:4385c17b0d0d81dfbea8f0adfb65d515}}, section 6, "The 4D layout"; a layout calculator for a whole cluster: the Layout calculator tab of {{Data parallelism and sharding: DDP, ZeRO and FSDP|n:3c65c17b0d0d8103a916c4824abbd82e}}. The same step on 1, 8 and 64 GPUs, FSDP against HSDP: the parent's {{Performance calculator|n:3c65c17b0d0d8118beeefaed56da6f8e}}. Choosing a mesh on a TPU slice: {{Sharding and scale|n:3c65c17b0d0d8125b084e6720cc66b3d}}.</div>
-</section>
-
-<section id="ic-s10">
-<h2>10. Checking it yourself, and depth</h2>
-<p>On a real cluster, three commands confirm everything on this page: <code>nvidia-smi topo -m</code> for the wiring, nccl-tests' <code>all_reduce_perf</code> for the collectives, <code>NCCL_DEBUG=INFO</code> for what NCCL chose.</p>
-<details class="dp"><summary>How to check a real system, step by step <span class="mute">(1 min)</span></summary><div class="b">
-<ol>
-<li><b>See the wiring.</b> <code>nvidia-smi topo -m</code> prints, for every GPU pair and GPU-NIC pair, whether they meet over NVLink, a PCIe switch or the CPU. A NIC that is not under the same PCIe switch as its GPU loses GPUDirect's direct path.</li>
-<li><b>Measure the collectives.</b> Build {{nccl-tests|https://github.com/NVIDIA/nccl-tests}} and run <code>all_reduce_perf -b 8 -e 8G -f 2 -g 8</code> on one server, then across servers under your launcher. Compare busbw at large sizes with the link's per-direction rate (rings: 75 to 90% is normal, section 7) and look at the small-size time for latency.</li>
-<li><b>See what NCCL chose.</b> <code>NCCL_DEBUG=INFO</code> logs the transport (NVLink, IB, sockets), the rings and trees, and whether NVLS is used ({{NCCL environment variables|https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/env.html}}). A job that silently fell back to TCP sockets is the classic slow cluster ({{Networking foundations|n:3c65c17b0d0d8117b21dcb9041879564}}, section 14).</li>
-<li><b>In the training run,</b> profile one step and compare the time inside communication kernels with the formulas here; a collective much slower than its bytes predict usually means a straggler rank or a congested link, not a slow algorithm.</li>
-</ol>
-
-</div></details>
-<details class="dp"><summary>Common mistakes <span class="mute">(1 min)</span></summary><div class="b">
-<ul class="tight">
-<li><b>Comparing a two-direction vendor number with a one-direction one.</b> 900 GB/s NVLink against 64 GB/s PCIe is 14 times; per direction it is 7. Convert everything to one direction and to bytes (divide Gb/s by 8) before comparing.</li>
-<li><b>Reading busbw above the link rate as an error.</b> With NVLS or a hierarchical algorithm busbw is no longer a wire bandwidth. Use algbw, or the time, when comparing algorithms.</li>
-<li><b>Assuming bigger links help small messages.</b> Below n<sub>&frac12;</sub> = &alpha;&beta; the latency dominates; a link 9 times faster gave 1.18 times on a 64 KB message. Bucket small tensors together.</li>
-<li><b>Judging a fabric by its NIC speed alone.</b> An all-to-all on a 1:7 oversubscribed spine runs at a seventh of the NIC rate for the traffic crossing it. Ask for the oversubscription and whether the fabric is rail-optimised.</li>
-<li><b>Putting tensor parallelism across servers to fit a model.</b> Its cost is independent of batch size and runs on the critical path. Use pipeline or fully sharded data parallelism across servers instead.</li>
-<li><b>Asking for a TPU slice smaller than a cube and expecting cube speed.</b> Below 4 &times; 4 &times; 4 there is no optical wraparound, and a missing wraparound typically doubles collective time.</li>
-</ul></div></details>
-<details class="dp"><summary>Interview rehearsal <span class="mute">(2 min)</span></summary><div class="b">
-<ul class="tight">
-<li><b>How long does a ring all-reduce of S bytes over n GPUs take?</b> 2(n&minus;1)&alpha; + 2(n&minus;1)/n &middot; S/&beta;. The bandwidth term hardly changes with n; the latency term grows linearly, which is why trees exist.</li>
-<li><b>Why can busbw exceed the hardware's bandwidth?</b> busbw rescales S/t by 2(n&minus;1)/n assuming a flat point-to-point algorithm. In-switch reduction sends S instead, and hierarchical algorithms use NVLink and the NIC at once, so the rescaled number can exceed either link.</li>
-<li><b>Why does tensor parallelism stay inside a server but data parallelism does not?</b> TP's communication per FLOP is fixed by the model width and the TP degree and sits between dependent matmuls; data parallelism's falls with tokens per replica and overlaps with the backward pass.</li>
-<li><b>What is a rail-optimised network and why does it help?</b> GPU k of every server connects to leaf switch k. Collectives across servers mostly pair same-index GPUs, so they stay one hop away on their rail and never load the spine; NVLink inside the server handles the rest.</li>
-<li><b>InfiniBand or RoCE?</b> Both do RDMA at the same speeds. InfiniBand is lossless by design (credits) with SHARP and adaptive routing from one vendor; RoCE runs on multi-vendor Ethernet but needs PFC and congestion control tuned, or, as Meta did for Llama 3, careful load balancing. Ultra Ethernet aims to remove the lossless requirement.</li>
-<li><b>Why do MoE models like big NVLink domains?</b> Expert parallelism is all-to-all, which crosses the spine and is not reduced on the way. Keeping the experts inside one NVLink domain (8 GPUs, or 72 in an NVL72 rack) avoids the network; otherwise you limit fan-out and forward through NVLink, as DeepSeek did.</li>
-<li><b>What does an optical circuit switch do in a TPU pod?</b> MEMS mirrors connect the faces of 64-chip cubes, like a plugboard: they build each job's slice as a torus of the requested shape, route around failed cubes and allow twisted tori, for under 5% of system cost and 3% of power (TPU v4).</li>
-</ul></div></details>
-</section>
-</div>

@@ -8,7 +8,7 @@
 
   // ---- ladder ----
   (function(){const mx=Math.log10(D.ladder[0].bw/5);
-    $('ic-ladder').innerHTML=D.ladder.map((r,i)=>'<div class="row"><span class="nm">'+esc(r.nm)+'<span class="ml">'+esc(r.sub)+'</span></span><span class="track"><span class="fill" style="width:'+(Math.log10(r.bw/5)/mx*100).toFixed(1)+'%;background:'+(/HBM/.test(r.nm)?'var(--c4)':/NVLink/.test(r.nm)?'var(--c3)':/PCIe/.test(r.nm)?'var(--c5)':'var(--c2)')+'"></span></span><span class="val">'+(r.bw>=1000?fN(r.bw):r.bw)+' GB/s</span></div>').join('')+
+    $('ic-ladder').innerHTML=D.ladder.map((r,i)=>'<div class="row"><span class="nm">'+esc(r.nm)+'<span class="ml">'+esc(r.sub)+'</span></span><span class="track"><span class="fill" style="width:'+(Math.log10(r.bw/5)/mx*100).toFixed(1)+'%;background:'+(/HBM/.test(r.nm)?'var(--c4)':/Bench/.test(r.nm)?'var(--acc)':/NVLink/.test(r.nm)?'var(--c3)':/PCIe/.test(r.nm)?'var(--c5)':'var(--c2)')+'"></span></span><span class="val">'+(r.bw>=1000?fN(r.bw):r.bw)+' GB/s</span></div>').join('')+
       '<div class="small mute">Bars on a log scale.</div>';
     set('ic-g8',(D.ex.grad8/1e9).toFixed(2)+' GB');
   })();

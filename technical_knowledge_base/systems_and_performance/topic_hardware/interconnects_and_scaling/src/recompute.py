@@ -245,8 +245,92 @@ OUT["ladder"] = [
     dict(nm="800 Gb/s NIC", sub="between servers", bw=100),
     dict(nm="PCIe 5.0 x16", sub="host link; consumer GPU pairs", bw=63),
     dict(nm="400 Gb/s NIC", sub="between servers", bw=50),
+    dict(nm="Bench all-reduce busbw (2 RTX 5090s)", sub="not a link rate; lesson 8's run, through CPU memory", bw=13.1),  # lesson 8, out/lesson_numbers.json coll.all_reduce.busbw_plateau
     dict(nm="100 Gb/s Ethernet", sub="front-end networks", bw=12.5),
 ]
+
+
+# ---------------- 8. lesson 9 (2026-12-18 course): the cluster numbers the Reading tab teaches ----------------
+WORLD = json.load(open(os.path.join(HERE, "..", "..", "src", "world", "numbers.json")))
+PUBW = json.load(open(os.path.join(HERE, "..", "..", "src", "world", "published.json")))
+
+
+def l9():
+    nc = WORLD["nccl"]["all_reduce"]
+    bench = dict(ar_busbw=nc["busbw_plateau_gbps"]["value"], ar_floor_us=nc["latency_floor_us"]["value"],
+                 fit_lat_us=nc["fit"]["latency_us"], fit_bw=nc["fit"]["algbw_gbps"],
+                 pcie_x8_raw=WORLD["transfer"]["pcie5_x8_raw_gbps"]["value"],
+                 g0g1_1gib=WORLD["transfer"]["gpu0_to_gpu1_1gib_gbps"]["value"])
+    # the floor as a range: the per-size medians at 16 KiB and below (runs/nccl.json); the world's latency_floor_us is one of them
+    runs = json.load(open(os.path.join(HERE, "..", "..", "src", "world", "runs", "nccl.json")))["all_reduce"]
+    small = [r["us_median"] for r in runs if r["bytes"] <= 16384]
+    bench.update(floor_lo_us=min(small), floor_hi_us=max(small))
+    # lesson 8 (Connecting GPUs in a node) owns the bench's in-node runs; its warm rerun's figures, read only
+    L8N = json.load(open(os.path.join(HERE, "..", "..", "connecting_gpus_in_a_node", "src", "out", "lesson_numbers.json")))
+    bench.update(l8_busbw=L8N["coll"]["all_reduce"]["busbw_plateau"], l8_floor_us=L8N["coll"]["all_reduce"]["floor_us"],
+                 l8_g0g1=L8N["p2p"]["g0g1_1gib_gbps"])
+    # Llama 3 405B's cluster (arXiv 2407.21783v3, section 3.3.1 and Table 4)
+    L3 = PUBW["llama3_405b_cluster"]
+    gpus_rack, racks_pod, pods = 16, 192, 8
+    pod = gpus_rack * racks_pod
+    nic = 50.0  # GB/s each way: 400 Gb/s / 8
+    over = 7     # Meta's "1:7" at the aggregation layer: 7 units of bandwidth below for each 1 above
+    tp, pp, dp = 8, 16, 128
+    gpus = tp * pp * dp
+    tok_step = 16 * 8192 * dp  # Table 4: 16 sequences of 8,192 tokens per DP group, DP 128 (16M)
+    P = root.MODELS["l405"]["P"]
+    F = 400e12   # Table 4: 400 TFLOPs per GPU at 16,384 GPUs (8K context)
+    I_nvl, I_nic = F / 450e9, F / (nic * 1e9)
+    step_s = 6 * P * tok_step / (gpus * F)   # 6PT FLOPs at the measured rate: a lower bound (attention adds some)
+    tok_rep = tok_step // dp
+    # DP (FSDP as Llama 3 ran it): weights not resharded after forward (one bf16 all-gather), gradients reduce-scattered in fp32
+    Pshard = P / (tp * pp)
+    dp_bytes = (dp - 1) / dp * (2 + 4) * Pshard
+    dp_s = dp_bytes / (nic * 1e9)
+    # TP 8 inside the server: Megatron's 4 all-reduces of the activations per layer per micro-batch (2 forward, 2 backward)
+    tp_nvl = root.tp_ratio(dict(model="l405", chip="h100", tp=8, tokens=8192, mfu=F / 989.5e12, link=450))
+    tp_nic = root.tp_ratio(dict(model="l405", chip="h100", tp=8, tokens=8192, mfu=F / 989.5e12, link=nic))
+    l405 = root.MODELS["l405"]
+    pp_bytes = 2 * 8192 * l405["h"] * 2
+    pp_comp = 6 * (l405["L"] / pp) * l405["layer_params"] * 8192 / (8 * F)
+    pp_comm = pp_bytes / 8 / (nic * 1e9)
+    # cross-pod: a ring that visits the replicas pod by pod crosses each pod boundary once each way (a model, not Meta's published schedule)
+    rep_gpus = tp * pp
+    reps_per_pod = pod // rep_gpus
+    pod_up = pod * nic / over                    # GB/s out of one pod when its uplinks are full
+    ring_out = tp * pp * nic                     # each of the 128 DP rings sends one GPU's stream out of the pod
+    # fat tree with k-port switches (Al-Fares et al. 2008)
+    k = 64
+    # hierarchical against flat all-reduce: AWS's 2 x p5 sample (16 H100, 16 GiB), two-level model, alpha ignored
+    S = 16 * 2 ** 30
+    flat = 2 * 15 / 16 * S / (nic * 1e9)
+    t_in = 2 * 7 / 8 * S / 450e9
+    t_out = 2 * 1 / 2 * (S / 8) / (nic * 1e9)
+    meas_p5 = OUT["sweep_p5"]["t_us"][-1] * 1e-6
+    # latency terms at scale (alpha: DeepSeek's measured 64-byte latencies, Zhao et al. 2025 Table 5)
+    a_ib, a_ib_x, a_roce, a_roce_x, a_nvl = 2.8e-6, 3.7e-6, 3.6e-6, 5.6e-6, 3.33e-6
+    lat = {}
+    for n in (8, 128, 1024, 2048, 16384):
+        lat[str(n)] = dict(ring=2 * (n - 1) * a_roce_x, tree=2 * math.log2(n) * a_roce_x)
+    # the opening's ladder (per GPU, each direction)
+    return dict(bench=bench, llama=dict(gpus_rack=gpus_rack, racks_pod=racks_pod, pod=pod, pods=pods, cluster=pod * pods,
+                                        used=L3["gpus_max"], pods_used=L3["gpus_max"] / pod, servers=L3["gpus_max"] // 8, racks_used=L3["gpus_max"] // 16,
+                                        nic=nic, over=over, per_gpu_cross=nic / over, tp=tp, pp=pp, dp=dp, tok_step=tok_step, tok_rep=tok_rep,
+                                        F=F, I_nvl=I_nvl, I_nic=I_nic, step_s=step_s, P=P, Pshard=Pshard, dp_bytes=dp_bytes, dp_s=dp_s,
+                                        dp_frac=dp_s / step_s, dp_ratio_IT=I_nic / tok_rep,
+                                        tp_nvl=tp_nvl["ratio"], tp_nic=tp_nic["ratio"], tp_wait_nic=tp_nic["ratio"] / (1 + tp_nic["ratio"]),
+                                        tp_comm_nvl_ms=tp_nvl["comm_ms"], tp_comm_nic_ms=tp_nic["comm_ms"], tp_comp_ms=tp_nvl["comp_ms"],
+                                        pp_bytes=pp_bytes, pp_comm_ms=pp_comm * 1e3, pp_comp_ms=pp_comp * 1e3, pp_ratio=pp_comm / pp_comp,
+                                        rep_gpus=rep_gpus, reps_per_pod=reps_per_pod, pod_up=pod_up, ring_out=ring_out, ring_out_frac=ring_out / pod_up,
+                                        mfu=L3["mfu_table4"]),
+                fat=dict(k=k, two=k * k // 2, three=k ** 3 // 4, pod_racks_ports=None),
+                hier=dict(S=S, n=16, flat=flat, t_in=t_in, t_out=t_out, two=max(t_in, t_out), meas=meas_p5, speedup=flat / max(t_in, t_out), speedup_meas=flat / meas_p5,
+                          busbw_model=S / max(t_in, t_out) * 2 * 15 / 16 / 1e9, busbw_meas=[p for p in OUT["pub"] if p["id"] == "p5x2"][0]["meas"]),
+                lat=lat, alpha=dict(ib=a_ib, ib_x=a_ib_x, roce=a_roce, roce_x=a_roce_x, nvl=a_nvl),
+                nhalf_ib=a_ib * 50e9, kb64=dict(nvl=a_nvl + 65536 / 450e9, nic=a_ib + 65536 / 50e9))
+
+
+OUT["l9"] = l9()
 
 
 def clean(o):

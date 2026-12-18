@@ -1,115 +1,38 @@
-<div class="s3sp"><div class="s3R"><div class="card" id="ic-arcard">
-<h4>The same 8B gradients, four algorithms: the ring pays many latencies, recursive doubling many bytes, the switch neither</h4>
-<div class="seg" id="ic-aralg"><button data-m="ring" class="on">Ring</button><button data-m="rd">Recursive doubling</button><button data-m="rab">Halving-doubling</button><button data-m="switch">In-switch</button></div>
-<div class="seg" id="ic-arlink"><button data-m="nvl4" class="on">NVLink 4</button><button data-m="ib">InfiniBand 400G</button><button data-m="laptop">This laptop</button></div>
-<div class="seg" id="ic-arsize"><button data-m="16060522496" class="on">16.06 GB (8B gradients)</button><button data-m="8192">8 KB (one decoded token)</button></div>
-<div id="ic-arsvg" class="plot"></div>
-<div class="an-ctl" id="ic-arctl"></div>
-<div class="out" id="ic-arcnt"></div>
-
-</div></div><div class="s3L">
-<section id="ic-s7">
-<h2>7. Collectives on the wire: algorithms and what they cost</h2>
-<p>Training code calls a handful of <dfn>collectives</dfn>, operations every GPU in a group joins: <b>all-reduce</b> (everyone ends with the sum), <b>reduce-scatter</b> (everyone ends with the sum of one slice), <b>all-gather</b> (everyone ends with every slice), <b>all-to-all</b> (everyone sends a different piece to everyone). {{Data parallelism and sharding: DDP, ZeRO and FSDP|n:3c65c17b0d0d8103a916c4824abbd82e}} and {{Model parallelism: tensor, pipeline, context and expert|n:4385c17b0d0d81dfbea8f0adfb65d515}} explain which parallelism calls which. A library (NCCL on NVIDIA, RCCL on AMD, XLA on TPU) turns each call into a schedule of point-to-point messages, and the schedule decides how many latencies and how many bytes the operation pays. Fig. 4 runs four schedules on the same input; pick one with the first row of buttons.</p>
-<p class="small">8 GPUs, each buffer cut into 8 chunks; a chunk's shade shows how many GPUs' contributions it holds (pale: its own; full: all 8). <b>Predict, then step:</b> at 16.06 GB, which schedule sends the most bytes per GPU, and which ties with the ring? Then pick 8 KB: there the step count is everything, and recursive doubling's 3 steps beat the ring's 14.</p>
-<ol class="sx" id="sx-ar-ring">
-<li><b>Start.</b> Every GPU holds its own gradients for all 8 chunks (pale). Goal: every GPU ends with the sum of all 8 GPUs' contributions in every chunk.</li>
-<li><b>Reduce-scatter, step 1.</b> Each GPU sends one chunk, 1/8 of the buffer, to its right neighbour, which adds it to its own copy. Every link is busy, each carrying an eighth of the buffer.</li>
-<li><b>Reduce-scatter, steps 2 to 7.</b> The partial sums keep moving right and growing; after 7 steps each GPU owns one fully summed chunk (8/8).</li>
-<li><b>All-gather, steps 8 to 14.</b> Each GPU passes a finished chunk to the right, which overwrites its copy; nothing is added, the sums just travel. In all, 14 latencies and 2 &times; 7/8 of the buffer per GPU: 28.1 GB at 16.06 GB.</li>
-</ol>
-<ol class="sx" id="sx-ar-rd" hidden>
-<li><b>Start.</b> Every GPU holds its own gradients for all 8 chunks (pale).</li>
-<li><b>Swap with the GPU at distance 1 and add.</b> Each GPU sends its whole buffer to its partner (0 with 1, 2 with 3, and so on) and adds what it receives: every chunk now holds 2 of 8 contributions.</li>
-<li><b>Distance 2.</b> The whole buffer again, to the GPU two away: 4 of 8.</li>
-<li><b>Distance 4: done in 3 steps.</b> All 8 contributions everywhere, but each GPU sent the whole buffer three times: 48.2 GB at 16.06 GB, where the ring sends 28.1.</li>
-</ol>
-<ol class="sx" id="sx-ar-rab" hidden>
-<li><b>Start.</b> Every GPU holds its own gradients for all 8 chunks (pale).</li>
-<li><b>Halving, step 1.</b> Each GPU swaps half of its chunks with the GPU at distance 4, keeps the other half and adds: half the buffer moves.</li>
-<li><b>Halving, steps 2 and 3.</b> A quarter, then an eighth, with partners at distance 2 and 1; each GPU now owns one fully summed chunk, as after the ring's reduce-scatter.</li>
-<li><b>Doubling, steps 4 to 6.</b> Finished chunks swap back over growing distances (1, 2, 4): the same bytes as the ring, 28.1 GB per GPU at 16.06 GB, in 6 steps instead of 14.</li>
-</ol>
-<ol class="sx" id="sx-ar-switch" hidden>
-<li><b>Start.</b> Every GPU holds its own gradients for all 8 chunks (pale).</li>
-<li><b>Up: every GPU sends its whole buffer to the NVSwitch</b>, which adds the 8 copies as they arrive (the switch row).</li>
-<li><b>Down: the switch multicasts the sum.</b> In hardware the up and down streams overlap in chunks, so the time is one buffer's worth plus two latencies: 16.06 GB sent per GPU and about 57% of the ring's time.</li>
-</ol>
-</section>
-</div></div>
-<section>
-<p>With <i>n</i> GPUs, a buffer of <i>S</i> bytes, and every GPU able to send and receive one message per step:</p>
-<div class="tw"><table>
-<thead><tr><th>Algorithm</th><th>Steps (latencies)</th><th>Bytes sent per GPU</th><th>Time, alpha-beta</th><th>Good for</th></tr></thead>
-<tbody>
-<tr><td><b>Ring</b>: pass chunks of S/n around a ring, adding (n&minus;1 steps), then pass the finished sums (n&minus;1 steps)</td><td class="num">2(n&minus;1)</td><td class="num">2(n&minus;1)/n &middot; S</td><td>2(n&minus;1)&alpha; + 2(n&minus;1)/n &middot; S/&beta;</td><td>large buffers; the minimum bytes of any point-to-point scheme</td></tr>
-<tr><td><b>Recursive doubling</b>: swap the whole buffer with the partner at distance 1, 2, 4, ...</td><td class="num">log&#8322; n</td><td class="num">log&#8322; n &middot; S</td><td>log&#8322;n (&alpha; + S/&beta;)</td><td>tiny buffers</td></tr>
-<tr><td><b>Halving-doubling</b> (Rabenseifner): swap halves of a shrinking range, then grow it back</td><td class="num">2 log&#8322; n</td><td class="num">2(n&minus;1)/n &middot; S</td><td>2 log&#8322;n &alpha; + 2(n&minus;1)/n &middot; S/&beta;</td><td>both, when n is a power of 2</td></tr>
-<tr><td><b>Double binary tree</b> (NCCL across nodes): two pipelined trees, each carrying half</td><td class="num">about 2 log&#8322; n</td><td class="num">about 2S</td><td>about 2 log&#8322;n &alpha; + 2S/&beta;</td><td>many nodes, small and medium buffers</td></tr>
-<tr><td><b>In-switch</b> (NVLink SHARP, InfiniBand SHARP): everyone sends to the switch, which adds and sends back</td><td class="num">2</td><td class="num">S</td><td>2&alpha; + S/&beta; (up and down streams overlap)</td><td>everything, if the switch can add at line rate</td></tr>
-</tbody></table></div>
-<details class="dp"><summary>Sources and caveats of the cost table <span class="mute">(1 min)</span></summary><div class="b">
-<p class="small">Formulas: {{Thakur, Rabenseifner and Gropp, 2005|https://journals.sagepub.com/doi/10.1177/1094342005051521}} for recursive doubling and halving-doubling; the ring line is their ring reduce-scatter plus ring all-gather, composed here <span class="pill d">derived</span>. Their &gamma; term for the additions is dropped: on GPUs the adds are far cheaper than the transfers. The tree row is the usual &alpha;-&beta; estimate <span class="pill d">derived</span>; NVIDIA: rings' "latency scales linearly with the number of GPUs", trees give "full bandwidth and a logarithmic latency", "up to 180x improvement at 24k GPUs" in latency ({{NCCL 2.4 blog, 2019|https://developer.nvidia.com/blog/massively-scale-deep-learning-training-nccl-2-4/}}). The in-switch line is idealised (the switch adds as fast as data arrives).</p>
-
-</div></details>
-</section>
 <div class="s3sp"><div class="s3L">
-<section>
-<h3>On a torus: one axis, two axes, or a tree</h3>
-<p>On a TPU slice the ring runs along a torus axis in both directions at once, and a collective over two mesh axes uses both, halving the bandwidth term; a tree trades the ring's n/2 latencies for 2 log<sub>2</sub> n. The formulas are in the closed block.</p>
-<p>For the 8B's 16.06 GB along one 16-chip v5p axis the ring form gives about 2 &times; 16.06 GB / 180 GB/s = 0.178 s, 0.059 s over all three axes <span class="pill d">derived</span>, against 62.5 ms over 8 H100s' NVLink. The book's own statements, and a worked example checked against a profile, are in the closed block.</p>
-<details class="dp"><summary>The torus formulas: the scaling book's statements and a worked example <span class="mute">(2 min)</span></summary><div class="b">
-<p>The scaling book's forms, with W<sub>bidi</sub> one link's two-way bandwidth and &alpha; about 1 &micro;s per ICI hop ("This is typically around 1us", {{scaling book, part 3|https://jax-ml.github.io/scaling-book/sharding/}}, 2025-02-04):</p>
-<div class="tw"><table><thead><tr><th>Algorithm</th><th>All-gather of V bytes over n devices</th><th>All-reduce</th><th>Where it is used</th></tr></thead><tbody>
-<tr><td><b>Ring</b> (1-D, both directions, wraparound)</td><td>max(&alpha;&middot;n/2, V / W<sub>bidi</sub>)</td><td>twice the all-gather (reduce-scatter, then all-gather)</td><td>One axis of a TPU torus; NCCL rings inside a server</td></tr>
-<tr><td><b>2-D torus</b> (X &times; Y, gather over both axes)</td><td>max(&alpha;&middot;(X+Y)/2, V / (2 W<sub>bidi</sub>))</td><td>twice that</td><td>A collective over two mesh axes of a slice; the 2-D all-reduce of {{Ying et al. 2018|https://arxiv.org/abs/1811.06992}} on TPU v3 pods</td></tr>
-<tr><td><b>Tree</b> (double binary tree)</td><td>not used for gathers</td><td>about 2&middot;log<sub>2</sub>(n)&middot;&alpha; + 2V/W</td><td>NCCL across many nodes</td></tr></tbody></table></div>
-<p>A bidirectional ring all-gather takes "T<sub>total</sub> = V / W<sub>ici</sub>", which "doesn't depend on X!", gathering over several axes "increases the available bandwidth by a factor of N<sub>axes</sub>", "an AllReduce is twice as expensive as an AllGather", an all-to-all on a 1-D ring is "1/4 the cost of an AllGather", and an axis without the wraparound "typically doubles the time of most communication" ({{scaling book, sharding|https://jax-ml.github.io/scaling-book/sharding/}}). The book's worked example, an all-gather of 34 MB over a 4-chip v5e axis, predicts 378 &micro;s with a wraparound and 560 &micro;s without one; the profile it shows measured 680 &micro;s <span class="pill i">measured by Google</span>.</p>
-
-</div></details>
+<section id="l9-s4">
+<h2><span class="num">4</span>Fat trees and oversubscription: how many switches, and what can cross the top?</h2>
+<p class="dl-def">A <b>fat tree</b> (a folded Clos network) joins NICs through layers of switches: each switch of the first layer (a <b>leaf</b>, or top-of-rack switch, ToR, when it serves one rack) connects to NICs below and to every switch of the layer above (the <b>spine</b>); a third layer joins groups when two are not enough. If every layer has as much bandwidth going up as coming in from below, the network has <b>full bisection bandwidth</b>: cut it into any two halves, and each half can send to the other at the full rate of its NICs (many senders aiming at one receiver still share that receiver's link). <b>Oversubscription</b> is the ratio of a layer's bandwidth from below to its bandwidth upward; this lesson writes it as <i>r</i>:1, so at 7:1, traffic crossing that layer gets one seventh of the NIC rate when every GPU sends across at once.</p>
+<p><b>Why layers.</b> A switch has a fixed number of ports: an NVIDIA Quantum-2 InfiniBand switch has 64 ports of 400 Gb/s. With <i>k</i>-port switches, a two-layer fat tree reaches <i>k</i>&sup2;/2 NICs at full bisection, and three layers reach <i>k</i>&sup3;/4 (Al-Fares et al., SIGCOMM 2008). With 64 ports: 2,048 and 65,536 NICs. Each layer added costs switches, cables, power and a hop of latency (section 2's 0.9 to 2.0 &micro;s). The formula assumes one switch size everywhere: Meta's pod reaches 3,072 GPUs in two layers because its upper layer is built from chassis switches (a cabinet of line cards, plug-in boards of ports, acting as one switch with many more than 64 ports; the report names the Arista 7800 beside the Minipack2). So the pod is two layers (rack switches, Cluster Switches), and the cluster adds a third (Aggregation Switches).</p>
+<p><b>The worked instance: Llama 3's cluster, as Meta published it.</b> Fig. 3 builds it layer by layer:</p>
+<ol class="sx" id="sx-l9-clu">
+<li><b>Setup: a rack.</b> Two servers of 8 H100s, 16 GPUs, each with its own 400 Gb/s NIC, all connected to one top-of-rack switch (a Minipack2). The figure shows ports as lines, with their bandwidth per GPU each way.</li>
+<li><b>A pod: 192 racks, 3,072 GPUs, at full bisection.</b> Each rack's switch connects up to the pod's Cluster Switches with as much bandwidth as its 16 GPUs send. Any GPU in a pod can send to any other at the full 50 GB/s, all at once: "full bisection bandwidth, ensuring no oversubscription".</li>
+<li><b>The cluster: 8 pods, 24,576 GPUs, at 7:1.</b> The pods connect through Aggregation Switches, but the uplinks out of a pod carry one seventh of what its GPUs could send: Meta's "oversubscription ratio of 1:7", which this lesson writes 7:1. A pod's 3,072 GPUs could offer 153.6 TB/s; its uplinks carry 21.9 TB/s.</li>
+<li><b>The job: 16,384 GPUs, five and a third pods.</b> Llama 3 405B used "up to 16K of these 24K GPUs". So its traffic between pods shares the 7:1 layer: if every GPU sent across pods at once, each would get 50 &divide; 7 = 7.1 GB/s.</li>
+<li><b>What Meta did about it.</b> "Our model parallelism methods ... and training job scheduler ... are all optimized to be aware of network topology, aiming to minimize network communication across pods." Which traffic they let cross is section 7's subject.</li>
+</ol>
 </section>
-</div><div class="s3R"><div class="s3side"><div class="card" id="ic-cccard">
-<h4>All-reduce time against message size: flat while latency dominates, then rising with the bytes <span class="pill d">derived</span></h4>
-<div class="ctl">
-<label>Devices on the axis: <b id="ic-ccnv"></b><input type="range" id="ic-ccn" min="2" max="10" step="1" value="6" aria-label="Devices, as a power of two"></label>
-<label>Link (one way, per scaling book) <select id="ic-cclink"><option value="4.5e10">v4 / v5e: 45 GB/s</option><option value="9e10" selected>v5p / v6e / TPU7x: 90 GB/s</option></select></label>
+</div><div class="s3R"><div class="s3side"><div class="card" id="l9-clu-card">
+<div class="rd-ph">Llama 3's cluster, layer by layer: full bisection inside a pod, 7:1 above it</div>
+<div id="l9-clu" class="l9-fig"></div>
+<div class="an-ctl" id="l9-clu-ctl"></div>
+<p class="an-cap" id="l9-clu-cap"></p>
+</div></div></div></div>
+<div>
+<section>
+<div class="fm"><div class="eq">two layers of <i>k</i>-port switches: <i>k</i>&sup2;/2 NICs; three layers: <i>k</i>&sup3;/4 NICs (full bisection)</div>
+<div class="eq">oversubscription <i>r</i>:1 = bandwidth into a layer from below &divide; bandwidth out of it upward</div>
+<div class="eq">share of the NIC rate when every GPU crosses that layer at once = 1 / <i>r</i>: Llama 3's pods, 50 GB/s &divide; 7 = 7.1 GB/s</div></div>
+<details class="why"><summary>Why does a two-layer fat tree of <i>k</i>-port switches reach <i>k</i>&sup2;/2 NICs?</summary><div>For full bisection, each leaf uses half its ports down (to NICs) and half up (one to each spine switch): <i>k</i>/2 NICs per leaf, and <i>k</i>/2 spines. Each spine switch has <i>k</i> ports, one per leaf, so there can be <i>k</i> leaves. <i>k</i> leaves &times; <i>k</i>/2 NICs = <i>k</i>&sup2;/2. A third layer repeats the trick on groups of leaves and spines (pods), giving <i>k</i>&sup3;/4 (Al-Fares et al. 2008 build it from <i>k</i> pods of <i>k</i>&sup2;/4 NICs each).</div></details>
+<details class="why"><summary>Why oversubscribe at all?</summary><div>Bandwidth at the top is the most expensive part: every extra layer and every long cable costs money and power. DeepSeek's cost table prices a two-layer fat tree at $4.39k per NIC against $7.5k for three layers (Zhao et al. 2025, Table 3), and Alibaba reports that "about 96.3% of in-production LLM training jobs take less than 1K GPUs" (Qian et al., SIGCOMM 2024), so a full-bisection top layer would mostly sit idle. An oversubscribed top is a bet that the traffic crossing it is light. It is a good bet only if the software keeps the heavy traffic below it.</div></details>
+<p><b>Back to RoCE: spreading traffic over the layers.</b> With several spine switches, a leaf has several equal routes up. Ethernet switches spread traffic over them by <b>equal-cost multi-path</b> routing (ECMP): each switch hashes a flow's header fields (a flow: the packets of one connection, with the same addresses and ports) and sends all its packets down one path, to keep them in order (a classic RoCE NIC treats a packet out of order like a loss, with a Go-Back-N resend). Training makes a few huge, long flows, so a hash can put two on one link while another idles. Meta's fixes: "our collective library creates 16 network flows between two GPUs, instead of just one", spread by an Enhanced-ECMP "hashing on additional fields in the RoCE header", and "deep-buffer switches in the spine". The buffers absorb transient bursts and "limit the impact of persistent congestion and network back pressure", and better balancing "significantly reduces the chance of congestion": with these, it ran without DCQCN (section 3).</p>
+<details class="dl-chk"><summary><b>Check (optional):</b> why would ECMP balance web traffic well but training traffic badly?</summary><div>Web traffic is millions of small flows, so hashing spreads them evenly by the law of large numbers. A training step is a few very large, long-lived flows between fixed GPU pairs; with few flows, two can hash onto one link and stay there for the whole transfer, halving their speed while other links idle. More flows per GPU pair (Meta's 16) restore the averaging.</div></details>
+<p class="slogan">Full speed inside a pod; above it, a seventh, so keep the heavy traffic inside.</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "a 400 Gb/s NIC means 50 GB/s to any GPU in the cluster"</div>Only to GPUs under layers at 1:1. In Llama 3's cluster that is any GPU in the same pod of 3,072; to the other 21,504, about 7 GB/s each when all GPUs send across at once.</div>
+<details class="dl-chk"><summary><b>Check (optional):</b> the same 7:1 top layer with 800 Gb/s NICs. What does each GPU get across it when every GPU sends?</summary><div>800 Gb/s = 100 GB/s each way; 100 &divide; 7 = 14.3 GB/s per GPU.</div></details>
+<div class="llm"><div class="t">AT SCALE</div>
+<p>DeepSeek built the other answer for 2,048 H800s: no oversubscription and only two layers, by giving each GPU-NIC position its own network. NIC <i>k</i> of every server joins plane <i>k</i>, a separate two-layer fat tree of 64-port switches; eight planes could reach 16,384 GPUs at 1:1 (Zhao et al., ISCA 2025). GPU 0 of one server reaches GPU 3 of another by NVLink to its own server's GPU 3 first, then plane 3, as NCCL's forwarding through NVLink does (section 5).</p></div>
+<p class="recap"><b>So far:</b> switches stack into fat trees, and a top layer at 7:1 gives traffic crossing it a seventh of the NIC rate. <b>Next:</b> how the first layer is wired so that most collective traffic never climbs to the top.</p>
+<p class="srcs">Sources: Llama Team, {{arXiv 2407.21783v3|https://arxiv.org/html/2407.21783v3}}, section 3.3.1 and footnote 5 (quotes, counts, "1:7", ECMP and deep buffers); Al-Fares, Loukissas and Vahdat, "A scalable, commodity data center network architecture", {{SIGCOMM 2008|https://dl.acm.org/doi/10.1145/1402958.1402967}}; NVIDIA Quantum-2 page (64 ports of 400 Gb/s); Zhao et al. 2025, Table 3 and section 5; Qian et al., "Alibaba HPN", {{SIGCOMM 2024|https://ennanzhai.github.io/pub/sigcomm24-hpn.pdf}}. The 153.6, 21.9 and 7.1 are computed here (<code>src/recompute.py</code>). Advanced ({{A3|#t-adv}}) has five real clusters side by side, the dragonfly and the torus.</p>
+</section>
 </div>
-<div id="ic-ccsvg" class="plot"></div>
-<div class="hmleg" id="ic-ccleg"></div>
-<p class="small mute" id="ic-ccnote"></p>
-<p class="small"><b>Predict, then drag:</b> at 1,024 devices, which loses for a 100 KB message, the ring or the tree? For small messages latency dominates and a ring over many devices loses; for large ones bandwidth dominates and the ring's latency is irrelevant.</p>
-</div></div></div></div>
-<section>
-<h3>What real clusters measure</h3>
-<p>Against published nccl-tests runs, rings reach 76 to 81% of NVLink's per-direction rate, and in-switch reduction is real but well short of its ideal: 1.29 times the ring on H200 and 1.23 times on B200, not 1.75 times. The table, its model and what nccl-tests' busbw means are in the closed block.</p>
-<details class="dp"><summary>busbw, and published nccl-tests against the model <span class="mute">(3 min)</span></summary><div class="b">
-<p>NVIDIA's nccl-tests, the standard benchmark, prints two bandwidths: <dfn>algbw</dfn> = S / t, and <dfn>busbw</dfn> = algbw &times; 2(n&minus;1)/n for all-reduce ((n&minus;1)/n for all-gather, reduce-scatter and all-to-all), defined so that it can be compared "with the hardware peak bandwidth, independently of the number of ranks used" ({{nccl-tests PERFORMANCE.md|https://github.com/NVIDIA/nccl-tests/blob/master/doc/PERFORMANCE.md}}). For a ring, busbw is the bandwidth on each wire. In-switch and hierarchical algorithms break that meaning; NCCL's author: "with SHARP enabled ... BusBW may not represent any 'Bus' bandwidth" ({{nccl-tests issue 153|https://github.com/NVIDIA/nccl-tests/issues/153}}). So a busbw above the link's rate is not a measurement error: it is NVLS or a hierarchy at work.</p>
-<div class="tw"><table id="ic-pub"></table></div>
-<p class="small mute">Model: ring busbw equals the link's bandwidth each way; in-switch busbw = 1.75 &times; link (S/&beta; time, rescaled by 2(n&minus;1)/n); across servers a two-level model (ring inside over NVLink, each GPU's 1/8 share all-reduced over its own NIC, the slower phase setting the time) <span class="pill d">derived</span>. Measurements: {{Bekman, ML Engineering, network benchmarks|https://github.com/stas00/ml-engineering/blob/master/network/benchmarks/README.md}} <span class="pill i">independent</span>; {{AWS awsome-distributed-training|https://github.com/aws-samples/awsome-distributed-training/tree/main/micro-benchmarks/nccl-tests}} sample outputs <span class="pill v">vendor</span>. Together AI's acceptance target for H100 InfiniBand clusters is "around 92% of the theoretical maximum of the fabric: so around 370 GB/s on a 400GB/s fabric" ({{Together AI, Aug 2024|https://www.together.ai/blog/a-practitioners-guide-to-testing-and-running-large-gpu-clusters-for-training-generative-ai-models}}).</p>
-<p>Rings reach 76 to 81% of NVLink's per-direction rate, and two-level all-reduces across servers 73 to 101% of the model. In-switch reduction is real but well short of the ideal: 1.29 times the ring on H200 and 1.23 times on B200, not the 1.75 times that halving the bytes would give, because the switch's adders and protocol overheads, not the wires, become the limit. The 2 &times; p5 case reaches 101% of a model that assumes a ring inside each server, which fits NCCL using NVLS there (the README does not say).</p>
-
-</div></details>
-<p><b>How NCCL picks.</b> NCCL chooses algorithm (ring, tree, NVLS, CollNet, PAT) and protocol by message size and topology from a cost model: logarithmic-latency schemes for small messages, bandwidth-optimal ones for large. NVIDIA's tuning post prints a real choice on 4 servers, 32 GPUs: tree with LL up to 96 KiB, tree with LL128 up to 12 MiB, ring with LL128 up to 96 MiB, ring with Simple above ({{NVIDIA, Jul 2025|https://developer.nvidia.com/blog/understanding-nccl-tuning-to-accelerate-gpu-to-gpu-communication/}}).</p>
-<details class="dp"><summary>NCCL's three protocols: LL, LL128, Simple <span class="mute">(under 1 min)</span></summary><div class="b">
-<p>The protocols trade latency against bandwidth: <b>LL</b> sends 4 bytes of data with a 4-byte flag (about 1 &micro;s per hop, 25 to 50% of peak bandwidth), <b>LL128</b> 120 bytes of data with an 8-byte flag (about 2 &micro;s, about 95%), <b>Simple</b> large chunks with memory fences (about 6 &micro;s, near peak) ({{Hu et al., Demystifying NCCL, Table I|https://arxiv.org/abs/2507.04786}}) <span class="pill i">independent</span>.</p>
-</div></details>
-</section>
-<div class="s3sp"><div class="s3L">
-<section>
-<h3>Measured here: latency against bandwidth on one laptop</h3>
-<p>Both algorithms written with send and receive in PyTorch, run as 2, 4 and 8 processes on this laptop over loopback TCP. At small sizes the ring takes <span id="ic-mratio"></span> as long as recursive doubling with 8 ranks; the model's step count predicts 14/3 = 4.67. The predicted crossover is <span id="ic-mxo"></span>, and the measured crossover falls between the 1 MiB and 4 MiB sizes for 4 and 8 ranks.</p>
-<details class="dp"><summary>How it was measured, and the two departures from the model <span class="mute">(1 min)</span></summary><div class="b">
-<p class="small"><span class="pill m">measured here</span> Apple M1 Pro (8 performance and 2 efficiency cores), PyTorch 2.14.1, Gloo backend, three runs 20 s apart, median shown with the min-max range; load average 5.5 to 7.2 (the machine was shared with other jobs). The "links" are slow (about 80 &micro;s per message) and share one memory system; every result was checked against the exact sum. Lines: the alpha-beta model with &alpha; fitted from sizes up to 16 KiB (both algorithms pooled, time divided by steps) and &beta; from the ring at 16 MiB <span class="pill d">derived</span>. Gloo's own all-reduce (grey) is shown for reference; its algorithm choice was not inspected. Script: <code>src/meas/coll_bench.py</code>.</p>
-<p>Two departures teach as much as the agreement. The per-step latency grows with the number of ranks (<span id="ic-malist"></span>), because the processes compete for cores. And the bandwidth per rank falls as ranks are added (<span id="ic-mblist"></span>) while the total stays near <span id="ic-magg"></span>: all the "links" share one memory system, exactly like GPUs whose NICs share an oversubscribed switch. The model assumes independent links; a real fabric only gives you that if it was built with full bisection.</p>
-</div></details>
-</section>
-</div><div class="s3R"><div class="s3side"><div class="card" id="ic-mcard">
-<h4>Ring against recursive doubling, measured: recursive doubling wins small, the ring wins past the crossover</h4>
-<div class="seg" id="ic-msn"><button data-m="2">2 ranks</button><button data-m="4">4 ranks</button><button data-m="8" class="on">8 ranks</button></div>
-<div id="ic-mchart" class="plot"></div>
-<div class="small" id="ic-mnote"></div>
-</div></div></div></div>
-<section>
-<div class="co corr"><div class="t">Corrections to the old page's sanity numbers</div>The old page put the 16 GB all-reduce at "~2 x 16/50 = 0.64 s" over 400G InfiniBand and "~70 ms" over NVLink 4. 2S/&beta; is the large-n limit; for 8 GPUs the ring factor is 2 &times; 7/8 = 1.75, giving 0.56 s and 62 ms (<span id="ic-corr1"></span>) <span class="pill d">derived</span>. It also said SHARP "roughly halv[es] traffic": the bytes per GPU do fall from 2(n&minus;1)/n &middot; S to S, but measured speed-ups are 1.23 to 1.29 times inside a server (table above).</div>
-<div class="deepnote"><b>Go deeper (optional).</b> The {{Collective simulator|#t-sim}} tab runs any of these algorithms, plus all-gather and all-to-all, for 2 to 16 GPUs at any size and link, draws time against size with the crossovers, and overlays the published curves.</div>
-</section>

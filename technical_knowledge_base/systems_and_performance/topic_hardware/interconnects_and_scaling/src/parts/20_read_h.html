@@ -1,0 +1,80 @@
+<div class="s3sp"><div class="s3R"><div id="stg-par"></div></div><div class="s3L">
+<section id="l9-s7">
+<h2><span class="num">7</span>Link intensity: why does the network pick the parallelism?</h2>
+<p class="dl-def">The <b>link intensity</b> of a link is the FLOP/s a GPU actually sustains divided by the link's bandwidth: <i>I</i> = <i>F</i> / &beta;, the link's ridge point in lesson 4's sense: the FLOPs the GPU does in the time one byte crosses (sustained, not the 989 peak: what traffic must hide behind is real compute time). Traffic that comes with <i>X</i> FLOPs per byte sent has <i>r</i> = <i>I</i> / <i>X</i>, its communication time over its compute time. <i>r</i> &lt; 1 says it <i>could</i> hide behind compute; whether it <i>does</i> depends on overlap: traffic the next computation needs cannot overlap, and the GPU waits <i>r</i> / (1 + <i>r</i>) of the time whatever <i>r</i> is.</p>
+<p><b>The kinds of parallelism</b> ({{Model parallelism|n:4385c17b0d0d81dfbea8f0adfb65d515}}, {{Data parallelism and sharding|n:3c65c17b0d0d8103a916c4824abbd82e}}): <b>tensor</b> (TP) splits each weight matrix; <b>pipeline</b> (PP) splits the layers; <b>data</b> (DP) splits the batch and sums gradients, its sharded form (<b>FSDP</b>) also gathering weights; <b>expert</b> (EP) sends tokens to their experts with an all-to-all.</p>
+<p><b>The worked instance: Llama 3 405B on 16,384 H100s,</b> TP 8 inside each server, PP 16 across servers, DP 128 over the rest. <b>The counting recipe</b>, before any number:</p>
+<ul>
+<li>TP: a layer has two pairs of split matmuls (attention's and the MLP's), each pair ending in an all-reduce: 2 forward, 2 backward.</li>
+<li>Training does 6 FLOPs per weight per token (2 forward, 4 backward).</li>
+<li>FSDP sends about 6 bytes per parameter a step: weights gathered once (2, bf16 assumed; Meta does not reshard), gradients reduce-scattered in fp32 (4).</li>
+</ul>
+<p>The inputs:</p>
+<div class="tw"><table class="dl-t">
+<tr><th>Input</th><th>Value</th><th>From</th></tr>
+<tr><td>Hidden size <i>h</i>; layers</td><td>16,384; 126, 7.875 per stage</td><td>the model's config; 126 &divide; 16</td></tr>
+<tr><td>Weights per layer</td><td>about 12<i>h</i>&sup2; (4<i>h</i>&sup2; attention, 8<i>h</i>&sup2; an MLP of width 4<i>h</i>)</td><td>the standard count; the 405B's own layer: the aside below</td></tr>
+<tr><td>Global batch; per replica <i>T</i></td><td>16M tokens; 131,072</td><td>Table 4; 16M &divide; 128, as 16 micro-batches (slices that move through the stages one after another) of one 8,192-token sequence, an assumption</td></tr>
+<tr><td>Parameters each GPU computes on</td><td class="n">3.17 billion</td><td>405.85 billion &divide; 128 (TP 8 &times; PP 16); FSDP stores 1/128 of it</td></tr>
+<tr><td>Sustained <i>F</i>; link intensity <i>I</i></td><td>400 TFLOP/s; 889 and 8,000</td><td>Table 4; <i>F</i> &divide; 450 GB/s (NVLink 4), <i>F</i> &divide; 50 GB/s (400 Gb/s NIC)</td></tr>
+</table></div>
+<p><b>One line per kind of traffic</b>, per GPU:</p>
+<ul>
+<li><b>TP, per token per layer, in three steps.</b> Bytes: four all-reduces of <i>h</i> bf16 values, of which a ring sends 2 &times; 7/8: 4 &times; 2 &times; 7/8 &times; 2 &times; 16,384 = 229,376 bytes. FLOPs: 6 &times; 12<i>h</i>&sup2; / 8 = 2.42 GFLOP, so about 10,500 FLOPs per byte. <i>r</i> = 889 &divide; 10,500 = 8.4% on NVLink, 8,000 &divide; 10,500 = 76% on the NIC (compute 6.04 &micro;s; NVLink 0.51, NIC 4.59 &micro;s); 8.5% and 77% with the 405B's own layer. Both under 1, so TP could hide even on the NIC; it does not, because the next matmul needs each sum: 43% waiting on the NIC.</li>
+<li><b>PP, per micro-batch per stage boundary:</b> 8,192 &times; 16,384 &times; 2 bytes forward and as much back. Each of a server's 8 TP GPUs sends an eighth over its own NIC and the next server reassembles them over NVLink (Megatron-LM's scatter/gather; with sequence parallelism each already holds an eighth): 67 MB, 1.34 ms on the NIC, against 386 ms for the stage's 7.875 layers: about 2.3 million FLOPs per byte, 0.35%.</li>
+<li><b>DP (FSDP), per step:</b> 127/128 of 6 bytes &times; 3.17 billion = 18.9 GB: 0.38 s on the NIC, against at least 6 &times; 3.17 billion &times; 131,072 FLOPs = 6.2 s: about <i>T</i> = 131,072 FLOPs per byte, so <i>r</i> = <i>I</i>/<i>T</i> = 6.1%. PP and DP hide: Meta sends PP asynchronously and prefetches FSDP's weights.</li>
+<li><b>DP across pods, walked.</b> A replica is 128 GPUs on 16 servers, so a full pod of 3,072 holds 24 replicas (the job fills 5 1/3 pods). Each of the 128 data-parallel groups (one per TP and PP position, one GPU per replica) is a ring through the replicas pod after pod, so it leaves each pod once: about 128 of a pod's GPUs send upward at a time, each at its full 50 GB/s. 128 &times; 50 GB/s = 6.4 TB/s against the 21.9 TB/s a pod's uplinks carry at 7:1, 29%. Section 4's 7 GB/s holds only if all 3,072 cross at once; here 1 in 24 does, so in this model the 7:1 top did not hold the job back. A model: Meta's schedule is unpublished.</li>
+</ul>
+<p>Fig. 5 draws these counts to scale:</p>
+<ol class="sx" id="sx-par">
+<li><b>Setup: two rungs.</b> Two servers, and the bars: 889 FLOPs per byte on NVLink 4, 8,000 on the NIC.</li>
+<li><b>Tensor parallelism 8 inside the server: 8.5%.</b> Four all-reduces of the activations per layer stay on NVLink.</li>
+<li><b>The same tensor parallelism across the NIC: 77%.</b> The next matmul needs each result, so nothing hides it: the GPUs would wait 0.77 &divide; 1.77 = 43% of the time.</li>
+<li><b>Pipeline across servers: 0.35%.</b> One micro-batch's activations per stage boundary, a trickle.</li>
+<li><b>Data parallelism (FSDP) across replicas: 6.1%.</b> 18.9 GB per GPU, 0.38 s at 50 GB/s, overlapped: Meta "can tolerate longer network latency by asynchronously prefetching sharded model weights and reducing gradients".</li>
+<li><b>Expert parallelism: all-to-all over the spine, about 1:1.</b> Not Llama 3's; DeepSeek-V3's all-to-all sends 83% of its bytes over the spine on 16 servers (section 5), at "approximately 1:1" computation to communication, hidden by overlapping two micro-batches.</li>
+</ol>
+</section>
+</div></div>
+<div class="s3sp"><div class="s3L">
+<section>
+<details class="why"><summary>The 405B's own layer</summary><div>Its attention has 8 key-value heads of 128 dimensions (1,024 values each for keys and values, against <i>h</i> for queries and output), and its MLP is gated, three matrices of width 53,248: (2<i>h</i>&sup2; + 2<i>h</i> &times; 1,024 + 3<i>h</i> &times; 53,248) &divide; 12<i>h</i>&sup2; = 0.99. TP's 8.4% and 76% become 8.5% and 77%, and a stage's 7.875 layers take 386 ms per micro-batch.</div></details>
+<details class="why"><summary>The rule for any model, in one table</summary><div><p>Per GPU, for a model of <i>P</i> parameters (per GPU's slice, after TP and PP split it), <i>T</i> tokens per data-parallel replica per step, hidden size <i>h</i>, TP degree <i>t</i>:</p>
+<div class="tw"><table class="dl-t">
+<tr><th>Parallelism</th><th>Traffic</th><th>Communication &divide; compute</th><th>Llama 3 405B: NVLink / NIC</th><th>Hidden by overlap?</th></tr>
+<tr><td>Tensor (TP)</td><td>4 all-reduces of the activations per layer</td><td>&asymp; 2(<i>t</i> &minus; 1)<i>I</i> / (9<i>h</i>), independent of <i>T</i></td><td class="n">8.5% / 77%</td><td>no: the next matmul needs it</td></tr>
+<tr><td>Pipeline (PP)</td><td>one activation per micro-batch per stage boundary</td><td>tiny: one layer's output against a stage's layers</td><td class="n">&ndash; / 0.35%</td><td>yes: Meta sends asynchronously; a pipeline's real cost is its bubble (LLM lesson 6), not its bytes</td></tr>
+<tr><td>Data, sharded (FSDP as Meta ran it)</td><td>bf16 all-gather + fp32 reduce-scatter: 6 bytes per parameter</td><td><i>I</i> / <i>T</i></td><td class="n">&ndash; / 6.1%</td><td>yes: prefetch and overlap</td></tr>
+<tr><td>Expert (EP)</td><td>4 all-to-alls of the routed tokens per MoE layer</td><td>about 1:1 across servers (DeepSeek-V3)</td><td>&ndash;</td><td>by overlapping micro-batches</td></tr>
+</table></div>
+<p class="small">TP's formula: per token per layer a GPU sends 16(<i>t</i> &minus; 1)<i>h</i>/<i>t</i> bytes and does 72<i>h</i>&sup2;/<i>t</i> FLOPs, so the ratio is 16(<i>t</i> &minus; 1)<i>h</i>/<i>t</i> &times; <i>I</i> &divide; (72<i>h</i>&sup2;/<i>t</i>) = 2(<i>t</i> &minus; 1)<i>I</i>/(9<i>h</i>).</p>
+<p class="small mute">Computed in <code>src/recompute.py</code>. The 6.2 s counts only 6<i>PT</i> FLOPs, so it is a lower bound; the DP row assumes each weight is gathered once per step, as Meta's "we do not reshard after forward computation" implies.</p></div></details>
+<details class="why"><summary>Why is data parallelism's ratio <i>I</i> / <i>T</i>?</summary><div><p>A GPU holding a slice of <i>P</i> parameters does about 6<i>P</i> FLOPs per token (forward 2<i>P</i>, backward 4<i>P</i>), so 6<i>PT</i> per step: time 6<i>PT</i> / <i>F</i>. It sends about 6<i>P</i> bytes per step (2 per parameter gathered, 4 per gradient reduce-scattered; the ring's (<i>n</i> &minus; 1)/<i>n</i> is close to 1 at 128 replicas): time 6<i>P</i> / &beta;. The ratio is (6<i>P</i>/&beta;) &divide; (6<i>PT</i>/<i>F</i>) = <i>F</i> / (&beta;<i>T</i>) = <i>I</i> / <i>T</i>: 8,000 &divide; 131,072 = 6.1%. With plain bf16 gradients and a ring all-reduce (4 bytes per parameter) it is 2<i>I</i>/(3<i>T</i>): break-even at <i>T</i> = 2<i>I</i>/3, about 5,300 tokens per replica.</p>
+</div></details>
+<p class="slogan">Keep the chatty traffic on the fastest wire.</p>
+<p><b>The puzzle, answered.</b> Llama 3 405B kept 400 TFLOP/s per GPU on a network a ninth of NVLink, and a seventh of that above each pod, because each kind of traffic went only where it could afford to:</p>
+<div class="tw"><table class="dl-t">
+<tr><th>Traffic</th><th>Where it ran</th><th>Its cost</th></tr>
+<tr><td>Tensor parallelism, 8</td><td>NVLink, inside each server</td><td>8.5% of compute (77% if it crossed the NIC)</td></tr>
+<tr><td>Pipeline, 16 stages</td><td>NICs, between servers of one replica: 16 servers, so a replica fits in a pod 24 times over</td><td>0.35%</td></tr>
+<tr><td>Data parallel (FSDP), 128</td><td>NICs and, across pods, the 7:1 top</td><td>6.1% before overlap; about 29% of a pod's uplinks (the count above)</td></tr>
+<tr><td>What remains</td><td>Meta: the drop from 43% to 41% MFU (model FLOPs utilization: useful FLOP/s over peak) when DP went from 64 to 128 "is due to the lower batch size per DP group"</td><td>Meta names the batch, not the network; fewer micro-batches per replica mean a larger pipeline bubble (Meta's (PP &minus; 1)/(V &times; M), section 3.3.2, is LLM training lesson 6's bubble measured against the work instead of the whole step: (<i>p</i> &minus; 1)/(<i>vm</i> + <i>p</i> &minus; 1)), the likely mechanism, though Meta does not say so</td></tr>
+</table></div>
+<div class="wrong"><div class="t">Tempting, but wrong: "communication is a fixed tax on distributed training"</div>Its cost depends on which parallelism crosses which link: the same tensor-parallel bytes cost 8.5% on NVLink and 77% on the NIC, and data parallelism's share falls as tokens per replica grow.</div>
+<details class="dl-chk"><summary><b>Check (optional):</b> with the same per-GPU speed, what would data parallelism cost if each replica processed only 8,192 tokens per step?</summary><div><i>I</i> / <i>T</i> = 8,000 &divide; 8,192 = 98%: the gradient traffic would take about as long as the arithmetic, and only perfect overlap would hide it. That is why data parallelism needs many tokens per replica.</div></details>
+<div class="llm"><div class="t">AT SCALE</div>
+<p>DeepSeek-V3 (2,048 H800s, December 2024) used no tensor parallelism in training: 16-way pipeline, 64-way expert parallelism over 8 servers, and ZeRO-1 data parallelism. It limited each token to at most 4 servers ("node-limited routing") so its all-to-all crosses InfiniBand once per server and then fans out over NVLink (DeepSeek-V3 technical report, arXiv 2412.19437).</p></div>
+<p class="recap"><b>So far:</b> TP on NVLink, PP and DP on the NICs, and only the most overlappable traffic across the top. <b>Next:</b> the summary.</p>
+<p class="srcs">Sources: Llama Team, {{arXiv 2407.21783v3|https://arxiv.org/html/2407.21783v3}}, section 3.3.2 ("[TP, CP, PP, DP]", FSDP without resharding, fp32 reduce-scatter, MFU drop) and Table 4; DeepSeek-AI, {{DeepSeek-V3 technical report|https://arxiv.org/html/2412.19437v2}} (parallelism, node-limited routing, "approximately 1:1"); the 405B's shapes from the course's model file (<code>../src/calc/model.py</code>); every ratio computed here (<code>src/recompute.py</code>). Advanced ({{A6|#t-adv}}, {{A7|#t-adv}}) checks DeepSeek's 1:1 and has the general table and a widget for other chips and links.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">Llama 3 405B's layout: innermost on the fastest wire</div>
+<div class="tw"><table class="dl-t nar">
+<tr><th>Dimension (inner to outer)</th><th>Degree</th><th>Spans</th></tr>
+<tr><td>TP</td><td class="n">8</td><td>one server, NVLink</td></tr>
+<tr><td>CP</td><td class="n">1 (16 for long context)</td><td>&ndash;</td></tr>
+<tr><td>PP</td><td class="n">16</td><td>16 servers, inside a pod</td></tr>
+<tr><td>DP (FSDP)</td><td class="n">128</td><td>the cluster, across pods</td></tr>
+</table></div>
+<p class="an-cap">Meta (section 3.3.2): "The innermost parallelism requires the highest network bandwidth and lowest latency, and hence is usually constrained to within the same server." CP, context parallelism, splits a long sequence over GPUs; it was 16 only in the long-context stage.</p>
+</div></div></div></div>

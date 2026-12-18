@@ -1,7 +1,8 @@
 // Whole-page check: every tab and control at 390 px dark and 920 px light (page errors, NaN, undefined, sideways scroll);
 // the page's simulator and fabric JavaScript against the Python reference cases in out/expected.json;
-// screenshots per tab and per Reading card to ../../.shots/own/; the two 2D animations play once scrolled into view (2026-11-06 rule; the
-// 3D stages and reduced motion are checked by check_stages.mjs).
+// screenshots per tab and per card (Reading and Advanced) to ../../.shots/own/; the 2D animations play once scrolled into view, the
+// Reading tab's four and the Advanced tab's all-reduce (2026-11-06 rule; the 3D stages and reduced motion are checked by check_stages.mjs).
+// Rebuilt as lesson 9 (2026-12-18): the Advanced tab (t-adv) is audited too.
 // usage: node <page>/src/check/check_page.mjs   (puppeteer from html_utils/node_modules)
 import { createRequire } from 'module';
 import path from 'path';
@@ -22,12 +23,12 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
   const p = await browser.newPage();
   const errs = [];
   p.on('pageerror', e => errs.push(String(e)));
-  p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
+  p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()); }); // the buddy's search index is not on file:// pages
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.setViewport({ width: w, height: 900 });
   await p.goto('file://' + pageFile);
   await p.evaluate(() => { try { localStorage.clear() } catch (e) {} });
-  for (const tab of ['t-read', 't-sim', 't-more']) {
+  for (const tab of ['t-read', 't-adv', 't-sim', 't-more']) {
     await p.evaluate(t => document.querySelector('#tabs button[data-t="' + t + '"]').click(), tab);
     await sleep(250);
     const n = await p.evaluate(async (t) => {
@@ -51,12 +52,18 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
   // Reading cards one by one (topology and mesh in every mode, the RDMA stepper at its last step)
   await p.evaluate(() => document.querySelector('#tabs button[data-t="t-read"]').click());
   await p.evaluate(() => { for (const d of document.querySelectorAll('#t-read details')) d.open = false; });
+  const figshot = async im => { const el = await p.$('figure:has(img[src*="' + im + '"])'); if (!el) { bad++; console.log('missing figure', im); return; } await el.scrollIntoView(); await sleep(300); await el.screenshot({ path: path.join(shots, `${scheme}_${w}_${im}_fig.png`) }); };
   const shot = async (id, tag) => { const el = await p.$('#' + id); if (!el) { bad++; console.log('missing', id); return; }
     await el.scrollIntoView(); await sleep(200); await el.screenshot({ path: path.join(shots, `${scheme}_${w}_${id}${tag || ''}.png`) }); };
-  for (const id of ['ic-herocard', 'ic-abcard', 'ic-flcard', 'fab-card', 'ic-arcard', 'ic-cccard', 'ic-mcard', 'ic-pcard']) await shot(id);
+  for (const id of ['l9-bench', 'ic-herocard', 'ic-rdcard', 'ic-flcard', 'l9-clu-card', 'fab-card', 'l9-coll-card', 'l9-ladder']) await shot(id);
+  for (const im of ['gb200', 'infiniband']) await figshot(im);
+  await p.evaluate(() => document.querySelector('#tabs button[data-t="t-adv"]').click()); await sleep(300);
+  await p.evaluate(() => { for (const d of document.querySelectorAll('#t-adv details')) d.open = false; });
+  for (const id of ['ic-abcard', 'ic-arcard', 'ic-cccard', 'ic-mcard', 'ic-pcard']) await shot(id);
+  await figshot('tpuv4');
   for (const m of ['ft', 'torus', 'df']) { await p.evaluate(m => document.querySelector('#ic-topom button[data-m="' + m + '"]').click(), m); await shot('ic-topocard', '_' + m); }
+  await p.evaluate(() => document.querySelector('#tabs button[data-t="t-read"]').click()); await sleep(300);
   for (const k of [0, 4]) { await p.evaluate(k => { const r = document.getElementById('ic-rdctl-s'); r.value = k; r.dispatchEvent(new Event('input', { bubbles: true })); }, k); await shot('ic-rdcard', '_' + k); }
-  for (const im of ['gb200', 'infiniband', 'tpuv4']) { const el = await p.$('figure:has(img[src*="' + im + '"])'); if (!el) { bad++; console.log('missing figure', im); continue; } await el.scrollIntoView(); await sleep(300); await el.screenshot({ path: path.join(shots, `${scheme}_${w}_${im}_fig.png`) }); }
   if (errs.length) { bad++; console.log('ERRORS', scheme, errs); }
   if (scheme === 'dark') {
     // JS simulator and fabric model against Python
@@ -74,9 +81,10 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
   }
   await p.close();
 }
-{ // the two 2D animations play by themselves once scrolled into view (Khalid, 2026-11-06; this replaced the never-autoplay check)
+{ // the 2D animations play by themselves once scrolled into view (Khalid, 2026-11-06; this replaced the never-autoplay check)
   const p = await browser.newPage(); await p.setViewport({ width: 920, height: 900 }); await p.goto('file://' + pageFile);
-  for (const [card, ctl] of [['ic-arcard', 'ic-arctl'], ['ic-rdcard', 'ic-rdctl']]) {
+  for (const [card, ctl, tab] of [['ic-rdcard', 'ic-rdctl', 't-read'], ['l9-clu-card', 'l9-clu-ctl', 't-read'], ['l9-coll-card', 'l9-coll-ctl', 't-read'], ['ic-arcard', 'ic-arctl', 't-adv']]) {
+    await p.evaluate(t => document.querySelector('#tabs button[data-t="' + t + '"]').click(), tab); await sleep(300);
     await p.$eval('#' + card, e => e.scrollIntoView({ block: 'center' })); await sleep(1500);
     const lab = await p.$eval('#' + ctl + '-p', e => e.getAttribute('aria-label'));
     if (lab !== 'Pause') { bad++; console.log('FAIL', card, 'did not play when scrolled into view'); } else console.log(card, 'plays once in view');
