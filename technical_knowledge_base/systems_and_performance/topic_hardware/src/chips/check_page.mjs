@@ -39,7 +39,7 @@ const prose = [
   ['364x', Math.round(exp.peel.gb200_vs_h100.headline_ratio) + 'x'],
   ['about 2.5x per chip', 'about ' + exp.peel.gb200_vs_h100.bf16_ratio.toFixed(1) + 'x per chip'],
   ['near 1,400', 'near ' + (Math.round(exp.ai_lines.bf16[2] / 100) * 100).toLocaleString('en-US')],
-  ['BF16 13x, NVFP4 112x, and HBM4 at 22 TB/s, 11x', `BF16 ${Math.round(exp.gen_growth[5].bf16)}x, NVFP4 ${Math.round(exp.gen_growth[5].low)}x, and HBM4 at 22 TB/s, ${Math.round(exp.gen_growth[5].bw)}x`],
+  ['BF16 13x, NVFP4 112x, and HBM4 at 19.2 TB/s (revised from 22), 9.4x', `BF16 ${Math.round(exp.gen_growth[5].bf16)}x, NVFP4 ${Math.round(exp.gen_growth[5].low)}x, and HBM4 at 19.2 TB/s (revised from 22), ${exp.gen_growth[5].bw.toFixed(1)}x`],
   ['now 43x the A100 while bandwidth is 3.9x', `now ${Math.round(exp.gen_growth[4].low)}x the A100 while bandwidth is ${exp.gen_growth[4].bw.toFixed(1)}x`],
   ['bandwidth 2.4x the A100 and memory 1.8x', `bandwidth ${exp.gen_growth[2].bw.toFixed(1)}x the A100 and memory ${exp.gen_growth[2].mem.toFixed(1)}x`],
   ['BF16 7.2x, FP4 (new) 29x, bandwidth 3.9x', `BF16 ${exp.gen_growth[3].bf16.toFixed(1)}x, FP4 (new) ${Math.round(exp.gen_growth[3].low)}x, bandwidth ${exp.gen_growth[3].bw.toFixed(1)}x`],

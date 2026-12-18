@@ -1,0 +1,44 @@
+<section id="rd-s1">
+<h2>1. Why GPUs: three ways to do a matrix multiply</h2>
+<p class="adv-moves">Extends the Reading tab's section 1. Moves to lesson 1 (CPU against GPU, width against clock), lesson 2 (CUDA cores against tensor cores, the tile race) and lesson 10 (systolic arrays).</p>
+<p>Almost all of the step's FLOPs are matrix multiplications: huge, regular (no data-dependent branches) and predictable (every address known in advance). A <dfn id="g-fma">fused multiply-add (FMA)</dfn> is the unit of work, 2 FLOPs. Three designs answer that workload differently:</p>
+<div class="tw"><table class="tbl-sm">
+<tr><th>Engine</th><th>Where its transistors go</th><th>How it hides memory latency</th><th class="num">FMAs per cycle per core</th></tr>
+<tr><td><b>CPU core</b></td><td>Guessing: branch prediction, out-of-order execution, big caches</td><td>Caches and speculation, for one fast thread</td><td class="num">32 (Ryzen 9 9950X core, the bench: 2 AVX-512 FMA pipes &times; 16 fp32 lanes)</td></tr>
+<tr><td><b>GPU core</b> (NVIDIA: <dfn id="g-sm">SM</dfn>)</td><td>Arithmetic lanes and registers for thousands of threads</td><td>Switches to another group of threads that is ready</td><td class="num">128 fp32 lanes (RTX 5090 SM, H100 SM)</td></tr>
+<tr><td><b><dfn id="g-tc">Tensor core</dfn></b> (inside the SM)</td><td>A small matrix multiply per instruction instead of one FMA per lane</td><td>As the SM</td><td class="num">16 times the SM's own lanes (H100)</td></tr>
+<tr><td><b><dfn id="g-systolic">Systolic array</dfn></b> (TPU and most other accelerators)</td><td>A grid of multiply-accumulate cells; weights stay put while activations flow cell to cell</td><td>None needed: a compiler schedules every transfer ahead of time</td><td class="num">128 &times; 128 cells (TPU v2 to v5), 256 &times; 256 (v6e)</td></tr>
+</table></div>
+<p class="small mute">Ryzen 9 9950X core: 32 fp32 FMAs per clock, 329.7 GFLOP/s at the 5,152 MHz it ran, measured 296.8 GFLOP/s on one core (numpy fp32 matmul, world/runs/cpu.json) <span class="meas">measured</span>; RTX 5090 SM: 128 fp32 lanes ({{RTX Blackwell whitepaper|https://images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf}} <span class="vend">vendor spec</span>), measured 66.5 TFLOP/s fp32 over 170 SMs at 2,250 MHz (world/runs/matmul.json); until December 2026 this row used an Apple M1 Pro CPU and GPU core, measured on the laptop the page was first built on; H100 SM 128 fp32 lanes and four tensor cores ({{NVIDIA Hopper in depth|https://developer.nvidia.com/blog/nvidia-hopper-architecture-in-depth/}} <span class="vend">vendor spec</span>); array sizes from {{How To Scale Your Model|https://jax-ml.github.io/scaling-book/tpus/}}.</p>
+<div class="s3sp"><div class="s3R">
+<div class="card" id="rd-tile-card">
+<div class="t" style="font-weight:600;font-size:14px">Width beats clock: the same tile on four engines, one time axis</div>
+<div class="seg" id="rd-tile-mode"><button data-m="all" class="on">All four</button><button data-m="cpu">CPU core vs GPU SM (the bench)</button><button data-m="sm">CUDA cores vs tensor cores (H100 SM)</button></div>
+<div class="rd-chart" id="rd-tile-svg"></div>
+<div class="an-ctl" id="rd-tile-ctl"></div>
+<div class="an-cnt" id="rd-tile-cnt"></div>
+<p class="small mute">Each square is a 4 &times; 4 block of the output. The H100 clock, 1.83 GHz, is <span class="der">derived</span> from 989.5 TFLOPS dense BF16 / (132 SMs &times; 4,096 FLOPs per cycle), where 4,096 is the A100 SM's 1,024 dense FP16 FMAs per clock ({{A100 whitepaper|https://images.nvidia.com/aem-dam/en-zz/Solutions/data-center/nvidia-ampere-architecture-whitepaper.pdf}}) doubled for Hopper, as {{How To Scale Your Model|https://jax-ml.github.io/scaling-book/gpus/}} also gives; measured per-unit rates 296.8 GFLOP/s (one CPU core) and 66.5 TFLOP/s / 170 = 391 GFLOP/s (one SM's CUDA cores, fp32) <span class="meas">measured</span>, rough. On the whole bench the GPU's CUDA cores at 66.5 TFLOP/s beat 8 CPU cores (2,121 GFLOP/s) by a factor of 31, before its tensor cores are used. NVIDIA's two H100 figures imply different clocks: the tensor-core 989.5 TFLOPS gives 1.83 GHz, while its 67 TFLOPS of FP32 on the ordinary lanes gives 132 &times; 128 &times; 2 &times; 1.98 GHz <span class="der">derived</span>, the card's higher boost clock. The race runs both H100 lanes at 1.83 GHz so that only the units differ, not the clock.</p>
+</div>
+</div><div class="s3L">
+<p>Predict before it plays: the GPU's SM runs at 2.25 GHz, the CPU core at 5.15 GHz. Which finishes the same tile first, and by how much? The same 64 &times; 64 &times; 64 piece of a matrix multiply (262,144 FMAs) is given to four engines on one time axis; the buttons on the figure pick two of them.</p>
+<ol class="sx" id="sx-tile-all">
+<li><b>t = 0: the same tile everywhere.</b> Every engine starts the same tile: 4,096 outputs, each a dot product of length 64, so 262,144 FMAs. Time runs at the same rate for all of them.</li>
+<li><b>70 ns: the H100 SM's tensor cores finish.</b> 128 cycles at 1.83 GHz. Tensor cores do a small matrix multiply per instruction, so one SM finishes 2,048 FMAs per cycle. This is where the 989.5 TFLOPS of an H100 come from; its ordinary lanes alone give 67 TFLOPS of FP32.</li>
+<li><b>910 ns: one RTX 5090 SM's CUDA cores finish.</b> 2,048 cycles at 2.25 GHz. 128 lanes, 4 times the CPU core per cycle; at less than half the clock it still finishes about 1.7 times sooner. Measured: 391 GFLOP/s per SM against 296.8 for the CPU core (the SM reaches 68% of its fp32 peak in cuBLAS, the core 90% in numpy).</li>
+<li><b>1,119 ns: the H100 SM's CUDA cores finish.</b> 2,048 cycles at 1.83 GHz (slower than the RTX 5090's SM only because of the clock). Same SM, ordinary lanes: 128 FMAs per cycle, 16 times fewer than its tensor cores. A matmul that does not use tensor cores (fp32 without TF32, an odd shape, a hand-written loop) leaves most of the chip idle.</li>
+<li><b>1,590 ns: the CPU core finishes.</b> 8,192 cycles at 5.15 GHz: 32 FMAs per cycle (2 AVX-512 pipes &times; 16 lanes). Its transistors went to running one thread fast, not to arithmetic width. Measured 296.8 GFLOP/s, 90% of its 329.7 peak at that clock.</li>
+</ol>
+<ol class="sx" id="sx-tile-cpu" hidden>
+<li><b>t = 0: one CPU core against one GPU SM.</b> Both on the bench, both given the 262,144 FMAs of the tile; the SM's clock is less than half the CPU core's.</li>
+<li><b>910 ns: the SM finishes.</b> 128 lanes do 128 FMAs per cycle, 4 times the CPU core, so 2,048 cycles at 2.25 GHz are enough.</li>
+<li><b>1,590 ns: the CPU core finishes.</b> 32 FMAs per cycle need 8,192 cycles, about 1.7 times longer even at 5.15 GHz: width beats clock, and a GPU has 170 such SMs against 16 cores.</li>
+</ol>
+<ol class="sx" id="sx-tile-sm" hidden>
+<li><b>t = 0: one H100 SM, two ways.</b> The same SM's ordinary fp32 lanes (CUDA cores) against its four tensor cores, at the same 1.83 GHz clock.</li>
+<li><b>70 ns: the tensor cores finish.</b> 2,048 FMAs per cycle: 128 cycles.</li>
+<li><b>1,119 ns: the CUDA cores finish.</b> 128 FMAs per cycle, 16 times fewer: 2,048 cycles. Peak FLOPS are tensor-core FLOPS.</li>
+</ol>
+<p><b>The costs.</b> A GPU thread is slow and a GPU is bad at anything sequential or branchy, so the CPU stays: it runs Python, launches every kernel and feeds the data (the symptom table in section 10). A systolic array reads each operand from memory once and reuses it hundreds of times without a register file, which saves energy, but anything that is not a large dense matmul runs on a much slower vector unit, and the program goes through a compiler (XLA).</p>
+<div class="deepnote"><b>Go deeper.</b> The SM, warps and tensor cores as silicon: {{Inside a GPU: SMs, warps and tensor cores|n:3c65c17b0d0d810682aae39bd614ec64}}. Systolic arrays from zero, with a cycle-level simulator ({{Fig. 2|n:3c65c17b0d0d8151bbc2e0ceea196187#stg-sys}}, 80 multiply-adds cycle by cycle), and the machines built on them: {{TPUs and other accelerators|n:3c65c17b0d0d8151bbc2e0ceea196187}}. The CPU side: {{C++: the machine underneath|n:4055c17b0d0d811fa947ee576a97a516}}.</div>
+</div></div>
+</section>

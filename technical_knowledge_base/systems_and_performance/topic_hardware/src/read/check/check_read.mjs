@@ -1,4 +1,4 @@
-// Reading tab check: every control clicked at 390 px dark and 920 px light; errors, NaN, undefined, sideways scroll; screenshots per section.
+// Advanced tab check (the old Reading tab, moved there 2026-12-18): every control clicked at 390 px dark and 920 px light; errors, NaN, undefined, sideways scroll; screenshots per section.
 // Since the 2026-11-06 rollout the tile animation must play by itself once scrolled into view (it was the opposite before).
 // usage: node src/read/check/check_read.mjs <shots dir>   (run from the repo root; puppeteer comes from html_utils/node_modules)
 import { createRequire } from 'module';
@@ -22,11 +22,11 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.setViewport({ width: w, height: 900 });
   await p.goto('file://' + page_file);
-  await p.evaluate(() => { try { localStorage.clear() } catch (e) {} document.querySelector('#tabs button[data-t="t-read"]').click(); });
+  await p.evaluate(() => { try { localStorage.clear() } catch (e) {} document.querySelector('#tabs button[data-t="t-adv"]').click(); });
   await new Promise(r => setTimeout(r, 300));
   // scroll through so observers fire, then click every button and move every range in the reading tab
   const n = await p.evaluate(async () => {
-    const root = document.getElementById('t-read'); let c = 0;
+    const root = document.getElementById('t-adv'); let c = 0;
     const secs = [...root.querySelectorAll('section')];
     for (const s of secs) { s.scrollIntoView(); await new Promise(r => setTimeout(r, 60)); }
     const card = document.getElementById('rd-tile-card'); card.scrollIntoView({ block: 'center' }); await new Promise(r => setTimeout(r, 1500));
@@ -40,7 +40,7 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
     return c;
   });
   const res = await p.evaluate(() => {
-    const t = document.getElementById('t-read').innerText;
+    const t = document.getElementById('t-adv').innerText;
     const nan = (t.match(/\bNaN\b|undefined|Infinity(?! Fabric| Cache)/g) || []).length;
     const side = document.documentElement.scrollWidth > document.documentElement.clientWidth + 1;
     const errBox = !document.getElementById('jsErr').hidden; const auto = window.__autoplay || 0;
@@ -48,7 +48,7 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
   });
   console.log(scheme, w, 'controls', n, 'errors', JSON.stringify(errs), 'nan', res.nan, 'sideways', res.side, 'errbox shown', res.errBox, 'tile played on view', !!res.auto, 'words', res.words);
   if (errs.length || res.nan || res.side || res.errBox || !res.auto) bad++;
-  const ids = await p.evaluate(() => [...document.querySelectorAll('#t-read section')].map(s => s.id));
+  const ids = await p.evaluate(() => [...document.querySelectorAll('#t-adv section')].map(s => s.id));
   for (const id of ids) {
     const el = await p.$('#' + id);
     await p.evaluate(i => document.getElementById(i).scrollIntoView(), id);

@@ -99,7 +99,7 @@
       '<b>H200 (2023):</b> the same compute with HBM3e: bandwidth 2.4x the A100 and memory 1.8x. The only generation here where the ridge falls ('+sig(G[2].ridge)+'): NVIDIA spent the step on memory, because inference was memory-bound.',
       '<b>B200 (2024):</b> two dies; BF16 7.2x, FP4 (new) 29x, bandwidth 3.9x. In BF16 the ridge is '+sig(G[3].ridge)+'; in FP4 it is '+sig(BY.b200.peaks.fp4/BY.b200.bw)+'.',
       '<b>B300 (2025):</b> BF16 unchanged from B200, FP4 1.5x, memory 288 GB. Compute in the lowest format is now 43x the A100 while bandwidth is 3.9x.',
-      '<b>Rubin (announced 2026):</b> BF16 13x, NVFP4 112x, and HBM4 at 22 TB/s, 11x. Bandwidth caught up in BF16 (ridge '+sig(G[5].ridge)+'), not in the low formats (FP4 ridge '+sig(BY.rubin.peaks.fp4/BY.rubin.bw)+'). The lesson for kernels and batch sizes: the cheaper the arithmetic, the more reuse per byte you need.']}
+      '<b>Rubin (announced 2026):</b> BF16 13x, NVFP4 112x, and HBM4 at 19.2 TB/s (revised from 22), 9.4x. Bandwidth caught up in BF16 (ridge '+sig(G[5].ridge)+'), not in the low formats (FP4 ridge '+sig(BY.rubin.peaks.fp4/BY.rubin.bw)+'). The lesson for kernels and batch sizes: the cheaper the arithmetic, the more reuse per byte you need.']}
   document.getElementById('chip-grsx').innerHTML=grCaps().map(c=>'<li>'+c+'</li>').join('');
   X.anim({card:'chip-grcard',ctl:'chip-grctl',n:GEN.length,draw:grDraw,ms:4800,label:'Generation',list:'chip-grsx'});
 

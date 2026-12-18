@@ -1,11 +1,11 @@
-// ---- Reading 1: one 64x64x64 matmul tile on a CPU core, a GPU core, an H100 SM's CUDA cores and its tensor cores ----
+// ---- Advanced 1 (the old Reading 1): one 64x64x64 matmul tile on a CPU core, a GPU SM, an H100 SM's CUDA cores and its tensor cores ----
 (function(){
   const box=document.getElementById('rd-tile-svg');if(!box||!window.RDH)return;
   const T=RDH.tile,U={};T.units.forEach(u=>U[u.id]=u);
-  const short={cpu:['CPU core (M1 Pro)','16 FMA/cycle, 3.2 GHz'],m1g:['GPU core (M1 Pro)','128 FMA/cycle, 1.296 GHz'],
+  const short={cpu:['CPU core (Ryzen 9950X)','32 FMA/cycle, 5.15 GHz'],sm:['RTX 5090 SM, CUDA cores','128 FMA/cycle, 2.25 GHz'],
     h100c:['H100 SM, CUDA cores','128 FMA/cycle, 1.83 GHz'],h100t:['H100 SM, tensor cores','2,048 FMA/cycle, 1.83 GHz']};
-  const col={cpu:'var(--c2)',m1g:'var(--c1)',h100c:'var(--c4)',h100t:'var(--c3)'};
-  const modes={all:['cpu','m1g','h100c','h100t'],cpu:['cpu','m1g'],sm:['h100c','h100t']};
+  const col={cpu:'var(--c2)',sm:'var(--c1)',h100c:'var(--c4)',h100t:'var(--c3)'};
+  const modes={all:['cpu','sm','h100c','h100t'],cpu:['cpu','sm'],sm:['h100c','h100t']};
   let mode='all',steps=[];
   const fmt=n=>Math.round(n).toLocaleString('en-US');
   // the steps are the start and each engine finishing, so each has its fixed item in the step list on the left (sx-tile-<mode>)
@@ -29,5 +29,5 @@
   mkSteps();
   const A=RD.anim({card:'rd-tile-card',ctl:'rd-tile-ctl',n:steps.length,draw,ms:4200,label:'Time step',list:'sx-tile-all'});
   RD.seg(document.getElementById('rd-tile-mode'),m=>{mode=m;mkSteps();['all','cpu','sm'].forEach(k=>{document.getElementById('sx-tile-'+k).hidden=k!==m});A.reset(steps.length,'sx-tile-'+m)});
-  RD.onResize(()=>A.redraw());
+  RD.onResize(()=>A.redraw(),'t-adv');
 })();

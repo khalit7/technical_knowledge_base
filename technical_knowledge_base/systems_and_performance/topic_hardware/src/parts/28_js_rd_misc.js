@@ -12,7 +12,7 @@
   function price(m){const k=m==='tf'?'tf_per_usd':'tbs_per_usd',mx=Math.max(...RDH.price.map(r=>r[k]));
     pb.innerHTML=RDH.price.slice().sort((a,b)=>b[k]-a[k]).map(r=>'<div class="row"><span class="nm" title="'+r.name+' ($'+r.usd.toFixed(2)+'/h, '+r.who+')">'+r.name+'</span><span class="track"><span class="fill" style="width:'+(100*r[k]/mx).toFixed(1)+'%;background:'+(r.who==='Lambda'?'var(--c1)':'var(--c3)')+'"></span></span><span class="val">'+(m==='tf'?Math.round(r[k]):r[k].toFixed(2))+'</span></div>').join('')}
   if(pb){RD.seg(document.getElementById('rd-price-mode'),price);price('tf')}
-  document.querySelectorAll('#t-read .pr').forEach(pr=>{const ans=pr.querySelector('.ans');
+  document.querySelectorAll('#t-adv .pr').forEach(pr=>{const ans=pr.querySelector('.ans');
     pr.querySelectorAll('.opts button').forEach(b=>b.addEventListener('click',()=>{
       pr.querySelectorAll('.opts button').forEach(x=>x.classList.remove('right','wrong'));
       b.classList.add(b.dataset.a==='1'?'right':'wrong');pr.querySelectorAll('.opts button[data-a="1"]').forEach(x=>x.classList.add('right'));ans.hidden=false}))});
