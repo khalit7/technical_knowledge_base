@@ -30,10 +30,10 @@ Update this table at every change of stage (it is the record a resumed session t
 | Lesson 5 Number formats in silicon (`number_formats_in_silicon`, new) | PUBLISHED | 39 + 4 min; Notion 43a5c17b0d0d817f82e3f8e8d545a450; linked from L0, L1, L2, L4 |
 | Lesson 6 Performance math (`performance_math`, reused) | PUBLISHED | 3d780e253; retitled; prereqs L5 |
 | Lesson 7 Power, clocks and heat (`power_clocks_and_heat`, new) | PUBLISHED | new Notion page 43a5c17b0d0d8182afedeb3e635ad72d; prereqs L6 |
-| Lesson 8 Connecting GPUs in a node (`connecting_gpus_in_a_node`, new) | review r4 | r3 fixes applied (36 + 5 min); r4 cold read + expert |
-| Lesson 9 Networks for clusters (`interconnects_and_scaling`, reused) | fixing r3 | r3: s3 s4 s6 s7 at 3; expert 1 error (PFC alone); `l9/fix_r3.txt` sent |
-| Lesson 10 TPUs and other accelerators (`tpus_and_other_accelerators`, reused) | todo | |
-| Lesson 11 Making chips (`making_chips`, new) | todo | |
+| Lesson 8 Connecting GPUs in a node (`connecting_gpus_in_a_node`, new) | PUBLISHED | Notion 43a5c17b0d0d81e3a690d53e7e62cb29; prereqs L7; 7 ledger units owned by L9 to repoint at L9 publish |
+| Lesson 9 Networks for clusters (`interconnects_and_scaling`, reused) | fixing r4 | r4: s3 s5 s6 s7 at 3; expert no errors; structural fixes; `l9/fix_r4.txt` sent |
+| Lesson 10 TPUs and other accelerators (`tpus_and_other_accelerators`, reused) | writing | author started 2026-12-18 with `brief_l10.txt` |
+| Lesson 11 Making chips (`making_chips`, new) | writing | author started 2026-12-18 with `brief_l11.txt` |
 | Lesson 12 The data centre (`power_cooling_and_reliability`, reused) | todo | |
 | Synthesis (13) (`choosing_and_sizing`, new) | todo | takes the root's calculator and chip atlas |
 | Wiring pass | todo | |

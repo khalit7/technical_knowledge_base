@@ -1,0 +1,52 @@
+<div class="s3sp"><div class="s3L">
+<section id="l8-sum">
+<h2>Summary for later</h2>
+<div class="sum">
+<p class="slogan">Every byte between GPUs pays a fixed cost plus its size over the slowest shared wire; only overlap hides it.</p>
+<p><b>This lesson's 7 core ideas:</b></p>
+<ol class="dl-core">
+<li><b>PCIe</b>: lanes of wire pairs, one pair per direction; one direction carries GT/s &times; lanes &divide; 8 &times; 128/130 (PCIe 3.0 to 5.0), so the bench's 5.0 x8 links carry 31.5 GB/s each way on paper and 28.65 measured; quoted figures such as "128 GB/s" for 5.0 x16 add both directions.</li>
+<li><b>Pinned memory</b>: host memory the operating system keeps in place, so the GPU's copy engine moves it directly (28.65 GB/s at 1 GiB); pageable memory is staged through a pinned buffer by the CPU first (18.34 GB/s, and 14.53 against 3.04 &micro;s at 64 KiB).</li>
+<li><b>The alpha-beta model</b>: t(n) = &alpha; + n &divide; &beta;; the bench's copies 2.25 &micro;s and 28.65 GB/s, n<sub>&frac12;</sub> = 64 KB; NCCL's all-reduce 10.1 &micro;s per call and 13.1 GB/s, n<sub>&frac12;</sub> = 132 KB; small messages are pure latency, large ones pure bandwidth.</li>
+<li><b>Peer-to-peer</b>: one GPU writing another's memory directly; off on the bench (topology PHB), so bytes between GPUs are staged through host memory (24.2 GB/s one way), and four copies at once share about 49 GB/s on the host side, 12.3 each; which host part limits it is unknown.</li>
+<li><b>Collectives</b>: all-reduce, reduce-scatter, all-gather, broadcast; a ring all-reduce sends 2(p &minus; 1)/p &times; n per GPU in 2(p &minus; 1) steps; busbw (algbw &times; 2(p &minus; 1)/p for all-reduce) is algbw normalised to compare with the link; the bench's all-reduce runs at 13.1 GB/s (the 988 MB of gradients in 74.0 ms).</li>
+<li><b>NVLink and NVSwitch</b>: direct GPU links through switch chips; per GPU each way, 450 GB/s on H100 and 900 on B200 34 and 69 times the bench's all-reduce; the 0.5B guest's gradients would take 2.2 ms on two H100s, ideally.</li>
+<li><b>Overlap</b>: communication hidden behind compute; even perfect overlap would leave the bench's step at about 129 to 138 ms, because the sum starts only at 54.7 ms; DDP did not overlap at all here (cause unknown), though the hardware can.</li>
+</ol>
+<p><b>The opening's table, answered.</b></p>
+<div class="tw"><table class="dl-t">
+<tr><th>Measured</th><th>Why</th><th>Section</th></tr>
+<tr><td>The gradient sum alone: 74.0 ms for 988 MB, about 13 GB/s</td><td>An all-reduce on two GPUs is four copies at once through host memory (no peer-to-peer), which share about 49 GB/s on the host side: about 12 to 13 each, though one link alone carries 28.65</td><td>4, 5</td></tr>
+<tr><td>Two GPUs, 4,096 tokens each: 180.4 ms a step, 1.06 times one GPU's tokens a second</td><td>The step is the compute (91.4 ms traced) plus the whole sum (83.5 ms): DDP's buckets did not overlap on the bench, though the hardware can</td><td>7</td></tr>
+<tr><td>Two GPUs, 1,024 tokens each: 114.3 ms a step, 0.52 times one GPU's tokens a second</td><td>The sum costs about the same 74 to 84 ms whatever the batch, 2.5 to 2.8 times the 30.0 ms of compute at this batch</td><td>5, 7</td></tr>
+<tr><td>The link's 31.5 GB/s each way</td><td>PCIe 5.0 x8 on paper; 28.65 measured for one copy from pinned memory, the rest lost to the link's packet overhead (A2 in the Advanced tab)</td><td>1, 2</td></tr>
+<tr><td>What a datacenter node does instead</td><td>NVLink through NVSwitch, 450 GB/s each way per H100: the same sum in about 2.2 ms (ideal), against at least about 21 ms of an H100's own compute (estimate)</td><td>6</td></tr>
+</table></div>
+<p><b>Terms.</b></p>
+<div class="tw"><table class="dl-t">
+<tr><th>Term</th><th>Meaning</th></tr>
+<tr><td>PCIe, lane, width (x8, x16), generation</td><td>The CPU-to-card link; one wire pair per direction per lane; how many lanes; the signalling rate per lane</td></tr>
+<tr><td>GT/s, 128b/130b encoding</td><td>Billions of transfers per second per lane; 128 data bits sent as 130 on the wire</td></tr>
+<tr><td>One direction, both directions added</td><td>The rate each way; the figure some datasheets print, twice that</td></tr>
+<tr><td>Host memory, pinned (page-locked), pageable, staging buffer</td><td>The CPU's DRAM; memory kept in place for the GPU to copy directly; ordinary memory that the driver copies through a pinned buffer first</td></tr>
+<tr><td>Copy engine</td><td>A unit on the GPU that moves bytes across PCIe without the SMs</td></tr>
+<tr><td>&alpha;, &beta;, n<sub>&frac12;</sub></td><td>A message's fixed cost; its bandwidth; the size at which it reaches half of &beta;, &alpha; &times; &beta;</td></tr>
+<tr><td>Peer-to-peer, PHB</td><td>One GPU reading or writing another's memory directly; nvidia-smi's mark for a path through the CPU's host bridge</td></tr>
+<tr><td>Collective, rank</td><td>An operation every GPU of a group joins; one member of the group</td></tr>
+<tr><td>All-reduce, reduce-scatter, all-gather, broadcast</td><td>Everyone gets the sum; each gets a slice of the sum; everyone gets every slice; everyone gets one rank's array</td></tr>
+<tr><td>Ring, NCCL, channel, protocol (LL, Simple)</td><td>GPUs passing chunks to a neighbour; NVIDIA's collective library; one ring of several run side by side; how NCCL packs data and signals arrival</td></tr>
+<tr><td>algbw, busbw</td><td>n &divide; t; the rate each GPU's wire carried in a ring (algbw &times; 2(p &minus; 1)/p for all-reduce)</td></tr>
+<tr><td>NVLink, NVSwitch, NVLS, Infinity Fabric</td><td>NVIDIA's GPU-to-GPU link; its switch chip; sums done inside the switch; AMD's GPU-to-GPU link</td></tr>
+<tr><td>Data parallelism, DDP, bucket</td><td>Each GPU a full copy, gradients summed every step; PyTorch's implementation; a group of gradients summed together (25 MiB)</td></tr>
+<tr><td>Overlap; tensor parallelism</td><td>Communication running during compute; each layer split across GPUs, two all-reduces per layer</td></tr>
+</table></div>
+</div>
+<p><b>Next: lesson 9, Networks for clusters (coming).</b> This lesson stayed inside one machine. Lesson 9 leaves it: network cards, InfiniBand and Ethernet, how thousands of GPUs are wired, and why the network decides which parallelism goes where.</p>
+<p class="small mute">The Advanced tab keeps every run behind these numbers, PCIe 6.0 and 7.0, NCCL's protocols and choices, the collective algorithms' costs, the NVLink generations and NVL72, why DDP did not overlap here, and how to check a node of your own.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">The zoom ladder: this lesson is the node, several GPUs in one machine</div>
+<div id="l8-ladder"></div>
+<p class="an-cap">The course's seven rungs, from one multiply-add to the data centre; lesson 9 climbs to the cluster.</p>
+</div></div></div></div>
+</div>

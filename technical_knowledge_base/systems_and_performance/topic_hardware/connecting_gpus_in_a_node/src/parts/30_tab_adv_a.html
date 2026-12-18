@@ -1,0 +1,168 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<style>
+#t-adv h2{margin-top:26px}
+#t-adv details.dp{border:1px solid var(--line);border-radius:8px;margin:10px 0;background:var(--bg)}
+#t-adv details.dp>summary{cursor:pointer;padding:7px 12px;font-size:14px;font-weight:600}
+#t-adv details.dp>summary .mute{font-weight:400}
+#t-adv details.dp>.b{padding:0 12px 10px;font-size:14px}
+#t-adv table td.n,#t-adv table th.n{text-align:right;font-variant-numeric:tabular-nums}
+#t-adv table.gen td,#t-adv table.gen th{white-space:nowrap}#t-adv table.gen td.wrap{white-space:normal;min-width:14em}
+#t-adv pre.code{font-size:12.5px;overflow-x:auto;background:var(--soft);border-radius:8px;padding:8px 10px}
+#t-adv .ad-ext{margin-top:-4px}
+#t-adv figure.ph{margin:12px 0;border:1px solid var(--line);border-radius:10px;padding:8px;background:var(--soft)}
+#t-adv figure.ph img{display:block;max-width:100%;max-height:460px;width:auto;height:auto;margin:0 auto;border-radius:6px}
+#t-adv figure.ph figcaption{font-size:13px;margin-top:6px}#t-adv figure.ph .cr{font-size:12px;color:var(--mute)}
+</style>
+<nav class="nav" id="ad-nav" aria-label="Advanced sections">
+<a href="#l8-a1">A1 Every run</a><a href="#l8-a2">A2 PCIe in detail</a><a href="#l8-a3">A3 Fits by size</a><a href="#l8-a4">A4 NCCL's protocols</a><a href="#l8-a5">A5 Collective algorithms</a><a href="#l8-a6">A6 NVLink generations</a><a href="#l8-a7">A7 The missing overlap</a><a href="#l8-a8">A8 Corrections</a><a href="#l8-a9">A9 Check your node</a>
+</nav>
+<p class="small mute">Not needed to follow the lesson: the runs behind its numbers, PCIe's encodings, the model's error at every size, how NCCL chooses, the algorithms beyond the ring, every NVLink generation, what was tried about DDP's missing overlap, numbers on older pages that this lesson corrects, and the commands to read your own node.</p>
+
+<section id="l8-a1">
+<h2>A1 Every run</h2>
+<p class="small mute ad-ext">Extends every section: what each number came from. All runs on 2026-12-18 on the bench (two RTX 5090s, driver 590.48.01, PyTorch 2.15.0 with CUDA 13.2, NCCL 2.30.7), one job at a time under the bench lock. Scripts in this page's <code>src/bench/</code>, results in <code>src/runs/</code>, every quoted number derived by <code>src/lesson_numbers.py</code>.</p>
+<div class="tw"><table class="gen">
+<tr><th>Run file</th><th>What</th><th>Timing</th><th class="wrap">Clock and power (GPU 0)</th></tr>
+<tr><td><code>l8_link.json</code></td><td class="wrap">Link state, topology, peer access; host-to-GPU and back, pinned and pageable, 64 B to 1 GiB; a 16 B copy; GPU 1; six concurrent-copy cases; GPU 0 to GPU 1</td><td class="wrap">CUDA events, 5 repeats, each at least 0.15 s of copies; concurrent copies and GPU-to-GPU copies by wall clock with both GPUs synchronised</td><td class="wrap">about 2,970 MHz; copies run on the copy engines, the board drew under 100 W (energy counter, rough)</td></tr>
+<tr><td><code>l8_coll_warm.json</code> (the main run)</td><td class="wrap">all-reduce, all-gather, reduce-scatter, broadcast in fp32, 8 B to 1 GiB; all-reduce in bf16 at 1,792 B and 114,688 B; before each size both GPUs run 1 s of matmuls to reach working clocks</td><td class="wrap">torchrun, 2 ranks; after a barrier, a timed loop per size, 5 repeats; the slower rank's median</td><td class="wrap">2,917 to 2,970 MHz at every size; NCCL's kernels use few SMs, so the power is low and not quoted</td></tr>
+<tr><td><code>l8_coll_default.json</code>, <code>_rep2</code>, <code>_rep3</code></td><td class="wrap">the same without the spin-up (the first runs)</td><td class="wrap">as above</td><td class="wrap">default and rep2: 195 MHz (idle) up to 4 or 16 MiB, 2,970 from 16 or 64 MiB; rep3: 2,542 at small sizes, 2,970 from 64 MiB</td></tr>
+<tr><td><code>l8_coll_simple.json</code>, <code>_ll</code>, <code>_ce</code></td><td class="wrap">all-reduce with <code>NCCL_PROTO=Simple</code>, <code>NCCL_PROTO=LL</code>, and <code>NCCL_SHM_USE_CUDA_MEMCPY=1</code> (copy engines move the data); no spin-up</td><td class="wrap">as above</td><td class="wrap">2,970 MHz at large sizes; at small sizes 2,550 (Simple), 585 (LL), 195 (ce)</td></tr>
+<tr><td><code>l8_nccl_choice.json</code></td><td class="wrap">NCCL's own log (<code>NCCL_DEBUG=INFO</code>): transport, channels, algorithm and protocol per size</td><td>&ndash;</td><td>&ndash;</td></tr>
+<tr><td><code>l8_ddp.json</code>, <code>_conn32</code>, <code>_noview</code></td><td class="wrap">Forward and backward of the 0.5B guest (bf16, 256 tokens per sequence, batch 4 and 16 per GPU): one GPU alone, DDP, and DDP's work done in series (no_sync then one flat all-reduce); a flat 988 MB all-reduce</td><td class="wrap">wall clock, 3 warm-up steps, 5 repeats of 3 steps, the slower rank; spreads 0.2 to 6.0%</td><td class="wrap">batch 16: 2,918 MHz and 397 W alone, 2,932 MHz and 348 W in DDP (medians of NVML's power readings over each run, over a second long); batch 4: 2,970 and 120 W alone, 2,947 and 246 W in DDP</td></tr>
+<tr><td><code>l8_ddp_trace.json</code></td><td class="wrap">One DDP step (batch 16) under the PyTorch profiler: kernel intervals on GPU 0, NCCL kernels, CPU operations</td><td class="wrap">one step after 3 warm-up steps</td><td>&ndash;</td></tr>
+<tr><td><code>l8_overlap_warm.json</code> (the main run)</td><td class="wrap">A 988 MB all-reduce alone, 16 bf16 4,096&sup3; matmuls alone, both at once (each started first), the all-reduce in 38 buckets; 1 s of matmuls before each case</td><td class="wrap">wall clock, 5 repeats; spreads 0.2 to 2.6%</td><td class="wrap">2,917 MHz in every case; windows under a second, so no watts quoted</td></tr>
+<tr><td><code>l8_overlap.json</code></td><td class="wrap">the same without the spin-up (the first run): all-reduce alone 77.3 ms</td><td class="wrap">as above</td><td class="wrap">195 MHz (idle) during the all-reduce alone, about 2,970 in the cases with matmuls</td></tr>
+</table></div>
+<p class="small mute">The course world measured the same two-GPU all-reduce at 13.18 GB/s and 9.4 &micro;s, and a 1 GiB GPU 0 to GPU 1 copy at 25.8 GB/s, earlier on 2026-12-18; this page's warm run gives 13.1 GB/s (13.18 at 256 MiB) and 10.1 &micro;s, its first runs 11.9 to 12.2 GB/s (at 1 GiB) and 9.9 to 10.2 &micro;s, and its copy 24.2 GB/s. The warm run reproduces the world's plateau; neither GPU 0's clock nor the spin-up explains the 9.4 &micro;s floor, nor why the first runs' large sizes ran at about 12 GB/s at working clocks (GPU 1's clock was not logged). Lesson 0 quotes the world's numbers; sums on this page use only this page's runs.</p>
+</section>
+
+<section id="l8-a2">
+<h2>A2 PCIe in detail</h2>
+<p class="small mute ad-ext">Extends section 1: encodings, the newest generations, and what the measured 91% leaves out.</p>
+<p><b>Encodings.</b> Data on the wire is wrapped in an encoding that costs a little: 8b/10b (20% overhead) until PCIe 2.0, 128b/130b (1.5%) from 3.0, and from 6.0 a scheme with four voltage levels per symbol (PAM4) and fixed-size packets (FLITs) with forward error correction, carrying 242 useful bytes in every 256. PCIe 8.0 targets 256 GT/s "by 2028".</p>
+<p><b>What the 91% leaves out.</b> PCIe moves data in packets: each carries a header, framing and a checksum beside its payload, and the link also sends flow-control and acknowledgement packets. How large each packet's payload may be is negotiated per system; this page did not read the bench's setting, so it cannot split the missing 9% between these causes. Both directions measured alike (28.65 and 28.53 GB/s on GPU 0, 28.76 and 28.92 on GPU 1).</p>
+<p><b>Blackwell Ultra</b> moves to PCIe 6.0 (NVIDIA: "PCIe Gen6 256 GB/s", both directions before encoding; 121 each way, {{Inside Blackwell Ultra|https://developer.nvidia.com/blog/inside-nvidia-blackwell-ultra-the-chip-powering-the-ai-factory-era/}}).</p>
+<p><b>PCIe 5.0 as a cap.</b> NVIDIA notes that a Grace CPU's PCIe 5.0 still caps an 800 Gb/s network card (Grace: NVIDIA's Arm server CPU; gigabits: 100 GB/s) at 400 Gb/s when traffic goes through it ({{NVIDIA's NCCL 2.27 blog|https://developer.nvidia.com/blog/enabling-fast-inference-and-resilient-training-with-nccl-2-27/}}, 2025). A 5.0 x16 link carries 63 GB/s, about 500 Gb/s, each way, which explains a cap below 800 but not why exactly 400; this page did not find that.</p>
+<p><b>Datasheet conventions.</b> PCI-SIG's own figures are both directions added and before encoding (64, 128 and 256 GB/s for x16 at 4.0, 5.0 and 6.0: "up to 256.0 GB/s via a x16 configuration" for 6.0, "bidirectional"). NVIDIA's A100 page says "PCIe Gen4 64 GB/s" and its H100 page "PCIe Gen5 128 GB/s", both directions added; AMD's MI300X data sheet the same. One direction after encoding is 31.5, 63.0 and 121 GB/s.</p>
+<p class="small">Sources: PCI-SIG's {{FAQ|https://pcisig.com/faq}}, {{6.0|https://pcisig.com/pci-express-6.0-specification}} and {{7.0|https://pcisig.com/specifications/pcie-70-specification-version-03-now-available-members}} pages (7.0 "officially released to PCI-SIG members ... on June 11, 2025"; 3.0 released November 17, 2010; read through Wayback Machine copies, as pcisig.com refuses automated fetching); years other than 3.0 and 7.0 from {{Wikipedia|https://en.wikipedia.org/wiki/PCI_Express}} (secondary); {{A100|https://www.nvidia.com/en-us/data-center/a100/}} and {{H100|https://www.nvidia.com/en-us/data-center/h100/}} pages.</p>
+</section>
+
+<section id="l8-a3">
+<h2>A3 The alpha-beta model at every size</h2>
+<p class="small mute ad-ext">Extends sections 3 and 5: the measured time at each size against two versions of the model: read off the ends (the lesson's) and fitted by least squares on relative error (every size counts alike).</p>
+<div class="tw"><table class="gen" id="l8-a3-copy"></table></div>
+<div class="tw"><table class="gen" id="l8-a3-coll"></table></div>
+<p class="small mute">The copy model read off the ends: &alpha; 2.25 &micro;s (the median of sizes up to 16 KiB), &beta; 28.65 GB/s (1 GiB); fitted, 1.96 &micro;s and 30.7 GB/s, worst point 35% off. The all-reduce (the warm run) read off the ends: 10.1 &micro;s and 13.1 GB/s; fitted, 10.0 &micro;s and 12.5 GB/s, worst 37% off (at 256 KiB, where NCCL still uses the LL protocol, A4). Both models are worst in the middle, where a real transfer overlaps its start-up with its first bytes (copies) or changes protocol (NCCL).</p>
+</section>
+
+<section id="l8-a4">
+<h2>A4 How NCCL sends on the bench</h2>
+<p class="small mute ad-ext">Extends section 5: the protocols, NCCL's choices, and the copy-engine variant.</p>
+<p><b>What NCCL's log says on the bench.</b> Transport: "via SHM/direct" (shared host memory); "P2P is disabled between connected GPUs 0 and 1"; the path type PHB; 2 collective channels and 0 NVLS channels; a ring for every size. Protocol, per collective (NCCL's log counts all-gather and reduce-scatter by each rank's slice): all-reduce LL up to 256 KiB, Simple from 1 MiB; all-gather and reduce-scatter LL up to 128 KiB, Simple from 512 KiB; broadcast LL up to 64 KiB, Simple from 256 KiB. 1 channel up to 4 KiB, then 2. It never chose LL128, the protocol NCCL uses on NVLink.</p>
+<div class="tw"><table class="gen">
+<tr><th>All-reduce, 2 GPUs</th><th class="n">8 B</th><th class="n">64 KiB</th><th class="n">1 MiB</th><th class="n">Plateau (busbw)</th></tr>
+<tr><td>NCCL's own choice (all four rows: runs without spin-up)</td><td class="n">9.9 &micro;s</td><td class="n">16.9 &micro;s</td><td class="n">105.3 &micro;s</td><td class="n">12.0 GB/s</td></tr>
+<tr><td>LL forced</td><td class="n">10.3</td><td class="n">22.7</td><td class="n">280.5</td><td class="n">4.7</td></tr>
+<tr><td>Simple forced</td><td class="n">18.0</td><td class="n">25.9</td><td class="n">105.9</td><td class="n">11.8</td></tr>
+<tr><td>Copy engines move the data (<code>NCCL_SHM_USE_CUDA_MEMCPY=1</code>)</td><td class="n">9.8</td><td class="n">16.7</td><td class="n">106.3</td><td class="n">10.9</td></tr>
+</table></div>
+<p class="small mute">The 8 B column is the floor (the median of sizes up to 16 KiB). Copy engines brought no gain here: the limit is the host side shared by four copies at once (section 4), not who moves the bytes.</p>
+<p><b>The three protocols, as published.</b> LL sends 4 bytes of data with a 4-byte flag (about 1 &micro;s per hop, 25 to 50% of peak bandwidth); LL128 sends 120 bytes of data with an 8-byte flag (about 2 &micro;s, about 95%); Simple sends large chunks with memory fences (about 6 &micro;s, near peak) (Hu et al., {{Demystifying NCCL, Table I|https://arxiv.org/abs/2507.04786}}). On the bench LL reached 4.7 of the 12.0 GB/s NCCL's own choice reached in the same conditions, about 40%, within that range.</p>
+<p><b>A choice on a bigger system.</b> NVIDIA's tuning post prints NCCL's choice on 4 servers, 32 GPUs: tree with LL up to 96 KiB, tree with LL128 up to 12 MiB, ring with LL128 up to 96 MiB, ring with Simple above ({{NVIDIA, Jul 2025|https://developer.nvidia.com/blog/understanding-nccl-tuning-to-accelerate-gpu-to-gpu-communication/}}). NCCL picks algorithm (ring, tree, NVLS, CollNet, PAT) and protocol from a cost model of the message size and the topology it detects.</p>
+</section>
+
+<section id="l8-a5">
+<h2>A5 Collective algorithms and what they cost</h2>
+<p class="small mute ad-ext">Extends section 5: algorithms beyond the ring, what busbw means for them, and published runs.</p>
+<p>With p GPUs, a buffer of n bytes, every GPU able to send and receive one message per step, s the fixed cost of one step (as in section 5's formula; a whole call's fixed cost, &alpha;, is the steps times s) and &beta; each GPU's rate:</p>
+<div class="tw"><table>
+<tr><th>Algorithm</th><th>Steps (latencies)</th><th>Bytes sent per GPU</th><th>Time, alpha-beta</th><th>Good for</th></tr>
+<tr><td><b>Ring</b>: chunks of n/p passed around a ring, added (p&minus;1 steps), then the sums passed on (p&minus;1 steps)</td><td>2(p&minus;1)</td><td>2(p&minus;1)/p &middot; n</td><td>2(p&minus;1)s + 2(p&minus;1)/p &middot; n/&beta;</td><td>large buffers; the fewest bytes of any point-to-point scheme</td></tr>
+<tr><td><b>Recursive doubling</b>: swap the whole buffer with the partner at distance 1, 2, 4, ...</td><td>log&#8322; p</td><td>log&#8322; p &middot; n</td><td>log&#8322;p (s + n/&beta;)</td><td>tiny buffers</td></tr>
+<tr><td><b>Halving-doubling</b> (Rabenseifner): swap halves of a shrinking range, then grow it back</td><td>2 log&#8322; p</td><td>2(p&minus;1)/p &middot; n</td><td>2 log&#8322;p s + 2(p&minus;1)/p &middot; n/&beta;</td><td>both, when p is a power of 2</td></tr>
+<tr><td><b>Double binary tree</b> (NCCL across servers): two pipelined trees, each carrying half</td><td>about 2 log&#8322; p</td><td>about 2n</td><td>about 2 log&#8322;p s + 2n/&beta;</td><td>many servers, small and medium buffers</td></tr>
+<tr><td><b>In-switch</b> (NVLink SHARP, InfiniBand SHARP): everyone sends to the switch, which adds and sends back</td><td>2</td><td>n</td><td>2s + n/&beta; (up and down overlap)</td><td>everything, if the switch adds at line rate</td></tr>
+</table></div>
+<p class="small">Formulas: {{Thakur, Rabenseifner and Gropp (2005)|https://journals.sagepub.com/doi/10.1177/1094342005051521}} for recursive doubling and halving-doubling; the ring line is their ring reduce-scatter plus ring all-gather (composed here); their &gamma; term for the additions is dropped, since on GPUs the adds cost far less than the transfers. The tree row is the usual alpha-beta estimate; NVIDIA: rings' "latency scales linearly with the number of GPUs", trees give "full bandwidth and a logarithmic latency", "up to 180x improvement at 24k GPUs" in latency ({{NCCL 2.4 blog, 2019|https://developer.nvidia.com/blog/massively-scale-deep-learning-training-nccl-2-4/}}). The in-switch row is idealised. Torus algorithms (TPU pods) and all-to-all stay with {{Interconnects and scaling|n:3c65c17b0d0d81808563fd41fb163af0}}, whose Collective simulator tab runs every schedule above step by step.</p>
+<p><b>busbw, precisely.</b> nccl-tests prints algbw = n &divide; t and busbw = algbw &times; 2(p&minus;1)/p for all-reduce, &times; (p&minus;1)/p for all-gather, reduce-scatter and all-to-all, and &times; 1 for broadcast and reduce, so that it can be compared "with the hardware peak bandwidth, independently of the number of ranks used" ({{nccl-tests PERFORMANCE.md|https://github.com/NVIDIA/nccl-tests/blob/master/doc/PERFORMANCE.md}}). For a ring, busbw is each wire's rate. In-switch and hierarchical algorithms break that meaning; NCCL's author: "with SHARP enabled ... BusBW may not represent any 'Bus' bandwidth" ({{nccl-tests issue 153|https://github.com/NVIDIA/nccl-tests/issues/153}}): a busbw above the link's rate is NVLS or a hierarchy at work, not an error. This page measured with its own script, not nccl-tests, and applies the same formulas; for p = 2 all-reduce busbw equals algbw.</p>
+<div class="tw"><table class="gen">
+<tr><th>Published nccl-tests, one 8-GPU server, all-reduce</th><th class="n">busbw</th><th class="n">NVLink each way</th><th class="n">Share</th></tr>
+<tr><td>8 &times; H200, ring (NVLS off), 8 GiB</td><td class="n">365.6 GB/s</td><td class="n">450</td><td class="n">81%</td></tr>
+<tr><td>8 &times; H200, NVLS</td><td class="n">473.1</td><td class="n">450</td><td class="n">1.29 &times; the ring</td></tr>
+<tr><td>8 &times; B200 (AWS p6-b200), ring</td><td class="n">682.2</td><td class="n">900</td><td class="n">76%</td></tr>
+<tr><td>8 &times; B200, NVLS</td><td class="n">838.0</td><td class="n">900</td><td class="n">1.23 &times; the ring</td></tr>
+</table></div>
+<p class="small">From {{Bekman, ML Engineering, network benchmarks|https://github.com/stas00/ml-engineering/blob/master/network/benchmarks/README.md}} (independent; B200 rows dated 2026-08-09). In-switch reduction is real but well short of the 1.75 times that cutting each GPU's bytes from 1.75 n to n would give on 8 GPUs, because the switch's adders and protocol overheads, not the wires, become the limit. Runs across servers, and Together AI's acceptance target of "around 92% of the theoretical maximum of the fabric" for InfiniBand clusters, are lesson 9's (coming).</p>
+</section>
+
+<section id="l8-a6">
+<h2>A6 NVLink generations, NVL72 and other scale-up links</h2>
+<p class="small mute ad-ext">Extends section 6.</p>
+<div class="tw"><table class="gen">
+<tr><th>Generation</th><th>GPU</th><th class="n">Links</th><th class="n">Per GPU, both ways</th><th class="n">Each way</th><th class="wrap">Domain</th></tr>
+<tr><td>NVLink 2</td><td>V100</td><td class="n">6</td><td class="n">300 GB/s</td><td class="n">150</td><td class="wrap">not covered here</td></tr>
+<tr><td>NVLink 3</td><td>A100</td><td class="n">12</td><td class="n">600 GB/s</td><td class="n">300</td><td class="wrap">8 per HGX board</td></tr>
+<tr><td>NVLink 4</td><td>H100, H200</td><td class="n">18</td><td class="n">900 GB/s</td><td class="n">450</td><td class="wrap">8 per HGX board (4 NVSwitch chips); up to 256 with the NVLink Switch System</td></tr>
+<tr><td>NVLink 5</td><td>B200, B300, GB200</td><td class="n">18</td><td class="n">1,800 GB/s</td><td class="n">900</td><td class="wrap">8 (HGX) or 72 (NVL72 rack)</td></tr>
+<tr><td>NVLink 6</td><td>Rubin</td><td class="n">36 (as first announced)</td><td class="n">3,000 GB/s (3,600 first announced)</td><td class="n">1,500</td><td class="wrap">72 (Vera Rubin NVL72)</td></tr>
+</table></div>
+<p class="small">Sources: {{Ampere in depth|https://developer.nvidia.com/blog/nvidia-ampere-architecture-in-depth/}} (12 links, 600 GB/s; V100 6 links, 300 GB/s); {{Hopper in depth|https://developer.nvidia.com/blog/nvidia-hopper-architecture-in-depth/}} (18 links, "25 GB/sec effective bandwidth in each direction" per link, NVLink Switch System "up to 256 GPUs"); {{NVLink and NVSwitch for inference, Aug 2024|https://developer.nvidia.com/blog/nvidia-nvlink-and-nvidia-nvswitch-supercharge-large-language-model-inference/}} ("four third-generation NVSwitch chips" per HGX H100 or H200); {{NVLink page|https://www.nvidia.com/en-us/data-center/nvlink/}}. NVLink 6: the {{Vera Rubin NVL72|https://www.nvidia.com/en-us/data-center/vera-rubin-nvl72/}} page read 2026-12-18 says 3 TB/s per GPU and 216 TB/s per rack; the {{Rubin platform blog (Jan 2026)|https://developer.nvidia.com/blog/inside-the-nvidia-rubin-platform-six-new-chips-one-ai-supercomputer/}} said 3.6 TB/s and 260 TB/s; NVIDIA revised the product page around November 2026 (reported by Wccftech and TweakTown). The course world uses 3.0. The 36 links fit the first figure (36 &times; 100 GB/s = 3.6 TB/s), not the revised 3.0; this page did not find whether the link count or the rate per link changed.</p>
+<p><b>Switch against mesh, in NVIDIA's words.</b> Without NVSwitch each of 8 GPUs "must split the same 900 GB/s connectivity into seven dedicated 128 GB/s point-to-point connections", while through NVSwitch any pair gets the full 900 (both figures two-direction totals; {{NVIDIA, Aug 2024|https://developer.nvidia.com/blog/nvidia-nvlink-and-nvidia-nvswitch-supercharge-large-language-model-inference/}}). AMD's MI300X is that mesh: 7 Infinity Fabric links of 128 GB/s (both directions), 896 GB/s in total, 64 each way to any one GPU (AMD's platform data sheet; AMD's product page counts 8 links including the host). SemiAnalysis attributes NVIDIA's lead in their single-server collective tests to the "450GByte/s NVLink switched topology with in-network reduction (NVLS), compared to MI300X's 7x64GByte/s xGMI point-to-point topology" ({{SemiAnalysis, Dec 2024|https://semianalysis.com/2024/12/22/mi300x-vs-h100-vs-h200-benchmark-part-1-training/}}).</p>
+<p><b>In-switch reduction.</b> NVSwitch from Hopper on can add inside the switch: "In-fabric multicast and reductions provide up to 2x throughput gain while significantly reducing latency for small block size collectives" ({{Hopper in depth|https://developer.nvidia.com/blog/nvidia-hopper-architecture-in-depth/}}); NCCL calls it NVLS from version 2.17 ({{NCCL environment variables|https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/env.html}}). A5 has what it measures.</p>
+<div class="s3sp"><div class="s3L">
+<p><b>The NVL72 rack.</b> GB200 NVL72 puts 72 Blackwell GPUs and 36 Grace CPUs in one NVLink domain. Nine switch trays, each with two NVLink switch chips, join all 18 links of every GPU: "Each NVLink switch tray delivers 144 NVLink ports at 100 GB so the nine switches fully connect each of the 18 NVLink ports on every one of the 72 Blackwell GPUs", through "a copper cable cartridge" rather than optics; 72 &times; 1.8 TB/s gives the 130 TB/s headline ({{GB200 NVL72 blog|https://developer.nvidia.com/blog/nvidia-gb200-nvl72-delivers-trillion-parameter-llm-training-and-real-time-inference/}}, {{DGX GB200 user guide|https://docs.nvidia.com/dgx/dgxgb200-user-guide/hardware.html}}). Tensor or expert parallelism of up to 72 instead of 8 runs at NVLink speed.</p>
+<p><b>Other scale-up links.</b> NVLink-C2C joins a Grace CPU to its GPUs at 900 GB/s (both directions; same blog). UALink is an open scale-up standard: its 1.0 specification defines 200 Gb/s lanes, 800 Gb/s per four-lane station and "up to 1024 endpoints" with load and store between accelerators (released 8 April 2025: {{The Register, 8 April 2025|https://www.theregister.com/2025/04/08/ualink_200g_version_1/}}; {{its overview of the specification|https://ualinkconsortium.org/blog/ualink-200g-1-0-specification-overview-802/}}). Google's TPUs join chips directly in a torus over ICI, without switches: lesson 10 (coming).</p>
+<p><b>Copper or optics for scale-up: a bet, as of 16 November 2026.</b> On 2 November 2026 Marvell agreed to buy Lumentum (lasers, optical transceivers, optical circuit switches) for $115B in stock, on the companies' stated rationale that AI racks are outgrowing copper and scale-up links will move to integrated optics; the deal had not closed by that date ({{Light Reading|https://lightreading.com/ai-machine-learning/marvell-strikes-115b-deal-for-lumentum}}).</p>
+<p><b>Latency on NVLink.</b> DeepSeek measured a 64-byte message across NVLink inside an H800 server at 3.33 &micro;s end to end (Zhao et al., {{Insights into DeepSeek-V3, Table 5|https://arxiv.org/abs/2505.09343}}), the &alpha; used in section 3's At scale box. With 450 GB/s each way that puts n<sub>&frac12;</sub> at 1.5 MB, and with NVLink 5's 900 at 3.0 MB if &alpha; stays the same (no published figure for NVLink 5 was found).</p>
+</div><div class="s3R"><div class="s3side"><figure class="ph"><img src="img/gb200_nvl72_rack.webp" alt="Front of an NVIDIA GB200 NVL72 rack: ten compute trays at the top, nine plainer NVLink switch trays in the middle, eight compute trays at the bottom" loading="lazy" width="520" height="1214" style="max-width:220px">
+<figcaption><b>Count the trays: 10 compute, 9 NVLink switch, 8 compute.</b> The switch trays sit in the middle of the rack, so the copper cable cartridge behind the trays, which joins every GPU to every switch, stays short: 72 GPUs share one NVLink domain without optics. Each compute tray carries 4 GPUs and 2 Grace CPUs.<span class="cr">Photo: Pokiiri, {{Nvidia DGX GB200|https://commons.wikimedia.org/wiki/File:Nvidia_DGX_GB200.jpg}}, CC BY-SA 4.0, cropped.</span></figcaption></figure></div></div></div>
+</section>
+
+<section id="l8-a7">
+<h2>A7 Why did DDP not overlap on the bench?</h2>
+<p class="small mute ad-ext">Extends section 7: every run, and what was tried. The cause is not known.</p>
+<div class="tw"><table class="gen">
+<tr><th>0.5B guest, forward and backward, ms per step</th><th class="n">1,024 tokens per GPU</th><th class="n">4,096 tokens per GPU</th></tr>
+<tr><td>One GPU alone (DDP's <code>no_sync</code>)</td><td class="n">30.0</td><td class="n">95.9</td></tr>
+<tr><td>DDP, defaults (25 MiB buckets, gradient views on)</td><td class="n">114.3</td><td class="n">180.4</td></tr>
+<tr><td>In series: <code>no_sync</code>, then one flat all-reduce of 988 MB</td><td class="n">112.2</td><td class="n">175.5</td></tr>
+<tr><td>DDP with <code>CUDA_DEVICE_MAX_CONNECTIONS=32</code></td><td class="n">111.1</td><td class="n">176.6</td></tr>
+<tr><td>DDP with <code>gradient_as_bucket_view=False</code></td><td class="n">115.4</td><td class="n">179.0</td></tr>
+<tr><td>The flat all-reduce alone (this run, no spin-up)</td><td class="n" colspan="2">81.4 (12.1 GB/s)</td></tr>
+</table></div>
+<p>DDP was no faster than doing the work in series, at either batch. The trace (batch 16) shows 26 NCCL kernels: DDP's broadcast of its buffers from GPU 0 at the start (0.09 ms), then the gradient sum, 25 all-reduce kernels from 54.7 ms to the end, and 0.0 ms in which compute and NCCL kernels ran together; the last NCCL kernel, the bucket holding the embedding table (the 0.5B guest's largest tensor, larger than a bucket on its own), took 23.3 ms. During the first bucket's sum the CPU waited 3.4 ms in <code>cudaLaunchKernel</code> under a profiler range named "Command Buffer Full".</p>
+<div class="tw"><table class="gen">
+<tr><th>The overlap test, outside DDP</th><th class="n">ms</th></tr>
+<tr><td>All-reduce of 988 MB alone</td><td class="n">74.0</td></tr>
+<tr><td>16 bf16 matmuls of 4,096 &times; 4,096 alone</td><td class="n">10.4</td></tr>
+<tr><td>Both, the all-reduce started first, matmuls on another stream</td><td class="n">73.9</td></tr>
+<tr><td>Both, the matmuls started first</td><td class="n">74.7</td></tr>
+<tr><td>The all-reduce in 38 buckets of 25 MiB</td><td class="n">74.7</td></tr>
+</table></div>
+<p>So the GPU can run NCCL's kernels and matmuls at once, and 38 buckets cost no more than one call. What differs inside DDP was not isolated: candidates include how DDP's backward hooks order their work on the streams, and the CPU being blocked while the launch queue is full. Testing them needs runs this page did not do (for example a newer or older PyTorch, NCCL's launch settings, or a smaller model whose backward pass launches fewer kernels). The 138.2 ms bound in section 7 assumes the same 83.5 ms of NCCL kernels as in the traced step; with the 74.0 ms of the warm flat all-reduce it would be 128.7 ms.</p>
+<p><b>One quantity, four figures.</b> The 988 MB sum: 74.0 ms alone after a spin-up (the main line), 77.3 ms alone without one (<code>l8_overlap.json</code>, GPU 0 at 195 MHz), 81.4 ms alone in the DDP run (above, GPU 0 at 2,970 MHz), 83.5 ms of NCCL kernels inside the traced DDP step (25 calls, the embedding's bucket alone 23.3). Calls of the same bytes in different runs differ by up to 10%, more than the 2.3 to 6.0% spread within a run; this page did not find why. Compute: 95.9 ms is one GPU's median step by wall clock; 91.4 ms is the time GPU 0 had compute kernels running in the traced step.</p>
+</section>
+
+<section id="l8-a8">
+<h2>A8 Corrections to older numbers</h2>
+<p class="small mute ad-ext">Numbers elsewhere in the knowledge base that this lesson's measurements correct or qualify.</p>
+<ul>
+<li><b>"The 8B's gradient all-reduce between two RTX 5090s takes about 255 ms"</b> (Interconnects and scaling, before this lesson): that assumed PCIe 5.0 x16 at 63 GB/s each way between the cards. On the bench each card has 8 lanes and no peer-to-peer, and the all-reduce runs at 13.1 GB/s: 16.06 GB &divide; 13.1 GB/s = about 1.23 s (calculated; a two-GPU ring all-reduce sends n each way per GPU).</li>
+<li><b>"NVLink is 7 times PCIe"</b>: true for an H100's NVLink against PCIe 5.0 x16, both directions added: NVIDIA's "7x PCIe Gen5" compares 900 against 128. The bench is on half a PCIe 5.0 link and exchanges through host memory. Against the bench's exchange, 450 GB/s each way against 13.1, it is 34 times (section 6).</li>
+<li><b>Lesson 0's 13.2 GB/s and 9.4 &micro;s</b> for the two-GPU all-reduce are the course world's run: this page's warm run confirms the 13.2 GB/s (13.0 to 13.2 from 16 MiB to 1 GiB) but not the floor (10.1 &micro;s; A1).</li>
+</ul>
+</section>
+
+<section id="l8-a9">
+<h2>A9 How to check your own node</h2>
+<p class="small mute ad-ext">Extends sections 1, 4 and 5: the commands this page used.</p>
+<pre class="code">nvidia-smi topo -m          # the path between every pair of GPUs: NV# (NVLink), PIX, PXB, PHB, SYS
+nvidia-smi -q | grep -A3 "Link Width"   # PCIe width now and max (also "PCIe Generation")
+python -c "import torch; print(torch.cuda.can_device_access_peer(0, 1))"   # peer-to-peer
+NCCL_DEBUG=INFO NCCL_DEBUG_SUBSYS=INIT,GRAPH,TUNING torchrun --nproc_per_node=2 your_script.py
+                            # transport (P2P, SHM, NVLS), channels, algorithm and protocol per size
+./build/all_reduce_perf -b 8 -e 1G -f 4 -g 2   # nccl-tests: time, algbw and busbw per size</pre>
+<p>Read the topology first: on PHB or SYS the GPUs may exchange through host memory (NCCL's log says which: "P2P is disabled between connected GPUs" and "via SHM" on the bench), and an all-reduce will then run near the bench's 13 GB/s per GPU or less; on NV# they share NVLink. Then compare nccl-tests' busbw at large sizes against the link's rate each way: a ring should reach about three quarters of it or more (A5). A PCIe width below what the card supports (x8 on an x16 card, as on the bench) halves its link.</p>
+<p><b>Peer-to-peer in a datacenter node.</b> In an HGX H100 server (eight H100s on NVIDIA's standard board) the GPUs, their network cards and their drives hang off PCIe switches (chips that join several PCIe links without going through the CPU), and peer-to-peer is on, so a network card can read a GPU's memory directly (GPUDirect RDMA). Between the GPUs themselves the path is NVLink through NVSwitch chips (switches that join the GPUs' NVLinks, section 6), where peer-to-peer is the normal way to move data. ({{NVIDIA GPUDirect|https://developer.nvidia.com/gpudirect}})</p>
+</section>
+</div>

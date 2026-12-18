@@ -1,0 +1,1178 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connecting GPUs in a node: PCIe, NVLink and collectives</title>
+<style>
+:root{--bg:#fff;--ink:#2f3437;--mute:#787774;--line:#e9e9e7;--soft:#f7f6f3;--acc:#2f6fb5;--acc2:#dbe7f5;--good:#3f7f56;--bad:#c2703a;--dim:#d3d3d0;--hl:#fff3c4;--open:#1a7f37;--open2:#dcefe0;--closed:#8250df;--closed2:#ece3fb;--c1:#2f6fb5;--c2:#c2703a;--c3:#3f7f56;--c4:#8a5cb8;--c5:#b8983a;--c6:#3a9aa8}
+@media (prefers-color-scheme:dark){:root{--bg:#191919;--ink:#e6e5e3;--mute:#9b9a97;--line:#2f2f2f;--soft:#222;--acc:#6ea8e6;--acc2:#233a52;--good:#5fae7b;--bad:#e8915c;--dim:#3a3a3a;--hl:#4a4020;--open:#4fbf6a;--open2:#1d3324;--closed:#b48ce0;--closed2:#2e2440;--c1:#6ea8e6;--c2:#e8915c;--c3:#5fae7b;--c4:#b48ce0;--c5:#d9bb5f;--c6:#5fc3d1;color-scheme:dark}}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;font-variant-numeric:tabular-nums}
+.w{max-width:920px;margin:0 auto;padding:18px 16px 40px}
+h1{font-size:23px;line-height:1.25;margin:0;letter-spacing:-.01em}.sub{color:var(--mute);font-size:13px;margin:3px 0 12px}
+h2{font-size:19px;margin:34px 0 6px;line-height:1.3}h3{font-size:15px;margin:18px 0 6px}
+p{margin:8px 0}code,.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.88em}
+b,strong{font-weight:600}.mute{color:var(--mute)}.small{font-size:12.5px}
+ul,ol{margin:6px 0;padding-left:22px}li{margin:3px 0}
+button,select,input{font:inherit;color:inherit;background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:4px 10px}
+button{cursor:pointer}button:hover{border-color:var(--mute)}button.on{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+input[type=range]{padding:0;border:0;background:none;accent-color:var(--acc);width:100%}
+input[type=checkbox]{accent-color:var(--acc)}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;padding:6px 0;margin:0 0 6px}
+.nav::-webkit-scrollbar{display:none}
+.nav a{font-size:12.5px;text-decoration:none;color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:99px;padding:2px 10px;white-space:nowrap}
+.nav a.cur{border-color:var(--acc);color:var(--acc)}
+section{scroll-margin-top:48px}
+.lead{font-size:16px}
+.try{font-size:13px;color:var(--mute);border-left:3px solid var(--acc);padding:2px 0 2px 10px;margin:8px 0 10px}
+.try b{color:var(--ink)}
+.card{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:12px 0;min-width:0}
+.co{border-left:3px solid var(--acc);background:var(--soft);padding:9px 12px;border-radius:0 6px 6px 0;margin:12px 0}
+.co.warn{border-left-color:var(--bad)}.co.key{border-left-color:var(--good)}
+.co .t{font-weight:600;font-size:13px;margin-bottom:2px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:10px;margin:10px 0}
+.grid>div{min-width:0}
+.sp{border:1px solid var(--line);border-radius:8px;padding:9px 12px;background:var(--bg)}
+.sp .n{font-size:11.5px;color:var(--mute);font-weight:600;letter-spacing:.02em;text-transform:uppercase}
+.sp p{margin:3px 0 0;font-size:13.5px}.sp a{color:var(--acc);text-decoration:none}.sp a:hover{text-decoration:underline}.sp .n a{text-transform:none;font-size:13.5px;letter-spacing:0}.sp .rt{color:var(--mute);font-size:12.5px}#s-more h3{font-size:14px;margin:14px 0 4px}
+.bets{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px}
+.bet{border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--soft)}
+.bet h4{margin:0 0 4px;font-size:14.5px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.chips button{font-size:12.5px;padding:2px 10px;border-radius:99px}
+.band{margin:12px 0 4px;font-size:12px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.03em}
+.labs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr));gap:6px}
+.lab{text-align:left;border-radius:8px;padding:6px 9px;border:1px solid var(--line);background:var(--bg);line-height:1.3;min-width:0}
+.lab .nm{font-weight:600;font-size:13.5px;display:block}.lab .fl{font-size:12px;color:var(--mute);display:block;overflow-wrap:anywhere}
+.lab.o{border-left:4px solid var(--open)}.lab.c{border-left:4px solid var(--closed)}
+.lab.sel{outline:2px solid var(--acc);outline-offset:1px}.lab.dim{opacity:.28}
+.detail{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:10px;background:var(--soft)}
+.detail h3{margin:0 0 2px}.tag{display:inline-block;font-size:11.5px;border-radius:99px;padding:0 8px;margin:2px 4px 2px 0;border:1px solid var(--line);background:var(--bg)}
+.tag.o{color:var(--open);border-color:var(--open)}.tag.c{color:var(--closed);border-color:var(--closed)}
+.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;font-size:13.5px;margin:6px 0}
+.kv dt{color:var(--mute)}.kv dd{margin:0}
+.tw{overflow-x:auto;max-width:100%;margin:8px 0}
+table{border-collapse:collapse;font-size:13px;width:100%}
+th{text-align:left;color:var(--mute);font-weight:500;border-bottom:1px solid var(--line);padding:5px 6px;vertical-align:bottom}
+td{padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+td.num,th.num{text-align:right;white-space:nowrap}
+.fm{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:10px 0;overflow-x:auto}
+.fm .eq{font-family:"Cambria Math","STIX Two Math",Cambria,Georgia,serif;font-size:18px;text-align:center;white-space:nowrap;padding:4px 0 6px}
+.fm dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;margin:4px 0 0;font-size:13px}
+.fm dt{font-family:"Cambria Math",Cambria,Georgia,serif;font-style:italic;text-align:right}.fm dd{margin:0}
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:8px 16px;margin:8px 0}
+.ctl label{font-size:13px;display:block;min-width:0}.ctl label b{font-variant-numeric:tabular-nums}
+.out{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:8px;margin:10px 0}
+.stat{border:1px solid var(--line);border-radius:8px;padding:7px 10px;background:var(--bg);min-width:0}
+.stat .k{font-size:12px;color:var(--mute)}.stat .v{font-size:19px;font-weight:600;line-height:1.25;overflow-wrap:anywhere}.stat .d{font-size:12px;color:var(--mute)}
+svg{display:block;max-width:100%;height:auto}
+svg text{font-family:ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}svg text:not([fill]){fill:var(--ink)}
+.ill{font-size:11.5px;color:var(--bad);font-weight:600}
+.bars .row{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,1fr) 5.2em;gap:8px;align-items:center;font-size:12.5px;margin:3px 0}
+.bars .row .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bars .track{height:14px;background:var(--soft);border-radius:3px;position:relative;overflow:hidden}
+.bars .fill{position:absolute;left:0;top:0;bottom:0;border-radius:3px}
+.bars .val{text-align:right;font-variant-numeric:tabular-nums}
+.bars .row.hl .nm{font-weight:600}
+.mist{border:1px solid var(--line);border-radius:8px;margin:6px 0;overflow:hidden}
+.mist summary{cursor:pointer;padding:7px 12px;font-size:14px;list-style:none}
+.mist summary::-webkit-details-marker{display:none}
+.mist summary:before{content:"+";display:inline-block;width:1.2em;color:var(--acc);font-weight:600}
+.mist[open] summary:before{content:"\2212"}
+.mist .b{padding:0 12px 9px 30px;font-size:13.5px}
+.split{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 10px;align-items:center;margin:8px 0;font-size:13px}.sb{display:flex;height:24px;border-radius:4px;overflow:hidden}.sb span{display:flex;align-items:center;padding:0 6px;color:var(--bg);font-size:12.5px;white-space:nowrap;overflow:hidden}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:14px 0 4px;overflow-x:auto;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
+.tabs button{font:inherit;font-size:14px;background:none;border:0;border-bottom:2px solid transparent;color:var(--mute);padding:7px 11px;cursor:pointer;white-space:nowrap;margin-bottom:-1px}
+.tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--acc);font-weight:600}
+.tabs button:hover{color:var(--ink)}
+.tabs{flex-wrap:wrap}.tabsep{align-self:center;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--mute);border-left:1px solid var(--line);padding:0 4px 0 10px;margin-left:6px}
+.tabs button.deep{font-style:italic}
+.deepnote{border:1px dashed var(--line);border-radius:8px;padding:8px 12px;margin:10px 0;font-size:13px;color:var(--mute)}.deepnote b{color:var(--ink)}
+.tab[hidden]{display:none}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden;margin:6px 0}.seg button{font:inherit;font-size:13px;background:var(--bg);color:var(--mute);border:0;padding:5px 11px;cursor:pointer}.seg button.on{background:var(--acc2);color:var(--ink);font-weight:600}
+.hmwrap{overflow-x:auto;margin:8px 0;border:1px solid var(--line);border-radius:8px}
+table.hm{border-collapse:collapse;font-size:12.5px;min-width:720px;width:100%}
+table.hm th,table.hm td{border-bottom:1px solid var(--line);padding:5px 6px;text-align:center}
+table.hm thead th{font-weight:600;vertical-align:bottom;background:var(--soft)}table.hm thead th small,table.hm th.mh small{display:block;font-weight:400;color:var(--mute);font-size:11px}
+table.hm th.mh{text-align:left;position:sticky;left:0;background:var(--bg);z-index:1;min-width:9.5em}table.hm thead th.mh{background:var(--soft)}
+table.hm td.v{cursor:pointer;font-variant-numeric:tabular-nums;font-weight:600}table.hm td.v.on{outline:2px solid var(--ink);outline-offset:-2px}
+table.hm td.na{color:var(--dim)}table.hm sup{font-size:9px;margin-left:1px}
+.hmleg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--mute)}
+.q{color:var(--mute);font-size:12.5px}.mute{color:var(--mute)}ul.tight{margin:4px 0;padding-left:20px}ul.tight li{margin:3px 0;font-size:14px}
+.chk{font-size:13px;margin:0 10px 0 4px;white-space:nowrap}.plot{margin:8px 0;overflow:hidden}.small{font-size:13px}.hmleg span{display:inline-flex;align-items:center}.hmleg svg{display:inline-block;margin-right:4px}
+.foot{margin-top:30px;font-size:12.5px;color:var(--mute);border-top:1px solid var(--line);padding-top:10px}
+#ovBars .row{grid-template-columns:minmax(0,12em) minmax(0,1fr) 6.6em;margin:5px 0}#ovBars .row .nm{white-space:normal;line-height:1.2}#ovBars .ml{display:block;font-size:11.5px;color:var(--mute)}
+#ovBars .track{height:12px}
+#pcBars .row{grid-template-columns:minmax(0,11em) minmax(0,1fr) 5.2em}a{color:var(--acc)}a:visited{color:var(--acc)}#s-over .bets{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+@media (max-width:520px){#ovBars .row{grid-template-columns:minmax(0,9em) minmax(0,1fr) 6.2em}h1{font-size:21px}.fm .eq{font-size:15px}.bars .row{grid-template-columns:minmax(0,8.6em) minmax(0,1fr) 4.4em;font-size:12px}.bars .row .nm{white-space:normal;line-height:1.2}}
+</style><style id="kb-look">
+/* Reading-site look (2026-10-29), from html_utils/apply_look.py; the template's 01_head.html carries the same */
+:root{--bg:#f4f5f7;--card:#fff;--soft:#f0f2f5;--line:#e1e4e9;--ink:#1d2733;--mute:#5f6b7a;--acc:#2a62a8;--acc2:#dde8f6;
+--shadow:0 1px 2px rgba(20,35,60,.06),0 8px 24px rgba(20,35,60,.07);--serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif}
+@media (prefers-color-scheme:dark){:root{--bg:#121519;--card:#1a1e24;--soft:#20252c;--line:#2c323b;--ink:#e6e9ee;--mute:#9aa4b2;--acc:#7aaee8;--acc2:#1f334b;
+--shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.3)}}
+body{background:var(--bg);font-size:16px;line-height:1.65}
+.w{max-width:980px;padding:28px 20px 56px}
+h1{font-family:var(--serif);font-size:clamp(28px,4.2vw,40px);line-height:1.12;letter-spacing:-.005em;font-weight:700}
+.sub{font-size:15px;line-height:1.55;max-width:46em;margin:12px 0 18px}
+h2{font-family:var(--serif);font-size:clamp(23px,3vw,29px);line-height:1.2;margin-top:56px;margin-bottom:12px;font-weight:700}
+h3{font-size:16px}sub,sup{line-height:0}
+section>p,section>ul,section>ol{max-width:46em}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:18px 20px;margin:20px 0}
+.card .card{box-shadow:none;margin:12px 0}.card h4{font-size:15.5px;line-height:1.35}
+.co{background:var(--acc2);border-left-width:4px;border-radius:0 12px 12px 0;padding:12px 16px;margin:18px 0}
+.co.warn{background:color-mix(in srgb,var(--bad) 12%,var(--bg))}.co.key{background:color-mix(in srgb,var(--good) 12%,var(--bg))}
+button,select{background:var(--card);border-radius:8px}button:hover{border-color:var(--acc)}
+.an-ctl button,.an-ctl select{border-radius:999px;padding:5px 14px}
+.an-play{background:var(--acc);border-color:var(--acc);color:var(--bg);font-weight:600}
+.seg{border-radius:20px;background:var(--soft);padding:3px;gap:2px;border-color:var(--line);flex-wrap:wrap;max-width:100%}
+.seg button{border-radius:999px;background:transparent;padding:5px 13px}
+.seg button.on{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(20,35,60,.15)}
+.tabs button{font-size:15px;padding:9px 14px;border-radius:0;background:none}
+.nav{background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);padding:8px 0;gap:6px}
+.nav a{font-size:13px;padding:4px 12px;background:var(--card)}
+.nav a.cur{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+.stat{background:var(--soft);border-color:transparent;border-radius:10px;padding:10px 12px}.stat .v{font-size:21px}
+.an-cap:is(*,#kb){background:var(--soft);border-left-width:4px;border-radius:0 10px 10px 0;padding:10px 14px}
+details.dp{background:var(--card);border-radius:12px}
+.pr,.dr,.detail,.bet,.fm{background:var(--card);border-radius:12px}
+@media (max-width:520px){body{font-size:15px}h1{font-size:26px}h2{margin-top:44px}.w{padding:20px 14px 40px}.card{padding:14px;border-radius:12px}.seg button{padding:5px 10px}
+code{overflow-wrap:anywhere}math[display=block]{display:block math;max-width:100%;overflow-x:auto;overflow-y:hidden}}
+</style><!--/kb-look--><script id="kb-buddy">
+// ---- AI buddy loader: the small script every page carries (apply_buddy.py writes it as the marked kb-buddy block in the head part) ----
+// It loads the buddy (html_utils/kb_buddy.js, one shared file) on every page once the page has loaded. The buddy's toolbar is all it adds:
+// without a Claude key or a GitHub token, the toolbar's Claude and sync buttons say so and open the field to add it.
+// Where it is: on the site, build_site.py writes data-src (the site root's kb_buddy.js, with a version stamp); opened from the repo,
+// the path to html_utils/kb_buddy.js is worked out from the folder technical_knowledge_base in the page's own address.
+// No literal closing-head or opening-body tag may appear in this file: build_site.py inserts its bar at the first of each.
+(function(){
+  if (window.__kbBuddyLoader) return; window.__kbBuddyLoader = 1;
+  // keep WebGL drawing buffers readable, so the buddy can capture a 3D view between frames; this must run before the page's own scripts
+  try { var gc = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function(t, o){ if (/webgl/i.test(String(t))) o = Object.assign({}, o, {preserveDrawingBuffer:true}); return gc.call(this, t, o) } } catch(e) {}
+  var me = document.currentScript, src = me && me.getAttribute('data-src');
+  if (!src) { var h = location.href.split('#')[0], i = h.lastIndexOf('/technical_knowledge_base/'); src = i < 0 ? null : h.slice(0, i + 1) + 'html_utils/kb_buddy.js' }
+  function load(){ if (!src) return; var tag = document.createElement('script'); tag.src = src; tag.async = true; document.head.appendChild(tag) }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', load); else load();
+})();
+</script><!--/kb-buddy-->
+</head><body><div class="w">
+<style id="kb-split">
+/* The split layout (standing rule, 2026-11-06): a section with a visual is two columns, the explanation on the left and the visual on the right,
+   sticky while its section is read; a section without a visual is full width. Below 1100 px the visual sits at the top of its section
+   (a stage stays under the section nav while its steps are read; a figure card scrolls with the text). Classes are prefixed s3 to avoid page classes. */
+.s3sp{position:relative;margin-top:8px}
+.s3R{display:contents}
+.stg{position:sticky;top:50px;z-index:3;height:min(44vh,330px);min-height:250px;margin:6px 0 16px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);display:flex;flex-direction:column;overflow:hidden}
+.stg-top{display:flex;justify-content:space-between;gap:10px;padding:8px 12px 0;font:11.5px/1.3 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.stg-top span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.stg-top span:last-child{white-space:nowrap}
+.stg-cv{position:relative;flex:1;min-height:0}
+.stg canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:pan-y;cursor:grab}.stg canvas.dr{cursor:grabbing}
+.stg-rv{position:absolute;right:8px;top:4px;font-size:12px;padding:2px 10px;border-radius:999px}
+.stg-hint{position:absolute;right:10px;bottom:4px;font:11px ui-monospace,Menlo,monospace;color:var(--mute);pointer-events:none;letter-spacing:.04em}
+.stg-bar{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;padding:6px 10px 8px;border-top:1px solid var(--line);margin:0}
+.stg .stg-bar.an-ctl{flex-wrap:nowrap}.stg .stg-bar button{padding:4px 11px;font-size:13px;white-space:nowrap}.stg .stg-bar input.stg-r{flex:1 1 40px;min-width:30px}.stg .stg-bar select{font-size:12.5px;padding:3px 6px}
+/* the step list: the explanation of the animation, one item per step; the current step is marked, a click jumps to it */
+ol.sx{list-style:none;counter-reset:sx;padding:0;margin:12px 0 18px;max-width:46em}
+ol.sx>li{counter-increment:sx;position:relative;padding:8px 12px 8px 40px;margin:0 0 4px;border-radius:10px;border-left:3px solid transparent;cursor:pointer;color:var(--mute);transition:background .25s,color .25s,border-color .25s}
+ol.sx>li::before{content:counter(sx);position:absolute;left:10px;top:9px;width:21px;height:21px;border-radius:50%;border:1px solid var(--line);background:var(--card);font:600 12px/19px ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;text-align:center;color:var(--mute)}
+ol.sx>li b{color:var(--ink)}
+ol.sx>li.done{color:var(--ink)}ol.sx>li.done::before{background:var(--soft)}
+ol.sx>li.on{background:var(--card);color:var(--ink);border-left-color:var(--acc);box-shadow:var(--shadow)}ol.sx>li.on::before{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+ol.sx>li:hover{background:var(--soft)}ol.sx>li.on:hover{background:var(--card)}
+ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.sxh{font-size:12px;color:var(--mute);letter-spacing:.06em;text-transform:uppercase;margin:16px 0 0}
+.s3chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 4px}.s3chips button{border-radius:999px;padding:3px 12px;font-size:13.5px}
+.s3chips button.on{background:var(--c2);border-color:var(--c2);color:var(--bg)}
+.s3q{color:var(--c2);font-weight:600}.s3k{color:var(--c6);font-weight:600}.s3v{color:var(--c4);font-weight:600}
+/* a compact 2D animation card (about 320 px tall or less on a phone) that should stay in view while its step list is read: put it first in .s3R with class s3stick */
+@media (max-width:1099px){.s3stick{position:sticky;top:50px;z-index:3}}
+.s3side .card{margin-top:6px}
+@media (min-width:1100px){
+  .w:has(.tab:not([hidden]) .s3sp){max-width:1380px}
+  /* text outside a split keeps a readable line length on the widened page (2026-11-06) */
+  .w:has(.tab:not([hidden]) .s3sp) .tab :is(p,ul,ol,dl,blockquote):not(.s3sp *):not(.card *):not(td *):not(th *):not(li *):not(.stat *){max-width:52em}
+  .s3sp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);column-gap:40px;align-items:stretch}
+  .s3L{grid-column:1;grid-row:1;min-width:0}
+  .s3R{display:block;grid-column:2;grid-row:1;min-width:0}
+  .stg{top:58px;height:min(calc(100vh - 80px),660px);margin:20px 0 0}
+  .s3side{position:sticky;top:58px;margin-top:20px}
+  .s3L section>h2:first-child{margin-top:44px}
+}
+@media (max-width:520px){.stg{top:50px;height:min(52vh,400px);min-height:270px;border-radius:12px}.stg-bar{gap:4px;padding:5px 6px 6px}.stg .stg-bar button{padding:4px 9px}.stg .stg-bar select{padding:3px 4px}.stg-hint{display:none}ol.sx>li{padding:7px 10px 7px 36px}ol.sx>li::before{left:7px}}
+</style>
+<h1>Connecting GPUs in a node: PCIe, NVLink and collectives</h1>
+<div class="sub">Lesson 8 of the hardware course that starts at <a href="https://app.notion.com/p/3c65c17b0d0d8118beeefaed56da6f8e" target="_blank" rel="noopener noreferrer">Topic: hardware</a>: how two GPUs in one machine share work, and what the wire between them costs. PCIe and its lanes, pinned host memory, the latency-plus-bandwidth model of a message, peer-to-peer and why the bench has none, the collectives (all-reduce, all-gather, reduce-scatter) as traffic on the wires, NVLink and NVSwitch in datacenter nodes, and what the wire adds to a two-GPU training step, each answered by a measurement on the bench (two RTX 5090s, PCIe 5.0 x8 each, timings rough) or a dated published number. The Advanced tab keeps every run, NCCL's protocols, the collective algorithms' costs, the NVLink sources and how to check a node yourself. Measured 2026-12-18; published numbers dated where quoted. <span id="rd-time">Reading: 36 min, plus 6 in closed asides; Advanced tab 18 min.</span></div>
+<div class="tabs" role="tablist" id="tabs">
+<button role="tab" data-t="t-read" aria-selected="true">Reading</button><button role="tab" data-t="t-adv" aria-selected="false">Advanced</button><button role="tab" data-t="t-more" aria-selected="false">Further reading</button>
+</div>
+<div class="tab" id="t-read" role="tabpanel">
+<style>
+#t-read h2 .num{color:var(--mute);font-weight:500;margin-right:6px}
+#t-read .rd-ph{font-size:14px;color:var(--ink);font-weight:600;margin:2px 0 8px}
+#t-read .an-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:8px 0}
+#t-read .an-ctl input[type=range]{flex:1 1 120px;width:auto;min-width:0}
+#t-read .an-ctl select{padding:3px 6px}#t-read .an-play{min-width:6.4em}
+#t-read .an-cap{font-size:13px;color:var(--mute);margin:6px 0 0;min-height:1.5em}
+#t-read .dl-open{font-size:16.5px;line-height:1.55}
+#t-read .dl-q{font-weight:600;color:var(--ink)}
+#t-read .hl{color:var(--acc);font-weight:600}
+#t-read .dl-def{background:var(--acc-bg,rgba(37,99,235,.08));border-left:3px solid var(--acc);border-radius:6px;padding:8px 12px;margin:6px 0 12px;font-size:15px}
+#t-read ol.dl-core{margin:4px 0 12px 1.4em;padding:0}#t-read ol.dl-core li{margin:2px 0}
+#t-read .slogan{font-family:var(--serif);font-size:18px;border-left:4px solid var(--acc);padding:6px 0 6px 14px;margin:14px 0}
+#t-read details.dl-chk{border:1px dashed var(--line);border-radius:10px;margin:14px 0;background:var(--bg)}
+#t-read details.dl-chk>summary{cursor:pointer;padding:8px 12px;font-size:14px;white-space:normal;overflow-wrap:anywhere}
+#t-read details.dl-chk>summary b{color:var(--acc)}
+#t-read details.dl-chk>div{padding:0 12px 10px;font-size:14px}
+#t-read .llm{border:1px solid var(--line);border-left:4px solid var(--c4);background:color-mix(in srgb,var(--c4) 7%,var(--bg));border-radius:0 12px 12px 0;padding:10px 14px;margin:18px 0;font-size:14.5px}
+#t-read .llm .t{font-weight:700;color:var(--c4);font-size:13px;letter-spacing:.02em;margin-bottom:2px}
+#t-read .llm p{margin:6px 0}
+#t-read .recap{font-size:14.5px;color:var(--ink);background:var(--soft);border-radius:10px;padding:8px 12px;margin:14px 0}
+#t-read .recap b:first-child{color:var(--acc)}
+#t-read .wrong{border-left:3px solid var(--bad);padding:4px 0 4px 12px;margin:12px 0}
+#t-read .wrong .t{font-weight:600;color:var(--bad);font-size:13px}
+#t-read .srcs{font-size:12.5px;color:var(--mute);margin:10px 0 0}
+#t-read table.dl-t{font-size:13.5px}#t-read table.dl-t td,#t-read table.dl-t th{padding:5px 8px}
+#t-read table.dl-t td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+#t-read .fm{background:var(--soft);border-radius:8px;padding:8px 12px;margin:10px 0;overflow-x:auto}
+#t-read .fm .eq{font-size:15.5px;margin:3px 0}
+#t-read pre.code{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px 12px;overflow-x:auto;font-size:12.5px;line-height:1.45;margin:10px 0}
+#t-read .terms{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:3px 14px;font-size:14px;margin:6px 0}
+#t-read .terms dt{font-weight:600}#t-read .terms dd{margin:0}
+#t-read .sum{border:1px solid var(--line);border-radius:14px;padding:6px 16px 12px;background:var(--card);box-shadow:var(--shadow);margin:16px 0;min-width:0;overflow:hidden}
+#t-read .sum .tw{max-width:100%}
+#t-read details.why{border:1px solid var(--line);border-radius:10px;margin:12px 0;background:var(--bg)}
+#t-read details.why>summary{cursor:pointer;padding:8px 12px;font-size:14px;font-weight:600;white-space:normal}
+#t-read details.why>div{padding:0 12px 10px;font-size:14px}
+#t-read .l8-modes{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+#t-read .l8-modes button{font-size:12.5px;padding:4px 9px;border:1px solid var(--line);border-radius:99px;background:var(--bg);color:var(--ink);cursor:pointer}
+#t-read .l8-modes button.on{border-color:var(--acc);color:var(--acc);font-weight:600;background:color-mix(in srgb,var(--acc) 8%,var(--bg))}
+#t-read .l8-read{font-size:13.5px;background:var(--soft);border-radius:8px;padding:6px 10px;margin:6px 0;font-variant-numeric:tabular-nums}
+#t-read .l8-ctl{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:6px 0;font-size:13.5px}
+#t-read .l8-ctl input[type=range]{flex:1 1 160px;min-width:0}
+#t-read .l8-leg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;color:var(--mute);margin:4px 0}
+#t-read .l8-leg i{display:inline-block;width:14px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+#t-read ol.sx li .v{font-variant-numeric:tabular-nums}
+#t-read .l8-fig{min-height:120px}
+@media (max-width:520px){#t-read .terms{grid-template-columns:minmax(0,1fr)}#t-read .terms dd{margin:0 0 6px}#t-read .slogan{font-size:16.5px}}
+#t-read .l8-bits{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12.5px;color:var(--mute);margin:4px 0}
+#t-read .l8-bits i{display:inline-block;width:14px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+#t-read td.l8-num{font-family:ui-monospace,Menlo,monospace;font-size:12.5px;white-space:nowrap}
+</style>
+<nav class="nav" id="rd-nav" aria-label="Sections">
+<a href="#l8-top">Start</a><a href="#l8-pcie">1 PCIe</a><a href="#l8-pin">2 Pinned memory</a><a href="#l8-ab">3 The alpha-beta model</a><a href="#l8-p2p">4 Peer-to-peer</a><a href="#l8-coll">5 Collectives</a><a href="#l8-nvl">6 NVLink and NVSwitch</a><a href="#l8-ovl">7 Overlap</a><a href="#l8-sum">Summary</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="l8-top">
+<h2 style="margin-top:14px">Where we are</h2>
+<p class="dl-open"><b>Lessons 1 to 7 stayed inside one chip:</b> among other things its arithmetic, its memory, the roofline (a piece of work is limited either by its arithmetic or by the bytes it reads), its number formats, <a href="https://app.notion.com/p/3c65c17b0d0d81faad1ef390b0e54d08" target="_blank" rel="noopener noreferrer">performance math</a> and <a href="https://app.notion.com/p/43a5c17b0d0d8182afedeb3e635ad72d" target="_blank" rel="noopener noreferrer">power, clocks and heat</a>. <a href="https://app.notion.com/p/3c65c17b0d0d8118beeefaed56da6f8e" target="_blank" rel="noopener noreferrer">Lesson 0</a> named a third demand, communication between chips, and measured one number for it: the bench's two GPUs add up a large array together at about 13 GB/s (this lesson measures 13.1), more than a hundred times slower than one GPU reads its own memory.</p>
+<p class="dl-open"><b>What that could not say.</b> What the wire between two GPUs is, why it is so much slower, and what it costs a real job that uses both GPUs.</p>
+<p class="dl-open"><b>The job.</b> Train the 0.5B guest (Qwen2.5-0.5B-Instruct, 494 million weights in bf16) on both of the bench's GPUs the simplest way, data parallelism: each GPU keeps a full copy of the model and runs forward and backward on its own share of the batch; then the two add their gradients together (one number per weight, 988 MB in bf16), so both copies take the same update. Summing an array across GPUs so that every GPU ends with the total is called an all-reduce (section 5).</p>
+<p class="dl-open"><b>What the bench measured.</b> One GPU does forward and backward on 4,096 tokens in 95.9 ms. Two GPUs, 4,096 tokens each, take 180.4 ms per step: 45,400 tokens a second against one GPU's 42,700, so the second GPU adds 6%. With 1,024 tokens per GPU, two GPUs process fewer tokens a second than one. The gradient sum alone takes 74.0 ms, about 13 GB/s, though each GPU's link to the rest of the machine (a PCIe link, the standard link between a CPU and the cards plugged into it; section 1) is rated at 31.5 GB/s in each direction.</p>
+<p class="dl-open"><span class="dl-q">This lesson's question: where do the gradient bytes go, what limits them to about 13 GB/s, how much of the sum could hide behind the compute, and what does a datacenter node do instead?</span></p>
+<div class="tw"><table class="dl-t" id="l8-puzzle">
+<tr><th>Forward and backward of the 0.5B guest (256 tokens per sequence)</th><th>Tokens per GPU</th><th>Time per step</th><th>Tokens per second</th></tr>
+<tr><td>One GPU, no gradient sum</td><td class="n">4,096</td><td class="n">95.9 ms</td><td class="n">42,700</td></tr>
+<tr><td>Two GPUs, gradients summed every step</td><td class="n">4,096 each</td><td class="n">180.4 ms</td><td class="n">45,400</td></tr>
+<tr><td>One GPU, no gradient sum</td><td class="n">1,024</td><td class="n">30.0 ms</td><td class="n">34,100</td></tr>
+<tr><td>Two GPUs, gradients summed every step</td><td class="n">1,024 each</td><td class="n">114.3 ms</td><td class="n">17,900</td></tr>
+<tr><td>The gradient sum alone (988 MB)</td><td class="n">&ndash;</td><td class="n">74.0 ms</td><td class="n">&ndash;</td></tr>
+</table></div>
+<p class="small mute">Measured on the bench (both RTX 5090s), 2026-12-18: the 0.5B guest in bf16 (the revision the course world, this course's shared bench and model set, uses), random token ids, forward and backward only (no optimizer step), PyTorch's DistributedDataParallel (DDP) for the two-GPU rows; "no gradient sum" is the same run with the sum switched off (DDP's <code>no_sync</code>, a context in which DDP skips the sum), each GPU working alone. Wall clock, both GPUs synchronised, 3 warm-up steps, then 5 repeats of 3 steps, the slower GPU's median; repeats agree within 4%. GPU 0 ran at 2,918 MHz and 397 W on its own, 2,932 MHz and 348 W in the two-GPU run (4,096 tokens per GPU). Script: this page's <code>src/bench/m_ddp.py</code>, run file <code>l8_ddp.json</code>; the last row is the same 988 MB summed alone in a separate run after both GPUs were spun up to working clocks (<code>m_overlap.py</code>, section 5). The weights are bf16 here, so their gradients are too. Timings rough.</p>
+<p>By the end you will be able to say what that link carries and read its rate in either direction, explain why some arrays on the CPU's side copy faster than others, predict a message's time from two numbers, say why the bench's GPUs cannot write to each other and where their bytes go instead, count the bytes an all-reduce moves and read the two bandwidths its benchmark prints, compare the bench with a datacenter node from published numbers, and say what the wire costs a two-GPU step and what would hide it.</p>
+<p><b>This lesson's 7 core ideas:</b></p>
+<nav aria-label="This lesson's core ideas"><ol class="dl-core"><li>PCIe</li><li>Pinned memory</li><li>The alpha-beta model</li><li>Peer-to-peer</li><li>Collectives</li><li>NVLink and NVSwitch</li><li>Overlap</li></ol></nav>
+<p class="small"><b>You need:</b> <a href="https://app.notion.com/p/3c65c17b0d0d8118beeefaed56da6f8e" target="_blank" rel="noopener noreferrer">lesson 0, Topic: hardware</a> (the bench, the token, the three demands), <a href="https://app.notion.com/p/3c65c17b0d0d810682aae39bd614ec64" target="_blank" rel="noopener noreferrer">lesson 2, Inside a GPU</a> (the SM, kernels) and <a href="https://app.notion.com/p/3f05c17b0d0d818ab063e327e3d7009f" target="_blank" rel="noopener noreferrer">lesson 3, Memory</a> (DRAM and its bandwidth); <a href="https://app.notion.com/p/43a5c17b0d0d8182afedeb3e635ad72d" target="_blank" rel="noopener noreferrer">lesson 7, Power, clocks and heat</a> only for why every figure states its clock. How data parallelism and DDP work is taught in <a href="https://app.notion.com/p/3c65c17b0d0d8103a916c4824abbd82e" target="_blank" rel="noopener noreferrer">LLM training lesson 5, Data parallelism and sharding</a>, and how to call NVIDIA's library for moving data between GPUs from a program in <a href="https://app.notion.com/p/3f05c17b0d0d81b19a6acab65c370b75" target="_blank" rel="noopener noreferrer">Streams, CUDA graphs and multi-GPU programming</a>; this lesson re-defines what it needs.</p>
+<p class="small mute">Names and letters: the two cards are GPU 0 and GPU 1; n is a message's size in bytes and p the number of GPUs; M, N, K and B stay free for matmul dimensions and batch, as in the earlier lessons.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">Two GPUs, 4,096 tokens each: the step is the compute plus the whole gradient sum</div>
+<div id="l8-f0" class="l8-fig"></div>
+<p class="an-cap">GPU 0's time in one step, in ms. Top: one GPU on its own, 95.9 ms (the table's wall-clock median). Bottom: one two-GPU step traced on GPU 0 (section 7), 179.4 ms, against the table's median of 180.4: 91.4 ms of forward and backward kernels (probably below 95.9 because wall clock counts gaps), 83.5 ms of gradient sum (13% longer than the sum alone, 74.0 ms, in 25 calls; section 7), and 4.5 ms of gaps. The two never ran at the same time.</p>
+</div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="l8-pcie">
+<h2><span class="num">1</span>PCIe: how fast is the wire from the CPU to a GPU?</h2>
+<p class="dl-def"><b>PCIe</b> (PCI Express): the standard link between a computer's CPU and the cards plugged into it. A link is a bundle of <b>lanes</b>; each lane is two pairs of wires, one pair for each direction, so a link sends and receives at the same time. The <b>generation</b> (3.0, 4.0, 5.0 ...) sets how fast each lane signals; the <b>width</b> (x8, x16) says how many lanes the link has.</p>
+<p><b>The bench's links.</b> Each RTX 5090 is built for 16 lanes, but the bench's motherboard gives each of its two slots 8 (its CPU has 24 usable PCIe lanes, 16 meant for graphics cards, split 8 and 8 when two cards are fitted): NVIDIA's management library (NVML) reports both GPUs at generation 5, width 8, maximum 16. The figure draws the machine: the CPU (a Ryzen 9 9950X) with 60 GiB of DRAM, which this lesson calls <b>host memory</b>; one x8 link to each GPU, each with its own 32 GiB; no wire between the GPUs.</p>
+<p><b>The rate, worked out.</b> A PCIe 5.0 lane carries 32 GT/s (32 billion transfers a second, one bit each, in each direction). Since generation 3.0 every 130 bits on the wire carry 128 bits of data (the <b>128b/130b encoding</b>; the 2 extra bits mark where each block starts). So one direction of an x8 link carries 32 &times; 10<sup>9</sup> &times; 8 lanes &divide; 8 bits per byte &times; 128/130 = <b>31.5 GB/s</b> (decimal gigabytes, as for every rate in this course).</p>
+<p><b>Measured.</b> Copying 1 GiB from host memory to GPU 0 runs at <b>28.65 GB/s</b> (37.5 ms), and back at 28.53; GPU 1's link gives 28.76 and 28.92. That is 91% of the 31.5, which already has the encoding taken out: the rest goes to the packets PCIe moves data in (headers, checksums) and to acknowledgements (Advanced A2). The host memory used here is a special kind, section 2's; ordinary memory copies slower.</p>
+<div class="fm"><div class="eq">one direction, GB/s = GT/s per lane &times; lanes &divide; 8 &times; 128/130</div>
+<div class="small mute">The bench: 32 &times; 8 &divide; 8 &times; 128/130 = 31.5 GB/s each way (PCIe 3.0 to 5.0; 6.0 and 7.0 use another encoding, the table below).</div></div>
+<p><b>Both directions at once.</b> Each lane has a pair of wires per direction, so GPU 0 can send and receive together: 256 MiB each way moved at 25.5 GB/s each, 51.0 in total, against 28.6 for one direction alone. Each direction lost a little; section 4 finds what traffic in both directions, and from both GPUs, shares on the host side (not the wires).</p>
+<div class="tw"><table class="dl-t">
+<tr><th>PCIe</th><th>Year</th><th>GT/s per lane</th><th>Encoding</th><th>x16, GB/s each way</th><th>Where you meet it</th></tr>
+<tr><td>3.0</td><td class="n">2010</td><td class="n">8</td><td>128b/130b</td><td class="n">15.8</td><td>older servers</td></tr>
+<tr><td>4.0</td><td class="n">2017</td><td class="n">16</td><td>128b/130b</td><td class="n">31.5</td><td>A100; RTX 3090 and 4090</td></tr>
+<tr><td>5.0</td><td class="n">2019</td><td class="n">32</td><td>128b/130b</td><td class="n">63.0</td><td>H100, AMD's MI300X, RTX 5090 (the bench: x8, 31.5)</td></tr>
+<tr><td>6.0</td><td class="n">2022</td><td class="n">64</td><td>242 of every 256 bytes (in fixed-size packets, FLITs)</td><td class="n">121</td><td>Blackwell Ultra, ConnectX-8 network cards</td></tr>
+<tr><td>7.0</td><td class="n">2025</td><td class="n">128</td><td>as 6.0</td><td class="n">242</td><td>specification released, no products yet</td></tr>
+</table></div>
+<p class="small mute">Each way after encoding, calculated: GT/s &times; 16 &divide; 8 &times; 128/130 (or &times; 242/256 from 6.0). An x8 link carries half. 6.0 and 7.0 change the encoding: Advanced A2.</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "PCIe 5.0 x16 is 128 GB/s"</div>That figure, which AMD prints for the MI300X's PCIe 5.0 x16 link and PCI-SIG (the body that writes the standard) uses too, adds the two directions together and counts the bits before encoding. One direction carries 63.0 GB/s. Whenever a link's speed is quoted, ask: one direction or both added? This course quotes one direction unless it says otherwise, because a GPU that exchanges data sends and receives at once, and each direction has its own limit.</div>
+<details class="dl-chk"><summary><b>Check (optional):</b> a GPU on PCIe 4.0 x16. How fast can it copy in one direction, at most, against the bench's 5.0 x8?</summary><div>16 GT/s &times; 16 lanes &divide; 8 &times; 128/130 = 31.5 GB/s each way: exactly the bench's 5.0 x8. Half the lanes at twice the rate per lane give the same link.</div></details>
+<div class="llm"><div class="t">AT SCALE</div>
+<p>In an HGX H100 server (NVIDIA's standard board of eight H100s) each H100 and its network card sit on PCIe 5.0 x16, 63.0 GB/s each way, for data loading and the network; the eight GPUs talk to each other over NVIDIA's direct GPU-to-GPU link, NVLink, through NVSwitch chips (switches that join the GPUs' NVLinks; section 6). Blackwell Ultra moves to PCIe 6.0, 121 GB/s each way (Advanced A2).</p></div>
+<p class="recap"><b>So far:</b> each of the bench's GPUs hangs off the CPU on a PCIe 5.0 x8 link: 31.5 GB/s each way on paper, 28.65 GB/s measured, both directions usable at once. Next: that 28.65 came from a special kind of host memory. What does an ordinary array cost?</p>
+<p class="srcs">Sources: CPU lanes: <a href="https://www.amd.com/en/products/processors/desktops/ryzen/9000-series/amd-ryzen-9-9950x.html" target="_blank" rel="noopener noreferrer">AMD's Ryzen 9 9950X specifications</a> (28 native PCIe lanes, 24 usable). link state and copies, this page's <code>src/bench/m_link.py</code>, run file <code>l8_link.json</code> (copies timed with CUDA events, 5 repeats, spread under 1%; GPU 0 at about 2,970 MHz; copies do not use the SMs, section 2). PCIe rates and encodings: PCI-SIG (<a href="https://pcisig.com/faq" target="_blank" rel="noopener noreferrer">FAQ</a>, <a href="https://pcisig.com/pci-express-6.0-specification" target="_blank" rel="noopener noreferrer">6.0</a>), years from <a href="https://en.wikipedia.org/wiki/PCI_Express" target="_blank" rel="noopener noreferrer">Wikipedia</a>; <a href="https://www.amd.com/content/dam/amd/en/documents/instinct-tech-docs/data-sheets/amd-instinct-mi300x-data-sheet.pdf" target="_blank" rel="noopener noreferrer">MI300X data sheet</a>; <a href="https://developer.nvidia.com/blog/inside-nvidia-blackwell-ultra-the-chip-powering-the-ai-factory-era/" target="_blank" rel="noopener noreferrer">Inside Blackwell Ultra</a>.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">The bench: two GPUs, each on its own x8 link to the CPU, no wire between them</div>
+<div id="l8-f1" class="l8-fig"></div>
+<p class="an-cap">The machine as <code>nvidia-smi topo -m</code> and NVML report it. Each GPU's link: PCIe 5.0 x8, 31.5 GB/s each way on paper, 28.65 GB/s measured (1 GiB, GPU 0; GPU 1 28.76). Each GPU reads its own memory at 1,684 GB/s (lesson 3). The path between the GPUs goes through the CPU (section 4).</p>
+</div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="l8-pin">
+<h2><span class="num">2</span>Pinned memory: why is a copy from an ordinary array slower?</h2>
+<p class="dl-def"><b>Pinned memory</b> (page-locked memory): host memory that the operating system promises to keep at one physical place. The operating system manages memory in pages (blocks of usually 4 KiB) that it may move, or write to disk (swap out), at any time; the GPU's <b>copy engine</b> (a unit on the GPU that moves bytes across PCIe by itself, without the SMs or the CPU) reads and writes physical addresses (actual places in DRAM, not a program's own numbering of its memory) without asking the operating system, so it needs pages that cannot move mid-copy. Ordinary <b>pageable</b> memory has no such promise, so before a copy the driver (NVIDIA's software in the operating system that runs the GPU) first copies it, with the CPU, into a pinned <b>staging buffer</b>, and the copy engine moves it from there.</p>
+<p><b>The same copy from both kinds.</b> On the bench, 1 GiB from host memory to GPU 0 takes <b>37.5 ms from pinned memory</b> (28.65 GB/s) and <b>58.6 ms from pageable memory</b> (18.34 GB/s, 64% of pinned); back to the host, 28.53 against 17.80. Small copies lose more: 4 KiB takes 2.19 &micro;s from pinned memory and 5.95 &micro;s from pageable, 64 KiB 3.04 against 14.53 &micro;s. Pageable copies also vary more from run to run (a spread of 9% across the 5 repeats at 1 GiB, against under 1% pinned). The figure shows every size.</p>
+<p><b>Why.</b> A pageable copy is two copies in a row: the CPU copies a piece into the staging buffer, then the copy engine moves it over PCIe, piece after piece. The first copy costs CPU time and an extra pass through host memory, and setting up the staging costs a few microseconds per copy. A pinned copy is one transfer that the copy engine runs on its own.</p>
+<pre class="code"># PyTorch: put the data in pinned memory, then copy without making the CPU wait
+import torch
+x = torch.empty(2**30, dtype=torch.uint8, pin_memory=True)   # 1 GiB of pinned host memory
+y = x.to("cuda", non_blocking=True)   # asynchronous only because x is pinned
+# a DataLoader(..., pin_memory=True) hands out batches already in pinned memory</pre>
+<div class="wrong"><div class="t">Tempting, but wrong: "non_blocking=True makes any copy run in the background"</div>PyTorch's documentation says a copy is asynchronous to the CPU only "if the source is in pinned memory". From a pageable tensor the CPU still waits while the driver stages it. Pinning is not free either: pinned memory cannot be swapped out, so pinning more than the job needs takes memory from the rest of the system (NVIDIA's own advice is not to over-allocate it).</div>
+<details class="dl-chk"><summary><b>Check (optional):</b> copying the 0.5B guest's 988 MB of weights to a GPU, how much time does pinned memory save on the bench?</summary><div>Pinned: 988 MB &divide; 28.65 GB/s = 34.5 ms. Pageable: 988 MB &divide; 18.34 GB/s = 53.9 ms. Pinning saves about 19 ms per copy, a third of the time. Once, at load time, it hardly matters; for a data loader feeding every step, it does.</div></details>
+<div class="llm"><div class="t">AT SCALE</div>
+<p>NVIDIA's Grace Hopper and GB200 put the CPU and GPU on one board joined by NVLink-C2C at 900 GB/s (both directions added; 450 each way) instead of PCIe, so the GPU reaches host memory about seven times faster than over PCIe 5.0 x16 (GB200 NVL72 description, 2024). Training jobs on any GPU still pin the data loader's memory, for the reasons above.</p></div>
+<p class="recap"><b>So far:</b> a copy from pinned memory is one transfer by the GPU's copy engine, 28.65 GB/s on the bench; from an ordinary array it is two copies in a row, 18.34 GB/s, and much slower for small arrays. Next: small copies never reach either rate. What does one message cost, as a function of its size?</p>
+<p class="srcs">Sources: this page's <code>l8_link.json</code> (13 sizes from 64 B to 1 GiB, 5 repeats each, CUDA events; GPU 0 near 2,970 MHz). Staging and over-allocation: M. Harris, <a href="https://developer.nvidia.com/blog/how-optimize-data-transfers-cuda-cc/" target="_blank" rel="noopener noreferrer">How to optimize data transfers in CUDA C/C++</a> (NVIDIA, 2012); non_blocking: <a href="https://pytorch.org/docs/stable/generated/torch.Tensor.to.html" target="_blank" rel="noopener noreferrer">PyTorch Tensor.to</a> and <a href="https://pytorch.org/tutorials/intermediate/pinmem_nonblock.html" target="_blank" rel="noopener noreferrer">the pinned memory tutorial</a>; NVLink-C2C, <a href="https://developer.nvidia.com/blog/nvidia-gb200-nvl72-delivers-trillion-parameter-llm-training-and-real-time-inference/" target="_blank" rel="noopener noreferrer">GB200 NVL72 blog</a>.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">Pinned memory reaches the link's rate; pageable memory stays far below it</div>
+<div id="l8-f2" class="l8-fig"></div>
+<p class="an-cap">Copy rate (size &divide; time) against size, host to GPU 0 and back, on a doubling size axis: pinned 28.65 and 28.53 GB/s at 1 GiB, pageable 18.34 and 17.80; at 64 KiB pinned 21.5 and pageable 4.5 GB/s. Dashed line: the link's 31.5 GB/s each way. Pageable copies start at 4 KiB (smaller ones were not timed). On a narrow screen only the two copies to the GPU are drawn.</p>
+</div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="l8-ab">
+<h2><span class="num">3</span>The alpha-beta model: what does one message cost?</h2>
+<p class="dl-def"><b>The alpha-beta model</b> charges a message of n bytes a time t(n) = &alpha; + n &divide; &beta;. <b>&alpha;</b> (alpha) is the fixed cost of a message, paid whatever its size; <b>&beta;</b> (beta) is the bandwidth, the bytes per second once data flows. Here &beta; is a rate, as the roofline's memory roof was in lesson 4; some texts write &beta; for its inverse, seconds per byte.</p>
+<p><b>Both numbers, read from the bench.</b> Section 2's pinned copies from host memory to GPU 0 give them. Every copy from 64 bytes to 16 KiB took about the same time, <b>2.25 &micro;s</b>: the bytes hardly matter, so that is &alpha;, the cost of posting the copy, starting the copy engine, sending the first bytes across and noticing they arrived. The 1 GiB copy ran at <b>28.65 GB/s</b>, so long that &alpha; is invisible: that is &beta;.</p>
+<p><b>Two messages from this course.</b> One token's activation vector in the 0.5B guest (the layer's output for one token: 896 numbers in bf16, 1,792 bytes) costs 2.25 &micro;s + 1,792 B &divide; 28.65 GB/s = <b>2.31 &micro;s</b>, 97% of it the fixed cost. The gradients of the opening (988 MB) cost 2.25 &micro;s + 34.5 ms = <b>34.5 ms</b>, all of it bandwidth. The model also predicts sizes in between: 4 MiB, 148.6 &micro;s against 146.8 measured; 1 MiB, 38.8 against 37.4.</p>
+<p><b>The half-bandwidth size.</b> A message of n<sub>&frac12;</sub> = &alpha; &times; &beta; bytes spends as long starting as flowing, so it moves at half of &beta;. For the bench's copies n<sub>&frac12;</sub> = 2.25 &micro;s &times; 28.65 GB/s = <b>64 KB</b>. Below it the fixed cost rules and a faster link barely helps; above it the bandwidth rules. At 65.5 KB (64 KiB, the nearest size measured) the model predicts 4.5 &micro;s (14.4 GB/s); the copy measured 3.04 &micro;s (21.5 GB/s), because a real copy already moves bytes during part of its start-up. The model is a two-number summary, close at both ends and rough in the middle.</p>
+<p class="slogan">Every message pays a fixed latency plus its size over the bandwidth.</p>
+<div class="fm"><div class="eq">t(n) = &alpha; + n &divide; &beta;</div>
+<div class="eq">effective bandwidth = n &divide; t(n) = &beta; &times; n &divide; (n + n<sub>&frac12;</sub>),&nbsp;&nbsp; n<sub>&frac12;</sub> = &alpha; &times; &beta;</div>
+<div class="small mute">n: bytes. The bench's pinned copies: &alpha; = 2.25 &micro;s, &beta; = 28.65 GB/s, n<sub>&frac12;</sub> = 64 KB; at n = 1,792 B, t = 2.31 &micro;s.</div></div>
+<pre class="code">def t_us(n_bytes, alpha_us=2.25, beta_gbps=28.65):   # the bench's pinned copy
+    return alpha_us + n_bytes / (beta_gbps * 1e3)        # GB/s = 1e3 bytes per microsecond
+t_us(1792)        # 2.3125: 2.31 us (one token's activations)
+t_us(988065536)   # 34489.7: 34.5 ms (the 0.5B guest's gradients)</pre>
+<details class="why"><summary>Why read &alpha; and &beta; off the two ends, and not fit a line through every point?</summary><div>A least-squares fit through all 13 sizes (weighted so small and large sizes count alike) gives &alpha; = 1.96 &micro;s and &beta; = 30.7 GB/s, with the worst point 35% off. That &beta; is above every rate the bench measured, because the fit bends the line to follow the middle sizes, where a real copy beats the model. The ends are what the two numbers mean: the cost of a tiny message and the rate of a huge one. Advanced A3 has both and the error at every size.</div></details>
+<div class="wrong"><div class="t">Tempting, but wrong: "a link twice as fast makes every message twice as fast"</div>Only the n &divide; &beta; part halves. The token's 1,792-byte message spends 97% of its 2.31 &micro;s in &alpha;; doubling &beta; would save 0.03 &micro;s. Small messages need a smaller &alpha; or fewer messages, not more bandwidth.</div>
+<details class="dl-chk"><summary><b>Check (optional):</b> predict a 16 MiB copy with the model, then compare with the measured 585 &micro;s.</summary><div>2.25 &micro;s + 16,777,216 B &divide; 28.65 GB/s = 2.25 + 585.6 = 588 &micro;s. Measured 585 &micro;s: at this size &alpha; is under half a percent of the time.</div></details>
+<div class="llm"><div class="t">AT SCALE</div>
+<p>DeepSeek measured a 64-byte message across NVLink inside its H800 servers (H800: an H100 variant with reduced NVLink) at 3.33 &micro;s, about the bench's copy latency (Zhao et al., 2025). Taking that &alpha; with an H100's NVLink rate, 450 GB/s each way (section 6), gives n<sub>&frac12;</sub> = 3.33 &micro;s &times; 450 GB/s = 1.5 MB (calculated): the faster the link, the bigger a message must be to use it. PyTorch's DDP, for one, sends gradients in buckets (groups of gradients summed together) of 25 MiB by default rather than one tensor at a time.</p></div>
+<p class="recap"><b>So far:</b> a message costs &alpha; + n &divide; &beta;; for the bench's copies 2.25 &micro;s + n &divide; 28.65 GB/s, half speed at 64 KB. A token's activations are pure latency, a model's gradients pure bandwidth. Next: the gradients must go from GPU 0 to GPU 1, not to the host. Can one GPU write into the other?</p>
+<p class="srcs">Sources: this page's <code>l8_link.json</code> (pinned host-to-GPU copies, 64 B to 1 GiB, CUDA events, 5 repeats); the model as used for message passing: R. Hockney, The communication challenge for MPP (Parallel Computing, 1994), and the forms in <a href="https://journals.sagepub.com/doi/10.1177/1094342005051521" target="_blank" rel="noopener noreferrer">Thakur, Rabenseifner and Gropp (2005)</a>; NVLink latency: Zhao et al., <a href="https://arxiv.org/abs/2505.09343" target="_blank" rel="noopener noreferrer">Insights into DeepSeek-V3 (2025), Table 5</a>; DDP's 25 MiB default, <a href="https://pytorch.org/docs/stable/generated/torch.nn.parallel.DistributedDataParallel.html" target="_blank" rel="noopener noreferrer">PyTorch DistributedDataParallel</a>.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">Small copies cost a fixed 2.25 &micro;s; large ones cost their bytes</div>
+<div id="l8-f3" class="l8-fig"></div>
+<div class="l8-ctl"><label for="l8-f3s">Message size</label><input type="range" id="l8-f3s" min="0" max="25" step="1" value="5"><span id="l8-f3v" class="l8-read"></span></div>
+<p class="an-cap">Time of a pinned copy from host memory to GPU 0 against its size, both on log scales. Dots: measured (13 sizes, 64 B to 1 GiB); line: the model 2.25 &micro;s + n &divide; 28.65 GB/s; dashed: n<sub>&frac12;</sub> = 64 KB. Move the size: the readout splits the model's time into &alpha; and n &divide; &beta;. It opens at 1,792 B, one token's activations.</p>
+</div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="l8-p2p">
+<h2><span class="num">4</span>Peer-to-peer: can one GPU write into the other's memory?</h2>
+<p class="dl-def"><b>Peer-to-peer</b> (P2P): one GPU reading or writing another GPU's memory directly over the link between them, without the bytes passing through host memory.</p>
+<p><b>The bench has none.</b> Three tools agree. PyTorch's <code>torch.cuda.can_device_access_peer(0, 1)</code> returns False, both ways round. <code>nvidia-smi topo -m</code> marks the path between GPU 0 and GPU 1 as <b>PHB</b>, which its legend explains as a "connection traversing PCIe as well as a PCIe Host Bridge (typically the CPU)": the CPU's chip that connects the PCIe links to the rest of the machine. And NCCL, NVIDIA's library for moving data between GPUs (section 5), logs "P2P is disabled between connected GPUs 0 and 1". The likely reason is NVIDIA's driver: NVIDIA's engineers stated that the previous GeForce, the RTX 4090, does not support peer-to-peer (NVIDIA forum, 2023); no such statement was found for the RTX 5090. Were it on, a write from GPU 0 would go up its link to the host bridge (both GPUs' links end at the same one, on its root ports, as <code>lspci -t</code> shows) and straight down GPU 1's link: each byte would cross each link once and skip host memory, though not the host bridge, which may be the shared limit this section finds.</p>
+<p><b>So a GPU-to-GPU copy is staged</b>, in two hops: <code>b.copy_(a)</code>, with tensor <code>a</code> on GPU 0 and <code>b</code> on GPU 1, makes GPU 0's copy engine write a piece into a pinned buffer in host memory and GPU 1's copy engine read it out, the hops running together piece by piece (GPU 1 reads one piece while GPU 0 writes the next). Measured: 1 GiB in 44.4 ms, <b>24.2 GB/s</b>, 84% of one link's 28.65; 64 KiB in 16.8 &micro;s, five times a host copy (two fixed costs plus synchronisation).</p>
+<p><b>What happens when both GPUs exchange data at once</b>, as summing gradients needs? The figure's steps time copies of 256 MiB started together:</p>
+<ol class="sx" id="sx-l8-f4">
+<li><b>Setup.</b> The bench drawn as in section 1: host memory above, the two x8 links, the GPUs below. Each arrow is one copy of 256 MiB between pinned host memory and a GPU, started at the same moment as the others; its label is the rate it reached; the total is printed below.</li>
+<li><b>One copy alone: 28.6 GB/s.</b> Host to GPU 0, nothing else running: the link's rate from section 1.</li>
+<li><b>GPU 0, both directions at once: 25.5 GB/s each, 51.0 in total.</b> One link, two directions: each loses a little, the total nearly doubles.</li>
+<li><b>Both GPUs, host to GPU at once: 24.4 GB/s each, 48.7 in total.</b> Two different links, one direction each; they share nothing on the GPU side, yet each loses 15%.</li>
+<li><b>All four at once: 12.3 GB/s each, 49.2 in total.</b> The pattern of an exchange: four copies share about 49 GB/s, though two links could carry 4 &times; 28.6 = 114.</li>
+</ol>
+<p><b>The losses are one effect.</b> Every staged byte is written into host memory and read out again, so the staged copy moves twice its rate through the host side. Totals through the host side, by run:</p>
+<div class="tw"><table class="dl-t">
+<tr><th>Run</th><th class="n">Copies at once</th><th class="n">Total, GB/s</th></tr>
+<tr><td>GPU 0 to GPU 1, staged (written in and read out)</td><td class="n">1</td><td class="n">about 48 (2 &times; 24.2)</td></tr>
+<tr><td>GPU 0, both directions</td><td class="n">2</td><td class="n">51.0</td></tr>
+<tr><td>Both GPUs, host to GPU</td><td class="n">2</td><td class="n">48.7</td></tr>
+<tr><td>Both GPUs, GPU to host</td><td class="n">2</td><td class="n">54.9</td></tr>
+<tr><td>Both GPUs, both directions</td><td class="n">4</td><td class="n">49.2</td></tr>
+</table></div>
+<p>Whenever two or more copies run at once, or one staged copy, the total stays at about 48 to 55 GB/s, whatever the mix. So the limit is not either GPU's link but something both share on the host side: the host bridge or the host memory behind it, which this page cannot separate (no hardware counters). Host memory's rated peak on this CPU is 57.6 to 89.6 GB/s, depending on the number of memory modules fitted, which this page could not read; about 49 GB/s of mixed writes and reads is a plausible share. x16 slots would not lift that cap. What matters next: <b>about 12 GB/s per copy when both GPUs send and receive at once</b>.</p>
+<details class="why"><summary>Where do 57.6 and 89.6 GB/s come from?</summary><div>The CPU has two memory channels, each 8 bytes wide. AMD rates them at DDR5-5600 (5,600 million transfers a second) with two modules and 3600 with four: 5,600 &times; 10<sup>6</sup> &times; 8 &times; 2 = 89.6 GB/s, and 57.6 GB/s at 3600 (calculated). Both are peaks; DRAM rarely sustains its peak, least of all with reads and writes mixed.</div></details>
+<p class="recap"><b>So far:</b> the bench's GPUs cannot write into each other; every byte between them is staged through host memory, 24.2 GB/s one way, and when both GPUs send and receive at once each copy gets about 12.3 GB/s, because the host side carries about 49 GB/s in total. Next: what does summing the gradients actually send, and how fast does it go?</p>
+<p class="srcs">Sources: memory speeds: <a href="https://www.amd.com/en/products/processors/desktops/ryzen/9000-series/amd-ryzen-9-9950x.html" target="_blank" rel="noopener noreferrer">AMD's Ryzen 9 9950X specifications</a> (2 channels; DDR5-5600 with two modules, 3600 with four); path to the host bridge: <code>lspci -t</code> on the bench (both GPUs on root ports of host bridge 00:01). This page's <code>l8_link.json</code> (peer access, topology, the staged copies: wall clock with both GPUs synchronised, 5 repeats, spread 3.5% at 1 GiB; the concurrent copies: 5 repeats of 4 rounds, spreads 1 to 11%). The PHB legend is <code>nvidia-smi topo -m</code>'s own; the NCCL message is from its log (this page's <code>l8_nccl_choice.json</code>). RTX 4090 peer-to-peer: NVIDIA staff in <a href="https://forums.developer.nvidia.com/t/standard-nvidia-cuda-tests-fail-with-dual-rtx-4090-linux-box/233202" target="_blank" rel="noopener noreferrer">Standard CUDA tests fail with dual RTX 4090</a> ("Peer to Peer is not supported on 4090"), reported by <a href="https://www.tomshardware.com/news/nvidia-confirms-geforce-cards-lack-p2p-support" target="_blank" rel="noopener noreferrer">Tom's Hardware</a>.</p>
+</section>
+</div><div class="s3R"><div class="card s3stick" id="l8-f4-card">
+<div class="rd-ph">Four copies at once share one limit on the host side</div>
+<div id="l8-f4" class="l8-fig"></div>
+<div class="an-ctl" id="l8-f4-ctl"></div>
+<p class="an-cap" id="l8-f4-cap"></p>
+</div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="l8-coll">
+<h2><span class="num">5</span>Collectives: what does summing the gradients send?</h2>
+<p class="dl-def"><b>A collective</b> is an operation that every GPU in a group joins, each GPU one <b>rank</b>. <b>All-reduce</b>: every rank ends with the element-wise sum of all ranks' arrays. <b>Reduce-scatter</b>: the same sum, but each rank keeps only its own slice of it. <b>All-gather</b>: each rank brings one slice and every rank ends with all of them. <b>Broadcast</b>: one rank's array is copied to all the others. NCCL (the NVIDIA Collective Communications Library) runs these on NVIDIA GPUs, adding the numbers with its own kernels on the SMs; PyTorch's <code>dist.all_reduce</code> calls it.</p>
+<p><b>Why a ring.</b> If one GPU summed everything, its wire would carry p &minus; 1 arrays in and p &minus; 1 sums out while the others idle. The standard way for large arrays puts the p GPUs in a ring, each sending only to its right-hand neighbour, and cuts each array into p chunks, so every wire carries the same, under 2n whatever p (at p = 2 that equals a plain swap; the ring pays off as p grows). The figure runs p = 4 (a model; the bench has two):</p>
+<ol class="sx" id="sx-l8-f5">
+<li><b>Setup.</b> Four GPUs in a ring, each holding its own array of n bytes, cut into 4 chunks. A chunk's shade counts how many GPUs' values it already contains: pale for its own only, full for all 4.</li>
+<li><b>Reduce-scatter, step 1.</b> Each GPU sends one chunk, n/4 bytes, to its right (GPU i its chunk i; later, the chunk it just received); the neighbour adds it to its own copy of that chunk. All four links are busy at once.</li>
+<li><b>Reduce-scatter, steps 2 and 3.</b> The partial sums move on and grow. After p &minus; 1 = 3 steps each GPU holds one chunk summed over all four GPUs: that is a reduce-scatter.</li>
+<li><b>All-gather, steps 4 to 6.</b> Each GPU passes a finished chunk to the right, which keeps it; nothing is added. After 3 more steps every GPU holds every summed chunk: the all-reduce is done in 6 steps, and each GPU sent 6 &times; n/4 = 1.5 n bytes.</li>
+<li><b>The bench, p = 2.</b> One step per half: each GPU sends half its array to the other and adds the half it receives (a reduce-scatter), then they swap the summed halves (an all-gather). Each GPU sends n bytes in all, and in each step both GPUs send and receive at once: section 4's four copies through host memory.</li>
+</ol>
+<div class="fm"><div class="eq">ring all-reduce: 2(p &minus; 1) steps, each GPU sends 2(p &minus; 1)/p &times; n bytes and receives as many</div>
+<div class="eq">time &asymp; 2(p &minus; 1) &times; s + 2(p &minus; 1)/p &times; n &divide; &beta;</div>
+<div class="small mute">p: GPUs; n: bytes of each GPU's array; s: one step's fixed cost; &beta;: each GPU's rate each way. A reduce-scatter or an all-gather alone is half of each term. The bench, p = 2: 2 steps, n each way per GPU. Below, &alpha; keeps its section 3 meaning, the fixed cost of a whole call: 2(p &minus; 1) &times; s.</div></div>
+<p><b>Measured on the bench</b> (all-reduce): small calls, 8 B to 16 KiB, all take about <b>10.1 &micro;s</b> (&alpha;, about 5 &micro;s per step); large ones flow at <b>13.1 GB/s</b> (&beta;); n<sub>&frac12;</sub> = 10.1 &micro;s &times; 13.1 GB/s = 132 KB. The opening's 988 MB of gradients: the model says 10.1 &micro;s + 988 MB &divide; 13.1 GB/s = 75.4 ms; measured alone, <b>74.0 ms</b>.</p>
+<p><b>Two bandwidths in every benchmark.</b> Here n is always the full array (for all-gather the gathered one, for reduce-scatter the one before the sum), as NVIDIA's benchmark, nccl-tests, counts it. It prints the <b>algorithm bandwidth</b>, algbw = n &divide; t, the speed the caller sees, and the <b>bus bandwidth</b>, busbw = algbw &times; 2(p &minus; 1)/p for all-reduce, &times; (p &minus; 1)/p for reduce-scatter and all-gather, &times; 1 for broadcast (one sender: each wire carries the array once).</p>
+<div class="tw"><table class="dl-t">
+<tr><th>On the bench, p = 2</th><th>Each GPU sends</th><th class="n">Fixed cost</th><th class="n">1 GiB takes</th><th class="n">algbw</th><th class="n">busbw</th></tr>
+<tr><td>All-reduce</td><td>n</td><td class="n">10.1 &micro;s</td><td class="n">82.3 ms</td><td class="n">13.1 GB/s</td><td class="n">13.1 GB/s</td></tr>
+<tr><td>All-gather</td><td>n/2</td><td class="n">9.8 &micro;s</td><td class="n">42.7 ms</td><td class="n">25.2 GB/s</td><td class="n">12.6 GB/s</td></tr>
+<tr><td>Reduce-scatter</td><td>n/2</td><td class="n">9.9 &micro;s</td><td class="n">41.7 ms</td><td class="n">25.8 GB/s</td><td class="n">12.9 GB/s</td></tr>
+<tr><td>Broadcast</td><td>GPU 0: n; GPU 1: nothing</td><td class="n">11.1 &micro;s</td><td class="n">40.8 ms</td><td class="n">26.3 GB/s</td><td class="n">26.3 GB/s</td></tr>
+</table></div>
+<p>busbw is algbw normalised to what each GPU's wire carried, so it can be set against the link whatever p (at large sizes, the formula's &beta;): the first three drove each wire at 12.6 to 13.1 GB/s each way. Broadcast uses only two of the four copies (GPU 0 to host memory, host memory to GPU 1), so it runs about twice as fast, a little above section 4's staged copy on the same path (24.2 GB/s; not explained).</p>
+<details class="why"><summary>Why is a call's fixed cost, 10.1 &micro;s, about four times a copy's 2.25?</summary><div>On two GPUs through host memory an all-reduce is two steps, and in each step a GPU writes into host memory and the other GPU reads it: four crossings of a PCIe link in a row, and a 16-byte copy costs 2.25 &micro;s: 4 &times; 2.25 = 9 &micro;s. That is an estimate, not a measurement of NCCL's parts: NCCL also launches a kernel (one program run on the GPU) and signals between the GPUs through flags in host memory, which this page did not time separately.</div></details>
+<details class="why"><summary>Which run gave which number for the gradient sum?</summary><div><div class="tw"><table class="dl-t">
+<tr><th>Run</th><th class="n">988 MB sum</th><th class="n">Large arrays</th></tr>
+<tr><td>Warm: both GPUs spun up first (the main line)</td><td class="n">74.0 ms alone (13.4 GB/s)</td><td class="n">13.1 GB/s</td></tr>
+<tr><td>First runs, no spin-up (GPU 0 idle at small sizes)</td><td class="n">77.3 and 81.4 ms</td><td class="n">11.9 to 12.2 GB/s at 1 GiB</td></tr>
+<tr><td>Inside the traced DDP step</td><td class="n">83.5 ms, 25 buckets</td><td class="n">&ndash;</td></tr>
+</table></div>
+The first runs' gap at large sizes was not settled: GPU 0 ran at working clocks there, and GPU 1's clock was not logged. The course world's 13.18 GB/s (lesson 0's 13.2) agrees with the warm run; its 9.4 &micro;s floor stays below this page's 9.9 to 10.2, cause unknown. Section 4's 12.3 GB/s is one copy among four, not the sum. Advanced A1 lists every run.</div></details>
+<details class="why"><summary>How does NCCL choose how to send, and what does the choice cost?</summary><div>For every call NCCL picks an algorithm and a protocol (how it packs data and signals that it arrived). Its log on the bench shows a ring for every size, 2 channels (two rings side by side, each carrying half), and for the all-reduce the protocol LL ("low latency": every 4 bytes of data travel with a 4-byte flag, so the receiver sees data the moment it lands) up to 256 KiB, then Simple (large blocks, then one signal) from 1 MiB. Forcing one protocol for every size (runs without warm-up, compared with NCCL's own choice under the same conditions) shows the trade: LL alone has a 10.3 &micro;s fixed cost but tops out at 4.7 GB/s; Simple alone reaches 11.8 GB/s but costs 18.0 &micro;s for the smallest message. NCCL's switch is the bump in the measured curve. Advanced A4 has the table.</div></details>
+<div class="wrong"><div class="t">Tempting, but wrong: "an all-reduce of n bytes moves n bytes, so it runs at the link's rate"</div>Each GPU sends 2(p &minus; 1)/p &times; n and receives as much, at the same time. On the bench that is n each way per GPU, through a host side shared by both links: 13.1 GB/s, not the 28.65 of one copy.</div>
+<details class="dl-chk"><summary><b>Check (optional):</b> the same 988 MB of gradients on a ring of 8 GPUs. How many bytes does each GPU send?</summary><div>2 &times; 7/8 &times; 988 MB = 1.73 GB, in 14 steps. With eight GPUs each sends 1.75 times its array, against exactly once on the bench's two.</div></details>
+<div class="llm"><div class="t">AT SCALE</div>
+<p>Published nccl-tests runs on eight-GPU NVLink servers show ring all-reduces reaching 76 to 81% of NVLink's rate each way (Bekman, ML Engineering). Across servers NCCL also uses trees, whose step count grows with log<sub>2</sub> p instead of p (Advanced A5).</p></div>
+<p class="recap"><b>So far:</b> a ring all-reduce sends 2(p &minus; 1)/p of each array per GPU; on the bench that is four copies at once through host memory: 988 MB of gradients in 74.0 ms at about 13 GB/s, and 10.1 &micro;s per call for small messages. Next: datacenter GPUs are joined by something else. What, and how much faster?</p>
+<p class="srcs">Sources: this page's <code>m_coll.py</code>: the main run <code>l8_coll_warm.json</code> (both GPUs spun up by 1 s of matmuls before each size; GPU 0 at 2,917 to 2,970 MHz throughout; NCCL 2.30.7, 5 repeats per size, the slower rank's median); without warm-up <code>l8_coll_default.json</code>, <code>_rep2</code>, <code>_rep3</code>, the protocol runs <code>_simple</code>, <code>_ll</code>; NCCL's choices <code>l8_nccl_choice.json</code>; the 988 MB sum alone, <code>m_overlap.py</code> warm (<code>l8_overlap_warm.json</code>). algbw and busbw: <a href="https://github.com/NVIDIA/nccl-tests/blob/master/doc/PERFORMANCE.md" target="_blank" rel="noopener noreferrer">nccl-tests PERFORMANCE.md</a>; ring costs: <a href="https://journals.sagepub.com/doi/10.1177/1094342005051521" target="_blank" rel="noopener noreferrer">Thakur, Rabenseifner and Gropp (2005)</a>; protocols: Hu et al., <a href="https://arxiv.org/abs/2507.04786" target="_blank" rel="noopener noreferrer">Demystifying NCCL (2025)</a>; published runs: <a href="https://github.com/stas00/ml-engineering/blob/master/network/benchmarks/README.md" target="_blank" rel="noopener noreferrer">Bekman, ML Engineering, network benchmarks</a>.</p>
+</section>
+</div><div class="s3R"><div class="card" id="l8-f5-card">
+<div class="rd-ph">A ring all-reduce: each GPU sends 2(p&minus;1)/p of the array, in 2(p&minus;1) steps</div>
+<div id="l8-f5" class="l8-fig"></div>
+<div class="an-ctl" id="l8-f5-ctl"></div>
+<p class="an-cap" id="l8-f5-cap"></p>
+</div>
+<div class="card" style="margin-top:12px">
+<div class="rd-ph">On the bench: a fixed 10.1 &micro;s per call, then 13.1 GB/s</div>
+<div id="l8-f5b" class="l8-fig"></div>
+<p class="an-cap">GPU 0 and GPU 1 through NVIDIA's library for moving data between GPUs, time per call against n, both on log scales; both GPUs spun up first (GPU 0 at 2,917 to 2,970 MHz). Dots: measured, three of the operations defined on the left (15 sizes, 8 B to 1 GiB). Line: the all-reduce model 10.1 &micro;s + n &divide; 13.1 GB/s. At 1 GiB the all-reduce takes 82.3 ms, the other two about half that. The bump near 256 KiB is NCCL switching from a protocol built for small messages to one for large (the aside "How does NCCL choose ...?").</p>
+</div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="l8-nvl">
+<h2><span class="num">6</span>NVLink and NVSwitch: what does a datacenter node use instead?</h2>
+<p class="dl-def"><b>NVLink</b>: NVIDIA's direct link between GPUs, made of many links per GPU, each carrying data both ways at once, with peer-to-peer always on. <b>NVSwitch</b>: a switch chip that joins the NVLinks of many GPUs, so that any GPU reaches any other at its full NVLink rate. AMD's equivalent between MI300X GPUs is <b>Infinity Fabric</b>, wired GPU to GPU without a switch.</p>
+<p><b>An HGX H100 node, against the bench.</b> The bench's RTX 5090s have no NVLink (NVIDIA's specification page: "NVLink: No"). Each H100 has 18 NVLink 4 links, each two wire pairs (lanes) per direction carrying 25 GB/s each way: <b>450 GB/s each way</b> (900 with both directions added). Against PCIe 5.0 x16 that is 36 lanes against 16, each about three times as fast, on a path GPU to switch to GPU that never crosses the host. The links go to 4 NVSwitch chips, so every GPU reaches every other, sending 450 GB/s in total, shared among its destinations; PCIe 5.0 x16 stays for the host and the network cards. The bench's all-reduce, section 5, moves 13.1 GB/s each way per GPU: 34 times less, about 16 times from the link (the published 450 against the measured 28.65 of one x8 link) and about 2.2 from the staging through shared host memory (28.65 against 13.1).</p>
+<p><b>The gradients of the opening, on NVLink.</b> A ring all-reduce of 988 MB on 2 H100s sends 988 MB each way per GPU: at 450 GB/s, <b>2.2 ms</b>; on 8 H100s each GPU sends 1.73 GB (section 5's check), <b>3.8 ms</b>. Both are ideal; at the 76 to 81% that published runs reach (section 5), about 2.7 to 2.9 ms and 4.7 to 5.1 ms. The bench takes 74.0 ms.</p>
+<div class="tw"><table class="dl-t">
+<tr><th>Link between GPUs</th><th>Per GPU, each way</th><th>As published (both directions)</th><th>GPUs joined</th></tr>
+<tr><td>The bench: exchange through host memory</td><td class="n">13.1 GB/s</td><td>measured, section 5</td><td class="n">2</td></tr>
+<tr><td>PCIe 5.0 x16 (one GPU's link)</td><td class="n">63.0</td><td>128 GB/s</td><td>&ndash;</td></tr>
+<tr><td>AMD MI300X Infinity Fabric, to one other GPU</td><td class="n">64</td><td>128 GB/s per link</td><td class="n">8 (each pair one link)</td></tr>
+<tr><td>MI300X, all 7 links</td><td class="n">448</td><td>896 GB/s</td><td class="n">8</td></tr>
+<tr><td>H100 / H200, NVLink 4 (2022)</td><td class="n">450</td><td>900 GB/s</td><td class="n">8 by 4 NVSwitches</td></tr>
+<tr><td>B200 / GB200, NVLink 5 (2024)</td><td class="n">900</td><td>1.8 TB/s</td><td class="n">8, or 72 in an NVL72 rack</td></tr>
+<tr><td>Rubin, NVLink 6 (announced)</td><td class="n">1,500</td><td>3.0 TB/s (3.6 when first announced)</td><td class="n">72 in an NVL72 rack</td></tr>
+</table></div>
+<p class="small mute">Each way = the published both-directions figure &divide; 2 (calculated). Older generations (V100, A100) and the link counts are in Advanced A6.</p>
+<p><b>A mesh is not a switch.</b> An MI300X has 7 links, one to each of the other 7 GPUs on its board: 448 GB/s each way in total, but only 64 to any one other GPU. A ring over all 8 would use one of the 7 links per GPU, so mesh collectives send to all 7 at once.</p>
+<details class="why"><summary>Why does a switch help collectives beyond wiring every pair?</summary><div>NVSwitch from the H100 generation on can add the data itself (NVLink SHARP, which NCCL calls NVLS): each GPU sends its array to the switch once and gets the sum back, instead of passing partial sums around a ring. NVIDIA quoted up to 2 times faster all-reduces with NCCL 2.17; published nccl-tests runs show 1.29 times on H200 and 1.23 times on B200 (Advanced A6).</div></details>
+<details class="dl-chk"><summary><b>Check (optional):</b> on a GB200 NVL72 rack the 0.5B guest's gradients go round a ring of 72 GPUs. How many bytes does each GPU send, and how long is the ideal time at NVLink 5's 900 GB/s each way?</summary><div>2 &times; 71/72 &times; 988 MB = 1.95 GB each; 1.95 GB &divide; 900 GB/s = 2.2 ms (calculated, ignoring &alpha;: a ring of 72 takes 142 steps, so at a few microseconds each the fixed cost adds about half a millisecond).</div></details>
+<div class="llm"><div class="t">AT SCALE</div>
+<p>A GB200 NVL72 rack joins 72 GPUs with NVLink 5 through 18 NVSwitch chips in 9 switch trays (rack drawers holding the switches), 130 TB/s across the rack with both directions added (72 &times; 1.8 TB/s, NVIDIA, 2024): one NVLink domain the size of a rack. Beyond one NVLink domain, GPUs talk through network cards over InfiniBand or Ethernet, lesson 9 (coming).</p></div>
+<p class="recap"><b>So far:</b> datacenter nodes join GPUs with NVLink through NVSwitch, 450 GB/s each way per H100 and 900 per B200, 34 and 69 times the bench's all-reduce; the 0.5B guest's gradients would take 2.2 ms on two H100s, ideally, against 74.0 on the bench. Next: on any node, can the wire's time hide behind the compute?</p>
+<p class="srcs">Sources: H100 and B200 NVLink and PCIe rates, MI300X links, NVL72 and Rubin: the course world's published figures (NVIDIA product pages for <a href="https://www.nvidia.com/en-us/data-center/h100/" target="_blank" rel="noopener noreferrer">H100</a>, <a href="https://www.nvidia.com/en-us/data-center/hgx/" target="_blank" rel="noopener noreferrer">HGX</a>, <a href="https://www.nvidia.com/en-us/data-center/gb200-nvl72/" target="_blank" rel="noopener noreferrer">GB200 NVL72</a>, <a href="https://www.nvidia.com/en-us/data-center/vera-rubin-nvl72/" target="_blank" rel="noopener noreferrer">Vera Rubin NVL72</a>, read 2026-12-18; AMD's <a href="https://www.amd.com/content/dam/amd/en/documents/instinct-tech-docs/data-sheets/amd-instinct-mi300x-platform-data-sheet.pdf" target="_blank" rel="noopener noreferrer">MI300X platform data sheet</a>); 4 NVSwitches and "7x PCIe": <a href="https://developer.nvidia.com/blog/nvidia-hopper-architecture-in-depth/" target="_blank" rel="noopener noreferrer">NVIDIA Hopper architecture in depth</a> (2022); NVLS: <a href="https://developer.nvidia.com/blog/upgrading-multi-gpu-interconnectivity-with-the-third-generation-nvidia-nvswitch/" target="_blank" rel="noopener noreferrer">NCCL 2.17 / NVLink SHARP</a>. 25 GB/s each way per link, two wire pairs per direction: <a href="https://developer.nvidia.com/blog/nvidia-hopper-architecture-in-depth/" target="_blank" rel="noopener noreferrer">NVIDIA, Hopper in depth</a>. RTX 5090 without NVLink: <a href="https://www.nvidia.com/en-us/geforce/graphics-cards/50-series/rtx-5090/" target="_blank" rel="noopener noreferrer">NVIDIA's RTX 5090 page</a> (specifications: "NVIDIA NVLink (SLI-Ready): No"). Times calculated on this page (<code>lesson_numbers.py</code>).</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">Per GPU, each way: the bench's all-reduce against datacenter links</div>
+<div id="l8-f6" class="l8-fig"></div>
+<p class="an-cap">GB/s each way per GPU on a log scale. Grey: the bench, measured (its all-reduce, 13.1 GB/s each way, section 5; 28.65 for one copy alone). Blue: published figures halved to one direction (PCIe 5.0 x16, MI300X one pair and all 7 links, H100, B200, Rubin as revised). For scale, the dashed line is the bench GPU reading its own memory, 1,684 GB/s (lesson 3): 129 times its all-reduce rate.</p>
+</div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="l8-ovl">
+<h2><span class="num">7</span>Overlap: what does the wire cost a two-GPU step?</h2>
+<p class="dl-def"><b>Overlap</b>: running communication at the same time as computation, so that the wire's time hides behind the arithmetic instead of adding to it. In data parallelism the gradients of the last layers are ready while the backward pass is still working on the first layers, so DDP groups gradients into <b>buckets</b> (25 MiB by default) and starts each bucket's all-reduce as soon as it is complete.</p>
+<p><b>What overlap could give.</b> In the traced step (4,096 tokens per GPU) the gradient sum starts at 54.7 ms, when the first bucket is full, and its kernels take 83.5 ms in all. So even perfect overlap leaves at least 54.7 ms plus the sum: at the 83.5 ms the sum took inside the step, <b>138.2 ms</b> (59,300 tokens a second, 1.39 times one GPU); at the 74.0 ms it takes alone, 128.7 ms (calculated). The wire is too slow for this work. On two H100s the same sum would take about 2.2 ms (section 6) against at least about 21 ms of compute (an estimate: the bench's 95.9 ms scaled by its measured 220.7 TFLOP/s against the H100 SXM's datasheet 989.5, which no H100 reaches; the step's memory-bound kernels gain only about 2 times), and all of it could hide but the last bucket's about 0.7 ms, ready only after backward.</p>
+<p><b>The step, traced</b>, in ms from its first kernel:</p>
+<ul>
+<li><b>0</b>: DDP copies its buffers (tensors kept beside the weights) to GPU 1 (one tiny NCCL kernel); forward, then backward (the trace did not mark where one ends).</li>
+<li><b>54.7</b>: the first bucket (8.7 MB of the last transformer block) is full, after the forward pass, the loss and the output layer's backward; then backward kernels and 23 more sums of 2.3 to 3.2 ms (most about 2.4) take turns.</li>
+<li><b>156.1</b>: the backward pass ends; the last bucket, 293.4 MB holding the embedding table, starts.</li>
+<li><b>179.4</b>: it ends (23.3 ms).</li>
+</ul>
+<p>An open finding on this bench: compute and the sum never ran at the same moment, 0.0 ms of overlap, although the hardware can overlap; the cause was not found (aside).</p>
+<details class="why"><summary>Why 25 sums, not 988 MB &divide; 25 MiB &asymp; 38, why the table comes last, and why 83.5 ms, not 74.0?</summary><div>DDP puts whole tensors in buckets, never splitting one, and closes a bucket once it passes its cap (1 MiB for the first, 25 MiB after). PyTorch's own bucketing function, run on the model's shapes (<code>m_buckets.py</code>; inferred, not logged in the traced run), gives 8.7 MB, then 23 buckets of 29.8 MB, then 293.4 MB: the embedding table, 151,936 &times; 896 weights (272 MB in bf16), one tensor, plus 21 MB of layer 0 that had not yet filled a bucket. The table is tied (shared) with the output layer, so its gradient has two parts: the output layer's, computed first in the backward pass, and the input lookup's, computed last, because the lookup is the forward pass's first operation; only then is the bucket complete. Inside the step the sum's kernels add up to 83.5 ms, 13% more than the 74.0 ms of one call alone. Splitting is not why (38 buckets took 74.7 ms alone, A7). An NCCL kernel's time also counts any wait for GPU 1 to reach the same call, which a trace of GPU 0 cannot separate; the cause was not found.</div></details>
+<details class="why"><summary>Can the hardware overlap, and what was tried about DDP?</summary><div>GPU work is issued on streams (queues of GPU work; work on two streams may run at the same time). Outside DDP, the 988 MB all-reduce on one stream and 16 bf16 matmuls of 4,096 &times; 4,096 on another took 73.9 ms together, against 74.0 and 10.4 alone: the matmuls hid entirely. Inside DDP the backward pass stopped while each NCCL kernel ran. During the first bucket's sum the CPU waited 3.4 ms inside a kernel launch, which the profiler labels "Command Buffer Full" (the queue of launched work was full). Raising the number of hardware queues between the CPU and the GPU (<code>CUDA_DEVICE_MAX_CONNECTIONS=32</code>) or turning off DDP's gradient views (gradients stored inside the bucket's memory) did not change the step: 176.6 and 179.0 ms. Advanced A7 has every run.</div></details>
+<p class="slogan">The wire costs a step whatever part of the communication the compute cannot hide.</p>
+<div class="fm"><div class="eq">step &asymp; compute + communication &minus; the part that overlaps</div>
+<div class="eq">data parallelism, per step: an all-reduce of every gradient (2 bytes per weight in bf16)</div>
+<div class="small mute">The traced step: 91.4 ms of compute kernels + 83.5 of NCCL kernels + 4.5 idle = 179.4 ms (the opening's 180.4 is a wall-clock median), overlap 0.0 ms.</div></div>
+<p><b>Splitting the layers instead</b>, tensor parallelism (each GPU holds a slice of every weight matrix), sends far more often than data parallelism, and each layer waits for its messages; why that keeps it inside an NVLink node is in the aside.</p>
+<details class="why"><summary>Why does tensor parallelism stay inside an NVLink node?</summary><div>Tensor parallelism (<a href="https://app.notion.com/p/4385c17b0d0d81dfbea8f0adfb65d515" target="_blank" rel="noopener noreferrer">LLM training lesson 6, Model parallelism</a>) gives each GPU a slice of every weight matrix, so each computes part of every layer. In each block (attention, MLP) the first matrix is split by columns, so each GPU computes its own half of the block's intermediate values; the last matrix is split by rows, so each GPU multiplies its half of those values by its half of the rows, and the true output is the sum of the two results. So each layer needs two all-reduces in the forward pass, and two in the backward, where the gradients with respect to each block's input are again partial sums (Megatron-LM). For one decode token of the 24-layer 0.5B guest that is 48 all-reduces of 1,792 bytes, 10.2 &micro;s each on the bench: 0.49 ms of pure &alpha;, a fifth of the 2.40 ms graphed step (calculated, not run). In training each carries every token's activations: at 4,096 tokens, 7.3 MB, so the forward pass's 48 take about 27 ms on the bench (section 5's model) against about 0.8 ms of transfer on two H100s. They sit on the critical path (the chain of steps that sets the step's time: the next layer waits for each), and cannot hide unless the matmuls are cut into pieces that overlap them.</div></details>
+<div class="wrong"><div class="t">Tempting, but wrong: "two GPUs train twice as fast"</div>Only if the sum hides. In tokens per second two GPUs gave 0.52 times one GPU at 1,024 tokens each (114.3 ms against 30.0 for half the tokens) and 1.06 times at 4,096: more tokens per GPU, more compute per byte of gradients (lesson 4). Summing every k steps (gradient accumulation) cuts the sum's share by k, at a k times larger effective batch.</div>
+<details class="dl-chk"><summary><b>Check (optional):</b> on the bench, how many tokens per GPU would the compute need to equal the 74.0 ms gradient sum?</summary><div>Compute grows about in line with tokens: 95.9 ms for 4,096 tokens is 23.4 &micro;s a token, so about 74.0 &divide; 0.0234 = 3,200 tokens. At 4,096 the compute is already longer than the sum, yet perfect overlap would still leave about 129 to 138 ms: the sum can only start once the first bucket is ready, so it runs past the end of the backward pass.</div></details>
+<div class="llm"><div class="t">AT SCALE</div>
+<p>Meta trained Llama 3 405B on up to 16,384 H100s, 8 per server joined by NVLink, with tensor parallelism inside each server, the other kinds across the network (The Llama 3 Herd of Models, 2024; <a href="https://app.notion.com/p/4385c17b0d0d81dfbea8f0adfb65d515" target="_blank" rel="noopener noreferrer">LLM training lesson 6</a>): the fastest wire carries the most frequent messages.</p></div>
+<p class="recap"><b>So far:</b> even perfect overlap would leave the bench's two-GPU step at about 129 to 138 ms, because the wire is too slow for the work; on NVLink the same sum takes about 2.2 ms. Here DDP did not overlap at all (cause not found): the step is the compute plus the whole sum.</p>
+<p class="srcs">Sources: this page's <code>m_ddp.py</code> (runs <code>l8_ddp.json</code>, <code>l8_ddp_conn32.json</code>, <code>l8_ddp_noview.json</code>), <code>m_ddp_trace.py</code> (<code>l8_ddp_trace.json</code>: one profiled step after 3 warm-up steps, PyTorch profiler, GPU 0), <code>m_overlap.py</code> (<code>l8_overlap_warm.json</code>: both GPUs spun up before each case, GPU 0 at 2,917 MHz; 5 repeats, wall clock); DDP buckets: <a href="https://pytorch.org/docs/stable/notes/ddp.html" target="_blank" rel="noopener noreferrer">PyTorch DDP design notes</a>; tensor parallelism's two all-reduces per layer: Shoeybi et al., <a href="https://arxiv.org/abs/1909.08053" target="_blank" rel="noopener noreferrer">Megatron-LM (2019)</a>; Llama 3: <a href="https://arxiv.org/abs/2407.21783" target="_blank" rel="noopener noreferrer">arXiv 2407.21783</a>, section 3.3; H100 SXM: <a href="https://www.nvidia.com/en-us/data-center/h100/" target="_blank" rel="noopener noreferrer">NVIDIA's specifications</a> (989.5 TFLOP/s bf16 dense; 3.35 TB/s). Timings rough.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">One two-GPU step on GPU 0: compute and gradient sum take turns</div>
+<div id="l8-f7" class="l8-fig"></div>
+<p class="an-cap">GPU 0's traced step, in 1 ms slices: how much of each slice had forward or backward kernels running (orange) and how much NCCL's kernels (purple). The sum starts at 54.7 ms and, from then on, the two alternate. Below: the step as it is (179.4 ms traced) and the lower bound with perfect overlap (138.2 ms, calculated: the sum starts at 54.7 ms and runs its 83.5 ms while the rest of the backward pass runs under it).</p>
+</div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="l8-sum">
+<h2>Summary for later</h2>
+<div class="sum">
+<p class="slogan">Every byte between GPUs pays a fixed cost plus its size over the slowest shared wire; only overlap hides it.</p>
+<p><b>This lesson's 7 core ideas:</b></p>
+<ol class="dl-core">
+<li><b>PCIe</b>: lanes of wire pairs, one pair per direction; one direction carries GT/s &times; lanes &divide; 8 &times; 128/130 (PCIe 3.0 to 5.0), so the bench's 5.0 x8 links carry 31.5 GB/s each way on paper and 28.65 measured; quoted figures such as "128 GB/s" for 5.0 x16 add both directions.</li>
+<li><b>Pinned memory</b>: host memory the operating system keeps in place, so the GPU's copy engine moves it directly (28.65 GB/s at 1 GiB); pageable memory is staged through a pinned buffer by the CPU first (18.34 GB/s, and 14.53 against 3.04 &micro;s at 64 KiB).</li>
+<li><b>The alpha-beta model</b>: t(n) = &alpha; + n &divide; &beta;; the bench's copies 2.25 &micro;s and 28.65 GB/s, n<sub>&frac12;</sub> = 64 KB; NCCL's all-reduce 10.1 &micro;s per call and 13.1 GB/s, n<sub>&frac12;</sub> = 132 KB; small messages are pure latency, large ones pure bandwidth.</li>
+<li><b>Peer-to-peer</b>: one GPU writing another's memory directly; off on the bench (topology PHB), so bytes between GPUs are staged through host memory (24.2 GB/s one way), and four copies at once share about 49 GB/s on the host side, 12.3 each; which host part limits it is unknown.</li>
+<li><b>Collectives</b>: all-reduce, reduce-scatter, all-gather, broadcast; a ring all-reduce sends 2(p &minus; 1)/p &times; n per GPU in 2(p &minus; 1) steps; busbw (algbw &times; 2(p &minus; 1)/p for all-reduce) is algbw normalised to compare with the link; the bench's all-reduce runs at 13.1 GB/s (the 988 MB of gradients in 74.0 ms).</li>
+<li><b>NVLink and NVSwitch</b>: direct GPU links through switch chips; per GPU each way, 450 GB/s on H100 and 900 on B200 34 and 69 times the bench's all-reduce; the 0.5B guest's gradients would take 2.2 ms on two H100s, ideally.</li>
+<li><b>Overlap</b>: communication hidden behind compute; even perfect overlap would leave the bench's step at about 129 to 138 ms, because the sum starts only at 54.7 ms; DDP did not overlap at all here (cause unknown), though the hardware can.</li>
+</ol>
+<p><b>The opening's table, answered.</b></p>
+<div class="tw"><table class="dl-t">
+<tr><th>Measured</th><th>Why</th><th>Section</th></tr>
+<tr><td>The gradient sum alone: 74.0 ms for 988 MB, about 13 GB/s</td><td>An all-reduce on two GPUs is four copies at once through host memory (no peer-to-peer), which share about 49 GB/s on the host side: about 12 to 13 each, though one link alone carries 28.65</td><td>4, 5</td></tr>
+<tr><td>Two GPUs, 4,096 tokens each: 180.4 ms a step, 1.06 times one GPU's tokens a second</td><td>The step is the compute (91.4 ms traced) plus the whole sum (83.5 ms): DDP's buckets did not overlap on the bench, though the hardware can</td><td>7</td></tr>
+<tr><td>Two GPUs, 1,024 tokens each: 114.3 ms a step, 0.52 times one GPU's tokens a second</td><td>The sum costs about the same 74 to 84 ms whatever the batch, 2.5 to 2.8 times the 30.0 ms of compute at this batch</td><td>5, 7</td></tr>
+<tr><td>The link's 31.5 GB/s each way</td><td>PCIe 5.0 x8 on paper; 28.65 measured for one copy from pinned memory, the rest lost to the link's packet overhead (A2 in the Advanced tab)</td><td>1, 2</td></tr>
+<tr><td>What a datacenter node does instead</td><td>NVLink through NVSwitch, 450 GB/s each way per H100: the same sum in about 2.2 ms (ideal), against at least about 21 ms of an H100's own compute (estimate)</td><td>6</td></tr>
+</table></div>
+<p><b>Terms.</b></p>
+<div class="tw"><table class="dl-t">
+<tr><th>Term</th><th>Meaning</th></tr>
+<tr><td>PCIe, lane, width (x8, x16), generation</td><td>The CPU-to-card link; one wire pair per direction per lane; how many lanes; the signalling rate per lane</td></tr>
+<tr><td>GT/s, 128b/130b encoding</td><td>Billions of transfers per second per lane; 128 data bits sent as 130 on the wire</td></tr>
+<tr><td>One direction, both directions added</td><td>The rate each way; the figure some datasheets print, twice that</td></tr>
+<tr><td>Host memory, pinned (page-locked), pageable, staging buffer</td><td>The CPU's DRAM; memory kept in place for the GPU to copy directly; ordinary memory that the driver copies through a pinned buffer first</td></tr>
+<tr><td>Copy engine</td><td>A unit on the GPU that moves bytes across PCIe without the SMs</td></tr>
+<tr><td>&alpha;, &beta;, n<sub>&frac12;</sub></td><td>A message's fixed cost; its bandwidth; the size at which it reaches half of &beta;, &alpha; &times; &beta;</td></tr>
+<tr><td>Peer-to-peer, PHB</td><td>One GPU reading or writing another's memory directly; nvidia-smi's mark for a path through the CPU's host bridge</td></tr>
+<tr><td>Collective, rank</td><td>An operation every GPU of a group joins; one member of the group</td></tr>
+<tr><td>All-reduce, reduce-scatter, all-gather, broadcast</td><td>Everyone gets the sum; each gets a slice of the sum; everyone gets every slice; everyone gets one rank's array</td></tr>
+<tr><td>Ring, NCCL, channel, protocol (LL, Simple)</td><td>GPUs passing chunks to a neighbour; NVIDIA's collective library; one ring of several run side by side; how NCCL packs data and signals arrival</td></tr>
+<tr><td>algbw, busbw</td><td>n &divide; t; the rate each GPU's wire carried in a ring (algbw &times; 2(p &minus; 1)/p for all-reduce)</td></tr>
+<tr><td>NVLink, NVSwitch, NVLS, Infinity Fabric</td><td>NVIDIA's GPU-to-GPU link; its switch chip; sums done inside the switch; AMD's GPU-to-GPU link</td></tr>
+<tr><td>Data parallelism, DDP, bucket</td><td>Each GPU a full copy, gradients summed every step; PyTorch's implementation; a group of gradients summed together (25 MiB)</td></tr>
+<tr><td>Overlap; tensor parallelism</td><td>Communication running during compute; each layer split across GPUs, two all-reduces per layer</td></tr>
+</table></div>
+</div>
+<p><b>Next: lesson 9, Networks for clusters (coming).</b> This lesson stayed inside one machine. Lesson 9 leaves it: network cards, InfiniBand and Ethernet, how thousands of GPUs are wired, and why the network decides which parallelism goes where.</p>
+<p class="small mute">The Advanced tab keeps every run behind these numbers, PCIe 6.0 and 7.0, NCCL's protocols and choices, the collective algorithms' costs, the NVLink generations and NVL72, why DDP did not overlap here, and how to check a node of your own.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">The zoom ladder: this lesson is the node, several GPUs in one machine</div>
+<div id="l8-ladder"></div>
+<p class="an-cap">The course's seven rungs, from one multiply-add to the data centre; lesson 9 climbs to the cluster.</p>
+</div></div></div></div>
+</div>
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<style>
+#t-adv h2{margin-top:26px}
+#t-adv details.dp{border:1px solid var(--line);border-radius:8px;margin:10px 0;background:var(--bg)}
+#t-adv details.dp>summary{cursor:pointer;padding:7px 12px;font-size:14px;font-weight:600}
+#t-adv details.dp>summary .mute{font-weight:400}
+#t-adv details.dp>.b{padding:0 12px 10px;font-size:14px}
+#t-adv table td.n,#t-adv table th.n{text-align:right;font-variant-numeric:tabular-nums}
+#t-adv table.gen td,#t-adv table.gen th{white-space:nowrap}#t-adv table.gen td.wrap{white-space:normal;min-width:14em}
+#t-adv pre.code{font-size:12.5px;overflow-x:auto;background:var(--soft);border-radius:8px;padding:8px 10px}
+#t-adv .ad-ext{margin-top:-4px}
+#t-adv figure.ph{margin:12px 0;border:1px solid var(--line);border-radius:10px;padding:8px;background:var(--soft)}
+#t-adv figure.ph img{display:block;max-width:100%;max-height:460px;width:auto;height:auto;margin:0 auto;border-radius:6px}
+#t-adv figure.ph figcaption{font-size:13px;margin-top:6px}#t-adv figure.ph .cr{font-size:12px;color:var(--mute)}
+</style>
+<nav class="nav" id="ad-nav" aria-label="Advanced sections">
+<a href="#l8-a1">A1 Every run</a><a href="#l8-a2">A2 PCIe in detail</a><a href="#l8-a3">A3 Fits by size</a><a href="#l8-a4">A4 NCCL's protocols</a><a href="#l8-a5">A5 Collective algorithms</a><a href="#l8-a6">A6 NVLink generations</a><a href="#l8-a7">A7 The missing overlap</a><a href="#l8-a8">A8 Corrections</a><a href="#l8-a9">A9 Check your node</a>
+</nav>
+<p class="small mute">Not needed to follow the lesson: the runs behind its numbers, PCIe's encodings, the model's error at every size, how NCCL chooses, the algorithms beyond the ring, every NVLink generation, what was tried about DDP's missing overlap, numbers on older pages that this lesson corrects, and the commands to read your own node.</p>
+
+<section id="l8-a1">
+<h2>A1 Every run</h2>
+<p class="small mute ad-ext">Extends every section: what each number came from. All runs on 2026-12-18 on the bench (two RTX 5090s, driver 590.48.01, PyTorch 2.15.0 with CUDA 13.2, NCCL 2.30.7), one job at a time under the bench lock. Scripts in this page's <code>src/bench/</code>, results in <code>src/runs/</code>, every quoted number derived by <code>src/lesson_numbers.py</code>.</p>
+<div class="tw"><table class="gen">
+<tr><th>Run file</th><th>What</th><th>Timing</th><th class="wrap">Clock and power (GPU 0)</th></tr>
+<tr><td><code>l8_link.json</code></td><td class="wrap">Link state, topology, peer access; host-to-GPU and back, pinned and pageable, 64 B to 1 GiB; a 16 B copy; GPU 1; six concurrent-copy cases; GPU 0 to GPU 1</td><td class="wrap">CUDA events, 5 repeats, each at least 0.15 s of copies; concurrent copies and GPU-to-GPU copies by wall clock with both GPUs synchronised</td><td class="wrap">about 2,970 MHz; copies run on the copy engines, the board drew under 100 W (energy counter, rough)</td></tr>
+<tr><td><code>l8_coll_warm.json</code> (the main run)</td><td class="wrap">all-reduce, all-gather, reduce-scatter, broadcast in fp32, 8 B to 1 GiB; all-reduce in bf16 at 1,792 B and 114,688 B; before each size both GPUs run 1 s of matmuls to reach working clocks</td><td class="wrap">torchrun, 2 ranks; after a barrier, a timed loop per size, 5 repeats; the slower rank's median</td><td class="wrap">2,917 to 2,970 MHz at every size; NCCL's kernels use few SMs, so the power is low and not quoted</td></tr>
+<tr><td><code>l8_coll_default.json</code>, <code>_rep2</code>, <code>_rep3</code></td><td class="wrap">the same without the spin-up (the first runs)</td><td class="wrap">as above</td><td class="wrap">default and rep2: 195 MHz (idle) up to 4 or 16 MiB, 2,970 from 16 or 64 MiB; rep3: 2,542 at small sizes, 2,970 from 64 MiB</td></tr>
+<tr><td><code>l8_coll_simple.json</code>, <code>_ll</code>, <code>_ce</code></td><td class="wrap">all-reduce with <code>NCCL_PROTO=Simple</code>, <code>NCCL_PROTO=LL</code>, and <code>NCCL_SHM_USE_CUDA_MEMCPY=1</code> (copy engines move the data); no spin-up</td><td class="wrap">as above</td><td class="wrap">2,970 MHz at large sizes; at small sizes 2,550 (Simple), 585 (LL), 195 (ce)</td></tr>
+<tr><td><code>l8_nccl_choice.json</code></td><td class="wrap">NCCL's own log (<code>NCCL_DEBUG=INFO</code>): transport, channels, algorithm and protocol per size</td><td>&ndash;</td><td>&ndash;</td></tr>
+<tr><td><code>l8_ddp.json</code>, <code>_conn32</code>, <code>_noview</code></td><td class="wrap">Forward and backward of the 0.5B guest (bf16, 256 tokens per sequence, batch 4 and 16 per GPU): one GPU alone, DDP, and DDP's work done in series (no_sync then one flat all-reduce); a flat 988 MB all-reduce</td><td class="wrap">wall clock, 3 warm-up steps, 5 repeats of 3 steps, the slower rank; spreads 0.2 to 6.0%</td><td class="wrap">batch 16: 2,918 MHz and 397 W alone, 2,932 MHz and 348 W in DDP (medians of NVML's power readings over each run, over a second long); batch 4: 2,970 and 120 W alone, 2,947 and 246 W in DDP</td></tr>
+<tr><td><code>l8_ddp_trace.json</code></td><td class="wrap">One DDP step (batch 16) under the PyTorch profiler: kernel intervals on GPU 0, NCCL kernels, CPU operations</td><td class="wrap">one step after 3 warm-up steps</td><td>&ndash;</td></tr>
+<tr><td><code>l8_overlap_warm.json</code> (the main run)</td><td class="wrap">A 988 MB all-reduce alone, 16 bf16 4,096&sup3; matmuls alone, both at once (each started first), the all-reduce in 38 buckets; 1 s of matmuls before each case</td><td class="wrap">wall clock, 5 repeats; spreads 0.2 to 2.6%</td><td class="wrap">2,917 MHz in every case; windows under a second, so no watts quoted</td></tr>
+<tr><td><code>l8_overlap.json</code></td><td class="wrap">the same without the spin-up (the first run): all-reduce alone 77.3 ms</td><td class="wrap">as above</td><td class="wrap">195 MHz (idle) during the all-reduce alone, about 2,970 in the cases with matmuls</td></tr>
+</table></div>
+<p class="small mute">The course world measured the same two-GPU all-reduce at 13.18 GB/s and 9.4 &micro;s, and a 1 GiB GPU 0 to GPU 1 copy at 25.8 GB/s, earlier on 2026-12-18; this page's warm run gives 13.1 GB/s (13.18 at 256 MiB) and 10.1 &micro;s, its first runs 11.9 to 12.2 GB/s (at 1 GiB) and 9.9 to 10.2 &micro;s, and its copy 24.2 GB/s. The warm run reproduces the world's plateau; neither GPU 0's clock nor the spin-up explains the 9.4 &micro;s floor, nor why the first runs' large sizes ran at about 12 GB/s at working clocks (GPU 1's clock was not logged). Lesson 0 quotes the world's numbers; sums on this page use only this page's runs.</p>
+</section>
+
+<section id="l8-a2">
+<h2>A2 PCIe in detail</h2>
+<p class="small mute ad-ext">Extends section 1: encodings, the newest generations, and what the measured 91% leaves out.</p>
+<p><b>Encodings.</b> Data on the wire is wrapped in an encoding that costs a little: 8b/10b (20% overhead) until PCIe 2.0, 128b/130b (1.5%) from 3.0, and from 6.0 a scheme with four voltage levels per symbol (PAM4) and fixed-size packets (FLITs) with forward error correction, carrying 242 useful bytes in every 256. PCIe 8.0 targets 256 GT/s "by 2028".</p>
+<p><b>What the 91% leaves out.</b> PCIe moves data in packets: each carries a header, framing and a checksum beside its payload, and the link also sends flow-control and acknowledgement packets. How large each packet's payload may be is negotiated per system; this page did not read the bench's setting, so it cannot split the missing 9% between these causes. Both directions measured alike (28.65 and 28.53 GB/s on GPU 0, 28.76 and 28.92 on GPU 1).</p>
+<p><b>Blackwell Ultra</b> moves to PCIe 6.0 (NVIDIA: "PCIe Gen6 256 GB/s", both directions before encoding; 121 each way, <a href="https://developer.nvidia.com/blog/inside-nvidia-blackwell-ultra-the-chip-powering-the-ai-factory-era/" target="_blank" rel="noopener noreferrer">Inside Blackwell Ultra</a>).</p>
+<p><b>PCIe 5.0 as a cap.</b> NVIDIA notes that a Grace CPU's PCIe 5.0 still caps an 800 Gb/s network card (Grace: NVIDIA's Arm server CPU; gigabits: 100 GB/s) at 400 Gb/s when traffic goes through it (<a href="https://developer.nvidia.com/blog/enabling-fast-inference-and-resilient-training-with-nccl-2-27/" target="_blank" rel="noopener noreferrer">NVIDIA's NCCL 2.27 blog</a>, 2025). A 5.0 x16 link carries 63 GB/s, about 500 Gb/s, each way, which explains a cap below 800 but not why exactly 400; this page did not find that.</p>
+<p><b>Datasheet conventions.</b> PCI-SIG's own figures are both directions added and before encoding (64, 128 and 256 GB/s for x16 at 4.0, 5.0 and 6.0: "up to 256.0 GB/s via a x16 configuration" for 6.0, "bidirectional"). NVIDIA's A100 page says "PCIe Gen4 64 GB/s" and its H100 page "PCIe Gen5 128 GB/s", both directions added; AMD's MI300X data sheet the same. One direction after encoding is 31.5, 63.0 and 121 GB/s.</p>
+<p class="small">Sources: PCI-SIG's <a href="https://pcisig.com/faq" target="_blank" rel="noopener noreferrer">FAQ</a>, <a href="https://pcisig.com/pci-express-6.0-specification" target="_blank" rel="noopener noreferrer">6.0</a> and <a href="https://pcisig.com/specifications/pcie-70-specification-version-03-now-available-members" target="_blank" rel="noopener noreferrer">7.0</a> pages (7.0 "officially released to PCI-SIG members ... on June 11, 2025"; 3.0 released November 17, 2010; read through Wayback Machine copies, as pcisig.com refuses automated fetching); years other than 3.0 and 7.0 from <a href="https://en.wikipedia.org/wiki/PCI_Express" target="_blank" rel="noopener noreferrer">Wikipedia</a> (secondary); <a href="https://www.nvidia.com/en-us/data-center/a100/" target="_blank" rel="noopener noreferrer">A100</a> and <a href="https://www.nvidia.com/en-us/data-center/h100/" target="_blank" rel="noopener noreferrer">H100</a> pages.</p>
+</section>
+
+<section id="l8-a3">
+<h2>A3 The alpha-beta model at every size</h2>
+<p class="small mute ad-ext">Extends sections 3 and 5: the measured time at each size against two versions of the model: read off the ends (the lesson's) and fitted by least squares on relative error (every size counts alike).</p>
+<div class="tw"><table class="gen" id="l8-a3-copy"></table></div>
+<div class="tw"><table class="gen" id="l8-a3-coll"></table></div>
+<p class="small mute">The copy model read off the ends: &alpha; 2.25 &micro;s (the median of sizes up to 16 KiB), &beta; 28.65 GB/s (1 GiB); fitted, 1.96 &micro;s and 30.7 GB/s, worst point 35% off. The all-reduce (the warm run) read off the ends: 10.1 &micro;s and 13.1 GB/s; fitted, 10.0 &micro;s and 12.5 GB/s, worst 37% off (at 256 KiB, where NCCL still uses the LL protocol, A4). Both models are worst in the middle, where a real transfer overlaps its start-up with its first bytes (copies) or changes protocol (NCCL).</p>
+</section>
+
+<section id="l8-a4">
+<h2>A4 How NCCL sends on the bench</h2>
+<p class="small mute ad-ext">Extends section 5: the protocols, NCCL's choices, and the copy-engine variant.</p>
+<p><b>What NCCL's log says on the bench.</b> Transport: "via SHM/direct" (shared host memory); "P2P is disabled between connected GPUs 0 and 1"; the path type PHB; 2 collective channels and 0 NVLS channels; a ring for every size. Protocol, per collective (NCCL's log counts all-gather and reduce-scatter by each rank's slice): all-reduce LL up to 256 KiB, Simple from 1 MiB; all-gather and reduce-scatter LL up to 128 KiB, Simple from 512 KiB; broadcast LL up to 64 KiB, Simple from 256 KiB. 1 channel up to 4 KiB, then 2. It never chose LL128, the protocol NCCL uses on NVLink.</p>
+<div class="tw"><table class="gen">
+<tr><th>All-reduce, 2 GPUs</th><th class="n">8 B</th><th class="n">64 KiB</th><th class="n">1 MiB</th><th class="n">Plateau (busbw)</th></tr>
+<tr><td>NCCL's own choice (all four rows: runs without spin-up)</td><td class="n">9.9 &micro;s</td><td class="n">16.9 &micro;s</td><td class="n">105.3 &micro;s</td><td class="n">12.0 GB/s</td></tr>
+<tr><td>LL forced</td><td class="n">10.3</td><td class="n">22.7</td><td class="n">280.5</td><td class="n">4.7</td></tr>
+<tr><td>Simple forced</td><td class="n">18.0</td><td class="n">25.9</td><td class="n">105.9</td><td class="n">11.8</td></tr>
+<tr><td>Copy engines move the data (<code>NCCL_SHM_USE_CUDA_MEMCPY=1</code>)</td><td class="n">9.8</td><td class="n">16.7</td><td class="n">106.3</td><td class="n">10.9</td></tr>
+</table></div>
+<p class="small mute">The 8 B column is the floor (the median of sizes up to 16 KiB). Copy engines brought no gain here: the limit is the host side shared by four copies at once (section 4), not who moves the bytes.</p>
+<p><b>The three protocols, as published.</b> LL sends 4 bytes of data with a 4-byte flag (about 1 &micro;s per hop, 25 to 50% of peak bandwidth); LL128 sends 120 bytes of data with an 8-byte flag (about 2 &micro;s, about 95%); Simple sends large chunks with memory fences (about 6 &micro;s, near peak) (Hu et al., <a href="https://arxiv.org/abs/2507.04786" target="_blank" rel="noopener noreferrer">Demystifying NCCL, Table I</a>). On the bench LL reached 4.7 of the 12.0 GB/s NCCL's own choice reached in the same conditions, about 40%, within that range.</p>
+<p><b>A choice on a bigger system.</b> NVIDIA's tuning post prints NCCL's choice on 4 servers, 32 GPUs: tree with LL up to 96 KiB, tree with LL128 up to 12 MiB, ring with LL128 up to 96 MiB, ring with Simple above (<a href="https://developer.nvidia.com/blog/understanding-nccl-tuning-to-accelerate-gpu-to-gpu-communication/" target="_blank" rel="noopener noreferrer">NVIDIA, Jul 2025</a>). NCCL picks algorithm (ring, tree, NVLS, CollNet, PAT) and protocol from a cost model of the message size and the topology it detects.</p>
+</section>
+
+<section id="l8-a5">
+<h2>A5 Collective algorithms and what they cost</h2>
+<p class="small mute ad-ext">Extends section 5: algorithms beyond the ring, what busbw means for them, and published runs.</p>
+<p>With p GPUs, a buffer of n bytes, every GPU able to send and receive one message per step, s the fixed cost of one step (as in section 5's formula; a whole call's fixed cost, &alpha;, is the steps times s) and &beta; each GPU's rate:</p>
+<div class="tw"><table>
+<tr><th>Algorithm</th><th>Steps (latencies)</th><th>Bytes sent per GPU</th><th>Time, alpha-beta</th><th>Good for</th></tr>
+<tr><td><b>Ring</b>: chunks of n/p passed around a ring, added (p&minus;1 steps), then the sums passed on (p&minus;1 steps)</td><td>2(p&minus;1)</td><td>2(p&minus;1)/p &middot; n</td><td>2(p&minus;1)s + 2(p&minus;1)/p &middot; n/&beta;</td><td>large buffers; the fewest bytes of any point-to-point scheme</td></tr>
+<tr><td><b>Recursive doubling</b>: swap the whole buffer with the partner at distance 1, 2, 4, ...</td><td>log&#8322; p</td><td>log&#8322; p &middot; n</td><td>log&#8322;p (s + n/&beta;)</td><td>tiny buffers</td></tr>
+<tr><td><b>Halving-doubling</b> (Rabenseifner): swap halves of a shrinking range, then grow it back</td><td>2 log&#8322; p</td><td>2(p&minus;1)/p &middot; n</td><td>2 log&#8322;p s + 2(p&minus;1)/p &middot; n/&beta;</td><td>both, when p is a power of 2</td></tr>
+<tr><td><b>Double binary tree</b> (NCCL across servers): two pipelined trees, each carrying half</td><td>about 2 log&#8322; p</td><td>about 2n</td><td>about 2 log&#8322;p s + 2n/&beta;</td><td>many servers, small and medium buffers</td></tr>
+<tr><td><b>In-switch</b> (NVLink SHARP, InfiniBand SHARP): everyone sends to the switch, which adds and sends back</td><td>2</td><td>n</td><td>2s + n/&beta; (up and down overlap)</td><td>everything, if the switch adds at line rate</td></tr>
+</table></div>
+<p class="small">Formulas: <a href="https://journals.sagepub.com/doi/10.1177/1094342005051521" target="_blank" rel="noopener noreferrer">Thakur, Rabenseifner and Gropp (2005)</a> for recursive doubling and halving-doubling; the ring line is their ring reduce-scatter plus ring all-gather (composed here); their &gamma; term for the additions is dropped, since on GPUs the adds cost far less than the transfers. The tree row is the usual alpha-beta estimate; NVIDIA: rings' "latency scales linearly with the number of GPUs", trees give "full bandwidth and a logarithmic latency", "up to 180x improvement at 24k GPUs" in latency (<a href="https://developer.nvidia.com/blog/massively-scale-deep-learning-training-nccl-2-4/" target="_blank" rel="noopener noreferrer">NCCL 2.4 blog, 2019</a>). The in-switch row is idealised. Torus algorithms (TPU pods) and all-to-all stay with <a href="https://app.notion.com/p/3c65c17b0d0d81808563fd41fb163af0" target="_blank" rel="noopener noreferrer">Interconnects and scaling</a>, whose Collective simulator tab runs every schedule above step by step.</p>
+<p><b>busbw, precisely.</b> nccl-tests prints algbw = n &divide; t and busbw = algbw &times; 2(p&minus;1)/p for all-reduce, &times; (p&minus;1)/p for all-gather, reduce-scatter and all-to-all, and &times; 1 for broadcast and reduce, so that it can be compared "with the hardware peak bandwidth, independently of the number of ranks used" (<a href="https://github.com/NVIDIA/nccl-tests/blob/master/doc/PERFORMANCE.md" target="_blank" rel="noopener noreferrer">nccl-tests PERFORMANCE.md</a>). For a ring, busbw is each wire's rate. In-switch and hierarchical algorithms break that meaning; NCCL's author: "with SHARP enabled ... BusBW may not represent any 'Bus' bandwidth" (<a href="https://github.com/NVIDIA/nccl-tests/issues/153" target="_blank" rel="noopener noreferrer">nccl-tests issue 153</a>): a busbw above the link's rate is NVLS or a hierarchy at work, not an error. This page measured with its own script, not nccl-tests, and applies the same formulas; for p = 2 all-reduce busbw equals algbw.</p>
+<div class="tw"><table class="gen">
+<tr><th>Published nccl-tests, one 8-GPU server, all-reduce</th><th class="n">busbw</th><th class="n">NVLink each way</th><th class="n">Share</th></tr>
+<tr><td>8 &times; H200, ring (NVLS off), 8 GiB</td><td class="n">365.6 GB/s</td><td class="n">450</td><td class="n">81%</td></tr>
+<tr><td>8 &times; H200, NVLS</td><td class="n">473.1</td><td class="n">450</td><td class="n">1.29 &times; the ring</td></tr>
+<tr><td>8 &times; B200 (AWS p6-b200), ring</td><td class="n">682.2</td><td class="n">900</td><td class="n">76%</td></tr>
+<tr><td>8 &times; B200, NVLS</td><td class="n">838.0</td><td class="n">900</td><td class="n">1.23 &times; the ring</td></tr>
+</table></div>
+<p class="small">From <a href="https://github.com/stas00/ml-engineering/blob/master/network/benchmarks/README.md" target="_blank" rel="noopener noreferrer">Bekman, ML Engineering, network benchmarks</a> (independent; B200 rows dated 2026-08-09). In-switch reduction is real but well short of the 1.75 times that cutting each GPU's bytes from 1.75 n to n would give on 8 GPUs, because the switch's adders and protocol overheads, not the wires, become the limit. Runs across servers, and Together AI's acceptance target of "around 92% of the theoretical maximum of the fabric" for InfiniBand clusters, are lesson 9's (coming).</p>
+</section>
+
+<section id="l8-a6">
+<h2>A6 NVLink generations, NVL72 and other scale-up links</h2>
+<p class="small mute ad-ext">Extends section 6.</p>
+<div class="tw"><table class="gen">
+<tr><th>Generation</th><th>GPU</th><th class="n">Links</th><th class="n">Per GPU, both ways</th><th class="n">Each way</th><th class="wrap">Domain</th></tr>
+<tr><td>NVLink 2</td><td>V100</td><td class="n">6</td><td class="n">300 GB/s</td><td class="n">150</td><td class="wrap">not covered here</td></tr>
+<tr><td>NVLink 3</td><td>A100</td><td class="n">12</td><td class="n">600 GB/s</td><td class="n">300</td><td class="wrap">8 per HGX board</td></tr>
+<tr><td>NVLink 4</td><td>H100, H200</td><td class="n">18</td><td class="n">900 GB/s</td><td class="n">450</td><td class="wrap">8 per HGX board (4 NVSwitch chips); up to 256 with the NVLink Switch System</td></tr>
+<tr><td>NVLink 5</td><td>B200, B300, GB200</td><td class="n">18</td><td class="n">1,800 GB/s</td><td class="n">900</td><td class="wrap">8 (HGX) or 72 (NVL72 rack)</td></tr>
+<tr><td>NVLink 6</td><td>Rubin</td><td class="n">36 (as first announced)</td><td class="n">3,000 GB/s (3,600 first announced)</td><td class="n">1,500</td><td class="wrap">72 (Vera Rubin NVL72)</td></tr>
+</table></div>
+<p class="small">Sources: <a href="https://developer.nvidia.com/blog/nvidia-ampere-architecture-in-depth/" target="_blank" rel="noopener noreferrer">Ampere in depth</a> (12 links, 600 GB/s; V100 6 links, 300 GB/s); <a href="https://developer.nvidia.com/blog/nvidia-hopper-architecture-in-depth/" target="_blank" rel="noopener noreferrer">Hopper in depth</a> (18 links, "25 GB/sec effective bandwidth in each direction" per link, NVLink Switch System "up to 256 GPUs"); <a href="https://developer.nvidia.com/blog/nvidia-nvlink-and-nvidia-nvswitch-supercharge-large-language-model-inference/" target="_blank" rel="noopener noreferrer">NVLink and NVSwitch for inference, Aug 2024</a> ("four third-generation NVSwitch chips" per HGX H100 or H200); <a href="https://www.nvidia.com/en-us/data-center/nvlink/" target="_blank" rel="noopener noreferrer">NVLink page</a>. NVLink 6: the <a href="https://www.nvidia.com/en-us/data-center/vera-rubin-nvl72/" target="_blank" rel="noopener noreferrer">Vera Rubin NVL72</a> page read 2026-12-18 says 3 TB/s per GPU and 216 TB/s per rack; the <a href="https://developer.nvidia.com/blog/inside-the-nvidia-rubin-platform-six-new-chips-one-ai-supercomputer/" target="_blank" rel="noopener noreferrer">Rubin platform blog (Jan 2026)</a> said 3.6 TB/s and 260 TB/s; NVIDIA revised the product page around November 2026 (reported by Wccftech and TweakTown). The course world uses 3.0. The 36 links fit the first figure (36 &times; 100 GB/s = 3.6 TB/s), not the revised 3.0; this page did not find whether the link count or the rate per link changed.</p>
+<p><b>Switch against mesh, in NVIDIA's words.</b> Without NVSwitch each of 8 GPUs "must split the same 900 GB/s connectivity into seven dedicated 128 GB/s point-to-point connections", while through NVSwitch any pair gets the full 900 (both figures two-direction totals; <a href="https://developer.nvidia.com/blog/nvidia-nvlink-and-nvidia-nvswitch-supercharge-large-language-model-inference/" target="_blank" rel="noopener noreferrer">NVIDIA, Aug 2024</a>). AMD's MI300X is that mesh: 7 Infinity Fabric links of 128 GB/s (both directions), 896 GB/s in total, 64 each way to any one GPU (AMD's platform data sheet; AMD's product page counts 8 links including the host). SemiAnalysis attributes NVIDIA's lead in their single-server collective tests to the "450GByte/s NVLink switched topology with in-network reduction (NVLS), compared to MI300X's 7x64GByte/s xGMI point-to-point topology" (<a href="https://semianalysis.com/2024/12/22/mi300x-vs-h100-vs-h200-benchmark-part-1-training/" target="_blank" rel="noopener noreferrer">SemiAnalysis, Dec 2024</a>).</p>
+<p><b>In-switch reduction.</b> NVSwitch from Hopper on can add inside the switch: "In-fabric multicast and reductions provide up to 2x throughput gain while significantly reducing latency for small block size collectives" (<a href="https://developer.nvidia.com/blog/nvidia-hopper-architecture-in-depth/" target="_blank" rel="noopener noreferrer">Hopper in depth</a>); NCCL calls it NVLS from version 2.17 (<a href="https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/env.html" target="_blank" rel="noopener noreferrer">NCCL environment variables</a>). A5 has what it measures.</p>
+<div class="s3sp"><div class="s3L">
+<p><b>The NVL72 rack.</b> GB200 NVL72 puts 72 Blackwell GPUs and 36 Grace CPUs in one NVLink domain. Nine switch trays, each with two NVLink switch chips, join all 18 links of every GPU: "Each NVLink switch tray delivers 144 NVLink ports at 100 GB so the nine switches fully connect each of the 18 NVLink ports on every one of the 72 Blackwell GPUs", through "a copper cable cartridge" rather than optics; 72 &times; 1.8 TB/s gives the 130 TB/s headline (<a href="https://developer.nvidia.com/blog/nvidia-gb200-nvl72-delivers-trillion-parameter-llm-training-and-real-time-inference/" target="_blank" rel="noopener noreferrer">GB200 NVL72 blog</a>, <a href="https://docs.nvidia.com/dgx/dgxgb200-user-guide/hardware.html" target="_blank" rel="noopener noreferrer">DGX GB200 user guide</a>). Tensor or expert parallelism of up to 72 instead of 8 runs at NVLink speed.</p>
+<p><b>Other scale-up links.</b> NVLink-C2C joins a Grace CPU to its GPUs at 900 GB/s (both directions; same blog). UALink is an open scale-up standard: its 1.0 specification defines 200 Gb/s lanes, 800 Gb/s per four-lane station and "up to 1024 endpoints" with load and store between accelerators (released 8 April 2025: <a href="https://www.theregister.com/2025/04/08/ualink_200g_version_1/" target="_blank" rel="noopener noreferrer">The Register, 8 April 2025</a>; <a href="https://ualinkconsortium.org/blog/ualink-200g-1-0-specification-overview-802/" target="_blank" rel="noopener noreferrer">its overview of the specification</a>). Google's TPUs join chips directly in a torus over ICI, without switches: lesson 10 (coming).</p>
+<p><b>Copper or optics for scale-up: a bet, as of 16 November 2026.</b> On 2 November 2026 Marvell agreed to buy Lumentum (lasers, optical transceivers, optical circuit switches) for $115B in stock, on the companies' stated rationale that AI racks are outgrowing copper and scale-up links will move to integrated optics; the deal had not closed by that date (<a href="https://lightreading.com/ai-machine-learning/marvell-strikes-115b-deal-for-lumentum" target="_blank" rel="noopener noreferrer">Light Reading</a>).</p>
+<p><b>Latency on NVLink.</b> DeepSeek measured a 64-byte message across NVLink inside an H800 server at 3.33 &micro;s end to end (Zhao et al., <a href="https://arxiv.org/abs/2505.09343" target="_blank" rel="noopener noreferrer">Insights into DeepSeek-V3, Table 5</a>), the &alpha; used in section 3's At scale box. With 450 GB/s each way that puts n<sub>&frac12;</sub> at 1.5 MB, and with NVLink 5's 900 at 3.0 MB if &alpha; stays the same (no published figure for NVLink 5 was found).</p>
+</div><div class="s3R"><div class="s3side"><figure class="ph"><img src="img/gb200_nvl72_rack.webp" alt="Front of an NVIDIA GB200 NVL72 rack: ten compute trays at the top, nine plainer NVLink switch trays in the middle, eight compute trays at the bottom" loading="lazy" width="520" height="1214" style="max-width:220px">
+<figcaption><b>Count the trays: 10 compute, 9 NVLink switch, 8 compute.</b> The switch trays sit in the middle of the rack, so the copper cable cartridge behind the trays, which joins every GPU to every switch, stays short: 72 GPUs share one NVLink domain without optics. Each compute tray carries 4 GPUs and 2 Grace CPUs.<span class="cr">Photo: Pokiiri, <a href="https://commons.wikimedia.org/wiki/File:Nvidia_DGX_GB200.jpg" target="_blank" rel="noopener noreferrer">Nvidia DGX GB200</a>, CC BY-SA 4.0, cropped.</span></figcaption></figure></div></div></div>
+</section>
+
+<section id="l8-a7">
+<h2>A7 Why did DDP not overlap on the bench?</h2>
+<p class="small mute ad-ext">Extends section 7: every run, and what was tried. The cause is not known.</p>
+<div class="tw"><table class="gen">
+<tr><th>0.5B guest, forward and backward, ms per step</th><th class="n">1,024 tokens per GPU</th><th class="n">4,096 tokens per GPU</th></tr>
+<tr><td>One GPU alone (DDP's <code>no_sync</code>)</td><td class="n">30.0</td><td class="n">95.9</td></tr>
+<tr><td>DDP, defaults (25 MiB buckets, gradient views on)</td><td class="n">114.3</td><td class="n">180.4</td></tr>
+<tr><td>In series: <code>no_sync</code>, then one flat all-reduce of 988 MB</td><td class="n">112.2</td><td class="n">175.5</td></tr>
+<tr><td>DDP with <code>CUDA_DEVICE_MAX_CONNECTIONS=32</code></td><td class="n">111.1</td><td class="n">176.6</td></tr>
+<tr><td>DDP with <code>gradient_as_bucket_view=False</code></td><td class="n">115.4</td><td class="n">179.0</td></tr>
+<tr><td>The flat all-reduce alone (this run, no spin-up)</td><td class="n" colspan="2">81.4 (12.1 GB/s)</td></tr>
+</table></div>
+<p>DDP was no faster than doing the work in series, at either batch. The trace (batch 16) shows 26 NCCL kernels: DDP's broadcast of its buffers from GPU 0 at the start (0.09 ms), then the gradient sum, 25 all-reduce kernels from 54.7 ms to the end, and 0.0 ms in which compute and NCCL kernels ran together; the last NCCL kernel, the bucket holding the embedding table (the 0.5B guest's largest tensor, larger than a bucket on its own), took 23.3 ms. During the first bucket's sum the CPU waited 3.4 ms in <code>cudaLaunchKernel</code> under a profiler range named "Command Buffer Full".</p>
+<div class="tw"><table class="gen">
+<tr><th>The overlap test, outside DDP</th><th class="n">ms</th></tr>
+<tr><td>All-reduce of 988 MB alone</td><td class="n">74.0</td></tr>
+<tr><td>16 bf16 matmuls of 4,096 &times; 4,096 alone</td><td class="n">10.4</td></tr>
+<tr><td>Both, the all-reduce started first, matmuls on another stream</td><td class="n">73.9</td></tr>
+<tr><td>Both, the matmuls started first</td><td class="n">74.7</td></tr>
+<tr><td>The all-reduce in 38 buckets of 25 MiB</td><td class="n">74.7</td></tr>
+</table></div>
+<p>So the GPU can run NCCL's kernels and matmuls at once, and 38 buckets cost no more than one call. What differs inside DDP was not isolated: candidates include how DDP's backward hooks order their work on the streams, and the CPU being blocked while the launch queue is full. Testing them needs runs this page did not do (for example a newer or older PyTorch, NCCL's launch settings, or a smaller model whose backward pass launches fewer kernels). The 138.2 ms bound in section 7 assumes the same 83.5 ms of NCCL kernels as in the traced step; with the 74.0 ms of the warm flat all-reduce it would be 128.7 ms.</p>
+<p><b>One quantity, four figures.</b> The 988 MB sum: 74.0 ms alone after a spin-up (the main line), 77.3 ms alone without one (<code>l8_overlap.json</code>, GPU 0 at 195 MHz), 81.4 ms alone in the DDP run (above, GPU 0 at 2,970 MHz), 83.5 ms of NCCL kernels inside the traced DDP step (25 calls, the embedding's bucket alone 23.3). Calls of the same bytes in different runs differ by up to 10%, more than the 2.3 to 6.0% spread within a run; this page did not find why. Compute: 95.9 ms is one GPU's median step by wall clock; 91.4 ms is the time GPU 0 had compute kernels running in the traced step.</p>
+</section>
+
+<section id="l8-a8">
+<h2>A8 Corrections to older numbers</h2>
+<p class="small mute ad-ext">Numbers elsewhere in the knowledge base that this lesson's measurements correct or qualify.</p>
+<ul>
+<li><b>"The 8B's gradient all-reduce between two RTX 5090s takes about 255 ms"</b> (Interconnects and scaling, before this lesson): that assumed PCIe 5.0 x16 at 63 GB/s each way between the cards. On the bench each card has 8 lanes and no peer-to-peer, and the all-reduce runs at 13.1 GB/s: 16.06 GB &divide; 13.1 GB/s = about 1.23 s (calculated; a two-GPU ring all-reduce sends n each way per GPU).</li>
+<li><b>"NVLink is 7 times PCIe"</b>: true for an H100's NVLink against PCIe 5.0 x16, both directions added: NVIDIA's "7x PCIe Gen5" compares 900 against 128. The bench is on half a PCIe 5.0 link and exchanges through host memory. Against the bench's exchange, 450 GB/s each way against 13.1, it is 34 times (section 6).</li>
+<li><b>Lesson 0's 13.2 GB/s and 9.4 &micro;s</b> for the two-GPU all-reduce are the course world's run: this page's warm run confirms the 13.2 GB/s (13.0 to 13.2 from 16 MiB to 1 GiB) but not the floor (10.1 &micro;s; A1).</li>
+</ul>
+</section>
+
+<section id="l8-a9">
+<h2>A9 How to check your own node</h2>
+<p class="small mute ad-ext">Extends sections 1, 4 and 5: the commands this page used.</p>
+<pre class="code">nvidia-smi topo -m          # the path between every pair of GPUs: NV# (NVLink), PIX, PXB, PHB, SYS
+nvidia-smi -q | grep -A3 "Link Width"   # PCIe width now and max (also "PCIe Generation")
+python -c "import torch; print(torch.cuda.can_device_access_peer(0, 1))"   # peer-to-peer
+NCCL_DEBUG=INFO NCCL_DEBUG_SUBSYS=INIT,GRAPH,TUNING torchrun --nproc_per_node=2 your_script.py
+                            # transport (P2P, SHM, NVLS), channels, algorithm and protocol per size
+./build/all_reduce_perf -b 8 -e 1G -f 4 -g 2   # nccl-tests: time, algbw and busbw per size</pre>
+<p>Read the topology first: on PHB or SYS the GPUs may exchange through host memory (NCCL's log says which: "P2P is disabled between connected GPUs" and "via SHM" on the bench), and an all-reduce will then run near the bench's 13 GB/s per GPU or less; on NV# they share NVLink. Then compare nccl-tests' busbw at large sizes against the link's rate each way: a ring should reach about three quarters of it or more (A5). A PCIe width below what the card supports (x8 on an x16 card, as on the bench) halves its link.</p>
+<p><b>Peer-to-peer in a datacenter node.</b> In an HGX H100 server (eight H100s on NVIDIA's standard board) the GPUs, their network cards and their drives hang off PCIe switches (chips that join several PCIe links without going through the CPU), and peer-to-peer is on, so a network card can read a GPU's memory directly (GPUDirect RDMA). Between the GPUs themselves the path is NVLink through NVSwitch chips (switches that join the GPUs' NVLinks, section 6), where peer-to-peer is the normal way to move data. (<a href="https://developer.nvidia.com/gpudirect" target="_blank" rel="noopener noreferrer">NVIDIA GPUDirect</a>)</p>
+</section>
+</div>
+<div class="tab" id="t-more" role="tabpanel" hidden>
+<section id="s-more">
+<h2 style="margin-top:14px">Further reading</h2>
+<h3>Best resources</h3>
+<div class="grid">
+<div class="sp"><div class="n"><a href="https://github.com/NVIDIA/nccl-tests/blob/master/doc/PERFORMANCE.md" target="_blank" rel="noopener noreferrer">nccl-tests, PERFORMANCE.md</a></div><p>NVIDIA's own definition of algbw and busbw, with the factor for each collective: the page to read before quoting any collective benchmark. <span class="rt">10 min</span></p></div>
+<div class="sp"><div class="n">Hu et al., <a href="https://arxiv.org/abs/2507.04786" target="_blank" rel="noopener noreferrer">Demystifying NCCL</a> (2025)</div><p>How NCCL builds rings and trees, its channels, and the LL, LL128 and Simple protocols, from the source code. <span class="rt">60 min</span></p></div>
+<div class="sp"><div class="n"><a href="https://developer.nvidia.com/blog/understanding-nccl-tuning-to-accelerate-gpu-to-gpu-communication/" target="_blank" rel="noopener noreferrer">NVIDIA, Understanding NCCL tuning (Jul 2025)</a></div><p>How NCCL chooses algorithm and protocol by size, with a real choice table on 32 GPUs, and when to override it. <span class="rt">20 min</span></p></div>
+<div class="sp"><div class="n">Thakur, Rabenseifner and Gropp, <a href="https://journals.sagepub.com/doi/10.1177/1094342005051521" target="_blank" rel="noopener noreferrer">Optimization of collective communication operations in MPICH</a> (2005)</div><p>The alpha-beta costs of ring, recursive doubling and halving-doubling, where A5's table comes from. <span class="rt">45 min</span></p></div>
+<div class="sp"><div class="n"><a href="https://developer.nvidia.com/blog/nvidia-hopper-architecture-in-depth/" target="_blank" rel="noopener noreferrer">NVIDIA Hopper architecture in depth</a> &middot; <a href="https://developer.nvidia.com/blog/nvidia-gb200-nvl72-delivers-trillion-parameter-llm-training-and-real-time-inference/" target="_blank" rel="noopener noreferrer">GB200 NVL72</a></div><p>NVLink 4, NVSwitch and NVLink SHARP; the 72-GPU rack, its switch trays and its copper spine. <span class="rt">25 min</span></p></div>
+<div class="sp"><div class="n">S. Bekman, <a href="https://github.com/stas00/ml-engineering/blob/master/network/benchmarks/README.md" target="_blank" rel="noopener noreferrer">ML Engineering: network benchmarks</a></div><p>Published nccl-tests output on H100, H200 and B200 servers, and how to run and read them yourself. <span class="rt">20 min</span></p></div>
+<div class="sp"><div class="n">M. Harris, <a href="https://developer.nvidia.com/blog/how-optimize-data-transfers-cuda-cc/" target="_blank" rel="noopener noreferrer">How to optimize data transfers in CUDA C/C++</a> &middot; <a href="https://pytorch.org/tutorials/intermediate/pinmem_nonblock.html" target="_blank" rel="noopener noreferrer">PyTorch: pin_memory and non_blocking</a></div><p>Pinned memory and asynchronous copies, from CUDA and from PyTorch. <span class="rt">15 min each</span></p></div>
+</div>
+<h3>The course and neighbouring pages</h3>
+<div class="grid">
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d8118beeefaed56da6f8e" target="_blank" rel="noopener noreferrer">Topic: hardware</a></div><p>Lesson 0: the bench, the token and the course map; its section 8 first measured the all-reduce this lesson explains.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3f05c17b0d0d818ab063e327e3d7009f" target="_blank" rel="noopener noreferrer">Memory: the hierarchy from registers to DRAM</a></div><p>Lesson 3: DRAM and its bandwidth, the 1,684 GB/s this lesson's links are compared with.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d81808563fd41fb163af0" target="_blank" rel="noopener noreferrer">Interconnects and scaling</a></div><p>InfiniBand, RoCE, rails and fat trees, torus collectives and the Collective simulator; becoming lesson 9, Networks for clusters.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d8103a916c4824abbd82e" target="_blank" rel="noopener noreferrer">Data parallelism and sharding: DDP, ZeRO and FSDP</a> &middot; <a href="https://app.notion.com/p/4385c17b0d0d81dfbea8f0adfb65d515" target="_blank" rel="noopener noreferrer">Model parallelism</a></div><p>LLM training lessons 5 and 6: which parallelism calls which collective, and how much it sends.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3f05c17b0d0d81b19a6acab65c370b75" target="_blank" rel="noopener noreferrer">Streams, CUDA graphs and multi-GPU programming</a></div><p>The programmer's side: streams, events, overlap and calling NCCL from your own code.</p></div>
+</div>
+</section>
+</div>
+<div id="jsErr" hidden style="margin:12px 0;padding:10px 12px;border:1px solid #c2703a;border-radius:8px;font:13px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap"></div>
+<script>window.__jsErr=function(m){try{var d=document.getElementById("jsErr");d.hidden=false;d.textContent+=(d.textContent?"\n":"Something on this page failed to load. Please send this message:\n")+m}catch(e){}};window.addEventListener("error",function(e){window.__jsErr((e.message||"error")+" (line "+e.lineno+")")});window.addEventListener("unhandledrejection",function(e){window.__jsErr("promise: "+(e.reason&&e.reason.message||e.reason))});</script>
+<script>/* world: figdata.js */
+window.HWW_FIG={"sweep":[[1,4928],[2,6427],[4,6715],[8,7046],[12,6974],[16,7045],[24,7128],[32,7207],[40,7108],[48,7101],[56,7160],[64,7204],[72,7212],[80,7241],[88,7116],[96,7187],[104,6104],[112,4384],[120,3288],[128,2450],[160,1771],[192,1736],[256,1712],[512,1702],[1024,1701],[2048,1701]],"chase":[[8,16.8],[16,16.9],[32,17.2],[64,17.8],[96,65.1],[128,126.1],[256,127.7],[1024,127.8],[8192,127.9],[32768,127.9],[49152,127.9],[65536,133.5],[81920,162.2],[98304,227.0],[114688,306.7],[131072,321.7],[196608,323.1],[262144,323.3],[1048576,325.8]],"roof_tensor":[[1.0,1.6,1],[2.0,2.75,2],[4.0,5.49,4],[7.98,10.95,8],[15.94,11.61,16],[31.75,46.69,32],[47.44,74.55,48],[63.02,93.19,64],[93.8,128.46,96],[124.12,169.26,128],[183.4,179.41,192],[240.94,176.49,256],[351.09,201.73,384],[455.11,207.12,512],[819.2,203.21,1024],[1365.33,215.22,2048],[2048.0,217.42,4096],[2730.67,219.09,8192]],"roof_cuda":[[0.25,0.38,1],[0.5,0.76,2],[1.0,1.52,4],[2.0,3.05,8],[4.0,6.1,16],[8.0,12.19,32],[16.0,24.38,64],[32.0,48.75,128],[64.0,96.82,256],[128.0,109.27,512],[256.0,91.81,1024]],"roofs":{"tensor":[220.7,1684],"cuda":[109.3,1524]},"matmul":{"fp32":[[256,4.1],[512,21.8],[1024,45.4],[2048,62.5],[4096,64.0],[8192,66.5]],"tf32":[[256,5.5],[512,32.8],[1024,80.6],[2048,92.1],[4096,105.3],[8192,114.5]],"bf16":[[256,7.6],[512,43.7],[1024,149.7],[2048,178.4],[4096,215.1],[8192,220.7]],"fp16":[[256,7.6],[512,43.7],[1024,149.7],[2048,178.4],[4096,210.7],[8192,216.2]],"fp16acc16":[[256,7.5],[512,58.8],[1024,209.6],[2048,280.3],[4096,271.8],[8192,318.1]],"fp8":[[256,4.3],[512,45.6],[1024,335.3],[2048,559.2],[4096,517.3],[8192,586.5]],"int8":[[256,8.2],[512,65.5],[1024,329.0],[2048,577.6],[4096,532.0],[8192,628.5]]},"ladder05":{"floor":0.5879,"kernels":2.47,"graph_kernels":2.391,"graph":2.404,"eager":5.766,"eager_default_cache":4.797},"cats05":{"elementwise and norms":0.7831,"copy":0.2717,"matmul":1.105,"attention":0.3105},"ladder7b":{"floor":8.403,"kernels":10.84,"graph_kernels":10.76,"graph":10.78,"eager":12.32,"eager_default_cache":11.69},"card":{"gpu":"RTX 5090","sms":170,"lanes":21760,"tensor_cores":680,"l2_mib":96,"dram":"32 GiB GDDR7","dram_gbps":1792,"bf16_dense":209.5,"boost_mhz":2407,"power_w":600,"dram_read_meas":1684,"bf16_meas":221,"bf16_meas_mhz":2647.0}};
+</script>
+<script>/* world: world_draw.js */
+// ---- HWWD: SVG and HTML drawings of the hardware course's running world, the bench (src/world/README.md). ----
+// Five figures every lesson reuses: zoomLadder, timeline, roofline, sizePlot (bandwidth or latency against size), benchCard.
+// No network, no libraries. Colours come from the page theme's CSS variables (--ink, --mute, --line, --card, --soft, --acc,
+// --acc2, --good, --bad, --c1..--c6), so light and dark both work. Every function takes o.width (px) and fits it: at 390 px
+// nothing scrolls sideways. HWWD.draw(el, kind, o) draws at the element's measured width; redraw on resize.
+// Data: figdata.js (window.HWW_FIG, written by build_numbers.py from the run files) for the bench's measured numbers.
+(function(root){
+'use strict';
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const r1=x=>Math.round(x*10)/10;
+const PAL=['var(--c1)','var(--c2)','var(--c3)','var(--c4)','var(--c5)','var(--c6)'];
+function style(){if(typeof document==='undefined'||document.getElementById('hwwd-style'))return;const st=document.createElement('style');st.id='hwwd-style';
+  st.textContent='.hwwd text{font-family:inherit}.hwwd .halo{paint-order:stroke;stroke:var(--card);stroke-width:3px;stroke-linejoin:round}'+
+  '.hwwd-card{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:10px 12px;font-size:13.5px;line-height:1.45;max-width:100%;box-sizing:border-box}'+
+  '.hwwd-card .hd{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;margin-bottom:6px}'+
+  '.hwwd-card .hd b{font-size:15px}.hwwd-card .hd span{font-size:12px;color:var(--mute)}'+
+  '.hwwd-card .gr{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px 14px}'+
+  '.hwwd-card .it{display:flex;flex-direction:column;min-width:0}.hwwd-card .it i{font-style:normal;font-size:11.5px;color:var(--mute)}'+
+  '.hwwd-card .it em{font-style:normal;font-variant-numeric:tabular-nums;font-weight:600;color:var(--ink);overflow-wrap:anywhere}'+
+  '.hwwd-card .it small{font-size:11.5px;color:var(--mute)}.hwwd-card .ft{margin-top:6px;font-size:11.5px;color:var(--mute)}';
+  (document.head||document.documentElement).appendChild(st)}
+const T=(x,y,s,o)=>{o=o||{};return '<text x="'+r1(x)+'" y="'+r1(y)+'" font-size="'+(o.fs||12)+'" fill="'+(o.fill||'var(--ink)')+'"'+(o.a?' text-anchor="'+o.a+'"':'')+(o.w?' font-weight="'+o.w+'"':'')+(o.cls?' class="'+o.cls+'"':'')+(o.rot?' transform="rotate('+o.rot+' '+r1(x)+' '+r1(y)+')"':'')+'>'+esc(s)+'</text>'};
+const svg=(w,h,body,label)=>'<svg class="hwwd" viewBox="0 0 '+r1(w)+' '+r1(h)+'" width="'+r1(w)+'" height="'+r1(h)+'" role="img" aria-label="'+esc(label||'')+'" style="display:block;max-width:100%;margin:0 auto">'+body+'</svg>';
+// rough text width (px) for layout decisions
+const tw=(s,fs)=>String(s).length*(fs||12)*0.56;
+
+// numbers as a reader wants them: a true minus sign, thin units
+function fmt(v,d){if(v==null||!isFinite(v))return String(v);if(d===undefined&&Math.abs(v-Math.round(v))<1e-9&&Math.abs(v)<1e4)return String(Math.round(v)).replace(/^-/,'−');d=d===undefined?(Math.abs(v)>=100?0:Math.abs(v)>=10?1:2):d;let s=v.toFixed(d);if(Math.abs(v)>=1e4)s=Math.round(v).toLocaleString('en-US');return s.replace(/^-/,'−')}
+function sizeLabel(mib){if(mib>=1024)return fmt(mib/1024,mib%1024?1:0)+' GiB';if(mib>=1)return fmt(mib,mib%1?1:0)+' MiB';return fmt(mib*1024,0)+' KiB'}
+function logTicks(lo,hi){const dec=Math.log10(hi/lo),mult=dec<2.5?[1,2,5]:[1],out=[];for(let e=Math.floor(Math.log10(lo));e<=Math.ceil(Math.log10(hi));e++)for(const k of mult){const v=k*Math.pow(10,e);if(v>=lo*0.999&&v<=hi*1.001)out.push(v)}return out}
+function log2Ticks(lo,hi,maxN){let out=[];for(let e=Math.ceil(Math.log2(lo));e<=Math.floor(Math.log2(hi));e++)out.push(Math.pow(2,e));let st=1;while(out.length/st>maxN)st++;return out.filter((v,i)=>i%st===0)}
+function linTicks(lo,hi,n){const span=hi-lo,raw=span/Math.max(1,n),p=Math.pow(10,Math.floor(Math.log10(raw))),m=raw/p,step=(m<1.5?1:m<3?2:m<7?5:10)*p,out=[];for(let v=Math.ceil(lo/step)*step;v<=hi+1e-9;v+=step)out.push(+v.toPrecision(10));return out}
+
+// ------------------------------------------------------------------ 1. the zoom ladder
+// One token's trip, from a multiply-add to a data centre. Each rung: a name, what one unit holds, how many of the rung below.
+const RUNGS=[
+  {key:'fma',name:'Multiply-add',sub:'a × b + c: 2 FLOPs per clock per lane'},
+  {key:'sm',name:'Streaming multiprocessor',sub:'128 lanes + 4 tensor cores, 128 KiB L1'},
+  {key:'memory',name:'GPU memory',sub:'96 MiB L2 on chip, 32 GiB GDDR7 beside it'},
+  {key:'gpu',name:'The whole GPU',sub:'170 SMs: one RTX 5090'},
+  {key:'node',name:'The node',sub:'2 GPUs over PCIe here; 8 over NVLink in an H100 server'},
+  {key:'cluster',name:'The cluster',sub:'16,384 H100s trained Llama 3 405B'},
+  {key:'building',name:'The data centre',sub:'power, cooling and failures at scale'}];
+function zoomLadder(o){o=o||{};const W=o.width||640,rungs=o.rungs||RUNGS,hl=[].concat(o.hl==null?[]:o.hl);
+  const narrow=W<520,rowH=narrow?46:40,pad=8,H=rungs.length*rowH+pad*2;let b='';
+  const minBar=narrow?W*0.42:W*0.34,maxBar=W-2*pad;
+  rungs.forEach((r,i)=>{const on=hl.includes(r.key)||hl.includes(i);const y=pad+i*rowH;
+    const need=Math.max(tw((i+1)+'. '+r.name,13),tw(r.sub,11))+24;const bw=Math.min(maxBar,Math.max(need,minBar+(maxBar-minBar)*i/Math.max(1,rungs.length-1)));const x=(W-bw)/2;
+    b+='<rect x="'+r1(x)+'" y="'+r1(y+2)+'" width="'+r1(bw)+'" height="'+(rowH-6)+'" rx="7" fill="'+(on?'var(--acc2)':'var(--soft)')+'" stroke="'+(on?'var(--acc)':'var(--line)')+'" stroke-width="'+(on?2:1)+'"/>';
+    b+=T(x+10,y+(narrow?19:17),(i+1)+'. '+r.name,{fs:narrow?12.5:13,w:600,fill:on?'var(--acc)':'var(--ink)'});
+    let sub=r.sub;const room=bw-20;while(tw(sub,11)>room&&sub.length>8)sub=sub.slice(0,-2);if(sub!==r.sub)sub=sub.replace(/\s+\S*$/,'')+'…';
+    b+=T(x+10,y+(narrow?35:32),sub,{fs:11,fill:'var(--mute)'});
+  });
+  return svg(W,H,b,'The zoom ladder: '+rungs.map(r=>r.name).join(', '))}
+
+// ------------------------------------------------------------------ 2. timeline bar
+// o.rows: [{label, segs:[{ms, label, c?(colour index or css), hatch?}]}], all rows on one shared scale (o.max or the longest row).
+function timeline(o){o=o||{};const W=o.width||640,rows=o.rows||[],unit=o.unit||'ms',narrow=W<520;
+  const labW=narrow?0:Math.min(170,Math.max(...rows.map(r=>tw(r.label,12)))+12),pad=8,x0=pad+labW,x1=W-pad-(narrow?6:52);
+  const tot=r=>r.segs.reduce((s,g)=>s+g.ms,0),max=o.max||Math.max(...rows.map(tot));
+  const sx=v=>x0+(x1-x0)*v/max,barH=22;let y=pad,b='';
+  const col=(g,gi)=>typeof g.c==='number'?PAL[g.c%6]:(g.c||PAL[gi%6]);
+  rows.forEach(r=>{if(narrow){b+=T(pad,y+11,r.label,{fs:12,w:600});y+=16}else b+=T(x0-8,y+barH/2+4,r.label,{fs:12,a:'end',w:600});
+    let x=0;const small=[];
+    r.segs.forEach((g,gi)=>{const xa=sx(x),xb=sx(x+g.ms);
+      b+='<rect x="'+r1(xa)+'" y="'+r1(y)+'" width="'+r1(Math.max(1,xb-xa))+'" height="'+barH+'" fill="'+col(g,gi)+'" opacity="'+(g.dim?0.35:0.88)+'" stroke="var(--card)" stroke-width="1"/>';
+      if(g.label){if(xb-xa>tw(g.label,10.5)+8)b+=T((xa+xb)/2,y+barH/2+4,g.label,{fs:10.5,a:'middle',fill:'#fff',w:600});else small.push([g,gi])}
+      x+=g.ms});
+    const t=tot(r),tx=sx(t)+5,ts=fmt(t)+' '+unit;
+    if(tx+tw(ts,11.5)<=W-2)b+=T(tx,y+barH/2+4,ts,{fs:11.5,fill:'var(--mute)'});else b+=T(sx(t)-4,y-4,ts,{fs:11.5,a:'end',fill:'var(--mute)'});
+    y+=barH;
+    if(small.length){let lx=x0,ly=y+13;small.forEach(([g,gi])=>{const txt=g.label+' '+fmt(g.ms)+' '+unit,w=tw(txt,10.5)+22;if(lx+w>W-pad&&lx>x0){lx=x0;ly+=14}
+      b+='<rect x="'+r1(lx)+'" y="'+r1(ly-8)+'" width="9" height="9" fill="'+col(g,gi)+'"/>'+T(lx+13,ly,txt,{fs:10.5,fill:'var(--mute)'});lx+=w});y=ly}
+    y+=narrow?16:12});
+  const ticks=linTicks(0,max,narrow?4:6);b+='<line x1="'+x0+'" x2="'+r1(x1)+'" y1="'+r1(y)+'" y2="'+r1(y)+'" stroke="var(--line)"/>';
+  ticks.forEach(v=>{const lab=fmt(v),edge=sx(v)-tw(lab,10.5)/2<2;b+='<line x1="'+r1(sx(v))+'" x2="'+r1(sx(v))+'" y1="'+r1(y)+'" y2="'+r1(y+4)+'" stroke="var(--mute)"/>'+T(edge?sx(v)-2:sx(v),y+16,lab,{fs:10.5,a:edge?'start':'middle',fill:'var(--mute)'})});
+  b+=T(W-pad,y+16,unit,{fs:10.5,a:'end',fill:'var(--mute)'});
+  return svg(W,y+24,b,o.label||'Timeline')}
+
+// ------------------------------------------------------------------ 3. roofline (log-log)
+// o.roofs: [{name, tflops, gbps, c?}]; o.points: [{ai, tflops, label?, c?, roof?}]; o.xRange [lo,hi] FLOP/byte; o.yRange TFLOP/s.
+function roofline(o){o=o||{};const W=o.width||640,narrow=W<520,roofs=o.roofs||[],pts=o.points||[];
+  // the roofs' legend sits below the axis title, outside the plot, so it never covers a point
+  const legH=roofs.length?roofs.length*15+6:0,H=(o.height||(narrow?300:360))+legH;
+  const m={l:narrow?40:52,r:12,t:14,b:(narrow?50:44)+legH},pw=W-m.l-m.r,ph=H-m.t-m.b;
+  const xr=o.xRange||[0.1,10000],yr=o.yRange||[0.1,1000];
+  const sx=v=>m.l+pw*(Math.log10(v)-Math.log10(xr[0]))/(Math.log10(xr[1])-Math.log10(xr[0]));
+  const sy=v=>m.t+ph*(1-(Math.log10(v)-Math.log10(yr[0]))/(Math.log10(yr[1])-Math.log10(yr[0])));
+  const clampY=v=>Math.max(yr[0],Math.min(yr[1],v));let b='';
+  logTicks(xr[0],xr[1]).forEach(v=>{b+='<line x1="'+r1(sx(v))+'" x2="'+r1(sx(v))+'" y1="'+m.t+'" y2="'+(m.t+ph)+'" stroke="var(--line)"/>'+T(sx(v),m.t+ph+14,fmt(v,v<1?1:0),{fs:10.5,a:'middle',fill:'var(--mute)'})});
+  logTicks(yr[0],yr[1]).forEach(v=>{b+='<line x1="'+m.l+'" x2="'+(m.l+pw)+'" y1="'+r1(sy(v))+'" y2="'+r1(sy(v))+'" stroke="var(--line)"/>'+T(m.l-5,sy(v)+4,fmt(v,v<1?1:0),{fs:10.5,a:'end',fill:'var(--mute)'})});
+  b+=T(m.l+pw/2,m.t+ph+(narrow?28:36),o.xLabel||'arithmetic intensity (FLOPs per byte of DRAM traffic, log)',{fs:11,a:'middle',fill:'var(--mute)'});
+  b+=T(12,m.t+ph/2,o.yLabel||'TFLOP/s (log)',{fs:11,a:'middle',fill:'var(--mute)',rot:-90});
+  b+='<clipPath id="hwwd-rc"><rect x="'+m.l+'" y="'+m.t+'" width="'+pw+'" height="'+ph+'"/></clipPath><g clip-path="url(#hwwd-rc)">';
+  roofs.forEach((r,i)=>{const c=r.c||PAL[i%6],ridge=r.tflops*1e3/r.gbps;const xa=xr[0],ya=r.gbps*xa/1e3;
+    b+='<polyline fill="none" stroke="'+c+'" stroke-width="2.2" points="'+r1(sx(xa))+','+r1(sy(clampY(ya)))+' '+r1(sx(ridge))+','+r1(sy(r.tflops))+' '+r1(sx(xr[1]))+','+r1(sy(r.tflops))+'"'+(r.dash?' stroke-dasharray="'+r.dash+'"':'')+'/>';
+    b+='<line x1="'+r1(sx(ridge))+'" x2="'+r1(sx(ridge))+'" y1="'+r1(sy(r.tflops))+'" y2="'+(m.t+ph)+'" stroke="'+c+'" stroke-dasharray="3 3" opacity="0.6"/>'});
+  pts.forEach(p=>{const c=p.c||(typeof p.roof==='number'?(roofs[p.roof]&&roofs[p.roof].c)||PAL[p.roof%6]:'var(--ink)');
+    b+='<circle cx="'+r1(sx(p.ai))+'" cy="'+r1(sy(clampY(p.tflops)))+'" r="'+(p.big?5:3.4)+'" fill="'+c+'" stroke="var(--card)" stroke-width="1"/>';
+    if(p.label)b+=T(sx(p.ai)+(p.la==='end'?-7:7),sy(clampY(p.tflops))+(p.dy||4),p.label,{fs:11,a:p.la||'start',cls:'halo',w:600})});
+  b+='</g>';
+  // the legend: one row per roof below the axis title, values as given (220.7 stays 220.7); ridge values at the bottom of the plot
+  const num=v=>Math.abs(v)>=1000?Math.round(v).toLocaleString('en-US'):String(+(+v).toFixed(Math.abs(v)>=100?1:2));
+  roofs.forEach((r,i)=>{const c=r.c||PAL[i%6],ridge=r.tflops*1e3/r.gbps,fs=narrow?10.5:11.5;
+    let lab=r.name+': '+num(r.tflops)+' TFLOP/s, '+num(r.gbps)+' GB/s';if(m.l+16+tw(lab,fs)>W-4)lab=r.name+': '+num(r.tflops)+' TFLOP/s';
+    const ly=m.t+ph+(narrow?50:44)+10+i*15;b+='<rect x="'+m.l+'" y="'+r1(ly-5)+'" width="12" height="3" fill="'+c+'"/>'+T(m.l+16,ly,lab,{fs,fill:c,w:600});
+    if(o.ridgeLabels!==false&&ridge>xr[0]&&ridge<xr[1])b+=T(sx(ridge)+3,m.t+ph-6-i*13,'ridge '+fmt(ridge,0),{fs:10.5,fill:c,cls:'halo'})});
+  return svg(W,H,b,o.label||'Roofline')}
+
+// ------------------------------------------------------------------ 4. size plot: bandwidth (or latency) against size, log2 x
+// o.series: [{name, points:[[mib, value]], c?}]; o.marks: [{x (MiB), label}] vertical dashed lines (cliffs);
+// o.bands: [{y, label}] horizontal reference lines (datasheet, plateaus). o.yLog for log y. Sizes in MiB (KiB = /1024) unless
+// o.xFmt formats the ticks (for example matrix sizes: xFmt:v=>String(v)).
+function sizePlot(o){o=o||{};const W=o.width||640,narrow=W<520,H=o.height||(narrow?260:320);
+  const m={l:narrow?44:56,r:12,t:14,b:narrow?52:44},pw=W-m.l-m.r,ph=H-m.t-m.b,series=o.series||[];
+  const all=series.flatMap(s=>s.points);const xs=all.map(p=>p[0]),ys=all.map(p=>p[1]);
+  const xr=o.xRange||[Math.min(...xs),Math.max(...xs)];let yr=o.yRange||[o.yLog?Math.min(...ys)*0.8:0,Math.max(...ys,...(o.bands||[]).map(b=>b.y))*1.08];
+  const sx=v=>m.l+pw*(Math.log2(v)-Math.log2(xr[0]))/(Math.log2(xr[1])-Math.log2(xr[0]));
+  const sy=o.yLog?(v=>m.t+ph*(1-(Math.log10(v)-Math.log10(yr[0]))/(Math.log10(yr[1])-Math.log10(yr[0])))):(v=>m.t+ph*(1-(v-yr[0])/(yr[1]-yr[0])));
+  let b='';const yt=o.yLog?logTicks(yr[0],yr[1]):linTicks(yr[0],yr[1],narrow?4:6);
+  yt.forEach(v=>{b+='<line x1="'+m.l+'" x2="'+(m.l+pw)+'" y1="'+r1(sy(v))+'" y2="'+r1(sy(v))+'" stroke="var(--line)"/>'+T(m.l-5,sy(v)+4,fmt(v,0),{fs:10.5,a:'end',fill:'var(--mute)'})});
+  log2Ticks(xr[0],xr[1],narrow?5:9).forEach(v=>{b+='<line x1="'+r1(sx(v))+'" x2="'+r1(sx(v))+'" y1="'+(m.t+ph)+'" y2="'+(m.t+ph+4)+'" stroke="var(--mute)"/>'+T(sx(v),m.t+ph+15,(o.xFmt||sizeLabel)(v),{fs:10.5,a:'middle',fill:'var(--mute)'})});
+  b+=T(m.l+pw/2,H-(narrow?22:8),o.xLabel||'working set (log scale)',{fs:11,a:'middle',fill:'var(--mute)'});
+  b+=T(12,m.t+ph/2,o.yLabel||'GB/s',{fs:11,a:'middle',fill:'var(--mute)',rot:-90});
+  (o.bands||[]).forEach(bd=>{b+='<line x1="'+m.l+'" x2="'+(m.l+pw)+'" y1="'+r1(sy(bd.y))+'" y2="'+r1(sy(bd.y))+'" stroke="var(--mute)" stroke-dasharray="5 4"/>'+T(m.l+pw-4,sy(bd.y)-4,bd.label,{fs:10.5,a:'end',fill:'var(--mute)',cls:'halo'})});
+  (o.marks||[]).forEach(mk=>{const x=sx(mk.x);b+='<line x1="'+r1(x)+'" x2="'+r1(x)+'" y1="'+m.t+'" y2="'+(m.t+ph)+'" stroke="var(--bad)" stroke-dasharray="4 3" stroke-width="1.5"/>'+
+    T(x+(x>m.l+pw*0.7?-4:4),m.t+12,mk.label,{fs:11,a:x>m.l+pw*0.7?'end':'start',fill:'var(--bad)',w:600,cls:'halo'})});
+  series.forEach((s,i)=>{const c=s.c||PAL[i%6];b+='<polyline fill="none" stroke="'+c+'" stroke-width="2" points="'+s.points.map(p=>r1(sx(p[0]))+','+r1(sy(p[1]))).join(' ')+'"/>';
+    s.points.forEach(p=>{b+='<circle cx="'+r1(sx(p[0]))+'" cy="'+r1(sy(p[1]))+'" r="2.6" fill="'+c+'"/>'})});
+  if(series.length>1){let lx=m.l+6;const ly=o.legendBottom?m.t+ph-10:m.t+12;series.forEach((s,i)=>{const c=s.c||PAL[i%6];b+='<rect x="'+r1(lx)+'" y="'+(ly-4)+'" width="10" height="3" fill="'+c+'"/>'+T(lx+14,ly,s.name,{fs:10.5,fill:'var(--mute)',cls:'halo'});lx+=tw(s.name,10.5)+30})}
+  return svg(W,H,b,o.label||'Against size')}
+
+// ------------------------------------------------------------------ 5. bench card (HTML)
+function benchCard(o){o=o||{};style();const F=(root.HWW_FIG&&root.HWW_FIG.card)||{},c=Object.assign({},F,o.card||{});
+  const it=(k,v,s)=>'<div class="it"><i>'+esc(k)+'</i><em>'+esc(v)+'</em>'+(s?'<small>'+esc(s)+'</small>':'')+'</div>';
+  return '<div class="hwwd-card"><div class="hd"><b>The bench</b><span>GPU 0 of two, '+esc(c.gpu||'RTX 5090')+', '+esc(c.power_w||600)+' W limit</span></div><div class="gr">'+
+    it('Compute','170 SMs · 21,760 lanes · 680 tensor cores','datasheet boost '+fmt(c.boost_mhz||2407,0)+' MHz; runs 2.4 to 2.95 GHz')+
+    it('bf16 matmul',(c.bf16_meas?fmt(c.bf16_meas)+' TFLOP/s measured':'')+'','datasheet '+fmt(c.bf16_dense||209.5)+' dense at boost'+(c.bf16_meas_mhz?'; measured at '+fmt(c.bf16_meas_mhz,0)+' MHz':''))+
+    it('Memory','96 MiB L2 · 32 GiB GDDR7 (NVIDIA: 96 MB, 32 GB)',(c.dram_read_meas?fmt(c.dram_read_meas)+' GB/s read measured; ':'')+'datasheet '+fmt(c.dram_gbps||1792)+' GB/s')+
+    it('Links','PCIe 5.0 x8 per GPU','no NVLink, no peer-to-peer')+
+    '</div>'+(o.foot?'<div class="ft">'+esc(o.foot)+'</div>':'')+'</div>'}
+
+function draw(el,kind,o){o=Object.assign({},o||{});style();const w=Math.max(260,Math.floor(el.getBoundingClientRect().width||el.clientWidth||640));o.width=o.width||w;
+  const f={zoomLadder,timeline,roofline,sizePlot,benchCard}[kind];if(!f)throw new Error('HWWD: no figure '+kind);el.innerHTML=f(o);return el}
+root.HWWD={zoomLadder,timeline,roofline,sizePlot,benchCard,draw,fmt,sizeLabel,RUNGS};
+})(typeof window!=='undefined'?window:globalThis);
+</script>
+<script>/* 21_js_rd_common.js */
+// ---- Reading tab: shared helpers and the step-animation controller (play, pause, step, scrub, speed). Copied from the explainer-page skill templates ----
+// Every 2D animation uses RD.anim. It plays by itself once at least half of its card is on screen in the visible tab (2026-11-06),
+// pauses off screen and resumes on return, stops for good when the reader takes a control or it reaches its last step, and never moves by itself under reduced motion.
+window.RD=(function(){
+  const RM=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const stat=(k,v,d)=>'<div class="stat"><div class="k">'+k+'</div><div class="v">'+v+'</div><div class="d">'+(d||'')+'</div></div>';
+  // draws for the Reading tab (the lesson) and the Advanced tab (the old Reading material, moved there 2026-12-18) register for both: each draw checks that its own element exists
+  const onRender=f=>{(window.TAB_RENDER=window.TAB_RENDER||{});['t-read','t-adv'].forEach(id=>(window.TAB_RENDER[id]=window.TAB_RENDER[id]||[]).push(f))};
+  // o: {card, ctl (element id), n (number of steps), draw(i), ms (time on each step, default 3600 so its caption can be read), label, list (id of the ol.sx step list on the left), auto (false: a widget, never autoplays), start (the step it opens on)}
+  function anim(o){
+    const card=document.getElementById(o.card),ctl=document.getElementById(o.ctl);
+    const st={i:o.start||0,n:o.n,play:false,timer:0,vis:false,started:false,spd:1,user:false,ended:false};
+    const pid=o.ctl+'-';
+    ctl.innerHTML='<button id="'+pid+'b" aria-label="Previous step" title="Previous step">&#9664;&#9664;</button>'+
+      '<button id="'+pid+'p" class="an-play" aria-label="Play">&#9654; Play</button>'+
+      '<button id="'+pid+'f" aria-label="Next step" title="Next step">&#9654;&#9654;</button>'+
+      '<input type="range" id="'+pid+'s" min="0" max="'+(st.n-1)+'" value="0" step="1" aria-label="'+(o.label||'Step')+'">'+
+      '<label class="small">Speed <select id="'+pid+'v"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label>';
+    const $=s=>document.getElementById(pid+s);
+    // fwd: the step moved forward by one, so marks drawn with class rd-new ease in (CSS) and the caption fades in
+    // the step list on the left: one item per step, the current one marked, a click jumps to it (and stops autoplay)
+    function bindList(id){const L=id&&document.getElementById(id);st.lis=L?[...L.children]:[];
+      st.lis.forEach((li,i)=>{li.tabIndex=0;li.setAttribute('role','button');const j=()=>{st.user=true;setPlay(false);st.i=i;show()};li.onclick=j;li.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();j()}}})}
+    function show(fwd){const sc=$('s');sc.max=st.n-1;sc.value=st.i;(st.lis||[]).forEach((li,i)=>{li.classList.toggle('on',i===st.i);li.classList.toggle('done',i<st.i);if(i===st.i)li.setAttribute('aria-current','step');else li.removeAttribute('aria-current')});card.classList.toggle('rd-fwd',!!fwd);o.draw(st.i);
+      if(fwd&&!RM)card.querySelectorAll('.an-cap').forEach(c=>{c.classList.remove('rd-fade');void c.offsetWidth;c.classList.add('rd-fade')})}
+    const live=()=>st.vis&&!document.hidden&&card.offsetParent!==null;
+    function tick(){st.timer=0;if(!st.play||!live())return;
+      if(st.i>=st.n-1){st.ended=true;setPlay(false);return}st.i++;show(true);if(st.i>=st.n-1){st.ended=true;setPlay(false);return}
+      st.timer=setTimeout(tick,(o.ms||3600)/st.spd)}
+    function kick(){if(st.play&&live()&&!st.timer)st.timer=setTimeout(tick,(o.ms||3600)/st.spd);else if(!live()&&st.timer){clearTimeout(st.timer);st.timer=0}}
+    function setPlay(p){st.play=p;$('p').innerHTML=p?'&#10073;&#10073; Pause':'&#9654; Play';$('p').setAttribute('aria-label',p?'Pause':'Play');
+      if(!p&&st.timer){clearTimeout(st.timer);st.timer=0}if(p&&st.i>=st.n-1){st.i=0;show()}kick()}
+    $('p').addEventListener('click',()=>{st.user=true;setPlay(!st.play)});
+    $('f').addEventListener('click',()=>{st.user=true;setPlay(false);const m=st.i<st.n-1;st.i=Math.min(st.n-1,st.i+1);show(m)});
+    $('b').addEventListener('click',()=>{st.user=true;setPlay(false);st.i=Math.max(0,st.i-1);show()});
+    $('s').addEventListener('input',e=>{st.user=true;setPlay(false);st.i=+e.target.value;show()});
+    $('v').addEventListener('change',e=>{st.spd=+e.target.value});
+    // autoplay on view: once at least half the card is visible, unless the reader has taken a control or it has finished
+    // o.auto===false makes it a widget the reader drives (the long-replay rule, case b): it never plays by itself
+    function auto(){if(o.auto!==false&&!RM&&!st.user&&!st.ended&&!st.play&&live())setPlay(true)}
+    if('IntersectionObserver' in window){new IntersectionObserver(es=>{const e=es[es.length-1];st.vis=e.isIntersecting&&(e.intersectionRatio>=.5||e.intersectionRect.height>=innerHeight*.5);
+      if(st.vis)auto();kick()},{threshold:[0,.25,.5,.75]}).observe(card)}else st.vis=true;
+    bindList(o.list);
+    document.addEventListener('visibilitychange',kick);
+    onRender(()=>{show();kick()});
+    show();
+    return {
+      // restart from step 0 with a new step count (used when a mode toggle changes the sequence)
+      // a mode toggle: restart from step 0 with a new step count (and optionally a new step list) and replay, the one exception to "stops for good"
+      reset(n,list){setPlay(false);st.n=n;st.i=0;st.ended=false;st.user=false;if(list)bindList(list);show();auto()},
+      // jump to a step; pass byCode=true when page code (not the reader) moves it, so autoplay is not switched off
+      go(i,byCode){if(!byCode)st.user=true;setPlay(false);st.i=Math.max(0,Math.min(st.n-1,i));show()},
+      redraw(){card.classList.remove('rd-fwd');o.draw(st.i)},
+      play(){if(!RM)setPlay(true)},
+      get i(){return st.i}, get n(){return st.n}
+    };
+  }
+  // width available inside an element (falls back when the tab is hidden)
+  const width=el=>{const w=el&&el.clientWidth;return w&&w>40?w:Math.max(280,Math.min(860,(document.documentElement.clientWidth||900)-60))};
+  // tab links inside HTML written by a script (99_js_tabs.js only binds the links present at load)
+  function tabLinks(el){el.addEventListener('click',e=>{const a=e.target.closest('a[data-tab]');if(!a)return;e.preventDefault();
+    const b=document.querySelector('#tabs button[data-t="'+a.dataset.tab+'"]');if(b){b.click();document.getElementById('tabs').scrollIntoView({block:'start'})}})}
+  return {RM,esc,stat,anim,onRender,width,tabLinks};
+})();
+RD.onResize=f=>{let t=0;addEventListener('resize',()=>{const on=['t-read','t-adv'].some(id=>{const r=document.getElementById(id);return r&&!r.hidden&&r.offsetParent!==null});if(!on)return;clearTimeout(t);t=setTimeout(f,60)})};
+RD.svg=(w,h,body,label)=>'<svg viewBox="0 0 '+w+' '+h+'" width="'+w+'" height="'+h+'" role="img" aria-label="'+(label||'')+'">'+body+'</svg>';
+RD.t=(x,y,s,o)=>{o=o||{};return '<text x="'+x+'" y="'+y+'"'+(o.a?' text-anchor="'+o.a+'"':'')+' font-size="'+(o.fs||12)+'"'+(o.fill?' fill="'+o.fill+'"':'')+(o.w?' font-weight="'+o.w+'"':'')+'>'+s+'</text>'};
+// segmented buttons: el contains <button data-m>; calls f(value)
+RD.seg=(el,f)=>el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;el.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));f(b.dataset.m)});
+// section nav highlight
+['rd-nav','ad-nav'].forEach(nid=>(function(){const nav=document.getElementById(nid);if(!nav||!('IntersectionObserver' in window))return;
+  const links=[...nav.querySelectorAll('a')];const map={};links.forEach(a=>map[a.getAttribute('href').slice(1)]=a);
+  const io=new IntersectionObserver(es=>{es.forEach(en=>{if(en.isIntersecting){links.forEach(a=>a.classList.remove('cur'));const a=map[en.target.id];if(a){a.classList.add('cur');nav.scrollLeft=Math.max(0,a.offsetLeft-40)}}})},{rootMargin:'-45% 0px -50% 0px'});
+  Object.keys(map).forEach(id=>{const s=document.getElementById(id);if(s)io.observe(s)});})());
+</script>
+<script>/* 22_js_l8_data.js */
+// written by src/lesson_numbers.py from src/runs/*.json and the course world's numbers.json; do not edit by hand
+window.L8={"n":{"pcie":{"gen":5,"width":8,"width_max":16,"gen1":5,"width1":8,"raw_x8_gbps":31.51,"raw_x16_gbps":63.0,"peer":{"0_to_1":false,"1_to_0":false},"topo_m":["\t\u001b[4mGPU0\tGPU1\tCPU Affinity\tNUMA Affinity\tGPU NUMA ID\u001b[0m","GPU0\t X \tPHB\t0-31\t0\t\tN/A","GPU1\tPHB\t X \t0-31\t0\t\tN/A","Legend:","  X    = Self","  SYS  = Connection traversing PCIe as well as the SMP interconnect between NUMA nodes (e.g., QPI/UPI)","  NODE = Connection traversing PCIe as well as the interconnect between PCIe Host Bridges within a NUMA node","  PHB  = Connection traversing PCIe as well as a PCIe Host Bridge (typically the CPU)","  PXB  = Connection traversing multiple PCIe bridges (without traversing the PCIe Host Bridge)","  PIX  = Connection traversing at most a single PCIe bridge","  NV#  = Connection traversing a bonded set of # NVLinks"]},"copy":{"h2d_pinned_gbps":28.65,"d2h_pinned_gbps":28.53,"h2d_pageable_gbps":18.34,"d2h_pageable_gbps":17.8,"h2d_pinned_frac_raw":91.0,"h2d_pinned_1gib_ms":37.5,"h2d_pageable_1gib_ms":58.6,"pageable_over_pinned":64.0,"h2d_pinned_spread":0.8,"h2d_pageable_spread":9.2,"gpu1_h2d_pinned_gbps":28.76,"gpu1_d2h_pinned_gbps":28.92,"small_16b_us":2.24,"small_16b_round_trip_us":6.6,"telemetry":{"sm_mhz_median":2970.0,"power_w_median":82.3,"power_source":"energy counter"},"h2d_4096_pinned_us":2.19,"h2d_4096_pageable_us":5.95,"h2d_4096_pinned_gbps":1.9,"h2d_4096_pageable_gbps":0.7,"h2d_65536_pinned_us":3.04,"h2d_65536_pageable_us":14.53,"h2d_65536_pinned_gbps":21.5,"h2d_65536_pageable_gbps":4.5,"h2d_1048576_pinned_us":37.39,"h2d_1048576_pageable_us":86.34,"h2d_1048576_pinned_gbps":28.0,"h2d_1048576_pageable_gbps":12.1},"ab_copy":{"alpha_us":1.96,"beta_gbps":30.7,"n_half_kb":60.0,"worst_rel_err_pct":35.0,"token_1792_us":2.02,"grads_ms":32.2,"pred_65536_us":4.1,"meas_65536_us":3.0,"pred_4194304_us":138.5,"meas_4194304_us":146.8,"alpha_read_us":2.25,"beta_read_gbps":28.7,"n_half_read_kb":64.0,"read_token_1792_us":2.31,"read_grads_ms":34.5,"read_pred_4194304_us":148.6,"read_pred_65536_us":4.5,"read_pred_65536_gbps":14.4,"read_pred_1mib_us":38.8,"meas_1mib_us":37.4,"token_alpha_share":97.0},"p2p":{"g0g1_1gib_gbps":24.2,"g0g1_1mib_gbps":11.2,"g0g1_64kib_us":16.8,"g0g1_1gib_ms":44.4,"g0g1_spread":3.5,"staged_host_traffic":48.0},"conc":{"g0_h2d_alone":{"each":28.6,"total":28.6,"n":1,"spread":0.9},"g0_d2h_alone":{"each":28.6,"total":28.6,"n":1,"spread":0.5},"g0_both_directions":{"each":25.5,"total":51.0,"n":2,"spread":6.9},"both_gpus_h2d":{"each":24.4,"total":48.7,"n":2,"spread":10.5},"both_gpus_d2h":{"each":27.5,"total":54.9,"n":2,"spread":7.7},"both_gpus_both_directions":{"each":12.3,"total":49.2,"n":4,"spread":3.2}},"coll":{"all_reduce":{"busbw_plateau":13.1,"algbw_plateau":13.1,"floor_us":10.1,"at_1gib_ms":82.3,"at_1gib_algbw":13.1,"at_1gib_busbw":13.1},"all_gather":{"busbw_plateau":12.5,"algbw_plateau":25.1,"floor_us":9.8,"at_1gib_ms":42.7,"at_1gib_algbw":25.2,"at_1gib_busbw":12.6},"reduce_scatter":{"busbw_plateau":12.5,"algbw_plateau":25.1,"floor_us":9.9,"at_1gib_ms":41.7,"at_1gib_algbw":25.8,"at_1gib_busbw":12.9},"broadcast":{"busbw_plateau":26.1,"algbw_plateau":26.1,"floor_us":11.1,"at_1gib_ms":40.8,"at_1gib_algbw":26.3,"at_1gib_busbw":26.3}},"ab_coll":{"alpha_us":10.0,"beta_gbps":12.5,"n_half_kb":125.0,"worst_rel_err_pct":37.0,"token_1792_meas_us":10.2,"tok64_meas_us":24.5,"grads_pred_ms":79.1,"pred_262144_us":31.0,"meas_262144_us":49.3,"alpha_read_us":10.1,"beta_read_gbps":13.1,"n_half_read_kb":132.0,"read_pred_262144_us":30.1,"read_pred_65536_us":15.1,"read_grads_ms":75.4,"read_pred_1gib_ms":82.2},"coll_reps":{"default":12.0,"rep2":11.9,"rep3":12.2,"min":11.9,"max":12.2,"floor_min":9.9,"floor_max":10.2},"coll_world":{"busbw_plateau":13.18,"floor_us":9.402},"coll_nospin_1gib_ms":89.3,"proto":{"ce":{"busbw_plateau":10.9,"floor_us":9.8,"at_1mib_us":106.3,"at_64kib_us":16.7},"simple":{"busbw_plateau":11.8,"floor_us":18.0,"at_1mib_us":105.9,"at_64kib_us":25.9},"ll":{"busbw_plateau":4.7,"floor_us":10.3,"at_1mib_us":280.5,"at_64kib_us":22.7},"default":{"busbw_plateau":12.0,"floor_us":9.9,"at_1mib_us":105.3,"at_64kib_us":16.9}},"choice":{"ll_max_bytes":262144,"simple_min_bytes":1048576,"algos":["RING"],"channels_max":2},"ddp":{"grad_bytes":988065536,"params":494032768,"grad_ar_ms":81.4,"grad_ar_gbps":12.1,"rows":[{"batch":4,"tokens_per_gpu":1024,"local_ms":30.0,"ddp_ms":114.3,"serial_ms":112.2,"wire_ms":84.3,"tps_one":34141.0,"tps_two":17914.0,"speedup":0.52,"spread_ddp":3.4,"mhz":2970,"w":119.8,"ddp_mhz":2947,"ddp_w":245.9,"peak_gib":6.0},{"batch":16,"tokens_per_gpu":4096,"local_ms":95.9,"ddp_ms":180.4,"serial_ms":175.5,"wire_ms":84.6,"tps_one":42727.0,"tps_two":45400.0,"speedup":1.06,"spread_ddp":1.9,"mhz":2917.5,"w":397.2,"ddp_mhz":2932.0,"ddp_w":348.1,"peak_gib":15.5}],"conn32":[{"batch":4,"local_ms":29.8,"ddp_ms":111.1,"serial_ms":109.0},{"batch":16,"local_ms":95.7,"ddp_ms":176.6,"serial_ms":174.7}],"noview":[{"batch":4,"local_ms":30.1,"ddp_ms":115.4,"serial_ms":110.7},{"batch":16,"local_ms":96.3,"ddp_ms":179.0,"serial_ms":175.6}]},"trace":{"step_span":179.4,"compute_union":91.4,"nccl_union":83.5,"compute_and_nccl_at_once":0.0,"nccl_kernels":26,"compute_kernels":1692,"first_nccl_ms":54.7,"allreduce_kernels":25,"broadcast_kernels":1,"last_nccl_ms":23.3,"backward_end_ms":156.1,"last_start_ms":156.1,"last_end_ms":179.4,"emb_mb":272.0,"other_buckets":24,"other_mb":716.0,"other_avg_mb":30.0,"emb_gbps":11.7,"nccl_over_alone_pct":13.0,"naive_buckets":38.0,"idle_ms":4.5},"overlap_nospin_allreduce":77.3,"overlap":{"allreduce":74.0,"matmuls":10.4,"both":73.9,"both_matmuls_first":74.7,"allreduce_in_buckets":74.7,"buckets":38,"allreduce_gbps":13.4},"tp":{"layers":24,"allreduces":48,"each_us":10.2,"total_ms":0.49,"train_bytes_mb":7.3,"train_bench_ms":27.0,"train_h100_ms":0.8},"pub":{"h100_nvlink_each_way":450,"b200_nvlink_each_way":900,"h100_ring_2_ms":2.2,"h100_ring_8_ms":3.8,"bench_over_h100_2":34.0,"h100_ring_2_ms_at81":2.7,"h100_ring_2_ms_at76":2.9,"h100_ring_8_ms_at81":4.7,"h100_ring_8_ms_at76":5.1,"h100_over_bench_exchange":34.0,"b200_over_bench_exchange":69.0,"h100_compute_est_ms":21.0,"h100_last_bucket_ms":0.65,"split_link":16.0,"split_staging":2.2,"nvl72_bytes_gb":1.95,"nvl72_ms":2.2,"nvl72_steps":142},"world":{"graph_ms":2.4,"dram_gbps":1684,"bf16_tflops":220.7},"ratio_dram_over_allreduce":129.0,"ring8_bytes_gb":1.73,"host_mem_peak":{"ddr5_5600_2ch":89.6,"ddr5_3600_2ch":57.6},"buckets":{"n":25,"first_mb":8.7,"mid_mb":29.8,"n_mid":23,"last_mb":293.4,"last_extra_mb":21.0,"last_gbps":12.6,"mid_ms_min":2.3,"mid_ms_max":3.2},"overlap_bound":{"ms":138.2,"ms_at_flat":128.7,"tps":59300.0,"speedup":1.39}},"d":{"copy":{"h2d":{"pinned":[[64,2.252,0.028],[256,2.25,0.114],[1024,2.251,0.455],[4096,2.193,1.868],[16384,2.199,7.452],[65536,3.042,21.544],[262144,9.86,26.586],[1048576,37.391,28.043],[4194304,146.781,28.575],[16777216,585.063,28.676],[67108864,2337.0,28.716],[268435456,9346.43,28.721],[1073741824,37475.4,28.652]],"pageable":[[4096,5.954,0.688],[16384,6.871,2.384],[65536,14.533,4.509],[262144,23.87,10.982],[1048576,86.343,12.144],[4194304,213.242,19.669],[16777216,762.785,21.995],[67108864,3521.59,19.056],[268435456,14460.3,18.564],[1073741824,58555.7,18.337]]},"d2h":{"pinned":[[64,2.034,0.031],[256,2.036,0.126],[1024,2.029,0.505],[4096,2.047,2.001],[16384,2.028,8.078],[65536,2.296,28.548],[262144,9.193,28.516],[1048576,36.744,28.537],[4194304,146.957,28.541],[16777216,588.692,28.499],[67108864,2350.35,28.553],[268435456,9407.06,28.536],[1073741824,37640.2,28.526]],"pageable":[[4096,5.808,0.705],[16384,6.881,2.381],[65536,10.567,6.202],[262144,25.763,10.175],[1048576,88.806,11.808],[4194304,268.459,15.624],[16777216,987.923,16.982],[67108864,3937.46,17.044],[268435456,15392.6,17.439],[1073741824,60324.1,17.8]]}},"ab_copy":{"alpha":2.25002e-06,"beta":28651900000.0,"alpha_fit":1.9643582558336584e-06,"beta_fit":30723837606.046326},"p2p":[[65536,16.82,3.895],[262144,33.07,7.926],[1048576,93.38,11.229],[4194304,220.03,19.063],[16777216,752.49,22.296],[67108864,2813.85,23.85],[268435456,11403.5,23.54],[1073741824,44359.9,24.205]],"conc":[["g0_h2d_alone",1,28.6,28.6],["g0_d2h_alone",1,28.57,28.57],["g0_both_directions",2,25.48,50.96],["both_gpus_h2d",2,24.36,48.73],["both_gpus_d2h",2,27.45,54.9],["both_gpus_both_directions",4,12.29,49.17]],"coll":{"all_reduce":[[8,10.33,0.001,0.001],[16,10.01,0.002,0.002],[64,9.99,0.006,0.006],[256,10.02,0.026,0.026],[1024,10.06,0.102,0.102],[4096,10.12,0.405,0.405],[16384,10.21,1.605,1.605],[65536,16.6,3.948,3.948],[262144,49.33,5.314,5.314],[1048576,103.26,10.155,10.155],[4194304,337.08,12.443,12.443],[16777216,1286.78,13.038,13.038],[67108864,5130.32,13.081,13.081],[268435456,20363.1,13.182,13.182],[1073741824,82255.8,13.054,13.054]],"all_gather":[[8,9.84,0.001,0.0],[16,9.9,0.002,0.001],[64,9.83,0.007,0.003],[256,9.78,0.026,0.013],[1024,9.73,0.105,0.053],[4096,9.76,0.42,0.21],[16384,9.97,1.644,0.822],[65536,11.38,5.759,2.879],[262144,28.92,9.064,4.532],[1048576,60.28,17.394,8.697],[4194304,182.11,23.032,11.516],[16777216,679.74,24.682,12.341],[67108864,2677.09,25.068,12.534],[268435456,10682.5,25.129,12.564],[1073741824,42662.1,25.169,12.584]],"reduce_scatter":[[8,9.97,0.001,0.0],[16,10.02,0.002,0.001],[64,9.91,0.006,0.003],[256,9.89,0.026,0.013],[1024,9.92,0.103,0.052],[4096,9.94,0.412,0.206],[16384,10.07,1.627,0.813],[65536,12.03,5.449,2.724],[262144,30.7,8.539,4.27],[1048576,60.44,17.349,8.674],[4194304,182.31,23.007,11.504],[16777216,679.98,24.673,12.337],[67108864,2672.31,25.113,12.556],[268435456,10721.5,25.037,12.519],[1073741824,41663.8,25.772,12.886]],"broadcast":[[8,11.26,0.001,0.001],[16,11.13,0.001,0.001],[64,11.11,0.006,0.006],[256,11.11,0.023,0.023],[1024,11.14,0.092,0.092],[4096,11.08,0.37,0.37],[16384,11.39,1.439,1.439],[65536,11.67,5.613,5.613],[262144,23.15,11.326,11.326],[1048576,52.86,19.836,19.836],[4194304,173.52,24.172,24.172],[16777216,654.55,25.632,25.632],[67108864,2582.79,25.983,25.983],[268435456,10221.6,26.262,26.262],[1073741824,40775.0,26.333,26.333]]},"ab_coll":{"alpha":1.00553e-05,"beta":13067250000.0,"alpha_fit":1.0046799933588626e-05,"beta_fit":12485282234.021019},"proto":{"simple":[[8,17.33],[16,18.04],[64,18.51],[256,17.34],[1024,17.84],[4096,18.16],[16384,19.3],[65536,25.94],[262144,44.32],[1048576,105.86],[4194304,393.15],[16777216,1399.82],[67108864,5672.1],[268435456,23174.8],[1073741824,90578.6]],"ll":[[8,10.88],[16,10.43],[64,10.17],[256,10.29],[1024,10.29],[4096,10.3],[16384,11.47],[65536,22.71],[262144,74.03],[1048576,280.47],[4194304,1106.66],[16777216,4374.03],[67108864,13547.0],[268435456,56488.8],[1073741824,226299.0]]},"trace":{"bins":{"compute":[1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,0.72,0.0,0.82,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,0.97,0.69,0.0,0.0,0.0,0.79,0.72,0.0,0.0,0.86,0.76,0.0,0.0,0.69,0.92,0.0,0.0,0.49,0.98,0.14,0.0,0.0,0.91,0.7,0.0,0.0,0.07,0.92,0.63,0.0,0.0,0.82,0.79,0.0,0.0,0.68,0.93,0.0,0.0,0.52,0.97,0.11,0.0,0.39,0.98,0.24,0.0,0.27,0.96,0.39,0.0,0.16,0.92,0.52,0.0,0.03,0.92,0.66,0.0,0.0,0.8,0.8,0.0,0.0,0.66,0.95,0.0,0.0,0.53,0.98,0.11,0.0,0.37,0.98,0.26,0.0,0.27,0.95,0.38,0.0,0.17,0.93,0.51,0.0,0.05,0.91,0.65,0.0,0.0,0.83,0.78,0.0,0.0,0.69,0.92,0.0,0.0,0.54,0.98,0.09,0.0,0.38,0.84,0.09,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0],"nccl":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.27,1.0,1.0,1.0,0.13,0.27,1.0,1.0,0.05,0.23,1.0,1.0,0.22,0.05,1.0,1.0,0.42,0.0,0.85,1.0,0.99,0.0,0.28,1.0,1.0,0.92,0.0,0.35,1.0,1.0,0.09,0.18,1.0,1.0,0.23,0.04,1.0,1.0,0.39,0.0,0.88,1.0,0.53,0.0,0.75,1.0,0.68,0.0,0.6,1.0,0.82,0.0,0.46,1.0,0.96,0.0,0.32,1.0,1.0,0.1,0.17,1.0,1.0,0.26,0.02,1.0,1.0,0.39,0.0,0.88,1.0,0.54,0.0,0.73,1.0,0.67,0.0,0.6,1.0,0.8,0.0,0.47,1.0,0.94,0.0,0.33,1.0,1.0,0.07,0.2,1.0,1.0,0.23,0.05,1.0,1.0,0.37,0.0,0.91,1.0,0.52,0.0,0.9,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,0.38]},"nccl":[[0.093,0.097],[54.73,58.135],[59.735,62.049],[63.774,66.219],[67.948,70.425],[72.148,74.994],[76.717,79.92],[81.646,84.09],[85.816,88.231],[89.957,92.388],[94.118,96.526],[98.251,100.679],[102.402,104.816],[106.543,108.957],[110.683,113.104],[114.829,117.258],[118.984,121.387],[123.117,125.542],[127.266,129.672],[131.399,133.802],[135.53,137.937],[139.669,142.07],[143.8,146.226],[147.949,150.37],[152.092,154.517],[156.096,179.376]]}}};
+</script>
+<script>/* 27_js_l8.js */
+// ---- Lesson 8 (Reading tab): every figure, drawn from window.L8 (src/lesson_numbers.py) and the course world's world_draw.js (window.HWWD) ----
+(function(){
+  const L=window.L8,$=id=>document.getElementById(id),D=window.HWWD;
+  if(!L||!D){window.__jsErr&&window.__jsErr('lesson data or world_draw.js missing');return}
+  const N=L.n,Dt=L.d,svg=RD.svg,T=RD.t;
+  const f0=v=>Math.round(v).toLocaleString('en-US'),f1=v=>(+v).toLocaleString('en-US',{minimumFractionDigits:1,maximumFractionDigits:1}),f2=v=>(+v).toFixed(2);
+  const rect=(x,y,w,h,fill,o)=>{o=o||{};return '<rect x="'+(+x).toFixed(1)+'" y="'+(+y).toFixed(1)+'" width="'+Math.max(0,w).toFixed(1)+'" height="'+Math.max(0,h).toFixed(1)+'"'+(o.rx?' rx="'+o.rx+'"':'')+' fill="'+fill+'"'+(o.stroke?' stroke="'+o.stroke+'"':'')+(o.sw?' stroke-width="'+o.sw+'"':'')+(o.op!=null?' opacity="'+o.op+'"':'')+(o.dash?' stroke-dasharray="'+o.dash+'"':'')+(o.cls?' class="'+o.cls+'"':'')+'/>'};
+  const line=(x1,y1,x2,y2,c,o)=>{o=o||{};return '<line x1="'+(+x1).toFixed(1)+'" y1="'+(+y1).toFixed(1)+'" x2="'+(+x2).toFixed(1)+'" y2="'+(+y2).toFixed(1)+'" stroke="'+c+'"'+(o.w?' stroke-width="'+o.w+'"':'')+(o.dash?' stroke-dasharray="'+o.dash+'"':'')+(o.op!=null?' opacity="'+o.op+'"':'')+(o.cls?' class="'+o.cls+'"':'')+'/>'};
+  const W=el=>Math.min(720,RD.width(el));
+  const draws=[];const reg=f=>{draws.push(f);try{f()}catch(e){window.__jsErr&&window.__jsErr(String(e&&e.stack||e))}};
+  RD.onRender(()=>draws.forEach(f=>f()));RD.onResize(()=>draws.forEach(f=>f()));
+  const sz=b=>b>=1073741824?f0(b/1073741824)+' GiB':b>=1048576?f0(b/1048576)+' MiB':b>=1024?f0(b/1024)+' KiB':f0(b)+' B';
+  const us=v=>v>=1000?(v>=1e5?f0(v/1000):f1(v/1000))+' ms':(v>=100?f0(v):v>=10?f1(v):f2(v))+' µs';
+
+  // a log-log plot: x bytes (powers of 4 ticks), y µs; series [{name, pts:[[x,y]], c, dots, line, dash}], vlines [{x,label}]
+  function loglog(o){const w=o.width,nar=w<480,H=o.h||(nar?250:300),m={l:nar?46:56,r:10,t:12,b:nar?50:44},pw=w-m.l-m.r,ph=H-m.t-m.b;
+    const lx=v=>Math.log10(v),X=v=>m.l+pw*(lx(v)-lx(o.x[0]))/(lx(o.x[1])-lx(o.x[0])),Y=v=>m.t+ph*(1-(lx(v)-lx(o.y[0]))/(lx(o.y[1])-lx(o.y[0])));
+    let g='';o.yt.forEach(v=>{g+=line(m.l,Y(v),m.l+pw,Y(v),'var(--line)')+T(m.l-5,Y(v)+4,v>=1000?f0(v/1000)+' ms':f0(v)+' µs',{a:'end',fs:10,fill:'var(--mute)'})});
+    o.xt.forEach(v=>{g+=line(X(v),m.t+ph,X(v),m.t+ph+4,'var(--mute)')+T(X(v),m.t+ph+15,sz(v),{a:'middle',fs:10,fill:'var(--mute)'})});
+    g+=T(m.l+pw/2,H-(nar?20:8),o.xl||'message size (log)',{a:'middle',fs:11,fill:'var(--mute)'});
+    (o.vlines||[]).forEach(v=>{g+=line(X(v.x),m.t,X(v.x),m.t+ph,'var(--mute)',{dash:'4 3'})+T(X(v.x)+4,m.t+12,v.label,{fs:10.5,fill:'var(--mute)'})});
+    o.series.forEach(s=>{if(s.line)g+='<polyline fill="none" stroke="'+s.c+'" stroke-width="'+(s.lw||2)+'"'+(s.dash?' stroke-dasharray="'+s.dash+'"':'')+' points="'+s.pts.map(p=>X(p[0]).toFixed(1)+','+Y(p[1]).toFixed(1)).join(' ')+'"/>';
+      if(s.dots)s.pts.forEach(p=>{g+='<circle cx="'+X(p[0]).toFixed(1)+'" cy="'+Y(p[1]).toFixed(1)+'" r="3" fill="'+s.c+'"/>'})});
+    if(o.mark){const p=o.mark;g+='<circle cx="'+X(p[0]).toFixed(1)+'" cy="'+Y(p[1]).toFixed(1)+'" r="6" fill="none" stroke="var(--bad)" stroke-width="2"/>'}
+    let lx0=m.l+6;const ly=m.t+12;o.series.filter(s=>s.name).forEach(s=>{const t=s.name;g+=rect(lx0,ly-5,10,3,s.c)+T(lx0+14,ly,t,{fs:10.5,fill:'var(--mute)'});lx0+=t.length*5.6+30;if(lx0>w-60){lx0=m.l+6}});
+    return {svg:svg(w,H,g,o.label),X,Y}}
+
+  // the bench as a diagram: host memory and CPU above, two x8 links, two GPUs below; arrows [{gpu:0|1, dir:'h2d'|'d2h', label}]
+  function node(w,arrows,o){o=o||{};const nar=w<480,cx=w/2,H=nar?250:270,gx=[w*0.22,w*0.78],gw=nar?118:150,gy=H-70,cy=96,cw=nar?170:220;
+    let g='<defs><marker id="'+o.id+'-ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="var(--c2)"/></marker></defs>';
+    g+=rect(cx-cw/2,8,cw,38,'var(--soft)',{rx:8,stroke:'var(--line)'})+T(cx,24,'Host memory (CPU DRAM)',{a:'middle',fs:12,w:600})+T(cx,39,'60 GiB',{a:'middle',fs:10.5,fill:'var(--mute)'});
+    g+=line(cx,46,cx,cy-18,'var(--line)',{w:3});
+    g+=rect(cx-cw/2,cy-18,cw,40,'var(--card)',{rx:8,stroke:'var(--line)'})+T(cx,cy,'CPU and its host bridge',{a:'middle',fs:12,w:600})+T(cx,cy+15,'Ryzen 9 9950X',{a:'middle',fs:10.5,fill:'var(--mute)'});
+    [0,1].forEach(i=>{const x=gx[i];g+=line(cx+(i?1:-1)*cw*0.3,cy+22,x,gy,'var(--line)',{w:4});
+      g+=rect(x-gw/2,gy,gw,50,'var(--card)',{rx:8,stroke:'var(--acc)',sw:1.5})+T(x,gy+19,'GPU '+i+' (RTX 5090)',{a:'middle',fs:nar?11:12,w:600})+T(x,gy+35,'32 GiB, 1,684 GB/s',{a:'middle',fs:10,fill:'var(--mute)'});
+      if(o.links){const mx=(cx+(i?1:-1)*cw*0.3+x)/2,my=(cy+22+gy)/2;if(nar){const lx=i?Math.min(mx+6,w-62):Math.max(mx-6,62);g+=T(lx,my,'PCIe 5.0 x8',{a:'middle',fs:10,w:600})+T(lx,my+12,'31.5 GB/s',{a:'middle',fs:9.5,fill:'var(--mute)'})}
+        else g+=T(mx+(i?8:-8),my,'PCIe 5.0 x8',{a:i?'start':'end',fs:10.5,w:600})+T(mx+(i?8:-8),my+13,'31.5 GB/s each way on paper',{a:i?'start':'end',fs:10,fill:'var(--mute)'})}});
+    g+=line(gx[0]+gw/2+4,gy+25,gx[1]-gw/2-4,gy+25,'var(--bad)',{dash:'4 4',op:.7})+T(cx,gy+20,'no direct link',{a:'middle',fs:10.5,fill:'var(--bad)'});
+    arrows.forEach(a=>{const i=a.gpu,x0=cx+(i?1:-1)*cw*0.3,y0=cy+22,x1=gx[i],y1=gy,dx=x1-x0,dy=y1-y0,l=Math.hypot(dx,dy),nx=-dy/l,ny=dx/l,off=(a.dir==='h2d'?-9:9)*(i?-1:1);
+      let ax=x0+nx*off+dx*0.08,ay=y0+ny*off+dy*0.08,bx=x1+nx*off-dx*0.08,by=y1+ny*off-dy*0.08;if(a.dir==='d2h'){[ax,bx]=[bx,ax];[ay,by]=[by,ay]}
+      g+='<line class="rd-new" x1="'+ax.toFixed(1)+'" y1="'+ay.toFixed(1)+'" x2="'+bx.toFixed(1)+'" y2="'+by.toFixed(1)+'" stroke="var(--c2)" stroke-width="3" marker-end="url(#'+o.id+'-ah)"/>';
+      const lx=(ax+bx)/2+nx*off*2.6,ly=(ay+by)/2+ny*off*2.6;g+=T(lx.toFixed(1),(ly+4).toFixed(1),a.label,{a:'middle',fs:11,w:700,fill:'var(--c2)'})});
+    if(o.total)g+=T(cx,H-4,o.total,{a:'middle',fs:12,w:700,fill:'var(--acc)'});
+    return svg(w,H,g,o.label||'The bench: two GPUs on PCIe links to the CPU')}
+
+  // opening: the step as compute plus gradient sum (timeline)
+  reg(()=>{const el=$('l8-f0');if(!el)return;const t=N.trace,r=N.ddp.rows[1];
+    D.draw(el,'timeline',{width:W(el),rows:[{label:'One GPU',segs:[{ms:r.local_ms,label:'forward and backward',c:1}]},
+      {label:'Two GPUs (GPU 0)',segs:[{ms:t.compute_union,label:'forward and backward',c:1},{ms:t.nccl_union,label:'gradient sum',c:2},{ms:t.idle_ms,label:'neither',c:'var(--mute)',dim:1}]}],unit:'ms',label:'One GPU against the two-GPU step on GPU 0'})});
+
+  // section 1: the bench
+  reg(()=>{const el=$('l8-f1');if(!el)return;el.innerHTML=node(W(el),[],{id:'f1',links:1,label:'The bench: host memory, the CPU, two PCIe 5.0 x8 links, two GPUs, no link between the GPUs'})});
+
+  // section 2: copy rate against size, pinned and pageable
+  reg(()=>{const el=$('l8-f2');if(!el)return;const c=Dt.copy,p=a=>a.map(x=>[x[0]/1048576,x[2]]),nar=W(el)<560;
+    const se=[{name:nar?'pinned':'pinned, to GPU',points:p(c.h2d.pinned),c:'var(--c2)'},{name:nar?'pageable':'pageable, to GPU',points:p(c.h2d.pageable),c:'var(--c5)'}];
+    if(!nar)se.push({name:'pinned, to host',points:p(c.d2h.pinned),c:'var(--c3)'},{name:'pageable, to host',points:p(c.d2h.pageable),c:'var(--c4)'});
+    D.draw(el,'sizePlot',{width:W(el),series:se,
+      xRange:[64/1048576,1024],yRange:[0,40],xFmt:v=>sz(Math.round(v*1048576)),bands:[{y:N.pcie.raw_x8_gbps,label:'link: 31.5 GB/s each way'}],xLabel:'copy size (log scale)',yLabel:'GB/s',legendBottom:false,label:'Copy rate against size for pinned and pageable host memory',height:W(el)<520?280:330})});
+
+  // section 3: the alpha-beta model, with a size slider
+  (function(){const el=$('l8-f3'),s=$('l8-f3s'),v=$('l8-f3v');if(!el||!s)return;const a=Dt.ab_copy.alpha*1e6,b=Dt.ab_copy.beta/1e6;// µs and bytes per µs
+    const sizes=[64,256,1024,1792,4096,16384,65536,262144,1048576,4194304,16777216,67108864,268435456,988065536,1073741824];s.max=sizes.length-1;s.value=sizes.indexOf(1792);
+    const model=n=>a+n/b;
+    function draw(){const w=W(el),n=sizes[+s.value],pts=Dt.copy.h2d.pinned.map(x=>[x[0],x[1]]),ml=[];for(let e=5;e<=30.01;e+=0.25)ml.push([2**e,model(2**e)]);
+      const r=loglog({width:w,x:[32,2**31],y:[1,1e5],xt:[64,4096,262144,16777216,1073741824],yt:[1,10,100,1000,10000,100000],
+        series:[{name:'model',pts:ml,c:'var(--acc)',line:1},{name:'measured',pts,c:'var(--c2)',dots:1}],vlines:[{x:a*b,label:'n½ = '+f0(a*b/1000)+' KB'}],mark:[n,model(n)],label:'Copy time against size, measured and the alpha-beta model'});
+      el.innerHTML=r.svg;const t=model(n),sh=100*a/t;
+      v.innerHTML='<b>'+(n===1792?'1,792 B (one token)':n===988065536?'988 MB (the gradients)':sz(n))+'</b>: '+us(t)+' = &alpha; '+f2(a)+' µs + n &divide; &beta; '+us(n/b)+' ('+f0(sh)+'% fixed cost)'}
+    s.addEventListener('input',draw);draws.push(draw);try{draw()}catch(e){window.__jsErr&&window.__jsErr(String(e))}})();
+
+  // section 4: concurrent copies, stepped
+  (function(){const el=$('l8-f4');if(!el)return;const C={};Dt.conc.forEach(x=>C[x[0]]={n:x[1],each:x[2],tot:x[3]});
+    const st=[{ar:[],tot:''},
+      {ar:[{gpu:0,dir:'h2d',label:f1(C.g0_h2d_alone.each)}],tot:'total '+f1(C.g0_h2d_alone.tot)+' GB/s'},
+      {ar:[{gpu:0,dir:'h2d',label:f1(C.g0_both_directions.each)},{gpu:0,dir:'d2h',label:f1(C.g0_both_directions.each)}],tot:'total '+f1(C.g0_both_directions.tot)+' GB/s'},
+      {ar:[{gpu:0,dir:'h2d',label:f1(C.both_gpus_h2d.each)},{gpu:1,dir:'h2d',label:f1(C.both_gpus_h2d.each)}],tot:'total '+f1(C.both_gpus_h2d.tot)+' GB/s'},
+      {ar:[0,1].flatMap(g=>['h2d','d2h'].map(d=>({gpu:g,dir:d,label:f1(C.both_gpus_both_directions.each)}))),tot:'total '+f1(C.both_gpus_both_directions.tot)+' GB/s: about 12 each'}];
+    const cap=['Setup: each arrow will be one 256 MiB copy, labelled with its rate in GB/s; all copies in a step start together.','One copy, host to GPU 0: '+f1(C.g0_h2d_alone.each)+' GB/s.','GPU 0 both ways at once: '+f1(C.g0_both_directions.each)+' each, '+f1(C.g0_both_directions.tot)+' in total.','Both GPUs, host to GPU: '+f1(C.both_gpus_h2d.each)+' each, '+f1(C.both_gpus_h2d.tot)+' in total, on two separate links.','All four: '+f1(C.both_gpus_both_directions.each)+' each, '+f1(C.both_gpus_both_directions.tot)+' in total: the exchange an all-reduce makes.'];
+    function draw(i){el.innerHTML=node(W(el),st[i].ar,{id:'f4',total:st[i].tot,label:'Concurrent copies on the bench, step '+(i+1)});$('l8-f4-cap').innerHTML=cap[i]}
+    const an=RD.anim({card:'l8-f4-card',ctl:'l8-f4-ctl',n:5,draw,ms:4200,label:'Step',list:'sx-l8-f4'});RD.onResize(()=>an.redraw())})();
+
+  // section 5: a ring all-reduce on four GPUs (a model), stepped
+  (function(){const el=$('l8-f5');if(!el)return;const P=4;
+    // state per step: have[g][c] = number of GPUs summed into GPU g's chunk c; sends: [from, chunk]
+    function states(){const S=[];let h=[...Array(P)].map(()=>Array(P).fill(1));S.push({h:h.map(r=>r.slice()),send:[]});
+      for(let s=0;s<2*(P-1);s++){const send=[],nh=h.map(r=>r.slice());for(let g=0;g<P;g++){const c=((g-s)%P+P)%P,to=(g+1)%P;send.push([g,c]);
+          if(s<P-1)nh[to][c]=h[to][c]+h[g][c];else nh[to][c]=P}
+        h=nh;S.push({h:h.map(r=>r.slice()),send})}return S}
+    const S=states(),steps=[0,1,3,6];// shown states: setup, after step 1, after step 3 (reduce-scatter done), after step 6 (all-reduce done)
+    function ring(w,k){const nar=w<480,cx=w/2,H=nar?250:270,R=nar?78:96,cy=H/2+4,cw=nar?13:20,ch=nar?22:30;let g='<defs><marker id="f5-ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--c2)"/></marker></defs>';
+      const st=S[k],pos=[...Array(P)].map((_,g)=>{const t=-Math.PI/2+g*2*Math.PI/P;return [cx+R*1.35*Math.cos(t),cy+R*Math.sin(t)]});
+      const cols=['var(--c1)','var(--c2)','var(--c3)','var(--c4)'];
+      st.send.forEach(([g,c])=>{const a=pos[g],b=pos[(g+1)%P],mx=(a[0]+b[0])/2,my=(a[1]+b[1])/2,dx=mx-cx,dy=my-cy,l=Math.hypot(dx,dy)||1;
+        const qx=mx+dx/l*22,qy=my+dy/l*22;g+='<path class="rd-new" d="M'+(a[0]+(b[0]-a[0])*0.28).toFixed(1)+','+(a[1]+(b[1]-a[1])*0.28).toFixed(1)+' Q'+qx.toFixed(1)+','+qy.toFixed(1)+' '+(b[0]-(b[0]-a[0])*0.28).toFixed(1)+','+(b[1]-(b[1]-a[1])*0.28).toFixed(1)+'" fill="none" stroke="var(--c2)" stroke-width="2.2" marker-end="url(#f5-ah)"/>';
+        g+=T(qx.toFixed(1),(qy+4).toFixed(1),'chunk '+(c+1),{a:'middle',fs:10,fill:'var(--c2)',w:600})});
+      pos.forEach(([x,y],gi)=>{const bw=P*cw+(P-1)*3;g+=T(x,y-ch/2-6,'GPU '+gi,{a:'middle',fs:11.5,w:600});
+        for(let c=0;c<P;c++){const n=st.h[gi][c];g+=rect(x-bw/2+c*(cw+3),y-ch/2,cw,ch,cols[c],{rx:2,op:(0.18+0.82*(n-1)/(P-1)).toFixed(2),stroke:'var(--line)'})+T(x-bw/2+c*(cw+3)+cw/2,y+ch/2+12,n,{a:'middle',fs:9.5,fill:'var(--mute)'})}});
+      return svg(w,H,g,'Ring all-reduce on four GPUs, state '+k)}
+    function pair(w){const nar=w<480,H=nar?220:230,x=[w*0.25,w*0.75],y=70;let g='';
+      [0,1].forEach(i=>{g+=T(x[i],y-26,'GPU '+i,{a:'middle',fs:12,w:600})+rect(x[i]-40,y-16,38,30,'var(--c1)',{rx:3,op:.5})+rect(x[i]+2,y-16,38,30,'var(--c2)',{rx:3,op:.5})+T(x[i]-21,y+4,'half 1',{a:'middle',fs:9.5})+T(x[i]+21,y+4,'half 2',{a:'middle',fs:9.5})});
+      g+=T(w/2,y+44,'step 1 (reduce-scatter): each sends one half, n/2, and adds the half it gets',{a:'middle',fs:nar?9.5:11});
+      g+=T(w/2,y+64,'step 2 (all-gather): they swap the summed halves, n/2 each',{a:'middle',fs:nar?9.5:11});
+      g+=T(w/2,y+92,'each GPU sends n and receives n, both at once:',{a:'middle',fs:nar?10:11.5,w:600});
+      g+=T(w/2,y+110,'four copies through host memory (section 4), about 13 GB/s each way',{a:'middle',fs:nar?10:11.5,w:600,fill:'var(--acc)'});
+      g+=line(x[0]+42,y-6,x[1]-42,y-6,'var(--c2)',{w:2})+line(x[0]+42,y+6,x[1]-42,y+6,'var(--c2)',{w:2});
+      return svg(w,H,g,'The bench: an all-reduce on two GPUs')}
+    const cap=['Setup: 4 GPUs, 4 chunks each; the number under a chunk counts the GPUs summed into it (1 = only its own).','Step 1: every GPU sends one chunk (n/4 bytes) to its right; the receiver adds it. All 4 links busy at once.','After step 3: each GPU holds one chunk summed over all 4 GPUs (4 under it): a reduce-scatter.','After step 6: every chunk on every GPU is the full sum. Each GPU sent 6 × n/4 = 1.5 n bytes.','The bench, p = 2: two steps of n/2 each way per GPU, as four copies at once through host memory.'];
+    function draw(i){const w=W(el);el.innerHTML=i<4?ring(w,steps[i]):pair(w);$('l8-f5-cap').innerHTML=cap[i]}
+    const an=RD.anim({card:'l8-f5-card',ctl:'l8-f5-ctl',n:5,draw,ms:4400,label:'Step',list:'sx-l8-f5'});RD.onResize(()=>an.redraw())})();
+
+  // section 5: NCCL time against size, four collectives and the model
+  reg(()=>{const el=$('l8-f5b');if(!el)return;const c=Dt.coll,a=Dt.ab_coll.alpha*1e6,b=Dt.ab_coll.beta/1e6,ml=[];for(let e=3;e<=30.01;e+=0.25)ml.push([2**e,a+2**e/b]);
+    const p=k=>c[k].map(x=>[x[0],x[1]]);
+    el.innerHTML=loglog({width:W(el),x:[6,2**31],y:[5,3e5],xt:[16,4096,1048576,1073741824],yt:[10,100,1000,10000,100000],
+      series:[{name:'model',pts:ml,c:'var(--acc)',line:1,lw:1.6},{name:'all-reduce',pts:p('all_reduce'),c:'var(--c2)',dots:1,line:1,lw:1},{name:'all-gather',pts:p('all_gather'),c:'var(--c3)',dots:1},{name:'broadcast',pts:p('broadcast'),c:'var(--c5)',dots:1}],label:'NCCL time against size on the bench'}).svg});
+
+  // section 6: per GPU each way, log bars
+  reg(()=>{const el=$('l8-f6');if(!el)return;const w=W(el),nar=w<480,lab=nar?108:190,x0=lab,x1=w-(nar?44:56),bh=nar?16:18,gap=8,top=24;
+    const rows=[['Bench all-reduce',N.coll.all_reduce.busbw_plateau,'var(--mute)'],['Bench, one copy alone',N.copy.h2d_pinned_gbps,'var(--mute)'],['PCIe 5.0 x16',63,'var(--acc)'],['MI300X, one pair',64,'var(--acc)'],['MI300X, all 7 links',448,'var(--acc)'],['H100 NVLink 4',450,'var(--acc)'],['B200 NVLink 5',900,'var(--acc)'],['Rubin NVLink 6',1500,'var(--acc)']];
+    const lo=8,hi=2400,X=v=>x0+(Math.log10(v)-Math.log10(lo))/(Math.log10(hi)-Math.log10(lo))*(x1-x0);let g='';
+    [10,30,100,300,1000].forEach(v=>{g+=line(X(v),top-4,X(v),top+rows.length*(bh+gap),'var(--line)')+T(X(v),top-8,f0(v),{a:'middle',fs:9.5,fill:'var(--mute)'})});
+    rows.forEach((r,i)=>{const y=top+i*(bh+gap);let l=r[0];if(nar)l=l.replace(' (4 copies)','').replace(', one copy alone',', 1 copy').replace(', all 7 links',', 7 links');
+      g+=T(lab-6,y+bh*.72,l,{a:'end',fs:nar?9.5:11.5})+rect(x0,y,X(r[1])-x0,bh,r[2],{rx:3,op:.85})+T(X(r[1])+4,y+bh*.72,f1(r[1]),{fs:nar?9.5:11,w:600})});
+    const xd=X(N.world.dram_gbps);g+=line(xd,top-4,xd,top+rows.length*(bh+gap),'var(--bad)',{dash:'4 3'})+T(xd-3,top+rows.length*(bh+gap)+12,'bench DRAM 1,684',{a:'end',fs:10,fill:'var(--bad)'});
+    el.innerHTML=svg(w,top+rows.length*(bh+gap)+18,g,'GB/s each way per GPU: the bench against datacenter links, log scale')});
+
+  // section 7: the traced step in 1 ms slices, and the bound
+  reg(()=>{const el=$('l8-f7');if(!el)return;const w=W(el),nar=w<480,bins=Dt.trace.bins,n=bins.compute.length,x0=nar?30:40,x1=w-8,ht=nar?60:72,top=16,bw=(x1-x0)/n;let g='';
+    g+=T(x0,11,'share of each 1 ms slice busy',{fs:10,fill:'var(--mute)'});
+    for(let i=0;i<n;i++){const c=bins.compute[i],k=bins.nccl[i],x=x0+i*bw;if(c>0)g+=rect(x,top+ht*(1-c),bw+0.3,ht*c,'var(--c2)');if(k>0)g+=rect(x,top+ht*(1-c-k),bw+0.3,ht*k,'var(--c4)')}
+    g+=line(x0,top+ht,x1,top+ht,'var(--mute)');[0,50,100,150].forEach(v=>{const x=x0+v*bw;g+=line(x,top+ht,x,top+ht+4,'var(--mute)')+T(x,top+ht+15,v+' ms',{a:'middle',fs:10,fill:'var(--mute)'})});
+    const xs=x0+N.trace.first_nccl_ms*bw;g+=line(xs,top-4,xs,top+ht,'var(--bad)',{dash:'3 3'})+T(xs+3,top+8,'sum starts, '+f1(N.trace.first_nccl_ms)+' ms',{fs:10,fill:'var(--bad)'});
+    g+=rect(x0,top+ht+24,10,8,'var(--c2)')+T(x0+14,top+ht+32,'forward and backward',{fs:10.5,fill:'var(--mute)'})+rect(x0+(nar?130:150),top+ht+24,10,8,'var(--c4)')+T(x0+(nar?144:164),top+ht+32,'NCCL (gradient sum)',{fs:10.5,fill:'var(--mute)'});
+    const H1=top+ht+40,box=document.createElement('div');D.draw(box,'timeline',{width:w,rows:[{label:'As measured',segs:[{ms:N.trace.compute_union,label:'compute',c:1},{ms:N.trace.nccl_union,label:'gradient sum',c:3},{ms:N.trace.idle_ms,c:'var(--mute)',dim:1}]},
+      {label:'Perfect overlap',segs:[{ms:N.trace.first_nccl_ms,label:'compute',c:1},{ms:N.trace.nccl_union,label:'gradient sum, compute under it',c:3}]}],unit:'ms',label:'The traced step and the bound with perfect overlap'});
+    el.innerHTML=svg(w,H1,g,'GPU 0 busy per 1 ms slice during one two-GPU step')+box.innerHTML});
+
+  // summary: the zoom ladder
+  reg(()=>{const el=$('l8-ladder');if(!el)return;D.draw(el,'zoomLadder',{hl:['node'],width:W(el)})});
+})();
+</script>
+<script>/* 28_js_l8_adv.js */
+// ---- Lesson 8 (Advanced tab): A3's tables, the measured time at every size against the two models, from window.L8 ----
+(function(){const L=window.L8,$=id=>document.getElementById(id);if(!L)return;
+  const sz=b=>b>=1073741824?(b/1073741824)+' GiB':b>=1048576?(b/1048576)+' MiB':b>=1024?(b/1024)+' KiB':b+' B';
+  const f=v=>v>=1000?Math.round(v).toLocaleString('en-US'):v>=10?v.toFixed(1):v.toFixed(2);
+  function table(id,title,rows,ab){const el=$(id);if(!el)return;const a=ab.alpha*1e6,b=ab.beta/1e6,af=ab.alpha_fit*1e6,bf=ab.beta_fit/1e6;
+    let h='<tr><th>'+title+'</th><th class="n">measured, µs</th><th class="n">read off the ends, µs</th><th class="n">error</th><th class="n">fitted, µs</th><th class="n">error</th></tr>';
+    rows.forEach(r=>{const n=r[0],m=r[1],p=a+n/b,q=af+n/bf,e=x=>Math.round(100*(x-m)/m)+'%';h+='<tr><td>'+sz(n)+'</td><td class="n">'+f(m)+'</td><td class="n">'+f(p)+'</td><td class="n">'+e(p)+'</td><td class="n">'+f(q)+'</td><td class="n">'+e(q)+'</td></tr>'});
+    el.innerHTML=h}
+  table('l8-a3-copy','Pinned copy, host to GPU 0',L.d.copy.h2d.pinned,L.d.ab_copy);
+  table('l8-a3-coll','All-reduce, 2 GPUs (NCCL)',L.d.coll.all_reduce,L.d.ab_coll);
+})();
+</script>
+<script>/* 99_js_tabs.js */
+// ---- Tabs ---- (replace nf-tab with the page prefix plus "-tab", e.g. gm-tab, so each page remembers its own last tab)
+(function(){
+  const bar=document.getElementById('tabs');const btns=[...bar.querySelectorAll('button')];
+  const shown={};
+  function show(id,save){
+    btns.forEach(b=>b.setAttribute('aria-selected',b.dataset.t===id?'true':'false'));
+    document.querySelectorAll('.tab').forEach(t=>{t.hidden=t.id!==id});
+    // charts in a newly shown tab measure their width now
+    (window.TAB_RENDER&&window.TAB_RENDER[id]||[]).forEach(f=>{try{f()}catch(e){}});
+    shown[id]=1;dispatchEvent(new Event('resize'));
+    if(save){try{localStorage.setItem('cg-tab',id)}catch(e){}}
+  }
+  btns.forEach(b=>b.addEventListener('click',()=>show(b.dataset.t,true)));
+  bar.addEventListener('keydown',e=>{const i=btns.findIndex(b=>b.getAttribute('aria-selected')==='true');
+    if(e.key==='ArrowRight'||e.key==='ArrowLeft'){const n=btns[(i+(e.key==='ArrowRight'?1:btns.length-1))%btns.length];n.focus();show(n.dataset.t,true)}});
+  // links inside the reading tab that point at other tabs
+  document.querySelectorAll('a[data-tab]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();show(a.dataset.tab,true);const to=a.dataset.to&&document.getElementById(a.dataset.to);(to||bar).scrollIntoView({block:'start'})}));
+  let start='t-read';try{const v=localStorage.getItem('cg-tab');if(v&&document.getElementById(v))start=v}catch(e){}
+  // a link may name a tab in the URL (page/#t-kv): open it
+  try{const h=decodeURIComponent(location.hash.slice(1));if(h.startsWith('t-')&&document.getElementById(h))start=h}catch(e){}
+  show(start,false);
+})();
+</script>
+</div></body></html>
