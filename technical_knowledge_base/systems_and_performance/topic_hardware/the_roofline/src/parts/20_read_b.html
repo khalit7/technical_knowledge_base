@@ -1,0 +1,44 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="rf-ai">
+<h2><span class="num">1</span>Arithmetic intensity: how much arithmetic does each byte buy?</h2>
+<p class="dl-def"><b>Arithmetic intensity</b>: the FLOPs an operation does for each byte it moves between memory and the chip. In this course the bytes are the least traffic to and from DRAM: every input read once, every output written once.</p>
+<p><b>Why one number decides.</b> Lesson 0's two floors were FLOPs &divide; peak and bytes &divide; bandwidth. The arithmetic floor is the larger exactly when FLOPs &divide; bytes is larger than peak &divide; bandwidth (multiply both sides by peak &divide; bytes). So a single ratio of the operation, its FLOPs per byte, set against a single ratio of the GPU, tells which floor wins. This section counts the operation's ratio; section 3 measures the GPU's.</p>
+<p><b>The worked instance: one weight, three batches.</b> A word on names first: a matmul (matrix multiplication) here multiplies an <i>M</i> &times; <i>K</i> matrix (<i>M</i> rows, <i>K</i> columns) by a <i>K</i> &times; <i>N</i> matrix, giving an <i>M</i> &times; <i>N</i> output; in this course <i>M</i>, <i>N</i> and <i>K</i> always mean these three sizes. In <code>x @ W</code> the input <code>x</code> has <i>M</i> rows of <i>K</i> = 8,192 numbers (one row per token), the weight <code>W</code> is <i>K</i> &times; <i>N</i> = 8,192 &times; 8,192, and each of the <i>M</i> &times; <i>N</i> outputs is a sum of <i>K</i> multiply-adds, so the matmul does 2<i>MKN</i> FLOPs. In bf16 every number is 2 bytes, so it moves at least 2(<i>MK</i> + <i>KN</i> + <i>MN</i>) bytes, and its intensity is <i>MKN</i> &divide; (<i>MK</i> + <i>KN</i> + <i>MN</i>); with <i>K</i> = <i>N</i> = 8,192 that is 8,192<i>M</i> &divide; (8,192 + 2<i>M</i>). The figure steps through the cases:</p>
+<ol class="sx" id="sx-rf-ai">
+<li><b>Setup.</b> Three matrices drawn to scale: the input <code>x</code> (<i>M</i> rows of 8,192), the weight <code>W</code> (8,192 &times; 8,192, 134.2 MB), the output (<i>M</i> rows of 8,192). Under each, the bytes it moves; below them, the FLOPs and their ratio.</li>
+<li><b>1 row: intensity 1.0.</b> 2 &times; 1 &times; 8,192 &times; 8,192 = <span class="v">134.2 million</span> FLOPs, and 134.2 MB of weight plus 16 KB in and 16 KB out: <span class="v">134.25 MB</span>. Each 2-byte weight arrives, is used in one multiply-add (2 FLOPs) and is dropped: 1 FLOP per byte. Calls repeated in a loop do not help: at 128 MiB the weight is larger than the 96 MiB L2, so it cannot stay there between calls and streams from DRAM every time (the course world measured reads dropping to DRAM speed beyond 96 MiB; lesson 3).</li>
+<li><b>128 rows: intensity 124.</b> <span class="v">17.18 billion</span> FLOPs, 128 times more; the bytes grow only from 134.25 to <span class="v">138.4 MB</span>, because the weight is read once for all 128 rows. Each weight, once on the chip, serves 128 rows.</li>
+<li><b>8,192 rows: intensity 2,731.</b> <span class="v">1.10 trillion</span> FLOPs (2 &times; 8,192&sup3;) on three matrices of 134.2 MB each, <span class="v">402.7 MB</span>: the input and output have grown to the weight's size, so the intensity grows more and more slowly with <i>M</i>, towards 8,192 &divide; 2 = 4,096 as <i>M</i> grows without end (divide the layer's 8,192<i>M</i> &divide; (8,192 + 2<i>M</i>) through by <i>M</i>: 8,192 &divide; (8,192 &divide; <i>M</i> + 2), and 8,192 &divide; <i>M</i> goes to 0).</li>
+<li><b>An addition: intensity 0.17.</b> <code>c = a + b</code> on bf16 vectors does 1 FLOP per element and moves 6 bytes (read 2 and 2, write 2), however long the vectors: <span class="v">0.17</span> FLOPs per byte. Elementwise operations (additions, activations such as ReLU: each output element from the matching input elements) sit at about 1 FLOP per byte or below, and so do normalisations, which add a small sum over each row.</li>
+</ol>
+<p>Intensity counts how many times each byte is used once it reaches the chip. For a matmul that is about the number of rows sharing the weight, as long as they are few; for an elementwise operation it is a fraction of one, whatever the size.</p>
+<div class="fm"><div class="eq">arithmetic intensity <i>I</i> = FLOPs &divide; bytes moved (FLOPs per byte)</div>
+<div class="eq">matmul in bf16: <i>I</i> = 2<i>MKN</i> &divide; 2(<i>MK</i> + <i>KN</i> + <i>MN</i>) = <i>MKN</i> &divide; (<i>MK</i> + <i>KN</i> + <i>MN</i>)</div>
+<div class="eq">&asymp; <i>M</i> when <i>M</i> is much smaller than <i>K</i> and <i>N</i></div>
+<div class="eq">128 rows: 128 &times; 8,192&sup2; &divide; (128 &times; 8,192 + 8,192&sup2; + 128 &times; 8,192) = 124.1</div></div>
+<pre class="code"># least DRAM traffic: read x and W once, write the output once
+def intensity(M, K, N, bytes_per_number=2):
+    flops = 2 * M * K * N
+    nbytes = bytes_per_number * (M * K + K * N + M * N)
+    return flops / nbytes
+
+intensity(1, 8192, 8192)      # 1.0
+intensity(128, 8192, 8192)    # 124.1
+intensity(8192, 8192, 8192)   # 2730.7</pre>
+<details class="why"><summary>Why count the least traffic, not what a kernel actually moves?</summary><div>A real kernel can move more than the least: if the blocks (groups of GPU threads, each run on one of the GPU's processors; lesson 2) that compute different tiles of the output (a tile is one block's piece of the output) each fetch the same rows of <code>x</code> from DRAM, those bytes are read many times. It can also move less from DRAM than it asks for, when a repeated input is still in the 96 MiB L2 cache. The least traffic is what the operation must move on any GPU, so it gives the floor; how close a kernel comes to it is the kernel's quality, not the operation's intensity. The bench cannot count a kernel's real DRAM traffic: that needs the GPU's hardware counters, which are reserved for administrators on this machine (world README). Section 5 of the Advanced tab ({{A5|#t-adv}}) shows a roof for the L2 as well.</div></details>
+<div class="wrong"><div class="t">Tempting, but wrong: "intensity is a property of the GPU"</div>It is a property of the operation and its shapes: the same weight gave 1.0, 124 and 2,731 on one GPU. It also depends on the number format: with 1-byte weights (fp8, lesson 5) the same matmul moves about half the bytes for the same FLOPs, so its intensity about doubles (exactly, if the inputs and outputs are 1 byte too; at 1 row the weight is nearly all the bytes anyway). The GPU has its own ratio, peak &divide; bandwidth, which section 3 calls the ridge point.</div>
+<details class="dl-chk"><summary><b>Check (optional):</b> the 0.5B guest's MLP up-projection multiplies the token's 896 numbers by an 896 &times; 4,864 weight. What is its intensity at batch 1 (one token), and at batch 64?</summary><div>Batch 1: 2 &times; 896 &times; 4,864 = 8.72 million FLOPs on 2 &times; (896 + 896 &times; 4,864 + 4,864) = 8.73 MB: intensity 1.0. Batch 64: 64 &times; 896 &times; 4,864 &divide; (64 &times; 896 + 896 &times; 4,864 + 64 &times; 4,864) = 59.0, a little under 64 because the 64 inputs and outputs add bytes too.</div></details>
+<div class="llm"><div class="t">AT SCALE</div>
+<p>The count is the same on any chip. Llama 3.1 8B's 4,096 &times; 4,096 query weight (33.6 MB in bf16) used by one token has an intensity of about 1: on an H100 SXM (989.5 TFLOP/s dense bf16, 3.35 TB/s, NVIDIA, read 2026-12-18) its arithmetic needs 0.034 &micro;s and its bytes 10.0 &micro;s (calculated).</p></div>
+<p class="recap"><b>So far:</b> arithmetic intensity is FLOPs per byte of least traffic; for a matmul whose input has <i>M</i> rows it is about <i>M</i> while <i>M</i> is small, and for an elementwise operation it is below 1 at any size. Next: given an intensity, how fast can a kernel run on the bench?</p>
+<p class="srcs">Sources: the 8192 layer's runs, this page's <code>src/bench/m_l4.py rows</code> (<code>src/runs/l4_rows.json</code>); counts in <code>src/out/l4.json</code> (<code>src/code/l4_numbers.py</code>); the 0.5B guest's shapes from its config (Hugging Face, Qwen/Qwen2.5-0.5B-Instruct); H100 SXM: NVIDIA's H100 page.</p>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card" id="rf-ai-card">
+<div class="rd-ph">Same weight, three intensities: the more rows share each weight read, the more arithmetic per byte</div>
+<div id="rf-ai-svg" class="rf-fig"></div>
+<div class="an-ctl" id="rf-ai-ctl"></div>
+<p class="an-cap" id="rf-ai-cap"></p>
+</div>
+</div></div></div>

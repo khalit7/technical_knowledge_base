@@ -26,10 +26,10 @@ Update this table at every change of stage (it is the record a resumed session t
 | Lesson 1 What a processor does (`what_a_processor_does`, new) | PUBLISHED | 39 + 4 min; Notion 43a5c17b0d0d817e96c9fc10a12fd4d1; relinked in L0 and L2; L3/L4/L5 relink at their publish |
 | Lesson 2 Inside a GPU (`gpu_architecture`, reused) | PUBLISHED 783bb2972 | 40 + 8 min; s3 ended at 3 (recorded); retitled everywhere |
 | Lesson 3 Memory (`memory_technology`, reused) | PUBLISHED | 44 + 6 min; retitled "Memory: the hierarchy from registers to DRAM" (pages.json, Notion, OWNERS); time quotes updated on 13 pages (performance_math: L6 author) |
-| Lesson 4 The roofline (`the_roofline`, new) | fixing r5 | r5: s4 at 3 only; expert 1 error (fusion ceiling); `l4/fix_r5.txt` sent; round 6 last |
-| Lesson 5 Number formats in silicon (`number_formats_in_silicon`, new) | fixing r4 | r4: s3 at 2, s4 s5 at 3; expert 2 errors; `l5/fix_r4.txt` sent (split section 3) |
+| Lesson 4 The roofline (`the_roofline`, new) | PUBLISHED | 36 + 6 min; Notion 43a5c17b0d0d81d3b56ff233fb3e0298; linked from L0, L2, L3; L5 relinks at its publish |
+| Lesson 5 Number formats in silicon (`number_formats_in_silicon`, new) | fixing r5 | r5: opening, s3, s4, s5 at 3; expert 1 error; `l5/fix_r5.txt` sent (one reference table); round 6 last |
 | Lesson 6 Performance math (`performance_math`, reused) | authoring | brief_l6.txt; author running |
-| Lesson 7 Power, clocks and heat (`power_clocks_and_heat`, new) | todo | |
+| Lesson 7 Power, clocks and heat (`power_clocks_and_heat`, new) | authoring | brief_l7.txt; author running |
 | Lesson 8 Connecting GPUs in a node (`connecting_gpus_in_a_node`, new) | todo | |
 | Lesson 9 Networks for clusters (`interconnects_and_scaling`, reused) | todo | prereqs L8, LLM L6 |
 | Lesson 10 TPUs and other accelerators (`tpus_and_other_accelerators`, reused) | todo | |

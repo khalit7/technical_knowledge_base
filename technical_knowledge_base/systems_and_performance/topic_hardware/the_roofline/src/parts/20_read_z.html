@@ -1,0 +1,44 @@
+
+<section id="rf-sum">
+<h2>Summary for later</h2>
+<div class="sum">
+<p class="slogan">Count FLOPs per byte; the roof tells you which wall you hit.</p>
+<p><b>This lesson's 6 core ideas:</b></p>
+<ol class="dl-core">
+<li><b>Arithmetic intensity</b>: FLOPs per byte of least DRAM traffic. For a matmul whose input has <i>M</i> rows, <i>MKN</i> &divide; (<i>MK</i> + <i>KN</i> + <i>MN</i>) in bf16, about <i>M</i> while <i>M</i> is small; elementwise operations are below 1.</li>
+<li><b>The roofline model</b>: attainable FLOP/s = min(peak, intensity &times; bandwidth); on the bench's tensor cores min(220.7 TFLOP/s, <i>I</i> &times; 1.684 TB/s). A ceiling, not a prediction: the 8192 layer's points sit under it, most within 20%.</li>
+<li><b>The ridge point</b>: peak &divide; bandwidth, 131 FLOPs per byte on the bench (117 from the datasheet; 295 on an H100). Below it memory-bound, above it compute-bound; the 8192 layer crosses at 135 rows.</li>
+<li><b>Decode and prefill on the roofline</b>: decode's intensity is about its batch while the caches are small (the 7B reaches the ridge at a batch of about 143 with 160 positions), and long contexts cap it below the ridge at any batch (each sequence's KV cache is its own); prefill's intensity is about the tokens in the pass: about 100 for one 128-token prompt (the output layer serves only its last token; just under the ridge), thousands for 64 prompts (compute-bound).</li>
+<li><b>Overhead: the third limit</b>: GPU time &ge; &Sigma; [max(FLOPs &divide; peak, DRAM bytes &divide; bandwidth) + about 0.8 to 0.9 &micro;s per kernel], and eager step &ge; max(GPU time, kernels &times; CPU cost per kernel: about 2.5 &micro;s bare, 4.66 &micro;s in the 0.5B guest's code); a step of many small kernels, like the 0.5B guest's 1,205, is set by these fixed costs, not by either roof.</li>
+<li><b>Kernel fusion</b>: one kernel for a chain, intermediates kept in registers; a memory-bound chain's time falls with its bytes (939.5 to 402.7 MB, 2.37 times faster), and small chains lose launches.</li>
+</ol>
+<p><b>The puzzle, answered.</b></p>
+<div class="tw"><table class="dl-t">
+<tr><th>Measured</th><th>Why</th><th>Section</th></tr>
+<tr><td>1 row &times; 8192 weight: 1.6 TFLOP/s</td><td>Intensity 1.0: memory-bound, 95% of its memory roof; the 128 MiB weight's read is the time</td><td>1, 2</td></tr>
+<tr><td>128 rows: 171 TFLOP/s in 100.3 &micro;s</td><td>Intensity 124, just under the ridge: the same weight read serves 128 rows</td><td>3</td></tr>
+<tr><td>8,192 rows: 220 TFLOP/s</td><td>Intensity 2,731: compute-bound, on the compute roof</td><td>2, 3</td></tr>
+<tr><td>0.5B decode, plain PyTorch: 0.17 TFLOP/s</td><td>Memory-bound in principle, but the CPU's 5.61 ms of issuing 1,205 kernels (4.66 &micro;s each) sets the step, far above the 0.59 ms memory floor; a CUDA graph gives 2.40 ms: the kernels' partial-speed reads plus about a thousand fixed costs</td><td>4, 5</td></tr>
+<tr><td>7B prefill of 64 prompts: 194 TFLOP/s</td><td>Intensity 7,581: compute-bound, 88% of the roof</td><td>4</td></tr>
+</table></div>
+<div class="tw"><table class="dl-t">
+<tr><th>Term</th><th>Meaning</th></tr>
+<tr><td>Arithmetic intensity</td><td>FLOPs per byte of least memory traffic</td></tr>
+<tr><td>Roofline, memory roof, compute roof</td><td>min(peak, intensity &times; bandwidth); its sloped and flat parts</td></tr>
+<tr><td>Ridge point</td><td>Peak &divide; bandwidth, where the roofs meet</td></tr>
+<tr><td>Memory-bound, compute-bound</td><td>Intensity below or above the ridge: bytes or FLOPs set the floor</td></tr>
+<tr><td>Overhead, launch overhead, overhead-bound</td><td>Time outside arithmetic and traffic; the CPU's cost to start a kernel; a step whose kernel count sets its time</td></tr>
+<tr><td>CUDA graph</td><td>A recorded sequence of kernels replayed by one call</td></tr>
+<tr><td>Kernel fusion, epilogue</td><td>Several operations in one kernel; elementwise work fused into a matmul's last step</td></tr>
+</table></div>
+</div>
+<div class="s3sp"><div class="s3L">
+<p><b>Next: lesson 5, Number formats in silicon (coming).</b> This lesson kept every number in bf16. Lesson 5 changes the format: fp8 halves the bytes per weight and, on the tensor cores, raises the peak, so the compute roof rises and the ridge moves up, while a step's intensity also roughly doubles; lesson 5 computes by how much, and it measures the bench's fp8 rates and asks what the extra speed costs in accuracy.</p>
+<p class="small mute">The Advanced tab keeps the model's assumptions and history, the full 23-point sweep with its kernels, the fp32 lanes roofline, an L2 roof, the ridge points of datacenter chips, the 295, 308 and 345 arithmetic, the addition sweep's middle sizes and the run details.</p>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">The zoom ladder: this lesson worked on two rungs, GPU memory and the whole GPU</div>
+<div id="rf-ladder"></div>
+<p class="an-cap">The course's seven rungs, from one multiply-add to the data centre; the roofline sets the whole GPU's arithmetic against its memory.</p>
+</div></div></div></div>
+</section>
+</div>

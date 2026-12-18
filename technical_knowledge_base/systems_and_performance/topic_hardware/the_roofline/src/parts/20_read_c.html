@@ -1,0 +1,41 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="rf-roof">
+<h2><span class="num">2</span>The roofline model: how fast can a kernel go at a given intensity?</h2>
+<p class="dl-def"><b>The roofline model</b>: the fastest a kernel can run, in FLOP/s, is the smaller of the GPU's peak FLOP/s and its intensity times the memory bandwidth. Drawn against intensity on log-log axes, that ceiling is two straight lines: a sloped <b>memory roof</b> and a flat <b>compute roof</b>.</p>
+<p><b>Where the two roofs come from.</b> Both are the best the bench was measured to do, not the datasheet's promises. The compute roof is the 8192 &times; 8192 bf16 matmul's 220.7 TFLOP/s on the tensor cores (the units that multiply small matrices in one instruction; lesson 2), held at 2,647 MHz by the 600 W cap (602 W read; NVIDIA's datasheet says 209.5 at 2,407 MHz). The memory roof is reading a 4 GiB array, far larger than the L2, at 1,684 GB/s (2,925 MHz, 402 W; the datasheet says 1,792). Each is the median of 5 repeats from the course world. The compute roof moves with the SM clock it ran at; the memory roof is set mostly by the DRAM, which runs on its own clock (13,801 MHz in these runs, not varied here): 1,684 GB/s is 95% of the 1,766 GB/s peak at that clock (the datasheet's 1,792 is at 14,001 MHz). Both are measured rates, not hardware limits, so a run can come close or slightly exceed them; this lesson's 8,192-row run comes within 0.3% of the compute roof (220.0).</p>
+<p><b>The worked instance.</b> Take the 1-row case of section 1: 134.2 million FLOPs and 134.25 MB. Reading 134.25 MB at 1,684 GB/s takes at least 79.7 &micro;s, so in that time it can finish at most 134.2 million FLOPs: 1.68 TFLOP/s, which is its intensity (1.0) &times; 1.684 TB/s. That is the memory roof at intensity 1. The 8,192-row case needs at least 1.10 trillion &divide; 220.7 TFLOP/s = 4,982 &micro;s of arithmetic, so it can run at most 220.7 TFLOP/s: the compute roof. The figure draws both roofs and then the whole measured sweep, 23 row counts from 1 to 8,192:</p>
+<ol class="sx" id="sx-rf-roof">
+<li><b>Setup.</b> Across: arithmetic intensity in FLOPs per byte; up: TFLOP/s. Both axes are logarithmic: each grid line is ten times the one before, so a straight line of slope 1 means "ten times the intensity, ten times the speed".</li>
+<li><b>The memory roof.</b> TFLOP/s = intensity &times; 1.684 TB/s, a line of slope 1. The 1-row point sits just under it: <span class="v">1.60</span> TFLOP/s against a roof of 1.68, 95% (83.8 &micro;s, 2,947 MHz).</li>
+<li><b>The compute roof.</b> A flat line at 220.7 TFLOP/s. The 8,192-row point reaches <span class="v">220.0</span>, 99.7% of it (4,997 &micro;s, 2,640 MHz, 601 W).</li>
+<li><b>Every row count.</b> The 23 measured points follow the lower of the two lines: up the slope, then along the flat roof past the ridge (135 rows, section 3). Each sits under its roof, most within 20%.</li>
+<li><b>Below the roof.</b> At 16 rows the GPU ran at <span class="v">11.7</span> TFLOP/s, 44% of its roof of 26.8, in 183.5 &micro;s, while 12 rows took 98.4 &micro;s. The profiler (PyTorch's record of every kernel the GPU ran and its time) shows that cuBLAS picked a different kernel for 16 rows (one whose name lists 256 &times; 64 tiles instead of 128 &times; 64); why that kernel is slower was not profiled. The roofline cannot see such a choice.</li>
+</ol>
+<p>A kernel cannot finish its FLOPs faster than the peak allows, nor move its bytes faster than the bandwidth allows; whichever takes longer sets its speed. On a chart of speed against intensity, those two limits are the two roofs, and every kernel whose bytes come from DRAM lives under them (data served from the L2 can beat the DRAM roof, section 5).</p>
+<div class="fm"><div class="eq">attainable FLOP/s = min(peak FLOP/s, <i>I</i> &times; bandwidth)</div>
+<div class="eq">the bench's tensor cores: min(220.7 TFLOP/s, <i>I</i> &times; 1.684 TB/s)</div>
+<div class="eq">at <i>I</i> = 1.0: min(220.7, 1.68) = 1.68 TFLOP/s</div></div>
+<pre class="code"># FLOP/s at best, for intensity I in FLOPs per byte
+def roof(I, peak=220.7e12, bandwidth=1684e9):
+    return min(peak, I * bandwidth)
+
+roof(1.0) / 1e12        # 1.68  (measured 1 row: 1.60)
+roof(2730.7) / 1e12     # 220.7 (measured 8,192 rows: 220.0)</pre>
+<details class="why"><summary>Why is the ceiling the smaller of the two?</summary><div>A kernel's time is at least its FLOPs &divide; peak and at least its bytes &divide; bandwidth (lesson 0's two floors). Its speed is FLOPs &divide; time, so it is at most FLOPs &divide; (FLOPs &divide; peak) = peak, and at most FLOPs &divide; (bytes &divide; bandwidth) = <i>I</i> &times; bandwidth. Both hold at once, so the speed is at most the smaller one. On log axes, <i>I</i> &times; bandwidth is a straight line of slope 1 because log(<i>I</i> &times; bandwidth) = log <i>I</i> + log bandwidth. The model is Williams, Waterman and Patterson's (2009), who also used a measured bandwidth for the sloped roof; Advanced ({{A1|#t-adv}}) gives its assumptions.</div></details>
+<details class="why"><summary>Does every kernel have the same compute roof?</summary><div>No: the roof belongs to the units the kernel uses. The course world also measured a kernel that does its multiply-adds on the ordinary fp32 lanes (the simple units that do one multiply-add per clock each; lesson 2), not on the tensor cores: its compute roof is 109.3 TFLOP/s (a kernel doing 512 dependent multiply-adds per element, at 2,595 MHz: 97% of the lanes' peak at that clock, 21,760 lanes &times; 2 FLOPs &times; 2,595 MHz = 112.9) and its own memory roof 1,524 GB/s, so its ridge (section 3) sits at 72 FLOPs per byte instead of 131. Its memory roof, measured with the same kernel reading and writing, is lower than the read-only 1,684 (why was not measured); its arithmetic is half as fast. Advanced ({{A4|#t-adv}}) draws it.</div></details>
+<div class="wrong"><div class="t">Tempting, but wrong: "the roofline gives the time a kernel takes"</div>It gives the least time, the best case. The 16-row point is the same weight on the same GPU at 44% of its roof, because of the kernel the library chose. The roofline tells you what is possible and which resource sets that limit; how close a kernel gets is a separate measurement.</div>
+<details class="dl-chk"><summary><b>Check (optional):</b> before looking at the figure, what is the roof for 32 rows (intensity 31.75), and would you expect the measured point near it?</summary><div>min(220.7, 31.75 &times; 1.684) = 53.5 TFLOP/s, on the memory roof. Measured: 46.8 TFLOP/s, 87% of it (91.8 &micro;s, 2,947 MHz).</div></details>
+<div class="llm"><div class="t">AT SCALE</div>
+<p>An H100 SXM's roofline has a compute roof of 989.5 TFLOP/s (dense bf16) and a memory roof of 3.35 TB/s (NVIDIA's datasheet, read 2026-12-18). At intensity 1 its memory roof is 3.35 TFLOP/s, 0.34% of its compute roof: a batch-1 decode can use at most a three-hundredth of its tensor cores.</p></div>
+<p class="recap"><b>So far:</b> a kernel's speed is at most min(peak, intensity &times; bandwidth); on the bench that is min(220.7 TFLOP/s, intensity &times; 1.684 TB/s), and the 8192 layer's measured points sit under those two lines, most within 20%. Next: where exactly does the slope end, and what does that tell you?</p>
+<p class="srcs">Sources: the roofs, the course world's <code>runs/matmul.json</code> and <code>runs/memory.json</code> (<code>numbers.json</code>); the sweep and kernel names, this page's <code>src/runs/l4_rows.json</code> (5 repeats of about 0.5 s each per point, the PyTorch profiler in a second pass); the fp32 lanes roofline, the world's <code>runs/roofline.json</code>; the model, {{Williams, Waterman and Patterson, Roofline (CACM, 2009)|https://doi.org/10.1145/1498765.1498785}}; H100 SXM: NVIDIA's H100 page.</p>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card" id="rf-roof-card">
+<div class="rd-ph">The roofline of the bench's tensor cores: a sloped memory roof, a flat compute roof, and the 8192 layer measured under them</div>
+<div id="rf-roof-svg" class="rf-fig"></div>
+<div class="an-ctl" id="rf-roof-ctl"></div>
+<p class="an-cap" id="rf-roof-cap"></p>
+</div>
+</div></div></div>

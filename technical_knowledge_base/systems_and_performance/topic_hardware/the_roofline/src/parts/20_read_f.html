@@ -1,0 +1,94 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="rf-over">
+<h2><span class="num">5</span>Overhead: the third limit</h2>
+<p class="dl-def"><b>Overhead</b>: time a kernel costs that is neither its arithmetic nor its memory traffic, above all <b>launch overhead</b>, the CPU-side work of asking the GPU to run a kernel (Python, PyTorch and the CUDA driver choosing it, packing its arguments and queuing it). Overhead puts a third floor under a step: the number of kernels times the cost of one.</p>
+<p><b>The worked instance: one addition, every size.</b> The figure times <code>c = a + b</code> on bf16 vectors from 1,024 elements (6 KB moved) to 268 million (1.61 GB), once launched from Python one call at a time and once replayed from a CUDA graph (lesson 0: the GPU's own recording of a sequence of kernels, replayed by a single call, so the CPU stops launching each one). The measure on the vertical axis is time per addition, not FLOP/s, because the point is a time that does not depend on the work:</p>
+<ol class="sx" id="sx-rf-over">
+<li><b>Setup.</b> Across: elements per vector; up: &micro;s per addition, both on log scales. The line: the memory floor, 6 bytes per element &divide; 1,684 GB/s. Each size: 5 repeats of about 0.5 s, 2,610 to 2,970 MHz.</li>
+<li><b>Launched one at a time.</b> From 1,024 to about a million elements, the addition takes <span class="v">2.51 to 2.63</span> &micro;s whatever its size: 1,000 times more bytes, the same time. That is the launch from Python, the CPU's cost: the GPU, done with each addition sooner, waits for the CPU.</li>
+<li><b>From a CUDA graph.</b> The same additions take <span class="v">0.82 to 1.02</span> &micro;s up to 262,144 elements: the CPU's part is gone, and what is left is the GPU's own cost to start and finish a kernel (0.87 &micro;s per kernel in a graph, measured by the world).</li>
+<li><b>Large vectors.</b> From 64 million elements on, both lines meet the memory floor: <span class="v">1,577</span> GB/s, 94% of the memory roof, and the launch is a fraction of a percent of the time. In between, the additions beat the line (up to 7.3 TB/s at 8 million elements): their vectors, up to 96 MiB and partly just above it, stay in the L2 between repeats, and the line is a DRAM floor.</li>
+</ol>
+<p>Every kernel costs a fixed amount before it moves its first byte. When a kernel's bytes and FLOPs take less than that, its time is the fixed cost, and neither roof says anything about it. Three per-kernel costs matter:</p>
+<div class="tw"><table class="dl-t">
+<tr><th>Per-kernel cost</th><th>On the bench</th><th>Use it for</th></tr>
+<tr><td>A bare launch from PyTorch (CPU)</td><td class="n">2.5 to 2.6 &micro;s</td><td>a rough estimate of eager issuing when the model's code is unknown</td></tr>
+<tr><td>The 0.5B guest's eager code per kernel (CPU)</td><td class="n">4.66 &micro;s</td><td>its real issuing: the launch plus the model's Python between launches (lesson 0: 5.61 ms to issue 1,205 kernels)</td></tr>
+<tr><td>The GPU's fixed start and finish</td><td class="n">about 0.8 to 0.9 &micro;s</td><td>every kernel, eager or graphed</td></tr>
+</table></div>
+<p><b>The combining rule.</b> On the GPU each kernel takes at least the larger of its arithmetic time and the time to bring in the bytes that must come from DRAM, plus about 0.8 to 0.9 &micro;s of fixed cost; the kernels run one after another, so these add. Bytes already in the L2 from earlier work do not count: that is how the graphed additions of a million elements, whose 6.3 MB stay in the L2, take 1.64 &micro;s against a DRAM time of 3.74. Leaving them out keeps the rule a floor, not a prediction; which bytes sit in the L2 depends on the working set against its 96 MiB, and the L2 has its own finite rate (lesson 3). On the CPU, eager PyTorch issues every kernel, and launches are asynchronous (the CPU queues a kernel and goes on while the GPU runs earlier ones; CUDA C++ Programming Guide), so issuing is a second floor beside the GPU's:</p>
+<div class="fm"><div class="eq">GPU time &ge; &Sigma; over kernels [ max(FLOPs &divide; peak, DRAM bytes &divide; bandwidth) + about 0.8 to 0.9 &micro;s ]</div>
+<div class="eq">step &ge; max(GPU time, kernels &times; CPU cost per kernel)</div></div>
+<p class="small mute">Measured: the bare launch 2.51 to 2.63 &micro;s here, 2.63 in the world's run; the GPU's fixed cost 0.96 &micro;s for one tiny kernel alone, 0.866 each in a graph of 1,000 (used below), 0.82 to 1.02 for the additions: in a chain one kernel's finish overlaps the next one's start a little, and larger additions add some time of their own.</p>
+<p><b>The 0.5B guest's step as a CUDA graph.</b> Its 988 MB of weights are ten times the L2, so they come from DRAM every step and every kernel is memory-bound. The rule gives 1.63 ms; the measured 2.40 ms adds what each kernel group loses: its time in lesson 0's split (lesson 0's section 6, the profiler on the graph replay), minus its memory floor, minus its kernels &times; 0.866 &micro;s:</p>
+<div class="tw"><table class="dl-t">
+<tr><th>Part of the graphed step</th><th>ms</th></tr>
+<tr><td>Memory floor: 990 MB of weights and cache &divide; 1,684 GB/s</td><td class="n">0.59</td></tr>
+<tr><td>Fixed costs: 1,205 kernels &times; 0.866 &micro;s</td><td class="n">1.04</td></tr>
+<tr><td><b>The rule's floor</b></td><td class="n"><b>1.63</b></td></tr>
+<tr><td>+ the layers' 168 matmuls: 0.905 measured &minus; 0.425 &minus; 0.146; their floor is 47% of their time (0.425 &divide; 0.905; 56% without the fixed costs); weights of 0.23 to 8.7 MB; likely cause (lesson 0, not measured): too few bytes in flight at each kernel's start and end (lesson 2, Little's law); the 7B's larger ones reach 93% the same way</td><td class="n">0.33</td></tr>
+<tr><td>+ the 24 attention kernels: 0.313 measured &minus; 0.001 &minus; 0.021, 13.1 &micro;s each for at most 82 KB; cause not measured</td><td class="n">0.29</td></tr>
+<tr><td>+ the 1,012 small kernels (elementwise operations, normalisations, copies): 1.005 measured &minus; 0.876</td><td class="n">0.13</td></tr>
+<tr><td>+ the output layer (0.168 measured, 96% of its floor) and the gaps, time between one kernel's end and the next one's start (0.012)</td><td class="n">0.02</td></tr>
+<tr><td><b>Measured</b></td><td class="n"><b>2.40</b></td></tr>
+</table></div>
+<p><b>The same step eager.</b> Here the CPU's floor is the larger: 1,205 &times; 4.66 &micro;s = 5.61 ms of issuing (lesson 0 timed the call until it returned), against 2.45 ms of kernels on the GPU (lesson 0's profile of the eager step). The step is the issuing plus the 0.15 ms the GPU needs to finish the queued kernels after the call returns: 5.77 ms, as measured. A graph's CPU part is 0.05 ms for the whole step (lesson 0, same timing), which is why the GPU sets the graphed step. The bare launch alone would have estimated about 3.0 to 3.2 ms: too low, because the model's own Python runs between the launches.</p>
+<details class="why"><summary>Why is the overhead not a roof on the roofline chart?</summary><div>The roofline's axes are intensity and FLOP/s, and overhead depends on neither: it is a fixed time per kernel. For one kernel of <i>F</i> FLOPs it caps the speed at <i>F</i> &divide; (cost per kernel), a horizontal line whose height depends on the kernel's size, so each kernel size would need its own line. That is why the figure here plots time against size instead, and why this lesson calls overhead the third limit rather than a third roof. Horace He's essay (Further reading) calls the three regimes compute, memory bandwidth and overhead.</div></details>
+<div class="wrong"><div class="t">Tempting, but wrong: "a step far below its roof needs a faster kernel"</div>The 0.5B step's problem is not one slow kernel; there are too many small ones for the work. The cure is fewer launches (CUDA graphs, at no change to any kernel: 5.77 ms to 2.40 ms) or fewer kernels (fusion, next section), not a better matmul. Before optimising a kernel, compare the step with its kernel count times the per-kernel costs.</div>
+<details class="dl-chk"><summary><b>Check (optional):</b> at what vector size does the memory floor of an addition (6 bytes per element at 1,684 GB/s) equal a bare launch of about 2.5 &micro;s?</summary><div>2.5 &micro;s &times; 1,684 GB/s = 4.2 MB = about 700,000 elements. Below that, launched one at a time, the addition is launch-bound (and in practice even later, since vectors that size sit in the L2, which is faster than DRAM).</div></details>
+<div class="llm"><div class="t">AT SCALE</div>
+<p>Serving engines replay decode steps from CUDA graphs: vLLM captures graphs for a set of batch sizes and runs each decode step on the smallest captured graph that covers its batch, padding the rest (vLLM's CUDA graphs design document, read 2026-12-18).</p></div>
+<p class="recap"><b>So far:</b> each kernel costs about 0.8 to 0.9 &micro;s on the GPU beyond its arithmetic and memory time, and eager PyTorch adds a CPU floor beside it (a bare launch about 2.5 &micro;s, the 0.5B guest's code 4.66 &micro;s per kernel); step &ge; max(GPU time, CPU issuing); a step of many small kernels hits that floor before either roof: the 0.5B guest's eager step is the CPU's 5.61 ms of issuing, and its graphed 2.40 ms is its kernels' partial-speed reads plus a thousand fixed costs. Next: removing kernels, and the bytes between them, by fusing.</p>
+<p class="srcs">Sources: the addition sweep, this page's <code>src/bench/m_l4.py add</code> (<code>src/runs/l4_add.json</code>; 20 additions per graph replay); launch costs, the course world's <code>runs/launch.json</code>; the 0.5B and 7B steps, the world's token runs and lesson 0's issue timing and kernel-group split (<code>lesson0/out/l0.json</code>); asynchronous launches, NVIDIA's CUDA C++ Programming Guide; the 2^24-element addition rerun on 2026-12-18 (<code>src/runs/l4_add24.json</code>: the first run's graph point ran at 1,447 MHz under the power cap); vLLM's CUDA graphs design document (docs.vllm.ai); Horace He, Making Deep Learning Go Brrrr From First Principles (2022).</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="rf-over-card">
+<div class="rd-ph">One addition, every size: flat at the launch cost, then on the memory floor</div>
+<div id="rf-over-svg" class="rf-fig"></div>
+<div class="an-ctl" id="rf-over-ctl"></div>
+<p class="an-cap" id="rf-over-cap"></p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="rf-fuse">
+<h2><span class="num">6</span>Kernel fusion: what does a memory-bound chain cost, and how do you cut it?</h2>
+<p class="dl-def"><b>Kernel fusion</b>: doing several operations in one kernel, so that the values passed between them stay in the chip's registers instead of being written to DRAM by one kernel and read back by the next. It removes bytes and launches; the FLOPs are unchanged.</p>
+<p><b>The worked instance: a bias, an activation and a residual.</b> <code>out = x + relu(h + bias)</code>, the kind of elementwise chain that follows a layer's matmul, on 65,536 rows of 1,024 bf16 numbers (<i>n</i> = 67.1 million elements). Written as three PyTorch operations it is three kernels, each memory-bound (intensity under 1):</p>
+<ol class="sx" id="sx-rf-fuse">
+<li><b>Setup.</b> Each bar is one kernel, its length the bytes it moves to and from DRAM (MB, counted), on one axis for both rows: the three unfused kernels on top, the fused one below. A memory-bound kernel's time follows its bytes, so the measured times are given in the caption. The same inputs; the results are bitwise equal.</li>
+<li><b>Kernel 1: <code>t1 = h + bias</code>.</b> Reads <i>h</i> and writes <i>t1</i>: 4 bytes per element (the bias row is tiny), 268 MB.</li>
+<li><b>Kernel 2: <code>t2 = relu(t1)</code>.</b> Reads <i>t1</i> back, writes <i>t2</i>: another 4 bytes per element, 268 MB.</li>
+<li><b>Kernel 3: <code>out = x + t2</code>.</b> Reads <i>x</i> and <i>t2</i>, writes <i>out</i>: 6 bytes per element, 403 MB. In all <span class="v">939.5 MB</span> and <span class="v">606.5 &micro;s</span>, at 1,549 GB/s.</li>
+<li><b>Fused: one kernel.</b> Reads <i>h</i> and <i>x</i>, writes <i>out</i>; <i>t1</i> and <i>t2</i> live only in registers. <span class="v">402.7 MB</span>, <span class="v">255.5 &micro;s</span>, at 1,576 GB/s: 2.37 times faster, as the bytes predict (939.5 &divide; 402.7 = 2.33).</li>
+</ol>
+<p>A memory-bound chain costs its total bytes. Every intermediate written by one kernel and read by the next is paid twice, so fusing them cuts the bytes; the FLOPs (3 per element: two additions and the ReLU's comparison, counted as one) do not change, so the intensity rises, from 0.21 to 0.5 FLOPs per byte, and the time falls with the bytes.</p>
+<div class="fm"><div class="eq">unfused: (4 + 4 + 6) bytes &times; <i>n</i> = 14<i>n</i> = 939.5 MB, floor 558 &micro;s</div>
+<div class="eq">fused: 6<i>n</i> = 402.7 MB, floor 239 &micro;s</div>
+<div class="eq">intensity: 3<i>n</i> FLOPs &divide; 14<i>n</i> bytes = 0.21 &nbsp;&rarr;&nbsp; 3<i>n</i> &divide; 6<i>n</i> = 0.5</div></div>
+<pre class="code"># the fused kernel, from this page's src/bench/m_l4.py (Triton: a Python GPU language)
+@triton.jit
+def fused_kernel(x, h, bias, out, n, width, BLOCK: tl.constexpr):
+    o = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    m = o &lt; n
+    hv = tl.load(h + o, mask=m).to(tl.float32)
+    bv = tl.load(bias + (o % width), mask=m).to(tl.float32)
+    xv = tl.load(x + o, mask=m).to(tl.float32)
+    # t1 and t2 never leave the registers
+    t = tl.maximum((hv + bv).to(tl.bfloat16).to(tl.float32), 0.0)
+    tl.store(out + o, (xv + t).to(tl.bfloat16), mask=m)</pre>
+<p>What the kernel does: each block of the GPU's threads takes <code>BLOCK</code> consecutive elements (<code>o</code> are their positions, <code>m</code> masks off positions past the end), loads <i>h</i>, the matching bias entry and <i>x</i>, computes in fp32 (as PyTorch's own bf16 kernels do inside, rounding once at the store), and stores only <i>out</i>. The one subtle line rounds <code>h + bias</code> to bf16 and back before the ReLU: the three PyTorch kernels store <i>t1</i> in bf16, so rounding at the same point makes the fused result bitwise equal to theirs; without it the fused kernel would be slightly more precise and the check could not be exact.</p>
+<p><b>Small tensors: fusion removes launches too.</b> The same chain on one row of 896 numbers (the 0.5B guest's width) moves 14.3 KB unfused and 7.2 KB fused (the 896-number bias row included), nothing for the memory; the kernels are pure overhead. In CUDA graphs, three kernels take 3.17 &micro;s and the fused one 1.01: three kernels' fixed costs against one. Launched from Python, the fused kernel takes 6.54 &micro;s against 9.98 for the three PyTorch calls: the gain is smaller there because one Triton launch from Python cost more on the bench than one PyTorch launch (6.54 &micro;s against about 2.5 for a small addition in section 5; why was not measured). <b>Back to the puzzle step.</b> In the 0.5B's graphed step the 1,012 small kernels take 1.005 ms, 0.876 of it fixed costs (section 5's table): fusing them can recover at most about 1 ms, less what the fused kernels cost; merging matmuls that read the same input into one larger one (q, k and v; gate and up) might also recover some of the matmuls' 0.33 ms; eager, fewer kernels also means less CPU issuing. None of this was measured here.</p>
+<details class="why"><summary>Why can a matmul not simply be fused away the same way?</summary><div>A matmul's output element needs a whole row of one input and a whole column of the other, so its intermediates cannot stay in one thread's registers; fusing across it needs tiling, where each block keeps a tile on chip. The elementwise operations that follow a matmul can be fused into its last step, an epilogue applied to each output tile before it is written: cuBLASLt offers bias, ReLU and GELU epilogues (NVIDIA's cuBLAS documentation). FlashAttention fuses the whole of attention, keeping the score matrix in on-chip memory so it never reaches DRAM; the CUDA course's {{Writing kernels|n:3c65c17b0d0d81b9ab89c1bb7238cb6c}} page owns how.</div></details>
+<div class="wrong"><div class="t">Tempting, but wrong: "fusion speeds things up by doing less arithmetic"</div>The fused kernel does exactly the same 3 FLOPs per element and gives bitwise the same result. It is faster only because it moves fewer bytes (and launches fewer kernels), which is why fusion pays for memory-bound and overhead-bound chains (a chain is overhead-bound when its kernel count, not its bytes or FLOPs, sets its time) and does nothing for a compute-bound matmul.</div>
+<details class="dl-chk"><summary><b>Check (optional):</b> a LayerNorm followed by a GELU is two memory-bound kernels on a tensor of <i>n</i> bf16 elements (ignore the norm's small weight vectors). How many bytes per element unfused, and fused?</summary><div>Unfused: the norm reads 2 and writes 2, the GELU reads 2 and writes 2: 8 bytes per element. Fused: read 2, write 2: 4. Expect about half the time when the tensor is large.</div></details>
+<div class="llm"><div class="t">AT SCALE</div>
+<p>Compilers do this automatically: <code>torch.compile</code>'s TorchInductor backend fuses chains of elementwise and reduction operations into generated Triton kernels, and the PyTorch 2 paper (Ansel et al., ASPLOS 2024) reports a 2.27 times geometric-mean inference speedup over eager on an A100 across 180+ models. The {{torch.compile from the user's side|n:3c65c17b0d0d8123a232d75bd7339ecb}} page owns how to use it.</p></div>
+<p class="recap"><b>So far:</b> fusing a memory-bound chain cuts its bytes to the chain's real inputs and outputs, and its time with them (2.37 times here); for small tensors it also removes launches. Next: the summary.</p>
+<p class="srcs">Sources: this page's <code>src/bench/m_l4.py fuse</code> (<code>src/runs/l4_fuse.json</code>: 5 repeats of about 0.5 s, 2,932 and 2,955 MHz, 10 calls per graph replay); cuBLASLt epilogues: NVIDIA's cuBLAS documentation; PyTorch 2: Ansel et al., ASPLOS 2024.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="rf-fuse-card">
+<div class="rd-ph">Three kernels against one, in bytes moved: the intermediates' round trips to DRAM are the difference</div>
+<div id="rf-fuse-svg" class="rf-fig"></div>
+<div class="an-ctl" id="rf-fuse-ctl"></div>
+<p class="an-cap" id="rf-fuse-cap"></p>
+</div></div></div></div>
