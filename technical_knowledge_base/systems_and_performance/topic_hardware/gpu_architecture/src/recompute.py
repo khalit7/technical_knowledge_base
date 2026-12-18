@@ -169,7 +169,7 @@ CHIPS = [
   "gb": 288, "tbs": 8.0, "node": "TSMC 4NP", "xtors": 208, "area": None, "src": ["bwu", "cc"], "note": "NVIDIA describes the GPU as 160 SMs in 8 GPCs; how many a shipping product enables is not stated"},
  {"id": "rubin", "name": "Rubin", "arch": "Rubin (2 dies)", "cc": None, "year": 2026, "dies": 2, "gpc_full": None, "gpc_on": None, "sm_full": None, "sm_on": 224,
   "tc_sm": 4, "fp32_sm": None, "l1_kb": None, "smem_kb": None, "rf_kb": None, "l2_mb": None, "mem": "HBM4 12-Hi", "stacks_full": None, "stacks_on": None, "mc": "not stated",
-  "gb": 288, "tbs": 22, "node": "not stated", "xtors": 336, "area": None, "src": ["rubin"], "note": "224 SMs and 896 tensor cores (4 per SM derived); stack count, GPCs and L2 not stated"},
+  "gb": 288, "tbs": 19.2, "tbs_original": 22, "node": "not stated", "xtors": 336, "area": None, "src": ["rubin"], "note": "224 SMs and 896 tensor cores (4 per SM derived); stack count, GPCs and L2 not stated; HBM4 19.2 TB/s on NVIDIA's product page read 2026-12-18 (announced at 22 in January 2026)"},
  {"id": "rtx5090", "name": "RTX 5090", "arch": "Blackwell GB202", "cc": "12.0", "year": 2025, "dies": 1, "gpc_full": 12, "gpc_on": 11, "sm_full": 192, "sm_on": 170,
   "tc_sm": 4, "fp32_sm": 128, "l1_kb": 128, "smem_kb": 100, "rf_kb": 256, "l2_mb": 96, "mem": "GDDR7", "stacks_full": None, "stacks_on": None, "mc": "16 x 32-bit (512-bit)",
   "gb": 32, "tbs": 1.792, "node": "TSMC 4N", "xtors": 92.2, "area": 750, "src": ["rtxbw", "cc"]},

@@ -78,7 +78,7 @@
     }
     RD.seg($('ga-fmtSeg'),m=>{mode=m;draw()});draw();
     const R=(p,b)=>Math.round(p/b);
-    set('ga-rA',R(312,2.039));set('ga-rH',R(989.5,3.35));set('ga-rB',R(2250,8));set('ga-rR',R(4000,22));set('ga-rH8',R(1979,3.35));set('ga-rB8',R(4500,8));set('ga-rR8',R(17500,22));
+    set('ga-rA',R(312,2.039));set('ga-rH',R(989.5,3.35));set('ga-rB',R(2250,8));set('ga-rR',R(4000,19.2));set('ga-rH8',R(1979,3.35));set('ga-rB8',R(4500,8));set('ga-rR8',R(17500,19.2));
   })();
   // s11 consumer vs datacenter
   (function(){
@@ -86,19 +86,19 @@
       ['SMs','170','132','148 (independent)'],
       ['Compute capability, wgmma / tcgen05','12.0, neither','9.0, wgmma','10.0, tcgen05 + TMEM'],
       ['BF16 dense, FP32 accumulate, TFLOPS','209.5','989.5','2,250'],
-      ['FP8 dense','419','1,979','4,500'],
+      ['FP8 dense','419 (datasheet, FP32 sums; 586.5 measured on the bench)','1,979','4,500'],
       ['FP4 dense','1,676','none','9,000'],
       ['Memory','32 GB GDDR7','80 GB HBM3','180 GB HBM3e'],
       ['Bandwidth','1.79 TB/s','3.35 TB/s','8 TB/s'],
       ['L2','96 MB','50 MB','n/s'],
       ['Shared memory per SM / resident warps','100 KB / 48','228 KB / 64','228 KB / 64'],
-      ['GPU-to-GPU','PCIe 5.0 x16, 64 GB/s each way','NVLink 900 GB/s','NVLink 1.8 TB/s'],
-      ['Power','575 W','up to 700 W','up to 1,200 W'],
+      ['GPU-to-GPU','PCIe 5.0 x16, 64 GB/s each way (the bench runs x8: 31.5 GB/s raw, 28.9 measured pinned)','NVLink 900 GB/s','NVLink 1.8 TB/s'],
+      ['Power','575 W','up to 700 W','up to 1,200 W (SKU not stated by NVIDIA; GB200-class)'],
       ['Price','$1,999 at launch','not listed','not listed'],
     ];
     $('ga-cvd').innerHTML='<thead><tr><th></th><th class="num">RTX 5090</th><th class="num">H100 SXM</th><th class="num">B200</th></tr></thead><tbody>'+r.map(x=>'<tr><td>'+x[0]+'</td><td class="num">'+x[1]+'</td><td class="num">'+x[2]+'</td><td class="num">'+x[3]+'</td></tr>').join('')+'</tbody>';
   })();
   // predict-then-reveal widgets
-  document.querySelectorAll('#t-read .pred').forEach(p=>{const right=p.dataset.right;p.querySelectorAll('.opts button').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('#t-read .pred,#t-adv .pred').forEach(p=>{const right=p.dataset.right;p.querySelectorAll('.opts button').forEach(b=>b.addEventListener('click',()=>{
     p.querySelectorAll('.opts button').forEach(x=>x.classList.toggle('right',x.dataset.a===right));if(b.dataset.a!==right)b.classList.add('wrong');p.classList.add('done')}))});
 })();

@@ -1,4 +1,4 @@
-# GPU architecture: SMs, warps, tensor cores, Ampere to Blackwell and Rubin
+# Inside a GPU: SMs, warps and tensor cores
 
 Notion: https://app.notion.com/p/3c65c17b0d0d810682aae39bd614ec64 (child of Topic: hardware)
 Site: https://khalit7.github.io/technical_knowledge_base/systems_and_performance/topic_hardware/gpu_architecture/

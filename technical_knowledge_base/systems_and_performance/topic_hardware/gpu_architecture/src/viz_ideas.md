@@ -50,3 +50,18 @@ Rejected 2026-10-23: TSUBAME 4.0 node photos (H100 under cold plates; shows the 
 | Tile through three generations | kept **2D** (stepper, three step lists) | Libraries and tensor cores already draws the same tile as a 3D pipeline (its Fig. 3); a second 3D copy would repeat it. Linked instead. |
 | M1 charts, tables | kept **2D** | Log axes, bars and tables read best flat. |
 | Photos (GA11) | kept, moved to the right column of section 9 | Real objects that no diagram shows. No openly licensed H100 or B200 die or board photo found (2026-10-23 search, not repeated). |
+
+## Lesson 2 (2026-12-18): the Reading tab's visuals
+| # | Visual | Section | Kind and why |
+|---|---|---|---|
+| L1 | The bench card | opening | world `benchCard`: the machine every number comes from |
+| L2 | GB202 plan (12 GPCs x 16 SM slots, 170 on, L2, 16 controllers) and one SM opened (4 quadrants) | 1 | static diagram drawn to the counts: the SM is a structure |
+| L3 | 8192 output in tiles, one tile = one block of 4 warps of 32 threads | 2 | static diagram: a mapping |
+| L4 | One quadrant's scheduler, 3 programs (2 warps; 12 warps; 12 warps with 16 loads in flight), 4 steps each | 3 | stepper with step list: the change over time is the point; bench latency 955 clocks |
+| L5 | Measured bandwidth against warps, 4 and 16 loads per thread | 3 | world `sizePlot`: a real measurement for Little's law |
+| L6 | FFMA (32) against mma m16n8k16 (2,048), and measured fraction of peak per path | 4 | before/after static plus bars |
+| L7 | Peak widget: format x clock slider, peak vs datasheet vs measured | 5 | widget (no autoplay): the reader varies the clock |
+| L8 | Wave staircase (Triton kernel, cuBLAS beside) | 6 | measured chart, dashed wave boundaries |
+| L9 | cuBLAS TFLOP/s against n, bf16 and fp32 | 6 | world `sizePlot` |
+| L10 | Zoom ladder, rungs SM and GPU lit | summary | world `zoomLadder` |
+Rejected: a 3D SM (depth carries no information here; the Advanced tab keeps the old 3D stages); an animated tile through mma.sync/wgmma/tcgen05 in the lesson (generation detail: Advanced A7).
