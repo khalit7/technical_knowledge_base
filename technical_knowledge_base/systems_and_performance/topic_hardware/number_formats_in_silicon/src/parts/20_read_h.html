@@ -1,0 +1,51 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="l5-sum">
+<h2>Summary for later</h2>
+<div class="sum">
+<p class="slogan">Half the bits: twice the math, half the bytes; the sums stay wide and a shared scale keeps the range.</p>
+<p><b>This lesson's 6 core ideas:</b></p>
+<ol class="dl-core">
+<li><b>Floating-point formats</b>: a sign, an exponent and a significand; exponent bits buy range (fp16 stops at 65,504, e4m3 at 448), fraction bits buy precision (1 part in 128 for bf16, 1 in 8 for e4m3).</li>
+<li><b>The multiplier's cost</b>: n-bit significands make n &times; n one-bit products (576 for fp32, 64 for bf16, 16 for e4m3); Horowitz's 45 nm table: 8-bit multiply 0.2 pJ, 32-bit 3.1. On the bench at 600 W: 8.92 pJ per FLOP in fp32, 2.71 in bf16, 1.03 in fp8, 0.48 in NVFP4.</li>
+<li><b>Accumulation</b>: sums are kept wider than inputs (448 &times; 448 summed 64 times overflows fp16); fp16 sums had 4.27 times the error of fp32 sums; wide sums cost adders.</li>
+<li><b>The halving ladder</b>: on the full-rate rows each halving of the bits doubles a tensor core's multiply-adds per clock (512 fp16, 1,024 fp8 and int8, 2,048 fp4 per SM per clock, 8,192 input bits each); the <b>GeForce half rate</b> halves the fp32-sums rows except fp4's on the RTX 5090 (fp16: 471 with fp16 sums against 246 on the bench; bf16 and tf32 stay under their rows), a product decision the same-chip RTX PRO 6000 does not list; fp8 with fp32 sums ran above its half-rate row (703 and 907 against 512, short of 1,024), cause unknown: measure your own kernel. The bench reached 84 to 96% except int8 (68%) and per-tensor fp8 (69%), and on zeros did the same work per clock.</li>
+<li><b>Block scaling</b>: one scale per 16 (NVFP4, e4m3 scale) or 32 (MX, power-of-two scale) numbers, 4.5 or 4.25 bits per fp4 number; a two-level scale in NVFP4 (per tensor, then per block) kept 16 real weights within 9.3%, and 57,344 within 9.4% against MXFP4's 11.8%; Blackwell's tensor cores apply the scales in the instruction (NVFP4 at 1,245.7 TFLOP/s on the bench).</li>
+<li><b>Bytes per number</b>: a memory-bound step's time follows bytes (decode-like matmul 91.8 &micro;s bf16, 46.1 fp8, 29.0 NVFP4), and a narrower format moves the ridge up (131, 346, 740 FLOPs per byte on the bench), though the batch at which a step crosses it moves only from about 131 to 173 to 208 rows; it helps on any chip, but only the part of a step that waits on bytes (little of the 0.5B token's 2.40 ms).</li>
+</ol>
+<p><b>The opening's table, answered.</b></p>
+<div class="tw"><table class="dl-t">
+<tr><th>Measured</th><th>Why</th><th>Section</th></tr>
+<tr><td>fp32 66.3 TFLOP/s</td><td>The lanes, not the tensor cores: 90 multiply-adds per SM per clock at 2,175 MHz, 70% of the lanes' 128, and 8.92 pJ per FLOP</td><td>2, 4</td></tr>
+<tr><td>tf32 114.8</td><td>Tensor cores on fp32 numbers with 11-bit significands: 118 per SM per clock, 92% of its row (half the workstation chip's)</td><td>1, 4</td></tr>
+<tr><td>bf16 221.3, fp16 217.3</td><td>Half the bits, twice tf32's rate: about 246 per SM per clock, the GeForce half-rate row for fp32 sums</td><td>4</td></tr>
+<tr><td>fp16 with fp16 sums 316.1</td><td>The full-rate fp16 row: 471 per SM per clock, 1.92 times the fp32-sums run, but only 1.45 times in TFLOP/s because the power limit pulled the clock to 1,972 MHz</td><td>3, 4</td></tr>
+<tr><td>fp8 582.1, MXFP8 594.2, int8 627.6</td><td>Half again: 703, 907 and 701 per SM per clock; fp8 with fp32 sums above its 512 row, cause unknown, with the clock set by the power limit</td><td>3, 4, 5</td></tr>
+<tr><td>NVFP4 1,245.7</td><td>4-bit numbers with a scale per 16, applied in the tensor core: 1,727 per SM per clock, 84% of the 2,048 row</td><td>5</td></tr>
+<tr><td>18.8 times at the same 600 W</td><td>16 times from the rows (three halvings, and fp4 escaping the GeForce half rate), 1.20 times from the share of each row reached (84% against 70%), 0.98 from the clock: 18.8</td><td>2, 4</td></tr>
+</table></div>
+<p><b>Terms.</b></p>
+<div class="tw"><table class="dl-t">
+<tr><th>Term</th><th>Meaning</th></tr>
+<tr><td>Sign, exponent, significand, fraction (mantissa) bits</td><td>The three parts of a floating-point number; the significand's leading 1 is not stored, the fraction bits follow it</td></tr>
+<tr><td>Bias, normal number, subnormal</td><td>The constant subtracted from the stored exponent, 2<sup>(e&minus;1)</sup> &minus; 1 (7 for e4m3); a number whose significand starts with the hidden 1; one in the all-zero exponent field, 0.f at the power 1 &minus; bias</td></tr>
+<tr><td>bf16, fp16, tf32, e4m3, e5m2, e2m1</td><td>Formats named by their bits; e and m count exponent and fraction bits; tf32 is a tensor-core mode on fp32 numbers</td></tr>
+<tr><td>Partial products</td><td>The n &times; n one-bit products of an n-bit multiply, summed by adders</td></tr>
+<tr><td>Accumulator, accumulate format</td><td>The register holding a dot product's running sum, and the format it is kept in</td></tr>
+<tr><td>Multiply-adds per SM per clock</td><td>TFLOP/s &divide; 2 &divide; SMs &divide; clock: the hardware's width with the clock divided out</td></tr>
+<tr><td>Halving ladder</td><td>Each halving of a format's bits doubles a tensor core's multiply-adds per clock on the full-rate rows (through the B200)</td></tr>
+<tr><td>Full-rate row; GeForce half rate, half-rate rows</td><td>The rate the chip is listed at on the workstation card; on the RTX 5090, every fp32-sums row but fp4's listed at half of it</td></tr>
+<tr><td>Block scaling, MX, NVFP4</td><td>One shared scale per block of numbers; MX: 32 with a power-of-two scale; NVFP4: 16 of e2m1 with an e4m3 scale</td></tr>
+<tr><td>Per-tensor scale; stored and effective scale</td><td>One scale for a whole matrix; a block's e4m3 scale as stored, and that times the per-tensor scale, the factor each code is multiplied by</td></tr>
+<tr><td>Memory-bound, bytes per number</td><td>A step whose time is set by the bytes it reads; a format's storage per number</td></tr>
+</table></div>
+</div>
+<p><b>Next: lesson 6, Performance math (coming).</b> This lesson read one matmul at a time. Lesson 6 puts FLOPs, bytes, formats and launches into one estimate of a whole step and a whole training run, and checks it against the bench.</p>
+<p class="small mute">The Advanced tab keeps every run behind these numbers, the formats of every datacenter generation from A100 to Rubin, the whitepapers' accumulate rows, the world's accumulation tests and the L2 trap of section 6's first run.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">The zoom ladder: this lesson stayed inside the multiply-add and the whole GPU</div>
+<div id="l5-ladder"></div>
+<p class="an-cap">The course's seven rungs, from one multiply-add to the data centre; lesson 6 adds the arithmetic that ties them together.</p>
+</div></div></div></div>
+</div>

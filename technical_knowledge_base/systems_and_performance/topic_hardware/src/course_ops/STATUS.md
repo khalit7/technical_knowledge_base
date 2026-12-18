@@ -27,7 +27,7 @@ Update this table at every change of stage (it is the record a resumed session t
 | Lesson 2 Inside a GPU (`gpu_architecture`, reused) | PUBLISHED 783bb2972 | 40 + 8 min; s3 ended at 3 (recorded); retitled everywhere |
 | Lesson 3 Memory (`memory_technology`, reused) | PUBLISHED | 44 + 6 min; retitled "Memory: the hierarchy from registers to DRAM" (pages.json, Notion, OWNERS); time quotes updated on 13 pages (performance_math: L6 author) |
 | Lesson 4 The roofline (`the_roofline`, new) | PUBLISHED | 36 + 6 min; Notion 43a5c17b0d0d81d3b56ff233fb3e0298; linked from L0, L2, L3; L5 relinks at its publish |
-| Lesson 5 Number formats in silicon (`number_formats_in_silicon`, new) | fixing r5 | r5: opening, s3, s4, s5 at 3; expert 1 error; `l5/fix_r5.txt` sent (one reference table); round 6 last |
+| Lesson 5 Number formats in silicon (`number_formats_in_silicon`, new) | PUBLISHED | 39 + 4 min; Notion 43a5c17b0d0d817f82e3f8e8d545a450; linked from L0, L1, L2, L4 |
 | Lesson 6 Performance math (`performance_math`, reused) | authoring | brief_l6.txt; author running |
 | Lesson 7 Power, clocks and heat (`power_clocks_and_heat`, new) | authoring | brief_l7.txt; author running |
 | Lesson 8 Connecting GPUs in a node (`connecting_gpus_in_a_node`, new) | todo | |

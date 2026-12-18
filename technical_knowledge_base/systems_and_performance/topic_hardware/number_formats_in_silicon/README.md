@@ -1,0 +1,6 @@
+# Number formats in silicon
+
+Notion: https://app.notion.com/p/43a5c17b0d0d817f82e3f8e8d545a450 (child of Topic: hardware)
+Site: https://khalit7.github.io/technical_knowledge_base/systems_and_performance/topic_hardware/number_formats_in_silicon/
+
+Interactive page: `index.html`, built from `src/` (`bash src/build.sh`; see `src/README.md`). Lesson 5 of the hardware course (child of Topic: hardware): why fewer bits per number run faster, measured on the bench (two RTX 5090s, GPU 0). Floating-point formats (sign, exponent, significand; range against precision), the multiplier's cost (partial products, Horowitz's energies, the bench's pJ per FLOP), the halving ladder (multiply-adds per SM per clock against the datasheet rows; the zeros run), accumulation (overflow, the GeForce halving shown against the same-chip RTX PRO 6000, fp8 with fp32 sums above its row), block scaling (MX and NVFP4 on 16 real weights of the 0.5B guest; Blackwell's block-scaled tensor-core instructions) and bytes per number (a decode-like matmul from DRAM in four formats). Tabs: Reading (the lesson), Advanced (every run, the formats of each datacenter generation, whitepaper accumulate rows, the world's accumulation tests, the L2 trap) and Further reading. No child pages, databases or video.
