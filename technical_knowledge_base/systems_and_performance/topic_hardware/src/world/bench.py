@@ -30,6 +30,8 @@ LOCKDIR = os.environ.get("KB_LOCK_DIR") or (os.path.join(os.environ["KB_SCRATCH"
                                              else os.path.join(os.environ.get("TMPDIR", "/tmp"), "kb_locks"))
 THREADS = 8
 REPEATS = 5
+SHORT_WINDOW_S = 1.0   # timed windows shorter than this report power from the energy counter (the reading lags ~1 s)
+ENERGY_MIN_S = 0.2     # ... and no power at all below this (the counter steps about every 0.1 s)
 
 
 def phys_gpu():
@@ -73,18 +75,30 @@ def reason_names(mask):
     return [v for k, v in REASONS.items() if mask & k]
 
 
-def snapshot(idx=None):
-    """One reading of the GPU's state: SM and memory clock (MHz), power (W), temperature (C), throttle mask, energy (mJ)."""
+def snapshot(idx=None, energy=True):
+    """One reading of the GPU's state: SM and memory clock (MHz), power (W), temperature (C), throttle mask, energy (mJ).
+    energy=False skips the energy counter: on this board, reading the counter often makes it under-count (README.md,
+    "The measurement protocol", item 4), so the sampling thread never reads it."""
     N, h = nvml(), handle(idx)
-    return {"t": time.time(), "sm_mhz": N.nvmlDeviceGetClockInfo(h, N.NVML_CLOCK_SM),
-            "mem_mhz": N.nvmlDeviceGetClockInfo(h, N.NVML_CLOCK_MEM), "power_w": N.nvmlDeviceGetPowerUsage(h) / 1000,
-            "temp_c": N.nvmlDeviceGetTemperature(h, 0), "reasons": int(N.nvmlDeviceGetCurrentClocksEventReasons(h)),
-            "energy_mj": N.nvmlDeviceGetTotalEnergyConsumption(h)}
+    r = {"t": time.time(), "sm_mhz": N.nvmlDeviceGetClockInfo(h, N.NVML_CLOCK_SM),
+         "mem_mhz": N.nvmlDeviceGetClockInfo(h, N.NVML_CLOCK_MEM), "power_w": N.nvmlDeviceGetPowerUsage(h) / 1000,
+         "temp_c": N.nvmlDeviceGetTemperature(h, 0), "reasons": int(N.nvmlDeviceGetCurrentClocksEventReasons(h))}
+    if energy:
+        r["energy_mj"] = N.nvmlDeviceGetTotalEnergyConsumption(h)
+    return r
+
+
+def energy_mj(idx=None):
+    """NVML's energy counter (mJ since the driver loaded). Read it only at the ends of a window: polling it every 1 to 50 ms
+    makes this board's counter under-count (82 to 506 W read against a 600 W load; unpolled it reads 590 to 612 W)."""
+    N, h = nvml(), handle(idx)
+    return N.nvmlDeviceGetTotalEnergyConsumption(h)
 
 
 class Telemetry:
-    """Samples the GPU every `period` seconds in a thread. `window(t0, t1)` summarises the samples inside a wall-clock
-    window; the energy counter is read exactly at the window's ends by `measure`."""
+    """Samples the GPU every `period` seconds in a thread (clocks, power reading, temperature, throttle reasons; never the
+    energy counter, which polling disturbs). `window(t0, t1)` summarises the samples inside a wall-clock window; the energy
+    counter is read only at the window's ends, by `measure` (or a script's own two reads)."""
 
     def __init__(self, period=0.02, idx=None):
         self.period, self.idx, self.samples, self._stop = period, idx, [], threading.Event()
@@ -97,7 +111,7 @@ class Telemetry:
 
     def _run(self):
         while not self._stop.is_set():
-            self.samples.append(snapshot(self.idx))
+            self.samples.append(snapshot(self.idx, energy=False))
             self._stop.wait(self.period)
 
     def __exit__(self, *a):
@@ -119,9 +133,7 @@ class Telemetry:
                 "power_w_median": round(statistics.median(x["power_w"] for x in s), 1),
                 "power_w_max": round(max(x["power_w"] for x in s), 1),
                 "temp_c_max": max(x["temp_c"] for x in s), "temp_c_min": min(x["temp_c"] for x in s),
-                "reasons": reason_names(mask),
-                "power_w_from_energy": round((s[-1]["energy_mj"] - s[0]["energy_mj"]) / 1e3 / (s[-1]["t"] - s[0]["t"]), 1)
-                if len(s) > 1 and s[-1]["t"] - s[0]["t"] > 0.5 else None}
+                "reasons": reason_names(mask)}
 
     def trace(self, t0=None, every=1):
         """The samples as compact rows [t - t0, sm_mhz, power_w, temp_c, reasons] for a run file."""
@@ -177,11 +189,12 @@ def measure(fn, flops=None, nbytes=None, telemetry=None, repeats=REPEATS, iters=
         for _ in range(warm):
             fn()
         sync()
-    e0 = snapshot(telemetry.idx if telemetry else None) if _safe_nvml() else None
+    idx = telemetry.idx if telemetry else None
+    e0 = energy_mj(idx) if _safe_nvml() else None
     t0 = time.time()
     ts = time_cuda(fn, iters, repeats)
     t1 = time.time()
-    e1 = snapshot(telemetry.idx if telemetry else None) if _safe_nvml() else None
+    e1 = energy_mj(idx) if _safe_nvml() else None
     st = stats(ts)
     r = dict(meta)
     r.update({"iters": iters, "repeats": repeats, "s_per_call": st, "us_median": st["median"] * 1e6})
@@ -193,13 +206,25 @@ def measure(fn, flops=None, nbytes=None, telemetry=None, repeats=REPEATS, iters=
         r["bytes"] = nbytes
         r["gbps_median"] = nbytes / st["median"] / 1e9
         r["gbps_all"] = [nbytes / x / 1e9 for x in ts]
-    if telemetry is not None:
-        r["telemetry"] = telemetry.window(t0, t1)
-    if e0 and e1:
-        joules = (e1["energy_mj"] - e0["energy_mj"]) / 1e3
+    wall = t1 - t0
+    if e0 is not None and e1 is not None:
+        joules = (e1 - e0) / 1e3
         calls = iters * repeats
-        r["energy"] = {"joules": joules, "wall_s": t1 - t0, "avg_w": joules / (t1 - t0) if t1 > t0 else None,
+        r["energy"] = {"joules": joules, "wall_s": wall, "avg_w": joules / wall if wall > 0 else None,
                        "joules_per_call": joules / calls}
+        if wall < ENERGY_MIN_S:  # the counter steps every ~0.1 s: too coarse for this window
+            r["energy"].update({"avg_w": None, "joules_per_call": None, "note": f"window under {ENERGY_MIN_S} s: counter too coarse"})
+    if telemetry is not None:
+        w = telemetry.window(t0, t1)
+        if w and wall < SHORT_WINDOW_S:
+            # NVML's power reading lags by about a second, so in a short window it still shows the previous run: report
+            # the energy counter's average instead (good to about 10 to 20% from 0.3 s), or no power under ENERGY_MIN_S.
+            w["power_w_sampled"] = w["power_w_median"]
+            w["power_w_median"] = round(r["energy"]["avg_w"], 1) if r.get("energy", {}).get("avg_w") is not None else None
+            w["power_source"] = "energy counter" if w["power_w_median"] is not None else "none (window too short)"
+        elif w:
+            w["power_source"] = "power reading"
+        r["telemetry"] = w
     return r
 
 

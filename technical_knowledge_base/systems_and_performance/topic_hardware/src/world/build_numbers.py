@@ -12,9 +12,36 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 RUNS = os.path.join(HERE, "runs")
 
 
+SHORT_WINDOW_S, ENERGY_MIN_S = 1.0, 0.2  # bench.py's thresholds
+
+
+def short_window_power(o):
+    """Runs taken before bench.py chose the power source itself (no telemetry.power_source): a timed window under 1 s reports
+    the energy counter's average instead of the sampled reading (which lags about a second and still shows the previous
+    run), and no power under 0.2 s. In those runs the sampling thread also read the counter every 20 ms, which makes this
+    board's counter read low (README.md, protocol item 4), so such values are marked as lower bounds."""
+    if isinstance(o, dict):
+        t, e = o.get("telemetry"), o.get("energy")
+        if isinstance(t, dict) and t and isinstance(e, dict) and "power_source" not in t and e.get("wall_s") is not None:
+            if e["wall_s"] < SHORT_WINDOW_S:
+                t["power_w_sampled"] = t.get("power_w_median")
+                ok = e["wall_s"] >= ENERGY_MIN_S and e.get("avg_w") is not None
+                t["power_w_median"] = round(e["avg_w"], 1) if ok else None
+                t["power_source"] = ("energy counter, polled every 20 ms in this run: a lower bound" if ok
+                                     else "none (window too short)")
+            else:
+                t["power_source"] = "power reading"
+        for v in o.values():
+            short_window_power(v)
+    elif isinstance(o, list):
+        for v in o:
+            short_window_power(v)
+    return o
+
+
 def rj(name):
     p = os.path.join(RUNS, name + ".json")
-    return json.load(open(p)) if os.path.exists(p) else None
+    return short_window_power(json.load(open(p))) if os.path.exists(p) else None
 
 
 def sig(x, n=4):
@@ -31,6 +58,8 @@ def M(value, unit, source, tel=None, spread=None, **extra):
     if tel:
         d["sm_mhz"] = sig(tel.get("sm_mhz_median"))
         d["power_w"] = sig(tel.get("power_w_median"))
+        if tel.get("power_source", "power reading") != "power reading":
+            d["power_source"] = tel["power_source"]
         if tel.get("temp_c_max") is not None:
             d["temp_c_max"] = tel.get("temp_c_max")
     if spread is not None:
@@ -246,6 +275,8 @@ def build():
             row = {"floor_ms": C(r["bytes_read"] / bw * 1e3, "ms", "(weights + KV cache of 160 positions x batch) / memory.dram_read_gbps", bytes=r["bytes_read"]),
                    "kernel_ms": M(r["profile_eager"]["kernel_us"] / 1e3, "ms", src, None, kernels=r["profile_eager"]["kernels"],
                                   what="summed GPU kernel time of one eager step (PyTorch profiler)"),
+                   "graph_kernel_ms": M(r["profile_graph"]["kernel_us"] / 1e3, "ms", src, None, kernels=r["profile_graph"]["kernels"],
+                                        what="summed GPU kernel time of one graph replay (PyTorch profiler)"),
                    "graph_ms": M(r["graph"]["us_median"] / 1e3, "ms", src, r["graph"]["telemetry"], r["graph"]["s_per_call"]["spread"]),
                    "eager_ms": M(r["eager"]["us_median"] / 1e3, "ms", src, r["eager"]["telemetry"], r["eager"]["s_per_call"]["spread"]),
                    "tokens_per_s_graph": M(r["tokens_per_s_graph"], "tokens/s", src),
@@ -265,7 +296,8 @@ def build():
                                              "matmul_tflops": M(r["tflops_matmul"], "TFLOP/s", src, None,
                                                                 note="2 x body params x tokens + 2 x output-layer params x batch")}
         d1 = g["decode"]["1"]
-        g["ladder_batch1_ms"] = {"floor": d1["floor_ms"]["value"], "kernels": d1["kernel_ms"]["value"], "graph": d1["graph_ms"]["value"],
+        g["ladder_batch1_ms"] = {"floor": d1["floor_ms"]["value"], "kernels": d1["kernel_ms"]["value"],
+                                 "graph_kernels": d1["graph_kernel_ms"]["value"], "graph": d1["graph_ms"]["value"],
                                  "eager": d1["eager_ms"]["value"],
                                  "eager_default_cache": d1.get("eager_default_cache_ms", {}).get("value")}
         N["token_" + name.replace(".", "_")] = g
@@ -277,18 +309,20 @@ def build():
         s = pw["sustained"]["last_4s"]
         N["power"] = {"_source": src,
                       "idle_w": M(pw["idle"]["power_w_median"], "W", src, pw["idle"]),
-                      "sustained_bf16_8192": M(s["tflops_median"], "TFLOP/s", src, s, reasons=s["reasons"], power_w_from_energy=s.get("power_w_from_energy")),
+                      "sustained_bf16_8192": M(s["tflops_median"], "TFLOP/s", src, s, reasons=s["reasons"], avg_w_from_energy_whole_run=s.get("avg_w_from_energy")),
                       "sustained_first_2s": M(None, "", src, pw["sustained"]["first_2s"], reasons=pw["sustained"]["first_2s"]["reasons"]),
-                      "data": [M(x["tflops_median"], "TFLOP/s", src, x, data=x["data"], reasons=x["reasons"], power_w_from_energy=x.get("power_w_from_energy"))
+                      "data": [M(x["tflops_median"], "TFLOP/s", src, x, data=x["data"], reasons=x["reasons"], avg_w_from_energy_whole_run=x.get("avg_w_from_energy"))
                                for x in pw["data"]],
                       "joules_per_token": [M(t["steady"]["power_w_median"] / t["tokens_per_s"] * 1e3, "mJ per token", src, t["steady"],
                                              batch=t["batch"], mode=t["mode"], tokens_per_s=t["tokens_per_s"],
                                              how="median board power of the last 4 s / tokens per second over the 8 s run",
                                              from_energy_counter_mj=t["joules_per_token"] * 1e3)
                                            for t in pw["token"]],
-                      "energy_counter_note": ("NVML's energy counter and its power reading disagree on this board: in steady state the counter's "
-                                              "average is about 0.8 of the power reading (the reading is what the 600 W cap holds exactly). "
-                                              "Canonical watts and joules use the power reading; the counter's values are kept beside them.")}
+                      "energy_counter_note": ("NVML's energy counter on this board under-counts when it is read often: under a steady 600 W load "
+                                              "it averages 590 to 612 W when read only at a window's ends, but 506 W when also polled every 50 ms, "
+                                              "326 W every 20 ms and 83 W every 1 ms (probe, 2026-12-18). The harness reads it only at window "
+                                              "ends. The power reading lags by about a second, so watts here use the reading for windows of a "
+                                              "second or more and the counter for shorter ones (telemetry power_source).")}
 
     # ------------------------------------------------------------ (g) transfers
     tr = rj("transfer")

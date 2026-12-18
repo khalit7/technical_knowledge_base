@@ -23,7 +23,7 @@ N = 8192
 def run_for(fn, seconds, tel, chunk=10, flops=None):
     """Call fn in chunks for `seconds`; returns per-chunk rows [t, TFLOP/s] and the energy counter delta."""
     rows, t0 = [], time.time()
-    e0 = W.snapshot()["energy_mj"]
+    e0 = W.energy_mj()  # the counter is read only here and at the end: polling it makes it under-count
     calls = 0
     while time.time() - t0 < seconds:
         s = time.time()
@@ -33,7 +33,7 @@ def run_for(fn, seconds, tel, chunk=10, flops=None):
         if flops:
             rows.append([round(time.time() - t0, 3), chunk * flops / (time.time() - s) / 1e12])
     t1 = time.time()
-    e1 = W.snapshot()["energy_mj"]
+    e1 = W.energy_mj()
     return {"rows": rows, "calls": calls, "seconds": t1 - t0, "joules": (e1 - e0) / 1e3, "t0": t0, "t1": t1}
 
 

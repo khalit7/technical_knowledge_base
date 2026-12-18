@@ -10,7 +10,7 @@ Checks, in order:
   3. every run file: under 1 MB, taken on the expected GPU (index 0 for single-GPU runs, both for transfer and nccl), the same
      driver and torch everywhere, 5 repeats, and every timed GPU row carries its clock and power;
   4. consistency between runs: the L2 cliff sits within one sweep step of the datasheet's 96 MiB; the latency plateaus are
-     ordered L1 < L2 < DRAM; the decode ladder at batch 1 is ordered floor < kernel time <= graph < eager; DRAM read is under
+     ordered L1 < L2 < DRAM; the decode ladder at batch 1 is ordered floor < the graph's kernel time <= graph < eager (the eager step's kernel time within 5%); DRAM read is under
      the datasheet's 1,792 GB/s;
   5. node check_draw.mjs: world_draw.js draws every figure at 390 and 1400 px without overflowing, from figdata.js.
 """
@@ -74,7 +74,8 @@ def main():
             check(close(fl, exp / (on_disk["memory"]["dram_read_gbps"]["value"] * 1e9) * 1e3, 1e-3), f"{name} batch {r['batch']} floor")
             check(close(on_disk[key]["decode"][str(r["batch"])]["graph_ms"]["value"], r["graph"]["s_per_call"]["median"] * 1e3), f"{name} graph ms")
         L = on_disk[key]["ladder_batch1_ms"]
-        check(L["floor"] < L["kernels"] <= L["graph"] * 1.02 and L["graph"] < L["eager"], f"{name} ladder order {L}")
+        check(L["floor"] < L["graph_kernels"] <= L["graph"] * 1.02 and L["graph"] < L["eager"], f"{name} ladder order {L}")
+        check(abs(L["kernels"] - L["graph_kernels"]) <= 0.05 * L["graph_kernels"], f"{name} eager and graph kernel sums within 5%")
 
     # 3. run files
     drivers, torches = set(), set()
@@ -83,7 +84,7 @@ def main():
             continue
         p = os.path.join(B.RUNS, fn)
         check(os.path.getsize(p) < 1_000_000, f"{fn} under 1 MB")
-        j = json.load(open(p))
+        j = B.short_window_power(json.load(open(p)))  # old runs: power source filled in as build_numbers does
         e = j.get("environment", {})
         if e.get("driver"):
             drivers.add(e["driver"])
@@ -104,7 +105,10 @@ def main():
             check(r["repeats"] == 5 or r.get("repeats") == 1, f"{fn} repeats")
             if fn not in ("cpu.json", "nccl.json") and r["repeats"] == 5:
                 t = r.get("telemetry", {})
-                check(t.get("sm_mhz_median") is not None and t.get("power_w_median") is not None, f"{fn} row has clock and power")
+                check(t.get("sm_mhz_median") is not None and (t.get("power_w_median") is not None or t.get("power_source", "").startswith("none")),
+                      f"{fn} row has clock and power")
+                check(t.get("power_source", "").startswith(("power reading", "energy counter", "none")),
+                      f"{fn} row says where its power comes from")
     check(len(drivers) <= 1, f"one driver across runs: {drivers}")
     check(len(torches) <= 1, f"one torch across runs: {torches}")
 
