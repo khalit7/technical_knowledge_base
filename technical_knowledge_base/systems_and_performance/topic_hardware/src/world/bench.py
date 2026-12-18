@@ -311,7 +311,11 @@ def environment():
 
 def _clean(o):
     if isinstance(o, float):
-        return None if not math.isfinite(o) else float(f"{o:.6g}")
+        if not math.isfinite(o):
+            return None
+        if o.is_integer() and abs(o) < 2 ** 53:  # whole numbers stay exact (448 x 448 x 64 = 12,845,056 once read 12,845,100)
+            return o
+        return float(f"{o:.6g}")
     if isinstance(o, dict):
         return {k: _clean(v) for k, v in o.items()}
     if isinstance(o, (list, tuple)):
@@ -320,7 +324,7 @@ def _clean(o):
 
 
 def save(name, data, env=None):
-    """Write runs/<name>.json (floats to 6 significant digits; refuses files over 1 MB)."""
+    """Write runs/<name>.json (floats to 6 significant digits, whole numbers exact; refuses files over 1 MB)."""
     os.makedirs(RUNS, exist_ok=True)
     out = {"environment": env or environment()}
     out.update(data)

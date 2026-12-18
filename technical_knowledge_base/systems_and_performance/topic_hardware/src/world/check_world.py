@@ -11,10 +11,13 @@ Checks, in order:
      driver and torch everywhere, 5 repeats, and every timed GPU row carries its clock and power;
   4. consistency between runs: the L2 cliff sits within one sweep step of the datasheet's 96 MiB; the latency plateaus are
      ordered L1 < L2 < DRAM; the decode ladder at batch 1 is ordered floor < the graph's kernel time <= graph < eager (the eager step's kernel time within 5%); DRAM read is under
-     the datasheet's 1,792 GB/s;
+     the datasheet's 1,792 GB/s; the decode floor's bytes by a second route (an untied input table counts one row per sequence,
+     checked against each model's config.json when cached), floor / graph and the matmuls' read GB/s; the roofline's canonical
+     roofs (the 8192 matmul, the DRAM read), its ridge, and every measured point under them; the fp8 range test exact
+     (12,845,056) and fp8's per-clock rate the same capped and unthrottled (lesson 5's 4 s runs), with no power-cap claim;
   5. node check_draw.mjs: world_draw.js draws every figure at 390 and 1400 px without overflowing, from figdata.js.
 """
-import json, os, statistics, subprocess, sys
+import glob, json, os, statistics, subprocess, sys
 
 import build_numbers as B
 
@@ -67,15 +70,58 @@ def main():
             continue
         key = "token_" + name.replace(".", "_")
         d = tk["model"]
+        # the embedding question, from the model's own config.json when it is in the HF cache
+        cfgs = glob.glob(os.path.expanduser(f"~/.cache/huggingface/hub/models--Qwen--Qwen2.5-{'0.5B' if name == 'qwen0.5b' else '7B'}-Instruct/snapshots/*/config.json"))
+        if cfgs:
+            check(json.load(open(cfgs[0]))["tie_word_embeddings"] == d["tied_embeddings"], f"{name} tie_word_embeddings matches config.json")
+        check(d["embedding_bytes"] == d["vocab"] * d["width"] * 2, f"{name} embedding table = vocab x width x 2 bytes")
+        check(d["tied_embeddings"] == (name == "qwen0.5b"), f"{name}: 0.5B ties its embeddings, 7B does not")
+        bw = on_disk["memory"]["dram_read_gbps"]["value"] * 1e9
         for r in tk["decode"]:
-            exp = d["weight_bytes"] + r["batch"] * tk["cache_len"] * d["kv_bytes_per_token"]
-            check(r["bytes_read"] == exp, f"{name} batch {r['batch']} bytes read")
-            fl = on_disk[key]["decode"][str(r["batch"])]["floor_ms"]["value"]
-            check(close(fl, exp / (on_disk["memory"]["dram_read_gbps"]["value"] * 1e9) * 1e3, 1e-3), f"{name} batch {r['batch']} floor")
-            check(close(on_disk[key]["decode"][str(r["batch"])]["graph_ms"]["value"], r["graph"]["s_per_call"]["median"] * 1e3), f"{name} graph ms")
+            b = r["batch"]
+            kv = b * tk["cache_len"] * d["layers"] * 2 * d["kv_heads"] * d["head_dim"] * 2
+            # second route: 2 bytes per parameter; an untied input table replaced by the rows it looks up (one per sequence)
+            wread = 2 * d["params"] - (0 if d["tied_embeddings"] else 2 * d["vocab"] * d["width"] - b * d["width"] * 2)
+            # the run's own bytes_read: all weights in runs taken before 2026-12-18 afternoon, the step's bytes since
+            check(r["bytes_read"] in (d["weight_bytes"] + kv, wread + kv), f"{name} batch {b} bytes read in the run file")
+            row = on_disk[key]["decode"][str(b)]
+            check(row["floor_ms"]["bytes"] == wread + kv, f"{name} batch {b} floor bytes {row['floor_ms']['bytes']} != {wread + kv}")
+            check(close(row["floor_ms"]["value"], (wread + kv) / bw * 1e3, 1e-3), f"{name} batch {b} floor")
+            check(close(row["graph_ms"]["value"], r["graph"]["s_per_call"]["median"] * 1e3), f"{name} graph ms")
+            check(close(row["floor_over_graph"]["value"], (wread + kv) / bw / r["graph"]["s_per_call"]["median"], 2e-3), f"{name} batch {b} floor / graph")
+            mmb = 2 * d["params"] - (0 if d["tied_embeddings"] else 2 * d["vocab"] * d["width"])
+            check(close(row["matmul_weight_read_gbps"]["value"], mmb / (r["profile_eager"]["by_category"]["matmul"]["us"] / 1e6) / 1e9, 2e-3),
+                  f"{name} batch {b} matmul read GB/s")
+        if name == "qwen0.5b":  # tied: the whole table is read once by the output layer, so the step reads every weight byte
+            check(on_disk[key]["weight_bytes_read_per_step"]["value"] == d["weight_bytes"] == 2 * d["params"], "0.5B reads every weight byte once")
         L = on_disk[key]["ladder_batch1_ms"]
         check(L["floor"] < L["graph_kernels"] <= L["graph"] * 1.02 and L["graph"] < L["eager"], f"{name} ladder order {L}")
         check(abs(L["kernels"] - L["graph_kernels"]) <= 0.05 * L["graph_kernels"], f"{name} eager and graph kernel sums within 5%")
+
+    # the roofline: canonical roofs are the 8192 matmul and the DRAM read; no measured point above them
+    if ro and "roofline" in on_disk:
+        tb = on_disk["roofline"]["tensor_bf16"]
+        pk, mb = tb["compute_roof_tflops"]["value"], tb["memory_roof_gbps"]["value"]
+        check(pk == on_disk["matmul"]["bf16"]["8192"]["value"] and mb == on_disk["memory"]["dram_read_gbps"]["value"], "roofline roofs = 8192 matmul and DRAM read")
+        check(close(tb["ridge_flop_per_byte"]["value"], pk * 1e3 / mb, 1e-3), "canonical ridge = 220.7 / 1,684")
+        alt = tb["alternative_matmul_low_intensity"]
+        check(close(alt["ridge_flop_per_byte"]["value"], alt["compute_roof_tflops"]["value"] * 1e3 / alt["memory_roof_gbps"]["value"], 1e-2), "alternative ridge")
+        for p in ro["tensor"]["points"]:
+            check(p["tflops_median"] <= 1.02 * min(pk, p["ai"] * mb / 1e3), f"roofline rows={p['m_rows']} under the canonical roof")
+        check(on_disk["roofline"]["tensor_bf16"]["rows128"]["value"] >= 0.75 * pk, "128 rows at 75% of the roof")
+    # the fp8 range test: whole numbers exact (bench.save once rounded them to 6 digits)
+    fp = B.rj("fp8")
+    if fp:
+        rt = on_disk["fp8"]["range_test"]
+        check(rt["exact"] == 448 * 448 * 64 == 12845056, f"fp8 range test exact {rt['exact']}")
+        check(all(v == 12845056 for v in rt["fp8_scaled_mm"].values()), "fp8 range test results exact")
+        sus = on_disk["fp8"].get("sustained_per_clock") or {}
+        if sus:  # per-clock rate the same capped and uncapped: the cap is not what holds fp8 below the 838 row
+            f8 = sus["fp8"]
+            check(sus["fp8"]["row_multiply_adds_per_sm_per_clock"] == 1024 and sus["fp16acc16"]["row_multiply_adds_per_sm_per_clock"] == 512, "rows per SM per clock")
+            check(close(f8["zeros_4s"]["multiply_adds_per_sm_per_clock"], f8["random_4s"]["multiply_adds_per_sm_per_clock"], 0.02) and not f8["zeros_4s"]["throttle_reasons"],
+                  "fp8 per clock unchanged without throttling")
+            check("power cap, not the accumulator" not in on_disk["fp8"]["answer"] and "held to" not in on_disk["fp8"]["answer"], "fp8 answer makes no power-cap claim")
 
     # 3. run files
     drivers, torches = set(), set()

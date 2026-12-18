@@ -79,16 +79,17 @@ function timeline(o){o=o||{};const W=o.width||640,rows=o.rows||[],unit=o.unit||'
 
 // ------------------------------------------------------------------ 3. roofline (log-log)
 // o.roofs: [{name, tflops, gbps, c?}]; o.points: [{ai, tflops, label?, c?, roof?}]; o.xRange [lo,hi] FLOP/byte; o.yRange TFLOP/s.
-function roofline(o){o=o||{};const W=o.width||640,narrow=W<520,H=o.height||(narrow?300:360);
-  const m={l:narrow?40:52,r:12,t:14,b:narrow?50:44},pw=W-m.l-m.r,ph=H-m.t-m.b;
-  const roofs=o.roofs||[],pts=o.points||[];
+function roofline(o){o=o||{};const W=o.width||640,narrow=W<520,roofs=o.roofs||[],pts=o.points||[];
+  // the roofs' legend sits below the axis title, outside the plot, so it never covers a point
+  const legH=roofs.length?roofs.length*15+6:0,H=(o.height||(narrow?300:360))+legH;
+  const m={l:narrow?40:52,r:12,t:14,b:(narrow?50:44)+legH},pw=W-m.l-m.r,ph=H-m.t-m.b;
   const xr=o.xRange||[0.1,10000],yr=o.yRange||[0.1,1000];
   const sx=v=>m.l+pw*(Math.log10(v)-Math.log10(xr[0]))/(Math.log10(xr[1])-Math.log10(xr[0]));
   const sy=v=>m.t+ph*(1-(Math.log10(v)-Math.log10(yr[0]))/(Math.log10(yr[1])-Math.log10(yr[0])));
   const clampY=v=>Math.max(yr[0],Math.min(yr[1],v));let b='';
   logTicks(xr[0],xr[1]).forEach(v=>{b+='<line x1="'+r1(sx(v))+'" x2="'+r1(sx(v))+'" y1="'+m.t+'" y2="'+(m.t+ph)+'" stroke="var(--line)"/>'+T(sx(v),m.t+ph+14,fmt(v,v<1?1:0),{fs:10.5,a:'middle',fill:'var(--mute)'})});
   logTicks(yr[0],yr[1]).forEach(v=>{b+='<line x1="'+m.l+'" x2="'+(m.l+pw)+'" y1="'+r1(sy(v))+'" y2="'+r1(sy(v))+'" stroke="var(--line)"/>'+T(m.l-5,sy(v)+4,fmt(v,v<1?1:0),{fs:10.5,a:'end',fill:'var(--mute)'})});
-  b+=T(m.l+pw/2,H-(narrow?22:8),o.xLabel||'arithmetic intensity (FLOPs per byte of DRAM traffic, log)',{fs:11,a:'middle',fill:'var(--mute)'});
+  b+=T(m.l+pw/2,m.t+ph+(narrow?28:36),o.xLabel||'arithmetic intensity (FLOPs per byte of DRAM traffic, log)',{fs:11,a:'middle',fill:'var(--mute)'});
   b+=T(12,m.t+ph/2,o.yLabel||'TFLOP/s (log)',{fs:11,a:'middle',fill:'var(--mute)',rot:-90});
   b+='<clipPath id="hwwd-rc"><rect x="'+m.l+'" y="'+m.t+'" width="'+pw+'" height="'+ph+'"/></clipPath><g clip-path="url(#hwwd-rc)">';
   roofs.forEach((r,i)=>{const c=r.c||PAL[i%6],ridge=r.tflops*1e3/r.gbps;const xa=xr[0],ya=r.gbps*xa/1e3;
@@ -98,9 +99,11 @@ function roofline(o){o=o||{};const W=o.width||640,narrow=W<520,H=o.height||(narr
     b+='<circle cx="'+r1(sx(p.ai))+'" cy="'+r1(sy(clampY(p.tflops)))+'" r="'+(p.big?5:3.4)+'" fill="'+c+'" stroke="var(--card)" stroke-width="1"/>';
     if(p.label)b+=T(sx(p.ai)+(p.la==='end'?-7:7),sy(clampY(p.tflops))+(p.dy||4),p.label,{fs:11,a:p.la||'start',cls:'halo',w:600})});
   b+='</g>';
-  // roof labels, right-aligned above each flat roof; ridge values at the bottom
-  roofs.forEach((r,i)=>{const c=r.c||PAL[i%6],ridge=r.tflops*1e3/r.gbps;
-    const lab=r.name+': '+fmt(r.tflops)+' TFLOP/s'+(narrow?'':', '+fmt(r.gbps)+' GB/s');const ly=m.t+ph*(narrow?0.7:0.55)+i*15,lw=tw(lab,narrow?10.5:11.5);b+='<rect x="'+r1(m.l+pw-lw-20)+'" y="'+r1(ly-5)+'" width="12" height="3" fill="'+c+'"/>'+T(m.l+pw-4,ly,lab,{fs:narrow?10.5:11.5,a:'end',fill:c,w:600,cls:'halo'});
+  // the legend: one row per roof below the axis title, values as given (220.7 stays 220.7); ridge values at the bottom of the plot
+  const num=v=>Math.abs(v)>=1000?Math.round(v).toLocaleString('en-US'):String(+(+v).toFixed(Math.abs(v)>=100?1:2));
+  roofs.forEach((r,i)=>{const c=r.c||PAL[i%6],ridge=r.tflops*1e3/r.gbps,fs=narrow?10.5:11.5;
+    let lab=r.name+': '+num(r.tflops)+' TFLOP/s, '+num(r.gbps)+' GB/s';if(m.l+16+tw(lab,fs)>W-4)lab=r.name+': '+num(r.tflops)+' TFLOP/s';
+    const ly=m.t+ph+(narrow?50:44)+10+i*15;b+='<rect x="'+m.l+'" y="'+r1(ly-5)+'" width="12" height="3" fill="'+c+'"/>'+T(m.l+16,ly,lab,{fs,fill:c,w:600});
     if(o.ridgeLabels!==false&&ridge>xr[0]&&ridge<xr[1])b+=T(sx(ridge)+3,m.t+ph-6-i*13,'ridge '+fmt(ridge,0),{fs:10.5,fill:c,cls:'halo'})});
   return svg(W,H,b,o.label||'Roofline')}
 
@@ -133,7 +136,7 @@ function benchCard(o){o=o||{};style();const F=(root.HWW_FIG&&root.HWW_FIG.card)|
   return '<div class="hwwd-card"><div class="hd"><b>The bench</b><span>GPU 0 of two, '+esc(c.gpu||'RTX 5090')+', '+esc(c.power_w||600)+' W limit</span></div><div class="gr">'+
     it('Compute','170 SMs · 21,760 lanes · 680 tensor cores','datasheet boost '+fmt(c.boost_mhz||2407,0)+' MHz; runs 2.4 to 2.95 GHz')+
     it('bf16 matmul',(c.bf16_meas?fmt(c.bf16_meas)+' TFLOP/s measured':'')+'','datasheet '+fmt(c.bf16_dense||209.5)+' dense at boost'+(c.bf16_meas_mhz?'; measured at '+fmt(c.bf16_meas_mhz,0)+' MHz':''))+
-    it('Memory','96 MiB L2 · 32 GiB GDDR7',(c.dram_read_meas?fmt(c.dram_read_meas)+' GB/s read measured; ':'')+'datasheet '+fmt(c.dram_gbps||1792)+' GB/s')+
+    it('Memory','96 MiB L2 · 32 GiB GDDR7 (NVIDIA: 96 MB, 32 GB)',(c.dram_read_meas?fmt(c.dram_read_meas)+' GB/s read measured; ':'')+'datasheet '+fmt(c.dram_gbps||1792)+' GB/s')+
     it('Links','PCIe 5.0 x8 per GPU','no NVLink, no peer-to-peer')+
     '</div>'+(o.foot?'<div class="ft">'+esc(o.foot)+'</div>':'')+'</div>'}
 

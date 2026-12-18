@@ -19,6 +19,7 @@ import torch
 
 import bench as W
 import token_lib as T
+from build_numbers import decode_bytes  # the bytes a decode step must read (one definition)
 
 
 def launch():
@@ -110,7 +111,7 @@ def main(name, old_order=False, out=None):
             gr["settle"] = warm
             if old_order:
                 row["profile_graph"] = T.profile_kernels(st.graph)
-            row.update({"graph": gr, "bytes_read": d["weight_bytes"] + b * T.CACHE_LEN * d["kv_bytes_per_token"],
+            row.update({"graph": gr, "bytes_read": sum(decode_bytes(d, b, T.CACHE_LEN)),  # an untied input table: only its looked-up rows
                         "tokens_per_s_eager": b / e["s_per_call"]["median"], "tokens_per_s_graph": b / gr["s_per_call"]["median"]})
             if b in (1, 64):
                 ds = T.DefaultStep(q, b)

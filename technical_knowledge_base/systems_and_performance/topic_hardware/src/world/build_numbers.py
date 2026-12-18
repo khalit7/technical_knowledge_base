@@ -39,6 +39,23 @@ def short_window_power(o):
     return o
 
 
+def decode_bytes(d, batch, cache_len):
+    """DRAM bytes one decode step must read at least: every weight that is multiplied, once, plus the KV cache.
+    The input embedding table is only looked up (one row per sequence), so when it is not tied to the output layer
+    (Qwen2.5-7B: tie_word_embeddings false) only `batch` of its rows count, not the table. When it is tied (Qwen2.5-0.5B)
+    the output layer multiplies by the whole table, which holds the looked-up rows too, so the table counts once.
+    d: a run file's model block (token_lib.describe). Returns (weight bytes read, KV-cache bytes read)."""
+    w = d["weight_bytes"]
+    if not d["tied_embeddings"]:
+        w += -d["embedding_bytes"] + batch * (d["embedding_bytes"] // d["vocab"])
+    return w, batch * cache_len * d["kv_bytes_per_token"]
+
+
+def matmul_bytes(d):
+    """Weight bytes the step's matmuls read: every weight except an untied input table."""
+    return d["weight_bytes"] - (0 if d["tied_embeddings"] else d["embedding_bytes"])
+
+
 def rj(name):
     p = os.path.join(RUNS, name + ".json")
     return short_window_power(json.load(open(p))) if os.path.exists(p) else None
@@ -159,18 +176,60 @@ def build():
         fv = fp["variants"]
         f16 = fv["fp16_fp16acc"]["tflops_median"] / (419.0 * fv["fp16_fp16acc"]["telemetry"]["sm_mhz_median"] / boost)
         fbf = fv["bf16"]["tflops_median"] / (209.5 * fv["bf16"]["telemetry"]["sm_mhz_median"] / boost)
-        N["fp8"] = {"_source": src,
+        sms = ds["sms"]
+        ma = lambda tflops, mhz: tflops * 1e12 / 2 / (sms * mhz * 1e6)  # multiply-adds per SM per clock
+        row_ma = lambda row: ma(row, boost)                               # 838 -> 1,024; 419 -> 512; 209.5 -> 256
+        # the sustained (4 s window) and all-zero-data runs of lesson 5 (number_formats_in_silicon), the evidence on the power cap
+        l5dir = os.path.join(HERE, "..", "..", "number_formats_in_silicon", "src", "runs")
+        l5f, l5z = (os.path.join(l5dir, x) for x in ("l5_formats.json", "l5_zeros.json"))
+        sus = {}
+        if os.path.exists(l5f) and os.path.exists(l5z):
+            S, Z = json.load(open(l5f))["sustained"], json.load(open(l5z))["zeros"]
+            for k, row in (("fp8", 838.0), ("fp16acc16", 419.0), ("bf16", 209.5)):
+                s, z = S[k], Z[k]
+                sus[k] = {"row_tflops_at_2407": row, "row_multiply_adds_per_sm_per_clock": sig(row_ma(row)),
+                          "random_4s": {"multiply_adds_per_sm_per_clock": sig(ma(s["tflops"], s["sm_mhz_median"])),
+                                        "fraction_of_row": sig(ma(s["tflops"], s["sm_mhz_median"]) / row_ma(row), 3),
+                                        "tflops": sig(s["tflops"]), "sm_mhz": s["sm_mhz_median"], "power_w": s["power_w_median"],
+                                        "throttle_reasons": s["throttle_reasons"]},
+                          "zeros_4s": {"multiply_adds_per_sm_per_clock": sig(ma(z["tflops"], z["sm_mhz_median"])),
+                                       "fraction_of_row": sig(ma(z["tflops"], z["sm_mhz_median"]) / row_ma(row), 3),
+                                       "tflops": sig(z["tflops"]), "sm_mhz": z["sm_mhz_median"], "power_w": z["power_w_median"],
+                                       "throttle_reasons": z["throttle_reasons"]}}
+        clk_gap = {k: sus[k]["random_4s"]["sm_mhz"] - fv[v]["telemetry"]["sm_mhz_median"]
+                   for k, v in (("fp8", "fp8_out_bf16"), ("fp16acc16", "fp16_fp16acc"), ("bf16", "bf16")) if k in sus}
+        if sus:
+            f8, h16 = sus["fp8"], sus["fp16acc16"]
+            cap_text = ("It is not the 600 W cap that holds per-tensor fp8 below the 838 row: over 4 s windows (lesson 5's runs) it does "
+                        f"{f8['random_4s']['multiply_adds_per_sm_per_clock']:.0f} multiply-adds per SM per clock on random data at "
+                        f"{f8['random_4s']['power_w']:.0f} W ({', '.join(f8['random_4s']['throttle_reasons']) or 'no throttling'}) and "
+                        f"{f8['zeros_4s']['multiply_adds_per_sm_per_clock']:.0f} on all-zero data at {f8['zeros_4s']['power_w']:.0f} W with "
+                        f"{'no throttling' if not f8['zeros_4s']['throttle_reasons'] else ', '.join(f8['zeros_4s']['throttle_reasons'])}: "
+                        f"{f8['zeros_4s']['multiply_adds_per_sm_per_clock'] / f8['row_multiply_adds_per_sm_per_clock']:.0%} of the row's "
+                        f"{f8['row_multiply_adds_per_sm_per_clock']:,.0f} either way, a per-clock "
+                        "limit of this kernel path whose cause is not known (no hardware counters here). FP16 with FP16 accumulate does "
+                        f"{h16['random_4s']['fraction_of_row']:.0%} of its 419 row per clock over 4 s; this run's {f16:.0%} came from a short window's "
+                        "clock reading. ")
+        else:
+            cap_text = "(lesson 5's sustained and zeros runs not found: no verdict on what holds fp8 below the 838 row) "
+        N["fp8"] = {"_source": src + ("; the per-clock verdict from ../../number_formats_in_silicon/src/runs/l5_formats.json (sustained) "
+                                      "and l5_zeros.json (all-zero data), 4 s windows" if sus else ""),
                     "fp8_over_fp32acc_row_at_clock_range": [sig(min(fr), 3), sig(max(fr), 3)],
                     "fp8_over_fp16acc_row_at_clock_range": [sig(min(fr16), 3), sig(max(fr16), 3)],
+                    "short_window_note": ("this run's windows last 1.2 to 1.3 s and its median clocks are not the sustained clocks: "
+                                          "under the power cap a short window's NVML clock reading differs from a 4 s window's by hundreds of MHz "
+                                          "(here " + ", ".join(f"{k} {v:+.0f} MHz" for k, v in clk_gap.items()) + " from this run to lesson 5's 4 s window), "
+                                          "so the *_at_clock fractions here are rough; take per-clock rates only from sustained windows (sustained_per_clock)"),
                     "answer": ("torch._scaled_mm on the RTX 5090 runs cuBLAS kernel nvjet_sm120_qqtst (read as A, B, C, compute, D with q = e4m3, t = bf16, "
                                "s = fp32: an FP32 compute type; the letter code is inferred from the names, the numerics below confirm it) and "
                                "accumulates in FP32: 448 x 448 products summed over K=64 come out exact (12,845,056, far beyond FP16's 65,504), and "
                                "2^16 + 2^-7 survives (23 fraction bits, FP32's). Yet it runs faster than the whitepaper's 'FP8 with FP32 accumulate' "
-                               "dense peak allows at the measured clock (419 x clock / 2,407 MHz): " + rng8 + " times that row across the three fp8 variants. So that row does not bind "
-                               "here: FP8 with FP32 accumulation runs at the full FP8 tensor rate (the 838 row), held to " + f"{min(fr16):.0%} to {max(fr16):.0%}" + " of it under the "
-                               "600 W cap, like the full-rate FP16-accumulate path (" + f"{f16:.0%}" + " of the 419 row at its clock). The half-rate GeForce "
-                               "restriction is real for FP16/BF16 with FP32 accumulate: bf16 reaches " + f"{fbf:.0%}" + " of the 209.5 row at its clock, "
-                               "never more. Clock readings during power-capped runs vary by a few hundred MHz, hence the ranges."),
+                               "dense peak allows at the measured clock (419 x clock / 2,407 MHz): " + rng8 + " times that row across the three fp8 variants "
+                               "(short windows)" + (f", {f8['random_4s']['multiply_adds_per_sm_per_clock'] / 512:.2f} times its 512 multiply-adds per SM per clock over 4 s" if sus else "") +
+                               ". So that row does not bind here; why is not known. " + cap_text +
+                               "The half-rate GeForce restriction is real for FP16/BF16 with FP32 accumulate: bf16 never exceeds the 209.5 row at its clock" +
+                               (f" ({sus['bf16']['random_4s']['fraction_of_row']:.0%} of it over 4 s)." if sus else ".")),
+                    "sustained_per_clock": sus,
                     "fp16acc16_fraction_of_419_row_at_clock": sig(f16, 3), "bf16_fraction_of_209_row_at_clock": sig(fbf, 3),
                     "fp8_tflops": M(v["fp8_tflops"], "TFLOP/s", src, {"sm_mhz_median": v["sm_mhz"], "power_w_median": v["power_w"]}),
                     "fraction_of_fp32acc_row_at_clock": sig(v["fraction_of_fp32acc_peak"]),
@@ -239,12 +298,20 @@ def build():
         src = "runs/roofline.json"
         t = ro["tensor"]
         pts = {p["m_rows"]: p for p in t["points"]}
-        bend = next(p["m_rows"] for p in t["points"] if p["tflops_median"] >= 0.75 * t["compute_roof_tflops"])
-        N["roofline"] = {"_source": src,
-                         "tensor_bf16": {"compute_roof_tflops": M(t["compute_roof_tflops"], "TFLOP/s", src),
-                                         "memory_roof_gbps": M(t["memory_roof_gbps"], "GB/s", src, what="median bandwidth of points below half the compute roof"),
-                                         "ridge_flop_per_byte": C(t["ridge_flop_per_byte"], "FLOP/byte", "compute roof / memory roof"),
-                                         "first_rows_at_75pct_of_roof": M(bend, "rows", src),
+        peak, roofbw = N["matmul"]["bf16"]["8192"]["value"], N["memory"]["dram_read_gbps"]["value"]
+        bend = next(p["m_rows"] for p in t["points"] if p["tflops_median"] >= 0.75 * peak)
+        N["roofline"] = {"_source": src + "; the canonical roofs from runs/matmul.json (the 8192 bf16 matmul) and runs/memory.json (DRAM read)",
+                         "tensor_bf16": {"compute_roof_tflops": M(peak, "TFLOP/s", "runs/matmul.json", what="the 8192 bf16 matmul (matmul.bf16.8192)"),
+                                         "memory_roof_gbps": M(roofbw, "GB/s", "runs/memory.json", what="DRAM read, x.sum() over 4 GiB (memory.dram_read_gbps)"),
+                                         "ridge_flop_per_byte": C(peak * 1e3 / roofbw, "FLOP/byte", "compute roof / memory roof (220.7 TFLOP/s / 1,684 GB/s)"),
+                                         "alternative_matmul_low_intensity": {
+                                             "note": ("not the canonical roofs: the roofline run's own best matmul rate and the matmul family's median "
+                                                      "achieved bandwidth below half that rate, which a slow 16-row kernel (185 us) drags down; "
+                                                      "quote only labelled as such"),
+                                             "compute_roof_tflops": M(t["compute_roof_tflops"], "TFLOP/s", src, what="best point of the rows sweep"),
+                                             "memory_roof_gbps": M(t["memory_roof_gbps"], "GB/s", src, what="median bandwidth of points below half the compute roof"),
+                                             "ridge_flop_per_byte": C(t["ridge_flop_per_byte"], "FLOP/byte", "219.1 TFLOP/s / 1,470 GB/s")},
+                                         "first_rows_at_75pct_of_roof": M(bend, "rows", src, what="first rows count at 75% of the 220.7 compute roof"),
                                          "rows1": M(pts[1]["tflops_median"], "TFLOP/s", src, pts[1]["telemetry"], us=pts[1]["us_median"], gbps=pts[1]["gbps_median"]),
                                          "rows128": M(pts[128]["tflops_median"], "TFLOP/s", src, pts[128]["telemetry"], us=pts[128]["us_median"], gbps=pts[128]["gbps_median"]),
                                          "us_rows_1_to_128": [sig(pts[m]["us_median"]) for m in (1, 2, 4, 8, 16, 32, 64, 128)]},
@@ -269,10 +336,22 @@ def build():
         d = tk["model"]
         g = {"_source": src + " and runs/memory.json (the floor)", "model": tk["source"], "params": d["params"],
              "weight_bytes": d["weight_bytes"], "kv_bytes_per_token": d["kv_bytes_per_token"], "layers": d["layers"],
-             "width": d["width"], "cache_len": tk["cache_len"], "prompt_tokens": tk["prompt_tokens"], "decode": {}, "prefill": {}}
+             "width": d["width"], "cache_len": tk["cache_len"], "prompt_tokens": tk["prompt_tokens"],
+             "tied_embeddings": d["tied_embeddings"], "embedding_bytes": d["embedding_bytes"],
+             "weight_bytes_read_per_step": C(decode_bytes(d, 1, tk["cache_len"])[0], "bytes",
+                                             "every multiplied weight once; " + ("the input table is the output layer (tied), counted once"
+                                                                                  if d["tied_embeddings"] else
+                                                                                  "the untied input table only looked up: one row per sequence (batch 1 here)")),
+             "matmul_weight_bytes": C(matmul_bytes(d), "bytes", "weights the matmuls read: all weights" +
+                                      ("" if d["tied_embeddings"] else " minus the untied input table")),
+             "decode": {}, "prefill": {}}
         for r in tk["decode"]:
             b = r["batch"]
-            row = {"floor_ms": C(r["bytes_read"] / bw * 1e3, "ms", "(weights + KV cache of 160 positions x batch) / memory.dram_read_gbps", bytes=r["bytes_read"]),
+            wb, kvb = decode_bytes(d, b, tk["cache_len"])
+            mms = r["profile_eager"]["by_category"]["matmul"]["us"] / 1e6
+            row = {"floor_ms": C((wb + kvb) / bw * 1e3, "ms", "(weights read per step + KV cache of 160 positions x batch) / memory.dram_read_gbps; "
+                                 "an untied input table counts only its looked-up rows", bytes=wb + kvb, weight_bytes=wb, kv_bytes=kvb),
+                   "matmul_weight_read_gbps": C(matmul_bytes(d) / mms / 1e9, "GB/s", "matmul_weight_bytes / the eager step's summed matmul kernel time"),
                    "kernel_ms": M(r["profile_eager"]["kernel_us"] / 1e3, "ms", src, None, kernels=r["profile_eager"]["kernels"],
                                   what="summed GPU kernel time of one eager step (PyTorch profiler)"),
                    "graph_kernel_ms": M(r["profile_graph"]["kernel_us"] / 1e3, "ms", src, None, kernels=r["profile_graph"]["kernels"],
@@ -283,6 +362,8 @@ def build():
                    "tokens_per_s_eager": M(r["tokens_per_s_eager"], "tokens/s", src),
                    "by_category_ms": {k: sig(v["us"] / 1e3) for k, v in r["profile_eager"]["by_category"].items()},
                    "kernels_by_category": {k: v["kernels"] for k, v in r["profile_eager"]["by_category"].items()}}
+            row["floor_over_graph"] = C(row["floor_ms"]["value"] / row["graph_ms"]["value"], "",
+                                        "floor_ms / graph_ms: the graphed step's fraction of the floor's DRAM bandwidth")
             if "eager_default_cache" in r:
                 row["eager_default_cache_ms"] = M(r["eager_default_cache"]["us_median"] / 1e3, "ms", src, r["eager_default_cache"]["telemetry"],
                                                   r["eager_default_cache"]["s_per_call"]["spread"],
@@ -377,7 +458,8 @@ def figdata(N):
     if ro:
         F["roof_tensor"] = [[round(p["ai"], 2), round(p["tflops_median"], 2), p["m_rows"]] for p in ro["tensor"]["points"]]
         F["roof_cuda"] = [[round(p["ai"], 3), round(p["tflops_median"], 2), p["k_fma"]] for p in ro["cuda"]["points"]]
-        F["roofs"] = {"tensor": [round(ro["tensor"]["compute_roof_tflops"], 1), round(ro["tensor"]["memory_roof_gbps"])],
+        tb = N["roofline"]["tensor_bf16"]
+        F["roofs"] = {"tensor": [tb["compute_roof_tflops"]["value"], round(tb["memory_roof_gbps"]["value"])],
                       "cuda": [round(ro["cuda"]["compute_roof_tflops"], 1), round(ro["cuda"]["memory_roof_gbps"])]}
     if mm:
         F["matmul"] = {f: [[r["n"], round(r["tflops_median"], 1)] for r in mm["rows"] if r["format"] == f]
