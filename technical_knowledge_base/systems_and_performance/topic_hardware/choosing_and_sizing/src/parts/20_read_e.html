@@ -1,0 +1,53 @@
+<div class="s3sp"><div class="s3L">
+<section id="cs-size">
+<h2><span class="num">3</span>Sizing a job: how many, how long, what cost</h2>
+<p><b>First, does it fit?</b> Before any timing, count the bytes of state ({{LLM training lesson 3, Precision and memory|n:4385c17b0d0d8168ae36d083fc7054d8}} owns the count): about 16 bytes per parameter to train with mixed-precision Adam (bf16 weights and gradients, fp32 master weights and two moments), 2 per parameter to serve in bf16, plus activations for training or the KV cache for serving. That decides one GPU, one server, or sharding across servers. Llama 3.1 8B's 8.03 billion parameters need 128.5 GB of training state: 16 GB each when sharded over the 8 GPUs of one server, which leaves an 80 GB H100 room for activations.</p>
+<p><b>A training run, in four lines</b> ({{lesson 6|n:3c65c17b0d0d81faad1ef390b0e54d08}} owns each). The run needs C FLOPs; each GPU delivers its dense peak &times; MFU (model FLOPs utilization, the share of the peak the model's own FLOPs reach); failures take a share of the wall clock away, and what is left is the goodput ({{lesson 12|n:3f05c17b0d0d8143851cfc3ae14c3c22}}).</p>
+<div class="fm"><div class="eq wrap">C &asymp; 6 N D + attention (by its causal half, 6 &times; context &times; width &times; layers per token; the Sizing calculator tab counts the full square, twice this)</div><div class="eq wrap">GPU-hours = C &divide; (peak &times; MFU) &divide; 3,600</div><div class="eq wrap">wall time = GPU-hours &divide; GPUs &divide; goodput</div><div class="eq wrap">cost = GPU-hours &times; price &divide; goodput</div></div>
+<p>Attention adds context &times; width &times; layers &divide; N to 6ND: 18% for the 0.5B guest at 4,096 tokens (4,096 &times; 896 &times; 24 &divide; 494 million) <span class="der">derived</span>, 4.2% for Llama 3 405B at 8,192 (8,192 &times; 16,384 &times; 126 &divide; 403.75 billion), which is why the widget takes it as a percentage.</p>
+<p><b>Goodput from the failure model.</b> A synchronous job stops when any of its servers fails, so its mean time between failures (MTBF) is one server's MTBF divided by the servers. At Llama 3's measured rate (419 unexpected interruptions in 54 days on 2,048 eight-GPU servers: 3.79 failures per 1,000 server-days, one server every 264 days), with a 5-minute checkpoint write, 10 minutes down and 5 minutes to recover per failure (lesson 12's illustrative inputs: the 5-minute write is the one Kokolis et al. assume in Meta's goodput analysis, the 10 and 5 minutes were chosen inside its 5 to 20 minutes of restart), checkpointing at the best interval keeps:</p>
+<div class="tw"><table class="dl-t" id="cs-gp-t"></table></div>
+<p>The best interval is close to Young's &radic;(2 &times; MTBF &times; write time) + write time (44.8 against 48.1 minutes at 16,384 GPUs). Below a few hundred GPUs failures cost a few per cent (97.5% kept at 185); at 2,048 they already cost almost 9% (91.09% kept), and at 131,072 GPUs, with these costs, the job keeps about 27% of its time. The model is conservative: Llama 3's run itself kept "higher than 90% effective training time" on 16,384 GPUs <span class="vend">published</span>, against the model's 72.55% there, because Meta's real checkpoints and restarts cost less than these inputs. That is why the largest runs shrink the checkpoint, downtime and recovery costs ({{Fault tolerance at scale|n:3fc5c17b0d0d815786d1c1dddb311a9b}} owns how).</p>
+<p><b>Worked runs</b>, each reproducing lesson 6's numbers before goodput and then counting failures, are in the table after this section. The fine-tune of Llama 3.1 8B on 1 billion tokens is the small case: 6 &times; 7.50 billion &times; 10<sup>9</sup> = 4.5 &times; 10<sup>19</sup> FLOPs, 4.0 hours on 8 H100s at 40% MFU or 1.7 hours on 8 B200s (failures counted, though at 8 GPUs they cost half a per cent), about $146 against $107 at the list prices: the newer chip costs more per hour and less per job, if the software reaches the same MFU on it. Its gradient sum never leaves the server's NVLink.</p>
+<p><b>A serving fleet, in three lines.</b> Decode's tokens a second per GPU are bounded by bandwidth: each step reads the weights once and every sequence's cache, so</p>
+<div class="fm"><div class="eq wrap">tokens/s per GPU &le; batch &times; bandwidth &times; MBU &divide; (weight bytes + batch &times; KV bytes per sequence)</div><div class="eq wrap">GPUs = load &divide; tokens/s per GPU</div><div class="eq wrap">$ per million tokens = price per hour &divide; (tokens/s &times; 3,600) &times; 10<sup>6</sup></div></div>
+<p>MBU (model bandwidth utilization) is the share of the bandwidth the step's own bytes reach: for the bench's 0.5B guest at batch 64, 22.0% of the datasheet's 1,792 GB/s (lesson 6's figure), which is 23.4% of the measured 1,684 the widget uses; it is held down, most likely, by the fixed costs of its 1,301 small kernels per step (lessons 4 and 6). The batch is the lever, capped by two things: the time each user waits per token (one step, TPOT) and the memory the caches need. At the measured 22,670 tokens a second, a million tokens a second of the 0.5B guest takes 45 RTX 5090s at $0.017 per million tokens; at batch 1 (416 tokens a second) it takes 2,404 at $0.93. Llama 3.1 8B with 4,096-token conversations on one H100 SXM, at its bandwidth ceiling: 215 tokens a second at batch 1 ($5.92 per million), 3,330 at batch 32 ($0.38).</p>
+<details class="why"><summary>What the sizing leaves out, and how to state it</summary><div>
+<p>The training lines assume the whole run at one MFU, which large runs report between about 38 and 43% on H100s (Llama 3's Table 4) and the bench reached 52.9% on one GPU (lesson 6's eager step, with attention counted in the model FLOPs; the presets use the compiled step's 53.1%, counted by 6N alone, as 6ND is); communication losses as GPUs are added are inside the MFU you assume, so assume the MFU of a run of your size. They leave out everything before the final run (experiments, ablations, restarts of failed configurations): Llama 3.1's model card reports GPU-hours that imply about 13% MFU for the 8B and 34% for the 405B (derived in the Sizing calculator tab's checks), because the card counts the whole effort. The failure model uses one rate for every server, exponential failures and one checkpoint cost; a bench-sized job of 2 GPUs fails too rarely for it to matter. The serving lines assume decode is memory-bound (section 2) and leave out prefill's compute, which is a separate ceiling (peak &divide; FLOPs per token). Prices are on-demand list prices on one day (section 5).</p>
+</div></details>
+<p>The {{Sizing calculator|#t-calc}} tab adds what this widget leaves out: training memory per GPU against capacity with ZeRO and parallelism, activations, decode against batch and context with MoE models, all-reduce and tensor-parallel costs per link, and 27 checks against published runs.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card"><h4 style="margin:0 0 4px;font-size:14.5px">Size a run or a fleet</h4>
+<div class="seg" id="cs-sz-mode" role="group" aria-label="What to size"><button data-m="train" class="on">Training run</button><button data-m="serve">Serving fleet</button></div>
+<div id="cs-sz-train">
+<div class="cs-pre" id="cs-tpre"></div>
+<div class="cs-form">
+<label>N, multiplied weights (billions)<input id="cs-tN" type="number" min="0.01" step="any" value="0.494"></label>
+<label>D, training tokens (trillions)<input id="cs-tD" type="number" min="0.001" step="any" value="18"></label>
+<label>Attention on top of 6ND (%)<input id="cs-tA" type="number" min="0" step="any" value="0"></label>
+<label>Chip<select id="cs-tC"></select></label>
+<label>MFU (%)<input id="cs-tM" type="number" min="1" max="100" step="any" value="53.1"></label>
+<label>GPUs<input id="cs-tG" type="number" min="1" step="1" value="185"></label>
+<label>Failures<select id="cs-tF"><option value="1">counted (lesson 12's model)</option><option value="0">ignored</option></select></label>
+</div>
+<div class="cs-out" id="cs-tout"></div>
+</div>
+<div id="cs-sz-serve" hidden>
+<div class="cs-pre" id="cs-spre"></div>
+<div class="cs-form">
+<label>Bandwidth (GB/s)<input id="cs-sB" type="number" min="1" step="any" value="1684"></label>
+<label>Memory per GPU (GB)<input id="cs-sMem" type="number" min="1" step="any" value="34.36"></label>
+<label>Weights read per step (GB)<input id="cs-sW" type="number" min="0.001" step="any" value="0.988"></label>
+<label>KV cache per sequence (MB)<input id="cs-sK" type="number" min="0" step="any" value="1.966"></label>
+<label>Batch<input id="cs-sb" type="number" min="1" step="1" value="64"></label>
+<label>MBU (%)<input id="cs-sU" type="number" min="1" max="100" step="any" value="100"></label>
+<label>Load (tokens/s)<input id="cs-sL" type="number" min="1" step="any" value="1000000"></label>
+<label>Price ($ per GPU-hour)<input id="cs-sP" type="number" min="0" step="any" value="1.39"></label>
+</div>
+<div class="cs-out" id="cs-sout"></div>
+</div>
+<p class="cs-note" id="cs-sz-note"></p>
+</div></div></div></div>
+<h3 style="margin-top:16px">Worked runs: lesson 6's cases, with failures counted</h3>
+<div class="tw"><table class="cs-t" id="cs-runs-t"></table></div>
+<p><b>Llama 3 405B, against what Meta reports.</b> Its row needs 26.4 million GPU-hours of training, which the model's 72.55% goodput turns into 36.4 million billed, more than the 30.84 million H100 GPU-hours the Llama 3.1 model card reports for the 405B's whole effort: the sign that the model's illustrative costs are too high for this run. At Meta's published "higher than 90% effective training time" the same 3.8 &times; 10<sup>25</sup> FLOPs at 400 TFLOP/s per GPU bill at most 29.3 million GPU-hours, 74.6 days on 16,384 H100s and $134.6M at $4.59 (assuming, as the row does, the whole run at 400 TFLOP/s per GPU on 16,384 GPUs) (against the row's 92.5 days and $167.0M) <span class="der">derived</span>; the card's larger figure also counts everything around the final run.</p>
