@@ -13,7 +13,7 @@ An hourly watchdog (a session cron, created 2026-12-18) re-reads this file and r
 7. Publish per `sync-kb-github`: checks, explicit paths, Notion link page for a new page, `pages.json` entry (the lead edits it), push only when no site run is in progress, verify the deploy.
 
 ## Keeping the machine awake (2026-12-18)
-A `systemd-inhibit --what=sleep:idle --mode=block` process (who "claude-hardware-course", `sleep infinity`, pid in `~/kb_data/hardware/inhibit.pid`) holds off suspend (restarted 2026-12-19 after a reboot); check with `systemd-inhibit --list`, restart it after a reboot. GNOME's idle suspend on AC was set to nothing (it was `suspend`). When the course is finished: kill that process and run `gsettings set org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type suspend`.
+**Course finished 2026-12-19.** All 14 pages published; the sleep inhibitor was stopped, suspend restored (`sleep-inactive-ac-type` back to `suspend`) and the hourly watchdog cron deleted. Nothing is running.
 
 ## Stages
 Update this table at every change of stage (it is the record a resumed session trusts).
