@@ -13,7 +13,7 @@ An hourly watchdog (a session cron, created 2026-12-18) re-reads this file and r
 7. Publish per `sync-kb-github`: checks, explicit paths, Notion link page for a new page, `pages.json` entry (the lead edits it), push only when no site run is in progress, verify the deploy.
 
 ## Keeping the machine awake (2026-12-18)
-A `systemd-inhibit --what=sleep:idle --mode=block` process (who "claude-hardware-course", `sleep infinity`, pid in `~/kb_data/hardware/inhibit.pid`) holds off suspend; check with `systemd-inhibit --list`, restart it after a reboot. GNOME's idle suspend on AC was set to nothing (it was `suspend`). When the course is finished: kill that process and run `gsettings set org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type suspend`.
+A `systemd-inhibit --what=sleep:idle --mode=block` process (who "claude-hardware-course", `sleep infinity`, pid in `~/kb_data/hardware/inhibit.pid`) holds off suspend (restarted 2026-12-19 after a reboot); check with `systemd-inhibit --list`, restart it after a reboot. GNOME's idle suspend on AC was set to nothing (it was `suspend`). When the course is finished: kill that process and run `gsettings set org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type suspend`.
 
 ## Stages
 Update this table at every change of stage (it is the record a resumed session trusts).
@@ -32,8 +32,8 @@ Update this table at every change of stage (it is the record a resumed session t
 | Lesson 7 Power, clocks and heat (`power_clocks_and_heat`, new) | PUBLISHED | new Notion page 43a5c17b0d0d8182afedeb3e635ad72d; prereqs L6 |
 | Lesson 8 Connecting GPUs in a node (`connecting_gpus_in_a_node`, new) | PUBLISHED | Notion 43a5c17b0d0d81e3a690d53e7e62cb29; prereqs L7; 7 ledger units owned by L9 to repoint at L9 publish |
 | Lesson 9 Networks for clusters (`interconnects_and_scaling`, reused) | PUBLISHED | retitled; prereqs L8 + LLM6; times quoted on 13 pages updated |
-| Lesson 10 TPUs and other accelerators (`tpus_and_other_accelerators`, reused) | fixing r1 | r1: s3 s4 at 3; expert 6 errors; `l10/fix_r1.txt` sent |
-| Lesson 11 Making chips (`making_chips`, new) | review r2 | r1 fixes applied (42 + 2 min); r2 cold read + expert |
-| Lesson 12 The data centre (`power_cooling_and_reliability`, reused) | writing | author started 2026-12-18 with `brief_l12.txt` |
+| Lesson 10 TPUs and other accelerators (`tpus_and_other_accelerators`, reused) | review r4 fixes running | r4: s4 at 3 (fourth round), expert 1 error (v5p max slice 6,144); `l10/fix_r4.txt` with author (`l10/author_r4_prompt.txt`); then r5 |
+| Lesson 11 Making chips (`making_chips`, new) | PUBLISHED f202500d4 | 41 + 4 min; Notion 43b5c17b0d0d8190b595c227d2aae4b1; prereqs L10; opening, s1, s3, s8 ended at 3 (recorded); linked from L0, L1, L3. L12 relinks it at its publish (plain-text mentions); L10's "Next" line links it at L10's publish. Wiring pass: gpu_architecture Adv A9 to A12 say they "move to lesson 11 when it is built": decide and fix. Root ledger: unit 233 (Ironwood 1.2 TB/s, owned by interconnects_and_scaling) LOST at HEAD, and unit 195 (owned by tpus) LOST in L10's draft: repoint both at L10's publish |
+| Lesson 12 The data centre (`power_cooling_and_reliability`, reused) | review r1 fixes running | drafted (47 + 2 min, Advanced 10 + 2); r1 reports in; fix list `l12/fix_r1.txt` (5 expert errors verified against Choukse and Kokolis); author launched 2026-12-19 with `l12/author_r1_prompt.txt` |
 | Synthesis (13) (`choosing_and_sizing`, new) | todo | takes the root's calculator and chip atlas |
 | Wiring pass | todo | |
