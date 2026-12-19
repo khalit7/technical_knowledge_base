@@ -58,7 +58,7 @@
     // labels and the counter
     const c=k===0?{macs:0,edge:0,pass:0}:cum(j+1),cyc=k===0?0:j+1;
     const reads=Math.ceil(L-1e-9)*N+c.edge,busyN=k===0||k===4?0:cur.act;
-    const txt=k===0?'load cycle '+Math.max(1,Math.ceil(L-1e-9))+' of '+K+' · reads '+reads:k===4?'4 + '+T+' = '+(K+T)+' cycles · '+(K*N+M*K)+' reads · '+sim.passes+' hand-offs':'cycle '+cyc+' of '+T+' · '+busyN+' of 16 busy · reads '+reads;
+    const txt=k===0?'load cycle '+Math.max(1,Math.ceil(L-1e-9))+' of '+K+' · reads '+reads:k===4?'4 + '+T+' = '+(K+T)+' cycles · '+(K*N+M*K)+' reads · '+sim.passes+' hand-offs':'wave cycle '+cyc+' of '+T+' · '+busyN+' of 16 busy · reads '+reads;
     lab([0,TOP+.55,0],txt,{b:1,fs:13});
     if(k===1||k===2)lab([cx(0)-2.4,Y0-.45,ZB],'X enters from the left',{c:P.c2,b:1,wide:1});
     if(k>0)lab([cx(N-1)+.5,cy(0)+CS*.6,0],'W stays',{al:'left',dx:6,c:P.c1,b:1,wide:1});
@@ -84,7 +84,7 @@
     lab([cx(N-1)+.4,.25,barZ(M-1)],'Y',{al:'left',dx:8,c:P.c6,b:1,wide:1});
   }
   const cam=[.4,.42],fullS={cam,bounds:[[-6.2,0,-.4],[2.4,5.6,3.4]]},VS=[fullS,fullS,{cam,bounds:[[-4.4,0,-.4],[2.4,5.6,3.4]]},{cam,bounds:[[-2.2,0,-.4],[2.5,5.6,3.4]]},{cam,bounds:[[-2.2,0,-.4],[2.5,5.6,3.4]]}],fullL={cam,bounds:[[-3.7,0,-.4],[2.4,5.6,3.4]]};
-  const st=S3.stage({id:'stg-sys',list:'sx-sys',fig:'Fig. 2 · 80 multiply-adds, cycle by cycle',cam:fullS.cam,bounds:fullS.bounds,aspect:.72,dur:3200,hold:4200,
+  const st=S3.stage({id:'stg-sys',list:'sx-sys',fig:'Figure 1 · 80 multiply-adds, cycle by cycle',cam:fullS.cam,bounds:fullS.bounds,aspect:.72,dur:3200,hold:4200,
     draw:(R,k,e,s)=>mode==='sys'?drawSys(R,k,e,s):drawLanes(R,k,e,s),
     view:k=>mode==='sys'?VS[k]:fullL,margin:w=>w<520?[12,8,12,8]:[18,18,18,18]});
   (window.TPUSTG=window.TPUSTG||{})['stg-sys']=st;

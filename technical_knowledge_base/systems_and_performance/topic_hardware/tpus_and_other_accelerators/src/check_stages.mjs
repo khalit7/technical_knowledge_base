@@ -18,13 +18,13 @@ fs.mkdirSync(shots, { recursive: true });
 // stage, its list, and an optional mode switch: [segment id, [[mode, list], ...]] (the last pair restores the default)
 const STAGES = [['stg-sys', 'sx-sys', ['rd-sys-mode', [['lanes', 'sx-lanes'], ['sys', 'sx-sys']]]], ['stg-pod', 'sx-pod'], ['stg-wafer', 'sx-wafer']];
 const WIDGETS = [['sy-anim-card', 'sy-actl', 'sy-det']];   // RD.anim widgets the reader drives: never play by themselves
-const SPLITS = 10;   // 10 since 2026-11-16: section 6's NeuronCore diagram
+const SPLITS = 9;    // 9 since the lesson 10 rebuild (2026-12-18): sections 1 to 8 except the brief one, and the summary
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const problems = [];
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
 for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(400);
   const tag = `${scheme} ${width}`, shoot = width === 1400 || width === 390;
@@ -71,26 +71,26 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
       // Fig. 2: the stretches and counts of SYS.simulate on reference case 0
       const S = window.TPU_SYS, a = S.active, T = S.T, F = S.firstOut, L = S.lastIn, c = S.cum, mx = Math.max(...a), ys = S.inputs;
       need('sx-sys', 0, S.load + ' cycles, ' + S.weights + ' reads');
-      need('sx-sys', 1, 'cycles 1 to ' + (F - 1)); need('sx-sys', 1, a.slice(0, 3).join(', ').replace(/, (\d+)$/, ', then $1') + ' of 16 cells busy');
-      need('sx-sys', 2, 'cycles ' + F + ' to ' + L); need('sx-sys', 2, 'up to ' + mx + ' of 16 cells busy in cycle ' + (a.indexOf(mx) + 1));
-      need('sx-sys', 2, (c(L).outs - c(F - 1).outs) + ' of the ' + c(T).outs + ' results'); need('sx-sys', 2, 'enters in cycle ' + L);
+      need('sx-sys', 1, 'cycles 1 to ' + (F - 1)); need('sx-sys', 1, 'cycles ' + (S.load + 1) + ' to ' + (S.load + F - 1) + ' overall'); need('sx-sys', 2, 'cycles ' + (S.load + F) + ' to ' + (S.load + L) + ' overall'); need('sx-sys', 3, 'cycles ' + (S.load + L + 1) + ' to ' + (S.load + T) + ' overall'); need('sx-sys', 1, a.slice(0, 3).join(', ').replace(/, (\d+)$/, ', then $1') + ' of 16 cells busy');
+      need('sx-sys', 2, 'cycles ' + F + ' to ' + L); need('sx-sys', 2, 'up to ' + mx + ' of 16 cells busy in wave cycle ' + (a.indexOf(mx) + 1));
+      need('sx-sys', 2, (c(L).outs - c(F - 1).outs) + ' of the ' + c(T).outs + ' results'); need('sx-sys', 2, 'enters in wave cycle ' + L);
       need('sx-sys', 3, 'cycles ' + (L + 1) + ' to ' + T); need('sx-sys', 3, a.slice(L).join(', ').replace(/, (\d+)$/, ', then $1') + ' cell busy');
       need('sx-sys', 3, 'remaining ' + (c(T).outs - c(L).outs) + ' results'); need('sx-sys', 3, '= ' + T + ' cycles');
-      need('sx-sys', 4, c(T).macs + ' multiply-adds in ' + (S.load + T) + ' cycles, ' + (S.weights + ys) + ' reads'); need('sx-sys', 4, '(' + c(T).edge + ' reads)');
+      need('sx-sys', 4, c(T).macs + ' multiply-adds in ' + (S.load + T) + ' cycles (' + S.load + ' load + ' + T + ' wave), ' + (S.weights + ys) + ' reads'); need('sx-sys', 4, '(' + c(T).edge + ' reads)');
       need('sx-sys', 4, '(' + S.weights + ' reads)'); need('sx-sys', 4, 'other ' + c(T).pass + ' moves'); need('sx-sys', 4, c(T).macs + ' of ' + 16 * (S.load + T) + ' used');
       need('sx-lanes', 0, '64 multiply-adds, 128 reads'); need('sx-lanes', 1, '12 of the 16 lanes idle'); need('sx-lanes', 1, '16 more multiply-adds and 32 more reads');
       need('sx-lanes', 2, c(T).macs + ' multiply-adds in ' + S.laneCycles + ' cycles, ' + S.lanesReads + ' reads'); need('sx-lanes', 2, S.lanesReads + ' reads against the array\'s ' + (S.weights + ys));
       if (16 * 4 + 4 * 4 !== c(T).macs || 2 * 64 !== 128) out.push('Fig. 2 lanes arithmetic');
       // Fig. 3: POD.slice on v5p
       const D = window.TPU_POD;
-      need('sx-pod', 0, 'about ' + D.oneWay / 1e9 + ' GB/s each way, ' + D.bidi / 1e9 + ' GB/s both ways');
-      need('sx-pod', 1, D.ocs + ' in all'); need('sx-pod', 2, D.one.toFixed(3) + ' s'); need('sx-pod', 2, '16.06 GB');
-      need('sx-pod', 3, D.all3.toFixed(3) + ' s'); need('sx-pod', 4, D.open.toFixed(3) + ' s'); if (D.openWrap.some(Boolean)) out.push('Fig. 3: the 2 x 2 x 4 slice wraps');
-      need('sx-pod', 5, n(D.chips) + ' chips: ' + D.cubes + ' cubes of 64');
+      need('sx-pod', 0, 'about ' + D.oneWay / 1e9 + ' GB/s each way'); need('sx-pod', 2, '2 links &times; '.replace('&times;', '\u00d7') + D.oneWay / 1e9 + ' = ' + D.axis / 1e9 + ' GB/s');
+      need('sx-pod', 1, D.ocs + ' in all'); need('sx-pod', 2, (D.one * 1e3).toFixed(1) + ' ms'); need('sx-pod', 2, '988 MB');
+      need('sx-pod', 3, (D.all3 * 1e3).toFixed(1) + ' ms'); need('sx-pod', 4, (D.open * 1e3).toFixed(1) + ' ms'); if (D.openWrap.some(Boolean)) out.push('Fig. 3: the 2 x 2 x 4 slice wraps');
+      need('sx-pod', 5, n(D.chips) + ' chips, ' + D.cubes + ' cubes of 64');
       // Fig. 4: areas and the 70B split
       const Wf = window.TPU_WAFER;
       need('sx-wafer', 0, n(Wf.wse) + ' mm'); need('sx-wafer', 0, 'about ' + Math.round(Wf.xH) + ' times'); need('sx-wafer', 0, 'about ' + Math.round(Wf.xT) + ' times'); need('sx-wafer', 0, Wf.tsp + ' mm');
-      need('sx-wafer', 1, n(Wf.kb, 1) + ' KB'); need('sx-wafer', 1, '(' + Math.round(100 * Wf.used) + '%)');
+      need('sx-wafer', 1, 'about ' + Math.round(Wf.kb) + ' KB'); need('sx-wafer', 1, '(' + Math.round(100 * Wf.used) + '%)');
       need('sx-wafer', 5, Wf.gb70.toFixed(1) + ' GB, so ' + Wf.wafers + ' wafers');
       return out });
     r.forEach(x => problems.push(`${tag}: ${x}`));

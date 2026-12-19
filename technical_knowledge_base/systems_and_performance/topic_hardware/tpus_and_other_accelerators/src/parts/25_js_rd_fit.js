@@ -1,7 +1,7 @@
-// ---- Reading, section 7: chips needed just to hold the weights ----
+// ---- Reading, section 6: chips needed just to hold the weights ----
 (function(){
   const el=document.getElementById('rd-fit-svg');if(!el)return;
-  const P=[8030261248,70553706496,405853388800],PN=['Llama 3.1 8B','Llama 3.1 70B','Llama 3.1 405B'];
+  const P=[8030261248,70553706496,405853388800,494032768],PN=['Llama 3.1 8B','Llama 3.1 70B','Llama 3.1 405B','the 0.5B guest'];
   // memory per chip in bytes (decimal), see caption
   const CH=[['Groq TSP (2020), 220 MiB SRAM',220*1048576,'c2','Groq TSP 220 MiB'],['Groq 3 LPU, 0.5 GB SRAM',128e9/256,'c2','Groq 3 LPU 0.5 GB'],['Cerebras WSE-3, 44 GB SRAM',44e9,'c4','WSE-3 44 GB'],
     ['NVIDIA H100, 80 GB HBM',80e9,'c1','H100 80 GB'],['NVIDIA B200, 180 GB HBM',180e9,'c1','B200 180 GB'],['AMD MI355X, 288 GB HBM',288e9,'c3','MI355X 288 GB'],['TPU7x, 192 GiB HBM',192*1073741824,'c6','TPU7x 192 GiB']];

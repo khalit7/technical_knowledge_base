@@ -41,3 +41,7 @@ A rule for vendor documents that disagree with themselves (TPU v6e MXU count, Tr
 - **Rejected**: a Trainium chip in 3D (no die layout or area in the page's sources); a 3D hero (log scales); a TensorCore data path (HBM, VMEM, MXU) in 3D, which belongs to TPU programming and performance; a 3D AMD board, already Fig. 2 of Interconnects and scaling.
 
 **2026-11-16**: built a static 2D NeuronCore data-path diagram for section 6 (HBM, SBUF, tensor engine, PSUM, scalar and vector engines; five numbered paths of one matmul), sourced from the NKI architecture guides. A logical diagram needs no die layout, unlike the rejected 3D chip; static rather than animated because the point is which paths exist, not a change over time.
+
+## Lesson 10 rebuild (2026-12-18)
+- Built: Figure 9, the token's memory floor on each design, a 2D log bar chart (static diagram: the comparison is the point, nothing moves); Figure 10, the course's zoom ladder from `world_draw.js`, this lesson's rungs highlighted. Reused: Figures 1, 5, 8 (3D stages), 2 (shapes card, now on the course's shapes), 3, 4, 6, 7, 11.
+- Rejected: an animated token "racing" across designs (the floors are a model, and motion would suggest measured times); a 3D pod for section 8 (depth carries nothing there).

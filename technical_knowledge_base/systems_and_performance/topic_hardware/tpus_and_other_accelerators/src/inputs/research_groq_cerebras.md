@@ -140,3 +140,8 @@ b) CSL SDK: https://sdk.cerebras.ai/ (sdk.cerebras.net redirects), SDK docs vers
 - Cerebras 70B speed: 450 tok/s (Aug 2024) then 2,100 tok/s (Oct 2024, with speculative decoding).
 - Horowitz DRAM: table 1.3-2.6 nJ vs text "1 to 2nJ".
 - UNCONFIRMED: Groq "576 chips for Llama 2 70B"; NVIDIA-Groq deal amount (about $20B as reported by press); Groq per-chip FP16 TFLOPS; WSE-3 per-core SRAM; independent AA numbers for Cerebras Llama 3.1 70B/405B.
+
+## 4. NVIDIA Groq 3 LPX, re-read 2026-12-18 (for lesson 10)
+- NVIDIA LPX product pages (https://www.nvidia.com/en-gb/data-center/lpx and regional copies, through search excerpts 2026-12-18): per LPU "500 MB" SRAM, "150 TB/s" SRAM bandwidth, "2.5 TB/s" scale-up bandwidth; per rack 256 LPUs, 128 GB SRAM, 40 PB/s SRAM bandwidth, 640 TB/s scale-up, and 12 TB of DDR5 (Korean and German pages). So the rack is not SRAM-only. No third-party source for the 12 TB; what the DDR5 holds is not stated.
+- Tom's Hardware (https://www.tomshardware.com/tech-industry/semiconductors/nvidia-presents-groq-3-lpx-architecture-and-unveils-its-first-third-party-inference-benchmark): chip named LP30, ~500 MB on-die SRAM and no HBM; 315 PFLOPS fp8 per rack; 350 ns chip-to-chip latency.
+- The Register (https://www.theregister.com/2026/03/19/nvidia_lpx_deep_dive/): eight LPUs per compute tray, 4 GB SRAM per tray, 32 trays; the trays include DRAM.

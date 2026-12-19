@@ -1,9 +1,9 @@
-// ---- Reading, section 1: the shapes card (utilisation against shape) and the closed cycle-by-cycle widget ----
+// ---- Reading, sections 1 and 2: the shapes card (utilisation against shape) and the closed cycle-by-cycle widget ----
 (function(){
   const tab=document.getElementById('sy-card');if(!tab)return;
   const $=id=>document.getElementById(id);
   const MV=[1,2,4,8,16,32,64,128,256,512,1024,2048,4096,8192,16384];
-  const st={m:13,k:4096,n:14336,r:128,sweep:'kn'};
+  const st={m:13,k:8192,n:8192,r:128,sweep:'kn'};
   const fmt=x=>x.toLocaleString('en-US');
   const pct=x=>(100*x).toFixed(x<0.1?1:0)+'%';
   function reads(M,K,N,R){const tn=Math.ceil(N/R);return (M*K*tn+K*N)/(M*K*N)}
@@ -29,12 +29,12 @@
     for(let g=0;g<=4;g++){const y=sy(g/4);body+='<line x1="'+pl+'" x2="'+(w-pr)+'" y1="'+y+'" y2="'+y+'" stroke="var(--line)"/>'+RD.t(pl-4,y+4,(g*25)+'%',{a:'end',fs:11,fill:'var(--mute)'})}
     const ticks=st.sweep==='kn'?(w<480?[128,384,640,1024]:[128,256,384,512,640,768,896,1024]):(w<480?[1,8,64,512,16384]:[1,8,64,512,4096,16384]);
     ticks.forEach(v=>{const x=sx(v);body+='<line x1="'+x+'" x2="'+x+'" y1="'+(h-pb)+'" y2="'+(h-pb+4)+'" stroke="var(--mute)"/>'+RD.t(x,h-pb+15,fmt(v),{a:v===ticks[ticks.length-1]?'end':'middle',fs:11,fill:'var(--mute)'})});
-    body+=RD.t((pl+w-pr)/2,h-4,st.sweep==='kn'?'K = N (with M = 8,192)':'M, tokens per array (log scale; K = 4,096, N = 14,336)',{a:'middle',fs:11,fill:'var(--mute)'});
-    Rs.forEach((R,j)=>{let d='';xs.forEach((v,i)=>{const t=st.sweep==='kn'?SYS.tiled(8192,v,v,R,R):SYS.tiled(v,4096,14336,R,R);d+=(i?'L':'M')+sx(v).toFixed(1)+' '+sy(t.util).toFixed(1)});
+    body+=RD.t((pl+w-pr)/2,h-4,st.sweep==='kn'?'K = N (with M = 8,192)':'M, rows (log scale; the token\'s 896 x 4,864 layer)',{a:'middle',fs:11,fill:'var(--mute)'});
+    Rs.forEach((R,j)=>{let d='';xs.forEach((v,i)=>{const t=st.sweep==='kn'?SYS.tiled(8192,v,v,R,R):SYS.tiled(v,896,4864,R,R);d+=(i?'L':'M')+sx(v).toFixed(1)+' '+sy(t.util).toFixed(1)});
       body+='<path d="'+d+'" fill="none" stroke="'+cols[j]+'" stroke-width="1.8"/>'+RD.t(pl+8+j*96,pt+12,R+' x '+R,{fs:11,w:600,fill:cols[j]})});
     // current point
-    const M=MV[st.m];const cv=st.sweep==='kn'?(st.k===st.n&&st.k>=X0&&st.k<=X1&&M===8192?st.k:null):(st.k===4096&&st.n===14336?M:null);
-    if(cv!=null&&(st.r===128||st.r===256)){const t=st.sweep==='kn'?SYS.tiled(8192,cv,cv,st.r,st.r):SYS.tiled(cv,4096,14336,st.r,st.r);body+='<circle cx="'+sx(cv)+'" cy="'+sy(t.util)+'" r="4.5" fill="var(--ink)"/>'}
+    const M=MV[st.m];const cv=st.sweep==='kn'?(st.k===st.n&&st.k>=X0&&st.k<=X1&&M===8192?st.k:null):(st.k===896&&st.n===4864?M:null);
+    if(cv!=null&&(st.r===128||st.r===256)){const t=st.sweep==='kn'?SYS.tiled(8192,cv,cv,st.r,st.r):SYS.tiled(cv,896,4864,st.r,st.r);body+='<circle cx="'+sx(cv)+'" cy="'+sy(t.util)+'" r="4.5" fill="var(--ink)"/>'}
     el.innerHTML=RD.svg(w,h,body,'Utilisation sweep');
   }
   // controls

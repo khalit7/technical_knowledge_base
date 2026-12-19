@@ -14,7 +14,7 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   const page = await browser.newPage();
   const errs = [];
   page.on('pageerror', e => errs.push(String(e)));
-  page.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
+  page.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()); });  // the AI buddy's search index exists only on the site, not under file://
   await page.setViewport({ width: w, height: 900 });
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
@@ -35,12 +35,12 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   await page.evaluate(() => { document.querySelector('#rd-sys-mode button[data-m="sys"]').click(); });
   for (let i = 0; i < 5; i++) await page.click('#stg-sys-f');
   await bad('read');
-  for (const id of ['rd-hero-card', 'stg-sys', 'rd-fit-card', 'rd-amd-card', 'rd-nc-card', 'stg-pod', 'stg-wafer']) { const el = await page.$('#' + id); await el.screenshot({ path: `${shots}/${id}-${w}-${scheme}.png` }); }
+  for (const id of ['rd-hero-card', 'stg-sys', 'rd-fit-card', 'rd-amd-card', 'rd-nc-card', 'stg-pod', 'stg-wafer', 'l10-floor-card', 'l10-zoom-card']) { const el = await page.$('#' + id); await el.screenshot({ path: `${shots}/${id}-${w}-${scheme}.png` }); }
   await page.evaluate(() => { document.querySelector('#rd-sys-mode button[data-m="lanes"]').click(); });
   for (let i = 0; i < 3; i++) await page.click('#stg-sys-f');
   { const el = await page.$('#stg-sys'); await el.screenshot({ path: `${shots}/rd-sys-lanes-${w}-${scheme}.png` }); }
   await bad('read lanes');
-  // Section 1: shapes card and the closed cycle-by-cycle block
+  // Sections 1 and 2: shapes card and the closed cycle-by-cycle block
   const pres = await page.$$eval('#sy-pre button', a => a.length);
   for (let i = 0; i < pres; i++) { await page.evaluate(i => document.querySelectorAll('#sy-pre button')[i].click(), i); await bad('sys preset ' + i); }
   for (const r of ['8', '32', '256', '320', '128']) { await page.select('#sy-r', r); }
@@ -51,7 +51,8 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   for (let i = 0; i < 9; i++) await page.click('#sy-actl-f');
   await bad('sys');
   for (const id of ['sy-card', 'sy-det']) { const el = await page.$('#' + id); await el.screenshot({ path: `${shots}/${id}-${w}-${scheme}.png` }); }
-  // Section 4: slice builder
+  // Advanced A4: slice builder
+  await page.click('#tabs button[data-t="t-adv"]'); await new Promise(r => setTimeout(r, 300)); await bad('adv');
   const pp = await page.$$eval('#pd-pre button', a => a.length);
   for (const g of ['v4', '7x', 'v5p']) { await page.select('#pd-gen', g); for (let i = 0; i < pp; i++) { await page.evaluate(i => document.querySelectorAll('#pd-pre button')[i].click(), i); for (const a of ['pd-ax1', 'pd-ax2']) await page.click('#' + a); await bad('pod ' + g + ' ' + i); } }
   await page.evaluate(() => { const v = document.getElementById('pd-v'); for (const x of [0, 12, 9]) { v.value = x; v.dispatchEvent(new Event('input')); } });
@@ -59,6 +60,8 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   await bad('pod big');
   await page.select('#pd-x', '4'); await page.select('#pd-y', '4'); await page.select('#pd-z', '4');
   { const el = await page.$('#pd-card'); await el.screenshot({ path: `${shots}/pd-card-${w}-${scheme}.png` }); }
+  { const el = await page.$('#t-adv figure.ph'); await el.screenshot({ path: `${shots}/adv-racks-${w}-${scheme}.png` }); }
+  await page.click('#tabs button[data-t="t-read"]'); await new Promise(r => setTimeout(r, 300));
   { const figs = await page.$$('#t-read figure.ph'); for (let i = 0; i < figs.length; i++) await figs[i].screenshot({ path: `${shots}/fig${i}-${w}-${scheme}.png` }); }
   await page.click('#tabs button[data-t="t-more"]'); await bad('more');
   await page.click('#tabs button[data-t="t-read"]'); await bad('read again');

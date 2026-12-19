@@ -61,7 +61,7 @@
   }
   const views=[{cam:[.3,.95],bounds:[[-7.2,0,-5.6],[7.8,.4,5.6]]},{cam:[.45,.62],bounds:[[-7,0,1.2],[-1.8,1.5,4.4]]},
     {cam:[.42,.55],bounds:[[-5,0,-5.4],[5,2.6,3.6]]},{cam:[.42,.55],bounds:[[-5,0,-5.4],[5,2.6,3.6]]},{cam:[.42,.55],bounds:[[-5,0,-5.4],[5,2.6,3.6]]},{cam:[.25,.62],bounds:[[-6.1,0,-1.9],[6.1,1.6,1.8]]}];
-  const st=S3.stage({id:'stg-wafer',list:'sx-wafer',fig:'Fig. 4 · a wafer as one chip',cam:views[0].cam,bounds:views[0].bounds,aspect:.7,dur:1500,hold:4800,draw,
+  const st=S3.stage({id:'stg-wafer',list:'sx-wafer',fig:'Figure 8 · a wafer as one chip',cam:views[0].cam,bounds:views[0].bounds,aspect:.7,dur:1500,hold:4800,draw,
     view:k=>views[k],margin:w=>w<520?[14,10,14,10]:[22,22,22,22]});
   (window.TPUSTG=window.TPUSTG||{})['stg-wafer']=st;
 })();

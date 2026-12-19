@@ -23,7 +23,7 @@
     h+=gpus(p,i=>cp?(i===0||i===5):true);
     el.innerHTML=RD.svg(w,two?ph:2*ph,h,'Eight GPUs joined through a switch against fully connected');
     cnt.innerHTML=cp?RD.stat('AMD, GPU 0 to GPU 5','1 link','64 GB/s each way on MI300X: a seventh of the GPU\'s 448')+RD.stat('NVIDIA HGX','any pair','through the switch at the GPU\'s full NVLink rate'):
-      RD.stat('AMD, links per GPU','7','7 x 64 = 448 GB/s each way, 896 GB/s aggregate (MI300X); highlighted: GPU 0\'s')+RD.stat('MI355X','1,075.2 GB/s','7 x 153.6 GB/s aggregate')+RD.stat('Scale-up domain','8 GPUs','72 only on a Helios rack (MI455X, UALink)');
+      RD.stat('AMD, links per GPU','7','MI300X: 7 x 64 = 448 GB/s each way (AMD adds both ways: 896); highlighted: GPU 0\'s')+RD.stat('MI355X','537.6 GB/s each way','7 x 76.8 (AMD adds both ways: 7 x 153.6 = 1,075.2)')+RD.stat('Scale-up domain','8 GPUs','72 only on a Helios rack (MI455X, UALink)');
   }
   RD.seg(document.getElementById('rd-amd-mode'),m=>{mode=m;draw()});
   RD.onRender(draw);RD.onResize(draw);draw();

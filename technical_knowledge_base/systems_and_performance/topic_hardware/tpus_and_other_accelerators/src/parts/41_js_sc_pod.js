@@ -1,13 +1,13 @@
-// ---- Scene, Fig. 3 (section 4): a TPU cube of 4 x 4 x 4 chips joined in a 3D torus, rings of an all-reduce moving along it, then the pod (renderer v2) ----
-// Times come from the page's own slice model POD.slice (32_js_pod.js; check_sim.mjs compares it with recompute.py): v5p links, 16.06 GB of bf16
-// gradients (the root's Llama 3.1 8B), one axis of a 4 x 4 x 4 cube, all three axes, and a 2 x 2 x 4 slice without wraparound. The 96 optical
+// ---- Scene, Figure 5 (Reading section 4): a TPU cube of 4 x 4 x 4 chips joined in a 3D torus, rings of an all-reduce moving along it, then the pod (renderer v2) ----
+// Times come from the page's own slice model POD.slice (32_js_pod.js; check_sim.mjs compares it with recompute.py): v5p links, 988,065,536 bytes of bf16
+// gradients (the course's 0.5B guest, as in lesson 8), one axis of a 4 x 4 x 4 cube, all three axes, and a 2 x 2 x 4 slice without wraparound. The 96 optical
 // links per cube, 16 per face, are the TPU v4 paper's; Ironwood's 144 cubes and 1.77 PB are section 4's. The chips sit on a grid, not to scale,
 // and the switch paths are schematic.
 (function(){
   if(!document.getElementById('stg-pod')||!window.POD)return;const {at,off,mix,add,mul,cl}=S3;
-  const V=16.06e9,G=POD.G.v5p,one=POD.slice('v5p',[4,4,4],[true,false,false],V),all3=POD.slice('v5p',[4,4,4],[true,true,true],V),open=POD.slice('v5p',[2,2,4],[false,false,true],V);
-  const CUBES=144,f3=x=>x.toFixed(3);
-  window.TPU_POD={one:one.t,all3:all3.t,open:open.t,oneWay:G.one,bidi:G.bi,ocs:one.ocs,openWrap:open.wrap,cubes:CUBES,chips:CUBES*64};  // checked by check_stages.mjs
+  const V=988065536,G=POD.G.v5p,one=POD.slice('v5p',[4,4,4],[true,false,false],V),all3=POD.slice('v5p',[4,4,4],[true,true,true],V),open=POD.slice('v5p',[2,2,4],[false,false,true],V);
+  const CUBES=144,f3=x=>(x*1e3).toFixed(1)+' ms';
+  window.TPU_POD={one:one.t,all3:all3.t,open:open.t,oneWay:G.one,axis:G.axis,ocs:one.ocs,openWrap:open.wrap,cubes:CUBES,chips:CUBES*64};  // checked by check_stages.mjs
   const DY=.85,LY=.5,p=(x,y,z)=>[(x-1.5),LY+y*DY,(z-1.5)],ALL=[];
   for(let x=0;x<4;x++)for(let y=0;y<4;y++)for(let z=0;z<4;z++)ALL.push([x,y,z]);
   const AX=[[1,0,0],[0,1,0],[0,0,1]],AC=P=>[P.c2,P.c6,P.c4];
@@ -40,15 +40,15 @@
         if(k===2)rx.forEach(c=>{const g=ring(c,0,[0,1,0],.5),hl=c[1]===3&&c[2]===3;R.line(g.line,{c:C[0],w:hl?3:1.6,a:hl?1:.45});
           if(hl){R.line(g.wrap,{c:C[0],w:2.2,a:e,dash:[5,4]});R.flow(g.line.concat(g.wrap.slice(1)),{c:C[0],r:.06,n:12,speed:1.2,a:e})}
           else R.flow(g.line,{c:C[0],r:.04,n:3,speed:1.2,a:.5*e})});
-        if(k===2){lab([0,LY+3*DY+1.25,0],'all-reduce along X · '+f3(one.t)+' s',{b:1,c:C[0],a:e});lab(add(p(-.5,3,3),[0,.5,0]),'wraparound via the switch',{al:'right',dx:-10,c:C[0],a:e,wide:1})}
+        if(k===2){lab([0,LY+3*DY+1.25,0],'all-reduce along X · '+f3(one.t),{b:1,c:C[0],a:e});lab(add(p(-.5,3,3),[0,.5,0]),'wraparound via the switch',{al:'right',dx:-10,c:C[0],a:e,wide:1})}
         if(k===3){const c=[3,3,3];[[0,[0,1,0],.55],[1,[1,0,0],.6],[2,[0,1,0],.95]].forEach(([a,out,h])=>{const g=ring(c,a,out,h);R.line(g.line,{c:C[a],w:3});R.line(g.wrap,{c:C[a],w:2.2,dash:[5,4],a:e});
             R.flow(g.line.concat(g.wrap.slice(1)),{c:C[a],r:.06,n:12,speed:1.2,a:e})});
-          lab([0,LY+3*DY+1.35,0],'X, Y and Z at once · '+f3(all3.t)+' s',{b:1,a:e})}}
+          lab([0,LY+3*DY+1.35,0],'X, Y and Z at once · '+f3(all3.t),{b:1,a:e})}}
       // step 5: a 2 x 2 x 4 slice; the Z line has open ends and no wraparound
       if(k===4){const c=[3,3,0],pts=[0,1,2,3].map(i=>p(3,3,i)),back=pts.slice().reverse();R.line(pts,{c:C[2],w:3,a:e});
         R.flow(pts.map(q=>add(q,[.05,.03,0])),{c:C[2],r:.06,n:6,speed:1.1,a:e});R.flow(back.map(q=>add(q,[-.05,-.03,0])),{c:C[2],r:.06,n:6,speed:1.1,a:e});
         [pts[0],pts[3]].forEach((q,i)=>R.line([q,add(q,[0,0,i?.45:-.45])],{c:P.bad,w:2,dash:[3,3],a:e}));
-        lab(p(3,3,1.5),'2 × 2 × 4 · no wraparound · '+f3(open.t)+' s',{dy:-22,b:1,c:C[2],a:e});lab(p(3,3,3),'open end',{dy:18,dx:30,c:P.bad,a:e,wide:1})}
+        lab(p(3,3,1.5),'2 × 2 × 4 · no wraparound · '+f3(open.t),{dy:-22,b:1,c:C[2],a:e});lab(p(3,3,3),'open end',{dy:18,dx:30,c:P.bad,a:e,wide:1})}
     }
     // step 6: the pod, 144 cubes; the optical switches can join any cube face to any other
     if(podA>0){const n=12,sp=.92,pos=(i,j)=>[(i-(n-1)/2)*sp,0,(j-(n-1)/2)*sp];
@@ -59,7 +59,7 @@
   }
   const cube={cam:[.62,.5],bounds:[[-2.4,0,-2.4],[2.4,3.6,2.4]]};
   const views=[{cam:[.75,.42],bounds:[[-2,0,-2],[2,3.2,2]]},cube,{cam:[.55,.42],bounds:[[-2.4,0,-2.4],[2.4,4.3,2.4]]},{cam:[.62,.42],bounds:[[-2.4,0,-2.4],[2.6,4.6,2.6]]},cube,{cam:[.62,.75],bounds:[[-5.6,0,-5.6],[5.6,1.6,5.6]]}];
-  const st=S3.stage({id:'stg-pod',list:'sx-pod',fig:'Fig. 3 · a TPU cube and its rings',cam:cube.cam,bounds:cube.bounds,aspect:.78,dur:1500,hold:4600,draw,
+  const st=S3.stage({id:'stg-pod',list:'sx-pod',fig:'Figure 5 · a TPU cube and its rings',cam:cube.cam,bounds:cube.bounds,aspect:.78,dur:1500,hold:4600,draw,
     view:k=>views[k]||cube,margin:w=>w<520?[14,10,14,10]:[22,22,22,22]});
   (window.TPUSTG=window.TPUSTG||{})['stg-pod']=st;
 })();

@@ -1,6 +1,10 @@
 // ---- Pod builder tab ----
 window.POD=(function(){
-  const G={v4:{name:'TPU v4',one:45e9,bi:90e9,max:4096},v5p:{name:'TPU v5p',one:90e9,bi:180e9,max:8960},'7x':{name:'TPU7x',one:90e9,bi:180e9,max:9216}};
+  // axis: W_axis, what one chip sends per second along a wrapped axis (2 links x one way); max: the largest slice one job can get
+  // (v5p: 16 x 16 x 24 = 6,144 of the pod's 8,960, Google's v5p page; v4 4,096 and TPU7x 9,216, their whole pods)
+  // one: the scaling book's per-link figure one way, for v5p and TPU7x alike (Google's 1,200 GB/s per chip implies 100; A4).
+  // ask: Google's TPU7x page, "For slice shapes larger than 2,048 chips (8x16x16), contact your account team."
+  const G={v4:{name:'TPU v4',one:45e9,axis:90e9,max:4096},v5p:{name:'TPU v5p',one:90e9,axis:180e9,max:6144},'7x':{name:'TPU7x',one:90e9,axis:180e9,max:9216,ask:2048}};
   const TMIN=1e-6;
   // dims [x,y,z]; axes: booleans; V bytes
   function slice(gen,d,axes,V){
@@ -10,8 +14,10 @@ window.POD=(function(){
     const diam=d.reduce((s,v,i)=>s+(wrap[i]?Math.floor(v/2):v-1),0);
     // bisection: cut across the longest axis
     const L=Math.max(...d),cut=chips/L*(wrap[d.indexOf(L)]?2:1);
-    let W=0,hops=0;d.forEach((v,i)=>{if(axes[i]&&v>1){W+=wrap[i]?g.bi:g.one;hops+=wrap[i]?Math.floor(v/2):v-1}});
-    const tbw=W?2*V/W:0,tlat=TMIN*hops;const t=W?Math.max(tbw,tlat):0;
+    let W=0,hops=0;d.forEach((v,i)=>{if(axes[i]&&v>1){W+=wrap[i]?g.axis:g.one;hops+=wrap[i]?Math.floor(v/2):v-1}});
+    // latency, the scaling book's count: a piece travels at most half of each wrapped axis (v - 1 on an open one),
+    // once for the reduce-scatter and once for the all-gather (16 x 16 x 24: 2 x 28 = 56 hops, the Reading tab's aside)
+    const tbw=W?2*V/W:0,tlat=TMIN*2*hops;const t=W?Math.max(tbw,tlat):0;
     return {chips,cubes,hosts,wrap,diam,cutLinks:cut,ocs:cubes*96,tbw,tlat,t,over:chips>g.max,W};
   }
   return {G,slice};
@@ -19,21 +25,21 @@ window.POD=(function(){
 (function(){
   const tab=document.getElementById('pd-card');if(!tab)return;
   const $=id=>document.getElementById(id);
-  const DIMS=[1,2,4,8,12,16,20,24,28,32];const VS=[1e6,4e6,16e6,64e6,256e6,1e9,2e9,4e9,8e9,16.06e9,32e9,64e9,128e9];
+  const DIMS=[1,2,4,8,12,16,20,24,28,32];const VS=[1e6,4e6,16e6,64e6,256e6,988065536,2e9,4e9,8e9,16.06e9,32e9,64e9,128e9];
   ['pd-x','pd-y','pd-z'].forEach((id,i)=>{$(id).innerHTML=DIMS.map(v=>'<option>'+v+'</option>').join('');$(id).value=String([4,4,4][i])});
   const fmtB=v=>v>=1e9?(v/1e9).toFixed(v===16.06e9?2:0)+' GB':(v/1e6).toFixed(0)+' MB';
   const fmtT=s=>s>=1?s.toFixed(2)+' s':s>=1e-3?(s*1e3).toFixed(1)+' ms':(s*1e6).toFixed(0)+' µs';
   function cur(){return {gen:$('pd-gen').value,d:[+$('pd-x').value,+$('pd-y').value,+$('pd-z').value],ax:[0,1,2].map(i=>$('pd-ax'+i).checked),V:VS[+$('pd-v').value]}}
   function draw(){
     const c=cur(),r=POD.slice(c.gen,c.d,c.ax,c.V);
-    $('pd-vv').textContent=fmtB(c.V)+(c.V===16.06e9?' (8B bf16 gradients)':'');
+    $('pd-vv').textContent=fmtB(c.V)+(c.V===16.06e9?' (Llama 3.1 8B bf16 gradients)':c.V===988065536?' (the 0.5B guest\'s bf16 gradients)':'');
     const wr=r.wrap.map((w,i)=>'XYZ'[i]+(w?' yes':' no')).join(', ');
-    $('pd-out').innerHTML=RD.stat('Chips',r.chips.toLocaleString('en-US'),r.over?'more than one '+POD.G[c.gen].name+' pod ('+POD.G[c.gen].max.toLocaleString('en-US')+')':r.hosts.toLocaleString('en-US')+' hosts of 4')+
+    $('pd-out').innerHTML=RD.stat('Chips',r.chips.toLocaleString('en-US'),r.over?'larger than one job\'s largest '+POD.G[c.gen].name+' slice ('+POD.G[c.gen].max.toLocaleString('en-US')+'): slices beyond it join over the data-centre network':r.hosts.toLocaleString('en-US')+' hosts of 4'+(POD.G[c.gen].ask&&r.chips>POD.G[c.gen].ask?'; over '+POD.G[c.gen].ask.toLocaleString('en-US')+' TPU7x chips, Google asks you to contact your account team':''))+
       RD.stat('64-chip cubes',r.cubes?r.cubes.toLocaleString('en-US'):'none whole','optical links: '+(r.ocs?r.ocs.toLocaleString('en-US'):'0'))+
       RD.stat('Wraparound per axis',wr,r.cubes?'closed by the optical switches':'smaller than a cube: open ends')+
       RD.stat('Farthest chip',r.diam+' hops','shortest path')+
       RD.stat('All-reduce time',r.W?fmtT(r.t):'pick an axis longer than 1',r.W?(r.tbw>=r.tlat?'bandwidth-bound':'latency-bound')+', links summed '+(r.W/1e9).toFixed(0)+' GB/s':'');
-    $('pd-note').textContent='Bisection: '+r.cutLinks.toLocaleString('en-US')+' links cross the narrowest cut (perpendicular to the longest axis'+(r.wrap[c.d.indexOf(Math.max(...c.d))]?', counted twice for the wraparound':'')+'). With every link at '+(POD.G[c.gen].one/1e9)+' GB/s one way, that is '+(r.cutLinks*POD.G[c.gen].one/1e12).toFixed(2)+' TB/s each way across the cut.';
+    $('pd-note').textContent='Bisection: '+r.cutLinks.toLocaleString('en-US')+' links cross the narrowest cut (perpendicular to the longest axis'+(r.wrap[c.d.indexOf(Math.max(...c.d))]?', counted twice for the wraparound':'')+'). With every link at '+(POD.G[c.gen].one/1e9)+' GB/s one way (the scaling book\'s figure), that is '+(r.cutLinks*POD.G[c.gen].one/1e12).toFixed(2)+' TB/s each way across the cut.';
     pic(c,r);
   }
   function pic(c,r){
