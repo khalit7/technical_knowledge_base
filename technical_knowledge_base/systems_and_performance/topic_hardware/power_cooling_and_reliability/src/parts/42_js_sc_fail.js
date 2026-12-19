@@ -1,4 +1,4 @@
-// ---- Scene, Fig. 3 (section 5): one failure stops all 16,384 GPUs, and the job restarts from its last checkpoint. Numbers from the page's
+// ---- Scene, Fig. 3 (section 9): one failure stops all 16,384 GPUs, and the job restarts from its last checkpoint. Numbers from the page's
 // own model (window.PW.sim_defaults and the engine PWE, the same as section 6's simulator): Llama 3's rate, MTBF, Young's interval, the
 // default day's failure times and its two lanes' saved hours. Each tile is 8 servers (64 GPUs), 16 by 16 = 2,048 servers; which tiles fail
 // is illustrative (a fixed pseudo-random draw), when they fail is the default day. Steps: #sx-fail. ----

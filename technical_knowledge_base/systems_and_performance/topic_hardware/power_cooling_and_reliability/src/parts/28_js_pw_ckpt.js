@@ -15,7 +15,7 @@
     $('ck-stats').innerHTML=RD.stat('Job MTBF',F.dur(s.mu),F.n(st.g)+' GPUs, '+(+st.r).toFixed(2)+' per 1,000 server-days')+
       RD.stat("Young's interval",F.dur(s.Ty),'√(2 μ C) + C; useful '+F.pct(ex(s.Ty)))+
       RD.stat('Exact optimum',F.dur(s.To),'useful '+F.pct(ex(s.To))+"; Daly's "+F.dur(s.Td))+
-      RD.stat('Your interval',F.dur(st.T),'useful '+F.pct(ex(st.T))+' in the long run')}
+      RD.stat('Your interval',F.dur(st.T),(q=>q?'of the wall-clock time: useful '+F.pct(q.useful)+', writing '+F.pct(q.write)+', lost '+F.pct(q.lost)+', down and recovering '+F.pct(q.down):'useful 0%')(E.sharesExact(st.T,s.mu,st.C,st.D,st.R)))}
   // timeline
   const colOf={work:'var(--c3)',ck:'var(--c1)',down:'var(--dim)',rec:'var(--dim)'};
   function lanePieces(res,tc){// work saved by tc drawn solid, pending faded, lost (by tc) red

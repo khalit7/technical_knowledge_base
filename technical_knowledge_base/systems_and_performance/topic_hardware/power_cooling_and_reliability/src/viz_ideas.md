@@ -46,3 +46,8 @@ A rule for reconciling overlap with a sibling in another topic (Training Infrast
 | Fig. 3, 3D: 2,048 servers as 256 tiles; checkpoint to storage, one failure stops all, swap and reload, the default day's 8 failures and the two lanes' saved hours | section 5, 5 steps | the page's engine (PWE) on the default day; tile positions illustrative |
 | Power swing as 5 explained stretches with a step list per mode (was 13 one-phase steps with a caption carousel) | section 4 | unchanged trace |
 Kept 2D: chip bars (a toggle between two scales), job MTBF (log axes), Table 5 (ranked bars), the escalation chain (a sequence of states, no space), the checkpoint day and useful-time curve (a time line and a curve; the day is a widget the reader drives), the scale table, energy-per-token bars. Rejected for 3D: per-stage conversion losses as separate steps (no primary per-stage efficiencies for one site, as before), immersion as a step (one sourced sentence and a photo carry it).
+
+## Lesson 12 rebuild (2026-12-18)
+- Added: rack power density bars (bench to over 170 kW, kW per GPU under each), section 1; where silent corruption hides in data parallelism (static diagram), section 8; the course zoom ladder in the opening and the summary.
+- Moved: chip watts and pJ/FLOP bars removed (owned by lesson 7); cooling calculator to Advanced A2; Fig. 3 from the failure section to the checkpoint section.
+- Not built: a measured power trace of the bench's DDP run (lesson 8's 348 W against 397 W), because NVML's power reading lags a step; a real fleet power trace (none published).

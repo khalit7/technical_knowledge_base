@@ -1,4 +1,4 @@
-// ---- Shared geometry for Fig. 1 (power in) and Fig. 2 (heat out): a GB200 NVL72 rack as the DGX GB200 user guide lists it
+// ---- Shared geometry for Fig. 2 (power in) and Fig. 1 (heat out): a GB200 NVL72 rack as the DGX GB200 user guide lists it
 // (18 compute trays of 2 Grace CPUs and 4 Blackwell GPUs, 9 NVLink switch trays, 8 power shelves feeding a DC busbar, liquid manifolds
 // for the compute trays). The order of the trays, the shelves' positions and the layout inside a tray are drawn for illustration.
 // World units are not metres; the rack is drawn for position, not to scale. ----
@@ -8,7 +8,7 @@ window.PWG=(function(){
   const W=1.0,D=1.6,H=3.6,PITCH=(H-.2)/35;
   // bottom to top: 4 power shelves, 9 compute trays, 9 NVLink switch trays, 9 compute trays, 4 power shelves
   const KIND=[];for(let i=0;i<35;i++)KIND.push(i<4||i>=31?'psu':i>=13&&i<22?'sw':'cpt');
-  const PULL=26; // the compute tray Fig. 1 pulls out
+  const PULL=26; // the compute tray Fig. 2 pulls out
   const ySlab=i=>.1+i*PITCH;
   // a pipe whose drawn width is set by a world diameter d (so it keeps its proportion when the camera moves in)
   function pipe(R,a,b,d,o){o=o||{};const al=o.a==null?1:o.a;if(al<=.01)return;const P=R.P,m=[(a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2],w=Math.max(1.2,R.px(m,d)),c=o.c||P.ink;

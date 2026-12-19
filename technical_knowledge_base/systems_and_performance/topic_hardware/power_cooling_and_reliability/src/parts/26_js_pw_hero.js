@@ -1,4 +1,4 @@
-// ---- Reading section 5: the fault-escalation diagram (2026-11-12: the 2D hero it shared this drawer with became the 3D Fig. 1, 40_js_sc_hero.js) ----
+// ---- Reading section 5: the fault-escalation diagram (2026-11-12: the 2D hero it shared this drawer with became the 3D Fig. 2, 40_js_sc_hero.js) ----
 // Box-chain drawer: boxes in a row when wide, a single column when narrow.
 (function(){
   const $=id=>document.getElementById(id);
@@ -22,7 +22,7 @@
           s+='<line x1="'+(x1+(x2>x1?2:x2<x1?-2:0)).toFixed(1)+'" y1="'+(y1+(y2>y1?2:0))+'" x2="'+(x2-(x2>x1?2:x2<x1?-2:0)).toFixed(1)+'" y2="'+(y2-(y2>y1?2:0))+'" stroke="var(--mute)" stroke-width="1.4" marker-end="url(#'+o.id+'-ah)"/>'}});
       const rows=Math.max(...pos.map(p=>p.row))+1;y+=rows*bh+(rows-1)*gap+14});
     el.innerHTML=RD.svg(W,y,s,o.label)}
-  const ESC=[{title:'',col:'var(--c1)',boxes:[['1 bit flips','ECC corrects, counts'],['2 bits flip','uncorrectable, job dies'],['Row keeps failing','spare row after reset'],['Bank out of spares','replace the GPU'],['Multiplier errs','no ECC: silent (sec. 7)']],dash:[4]}];
+  const ESC=[{title:'',col:'var(--c1)',boxes:[['1 bit flips','ECC corrects, counts'],['2 bits flip','uncorrectable, job dies'],['Row keeps failing','spare row after reset'],['Bank out of spares','replace the GPU'],['Multiplier errs','no ECC: silent (sec. 8)']],dash:[4]}];
   function draw(){chain($('pw-esc'),ESC,{id:'pwe',titles:false,snake:false,minW:2000,label:'Memory faults escalate from a corrected bit to an uncorrectable error, a remapped row and a replaced GPU; an arithmetic error has no ECC and is silent'})}
   RD.onRender(draw);RD.onResize(draw);draw();
 })();

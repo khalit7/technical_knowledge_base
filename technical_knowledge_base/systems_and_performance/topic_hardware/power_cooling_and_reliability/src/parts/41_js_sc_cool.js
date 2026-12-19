@@ -1,4 +1,4 @@
-// ---- Scene, Fig. 2 (section 3): the same 120 kW rack cooled by air and by water. Numbers from the page's data, at the cooling calculator's
+// ---- Scene, Fig. 1 (section 2): the same 120 kW rack cooled by air and by water. Numbers from the page's data, at the cooling calculator's
 // defaults (120 kW, air rising 15 C, water 10 C): air flow = Q / (rho_air cp_air dT) m3/s, water = Q / (cp_water dT) kg/s, from PW.air and PW.water.
 // The glass cubes are one second of each coolant, to scale with each other (side = cube root of the volume); the rack, CDU and tower are drawn
 // for position. Steps: #sx-cool. ----
@@ -39,7 +39,7 @@
       lab([CDU[0],1.0,CDU[1]],'CDU',{dy:-14,b:1,c:P.c6,a:e});lab([TW[0],3.1,TW[1]],'cooling tower · water evaporates',{dy:-10,b:1,c:P.bad,a:e});lab([(CDU[0]+TW[0])/2,.3,(CDU[1]+TW[1])/2],'facility water',{dy:18,fs:12,a:e,wide:1})}
   }
   const full={cam:[.62,.4],bounds:[[-1.6,0,-2.4],[4.4,3.8,3.0]]};
-  const st=S3.stage({id:'stg-cool',list:'sx-cool',fig:'Fig. 2 · one second of coolant for a 120 kW rack',cam:full.cam,bounds:full.bounds,aspect:.62,dur:1500,hold:5200,draw,
+  const st=S3.stage({id:'stg-cool',list:'sx-cool',fig:'Fig. 1 · one second of coolant for a 120 kW rack',cam:full.cam,bounds:full.bounds,aspect:.62,dur:1500,hold:5200,draw,
     view:k=>k===2?{cam:[.62,.45],bounds:[[-2.4,0,-2.4],[4.0,3.8,3.0]]}:k===3?{cam:[.55,.45],bounds:[[-5.8,0,-1.8],[1.4,3.8,2.0]]}:full,
     margin:w=>w<520?[18,10,14,10]:[24,20,20,20]});
   (window.PWSTG=window.PWSTG||{})['stg-cool']=st;

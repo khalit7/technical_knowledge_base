@@ -1,5 +1,5 @@
 // The 2026-11-06 rollout checks for Power, cooling and reliability (2026-11-12), adapted from Interconnects and scaling's check_stages.mjs:
-// the three 3D stages (Fig. 1 one gigawatt grid to GPU, Fig. 2 one second of coolant, Fig. 3 one failure stops every GPU) and the 2D power-swing
+// the three 3D stages (Fig. 2 one gigawatt grid to GPU, Fig. 1 one second of coolant, Fig. 3 one failure stops every GPU) and the 2D power-swing
 // animation play by themselves once scrolled into view, step to their last step with one step-list item per step, stop redrawing off screen and
 // never move under reduced motion; the swing's mode switch swaps the step list and replays; the checkpoint day (a widget) never plays by itself;
 // no errors, NaN, undefined or sideways scroll in any tab; splits are two columns at 1400 px and one below 1100 px; scene labels do not overlap
@@ -24,7 +24,7 @@ const problems = [];
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
 for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json.*URL scheme "file"/.test(m.text())) errs.push(m.text()) }); // the AI buddy's search index cannot be fetched from file://
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(400);
   const tag = `${scheme} ${width}`, shoot = width === 1400 || width === 390;
@@ -57,13 +57,13 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     const r = await p.evaluate(() => { const out = [], txt = el => el.textContent.replace(/\s+/g, ' ').trim(), n = x => x.toLocaleString('en-US');
       const need = (lid, k, x) => { const li = document.getElementById(lid).children[k]; if (!li || !txt(li).includes(x)) out.push(`${lid} item ${k + 1} lacks "${x}"`) };
       const W = window.PW, H = window.PW_HERO, C = window.PW_COOL, F = window.PW_FAIL, f = x => Math.round(x).toLocaleString('en-US');
-      // Fig. 1: one gigawatt
+      // Fig. 2: one gigawatt
       const sys = W.systems.find(s => s[0] === 'nvl72');
-      if (H.rackKW !== sys[2] || H.gpr !== sys[3] || H.pue !== W.pue.root || H.gpuW !== 1200) out.push('Fig. 1 inputs differ from window.PW: ' + JSON.stringify(H));
+      if (H.rackKW !== sys[2] || H.gpr !== sys[3] || H.pue !== W.pue.root || H.gpuW !== 1200) out.push('Fig. 2 inputs differ from window.PW: ' + JSON.stringify(H));
       need('sx-hero', 0, f(H.site / 1000) + ' GW'); need('sx-hero', 1, 'PUE ' + H.pue); need('sx-hero', 1, 'about ' + f(H.over) + ' MW'); need('sx-hero', 1, 'the ' + f(H.it) + ' MW');
       need('sx-hero', 2, 'approximately ' + f(H.rackKW) + ' kW'); need('sx-hero', 3, f(H.gpuW) + ' W'); need('sx-hero', 3, H.gpuKW.toFixed(1) + ' kW'); need('sx-hero', 3, Math.round(100 * H.gpuShare) + '% of the rack');
-      need('sx-hero', 5, f(H.it) + ' MW / ' + f(H.rackKW) + ' kW'); need('sx-hero', 5, 'about ' + f(H.racks)); if (Math.abs(H.gpus - 5e5) > 1) out.push('Fig. 1: GPUs per gigawatt are not half a million: ' + H.gpus);
-      // Fig. 2: cooling at the calculator's defaults
+      need('sx-hero', 5, f(H.it) + ' MW / ' + f(H.rackKW) + ' kW'); need('sx-hero', 5, 'about ' + f(H.racks)); if (Math.abs(H.gpus - 5e5) > 1) out.push('Fig. 2: GPUs per gigawatt are not half a million: ' + H.gpus);
+      // Fig. 1: cooling at the calculator's defaults
       need('sx-cool', 0, f(C.Q / 1000) + ' kW'); need('sx-cool', 1, C.air.toFixed(1) + ' m'); need('sx-cool', 1, f(Math.round(C.cfm / 1000) * 1000) + ' CFM'); need('sx-cool', 1, C.sa.toFixed(2) + ' m on a side');
       need('sx-cool', 1, C.sa.toFixed(1) + ' m cube');
       need('sx-cool', 2, 'about ' + f(C.lpm) + ' litres'); need('sx-cool', 2, C.ls.toFixed(1) + ' L a second'); need('sx-cool', 2, Math.round(C.sw * 100) + ' cm'); need('sx-cool', 2, 'about ' + f(Math.round(C.ratio / 100) * 100) + ' times');

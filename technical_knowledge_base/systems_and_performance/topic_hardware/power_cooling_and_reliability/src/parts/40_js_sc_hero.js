@@ -1,4 +1,4 @@
-// ---- Scene, Fig. 1 (the idea): one gigawatt from the grid to a GPU and back out as heat. Numbers from the page's data (window.PW):
+// ---- Scene, Fig. 2 (section 4): one gigawatt from the grid to a GPU and back out as heat. Numbers from the page's data (window.PW):
 // the GB200 NVL72 row of PW.systems (about 120 kW, 72 GPUs), PUE 1.2 (PW.pue.root), Blackwell's 1,200 W (PW.chips); everything else derived:
 // overhead = 1,000 - 1,000 / PUE MW, racks = IT MW / rack kW, GPUs = racks x 72. Stream width: pipe cross-section area proportional to megawatts.
 // The rack is PWG.rack (39_js_sc_geo.js); the grid, substation, UPS, cooling plant, CDU and hall are drawn for position. Steps: #sx-hero. ----
@@ -73,7 +73,7 @@
       lab([PL[0],2.6,PL[1]],'cooling plant · heat out',{dy:-12,b:1,c:P.bad,a:e});lab([mx,G.H-.3,hot],'manifolds',{al:'left',dx:12,dy:-8,fs:12,a:e})}
   }
   const full={cam:[.5,.55],bounds:[[-8.6,0,-3.4],[7.8,2.4,3.0]]};
-  const st=S3.stage({id:'stg-hero',list:'sx-hero',fig:'Fig. 1 · one gigawatt, grid to GPU and out as heat',cam:full.cam,bounds:full.bounds,aspect:.62,dur:1500,hold:5200,draw,
+  const st=S3.stage({id:'stg-hero',list:'sx-hero',fig:'Fig. 2 · one gigawatt, grid to GPU and out as heat',cam:full.cam,bounds:full.bounds,aspect:.62,dur:1500,hold:5200,draw,
     view:k=>k===0?{cam:[.45,.45],bounds:[[-8.8,0,-1.6],[-.6,2.4,1.6]]}:k===1?{cam:[.5,.6],bounds:[[-8.8,0,-3.6],[7.8,2.4,3.0]]}:k===2?{cam:[.6,.28],bounds:[[-1.4,0,-1.2],[2.6,4.0,1.4]]}:
       k===3?{cam:[.45,.9],bounds:[[.2,2.4,.5],[2.4,3.0,2.9]]}:k===4?{cam:[.55,.5],bounds:[[-4.4,0,-3.6],[3.8,3.8,2.6]]}:full,
     margin:w=>w<520?[18,10,14,10]:[24,20,20,20]});

@@ -1,16 +1,10 @@
-// ---- Reading tab visuals: chip power bars, cooling calculator, Table 5, scale table, predictions ----
+// ---- Visuals: cooling calculator (Advanced A2), Table 5, scale table, predictions ----
 (function(){
   const P=window.PW,F=window.PWF,$=id=>document.getElementById(id);
   const bar=(nm,frac,val,col,hl,ml)=>'<div class="row'+(hl?' hl':'')+'"><div class="nm">'+nm+(ml?'<span class="ml">'+ml+'</span>':'')+'</div><div class="track"><div class="fill" style="width:'+Math.max(0.5,Math.min(100,frac*100)).toFixed(1)+'%;background:'+col+'"></div></div><div class="val">'+val+'</div></div>';
 
-  // 2. watts per chip and pJ per FLOP
-  (function(){const el=$('pw-chipbars');let mode='w';
-    function draw(){const C=P.chips;const mx=Math.max(...C.map(c=>mode==='w'?c[2]:c[6]));
-      el.innerHTML=C.map(c=>{const v=mode==='w'?c[2]:c[6];return bar(c[0]+' ('+c[1]+')',v/mx,mode==='w'?F.n(v)+' W':v.toFixed(2)+' pJ',c[0].indexOf('TPU')===0?'var(--c3)':c[0].indexOf('MI')===0?'var(--c2)':'var(--c1)',c[0]==='H100 SXM')}).join('')}
-    RD.seg($('pw-chipseg'),m=>{mode=m;draw()});draw()})();
-
   // 4. cooling: same heat, air against water
-  (function(){const kw=$('pw-cool-kw'),da=$('pw-cool-da'),dw=$('pw-cool-dw'),out=$('pw-cool-out'),pre=$('pw-cool-pre');let cur=120;
+  (function(){if(!$('pw-cool-kw'))return;const kw=$('pw-cool-kw'),da=$('pw-cool-da'),dw=$('pw-cool-dw'),out=$('pw-cool-out'),pre=$('pw-cool-pre');let cur=120;
     function draw(){const Q=cur*1000,dA=+da.value,dW=+dw.value;
       const air=Q/(P.air.rho*P.air.cp*dA),cfm=air/P.cfm,water=Q/(P.water.cp*dW),lpm=water/P.water.rho*1000*60;
       $('pw-cool-kwv').textContent=F.n(cur,cur<100?1:0)+' kW';$('pw-cool-dav').textContent=dA+' °C';$('pw-cool-dwv').textContent=dW+' °C';
@@ -25,7 +19,7 @@
 
   // 6. Table 5 coloured by hardware location
   (function(){const col={GPU:'var(--c1)',Host:'var(--c2)',Network:'var(--c6)',Dependency:'var(--c4)','Unplanned Maintenance':'var(--c5)',Unknown:'var(--dim)'};
-    const nm={GPU:'GPU (die, HBM, SRAM, management processor, thermal)',Host:'Host (CPU, memory, NIC, SSD, power supply, chassis)',Network:'Network switch or cable',Dependency:'Software and dependencies','Unplanned Maintenance':'Unplanned host maintenance',Unknown:'Unknown (NCCL watchdog)'};
+    const nm={GPU:'GPU (die, HBM, SRAM, GPU system processor, thermal)',Host:'Host (CPU, memory, NIC, SSD, power supply, chassis)',Network:'Network switch or cable',Dependency:'Software and dependencies','Unplanned Maintenance':'Unplanned host maintenance',Unknown:'Unknown (NCCL watchdog)'};
     $('pw-t5lg').innerHTML=Object.keys(col).map(k=>'<span><i style="background:'+col[k]+'"></i>'+nm[k]+'</span>').join('');
     const mx=P.t5[0][2];
     $('pw-t5').innerHTML=P.t5.map(r=>bar(r[0],r[2]/mx,r[2]+' ('+(100*r[2]/419).toFixed(1)+'%)',col[r[1]],r[0]==='Silent Data Corruption')).join('')})();

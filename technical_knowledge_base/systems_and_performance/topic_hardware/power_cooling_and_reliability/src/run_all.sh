@@ -9,5 +9,5 @@
 set -e
 cd "$(dirname "$0")"
 python3 -B recompute.py
-sh build.sh
+bash build.sh
 python3 -B check_embed.py

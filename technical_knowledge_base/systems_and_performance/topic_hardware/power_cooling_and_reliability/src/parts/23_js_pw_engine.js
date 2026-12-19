@@ -1,4 +1,4 @@
-// ---- The checkpoint model, a line-for-line port of src/recompute.py (simulate, eff_exact, eff_first, t_young, t_daly1, t_rfo, t_opt) ----
+// ---- The checkpoint model, a line-for-line port of src/recompute.py (simulate, eff_exact, shares_exact, eff_first, t_young, t_daly1, t_rfo, t_opt) ----
 window.PWE=(function(){
   function mulberry32(seed){let a=seed>>>0;return function(){a=(a+0x6D2B79F5)>>>0;let t=a;
     t=Math.imul(t^(t>>>15),t|1)>>>0;t=(t^((t+(Math.imul(t^(t>>>7),t|61)>>>0))>>>0))>>>0;return ((t^(t>>>14))>>>0)/4294967296}}
@@ -30,7 +30,10 @@ window.PWE=(function(){
     }
     const res={committed,pending,lost,ck,down,fails:nfails};if(wantSegs)res.segs=seg;return res}
   const effExact=(T,mu,C,D,R)=>T<=C?0:(T-C)/((mu+D)*Math.exp(R/mu)*Math.expm1(T/mu));
-  const effFirst=(T,mu,C,D,R)=>1-(C/T+(1-C/T)*(D+R+T/2)/mu);
+  // exact long-run shares of wall-clock time (recompute.py shares_exact): useful, writing, lost, down and recovering; they add to 1
+  const sharesExact=(T,mu,C,D,R)=>{if(T<=C)return null;const eT=Math.exp(T/mu),E=(mu+D)*Math.exp(R/mu)*(eT-1),x=T-C;
+    return {useful:x/E,write:mu*Math.expm1(C/mu)/E,lost:(mu*(eT-Math.exp(C/mu))-x)/E,down:(D*(eT-1)*Math.exp(R/mu)+(eT-1)*mu*Math.expm1(R/mu))/E}};
+  const effFirst=(T,mu,C,D,R)=>{const x=T-C;return x<=0?-Infinity:1-(C/x+x/(2*mu)+(D+R)/mu)};  // section 9's first-order waste, in x = T - C
   const tYoung=(mu,C)=>Math.sqrt(2*mu*C)+C;
   const tDaly=(mu,C,D,R)=>Math.sqrt(2*(mu+D+R)*C)+C;
   const tRfo=(mu,C,D,R)=>Math.sqrt(2*Math.max(mu-(D+R),0)*C);
@@ -38,7 +41,7 @@ window.PWE=(function(){
     const f=x=>-effExact(Math.exp(x),mu,C,D,R);let c=b-g*(b-a),d=a+g*(b-a);
     for(let k=0;k<200;k++){if(f(c)<f(d))b=d;else a=c;c=b-g*(b-a);d=a+g*(b-a)}return Math.exp((a+b)/2)}
   const mtbfH=(gpus,rateK)=>24/(gpus/8*rateK/1000);
-  return {mulberry32,arrivals,simulate,effExact,effFirst,tYoung,tDaly,tRfo,tOpt,mtbfH};
+  return {mulberry32,arrivals,simulate,effExact,sharesExact,effFirst,tYoung,tDaly,tRfo,tOpt,mtbfH};
 })();
 // number formatting shared by this page's scripts
 window.PWF={

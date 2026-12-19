@@ -23,7 +23,7 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
   const p = await browser.newPage();
   const errs = [];
   p.on('pageerror', e => errs.push(String(e)));
-  p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
+  p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json.*URL scheme "file"/.test(m.text())) errs.push(m.text()); }); // the AI buddy's search index cannot be fetched from file://
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.setViewport({ width: w, height: 900 });
   await p.goto('file://' + pageFile);
@@ -35,7 +35,7 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
     const f = E.arrivals(S.seed, S.mu, S.horizon);
     const lane = T => { const r = E.simulate(f, T, S.C, S.D, S.R, S.horizon); return r };
     return { nf: f.length, f, bad: lane(S.bad), young: lane(E.tYoung(S.mu, S.C)), topt: E.tOpt(S.mu, S.C, S.D, S.R) * 60,
-      effY: E.effExact(E.tYoung(S.mu, S.C), S.mu, S.C, S.D, S.R) };
+      effY: E.effExact(E.tYoung(S.mu, S.C), S.mu, S.C, S.D, S.R), shY: E.sharesExact(E.tYoung(S.mu, S.C), S.mu, S.C, S.D, S.R) };
   });
   for (const k of ['committed', 'lost', 'ck', 'down', 'fails'])
     for (const ln of ['bad', 'young'])
@@ -43,6 +43,7 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
   if (js.f.some((x, i) => !close(x, exp.day_fails_h[i], 1e-3)) || js.nf !== exp.day_fails_h.length) { console.log('FAIL arrivals'); bad++; }
   if (!close(js.topt, exp.sim_T_opt_min, 0.01)) { console.log('FAIL t_opt', js.topt); bad++; }
   if (!close(js.effY, exp.sim_eff_exact_young, 1e-3)) { console.log('FAIL eff young', js.effY); bad++; }
+  for (const k of ['useful', 'write', 'lost', 'down']) if (!close(100 * js.shY[k], exp.l12.shares_young_pct[k], 0.01)) { console.log('FAIL shares young', k, js.shY[k]); bad++; }
   // 2026-11-12 (inverted from the old never-autoplay check): the power-swing animation plays by itself once scrolled into view;
   // the checkpoint day is a widget that opens on the end of the day and never plays by itself
   { // scroll twice: lazy images above the card can shift it while the first scroll settles
@@ -52,7 +53,7 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
     await p.evaluate(() => document.getElementById('ck-card').scrollIntoView({ block: 'center' })); await sleep(1500);
     const v = await p.evaluate(() => [document.getElementById('ck-ctl-p').getAttribute('aria-label'), document.getElementById('ck-ctl-s').value, document.getElementById('ck-ctl-s').max]);
     if (v[0] !== 'Play' || v[1] !== v[2]) { console.log('FAIL checkpoint widget moved by itself', v); bad++; } }
-  for (const tab of ['t-read', 't-more']) {
+  for (const tab of ['t-read', 't-adv', 't-more']) {
     await p.evaluate(t => document.querySelector('#tabs button[data-t="' + t + '"]').click(), tab);
     await sleep(300);
     if (tab === 't-read') {
