@@ -11,6 +11,12 @@ from model import MODELS, CHIPS, decode, prefill, train, act_bytes_gpt3, allredu
 
 L8, L70, L405, DS = MODELS["l8"], MODELS["l70"], MODELS["l405"], MODELS["dsv3"]
 H100, B200 = CHIPS["h100"], CHIPS["b200"]
+# Prices: the root model still holds Lambda's 2026-10-05 prices; this page uses the ones read 2026-12-19 (lessons 12 and 13,
+# the same as the Reading tab's 2026-12-18 read), here and in its copy of the calculator data (parts/22_js_calcd.js).
+H100.update(price=4.59, price_src="Lambda HGX H100 8-GPU instance, on demand, read 2026-12-19")
+B200.update(price=7.69, price_src="Lambda HGX B200 8-GPU instance, on demand, read 2026-12-19")
+# FLOPs count only the multiplied weights (the lesson's rule): an untied input table is looked up, not multiplied.
+DS_MUL = DS["Pact"] - DS["V"] * DS["h"]   # DeepSeek-V3: 36.63B of its 37.55B active weights are multiplied
 R = {}
 
 
@@ -207,10 +213,10 @@ R["l3_mfu_430"] = 430 / 989.5
 R["l3_attn_share"] = fattn / f6
 R["l3_tok_s_gpu"] = tok_batch / R["l3_step_s_6n"] / 8192
 # DeepSeek-V3: 180K H800 GPU hours per trillion tokens
-R["dsv3_mfu_bf16"] = 6 * DS["Pact"] * 1e12 / (180e3 * 3600 * 989.5e12)
-R["dsv3_mfu_fp8"] = 6 * DS["Pact"] * 1e12 / (180e3 * 3600 * 1979e12)
-R["dsv3_dense_equiv_ratio"] = DS["P"] / DS["Pact"]
-R["dsv3_Pact"], R["dsv3_P"] = DS["Pact"], DS["P"]
+R["dsv3_mfu_bf16"] = 6 * DS_MUL * 1e12 / (180e3 * 3600 * 989.5e12)   # 2026-12-19: was 6 x Pact (37.55B), 35.1%
+R["dsv3_mfu_fp8"] = 6 * DS_MUL * 1e12 / (180e3 * 3600 * 1979e12)    # was 17.6%
+R["dsv3_dense_equiv_ratio"] = (DS["P"] - DS["V"] * DS["h"]) / DS_MUL   # FLOPs ratio on multiplied weights (was P / Pact, 17.9)
+R["dsv3_Pact"], R["dsv3_P"], R["dsv3_Pmul"] = DS["Pact"], DS["P"], DS_MUL
 
 # ---------------- 4. measured on the M1 Pro GPU, and the bottom-up prediction ----------------
 runs = sorted(glob.glob(os.path.join(OUT, "m1_run_*.json")))
@@ -255,7 +261,7 @@ R["ttft_70b_32k_s"] = p70["t_ms"] / 1e3
 R["prefill_70b_32k_attn_share"] = (p70["flops"] - 2 * L70["P"] * 32768) / p70["flops"]
 # Review round 1 (2026-12-18): the root's decode() and prefill() count Llama's untied input table as read and multiplied in
 # full; a step only looks up one row per token (the lesson's own rule, section 1). The root's values are kept as root_* for
-# check_page.mjs (the planner tab is the root's calculator, copied unchanged); the page's prose uses the corrected ones.
+# check_page.mjs (the planner's serving rows use the copied root decode()); the page's prose uses the corrected ones.
 for k in ("ttft_4k_ms", "tpot_b1_ms", "tps_b1", "tpot_b64_ms", "tps_b64", "usd_mtok_b1", "usd_mtok_b64"):
     R["root_" + k] = R[k]
 emb8, emb70 = L8["h"] * L8["V"], L70["h"] * L70["V"]
@@ -293,8 +299,10 @@ R["card_gpuh_l8"] = 1.46e6
 R["card_mfu_l8"] = C8 / (1.46e6 * 3600 * H100["peak"]["bf16"] * 1e12)
 R["card_usd_l8"] = 1.46e6 * H100["price"]
 ft = train(dict(model="l8", chip="h100", recipe="adam16", gpus=8, zero=3, seq=8192, mb=1, ckpt="flash", tokens=1e9, mfu=0.4))
-R["ft_1b_hours"] = ft["days"] * 24
-R["ft_1b_usd"] = ft["cost"]
+# 2026-12-19: the root's train() counts 6 x 8.03B; the lesson counts the multiplied weights (7.50B), as the root's own worked example now does
+R["ft_1b_hours"] = 6 * (L8["P"] - emb8) * 1e9 / (8 * H100["peak"]["bf16"] * 1e12 * 0.4) / 3600
+R["ft_1b_usd"] = R["ft_1b_hours"] * 8 * H100["price"]
+R["root_ft_1b_hours"], R["root_ft_1b_usd"] = ft["days"] * 24, ft["cost"]
 # communication per step (bytes each GPU sends), Llama 3.1 8B, bf16
 P = L8["P"]
 R["comm_dp8_GB"] = 2 * 7 / 8 * 2 * P / 1e9
@@ -337,7 +345,7 @@ CP = {}
 CP["l405"] = dict(name="Llama 3 405B", N=L405["P"], D=15.6e12, mfu=400 / 989.5, price=H100["price"], gpus=16384,
                   pub_flops=3.8e25, pub_hours=30.84e6)
 CP["l8"] = dict(name="Llama 3.1 8B", N=L8["P"] - emb8, D=15e12, mfu=0.40, price=H100["price"], gpus=None, pub_flops=None, pub_hours=1.46e6)
-CP["dsv3"] = dict(name="DeepSeek-V3", N=DS["Pact"], D=14.8e12, mfu=R["dsv3_mfu_bf16"], price=2.0, gpus=2048, pub_flops=None, pub_hours=2.664e6)
+CP["dsv3"] = dict(name="DeepSeek-V3", N=DS_MUL, D=14.8e12, mfu=R["dsv3_mfu_bf16"], price=2.0, gpus=2048, pub_flops=None, pub_hours=2.664e6)
 for k, c in CP.items():
     c["flops"] = 6 * c["N"] * c["D"]
     c["hours"] = c["flops"] / (PK * c["mfu"]) / 3600

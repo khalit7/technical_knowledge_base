@@ -1,4 +1,4 @@
-// ---- Copied verbatim from the parent Topic: hardware (src/parts/32_js_calc_1core.js, the Performance calculator model); check/check_page.mjs compares it with the root file ----
+// ---- Copied from lesson 13's Sizing calculator model (choosing_and_sizing/src/parts/32_js_calc_1core.js, 2026-12-19): FLOPs on the multiplied weights (Pmul), decode reads one input-table row per sequence; check/check_page.mjs compares it with lesson 13's file ----
 window.CALCX=(function(){
   const D=window.CALCD,M=D.models,C=D.chips,R=D.recipes,F=D.fmt;
   function lora(m){return m.lora}
@@ -28,9 +28,9 @@ window.CALCX=(function(){
       w=r.w*P/mp/(z>=3?dp:1);g=r.g*P/mp/(z>=2?dp:1);opt=r.o*P/mp/(z>=1?dp:1);trainable=P;
     }
     const act=actBytes(m,o.seq,o.mb,o.ckpt,tp),total=w+g+opt+act;
-    let flTok=6*m.Pact+(o.attn?12*m.L*m.nh*m.dqk*o.seq:0);
-    if(o.recipe==='lora'||o.recipe==='qlora')flTok=4*m.Pact;
-    const hwTok=flTok+(o.ckpt==='full'?2*m.Pact:0);
+    let flTok=6*m.Pmul+(o.attn?12*m.L*m.nh*m.dqk*o.seq:0);
+    if(o.recipe==='lora'||o.recipe==='qlora')flTok=4*m.Pmul;
+    const hwTok=flTok+(o.ckpt==='full'?2*m.Pmul:0);
     const Cf=flTok*o.tokens,peak=ch.peak.bf16*1e12,secs=Cf/(n*peak*o.mfu),gpuh=n*secs/3600;
     return {w:w/1e9,g:g/1e9,opt:opt/1e9,act:act/1e9,total:total/1e9,mem:ch.mem,fits:total/1e9<=ch.mem,trainable:trainable,flops:Cf,fl_tok:flTok,
       hfu_ratio:hwTok/flTok,days:secs/86400,gpuh:gpuh,cost:ch.price?gpuh*ch.price:null,dp:dp};
@@ -46,10 +46,11 @@ window.CALCX=(function(){
   function decode(o){
     const m=M[o.model],ch=C[o.chip],n=o.chips,B=o.batch,ctx=o.ctx,kvb=o.kvb;
     const wb=weightBytes(m,o.fmt),bpp=wb/m.P;
-    const wread=m.E?(m.P-m.Pexp)*bpp+m.moeL*touched(m,B)*m.exp1*bpp:wb;
+    const table=m.Pact-m.Pmul;  // an untied input table is looked up, not multiplied: one row per sequence is read
+    const wread=(m.E?(m.P-m.Pexp)*bpp+m.moeL*touched(m,B)*m.exp1*bpp:wb)+(table?(Math.min(B,m.V)*m.h-table)*bpp:0);
     const kvr=B*kvSeq(m,ctx,kvb),byts=wread+kvr;
     const attCtx=m.kv_full*ctx+(m.kv_slide?m.kv_slide*Math.min(ctx,m.window):0);
-    const fl=B*(2*m.Pact+2*m.nh*(m.dqk+m.dv)*attCtx);
+    const fl=B*(2*m.Pmul+2*m.nh*(m.dqk+m.dv)*attCtx);
     const pk=ch.peak[o.prec]*1e12*n*o.eff,bw=ch.bw*1e9*n*o.eff;
     const tm=byts/bw,tc=fl/pk,t=Math.max(tm,tc),need=wb+B*kvSeq(m,ctx,kvb);
     return {wbytes:wb/1e9,kv_tok:kvPerToken(m,kvb),kv_seq:kvSeq(m,ctx,kvb)/1e9,mem_need:need/1e9,mem_have:ch.mem*n,fits:need/1e9<=ch.mem*n,
@@ -59,7 +60,7 @@ window.CALCX=(function(){
   function prefill(o){
     const m=M[o.model],ch=C[o.chip],Pt=o.prompt;
     const attCtx=m.kv_full*Pt+(m.kv_slide?m.kv_slide*Math.min(Pt,m.window):0);
-    const fl=2*m.Pact*Pt+m.nh*(m.dqk+m.dv)*attCtx*Pt;
+    const fl=2*m.Pmul*Pt+m.nh*(m.dqk+m.dv)*attCtx*Pt;
     return {flops:fl,t_ms:fl/(ch.peak[o.prec]*1e12*o.chips*o.eff)*1e3};
   }
   function allreduce(S,n,bw,lat){if(n<=1)return 0;return 2*(n-1)/n*S/(bw*1e9)+2*(n-1)*(lat||0)*1e-6}
@@ -71,7 +72,7 @@ window.CALCX=(function(){
   function stepAnim(mode,overlap){
     const m=M.l8,ch=C.h100,P=m.P,seq=8192,gb=64,mfu=0.40;
     const n={'1':1,'8':8,'64f':64,'64h':64}[mode],micro=gb/n;
-    const tc=6*P*seq/(ch.peak.bf16*1e12*mfu),act=actBytes(m,seq,1,'flash',1);
+    const tc=6*m.Pmul*seq/(ch.peak.bf16*1e12*mfu),act=actBytes(m,seq,1,'flash',1);
     let states,ag,rs,cross,vol;
     if(n===1){states=16*P;ag=rs=cross=0;vol=0}
     else if(mode==='8'||mode==='64f'){states=16*P/n;const link=n<=8?ch.up:ch.out;ag=(n-1)/n*2*P/(link*1e9);rs=ag;cross=0;vol=3*(n-1)/n*2*P}
@@ -79,7 +80,7 @@ window.CALCX=(function(){
     const comm=2*ag+rs+cross,perMicro=tc+(!overlap?comm:Math.max(0,comm-tc));
     const opt=28*(P/(mode==='64h'?8:n))/(ch.bw*1e9),step=micro*perMicro+opt,tokens=gb*seq;
     return {n:n,micro:micro,t_cmp:tc,ag:ag,rs:rs,cross:cross,comm:comm,opt:opt,step:step,states:states/1e9,act:act/1e9,mem:(states+act)/1e9,
-      fits:(states+act)/1e9<=ch.mem,tok_s:tokens/step,tok_s_gpu:tokens/step/n,mfu:6*P*tokens/(step*n*ch.peak.bf16*1e12),vol_gb:vol*micro/1e9,net_busy:comm/tc};
+      fits:(states+act)/1e9<=ch.mem,tok_s:tokens/step,tok_s_gpu:tokens/step/n,mfu:6*m.Pmul*tokens/(step*n*ch.peak.bf16*1e12),vol_gb:vol*micro/1e9,net_busy:comm/tc};
   }
   // formatting helpers
   const sig=(x,n)=>{if(x==null||!isFinite(x))return '?';if(x===0)return '0';const d=Math.max(0,(n||3)-1-Math.floor(Math.log10(Math.abs(x))));return (+x.toFixed(Math.min(d,6))).toLocaleString('en-US',{maximumFractionDigits:Math.min(d,6)})};

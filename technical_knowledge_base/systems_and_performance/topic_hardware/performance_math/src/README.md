@@ -164,3 +164,19 @@ Sixth newcomer read: opening 5, sections 1, 5 and 6 at 4; **sections 2, 3 and 4 
 - Section 4 (ended at 3): decode paragraph split; H100 explained where first used; the 7B's 73.3% MBU and 78% of ceiling named as one step against two bandwidths, as for the 0.5B.
 - Section 1: "we keep the 71,552 elementwise weights in N; the error is 0.015%"; 129 positions explained in the table; SiLU in a clause.
 - Main line 7,383 core words (+37 for the table); check_l6 94 numbers; ledger 2 units rekeyed, 0 problems.
+
+## Wiring pass (2026-12-19)
+
+The root's Chip atlas and Performance calculator tabs moved to lesson 13 (choosing_and_sizing). Pointers to them now name lesson 13's Chip atlas or Sizing calculator. `parts/22_js_calcd.js` and `23_js_calcx.js` are now this page's own copies. The root parts they came from are gone, and `recompute.py` still imports the root's `src/calc/model.py`. Two changes were made to the copied data, both checked against lesson 13's data by `check/check_page.mjs`:
+- **Multiplied weights (Pmul).** FLOPs count only the multiplied weights: an untied input table is looked up, not multiplied. The planner's training FLOPs use Pmul. DeepSeek-V3 counts 36.63B, not the 37.55B active, so its MFU is 17.1% on the FP8 peak (was 17.6%) and 34.3% on the BF16 peak (was 35.1%), in Advanced A4 and A6; the dense-equivalent FLOPs ratio is 670.1B / 36.63B = 18.3 (was 671.0B / 37.55B = 17.9). The fine-tune example takes 4.0 hours (was 4.2), as the root's worked example now does.
+- **Prices.** The H100 and B200 are priced at Lambda's $4.59 and $7.69, read 2026-12-19 (was $3.99 and $6.69, read 2026-10-05). In the Advanced tab:
+  - cost per million tokens: $5.92 and $0.29 (was $5.14 and $0.26)
+  - the 8B run: $2.18M, and $2.42M with goodput (was $1.89M and $2.10M)
+  - the same run on the B200: $1.60M and $1.78M (was $1.39M and $1.55M)
+  - Llama 3 405B: $121M (was $105M)
+  - the card's hours: $6.7M (was $5.8M)
+  - the fine-tune: $145 (was $135)
+  The planner's default price is now $4.59.
+
+check_embed 111/111, check_page 73/73, check_l6 94/94, ledger 10 units re-keyed (problems 0). `out/l6.json` is unchanged: the Reading tab already used these prices, and no number in it depended on 37.55B.
+- Follow-up (same day): `parts/23_js_calcx.js` is now lesson 13's calculator model (FLOPs on Pmul; decode reads one input-table row per sequence), checked byte for byte against lesson 13's file, so the planner's serving rows show the text's $5.92 and $0.29 at $4.59; the planner's prompt says about 730 H100s (was 780).

@@ -1,3 +1,4 @@
+import sys; sys.exit("retired 2026-12-19: the Chip atlas and Performance calculator tabs moved to lesson 13 (choosing_and_sizing/src/chips and src/calc, corrected there); calc/model.py stays here because other pages import it")  # noqa
 # Chip atlas data: every value typed in by hand from the source named next to it (all fetched 2026-10-05).
 # Run: python3 chips_data.py  -> writes chips.json and ../parts/31_js_chips_0data.js
 # Conventions:

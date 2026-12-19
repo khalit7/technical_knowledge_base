@@ -1,8 +1,8 @@
-// ---- Run and serving planner tab (t-plan); uses the parent's calculator functions (window.CALCX), checked in check/check_page.mjs ----
+// ---- Run and serving planner tab (t-plan); uses the copied calculator functions (window.CALCX); training FLOPs count the multiplied weights (Pmul); checked in check/check_page.mjs ----
 window.PMP=(function(){
   const X=window.CALCX;
   function run(o){const m=X.M[o.model],ch=X.C[o.chip];
-    const flTok=6*m.Pact+(o.seq?12*m.L*m.nh*m.dqk*o.seq:0),C=flTok*o.tokens,peak=ch.peak.bf16*1e12;
+    const flTok=6*m.Pmul+(o.seq?12*m.L*m.nh*m.dqk*o.seq:0),C=flTok*o.tokens,peak=ch.peak.bf16*1e12;
     const gpuh=C/(peak*o.mfu)/3600,wall=gpuh/o.good,gpus=wall/(o.days*24);
     return {flTok:flTok,C:C,gpuh:gpuh,wall:wall,gpus:gpus,cost:ch.price?wall*ch.price:null,price:ch.price,days1k:wall/1000/24};}
   function prec(m,ch,fmt){const f=fmt==='native'?m.fmt:fmt;return (f!=='bf16'&&ch.peak.fp8)?'fp8':'bf16'}
@@ -20,11 +20,11 @@ window.PMP=(function(){
   function plan(){const o={model:$('pl-model').value,chip:$('pl-chip').value,tokens:Math.max(1,+$('pl-tok').value||1)*1e9,mfu:+$('pl-mfu').value,good:+$('pl-good').value,days:Math.max(1,+$('pl-days').value||1),seq:+$('pl-seq').value};
     $('pl-mfu-v').textContent=Math.round(o.mfu*100)+'%';$('pl-good-v').textContent=Math.round(o.good*100)+'%';
     const r=Q.run(o),m=X.M[o.model],ch=X.C[o.chip];
-    $('pl-out').innerHTML=RD.stat('Training FLOPs',X.fE(r.C),X.sig(r.flTok/1e9,3)+' GFLOP per token'+(m.E?' (active '+X.sig(m.Pact/1e9,3)+'B)':''))+
+    $('pl-out').innerHTML=RD.stat('Training FLOPs',X.fE(r.C),X.sig(r.flTok/1e9,3)+' GFLOP per token (6 &times; '+X.sig(m.Pmul/1e9,3)+'B '+(m.E?'active ':'')+'multiplied weights)')+
       RD.stat('Chip-hours',X.sig(r.gpuh/1e3,3)+'K',X.sig(r.wall/1e3,3)+'K of wall-clock with goodput')+
       RD.stat('Chips to finish in '+o.days+' days',Math.ceil(r.gpus).toLocaleString('en-US'),'or '+X.sig(r.days1k,3)+' days on 1,000')+
       RD.stat('Cost at list price',r.cost!=null?X.fUSD(r.cost):'no price',r.cost!=null?'$'+r.price+' per chip-hour':'no on-demand price published for this chip');
-    $('pl-note').textContent='Peak '+ch.peak.bf16.toLocaleString('en-US')+' TFLOP/s dense BF16 per '+ch.name+'. Memory is not checked here: the parent calculator\'s training section does it, and the Reading tab\'s sections 2 and 3 explain it.';
+    $('pl-note').textContent='Peak '+ch.peak.bf16.toLocaleString('en-US')+' TFLOP/s dense BF16 per '+ch.name+'. Memory is not checked here: lesson 13\'s Sizing calculator does it in its training section, and the Reading tab\'s sections 2 and 3 explain it.';
     const el=$('pl-curve'),W=RD.width(el),H=190,pl=56,pr=12,pt=10,pb=30,ds=[];for(let d=7;d<=365;d*=1.15)ds.push(d);
     const gs=ds.map(d=>r.wall/(d*24)),lo=Math.min(...gs)*0.8,hi=Math.max(...gs)*1.2;
     const lx=d=>pl+(W-pl-pr)*(Math.log(d)-Math.log(7))/(Math.log(365)-Math.log(7)),ly=g=>pt+(H-pt-pb)*(1-(Math.log(g)-Math.log(lo))/(Math.log(hi)-Math.log(lo)));

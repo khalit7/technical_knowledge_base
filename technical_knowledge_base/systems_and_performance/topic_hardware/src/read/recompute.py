@@ -124,19 +124,19 @@ pue = 1.2                                          # assumption, labelled on the
 gpus_per_gw = 1e9 / (dgx_kw * 1e3 / 8 * pue)
 ladder = dict(chip_pf=2.25, node_pf=18, rack_pf=180, rack_gpus=72, gw_gpus=gpus_per_gw, gw_ef=gpus_per_gw * 2.25e15 / 1e18)
 
-# ---------- 9. Peak per dollar-hour (on-demand list prices, fetched 2026-10-05) ----------
-price = [('A100 SXM', 312, 2.039, 2.79, 'Lambda'), ('H100 SXM', 989.5, 3.35, 3.99, 'Lambda'), ('B200 SXM', 2250, 8.0, 6.69, 'Lambda'),
+# ---------- 9. Peak per dollar-hour (on-demand list prices: Lambda read 2026-12-19, was 2.79 / 3.99 / 6.69 on 2026-10-05; Google Cloud TPU fetched 2026-10-05) ----------
+price = [('A100 SXM', 312, 2.039, 3.19, 'Lambda'), ('H100 SXM', 989.5, 3.35, 4.59, 'Lambda'), ('B200 SXM', 2250, 8.0, 7.69, 'Lambda'),
          ('TPU v5e', 197, 0.859, 1.20, 'Google Cloud'), ('TPU v6e', 918, 1.638, 2.70, 'Google Cloud'), ('TPU7x Ironwood', 2307, 7.38, 12.00, 'Google Cloud')]
 price = [dict(name=n, tf=t, tbs=b, usd=u, who=w, tf_per_usd=t / u, tbs_per_usd=b / u) for n, t, b, u, w in price]
 gpu_h_8b = 1.46e6
 card_flops = 6 * N * 15e12
 implied_mfu_card = card_flops / (gpu_h_8b * 3600 * H100['bf16'])
-cost_8b_list = gpu_h_8b * 3.99
+cost_8b_list = gpu_h_8b * 4.59
 
 FT_TOK = 1e9
-ft_flops = 6 * N * FT_TOK
+ft_flops = 6 * N_matmul * FT_TOK   # multiplied weights only: the input table is looked up (corrected 2026-12-19; was 6 * N, 4.2 hours)
 ft = {}
-for nm, pk, usd in (('H100 SXM', 989.5e12, 3.99), ('B200 SXM', 2250e12, 6.69)):
+for nm, pk, usd in (('H100 SXM', 989.5e12, 4.59), ('B200 SXM', 2250e12, 7.69)):
     sec = ft_flops / (8 * pk * mfu)
     ft[nm] = dict(sec=sec, hours=sec / 3600, usd=8 * sec / 3600 * usd, price=usd)
 out = dict(ft=dict(tokens=FT_TOK, flops=ft_flops, runs=ft),

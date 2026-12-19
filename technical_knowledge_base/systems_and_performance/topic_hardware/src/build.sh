@@ -2,7 +2,7 @@
 R=$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null) && [ -x "$R/.venv/bin/python3" ] && PATH="$R/.venv/bin:$PATH"; export LC_ALL=en_US.UTF-8   # pin repo Python (3.12) and locale (glob order): page hashes depend on both
 # Assemble ../index.html from parts/.
 # HTML: 01_head, 02_split (the split layout, a skill template), 10_header (title and tab bar), 20_read_*.html (Reading tab: lesson 0 of the course),
-# then 3x_tab_*.html (one per tab, in file-name order: 30_tab_adv_* the Advanced tab, the old map; 31 Chip atlas, 32 Performance calculator, 33 Roofline lab, 39 Further reading).
+# then 3x_tab_*.html (one per tab, in file-name order: 30_tab_adv_* the Advanced tab, the old map; 33 Roofline lab, 39 Further reading; the Chip atlas and Performance calculator tabs moved to lesson 13, choosing_and_sizing, on 2026-12-19).
 # JS: the course's world figures (world/figdata.js, world/world_draw.js; WD=world on this root page, ../../src/world on a lesson page) before the page's own scripts.
 # A part may carry its own <style> (deep tabs keep their CSS scoped under their tab id).
 # JS: every *.js in parts/ in file-name order, each in its own <script>, 99_js_tabs.js (the tab wiring) last.

@@ -12,7 +12,7 @@ emb = json.loads(m.group(1))
 ok = emb == E
 print('embedded data equals expected.json:', ok)
 bad = 0 if ok else 1
-read = page[page.index('id="t-adv"'):page.index('id="t-chips"')]
+read = page[page.index('id="t-adv"'):page.index('id="t-roof"')]   # the Advanced tab (t-chips, after it until 2026-12-19, moved to lesson 13)
 s, a, mem = E['step'], E['ar'], {x['id']: x for x in E['mem']}
 U = {u['id']: u for u in E['tile']['units']}
 R = {(r['name'], r['fmt']): r['ridge'] for r in E['ridge']}
@@ -55,10 +55,10 @@ checks = [  # (text that must appear in the Reading tab, value it states, refere
     ('about 1.22 s', 1.22, a['bench_2gpu'], .005),
     ('about 466,000', 466000, E['ladder']['gw_gpus'], .002),
     ('about 1,050 EF', 1050, E['ladder']['gw_ef'], .002),
-    ('8 H100s at 40% MFU: 4.2 hours', 4.2, ft['H100 SXM']['hours'], .01),
-    ('On 8 B200s (2,250 TFLOPS dense each): 1.9 hours', 1.9, ft['B200 SXM']['hours'], .03),
-    ('about $135 on H100s', 135, ft['H100 SXM']['usd'], .005),
-    ('about $99 on B200s', 99, ft['B200 SXM']['usd'], .01),
+    ('8 H100s at 40% MFU: 4.0 hours', 3.95, ft['H100 SXM']['hours'], .01),
+    ('On 8 B200s (2,250 TFLOPS dense each): 1.7 hours', 1.74, ft['B200 SXM']['hours'], .03),
+    ('about $145 on H100s', 145, ft['H100 SXM']['usd'], .005),
+    ('about $107 on B200s', 107, ft['B200 SXM']['usd'], .01),
     ('its tensor cores sit idle 99.7%', .997, 1 - 1 / R[('H100 SXM', 'BF16')], .001),
 ]
 for txt, said, ref, tol in checks:

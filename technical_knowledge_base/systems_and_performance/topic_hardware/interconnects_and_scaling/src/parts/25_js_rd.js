@@ -121,7 +121,7 @@
       const tp=(16*7/8*P.h70/B)/(6*P.lp70/(8*F));
       set('ic-pout',RD.stat('Link intensity I',fN(I)+' FLOP/B','F / β')+RD.stat('Data parallel break-even',fN(2*I/3)+' tokens','per replica per step')+
         RD.stat('FSDP break-even',fN(I)+' tokens','per replica per step')+RD.stat('TP 8, Llama 3.1 70B',Math.round(100*tp)+'%','of layer compute, not hideable'));
-      set('ic-pnote','Thresholds assume large data-parallel groups (the (n−1)/n factors near 1) and bf16 gradients and weights. TP uses the 70B’s real layer ('+(P.lp70/1e6).toFixed(0)+'M parameters, h = '+fN(P.h70)+'), 8,192 tokens per micro-batch (the ratio does not depend on it). Peaks are dense vendor figures from the parent page’s Chip atlas.');
+      set('ic-pnote','Thresholds assume large data-parallel groups (the (n−1)/n factors near 1) and bf16 gradients and weights. TP uses the 70B’s real layer ('+(P.lp70/1e6).toFixed(0)+'M parameters, h = '+fN(P.h70)+'), 8,192 tokens per micro-batch (the ratio does not depend on it). Peaks are dense vendor figures from lesson 13’s Chip atlas.');
     }
     ['ic-pchip','ic-plink'].forEach(id=>$(id).addEventListener('change',draw));$('ic-pmfu').addEventListener('input',draw);draw();
   })();

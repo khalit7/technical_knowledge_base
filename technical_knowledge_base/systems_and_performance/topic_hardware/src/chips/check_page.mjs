@@ -1,3 +1,4 @@
+console.log('retired 2026-12-19: this tab moved to lesson 13 (choosing_and_sizing), whose src/calc and src/chips check it'); process.exit(0);
 // Checks that the built page embeds exactly chips.json and that its JavaScript and prose agree with recompute.py.
 // Run from the repo root after `python3 src/chips/recompute.py` and `sh src/build.sh`:
 //   node technical_knowledge_base/systems_and_performance/topic_hardware/src/chips/check_page.mjs

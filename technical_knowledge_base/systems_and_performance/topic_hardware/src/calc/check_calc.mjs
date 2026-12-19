@@ -1,3 +1,4 @@
+console.log('retired 2026-12-19: this tab moved to lesson 13 (choosing_and_sizing), whose src/calc and src/chips check it'); process.exit(0);
 // Evaluates the calculator's JS model on every case in recompute.json and compares with the Python reference.
 import fs from 'fs';import vm from 'vm';import path from 'path';import {fileURLToPath} from 'url';
 const here=path.dirname(fileURLToPath(import.meta.url)),parts=path.join(here,'..','parts');

@@ -1,3 +1,4 @@
+import sys; sys.exit("retired 2026-12-19: the Chip atlas and Performance calculator tabs moved to lesson 13 (choosing_and_sizing/src/chips and src/calc, corrected there); calc/model.py stays here because other pages import it")  # noqa
 """Write ../parts/32_js_calc_0data.js from model.py (models recounted from config.json, chips, recipes) and recompute.json checks."""
 import json, os
 from model import MODELS, CHIPS, RECIPES, FMT, lora_params, HERE

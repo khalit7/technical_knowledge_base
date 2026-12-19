@@ -1,3 +1,4 @@
+console.log('retired 2026-12-19: this tab moved to lesson 13 (choosing_and_sizing), whose src/calc and src/chips check it'); process.exit(0);
 // Confirms index.html embeds exactly the generated calculator data and that numbers written in the tab's prose match the model.
 import fs from 'fs';import vm from 'vm';import path from 'path';import {fileURLToPath} from 'url';
 const here=path.dirname(fileURLToPath(import.meta.url)),html=fs.readFileSync(path.join(here,'..','..','index.html'),'utf8');

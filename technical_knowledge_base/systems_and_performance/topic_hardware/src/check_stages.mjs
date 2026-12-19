@@ -3,7 +3,7 @@
 // themselves once scrolled into view, step to their last step, have one step-list item per step in every mode, and never move under
 // reduced motion; the stage's flows stop off screen; the two replays the reader drives (Performance calculator: one training step,
 // one decode step) never play by themselves and open on their finished frame; splits are two columns at 1400 px; no errors, NaN,
-// undefined or sideways scroll.
+// undefined or sideways scroll. Since 2026-12-19 the Chip atlas and Performance calculator tabs, and their checks here, are on lesson 13.
 // usage (from the repo root): node technical_knowledge_base/systems_and_performance/topic_hardware/src/check_stages.mjs [shots dir]
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -18,11 +18,9 @@ const STAGES = ['stg-hero'];
 // [tab, card id, controller id, mode buttons (or null), [[mode, list id], ...]]
 const ANIMS = [['t-read', 'l0-ladc', 'l0-ladk', null, [[null, 'sx-l0-lad']]], ['t-read', 'l0-thc', 'l0-thk', null, [[null, 'sx-l0-th']]],
   ['t-adv', 'rd-tile-card', 'rd-tile-ctl', 'rd-tile-mode', [['all', 'sx-tile-all'], ['cpu', 'sx-tile-cpu'], ['sm', 'sx-tile-sm']]],
-  ['t-chips', 'chip-peelcard', 'chip-peelctl', 'chip-peelpair', [['gb200_vs_h100', 'chip-peelsx'], ['gb300_vs_dgxb200', 'chip-peelsx'], ['v7pod_vs_gb300', 'chip-peelsx'], ['helios_vs_vr', 'chip-peelsx']]],
-  ['t-chips', 'chip-grcard', 'chip-grctl', null, [[null, 'chip-grsx']]],
   ['t-roof', 'roof-ancard', 'roof-anctl', 'roof-anmode', [['m1', 'roof-ansx'], ['h100', 'roof-ansx']]]];
-const WIDGETS = [['t-calc', [['calc-sviz', 'calc-splay', 'calc-sscrub'], ['calc-dviz', 'calc-dplay', 'calc-dscrub']]]];
-const SPLIT_TABS = ['t-read', 't-adv', 't-chips', 't-roof'];
+const WIDGETS = [];   // the Performance calculator's two replays moved to lesson 13 with its tab (2026-12-19)
+const SPLIT_TABS = ['t-read', 't-adv', 't-roof'];
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
 const problems = [];

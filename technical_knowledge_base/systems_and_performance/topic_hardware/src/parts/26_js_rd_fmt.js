@@ -16,7 +16,7 @@
     bf16:'Dense BF16 tensor throughput; the RTX 5090 figure is with FP32 accumulation (419 with FP16 accumulation). The measured RTX 5090 bars are the bench\'s largest square matmul (8,192), at the clock it ran (2,647 MHz for bf16), rough; they replaced an Apple M1 Pro measurement in December 2026.',
     fp8:'Dense FP8. Missing bars: no FP8 path listed (A100, TPU v6e) RTX 5090 with FP32 accumulation; its measured FP8 rate is left out until the course\'s lesson 5 explains why it exceeds that datasheet figure.',
     fp4:'Dense FP4 (NVIDIA NVFP4, AMD MXFP4). Only Blackwell-generation NVIDIA parts and MI355X list it here.'};
-  const src='Sources: NVIDIA A100, H100, HGX pages; RTX Blackwell whitepaper; AMD MI355X brochure; Google Cloud TPU docs; the bench (world/runs/matmul.json). All in the Chip atlas.';
+  const src='Sources: NVIDIA A100, H100, HGX pages; RTX Blackwell whitepaper; AMD MI355X brochure; Google Cloud TPU docs; the bench (world/runs/matmul.json). All in lesson 13\'s Chip atlas.';
   function draw(f){const mx=Math.max(...C.map(c=>c[1][f]||0));
     box.innerHTML=C.map(c=>{const v=c[1][f];return '<div class="row"><span class="nm" title="'+c[0]+'">'+c[0]+'</span><span class="track">'+(v?'<span class="fill" style="width:'+Math.max(.6,100*v/mx).toFixed(1)+'%;background:'+(c[0].indexOf('M1')===0?'var(--c6)':'var(--c1)')+'"></span>':'')+'</span><span class="val">'+(v?v.toLocaleString('en-US')+' TF':'<span class="mute">none</span>')+'</span></div>'}).join('');
     document.getElementById('rd-fmt-note').textContent=notes[f]+' '+src}
