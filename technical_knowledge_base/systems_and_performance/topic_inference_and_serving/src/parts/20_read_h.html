@@ -1,0 +1,63 @@
+<div class="s3sp"><div class="s3L">
+<section id="l0-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> follow a request through a server and name each part (front end, template and tokens, queue, prefill, decode steps, streaming); measure and define TTFT, time per output token, end-to-end latency and throughput; compute the memory floor of a decode step for any model on any card; and explain why a one-at-a-time server makes users queue and a static batch wastes slots, while one read of the weights could serve many users.</p>
+<p><b>The puzzle, answered.</b> Between sending the polar-bear prompt and its last token, the desk spends under a millisecond on the template and tokens, about 14 ms on the front end and prefill, and then one decode step per token. Each step reads all 14.14 GB of the 7B's multiplied weights, so it cannot take less than 8.40 ms on this card; the desk takes 9.73 ms, plain <code>generate()</code> 12.0 ms (plain PyTorch, without the recorded step and the faster kernels of an engine). Serving it the obvious way wastes the card twice more: one request at a time, a second user waits 2.13 s while each step makes a single token; batched statically, 45% of the slots are padding. One read of the weights can serve 64 users in 2.5 times the time of one.</p>
+<nav class="l0-core" aria-label="This lesson's core ideas, summarised"><b>This lesson's 9 core ideas:</b>
+<ol><li><a href="#l0-server">The inference server</a>: a program that keeps a model loaded and turns HTTP requests (the OpenAI-compatible API) into forward passes.</li><li><a href="#l0-tok">Tokenization and the chat template</a>: messages become one text in the model's template, then token ids: 39 for the polar-bear question, in 0.08 ms.</li><li><a href="#l0-prefill">Prefill and time to first token</a>: one pass over the whole prompt; TTFT = front end + queue + prefill = 35.1 ms for 512 tokens.</li><li><a href="#l0-decode">Decode and time per output token</a>: one forward pass per answer token, 9.73 ms on the desk; end to end = TTFT + (n − 1) × TPOT.</li><li><a href="#l0-stream">Streaming and detokenization</a>: each token is turned into text (0.06 ms) and sent at once as a server-sent event; the last token arrives no sooner.</li><li><a href="#l0-floor">The memory floor and the step-cost rule</a>: bytes read ÷ bandwidth = 14.14 GB ÷ 1,684 GB/s = 8.40 ms; at one user decode is memory-bound. A step takes about the longer of its read and its arithmetic, plus overhead; they cross at about 131 decode or 142 prompt tokens.</li><li><a href="#l0-queue">Queueing</a>: one at a time, each newcomer waits for everyone ahead: 2.13 s for the second user on the naive server.</li><li><a href="#l0-static">Static batching</a>: one read serves many (64 equal requests in 2.5 times the time of one), but waiting for the longest wastes 45% of the slots.</li><li><a href="#l0-tput">Throughput and latency</a>: more users per step means more tokens a second and slower tokens for each; a latency promise sets the stop.</li></ol></nav>
+<p><b>In one sentence:</b> decode reads every weight once per step, so serving is sharing each read among as many users as the limits and the latency promise allow (on the desk: each step's arithmetic, then the engine's cap of 256 requests per step; for longer requests, the room for kept keys and values).</p>
+<div class="card fm"><b>Formulas</b><dl>
+<dt>Time to first token</dt><dd>TTFT = front end and network + queue + prefill</dd>
+<dt>End-to-end latency</dt><dd>end to end = TTFT + (n − 1) × TPOT, for n answer tokens; so TPOT = (end to end − TTFT) ÷ (n − 1)</dd>
+<dt>Memory floor of a decode step</dt><dd>time ≥ bytes of multiplied weights ÷ memory bandwidth (8.40 ms for the 7B on the desk's card)</dd>
+<dt>Step-cost rule</dt><dd>step time ≈ max(read of weights and caches, tokens × arithmetic per token) + overhead; 0.064 ms per decode token, 0.059 ms per prompt token; crossing at about 131 or 142 tokens</dd>
+<dt>Throughput</dt><dd>answer tokens per second for all users together; each decode step makes one token per user in it</dd>
+<dt>Queueing, one at a time</dt><dd>wait = what is left of the request being served + every request ahead</dd>
+</dl></div>
+<div class="card" style="margin-top:14px"><p class="l0-ttl">The desk on one card, for later lessons</p><div id="l0-desk"></div></div>
+<div class="card" style="margin-top:14px"><p class="l0-ttl">One request's life, the course's recurring picture</p><div class="l0-fig" id="l0-sumfig"></div><p class="l0-cap">The desk, 512 prompt tokens and 256 answer tokens: front end 1.96 ms, queue 0.005 ms, prefill 33.1 ms, 255 decode steps of 9.73 ms. Every later lesson's summary lights the part it changed; this lesson named them all.</p></div>
+<details class="l0-why"><summary>Terms this lesson defined (a table to come back to)</summary>
+<div class="tw"><table class="l0-t">
+<tr><td>inference, serving</td><td>running a trained model to produce outputs; doing it for many users over a network</td></tr>
+<tr><td>inference server</td><td>a program that keeps a model loaded and answers requests</td></tr>
+<tr><td>client, request, HTTP, endpoint, port</td><td>the program that asks; one ask; the web's request-and-reply protocol; the path naming a service; the numbered door a server listens on</td></tr>
+<tr><td>OpenAI-compatible API</td><td>the request and reply format of OpenAI's API, copied by vLLM and most servers</td></tr>
+<tr><td>parameters (weights), bf16</td><td>the model's learned numbers; a 16-bit number format, 2 bytes</td></tr>
+<tr><td>token, token id, vocabulary, tokenizer</td><td>a piece of text; its integer; the model's list of pieces (151,665 for Qwen2.5); the program that cuts text into pieces</td></tr>
+<tr><td>chat template, system message, special token</td><td>the model's text format for a conversation; the message that sets its role; a vocabulary entry used as a marker</td></tr>
+<tr><td>prefill, KV cache, TTFT</td><td>the first forward pass, over the whole prompt; the keys and values it keeps for later steps; time to first token</td></tr>
+<tr><td>decode step, autoregressive, TPOT, end-to-end latency</td><td>one forward pass for one new token; each token predicted from all before it; time per output token after the first; sending to last token</td></tr>
+<tr><td>streaming, SSE, detokenization</td><td>sending each piece at once; server-sent events, the format; ids back to text</td></tr>
+<tr><td>bandwidth, memory floor, memory-bound, compute-bound, FLOP</td><td>bytes a second the memory delivers; bytes ÷ bandwidth; limited by reading; limited by arithmetic; one floating-point operation</td></tr>
+<tr><td>step-cost rule</td><td>a step takes about the longer of its read and its arithmetic, plus overhead</td></tr>
+<tr><td>engine step, closed loop</td><td>one forward pass whose rows (token positions) come from different requests; a fixed number of users, each sending its next request when answered</td></tr>
+<tr><td>queue, queueing delay</td><td>requests waiting to start; the time one waits</td></tr>
+<tr><td>batching, static batching, padding</td><td>several requests in one forward pass; a batch fixed until its longest request ends; slots (a request's row in every step) computed and thrown away</td></tr>
+<tr><td>throughput, latency, latency target, percentile, p99, SLO</td><td>tokens a second for everyone; one user's wait; a promise about latency; the value a share of measurements falls under; 99 in 100; a service-level objective</td></tr>
+</table></div></details>
+<p><b>What is still broken.</b> This lesson took two facts on trust: why prefill handles 512 tokens for the price of a few, and that a decode step only adds the newest token because "earlier passes keep" something. What exactly does the model keep, how big is it for each user, and what does keeping it save? Lesson 1 opens the loop.</p>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l0-course">
+<h2>The course</h2>
+<p>Twelve lessons after this one and a page to read last, each removing one waste or lifting one limit of the desk, measured on the desk itself. Lessons marked <i>Coming</i> are not written yet; those marked <i>Being rebuilt</i> link to the existing page, under its current title, which is being rebuilt as that lesson. Until then those pages assume more than this lesson teaches. Lesson 3 also needs the hardware course's lesson 4, {{The roofline|n:43a5c17b0d0d81d3b56ff233fb3e0298}}; lesson 11 also needs the LLM training course's lesson 6, {{Model parallelism|n:4385c17b0d0d81dfbea8f0adfb65d515}}.</p>
+<ul class="l0-course">
+<li><b>Lesson 0: start here</b> (this page): what happens between sending a prompt and the last token, and why does a naive server waste the GPU? <span class="rt">(39 min, plus 15 in closed asides)</span></li>
+<li><b>Lesson 1: Generating text: prefill, decode and the KV cache</b>: why does the first token take longer to arrive than each later one, and what does the model have to remember? <i>Coming.</i></li>
+<li><b>Lesson 2: Sampling and decoding: from logits to text</b>: how does a vector of scores become a token, and how do you force valid JSON? <i>Being rebuilt</i> from the page {{Sampling and Decoding|n:3c65c17b0d0d8115bafcda29a2c7086e}} <span class="rt">(22 min, plus 4 in closed details)</span>.</li>
+<li><b>Lesson 3: Batching: from one user to hundreds</b>: why does serving 64 users cost barely more than serving one, and where does that stop? <i>Coming.</i></li>
+<li><b>Lesson 4: The KV cache as memory: paging, preemption and prefix caching</b>: where do all those caches live, and what happens when they do not fit? <i>Being rebuilt</i> from the page {{Batching, KV cache and scheduling in depth|n:3c65c17b0d0d819db53bd2c48909e5b2}} <span class="rt">(37 min, plus 21)</span>.</li>
+<li><b>Lesson 5: Scheduling and latency: chunked prefill, queues, SLOs and honest benchmarks</b>: how fast does each user feel the service, and how do you measure it without fooling yourself? <i>Coming.</i></li>
+<li><b>Lesson 6: Inside vLLM: the engine, step by step</b>: what does a production engine do each step, and which knobs matter? <i>Being rebuilt</i> from the page {{vLLM: inside the default engine|n:3c65c17b0d0d8113b976d8bcaf2c0722}} <span class="rt">(41 min, plus 15)</span>.</li>
+<li><b>Lesson 7: SGLang: the radix cache and a second design</b>: what does a different engine decide differently, and when does it win? <i>Being rebuilt</i> from the page {{SGLang: radix cache, cache-aware scheduling, large-scale serving|n:3c65c17b0d0d81e691e4ce9f9b5d1fad}} <span class="rt">(34 min, plus 16)</span>.</li>
+<li><b>Lesson 8: Fewer bytes: quantization for serving</b>: why do fewer bits make tokens faster, and when do they not? <i>Coming.</i></li>
+<li><b>Lesson 9: Local inference: llama.cpp, GGUF and one machine</b>: how do you serve one person on their own machine, and what changes when the GPU is small or absent? <i>Being rebuilt</i> from the page {{Local and on-device inference: llama.cpp, Ollama, MLX|n:3c65c17b0d0d81f7a144fe25d799e811}} <span class="rt">(41 min, plus 49)</span>.</li>
+<li><b>Lesson 10: Speculative decoding: several tokens per read</b>: how can a model produce more than one token per pass without changing its output? <i>Being rebuilt</i> from the page {{Speculative decoding: draft models, EAGLE, MTP, n-gram, the batch-size crossover|n:3f35c17b0d0d81e086fde85940ebac1c}} <span class="rt">(36 min, plus 8)</span>.</li>
+<li><b>Lesson 11: More than one GPU: parallel and disaggregated serving</b>: when does one model need several GPUs, and what crosses between them? <i>Being rebuilt</i> from the page {{Distributed and disaggregated serving: Dynamo, llm-d, TensorRT-LLM, Triton|n:3c65c17b0d0d8170bd7cdf47af0ec07b}} <span class="rt">(41 min, plus 21)</span>.</li>
+<li><b>Lesson 12: Serving in production: a fleet of replicas</b>: how does one engine become a service that thousands rely on? <i>Being rebuilt</i> from the page {{LLM serving in production: routing, autoscaling, cold starts, multi-LoRA, load testing|n:3f35c17b0d0d818aa406da1f7a784c62}} <span class="rt">(34 min, plus 13)</span>.</li>
+<li><b>Read last: Serving: choosing and sizing</b>: given a model, traffic and a latency promise, which engine, which tricks, how many GPUs, at what cost per million tokens? <i>Coming.</i></li>
+</ul>
+</section>
+</div></div>

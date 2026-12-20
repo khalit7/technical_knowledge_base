@@ -11,7 +11,7 @@ bench = json.load(open(os.path.join(HERE, "..", "bench", "data.json")))["facts"]
 for k, v in D["meas"].items():
     if bench.get(k) != v: fails.append(f"meas {k}: {v} != bench {bench.get(k)}")
 plan = json.load(open(os.path.join(HERE, "..", "plan", "out", "plan_ref.json")))[0]["out"]
-read = "".join(open(os.path.join(HERE, "..", "parts", f), encoding="utf-8").read() for f in sorted(os.listdir(os.path.join(HERE, "..", "parts"))) if f.startswith("20_read"))
+read = "".join(open(os.path.join(HERE, "..", "parts", f), encoding="utf-8").read() for f in sorted(os.listdir(os.path.join(HERE, "..", "parts"))) if f.startswith("30_tab_adv"))
 txt = re.sub(r"<[^>]+>", " ", read)
 L, M, C = D["life"], D["meas"], D["cost"]
 kv = {r["k"]: r for r in D["kv"]}

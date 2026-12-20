@@ -1,5 +1,5 @@
 // usage: node check_ui.mjs <outdir for screenshots>
-// Clicks every control of the Reading and Further reading tabs at 390 px dark and 920 px light; steps every animation
+// Clicks every control of the Advanced tab (the old Reading tab, moved 2026-12-20) at 390 px dark and 920 px light; steps every animation
 // through every step in every mode; fails on page errors, NaN/undefined/Infinity in the text, or sideways scroll.
 import { createRequire } from 'module';
 import { fileURLToPath } from 'url';
@@ -21,10 +21,11 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await page.goto('file://' + file); await page.evaluate(() => { try { localStorage.clear() } catch (e) {} });
   await page.reload(); await sleep(400);
+  await page.click('button[data-t="t-adv"]'); await sleep(400);   // the old Reading tab is the Advanced tab since 2026-12-20
   const h = await page.evaluate(() => document.body.scrollHeight);
   for (let y = 0; y < h; y += 600) { await page.evaluate(y => scrollTo(0, y), y); await sleep(40); }
   const bad = await page.evaluate(async () => {
-    const tab = document.getElementById('t-read'), sleep = ms => new Promise(r => setTimeout(r, ms)), bad = [];
+    const tab = document.getElementById('t-adv'), sleep = ms => new Promise(r => setTimeout(r, ms)), bad = [];
     const scan = where => { const t = tab.innerText; ['NaN', 'undefined', 'Infinity', 'null'].forEach(s => { if (t.includes(s)) bad.push(where + ': ' + s + ' @ ' + t.slice(Math.max(0, t.indexOf(s) - 50), t.indexOf(s) + 20).replace(/\n/g, ' ')) }) };
     let k = 0;
     // every animation: every mode, every step forward and back
@@ -44,9 +45,9 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
     scan('final'); return { bad, k };
   });
   // reset the animations to a mid step for the screenshots
-  await page.evaluate(() => document.querySelectorAll('#t-read .rd-card').forEach(c => { const f = c.querySelector('[id$="-f"]'); if (f) for (let i = 0; i < 4; i++) f.click() }));
+  await page.evaluate(() => document.querySelectorAll('#t-adv .rd-card').forEach(c => { const f = c.querySelector('[id$="-f"]'); if (f) for (let i = 0; i < 4; i++) f.click() }));
   const sx = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1);
-  const wide = await page.evaluate(() => [...document.querySelectorAll('#t-read *')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > document.documentElement.clientWidth + 1 && !e.closest('.tw,.nav') }).slice(0, 5).map(e => e.tagName + '.' + e.className + '#' + e.id + ' ' + Math.round(e.getBoundingClientRect().right)));
+  const wide = await page.evaluate(() => [...document.querySelectorAll('#t-adv *')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > document.documentElement.clientWidth + 1 && !e.closest('.tw,.nav') }).slice(0, 5).map(e => e.tagName + '.' + e.className + '#' + e.id + ' ' + Math.round(e.getBoundingClientRect().right)));
   for (const id of ['rd-life-card', 'rd-pd-card', 'rd-kv-card', 'rd-pc-card', 'rd-bt-card', 'rd-sd-card', 'rd-par-card', 'rd-rt-card']) {
     const el = await page.$('#' + id); if (el) await el.screenshot({ path: path.join(out, id + '_' + w + '.png') });
   }

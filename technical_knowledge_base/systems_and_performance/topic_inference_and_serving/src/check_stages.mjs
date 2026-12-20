@@ -16,12 +16,14 @@ const file = 'file://' + path.resolve(here, '../index.html'), shots = process.ar
 fs.mkdirSync(shots, { recursive: true });
 const STAGES = ['stg-hero'];
 // [tab, card id, controller id, mode buttons (or null), [[mode, list id], ...]]
-const ANIMS = [['t-read', 'rd-life-card', 'rd-life-ctl', null, [[null, 'sx-life']]],
-  ['t-read', 'rd-pd-card', 'rd-pd-ctl', 'rd-pd-mode', [['pre', 'sx-pd-pre'], ['dec', 'sx-pd-dec']]],
+// the old map's hero and animations moved to the Advanced tab (t-adv) on 2026-12-20; lesson 0's trip is on t-read
+const ANIMS = [['t-adv', 'rd-life-card', 'rd-life-ctl', null, [[null, 'sx-life']]],
+  ['t-adv', 'rd-pd-card', 'rd-pd-ctl', 'rd-pd-mode', [['pre', 'sx-pd-pre'], ['dec', 'sx-pd-dec']]],
+  ['t-read', 'l0-trip-card', 'l0-trip-ctl', null, [[null, 'sx-l0-trip']]],
   ['t-plan', 'pln-ancard', 'pln-anctl', 'pln-anseg', [['fmt', 'pln-ansx'], ['kv', 'pln-ansx'], ['tp', 'pln-ansx']]]];
 // the Engine bench replay: [tab, card, controller, step list]
 const REPLAY = ['t-bench', 'bch-str-card', 'bch-str-ctl', 'bch-str-sx'];
-const SPLIT_TABS = ['t-read', 't-bench', 't-plan'];
+const SPLIT_TABS = ['t-read', 't-adv', 't-bench', 't-plan'];
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
 const problems = [];
@@ -38,6 +40,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   };
   const splits = async t => { const c = await p.$$eval(`#${t} .s3sp`, xs => xs.filter(x => x.offsetParent !== null).map(x => getComputedStyle(x).display)); if (!c.length || c.some(d => d !== 'grid')) problems.push(`${tag}: ${t} splits not two columns (${c})`) };
   if (width === 1400) await splits('t-read');
+  await tab(p, 't-adv'); if (width === 1400) await splits('t-adv');
   // the hero stage: autoplay on view
   for (const id of STAGES) {
     await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(2400);
@@ -62,10 +65,10 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     await wait(2000);
     const sh = await p.$eval(`#${id} .stg-st`, e => e.textContent); if (sh !== `step ${n} of ${n}`) problems.push(`${tag}: ${id} ended on ${sh}`);
     const on = await p.$eval('#' + id, h => [...h.closest('.s3sp').querySelector('ol.sx').children].findIndex(li => li.classList.contains('on'))); if (on !== n - 1) problems.push(`${tag}: ${id} list marks ${on}`);
-    await audit(`${id} last step`, 't-read');
+    await audit(`${id} last step`, 't-adv');
   }
   // the explained step animations: autoplay on view, every mode stepped to its end, one list item per step
-  let cur = 't-read';
+  let cur = 't-adv';
   for (const [t, card, ctl, seg, modes] of ANIMS) {
     if (t !== cur) { await tab(p, t); cur = t; if (width === 1400 && SPLIT_TABS.includes(t)) await splits(t) }
     await p.$eval('#' + card, e => e.scrollIntoView({ block: 'center' })); await wait(1600);
@@ -104,11 +107,12 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   const p = await b.newPage(); await p.setViewport({ width: 1400, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file);
   await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(300);
+  await p.click(`#tabs button[data-t="t-adv"]`); await wait(500);
   for (const id of STAGES) { await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(1500);
     const r = await p.$eval('#' + id, e => [+e.dataset.frames || 0, +e.dataset.draws || 0, e.querySelector('.stg-st').textContent]);
     await wait(1000); const d = await p.$eval('#' + id, e => +e.dataset.draws || 0);
     if (r[0] > 0 || !r[2].startsWith('step 1 of') || d !== r[1]) problems.push(`reduced motion: ${id} moved by itself (${r}, draws ${d})`) }
-  let cur = 't-read';
+  let cur = 't-adv';
   for (const [t, card, ctl] of ANIMS) { if (t !== cur) { await p.click(`#tabs button[data-t="${t}"]`); await wait(500); cur = t }
     await p.$eval('#' + card, e => e.scrollIntoView({ block: 'center' })); await wait(1500);
     if (/Pause/.test(await p.$eval(`#${ctl}-p`, e => e.textContent)) || (await p.$eval(`#${ctl}-s`, e => +e.value)) !== 0) problems.push(`reduced motion: ${card} moved by itself`) }

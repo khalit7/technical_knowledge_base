@@ -47,5 +47,5 @@ window.RDX=(function(){
     RDX.cnt(cnt,[['Clock',RDX.nf(v[0],1)+' ms'],['Tokens out',RDX.nf(v[1])+' / 300'],['KV cache held',RDX.nf(v[2]*MiB)+' MiB'],['Memory read',(v[3]/GB>=1000?RDX.nf(v[3]/1e12,1)+' TB':RDX.nf(v[3]/GB,1)+' GB')],['Arithmetic',RDX.nf(v[4]/1e12,1)+' TFLOP']]);
   }
   RD.anim({card:'rd-life-card',ctl:'rd-life-ctl',n:S.length,draw,ms:4200,label:'Request lifecycle step',list:'sx-life'});
-  RD.onResize(()=>draw(+document.getElementById('rd-life-ctl-s').value));
+  RD.onResize(()=>draw(+document.getElementById('rd-life-ctl-s').value),'t-adv');
 })();

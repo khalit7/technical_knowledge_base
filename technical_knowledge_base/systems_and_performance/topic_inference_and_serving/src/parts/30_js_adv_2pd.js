@@ -28,5 +28,5 @@
   }
   const A=RD.anim({card:'rd-pd-card',ctl:'rd-pd-ctl',n:4,draw,ms:4200,label:'Prefill or decode step',list:'sx-pd-pre'});
   RD.seg(document.getElementById('rd-pd-mode'),v=>{mode=v;document.getElementById('sx-pd-pre').hidden=v!=='pre';document.getElementById('sx-pd-dec').hidden=v!=='dec';A.reset(4,'sx-pd-'+v)});
-  RD.onResize(()=>A.redraw());
+  RD.onResize(()=>A.redraw(),'t-adv');
 })();
