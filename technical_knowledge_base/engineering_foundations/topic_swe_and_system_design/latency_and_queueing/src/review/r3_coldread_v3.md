@@ -1,0 +1,115 @@
+# Cold read, lesson 5 (Queueing), text v3
+
+Reader: ML engineer, never built a backend, knows only the five plan summaries (l0 to l4). Note first: the prompt says the summaries include the Protocols HTTP page's summary from lesson 1 on, but none of the five files contains it, so I read with no HTTP knowledge beyond the word. That matters in only two places (the "503" and the "Server-Timing header").
+
+Arithmetic I checked and found right: the opening ratios (2.2x, 2.7x) and the busy shares (113.8 to 216.3 x 4.39 ms gives 50/80/90/95%); 1 - 0.99^n (9.6%, 63.4%, 18.2%, p99.95 gives 1.0%); 160/s gives 70%; M/D/1 mean at 80% (8.8 ms wait, 14.2 ms latency); the M/M/1 p99s (29.3 to 405 ms); Kingman at 80% (2S, 4S, 10S); exponential median 0.69 x 4.88 = 3.4 ms; Little's law products (25.6, 49.3, 2.7, 63.8, 2,520); Erlang C (M/M/4 at 80% = 59.6%, 0.75S; M/M/8 at 90% = 0.88S; M/M/2 at 70% gives W = 1.96S; M/M/16 gives 1.03S); the split and shared busy shares (434/914 and 434/868, and so on); 143,199 / 5,700 = 25. I found no numerical error.
+
+---
+
+## Where we are (opening, table, setup, core ideas)
+
+1. **LOST AT** (main line, mild): "times each read from the moment it was due to arrive, so that a server falling behind cannot hide its own line by delaying the next send (lesson 6 names that error coordinated omission)." A newcomer has no picture yet of a generator with a schedule, of a read being "due", or of how a server could "delay the next send". I can guess, but I would not be sure. A smaller guess earlier: "We give each read of the app about 4.4 ms of work ... (a lab setting adds 4 ms of busy Python ...)": where does the other 0.4 ms come from? (Later the text implies it is the request handling and the database call, but it never says so.)
+2. **UNEXPLAINED**: "50% busy" / "Share of time busy" (deferred to section 2, guessable); "one CPU core reserved for it" (how, and why reserve it?); "load generator" (lesson 0's summary does not mention one); "the course world ... its pinned setups and its canonical measured runs, kept with lesson 0" (lesson 0's summary never mentions a course world); "run (a), one request traced plus a saturated test" ("saturated" is not defined until section 2); "Versions, images and core numbers" ("images"); "lesson 2, The database behind a service (... being built)" (odd for a lesson I am told I have read); "FastAPI" (lesson 1's summary does not name the framework; guessable).
+3. **EXPLAIN BACK**: So far the app has only been measured with one user. Here each read gets about 4.4 ms of core work, and reads are sent at random moments at four rates. The work per read stays the same, yet the p99 grows much faster than the load: 22 ms at 50% busy, 48.7 ms at 80%, 131.6 ms at 90%. The setup has one core for the app and Postgres elsewhere, and the event loop does one read's work at a time, so reads that arrive while it is busy wait. The lesson will teach six ideas: percentiles, utilisation, the knee, arrival variability, Little's law and pooling.
+4. **QUESTIONS**:
+   - "times each read from the moment it was due to arrive": what would go wrong if it were timed from when the read was actually sent?
+   - "at 80% and above the repeats differ by 40 to 66% of the median, so read them as rough": if they are that rough, is the 80% to 90% jump itself reliable?
+   - "the event loop ... switches between reads only while one waits for the database": so is the database wait part of the 4.4 ms, or not?
+5. **MISCONCEPTION**: That the 4 ms knob makes this an artificial toy result that real servers would not show. (The point that the same shape holds for any work per request is not made here.)
+6. **FOLLOW**: 4
+
+## 1 Percentiles: what does "how fast" mean?
+
+1. **LOST AT**: None in the main line. Aside: "merge histograms (... Prometheus, OpenTelemetry and HdrHistogram keep latencies this way, lesson 12)": the tool names are unknown, but the sentence works without them.
+2. **UNEXPLAINED**: "the app (v3)" (figure caption and sources; no version of the app has been named); "about 4.4 ms of the core's time on average" next to "every read was given the same work" (if the work is the same, why "on average"?); "the widget on the right" with its control "0.1% (beyond the p99.9)" (self-explanatory); "error budget and alerts" (forward reference, flagged as such); Prometheus, OpenTelemetry, HdrHistogram (aside).
+3. **EXPLAIN BACK**: Latency is arrival to answer, and pN is the time that N% of requests beat. In one 70%-busy run, reads with the same work ranged from 4.5 to 72.6 ms: p50 8.7 ms, mean 10.9 ms, p99 36.4 ms. The mean sits above the median and far below the tail, so services quote percentiles. A p99 rests on the slowest 1% of requests, so it needs thousands of samples. A user who makes n requests meets at least one slower than the p99 with probability 1 - 0.99^n (63% at n = 100), so targets (SLOs on an SLI) are written as percentiles.
+4. **QUESTIONS**:
+   - "Every read was given the same work ... yet their latencies spread from 4.5 ms to 72.6 ms." Why? The section never says the spread is waiting; it only hints at it in the "Next" line ("where did the rest of the time go?"). A learner may spend the whole section believing it is noise.
+   - "slow requests often come in clusters ... so they land on fewer users than the formula says, and those users meet several at once": is that better or worse overall? Should my target be tighter or looser because of it?
+   - "say where it is measured (where the user waits, not inside one server)": why do the two differ? Is it only the network?
+5. **MISCONCEPTION**: That the spread comes from some reads being heavier, or from measurement noise, rather than from waiting behind other reads. A second one: that "p99" means 1% of users are affected. (The 1 - 0.99^n part fixes this, but only for readers who connect the two.)
+6. **FOLLOW**: 5
+
+## 2 Utilisation: how busy is the server?
+
+1. **LOST AT** (main line): "Measure S with the core saturated, not from the app's own timer." The main line has never introduced "the app's own timer". It is the Server-Timing header, named only inside the closed aside (and that needs HTTP headers, which I do not have). Slightly earlier: "Keep the app saturated: eight users, each sending its next read the moment the last answer arrives." Why eight? Why would one user not saturate it? (Presumably because the core idles while one read waits for the network or the database, but the text does not say.)
+2. **UNEXPLAINED**: "eight users" (why that number); "the app's own timer"; "Server-Timing header (lesson 0)" (aside; not in lesson 0's summary); "uvicorn" (defined in the aside, fine); "the course world's offset, 0.45 ms" and its reconciliation with "0.42 ms" and "0.1 ms inside S" (aside: very dense, three nearly equal numbers); "the even-arrival p50 from 50% to 90% (section 4)" (forward reference in the aside); "cpuset (not isolated from the kernel)", "k6" (sources line); "at exactly 100% ... after 30 s" (why the time matters is not said).
+3. **EXPLAIN BACK**: Utilisation ρ is the share of time the core is busy, and ρ = λ × S, where S is the core's work per request, waiting excluded. S is measured by keeping the core always busy with a closed loop of eight users: the app then finishes 227.7 reads a second (its capacity), so S = 4.39 ms. At 182.1 reads a second the core is 80% busy. Throughput equals the arrival rate below capacity. At capacity the line of waiting reads never settles (p50 242 ms after 30 s). Every latency is wait + S + about 1 ms of fixed part, so all the growth with load is waiting.
+4. **QUESTIONS**:
+   - "Every measured latency is wait + S + a small fixed part. The fixed part is about 1 ms: the network, the client's own code and the load generator's small delay." Where is the database time? A read fetches 20 messages from Postgres on other cores. Is that time in S, in the fixed part, or hidden by the event loop? The aside makes this worse: the timer "times the handler and its database call" and comes out *less* than S, yet at saturation the event loop overlaps database waits. I cannot tell whether S is "core time" or "handler time including the database".
+   - "with no spare time at all, the line of waiting reads never settles": why? At exactly 100% the core keeps up on average. Why does the line still grow? (Section 3's mechanism, clumps cleared only by spare time, answers this indirectly; here it is stated without a reason.)
+   - "Each read therefore takes 1 ÷ 227.7 s = 4.39 ms of the core": that holds only if the core is the only thing limiting throughput. How do I know the database or the generator was not the limit?
+5. **MISCONCEPTION**: Confusing S (4.39 ms) with the latency of a lone read (about 5.2 ms end to end), and so computing ρ from a measured single-request latency. The page warns about the timer but not about this more common shortcut.
+6. **FOLLOW**: 4
+
+## 3 Queueing delay and the knee: why does waiting grow faster than load?
+
+1. **LOST AT** (main line, mild): "M/M/1 is random arrivals, random work, one server, the textbook case; it waits about twice as long." Twice what: the mean wait, the latency, or the p99? (The dotted line is about twice the dashed p99 line, while the aside says the mean *wait* doubles; these are different quantities.) Also "M for random (... or work spread at random, many short and a few long)": which distribution "random work" means (exponential) is not said until the aside and section 4. Otherwise the main line flows.
+2. **UNEXPLAINED**: "S ÷ 2" in the M/D/1 formula (the reason is in the first-but-one aside; it counts as given); "the Poisson arrivals of section 4" (forward reference used in a definition); the figure's "M/D/1 p99 for this server: 13.2, 19.5, ..." (how the p99 of a theory line is computed is only in the aside, and there it is "Erlang's result in the form Crommelin gave", which a reader must take on trust); "Lindley" is not here (fine); "503" (Stripe box: an HTTP status code I do not have); "fleet usage load shedder" (glossed by the sentence); "Advanced, A1"; "W" (time in the system: aside only, but the summary later uses "p99 = 4.6W").
+3. **EXPLAIN BACK**: A request's latency is its wait plus its service time (plus the fixed part). Random arrivals sometimes come faster than one per S, and the line they form is cleared only with spare time, 1 - ρ. So for constant work and random arrivals the mean wait is ρ/(1 - ρ) × S/2, a factor that goes 1, 4, 9, 19 at 50, 80, 90, 95%. The p99 follows the factor only roughly. On the app it has its knee between 80% and 90%, and the measured curve sits near the M/D/1 line (within 4% at 70 and 80%) and above it at 90 and 95%. Kendall's notation names the models: M/D/1 for the app, and M/M/1 (exponential work), which waits about twice as long.
+4. **QUESTIONS**:
+   - "The knee: the load at which latency stops rising gently and starts rising steeply." Is there a definition I could compute, or is it read off a chart? If the factor ρ/(1 - ρ) is a smooth curve, where exactly is "the" knee?
+   - "Where it sits depends on the server, not only on the load: section 6 moves it." Does it also depend on S? If S were 0.4 ms instead of 4.4 ms, would the knee still be at 80 to 90%, with only the milliseconds smaller? The page implies yes (everything scales with S) but never says it, and that is the key generalisation.
+   - "the app's p99 has its knee between 80% and 90%": does every service have it there, so "never run above 80%" is a rule? (The Advanced tab's "four reasons to plan for 60 to 80%" suggests a rule exists, but the main line does not give it.)
+   - "Random arrivals see the server as it is on average over time" (aside): why is that true for random arrivals but not for others?
+5. **MISCONCEPTION**: That ρ/(1 - ρ) predicts the p99 (so p99 at 95% = 19/4 × p99 at 80%), or that 80% is a universal safe limit. The page says both are only rough, but the bolded one-liner "Waiting grows faster than load" plus the 1, 4, 9, 19 list invites exactly that use.
+6. **FOLLOW**: 4
+
+## 4 Arrival variability: why do random arrivals queue and even ones barely do?
+
+1. **LOST AT**: None in the main line. The nearest stumble is "a cache hit against a miss": I do not know caches, but the phrase is guessable as "fast path against slow path".
+2. **UNEXPLAINED**: "a cache hit against a miss"; "retry storm (lesson 11)" (guessable); "load test" (the generator has been described, but the term itself has not been tied to it); "garbage-collection pause" (aside; I know Python has a GC, fine); "Lindley's recursion" (defined in the aside); "Allen-Cunneen approximation", "the queue explorer in Advanced (A2)" (aside, named only); "independent of each other and alike in distribution" (fine for my background).
+3. **EXPLAIN BACK**: Poisson arrivals are independent, with exponential gaps: many short, a few long. Even arrivals have equal gaps. Fed evenly, the app's p50 stays at 5.2 ms up to 95% and its p99 grows only from 9.7 to 26.1 ms, because an even gap (4.88 ms at 90%) is longer than the work, while half of the random gaps are shorter than 3.4 ms. Kingman's formula multiplies the utilisation factor by (c_a^2 + c_s^2)/2, so variable arrivals or variable work multiply the wait, most of all at high load. Real traffic is at least as bursty as Poisson, so the random column is the one to plan with. The cures are separate pools for slow work, capped request sizes, and batching.
+4. **QUESTIONS**:
+   - "even arrivals are a test artefact": could a system make its arrivals even on purpose (pace or smooth them before the server)? Or does that just move the line somewhere else?
+   - "put the slow kind of request in its own pool ... (that lowers c_s in each pool, at the price of splitting the servers, which section 6 shows costs capacity: worth it when the work is very uneven, not otherwise)": how uneven is "very"? Is there a rule of thumb, even a rough one?
+   - "Twitter's busiest second ... about 25 times its steady average": is that the same kind of variability as c_a (gap to gap), or a slow change in the rate itself (a peak hour)? The formula assumes a steady rate. Does a peak break it or just raise ρ?
+5. **MISCONCEPTION**: Reading the Twitter peak as "c_a = 25", that is, mixing up rate changes over minutes with gap-to-gap randomness. Or concluding that a load test should send evenly "to be fair", which is exactly the wrong conclusion. (The page states the right one, but only in the last paragraph.)
+6. **FOLLOW**: 5
+
+## 5 Little's law: how many requests are inside?
+
+1. **LOST AT**: None in the main line. Small guesses: "timings from the inference course's measured engine" (that course is unknown to me before lesson 13, but the clause is enough) and "the model server behind it serves as many streams at once (the inference course shows what that costs a GPU)".
+2. **UNEXPLAINED**: "first-token delay" (guessable); "the inference course's measured engine"; "The app's message path therefore uses two short transactions and calls the model outside any transaction (lesson 0)" (lesson 0's summary does not say this; I accept it); "the load balancer" (interview box: first use of the term; it is defined only as lesson 6's subject later); "the stub's gauge" (sources line); "slowest common time" ("size for the busiest minute's rate and the slowest common time": which percentile counts as "common"?).
+3. **EXPLAIN BACK**: In any stable system, the average number inside equals the arrival rate times the average time inside, L = λ × W, whatever the arrival pattern or the spread of times. The model stub's own count of open streams matched λ × W exactly (25.6 at 10 messages/s, 49.3 against 49.8 at about 20). The law also gives 2.7 reads inside the app at 80%, and it checks load tests (3,712 × 17.2 ms = 64, the test's 64 users). Anything a request holds is needed λ × W times over, which is why the app does not hold a database connection across a 2.5 s model call.
+4. **QUESTIONS**:
+   - "Anything a request holds ... is needed L = λ × W times over, on average": the figure shows the count wandering. How far above the average does it go, so how much headroom do I add? The page says "add headroom" but gives no way to size it.
+   - "in any system that is stable over a period (not filling up without end)": what happens during a 30 s burst? Is the law useless exactly when I need it, during an overload?
+   - "182.1 × 0.0147 = 2.7 reads between arrival and answer ... the core is serving one of them 80% of the time": the 14.7 ms includes about 1 ms outside the app (network, client, send lag). Are those reads "inside the app", or is L slightly overcounted?
+5. **MISCONCEPTION**: Plugging the p99 (or the peak) latency into L = λ × W and calling the result a percentile of concurrency. Or the reverse: sizing a pool at exactly λ × W and being surprised when it runs out half the time. The "it says nothing about percentiles" line helps, but it sits inside a "Tempting, but wrong" box about a different error.
+6. **FOLLOW**: 5
+
+## 6 Pooling: why does one line for many servers beat a line per server?
+
+1. **LOST AT** (main line, mild): "Shared: reads wait in one line held by the generator, and the next read goes to whichever copy answers first; each copy has at most one read at a time." "Whichever copy answers first" reads oddly (it means whichever copy becomes free). And the line living in the *generator* leaves me unsure what plays that role in a real system until "the load balancer, lesson 6" two paragraphs later. A second guess: "Erlang C is the formula for the probability that an arriving request has to wait in it": named, never shown, so 59.6% must be taken on trust (the formula is in Advanced).
+2. **UNEXPLAINED**: "Erlang C" (named only); "the load balancer" (first proper use, deferred to lesson 6); "fewest outstanding requests" (guessable); "round robin" (defined, good); "tenant" (interview box; earlier "customer"); "Borg", "cell" (At scale: "in the median cell", undefined); the dashed lines' "simulations of four million arrivals with each of four seeds" (aside, fine); "Advanced A2, A3, A7".
+3. **EXPLAIN BACK**: Pooling means several servers share one line, so a request waits only when all are busy. When four copies of the app were fed at the same rates, the shared line gave p99s 2 to 2.6 times lower than random assignment to separate lines, even though each split copy was a little less busy. Two reasons: all four being busy at once is rarer than one copy being busy (59.6% against 80% at 80% load, for random work), and a line that does form is cleared by four copies, about four times as fast. That second effect is the larger. So big pools can run hotter for the same tail, splitting a pool costs capacity, and the way requests are spread (random, round robin, fewest outstanding) decides which you get.
+4. **QUESTIONS**:
+   - "Sending each request to the copy with the fewest outstanding requests comes close to one shared line": why only "close"? And why did this lesson's shared mode cost 0.23 ms per read (the round trip)? Is that a real cost a load balancer pays, or only an artefact of this setup?
+   - "Big pools run hotter for the same tail": is there a point where a bigger pool stops helping (diminishing returns), and is one huge pool the goal? The Borg box says splitting costs machines, but it does not say where merging stops paying.
+   - "each copy has at most one read at a time": each copy's event loop could interleave reads during database waits. Why forbid that in shared mode? Does forbidding it make the comparison unfair?
+5. **MISCONCEPTION**: That any setup of N copies behind "a load balancer" is automatically a pool. The page names this as tempting, but only against random assignment; a reader may still think round robin is "basically shared".
+6. **FOLLOW**: 4
+
+## Summary for later, puzzle table, glossary, what's next
+
+1. **LOST AT**: "variable work: × S, M/M/1, p99 = 4.6W": the summary uses W (time in the system) and the 4.6W rule, both of which appear only in a closed aside in section 3. A reader who skipped the asides meets them here for the first time.
+2. **UNEXPLAINED**: "p99 = 4.6W" and "time in the system W" (aside-only in section 3; W reappears in section 5 as "average time inside", which is the same thing but not linked); "the four reasons to plan for 60 to 80%", "the USE method", "hedged requests" (Advanced tab teaser, named only).
+3. **EXPLAIN BACK**: The summary lists the six ideas with their key numbers and formulas. A table answers the opening puzzle: the p99 grows faster than the load because ρ/(1 - ρ) grows faster, past the knee it runs higher than the constant-work theory predicts, even arrivals avoid the knee, and users meet the tail more often than 1 in 100. A glossary restates every term. Lesson 6 takes up coordinated omission, bottlenecks, balancing policies and capacity planning.
+4. **QUESTIONS**:
+   - "keep utilisation left of the knee": so what number do I plan to, for this app? The lesson gives the knee (80 to 90%) but never a recommended operating point. That is deferred to the Advanced tab ("60 to 80%") and lesson 6.
+   - "131.6 ms at 90% ... the measurement lies higher": is the gap a problem for using the theory to plan?
+5. **MISCONCEPTION**: That "keep utilisation left of the knee" means "below 80%" for every system.
+6. **FOLLOW**: 5
+
+---
+
+## The three places most likely to make a newcomer give up
+
+1. **Section 2's measurement layer and its aside**: S against the timer against the fixed part, with 4.28, 4.39, 4.82, 5.2, 0.42, 0.45, 0.1 and 0.6 ms all in play. Underneath it sits an unresolved question: where does the database time of a read go? The main line also depends on "the app's own timer" before naming it. This is where the lesson feels like a lab report rather than a lesson.
+2. **The opening's setup paragraph**: core pinning, a load generator, "due to arrive" timing and coordinated omission, "the course world", runs (a) and (b), and repeat spreads, all before the first idea is taught. A newcomer meets six unfamiliar notions before learning what a percentile is.
+3. **Section 3's figure and its first aside**: two theory lines whose p99 values the reader cannot reproduce (M/D/1 via "Erlang's result in the form Crommelin gave"), plus a careful but long explanation of why the p99 does not follow the factor. The main idea (ρ/(1 - ρ)) is simple; the surrounding precision makes it look harder than it is.
+
+## The single change that would help most
+
+Add one sentence to section 2's main line that says plainly what S contains and where a read's database time goes. For example: "S is the core's own work per read; while a read waits for Postgres the event loop serves another, so that wait is outside S and inside the ~1 ms fixed part." (Or whatever is actually true.) Then move the "due to arrive" / coordinated omission sentence out of the opening into section 2, next to the generator it describes. That would remove the main confusion in the main line and lighten the opening, which is where a newcomer decides whether to keep going.

@@ -1,0 +1,1113 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Latency and queueing: why systems slow down before they are full</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--ink:#1d2733;--mute:#5f6b7a;--line:#e1e4e9;--soft:#f0f2f5;--acc:#2a62a8;--acc2:#dde8f6;--good:#3f7f56;--bad:#c2703a;--dim:#d3d3d0;--hl:#fff3c4;--open:#1a7f37;--open2:#dcefe0;--closed:#8250df;--closed2:#ece3fb;--c1:#2f6fb5;--c2:#c2703a;--c3:#3f7f56;--c4:#8a5cb8;--c5:#b8983a;--c6:#3a9aa8;--shadow:0 1px 2px rgba(20,35,60,.06),0 8px 24px rgba(20,35,60,.07);--serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif}
+@media (prefers-color-scheme:dark){:root{--bg:#121519;--card:#1a1e24;--ink:#e6e9ee;--mute:#9aa4b2;--line:#2c323b;--soft:#20252c;--acc:#7aaee8;--acc2:#1f334b;--good:#5fae7b;--bad:#e8915c;--dim:#3a3a3a;--hl:#4a4020;--open:#4fbf6a;--open2:#1d3324;--closed:#b48ce0;--closed2:#2e2440;--c1:#6ea8e6;--c2:#e8915c;--c3:#5fae7b;--c4:#b48ce0;--c5:#d9bb5f;--c6:#5fc3d1;--shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.3);color-scheme:dark}}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;font-variant-numeric:tabular-nums}
+.w{max-width:980px;margin:0 auto;padding:28px 20px 56px}
+h1{font-family:var(--serif);font-size:clamp(28px,4.2vw,40px);line-height:1.12;margin:0;letter-spacing:-.005em}.sub{color:var(--mute);font-size:15px;line-height:1.55;max-width:46em;margin:12px 0 18px}
+h2{font-family:var(--serif);font-size:clamp(23px,3vw,29px);margin:64px 0 12px;line-height:1.2}h3{font-size:16px;margin:18px 0 6px}
+p{margin:8px 0}code,.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.88em}sub,sup{line-height:0}
+section>p,section>ul,section>ol{max-width:46em}
+b,strong{font-weight:600}.mute{color:var(--mute)}.small{font-size:12.5px}
+ul,ol{margin:6px 0;padding-left:22px}li{margin:3px 0}
+button,select,input{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:4px 12px}
+button{cursor:pointer}button:hover{border-color:var(--acc)}button.on{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+.an-ctl button,.an-ctl select{border-radius:999px;padding:5px 14px}
+.an-play{background:var(--acc);border-color:var(--acc);color:var(--bg);font-weight:600}
+input[type=range]{padding:0;border:0;background:none;accent-color:var(--acc);width:100%}
+input[type=checkbox]{accent-color:var(--acc)}
+.nav{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom:1px solid var(--line);display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:8px 0;margin:0 0 6px}
+.nav::-webkit-scrollbar{display:none}
+.nav a{font-size:13px;text-decoration:none;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:99px;padding:4px 12px;white-space:nowrap}
+.nav a.cur{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+section{scroll-margin-top:48px}
+.lead{font-size:16px}
+.try{font-size:13px;color:var(--mute);border-left:3px solid var(--acc);padding:2px 0 2px 10px;margin:8px 0 10px}
+.try b{color:var(--ink)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:18px 20px;margin:20px 0;min-width:0}.card h4{font-size:15.5px;line-height:1.35;margin:0 0 8px}
+.co{border-left:4px solid var(--acc);background:var(--acc2);padding:12px 16px;border-radius:0 12px 12px 0;margin:18px 0}
+.co.warn{border-left-color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,var(--bg))}.co.key{border-left-color:var(--good);background:color-mix(in srgb,var(--good) 12%,var(--bg))}
+.co .t{font-weight:600;font-size:14px;margin-bottom:2px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:10px;margin:10px 0}
+.grid>div{min-width:0}
+.sp{border:1px solid var(--line);border-radius:8px;padding:9px 12px;background:var(--bg)}
+.sp .n{font-size:11.5px;color:var(--mute);font-weight:600;letter-spacing:.02em;text-transform:uppercase}
+.sp p{margin:3px 0 0;font-size:13.5px}.sp a{color:var(--acc);text-decoration:none}.sp a:hover{text-decoration:underline}.sp .n a{text-transform:none;font-size:13.5px;letter-spacing:0}.sp .rt{color:var(--mute);font-size:12.5px}#s-more h3{font-size:14px;margin:14px 0 4px}
+.bets{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px}
+.bet{border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--soft)}
+.bet h4{margin:0 0 4px;font-size:14.5px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.chips button{font-size:12.5px;padding:2px 10px;border-radius:99px}
+.band{margin:12px 0 4px;font-size:12px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.03em}
+.labs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr));gap:6px}
+.lab{text-align:left;border-radius:8px;padding:6px 9px;border:1px solid var(--line);background:var(--bg);line-height:1.3;min-width:0}
+.lab .nm{font-weight:600;font-size:13.5px;display:block}.lab .fl{font-size:12px;color:var(--mute);display:block;overflow-wrap:anywhere}
+.lab.o{border-left:4px solid var(--open)}.lab.c{border-left:4px solid var(--closed)}
+.lab.sel{outline:2px solid var(--acc);outline-offset:1px}.lab.dim{opacity:.28}
+.detail{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:10px;background:var(--soft)}
+.detail h3{margin:0 0 2px}.tag{display:inline-block;font-size:11.5px;border-radius:99px;padding:0 8px;margin:2px 4px 2px 0;border:1px solid var(--line);background:var(--bg)}
+.tag.o{color:var(--open);border-color:var(--open)}.tag.c{color:var(--closed);border-color:var(--closed)}
+.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;font-size:13.5px;margin:6px 0}
+.kv dt{color:var(--mute)}.kv dd{margin:0}
+.tw{overflow-x:auto;max-width:100%;margin:8px 0}
+table{border-collapse:collapse;font-size:13px;width:100%}
+th{text-align:left;color:var(--mute);font-weight:500;border-bottom:1px solid var(--line);padding:5px 6px;vertical-align:bottom}
+td{padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+td.num,th.num{text-align:right;white-space:nowrap}
+.fm{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:10px 0;overflow-x:auto}
+.fm .eq{font-family:"Cambria Math","STIX Two Math",Cambria,Georgia,serif;font-size:18px;text-align:center;white-space:nowrap;padding:4px 0 6px}
+.fm dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;margin:4px 0 0;font-size:13px}
+.fm dt{font-family:"Cambria Math",Cambria,Georgia,serif;font-style:italic;text-align:right}.fm dd{margin:0}
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:8px 16px;margin:8px 0}
+.ctl label{font-size:13px;display:block;min-width:0}.ctl label b{font-variant-numeric:tabular-nums}
+.out{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:8px;margin:10px 0}
+.stat{border:0;border-radius:10px;padding:10px 12px;background:var(--soft);min-width:0}
+.stat .k{font-size:12px;color:var(--mute)}.stat .v{font-size:22px;font-weight:600;line-height:1.25;overflow-wrap:anywhere}.stat .d{font-size:12px;color:var(--mute)}
+svg{display:block;max-width:100%;height:auto}
+svg text{font-family:ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}svg text:not([fill]){fill:var(--ink)}
+.ill{font-size:11.5px;color:var(--bad);font-weight:600}
+.bars .row{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,1fr) 5.2em;gap:8px;align-items:center;font-size:12.5px;margin:3px 0}
+.bars .row .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bars .track{height:14px;background:var(--soft);border-radius:3px;position:relative;overflow:hidden}
+.bars .fill{position:absolute;left:0;top:0;bottom:0;border-radius:3px}
+.bars .val{text-align:right;font-variant-numeric:tabular-nums}
+.bars .row.hl .nm{font-weight:600}
+.mist{border:1px solid var(--line);border-radius:8px;margin:6px 0;overflow:hidden}
+.mist summary{cursor:pointer;padding:7px 12px;font-size:14px;list-style:none}
+.mist summary::-webkit-details-marker{display:none}
+.mist summary:before{content:"+";display:inline-block;width:1.2em;color:var(--acc);font-weight:600}
+.mist[open] summary:before{content:"\2212"}
+.mist .b{padding:0 12px 9px 30px;font-size:13.5px}
+.split{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 10px;align-items:center;margin:8px 0;font-size:13px}.sb{display:flex;height:24px;border-radius:4px;overflow:hidden}.sb span{display:flex;align-items:center;padding:0 6px;color:var(--bg);font-size:12.5px;white-space:nowrap;overflow:hidden}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:14px 0 4px;overflow-x:auto;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
+.tabs button{font:inherit;font-size:15px;border-radius:0;background:none;border:0;border-bottom:2px solid transparent;color:var(--mute);padding:9px 14px;cursor:pointer;white-space:nowrap;margin-bottom:-1px}
+.tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--acc);font-weight:600}
+.tabs button:hover{color:var(--ink)}
+.tabs{flex-wrap:wrap}.tabsep{align-self:center;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--mute);border-left:1px solid var(--line);padding:0 4px 0 10px;margin-left:6px}
+.tabs button.deep{font-style:italic}
+.deepnote{border:1px dashed var(--line);border-radius:8px;padding:8px 12px;margin:10px 0;font-size:13px;color:var(--mute)}.deepnote b{color:var(--ink)}
+.tab[hidden]{display:none}
+.seg{display:inline-flex;flex-wrap:wrap;max-width:100%;border:1px solid var(--line);border-radius:20px;background:var(--soft);padding:3px;gap:2px;margin:6px 0}.seg button{font:inherit;font-size:13px;background:transparent;color:var(--mute);border:0;border-radius:999px;padding:5px 13px;cursor:pointer}.seg button.on{background:var(--card);color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(20,35,60,.15)}
+.hmwrap{overflow-x:auto;margin:8px 0;border:1px solid var(--line);border-radius:8px}
+table.hm{border-collapse:collapse;font-size:12.5px;min-width:720px;width:100%}
+table.hm th,table.hm td{border-bottom:1px solid var(--line);padding:5px 6px;text-align:center}
+table.hm thead th{font-weight:600;vertical-align:bottom;background:var(--soft)}table.hm thead th small,table.hm th.mh small{display:block;font-weight:400;color:var(--mute);font-size:11px}
+table.hm th.mh{text-align:left;position:sticky;left:0;background:var(--bg);z-index:1;min-width:9.5em}table.hm thead th.mh{background:var(--soft)}
+table.hm td.v{cursor:pointer;font-variant-numeric:tabular-nums;font-weight:600}table.hm td.v.on{outline:2px solid var(--ink);outline-offset:-2px}
+table.hm td.na{color:var(--dim)}table.hm sup{font-size:9px;margin-left:1px}
+.hmleg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--mute)}
+.q{color:var(--mute);font-size:12.5px}.mute{color:var(--mute)}ul.tight{margin:4px 0;padding-left:20px}ul.tight li{margin:3px 0;font-size:14px}
+.chk{font-size:13px;margin:0 10px 0 4px;white-space:nowrap}.plot{margin:8px 0;overflow:hidden}.small{font-size:13px}.hmleg span{display:inline-flex;align-items:center}.hmleg svg{display:inline-block;margin-right:4px}
+.foot{margin-top:30px;font-size:12.5px;color:var(--mute);border-top:1px solid var(--line);padding-top:10px}
+a{color:var(--acc)}a:visited{color:var(--acc)}
+.an-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:10px 0}.an-ctl input[type=range]{flex:1 1 120px;width:auto;min-width:0}
+.an-cap{background:var(--soft);border-left:4px solid var(--acc);border-radius:0 10px 10px 0;padding:10px 14px;margin:8px 0;font-size:14.5px}
+figure.ph{margin:20px 0}figure.ph img{display:block;width:100%;height:auto;border-radius:10px}figure.ph figcaption{font-size:13px;color:var(--mute);margin-top:8px;line-height:1.5}
+figure.ph.side{float:right;width:min(380px,40%);margin:6px 0 14px 26px}section{display:flow-root}.card,details,.tw,.fm{clear:both}.co{display:flow-root}
+@media (max-width:700px){figure.ph.side{float:none;width:auto;margin:16px 0}}
+/* eased steps: RD.anim adds rd-fwd to the card when the step moves forward; marks drawn with class rd-new ease in, rd-gone fade out, and the caption fades in */
+.rd-fwd .rd-new{animation:rdIn .5s cubic-bezier(.2,.7,.2,1) both;transform-box:fill-box;transform-origin:center}
+.rd-fwd .rd-gone{animation:rdGone .6s ease-out both}
+.rd-fade{animation:rdFade .35s ease-out both}
+@keyframes rdIn{from{opacity:0;transform:translateY(-8px) scale(.85)}}
+@keyframes rdGone{from{opacity:.25}}
+@keyframes rdFade{from{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.rd-fwd .rd-new,.rd-fwd .rd-gone,.rd-fade{animation:none}}
+@media (max-width:520px){body{font-size:15px}h1{font-size:26px}h2{margin-top:48px}.w{padding:20px 14px 40px}.card{padding:14px;border-radius:12px}.seg button{padding:5px 10px}code{overflow-wrap:anywhere}math[display=block]{display:block math;max-width:100%;overflow-x:auto;overflow-y:hidden}.fm .eq{font-size:15px}.bars .row{grid-template-columns:minmax(0,8.6em) minmax(0,1fr) 4.4em;font-size:12px}.bars .row .nm{white-space:normal;line-height:1.2}}
+</style><script id="kb-buddy">
+// ---- AI buddy loader: the small script every page carries (apply_buddy.py writes it as the marked kb-buddy block in the head part) ----
+// It loads the buddy (html_utils/kb_buddy.js, one shared file) on every page once the page has loaded. The buddy's toolbar is all it adds:
+// without a Claude key or a GitHub token, the toolbar's Claude and sync buttons say so and open the field to add it.
+// Where it is: on the site, build_site.py writes data-src (the site root's kb_buddy.js, with a version stamp); opened from the repo,
+// the path to html_utils/kb_buddy.js is worked out from the folder technical_knowledge_base in the page's own address.
+// No literal closing-head or opening-body tag may appear in this file: build_site.py inserts its bar at the first of each.
+(function(){
+  if (window.__kbBuddyLoader) return; window.__kbBuddyLoader = 1;
+  // keep WebGL drawing buffers readable, so the buddy can capture a 3D view between frames; this must run before the page's own scripts
+  try { var gc = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function(t, o){ if (/webgl/i.test(String(t))) o = Object.assign({}, o, {preserveDrawingBuffer:true}); return gc.call(this, t, o) } } catch(e) {}
+  var me = document.currentScript, src = me && me.getAttribute('data-src');
+  if (!src) { var h = location.href.split('#')[0], i = h.lastIndexOf('/technical_knowledge_base/'); src = i < 0 ? null : h.slice(0, i + 1) + 'html_utils/kb_buddy.js' }
+  function load(){ if (!src) return; var tag = document.createElement('script'); tag.src = src; tag.async = true; document.head.appendChild(tag) }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', load); else load();
+})();
+</script><!--/kb-buddy-->
+</head><body><div class="w">
+<style id="kb-split">
+/* The split layout (standing rule, 2026-11-06): a section with a visual is two columns, the explanation on the left and the visual on the right,
+   sticky while its section is read; a section without a visual is full width. Below 1100 px the visual sits at the top of its section
+   (a stage stays under the section nav while its steps are read; a figure card scrolls with the text). Classes are prefixed s3 to avoid page classes. */
+.s3sp{position:relative;margin-top:8px}
+.s3R{display:contents}
+.stg{position:sticky;top:50px;z-index:3;height:min(44vh,330px);min-height:250px;margin:6px 0 16px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);display:flex;flex-direction:column;overflow:hidden}
+.stg-top{display:flex;justify-content:space-between;gap:10px;padding:8px 12px 0;font:11.5px/1.3 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.stg-top span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.stg-top span:last-child{white-space:nowrap}
+.stg-cv{position:relative;flex:1;min-height:0}
+.stg canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:pan-y;cursor:grab}.stg canvas.dr{cursor:grabbing}
+.stg-rv{position:absolute;right:8px;top:4px;font-size:12px;padding:2px 10px;border-radius:999px}
+.stg-hint{position:absolute;right:10px;bottom:4px;font:11px ui-monospace,Menlo,monospace;color:var(--mute);pointer-events:none;letter-spacing:.04em}
+.stg-bar{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;padding:6px 10px 8px;border-top:1px solid var(--line);margin:0}
+.stg .stg-bar.an-ctl{flex-wrap:nowrap!important}.stg .stg-bar button{padding:4px 11px;font-size:13px;white-space:nowrap}.stg .stg-bar input.stg-r{flex:1 1 40px!important;min-width:30px!important;width:auto}.stg .stg-bar select{font-size:12.5px;padding:3px 6px}
+/* the step list: the explanation of the animation, one item per step; the current step is marked, a click jumps to it */
+ol.sx{list-style:none;counter-reset:sx;padding:0;margin:12px 0 18px;max-width:46em}
+ol.sx>li{counter-increment:sx;position:relative;padding:8px 12px 8px 40px;margin:0 0 4px;border-radius:10px;border-left:3px solid transparent;cursor:pointer;color:var(--mute);transition:background .25s,color .25s,border-color .25s}
+ol.sx>li::before{content:counter(sx);position:absolute;left:10px;top:9px;width:21px;height:21px;border-radius:50%;border:1px solid var(--line);background:var(--card);font:600 12px/19px ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;text-align:center;color:var(--mute)}
+ol.sx>li b{color:var(--ink)}
+ol.sx>li.done{color:var(--ink)}ol.sx>li.done::before{background:var(--soft)}
+ol.sx>li.on{background:var(--card);color:var(--ink);border-left-color:var(--acc);box-shadow:var(--shadow)}ol.sx>li.on::before{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+ol.sx>li:hover{background:var(--soft)}ol.sx>li.on:hover{background:var(--card)}
+ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.sxh{font-size:12px;color:var(--mute);letter-spacing:.06em;text-transform:uppercase;margin:16px 0 0}
+.s3chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 4px}.s3chips button{border-radius:999px;padding:3px 12px;font-size:13.5px}
+.s3chips button.on{background:var(--c2);border-color:var(--c2);color:var(--bg)}
+.s3q{color:var(--c2);font-weight:600}.s3k{color:var(--c6);font-weight:600}.s3v{color:var(--c4);font-weight:600}
+/* a compact 2D animation card (about 320 px tall or less on a phone) that should stay in view while its step list is read: put it first in .s3R with class s3stick */
+@media (max-width:1099px){.s3stick{position:sticky;top:50px;z-index:3}}
+.s3side .card{margin-top:6px}
+@media (min-width:1100px){
+  .w:has(.tab:not([hidden]) .s3sp){max-width:1380px}
+  /* text outside a split keeps a readable line length on the widened page (2026-11-06) */
+  .w:has(.tab:not([hidden]) .s3sp) .tab :is(p,ul,ol,dl,blockquote):not(.s3sp *):not(.card *):not(td *):not(th *):not(li *):not(.stat *){max-width:52em}
+  .s3sp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);column-gap:40px;align-items:stretch}
+  .s3L{grid-column:1;grid-row:1;min-width:0}
+  .s3R{display:block;grid-column:2;grid-row:1;min-width:0}
+  .stg{top:58px;height:min(calc(100vh - 80px),660px);margin:20px 0 0}
+  .s3side{position:sticky;top:58px;margin-top:20px}
+  .s3L section>h2:first-child{margin-top:44px}
+}
+@media (max-width:520px){.stg{top:50px;height:min(52vh,400px);min-height:270px;border-radius:12px}.stg-bar{gap:4px;padding:5px 6px 6px}.stg .stg-bar button{padding:4px 9px}.stg .stg-bar select{padding:3px 4px}.stg-hint{display:none}ol.sx>li{padding:7px 10px 7px 36px}ol.sx>li::before{left:7px}}
+</style>
+<h1>Latency and queueing: why systems slow down before they are full</h1>
+<div class="sub">Lesson 5 of the SWE and system design course that starts at <a href="https://app.notion.com/p/3c65c17b0d0d81048ae0dd14ac399b4d" target="_blank" rel="noopener noreferrer">Topic: swe-and-system-design</a>: why does a server at 80% busy feel much slower than at 50%? Percentiles, utilisation, queueing delay and the knee, random against even arrivals, Little's law and pooling, each measured on the app (the course's chat backend in Docker on one CPU core per copy; timings rough) beside queueing theory. The Advanced tab keeps the derivations, the Erlang C table, a queue explorer and the run details. Measured 2026-12-20; published numbers dated where quoted. <span id="rd-time">Reading: 37 min, plus 10 in closed asides; Advanced tab 13 min.</span></div>
+<div class="tabs" role="tablist" id="tabs">
+<button role="tab" data-t="t-read" aria-selected="true">Reading</button><button role="tab" data-t="t-adv" aria-selected="false">Advanced</button><button role="tab" data-t="t-more" aria-selected="false">Further reading</button>
+</div>
+<div class="tab" id="t-read" role="tabpanel">
+<style>
+#t-read h2 .num{color:var(--mute);font-weight:500;margin-right:6px}
+#t-read .rd-ph{font-size:14px;color:var(--ink);font-weight:600;margin:2px 0 8px}
+#t-read .an-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:8px 0}
+#t-read .an-ctl input[type=range]{flex:1 1 120px;width:auto;min-width:0}
+#t-read .an-ctl select{padding:3px 6px}#t-read .an-play{min-width:6.4em}
+#t-read .an-cap{font-size:13px;color:var(--mute);margin:6px 0 0;min-height:1.5em}
+#t-read .dl-open{font-size:16.5px;line-height:1.55}
+#t-read .dl-q{font-weight:600;color:var(--ink)}
+#t-read .hl{color:var(--acc);font-weight:600}
+#t-read .dl-def{background:var(--acc-bg,rgba(37,99,235,.08));border-left:3px solid var(--acc);border-radius:6px;padding:8px 12px;margin:6px 0 12px;font-size:15px}
+#t-read ol.dl-core{margin:4px 0 12px 1.4em;padding:0}#t-read ol.dl-core li{margin:2px 0}
+#t-read .slogan{font-family:var(--serif);font-size:18px;border-left:4px solid var(--acc);padding:6px 0 6px 14px;margin:14px 0}
+#t-read details.dl-chk{border:1px dashed var(--line);border-radius:10px;margin:14px 0;background:var(--bg)}
+#t-read details.dl-chk>summary{cursor:pointer;padding:8px 12px;font-size:14px;white-space:normal;overflow-wrap:anywhere}
+#t-read details.dl-chk>summary b{color:var(--acc)}
+#t-read details.dl-chk>div{padding:0 12px 10px;font-size:14px}
+#t-read .llm{border:1px solid var(--line);border-left:4px solid var(--c4);background:color-mix(in srgb,var(--c4) 7%,var(--bg));border-radius:0 12px 12px 0;padding:10px 14px;margin:18px 0;font-size:14.5px}
+#t-read .llm .t{font-weight:700;color:var(--c4);font-size:13px;letter-spacing:.02em;margin-bottom:2px}
+#t-read .llm p{margin:6px 0}
+#t-read .recap{font-size:14.5px;color:var(--ink);background:var(--soft);border-radius:10px;padding:8px 12px;margin:14px 0}
+#t-read .recap b:first-child{color:var(--acc)}
+#t-read .wrong{border-left:3px solid var(--bad);padding:4px 0 4px 12px;margin:12px 0}
+#t-read .wrong .t{font-weight:600;color:var(--bad);font-size:13px}
+#t-read .srcs{font-size:12.5px;color:var(--mute);margin:10px 0 0}
+#t-read table.dl-t{font-size:13.5px}#t-read table.dl-t td,#t-read table.dl-t th{padding:5px 8px}
+#t-read table.dl-t td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+#t-read .fm{background:var(--soft);border-radius:8px;padding:8px 12px;margin:10px 0;overflow-x:auto}
+#t-read .fm .eq{font-size:15.5px;margin:3px 0}
+#t-read pre.code{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px 12px;overflow-x:auto;font-size:12.5px;line-height:1.45;margin:10px 0}
+#t-read .terms{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:3px 14px;font-size:14px;margin:6px 0}
+#t-read .terms dt{font-weight:600}#t-read .terms dd{margin:0}
+#t-read .sum{border:1px solid var(--line);border-radius:14px;padding:6px 16px 12px;background:var(--card);box-shadow:var(--shadow);margin:16px 0;min-width:0;overflow:hidden}
+#t-read .sum .tw{max-width:100%}
+#t-read details.why{border:1px solid var(--line);border-radius:10px;margin:12px 0;background:var(--bg)}
+#t-read details.why>summary{cursor:pointer;padding:8px 12px;font-size:14px;font-weight:600;white-space:normal}
+#t-read details.why>div{padding:0 12px 10px;font-size:14px}
+#t-read .lq-modes{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+#t-read .lq-modes button{font-size:12.5px;padding:4px 9px;border:1px solid var(--line);border-radius:99px;background:var(--bg);color:var(--ink);cursor:pointer}
+#t-read .lq-modes button.on{border-color:var(--acc);color:var(--acc);font-weight:600;background:color-mix(in srgb,var(--acc) 8%,var(--bg))}
+#t-read .lq-read{font-size:13.5px;background:var(--soft);border-radius:8px;padding:6px 10px;margin:6px 0;font-variant-numeric:tabular-nums}
+#t-read .lq-ctl{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:6px 0;font-size:13.5px}
+#t-read .lq-ctl input[type=range]{flex:1 1 160px;min-width:0}
+#t-read .lq-leg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;color:var(--mute);margin:4px 0}
+#t-read .lq-leg i{display:inline-block;width:14px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+#t-read ol.sx li .v{font-variant-numeric:tabular-nums}
+#t-read .lq-fig{min-height:120px}
+@media (max-width:520px){#t-read .terms{grid-template-columns:minmax(0,1fr)}#t-read .terms dd{margin:0 0 6px}#t-read .slogan{font-size:16.5px}}
+#t-read .lq-fig{min-height:120px}
+#t-read .lq-leg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;color:var(--mute);margin:4px 0}
+#t-read .lq-leg i{display:inline-block;width:14px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+#t-read .corr{border:1px solid var(--bad);border-radius:10px;padding:8px 12px;margin:12px 0;font-size:14px;background:color-mix(in srgb,var(--bad) 6%,var(--bg))}
+#t-read .corr .t{font-weight:700;color:var(--bad);font-size:13px}
+#t-read .box{border:1px solid var(--line);border-left:4px solid var(--c4);background:color-mix(in srgb,var(--c4) 7%,var(--bg));border-radius:0 12px 12px 0;padding:10px 14px;margin:18px 0;font-size:14.5px}
+#t-read .box.iv{border-left-color:var(--c6);background:color-mix(in srgb,var(--c6) 7%,var(--bg))}
+#t-read .box .t{font-weight:700;color:var(--c4);font-size:13px;letter-spacing:.02em;margin-bottom:2px}
+#t-read .box.iv .t{color:var(--c6)}
+#t-read .box p{margin:6px 0}
+#t-read .lq-key{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;color:var(--mute);margin:4px 0}
+#t-read .lq-key i{display:inline-block;width:16px;height:3px;border-radius:2px;margin-right:5px;vertical-align:3px}
+</style><nav class="nav" id="rd-nav" aria-label="Sections">
+<a href="#lq-top">Start</a><a href="#lq-pct">1 Percentiles</a><a href="#lq-util">2 Utilisation</a><a href="#lq-knee">3 Queueing delay and the knee</a><a href="#lq-var">4 Arrival variability</a><a href="#lq-little">5 Little's law</a><a href="#lq-pool">6 Pooling</a><a href="#lq-sum">Summary</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="lq-top">
+<h2 style="margin-top:14px">Where we are</h2>
+<p class="dl-open"><b>So far in this course,</b> lesson 0 followed one message through the app, the course's chat backend: a read of a conversation's latest 20 messages came back in 0.44 ms (the middle of 3,000 reads), and a model's reply streamed back in 2.53 s. Lessons 1 to 4 built the app: a FastAPI server whose one event loop (the loop that runs one piece of Python at a time and switches to another request whenever one waits, lesson 1) answers every request, Postgres behind it (lesson 2), its tests and its structure.</p>
+<p class="dl-open"><b>What that could not say.</b> Every number so far was measured with one user. Nothing has asked what happens when many users arrive at the same time.</p>
+<p class="dl-open"><span class="dl-q">This lesson's question. We give each read of the app about 4.4 ms of work for its one CPU core (a lab setting adds 4 ms of busy Python to each read; the setup below says how) and send reads at a chosen rate. The work per read is the same in every row of the table, yet the slowest reads get slower much faster than the load grows: from 50% to 80% busy the load rises 1.6 times and the time within which 99 reads in 100 are answered (the p99, section 1) rises 2.2 times; from 80% to 90% the load rises by an eighth and the p99 by 2.7 times. Why does a server at 80% busy feel much slower than at 50%?</span></p>
+<div class="tw"><table class="dl-t" id="lq-puzzle">
+<tr><th>Share of time busy</th><th>Reads per second</th><th>Typical read (p50)</th><th>Slowest 1 in 100 (p99)</th></tr>
+<tr><td>50%</td><td class="n">113.8</td><td class="n">6.3 ms</td><td class="n">22.0 ms</td></tr>
+<tr><td>80%</td><td class="n">182.1</td><td class="n">11.6 ms</td><td class="n">48.7 ms</td></tr>
+<tr><td>90%</td><td class="n">204.9</td><td class="n">18.6 ms</td><td class="n">131.6 ms</td></tr>
+<tr><td>95%</td><td class="n">216.3</td><td class="n">42.9 ms</td><td class="n">303.4 ms</td></tr>
+</table></div>
+<p class="small mute">The setup, used through the whole lesson unless a section says otherwise. The app runs on one CPU core reserved for it, with Postgres on two others. Every read fetches a random conversation's latest 20 messages and then does 4 ms of busy Python (the lab knob <code>burn_ms=4</code>, standing for real work such as building the reply). The app's event loop (lesson 1) switches between reads only while one waits for the database, so the core still does one read's work at a time, and reads that arrive while it is busy wait inside the app. The course's load generator, on other cores, sends reads at random moments at the rate shown, for 30 s per row, and times each read from the moment it was due to arrive (section 2 says why). The numbers come from the <b>course world</b>, the course's shared copy of the app with its pinned setups and its canonical measured runs, kept with <a href="https://app.notion.com/p/3c65c17b0d0d81048ae0dd14ac399b4d" target="_blank" rel="noopener noreferrer">lesson 0</a>. This lesson uses two of them: <b>run (a)</b>, single reads and messages timed one at a time and split into their parts by the app's own timer, plus a saturated test, all on the app's default settings, and <b>run (b)</b>, response times against load, which the table shows: the median of three repeats; at 80% and above the repeats differ by 40 to 66% of the median, so read them as rough. Versions, images and core numbers are in the sources lines.</p>
+<p>By the end you will be able to read a distribution of response times by its percentiles; compute how busy a server is from its request rate and the work per request; say why waiting grows slowly and then violently as a server fills, with the formula for how fast; tell why random arrivals queue and evenly spaced ones barely do; count the requests inside any system from its rate and its time; and explain, with numbers, why one shared line for several servers beats a line per server.</p>
+<p><b>This lesson's 6 core ideas:</b></p>
+<nav aria-label="This lesson's core ideas"><ol class="dl-core"><li>Percentiles</li><li>Utilisation</li><li>Queueing delay and the knee</li><li>Arrival variability</li><li>Little's law</li><li>Pooling: one queue for many servers</li></ol></nav>
+<p class="small"><b>You need:</b> <a href="https://app.notion.com/p/3c65c17b0d0d81048ae0dd14ac399b4d" target="_blank" rel="noopener noreferrer">lesson 0, Topic: swe-and-system-design</a> (the app and one request traced through it), <a href="https://app.notion.com/p/3c65c17b0d0d8190ade6c34e8f653e79" target="_blank" rel="noopener noreferrer">lesson 1, Building a backend API</a> (a server, its event loop and async handlers) and lesson 2, The database behind a service (Postgres behind the app; being built). Each is recalled in a clause where it is used. No maths beyond averages and powers; every formula comes with its numbers.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">The app as this lesson runs it: one server, one line of waiting reads</div>
+<div id="lq-sys"></div>
+<p class="an-cap">The app's blocks as lesson 0 drew them. The red mark is this lesson's wall: the app slows down long before its core is fully busy. The model stub (the course's stand-in for a language model, streaming tokens at measured timings) is used in section 5 only.</p>
+</div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="lq-pct">
+<h2><span class="num">1</span>Percentiles: what does "how fast" mean?</h2>
+<p class="dl-def"><b>Latency</b>: the time from a request's arrival to its answer. <b>A percentile</b> of the latencies, written p<i>N</i>: the time that <i>N</i>% of the requests beat. The p50 (the median) is the middle request; the p99 is the time 99 in 100 beat, so 1 in 100 is slower; the p99.9 leaves 1 in 1,000 slower. The slow end is called <b>the tail</b>.</p>
+<p><b>The worked instance: one run of 4,740 reads.</b> The app as in the opening's setup, with reads arriving at random moments at 160 a second, which keeps its core about 70% busy (section 2 makes "busy" exact), for 30 s. Every read was given the same work, about 4.4 ms of the core's time on average, yet their latencies spread from 4.5 ms to 72.6 ms. Almost all of that spread is time spent waiting behind other reads (section 3), not variation in the work: one read at a time, 99 reads in 100 took under 6.6 ms of the app's time. Sort the 4,740 latencies: the one in the middle is the p50, 8.7 ms; the one 99% of the way up is the p99, 36.4 ms. The figure shows them all.</p>
+<p>The mean of the same run is 10.9 ms. It sits above the median, because a few long waits pull it up, and still far below the tail: 36% of reads were slower than the mean, and 1 read in 100 took more than three times the mean. A latency is not one number but a distribution, and the mean is a poor summary of a distribution with a long tail. So services describe latency by its percentiles, usually the p50 for the typical case and the p99 or p99.9 for the slow end. In code a percentile is one call over the measured times:</p>
+<pre class="code">import numpy as np
+lat_ms = np.array(latencies)         # the run's 4,740 latencies, in ms
+np.mean(lat_ms)                       # 10.9
+np.percentile(lat_ms, [50, 99, 99.9]) # 8.7, 36.4, 64.6</pre>
+<p>A p99 rests on the slowest 1% of the requests: 47 of these 4,740. From 200 requests it would rest on the 2 slowest, which is why a p99 needs thousands of samples and a p99.9 tens of thousands. This run's p99.9 (64.6 ms) rests on its 5 slowest reads, and the three repeats gave 44.7, 64.6 and 49.3 ms: treat it as rough.</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "the average is the typical request"</div>Here the typical read (the median, 8.7 ms) is faster than the mean, and the slow reads users notice (36.4 ms and beyond) are invisible in it. A mean that looks fine can sit on a tail that is not.</div>
+<p><b>Why the tail matters more than it looks: many requests per user.</b> One user does not make one request. Opening a conversation, scrolling, sending a message: a session makes tens of requests, and a page that waits on several calls is as slow as its slowest call. If each request is slower than the p99 with probability 1 in 100, independently of the others, the chance that a user's <i>n</i> requests all avoid it is 0.99<sup><i>n</i></sup>, so the chance of meeting at least one is:</p>
+<div class="fm"><div class="eq">P(at least one of <i>n</i> requests is slower than the p99) = 1 &minus; 0.99<sup><i>n</i></sup></div>
+<div class="eq"><i>n</i> = 10: 1 &minus; 0.904 = 9.6%&nbsp;&nbsp;&nbsp;<i>n</i> = 100: 1 &minus; 0.366 = 63.4%</div></div>
+<p>At 100 requests the "1 in 100" event happens to most users. The widget on the right makes this concrete. The independence assumption can mislead: slow requests often come in clusters (a busy moment slows all of them), so they land on fewer users than the formula says, and those users meet several at once.</p>
+<p><b>Targets are written as percentiles.</b> A team names a measured quantity, a <b>service level indicator</b> (SLI), such as the latency of the app's reads, and a target for it over a period, a <b>service level objective</b> (SLO), such as "99% of reads answered within 50 ms, over 30 days". Lesson 11 turns an SLO into an error budget and alerts; here it is enough that the target is usually a percentile: Google's SRE book allows a mean target ("our average search request latency should be less than 100 milliseconds") but recommends percentiles because they show the shape of the distribution.</p>
+<details class="why"><summary>Why can't you average the p99s of several servers?</summary><div>A percentile is a position in a sorted list, and positions do not average. Two copies of a server with p99s of 20 ms and 100 ms do not have a combined p99 of 60 ms: the combined p99 depends on how many requests each served and on the shape of both tails. To get the p99 of the whole service, merge the raw latencies, or merge histograms (counts of requests per latency bucket, which add up exactly; Prometheus, OpenTelemetry and HdrHistogram keep latencies this way, lesson 12), and read the percentile from the merged data.</div></details>
+<details class="dl-chk"><summary><b>Check (optional):</b> opening the app's main screen makes 20 reads. If each read is independently slower than its p99 with probability 1%, what share of screen loads include at least one such read? And what per-read percentile would keep that share near 1%?</summary><div>1 &minus; 0.99<sup>20</sup> = 1 &minus; 0.818 = 18.2% of screen loads. To bring it near 1%, each read must be slow with probability about 1% &divide; 20 = 0.05%: the screen needs a per-read target at about the p99.95 (1 &minus; 0.9995<sup>20</sup> = 1.0%).</div></details>
+<div class="box"><div class="t">AT SCALE</div>
+<p>Google's Jeffrey Dean and Luiz Barroso put numbers on this in "The Tail at Scale" (2013): servers that answer in 10 ms typically but in one second at their p99, with each user request fanned out to 100 of them (sent to all 100 in parallel and waiting for every answer), leave 63% of user requests taking more than one second. In a real Google service they measured, where a root server fans each request out to many leaf servers (the servers at the bottom of the tree that hold the data), the p99 for one random leaf to answer was 10 ms, but the p99 for all leaves to answer was 140 ms.</p></div>
+<div class="box iv"><div class="t">IN AN INTERVIEW</div>
+<p>"What latency target would you set for the chat API?" Name a percentile and a window (p99 of read latency under, say, 100 ms over 30 days), say where it is measured (where the user waits, not inside one server), and estimate the fan-out: a screen making 10 calls each at its p99 is slow 1 &minus; 0.99<sup>10</sup> = 9.6% of the time, so each call needs a tighter target than the screen.</p></div>
+<p class="recap"><b>So far:</b> latency is a distribution; its percentiles (p50, p99, p99.9) describe it and the mean hides its tail; a user making <i>n</i> requests meets the p99 with probability 1 &minus; 0.99<sup><i>n</i></sup>. Next: every read in this run was given the same work. How busy was the app, exactly, and where did the rest of the time go?</p>
+<p class="srcs">Sources: the run, this page's <code>src/lab/l5_runs.py hist</code> (<code>src/runs/l5_hist.json</code>, the middle of three repeats by p99; the other two had p99s of 36.2 and 38.5 ms); Dean and Barroso, "The Tail at Scale", Communications of the ACM 56(2), February 2013; Google's SRE book, chapter 4 (SLIs and SLOs).</p>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card" id="lq-hist-card">
+<div class="rd-ph">4,740 reads given the same work: most are quick, a long tail is not</div>
+<div id="lq-hist"></div>
+<p class="an-cap">Setup: the app on one pinned core, every read given the same work (about 4.4 ms of the core on average), random arrivals at 160 reads a second (about 70% busy), 30 s. Bars: how many reads took each 1 ms of latency. Marked: p50 8.7 ms, mean 10.9 ms, p99 36.4 ms, p99.9 64.6 ms; the slowest read took 72.6 ms.</p>
+</div>
+<div class="card" id="lq-fan-card" style="margin-top:14px">
+<div class="rd-ph">The more requests a user makes, the likelier one lands in the tail</div>
+<div class="lq-ctl"><label for="lq-fan-n">Requests per user: <b id="lq-fan-nv">20</b></label><input type="range" id="lq-fan-n" min="1" max="200" value="20" step="1"><label for="lq-fan-p">each slow with probability <select id="lq-fan-p"><option value="0.01" selected>1% (beyond the p99)</option><option value="0.001">0.1% (beyond the p99.9)</option></select></label></div>
+<div id="lq-fan"></div>
+<p class="an-cap" id="lq-fan-cap"></p>
+</div>
+</div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="lq-util">
+<h2><span class="num">2</span>Utilisation: how busy is the server?</h2>
+<p class="dl-def"><b>Utilisation</b>, written &rho; (rho): the share of time a resource, here the app's one core, is busy. It comes from two numbers: the <b>arrival rate</b> &lambda; (lambda), requests arriving per second, and the <b>service time</b> <i>S</i>, the time the resource spends working on one request, waiting not included. For one server, &rho; = &lambda; &times; <i>S</i>.</p>
+<p><b>The worked instance: the app at 80%.</b> First measure <i>S</i>. Keep the app saturated: eight users, each sending its next read the moment the last answer arrives (a <b>closed loop</b>: the users wait for answers). Eight are enough: while one read is on the core, several others are already waiting in the app, so the core never idles. The app then finishes 227.7 reads a second, its <b>capacity</b>, the most it can finish. Each read therefore takes 1 &divide; 227.7 s = 4.39 ms of the core. <i>S</i> is the core's time per read: the handler's Python, the 4 ms knob and the web server's work. A read's wait for Postgres, which runs on its own cores, is not in it, because while one read waits for the database the app's event loop runs another read's Python. Now send 182.1 reads a second at random moments:</p>
+<div class="fm"><div class="eq">&rho; = &lambda; &times; <i>S</i> = 182.1 /s &times; 0.00439 s = 0.80</div>
+<div class="eq">capacity = 1 &divide; <i>S</i> = 227.7 reads/s&nbsp;&nbsp;&nbsp;&nbsp;mean gap between arrivals = 1 &divide; &lambda; = 5.49 ms</div></div>
+<p>The core works 0.8 s of every second and idles 0.2 s. The figure shows a stretch of it. <b>Throughput</b>, the rate of requests finished, equals the arrival rate as long as the arrival rate is below capacity: the app finishes all 182.1 reads a second. At capacity throughput stops rising, and any extra load can only wait. At exactly 100% in the world's run, the median read took 242 ms and the p99 649 ms after 30 s, and the three repeats' medians ranged from 130 to 300 ms (their p99s by 19%): with no spare time at all, the line of waiting reads never settles.</p>
+<p><b>Every measured latency is wait + <i>S</i> + a small fixed part.</b> The fixed part is about 1 ms: the network, the read's own database call (about 0.1 ms at the median, waited out off the core), the client's own code and the load generator's delay in sending each read, small on average (0.6 ms; its p99 is 1.5 to 2 ms). It does not grow with load, so all the growth this lesson measures is waiting. The generator is <b>open loop</b>: it sends each read at its scheduled moment whether or not earlier answers have come back, and times each read from that moment, so its own small delay counts against the server rather than vanishing. A generator that waited for answers would stop sending during a stall and hide the line it caused; lesson 6 measures that error, called coordinated omission.</p>
+<p><b>Measure <i>S</i> with the core saturated, not from the app's own timer</b> (the Server-Timing header the app adds to each answer, timing its handler and database call; lesson 0, and <a href="https://app.notion.com/p/3c65c17b0d0d811bb035fa3f158b0889" target="_blank" rel="noopener noreferrer">HTTP</a> for headers). The timer misses a little of the work per read, and near the top a little matters: a rate planned from the timer "for 95% busy" really runs the core at 97.5%. The aside below gives the numbers.</p>
+<details class="why"><summary>How this was measured: <i>S</i>, the timer, and the fixed part</summary><div>
+<p><b><i>S</i>.</b> Eight users in a closed loop kept the core always busy for 15 s; the app finished 227.7 reads a second (median of three repeats, spread 0.5%), so <i>S</i> = 1 &divide; 227.7 s = 4.39 ms of the core per read, everything included.</p>
+<p><b>The timer.</b> The app's Server-Timing header (lesson 0) times the handler and its database call. One read at a time, it averaged 4.28 ms (4.27 to 4.33 ms over the repeats), about 0.1 ms less than <i>S</i>. We take the missing 0.1 ms to be uvicorn (the web server that runs the FastAPI app) reading each request and writing each answer, but that is inferred, not measured: the timer was read one read at a time and <i>S</i> at saturation. Planning on the timer, a rate "for 95%" is 0.95 &divide; 4.28 ms = 222 reads a second, which keeps the core 97.5% busy: past the opening's 95% row, where the mean wait (section 3) is about twice the 95% value.</p>
+<p><b>The fixed part.</b> A lone read, one at a time, took 4.82 ms on average from the client's side, so about 0.42 ms of it lies outside <i>S</i> (network, client code and the read's own database call, about 0.1 ms at the median). The generator adds its send lag, about 0.6 ms on average: every latency is timed from the moment a read was due, and the generator sends it a little later. Together, about 1 ms. A read that never waits therefore takes about 5.2 ms end to end at the median (the even-arrival p50 from 50% to 90%, section 4) and about 5.4 ms on average (4.39 + 0.42 + 0.6 ms). The theory lines of section 3 add the course world's offset, 0.45 ms (a lone read's client time minus the app's timer, at the median; it also holds the 0.1 ms that is inside <i>S</i>, so it matches the 0.42 ms above only roughly), and not the send lag, so they sit about half a millisecond low, small beside the waits they are about.</p>
+</div></details>
+<div class="wrong"><div class="t">Tempting, but wrong: "80% busy leaves 20% to spare, so it should be nearly as fast as 50%"</div>The spare 20% comes as idle moments scattered between busy ones, and a read that arrives during a busy one waits however much idle time comes later. The opening's table shows the cost: p99 22.0 ms at 50%, 48.7 ms at 80%. Section 3 explains the shape.</div>
+<details class="dl-chk"><summary><b>Check (optional):</b> the app gets 150 reads a second. How busy is it? What rate would make it 90% busy?</summary><div>&rho; = 150 &times; 0.00439 = 0.66, 66% busy. 90% busy needs &lambda; = 0.9 &divide; 0.00439 s = 205 reads a second.</div></details>
+<p class="recap"><b>So far:</b> utilisation &rho; = &lambda; &times; <i>S</i>, the share of time the server works; capacity is 1 &divide; <i>S</i>, 227.7 reads a second for the app, measured saturated. Next: at 80% the core is idle a fifth of the time, so why do reads wait at all, and why does the wait grow so fast?</p>
+<p class="srcs">Sources: the course world's run (b) (<code>src/world/runs/knee.json</code>; the app v3, image <code>swe-world-app:1</code>, on core 14 reserved by Docker's cpuset (not isolated from the kernel), Postgres 17.6 on cores 8 and 9, the generator on cores 2 and 3, 3 s of warm-up per row; capacity 227.7 reads/s from a saturated closed loop of 8 users, k6, 15 s, median of 3 repeats, spread 0.5%; the app's own timer, app plus database spans, from 500 reads one at a time; the send lag from the run's own records); the timeline on the right is calculated (<code>src/code/l5_theory.py</code>).</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">At 80% busy the core idles a fifth of the time, yet some reads still wait</div>
+<div id="lq-tl80"></div>
+<p class="an-cap">Twelve reads arriving at random at 182.1 a second, each taking exactly 4.39 ms of the core (calculated with a seeded random generator, not measured). Each bar starts at the read's arrival: hatched is waiting for the core, solid is service. Reads 7, 8 and 12 arrive while the core is busy and wait 4.2, 5.2 and 3.7 ms; the gaps between bars are idle time.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="card s3stick" id="lq-knee-card">
+<div class="rd-ph" id="lq-knee-t">The app's latency against how busy it is: flat, then steeply up</div>
+<div id="lq-kneefig"></div>
+<div class="lq-key" id="lq-knee-key"></div>
+<div class="an-ctl" id="lq-knee-ctl"></div>
+<p class="an-cap" id="lq-knee-cap"></p>
+</div></div><div class="s3L">
+<section id="lq-knee">
+<h2><span class="num">3</span>Queueing delay and the knee: why does waiting grow faster than load?</h2>
+<p class="dl-def"><b>Queueing delay</b> (the wait): the time a request spends waiting for the server before its service starts. The requests waiting form a <b>queue</b> (a line); every resource a request must hold (a core, a database connection, a GPU batch slot, a worker in a pool) has one. A request's latency is its wait plus its service time (plus, on the app, the small fixed parts outside <i>S</i> listed in section 2, about 1 ms). <b>The knee</b>: the load at which latency stops rising gently and starts rising steeply. Measured as a share of capacity, it does not depend on <i>S</i>: a server twice as fast has its knee at the same utilisation, at twice the rate. It does depend on how the server is built: section 6 moves it.</p>
+<p><b>Why the wait explodes.</b> Arrivals are random, so for short moments they come faster than one per 4.39 ms and a line forms. The server clears the line only with its spare time, the 1 &minus; &rho; of each second it would otherwise idle. At 50% half of each second is spare; at 90% only a tenth, so a line takes five times as long to clear, and more random clumps arrive while it does. For a server whose work is the same for every request and whose requests arrive independently at random, the mean wait is:</p>
+<div class="fm"><div class="eq"><i>W</i><sub>q</sub> = &rho; &divide; (1 &minus; &rho;) &times; <i>S</i> &divide; 2&nbsp;&nbsp;&nbsp;&nbsp;(mean wait, constant work, random arrivals)</div>
+<div class="eq">&rho; &divide; (1 &minus; &rho;): 1 at 50%, 2.33 at 70%, 4 at 80%, 9 at 90%, 19 at 95%</div>
+<div class="eq">at 80%: 4 &times; 4.39 &divide; 2 = 8.8 ms of waiting; with <i>S</i> and the fixed part of about 1 ms, a latency of about 14.2 ms (measured mean: 14.7 ms)</div></div>
+<p>The factor &rho; &divide; (1 &minus; &rho;) is the shape of the knee: from 50% to 80% it grows from 1 to 4, from 80% to 95% from 4 to 19. Every step closer to 100% costs more than the last. It sets the <b>mean wait</b>; the p99 follows it only roughly. From 50% to 80% the factor grows 4 times and the app's measured p99 2.2 times; from 80% to 95% the factor grows 4.75 times and the measured p99 6.2 times. The first aside below says why the two differ.</p>
+<p class="slogan">Waiting grows faster than load.</p>
+<p><b>The names of the models (Kendall's notation).</b> Queueing theory names a queue by three symbols: how requests arrive / how the work per request varies / how many servers share the line, with <b>M</b> for random in one particular way (arrivals independent of each other with exponentially spread gaps, the <b>Poisson arrivals</b> of section 4, or work spread exponentially, many short and a few long, so that its spread, measured in section 4, is as large as its mean), <b>D</b> for the same every time and <b>G</b> for work spread any other way. So <b>M/D/1</b> is random arrivals, constant work, one server: the app. <b>M/M/1</b> is random arrivals, exponential work, one server, the textbook case; its mean wait is exactly twice M/D/1's.</p>
+<p><b>The worked instance: the app from 30% to 95% busy.</b> The world's run (b) sent reads at random moments at 30, 50, 70, 80, 90 and 95% of capacity, 30 s at each load, and recorded every latency. The figure steps through the result, measured against the two theory lines above:</p>
+<ol class="sx" id="sx-lq-knee">
+<li><b>Setup.</b> Across: utilisation, from 30% to 95%. Up: latency in ms. Each dot is one load, the median of three 30 s runs on the app as in the opening (one pinned core, reads of 4.39 ms, random arrivals).</li>
+<li><b>The typical read.</b> The p50: 5.7 ms at 30% and 6.3 ms at 50% (a read that never waits takes about 5.2 ms end to end at the median, section 2), 9.0 ms at 70%, 11.6 ms at 80%, 18.6 ms at 90% and 42.9 ms at 95%.</li>
+<li><b>The slow reads: the knee.</b> The p99: 15.5, 22.0, 33.3, 48.7, 131.6 and 303.4 ms. It roughly doubles from 50% to 80%, then grows 2.7 times from 80% to 90% and 2.3 times more to 95%: the knee lies between 80% and 90%.</li>
+<li><b>Theory for constant work, M/D/1.</b> The dashed line is the M/D/1 p99 for this server: 13.2, 19.5, 33.3, 50.3, 101.0, 202.2 ms. It matches the measured p99 within 4% at 70% and 80%; at 90% and 95% the measurement lies higher, with repeats as low as 82 and 114 ms and as high as 136 and 315 ms.</li>
+<li><b>Theory for variable work, M/M/1.</b> The dotted line assumes the work per read varies at random (most reads short, a few long) with the same 4.39 ms mean: 29.3, 40.9, 67.9, 101.6, 202.7, 405.0 ms, about twice the constant-work line. The app's reads, all given the same work, sit near the lower line.</li>
+<li><b>At 100%.</b> Off the chart: the p50 was 242 ms and the p99 649 ms after 30 s, and both theories have no answer at 100%, because the line has no steady length.</li>
+</ol>
+<details class="why"><summary>How this was measured, how the theory lines were computed, and why the p99 does not follow the factor exactly</summary><div>
+<p><b>The run.</b> The course world's run (b): the opening's setup, random arrivals at each load for 30 s after 3 s of warm-up, three repeats, medians drawn; every latency timed from the read's scheduled arrival.</p>
+<p><b>The lines.</b> Both use <i>S</i> = 4.39 ms and add the world's 0.45 ms offset (section 2's aside). M/M/1 has simple exact answers: the mean time in the system (wait plus service) is <i>W</i> = <i>S</i> &divide; (1 &minus; &rho;) (2<i>S</i> at 50%, 5<i>S</i> at 80%, 10<i>S</i> at 90%, 20<i>S</i> at 95%), and since that time is exponentially distributed, the share of requests slower than <i>t</i> is e<sup>&minus;<i>t</i>/<i>W</i></sup>, so its p99 is <i>W</i> &times; ln(100) = 4.6 <i>W</i> (at 90%: 4.6 &times; 43.9 ms + 0.45 ms = 202.7 ms). M/D/1 has no such one-line rule, but the distribution of its wait is known exactly as a finite sum, Erlang's result in the form Crommelin gave for several servers (1932; see Franx, 2001), which this page evaluates with <i>c</i> = 1 (<code>src/code/md_exact.py</code>). The world's own M/D/1 line, a simulation, is 2 to 4% high at 90 and 95%.</p>
+<p><b>Mean against p99.</b> Two things keep the p99 from following the factor. The latency adds the service time, which does not grow. And the factor is about the average wait, while the p99 is the wait that only 1 read in 100 exceeds; at moderate loads the share of reads that wait at all rises with load (with constant work, a read waits with probability &rho;), so the slow end grows more slowly than the average. In exact M/D/1 the wait's own p99 grows 3.1 times from 50% to 80% while the mean wait grows 4 times, and the latency's p99 grows 2.6 times. Near 100% almost every read waits and theory nearly keeps pace: from 80% to 95% the M/D/1 p99 grows 4.0 times against the factor's 4.75. The measurement grows faster than either, 6.2 times; the aside on why the measured p99 sits above the M/D/1 line takes that up.</p>
+</div></details>
+<details class="why"><summary>Why does the mean wait grow like &rho; &divide; (1 &minus; &rho;)?</summary><div><p>Take one server with random arrivals and a line served in arrival order. A newly arriving request waits for two things: the requests already in the line, each needing <i>S</i> on average, and the rest of the request being served, if there is one. Random arrivals see the server as it is on average over time, so the newcomer finds it busy with probability &rho;, and when it is busy the remaining work of the request in service is on average some <i>R</i>. The mean number already in the line is &lambda; &times; <i>W</i><sub>q</sub> (section 5's law: the number inside equals the arrival rate times the time spent there). So</p>
+<p><i>W</i><sub>q</sub> = (&lambda; <i>W</i><sub>q</sub>) &times; <i>S</i> + &rho; &times; <i>R</i> = &rho; <i>W</i><sub>q</sub> + &rho; <i>R</i>,&nbsp;&nbsp;so&nbsp;&nbsp;<i>W</i><sub>q</sub> = &rho; &divide; (1 &minus; &rho;) &times; <i>R</i>.</p>
+<p>For constant work the request in service is on average half done, <i>R</i> = <i>S</i> &divide; 2: the M/D/1 formula above. For exponential work, the remaining work does not depend on how long it has run (that is what "memoryless" means), <i>R</i> = <i>S</i>: <i>W</i><sub>q</sub> = &rho; <i>S</i> &divide; (1 &minus; &rho;), and adding the service gives <i>W</i> = <i>S</i> &divide; (1 &minus; &rho;), the M/M/1 formula. For work with any spread, <i>R</i> = <i>S</i>(1 + <i>c</i><sub>s</sub><sup>2</sup>) &divide; 2, with <i>c</i><sub>s</sub> the work's standard deviation divided by its mean: the Pollaczek-Khinchine formula (Advanced, A1).</p></div></details>
+<details class="why"><summary>Why does the measured p99 sit above the M/D/1 line at 90% and 95%? (not settled)</summary><div>Not tested here. A candidate: the app's work is close to constant but not exactly so: in the run's check with one read at a time, the app's own time had a p50 of 4.0 ms and a p99 of 6.6 ms, and section 4 shows that more variable work waits longer. Against it: near the knee the three repeats differ by 41% (90%) and 66% (95%), and one repeat at 90% (82 ms) sat below the line. What the run does settle: the measured curve keeps the shape and the size that theory predicts.</div></details>
+<details class="dl-chk"><summary><b>Check (optional):</b> by the constant-work formula, how much longer is the mean wait at 95% than at 80%? The measured p99 went from 48.7 to 303.4 ms; is that ratio close?</summary><div>The factor &rho; &divide; (1 &minus; &rho;) goes from 4 to 19, so the mean wait grows 4.75 times (8.8 ms to 41.7 ms). The measured p99 grew 6.2 times, the same order: the tail grows at least as fast as the mean wait.</div></details>
+<div class="box"><div class="t">AT SCALE</div>
+<p>Stripe's API keeps itself left of the knee by refusing work. Its 2017 post on rate limiters describes a fleet usage load shedder that reserves part of the fleet for critical requests; in the post's example, with a 20% reservation, non-critical requests beyond 80% of the fleet are rejected with a 503 (HTTP's "service unavailable" status, <a href="https://app.notion.com/p/3c65c17b0d0d811bb035fa3f158b0889" target="_blank" rel="noopener noreferrer">HTTP</a>). Lesson 11 builds load shedding.</p></div>
+<div class="box iv"><div class="t">IN AN INTERVIEW</div>
+<p>"Our servers peak at 50% CPU. Can we remove 40% of them?" The rest would peak near 50% &divide; 0.6 = 83%, and the waiting factor &rho; &divide; (1 &minus; &rho;) would grow from 1 to about 5. On the app that is the p99 going from 22 ms to past 49 ms, before counting a server failing or a burst. Name the trade-off (cost against tail latency), then estimate with the factor.</p></div>
+<p class="recap"><b>So far:</b> latency = wait + service; with random arrivals the mean wait grows like &rho; &divide; (1 &minus; &rho;), slowly and then steeply, so the app's p99 has its knee between 80% and 90%; the factor sets the mean wait, and the p99 follows it only roughly. Kendall's notation names the model: M/D/1 (constant work) fits the app; M/M/1 (variable work) waits about twice as long. Next: the arrivals were random. Would evenly spaced ones wait too?</p>
+<p class="srcs">Sources: the course world's run (b) (<code>src/world/runs/knee.json</code>, <code>numbers.json</code> keys <code>knee.*</code>; M/M/1 from its closed form, M/D/1 from its exact wait distribution, both at <i>S</i> = 4.39 ms plus the 0.45 ms offset, calculated); Kendall, "Stochastic processes occurring in the theory of queues", Annals of Mathematical Statistics, 1953; for the exact M/D/1 sum, Crommelin, "Delay probability formulae when the holding times are constant", P.O. Electrical Engineers' Journal 25, pages 41 to 50, 1932, and Franx, "A simple solution for the M/D/c waiting time distribution", Operations Research Letters 29(5), 2001 (both as cited by Wikipedia's M/D/c article, checked 2026-12-20; the paper's record checked, the paper not read; the formula's values checked against simulation); Stripe, "Scaling your API with rate limiters", 2017-03-30.</p>
+</section>
+</div></div>
+<div class="s3sp"><div class="s3L">
+<section id="lq-var">
+<h2><span class="num">4</span>Arrival variability: why do random arrivals queue and even ones barely do?</h2>
+<p class="dl-def"><b>Poisson arrivals</b>: requests that arrive independently of each other at a steady average rate. The gaps between them are random: many short, a few long (an exponential distribution, the same "M" as in section 3). <b>Even arrivals</b>: every gap the same. How much gaps or service times vary is measured by their <b>coefficient of variation</b> <i>c</i>: the standard deviation divided by the mean; 0 when they never vary, 1 for an exponential spread.</p>
+<p><b>The worked instance: the same app, evenly fed.</b> Run (b) repeated every load with the generator sending reads at equal gaps instead of random ones: the same rates, the same reads, the same core.</p>
+<div class="tw"><table class="dl-t">
+<tr><th>Busy</th><th>Random: p50</th><th>Random: p99</th><th>Even: p50</th><th>Even: p99</th></tr>
+<tr><td>50%</td><td class="n">6.3 ms</td><td class="n">22.0 ms</td><td class="n">5.2 ms</td><td class="n">9.7 ms</td></tr>
+<tr><td>80%</td><td class="n">11.6 ms</td><td class="n">48.7 ms</td><td class="n">5.2 ms</td><td class="n">18.9 ms</td></tr>
+<tr><td>90%</td><td class="n">18.6 ms</td><td class="n">131.6 ms</td><td class="n">5.2 ms</td><td class="n">22.8 ms</td></tr>
+<tr><td>95%</td><td class="n">42.9 ms</td><td class="n">303.4 ms</td><td class="n">5.1 ms</td><td class="n">26.1 ms</td></tr>
+</table></div>
+<p>With even arrivals the typical read does not slow down at all up to 95%, and the p99 grows only from 9.7 to 26.1 ms. The reason is in the gaps. At 90% an even gap is 1 &divide; 204.9 s = 4.88 ms, longer than the 4.39 ms of service, so a read that takes its average time is finished before the next one arrives: nothing waits. With random gaps, half of all gaps at 90% are shorter than 3.4 ms (the median of an exponential gap is 0.69 times its mean), and every short gap starts a line. The tail still grows a little even with perfectly even arrivals, and part of that growth is not explained (the aside below).</p>
+<p><b>The rule: waiting comes from variability times utilisation.</b> Kingman's formula approximates the mean wait of one server when the gaps between arrivals are independent of each other and alike in distribution, and so are the service times, whatever those distributions are; it is accurate near 100% busy and an estimate below:</p>
+<div class="fm"><div class="eq"><i>W</i><sub>q</sub> &asymp; &rho; &divide; (1 &minus; &rho;) &times; (<i>c</i><sub>a</sub><sup>2</sup> + <i>c</i><sub>s</sub><sup>2</sup>) &divide; 2 &times; <i>S</i></div>
+<div class="eq"><i>c</i><sub>a</sub>: variation of the gaps between arrivals&nbsp;&nbsp;&nbsp;<i>c</i><sub>s</sub>: variation of the service times</div>
+<div class="eq">random arrivals (<i>c</i><sub>a</sub> = 1), constant work (<i>c</i><sub>s</sub> = 0): (1 + 0) &divide; 2 = 0.5, section 3's M/D/1 formula exactly</div>
+<div class="eq">even arrivals (<i>c</i><sub>a</sub> = 0), constant work (<i>c</i><sub>s</sub> = 0): 0, no waiting at any load below 100%</div>
+<div class="eq">at 80%, random arrivals: constant work 2<i>S</i>, exponential work (<i>c</i><sub>s</sub> = 1) 4<i>S</i>, <i>c</i><sub>s</sub> = 2: 10<i>S</i></div></div>
+<p>The first factor is section 3's utilisation term; the second says that variability multiplies it. The two multiply: halving the variability term cuts the wait as much as halving &rho; &divide; (1 &minus; &rho;) does, and at high load that factor is large, so variability matters most exactly where waits are long. A real service's work often varies far more than the app's knob: a cache hit against a miss (an answer found in a fast in-memory store against one fetched from the database), a short prompt against a 100,000-token one, give <i>c</i><sub>s</sub> of 2 or more (M/G/1 in Kendall's notation), and at 80% busy that is 10 service times of waiting where constant work would wait 2. The cures follow: put the slow kind of request in its own pool, so that short requests never queue behind a long one (that lowers <i>c</i><sub>s</sub> in each pool, at the price of splitting the servers, which section 6 shows costs capacity: worth it when the work is very uneven, not otherwise); cap request sizes; or batch small requests together, which turns many tiny, irregular jobs into fewer, more even ones and pays once per batch the cost every job carries whatever its size (a network round trip, a database call, a model step).</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "the same average load gives the same latency"</div>The app evenly fed at 95% busy had a lower p99 (26.1 ms) than the app randomly fed at 70% (33.3 ms). The average rate does not decide the wait; how the arrivals clump, and how the work varies, decide it with it.</div>
+<p><b>Which pattern do real users make?</b> Many users acting independently produce arrivals close to Poisson over short windows, and real traffic is often burstier still (<i>c</i><sub>a</sub> above 1): a notification sent to every user, a retry storm (lesson 11), an event everyone watches. So the random column is the honest one for planning, and even arrivals are a test artefact: a load test that sends at equal gaps reports the even column and hides the knee.</p>
+<details class="why"><summary>How this was measured, and the part of the even-arrival tail that is not explained</summary><div>
+<p><b>The run.</b> Run (b) repeated every load with the generator sending reads at equal gaps; everything else as in section 3 (30 s per load, three repeats, medians).</p>
+<p><b>The unexplained part.</b> The app's work is not exactly constant: one read at a time, its own time had a p50 of 4.0 ms and a p99 of 6.6 ms. That is too little to explain the even-arrival tail. We fed work shaped like that (97% of reads at one base time, 3% longer by 0.5 to 5.2 ms, 4.39 ms on average) through even gaps of 4.88 ms with Lindley's recursion (each read's wait is the previous read's wait plus its service minus the gap, or zero if that is negative), over two million reads (<code>src/code/even_lindley.py</code>): the p99 comes out about 9.5 ms at 90%, while the run measured 22.8 ms, and one read in ten took over 15 ms in every repeat. So something stalls the app now and then for several milliseconds (a garbage-collection pause, the database, the kernel are candidates); the run does not say what.</p>
+</div></details>
+<details class="why"><summary>Why does Kingman's formula have that shape?</summary><div>It is a heavy-traffic approximation (Kingman, 1961): as &rho; approaches 1, the wait of a single-server queue with independent, identically distributed gaps and service times grows without limit, and its ratio to this value tends to 1; at lower loads it is an estimate, not exact. Correlated bursts (a retry storm, a notification to every user) break its assumptions and can be far worse than it predicts. With random arrivals (<i>c</i><sub>a</sub> = 1) it equals the exact Pollaczek-Khinchine mean for any service spread, which is the &rho; &divide; (1 &minus; &rho;) &times; <i>R</i> result of section 3's first aside. For several servers sharing one line, the same factor (<i>c</i><sub>a</sub><sup>2</sup> + <i>c</i><sub>s</sub><sup>2</sup>) &divide; 2 applied to the exact wait of <i>c</i> servers sharing one line (section 6) is the Allen-Cunneen approximation; the queue explorer in Advanced (A2) draws both.</div></details>
+<details class="dl-chk"><summary><b>Check (optional):</b> at 80% busy with random arrivals, a mix of reads whose work varies with <i>c</i><sub>s</sub> = 2 and a mean of 4.39 ms. What mean wait does Kingman predict, and how does it compare with the app's measured 80% p99?</summary><div>4 &times; (1 + 4) &divide; 2 &times; 4.39 ms = 43.9 ms of mean wait: close to the app's measured p99 at 80% (48.7 ms). The same load with a variable mix makes the average request wait about as long as the app's slowest 1 in 100 did.</div></details>
+<div class="box"><div class="t">AT SCALE</div>
+<p>Twitter's busiest second in August 2013 brought 143,199 tweets, about 25 times its steady average of 5,700 a second (the engineering blog's post, read through a copy of it). That is a peak in the rate itself, which a capacity plan must cover; the clumping of this section comes on top of it, since even at a steady rate random gaps make lines. A plan built on the day's average sees neither.</p></div>
+<p class="recap"><b>So far:</b> waiting comes from clumps: random (Poisson) arrivals form lines that even ones do not, and Kingman's formula multiplies the utilisation term by the variability (<i>c</i><sub>a</sub><sup>2</sup> + <i>c</i><sub>s</sub><sup>2</sup>) &divide; 2. Next: how many requests are inside the app at once, and why does that number size everything that holds a request?</p>
+<p class="srcs">Sources: the course world's run (b) (even arrivals: <code>numbers.json</code> keys <code>knee.even_*</code>; the app's own time from the run's sequential check, median of three repeats, <code>src/out/l5.json</code>); Kingman, "The single server queue in heavy traffic", Proceedings of the Cambridge Philosophical Society 57, 1961; Twitter, "New Tweets per second record, and how!", 2013-08-16 (secondary copy, course world's <code>published.json</code>).</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">The same load, two arrival patterns: even gaps never wait, random gaps clump</div>
+<div id="lq-tl90"></div>
+<p class="an-cap">Twelve reads at 90% busy (204.9 a second), each taking exactly 4.39 ms (calculated, seeded, not measured). Top: even gaps of 4.88 ms, every read served on arrival. Bottom: random gaps with the same average; reads 6 to 10 arrive in a clump and wait up to 12.1 ms (hatched).</p>
+</div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="lq-little">
+<h2><span class="num">5</span>Little's law: how many requests are inside?</h2>
+<p class="dl-def"><b>Little's law</b>: in any system that is stable over a period (not filling up without end), the average number of requests inside, <i>L</i>, equals the arrival rate &lambda; times the average time each spends inside, <i>W</i>: <i>L</i> = &lambda; &times; <i>W</i>. It holds for any arrival pattern and any spread of times.</p>
+<p><b>The worked instance: the app's open streams.</b> Sending a message is the app's slow path: it stores the message and streams back the model's reply, 256 tokens that the model stub sends after a first-token delay of 35.1 ms, one every 9.73 ms (timings from the inference course's measured engine). Each reply takes about 2.52 s from arrival to its last token (lesson 0's single message took 2.53 s). The app is now on its default settings (no 4 ms knob), and messages arrive at random moments for 40 s, after 6 s of warm-up. Little's law predicts how many replies are streaming at any moment; the model stub counts them itself, and the generator read its count five times a second:</p>
+<div class="tw"><table class="dl-t">
+<tr><th>Messages per second (measured)</th><th>Mean time per reply</th><th>&lambda; &times; <i>W</i></th><th>Streams the stub counted (mean)</th></tr>
+<tr><td class="n">10.125</td><td class="n">2.524 s</td><td class="n">25.6</td><td class="n">25.6</td></tr>
+<tr><td class="n">19.550</td><td class="n">2.524 s</td><td class="n">49.3</td><td class="n">49.8</td></tr>
+</table></div>
+<p>The law needs nothing about the stub except its average: the count wanders from moment to moment (the figure), and its mean lands on &lambda; &times; <i>W</i>. Doubling the rate doubles the streams open at once, because each reply still holds its stream for 2.52 s.</p>
+<p><b>The same law on the other runs.</b> In the knee run at 80%, 182.1 reads a second each spending 14.7 ms in the app on average means 182.1 &times; 0.0147 = 2.7 reads between arrival and answer at any moment, on average. The 14.7 ms is timed at the client and holds about 1 ms outside the app (section 2), so about 2.5 of them are inside the app itself: the core is serving one of them 80% of the time, and the rest are waiting. In the course world's saturated test (run (a): the app on its default settings, without the 4 ms knob, so a read costs well under a millisecond; a closed loop of 64 users), they kept the app at 3,712 reads a second with a mean latency of 17.2 ms (high for reads this cheap because 64 users each have a read waiting most of the time, so each read waits behind about 60 others): 3,712 &times; 0.0172 = 63.8 reads in flight, against the 64 users the test held. That is the law's everyday use as a check: if a load test's throughput and latency do not multiply out to its concurrency, one of its numbers is wrong.</p>
+<p><b>Why it sizes everything.</b> Anything a request holds while it is inside (a connection, a worker, a stream, a slot of memory) is needed <i>L</i> = &lambda; &times; <i>W</i> times over, on average; size for the busiest minute's rate and the slowest common time, not the day's average. At 1,000 messages a second the app holds 1,000 &times; 2.52 s = about 2,520 replies open, and the model server behind it serves as many streams at once (the inference course shows what that costs a GPU). The law also says what not to do: a database connection held across the model call would be held 2.5 s instead of a few milliseconds, and 1,000 messages a second would need about 2,500 connections, far past Postgres's default limit of 100. The app's message path therefore uses two short transactions and calls the model outside any transaction (lesson 0).</p>
+<div class="fm"><div class="eq"><i>L</i> = &lambda; &times; <i>W</i>&nbsp;&nbsp;&nbsp;&nbsp;(average number inside = arrival rate &times; average time inside)</div>
+<div class="eq">10.125 messages/s &times; 2.524 s = 25.6 streams; measured 25.6</div></div>
+<div class="wrong"><div class="t">Tempting, but wrong: "Little's law needs random arrivals, or a queueing model"</div>It needs only a stable system and long-run averages: the number inside, the rate and the time are measured over the same period, and the system ends it about as full as it began. That is why it worked unchanged on the closed test, the random knee run and the streams. It says nothing about percentiles: it relates averages only.</div>
+<details class="why"><summary>Why does <i>L</i> = &lambda; &times; <i>W</i> hold for any system?</summary><div>Draw each request as a bar from its arrival to its departure over a long period of length <i>T</i>. The area under the "number inside" curve over <i>T</i> is the sum of all the bars' lengths. Divide by <i>T</i>: the left side is the average number inside, <i>L</i>. The right side is (number of requests &divide; <i>T</i>) &times; (total time &divide; number of requests) = &lambda; &times; <i>W</i>. Only the bars cut off at the start and the end of the period break the equality, and over a long period in a stable system they are a vanishing share. John Little proved it in general in 1961; his 2011 retrospective tells the story.</div></details>
+<details class="dl-chk"><summary><b>Check (optional):</b> the app's reads take 0.44 ms each with one user (lesson 0). A load test claims 5,000 reads a second at a mean latency of 20 ms with 10 users. Is that possible?</summary><div>Little's law says 5,000 &times; 0.020 = 100 reads in flight, but 10 users can hold at most 10 (each waits for its answer before sending again). One of the three numbers is wrong: with 10 users and 20 ms, the most is 10 &divide; 0.020 = 500 reads a second.</div></details>
+<div class="box"><div class="t">AT SCALE</div>
+<p>Stripe limits concurrency, not only rate: its 2017 post describes a concurrent requests limiter, with the example "You can only have 20 API requests in progress at the same time", which it says fired 12,000 times that month. By Little's law, a client whose requests slow down holds more of them in progress at the same rate, so a concurrency cap catches what a rate cap misses.</p></div>
+<div class="box iv"><div class="t">IN AN INTERVIEW</div>
+<p>"How many open connections does the chat service's streaming tier need at 1,000 messages a second?" Little's law: 1,000 &times; 2.5 s = 2,500 streams on average; add headroom for the busy minute and for slower replies (a reply that takes twice as long doubles the count), and say where each stream is held (the load balancer, the component in front of the app's copies that hands each request to one of them; the app; the model server).</p></div>
+<p class="recap"><b>So far:</b> Little's law, <i>L</i> = &lambda; &times; <i>W</i>, counts what is inside any stable system from its rate and its time: 2.7 reads in the app at 80%, about 26 replies streaming at 10 messages a second. It sizes connections, workers and streams, and checks load tests. Next: one copy of the app is one line. With four copies, should each have its own line, or should they share one?</p>
+<p class="srcs">Sources: this page's <code>src/lab/l5_runs.py streams</code> (<code>src/runs/l5_streams.json</code>: the core stack on default settings, the model stub at 35.1 ms and 9.73 ms a token, Poisson arrivals, three repeats; the table and the figure show the middle repeat by the stub's count, the others in Advanced A9; the stub's gauge <code>stub_streams_in_flight</code>); the course world's runs (a) and (b); Little, "A proof for the queuing formula L = &lambda;W", Operations Research 9(3), 1961, and "Little's Law as Viewed on Its 50th Anniversary", Operations Research 59(3), 2011; Postgres's <code>max_connections</code> default (100, PostgreSQL 17 documentation); Stripe, "Scaling your API with rate limiters", 2017-03-30.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">Replies streaming at once: the count wanders, its average is rate &times; time</div>
+<div id="lq-littlefig"></div>
+<p class="an-cap" id="lq-little-cap">The model stub's own count of replies it is streaming, read five times a second over one 40 s window of each rate (the repeat whose mean is the median), with messages arriving at random. Dashed: &lambda; &times; <i>W</i> from the same repeat's measured rate and mean reply time.</p>
+</div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="lq-pool">
+<h2><span class="num">6</span>Pooling: why does one line for many servers beat a line per server?</h2>
+<p class="dl-def"><b>Pooling</b>: letting several servers share one line, so that a request waits only when every server is busy. Its queueing model is <b>M/M/<i>c</i></b>: random arrivals, random work, <i>c</i> servers sharing one line (M/D/<i>c</i> for constant work). A bank with one line feeding several tellers is pooled; a supermarket with a line per till is not. <b>Erlang C</b> is the formula for the probability that an arriving request has to wait in it.</p>
+<p><b>The worked instance: four copies of the app.</b> This lesson's own stack runs four copies of the app, each alone on its own pinned core and each set up as in the opening (the 4 ms knob), sharing one Postgres. The generator sends reads to them in two ways:</p>
+<ul>
+<li><b>Split</b>: each read goes to a copy chosen at random and waits in that copy's own line.</li>
+<li><b>Shared</b>: reads wait in one line held by the generator, and the next read goes to whichever copy becomes free first; each copy has at most one read at a time.</li>
+</ul>
+<p><b>The result: at the same load, the shared line waits far less.</b> Both modes get the same rates, from 434 to 824 reads a second (the aside below explains why the busy shares differ slightly):</p>
+<div class="tw"><table class="dl-t">
+<tr><th>Reads per second</th><th>Busy: split / shared</th><th>Split p99</th><th>Shared p99</th></tr>
+<tr><td class="n">434</td><td class="n">47% / 50%</td><td class="n">21.3 ms</td><td class="n">9.7 ms</td></tr>
+<tr><td class="n">607</td><td class="n">66% / 70%</td><td class="n">31.8 ms</td><td class="n">13.1 ms</td></tr>
+<tr><td class="n">694</td><td class="n">76% / 80%</td><td class="n">48.4 ms</td><td class="n">18.3 ms</td></tr>
+<tr><td class="n">781</td><td class="n">85% / 90%</td><td class="n">70.0 ms</td><td class="n">35.8 ms</td></tr>
+<tr><td class="n">824</td><td class="n">90% / 95%</td><td class="n">111.0 ms</td><td class="n">51.7 ms</td></tr>
+</table></div>
+<p>At 694 reads a second the split p99 is 2.6 times the shared one (2.2 to 3.0 within each repeat), although each split copy is less busy.</p>
+<p><b>Why.</b> Each split copy is the one-copy app of section 3 again: random assignment hands it random arrivals at a quarter of the rate, so it has section 3's line, and a read can wait behind a busy copy while another copy sits idle. In the shared line a read waits only when all four copies are busy at once, which happens less often than one given copy being busy; and when it does wait, four copies work the line off, so the line clears about four times as fast. The second effect is the larger one. With random work (M/M/<i>c</i>, where Erlang C gives exact answers; constant work, the app, waits less but by the same pattern):</p>
+<div class="fm"><div class="eq">P(an arrival waits), random arrivals at 80% busy: one server 80%; four servers sharing one line (Erlang C, M/M/4) 59.6%</div>
+<div class="eq">mean wait, M/M/<i>c</i>: <i>W</i><sub>q</sub> = P(wait) &times; <i>S</i> &divide; (<i>c</i>(1 &minus; &rho;)): one server 4<i>S</i>; four servers 0.596 &times; <i>S</i> &divide; (4 &times; 0.2) = 0.75<i>S</i></div></div>
+<p>Two consequences. <b>Big pools run hotter for the same tail.</b> Eight servers sharing one line at 90% busy wait less on average (0.88<i>S</i>) than one server at 70% (2.33<i>S</i>); the knee moves right as the pool grows (Advanced A2 draws it, A3 tabulates it). <b>Splitting a pool costs capacity.</b> Dedicated servers per customer, per feature or per region each become a small pool, and each must run cooler to keep the same p99. Which world you live in is chosen by whatever spreads the requests, usually the load balancer (section 5; lesson 6 builds one). In production a shared line is a queue in the load balancer that releases a request only to a copy with a free slot, or one work queue that all the copies pull from. Random assignment builds separate lines. Round robin (each copy in turn: 1, 2, 3, 4, 1, ...) also builds separate lines, but smoother ones: each copy receives every fourth arrival, whose gaps vary much less than random ones, so it waits less than random assignment, still more than one shared line. Sending each request to the copy with the fewest outstanding requests comes close to one shared line. Lesson 6 measures these policies on the app.</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "four copies behind random assignment are as good as one server four times as fast"</div>Four copies each with its own line are four separate one-copy queues: at 694 reads a second, each copy 76% busy, their p99 (48.4 ms) sits in the range one copy alone had in section 3 (33.3 ms at 70%, 48.7 ms at 80%). Only a shared line turns four servers into a pool.</div>
+<details class="why"><summary>How this was measured, where the dashed lines come from, and how close they are</summary><div><p><b>Capacities.</b> Measured saturated (each copy alone with eight users for 10 s, and the shared line with all four copies kept busy), split finishes 914 reads a second (four copies of about 228) and shared 868. Per read that is 4 &divide; 868 s = 4.61 ms of a copy's time in shared mode against 4.38 ms in split, 0.23 ms more; we take it to be the round trip between a copy sending its answer and receiving its next read, during which the copy idles (inferred from the two capacities, not measured). To compare fairly, both modes got the same rates, set from the lower (shared) capacity, so at each rate the split copies are slightly less busy than the shared ones (the table gives both). The shared p99 varied more between repeats near the top: from 15.8 to 22.5 ms at 694 reads a second and from 25.0 to 41.1 ms at 781.</p><p>Split random Poisson arrivals at random among four copies and each copy receives Poisson arrivals at a quarter of the rate: four independent M/D/1 queues. The dashed split line is M/D/1 at each copy's measured service time (4 &divide; 914 s = 4.38 ms) plus the 0.45 ms fixed part.</p>
+<p>In shared mode the generator sends a read only when a copy is free, so each read occupies its copy for the whole round trip, 4.61 ms (4 &divide; 868 s), and the fixed part is already inside it: the dashed shared line is M/D/4 at 4.61 ms with nothing added, from simulations of four million arrivals with each of 64 seeds, averaged (at 824 reads a second the average is 55.6 ms with a standard error of about 0.2 ms; single seeds vary by about 1.4 ms). The split line is exact. A balancer inside the copies' own machine would not pay the round trip; here it is the price of keeping the line outside the servers, and shared still wins by a wide margin. </p><p>The measured p99s lie above the dashed lines at most rates: 2 to 17% above for split, 14 to 23% above for shared up to 781 reads a second, and at 824 the shared p99 lies 7% below its line (that point's repeats varied by 27%). The theory gets the size of the effect and the gap between the two modes right, not each point; why the measurements sit above is not established (the app's work is not exactly constant, and section 4 found stalls the constant-work lines ignore). Erlang C and the exact M/M/<i>c</i> formulas are in Advanced (A1, A3); the run in full is A7.</p></div></details>
+<details class="dl-chk"><summary><b>Check (optional):</b> a team gives each of its 8 biggest customers 2 dedicated servers instead of sharing 16 servers among them. Each pair runs at 70% busy. Erlang C (random work) gives a mean time in the system of 1.96<i>S</i> for two servers sharing a line at 70% busy and 1.03<i>S</i> for sixteen (Advanced A3 has more). What do the dedicated pairs cost?</summary><div>1.96<i>S</i> against 1.03<i>S</i>: sixteen shared servers at 70% almost never make a read wait. The dedicated pairs nearly double the mean time and do worse still in the tail; to match the shared tail they must run far cooler, which means buying more servers.</div></details>
+<div class="box"><div class="t">AT SCALE</div>
+<p>Google's Borg paper (2015) measured what splitting a shared pool of machines would cost: running user-facing and batch work in separate clusters would need 20 to 30% more machines in the median cell (a cell: one cluster of machines managed together), because user-facing jobs reserve capacity for rare spikes that a shared cell lends to batch work; and splitting cells into smaller ones "would require significantly more machines". That saving is pooling of a neighbouring kind: shared machines lend capacity that dedicated ones keep idle for their own peaks, rather than the shorter lines of this section, but the lesson for design is the same.</p></div>
+<div class="box iv"><div class="t">IN AN INTERVIEW</div>
+<p>"Should each big tenant (a customer organisation whose users share the service) get its own servers?" Name the trade-off: isolation (one tenant's burst cannot hurt another) against pooling (fewer machines for the same tail). Estimate with the app: four separate copies at 694 reads a second gave a p99 of 48.4 ms, one shared line 18.3 ms. A common middle: one shared pool with per-tenant limits (lesson 11).</p></div>
+<p class="recap"><b>So far:</b> servers that share one line wait only when all are busy; four copies of the app with a shared line had a p99 2.6 times lower than four separate lines at the same rate. Big shared pools can run hotter; splitting a pool costs capacity; the way requests are spread decides which you get.</p>
+<p class="srcs">Sources: this page's <code>src/lab/l5_runs.py pool</code> (<code>src/runs/l5_pool.json</code>, its stack <code>src/lab/pool.yaml</code>: four app copies on cores 11 to 14, Postgres on 8 and 9; Poisson arrivals, 30 s a point after 3 s of warm-up, three repeats, medians; the generator's lag stayed under 1.1 ms at the p99); M/D/1 and M/D/4 simulated in <code>src/code/l5_theory.py</code> (calculated); Erlang, 1917 (Erlang C); Verma et al., "Large-scale cluster management at Google with Borg", EuroSys 2015, section 5.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="lq-pool-card">
+<div class="rd-ph">Four copies of the app: one shared line keeps the tail low; four lines do not</div>
+<div id="lq-poolpic"></div>
+<div id="lq-poolfig"></div>
+<p class="an-cap">Setup: four copies of the app (v3), each on its own pinned core, each read about 4.4 ms of work, random arrivals at 434 to 824 reads a second (across: that rate as a share of the split capacity, 914 reads/s). Solid: measured p99, median of three repeats: split 21.3, 31.8, 48.4, 70.0, 111.0 ms; shared 9.7, 13.1, 18.3, 35.8, 51.7 ms. Dashed: calculated, 4 &times; M/D/1 (split, exact) 18.4 to 102.1 ms and M/D/4 (shared, simulated) 7.9 to 55.6 ms.</p>
+</div></div></div></div>
+<section id="lq-sum">
+<h2>Summary for later</h2>
+<div class="sum">
+<p class="slogan">Waiting grows faster than load.</p>
+<p><b>This lesson's 6 core ideas:</b></p>
+<ol class="dl-core">
+<li><b>Percentiles</b>: latency is a distribution; the p<i>N</i> is the time <i>N</i>% of requests beat (p50 typical, p99 and p99.9 the tail); the mean hides the tail; a user making <i>n</i> requests meets the p99 with probability 1 &minus; 0.99<sup><i>n</i></sup>; targets (SLOs) are percentiles.</li>
+<li><b>Utilisation</b>: &rho; = &lambda; &times; <i>S</i>, the share of time busy; capacity = 1 &divide; <i>S</i>, measured saturated (the app: 227.7 reads/s, <i>S</i> = 4.39 ms), never from a timer that misses work.</li>
+<li><b>Queueing delay and the knee</b>: latency = wait + service; with random arrivals the mean wait grows like &rho; &divide; (1 &minus; &rho;) (constant work: &times; <i>S</i> &divide; 2, M/D/1; exponential work: &times; <i>S</i>, M/M/1); it sets the mean wait, and the p99 follows it roughly; the app's p99 knee lies between 80% and 90%, so plan this app for about 60 to 80% busy (its p99 was 33.3 ms at 70% and 48.7 ms at 80%), 80% being the upper end with no margin for bursts (one repeat at 80% gave a p99 of 77.0 ms).</li>
+<li><b>Arrival variability</b>: random (Poisson) arrivals clump and queue, even ones barely do (the app at 90%: p99 131.6 ms against 22.8 ms); Kingman: <i>W</i><sub>q</sub> &asymp; &rho; &divide; (1 &minus; &rho;) &times; (<i>c</i><sub>a</sub><sup>2</sup> + <i>c</i><sub>s</sub><sup>2</sup>) &divide; 2 &times; <i>S</i>.</li>
+<li><b>Little's law</b>: <i>L</i> = &lambda; &times; <i>W</i> for any stable system; it sizes connections, workers and streams (about 2,520 replies open at 1,000 messages a second) and checks load tests.</li>
+<li><b>Pooling</b>: <i>c</i> servers sharing one line (M/M/<i>c</i>, Erlang C) wait far less than <i>c</i> separate lines at the same load (four copies of the app at 694 reads/s: p99 18.3 ms shared against 48.4 ms split); big shared pools can run hotter, splitting pools costs capacity.</li>
+</ol>
+<p><b>The puzzle, answered.</b></p>
+<div class="tw"><table class="dl-t">
+<tr><th>Measured</th><th>Why</th><th>Section</th></tr>
+<tr><td>p99 22.0 ms at 50% busy, 48.7 ms at 80%</td><td>The mean wait grows like &rho; &divide; (1 &minus; &rho;): 1 at 50%, 4 at 80%, because the spare time that clears a line shrinks from half of each second to a fifth. The p99 grows less (2.2 times): it adds the service time, which does not grow, and follows the mean wait only roughly</td><td>2, 3</td></tr>
+<tr><td>131.6 ms at 90%, 303.4 ms at 95%</td><td>Past the knee: the factor is 9 and then 19; constant-work theory (M/D/1) predicts 101.0 and 202.2 ms, the measurement lies higher and varies widely between repeats</td><td>3</td></tr>
+<tr><td>The same rates with even gaps: p99 22.8 ms at 90%</td><td>Lines form only where arrivals clump; even gaps longer than the work never wait</td><td>4</td></tr>
+<tr><td>A user notices more than "1 in 100"</td><td>Each user makes many requests: 1 &minus; 0.99<sup><i>n</i></sup></td><td>1</td></tr>
+</table></div>
+<div class="tw"><table class="dl-t">
+<tr><th>Term</th><th>Meaning</th></tr>
+<tr><td>Latency; percentile (p50, p99, p99.9); tail</td><td>Arrival to answer; the time that share of requests beat; the slow end</td></tr>
+<tr><td>SLI, SLO</td><td>A measured quantity of service; a target for it over a period</td></tr>
+<tr><td>Utilisation &rho;; arrival rate &lambda;; service time <i>S</i>; capacity; throughput</td><td>Share of time busy; requests per second arriving; time of work per request; 1 &divide; <i>S</i>; requests finished per second</td></tr>
+<tr><td>Closed loop</td><td>Users who send the next request only after the last answer</td></tr>
+<tr><td>Queueing delay <i>W</i><sub>q</sub>; time in the system <i>W</i>; knee</td><td>Wait before service; wait plus service; where latency turns steeply up</td></tr>
+<tr><td>M/D/1, M/M/1, M/M/<i>c</i> (Kendall's notation)</td><td>Random arrivals / constant or random work / 1 or <i>c</i> servers sharing one line</td></tr>
+<tr><td>Poisson arrivals; coefficient of variation <i>c</i></td><td>Independent arrivals at a steady average rate; standard deviation &divide; mean</td></tr>
+<tr><td>Little's law</td><td><i>L</i> = &lambda; &times; <i>W</i></td></tr>
+<tr><td>Pooling; Erlang C</td><td>Servers sharing one line; the probability an arrival waits in M/M/<i>c</i></td></tr>
+</table></div>
+<p><b>You can now</b> read a latency distribution by its percentiles and say what a user feels; compute utilisation and capacity from a rate and a service time; predict where a server's tail turns up and by roughly how much, with M/D/1, M/M/1 or Kingman; explain why bursty traffic and variable work hurt; count what is inside any system with Little's law; and argue for one shared pool over many small ones with numbers.</p>
+</div>
+<div class="s3sp"><div class="s3L">
+<p><b>What is still broken, and next: lesson 6, Load testing and capacity</b> (being rebuilt from <a href="https://app.notion.com/p/3ef5c17b0d0d81458291d55d7443700c" target="_blank" rel="noopener noreferrer">Capacity planning and performance</a>). Every number here came from a generator that times each request from its scheduled arrival. A load tester that waits for answers before sending again stops sending during a stall and hides the line (coordinated omission). Lesson 6 measures that error, finds the app's bottleneck, spreads load across copies with real balancing policies, and turns this lesson's curves into a capacity plan with headroom and cost.</p>
+<p class="small mute">The Advanced tab keeps the formulas in one place, a queue explorer (servers, variability, service time), the Erlang C table, the four reasons to plan for 60 to 80%, percentiles in practice (merging, hedged requests, Google's fan-out table), the USE method, the pool run in full, the old page's measurements and the run details.</p>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">The growing diagram: this lesson's wall, and what it adds</div>
+<div id="lq-sumsys"></div>
+<p class="an-cap">The app as lesson 0 drew it, drawn as four copies to show section 6's pool; the copies are more of the same block, not a new kind of block. The wall this lesson met is the app slowing down before it is full; what it added is a number and a rule: keep utilisation left of the knee (for this app, about 60 to 80% busy), and let the copies share one line.</p>
+</div></div></div></div>
+</section>
+</div>
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<style>
+#t-adv .fm{background:var(--soft);border-radius:8px;padding:8px 12px;margin:10px 0;overflow-x:auto}
+#t-adv .fm .eq{font-size:15px;margin:3px 0}
+#t-adv table.dl-t{font-size:13.5px}#t-adv table.dl-t td,#t-adv table.dl-t th{padding:5px 8px}
+#t-adv table.dl-t td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+#t-adv .lq-ctl{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:6px 0;font-size:13.5px}
+#t-adv .lq-ctl input[type=range]{flex:1 1 140px;min-width:0}
+#t-adv .an-cap{font-size:13px;color:var(--mute);margin:6px 0 0}
+#t-adv .srcs{font-size:12.5px;color:var(--mute);margin:10px 0 0}
+#t-adv .rd-ph{font-size:14px;font-weight:600;margin:2px 0 8px}
+#t-adv .corr{border:1px solid var(--bad);border-radius:10px;padding:8px 12px;margin:12px 0;font-size:14px;background:color-mix(in srgb,var(--bad) 6%,var(--bg))}
+#t-adv .corr .t{font-weight:700;color:var(--bad);font-size:13px}
+</style>
+<nav class="nav" aria-label="Advanced sections"><a href="#lqa-1">A1 Formulas</a><a href="#lqa-2">A2 Queue explorer</a><a href="#lqa-3">A3 Erlang C</a><a href="#lqa-4">A4 Why 60 to 80%</a><a href="#lqa-5">A5 Percentiles in practice</a><a href="#lqa-6">A6 USE</a><a href="#lqa-7">A7 The pool run</a><a href="#lqa-8">A8 The old page</a><a href="#lqa-9">A9 Run details</a></nav>
+<p>Everything here extends a section of the Reading tab and is not needed to follow it. Symbols as there: &lambda; arrival rate, <i>S</i> mean service time, &rho; utilisation, <i>W</i> mean time in the system, <i>W</i><sub>q</sub> mean wait, <i>c</i> servers sharing one line, <i>c</i><sub>a</sub> and <i>c</i><sub>s</sub> the coefficients of variation of the gaps and of the service times.</p>
+
+<section id="lqa-1">
+<h2>A1. The formulas in one place (extends sections 3 to 6)</h2>
+<div class="fm">
+<div class="eq">Utilisation, one server: &rho; = &lambda;<i>S</i>; <i>c</i> servers: &rho; = &lambda;<i>S</i> &divide; <i>c</i>. Stable only if &rho; &lt; 1.</div>
+<div class="eq">M/M/1: <i>W</i> = <i>S</i> &divide; (1 &minus; &rho;); <i>W</i><sub>q</sub> = &rho;<i>S</i> &divide; (1 &minus; &rho;); number waiting <i>L</i><sub>q</sub> = &rho;<sup>2</sup> &divide; (1 &minus; &rho;); time in system exponential, so its p-quantile is &minus;ln(1 &minus; p) &times; <i>W</i> (p99 = 4.6<i>W</i>).</div>
+<div class="eq">M/G/1, any service spread (Pollaczek-Khinchine): <i>W</i><sub>q</sub> = &rho; &divide; (1 &minus; &rho;) &times; (1 + <i>c</i><sub>s</sub><sup>2</sup>) &divide; 2 &times; <i>S</i>; M/D/1 is <i>c</i><sub>s</sub> = 0.</div>
+<div class="eq">G/G/1, Kingman (heavy traffic, approximate): <i>W</i><sub>q</sub> &asymp; &rho; &divide; (1 &minus; &rho;) &times; (<i>c</i><sub>a</sub><sup>2</sup> + <i>c</i><sub>s</sub><sup>2</sup>) &divide; 2 &times; <i>S</i>.</div>
+<div class="eq">M/M/<i>c</i>, Erlang C: with offered load <i>a</i> = &lambda;<i>S</i>, P(wait) = <i>C</i>(<i>c</i>, <i>a</i>) = [<i>a</i><sup><i>c</i></sup> &divide; <i>c</i>! &times; <i>c</i> &divide; (<i>c</i> &minus; <i>a</i>)] &divide; [&Sigma;<sub><i>k</i>&lt;<i>c</i></sub> <i>a</i><sup><i>k</i></sup> &divide; <i>k</i>! + <i>a</i><sup><i>c</i></sup> &divide; <i>c</i>! &times; <i>c</i> &divide; (<i>c</i> &minus; <i>a</i>)]; <i>W</i><sub>q</sub> = <i>C</i> &times; <i>S</i> &divide; (<i>c</i>(1 &minus; &rho;)).</div>
+<div class="eq">G/G/<i>c</i>, Allen-Cunneen (approximate): the M/M/<i>c</i> wait times (<i>c</i><sub>a</sub><sup>2</sup> + <i>c</i><sub>s</sub><sup>2</sup>) &divide; 2.</div>
+<div class="eq">Little: <i>L</i> = &lambda;<i>W</i>; also <i>L</i><sub>q</sub> = &lambda;<i>W</i><sub>q</sub>, and the number in service is &lambda;<i>S</i> = <i>c</i>&rho;.</div>
+</div>
+<p>The M/M/1 numbers in multiples of <i>S</i>: mean time in the system 2, 3.33, 5, 10, 20 at 50, 70, 80, 90, 95%; mean wait 1, 2.33, 4, 9, 19. So from 50% to 80% the mean wait rises from 1<i>S</i> to 4<i>S</i>, and from 80% to 95% to 19<i>S</i>. At 90% busy a request needing 10 ms of work has an M/M/1 p99 of 4.6 &times; 100 ms = 460 ms.</p>
+<p class="srcs">Sources: Harchol-Balter, Performance Modeling and Design of Computer Systems (Cambridge, 2013), chapters 13 to 14 and 23; Kingman 1961; Little 1961. The numbers are recomputed in <code>src/code/l5_theory.py</code>.</p>
+</section>
+
+<div class="s3sp"><div class="s3L"><section id="lqa-2">
+<h2>A2. Queue explorer: servers, variability and service time (extends sections 3, 4 and 6)</h2>
+<p>The mean time in the system, <i>W</i> = <i>W</i><sub>q</sub> + <i>S</i>, against utilisation, with random arrivals: the M/M/<i>c</i> wait (Erlang C) times (1 + <i>c</i><sub>s</sub><sup>2</sup>) &divide; 2. For one server that is Pollaczek-Khinchine and exact for any <i>c</i><sub>s</sub>; for several servers it is exact when <i>c</i><sub>s</sub> = 1 and otherwise approximate (Allen-Cunneen). Try: one server and constant work (<i>c</i><sub>s</sub> = 0) with <i>S</i> = 4.39 ms, where the dots are the app's measured means from run (b) with its fixed 0.45 ms removed; then raise <i>c</i><sub>s</sub> to 2 and watch the curve lift; then 8 servers, and see how much further right the knee moves. The grey band is the 60 to 80% zone of A4.</p>
+</section></div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">Mean time in the system against utilisation: move the knee</div>
+<div class="lq-ctl"><label>Servers sharing one line <select id="lqx-c"><option>1</option><option>2</option><option>4</option><option>8</option><option>16</option><option>32</option></select></label>
+<label>Service time variability <select id="lqx-cv"><option value="0" selected>constant (c<sub>s</sub> = 0)</option><option value="1">exponential (c<sub>s</sub> = 1)</option><option value="2">heavy (c<sub>s</sub> = 2)</option><option value="4">very heavy (c<sub>s</sub> = 4)</option></select></label>
+<label for="lqx-s">Mean service time <b id="lqx-sv">4.39</b> ms</label><input type="range" id="lqx-s" min="1" max="50" step="0.01" value="4.39"></div>
+<div id="lqx-fig"></div>
+<p class="an-cap" id="lqx-cap"></p>
+</div>
+</div></div></div>
+
+<section id="lqa-3">
+<h2>A3. Erlang C: one line for many servers, in numbers (extends section 6)</h2>
+<p>M/M/<i>c</i> (random arrivals, exponential work, <i>c</i> servers sharing one line), every time in multiples of <i>S</i>, from <code>src/code/l5_theory.py</code> (Erlang C for the waiting probability and the mean; the p99 of the time in the system computed exactly from its distribution: no wait with probability 1 &minus; <i>C</i>, else an exponential wait plus an exponential service).</p>
+<div class="tw" id="lqa-erl"></div>
+<p>At 90% busy, eight servers sharing one line give a mean of 1.88<i>S</i> and a p99 of 7.09<i>S</i>; eight separate lines with requests sprinkled at random are eight M/M/1 queues, with a mean of 10<i>S</i> and a p99 of 46.05<i>S</i>: the same servers and the same load, a p99 6.5 times worse. Eight servers sharing a line at 90% wait less on average (0.88<i>S</i>) than one server at 70% (2.33<i>S</i>). This is why a large fleet can run hotter than a small one, and why splitting one pool into many small dedicated ones costs capacity.</p>
+<div class="corr"><div class="t">Correction (2026-12-20) of the old page's wording</div>The old Capacity page's list of mistakes said "At 90% a single queue's wait is 9 service times and the p99 is 46", mixing two quantities: at 90% an M/M/1 queue's <b>mean wait</b> is 9<i>S</i>, and the <b>p99 of the time in the system</b> (wait plus service) is 46<i>S</i> (4.6 &times; the mean time of 10<i>S</i>).</div>
+</section>
+
+<section id="lqa-4">
+<h2>A4. Why plan for 60 to 80% busy, not 100% (extends sections 3 and 6; lesson 6 plans capacity)</h2>
+<p>Four reasons stack up, each visible from the formulas:</p>
+<ol>
+<li><b>The curve.</b> From 50% to 80% busy the M/M/1 mean wait rises from 1<i>S</i> to 4<i>S</i>; from 80% to 95% it rises to 19<i>S</i>. The app's p99 had its knee between 80% and 90%.</li>
+<li><b>The measurement window hides peaks.</b> An hourly average of 70% contains minutes at 90%; Twitter's busiest second in August 2013 was about 25 times its average (section 4; secondary source).</li>
+<li><b>Failures move the load.</b> If one of four servers dies, the other three take its share: 60% becomes 80% (the N+1 arithmetic of lesson 6).</li>
+<li><b>Capacity takes time to add.</b> A new virtual machine takes a minute or two, a GPU replica several minutes, a database resize longer: the headroom must cover the growth while you wait.</li>
+</ol>
+<p>The old root's Scale simulator flagged a component as hot at 70% and its suggested fixes stopped at 60% (<code>src/sim/model.py</code> of the topic root: <code>HOT, TARGET = 0.7, 0.6</code>); the course keeps those numbers. A big shared pool can sit higher (A3). The exception is work nobody waits for (overnight batch jobs, training): run it near 100%, since only throughput matters there.</p>
+</section>
+
+<section id="lqa-5">
+<h2>A5. Percentiles in practice (extends section 1)</h2>
+<ul>
+<li><b>Merge, never average.</b> The p99 of a service is not the average of each server's p99: merge the raw data or a histogram (HdrHistogram, or the histogram types of Prometheus and OpenTelemetry) and read the percentile from the merged one. Lesson 12 shows that a percentile read from a histogram is only as precise as its bucket bounds.</li>
+<li><b>Samples.</b> A p99 from 200 requests rests on the 2 slowest; a p99.9 needs tens of thousands.</li>
+<li><b>Shedding flatters the p99.</b> A service that rejects load looks fast because the rejected requests are not in its latencies: always read latency next to the error and rejection rate (lesson 11).</li>
+<li><b>Closed-loop testers flatter it too.</b> A load tester that waits for each answer before sending the next request stops sending during a stall, so the stall is missing from its data; the old page measured a p99 16 times too good this way (coordinated omission, lesson 6). Every run on this page times each request from its scheduled arrival instead.</li>
+<li><b>Fan-out in a real service.</b> Dean and Barroso's measured Google service: "The 99th-percentile latency for a single random request to finish, measured at the root, is 10ms. However, the 99th-percentile latency for all requests to finish is 140ms, and the 99th-percentile latency for 95% of the requests finishing is 70ms, meaning that waiting for the slowest 5% of the requests to complete is responsible for half of the total 99%-percentile latency." Their second example: with one request in 10,000 slower than a second per server, a service with 2,000 servers sees "almost one in five" user requests take more than a second (1 &minus; 0.9999<sup>2,000</sup> = 18.1%).</li>
+<li><b>Per-call targets.</b> If a screen makes 100 calls and you want 99 in 100 screens fast, each call needs roughly a p99.99 target (1 &minus; 0.9999<sup>100</sup> = 1.0%).</li>
+<li><b>Two cures for the tail</b> from the same paper: reduce the variability itself (sections 3, 4 and 6), or send a backup copy of a slow call (a hedged request): "sending a hedging request after a 10ms delay reduces the 99.9th-percentile latency for retrieving all 1,000 values from 1,800ms to 74ms while sending just 2% more requests."</li>
+<li><b>Google's SRE book</b> on why: "Using percentiles for indicators allows you to consider the shape of the distribution and its differing attributes", and "Most metrics are better thought of as distributions rather than averages."</li>
+</ul>
+<p class="srcs">Sources: Dean and Barroso, "The Tail at Scale", Communications of the ACM 56(2), February 2013, pages 74 to 80 (read 2026-12-20); Google, Site Reliability Engineering (2016), chapter 4, "Service Level Objectives" (read 2026-12-20).</p>
+</section>
+
+<section id="lqa-6">
+<h2>A6. The USE method (extends section 2)</h2>
+<p>Brendan Gregg's USE method checks every resource (each CPU, each disk, each connection pool, each network link) for <b>Utilisation</b> (the share of time busy, section 2), <b>Saturation</b> (work waiting because the resource is busy: a queue) and <b>Errors</b>, in that order. Going resource by resource is the fastest way to find a bottleneck you did not expect: the resource that is saturated is where the line forms. Lesson 12 collects these numbers as metrics.</p>
+<p class="srcs">Source: Brendan Gregg, "The USE Method" (brendangregg.com).</p>
+</section>
+
+<section id="lqa-7">
+<h2>A7. The pool run in full (extends section 6)</h2>
+<p>Setup as in section 6: four copies of the app (v3, the 4 ms knob), each alone on a pinned core, Postgres on two more cores, the generator on its own two; Poisson arrivals, 30 s a point after 3 s of warm-up, three repeats, medians shown with the spread ((largest &minus; smallest) &divide; median) of the p99 in brackets. "Busy" is each mode's own utilisation at that rate: split uses each copy's saturated service time (4 &divide; <span class="n">914</span> s), shared the longer per-read time that includes the round trip (4 &divide; 868 s); the theory columns use the same times (section 6's aside).</p>
+<div id="lqa-pool"></div>
+</section>
+
+<section id="lqa-8">
+<h2>A8. The old page's measurements and examples, replaced (provenance)</h2>
+<p>This lesson replaces the queueing half of the old Capacity planning page, whose experiments ran on an Apple M1 Pro laptop on 2026-10-04 (Python asyncio servers on Unix sockets). The course reran everything on its Linux machine; the old numbers are kept here for the record.</p>
+<ul>
+<li><b>Experiment 1, the hockey stick.</b> A tiny HTTP server (Python asyncio, one request at a time, each holding the server for a random time with a mean of 10 ms drawn from an exponential distribution: a timed wait standing in for a database or model call), driven open-loop at random times. Nine rates, 40 to 75 s each, the first 2 s dropped, latency from each request's scheduled send. The sleep overshot by about 1 ms on the laptop, so the real mean service time was 11.1 to 11.5 ms. The same 11 ms of work took a median of 12 ms at 11% busy and 142 ms at 95%. Measured p99: 54, 114, 190, 321, 556 ms at 11, 57, 79, 89, 95% busy; median 1.54 s at 101% and 3.21 s at 106%. Up to 80% the measured means sat within 15% of M/M/1; near 95% below theory (p99 556 against 962 ms). At 89%, 80 requests a second &times; 87 ms mean = 7 requests in the server on average (Little); at 94.7%, 85.5 a second &times; 186 ms = 15.9 inside, about 15 waiting, 16.7<i>S</i> against M/M/1's 20<i>S</i>. At 89% busy the mean was 87 ms while 1 request in 100 took more than 321 ms.</li>
+<li><b>Its lesson, kept in section 2.</b> The two runs aimed at 90% and 95% ran at 101% and 106% because the real service time was 12% longer than the nominal one; nobody would see that from a dashboard showing "90% CPU". A capacity estimate is only as good as the service time it uses, so measure it under load: on the app, the timer's mean of 4.28 ms against the saturated 4.39 ms.</li>
+<li><b>Its sizing example</b> (the old course's chat assistant at its busy hour, from the old root's Scale simulator): 1,157 requests a second, each holding a CPU core for 25 ms, keep 1,157 &times; 0.025 = 29 cores busy on average (more than 7 of the root's 4-vCPU m7i.xlarge servers before any headroom); with background jobs moved to a queue (5.2 ms each) it drops to 6 cores; 3,472 database reads a second, each holding a connection for 1 ms, keep 3.5 connections busy; 231 model calls a second streaming 10 s each keep about 2,315 streams open. The course's own world streams a reply in about 2.52 s (section 5).</li>
+</ul>
+</section>
+
+<section id="lqa-9">
+<h2>A9. Run details (extends every section)</h2>
+<ul>
+<li><b>The generator keeps up.</b> In run (b), the time between a read's scheduled arrival and its actual send had a p99 of 1 to 2 ms at every load (<code>knee.*_send_lag_p99_ms</code>); every latency is timed from the scheduled arrival, so a late send is counted as latency, not hidden.</li>
+<li><b>Spreads.</b> Each number in run (b) is the median of three repeats; the spread ((largest &minus; smallest) &divide; median) of the Poisson p99 was 0.10, 0.12, 0.13, 0.60, 0.41, 0.66 and 0.19 at 30, 50, 70, 80, 90, 95 and 100%. Even arrivals: under 0.04 up to 95%.</li>
+<li><b>A low-load oddity, mostly the generator.</b> At 30% busy the reads looked slower than at 50%: with even arrivals the p50 was 5.85 ms at 30% against 5.22 ms at 50%, in all three repeats. Most of the difference is the generator, not the app: its send lag (scheduled arrival to actual send, inside every latency) averaged 1.04 ms at 30% against 0.57 ms at 50%. With the mean lag subtracted the p50s are about 4.81 and 4.64 ms, so about three quarters of the gap goes (the lag at 30% is itself spread out, from about 1.0 ms at its median to 1.9 at its p90, so this is approximate). The remaining 0.2 ms is not explained; a plausible cause, untested, is an idle core sleeping deeper between reads and waking slower.</li>
+<li><b>The histogram run (section 1)</b> is this page's own: the opening's setup at 70% of a freshly measured capacity (227.6, 228.5 and 228.7 reads/s in its three repeats), Poisson arrivals for 30 s after 3 s of warm-up, every latency kept. Its p99s were 36.2, 36.4 and 38.5 ms; run (b)'s canonical 70% p99 is 33.3 ms with repeats from 32.4 to 36.7 ms, so two of the histogram run's repeats fall inside that range and the third just above it. The page quotes run (b) for the 70% p99 and the histogram run only for its distribution.</li>
+<li><b>The streams run (section 5)</b>: the core stack on default settings (no burn_ms), the model stub at 35.1 ms then 9.73 ms a token for 256 tokens; messages at random at 10 and 20 a second for 40 s after 6 s of warm-up, three repeats each. The generator's own count of messages in flight (from its timestamps; median of three) was 25.7 and 50.1, slightly above the stub's count because it includes the app's own few milliseconds per message; the stub's gauge was read every 0.2 s (198 readings a window). The table quotes the repeat drawn in the figure for each rate (the middle one by the stub's count; the counts at 10 a second ranged over the repeats from 24.3 to 26.0, because the random arrivals gave 9.8 to 10.3 messages a second). The median reply took 2,523 ms at both rates: at 20 messages a second the app relayed about 5,120 tokens a second on its one core without slowing the replies.</li>
+<li><b>Where the numbers live.</b> Run (b): <code>src/world/runs/knee.json</code> and <code>numbers.json</code>; this page: <code>src/runs/l5_hist.json</code>, <code>l5_streams.json</code>, <code>l5_pool.json</code> (scripts in <code>src/lab/</code>, the four-copy stack in <code>src/lab/pool.yaml</code>), calculations in <code>src/out/l5.json</code>.</li>
+</ul>
+</section>
+</div>
+<div class="tab" id="t-more" role="tabpanel" hidden>
+<section>
+<h2>Further reading</h2>
+<p><b>In this course</b> (reading times as published on 2026-12-20; lessons being rebuilt say so).</p>
+<ul>
+<li><a href="https://app.notion.com/p/3c65c17b0d0d81048ae0dd14ac399b4d" target="_blank" rel="noopener noreferrer">Lesson 0, Topic: swe-and-system-design</a>: the app, one message traced through it, and the walls ahead (being rebuilt as lesson 0).</li>
+<li><a href="https://app.notion.com/p/3c65c17b0d0d8190ade6c34e8f653e79" target="_blank" rel="noopener noreferrer">Lesson 1, Building a backend API</a>: the server, its event loop, workers (being rebuilt as lesson 1).</li>
+<li>Lesson 6, <a href="https://app.notion.com/p/3ef5c17b0d0d81458291d55d7443700c" target="_blank" rel="noopener noreferrer">Load testing and capacity</a>: open against closed load and coordinated omission, load balancing across copies (random, round robin, power of two choices, least outstanding), caching, connection pools, capacity plans with headroom (being rebuilt as lesson 6 from the old Capacity planning page).</li>
+<li>Lesson 11, <a href="https://app.notion.com/p/3ef5c17b0d0d8152b8dececf34196174" target="_blank" rel="noopener noreferrer">Reliability engineering</a>: timeouts, retries, load shedding, SLOs and error budgets (being rebuilt as lesson 11).</li>
+<li>Lesson 12, <a href="https://app.notion.com/p/3ef5c17b0d0d811e8490c54dd42c2b9b" target="_blank" rel="noopener noreferrer">Observability</a>: latency histograms in Prometheus and the p99 they can and cannot give (being rebuilt as lesson 12).</li>
+</ul>
+<p><b>Neighbouring topics</b></p>
+<ul>
+<li><a href="https://app.notion.com/p/3c65c17b0d0d81c08b3bc95ff45c7b13" target="_blank" rel="noopener noreferrer">Topic: inference-and-serving</a>: the same queueing on a model server, where the work per token changes with the batch, so the service time itself depends on the load.</li>
+<li><a href="https://app.notion.com/p/3f05c17b0d0d81ed9c18cc47c6bfdf76" target="_blank" rel="noopener noreferrer">Scheduling and CPU time</a> (Operating systems): the kernel's run queue, the queue behind every CPU core.</li>
+<li><a href="https://app.notion.com/p/3ef5c17b0d0d8149a0c9d3e2083ed0de" target="_blank" rel="noopener noreferrer">Running Postgres in production</a> (Databases): connection pooling with PgBouncer, where Little's law sizes the pool.</li>
+</ul>
+<p><b>Outside</b></p>
+<ul>
+<li>Mor Harchol-Balter, <i>Performance Modeling and Design of Computer Systems: Queueing Theory in Action</i> (Cambridge, 2013): the textbook when you want the proofs; chapters 13 to 14 (M/M/1, Little's law in depth) and 23 (M/G/1). Book, many hours.</li>
+<li><a href="https://www.barroso.org/publications/TheTailAtScale.pdf" target="_blank" rel="noopener noreferrer">Jeffrey Dean and Luiz Andr&eacute; Barroso, "The Tail at Scale"</a>, Communications of the ACM, February 2013: fan-out, hedged and tied requests. About 30 min.</li>
+<li><a href="https://sre.google/sre-book/service-level-objectives/" target="_blank" rel="noopener noreferrer">Google SRE book, chapter 4: Service Level Objectives</a> (2016): SLIs, SLOs, why percentiles. About 20 min.</li>
+<li><a href="https://pubsonline.informs.org/doi/10.1287/opre.1110.0940" target="_blank" rel="noopener noreferrer">John D. C. Little, "Little's Law as Viewed on Its 50th Anniversary"</a>, Operations Research, 2011: the law's history and its uses. About 30 min.</li>
+<li><a href="https://www.brendangregg.com/usemethod.html" target="_blank" rel="noopener noreferrer">Brendan Gregg, "The USE Method"</a>: utilisation, saturation and errors, resource by resource. About 15 min.</li>
+<li><a href="https://stripe.com/blog/rate-limiters" target="_blank" rel="noopener noreferrer">Stripe, "Scaling your API with rate limiters"</a> (2017-03-30): rate and concurrency limiters and two load shedders in production. About 15 min.</li>
+<li><a href="https://research.google/pubs/large-scale-cluster-management-at-google-with-borg/" target="_blank" rel="noopener noreferrer">Verma et al., "Large-scale cluster management at Google with Borg"</a>, EuroSys 2015: section 5 (cell sharing, large cells) measures what splitting a shared pool costs. About 1 h.</li>
+</ul>
+</section>
+</div>
+<div id="jsErr" hidden style="margin:12px 0;padding:10px 12px;border:1px solid #c2703a;border-radius:8px;font:13px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap"></div>
+<script>window.__jsErr=function(m){try{var d=document.getElementById("jsErr");d.hidden=false;d.textContent+=(d.textContent?"\n":"Something on this page failed to load. Please send this message:\n")+m}catch(e){}};window.addEventListener("error",function(e){if(/ResizeObserver loop/.test(e.message||""))return;window.__jsErr((e.message||"error")+" (line "+e.lineno+")")});window.addEventListener("unhandledrejection",function(e){window.__jsErr("promise: "+(e.reason&&e.reason.message||e.reason))});</script>
+<script>/* world: figdata.js */
+window.SWW_FIG={"request":{"total_p50":0.44,"net_p50":0.331,"app_p50":0.017,"db_p50":0.092,"pg_alone_p50":0.043,"closed8_rps":3769.3,"first_token_p50":41.184,"send_total_p50":2528.525},"knee":{"poisson_p50":[[0.3,5.681],[0.5,6.302],[0.7,8.958],[0.8,11.619],[0.9,18.592],[0.95,42.918],[1.0,242.229]],"poisson_p99":[[0.3,15.499],[0.5,22.004],[0.7,33.298],[0.8,48.733],[0.9,131.589],[0.95,303.448],[1.0,649.376]],"poisson_mean":[[0.3,6.622],[0.5,7.969],[0.7,10.994],[0.8,14.683],[0.9,27.928],[0.95,68.361],[1.0,231.859]],"even_p50":[[0.3,5.845],[0.5,5.219],[0.7,5.228],[0.8,5.181],[0.9,5.15],[0.95,5.094],[1.0,59.915]],"even_p99":[[0.3,10.134],[0.5,9.692],[0.7,16.12],[0.8,18.905],[0.9,22.77],[0.95,26.059],[1.0,77.583]],"even_mean":[[0.3,5.955],[0.5,5.394],[0.7,5.789],[0.8,6.092],[0.9,7.057],[0.95,8.781],[1.0,58.738]],"mm1_p50":[[0.3,4.799],[0.5,6.539],[0.7,10.598],[0.8,15.673],[0.9,30.895],[0.95,61.34]],"mm1_p99":[[0.3,29.346],[0.5,40.905],[0.7,67.874],[0.8,101.586],[0.9,202.723],[0.95,404.996]],"mm1_mean":[[0.3,6.725],[0.5,9.235],[0.7,15.091],[0.8,22.412],[0.9,44.373],[0.95,88.296]],"md1_p50":[[0.3,4.842],[0.5,4.849],[0.7,8.05],[0.8,10.469],[0.9,18.097],[0.95,33.434]],"md1_p99":[[0.3,13.128],[0.5,19.474],[0.7,33.413],[0.8,50.403],[0.9,103.227],[0.95,210.195]],"md1_mean":[[0.3,5.783],[0.5,7.034],[0.7,9.962],[0.8,13.647],[0.9,24.858],[0.95,47.8]],"capacity_rps":227.67,"S_ms":4.3923},"cache":{"mean":[[0.0,6.104],[0.5,3.283],[0.8,1.554],[0.9,0.977],[0.95,0.699],[0.99,0.466]],"p50":[[0.0,6.041],[0.5,4.946],[0.8,0.441],[0.9,0.397],[0.95,0.392],[0.99,0.384]],"p99":[[0.0,8.081],[0.5,6.842],[0.8,6.163],[0.9,6.042],[0.95,5.929],[0.99,3.98]],"stampede":{"none":{"db_queries":300.0,"wall_ms":1567.6},"lock":{"db_queries":1.0,"wall_ms":183.6},"singleflight":{"db_queries":1.0,"wall_ms":146.0}}},"replica":{"lag_p50_ms":3.211,"stale_reads":999.0,"ryw_stale_reads":0.0,"failover_lost":500.0,"ryw_wait_p50_ms":1.03},"etcd":{"kill_new_leader_s":1.618,"partition_new_leader_s":1.137,"partition_first_write_s":1.142},"faults":{"40_timeout":0.9336,"40_retries":1.0,"40_retries_budget":1.0,"40_breaker":0.9402,"100_timeout":0.9387,"100_retries":1.0,"100_retries_budget":0.9927,"100_breaker":0.9406,"150_timeout":0.6616,"150_retries":0.1371,"150_retries_budget":0.427,"150_breaker":0.6287},"kafka":{"crash_duplicates":50.0,"crash_first_message_s":44.97,"leader_partition0_gap_s":11.42,"eager_worst_delay_s":46.58,"cooperative_worst_delay_s":46.57}};
+</script>
+<script>/* world: world_draw.js */
+// ---- SWWD: SVG drawings of the SWE and system design course's running world, the app (src/world/README.md). ----
+// Four figures every lesson reuses:
+//   systemDiagram   the growing system: client, the app, and the blocks behind it (database, replica, cache, queue, stream,
+//                   model), with one block highlighted as new and a red "wall" marker on the part that broke
+//   requestTimeline one request's parts on a time axis, or several requests stacked on a shared axis to show queueing
+//   latencyLoad     p50 and p99 latency against utilisation (0 to 1), measured points beside theory lines
+//   clusterView     three nodes, a leader, replication arrows, a node down, and a network partition line
+// No network, no libraries. Colours come from the page theme's CSS variables (--ink, --mute, --line, --card, --soft, --acc,
+// --acc2, --good, --bad, --c1..--c6), so light and dark both work. Every function takes o.width (px) and fits it: at 390 px
+// nothing scrolls sideways. SWWD.draw(el, kind, o) draws at the element's measured width; redraw on resize.
+// Data: figdata.js (window.SWW_FIG, written by build_numbers.py from the run files) for the app's measured numbers.
+(function(root){
+'use strict';
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const r1=x=>Math.round(x*10)/10;
+const PAL=['var(--c1)','var(--c2)','var(--c3)','var(--c4)','var(--c5)','var(--c6)'];
+let uid=0;
+function style(){if(typeof document==='undefined'||document.getElementById('swwd-style'))return;const st=document.createElement('style');st.id='swwd-style';
+  st.textContent='.swwd text{font-family:inherit}.swwd .halo{paint-order:stroke;stroke:var(--card);stroke-width:3px;stroke-linejoin:round}';
+  (document.head||document.documentElement).appendChild(st)}
+const T=(x,y,s,o)=>{o=o||{};return '<text x="'+r1(x)+'" y="'+r1(y)+'" font-size="'+(o.fs||12)+'" fill="'+(o.fill||'var(--ink)')+'"'+(o.a?' text-anchor="'+o.a+'"':'')+(o.w?' font-weight="'+o.w+'"':'')+(o.cls?' class="'+o.cls+'"':'')+(o.rot?' transform="rotate('+o.rot+' '+r1(x)+' '+r1(y)+')"':'')+'>'+esc(s)+'</text>'};
+const svg=(w,h,body,label)=>'<svg class="swwd" viewBox="0 0 '+r1(w)+' '+r1(h)+'" width="'+r1(w)+'" height="'+r1(h)+'" role="img" aria-label="'+esc(label||'')+'" style="display:block;max-width:100%;margin:0 auto">'+body+'</svg>';
+const tw=(s,fs)=>String(s).length*(fs||12)*0.56;   // rough text width (px) for layout decisions
+function fit(s,fs,room){s=String(s);if(tw(s,fs)<=room)return s;while(s.length>4&&tw(s+'…',fs)>room)s=s.slice(0,-1);return s.replace(/\s+$/,'')+'…'}
+function fmt(v,d){if(v==null||!isFinite(v))return String(v);if(d===undefined&&Math.abs(v-Math.round(v))<1e-9&&Math.abs(v)<1e4)return String(Math.round(v)).replace(/^-/,'−');d=d===undefined?(Math.abs(v)>=100?0:Math.abs(v)>=10?1:2):d;let s=v.toFixed(d);if(Math.abs(v)>=1e4)s=Math.round(v).toLocaleString('en-US');return s.replace(/^-/,'−')}
+function linTicks(lo,hi,n){const span=hi-lo,raw=span/Math.max(1,n),p=Math.pow(10,Math.floor(Math.log10(raw))),m=raw/p,step=(m<1.5?1:m<3?2:m<7?5:10)*p,out=[];for(let v=Math.ceil(lo/step)*step;v<=hi+1e-9;v+=step)out.push(+v.toPrecision(10));return out}
+function logTicks(lo,hi){const dec=Math.log10(hi/lo),mult=dec<2.5?[1,2,5]:[1],out=[];for(let e=Math.floor(Math.log10(lo));e<=Math.ceil(Math.log10(hi));e++)for(const k of mult){const v=k*Math.pow(10,e);if(v>=lo*0.999&&v<=hi*1.001)out.push(v)}return out}
+function arrowDefs(id){return '<defs><marker id="'+id+'" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--mute)"/></marker>'+
+  '<marker id="'+id+'b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--acc)"/></marker></defs>'}
+
+// ------------------------------------------------------------------ 1. the growing system diagram
+// o.blocks: which blocks are drawn, in order, from BLOCKS' keys (default: ['db']); o.hl: the key of the block that is new
+// in this lesson (drawn in the accent colour); o.wall: {at: 'app' or a block key, label} draws a red wall on the link
+// into that box (at:'app' on the client-to-app link); o.apps: copies of the app drawn (1 to 4, default 1);
+// o.notes: {key: 'sub label'} replaces a box's sub label (e.g. a measured number); o.title: a caption line above.
+const BLOCKS={client:{name:'Client',sub:'browser or phone'},app:{name:'The app',sub:'FastAPI on uvicorn'},
+  lb:{name:'Load balancer',sub:'spreads requests'},db:{name:'Postgres',sub:'the primary database'},replica:{name:'Replica',sub:'a copy, a little behind'},
+  cache:{name:'Redis cache',sub:'hot reads in memory'},queue:{name:'Job queue',sub:'slow work, later'},stream:{name:'Kafka',sub:'events, in order'},
+  model:{name:'Model',sub:'streams tokens'},obs:{name:'Metrics and traces',sub:'Prometheus, Jaeger'},coord:{name:'etcd',sub:'leader and config'}};
+function box(x,y,w,h,k,o,on){const B=BLOCKS[k]||{name:k,sub:''};const sub=(o.notes&&o.notes[k]!=null)?o.notes[k]:B.sub;const fs=w<130?11.5:12.5;
+  let b='<rect x="'+r1(x)+'" y="'+r1(y)+'" width="'+r1(w)+'" height="'+r1(h)+'" rx="9" fill="'+(on?'var(--acc2)':'var(--card)')+'" stroke="'+(on?'var(--acc)':'var(--line)')+'" stroke-width="'+(on?2.2:1.3)+'"/>';
+  b+=T(x+w/2,y+h/2-(sub?3:-4),fit(B.name,fs,w-12),{fs,a:'middle',w:700,fill:on?'var(--acc)':'var(--ink)'});
+  if(sub)b+=T(x+w/2,y+h/2+12,fit(sub,10.5,w-10),{fs:10.5,a:'middle',fill:'var(--mute)'});
+  if(on)b+=T(x+w-6,y-5,'new',{fs:10.5,a:'end',fill:'var(--acc)',w:700});
+  return b}
+function wallMark(x1,y1,x2,y2,label,narrow){const mx=(x1+x2)/2,my=(y1+y2)/2,ang=Math.atan2(y2-y1,x2-x1),nx=-Math.sin(ang),ny=Math.cos(ang),L=16;
+  let b='<line x1="'+r1(mx-nx*L)+'" y1="'+r1(my-ny*L)+'" x2="'+r1(mx+nx*L)+'" y2="'+r1(my+ny*L)+'" stroke="var(--bad)" stroke-width="5" stroke-linecap="round"/>';
+  if(label){const vertical=Math.abs(Math.cos(ang))<0.5;b+=vertical?T(mx+L+5,my+4,label,{fs:11,fill:'var(--bad)',w:700,cls:'halo'}):T(mx,my-L-5,label,{fs:11,a:'middle',fill:'var(--bad)',w:700,cls:'halo'})}
+  return b}
+function systemDiagram(o){o=o||{};const W=o.width||640,narrow=W<560,blocks=o.blocks||['db'],hl=[].concat(o.hl||[]),apps=Math.max(1,Math.min(4,o.apps||1));
+  const id='swwdA'+(uid++);let b=arrowDefs(id),H;const pad=8,topT=o.title?20:0;
+  const line=(x1,y1,x2,y2,on)=>'<line x1="'+r1(x1)+'" y1="'+r1(y1)+'" x2="'+r1(x2)+'" y2="'+r1(y2)+'" stroke="'+(on?'var(--acc)':'var(--mute)')+'" stroke-width="'+(on?2:1.4)+'" marker-end="url(#'+id+(on?'b':'')+')"/>';
+  const wall=o.wall||null;
+  if(o.title)b+=T(pad,14,fit(o.title,12,W-2*pad),{fs:12,w:600,fill:'var(--mute)'});
+  if(!narrow){
+    const bh=50,gap=10,colW=Math.min(170,(W-2*pad)/3.6),n=blocks.length,rightH=n*bh+(n-1)*gap,appH=bh+(apps-1)*8;
+    H=topT+Math.max(rightH,appH,bh)+2*pad+6;const cy=topT+pad+(H-topT-2*pad)/2;
+    const xc=pad,xa=W/2-colW/2-(n?colW*0.35:0),xr=W-pad-colW;
+    b+=box(xc,cy-bh/2,colW*0.8,bh,'client',o,hl.includes('client'));
+    for(let i=apps-1;i>=0;i--)b+=box(xa+i*8,cy-appH/2+i*8,colW,bh,'app',o,hl.includes('app')&&i===0);
+    if(o.notes&&o.notes.apps)b+=T(xa+colW/2,cy+appH/2+16,o.notes.apps,{fs:10.5,a:'middle',fill:'var(--mute)'});
+    const x1=xc+colW*0.8,x2=xa;b+=line(x1+2,cy,x2-3,cy,hl.includes('app'));
+    if(wall&&wall.at==='app')b+=wallMark(x1,cy,x2,cy,wall.label);
+    blocks.forEach((k,i)=>{const y=topT+pad+(H-topT-2*pad-rightH)/2+i*(bh+gap),ym=y+bh/2,on=hl.includes(k);
+      b+=box(xr,y,colW,bh,k,o,on);const ax=xa+colW+(apps-1)*8;b+=line(ax+2,cy+(ym-cy)*0.15,xr-3,ym,on);
+      if(wall&&wall.at===k)b+=wallMark(ax,cy+(ym-cy)*0.15,xr,ym,wall.label)});
+  }else{
+    // narrow: client, the app, then the blocks in two columns either side of a trunk line from the app; each block gets a
+    // short arrow off the trunk, so no arrow crosses a box. A note on the copies of the app becomes the app's sub label.
+    const bw=Math.min(180,W-2*pad),bh=46,x=(W-bw)/2,gap=26,cw=(W-2*pad-gap)/2,rows=Math.ceil(blocks.length/2);
+    const o2=Object.assign({},o,{notes:Object.assign({},o.notes||{},o.notes&&o.notes.apps?{app:o.notes.apps}:{})});
+    let y=topT+pad;b+=box(x,y,bw,bh,'client',o2,hl.includes('client'));const yc=y+bh;y+=bh+34;
+    const appH=bh+(apps-1)*7;for(let i=apps-1;i>=0;i--)b+=box(x+i*7,y+i*7,bw-(apps-1)*7,bh,'app',o2,hl.includes('app')&&i===0);
+    b+=line(W/2,yc+2,W/2,y-3,hl.includes('app'));if(wall&&wall.at==='app')b+=wallMark(W/2,yc,W/2,y,wall.label,true);
+    const ya=y+appH;y=ya+22;const yLast=y+(rows-1)*(bh+14)+bh/2;
+    if(blocks.length)b+='<line x1="'+r1(W/2)+'" y1="'+r1(ya)+'" x2="'+r1(W/2)+'" y2="'+r1(yLast)+'" stroke="var(--mute)" stroke-width="1.4"/>';
+    blocks.forEach((k,i)=>{const r=Math.floor(i/2),c=i%2,bx=c?W/2+gap/2:pad,by=y+r*(bh+14),ym=by+bh/2,on=hl.includes(k);
+      b+=box(bx,by,cw,bh,k,o2,on);const x1=W/2,x2=c?bx:bx+cw;b+=line(x1+(c?1:-1),ym,x2+(c?-3:3),ym,on);
+      if(wall&&wall.at===k){const mx=(x1+x2)/2;b+='<line x1="'+r1(mx)+'" y1="'+r1(ym-9)+'" x2="'+r1(mx)+'" y2="'+r1(ym+9)+'" stroke="var(--bad)" stroke-width="5" stroke-linecap="round"/>'}});
+    H=y+rows*(bh+14)+pad+(wall&&wall.at!=='app'&&wall.label?18:0);
+    if(wall&&wall.at!=='app'&&wall.label)b+=T(W/2,H-pad-2,'wall: '+wall.label,{fs:11,a:'middle',fill:'var(--bad)',w:700});
+  }
+  return svg(W,H,b,o.label||('The app and its blocks: '+['client','app'].concat(blocks).map(k=>(BLOCKS[k]||{name:k}).name).join(', ')))}
+
+// ------------------------------------------------------------------ 2. request timeline
+// o.rows: [{label, start?:ms, segs:[{ms, label?, c?:index or css, wait?:true}]}] on one shared time axis (o.max or the
+// latest end). A segment with wait:true is time spent queueing (hatched). o.unit (default 'ms'); o.marks: [{at, label}]
+// vertical dashed lines (arrivals, deadlines). Narrow widths put each row's label above its bar.
+function requestTimeline(o){o=o||{};const W=o.width||640,rows=o.rows||[],unit=o.unit||'ms',narrow=W<520,id='swwdH'+(uid++);
+  const labW=narrow?0:Math.min(150,Math.max(40,...rows.map(r=>tw(r.label,12)))+12),pad=8,x0=pad+labW,x1=W-pad-(narrow?4:54);
+  const end=r=>(r.start||0)+r.segs.reduce((s,g)=>s+g.ms,0),max=o.max||Math.max(...rows.map(end));
+  const sx=v=>x0+(x1-x0)*v/max,barH=narrow?18:20;let y=pad+(o.marks&&o.marks.length?14:0),b='';
+  b+='<defs><pattern id="'+id+'" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--soft)"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--mute)" stroke-width="2" opacity="0.55"/></pattern></defs>';
+  const col=(g,gi)=>typeof g.c==='number'?PAL[g.c%6]:(g.c||PAL[gi%6]);const legend={};
+  const y0=y;
+  rows.forEach(r=>{if(narrow){b+=T(pad,y+11,fit(r.label,12,W-2*pad),{fs:12,w:600});y+=15}else b+=T(x0-8,y+barH/2+4,fit(r.label,12,labW-10),{fs:12,a:'end',w:600});
+    let x=r.start||0;
+    r.segs.forEach((g,gi)=>{const xa=sx(x),xb=sx(x+g.ms),fill=g.wait?'url(#'+id+')':col(g,gi);
+      b+='<rect x="'+r1(xa)+'" y="'+r1(y)+'" width="'+r1(Math.max(1,xb-xa))+'" height="'+barH+'" fill="'+fill+'" opacity="'+(g.wait?1:0.9)+'" stroke="var(--card)" stroke-width="1"/>';
+      if(g.label){if(xb-xa>tw(g.label,10.5)+8)b+=T((xa+xb)/2,y+barH/2+4,g.label,{fs:10.5,a:'middle',fill:g.wait?'var(--ink)':'#fff',w:600});else legend[g.label]=g.wait?'url(#'+id+')':col(g,gi)}
+      x+=g.ms});
+    const t=end(r),ts=fmt(t)+' '+unit,tx=sx(t)+5;
+    if(o.totals!==false){if(tx+tw(ts,11)<=W-2)b+=T(tx,y+barH/2+4,ts,{fs:11,fill:'var(--mute)'});else b+=T(sx(t)-3,y-3,ts,{fs:11,a:'end',fill:'var(--mute)'})}
+    y+=barH+(narrow?10:8)});
+  (o.marks||[]).forEach(m=>{const x=sx(m.at);b+='<line x1="'+r1(x)+'" x2="'+r1(x)+'" y1="'+r1(y0-4)+'" y2="'+r1(y-4)+'" stroke="var(--bad)" stroke-dasharray="4 3" stroke-width="1.4"/>';
+    if(m.label){const right=x>W*0.6;b+=T(right?x-3:x+3,y0-6,fit(m.label,10.5,right?x-pad:W-x-pad),{fs:10.5,a:right?'end':'start',fill:'var(--bad)',w:600,cls:'halo'})}});
+  const ticks=linTicks(0,max,narrow?4:6);b+='<line x1="'+x0+'" x2="'+r1(x1)+'" y1="'+r1(y)+'" y2="'+r1(y)+'" stroke="var(--line)"/>';
+  ticks.forEach(v=>{const lab=fmt(v);b+='<line x1="'+r1(sx(v))+'" x2="'+r1(sx(v))+'" y1="'+r1(y)+'" y2="'+r1(y+4)+'" stroke="var(--mute)"/>'+T(Math.max(x0+tw(lab,10.5)/2,Math.min(x1-tw(lab,10.5)/2,sx(v))),y+16,lab,{fs:10.5,a:'middle',fill:'var(--mute)'})});
+  b+=T(W-pad,y+30,unit,{fs:10.5,a:'end',fill:'var(--mute)'});y+=34;
+  const lk=Object.keys(legend);if(lk.length){let lx=x0,ly=y+4;lk.forEach(k=>{const w=tw(k,10.5)+24;if(lx+w>W-pad&&lx>x0){lx=x0;ly+=15}
+    b+='<rect x="'+r1(lx)+'" y="'+r1(ly-8)+'" width="10" height="10" fill="'+legend[k]+'"/>'+T(lx+14,ly+1,k,{fs:10.5,fill:'var(--mute)'});lx+=w});y=ly+8}
+  return svg(W,y+4,b,o.label||'Request timeline')}
+
+// ------------------------------------------------------------------ 3. latency against load
+// o.series: [{name, points:[[util, ms]], c?, dash?:'5 4' (theory lines), dots?:false}]; x is utilisation 0 to 1 (o.xRange);
+// o.yLog for a log y axis; o.yRange; o.vline: {x, label} (e.g. capacity); o.xLabel, o.yLabel. The legend sits below the plot.
+function latencyLoad(o){o=o||{};const W=o.width||640,narrow=W<520,series=o.series||[];
+  const legRows=(()=>{let rows=1,lx=0;series.forEach(s=>{const w=tw(s.name,10.5)+30;if(lx+w>W-60&&lx>0){rows++;lx=0}lx+=w});return rows})();
+  const H=(o.height||(narrow?270:330))+legRows*15;const m={l:narrow?42:52,r:12,t:12,b:40+legRows*15},pw=W-m.l-m.r,ph=H-m.t-m.b;
+  const ys=series.flatMap(s=>s.points.map(p=>p[1])).filter(v=>v>0);const xr=o.xRange||[0,1];
+  const yr=o.yRange||(o.yLog?[Math.pow(10,Math.floor(Math.log10(Math.min(...ys)))),Math.pow(10,Math.ceil(Math.log10(Math.max(...ys))))]:[0,Math.max(...ys)*1.08]);
+  const sx=v=>m.l+pw*(v-xr[0])/(xr[1]-xr[0]);
+  const sy=o.yLog?(v=>m.t+ph*(1-(Math.log10(Math.max(v,yr[0]))-Math.log10(yr[0]))/(Math.log10(yr[1])-Math.log10(yr[0])))):(v=>m.t+ph*(1-(v-yr[0])/(yr[1]-yr[0])));
+  const id='swwdC'+(uid++);let b='<clipPath id="'+id+'"><rect x="'+m.l+'" y="'+(m.t-2)+'" width="'+pw+'" height="'+(ph+4)+'"/></clipPath>';
+  (o.yLog?logTicks(yr[0],yr[1]):linTicks(yr[0],yr[1],narrow?4:6)).forEach(v=>{b+='<line x1="'+m.l+'" x2="'+(m.l+pw)+'" y1="'+r1(sy(v))+'" y2="'+r1(sy(v))+'" stroke="var(--line)"/>'+T(m.l-5,sy(v)+4,fmt(v,v<1?1:0),{fs:10.5,a:'end',fill:'var(--mute)'})});
+  linTicks(xr[0],xr[1],narrow?4:5).forEach(v=>{b+='<line x1="'+r1(sx(v))+'" x2="'+r1(sx(v))+'" y1="'+(m.t+ph)+'" y2="'+(m.t+ph+4)+'" stroke="var(--mute)"/>'+T(sx(v),m.t+ph+15,Math.round(v*100)+'%',{fs:10.5,a:sx(v)>m.l+pw-14?'end':'middle',fill:'var(--mute)'})});
+  b+=T(m.l+pw/2,m.t+ph+31,o.xLabel||'utilisation (share of the time the server is busy)',{fs:11,a:'middle',fill:'var(--mute)'});
+  b+=T(12,m.t+ph/2,o.yLabel||'latency, ms'+(o.yLog?' (log)':''),{fs:11,a:'middle',fill:'var(--mute)',rot:-90});
+  if(o.vline){const x=sx(o.vline.x);b+='<line x1="'+r1(x)+'" x2="'+r1(x)+'" y1="'+m.t+'" y2="'+(m.t+ph)+'" stroke="var(--bad)" stroke-dasharray="4 3" stroke-width="1.4"/>';if(o.vline.label)b+=T(x-4,m.t+12,o.vline.label,{fs:11,a:'end',fill:'var(--bad)',w:600,cls:'halo'})}
+  b+='<g clip-path="url(#'+id+')">';
+  series.forEach((s,i)=>{const c=s.c||PAL[i%6],pts=s.points.filter(p=>p[1]!=null&&p[1]>0);if(!pts.length)return;
+    b+='<polyline fill="none" stroke="'+c+'" stroke-width="'+(s.dash?1.8:2.2)+'"'+(s.dash?' stroke-dasharray="'+s.dash+'"':'')+' points="'+pts.map(p=>r1(sx(p[0]))+','+r1(sy(p[1]))).join(' ')+'"/>';
+    if(s.dots!==false&&!s.dash)pts.forEach(p=>{b+='<circle cx="'+r1(sx(p[0]))+'" cy="'+r1(sy(p[1]))+'" r="3" fill="'+c+'" stroke="var(--card)" stroke-width="1"/>'})});
+  b+='</g>';
+  let lx=m.l,ly=H-legRows*15+4;series.forEach((s,i)=>{const c=s.c||PAL[i%6],w=tw(s.name,10.5)+30;if(lx+w>W-4&&lx>m.l){lx=m.l;ly+=15}
+    b+='<line x1="'+r1(lx)+'" x2="'+r1(lx+16)+'" y1="'+r1(ly-4)+'" y2="'+r1(ly-4)+'" stroke="'+c+'" stroke-width="2.2"'+(s.dash?' stroke-dasharray="'+s.dash+'"':'')+'/>'+T(lx+20,ly,s.name,{fs:10.5,fill:'var(--mute)'});lx+=w});
+  return svg(W,H,b,o.label||'Latency against utilisation')}
+
+// ------------------------------------------------------------------ 4. cluster view
+// o.nodes: [{name, role:'leader'|'follower'|'candidate'|'down', note?}] (three by default, named node 1 to node 3);
+// o.arrows: [{from, to, label?, bad?}] (replication or votes, by node name); o.partition: [names on the cut-off side];
+// o.term: a line under the title (e.g. 'term 3'); o.title.
+function clusterView(o){o=o||{};const W=o.width||640,narrow=W<520,id='swwdK'+(uid++);
+  const nodes=o.nodes||[{name:'node 1',role:'leader'},{name:'node 2',role:'follower'},{name:'node 3',role:'follower'}];
+  const pad=8,topT=(o.title?18:0)+(o.term?16:0),R=narrow?30:36,H=(narrow?250:240)+topT;
+  const pos={};const cx=W/2,n=nodes.length;
+  nodes.forEach((nd,i)=>{let x,y;if(n===3){const P=[[cx,topT+pad+R+16],[cx-Math.min(W*0.33,200),H-pad-R-30],[cx+Math.min(W*0.33,200),H-pad-R-30]];[x,y]=P[i]}
+    else{x=pad+R+(W-2*pad-2*R)*(n===1?0.5:i/(n-1));y=topT+(H-topT)/2}pos[nd.name]=[x,y]});
+  let b=arrowDefs(id);if(o.title)b+=T(pad,13,fit(o.title,12,W-2*pad),{fs:12,w:600,fill:'var(--mute)'});if(o.term)b+=T(pad,topT-3,o.term,{fs:11,fill:'var(--mute)'});
+  if(o.partition&&o.partition.length){const cut=o.partition.map(k=>pos[k]).filter(Boolean),rest=nodes.filter(nd=>!o.partition.includes(nd.name)).map(nd=>pos[nd.name]);
+    const a=[cut.reduce((s,p)=>s+p[0],0)/cut.length,cut.reduce((s,p)=>s+p[1],0)/cut.length],c=[rest.reduce((s,p)=>s+p[0],0)/rest.length,rest.reduce((s,p)=>s+p[1],0)/rest.length];
+    const mx=(a[0]+c[0])/2,my=(a[1]+c[1])/2,dx=c[0]-a[0],dy=c[1]-a[1],L=Math.hypot(dx,dy)||1,nx=-dy/L,ny=dx/L,E=Math.max(W,H);
+    b+='<line x1="'+r1(mx-nx*E)+'" y1="'+r1(my-ny*E)+'" x2="'+r1(mx+nx*E)+'" y2="'+r1(my+ny*E)+'" stroke="var(--bad)" stroke-width="2.2" stroke-dasharray="8 5"/>';
+    const lab='network partition',lw=tw(lab,11);const sgn=(mx+nx*100<W/2)?1:-1;let tx=Math.max(pad+lw/2,Math.min(W-pad-lw/2,mx+sgn*nx*(narrow?110:220))),ty=my+sgn*ny*(narrow?110:220)-6;ty=Math.max(topT+14,Math.min(H-8,ty));
+    b+=T(tx,ty,lab,{fs:11,a:'middle',fill:'var(--bad)',w:700,cls:'halo'})}
+  (o.arrows||[]).forEach(ar=>{const p=pos[ar.from],q=pos[ar.to];if(!p||!q)return;const dx=q[0]-p[0],dy=q[1]-p[1],L=Math.hypot(dx,dy),ux=dx/L,uy=dy/L,off=4;
+    const x1=p[0]+ux*(R+3)-uy*off,y1=p[1]+uy*(R+3)+ux*off,x2=q[0]-ux*(R+5)-uy*off,y2=q[1]-uy*(R+5)+ux*off;
+    b+='<line x1="'+r1(x1)+'" y1="'+r1(y1)+'" x2="'+r1(x2)+'" y2="'+r1(y2)+'" stroke="'+(ar.bad?'var(--bad)':'var(--acc)')+'" stroke-width="1.8"'+(ar.bad?' stroke-dasharray="4 3"':'')+' marker-end="url(#'+id+'b)"/>';
+    if(ar.label){const lw=tw(ar.label,10.5),d=Math.abs(uy)*lw/2+Math.abs(ux)*7+4,mx=(x1+x2)/2-uy*d,my=(y1+y2)/2+ux*d+4;b+=T(Math.max(pad+lw/2,Math.min(W-pad-lw/2,mx)),my,ar.label,{fs:10.5,a:'middle',fill:'var(--mute)',cls:'halo'})}});
+  nodes.forEach(nd=>{const [x,y]=pos[nd.name],down=nd.role==='down',lead=nd.role==='leader',cand=nd.role==='candidate';
+    b+='<circle cx="'+r1(x)+'" cy="'+r1(y)+'" r="'+R+'" fill="'+(lead?'var(--acc2)':'var(--card)')+'" stroke="'+(down?'var(--mute)':lead?'var(--acc)':cand?'var(--c5)':'var(--line)')+'" stroke-width="'+(lead?2.4:1.5)+'"'+(down?' stroke-dasharray="4 3" opacity="0.6"':'')+'/>';
+    const nm=String(nd.name),base=narrow?11.5:12.5,fits=f=>nm.length*0.64*f<=2*R-8;
+    if(fits(base)||nm.indexOf(' ')<0){const nfs=Math.min(base,(2*R-8)/(Math.max(1,nm.length)*0.64));b+=T(x,y+1,nm,{fs:r1(nfs),a:'middle',w:700,fill:down?'var(--mute)':'var(--ink)'})}
+    else{const i=nm.indexOf(' '),l1=nm.slice(0,i),l2=nm.slice(i+1),nfs=Math.min(base-1,(2*R-10)/(Math.max(l1.length,l2.length)*0.64));
+      b+=T(x,y-9,l1,{fs:r1(nfs),a:'middle',w:700,fill:down?'var(--mute)':'var(--ink)'})+T(x,y+3,l2,{fs:r1(nfs),a:'middle',w:700,fill:down?'var(--mute)':'var(--ink)'})}
+    b+=T(x,y+15,down?'down':nd.role,{fs:10.5,a:'middle',fill:lead?'var(--acc)':down?'var(--bad)':'var(--mute)',w:lead?700:400});
+    if(down)b+='<path d="M'+r1(x-R*0.55)+','+r1(y-R*0.55)+' L'+r1(x+R*0.55)+','+r1(y+R*0.55)+' M'+r1(x+R*0.55)+','+r1(y-R*0.55)+' L'+r1(x-R*0.55)+','+r1(y+R*0.55)+'" stroke="var(--bad)" stroke-width="2.5" opacity="0.8"/>';
+    if(nd.note){const lw=tw(nd.note,10.5),ty=y+R+14;b+=T(Math.max(pad+lw/2,Math.min(W-pad-lw/2,x)),ty,fit(nd.note,10.5,W-2*pad),{fs:10.5,a:'middle',fill:'var(--mute)',cls:'halo'})}});
+  return svg(W,H,b,o.label||('Cluster: '+nodes.map(nd=>nd.name+' '+nd.role).join(', ')))}
+
+function draw(el,kind,o){o=Object.assign({},o||{});style();const w=Math.max(260,Math.floor(el.getBoundingClientRect().width||el.clientWidth||640));o.width=o.width||w;
+  const f={systemDiagram,requestTimeline,latencyLoad,clusterView}[kind];if(!f)throw new Error('SWWD: no figure '+kind);el.innerHTML=f(o);return el}
+root.SWWD={systemDiagram,requestTimeline,latencyLoad,clusterView,draw,fmt,BLOCKS};
+})(typeof window!=='undefined'?window:globalThis);
+</script>
+<script>/* 21_js_rd_common.js */
+// ---- Reading tab: shared helpers and the step-animation controller (play, pause, step, scrub, speed). Copied from the explainer-page skill templates ----
+// Every 2D animation uses RD.anim. It plays by itself once at least half of its card is on screen in the visible tab (2026-11-06),
+// pauses off screen and resumes on return, stops for good when the reader takes a control or it reaches its last step, and never moves by itself under reduced motion.
+window.RD=(function(){
+  const RM=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const stat=(k,v,d)=>'<div class="stat"><div class="k">'+k+'</div><div class="v">'+v+'</div><div class="d">'+(d||'')+'</div></div>';
+  const onRender=f=>{(window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER['t-read']=window.TAB_RENDER['t-read']||[]).push(f)};
+  // o: {card, ctl (element id), n (number of steps), draw(i), ms (time on each step, default 3600 so its caption can be read), label, list (id of the ol.sx step list on the left), auto (false: a widget, never autoplays), start (the step it opens on)}
+  function anim(o){
+    const card=document.getElementById(o.card),ctl=document.getElementById(o.ctl);
+    const st={i:o.start||0,n:o.n,play:false,timer:0,vis:false,started:false,spd:1,user:false,ended:false};
+    const pid=o.ctl+'-';
+    ctl.innerHTML='<button id="'+pid+'b" aria-label="Previous step" title="Previous step">&#9664;&#9664;</button>'+
+      '<button id="'+pid+'p" class="an-play" aria-label="Play">&#9654; Play</button>'+
+      '<button id="'+pid+'f" aria-label="Next step" title="Next step">&#9654;&#9654;</button>'+
+      '<input type="range" id="'+pid+'s" min="0" max="'+(st.n-1)+'" value="0" step="1" aria-label="'+(o.label||'Step')+'">'+
+      '<label class="small">Speed <select id="'+pid+'v"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label>';
+    const $=s=>document.getElementById(pid+s);
+    // fwd: the step moved forward by one, so marks drawn with class rd-new ease in (CSS) and the caption fades in
+    // the step list on the left: one item per step, the current one marked, a click jumps to it (and stops autoplay)
+    function bindList(id){const L=id&&document.getElementById(id);st.lis=L?[...L.children]:[];
+      st.lis.forEach((li,i)=>{li.tabIndex=0;li.setAttribute('role','button');const j=()=>{st.user=true;setPlay(false);st.i=i;show()};li.onclick=j;li.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();j()}}})}
+    function show(fwd){const sc=$('s');sc.max=st.n-1;sc.value=st.i;(st.lis||[]).forEach((li,i)=>{li.classList.toggle('on',i===st.i);li.classList.toggle('done',i<st.i);if(i===st.i)li.setAttribute('aria-current','step');else li.removeAttribute('aria-current')});card.classList.toggle('rd-fwd',!!fwd);o.draw(st.i);
+      if(fwd&&!RM)card.querySelectorAll('.an-cap').forEach(c=>{c.classList.remove('rd-fade');void c.offsetWidth;c.classList.add('rd-fade')})}
+    const live=()=>st.vis&&!document.hidden&&card.offsetParent!==null;
+    function tick(){st.timer=0;if(!st.play||!live())return;
+      if(st.i>=st.n-1){st.ended=true;setPlay(false);return}st.i++;show(true);if(st.i>=st.n-1){st.ended=true;setPlay(false);return}
+      st.timer=setTimeout(tick,(o.ms||3600)/st.spd)}
+    function kick(){if(st.play&&live()&&!st.timer)st.timer=setTimeout(tick,(o.ms||3600)/st.spd);else if(!live()&&st.timer){clearTimeout(st.timer);st.timer=0}}
+    function setPlay(p){st.play=p;$('p').innerHTML=p?'&#10073;&#10073; Pause':'&#9654; Play';$('p').setAttribute('aria-label',p?'Pause':'Play');
+      if(!p&&st.timer){clearTimeout(st.timer);st.timer=0}if(p&&st.i>=st.n-1){st.i=0;show()}kick()}
+    $('p').addEventListener('click',()=>{st.user=true;setPlay(!st.play)});
+    $('f').addEventListener('click',()=>{st.user=true;setPlay(false);const m=st.i<st.n-1;st.i=Math.min(st.n-1,st.i+1);show(m)});
+    $('b').addEventListener('click',()=>{st.user=true;setPlay(false);st.i=Math.max(0,st.i-1);show()});
+    $('s').addEventListener('input',e=>{st.user=true;setPlay(false);st.i=+e.target.value;show()});
+    $('v').addEventListener('change',e=>{st.spd=+e.target.value});
+    // autoplay on view: once at least half the card is visible, unless the reader has taken a control or it has finished
+    // o.auto===false makes it a widget the reader drives (the long-replay rule, case b): it never plays by itself
+    function auto(){if(o.auto!==false&&!RM&&!st.user&&!st.ended&&!st.play&&live())setPlay(true)}
+    if('IntersectionObserver' in window){new IntersectionObserver(es=>{const e=es[es.length-1];st.vis=e.isIntersecting&&(e.intersectionRatio>=.5||e.intersectionRect.height>=innerHeight*.5);
+      if(st.vis)auto();kick()},{threshold:[0,.25,.5,.75]}).observe(card)}else st.vis=true;
+    bindList(o.list);
+    document.addEventListener('visibilitychange',kick);
+    onRender(()=>{show();kick()});
+    show();
+    return {
+      // restart from step 0 with a new step count (used when a mode toggle changes the sequence)
+      // a mode toggle: restart from step 0 with a new step count (and optionally a new step list) and replay, the one exception to "stops for good"
+      reset(n,list){setPlay(false);st.n=n;st.i=0;st.ended=false;st.user=false;if(list)bindList(list);show();auto()},
+      // jump to a step; pass byCode=true when page code (not the reader) moves it, so autoplay is not switched off
+      go(i,byCode){if(!byCode)st.user=true;setPlay(false);st.i=Math.max(0,Math.min(st.n-1,i));show()},
+      redraw(){card.classList.remove('rd-fwd');o.draw(st.i)},
+      play(){if(!RM)setPlay(true)},
+      get i(){return st.i}, get n(){return st.n}
+    };
+  }
+  // width available inside an element (falls back when the tab is hidden)
+  const width=el=>{const w=el&&el.clientWidth;return w&&w>40?w:Math.max(280,Math.min(860,(document.documentElement.clientWidth||900)-60))};
+  // tab links inside HTML written by a script (99_js_tabs.js only binds the links present at load)
+  function tabLinks(el){el.addEventListener('click',e=>{const a=e.target.closest('a[data-tab]');if(!a)return;e.preventDefault();
+    const b=document.querySelector('#tabs button[data-t="'+a.dataset.tab+'"]');if(b){b.click();document.getElementById('tabs').scrollIntoView({block:'start'})}})}
+  return {RM,esc,stat,anim,onRender,width,tabLinks};
+})();
+RD.onResize=f=>{let t=0;addEventListener('resize',()=>{const r=document.getElementById('t-read');if(!r||r.hidden||r.offsetParent===null)return;clearTimeout(t);t=setTimeout(f,60)})};
+RD.svg=(w,h,body,label)=>'<svg viewBox="0 0 '+w+' '+h+'" width="'+w+'" height="'+h+'" role="img" aria-label="'+(label||'')+'">'+body+'</svg>';
+RD.t=(x,y,s,o)=>{o=o||{};return '<text x="'+x+'" y="'+y+'"'+(o.a?' text-anchor="'+o.a+'"':'')+' font-size="'+(o.fs||12)+'"'+(o.fill?' fill="'+o.fill+'"':'')+(o.w?' font-weight="'+o.w+'"':'')+'>'+s+'</text>'};
+// segmented buttons: el contains <button data-m>; calls f(value)
+RD.seg=(el,f)=>el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;el.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));f(b.dataset.m)});
+// section nav highlight
+(function(){const nav=document.getElementById('rd-nav');if(!nav||!('IntersectionObserver' in window))return;
+  const links=[...nav.querySelectorAll('a')];const map={};links.forEach(a=>map[a.getAttribute('href').slice(1)]=a);
+  const io=new IntersectionObserver(es=>{es.forEach(en=>{if(en.isIntersecting){links.forEach(a=>a.classList.remove('cur'));const a=map[en.target.id];if(a){a.classList.add('cur');nav.scrollLeft=Math.max(0,a.offsetLeft-40)}}})},{rootMargin:'-45% 0px -50% 0px'});
+  Object.keys(map).forEach(id=>{const s=document.getElementById(id);if(s)io.observe(s)});})();
+</script>
+<script>/* 22_js_lq_data.js */
+// written by src/code/l5_theory.py from the world's numbers.json and src/runs/l5_*.json; do not edit by hand
+window.LQ={"knee":{"poisson_p50":[[0.3,5.681],[0.5,6.302],[0.7,8.958],[0.8,11.619],[0.9,18.592],[0.95,42.918]],"poisson_p50_spread":[[0.3,0.0139],[0.5,0.0102],[0.7,0.0218],[0.8,0.1229],[0.9,0.1297],[0.95,0.3721],[1.0,0.7003]],"poisson_p50_100":242.229,"poisson_p99":[[0.3,15.499],[0.5,22.004],[0.7,33.298],[0.8,48.733],[0.9,131.589],[0.95,303.448]],"poisson_p99_spread":[[0.3,0.1023],[0.5,0.1193],[0.7,0.1266],[0.8,0.6016],[0.9,0.4101],[0.95,0.6646],[1.0,0.1896]],"poisson_p99_100":649.376,"poisson_mean":[[0.3,6.622],[0.5,7.969],[0.7,10.994],[0.8,14.683],[0.9,27.928],[0.95,68.361]],"poisson_mean_spread":[[0.3,0.0192],[0.5,0.0251],[0.7,0.0738],[0.8,0.2899],[0.9,0.1696],[0.95,0.7586],[1.0,0.5141]],"poisson_mean_100":231.859,"even_p50":[[0.3,5.845],[0.5,5.219],[0.7,5.228],[0.8,5.181],[0.9,5.15],[0.95,5.094]],"even_p50_spread":[[0.3,0.0269],[0.5,0.0105],[0.7,0.001],[0.8,0.0019],[0.9,0.001],[0.95,0.0214],[1.0,0.8387]],"even_p50_100":59.915,"even_p99":[[0.3,10.134],[0.5,9.692],[0.7,16.12],[0.8,18.905],[0.9,22.77],[0.95,26.059]],"even_p99_spread":[[0.3,0.0284],[0.5,0.0124],[0.7,0.0203],[0.8,0.0187],[0.9,0.0329],[0.95,0.0268],[1.0,0.7057]],"even_p99_100":77.583,"even_mean":[[0.3,5.955],[0.5,5.394],[0.7,5.789],[0.8,6.092],[0.9,7.057],[0.95,8.781]],"even_mean_spread":[[0.3,0.0196],[0.5,0.0106],[0.7,0.0138],[0.8,0.0036],[0.9,0.0241],[0.95,0.0581],[1.0,0.7883]],"even_mean_100":58.738,"mm1_p50":[[0.3,4.799],[0.5,6.539],[0.7,10.598],[0.8,15.673],[0.9,30.895],[0.95,61.34]],"mm1_p99":[[0.3,29.346],[0.5,40.905],[0.7,67.874],[0.8,101.586],[0.9,202.723],[0.95,404.996]],"mm1_mean":[[0.3,6.725],[0.5,9.235],[0.7,15.091],[0.8,22.412],[0.9,44.373],[0.95,88.296]],"md1_p50":[[0.3,4.842],[0.5,4.849],[0.7,8.05],[0.8,10.469],[0.9,18.097],[0.95,33.434]],"md1_p99":[[0.3,13.15],[0.5,19.5],[0.7,33.33],[0.8,50.33],[0.9,101.03],[0.95,202.22]],"md1_mean":[[0.3,5.783],[0.5,7.034],[0.7,9.962],[0.8,13.647],[0.9,24.858],[0.95,47.8]]},"S":4.3923,"offset":0.45,"cap":227.67,"tl":{"p80":[[5.35,0.0,4.39],[12.79,0.0,4.39],[21.49,0.0,4.39],[37.17,0.0,4.39],[44.56,0.0,4.39],[58.59,0.0,4.39],[58.75,4.23,4.39],[62.2,5.18,4.39],[77.96,0.0,4.39],[83.71,0.0,4.39],[96.4,0.0,4.39],[97.06,3.73,4.39]],"p90":[[1.33,0.0,4.39],[5.16,0.56,4.39],[7.42,2.7,4.39],[11.94,2.57,4.39],[16.73,2.16,4.39],[17.06,6.23,4.39],[17.13,10.55,4.39],[25.99,6.08,4.39],[27.46,9.01,4.39],[28.76,12.09,4.39],[55.29,0.0,4.39],[58.39,1.29,4.39]],"e90":[[4.88,0.0,4.39],[9.76,0.0,4.39],[14.64,0.0,4.39],[19.52,0.0,4.39],[24.4,0.0,4.39],[29.28,0.0,4.39],[34.16,0.0,4.39],[39.04,0.0,4.39],[43.92,0.0,4.39],[48.8,0.0,4.39],[53.68,0.0,4.39],[58.56,0.0,4.39]]},"hist":{"repeat":1,"n":4740,"bins_ms":[0.0,1.0,2.0,3.0,4.0,5.0,6.0,7.0,8.0,9.0,10.0,11.0,12.0,13.0,14.0,15.0,16.0,17.0,18.0,19.0,20.0,21.0,22.0,23.0,24.0,25.0,26.0,27.0,28.0,29.0,30.0,31.0,32.0,33.0,34.0,35.0,36.0,37.0,38.0,39.0,40.0,41.0,42.0,43.0,44.0,45.0,46.0,47.0,48.0,49.0,50.0,51.0,52.0,53.0,54.0,55.0,56.0,57.0,58.0,59.0,60.0,61.0,62.0,63.0,64.0,65.0,66.0,67.0,68.0,69.0,70.0,71.0,72.0,73.0,74.0,75.0,76.0,77.0,78.0,79.0,80.0],"counts":[0,0,0,0,414,1025,371,304,365,354,241,209,206,178,130,124,101,101,77,62,64,59,43,40,28,33,29,14,15,19,21,16,12,14,10,9,6,3,1,5,3,3,1,0,2,2,2,2,1,1,2,1,0,0,1,0,0,1,4,1,1,2,0,1,2,0,0,0,1,0,0,1,2,0,0,0,0,0,0,0],"above_80ms":0,"summary":{"n":4740,"mean":10.933,"p50":8.736,"p90":20.098,"p99":36.444,"p999":64.597,"max":72.649},"share_above_mean":0.3553,"slowest_10_ms":[60.72,61.14,61.92,63.04,64.59,64.6,68.84,71.53,72.01,72.65],"min_ms":4.47,"note":"min_ms added afterwards from the raw samples (~/kb_data/swe/l5/hist_samples.json, the same repeat); l5_runs.py now records it"},"erl":{"1":{"0.5":{"p_wait":0.5,"mean":2.0,"p99":9.21},"0.7":{"p_wait":0.7,"mean":3.33,"p99":15.35},"0.8":{"p_wait":0.8,"mean":5.0,"p99":23.03},"0.9":{"p_wait":0.9,"mean":10.0,"p99":46.05},"0.95":{"p_wait":0.95,"mean":20.0,"p99":92.1}},"2":{"0.5":{"p_wait":0.333,"mean":1.33,"p99":5.67},"0.7":{"p_wait":0.576,"mean":1.96,"p99":8.27},"0.8":{"p_wait":0.711,"mean":2.78,"p99":11.94},"0.9":{"p_wait":0.853,"mean":5.26,"p99":23.34},"0.95":{"p_wait":0.926,"mean":10.26,"p99":46.33}},"4":{"0.5":{"p_wait":0.174,"mean":1.09,"p99":4.76},"0.7":{"p_wait":0.429,"mean":1.36,"p99":5.49},"0.8":{"p_wait":0.596,"mean":1.75,"p99":6.89},"0.9":{"p_wait":0.788,"mean":2.97,"p99":12.19},"0.95":{"p_wait":0.891,"mean":5.46,"p99":23.57}},"8":{"0.5":{"p_wait":0.059,"mean":1.01,"p99":4.62},"0.7":{"p_wait":0.271,"mean":1.11,"p99":4.78},"0.8":{"p_wait":0.458,"mean":1.29,"p99":5.15},"0.9":{"p_wait":0.702,"mean":1.88,"p99":7.09},"0.95":{"p_wait":0.844,"mean":3.11,"p99":12.37}},"16":{"0.5":{"p_wait":0.009,"mean":1.0,"p99":4.61},"0.7":{"p_wait":0.13,"mean":1.03,"p99":4.64},"0.8":{"p_wait":0.305,"mean":1.1,"p99":4.73},"0.9":{"p_wait":0.591,"mean":1.37,"p99":5.27},"0.95":{"p_wait":0.78,"mean":1.98,"p99":7.22}}},"streams":{"window":40.0,"series10":[[0.19,27.0],[0.39,29.0],[0.59,32.0],[0.79,31.0],[1.0,30.0],[1.2,31.0],[1.4,29.0],[1.6,29.0],[1.8,28.0],[2.0,27.0],[2.2,25.0],[2.4,21.0],[2.61,21.0],[2.81,22.0],[3.01,18.0],[3.21,22.0],[3.41,23.0],[3.61,25.0],[3.81,26.0],[4.01,27.0],[4.21,25.0],[4.41,28.0],[4.62,25.0],[4.82,30.0],[5.02,30.0],[5.22,28.0],[5.42,31.0],[5.62,31.0],[5.82,29.0],[6.02,34.0],[6.22,33.0],[6.43,30.0],[6.63,31.0],[6.83,30.0],[7.03,30.0],[7.23,30.0],[7.43,27.0],[7.63,29.0],[7.83,29.0],[8.03,28.0],[8.24,28.0],[8.44,26.0],[8.64,23.0],[8.84,24.0],[9.04,25.0],[9.24,23.0],[9.44,23.0],[9.64,23.0],[9.84,23.0],[10.04,22.0],[10.25,24.0],[10.45,25.0],[10.65,26.0],[10.85,25.0],[11.05,25.0],[11.25,25.0],[11.45,25.0],[11.66,24.0],[11.86,26.0],[12.06,23.0],[12.26,23.0],[12.46,24.0],[12.66,25.0],[12.86,20.0],[13.06,19.0],[13.26,17.0],[13.46,17.0],[13.67,17.0],[13.87,19.0],[14.07,21.0],[14.27,18.0],[14.47,21.0],[14.67,21.0],[14.87,19.0],[15.07,19.0],[15.27,23.0],[15.48,22.0],[15.68,22.0],[15.88,21.0],[16.08,22.0],[16.28,21.0],[16.48,23.0],[16.68,23.0],[16.88,22.0],[17.08,24.0],[17.28,24.0],[17.48,28.0],[17.69,26.0],[17.89,24.0],[18.09,28.0],[18.29,32.0],[18.49,32.0],[18.69,30.0],[18.89,27.0],[19.09,26.0],[19.29,26.0],[19.5,26.0],[19.7,24.0],[19.9,20.0],[20.1,19.0],[20.3,18.0],[20.5,16.0],[20.7,15.0],[20.9,15.0],[21.1,18.0],[21.31,19.0],[21.51,19.0],[21.71,18.0],[21.91,20.0],[22.11,23.0],[22.31,28.0],[22.51,28.0],[22.71,28.0],[22.92,26.0],[23.12,29.0],[23.32,28.0],[23.52,27.0],[23.72,28.0],[23.92,28.0],[24.12,28.0],[24.32,29.0],[24.52,29.0],[24.72,26.0],[24.93,23.0],[25.13,25.0],[25.33,28.0],[25.53,29.0],[25.73,28.0],[25.93,27.0],[26.13,29.0],[26.33,29.0],[26.53,29.0],[26.74,26.0],[26.94,25.0],[27.14,21.0],[27.34,21.0],[27.54,23.0],[27.74,21.0],[27.94,18.0],[28.14,16.0],[28.35,16.0],[28.55,18.0],[28.75,15.0],[28.95,17.0],[29.15,20.0],[29.35,21.0],[29.55,22.0],[29.75,24.0],[29.95,26.0],[30.15,29.0],[30.35,31.0],[30.56,30.0],[30.76,31.0],[30.96,29.0],[31.16,31.0],[31.36,33.0],[31.56,30.0],[31.76,33.0],[31.96,34.0],[32.16,35.0],[32.37,38.0],[32.57,35.0],[32.77,34.0],[32.97,34.0],[33.17,34.0],[33.37,33.0],[33.57,36.0],[33.77,36.0],[33.98,33.0],[34.18,32.0],[34.38,29.0],[34.58,30.0],[34.78,30.0],[34.98,28.0],[35.18,28.0],[35.38,30.0],[35.58,28.0],[35.78,29.0],[35.98,26.0],[36.19,27.0],[36.39,29.0],[36.59,28.0],[36.79,28.0],[36.99,30.0],[37.19,29.0],[37.39,27.0],[37.59,26.0],[37.8,24.0],[38.0,24.0],[38.2,24.0],[38.4,23.0],[38.6,23.0],[38.8,21.0],[39.0,21.0],[39.2,22.0],[39.41,21.0],[39.61,18.0],[39.81,19.0]],"series20":[[0.19,58.0],[0.39,57.0],[0.59,56.0],[0.79,58.0],[0.99,59.0],[1.19,57.0],[1.39,55.0],[1.59,55.0],[1.79,54.0],[2.0,51.0],[2.2,53.0],[2.4,53.0],[2.6,48.0],[2.8,48.0],[3.0,47.0],[3.2,48.0],[3.4,47.0],[3.61,42.0],[3.81,41.0],[4.01,45.0],[4.21,45.0],[4.41,44.0],[4.61,45.0],[4.81,40.0],[5.01,38.0],[5.21,41.0],[5.41,41.0],[5.62,45.0],[5.82,45.0],[6.02,50.0],[6.22,52.0],[6.42,51.0],[6.62,49.0],[6.82,48.0],[7.02,47.0],[7.22,44.0],[7.42,46.0],[7.63,49.0],[7.83,45.0],[8.03,48.0],[8.23,48.0],[8.43,45.0],[8.63,43.0],[8.83,46.0],[9.03,45.0],[9.23,50.0],[9.43,52.0],[9.64,54.0],[9.84,57.0],[10.04,56.0],[10.24,56.0],[10.44,53.0],[10.64,47.0],[10.84,46.0],[11.04,46.0],[11.24,46.0],[11.45,46.0],[11.65,46.0],[11.85,46.0],[12.05,51.0],[12.25,48.0],[12.45,48.0],[12.65,46.0],[12.85,52.0],[13.05,57.0],[13.26,62.0],[13.46,65.0],[13.66,65.0],[13.86,66.0],[14.06,61.0],[14.26,65.0],[14.46,65.0],[14.66,63.0],[14.86,64.0],[15.06,62.0],[15.27,61.0],[15.47,58.0],[15.67,57.0],[15.87,53.0],[16.07,52.0],[16.27,50.0],[16.47,50.0],[16.67,50.0],[16.87,46.0],[17.08,49.0],[17.28,51.0],[17.48,52.0],[17.68,57.0],[17.88,62.0],[18.08,57.0],[18.28,55.0],[18.48,53.0],[18.68,59.0],[18.88,58.0],[19.09,57.0],[19.29,58.0],[19.49,53.0],[19.69,50.0],[19.89,51.0],[20.09,44.0],[20.29,39.0],[20.49,37.0],[20.69,41.0],[20.9,41.0],[21.1,42.0],[21.3,39.0],[21.5,42.0],[21.7,44.0],[21.9,43.0],[22.1,45.0],[22.3,49.0],[22.5,48.0],[22.7,48.0],[22.91,47.0],[23.11,48.0],[23.31,51.0],[23.51,50.0],[23.71,51.0],[23.91,51.0],[24.11,55.0],[24.31,55.0],[24.51,56.0],[24.72,53.0],[24.92,50.0],[25.12,51.0],[25.32,54.0],[25.52,54.0],[25.72,50.0],[25.92,52.0],[26.12,52.0],[26.32,57.0],[26.52,53.0],[26.72,47.0],[26.93,50.0],[27.13,52.0],[27.33,48.0],[27.53,49.0],[27.73,49.0],[27.93,45.0],[28.13,50.0],[28.33,49.0],[28.53,52.0],[28.73,50.0],[28.93,54.0],[29.14,56.0],[29.34,58.0],[29.54,62.0],[29.74,61.0],[29.94,63.0],[30.14,61.0],[30.34,58.0],[30.54,58.0],[30.74,55.0],[30.95,51.0],[31.15,52.0],[31.35,51.0],[31.55,52.0],[31.75,49.0],[31.95,47.0],[32.15,51.0],[32.35,49.0],[32.56,49.0],[32.76,53.0],[32.96,55.0],[33.16,55.0],[33.36,56.0],[33.56,54.0],[33.76,52.0],[33.96,49.0],[34.16,46.0],[34.36,48.0],[34.56,45.0],[34.77,46.0],[34.97,46.0],[35.17,46.0],[35.37,43.0],[35.57,42.0],[35.77,41.0],[35.97,37.0],[36.17,36.0],[36.37,41.0],[36.58,44.0],[36.78,41.0],[36.98,44.0],[37.18,42.0],[37.38,44.0],[37.58,45.0],[37.78,42.0],[37.98,40.0],[38.18,42.0],[38.38,43.0],[38.59,43.0],[38.79,47.0],[38.99,39.0],[39.19,37.0],[39.39,37.0],[39.59,34.0],[39.79,35.0],[39.99,37.0]],"l10":25.559,"l20":49.348,"g10":25.591,"g20":49.794,"rep10":1,"rep20":0},"pool":{"split_p99_x":[[0.4745,21.318],[0.6642,31.772],[0.7591,48.449],[0.854,69.967],[0.9015,111.033]],"shared_p99_x":[[0.4745,9.749],[0.6642,13.053],[0.7591,18.282],[0.854,35.793],[0.9015,51.673]],"th_split_x":[[0.4745,18.4],[0.6642,29.6],[0.7591,41.5],[0.854,68.8],[0.9015,102.1]],"th_shared_x":[[0.4745,7.9],[0.6642,11.5],[0.7591,15.9],[0.854,29.3],[0.9015,55.6]],"ymax":140},"pooltab":"<table class=\"dl-t\"><tr><th>Reads per second</th><th>Busy, split / shared</th><th>Split: p50, p99 (spread)</th><th>4 &times; M/D/1 p99</th><th>Shared: p50, p99 (spread)</th><th>M/D/4 p99</th></tr><tr><td class=\"n\">434</td><td class=\"n\">47% / 50%</td><td class=\"n\">5.7, 21.3 ms (0.08)</td><td class=\"n\">18.4 ms</td><td class=\"n\">5.2, 9.7 ms (0.05)</td><td class=\"n\">7.9 ms</td></tr><tr><td class=\"n\">607</td><td class=\"n\">66% / 70%</td><td class=\"n\">8.0, 31.8 ms (0.05)</td><td class=\"n\">29.6 ms</td><td class=\"n\">5.3, 13.1 ms (0.06)</td><td class=\"n\">11.5 ms</td></tr><tr><td class=\"n\">694</td><td class=\"n\">76% / 80%</td><td class=\"n\">10.0, 48.4 ms (0.09)</td><td class=\"n\">41.5 ms</td><td class=\"n\">5.7, 18.3 ms (0.36)</td><td class=\"n\">15.9 ms</td></tr><tr><td class=\"n\">781</td><td class=\"n\">85% / 90%</td><td class=\"n\">14.1, 70.0 ms (0.18)</td><td class=\"n\">68.8 ms</td><td class=\"n\">7.9, 35.8 ms (0.45)</td><td class=\"n\">29.3 ms</td></tr><tr><td class=\"n\">824</td><td class=\"n\">90% / 95%</td><td class=\"n\">19.7, 111.0 ms (0.23)</td><td class=\"n\">102.1 ms</td><td class=\"n\">13.3, 51.7 ms (0.27)</td><td class=\"n\">55.6 ms</td></tr></table>"};
+</script>
+<script>/* 25_js_lq_figs.js */
+// ---- Lesson 5's Reading figures: the system, the latency histogram, the fan-out widget, the timelines, the knee stepper,
+// Little's law on the streams, and the pool. Data: window.LQ (22_js_lq_data.js, written by src/code/l5_theory.py);
+// the world's figures: window.SWWD (world_draw.js). Every chart is sized from its container and redrawn on resize.
+(function(){
+if(!window.LQ||!window.SWWD)return;
+const $=id=>document.getElementById(id),D=window.LQ,W=window.SWWD;
+const r1=x=>Math.round(x*10)/10;
+const T=(x,y,s,o)=>{o=o||{};return '<text x="'+r1(x)+'" y="'+r1(y)+'" font-size="'+(o.fs||12)+'" fill="'+(o.fill||'var(--ink)')+'"'+(o.a?' text-anchor="'+o.a+'"':'')+(o.w?' font-weight="'+o.w+'"':'')+(o.cls?' class="'+o.cls+'"':'')+(o.rot?' transform="rotate('+o.rot+' '+r1(x)+' '+r1(y)+')"':'')+'>'+s+'</text>'};
+const SVG=(w,h,b,l)=>'<svg class="swwd" viewBox="0 0 '+r1(w)+' '+r1(h)+'" width="'+r1(w)+'" height="'+r1(h)+'" role="img" aria-label="'+(l||'')+'" style="display:block;max-width:100%">'+b+'</svg>';
+const wid=el=>RD.width(el);
+const draws=[];const reg=f=>{draws.push(f);RD.onRender(f)};RD.onResize(()=>draws.forEach(f=>{try{f()}catch(e){}}));
+
+// 0. the app with this lesson's wall
+function sys(){const el=$('lq-sys');if(!el)return;W.draw(el,'systemDiagram',{blocks:['db','model'],wall:{at:'app',label:'slows before full'},notes:{app:'one core, one line'}})}
+reg(sys);
+
+// 1. histogram of the 4,740 reads
+function hist(){const el=$('lq-hist');if(!el||!D.hist)return;const w=wid(el),narrow=w<520,H=narrow?230:260;
+  const m={l:narrow?38:46,r:10,t:30,b:38},pw=w-m.l-m.r,ph=H-m.t-m.b,h=D.hist,c=h.counts,mx=Math.max(...c);
+  const xmax=80,sx=v=>m.l+pw*v/xmax,sy=v=>m.t+ph*(1-v/(mx*1.05));let b='';
+  (()=>{const st=mx>600?200:100,r=[];for(let v=0;v<=mx*1.05;v+=st)r.push(v);return r})().forEach(v=>{b+='<line x1="'+m.l+'" x2="'+(m.l+pw)+'" y1="'+r1(sy(v))+'" y2="'+r1(sy(v))+'" stroke="var(--line)"/>'+T(m.l-5,sy(v)+4,v,{fs:10.5,a:'end',fill:'var(--mute)'})});
+  c.forEach((n,i)=>{if(!n)return;b+='<rect x="'+r1(sx(i)+0.5)+'" y="'+r1(sy(n))+'" width="'+r1(Math.max(1,pw/xmax-1))+'" height="'+r1(m.t+ph-sy(n))+'" fill="var(--c1)" opacity="0.85"/>'});
+  (narrow?[0,20,40,60,80]:[0,10,20,30,40,50,60,70,80]).forEach(v=>{b+='<line x1="'+r1(sx(v))+'" x2="'+r1(sx(v))+'" y1="'+(m.t+ph)+'" y2="'+(m.t+ph+4)+'" stroke="var(--mute)"/>'+T(sx(v),m.t+ph+15,v,{fs:10.5,a:'middle',fill:'var(--mute)'})});
+  b+=T(m.l+pw/2,m.t+ph+31,'latency, ms (1 ms bins)',{fs:11,a:'middle',fill:'var(--mute)'})+T(11,m.t+ph/2,'reads',{fs:11,a:'middle',fill:'var(--mute)',rot:-90});
+  const s=h.summary,marks=[['p50',s.p50,'var(--good)'],['mean',s.mean,'var(--ink)'],['p99',s.p99,'var(--bad)'],['p99.9',s.p999,'var(--c4)']];
+  marks.forEach((k,i)=>{const x=sx(k[1]);const lab=k[0]+' '+(k[1]>=10?k[1].toFixed(1):k[1].toFixed(1));const yl=m.t-4-((i%2)?0:12);
+    b+='<line x1="'+r1(x)+'" x2="'+r1(x)+'" y1="'+(yl+3)+'" y2="'+(m.t+ph)+'" stroke="'+k[2]+'" stroke-width="1.6" stroke-dasharray="'+(k[0]==='mean'?'2 3':'5 3')+'"/>'+
+      T(Math.min(w-4,Math.max(4,x+(i===0?-3:3))),yl,lab,{fs:11,a:i===0?'end':(x>w-60?'end':'start'),fill:k[2],w:600,cls:'halo'})});
+  el.innerHTML=SVG(w,H,b,'Histogram of 4,740 read latencies')}
+reg(hist);
+
+// 1b. fan-out widget: P(at least one of n requests slower than the percentile) = 1 - (1 - p)^n
+function fan(){const el=$('lq-fan');if(!el)return;const n=+$('lq-fan-n').value,p=+$('lq-fan-p').value;$('lq-fan-nv').textContent=n;
+  const w=wid(el),narrow=w<520,H=narrow?190:210,m={l:narrow?38:44,r:12,t:12,b:34},pw=w-m.l-m.r,ph=H-m.t-m.b;
+  const sx=v=>m.l+pw*(v-1)/199,sy=v=>m.t+ph*(1-v);let b='';
+  [0,0.25,0.5,0.75,1].forEach(v=>{b+='<line x1="'+m.l+'" x2="'+(m.l+pw)+'" y1="'+r1(sy(v))+'" y2="'+r1(sy(v))+'" stroke="var(--line)"/>'+T(m.l-5,sy(v)+4,Math.round(v*100)+'%',{fs:10.5,a:'end',fill:'var(--mute)'})});
+  [1,50,100,150,200].forEach(v=>{b+=T(sx(v),m.t+ph+15,v,{fs:10.5,a:'middle',fill:'var(--mute)'})});
+  b+=T(m.l+pw/2,m.t+ph+30,'requests per user (n)',{fs:11,a:'middle',fill:'var(--mute)'});
+  let pts=[];for(let k=1;k<=200;k++)pts.push(r1(sx(k))+','+r1(sy(1-Math.pow(1-p,k))));
+  b+='<polyline fill="none" stroke="var(--acc)" stroke-width="2.2" points="'+pts.join(' ')+'"/>';
+  const v=1-Math.pow(1-p,n);b+='<circle cx="'+r1(sx(n))+'" cy="'+r1(sy(v))+'" r="5" fill="var(--bad)" stroke="var(--card)" stroke-width="1.5"/>'+
+    T(sx(n)>m.l+pw*0.6?sx(n)-8:sx(n)+8,sy(v)-8,(v*100).toFixed(1)+'%',{fs:12,a:sx(n)>m.l+pw*0.6?'end':'start',fill:'var(--bad)',w:700,cls:'halo'});
+  el.innerHTML=SVG(w,H,b,'Share of users meeting the tail');
+  $('lq-fan-cap').textContent='With '+n+' request'+(n>1?'s':'')+' per user, each slower than the '+(p===0.01?'p99':'p99.9')+' with probability '+(p*100)+'%: 1 - '+(1-p)+'^'+n+' = '+(v*100).toFixed(1)+'% of users meet at least one slow request (assuming independence).'}
+if($('lq-fan')){$('lq-fan-n').addEventListener('input',fan);$('lq-fan-p').addEventListener('change',fan);reg(fan)}
+
+// 2 and 4. timelines (calculated: [arrival, wait, service] in ms)
+function rows(tl,prefix){return tl.map((r,i)=>({label:(prefix||'read ')+(i+1),start:r[0],segs:(r[1]>0.005?[{ms:r[1],wait:true,label:'wait'}]:[]).concat([{ms:r[2],c:'var(--c1)'}])}))}
+function tl80(){const el=$('lq-tl80');if(!el)return;W.draw(el,'requestTimeline',{rows:rows(D.tl.p80),max:110,totals:false,label:'Twelve reads at 80% busy'})}
+reg(tl80);
+function tl90(){const el=$('lq-tl90');if(!el)return;const w=wid(el);const a=document.createElement('div'),c=document.createElement('div');
+  el.innerHTML='<div class="rd-ph" style="font-weight:500;font-size:13px">Even arrivals, a gap of 4.88 ms</div>';el.appendChild(a);
+  const t2=document.createElement('div');t2.className='rd-ph';t2.style.cssText='font-weight:500;font-size:13px;margin-top:8px';t2.textContent='Random (Poisson) arrivals, the same average gap';el.appendChild(t2);el.appendChild(c);
+  const mx=Math.max(...D.tl.p90.map(r=>r[0]+r[1]+r[2]),...D.tl.e90.map(r=>r[0]+r[1]+r[2]))+2;
+  W.draw(a,'requestTimeline',{rows:rows(D.tl.e90),max:mx,totals:false,label:'Even arrivals at 90%'});
+  W.draw(c,'requestTimeline',{rows:rows(D.tl.p90),max:mx,totals:false,label:'Random arrivals at 90%'})}
+reg(tl90);
+
+// 3. the knee stepper
+const K=D.knee;
+const kneeSteps=[
+ {s:[],cap:'Utilisation across, latency up. Each load is run 30 s on the app; the median of three repeats is drawn.'},
+ {s:['p50'],cap:'The typical read (p50): 5.7, 6.3, 9.0, 11.6, 18.6 and 42.9 ms at 30 to 95% busy.'},
+ {s:['p50','p99'],cap:'The slowest 1 in 100 (p99): 15.5, 22.0, 33.3, 48.7, 131.6, 303.4 ms. The knee lies between 80% and 90%.'},
+ {s:['p50','p99','md1'],cap:'Constant-work theory (M/D/1, dashed, exact): p99 '+K.md1_p99.map(p=>p[1].toFixed(1)).join(', ')+' ms; within 4% of the measured p99 at 70% and 80%.'},
+ {s:['p50','p99','md1','mm1'],cap:'Variable-work theory (M/M/1, dotted): p99 29.3, 40.9, 67.9, 101.6, 202.7, 405.0 ms, about twice the constant-work line.'},
+ {s:['p50','p99','md1','mm1'],cap:'At 100% (off the chart): p50 242 ms and p99 649 ms after 30 s, and neither theory has an answer: no steady line length.',v:true}];
+const SER={p50:{name:'measured p50',c:'var(--good)',pts:K.poisson_p50},p99:{name:'measured p99',c:'var(--bad)',pts:K.poisson_p99},
+  md1:{name:'M/D/1 p99 (constant work)',c:'var(--c1)',pts:K.md1_p99,dash:'6 4'},mm1:{name:'M/M/1 p99 (variable work)',c:'var(--c4)',pts:K.mm1_p99,dash:'2 3'}};
+let kneeAnim=null;
+function kneeDraw(i){const el=$('lq-kneefig');if(!el)return;const st=kneeSteps[i];
+  const series=st.s.map(k=>({name:SER[k].name,c:SER[k].c,points:SER[k].pts,dash:SER[k].dash}));
+  if(!series.length)series.push({name:' ',c:'transparent',points:[[0.3,0.01]],dots:false});
+  W.draw(el,'latencyLoad',{series:series,xRange:[0.25,1],yRange:[0,420],yLabel:'latency, ms',vline:st.v?{x:1,label:'100%: p99 649 ms'}:{x:1,label:'capacity'}});
+  $('lq-knee-cap').textContent=st.cap}
+if($('lq-kneefig')){kneeAnim=RD.anim({card:'lq-knee-card',ctl:'lq-knee-ctl',n:kneeSteps.length,draw:kneeDraw,list:'sx-lq-knee',label:'Knee step',ms:4500});RD.onResize(()=>kneeAnim.redraw())}
+
+// 5. Little's law on the streams: the stub's gauge over the window, with rate x mean duration
+function little(){const el=$('lq-littlefig');if(!el||!D.streams)return;const w=wid(el),narrow=w<520,H=narrow?250:280;
+  const m={l:narrow?36:44,r:narrow?10:96,t:14,b:40},pw=w-m.l-m.r,ph=H-m.t-m.b,S=D.streams;
+  const ymax=Math.ceil(Math.max(...S.series20.map(p=>p[1]))/10)*10+10,sx=v=>m.l+pw*v/S.window,sy=v=>m.t+ph*(1-v/ymax);let b='';
+  for(let v=0;v<=ymax;v+=10){b+='<line x1="'+m.l+'" x2="'+(m.l+pw)+'" y1="'+r1(sy(v))+'" y2="'+r1(sy(v))+'" stroke="var(--line)"/>'+T(m.l-5,sy(v)+4,v,{fs:10.5,a:'end',fill:'var(--mute)'})}
+  for(let v=0;v<=S.window;v+=10)b+=T(sx(v),m.t+ph+15,v+' s',{fs:10.5,a:'middle',fill:'var(--mute)'});
+  b+=T(m.l+pw/2,m.t+ph+31,'time in the 40 s window',{fs:11,a:'middle',fill:'var(--mute)'})+T(11,m.t+ph/2,'replies streaming',{fs:11,a:'middle',fill:'var(--mute)',rot:-90});
+  [['series10','l10','var(--c1)','10 messages/s'],['series20','l20','var(--c2)','20 messages/s']].forEach(k=>{
+    b+='<polyline fill="none" stroke="'+k[2]+'" stroke-width="1.6" opacity="0.9" points="'+S[k[0]].map(p=>r1(sx(p[0]))+','+r1(sy(p[1]))).join(' ')+'"/>';
+    const y=sy(S[k[1]]);b+='<line x1="'+m.l+'" x2="'+(m.l+pw)+'" y1="'+r1(y)+'" y2="'+r1(y)+'" stroke="var(--ink)" stroke-width="1.4" stroke-dasharray="6 4"/>';
+    const lab='\u03bbW = '+S[k[1]].toFixed(1);
+    if(narrow)b+=T(m.l+pw-4,y-6,k[3]+': '+lab,{fs:11,a:'end',fill:k[2],w:600,cls:'halo'});else b+=T(m.l+pw+6,y+4,lab,{fs:11.5,fill:k[2],w:700})+T(m.l+pw+6,y+18,k[3],{fs:10.5,fill:'var(--mute)'})});
+  el.innerHTML=SVG(w,H,b,"Little's law on the model stub's streams")}
+reg(little);
+
+// 6. the pool: four lines against one line, measured and calculated
+function poolPic(){const el=$('lq-poolpic');if(!el)return;const w=wid(el),H=118,half=w/2;let b='';
+  const srv=(x,y,lab)=>'<rect x="'+r1(x)+'" y="'+r1(y)+'" width="34" height="18" rx="4" fill="var(--acc2)" stroke="var(--acc)"/>'+T(x+17,y+13,lab,{fs:10.5,a:'middle',fill:'var(--ink)'});
+  const dot=(x,y)=>'<circle cx="'+r1(x)+'" cy="'+r1(y)+'" r="4" fill="var(--c2)"/>';
+  b+=T(8,13,w<560?'Split':'Split: a line per copy',{fs:12,w:600});b+=T(half+8,13,w<560?'Shared: one line':'Shared: one line for four',{fs:12,w:600});
+  const q=[2,0,3,0];for(let i=0;i<4;i++){const y=26+i*22;b+=srv(half-50,y,'copy '+(i+1));for(let k=0;k<q[i];k++)b+=dot(half-62-k*11,y+9)}
+  for(let i=0;i<4;i++){const y=26+i*22;b+=srv(w-46,y,'copy '+(i+1))}
+  for(let k=0;k<4;k++)b+=dot(w-86-k*11,59+9);
+  b+='<path d="M'+r1(w-80)+','+(68)+' L'+r1(w-50)+','+(35)+' M'+r1(w-80)+','+68+' L'+r1(w-50)+','+(57)+' M'+r1(w-80)+','+68+' L'+r1(w-50)+','+79+' M'+r1(w-80)+','+68+' L'+r1(w-50)+','+101+'" stroke="var(--line)" fill="none"/>';
+  const nar=w<560;b+=T(8,H-2,nar?'2 copies idle, 5 reads wait':'copies 2 and 4 idle while 5 reads wait',{fs:10.5,fill:'var(--bad)'})+T(half+8,H-2,nar?'next read: first free copy':'the next read goes to whichever copy frees first',{fs:10.5,fill:'var(--mute)'});
+  el.innerHTML=SVG(w,H,b,'Four lines against one line')}
+reg(poolPic);
+function pool(){const el=$('lq-poolfig');if(!el||!D.pool)return;const P=D.pool;
+  W.draw(el,'latencyLoad',{series:[{name:'split, measured p99',c:'var(--bad)',points:P.split_p99_x},{name:'shared, measured p99',c:'var(--good)',points:P.shared_p99_x},
+    {name:'4 \u00d7 M/D/1 p99',c:'var(--bad)',points:P.th_split_x,dash:'6 4'},{name:'M/D/4 p99',c:'var(--good)',points:P.th_shared_x,dash:'6 4'}],
+    xRange:[0.4,1],yRange:[0,P.ymax],xLabel:'load: share of the four copies\u2019 split capacity',yLabel:'p99 latency, ms',vline:{x:1,label:'capacity'}})}
+reg(pool);
+
+// summary: the growing system
+function sum(){const el=$('lq-sumsys');if(!el)return;W.draw(el,'systemDiagram',{blocks:['db','model'],apps:4,wall:{at:'app',label:'slows before full'},notes:{app:'keep \u03c1 left of the knee',apps:'four copies, one shared line'}})}
+reg(sum);
+})();
+</script>
+<script>/* 26_js_lq_adv.js */
+// ---- Lesson 5's Advanced tab: the queue explorer (A2), the Erlang C table (A3) and the pool run's table (A7).
+// The explorer's maths is the same as src/code/l5_theory.py (Erlang C; times (1 + cs^2) / 2 when cs != 1).
+(function(){
+if(!window.LQ||!window.SWWD)return;
+const $=id=>document.getElementById(id),D=window.LQ;
+const reg=f=>{(window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER['t-adv']=window.TAB_RENDER['t-adv']||[]).push(f);
+  let t=0;addEventListener('resize',()=>{const a=$('t-adv');if(!a||a.hidden)return;clearTimeout(t);t=setTimeout(f,60)})};
+function erlangC(c,a){let s=0,term=1;for(let k=0;k<c;k++){if(k>0)term*=a/k;s+=term}const top=term*a/c*c/(c-a);return top/(s+top)}
+function meanW(c,rho,S,cs){const a=c*rho,C=erlangC(c,a),Wq=C*S/(c*(1-rho));return Wq*(1+cs*cs)/2+S}
+function explorer(){const el=$('lqx-fig');if(!el)return;const c=+$('lqx-c').value,cs=+$('lqx-cv').value,S=+$('lqx-s').value;$('lqx-sv').textContent=S.toFixed(2);
+  const pts=[];for(let r=0.02;r<=0.981;r+=0.01)pts.push([r,meanW(c,r,S,cs)]);
+  const series=[{name:'mean time in the system, W',c:'var(--acc)',points:pts,dots:false}];
+  if(c===1){const k=D.knee,sc=S/D.S;series.push({name:'the app, measured mean (run (b), scaled to S)',c:'var(--bad)',points:k.poisson_mean.map(p=>[p[0],(p[1]-D.offset)*sc])})}
+  const ymax=Math.max(4*S,Math.min(meanW(c,0.95,S,cs)*1.1,200*S));
+  SWWD.draw(el,'latencyLoad',{series:series,xRange:[0,1],yRange:[0,ymax],yLabel:'mean time W, ms'});
+  const at=u=>meanW(c,u,S,cs);
+  $('lqx-cap').textContent=c+' server'+(c>1?'s':'')+', c_s = '+cs+', S = '+S.toFixed(2)+' ms: W = '+at(0.5).toFixed(1)+' ms at 50%, '+at(0.8).toFixed(1)+' at 80%, '+at(0.9).toFixed(1)+' at 90%, '+at(0.95).toFixed(1)+' at 95% ('+(cs===1?'exact M/M/'+c:(c===1?'exact, Pollaczek-Khinchine':'approximate, Allen-Cunneen'))+'). '+(c===1?'Dots: the app measured, its fixed 0.45 ms removed.':'');
+  // the 60 to 80% zone, shaded behind the curves (the plot area is the clip rectangle latencyLoad draws)
+  const svg=el.querySelector('svg'),plot=svg&&svg.querySelector('clipPath rect');
+  if(plot){const x=+plot.getAttribute('x'),w=+plot.getAttribute('width'),r=document.createElementNS('http://www.w3.org/2000/svg','rect');
+    r.setAttribute('x',x+w*0.6);r.setAttribute('y',plot.getAttribute('y'));r.setAttribute('width',w*0.2);r.setAttribute('height',plot.getAttribute('height'));
+    r.setAttribute('fill','var(--dim)');r.setAttribute('opacity','0.35');const g=svg.querySelector('g');if(g)g.insertBefore(r,g.firstChild)}}
+if($('lqx-fig')){['lqx-c','lqx-cv'].forEach(id=>$(id).addEventListener('change',explorer));$('lqx-s').addEventListener('input',explorer);reg(explorer)}
+function erl(){const el=$('lqa-erl');if(!el||!D.erl)return;const us=['0.5','0.7','0.8','0.9','0.95'];
+  let h='<div class="tw"><table class="dl-t"><tr><th>Servers c</th>'+us.map(u=>'<th>'+Math.round(u*100)+'%: P(wait), mean, p99</th>').join('')+'</tr>';
+  Object.keys(D.erl).forEach(c=>{h+='<tr><td>'+c+'</td>'+us.map(u=>{const x=D.erl[c][u];return '<td class="n">'+Math.round(x.p_wait*100)+'%, '+x.mean.toFixed(2)+', '+x.p99.toFixed(2)+'</td>'}).join('')+'</tr>'});
+  el.innerHTML=h+'</table></div>'}
+erl();
+function poolTab(){const el=$('lqa-pool');if(!el||!D.pooltab)return;el.innerHTML='<div class="tw">'+D.pooltab+'</div>'}
+poolTab();
+})();
+</script>
+<script>/* 99_js_tabs.js */
+// ---- Tabs ---- (replace lq-tab with the page prefix plus "-tab", e.g. gm-tab, so each page remembers its own last tab)
+(function(){
+  const bar=document.getElementById('tabs');const btns=[...bar.querySelectorAll('button')];
+  const shown={};
+  function show(id,save){
+    btns.forEach(b=>b.setAttribute('aria-selected',b.dataset.t===id?'true':'false'));
+    document.querySelectorAll('.tab').forEach(t=>{t.hidden=t.id!==id});
+    // charts in a newly shown tab measure their width now
+    (window.TAB_RENDER&&window.TAB_RENDER[id]||[]).forEach(f=>{try{f()}catch(e){}});
+    shown[id]=1;dispatchEvent(new Event('resize'));
+    if(save){try{localStorage.setItem('lq-tab',id)}catch(e){}}
+  }
+  btns.forEach(b=>b.addEventListener('click',()=>show(b.dataset.t,true)));
+  bar.addEventListener('keydown',e=>{const i=btns.findIndex(b=>b.getAttribute('aria-selected')==='true');
+    if(e.key==='ArrowRight'||e.key==='ArrowLeft'){const n=btns[(i+(e.key==='ArrowRight'?1:btns.length-1))%btns.length];n.focus();show(n.dataset.t,true)}});
+  // links inside the reading tab that point at other tabs
+  document.querySelectorAll('a[data-tab]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();show(a.dataset.tab,true);const to=a.dataset.to&&document.getElementById(a.dataset.to);(to||bar).scrollIntoView({block:'start'})}));
+  let start='t-read';try{const v=localStorage.getItem('lq-tab');if(v&&document.getElementById(v))start=v}catch(e){}
+  // a link may name a tab in the URL (page/#t-kv): open it
+  try{const h=decodeURIComponent(location.hash.slice(1));if(h.startsWith('t-')&&document.getElementById(h))start=h}catch(e){}
+  show(start,false);
+})();
+</script>
+</div></body></html>

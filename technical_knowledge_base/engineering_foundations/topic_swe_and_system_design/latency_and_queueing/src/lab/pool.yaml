@@ -1,0 +1,30 @@
+# Lesson 5's own stack (a variation of the world's core stack, src/world/stacks/base.yaml): four copies of the app,
+# each alone on one pinned core (11, 12, 13, 14; their SMT siblings 27 to 30 left idle), sharing Postgres (cores 8 and 9).
+# No model stub: the read path never calls the model, and leaving it out keeps the stack at 6 CPUs (world rule). Used by src/lab/l5_runs.py, run "pool": one queue per copy against one shared queue.
+# Same images and digests as the world. Ports on 127.0.0.1 only. Nothing here touches a GPU.
+x-app: &app
+  image: swe-world-app:1
+  environment:
+    DSN: postgresql://app:app@pg:5432/app
+    MODEL_URL: http://stub:8000
+    POOL: "10"
+    LAB_KNOBS: "1"
+  mem_limit: 512m
+  depends_on: {pg: {condition: service_healthy}}
+  healthcheck: {test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz')"], interval: 1s, timeout: 3s, retries: 60}
+services:
+  pg:
+    image: postgres:17.6@sha256:00bc86618629af00d2937fdc5a5d63db3ff8450acf52f0636ec813c7f4902929
+    environment: {POSTGRES_USER: app, POSTGRES_PASSWORD: app, POSTGRES_DB: app}
+    command: ["postgres", "-c", "max_connections=200", "-c", "shared_buffers=256MB"]
+    volumes:
+      - ../../../src/world/app/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ../../../src/world/app/seed.sql:/docker-entrypoint-initdb.d/02_seed.sql:ro
+    cpuset: "8,9"
+    cpus: 2
+    mem_limit: 1g
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U app -d app"], interval: 1s, timeout: 3s, retries: 120}
+  app1: {<<: *app, cpuset: "11", ports: ["127.0.0.1:58181:8000"]}
+  app2: {<<: *app, cpuset: "12", ports: ["127.0.0.1:58182:8000"]}
+  app3: {<<: *app, cpuset: "13", ports: ["127.0.0.1:58183:8000"]}
+  app4: {<<: *app, cpuset: "14", ports: ["127.0.0.1:58184:8000"]}
