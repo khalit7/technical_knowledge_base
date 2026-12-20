@@ -10,7 +10,7 @@ Same procedure as the hardware course (`topic_hardware/src/course_ops/STATUS.md`
 |---|---|---|
 | Opening questions | done 2026-12-20 | answers above |
 | Inventories | done 2026-12-20 | inv_a (root, backend API, distributed systems, queues), inv_b (reliability, observability, capacity, ML system design), inv_c (testing, code design, case studies) in `~/kb_data/swe/review_work/inv/` |
-| Lab probe | running | `~/kb_data/swe/review_work/probe/` |
-| Plan | to write | `../course.md`, then Khalid approves |
+| Lab probe | done 2026-12-20 | `~/kb_data/swe/review_work/probe/` |
+| Plan | AWAITING KHALID'S APPROVAL (watchdog: do nothing) | `../course.md` written 2026-12-20; question asked: cross-course prereqs (L1 Protocols HTTP, L13 inference lesson 0) |
 
 Ownership decided with the inference course (2026-12-20): this course owns queueing theory, Little's law, SLOs, load testing and coordinated omission in general (capacity and reliability lessons); inference lesson 5 teaches only what serving needs on its own running world and links here; ML system design's engine numbers move to the inference lessons that measure them. Either may be written first: old folders keep their links.
