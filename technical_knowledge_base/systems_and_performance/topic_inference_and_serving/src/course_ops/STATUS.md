@@ -16,4 +16,5 @@ Running again since 2026-12-20 morning: `systemd-inhibit` pid in `~/kb_data/infe
 | Machine probe | done 2026-12-19 | `~/kb_data/inference/review_work/world_probe/` (BRIEF.txt, REPORT.md) |
 | Plan | approved 2026-12-19 | driver: no change, teach with Triton if no root-free fix; prereqs: L3 needs hardware L4, L11 needs LLM training L6 |
 | World | DONE 2026-12-20 (checked by the lead: floor 8.40 ms, 256-user compute 166 TFLOP/s by hand; screenshots read) | backend: vLLM default FlashAttention 2 for every canonical number (Triton 4 to 10% faster: a lesson 6 finding); SGLang low gap p99 is real scheduling; 14B fits only across two cards; local paths scrubbed from run JSONs |
-| Pilot (lessons 0 and 3) | running | `~/kb_data/inference/review_work/brief_l0.txt`, `brief_l3.txt` (from lesson_prompt.txt); launch both when the world is checked |
+| Lesson 0 (root) | review round 1 running (cold read + expert) | built 2026-12-20: 32 + 9 min; Advanced holds the old root intact with "moves to lesson N" notes; 28 fat ledger units were already missing at HEAD (listed in the author report, not restored) |
+| Lesson 3 Batching (`continuous_batching`, new) | round 1 fixes with the author | fix list `~/kb_data/inference/review_work/l3/fix_r1.txt`; R1 scores 3-5 (s5 at 3); expert 3 errors |
