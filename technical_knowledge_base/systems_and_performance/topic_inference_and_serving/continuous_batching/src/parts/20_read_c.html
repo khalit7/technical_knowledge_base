@@ -1,0 +1,61 @@
+<div class="s3sp"><div class="s3L">
+<section id="cb-static">
+<h2><span class="num">2</span>Static batching: what does a server that batches whole requests waste?</h2>
+<p class="dl-def"><b>Static batching</b>: gather the requests that are waiting, run them as one batch from their prefill to the end of the longest answer, and only then take the next batch. Nobody joins or leaves a batch while it runs.</p>
+<p><b>The obvious way to share a step.</b> Section 1 says: put many requests in each step. Lesson 0's naive server did it the simplest way, and the toy server's third file keeps that design, so it can be read line by line. Its prompts have different lengths, so it makes them one length by putting filler tokens in front of the shorter ones, the <b>padding</b>:</p>
+<pre class="code" data-src="toy/s3_static_batch.py">pad = torch.tensor([longest - len(p) for p in prompts], device=dev)                  # left padding per row
+ids = torch.tensor([[0] * (longest - len(p)) + list(p) for p in prompts], device=dev)
+...
+logits = model.forward(ids, pos, cache, mask)                                         # prefill the whole batch
+...
+steps = max(max_new)
+for step in range(steps):                                     # the batch runs until its longest answer is done
+    ...
+    logits = model.forward(nxt[:, None], (pos[:, -1:] + step + 1), cache, mask)      # every row, finished or not</pre>
+<p class="small mute">From the course world's <code>toy/s3_static_batch.py</code> (<code>...</code> marks elided lines: positions and the attention mask before the prefill; inside the loop, picking each row's next token and noting which rows are finished). The prompts become one rectangle, [requests, longest prompt], with zeros in front of the shorter ones (a mask keeps every real token from attending to them); one prefill reads them all; then the loop runs <code>max(max_new)</code> steps, the longest answer any request asked for, decoding every row each step.</p>
+<p><b>The worked instance: the toy with requests arriving.</b> This lesson ran the toy server (the 0.5B, bf16, GPU 0) on 192 chat requests arriving at random moments, 20 per second on average, each asking for an answer of 16 to 256 tokens. Its static server waits until 64 requests are waiting, then runs them to the longest answer. Three things are wasted, and each was measured:</p>
+<ul>
+<li><b>Padding.</b> 60% of the prompt positions in a batch were zeros: chat prompts vary in length and every row is as long as the longest.</li>
+<li><b>Finished rows.</b> A request that wanted 16 tokens keeps its row until the 256-token one ends, computing tokens nobody asked for: 45% of the batch's row-steps (one row of the batch for one step) were wasted.</li>
+<li><b>Waiting.</b> A request that arrives just after a batch starts waits for the batch to fill, then for the running batch to end. The median first token came 1,629 ms after its request arrived, though a decode step of its 64 rows takes only 7.6 ms in this run (the median of three repeats); the median request finished 3,588 ms after it arrived.</li>
+</ul>
+<p>A finished row itself costs little time: an extra row in a step is nearly free (section 1). What is wasted is the place: a waiting request could have used that row, so serving everyone takes more steps (on the toy with 384 requests sent at once, a run section 4 describes: 1,520 steps against 944). On either model, more steps for the same answers means less throughput, and on the 7B it is measured. Hugging Face's <code>generate()</code> ran one static batch of 64 requests on the 7B, measured twice. With the requests wanting different lengths it made 1,086 useful tokens per second (45% of the row-steps wasted). With all 64 at 512 prompt tokens and 256 answer tokens it made 2,108. The gap between the two is the finished rows and the padding of mixed lengths.</p>
+<details class="why"><summary>Why is <code>generate()</code>'s 2,108 tokens per second below vLLM's 3,196 at 64 users?</summary><div>The run takes 7.77 s for 256 tokens per request, but that includes reading the 64 prompts first: 64 &times; 512 tokens &times; 13.05 GFLOP = 428 TFLOP, about 2.47 s at the 173 TFLOP/s its own 512-token first token reached (38.6 ms). Its decode step is then about (7.77 &minus; 2.47) s &divide; 255 &asymp; 20.8 ms (estimated), against vLLM's 11.24 ms decode-only step: 1.8 times. At one user vLLM is 1.24 times faster (12.0 against 9.71 ms), mostly because <code>generate()</code> launches every operation from Python with no CUDA graphs; that leaves about 1.5 times unexplained at 64 (estimated). Every prompt in this run is 512 tokens, so padding is not a cause; the candidates are longer contexts (640 tokens on average against the decode-only run's 288), attention without vLLM's kernels and per-step Python work, which this course did not separate. The workloads also differ: one batch sent all at once against a closed loop.</div></details>
+<p class="slogan">A static batch runs as long as its longest answer, and starts only when it is full.</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "a bigger static batch is always better"</div>A bigger batch shares each read among more rows, but it takes longer to fill, it is more likely to hold one very long answer that keeps everyone else's rows idle, and every request in it waits for that answer. More rows, more waste and longer waits: static batching trades the users' time for the GPU's.</div>
+<details class="dl-chk"><summary><b>Check (optional):</b> which of the three wastes disappear if every request has the same prompt length, asks for the same number of tokens, and all arrive together?</summary><div>All three: no padding (equal prompts), no finished rows (equal answers), no waiting (they arrive together and one batch takes them all). That is the 2,108 tokens/s batch above, and it is why offline jobs over a fixed dataset batch well statically. A chat service never sees such traffic.</div></details>
+<p class="recap"><b>So far:</b> a static batch shares the weights' read, but pads prompts, keeps finished rows to the end, and makes every newcomer wait for a batch to fill and for the running one to finish. Next: can the waiting at least be cut?</p>
+<p class="srcs">Sources: this lesson's toy run <code>src/runs/l3_toy.json</code> (script <code>src/code/l3_toy.py</code>: the world's toy server unchanged, Qwen2.5-0.5B-Instruct in bf16 on GPU 0; prompts from the course's <i>chat</i> workload with the chat template; answer lengths 16 to 256, seeded, end-of-sequence ignored; random (Poisson) arrivals at 20 requests per second; at most 64 per batch; medians of 3 repeats; timings rough). The 7B batches: the world's Hugging Face runs, <code>numbers.json</code> keys <code>naive.7B.static64.*</code> and <code>naive.7B.uniform64.tok_s</code> (prompts of 32 to 512 tokens and answers of 16 to 256 against 512 and 256 for all).</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="cb-s1-card">
+<div class="rd-ph">One input, three schedules: static batching keeps finished rows and makes newcomers wait</div>
+<div class="cb-modes" id="cb-s1-modes" role="group" aria-label="Schedule"><button data-m="static" class="on">Static</button><button data-m="dynamic">Dynamic</button><button data-m="continuous">Continuous</button></div>
+<p class="setup">Setup (illustrative, not measured): 12 requests, A to L, arrive over 18 engine steps (letters on top) wanting 3 to 13 tokens each; the server runs at most 4 requests at once (rows). Each cell is one row in one step: orange is a prefill (the request's first token), blue a decode step, grey a finished row still carried along, wasted; the yellow bars underneath count requests waiting. The dashed line marks the step the last request finishes.</p>
+<div id="cb-s1-svg" class="cb-fig"></div>
+<p class="an-cap" id="cb-s1-cap"></p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="cb-dyn">
+<h2><span class="num">3</span>Dynamic batching: does a time limit fix the waiting?</h2>
+<p class="dl-def"><b>Dynamic batching</b>: start a batch when it is full or when the oldest waiting request has waited a set time (the <b>window</b>), whichever comes first; once started, the batch runs to its end like a static one.</p>
+<p><b>The worked instance: the same arrivals, a 50 ms window.</b> The toy's dynamic server uses the same batch code as section 2; only the start rule changes: when the GPU is free and a request is waiting, it waits at most 50 ms for more (or until 64 wait), then runs whatever is there. On the same 192 requests at 20 per second:</p>
+<div class="tw"><table class="dl-t" id="cb-toy-t">
+<tr><th>Toy server, 20 requests/s</th><th>First token (median)</th><th>Request done (median)</th><th>Row-steps wasted</th><th>Requests per batch (mean)</th></tr>
+<tr><td>Static, batches of 64</td><td class="n">1,629 ms</td><td class="n">3,588 ms</td><td class="n">45%</td><td class="n">64</td></tr>
+<tr><td>Dynamic, 50 ms window</td><td class="n">919 ms</td><td class="n">2,560 ms</td><td class="n">44%</td><td class="n">27</td></tr>
+</table></div>
+<p>The window removes the wait for a full batch, so the first token comes about 0.7 s sooner. It cannot remove the other wait: a request that arrives while a batch runs still waits for that batch's longest answer (a dynamic batch here ran 1.6 s on average), and the batches it starts are smaller, so each read is shared less. The finished rows are wasted exactly as before.</p>
+<p><b>Where dynamic batching is right.</b> For a model that answers in one pass (an embedding model, a classifier, an image recogniser) every request in a batch finishes at the same moment, so there are no finished rows and no longest answer: the only waste is the wait to fill, which the window bounds. NVIDIA's Triton Inference Server's dynamic batcher (NVIDIA's serving product, not the Triton kernel language) works this way. For generation, the problem is the answer's unknown length, which no start rule can fix.</p>
+<p class="slogan">A window shortens the wait to start; it cannot shorten the wait to finish.</p>
+<details class="dl-chk"><summary><b>Check (optional):</b> what happens to dynamic batching's first-token time if the window is set to 0?</summary><div>Every batch starts as soon as the GPU is free, with whoever is waiting: often one or two requests. The first request waits for nothing, but everyone who arrives during that tiny batch's run waits for its longest answer, and the batches share the read poorly. With a window of infinity it becomes static batching. No window removes the wait for the running batch.</div></details>
+<p class="recap"><b>So far:</b> both static and dynamic batching decide the batch once and keep it to the end; a window helps the wait to start, never the wait for the longest answer or the finished rows. Next: what if the batch were decided again at every step?</p>
+<p class="srcs">Sources: as section 2 (<code>src/runs/l3_toy.json</code>, the arrivals run, static and dynamic). Triton's dynamic batcher: NVIDIA Triton Inference Server documentation, "Dynamic Batcher" (Advanced has the link and its settings).</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="cb-s2-card">
+<div class="rd-ph">The same input with a window: batches start sooner and smaller, and still run to their longest answer</div>
+<div class="cb-modes" id="cb-s2-modes" role="group" aria-label="Schedule"><button data-m="static">Static</button><button data-m="dynamic" class="on">Dynamic</button><button data-m="continuous">Continuous</button></div>
+<p class="setup">Setup as in section 2: the same 12 illustrative requests, at most 4 at once; orange prefill, blue decode, grey wasted, yellow waiting.</p>
+<div id="cb-s2-svg" class="cb-fig"></div>
+<p class="an-cap" id="cb-s2-cap"></p>
+</div></div></div></div>

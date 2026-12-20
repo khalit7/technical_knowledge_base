@@ -1,0 +1,68 @@
+<div class="s3sp"><div class="s3L">
+<section id="cb-cont">
+<h2><span class="num">4</span>Continuous batching: what if the batch is chosen again at every step?</h2>
+<p class="dl-def"><b>Continuous batching</b> (also <b>iteration-level scheduling</b>, or in-flight batching): before every step the scheduler forms the batch again. A request that finished leaves at once and frees its place; a waiting request joins the very next step.</p>
+<p><b>The toy server's fourth file does exactly that.</b> Each running request owns a <b>slot</b>: a row of the batch and a row of a cache table allocated once, with room for its keys and values. One call to <code>step()</code> is one scheduler step, in three parts:</p>
+<pre class="code" data-src="toy/s4_continuous.py">while self.waiting and self.cache.free:                # admit: prefill newcomers into free slots
+    req = self.waiting.popleft()
+    req["slot"], req["len"] = self.cache.free.pop(), len(req["prompt"])
+    ...
+    self.cache.fill(req["slot"], g)
+    if self._emit(req, int(logits[0].argmax())):       # the prefill already gives the first token
+        self.cache.free.append(req["slot"])
+    else:
+        self.running.append(req)
+...
+ids = torch.tensor([[r["out"][-1]] for r in self.running], device=dev)     # decode: one token per request
+...
+nxt = self.m.forward(ids, lens[:, None], self.cache, mask).argmax(-1).tolist()
+still = []
+for r, tok in zip(self.running, nxt):                  # retire: finished requests free their slot
+    r["len"] += 1
+    if self._emit(r, tok):
+        self.cache.free.append(r["slot"])
+    else:
+        still.append(r)
+self.running = still</pre>
+<ol class="dl-core">
+<li><b>Admit.</b> While someone waits and a slot is free, take the oldest waiting request, read its prompt in (its prefill, which also gives its first token) and copy its keys and values into the slot.</li>
+<li><b>Decode.</b> One forward pass over every running request, one new token each: section 1's batched step.</li>
+<li><b>Retire.</b> Every request that has its last token gives its slot back; the others carry on next step.</li>
+</ol>
+<p class="small mute">From the course world's <code>toy/s4_continuous.py</code> (<code>...</code> marks elided lines: the first reads the prompt alone into a temporary cache <code>g</code>, and <code>logits</code> are its scores; the second builds each request&#39;s length and attention mask; <code>_emit</code> records a token and says whether the request is finished). Every slot reserves a fixed number of positions, prompt plus answer (2,048 by default, 1,024 in this lesson's runs), whether its request uses them or not; lesson 4 removes that waste.</p>
+<p><b>The worked instance: the same 192 requests.</b> On section 2's arrivals (20 per second, answers of 16 to 256 tokens, at most 64 at once):</p>
+<div class="tw"><table class="dl-t" id="cb-toy2-t">
+<tr><th>Toy server, 20 requests/s</th><th>First token (median)</th><th>Request done (median)</th><th>Row-steps wasted</th></tr>
+<tr><td>Static, batches of 64</td><td class="n">1,629 ms</td><td class="n">3,588 ms</td><td class="n">45%</td></tr>
+<tr><td>Dynamic, 50 ms window</td><td class="n">919 ms</td><td class="n">2,560 ms</td><td class="n">44%</td></tr>
+<tr><td>Continuous, 64 slots</td><td class="n">12 ms</td><td class="n">1,192 ms</td><td class="n">none</td></tr>
+</table></div>
+<p>A newcomer now waits only for the step in progress: its first token comes 12 ms after it arrives instead of a second or more, and the median request is done in a third of static batching's time. No row computes a token nobody asked for.</p>
+<p><b>And throughput?</b> At 20 requests per second all three servers keep up and produce the same answers; what differs is how long the requests wait and when each run ends. At low load, continuous batching mainly helps latency (newcomers start at the next step); its throughput gain shows only when requests pile up waiting.</p>
+<details class="why"><summary>Why is the throughput the same at 20 requests per second?</summary><div>Tokens arrive at 20 requests &times; 137 to 144 tokens (the repeats' mean answers) = 2,740 to 2,880 per second, and every server makes them as they come. Averaged over each run, including the drain (the time after the last arrival while the last answers finish), the servers measured 2,027 to 2,665 tokens per second. The continuous server finished its last answer 0.2 to 0.5 s before the static one in each repeat; the repeats' run durations themselves differ, 9.85 to 13.08 s, because each draws its own random arrivals.</div></details>
+<p>To see the most each can make, the toy was also given 384 requests all waiting at once. Measured: continuous batching made 4,898 useful tokens per second, static batching 4,205, 1.16 times as many. Continuous batching needed 38% fewer decode steps (944 against 1,520), because no step is spent on finished rows. But the toy reads each newcomer's prompt in a forward pass of its own while every running request waits, and those 384 small passes took 2.48 s of its 10.7 s.</p>
+<p>Why not simply stack a newcomer's 512 prompt tokens and the running requests' single decode tokens into one batch? Their lengths differ, and attention must see each request's own past, not the others'. The matrix products, though, do not care which request a token belongs to: that is the next idea.</p>
+<h3 id="cb-sel">Selective batching: how a prompt joins the others' step</h3>
+<p class="dl-def"><b>Selective batching</b>: stack every token of every request in a step (a newcomer's 512 prompt tokens and one token from each running request alike) into one matrix, multiply it by each weight once, and split it per request only for attention.</p>
+<p>Real engines do not pause everyone for a newcomer, as the toy does. The paper that introduced iteration-level scheduling, Orca, added this second idea: every operation except attention treats each token as an independent row, so the mix of prompts and decodes costs one read of the weights. Only attention is split per request, because each token may look only at its own request's earlier tokens. vLLM does this with an attention kernel that takes variable-length requests in one call, so its steps mix prompts and decodes (Advanced A1 works through Orca's own four-request example).</p>
+<p><b>Static against continuous on the desk.</b> A run measured for this lesson: 64 users, 256 requests of 512 random prompt tokens, answers of 16 to 256 tokens (136 on average). Both modes were served by vLLM, whose scheduler always batches continuously and selectively. In the static mode the client imitated static batching: it sent the requests in waves of 64, and sent the next wave only when every request of the last had ended. So no newcomer could join a running wave, and 46% of the wave's places stood empty while it waited for its longest answer (counted from the answer lengths). Measured: 1,803 useful tokens per second. In the continuous mode each user sent its next request as soon as the last one ended. Measured: 2,139 tokens per second, 1.19 times as many.</p>
+<p>This is not section 2's static batching. vLLM computes no token for a finished request; it only admits no newcomer in its place. True static batching also spends steps on the finished rows, so 1.19 is a lower bound on the gain over it. The gain is also smaller than 46% of empty places suggests, because both modes must read in the same 512-token prompts, the larger part of this run's work.</p>
+<details class="why"><summary>Why is 2,139 below the sweep's 3,196 tokens per second at 64 users?</summary><div>A different workload: answers of 136 tokens on average instead of 256, so prompts are a larger share of the work. Each request costs 512 &times; 13.05 + 136 &times; 14.14 GFLOP = 8.6 TFLOP for 136 tokens (16 tokens per TFLOP) against the sweep's 512 &times; 13.05 + 256 &times; 14.14 GFLOP = 10.3 TFLOP for 256 tokens (25 per TFLOP). If the desk's time went entirely to arithmetic, the tokens per TFLOP would set the throughput: 3,196 &times; 16 &divide; 25 &asymp; 2,000 tokens per second. At 64 users that assumption is only partly true (section 6: 58% of the compute roof), which is consistent with the measured 2,139 sitting a little above the estimate.</div></details>
+<h3 id="cb-budget">The token budget</h3>
+<p class="dl-def"><b>The token budget</b>: the most tokens an engine computes in one step, decode tokens and prompt pieces together: 2,048 in vLLM on this card (<code>max_num_batched_tokens</code>; vLLM's default for its API server on GPUs under 70 GiB; 8,192 on an H100 or H200, table in Advanced; lesson 5 weighs the size).</p>
+<p>Without it, one 30,000-token prompt joining a step would make that step take seconds and freeze every other user's stream. With it, a long prompt is read in pieces across several steps (chunked prefill; lesson 5 owns the detail; selective batching is what lets each piece share a step with the decodes, chunking is the cutting), and each step stays bounded. The budget matters in the next section: it is why the desk runs two kinds of step.</p>
+<p class="slogan">Decide the batch every step: no one waits for the longest answer.</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "continuous batching makes each step faster"</div>A decode step of the toy takes 6.38 to 8.75 ms under every policy (the medians of this lesson's toy runs, from dynamic batches of 27 requests on average to the continuous run with 384 requests sent at once, 55 rows on average): continuous batching does not make it faster, and that run has the slowest step, from the toy's own per-step work (the check below). What changes is which rows a step carries. Static batching spends steps on finished rows and makes newcomers wait for a batch to end; continuous batching fills every step with requests that still want tokens and lets a newcomer in at the next step.</div>
+<details class="dl-chk"><summary><b>Check (optional):</b> with 384 requests waiting and 64 slots, why did continuous batching need 38% fewer decode steps, not more?</summary><div>A static batch takes as many steps as its longest answer: six batches of 64, each about 253 steps (the longest of 64 lengths between 16 and 256 is close to 256), 1,520 in all. Continuous batching keeps the 64 slots full while requests wait, so it needs about the total tokens divided by 64: 384 answers averaging about 136 tokens, minus the first token of each, which its prefill gives, is about 810 steps. The measured 944 is higher because the last requests run with fewer than 64 slots filled once no request is waiting. And 38% fewer steps give only 1.16 times the tokens per second because each continuous step is 14% slower, a median of 8.75 against 7.67 ms, though it carries fewer rows (55 on average against 64): the extra time is the toy's own per-step work (gathering every running request's keys and values out of its slot table up to the longest length, the mask and the bookkeeping); and the 384 one-by-one prefills add 2.48 s.</div></details>
+<div class="llm"><div class="t">AT SCALE</div>
+<p>Orca (Yu et al., OSDI 2022) reported 36.9 times the throughput of NVIDIA's FasterTransformer at the same latency, serving GPT-3 175B: one operating point of its evaluation, not a typical gain. Every serving engine in this course batches continuously by default: vLLM and SGLang, TensorRT-LLM (which calls it in-flight batching) and llama.cpp's server.</p></div>
+<p class="recap"><b>So far:</b> continuous batching re-forms the batch every step, so newcomers start at the next step and no step is spent on finished rows; selective batching lets a prompt and many decodes share one read of the weights. Next: with that, what happens on the desk as users are added?</p>
+<p class="srcs">Sources: <code>src/runs/l3_toy.json</code> (the arrivals run and the all-at-once run, every forward pass timed and classified as prefill or decode) and <code>src/runs/l3_static.json</code> (script <code>src/code/l3_vllm.py static</code>: the desk, 64 users, 256 requests of 512 random prompt tokens with the toy run's spread of answer lengths, end-of-sequence ignored; static = four waves of 64, each sent when the last has fully ended; 3 repeats, medians; in static mode 46% of the batch's places stood empty while each wave waited for its longest answer). Orca: Gyeong-In Yu, Joo Seong Jeong, Geon-Woo Kim, Soojeong Kim and Byung-Gon Chun, "Orca: A Distributed Serving System for Transformer-Based Generative Models", OSDI 2022 (the 36.9 times is from its abstract).</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="cb-s3-card">
+<div class="rd-ph">The same input, continuous: finished rows leave at once and newcomers take their place next step</div>
+<div class="cb-modes" id="cb-s3-modes" role="group" aria-label="Schedule"><button data-m="static">Static</button><button data-m="dynamic">Dynamic</button><button data-m="continuous" class="on">Continuous</button></div>
+<p class="setup">Setup as in section 2: the same 12 illustrative requests, at most 4 at once; orange prefill, blue decode, grey wasted, yellow waiting.</p>
+<div id="cb-s3-svg" class="cb-fig"></div>
+<p class="an-cap" id="cb-s3-cap"></p>
+</div></div></div></div>

@@ -1,0 +1,54 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<style>
+#t-adv h3{margin-top:26px}
+#t-adv td.n,#t-adv th.n{text-align:right;font-variant-numeric:tabular-nums}
+</style>
+<section id="cb-adv"><div>
+<h2 style="margin-top:14px">Advanced: inside the step, the engines' settings, and the runs in full</h2>
+<p class="small mute">Each part stands alone. Desk numbers are GPU 0 of the bench (RTX 5090), vLLM 0.35.0 with FlashAttention 2, the 7B in bf16, measured 2026-12-20, timings rough (a few percent).</p>
+
+<h3 id="cb-a1">A1. Selective batching on Orca's own example</h3>
+<p>Orca's paper (section 3) explains why requests could not share a step before it with four requests in four states: x1 and x2 are decoding (one new token each, at different positions), x3 arrives with a 2-token prompt and x4 with a 3-token prompt. A system that batches tensors of shape [batch, length, hidden] cannot put these four in one step: the two prompts have different lengths, the two decodes sit at different positions, and prompts and decodes bring different numbers of tokens (the paper's challenge "C2"). Run one by one, they cost four reads of every weight.</p>
+<p>Selective batching stacks the 1 + 1 + 2 + 3 = 7 tokens into one matrix of 7 rows and the hidden size, and runs every operation that treats rows independently (the matrix products of the attention projections and the MLP, normalisation, activations) once on all seven: one read of the weights. Only attention is split: each request's rows attend to that request's own keys and values (x3's two tokens to each other, causally; x1's one token to everything x1 has produced so far), and the results are merged back into the 7-row matrix for the next operation. That split costs little, because attention reads per-request caches anyway and has no shared weights to save.</p>
+
+<h3 id="cb-a2">A2. What engines do now: one kernel for the whole step</h3>
+<p>The split and merge became one kernel. In vLLM 0.35.0 the FlashAttention backend receives the step's flattened tokens and, per request, where its queries start in the stack (<code>query_start_loc</code>), its total length (<code>seq_lens</code>) and its block table (where its cache lives, lesson 4), and calls a variable-length attention kernel, <code>flash_attn_varlen_func</code>, once for the whole step (<code>vllm/v1/attention/backends/flash_attn.py</code>). That is why a prompt's chunk and many decodes can share a step, and why the scheduler counts tokens, not requests: its budget, <code>max_num_batched_tokens</code>, bounds the new tokens computed per step, prompts and decodes together.</p>
+
+<h3 id="cb-a3">A3. The two caps on a step, by GPU</h3>
+<p>Every engine bounds a step two ways: the requests in it and the new tokens it computes. vLLM 0.35.0 picks both from the GPU's memory when the user sets neither (<code>vllm/engine/arg_utils.py</code>, the batch defaults):</p>
+<div class="tw"><table class="dl-t">
+<tr><th>GPU memory</th><th class="n"><code>max_num_seqs</code></th><th class="n">Token budget, API server</th><th class="n">Token budget, <code>LLM</code> class</th></tr>
+<tr><td>Under 70 GiB (RTX 5090, L40S), and any A100</td><td class="n">256</td><td class="n">2,048</td><td class="n">8,192</td></tr>
+<tr><td>70 GiB or more (H100, H200)</td><td class="n">1,024</td><td class="n">8,192</td><td class="n">16,384</td></tr>
+<tr><td>160 GiB or more (B200, MI300X)</td><td class="n">1,024</td><td class="n">16,384</td><td class="n">16,384</td></tr>
+</table></div>
+<p>The desk's 512-user run in section 7 met the first row. llama.cpp's server has the same two knobs: <code>-b</code>, the batch of tokens per step (default 2,048), and <code>-np</code>, the number of slots. The course's older batching page recorded SGLang (v0.5.21) setting its prompt chunk from GPU memory: 2,048 tokens under 20 GB, 4,096 under 80 GB, 8,192 on H100 and H200, 16,384 above 160 GB.</p>
+
+<h3 id="cb-a4">A4. The runs in full</h3>
+<ul>
+<li><b>Decode alone</b> (<code>src/code/l3_vllm.py decode</code>, <code>src/runs/l3_decode.json</code>): one vLLM server (default settings), for B in 1, 2, 4, 8, 16, 32, 64, 96, 128, 192 and 256, B requests sent together, 32 random prompt tokens, exactly 512 output tokens (end-of-sequence ignored), 3 repeats; the step is the median gap between successive tokens. Spread across repeats under 1%. The card held about 2,930 MHz to 64 requests and fell to about 2,710 MHz at 192 and 256, at its 600 W limit (still above the 2,647 MHz at which the hardware course measured the compute roof under the same limit).</li>
+<li><b>Static against continuous on the desk</b> (<code>src/code/l3_vllm.py static</code>, <code>src/runs/l3_static.json</code>): 256 requests, 512 random prompt tokens, answer lengths 16 to 256 drawn once (seeded) and the same in both modes. Static: four waves of 64, each sent when the previous wave has fully ended (the engine is free to batch inside a wave, but no request joins it). Continuous: 64 users in a closed loop. 3 repeats: static 1,803 useful tokens per second (46% of the batch's places stood empty while each wave waited for its longest answer; vLLM computes nothing for a finished request, it just admits no one in its place), continuous 2,139; medians.</li>
+<li><b>The toy</b> (<code>src/code/l3_toy.py</code>, <code>src/runs/l3_toy.json</code>): the world's toy server files unchanged, wrapped so each forward pass is timed (with a GPU synchronisation) and classed as prefill or decode. Arrivals: 192 chat prompts, Poisson at 20 per second, answers 16 to 256 tokens. Queue: 384 requests waiting at once. At most 64 per batch or 64 slots; 3 repeats, medians.</li>
+<li><b>The sweep and the cap</b>: the course world's canonical runs (<code>numbers.json</code>, keys <code>vllm.sweep.*</code> and <code>vllm.cap512.*</code>), 512 random prompt tokens and 256 output tokens per request, closed loop, 3 repeats.</li>
+</ul>
+
+<h3 id="cb-a5">A5. Why the toy's continuous batching gains so little throughput</h3>
+<p>With 384 requests waiting, continuous batching cut the toy's decode steps from 1,520 to 944, which saved 3.5 s of decoding (11.52 s against 7.98 s). It gave most of it back elsewhere: the toy reads each newcomer's prompt in a forward pass of its own while the running requests wait, 384 passes of 6.46 ms on average, 2.48 s, against the static server's six large prefills, 0.29 s. Its decode steps were also slightly longer (8.75 against 7.67 ms), because its step is overhead-bound and it does more bookkeeping per step. Net: 1.16 times the useful tokens per second. Real engines remove that loss with selective batching (A1): a newcomer's prompt rides in the same step as the decodes.</p>
+
+<h3 id="cb-a6">A6. Numbers on the course's older pages, corrected</h3>
+<ul>
+<li>The older pages' laptop measurement (llama-batched-bench, Qwen3-0.6B on an M1 Pro: 188 tokens per second for one sequence, 1,320 for 64) was summarised as "each extra sequence costs about 1.2 ms per step". From those two figures: one step is 1 &divide; 188 = 5.32 ms, a 64-sequence step is 64 &divide; 1,320 = 48.5 ms, so each extra sequence adds (48.5 &minus; 5.32) &divide; 63 = 0.69 ms.</li>
+<li>Their planner's figures for Llama 3.1 70B in fp8 on one H200, 21.6 ms per step at 1 user and 33.2 ms at 64 (64 &divide; 1,930 tokens per second), are a model's prediction on the older running example, not a measurement. The 21.6 ms came from 73.4 GB read at 80% of the H200's 4.8 TB/s (19.1 ms) plus a fixed 2.5 ms per step for everything else (the old planner's <code>eff_m</code> and <code>tovh</code> settings). The 73.4 GB was 69.5 GB of fp8 weights plus the input table at 16 bits (2.1 GB, about 0.55 ms at the planner's 3.84 TB/s), the output layer at 16 bits (1.05 GB more) and the KV cache (0.7 GB). The 80% bandwidth and the fixed 2.5 ms are the real reasons it was high. The weights-only floor for that model on one H200 is 14.48 ms (the course world's <code>published.json</code>, calculated). This lesson's equivalent is measured on the desk: 9.71 and 11.24 ms.</li>
+<li>Earlier drafts of this course quoted an early probe that ran on slower attention kernels (Triton); every number here uses the canonical runs with FlashAttention 2.</li>
+</ul>
+
+<h3 id="cb-a7">A7. Orca's reservation, and why lesson 4 exists</h3>
+<p>To be sure a running request never ran out of cache memory mid-answer, Orca's scheduler reserved room for the request's maximum number of tokens when it admitted it (the paper's Algorithm 1, lines 23 to 26), much as this lesson's toy gives each slot a fixed number of positions. Most of that room is never used: an answer that stops at 40 tokens leaves the rest of its reservation empty, and nobody else can use it. vLLM's paper (Kwon et al., SOSP 2023) measured that earlier systems kept only 20.4% to 38.2% of their cache memory holding actual tokens, and that paging the cache gave 2 to 4 times the throughput of those systems at the same latency. That is lesson 4.</p>
+
+<h3 id="cb-a8">A8. Along the frontier or outward?</h3>
+<p>Baseten's framing (2026-09-02, a vendor's post) gives a test for any change to a server: batch size, a coarser number format or speculation settings move a deployment along its throughput-latency curve (section 5), buying one at the cost of the other; better kernels, cache management or model architecture push the whole curve outward. Only the second is a free win. Continuous batching itself is of the second kind: at every number of users it gives more tokens per second and shorter waits than static batching.</p>
+
+<h3 id="cb-a9">A9. How to check a live server</h3>
+<p>Sweep the number of users and plot tokens per second against each user's time per token and first-token time; the operating point is the most users within the promise. On a running vLLM server, the gauge <code>vllm:num_requests_running</code>, compared with <code>max_num_seqs</code>, says whether the batch is at its cap; <code>vllm:num_requests_waiting</code> alone does not (at 64 users it reached 55 with only 64 running, because the token budget, not the cap, held newcomers back for a step or two), and the counter <code>vllm:num_preemptions</code> says whether the cache is running out (section 7). A first-token time that jumps while tokens per second stay flat is the cap; a time per token that jumps with preemptions is the cache.</p>
+</div></section>
+</div>

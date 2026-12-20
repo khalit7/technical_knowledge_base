@@ -1,0 +1,58 @@
+<section id="cb-sum">
+<h2>Summary for later</h2>
+<p><b>You can now</b> say why a decode step costs about the same for 1 and 64 requests (one read of 14.14 GB serves them all) and from how many requests it stops (where B &times; 14.14 GFLOP takes longer than the read: about 155 on the bench); write the three parts of a continuous-batching step (admit, decode, retire); count a serving workload's arithmetic and compare it with the GPU's compute roof; and read a concurrency sweep, naming for each level whether the memory read, the arithmetic, the batch cap or the KV cache limits it.</p>
+<div class="sum">
+<p class="slogan">One read of the weights, shared by every user in the batch.</p>
+<p><b>This lesson's 9 core ideas:</b></p>
+<ol class="dl-core">
+<li><b>Batched decoding</b>: B requests' decode steps in one forward pass. Step &ge; max((14.14 GB + B &times; context &times; 56 KiB) &divide; 1,684 GB/s, B &times; 14.14 GFLOP &divide; 220.7 TFLOP/s); measured 9.71 ms at 1 request, 11.24 at 64.</li>
+<li><b>Static batching</b>: one batch from prefill to its longest answer; wastes padding, finished rows (45% of the toy's row-steps) and newcomers' time (first token 1,629 ms on the toy).</li>
+<li><b>Dynamic batching</b>: start when full or when the window expires; shortens the wait to start (919 ms), not the wait for the longest answer. Right for one-pass models.</li>
+<li><b>Continuous batching</b> (iteration-level scheduling): the batch is formed again every step: admit, decode, retire. Toy: first token 12 ms instead of 1,629; desk (vLLM, 64 users): 1.19 times the throughput of client-side static waves.</li>
+<li><b>Selective batching</b>: every request's tokens stacked for the matrix products, attention per request, so a prompt shares the step and the weights' read with everyone's decode, up to the token budget (2,048 tokens per step here).</li>
+<li><b>The token budget</b>: at most 2,048 tokens of work per step on this card (decodes and prompt pieces), so long prompts are read in pieces and the desk runs cheap decode-only steps (25.5 ms at 256 users) and budget steps (155 ms): that mix sets each user's time per token.</li>
+<li><b>The throughput-latency trade-off</b>: more users, more tokens per second, slower tokens per user; the operating point is the most users within the latency promise.</li>
+<li><b>The compute roof</b>: past about 155 requests a decode step is compute-bound; the desk's sustained compute rate tops out at 166 TFLOP/s, 75% of the card's 220.7 TFLOP/s compute roof, at 256 users, where 65% of the arithmetic is reading prompts.</li>
+<li><b>The batch cap and the queue</b>: <code>max_num_seqs</code> (256 here) turns extra users into queueing (first token 16.6 s at 512 users); lifting it lets the KV cache overflow, and preemption costs 17% of the throughput.</li>
+</ol>
+<div class="tw"><table class="dl-t">
+<tr><th>Batching</th><th>When the batch is formed</th><th>Wastes</th><th>Toy, 20 requests/s: first token, request done</th></tr>
+<tr><td>Static</td><td>Once, when full; runs to its longest answer</td><td>Padding, finished rows, waits to fill and to finish</td><td class="n">1,629 ms, 3,588 ms</td></tr>
+<tr><td>Dynamic</td><td>Once, when full or after a window</td><td>Padding, finished rows, the wait to finish</td><td class="n">919 ms, 2,560 ms</td></tr>
+<tr><td>Continuous</td><td>Before every step</td><td>None of those. The toy's slots reserve a fixed length per request, used or not; vLLM gives cache space as tokens are written, so its limit is running out of it (lesson 4)</td><td class="n">12 ms, 1,192 ms</td></tr>
+</table></div>
+<p><b>The puzzle, answered.</b></p>
+<div class="tw"><table class="dl-t">
+<tr><th>Measured on the desk</th><th>Why</th><th>Section</th></tr>
+<tr><td>1 user: 9.71 ms per token, 102 tokens/s</td><td>The 14.14 GB read sets the step: 8.40 ms of it, 86%</td><td>1, 6</td></tr>
+<tr><td>64 users: 3,196 tokens/s, 18.3 ms per token</td><td>The same read serves 64 tokens (the step alone: 11.24 ms); newcomers' prompts share the steps and raise the average</td><td>1, 4, 5</td></tr>
+<tr><td>256 users: 4,128 tokens/s, 60.2 ms per token</td><td>The desk's sustained compute rate: 166 TFLOP/s, 75% of the compute roof, 65% of it reading prompts</td><td>6</td></tr>
+<tr><td>512 users: 4,107 tokens/s, first token 16.6 s</td><td>The cap of 256 runs 256; the rest queue for a free place</td><td>7</td></tr>
+</table></div>
+<div class="tw"><table class="dl-t">
+<tr><th>Term</th><th>Meaning</th></tr>
+<tr><td>Batch, B, step</td><td>The requests run together; their number; one forward pass over them</td></tr>
+<tr><td>Users, closed loop</td><td>Requests in flight; each user sends the next request when the last ends</td></tr>
+<tr><td>Throughput</td><td>Output tokens per second, all users together</td></tr>
+<tr><td>Memory-bound, compute-bound, overhead-bound</td><td>A step set by its bytes, by its FLOPs, or by the fixed cost of starting its work</td></tr>
+<tr><td>Padding, slot</td><td>Positions added to make prompts one length; a running request's row of the batch and of the cache table</td></tr>
+<tr><td>Static, dynamic, continuous batching</td><td>Batch formed once; formed once with a window; formed every step</td></tr>
+<tr><td>Iteration-level scheduling, selective batching</td><td>Orca's names: deciding the batch per step; stacking every request's tokens for the matrix products, attention per request</td></tr>
+<tr><td>Throughput-latency trade-off, operating point</td><td>More users, more throughput, slower users; the most users within the promise</td></tr>
+<tr><td>Compute roof, sustained compute rate</td><td>The card's measured bf16 matrix-multiply rate, 220.7 TFLOP/s; the most arithmetic the desk sustains, 166 TFLOP/s</td></tr>
+<tr><td>Batch cap (<code>max_num_seqs</code>), queue</td><td>The most requests per step; the requests waiting to start</td></tr>
+<tr><td>Preemption</td><td>Taking a running request's KV cache back and recomputing it later</td></tr>
+</table></div>
+</div>
+<div class="s3sp"><div class="s3L">
+<p>The figure on the right puts the lesson in one picture: the same request's life at 1, 64 and 512 users.</p>
+<p><b>What is still broken.</b> Every running request needs its KV cache in GPU memory, and this lesson's toy gives each request a slot with a fixed number of positions (1,024 in its runs), used or not. When the cap was lifted, vLLM ran up to 372 requests at once, more than its cache holds at full length; as their answers grew the cache ran out, and it had to throw work away (preemption). <b>Next: lesson 4, The KV cache as memory: paging, preemption and prefix caching</b> (being built): where the caches live, why reserving whole slots wastes most of the memory, how pages of 64 tokens fix it, what preemption does exactly, and how a prompt that many users share is stored once.</p>
+<p class="small mute">The Advanced tab keeps Orca's selective batching worked through on its own four-request example, the default caps and budgets by GPU in vLLM 0.35.0, the run details of every measurement, why the toy's continuous batching gains so little throughput, the corrected numbers of the course's older pages, and Orca's reservation of cache memory that leads to lesson 4.</p>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">One request's life at 1, 64 and 512 users: this lesson changed the waiting and the decode steps</div>
+<p class="setup">Each bar is one request on the desk (a 512-token prompt, a 256-token answer), all to the same time scale. Top, 1 user: prefill, 35 ms, then 255 tokens at 9.71 ms (the decode part, 2.5 s); 2.5 s in all. Middle, 64 users: its prompt read in with others' prompts, 398 ms, then 255 tokens at 18.3 ms (4.7 s); 5.1 s in all. Bottom, 512 users: waiting in the queue for a place, then prefill, 16.6 s, then 255 tokens at 61.0 ms (15.6 s); 32.1 s in all.</p>
+<div id="cb-tl"></div>
+<p class="an-cap">From the sweep's medians (first token, time per output token); lit: the parts this lesson is about, the wait for the first token and the decode steps.</p>
+</div></div></div></div>
+</section>
+</div>
