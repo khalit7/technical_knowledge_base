@@ -1,0 +1,87 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<p class="small" style="margin-top:14px">The Advanced tab keeps what the earlier page (2026-11) taught that is not on the lesson's path, mostly measured on smaller models: GPT-2 small (124 million parameters, a 50,257-token vocabulary) for beam search and the twelve decoders, and Qwen2.5-0.5B-Instruct (the 0.5B, the course's guest model; its output layer has 151,936 rows, 151,665 of them tokens) for truncation, penalties and a toy grammar. Labels: <i class="nl m">measured here</i> (computed offline by the scripts in <code>src/</code>), <i class="nl d">derived</i>, <i class="nl u">unconfirmed</i>. It ends with how vLLM draws a token, the batch-invariant mode's details and the run details of the Reading's measurements. Links into vLLM's source are pinned to 0.35.0; links into transformers, llama.cpp and SGLang point at their main branch as read in October 2026 and may have moved since (the lines quoted are kept in the page's <code>src/inputs/</code>).</p>
+<nav class="nav" aria-label="Advanced sections"><a href="#s1">A1 Beam search</a><a href="#s2">A2 Top-p against min-p</a><a href="#s3">A3 Twelve decoders</a><a href="#s4">A4 Processors</a><a href="#s5">A5 Constrained, 0.5B</a><a href="#s6">A6 Settings</a><a href="#s7">A7 Built on sampling</a><a href="#sd-adv-draw">A8 How vLLM draws</a><a href="#sd-adv-runs">A9 Run details</a></nav>
+<div class="s3sp"><div class="s3R"><div id="stg-beam"></div></div><div class="s3L">
+<section id="s1"><h2>A1. Beam search, and why the most probable text is not the best (GPT-2 small)</h2>
+<p>Greedy decoding (section 2 of the Reading) takes the argmax token at every step. It is locally optimal and, for open-ended text, repetitive and dull. <b>Beam search</b> keeps the <i>B</i> highest-probability partial sequences: each is extended by its best next tokens, all candidates are scored by total log-probability, and the top <i>B</i> survive. Beam search is the standard for machine translation and summarisation, where outputs are short and closed-ended; chat LLMs essentially do not use it, and greedy is fine only for short factual answers.</p>
+<p>In the figure both run on GPT-2 small continuing a sentence from Jerome K. Jerome's <i>{{Three Men in a Boat|https://www.gutenberg.org/ebooks/308}}</i> (1889); every score is the model's own log-probability <i class="nl m">measured here</i>. Each column is one step; a box's height is its sequence's total log-probability (taller is more probable), and faded boxes are hypotheses the decoder dropped.</p>
+<div class="seg" id="rd-bmM" role="group" aria-label="Decoder"><button data-m="greedy" class="on">Before: greedy</button><button data-m="beam">After: beam search, B = 3</button></div>
+<ol class="sx" id="sx-bm-g">
+<li><b>One hypothesis.</b> The prompt ends "It made me awfully wild,". Greedy keeps a single sequence: each step appends the most probable token and never looks back.</li>
+<li><b>Step 1: " and".</b> Log-probability &minus;0.68, ahead of " but" (&minus;2.23) and " so" (&minus;3.08); the other two are never revisited.</li>
+<li><b>Step 2: " I".</b> &minus;0.73; running total &minus;1.41.</li>
+<li><b>Step 3: " was".</b> &minus;2.12 (total &minus;3.53), ahead of " had" (&minus;2.76) and " couldn" (&minus;3.31).</li>
+<li><b>Step 4: " very".</b> " very" (&minus;2.64) edges out " so" (&minus;2.66) by 0.02. Greedy commits; whatever follows must live with it.</li>
+<li><b>Step 5: " angry".</b> &minus;2.43; running total &minus;8.61.</li>
+<li><b>Step 6: done.</b> "and I was very angry." Six tokens, total log-probability &minus;9.44 (probability 7.9e-5). Switch to beam search to see a more probable path greedy could not find.</li>
+</ol>
+<ol class="sx" id="sx-bm-b" hidden>
+<li><b>Three hypotheses at once.</b> With B = 3, every beam is extended by its 3 best tokens at each step, the 9 candidates are ranked by total log-probability, and the best 3 survive. In each column the candidates are sorted by that total, best at the front.</li>
+<li><b>Step 1.</b> The three best first tokens become the three beams: " and" (&minus;0.68), " but" (&minus;2.23), " so" (&minus;3.08).</li>
+<li><b>Step 2.</b> Every beam continues with " I"; the totals keep "and I" (&minus;1.41) well ahead of "but I" (&minus;3.16) and "so I" (&minus;3.24).</li>
+<li><b>Step 3.</b> All three survivors extend beam 1 ("and I was", "and I had", "and I couldn"): the "but" and "so" branches die out. Beam search often collapses to one prefix like this.</li>
+<li><b>Step 4.</b> Greedy's path "and I was very" scores &minus;6.17 and is dropped: "and I couldn't" (&minus;4.72), "and I had to" (&minus;4.85) and "and I had no" (&minus;6.10) score higher. Greedy could not see this because " was" looked best one step earlier.</li>
+<li><b>Step 5.</b> "had no" followed by " idea" (&minus;0.62) overtakes the others (total &minus;6.72): a weak step can pay off when the next token is near-certain.</li>
+<li><b>Step 6.</b> Best beam: "and I had no idea what", total &minus;7.54, against greedy's &minus;9.44: 6.7 times more probable. More probable is not better text: see the 80-token runs below.</li>
+</ol>
+<p class="try"><b>Try:</b> step to 4 in beam mode. Greedy's "was very" is still a candidate but scores below three other branches, so beam search drops it. After six tokens the best beam is 6.7 times more probable than greedy's text <i class="nl m">measured here</i> (exp(&minus;7.54 + 9.44); <code>recompute.py</code>).</p>
+</section>
+</div></div>
+<section id="s1b">
+<p><b>More probable is not better.</b> Run both for 80 tokens on the same prompt <i class="nl m">measured here</i>: both searches fall into a loop the model rates as highly probable; the sample wanders but does not repeat.</p>
+<div class="grid">
+<div class="sp"><div class="n">Greedy, 80 tokens</div><p class="mono" id="rd-bmG"></p></div>
+<div class="sp"><div class="n">Beam search, 4 beams, 80 tokens</div><p class="mono" id="rd-bmB"></p></div>
+<div class="sp"><div class="n">Sampled, T = 1, top-p 0.95</div><p class="mono" id="rd-bmS"></p></div>
+</div>
+<p>Holtzman et al. named this: "using likelihood as a decoding objective leads to text that is bland and strangely repetitive", and natural text's per-token probability is "on average, much lower than text generated by beam search" (&sect;4.3). On 5,000 WebText continuations with GPT-2 Large (762M) they measured perplexity 12.38 for human text against 1.50 for greedy and 1.48 for beam search with 16 beams, and 73.66% of greedy texts repeating (Table 1, {{Holtzman et al., 2019|https://arxiv.org/abs/1904.09751}}). Section A3 reruns that comparison on twelve decoders. Perplexity is exp of minus the mean log-probability per token: how surprised a model is by a text.</p>
+<div class="co corr"><div class="t">Temperature 0 is greedy, but not reproducible on a server (the earlier page's note)</div>Greedy is deterministic for a fixed computation; a served model is not one, because the batch it shares with other requests changes the kernels' reduction order. Thinking Machines sent the same prompt 1,000 times to Qwen3-235B at temperature 0 and got 80 different completions, diverging at token 103; batch-invariant kernels made all 1,000 identical ({{He, September 2025|https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/}}; how a server reshapes that batch every step is on {{Batching, KV cache and scheduling in depth|n:3c65c17b0d0d819db53bd2c48909e5b2}}). Anthropic says the same of its API: "temperature = 0 ... never guaranteed identical outputs" ({{Opus 5.5 migration guide|https://platform.claude.com/docs/en/models/opus-5-5/migration-guide}}), and its newer models and API version no longer accept a temperature at all (section A6). The Reading's section 9 measures the same effect on the desk.</div>
+</section>
+<div class="s3sp"><div class="s3R"><div class="card" id="rd-pp" style="margin-top:20px"><h4>At high temperature, top-p's cut chases the tail; min-p's follows the top token</h4>
+<div class="row2"><div class="seg" id="rd-ppM" role="group" aria-label="Truncation"><button data-m="p" class="on">Before: top-p 0.9</button><button data-m="m">After: min-p 0.1</button></div>
+<div class="seg" id="rd-ppI" role="group" aria-label="Input"><button data-m="story" class="on">Uncertain step</button><button data-m="capital">Confident step</button></div>
+<div class="seg" id="rd-ppT" role="group" aria-label="Temperature"><button data-m="1">T 1</button><button data-m="1.5" class="on">T 1.5</button><button data-m="2">T 2</button></div></div>
+<div class="ctxt" id="rd-ppCtx"></div>
+<div class="tkl" id="rd-ppL"></div>
+<div class="an-ctl" id="rd-ppC"></div>
+<div class="an-cnt" id="rd-ppN"></div>
+<p class="small mute">The top 12 of the 0.5B's 151,936 rows are drawn (151,665 tokens and 271 spare rows the tokenizer never produces; the counts below are over all rows); the last row is every other token together. Grey bar: probability before the cut; <span class="hl">blue bar</span>: after. Counts include the tail, computed from a binned summary of all 151,936 logits and checked against the exact count in <code>recompute.py</code> (the exact count at T 1.5 is 6,099 kept tokens; the binned estimate says 6,102) <i class="nl m">measured here</i>.</p>
+</div>
+</div><div class="s3L">
+<section id="s2"><h2>A2. Top-p against min-p on the 0.5B, and the order of the sampler in other engines</h2>
+<p>Pure sampling at T = 1 lets the long tail in, and a few bad draws derail the text (Holtzman et al. measured perplexity 22.73 for pure sampling against 12.38 for human text). So the stack reshapes first: <b>temperature, then truncation, then renormalise, then sample</b>.</p>
+<ul>
+<li><b>Temperature T</b> divides the logits. T &lt; 1 sharpens towards greedy, T &gt; 1 flattens towards uniform. Reasoning models are usually run at T 0.6 to 1.0 so they keep exploring (section A6).</li>
+<li><b>Top-k</b> keeps the k most probable tokens ({{Fan et al., 2018|https://arxiv.org/abs/1805.04833}}, k = 10 for stories). A fixed k ignores the shape: on a sharp step it lets junk in, on a flat one it cuts good options.</li>
+<li><b>Top-p (nucleus)</b> keeps the smallest set whose cumulative probability reaches p, the smallest V<sup>(p)</sup> with &Sigma;<sub>x&isin;V(p)</sub> P(x) &ge; p ({{Holtzman et al.|https://arxiv.org/abs/1904.09751}}, Eq. 2). The set adapts to the distribution; it was the long-time default for open-ended text.</li>
+<li><b>Min-p</b> keeps tokens with probability at least p<sub>min</sub> &times; P(top token), typically 0.05 to 0.1 ({{Nguyen et al., ICLR 2025 oral|https://arxiv.org/abs/2407.01082}}). The cut follows the model's confidence: confident steps become near-greedy, uncertain ones stay diverse. It is in Hugging Face transformers, vLLM, SGLang and llama.cpp, which enables it by default (min-p 0.05, {{common.h|https://github.com/ggml-org/llama.cpp/blob/master/common/common.h}}).</li>
+</ul>
+<details class="pr"><summary><b>Predict, then open:</b> at T 1.5, on a step where the model is 96% sure of "Canberra", how many of 151,936 tokens does top-p 0.9 keep: one, about fifty, or thousands?</summary><div class="b">Thousands: 5,166 (exact full-vocabulary count; the animation's binned estimate says 5,209) <i class="nl m">measured here</i>. At T 1.5 "Canberra" falls from 96% to 59% and about 30% of the mass spreads thinly beyond the top 12 tokens, which top-p must collect back token by token; min-p 0.1 keeps only "Canberra". Check it below with the confident step.</div></details>
+<p>The before/after runs a real distribution of Qwen2.5-0.5B-Instruct (the 0.5B, the course's guest model) through top-p, the method min-p was proposed to replace, and through min-p: an uncertain step (the second token of a lighthouse story, after "The": " l", the start of "lighthouse", 22%) and a confident one (after "The capital of Australia is", "Canberra" 96%).</p>
+<ol class="sx" id="sx-pp">
+<li><b>Logits.</b> The model's raw scores for the next token, highest first. Only differences matter; the last row, every other token together, has lower logits but very many of them.</li>
+<li><b>Divide by T.</b> A temperature above 1 shrinks every gap between logits by the same factor, so the softmax will be flatter; at T 1 nothing changes.</li>
+<li><b>Softmax.</b> Probabilities. At T 1.5 the top token loses most of its share and the tokens outside the top 12 gain it (the panel under the bars counts them).</li>
+<li><b>Truncate.</b> Top-p sorts the tokens and keeps adding them until their probabilities sum to 0.9: with the mass spread thinly it has to go deep into the tail. Min-p keeps the tokens with at least 0.1 times the top token's probability: its cut follows the top token, not the tail.</li>
+<li><b>Renormalise.</b> The survivors are rescaled to sum to 1; "Effective choices" is exp of the entropy, how many equally likely tokens the result is worth.</li>
+<li><b>Sample.</b> One seeded draw from the final distribution, ringed in green; "Outside top 10" is the chance that a draw lands outside the model's top 10.</li>
+</ol>
+<p class="try"><b>Try:</b> the uncertain step at T 2: top-p keeps about 35,700 tokens and min-p 46. That is the whole argument for min-p, on a real distribution.</p>
+</section>
+</div></div>
+<section id="s2b">
+<div class="co warn"><div class="t">Disputed: "min-p beats top-p"</div>The min-p paper reports better quality and diversity on GPQA, GSM8K and AlpacaEval creative writing, and a human preference for min-p. A re-analysis by {{Schaeffer, Kazdan and Denisov-Blanch (June 2025)|https://arxiv.org/abs/2506.13681}} found omitted data and incorrect statistical tests in the human evaluation, found that "min-p did not outperform baselines in quality, diversity, or a trade-off between quality and diversity" once hyperparameter counts were controlled, and noted that the community-adoption figures were removed from the paper as unsubstantiated. The mechanism above is not in dispute; whether it buys quality is. Tune both on your own task.</div>
+<h3>The order is not universal</h3>
+<p>{{Hugging Face transformers|https://github.com/huggingface/transformers/blob/main/src/transformers/generation/utils.py}} applies its warpers as temperature, top-k, top-p, min-p, typical (read October 2026); vLLM 0.35.0 as the Reading's section 5 lists, from its installed source: grammar mask, bias, penalties, temperature, min-p, then top-k and top-p. {{llama.cpp|https://github.com/ggml-org/llama.cpp/blob/master/common/common.h}} (read October 2026) applies temperature <i>last</i> by default (penalties, DRY, top-n-sigma, top-k, typical, top-p, min-p, XTC, temperature), so its truncation sees the T = 1 distribution. With llama.cpp's defaults (top-k 40, top-p 0.95, min-p 0.05) at T 1.5, the uncertain step keeps 14 tokens with temperature last and 34 with temperature first <i class="nl m">measured here</i>. The {{Sampler lab|#t-lab}} has the switch, every knob on this page and 32 real distributions.</p>
+<details class="dp"><summary>The long tail of samplers <span class="mute">(typical, mirostat, top-a, XTC, DRY)</span></summary><div class="b">
+<div class="tw"><table>
+<tr><th>Sampler</th><th>Rule</th><th>Source</th></tr>
+<tr><td>Typical sampling</td><td>Keep the tokens whose surprisal &minus;log p is closest to the distribution's entropy, until their mass reaches typical_p ("entropy-relative"). At 0.5 it drops the single most likely token on four of the five uncertain steps tried in the lab (Lighthouse 1 and 2, Kitten 1 and 3), because its surprisal is far below the entropy <i class="nl m">measured here</i>.</td><td>{{Meister et al., 2022|https://arxiv.org/abs/2202.00666}}; in the lab</td></tr>
+<tr><td>Mirostat</td><td>Adjust a top-k-like cut on the fly so that the text's surprise stays near a target (&tau; = 5 by default in llama.cpp)</td><td>{{Basu et al., 2020|https://arxiv.org/abs/2007.14966}}</td></tr>
+<tr><td>Top-a</td><td>Keep tokens above a threshold proportional to the square of the top probability</td><td>local-model community; origin <i class="nl u">unconfirmed</i></td></tr>
+<tr><td>XTC (exclude top choices)</td><td>With some probability, remove every token above a threshold except the least likely of them: cuts the most likely tokens, not the least, to break clich&eacute;s</td><td>{{p-e-w, text-generation-webui PR 6335 (2024)|https://github.com/oobabooga/text-generation-webui/pull/6335}}</td></tr>
+<tr><td>DRY (don't repeat yourself)</td><td>Penalise a token that would extend a sequence already in the context, by multiplier &times; base<sup>(length &minus; allowed length)</sup> (base 1.75, allowed length 2 in llama.cpp)</td><td>{{llama.cpp common.h|https://github.com/ggml-org/llama.cpp/blob/master/common/common.h}}</td></tr>
+</table></div>
+<p class="small">Most are niche, from the local-model community. Mirostat and DRY act on a generated sequence rather than one distribution, so the lab leaves them out.</p>
+</div></details>
+</section>

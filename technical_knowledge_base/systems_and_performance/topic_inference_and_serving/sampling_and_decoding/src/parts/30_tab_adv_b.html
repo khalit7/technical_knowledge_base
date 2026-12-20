@@ -1,0 +1,93 @@
+<div class="s3sp"><div class="s3L">
+<section id="s3"><h2>A3. Diversity against quality: twelve decoders on real text (GPT-2 small)</h2>
+<p>Every truncation trades diversity for staying in the model's high-probability region, and human text sits in between. GPT-2 small (124M) is given the first 48 tokens of four paragraphs of <i>{{Three Men in a Boat|https://www.gutenberg.org/ebooks/308}}</i> and writes 48 more, 16 times per decoder; the book's real next 48 tokens are the human reference <i class="nl m">measured here</i>.</p>
+
+<ul>
+<li><b>Search loops.</b> Greedy and beam search sit far below human perplexity (2.3 and 2.4 against 31.0 for the real continuation), and 53% of greedy's 4-grams are repeats.</li>
+<li><b>Top-p 0.95 at T 1 lands closest to human text</b> (31.6 against 31.0), as nucleus sampling did in the paper (13.13 against 12.38); pure sampling overshoots (47.2).</li>
+<li><b>Raise the temperature</b> and top-p falls apart (perplexity about 3,900 at T 1.5) while min-p 0.1 stays near human text up to T 2 (16.1 at T 1.5, 40.0 at T 2): the mechanism of section A2, measured on text. This is likelihood under the same model, not quality as judged by people.</li>
+</ul>
+<p class="small" id="dg-repro">Defaults reproduce the ordering of Holtzman et al.'s Table 1 independently (GPT-2 small and 4 passages here; GPT-2 Large and 5,000 WebText passages there): search far below human perplexity (greedy 2.26, beam 2.37 against 31.0; theirs 1.50 and 1.48 against 12.38), pure sampling above it (47.2; theirs 22.73) and top-p 0.95 closest (31.6; theirs 13.13). The absolute values do not compare across the two studies: a smaller model is more surprised by everything. Perplexity near human is a necessary condition for human-like text, not a measure of quality.</p>
+</section>
+</div>
+<div class="s3R"><div class="s3side"><div class="card"><h4>Search sits far below human perplexity; top-p explodes with temperature, min-p does not</h4>
+<div id="dg-plot" class="plot"></div>
+<div class="fl" id="dg-leg"></div>
+<p class="small mute">Perplexity: exp of minus the mean log-probability per token under GPT-2 small at T = 1 (human text is the target, not the minimum). Diversity: distinct-2 over the 16 samples of a passage (greedy and beam give one text 16 times, so their figure is divided by 16). Hover a dot for its decoder; the table in the closed block below has every value.</p></div></div></div></div>
+<section id="s3b">
+<details class="dp"><summary>Every decoder's numbers, and the texts themselves <span class="mute">(table and sample reader)</span></summary><div class="b">
+<div class="tw"><table id="dg-tab" class="nar"></table></div>
+<p class="small">Repetition: share of a text's 4-grams that repeat an earlier 4-gram.</p>
+<div class="ctl2"><label>Decoder <select id="dg-set"></select></label><label>Passage <select id="dg-pas"></select></label></div>
+<div class="ctxt" id="dg-ctx"></div>
+<div id="dg-samp"></div>
+<p class="small mute">Every sampled decoder starts from the same random seed, so pure sampling and top-p 0.95 often write the same words until the first draw that top-p's cut removes. Texts are GPT-2's, unedited except that newlines are shown as &#8629; and any em-dash the model wrote is shown as "--". Three samples per passage are shown, skipping any that match a short list of slurs, sexual and violent words (GPT-2 at high temperature produces them); the measures use all 16. Em-dashes in Jerome's text were replaced by commas before tokenising. Script: <code>src/make_data.py degen</code>; numbers: <code>src/recompute.py</code>.</p>
+</div></details>
+</section>
+<div class="s3sp"><div class="s3L">
+<section id="s4"><h2>A4. Logit processors in other frameworks, and a penalty on a correct repeat (0.5B)</h2>
+<p>The Reading's section 5 is one interface in every framework: a <b>logit processor</b> takes the tokens so far and the logits, and returns edited logits. In {{transformers|https://github.com/huggingface/transformers/blob/main/src/transformers/generation/logits_process.py}} it is <code>LogitsProcessor.__call__(input_ids, scores)</code>, and the repetition penalty, no-repeat n-gram, minimum length (suppress the end token) and token bans are all processors applied before the warpers. OpenAI-style APIs and open servers expose the simplest one as <b>logit bias</b>: a value from &minus;100 to 100 added to a token's logit before sampling, where &minus;100 effectively bans it ({{OpenAI API reference|https://platform.openai.com/docs/api-reference/chat/create}}; vLLM's <code>logit_bias</code> and <code>allowed_token_ids</code> in {{sampling_params.py|https://github.com/vllm-project/vllm/blob/v0.35.0/vllm/sampling_params.py}}). A grammar mask (the Reading's section 6) is a processor that adds &minus;&infin;.</p>
+<p>The <b>repetition controls</b> are processors that use counts of what is already in the context:</p>
+<ul>
+<li><b>Repetition penalty</b> ({{CTRL, Keskar et al., 2019|https://arxiv.org/abs/1909.05858}}, who found &theta; &asymp; 1.2 a good balance with greedy sampling): every token already in the context has its logit divided by &theta; if positive and multiplied by &theta; if negative; transformers counts the prompt too.</li>
+<li><b>Presence and frequency penalties</b> (the OpenAI pair): z<sub>j</sub> &rarr; z<sub>j</sub> &minus; c<sub>j</sub>&middot;&alpha;<sub>frequency</sub> &minus; [c<sub>j</sub> &gt; 0]&middot;&alpha;<sub>presence</sub>, where c<sub>j</sub> counts how often token j was already sampled; "around 0.1 to 1" to reduce repetition somewhat, up to 2 to suppress it strongly at a cost in quality ({{OpenAI docs|https://developers.openai.com/api/docs/guides/advanced-usage}}). Qwen3's card suggests presence_penalty 0 to 2 against endless repetition, warning of language mixing at high values ({{card|https://huggingface.co/Qwen/Qwen3-8B}}).</li>
+<li><b>No-repeat n-gram</b> bans any token that would complete an n-gram already generated (transformers' <code>no_repeat_ngram_size</code>).</li>
+</ul>
+</section>
+</div>
+<div class="s3R"><div class="s3side"><div class="card"><h4>A repetition penalty cannot tell a loop from a correct repeat</h4>
+<div class="rd-svg" id="sd-pen"></div>
+<p class="small">Qwen2.5-0.5B-Instruct continuing the pattern "red, blue, red, blue, red," at position 7 of its reply ("red, blue, red,"): the right next token " blue" is already in the context three times (the prompt counts) and was generated once. Repetition penalty 1.3 divides its logit 25.72 by 1.3, so the runner-up " and" (17.59) gains, and " blue" falls from 99.9% to 73.6%; a frequency penalty of 1 subtracts 1 per generated occurrence and barely moves it (99.7%) <i class="nl m">measured here</i>. Penalties are blunt instruments, needed less as models improved and still useful for small models.</p></div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="s5"><h2>A5. Constrained decoding on the 0.5B, the engines that make masks fast, and what masks cost in quality</h2>
+<p>Constrained (or structured) decoding guarantees that the output matches a format, a JSON schema, a regular expression or a context-free grammar, by masking every token that would break it at every step: an engine compiles the constraint to an automaton over the tokenizer's vocabulary, tracks the automaton's state as tokens are emitted, and before the sampler runs sets every disallowed logit to &minus;&infin;. The running example: Qwen2.5-0.5B-Instruct, greedy, asked to extract <code>{"name": string, "age": integer}</code> from one sentence. Its favourite first token is a Markdown fence, which no JSON parser accepts.</p>
+<ol>
+<li><b>The model's first step.</b> Its favourite first token is the Markdown fence <code>```</code> (56.9%), then <code>{&#8629;</code> (35.4%); the other 151,657 tokens hold 1.3% together.</li>
+<li><b>The mask.</b> The toy grammar below allows 4 of the 151,665 tokens to start the object. An allowed token gets 0 added to its logit, every other one &minus;&infin;.</li>
+<li><b>Add it.</b> Every masked logit becomes &minus;&infin;, so its probability becomes exactly 0: the fence and the prose openings drop out. The 4 allowed tokens held 35.5% of the mass.</li>
+<li><b>Renormalise.</b> The softmax renormalises the survivors: <code>{&#8629;</code> goes from 35.4% to 99.5%, <code>{"</code> from 0.16% to 0.44%.</li>
+<li><b>Choose.</b> The sampler (greedy here) runs on the masked distribution as usual and takes <code>{&#8629;</code>, the model's second choice. The grammar's state moves on, and the next step gets a new mask (the figure below counts them).</li>
+</ol>
+<p class="small">The model's real probabilities at the first step <i class="nl m">measured here</i>; the formula, in the same names:</p>
+<div class="fm"><div class="eq">z&#8242;<sub>i</sub> = z<sub>i</sub> + m<sub>i</sub>,&nbsp;&nbsp; m<sub>i</sub> = 0 if token i keeps the grammar completable, else &minus;&infin;&nbsp;&nbsp;&rArr;&nbsp;&nbsp; p&#8242;<sub>i</sub> = p<sub>i</sub> / &Sigma;<sub>j allowed</sub> p<sub>j</sub></div>
+<dl><dt>m</dt><dd>the mask: a bit per vocabulary entry, recomputed from the grammar's state after every token</dd><dt>p&#8242;</dt><dd>at T = 1, masking then softmax is the model's distribution conditioned on the allowed set</dd></dl></div>
+</section>
+</div></div>
+<div class="s3sp"><div class="s3L">
+<p>The mask changes size at every step, and that is what makes it expensive or cheap. Inside a string almost anything is allowed; at a structural position only a handful of tokens are.</p>
+</div>
+<div class="s3R"><div class="s3side"><div class="card"><h4>How many tokens the toy grammar allows, token by token (the 0.5B)</h4>
+<div class="rd-svg" id="sd-msz"></div>
+<p class="small">The constrained run's 19 steps, picked token under each bar. Inside the name about 76,660 of 151,665 tokens are allowed; at structural positions 1 to 17. Orange bars are steps where the allowed tokens held under 5% of the model's probability, so the grammar overruled it: step 2 (0.0004%) and step 10 (2.5%), both whitespace, explained below. At step 13 the model gave 22.6% to a quote, which would have made the age a string; the integer type masked it <i class="nl m">measured here</i>.</p></div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<p>The whole run, without and with the mask, is a widget you step through (24 tokens unconstrained, 19 constrained): the token list shows the model's top 8 at each step with its own probabilities, a tick marking those the grammar allows; in the constrained mode the masked ones are struck out and the picked token is ringed. Same weights, same greedy rule: the unconstrained run writes its fences and fails to parse, the constrained one parses.</p>
+<p class="try"><b>Try:</b> step 0 in both modes: the model puts 57% on <code>```</code>; the constrained run starts with <code>{</code>. Then step 2 of the constrained run: the model wants two spaces of indentation, the toy grammar's whitespace cap forbids the second, and it is forced onto a token it gave 0.0004%. The output is still valid JSON, with one-space indentation.</p>
+</div>
+<div class="s3R"><div class="s3side"><div class="card" id="rd-js"><h4>Same weights, same greedy rule: only the mask differs</h4>
+<div class="seg" id="rd-jsM" role="group" aria-label="Decoding"><button data-m="free" class="on">Before: unconstrained</button><button data-m="con">After: grammar-constrained</button></div>
+<div class="ctxt" id="rd-jsCtx"></div>
+<div class="tkl" id="rd-jsL"></div>
+<div class="an-ctl" id="rd-jsC"></div>
+<div class="an-cap" aria-live="polite"><div class="t" id="rd-jsTt"></div><p id="rd-jsP"></p></div>
+<div class="an-cnt" id="rd-jsN"></div>
+<p class="small mute">The request is illustrative (a made-up person); everything else is the model's real output <i class="nl m">measured here</i>. A tick marks tokens the grammar allows.</p>
+</div></div></div></div>
+<section id="s5b">
+<details class="dp"><summary>The toy grammar and how the masks were computed</summary><div class="b">
+<p class="small">The grammar is a regular expression, with whitespace capped at two characters between JSON tokens:</p>
+<pre class="ctxt">\{[ \n]{0,2}"name"[ \n]{0,2}:[ \n]{0,2}"[A-Za-z .\-]{1,40}"[ \n]{0,2},[ \n]{0,2}"age"[ \n]{0,2}:[ \n]{0,2}(0|[1-9][0-9]{0,2})[ \n]{0,2}\}</pre>
+<p class="small">At every step each of the 151,665 tokenizer strings was checked with the <code>regex</code> package's partial matching: a token is allowed when the text so far plus the token can still complete a match (<code>src/make_data.py json</code>). That is a brute-force check of the whole vocabulary at every step; the engines below exist to avoid it.</p>
+</div></details>
+<h3>How engines make the mask fast</h3>
+<div class="tw"><table>
+<tr><th>Engine</th><th>Grammar and method</th><th>Mask cost and where it runs</th></tr>
+<tr><td><b>Outlines</b></td><td>Regular expression or JSON schema compiled to a finite-state machine over tokens, with an index of which tokens are allowed in every state: "transitions between the states of a finite-state machine" ({{Willard and Louf, 2023|https://arxiv.org/abs/2307.09702}}). The approach that popularised near-zero-overhead structured output.</td><td>a lookup per step once the index is built</td></tr>
+<tr><td><b>XGrammar</b></td><td>Full context-free grammars with a pushdown automaton. Tokens are split into context-independent ones, whose validity depends only on the automaton's position and is precomputed, and context-dependent ones, checked at runtime against a persistent stack: for Llama-3.1 and a JSON grammar the context-dependent tokens are "less than 1% (1134 out of 128k)", cut to 120 by context expansion ({{Dong et al.|https://arxiv.org/abs/2411.15100}}).</td><td>under 40 &micro;s per token for JSON schema, overlapped with the GPU's forward pass. Default backend in vLLM (at 0.35.0 the "auto" backend tries XGrammar first, then llguidance, then Outlines: <code>sampling_params.py</code>, extract in <code>src/inputs/</code>), SGLang ({{serving_hook.py|https://github.com/sgl-project/sglang/blob/main/python/sglang/srt/arg_groups/serving_hook.py}}), TensorRT-LLM and MLC-LLM ({{README|https://github.com/mlc-ai/xgrammar}}); where SGLang calls it in its scheduler, and the jump-forward decoding SGLang removed in v0.4.4, are on {{SGLang|n:3c65c17b0d0d81e691e4ce9f9b5d1fad}}, section 6. The Reading's section 6 measures it on the desk.</td></tr>
+<tr><td><b>llguidance</b> (behind Guidance)</td><td>An Earley parser on top of a lexer built from regular-expression derivatives; masks computed lazily by walking a trie of the vocabulary.</td><td>about 50 &micro;s per token for a 128k tokenizer. "LLGuidance shipped in OpenAI for JSON Schema"; in llama.cpp, vLLM (from 0.8.2), SGLang (from 0.4.4) and Chromium ({{README|https://github.com/guidance-ai/llguidance}})</td></tr>
+</table></div>
+<p><b>Provider "structured outputs" and strict function calling are this mechanism plus training.</b> OpenAI's Structured Outputs works "by constraining OpenAI models to match developer-supplied schemas and by training our models to better understand complicated schemas"; the schema is converted to a context-free grammar; gpt-4o-2024-08-06 scored 100% on its complex-schema eval against under 40% for gpt-4-0613 ({{OpenAI, 6 August 2024, archived|https://web.archive.org/web/20240806180746/https://openai.com/index/introducing-structured-outputs-in-the-api/}}). JSON mode guarantees valid JSON; only Structured Outputs guarantees schema adherence ({{docs|https://developers.openai.com/api/docs/guides/structured-outputs}}). Grammar-constrained tool-call parsing is standard in serving stacks.</p>
+<div class="co warn"><div class="t">What the mask costs in quality</div><ul class="tight">
+<li><b>It guarantees the format, not the content.</b> When the model wanted a token you masked, the rest of the answer is conditioned on text it would not have written (0.0004% at step 2 above). Schema design (field order, letting the model think before the JSON) mitigates it. The size of the effect is disputed: {{Tam et al., 2024|https://arxiv.org/abs/2408.02442}} report "a significant decline in LLMs reasoning abilities under format restrictions"; the Outlines team re-ran their tasks with matched prompts and found structured generation slightly better (GSM8K 0.78 against 0.77, Last Letter 0.77 against 0.73, Shuffled Objects 0.44 against 0.41: {{.txt, "Say what you mean"|https://blog.dottxt.ai/say-what-you-mean.html}}).</li>
+<li><b>Whitespace and token boundaries are the classic bugs.</b> A token can straddle a grammar boundary (<code>":</code> closes a key and starts the colon), whitespace rules decide which tokenisations are reachable (steps 2 and 10 above), and an unbounded whitespace rule lets a model emit spaces forever.</li>
+</ul></div>
+</section>

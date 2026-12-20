@@ -1,4 +1,4 @@
-// Click every control in every tab at 390 px dark and 920 px light; fail on page errors, a visible #jsErr,
+// (2026-12-20, lesson 2 rebuild: the tab list is read from the tab bar only.) Click every control in every tab at 390 px dark and 920 px light; fail on page errors, a visible #jsErr,
 // sideways scroll or NaN/undefined/Infinity in the tab text. usage: node <page>/src/check_controls.mjs <page>/index.html
 import { createRequire } from 'node:module'; import path from 'node:path';
 const R = createRequire(path.resolve('html_utils/package.json')); const puppeteer = R('puppeteer');
@@ -8,10 +8,10 @@ const b = await puppeteer.launch({ headless: 'shell', executablePath: process.en
 let bad = 0;
 for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && !/kb_index\.json|URL scheme "file"/.test(m.text()) && errs.push(m.text()));   // the AI buddy's search index cannot load from file://
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto(file); await sleep(300);
-  for (const t of await p.$$eval('button[data-t]', bs => bs.map(b => b.dataset.t))) {
+  for (const t of await p.$$eval('#tabs button[data-t]', bs => bs.map(b => b.dataset.t))) {
     await p.$eval(`button[data-t=${t}]`, x => x.click()); await sleep(200);
     await p.evaluate(async (t) => {
       const root = document.getElementById(t), w = ms => new Promise(r => setTimeout(r, ms));

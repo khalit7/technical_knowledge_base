@@ -1,26 +1,64 @@
 <div class="s3sp"><div class="s3L">
-<section id="s3"><h2>3. Diversity against quality: twelve decoders on real text</h2>
-<p>Every truncation trades diversity for staying in the model's high-probability region, and human text sits in between. GPT-2 small (124M) is given the first 48 tokens of four paragraphs of <i>{{Three Men in a Boat|https://www.gutenberg.org/ebooks/308}}</i> and writes 48 more, 16 times per decoder; the book's real next 48 tokens are the human reference <i class="nl m">measured here</i>.</p>
+<section id="sd-temp">
+<h2><span class="num">3</span>Temperature: how adventurous is the draw?</h2>
+<p class="dl-def"><b>Temperature</b> T: divide every logit by T before the softmax. T = 1 is the model's own distribution; below 1 the differences between logits grow and the top tokens take more of the probability; above 1 they shrink and the tail takes more. T = 0 is defined as greedy decoding (no division; the argmax).</p>
+<p><b>The idea, its input and its effect.</b> The input is one number per request; the effect is how much of the probability the unlikely tokens get. At token 146, over all 152,064 rows (figure on the right):</p>
+<div class="tw"><table class="dl-t" id="sd-temp-t">
+<tr><th>T</th><th>"Compact"</th><th>"Small"</th><th>Outside the top 20</th></tr>
+<tr><td>0.5</td><td class="n">71.0%</td><td class="n">9.6%</td><td class="n">0.14%</td></tr>
+<tr><td>0.7 (the 7B's own setting)</td><td class="n">51.0%</td><td class="n">12.2%</td><td class="n">1.7%</td></tr>
+<tr><td>1</td><td class="n">30.4%</td><td class="n">11.2%</td><td class="n">11.6%</td></tr>
+<tr><td>1.5</td><td class="n">10.5%</td><td class="n">5.4%</td><td class="n">50.7%</td></tr>
+<tr><td>2</td><td class="n">2.6%</td><td class="n">1.6%</td><td class="n">83.5%</td></tr>
+</table></div>
+<p>The gap between "Compact" and "Small" is 1.0 in logits; divided by T 0.5 it becomes 2.0, so "Compact" is e<sup>2</sup> = 7.4 times as likely (71.0% &divide; 9.6%). At T 2 the gap is 0.5. Each tail token stays tiny, but there are 152,044 of them, so flattening hands them most of the probability: at T 2 a draw lands outside the top 20 five times in six, almost always on a token that makes no sense after "3. **".</p>
+<div class="fm"><div class="eq">p<sub>i</sub>(T) = exp(z<sub>i</sub> &divide; T) &divide; &Sigma;<sub>j</sub> exp(z<sub>j</sub> &divide; T) &nbsp;&nbsp; p<sub>a</sub> &divide; p<sub>b</sub> = exp((z<sub>a</sub> &minus; z<sub>b</sub>) &divide; T)</div></div>
+<p><b>In vLLM 0.35.0</b> a GPU program divides each request's logits by its own T in place, and skips requests at T 0 or 1 (<code>_temperature_kernel</code> in <code>v1/worker/gpu/sample/gumbel.py</code>). A request at temperature 0 is greedy: its token is the plain argmax, and if no request sharing the pass (its batch, lesson 3) asks for any other setting, the logits are not processed at all.</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "a higher temperature makes the model more creative"</div>It makes the unlikely tokens more likely, all of them: at T 1.5 half of the probability at token 146 is outside the top 20. Some of that is a rarer good word; most is noise. Temperature never changes which token ranks first: dividing every logit by the same T keeps their order. That is why temperature is almost always paired with the cuts of the next section.</div>
+<details class="dl-chk"><summary><b>Check (optional):</b> at T 0.25, how many times as likely as "Small" is "Compact"?</summary><div>exp(1.0 &divide; 0.25) = e<sup>4</sup> = 55 times. As T falls towards 0 the ratio grows without limit and all the probability goes to the argmax, which is why T 0 is greedy.</div></details>
+<details class="scale"><summary>At scale: the best temperature depends on how many samples you take</summary><div>OpenAI's Codex paper (Chen et al., July 2021) found that for one attempt at a coding problem (pass@1) the best temperature was 0.2, and for the best of 100 attempts (pass@100) it was 0.8: one answer should be the likely one; a hundred should differ. DeepSeek-R1's card (January 2025) reports its pass@1 as the mean over 64 samples at T 0.6 and top-p 0.95.</div></details>
+<p class="recap"><b>So far:</b> temperature divides the logits: below 1 sharper, above 1 flatter, 0 greedy; at T 1 already 11.6% of token 146's probability is in the tail. Next: how do you keep a temperature's variety without the tail?</p>
+<p class="srcs">Sources: <code>src/out/l2_exact.json</code> (the 7B's full logits at token 146 of the desk's polar-bear answer; every share over all 152,064 rows). vLLM 0.35.0: <code>v1/worker/gpu/sample/gumbel.py</code>, <code>sampler.py</code> (extract in <code>src/inputs/</code>). Chen et al., {{Evaluating Large Language Models Trained on Code|https://arxiv.org/abs/2107.03374}} (2021); {{DeepSeek-R1 model card|https://huggingface.co/deepseek-ai/DeepSeek-R1}}.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="sd-temp-card">
+<div class="rd-ph">Token 146 at six temperatures: the top 8 tokens, the rest of the top 20, and the other 152,044 rows</div>
+<p class="setup">Setup: the 7B's full logits at token 146 (after "3. **"), divided by T, then softmax over all 152,064 rows; T 0 is greedy.</p>
+<div class="an-ctl"><label for="sd-temp-r">T</label><input type="range" id="sd-temp-r" min="0" max="5" step="1" value="3" aria-label="Temperature"><span id="sd-temp-v" style="min-width:3em;font-weight:600"></span></div>
+<div id="sd-temp-svg" class="sd-fig"></div>
+<p class="an-cap" id="sd-temp-cap"></p>
+</div></div></div></div>
 
-<ul>
-<li><b>Search loops.</b> Greedy and beam search sit far below human perplexity (2.3 and 2.4 against 31.0 for the real continuation), and 53% of greedy's 4-grams are repeats.</li>
-<li><b>Top-p 0.95 at T 1 lands closest to human text</b> (31.6 against 31.0), as nucleus sampling did in the paper (13.13 against 12.38); pure sampling overshoots (47.2).</li>
-<li><b>Raise the temperature</b> and top-p falls apart (perplexity about 3,900 at T 1.5) while min-p 0.1 stays near human text up to T 2 (16.1 at T 1.5, 40.0 at T 2): the mechanism of section 2, measured on text. This is likelihood under the same model, not quality as judged by people.</li>
-</ul>
-<p class="small" id="dg-repro">Defaults reproduce the ordering of Holtzman et al.'s Table 1 independently (GPT-2 small and 4 passages here; GPT-2 Large and 5,000 WebText passages there): search far below human perplexity (greedy 2.26, beam 2.37 against 31.0; theirs 1.50 and 1.48 against 12.38), pure sampling above it (47.2; theirs 22.73) and top-p 0.95 closest (31.6; theirs 13.13). The absolute values do not compare across the two studies: a smaller model is more surprised by everything. Perplexity near human is a necessary condition for human-like text, not a measure of quality.</p>
+<div class="s3sp"><div class="s3L">
+<section id="sd-trunc">
+<h2><span class="num">4</span>Truncation: top-k, top-p and min-p</h2>
+<p class="dl-def"><b>Truncation</b>: before the draw, keep only some tokens, give the rest a logit of &minus;&infin; (probability 0), and <b>renormalise</b> (divide the kept probabilities by their sum, so they add to 1 again). <b>Top-k</b> keeps the k most likely tokens. <b>Top-p</b> (also called nucleus sampling) keeps the smallest set of most likely tokens whose probabilities add up to at least p. <b>Min-p</b> keeps every token whose probability is at least min_p times the top token's.</p>
+<p><b>The idea, its input and its effect.</b> The input is one or more of k, p and min_p; the effect is how many tokens the draw can land on. The three rules differ in what they follow: top-k a fixed count, top-p the shape of the tail, min-p the top token. Counted exactly over all 152,064 rows (figure on the right), at token 146 (uncertain) and at token 75, a confident step where "... can be up to" is followed by "4" at 95.0% (T 1). Each column is one rule applied alone, not the rules one after another:</p>
+<div class="tw"><table class="dl-t" id="sd-trunc-t">
+<tr><th>Tokens kept</th><th>Top-k 20</th><th>Top-p 0.8</th><th>Top-p 0.95</th><th>Min-p 0.1</th></tr>
+<tr><td>Token 146, T 0.7</td><td class="n">20</td><td class="n">4</td><td class="n">10</td><td class="n">4</td></tr>
+<tr><td>Token 146, T 1</td><td class="n">20</td><td class="n">11</td><td class="n">56</td><td class="n">7</td></tr>
+<tr><td>Token 146, T 1.5</td><td class="n">20</td><td class="n">539</td><td class="n">14,959</td><td class="n">12</td></tr>
+<tr><td>Token 146, T 2</td><td class="n">20</td><td class="n">23,763</td><td class="n">80,434</td><td class="n">26</td></tr>
+<tr><td>Token 75, T 1</td><td class="n">20</td><td class="n">1</td><td class="n">2</td><td class="n">1</td></tr>
+<tr><td>Token 75, T 2</td><td class="n">20</td><td class="n">2</td><td class="n">53</td><td class="n">2</td></tr>
+</table></div>
+<p>Top-k keeps 20 whatever the step: at token 75 it lets in 19 other tokens that together have 5%, the next most likely being other digits. Top-p adapts to the shape: 1 token at the confident step, more at the uncertain one; but at high temperature the probability is spread thinly over the tail, and collecting 95% of it takes tens of thousands of tokens. Min-p 0.1 keeps the tokens with at least a tenth of the top token's probability, not those above 10% of the total. Its cut therefore moves with the top token. And it keeps few tokens at usual temperatures: 26 at T 2 (though 1,094 at T 5). The 7B's own settings combine two rules (top-k 20, then top-p 0.8 over what is left, at T 0.7): 4 tokens at token 146, 1 at token 75.</p>
+<div class="fm"><div class="eq">top-k: keep i if i is among the k largest p</div>
+<div class="eq">top-p: keep the smallest set S of the largest p with &Sigma;<sub>i&isin;S</sub> p<sub>i</sub> &ge; p</div>
+<div class="eq">min-p: keep i if p<sub>i</sub> &ge; min_p &times; max<sub>j</sub> p<sub>j</sub>, that is z<sub>i</sub> &divide; T &ge; max<sub>j</sub> z<sub>j</sub> &divide; T + log(min_p)</div>
+<div class="eq">renormalise: p&prime;<sub>i</sub> = p<sub>i</sub> &divide; &Sigma;<sub>kept j</sub> p<sub>j</sub></div></div>
+<p><b>The order matters, and vLLM's is fixed.</b> In vLLM 0.35.0 a request's logits go through temperature, then min-p, then top-k and top-p together (top-k first, then top-p on the probabilities of what top-k kept, renormalised over those tokens), then the draw (<code>apply_sampling_params</code> in <code>v1/worker/gpu/sample/sampler.py</code>). Every cut is therefore made on the distribution after temperature; llama.cpp (an inference engine for running a model on one machine, often without a big GPU; lesson 9), by default, applies temperature last, so its cuts see T 1 ({{Advanced|#t-adv}} A2 counts the difference).</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "top-p keeps a handful of tokens"</div>It keeps whatever it takes to reach p. At T 1.5, top-p 0.95 keeps 14,959 tokens at token 146. With a high temperature, pair top-p with top-k, or use min-p.</div>
+<details class="dl-chk"><summary><b>Check (optional):</b> at token 75 at T 1, "4" has 95.0%. Without counting, how many tokens does min-p 0.1 keep?</summary><div>Only tokens with at least 9.5% can stay. The second, "1", has 4.7%, so only "4" is kept: 1 token, and sampling becomes greedy at this step.</div></details>
+<details class="why"><summary>Why can min-p be applied to logits without a softmax?</summary><div>p<sub>i</sub> &divide; p<sub>max</sub> = exp(z<sub>i</sub> &minus; z<sub>max</sub>) after temperature, so p<sub>i</sub> &ge; min_p &times; p<sub>max</sub> is the same as z<sub>i</sub> &ge; z<sub>max</sub> + log(min_p). vLLM's kernel finds the largest logit, sets the threshold at that plus log(min_p), and gives every logit below it &minus;&infin; (<code>v1/worker/gpu/sample/min_p.py</code>). Top-p, by contrast, needs a running sum of probabilities from the top down. vLLM 0.35.0 does not sort the 152,064 rows for it on the GPU: a Triton kernel (a GPU program written in the Triton language) narrows down a threshold by a pivot search (guessing a cut value, counting the probability above it, and adjusting the guess) and keeps the tokens above it; sorting is only the fallback where Triton is missing (<code>v1/sample/ops/topk_topp_triton.py</code>).</div></details>
+<p class="recap"><b>So far:</b> top-k keeps a fixed count, top-p a share of the probability (thousands of tokens at high temperature), min-p every token near the top one; vLLM cuts after temperature, min-p first. Next: some settings change the logits themselves before any of this. Which, and what do they cost?</p>
+<p class="srcs">Sources: <code>src/out/l2_exact.json</code> (exact counts over all 152,064 rows from the 7B's full logits; top-p keeps the token that crosses p, as vLLM's code does). vLLM 0.35.0: <code>sampler.py</code>, <code>min_p.py</code>, <code>v1/sample/ops/topk_topp_sampler.py</code> (extract in <code>src/inputs/</code>). The rules: top-k, Fan et al. (2018); top-p, Holtzman et al. (2019); min-p, Nguyen et al. (2024); their papers and the dispute over min-p's evaluation are in Advanced A2.</p>
 </section>
-</div>
-<div class="s3R"><div class="s3side"><div class="card"><h4>Search sits far below human perplexity; top-p explodes with temperature, min-p does not</h4>
-<div id="dg-plot" class="plot"></div>
-<div class="fl" id="dg-leg"></div>
-<p class="small mute">Perplexity: exp of minus the mean log-probability per token under GPT-2 small at T = 1 (human text is the target, not the minimum). Diversity: distinct-2 over the 16 samples of a passage (greedy and beam give one text 16 times, so their figure is divided by 16). Hover a dot for its decoder; the table in the closed block below has every value.</p></div></div></div></div>
-<section id="s3b">
-<details class="dp"><summary>Every decoder's numbers, and the texts themselves <span class="mute">(table and sample reader)</span></summary><div class="b">
-<div class="tw"><table id="dg-tab" class="nar"></table></div>
-<p class="small">Repetition: share of a text's 4-grams that repeat an earlier 4-gram.</p>
-<div class="ctl2"><label>Decoder <select id="dg-set"></select></label><label>Passage <select id="dg-pas"></select></label></div>
-<div class="ctxt" id="dg-ctx"></div>
-<div id="dg-samp"></div>
-<p class="small mute">Every sampled decoder starts from the same random seed, so pure sampling and top-p 0.95 often write the same words until the first draw that top-p's cut removes. Texts are GPT-2's, unedited except that newlines are shown as &#8629; and any em-dash the model wrote is shown as "--". Three samples per passage are shown, skipping any that match a short list of slurs, sexual and violent words (GPT-2 at high temperature produces them); the measures use all 16. Em-dashes in Jerome's text were replaced by commas before tokenising. Script: <code>src/make_data.py degen</code>; numbers: <code>src/recompute.py</code>.</p>
-</div></details>
-</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="sd-trunc-card">
+<div class="rd-ph">How many of 152,064 tokens each rule keeps</div>
+<p class="setup">Setup: the 7B's full logits at token 146 ("3. **", uncertain) or token 75 ("up to", "4" at 95%), divided by T; exact counts over all rows. Across: tokens kept, log scale.</p>
+<div class="sd-modes" id="sd-trunc-pos" role="group" aria-label="Step"><button data-m="uncertain" class="on">Token 146 (uncertain)</button><button data-m="confident">Token 75 (confident)</button></div>
+<div class="sd-modes" id="sd-trunc-T" role="group" aria-label="Temperature"><button data-m="0.7">T 0.7</button><button data-m="1.0" class="on">T 1</button><button data-m="1.5">T 1.5</button><button data-m="2.0">T 2</button></div>
+<div id="sd-trunc-svg" class="sd-fig"></div>
+<p class="an-cap" id="sd-trunc-cap"></p>
+</div></div></div></div>

@@ -1,0 +1,1261 @@
+Extract of vLLM 0.35.0's source as installed in the desk's environment (pip wheel), for lesson 2's statements on the sampler order,
+penalties, grammar mask, stops and detokenizing. Paths relative to the vllm package; line numbers of that file. Saved 2026-12-20.
+
+==== v1/worker/gpu/sample/sampler.py lines 60-75
+   60  
+   61          self.req_states = req_states
+   62          self.sampling_states = SamplingStates(max_num_reqs, vocab_size)
+   63  
+   64          lp_req_state = LogitsProcRequestState.from_request_state(req_states)
+   65          self.penalties_state = PenaltiesState(vllm_config, lp_req_state)
+   66          logit_bias_state = LogitBiasState(vllm_config, lp_req_state)
+   67          bad_words_state = BadWordsState(vllm_config, lp_req_state)
+   68  
+   69          # List order is pipeline order: bias adds, penalties scale, so the
+   70          # two do not commute.
+   71          self.logits_processors: list[LogitsProcessor] = [
+   72              logit_bias_state,
+   73              self.penalties_state,
+   74              bad_words_state,
+   75              *custom_logits_processors,
+
+==== v1/worker/gpu/sample/sampler.py lines 223-330
+  223      def apply_sampling_params(
+  224          self,
+  225          logits: torch.Tensor,
+  226          expanded_idx_mapping: torch.Tensor,
+  227          idx_mapping: torch.Tensor,
+  228          idx_mapping_np: np.ndarray,
+  229          pos: torch.Tensor,
+  230          input_ids: torch.Tensor,
+  231          expanded_local_pos: torch.Tensor,
+  232          seq_lens_upper_bound_np: np.ndarray,
+  233          skip_top_k_top_p: bool = False,
+  234      ) -> torch.Tensor:
+  235          if not np.any(self.needs_logits_processing[idx_mapping_np]):
+  236              return logits
+  237  
+  238          # Copy logits to a new FP32 tensor.
+  239          logits = torch.empty_like(logits, dtype=torch.float32).copy_(logits)
+  240  
+  241          ctx = LogitsContext(
+  242              expanded_idx_mapping=expanded_idx_mapping,
+  243              idx_mapping=idx_mapping,
+  244              idx_mapping_np=idx_mapping_np,
+  245              expanded_local_pos=expanded_local_pos,
+  246              input_ids=input_ids,
+  247              pos=pos,
+  248              seq_lens_upper_bound_np=seq_lens_upper_bound_np,
+  249          )
+  250  
+  251          # Apply logits processors (native + any custom).
+  252          for processor in self.logits_processors:
+  253              logits = processor.apply(logits, ctx)
+  254  
+  255          # Forcing runs last so no stage can overwrite the forced end marker
+  256          # or weaken it by scaling.
+  257          self.thinking_budget_state.apply(logits, ctx)
+  258  
+  259          # Apply temperature in place.
+  260          self.sampling_states.apply_temperature(
+  261              logits, expanded_idx_mapping, idx_mapping_np
+  262          )
+  263  
+  264          # Apply min_p in place.
+  265          self.sampling_states.apply_min_p(logits, expanded_idx_mapping, idx_mapping_np)
+  266  
+  267          if skip_top_k_top_p:
+  268              return logits
+  269  
+  270          # Apply top_k and/or top_p. This might or might not return a new tensor.
+  271          return self.sampling_states.apply_top_k_top_p(
+  272              logits, expanded_idx_mapping, idx_mapping_np
+  273          )
+  274  
+  275      def sample(
+  276          self,
+  277          logits: torch.Tensor,
+  278          expanded_idx_mapping: torch.Tensor,
+  279          idx_mapping: torch.Tensor,
+  280          idx_mapping_np: np.ndarray,
+  281          pos: torch.Tensor,
+  282          input_ids: torch.Tensor,
+  283          expanded_local_pos: torch.Tensor,
+  284          seq_lens_upper_bound_np: np.ndarray,
+  285          return_logprobs: bool = False,
+  286      ) -> tuple[torch.Tensor, torch.Tensor]:
+  287          processed_logits = self.apply_sampling_params(
+  288              logits,
+  289              expanded_idx_mapping,
+  290              idx_mapping,
+  291              idx_mapping_np,
+  292              pos,
+  293              input_ids,
+  294              expanded_local_pos,
+  295              seq_lens_upper_bound_np,
+  296              skip_top_k_top_p=True,
+  297          )
+  298          top_k, top_p, has_topp_only_rows = self.sampling_states.get_top_k_top_p(
+  299              expanded_idx_mapping, idx_mapping_np, logits.shape[-1]
+  300          )
+  301          # Don't use a fused sampler if no requests use top_k/top_p, if there are
+  302          # any greedy requests or per-request seeds, or if post-processed
+  303          # logprobs need to be returned for any requests.
+  304          fused_sampler_eligible = not (
+  305              (top_k is None and top_p is None)
+  306              or (return_logprobs and self.logprobs_mode in PROCESSED_LOGPROBS_MODES)
+  307              or self.sampling_states.any_greedy(idx_mapping_np)
+  308              or self.sampling_states.any_explicit_seed(idx_mapping_np)
+  309          )
+  310          use_fused_sampler = (
+  311              self.use_flashinfer or self.use_xpu_sampler
+  312          ) and fused_sampler_eligible
+  313  
+  314          return self._sample_random(
+  315              processed_logits,
+  316              expanded_idx_mapping,
+  317              idx_mapping_np,
+  318              pos,
+  319              top_k,
+  320              top_p,
+  321              has_topp_only_rows,
+  322              use_fused_sampler,
+  323          )
+  324  
+  325      def _sample_random(
+  326          self,
+  327          processed_logits: torch.Tensor,
+  328          expanded_idx_mapping: torch.Tensor,
+  329          idx_mapping_np: np.ndarray,
+  330          pos: torch.Tensor,
+
+==== v1/structured_output/backend_xgrammar.py lines 195-231
+  195          )
+  196  
+  197      def destroy(self):
+  198          del self.compiler
+  199          del self.full_vocab_compiler
+  200  
+  201      @staticmethod
+  202      def _create_compiler(
+  203          tokenizer_info: "xgr.TokenizerInfo",
+  204      ) -> "xgr.GrammarCompiler":
+  205          return xgr.GrammarCompiler(
+  206              tokenizer_info,
+  207              max_threads=8,
+  208              cache_enabled=True,
+  209              cache_limit_bytes=vllm.envs.VLLM_XGRAMMAR_CACHE_MB * 1024 * 1024,
+  210          )
+  211  
+  212      @staticmethod
+  213      def _filter_special_tokens(
+  214          tokenizer: "TokenizerLike", tokenizer_info: "xgr.TokenizerInfo"
+  215      ) -> "xgr.TokenizerInfo":
+  216          """Filter ALL special tokens from tokenizer_info"""
+  217          special_token_ids = {
+  218              token_id
+  219              for token_id, token in getattr(
+  220                  tokenizer, "added_tokens_decoder", {}
+  221              ).items()
+  222              if token.special
+  223          }
+  224          encoded_vocab = [""] * tokenizer_info.vocab_size
+  225          for token, token_id in tokenizer.get_vocab().items():
+  226              if token_id < len(encoded_vocab) and token_id not in special_token_ids:
+  227                  encoded_vocab[token_id] = token
+  228          return xgr.TokenizerInfo.from_vocab_and_metadata(
+  229              encoded_vocab, tokenizer_info.dump_metadata()
+  230          )
+  231  
+
+==== v1/core/sched/utils.py lines 1-200
+    1  # SPDX-License-Identifier: Apache-2.0
+    2  # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+    3  import contextlib
+    4  from collections.abc import Sequence
+    5  
+    6  from vllm.sampling_params import RepetitionDetectionParams
+    7  from vllm.v1.request import Request, RequestStatus
+    8  
+    9  
+   10  def _has_repeating_pattern(
+   11      token_ids: Sequence[int],
+   12      pattern_len: int,
+   13      repetition_min_count: int,
+   14  ) -> bool:
+   15      """Check if the tail of token_ids contains a repeating pattern.
+   16  
+   17      Compares the last pattern_len tokens against the preceding
+   18      (repetition_min_count - 1) repetitions of the same length.
+   19      """
+   20      for n in range(1, pattern_len + 1):
+   21          target_token = token_ids[-n]
+   22          for m in range(1, repetition_min_count):
+   23              if token_ids[-(pattern_len * m + n)] != target_token:
+   24                  return False
+   25      return True
+   26  
+   27  
+   28  def check_sequence_repetition(
+   29      token_ids: Sequence[int],
+   30      params: RepetitionDetectionParams,
+   31  ) -> bool:
+   32      """Check if a sequence of token IDs has a repetition pattern.
+   33  
+   34      Args:
+   35          token_ids: List of token IDs
+   36          params: Repetition detection parameters.
+   37  
+   38      Returns:
+   39          True if a repetition pattern is found, False otherwise.
+   40  
+   41      """
+   42      max_pattern_size = params.max_pattern_size
+   43      min_pattern_size = params.min_pattern_size
+   44      min_count = params.min_count
+   45  
+   46      if min_pattern_size <= 0:
+   47          min_pattern_size = 1
+   48  
+   49      if max_pattern_size <= 0 or min_count < 2 or min_pattern_size > max_pattern_size:
+   50          return False
+   51  
+   52      for pattern_len in range(
+   53          min_pattern_size,
+   54          max_pattern_size + 1,
+   55      ):
+   56          if pattern_len * min_count > len(token_ids):
+   57              return False
+   58  
+   59          if _has_repeating_pattern(token_ids, pattern_len, min_count):
+   60              return True
+   61  
+   62      return False
+   63  
+   64  
+   65  def remove_all(lst: list, items_to_remove: set) -> list:
+   66      """Remove all items from a list that are in the items_to_remove set.
+   67  
+   68      This method optimizes for the common case of removing a single item,
+   69      falling back to list comprehension for multiple items.
+   70  
+   71      Args:
+   72          lst: The list to remove items from
+   73          items_to_remove: Set of items to remove
+   74  
+   75      Returns:
+   76          Either the modified original list (for single item removal) or
+   77          a new list (for multiple item removal). Callers should use the
+   78          returned value.
+   79  
+   80      Note:
+   81          For single item removal, this modifies the original list in-place
+   82          and returns it. For multiple items, it creates and returns a new list.
+   83  
+   84      """
+   85      if not items_to_remove:
+   86          return lst
+   87  
+   88      if len(items_to_remove) == 1:
+   89          # Fast path for single item removal (most common case)
+   90          item = next(iter(items_to_remove))
+   91          with contextlib.suppress(ValueError):
+   92              lst.remove(item)
+   93          return lst
+   94      # For multiple items, use list comprehension
+   95      return [item for item in lst if item not in items_to_remove]
+   96  
+   97  
+   98  def check_stop(request: Request, max_model_len: int) -> bool:
+   99      assert not request.pooling_params
+  100  
+  101      sampling_params = request.sampling_params
+  102      assert sampling_params is not None
+  103  
+  104      last_token_id = request.output_token_ids[-1]
+  105      if last_token_id == sampling_params.eos_token_id:
+  106          request.status = RequestStatus.FINISHED_STOPPED
+  107          return True
+  108  
+  109      if last_token_id in sampling_params.stop_token_ids_set:
+  110          request.status = RequestStatus.FINISHED_STOPPED
+  111          request.stop_reason = last_token_id
+  112          return True
+  113  
+  114      if (
+  115          request.num_tokens >= max_model_len
+  116          or request.num_output_tokens >= request.max_tokens
+  117      ):
+  118          request.status = RequestStatus.FINISHED_LENGTH_CAPPED
+  119          return True
+  120  
+  121      # Note(arpera):
+  122      # Order of checks is important for min_tokens
+  123      # If you decide to change the order, first look at these PRs please:
+  124      # 47489, 49521, and 51299
+  125      # These PRs show some reasoning about the order of checks
+  126      if request.num_output_tokens < sampling_params.min_tokens:
+  127          return False
+  128  
+  129      repetition_detection = sampling_params.repetition_detection
+  130      if repetition_detection is not None and (
+  131          check_sequence_repetition(
+  132              request.output_token_ids,
+  133              repetition_detection,
+  134          )
+  135      ):
+  136          request.status = RequestStatus.FINISHED_REPETITION
+  137          request.stop_reason = "repetition_detected"
+  138          return True
+  139  
+  140      return False
+
+==== v1/engine/detokenizer.py lines 1-400
+    1  # SPDX-License-Identifier: Apache-2.0
+    2  # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+    3  import sys
+    4  from abc import ABC, abstractmethod
+    5  from bisect import bisect_left
+    6  
+    7  import tokenizers.decoders
+    8  from tokenizers import Tokenizer
+    9  from transformers import TokenizersBackend
+   10  
+   11  from vllm.logger import init_logger
+   12  from vllm.tokenizers import TokenizerLike
+   13  from vllm.tokenizers.detokenizer_utils import (
+   14      INITIAL_INCREMENTAL_DETOKENIZATION_OFFSET,
+   15      convert_prompt_ids_to_tokens,
+   16      detokenize_incrementally,
+   17  )
+   18  from vllm.utils import length_from_prompt_token_ids_or_embeds
+   19  from vllm.utils.gc_utils import gc_untrack, untracked_list
+   20  from vllm.v1.engine import EngineCoreRequest
+   21  
+   22  logger = init_logger(__name__)
+   23  
+   24  # Error string from https://github.com/huggingface/tokenizers/blob/909fdde2a4ffedd9295206f705eb612be2a91b12/tokenizers/src/tokenizer/mod.rs#L1042
+   25  INVALID_PREFIX_ERR_MSG = "Invalid prefix encountered"
+   26  
+   27  # A UTF-8 character spans at most 4 bytes and byte-level / byte-fallback tokens
+   28  # carry at least one byte each, so a window starting inside a character reaches
+   29  # the character's first byte within 3 more tokens.
+   30  _MAX_UTF8_SEED_EXTENSION = 3
+   31  # Bounds the walk over prompt tokens that decode to no text (e.g. long runs of
+   32  # skipped special tokens); such prompts are seeded with the full prompt.
+   33  _MAX_SEED_WINDOW = 256
+   34  
+   35  
+   36  def get_decode_stream_seed(
+   37      tokenizer: Tokenizer,
+   38      prompt_token_ids: list[int] | None,
+   39      skip_special_tokens: bool,
+   40  ) -> list[int] | None:
+   41      """Return a prompt tail that primes a `DecodeStream` like the full prompt.
+   42  
+   43      The seed only shapes the first delta, so a short tail avoids an O(prompt)
+   44      decode. The tail holds `INITIAL_INCREMENTAL_DETOKENIZATION_OFFSET` tokens
+   45      that decode to text on their own (decoders like Metaspace treat the start
+   46      of the text specially), extended if its text ends in U+FFFD. Falls back to
+   47      the full prompt if the prompt's own text ends in U+FFFD.
+   48      """
+   49      if not prompt_token_ids:
+   50          return prompt_token_ids
+   51      start = len(prompt_token_ids)
+   52      min_start = max(0, start - _MAX_SEED_WINDOW)
+   53      needed = INITIAL_INCREMENTAL_DETOKENIZATION_OFFSET
+   54      for _ in range(_MAX_UTF8_SEED_EXTENSION + 1):
+   55          while start > min_start and needed > 0:
+   56              start -= 1
+   57              if tokenizer.decode(
+   58                  [prompt_token_ids[start]], skip_special_tokens=skip_special_tokens
+   59              ):
+   60                  needed -= 1
+   61          if needed > 0:
+   62              break
+   63          window = prompt_token_ids[start:]
+   64          text = tokenizer.decode(window, skip_special_tokens=skip_special_tokens)
+   65          if not text.endswith("\ufffd"):
+   66              return window
+   67          needed = 1
+   68      return prompt_token_ids
+   69  
+   70  
+   71  def uses_fast_detokenizer(tokenizer: TokenizerLike) -> bool:
+   72      """Whether the engine detokenizes with `FastIncrementalDetokenizer`."""
+   73      return isinstance(tokenizer, TokenizersBackend)
+   74  
+   75  
+   76  class IncrementalDetokenizer:
+   77      def __init__(self):
+   78          # The request's output token ids, only ever modified in place.
+   79          self.token_ids: list[int] = untracked_list()
+   80  
+   81      @property
+   82      def output_token_ids(self) -> list[int]:
+   83          return self.token_ids
+   84  
+   85      def num_output_tokens(self) -> int:
+   86          return len(self.token_ids)
+   87  
+   88      def update(self, new_token_ids: list[int], stop_terminated: bool) -> str | None:
+   89          self.token_ids.extend(new_token_ids)
+   90          return None
+   91  
+   92      def get_next_output_text(self, finished: bool, delta: bool) -> str:
+   93          return ""
+   94  
+   95      @classmethod
+   96      def from_new_request(
+   97          cls,
+   98          tokenizer: TokenizerLike | None,
+   99          request: EngineCoreRequest,
+  100      ) -> "IncrementalDetokenizer":
+  101          assert request.sampling_params is not None
+  102  
+  103          if tokenizer is None:
+  104              # No tokenizer => skipping detokenization.
+  105              return IncrementalDetokenizer()
+  106  
+  107          if uses_fast_detokenizer(tokenizer):
+  108              # Fast tokenizer => use tokenizers library DecodeStream.
+  109              return FastIncrementalDetokenizer(tokenizer, request)
+  110  
+  111          # Fall back to slow python-based incremental detokenization.
+  112          return SlowIncrementalDetokenizer(tokenizer, request)
+  113  
+  114  
+  115  class BaseIncrementalDetokenizer(IncrementalDetokenizer, ABC):
+  116      def __init__(self, request: EngineCoreRequest):
+  117          super().__init__()
+  118  
+  119          # Stop strings
+  120          params = request.sampling_params
+  121          assert params is not None
+  122          if params.stop is None:
+  123              self.stop = []
+  124          elif isinstance(params.stop, str):
+  125              self.stop = [params.stop]
+  126          else:
+  127              self.stop = params.stop
+  128          self.min_tokens = params.min_tokens
+  129          self.include_stop_str_in_output = params.include_stop_str_in_output
+  130  
+  131          # Number of chars to hold back when stop strings are to be excluded
+  132          # from streamed output.
+  133          if self.stop and not self.include_stop_str_in_output:
+  134              self.stop_buffer_length = max(len(s) for s in self.stop) - 1
+  135          else:
+  136              self.stop_buffer_length = 0
+  137          self._last_output_text_offset: int = 0
+  138  
+  139          # Generation data
+  140          self.output_text = ""
+  141  
+  142      def update(self, new_token_ids: list[int], stop_terminated: bool) -> str | None:
+  143          """Update RequestState for the request_id by:
+  144              1) Detokenize the new token ids incrementally.
+  145              2) Evaluate stop criteria.
+  146  
+  147          Return matched stop string or None.
+  148          """
+  149          if not new_token_ids:
+  150              # Skip detokenization if no new token ids.
+  151              return None
+  152  
+  153          if stop_terminated and not self.include_stop_str_in_output:
+  154              # If stop-terminated, exclude last token from detokenization
+  155              # based on include_stop_str_in_output parameter.
+  156              skipped_stop_token_id = new_token_ids[-1]
+  157              new_token_ids = new_token_ids[:-1]
+  158          else:
+  159              skipped_stop_token_id = None
+  160  
+  161          # 1) Detokenize the new token ids incrementally.
+  162          num_prev_tokens = self.num_output_tokens()
+  163          first_new_token_index = len(self.token_ids)
+  164          # Output text offsets at the boundaries of the new tokens.
+  165          token_offsets = [len(self.output_text)] if self.stop else None
+  166          for new_token_id in new_token_ids:
+  167              self.token_ids.append(new_token_id)
+  168              self.output_text += self.decode_next(new_token_id)
+  169              if token_offsets is not None:
+  170                  token_offsets.append(len(self.output_text))
+  171  
+  172          if skipped_stop_token_id is not None:
+  173              # Cleanup after skipping detokenization.
+  174              self.token_ids.append(skipped_stop_token_id)
+  175              if token_offsets is not None:
+  176                  token_offsets.append(len(self.output_text))
+  177  
+  178          # 2) Evaluate stop strings.
+  179          stop_string = None
+  180          if token_offsets is not None and self.num_output_tokens() > self.min_tokens:
+  181              # Support min_tokens, see https://github.com/vllm-project/vllm/pull/22014
+  182              stop_check_offset = token_offsets[max(self.min_tokens - num_prev_tokens, 0)]
+  183              stop = check_stop_strings(
+  184                  output_text=self.output_text,
+  185                  new_char_count=len(self.output_text) - stop_check_offset,
+  186                  stop=self.stop,
+  187                  include_in_output=self.include_stop_str_in_output,
+  188              )
+  189              if stop is not None:
+  190                  stop_string, truncate_to = stop
+  191                  stop_end = len(self.output_text) if truncate_to == -1 else truncate_to
+  192                  if not self.include_stop_str_in_output:
+  193                      stop_end += len(stop_string)
+  194                  # Drop tokens generated after the one completing the stop string
+  195                  # (possible when multiple tokens are appended in one step).
+  196                  num_kept = bisect_left(token_offsets, stop_end, lo=1)
+  197                  del self.token_ids[first_new_token_index + num_kept :]
+  198                  if truncate_to != -1:
+  199                      self.output_text = self.output_text[:truncate_to]
+  200  
+  201          return stop_string
+  202  
+  203      @abstractmethod
+  204      def decode_next(self, next_token_id: int) -> str:
+  205          raise NotImplementedError
+  206  
+  207      def get_next_output_text(self, finished: bool, delta: bool) -> str:
+  208          """If delta is True, only new text since the last call to
+  209          this method is returned"""
+  210          # We return the full output text if the sequence is finished.
+  211          buffer_length = 0 if finished else self.stop_buffer_length
+  212          if not delta:
+  213              if not buffer_length:
+  214                  return self.output_text
+  215              return self.output_text[:-buffer_length]
+  216  
+  217          length = len(self.output_text) - buffer_length
+  218          last_offset = self._last_output_text_offset
+  219          if last_offset < length:
+  220              self._last_output_text_offset = length
+  221              return self.output_text[last_offset:length]
+  222          return ""
+  223  
+  224  
+  225  class FastIncrementalDetokenizer(BaseIncrementalDetokenizer):
+  226      def __init__(self, tokenizer: TokenizersBackend, request: EngineCoreRequest):
+  227          super().__init__(request)
+  228  
+  229          sampling_params = request.sampling_params
+  230          assert sampling_params is not None
+  231  
+  232          self.request_id = request.request_id
+  233          self.skip_special_tokens = sampling_params.skip_special_tokens
+  234  
+  235          self.tokenizer: Tokenizer = tokenizer._tokenizer
+  236  
+  237          # Use native prefill to prime the decode stream with the prompt tail.
+  238          # Look up DecodeStream on the module so backend patches (e.g. the
+  239          # fastokens shim that replaces ``tokenizers.decoders.DecodeStream``)
+  240          # are honored regardless of import order.
+  241          self.stream = tokenizers.decoders.DecodeStream(
+  242              ids=get_decode_stream_seed(
+  243                  self.tokenizer, request.prompt_token_ids, self.skip_special_tokens
+  244              ),
+  245              skip_special_tokens=self.skip_special_tokens,
+  246          )
+  247  
+  248          self.spaces_between_special_tokens = (
+  249              sampling_params.skip_special_tokens
+  250              or sampling_params.spaces_between_special_tokens
+  251          )
+  252  
+  253          if not self.spaces_between_special_tokens:
+  254              # Store dict of added token ids so that we can suppress
+  255              # the spaces between them.
+  256              added_token_ids = getattr(self.tokenizer, "added_token_ids", None)
+  257              if added_token_ids is None:
+  258                  self.tokenizer.added_token_ids = added_token_ids = {
+  259                      tid: tok.content
+  260                      for tid, tok in self.tokenizer.get_added_tokens_decoder().items()
+  261                  }
+  262  
+  263              if added_token_ids:
+  264                  self.last_special = False
+  265                  self.added_token_ids = added_token_ids
+  266              else:
+  267                  # No added tokens.
+  268                  self.spaces_between_special_tokens = True
+  269  
+  270      def decode_next(self, next_token_id: int) -> str:
+  271          token = self._protected_step(next_token_id)
+  272  
+  273          if not self.spaces_between_special_tokens:
+  274              special_token = self.added_token_ids.get(next_token_id)
+  275              is_special = special_token is not None
+  276              if is_special and self.last_special:
+  277                  # Return raw token string without any prefixed spaces.
+  278                  token = special_token
+  279              self.last_special = is_special
+  280  
+  281          return token or ""
+  282  
+  283      def _protected_step(self, next_token_id: int) -> str | None:
+  284          try:
+  285              token = self.stream.step(self.tokenizer, next_token_id)
+  286          except (OverflowError, TypeError):
+  287              # Handle rare observed overflow, still to be diagnosed.
+  288              # See https://github.com/vllm-project/vllm/issues/21951.
+  289              logger.exception("Encountered invalid token id: %r", next_token_id)
+  290              token = None
+  291          except Exception as e:
+  292              if not str(e).startswith(INVALID_PREFIX_ERR_MSG):
+  293                  raise e
+  294              # Recover from edge case where tokenizer can produce non-monotonic,
+  295              # invalid UTF-8 output, which breaks the internal state of
+  296              # tokenizers' DecodeStream.
+  297              # See https://github.com/vllm-project/vllm/issues/17448.
+  298              logger.warning(
+  299                  "Encountered invalid prefix detokenization error"
+  300                  " for request %s, resetting decode stream.",
+  301                  self.request_id,
+  302              )
+  303              self.stream = tokenizers.decoders.DecodeStream(
+  304                  skip_special_tokens=self.skip_special_tokens
+  305              )
+  306              token = self.stream.step(self.tokenizer, next_token_id)
+  307          return token
+  308  
+  309  
+  310  class SlowIncrementalDetokenizer(BaseIncrementalDetokenizer):
+  311      def __init__(self, tokenizer: TokenizerLike, request: EngineCoreRequest):
+  312          super().__init__(request)
+  313  
+  314          self.tokenizer = tokenizer
+  315          params = request.sampling_params
+  316          assert params is not None
+  317  
+  318          self.prompt_len = length_from_prompt_token_ids_or_embeds(
+  319              request.prompt_token_ids, request.prompt_embeds
+  320          )
+  321  
+  322          # Metadata for incremental detokenization.
+  323          if request.prompt_token_ids is not None:
+  324              self.tokens, self.prefix_offset, self.read_offset = (
+  325                  convert_prompt_ids_to_tokens(
+  326                      tokenizer=tokenizer,
+  327                      prompt_ids=request.prompt_token_ids,
+  328                      skip_special_tokens=params.skip_special_tokens,
+  329                  )
+  330              )
+  331          else:
+  332              # Prompt embedding requests cannot be detokenized, in general.
+  333              self.tokens = [""] * self.prompt_len
+  334              self.prefix_offset = 0
+  335              self.read_offset = 0
+  336          # Grows by one string per output token, in place.
+  337          gc_untrack(self.tokens)
+  338  
+  339          self.token_ids.extend(request.prompt_token_ids or [0] * self.prompt_len)
+  340  
+  341          self.skip_special_tokens = params.skip_special_tokens
+  342          self.spaces_between_special_tokens = params.spaces_between_special_tokens
+  343  
+  344      @property
+  345      def output_token_ids(self) -> list[int]:
+  346          if self.prompt_len:
+  347              return self.token_ids[self.prompt_len :]
+  348          return self.token_ids
+  349  
+  350      def num_output_tokens(self) -> int:
+  351          return len(self.token_ids) - self.prompt_len
+  352  
+  353      def decode_next(self, next_token_id: int) -> str:
+  354          new_tokens, decoded_text, prefix_offset, read_offset = detokenize_incrementally(
+  355              tokenizer=self.tokenizer,
+  356              all_input_ids=self.token_ids,
+  357              prev_tokens=self.tokens,
+  358              prefix_offset=self.prefix_offset,
+  359              read_offset=self.read_offset,
+  360              skip_special_tokens=self.skip_special_tokens,
+  361              spaces_between_special_tokens=self.spaces_between_special_tokens,
+  362          )
+  363  
+  364          self.tokens.extend(new_tokens)
+  365          self.prefix_offset = prefix_offset
+  366          self.read_offset = read_offset
+  367  
+  368          return decoded_text
+  369  
+  370  
+  371  def check_stop_strings(
+  372      output_text: str,
+  373      new_char_count: int,
+  374      stop: list[str],
+  375      include_in_output: bool,
+  376  ) -> tuple[str, int] | None:
+  377      """Check if any stop strings are matched and truncate sequence
+  378      output text accordingly.
+  379  
+  380      Returns tuple (stop_string, offset) if matched or else None.
+  381  
+  382      Where stop_string is the matched stop string and offset is the
+  383      length to which output_text should be truncated, or -1 for no
+  384      truncation.
+  385  
+  386      When several stop strings match within the newly generated text (for
+  387      example when speculative decoding appends multiple tokens in a single
+  388      step), the stop string that completes earliest in the text is selected,
+  389      so the result matches appending one token at a time. Ties are broken by
+  390      stop-list order.
+  391      """
+  392      if not new_char_count or not stop:
+  393          return None
+  394  
+  395      best_stop_str: str | None = None
+  396      best_stop_index = 0
+  397      best_end = sys.maxsize
+  398      for stop_str in stop:
+  399          stop_string_len = len(stop_str)
+  400          # Avoid searching already-searched text.
+
+==== penalties kernel
+v1/worker/gpu/sample/penalties.py:30:        self.repetition_penalty = UvaBackedTensor(max_num_reqs, dtype=torch.float32)
+v1/worker/gpu/sample/penalties.py:31:        self.frequency_penalty = UvaBackedTensor(max_num_reqs, dtype=torch.float32)
+v1/worker/gpu/sample/penalties.py:32:        self.presence_penalty = UvaBackedTensor(max_num_reqs, dtype=torch.float32)
+v1/worker/gpu/sample/penalties.py:36:        self.repetition_penalty.np.fill(1.0)
+v1/worker/gpu/sample/penalties.py:37:        self.repetition_penalty.copy_to_uva()
+v1/worker/gpu/sample/penalties.py:52:        self.repetition_penalty.np[req_idx] = sampling_params.repetition_penalty
+v1/worker/gpu/sample/penalties.py:53:        self.frequency_penalty.np[req_idx] = sampling_params.frequency_penalty
+v1/worker/gpu/sample/penalties.py:54:        self.presence_penalty.np[req_idx] = sampling_params.presence_penalty
+v1/worker/gpu/sample/penalties.py:81:        self.repetition_penalty.copy_to_uva()
+v1/worker/gpu/sample/penalties.py:82:        self.frequency_penalty.copy_to_uva()
+v1/worker/gpu/sample/penalties.py:83:        self.presence_penalty.copy_to_uva()
+v1/worker/gpu/sample/penalties.py:95:            self.repetition_penalty.gpu,
+v1/worker/gpu/sample/penalties.py:96:            self.frequency_penalty.gpu,
+v1/worker/gpu/sample/penalties.py:97:            self.presence_penalty.gpu,
+v1/worker/gpu/sample/penalties.py:112:    repetition_penalty_ptr,
+v1/worker/gpu/sample/penalties.py:113:    frequency_penalty_ptr,
+v1/worker/gpu/sample/penalties.py:114:    presence_penalty_ptr,
+v1/worker/gpu/sample/penalties.py:124:    rep_penalty = tl.load(repetition_penalty_ptr + req_state_idx)
+v1/worker/gpu/sample/penalties.py:125:    freq_penalty = tl.load(frequency_penalty_ptr + req_state_idx)
+v1/worker/gpu/sample/penalties.py:126:    pres_penalty = tl.load(presence_penalty_ptr + req_state_idx)
+v1/worker/gpu/sample/penalties.py:191:    repetition_penalty: torch.Tensor,
+v1/worker/gpu/sample/penalties.py:192:    frequency_penalty: torch.Tensor,
+v1/worker/gpu/sample/penalties.py:193:    presence_penalty: torch.Tensor,
+v1/worker/gpu/sample/penalties.py:205:        repetition_penalty,
+v1/worker/gpu/sample/penalties.py:206:        frequency_penalty,
+v1/worker/gpu/sample/penalties.py:207:        presence_penalty,
+v1/worker/gpu/sample/penalties.py:300:        sampling_params.repetition_penalty != 1.0
+v1/worker/gpu/sample/penalties.py:301:        or sampling_params.frequency_penalty != 0.0
+v1/worker/gpu/sample/penalties.py:302:        or sampling_params.presence_penalty != 0.0
+
+==== grammar bitmask
+v1/worker/gpu/structured_outputs.py:30:    def apply_grammar_bitmask(
+
+==== temperature, min_p
+10:from vllm.v1.worker.gpu.sample.min_p import apply_min_p
+25:        self.min_p = UvaBackedTensor(max_num_reqs, dtype=torch.float32)
+45:        min_p = sampling_params.min_p
+52:        self.min_p.np[req_idx] = min_p
+69:            or min_p != 0.0
+78:        self.min_p.copy_to_uva()
+81:    def apply_temperature(
+94:    def apply_min_p(
+100:        if np.all(self.min_p.np[idx_mapping_np] == 0.0):
+101:            # No request uses min_p. Skip the kernel launch.
+103:        apply_min_p(logits, expanded_idx_mapping, self.min_p.gpu)
+142:            self.min_p.np[req_idx] != 0.0
+
+==== v1/worker/gpu/sample/min_p.py lines 9-46
+    9  def _min_p_kernel(
+   10      logits_ptr,
+   11      logits_stride,
+   12      expanded_idx_mapping_ptr,
+   13      min_p_ptr,
+   14      vocab_size,
+   15      BLOCK_SIZE: tl.constexpr,
+   16  ):
+   17      token_idx = tl.program_id(0).to(tl.int64)
+   18      req_state_idx = tl.load(expanded_idx_mapping_ptr + token_idx)
+   19      min_p = tl.load(min_p_ptr + req_state_idx).to(tl.float32)
+   20      if min_p == 0.0:
+   21          return
+   22  
+   23      max_val = float("-inf")
+   24      for i in range(0, vocab_size, BLOCK_SIZE):
+   25          block = i + tl.arange(0, BLOCK_SIZE)
+   26          mask = block < vocab_size
+   27          logits = tl.load(
+   28              logits_ptr + token_idx * logits_stride + block,
+   29              mask=mask,
+   30              other=float("-inf"),
+   31          )
+   32          max_val = tl.max(tl.maximum(logits, max_val))
+   33      max_val = max_val.to(tl.float32)  # type: ignore
+   34  
+   35      threshold = max_val + tl.log(min_p)
+   36      for i in range(0, vocab_size, BLOCK_SIZE):
+   37          block = i + tl.arange(0, BLOCK_SIZE)
+   38          mask = block < vocab_size
+   39          logits = tl.load(
+   40              logits_ptr + token_idx * logits_stride + block,
+   41              mask=mask,
+   42              other=float("-inf"),
+   43          )
+   44          logits = tl.where(logits < threshold, float("-inf"), logits)
+   45          tl.store(logits_ptr + token_idx * logits_stride + block, logits, mask=mask)
+   46  
+
+==== v1/worker/gpu/sample/penalties.py lines 106-170
+  106  def _penalties_kernel(
+  107      logits_ptr,
+  108      logits_stride,
+  109      expanded_idx_mapping_ptr,
+  110      token_ids_ptr,
+  111      expanded_local_pos_ptr,
+  112      repetition_penalty_ptr,
+  113      frequency_penalty_ptr,
+  114      presence_penalty_ptr,
+  115      prompt_bin_mask_ptr,
+  116      prompt_bin_mask_stride,
+  117      output_bin_counts_ptr,
+  118      output_bin_counts_stride,
+  119      vocab_size,
+  120      BLOCK_SIZE: tl.constexpr,
+  121  ):
+  122      token_idx = tl.program_id(0).to(tl.int64)
+  123      req_state_idx = tl.load(expanded_idx_mapping_ptr + token_idx)
+  124      rep_penalty = tl.load(repetition_penalty_ptr + req_state_idx)
+  125      freq_penalty = tl.load(frequency_penalty_ptr + req_state_idx)
+  126      pres_penalty = tl.load(presence_penalty_ptr + req_state_idx)
+  127  
+  128      use_rep_penalty = rep_penalty != 1.0
+  129      use_freq_penalty = freq_penalty != 0.0
+  130      use_pres_penalty = pres_penalty != 0.0
+  131      # Parenthesize for Triton backends that reject chained `A or B or C`.
+  132      use_penalty = (use_rep_penalty or use_freq_penalty) or use_pres_penalty
+  133      if not use_penalty:
+  134          # Early return to avoid loading logits.
+  135          return
+  136  
+  137      block_idx = tl.program_id(1)
+  138      block = block_idx * BLOCK_SIZE + tl.arange(0, BLOCK_SIZE)
+  139      mask = block < vocab_size
+  140      logits = tl.load(logits_ptr + token_idx * logits_stride + block, mask=mask)
+  141      logits = logits.to(tl.float32)
+  142  
+  143      base_output_counts = tl.load(
+  144          output_bin_counts_ptr + req_state_idx * output_bin_counts_stride + block,
+  145          mask=mask,
+  146          other=0,
+  147      )
+  148  
+  149      # Accumulate draft token counts from previous positions directly into
+  150      # output_bin_counts (preserves its native tensor layout, avoiding an
+  151      # expensive shared-memory layout conversion after the loop).
+  152      pos = tl.load(expanded_local_pos_ptr + token_idx)
+  153      start_idx = token_idx - pos
+  154      output_bin_counts = base_output_counts
+  155      for prev_pos in tl.range(pos):
+  156          prev_token = tl.load(token_ids_ptr + start_idx + prev_pos + 1)
+  157          token_match = block == prev_token
+  158          output_bin_counts = output_bin_counts + token_match.to(tl.int32)
+  159      output_bin_mask = output_bin_counts > 0
+  160  
+  161      # Apply repetition penalties.
+  162      if use_rep_penalty:
+  163          packed_block = block_idx * BLOCK_SIZE // 32 + tl.arange(0, BLOCK_SIZE // 32)
+  164          packed_mask = tl.load(
+  165              prompt_bin_mask_ptr + req_state_idx * prompt_bin_mask_stride + packed_block,
+  166              mask=packed_block < tl.cdiv(vocab_size, 32),
+  167              other=0,
+  168          )
+  169          prompt_bin_mask = (packed_mask[:, None] >> (tl.arange(0, 32)[None, :])) & 1
+  170          prompt_bin_mask = prompt_bin_mask.to(tl.int1)
+
+==== v1/worker/gpu/structured_outputs.py lines 30-135
+   30      def apply_grammar_bitmask(
+   31          self,
+   32          logits: torch.Tensor,
+   33          input_batch: InputBatch,
+   34          grammar_req_ids: list[str],
+   35          grammar_bitmask: np.ndarray,
+   36      ) -> None:
+   37          if not grammar_req_ids:
+   38              return
+   39  
+   40          # Asynchronously copy the bitmask to GPU.
+   41          with torch.cuda.stream(self.copy_stream):
+   42              bitmask = async_tensor_h2d(
+   43                  grammar_bitmask, out=self.grammar_bitmask[: grammar_bitmask.shape[0]]
+   44              )
+   45  
+   46          # Each grammar request owns `mask_stride` bitmask rows. Key them by
+   47          # (request, position); the kernel skips positions beyond the device
+   48          # cu_num_logits, which adaptive verification may trim.
+   49          req_id_to_idx = {req_id: i for i, req_id in enumerate(input_batch.req_ids)}
+   50          mapping = [
+   51              req_id_to_idx[req_id] * self.mask_stride + position
+   52              for req_id in grammar_req_ids
+   53              for position in range(self.mask_stride)
+   54          ]
+   55  
+   56          # Asynchronously copy the mapping to GPU.
+   57          with torch.cuda.stream(self.copy_stream):
+   58              logits_indices = torch.tensor(
+   59                  mapping, dtype=torch.int32, device="cpu", pin_memory=PIN_MEMORY
+   60              )
+   61              logits_indices = self.logits_indices[: len(mapping)].copy_(
+   62                  logits_indices, non_blocking=True
+   63              )
+   64  
+   65          # Ensure all async copies are complete before launching the kernel.
+   66          current_stream = torch.cuda.current_stream()
+   67          current_stream.wait_stream(self.copy_stream)
+   68  
+   69          num_masks = bitmask.shape[0]
+   70          assert num_masks == len(mapping)
+   71          vocab_size = logits.shape[-1]
+   72          grid = lambda meta: (num_masks, triton.cdiv(vocab_size, meta["BLOCK_SIZE"]))
+   73          _apply_grammar_bitmask_kernel[grid](
+   74              logits,
+   75              logits.stride(0),
+   76              logits_indices,
+   77              input_batch.cu_num_logits,
+   78              bitmask,
+   79              bitmask.stride(0),
+   80              vocab_size,
+   81              MASK_STRIDE=self.mask_stride,
+   82          )
+   83  
+   84          # Ensure the copy stream waits for the device tensors to finish being used
+   85          # before it re-uses or deallocates them
+   86          self.copy_stream.wait_stream(current_stream)
+   87  
+   88  
+   89  # Adapted from
+   90  # https://github.com/mlc-ai/xgrammar/blob/main/python/xgrammar/kernels/apply_token_bitmask_inplace_triton.py
+   91  @triton.heuristics({"BLOCK_SIZE": lambda args: 8192})
+   92  @triton.jit
+   93  def _apply_grammar_bitmask_kernel(
+   94      logits_ptr,
+   95      logits_stride,
+   96      logits_indices_ptr,
+   97      cu_num_logits_ptr,
+   98      bitmask_ptr,
+   99      bitmask_stride,
+  100      vocab_size,
+  101      MASK_STRIDE: tl.constexpr,
+  102      BLOCK_SIZE: tl.constexpr,
+  103  ):
+  104      bitmask_idx = tl.program_id(0)
+  105      mapping_idx = tl.load(logits_indices_ptr + bitmask_idx)
+  106      req_idx = mapping_idx // MASK_STRIDE
+  107      position_idx = mapping_idx % MASK_STRIDE
+  108      logits_idx = tl.load(cu_num_logits_ptr + req_idx)
+  109      num_req_logits = tl.load(cu_num_logits_ptr + req_idx + 1) - logits_idx
+  110      logits_idx += position_idx
+  111      position_is_active = position_idx < num_req_logits
+  112  
+  113      # Load the bitmask.
+  114      block_id = tl.program_id(1)
+  115      bitmask_offset = (block_id * BLOCK_SIZE) // 32 + tl.arange(0, BLOCK_SIZE // 32)
+  116      packed_bitmask = tl.load(
+  117          bitmask_ptr + bitmask_idx * bitmask_stride + bitmask_offset,
+  118          mask=bitmask_offset < bitmask_stride,
+  119      )
+  120      # Unpack the bitmask.
+  121      bitmask = ((packed_bitmask[:, None] >> (tl.arange(0, 32)[None, :])) & 1) == 0
+  122      bitmask = bitmask.reshape(BLOCK_SIZE)
+  123  
+  124      # Apply the bitmask to the logits.
+  125      block_offset = block_id * BLOCK_SIZE + tl.arange(0, BLOCK_SIZE)
+  126      tl.store(
+  127          logits_ptr + logits_idx * logits_stride + block_offset,
+  128          -float("inf"),
+  129          mask=position_is_active & bitmask & (block_offset < vocab_size),
+  130      )
+
+==== sampling_params.py lines 1380-1445 (structured-output backend choice)
+ 1380              # the Mistral tool parser generates, go to guidance. llguidance
+ 1381              # takes the tokenizer from mistral-common and never lets a regex
+ 1382              # match a special token. The xgrammar backend declares no special
+ 1383              # tokens for Mistral tokenizers, so a regex like `.` can match
+ 1384              # `[TOOL_CALLS]` or `[INST]` as plain text.
+ 1385              validate_guidance_grammar(self, tokenizer=_get_llg_tokenizer(tokenizer))
+ 1386              self.structured_outputs._backend = "guidance"
+ 1387              self.structured_outputs._backend_was_auto = True
+ 1388          else:
+ 1389              # NOTE: backend must be "auto" here, because we have
+ 1390              # checked supported_backends above.
+ 1391              # In this mode, we set opinionated defaults based on what we think
+ 1392              # will satisfy the most use cases without having to worry about
+ 1393              # this setting. We include fallback behavior here, but not with any
+ 1394              # other setting where a specific backend was specified.
+ 1395              try:
+ 1396                  validate_xgrammar_grammar(self)
+ 1397                  self.structured_outputs._backend = "xgrammar"
+ 1398              except VLLMValidationError:
+ 1399                  # The request either failed validation
+ 1400                  # or includes some jsonschema feature(s) that
+ 1401                  # are not supported in xgrammar.
+ 1402  
+ 1403                  skip_guidance = _is_non_tekken_mistral(tokenizer)
+ 1404  
+ 1405                  # Check if schema has features unsupported by guidance
+ 1406                  so_params = self.structured_outputs
+ 1407                  if not skip_guidance and so_params.json:
+ 1408                      if isinstance(so_params.json, str):
+ 1409                          try:
+ 1410                              schema = json_mod.loads(so_params.json)
+ 1411                          except json_mod.JSONDecodeError as e:
+ 1412                              raise VLLMValidationError(
+ 1413                                  "Invalid JSON grammar specification."
+ 1414                              ) from e
+ 1415                      else:
+ 1416                          schema = so_params.json
+ 1417                      skip_guidance = has_guidance_unsupported_json_features(schema)
+ 1418  
+ 1419                  if skip_guidance:
+ 1420                      # Fall back to outlines for non-Tekken Mistral tokenizers or
+ 1421                      # schemas containing features unsupported by guidance.
+ 1422                      validate_structured_output_request_outlines(self)
+ 1423                      self.structured_outputs._backend = "outlines"
+ 1424                  else:
+ 1425                      # Fall back to guidance by default.
+ 1426                      if not GuidanceBackend.is_tokenizer_supported(tokenizer):
+ 1427                          raise VLLMValidationError(
+ 1428                              "No compatible structured output backend was found for "
+ 1429                              "this request. XGrammar rejected the constraint, and "
+ 1430                              "Guidance does not support this tokenizer. Configure a "
+ 1431                              "fast tokenizer or select a compatible backend explicitly."
+ 1432                          ) from None
+ 1433                      validate_guidance_grammar(
+ 1434                          self,
+ 1435                          tokenizer=_get_llg_tokenizer(tokenizer),
+ 1436                      )
+ 1437                      self.structured_outputs._backend = "guidance"
+ 1438              # Remember that this backend was set automatically
+ 1439              self.structured_outputs._backend_was_auto = True
+ 1440  
+ 1441          # Run post-init validation. This is also important to ensure subsequent
+ 1442          # roundtrip serialization/deserialization won't fail.
+ 1443          self.structured_outputs.__post_init__()
+ 1444  
+ 1445      def __repr__(self) -> str:
+
+==== v1/worker/gpu/sample/gumbel.py lines 100-215 (Gumbel-max draw with murmur3 noise)
+  100      h *= 0xC2B2AE35
+  101      return h ^ (h >> 16)
+  102  
+  103  
+  104  @triton.jit
+  105  def murmur3_hash32(seed, pos, offset, domain: tl.constexpr = 0):
+  106      seed = seed.to(tl.int64)
+  107      pos = pos.to(tl.int64)
+  108      offset = offset.to(tl.uint32)
+  109      # Keep the request-wide prefix scalar until the token offset is mixed in.
+  110      h = (seed ^ seed).to(tl.uint32)
+  111      h ^= domain
+  112      h = _murmur3_mix(h, (seed & 0xFFFFFFFF).to(tl.uint32))
+  113      h = _murmur3_mix(h, ((seed >> 32) & 0xFFFFFFFF).to(tl.uint32))
+  114      h = _murmur3_mix(h, (pos & 0xFFFFFFFF).to(tl.uint32))
+  115      h = _murmur3_mix(h, offset)
+  116      return _murmur3_fmix32(h ^ 16)
+  117  
+  118  
+  119  @triton.jit
+  120  def murmur3_uniform32(seed, pos, offset):
+  121      random32 = murmur3_hash32(seed, pos, offset)
+  122      # Split the uint32 before converting to fp32 so backends without a native
+  123      # uint32-to-float conversion can still use all 32 source bits. Both 16-bit
+  124      # halves convert exactly; their sum is the correctly rounded fp32 value of
+  125      # (random32 + 0.5) * 2**-32. In particular, the u -> 0 winning tail keeps
+  126      # the full 32-bit source resolution instead of being truncated to 24 bits.
+  127      hi16 = (random32 >> 16).to(tl.int32)
+  128      lo16 = (random32 & 0xFFFF).to(tl.int32)
+  129      return (
+  130          hi16.to(tl.float32) * 1.52587890625e-05
+  131          + (lo16.to(tl.float32) + 0.5) * 2.3283064365386963e-10
+  132      )
+  133  
+  134  
+  135  @triton.jit
+  136  def _uniform64_from_random53(random53):
+  137      uniform = (random53.to(tl.float64) + 0.5) * 1.1102230246251565e-16
+  138      # The largest midpoint rounds to 1.0 in fp64; keep the uniform open without
+  139      # relying on a near-one literal that Triton may materialize in fp32.
+  140      return tl.where(uniform == 1.0, uniform - 1.1102230246251565e-16, uniform)
+  141  
+  142  
+  143  @triton.jit
+  144  def murmur3_uniform64(seed, pos, offset):
+  145      lo = murmur3_hash32(seed, pos, offset).to(tl.uint64)
+  146      hi = murmur3_hash32(seed, pos, offset, domain=0x9E3779B9).to(tl.uint64)
+  147      random53 = ((hi << 32) | lo) >> 11
+  148      return _uniform64_from_random53(random53)
+  149  
+  150  
+  151  @triton.jit
+  152  def _log1p_neg_stable(value):
+  153      # Preserve precision for the positive Gumbel tail without relying on a
+  154      # backend-specific libdevice log1p. The degree-8 series has absolute error
+  155      # below 6e-7 on [0, 0.25]; subtraction is well-conditioned elsewhere for
+  156      # the part of the distribution that can win the argmax.
+  157      polynomial = 1.0 / 8.0
+  158      polynomial = 1.0 / 7.0 + value * polynomial
+  159      polynomial = 1.0 / 6.0 + value * polynomial
+  160      polynomial = 1.0 / 5.0 + value * polynomial
+  161      polynomial = 1.0 / 4.0 + value * polynomial
+  162      polynomial = 1.0 / 3.0 + value * polynomial
+  163      polynomial = 1.0 / 2.0 + value * polynomial
+  164      polynomial = 1.0 + value * polynomial
+  165      series = -value * polynomial
+  166  
+  167      direct = tl.log(tl.maximum(1.0 - value, 5.960464477539063e-08))
+  168      return tl.where(value < 0.25, series, direct)
+  169  
+  170  
+  171  @triton.jit
+  172  def gumbel_noised_argmax(
+  173      logits,
+  174      keys,
+  175      mask,
+  176      seed,
+  177      pos,
+  178      temp,
+  179      IS_DRAFTING: tl.constexpr,
+  180      USE_FP64: tl.constexpr,
+  181      APPLY_TEMPERATURE: tl.constexpr = True,
+  182  ):
+  183      """Argmax of logits under Gumbel-max sampling, or plain argmax at temp 0.
+  184  
+  185      `keys` indexes the noise, so the same token draws the same noise wherever it
+  186      appears; `pos` and `seed` place the draw in the request's stream, which is
+  187      what lets a draft and its verification agree.
+  188      """
+  189      if temp != 0.0 and APPLY_TEMPERATURE:
+  190          # Match the behavior of _temperature_kernel: if that kernel uses
+  191          # tl.div_rn, this must too.
+  192          logits = logits / temp
+  193  
+  194      # fp32 is the default reduction dtype; fp64 is ~1/32-1/64x the throughput
+  195      # on H100/Ada/Blackwell and empirically indistinguishable for Gumbel-max.
+  196      if USE_FP64:
+  197          logits = logits.to(tl.float64)
+  198      if temp != 0.0:
+  199          if IS_DRAFTING:
+  200              pos = pos + _DRAFT_NOISE_SALT
+  201          if USE_FP64:
+  202              u = murmur3_uniform64(seed, pos, keys)
+  203              gumbel_noise = -tl.log(-tl.log(u))
+  204          else:
+  205              u = murmur3_uniform32(seed, pos, keys)
+  206              # Draw the large-noise tail (which decides the argmax winner) from
+  207              # u -> 0, where fp32 has fine resolution. Avoid backend-specific
+  208              # log1p while preserving precision in the winning tail.
+  209              gumbel_noise = -tl.log(-_log1p_neg_stable(u))
+  210          logits = tl.where(mask, logits + gumbel_noise, float("-inf"))
+  211  
+  212      return tl.max(logits, axis=0, return_indices=True)
+  213  
+  214  
+  215  @triton.jit
+
+==== v1/worker/gpu/sample/states.py lines 20-80 (seeds, temperature)
+   20          self.vocab_size = vocab_size
+   21  
+   22          self.temperature = UvaBackedTensor(max_num_reqs, dtype=torch.float32)
+   23          self.top_k = UvaBackedTensor(max_num_reqs, dtype=torch.int32)
+   24          self.top_p = UvaBackedTensor(max_num_reqs, dtype=torch.float32)
+   25          self.min_p = UvaBackedTensor(max_num_reqs, dtype=torch.float32)
+   26          self.seeds = UvaBackedTensor(max_num_reqs, dtype=torch.int64)
+   27          # Tracks whether `seed` was set explicitly by the user, so callers
+   28          # can fall back from RNG paths that don't honor per-request seeds.
+   29          self.seeds_set = np.zeros(max_num_reqs, dtype=bool)
+   30  
+   31          # Initialize top_k and top_p manually because 0 is an invalid value for them.
+   32          self.top_k.np.fill(self.vocab_size)
+   33          self.top_k.copy_to_uva()
+   34          self.top_p.np.fill(1.0)
+   35          self.top_p.copy_to_uva()
+   36  
+   37          self.num_logprobs = np.empty(self.max_num_reqs, dtype=np.int32)
+   38          # -1 means no logprobs are requested.
+   39          self.num_logprobs.fill(NO_LOGPROBS)
+   40  
+   41      def add_request(self, req_idx: int, sampling_params: SamplingParams) -> bool:
+   42          temperature = sampling_params.temperature
+   43          top_k = sampling_params.top_k
+   44          top_p = sampling_params.top_p
+   45          min_p = sampling_params.min_p
+   46  
+   47          self.temperature.np[req_idx] = temperature
+   48          self.top_p.np[req_idx] = top_p
+   49          if top_k <= 0 or top_k > self.vocab_size:
+   50              top_k = self.vocab_size
+   51          self.top_k.np[req_idx] = top_k
+   52          self.min_p.np[req_idx] = min_p
+   53  
+   54          seed = sampling_params.seed
+   55          self.seeds_set[req_idx] = seed is not None
+   56          if seed is None:
+   57              seed = np.random.randint(_NP_INT64_MIN, _NP_INT64_MAX)
+   58          self.seeds.np[req_idx] = seed
+   59  
+   60          num_logprobs = sampling_params.logprobs
+   61          if num_logprobs is None:
+   62              num_logprobs = NO_LOGPROBS
+   63          elif num_logprobs == -1:
+   64              num_logprobs = self.vocab_size
+   65          self.num_logprobs[req_idx] = num_logprobs
+   66  
+   67          return temperature != 0.0 and (
+   68              temperature != 1.0
+   69              or min_p != 0.0
+   70              or top_k != self.vocab_size
+   71              or top_p != 1.0
+   72          )
+   73  
+   74      def apply_staged_writes(self) -> None:
+   75          self.temperature.copy_to_uva()
+   76          self.top_p.copy_to_uva()
+   77          self.top_k.copy_to_uva()
+   78          self.min_p.copy_to_uva()
+   79          self.seeds.copy_to_uva()
+   80  
+
+==== v1/worker/gpu/sample/gumbel.py lines 17-45 (temperature kernel)
+   17  # and the residual it is resampled from must not share a noise vector.
+   18  # Positions are int64 and never approach 2**30, so the streams cannot collide.
+   19  _DRAFT_NOISE_SALT = tl.constexpr(1 << 30)
+   20  
+   21  
+   22  @triton.jit
+   23  def _temperature_kernel(
+   24      logits_ptr,
+   25      logits_stride,
+   26      expanded_idx_mapping_ptr,
+   27      temperature_ptr,
+   28      vocab_size,
+   29      BLOCK_SIZE: tl.constexpr,
+   30  ):
+   31      token_idx = tl.program_id(0).to(tl.int64)
+   32      req_state_idx = tl.load(expanded_idx_mapping_ptr + token_idx)
+   33      temperature = tl.load(temperature_ptr + req_state_idx).to(tl.float32)
+   34      if temperature == 0.0 or temperature == 1.0:
+   35          # Early return to avoid loading logits.
+   36          return
+   37  
+   38      block_idx = tl.program_id(1)
+   39      block = block_idx * BLOCK_SIZE + tl.arange(0, BLOCK_SIZE)
+   40      mask = block < vocab_size
+   41  
+   42      logits = tl.load(logits_ptr + token_idx * logits_stride + block, mask=mask)
+   43      logits = logits.to(tl.float32)
+   44      logits = logits / temperature
+   45      tl.store(logits_ptr + token_idx * logits_stride + block, logits, mask=mask)
+
+==== config/model.py lines 377-384 (generation_config)
+  377      generation_config: str = "auto"
+  378      """The folder path to the generation config. Defaults to `"auto"`, the
+  379      generation config will be loaded from model path. If set to `"vllm"`, no
+  380      generation config is loaded, vLLM defaults will be used. If set to a folder
+  381      path, the generation config will be loaded from the specified folder path.
+  382      If `max_new_tokens` is specified in generation config, then it sets a
+  383      server-wide limit on the number of output tokens for all requests."""
+  384      override_generation_config: dict[str, Any] = field(default_factory=dict)

@@ -1,0 +1,63 @@
+<section id="sd-sum">
+<h2>Summary for later</h2>
+<p><b>You can now</b> say that a model outputs 152,064 scores, not a token, and turn them into probabilities; predict what temperature, top-k, top-p, min-p and the penalties do to a real distribution, in the order vLLM applies them; force a JSON schema with a grammar mask and say what it costs (microseconds per step, no measurable change in the time per token on the desk); read <code>finish_reason</code> and say where each stop condition is checked; say why a token's text can arrive late; and explain why the same question at temperature 0 gets different answers in different batches, and how to make it reproducible.</p>
+<div class="sum">
+<p class="slogan">The model proposes a distribution; the sampler decides.</p>
+<p><b>This lesson's 9 core ideas:</b></p>
+<ol class="dl-core">
+<li><b>Logits and softmax</b>: one score per vocabulary row (152,064 for the 7B; 151,665 tokens and 399 spare rows); p<sub>i</sub> = exp(z<sub>i</sub>) &divide; &Sigma; exp(z<sub>j</sub>); only differences matter. Token 146: "Compact" 19.25, 30.4%.</li>
+<li><b>Greedy decoding and sampling</b>: argmax every step (temperature 0), or a draw by probability; a seed makes the draw repeatable (3 seeded answers identical, 3 unseeded all different).</li>
+<li><b>Temperature</b>: logits &divide; T; at token 146 the tail beyond the top 20 holds 0.14% at T 0.5, 11.6% at T 1, 83.5% at T 2.</li>
+<li><b>Truncation: top-k, top-p and min-p</b>: a fixed count, a share of the probability, a share of the top token's; at T 1.5 top-p 0.95 keeps 14,959 tokens, min-p 0.1 keeps 12. vLLM: temperature, min-p, then top-k and top-p.</li>
+<li><b>Logit processors and repetition penalties</b>: bias adds, repetition divides, frequency and presence subtract; the 7B's own 1.05 changes the desk's word at token 150; sampling instead of greedy costs about 1% of a step or less.</li>
+<li><b>Constrained decoding</b>: a grammar from a JSON schema sets disallowed logits to &minus;&infin;; 1 to 147,124 of 152,064 tokens allowed per step, 0.49 to 12.7 &micro;s per step on a CPU, no measurable change in time per token on the desk.</li>
+<li><b>Stop conditions</b>: end token, stop ids and <code>max_tokens</code> checked on tokens in the engine; stop strings on text in the front end; <code>finish_reason</code> "stop" or "length".</li>
+<li><b>Incremental detokenization</b>: tokens are bytes; text is sent only when a character is complete (the bear emoji after its third token), and a stop string's length minus 1 is held back.</li>
+<li><b>Batch invariance</b>: different batches add in different orders, so a near-tie can flip: 14 of 16 greedy answers changed among 64 (14 of 3,601 tokens chosen differently); <code>VLLM_BATCH_INVARIANT=1</code> fixed all 16 at 3.3 times the time per token at 1 user.</li>
+</ol>
+<p><b>Formulas</b></p>
+<div class="fm">
+<div class="eq">softmax: p<sub>i</sub> = exp(z<sub>i</sub>) &divide; &Sigma;<sub>j</sub> exp(z<sub>j</sub>); log-probability: log p<sub>i</sub> = z<sub>i</sub> &minus; log &Sigma;<sub>j</sub> exp(z<sub>j</sub>); p<sub>a</sub> &divide; p<sub>b</sub> = exp(z<sub>a</sub> &minus; z<sub>b</sub>)</div>
+<div class="eq">temperature: p<sub>i</sub>(T) = exp(z<sub>i</sub> &divide; T) &divide; &Sigma;<sub>j</sub> exp(z<sub>j</sub> &divide; T); T = 0 is the argmax</div>
+<div class="eq">top-k: keep the k largest; top-p: the smallest top set with &Sigma; p &ge; p; min-p: keep p<sub>i</sub> &ge; min_p &times; max p, that is z<sub>i</sub> &divide; T &ge; max z &divide; T + log(min_p)</div>
+<div class="eq">renormalise: p&prime;<sub>i</sub> = p<sub>i</sub> &divide; &Sigma;<sub>kept j</sub> p<sub>j</sub></div>
+<div class="eq">repetition r: z &rarr; z &divide; r if z &gt; 0, z &times; r if not (tokens in prompt or answer); frequency and presence: z<sub>i</sub> &rarr; z<sub>i</sub> &minus; f c<sub>i</sub> &minus; pr [c<sub>i</sub> &gt; 0]; bias: z<sub>i</sub> + b<sub>i</sub></div>
+<div class="eq">grammar mask: z&prime;<sub>i</sub> = z<sub>i</sub> + m<sub>i</sub>, m<sub>i</sub> = 0 if allowed, &minus;&infin; if not</div>
+<div class="eq">vLLM 0.35.0's order: logits &rarr; grammar mask &rarr; bias (with <code>min_tokens</code>) &rarr; penalties &rarr; banned words, custom processors &rarr; thinking budget &rarr; temperature</div>
+<div class="eq">&rarr; min-p &rarr; top-k, top-p &rarr; draw (or argmax at T 0) &rarr; stop check &rarr; detokenize &rarr; stream</div>
+</div>
+<p><b>The puzzle, answered.</b></p>
+<div class="tw"><table class="dl-t">
+<tr><th>Measured on the desk</th><th>Why</th><th>Section</th></tr>
+<tr><td>Three unseeded answers differ; three seeded ones are identical</td><td>Sampling draws by probability; the seed fixes the draws</td><td>2</td></tr>
+<tr><td>The same 16 greedy answers alone twice, 14 of 16 changed among 64</td><td>A different batch adds in a different order; where the top two tokens are tied or one bf16 step apart, the argmax flips</td><td>9</td></tr>
+<tr><td>A Markdown fence before the JSON; clean JSON with a schema</td><td>The model put 99.71% on the fence; the grammar mask allowed only 7 opening braces at the first step</td><td>6</td></tr>
+</table></div>
+<div class="tw"><table class="dl-t">
+<tr><th>Term</th><th>Meaning</th></tr>
+<tr><td>Logit, softmax, log-probability</td><td>A row's score; scores to probabilities; the log of a probability, what APIs return as <code>logprobs</code></td></tr>
+<tr><td>Output layer, spare rows</td><td>The matrix that makes the logits (152,064 &times; 3,584 for the 7B); rows that are not tokens</td></tr>
+<tr><td>Sampler</td><td>Everything between the logits and the chosen token: processors, mask, temperature, cuts, draw</td></tr>
+<tr><td>Greedy decoding, argmax, sampling, seed</td><td>Take the top token; the top token; draw by probability; the number that fixes the draws</td></tr>
+<tr><td>Temperature</td><td>Divide the logits by T; 0 is greedy</td></tr>
+<tr><td>Truncation, top-k, top-p, min-p, renormalise</td><td>Cut before the draw; keep k; keep a share p of probability; keep within min_p of the top; rescale the kept to sum 1</td></tr>
+<tr><td>Logit processor, logit bias</td><td>An edit of the logits, after the grammar mask (a separate stage that runs first) and before temperature and the cuts; a fixed addition per token</td></tr>
+<tr><td>Repetition, frequency, presence penalty</td><td>Divide seen tokens' logits; subtract per use in the answer; subtract once if used</td></tr>
+<tr><td>Constrained decoding, grammar, JSON schema, bitmask</td><td>Masking tokens that break a format; the rules of the format; a description of JSON fields; one bit per row</td></tr>
+<tr><td>End token, stop token ids, stop strings, <code>max_tokens</code>, <code>finish_reason</code></td><td>The model's end of turn (<code>&lt;|im_end|&gt;</code>); extra ids that end; texts that end; a length cap; why it ended</td></tr>
+<tr><td>UTF-8, incremental detokenization</td><td>Characters as 1 to 4 bytes; turning ids to text one token at a time, sending only complete text</td></tr>
+<tr><td>Batch invariance</td><td>Logits independent of the other requests in the batch</td></tr>
+</table></div>
+</div>
+<div class="s3sp"><div class="s3L">
+<p>The figure on the right is the course's recurring picture, one request's life on the desk, with this lesson's part lit: the end of every decode step, where the sampler picks the token, and the stream, where the front end detokenizes it and checks stop strings.</p>
+<p><b>What is still broken.</b> Every measurement so far had one user, or a few sent together without asking how the server combines them; section 9 showed that the batch changes the bits. A real service has hundreds of users at once. <b>Next: {{lesson 3, Batching: from one user to hundreds|n:43c5c17b0d0d814e9431da6e8c3da86e}}</b>: why one step for 64 users takes under twice one user's time (18.11 against 9.72 ms per token, section 5) while making 64 tokens instead of one (one read of the weights for the whole batch), how a server forms that batch step by step, and where it stops.</p>
+<p class="small mute">The Advanced tab keeps the earlier page's beam search, the twelve decoders on GPT-2 small, top-p against min-p and the order of other engines on the 0.5B, the penalty and grammar runs on the 0.5B with the engines that make masks fast, settings in practice, what builds on sampling, how vLLM draws a token, and every run's details. The Sampler lab tab has every knob on 32 distributions of the 0.5B.</p>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">One request's life on the desk: this lesson is the end of each decode step and the stream</div>
+<p class="setup">The desk, one user, a 512-token prompt and a 256-token answer (the course world's canonical request): front end 1.96 ms, queue, prefill 33.1 ms, then 255 decode steps of 9.73 ms, each ending in the sampler; each token is turned back into text and streamed as soon as its characters are complete (and, with a stop string, once they cannot start it).</p>
+<div id="sd-tl"></div>
+<p class="an-cap">From the world's <code>numbers.json</code> (<code>vllm.one.*</code>). Lit: the decode steps (each ends with this lesson's sampler) and the stream.</p>
+</div></div></div></div>
+</section>
+</div>
