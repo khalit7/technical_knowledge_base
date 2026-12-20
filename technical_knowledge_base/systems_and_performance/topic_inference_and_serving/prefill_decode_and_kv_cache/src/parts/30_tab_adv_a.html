@@ -1,0 +1,68 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<style>
+#t-adv h3{margin-top:26px}
+#t-adv td.n,#t-adv th.n{text-align:right;font-variant-numeric:tabular-nums}
+</style>
+<section id="pd-adv"><div>
+<h2 style="margin-top:14px">Advanced: the runs in full, a 70-billion-parameter model, and smaller caches</h2>
+<p class="small mute">Each part stands alone. Desk numbers are GPU 0 of the bench (RTX 5090), vLLM 0.35.0 with FlashAttention 2, Qwen2.5-7B-Instruct in bf16, measured 2026-12-20, timings rough (a few per cent). Toy numbers are the course's hand-written PyTorch server with Qwen2.5-0.5B-Instruct in bf16 on the same GPU.</p>
+
+<h3 id="pd-a1">A1. The prefill sweep in full</h3>
+<p>Every length this lesson measured: prefill by vLLM's own clock (request_prefill_time, mean per request), the client's TTFT (1.1 to 4.4 ms more, partly inside vLLM's clock, 0.59 to 1.40 ms of preparing the request and the hops between its two processes, and partly outside it, 0.44 to 2.44 ms of HTTP handling and the way back; section 6's aside), the step-cost rule, and the achieved rate with attention's arithmetic counted (2 &times; 28 &times; 3,584 &times; n&sup2; FLOPs on top of n &times; 13.05 GFLOP). One request at a time, 8 requests per length, median of 3 repeats; prefix cache hits 0.</p>
+<div class="tw"><table class="dl-t" id="pd-a1-t">
+<tr><th class="n">Prompt tokens</th><th class="n">Prefill (ms)</th><th class="n">Client TTFT (ms)</th><th class="n">Rule (ms)</th><th class="n">Achieved TFLOP/s</th></tr>
+<tbody id="pd-a1-body"></tbody>
+</table></div>
+<p>Three regions show. Up to 64 tokens the pass costs 10.2 to 11.2 ms, 1.8 to 2.8 ms above the 8.40 ms read. From 96 to 256 tokens it climbs ahead of the rule (14.6 ms at 160, where the rule says 9.5); this lesson did not time the kernels, so where those milliseconds go is not measured. From 384 tokens it tracks the arithmetic at 197 to 215 TFLOP/s, and the 2,048-token budget splits the longest prompts across 2 and 4 engine steps without a visible break in the rate.</p>
+
+<h3 id="pd-a2">A2. The toy's step, part by part</h3>
+<p>The toy's cached step rises from 6.2 ms to 14.3 ms between 1,024 and 8,192 tokens. Its three operations that grow with the context, timed alone with CUDA events on tensors of the toy's shapes, 24 times (one per layer), median of 50 runs, of 3 repeats:</p>
+<div class="tw"><table class="dl-t">
+<tr><th class="n">Context</th><th class="n">Cache (MB)</th><th class="n">torch.cat copy (ms)</th><th class="n">repeat_interleave 2 to 14 heads (ms)</th><th class="n">Attention, SDPA (ms)</th><th class="n">Whole step, measured (ms)</th></tr>
+<tr><td class="n">512</td><td class="n">6.3</td><td class="n">0.17</td><td class="n">0.23</td><td class="n">1.08</td><td class="n">6.24</td></tr>
+<tr><td class="n">2,048</td><td class="n">25.2</td><td class="n">0.16</td><td class="n">0.21</td><td class="n">2.81</td><td class="n">6.99</td></tr>
+<tr><td class="n">4,096</td><td class="n">50.3</td><td class="n">0.16</td><td class="n">0.30</td><td class="n">5.53</td><td class="n">9.40</td></tr>
+<tr><td class="n">8,192</td><td class="n">100.7</td><td class="n">0.16</td><td class="n">0.50</td><td class="n">10.58</td><td class="n">14.32</td></tr>
+</table></div>
+<p>Attention grows with the context and is most of the step's growth; the copy stays at about 0.16 ms at every size measured, and the repeat grows slowly. The parts are GPU time measured alone; how they overlap inside the whole step was not measured, so they are not added up. For comparison, on the desk the 7B's step at 8,192 tokens is 0.27 ms slower than at 128 (section 4), for a cache 4.7 times the toy's; the two engines' attention kernels were not compared kernel by kernel.</p>
+
+<h3 id="pd-a3">A3. The context sweep in full</h3>
+<div class="tw"><table class="dl-t">
+<tr><th class="n">Context</th><th class="n">TPOT (ms)</th><th class="n">Cache (GB)</th><th class="n">Rule: weights + cache read (ms)</th><th class="n">Measured rise over 128 (ms)</th><th class="n">Cache read's rise (ms)</th></tr>
+<tbody id="pd-a3-body"></tbody>
+</table></div>
+<p>128 answer tokens after a random prompt of each length, one request at a time, 3 requests per length, 3 repeats: the median over the repeats of each repeat's median TPOT. The 32,000-token prompt's TTFT was 3,084 ms (prefilled in 16 budget-sized steps). Up to 8,192 tokens the cache's read explains the rise to within 0.03 ms; at 16,384 the step is 0.2 ms slower than the read accounts for, at 32,000 within 0.03 ms again: not measured further here.</p>
+
+<h3 id="pd-a4">A4. A 70-billion-parameter model, re-derived</h3>
+<p>The course's earlier root page used Llama 3.1 70B on an NVIDIA H200 as its running example. Its key numbers, recomputed from the model's config.json and NVIDIA's datasheet (world published.json):</p>
+<ul>
+<li><b>Weights</b>: 70.55 billion parameters, 141.1 GB in bf16; one H200 holds 141 GB, so in bf16 the model needs two, or fp8 weights (about half the bytes) on one.</li>
+<li><b>Decode floor</b>: the input table (1.05 billion parameters) is looked up, not multiplied, so a decode step reads the other 69.5 billion: 139 GB in bf16, 29 ms at one H200's 4.8 TB/s (the weights do not fit on one card, so in practice two cards each read half; lesson 11). (An earlier version counted the input table in the bytes read per step; this lesson's counting rule, like the hardware course's lesson 13, leaves it out.)</li>
+<li><b>Cache</b>: 80 layers &times; 2 &times; 8 key-value heads &times; 128 &times; 2 bytes = 327,680 B = 320 KiB per token; 160 KiB with an fp8 cache. A 128K-token conversation: 40 GiB; 100 users at 4,096 tokens: 125 GiB.</li>
+<li><b>"Room for 141 conversations"</b> (the old root's Capacity planner, 2026-10, Llama 3.1 70B in FP8 on one H200 with about 54 GB left for the cache), which the old page printed beside "719 MiB per conversation", looked contradictory (141 &times; 719 MiB is 99 GiB, more than the room). Both were right but counted different things: 719 MiB is a conversation at full length (2,300 tokens, 320 KiB each); 141 counted what a running conversation holds on average in the old planner's workload (its own 1,000 prompt tokens plus half of its 300-token answer, about 1,150 tokens, 360 MiB), with a shared 1,000-token system prompt stored once (prefix caching, lesson 4). At full length and nothing shared, about half as many fit, about 70.</li>
+</ul>
+
+<h3 id="pd-a4b">A5. Corrections to earlier measurements of the course</h3>
+<ul>
+<li>The course plan and the probe run before the course world was fixed quoted a 512-token prefill of about 37 ms at about 181 TFLOP/s. That run used vLLM's Triton attention backend and a context limit of 4,096 tokens. With FlashAttention 2, the backend of every canonical run, it is 33.1 ms at 202 TFLOP/s; this page uses only the latter.</li>
+<li>The same probe called prefill "compute-bound from the first request". That holds for the 512-token prompt it measured, not for every prompt: below about 142 tokens on this card the pass costs about one read of the weights (section 3).</li>
+</ul>
+
+<h3 id="pd-a6">A6. Ways to make the cache smaller, and who owns each</h3>
+<div class="tw"><table class="dl-t">
+<tr><th>Method</th><th>What it changes</th><th>Factor on the cache</th><th>Owner</th></tr>
+<tr><td>Grouped-query attention (GQA), multi-query (MQA)</td><td>fewer key-value heads, chosen at training</td><td>7 for the 7B against one KV head per query head</td><td>{{Attention variants|n:3fd5c17b0d0d8120859ecc2d0236e846}}</td></tr>
+<tr><td>Multi-head latent attention (MLA)</td><td>one compressed latent per layer instead of keys and values</td><td>DeepSeek-V3: 68.6 KiB per token for 671 billion parameters</td><td>{{Attention variants|n:3fd5c17b0d0d8120859ecc2d0236e846}}</td></tr>
+<tr><td>Fewer bytes per number</td><td>an fp8 (or smaller) cache</td><td>2 against bf16</td><td>lesson 8; {{Number formats in silicon|n:43a5c17b0d0d817f82e3f8e8d545a450}}</td></tr>
+<tr><td>Sliding-window and local attention, eviction, compression</td><td>keep only some tokens' keys and values</td><td>depends on the window</td><td>{{Long context|n:3fd5c17b0d0d81059ee1ce20c0326dc5}}</td></tr>
+<tr><td>Paging, prefix sharing, offload</td><td>no waste between requests, one copy of a shared prompt, cold caches moved off the GPU</td><td>no change per token; more users fit</td><td>lesson 4; {{Batching, KV cache and scheduling in depth|n:3c65c17b0d0d819db53bd2c48909e5b2}}</td></tr>
+<tr><td>A fixed-size state instead of a cache</td><td>state-space models and linear attention keep a state that does not grow</td><td>no growth with the context</td><td>{{Beyond attention|n:3fd5c17b0d0d8142bc9ecac1fc366966}}</td></tr>
+</table></div>
+<h3 id="pd-a7">A7. From the course's earlier pages: a laptop, batch-1 records, and how to check</h3>
+<p><b>Which phase a workload stresses.</b> Long prompts with short answers (retrieval, classification, summarisation) are prefill-heavy and compute-bound; chat and reasoning with long answers are decode-heavy and memory-bound. The two phases want different hardware and tuning; lesson 11 runs them on different GPUs (disaggregated serving). This is also why inference chips are judged on memory bandwidth and size at least as much as on FLOP/s.</p>
+<p><b>How to check which limit a deployment sits on.</b> Measure prompt processing and generation separately (llama.cpp's <code>llama-bench</code> reports them as pp and tg; vLLM's benchmark as TTFT and TPOT). Then multiply single-user tokens per second by the bytes read per token: close to the memory's bandwidth means decode is at its roofline, and only fewer bytes (lesson 8) or more users per read (lesson 3) help. On the desk: 1,000 &divide; 9.73 ms = 103 tokens a second, &times; 14.14 GB = 1,453 GB/s, 86% of the 1,684 GB/s the bench reads.</p>
+<p><b>The same split on a laptop</b> (an Apple M1 Pro with llama.cpp, measured for the course's earlier root page in 2026-10; its Engine bench tab keeps every run). Qwen3-0.6B read a 512-token prompt at 3,240 tokens a second and generated at 196, 17 times slower, with the same weights on the same chip; the M1 Pro does about 30 FLOPs per byte read, so the gap is smaller than on a datacenter GPU. Short prompts were too small to keep its GPU busy, and past about 256 tokens prompt speed fell again as attention's n&sup2; work grew. F16 weights prefilled faster than 4-bit Q4_K_M ones: 4-bit weights must be unpacked before the multiply, and prefill is limited by arithmetic, not bytes. At batch 1 the 0.6B's step was overhead-bound: 2.18 ms of a 5 ms step was fixed cost, where fewer bytes do not help and fewer kernel launches do. A line fitted to its decode against context gave 147 GB/s, a description of that small model, not the chip's ceiling: plain decode of Qwen3-1.7B in F16 reached 187 GB/s on the same laptop (rated 200). Flash attention mattered most at long context, where it avoids writing and re-reading the attention scores. The cache formula matched llama.cpp's allocation exactly: 114,688 bytes per token for Qwen3-0.6B (28 layers, 8 key-value heads of 128, 16-bit), 448 MiB at 4,096 tokens; its 8-bit cache (q8_0, 8.5 bits per number with a 16-bit scale per block of 32) took 60,928 bytes, and q4_0 (4.5 bits) 0.28 times f16.</p>
+<p><b>Batch-1 records, as published (vendor figures, not checked here).</b> Fusing a whole decode step into one kernel attacks the overhead: Cohere reports 292 tokens a second at batch 1 on an H100, 62% of the hardware's speed-of-light limit and 1.58 times vLLM ({{Cohere, "Inside the megakernel serving engine", 2026-09-08|https://cohere.com/blog/megakernels}}); Inferact reports megakernels for Kimi K3 on TPU v7 at 1.4 to 2 times a GB200 baseline at batch 1 to 8 ({{Inferact, "A case for TPU megakernels", 2026-09-23|https://inferact.ai/blog/tpu-megakernels}}). Keeping the weights in on-chip SRAM attacks the bandwidth: Cerebras serves Qwen 3.8 27B at about 1,800 tokens a second for one stream ({{AlphaSignal, 2026-09-11|https://alphasignal.ai/news/cerebras-runs-alibaba-s-qwen-3-8-27b-at-1-850-tokens-per-second}}; its headline says 1,850).</p>
+<p class="small mute">Sources: section 5's; the MLA row: world published.json dsv3_mla_kv_elements_per_token_per_layer, dsv3_layers and dsv3_total_params. Runs: <code>src/runs/l1_vllm.json</code>, <code>src/runs/l1_toy.json</code>, <code>src/runs/l1_toy_parts.json</code>; derived numbers in <code>src/out/l1.json</code>.</p>
+</div></section>
+</div>

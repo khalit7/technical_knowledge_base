@@ -1,0 +1,42 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="pd-sum">
+<h2>Summary for later</h2>
+<p><b>You can now</b> write a generation loop with and without a KV cache and say what each step computes and reads; predict on the desk how long a prefill takes (the longer of 8.40 ms and 0.059 ms per token, plus a few ms: its main term alone gives 91 to 95% of vLLM's measured prefill from 512 to 4,096 tokens, 85% at 8,192, where attention's own arithmetic adds most of the rest) and a decode step at any context (8.40 ms plus 0.034 ms per 1,000 tokens of cache, plus about 1.3 ms at short contexts); work out any model's cache per token from its config.json and how many users fit on a card; and say exactly what a TTFT, TPOT or ITL number measures.</p>
+<div class="sum">
+<p class="slogan">Prefill is a matmul; decode is a memory read.</p>
+<p><b>This lesson's 6 core ideas:</b></p>
+<ol class="dl-core">
+<li><b>Autoregressive generation</b>: one token per forward pass, each pass over everything so far. Without a cache the work of an answer grows with the square of its length (163,712 positions against 767 for 512 + 256); the toy's step grew from 6.2 ms to 117 ms at 8,192 tokens.</li>
+<li><b>The KV cache</b>: every layer keeps every token's key and value, so a step runs only the newest token and reads the rest; same answer in exact arithmetic. The toy's step stays at about 6.2 ms up to 1,024 tokens (14.3 ms at 8,192, mostly its attention over the cache: 10.6 ms of GPU time, timed alone).</li>
+<li><b>Prefill: compute-bound</b>: one pass over the whole prompt, one read of the weights shared by every prompt token. The desk: 33.1 ms for 512 tokens at 202 TFLOP/s, 91% of the card's best; about one read (10 to 13 ms) up to 128 tokens.</li>
+<li><b>Decode: memory-bound</b>: one token per pass, so every step reads all 14.14 GB of weights to use each once. The desk: 9.73 ms per token against an 8.40 ms floor, at 1.45 TFLOP/s; the cache's read adds 1.1 ms at 32,000 tokens of context.</li>
+<li><b>KV cache size</b>: layers &times; 2 &times; KV heads &times; head size &times; bytes: 56 KiB per token for the 7B (GQA's 4 key-value heads; 392 KiB without), 12 KiB for the 0.5B. The desk keeps 236,544 tokens in 12.63 GiB: 64 users at 4,096 tokens do not fit.</li>
+<li><b>Latency metrics: TTFT, TPOT and ITL</b>: TTFT to the first token (on the desk alone 35.1 ms, prefill plus about 2), TPOT a request's mean gap after it (9.73 ms), ITL every gap (p99 10.04 ms alone, 132 ms at 64 users while TPOT's p99 was 19.5).</li>
+</ol>
+<div class="tw"><table class="dl-t">
+<tr><th>What limits a pass</th><th>When</th><th>Measured here</th></tr>
+<tr><td><b>Overhead</b> (work outside the reads and the arithmetic, such as launching kernels)</td><td>a small model, little work per pass</td><td>the toy (0.5B): about 6.2 ms a step against a 0.59 ms read</td></tr>
+<tr><td><b>Memory</b> (reading weights and cache)</td><td>decode, one or few tokens per pass</td><td>the desk: 9.73 ms against the 8.40 ms read; 0.66% of the arithmetic used</td></tr>
+<tr><td><b>Arithmetic</b></td><td>prefill past about 142 tokens</td><td>the desk: 33.1 ms for 512 tokens, 91% of the card's best rate</td></tr>
+</table></div>
+<p><b>Formulas</b> (desk values: 14.14 GB read per pass, 1,684 GB/s, 220.7 TFLOP/s, 13.05 GFLOP per prompt token, 14.14 GFLOP per answer token, 56 KiB per cached token)</p>
+<ul class="fm-list">
+<li>Positions processed without a cache, P prompt and N answer tokens: N &times; P + N(N &minus; 1) &divide; 2; with a cache: P + N &minus; 1.</li>
+<li>Prefill &asymp; max(14.14 GB &divide; 1,684 GB/s, n &times; 13.05 GFLOP &divide; 220.7 TFLOP/s) + overhead; the two cross at about 142 tokens.</li>
+<li>Decode step &asymp; max((14.14 GB + context &times; 57,344 B) &divide; 1,684 GB/s, 14.14 GFLOP &divide; 220.7 TFLOP/s) + overhead.</li>
+<li>Achieved rate = FLOPs of the pass &divide; its time; arithmetic intensity = FLOPs &divide; bytes read (0.92 &times; n for the 7B's pass over n tokens), against the ridge = 220.7 TFLOP/s &divide; 1,684 GB/s = 131.</li>
+<li>Most tokens a second for one user &asymp; bandwidth &divide; bytes read per token (1,684 &divide; 14.14 = 119).</li>
+<li>KV bytes per token = layers &times; 2 &times; KV heads &times; head size &times; bytes per number; a request's cache = tokens &times; that; users that fit = cache room &divide; (tokens per user &times; KV bytes per token).</li>
+<li>TTFT = t<sub>1</sub> &minus; t<sub>0</sub>; E2E = t<sub>N</sub> &minus; t<sub>0</sub>; TPOT = (E2E &minus; TTFT) &divide; (N &minus; 1); ITL = each t<sub>i+1</sub> &minus; t<sub>i</sub>; E2E = TTFT + (N &minus; 1) &times; TPOT.</li>
+</ul>
+<p><b>Terms:</b> <span class="terms">autoregressive generation, position, the toy server, the 0.5B, kernel, overhead-bound, KV cache, query, key, value, causal mask, prefill, compute-bound, FLOP, step-cost rule, arithmetic intensity, ridge point, matmul, decode, memory-bound, context, context window, KV cache size per token, grouped-query attention (GQA), cache room, TTFT, TPOT, ITL, E2E, p99.</span></p>
+<p><b>What is still broken.</b> This lesson measured the desk one user at a time, and then each decode step reads 14.14 GB to make one token, while the card's arithmetic idles. Lesson 2 first turns the scores into tokens (the sampler); {{lesson 3|n:43c5c17b0d0d814e9431da6e8c3da86e}} then puts many users into one step, so that one read of the weights serves them all, until the arithmetic or the cache room runs out; lesson 4 manages that room.</p>
+</div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">One request: one prefill, then decode steps</div>
+<div id="pd-sum-tl" class="pd-fig"></div>
+<p class="small mute">Lesson 0's measured request on the desk (512 prompt tokens, 256 answer tokens; vLLM 0.35.0, FlashAttention 2, the 7B in bf16, one user; rough), drawn to scale: the front end and queue (about 2 ms), the prefill (33.1 ms, compute-bound), then 255 decode steps of 9.73 ms (memory-bound), 2.5 s in all. TTFT ends where the prefill does.</p>
+</div></div></div></div>
+</div>
