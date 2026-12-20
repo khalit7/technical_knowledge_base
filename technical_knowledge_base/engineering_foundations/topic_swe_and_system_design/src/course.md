@@ -1,4 +1,4 @@
-# The SWE and system design course: plan (for Khalid's approval, 2026-12-20)
+# The SWE and system design course: plan (approved by Khalid, 2026-12-20)
 
 Taught from zero, as a course of lessons, the way the RL, LLM training and hardware courses were rebuilt (`topic_rl/src/course.md`, `topic_hardware/src/course.md`; rules in `.claude/skills/explainer-page/teaching/teaching-contract.md`, review in `build/review.md`). Khalid's answers (2026-12-20): from zero (he has served a model but not built a backend API, used SQL in depth or run a service in production); all four goals (build, internals, judge and debug, interviews and design); CPU only; Docker allowed (installed 2026-12-20), open-source images only, no paid services or cloud accounts; same freedom with the old children; overlapping pages in other topics linked, not folded; run autonomously after approval, each lesson published as it passes review. It runs in parallel with the inference and serving course; the two share the limit of about four agents at once.
 
@@ -56,7 +56,7 @@ Seventeen pages: the root, 15 lessons and the synthesis page. Four new pages (2,
 - **ML infra** owns running clusters (Kubernetes, schedulers); lessons 11 and 13 link.
 
 ## Prerequisites (pages.json)
-Lesson 0 has none. Each lesson's prerequisite is the one before, plus, to confirm with Khalid: lesson 1 keeps its current prerequisite, Protocols' HTTP page; lesson 13 (ML system design) needs the inference course's lesson 0 (one request through a serving engine).
+Lesson 0 has none. Each lesson's prerequisite is the one before, plus (Khalid, 2026-12-20): lesson 1 keeps its current prerequisite, Protocols' HTTP page; lesson 13 (ML system design) needs the inference course's lesson 0 (one request through a serving engine).
 
 ## Old pages: where their content goes
 - **Root** (25 min plus three tool tabs, 587 units): its wall-by-wall growth figure becomes lesson 0's hero; the six-walls map, senior habits, Step 6's estimate stepper, the Scale simulator, Numbers to know and the Case files go to the synthesis page (tool tabs moved whole, their scripts with them, every child import repointed in the same change); Step 5 (the GPU layer) shrinks to links into the inference course.
