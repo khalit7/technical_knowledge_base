@@ -34,9 +34,9 @@ function legend(items,x0,y,W,fs){let b='',lx=x0,ly=y;items.forEach(it=>{const w=
 // o.rows: [{label, start?, segs:[{kind, ms, label?, steps?}]}]; o.hl: a kind (or list) to light, the rest dimmed;
 // o.max: the time axis' end (ms); o.unit: 'ms' or 's' for the axis. Parts too thin to see get a 3 px sliver and their
 // duration in the legend.
-const KINDS={queue:{n:'waits in the queue',c:'var(--dim)'},tokenize:{n:'tokenize',c:'var(--c6)'},prefill:{n:'prefill',c:'var(--c2)'},
-  decode:{n:'decode steps',c:'var(--c1)'},stream:{n:'stream',c:'var(--c3)'},detok:{n:'detokenize',c:'var(--c5)'},free:{n:'free the cache',c:'var(--c4)'},
-  http:{n:'HTTP and chat template',c:'var(--c6)'},idle:{n:'slot wasted (padding)',c:'var(--bad)'}};
+const KINDS={queue:{n:'waits in the queue',c:'var(--c5)'},tokenize:{n:'tokenize',c:'var(--c6)'},prefill:{n:'prefill',c:'var(--c2)'},
+  decode:{n:'decode steps',c:'var(--c1)'},stream:{n:'stream',c:'var(--c3)'},detok:{n:'detokenize',c:'var(--mute)'},free:{n:'free the cache',c:'var(--c4)'},
+  http:{n:'HTTP and the server front end',c:'var(--c6)'},idle:{n:'slot wasted (padding)',c:'var(--dim)'}};
 function requestTimeline(o){o=o||{};const W=o.width||640,rows=o.rows||[],narrow=W<520,hl=[].concat(o.hl==null?[]:o.hl);
   const labW=narrow?0:Math.min(150,Math.max(...rows.map(r=>tw(r.label,12)))+12),pad=8,x0=pad+labW,x1=W-pad-(narrow?4:8);
   const end=r=>(r.start||0)+r.segs.reduce((s,g)=>s+g.ms,0),max=o.max||Math.max(...rows.map(end));
@@ -44,7 +44,7 @@ function requestTimeline(o){o=o||{};const W=o.width||640,rows=o.rows||[],narrow=
   const sx=v=>x0+(x1-x0)*v/max,barH=rows.length>6?14:20;let y=pad,b='';const used={},thin={};
   rows.forEach(r=>{if(narrow&&r.label){b+=T(pad,y+10,r.label,{fs:11.5,w:600});y+=14}else if(r.label)b+=T(x0-8,y+barH/2+4,r.label,{fs:12,a:'end',w:600});
     let t=r.start||0;
-    r.segs.forEach(g=>{const k=KINDS[g.kind]||{n:g.kind,c:g.c||'var(--acc)'};used[g.kind]=k;const xa=sx(t),xb=sx(t+g.ms),w=Math.max(3,xb-xa);
+    r.segs.forEach(g=>{if(!(g.ms>0))return;const k=KINDS[g.kind]||{n:g.kind,c:g.c||'var(--acc)'};used[g.kind]=k;const xa=sx(t),xb=sx(t+g.ms),w=Math.max(3,xb-xa);
       const on=!hl.length||hl.includes(g.kind);
       b+='<rect x="'+r1(xa)+'" y="'+r1(y)+'" width="'+r1(w)+'" height="'+barH+'" fill="'+(g.c||k.c)+'" opacity="'+(on?0.9:0.25)+'"'+(on&&hl.length?' stroke="var(--ink)" stroke-width="1.2"':' stroke="var(--card)" stroke-width="0.6"')+'/>';
       if(g.steps&&xb-xa>g.steps*2.5){for(let s=1;s<g.steps;s++){const xs=xa+(xb-xa)*s/g.steps;b+='<line x1="'+r1(xs)+'" x2="'+r1(xs)+'" y1="'+r1(y)+'" y2="'+r1(y+barH)+'" stroke="var(--card)" stroke-width="0.7" opacity="0.8"/>'}}

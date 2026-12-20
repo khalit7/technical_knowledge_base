@@ -235,6 +235,9 @@ def compute():
             put(f"stream.{k}.itl_p99", round(s["itl_ms"]["p99"], 2), "ms (gap per chunk)", "runs/stream_check.json")
             put(f"stream.{k}.token_gap_p99", round(s["token_gap_ms"]["p99"], 2), "ms (gap per token)", "runs/stream_check.json")
             put(f"stream.{k}.tpot_median", round(s["tpot_ms"]["median"], 2), "ms", "runs/stream_check.json")
+            if r.get("gauges", {}).get("running_max") is not None:
+                put(f"stream.{k}.running_max", r["gauges"]["running_max"], "requests (most running at once)", "runs/stream_check.json /metrics gauge")
+                put(f"stream.{k}.kv_usage_max", r["gauges"].get("kv_usage_max"), "share of the KV pool (peak)", "runs/stream_check.json /metrics gauge")
             put(f"stream.{k}.out_tokens_ok", s["out_tokens"] == s["completed"] * 256, "bool", "runs/stream_check.json",
                 "every request returned exactly 256 tokens")
 
@@ -243,6 +246,8 @@ def compute():
     if bg:
         for k, v in bg["one_gpu"].items():
             put(f"big14.one_gpu.{k}.started", v["started"], "bool", "runs/big14.json")
+            if v.get("from_log", {}).get("weights_gib") is not None:
+                put(f"big14.one_gpu.{k}.weights_gib", v["from_log"]["weights_gib"], "GiB of weights loaded on one card", "runs/big14.json (server log)")
             if v.get("from_log", {}).get("kv_tokens") is not None:
                 put(f"big14.one_gpu.{k}.kv_tokens", v["from_log"]["kv_tokens"], "tokens", "runs/big14.json (server log)")
         if bg["tp2"].get("start", {}).get("started"):
@@ -294,27 +299,32 @@ def figdata(N):
     pre = g("vllm.one.phase.request_prefill_time_seconds_mean_ms", 35)
     dec = g("vllm.one.phase.request_decode_time_seconds_mean_ms", 2500)
     ttft = g("vllm.one.ttft_ms.median", 36)
-    http = max(0.0, ttft - q - pre)
+    http = max(0.0, ttft - q - pre)                       # first-token time not inside vLLM's queue or prefill histograms
     F["one"] = {"segs": [{"kind": "http", "ms": round(http, 2)}, {"kind": "queue", "ms": round(q, 3)},
                          {"kind": "prefill", "ms": round(pre, 2), "label": "prefill"},
-                         {"kind": "decode", "ms": round(dec, 1), "steps": 255, "label": "255 decode steps"},
-                         {"kind": "stream", "ms": 0.3}],
+                         {"kind": "decode", "ms": round(dec, 1), "steps": 255, "label": "255 decode steps"}],
                 "caption": f"vLLM, the 7B, one user: 512 tokens in, 256 out. First token {fmt(ttft)} ms, then "
                            f"{fmt(g('vllm.one.tpot_ms.median', 9.7))} ms per token (medians of 3 repeats of 20 requests; "
-                           "phase times from vLLM's own histograms)."}
-    # a static batch of 8 from the naive run's lengths: drawn from the recorded seed (r_naive.py)
-    import random
-    r2 = random.Random(__import__("hashlib").sha256(b"naive/Qwen/Qwen2.5-0.5B-Instruct/static/8").hexdigest()[:8] and
-                       int(__import__("hashlib").sha256("naive/Qwen/Qwen2.5-0.5B-Instruct/static/8".encode()).hexdigest()[:8], 16))
+                           "queue, prefill and decode from vLLM's own histograms; the first part is the rest of the first-token time: HTTP, "
+                           "the server front end and the first token's way back; the prompt is sent as token ids, so no chat template)."}
+    # a static batch of 8 from the naive run's lengths: drawn from the recorded seed (r_naive.py: seed_for("naive", model,
+    # "static", 8)); each row is drawn at the batch's measured time per step (the whole call / the longest answer), prefill
+    # included in the steps (the run did not time the batch's prefill apart)
+    import random, hashlib
+    r2 = random.Random(int(hashlib.sha256("naive/Qwen/Qwen2.5-0.5B-Instruct/static/8".encode()).hexdigest()[:8], 16))
     plens, olens = [r2.randint(32, 512) for _ in range(8)], [r2.randint(16, 256) for _ in range(8)]
-    tpt = g("naive.0.5B.tpot_ms", 5.0)
+    nv = load("naive_hf")
+    s8 = [v for k, v in nv["models"].items() if "0.5B" in k][0]["static8"] if nv else None
+    if s8:
+        assert sum(olens) == s8["useful_out_tokens"] and max(olens) == s8["longest_out"], "static8 lengths do not match the run"
+    step = (s8["e2e_s"]["median"] / max(olens) * 1e3) if s8 else 6.0
     rows = []
     for i, o in enumerate(olens):
-        rows.append({"label": f"request {i + 1}", "segs": [{"kind": "prefill", "ms": 6}, {"kind": "decode", "ms": round(o * tpt, 1)},
-                                                          {"kind": "idle", "ms": round((max(olens) - o) * tpt, 1)}]})
-    F["static8"] = {"rows": rows, "caption": f"Hugging Face generate(), the 0.5B, a static batch of 8 answers of 16 to 256 tokens: "
+        rows.append({"label": f"request {i + 1}", "segs": [{"kind": "decode", "ms": round(o * step, 1)},
+                                                          {"kind": "idle", "ms": round((max(olens) - o) * step, 1)}]})
+    F["static8"] = {"rows": rows, "caption": f"Hugging Face generate(), the 0.5B, one static batch of 8 answers of 16 to 256 tokens: "
                                              f"every row runs until the longest is done ({fmt(100 * g('naive.0.5B.static8.out_slot_waste', 0.5), 0)}% of "
-                                             "the output slots wasted in the measured run). Drawn from the run's lengths at its time per token."}
+                                             f"the output slots wasted). Drawn from the run's lengths at its measured {fmt(step)} ms per batch step."}
 
     def pts(prefix):
         out = []
@@ -361,6 +371,135 @@ def fmt(v, d=None):
     return f"{v:,.{d}f}"
 
 
+def canonical_md(N):
+    """README's canonical-numbers section, generated from numbers.json (check_world.py fails if README differs)."""
+    def v(k, d=None):
+        if k not in N or N[k]["value"] is None:
+            return "?"
+        x = N[k]["value"]
+        return str(x) if isinstance(x, (bool, str)) else fmt(x, d)
+
+    def sp(k):
+        e = N.get(k)
+        return f"{100 * e['spread']:.1f}%" if e and e.get("spread") is not None else ""
+    L = ["Generated by `build_numbers.py` from `numbers.json` (do not edit by hand; `check_world.py` fails if it is stale). "
+         "Medians of 3 repeats, spread = (max - min) / median; vLLM 0.35.0 on GPU 0, the 7B in bf16, attention backend "
+         "FlashAttention 2 (vLLM's own choice here) unless a row says otherwise. Keys are `numbers.json` keys.", "",
+         "**The decode floor and the naive server** (the 7B, batch 1, 512 tokens in, 256 out)", "",
+         "| what | value | spread | key |", "|---|---|---|---|"]
+    rows = [("weights read per decode step (counting rule)", v("model.7B.multiplied_gb") + " GB", "", "model.7B.multiplied_gb"),
+            ("floor at 1,684 GB/s", v("model.7B.floor_ms") + " ms", "", "model.7B.floor_ms"),
+            ("KV cache per token", v("model.7B.kv_bytes_per_token", 0) + " B", "", "model.7B.kv_bytes_per_token"),
+            ("HF generate(): time per output token", v("naive.7B.tpot_ms") + " ms", "", "naive.7B.tpot_ms"),
+            ("HF generate(): floor / measured", v("naive.7B.floor_fraction"), "", "naive.7B.floor_fraction"),
+            ("HF generate(): first token", v("naive.7B.ttft_ms") + " ms", sp("naive.7B.ttft_ms"), "naive.7B.ttft_ms"),
+            ("HF static batch of 8: output slots wasted", v("naive.7B.static8.out_slot_waste"), "", "naive.7B.static8.out_slot_waste"),
+            ("HF static batch of 64: output slots wasted", v("naive.7B.static64.out_slot_waste"), "", "naive.7B.static64.out_slot_waste"),
+            ("HF static batch of 64: useful tokens/s", v("naive.7B.static64.useful_tok_s"), sp("naive.7B.static64.useful_tok_s"), "naive.7B.static64.useful_tok_s"),
+            ("HF uniform batch of 64 (no waste): tokens/s", v("naive.7B.uniform64.tok_s"), "", "naive.7B.uniform64.tok_s"),
+            ("vLLM, one user: first token", v("vllm.one.ttft_ms.median") + " ms", sp("vllm.one.ttft_ms.median"), "vllm.one.ttft_ms.median"),
+            ("vLLM, one user: time per output token", v("vllm.one.tpot_ms.median") + " ms", sp("vllm.one.tpot_ms.median"), "vllm.one.tpot_ms.median"),
+            ("vLLM, one user: queue (vLLM histogram)", v("vllm.one.phase.request_queue_time_seconds_mean_ms") + " ms", "", "vllm.one.phase.request_queue_time_seconds_mean_ms"),
+            ("vLLM, one user: prefill of 512 tokens (histogram)", v("vllm.one.phase.request_prefill_time_seconds_mean_ms") + " ms", sp("vllm.one.phase.request_prefill_time_seconds_mean_ms"), "vllm.one.phase.request_prefill_time_seconds_mean_ms"),
+            ("vLLM, one user: decode (histogram)", v("vllm.one.phase.request_decode_time_seconds_mean_ms") + " ms", "", "vllm.one.phase.request_decode_time_seconds_mean_ms"),
+            ("vLLM, chat prompt sent as text: first token", v("vllm.one.text_ttft_ms") + " ms", sp("vllm.one.text_ttft_ms"), "vllm.one.text_ttft_ms"),
+            ("the same prompt sent as token ids: first token", v("vllm.one.ids_ttft_ms") + " ms", sp("vllm.one.ids_ttft_ms"), "vllm.one.ids_ttft_ms"),
+            ("chat template + tokenize on the client (CPU)", v("vllm.one.template_tokenize_ms_client") + " ms", "", "vllm.one.template_tokenize_ms_client"),
+            ("vLLM floor / measured at 1 user", v("vllm.floor_fraction_c1"), "", "vllm.floor_fraction_c1")]
+    L += [f"| {a} | {b} | {c} | `{d}` |" for a, b, c, d in rows]
+    for title, pre in (("vLLM", "vllm.sweep"), ("SGLang 1.0.1 (FlashInfer attention, its defaults)", "sglang.sweep")):
+        L += ["", f"**The sweep, {title}** (512 random tokens in, 256 out, closed loop; `{pre}.c<users>.*`)", "",
+              "| users | output tokens/s | first token median | first token p99 | per token median | per token p99 | gap per chunk p99 |",
+              "|---|---|---|---|---|---|---|"]
+        for c in (1, 4, 16, 64, 256, 512):
+            k = f"{pre}.c{c}"
+            L.append(f"| {c} | {v(k + '.out_tok_s')} ({sp(k + '.out_tok_s')}) | {v(k + '.ttft_ms.median')} ms | {v(k + '.ttft_ms.p99')} ms | "
+                     f"{v(k + '.tpot_ms.median')} ms ({sp(k + '.tpot_ms.median')}) | {v(k + '.tpot_ms.p99')} ms | {v(k + '.itl_ms.p99')} ms |")
+    L += ["", "| what | value | spread | key |", "|---|---|---|---|"]
+    rows = [("vLLM KV cache (from its log)", v("vllm.sweep.server.kv_tokens", 0) + " tokens", "", "vllm.sweep.server.kv_tokens"),
+            ("the same in 64-token blocks", v("vllm.sweep.server.kv_blocks", 0), "", "vllm.sweep.server.kv_blocks"),
+            ("requests of 768 tokens that fit", v("vllm.kv_requests_of_768"), "", "vllm.kv_requests_of_768"),
+            ("vLLM start to healthy", v("vllm.sweep.server.ready_s") + " s", "", "vllm.sweep.server.ready_s"),
+            ("compute at the best level", v("vllm.achieved_tflops_at_best") + " TFLOP/s", "", "vllm.achieved_tflops_at_best"),
+            ("of the bench's 220.7 TFLOP/s matmul", v("vllm.achieved_fraction_of_matmul"), "", "vllm.achieved_fraction_of_matmul"),
+            ("512 users, max_num_seqs 512: output tokens/s", v("vllm.cap512.c512.out_tok_s"), sp("vllm.cap512.c512.out_tok_s"), "vllm.cap512.c512.out_tok_s"),
+            ("the same: per token median / p99", v("vllm.cap512.c512.tpot_ms.median") + " / " + v("vllm.cap512.c512.tpot_ms.p99") + " ms", sp("vllm.cap512.c512.tpot_ms.median"), "vllm.cap512.c512.tpot_ms.*"),
+            ("the same: longest gap in a stream", v("vllm.cap512.c512.itl_ms.max") + " ms", sp("vllm.cap512.c512.itl_ms.max"), "vllm.cap512.c512.itl_ms.max"),
+            ("the same: requests preempted per run", v("vllm.cap512.preemptions"), sp("vllm.cap512.preemptions"), "vllm.cap512.preemptions"),
+            ("the same: most requests running at once", v("vllm.cap512.running_max"), "", "vllm.cap512.running_max"),
+            ("SGLang KV pool (its log)", v("sglang.server.kv_tokens", 0) + " tokens", "", "sglang.server.kv_tokens"),
+            ("SGLang: most requests running at 256 users (stream run)", v("stream.sglang_c256.running_max", 0), "", "stream.sglang_c256.running_max"),
+            ("SGLang: peak share of its KV pool in use at 256 users", v("stream.sglang_c256.kv_usage_max"), "", "stream.sglang_c256.kv_usage_max")]
+    L += [f"| {a} | {b} | {c} | `{d}` |" for a, b, c, d in rows]
+    L += ["", "**Prefix caching** (shared prompt: 2,048-token system prompt + a question, 32 tokens out; `vllm.prefix.*`)", "",
+          "| users | caching | first token median | requests/s | prompt tokens from the cache |", "|---|---|---|---|---|"]
+    for c in (1, 16):
+        for m in ("on", "off"):
+            k = f"vllm.prefix.{m}_c{c}"
+            L.append(f"| {c} | {m} | {v(k + '.ttft_ms.median')} ms ({sp(k + '.ttft_ms.median')}) | {v(k + '.req_s')} | {v(k + '.hit_rate') if m == 'on' else 'none (caching off)'} |")
+    L += ["", f"First token {v('vllm.prefix.c1.ttft_speedup')}x faster at 1 user and {v('vllm.prefix.c16.ttft_speedup')}x at 16; "
+              f"{v('vllm.prefix.c16.req_s_gain')}x the requests per second at 16 users.", "",
+          "**Chunked prefill** (16 users streaming 1,024-token chat answers while four 12,000-token documents arrive one after another; `vllm.chunk.*`)", "",
+          "| chunked prefill | chat gap median | chat gap p99 | chat longest gap | document first token |", "|---|---|---|---|---|"]
+    for m in ("on", "off"):
+        k = f"vllm.chunk.{m}"
+        L.append(f"| {m} | {v(k + '.chat.itl_median')} ms | {v(k + '.chat.itl_p99')} ms ({sp(k + '.chat.itl_p99')}) | "
+                 f"{v(k + '.chat.itl_max')} ms ({sp(k + '.chat.itl_max')}) | {v(k + '.docs.ttft_median')} ms |")
+    L += ["", "Both halves matter: on, every chat token during a document's prefill waits for a 2,048-token step (many gaps of "
+              "about 130 ms, so the p99 is worse); off, each document is one step and every stream freezes for about 0.9 s "
+              "(the longest gap is far worse).", "",
+          "**Attention backends** (`vllm.backend.<backend>_c<users>.*`; `auto` is vLLM's choice, FlashAttention 2)", "",
+          "| backend | 1 user: per token | 256 users: output tokens/s | 256 users: per token | 256 users: gap p99 |", "|---|---|---|---|---|"]
+    for be in ("auto", "FLASH_ATTN", "TRITON_ATTN", "FLASHINFER"):
+        k1, k2 = f"vllm.backend.{be}_c1", f"vllm.backend.{be}_c256"
+        L.append(f"| {be} | {v(k1 + '.tpot_ms.median')} ms ({sp(k1 + '.tpot_ms.median')}) | {v(k2 + '.out_tok_s')} ({sp(k2 + '.out_tok_s')}) | "
+                 f"{v(k2 + '.tpot_ms.median')} ms | {v(k2 + '.itl_ms.p99')} ms |")
+    L += ["", "**The stream question** (one repeat each, 512 in, 256 out; `stream.<engine>_c<users>.*`)", "",
+          "| engine, users | tokens per streamed chunk | gap per chunk p99 | gap per token p99 | per token median |", "|---|---|---|---|---|"]
+    for e in ("vllm", "sglang"):
+        for c in (64, 256):
+            k = f"stream.{e}_c{c}"
+            L.append(f"| {e}, {c} | {v(k + '.tokens_per_chunk', 3)} | {v(k + '.itl_p99')} ms | {v(k + '.token_gap_p99')} ms | {v(k + '.tpot_median')} ms |")
+    L += ["", "**The 14B** (Qwen2.5-14B-Instruct, bf16; `big14.*`)", "", "| what | value | key |", "|---|---|---|"]
+    for k, lab in (("big14.one_gpu.default_context.started", "one card, context 32,768: starts"),
+                   ("big14.one_gpu.context_4096.started", "one card, context 4,096: starts"),
+                   ("big14.one_gpu.default_util_context_4096.started", "one card, context 4,096, vLLM's default memory (all of the card): starts"),
+                   ("big14.one_gpu.context_4096.weights_gib", "one card: weights loaded (GiB) before vLLM gives up (no memory left for KV blocks at 0.9)"),
+                   ("big14.tp2.kv_tokens", "two cards (tensor parallel 2): KV tokens"),
+                   ("big14.tp2.c1.tpot_ms.median", "two cards, 1 user: ms per token"),
+                   ("big14.tp2.c256.tpot_ms.median", "two cards, 256 users: ms per token (KV-bound: requests preempted)"),
+                   ("big14.tp2.c16.out_tok_s", "two cards, 16 users: output tokens/s"),
+                   ("big14.tp2.c64.out_tok_s", "two cards, 64 users: output tokens/s"),
+                   ("big14.tp2.c256.out_tok_s", "two cards, 256 users: output tokens/s"),
+                   ("model.14B.floor_ms", "floor on one card, ms (28.0 GB / 1,684 GB/s; half of it per card at tensor parallel 2)")):
+        L.append(f"| {lab} | {v(k)} | `{k}` |")
+    L += ["", "**The toy server** (the 0.5B; `toy.*`): all four stages match HF generate token for token in float32: "
+              f"{v('toy.test_pass_float32')}. Per step at token 256 of a 512-token prompt: no cache {v('toy.step_ms.i.token256')} ms, "
+              f"KV cache {v('toy.step_ms.ii.token256')} ms. Useful tokens/s at 64 users: static batching {v('toy.users64.iii.useful_tok_s')}, "
+              f"continuous batching {v('toy.users64.iv.useful_tok_s')}; first token at 64 users: static {v('toy.users64.iii.ttft_ms')} ms, "
+              f"continuous {v('toy.users64.iv.ttft_ms')} ms.", "",
+          "**The client** (`client.*`): the desk's client against `vllm bench serve` on the same server, 1 user "
+              f"{v('client.logprobs_c1.out_tok_s')} vs {v('client.vllm_bench_c1.out_tok_s')} tokens/s, 256 users "
+              f"{v('client.logprobs_c256.out_tok_s')} vs {v('client.vllm_bench_c256.out_tok_s')}.", "",
+          "**Smoke runs** (one run each, not canonical; `smoke.*`): see `runs/smoke.json`; each lesson measures its own with repeats."]
+    sm = [k for k in N if k.startswith("smoke.") and (k.endswith(".tpot_median") or k.endswith(".acceptance") or ("c256" in k and k.endswith(".out_tok_s")) or k.endswith(".started") and N[k]["value"] is False)]
+    if sm:
+        L += ["", "| run | value |", "|---|---|"] + [f"| `{k}` | {v(k)} |" for k in sm]
+    return "\n".join(L) + "\n"
+
+
+def write_readme(N, check=False):
+    p = os.path.join(HERE, "README.md")
+    s = open(p).read()
+    a, b = "<!-- canonical:start -->\n", "<!-- canonical:end -->"
+    i, j = s.index(a) + len(a), s.index(b)
+    new = s[:i] + canonical_md(N) + s[j:]
+    if check:
+        return new == s
+    open(p, "w").write(new)
+    return True
+
+
 if __name__ == "__main__":
     N = compute()
     for k, v in N.items():
@@ -370,4 +509,5 @@ if __name__ == "__main__":
     F = figdata(N)
     with open(os.path.join(HERE, "figdata.js"), "w") as f:
         f.write("window.INFW_FIG=" + json.dumps(F, separators=(",", ":")) + ";\n")
+    write_readme(N)
     print(len(N), "numbers;", "figdata", len(json.dumps(F)) // 1024, "KiB")

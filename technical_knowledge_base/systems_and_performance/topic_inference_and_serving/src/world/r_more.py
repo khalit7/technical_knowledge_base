@@ -55,6 +55,25 @@ def step_big14():
     S.save("big14", out)
 
 
+def step_big14_default_util():
+    """The 14B on one card with vLLM's own memory setting (gpu_memory_utilization unset: 1.0 with the extensible KV cache
+    in 0.35) and a 4,096-token context: does it start, how much KV cache is left, and how does it serve 1 and 64 users
+    (one repeat each)? Adds one_gpu["default_util_context_4096"] to runs/big14.json. (~3 min)"""
+    p = os.path.join(S.RUNS, "big14.json")
+    out = json.load(open(p))
+    srv, info = try_server("big14_1gpu_default_util", S.MODEL_14B, ["--max-model-len", "4096"])
+    if srv:
+        try:
+            S.warmup(srv)
+            for c in (1, 64):
+                info[f"c{c}"] = V.slim(V.sweep_level(srv, c, 0, "big14_1gpu_default_util"))
+        finally:
+            srv.__exit__()
+    print("default_util", json.dumps({k: v for k, v in info.items() if not k.startswith("c")})[:800], flush=True)
+    out["one_gpu"]["default_util_context_4096"] = info
+    S.save("big14", out)
+
+
 def spec_runs(srv, label, out):
     for wl in ("chat", "edit"):
         reqs = S.text_requests(os.path.join(HERE, "workloads", f"{wl}.jsonl"), n=16, out_len=256)
@@ -117,5 +136,5 @@ if __name__ == "__main__":
     for s in sys.argv[1:]:
         t = time.time()
         print(f"=== {s} {time.strftime('%H:%M:%S')}", flush=True)
-        {"big14": step_big14, "smoke": step_smoke}[s]()
+        {"big14": step_big14, "big14u": step_big14_default_util, "smoke": step_smoke}[s]()
         print(f"=== {s} done in {time.time() - t:.0f} s", flush=True)

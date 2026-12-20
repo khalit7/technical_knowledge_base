@@ -356,7 +356,7 @@ def engine_version(engine, venv):
 def metrics(port=PORT):
     """Every sample on the engine's Prometheus /metrics as {name{labels}: value} (counters, gauges, histogram sums)."""
     t = urllib.request.urlopen(f"http://127.0.0.1:{port}/metrics", timeout=10).read().decode()
-    out = {}
+    out, agg = {}, {}
     for line in t.splitlines():
         if not line or line[0] == "#":
             continue
@@ -364,25 +364,30 @@ def metrics(port=PORT):
         if not m:
             continue
         name, labels = m.group(1), m.group(2) or ""
-        labels = re.sub(r'(model_name|engine|tp_rank|pp_rank|dp_rank|moe_ep_rank)="[^"]*",?', "", labels).replace(",}", "}")
+        labels = re.sub(r'(model_name|engine_type|engine|tp_rank|pp_rank|dp_rank|moe_ep_rank)="[^"]*",?', "", labels).replace(",}", "}")
         if labels == "{}":
             labels = ""
         if "_bucket" in name:
             continue
         try:
-            out[name + labels] = out.get(name + labels, 0.0) + float(m.group(3))
+            x = float(m.group(3))
         except ValueError:
-            pass
+            continue
+        out[name + labels] = out.get(name + labels, 0.0) + x
+        if labels:                                   # also the sum over labels (SGLang splits counters by is_streaming, pid)
+            agg[name] = agg.get(name, 0.0) + x
+    for k, x in agg.items():
+        out.setdefault(k, x)
     return out
 
 
 COUNTERS = {  # short name: (vLLM metric, SGLang metric)
     "prefix_cache_queries": ("vllm:prefix_cache_queries_total", None),
     "prefix_cache_hits": ("vllm:prefix_cache_hits_total", None),
-    "preemptions": ("vllm:num_preemptions_total", "sglang:num_retracted_reqs_total"),
+    "preemptions": ("vllm:num_preemptions_total", None),   # SGLang 1.0.1 has only a gauge (num_retracted_reqs)
     "prompt_tokens": ("vllm:prompt_tokens_total", "sglang:prompt_tokens_total"),
     "generation_tokens": ("vllm:generation_tokens_total", "sglang:generation_tokens_total"),
-    "cached_tokens": (None, "sglang:cached_tokens_total"),
+    "cached_tokens": (None, None),                            # SGLang 1.0.1: cache_hit_rate gauge only
     "spec_drafts": ("vllm:spec_decode_num_drafts_total", None),
     "spec_draft_tokens": ("vllm:spec_decode_num_draft_tokens_total", None),
     "spec_accepted_tokens": ("vllm:spec_decode_num_accepted_tokens_total", None),

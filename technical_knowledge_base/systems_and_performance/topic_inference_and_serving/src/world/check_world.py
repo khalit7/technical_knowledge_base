@@ -56,6 +56,7 @@ def main():
     check("window.INFW_FIG=" + json.dumps(F, separators=(",", ":")) + ";\n" == open(os.path.join(HERE, "figdata.js")).read(),
           "figdata.js is stale: rerun build_numbers.py")
 
+    check(B.write_readme(N, check=True), "README.md's canonical section is stale: rerun build_numbers.py")
     drivers = set()
     for p in sorted(glob.glob(os.path.join(HERE, "runs", "*.json"))):
         name = os.path.basename(p)

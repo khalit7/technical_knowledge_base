@@ -45,7 +45,14 @@ if (process.argv.includes('--browser')) {
   const req = createRequire(path.join(here, '../../../../../html_utils/package.json'));
   const { chromium } = req('playwright');
   const shots = path.join(os.homedir(), 'kb_data/inference/world/shots'); fs.mkdirSync(shots, { recursive: true });
-  const b = await chromium.launch();
+  // Playwright's own browser, else the newest headless shell in its cache (html_utils' playwright may expect an older build)
+  let b;
+  try { b = await chromium.launch(); } catch (e) {
+    const cache = path.join(os.homedir(), '.cache/ms-playwright');
+    const shell = fs.readdirSync(cache).filter(d => d.startsWith('chromium_headless_shell-')).sort().pop();
+    if (!shell) throw e;
+    b = await chromium.launch({ executablePath: path.join(cache, shell, 'chrome-headless-shell-linux64/chrome-headless-shell') });
+  }
   for (const scheme of ['light', 'dark']) for (const w of [390, 1400]) {
     const p = await b.newPage({ viewport: { width: w, height: 900 }, colorScheme: scheme });
     const errs = []; p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); }); p.on('pageerror', e => errs.push(e.message));

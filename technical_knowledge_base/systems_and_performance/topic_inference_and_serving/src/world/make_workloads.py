@@ -33,6 +33,7 @@ en = [r for r in rows if r["lang"] == "en" and not r["deleted"] and r["review_re
 
 
 def clean(t):
+    t = re.sub(r"[ \t]*\u2014[ \t]*", " - ", t)          # the knowledge base uses no em-dashes, quoted text included
     return re.sub(r"\n{3,}", "\n\n", t.strip())
 
 
