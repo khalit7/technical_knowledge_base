@@ -1,0 +1,16 @@
+# Course status and how to resume (read this first after any interruption)
+
+The SWE and system design course (plan: `../course.md`, to be written, then approved by Khalid). Khalid's answers (2026-12-20): from zero (has served a model; has not built a backend API, used SQL in depth or run a service in production); all four goals (build, internals, judge and debug, interviews and design); CPU only; Docker allowed (installed 2026-12-20 by Khalid: docker.io 29.1.3, Compose 2.40.3; this user is in the docker group, use `sg docker -c "..."` until a new login); open-source only, no paid services or cloud accounts; same freedom with the old children; overlapping pages in other topics linked, not folded; ownership with the inference course: this course owns queueing, SLOs, load testing and observability in general, inference applies them to LLM serving; after approval, run start to finish autonomously, publishing each lesson as it passes review. Runs in parallel with the inference and serving course; the two share the limit of about four agents at once.
+
+## How to resume
+Same procedure as the hardware course (`topic_hardware/src/course_ops/STATUS.md`, "How to resume"), with durable working files in `~/kb_data/swe/` and `~/kb_data/swe/review_work/`. Containers: every lab starts and stops its own (`docker compose down -v`), under a lock named `docker` (lock.sh, `KB_SCRATCH=~/kb_data/swe/scratch`) when a lab needs ports or heavy CPU; nothing left running.
+
+## Stages
+| Stage | State | Notes |
+|---|---|---|
+| Opening questions | done 2026-12-20 | answers above |
+| Inventories | done 2026-12-20 | inv_a (root, backend API, distributed systems, queues), inv_b (reliability, observability, capacity, ML system design), inv_c (testing, code design, case studies) in `~/kb_data/swe/review_work/inv/` |
+| Lab probe | running | `~/kb_data/swe/review_work/probe/` |
+| Plan | to write | `../course.md`, then Khalid approves |
+
+Ownership decided with the inference course (2026-12-20): this course owns queueing theory, Little's law, SLOs, load testing and coordinated omission in general (capacity and reliability lessons); inference lesson 5 teaches only what serving needs on its own running world and links here; ML system design's engine numbers move to the inference lessons that measure them. Either may be written first: old folders keep their links.

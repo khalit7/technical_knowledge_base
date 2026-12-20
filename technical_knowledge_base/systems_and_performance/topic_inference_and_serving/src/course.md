@@ -49,7 +49,7 @@ Fourteen pages: the root, 12 lessons and the synthesis page. Four new pages (1, 
 - **LLM training course** owns quantization methods (13), distillation (14) and model parallelism (6). Lessons 8 and 11 apply them and link. GGUF types and formats stay owned here (the training course already defers to them).
 - **LLM architecture** owns attention variants (GQA, MLA) and why they shrink the KV cache; lesson 1 computes the KV bytes and links.
 - **Protocols** owns HTTP, streaming (SSE) and the OpenAI-compatible API as a protocol; lesson 0 uses them and links.
-- **SWE and system design** owns Little's law and SLOs in general; lesson 5 teaches them on the desk and links for depth.
+- **SWE and system design** (being rebuilt as a course in parallel, 2026-12-20) owns queueing theory, Little's law, SLOs, load testing and coordinated omission in general, in its capacity and reliability lessons; lesson 5 teaches only what serving needs, measured on the desk (the utilisation knee, Little's law in one line, open against closed loop on `vllm bench serve`), and links there for the theory. The old capacity page keeps its folder while it is rebuilt, so the link holds whichever is written first. ML system design's engine numbers (TTFT, per-token time, KV cache, cold starts, vLLM metrics) move to the lessons here that measure them.
 - **ML infra** owns cluster operations; lesson 12 links.
 - **Cost tools**: hardware lesson 13 keeps chip ceilings and prices; this course's synthesis page owns sizing a fleet under a latency promise (the old Capacity planner and Serving simulator); hardware lesson 6's planner stays a chip-level estimate and links here.
 
