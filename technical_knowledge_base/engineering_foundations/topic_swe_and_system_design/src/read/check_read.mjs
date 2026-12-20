@@ -1,4 +1,4 @@
-// Exercise every control of the Reading tab and Further reading at 390 px dark and 920 px light,
+// Exercise every control of the Advanced tab (the old Reading tab, moved there whole on 2026-12-20 when the Reading tab became lesson 0) and Further reading at 390 px dark and 920 px light,
 // check that the estimate plays by itself once in view (2026-11-06 rollout; reduced motion is checked in ../check_stages.mjs), that its static step lists
 // quote the numbers it computes, and compare it (window.RDSIM) with recompute.py's output.
 // Since the 2026-10-24 rebuild the Reading tab has one animation (the Step 6 estimate); the five retired ones are in retired/parts.
@@ -20,12 +20,12 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   p.on('console', m => { if (m.type() === 'error') problems.push(w + ' console ' + m.text()) });
   await p.goto('file://' + path.join(base, 'index.html'));
   await p.evaluate(() => { try { localStorage.clear() } catch (e) {} });
-  await p.click('#tabs button[data-t="t-read"]'); await sleep(200);
+  await p.click('#tabs button[data-t="t-adv"]'); await sleep(200);
   const check = async (label) => {
     actions++;
     const r = await p.evaluate(() => {
-      const t = document.getElementById('t-read').innerText + document.getElementById('t-more').innerText;
-      const svgs = [...document.querySelectorAll('#t-read svg')].map(s => s.outerHTML).join('');
+      const t = document.getElementById('t-adv').innerText + document.getElementById('t-more').innerText;
+      const svgs = [...document.querySelectorAll('#t-adv svg')].map(s => s.outerHTML).join('');
       return { bad: /NaN|undefined|Infinity/.test(t) || /NaN|undefined/.test(svgs), side: document.documentElement.scrollWidth > innerWidth,
         err: (document.getElementById('jsErr') || {}).hidden === false };
     });
@@ -61,7 +61,7 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
     const t1 = await p.$eval('#sx-map', e => e.textContent); [String(js.a6.peak_rps), js.a6.gpu_peak + ' GPUs', f(js.a6.streams)].forEach(x => { if (!t1.includes(x)) problems.push('sx-map does not quote ' + x); actions++ });
   }
   // closed blocks open without errors
-  await p.$$eval('#t-read details', ds => ds.forEach(d => d.open = true)); await check('details open');
+  await p.$$eval('#t-adv details', ds => ds.forEach(d => d.open = true)); await check('details open');
   // every animation: both modes, step through every step, scrub, speed, play/pause
   const cards = [['rd-est', ['rd-est-seg']]];
   for (const [id, segs] of cards) {
@@ -86,8 +86,8 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   if (kids.length !== 10 || kids.some(n => n !== 1)) problems.push('child cards: ' + JSON.stringify(kids)); actions++;
   // tab links from the Reading tab open their tabs
   for (const t of ['t-sim', 't-num', 't-cases']) {
-    await p.click('#tabs button[data-t="t-read"]'); await sleep(100);
-    await p.$eval('#t-read a[data-tab="' + t + '"]', a => a.click()); await sleep(150);
+    await p.click('#tabs button[data-t="t-adv"]'); await sleep(100);
+    await p.$eval('#t-adv a[data-tab="' + t + '"]', a => a.click()); await sleep(150);
     const vis = await p.$eval('#' + t, e => !e.hidden); if (!vis) problems.push(w + ' tab link ' + t + ' did not open'); actions++;
   }
   await p.click('#tabs button[data-t="t-more"]'); await sleep(150); await check('more');

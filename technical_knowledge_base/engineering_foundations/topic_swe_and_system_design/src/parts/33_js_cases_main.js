@@ -14,8 +14,8 @@
   const years=[...new Set(D.cases.map(c=>c.year))].sort((a,b)=>b-a);
   $('cf-year').innerHTML='<option value="all">All years</option>'+years.map(y=>'<option value="'+y+'">'+y+' ('+D.cases.filter(c=>c.year===y).length+')</option>').join('');
   function defText(){
-    if(st.block==='all'){$('cf-def').innerHTML='<b>Building blocks</b> are the standard parts every large system is made of; the <a href="#" data-tab="t-read">Reading</a> tab introduces each one at the moment the growing system needs it. Pick one to see what it is and every case where it mattered.';return}
-    const b=BL[st.block];$('cf-def').innerHTML='<b>'+esc(b.name)+':</b> '+esc(b.def_)+' <span class="mute">('+cnt(b.k)+' cases; explained from zero in the <a href="#" data-tab="t-read">Reading</a> tab.)</span>';
+    if(st.block==='all'){$('cf-def').innerHTML='<b>Building blocks</b> are the standard parts every large system is made of; the <a href="#" data-tab="t-adv">Advanced</a> tab&rsquo;s six steps introduce each one at the moment the growing system needs it. Pick one to see what it is and every case where it mattered.';return}
+    const b=BL[st.block];$('cf-def').innerHTML='<b>'+esc(b.name)+':</b> '+esc(b.def_)+' <span class="mute">('+cnt(b.k)+' cases; introduced in the <a href="#" data-tab="t-adv">Advanced</a> tab&rsquo;s six steps and taught in the course&rsquo;s lessons.)</span>';
   }
   function setBlock(k){st.block=k;$('cf-blocks').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x.dataset.k===k));defText();render()}
   $('cf-blocks').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setBlock(b.dataset.k)});

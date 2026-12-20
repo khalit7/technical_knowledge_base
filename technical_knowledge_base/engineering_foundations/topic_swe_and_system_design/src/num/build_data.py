@@ -52,7 +52,7 @@ S = {
  'ps_bench': dict(t='PlanetScale, "Benchmarks" and "PlanetScale vs Amazon Aurora" (TPCC-like ~500 GB, sysbench oltp_read_only ~300 GB; 4 vCPU, 32 GB)', u='https://planetscale.com/benchmarks/aurora', d=READ, who='vendor'),
  'kafka2020': dict(t='Confluent, "Benchmarking Apache Kafka, Apache Pulsar, and RabbitMQ" (3 brokers, i3en.2xlarge)', u='https://www.confluent.io/blog/kafka-fastest-messaging-system/', d='2020-08-21', who='vendor'),
  'vantage': dict(t='instances.vantage.sh (AWS price list mirror), us-east-1 on-demand, Linux', u='https://instances.vantage.sh/aws/ec2/p5.48xlarge', d=READ, who='doc'),
- 'lambda': dict(t='Lambda, GPU cloud pricing, on-demand 8x instances, price per GPU per hour', u='https://lambda.ai/pricing', d=READ, who='doc'),
+ 'lambda': dict(t='Lambda, GPU cloud pricing, on-demand 8x instances, price per GPU per hour (re-read for the hardware course\'s lesson 13, choosing_and_sizing)', u='https://lambda.ai/pricing', d='2026-12-19', who='doc'),
  'aws_dt': dict(t='AWS Price List API, AWSDataTransfer, us-east-1 (publication 2026-09-16)', u='https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSDataTransfer/current/us-east-1/index.json', d='2026-09-16', who='doc'),
  'openrouter': dict(t='OpenRouter API, endpoints and prices for meta-llama/llama-3.3-70b-instruct', u='https://openrouter.ai/meta-llama/llama-3.3-70b-instruct/providers', d=READ, who='doc'),
  'sre_risk': dict(t='Google SRE book, ch. 3 "Embracing Risk"', u='https://sre.google/sre-book/embracing-risk/', d='2016', who='doc'),
@@ -273,8 +273,8 @@ PRICES = [
  dict(lab='c7g.4xlarge: 16 vCPU, 32 GiB (compute-optimised, Graviton; the Valkey benchmark machine)', v=0.58, per='hour', src='vantage', unit='instance'),
  dict(lab='p5.48xlarge: 8 x H100 80 GB', v=55.04, per='hour', src='vantage', unit='instance', gpu=8),
  dict(lab='p6-b200.48xlarge: 8 x B200', v=113.9328, per='hour', src='vantage', unit='instance', gpu=8),
- dict(lab='Lambda on-demand, 8 x H100 SXM, per GPU', v=3.99, per='hour', src='lambda', unit='GPU', gpu=1),
- dict(lab='Lambda on-demand, 8 x B200 SXM6, per GPU', v=6.69, per='hour', src='lambda', unit='GPU', gpu=1),
+ dict(lab='Lambda on-demand, 8 x H100 SXM, per GPU', v=4.59, per='hour', src='lambda', unit='GPU', gpu=1),
+ dict(lab='Lambda on-demand, 8 x B200 SXM6, per GPU', v=7.69, per='hour', src='lambda', unit='GPU', gpu=1),
 ]
 EGRESS = dict(src='aws_dt', tiers=[[10240, 0.09], [51200, 0.085], [153600, 0.07], [None, 0.05]], inter_az=0.01, inter_region=0.02,
               note='AWS us-east-1 to the internet, per GB per month, after the global free tier (100 GB a month); between availability zones $0.01/GB in each direction; to another AWS region $0.02/GB.')
@@ -284,7 +284,7 @@ API_PRICE = dict(src='openrouter', model='Llama 3.3 70B Instruct', out_lo=0.32, 
 # ---------------------------------------------------------------- estimate calculator: defaults and drills
 HOURS_MONTH = 730
 DEFAULT = dict(dau=1_000_000, per=30, peak=2, wfrac=0.1, wbytes=1800, rep=3, resp=20, srv=500, srvp=0.2016,
-               msgs=10, intok=1000, outtok=400, gtok=2209, derate=0.5, gpup=3.99)
+               msgs=10, intok=1000, outtok=400, gtok=2209, derate=0.5, gpup=4.59)
 DRILLS = [
  dict(id='tw', n='Tweets per second (Twitter, 2013)', set=dict(dau=500_000_000, per=1, peak=25, wfrac=0, msgs=0, resp=0, srv=0),
       ask='Twitter said it takes in "more than 500 million Tweets a day". How many per second on average, and what peak should it plan for?',
@@ -294,7 +294,7 @@ DRILLS = [
       ask='Stack Overflow\'s load balancers saw 209,420,973 HTTP requests on 2016-02-09, and sent 1.24 TB of HTTP traffic. How many requests per second, how much bandwidth, and how many web servers?',
       check=dict(src='so2016', text='Stack Overflow ran this on 9 primary web servers. 1.24 TB / 209.4 M requests = 5.92 KB average response; the peak factor 2 and 539 requests/s per server are assumptions chosen so that 9 servers come out.',
                  servers=9, by_construction='Response size and servers per peak are back-solved from the post, so those match by construction; the per-second rate is plain arithmetic.')),
- dict(id='chat', n='GPUs for a chat feature (1 M daily users)', set=dict(dau=1_000_000, per=30, peak=2, msgs=10, intok=1000, outtok=400, gtok=2209, derate=0.5, gpup=3.99),
+ dict(id='chat', n='GPUs for a chat feature (1 M daily users)', set=dict(dau=1_000_000, per=30, peak=2, msgs=10, intok=1000, outtok=400, gtok=2209, derate=0.5, gpup=4.59),
       ask='A chat assistant with 1 million daily users, 10 messages each (10 million a day, the Reading\'s estimate), 1,000 input and 400 output tokens per reply (the Reading\'s and the Scale simulator\'s request shape), served with Llama 3.3 70B on rented H100s. How many GPUs, and what do they cost?',
       check=dict(src='openrouter', text='Compare the cost per million output tokens with what API providers charge for the same open model: $0.32 to $2.25 per million output tokens on OpenRouter.',
                  by_construction='GPU throughput is NVIDIA\'s maximum-throughput figure per GPU (vendor, repo commit 8a9c66c); the 50% derate for interactive speed is illustrative; the peak factor 2 matches the Reading and the Scale simulator (a daily peak about twice the average, an assumption, not a measurement).')),

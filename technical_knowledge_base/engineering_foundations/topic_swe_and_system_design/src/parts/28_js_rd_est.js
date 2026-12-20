@@ -41,5 +41,5 @@ RDSIM.a6day=function(g){const r=RDSIM.a6(),E=RDSIM.E,capT=g*E.tok_per_gpu,dem=RD
   // the step list on the left (sx-est, static HTML) explains every step; items 7 and 10 hold one span per mode, and a mode switch shows its spans and replays
   const an=RD.anim({card:'rd-est-card',ctl:'rd-est-ctl',n:10,ms:3400,draw,label:'Estimate step',list:'sx-est'});
   RD.seg(document.getElementById('rd-est-seg'),m=>{mode=m;document.querySelectorAll('#sx-est .m-avg,#sx-est .m-peak').forEach(x=>{x.hidden=!x.classList.contains('m-'+m)});an.reset(10)});
-  RD.onResize(()=>an.redraw());
+  RD.onResize(()=>an.redraw(),'t-adv');
 })();

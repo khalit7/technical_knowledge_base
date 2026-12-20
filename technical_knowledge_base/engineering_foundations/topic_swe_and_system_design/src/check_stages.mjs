@@ -1,7 +1,7 @@
 // The 2026-11-06 rollout checks (Topic: swe-and-system-design): the map stage (Fig. 1) and every step animation play by themselves once scrolled
 // into view, step to their last step, have one step-list item per step (per stretch for the Case files replay and the Numbers to know time budget,
-// in every mode), and never move under reduced motion; the stage's flows stop off screen; splits are two columns at 1400 px in Reading, Numbers
-// to know and Case files; no errors, NaN, undefined or sideways scroll in any tab.
+// in every mode), and never move under reduced motion; the stage's flows stop off screen; splits are two columns at 1400 px in Reading, Advanced, Numbers
+// to know and Case files (since 2026-12-20 the old map, its stage and its estimate live in the Advanced tab; the Reading tab is lesson 0); no errors, NaN, undefined or sideways scroll in any tab.
 // usage (from the repo root): node technical_knowledge_base/engineering_foundations/topic_swe_and_system_design/src/check_stages.mjs [shots dir]
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -15,7 +15,11 @@ fs.mkdirSync(shots, { recursive: true });
 const STAGES = ['stg-map'];
 // [tab, card id, ctl id, step list id (or a function of the mode), modes, details to open first]
 const ANIMS = [
-  ['t-read', 'rd-est-card', 'rd-est-ctl', () => 'sx-est', ['avg', 'peak'], null]];
+  ['t-read', 'l0-netc', 'l0-netk', () => 'sx-l0-net', [null], null],
+  ['t-read', 'l0-dbc', 'l0-dbk', () => 'sx-l0-db', [null], null],
+  ['t-read', 'l0-stc', 'l0-stk', () => 'sx-l0-st', [null], null],
+  ['t-read', 'l0-wallc', 'l0-wallk', () => 'sx-l0-walls', [null], null],
+  ['t-adv', 'rd-est-card', 'rd-est-ctl', () => 'sx-est', ['avg', 'peak'], null]];
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
 const problems = [];
@@ -35,7 +39,8 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   };
   const splits = async t => { const c = await p.$$eval(`#${t} .s3sp`, xs => xs.filter(x => x.offsetParent !== null).map(x => getComputedStyle(x).display)); if (!c.length || c.some(d => d !== 'grid')) problems.push(`${tag}: ${t} splits not two columns (${c})`) };
   if (width === 1400) await splits('t-read');
-  // the hero stage: autoplay on view
+  // the old map's stage (Fig. 1), now in the Advanced tab: autoplay on view
+  await tab(p, 't-adv'); if (width === 1400) await splits('t-adv');
   for (const id of STAGES) {
     await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(2400);
     if (!((await p.$eval('#' + id, e => +e.dataset.frames || 0)) > 0)) problems.push(`${tag}: ${id} did not play when scrolled into view`);
@@ -77,6 +82,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
       const on = await p.$eval(`#${sx}`, e => [...e.children].findIndex(li => li.classList.contains('on'))); if (on !== n - 1) problems.push(`${tag}: ${card} ${m} list marks ${on}`);
     }
   }
+  await tab(p, 't-adv'); await p.$$eval('#t-adv details', ds => ds.forEach(d => d.open = true)); await audit('advanced', 't-adv');
   await tab(p, 't-read'); await p.$$eval('#t-read details', ds => ds.forEach(d => d.open = true)); await audit('reading', 't-read');
   // the two grouped replays (rollout rule 3a): each plays once in view, every frame marks its stretch's item, a click on an item jumps
   // [tab, card, ctl, list id per mode, modes and the button that picks each, frame-to-item map per mode]
@@ -110,6 +116,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   const p = await b.newPage(); await p.setViewport({ width: 1400, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file);
   await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(300);
+  await tab(p, 't-adv');
   for (const id of STAGES) { await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(1500);
     const r = await p.$eval('#' + id, e => [+e.dataset.frames || 0, +e.dataset.draws || 0, e.querySelector('.stg-st').textContent]);
     await wait(1000); const d = await p.$eval('#' + id, e => +e.dataset.draws || 0);

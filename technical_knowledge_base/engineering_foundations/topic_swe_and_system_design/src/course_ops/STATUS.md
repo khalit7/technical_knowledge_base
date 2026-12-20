@@ -13,7 +13,7 @@ Same procedure as the hardware course (`topic_hardware/src/course_ops/STATUS.md`
 | Lab probe | done 2026-12-20 | `~/kb_data/swe/review_work/probe/` |
 | Plan | approved 2026-12-20 | prereqs: L1 keeps Protocols HTTP, L13 needs inference lesson 0 |
 | World | DONE 2026-12-20 (check_world 425 OK, check_draw 214 OK; 8 canonical runs; quote spreads near the knee and in the faults run) | the app, the model stub, compose stacks, harness, figure code |
-| Pilot: lesson 0 (root) | review round 5 next (author applying fix_r4) | rounds 1-4 done; round 4 expert no errors; s5, s6, s7 at 3; fix lists in ~/kb_data/swe/review_work/l0/ |
+| Pilot: lesson 0 (root) | PUBLISHED 2026-12-20 | 6 rounds + final polish; round 6: all sections 4-5 except s7 (walls map) at 3; expert round 6 errors fixed; 39 + 20 min; published per Khalid's lesson 3 choice (publish, he reads) |
 | Pilot: lesson 5 (latency_and_queueing, new) | PUBLISHED 2026-12-20 (Notion 43c5c17b0d0d817aa6dde057a267d521) | 3 rounds + final polish + final expert check; all sections 4-5; 37 + 10 min; prereq set to lesson 1 (as its You need line says): reconcile with the plan's chain at the wiring pass |
 
 Ownership decided with the inference course (2026-12-20): this course owns queueing theory, Little's law, SLOs, load testing and coordinated omission in general (capacity and reliability lessons); inference lesson 5 teaches only what serving needs on its own running world and links here; ML system design's engine numbers move to the inference lessons that measure them. Either may be written first: old folders keep their links.
