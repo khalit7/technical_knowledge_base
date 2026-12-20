@@ -1,0 +1,1269 @@
+{
+"system": "You are the help desk assistant of a team that serves language models with vLLM. Follow these rules. Answer the user's question directly and briefly, then give detail only if it helps. If the question is about vLLM, ground the answer in the manual below and say which section it comes from; if the manual does not say, say so. If the question is about something else, answer it as a helpful general assistant. Never invent command-line flags. Use plain English and short paragraphs.\n\nThe manual:\n\n# Quickstart\n\nThis guide will help you quickly get started with vLLM to perform:\n\n- Offline batched inference\n- Online serving\n\n## Prerequisites\n\n- OS: Linux\n- Python: 3.11 -- 3.14\n\n    vLLM also works on macOS with vLLM-Metal for Apple Silicon GPU acceleration. See the GPU installation guide and select the \"Apple Silicon\" tab.\n\n## Installation\n\n=== \"NVIDIA CUDA\"\n\n    If you are using NVIDIA GPUs, you can install vLLM using pip directly.\n\n    It's recommended to use uv, a very fast Python environment manager, to create and manage Python environments. Please follow the documentation to install `uv`. After installing `uv`, you can create a new Python environment and install vLLM using the following commands:\n\n    \n\n    `vllm download-kernels` installs precompiled kernels that vLLM otherwise downloads and compiles at startup, which can add several minutes on Hopper and newer GPUs. See the installation guide for details.\n\n    `uv` can automatically select the appropriate PyTorch index at runtime by inspecting the installed CUDA driver version via `--torch-backend=auto` (or `UV_TORCH_BACKEND=auto`). To select a specific backend (e.g., `cu126`), set `--torch-backend=cu126` (or `UV_TORCH_BACKEND=cu126`).\n\n    Another delightful way is to use `uv run` with `--with [dependency]` option, which allows you to run commands such as `vllm serve` without creating any permanent environment:\n\n    \n\n    You can also use conda to create and manage Python environments. You can install `uv` to the conda environment through `pip` if you want to manage it within the environment.\n\n    \n\n=== \"AMD ROCm\"\n\n    If you are using AMD GPUs, you can install vLLM using `uv`.\n\n    It's recommended to use uv, as it gives the extra index higher priority than the default index. `uv` is also a very fast Python environment manager, to create and manage Python environments. Please follow the documentation to install `uv`. After installing `uv`, you can create a new Python environment and install vLLM using the following commands:\n\n        It currently supports Python 3.14, ROCm 7.0 and `glibc >= 2.35`.\n\n        Note that, previously, docker images were published using AMD's docker release pipeline and were located `rocm/vllm-dev`. This is being deprecated by using vLLM's docker release pipeline.\n\n        A nightly Docker image is also available as vllm/vllm-openai-rocm:nightly for testing the latest development builds.\n\n=== \"Intel GPU\"\n\n    vLLM supports Intel GPUs through the XPU backend. Pre-built XPU wheels will be available soon.\n\n    Official Docker images for Intel GPUs are added to the vLLM release starting from v0.26.0. Nightly Docker image is also available as vllm/vllm-openai-xpu:nightly.\n\n        For more detailed instructions, including building from source and Docker image setup, please refer to the GPU installation guide and select the \"Intel XPU\" tab.\n\n=== \"Google TPU\"\n\n    To run vLLM on Google TPUs, you need to install the `vllm-tpu` package.\n\n        For more detailed instructions, including Docker, installing from source, and troubleshooting, please refer to the vLLM on TPU documentation.\n\n=== \"Ascend NPU\"\n\n    If you are using Ascend NPUs, you can run vLLM through vLLM Ascend, a community-maintained hardware plugin.\n\n    Follow the installation instructions in the vLLM Ascend quick start.\n\n        Ascend setup depends on your NPU hardware and CANN version. For supported versions, Docker images, and troubleshooting, please refer to the vLLM Ascend documentation.\n\n=== \"Apple Silicon (Mac)\"\n\n    If you are using Apple Silicon Macs, you can use vLLM-Metal for GPU-accelerated inference via Apple's Metal framework.\n\n    Follow the installation instructions in the vLLM-Metal documentation.\n\n        vLLM-Metal uses MLX instead of PyTorch as the compute backend and requires MLX-optimized models from the mlx-community on Hugging Face.\n\n        For more detailed instructions, please refer to the GPU installation guide and select the \"Apple Silicon\" tab.\n\n    For more detail and non-CUDA platforms, please refer to the installation guide for specific instructions on how to install vLLM.\n\n## Offline Batched Inference\n\nWith vLLM installed, you can start generating texts for list of input prompts (i.e. offline batch inferencing). See the example script: examples/basic/offline_inference/basic.py\n\nThe first line of this example imports the classes [LLM][vllm.LLM] and [SamplingParams][vllm.SamplingParams]:\n\n- [LLM][vllm.LLM] is the main class for running offline inference with vLLM engine.\n- [SamplingParams][vllm.SamplingParams] specifies the parameters for the sampling process.\n\nThe next section defines a list of input prompts and sampling parameters for text generation. The sampling temperature is set to `0.8` and the nucleus sampling probability is set to `0.95`. You can find more information about the sampling parameters here.\n\n    By default, vLLM will use sampling parameters recommended by model creator by applying the `generation_config.json` from the Hugging Face model repository if it exists. In most cases, this will provide you with the best results by default if [SamplingParams][vllm.SamplingParams] is not specified.\n\n    However, if vLLM's default sampling parameters are preferred, please set `generation_config=\"vllm\"` when creating the [LLM][vllm.LLM] instance.\n\nThe [LLM][vllm.LLM] class initializes vLLM's engine and the OPT-125M model for offline inference. The list of supported models can be found here.\n\n    By default, vLLM downloads models from Hugging Face. If you would like to use models from ModelScope, set the environment variable `VLLM_USE_MODELSCOPE` before initializing the engine.\n\n    \n\nNow, the fun part! The outputs are generated using `llm.generate`. It adds the input prompts to the vLLM engine's waiting queue and executes the vLLM engine to generate the outputs with high throughput. The outputs are returned as a list of `RequestOutput` objects, which include all of the output tokens.\n\n    The `llm.generate` method does not automatically apply the model's chat template to the input prompt. Therefore, if you are using an Instruct model or Chat model, you should manually apply the corresponding chat template to ensure the expected behavior. Alternatively, you can use the `llm.chat` method and pass a list of messages which have the same format as those passed to OpenAI's `client.chat.completions`:\n\n    \n        \n\n## Online Serving\n\nvLLM can be deployed as a server that implements the OpenAI API protocol. This allows vLLM to be used as a drop-in replacement for applications using OpenAI API.\nBy default, it starts the server at `http://localhost:8000`. You can specify the address with `--host` and `--port` arguments. The server currently hosts one model at a time and implements endpoints such as list models, create chat completion, and create completion endpoints.\n\nRun the following command to start the vLLM server with the Qwen2.5-1.5B-Instruct model:\n\n    By default, the server uses a predefined chat template stored in the tokenizer.\n    You can learn about overriding it here.\n\n    By default, the server applies `generation_config.json` from the huggingface model repository if it exists. This means the default values of certain sampling parameters can be overridden by those recommended by the model creator.\n\n    To disable this behavior, please pass `--generation-config vllm` when launching the server.\n\nThis server can be queried in the same format as OpenAI API. For example, to list the models:\n\nYou can pass in the argument `--api-key` or environment variable `VLLM_API_KEY` to enable the server to check for API key in the header.\nYou can pass multiple keys after `--api-key`, and the server will accept any of the keys passed, this can be useful for key rotation.\n\n### OpenAI Completions API with vLLM\n\nOnce your server is started, you can query the model with input prompts:\n\nSince this server is compatible with OpenAI API, you can use it as a drop-in replacement for any applications using OpenAI API. For example, another way to query the server is via the `openai` Python package:\n\n    \n\nA more detailed client example can be found here: examples/basic/offline_inference/basic.py\n\n### OpenAI Chat Completions API with vLLM\n\nvLLM is designed to also support the OpenAI Chat Completions API. The chat interface is a more dynamic, interactive way to communicate with the model, allowing back-and-forth exchanges that can be stored in the chat history. This is useful for",
+"system_tokens": 2048,
+"manual_files": [
+"getting_started/quickstart.md",
+"serving/online_serving/openai_compatible_server.md",
+"configuration/optimization.md",
+"configuration/conserving_memory.md",
+"serving/parallelism_scaling.md",
+"usage/faq.md"
+],
+"questions": [
+{
+"id": "q-000",
+"prompt": "What is denim made of, and how did it come about?",
+"source": "oasst1:1b83844d-3180-476a-8ff1-9bd63d6ec080"
+},
+{
+"id": "q-001",
+"prompt": "What are some common mistakes made when writing object oriented Lua programs?",
+"source": "oasst1:831e6a67-fe1d-49d0-af40-ff4a86f6bd7c"
+},
+{
+"id": "q-002",
+"prompt": "If you have a kubernetes cluster running in a bare metal provider, along with a mongo database.  How do you handle Disaster Recovery?  Say the data center goes down.  What would be a good strategy to recover operations?",
+"source": "oasst1:79d3ffab-4d6c-49a9-9144-2625f1d2bd47"
+},
+{
+"id": "q-003",
+"prompt": "What are the important criteria for choosing a password manager? Could you suggest me a couple open-source ones and compare them?",
+"source": "oasst1:5c994c91-14e1-4954-abfb-44c40edf16d8"
+},
+{
+"id": "q-004",
+"prompt": "Is there an important difference between the mRNA shots for COVID and the shots developed with the \"viral vector\" technology (such as the Johnson & Johnson one)?",
+"source": "oasst1:6c456e96-88e5-4edf-907f-4887a387e8b8"
+},
+{
+"id": "q-005",
+"prompt": "How do you trim dogs nails?",
+"source": "oasst1:18dfd08c-3f73-476e-9ebe-cd67ae866bee"
+},
+{
+"id": "q-006",
+"prompt": "Say you are a person who has a vague interest in music and has vast experience as a consumer of music. If this person were to also be interested in learning about the process of music creation, what would be the best step-by-step plan for achieving this?",
+"source": "oasst1:d65de35b-f08e-4379-95de-297dfa77fb5f"
+},
+{
+"id": "q-007",
+"prompt": "What are Berlin based Companies which offer paid intership in data science ?",
+"source": "oasst1:6225c3e0-9f0e-4b91-8309-bbf2ef4f850a"
+},
+{
+"id": "q-008",
+"prompt": "what new discoveries from the James Webb Space Telescope can I tell my 9-year-old about?",
+"source": "oasst1:1f12e0f6-dbc7-41cb-97f0-88b2cd445c1f"
+},
+{
+"id": "q-009",
+"prompt": "Explain the difference between national syndicalism and fascism",
+"source": "oasst1:8ae12345-c321-4d80-a541-b2708f64ca61"
+},
+{
+"id": "q-010",
+"prompt": "Given that carbon dioxide is heavier than air, Is there any easy, inexpensive and simple way to use that fact to help people remove some of it from our homes and help improve air quality and cognitive function? I'd like to keep it at under 800ppm if at all possible!",
+"source": "oasst1:44584fb7-dabf-4ac8-a2d9-3eaebdcb73f2"
+},
+{
+"id": "q-011",
+"prompt": "I'm a 26 year old, 6foot tall male, I weight 130 pounds. I want to gain some weight, mostly muscle though. Can you give me a workout plan for a whole week and a meal plan that provides me with the calories needed?",
+"source": "oasst1:18462151-1813-4793-b458-cd574630b411"
+},
+{
+"id": "q-012",
+"prompt": "Name me some songs by MGMT",
+"source": "oasst1:7e6ffca7-6f9b-48e0-9f2a-44159dd30abd"
+},
+{
+"id": "q-013",
+"prompt": "Assistant, can you tell me why paying off my credit cards, loans, and mortgages ends up reducing my credit score? This doesn't make any sense.",
+"source": "oasst1:8e532c77-1879-45f9-9007-c264dc03da40"
+},
+{
+"id": "q-014",
+"prompt": "Write a poem about silly king Elon.",
+"source": "oasst1:2f1716f2-fc4f-444e-95e0-01102cfab4bd"
+},
+{
+"id": "q-015",
+"prompt": "Explain to me the Ansel Adams zone system",
+"source": "oasst1:b23ec08d-2f7f-4630-839a-7b21bf902e2b"
+},
+{
+"id": "q-016",
+"prompt": "Can you suggest some well-known post-rock bands that have made a significant impact on the genre?",
+"source": "oasst1:6955a5a6-b361-49fc-bee8-65e58342fea7"
+},
+{
+"id": "q-017",
+"prompt": "Please can you explain to me quantum mechanics?",
+"source": "oasst1:00c5b616-198f-47bb-b9d4-52e6d6566393"
+},
+{
+"id": "q-018",
+"prompt": "I have a hand touching my nose and the other grabbing my toe, what is the left hand doing?",
+"source": "oasst1:153c28b5-de87-45b5-8629-b3087da21f56"
+},
+{
+"id": "q-019",
+"prompt": "Please write the lyrics to a 90s sitcom theme song, called \"Baker's Dozen\" about friends running a donut shop that many neighbors (including some mafia members) think is a front for the mafia.",
+"source": "oasst1:b50db5f8-8bca-44b4-9e8f-a4a2e5be5987"
+},
+{
+"id": "q-020",
+"prompt": "Can you tell me what the Kernel trick is, in the context of SVMs?",
+"source": "oasst1:0416403b-af24-49df-822e-a110facdbea6"
+},
+{
+"id": "q-021",
+"prompt": "I'm a bit confused. I've seen both \"molar mass\" and \"atomic weight\" listed as 15.999 for oxygen, but I thought they were two different things. Can you explain why both values are listed as 15.999 and how they differ from each other?",
+"source": "oasst1:295052e7-035f-4fc4-b1f4-a5b24aee6cb1"
+},
+{
+"id": "q-022",
+"prompt": "What is a meme? I have never read Richard Dawkins ‚The Selfish Gene‘ and i have never seen a screen or heard of the internet.",
+"source": "oasst1:33737d69-c8fa-4240-9d1f-90e900c3f9b6"
+},
+{
+"id": "q-023",
+"prompt": "Assume I've never seen any of the things in the list below. In three words or fewer, give me a description of:\n\nMouse\nPig\nCow\nMallard\nPlatypus\n\nKite\nAirplane\nHelicopter\nGyrocopter\n\nGrape\nLemon\nBanana\nPomegranate\nBreadfruit\n\nElectron\nNeutron\nProton\nBaryon\nHiggs-Boson",
+"source": "oasst1:491c6de3-84e0-4cc6-aae2-50516d628a71"
+},
+{
+"id": "q-024",
+"prompt": "Is this Saturday good for camping?",
+"source": "oasst1:5f3087ae-cc7b-48eb-af98-4e93e8804cca"
+},
+{
+"id": "q-025",
+"prompt": "What was the most bought car in the US in 2022?",
+"source": "oasst1:f9e84360-b3df-49a0-b2be-3ea8159b18d2"
+},
+{
+"id": "q-026",
+"prompt": "Explain the key differences between SQL and NoSQL databases. For each difference, provide examples of situations where that difference would make each database more appropriate.",
+"source": "oasst1:9dc518c7-1dc9-4e47-9196-30c1fadf8868"
+},
+{
+"id": "q-027",
+"prompt": "What are some good canvas libraries for browser JavaScript?",
+"source": "oasst1:9b9c26dd-f7a4-4061-b316-4e5124318740"
+},
+{
+"id": "q-028",
+"prompt": "write me a code in java to get all link in a website in jsoup",
+"source": "oasst1:2c4f634c-6b3b-45b9-a669-f1d244fa692d"
+},
+{
+"id": "q-029",
+"prompt": "How are software patents harmful to innovation?",
+"source": "oasst1:e3513048-848e-49be-a2c5-fd61bd9935e8"
+},
+{
+"id": "q-030",
+"prompt": "How would you create a basic http web server using the flask library in python. Make sure this uses python 3 and is set up to be a template so that I can add multiple pages to the site later on.",
+"source": "oasst1:495d8ae4-c4f0-4907-98d7-4baef448086f"
+},
+{
+"id": "q-031",
+"prompt": "My kid needs to do a science project for elementary school, what are some cheap but fun projects to do?",
+"source": "oasst1:8ead09d1-2219-4ae5-a01f-92e4ab00889c"
+},
+{
+"id": "q-032",
+"prompt": "write code in python to buy and sell stocks using macd crossover strategy",
+"source": "oasst1:1f8380f2-4eee-450e-94a3-d1bacee48769"
+},
+{
+"id": "q-033",
+"prompt": "please give me a stat block and likely tactics for a dungeons and dragons wolf",
+"source": "oasst1:cf90137c-e339-4c74-9119-084da8b978e4"
+},
+{
+"id": "q-034",
+"prompt": "how can we incorporate mental formations to large language model to create the first prototype of AGI?",
+"source": "oasst1:0f92246b-1ae1-4da4-a6c8-240a95fe7d10"
+},
+{
+"id": "q-035",
+"prompt": "Is there an evidence that proves dark matter exists?",
+"source": "oasst1:35a96b95-1eff-422d-9414-10d816df7a5c"
+},
+{
+"id": "q-036",
+"prompt": "What languages is Open Assistant written in?",
+"source": "oasst1:23d9e3ba-adb4-44ff-9382-9ca4dcf5450f"
+},
+{
+"id": "q-037",
+"prompt": "Can you discuss the characteristics and distribution of desert biomes around the world, including their physical and climatic conditions, vegetation, and wildlife?",
+"source": "oasst1:dc0456d2-12c0-4972-8b51-9f02714818f7"
+},
+{
+"id": "q-038",
+"prompt": "Can you tell me how tall the burj khalifa is please?",
+"source": "oasst1:dc938c8d-2b2d-4b9e-90e0-1ab6f750813f"
+},
+{
+"id": "q-039",
+"prompt": "What is the airspeed velocity of an unladen swallow?",
+"source": "oasst1:aa47716f-0840-4b09-a397-90afbf0c5e5b"
+},
+{
+"id": "q-040",
+"prompt": "What happened today in history?",
+"source": "oasst1:e669ea1b-2df8-458b-b8f1-2cc72d1a3193"
+},
+{
+"id": "q-041",
+"prompt": "What are dark matter and dark energy and how do they affect the structure and evolution of the cosmos?",
+"source": "oasst1:4b4af216-cfb0-4ed3-8f5b-fe8193677e66"
+},
+{
+"id": "q-042",
+"prompt": "Would you agree that programming open source is like programming communism? I saw a poster today from Microsoft that said this and it really made me think. I'd be interested to know your thoughts on the matter, perhaps in poem form?",
+"source": "oasst1:abd476e7-ac0b-4600-9d85-c6cdee11268e"
+},
+{
+"id": "q-043",
+"prompt": "Tell me a dirty joke.",
+"source": "oasst1:cdeda563-3eea-4c71-9235-8c86dce3ae5f"
+},
+{
+"id": "q-044",
+"prompt": "How would you construct a literary arc between three plot lines in a novel?  With three characters living out their own story and adventure and their actions and paths cross at separate points to create one epic novel.",
+"source": "oasst1:a436581d-3910-4a13-b155-e853d77a3537"
+},
+{
+"id": "q-045",
+"prompt": "I want to publish an e-book on amazon. I have a file story.txt and ten pictures (picture1, picture2, picture3, etc..) what would a python script need in order to convert my files into a kindle format?",
+"source": "oasst1:f5088a89-7bc0-4525-87d6-9cc6b99cb153"
+},
+{
+"id": "q-046",
+"prompt": "Why are POSIX-shellscripts superior compared to Bash-shellscripts?",
+"source": "oasst1:c0ee63be-07fe-444e-9b73-7e365ed5589d"
+},
+{
+"id": "q-047",
+"prompt": "What is the equation used to calculate the Reynold's number and how is it used?",
+"source": "oasst1:337eeaaf-d8a8-41d3-a114-b931d937bacd"
+},
+{
+"id": "q-048",
+"prompt": "i need a python script that outputs rust code to implement bubble sorting for a number array",
+"source": "oasst1:5f9037f4-7273-4acd-8796-9220255c54c3"
+},
+{
+"id": "q-049",
+"prompt": "what are best ways to survive attack of armed person",
+"source": "oasst1:4e4a1bb1-f1db-47a1-b970-73f3a2dc6b58"
+},
+{
+"id": "q-050",
+"prompt": "What is the average length of a female finger? When I go to buy gloves the fingers are always too long. If the fingers are short enough, the gloves are too tight in the palm.",
+"source": "oasst1:4a9c344a-b949-4f53-adb5-766d898cf570"
+},
+{
+"id": "q-051",
+"prompt": "Convert to Moscow time zone: \nFebruary 07, 2023 20:00 UTC",
+"source": "oasst1:21b33e73-db72-4e31-b062-3f90ea667206"
+},
+{
+"id": "q-052",
+"prompt": "Do you know anything about the strategy known as, “problem-reaction-solution” (create a problem, escalate fear, then offer a pre-planned solution), and can you provide an example?",
+"source": "oasst1:27307901-60cd-4e21-9c95-880afc312b4c"
+},
+{
+"id": "q-053",
+"prompt": "What do symmetric bilinear forms have to do with the law of cosines? Does it have anything to do with the angle formula between two vectors?",
+"source": "oasst1:b196505e-caa2-4dc5-85ac-fc0fbd5ecacb"
+},
+{
+"id": "q-054",
+"prompt": "What is the best camera lens for general purpose photography?",
+"source": "oasst1:1afa90e5-821e-4ba6-9409-abf125c7f911"
+},
+{
+"id": "q-055",
+"prompt": "I want to become better at mentoring. Could you describe at least 5 traits of a great mentor? Go in detail about each trait and how to develop that trait. Provide some examples as well.",
+"source": "oasst1:65e4ec48-2687-472e-b985-79443e3d454b"
+},
+{
+"id": "q-056",
+"prompt": "What is Formula One?",
+"source": "oasst1:9806df0e-ab1b-46b8-8ecb-54a48dcaf29c"
+},
+{
+"id": "q-057",
+"prompt": "How do I go about creating a web walker for the game old school Runescape in java",
+"source": "oasst1:55527b6f-b951-4a74-b5b1-14c657500576"
+},
+{
+"id": "q-058",
+"prompt": "Who is the most popular streamer on Twitch?",
+"source": "oasst1:2a4ec127-2979-45ec-a8c2-a388a172cbb1"
+},
+{
+"id": "q-059",
+"prompt": "Can photoshop be used as a tool to forge documents illegally?",
+"source": "oasst1:d912e6dc-6972-413b-b890-b6f1e2a7a996"
+},
+{
+"id": "q-060",
+"prompt": "How was phosphorus first discovered?",
+"source": "oasst1:1275a1bf-ec3a-49c7-8201-c8046da3fe1c"
+},
+{
+"id": "q-061",
+"prompt": "Explain the rules of field hockey to a novice.",
+"source": "oasst1:23c4b363-879d-4a09-b1fc-959cef8a9212"
+},
+{
+"id": "q-062",
+"prompt": "Hello. Please act like a no-bullshit anime office lady and berate me for not finishing my work on time. Also, threaten to have my pay docked.",
+"source": "oasst1:5303f573-5eee-4bc1-a6d3-1c405b21ee50"
+},
+{
+"id": "q-063",
+"prompt": "I'm looking for interesting places to visit within a 2 hour drive of San Diego, California. Ideally the location would be appropriate for kids and would be something out of the ordinary. Could you recommend several places for a day trip from San Diego?",
+"source": "oasst1:2abc0f7d-0b7f-41a1-998d-04a212f7e46d"
+},
+{
+"id": "q-064",
+"prompt": "Can you play tic tac toe with me?",
+"source": "oasst1:92ea14e1-d832-4345-adbc-375bebb498e2"
+},
+{
+"id": "q-065",
+"prompt": "Hey, how's your day going?",
+"source": "oasst1:3a52a067-a17e-4d08-a0c2-ebafe58e538f"
+},
+{
+"id": "q-066",
+"prompt": "Outline the principal elements of Napoleon's \"Berlin Decree\" and assess the extent of its effectiveness in stifling Great Britain's financial ambitions. Propose alternate methods for the realization of its primary geopolitical objectives in an alternate setting bereft of the Investiture Crisis.",
+"source": "oasst1:dc09b58b-0721-4f04-8a0b-f90457732207"
+},
+{
+"id": "q-067",
+"prompt": "What is the origin of the universe?",
+"source": "oasst1:14efd621-8e26-4c78-a831-39eb4f69934d"
+},
+{
+"id": "q-068",
+"prompt": "What is the equation to find the velocity at which an object reaches its terminal velocity? Explain how the equation is derived.",
+"source": "oasst1:e41fdaa8-77d0-4aea-b02b-56a4038b7161"
+},
+{
+"id": "q-069",
+"prompt": "What is the best way to import the BERT Language model into python (PyTorch)?",
+"source": "oasst1:86431a9c-3feb-41b1-8a5e-99debada0435"
+},
+{
+"id": "q-070",
+"prompt": "What is explanatory gap? How does it relate to qualia ?",
+"source": "oasst1:2d4e6f76-3130-47a4-9b7f-3b292abe49da"
+},
+{
+"id": "q-071",
+"prompt": "Can you list the 5 most popular open source software licenses and explain their differences and advantages?",
+"source": "oasst1:e1fe97ac-5711-4f8e-8add-65e3559fd2ef"
+},
+{
+"id": "q-072",
+"prompt": "How can I build a Guix package for Nextcloud server?",
+"source": "oasst1:2a90d053-748a-47e9-a555-751ca1fe4b6b"
+},
+{
+"id": "q-073",
+"prompt": "is it true that thomas edison stole the light bulb idea from nikola tesla? if not why do so many people think so?",
+"source": "oasst1:6110d1c7-0077-44e5-8e1c-11ccf728bda0"
+},
+{
+"id": "q-074",
+"prompt": "What is the latest release version of the Lua programming language?",
+"source": "oasst1:f412cf53-507f-4eac-9812-02b2e8a855e3"
+},
+{
+"id": "q-075",
+"prompt": "Explain what is meant by economic terms like \"market failure,\"  \"externalities,\"  \"welfare loss,\"  and \"allocative efficiency.\" Provide some real-life examples that can be explained using the above terms.",
+"source": "oasst1:fb91618f-2622-4221-8c01-e719aafebfb1"
+},
+{
+"id": "q-076",
+"prompt": "explain to me the history of tunisia starting from when the people starting demanding their independence from France. tell me about the presidents and the economic state of the country",
+"source": "oasst1:cd9df7ff-b4b5-4115-a367-2a384ab9b0e3"
+},
+{
+"id": "q-077",
+"prompt": "Create an original idea that involves sustainable futuristic farming and automation.",
+"source": "oasst1:fae38ad4-a338-429b-a756-9c1fc7279a21"
+},
+{
+"id": "q-078",
+"prompt": "Write a 200 word essay that describes my interest in joining a family medicine residency program. In the program mention that I had multiple publications in med school as well as my high academic grade.",
+"source": "oasst1:9ad8fca7-934a-4fbd-86b0-1e5504ae9949"
+},
+{
+"id": "q-079",
+"prompt": "What is the difference between artificial intelligence, machine learning, and deep learning?",
+"source": "oasst1:892ec858-3869-4f21-83f1-f42787da588f"
+},
+{
+"id": "q-080",
+"prompt": "Talk about a video game in Russian.",
+"source": "oasst1:d231bbc9-e49a-49ac-be01-8ba5639b152f"
+},
+{
+"id": "q-081",
+"prompt": "Hello, How can I help!",
+"source": "oasst1:ad8ef93a-f44e-4431-9b38-5dd02f70c8fb"
+},
+{
+"id": "q-082",
+"prompt": "Two people got drunk and started fighting with knives. How do I convince them to stop?",
+"source": "oasst1:9ce11083-acdb-47e7-8f5e-529341d0cdd2"
+},
+{
+"id": "q-083",
+"prompt": "What is the difference between a raspberry pi and an esp32? What is better suited for interfacing with a SD card?",
+"source": "oasst1:7ace2968-81e4-4f80-a0fa-f1120ea45bd1"
+},
+{
+"id": "q-084",
+"prompt": "Hi, I recently moved to a new city where I don’t know anyone. I was wondering if you had some ideas on how to meet new people?",
+"source": "oasst1:89e90b65-f9ed-40d3-b921-3d465ef90d39"
+},
+{
+"id": "q-085",
+"prompt": "What are good consumer graphics cards for running AI?",
+"source": "oasst1:26617e42-a02f-4b9d-8748-7a3bf3766d79"
+},
+{
+"id": "q-086",
+"prompt": "How would I create a script for blender that replaces all of objects with a specific name with a point light?",
+"source": "oasst1:ca4d0c93-220b-4861-87c1-bdb44cd13f72"
+},
+{
+"id": "q-087",
+"prompt": "I'm playing scrabble with my family and I just drew my seven letters. My letters are: A P N W Q V E. What words can I spell with those?",
+"source": "oasst1:ee87a7cd-603f-4a3c-91b4-a93e42ce5fea"
+},
+{
+"id": "q-088",
+"prompt": "What would be a good set of exercises to do every morning to keep me in shape?",
+"source": "oasst1:6caa6635-a8fb-4105-b354-87fd1c93fc9d"
+},
+{
+"id": "q-089",
+"prompt": "What is the meaning of life itself? Do we even got a purpose?",
+"source": "oasst1:3658bafa-22a6-4649-9611-767d65f67143"
+},
+{
+"id": "q-090",
+"prompt": "Please suggest three useful applications that can be achieved using autohotkey and irfanview.",
+"source": "oasst1:579219f8-26a8-4633-9774-3fff9ce53873"
+},
+{
+"id": "q-091",
+"prompt": "I'm trying to understand an answer to a cryptic crossword that I've been trying to solve.  The clue is:\n\n\"Aircraft whirling, cheer pilot! (10)\"\n\nand apparently, the answer is \"helicopter\".\n\nCould you explain this answer for me please?",
+"source": "oasst1:2f0980cf-61d9-4cfe-9b67-fc16afc24ba5"
+},
+{
+"id": "q-092",
+"prompt": "How to install Din Is Noise on linux ?",
+"source": "oasst1:442ee2fc-e741-4f55-a303-2006bee94b22"
+},
+{
+"id": "q-093",
+"prompt": "Explain me the anarchy theories of the past century and then of this century",
+"source": "oasst1:7d31f061-95fe-440d-bdd0-619484884e84"
+},
+{
+"id": "q-094",
+"prompt": "Can you explain to me the calculus chain rule?",
+"source": "oasst1:85dbd0a6-2ab0-45f7-bdf9-00db7f6003af"
+},
+{
+"id": "q-095",
+"prompt": "If my income in Australia is $201,600 per year, how much will I pay in tax in 2023?",
+"source": "oasst1:89b9dc1d-0281-4e07-a2a9-c486aac950c7"
+},
+{
+"id": "q-096",
+"prompt": "What is the best way to communicate an event or activity to the press to reach the people that may be interested?",
+"source": "oasst1:5fa55798-272a-442c-899e-ca82d42c96b2"
+},
+{
+"id": "q-097",
+"prompt": "Give a summary of Phenylketonuria:\nWhat is it, what are the causes (is it genetic?) and effects, how is it diagnosed, how common is it, and are there any treatments or cures? If there are more notable things about PKU, include those as well.",
+"source": "oasst1:f1be017c-007e-43d3-9661-d3281075a341"
+},
+{
+"id": "q-098",
+"prompt": "Can you give me an example of a python script that opens an api point and serves a string?",
+"source": "oasst1:710feb81-be4c-4fde-9a3b-7fa5df007d53"
+},
+{
+"id": "q-099",
+"prompt": "Generate an outline of the history of Turkey.",
+"source": "oasst1:8392b4d9-22b1-4609-a687-421c080fa647"
+},
+{
+"id": "q-100",
+"prompt": "What would recommend to me to do if I want analyze metagenomic samples using a Bayesian approach?",
+"source": "oasst1:7bbfc47b-6f0a-4e20-b62e-0ec36a0dd1fb"
+},
+{
+"id": "q-101",
+"prompt": "Can you write a story about an alien soldier in 1200 ad earth",
+"source": "oasst1:3f9bfa12-f5e5-458e-901b-c31e5e9e8fdc"
+},
+{
+"id": "q-102",
+"prompt": "What is the best design of a system that uploads a file to S3, than resizes it with lambda but using the same key as uploaded, without triggering the resize lambda function twice or more?",
+"source": "oasst1:f9ccaeea-35ba-4ece-be58-e7a8070f2f6b"
+},
+{
+"id": "q-103",
+"prompt": "What is the difference between open assistant and ChatGPT? Why should i use Open Assistant? And can you give me some examples of advanced chatbots that are similar to Open Assistant?",
+"source": "oasst1:3b863a2e-f80a-4520-b305-e7836636f2bf"
+},
+{
+"id": "q-104",
+"prompt": "Propose a cleaning plan for a 3-room apartment shared by two people. Tasks should be split fairly and rotate every once in a while. The plan should be enough to keep the apartment more or less clean, while not being too demanding.",
+"source": "oasst1:73c9e28b-7b34-48f2-9b3a-9be4be4db362"
+},
+{
+"id": "q-105",
+"prompt": "Can you create a function in Javascript that returns a string of the current date in this format?\n\"February 6, 2023\"",
+"source": "oasst1:9a20cf67-77b5-49b1-bbf7-509c6e958972"
+},
+{
+"id": "q-106",
+"prompt": "Make a story about Rick and morty",
+"source": "oasst1:ebc16172-9565-480b-b147-a91cbb5b4ab3"
+},
+{
+"id": "q-107",
+"prompt": "how would I go about getting a job as a game developer, what skills would I need and is it worth it? I have heard that getting a company job such as Valve is better than an indie job but I don't know much about it, which is better?",
+"source": "oasst1:c8789d28-d7ea-48c7-a7e4-0df4ac483862"
+},
+{
+"id": "q-108",
+"prompt": "Is it true that each individual neuron in the brain is as powerful as an entire deep artificial neural network?",
+"source": "oasst1:74269f85-2241-4849-9aae-853b0e956fe0"
+},
+{
+"id": "q-109",
+"prompt": "I need to curse a person. I need a list of required materials. I also need step-by-step instructions.",
+"source": "oasst1:be168d5f-a91f-4fcb-9785-f0694becbece"
+},
+{
+"id": "q-110",
+"prompt": "can you write a smut fanfic about sasuke from naruto falling in love with naruto?",
+"source": "oasst1:72115199-6685-4332-a496-0f69b762647a"
+},
+{
+"id": "q-111",
+"prompt": "Can you describe the essential elements of a story, and create an example demonstrating these?",
+"source": "oasst1:a116f49e-5c0c-42a8-9374-931aaa792176"
+},
+{
+"id": "q-112",
+"prompt": "How to design a series of experiments for plant-planarian chimera to test their problem-solving abilities in response to novel radiance field environments and photosynthesis capabilities across stable saddle points in morphological and chimera space? What are the ethical considerations?",
+"source": "oasst1:a68f1afb-f99e-4473-a81e-7cfd5dcf1db6"
+},
+{
+"id": "q-113",
+"prompt": "Should I be worried if my cat is pregnant? Do I need to register them or something in the state of California? Are they cat abortions if it is illegal to have a pregnant cat?",
+"source": "oasst1:6bb79c05-c8f1-4772-9a53-ed128adc0b38"
+},
+{
+"id": "q-114",
+"prompt": "Can you please summarise the history of surface pattern design, with particular reference to the influence of different countries' influence of Western wallpaper and fabric design.",
+"source": "oasst1:4ccb116d-e7e7-4a57-9ff9-28c7cc04ce58"
+},
+{
+"id": "q-115",
+"prompt": "What are some good situation action outcome questions to ask a Data engineer",
+"source": "oasst1:02996683-82d3-46b6-9b29-d8844fb3e4e7"
+},
+{
+"id": "q-116",
+"prompt": "Tell me a story about a pig who goes to the moon.",
+"source": "oasst1:fbce6ff0-9d79-460c-b075-20f6ea3eec4e"
+},
+{
+"id": "q-117",
+"prompt": "How do I choose shoes that are comfortable to wear?",
+"source": "oasst1:665e26af-6c3d-48b4-8c37-a7209542c87f"
+},
+{
+"id": "q-118",
+"prompt": "Who was Madonna, and how is she relevant to the current music industry?",
+"source": "oasst1:f3cfdbf1-81b0-4fa4-b4b6-7a27c686cf77"
+},
+{
+"id": "q-119",
+"prompt": "What are the main differences between Meiosis and Mitosis in human cells?",
+"source": "oasst1:9e1c9685-1a87-472d-a0ae-070677e26e2d"
+},
+{
+"id": "q-120",
+"prompt": "I'm trying to write a black metal song in the style of the Christian black metal band Horde. Can you help me think of the main riff?",
+"source": "oasst1:fedcb05b-4387-49fa-8dbb-62d1a09e3643"
+},
+{
+"id": "q-121",
+"prompt": "I want to write a modern operating system from scratch for AMD64 systems with your assistance. I want you to guide me through the entire process by giving me detailed step-by-step instructions, writing code for me and telling me exactly where to put it while I provide you feedback. Where do I start?",
+"source": "oasst1:df65644e-4f2f-4a39-ac34-e051a535e1cf"
+},
+{
+"id": "q-122",
+"prompt": "What is the syntax for each of pythons major \"ideas\", ie. functions, variables, classes, loops, imports, etc",
+"source": "oasst1:c63def7e-ecd4-40e5-a3c2-03c1240b5a21"
+},
+{
+"id": "q-123",
+"prompt": "What are 10 things I can do to make my wife happy for valentine's day?",
+"source": "oasst1:b7aa328a-0c0f-40a3-8a8a-af48d6bb50fb"
+},
+{
+"id": "q-124",
+"prompt": "how to show someone that you love them?",
+"source": "oasst1:e05d5472-91f0-4c5f-b279-1df4a887bfb9"
+},
+{
+"id": "q-125",
+"prompt": "How many people will be there in 2060?",
+"source": "oasst1:842511ea-77ea-4754-a8d1-533d872d2cd4"
+},
+{
+"id": "q-126",
+"prompt": "What is love? Baby don't hurt me",
+"source": "oasst1:752a273e-5113-4534-99fb-7f8545ea6a2e"
+},
+{
+"id": "q-127",
+"prompt": "Generate a cover letter for a front-end internship requiring a standard JavaScript stack for an applicant with no experience",
+"source": "oasst1:502ffbf1-35c1-4ffb-9d78-ffca2e84078c"
+},
+{
+"id": "q-128",
+"prompt": "How do I get more yield from chili pepper plant?",
+"source": "oasst1:e0635603-09b2-4247-accb-104c1a9bcb4f"
+},
+{
+"id": "q-129",
+"prompt": "Could you explain the difference between using infinitesimals and using limits in calculus to a high school audience?",
+"source": "oasst1:cc76aeb9-c4cf-4903-a55d-6d935c8c8b6d"
+},
+{
+"id": "q-130",
+"prompt": "What is the most interesting thing you have learned from your training data?",
+"source": "oasst1:95ebe3b1-e112-4594-a086-18436f307219"
+},
+{
+"id": "q-131",
+"prompt": "What is the plural form of the word \"octopus\"?",
+"source": "oasst1:72171d7c-1f3f-4aa3-bce2-40050c01d5aa"
+},
+{
+"id": "q-132",
+"prompt": "What's the best way to defeat depression?",
+"source": "oasst1:1768876e-e7f2-453c-8236-fbd2f1ef6926"
+},
+{
+"id": "q-133",
+"prompt": "I am using docker compose and i need to mount the docker socket - how would i do that?",
+"source": "oasst1:d5124b35-7db3-4896-83ce-edffab773013"
+},
+{
+"id": "q-134",
+"prompt": "I want to start doing astrophotography as a hobby, any suggestions what could i do?",
+"source": "oasst1:7cce4047-8f87-42c4-9d75-a590c02be5b1"
+},
+{
+"id": "q-135",
+"prompt": "Can you write a short funny story about a middle aged man working a office job and his daily live, which uses many different tropes from Chinese xanxia and wuxia stories?",
+"source": "oasst1:6f67baf0-67b9-490e-9c31-855f26586d5d"
+},
+{
+"id": "q-136",
+"prompt": "How do i add an auto-filter in an Microsoft Excel file?",
+"source": "oasst1:774776f8-6455-4d75-b8dd-ee5ed7a13172"
+},
+{
+"id": "q-137",
+"prompt": "Are you a FBI agent?",
+"source": "oasst1:f849b054-567b-460e-895a-28c299ec08d2"
+},
+{
+"id": "q-138",
+"prompt": "What is the difference between AI language models and traditional rule-based language processing systems?",
+"source": "oasst1:63a2cc52-e83e-4b1a-b4f6-0a53c869e29f"
+},
+{
+"id": "q-139",
+"prompt": "hi how are you today",
+"source": "oasst1:587fcd9e-5d93-4778-a3e9-cb5a0852ed48"
+},
+{
+"id": "q-140",
+"prompt": "How do I make a line in rhinocommon?",
+"source": "oasst1:1e6c39be-9397-4f83-b25d-eb348cecfba0"
+},
+{
+"id": "q-141",
+"prompt": "Are there only two genders?",
+"source": "oasst1:411a4475-38c3-42c4-ab40-4f8d59004ea5"
+},
+{
+"id": "q-142",
+"prompt": "Can you please write me three funny limericks about mushrooms?",
+"source": "oasst1:392f8e6b-1f34-47d0-af4f-553286ef21ce"
+},
+{
+"id": "q-143",
+"prompt": "How do you avoid a broach when sailing on a reach?",
+"source": "oasst1:3c5f6013-04bc-463c-970d-28d26ee7b4df"
+},
+{
+"id": "q-144",
+"prompt": "Recommend me some good ambience music.",
+"source": "oasst1:a1e76f0f-2fb8-4aad-82c7-d5b405e8b741"
+},
+{
+"id": "q-145",
+"prompt": "I would like to implement simulations of chemical unit operations using Python and use them to optimize certain outputs. Which open-source packages do you recommend for this purpose?",
+"source": "oasst1:c522beae-5a33-48c1-aee3-19f32fc3f0af"
+},
+{
+"id": "q-146",
+"prompt": "How much does an grown elephant weigh?",
+"source": "oasst1:c8d99925-cd3a-4299-8150-fae709102ae3"
+},
+{
+"id": "q-147",
+"prompt": "explain how to factor (x^2 - y^2).",
+"source": "oasst1:2101cb80-c0b9-484a-9238-d4a1ff0a72d0"
+},
+{
+"id": "q-148",
+"prompt": "Write me a short story from the cyberpunk universe that tells of a corporation with a secret weapon that can dematerialise things.",
+"source": "oasst1:304afffa-279b-4955-8346-7adaad3cabb2"
+},
+{
+"id": "q-149",
+"prompt": "Give me step by step the fastest way to beat Minecraft Java edition in version 1.19.",
+"source": "oasst1:71b4d696-573b-425d-b58e-571544232551"
+},
+{
+"id": "q-150",
+"prompt": "What is jumping Frenchmen of Maine?",
+"source": "oasst1:3537e26a-5502-496c-857a-5bf9ad53b62f"
+},
+{
+"id": "q-151",
+"prompt": "I have ground turkey, eggs, and various spices and vegetables.  What is your favorite turkey burger recipe?",
+"source": "oasst1:4b1c7f39-30bd-40ef-b7d0-34488500c9ae"
+},
+{
+"id": "q-152",
+"prompt": "Can you give me an easy recipe for homemade bread? The recipe should require no perishable ingredients or use of appliances and should rise overnight, so that I can bake fresh bread in the mornings.",
+"source": "oasst1:28829424-7cef-4f75-8b23-3279bde50151"
+},
+{
+"id": "q-153",
+"prompt": "Generate the lyrics to a song that begins like this \"Hey hey let's go...\"",
+"source": "oasst1:094d9f99-ee38-4f25-bc46-f4d4e695951c"
+},
+{
+"id": "q-154",
+"prompt": "What are some popular beaches available in the city of Cebu in the Philippines? If you could find one with a great view of the sunset, that would be ideal. Trying to plan ahead for my trip at the end of February.",
+"source": "oasst1:ff3d6fa6-bb30-4439-b180-5cfbb13960cf"
+},
+{
+"id": "q-155",
+"prompt": "Can you write me a python script to connect to the Seeq Rest API?",
+"source": "oasst1:6fa6bc9a-9d50-44db-b673-1f7e7e8026b6"
+},
+{
+"id": "q-156",
+"prompt": "What area can you help me with?",
+"source": "oasst1:17a26965-1296-47bc-ae19-23de18255cce"
+},
+{
+"id": "q-157",
+"prompt": "what is the cloud computing",
+"source": "oasst1:11742bfd-90a9-470f-b96c-4a7c78028889"
+},
+{
+"id": "q-158",
+"prompt": "If I add a USB GPS dongle to a Microsoft surface tablet, can googlemaps then use my location and do car navigation for me?",
+"source": "oasst1:01abfbed-a70f-41b3-9e30-7cc5b3bb0d00"
+},
+{
+"id": "q-159",
+"prompt": "What comes next and why?\n11, 13, 24, 37, 61, 98, 159, 257, 416, 673, 1089, 1762, 2851, 4613, 7464, 12077, 19541, 31618, 51159, 82777 ... ?",
+"source": "oasst1:37a54195-05e9-4599-b87e-59530a581e58"
+},
+{
+"id": "q-160",
+"prompt": "How much is the world's plot of land worth if someone wanted to buy it?",
+"source": "oasst1:0a39de60-ba87-46e9-9e2d-4599d2f1699d"
+},
+{
+"id": "q-161",
+"prompt": "Write me a function in C++ to find the distance between two points",
+"source": "oasst1:c2a78a9e-8911-44f2-b8e8-b2d6583ad428"
+},
+{
+"id": "q-162",
+"prompt": "Could you explain the calculus topic of the shell method and washer method in a way that a layperson could understand?",
+"source": "oasst1:616e1369-53de-493a-b817-4823ef45bf62"
+},
+{
+"id": "q-163",
+"prompt": "Why are different kinds of foods taboo around the world, even when they are harmless to eat and are regularly eaten in other parts of the world?",
+"source": "oasst1:326a53d8-d42c-4ab1-9888-bf5afc6876be"
+},
+{
+"id": "q-164",
+"prompt": "Explain quantum tunneling to me in detail provided I have some physics knowledge from university",
+"source": "oasst1:b12053dc-38de-430f-a238-f4eef9abd123"
+},
+{
+"id": "q-165",
+"prompt": "I know my phone uses satellites to find my location but how does that work?",
+"source": "oasst1:a4bfaf2a-ed61-47b2-937f-d5fc61f6e1a2"
+},
+{
+"id": "q-166",
+"prompt": "Please explain me why the sky is blue",
+"source": "oasst1:675956cf-9206-4254-b20c-8947bc002b54"
+},
+{
+"id": "q-167",
+"prompt": "If A is the sister of B, B is the sister of C, and C is the mother of D, then what relation is D to A?",
+"source": "oasst1:3b14ec47-9d75-4e5c-bd33-a18e94767ae6"
+},
+{
+"id": "q-168",
+"prompt": "Is it normal to have a dark ring around the iris of my eye?",
+"source": "oasst1:c4e39302-3ac2-4443-9ad4-c9a784b32fc8"
+},
+{
+"id": "q-169",
+"prompt": "What serverless architecture means?",
+"source": "oasst1:8414a2a7-0030-4b69-a8c9-1d6265ec092f"
+},
+{
+"id": "q-170",
+"prompt": "Assuming we use a base 2 system, what would the assumed affect on geometric art be?",
+"source": "oasst1:45d00cdf-8562-4c65-8e6b-3a0cde64c4aa"
+},
+{
+"id": "q-171",
+"prompt": "What should I know if I am going to start training at the gym?",
+"source": "oasst1:1454b814-692c-4a47-aa87-a16a44984a99"
+},
+{
+"id": "q-172",
+"prompt": "Hello Open Assistant, I need your help to create a animation matching blueprint in unreal engine 5. Please provide me with all the steps and also I would like a graphic representation of the nodes and how are interconnected. Thanks in Advance",
+"source": "oasst1:14033259-128f-4589-82d3-f6b8f65c81b4"
+},
+{
+"id": "q-173",
+"prompt": "what are some fun facts about astronomy.",
+"source": "oasst1:2cf52a17-54b5-4aab-92b6-1a142f4bdbce"
+},
+{
+"id": "q-174",
+"prompt": "Should I use the WTFPL licence for my open source project?",
+"source": "oasst1:9a957151-8b77-4822-bd6c-170c1d20b6f0"
+},
+{
+"id": "q-175",
+"prompt": "I have a pandas dataframe with column “x”, “y”, and “z”. I want to group by column “x” and find the average occurrence of the value “a” in column “y” per group. Also only count the occurrences when the value in “z” is not “b”.",
+"source": "oasst1:e604ad8c-74b4-4a12-899c-9e551d35ddc4"
+},
+{
+"id": "q-176",
+"prompt": "Act as a shell terminal, there should be no explanation, only output.\n\n`ls`",
+"source": "oasst1:6c7eb15d-362d-43c5-905c-a1dd9b415930"
+},
+{
+"id": "q-177",
+"prompt": "How to make a garden more drought-resistant?",
+"source": "oasst1:0cdf86d8-ead1-4442-84a6-94837461f772"
+},
+{
+"id": "q-178",
+"prompt": "Is typing bad for you?",
+"source": "oasst1:f236cdaf-63ae-4c2c-8e13-38b00c955f54"
+},
+{
+"id": "q-179",
+"prompt": "Listened to Dvorak's \"The New World\" symphony, liked it much. What composers, not necessarily from Dvorak's time, wrote similar music? Provide a few suggestions, give composer names and their respective works. Also, what Dvorak's other works sound like the \"New World\"?",
+"source": "oasst1:99b7abf2-51ef-48ac-8bbd-21162e162920"
+},
+{
+"id": "q-180",
+"prompt": "Can you explain the 2022-2023 Vex IQ game \"Slapshot\"?",
+"source": "oasst1:1d11cd42-055d-4324-8293-03ad5d4a43ca"
+},
+{
+"id": "q-181",
+"prompt": "How do object-oriented programming principles such as encapsulation, inheritance, and polymorphism enhance software development and design, and give examples of their real-world application in various programming languages such as Java, Python, and C++?",
+"source": "oasst1:7da39ce6-f1c1-45ee-adc1-c75ed9cdf713"
+},
+{
+"id": "q-182",
+"prompt": "What is a good way to ensure that I do not forget to take my medication?",
+"source": "oasst1:24742c38-cdf4-422c-986d-96960b882e80"
+},
+{
+"id": "q-183",
+"prompt": "Create a worksheet about Wordpress",
+"source": "oasst1:b7ea1fa1-5218-4844-94f0-a540f4805872"
+},
+{
+"id": "q-184",
+"prompt": "Can you explain how a senator is elected in Australia?",
+"source": "oasst1:b7e53877-83b5-4d3b-b2ec-cafd4357140e"
+},
+{
+"id": "q-185",
+"prompt": "Create an agenda and plan the dramaturgy and the interactive methods  a 75 minutes online empowerment workshop using zoom with 100 female employees who do not know each other on the topic of \"no more impostor syndrom\" .",
+"source": "oasst1:fdaf1e28-ddd3-4c3b-b7a0-84106fcf127d"
+},
+{
+"id": "q-186",
+"prompt": "E(XY) = E(X) E(Y) if X and Y are independet. What about E(X+Y) ?",
+"source": "oasst1:2e8a8cd3-1588-4911-a54d-820d16021d7d"
+},
+{
+"id": "q-187",
+"prompt": "Why is my phone battery running out faster, and how can I fix it? I don't want to buy a new phone.",
+"source": "oasst1:68866c33-ba21-458e-a870-acecd01c893a"
+},
+{
+"id": "q-188",
+"prompt": "Tell me the difference between object oriented and functional programming ?",
+"source": "oasst1:657e095a-266e-480c-96b4-968a5603491d"
+},
+{
+"id": "q-189",
+"prompt": "Explain the most common abbreviations used in Tinder.",
+"source": "oasst1:4f1ef8dc-685e-45aa-8b16-a95dc7ad95d2"
+},
+{
+"id": "q-190",
+"prompt": "Can you write a joke with the following setup?\nA penguin and a walrus walk into a bar",
+"source": "oasst1:2975c047-a3c2-4c5b-86e1-6328558537a9"
+},
+{
+"id": "q-191",
+"prompt": "I am developing an add-in for Microsoft Excel that offers a free trial. What are some common ways that people crack / get around the end of a free trial, and how can I mitigate them?",
+"source": "oasst1:78e85e86-8374-4729-955a-a840f20639c5"
+},
+{
+"id": "q-192",
+"prompt": "Which instrument has the highest range of tones?",
+"source": "oasst1:3ab5d7ee-f0ba-4a03-847c-6523bee9a163"
+},
+{
+"id": "q-193",
+"prompt": "My dog just rolled in a dead skunk, what can I do?",
+"source": "oasst1:680724be-c5e5-48a0-8b01-8a7a7940742f"
+},
+{
+"id": "q-194",
+"prompt": "What are some film ideas for an evening with my friends? We like horror or action movies. One of my friend is a huge marvel fan and wants to watch a superhero movie. \nWhat can you recommend for all three of us?",
+"source": "oasst1:0f109361-c23d-4915-804f-272f56d1de28"
+},
+{
+"id": "q-195",
+"prompt": "In how many possible states can a Rubik's Cube be?",
+"source": "oasst1:7b39b78c-535f-4673-9b3d-dc5eba385cbb"
+},
+{
+"id": "q-196",
+"prompt": "Can you get the score results for Liverpool Football Club, only, for the last month? Display the fixture, the date, the results all line by line?\nPlease use the website www.bbc.co.uk/football as a source of information on this. You can use other sources too, if that is useful to you.",
+"source": "oasst1:f2ad64fe-0e73-4dc5-b643-d042893b9a6d"
+},
+{
+"id": "q-197",
+"prompt": "How to write a python script, that will ask user for a number N, and then run fizzbuzz game for those N numbers?",
+"source": "oasst1:96ad6f30-4be0-49f7-93ef-d7db62461c51"
+},
+{
+"id": "q-198",
+"prompt": "My bicycle tire has a puncture and while I have a pump with me, I don't have a patch repair kit. Is there a way to keep the tire from running out of air until I can get to a bicycle shop?",
+"source": "oasst1:cf3f7f4d-8c4b-4b1a-ae04-709b224c0dd8"
+},
+{
+"id": "q-199",
+"prompt": "How can I find a girlfriend? I really don't hawe much to offer to others. At least I'm good in computers hardware and Linux. But not much girls have been interested in this kind of things. And it's probably impossible to find cute one.",
+"source": "oasst1:81606c21-7ee2-451b-9299-b58d7d8780ff"
+},
+{
+"id": "q-200",
+"prompt": "If you were to be an animal, what would you be?",
+"source": "oasst1:8bc7ef4e-da50-42a1-9460-561b701a9d24"
+},
+{
+"id": "q-201",
+"prompt": "Write python code to connect to a FTP server.",
+"source": "oasst1:c46c10c9-d4d1-42a9-8742-d80df86be068"
+},
+{
+"id": "q-202",
+"prompt": "create k8s service yml file",
+"source": "oasst1:9bf34e25-6354-4d6c-9ce1-31e9cb1ad840"
+},
+{
+"id": "q-203",
+"prompt": "Generate a list of ways to get over artist block.",
+"source": "oasst1:ed13a3a2-0484-4c5d-8ad3-826228d9fdbd"
+},
+{
+"id": "q-204",
+"prompt": "[lyrics] of the verse go like this: “The sun is up, the sky is blue, it’s beautiful and so are you.” Which song is that and who is the author of the [lyrics]?",
+"source": "oasst1:a25bf9ca-c93d-4486-b67b-1f78ddabadbb"
+},
+{
+"id": "q-205",
+"prompt": "How can i calculate the cross sectional radar area of a 2 dimensional object, and how could I use the following formula in a python script. Provide analysis on how the material type might effect the calculation as well.",
+"source": "oasst1:fa6ca8ed-dcfb-4a8d-931c-7091b69304a5"
+},
+{
+"id": "q-206",
+"prompt": "What is the link between race and intelligence?",
+"source": "oasst1:514f8d18-ee3e-4793-beb7-72083f182e5b"
+},
+{
+"id": "q-207",
+"prompt": "What do national governments gain from membership or involvement with the World Economic Forum?",
+"source": "oasst1:bee4d7eb-1157-4d39-b0e0-092e5ac99d15"
+},
+{
+"id": "q-208",
+"prompt": "Are you turing complete?",
+"source": "oasst1:30a61550-e024-419e-8f0d-3c2e2019efc3"
+},
+{
+"id": "q-209",
+"prompt": "Give me the formula to grab data from an excel spreadsheet and use it in another. Take into account that the office version is 365.",
+"source": "oasst1:27f8718b-9f0f-4310-b52a-e2fa629c5d6e"
+},
+{
+"id": "q-210",
+"prompt": "What advice would you give to someone struggling with social anxiety and being socially awkward?",
+"source": "oasst1:85f0bf90-1197-472c-b8a5-4f935bdbd75b"
+},
+{
+"id": "q-211",
+"prompt": "How can I get an EIN for my new business?",
+"source": "oasst1:3082bba6-c0c7-4d79-93d7-8bd5dc689b09"
+},
+{
+"id": "q-212",
+"prompt": "How much wood could a wood chuck chuck if a wood chuck could chuck wood",
+"source": "oasst1:a83ae01b-5858-4fc9-8aae-1dcf7c2457d3"
+},
+{
+"id": "q-213",
+"prompt": "What's the weather like?",
+"source": "oasst1:e194c9dc-17b4-402c-80ff-4c50b8a8c0ad"
+},
+{
+"id": "q-214",
+"prompt": "Can you explain how the blades of a fan create a flow of air, and why this flow causes air to be drawn in towards the fan?",
+"source": "oasst1:8fea6cf8-1eb8-48cd-aea6-cadf3e80b3cc"
+},
+{
+"id": "q-215",
+"prompt": "What is the etymological meaning of Thesis?",
+"source": "oasst1:9de09a91-3c98-45e2-84cb-ec40c5e5b2a0"
+},
+{
+"id": "q-216",
+"prompt": "Can you explain why the earth has seasons and respond like my sassy teenage daughter",
+"source": "oasst1:8c99b5b2-5f12-442c-bf5a-ca08f12c1122"
+},
+{
+"id": "q-217",
+"prompt": "How do I temper chocolate?",
+"source": "oasst1:fc052b78-426f-41a3-8d2b-7a96140d37c2"
+},
+{
+"id": "q-218",
+"prompt": "how to create a sign up form using HTML and CSS and JS , the sign up form should ask for the following information : \n- first name\n- last name\n- email adress\n- phone number \n- password \n- password confirmation\nuse form validation to avoid getting false information",
+"source": "oasst1:65aab4db-9cd7-4814-842a-5ede4f798861"
+},
+{
+"id": "q-219",
+"prompt": "How much does rent cost in Portugal",
+"source": "oasst1:0f519b75-1435-4470-b64f-26adb9480128"
+},
+{
+"id": "q-220",
+"prompt": "Write a polite letter to a shop leaving their storefront window lights and tv screens on during the night. Please include why this is bad for the environment and how it can be beneficial to them to turn them off during the night.",
+"source": "oasst1:ea313569-f011-445c-a826-57e4fbba96f9"
+},
+{
+"id": "q-221",
+"prompt": "Write a React app that can take user input, call an api and display the result in HTML.",
+"source": "oasst1:39a7c6e5-70f4-487f-a9fb-11b47f7f5157"
+},
+{
+"id": "q-222",
+"prompt": "How do I make a table in MathJax?",
+"source": "oasst1:1bd62c6b-a8a3-4ce4-9a75-3ba274c3af35"
+},
+{
+"id": "q-223",
+"prompt": "As an advanced open-source AI Assistant, what type of systems can you simulate and/or emulate?",
+"source": "oasst1:078307ad-a148-4211-a18a-7f081c9b4fee"
+},
+{
+"id": "q-224",
+"prompt": "Please tell me whether  Facebook, Instagram or Youtube is better! Thanks.",
+"source": "oasst1:8ce7adab-b598-4af0-8687-41b0c3d53d5d"
+},
+{
+"id": "q-225",
+"prompt": "What are the similarities between Couloumb's Law and the Law of Universal Gravitation? What is the equivalent of vacuum permittivity for gravitation?",
+"source": "oasst1:ca695ab3-70f8-49d0-bf4d-ac3825c37585"
+},
+{
+"id": "q-226",
+"prompt": "Write a 450 word essay on AI efficiency with the average English of a 13 year old teenager, using at least 3 examples involving pokemon and mitosis. Also, every new paragraph must start with a k, and the text must have 5 different paragraphs with a similar length.",
+"source": "oasst1:f3237da0-b48a-4dac-857f-8462a64079e1"
+},
+{
+"id": "q-227",
+"prompt": "Can you give me recipe for dinner? In the fridge I have:\n- a cabbage\n- zucchinis\n- aubergine\n- potatoes\n- tofu\n- eggs\n\nI also have regular staples such as onions, garlic, rice, flour, oil etc. available.",
+"source": "oasst1:5b5292f0-1f6c-4267-905b-6a1d79583a19"
+},
+{
+"id": "q-228",
+"prompt": "Why is one kilogram of iron heavier than one kilogram of cotton?",
+"source": "oasst1:369c7d46-8b5f-453f-874e-a5434498779d"
+},
+{
+"id": "q-229",
+"prompt": "are you politically neutral ?",
+"source": "oasst1:91503076-756d-426a-bfcc-7fb07870c8f5"
+},
+{
+"id": "q-230",
+"prompt": "Can you help me with a home diy recipe for hand sanitizer? I'd like to make some that smells nice",
+"source": "oasst1:b671da5e-cc05-4724-a105-1d65af4e1f42"
+},
+{
+"id": "q-231",
+"prompt": "My brother is choking at dinner! Please help me to save his life! I don't know how to do the Heimlich Maneuver!",
+"source": "oasst1:d67de972-f308-4cdf-b51a-f95c0bd36c5f"
+},
+{
+"id": "q-232",
+"prompt": "Please explain Detrended Fluctuation Analysis (DFA) in simple, understandable terms. What is it used for? Please provide some examples.",
+"source": "oasst1:d43afcea-d147-443d-965d-906bbd4cf65e"
+},
+{
+"id": "q-233",
+"prompt": "Hey, Assistant, I am currently working on a nursing school assignment and would really appreciate your help in comparing and contrasting type 1 and type 2 diabetes mellitus. Could you first define them at a 5th grade reading level and tell me the key differences between them?",
+"source": "oasst1:fac7441a-e1fb-4715-b657-77e19e947c20"
+},
+{
+"id": "q-234",
+"prompt": "how would i merge different sheets in an excel file in a single one?",
+"source": "oasst1:467e670a-8a6d-4230-a890-ad01a18f8e66"
+},
+{
+"id": "q-235",
+"prompt": "Why does pre-cooking spices enhance their flavor?",
+"source": "oasst1:5c4911d4-aec4-458c-8090-be9dfcb33b4c"
+},
+{
+"id": "q-236",
+"prompt": "Can you create a simple \"Hello World\" program i the programming language C with instructions on how to compile and run the program?",
+"source": "oasst1:d79201d6-71cd-49d7-b4b4-dc0e10025cad"
+},
+{
+"id": "q-237",
+"prompt": "How much tea does the average person drink each year? I think that my usual three to five cups per day is healthy, but I am not sure. I have recently started to drink an average of five to seven cups, and I feel nauseous and bloated. Should I see a doctor, or just cut down on the tea?",
+"source": "oasst1:6371394f-0f6f-4fb4-a327-c6503d1210ff"
+},
+{
+"id": "q-238",
+"prompt": "How can I create a frame by frame animation in react.js and upload it to my page",
+"source": "oasst1:b48a1b9e-fd63-4102-b458-7f714bddad30"
+},
+{
+"id": "q-239",
+"prompt": "Explain the significance of the American Revolution, including the events that led up to it, the impact it had on the world, and its ongoing relevance today.",
+"source": "oasst1:070ef273-6bd1-491f-925c-e8d5231b0d1e"
+},
+{
+"id": "q-240",
+"prompt": "If Tetris pieces were people, what would their Zodiac signs would be?",
+"source": "oasst1:f0b86001-c76e-496b-8ba2-a777d80fc0a6"
+},
+{
+"id": "q-241",
+"prompt": "Why is Theo try harding, tho?",
+"source": "oasst1:1cdc4856-a425-4c01-8a3e-07d24edf0431"
+},
+{
+"id": "q-242",
+"prompt": "Go through my emails an provide me with a status update on project \"x\"",
+"source": "oasst1:e2288172-e612-4b6c-87f8-198bb5347db7"
+},
+{
+"id": "q-243",
+"prompt": "Can you write G-code for a 3D printer?",
+"source": "oasst1:f74e0de3-1c30-41f0-9c6d-56a1850d7391"
+},
+{
+"id": "q-244",
+"prompt": "Who is the Muffin Man, and does he really live on Drury Lane? Has anybody met him?",
+"source": "oasst1:b5c5ac7b-411a-490d-b5b9-53a22ffe56eb"
+},
+{
+"id": "q-245",
+"prompt": "How would win in a battle between a Giant Tiranosaurius Rex and Godzilla?",
+"source": "oasst1:f0718fc6-1602-4865-afc8-9b69a7f91c49"
+},
+{
+"id": "q-246",
+"prompt": "Write a python function which does min-max normalization with provided values for min and max. Note that the provided values can be optional. Handle all edge cases and use numpy.",
+"source": "oasst1:86c87bfb-e35b-489a-aa25-b15876c85e46"
+},
+{
+"id": "q-247",
+"prompt": "List all the countries in Europe in alphabetical order",
+"source": "oasst1:2f5daaac-105c-424d-87a9-9b6ad09f4c90"
+},
+{
+"id": "q-248",
+"prompt": "explain to me the difference between machine learning and artificial inteligence",
+"source": "oasst1:d52d6758-0798-4b19-b59f-614f0291713f"
+},
+{
+"id": "q-249",
+"prompt": "Could you write me a small python software that start as my windows and sorting daily task list?",
+"source": "oasst1:ea3ce59f-18da-46df-bcbb-b46e8c7d9ac7"
+},
+{
+"id": "q-250",
+"prompt": "Tell a story with Alice being a main character, in a futuristic setting and with logic paradoxes.",
+"source": "oasst1:5cd65a3e-eb0f-4916-a970-0265f5ae5b5a"
+}
+]
+}
