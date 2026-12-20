@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SWE world: drawing demo (not published)</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--ink:#1d2733;--mute:#5f6b7a;--line:#e1e4e9;--soft:#f0f2f5;--acc:#2a62a8;--acc2:#dde8f6;--good:#3f7f56;--bad:#c2703a;--dim:#d3d3d0;--hl:#fff3c4;--c1:#2f6fb5;--c2:#c2703a;--c3:#3f7f56;--c4:#8a5cb8;--c5:#b8983a;--c6:#3a9aa8;--shadow:0 1px 2px rgba(20,35,60,.06),0 8px 24px rgba(20,35,60,.07)}
+@media (prefers-color-scheme:dark){:root{--bg:#121519;--card:#1a1e24;--ink:#e6e9ee;--mute:#9aa4b2;--line:#2c323b;--soft:#20252c;--acc:#7aaee8;--acc2:#1f334b;--good:#5fae7b;--bad:#e8915c;--dim:#3a3a3a;--hl:#4a4020;--c1:#6ea8e6;--c2:#e8915c;--c3:#5fae7b;--c4:#b48ce0;--c5:#d9bb5f;--c6:#5fc3d1;--shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.3);color-scheme:dark}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;font-variant-numeric:tabular-nums}
+.w{max-width:1380px;margin:0 auto;padding:28px 20px 56px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:18px 20px;margin:20px 0;min-width:0}
+.card h4{font-size:15.5px;line-height:1.35;margin:0 0 8px}.cap{font-size:13px;color:var(--mute);margin:6px 0 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,600px),1fr));gap:0 20px}
+@media (max-width:520px){body{font-size:15px}.w{padding:20px 14px 40px}.card{padding:14px;border-radius:12px}}
+</style></head><body><div class="w">
+<h1>SWE world: drawing demo</h1>
+<p>Not published. Every figure of world_draw.js on the app's measured numbers (figdata.js, written by build_numbers.py), for screenshots in light and dark at 1400 and 390 px.</p>
+<div class="grid" id="demo"></div>
+</div>
+<script src="figdata.js"></script>
+<script src="world_draw.js"></script>
+<script>
+(function(){
+const D=SWWD,F=window.SWW_FIG||{},box=document.getElementById('demo'),figs=[];
+const add=(title,cap,f)=>{const c=document.createElement('div');c.className='card';c.innerHTML='<h4>'+title+'</h4><div class="fig"></div><p class="cap">'+cap+'</p>';box.appendChild(c);figs.push([c.querySelector('.fig'),f])};
+add('Lesson 0: the app as one box','The app and its database; the first wall ahead: one core.',el=>D.draw(el,'systemDiagram',{blocks:['db','model'],wall:{at:'app',label:'one core: '+(F.request?D.fmt(F.request.closed8_rps,0):'3,700')+' req/s'}}));
+add('Lesson 6: the cache arrives','The growing diagram with Redis new; the wall it fixes was the database read.',el=>D.draw(el,'systemDiagram',{blocks:['db','cache','model'],hl:'cache',apps:2,notes:{apps:'two copies of the app'}}));
+add('Lesson 11: a wall on the database link','A red wall marks the dependency that failed.',el=>D.draw(el,'systemDiagram',{blocks:['db','replica','cache','queue','stream','model'],wall:{at:'db',label:'slow replies'}}));
+const S=F.request||{};
+add('One read, split','Client total = network and framework + app code + database (medians of three repeats, sequential, one keep-alive connection).',
+  el=>D.draw(el,'requestTimeline',{unit:'ms',rows:[{label:'one read',segs:[{ms:S.net_p50||0.33,label:'network + framework',c:0},{ms:S.app_p50||0.02,label:'app code',c:2},{ms:S.db_p50||0.09,label:'database',c:1}]},
+    {label:'Postgres alone',segs:[{ms:S.pg_alone_p50||0.04,label:'query',c:1}]}]}));
+add('Queueing, request by request','Five requests at one server, 4 ms each: arrivals bunch, so later ones wait (hatched).',
+  el=>D.draw(el,'requestTimeline',{rows:[{label:'request 1',start:0,segs:[{ms:4,label:'served',c:0}]},{label:'request 2',start:1,segs:[{ms:3,label:'waits',wait:true},{ms:4,label:'served',c:0}]},
+    {label:'request 3',start:2,segs:[{ms:6,label:'waits',wait:true},{ms:4,label:'served',c:0}]},{label:'request 4',start:13,segs:[{ms:4,label:'served',c:0}]},{label:'request 5',start:14,segs:[{ms:3,label:'waits',wait:true},{ms:4,label:'served',c:0}]}],
+    marks:[{at:12,label:'server idle'}]}));
+const K=F.knee||{};
+add('The knee: p99 against utilisation','Measured on the app (one pinned core, 4 ms of work per request), Poisson and even arrivals; theory dashed (calculated).',
+  el=>D.draw(el,'latencyLoad',{yLog:true,series:[{name:'Poisson p99',points:K.poisson_p99||[]},{name:'Poisson p50',points:K.poisson_p50||[]},{name:'even p99',points:K.even_p99||[]},
+    {name:'M/M/1 p99',points:K.mm1_p99||[],dash:'5 4'},{name:'M/D/1 p99',points:K.md1_p99||[],dash:'2 3'}],vline:{x:1,label:'capacity'}}));
+add('Cache: p99 stays at the miss cost','Hit rate on the x axis (as a share), p99 and mean latency of a read.',
+  el=>D.draw(el,'latencyLoad',{xLabel:'cache hit rate',series:[{name:'p99',points:(F.cache&&F.cache.p99)||[]},{name:'mean',points:(F.cache&&F.cache.mean)||[]}]}));
+add('Raft: a leader and two followers','Replication arrows from the leader.',el=>D.draw(el,'clusterView',{term:'term 2',arrows:[{from:'node 1',to:'node 2',label:'append'},{from:'node 1',to:'node 3',label:'append'}]}));
+add('Raft: the leader cut off','The minority refuses writes; the majority elects a new leader.',el=>D.draw(el,'clusterView',{term:'term 3',partition:['node 1'],
+  nodes:[{name:'node 1',role:'follower',note:'writes refused'},{name:'node 2',role:'leader',note:'new leader in '+(F.etcd?D.fmt(F.etcd.partition_new_leader_s,1):'1.1')+' s'},{name:'node 3',role:'follower'}],arrows:[{from:'node 2',to:'node 3',label:'append'}]}));
+add('A replica, one node down','A primary, a replica a little behind, and a dead node.',el=>D.draw(el,'clusterView',{nodes:[{name:'primary',role:'leader'},{name:'replica',role:'follower',note:(F.replica?D.fmt(F.replica.lag_p50_ms,1):'3')+' ms behind'},{name:'old primary',role:'down'}],arrows:[{from:'primary',to:'replica',label:'WAL'}]}));
+const go=()=>figs.forEach(([el,f])=>f(el));go();addEventListener('resize',go);
+})();
+</script>
+</body></html>

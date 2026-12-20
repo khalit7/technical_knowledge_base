@@ -12,6 +12,6 @@ Same procedure as the hardware course (`topic_hardware/src/course_ops/STATUS.md`
 | Inventories | done 2026-12-20 | inv_a (root, backend API, distributed systems, queues), inv_b (reliability, observability, capacity, ML system design), inv_c (testing, code design, case studies) in `~/kb_data/swe/review_work/inv/` |
 | Lab probe | done 2026-12-20 | `~/kb_data/swe/review_work/probe/` |
 | Plan | approved 2026-12-20 | prereqs: L1 keeps Protocols HTTP, L13 needs inference lesson 0 |
-| World | running (setup agent, brief world_brief.txt) | the app, the model stub, compose stacks, harness, figure code |
+| World | DONE 2026-12-20 (check_world 425 OK, check_draw 214 OK; 8 canonical runs; quote spreads near the knee and in the faults run) | the app, the model stub, compose stacks, harness, figure code |
 
 Ownership decided with the inference course (2026-12-20): this course owns queueing theory, Little's law, SLOs, load testing and coordinated omission in general (capacity and reliability lessons); inference lesson 5 teaches only what serving needs on its own running world and links here; ML system design's engine numbers move to the inference lessons that measure them. Either may be written first: old folders keep their links.

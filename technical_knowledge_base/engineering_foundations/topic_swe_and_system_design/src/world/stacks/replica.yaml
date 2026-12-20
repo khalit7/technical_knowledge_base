@@ -1,0 +1,21 @@
+# Overlay: a streaming replica of Postgres (lesson 9). The primary ("pg") gets a replication role; "pg-replica" copies
+# it with pg_basebackup on first start, then follows its WAL (asynchronous until synchronous_standby_names is set,
+# with ALTER SYSTEM on the primary: setting it on the command line hangs the init, which waits for a standby).
+# The app reads from the replica only when a request asks (lab knob read_from=replica). Replica port: 127.0.0.1:55433.
+services:
+  pg:
+    volumes: ["./replica_init.sh:/docker-entrypoint-initdb.d/00_replication.sh:ro"]
+  pg-replica:
+    image: postgres:17.6@sha256:00bc86618629af00d2937fdc5a5d63db3ff8450acf52f0636ec813c7f4902929
+    environment: {PGPASSWORD: repl}
+    user: postgres
+    entrypoint: ["sh", "-c", "if [ ! -s /var/lib/postgresql/data/PG_VERSION ]; then pg_basebackup -h pg -U repl -D /var/lib/postgresql/data -R -X stream && chmod 700 /var/lib/postgresql/data; fi; exec postgres -c hot_standby=on -c max_connections=200 -c primary_conninfo='host=pg user=repl password=repl application_name=replica1'"]
+    ports: ["127.0.0.1:55433:5432"]
+    cpuset: "12"
+    cpus: 1
+    mem_limit: 768m
+    depends_on: {pg: {condition: service_healthy}}
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U app -d app"], interval: 1s, timeout: 3s, retries: 120}
+  app:
+    environment: {READ_DSN: "postgresql://app:app@pg-replica:5432/app"}
+    depends_on: {pg-replica: {condition: service_healthy}}

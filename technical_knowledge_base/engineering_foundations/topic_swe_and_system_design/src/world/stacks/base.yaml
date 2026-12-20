@@ -1,0 +1,47 @@
+# The core stack: the app (v3), Postgres 17 with the seeded world, and the model stub.
+# Every other app stack is this file plus one overlay (stack.sh lists them). Ports on 127.0.0.1 only.
+# Cores (world README, "The machine"): the app alone on core 14 (its SMT sibling, 30, left idle), Postgres on 8 and 9,
+# the stub on 10; the host load generator runs on 2 and 3. Nothing here touches a GPU.
+services:
+  pg:
+    image: postgres:17.6@sha256:00bc86618629af00d2937fdc5a5d63db3ff8450acf52f0636ec813c7f4902929
+    environment: {POSTGRES_USER: app, POSTGRES_PASSWORD: app, POSTGRES_DB: app}
+    command: ["postgres", "-c", "max_connections=200", "-c", "shared_buffers=256MB"]
+    volumes:
+      - ../app/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ../app/seed.sql:/docker-entrypoint-initdb.d/02_seed.sql:ro
+    ports: ["127.0.0.1:55432:5432"]
+    cpuset: "8,9"
+    cpus: 2
+    mem_limit: 1g
+    # TCP check: the entrypoint's temporary init server listens on the socket only, so this passes after the seed.
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U app -d app"], interval: 1s, timeout: 3s, retries: 120}
+  stub:
+    image: swe-world-app:1
+    command: ["uvicorn", "stub:app", "--app-dir", "/srv/stub", "--host", "0.0.0.0", "--port", "8000", "--log-level", "warning"]
+    environment: {TTFT_MS: "${STUB_TTFT_MS:-35.1}", TPOT_MS: "${STUB_TPOT_MS:-9.73}", CURVE: "${STUB_CURVE:-flat}"}
+    ports: ["127.0.0.1:58090:8000"]
+    cpuset: "10"
+    cpus: 1
+    mem_limit: 256m
+    healthcheck: {test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"], interval: 1s, timeout: 3s, retries: 60}
+  app:
+    build: {context: .., dockerfile: app/Dockerfile}
+    image: swe-world-app:1
+    environment:
+      DSN: postgresql://app:app@pg:5432/app
+      MODEL_URL: http://stub:8000
+      POOL: "${APP_POOL:-10}"
+      LAB_KNOBS: "1"
+    ports: ["127.0.0.1:58080:8000"]
+    cpuset: "14"
+    mem_limit: 512m
+    depends_on: {pg: {condition: service_healthy}, stub: {condition: service_healthy}}
+    healthcheck: {test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz')"], interval: 1s, timeout: 3s, retries: 60}
+  k6:
+    image: grafana/k6:1.3.0@sha256:3ddc8b1a33a2c3d8edc6e99b6a762ae36cba08788463458f5e6a7703e14eb77d
+    profiles: [load]          # never started by up; run with: stack.sh k6 <stack> <script.js>
+    volumes: ["../harness/k6:/scripts:ro"]
+    cpuset: "4,5"
+    cpus: 2
+    mem_limit: 512m

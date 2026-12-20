@@ -1,0 +1,716 @@
+{
+ "name": "replica",
+ "date": "2026-12-20 14:57:24",
+ "app_hash": "abc2291349e9a65d",
+ "stacks_hash": "5e07a62df0d747b6",
+ "machine": {
+  "cpu": "AMD Ryzen 9 9950X 16-Core Processor",
+  "logical_cpus": 32,
+  "mem_mib": 61912,
+  "kernel": "6.8.0-149-generic",
+  "docker": "29.1.3",
+  "compose": "2.40.3+ds1-0ubuntu1~22.04.1",
+  "python": "3.12.12",
+  "client_cores": [
+   2,
+   3
+  ],
+  "load_1min": 1.46923828125
+ },
+ "setup": "Run (c): a Postgres primary and its streaming replica. Replica lag, stale reads after writes, a read-your-writes fix,\nthe cost and the block of synchronous replication, and the writes an asynchronous failover loses.\n\nOn the replica stack (Postgres 17.6 primary \"pg\" on cores 8 and 9; replica \"pg-replica\" on core 12, built by\npg_basebackup and following the primary's WAL; the app is up but not used: the harness talks to both databases with\nasyncpg from the host, on the app's own tables). Per repeat (a fresh stack each time, since the failover kills the primary):\n  lag          1,000 times: insert a message on the primary, then poll the replica until the row is there\n  burst        insert 300,000 messages in one statement; the replica's replay lag right after, and the time to catch up\n  stale        1,000 times: set a user's credits on the primary, read them on the replica at once (stale = old value)\n  ryw          the same 1,000 with read-your-writes: after the write take the primary's WAL position (LSN), wait until the\n               replica has replayed it, then read (wait time and stale count)\n  commit       500 one-row commits per synchronous_commit setting, first with asynchronous replication (off, local, on),\n               then with the replica made synchronous (off, local, remote_write, on, remote_apply)\n  sync_block   synchronous replication with the replica paused (docker pause): one commit, with statement_timeout 3 s,\n               watched for 10 s; then the replica is unpaused and the time from the unpause command to the commit's return is measured\n               (an upper bound: it includes the docker command itself, also recorded)\n  failover     asynchronous again: 200 messages replicated, the replica cut off the network (docker network disconnect),\n               500 more messages committed and acknowledged on the primary, the primary killed, the replica reconnected\n               and promoted (pg_promote); count how many of the 500 acknowledged writes the new primary has\nThree repeats. Output: runs/replica.json.",
+ "env": {
+  "stack": "replica",
+  "up_s": 8.3,
+  "containers": {
+   "app": {
+    "image": "swe-world-app:1",
+    "digest": "swe-world-app@sha256:303631b4fefe0478459e416f64931f420da4b41b7d1a06fa4bfc9acc98d28fc6",
+    "cpus": null,
+    "cpuset": "14",
+    "mem_mib": 512
+   },
+   "pg": {
+    "image": "postgres:17.6@sha256:00bc86618629af00d2937fdc5a5d63db3ff8450acf52f0636ec813c7f4902929",
+    "digest": "postgres@sha256:00bc86618629af00d2937fdc5a5d63db3ff8450acf52f0636ec813c7f4902929",
+    "cpus": 2.0,
+    "cpuset": "8,9",
+    "mem_mib": 1024
+   },
+   "pg-replica": {
+    "image": "postgres:17.6@sha256:00bc86618629af00d2937fdc5a5d63db3ff8450acf52f0636ec813c7f4902929",
+    "digest": "postgres@sha256:00bc86618629af00d2937fdc5a5d63db3ff8450acf52f0636ec813c7f4902929",
+    "cpus": 1.0,
+    "cpuset": "12",
+    "mem_mib": 768
+   },
+   "stub": {
+    "image": "swe-world-app:1",
+    "digest": "swe-world-app@sha256:303631b4fefe0478459e416f64931f420da4b41b7d1a06fa4bfc9acc98d28fc6",
+    "cpus": 1.0,
+    "cpuset": "10",
+    "mem_mib": 256
+   }
+  },
+  "stack_env": {}
+ },
+ "repeats": [
+  {
+   "lag_ms": {
+    "n": 1000,
+    "mean": 3.011,
+    "p50": 3.211,
+    "p90": 3.678,
+    "p99": 7.072,
+    "p999": 10.341,
+    "max": 21.406
+   },
+   "insert_alone_ms": {
+    "n": 200,
+    "mean": 2.259,
+    "p50": 2.078,
+    "p90": 3.231,
+    "p99": 3.921,
+    "p999": 11.354,
+    "max": 12.838
+   },
+   "stale_reads": 999,
+   "reads": 1000,
+   "ryw_stale_reads": 0,
+   "ryw_wait_ms": {
+    "n": 1000,
+    "mean": 1.088,
+    "p50": 1.021,
+    "p90": 1.153,
+    "p99": 2.198,
+    "p999": 2.849,
+    "max": 5.978
+   },
+   "burst": {
+    "rows": 300000,
+    "insert_s": 1.058,
+    "replay_lag_ms_after": 493.03000000000003,
+    "bytes_behind_after": 736,
+    "catch_up_ms": 0.68
+   },
+   "commit_async": {
+    "off": {
+     "n": 500,
+     "mean": 0.038,
+     "p50": 0.034,
+     "p90": 0.043,
+     "p99": 0.063,
+     "p999": 0.327,
+     "max": 0.557
+    },
+    "local": {
+     "n": 500,
+     "mean": 2.137,
+     "p50": 1.953,
+     "p90": 3.184,
+     "p99": 3.676,
+     "p999": 5.948,
+     "max": 6.899
+    },
+    "on": {
+     "n": 500,
+     "mean": 2.038,
+     "p50": 1.692,
+     "p90": 3.173,
+     "p99": 3.563,
+     "p999": 3.841,
+     "max": 3.9
+    }
+   },
+   "commit_sync": {
+    "off": {
+     "n": 500,
+     "mean": 0.039,
+     "p50": 0.034,
+     "p90": 0.044,
+     "p99": 0.065,
+     "p999": 0.322,
+     "max": 0.534
+    },
+    "local": {
+     "n": 500,
+     "mean": 2.495,
+     "p50": 2.157,
+     "p90": 3.25,
+     "p99": 3.829,
+     "p999": 9.717,
+     "max": 13.718
+    },
+    "remote_write": {
+     "n": 500,
+     "mean": 3.006,
+     "p50": 3.149,
+     "p90": 3.764,
+     "p99": 7.117,
+     "p999": 8.027,
+     "max": 8.227
+    },
+    "on": {
+     "n": 500,
+     "mean": 3.146,
+     "p50": 3.225,
+     "p90": 3.818,
+     "p99": 10.259,
+     "p999": 11.409,
+     "max": 11.477
+    },
+    "remote_apply": {
+     "n": 500,
+     "mean": 3.176,
+     "p50": 3.239,
+     "p90": 4.137,
+     "p99": 7.991,
+     "p999": 10.303,
+     "max": 10.928
+    }
+   },
+   "sync_block": {
+    "watched_s": 10.0,
+    "blocked_after_10s": true,
+    "statement_timeout_ms": 3000,
+    "returned_after_unpause_ms": 22.7,
+    "unpause_command_ms": 22.6,
+    "total_s": 10.07,
+    "error": null
+   },
+   "failover": {
+    "replicated_before_cut": 200,
+    "acknowledged_after_cut": 500,
+    "rows_on_old_primary": 700,
+    "rows_on_new_primary": 200,
+    "acknowledged_writes_lost": 500,
+    "promote_s": 0.101,
+    "new_primary_accepts_writes": true
+   }
+  },
+  {
+   "lag_ms": {
+    "n": 1000,
+    "mean": 2.916,
+    "p50": 3.203,
+    "p90": 3.673,
+    "p99": 4.757,
+    "p999": 7.389,
+    "max": 21.52
+   },
+   "insert_alone_ms": {
+    "n": 200,
+    "mean": 2.068,
+    "p50": 1.704,
+    "p90": 3.194,
+    "p99": 3.872,
+    "p999": 4.425,
+    "max": 4.548
+   },
+   "stale_reads": 999,
+   "reads": 1000,
+   "ryw_stale_reads": 0,
+   "ryw_wait_ms": {
+    "n": 1000,
+    "mean": 1.355,
+    "p50": 1.03,
+    "p90": 2.111,
+    "p99": 2.743,
+    "p999": 3.408,
+    "max": 5.187
+   },
+   "burst": {
+    "rows": 300000,
+    "insert_s": 1.059,
+    "replay_lag_ms_after": 438.802,
+    "bytes_behind_after": 736,
+    "catch_up_ms": 0.12
+   },
+   "commit_async": {
+    "off": {
+     "n": 500,
+     "mean": 0.036,
+     "p50": 0.034,
+     "p90": 0.037,
+     "p99": 0.06,
+     "p999": 0.314,
+     "max": 0.52
+    },
+    "local": {
+     "n": 500,
+     "mean": 2.455,
+     "p50": 2.165,
+     "p90": 3.306,
+     "p99": 3.903,
+     "p999": 5.625,
+     "max": 7.025
+    },
+    "on": {
+     "n": 500,
+     "mean": 2.219,
+     "p50": 2.081,
+     "p90": 3.239,
+     "p99": 3.614,
+     "p999": 3.882,
+     "max": 3.899
+    }
+   },
+   "commit_sync": {
+    "off": {
+     "n": 500,
+     "mean": 0.035,
+     "p50": 0.033,
+     "p90": 0.036,
+     "p99": 0.055,
+     "p999": 0.27,
+     "max": 0.449
+    },
+    "local": {
+     "n": 500,
+     "mean": 2.451,
+     "p50": 2.202,
+     "p90": 3.282,
+     "p99": 3.913,
+     "p999": 4.352,
+     "max": 4.682
+    },
+    "remote_write": {
+     "n": 500,
+     "mean": 2.776,
+     "p50": 3.133,
+     "p90": 3.445,
+     "p99": 3.979,
+     "p999": 4.36,
+     "max": 4.394
+    },
+    "on": {
+     "n": 500,
+     "mean": 2.88,
+     "p50": 3.212,
+     "p90": 3.635,
+     "p99": 4.657,
+     "p999": 9.711,
+     "max": 12.949
+    },
+    "remote_apply": {
+     "n": 500,
+     "mean": 2.896,
+     "p50": 3.255,
+     "p90": 3.621,
+     "p99": 4.688,
+     "p999": 6.727,
+     "max": 7.028
+    }
+   },
+   "sync_block": {
+    "watched_s": 10.0,
+    "blocked_after_10s": true,
+    "statement_timeout_ms": 3000,
+    "returned_after_unpause_ms": 27.6,
+    "unpause_command_ms": 27.5,
+    "total_s": 10.04,
+    "error": null
+   },
+   "failover": {
+    "replicated_before_cut": 200,
+    "acknowledged_after_cut": 500,
+    "rows_on_old_primary": 700,
+    "rows_on_new_primary": 200,
+    "acknowledged_writes_lost": 500,
+    "promote_s": 0.101,
+    "new_primary_accepts_writes": true
+   }
+  },
+  {
+   "lag_ms": {
+    "n": 1000,
+    "mean": 3.499,
+    "p50": 3.282,
+    "p90": 5.319,
+    "p99": 8.41,
+    "p999": 10.968,
+    "max": 115.024
+   },
+   "insert_alone_ms": {
+    "n": 200,
+    "mean": 2.956,
+    "p50": 2.423,
+    "p90": 5.035,
+    "p99": 8.139,
+    "p999": 12.819,
+    "max": 13.059
+   },
+   "stale_reads": 999,
+   "reads": 1000,
+   "ryw_stale_reads": 0,
+   "ryw_wait_ms": {
+    "n": 1000,
+    "mean": 1.241,
+    "p50": 1.045,
+    "p90": 1.838,
+    "p99": 3.692,
+    "p999": 5.082,
+    "max": 5.322
+   },
+   "burst": {
+    "rows": 300000,
+    "insert_s": 1.724,
+    "replay_lag_ms_after": null,
+    "bytes_behind_after": 0,
+    "catch_up_ms": 0.12
+   },
+   "commit_async": {
+    "off": {
+     "n": 500,
+     "mean": 0.043,
+     "p50": 0.043,
+     "p90": 0.046,
+     "p99": 0.075,
+     "p999": 0.318,
+     "max": 0.501
+    },
+    "local": {
+     "n": 500,
+     "mean": 2.47,
+     "p50": 2.09,
+     "p90": 3.627,
+     "p99": 6.629,
+     "p999": 10.628,
+     "max": 11.272
+    },
+    "on": {
+     "n": 500,
+     "mean": 3.171,
+     "p50": 3.161,
+     "p90": 5.163,
+     "p99": 7.287,
+     "p999": 11.139,
+     "max": 12.89
+    }
+   },
+   "commit_sync": {
+    "off": {
+     "n": 500,
+     "mean": 0.044,
+     "p50": 0.043,
+     "p90": 0.044,
+     "p99": 0.063,
+     "p999": 0.283,
+     "max": 0.458
+    },
+    "local": {
+     "n": 500,
+     "mean": 2.705,
+     "p50": 2.34,
+     "p90": 4.176,
+     "p99": 6.702,
+     "p999": 7.87,
+     "max": 7.954
+    },
+    "remote_write": {
+     "n": 500,
+     "mean": 3.179,
+     "p50": 3.159,
+     "p90": 4.984,
+     "p99": 6.922,
+     "p999": 8.356,
+     "max": 8.616
+    },
+    "on": {
+     "n": 500,
+     "mean": 3.313,
+     "p50": 3.283,
+     "p90": 4.992,
+     "p99": 8.062,
+     "p999": 9.798,
+     "max": 10.028
+    },
+    "remote_apply": {
+     "n": 500,
+     "mean": 3.369,
+     "p50": 3.283,
+     "p90": 4.916,
+     "p99": 7.789,
+     "p999": 10.076,
+     "max": 10.856
+    }
+   },
+   "sync_block": {
+    "watched_s": 10.0,
+    "blocked_after_10s": true,
+    "statement_timeout_ms": 3000,
+    "returned_after_unpause_ms": 28.5,
+    "unpause_command_ms": 28.4,
+    "total_s": 10.06,
+    "error": null
+   },
+   "failover": {
+    "replicated_before_cut": 200,
+    "acknowledged_after_cut": 500,
+    "rows_on_old_primary": 700,
+    "rows_on_new_primary": 200,
+    "acknowledged_writes_lost": 500,
+    "promote_s": 0.201,
+    "new_primary_accepts_writes": true
+   }
+  }
+ ],
+ "summary": {
+  "lag_p50_ms": {
+   "median": 3.211,
+   "spread": 0.0246,
+   "repeats": [
+    3.211,
+    3.203,
+    3.282
+   ]
+  },
+  "lag_p99_ms": {
+   "median": 7.072,
+   "spread": 0.5165,
+   "repeats": [
+    7.072,
+    4.757,
+    8.41
+   ]
+  },
+  "lag_max_ms": {
+   "median": 21.52,
+   "spread": 4.3503,
+   "repeats": [
+    21.406,
+    21.52,
+    115.024
+   ]
+  },
+  "insert_alone_p50_ms": {
+   "median": 2.078,
+   "spread": 0.346,
+   "repeats": [
+    2.078,
+    1.704,
+    2.423
+   ]
+  },
+  "stale_reads": {
+   "median": 999.0,
+   "spread": 0.0,
+   "repeats": [
+    999,
+    999,
+    999
+   ]
+  },
+  "ryw_stale_reads": {
+   "median": 0.0,
+   "spread": null,
+   "repeats": [
+    0,
+    0,
+    0
+   ]
+  },
+  "ryw_wait_p50_ms": {
+   "median": 1.03,
+   "spread": 0.0233,
+   "repeats": [
+    1.021,
+    1.03,
+    1.045
+   ]
+  },
+  "burst_replay_lag_ms": {
+   "median": 465.916,
+   "spread": 0.1164,
+   "repeats": [
+    493.03000000000003,
+    438.802,
+    null
+   ]
+  },
+  "burst_catch_up_ms": {
+   "median": 0.12,
+   "spread": 4.6667,
+   "repeats": [
+    0.68,
+    0.12,
+    0.12
+   ]
+  },
+  "failover_lost": {
+   "median": 500.0,
+   "spread": 0.0,
+   "repeats": [
+    500,
+    500,
+    500
+   ]
+  },
+  "failover_promote_s": {
+   "median": 0.101,
+   "spread": 0.9901,
+   "repeats": [
+    0.101,
+    0.101,
+    0.201
+   ]
+  },
+  "sync_blocked_after_10s": [
+   true,
+   true,
+   true
+  ],
+  "sync_returned_after_unpause_ms": {
+   "median": 27.6,
+   "spread": 0.2101,
+   "repeats": [
+    22.7,
+    27.6,
+    28.5
+   ]
+  },
+  "commit_async_off_p50_ms": {
+   "median": 0.034,
+   "spread": 0.2647,
+   "repeats": [
+    0.034,
+    0.034,
+    0.043
+   ]
+  },
+  "commit_async_off_p99_ms": {
+   "median": 0.063,
+   "spread": 0.2381,
+   "repeats": [
+    0.063,
+    0.06,
+    0.075
+   ]
+  },
+  "commit_async_local_p50_ms": {
+   "median": 2.09,
+   "spread": 0.1014,
+   "repeats": [
+    1.953,
+    2.165,
+    2.09
+   ]
+  },
+  "commit_async_local_p99_ms": {
+   "median": 3.903,
+   "spread": 0.7566,
+   "repeats": [
+    3.676,
+    3.903,
+    6.629
+   ]
+  },
+  "commit_async_on_p50_ms": {
+   "median": 2.081,
+   "spread": 0.7059,
+   "repeats": [
+    1.692,
+    2.081,
+    3.161
+   ]
+  },
+  "commit_async_on_p99_ms": {
+   "median": 3.614,
+   "spread": 1.0304,
+   "repeats": [
+    3.563,
+    3.614,
+    7.287
+   ]
+  },
+  "commit_sync_off_p50_ms": {
+   "median": 0.034,
+   "spread": 0.2941,
+   "repeats": [
+    0.034,
+    0.033,
+    0.043
+   ]
+  },
+  "commit_sync_off_p99_ms": {
+   "median": 0.063,
+   "spread": 0.1587,
+   "repeats": [
+    0.065,
+    0.055,
+    0.063
+   ]
+  },
+  "commit_sync_local_p50_ms": {
+   "median": 2.202,
+   "spread": 0.0831,
+   "repeats": [
+    2.157,
+    2.202,
+    2.34
+   ]
+  },
+  "commit_sync_local_p99_ms": {
+   "median": 3.913,
+   "spread": 0.7342,
+   "repeats": [
+    3.829,
+    3.913,
+    6.702
+   ]
+  },
+  "commit_sync_remote_write_p50_ms": {
+   "median": 3.149,
+   "spread": 0.0083,
+   "repeats": [
+    3.149,
+    3.133,
+    3.159
+   ]
+  },
+  "commit_sync_remote_write_p99_ms": {
+   "median": 6.922,
+   "spread": 0.4533,
+   "repeats": [
+    7.117,
+    3.979,
+    6.922
+   ]
+  },
+  "commit_sync_on_p50_ms": {
+   "median": 3.225,
+   "spread": 0.022,
+   "repeats": [
+    3.225,
+    3.212,
+    3.283
+   ]
+  },
+  "commit_sync_on_p99_ms": {
+   "median": 8.062,
+   "spread": 0.6949,
+   "repeats": [
+    10.259,
+    4.657,
+    8.062
+   ]
+  },
+  "commit_sync_remote_apply_p50_ms": {
+   "median": 3.255,
+   "spread": 0.0135,
+   "repeats": [
+    3.239,
+    3.255,
+    3.283
+   ]
+  },
+  "commit_sync_remote_apply_p99_ms": {
+   "median": 7.789,
+   "spread": 0.4241,
+   "repeats": [
+    7.991,
+    4.688,
+    7.789
+   ]
+  }
+ }
+}
