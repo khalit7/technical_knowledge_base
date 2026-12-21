@@ -1,49 +1,56 @@
+<div class="s3sp"><div class="s3L">
+<section id="api-routes">
+<h2><span class="num">1</span>Routes and handlers: which code answers which request?</h2>
+<p class="dl-def"><b>An API</b> (application programming interface) of a web service is the set of requests it accepts and the responses it gives back. A <b>route</b> pairs one HTTP method and one path with a <b>handler</b>, the Python function that answers that kind of request.</p>
+<p><b>The requests, recalled from lesson 0.</b> An HTTP request has a <b>method</b> (GET reads something, POST creates or sends something), a <b>path</b> such as <code>/v1/conversations/7/messages</code>, <b>headers</b> (named lines of extra information, such as <code>Authorization</code>, which carries the caller's access token) and, for a POST, a <b>body</b>, here JSON (JavaScript Object Notation, text such as <code>{"name": "Khalid"}</code>). The response carries a three-digit <b>status code</b> (2xx: it worked; 4xx: the caller's request was wrong; 5xx: the server failed), headers, and a JSON body. {{HTTP|n:3c65c17b0d0d811bb035fa3f158b0889}} owns the details.</p>
+<p><b>The worked instance: the app's first version, v1.</b> The whole backend is one Python file of @V1_LINES@ lines (<code>app/v1_memory/app.py</code> in the course world), with four routes:</p>
+<div class="tw"><table class="dl-t" id="api-routes-t">
+<tr><th>Method and path</th><th>What the handler does</th><th>Answers</th></tr>
+<tr><td><code>POST /v1/users</code></td><td>creates a user with 100 credits and returns an access token</td><td>201 Created</td></tr>
+<tr><td><code>POST /v1/conversations</code></td><td>creates a conversation for the caller</td><td>201 Created</td></tr>
+<tr><td><code>GET /v1/conversations/{cid}/messages</code></td><td>returns that conversation's latest 20 messages</td><td>200 OK</td></tr>
+<tr><td><code>POST /v1/conversations/{cid}/messages</code></td><td>spends 1 credit, stores the message, asks the model and streams the reply back (section 6)</td><td>200, a stream</td></tr>
+</table></div>
+<p>In the code, a route is a <b>decorator</b> on the handler: <code>@app.get("/v1/conversations/{cid}/messages")</code> tells <b>FastAPI</b>, the web framework the app uses, to call <code>read_messages</code> for a GET on that path, with <code>{cid}</code> taken from the path and turned into an <code>int</code>. The handler returns a Python dict; FastAPI turns it into a JSON response. Below FastAPI sits <b>uvicorn</b>, the <b>web server</b>: the program that owns the network port (a number, such as 8000, that tells the machine which program an arriving connection is for), reads the bytes of each request and writes the bytes of each response. You start the app with <code>uvicorn app:app</code> (the module <code>app.py</code>, and the variable <code>app</code> inside it), and the running program is a <b>server</b> in lesson 0's sense, a program that answers requests.</p>
+<pre class="code" id="api-code-read">@app.get("/v1/conversations/{cid}/messages")
+async def read_messages(cid: int, limit: int = 20, authorization: str | None = Header(None)):
+    uid = need_user(authorization)
+    if cid not in conversations or conversations[cid]["user_id"] != uid:
+        raise HTTPException(404, "no such conversation")
+    return {"conversation_id": cid, "messages": messages[cid][-limit:]}</pre>
+<p>The handler is written <code>async def</code>: a handler Python can pause while it waits (section 3). Its other two parameters are not in the path, so FastAPI fills them from elsewhere: <code>limit</code> from the <b>query string</b>, the part of the URL after <code>?</code> (<code>.../messages?limit=50</code>; 20 when absent), and <code>authorization</code> from the <code>Authorization</code> header, because <code>Header(None)</code> says so (<code>None</code> when absent). v1 leaves <code>limit</code> unbounded, a bug (the aside after the checks below).</p>
+<p>The figure follows one request through the server, and each check on the way can answer early. Three of them are worth a sentence each, because every handler of every API needs them.</p>
+<p><b>Validation: check the shape of what arrives, once, at the edge.</b> Every byte from a client is untrusted (a typo, an old version of the app, or an attacker). v1 declares what a valid body looks like as a <b>pydantic</b> model (pydantic is the Python library that checks data against declared types and limits; in <code>Field(...)</code>, <code>ge</code> and <code>le</code> mean greater than or equal to, and less than or equal to). A handler parameter typed with the model (<code>body: NewMessage</code>, in the last two lines) tells FastAPI to read the JSON body into it. FastAPI checks every body against the model before the handler runs; a body that does not fit is answered <b>422</b> with the reason, and the handler never sees it. The limits matter as much as the types: an unlimited <code>content</code> field is how one request sends you 2 GB, or a prompt that costs a fortune.</p>
+<pre class="code" id="api-code-models">class NewUser(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+...
+class NewMessage(BaseModel):
+    content: str = Field(min_length=1, max_length=8000)
+    max_tokens: int = Field(default=256, ge=1, le=4096)
 
-<section id="s-ex">
-<h2>1. The running example: a chat API in one file</h2>
-<p>The service built and run for this page is a chat API like any LLM provider's, small enough to read in one sitting: an API key per user, chats, messages that cost 10 credits each (standing in for a model call, which costs real money), and a streamed reply. It is about 200 lines of FastAPI in <code>src/service/app.py</code>, with SQLite standing in for Postgres so it runs anywhere. Every response quoted on this page was captured from it on 2026-10-04 (FastAPI 0.142.2, pydantic 2.13.5, uvicorn 0.54.0, Python 3.12.11); the measurements of sections 2, 6, 7, 8 and 9 come from a second tiny app, <code>src/service/exp_app.py</code>, run on 2026-10-24 (FastAPI 0.162.0, Starlette 1.10.0, AnyIO 4.15.1, pydantic-settings 2.16.1).</p>
-<div class="tw"><table>
-<thead><tr><th>Endpoint</th><th>What it does</th><th>Shows (section)</th></tr></thead>
-<tbody>
-<tr><td><code>GET /v1/health</code></td><td>Is the process up?</td><td>Liveness (9)</td></tr>
-<tr><td><code>POST /v1/chats</code></td><td>Create a chat</td><td>Validation (3)</td></tr>
-<tr><td><code>GET /v1/chats/{chat_id}</code></td><td>Read one chat</td><td>Authorise the object in the query (4)</td></tr>
-<tr><td><code>GET /v1/chats?limit=&amp;cursor=</code></td><td>List chats, a page at a time</td><td>One query per page, not N+1 (5)</td></tr>
-<tr><td><code>POST /v1/chats/{chat_id}/messages</code></td><td>Send a message, get the reply (10 credits)</td><td>The LLM endpoint end to end (10)</td></tr>
-</tbody></table></div>
-<p class="small mute">To run it: <code>uv run --no-project --with fastapi --with uvicorn uvicorn app:app --port 8765</code> from <code>src/service/</code>, then <code>curl localhost:8765/v1/health</code>.</p>
-<div class="co key"><div class="t">The framework is not the bottleneck of an LLM product</div>Measured on an Apple M1 Pro, one uvicorn worker, loopback, keep-alive, 2,000 requests after 200 warm-up: <code>GET /v1/health</code> p50 0.341 ms, p99 0.451 ms; <code>GET /v1/chats/{id}</code> with a database read p50 0.383 ms, p99 0.597 ms. An LLM reply takes seconds (the root's Step 5), so what decides the service's behaviour is how it waits: on the model, on the database, on other requests. That is what the rest of the page is about.</div>
-</section>
-
-<div class="s3sp"><div class="s3R"><div class="ba-stick"><div class="card" id="rd-life-card"><p class="small" style="margin:0 0 4px"><b>Fig. 2 · one recorded request, stage by stage</b></p>
-<div id="rd-life"></div>
-<div class="an-ctl" id="rd-life-ctl"></div></div><div class="ba-art" id="rd-life-art"></div></div></div><div class="s3L">
-<section id="s-life">
-<h2>2. One request through the service, stage by stage</h2>
-<p>A Python web service has two programs in one process. The <b>server</b>, uvicorn, owns the socket: it accepts connections and parses the HTTP bytes. The <b>application</b>, FastAPI (built on Starlette), receives each parsed request through <dfn>ASGI</dfn> ({{asgi.readthedocs.io|https://asgi.readthedocs.io/en/latest/}}): a dictionary called the <em>scope</em>, plus two functions, <code>receive</code> for the body and <code>send</code> for the response. Fig. 2 follows one real request to <code>exp_app.py</code>, <code>GET /trace</code> with an API key; the order of the stages was logged by the app itself <span class="real">recorded</span>, and under the figure is what each stage saw or ran.</p>
-<ol class="sx" id="sx-life">
-<li><b>uvicorn turns bytes into a scope.</b> The server read the request line and headers off the socket and built the ASGI scope shown under the figure: method, path, query string, headers as byte pairs (lower-cased names), and who is on each end. The body is not in it; the app pulls it with <code>receive()</code> only if a route needs it.</li>
-<li><b>Middleware runs, outermost first.</b> The two middlewares log their entry. The one registered <b>second</b> entered first: Starlette builds the stack so that the last middleware added wraps the others. Middleware sees every request, before any routing.</li>
-<li><b>The router picks the function.</b> Starlette matches the method and path against the routes in order; <code>GET /trace</code> matches this one. No match gives 404; a path that exists with another method gives 405.</li>
-<li><b>Dependencies run, for this route only, 3rd.</b> The handler asked for <code>Depends(current_user)</code>, so FastAPI ran it first and passed its result in. This is where authentication, a per-request database session and permission checks live; raising here answers 401 or 403 before the handler runs.</li>
-<li><b>Inputs are parsed and validated.</b> Path and query parameters, headers and the JSON body are converted to the declared types; a failure answers 422 without running the handler (section 3). <code>/trace</code> has no body, so only the header was read. Neither the router nor validation writes to the log, so these two stages carry no number.</li>
-<li><b>The handler runs, 4th.</b> Only now does your code run, with typed arguments and a known user. It returned a dict; FastAPI serialises it to JSON.</li>
-<li><b>The response goes back out, innermost first.</b> The middlewares leave in reverse order (added first leaves 5th, added second 6th), so the outermost one can time the whole request and add headers to every response. Then uvicorn writes the bytes.</li>
-</ol>
-<p class="small mute">Recorded 2026-10-24 by <code>src/service/run_experiments.py</code>. Two middlewares were registered, "added first" then "added second"; the log shows the one added second ran outermost (it entered first and left last). The scope is printed as the app received it (client port elided).</p>
-<p><b>Order is a design decision.</b> The middleware registered last wraps everything else, so register the request-ID and timing middleware last (outermost): then they see every request, including the ones an inner stage rejects (no route: 404 or 405; a dependency: 401; validation: 422), and they time the whole trip back out.</p>
-</section>
-</div></div>
-<details class="xc"><summary>Every exchange the chat API produced (20 captured requests and responses, every line explained)</summary><div id="t-wl">
-<p class="small">Real bytes, captured on 2026-10-04 by <code>src/service/capture.py</code>, which starts <code>app.py</code> and talks to it over a raw socket so nothing is reformatted. Pick an exchange, then click any line for what it means. The <code>Connection: close</code> header was added by the capture client so each exchange is one connection; real clients keep connections open. What each header means in HTTP is {{HTTP|n:3c65c17b0d0d811bb035fa3f158b0889}}'s subject; what each error and idempotency response means as a contract is {{Service APIs|n:3c65c17b0d0d81cb88a3f1f63e85f27b}}'s.</p>
-<div id="wl-list"></div>
-<div class="card">
-<div id="wl-title" style="font-weight:600"></div>
-<p class="small" id="wl-desc"></p>
-<div class="grid"><div><div class="small mute">Request</div><div class="raw" id="wl-req"></div></div><div><div class="small mute">Response <span id="wl-ms"></span></div><div class="raw" id="wl-res"></div></div></div>
-<div class="expl" id="wl-x">Click a line.</div>
-<div class="small mute">The same request with curl:</div>
-<div class="raw" id="wl-curl" style="white-space:pre-wrap;overflow-wrap:anywhere"></div>
-</div>
+@app.post("/v1/conversations/{cid}/messages")
+async def send_message(cid: int, body: NewMessage, authorization: str | None = Header(None)):</pre>
+<p><b>Errors: one status code per kind of failure, so the caller knows what to do.</b> The captured answers of v1, from the run below: an empty name, 422; a body that is not JSON at all, 422; no token, 401; a conversation that is not yours, 404; a path that does not exist, 404, and a method the path does not have, 405 (both from FastAPI's router, before any handler); the 101st message of a user who had 100 credits, 402. A 4xx says the request itself was the problem, so most of them fail again if sent unchanged; the exceptions say when to retry (429, too many requests: slow down, then retry; 408, the request took too long to arrive). A 5xx says the server failed and a retry may work.</p>
+<p><b>Authentication and authorization: who is calling, and may they touch this?</b> <b>Authentication</b> establishes who sent the request. v1 gives each user an <b>access token</b> when the user is created: the user's id, a dot, and an <b>HMAC</b> of the id (a keyed hash: a fingerprint of the id computed with a secret only the server knows, so nobody without the secret can make a valid one). The token is not encrypted: anyone holding it can read the user id; the HMAC only stops anyone from forging a token for another id, which is why it is signed even though the user is looked up anyway: the signature proves the server issued it, so the id in it cannot be swapped for another user's. Checking a token needs no stored list of tokens: recompute the fingerprint from the id and compare (v1's <code>need_user</code> still looks the user up, so that a valid-looking token for a user who does not exist fails too). A missing or forged token is answered <b>401</b>. <b>Authorization</b> decides whether that user may touch this object: v1 checks that conversation <code>cid</code> belongs to the caller and answers <b>404</b> if not, the same answer as for a conversation that does not exist, so nobody can probe which conversations exist.</p>
+<pre class="code" id="api-code-auth">def token_for(uid):
+    return f"{uid}." + hmac.new(SECRET.encode(), str(uid).encode(), hashlib.sha256).hexdigest()[:24]</pre>
+<p><b>Security in one paragraph.</b> OWASP's list of the ten leading security risks to APIs (the API Security Top 10, 2023) puts <b>broken object level authorization</b> first: a handler takes an id from the path and returns that object without checking whose it is. The fix is the check above, in every handler that takes an id. The same list's fourth entry, unrestricted resource consumption, is what the limits on <code>content</code> and <code>max_tokens</code> start to address. And the server's <b>secret</b> (the HMAC key) is read from an environment variable, never written in the code; v1's fallback value, <code>world-secret-not-for-production</code>, says why it is only for the lab. The whole list, what v1's token leaves out (it never expires and cannot be revoked) and how secrets are handled in production are in the Advanced tab ({{A3|#t-adv}}); {{Auth|n:3c65c17b0d0d817692dcc8ebd59b5c2b}} owns tokens, keys and OAuth.</p>
+<details class="why"><summary>Two gaps in v1's checks: an unbounded <code>limit</code>, and a token that crashes the check</summary><div><ul>
+<li><code>?limit=0</code> returns every message (<code>[-0:]</code> is the whole list) and <code>?limit=-3</code> all but the first three. Declaring it <code>limit: int = Query(20, ge=1, le=100)</code> gives it the same kind of checks as a body's fields, so a caller cannot ask for everything at once.</li>
+<li>A token for an existing user with a non-ASCII character after the dot (<code>1.é</code>, tried against v1) makes Python's <code>hmac.compare_digest</code>, which <code>need_user</code> uses to compare the tokens, raise an error, since it refuses to compare such strings, so v1 answers 500 instead of 401; comparing the bytes (<code>.encode()</code> on both sides) fixes it.</li></ul></div></details>
+<details class="why"><summary>The captured exchanges with v1: every request and its answer</summary><div>
+<p>Run against v1 (started by Docker as in section 7), one request after another, on @CAP_DATE@:</p>
+<div id="api-ex-list">@CAP_TABLE@</div>
 </div></details>
-
+<div class="wrong"><div class="t">Tempting, but wrong: "a valid token means the request is allowed"</div>A token proves who is calling, nothing more. User 3's token is perfectly valid on <code>GET /v1/conversations/7/messages</code>; whether conversation 7 is user 3's is a second check, in the handler, on every request. Skipping it is OWASP's first entry.</div>
+<details class="dl-chk"><summary><b>Check (optional):</b> user 3 sends <code>POST /v1/conversations/7/messages</code> with a valid token and the body <code>{"content": ""}</code>. Conversation 7 is user 5's. Which answer comes back, and which check produced it?</summary><div>422: validation runs before the handler, and an empty <code>content</code> breaks <code>min_length=1</code>. The ownership check (404) is inside the handler, which never ran. Fix the body and the answer becomes 404.</div></details>
+<div class="box"><div class="t">AT SCALE</div>
+<p>Stripe's API answers 429 (too many requests) when an account sends more than 100 requests a second in live mode (25 in its test sandbox): a status code a client is expected to act on, by slowing down and retrying (Stripe's rate-limit documentation, read 2026-12-20).</p></div>
+<p class="recap"><b>So far:</b> a route sends one method and path to a handler; validation rejects a bad shape (422) before the handler runs; the handler authenticates the caller (401), checks the object is theirs (404) and applies the rules (402); status codes tell the client what happened. v1 has the whole API in @V1_LINES@ lines. Next: v1 is fine for one user. What happens when many users send requests at the same moment?</p>
+<p class="srcs">Sources: the app v1, <code>src/world/app/v1_memory/app.py</code> (FastAPI 0.118, pydantic 2.14, uvicorn 0.37, Python 3.12); the captured exchanges, <code>src/lab/run_lab.py capture</code> (out/capture.json); OWASP API Security Top 10 2023, api-security.owasp.org (read 2026-12-20); Stripe, docs.stripe.com/rate-limits (read 2026-12-20, from the course world's published.json).</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">One request through v1: any stage can answer early</div>
+<div id="api-pipe" class="api-fig"></div>
+<p class="an-cap">Top to bottom, the stages a request passes inside the app's one program: uvicorn reads the bytes, FastAPI's router finds the route, validation checks the body, then the handler checks the token, the owner and the credits. On the right, the answer each stage gives when it stops the request. Only a request that passes every stage gets a 200 or 201.</p>
+</div></div></div></div>

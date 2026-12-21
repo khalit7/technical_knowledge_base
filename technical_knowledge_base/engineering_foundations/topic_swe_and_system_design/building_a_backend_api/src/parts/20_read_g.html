@@ -1,42 +1,39 @@
-
-<section id="s-shut">
-<h2>9. Health checks, startup and graceful shutdown</h2>
-<p>A service is started, checked and stopped by something else: a load balancer, Kubernetes, a deploy script. Each of those asks a question the service must answer honestly.</p>
-<h3>Two health endpoints, two questions</h3>
-<div class="two">
-<div><h4>Liveness: "is this process alive?"</h4><p class="small"><code>GET /livez</code> (the demo's <code>/v1/health</code>) answers 200 from the process itself, touching nothing else. Failing it gets the container <b>restarted</b>, so it must not check the database: when the database has a slow minute, every pod would fail liveness and restart at once.</p></div>
-<div><h4>Readiness: "should traffic come here now?"</h4><p class="small"><code>GET /readyz</code> checks what a request needs (a pooled <code>SELECT 1</code> with a short timeout, the model client configured) and answers 503 while starting, while a dependency is down, and once shutdown begins. Failing it takes the pod <b>out of the load balancer</b>, without a restart.</p></div>
-</div>
-<p class="small mute">Kubernetes' three probes (liveness, readiness, startup), their defaults and the outages caused by probes that check too much are on {{Reliability engineering|n:3ef5c17b0d0d8152b8dececf34196174}}.</p>
-<h3>Startup and shutdown belong to the lifespan hook</h3>
-<p>Open the pool, read the settings, warm the model client once, in the app's <dfn>lifespan</dfn>: code before its <code>yield</code> runs before the first request, code after it once the server has drained. A pool opened lazily inside the first request makes the first users slow; one closed nowhere leaves connections for Postgres to time out.</p>
-</section>
-<div class="s3sp"><div class="s3R"><div id="stg-shut"></div></div><div class="s3L">
-<h3 id="s-stop">What a stop actually looks like</h3>
-<p>Kubernetes stops a pod by sending SIGTERM to the container's main process; "The default <code>terminationGracePeriodSeconds</code> setting is 30 seconds", after which "The container runtime sends <code>SIGKILL</code> to any processes still running" ({{Kubernetes, pod lifecycle|https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/}}). Removal from the load balancer happens "At the same time as the kubelet is starting graceful shutdown", not before it. Here is what uvicorn does with that SIGTERM, recorded with a slow request, an idle keep-alive connection and a background job in flight. <b>Predict</b>: does the slow request get its answer? Fig. 5 replays the recording <span class="real">recorded</span> on the run's own clock: <code>exp_app.py</code> under uvicorn 0.54.0, a 3 s request sent at about 0.2 s, a 3 s background job at about 0.3 s, SIGTERM at about 1.0 s, then a new connection and a request on the idle keep-alive connection (times in ms from the start of the run, the same clock for server and clients).</p>
-<div class="s3chips" id="shut-mode"><button data-m="0" class="on">uvicorn default</button><button data-m="1">--timeout-graceful-shutdown 1</button></div>
-<ol class="sx" id="sx-shut-0">
-<li><b>Three things in flight.</b> A request on a keep-alive connection was answered (200 at 133 ms) and the connection stays open, idle; a 3 s request was sent at 208 ms (its handler started at 213 ms); a request that left a 3 s background job running got its answer at 316 ms, and the job runs on in the same process.</li>
-<li><b>SIGTERM at 1,003 ms, and uvicorn starts shutting down.</b> The signal handler only sets a flag; the main loop checks it every 0.1 s and logs "Shutting down" at 1,063 ms. It closes the listening socket and asks every connection to close after its current response, so the idle keep-alive connection closes now; "Waiting for connections to close" follows at 1,165 ms.</li>
-<li><b>New work bounces.</b> A new connection at 1,310 ms is refused (ConnectionRefusedError), and a request on the old keep-alive connection at 1,410 ms fails with RemoteDisconnected. A load balancer that still routes here gets errors, which is why a preStop sleep exists; clients must retry such requests on a new connection, elsewhere.</li>
-<li><b>The slow request finishes normally:</b> 200 OK at 3,218 ms. Graceful shutdown waited for it.</li>
-<li><b>The background job is awaited.</b> uvicorn logs "Waiting for background tasks to complete" at 3,315 ms and the job is done at 3,317 ms: it waits for tasks after connections.</li>
-<li><b>Lifespan shutdown, then exit.</b> The code after the lifespan <code>yield</code> (close the pool) runs at 3,416 ms, and the process exits at 3,426 ms, 2,423 ms after SIGTERM, well inside the 30 s grace period.</li>
-</ol>
-<ol class="sx" id="sx-shut-1" hidden>
-<li><b>The same three things in flight.</b> The keep-alive request answered at 126 ms, the 3 s request sent at 206 ms, the background job's request answered at 310 ms.</li>
-<li><b>SIGTERM at 1,009 ms.</b> "Shutting down" at 1,110 ms; the socket closes, and "Waiting for connections to close" follows at 1,211 ms.</li>
-<li><b>New work bounces.</b> A new connection at 1,309 ms is refused; the request on the idle keep-alive connection at 1,403 ms fails with RemoteDisconnected.</li>
-<li><b>The timeout expires and both tasks are cancelled.</b> "Cancel 2 running task(s), timeout graceful shutdown exceeded" at 2,214 ms, about a second after shutdown began: the slow request is cut without a response (its client sees RemoteDisconnected at 2,221 ms) and the background job is cancelled; the lifespan shutdown runs at 2,215 ms.</li>
-<li><b>Exit at 2,235 ms,</b> 1,226 ms after SIGTERM, with neither the request nor the job finished.</li>
-</ol>
-<p>Both runs follow uvicorn's <code>Server.shutdown</code> in <code>uvicorn/server.py</code> (0.54.0): close the listeners, ask each connection to shut down, wait for connections and then tasks up to the timeout, cancel what is left, run the lifespan shutdown. The process then re-raises the signal it caught, so its exit status is "killed by SIGTERM" (143 in a shell) even after a clean drain.</p>
-</div></div>
-<div class="cost"><div class="t">The shutdown checklist for a service behind a load balancer</div>
+<div class="s3sp"><div class="s3L">
+<section id="api-cont">
+<h2><span class="num">7</span>Containers: the app, packaged with its limits</h2>
+<p class="dl-def"><b>A container</b> is a program packaged with everything it needs (its files, its Python and libraries) and started by Docker in its own isolated view of the machine, with its own limits on CPU and memory (lesson 0's definition). It starts from an <b>image</b>: a read-only package built in <b>layers</b>, one per instruction of a <b>Dockerfile</b>, the recipe.</p>
+<p><b>The worked instance: the course's image, <code>swe-world-app:1</code>.</b> Its Dockerfile, which every run of this lesson used:</p>
+<pre class="code" id="api-code-docker">FROM python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14
+WORKDIR /srv
+COPY app/requirements.txt .
+RUN pip install --no-cache-dir -q --require-hashes -r requirements.txt
+COPY app/schema.sql app/seed.sql ./
+COPY app/v1_memory ./v1_memory
+COPY app/v2_postgres ./v2_postgres
+COPY app/v3/chatapp ./v3/chatapp
+COPY model_stub/stub.py ./stub/stub.py
+WORKDIR /srv/v3
+ENV PYTHONUNBUFFERED=1
+EXPOSE 8000
+CMD ["uvicorn", "chatapp.main:app", "--host", "0.0.0.0", "--port", "8000", "--log-level", "warning", "--timeout-graceful-shutdown", "30"]</pre>
+<p>It starts from the official slim Python image, pinned by its digest (a hash of its content, so the same bytes every time), installs the exact library versions of a <b>lock file</b> (every library pinned to one version, with the hash of its file), then copies the code: the database's schema and seed data (used from lesson 2 on), the app's three versions and the stub, one <code>COPY</code> each. <code>CMD</code> starts v3, the course's complete version; every run in this lesson replaced it with its own command (v1, or the lab server). The code comes last, after the libraries, so a code change rebuilds only the <code>COPY</code> layers from the changed one onwards, and the @L_DEPS@ MB of libraries come from Docker's build cache (the layers it kept from the last build). Started with <code>docker run</code> (v1, one core, 512 MiB), the app answered its first request @C_START@ ms after the command was typed (median of 5) and used @C_MEM@ MiB of memory while idle.</p>
+<details class="why"><summary>The Dockerfile line by line, and what each layer weighs</summary><div>
 <ul>
-<li><b>Keep serving briefly after SIGTERM.</b> uvicorn refuses new connections immediately, but the balancer may still route to the pod for a moment while endpoints update. The common fix is a <code>preStop</code> hook that sleeps a few seconds before the signal, so the pod leaves the balancer first; the sleep counts against the 30 s.</li>
-<li><b>Bound the drain below the grace period.</b> Set <code>--timeout-graceful-shutdown</code> (or your server's equivalent) a few seconds under <code>terminationGracePeriodSeconds</code>, so cancellation and the lifespan shutdown run before SIGKILL, which runs nothing.</li>
-<li><b>Long streams outlive any grace period.</b> A model reply can stream for minutes; decide whether to raise the grace period for that deployment, or cut streams and let clients retry with their idempotency key.</li>
-<li><b>Background work in the process dies with it</b> once the timeout passes (section 8): what must happen goes on a queue.</li>
-</ul></div>
-
+<li><code>WORKDIR</code> sets the folder that later lines, and the program, run in. <code>ENV PYTHONUNBUFFERED=1</code> makes Python write each log line at once instead of holding it in a buffer, so <code>docker logs</code> shows it as it happens. <code>EXPOSE 8000</code> only records the port the program listens on; publishing it is <code>docker run -p</code>'s job.</li>
+<li><code>--require-hashes</code> makes pip refuse any file whose hash differs from the one written in the lock file, so a tampered or changed download stops the build.</li>
+<li><code>--host 0.0.0.0</code> makes uvicorn listen on every <b>network interface</b> of the container (an interface is one network connection of a machine, with its own address; a container has its own 127.0.0.1, reachable only from inside it, and one virtual network card). With the default, 127.0.0.1, a <b>forwarded port</b> (<code>docker run -p 8000:8000</code>: Docker passes connections to the host's port on to the container's) could not reach it.</li>
+<li>The layers, from <code>docker history</code> (unpacked sizes): a minimal Debian, @L_OS@ MB; Python 3.12 with a few system packages (certificates, time zones), @L_PY@ MB; the libraries, @L_DEPS@ MB; the app's code, @L_CODE@ kB in @L_COPIES@ <code>COPY</code> layers; about @IMG_UNPACKED@ MB in all, of which about @SLIM_UNPACKED@ MB is the slim Python image. <code>docker image ls</code> showed @IMG_SIZE@ MB: on this machine Docker keeps images in containerd's store and counts the unpacked layers plus the compressed copy it downloaded or built, @IMG_COMP@ MB.</li>
+<li>Of the @C_START@ ms to the first answer, <code>docker run</code> itself returned after about @C_RUN@ ms; the rest is the program starting until uvicorn answers, not broken down further.</li>
+</ul></div></details>
+<p><b>The limits come with how the container is started.</b> They are set by <code>docker run</code> or the compose file, not stored in the image; every run in this lesson set them: the cores the container may use (<code>--cpuset-cpus</code>, here cores 12 to 15, or fewer) and its memory (<code>--memory</code>, 1 GiB; 512 MiB for the start-up runs). Docker can also cap a share of CPU time instead of naming cores (<code>--cpus</code>). They are why section 5's four workers on one core did no better than one: the container had one core to give. A container that reaches its memory limit first slows down: by default Docker also lets it use as much swap (disk space used as overflow memory) as its limit, on a host that has swap, so memory pages (the fixed-size blocks memory is managed in) move to disk. Past both, the <b>kernel</b> (the core of the operating system) runs its out-of-memory killer, which kills a process inside the container, usually the largest; the container ends only if that process is the main one, the program Docker started (below) ({{Operating systems: containers and isolation|n:3f05c17b0d0d8156a841e4bf28f11293}} owns the cgroups behind both limits).</p>
+<p><b>One more thing the package decides: who is told to stop.</b> The program named by <code>CMD</code> becomes process number 1 (PID 1) inside the container, and it alone receives the signal (a short notice the operating system delivers to a process, such as "please stop") Docker sends when the container is stopped. Written as a JSON list (the <b>exec form</b>, as above), uvicorn is PID 1. Written as a plain string (the <b>shell form</b>, <code>CMD uvicorn app:app</code>), Docker starts a shell that starts uvicorn, and the shell does not pass the signal on. FastAPI's deployment guide: "Make sure to always use the exec form of the CMD instruction". Section 8 measures what goes wrong.</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "a container is a small virtual machine"</div>A virtual machine runs its own operating system kernel on simulated hardware. A container is an ordinary process on the host's own kernel, with a restricted view (its own files, process numbers and network) and limits; the image's @L_OS@ MB Debian layer is the files of a minimal Linux (libraries and tools), with no kernel in it. That is why it starts in about @C_START@ ms and why <code>--cpuset-cpus</code> names the host's real cores.</div>
+<details class="dl-chk"><summary><b>Check (optional):</b> you change one line of v1 and rebuild the image. Which layers are rebuilt, and why does the order of the Dockerfile's lines matter?</summary><div>Only the layers from the changed <code>COPY</code> onwards; the OS, Python and the @L_DEPS@ MB of libraries come from the cache. If the code were copied before <code>pip install</code>, every code change would reinstall every library.</div></details>
+<p class="recap"><b>So far:</b> an image packages the app with its exact Python and libraries in layers; a container runs it on the host's kernel with limits on cores and memory; the program in <code>CMD</code> is PID 1 and receives the stop signal. Next: what happens to the replies in flight when the container is told to stop?</p>
+<p class="srcs">Sources: the course world's <code>app/Dockerfile</code> and its image (built 2026-12-20); this lesson's run <code>container</code> (<code>docker history</code> and five starts of v1 with <code>docker run</code> on core 14, 512 MiB, timed to the first answer of <code>GET /openapi.json</code>; memory from <code>docker stats</code>); FastAPI, "FastAPI in Containers: Docker", fastapi.tiangolo.com/deployment/docker (read 2026-12-20); image sizes, <code>docker image inspect</code> and <code>docker image ls --tree</code> (<code>src/lab/out/image_size.json</code>); Docker, "Resource constraints", docs.docker.com/engine/containers/resource_constraints (swap and the out-of-memory killer).</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">The image's layers: the app's code is the thinnest</div>
+<div id="api-contfig" class="api-fig"></div>
+<p class="an-cap">The layers of <code>swe-world-app:1</code>, left to right in the order they are built, in MB unpacked (from <code>docker history</code>): Debian @L_OS@, Python @L_PY@, the libraries @L_DEPS@, the code @L_CODE@ kB (too thin to see). A code change rebuilds only the <code>COPY</code> layers from the changed one onwards; the layers below come from the cache.</p>
+</div></div></div></div>

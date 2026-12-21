@@ -1,79 +1,53 @@
-// Click every control at 390 px dark and 920 px light; fail on errors, NaN, undefined, Infinity or sideways scroll;
-// compare the page's calculators and prose numbers with recompute.py; confirm nothing moves by itself under reduced motion (390 px pass;
-// autoplay on view, the step lists and the 3D stages are checked by check_stages.mjs);
-// save element screenshots to ../.shots/.
-// Run from the repo root: node technical_knowledge_base/engineering_foundations/topic_swe_and_system_design/building_a_backend_api/src/check_page.mjs
-import { createRequire } from 'module'; import path from 'path'; import fs from 'fs'; import { execSync } from 'child_process';
-const require = createRequire(path.resolve('html_utils/package.json'));
-const puppeteer = require('puppeteer');
-const base = path.resolve('technical_knowledge_base/engineering_foundations/topic_swe_and_system_design/building_a_backend_api');
-const shots = path.join(base, '.shots'); fs.mkdirSync(shots, { recursive: true });
-const ref = JSON.parse(execSync('python3 recompute.py', { cwd: path.join(base, 'src') }).toString());
-const browser = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
-const problems = []; let actions = 0;
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-const eq = (a, b, l) => { if (JSON.stringify(a) !== JSON.stringify(b)) problems.push(l + ': page ' + JSON.stringify(a) + ' vs recompute ' + JSON.stringify(b)) };
-for (const [w, scheme, motion] of [[390, 'dark', 'reduce'], [920, 'light', 'no-preference']]) {
-  const p = await browser.newPage();
-  await p.setViewport({ width: w, height: 900 });
-  await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: motion }]);
-  p.on('pageerror', e => problems.push(w + ' pageerror ' + e.message));
-  p.on('console', m => { if (m.type() === 'error') problems.push(w + ' console ' + m.text()) });
-  await p.goto('file://' + path.join(base, 'index.html'));
-  await p.evaluate(() => { try { localStorage.clear() } catch (e) {} });
-  const tab = async t => { await p.click('#tabs button[data-t="' + t + '"]'); await sleep(150) };
-  const check = async label => {
-    actions++;
-    const r = await p.evaluate(() => {
-      const t = [...document.querySelectorAll('.tab')].map(x => x.innerText).join(' ');
-      return { bad: /\bNaN\b|\bundefined\b|\bInfinity\b|excerpt not found/.test(t), side: document.documentElement.scrollWidth > innerWidth, err: document.getElementById('jsErr').hidden === false };
-    });
-    if (r.bad) problems.push(w + ' ' + label + ': NaN/undefined/missing excerpt in text');
-    if (r.side) problems.push(w + ' ' + label + ': sideways scroll');
-    if (r.err) problems.push(w + ' ' + label + ': error box shown');
-  };
-  const shot = async (sel, name) => { const el = await p.$(sel); if (el) { await el.scrollIntoView(); await sleep(120); await el.screenshot({ path: path.join(shots, 'el-' + name + '-' + w + '.png') }) } };
-  const clickAll = async sel => { const n = await p.$$eval(sel, a => a.length); for (let i = 0; i < n; i++) { await p.evaluate((s, i) => document.querySelectorAll(s)[i].click(), sel, i); await sleep(30); await check(sel + ' ' + i) } };
-  const steps = async (ctl, label, name) => { const n = await p.$eval('#' + ctl + '-s', e => +e.max + 1); for (let i = 0; i < n; i++) { if (i) await p.evaluate(c => document.getElementById(c + '-f').click(), ctl); await check(label + ' step ' + i); if (name && (i === 0 || i === n - 1 || i === Math.floor(n / 2))) await shot('#' + ctl.replace('-ctl', '-card'), name + '-' + i) } };
-  await tab('t-read'); await check('load');
-  // under reduced motion nothing moves by itself: every 2D stepper and every stage still on its first step after scrolling through the page
-  if (motion === 'reduce') {
-    for (const c of ['stg-hero', 'stg-life', 'stg-pool', 'stg-conc', 'stg-shut', 'rd-llm-card', 'rd-sse-card']) { await p.$eval('#' + c, e => e.scrollIntoView()); await sleep(400) }
-    await sleep(1500);
-    const moved = await p.$$eval('.an-ctl input[type=range][id$="-ctl-s"], .stg-r', a => a.filter(x => +x.value !== 0).map(x => x.id)); if (moved.length) problems.push(w + ' moved under reduced motion: ' + moved.join(','));
+// node <page>/src/check_page.mjs <page index.html> <shots dir outside the repo>   (from the repo root)
+// Lesson 1's own checks: at 390 dark, 920 light and 1400 light: page errors, NaN/undefined/unfilled tokens in every tab,
+// sideways scroll; both steppers (concurrency, shutdown) autoplay once in view, have one list item per step and are stepped
+// to their end; every closed block opened; a screenshot of every figure card; reduced motion: nothing moves by itself.
+import { createRequire } from 'node:module'; import path from 'node:path'; import fs from 'node:fs';
+const R = createRequire(path.resolve('html_utils/package.json')); const puppeteer = R('puppeteer');
+const page_ = path.resolve(process.argv[2]), dir = process.argv[3];
+if (!dir) { console.error('usage: node src/check_page.mjs <index.html> <shots dir>'); process.exit(2); }
+fs.mkdirSync(dir, { recursive: true });
+const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
+const wait = ms => new Promise(r => setTimeout(r, ms));
+let bad = 0;
+const shot = async (h, file, errs, what) => { try { await h.evaluate(e => e.scrollIntoView({ block: 'start' })); await wait(150); await h.screenshot({ path: file }); } catch (e) { errs.push(`screenshot ${what}: ${e.message.slice(0, 60)}`); } };
+const STEP = [['conc', 'api-conc-card', 'api-conc-ctl', 'sx-api-conc'], ['shut', 'api-shut-card', 'api-shut-ctl', 'sx-api-shut']];
+for (const [scheme, width] of [['dark', 390], ['light', 920], ['light', 1400]]) {
+  const p = await b.newPage(); const errs = [];
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && !/kb_index\.json|ERR_NETWORK|kb_buddy/.test(m.text()) && errs.push(m.text()));
+  await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
+  await p.goto('file://' + page_); await wait(400); await p.click('button[data-t=t-read]'); await wait(300);
+  for (const [n, card, ctl, list] of STEP) {
+    if (!(await p.$('#' + card))) { errs.push('missing #' + card); continue; }
+    await p.$eval('#' + card, e => e.scrollIntoView({ block: 'center' })); await wait(1500);
+    const btn = await p.$eval(`#${ctl} .an-play`, e => e.textContent).catch(() => '');
+    if (!/Pause|Replay/.test(btn)) errs.push(`${n} does not autoplay (${btn})`);
+    const steps = await p.$$eval(`#${list} li`, l => l.length), max = await p.$eval(`#${ctl} input[type=range]`, e => +e.max + 1).catch(() => -1);
+    if (max < 0) { errs.push(`${n}: no controls`); continue; }
+    if (steps !== max) errs.push(`${n}: list ${steps} vs steps ${max}`);
+    for (let i = 0; i < max; i++) { await p.$eval(`#${list} li:nth-child(${i + 1})`, e => e.click()); await wait(200);
+      await shot(await p.$('#' + card), `${dir}/${n}-${i}-${scheme}-${width}.png`, errs, `${n} ${i}`); }
   }
-  await shot('#rd-onion-svg', 'onion');
-  // section 5: hold slider and N+1 presets, against recompute.py
-  eq(await p.evaluate(() => [DL.held(10), Math.round(DL.released() * 10) / 10]), [ref.hold.held_10s, ref.hold.released], 'hold');
-  eq(await p.evaluate(() => Object.fromEntries(DL.RTT.map(r => [String(r[0]), { many: Math.round(DL.n1(r[0]).many * 1000) / 1000, one: DL.n1(r[0]).one }]))), ref.n1, 'n1');
-  for (const v of ['0.5', '10', '30']) { await p.$eval('#rd-hold-s', (e, v) => { e.value = v; e.dispatchEvent(new Event('input')) }, v); await check('hold ' + v) }
-  await p.$eval('#rd-hold-s', e => { e.value = '10'; e.dispatchEvent(new Event('input')) }); await shot('#rd-hold-card', 'hold');
-  for (const v of ['0', '1', '2', '3']) { await p.$eval('#rd-n1-s', (e, v) => { e.value = v; e.dispatchEvent(new Event('input')) }, v); await check('n1 ' + v) }
-  await p.$eval('#rd-n1-s', e => { e.value = '2'; e.dispatchEvent(new Event('input')) }); await shot('#rd-n1-card', 'n1');
-  // section 6: four styles (the stage's mode chips; the summary under it)
-  for (const m of ['blocking', 'await', 'def', 'w4']) { await p.click('#conc-mode button[data-m="' + m + '"]'); await sleep(100); await check('styles ' + m) }
-  await shot('#rd-sty-sum', 'styles-summary');
-  // sections 7 and 8 figures
-  await shot('#rd-cfg-svg', 'cfg'); await shot('#rd-bg-svg', 'bg');
-  // section 9: both variants (the stage's mode chips)
-  for (const m of ['0', '1']) { await p.click('#shut-mode button[data-m="' + m + '"]'); await sleep(100); await check('shutdown ' + m) }
-  // section 10: handler stepper, then the stream replay to its end
-  await steps('rd-llm-ctl', 'llm', 'llm');
-  await steps('rd-sse-ctl', 'sse'); eq(await p.$eval('#rd-sse-ui', e => e.textContent.trim()), 'Here is a short reply.', 'sse final text'); await shot('#rd-sse-card', 'sse');
-  // play buttons and speed selects, then the exchanges block (open it, every exchange, every line)
-  await clickAll('.an-play'); await sleep(300); await clickAll('.an-play');
-  await p.$$eval('details', ds => ds.forEach(d => d.open = true)); await check('details open');
-  await clickAll('#wl-list button');
-  const wl = await p.$$eval('#wl-res .ln', a => a.length); for (let i = 0; i < wl; i++) await p.evaluate(i => document.querySelectorAll('#wl-res .ln')[i].click(), i);
-  await check('wire lines'); await shot('#t-wl', 'wire');
-  // prose numbers come from the runs
-  const text = await p.$eval('#t-read', e => e.textContent.replace(/\s+/g, ' '));
-  for (const s of ref.prose) if (!text.includes(s)) problems.push(w + ' prose missing: ' + s);
-  await clickAll('#rd-nav a');
-  await tab('t-more');
-  const bad = await p.$$eval('#t-more a[href^="http"]', a => a.filter(x => x.target !== '_blank' || !/noopener/.test(x.rel)).length); if (bad) problems.push(bad + ' links without target/rel');
-  await check('more');
-  await p.close();
+  for (const id of ['api-sys', 'api-pipe', 'api-srvfig', 'api-loopfig', 'api-blockfig', 'api-cpufig', 'api-streamfig', 'api-contfig', 'api-sumsys']) {
+    const el = await p.$('#' + id); if (!el) { errs.push('missing #' + id); continue; }
+    const empty = await el.evaluate(e => !e.querySelector('svg,canvas')); if (empty) errs.push(`#${id} drew nothing`);
+    await el.evaluate(e => e.scrollIntoView({ block: 'center' })); await wait(150);
+    await shot(await el.evaluateHandle(e => e.closest('.card') || e), `${dir}/${id}-${scheme}-${width}.png`, errs, id);
+  }
+  for (const t of ['t-read', 't-adv', 't-more']) {
+    await p.click(`button[data-t=${t}]`); await wait(300);
+    await p.$$eval(`#${t} details`, d => d.forEach(x => x.open = true)); await wait(100);
+    const txt = await p.$eval('#' + t, el => el.innerText);
+    if (/\bNaN\b|\bundefined\b|\bInfinity\b/.test(txt)) errs.push(`${t}: NaN/undefined`);
+    if (/@[A-Z][A-Z0-9_]+@/.test(txt)) errs.push(`${t}: unfilled token ${txt.match(/@[A-Z][A-Z0-9_]+@/)[0]}`);
+    if (await p.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) errs.push(`${t}: sideways scroll`);
+  }
+  const box = await p.$eval('#jsErr', d => d.hidden ? '' : d.textContent); if (box) errs.push(box);
+  console.log(scheme, width, errs.length ? errs : 'clean'); bad += errs.length; await p.close();
 }
-await browser.close();
-console.log(JSON.stringify({ actions, problems }, null, 1));
+{ const p = await b.newPage(); await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.setViewport({ width: 1400, height: 900 });
+  await p.goto('file://' + page_); await wait(300); await p.click('button[data-t=t-read]');
+  for (const [n, card, ctl] of STEP) { if (!(await p.$('#' + card))) continue; await p.$eval('#' + card, e => e.scrollIntoView({ block: 'center' })); await wait(1500);
+    const v = await p.$eval(`#${ctl} input[type=range]`, e => +e.value).catch(() => 0); console.log('reduced motion:', n, 'at step', v, v === 0 ? 'ok' : 'MOVED'); if (v) bad++; }
+  await p.close(); }
+await b.close(); console.log(bad ? `problems ${bad}` : 'problems 0'); process.exit(bad ? 1 : 0);

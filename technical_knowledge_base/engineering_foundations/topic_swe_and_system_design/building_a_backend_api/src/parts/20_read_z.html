@@ -1,0 +1,56 @@
+<section id="api-sum">
+<h2>Summary for later</h2>
+<div class="sum">
+<p class="slogan">A server is a loop that turns requests into responses without blocking the next one.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<ol class="dl-core">
+<li><b>Routes and handlers</b>: a route maps a method and path to a handler; before the handler runs, the framework validates the request (422), and the handler checks who is calling (401), whether the object is theirs (404) and the business rules (402); an error is an answer with a status and a JSON body.</li>
+<li><b>Concurrency</b>: how many requests a server holds in progress at once. <b>The holding rule</b>: it finishes at most places &divide; seconds each request holds a place (one thread and a 100 ms wait: 10 a second; at 50 a second offered, the line grew without end and the p99 reached @OAT50_P99S@ s). Threads give more places (FastAPI's pool: 40).</li>
+<li><b>The event loop</b>: one thread runs many coroutines, switching at every <code>await</code>; a waiting request holds no thread, so one process answered every one of 600 waits a second (@ASY600_TPUT@ by the lesson's measure, whose span includes the last reply's 100 ms) at a p99 of @ASY600_P99@ ms, but the loop is only as concurrent as the library it awaits (the app's httpx client managed far fewer).</li>
+<li><b>Blocking the event loop</b>: one blocking call inside <code>async def</code> freezes every request in the process, health checks included (back to @BLK50_TPUT@ a second); give it a thread or use the async library.</li>
+<li><b>Worker processes and the GIL</b>: Python computes on one core per process; for CPU work, run one process per core (four workers: @CPU_W4_RPS@ against @CPU_ASY_RPS@ a second); for waiting, workers multiply what one process does.</li>
+<li><b>Streaming responses</b>: send the reply as it is made (SSE); the first token after @ST_FIRST@ ms instead of the whole after @WH_DONE@ ms, the same total.</li>
+<li><b>Containers</b>: an image of layers (the code @L_CODE@ kB on @L_DEPS@ MB of libraries); a container runs it on the host's kernel with CPU and memory limits, started in about @C_START@ ms; the <code>CMD</code> program is PID 1.</li>
+<li><b>Graceful shutdown</b>: on SIGTERM stop accepting, drain under a bound below the platform's deadline, clean up, exit 0; only if the server is the process that receives the signal.</li>
+</ol>
+<p><b>The puzzle, answered.</b> A program answers many users at once by never letting one request's waiting hold the others up: it waits for many at the same time (an event loop, or threads), and computes on as many cores as it has processes.</p>
+<div class="tw"><table class="dl-t">
+<tr><th>Measured (50 requests a second, each waiting 100 ms)</th><th>Why</th><th>Section</th></tr>
+<tr><td>One at a time: @OAT50_TPUT@ a second, p99 @OAT50_P99S@ s</td><td>The holding rule: 1 place &divide; 0.1 s = 10 a second; the other 40 a second queue for ever</td><td>2</td></tr>
+<tr><td>40 threads or the event loop: all of them, p99 @THR50_P99@ and @ASY50_P99@ ms</td><td>Enough places: 40 threads or as many coroutines as needed</td><td>2, 3</td></tr>
+<tr><td>Event loop with one blocking call: @BLK50_TPUT@ a second</td><td>The blocking call holds the loop's one thread</td><td>4</td></tr>
+<tr><td>At 600 a second: the loop @ASY600_TPUT@, 40 threads @THR600_TPUT@</td><td>The loop has no fixed number of places; 40 threads at most 400 by the holding rule (@THR_CLOSED40@ measured with 40 steady users, @THR_CLOSED200@ with 200, @THR600_TPUT@ when overloaded)</td><td>3</td></tr>
+</table></div>
+<p><b>Rules to reuse</b></p>
+<div class="tw"><table class="dl-t">
+<tr><th>Rule</th><th>Says</th></tr>
+<tr><td>The holding rule</td><td>Most finished a second = places &divide; seconds each request holds one (lesson 5's Little's law turned around)</td></tr>
+<tr><td>Which concurrency</td><td>Waiting: an event loop. A library that only blocks: a thread. Python computing: processes, one per core</td></tr>
+<tr><td>Streaming time</td><td>Last token &asymp; first token + (tokens &minus; 1) &times; time per token (lesson 0)</td></tr>
+<tr><td>Stopping</td><td>The server is PID 1; its drain is bounded below the platform's grace period</td></tr>
+</table></div>
+<div class="tw"><table class="dl-t">
+<tr><th>Term</th><th>Meaning</th></tr>
+<tr><td>Route; handler; path and query parameters; request body</td><td>Method plus path; the function that answers it; values in the path and after <code>?</code>; the JSON sent with the request</td></tr>
+<tr><td>Validation; 422; 401; 404; 402</td><td>Checking a request's shape before the handler; bad shape; no or bad token; no such object (or not yours); not enough credits</td></tr>
+<tr><td>Concurrency; throughput</td><td>Requests held in progress at once; requests finished per second</td></tr>
+<tr><td>Thread; thread pool</td><td>A line of execution the OS schedules; threads made when needed and reused that run blocking handlers, at most 40 at once (AnyIO's default, under FastAPI)</td></tr>
+<tr><td>Coroutine; <code>await</code>; event loop</td><td>A function that can pause; the point where it pauses; the one thread that runs ready coroutines by turns</td></tr>
+<tr><td>Blocking call</td><td>A call that waits without letting the thread do anything else</td></tr>
+<tr><td>Worker process; GIL</td><td>A copy of the server in its own process; the lock that lets one thread run Python at a time in a process</td></tr>
+<tr><td>Streaming response; SSE</td><td>A body sent in pieces as it is made; the <code>text/event-stream</code> format of <code>data:</code> lines</td></tr>
+<tr><td>Image; layer; container; PID 1</td><td>The read-only package; one step of it; the program running from it with limits; the program that gets the signals</td></tr>
+<tr><td>SIGTERM; SIGKILL; graceful shutdown; drain</td><td>Please stop; stop now; finishing in-flight work before exiting; the waiting for it</td></tr>
+</table></div>
+<p><b>You can now</b> read a FastAPI handler and say what happens before it runs; say how many requests a second a server can take from how many places it has and how long each is held; choose between threads, an event loop and processes from the kind of work; find a blocking call in async code by its symptom; explain why streaming feels faster; read a Dockerfile and its layers; and say what happens to requests in flight when a container stops.</p>
+</div>
+<div class="s3sp"><div class="s3L">
+<p><b>What is still broken, and next:</b> {{lesson 2, The database behind a service|../database_behind_a_service/}}. v1 keeps its users, conversations and credits in Python dictionaries: a restart loses everything, and two workers or two containers each have their own copy, so a user created on one is unknown to the other. Lesson 2 moves the data into Postgres (the app's version v2), with SQL, transactions that keep two requests from spending the same last credit, connection pools and what happens when they run out, and migrations.</p>
+<p class="small mute">The Advanced tab keeps ASGI and FastAPI's stages (middleware, dependencies), validation in depth and JSON's rules, the OWASP API risks against v1 and secrets, the concurrency runs in detail (threads overloaded, the workers' 40 ms and their spread, the open-file limit, the real model call), streaming in production, health checks and the stop sequence, background work, the message handler in production, what v1 still lacks, and the run details with what moved where.</p>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">The growing diagram: this lesson's wall, and what it adds</div>
+<div id="api-sumsys"></div>
+<p class="an-cap">The app as lesson 0 drew it. The wall this lesson met is one request holding up the others; what it added is inside the app's box: an event loop, worker processes, a streamed reply, a container that stops cleanly. The data still lives inside the box, which is lesson 2's wall.</p>
+</div></div></div></div>
+</section>
+</div>

@@ -1,0 +1,26 @@
+# Lesson 1's lab stack (project swe-l1): the model stub and one server under test, both from the world's image.
+# APP_CMD picks the server (uvicorn flags, workers), APP_CPUSET its cores; STUB_TTFT_MS the stub's delay.
+# Nothing here touches a GPU. Ports on 127.0.0.1 only. Started and stopped by run_lab.py (always down -v).
+services:
+  stub:
+    image: swe-world-app:1
+    command: ["uvicorn", "stub:app", "--app-dir", "/srv/stub", "--host", "0.0.0.0", "--port", "8000", "--log-level", "warning"]
+    environment: {TTFT_MS: "${STUB_TTFT_MS:-35.1}", TPOT_MS: "${STUB_TPOT_MS:-9.73}", CURVE: flat}
+    ports: ["127.0.0.1:58190:8000"]
+    cpuset: "10,11"
+    cpus: 2
+    mem_limit: 512m
+    ulimits: {nofile: {soft: 65536, hard: 65536}}   # as the app's (review round 1)
+    healthcheck: {test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"], interval: 1s, timeout: 3s, retries: 60}
+  app:
+    image: swe-world-app:1
+    working_dir: ${APP_DIR:-/lab}
+    command: ${APP_CMD:-uvicorn conc_app:app --host 0.0.0.0 --port 8000 --log-level warning}
+    environment: {STUB: "http://stub:8000", MODEL_URL: "http://stub:8000", THREADS: "${THREADS:-40}", WORK: "${WORK:-170000}", NODELAY: "${NODELAY:-0}"}
+    ulimits: {nofile: {soft: 65536, hard: 65536}}   # Docker's default here is 1,024 open files: it capped the threaded server at 600/s (review round 1)
+    volumes: ["./conc_app.py:/lab/conc_app.py:ro"]
+    ports: ["127.0.0.1:58180:8000"]
+    cpuset: "${APP_CPUSET:-12,13,14,15}"
+    mem_limit: 1g
+    stop_grace_period: ${STOP_GRACE:-10s}
+    depends_on: {stub: {condition: service_healthy}}

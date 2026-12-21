@@ -1,0 +1,46 @@
+
+<section id="dbs-sum">
+<h2>Summary for later</h2>
+<div class="sum">
+<p class="slogan">The database is the one place where every request meets every other.</p>
+<p><b>This lesson's 6 core ideas:</b></p>
+<ol class="dl-core">
+<li><b>Tables, keys and SQL</b>: one table per kind of thing, rows with typed columns; a primary key names a row, a foreign key points at one; SQL says which rows, with values passed as parameters (never pasted in); constraints are rules Postgres enforces on every write.</li>
+<li><b>Indexes</b>: a sorted structure (a B-tree) that lets Postgres jump to rows; the read path's index turns a scan of 600,000 rows (@I_SEQ_MS@ ms) into a lookup of 6 (@I_IDX_MS@ ms); it costs space and a little on every write; check with <code>EXPLAIN ANALYZE</code>, on the plan the app actually runs (section 2's aside).</li>
+<li><b>Transactions</b>: all or nothing (atomicity); one unit of work, one transaction, nothing slow inside it (@A_TX0_TAKEN@ credits lost without one, 0 with one).</li>
+<li><b>Isolation and the lost update</b>: at Postgres's default level, read committed, read-then-write in the app loses updates (@B_NAIVE_LOST@ of 200); check-then-change in one place: one conditional <code>UPDATE</code>, a row lock (<code>FOR UPDATE</code>), or serializable with retries.</li>
+<li><b>Connection pools</b>: a connection costs @P_CONNECT@ ms to open, so borrow one from a pool; the pool rule: connections busy = requests per second &times; seconds held; past the pool, requests wait (or fail fast with a limit); never hold one through slow work.</li>
+<li><b>Migrations</b>: versioned schema changes, each under a lock; metadata-only changes are instant; rewrites block reads and writes; a plain index build blocks writes (reads continue), which is fine on a table no one is writing; a lock timeout stops one long transaction from turning an instant change into an outage; expand, then contract.</li>
+</ol>
+<p><b>The puzzle, answered.</b></p>
+<div class="tw"><table class="dl-t">
+<tr><th>Measured</th><th>Why</th><th>Section</th></tr>
+<tr><td>50 spends at a balance of 10: @L_NAIVE_CHARGED@ charged, balance @L_NAIVE_FINAL@</td><td>Each request read the balance, then wrote back its own value minus one; between the read and the write, other requests read the same old value (read committed does not stop this), so their writes overwrote each other: lost updates</td><td>4</td></tr>
+<tr><td>The same with one <code>UPDATE ... WHERE balance &gt;= 1</code>: exactly 10</td><td>The check and the change happen inside Postgres in one statement, which runs updates of one row one after the other and re-checks the condition</td><td>4</td></tr>
+<tr><td>A transaction around the broken handler did not help</td><td>A transaction is all or nothing against failures; it does not stop other requests reading the row (isolation is a separate promise)</td><td>3, 4</td></tr>
+</table></div>
+<div class="tw"><table class="dl-t">
+<tr><th>Term</th><th>Meaning</th></tr>
+<tr><td>Table, row, column; schema</td><td>One kind of thing; one item; one named, typed field; all the tables and their rules</td></tr>
+<tr><td>Primary key; foreign key; constraint</td><td>Names a row; points at another table's row; a rule Postgres enforces on every write</td></tr>
+<tr><td>Parameter ($1); driver</td><td>A value sent apart from the statement's text (no SQL injection); the library through which the app talks to Postgres (asyncpg)</td></tr>
+<tr><td>Index; B-tree; query plan; sequential scan</td><td>A sorted structure to find rows; Postgres's default index; the steps Postgres chose (<code>EXPLAIN ANALYZE</code>); reading every row</td></tr>
+<tr><td>Prepared statement; generic plan (both in section 2's aside)</td><td>A statement planned once and rerun with new values (asyncpg prepares every one); a plan made without the values, which Postgres may switch to after five runs (check with <code>EXPLAIN EXECUTE</code>)</td></tr>
+<tr><td>Transaction; commit; rollback; atomicity; autocommit</td><td>Statements applied all or nothing; make permanent; throw away; the all-or-nothing promise; a lone statement committed by itself</td></tr>
+<tr><td>Isolation; isolation level; anomaly; lost update</td><td>What concurrent transactions see of each other; the promise chosen (read committed, serializable); a result no one-at-a-time order gives; one write overwriting another</td></tr>
+<tr><td>Row lock (<code>FOR UPDATE</code>); serialization failure</td><td>Makes others wait for the row; serializable's refusal (40001), answered by a retry</td></tr>
+<tr><td>Connection; connection pool; the pool rule</td><td>An open session with its own Postgres process; connections opened once and lent; busy = rate &times; time held</td></tr>
+<tr><td>Migration; lock; <code>ACCESS SHARE</code>, <code>ACCESS EXCLUSIVE</code>; metadata only; table rewrite; lock queue; lock timeout</td><td>A versioned schema change; a claim that makes conflicting statements wait; the weakest table lock (every <code>SELECT</code>) and the strongest (everything waits); changing only the catalog's description; copying every row under the lock; requests queued behind a waiting change; give up after this long</td></tr>
+</table></div>
+<p><b>You can now</b> read and write the app's tables in SQL; read a query plan and tell whether an index is used; draw a transaction's boundary; recognise a lost update in code and fix it three ways, knowing what each costs; size a pool with the pool rule and recognise one that has run out; and plan a schema change that keeps a busy table available.</p>
+</div>
+<div class="s3sp"><div class="s3L">
+<p><b>What is still broken, and next: lesson 3, {{Testing and quality|n:3c65c17b0d0d81548848e2ebdd2f63ee}}</b>. Every bug in this lesson passed a quick manual try: the broken spend works perfectly with one user, a missing index is invisible on a small table, a transaction boundary in the wrong place matters only when something fails. How do you know the app still works after a change? Lesson 3 writes tests that check behaviour every time, including one that sends 50 spends at once against a balance of 10 against a real Postgres in a container.</p>
+<p class="small mute">The Advanced tab keeps the full query plans, every repeat of every run, the old Building a backend API data-layer material (pool arithmetic across many processes, N+1 queries, async drivers, the stuck idempotency key) and the run details.</p>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">The growing diagram: this lesson's wall, and what it adds</div>
+<div id="dbs-sumsys"></div>
+<p class="an-cap">The app as lesson 0 drew it. The wall this lesson met: many requests changing the same row at once. What it adds is inside the Postgres box, not a new box: transactions with the right boundaries, check-then-change in one statement, and a pool of connections sized by the pool rule.</p>
+</div></div></div></div>
+</section>
+</div>

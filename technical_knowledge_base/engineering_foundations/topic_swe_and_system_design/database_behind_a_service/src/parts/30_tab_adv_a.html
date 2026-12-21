@@ -1,0 +1,66 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<style>
+#t-adv table.dl-t{font-size:13.5px}#t-adv table.dl-t td,#t-adv table.dl-t th{padding:5px 8px}
+#t-adv table.dl-t td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+#t-adv .srcs{font-size:12.5px;color:var(--mute);margin:10px 0 0}
+#t-adv pre.plan{font-size:11.5px;line-height:1.4;background:var(--soft);border-radius:8px;padding:8px 10px;overflow-x:auto;white-space:pre}
+</style>
+<nav class="nav" aria-label="Advanced sections"><a href="#dbsa-1">A1 The full plans</a><a href="#dbsa-2">A2 Every repeat</a><a href="#dbsa-3">A3 Pools across many copies</a><a href="#dbsa-4">A4 N+1 queries</a><a href="#dbsa-5">A5 Async drivers</a><a href="#dbsa-6">A6 Claims and constraints</a><a href="#dbsa-7">A7 Run details</a></nav>
+<p>Everything here extends a section of the Reading tab and is not needed to follow it. A3 to A6 keep the data-layer material of the old Building a backend API page (published before 2026-12-16), which moved to this lesson.</p>
+
+<section id="dbsa-1">
+<h2>A1. The full plans, with and without the index</h2>
+<p>The read query of section 1 for conversation 1 (user 1), <code>EXPLAIN (ANALYZE, BUFFERS)</code>, from repeat 2. Section 2's aside says how to read them. Without the index Postgres scans in parallel: two helper processes (<code>Workers Launched: 2</code>) and the leader each read part of the table, each sorts its matches, and <code>Gather Merge</code> merges the three sorted streams.</p>
+<p><b>With <code>messages_conversation</code>:</b></p>
+<pre class="plan">@PLAN_WITH@</pre>
+<p><b>Without it:</b></p>
+<pre class="plan">@PLAN_WITHOUT@</pre>
+<p><b>Without it, the plan the app's prepared read gets</b> (the plan run: <code>PREPARE</code> with <code>LIMIT $3</code> as the app sends it, six executions, then <code>EXPLAIN (ANALYZE) EXECUTE</code>, default <code>plan_cache_mode</code>; the repeat with the median time). Section 2 reads it.</p>
+<pre class="plan">@G_PLAN_TEXT@</pre>
+<p><b>The same statement with <code>LIMIT 20</code> written in, forced to a generic plan</b> (<code>SET plan_cache_mode = force_generic_plan</code>; the same repeat): it still picks the parallel scan, so it is the parameterised limit that makes the plan above.</p>
+<pre class="plan">@G_FORCED20_TEXT@</pre>
+</section>
+
+<section id="dbsa-2">
+<h2>A2. Every repeat</h2>
+<p>The Reading tab quotes the median of three repeats; here is each. Each repeat started its own stack (fresh Postgres, freshly seeded), so the repeats differ by the machine's noise, not by caching from the run before.</p>
+<p><b>Section 2, the index</b> (query time inside Postgres, median of five conversations; the app's read one at a time, p50; reads per second with 8 users):</p>
+<div class="tw"><table class="dl-t">@ADV_IDX_ROWS@</table></div>
+<p><b>Sections 3 and 4, transactions and the lost update</b> (the busy row: 200 spends at once against a balance of 1,000; the last credits: 50 at once against 10):</p>
+<div class="tw"><table class="dl-t">@ADV_TX_ROWS@</table></div>
+<p><b>Section 5, the pool</b> (p99 of the read without a limit, and the share answered with a 100 ms limit on the wait):</p>
+<div class="tw"><table class="dl-t">@ADV_POOL_ROWS@</table></div>
+<p><b>Section 6, migrations</b> (how long the change took; slowest read; slowest write):</p>
+<div class="tw"><table class="dl-t">@ADV_MIG_ROWS@</table></div>
+<p>The computed default is the noisiest: its rewrite took @M_VOL_RANGE@ s, and the backlog after it took from seconds to nearly a minute to clear; reads that waited past the client's 60 s limit were counted as failed (@M_TIMEOUTS@). No other container ran before or after any repeat. A first migrate run on 2026-12-20, whose third repeat probably shared the machine, was replaced by this one (review round 1).</p>
+</section>
+
+<section id="dbsa-3">
+<h2>A3. Pools across many copies of the app</h2>
+<p>Section 5 sized one pool. A service runs as many processes, each with its own pool, and the totals are what Postgres sees. SQLAlchemy's default pool is 5 connections plus up to 10 overflow, opened on demand: up to 15 Postgres processes for one app process. Twenty pods open up to 20 &times; 15 = 300 connections, against Postgres's default <code>max_connections</code> of 100. A deploy briefly runs the old and the new pods together: 600. The usual answer is small per-process pools behind a pooler such as PgBouncer in transaction mode, which hands a real connection to a client only for the length of one transaction, not a bigger <code>max_connections</code>; {{Running Postgres in production|n:3ef5c17b0d0d8149a0c9d3e2083ed0de}} section 7 measures what each connection costs and how PgBouncer's modes differ.</p>
+<p>The old page's arithmetic for holding a connection through the model call, at its busy-hour estimate of 231.5 model calls a second and a 10 s model call: holding needs 231.5 &times; 10 = 2,315 connections busy at once; borrowing twice for 1 ms each needs 231.5 &times; 0.002 = 0.5 (the rate was the old root's estimate; the 1 ms per borrow an assumption of {{Load testing and capacity|n:3ef5c17b0d0d81458291d55d7443700c}}, not a measurement). Section 5's hold run measures the same effect on the app at a scale the machine can run.</p>
+</section>
+
+<section id="dbsa-4">
+<h2>A4. Counting round trips: N+1 queries</h2>
+<p>The list of a user's 20 conversations with each one's last message, written the obvious way with an ORM's lazy loading, is one query for the 20 conversations and then one per conversation: 21 round trips. One query with a join (or a second query with <code>WHERE conversation_id = ANY($1)</code>) returns the same rows. {{Query planning and performance|n:3ef5c17b0d0d817f9e15f445b079e9c8}} measured it on one laptop (psycopg 3.3.6, 0.056 ms for <code>SELECT 1</code>): 1.42 ms against 0.22 ms per page, 6.5 times. Across a network each extra trip costs its full round trip: at 2 ms (zone to zone in one region) the 21 trips cost 42 ms against 2 ms for the one query, and with 21 &times; 0.067 ms of lookups, 43.41 ms (the old root's Numbers to know presets: 0.056 ms measured locally, 0.5 ms in one data centre, Dean 2009; 2 ms zone to zone, Microsoft's target; 8 ms between two nearby Azure regions, P50). The fix is eager loading (<code>selectinload</code> or <code>joinedload</code> in SQLAlchemy, <code>select_related</code> and <code>prefetch_related</code> in Django) or writing the join; the way to notice is a trace that counts queries per request (lesson 12, Observability).</p>
+</section>
+
+<section id="dbsa-5">
+<h2>A5. An async handler needs an async driver</h2>
+<p>The app's handlers are <code>async def</code> and use asyncpg, whose calls give the event loop back while Postgres works. A blocking driver (<code>psycopg2</code>, <code>sqlite3</code>) inside an <code>async def</code> handler holds the whole event loop for every query, so every other request on that process waits too; lesson 1 measures what a blocked loop does. Use an async driver (asyncpg, psycopg 3's async connection, SQLAlchemy's asyncio extension) in <code>async def</code> handlers, or keep the handler a plain <code>def</code>, which the framework runs on a thread.</p>
+</section>
+
+<section id="dbsa-6">
+<h2>A6. Claims and constraints: two bugs from the old page</h2>
+<p><b>A claim left behind forever.</b> The old page's demo claimed its idempotency key with an <code>INSERT</code> before the transaction that saved the reply. If anything failed between the claim and the commit (the model call timed out, the process was killed, any unexpected exception), the row stayed at "started", nothing released it, and every retry with that key got 409 "still in progress" forever; the demo released the claim only on the two paths it thought of. Code design found and measured this while refactoring the same handler. The fix: release on every exit that did not save a response (one context manager around the claim), and give each claim an expiry so one left by a process that died is taken over after a few minutes. It is section 3's rule again: work that must agree belongs in one transaction, or in a protocol that cleans up after any failure.</p>
+<p><b>Check-then-insert is section 4's lost update for rows that do not exist yet.</b> "<code>SELECT</code> the key; if absent, <code>INSERT</code> it" lets two requests both see no row and both insert. A unique constraint (the app's primary key on (user_id, key)) makes Postgres refuse the second; <code>INSERT ... ON CONFLICT DO NOTHING RETURNING</code> turns the refusal into a result the handler can read in one statement: check-then-change in one place. The full set of anomalies (write skew, phantoms, read skew) and which isolation level stops each are on {{Transactions and concurrency|n:3ef5c17b0d0d8155aa64ddeb09da144e}}.</p>
+</section>
+
+<section id="dbsa-7">
+<h2>A7. Run details</h2>
+<p><b>Machine and software.</b> One desktop (AMD Ryzen 9 9950X, 16 cores); the course world's core stack in Docker: the app v3 (FastAPI 0.118, uvicorn 0.37, asyncpg 0.30, Python 3.12, one process pinned to one core), Postgres 17.6 on two pinned cores, the model stub on one (35.1 ms to the first token, then 9.73 ms a token, 256 tokens). The load generator (aiohttp and asyncpg) runs on the machine itself on two other pinned cores and reaches the containers through Docker's port forwarding over the loopback interface; connections from it and from the containers log in with a password (<code>scram-sha-256</code>).</p>
+<p><b>The lab copy of the app.</b> Sections 4 and 5 need handlers the app does not have (the broken spend, a read that opens its own connection, a handler that holds its connection). They live in this page's <code>src/lab/lab_app.py</code>, run in the app's own image on one more pinned core, against the same Postgres and stub; the app's code is untouched. Its spend handlers are exactly the four in section 4; its serializable handler retries up to 20 times after a random pause of 0 to 2 ms, then answers 409.</p>
+<p><b>The runs</b> (<code>src/lab/l2_runs.py</code>; results in <code>src/runs/</code>; three repeats each, every repeat on a fresh stack). <code>index</code>: <code>EXPLAIN (ANALYZE, BUFFERS)</code> of the read query for five conversations, five times each; 500 sequential reads through the app (after 50 warm-up) and 10 s with 8 closed-loop users; inserting 100,000 messages in one statement, three times; then the same after <code>DROP INDEX</code> and <code>ANALYZE</code>; then rebuilding the index. <code>tx</code>: 100 sends to a conversation that does not exist, with and without a transaction; per spend handler, 50 spends at once against a balance of 10 and 200 against 1,000. <code>pool</code>: 300 connects from the machine; reads with a pool and with a new connection each; the pool's capacity with 40 closed-loop users and 20 ms reads; open-loop reads at 50 to 110% of it, 15 s each after 3 s of warm-up, with no limit and with a 100 ms limit on the wait. <code>hold</code>: messages at 6 a second for 20 s, whole replies, both handlers. <code>migrate</code>: messages enlarged to ten times its rows; 16 s of reads at 200 a second and direct inserts at 50 a second, each change at 5 s. Timings are rough: one machine, shared with other work, numbers to compare within a run, not to quote as Postgres's speed.</p>
+</section>
+</div>

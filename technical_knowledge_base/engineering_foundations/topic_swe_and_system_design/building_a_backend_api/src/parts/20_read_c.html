@@ -1,48 +1,51 @@
-
-<div class="s3sp"><div class="s3L">
-<section id="s-val">
-<h2>3. Validation: parse at the edge, once</h2>
-<p>Every byte from a client is untrusted: malformed, malicious, or from an app version two years old. The rule is to turn it into typed objects at the edge, once, and reject what does not fit, so code inside never sees a missing field or a string where a number should be. Alexis King calls it "parse, don't validate": the result of checking should be a value whose type proves the check happened ({{lexi-lambda.github.io, 2019|https://lexi-lambda.github.io/blog/2019/11/05/parse-don-t-validate/}}). A pydantic model is exactly that, and FastAPI builds it before the handler runs:</p>
-<div class="code" data-src="class ChatIn|created_at: int"></div>
-<ul>
-<li><b>Limits on every string and number</b> (<code>Field(min_length=1, max_length=200)</code>, <code>max_tokens</code> between 1 and 4096): an unbounded <code>content</code> field is how someone sends you 2 GB, or a prompt that costs a fortune.</li>
-<li><b><code>extra="forbid"</code></b> rejects unknown fields, catching client typos (<code>max_token</code>) that would otherwise be silently ignored; the cost is that clients cannot send fields from a newer version. Anthropic's API rejects an unknown field with "Extra inputs are not permitted" ({{Claude API errors|https://platform.claude.com/docs/en/api/errors}}), which is pydantic's own wording.</li>
-<li><b><code>Literal["small", "large"]</code></b> is an enum: any other model name fails with a message listing the allowed values.</li>
-</ul>
-<p>Before and after, on the same bad body <code>{"title": "", "colour": "blue"}</code> (both captured): FastAPI's default answer (on the right, top), and the same failure after the demo's twelve-line exception handler rewrites it into the problem-details shape that {{Service APIs|n:3c65c17b0d0d81cb88a3f1f63e85f27b}} specifies (below it).</p>
-<div class="cost"><div class="t">Where validation stops</div>Pydantic v2's validation core is written in Rust ({{pydantic docs|https://docs.pydantic.dev/latest/}}), so it costs little next to network and database time. It checks <em>shape</em>: types, lengths, ranges, allowed values. It cannot check <em>meaning</em> that needs the database: whether the chat exists and belongs to the caller, whether the user has credits. Those are business rules in the handler, and they answer 404, 403 or 409 rather than 422. Keep pydantic models at the boundary rather than deep in the program ({{Code design|n:3ef5c17b0d0d817b99a0ff9701ff30cd}}).</div>
+<div class="s3sp"><div class="s3R"><div class="card">
+<div class="rd-ph">How the server is built</div>
+<div id="api-srvfig" class="api-fig"></div>
+<p class="an-cap">uvicorn as one running program. Its event loop reads every request and writes every answer. An <code>async def</code> handler runs on the loop itself (section 3); FastAPI hands a plain <code>def</code> handler to the pool (at most 40 at once), and a request that finds the pool full waits on the loop. Drawn, not measured.</p>
+</div><div class="card s3stick" id="api-conc-card">
+<div class="rd-ph" id="api-conc-t">The first ten requests of the run, as the server handled them</div>
+<div id="api-concfig" class="api-fig"></div>
+<div class="an-ctl" id="api-conc-ctl"></div>
+<p class="an-cap" id="api-conc-cap"></p>
+</div></div><div class="s3L">
+<section id="api-conc">
+<h2><span class="num">2</span>Concurrency: holding many requests at once</h2>
+<p class="dl-def"><b>Concurrency</b>: a server is concurrent when it has several requests <i>in progress</i> at once, each one somewhere between its arrival and its answer. They need not run at the same instant: they only overlap in time. How many requests a server can hold in progress, and what each one holds while it waits, decides how many it can answer.</p>
+<p><b>The worked instance: a server that holds one request at a time.</b> The handler is a plain Python function that waits 100 ms and returns:</p>
+<pre class="code" id="api-code-def">@app.get("/wait/def")
+def wait_def():
+    t0 = time.time()
+    time.sleep(WAIT)
+    return out(t0, "def")</pre>
+<p><b>How the server is built</b> (the drawing on the right), one step at a time:</p>
+<ol class="api-steps">
+<li>A <b>process</b> is a running program with its own memory. A <b>thread</b> is one line of execution inside a process, sharing that memory with the process's other threads; the operating system switches the CPU between threads, and a thread that is waiting uses no CPU.</li>
+<li>Each network connection ends, on each machine, in a <b>socket</b>: the operating system's handle for one end of the connection, which a program reads from and writes to.</li>
+<li>uvicorn is one process with one <b>event loop</b> (section 3), which reads every request from its sockets and writes every answer back.</li>
+<li>An <code>async def</code> handler runs on the loop itself.</li>
+<li>FastAPI hands a plain <code>def</code> handler to one of at most 40 threads, made when needed and reused: a <b>thread pool</b> (FastAPI does it through Starlette and AnyIO, the libraries under it; the limit of 40 is AnyIO's).</li>
+<li>A request that finds all 40 busy waits, as an open connection the loop has already read, until a thread is free.</li>
+</ol>
+<p>For this first run we set the pool to <b>one</b> thread, which makes the server one that holds a single request at a time: the next request can start only when the previous one has answered.</p>
+<p>Each request holds the one thread for 100 ms, so the server can finish at most 1 &divide; 0.1 s = 10 requests a second. Fifty arrive each second, so about 40 more arrive than leave every second, and they wait in line inside uvicorn. The figure's second step shows the first ten: each one waits for all those before it. Measured over 10 s: @OAT50_TPUT@ finished a second, half the requests took more than @OAT50_P50S@ s and the slowest 1 in 100 more than @OAT50_P99S@ s. The line never stops growing while the load lasts: the longer the run, the longer the wait.</p>
+<ol class="sx" id="sx-api-conc">
+<li><b>Setup.</b> The first ten requests of one 10 s run at 50 a second, one row each, time running to the right from the start of the run. A row starts when its request was due to arrive; hatched is time spent waiting for a place in the server, solid is time holding one (the 100 ms wait). The number at the end is when its answer arrived.</li>
+<li><b>One thread.</b> Request 1 holds the thread from @C_OAT_S1@ to @C_OAT_E1@ ms; request 2, due at @C_OAT_A2@ ms, waits until @C_OAT_S2@ ms; each later one waits for all before it. Request 10 was due at @C_OAT_A10@ ms and answered at @C_OAT_E10@ ms: the line grows by about 40 requests a second for as long as the load lasts.</li>
+<li><b>Forty threads.</b> The same arrival times. Each request starts within about a millisecond of arriving and is answered about 101 ms later; at most a few are in progress at once, far from 40.</li>
+</ol>
+<p><b>The rule, named here and reused in the rest of the course: the holding rule.</b> A server can finish at most as many requests a second as it can hold in progress at once, divided by how long each request holds its place:</p>
+<div class="fm"><div class="eq">most requests finished per second = places &divide; seconds each request holds a place</div>
+<div class="eq">one thread: 1 &divide; 0.1 s = 10 per second&nbsp;&nbsp;&nbsp;&nbsp;forty threads: 40 &divide; 0.1 s = 400 per second</div></div>
+<p>It is lesson 5's Little's law turned around ({{lesson 5|n:43c5c17b0d0d817aa6dde057a267d521}}: requests in progress = arrival rate &times; time each stays), and it holds for any resource a request must hold: a thread, a database connection (lesson 2), a slot in a model server's batch.</p>
+<p><b>Threads: forty places.</b> Put the pool back to its 40 threads, change nothing else, and send the same 50 a second. Each request now gets its own thread and waits its 100 ms alongside the others (the figure's third step): on average 50 &times; 0.1 s = 5 are in progress, far below 40. Measured: all @THR50_TPUT@ a second finished, p50 @THR50_P50@ ms, p99 @THR50_P99@ ms. The extra 1 to 3 ms over the 100 ms of waiting is the server's own work per request (reading it, starting the handler on a thread, writing the answer) plus the network.</p>
+<p><b>Where forty runs out.</b> The rule says 400 a second. Offered 600 a second, more than 40 threads can hold, the server finished @THR600_TPUT@ a second, the rule's 400, and the other 200 a second joined the line, so the p99 grew to @THR600_P99S@ s.</p>
+<details class="why"><summary>Below and at the limit: 300 a second, and 40 steady users</summary><div><p>At @THRCAP_OPEN_RATE@ a second (about 30 in progress), the threads server kept up: @THR300_TPUT@ finished a second, p99 @THR300_P99@ ms. Held fully busy by 40 users who each send the next request the moment the last is answered, it finished @THR_CLOSED40@ a second, close to the rule's 400 (run <code>thrcap</code>). Held by 200 such users, five times its 40 threads, it finished @THR_CLOSED200_EX@ a second, the rule's 400, with a p50 of @THR_CLOSED200_P50@ ms, as Little's law predicts for the whole time in the server (200 &divide; @THR_CLOSED200_EX@ a second = @THR_CLOSED200_LITTLE@ ms): about 400 ms waiting for a thread, then 100 ms holding one. The event loop, with no fixed number of places, answered the same 200 users @ASY_CLOSED200@ times a second with a p50 of @ASY_CLOSED200_P50@ ms.</p></div></details>
+<details class="why"><summary>Why the first runs finished only @THR600_R0@ a second: an open-file limit @THR600_WHYTAG@</summary><div>@THR600_WHY@</div></details>
+<div class="wrong"><div class="t">Tempting, but wrong: "the server is slow because it needs more CPU"</div>In the one-at-a-time run the CPU did almost nothing: each request sleeps 100 ms and needs well under a millisecond of computing. What ran out was places to wait. Adding cores to that server would change nothing; adding places (threads, or the event loop of section 3) changes everything.</div>
+<details class="dl-chk"><summary><b>Check (optional):</b> a real message keeps its handler waiting @W_TOTAL_S@ s on the model (lesson 0). With FastAPI's 40 threads and blocking handlers, how many messages a second can the app take?</summary><div>The holding rule: 40 &divide; @W_TOTAL_S@ s, about @MSG40@ messages a second. The 17th message arriving in the same second already waits for a thread; and every read that arrives meanwhile waits behind them too, since reads use the same 40 threads.</div></details>
+<div class="box iv"><div class="t">IN AN INTERVIEW</div>
+<p>"Each request spends 200 ms waiting for a downstream service (another service it calls). How many requests a second can one instance take?" Name what holds the request while it waits (a thread? a connection?), count the places, and divide: 40 threads &divide; 0.2 s = 200 a second. Then say what you would change to raise it (more places, or an event loop) and what would run out next (CPU, or the downstream service).</p></div>
+<p class="recap"><b>So far:</b> concurrency is how many requests a server holds in progress at once; the holding rule caps what it can finish at places &divide; time held. One thread: 10 a second; forty threads: about 400. Next: threads are a fixed number of places. Can one thread hold thousands of waiting requests?</p>
+<p class="srcs">Sources: this lesson's runs <code>conc</code> and <code>thrcap</code> (<code>src/lab/run_lab.py</code>, results in <code>src/lab/out/</code>; the lab server <code>src/lab/conc_app.py</code> run from <code>swe-world-app:1</code> (the course package of section 7): FastAPI 0.118, uvicorn 0.37, AnyIO 4.16, Python 3.12; the server on cores 12 to 15 by Docker's cpuset, 1 GiB, open-file limit 65,536 (rerun 2026-12-20 after review; the first runs' results with Docker's 1,024 are kept in <code>src/lab/out/*_r0_nofile1024.json</code>); the generator, aiohttp, on cores 2 and 3; open-loop Poisson arrivals, 10 s, timed from each request's scheduled send; median of 3 repeats, spreads in the Advanced tab); AnyIO's default thread limit of 40, read by the lab server at start; the open-file limit outside Docker, from the course's expert review (<code>src/review/expert_r1.md</code>).</p>
 </section>
-</div>
-<div class="s3R"><div class="s3side"><div class="fig" style="margin-top:0">
-<div class="ft">Before and after: FastAPI's default 422 against problem details, same bad body</div>
-<div>
-<div><div class="small mute">Before: FastAPI default (<code>application/json</code>)</div><div class="raw" data-body="create_invalid_default"></div></div>
-<div><div class="small mute">After: problem details with a JSON Pointer per field</div><div class="raw" data-body="create_invalid"></div></div>
-</div>
-<p class="cap">Both report every failing field at once, so a form can highlight two mistakes in one round trip. The default exposes pydantic's internals (<code>loc</code>, <code>ctx</code>, and the echoed <code>input</code>, which can leak a secret a user pasted into the wrong field); the rewritten one points at each field with a JSON Pointer ({{RFC 6901|https://www.rfc-editor.org/rfc/rfc6901.html}}), names a query parameter instead (<code>"parameter": "limit"</code> for <code>?limit=500</code>), and for a body that is not JSON says where it broke ("Invalid JSON at character ...").</p>
-</div></div></div></div>
-
-<div class="s3sp"><div class="s3L">
-<section id="s-mw">
-<h2>4. Middleware, dependencies and the handler: what goes where</h2>
-<p>Three places can hold code that runs for a request, and choosing the wrong one is a common source of bugs. The test is <em>scope</em>: does it apply to every request, to some routes, or to one?</p>
-</section>
-</div>
-<div class="s3R"><div class="s3side"><div class="fig" style="margin-top:0">
-<div class="ft">Middleware wraps everything; a dependency wraps one route; the handler is the route</div>
-<div class="vis" id="rd-onion-svg"></div>
-<p class="cap">Drawn from the recorded order in section 2: the outer ring (registered last) enters first and leaves last. A dependency runs only for routes that declare it, after routing and before the handler; FastAPI resolves it together with the parsed body, so both are ready when the handler starts.</p>
-</div></div></div></div>
-<div class="tw"><table>
-<thead><tr><th>Place</th><th>Runs for</th><th>Put here</th><th>Do not put here</th></tr></thead>
-<tbody>
-<tr><td><b>Middleware</b> (<code>@app.middleware("http")</code> or a pure ASGI class)</td><td>Every request, even a 404</td><td>Request ID, access log and timing ({{Observability|n:3ef5c17b0d0d811e8490c54dd42c2b9b}}), CORS ({{HTTP|n:3c65c17b0d0d811bb035fa3f158b0889}}, section 4), compression, a body-size limit</td><td>Anything that needs the route or the user: middleware runs before routing</td></tr>
-<tr><td><b>Dependency</b> (<code>Depends(current_user)</code>)</td><td>Routes that declare it</td><td>Who is calling, a database session per request (a dependency with <code>yield</code> closes it after the response), permission checks, pagination parameters</td><td>Work that must happen for every request</td></tr>
-<tr><td><b>Handler</b></td><td>One method and path</td><td>Business rules, queries, the model call</td><td>Cross-cutting concerns copied into every route</td></tr>
-</tbody></table></div>
-<p class="small mute">A dependency is cached once per request: two dependencies that both ask for <code>current_user</code> get one call ({{FastAPI, dependencies|https://fastapi.tiangolo.com/tutorial/dependencies/}}; {{dependencies with yield|https://fastapi.tiangolo.com/tutorial/dependencies/dependencies-with-yield/}}).</p>
-<h3>Authorise the object in the query, every time</h3>
-<p>Knowing who is calling (authentication, {{Auth|n:3c65c17b0d0d817692dcc8ebd59b5c2b}}) is not the same as checking they may touch <em>this</em> chat. The first entry of {{OWASP's API Security Top 10 (2023)|https://owasp.org/API-Security/editions/2023/en/0x11-t10/}} is <b>Broken Object Level Authorization</b> (API1:2023): an endpoint takes an ID from the URL and returns or changes that object without checking the caller owns it; change <code>chat_ae81...</code> to someone else's ID and you read their chats. The fix belongs in the data layer of the handler: scope every query by the caller, so a lookup by ID alone does not exist in the code base. The demo's:</p>
-<div class="code" data-src="row = DB.execute(&quot;select id,title,created_at from chats where id=? and owner=?&quot;|return problem(404, &quot;not-found&quot;, &quot;Chat not found.&quot;, f&quot;No chat {chat_id} for this API key.&quot;)"></div>
-<p class="small">It answers 404, not 403, for someone else's chat, so the API does not confirm the chat exists. Add a test per endpoint that tries another user's ID ({{Testing and quality|n:3c65c17b0d0d81548848e2ebdd2f63ee}}); roles and scopes (<code>chats:read</code>) come later, as a policy layer in a dependency.</p>
-
+</div></div>

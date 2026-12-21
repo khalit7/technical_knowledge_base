@@ -1,43 +1,31 @@
-
 <div class="s3sp"><div class="s3L">
-<section id="s-cfg">
-<h2>7. Configuration and secrets: read once, typed, at startup</h2>
-<p>Configuration is, in the Twelve-Factor App's words, "everything that is likely to vary between deploys (staging, production, developer environments, etc)": the database URL, the model name, the provider key, timeouts. Its rule: "The twelve-factor app stores config in environment variables", and its test is "whether the codebase could be made open source at any moment, without compromising any credentials" ({{12factor.net/config|https://12factor.net/config}}). In Python the usual tool is pydantic-settings: a class whose fields are read from the environment, typed and validated like a request body, once, when the process starts.</p>
-<ul>
-<li><b>Fail fast.</b> A required setting that is missing stops the process at startup, not on the first request that needs it. The recorded error: <code>1 validation error for Required / database_url / Field required [type=missing, ...]</code>. A crash loop at deploy time is visible; a service that starts and fails one request in a hundred is not.</li>
-<li><b>Secrets are typed as secrets.</b> A <code>SecretStr</code> field prints as <code>SecretStr('**********')</code>, so the whole settings object can be logged at startup without leaking the key; the value comes out only through <code>provider_key.get_secret_value()</code> at the point of use.</li>
-<li><b>Where secrets come from in production:</b> a secret manager (Vault, AWS Secrets Manager, GCP Secret Manager) injected as environment variables or mounted as files; mounted files are what <code>secrets_dir</code> reads (a Kubernetes Secret volume, Docker's <code>/run/secrets</code>). Never in the repository, the image, a URL or a log line. Rotating a secret then means a restart or a reload hook, so design for both keys being valid for a while.</li>
-<li><b>Read once, pass down.</b> Build the settings object in the lifespan hook (section 9) or a cached dependency, and pass it to what needs it; code that reads <code>os.environ</code> in the middle of a handler cannot be tested or audited.</li>
-</ul>
-<p class="small mute">Feature flags and gradual config rollouts are configuration that changes while the process runs; rolling them out like code is on {{Reliability engineering|n:3ef5c17b0d0d8152b8dececf34196174}}. The code-design view of settings objects is on {{Code design|n:3ef5c17b0d0d817b99a0ff9701ff30cd}}.</p>
+<section id="api-stream">
+<h2><span class="num">6</span>Streaming responses: the first word before the last</h2>
+<p class="dl-def"><b>A streaming response</b> sends its body in pieces as they are made, over the one open connection, instead of building the whole body first. For a model's reply the usual format is <b>server-sent events</b> (SSE): a response of type <code>text/event-stream</code> whose body is a series of events, each a line such as <code>data: {"token": "Measure "}</code> followed by a blank line.</p>
+<p><b>The worked instance: v1's message handler.</b> It spends the credit, stores the message, and returns a <code>StreamingResponse</code> built from a generator, <code>events()</code>, which asks the model stub (the course's stand-in for a language model: first token after 35.1 ms, then one every 9.73 ms, lesson 0) for a streamed reply and passes each token on as it arrives. The stub answers in OpenAI's streaming format, which many model servers copy: each event is <code>data: </code> followed by JSON whose <code>choices[0]["delta"]["content"]</code> holds the next piece of text, and the stream ends with the line <code>data: [DONE]</code>. The handler takes out that piece and sends it on in the app's own, smaller event. In the snippet, <code>r</code> is the stub's streamed response, <code>r.aiter_lines()</code> gives its body one line at a time as the lines arrive, and <code>async for</code> loops over them with an <code>await</code> on each; the closing <code>event: done</code> line gives that last event a name, an SSE event type, so the client can tell it from the tokens:</p>
+<pre class="code" id="api-code-stream">                async for line in r.aiter_lines():
+                    if line.startswith("data: ") and line != "data: [DONE]":
+                        piece = json.loads(line[6:])["choices"][0]["delta"].get("content")
+                        if piece:
+                            pieces.append(piece)
+                            yield "data: " + json.dumps({"token": piece}) + "\n\n"
+        messages[cid].append({"role": "assistant", "content": "".join(pieces)})
+        yield "event: done\ndata: " + json.dumps({"tokens": len(pieces)}) + "\n\n"</pre>
+<p>What the client received, captured from v1 for a five-token reply:</p>
+<div class="api-ex" id="api-ex-stream">@CAP_STREAM@</div>
+<p><b>Measured</b>, one 256-token message at a time, each on a new connection: the response's status line and headers arrived after @ST_HEAD@ ms, the first token after @ST_FIRST@ ms, the closing <code>event: done</code> after @ST_DONE@ ms. The same reply from a route that waits for the whole reply and returns it in one piece: nothing at all for @WH_DONE@ ms, then everything. The total is the same; the wait before the first word is @ST_X@ times shorter. Lesson 0's rule gives the total: last token &asymp; first token + (tokens &minus; 1) &times; time per token = 35.1 + 255 &times; 9.73 ms = 2,516 ms of the stub's own timing, plus the app's few milliseconds.</p>
+<details class="why"><summary>The first token came @ST_FIRSTEXTRA@ ms after the stub's own 35.1 ms: where those milliseconds may go</summary><div><p>Where those milliseconds go was not measured. Candidates: v1 opens a new HTTP client and connection to the stub for every message (<code>async with httpx.AsyncClient(...)</code> inside the handler), the handler's own work, and the network hop from the app to the stub. The connection alone is not the answer: v3 (the course's complete version of the app, the one lesson 0 measured), which makes its client once and reuses it, measured a first token of @W_FIRST@ ms in lesson 0, with a database transaction in front.</p></div></details>
+<p><b>Streaming needs the event loop.</b> Each open stream is a coroutine waiting at an <code>await</code> for the model's next line, so one process holds every stream at once (section 3). With blocking handlers, each stream would hold a thread for its whole 2.5 s: 40 streams at a time (section 2's check).</p>
+<details class="why"><summary>What changes once the first byte has left</summary><div><p>The status line (200) is sent before the reply exists, so a failure half way, such as the model stopping, can no longer change it: it must be sent as an event in the stream, and the client must read it. A proxy between the client and the app that buffers responses would turn the stream back into one lump; and a client that closes the tab should make the app stop the model call, or the tokens are paid for and thrown away. These are in the Advanced tab ({{A5|#t-adv}}); the format byte by byte is owned by {{Streaming and real-time|n:3c65c17b0d0d812daa9fdb38719fc82b}}.</p></div></details>
+<div class="wrong"><div class="t">Tempting, but wrong: "streaming makes the reply faster"</div>It makes the <i>first word</i> come sooner; the last word arrives at the same time (@ST_DONE@ against @WH_DONE@ ms). What users feel as speed is mostly the wait before anything appears, which is why chat products stream. A streamed reply also holds its connection open for its whole length, which matters at shutdown (section 8).</div>
+<details class="dl-chk"><summary><b>Check (optional):</b> a 1,000-token reply at the stub's timings. When does the user see the first token, and the last, streamed and whole?</summary><div>Streamed: first after about 35 ms (plus the app's few ms), last after 35.1 + 999 &times; 9.73 = 9,755 ms. Whole: nothing until about 9,755 ms, then all of it.</div></details>
+<div class="box"><div class="t">AT SCALE</div>
+<p>Anthropic's Messages API streams a reply as server-sent events when the request sets <code>"stream": true</code>, for example a <code>message_start</code> event, then each content block's <code>content_block_delta</code> events with the text, then <code>message_stop</code> (there are others, among them <code>content_block_start</code>, <code>content_block_stop</code> and <code>message_delta</code>, and <code>ping</code> events may come at any point) (platform.claude.com, "Streaming messages", read 2026-12-20). The app's stub uses OpenAI's format instead (above): the same idea, different event names.</p></div>
+<p class="recap"><b>So far:</b> a streaming response sends the reply as it is made; with SSE the first token reached the client after @ST_FIRST@ ms instead of @WH_DONE@ ms, for the same total. Next: so far the app ran from a command typed on this machine. How is it packaged so it runs the same everywhere, with limits?</p>
+<p class="srcs">Sources: this lesson's run <code>stream</code> (the app v1 on core 14, the stub at its defaults on cores 10 and 11; 10 messages of 256 tokens one at a time on new connections, 3 repeats, medians; the whole-reply route is the lab server's <code>/reply/whole</code>, which asks the stub for the reply with <code>stream=false</code>) and <code>capture</code>; the stub's timings from the inference course's measured desk (the course world README); Anthropic, platform.claude.com/docs/en/build-with-claude/streaming (read 2026-12-20).</p>
 </section>
-</div>
-<div class="s3R"><div class="s3side"><div class="fig" style="margin-top:0">
-<div class="ft">Measured: when the same setting comes from five places, the one nearest the code wins</div>
-<div class="vis" id="rd-cfg-svg"></div>
-<p class="cap">Top row: highest priority; each row is the source added at that step, numbered in the order added, and the value then read. Recorded with pydantic-settings 2.16.1: a <code>Settings</code> class with <code>env_prefix="CHAT_"</code>, a <code>.env</code> file and a <code>secrets_dir</code>, each source added in turn for <code>model_name</code>. The value read went small, from-secrets-dir, from-dotenv, from-environment, from-init: an argument in code beats an environment variable, which beats the <code>.env</code> file, which beats a file in the secrets directory, which beats the class default.</p>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">The same reply, streamed and whole: the first word comes @ST_X@ times sooner</div>
+<div id="api-streamfig" class="api-fig"></div>
+<p class="an-cap">One 256-token reply from v1 (medians of the run). Top: streamed: the headers at @ST_HEAD@ ms, the first token at @ST_FIRST@ ms (the marked line), then the tokens arriving until @ST_DONE@ ms. Bottom: the whole reply, sent at @WH_DONE@ ms. Hatched: nothing yet visible to the user.</p>
 </div></div></div></div>
-
-<div class="s3sp"><div class="s3L">
-<section id="s-bg">
-<h2>8. Background work: answer first, then do the rest</h2>
-<p>Some work does not need to finish before the user gets an answer: send a notification, meter the tokens, generate a chat title, index the message for search. Doing it inline makes every user wait for it. There are three places to put it, and the difference is what happens when the process dies.</p>
-<p>FastAPI's own guidance draws the same line: background tasks run "<em>after</em> returning a response", and for "heavy background computation" that does not need the same process "you might benefit from using other bigger tools like Celery", which need "a message/job queue manager, like RabbitMQ or Redis" but run "in multiple processes, and especially, in multiple servers" ({{FastAPI, background tasks|https://fastapi.tiangolo.com/tutorial/background-tasks/}}). Section 9 shows the in-process kind being waited for on a graceful shutdown and cancelled on a forced one. For long work the client must see, answer <code>202 Accepted</code> with a job resource to poll; queues, at-least-once delivery and the outbox pattern (write the job row in the same transaction as the business change) are {{Queues, streams and async work|n:3ef5c17b0d0d81aebf91df927f215b6e}}'s.</p>
-</section>
-</div>
-<div class="s3R"><div class="s3side"><div class="fig" style="margin-top:0">
-<div class="ft">Measured: the same 500 ms of follow-up work, inline against BackgroundTasks; and where a queue would put it</div>
-<div class="vis" id="rd-bg-svg"></div>
-<p class="cap">Medians of seven requests to <code>exp_app.py</code> (2026-10-24): inline, the client waited 506.3 ms; with <code>BackgroundTasks</code> the response came in 4.2 ms and the work finished 501.8 ms after it, in the same process. The queue row is drawn, not measured: the handler only enqueues, and a separate worker process does the work.</p>
-</div></div></div></div>
-<div class="tw"><table>
-<thead><tr><th></th><th>Inline</th><th><code>BackgroundTasks</code></th><th>A queue and a worker</th></tr></thead>
-<tbody>
-<tr><td>User waits for it</td><td>Yes</td><td>No</td><td>No</td></tr>
-<tr><td>Runs in</td><td>The request</td><td>The same process, after the response is sent</td><td>Another process, maybe another machine</td></tr>
-<tr><td>If the process is killed</td><td>The request fails; the client knows</td><td><b>Lost silently</b>; the client already got 200</td><td>Survives: the job is in the broker until a worker acknowledges it</td></tr>
-<tr><td>Retries</td><td>The client's</td><td>None unless you write them</td><td>The queue's, so the job must be idempotent</td></tr>
-<tr><td>Use for</td><td>Work the answer depends on</td><td>Small, losable work: FastAPI's example is a log line or "sending an email notification"</td><td>Anything that must happen, is heavy, or takes longer than a deploy's grace period</td></tr>
-</tbody></table></div>
-
-
