@@ -48,7 +48,7 @@ REPL = [
 ("FSDP1 FullyShardedDataParallel", "FSDP2 fully_shard (DTensor per parameter)", "2.4; FSDP1 still ships at 2.14 with no deprecation notice", "https://github.com/pytorch/pytorch/releases/tag/v2.4.0"),
 ("torch.backends.cuda.sdp_kernel", "torch.nn.attention.sdpa_kernel", "2.3", "https://github.com/pytorch/pytorch/releases/tag/v2.3.0"),
 ("torch.ao.quantization (eager, FX, PT2E)", "torchao (quantize_, PT2E in torchao)", "deprecated 2.8, PT2E removed 2.11", "https://github.com/pytorch/pytorch/releases/tag/v2.11.0"),
-("TorchScript (torch.jit.script/trace)", "torch.compile (speed) and torch.export (deployment)", "warnings 2.10, FutureWarning 2.14", "https://github.com/pytorch/pytorch/releases/tag/v2.14.0"),
+("TorchScript (torch.jit.script/trace)", "torch.compile (speed) and torch.export (deployment)", "warnings 2.10, removed 2.16", "https://github.com/pytorch/pytorch/releases/tag/v2.16.0"),
 ("TorchScript ONNX exporter", "torch.onnx.export(dynamo=True), built on torch.export", "default 2.9, fallback gone 2.11", "https://github.com/pytorch/pytorch/releases/tag/v2.9.0"),
 ("torch.load full pickle by default", "weights_only=True by default; safetensors for sharing", "2.6", "https://github.com/pytorch/pytorch/releases/tag/v2.6.0"),
 ("torchtune", "torchforge, now paused; LLM training consolidated in torchtitan", "2025-07-15; forge README 2026", "https://github.com/meta-pytorch/forge"),
