@@ -21,3 +21,4 @@ Child pages in this repository (one folder each):
 - `2026_11_30_tech_news/`: 2026-11-30: tech news
 - `2026_12_07_tech_news/`: 2026-12-07: tech news
 - `2026_12_14_tech_news/`: 2026-12-14: tech news
+- `2026_12_21_tech_news/`: 2026-12-21: tech news

@@ -1,0 +1,25 @@
+<div class="s3sp"><div class="s3R"><div class="card ar-fig s3stick" id="arTask">
+<h4>Fig. 3 · One IPv4 checksum task, made harder three times, each time back to a mixed group</h4>
+<div class="an-svg" id="arTaskSvg"></div>
+<p class="an-cap small" id="arTaskCap"></p>
+<div class="an-ctl" id="arTaskCtl"></div>
+<p class="small mute" style="margin:4px 0 0">Each row of 12 squares is one training group on Qwen3.5-9B (filled: passed); the solve counts are the paper's ({{Appendix G.1|ax:A7.SS1}}, {{Figure G.1|ax:A7.F1}}). The grey row is the same task under fixed-task RL, 12/12 in every epoch. The released code replays the third rewrite (10/12, then 9/12) offline.</p>
+</div></div><div class="s3L">
+<section id="s-task"><h2>One task, three rewrites</h2>
+[[S6.SS4|§6.4]]
+<p><b>The paper follows single tasks through training, which shows what a "harder" rewrite actually is.</b> The seed asks the policy to fix an off-by-one bug in a C packet analyser's IPv4 header-checksum check; fixed-task RL solves it 12/12 every epoch and learns nothing more from it. Fig. 3 steps through its three ArtRL revisions:</p>
+<ol class="sx" id="sx-task">
+<li><b>Seed, 12/12.</b> Fix the loop bound that stops one 16-bit word short; output must not differ between -O0 and -O2/-O3. Every attempt passes: a harder signal.</li>
+<li><b>Revision 1, 8/12, then 12/12.</b> The checksum routine is rewritten in a common optimisation style (zero the field through a <code>uint16_t</code> pointer, sum through a <code>const uint32_t</code> pointer), so under strict aliasing GCC silently drops the zeroing at -O2 and -O3. The seed's fix alone now marks every packet invalid; replays of three passing seed attempts all fail.</li>
+<li><b>Revision 2, as low as 2/12, then 12/12.</b> Ten of the twelve passing attempts had kept a recompute-and-compare check that rejects a stored checksum of 0xFFFF; the rewrite adds such a packet (one's-complement arithmetic treats it as zero) and states that a header is valid exactly when it passes the RFC 1071 receiver check.</li>
+<li><b>Revision 3, 10/12.</b> The routine now receives the bytes after the Ethernet header instead of the header length, and an IGMP packet with a 4-byte Router Alert option is added, so the fix must read the header length from the IHL field. Fixes replayed from passing Revision 2 attempts mark every packet invalid.</li>
+</ol>
+<p><b>Each harder step added a real requirement the policy's current strategy fails, and said only what, not how.</b> Each landed in band (8, 2 and 10 of 12) and the policy climbed back to 12/12 before the next rewrite ({{§6.4|ax:S6.SS4}}).</p>
+<p><b>The same seed ends at a different difficulty for each model size.</b> On a task that rebuilds a three-branch git repository from leftover object files, Qwen3.5-9B failed until two easier revisions removed the decoys and then handed it a recovery script (0/12, 0/12, then 9 to 12 of 12); 35B-A3B needed one easier revision; 122B-A10B solved the seed 8/12 and was made harder at once. Measured by the median output tokens a fixed solver (GPT-5.6 Luna) spends, the final versions cost 3.0K, 4.3K and 6.5K tokens for 9B, 35B-A3B and 122B-A10B, and all three were still mixed when training stopped ({{Figure 6d|ax:S6.F6}}, {{Appendix G.2|ax:A7.SS2}}).</p>
+<details class="mist"><summary>What easier rewrites usually do, with two examples <span class="mute">(Appendix H.1)</span></summary><div class="b">
+<p><b>Workspace scaffolding.</b> In a 9B task to build an in-memory SQL engine, the seed stubs CREATE, INSERT and SELECT and the policy fails 0/12. The easier revision pre-builds all three (with WHERE, DISTINCT, ORDER BY and LIMIT; the file grows from 68 to 299 lines), leaves only <code>_aggregate</code> as a stub and names it in the instruction; the tests are unchanged. The next seven groups solve 4, 3, 7, 9, 11, 9 and 7 of 12 ({{Figure H.1|ax:A8.F1}}).</p>
+<p><b>Targeted guidance.</b> In a 9B task to fix a small C word-count utility, an instruction already asked for characters counted "the way <code>wc -m</code> counts them in a UTF-8 locale", and the policy failed 0/12. The easier rewrite adds one clause (characters, not bytes, so é counts once) and changes nothing else; the next four groups solve 5 to 11 of 12 ({{Figure H.2|ax:A8.F2}}).</p>
+<p><b>Long-horizon curation, the harder kind.</b> On 122B-A10B, where four in five accepted rewrites were harder, a tar path-traversal scanner whose seed decided from a path's text alone (12/12) had to resolve paths the way extraction would, through symlinks created by earlier members; three new tests, solve counts 1, 2 and 2 of 12 ({{Figure H.3|ax:A8.F3}}).</p>
+</div></details>
+</section>
+</div></div>

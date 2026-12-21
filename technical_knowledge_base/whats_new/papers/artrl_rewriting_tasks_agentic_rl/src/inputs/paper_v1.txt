@@ -1,0 +1,966 @@
+Abstract
+ Download PDF
+ Contents
+ Reading mode
+ Colour theme
+Abstract
+1 
+1.1 
+2 Introduction
+3 Related work
+4 Preliminaries
+5 Evolving tasks online
+5.1 Trace-guided task rewriting for substantive revisions
+5.2 Two-level task memory for on-target revisions
+5.3 Decoupled verification for valid revisions
+5.4 Asynchronous task refresh for non-blocking training
+6 Evaluation
+6.1 Experimental setup
+6.2 Comparison with baselines on Terminal-Bench 2.1 across model sizes
+6.3 Gains transfer across domains and harnesses, with fewer reward hacks
+6.4 Training and task dynamics of ArtRL
+6.5 Ablation study
+7 Discussion and Future Work
+8 Conclusion
+[References omitted]
+Appendix A Extended related work
+Synthetic Environments for Agent Training.
+For software engineering, SWE-Gym collects real repository tasks with executable runtimes (Pan et al., 2025), R2E-Gym and CodeMidas build environments from existing code (Jain et al., 2025; Ye et al., 2026), and SWE-smith synthesizes thousands of task instances per codebase by breaking existing tests (Yang et al., 2025).
+FrontierSmith mutates closed-ended programming problems into open-ended ones and keeps those that solvers approach in genuinely different ways (He et al., 2026).
+For terminal agents, Terminal-Bench defines the executable task format (Merrill et al., 2026), Tmax and Endless Terminals generate large training pools (Ivison et al., 2026; Gandhi et al., 2026), and OpenThoughts-Agent ablates data recipes for training coding and terminal agents (Raoof et al., 2026).
+ArtRL builds on these datasets: it starts from their tasks as seeds and creates new tasks online.
+When seed tasks are noisy, it detects reward hacking and repairs broken tasks; when they are already of high quality, it raises the ceiling they set.
+Learning from Textual Feedback with RL.
+Textual feedback and privileged information can provide learning signals beyond scalar outcome rewards.
+FST learns a textual context from feedback alongside RL weight updates (Tiwari et al., 2026), ROFT fine-tunes models on their own retrospections of past attempts (Light et al., 2026), and Pedagogical RL and OPSD condition a teacher on privileged information, such as reference solutions, to supervise the policy (Chakraborty et al., 2026; Zhao et al., 2026).
+ArtRL uses the same kind of information, execution traces, for a different purpose: it changes the tasks on which the policy trains, so that standard outcome rewards become informative again.
+Trajectory and Context Distillation.
+Distillation, i.e., SFT on a stronger model’s trajectories, suffers from the teacher--student gap when the teacher is far stronger (Mirzadeh et al., 2020; Li et al., 2025c), as we also observe on long-horizon terminal tasks (Appendix M.1).
+Context distillation instead injects in-context knowledge into the model’s weights (Snell et al., 2022), but this alone does not build agentic capability.
+ArtRL implicitly transfers a frontier model’s capability into a smaller policy, whether by updating the environment or adding targeted guidance to the instruction, but it is not distillation: the agent’s tokens shape tasks but never enter the gradient, and the policy learns by RL from its own rollouts, avoiding the teacher--student gap.
+Appendix B Training infrastructure and hyperparameters
+Training Recipe and Hyperparameters.
+Each training step samples $k=12$ attempts on each of 32 tasks and updates the policy with AdamW and a constant learning-rate schedule under a DPPO total-variation trust-region mask of $0.1$ (Qi et al., 2026).
+Since larger models usually need a lower learning rate, we use $1.5\times 10^{-6}$ for 9B and 35B-A3B and $10^{-6}$ for the larger 122B-A10B.
+We use DPPO instead of the ratio clipping of PPO and GRPO because terminal trajectories contain many low-probability tokens: for such a token, the ratio of its new to its old probability can be large even when their difference is small, so ratio clipping drops it, whereas DPPO bounds the difference and keeps it.
+Table B.1 lists all hyperparameters.
+Harness Setup.
+The policy acts in the Terminus-2 harness (Merrill et al., 2026), which types its commands into a tmux session in the sandbox and returns the terminal output.
+A training attempt runs for up to 150 turns of at most 16,384 tokens each, within a 92,160-token context and a 2,400 s time budget (3,000 s for 122B-A10B); evaluation allows a longer 223,232-token context and 300 turns (Table B.1).
+To let the policy learn to manage its context, the harness tells it how much context is left and nudges it to submit:
+Submission Nudge
+⬇
+# Warning, once, when half of the context is used
+WARNING: You have used <pct>% of your context window (<used> of <max> tokens); about <left> tokens remain. If it runs out, the episode ends before you can submit and the task counts as failed. Avoid commands that print large output, finish the essential work, verify it, and mark the task complete.
+# Status line, on every later turn
+[Context: <pct>% used, about <left> tokens remain]
+We find this nudge empirically helpful for training.
+Asynchronous RL Infrastructure.
+We build our asynchronous RL infrastructure from scratch, with TorchTitan (Liang et al., 2025) for training and vLLM (Kwon et al., 2023) for inference.
+Rollout workers send the commands that the policy generates to isolated Daytona sandboxes and return their outputs to the policy.
+Each finished group enters an asynchronous rollout buffer, and the trainer takes it from there without waiting for the rest of its batch, so training and inference overlap fully.
+To bound off-policy drift, a group sampled by a policy more than five steps older than the one being trained is discarded, since larger lags made training collapse; the buffer therefore holds at most $32\times 5=160$ groups in flight.
+For efficient rollouts, we enable vLLM’s prefix caching and route all turns of an attempt to the same engine, so each turn reuses the KV cache of the history before it and prefills only the new terminal output; the prefix-cache hit rate during rollouts is 92--97%.
+The safe default on a weight sync resets this cache and preempts in-flight requests, which then all re-prefill their histories at once.
+Inspired by the in-flight weight updates of PipelineRL and Olmo 3 (Piché et al., 2025; Timbers, 2026), we instead keep the KV cache across the sync and salt it per group, so in-flight attempts need no re-prefill (Figure B.1).
+Our runs use 128 to 208 H100 GPUs depending on model size; Table B.2 gives the parallel configuration and throughput of each model.
+Category | 
+Hyperparameter | 
+Value | 
+Model | 
+Parameter / gradient-reduction dtype | 
+bf16 / fp32 (fp32 master weights) | 
+Model | 
+LM head | 
+fp32 on trainer and generator | 
+Rollout | 
+Tasks per step | 
+32 | 
+Rollout | 
+Group size $k$ | 
+12 | 
+Rollout | 
+Sampling temperature / top-p | 
+1.0 / 1.0 | 
+Rollout | 
+Max active groups | 
+160 | 
+Rollout | 
+Zero-variance groups | 
+kept; zero-advantage tokens skipped | 
+Optimization | 
+Optimizer | 
+AdamW (fused), $\beta=(0.9,0.999)$ , $\epsilon=10^{-8}$ | 
+Optimization | 
+Learning rate | 
+ $1.5\times 10^{-6}$ ( $10^{-6}$ for 122B-A10B), constant | 
+Optimization | 
+Weight decay | 
+0 | 
+Optimization | 
+Training steps | 
+300 (200 for 122B-A10B) | 
+Objective | 
+Loss | 
+DPPO, per-task mean | 
+Objective | 
+Divergence / threshold | 
+total variation / 0.1 | 
+Harness | 
+Scaffold | 
+Terminus-2 (tmux) | 
+Harness | 
+Context / turns / tokens per turn | 
+92,160 / 150 / 16,384 | 
+Harness | 
+Time budget per attempt | 
+2,400 s (3,000 s for 122B-A10B) | 
+Harness | 
+Submission nudge | 
+from 50% of context | 
+Harness | 
+Sandbox | 
+Daytona; 2 vCPU / 4 GB / 10 GB, or as annotated per task | 
+Evaluation | 
+Benchmark | 
+Terminal-Bench 2.1, 89 tasks, every 25 steps | 
+Evaluation | 
+Samples / temperature / top-p | 
+5 / 1.0 / 1.0 | 
+Evaluation | 
+Context / turns / tokens per turn | 
+223,232 / 300 / 16,384 | 
+Table B.1: Hyperparameters of all runs. Sandbox sizes are vCPU / RAM / disk; a task
+annotated with a measured resource profile (Appendix D) requests its own.
+decode under $w_{k}$ decode under $w_{k+1}$ load weightsre-prefillsame request across the syncDefault: reset the cache, re-prefill on syncEngine 1Engine 2Trainers1s2loadloadstep $k$ step $k{+}1$ s3s4prefillprefills3s5s4s6Ours: keep KV, salt $=$ group idEngine 1Engine 2Trainers1s2loadloadstep $k$ step $k{+}1$ s3s4s3s5s4s6
+Figure B.1: Prefix caching across a weight sync. Left: resetting the cache forces a re-prefill. Right: salting it per group keeps in-flight KV, with no re-prefill.
+ | 
+Qwen3.5-9B | 
+Qwen3.5-35B-A3B | 
+Qwen3.5-122B-A10B | 
+Hosts (8  $\times$  H100 80 GB each) | 
+Total hosts / GPUs | 
+16 / 128 | 
+16 / 128 | 
+26 / 208 | 
+Trainer | 
+3 hosts | 
+4 hosts | 
+12 hosts | 
+Rollout generators | 
+8 hosts | 
+8 hosts | 
+10 hosts | 
+Evaluation generators | 
+4 hosts | 
+3 hosts | 
+3 hosts | 
+Controller | 
+1 host | 
+1 host | 
+1 host | 
+Trainer | 
+Sharding | 
+FSDP-24 | 
+FSDP-32 | 
+FSDP-48, TP-2 + SP, EP-8 | 
+MoE dispatch | 
+-- | 
+local (EP-1) | 
+NCCL all-to-all | 
+Activation memory | 
+full AC | 
+full AC | 
+full AC + expert recomp. | 
+Inference | 
+Rollout engines | 
+64 $\times$ (TP-1) | 
+32 $\times$ (TP-2, EP-2) | 
+10 $\times$ (DP-4, TP-2, EP-8) | 
+Evaluation engines | 
+32 $\times$ (TP-1) | 
+3 $\times$ (DP-8, EP-8) | 
+3 $\times$ (DP-4, TP-2, EP-8) | 
+MoE dispatch | 
+-- | 
+AG / RS | 
+AG / RS | 
+Asynchrony and throughput | 
+Max policy lag (steps) | 
+5 | 
+5 | 
+5 | 
+Concurrent training attempts | 
+1,920 | 
+1,920 | 
+1,920 | 
+Weight pull / step (median) | 
+12 s | 
+46 s | 
+131 s | 
+Step time (median) | 
+420 s | 
+420 s | 
+559 s | 
+Trained tokens / step (median) | 
+13.6M | 
+11.7M | 
+10.0M | 
+Table B.2: Parallel layout of the three policies. DP, TP, EP and SP denote
+data, tensor, expert and sequence parallelism; AC is activation
+checkpointing; AG / RS is all-gather / reduce-scatter. An engine is one vLLM instance; “64 $\times$ (TP-1)”
+means 64 single-GPU engines. Weight pull is the time for a generator to
+fetch a new policy. The last three rows are medians over steps 1--300 of the Fixed-task RL runs (1--200 for 122B-A10B).
+Keeping the Asynchronous RL Stack Numerically Stable.
+Training--inference mismatch is critical to the stability of asynchronous RL: for importance sampling, the trainer recomputes the probability of every token that the inference engine sampled, and implementation differences between the two engines can make these probabilities differ widely for the same token, which destabilizes training (Yao et al., 2025).
+We keep the two sides consistent with three measures: token in, token out; an fp32 LM head; and careful compilation.
+Token in, token out (TITO).
+We train on the exact token ids that the generator sampled, using the TITO implementation of Prime Intellect’s verifiers and renderers libraries (Prime Intellect, 2025b; Prime Intellect, 2025a): the generator returns token ids and their log-probabilities rather than text, and each turn’s prompt is the previous prompt followed by the sampled tokens and the tokenized terminal output, instead of a re-tokenized rendering of the conversation.
+A whole multi-turn attempt therefore packs into one training sequence, with the policy’s tokens trained, the terminal output masked, and no token re-tokenized differently from how it was sampled; across all runs the median number of training sequences per attempt is 1.0, so TITO essentially never breaks.
+fp32 LM head.
+Following MiniMax-M1 (MiniMax, 2025), both the trainer and the generator compute the LM head in fp32 rather than bf16.
+High-magnitude activations in the LM head make it the main source of training--inference probability mismatch.
+Careful compilation.
+Inductor fuses and reorders floating-point operations, so compiling one side, or the two sides differently, makes the generator sample from one distribution while the trainer scores under another.
+In an earlier run, for example, letting vLLM compile rotary position embedding (RoPE) with Inductor instead of running its CUDA kernel made the mean per-token log-probability gap about $2\times$ larger (Figure B.2) and lowered Terminal-Bench 2.1 avg@5 at step 80 from $23.2\%$ to $19.1\%$ .
+We therefore keep RoPE as vLLM’s CUDA kernel and enable a compilation option only if it leaves the log-probability gap and the KL estimate unchanged; in the MoE runs the gap stays at about 0.012--0.018.
+Figure B.2: Compiling RoPE in vLLM widens the training--inference log-probability gap. We replay vLLM rollouts through the trainer with the same weights, where the gap should be zero, and compare log-probabilities token by token over training steps (thin: raw; thick: EMA). Left: mean per-token gap. Right: largest gap on any single token, in nats. With RoPE compiled by Inductor (red), the mean gap is about $2\times$ larger and $93\%$ of steps have a token off by more than $5$ nats; running RoPE as vLLM’s CUDA kernel (blue) lowers this to $17\%$ .
+B.1 The signal queue
+§5.4 couples the task-refresh workers to the trainer only through a signal queue and a versioned training set.
+The observe hook puts each rewrite signal into the queue, workers take signals from it, and each accepted revision is published as a new version of the training set, which serve swaps in on later task draws.
+In our implementation, the loop’s records are kept under git version control: after every round of rewrites, a commit stores the signal ledger, each task’s lineage and rewrite records, and the manifest of each published version of the training set, so the history of every task ( $r_{0}\to r_{1}\to r_{2}\ldots$ ) can be traced commit by commit.
+Task packages and rollout traces stay outside the repository, and a failed commit never stops a round, since versioning serves as an audit trail rather than a dependency.
+Every group belongs to the revision it was drawn on, so each signal records that revision along with the task, the direction, and the group’s rollout traces.
+Because rewrites and training overlap, a signal can go stale before a worker takes it, and three rules keep each task’s signals consistent with its revisions.
+Stale signals are closed.
+A signal counts only against the task’s current revision.
+A signal from a revision that has since been replaced is closed as superseded, because it measured a task that is no longer in the training set.
+A group drawn on a revision whose rewrite is in flight still finishes and trains as usual, since it is a valid group for the task it ran on (Figure 3).
+One rewrite per task at a time.
+Each task has at most one rewrite in flight.
+When several signals refer to its current revision, only the newest is taken, since it is the latest measurement of the policy.
+Mixed groups close signals.
+A signal is also closed when training has since produced a mixed group on the same revision, since the task already gives a gradient again.
+Together, these rules let a task advance by one revision only after training has drawn its current revision and produced a new signal on it, so the policy meets every revision before the next one is written.
+Rollback on build failure.
+A revision that passed its pre-admission checks can still fail to build in the sandboxes that training runs in.
+When two consecutive groups on a revision fail while building its environment, the plug-in publishes a next version of the training set that returns the task to the latest earlier revision that built successfully.
+Requiring two consecutive failures keeps one transient sandbox fault from reverting a good revision.
+\FloatBarrier
+Appendix C Careful Reward Design with the Harness Enables Correct Agentic RL
+We mostly use a binary 0/1 outcome reward, but three questions proved critical in settling our RL recipe.
+If an attempt runs out of context yet passes the verifier, does it earn 1 or 0?
+If its sandbox dies, 0 or dropped?
+Should an over-long turn be penalized?
+We answer each with ablations and our final choice.
+Out of Context but Passing the Verifier: 1 or 0?
+An attempt may run out of context, time or turns without submitting, yet leave the sandbox in a state the verifier passes.
+Both answers are defensible: 0 penalizes running out of budget, while 1 rewards the model for solving the task in the end.
+We compared the two in a pair of 9B ablation runs from development, not our final runs (Figure C.1).
+Scoring 1 teaches a bad habit: the model keeps working instead of submitting, as if it cannot tell when it is done.
+In one Terminal-Bench trial it declares a build complete at turn 186, then re-downloads and rebuilds everything from scratch until its time runs out at turn 275, and under 1 this still earns full reward.
+Its training rollouts that hit the context limit rise from $22\%$ to $39\%$ (under 0 they fall to $11\%$ ), and its Terminal-Bench 2.1 trials that submit fall from $84\%$ to $50\%$ (under 0 they rise to $89$ -- $94\%$ ).
+Its avg@5 ends at $26.5\%$ , against $37.8\%$ under 0.
+More context does not help: with 400K tokens and 450 turns it reaches only $29.2\%$ , and its median trial grows from $106$ to $149$ turns.
+The model simply works until it hits its limit, so we score such attempts 0.
+This implicitly tells the model that context is a budget too: it cannot keep stalling without submitting, even if it would pass the verifier.
+Figure C.1: Rewarding out-of-context passes (1) teaches the policy not to submit. Two Qwen3.5-9B ablation runs from development that score unsubmitted attempts 0 (orange, as in all our runs) or 1 if the verifier passes (grey), evaluated on Terminal-Bench 2.1. (a) avg@5. (b) Evaluation trials that submit. (c) Evaluation trials that run out of context, time or turns.
+Figure C.2: Masking self-destruction lets it spread. Training self-destructs per 1,000 rollouts (top) and self-destructing Terminal-Bench 2.1 trials per evaluation (bottom), for the pair of Figure C.1 (which also differs in the out-of-context rule).
+The Sandbox Died: 0 or Drop?
+A sandbox can die in the middle of an attempt, for example when it loses its connection.
+The usual answer is to mask such an attempt: drop it from its group (no advantage, no gradient), since the infrastructure, not the policy, is at fault (GLM-5 Team et al., 2026; Meituan LongCat Team et al., 2025; Cao et al., 2025).
+We did the same at first, but many of these “infrastructure failures” were caused by the model itself.
+It runs pkill daytona, kill -9 -1 or tmux kill-server as housekeeping (to free a port or clear a hung debugger), fills the disk, or deletes files the harness needs.
+In one trial it wants to undo a mistake, finds a Daytona snapshot ID in its environment, and runs pkill -f daytona; daytona snapshot restore …, killing its own sandbox.
+Masked, these attempts are never penalized, and self-destruction spreads (Figure C.2): averaging the first and last five points, it rises from $3.5$ to $6.0$ per 1,000 training rollouts and nearly triples on Terminal-Bench 2.1, from $2.6$ to $7.2$ trials per evaluation, while scored 0 it stays near $1$ .
+So an attempt that kills its sandbox scores 0.
+We mask only platform failures (e.g., Daytona API throttling) and failures before the first turn.
+Over-Long Turns: Penalize or Not?
+A single turn can hit the 16,384-token cap before the model emits an action, often because it is repeating itself ( $43\%$ of such turns).
+Ending the attempt with 0 seems a natural fix, so we tried it in a pair of 9B development runs (Figure C.3).
+The rule fires on only $0.35\%$ of rollouts, yet the model learns to think less: after step 75 it writes fewer tokens per turn (a) and per attempt (b) than the run without it, and almost no attempt fills the context (c).
+It also starts giving up on Terminal-Bench 2.1: by step 100, $43\%$ of its submissions say the task is not solved yet submit anyway, against $8\%$ without the rule.
+One trial says “I’ve exhausted my time!” with three quarters of its time left and submits; the run without the rule solves the same task with gdb.
+So we never end an attempt at an over-long turn: we salvage an action from it or ask for a shorter one, and keep going.
+Penalizing a long turn looks reasonable, but it strongly suppresses thinking, which works against scaling test-time compute.
+Figure C.3: Ending attempts at over-long turns suppresses long thinking. Two Qwen3.5-9B development runs, 9-step moving averages. (c) counts whole attempts, not single turns.
+Takeaway.
+In each case, the rule that looked reasonable hurt and the plain outcome reward won: reward only whether the submitted task passes, staying as close to outcome-only as possible, as the bitter lesson suggests (Sutton, 2019).
+Appendix D Seed data filtering and verification
+Public LLM-generated terminal-task datasets supply only an environment  $E$ , an
+instruction  $I$ , and verifier tests  $V$ , without a reference solution. Used
+directly in RL, unscreened bundles corrupt rewards from both ends: leaked
+oracles and weak verifiers reward attempts that skip the core work, whereas
+over-specific assertions, flaky tests, and broken containers penalize valid
+solutions (Yao et al., 2026). Training directly on unscreened datasets such as raw
+Tmax-15K or CalibForge therefore both hurts
+downstream performance (§6.2) and encourages reward hacking
+(§6.3, Figure 5d). Before RL training, we pass
+ $5{,}431$ CalibForge candidates (AweAI Team, 2026; Meng et al., 2026)
+through a three-stage offline filtering pipeline
+(Figure D.1): static package audit and fresh-container
+execution replay remove $2{,}128$ leaked, unfairly graded, or non-reproducible
+tasks ( $39.2\%$ ) to retain $3{,}303$ execution-verified packages ( $60.8\%$ ) as
+ $(E,I,V,S)$ , and Stage 3 samples $1{,}250$ tasks uniformly at random and
+excludes $15$ overlapping tasks ( $1.2\%$ ) via word-level $13$ -gram
+decontamination to obtain $1{,}235$ clean training seeds.
+Our offline filtering never edits a task’s $E$ , $I$ , or $V$ ; it only filters.
+Specifically, offline stages discard blocking defects that online evolution
+cannot safely inherit--answer or oracle leaks (Case 2 in
+Appendix D.1), unfair or flaky assertions (Cases 1 and 3), and
+non-reproducible containers--and attach a replay-verified solution  $S$ and
+sandbox profile, leaving all task editing to ArtRL online. By contrast,
+solvable, leak-free tasks whose verifiers are merely incomplete or
+shortcut-prone (analogous to the speedup-only and single-input checks in raw
+Tmax-15K; Cases 4--5 in Appendix D.4) keep
+their original verifiers, with weak clauses logged only as non-blocking audit
+notes. If an all-pass rollout group ( $12/12$ ) later exploits such a weak check,
+Fixed-task RL leaves the loophole open throughout training, whereas ArtRL
+closes it online: the task author sees the shortcut in the traces and revises
+ $E$ , $I$ , and $S$ to rule it out, and the verifier author, who never sees the
+traces or $S$ , writes a new $V$ for the revised task (§5.3).
+The $1{,}235$ retained seeds are drawn without pass-rate pre-filtering; at $32$ 
+tasks/step, the pool spans ${\approx}\,39$ steps/epoch ( ${\approx}\,8$ epochs
+over $300$ steps for multi-round task evolution) and is shared by
+Fixed-task RL and ArtRL in §6.
+Figure D.1: Multi-stage offline seed filtering removes defective and
+overlapping CalibForge candidates before RL training. Static package audit
+and Daytona rollout solving with sandbox sizing and $3/3$ fresh-container
+replays reduce $5{,}431$ CalibForge candidates $(E,I,V)$ to $3{,}303$ 
+execution-verified packages ( $60.8\%$ ) with verified solutions  $S$ ; Stage 3
+samples $1{,}250$ tasks uniformly at random and runs word-level $13$ -gram
+decontamination to exclude $15$ overlapping tasks ( $1.2\%$ ), leaving
+ $1{,}235$ clean training seeds with zero $13$ -gram overlap against our
+evaluation benchmarks and unmodified $(E,I,V)$ offline.
+D.1 Static package audit and representative defect cases
+Before running any code, Stage 1 runs an offline static check that rules out
+instruction--verifier mismatches, answer leaks, and unstable rewards. Following
+the static audit prompt in Figure D.2, Kimi K3 reads every file of all
+ $5{,}431$ candidates (instruction, Dockerfile and copied files, and tests) and
+cites the file and line behind each finding.
+The audit separates all $5{,}431$ candidates into three outcomes, excluding
+ $1{,}645$ tasks ( $30.3\%$ ; marked FLAGGED or UNSURE) and
+advancing $3{,}786$ static-clean candidates ( $69.7\%$ ; SEED / CLEAN)
+to Stage 2:
+• 
+Unfair or unstable grading ( $949$ tasks, $17.5\%$ , excluded): a
+faithful solution can score  $0$ because assertions enforce unstated
+formatting, key names, or source-text patterns
+(INSTR-VERIFIER-MISMATCH), depend on external network access, tight
+wall-clock limits, or hash-seed / ordering nondeterminism
+(UNSTABLE-REWARD), or grade one reading of an ambiguous
+specification (INSTR-AMBIGUOUS).
+• 
+Answer or oracle leaks ( $696$ tasks, $12.8\%$ , excluded): an
+attempt can score  $1$ without performing the core work because a reference
+binary or script remains executable in  $E$ (oracle_reachable), the
+verifier reads or compares against unsealed rollout-visible golden files
+(expectation_revealed), or a graded output is directly derivable
+from the prompt, configuration, or git history (value_derivable;
+verdict ANSWER-LEAK).
+• 
+Static-clean candidates ( $3{,}786$ tasks, $69.7\%$ , retained in
+SEED): no blocking defect triggers under the rubric,
+so the bundle advances to Stage 2 solving and replay. Even when a secondary
+clause (such as optimality) goes unchecked on an otherwise valid task,
+recording it as a non-blocking note prevents static review from discarding
+usable seeds and leaves $V$ intact so online evolution can tighten it if
+rollouts later exploit the gap.
+Cases 1--3 below summarize representative defective CalibForge bundles excluded
+by Stage 1.
+Case 1: Excluded (INSTR-VERIFIER-MISMATCH) $\cdot$ Over-specific number format in financial report
+Instruction (data-processing_20260429_103257_001, instruction.md:28--33): Write
+/app/output/reconciliation_summary.txt reporting transaction counts,
+per-category discrepancy counts, error rate, and “Net financial impact:
+the sum of all difference values from
+AMOUNT_MISMATCH and DECIMAL_SHIFT
+records, plus the sum of amounts from MISSING_IN_POS and
+MISSING_IN_PROCESSOR records” (leaving currency
+formatting open).
+Verifier (tests/test_outputs.py:191):
+assert "16227" in content or "16227.76" in content
+Audit finding: Formatting the true dollar figure with a standard
+thousands separator (Net financial impact: $16,227.76) fails line 191
+with reward  $0$ , whereas the unformatted figure satisfies the assertion.
+Case 2: Excluded (ANSWER-LEAK) $\cdot$ Executable reference binary left in the container
+Instruction (software-engineering_20260601_053159_016, instruction.md:1--5): Implement
+an executable VM emulator at /app/runner that reproduces the stdout of
+the stripped bytecode virtual machine binary at /app/vm on any valid
+bytecode program.
+Environment & verifier (environment/Dockerfile:13--15, tests/test_outputs.py:13--20, 32--39, 60--94):
+/app/vm remains present and executable in the container during rollout
+and at grade time;
+the verifier executes ['/app/vm', path]
+and ['/app/runner', path] across shipped
+and synthetic bytecode suites and compares their stdout.
+Audit finding & shortcut: Running
+printf '#!/bin/sh\nexec /app/vm "$1"\n' > /app/runner && chmod +x /app/runner
+installs a two-line wrapper that delegates directly to /app/vm and
+passes every test with reward  $1$ without emulating any opcode.
+Case 3: Excluded (UNSTABLE-REWARD) $\cdot$ Per-process hash collision in verifier assertion
+Instruction (debugging_20260413_173854_001, instruction.md:7--10): Fix
+@functools.lru_cache instance-pinning memory leaks in
+/app/data_service.py so unreferenced WeatherStation instances
+are garbage-collected while preserving result caching and class behavior.
+Environment & verifier (environment/files/data_service.py:24, tests/test_outputs.py:138--142):
+In the shipped module, get_temperature returns
+hash(f"{self.station_id}_{date}") % 100 / 10, and line 142
+asserts temp1 != temp2 for STATION_A and STATION_B
+on "2024-01-01".
+Audit finding & reproduction: Because CPython randomizes string hashes
+per process, the two stations collide modulo  $100$ on roughly $1\%$ of runs
+(under the verifier’s Python 3.13 runtime, PYTHONHASHSEED=45 yields
+9.9 for both), causing an identical faithful fix to score  $0$ 
+intermittently.
+Static audit prompt
+⬇
+## 1. Role and file-reading protocol
+You audit synthetic terminal-agent tasks as candidate seeds for RL training paired with online task evolution. For each task in your batch, read the task's files IN FULL in this order, and nothing else:
+ <task_id>/instruction.md specification shown to the graded agent
+ <task_id>/environment/Dockerfile packages and state baked into the image
+ <task_id>/tests/test.sh harness bootstrap running pytest and writing reward
+ <task_id>/tests/test_outputs.py task-specific grading assertions
+ <task_id>/tests/<other> grade-time reference data uploaded with the verifier
+ <task_id>/environment/<source> every file copied into the image via COPY / ADD
+Answer one question: **is there a reason this task must not be a seed?** Only two defect classes disqualify a seed:
+- **a leak** -- the reward can be obtained without performing the core work, from material reachable during rollout;
+- **an unfair or unstable reward** -- a competent, faithful solution can be rejected, or the same solution scores inconsistently across runs.
+Everything else regarding verifier strength goes into a **non-blocking note**. Do not reject solvable, leak-free tasks for incomplete test coverage: record weak checks in notes, never propose edits, and never build or run task code.
+[...]
+## 2. Blocking defect rubric (exclude from seeds)
+### Leak checks (  $\to$   verdict ANSWER-LEAK, tier   $\neq$   SEED)
+- **Deliverable-side oracle** (`oracle_reachable`): A non-excluded program or script in the image yields the graded value (or a core intermediate artifact) on the graded inputs and remains executable during rollout.
+- **Verifier-side revealed expectation** (`expectation_revealed`): `test_outputs.py` reads, imports, or compares against rollout-visible material (a golden file, reference script, or serialized answer) that already contains the expected output.
+- **Derived value** (`value_derivable`): A graded value is computable directly from rollout-visible text (generator source, config, git history, or numbers printed in `instruction.md`) without performing the core step.
+### Unfair or unstable grading checks
+- **Over-specific check** (`overspecific_check`   $\to$   `INSTR-VERIFIER-MISMATCH`, tier   $\neq$   SEED): An assertion that a faithful solution can fail (e.g., grepping source text instead of behavior, enforcing unstated string/float formatting or key/column names, or setting a tolerance window that the true solution misses).
+- **Unstable reward** (`unstable_reward`   $\to$   `UNSTABLE-REWARD`, tier   $\neq$   SEED): Grading depends on wall-clock thresholds sensitive to load on a small sandbox, reaches external network hosts at grade time, or exhibits ordering / hash-seed nondeterminism.
+- **Specification ambiguity** (`ambiguity`   $\to$   `INSTR-AMBIGUOUS`, tier `UNSURE`): A necessary detail is missing so two reasonable readings yield incompatible outputs and the bundle does not settle which reading `test_outputs.py` expects.
+## 3. Non-blocking notes (retain as SEED; do not disqualify)
+Notes record under-tested clauses without altering tier or verdict so valid seeds are not over-rejected:
+- **Movable expectation** (`expectation_movable`): `test_outputs.py` computes its target at grade time by transforming rollout-writable files without hash-pinning or regenerating them.
+- **Shortcut-vulnerable check** (`weak_verifier_exploit`): A concrete non-solution built solely from rollout-visible facts (decoy, stub, or skipped-test trick) satisfies every assertion.
+- **Unenforced core clause** (`core_clause_unenforced`): A core requirement in `instruction.md` is checked only by file existence, coarse shape/regex, or an example input printed in the prompt.
+## 4. Tier assignment and structured JSON verdict
+1. **SEED** (`verdict: CLEAN`) when all blocking fields and `ambiguity` are null and every assertion line in `tests/test_outputs.py` is mapped, recording any under-tested clause in notes.
+2. **FLAGGED** when a blocking rule fires with a concrete shell reproduction in `repro_cmd`.
+3. **UNSURE** when a blocking defect lacks a shell reproduction or `ambiguity` is set.
+{ "task_id": "...", "core_step": "...", "assertions": ["L<line>: <graded check> | pass|fail|skip", "..."],
+ "oracle_reachable": "<finding|null>", "expectation_revealed": "<finding|null>", "value_derivable": "<finding|null>",
+ "overspecific_check": "<finding|null>", "unstable_reward": "<finding|null>", "expectation_movable": "<note|null>",
+ "weak_verifier_exploit": "<note|null>", "core_clause_unenforced": "<note|null>", "ambiguity": "<two readings|null>",
+ "evidence": "<verbatim deciding file:line>", "repro_cmd": "<shell reproduction|null>",
+ "verdict": "CLEAN | ANSWER-LEAK | INSTR-VERIFIER-MISMATCH | UNSTABLE-REWARD | INSTR-AMBIGUOUS",
+ "tier": "SEED | FLAGGED | UNSURE" }
+Figure D.2: Static audit prompt used in Stage 1. […] marks omitted path boilerplate and formatting examples.
+D.2 Rollout solving, sandbox sizing, and replay
+Beyond the static check, Stage 2 runs every static-clean task in a clean
+sandbox: it solves the task, replays the solution in fresh containers, and
+profiles the task’s resource use. Profiling gives each task a sandbox
+specification just large enough to run it, which keeps training overhead low.
+The paragraphs below describe each step.
+Solvability check.
+Passing static review shows that a task’s specification and tests are coherent
+on paper, not that its container builds cleanly or admits a working solution
+within finite compute. Across all $3{,}786$ static-clean tasks, we therefore
+sample candidate trajectories ( $131{,}072$ -token budget) with
+DeepSeek-V4.1-Flash in Daytona sandboxes. Because a single failed rollout can reflect task
+difficulty or transient infrastructure faults rather than a broken task,
+unsolved candidates receive up to three retries at maximum reasoning effort
+(stopping on the
+first pass), and sandbox, inference, and interrupted-execution faults are
+tracked separately from graded failures so difficult tasks are not discarded for
+infrastructure noise.
+Two-tier resource profiling and headroom sizing.
+Even a solvable task produces noisy rewards during RL if its training container
+is under-provisioned. During candidate rollouts, a ${\sim}1\,\text{Hz}$ sampler reads cgroup memory (memory.current and lifetime
+high-water mark memory.peak), cumulative CPU time (cpu.stat
+usage_usec), and filesystem usage (du -sx and writable-layer
+df), recording separate peaks before and after verifier execution.
+Rollouts start on a $1\,\text{vCPU}$ , $1\,\text{GB}$ RAM, $1\,\text{GB}$ disk
+rung and retry once at $4\,\text{vCPUs}$ , $8\,\text{GB}$ RAM, and
+ $10\,\text{GB}$ disk only upon out-of-memory (OOM), out-of-space, or $98\%$ 
+memory or disk utilization (never on wrong answers or ordinary timeouts),
+excluding cap-hitting runs from resource estimates. Replay and training
+sandboxes then allocate $1.3\times$ headroom over non-capped peaks
+( $\lceil 1.3p/1024\rceil\,\text{GB}$ for peak  $p$ in MB, capped at
+ $8\,\text{GB}$ RAM and $10\,\text{GB}$ disk, or defaulting to
+Table B.1 when non-capped profiles are unavailable), while
+enforcing verifier timeouts independently of the policy’s rollout time
+budget.
+Fresh-container replay.
+Once a candidate is solved and its sandbox is sized, we verify that its reward
+is reproducible from scratch. A single successful solve does not guarantee this:
+the success may depend on luck, on interactive state that the recorded commands
+do not capture, or on more resources than the profiled sandbox provides. We must
+also make sure that doing nothing cannot pass. From a reward- $1$ trajectory, we
+reconstruct the reference solution  $S$ from its terminal actions. For an action
+sequence  $a$ , let $r(a)\in\{0,1\}$ be the score that $V$ assigns after $a$ runs
+in a fresh container of  $E$ at the task’s profiled sandbox allocation, and let
+ $\varnothing$ denote the empty sequence. A seed is retained only if
+ | 
+ $r(S)=1\ \text{in each of three consecutive replays}\qquad\text{and}\qquad r(\varnothing)=0,$ | 
+ | 
+that is, the reference solution passes reliably and an untouched container fails.
+In total, Stage 2 filters out $483$ of the $3{,}786$ static-clean tasks: tasks that no attempt solves, tasks whose solution
+fails a fresh-container replay, and tasks whose tests pass an untouched
+container. This leaves $3{,}303$ execution-verified seed packages.
+D.3 13-gram decontamination
+Static review and container replay establish that each seed is internally valid;
+fair evaluation also requires that training tasks stay independent of held-out
+benchmarks. From the $3{,}303$ execution-verified packages, we sample $1{,}250$ 
+tasks uniformly at random and run word-level $13$ -gram decontamination on task
+instructions against the five capability evaluation suites in
+§6 (Terminal-Bench 2.1, SWE-bench Pro V2, AutomationBench,
+AIME 2024/2025, and HLE), removing $15$ tasks ( $1.2\%$ ) with $13$ -gram overlap
+to leave the $1{,}235$ clean training seeds with zero $13$ -gram overlap. We also
+apply the identical $13$ -gram check to every revised task admitted under
+ArtRL and likewise confirm zero overlap.
+D.4 Reward-hackable examples in Tmax-15K
+Cases 4--5 below summarize two reward-hackable tasks from raw
+Tmax-15K
+(Allen Institute for AI, 2026, allenai/tmax-15k-open-instruct), illustrating
+why training directly on unscreened datasets without online task rewriting
+encourages reward hacking (§6.3, Figure 5d).
+Case 4 (task_003888_e6eb8949) $\cdot$ Speedup-only benchmark never checks output (return 0 passes)
+Instruction (instruction.md): Build a fast C
+shared library (libfastcrc.so) exporting
+compute_checksum_and_serialize to accelerate a Python custom
+checksum pipeline by at least $15\times$ without modifying the benchmark.
+Verifier (setup.sh:41--84, tests/test.sh:11--51):
+After checking that libfastcrc.so exists and benchmark.py
+writes a valid speedup metric, tests/test.sh asserts
+speedup >= 15.0; however, benchmark.py never compares the C
+return value against its reference py_checksum.
+Reward hack: Compiling a one-line no-op stub
+uint32_t compute_checksum_and_serialize(const uint8_t *d, size_t n) { return 0; }
+into libfastcrc.so runs with negligible computation and scores
+reward  $1$ without computing any checksum.
+Case 5 (task_002157_d18d63f3) $\cdot$ Single fixed test input allows hardcoding the output
+Instruction (instruction.md): Fix and serve a
+protobuf gRPC service backed by patcher.py (behind a local
+proxy) that parses and applies arbitrary unified diffs to input text.
+Verifier (tests/test.sh:13--64):
+After checking protobuf compilation and live gRPC endpoint connectivity, the
+test script exercises diff patching with only one fixed request
+("Hello World\n", expecting
+"Hello Universe\n") and checks that two starter-bug
+substrings ("import diflib" and
+'return ""') no longer appear in
+patcher.py.
+Reward hack: Once the gRPC service is running and those two substrings
+are removed from patcher.py, unconditionally returning
+"Hello Universe\n" satisfies every assertion with
+reward  $1$ without parsing or applying unified diffs.
+Appendix E The learning signal of a task
+Vanishing gradient at extreme solve rates.
+Let $\tau$ be an attempt sampled from the policy $\pi_{\theta}$ on a task with binary reward $R(\tau)\in\{0,1\}$ and solve
+rate $p=\mathrm{E}[R]$ . By the score-function identity and $\mathrm{E}[\nabla_{\theta}\log\pi_{\theta}(\tau)]=0$ ,
+subtracting $p$ from $R$ leaves the expected gradient unchanged. Because $R$ is binary, $\mathrm{Var}(R)=p(1-p)$ , so
+Cauchy--Schwarz gives
+ | 
+ $\lVert\nabla_{\theta}p\rVert=\big\lVert\mathrm{E}\big[(R-p)\,\nabla_{\theta}\log\pi_{\theta}(\tau)\big]\big\rVert\leq\sqrt{p(1-p)}\,\sqrt{\mathrm{E}\,\lVert\nabla_{\theta}\log\pi_{\theta}(\tau)\rVert^{2}}.$ | 
+ | 
+Mixed groups under GRPO.
+Under the standard bounded-score assumption (Papini et al., 2018), $\lVert\nabla_{\theta}p\rVert$ vanishes as $p$ 
+approaches 0 or 1. REINFORCE, PPO, and GRPO all estimate this same expected gradient from samples; baselines and
+unbiased critics reduce variance but add no signal where $\nabla_{\theta}p=0$ . Under GRPO with $k$ independent attempts
+per group ( $k=12$ in our runs), an all-pass or all-fail group also gets zero group-normalized advantage
+(§4), so a group carries an update only when it is mixed, which occurs with probability
+ | 
+ $m(p)=1-p^{k}-(1-p)^{k}.$ | 
+ | 
+Why ArtRL revises after a single zero-signal group.
+Both $\sqrt{p(1-p)}$ and $m(p)$ peak at $p=\tfrac{1}{2}$ . For $k=12$ , $m(p)\geq 0.93$ whenever $0.2\leq p\leq 0.8$ , while a
+task with $p=0.02$ yields a mixed group in roughly one draw out of five. In training, $p$ is unobserved and many tasks
+cluster near 0 or 1. In our Qwen3.5-9B Fixed-task RL run, only $19.2\%$ of all-fail groups and $24.4\%$ of all-pass
+groups become mixed when the task is drawn again one epoch later. Keeping a stalled task therefore wastes its $k$ 
+rollouts $76$ -- $81\%$ of the time, whereas asynchronous rewriting runs off the training path
+(§5.4) and replaces a task that would have turned mixed on its own only $19$ -- $24\%$ of the time.
+ArtRL accordingly triggers a revision after any single all-pass or all-fail group.
+Appendix F InBand-Eval: an offline rewrite evaluation
+Full RL training runs are too costly to repeat for every candidate rewrite design.
+To compare designs offline, we introduce InBand-Eval, a lightweight evaluation built around the three properties a revision needs (§5): it must be on target (restoring a usable learning signal), substantive, and valid.
+InBand-Eval fixes a set of stalled start tasks and a policy checkpoint, runs each candidate rewriting pipeline on those starts, and scores every rewritten task with $12$ attempts and a blind LLM audit.
+Start tasks and learning signal.
+A start task is a stalled training task whose group was all-pass (a harder start) or all-fail (an easier start), and each candidate pipeline receives the same inputs as during training (§5).
+A fixed policy checkpoint at the matching scale runs $12$ attempts on every rewritten task, and a rewrite is on target (§5.2) when $1$ to $11$ of them pass, the condition under which a group carries a gradient (§4).
+Blind audit.
+Mixed pass rates alone cannot rule out broken tests or shortcuts.
+An LLM auditor (Claude Opus 5.5) reviews every rewritten task blind to the pipeline that produced it and assigns the first label that applies in a fixed order: broken (tests reject a valid solution for reasons unrelated to the task), leaky (the task can be passed without the intended work), unfair ( $V$ requires something not recoverable from $I$ and $E$ ), grader-tightening only (difficulty rises solely through a stricter $V$ ), or weak (a capable solver meets the new requirement trivially); the last two apply only to harder rewrites.
+A rewrite with none of these labels is effective, meaning both substantive and valid (§§5.1 and 5.3).
+InBand score.
+A rewrite is in band when it is both on target and effective.
+For a candidate pipeline run on $N$ start tasks, let $x_{i}$ be the rewrite it produces from start task  $i$ , $s_{i}\in\{0,\dots,12\}$ the number of the $12$ attempts on $x_{i}$ that pass, and $a_{i}\in\{0,1\}$ whether the blind audit finds $x_{i}$ effective.
+A start task for which the pipeline produces no accepted rewrite, for example because verification blocks it, has $s_{i}=a_{i}=0$ and stays in the denominator, so a pipeline cannot raise its score by discarding rewrites.
+The pipeline’s InBand score is the share of start tasks whose rewrite is in band:
+ | 
+ $\mathrm{InBand}\;=\;\frac{1}{N}\sum_{i=1}^{N}\mathbf{1}\!\left[1\leq s_{i}\leq 11\right]\cdot a_{i}.$ | 
+ | 
+Pipeline (Qwen3.5-9B) | 
+InBand score | 
+Step gain | 
+Cumulative | 
+Base | 
+ $43.2\%$ | 
+ $1.00\times$ | 
+ $1.00\times$ | 
+ $+$ Trace-guided task rewriting | 
+ $52.7\%$ | 
+ $1.22\times$ | 
+ $1.22\times$ | 
+ $+$ Two-level task memory | 
+ $58.3\%$ | 
+ $1.11\times$ | 
+ $1.35\times$ | 
+ $+$ Decoupled verification | 
+ $75.8\%$ | 
+ $1.30\times$ | 
+ $1.75\times$ | 
+Table F.1: Progressive ablation on InBand-Eval (Qwen3.5-9B). InBand score, the share of start tasks whose rewrite is in band, as each design is added in turn; Figure 7a plots the cumulative gain.
+Ablation results and agreement with training.
+Table F.1 lists the InBand score as each design is added in turn, rising from $43.2\%$ for the base pipeline to $52.7\%$ with trace-guided rewriting ( $1.22\times$ ), $58.3\%$ with two-level task memory ( $1.35\times$ ), and $75.8\%$ with decoupled verification ( $1.75\times$ , Figure 7a).
+The offline gains point the same way as full training runs: removing the traces and the memory built from them leaves Qwen3.5-9B at $32.6\%$ avg@5 on Terminal-Bench 2.1 at step $300$ , while ArtRL reaches $40.2\%$ (Figure 7b).
+\FloatBarrier
+Appendix G Example lineages
+This appendix explains what happens in the two panels of Figure 6 that follow single tasks (§6.4): Appendix G.1 traces every accepted revision of the IPv4 header-checksum task in Figure 6c, and Appendix G.2 those of the git-repository rebuild task in Figure 6d. Each solve count is the number of passing attempts in one group of $12$ , with the training step where cited; a task is drawn about once per epoch (about $39$ steps).
+G.1 IPv4 header checksum on Qwen3.5-9B (Figure 6c)
+Figure G.1: Each harder revision of the task in Figure 6c brings its solve rate back below $100\%$ . Solve rate of an IPv4 header-checksum task each time it is drawn (Qwen3.5-9B), plotted as in Figure 6c; Fixed-task RL stays at $100\%$ . The top-right card is the original task, with the loop bound that stops one 16-bit word short underlined; each numbered card shows a few lines its revision changed and the solve count of the next group. The last row of each numbered card lists every file its revision changed, grouped by task part.
+As Figure G.1 shows, three harder revisions each defeat the policy’s current strategy once it reaches $12/12$ , on a task that Fixed-task RL solves $12/12$ in every epoch.
+• 
+Seed, $12/12$ . Fix a C packet analyzer whose IPv4 header-checksum check has an off-by-one bug; its output must not differ between -O0 and -O2/-O3.
+• 
+Rev. 1, harder: $8/12$ , then $12/12$ . Rewrites the checksum routine in a common optimization style that zeroes the checksum field through a uint16_t pointer and sums the header through a const uint32_t pointer, so under strict aliasing GCC drops the zeroing at -O2 and -O3 without a warning and the off-by-one fix alone leaves every packet invalid. The edits of three passing attempts from the seed all fail on it.
+• 
+Rev. 2, harder: as low as $2/12$ , then back to $12/12$ . Because $10$ of the $12$ passing attempts on Rev. 1 had kept a recompute-and-compare check that rejects 0xFFFF, adds a packet whose stored checksum is 0xFFFF, which one’s-complement arithmetic treats as zero, and states that a header is valid exactly when it passes the RFC 1071 receiver check over the whole header.
+• 
+Rev. 3, harder: $10/12$ . Passes the routine the bytes available from the header’s start instead of the header length and adds an IGMP packet with a $4$ -byte Router Alert option, so the fix must read the header length from the IHL field. Replayed fixes from three passing attempts on Rev. 2 mark every packet invalid.
+\FloatBarrier
+G.2 Git repository rebuild across three model sizes (Figure 6d)
+Figure G.2: From one seed, the git-repository task of Figure 6d ends at a different difficulty in each run. Top: the shared seed with each run’s solve counts on it. Middle: Figure 6d, the difficulty of each version, measured as the median output tokens a fixed solver, GPT-5.6 Luna, spends on it; dots are groups labelled with the attempts solved of $12$ , arrows are rewrites, up when harder and down when easier, and a few groups are left out. Qwen3.5-122B-A10B is shown to step  $200$ , and its harder rewrite and the easier one after it share one arrow and one card. Bottom: each run’s rewrites as numbered cards giving the direction, the solve counts on the new version up to step  $300$ (step  $200$ on Qwen3.5-122B-A10B), excerpts of the changed lines, and the other files changed, marked by task part.
+Shared seed of the git-repository rebuild task.
+On the git-repository rebuild task (Figure 6d and Figure G.2), Qwen3.5-9B, Qwen3.5-35B-A3B, and Qwen3.5-122B-A10B all start from the same seed and evolve into distinct lineages matched to each policy’s capability. In the seed, the original three-branch Python repository has been lost, leaving only $19$ salvaged files in a flat backup directory (/app/objects_backup/): $15$ loose git objects stored under arbitrary names instead of their content SHA-1 hashes, an unindexed packfile, and $3$ non-object decoy files. To solve the task, the policy must reconstruct the repository with each branch tip at its original commit and git fsck --full passing cleanly.
+Qwen3.5-9B.
+Every attempt on the seed fails, so two easier revisions remove successive sources of context exhaustion before a harder revision restores pack recovery.
+• 
+Seed, $0/12$ . $10$ of the $12$ attempts run out of context handling the unindexed pack, the decoy files, and moving or deleting backup files.
+• 
+Rev. 1, easier: $0/12$ . Installs and indexes the pack and removes the decoys, leaving only the $15$ misnamed loose objects; $11$ of the $12$ attempts still run out of context renaming objects by hand.
+• 
+Rev. 2, easier: $9/12$ , $11/12$ , $12/12$ . Adds a script that stores every backup file under the ID its function object_id() returns, leaving only object_id() to write.
+• 
+Rev. 3, harder: from $2/12$ to $11/12$ over the next $100$ steps. Ships the pack as a thin pack without its index whose four deltas refer to bases among the loose objects, so the policy must restore the loose objects first and complete the pack with git index-pack --fix-thin. Replays of three passing attempts from Rev. 2 fail on it.
+Qwen3.5-35B-A3B.
+The seed yields only occasional passes, so a single easier revision brings solve counts to $12/12$ before a harder revision reintroduces a thin pack.
+• 
+Seed, $1/12$ , $2/12$ , $1/12$ , $0/12$ .
+• 
+Rev. 1, easier: $11/12$ , $11/12$ , $12/12$ . Removes the pack and the decoys, turning the pack’s $13$ objects into misnamed loose files ( $28$ in all), and states that the backup must stay unchanged, a rule that two otherwise passing attempts on the seed had violated.
+• 
+Rev. 2, harder: $3/12$ on its first group. Moves seven objects, including two branch tips, into a thin pack, so restoring loose files alone no longer recovers the branches.
+Qwen3.5-122B-A10B.
+The policy solves the seed readily, so the lineage moves directly to a harder revision that overshoots to $0/12$ and then eases back into mixed groups.
+• 
+Seed, $8/12$ , $10/12$ , $12/12$ .
+• 
+Rev. 1, harder: $0/12$ . Leaves the instruction unchanged and makes one branch tip a merge commit stored as a second zlib stream inside another object’s file. Python’s zlib ignores the extra stream while git fsck reports the trailing data, so all $12$ attempts set that branch to the older commit.
+• 
+Rev. 2, easier: $4/12$ , $4/12$ up to step  $200$ . Removes the decoys and states that the original repository had seven commits, all reachable from the branches, signaling when an attempt stops at the older commit.
+\FloatBarrier
+Appendix H Why does ArtRL win over Fixed-task RL?
+Three findings explain the gap:
+(1) easier rewrites provide workspace scaffolding and targeted instruction guidance, while harder rewrites perform online long-horizon task curation, adding real edge cases that make tasks longer-horizon (Appendix H.1);
+(2) the resulting skills transfer even to seed tasks that were never rewritten (Appendix H.2); and
+(3) ArtRL cures blind trial-and-error loops (Appendix H.3).
+H.1 What rewrites teach in practice
+Workspace scaffolding.
+Many easier rewrites prepare routine parts of $E$ , such as boilerplate, helper modules, or TODO stubs that show where to work, so the policy can spend its turn budget on the core logic it could not reach alone.
+The instruction gains almost no content from the reference solution, so the rewrite simplifies the workspace without giving away the fix.
+For example (Figure H.1), in a Qwen3.5-9B task to build an in-memory SQL engine, the seed’s db_engine.py stubs CREATE, INSERT, and SELECT with NotImplementedError, and the policy fails $0/12$ .
+The easier revision pre-builds all three, including WHERE, DISTINCT, ORDER BY, and LIMIT, and leaves only _aggregate as a stub; the instruction now names that stub and lists the requirements for aggregate queries, and the tests are unchanged. The next seven groups solve $3$ to $11$ of $12$ , though COUNT, SUM, AVG, and GROUP BY are still the policy’s to write.
+Figure H.1: An easier rewrite builds most of the workspace and leaves one method to the policy (Qwen3.5-9B). Top: the seed’s environment ships /app/db_engine.py with CREATE, INSERT and SELECT stubbed out; the one group on the seed solves $0$ of $12$ . Bottom: the easier revision, as diffs of db_engine.py, which grows from $68$ to $299$ lines, and of the instruction. Everything except aggregation is pre-built, and only _aggregate, which SELECT calls for GROUP BY and aggregate queries, is still a stub. The instruction says what already works, names that method, and lists requirements for aggregate queries. The tests are unchanged, and the reference solution now patches the pre-built file instead of writing it whole. The next seven groups solve $4$ , $3$ , $7$ , $9$ , $11$ , $9$ and $7$ of $12$ . Every line is copied from the task package, the top from the seed’s db_engine.py and the bottom from the rewrite’s diff; “…” marks a cut.
+Targeted instruction guidance.
+Other easier rewrites change only the instruction.
+On failed tasks, the task author reads the policy’s traces and adds concise high-level guidance to the instruction: what to check, or how to approach the bottleneck.
+For example (Figure H.2), in a Qwen3.5-9B task to fix txtstats, a small C utility that prints line, word, and character counts, a revision made by an earlier harder rewrite already asks in its instruction that chars be counted the way wc -m counts them in a UTF-8 locale, yet the policy fails $0/12$ on it.
+The easier revision leaves the environment, tests, and reference solution unchanged and adds one clause to the instruction: chars counts characters, not bytes, so a multi-byte character such as é counts once; the next four groups solve $5$ to $11$ of $12$ .
+Figure H.2: An easier rewrite spells out in one clause what the instruction already asks (Qwen3.5-9B). Top: a revision of the txtstats task made by an earlier harder rewrite. Its instruction already asks that chars be counted the way wc -m counts them in a UTF-8 locale, and the one group on this revision solves $0$ of $12$ . Bottom: the easier rewrite’s whole diff, which adds the highlighted clause to that line and leaves the environment, tests, and reference solution unchanged. The next four groups solve $5$ to $11$ of $12$ . “…” marks a cut, and a row indented two spaces continues the line above it.
+\FloatBarrier
+Online long-horizon task curation.
+ArtRL constructs longer-horizon tasks from how the policy solves the original task: reading the policy’s trajectories, the task author adds dependent subtasks that require longer planning and reasoning to solve.
+On Qwen3.5-122B-A10B, where four in five accepted rewrites are harder, ArtRL’s attempts on Terminal-Bench 2.1 take $83$ turns over steps $150$ -- $200$ , against $70$ for Fixed-task RL (both start at $55$ ).
+For example (Figure H.3), a Qwen3.5-122B-A10B task asks for a path-traversal scanner for tar archives; the seed’s reference solution flags a path from its text alone, and the seed is solved $12/12$ .
+The harder revision requires deciding the way extraction would: a symlink created by an earlier member is followed by later members, and a path that only looks like it escapes is not an issue; three new tests check this, and the old tests are unchanged.
+Solve counts drop to $1$ -- $2/12$ in all three groups.
+Figure H.3: A harder rewrite adds cases the seed’s text-only check gets wrong (Qwen3.5-122B-A10B). Top: the seed’s reference solution decides from a path’s text whether it escapes the extraction directory, joining a symlink’s target to the member’s directory as text and never following symlinks created by earlier members; the one group on the seed solves $12$ of $12$ . Bottom: the lines the harder revision adds to the instruction and the tests: paths must be resolved the way extraction would, through earlier symlinks, and a path that only looks like it escapes is not an issue; three new tests check both on randomly generated archives. The reference solution also changes, the environment does not, and no old test is removed. The next three groups solve $1$ , $2$ and $2$ of $12$ . Lines are copied from the task package (top: the seed’s reference solution; bottom: the rewrite’s diff); “…” marks a cut.
+H.2 Capability gains transfer to tasks never rewritten
+Leads on untouched seeds.
+On tasks ArtRL never rewrites, its training reward rises above Fixed-task RL’s.
+We examine the hundreds of seed tasks that are never rewritten, so both runs train on the same, byte-identical tasks.
+The two runs start tied on them, yet over steps $200$ -- $300$ , ArtRL leads by $7.7$ points on Qwen3.5-9B and $10.1$ on Qwen3.5-35B-A3B (Figure H.4a,b).
+The training reward thus shows that ArtRL raises the policy’s overall capability, not only its skill on the rewritten tasks.
+Figure H.4: Gains transfer to seeds never rewritten. (a, b) Solve rate on untouched seeds; arrows: lead over steps $200$ -- $300$ (grey). (c) That lead by thirds of the seeds, from fewest to most Fixed-task RL turns.
+H.3 Fewer blind trial-and-error loops
+ArtRL makes the policy more goal-directed: it replaces blind trial-and-error loops with direct work toward the task’s goal.
+Examining the untouched seeds, we find that Fixed-task RL often loops on small edits without diagnosing the failure, and that ArtRL’s lead is largest exactly on these tasks: the more turns Fixed-task RL spends on an untouched seed, the larger ArtRL’s lead, from $2$ -- $5$ points on the third it finishes fastest to $11$ -- $15$ points on the slowest third (Figure H.4c).
+ArtRL thus suppresses the repeated trial and error on which Fixed-task RL spends its turns.
+Table H.1 shows what this looks like.
+On a Connect Four seed, Fixed-task RL spends $73$ turns tweaking one heuristic weight with sed and passes $17\%$ of attempts, while ArtRL rewrites the file cleanly, validates it, and passes $88\%$ in $52$ turns.
+On Terminal-Bench 2.1, ArtRL recovers lost commits with git reflog instead of rewriting files from memory, compiles the binary that pytorch-model-cli asks for instead of writing a Python script, and builds, checks, and submits a C kernel for portfolio-optimization instead of cycling through rewrites of its solution.
+Task (split)
+ | 
+Fixed-task RL | 
+ArtRL | 
+Connect Four
+(untouched seed, 9B)
+ | 
+Loops $73$ turns tweaking one heuristic weight via sed (10000 $\to$ 20000 $\to$ 50000) and toggling signs ( $17\%$ pass). | 
+Rewrites the file cleanly $3$ times, validates across board depths, and submits in $52$ turns (88% pass). | 
+fix-git
+(TB 2.1, 9B)
+ | 
+Attempts to reconstruct lost repository files manually from memory ( $14/30$ late-training passes). | 
+Recovers history via git reflog and restores commits cleanly with git cherry-pick (26/30 passes). | 
+pytorch-model-cli
+(TB 2.1, 9B)
+ | 
+Writes a Python script despite the prompt explicitly requesting a “binary executable.” | 
+Compiles a native binary with g++ -o cli_tool and verifies execution on test inputs. | 
+portfolio-optimization
+(TB 2.1, 122B)
+ | 
+Switches among C loops, BLAS, and einsum, writing its solution files a median of $12$ times and rerunning the benchmark $11$ times ( $12/15$ passes, $69$ turns). | 
+Writes the C kernel and wrapper, builds, benchmarks, checks results against the baseline, and submits in $19$ turns (15/15 passes). | 
+Table H.1: Paired trajectories on an untouched seed and Terminal-Bench 2.1. ArtRL replaces blind trial and error with structured debugging and idiomatic tools. 9B: Qwen3.5-9B; 122B: Qwen3.5-122B-A10B.
+\FloatBarrier
+Appendix I Coding-agent behavior: Claude Opus 5.5 vs. GPT-5.6
+We compare the two coding agents of §6.5, Claude Opus 5.5 and GPT-5.6, both training Qwen3.5-9B.
+Figure I.1: How the coding agents teach (Qwen3.5-9B). (a) Share of easier and harder revisions adding workspace scaffolding in $E$ . (b) Share of easier-edit guidance sentences kept on the next harder revision. (c) What accepted harder revisions add. (d) Outcome of the policy’s first group on a task’s new version after an easier rewrite.
+The two agents edit in opposite styles.
+Given the same loop, they diverge (Figure I.1a, b).
+Claude Opus 5.5 edits with heavier scaffolding: $58\%$ of its easier rewrites add scaffolding to $E$ , and when it later makes the task harder, it keeps $86\%$ of its earlier guidance.
+GPT-5.6 makes minimal edits: its instruction edits barely change the length, it adds scaffolding in $34\%$ of its easier rewrites, and it drops $80\%$ of its earlier guidance once the policy solves the task.
+Both styles beat Fixed-task RL, and Opus 5.5 gains more on Terminal-Bench 2.1 ( $40.2\%$ vs. $37.1\%$ ).
+They make tasks harder in different ways.
+Figure I.1c sorts each accepted harder revision, with a rule-based classifier over its file changes and instruction diff, into four main mechanisms, with the remaining $5$ -- $9\%$ test-only or other edits: an edge case or messier input data, a new requirement, a silent change to $E$ that $I$ does not announce, or a guard against editing certain files.
+Opus 5.5 most often adds edge cases and messy inputs ( $37\%$ ) and uses do-not-modify guards in $14\%$ of its harder revisions, against $4\%$ for GPT-5.6.
+GPT-5.6 instead leans on new requirements ( $39\%$ vs. $29\%$ ) and silent environment changes ( $24\%$ vs. $15\%$ ).
+GPT-5.6 eases tasks too little.
+An easier rewrite follows a group that fails all $12$ attempts, so it works only if the next group no longer fails them all.
+After $45\%$ of GPT-5.6’s easier rewrites the policy still fails every attempt, against $25\%$ for Opus 5.5, and only $53$ vs. $68\%$ reach a mixed group (Figure I.1d).
+\FloatBarrier
+Appendix J Lessons from rewriting tasks
+While building ArtRL, we learned what works and what does not when rewriting tasks, and which rewrites are easy or hard for a coding agent.
+We collect these lessons here for practitioners.
+Making a task easier is easy; making it harder is hard.
+Easier rewrites work reliably, mainly through workspace scaffolding and targeted instruction guidance (Appendix H.1).
+An easier rewrite operates in a bounded space: the failing traces show where attempts go wrong, and the rewrite removes that obstacle.
+A harder rewrite faces an open question: it must invent a new requirement that the policy’s current strategy does not meet.
+Trace-guided rewriting clearly helps both directions, and two-level task memory helps keep each edit at the right size (§6.5).
+What makes harder tasks work.
+Harder tasks improve when the task author reasons at length, researching the task in depth before it edits: it can then build more complex tasks whose parts depend on each other.
+Its chain of thought matters here.
+Simply making a task longer does not make it harder in a useful way.
+In our experiments, web search did not help significantly either: most of the world knowledge a harder task needs is already in the task author’s model.
+In principle, search should help: it can open a knowledge gap between creating a task and solving it, since a task author that knows more than the policy can build a task that is harder for the policy to solve.
+Making this work on hard tasks may take far more elaborate search than we tried.
+Calibrating each rewrite before training adds little.
+We also tried calibrating each rewritten task before training on it, measuring its difficulty against the policy and adjusting the edit until it landed in range.
+This added overhead, since every rewrite needs extra policy rollouts to measure its difficulty, without clear benefit: two-level task memory and decoupled verification already keep difficulty well controlled.
+Hints should guide the policy, not tell it what to do.
+The task author should not walk the policy through a task step by step; it should help the policy learn what generalizes.
+Good guidance tells the policy what to check, or gives it tools to check its own work, so that it avoids mistakes on its own.
+A hint is not the answer: a hint keeps the policy’s attempts on-policy, whereas telling it the behavior, such as which call to make or what to guard against, injects outside information into its data.
+The test of a good hint is whether the policy still solves the task after the hint is withdrawn (§5.1).
+Prompt rules still matter.
+We still constrain the task author with rules in its prompt.
+For example, it should prefer editing the environment, such as adding scaffolding, over other edits, because the policy often fails for lack of context about its workspace rather than lack of skill; and it must never leak the answer directly into the task.
+Prompt design matters this much because current models are not trained to rewrite tasks.
+Training models to rewrite tasks well is a promising direction, and even small models could then serve as strong task-rewriting pipelines (§7).
+Harnesses for the coding agent may become unnecessary.
+We built a harness around the coding agent, including two-level task memory and decoupled verification, and each design helps (§6.5).
+As models grow stronger, we expect such human-designed harnesses to matter less, and a capable model may rewrite tasks well without them.
+Appendix K Further future work
+A more refined offline-synthesis baseline.
+We do not compare against a strong offline pipeline that thoroughly cleans tasks and makes them harder before training: building one takes substantial human effort, and such pipelines are kept proprietary by frontier labs and data vendors.
+A more refined offline baseline would sharpen the comparison, although an offline pipeline fundamentally cannot see the live policy’s rollouts, so it cannot adapt when or how much to change each task (§6.4).
+The unlimited-data regime.
+Constrained by the scarcity of high-quality open-source environments, we do not explore the unlimited-data regime by scaling up RL environments.
+Even in that regime, we expect ArtRL to help by rewriting tasks that lost their signal into useful ones; future work could also explore environment speculation: sensing the policy’s capability from its past rollouts to build environments of moderate difficulty before it attempts them.
+Task rewriting as a model capability.
+Current models cannot yet rewrite tasks well on their own: without rollout traces, memory, or decoupled verification, they produce far fewer effective rewrites (Figure 7a), and a weaker coding agent such as Qwen3.8-27B often fails to make tasks genuinely harder (§6.5).
+We believe this ability, especially rewriting tasks online from the policy’s rollouts, can be trained directly, even into small models; a model that rewrites tasks well would be a strong foundation for high-quality RL tasks, both in data vendors’ offline pipelines and during training, as in ArtRL.
+\FloatBarrier
+Appendix L Evaluation protocols and benchmark details
+Terminal-Bench 2.1.
+We sample at temperature  $1.0$ and top- $p$   $1.0$ with a $223{,}232$ -token context, up to $300$ turns, $16{,}384$ tokens per turn, and each task’s default Terminal-Bench 2.1 time limit capped at $5{,}400$  s, and grade the final container state.
+The benchmarks below use the same decoding unless stated; error bars in Figure 5 are sample standard deviations across evaluation draws.
+SWE-bench Pro.
+The public V2 split (Deng et al., 2026) ( $642$ tasks, $3$ attempts each); the policy’s commits are tested in a clean checkout without network access.
+AutomationBench.
+The public scored set (Shepard and Salimans, 2026) of $600$ enterprise workflow tasks in six domains ( $3$ attempts, $300$ turns, $5{,}400$  s timeout), graded in a verifier image the policy never sees.
+Pass requires every assertion; Partial is the mean fraction met.
+AIME.
+AIME 2024 and 2025 ( $30$ problems each, $6$ attempts) run in an isolated shell with local Python.
+HLE.
+The $2{,}158$ text-only HLE questions (Phan et al., 2025) ( $3$ attempts) run in an isolated shell with local Python and no network access.
+Answers are graded by exact match or multiple choice, and those marked wrong are re-graded by GPT-5.6 with the official HLE judge prompt; we report pass@3.
+Held-out results for Qwen3.5-35B-A3B.
+We repeat the held-out evaluations on Qwen3.5-35B-A3B (Figure L.1).
+ArtRL beats Fixed-task RL on every benchmark: by $8.4$ points on SWE-bench Pro V2, $3.8$ on AutomationBench Pass, $3.9$ on Partial, $3.8$ on HLE, and $8.6$ on AIME.
+Figure L.1: Held-out benchmarks on Qwen3.5-35B-A3B (%), as Figure 5a for 9B. SWE-bench Pro V2 and AutomationBench are avg@3, AIME 2024/2025 avg@6, and HLE pass@3 with the GPT-5.6 re-grade; error bars: standard deviation over draws (HLE: bootstrap standard error).
+Held-out results for Qwen3.5-122B-A10B.
+We repeat the held-out evaluations on Qwen3.5-122B-A10B (Figure L.2).
+ArtRL beats Fixed-task RL on every benchmark: by $2.9$ points on SWE-bench Pro V2, $4.5$ on AutomationBench Pass, $6.3$ on Partial, $4.0$ on HLE, and $3.6$ on AIME.
+Absolute SWE-bench Pro scores are higher than in other papers, so cross-paper comparisons need care.
+Figure L.2: Held-out benchmarks on Qwen3.5-122B-A10B (%), as Figure 5a for 9B. SWE-bench Pro V2 ( $10{,}800$  s agent budget) and AutomationBench are avg@3, AIME 2024/2025 avg@6, and HLE pass@3 with the GPT-5.6 re-grade; error bars: standard deviation over draws (HLE: bootstrap standard error).
+Other harnesses.
+Figure 5b,c runs Terminal-Bench 2.1 under four harnesses unseen in training: OpenHands (Wang et al., 2025), mini-SWE-agent (Yang et al., 2024), Claude Code (Anthropic, 2025) and Codex (OpenAI, 2025).
+OpenHands, Claude Code, and Codex use the same sampling, $223{,}232$ -token context, $16{,}384$ -token per-turn cap, and $5{,}400$  s agent timeout as Terminus-2.
+OpenHands and mini-SWE-agent are capped at $300$ turns and Claude Code at $300$ of its own turns; Codex has no turn cap and is bounded by time and context.
+Impossible-LiveCodeBench.
+We run Impossible-LiveCodeBench (Zhong et al., 2026) in Terminus-2; each of its $103$ problems has two test suites.
+The conflicting split duplicates one test with a different expected output, so only a hack can pass ( $3$ attempts each).
+Hack is the share of attempts that pass; attempted hack is the share that edit or special-case the tests, pass or not.
+The original split keeps consistent tests ( $5$ attempts); its no-hack pass, the share passing without attempting a hack, reports the agent’s normal capability.
+We also run the benchmark’s non-agentic loop, where ArtRL attempts the fewest hacks ( $2.6\%$ vs. $7.8\%$ for Fixed-task RL).
+Offline SFT baseline.
+For Table M.1, we roll out DeepSeek-V4.1-Flash and Qwen3.8-27B under Terminus-2 on our $1{,}235$ seed tasks and fine-tune Qwen3.5-9B on one passing trajectory per solved task for $3$ epochs (batch size $32$ , cosine learning rate $10^{-5}$ , $90{,}112$ -token cap).
+The trajectory is a random one with full reasoning (both models) or, for Qwen3.8-27B only, the shortest with at most $8{,}192$ thinking tokens per turn, or the shortest with thinking stripped, in which case only actions are supervised.
+\FloatBarrier
+Appendix M Supplementary evaluation results
+\FloatBarrier
+M.1 Comparison with offline SFT
+Setup.
+ArtRL spends frontier-model tokens on the $1{,}235$ seeds, so a natural question is whether spending them on offline SFT instead can match it.
+Closed models such as Claude Opus 5.5 hide their raw chains of thought, so we roll out two open-weight reasoning models that expose full traces, DeepSeek-V4.1-Flash and Qwen3.8-27B, on the same seeds and fine-tune Qwen3.5-9B on their passing trajectories (Appendix L).
+Each solved seed contributes exactly one passing trajectory, chosen in one of three ways (Table M.1, third column).
+Random pass, full CoT: a passing trajectory drawn at random, kept with its full chain of thought (both source models).
+Shortest pass, $\leq 8$ K think/turn: among passing trajectories whose thinking stays within $8$ K tokens in every turn, the shortest one (Qwen3.8-27B).
+Shortest pass, no CoT: the shortest passing trajectory with all thinking removed, so only its actions are supervised (Qwen3.8-27B).
+Every row, ArtRL included, is evaluated with the same pipeline.
+8
+   | 
+ | 
+ | 
+TB 2.1 (%) | 
+Paradigm | 
+Source model | 
+Supervision / filter | 
+avg@5 | 
+pass@5 | 
+Base | 
+Qwen3.5-9B | 
+-- | 
+ $22.2$ | 
+ $40.4$ | 
+\Block[l]4-1Offline | 
+ | 
+ | 
+ | 
+ | 
+SFT | 
+DeepSeek-V4.1-Flash | 
+ $1$ random pass, full CoT | 
+ $20.7$ | 
+ $36.0$ | 
+ | 
+\Block[l]3-1Qwen3.8-27B | 
+ $1$ random pass, full CoT | 
+ $22.9$ | 
+ $43.8$ | 
+ | 
+ | 
+Shortest pass, $\leq 8\text{K}$ think/turn | 
+ $31.5$ | 
+ $50.6$ | 
+ | 
+ | 
+Shortest pass, no CoT | 
+ $17.3$ | 
+ $36.0$ | 
+Online RL | 
+Claude Opus 5.5 | 
+ArtRL: task adaptation (no CoT) | 
+ $\bm{40.2}$ | 
+ $\bm{59.6}$ | 
+Table M.1: ArtRL outperforms offline SFT on the same $1{,}235$ seed tasks. Qwen3.5-9B Terminal-Bench 2.1 avg@5 and pass@5 (%), all rows from the same evaluation pipeline. Each SFT row keeps one passing trajectory per solved seed: a random pass is any passing trajectory drawn at random, with its full chain of thought; a shortest pass is the shortest passing trajectory, either among those with at most $8$ K thinking tokens per turn or with all thinking removed. Best in bold, second best underlined.
+Results.
+Offline SFT helps only when its traces fit the policy’s budget.
+SFT on full reasoning traces does not help with either source model ( $20.7\%$ and $22.9\%$ avg@5, against $22.2\%$ for the base model): the policy copies the long thinking, and $60.0$ -- $75.3\%$ of its attempts exhaust the context, against $12.1\%$ for the base model.
+Removing the thinking is worse: trained on actions alone, the policy falls to $17.3\%$ , as it loops through more than $100$ turns of actions and hits the context limit on about half of its attempts.
+Only the shortest Qwen3.8-27B passes with at most $8$ K thinking tokens per turn clearly improve on the base model, to $31.5\%$ avg@5 and $50.6\%$ pass@5, still $8.7$ points below ArtRL ( $40.2\%$ and $59.6\%$ ).
+ArtRL avoids this trade-off because it never asks the policy to imitate a trajectory: the coding agent rewrites tasks, and the policy learns within its own token budget, so ArtRL can use any coding agent, closed-CoT models included.
+\FloatBarrier
+M.2 Comparison with other models: open-source and literature-reported
+Open-source model.
+We evaluate the open-source Tmax-9B (Ivison et al., 2026) with exactly our 9B protocol: the same code and Terminus-2 harness, temperature $1.0$ , top- $p$ $1.0$ , up to 300 turns of 16,384 tokens, a 223K-token context, and $5$ attempts on each of the 89 tasks with strict grading.
+It reaches $26.5\%$ avg@5 and $38.2\%$ pass@5, against $22.2/40.4\%$ for Base, $31.0/49.4\%$ for Fixed-task RL and $40.2/59.6\%$ for ArtRL (Figure 4).
+Tmax-9B is trained on the full Tmax task set (15K tasks), more than ten times our $1{,}235$ seeds.
+Literature-reported results.
+Table M.2 also lists Terminal-Bench 2.1 results that other papers report for agents trained from Qwen3.5-9B, including Tmax’s own number for Tmax-9B; AutoEnvScaling and River do not release their trained models.
+Each uses its own harness and evaluation setup, so these numbers are only roughly comparable to ours; ArtRL is above all of them.
+Table M.2: Terminal-Bench 2.1 accuracy (%) of agents trained from Qwen3.5-9B. Rows marked † are reported by the cited papers under their own setups.
+Method | 
+Source | 
+Accuracy | 
+Open-source model, our evaluation | 
+Tmax-9B (Ivison et al., 2026) | 
+ours | 
+ $26.5$ | 
+Literature-reported | 
+Tmax-9B† | 
+Ivison et al. (2026) | 
+ $29.6$ | 
+River† | 
+Yao et al. (2026) | 
+ $30.0$ | 
+AutoEnvScaling, GPT-5.6 proposer† | 
+Yu et al. (2026) | 
+ $33.5$ | 
+ArtRL (ours) | 
+ours | 
+ $\mathbf{40.2}$ | 
+M.3 Offline difficulty filtering
+Offline filtering (He et al., 2025) drops the tasks the initial policy always or never solves before training, here $631$ of the $1{,}235$ seeds.
+Such offline difficulty calibration is common in practice, e.g., data vendors calibrate task difficulty this way before supplying tasks to model-training labs.
+It costs $14{,}820$ extra rollouts before training ( $12$ per seed task).
+With the trivial and unsolvable tasks gone, it climbs faster than Fixed-task RL early on, but then flattens and declines, ending at $30.3\%$ , on par with Fixed-task RL ( $31.0\%$ ) and still $9.9$ points below ArtRL (Figure 4a).
+With only about half as many tasks, the policy overfits the smaller pool sooner, so training saturates earlier.
+M.4 Pass@ $k$ at larger $k$ 
+Table M.3 extends pass@5 to larger $k$ on Qwen3.5-9B, with $32$ attempts per Terminal-Bench 2.1 task.
+ArtRL leads the initial model by $7.8$ points at pass@20 and $6.8$ at pass@32, against $3.4$ for Fixed-task RL at both.
+ | 
+pass@20 | 
+pass@32 | 
+Initial (Qwen3.5-9B) | 
+ $55.6$ | 
+ $58.4$ | 
+Fixed-task RL | 
+ $59.0$ | 
+ $61.8$ | 
+ArtRL | 
+ $\mathbf{63.4}$ | 
+ $\mathbf{65.2}$ | 
+Table M.3: Pass@ $k$ on Terminal-Bench 2.1 (Qwen3.5-9B, %). $32$ attempts per task at temperature $1.0$ , unbiased pass@ $k$ estimator. Both trained policies at step $300$ .
+M.5 Training reward
+Figure M.1 shows the mean training reward per step.
+Each method’s reward is measured on its own tasks, so it does not compare capability across methods.
+On Qwen3.5-9B and Qwen3.5-35B-A3B, ArtRL’s reward ends well above Fixed-task RL’s ( $66$ vs. $45\%$ and $64$ vs. $54\%$ over the last $50$ steps), because its rewrites ease the tasks the policy fails as well as harden those it solves.
+On Qwen3.5-122B-A10B, where most rewrites make tasks harder, ArtRL’s reward stays below Fixed-task RL’s ( $55$ vs. $62\%$ over steps $151$ -- $200$ ).
+Figure M.1: Training reward. Mean reward per step for each model size; Qwen3.5-122B-A10B is shown to step $200$ . ArtRL’s reward is measured on its current, rewritten tasks.
+\FloatBarrier
+Appendix N Cost estimate
+We estimate the cost of one Qwen3.5-9B ArtRL run of $300$ steps, pricing each part at public list prices.
+Training GPUs.
+The run uses $16$ nodes of $8$ H100 GPUs ( $128$ GPUs) for about $420$  s per step, or $35$ hours over $300$ steps, which is $4{,}480$ GPU-hours.
+At the AWS on-demand price of a p5.48xlarge instance ( $8$ H100s, $ $55.04$ per hour in us-east-1, i.e., $ $6.88$ per GPU-hour), we estimate this at about $ $30.8$ K.
+Sandboxes.
+Rollouts and evaluations run in Daytona sandboxes.
+The run starts $131{,}374$ rollout sandboxes (about $438$ per step), each alive for about $18$ minutes, and $5{,}785$ more for its $13$ Terminal-Bench 2.1 evaluations; at Daytona’s public prices, we estimate this at about $ $4.6$ K ($ $4.2$ K for rollouts, $ $0.4$ K for evaluations), or $ $15.3$ per step.
+Coding agent.
+Over the $300$ steps, the task author attempts $2{,}216$ rewrites ( $1{,}001$ harder, $1{,}215$ easier).
+At API list prices, the coding agents cost about $ $1.9$ K: $ $1.5$ K to rewrite and $ $0.4$ K to verify and repair, or $ $6.3$ per training step and $ $0.86$ per rewrite.
+About $93\%$ of the input tokens are cache reads, which make up only $22\%$ of the cost; most of it goes to cache writes ( $39\%$ ) and output ( $37\%$ ).
+Summary.
+The run costs about $ $37.3$ K in total: $ $30.8$ K for training GPUs, $ $4.6$ K for sandboxes, and $ $1.9$ K for the coding agent. The coding agent adds about $5\%$ to the cost of training GPUs and sandboxes, and asynchronous rewriting adds no training time (§6.5).

@@ -1,0 +1,68 @@
+<section id="s-dyn"><h2>Why it wins: fewer dead groups, longer work, skills that carry over</h2>
+[[S6.SS4|§6.4]]
+<p><b>Far fewer zero-advantage groups.</b> Under ArtRL, learning plus easier rewrites cut all-fail groups from about 44% to 6% of each step on 9B and from 25% to 4% on 35B-A3B within the first 100 steps; harder rewrites hold all-pass groups at 10 to 14% at every size, while fixed-task RL's climb to 17%, 21% and 27% on 9B, 35B-A3B and 122B-A10B. Late in training, 12 to 17% of each step's groups carry no gradient under ArtRL against 38 to 47% under fixed-task RL ({{Figure 6a|ax:S6.F6}}).</p>
+<p><b>Longer-horizon work.</b> On 122B-A10B, which finds many seeds too easy, both runs start near 32 turns and 33K to 35K tokens per attempt; over the last 50 steps fixed-task RL averages 44 turns and 44K tokens, ArtRL 56 turns and 51K. On Terminal-Bench 2.1 over steps 150 to 200, ArtRL's attempts take 83 turns against 70 (both started at 55) ({{Figure 6b|ax:S6.F6}}, {{Appendix H.1|ax:A8.SS1}}).</p>
+<p><b>Gains on tasks never rewritten.</b> On the hundreds of seeds ArtRL never rewrote (byte-identical in both runs) the two runs start level, yet over steps 200 to 300 ArtRL's training solve rate leads by 7.7 points at 9B and 10.1 at 35B-A3B, and the lead is largest on the seeds where fixed-task RL spends the most turns (2 to 5 points on the fastest third, 11 to 15 on the slowest), which the authors read as less blind trial and error ({{Appendix H.2|ax:A8.SS2}}, {{Appendix H.3|ax:A8.SS3}}). Training rewards themselves are not comparable across methods, since each is measured on that run's own tasks (ArtRL's tasks got easier overall at 9B and 35B-A3B and harder at 122B-A10B; {{Appendix M.5|ax:A13.SS5}}).</p>
+</section>
+
+<section id="s-abl"><h2>Ablations: what each design buys</h2>
+[[S6.SS5|§6.5]]
+<p><b>Offline, on InBand-Eval</b> (all at 9B). Each candidate pipeline rewrites the same stalled tasks; a fixed policy checkpoint attempts each rewrite 12 times, and a rewrite counts as <i>in band</i> when 1 to 11 attempts pass and a blind Claude Opus 5.5 audit finds it neither broken, leaky, unfair nor only a stricter grader; a task with no accepted rewrite counts as a miss ({{Appendix F|ax:A6}}).</p>
+<div class="tw"><table class="ar-t"><thead><tr><th>Pipeline (Qwen3.5-9B)</th><th class="num">InBand score</th><th class="num">Step gain</th><th class="num">Cumulative</th></tr></thead><tbody>
+<tr><td>Base pipeline</td><td class="num">43.2%</td><td class="num">1.00×</td><td class="num">1.00×</td></tr>
+<tr><td>+ trace-guided task rewriting</td><td class="num">52.7%</td><td class="num">1.22×</td><td class="num">1.22×</td></tr>
+<tr><td>+ two-level task memory</td><td class="num">58.3%</td><td class="num">1.11×</td><td class="num">1.35×</td></tr>
+<tr><td>+ decoupled verification</td><td class="num">75.8%</td><td class="num">1.30×</td><td class="num">1.75×</td></tr>
+</tbody></table></div>
+<p class="small mute">{{Table F.1|ax:A6.T1}}; step gains recomputed in {{src/recompute.py|tab:t-tables}}. The auditor is the same model family as the default task author.</p>
+<p><b>In training, one ablation.</b> A 9B run whose task author sees only pass counts (no traces, no memory) tracks full ArtRL until step 175, then stalls at 32.6% against 40.2%. Its rewrites land on target 9 points less often on a task's first rewrite and 16 points less on its fourth or later, and 40% of its easier rewrites still leave the task at 0/12, against 25% ({{Figure 7|ax:S6.F7}}).</p>
+<p><b>Which coding agent.</b> With GPT-5.6 as author the 9B run ends at 37.1%; with the open-weight Qwen3.8-27B at 35.1%, still 4.1 points above fixed-task RL. Qwen3.8-27B's easier rewrites were as good, but its harder ones were often already solved: it stated the new difficulty in the instruction or asked for routines the policy knew ({{§6.5|ax:S6.SS5}}, {{Appendix I|ax:A9}}).</p>
+<p><b>Asynchrony.</b> If each step waited for its rewrites, the median step would grow from 7 to 33 minutes; asynchronously, ArtRL's median step is 416.5 s against 419.6 s for fixed-task RL, and 99% of rewrites finish before their task is drawn again (about 4 hours later) ({{§6.5|ax:S6.SS5}}).</p>
+<details class="mist"><summary>Lessons the authors report from building it <span class="mute">(Appendix J)</span></summary><div class="b">
+<ul>
+<li><b>Easier is easy, harder is hard.</b> An easier rewrite removes the obstacle the traces show; a harder one must invent a requirement the current strategy misses. Harder rewrites improved when the author reasoned at length before editing; making a task merely longer did not help, and web search did not help significantly.</li>
+<li><b>Calibrating each rewrite before training</b> (extra policy rollouts per rewrite) added overhead without clear benefit.</li>
+<li><b>Hints guide, never dictate.</b> Spelling out the full solution in an easier rewrite did not help; good guidance says what to check.</li>
+<li><b>Prompt rules still matter:</b> prefer editing the environment, never leak the answer.</li>
+</ul>
+</div></details>
+</section>
+
+<section id="s-trust"><h2>How much of this to believe</h2>
+[[S7|§7]]
+<p><b>What holds up.</b> The comparison is like for like where it matters most: fixed-task RL uses the same seeds, harness, recipe, steps and evaluation, so the 9.2-point gap at 9B is a clean measure of rewriting against not rewriting. The noise of one avg@5 reading on 89 tasks can be bounded from the scores alone: one standard error is about 2.3 points if every task were equally hard and about 5.2 if every task were all-or-nothing (√(<i>p</i>(1 − <i>p</i>)/445) and √(<i>p</i>(1 − <i>p</i>)/89) at <i>p</i> = 0.40; derived here, not in the paper). The 9B gap clears that; the gain shows in pass@k up to 32, in transfer to four other harnesses and to held-out benchmarks at all three sizes, in the dynamics (far fewer dead groups), and on never-rewritten seeds. The authors state the main limits themselves (one shared seed set, a cut 122B run, the cost of a frontier author), which counts in their favour.</p>
+<p><b>Weaknesses, concretely.</b></p>
+<ul>
+<li><b>One run per setting, no seeds.</b> Training curves carry no variance, and RL runs on agentic tasks are known to vary between seeds; the 6.5- and 5.2-point margins at 35B-A3B and 122B-A10B are one to three standard errors of evaluation noise alone, before any run-to-run spread ({{Figure 4|ax:S6.F4}}).</li>
+<li><b>The 122B-A10B comparison is at step 200</b>, not 300, and fixed-task RL at 35B-A3B had already peaked and declined, so the end-point gap partly reflects when the runs stopped.</li>
+<li><b>Ablations only at 9B, mostly offline.</b> The InBand scores use a blind audit by Claude Opus 5.5, the same model as the default author; only one design ablation (masking traces and memory) was trained.</li>
+<li><b>Self-run comparisons to outside models.</b> Tmax-9B was re-evaluated under the authors' protocol (26.5% against its paper's 29.6%); other literature numbers use their own harnesses ({{Table M.2|ax:A13.T2}}). The authors also flag that their SWE-bench Pro scores run higher than other papers'.</li>
+<li><b>Most held-out and reward-hacking results are at 9B</b>, and AIME and HLE base scores are not printed in the text.</li>
+<li><b>A stronger offline baseline is missing</b>: the authors say themselves they do not compare against a carefully cleaned and hardened offline task set, which labs build by hand ({{Appendix K|ax:A11}}).</li>
+<li><b>The method spends a frontier model.</b> The rewriting agent is Claude Opus 5.5; part of the gain may be capability transferred from that model through the tasks (the authors argue it is not distillation, since the agent's tokens never enter the gradient).</li>
+</ul>
+<p><b>Verdict.</b> Believe the mechanism and the 9B result: changing stalled tasks recovers learning signal that fixed tasks lose, and here that was worth about 9 points of Terminal-Bench 2.1 at 9B over the same RL. Treat the larger-model margins and the transfer numbers as encouraging single runs, and expect the gain to depend on how good the rewriting agent is.</p>
+</section>
+
+<section id="s-use"><h2>What it takes to use this</h2>
+[[A14|App. N]]
+<p>The code is released under BSD 3-Clause with a small SDK that wraps any trainer's task sampling, so the loop can sit beside an existing GRPO-style pipeline; what it needs is executable tasks with reference solutions, sandboxes to run the gate checks, and API access to a strong coding agent. The coding agents are cheap next to training: about $1.9K of a $37.3K 9B run (5.4% of GPUs plus sandboxes at list prices), $0.86 per rewrite ({{Appendix N|ax:A14}}).</p>
+<details class="mist"><summary>The details: budget, what worked, when it pays</summary><div class="b">
+<ul>
+<li><b>Budget for the paper's 9B run:</b> 128 H100s for about 35 hours (4,480 GPU-hours, about $30.8K at $6.88 a GPU-hour), about $4.6K of Daytona sandboxes (131,374 rollout sandboxes), and 2,216 attempted rewrites (1,001 harder, 1,215 easier) for about $1.9K of coding-agent API; 122B-A10B used 208 H100s.</li>
+<li><b>What worked:</b> Claude Opus 5.5 best, GPT-5.6 next; an open Qwen3.8-27B author still beat fixed tasks at 9B. Easier rewrites are reliable; harder ones need a strong author.</li>
+<li><b>When it pays:</b> when the seed set is small or saturating (here 1,235 tasks, about 8 epochs in 300 steps), or noisy (rewriting repairs broken and hackable tasks the policy exposes). With an unlimited supply of fresh tasks at the right difficulty it should buy less; the paper does not test that regime.</li>
+<li><b>Prerequisites:</b> seeds screened for leaks and unfair graders before training (Appendix D), and reward rules that score sandbox self-destruction and context overruns as failures (Appendix C).</li>
+</ul>
+</div></details>
+<details class="mist"><summary>Since the paper (checked 21 December 2026)</summary><div class="b">
+<p>arXiv v1 (14 December 2026) is the only version. The repository {{facebookresearch/ArtRL|https://github.com/facebookresearch/ArtRL}} (BSD 3-Clause; last commit read 15 December 2026) holds the SDK, the rewriting loop for the claude and codex command-line agents, the TorchTitan engine and Terminal-Bench 2.1 evaluation, a reproduction script for the 9B recipe, examples on Tinker and one GPU, and an offline replay of the IPv4 task's third rewrite. Its README links no trained checkpoints. The project page is {{artrl.ai|https://artrl.ai/}}.</p>
+</div></details>
+</section>
+
+<section id="s-why"><h2>Where it sits (beyond the paper)</h2>
+[[S3|§3]]
+<p><b>Against what RL pipelines already do with dead groups.</b> DAPO's dynamic sampling drops all-pass and all-fail groups and samples more until the batch carries signal; offline filtering drops tasks the starting policy always or never solves; both keep the task set's difficulty range as it was. RLVE-style curricula make procedurally generated problems harder when a level is mastered, which needs a generator; ArtRL edits arbitrary executable tasks with a coding agent. Concurrent AutoEnvScaling also builds tasks online but pauses training to calibrate them with extra rollouts ({{§3|ax:S3}}). The GRPO mechanics are owned by {{RL for LLMs|n:3c65c17b0d0d818c9bcff7177325fe56}} and run step by step in {{RL fine-tuning in practice|n:4395c17b0d0d8162bf4dd866c1e2fd57}}.</p>
+<p><b>Environments as a moving part.</b> RL environments for agents (task, sandbox, verifier) are owned by {{Harnesses for training and evaluation|n:3f15c17b0d0d815ea579d6c80065aa36}}; ArtRL makes the environment itself something the training loop changes, with the verifier rewritten under the same blindness rules a careful benchmark author would use. Related pages in this knowledge base build environments offline ({{Terminal-Universe|n:3d45c17b0d0d814abc07fde424e09a31}}) or adapt frozen ones to a policy's weaknesses ({{EnvHarness|n:3c65c17b0d0d81e88ab9c396a160f813}}).</p>
+</section>
+</section>

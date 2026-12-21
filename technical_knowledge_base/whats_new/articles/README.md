@@ -33,3 +33,6 @@ The best technical articles of each window (long-form posts, explainers, essays 
 - [Search Smuggling: How Your AI Rigs Its Research to Prove Its Point](search_smuggling/) (Dan Shapiro; 8 December 2026)
 - [What AI math is like: a look into the sub-n-log-n multiplication algorithm](what_ai_math_is_like/) (Vitalik Buterin; 7 December 2026)
 - [Pretraining Data Can Play a Large Role in Misalignment](pretraining_data_misalignment/) (Anthropic Alignment Science; 9 December 2026)
+- [Lies, Damned Lies, and AI Benchmarks](hamel_benchmarks_audit/) (Hamel Husain and Antaripa Saha; 17 December 2026)
+- [How many neurons does a model use to store someone's birthday?](birthday_neurons/) (Adam Pearce and Joshua Batson, Anthropic; 18 December 2026)
+- [Testing the limits of inference scaling for research mathematics](epoch_inference_scaling_math/) (Epoch AI; 16 December 2026)

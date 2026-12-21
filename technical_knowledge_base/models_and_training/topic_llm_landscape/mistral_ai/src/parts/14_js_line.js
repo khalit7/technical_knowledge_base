@@ -43,7 +43,7 @@
   const ABS=[['Magistral','Mistral Small 4'],['Devstral','Mistral Small 4'],['Magistral','Mistral Medium 3.5'],['Devstral 2','Mistral Medium 3.5'],['Pixtral 12B','Mistral Large 3']];
   let range='all',filt='all';const mon=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
   const dlab=e=>e.d.getUTCDate()+' '+mon[e.d.getUTCMonth()]+' '+e.d.getUTCFullYear();
-  const SH=n=>n.replace('Mistral ','').replace(' (early access)',' (early access)');
+  const SH=n=>n.startsWith('Mistral 5')?'Mistral 5':n.replace('Mistral ','').replace(' (early access)',' (early access)');
   function draw(){
     const narrow=$('lnSvg').clientWidth<560,W=narrow?600:880,pl=narrow?74:92,pr=16;
     const t0=range==='all'?Date.UTC(2023,7,1):Date.UTC(2025,0,1),t1=Date.UTC(2026,11,31);

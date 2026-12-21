@@ -79,3 +79,4 @@ Not an HTML page: in Notion it is a one-line description followed by the Papers 
 - `mixture_of_loops_transformer/`: Mixture-of-Loops Transformer
 - `minimax_sparse_attention_2/`: MiniMax Sparse Attention 2: Hardware-Efficient Long-Context Modeling at Frontier Scale
 - `scaling_looped_language_models_mimimo/`: Scaling Looped Language Models: Regularization and Efficiency in Depth
+- `artrl_rewriting_tasks_agentic_rl/`: ArtRL: Adaptively Rewriting Tasks Online for Agentic RL

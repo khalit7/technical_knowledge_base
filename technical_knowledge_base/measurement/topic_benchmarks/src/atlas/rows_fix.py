@@ -63,6 +63,7 @@ S('surgeblog', 'Surge AI, GDP.pdf launch post', 'https://surgehq.ai/blog/gdp-pdf
 AX('2607.11192')
 S('aav43', 'Artificial Analysis, Intelligence Index v4.3 article', 'https://artificialanalysis.ai/articles/artificial-analysis-intelligence-index-v4-3', '2026-09-07', 'blog')
 S('aav5', 'Artificial Analysis, Intelligence Index v5 article', 'https://artificialanalysis.ai/articles/artificial-analysis-intelligence-index-v5', '2026-10-27', 'blog')
+S('aav51', 'Artificial Analysis, Intelligence Index v5.1 article', 'https://artificialanalysis.ai/articles/artificial-analysis-intelligence-index-v5-1', '2026-12-18', 'blog', read='2026-12-21')
 S('aachangelog', 'Artificial Analysis changelog', 'https://artificialanalysis.ai/changelog', R4, 'page', read=R4)
 S('aabrieflaunch', 'Artificial Analysis, AA-Briefcase launch article', 'https://artificialanalysis.ai/articles/aa-briefcase', '2026-06-18', 'blog')
 S('aammlupro', 'Artificial Analysis, MMLU-Pro evaluation page (legacy)', 'https://artificialanalysis.ai/evaluations/mmlu-pro', R4, 'leaderboard', read=R4)
@@ -192,11 +193,13 @@ CORR('gdp_pdf', C('"GPT-6 Astra 33.2%, GPT-5.6 Sol 28.2%, Claude Fable 5.1 26.2%
 
 U('aa_briefcase', it=I('91 private tasks in 4 multi-week project scenarios (about 2,000 source files); a fifth, public scenario is demonstrative', 'aabrief', n=91), yr=2026)
 ISS('aa_briefcase', X('Elo is relative and re-anchored between versions; deliverables are judged by an LLM panel (Claude Opus 5, GPT-5.6 Sol, Gemini 3.8 Flash since v4.3.1) that includes models from the labs being ranked.', 'aaidx'))
-U('aa_index', it=I('9 evaluations in v5 (27 October 2026), four categories at 25% each: AA-Briefcase 15%, AutomationBench-AA 5%, GDP.pdf 5% (knowledge work); FrontierCode 2.0 15%, Terminal-Bench 4.0 10% (coding); Terminal-Bench-Science 15%, CritPt v2 hard subset 10% (science); AA-Omniscience v1.1 15%, HLE-Diamond 10% (general)', 'aav5', n=9))
+U('aa_index', it=I('9 evaluations in v5.1 (18 December 2026), four categories at 25% each: AA-Briefcase 15%, AutomationBench-AA 1.5 5%, GDP.pdf v1.1 5% (knowledge work); FrontierCode-AA 2.0 15%, Terminal-Bench 4.1 10% (coding); Terminal-Bench-Science 15%, FrontierPhysics 10% (science); AA-Omniscience v1.1 15%, HLE-Diamond 10% (general)', 'aav51', n=9))
 EV('aa_index', E(58, 'index points', 'Claude Opus 5.5 (max)', '2026-10-27', 'Intelligence Index v5 launch article', 'ind', 'aav5', note='GPT-6 Astra (max) 57, GPT-6.1 Sol (max) 55, Gemini 4 Argon (high) 50. A new scale: not comparable with v4.3.x readings.'), first=True)
+EV('aa_index', E(62, 'index points', 'Claude Fable 5.2 (max)', '2026-12-18', 'Intelligence Index v5.1 launch article', 'ind', 'aav51', note='GPT-6.3 Astra (max) 61, Gemini 4 Neon (xhigh) 59, Claude Opus 5.5 (max) 55. Scores about 3 points below v5.0.2 on average: not comparable with v5.0.x readings.'), first=True)
 EV('aa_index', E(53, 'index points', 'Claude Fable 5.1 and GPT-6 Astra, tied', '2026-09-07', 'Intelligence Index v4.3 launch article', 'ind', 'aav43'))
 ISS('aa_index', X('Versions so far: v4.0 (January 2026: removed MMLU-Pro, LiveCodeBench, AIME 2025), v4.1 (June), v4.1.1 (August), v4.2 (4 September), v4.3 (7 September), v4.3.1 (judge panel), v4.3.2 (19 September, Elo re-anchoring).', 'aaidx'),
     X('v5 (27 October 2026) removed GDPval-AA, SciCode and AA-LCR and puts 60% of the weight on evaluations with private test sets or held-out answers (AA\'s count); its scale is new, so v5 and v4.3.x numbers do not compare.', 'aav5'),
+    X('v5.1 (18 December 2026) replaced CritPt v2 (hard subset) with FrontierPhysics at the same 10%, moved AutomationBench-AA from 1.0.6 to 1.5 and made GDP.pdf v1.1 agentic; scores fell about 3 points on average, so v5.1 and v5.0.x numbers do not compare.', 'aav51'),
     X('GPT-6 Astra\'s launch page quotes Index v4.1.1 scores (Astra 61.2), not comparable with v4.3 (53).', 'oaiastra'))
 CORR('aa_index', C('Model cards and the old page quote index scores without a version', 'A v4.1.1 score of 61.2 and a v4.3 score of 53 can be the same model. Every index figure needs its version.', 'aaidx'))
 
