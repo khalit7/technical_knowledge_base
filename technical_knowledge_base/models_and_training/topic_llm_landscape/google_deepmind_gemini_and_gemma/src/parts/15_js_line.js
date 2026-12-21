@@ -34,18 +34,22 @@
     ['2026-11-12','g','Gemini 4 Hydrogen','The Flash line\'s successor at twice 3.8 Flash\'s introductory price; adds the xhigh thinking level.','{{Google|@bhyd}}'],
     ['2026-11-18','g','Gemini 4 Neon','Adapted from Carbon, between Hydrogen and Carbon at $3 / $15; replaces Argon in the Gemini app; 61 at xhigh on the Artificial Analysis index v5.0.1.','{{Google|@bneon}}'],
     ['2026-12-01','x','Argon deprecated','gemini-4-argon routed to Carbon at Carbon\'s rates; gemini-2.5-pro to 3.8 Flash and gemini-2.5-flash to 3.5 Flash-Lite; Carbon and Argon introductory prices ended 30 November.','{{release notes|@log}}'],
-    ['2026-12-02','g','Gemini 4 Live','Fast dialogue and reasoning on one Live API endpoint; with Live Translate, speech to speech in more than 70 languages.','{{Google|@blive4}}']
+    ['2026-12-02','g','Gemini 4 Live','Fast dialogue and reasoning on one Live API endpoint; with Live Translate, speech to speech in more than 70 languages.','{{Google|@blive4}}'],
+    ['2026-12-15','g','Gemini Decision 2','Decision model: probabilities for fixed questions about one input, 256K tokens, $0.10 per million input and nothing for output.','{{Google|@bdec2}}'],
+    ['2026-12-15','x','Lyria RealTime shut down','lyria-realtime-exp and the Live Music API switched off with no reroute; gemini-4-argon closed to new projects.','{{release notes|@log}}'],
+    ['2026-12-16','g','Gemini Titanium','Cyber-defence model sold only through the Fairwind Beacon tier, $6 / $30; Google\'s own scores only.','{{Google|@bti}}'],
+    ['2026-12-18','g','Gemini Helium','Hydrogen\'s successor at the same $1.50 / $7.50; adds minimal thinking; 55 at xhigh on the Artificial Analysis index v5.1.','{{Google|@bhel}}']
   ].map(([d,k,n,t,src],i)=>({d:new Date(d+'T00:00:00Z'),ds:d,k,n,t,src,id:'ln'+i}));
   let range='all';
   const mon=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
   const MONTH_ONLY=/^(T5Gemma|T5Gemma 2|Deep Think, IMO gold|Gemini 2.0 Flash Thinking)$/;
   const dlab=e=>{const dd=e.d;return (MONTH_ONLY.test(e.n)?'':dd.getUTCDate()+' ')+mon[dd.getUTCMonth()]+' '+dd.getUTCFullYear()};
   function draw(){
-    const t0=range==='all'?Date.UTC(2023,9,1):Date.UTC(2026,0,1),t1=Date.UTC(2026,11,8);
+    const t0=range==='all'?Date.UTC(2023,9,1):Date.UTC(2026,0,1),t1=Date.UTC(2026,11,24);
     const ev=E.filter(e=>+e.d>=t0);
     const W=880,pl=20,pr=20,T26=Date.UTC(2026,0,1),split=range==='all'?0.5:0;
     const x=t=>{const w=W-pl-pr;if(range!=='all')return pl+w*(t-t0)/(t1-t0);return t<T26?pl+w*split*(t-t0)/(T26-t0):pl+w*(split+(1-split)*(t-T26)/(t1-T26))};
-    const SH={'Argon generally available':'Argon GA','Carbon generally available':'Carbon GA','3.8 Live, Live Extended Thinking':'3.8 Live','3.8 Flash and Flash Cyber':'3.8 Flash','3.6 Flash, 3.5 Flash-Lite':'3.6 Flash','Gemini 2.0 Flash Thinking':'2.0 Thinking','3 Pro Preview shut down':'3 Pro shut down','Deep Think, IMO gold':'Deep Think IMO','Gemma 4 12B Unified':'Gemma 4 12B','3.1 Flash-Lite (GA)':'3.1 Flash-Lite','2.5 restricted':'2.5 restricted'};
+    const SH={'Lyria RealTime shut down':'Lyria RT off','Argon generally available':'Argon GA','Carbon generally available':'Carbon GA','3.8 Live, Live Extended Thinking':'3.8 Live','3.8 Flash and Flash Cyber':'3.8 Flash','3.6 Flash, 3.5 Flash-Lite':'3.6 Flash','Gemini 2.0 Flash Thinking':'2.0 Thinking','3 Pro Preview shut down':'3 Pro shut down','Deep Think, IMO gold':'Deep Think IMO','Gemma 4 12B Unified':'Gemma 4 12B','3.1 Flash-Lite (GA)':'3.1 Flash-Lite','2.5 restricted':'2.5 restricted'};
     const sn=e=>(SH[e.n]||e.n).replace(/ \(.*\)/,'').replace(/^Gemini /,'');
     // place each label in the first row where its estimated extent does not overlap
     const rows={up:[],dn:[]},pos=[];

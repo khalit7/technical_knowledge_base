@@ -87,6 +87,7 @@ Agreed 2026-10-23 with the teaching contract ([../.claude/skills/explainer-page/
 | Zhipu: GLM lineage and design choices | `.../topic_llm_landscape/zhipu_glm` | RL for LLMs owns asynchronous RL in general |
 | xAI: Grok lineage and design choices | `.../topic_llm_landscape/xai_spacexai_grok` | agent security owns the injection lessons; agentic benchmarks owns Terminal-Bench |
 | Smaller labs, and fully open releases: what a model flow ships, OLMo's artefacts, the open-weights comparison, the Ai2 OLMo lineage (Ai2 OLMo was folded in here) | `.../topic_llm_landscape/other_notable_providers` | beyond attention keeps the general hybrid-state against KV-cache crossover |
+| Decision models: a model that returns typed, calibrated answers to fixed questions in one forward pass instead of generating text (Gemini Decision, Nemotron Decision), as a model tier for routing, guardrails and tool-call checks | `.../topic_llm_landscape/other_notable_providers` ("Not a single model") | the landscape root names the tier in its Choosing table; provider pages keep their own decision models in their lineup |
 
 ## Systems and performance
 | Concept | Owner | Others |
