@@ -1,8 +1,8 @@
-// Runs the page's model (parts/21_js_model.js) on every case in recompute_out.json and compares
+// Runs the page's model (parts/31_js_lab_0model.js) on every case in recompute_out.json and compares
 // with the Python results (relative tolerance 1e-9). Run from src/: node check_model.mjs
 import fs from 'fs'; import vm from 'vm';
 const ctx = { window: {}, Math }; vm.createContext(ctx);
-vm.runInContext(fs.readFileSync('parts/21_js_model.js', 'utf8'), ctx);
+vm.runInContext(fs.readFileSync('parts/31_js_lab_0model.js', 'utf8'), ctx);
 const CP = ctx.window.CP;
 const R = JSON.parse(fs.readFileSync('recompute_out.json', 'utf8'));
 let n = 0, bad = 0, maxrel = 0;

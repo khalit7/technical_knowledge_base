@@ -4,7 +4,26 @@ What the text needs the reader to see: (1) that waiting, not work, dominates lat
 
 Scores: teaching value (T), uses real data (R), interaction adds over a static view (I), cost (C, lower is cheaper). Each 1 to 5.
 
-## Built
+## Lesson 6 rebuild (2026-12-21)
+
+Every Reading visual now shows the course's app, measured, or real data; the earlier version's 3D stages and animations were removed (their facts are text in Advanced, A9), and its widgets were replaced as below.
+
+| Section | Visual | Kind, and why | Data |
+|---|---|---|---|
+| Opening | the app with its wall (world_draw systemDiagram) | static diagram: where the lesson starts | none |
+| 1 | every read of one minute, by due time and latency, three readings | scatter with modes: the stall's missing reads are the point, and switching shows them appear | run co, middle repeat by p99 |
+| 2 | step test: p50 and p99 against offered share, lesson 5's random-arrival p99 dashed | line chart (latencyLoad): the knee and the even-arrival flattery | run step; world knee.poisson_* |
+| 3 | flame graph of the saturated app, as it is and after the fix, hover for share | icicle drawn from py-spy's collapsed stacks; before/after toggle | runs prof and fix (l6_flame.json) |
+| 3 | Wikipedia's production flame graph (real image) | real image: what one looks like at scale | Wikimedia Commons, CC BY-SA 4.0 |
+| 4 | p99 by policy for three workloads, and reads in flight per copy over 10 s (random against least outstanding) | bars with modes, plus a heat strip: queues next to idle copies are what the strip makes visible | run lb |
+| 5 | hit rate against mean, p50, p99 (predicted mean dashed); stampede queries and time | line chart and bars | world run (d) |
+| 6 | the average September day of three Wikipedias | line chart: one region sleeps at once | inputs/wiki_hourly.json |
+| 7 | planner: sliders to copies, GPUs and cost, bars by tier | widget: the plan's arithmetic redone with the reader's inputs | l6_data.py plan(), the same in JS |
+| Summary | the growing diagram with copies and the cache | static diagram | none |
+
+Rejected: an animated replay of the balancing policies (the measured heat strip shows the same thing from the app); a 3D stage for any section (no depth that carries information).
+
+## The earlier version (2026-10-04 to 2026-11-07), for the record
 
 | # | Idea | Placement | T | R | I | C | Data and formulas |
 |---|------|-----------|---|---|---|---|-------------------|

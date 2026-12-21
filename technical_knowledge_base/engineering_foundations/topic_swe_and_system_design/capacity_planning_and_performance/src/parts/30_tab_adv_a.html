@@ -1,0 +1,388 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<style>
+#t-adv table.dl-t{font-size:13.5px}#t-adv table.dl-t td,#t-adv table.dl-t th{padding:5px 8px}
+#t-adv table.dl-t td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+#t-adv .srcs{font-size:12.5px;color:var(--mute);margin:10px 0 0}
+#t-adv h3{font-size:16px;margin:18px 0 6px}#t-adv h4{font-size:14.5px;margin:14px 0 4px}
+#t-adv details.dp{border:1px solid var(--line);border-radius:10px;margin:10px 0;background:var(--card)}
+#t-adv details.dp>summary{cursor:pointer;padding:8px 12px;font-size:14.5px;font-weight:600}
+#t-adv details.dp>.b{padding:0 12px 10px}
+#t-adv .co{border-left:4px solid var(--acc);background:var(--acc2);padding:10px 14px;border-radius:0 10px 10px 0;margin:14px 0}
+#t-adv .co.warn{border-left-color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,var(--bg))}
+#t-adv .co .t,#t-adv .fix .t,#t-adv .meas .t{font-weight:600;font-size:13px;margin-bottom:2px}
+#t-adv .fix{border:1px solid var(--good);border-radius:8px;padding:8px 12px;margin:10px 0}#t-adv .fix .t{color:var(--good)}
+#t-adv .meas{border:1px solid var(--line);border-left:4px solid var(--c6);border-radius:8px;padding:8px 12px;margin:10px 0}#t-adv .meas .t{color:var(--c6)}
+#t-adv .when{font-size:13.5px;margin:6px 0}#t-adv .when b{color:var(--mute)}
+#t-adv dfn{font-style:normal;font-weight:600;border-bottom:1px dotted var(--mute);scroll-margin-top:60px}
+#t-adv .code{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:9px 12px;margin:8px 0;overflow-x:auto;font:12.5px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre}
+#t-adv .code .cm{color:var(--mute)}
+#t-adv .mist{border:1px solid var(--line);border-radius:8px;margin:6px 0;overflow:hidden}
+#t-adv .mist summary{cursor:pointer;padding:7px 12px;font-size:14px}
+#t-adv .mist .b{padding:0 12px 9px 30px;font-size:13.5px}
+#t-adv .gl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:4px 14px;font-size:13.5px}
+#t-adv .gl div{min-width:0;padding:3px 0;border-bottom:1px solid var(--line)}
+#t-adv .bars .row{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,1fr) 5.2em;gap:8px;align-items:center;font-size:12.5px;margin:3px 0}
+#t-adv .bars .track{height:14px;background:var(--soft);border-radius:3px;position:relative;overflow:hidden}
+#t-adv .bars .fill{position:absolute;left:0;top:0;bottom:0;border-radius:3px}
+#t-adv .bars .val{text-align:right;font-variant-numeric:tabular-nums}
+#t-adv .bars .row.hl .nm{font-weight:600}
+#t-adv figure{margin:10px 0}#t-adv figure img{width:100%;height:auto;border-radius:8px;border:1px solid var(--line)}#t-adv figcaption{font-size:12.5px;color:var(--mute)}
+#t-adv .llmc{border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin:10px 0}
+</style>
+<nav class="nav" aria-label="Advanced sections"><a href="#cpa-1">A1 Load testing in practice</a><a href="#cpa-2">A2 Profiling</a><a href="#cpa-3">A3 Load balancers</a><a href="#cpa-4">A4 Caches</a><a href="#cpa-5">A5 Pools</a><a href="#cpa-6">A6 LLM limits</a><a href="#cpa-7">A7 Production and mistakes</a><a href="#cpa-8">A8 Glossary</a><a href="#cpa-9">A9 Experiments and run details</a></nav>
+<p>Everything here extends a section of the Reading tab and is not needed to follow it. Most of it is the reference material of this page's earlier version (October 2026), kept and dated: tools, configurations and versions change, so each carries the date it was read. A9 keeps that version's laptop experiments as a record, beside the details of this page's own runs.</p>
+<section id="cpa-1">
+<h2>A1. Load testing in practice: kinds of test, design, tools (extends sections 1 and 2)</h2>
+<p>A <dfn id="g-loadtest">load test</dfn> sends synthetic traffic at a system to learn what it does under load before real users find out: a <b>load test</b> (can it carry the expected peak?), a <b>stress</b> or breakpoint test (where and how does it break?), a <b>soak test</b> (hours at normal load: leaks, slow growth), a <b>spike test</b> (does autoscaling keep up?). All share the traps of sections 1 and 2.</p>
+
+<h4 id="s-openclosed">Open and closed, in the literature</h4>
+<p>The <dfn id="g-closed">closed</dfn> and <dfn id="g-open">open</dfn> workloads of section 1 have a literature. Schroeder, Wierman and Harchol-Balter ({{"Open Versus Closed: A Cautionary Tale", NSDI 2006|https://www.usenix.org/legacy/event/nsdi06/tech/full_papers/schroeder/schroeder.pdf}}): "for a fixed load, the mean response time for an open system model can exceed that for a closed system model by an order of magnitude or more", and request-size variability "has a huge impact on response times in open systems" but "much less of an effect in closed models". A public API is close to open (strictly "partly open": sessions arrive independently, and inside a session a user waits for each reply).</p>
+
+<h4 id="s-design">Designing a realistic test</h4>
+<ol>
+<li><b>Model the traffic from production</b>: the endpoint mix (for every message, our app also loads history, lists chats, refreshes auth: 1 + 4 requests), request sizes, the spread of keys. A test that reads one chat a million times measures the cache, not the system.</li>
+<li><b>Model the slow dependencies honestly.</b> Stub the model provider with its real latency distribution, streaming for about 10 seconds, or the test will never find the pool and worker limits a 10-second call exposes.</li>
+<li><b>Use an open model, ramp in steps and hold each step</b> long enough for queues to settle and for the p99 to rest on thousands of requests.</li>
+<li><b>Record offered against achieved throughput, errors and every resource's utilisation</b> (USE). If achieved stops following offered, you are past the knee; if errors rise, the latencies are flattered by the failures.</li>
+<li><b>Check the load generator.</b> If its CPU is saturated, its latencies are its own queueing. Run co logged how late each send was (p99 lateness @CO_LAG99@ ms, small next to the latencies measured, and counted, because latency runs from the scheduled time); k6 reports the same problem as <code>dropped_iterations</code>.</li>
+<li><b>Test in an environment shaped like production</b> (instance types, database size, cache warmth) and say what differs.</li>
+</ol>
+
+<h4 id="s-knee">Finding the knee, and the target that sets usable capacity</h4>
+<p>From the earlier version's Experiment 1 (A9: one laptop server, about 11 ms of work): with a p99 target of 200 ms its usable capacity was about 80% of its maximum; with 100 ms, about 50%. The target, not the hardware, sets the usable fraction. The {{Load-test lab|#t-lab}} draws these curves for any pool size, service-time distribution and balancing policy.</p>
+<details class="dp" id="s-tools" open><summary>Tools, how to make each one open-loop, and a k6 step test <span class="mute">(reference)</span></summary><div class="b">
+<div class="tw"><table>
+<thead><tr><th>Tool</th><th>Version (read 2026-10-04)</th><th>Default model</th><th>Open-loop mode</th></tr></thead>
+<tbody>
+<tr><td>k6 (Grafana; tests in JavaScript)</td><td>1.3.0 pinned by the course world; 2.3.0 listed as current on 2026-10-04</td><td>Closed (<code>constant-vus</code>, <code>ramping-vus</code>)</td><td><code>constant-arrival-rate</code>, <code>ramping-arrival-rate</code>: "The response times of the target system no longer influence the load" ({{k6 docs|https://grafana.com/docs/k6/latest/using-k6/scenarios/concepts/open-vs-closed/}})</td></tr>
+<tr><td>Locust (tests in Python)</td><td>2.46.6, 17 Sep 2026</td><td>Closed: each user runs tasks with a <code>wait_time</code></td><td>None built in; <code>constant_throughput</code> paces each user but a slow answer still delays its next request</td></tr>
+<tr><td>wrk2 (Gil Tene's modified wrk; C)</td><td>no tagged releases</td><td>Constant rate <code>-R</code></td><td>Built in: latency from the scheduled send time</td></tr>
+<tr><td>wrk, ab, hey</td><td></td><td>Closed, as fast as possible</td><td>None: use for raw throughput, never for latency</td></tr>
+</tbody></table></div>
+<div class="code"><span class="cm">// k6: an open-model step test for the chat API's "load conversation" endpoint</span>
+import http from 'k6/http';
+export const options = {
+  scenarios: {
+    steps: {
+      executor: 'ramping-arrival-rate',          <span class="cm">// open model: arrivals per second, not users</span>
+      startRate: 100, timeUnit: '1s',
+      preAllocatedVUs: 200, maxVUs: 2000,       <span class="cm">// enough VUs that the generator never waits</span>
+      stages: [ { target: 400, duration: '2m' }, { target: 400, duration: '3m' },
+                { target: 800, duration: '2m' }, { target: 800, duration: '3m' },
+                { target: 1200, duration: '2m' }, { target: 1200, duration: '3m' } ],
+    },
+  },
+  thresholds: { http_req_duration: ['p(99)<300'], http_req_failed: ['rate<0.001'] },
+};
+export default function () {
+  const chat = 1 + Math.floor(Math.random() * 100000);   <span class="cm">// many keys: realistic cache hit rate</span>
+  http.get(`https://staging.example.com/chats/${chat}/messages?limit=50`);
+}</div>
+<p class="small mute">Structure from the k6 docs above; rates, stages and thresholds are illustrative (the 1,200 a second step is the chat API's busy-hour rate from the root). If k6 reports "dropped_iterations", it ran out of VUs and the test stopped being open. Load testing an LLM endpoint (tokens, TTFT, goodput) is on {{LLM serving in production|n:3f35c17b0d0d818aa406da1f7a784c62}}.</p>
+</div></details>
+</section>
+
+<section id="cpa-2">
+<h2>A2. Profiling in depth: flame graphs, py-spy, and Python's concurrency (extends section 3)</h2>
+<p>When something is slow, the most expensive mistake is guessing. A <dfn id="g-profiler">profiler</dfn> measures where a running program spends its time. <b>Tracing</b> profilers record every call (Python's <code>cProfile</code>): exact, but slow enough to distort the program. <b>Sampling</b> profilers look at the call stack many times a second and count what they see: cheap enough for a production server.</p>
+<h3 id="s-flame">Reading a flame graph</h3>
+<p>Brendan Gregg's <dfn id="g-flame">flame graph</dfn> (December 2011) draws the sampled stacks: "The x-axis shows the stack profile population, sorted alphabetically (it is not the passage of time), and the y-axis shows stack depth, counting from zero at the bottom ... The wider a frame is, the more often it was present in the stacks" ({{Gregg, Flame Graphs|https://www.brendangregg.com/flamegraphs.html}}; {{CACM 2016|https://doi.org/10.1145/2909476}}).</p>
+
+<div class="s3sp"><div class="s3L">
+<p>The trap: a CPU profile shows only time <b>on the CPU</b>. A request that spends 400 ms waiting for the database or the model is invisible in it, because waiting uses no CPU. For waits use <b>off-CPU</b> or wall-clock profiling (py-spy's <code>--idle</code> includes idle threads), or distributed tracing ({{Observability|n:3ef5c17b0d0d811e8490c54dd42c2b9b}}). A wall-clock view of one request in time order (a flame chart, where x is time) shows exactly that (the image beside this).</p>
+</div><div class="s3R"><div class="s3side">
+<figure><img src="img/mediawiki_time_order_flame_chart.webp" alt="One MediaWiki request in speedscope's Time Order view: a time axis in milliseconds across the top, call stacks hanging below, Article::view selected at 34 ms, 17 percent" loading="lazy">
+<figcaption>Unlike a flame graph (section 3 of the Reading tab shows one of Wikipedia's), the x-axis here is time (one request to the Main Page, about 200 ms, zoomed to 40 to 85 ms); Article::view takes 34.00 ms (17%). Credit: Milaziggy, <a href="https://commons.wikimedia.org/wiki/File:Flame-graphs-with-excimer-and-speedscope.png" target="_blank" rel="noopener noreferrer">Wikimedia Commons</a>, CC0.</figcaption></figure>
+</div></div></div>
+
+
+<h3 id="s-pyspy">py-spy</h3>
+<p><b>py-spy</b> (0.4.4, 19 November 2026, the latest on PyPI when read on 2026-12-21; this page's runs used 0.4.1) is a sampling profiler written in Rust that "doesn't run in the same process as the profiled Python program", so it attaches to a live server without a restart, with "extremely low overhead"; its README lists CPython 2.3 to 2.7 and 3.3 to 3.15 ({{py-spy|https://github.com/benfred/py-spy}}).</p>
+<div class="code">py-spy top --pid 12345                      <span class="cm"># live view: which functions are on the CPU now</span>
+py-spy record -o profile.svg --pid 12345   <span class="cm"># flame graph of a running server (Ctrl-C to stop)</span>
+py-spy dump --pid 12345                     <span class="cm"># every thread's stack, once: "where is it stuck?"</span>
+py-spy record --gil --idle -o p.svg --pid 12345  <span class="cm"># only threads holding the GIL; include idle ones</span></div>
+<details class="dp"><summary>A sketch of what to look for in a chat request, and Python's new built-in sampler <span class="mute">(depth)</span></summary><div class="b">
+<div class="bars" style="margin:6px 0">
+<div class="row"><span class="nm">handle_message</span><span class="track"><span class="fill" style="width:100%;background:var(--c1)"></span></span><span class="val">100%</span></div>
+<div class="row"><span class="nm">build_prompt</span><span class="track"><span class="fill" style="width:55%;background:var(--c2)"></span></span><span class="val">55%</span></div>
+<div class="row"><span class="nm">count_tokens</span><span class="track"><span class="fill" style="width:47%;background:var(--c5)"></span></span><span class="val">47%</span></div>
+<div class="row hl"><span class="nm">tokenizer.encode</span><span class="track"><span class="fill" style="width:45%;background:var(--bad)"></span></span><span class="val">45%</span></div>
+<div class="row"><span class="nm">save_reply</span><span class="track"><span class="fill" style="width:30%;background:var(--c4)"></span></span><span class="val">30%</span></div>
+<div class="row"><span class="nm">json.dumps</span><span class="track"><span class="fill" style="width:23%;background:var(--c6)"></span></span><span class="val">23%</span></div>
+<div class="row"><span class="nm">auth</span><span class="track"><span class="fill" style="width:15%;background:var(--c3)"></span></span><span class="val">15%</span></div>
+</div>
+<p class="small mute">Illustrative, not a measured profile: frame widths of a flame graph for one chat request. Here re-tokenising the whole conversation on every message is the plateau (tokenizer.encode, 45%); caching the token count per message would remove most of it.</p>
+<p>Python 3.15 (released 9 October 2026, {{PEP 790|https://peps.python.org/pep-0790/}}, checked 26 October 2026) ships a sampling profiler in the standard library, <code>profiling.sampling</code> (the "tachyon" profiler), with <code>cProfile</code> moved to <code>profiling.tracing</code> ({{PEP 799, Final|https://peps.python.org/pep-0799/}}).</p>
+</div></details>
+
+<h3 id="s-gil">Async I/O, threads and processes in Python, and the GIL</h3>
+<p>Standard CPython has a <dfn id="g-gil">global interpreter lock (GIL)</dfn>: only one thread runs Python code at a time in a process; a thread waiting on the network or a disk releases it. So the GIL is a capacity question: how many cores can one process use? (How one FastAPI service waits, with 50 requests measured in four handler styles, is {{Building a backend API|n:3c65c17b0d0d8190ade6c34e8f653e79}}, section 6.)</p>
+<ul>
+<li><b>Waiting on I/O</b> (database, Redis, the model API: almost everything our chat API does): <b>asyncio</b> (one thread, thousands of waits interleaved; FastAPI's <code>async def</code> endpoints) or <b>threads</b>. FastAPI runs plain <code>def</code> endpoints in AnyIO worker threads, and "The default AnyIO worker thread limiter has a value of 40" ({{AnyIO docs|https://anyio.readthedocs.io/en/stable/threads.html}}): a hidden concurrency cap, so by Little's law a sync endpoint holding a thread for a 10-second model call serves at most 4 requests a second per process.</li>
+<li><b>CPU work in Python</b> (tokenising, large JSON, image resizing): threads do not help under the GIL; use <b>processes</b> (several Uvicorn or Gunicorn workers, roughly one per core, or a <code>ProcessPoolExecutor</code>), or native code that releases the GIL (NumPy, tokenizers written in Rust or C).</li>
+</ul>
+<p>The earlier version's Experiment 4 (A9) ran the same work on threads, processes and asyncio, on CPython 3.14.8 and its free-threaded build (setup in A9). Predict: do 4 threads speed up 4 CPU jobs under the GIL?</p>
+<div class="tw"><table class="dl-t"><tr><th>CPU-bound work, CPython 3.14.8 on the laptop</th><th>with the GIL</th><th>free-threaded build</th></tr>@ADV_GIL_ROWS@</table></div>
+<details class="dp"><summary>What the GIL table shows <span class="mute">(depth)</span></summary><div class="b"><p>With the GIL, four threads took as long as the four jobs one after another, and only processes ran them in parallel; the free-threaded build ran the threads in parallel too. Waiting work is different: 100 jobs that each wait 0.1 s took @ADV_GIL_IO@, with or without the GIL, because waiting releases it.</p></div></details>
+<p class="small mute">The point in numbers: with the GIL, 4 threads took 0.56 s, the same as one job after another; 4 processes took 0.21 s; the free-threaded build ran 4 threads in 0.18 s.</p>
+<details class="dp"><summary>Experiment 4's setup, and free-threaded Python's status <span class="mute">(provenance, dated)</span></summary><div class="b">
+<div class="meas" id="s-meas-gil"><div class="t">Experiment 4: the same work on threads, processes and asyncio, with and without the GIL</div>
+<p>src/lab/gil.py, run on CPython 3.14.8 and on its free-threaded build (3.14.8t, python-build-standalone 20261003), 10-core M1 Pro, best of 3 runs. CPU job: a pure-Python loop over 3 million integers; I/O job: a 100 ms sleep.</p></div>
+<p>For waiting the GIL does not matter: 100 waits of 0.1 s finished in about 0.10 s with asyncio and 0.11 s with threads on either build. The free-threaded build was not slower for one job here (0.129 s against 0.141 s): one small benchmark, not a general result.</p>
+<p><b>Free-threaded Python, status on 2026-10-04.</b> Python 3.13 (October 2024) shipped an experimental build without the GIL ({{PEP 703|https://peps.python.org/pep-0703/}}). Python 3.14 (October 2025) made it "officially supported but still optional" (phase II of {{PEP 779|https://peps.python.org/pep-0779/}}), whose acceptance criteria capped the single-thread slowdown at 15%; the 3.14 docs measure about 1% on macOS on Apple silicon and 8% on x86-64 Linux ({{Python 3.14 free-threading howto|https://docs.python.org/3/howto/free-threading-python.html}}). Making it the default (phase III) is "left for a future PEP". In practice the default <code>python3</code> still has a GIL and C extensions must be rebuilt and declare support, so for a web service in 2026 processes for CPU work and asyncio for I/O remain the safe default; try the free-threaded build for CPU-heavy, thread-friendly code with its dependencies checked.</p>
+</div></details>
+</section>
+
+<section id="cpa-3">
+<h2>A3. Load balancers: layers, algorithms, hashing, health checks and real configurations (extends section 4)</h2>
+<p>A <dfn id="g-lb">load balancer</dfn> sits in front of a pool of identical servers and picks one for each piece of work. Lesson 5's pooling showed why the choice matters: random assignment turns the copies into separate queues, while a policy that sends work to an idle copy approaches one shared queue (section 4 measures it on the app).</p>
+
+<h3 id="s-l4l7">Layer 4 and layer 7</h3>
+<p>A <dfn id="g-l4">layer 4 (L4) balancer</dfn> sees TCP connections and copies bytes without reading the HTTP inside (AWS Network Load Balancer, Linux IPVS, Google's Maglev); a <dfn id="g-l7">layer 7 (L7) balancer</dfn> terminates HTTP, so it can balance per request, route by path, retry and count requests in flight per server (nginx, Envoy, HAProxy, AWS Application Load Balancer). The difference bites with HTTP/2 and gRPC, which send many requests over one long-lived connection: an L4 balancer that spread connections evenly can still leave one server with the busiest client. So: an L4 or cloud balancer at the edge, L7 or <b>client-side balancing</b> (the client, or a sidecar such as Envoy, picks per call) inside ({{gRPC blog, 2017|https://grpc.io/blog/grpc-load-balancing/}}: "The application data (HTTP/2 and gRPC frames) are simply copied between the client connection to the backend connection").</p>
+
+<h3 id="s-algo">The algorithms</h3>
+<div class="tw"><table>
+<thead><tr><th>Policy</th><th>How it picks</th><th>Good at</th><th>Weak at</th></tr></thead>
+<tbody>
+<tr><td><b>Round robin</b> (weighted)</td><td>Each server in turn; weights for unequal machines</td><td>Equal servers, similar requests; zero state</td><td>Ignores how busy a server is; keeps feeding a slow server its full share</td></tr>
+<tr><td><b>Random</b></td><td>Uniform at random</td><td>No coordination between many balancers</td><td>The worst tail of all: each server becomes an independent M/M/1 queue</td></tr>
+<tr><td><b>Least connections</b> / <b>least outstanding requests</b></td><td>The server with the fewest requests in flight</td><td>Uneven request sizes, uneven servers</td><td>Needs fresh counts; many balancers acting on the same stale view all pick the same server</td></tr>
+<tr><td><b>Power of two choices</b> (P2C)</td><td>Pick two at random, send to the one with fewer in flight</td><td>Nearly the benefit of least-outstanding with O(1) work and no herding</td><td>Still needs per-server in-flight counts (cheap for a proxy)</td></tr>
+<tr><td><b>Hash</b> (consistent)</td><td>A hash of a key (user, chat, URL) picks the server</td><td>Affinity: the same key reaches the same warm cache</td><td>Hot keys overload one server unless loads are bounded</td></tr>
+</tbody></table></div>
+<p><dfn id="g-p2c">Power of two choices</dfn>: Mitzenmacher's "supermarket model", where "each customer chooses some constant d servers independently and uniformly at random ... and waits for service at the one with the fewest customers", found that "having d = 2 choices leads to exponential improvements in the expected time a customer spends in the system over d = 1, whereas having d = 3 choices is only a constant factor better than d = 2" ({{IEEE TPDS 12(10), 2001|https://www.eecs.harvard.edu/~michaelm/postscripts/tpds2001.pdf}}). His many-server limit gives the mean time in the system, in service times, as the sum over i &ge; 1 of &lambda;<sup>(d<sup>i</sup> &minus; d)/(d &minus; 1)</sup>: at 90% load, random 10, two choices 2.61, three choices 2.03; at 99%, 100 against 5.4. The second sample removes most of the damage, which is why Envoy ({{"Defaults to 2 so that we perform two-choice selection"|https://www.envoyproxy.io/docs/envoy/latest/api-v3/config/cluster/v3/cluster.proto}}) and HAProxy ({{"The default value is 2"|https://docs.haproxy.org/3.2/configuration.html#4.2-balance}}) both sample two.</p>
+<div class="tw"><table class="dl-t"><tr><th>Load</th><th>Random (d = 1)</th><th>Two choices</th><th>Three choices</th></tr>@ADV_SM_ROWS@</table></div>
+<p class="small mute">Mitzenmacher's limit as n grows (exponential service), computed in <code>src/lab6/l6_data.py</code> from his formula; his paper reports simulations within a few percent of it for 100 queues up to 95% load. Section 4 has four copies and the Load-test lab eight, where two choices helps a little less.</p>
+
+<h3 id="s-affinity">Affinity: consistent hashing</h3>
+<p>Sometimes the same key must keep reaching the same server: a per-server cache, a chat whose KV cache is warm on one GPU replica, or Discord's channels, where one instance per channel is what makes coalescing work (root {{Case files|n:3c65c17b0d0d81048ae0dd14ac399b4d}}: "Trillions of messages: hot partitions, request coalescing, a new database"). Server = hash(key) mod N moves almost every key when N changes (nginx: "adding or removing a server from the group may result in remapping most of the keys to different servers", {{upstream module|https://nginx.org/en/docs/http/ngx_http_upstream_module.html#hash}}). <dfn id="g-chash">Consistent hashing</dfn> places servers and keys on a circle and sends each key to the next server clockwise, so adding a server moves only about 1/N of the keys. Its cost is hot keys: <b>bounded loads</b> refuses a server already above a set multiple of the average and moves on round the ring. Do not use affinity for stateless requests: it throws away the balancing you just paid for.</p>
+<details class="dp"><summary>Ring hash and Maglev, bounded loads, health checks, draining, slow start, and real configs <span class="mute">(depth)</span></summary><div class="b">
+<p>nginx's <code>hash ... consistent</code> (ketama): "only a few keys will be remapped". Envoy offers a ring hash and Maglev, which "uses the algorithm described in section 3.4 of [the Maglev paper] with a fixed table size of 65537" and looks up faster ({{Envoy load balancers|https://www.envoyproxy.io/docs/envoy/latest/intro/arch_overview/upstream/load_balancing/load_balancers}}). HAProxy's <code>hash-balance-factor</code>: "if &lt;factor&gt; is 150, then no server will be allowed to have a load more than 1.5 times the average ... Reasonable values are from 125 to 200" ({{HAProxy 3.2 manual|https://docs.haproxy.org/3.2/configuration.html#4.2-hash-balance-factor}}).</p>
+<ul>
+<li><b>Active health checks</b>: the balancer probes each server (an HTTP GET every few seconds) and removes it after several failures. Open-source nginx lacks them ("periodic health checks is available as part of our commercial subscription"); it only counts real failures (<code>max_fails</code>, default 1, within <code>fail_timeout</code>, default 10 seconds). What a health endpoint should check is on {{Reliability engineering, Health checks done right|n:3ef5c17b0d0d8152b8dececf34196174}}.</li>
+<li><b>Outlier detection</b> (passive): Envoy's defaults eject after 5 consecutive 5xx responses, checked every 10 s, for a base 30 s, never more than 10% of the pool at once ({{Envoy outlier detection|https://www.envoyproxy.io/docs/envoy/latest/api-v3/config/cluster/v3/outlier_detection.proto}}). The 10% cap matters: a balancer that ejects every server has built an outage.</li>
+<li><b>Connection draining</b>: stop sending new requests to a server being removed, let the ones in flight finish. AWS ALB waits 300 seconds by default ("deregistration delay"): "If a deregistering target terminates the connection before the deregistration delay elapses, the client receives a 500-level error response" ({{AWS ALB target group attributes|https://docs.aws.amazon.com/elasticloadbalancing/latest/application/edit-target-group-attributes.html}}). Kubernetes gives a deleted pod a 30-second grace period by default ({{pod lifecycle|https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/}}); keep serving after SIGTERM until the balancer has stopped sending.</li>
+<li><b>Slow start</b>: a new server with a cold cache gets a ramp. HAProxy's <code>slowstart</code> grows its weight "linearly from 0 to 100%"; ALB's slow start does the same, but "You can't enable slow start mode when using the least outstanding requests or weighted random routing algorithms".</li>
+</ul>
+<p>Versions current on 2026-10-04: nginx 1.31.6 and 1.30.5 (15 September 2026), HAProxy 3.2.25 (28 September 2026), Envoy 1.39.1 (27 August 2026). Each turns on two choices differently:</p>
+<div class="code"><span class="cm"># nginx: random two least_conn (since 1.15.1); open-source has passive checks only</span>
+upstream chat_api {
+    random two least_conn;
+    server 10.0.1.11:8000 max_fails=3 fail_timeout=10s;
+    server 10.0.1.12:8000 max_fails=3 fail_timeout=10s;
+    keepalive 32;            <span class="cm"># reuse connections to the servers (default since 1.29.7)</span>
+}</div>
+<div class="code"><span class="cm"># HAProxy: random(2) is the power of two choices ("The default value is 2")</span>
+backend chat_api
+    balance random(2)
+    option httpchk GET /healthz
+    default-server inter 2s fall 3 rise 2 slowstart 30s
+    server app1 10.0.1.11:8000 check
+    server app2 10.0.1.12:8000 check</div>
+<div class="code"><span class="cm"># Envoy: LEAST_REQUEST samples 2 hosts by default ("two-choice selection"), plus outlier detection</span>
+clusters:
+- name: chat_api
+  lb_policy: LEAST_REQUEST
+  least_request_lb_config: { choice_count: 2 }
+  outlier_detection: { consecutive_5xx: 5, interval: 10s, base_ejection_time: 30s, max_ejection_percent: 10 }</div>
+<div class="code"><span class="cm"># AWS ALB: round robin is the default; switch the target group to least outstanding requests</span>
+aws elbv2 modify-target-group-attributes --target-group-arn $TG \
+  --attributes Key=load_balancing.algorithm.type,Value=least_outstanding_requests \
+               Key=deregistration_delay.timeout_seconds,Value=60</div>
+<p class="small mute">Directives quoted from the nginx upstream module page, the HAProxy 3.2 manual, Envoy's load balancer and outlier detection docs, and AWS's target group attributes page (all fetched 2026-10-04); versions from endoflife.date and Envoy's GitHub releases. The server addresses and the 30 s, 60 s and 2 s values are illustrative.</p>
+</div></details>
+<div class="when"><b>When not to bother:</b> two servers behind a managed balancer with similar, fast requests are fine on round robin. The policy matters once requests vary in cost (an LLM call against a cache hit), servers vary (one is garbage-collecting), or you run hot. For LLM servers the right signal is tokens or KV-cache memory in use, not requests in flight: {{LLM serving in production|n:3f35c17b0d0d818aa406da1f7a784c62}} measures that on real replicas.</div>
+</section>
+
+<section id="cpa-4">
+<h2>A4. Caches as capacity: where they live, the arithmetic, cold caches (extends section 5)</h2>
+<p>A <dfn id="g-cache">cache</dfn> keeps a copy of an answer somewhere faster than where it came from. It is the cheapest capacity you will ever buy: a Redis read takes about 0.14 ms (the course root's Numbers to know) while the query it replaces takes milliseconds and, more importantly, uses up the database, the component hardest to scale. It also brings stale answers, a dependency that can empty itself, and stampedes. Invalidation races, Redis's eviction measured on real traffic, and the LLM caches are on {{Caching|n:3cd5c17b0d0d817ebd6ccadd4750c23a}}; this section is the capacity view.</p>
+
+<h3 id="s-cache-where">Where caches live, and who fills them</h3>
+<p>Copies sit at every layer from the browser and the <dfn id="g-cdn">CDN</dfn> to an in-process dict, a shared Redis and the database's own buffer cache; further out is faster and sheds more load but is harder to invalidate, and an in-process cache multiplies copies and misses by the number of servers. The layers are drawn on {{Caching, section 2|n:3cd5c17b0d0d817ebd6ccadd4750c23a}}; the patterns (cache-aside, read-through, write-through, write-behind, write-around), why a write deletes the cached copy instead of updating it, the redis-py code and the stale-set race with Facebook's leases are on {{Caching, section 3|n:3cd5c17b0d0d817ebd6ccadd4750c23a}}; what Redis evicts when memory is full, measured on real traffic, is on {{Caching, section 5|n:3cd5c17b0d0d817ebd6ccadd4750c23a}}. What matters for capacity is the next part: what the cache does to the database.</p>
+
+<h3 id="s-hit">Hit-rate maths: what the cache does to the database</h3>
+<p class="small mute">The hit-rate arithmetic and the cost of a miss in general are on {{Caching, section 6|n:3cd5c17b0d0d817ebd6ccadd4750c23a}}; here they are read as capacity.</p>
+<p>With a <dfn id="g-hit">hit rate</dfn> h (section 5), the course root's example: 1,000 reads a second, a database that serves 600 at 100%:</p>
+<ol>
+<li><b>90% hits: the database sees 100 reads a second.</b> 1,000 reads a second reach the cache and 900 come straight back; only the misses, (1 &minus; h) &times; &lambda; = 100 a second, reach a database that can serve 600: 17% busy.</li>
+<li><b>99% hits: 10 a second.</b> Going from 90% to 99% hits looks like a 9-point gain but divides the database's read load by ten (1,000 reads a second become 100, then 10): 2% busy.</li>
+<li><b>The cache restarts empty: 167%.</b> Every read is a miss: 1,000 a second against a capacity of 600, and the line in front of the database grows without limit. The database was sized for the misses; the cache had become part of its capacity.</li>
+</ol>
+
+<h3 id="s-cache-st">Thundering herds and cache stampedes</h3>
+<p>A <dfn id="g-stampede">cache stampede</dfn>: a popular entry expires and every request that arrives before it is rebuilt runs the same expensive query. The defences are <dfn id="g-coalesce">request coalescing</dfn> (one rebuild, the rest wait for it), serving stale while revalidating, probabilistic early refresh (XFetch) and TTL jitter; each is animated on one hot key, with its cost, on {{Caching, section 7|n:3cd5c17b0d0d817ebd6ccadd4750c23a}}, and CDNs, which coalesce misses for the same URL in the same way, on {{Caching, section 9|n:3cd5c17b0d0d817ebd6ccadd4750c23a}}. For capacity the lesson is the same as for a cold cache: plan the database for the moment the cache is not there.</p>
+
+<h3 id="s-hit-cap">The cache is now part of your capacity</h3>
+<p>Section 5 gives the two consequences (the tail is the miss path; an empty cache lands the full load on a database sized for the misses). The course root's Scale simulator calls this "cold cache"; Facebook keeps spare "Gutter" servers, about 1% of the memcached fleet, to take a failed server's keys rather than let its misses reach the databases. <b>Warm up before taking traffic</b>: fill a new cache from the old one, or ramp traffic with slow start.</p>
+<p class="small mute">The good side of the dependency, root Case files: "DNS failed in one data center; caches kept most of GitHub up". The hit rate itself is set by how often a key is read again within its TTL (a conversation is re-read on every message; a unique search never is), how skewed popularity is, and whether the hot set fits in memory (measured on real traffic on {{Caching, section 1|n:3cd5c17b0d0d817ebd6ccadd4750c23a}}).</p>
+
+<div class="when"><b>When not to cache:</b> data that must be exactly current (a credit balance, a permission just revoked), data read once (a unique search), or anything you cannot invalidate and would be harmed by serving late. And do not add a cache to hide a missing index: fix the query first (the course root).</div>
+</section>
+
+<section id="cpa-5">
+<h2>A5. Connection pools and PgBouncer (extends section 7, step 5)</h2>
+<p>Every query travels over a <dfn id="g-conn">database connection</dfn>: TCP, often TLS, a login, and memory on the server. In Postgres it is a whole process ("PostgreSQL implements a "process per user" client/server model", {{Postgres docs|https://www.postgresql.org/docs/current/connect-estab.html}}); opening one costs several round trips (the course root's Numbers to know: a new TCP plus TLS 1.3 connection costs 16 ms nearby and 156 ms across the world), and <code>max_connections</code> "is typically 100" ({{Postgres 18 docs|https://www.postgresql.org/docs/current/runtime-config-connection.html}}). So a <dfn id="g-pool">connection pool</dfn> keeps a few open and lends them out.</p>
+<p>Section 7's plan: The 200 connections fit only because the course's app connects as Postgres's superuser (its administrator account): an ordinary account (a <i>role</i>) gets 197, since 3 connections are kept for superusers (<code>superuser_reserved_connections</code>).</p>
+<h3 id="s-poolsize">How big: Little's law again</h3>
+<p>Connections busy = queries a second &times; time each holds one. The chat API at the busy hour sends about 3,472 reads a second (1,157 requests, 3 reads each, the course root's Scale simulator defaults); at 1 ms each, <b>3.5 connections busy on average</b>. Erlang C says how much headroom bursts need (the share of queries that find every connection busy):</p>
+<div class="tw"><table class="dl-t"><tr><th>Connections</th><th>Pool busy</th><th>Queries that wait (Erlang C)</th></tr>@ADV_POOL_ROWS@</table></div>
+<ol>
+<li><b>Little's law: 3.5 connections busy.</b> 3,472 reads a second &times; 1 ms each = 3.47 connections busy on average, whatever the pool size. The pool size only decides how often a burst of arrivals finds every connection taken.</li>
+<li><b>6 connections: 17.2% wait.</b> Erlang C for 3.47 connections' worth of load: with 6 connections, 17.2% of queries find all of them busy and wait in line first (the pool is 58% busy).</li>
+<li><b>8 connections: 2.9%.</b> Two more connections cut the waiting share by a factor of six.</li>
+<li><b>10 connections: 0.3%.</b> Almost no query waits; beyond this, extra connections buy nothing and cost the database memory and contention.</li>
+</ol>
+<p>Six to eight connections per database carry this whole product's reads, which surprises everyone the first time. HikariCP's authors make the same point with the Oracle Real-World Performance group's demonstration, where cutting a pool from 2,048 connections to 96 took response times from about 100 ms to about 2 ms, and a starting formula, "connections = ((core_count * 2) + effective_spindle_count)": "You want a small pool, saturated with threads waiting for connections" ({{HikariCP, About Pool Sizing|https://github.com/brettwooldridge/HikariCP/wiki/About-Pool-Sizing}}). A database with 8 cores cannot run more than 8 queries at once; extra connections only add contention. The same reasoning sizes every concurrency limit in the service: worker processes, thread pools(FastAPI's hidden AnyIO limit of 40 threads, <a href="#s-gil">below</a>), HTTP client pools, model streams (<a href="#s-llm">LLM-backed services</a>).</p>
+
+<div class="co warn"><div class="t">The two traps that take databases down</div>
+<p><b>1. Pools multiply.</b> SQLAlchemy 2.1's default pool is <code>pool_size=5</code> plus <code>max_overflow=10</code> per process ({{create_engine docs|https://docs.sqlalchemy.org/en/21/core/engines.html}}). 20 app servers &times; 4 worker processes &times; 15 = 1,200 possible connections against a database allowing 100. Size pools from the database's side: total across every process &le; what the database can run.</p>
+<p><b>2. Hold time is what counts.</b> Holding a connection (or worse, an open transaction) while calling the model turns 1 ms into 10 seconds: 1,157 requests a second &times; 10 s = 11,570 connections. Read what you need, release the connection, call the model, then borrow one again to save the reply (holding against borrowing: {{lesson 1|n:3c65c17b0d0d8190ade6c34e8f653e79}} and {{lesson 2|n:43d5c17b0d0d814589b9c615e4503d7e}}).</p></div>
+<div class="fix"><div class="t">Correction (2026-10-24)</div>The 11,570 above counts all five requests per message as model calls. Only the message request calls the model, about 231 a second at the busy hour, so holding a connection across the call needs 231 &times; 10 s = 2,315 connections, the root's figure for streams open at once. Either is far beyond Postgres's default of 100; the lesson stands.</div>
+<details class="dp" id="s-pgb"><summary>PgBouncer: a pool in front of the database <span class="mute">(depth)</span></summary><div class="b">
+<p>When many processes each hold their own pool, put one pooler in front of Postgres. <b>PgBouncer</b> (1.26.0, 23 September 2026) accepts thousands of client connections and maps them onto a few real ones. Its <code>pool_mode</code> decides when a real connection goes back ({{PgBouncer config|https://www.pgbouncer.org/config.html}}):</p>
+<ul>
+<li><code>session</code> (the default): "Server is released back to pool after client disconnects." Safe, saves little.</li>
+<li><code>transaction</code>: "Server is released back to pool after transaction finishes." The big win, at a price: "clients must not use any session-based features, since each transaction ends up in a different connection and thus gets a different session state" (session variables, advisory locks, <code>LISTEN</code>; prepared statements are tracked, up to <code>max_prepared_statements</code> = 200 per connection by default).</li>
+<li><code>statement</code>: released after every query; multi-statement transactions are refused.</li>
+</ul>
+<p>Defaults to know: <code>default_pool_size = 20</code> real connections per user and database pair, <code>max_client_conn = 100</code>. Managed poolers exist too (Amazon RDS Proxy). For the chat API: each app process keeps a small pool (psycopg_pool 3.3 defaults to <code>min_size=4</code>, fixed size unless you set <code>max_size</code>), PgBouncer in transaction mode in front, and <code>max_connections</code> sized for PgBouncer's real connections plus admin headroom. Running it in production is on {{Running Postgres in production|n:3ef5c17b0d0d8149a0c9d3e2083ed0de}}.</p>
+<p><b>When not to:</b> a single small app with one process does not need PgBouncer. And a pool does not create database capacity: if the database is at 90% CPU, a bigger pool only makes more queries wait inside it.</p>
+</div></details>
+</section>
+
+<section id="cpa-6">
+<h2>A6. Capacity for an LLM-backed service: a provider's limits (extends section 7)</h2>
+<p>When the model is called through a provider, the capacity you plan is not servers but <b>tokens per minute, requests per minute and open streams</b>, and the provider's limits are the ceiling. The same steps as section 7 (demand at the peak, Little's law for what is held at once, headroom against the limit) apply, in the provider's units. Inside a self-hosted serving engine the capacity question becomes KV-cache memory and batching, which {{Batching, KV cache and scheduling|n:3c65c17b0d0d819db53bd2c48909e5b2}} and {{LLM serving in production|n:3f35c17b0d0d818aa406da1f7a784c62}} own.</p>
+
+<ul>
+<li><b>Output tokens bind first.</b> Every axis is over at the busy hour, output most of all; the fixes are a custom tier, spreading traffic over providers or model classes (each row has its own limits), shorter replies, or self-hosting. A gateway that spreads and budgets the traffic is {{Gateways and routing|n:3f15c17b0d0d81e4a964c129a3e520ae}}.</li>
+<li><b>Cached input is free capacity.</b> For most Claude models "only uncached input tokens count toward your ITPM rate limits"; if 80% of each request's input is cached conversation history (illustrative), uncached input falls to 2.8 million a minute, under the limit. Prompt caching is on {{Caching, section 11|n:3cd5c17b0d0d817ebd6ccadd4750c23a}}.</li>
+<li><b>Per minute is really per second.</b> "a rate of 60 requests per minute (RPM) might be enforced as 1 request per second. Short bursts of requests can exceed the limit", and the limiter is a token bucket ("continuously replenished up to your maximum limit, rather than being reset at fixed intervals"). Size against the busiest seconds, not the busy hour's average; a burst returns <code>429</code> with a <code>retry-after</code> header, and naive retries add load (retry budgets on {{Reliability engineering|n:3ef5c17b0d0d8152b8dececf34196174}}).</li>
+<li><b>Open streams are a concurrency limit.</b> By Little's law, 231 calls a second streaming for 10 s means 2,315 calls open at once. httpx, the client under the Anthropic and OpenAI Python SDKs, defaults to <code>max_connections</code> 100 per client ({{httpx resource limits|https://www.python-httpx.org/advanced/resource-limits/}}), and a sync FastAPI endpoint holds one of 40 threads for the whole call; spread the streams over enough processes, use async endpoints, and set the client pool explicitly.</li>
+</ul>
+
+<div class="llmc"><h4>The chat assistant's busy hour against one provider tier's limits</h4>
+
+<p class="small mute">Demand (derived from the root's estimate inputs: 231 model calls a second at the busy hour, 1,000 input and 400 output tokens each): 13,889 requests a minute (RPM), 13.9 million input tokens a minute (ITPM), 5.56 million output tokens a minute (OTPM). Limit: Anthropic's Scale tier for one model class such as Claude Sonnet 5.5, 10,000 RPM, 10,000,000 ITPM and 2,000,000 OTPM ({{Anthropic rate limits|https://platform.claude.com/docs/en/api/rate-limits}}, read 2026-10-24; tiers change, so treat the limits as a dated example). Output tokens are 2.8 times over, the binding limit.</p></div>
+</section>
+
+<section id="cpa-7">
+<h2>A7. What production setups run, and the common mistakes</h2>
+<p><b>Problem to technique, in one table</b> (each row's link goes to the section that measures it). Percentiles and the knee are lesson 5's; the rest is this lesson's.</p>
+<div class="tw"><table class="dl-t">
+<thead><tr><th>Problem</th><th>Technique</th><th>What it costs</th><th>When not to use it</th></tr></thead>
+<tbody>
+<tr><td>"It's fast on average" while users complain</td><td><a href="#cp-co">Percentiles</a> (p50, p99, p99.9), never averages</td><td>Histograms instead of one number</td><td>Never skip; only choose which percentile matters</td></tr>
+<tr><td>Fine at 60% busy, awful at 90%</td><td><a href="#cp-lt">Queueing maths</a>: keep utilisation near 60 to 80%</td><td>Paying for idle capacity on purpose</td><td>Batch work nobody waits for can run near 100%</td></tr>
+<tr><td>One server swamped while others idle</td><td><a href="#cp-lb">Load balancing</a>: least outstanding requests or power of two choices</td><td>The balancer must see load; one more hop</td><td>Long-lived connections need a different unit (connections, streams)</td></tr>
+<tr><td>The same expensive answer computed again and again</td><td><a href="#cp-cache">Cache</a> with a TTL and invalidation</td><td>Stale reads; a cold cache can sink the database</td><td>Data that must always be current (balances), or is never read twice</td></tr>
+<tr><td>A popular entry expires and 60 requests rebuild it at once</td><td><a href="#cp-cache">Request coalescing</a>, early refresh (XFetch), stale-while-revalidate</td><td>A little code; some requests wait or see slightly old data</td><td>Cheap-to-rebuild entries</td></tr>
+<tr><td>The database refuses connections</td><td><a href="#cpa-5">Connection pools</a> sized by Little's law, PgBouncer</td><td>Waiting for a connection; transaction pooling breaks session features</td><td>Never open a connection per request in production</td></tr>
+<tr><td>"It's slow" and nobody knows where</td><td><a href="#cp-prof">Profiling</a>: flame graphs, py-spy</td><td>Minutes of setup</td><td>Guessing first is the mistake</td></tr>
+<tr><td>Will it survive launch day?</td><td><a href="#cp-lt">Load testing</a> with an open workload model, finding the knee</td><td>A realistic environment and test data</td><td>A closed-loop test reported as user latency</td></tr>
+<tr><td>How many servers next quarter?</td><td><a href="#cp-plan">Capacity planning</a>: forecast, peak factor, headroom, N+1 or N+2</td><td>Idle hardware; forecasting effort</td><td>Over-planning things that autoscale in minutes</td></tr>
+</tbody></table></div>
+<p><b>Who owns what.</b> Load shedding, retry budgets, hedging, timeouts and circuit breakers live on {{Reliability engineering|n:3ef5c17b0d0d8152b8dececf34196174}}; the LLM serving engine's own capacity (KV cache, batching, goodput per replica, GPU autoscaling) on {{LLM serving in production|n:3f35c17b0d0d818aa406da1f7a784c62}} and {{Batching, KV cache and scheduling|n:3c65c17b0d0d819db53bd2c48909e5b2}}; token rate limits and budgets at a gateway on {{Gateways and routing|n:3f15c17b0d0d81e4a964c129a3e520ae}}; queues as infrastructure on {{Queues, streams and async work|n:3ef5c17b0d0d81aebf91df927f215b6e}}; measuring all of this in production on {{Observability|n:3ef5c17b0d0d811e8490c54dd42c2b9b}}; invalidation, Redis eviction measured and the LLM caches on {{Caching|n:3cd5c17b0d0d817ebd6ccadd4750c23a}}; database tuning on {{Topic: databases|n:3cd5c17b0d0d815d8841ec845f5f3324}}; the service's own shape on {{Building a backend API|n:3c65c17b0d0d8190ade6c34e8f653e79}}. Typical latencies (a Redis read, a Postgres query, a round trip) are in the course root's {{Numbers to know|n:3c65c17b0d0d81048ae0dd14ac399b4d}} tab.</p>
+<details class="dp" id="s-prod" open><summary>What pros run in production today, in one table <span class="mute">(reference)</span></summary><div class="b">
+<div class="tw"><table>
+<thead><tr><th>Concern</th><th>Typical choice (2026)</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td>Latency targets</td><td>p99 (and p99.9 for fan-out dependencies) per endpoint, from histograms, with error and rejection rates next to them</td><td>The tail is the experience; averages cannot be merged into percentiles</td></tr>
+<tr><td>Utilisation target</td><td>About 60 to 80% at peak for request-serving tiers, lower for small pools, near 100% for batch</td><td>The 1 / (1 &minus; &rho;) curve plus failures and peaks inside the window</td></tr>
+<tr><td>Edge balancing</td><td>A managed L4 or L7 balancer (AWS ALB or NLB, Google Cloud Load Balancing) across zones</td><td>Someone else runs the redundancy</td></tr>
+<tr><td>Internal balancing</td><td>Envoy (service mesh sidecar or gateway) with <code>LEAST_REQUEST</code>, or gRPC client-side balancing; HAProxy <code>random(2)</code> or <code>leastconn</code>; nginx <code>random two least_conn</code></td><td>Per-request, load-aware, two choices by default</td></tr>
+<tr><td>Affinity</td><td>Consistent hashing (ring hash, Maglev) with bounded loads, only where a warm per-server state pays</td><td>Moves 1/N of keys on a change; bounded loads stop hot keys</td></tr>
+<tr><td>Shared cache</td><td>Redis or Valkey with <code>maxmemory</code> and <code>allkeys-lru</code> (or LFU), cache-aside, versioned keys, TTLs with jitter</td><td>Simple, fast, survives forgotten invalidations</td></tr>
+<tr><td>Stampede protection</td><td>Coalescing in the loader (single-flight), stale-while-revalidate at proxies and CDNs, XFetch for very hot keys</td><td>A popular expiry must cost one rebuild, not sixty</td></tr>
+<tr><td>Database connections</td><td>Small per-process pools (SQLAlchemy, psycopg_pool) behind PgBouncer in transaction mode or a managed proxy</td><td>Postgres is process-per-connection with a default cap of 100</td></tr>
+<tr><td>Python services</td><td>Uvicorn or Gunicorn with about one worker process per core, async endpoints for I/O, CPU work in processes or native code</td><td>The GIL; free-threading is supported but not default</td></tr>
+<tr><td>Profiling</td><td>Continuous sampling in production (py-spy, or a continuous profiler), plus tracing for waits</td><td>CPU profiles do not show waiting</td></tr>
+<tr><td>Load testing</td><td>k6 arrival-rate executors (or wrk2) in staging and before launches; step tests to find the knee; soak tests for leaks</td><td>Open model, no coordinated omission</td></tr>
+<tr><td>Capacity</td><td>Forecast peaks (organic plus events) beyond the lead time; N+1 or N+2 and zone-loss headroom; autoscaling with floors and ceilings</td><td>The SRE book's three requirements</td></tr>
+</tbody></table></div>
+</div></details>
+<details class="dp" id="s-mist"><summary>Common mistakes <span class="mute">(12, each with its evidence)</span></summary><div class="b">
+<div class="mist" style="padding:4px 0"><b>Reporting the average latency</b><div>It hides the tail that users feel and cannot be combined across servers. Report p50, p99 and p99.9 from merged histograms.</div></div>
+<div class="mist" style="padding:4px 0"><b>Planning to run at 90% to "use what we pay for"</b><div>At 90% a single queue's wait is 9 service times and the p99 is 46; one failure or a 10% burst pushes it past 100%. The earlier version's Experiment 1 runs aimed at 90% actually ran at 101% because the real service time was 12% longer than assumed (A9).</div></div>
+<div class="mist" style="padding:4px 0"><b>Load testing closed-loop and quoting the p99</b><div>The tool stops sending when the server stalls, so the stall is missing from the data: in run co the closed loop's p99 was @CO_CL_P99@ ms against @CO_OP_P99@ ms for the same minute sent open (section 1). Use arrival-rate executors and measure from the scheduled time.</div></div>
+<div class="mist" style="padding:4px 0"><b>Load testing one URL with one key</b><div>100% cache hits measures the cache. Use production's key spread and endpoint mix.</div></div>
+<div class="mist" style="padding:4px 0"><b>Random or round-robin balancing in front of uneven work</b><div>Both keep sending a slow server its full share. In the earlier version's Experiment 3 (A9), with one server three times slower, random and round robin had p99s of 28 seconds (the slow server's queue grew all run); two choices kept the p99 at 280 ms; section 4 measures the same on the app.</div></div>
+<div class="mist" style="padding:4px 0"><b>Treating the cache as optional when the database is sized for the misses</b><div>A cold cache sends ten times the reads to a database sized for 10% of them. Warm caches before traffic, keep spare cache capacity (Facebook's Gutter), and protect hot keys from stampedes.</div></div>
+<div class="mist" style="padding:4px 0"><b>Updating the cache on write instead of deleting it</b><div>Concurrent writers can leave the older value cached for the full TTL. Delete after the database commit; keep a TTL as the backstop.</div></div>
+<div class="mist" style="padding:4px 0"><b>Every process opening its own big pool</b><div>Pools multiply across processes and servers; the database's 100 connections run out. Size from the database's side; add PgBouncer.</div></div>
+<div class="mist" style="padding:4px 0"><b>Holding a database connection across a model call</b><div>The hold time becomes seconds and Little's law asks for thousands of connections. Release before calling out.</div></div>
+<div class="mist" style="padding:4px 0"><b>Adding threads to speed up CPU-bound Python</b><div>Under the GIL four threads took as long as running the jobs one after another (the earlier version's Experiment 4, A9). Use processes, native code, or the free-threaded build with its dependencies checked.</div></div>
+<div class="mist" style="padding:4px 0"><b>Profiling only the CPU</b><div>A request waiting 400 ms on the network shows nothing in a CPU flame graph. Use wall-clock profiling or tracing for waits.</div></div>
+<div class="mist" style="padding:4px 0"><b>Sizing for the daily average, or for a per-hour peak when per-second bursts matter</b><div>Size for the busy hour with headroom for bursts; plan known events separately. Real peak factors range from 1.2 (global Wikipedia, hourly) to 25 (Twitter, per second).</div></div>
+</div></details>
+</section>
+
+<section id="cpa-8">
+<h2>A8. Glossary</h2>
+<details class="dp" id="s-gl"><summary>Glossary <span class="mute">(every term defined on this page)</span></summary><div class="b">
+<div class="gl">
+<div><b><a href="#g-cache">Cache</a></b>: a faster copy of an answer; hit rate is the share of reads it serves.</div>
+<div><b><a href="#g-capplan">Capacity planning</a></b>: forecast, peak factor, headroom and spares turned into hardware and dates.</div>
+<div><b><a href="#g-cdn">CDN</a></b>: a cache run in many cities near users.</div>
+<div><b><a href="#g-closed">Closed workload</a></b>: a fixed set of users, each waiting for an answer before sending again.</div>
+<div><b><a href="#g-co">Coordinated omission</a></b>: a load tester missing the requests it failed to send during a stall.</div>
+<div><b><a href="#g-coalesce">Coalescing</a></b>: many identical requests in flight served by one backend call.</div>
+<div><b><a href="#g-chash">Consistent hashing</a></b>: key-to-server mapping that moves about 1/N of keys when a server changes.</div>
+<div><b><a href="#g-conn">Connection</a></b> and <b><a href="#g-pool">pool</a></b>: an open, logged-in channel to a database; a set kept open and lent out.</div>
+<div><b><a href="#g-cv">Coefficient of variation</a></b>: standard deviation divided by mean; 0 constant, 1 exponential.</div>
+<div><b><a href="#g-flame">Flame graph</a></b>: sampled call stacks; width is time share, not a timeline.</div>
+<div><b><a href="#g-gil">GIL</a></b>: CPython's lock letting one thread run Python code at a time.</div>
+<div><b><a href="#g-hedge">Hedged request</a></b>: a backup copy sent after a delay; the first answer wins.</div>
+<div><b><a href="#g-hit">Hit rate</a></b>: share of reads answered by the cache; backend load is (1 &minus; h) &times; reads.</div>
+<div><b><a href="#g-knee">Knee</a></b>: where latency starts to rise steeply with load.</div>
+<div><b><a href="#g-l4">L4</a></b> / <b><a href="#g-l7">L7</a></b> balancer: picks per connection without reading HTTP / reads each HTTP request.</div>
+<div><b><a href="#g-lat">Latency</a></b>: time for one request, sent to answered.</div>
+<div><b><a href="#g-lb">Load balancer</a></b>: picks a server for each piece of work.</div>
+<div><b><a href="#g-loadtest">Load test</a></b>: synthetic traffic to learn behaviour under load.</div>
+<div><b><a href="#g-mm1">M/M/1</a></b>, <b><a href="#g-mmc">M/M/c</a></b>: random arrivals, random (exponential) service, 1 or c servers sharing one queue.</div>
+<div><b><a href="#g-open">Open workload</a></b>: requests arrive at a rate regardless of answers.</div>
+<div><b><a href="#g-p2c">Power of two choices</a></b>: sample two servers, use the less loaded.</div>
+<div><b><a href="#g-peak">Peak factor</a></b>: busiest period's rate over the average.</div>
+<div><b><a href="#g-pct">Percentile</a></b>: the value a given share of requests beat (p50, p99).</div>
+<div><b><a href="#g-poisson">Poisson process</a></b>: independent random arrivals at a steady average rate.</div>
+<div><b><a href="#g-profiler">Profiler</a></b>: measures where a program spends its time; sampling or tracing.</div>
+<div><b><a href="#g-queue">Queue</a></b>: work waiting for a busy resource.</div>
+<div><b><a href="#g-sat">Saturation</a></b>: work queued because a resource is fully busy.</div>
+<div><b><a href="#g-stampede">Stampede</a></b>: many requests rebuilding the same expired cache entry at once.</div>
+<div><b><a href="#g-tail">Tail</a></b>: the slow end of the latency distribution.</div>
+<div><b><a href="#g-thr">Throughput</a></b>: requests finished per second.</div>
+<div><b><a href="#g-util">Utilisation</a></b> (&rho;): share of time a resource is busy.</div>
+</div>
+</div></details>
+</section>
+<section id="cpa-9">
+<h2>A9. The earlier version's experiments, and this page's run details</h2>
+<p>The earlier version of this page (2026-10-04, corrected 2026-10-24) measured four experiments on an Apple M1 Pro laptop with small Python servers that each served one request at a time, with exponential service times. The Reading tab now measures the same ideas on the course's app; these are kept as a record, and are not comparable with the app's numbers (another machine, another server). Data: <code>src/inputs/old_page_data.json</code>.</p>
+<h3>Experiment 1: one server stepped up to past its capacity</h3>
+<p>One server with about 11 ms of work per request (nominal 10 ms), Poisson arrivals, 40 s per rate. The runs aimed at 90% ran at 101% because the real service time was 12% longer than assumed: the reason to measure capacity, not compute it from a nominal figure.</p>
+<div class="tw"><table class="dl-t"><tr><th>Offered, requests/s</th><th>achieved</th><th>busy</th><th>p50, ms</th><th>p99, ms</th></tr>@ADV_E1_ROWS@</table></div>
+<h3>Experiment 2: the same stalling server, closed and open</h3>
+<p>Experiment 1's server set to freeze for 1.5 s every 15 s, 30 requests a second for 60 s: three closed-loop users (each at most 10 a second, catching up when late) reported a p99 of @ADV_E2_CL@ ms; the same run timed from the schedule, @ADV_E2_CLC@ ms; an open-loop generator, @ADV_E2_OP@ ms. During each stall the 3 users sent 3 requests and stopped; real users would have sent 45. Section 1's run co makes the same comparison on the app.</p>
+<h3>Experiment 3: four policies on eight server processes</h3>
+<p>Eight copies of Experiment 1's server (nominal 20 ms of work, measured 21.5 ms), each a separate process; one open-loop client picking a server per request with each policy and counting its own requests in flight per server, as a client-side balancer does. 40 s per run at 75% and 96% busy (aimed at 70% and 90%), then 30 s at 75% with server 0 three times slower; the same arrival seed for every policy.</p>
+<div class="tw"><table class="dl-t"><tr><th>Load</th><th>Policy</th><th>p50, ms</th><th>p99, ms</th><th>share sent to server 0</th></tr>@ADV_E3_ROWS@</table></div>
+<p class="small mute">With server 0 three times slower, random and round robin kept sending it an eighth of the traffic, more than it could serve, so its queue grew for the whole run. Section 4 measures the same policies on four copies of the app.</p>
+<h3>Experiment 4: threads, processes and asyncio, with and without the GIL</h3>
+<p>Set up and results in A2 (CPython 3.14.8 and its free-threaded build, four CPU-bound jobs, 100 waiting jobs).</p>
+<h3>The earlier version's capacity plan and balancing replay</h3>
+<p>The earlier version planned from the course root's figures instead of measurements: one m7i.xlarge (4 vCPU) carrying 769 requests a second at 100% (4 cores &divide; 5.2 ms of CPU per request, the root's Scale simulator with background jobs on a queue), the defaults' peak of 1,157 requests a second (1 million daily users &times; 10 messages &times; 5 requests &divide; 86,400 s = 579 on average, times 2), so 769 &times; 0.6 = 462 per server, 3 servers at 50% and 4 with N+1 ($589 a month; with all 4 up the peak runs at 38%, with one down 50%); growing 10% a month for 6 months multiplied the load by 1.77, which needed 6 servers. Its cost per request: the app tier $0.39 per million requests, about $0.0000019 per message; the model, sized by the root's estimate at 56 GPUs at $3.99 an hour, $0.00054 per reply, about 280 times the app tier. Section 7 replaces these with this page's measured cost per read and per message and the inference course's measured GPU; the conclusion (the model tier dominates) is the same.</p>
+<p>Its Reading tab also replayed one run of the Load-test lab's simulation (8 servers, exponential service, Poisson arrivals at 90% busy, the same arrivals under every policy) as an animation: finished by 40 mean service times (<i>S</i>), random had a mean of 4.0 <i>S</i> and a p99 of 16.1 <i>S</i>, with a server idle beside a queue in 19 of 20 early snapshots; round robin 3.0 and 9.4 <i>S</i>; two choices 2.9 and 8.4 <i>S</i>; least outstanding 2.4 and 7.4 <i>S</i>. The lab tab runs the same simulation.</p>
+<p>Its Little's law check on Experiment 1 at 94.7% busy: 85.5 requests a second &times; 186 ms = 15.9 requests inside, about 15 of them waiting.</p>
+<h3>This page's runs</h3>
+<p>Every run of the Reading tab is in <code>src/lab6/l6_runs.py</code> (one function per run, its docstring the setup) and writes <code>src/runs/l6_&lt;run&gt;.json</code> with the stack's image hashes and the machine; <code>src/lab6/l6_analyse.py</code> turns the raw per-request samples (kept outside the repository) into the figures' data, and <code>src/lab6/l6_data.py</code> computes every number the page prints. All runs use the course world's stacks on the same desk: the app alone on one reserved CPU core, Postgres on two others, load generators pinned to their own cores, every stack fresh and removed after the run. Each number is the median of three repeats. Timings are rough: they are this machine's, and they move by a few percent between runs (the default read's saturated rate was @PR_RPS@ reads a second in run fix and @WC_READ@ in the world's canonical run).</p>
+<ul>
+<li><b>prof, fix</b>: section 3 (py-spy 0.4.1, 200 samples a second, <code>--nonblocking</code>; the variant mounted as one file over the app's). Setup: The course world's core set of containers (its core stack) plus this page's overlay <code>src/lab6/prof.yaml</code>: the py-spy binary mounted read-only into the app's container and the ptrace capability py-spy needs (<code>CAP_SYS_PTRACE</code>; not a privileged container). Load: the course's generator as eight closed-loop users on cores 2 and 3, the app alone on core 14. py-spy: <code>record --pid 1 --nonblocking -r 200 -d 12 --format raw</code> (<code>--nonblocking</code> reads the stack without pausing the app). Three repeats; the figure shows the middle one by sample count; the shares above are that repeat's (the other two within two percentage points). Frames are merged by function and file, frames under 0.4% of the samples are cut, and the long single chain of framework layers is drawn as one box naming how many it holds. Run fix: for each of three repeats, the core stack as it is, then the same stack with <code>src/lab6/variant.yaml</code>, which mounts the patched copy of <code>chatapp/main.py</code> (the patch is in <code>src/lab6/l6_runs.py</code>, and the run checks that the copy's replies still carry all six messages and the <code>Server-Timing</code> header): 800 single reads (the p50), then eight users for 12 s. Results: <code>src/runs/l6_prof.json</code>, <code>l6_fix.json</code>, <code>l6_flame.json</code>. The database-wait run: on-CPU only, py-spy caught @PW_CPU@ of the app running in 10 s, where a core about 3% busy implies about 50 of 2,000; with <code>--idle</code>, all 1,999 of the main thread's samples were in <code>select</code>, so py-spy's idle filter did not hide the missing ones. Why it caught so few running was not found.</li>
+<li><b>co</b>: section 1 (four readings of one minute; the stall a 1.5 s busy read from a separate client). The open generator's p50 is above the closed users' (@CO_OP_P50@ against @CO_CL_P50@ ms): timed from its send it is @CO_OPS_P50@ ms, so part of the gap is timing from the schedule; at 44% busy more than half of random arrivals find the core free, so random arrivals alone barely move the median, and the rest is partly the reads still clearing after each stall (not separated by the run). Setup: Each program is pinned to its own CPU cores, so nothing else runs there and the timings do not wobble; each test runs 3 s before it records (a warm-up: connections opened and caches filled, so start-up costs are not counted). The core stack of the course world: the app v3 (the app's third version, the code lessons 1 to 4 left; image <code>swe-world-app:1</code>) alone on core 14 (its SMT sibling left idle), Postgres 17.6 on cores 8 and 9, the model stub on core 10 (unused here); the course's generator and the ten closed users on the host, pinned to cores 2 and 3; section 2's load-testing tool, also run on this minute, in its own container on cores 4 and 5. 100 reads a second for 60 s after 3 s of warm-up, every read <code>burn_ms=4</code>; stall reads (<code>burn_ms=1500</code>) sent by a separate client at 7.5, 22.5, 37.5 and 52.5 s and left out of every statistic: they are the cause, and the question is what they do to the 6,000 ordinary reads; the exclusion is stated and the same for every test, so it is not coordinated omission. Three repeats of each of the five readings (the three above and section 2's two); each cell is the median of the three. The open generator's send lag (sent minus scheduled) had a p99 of @CO_LAG99@ ms, so it kept up. Script: <code>src/lab6/l6_runs.py co</code>; results <code>src/runs/l6_co.json</code>; raw samples outside the repository.</li>
+<li><b>step</b>: section 2 (k6 1.3.0 in its own container). Setup: The core stack, the app alone on core 14; k6 1.3.0 in its own container on cores 4 and 5, calling the app over the stack's network; every read <code>burn_ms=4</code>, so the app is one first-come first-served server with about 4.4 ms of work per read (lesson 5). Per repeat: 200 warm-up reads, then <code>open.js</code> with <code>MODE=closed</code>, 8 users for 15 s, for the maximum; then each step for 30 s at the share of that repeat's maximum. At 110% k6 was allowed 2,000 virtual users but had created only @ST_110_VMAX@ (it creates them during the run as it needs them), and at its peak @ST_110_VUS@ were busy: a start that found none free at that instant was dropped, @ST_110_DROPPCT@ of the @ST_110_DUE@ due. Why it did not create users faster was not measured; past the maximum the line grows either way, so the reading of this step does not change. Script: <code>src/lab6/l6_runs.py step</code>; results <code>src/runs/l6_step.json</code>.</li>
+<li><b>lb</b>: section 4 (four copies of the app on four cores; the balancer in the client). Setup: This page's overlay <code>src/lab6/lb.yaml</code>: four copies of the app (<code>swe-world-app:1</code>, each with a pool of 10) on cores 11, 12, 13 and 14, Postgres 17.6 on cores 8 and 9, no model stub. The generator on cores 2 and 3 sends Poisson arrivals and, for each read, picks a copy by the policy from its own count of reads in flight per copy; each read gets <code>burn_ms</code> as the workload sets it. Per repeat: the four copies' maximum (eight closed-loop users per copy for 10 s, summed), then each workload at its share of that maximum, 3 s of warm-up and 30 s recorded per policy, with the same arrival times and the same work for every policy. A 20 ms sampler recorded the reads in flight at each copy (the strip in the figure is the first repeat's first 10 s). The generator's send lag stayed under @LB_LAG99@ ms (p99), except in the blind policies' slow-copy runs, with thousands of reads open (up to @LB_LAG99_BLIND@ ms, still small against their seconds of waiting). Clients give up on a read after 120 s; the p99 is taken over the reads answered. In run lb each policy followed the one before on the same containers, and the blind policies left thousands of slow-copy reads behind them, which distorted the next policy's slow-copy numbers; so the slow-copy row comes from run lbslow, which repeats that workload three times with every policy on freshly started containers, recording each reply's status (a 200 or the client's timeout; @LBS_OTHER_ERR@ other errors), how many reads copy 1 answered in each 10 s, and copy 1's core time from its container's CPU counter: src/runs/l6_lbslow.json. Script: <code>src/lab6/l6_runs.py lb</code>; results <code>src/runs/l6_lb.json</code>. <b>lbslow</b>: the slow-copy row, every policy on freshly started containers. @LB_SLOW_FATE@ Not on abandoned reads: its rate fell to about @LBS_RATE_LATER@ a second by 20 s in, long before any client gave up at 120 s. Perhaps handling thousands of open connections, perhaps its database pool's queue of waiting reads; the runs do not say. The 70% is of four normal copies' maximum; with copy 1 slowed the four can serve about @LB_SLOW_FLEET@ reads a second, so the run is about @LB_SLOW_FLEETPCT@ of that, but under a blind policy each normal copy still gets a quarter, 70% of its own maximum, so that does not explain their rise. The other three copies' p99 (the worst of the three, median of three repeats) of about @LB_SLOW_RR_OTHERS@ ms under round robin and @LB_SLOW_RAND_OTHERS@ ms under random is more than the @WC_P99_70@ ms lesson 5 measured for one copy at the same 70% busy, and it ranged from @LBS_OTH_MIN@ to @LBS_OTH_MAX@ ms across both policies' repeats, while under the policies that look the same copies, busier, stayed under @LBS_OTH_LOOK@ ms. The slow copy's thousands of open reads seem to disturb the others, through the shared load generator (which also fell up to @LB_LAG99_BLIND@ ms behind its schedule) or Postgres; the runs do not separate the two.</li>
+<li><b>cpu</b>: section 7 (the app container's CPU counter from its cgroup, <code>cpu.stat</code>, idle use subtracted). Setup: The core containers, the app alone on its core; the app container's CPU counter (its cgroup's <code>cpu.stat</code>) read while idle for 10 s (the baseline, about @CPU_IDLE@ ms of core a second), then during 1,000 default reads a second for 20 s and 20 messages a second for 40 s (open loop, Poisson; each reply streamed whole from the model stub), each window's CPU minus the baseline, divided by the requests answered; three repeats, medians. A read costs more here than in section 3's saturated run (@CPU_READ@ ms against @PR_US@ &micro;s); a core kept partly busy probably spends more per read waking up and waiting for work, but the runs do not separate this. Script: <code>src/lab6/l6_runs.py cpu</code>; results <code>src/runs/l6_cpu.json</code>.</li>
+</ul>
+</section>
+</div>

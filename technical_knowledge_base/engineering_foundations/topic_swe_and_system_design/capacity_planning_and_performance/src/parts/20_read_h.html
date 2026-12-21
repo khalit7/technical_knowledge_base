@@ -1,71 +1,55 @@
-<section id="s-ref">
-<h2>Reference</h2>
-<p class="small mute">Closed blocks: what production setups run, the common mistakes (each a one-line pointer back to the section that shows it), and every term the page defines.</p>
-<details class="dp" id="s-prod"><summary>What pros run in production today, in one table <span class="mute">(reference)</span></summary><div class="b">
-<div class="tw"><table>
-<thead><tr><th>Concern</th><th>Typical choice (2026)</th><th>Why</th></tr></thead>
-<tbody>
-<tr><td>Latency targets</td><td>p99 (and p99.9 for fan-out dependencies) per endpoint, from histograms, with error and rejection rates next to them</td><td>The tail is the experience; averages cannot be merged into percentiles</td></tr>
-<tr><td>Utilisation target</td><td>About 60 to 80% at peak for request-serving tiers, lower for small pools, near 100% for batch</td><td>The 1 / (1 &minus; &rho;) curve plus failures and peaks inside the window</td></tr>
-<tr><td>Edge balancing</td><td>A managed L4 or L7 balancer (AWS ALB or NLB, Google Cloud Load Balancing) across zones</td><td>Someone else runs the redundancy</td></tr>
-<tr><td>Internal balancing</td><td>Envoy (service mesh sidecar or gateway) with <code>LEAST_REQUEST</code>, or gRPC client-side balancing; HAProxy <code>random(2)</code> or <code>leastconn</code>; nginx <code>random two least_conn</code></td><td>Per-request, load-aware, two choices by default</td></tr>
-<tr><td>Affinity</td><td>Consistent hashing (ring hash, Maglev) with bounded loads, only where a warm per-server state pays</td><td>Moves 1/N of keys on a change; bounded loads stop hot keys</td></tr>
-<tr><td>Shared cache</td><td>Redis or Valkey with <code>maxmemory</code> and <code>allkeys-lru</code> (or LFU), cache-aside, versioned keys, TTLs with jitter</td><td>Simple, fast, survives forgotten invalidations</td></tr>
-<tr><td>Stampede protection</td><td>Coalescing in the loader (single-flight), stale-while-revalidate at proxies and CDNs, XFetch for very hot keys</td><td>A popular expiry must cost one rebuild, not sixty</td></tr>
-<tr><td>Database connections</td><td>Small per-process pools (SQLAlchemy, psycopg_pool) behind PgBouncer in transaction mode or a managed proxy</td><td>Postgres is process-per-connection with a default cap of 100</td></tr>
-<tr><td>Python services</td><td>Uvicorn or Gunicorn with about one worker process per core, async endpoints for I/O, CPU work in processes or native code</td><td>The GIL; free-threading is supported but not default</td></tr>
-<tr><td>Profiling</td><td>Continuous sampling in production (py-spy, or a continuous profiler), plus tracing for waits</td><td>CPU profiles do not show waiting</td></tr>
-<tr><td>Load testing</td><td>k6 arrival-rate executors (or wrk2) in staging and before launches; step tests to find the knee; soak tests for leaks</td><td>Open model, no coordinated omission</td></tr>
-<tr><td>Capacity</td><td>Forecast peaks (organic plus events) beyond the lead time; N+1 or N+2 and zone-loss headroom; autoscaling with floors and ceilings</td><td>The SRE book's three requirements</td></tr>
-</tbody></table></div>
-</div></details>
-<details class="dp" id="s-mist"><summary>Common mistakes <span class="mute">(12, each with its evidence)</span></summary><div class="b">
-<div class="mist" style="padding:4px 0"><b>Reporting the average latency</b><div>It hides the tail that users feel and cannot be combined across servers. Report p50, p99 and p99.9 from merged histograms.</div></div>
-<div class="mist" style="padding:4px 0"><b>Planning to run at 90% to "use what we pay for"</b><div>At 90% a single queue's wait is 9 service times and the p99 is 46; one failure or a 10% burst pushes it past 100%. Experiment 1's runs aimed at 90% actually ran at 101% because the real service time was 12% longer than assumed.</div></div>
-<div class="mist" style="padding:4px 0"><b>Load testing closed-loop and quoting the p99</b><div>The tool stops sending when the server stalls, so the stall is missing from the data: Experiment 2's closed-loop p99 was 89 ms against 1,400 ms for the same server measured open-loop. Use arrival-rate executors and measure from the scheduled time.</div></div>
-<div class="mist" style="padding:4px 0"><b>Load testing one URL with one key</b><div>100% cache hits measures the cache. Use production's key spread and endpoint mix.</div></div>
-<div class="mist" style="padding:4px 0"><b>Random or round-robin balancing in front of uneven work</b><div>Both keep sending a slow server its full share. In Experiment 3, with one server three times slower, random and round robin had p99s of 28 seconds (the slow server's queue grew all run); two choices kept the p99 at 280 ms.</div></div>
-<div class="mist" style="padding:4px 0"><b>Treating the cache as optional when the database is sized for the misses</b><div>A cold cache sends ten times the reads to a database sized for 10% of them. Warm caches before traffic, keep spare cache capacity (Facebook's Gutter), and protect hot keys from stampedes.</div></div>
-<div class="mist" style="padding:4px 0"><b>Updating the cache on write instead of deleting it</b><div>Concurrent writers can leave the older value cached for the full TTL. Delete after the database commit; keep a TTL as the backstop.</div></div>
-<div class="mist" style="padding:4px 0"><b>Every process opening its own big pool</b><div>Pools multiply across processes and servers; the database's 100 connections run out. Size from the database's side; add PgBouncer.</div></div>
-<div class="mist" style="padding:4px 0"><b>Holding a database connection across a model call</b><div>The hold time becomes seconds and Little's law asks for thousands of connections. Release before calling out.</div></div>
-<div class="mist" style="padding:4px 0"><b>Adding threads to speed up CPU-bound Python</b><div>Under the GIL four threads took as long as running the jobs one after another (Experiment 4). Use processes, native code, or the free-threaded build with its dependencies checked.</div></div>
-<div class="mist" style="padding:4px 0"><b>Profiling only the CPU</b><div>A request waiting 400 ms on the network shows nothing in a CPU flame graph. Use wall-clock profiling or tracing for waits.</div></div>
-<div class="mist" style="padding:4px 0"><b>Sizing for the daily average, or for a per-hour peak when per-second bursts matter</b><div>Size for the busy hour with headroom for bursts; plan known events separately. Real peak factors range from 1.2 (global Wikipedia, hourly) to 25 (Twitter, per second).</div></div>
-</div></details>
-<details class="dp" id="s-gl"><summary>Glossary <span class="mute">(every term defined on this page)</span></summary><div class="b">
-<div class="gl">
-<div><b><a href="#g-cache">Cache</a></b>: a faster copy of an answer; hit rate is the share of reads it serves.</div>
-<div><b><a href="#g-capplan">Capacity planning</a></b>: forecast, peak factor, headroom and spares turned into hardware and dates.</div>
-<div><b><a href="#g-cdn">CDN</a></b>: a cache run in many cities near users.</div>
-<div><b><a href="#g-closed">Closed workload</a></b>: a fixed set of users, each waiting for an answer before sending again.</div>
-<div><b><a href="#g-co">Coordinated omission</a></b>: a load tester missing the requests it failed to send during a stall.</div>
-<div><b><a href="#g-coalesce">Coalescing</a></b>: many identical requests in flight served by one backend call.</div>
-<div><b><a href="#g-chash">Consistent hashing</a></b>: key-to-server mapping that moves about 1/N of keys when a server changes.</div>
-<div><b><a href="#g-conn">Connection</a></b> and <b><a href="#g-pool">pool</a></b>: an open, logged-in channel to a database; a set kept open and lent out.</div>
-<div><b><a href="#g-cv">Coefficient of variation</a></b>: standard deviation divided by mean; 0 constant, 1 exponential.</div>
-<div><b><a href="#g-flame">Flame graph</a></b>: sampled call stacks; width is time share, not a timeline.</div>
-<div><b><a href="#g-gil">GIL</a></b>: CPython's lock letting one thread run Python code at a time.</div>
-<div><b><a href="#g-hedge">Hedged request</a></b>: a backup copy sent after a delay; the first answer wins.</div>
-<div><b><a href="#g-hit">Hit rate</a></b>: share of reads answered by the cache; backend load is (1 &minus; h) &times; reads.</div>
-<div><b><a href="#g-knee">Knee</a></b>: where latency starts to rise steeply with load.</div>
-<div><b><a href="#g-l4">L4</a></b> / <b><a href="#g-l7">L7</a></b> balancer: picks per connection without reading HTTP / reads each HTTP request.</div>
-<div><b><a href="#g-lat">Latency</a></b>: time for one request, sent to answered.</div>
-<div><b><a href="#g-lb">Load balancer</a></b>: picks a server for each piece of work.</div>
-<div><b><a href="#g-loadtest">Load test</a></b>: synthetic traffic to learn behaviour under load.</div>
-<div><b><a href="#g-mm1">M/M/1</a></b>, <b><a href="#g-mmc">M/M/c</a></b>: random arrivals, random (exponential) service, 1 or c servers sharing one queue.</div>
-<div><b><a href="#g-open">Open workload</a></b>: requests arrive at a rate regardless of answers.</div>
-<div><b><a href="#g-p2c">Power of two choices</a></b>: sample two servers, use the less loaded.</div>
-<div><b><a href="#g-peak">Peak factor</a></b>: busiest period's rate over the average.</div>
-<div><b><a href="#g-pct">Percentile</a></b>: the value a given share of requests beat (p50, p99).</div>
-<div><b><a href="#g-poisson">Poisson process</a></b>: independent random arrivals at a steady average rate.</div>
-<div><b><a href="#g-profiler">Profiler</a></b>: measures where a program spends its time; sampling or tracing.</div>
-<div><b><a href="#g-queue">Queue</a></b>: work waiting for a busy resource.</div>
-<div><b><a href="#g-sat">Saturation</a></b>: work queued because a resource is fully busy.</div>
-<div><b><a href="#g-stampede">Stampede</a></b>: many requests rebuilding the same expired cache entry at once.</div>
-<div><b><a href="#g-tail">Tail</a></b>: the slow end of the latency distribution.</div>
-<div><b><a href="#g-thr">Throughput</a></b>: requests finished per second.</div>
-<div><b><a href="#g-util">Utilisation</a></b> (&rho;): share of time a resource is busy.</div>
-</div>
-</div></details>
+<div class="s3sp"><div class="s3L">
+<section id="cp-plan">
+<h2><span class="num">7</span>Capacity planning: how many copies and GPUs, with headroom, spares and cost?</h2>
+<p class="dl-def"><b>Capacity planning</b>: deciding how much hardware to have, and when to get it, so that the busy hour is served at the latency target, even with a failure, at the lowest cost. Its inputs: <b>organic</b> demand, the steady growth of usage; <b>inorganic</b> demand, a launch, a marketing push or a viral post; and the <b>lead time</b>, how long new capacity takes to arrive. Google's SRE book names what it needs: "An accurate organic demand forecast, which extends beyond the lead time required for acquiring capacity", "An accurate incorporation of inorganic demand sources into the demand forecast", and "Regular load testing of the system to correlate raw capacity (servers, disks, and so on) to service capacity".</p>
+<p><b>The question.</b> Sections 1 to 6 produced every input: an honest load test, what one copy can carry, how to spread reads, what the cache takes off the database, and the busy hour. How many copies of the app and how many GPUs does the chat product need, and what does a message cost?</p>
+<p><b>The worked plan.</b> <b>Spares</b>: let N be the copies the peak needs; <b>N+1</b> adds one, so losing any one copy still serves the peak; <b>N+2</b> adds two, so one can be down for an upgrade while another fails. Across Z <b>availability zones</b> (separate data centres of a cloud region, each able to fail on its own) a zone's loss takes 1/Z of the fleet, so the fleet is Z &divide; (Z &minus; 1) times the need, spread evenly, which also covers losing one copy. And the model: a GPU runs every request in flight through each step together (<b>batching</b>, {{Batching: from one user to hundreds|n:43c5c17b0d0d814e9431da6e8c3da86e}}), so more in flight give more replies a second but each waits longer. {{Inference lesson 5|n:43d5c17b0d0d813ab471d67513b22d55}} sent one GPU (Qwen2.5-7B in vLLM on an RTX 5090, 512 tokens in, 256 out; one request alone gets its first token in @PL_GPU1_TTFT@ ms, lesson 0's timing) random arrivals for 60 s, with a target for each request: its first token within 500 ms and each later token within 30 ms. A reply that meets both is <b>good</b>; good replies a second are its <b>goodput</b>.</p>
+<div class="tw"><table class="dl-t" id="cp-gpu-t">
+<tr><th>Arrivals a second</th><th>Replies finished a second</th><th>Share good</th></tr>
+<tr><td class="n">@PL_GPU_OFFER@</td><td class="n">@PL_GPU_RPS@</td><td>100%</td></tr>
+<tr><td class="n">@PL_GPU_NEXT@</td><td class="n">@PL_GPU_NEXT_RPS@</td><td>@PL_GPU_NEXT_GOOD@</td></tr>
+<tr><td>more</td><td class="n">about 14 at most</td><td>fewer still</td></tr>
+</table></div>
+<p>The GPU's <b>operating point</b> is the highest measured rate at which every request met the target: @PL_GPU_OFFER@ arrivals a second, counted as the @PL_GPU_RPS@ finished a second over the run. The target is in that point, so no 70% is added.</p>
+<div class="tw"><table class="dl-t" id="cp-plan-t">
+<tr><th>Step</th><th>Input (kind)</th><th>Arithmetic and result</th></tr>
+<tr><td>1. Busy-hour demand</td><td>10 million messages a day (assumed, lesson 0); peak factor @PK_DE@ (measured, section 6); 4 reads a message (assumed: the app reloads the conversation around each reply)</td><td>@PK_AVG@ &times; @PK_DE@ = <b>@PL_PEAK_MSG@ messages/s</b>, @PL_PEAK_READS@ reads/s</td></tr>
+<tr><td>2. Core time per request</td><td>a read @CPU_READ@ ms of a core at 1,000 reads a second (@PR_US@ &micro;s saturated, section 3); a message @CPU_MSG@ ms; it streams its 256 tokens as 256 writes (measured, run cpu)</td><td>@PL_PEAK_MSG@ &times; (@CPU_MSG@ + 4 &times; @CPU_READ@) ms = @PL_CORES@ cores</td></tr>
+<tr><td>3. Headroom</td><td>copies at most @PL_TARGET_PCT@ busy (lesson 5's 60 to 80%); a balancer that looks (section 4); no cache (assumed)</td><td>@PL_CORES@ &divide; @PL_TARGET@ = @PL_CORES_T@: <b>@PL_N@ copies</b></td></tr>
+<tr><td>4. Zones</td><td>three zones (assumed)</td><td>@PL_N@ &times; 1.5 = @PL_N15@: <b>@PL_NZ@ copies</b> (@PL_PER_ZONE@; losing the largest zone leaves @PL_NZ_LEFT@)</td></tr>
+<tr><td>5. Connections</td><td>a pool of 10 a copy; Postgres allows 200 (the world's setup)</td><td>@PL_NZ@ &times; 10 = @PL_CONNS@; full at @PL_CONN_COPIES@ copies, when a shared pooler (PgBouncer, Advanced A5) comes in</td></tr>
+<tr><td>6. GPUs</td><td>one RTX 5090 at its operating point: @PL_GPU_RPS@ good replies a second (measured, the table above)</td><td>@PL_PEAK_MSG@ &divide; @PL_GPU_RPS@ = @PL_GPU_RAW@: @PL_GPU_N@; &times; 1.5: <b>@PL_GPU_NZ@ GPUs</b></td></tr>
+<tr><td>7. Cost</td><td>$@PR_5090@ an hour a GPU (RunPod, 2026-12-18); $@PR_VCPU@ a copy, one vCPU (a cloud virtual CPU) of an AWS m7i.xlarge (2026-10-04) (sourced)</td><td><b>$@PL_COST_HR@ an hour</b>, @PL_GPU_SHARE@ GPUs; &divide; 416,667 messages an hour = <b>$@PL_COST_MSG@ a message</b></td></tr>
+<tr><td>8. Growth</td><td>@PL_GROWTH_PCT@ a month, GPUs take @PL_LEAD@ months to arrive (assumed)</td><td>@PL_GROWTH_X@ &times; today: order <b>@PL_GPU_NZ_G@ GPUs</b></td></tr>
+</table></div>
+<p>The model's part of a message, $@PL_COST_GPU_MSG@, is about @PL_COST_X@ times the $@PL_COST_REPLY16@ a reply costs on a GPU kept at its operating point, because the fleet is sized for the busy hour with a zone down and runs all day. The plan does not size Postgres or Redis (aside below). App copies start in minutes, so plan their floor (the fewest kept running) and ceiling (the most allowed), not a year of growth.</p>
+<details class="why"><summary>How run cpu was measured (details)</summary><div>The app container's CPU counter, idle use subtracted, during 1,000 reads a second for 20 s and 20 messages a second for 40 s (open loop); three repeats, medians. A read costs more here than in section 3's saturated run; why was not separated (Advanced, A9).</div></details>
+<details class="why"><summary>What the plan leaves out, and why @PL_TARGET_PCT@ for the copies</summary><div>The plan leaves the cache (section 5) out of the copies: run cpu measured reads without it, and the cache lowers the database's load, which this plan does not size; what it does to the app's core time per read was not measured. Step 5's limit is 200 only for the superuser the course's app connects as; an ordinary account gets 197 (Advanced, A5). It does not size Postgres or Redis. At the busy hour they see @PL_PEAK_READS@ reads a second, fewer with the cache, one server each; whether that fits needs a load test of the database itself (not run here); {{lesson 9|n:3c65c17b0d0d8115bc45c31d915b4d33}} covers why a database is not simply copied. Why 500 ms and 30 ms (inference lesson 5's target, MLPerf's interactive pair for Llama 3.1 8B) and not MLPerf's conversational 2 s and 100 ms: the looser pair admits more only at 13 to 15 arrivals a second (every reply met it up to 15), past the GPU's ceiling (about 14 finished a second; @PL_GPU_CEIL@ in the middle of the overloaded runs), where the line grows through a run and any burst breaks the target. At @PL_GPU_OFFER@ arrivals a second every arrival was served and good (p99 first token @PL_GPU_TTFT99@ ms); the @PL_GPU_RPS@ counts completions over the run's length, the last seconds' drain included, so sizing by it is about 4 to 5% conservative (@PL_GPU_SENT@ were actually sent a second). Rates between 12 and 14 a second were not measured, so the operating point could be a little higher. Why @PL_TARGET_PCT@ for the copies and not the about 80% section 2 found: 80% is where the p99 just meets 50 ms with random arrivals; @PL_TARGET_PCT@ leaves room for the month's busier hours (section 6), for a copy restarting, and for growth until the next copies start.</div></details>
+<details class="why"><summary>Which capacity is which: every capacity figure of this lesson, side by side</summary><div><div class="tw"><table class="dl-t" id="cp-which">
+<tr><th>Which capacity is which</th><th>Value</th><th>From</th></tr>
+<tr><td>One copy, default read, saturated</td><td class="n">@WC_READ@ reads/s</td><td>the world's canonical run, eight users</td></tr>
+<tr><td>One copy, every read given 4 ms of work</td><td class="n">@WC_BURN@ reads/s</td><td>lesson 5's capacity; section 2's step test: @ST_CAP@</td></tr>
+<tr><td>The same, usable at a p99 under @ST_TARGET@ ms</td><td class="n">about @ST_USABLE_RAND@ reads/s</td><td>random arrivals, about 80% (section 2, from lesson 5); the step test's evenly spaced @ST_USABLE@ is optimistic</td></tr>
+<tr><td>Four copies, 4 ms of work each</td><td class="n">@LB_CAP@ reads/s</td><td>section 4's run lb (4 &times; lesson 5's would be @WC_LB4@)</td></tr>
+<tr><td>One copy, the plan's mix of reads and messages</td><td class="n">@PL_COPY_MSGS@ messages/s at @PL_TARGET_PCT@</td><td>run cpu, step 2 above</td></tr>
+<tr><td>One RTX 5090 at its operating point</td><td class="n">@PL_GPU_RPS@ good replies/s</td><td>inference lesson 5's open-loop runs</td></tr>
+</table></div></div></details>
+<p class="slogan">Plan for the busy hour with one zone down, at the utilisation the tail allows.</p>
+<p><b>The planner.</b> The panel on the right redoes steps 1 to 8 with your inputs. Two things to try: move the target utilisation from 70% to 90% and see how few copies it saves next to the GPUs; and set the growth to 10% a month over 6 months to see why GPUs, with long lead times, are where forecasting effort pays.</p>
+<details class="why"><summary>Why the GPUs dominate the bill</summary><div>The app's cost is likely understated, perhaps 2 times (a vCPU is one hyperthread; copies were measured on whole Ryzen 9950X cores); doubled, still under 1% of the bill. A message costs the app @CPU_MSG@ ms of a core plus four reads, about @PL_MS_PER_MSG@ ms in all: one core does about @PL_MSG_PER_CORE@ messages a second at 100%. The GPU does @PL_GPU_RPS@ good replies a second at its operating point. That is a factor of about @PL_RATIO_WORK@ in work per unit, against a factor of @PL_RATIO_PRICE@ in price per hour ($@PR_5090@ against $@PR_VCPU@ for one vCPU). The comparison holds for this 7B model on this GPU; a larger model or a costlier GPU widens it. Offered @PL_GPU_NEXT@ a second, the next rate inference lesson 5 measured, one GPU finishes more (@PL_GPU_NEXT_RPS@ a second, $@PL_COST_REPLYNEXT@ a reply against $@PL_COST_REPLY16@), but only @PL_GPU_NEXT_GOOD@ of the replies meet the target: the operating point is a latency decision, not a throughput one.</div></details>
+<details class="why"><summary>Autoscaling does not remove the plan</summary><div><b>Autoscaling</b> adds and removes copies, or GPUs in quiet hours, by a measured signal (AWS's target tracking, Kubernetes' Horizontal Pod Autoscaler). It needs a <b>floor</b> that survives a zone's failure, a <b>ceiling</b> the database behind it can take (step 5), and a signal that follows real load. On 4 January 2021 Slack's web servers, waiting on an overloaded network gateway, used less CPU; the autoscaler read them as idle and removed some, then tried to add 1,200 servers in 14 minutes, which its provisioning service could not set up (root case file, "The first Monday of the year: autoscaling made it worse"). And it is too slow for a burst's first minutes: a new GPU server takes minutes to load its model (the inference world's vLLM server took 35.0 s from start to healthy on a local disk, before any download; {{LLM serving in production|n:3f35c17b0d0d818aa406da1f7a784c62}} has the details).</div></details>
+<details class="dl-chk"><summary><b>Check (optional):</b> the product launches in a second region of the same size, 8 hours ahead. Does the fleet double?</summary><div>Not necessarily. If both regions share one fleet, their busy hours fall 8 hours apart, so the combined peak factor falls (the English Wikipedia's flatter day, section 6, is the extreme of this). The demand doubles, the busy-hour peak less than doubles; but latency to a distant region and data-residency rules often force a fleet per region, and then each region is planned alone.</div></details>
+<div class="box iv"><div class="t">IN AN INTERVIEW</div>
+<p>"Design the backend for a chat product with 10 million messages a day." The capacity part is these steps out loud: average rate (115 a second), peak factor and why (about 2 for one region), cost per request from a measured load test, a utilisation target with its reason (the knee), N+1 and zones, the database's connections, and the model tier priced separately because it dominates. Say which numbers are assumptions and how you would measure them; an interviewer is checking that you size from the busy hour and leave headroom, not that you remember a price.</p></div>
+<div class="box"><div class="t">AT SCALE</div>
+<p>Google's SRE book (2016, chapter 18) describes its intent-based capacity planning tool, where a team states the requirement, for example "I want to meet service Foo's demand in each geographic region, and have N + 2 redundancy", and the tool works out the machines; the requirement, not the machine count, is what the team owns.</p></div>
+<p class="recap"><b>So far:</b> the busy hour's rate, divided by what a copy carries at the target utilisation, gives the copies; spares and zones multiply them; the database's connections cap them; the model tier is sized at its measured operating point and priced on its own, and is most of the cost (@PL_GPU_SHARE@ here).</p>
+<p class="srcs">Sources: Beyer et al., Site Reliability Engineering (O'Reilly, 2016), chapter 1 (the three requirements) and chapter 18 (intent-based planning, N + 2), sre.google/sre-book; run cpu (<code>src/lab6/l6_runs.py cpu</code>, <code>src/runs/l6_cpu.json</code>); inference lesson 5's open-loop runs (its <code>src/out/l5.json</code>, <code>open</code>, rates 12 and 14) and the inference world's single-request timing; prices from {{hardware lesson 13|n:43b5c17b0d0d817395acef0a44b42f45}} (RunPod, read 2026-12-18) and the course root (Vantage, AWS us-east-1 on demand, read 2026-10-04); the plan's arithmetic in <code>src/lab6/l6_data.py</code>.</p>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">The planner: from messages a day to copies, GPUs and cost</div>
+<div class="cp-plan" id="cp-pl-in"></div>
+<div id="cp-plfig" class="cp-fig"></div>
+<div class="cp-out" id="cp-pl-out"></div>
+<p class="an-cap">Setup: the plan's inputs above; costs per hour on demand (dated prices); each copy is one core of the app; each GPU one RTX 5090 at its open-loop operating point (@PL_GPU_RPS@ good replies a second). The bars are the fleet by tier: needed at the target, spares from the zones, and growth.</p>
+</div></div></div></div>

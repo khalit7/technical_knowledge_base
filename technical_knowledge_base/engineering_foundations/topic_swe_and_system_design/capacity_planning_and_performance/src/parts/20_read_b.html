@@ -1,74 +1,34 @@
-<section id="s-queue">
-<h2>Queueing theory you actually use</h2>
-<p>Every resource in our chat API is a <dfn id="g-queue">queue</dfn>: a CPU core, a database connection, a GPU batch slot, a worker in a pool. Requests arrive, wait if it is busy, get served, leave. Four results cover nearly every capacity question, and none needs more than arithmetic.</p>
-
-<h3 id="s-hockey">1. The hockey stick: waiting grows like 1 / (1 &minus; &rho;)</h3>
-<p>Take one server and requests that arrive at random, independently, the way users do (a <dfn id="g-poisson">Poisson process</dfn>), each needing on average S = 10 ms of work, exponentially distributed. This is the <dfn id="g-mm1">M/M/1 queue</dfn> (Markov arrivals, Markov service, 1 server):</p>
-<div class="fm"><div class="eq">W = S / (1 &minus; &rho;)</div>
-<dl><dt>W</dt><dd>mean time from arrival to answer (waiting plus service)</dd><dt>S</dt><dd>mean service time (the work itself)</dd><dt>&rho;</dt><dd>utilisation = arrival rate &times; S (for one server)</dd></dl></div>
-<p>At 50% busy W = 2S; at 80%, 5S; at 90%, 10S; at 95%, 20S; at 99%, 100S; at 100% the queue grows without limit (the root's Step 1). The time in the system is exponential, so the p99 is ln(100) &times; W = 4.6 &times; W: at 90% busy, 10 ms of work has a p99 of 460 ms.</p>
-<div class="tw"><table id="q-mult"></table></div>
-<p class="small mute">Exact M/M/c values (Erlang C, the same code as the root's Scale simulator), in multiples of S; c servers share one queue. Checked in src/recompute.py.</p>
-
 <div class="s3sp"><div class="s3L">
-<h3 id="s-meas-h">Measured: the hockey stick on a real service</h3>
-<p>Experiment 1: one real HTTP server, one request at a time, a random 10 ms of work, driven open-loop at nine rates from 10% to 106% busy (the setup is in the block below). Predict first: at 80% busy, how many times the work will a request take at the median?</p>
-
-<details class="dp"><summary>Reading the curve against M/M/1 theory <span class="mute">(depth)</span></summary><div class="b"><p id="mh-text"></p></div></details>
-<div class="co warn"><div class="t">The lesson the experiment adds</div><p>The two runs aimed at 90% and 95% ran at 101% and 106% because the real service time was 12% longer than the nominal one. Nobody would see that from a dashboard showing "90% CPU". A capacity estimate is only as good as the service time it uses, so measure the service time under load, not on an idle machine.</p></div>
-<details class="dp"><summary>How Experiment 1 was run <span class="mute">(provenance)</span></summary><div class="b">
-<div class="meas"><div class="t">Experiment 1: one server, open-loop load from 10% to 106% busy</div>
-<p>A tiny HTTP server (Python asyncio, one request at a time, each holding the server for a random time with a mean of 10 ms drawn from an exponential distribution: a timed wait standing in for a database or model call), driven by an open-loop load generator that sends requests at random times at a fixed average rate whether or not earlier ones have returned. Nine rates, 40 to 75 seconds each, first 2 seconds dropped, latency measured from each request's scheduled send time. The server logged every service time it actually gave: the sleep overshoots by about 1 ms on this laptop, so the real mean service time was 11.1 to 11.5 ms and the utilisation is computed from that, not from the nominal 10 ms. Code: src/lab/server.py, loadgen.py, run_all.py (Apple M1 Pro, Python 3.12, 2026-10-04).</p></div>
-<p>Against theory: up to about 80% the measured means sit within 15% of M/M/1 (at 79%: 49.6 ms measured, 55.2 ms predicted). Near 95% the measurement falls below it (p99 556 ms against 962 ms) for two honest reasons: every sleep adds about 1 ms of fixed overshoot, so the service time is less variable than exponential (Kingman, below, says that lowers waiting), and a 75-second run is short for so busy a queue to reach its long-run average.</p>
-</div></details>
-</div><div class="s3R"><div class="s3side">
-<div class="card" id="mh-card"><div class="seg" id="mh-seg"><button class="on" data-m="p99">p99</button><button data-m="p50">p50</button><button data-m="mean">mean</button></div>
-<div class="chart" id="mh-chart"></div><div class="leg" id="mh-leg"></div>
-<p class="small mute" id="mh-note"></p>
-<p class="small mute">Measured: p99 54 ms at 11% busy, 114 ms at 57%, 190 ms at 79%, 321 ms at 89%, 556 ms at 95%, then seconds (median 1.54 s at 101%, 3.21 s at 106%).</p></div>
-</div></div></div>
-
-<div class="s3sp"><div class="s3L">
-<h3 id="s-little">2. Little's law: how many requests are inside</h3>
-<p>Averaged over time, the number of requests in a system equals the rate they arrive times the time each stays: <b>L = &lambda;W</b> ({{Little, 2011|https://people.cs.umass.edu/~emery/classes/cmpsci691st/readings/OS/Littles-Law-50-Years-Later.pdf}}, the root's Step 3). It holds for any arrival pattern and any service time, which is why it is the most used formula in capacity work: it turns "requests a second" into "things held at once", and every limit (cores, connections, threads, streams) is a "held at once" limit.</p>
-
-<p>Little's law also <b>checks a load test</b>: in Experiment 1 at 89% busy, 80 requests a second &times; 87 ms mean = 7 requests in the server on average. If a tool claims a throughput and a latency that do not multiply out to its concurrency, one of the numbers is wrong.</p>
-</div><div class="s3R"><div class="s3side">
-<div class="card" id="lt-card"><h4>The same law sizes three very different things in our chat API</h4>
-<div class="rd-svg" id="lt-svg"></div>
-<p class="small mute">Bars on a log scale. Cores: 1,157 requests a second &times; 25 ms of CPU each (the Scale simulator's figure before background jobs move to a queue) = 29 cores busy on average, more than 7 of the root's 4-core m7i.xlarge servers before any headroom; at 5.2 ms (jobs on a queue) it drops to 6. Connections: 3,472 database reads a second &times; 1 ms = 3.5 connections. Model streams: 231 model calls a second &times; 10 s of streaming = 2,315 calls open at once (the root's estimate), a number that the HTTP client pool, the worker limits and the provider must all allow.</p></div>
-</div></div></div>
-
-<h3 id="s-mmc">3. One queue for many servers beats a queue per server</h3>
-<p>A bank with one line feeding 8 tellers, against a supermarket with a line per till. With one shared line (<dfn id="g-mmc">M/M/c</dfn>, c servers), no teller idles while someone waits in another line. At 90% busy, in multiples of S: one shared queue for 8 servers, mean 1.9S, p99 7.1S; 8 separate queues with requests sprinkled at random, each its own M/M/1, mean 10S, p99 46S. Same servers, same load, a p99 6.5 times worse (the table above). So <b>big pools run hotter safely</b> (8 servers sharing a queue at 90% wait less than 1 server at 70%, and splitting one pool into many small dedicated ones costs capacity), and <b>the load balancer decides which world you live in</b>: random assignment builds the supermarket, least outstanding requests approximates the bank (<a href="#s-lb">measured below</a>).</p>
-
-<h3 id="s-target">Why aim for 60 to 80% utilisation, not 100%</h3>
-<ol>
-<li><b>The curve.</b> From 50% to 80% busy, one server's mean wait rises from 1S to 4S; from 80% to 95%, to 19S.</li>
-<li><b>Your measurement window hides peaks.</b> An hourly average of 70% contains minutes at 90% (<a href="#s-peak">peak factors</a> below; Twitter's busiest second in 2013 was 25 times its average, root {{Case files|n:3c65c17b0d0d81048ae0dd14ac399b4d}}: "A peak 25 times the average").</li>
-<li><b>Servers fail.</b> If one of four dies, the other three take its share: 60% becomes 80% (<a href="#s-nplus">N+1</a>).</li>
-<li><b>Capacity takes time to add.</b> A VM takes a minute or two, a GPU replica several minutes, a database resize longer.</li>
-</ol>
-<p>The root's Scale simulator flags a component as hot at 70% and its fixes stop at 60% (src/sim/model.py: <code>HOT, TARGET = 0.7, 0.6</code>); this page keeps those numbers. Work nobody waits for (overnight batch, training) is the exception: run it near 100%.</p>
-
-<div class="s3sp"><div class="s3L">
-<h3 id="s-kingman">4. Variability multiplies waiting: Kingman's formula</h3>
-<p>The <dfn id="g-cv">coefficient of variation</dfn> (cv, standard deviation over mean) measures how variable the work is: constant service has cv 0, exponential 1, and a mix of 5 ms cache hits and 500 ms misses, or short prompts and 100,000-token ones, easily 2 or more. John Kingman's 1961 heavy-traffic result ({{Proc. Cambridge Phil. Soc. 57, 902|https://doi.org/10.1017/S0305004100036094}}) gives a single queue's mean wait, approximately:</p>
-<div class="fm"><div class="eq">W<sub>q</sub> &asymp; [&rho; / (1 &minus; &rho;)] &times; [(c<sub>a</sub><sup>2</sup> + c<sub>s</sub><sup>2</sup>) / 2] &times; S</div>
-<dl><dt>W<sub>q</sub></dt><dd>mean time waiting in the queue (before service starts)</dd><dt>c<sub>a</sub></dt><dd>cv of the gaps between arrivals (1 for random arrivals; above 1 for bursty traffic)</dd><dt>c<sub>s</sub></dt><dd>cv of the service times</dd></dl></div>
-<p>Utilisation times variability times the work. At 80% busy with random arrivals: constant service waits 2S, exponential 4S, cv 2 waits 10S. Variability is a lever as strong as utilisation and often cheaper: put the slow kind of request in its own pool (the root's Step 3 moved PDF processing to a queue for this reason), cap request sizes, or batch small requests. Move the variability slider and watch the 60 to 80% band.</p>
-</div><div class="s3R"><div class="s3side">
-<div class="card" id="hx-card">
-<div class="ctl">
-<label>Servers sharing one queue (c): <b id="hx-cv-c"></b><input type="range" id="hx-c" min="0" max="5" step="1" value="0" aria-label="Servers"></label>
-<label>Service time variability (cv): <b id="hx-cv-s"></b><input type="range" id="hx-s" min="0" max="6" step="1" value="2" aria-label="Service cv"></label>
-<label>Mean service time S: <b id="hx-cv-ms"></b><input type="range" id="hx-ms" min="1" max="200" step="1" value="11" aria-label="Service time in ms"></label>
-</div>
-<div class="out" id="hx-out"></div>
-<div class="chart" id="hx-chart"></div>
-<p class="small mute">Mean time in the system, W = W<sub>q</sub> + S. Exact M/M/c (Erlang C) when cv = 1; otherwise the M/M/c wait times (1 + cv<sup>2</sup>)/2, an approximation (Kingman for c = 1, Allen-Cunneen for c &gt; 1), random arrivals. Dots: Experiment 1's measured means (c = 1), scaled to your S. Grey band: the 60 to 80% target zone.</p>
-</div>
-</div></div></div>
-
-<div class="deepnote"><b>Go deeper (optional).</b> The root's {{Scale simulator|n:3c65c17b0d0d81048ae0dd14ac399b4d}} runs every component of the chat product as an M/M/c queue; this page's {{Load-test lab|#t-lab}} simulates individual requests through a balancer. Mor Harchol-Balter's <i>Performance Modeling and Design of Computer Systems</i> (Cambridge, 2013) has the proofs.</div>
+<section id="cp-co">
+<h2><span class="num">1</span>Coordinated omission: what does a closed-loop test hide?</h2>
+<p class="dl-def"><b>Coordinated omission</b>: the error of a load test that sends less while the server is slow, so the requests that would have waited through the slow moments are never sent then, or are timed from when they were finally sent instead of from when they were due. The tool has, in effect, agreed with the server to leave the bad moments out of the results.</p>
+<p><b>The two ways of sending, recalled.</b> Lesson 5 named them. A <b>closed loop</b> is a fixed number of users, each sending its next request only after its last answer has come back. An <b>open loop</b> sends requests at their scheduled moments whatever the server is doing: each chat user waits for their own answers, but many independent users together arrive as an open stream. Here lesson 5's open generator meets the closed loop most load tests use.</p>
+<p><b>The worked instance: run co</b> (this lesson's coordinated-omission run). The setup is the opening's: 100 reads a second for 60 s, each read about 4.4 ms of the app's one core, so the app is about 44% busy, well left of lesson 5's knee. Four times a minute the app <b>stalls</b>: one read with 1.5 s of busy work holds the event loop, and nothing else runs until it ends. That is what a blocking call inside async code does (lesson 1), and what a long garbage-collection pause or a slow disk flush does in other servers. The same minute is sent two ways and read three (the table): ten closed-loop users, each due to send a read every 0.1 s, who, when an answer comes back late, catch up by sending each missed read late rather than skipping it, timed from the send and again from when each read was due; and the course's open-loop generator, at random moments averaging 100 a second.</p>
+<div class="tw"><table class="dl-t" id="cp-co-t">
+<tr><th>How the 100 reads a second are sent</th><th>Loop</th><th>Each read timed from</th><th>p50</th><th>p99</th></tr>
+<tr><td>Ten users, each due every 0.1 s</td><td>closed</td><td>its send</td><td class="n">@CO_CL_P50@ ms</td><td class="n">@CO_CL_P99@ ms</td></tr>
+<tr><td>The course's open-loop load generator, random moments</td><td>open</td><td>its scheduled arrival</td><td class="n">@CO_OP_P50@ ms</td><td class="n">@CO_OP_P99@ ms</td></tr>
+<tr><td>The same ten users, the same reads</td><td>closed</td><td>when it was due</td><td class="n">@CO_CLC_P50@ ms</td><td class="n">@CO_CLC_P99@ ms</td></tr>
+</table></div>
+<p class="small mute">Each cell: the median of three repeats. The four stall reads are left out of every row alike (details below: not the omission this section is about).</p>
+<p><b>Why the closed loop misses the stall.</b> When the stall begins, each of the ten users has at most one read inside the app, and it waits. A user that is waiting sends nothing, so for 1.5 s no new read is sent at all. Real users do not wait for each other: at 100 a second, about 150 of them would have sent a read during each stall, and each of those reads would have waited. The closed loop times only its ten stuck reads, about @CO_CL_SLOW@ slow reads a minute out of 6,000, fewer than the 60 the p99 looks at (the slowest 1 in 100), so the p99 cannot see the stall at all. Its p99 of @CO_CL_P99@ ms comes from the moments just after each stall (the cluster of dots right of each band in the figure), when the late users send their missed reads at once and queue behind one another. The open generator keeps sending through the stall: every read due in those 1.5 s waits, and the line left behind takes a while more to clear, so @CO_OP_SHARE500@ of all reads take more than 0.5 s, and the p99 lands near the stall's own length.</p>
+<p class="slogan">Measure from the arrival, not from the send.</p>
+<p><b>The fix is in the timing, not the tool.</b> Time each closed-loop read from the moment it was due instead of the moment it left, and the same run gives a p99 of @CO_CLC_P99@ ms, close to the open generator's @CO_OP_P99@ ms.</p>
+<div class="fm"><div class="eq">reads a closed test of <i>U</i> users can time as slow, per stall &le; <i>U</i>&nbsp;&nbsp;&nbsp;(here 10 per stall, 40 a minute of 6,000)</div>
+<div class="eq">reads that arrive during a stall of length <i>T</i> at rate &lambda; = &lambda; &times; <i>T</i>&nbsp;&nbsp;&nbsp;(100 a second &times; 1.5 s = 150 per stall, 600 a minute, 10%)</div></div>
+<p class="small">&lambda; is the arrival rate in reads a second and <i>T</i> the stall's length in seconds. With 10% of reads arriving inside a stall, any honest p99 must be a stall-sized number; a closed test's p99 can be anything.</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "pace the users at the right rate and a closed loop is fine"</div>A <b>paced user</b> sends on a fixed schedule (here one read every 0.1 s) instead of as soon as its answer returns. Pacing sets the rate only while every answer comes back in time. During a stall a paced user is stuck waiting like any other, so the reads it was due to send in those 1.5 s are not sent; when it resumes it either drops them (as some tools' paced users do) or sends them late and times them from the late send (our ten users). Either way the stall is missing. Pacing is not the problem; timing from the send is.</div>
+<details class="why"><summary>Why does timing from the due moment recover the open answer?</summary><div>A read that was due at 22.6 s, inside a stall, but could only be sent at 24.0 s, when its user's previous read finally returned, has really kept a user waiting since 22.6 s. Timing it from 22.6 s puts back the wait the closed loop skipped. This is the correction that HdrHistogram, a latency-recording library by Gil Tene (who named the error, box below), applies when it is told the expected interval between requests (it adds the missing samples), and what wrk2 does by timing from the moment "the transmission should have occurred". It works only if the tool knows when each request was due, so it is a property of the generator, not something to add to results afterwards. The corrected p99 (@CO_CLC_P99@ ms) and the open one (@CO_OP_P99@ ms) need not match exactly: the closed users are due at evenly spaced moments and the open generator's reads arrive at random, and random arrivals queue more (lesson 5, section 4); how much of the small gap that explains was not measured.</div></details>
+<details class="why"><summary>How run co was measured (details)</summary><div>Each program is pinned to its own CPU cores, so nothing else runs there and the timings do not wobble; each test runs 3 s before it records (a warm-up: connections opened and caches filled). The app v3 (the app's third version, the code lessons 1 to 4 left) runs alone on one core, every read <code>burn_ms=4</code>. The four stall reads are the cause, so they are left out of every row alike; that is stated, so it is not coordinated omission. Three repeats; each cell is their median. Why the open generator's p50 is higher: Advanced, A9. Full setup: Advanced, A9.</div></details>
+<details class="dl-chk"><summary><b>Check (optional):</b> the same app with 100 paced users instead of 10, each due every second, still 100 reads a second. Would the closed test now see the stall in its p99?</summary><div>Up to 100 reads per stall could now be stuck (one per user), 400 a minute of 6,000, about 7%: more than the 1% the p99 looks at, so the p99 would now show a stall-sized number. More users hide less, but only an open loop sends what real users would send: 150 per stall here, and 1,500 per stall if the traffic were ten times larger.</div></details>
+<div class="box"><div class="t">AT SCALE</div>
+<p>Gil Tene named the error in his talk "How NOT to Measure Latency" (Strange Loop, 2015) and wrote wrk2 to avoid it. wrk2's README shows a server paused for 1.4 s: timed from the send, as traditional tools time, the run's p99 was 6.04 ms (wrk2's uncorrected histogram, <code>--u_latency</code>); timed from the scheduled send, 1.27 s, in the same run. The inference course measures the same error on a language-model server with its own benchmark tool ({{inference lesson 5|n:43d5c17b0d0d813ab471d67513b22d55}}).</p></div>
+<p class="recap"><b>So far:</b> a closed-loop test times only the requests its users manage to send, so a stall shows up in a handful of reads and not in the p99; an open loop, timed from the scheduled arrival, sees it (p99 @CO_OP_P99@ ms against @CO_CL_P99@ ms here). Next: with a test that does not lie, how much traffic can one copy of the app carry?</p>
+<p class="srcs">Sources: this page's run co (<code>src/lab6/l6_runs.py</code>, <code>src/runs/l6_co.json</code>); Gil Tene, "How NOT to Measure Latency", Strange Loop 2015; wrk2 README (github.com/giltene/wrk2), read 2026-10-04; HdrHistogram's <code>recordValueWithExpectedInterval</code>.</p>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">Every read of one minute: the closed loop's stalls are a few dots, the open loop's are walls</div>
+<div class="cp-modes" id="cp-co-mode"><button class="on" data-m="closed">Closed loop, timed from the send</button><button data-m="corr">Closed loop, timed from when due</button><button data-m="open">Open loop</button></div>
+<div id="cp-cofig" class="cp-fig"></div>
+<p class="an-cap" id="cp-co-cap">Setup: run co, the middle repeat (by p99) of each reading. Each dot is one read: when it was due (x, seconds into the minute) and its latency (y, log scale). The shaded bands are the four 1.5 s stalls. Dashed orange line: the reading's p99.</p>
+</div></div></div></div>

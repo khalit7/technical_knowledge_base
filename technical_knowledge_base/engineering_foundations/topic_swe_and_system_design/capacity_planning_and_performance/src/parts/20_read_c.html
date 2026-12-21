@@ -1,105 +1,39 @@
-<section id="s-lb">
-<h2>Load balancing</h2>
-<p>A <dfn id="g-lb">load balancer</dfn> (the root's Step 1) sits in front of a pool of identical servers and picks one for each piece of work. Queueing just showed why the choice matters: random assignment turns 8 servers into 8 separate queues, while a policy that sends work to an idle server approaches one shared queue, with a p99 several times lower at the same cost.</p>
-
-<h3 id="s-l4l7">Layer 4 and layer 7</h3>
-<p>A <dfn id="g-l4">layer 4 (L4) balancer</dfn> sees TCP connections and copies bytes without reading the HTTP inside (AWS Network Load Balancer, Linux IPVS, Google's Maglev); a <dfn id="g-l7">layer 7 (L7) balancer</dfn> terminates HTTP, so it can balance per request, route by path, retry and count requests in flight per server (nginx, Envoy, HAProxy, AWS Application Load Balancer). The difference bites with HTTP/2 and gRPC, which send many requests over one long-lived connection: an L4 balancer that spread connections evenly can still leave one server with the busiest client. So: an L4 or cloud balancer at the edge, L7 or <b>client-side balancing</b> (the client, or a sidecar such as Envoy, picks per call) inside ({{gRPC blog, 2017|https://grpc.io/blog/grpc-load-balancing/}}: "The application data (HTTP/2 and gRPC frames) are simply copied between the client connection to the backend connection").</p>
-
-<h3 id="s-algo">The algorithms</h3>
-<div class="tw"><table>
-<thead><tr><th>Policy</th><th>How it picks</th><th>Good at</th><th>Weak at</th></tr></thead>
-<tbody>
-<tr><td><b>Round robin</b> (weighted)</td><td>Each server in turn; weights for unequal machines</td><td>Equal servers, similar requests; zero state</td><td>Ignores how busy a server is; keeps feeding a slow server its full share</td></tr>
-<tr><td><b>Random</b></td><td>Uniform at random</td><td>No coordination between many balancers</td><td>The worst tail of all: each server becomes an independent M/M/1 queue</td></tr>
-<tr><td><b>Least connections</b> / <b>least outstanding requests</b></td><td>The server with the fewest requests in flight</td><td>Uneven request sizes, uneven servers</td><td>Needs fresh counts; many balancers acting on the same stale view all pick the same server</td></tr>
-<tr><td><b>Power of two choices</b> (P2C)</td><td>Pick two at random, send to the one with fewer in flight</td><td>Nearly the benefit of least-outstanding with O(1) work and no herding</td><td>Still needs per-server in-flight counts (cheap for a proxy)</td></tr>
-<tr><td><b>Hash</b> (consistent)</td><td>A hash of a key (user, chat, URL) picks the server</td><td>Affinity: the same key reaches the same warm cache</td><td>Hot keys overload one server unless loads are bounded</td></tr>
-</tbody></table></div>
-<p><dfn id="g-p2c">Power of two choices</dfn>: Mitzenmacher's "supermarket model", where "each customer chooses some constant d servers independently and uniformly at random ... and waits for service at the one with the fewest customers", found that "having d = 2 choices leads to exponential improvements in the expected time a customer spends in the system over d = 1, whereas having d = 3 choices is only a constant factor better than d = 2" ({{IEEE TPDS 12(10), 2001|https://www.eecs.harvard.edu/~michaelm/postscripts/tpds2001.pdf}}). His many-server limit gives the mean time in the system, in service times, as the sum over i &ge; 1 of &lambda;<sup>(d<sup>i</sup> &minus; d)/(d &minus; 1)</sup>: at 90% load, random 10, two choices 2.61, three choices 2.03; at 99%, 100 against 5.4. The second sample removes most of the damage, which is why Envoy ({{"Defaults to 2 so that we perform two-choice selection"|https://www.envoyproxy.io/docs/envoy/latest/api-v3/config/cluster/v3/cluster.proto}}) and HAProxy ({{"The default value is 2"|https://docs.haproxy.org/3.2/configuration.html#4.2-balance}}) both sample two.</p>
-<div class="tw"><table id="sm-table"></table></div>
-<p class="small mute">Mitzenmacher's limit as n grows (exponential service), computed in src/recompute.py; his paper reports simulations within a few percent of it for 100 queues up to 95% load. The animation and lab use 8 servers, where two choices helps a little less.</p>
-
-<div class="s3sp"><div class="s3R"><div id="stg-lb"></div></div><div class="s3L">
-<h3 id="s-lb-anim">Before and after: the same traffic, four policies</h3>
-<p>Fig. 2 replays one run of the page's simulation (src/model.py, the same code as the {{Load-test lab|#t-lab}}): 8 servers, each serving one request at a time, exponential service times, Poisson arrivals at 90% of total capacity, 7.2 requests per mean service time S. The arrival times and the work each request needs are identical under every policy; only the balancer's choice differs. Each dot is one request flying to the server it was sent to; each stack is one server's requests, the bottom cube in service, red once six or more wait. Watch Random first for a tall stack next to an idle server, then switch.</p>
-<div class="s3chips" id="lb-mode"><button class="on" data-m="random">Random</button><button data-m="rr">Round robin</button><button data-m="p2c">Power of two choices</button><button data-m="lor">Least outstanding</button></div>
-<ol class="sx" id="sx-lb-random">
-<li><b>t = 0 to 10: blind picks.</b> Each arrival goes to a random server. In 19 of the 20 snapshots of this stretch some server sits idle while another has a queue; the longest queue reaches 7.</li>
-<li><b>t = 10 to 20: queues next to idle servers.</b> Again 19 of 20 snapshots waste a server, and one queue grows to 13: random assignment has built eight separate queues.</li>
-<li><b>t = 20 to 30: a burst.</b> Arrivals bunch up (the same burst reaches every policy); up to 52 requests wait at once and one queue reaches 16.</li>
-<li><b>t = 30 to 40: the tail.</b> The longest queue reaches 25. The 282 requests finished by t = 40 took a mean of 4.0 S and a p99 of 16.1 S.</li>
-<li><b>Measured on eight real servers.</b> Experiment 3 at 96% busy (<a href="#s-meas-lb">below</a>), p99 by policy: 1.59 s random, 1.07 s round robin, 357 ms two choices, 266 ms least outstanding; the highlighted bar is this policy. With one server three times slower (the third set of runs), random and round robin kept sending it 1/8 of the traffic, more than it could serve: p99s of 27.8 s and 28.3 s.</li>
-</ol>
-<ol class="sx" id="sx-lb-rr" hidden>
-<li><b>t = 0 to 10: turns, not looks.</b> Each server gets every eighth request whatever its queue: a server idle while another queues in 13 of 20 snapshots, the longest queue 5.</li>
-<li><b>t = 10 to 20: evener, still blind.</b> 13 of 20 snapshots again, the longest queue still 5, up to 14 requests waiting: the counts are even, but the work per request is not.</li>
-<li><b>t = 20 to 30: a burst.</b> Up to 36 requests wait at once; one queue reaches 10.</li>
-<li><b>t = 30 to 40: the tail.</b> The longest queue reaches 11. The 297 requests finished by t = 40: mean 3.0 S, p99 9.4 S.</li>
-<li><b>Measured on eight real servers.</b> Experiment 3 at 96% busy (<a href="#s-meas-lb">below</a>), p99 by policy: 1.59 s random, 1.07 s round robin, 357 ms two choices, 266 ms least outstanding; the highlighted bar is this policy. With one server three times slower, round robin still sent it every eighth request (1/8, more than it could serve): a p99 of 28.3 s, random 27.8 s.</li>
-</ol>
-<ol class="sx" id="sx-lb-p2c" hidden>
-<li><b>t = 0 to 10: two samples, the shorter queue.</b> Each arrival looks at two random servers and joins the shorter. With short queues two samples often miss the idle server (17 of 20 snapshots still have one beside a queue), but the longest queue is 4.</li>
-<li><b>t = 10 to 20: queues stay short.</b> 12 of 20 snapshots; the longest queue is 5.</li>
-<li><b>t = 20 to 30: a burst.</b> Up to 35 requests wait at once, spread evenly: the longest queue is 8.</li>
-<li><b>t = 30 to 40: the tail.</b> 1 of 20 snapshots, the longest queue 7. The 307 requests finished by t = 40: mean 2.9 S, p99 8.4 S.</li>
-<li><b>Measured on eight real servers.</b> Experiment 3 at 96% busy (<a href="#s-meas-lb">below</a>), p99 by policy: 1.59 s random, 1.07 s round robin, 357 ms two choices, 266 ms least outstanding; the highlighted bar is this policy. With one server three times slower, two choices sent it 5.9% of the traffic and held a p99 of 280 ms, against 27.8 s for random.</li>
-</ol>
-<ol class="sx" id="sx-lb-lor" hidden>
-<li><b>t = 0 to 10: looks at all eight.</b> Each arrival joins the shortest queue: a server idle beside a queue in 2 of 20 snapshots, no queue longer than 2.</li>
-<li><b>t = 10 to 20: one shared queue, almost.</b> 11 of 20 snapshots have an idle server beside a single waiting request (the balancer only acts when a request arrives), but no queue is longer than 2 and never more than 4 wait in all.</li>
-<li><b>t = 20 to 30: a burst.</b> Up to 33 requests wait and one queue reaches 6: a burst is load, and no policy removes it.</li>
-<li><b>t = 30 to 40: the tail.</b> 0 of 20 snapshots, the longest queue 6. The 307 requests finished by t = 40: mean 2.4 S, p99 7.4 S.</li>
-<li><b>Measured on eight real servers.</b> Experiment 3 at 96% busy (<a href="#s-meas-lb">below</a>), p99 by policy: 1.59 s random, 1.07 s round robin, 357 ms two choices, 266 ms least outstanding; the highlighted bar is this policy. With one server three times slower, least outstanding sent it 6.0% of the traffic: a p99 of 205 ms, against 28.3 s for round robin.</li>
-</ol>
-<p class="small mute">Four stretches of 10 mean service times each, then the measured result; a snapshot is the state every half service time. The lab runs 20,000 requests for stable percentiles.</p>
-</div></div>
-
-<h3 id="s-meas-lb">Measured: four policies on eight real servers</h3>
-<p>Experiment 3: eight real server processes and a client-side balancer counting its own requests in flight per server (setup below).</p>
-<div class="tw"><table id="lbm-table"></table></div>
-<details class="dp"><summary>What the twelve runs show, policy by policy <span class="mute">(depth)</span></summary><div class="b"><p id="lbm-text"></p></div></details>
-<details class="dp"><summary>How Experiment 3 was run <span class="mute">(provenance)</span></summary><div class="b">
-<div class="meas"><div class="t">Experiment 3: eight server processes, one client-side balancer</div>
-<p>Eight copies of Experiment 1's server (one request at a time each, exponential service with a nominal mean of 20 ms), each a separate process; one open-loop client sends Poisson traffic and picks a server per request with each policy, counting its own requests in flight per server (exactly what a client-side balancer or a sidecar does). 40 seconds per run at 70% and 90% of nominal capacity, then 30 seconds at 70% with server 0 three times slower. Same arrival seed for every policy.</p></div>
-<p>The runs meant for 70% and 90% ran at 75% and 96% (real service time 21.5 ms, not 20). With server 0 three times slower, random and round robin kept sending it 1/8 of the traffic, more than it could serve; two choices and least outstanding sent it 5.9% and 6.0%.</p>
-</div></details>
-
-<h3 id="s-affinity">Affinity: consistent hashing</h3>
-<p>Sometimes the same key must keep reaching the same server: a per-server cache, a chat whose KV cache is warm on one GPU replica, or Discord's channels, where one instance per channel is what makes coalescing work (root {{Case files|n:3c65c17b0d0d81048ae0dd14ac399b4d}}: "Trillions of messages: hot partitions, request coalescing, a new database"). Server = hash(key) mod N moves almost every key when N changes (nginx: "adding or removing a server from the group may result in remapping most of the keys to different servers", {{upstream module|https://nginx.org/en/docs/http/ngx_http_upstream_module.html#hash}}). <dfn id="g-chash">Consistent hashing</dfn> places servers and keys on a circle and sends each key to the next server clockwise, so adding a server moves only about 1/N of the keys. Its cost is hot keys: <b>bounded loads</b> refuses a server already above a set multiple of the average and moves on round the ring. Do not use affinity for stateless requests: it throws away the balancing you just paid for.</p>
-<details class="dp"><summary>Ring hash and Maglev, bounded loads, health checks, draining, slow start, and real configs <span class="mute">(depth)</span></summary><div class="b">
-<p>nginx's <code>hash ... consistent</code> (ketama): "only a few keys will be remapped". Envoy offers a ring hash and Maglev, which "uses the algorithm described in section 3.4 of [the Maglev paper] with a fixed table size of 65537" and looks up faster ({{Envoy load balancers|https://www.envoyproxy.io/docs/envoy/latest/intro/arch_overview/upstream/load_balancing/load_balancers}}). HAProxy's <code>hash-balance-factor</code>: "if &lt;factor&gt; is 150, then no server will be allowed to have a load more than 1.5 times the average ... Reasonable values are from 125 to 200" ({{HAProxy 3.2 manual|https://docs.haproxy.org/3.2/configuration.html#4.2-hash-balance-factor}}).</p>
-<ul>
-<li><b>Active health checks</b>: the balancer probes each server (an HTTP GET every few seconds) and removes it after several failures. Open-source nginx lacks them ("periodic health checks is available as part of our commercial subscription"); it only counts real failures (<code>max_fails</code>, default 1, within <code>fail_timeout</code>, default 10 seconds). What a health endpoint should check is on {{Reliability engineering, Health checks done right|n:3ef5c17b0d0d8152b8dececf34196174}}.</li>
-<li><b>Outlier detection</b> (passive): Envoy's defaults eject after 5 consecutive 5xx responses, checked every 10 s, for a base 30 s, never more than 10% of the pool at once ({{Envoy outlier detection|https://www.envoyproxy.io/docs/envoy/latest/api-v3/config/cluster/v3/outlier_detection.proto}}). The 10% cap matters: a balancer that ejects every server has built an outage.</li>
-<li><b>Connection draining</b>: stop sending new requests to a server being removed, let the ones in flight finish. AWS ALB waits 300 seconds by default ("deregistration delay"): "If a deregistering target terminates the connection before the deregistration delay elapses, the client receives a 500-level error response" ({{AWS ALB target group attributes|https://docs.aws.amazon.com/elasticloadbalancing/latest/application/edit-target-group-attributes.html}}). Kubernetes gives a deleted pod a 30-second grace period by default ({{pod lifecycle|https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/}}); keep serving after SIGTERM until the balancer has stopped sending.</li>
-<li><b>Slow start</b>: a new server with a cold cache gets a ramp. HAProxy's <code>slowstart</code> grows its weight "linearly from 0 to 100%"; ALB's slow start does the same, but "You can't enable slow start mode when using the least outstanding requests or weighted random routing algorithms".</li>
-</ul>
-<p>Versions current on 2026-10-04: nginx 1.31.6 and 1.30.5 (15 September 2026), HAProxy 3.2.25 (28 September 2026), Envoy 1.39.1 (27 August 2026). Each turns on two choices differently:</p>
-<div class="code"><span class="cm"># nginx: random two least_conn (since 1.15.1); open-source has passive checks only</span>
-upstream chat_api {
-    random two least_conn;
-    server 10.0.1.11:8000 max_fails=3 fail_timeout=10s;
-    server 10.0.1.12:8000 max_fails=3 fail_timeout=10s;
-    keepalive 32;            <span class="cm"># reuse connections to the servers (default since 1.29.7)</span>
-}</div>
-<div class="code"><span class="cm"># HAProxy: random(2) is the power of two choices ("The default value is 2")</span>
-backend chat_api
-    balance random(2)
-    option httpchk GET /healthz
-    default-server inter 2s fall 3 rise 2 slowstart 30s
-    server app1 10.0.1.11:8000 check
-    server app2 10.0.1.12:8000 check</div>
-<div class="code"><span class="cm"># Envoy: LEAST_REQUEST samples 2 hosts by default ("two-choice selection"), plus outlier detection</span>
-clusters:
-- name: chat_api
-  lb_policy: LEAST_REQUEST
-  least_request_lb_config: { choice_count: 2 }
-  outlier_detection: { consecutive_5xx: 5, interval: 10s, base_ejection_time: 30s, max_ejection_percent: 10 }</div>
-<div class="code"><span class="cm"># AWS ALB: round robin is the default; switch the target group to least outstanding requests</span>
-aws elbv2 modify-target-group-attributes --target-group-arn $TG \
-  --attributes Key=load_balancing.algorithm.type,Value=least_outstanding_requests \
-               Key=deregistration_delay.timeout_seconds,Value=60</div>
-<p class="small mute">Directives quoted from the nginx upstream module page, the HAProxy 3.2 manual, Envoy's load balancer and outlier detection docs, and AWS's target group attributes page (all fetched 2026-10-04); versions from endoflife.date and Envoy's GitHub releases. The server addresses and the 30 s, 60 s and 2 s values are illustrative.</p>
-</div></details>
-<div class="when"><b>When not to bother:</b> two servers behind a managed balancer with similar, fast requests are fine on round robin. The policy matters once requests vary in cost (an LLM call against a cache hit), servers vary (one is garbage-collecting), or you run hot. For LLM servers the right signal is tokens or KV-cache memory in use, not requests in flight: {{LLM serving in production|n:3f35c17b0d0d818aa406da1f7a784c62}} measures that on real replicas.</div>
+<div class="s3sp"><div class="s3L">
+<section id="cp-lt">
+<h2><span class="num">2</span>Load testing and usable capacity: how much can one copy carry?</h2>
+<p class="dl-def"><b>Load test</b>: synthetic traffic sent at a system to learn how it behaves under load before real users do. A <b>step test</b> raises the offered rate in steps and holds each step long enough for the queues to settle. <b>Usable capacity</b>: the highest rate at which the system still meets its latency target, as opposed to its <b>maximum throughput</b>, the most it can finish per second at any latency.</p>
+<p><b>The question.</b> Lesson 5 measured one copy of the app with every read given 4 ms of work: at most @WC_BURN@ reads a second, and with random (Poisson) arrivals the p99 crossed 50 ms, this lesson's target (lesson 5's example objective: 99% of reads within 50 ms), just above 80% busy. Can a standard tool, run the honest way of section 1, reproduce that, and what does its answer leave out?</p>
+<p><b>The worked instance: run step.</b> <b>k6</b> (1.3.0) is Grafana's open-source load-testing tool: a test is a JavaScript function (the code block below) that its <b>virtual users</b>, or VUs, run over and over, and an <b>executor</b> decides how many run and when. Its open executor, <code>constant-arrival-rate</code>, starts runs of the test function (<b>iterations</b>) at a fixed rate, evenly spaced, on any free VU, and counts a start that finds none free as dropped. First, eight closed-loop users find the maximum: <b>@ST_CAP@ reads a second</b>, within 1% of lesson 5's. A closed loop is fine for this one number: kept saturated, it measures how much the server can finish, not what a user waits, which is what it gets wrong. Then k6's <code>constant-arrival-rate</code> executor offers 30%, 50%, 70%, 80%, 90%, 95%, 100% and 110% of that maximum, 30 s per step:</p>
+<div class="tw"><table class="dl-t" id="cp-st-t">
+<tr><th>Offered</th><th>reads/s offered</th><th>achieved</th><th>p50</th><th>p99</th><th>VUs in use, peak</th><th>dropped</th></tr>
+@ST_ROWS@
+</table></div>
+<p class="small mute">Each cell: the median of three repeats, each repeat a fresh maximum and a fresh set of steps; latencies are k6's <code>http_req_duration</code>. A VU (virtual user) is busy while its request is in flight, so the peak count of VUs in use is the queue the app built.</p>
+<p><b>Reading it.</b> Up to 95% the app keeps up: achieved equals offered and k6 never runs short of virtual users. At 100% and 110% the line grows for the whole step: achieved stops at the maximum, the virtual users in use climb (@ST_100_VUS@, then @ST_110_VUS@), the p50 jumps from about 4 ms to @ST_100_P50@ ms and then @ST_110_P50@ ms, and at 110% k6 drops @ST_110_DROP@ starts, so that step was no longer open (skipping sends while the app was slow is section 1's omission) and its latencies may be understated (details below). Little's law checks the run: at 90%, @ST_90_ACH@ reads a second &times; a mean latency of @ST_90_AVG@ ms (k6's average at that step, not in the table) = @ST_LL_N@ reads in flight on average, consistent with the handful of virtual users k6 needed.</p>
+<p><b>What it leaves out: the arrivals.</b> By this table the copy meets a 50 ms p99 up to 95% busy (@ST_95_P99@ ms). Lesson 5's run of the same app at the same rates, but with random arrivals, crossed 50 ms just above 80% (p99 48.7 ms at 80%, 131.6 ms at 90%). k6's starts are <b>evenly spaced</b>, and even arrivals barely queue (lesson 5, section 4: 22.8 ms at 90% with even gaps). Real users arrive at random, so the step test's usable capacity is optimistic: plan from the random-arrival curve.</p>
+<div class="fm"><div class="eq">usable capacity = maximum throughput &times; the busiest share that still meets the target</div>
+<div class="eq">this copy, p99 under 50 ms: even arrivals (k6) up to @ST_USABLE_PCT@; random arrivals (lesson 5) about 80%, so @WC_BURN@ &times; 0.8 &asymp; 182 reads/s</div></div>
+<p class="slogan">The target, not the hardware, decides how much of the maximum you can use.</p>
+<pre class="code"><code>// src/lab6/k6/open.js (abridged): an open-model test of the read path
+export const options = { scenarios: { read: {
+  executor: 'constant-arrival-rate',   // starts per second, whatever the app is doing
+  rate: +__ENV.RATE, timeUnit: '1s', duration: '30s',
+  preAllocatedVUs: 200, maxVUs: 2000 } } };   // enough users that k6 never waits
+export default function () {
+  const c = 1 + Math.floor(Math.random() * 100000);   // many conversations, not one
+  http.get(`${BASE}/v1/conversations/${c}/messages?burn_ms=4`, { headers: auth(c) });
+}</code></pre>
+<details class="why"><summary>Why hold each step, and for how long?</summary><div>A queue needs time to reach its steady length after the rate changes, roughly a few times the mean time in the system at that load: well under 100 ms below the knee, near 100 ms close to it (lesson 5), and without limit at the maximum (the 100% step). And a p99 is only as good as the count behind it: 30 s at 205 reads a second is about 6,150 reads, so the p99 rests on the slowest 61. Short steps near the knee read low and vary; the spread between repeats is the warning.</div></details>
+<details class="why"><summary>How run step was measured (details)</summary><div>k6 in its own container on two cores, the app alone on one, every read <code>burn_ms=4</code>. Per repeat: eight closed-loop users for 15 s for the maximum, then each step for 30 s at that repeat's share. At 110% k6 had created only @ST_110_VMAX@ of the 2,000 virtual users it was allowed, with @ST_110_VUS@ busy at the peak, and dropped @ST_110_DROPPCT@ of the starts due; why it did not create users faster was not measured, and past the maximum the line grows either way. Full setup: Advanced, A9.</div></details>
+<details class="why"><summary>Section 1's stalling minute, sent by k6: the same split</summary><div>Run co also sent section 1's minute (100 reads a second, four 1.5 s stalls) by k6, in its own container. Its <code>constant-vus</code> executor ran ten paced users, a closed loop timed from the send: p50 @CO_K6V_P50@ ms, p99 @CO_K6V_P99@ ms; the paced users achieved @CO_K6V_RATE@ reads a second against the 100 aimed for, because a stuck user's missed reads are never sent (k6 does not count them as dropped: <code>constant-vus</code> has no schedule to miss). Its <code>constant-arrival-rate</code> executor started 100 reads a second on schedule, evenly spaced, on any free virtual user, so it keeps sending through the stall: p50 @CO_K6R_P50@ ms, p99 @CO_K6R_P99@ ms. It times each read from its send, which is the scheduled start only while it has a free user for every start; when it runs out, it counts the starts it skipped as <code>dropped_iterations</code> and the test has stopped being open. Here it had 200 users ready (<code>preAllocatedVUs</code>), more than the 150 a stall holds, and dropped @CO_K6R_DROP@. Timings are k6's own <code>http_req_duration</code>. Why the paced users' p50 (@CO_K6V_P50@ ms) is above the ten users' (@CO_CL_P50@ ms) was not measured.</div></details>
+<details class="dl-chk"><summary><b>Check (optional):</b> a copy's maximum is 228 reads a second and its p99 meets the target up to 80% busy with random arrivals. How many copies carry 1,000 reads a second?</summary><div>Each copy can be given 228 &times; 0.8 &asymp; 182 reads a second, so 1,000 &divide; 182 = 5.5: six copies. At 100% busy the same arithmetic says 4.4, five copies, and every one of them would run past the knee. (This assumes the balancer of section 4 spreads the reads well.)</div></details>
+<div class="box iv"><div class="t">IN AN INTERVIEW</div>
+<p>"How would you load test this service?" Say: open model at the expected rate and above, stepped and held; offered against achieved throughput and the p99 at each step; check the generator is not the bottleneck (it sends on time, it has enough virtual users); realistic traffic (many keys, the real mix of endpoints, the slow dependency's real latency); and the usable capacity at the latency target, not the maximum.</p></div>
+<p class="recap"><b>So far:</b> a step test with an open executor finds the maximum (@ST_CAP@ reads a second here) and the latency at each load; usable capacity is the share of it that meets the target, and an evenly spaced generator overstates it (95% here against about 80% with random arrivals). Next: what limits a copy of the app when it does its real work, without the 4 ms knob?</p>
+<p class="srcs">Sources: this page's run step (<code>src/lab6/l6_runs.py</code>, <code>src/runs/l6_step.json</code>); lesson 5's runs (the world's <code>numbers.json</code>, <code>knee.*</code>); k6 documentation, "constant-arrival-rate", "Open and closed models" and "Executors" (<code>constant-vus</code>, <code>dropped_iterations</code>); run co's k6 scripts in <code>src/lab6/k6/</code>.</p>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">One copy, stepped up to and past its maximum: flat, then a wall</div>
+<div id="cp-stfig" class="cp-fig"></div>
+<p class="an-cap">Setup: run step, k6 1.3.0 <code>constant-arrival-rate</code> (evenly spaced starts) against the app on one core, every read 4 ms of work; 30 s per step, medians of three repeats. The x axis is the offered rate as a share of the closed-loop maximum; the y axis is latency (log scale). Dashed: lesson 5's p99 at the same loads with random (Poisson) arrivals.</p>
+</div></div></div></div>
