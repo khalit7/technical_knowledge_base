@@ -1,1 +1,53 @@
+<section id="kv-sum">
+<h2>Summary for later</h2>
+<p><b>You can now</b> compute how many requests of given lengths fit in a card's cache room (blocks per request, usable blocks); say where reserving room wastes memory and why pages of 64 tokens stop it; write a paged cache for the toy server; predict when vLLM preempts and what its users then see; lay out prompts so that they hit the prefix cache; and say what decides how long a cached prefix stays.</p>
+<div class="sum">
+<p class="slogan">Up to the batch cap, memory, not compute, decides how many users fit.</p>
+<p><b>This lesson's 6 core ideas:</b></p>
+<ol class="dl-core">
+<li><b>Fragmentation</b>: room set aside that holds nothing (reserved, internal, external). Reserving prompt + 4,096 for each chat request would leave 13.3% of the room holding keys and values; 56 requests would fit.</li>
+<li><b>Paging</b> (the paged KV cache, PagedAttention): blocks of 64 tokens handed out as tokens are written, found through each request's block table; the only waste is the rest of a last block: 94.3% of the room holds keys and values on the chat workload.</li>
+<li><b>KV cache capacity</b>: usable blocks &divide; blocks per request. 291 requests of 768 tokens at the cap of 512 (3,503 usable blocks / 12), measured exactly; about 403 chat requests at the default room.</li>
+<li><b>Preemption</b> (by recompute): out of blocks, vLLM frees the newest request's blocks and rebuilds what was taken when there is room again; its user waits seconds in the middle of the answer (1.8 s for the one preempted at 292 requests, 6.2 s median at 384).</li>
+<li><b>Prefix caching</b>: full blocks named by a hash chain and reused by any prompt that starts the same way; shared prompt workload: first token 9.17 times sooner, 5.67 times the requests per second at 16 users.</li>
+<li><b>Eviction</b>: free blocks queue in the order they were freed and, after unnamed blocks, the oldest is reused first (LRU); a cached system prompt survived fillers of up to 3,712 new blocks and was gone after 3,840, about one room (3,695 usable blocks), while the cache never looked more than 57% full.</li>
+</ol>
+<p><b>Formulas:</b></p>
+<div class="fm">
+<p class="eq">blocks per request = &lceil;(prompt + answer &minus; 1) &divide; 64&rceil;</p>
+<p class="eq">requests that fit = &lfloor;usable blocks &divide; blocks per request&rfloor; (usable = all blocks &minus; 1; for requests of one length; mixed lengths change from step to step)</p>
+<p class="eq">share used with reservations = &Sigma;(prompt + answer) &divide; &Sigma;(prompt + max_tokens)</p>
+<p class="eq">block name<sub>i</sub> = hash(block name<sub>i&minus;1</sub>, the block's 64 token ids)</p>
+<p class="eq">hit rate &asymp; (requests &minus; 1) &divide; requests &times; share of a prompt in full shared blocks</p>
+</div>
+<p><b>The puzzle, answered.</b></p>
+<div class="tw"><table class="dl-t">
+<tr><th>Measured on the desk</th><th>Why</th><th>Section</th></tr>
+<tr><td>Chat: 64 users at once, cache at most 12.5% full; reserving would fit 56</td><td>Paging holds only written tokens; reservations would be 86.7% empty</td><td>1, 2</td></tr>
+<tr><td>291 requests of 768 tokens run untouched, the 292nd is preempted</td><td>3,503 usable blocks / 12 blocks each</td><td>3, 4</td></tr>
+<tr><td>Shared prompt: first token 15.5 ms instead of 142 ms</td><td>32 blocks (2,048 tokens) found by name; about 36 tokens computed</td><td>5</td></tr>
+</table></div>
+<div class="tw"><table class="dl-t">
+<tr><th>Term</th><th>Meaning</th></tr>
+<tr><td>Cache room</td><td>The memory vLLM sets aside for KV caches at start-up: 236,544 tokens (3,696 blocks) on the desk at <code>--gpu-memory-utilization 0.9</code></td></tr>
+<tr><td>Reserved, internal, external fragmentation</td><td>Room held for tokens not written yet; for tokens that never come; gaps too small to use</td></tr>
+<tr><td>Block (page), block table</td><td>64 token positions of cache (3.5 MiB for the 7B), held by one request or, once full and named, shared by several; the list of a request's blocks in order</td></tr>
+<tr><td>Held-back block</td><td>One block vLLM never hands out, so usable = blocks &minus; 1</td></tr>
+<tr><td>Preemption, recompute</td><td>Taking a running request's blocks away; rebuilding, when it is readmitted, whatever of its cache was taken meanwhile, by reading its tokens in again</td></tr>
+<tr><td>Prefix cache, hit, hit rate</td><td>Kept blocks of earlier prompts; a block found by name; the share of prompt tokens found</td></tr>
+<tr><td>Hash chain</td><td>Each block's name computed from the previous name and its own tokens</td></tr>
+<tr><td>Eviction, LRU</td><td>Erasing a cached block's name to reuse its memory; the least recently used block goes first</td></tr>
+<tr><td>fp8 KV cache, offloading (asides)</td><td>Keys and values in one byte each; copies of blocks kept in CPU memory</td></tr>
+</table></div>
+</div>
+<div class="s3sp"><div class="s3L">
+<p><b>So far:</b> lesson 0 traced one request on the desk; lesson 1 found the KV cache and its 56 KiB per token; lesson 3 shared each decode step among hundreds of requests; this lesson put their caches in pages of 64 tokens, counted how many fit, and showed what vLLM does when they do not (preemption) and how a shared prompt is stored once (prefix caching).</p>
+<p><b>What is still open.</b> Every number here came from whole waves or steady loops; nobody asked how each user feels the service. A long document's prompt read in by the scheduler freezes every other answer for a moment; a queue forms long before the GPU is full. <b>Next: lesson 5, Scheduling and latency</b> (being built): how fast does each user feel the service, and how do you measure it without fooling yourself?</p>
+<p class="small mute">The Advanced tab keeps the older version of this page whole, with its numbers corrected or dated: the step-by-step paging and eviction simulators, the scheduler's policies and chunked prefill (lesson 5 will own them), memory accounting at scale, and the original 3D scenes.</p>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">The cache room in one picture</div>
+<p class="setup">Illustrative: 40 blocks of a room. Three requests share a system prompt's blocks (one copy, striped), each with its own blocks after it; a fourth request has its own; the rest are free.</p>
+<div id="kv-sum-svg" class="kv-fig"></div>
+</div></div></div></div>
+</section>
 </div>

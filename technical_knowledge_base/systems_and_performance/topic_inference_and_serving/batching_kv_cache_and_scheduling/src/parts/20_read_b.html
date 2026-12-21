@@ -1,56 +1,20 @@
-<section id="bk-s1">
-<div class="s3sp"><div class="s3R"><div id="stg-cb"></div></div><div class="s3L">
-<h2>1. Continuous batching: one step, any mix of requests</h2>
-<p>Before 2022, servers batched whole requests: run B requests together until the longest answer ends, then take the next B. Orca ({{Yu et al., OSDI 2022|https://www.usenix.org/conference/osdi22/presentation/yu}}) fixed the empty seats and the waiting with two ideas. The first is <dfn>iteration-level scheduling</dfn>: the scheduler hands the engine one step at a time and gets control back after each, so requests leave and join between any two steps. Fig. 2 runs eight requests both ways on four seats in this page's simulator (Llama 3.1 8B FP8, calibrated H100 preset; lengths illustrative, times simulated).</p>
-<ol class="sx" id="sx-cb">
-<li><b>Eight requests, four seats.</b> All queued at once, answers of 60 to 360 tokens, at most four running (<code>max_num_seqs</code> 4); one time scale for both rows.</li>
-<li><b>Static: the batch lasts as long as its longest answer.</b> R1 to R4 are padded to the longest (560 tokens) prompt: the first step takes 33.6 ms, then each 4.69 ms step makes one token per request; R2's 360 tokens make it 1.72 s.</li>
-<li><b>Finished requests leave seats empty.</b> R3 is done at 0.31 s, R1 at 0.59 s, R4 at 1.16 s, but their seats stay held (red): 43% of the first batch's seat time is idle.</li>
-<li><b>The next batch waits.</b> R5 to R8 start only at 1.72 s; all done at 3.16 s, 475 tokens per second, seats busy 57%.</li>
-<li><b>Continuous: a seat is refilled at the next step.</b> When R3 leaves at 0.30 s, R5 takes its seat in the very next step; R6 to R8 likewise.</li>
-<li><b>Same work, finished sooner.</b> All done at 1.85 s, 1.30 s sooner: 811 tokens per second against 475, mean completion 1.27 s against 1.77 s, seats busy 96% of the time against 57%.</li>
-</ol>
-</div></div>
-<div class="s3sp"><div class="s3R">
-<div class="bk-card" id="bk-sb-card">
-<h4>Seven new tokens, one weight read instead of four: selective batching against tensor batching (Orca's Figure 5 example)</h4>
-<div class="seg" id="bk-sb-mode"><button data-m="sel" class="on">Selective batching (Orca, and every engine since)</button><button data-m="can">Tensor batching [batch, length, hidden]</button></div>
-<div class="an-ctl" id="bk-sb-ctl"></div>
-<div class="bk-svg" id="bk-sb-svg"></div>
-<div class="an-cnt" id="bk-sb-cnt"></div>
-<p class="small mute">x<sub>ij</sub> is the j-th token of request i; shaded tokens are prompt tokens, plain ones were generated earlier. One square is one token row of hidden size H. "Weight reads" counts how many times the layer's weights stream from memory for this step: the dominant cost of a decode step.</p>
-</div>
-</div><div class="s3L">
-<p>The second idea is <dfn>selective batching</dfn>: stack every new token of every request into one [total tokens, hidden size] matrix for the layers that ignore which request a token belongs to (matrix multiplications, normalisation, activation), and split per request only for attention. Orca's example: x1 and x2 decode (one new token each, at positions 4 and 2), x3 and x4 arrive with 2- and 3-token prompts; a system batching [batch, length, hidden] tensors cannot put them in one step ({{Orca, section 3, "C2"|https://www.usenix.org/system/files/osdi22-yu.pdf}}).</p>
-<ol class="sx" id="sx-sb-sel">
-<li><b>The request pool.</b> x1 and x2 need one new token each (x14, x22) on top of their cache; x3 and x4 bring 2- and 3-token prompts: seven token rows to compute.</li>
-<li><b>Stack every new token.</b> One [7, H] matrix, no padding, no batch dimension.</li>
-<li><b>QKV projection: one read of the weights.</b> The projections run once on all seven rows, so the weights stream from memory once for the step: the saving batching is for.</li>
-<li><b>Split for attention.</b> Each request's rows attend only to its own keys and values, cached (x11 to x13 for x1, x21 for x2) and new. Orca ran one attention call per request; vLLM does all four in one variable-length kernel call.</li>
-<li><b>Merge back.</b> The four outputs are stacked into [7, H] again.</li>
-<li><b>Output projection and MLP: one more read.</b> Again one read of each weight matrix for all seven rows. (Every layer repeats steps 3 to 6.)</li>
-<li><b>Sample one token per request.</b> Each request's last row gives x15, x23, x33 and x44: x3 and x4 got their first token in the step that x1 and x2 continued, nobody waited.</li>
-</ol>
-<ol class="sx" hidden id="sx-sb-can">
-<li><b>The request pool.</b> A tensor batch needs equal new-token counts at equal positions.</li>
-<li><b>Group by shape.</b> No two match (Orca's three cases of challenge C2); padding to [4, 3, H] adds 5 empty rows and still mixes positions.</li>
-<li><b>Run x1 alone:</b> a weight read for one row.</li>
-<li><b>Run x2 alone:</b> a second read.</li>
-<li><b>Run x3 alone:</b> a third, two rows.</li>
-<li><b>Run x4 alone:</b> a fourth, three rows.</li>
-<li><b>Four times the weight traffic.</b> In practice such systems waited for whole batches (static batching).</li>
-</ol>
-</div></div>
-<p>Because split and merge are one variable-length kernel call (closed block), prefill chunks and decodes can share a step (section 5) and schedulers count tokens, not sequences. Every engine caps a step two ways: the <dfn>token budget</dfn> (new tokens per step, prefill and decode together) and the most sequences per step; in vLLM <code>max_num_batched_tokens</code>, 8,192 on an H100 or H200, and <code>max_num_seqs</code>, 1,024.</p>
-
-<div class="pr" id="bk-pr1"><div class="q">Predict: a decode step for 64 users on the running example (Llama 3.1 70B FP8 on one H200). Roughly how much longer is it than a step for one user?</div>
-<div class="opts"><button data-a="0">64 times longer</button><button data-a="1">About 8 times</button><button data-a="2" data-ok="1">About 1.5 times</button><button data-a="3">The same</button></div>
-<div class="ans" hidden>About 1.5 times. The step reads 72.66 GB of weights whatever the batch; each extra user adds only its own cache reads and a little arithmetic. The parent's planner gives 21.6 ms for one user and about 33 ms for 64 (46 against 1,930 output tokens per second, {{the parent's Capacity planner|n:3c65c17b0d0d81c08b3bc95ff45c7b13#t-plan}}): 1.54 times the time (33.2 ms = 64 / 1,930) for 42 times the tokens. <span class="meas">Measured here</span> on a laptop GPU the curve is flatter: llama-batched-bench with Qwen3-0.6B gave 188 tokens per second for one sequence and 1,320 for 64 (7 times), since each extra sequence costs about 1.2 ms of fixed work per step ({{Engine bench|n:3c65c17b0d0d81c08b3bc95ff45c7b13}} tab, "Batching").</div></div>
-
-<p><b>Cost and check.</b> Whatever joins a step slows every user in it, a long prompt most of all (section 5), and every running request holds cache memory, so memory bounds concurrency (section 2). Sweep concurrency and plot output throughput against TPOT; <code>vllm:num_requests_running</code> and <code>vllm:num_requests_waiting</code> show whether the batch is full and requests queue. Orca also reserved <code>max_tokens</code> cache slots per request at admission, so none could run out mid-answer ({{Orca Algorithm 1, lines 23 to 26|https://www.usenix.org/system/files/osdi22-yu.pdf}}); most were never used, which is where section 2 starts.</p>
-
-<details class="dp"><summary>The kernel and the step caps in source: vLLM, llama-server, SGLang</summary><div>
-<p>vLLM's FlashAttention backend takes the flattened tokens plus, for each request, <code>query_start_loc</code>, <code>seq_lens</code> and its block table, and calls a variable-length attention kernel once for the whole step ({{vllm/v1/attention/backends/flash_attn.py, FlashAttentionMetadata L520 and flash_attn_varlen_func L1566|https://github.com/vllm-project/vllm/blob/v0.31.0/vllm/v1/attention/backends/flash_attn.py#L520}}).</p>
-<p>In v0.31.0 the API server picks the two caps from the GPU's memory: 8,192 tokens and 1,024 sequences on H100 and H200, 16,384 and 1,024 at 160 GiB or more (B200, MI300X), 2,048 and 256 on smaller GPUs such as an A100, L40S or RTX 5090 ({{engine/arg_utils.py get_batch_defaults, L2858|https://github.com/vllm-project/vllm/blob/v0.31.0/vllm/engine/arg_utils.py#L2858}}). llama-server's equivalent of the budget is <code>-b</code> (default 2,048) and of the sequence cap the number of slots <code>-np</code>. SGLang sets its prefill chunk from GPU memory: 2,048 tokens under 20 GB, 4,096 under 80 GB, 8,192 for H100 and H200, 16,384 above 160 GB ({{arg_groups/memory_hook.py, handle_gpu_memory_settings L47|https://github.com/sgl-project/sglang/blob/v0.5.21/python/sglang/srt/arg_groups/memory_hook.py#L47}}).</p>
-</div></details>
+<div class="s3sp"><div class="s3L">
+<section id="kv-frag">
+<h2><span class="num">1</span>Fragmentation: what does reserving room for each request cost?</h2>
+<p class="dl-def"><b>Fragmentation</b>: memory that is set aside but holds nothing useful. In a KV cache it comes in three kinds. <b>Reserved</b>: room held for answer tokens not written yet. <b>Internal</b>: room held for tokens that will never come, because the answer ended early. <b>External</b>: free gaps between requests' rooms, each too small for the next request.</p>
+<p><b>Why reserve at all?</b> A request's keys and values are read by every later step of the same request, so the simplest cache gives each request one <b>contiguous</b> piece of memory: positions 0, 1, 2 ... in a row, as the toy server's slots do (lesson 3). Then attention reads a request's keys as one array, and the piece must be big enough from the start, because growing it later means copying it. The server does not know how long the answer will be, only the most it may be (the request's <code>max_tokens</code>), so it reserves prompt plus that maximum when the request starts.</p>
+<p><b>The measured effect on the chat workload.</b> The 256 chat requests have prompts of 57 tokens on average and answers of 498 (median 436; 4 of them reached the 4,096 limit). Each would reserve its prompt plus 4,096 tokens, about 4,153 on average, and use 554 of them: only <b>13.3%</b> of the reserved room would hold keys and values, and 86.7% would be fragmentation: once the answers are complete, all of it internal (room for tokens that never came); while an answer is still being written, the room for its tokens still to come is reserved, and the share holding keys and values is lower still. The 236,544 tokens of room would hold 56 such requests at once. The desk, which does not reserve, ran all 64 users at once and its cache never passed 12.5% full (each request held only what it had written so far).</p>
+<p>These shares and the 56 are computed from the 256 measured lengths, not run on a reserving server: the waste is the reserved answer room the answers never used. The vLLM paper's authors reimplemented Orca (OSDI 2022) with three rules for how much room to reserve (the most allowed, the answer's length rounded up to a power of two, and its exact length, known in advance), and measured the same effect (even the exact one holds room for tokens not yet written for most of a request's life, and leaves gaps between contiguous pieces, external fragmentation, as the paper's breakdown shows): only 20.4% to 38.2% of their KV cache memory held keys and values of tokens actually written.</p>
+<details class="why"><summary>Why is the reserved room so much larger than the answers?</summary><div>The limit must cover the longest answer anyone may get, but most answers are short: the median chat answer is 436 tokens against a limit of 4,096, so a median request uses about a tenth of its room. Lowering the limit helps but does not cure it: with a limit of 1,024, 46% of the room would be used (and 11 answers would be cut off); with 2,048, 25%. External fragmentation adds to this whenever requests of different sizes come and go: a gap left by a finished short request is too small for a long newcomer, so memory can be free in total and still not hold one more request.</div></details>
+<p class="wrong"><b>Tempting, but wrong:</b> "the cache is full, so the server is serving as many requests as it can." With contiguous reservations the cache fills with promises, not keys and values: a full cache of the chat workload would hold 13% real data.</p>
+<p class="recap"><b>So far:</b> reserving prompt plus the longest allowed answer leaves most of a cache empty (86.7% on the chat workload) and fits 56 chat requests where 64 ran. Next: how does vLLM hold only what is written?</p>
+<p class="srcs">Sources: <code>src/runs/l4_chat.json</code> (script <code>src/code/l4_vllm.py chat</code>: the chat workload, 256 requests, 64 users, greedy, limit 4,096 answer tokens, one run, every request's prompt and answer length kept); the shares and fits computed by <code>src/code/l4_numbers.py</code>. {{Kwon et al., Efficient Memory Management for Large Language Model Serving with PagedAttention|https://arxiv.org/abs/2309.06180}} (SOSP 2023, arXiv 2023-09-12): the 20.4% to 38.2%.</p>
+<details class="dl-chk"><summary>Check yourself (optional)</summary><div><p>A server reserves prompt plus 2,048 tokens for each request; prompts are 100 tokens and answers 300. What share of its cache holds keys and values once every answer is complete?</p><details><summary>Answer</summary><div>400 of 2,148 tokens reserved, 18.6%; before the answers are written, even less.</div></details></div></details>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">Twelve chat requests: room reserved against room used</div>
+<p class="setup">The first 12 of the chat workload's 256 requests, with their measured prompt and answer lengths (vLLM 0.35.0, the 7B, greedy, limit 4,096 answer tokens). Each bar is drawn to scale.</p>
+<div class="kv-modes" id="kv-frag-modes" role="group" aria-label="Cache layout"><button class="on" data-m="contig">Contiguous: reserve prompt + 4,096</button><button data-m="paged">Pages of 64 tokens (section 2)</button></div>
+<div id="kv-frag-svg" class="kv-fig"></div>
+<p class="an-cap" id="kv-frag-cap"></p>
+</div></div></div></div>

@@ -49,6 +49,6 @@
   const all=()=>{plots();table();cov()};
   RD.onRender(all);
   const det=$('kc-pa').closest('details');if(det)det.addEventListener('toggle',()=>{if(det.open)plots()});
-  let tm=0;addEventListener('resize',()=>{if($('t-read').hidden)return;clearTimeout(tm);tm=setTimeout(()=>{plots();cov()},80)});
+  let tm=0;addEventListener('resize',()=>{if($('t-adv').hidden)return;clearTimeout(tm);tm=setTimeout(()=>{plots();cov()},80)});
   all();
 })();

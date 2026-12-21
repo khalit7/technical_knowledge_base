@@ -54,6 +54,6 @@
   $('sc1-case').addEventListener('change',s1);$('sc2-sc').addEventListener('change',s2);
   const all=()=>{s1();s2();s3();s4();s5()};
   RD.onRender(all);
-  let tm=0;addEventListener('resize',()=>{if($('t-read').hidden)return;clearTimeout(tm);tm=setTimeout(()=>{s1();s3()},80)});
+  let tm=0;addEventListener('resize',()=>{if($('t-adv').hidden)return;clearTimeout(tm);tm=setTimeout(()=>{s1();s3()},80)});
   all();
 })();

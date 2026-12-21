@@ -1,8 +1,6 @@
-# Batching, KV cache and scheduling in depth
+# The KV cache as memory: paging, preemption and prefix caching
 
 Notion: https://app.notion.com/p/3c65c17b0d0d819db53bd2c48909e5b2 (child of Topic: inference-and-serving)
 Site: https://khalit7.github.io/technical_knowledge_base/systems_and_performance/topic_inference_and_serving/batching_kv_cache_and_scheduling/
 
-HTML-only page: `index.html` is built by `src/build.sh` from `src/parts/`. Tabs: Reading (split layout with five 3D stages driven by the page's simulator since 2026-11-12, with the former Eviction lab,
-Scheduling lab and KV compression experiment folded inline, rebuilt 2026-10-23 to the teaching contract), Further reading. Sources, scripts and checks: `src/README.md`; the knowledge ledger `src/ledger.json`;
-visual ideas: `src/viz_ideas.md`.
+Interactive page: `index.html`, built from `src/` (`bash src/build.sh`; see `src/README.md`). Lesson 4 of the inference and serving course, rebuilt in place 2026-12-20, on the desk (Qwen2.5-7B-Instruct in bf16, vLLM 0.35.0 with FlashAttention 2, GPU 0 of the bench's two RTX 5090s) and the course's toy server (plain PyTorch over Qwen2.5-0.5B-Instruct, here paged by hand): fragmentation (the chat workload's real lengths against reservations), paging and block tables (a paged cache for the toy), KV cache capacity (291 requests of 768 tokens, measured exactly), preemption (stalls and throughput past capacity; fp8 KV in an aside), prefix caching (the hash chain, the shared prompt workload) and eviction (when a cached system prompt goes). Tabs: Reading (six core ideas, split layout), Advanced (the earlier page kept whole, with its 3D scenes and simulators, corrected and dated), Further reading. Requires lesson 3 (Batching: from one user to hundreds). No child pages, databases or video.

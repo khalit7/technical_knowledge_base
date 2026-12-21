@@ -1,7 +1,31 @@
-# Batching, KV cache and scheduling in depth: sources, scripts, checks
+# The KV cache as memory (lesson 4; formerly Batching, KV cache and scheduling in depth): sources, scripts, checks
 
 Child of Topic: inference-and-serving (Notion 3c65c17b0d0d81c08b3bc95ff45c7b13); this page's Notion id
 3c65c17b0d0d819db53bd2c48909e5b2 (the old "Inference techniques" page, retitled and narrowed). Built 2026-10-08.
+
+## Rebuilt as lesson 4 (2026-12-16 course), 2026-12-20
+Lesson 4 of the inference and serving course (`../../src/course.md`, row 4), rebuilt in place: same folder, Notion id and site path. The Reading tab is new; the earlier Reading tab moved whole to the Advanced tab.
+
+**Reading (`t-read`, ids `kv-`)**: `20_read_a.html` (CSS, nav, opening: where we are, the three-measurement question, the setup, the six core ideas, You need; the desk card), `20_read_b` fragmentation, `20_read_c` paging and block tables (the toy's `paged_cache.py`, the 7-step pool stepper, the toy measured), `20_read_d` KV cache capacity (291 measured, At scale: Llama 3.1 70B on 8 x H200), `20_read_e` preemption (stalls, the closed loop at cap 512; asides: newest-first and recompute against swap, fp8 KV measured), `20_read_f` prefix caching (the shared prompt table, the hash chain with real block names, hit rates explained, the radix tree previewed for lesson 7, DeepSeek's 56.3%), `20_read_g` eviction (the LRU free queue, C after fillers of 128 to 256 requests; offloading aside, not measured), `20_read_z` summary (core ideas, formulas, the puzzle answered, terms, so far and next). JS: `25_js_l4.js` (figures, from `window.KV` and the world's `INFWD`); `22_js_l4_data.js` is written by `code/l4_numbers.py` (also `out/l4.json`). `21_js_rd_common.js`, `01_head.html`, `02_split.html`, `05z_errbox.js.html` and `99_js_tabs.js` (storage key `kv-tab`) are lesson 3's copies; `build.sh` is lesson 3's with the world's `figdata.js` and `world_draw.js` included from `../../src/world`.
+
+**Advanced (`t-adv`, ids `bk-` and the rest)**: the old `20_read_a` to `20_read_j`, `20_read_z` renamed `30_tab_adv_*` (plain `mv`), CSS and JS rescoped from `#t-read` to `#t-adv` (also in `22_js_bk_misc.js`, `31_js_ev.js`, `32_js_sch.js`, `33_js_kvc.js`), its nav `ad-nav`. Added: an opening with the old page's own summary and a corrections box (vLLM v0.31.0 against 0.35.0: block 16 against 64, `gpu_memory_utilization` 0.92 against unset; M1 Pro and simulator numbers against the desk; the 8,192 budget against 2,048; owners: continuous batching is lesson 3's, chunked prefill and policies will be lesson 5's), a one-line opening per section naming the Reading section it extends, and inline version dates where the old text gave vLLM's block size and memory default.
+
+**Further reading**: a new Best resources block first (the vLLM paper, vLLM's prefix caching design doc, the PagedAttention paper page, Virtual memory and Memory allocators, lessons 1 and 3, the KV cache exposure article page); the old lists kept.
+
+**Runs (2026-12-20, under the bench lock, owner inf-l4)**: `code/l4_vllm.py` steps `fit` (one wave of N = 256 to 384 requests of 64 + 704 tokens at cap 512, 3 repeats), `chat` (the chat workload's real lengths, 64 users, one run), `evict` (A, B, a filler of 256, C; the CPU tier did not start: this Python lacks `os.memfd_create`), `fp8` (`--kv-cache-dtype fp8`, vLLM chose FlashInfer), `fit2` (N = 280 to 293, and the token arrivals of a wave of 320), `evict2` (fillers of 128 to 256); `code/l4_toy.py` (the toy paged against slots: same answers on 16 prompts; 256 chat prompts in 192 MiB as 16 slots, 256 blocks, 64 blocks); `code/l4_toy_control.py` (pages limited to 16 running requests give all 256 answers identical to the slots; unlimited, 205 differ, 121 of them preempted); `code/prefix_hash.py` (CPU: block names as vLLM 0.35 computes them, `out/prefix_hash.json`). Small results in `runs/` (the fit runs' per-request records stored as columns, ms rounded; full records and logs outside the repo). Canonical world numbers (`numbers.json`) are quoted for the room (236,544 tokens), the cap-512 closed loop and the prefix-caching run.
+
+**Checks**: `checkpage.sh` fail=0; `ledger.py check` problems 0; `term_order.py` 0 problems (`terms.json`, 41 terms); `verify_layout.mjs`; `code/check_page.py` (95 printed numbers against `out/l4.json`; the cap-512 loss is 17.5% exactly and printed as 17%, lesson 3's canonical value); the old `check_data.py`, `check_ui.mjs` and `check_stages.mjs` now point at the Advanced tab.
+
+**Length** (`html_utils/audit_pages.mjs`, 230 words a minute):
+| | Before (2026-12-20, the old page) | After |
+|---|---|---|
+| Reading, core | 8,531 words, 37 min | 6,653 words, 29 min (after the final polish) |
+| Reading, closed | 4,787 words, 21 min | 2,416 words, 11 min |
+| Advanced, core and closed | (none) | 8,998 and 4,807 words, 39 and 21 min (the old Reading) |
+| Further reading | 699 words | 894 words |
+| Visuals in Reading | 16 | 7 (plus 16 in Advanced) |
+
+**Ledger**: 489 units: core 314, depth 115, fat 59, owned 1 (`long_context`). Changed: units 1 to 3 (the old subtitle) now live in the Advanced opening; keys of units 70, 143, 307, 310 and 424 updated for the inserted openings and version dates; units 423 and 425 (the old Further reading lead and tab list) relabelled fat; every unit's tab `t-read` became `t-adv`. The continuous-batching units (Advanced section 1) stay core or depth in Advanced rather than owned by lesson 3, whose text does not carry their keys.
 
 ## Tabs and parts (rebuilt 2026-10-23 to the teaching contract)
 | Tab | Parts |
@@ -127,3 +151,58 @@ What was cut, with no fact, number, caveat or source lost (ledger problems 0):
 - **Ledger**: about 110 keys re-pointed at the shortened text; unit 36 (an instruction to step through a figure) now fat; unit 266 (the compression methods) owned by Long context, which carries them; units 132 to 134 now depth.
 
 Why 38 minutes and not 35: about 1,700 core words are step lists (one item per figure step, in every mode) and about 700 are script-written captions, counters and provenance notes of the 16 visuals; check_data.py pins 57 prose claims to the data. What remains in the open text is the seven mechanisms, each with its numbers and a check. Further cuts would mean moving a mechanism's evidence (the eviction policy results, the tier hit rates, the VTC run) out of sight of its figure.
+
+## Review round 1 (2026-12-20)
+Reports in `review/` (cold read, checker, expert; paths scrubbed). Scores: summary 5; opening, figure, 1, 3, 5 at 4; sections 2, 4, 6 at 3. Applied:
+- Section 4: what the pause at 292 is made of (all need their 12th block at position 704; 291 free; the newest waits for room until the others write their last 63 positions, 63 x 29.1 ms = 1.83 s calculated against 1.8 s measured; its 11 named blocks are found again on readmission, so it computes only its newest token, read from vLLM's code because vLLM's metrics do not count resumed requests' hits; then 63 tokens alone, 0.61 s calculated against 0.57 s). Preemption redefined: with prefix caching on, only blocks taken meanwhile are recomputed (expert error 4). Why the waves run at 9,671 tokens/s against lesson 3's 4,128 (64-token prompts, decode steps). Swap aside: swapping would not shorten a wait for room. Victim chosen in `schedule()`. 17% is 17.5%.
+- Section 2: the code moved to a closed aside, with shapes, `block_size` (renamed from `bs` in `code/paged_cache.py`, checked equal on CPU) and block-0 padding hidden by the mask; 403 shown as 3,695 / 9.17; the control (pages limited to 16 running: 256 identical) first, then the 205 changed answers tied to lesson 2's batch invariance; the toy's preemptions and the quarter-memory row moved to the aside. The stepper is labelled as the toy's free-block rule (last freed, first out); vLLM would give C block 4.
+- Section 6: the queue in one sentence plus the LRU result; mechanics and the more-than-one-room note in a closed aside; the 57% gauge explained by a calculation from the 2,048-token budget (about 128 running, 55%), not measured.
+- Errors: the 70B At scale uses 71.6 to 72.66 GB held (6.4 million tokens, 786 users; `l4_numbers.py` `pub`), and the Advanced tab's step now reads 70.6 GB; Fig. 2 of the vLLM paper is three Orca versions, not FasterTransformer; Advanced's 141 per H200 is on average with the shared prompt stored once (71 at full length); NVLink-C2C 900 GB/s labelled as both directions.
+- Clarity: 14.28 GiB against 14.14 GB; vLLM's working memory and why cap 512 shrinks the room, from the start-up logs (`runs/l4_startup.json`: activations 0.53 to 1.04 GiB); the null block; 12.5% against 15%; the last token is never fed back; blocks shareable once full; 2,056 shared tokens (system prompt plus 8 template tokens; `code/prefix_hash.py` now writes `tokens_shared_by_all_questions`), so 8 shared tokens after the last full block, not 9; the 5.67 times has two causes; the capacity formula is for requests of one length; the Block term covers shared blocks; the shared prompt workload's 20 and 128 requests per repeat in the setup.
+- Reading tab now 27 min plus 6 closed (was 25 plus 4). `check_page.py` checks 104 numbers.
+
+## Review round 2 (2026-12-20)
+Reports in `review/*_r2.md`. Scores: summary 5; opening, 1, 2, 3, 5 at 4; desk card, 4, 6 at 3. Applied:
+- The free queue is now in the main line, closing section 3: a freed block keeps its contents until handed out again; full blocks keep a name; vLLM hands out unnamed blocks first, then named ones freed longest ago. Sections 4 and 6 now build on it; section 6's main line only measures, and its aside keeps the mechanics.
+- Section 2: B fills first (24 positions left against A's 42) and takes block 4, A block 5. Checked by simulating the toy's free stack; the figure was redrawn and C now has 110 tokens so that B needs no new block before C does. A's blocks are freed last first, so C gets block 0 by the toy's rule. Paging's cost is in the main line (488 preemptions; a quarter of the memory did worse than the slots).
+- Desk card: the card's 31.36 GiB x 0.9 = 28.22 GiB; 15.04 GiB in use after warm-up and 0.57 GiB kept for activations give 12.61 GiB, logged as 12.63 (expert error 2; lines in `runs/l4_startup.json`). 14.28 GiB reconciled with 14.14 GB. Cap 512: both causes (+0.47 GiB kept for activations, +0.16 GiB outside PyTorch).
+- Section 4: about 10 steps to admit the prompts; the victim was readmitted as the first others finished and ended 0.52 s after the last of them (all 3 repeats) against 0.61 s calculated; the 9,671 against 4,128 explanation is labelled inferred (the wave of 256 made 10,490); the compute roof explains about 9% of the 21% rise (25.6 ms calculated).
+- Section 6: about 128 running is now cited from the gauges (128 to 129 median, 133 at most; 133 x 16 = 57.6%); why there was no partial hit; repeat counts agree.
+- Advanced: about 126 conversations at full length with the prompt shared, 71 if nothing were shared (expert error 1).
+- Smaller: 554 is unrounded; the 86.7% is split into reserved and internal; Orca reimplemented with three reservation rules; 97.5%; 307 with its own reason.
+- `check_page.py` checks 121 numbers. Reading 30 min plus 6.
+
+## Review round 3 (2026-12-21)
+Reports in `review/*_r3.md`. Scores: prefix caching 5, summary 5; opening, 1, 2, 6 at 4; desk card, 3, 4 at 3. The lead kept the free queue where round 2 put it and moved bookkeeping out of the main line. Applied:
+- Desk card: the main line gives the weights (14.28 GiB) and the room (12.63 GiB, 236,544 tokens, 3,696 blocks); a closed aside "Where the 12.63 GiB comes from" holds the accounting as vLLM 0.35's `measure_kv_cache_bytes` does it: 30.71 - 15.67 - 0.05 = 14.99 GiB in use, 28.22 - 14.99 - 0.57 = 12.66 GiB, cut to 3,696 whole blocks (expert error 2; not "rounded"); 14.28 GiB against 14.14 GB; cap 512: +0.47 GiB kept for activations, +0.18 GiB outside the cache (not 0.16), 12.01 GiB, 3,504 blocks.
+- Section 3: the cap-512 account is one clause; the freed-block paragraph is two sentences with no names.
+- Section 4: the main line says the pause is a wait for room (about 54 steps at about 32 ms, 1.7 s calculated, against 1.8 s measured; expert error 1: the first others finish 54 steps after the preemption, not 63, and late steps take 31.4 ms, the median gap at positions 600 to 700 in the wave of 320, not the whole-answer 29.1 ms) and the wave's cost. Two asides: the worked pause (10 admission steps, preempted at about step 650, first others done at 704, last at 713; 54 steps alone x 9.71 ms = 0.52 s, measured 0.52 s against the last other, distinct from the wave's 0.57 s against the wave of 291), and why not to compare with lesson 3 or the wave of 256 (inferred; CUDA graphs run 280 as 288, so the compute roof gives 12.5%, 26.3 ms; separate server starts). All step counts are in `l4_numbers.py` `pause292`.
+- Section 6: a hit renews a block, in the main line; gauge peak 2,112 blocks (57.2% of 3,695, 132 x 16); the 232-to-240 band labelled inferred.
+- Section 1: why contiguous (one array; growing means copying); Orca's three reservation rules named. Section 2: the quarter-memory row compared with slots at full memory. Section 3: 307 with lesson 1's 308 explained.
+- Reading 28 min plus 9 closed (main line down from 30). `check_page.py` checks 127 numbers.
+
+## Review round 4 (2026-12-21)
+Reports in `review/*_r4.md`. Scores: prefix caching 5, summary 5; opening, desk card, 1, 2, 3 at 4; sections 4 and 6 at 3. The lead's final order, applied:
+- Section 2 names full blocks in one sentence (from their 64 tokens and every token before, prompt or answer; section 5 says how).
+- Section 3 closes with the free queue in the main line ("Where freed blocks go": named blocks to the back, unnamed to the front, newcomers take from the front, a matching request takes a named block back out) and a four-step list (A's blocks a1, a2, a3).
+- Section 4: one sentence on why rebuilding costs one token (its 11 named blocks were still in the queue), plus the steady-loop case (found only if it returns before the front reaches them). "About 31 ms" matches the aside's 31.4.
+- Section 6 builds on the queue; its aside now holds only vLLM's code (`free_blocks`, `touch`, popping from the front erases a name). "About 132 requests' worth".
+- Desk card aside (expert errors): 12.66 GiB holds 3,703 whole blocks, but vLLM maps each layer in 2 MiB pieces of 16 blocks, so 231 x 16 = 3,696 (cap 512: 3,513 whole, 219 x 16 = 3,504; `blocks_within`, `physical_bytes_for`); 14.14 GB is 13.17 GiB, and 13.17 + 1.02 + 0.10 = 14.28 (the old GB/GiB reason was backwards).
+- Smaller: "activations and buffers"; prompt plus 4,096 in the opening; lesson 1 mentioned blocks in passing; section 1's shares computed, not run; the quarter-memory run described before quoted; the null block's purpose; how the 8-GPU cache splits; fp8's 1.87x explained (less memory left for the cache).
+- Reading 29 min plus 9 closed. `check_page.py` checks 132 numbers; terms 42 (free queue added).
+
+## Review round 5 (2026-12-21)
+Reports in `review/*_r5.md`. Scores: sections 1 and 5 at 5; opening, desk card, 2, 3, 4 at 4; section 6 and the card's aside at 3. Applied, order unchanged:
+- Section 2: a name is a hash of the previous block's name and the block's own 64 tokens, so blocks match only if every earlier token matches; names exist because prefix caching is on (default, the desk's setting). Section 5 refers back. Section 3: why last block first (a request's first blocks are the likeliest shared, so they stay longest).
+- Section 6: experiment, result, gauge in three short paragraphs; the filler sizes, the no-partial-hit inference and the 128/133 running arithmetic moved to the aside. Summary: "after unnamed blocks".
+- Card aside as a five-step worked sum; 13.17 GiB plus the 1.02 GiB table is the whole 7B's 14.18 GiB, plus the log's 0.10 makes 14.28 (expert's rounding error); "about 3,703" and "about 3,513".
+- Smaller: 3,696 blocks, one held back, in section 2; the quarter-memory run's point; why even an exact reservation wasted memory in the vLLM paper; sliding-window attention for the null block; where the 54 steps and 31 ms come from; "(inferred: the other 291 already held their 12th block)".
+- Reading 29 min plus 10 closed. `check_page.py` 132 numbers.
+
+## Final polish (2026-12-21)
+After round 6 (reports in `review/*_r6.md`; 1 and summary at 5; opening, 3, 5, 6 at 4; 2 and 4 at 3). Applied:
+- Section 4: the main line gives about 1.7 s (about 54 steps at about 31 ms) and why vLLM admits a 292nd request (it cannot know answer lengths; it admits on what is written); the aside now derives the 54 steps correctly (the 12th block is needed 63 tokens before the end, and the first-admitted are about 10 steps ahead: expert error) and labels the 26 and 31 ms as the wave of 320's.
+- Section 2: the toy paragraph is one claim (192 MiB = 16 x 1,024 x 12 KiB; the 16-request limit lifted, all 256 queued at once: 2.3 times the requests, 1.6 times the tokens, exact cache) plus a pointer to section 4; the quarter-memory run and the 205 changed answers are in the aside; "pages unlimited" removed; first tokens labelled as all queued at once.
+- Slogan: "Up to the batch cap, memory, not compute, decides how many users fit" (section 3 and summary), with the clause on when the cap binds on the desk.
+- Section 3's freed-block paragraph opens with why freed contents are worth keeping. Section 5: why a key depends on every earlier token (layers 1 on). Opening: "without preemption"; 14.28 GiB against 14.14 GB pointed to the aside, which notes the rounding. Section 6: "never passed 57%". Summary terms: fp8 and offloading marked as asides.
+- Reading 29 min plus 11 closed. Not published or committed.

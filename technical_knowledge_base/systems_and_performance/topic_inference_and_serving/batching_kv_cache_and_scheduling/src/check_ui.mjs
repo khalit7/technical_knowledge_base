@@ -17,13 +17,13 @@ let fails = 0;
 for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   const page = await browser.newPage(); const errs = [];
   page.on('pageerror', e => errs.push('pageerror ' + e.message));
-  page.on('console', m => { if (m.type() === 'error') errs.push('console ' + m.text()); });
+  page.on('console', m => { if (m.type() === 'error' && !/kb_index|file:/.test(m.text())) errs.push('console ' + m.text()); });   // the buddy's index fetch fails under file:// only (as lesson 3's check)
   await page.setViewport({ width: w, height: 900 });
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await page.goto('file://' + file); await page.evaluate(() => { try { localStorage.clear() } catch (e) {} });
   await page.reload(); await sleep(400);
   let total = 0, badAll = [], wideAll = [], sideAll = false;
-  for (const tab of ['t-read', 't-more']) {
+  for (const tab of ['t-read', 't-adv', 't-more']) {
     await page.evaluate(t => document.querySelector('#tabs button[data-t="' + t + '"]').click(), tab); await sleep(300);
     const h = await page.evaluate(() => document.body.scrollHeight);
     for (let y = 0; y < h; y += 700) { await page.evaluate(y => scrollTo(0, y), y); await sleep(30); }
@@ -60,9 +60,9 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
     sideAll = sideAll || side;
     const wide = await page.evaluate(t => [...document.querySelectorAll('#' + t + ' *')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > document.documentElement.clientWidth + 1 && !e.closest('.tw,.nav') }).slice(0, 5).map(e => e.tagName + '.' + e.className + '#' + e.id + ' ' + Math.round(e.getBoundingClientRect().right)), tab);
     wideAll = wideAll.concat(wide);
-    if (tab === 't-read') {
-      await page.evaluate(() => document.querySelectorAll('#t-read .bk-card').forEach(c => { const f = c.querySelector('[id$="-f"]'); if (f) for (let i = 0; i < 5; i++) f.click() }));
-      for (const id of await page.evaluate(() => [...document.querySelectorAll('#t-read .bk-card')].map(c => c.id))) { const el = await page.$('#' + id); if (el) await el.screenshot({ path: path.join(out, id + '_' + w + '.png') }) }
+    if (tab === 't-adv') {
+      await page.evaluate(() => document.querySelectorAll('#t-adv .bk-card').forEach(c => { const f = c.querySelector('[id$="-f"]'); if (f) for (let i = 0; i < 5; i++) f.click() }));
+      for (const id of await page.evaluate(() => [...document.querySelectorAll('#t-adv .bk-card')].map(c => c.id))) { const el = await page.$('#' + id); if (el) await el.screenshot({ path: path.join(out, id + '_' + w + '.png') }) }
     } else {
       const hh = await page.evaluate(() => document.body.scrollHeight);
       for (let y = 0, k = 0; y < hh && k < 8; y += 1100, k++) await page.screenshot({ path: path.join(out, tab + '_' + w + '_' + k + '.png'), clip: { x: 0, y, width: w, height: Math.min(1100, hh - y) }, captureBeyondViewport: true });

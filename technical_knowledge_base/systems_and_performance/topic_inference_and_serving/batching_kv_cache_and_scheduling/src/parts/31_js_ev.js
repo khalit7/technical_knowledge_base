@@ -55,6 +55,6 @@
   ['ev2-tr','ev2-g','ev2-m'].forEach(id=>$(id).addEventListener('change',tiers));
   const all=()=>{plot();tiers();tables()};
   RD.onRender(all);
-  let tm=0;addEventListener('resize',()=>{if($('t-read').hidden)return;clearTimeout(tm);tm=setTimeout(plot,80)});
+  let tm=0;addEventListener('resize',()=>{if($('t-adv').hidden)return;clearTimeout(tm);tm=setTimeout(plot,80)});
   all();
 })();
