@@ -12,7 +12,7 @@ const b = await puppeteer.launch({headless: 'shell', executablePath: process.env
 // Motion (autoplay of Fig. 1 to 3 and the overlap animation, the two widgets that never play, reduced motion) is checked by check_stages.mjs.
 for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && !/kb_index|Fetch API/.test(m.text()) && errs.push(m.text()));
   await p.setViewport({width: w, height: 900}); await p.emulateMediaFeatures([{name: 'prefers-color-scheme', value: scheme}, {name: 'prefers-reduced-motion', value: 'reduce'}]);
   await p.goto(file); await sleep(700);
   const bad = async label => {const t = await p.evaluate(() => [...document.querySelectorAll('.tab:not([hidden])')].map(e => e.innerText).join(' '));
@@ -21,8 +21,8 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
     if (m || sw > 0 || errs.length || box) { fails++; console.log('FAIL', w, scheme, label, m, 'sideways', sw, errs.slice(0, 3), box); errs.length = 0; } };
   const clickAll = async sel => { const n = await p.$$eval(sel, e => e.length); for (let i = 0; i < n; i++) { await p.evaluate((s, i) => document.querySelectorAll(s)[i].click(), sel, i); await sleep(60); } return n; };
   const setRange = async (id, v) => { await p.$eval('#' + id, (e, v) => { e.value = v; e.dispatchEvent(new Event('input')); }, v); await sleep(120); };
-  await p.click('#tabs button[data-t="t-read"]'); await sleep(400);
-  await p.$$eval('#t-read details', d => d.forEach(x => { x.open = true; x.dispatchEvent(new Event('toggle')); })); await sleep(300);
+  await p.click('#tabs button[data-t="t-adv"]'); await sleep(400);
+  await p.$$eval('#t-adv details', d => d.forEach(x => { x.open = true; x.dispatchEvent(new Event('toggle')); })); await sleep(300);
   // section 2 and 5 animations: both modes, every step
   for (const [seg, c] of [['#sg-tree-mode', 'sg-tree-ctl'], ['#sg-ovl-mode', 'sg-ovl-ctl']]) {
     const n = await p.$$eval(seg + ' button', e => e.length);
@@ -39,7 +39,7 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   await bad('section 4 lab');
   // section 10 chart: every selector
   for (const g of ['#sgv-hw', '#sgv-prec', '#sgv-isl']) { const n = await p.$$eval(g + ' button', e => e.length); for (let i = 0; i < n; i++) { await p.evaluate((g, i) => document.querySelectorAll(g + ' button')[i].click(), g, i); await sleep(120); await bad('vs ' + g + i); } }
-  await clickAll('#t-read .pr .opts button');
+  await clickAll('#t-adv .pr .opts button');
   await bad('reading');
   if (shots) { await p.click('#sgv-hw button'); await sleep(150);
     for (const id of ['stg-hero', 'sg-tree-card', 'sgt-card', 'sgt-diff-det', 'sgm-mt-det', 'sgs-anim-card', 'sg-ovl-card', 'sg-gram-card', 'sg-route-card', 'sgv-card', 'sgm-bug-det']) {

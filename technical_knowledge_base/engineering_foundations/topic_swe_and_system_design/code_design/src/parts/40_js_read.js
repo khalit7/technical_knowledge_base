@@ -6,7 +6,7 @@
   CD.calc={pdRatio:(B['pydantic BaseModel(...)']/B['dataclass(slots=True)']).toFixed(1),
            ccFrom:CD.steps[0].cc_handler, ccTo:CD.steps[CD.steps.length-2].cc_handler};
   const get=p=>p.split('.').reduce((o,k)=>o==null?o:o[k],CD);
-  document.querySelectorAll('#t-read [data-v]').forEach(el=>{const v=get(el.dataset.v);el.textContent=v==null?'?':String(v)});
+  document.querySelectorAll('#t-adv [data-v], #t-review [data-v]').forEach(el=>{const v=get(el.dataset.v);el.textContent=v==null?'?':String(v)});
 
   // a small Python highlighter: comments, strings, keywords (enough for reading, not a parser)
   const KW=/\b(def|async|await|class|return|raise|if|elif|else|for|in|try|except|finally|with|as|not|and|or|is|None|True|False|import|from|yield|lambda|while|pass)\b/g;

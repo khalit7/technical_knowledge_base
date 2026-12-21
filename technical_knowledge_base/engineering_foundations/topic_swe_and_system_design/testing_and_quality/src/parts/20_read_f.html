@@ -1,94 +1,62 @@
-<div class="s3sp"><div class="s3L"><section id="s-ml"><h2>8. Testing data and ML code</h2>
-<p>An ML system has three things to test, and they behave differently:</p>
+<div class="s3sp"><div class="s3L">
+<section id="l3-fault">
+<h2><span class="num">5</span>Fault injection: what does the app do when the model fails?</h2>
+<p class="dl-def"><b>Fault injection</b> means making a dependency fail on purpose, in a chosen way, and checking what the app then does. The course's <b>model stub</b> (its stand-in for a language model, streaming at timings measured on a real one; by section 2's terms a fake) fails on command: it can answer with an error (<code>fail</code>), accept the request and stall for a set time, then end without a token (<code>hang</code>; 3 s in one test below), or stop a reply after some tokens (<code>cut</code>). A <b>deadline</b> is the longest the app will wait for something before giving up: lesson 0's timeout, for the call up to its first token (the app can retry a failed model call, each attempt with its own deadline; retries are off by default, so these tests make one).</p>
+<p><b>The worked instance: four ways the model call can go.</b> Each test asks: did the user get an answer in time, and were they charged fairly? The app spends one credit before calling the model and, if the call fails before the first token, gives it back (a refund) and answers 503 ("try again later"), as lesson 0 traced. A streamed reply sends its status code (200) and headers with the first token; after that a failure can only break the connection (the client sees a protocol error), never become a 503. In-process the whole reply is buffered, so a cut arrives before the first token and the handler refunds; over a network the tokens come first, so the cut arrives mid-stream and nothing refunds:</p>
+<ul>
+<li><b>In-process:</b> the cut, before any token: refunded, 503.</li>
+<li><b>Over a network:</b> tokens 1 to 5, then the cut: credit kept, no reply stored.</li>
+</ul>
 
-
-<h3>Transforms are ordinary code: test them like it</h3>
-<p>The code between raw data and model input (cleaning, joining, feature computation, tokenisation, prompt assembly) is where most ML bugs live, and it is plain deterministic code. Use tiny literal fixtures (a few rows built inline, golden files for bigger cases); invariants, not only examples (row count preserved or changed by exactly the filtered rows, no NaN introduced, dtypes stable, keys unique, output values in the expected set); and the edge inputs production will send (an empty frame, one row, an all-null column, unicode, maximum-length strings, duplicate keys). Tokenisation and prompt assembly are transforms too: assert round trips where the tokenizer promises them, render templates with empty, huge and injection-shaped fields, and assert exact token counts on cost-critical paths.</p>
-<details class="dp"><summary>A transform and its tests <span class="mute">(pandas, 3 passed in 0.48 s)</span></summary><div class="b">
-<div class="cvh"><span class="real">real</span> <code>experiments/mlt/test_transform.py</code> (3 passed in 0.48 s)</div>
-<pre class="cv py">def clean_chats(df):
-    """Drop duplicate chat ids (keep the latest), strip whitespace, drop empty messages."""
-    out = (df.sort_values("ts").drop_duplicates("chat_id", keep="last")
-             .assign(text=lambda d: d["text"].str.strip()))
-    return out[out["text"] != ""].sort_values("chat_id").reset_index(drop=True)
-
-def test_keeps_latest_duplicate_and_drops_blank():
-    df = pd.DataFrame({"chat_id": ["a", "a", "b", "c"], "ts": [1, 2, 1, 1],
-                       "text": ["old", " new ", "hi", "   "]})
-    want = pd.DataFrame({"chat_id": ["a", "b"], "ts": [2, 1], "text": ["new", "hi"]})
-    pdt.assert_frame_equal(clean_chats(df), want)
-
-def test_empty_frame_stays_empty_with_same_columns():
-    df = pd.DataFrame({"chat_id": pd.Series(dtype=str), "ts": pd.Series(dtype=int),
-                       "text": pd.Series(dtype=str)})
-    out = clean_chats(df)
-    assert out.empty and list(out.columns) == ["chat_id", "ts", "text"]</pre>
-
-</div></details>
-<h3>Data validation: a schema the data must pass</h3>
-<p>Tests check code on inputs you chose; production data arrives without asking. A <dfn id="g-schema">data schema</dfn> states what valid data looks like (columns, types, ranges, allowed values, uniqueness), and a validation step rejects or quarantines a batch that breaks it before it reaches training or a dashboard.</p>
-<p>Run on a bad batch with {{pandera|https://pandera.readthedocs.io/en/stable/}} <span data-v="env.pandera"></span>, one pass flagged a duplicate id, an unknown language, a zero token count and a missing latency. Validate where data crosses a boundary: on ingest, before training, before publishing a partition; track the distribution over time (drift) in monitoring ({{Observability|n:3ef5c17b0d0d811e8490c54dd42c2b9b}}).</p>
-<details class="dp"><summary>The schema, its report, and Great Expectations <span class="mute">(pandera code; when to use the bigger tool)</span></summary><div class="b">
-<div class="cvh"><span class="real">real</span> <code>experiments/mlt/pandera_demo.py</code> with {{pandera|https://pandera.readthedocs.io/en/stable/}} <span data-v="env.pandera"></span></div>
-<pre class="cv py">import pandera.pandas as pa
-
-schema = pa.DataFrameSchema({
-    "chat_id": pa.Column(str, unique=True),
-    "lang": pa.Column(str, pa.Check.isin(["en", "fr", "de", "es"])),
-    "input_tokens": pa.Column(int, pa.Check.in_range(1, 128_000)),
-    "latency_ms": pa.Column(float, pa.Check.ge(0), nullable=False),
-}, strict=True)                               # strict: unexpected columns are errors too
-
-schema.validate(bad, lazy=True)               # lazy: report every failure, not just the first</pre>
-<div class="term lit">      column                          check failure_case  index
-     chat_id               field_uniqueness           a1      0
-     chat_id               field_uniqueness           a1      1
-        lang isin(['en', 'fr', 'de', 'es'])           pt      1
-input_tokens            in_range(1, 128000)            0      1
-  latency_ms                   not_nullable          NaN      1</div>
-<p>{{Great Expectations|https://docs.greatexpectations.io/docs/core/introduction/gx_overview}} (1.23.2) does the same at a larger scale: suites of "expectations" run against tables in warehouses, with generated HTML reports for the people who own the data. pandera is a library call inside your pipeline; Great Expectations is closer to a service. Tutorials written for its old 0.x API (such as the Made With ML lesson's <code>ge.dataset.PandasDataset</code>) no longer run on 1.x.</p></div></details>
-
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card"><div class="fig" style="margin:0"><div class="ft">Code is checked exactly, data against a schema, the model statistically</div><div class="rd-svg" id="tq-ml3"></div>
-<p class="cap">Most "ML testing" failures come from testing only the code. Eugene Yan's {{How to Test Machine Learning Code and Systems|https://eugeneyan.com/writing/testing-ml/}} (2020) splits model tests into pre-train tests (shapes, the loss goes down, no label leakage) and post-train tests ("Post-train tests check if the learned logic is expected"); Google's {{ML Test Score|https://research.google/pubs/the-ml-test-score-a-rubric-for-ml-production-readiness-and-technical-debt-reduction/}} (Breck et al., 2017) lists "28 specific tests and monitoring needs" across data, model development, infrastructure and monitoring, still the best checklist for production readiness.</p></div></div></div></div></div>
-<section id="s-ml-seeds">
-<h3>Seeds and tolerances: deterministic enough to test</h3>
-<p>ML code is full of randomness (shuffles, initialisation, dropout, sampling). Pass a seeded generator in (<code>rng = np.random.default_rng(0)</code>) rather than using global state, and set seeds for <code>random</code>, NumPy and PyTorch in a fixture. Even then, exact equality on floats is the wrong check:</p>
-<div class="term" id="float-out"></div>
-<p>The same million <code>float32</code> numbers, summed forwards and backwards, give different answers, because floating-point addition is not associative. Parallel hardware sums in whatever order its threads finish, so GPU results can change between runs and versions: PyTorch states that "completely reproducible results are not guaranteed across PyTorch releases, individual commits, or different platforms", and offers <code>torch.use_deterministic_algorithms(True)</code> at some speed cost ({{PyTorch reproducibility notes|https://docs.pytorch.org/docs/stable/notes/randomness.html}}). So numeric tests assert with a tolerance chosen for the precision: <code>np.testing.assert_allclose(got, want, rtol=1e-5)</code> for float32, looser for bf16, and never <code>==</code>.</p>
-
+<p>The tests run the app and the stub in the test process, Postgres real (section 3), joined by two links, neither a network. (1) The test calls the app through its <code>app_client</code> fixture, FastAPI's test client. (2) The app calls the stub through its model client's transport (section 2), set to httpx's <code>ASGITransport</code>, which calls an ASGI app (the Python standard for async web apps) as a function: it runs the stub to its end, or its error, before handing anything back, so nothing streams. The <code>user</code> fixture makes a new user with 100 credits and one conversation, handed to the test as <code>h</code>, its <code>Authorization</code> header, and <code>cid</code>, the conversation's id. One of the tests:</p>
+<pre class="code"># xfail: expected to fail until the app has a deadline (explained below the table)
+@pytest.mark.xfail(strict=True, reason="the app has no default model deadline yet (lesson 11 adds one)")
+def test_model_hang_without_a_deadline_still_answers_within_a_second(app_client, user):
+    h, cid = user
+    app_client.stub.MODE.update(mode="hang", hang_s=3.0)      # inject the fault: the model stalls for 3 s
+    t0 = time.perf_counter()
+    app_client.post(f"/v1/conversations/{cid}/messages", headers=h, json={"content": "hi", "max_tokens": 3, "stream": False})
+    # max_tokens does not matter: the stall ends with no token
+    took = time.perf_counter() - t0
+    assert took &lt; 1.0, f"the user waited {took:.2f} s"</pre>
+<div class="tw"><table class="dl-t" id="l3-fault-t">
+<tr><th>Injected fault</th><th>What the user got</th><th>Seconds until the answer (the stub's own delays set to zero)</th><th>Credit</th><th>Test</th></tr>
+<tr><td>None (a normal 5-token reply)</td><td>@FI_OK_STATUS@, the reply, stored</td><td class="n">@FI_OK_S@</td><td>1 spent</td><td><span class="l3-res p">pass</span></td></tr>
+<tr><td>The model answers with an error</td><td>@FI_ERR_STATUS@</td><td class="n">@FI_ERR_S@</td><td>refunded</td><td><span class="l3-res p">pass</span></td></tr>
+<tr><td>The model hangs; the request sets a 300 ms deadline</td><td>@FI_DL_STATUS@</td><td class="n">@FI_DL_S@</td><td>refunded</td><td><span class="l3-res p">pass</span></td></tr>
+<tr><td>The model hangs for 3 s; no deadline (the app's default)</td><td>@FI_HANG_STATUS@ and an empty reply, stored, after the whole stall</td><td class="n bad">@FI_HANG_S@</td><td>1 spent</td><td><span class="l3-res f">fail</span> (expected: <code>xfail</code>)</td></tr>
+<tr><td>The model's stream stops after 5 tokens</td><td>@FI_CUT_STATUS@, no reply stored</td><td class="n">@FI_CUT_S@</td><td>refunded</td><td><span class="l3-res p">pass</span></td></tr>
+</table></div>
+<details class="why"><summary>How this was measured</summary><div>Each row is one test of <code>src/lab/test_model_call.py</code>, which records the status, the balance after the request (100 at the start) and whether a reply was stored; the same in all three runs. "Seconds" is the request alone, timed inside the test, median of three. The stub's timings are set to zero here, so only the injected faults take time; the credit column reads the balance.</div></details>
+<details class="why"><summary>Where does the 300 ms deadline come from?</summary><div>The test sets it itself: the course's app reads lab settings from the query string, and the test sends <code>?model_timeout_ms=300</code>. Without it there is no deadline: the app's default is none.</div></details>
+<p><b>What the tests found.</b> The app handles an error and a hang with a deadline: 503, refunded, fast. Without a deadline it waits as long as the model does (@FI_HANG_S@ s, the stall set here), then stores an empty reply and keeps the credit: the stub ends its stream with no token and no error, and the handler stores what it got. Lesson 11, {{Reliability engineering|n:3ef5c17b0d0d8152b8dececf34196174}}, fixes it with deadlines on every call. The test stays in the suite until then, marked as an expected failure (<code>@pytest.mark.xfail(strict=True)</code>), so the suite stays green.</p>
+<details class="why"><summary>Why mark a failing test instead of leaving it red, and how is that not ignoring red?</summary><div>pytest still runs an <code>xfail</code> test and reports it as an expected failure, so the rest of the suite can block a merge when it fails (section 9); <code>strict</code> turns the run red the day the test unexpectedly passes, so the mark is removed once the app is fixed. That is not ignoring red (section 1): the failure is written down with its reason and checked on every run, while a test that fails on correct code is noise. It differs from quarantining (section 8: running a test without letting it block a merge), which is for a test whose result cannot be trusted; <code>xfail</code> is for a trustworthy test of a known, unfixed bug.</div></details>
+<p><b>The cut that passed.</b> The last row passed: in this process, a reply cut after 5 tokens was refunded; over a real network (section 6) it was not. The difference is where the cut lands in the handler, sketched here (condensed from <code>chatapp/main.py</code>, lines 208 to 291; not the code itself):</p>
+<pre class="code">spend one credit; store the user's message
+try:
+    first = await model.first_token(...)          # wait for the first token
+except (ModelError, OSError, TimeoutError, ...):  # A: the in-process cut lands here
+    refund the credit; answer 503
+if not streaming: read the rest, store the reply  # a network cut here: 500, credit kept (untested)
+async def stream():                               # no except below
+    yield first
+    async for token in rest: yield token          # B: the network cut lands here
+    store the reply                               # only if the stream ends normally
+return the stream to the user</pre>
+<p>In-process the cut (the stub raises <code>ConnectionResetError</code>, a kind of <code>OSError</code>) reaches the app at A, before any token: refunded. Over a network it lands at B, after 5 tokens: nothing refunds, nothing is stored. The in-process test tested a situation production never has.</p>
+<p class="slogan">Break the dependency on purpose, then check what the user got.</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "testing the model call means checking that its replies are good"</div>Tests here check the app's behaviour around the model: charged once, refunded on failure, answered in time, nothing half-stored. Whether a reply is good is a different question with a different answer: a score over a set of prompts with a threshold, not pass or fail. That is an <b>eval</b> (evaluation), and it belongs to the {{Topic: evaluation-and-llm-judges|n:3c65c17b0d0d8181b351e1b8fc6a1546}} and {{Production eval engineering|n:3c65c17b0d0d81b39ad9e96193d21adc}}. A suite needs both; neither replaces the other.</div>
+<details class="why"><summary>Why does the in-process transport not stream?</summary><div>httpx's <code>ASGITransport</code> (httpx @V_HTTPX@, <code>httpx/_transports/asgi.py</code>) runs the called app to completion, appending every piece of its body to a list, and only then builds the response it returns. So the caller sees the whole body at once, after the called app has finished; if the called app fails part-way, the error is raised to the caller before any of the body is delivered. That is right for most tests and wrong for any test about streaming. Use a real server (section 6) for those.</div></details>
+<details class="dl-chk"><summary><b>Check (optional):</b> name the claim the cut test makes, in one sentence a user would understand.</summary><div>"If my reply breaks part-way, I either get it saved or I get my credit back." The app currently breaks that claim over a real network; section 6 shows the numbers.</div></details>
+<p class="recap"><b>So far:</b> fault injection makes the model fail on purpose. With a deadline the app answered a hang in @FI_DL_S@ s and refunded; without one the user waited @FI_HANG_S@ s; a cut reply looked fine in-process because the test transport does not stream. Next: some failures appear only when the real pieces run as they do in production. How do you test the whole running app?</p>
+<details class="why"><summary>Sources</summary><div class="srcs">Sources: this page's <code>src/lab/test_model_call.py</code> run by <code>l3_runs.py model</code> (<code>src/runs/l3_model.json</code>, three repeats); the app's <code>chatapp/main.py</code> (the send handler) and the world's model stub (<code>src/world/model_stub</code>, its modes); httpx @V_HTTPX@ source, <code>_transports/asgi.py</code>. Testing code that calls a model in depth (contracts on structured output, a fake model server, recorded replies, snapshot tests of prompts, where evals take over): Advanced A7.</div></details>
 </section>
-<div class="s3sp"><div class="s3L"><section id="s-smoke"><h3>The training smoke test</h3>
-<p>Unit tests cannot see wiring bugs in a training loop: labels shuffled separately from inputs, the wrong tensor detached, a loss that is computed but never back-propagated. The cheapest catch is a <dfn id="g-smoke">smoke test</dfn>: train on ten examples for a few hundred steps and assert the model memorises them.</p>
-
-<details class="dp"><summary>The smoke test's code and output</summary><div class="b">
-<div class="cvh"><span class="real">real</span> <code>experiments/mlt/test_smoke.py</code></div>
-<pre class="cv py">def test_overfits_ten_examples():
-    losses = train(*ten_examples())
-    assert losses[-1] &lt; 0.1 * losses[0]       # a correct loop memorises 10 examples
-
-def test_smoke_catches_shuffled_labels():
-    losses = train(*ten_examples(), bug=True)  # labels shuffled apart from their inputs
-    assert not losses[-1] &lt; 0.1 * losses[0]   # the broken loop cannot</pre>
-<div class="term" id="smoke-out"></div>
-</div></details>
-<p>With a real model, use the smallest configuration that exercises the code path (two layers, a tiny vocabulary, or a 0.5B-parameter checkpoint), on CPU if possible, in seconds. It runs on every pull request; the full training run never does.</p>
-
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card"><div class="fig" style="margin:0"><div class="ft">A correct loop memorises ten examples; a loop with shuffled labels cannot</div><div class="rd-svg" id="tq-smoke"></div>
-<p class="cap">Loss over 500 steps on 10 examples, a tiny NumPy logistic regression standing in for a real model (<code>experiments/mlt/smoke_out.json</code>). The test's threshold is 10% of the starting loss.</p></div></div></div></div></div>
-<section id="s-ml-tail">
-<h3>Model behaviour: where tests end and evals begin</h3>
-<p>Behavioural test sets borrow unit-test ideas for models. CheckList ({{Ribeiro et al., ACL 2020|https://aclanthology.org/2020.acl-main.442.pdf}}) names three kinds: <b>minimum functionality</b> tests (simple cases the model must get right), <b>invariance</b> tests ("label-preserving perturbations": a paraphrase or a swapped name must not change the answer) and <b>directional</b> tests (adding "answer in French" must change the language). Because a model passes them statistically, they are scored with a threshold and per-slice results, versioned with the prompt, and wired in as a merge gate; that machinery is on {{Production eval engineering|n:3c65c17b0d0d81b39ad9e96193d21adc}}.</p>
-<details class="dp"><summary>Where test inputs come from <span class="mute">(literals, factories, generated, golden files, cassettes, sampled production data)</span></summary><div class="b">
-<p>Bad test data is a quiet source of bad tests: fixtures nobody understands, copies of production that leak personal data, shared files one test edits and another depends on. The options, from smallest to largest:</p>
-<div class="tw"><table><thead><tr><th>Source</th><th>Use it for</th><th>Watch out for</th></tr></thead><tbody>
-<tr><td><b>Literal inputs in the test</b> (a 3-row data frame, a dict)</td><td>Almost every unit test: the expected result can be checked by eye.</td><td>Copying the same 30-line literal into many tests; move it to a fixture.</td></tr>
-<tr><td><b>Factories and builders</b>: a function <code>make_chat(**overrides)</code> with sensible defaults</td><td>Domain objects with many fields, where each test cares about one or two.</td><td>Defaults that hide what the test depends on: pass the field the test is about explicitly.</td></tr>
-<tr><td><b>Generated inputs</b> (Hypothesis strategies)</td><td>Large input spaces (<a href="#s-prop">section 6</a>).</td><td>Strategies narrower than real data.</td></tr>
-<tr><td><b>Golden files</b>: a reviewed input and expected output on disk</td><td>Transforms over bigger data, rendered outputs (<a href="#s-llm">section 7</a>).</td><td>Files nobody reviews when they change.</td></tr>
-<tr><td><b>Recorded traffic</b> (VCR cassettes)</td><td>Third-party APIs (<a href="#s-llm">section 7</a>).</td><td>Secrets and personal data in the recording; recordings going stale.</td></tr>
-<tr><td><b>Sampled production data</b></td><td>Realistic edge cases nobody would invent; eval sets.</td><td>Personal data: anonymise or synthesise, and record where it came from and when.</td></tr>
-</tbody></table></div>
-<p>Two rules keep it sane. <b>Each test creates what it needs and leaves nothing behind</b> (the rollback fixture, <code>tmp_path</code> for files), so tests can run in any order and in parallel. <b>Large datasets are versioned, not copied</b>: keep them out of git (DVC, Git LFS or object storage with a version in the path), pin the version the test uses, and keep a tiny sample in the repository for the fast tests.</p></div></details>
-</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">How long the user waited, per injected fault</div>
+<div id="l3-fig-fault" class="rd-svg"></div>
+<p class="an-cap">The setup: the app and the model stub in the test process, Postgres in a container, the stub's normal timings set to zero. One bar per injected fault, the time from the request to the app's answer; the label says what the user got. The dashed line is the 1 s the test allows.</p>
+</div><div class="card">
+<div class="rd-ph">The same cut, in the test process and over a network</div>
+<div id="l3-fig-cut" class="rd-svg"></div>
+<p class="an-cap">The setup: the stub cuts the reply after 5 tokens (<code>mode="cut"</code>). Top, <code>test_model_call.py</code> in one process: the transport buffers the reply, so the app's refund branch runs (measured: @FI_CUT_STATUS@, balance @FI_CUT_BAL@ of 100, no reply stored). Bottom, <code>test_e2e.py</code> against the running stack: the tokens arrive first, so the error comes where nothing refunds (measured: @E2E_CUT_TOK@ tokens, 1 credit spent, no reply stored).</p>
+</div></div></div></div>

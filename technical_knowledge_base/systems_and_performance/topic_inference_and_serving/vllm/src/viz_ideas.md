@@ -42,3 +42,19 @@ methods to snapshot objects each step). It worked well and is reusable for SGLan
 | VL21 | 3D CUDA graphs captured per batch size against eager launches | rejected: the page measures nothing about graphs (the CPU image has none); a figure would be invented |
 | VL22 | 3D V1 against V2 runner rows | rejected: a toggle between two row tables is flat; kept 2D (VL16) |
 | VL23 | 3D for the recorded stepper (48 to 121 steps) | rejected: a long replay whose outcome the reader drives; kept a 2D widget (no autoplay) that opens on A2's admission or the first preemption |
+
+## Lesson 6 Reading tab (2026-12-21; the rows above now describe the Advanced tab)
+| Id | Idea | Section | Decision |
+|---|---|---|---|
+| L6-1 | The puzzle: predicted GPU ms per request at 4.4, 1.8 and 1.0 prompts a step, stacked decode share, its prompt, the fixed price | opening, 6 | built (2D bars; same data in section 6) |
+| L6-2 | Process split, TP1 against TP2, measured threads and memory | 1 | built (2D boxes) |
+| L6-3 | One turn of the loop on a real logged step | 2 | built (animation: the change of stage is the point) |
+| L6-4 | 80 logged steps as bars, closed loop against random arrivals | 3 | built (static strip with a toggle) |
+| L6-5 | The KV cache manager's three calls in one step | 4 | built (static) |
+| L6-6 | Scheduler output against the GPU slot tables (Model Runner V2) | 5 | built (static) |
+| L6-7 | Async scheduling timeline, without and with | 7 | built (two-step animation) |
+| L6-8 | Attention backends at 1 and 256 users | 8 | built (bars, world numbers) |
+| L6-9 | Six first replies, client against vLLM's TTFT | 9 | built (bars) |
+| L6-10 | 3D of anything above | | rejected: no depth carries information here |
+| L6-11 | CUDA graphs worth: ms per token at 1 user, default, piecewise, eager | 6 | built (bars), review round 2 |
+| L6-12 | Head packing before and after: 7 query heads in one tile reading each cache block once, against a tile each | 7 | built (toggle, drawn from flash_api.cpp, not traced), review round 2 |

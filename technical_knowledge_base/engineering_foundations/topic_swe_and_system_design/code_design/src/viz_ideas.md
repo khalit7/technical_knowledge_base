@@ -1,5 +1,21 @@
 # Visual ideas built and rejected (Code design)
 
+## Lesson 4 rebuild (2026-12-21): the Reading's visuals
+All 2D, each beside the idea it shows; the four 3D stages of 2026-11-07 were dropped (depth carried no information) and their step lists kept as plain lists in Advanced.
+| Where | Visual | Why | Data |
+|---|---|---|---|
+| Opening | the app's system diagram, the send handler marked (world `systemDiagram`) | where the code lives | the world |
+| 1 | stepper `sx-l4-cx`: step 0's 83 lines as bars coloured by concern, the charge's separate runs, then step 10 | mixed concerns made visible | `lab/concerns_step0.py` via `runs/l4_steps.json` |
+| 2 | the 14 tests as cards, coloured by group | what the safety net pins | `tests_v1/` names |
+| 3 | stepper `sx-l4-ref`: lines and complexity per step, the 14 tests as squares, the rewrite last | each step tested; the rewrite's 4 reds | `runs/l4_steps.json` |
+| 4 | step 10's functions as modules (interface against hidden lines) | deep against shallow, on the app | `l4_page.py` |
+| 5 | import graph of the app's modules | seams and dependency direction | `l4_page.py` |
+| 6 | fix A's step 10 diff with labelled comments | a real review | `fixes/` |
+| 7 | the AI-style mocked test beside what it misses | the mock passes on both | `ai_test/` |
+| Summary | the system diagram with what still breaks | hand-off to lesson 5 | the world |
+
+## The earlier version (now the Advanced tab)
+
 The page's question: *what makes Python code cheap to read and safe to change, and how do you get there from code that already exists?* The reader has never maintained a large codebase, so the strongest visuals are **real code changed and run**: the backend API page's real handler refactored step by step with its tests and metrics measured at every step, a tangled LLM call measured before and after, and review diffs whose problems were demonstrated by running them. All Reading animations use `RD.anim` (copied from the root via building_a_backend_api).
 
 ## Built

@@ -1,7 +1,7 @@
 // ---- Reading section 4: four queue policies on one queue, round by round (was the Scheduling lab tab). A widget the reader drives
 // (its round count depends on the settings: the long-replay rule, case b): it never plays by itself and opens on round 1; Fig. 3 (42_js_sc_sched.js) tells the story ----
 (function(){
-  const root=document.getElementById('sgs-anim-card'),rd=document.getElementById('t-read');if(!root||!window.SG)return;
+  const root=document.getElementById('sgs-anim-card'),rd=document.getElementById('t-adv');if(!root||!window.SG)return;
   const $=id=>document.getElementById(id),fmt=n=>Math.round(n).toLocaleString('en-US');
   const POL=['fcfs','lpm','dfs-weight','random'];let mode='fcfs',res=null,A=null,trace=null,prm=null;
   const col=d=>'hsl('+Math.round((d*360/Math.max(1,prm.nd))+15)%360+',62%,52%)';

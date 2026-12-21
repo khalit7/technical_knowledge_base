@@ -1,0 +1,66 @@
+
+<section id="sl-sum">
+<h2>Summary for later</h2>
+<p><b>You can now</b> say why one long prompt freezes every other user's stream (one step holding all of it: 917 ms on the desk) and how chunked prefill and the token budget turn the freeze into short stutters (168 ms at 2,048) at almost no cost to the long prompt; choose a latency target for a chat service and judge a server against it on its p99s; read latency against an arrival rate and find the knee, and from completions at overload the ceiling for that arrival pattern; check a benchmark with Little's law; count goodput and pick the operating point by it; and design a load test that does not flatter the server (open-loop Poisson arrivals, the stalls it would hide, warm-up, the cache's state).</p>
+<div class="sum">
+<p class="slogan">Throughput is what the box does; latency is what the user feels.</p>
+<p><b>This lesson's 10 core ideas:</b></p>
+<ol class="dl-core">
+<li><b>The generation stall</b>: a step that holds a long prompt whole makes every running stream wait for it: 917 ms for a 12,040-token document, while the typical gap stays 10.9 ms; only the longest gap shows it, not the p99 or TPOT.</li>
+<li><b>Chunked prefill</b>: a long prompt is read in pieces that fit the step's token budget, beside every running stream's next token: six stutters of 127 to 166 ms instead of one 917 ms freeze; the document's first token 930 against 935 ms.</li>
+<li><b>The token budget trade-off</b>: the budget sets the longest pause (one budget step) against long prompts' first token (each extra piece about 8 ms here); 2,048 is where the curve bends on the desk.</li>
+<li><b>Open and closed loops</b>: a closed loop's users wait for their answers, so it sends at the rate the server allows, often in waves; an open loop sends at moments fixed in advance (Poisson for a chat service). 64 closed-loop users: p99 first token 1,962 ms; Poisson arrivals at 12 a second: 204 ms (<code>vllm bench serve</code>, one run each).</li>
+<li><b>Latency targets (SLOs)</b>: a promise on percentiles of TTFT and TPOT. MLPerf's interactive pair for an 8B model, 500 ms and 30 ms: the desk keeps it up to 12 requests a second, and the pace breaks first, because the arriving prompts' prefill takes a third of every second (with 16-token prompts, TPOT stays 10.7 ms). The pair does not watch the longest gap.</li>
+<li><b>Queueing delay and the knee</b>: latency turns steep as the arrival rate nears the ceiling, the most the server completes per second for that arrival pattern, and past it the queue grows with the run. The desk's ceilings: 16.4 a second for a burst, 16.1 for a closed loop of 256 users (the capacity), about 14 for Poisson arrivals, about 12.7 evenly spaced, because a step holding a prompt takes 79 ms against 25 for decodes alone and spread-out prompts sit in more steps. Under Poisson arrivals the first token is flat to 12 a second (&rho; = 0.86), the knee lies between 12 and 14, 14 is at the ceiling and 15 is overload. Evenly spaced arrivals removed the tail at 12 but did worse at 14 and 15: the knee is chance bunching below the ceiling, and the ceiling itself.</li>
+<li><b>Little's law</b>: L = &lambda;W, within about 1% on every run; a free check of a benchmark, and the queue's wait from its length.</li>
+<li><b>Goodput</b>: the requests a second that met the target; 11.5 at 12 a second, then it collapses (6.6 at 14) while throughput still rises. The goodput peak is the operating point.</li>
+<li><b>Coordinated omission</b>: a closed-loop client stops sending while the server stalls, so it never measures the requests users would have sent. A 3 s pause: 4 slow requests recorded by the closed loop, 63 by the open loop.</li>
+<li><b>Warm-up and cache state</b>: the first request after a start paid about 85 ms that vLLM's own metric missed (a one-time tokenizer dump, lesson 6); the same benchmark run twice found 87.5% of its prompts cached and a first token 4.1 times faster.</li>
+</ol>
+<p><b>Formulas:</b></p>
+<ul>
+<li>pieces of a prompt = &lceil;prompt tokens &divide; (budget &minus; running streams' tokens)&rceil;</li>
+<li>prompt share of a second &ge; arrival rate &times; prompt tokens &times; 13.05 GFLOP &divide; 220.7 TFLOP/s; TPOT &ge; decode step &divide; (1 &minus; that share)</li>
+<li>a step's time &ge; (prompt tokens &times; 13.05 GFLOP + decodes &times; 14.14 GFLOP + attention) &divide; 220.7 TFLOP/s, attention for a piece of k tokens after o earlier ones = 4 &times; k &times; (o + k/2) &times; 128 &times; 28 &times; 28 FLOP (each of the k tokens attends to the o earlier ones and, on average, half of the piece itself)</li>
+<li>TPOT = (time to the last token &minus; TTFT) &divide; (output tokens &minus; 1)</li>
+<li>utilisation &rho; = arrival rate &divide; the ceiling for that arrival pattern (on the desk about 14 requests a second for Poisson arrivals, about 12.7 evenly spaced; the capacity, 16.1, is the closed loop's)</li>
+<li>L = &lambda; &times; W; mean wait in the queue = mean number waiting &divide; &lambda;</li>
+<li>goodput = requests meeting every target &divide; the run's length</li>
+<li>wrk2's correction: a sample v at normal interval T also records v &minus; T, v &minus; 2T, &hellip; while at least T</li>
+</ul>
+<p><b>The puzzle, answered.</b></p>
+<div class="tw"><table class="dl-t">
+<tr><th>Measured on the desk</th><th>Why</th><th>Section</th></tr>
+<tr><td><code>vllm bench serve</code>'s default: first token 11,765 ms median</td><td>All 512 requests sent at time 0: a burst; 256 run, 256 queue. It measures the queue, not a user</td><td>4, 6</td></tr>
+<tr><td>64 at a time: 392 ms median, 1,962 ms p99</td><td>A closed loop: its users start together and send in waves; the p99 is the first wave (this lesson's own repeat)</td><td>4</td></tr>
+<tr><td>12 a second at random: 90 ms median, 204 ms p99</td><td>Poisson arrivals below the knee: what independent users meet, within the 500 ms target</td><td>4, 5, 6</td></tr>
+<tr><td>A chat stream froze for 917 ms</td><td>A 12,040-token document read in one step, chunking off; with chunking on, six stutters of 127 to 166 ms</td><td>1, 2</td></tr>
+</table></div>
+<p><b>An honest load test of a serving engine:</b> open-loop arrivals at stated rates (Poisson unless your traffic says otherwise), swept up to and past the knee; real prompt and answer lengths, and whether end-of-sequence was ignored (ignoring it makes every answer full length, which real users' answers are not); the target pair and goodput beside throughput; p99s and the longest inter-token gap, with repeats and their spread; warm-up requests left out; the prefix cache's state stated (seeds, resets, salts); the versions, flags and hardware; and the client checked (Little's law against the server's counts).</p>
+<div class="tw"><table class="dl-t">
+<tr><th>Term</th><th>Meaning</th></tr>
+<tr><td>Generation stall</td><td>Every running stream waiting for one step that holds a long prompt</td></tr>
+<tr><td>Chunked prefill, piece</td><td>Reading a prompt over several steps; the part read in one step</td></tr>
+<tr><td>Token budget (<code>max_num_batched_tokens</code>)</td><td>The most tokens of work in one step: 2,048 by default on this card (a setting, not the card)</td></tr>
+<tr><td>TTFT, TPOT, ITL</td><td>Time to the first token; a request's mean gap after it; every single gap</td></tr>
+<tr><td>Closed loop, open loop, Poisson arrivals</td><td>Fixed users who wait for answers; requests sent at moments fixed in advance; moments at random, independent, at a mean rate</td></tr>
+<tr><td>SLO, good request</td><td>A promise on latency percentiles; a request within every limit</td></tr>
+<tr><td>Queueing delay, utilisation, knee, ceiling, capacity</td><td>Time waiting before the first step; arrival rate over the ceiling for that arrival pattern; where latency turns steep; the most the server completes per second for an arrival pattern (here 16.4 for a burst, about 14 for Poisson arrivals, about 12.7 evenly spaced); the course's capacity, the ceiling for a closed loop of 256 users (16.1 a second)</td></tr>
+<tr><td>Little's law</td><td>Mean number inside = rate through &times; mean time inside</td></tr>
+<tr><td>Goodput</td><td>Good requests per second</td></tr>
+<tr><td>Coordinated omission</td><td>A client that waits for the server and so does not send, or measure, during a stall</td></tr>
+<tr><td>Warm-up, cache state</td><td>One-off costs of a server's first requests; what the prefix cache holds when the test starts</td></tr>
+</table></div>
+</div>
+<div class="s3sp"><div class="s3L">
+<p>The figure on the right puts the lesson in one picture: the same chat request at three loads.</p>
+<p><b>What is still broken.</b> Every number in this lesson was read from outside vLLM: by the client, and by the server's counters. Why a step that carries a prompt costs about 24 ms more than the prompt's arithmetic (FlashAttention 2 stops packing the decoders' heads: {{lesson 6, section 7|n:3c65c17b0d0d8113b976d8bcaf2c0722#en-mix}}), where the first reply's 85 ms went (a one-time tokenizer dump on the first log-probability request: {{lesson 6, section 10|n:3c65c17b0d0d8113b976d8bcaf2c0722#en-met}}), and what exactly the scheduler does in each step are inside the engine. <b>Next: lesson 6, {{Inside vLLM: the engine, step by step|n:3c65c17b0d0d8113b976d8bcaf2c0722}}</b>, opens the engine and follows one request through its processes, its scheduler loop and its metrics.</p>
+<p class="small mute">The Advanced tab keeps the scheduler's rules in vLLM 0.35.0's source, the budget on llama-server and in the older pages' simulator, priority, fairness and shortest-first scheduling, three definitions of goodput, the older pages' load-test experiment and checklist, the load-test tools and their defaults, and every run's details.</p>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">One chat request at three loads: the wait and the pace are what the load changes</div>
+<p class="setup">Each bar is one request on the desk (512 tokens in, 256 out), all to the same time scale, from section 5's Poisson runs (medians): the first token, then 255 tokens at the median TPOT. 2 a second: 55 ms, then 10.6 ms a token (2.8 s in all). 12 a second: 95 ms, then 20.5 ms a token (5.3 s). 18 a second, beyond the ceiling: 3.1 s waiting in the queue and in prefill, then 69 ms a token (20.7 s).</p>
+<div id="sl-tl"></div>
+<p class="an-cap">Lit: the wait for the first token and the decode steps, the two things a user feels.</p>
+</div></div></div></div>
+</section>
+</div>

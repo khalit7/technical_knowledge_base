@@ -1,8 +1,8 @@
 """Build parts/30_js_data.js (window.CD) from the measured inputs. Run after any measurement:
   python3 gen_data.py
-Inputs: inputs/refactor_steps.json (refactor/run_steps.py), inputs/llmcall.json (llmcall/measure.py),
+Inputs: inputs/refactor_steps.json (old_refactor/run_steps.py), inputs/llmcall.json (llmcall/measure.py),
 inputs/bench_models.json (bench/bench_models.py), inputs/review_proofs.json (review/proofs.py),
-inputs/probe_untested.json (refactor/probe_untested.py), and refactor/steps/step9.py (module depth).
+inputs/probe_untested.json (old_refactor/probe_untested.py), and old_refactor/steps/step9.py (module depth).
 """
 import ast, json, pathlib, re
 
@@ -29,7 +29,7 @@ for s in rs["steps"]:
 
 # Module depth (Ousterhout): for each helper in the final step, interface = parameters a caller must
 # supply, implementation = source lines of the body. Both counted from the real file.
-src = (HERE / "refactor" / "steps" / "step10.py").read_text()
+src = (HERE / "old_refactor" / "steps" / "step10.py").read_text()
 lines = src.splitlines()
 depth = []
 WANT = ["who", "take_token", "enforce_rate_limit", "current_owner", "request_fingerprint", "claim_key",
@@ -53,7 +53,7 @@ def helpers(path, want):
             out.append({"name": n.name, "params": len(n.args.args) + len(n.args.kwonlyargs),
                         "body": sum(1 for l in ls[lo:n.end_lineno] if l.strip() and not l.strip().startswith("#"))})
     return out
-depth9 = helpers(HERE / "refactor" / "steps" / "step9.py", WANT + ["release_key"])
+depth9 = helpers(HERE / "old_refactor" / "steps" / "step9.py", WANT + ["release_key"])
 release_calls = {str(s["step"]): s["handler"].count("release_key(") for s in rs["steps"] if s["step"] in (9, 10)}
 
 # Functional core, imperative shell (Fig. 5): every function and method of llmcall/after.py with its group (from the file's own

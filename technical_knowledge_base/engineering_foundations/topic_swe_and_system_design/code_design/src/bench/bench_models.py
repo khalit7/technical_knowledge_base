@@ -54,7 +54,15 @@ for name, f in cases.items():
     best = min(timeit.repeat(f, number=N, repeat=7)) / N * 1e9
     out[name] = round(best, 1)
     print(f"{name:42s} {best:8.1f} ns")
-env = {"date": str(date.today()), "python": platform.python_version(), "machine": platform.machine(),
+def cpu_name():
+    """The CPU's model name (Linux: /proc/cpuinfo; elsewhere the platform's processor string)."""
+    try:
+        return next(l.split(":", 1)[1].strip() for l in open("/proc/cpuinfo") if l.startswith("model name"))
+    except (OSError, StopIteration):
+        return platform.processor() or platform.machine()
+
+
+env = {"cpu": cpu_name(), "date": str(date.today()), "python": platform.python_version(), "machine": platform.machine(),
        "platform": platform.platform(), "pydantic": md.version("pydantic"), "pydantic_core": md.version("pydantic-core"),
        "attrs": md.version("attrs"), "N": N, "repeat": 7}
 (pathlib.Path(__file__).parent.parent / "inputs" / "bench_models.json").write_text(json.dumps({"env": env, "ns_per_object": out}, indent=1))

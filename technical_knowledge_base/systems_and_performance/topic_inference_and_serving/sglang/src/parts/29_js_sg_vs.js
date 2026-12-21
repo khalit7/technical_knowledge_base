@@ -1,6 +1,6 @@
 // ---- Reading section 10 (was the SGLang vs vLLM tab): InferenceX DeepSeek-V4-Pro runs (SGD.ix from inputs/inferencex_dsv4pro_vllm_sglang.json) ----
 (function(){
-  const root=document.getElementById('sgv-card'),rd=document.getElementById('t-read');if(!root||!window.SGD||!SGD.ix)return;
+  const root=document.getElementById('sgv-card'),rd=document.getElementById('t-adv');if(!root||!window.SGD||!SGD.ix)return;
   const C=SGD.ix.cols,R=SGD.ix.rows.map(r=>{const o={};C.forEach((c,i)=>o[c]=r[i]);return o}).filter(r=>r.tput_gpu>0&&r.intvty>0);
   const $=id=>document.getElementById(id),fmt=(n,d)=>n.toLocaleString('en-US',{maximumFractionDigits:d||0,minimumFractionDigits:d||0});
   const groups={};for(const r of R){const k=r.hw+'|'+r.prec+'|'+r.isl;(groups[k]=groups[k]||{vllm:[],sglang:[]})[r.fw].push(r)}
