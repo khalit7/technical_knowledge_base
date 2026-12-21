@@ -21,7 +21,7 @@ page = open(os.path.join(H, '..', 'index.html')).read()
 chk('page embeds the data file verbatim', data_js.strip() in page)
 D = json.loads(data_js[data_js.index('=') + 1:].rstrip().rstrip(';'))
 cache = {(r['trace'], r['cap']): r for r in D['cache']}
-read = ''.join(open(os.path.join(H, 'parts', f)).read() for f in sorted(os.listdir(os.path.join(H, 'parts'))) if f.startswith('20_read'))
+read = ''.join(open(os.path.join(H, 'parts', f)).read() for f in sorted(os.listdir(os.path.join(H, 'parts'))) if f.startswith('30_tab_adv'))
 # agent cliff: "from about 70% to 97%"
 a24 = cache[('agent', 24000)]; a48 = cache[('agent', 48000)]
 chk('agent 24k about 70%', round(100 * a24['rh'] / a24['prompt']) == 70, f"{100*a24['rh']/a24['prompt']:.1f}")

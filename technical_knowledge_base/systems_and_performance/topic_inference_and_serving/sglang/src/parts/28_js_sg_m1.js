@@ -1,6 +1,6 @@
 // ---- Real-engine runs on the M1 (was the SGLang on the M1 tab), now in closed blocks of sections 3, 4, 6 and 11: renders SGD.m1 (src/m1/summarise.py) ----
 (function(){
-  const rd=document.getElementById('t-read');if(!rd||!document.getElementById('sgm-mt'))return;const $=id=>document.getElementById(id),f=(n,d)=>n.toLocaleString('en-US',{maximumFractionDigits:d||0,minimumFractionDigits:d||0});
+  const rd=document.getElementById('t-adv');if(!rd||!document.getElementById('sgm-mt'))return;const $=id=>document.getElementById(id),f=(n,d)=>n.toLocaleString('en-US',{maximumFractionDigits:d||0,minimumFractionDigits:d||0});
   function render(){if(rd.hidden)return;const m=window.SGD&&SGD.m1;if(!m)return;
     const rp=m.repro||{};let h='<table><thead><tr><th>Request</th><th class="num">Cached tokens</th><th>v0.5.21 + start-up fix only</th><th>+ cache fix (PR #42542)</th></tr></thead><tbody>';
     const a=rp.repro_overlap_on,b=rp.repro_pr42542_overlap_on;

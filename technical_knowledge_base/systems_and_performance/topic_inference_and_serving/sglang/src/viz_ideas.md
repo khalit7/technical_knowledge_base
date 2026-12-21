@@ -42,3 +42,16 @@ What the methodology lacked here: a rule for when the product under study is bug
 | SG22 | Router decision tree in 3D | - | rejected: a flowchart is flat; LLM serving in production owns the measured routing stage |
 | SG23 | DeepSeek large-scale deployment in 3D (prefill and decode pools, EP over nodes) | - | rejected: Distributed and disaggregated serving owns EP and PD with its own stages; this page has vendor numbers only, kept in a table |
 | SG24 | InferenceX curves and the hit-rate cliff in 3D | - | rejected: log-axis curves read best flat |
+
+## 2026-12-21 lesson 7 Reading tab
+
+- Opening: token arrival strips, three streams per engine at 64 users (steady-state wave), red for gaps of 100 ms or more: shows vLLM's repeated short pauses against SGLang's one long one before any number.
+- Section 1: two process columns plus a stacked memory bar per engine (weights, KV, the rest).
+- Section 2: five-step stepper of the radix tree on the first requests of the conversations trace (insert, match, split, lock, evict), the step list on the left lit with it.
+- Section 3: reuse bars with room (three servers), one turn drawn block by block, and a per-request strip with a scarce cache (all-or-nothing against partial hits).
+- Section 4: reuse and time bars per queue order, 96 and 192 questions as modes.
+- Section 5: three modes of what a step carries when a prompt arrives (vLLM mixed, SGLang prefill-first, SGLang mixed).
+- Section 6: five-server bars for first token, p99 gap and longest gap, random arrivals and closed loop as modes.
+- Section 7: router stepper over three example requests (gate, least uncached work, pressure guard).
+- Summary: one request through SGLang, each stage tagged with its section.
+- Not done: an interactive router with sliders (the rules are simple enough as three cases); a 3D view (no depth to carry).

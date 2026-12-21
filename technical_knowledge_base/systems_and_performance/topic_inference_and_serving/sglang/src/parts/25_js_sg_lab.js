@@ -1,6 +1,6 @@
 // ---- Reading section 3: the two caches live on the four traces (was the Radix lab tab) ----
 (function(){
-  const root=document.getElementById('sgt-card'),rd=document.getElementById('t-read');if(!root||!window.SG||!window.SGD)return;
+  const root=document.getElementById('sgt-card'),rd=document.getElementById('t-adv');if(!root||!window.SG||!window.SGD)return;
   const CAPS=[6000,8000,12000,16000,24000,32000,48000,64000,96000,1000000];
   const DESC={chat:'240 requests: conversations of 4 turns, 90% of them under one of 3 system prompts of 600 tokens; each turn resends the whole conversation. From the root simulator\'s generator (seed 7).',
     agent:'200 requests: conversations of 10 turns under one 2,000-token system prompt, turns 15 s apart, so up to about 4,800 tokens of history per request (seed 11).',
