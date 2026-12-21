@@ -1,0 +1,55 @@
+<section id="en-sum">
+<h2>Summary for later</h2>
+<p><b>You can now</b> name vLLM's processes and say what each does; write its engine loop; say where cache blocks are found, handed out, named and freed in that loop; say which steps run as CUDA graphs and what that is worth; explain why the same requests give fewer answers a second when they arrive one at a time; say what async scheduling hides; check a server's knobs from its log and <code>/metrics</code>; diagnose a slow server from its metrics and step log; and debug an engine that will not run on a new GPU.</p>
+<div class="sum">
+<p class="slogan">An engine is a scheduler wrapped around a model runner.</p>
+<p><b>This lesson's 11 core ideas:</b></p>
+<ol class="dl-core">
+<li><b>The process split</b>: an API server (HTTP, text, streaming) and an engine core (the loop, and with one GPU the model), plus one worker per GPU with more than one; on the desk @@p1_api_thr@@ and @@p1_core_thr@@ threads, the engine core holding @@p1_core_gpu@@ MiB of GPU memory.</li>
+<li><b>The engine loop</b>: take new requests, <code>schedule()</code>, run the model once, sample, <code>update_from_output()</code>, send; no prefill or decode phases, only steps.</li>
+<li><b>The scheduler</b>: running requests first, then waiting ones, within the token budget (2,048), the request cap (256) and the free blocks; under load admissions follow finishes, so the closed loop's waves packed @@c256_worth@@ prompts' worth per prompt-carrying step, random arrivals @@p18_worth@@.</li>
+<li><b>The KV cache manager</b>: three calls in the loop: prefix look-up and block hand-out (with naming) before a step, freeing when a request ends; the scheduler alone moves blocks.</li>
+<li><b>The model runner (Model Runner V2)</b>: each request in a GPU slot, only changes sent each step, inputs built by GPU kernels; the only GPU runner since v0.34.0.</li>
+<li><b>CUDA graphs</b>: a step's launches replayed with one call; full graphs for next-token-only steps up to 256, piecewise up to 512 tokens, eager above; worth about @@eager_c1_save@@ ms per token at 1 user on the desk, and not the cause of the arrival puzzle.</li>
+<li><b>The mixed-step price</b>: a step that carries any prompt beside decoding requests costs more, about @@kv_mix_100k@@ ms per 100,000 cached tokens above about @@kv_zero@@ (about 25 ms here), because one prompt turns off FlashAttention 2's head packing for the whole step; requests that arrive together share it.</li>
+<li><b>Async scheduling</b>: the next step scheduled while the GPU runs the current one, with placeholder tokens; turning it off cost @@na_c1_pct@@ at 1 user and @@na_c64_pct@@ of output at 64 users.</li>
+<li><b>The knobs that matter</b>: cap, budget, memory share, context length, prefix caching, chunked prefill, block size, graphs, async, attention backend, cache type, tensor parallel; defaults depend on the card; the default backend was not the fastest here (Triton @@w_tr_gain@@ more at 256 users).</li>
+<li><b>Metrics that diagnose</b>: gauges (running, waiting, cache use), histograms (time to first token, queue time, time per token), the step log; the client's own times catch the rest, such as the first log-probability request's @@first_extra@@ ms.</li>
+<li><b>Kernels on new hardware</b>: PTX newer than the driver, an old compiler, a second CUDA runtime picked up by a run-time linker; find the refusing layer, compare what the library has with what the machine has.</li>
+</ol>
+<p><b>Formulas:</b></p>
+<div class="fm">
+<p class="eq">step GPU ms &asymp; @@m_dec@@ &times; decoding requests + @@m_pr@@ per 512 prompt tokens + a mixed-step price if the step carries a prompt, about @@kv_mix_100k@@ ms per 100,000 cached tokens of the decoding batch above about @@kv_zero@@ (about 25 here; the desk, FlashAttention 2, batch near full)</p>
+<p class="eq">GPU ms per request &asymp; one full decode step + its prompt + mixed-step price &divide; prompts' worth per mixed step (prompt tokens &divide; 512); requests a second = 1,000 &divide; GPU ms per request</p>
+<p class="eq">processes = API servers + engine cores (one per model copy) + workers (one per GPU, when more than one) + a coordinator (several copies)</p>
+</div>
+<p><b>The puzzle, answered.</b></p>
+<div class="tw"><table class="dl-t">
+<tr><th>Measured on the desk</th><th>Why</th><th>Section</th></tr>
+<tr><td>Closed loop of 256 users: @@c256_req@@ requests a second; random arrivals at 18 a second, batch full: @@p18_full_fin@@ requests finished a second</td><td>A step that mixes prompts with a full batch pays about 25 ms once here (at this workload's cache fill), growing with the cached context, because one prompt turns off FlashAttention 2's head packing (Triton's price: @@g_triton_mixed@@ ms); the closed loop's admissions come in waves of about @@c256_worth@@ prompts' worth, so they share it, while random arrivals' admissions stay staggered and share it about two to a step</td><td>3, 7</td></tr>
+<tr><td>First log-probability request after a start: about @@first_extra@@ ms late at the client, unseen by vLLM's TTFT</td><td>The API server serialises the tokenizer once to find its leading-space marker, after vLLM's metric has stamped the first token</td><td>10</td></tr>
+</table></div>
+<details class="why"><summary>The terms of this lesson, in one table</summary><div><div class="tw"><table class="dl-t">
+<tr><th>Term</th><th>Meaning</th></tr>
+<tr><td>API server, engine core, worker</td><td>vLLM's front-end process; the process running the loop; one process per GPU with more than one</td></tr>
+<tr><td>Engine loop (busy loop), step</td><td>The engine core's endless loop; one forward pass over the tokens the scheduler chose</td></tr>
+<tr><td>Running, waiting</td><td>Requests already started; requests not yet admitted</td></tr>
+<tr><td>Token budget, request cap</td><td><code>max_num_batched_tokens</code> (2,048 here), <code>max_num_seqs</code> (256 here)</td></tr>
+<tr><td>Block pool, free queue, block table (lesson 4)</td><td>All cache blocks; free ones in the order freed; a request's blocks in order</td></tr>
+<tr><td>Model Runner V2, slot, slot mapping</td><td>vLLM's model runner; a request's row in the GPU tables; each token's cache position</td></tr>
+<tr><td>CUDA graph: full, piecewise, eager, capture</td><td>Recorded GPU work replayed with one call: all of it; all but attention; no graph; recording at start-up</td></tr>
+<tr><td>Async scheduling, placeholder</td><td>Scheduling one step ahead; the token counted before it exists</td></tr>
+<tr><td>Gauge, histogram, step log</td><td>A value now; counts in buckets; one line per step (<code>--enable-logging-iteration-details</code>)</td></tr>
+<tr><td>Kernel, compute capability, PTX</td><td>A GPU function; a GPU generation's number (sm_120 here); NVIDIA's portable assembly, compiled by the driver</td></tr>
+</table></div></div></details>
+</div>
+<div class="s3sp"><div class="s3L">
+<p><b>So far:</b> lesson 0 traced one request on the desk; lesson 1 found the KV cache; lesson 2 the sampler; lesson 3 shared each step among hundreds of requests; lesson 4 kept their caches in blocks; lesson 5 measured what users feel; this lesson opened the engine that does all of it and found where its time goes, step by step.</p>
+<p><b>What is still open.</b> Every choice here is vLLM's: blocks named by hashes, prompts admitted in arrival order, one way of mixing prompts and decodes. Another engine on the same card makes other choices. <b>Next: lesson 7, SGLang: the radix cache and a second design</b>: what does a different engine decide differently, and when does it win?</p>
+<p class="small mute">The Advanced tab keeps the earlier, longer walk through vLLM's code (written against v0.31.0, measured on a CPU), with what has changed since listed at its top: the request path function by function, the scheduler's policies, the KV cache manager's code, every knob and metric, the release history and a first patch.</p>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">The engine in one picture</div>
+<p class="setup">vLLM 0.35.0 on the desk (one GPU): the two processes and the loop inside the engine core, with the sections of this lesson.</p>
+<div id="en-sum-svg" class="en-fig"></div>
+</div></div></div></div>
+</section>

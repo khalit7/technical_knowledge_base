@@ -27,7 +27,10 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   if (scheme === 'light') {
     await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'no-preference' }]);
     await p.goto(page_url, { waitUntil: 'load' });
-    for (const [card, ctl, plays] of [['vl-path-card', 'vl-path-ctl', true], ['vl-async-card', 'vl-async-ctl', true], ['vl-st-card', 'vl-st-ctl', false]]) {
+    // the lesson's two animations are in Reading; the earlier page's (moved to Advanced, 2026-12-21) play once their tab is open
+    for (const [tab, card, ctl, plays] of [['t-read', 'en-loop-card', 'en-loop-ctl', true], ['t-read', 'en-async-card', 'en-async-ctl', true],
+        ['t-adv', 'vl-path-card', 'vl-path-ctl', true], ['t-adv', 'vl-async-card', 'vl-async-ctl', true], ['t-adv', 'vl-st-card', 'vl-st-ctl', false]]) {
+      await p.evaluate(t => document.querySelector(`#tabs button[data-t="${t}"]`).click(), tab); await new Promise(r => setTimeout(r, 200));
       await p.evaluate(id => document.getElementById(id).scrollIntoView({ block: 'center' }), card);
       const v0 = await p.$eval(`#${ctl}-s`, r => +r.value); await new Promise(r => setTimeout(r, 1500));
       const [v1, lab] = await p.$eval(`#${ctl}-s`, r => [+r.value, document.getElementById(r.id.replace(/-s$/, '-p')).getAttribute('aria-label')]);
@@ -48,7 +51,7 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
     // ranges: min, max, middle
     await p.evaluate(t => { document.querySelectorAll(`#${t} input[type=range]`).forEach(r => { for (const v of [r.min, r.max, (+r.min + +r.max) / 2 | 0]) { r.value = v; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); } }); }, t);
     await p.evaluate(t => { document.querySelectorAll(`#${t} select`).forEach(s => { [...s.options].forEach(o => { s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); }); }); }, t);
-    if (t === 't-read') {
+    if (t === 't-adv') {   // the recorded stepper lives in Advanced since the lesson rebuild
       // every run, every step
       const runs = await p.$$eval('#vl-st-seg button', bs => bs.length);
       for (let r = 0; r < runs; r++) {
