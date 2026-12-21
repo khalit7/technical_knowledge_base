@@ -1,5 +1,7 @@
 # Course status and how to resume (read this first after any interruption)
 
+> HANDOFF 2026-12-21: work stopped at Khalid's request; read ~/kb_data/handoff_2026-12-21/HANDOFF.md first.
+
 The inference and serving course (plan: `../course.md`, to be approved by Khalid). Khalid's answers (2026-12-19): from zero; all four goals (build, internals, judge and debug, interviews and design); both RTX 5090s with vLLM, SGLang and llama.cpp in uv venvs under `~/kb_data/inference/`, no Docker, one GPU job at a time under the bench lock; published numbers for datacenter fleets, sourced and dated; same freedom with the old children as the hardware course (reuse, restructure, retitle, merge; overlapping pages in other topics linked, not folded); after the plan is approved, run start to finish autonomously, publishing each lesson as it passes review.
 
 ## How to resume
@@ -25,6 +27,7 @@ Running again since 2026-12-20 morning: `systemd-inhibit` pid in `~/kb_data/infe
 | Lesson 5 Scheduling and latency (`scheduling_and_latency`, new) | PUBLISHED 2026-12-21 (Notion 43d5c17b0d0d813ab471d67513b22d55; prereq lesson 4) | 6 rounds + final polish; final scores: s4, s6 at 3 before polish (step-cost chain placed once in s4), rest 4-5; 57 + 9 min, Advanced 18; measured: even-arrival run, step-time run (ceiling depends on how prompts arrive) |
 | Lesson 6 Inside vLLM (`vllm`, rebuilt in place) | PUBLISHED 2026-12-21 (Notion renamed; prereq lesson 5) | 6 rounds + final polish; 45 + 17 min, Advanced 42 + 15 (old Reading); found: the mixed-step price is FlashAttention 2 head packing turned off by one prompt (about 17.6 ms per 100k cached tokens; Triton about 0), and the late first logprobs reply is the tokenizer dump (79 ms); lesson 5 wiring fix pending |
 | Lesson 7 SGLang: the radix cache and a second design (`sglang`, rebuilt in place) | PUBLISHED 2026-12-21 (Notion renamed; prereq lesson 6) | 6 rounds + final polish; final scores: expert 8.5-9 of 10, newcomer s4 and s6 at 3 before polish; 37 + 16 min, Advanced 35 + 16; found: bounded LPM never ran (fallback past 128 waiting), the router default path has no pressure guard, the tree inserts a prompt after its prefill result; router not run (cargo build denied) |
+| Lesson 8 Fewer bytes: quantization for serving (`quantization_for_serving`, new) | PUBLISHED 2026-12-21 (Notion 43d5c17b0d0d810293f7e8661353abad; prereq lesson 7) | 6 rounds + final polish + expert check of the polish (2 wording fixes); round 6: s1 3, s4 2, s5 3, recorded in src/README.md; 32 + 13 min, Advanced 11; linked from the root and lesson 7 |
 
 Wiring items found in review (2026-12-21): lesson 1's 308 requests of 768 tokens is 307 (vLLM 0.35 holds back one null block; numbers.json key vllm.kv_requests_of_768 too); lesson 3's "17% fewer tokens per second" at cap 512 is 17.5% (3,405.451 / 4,128.113); lesson 1's "1.33 ms" promise in lesson 0 should point to lesson 6; lesson 3 calls lesson 1 "(being built)".
 

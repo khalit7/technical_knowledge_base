@@ -1,0 +1,50 @@
+<div class="s3sp"><div class="s3L">
+<section id="q8-sum">
+<h2>Summary for later</h2>
+<div class="sum">
+<p><b>You can now</b> count the bytes a decode step reads for any stored format and its floor; predict a quantized model's step from the layer multiplies and the rest; read from the start-up log which kernel multiplies the weights, and from a timed step whether it keeps up; say when 8-bit and 4-bit weights raise throughput and when they do not; size the cache room with an 8-bit cache and say when it pays; and measure what a format costs on the model actually served, against a noise floor.</p>
+<p><b>This lesson's 6 core ideas:</b></p>
+<ol class="sx">
+<li><b>Weight quantization, bytes per step:</b> codes plus shared scales; the 7B reads @@w_bf16_gb@@ GB in bf16, @@w_fp8_gb@@ in fp8, @@w_awq_gb@@ in 4-bit AWQ (the 16-bit output layer included), floors @@floor_bf16@@, @@floor_fp8@@ and @@floor_awq@@ ms.</li>
+<li><b>The step rule:</b> step = layer multiplies + the rest; one user's step is @@c1_bf16@@, @@c1_fp8@@ and @@c1_awq@@ ms, because the rest (about @@pf_rest_lo@@ to @@pf_rest_hi@@ ms) does not shrink.</li>
+<li><b>Weight-only quantization (W4A16) and its kernel:</b> the same 4-bit file takes @@c1_awq@@ ms with Marlin and @@c1_awqt@@ ms with the Triton kernel; read the kernel line in the log.</li>
+<li><b>Weight-and-activation quantization (W8A8):</b> at 256 users fp8 makes @@c256_fp8@@ tokens a second against bf16's @@c256_bf16@@, the 4-bit file @@c256_awq@@: once arithmetic binds, only a faster multiply helps.</li>
+<li><b>KV cache quantization:</b> @@sum_kv@@</li>
+<li><b>Quality evaluation of a served model:</b> @@sum_q@@</li>
+</ol>
+<p><b>Formulas:</b></p>
+<div class="fm q8-fmw">
+<p class="eq">bytes per step = codes + scales (and zero points) + every multiplied matrix left in 16 bits</p>
+<p class="eq">floor = bytes per step &divide; bandwidth (@@bw@@ GB/s here)</p>
+<p class="eq">step &asymp; layer bytes &divide; the kernel's bandwidth + the rest (about @@pf_rest_lo@@ to @@pf_rest_hi@@ ms at one user here)</p>
+<p class="eq">cache room in tokens = memory left for the cache &divide; bytes per token (@@kvb_bf16@@ KiB in bf16, @@kvb_fp8@@ in fp8)</p>
+</div>
+<p><b>The settings on the desk:</b></p>
+<div class="tw"><table class="dl-t">
+<tr><th>Setting</th><th>GB per step</th><th>1 user, ms per token</th><th>256 users, tokens/s</th><th>Cache room, tokens</th><th>Perplexity change</th><th>When</th></tr>
+@@sum_rows@@
+</table></div>
+<p class="small">Cells: medians of 3 repeats (speed) or one pass over 90,024 tokens (perplexity; the noise floor is @@noise_ppl@@%). All on FlashAttention 2 except the fp8 cache, on FlashInfer. The two 4-bit rows differ in room because the Triton kernel's trial step needed @@triton_act_gib@@ GiB at its peak against Marlin's @@marlin_act_gib@@ (the start-up logs). The "When" column is the desk's: the crossings move with the card, the model and the request lengths.</p>
+<p><b>The puzzle, answered.</b> Fewer bits make tokens faster because a one-user step is a weight read: fp8 reads @@w_fp8_gb@@ GB instead of @@w_bf16_gb@@ and the step falls from @@c1_bf16@@ to @@c1_fp8@@ ms; the 4-bit file reads @@w_awq_gb@@ GB and takes @@c1_awq@@ ms. The same 4-bit file is slower than bf16 (@@c1_awqt@@ ms) when the Triton kernel leaves most of the card idle. And at 256 users 8 bits gain more than 4 because the step is arithmetic by then: fp8's W8A8 multiply runs on faster tensor cores (the 8-bit multiply, not the smaller weights, wins there), while 4-bit weights are multiplied in 16 bits.</p>
+<details class="why"><summary>The terms of this lesson, in one table</summary><div><div class="tw"><table class="dl-t">
+<tr><th>Term</th><th>Meaning</th></tr>
+<tr><td>Code, scale, zero point, group</td><td>A stored short number; the factor that maps codes back to values; the code that stands for zero; the weights that share one scale (128 in the AWQ file)</td></tr>
+<tr><td>fp8 e4m3, int4</td><td>An 8-bit float (1 sign, 4 exponent, 3 fraction bits, largest 448); a 4-bit integer code 0 to 15</td></tr>
+<tr><td>W8A8, W4A16</td><td>Weights and activations in 8 bits; weights in 4 bits, activations in 16</td></tr>
+<tr><td>Dequantize</td><td>Turn codes back into 16-bit numbers inside the kernel</td></tr>
+<tr><td>Kernel, Marlin, TritonW4A16</td><td>A GPU program; vLLM's 4-bit kernel for NVIDIA cards at small batches; a portable fallback (written for AMD's MI300)</td></tr>
+<tr><td>Compute roof, memory-bound, compute-bound</td><td>The tensor cores' top rate; a step limited by the read; a step limited by the arithmetic</td></tr>
+<tr><td>fp8 KV cache</td><td>Keys and values stored in one byte each (<code>--kv-cache-dtype fp8</code>)</td></tr>
+<tr><td>Perplexity, top-1 agreement, noise floor</td><td>e to the mean negative log-probability of the true next token; the share of positions where two models' most likely token is the same; the difference two runs of the same model show</td></tr>
+<tr><td>GGUF, Q8_0, Q4_K_M</td><td>llama.cpp's file format; its 8-bit type; its mixed 4- and 6-bit type</td></tr>
+</table></div></div></details>
+</div>
+<p><b>So far:</b> lesson 0 traced one request on the desk; lesson 1 found the KV cache; lesson 2 the sampler; lesson 3 shared each step among hundreds of requests; lesson 4 kept their caches in blocks; lesson 5 measured what users feel; lessons 6 and 7 opened two engines; this lesson stored the weights and the cache in fewer bytes and measured what that buys and costs.</p>
+<p><b>What is still open.</b> Every decode step still makes one token per user, however few bytes it reads. <b>Next: lesson 9, Local and on-device inference</b>: the same model on a laptop or a phone, where llama.cpp's GGUF files and their quantization types are the whole story, and then lesson 10, speculative decoding: several tokens from one weight read.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">Which format, by load and by what binds</div>
+<p class="setup">The desk's measurements, as in the table: one user and 256 users, FlashAttention 2.</p>
+<div id="q8-sum-svg" class="q8-fig"></div>
+</div></div></div></div>
+</div>
