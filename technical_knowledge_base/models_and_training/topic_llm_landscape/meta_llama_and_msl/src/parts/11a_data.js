@@ -46,7 +46,9 @@ const LINE=[
 ['2026-09-22','g',0,'Mac client flaw disclosed','Local malware could redirect the Mac client\'s dictation traffic and capture its authentication data.','https://cybersecuritynews.com/metas-muse-ai-agent-0-day-vulnerability/','Cybersecurity News'],
 ['2026-10-12','c',0,'Muse Wonder and Wonder Full','Meta\'s first frontier model: Wonder on the API at $4 / $20 (52 on Intelligence Index v4.3); Wonder Full, 56, only in Muse Code subscriptions. Closed weights.','https://research.meta.ai/blog/muse-wonder','Meta'],
 ['2026-10-15','o',1,'Muse Spark Open','816B total, 42B active MoE, 1M context, Muse Model License; 39 on Intelligence Index v4.3; first large open Meta model since Llama 4.','https://huggingface.co/meta-models/Muse-Spark-Open-816B-A42B','model card'],
-['2026-11-09','c',0,'Muse Ember','The smallest Muse model, for high-volume agent work; 1M context, closed weights, size undisclosed; "first model trained using Muse Wonder Full".','https://research.meta.ai/blog/muse-ember','Meta']
+['2026-11-09','c',0,'Muse Ember','The smallest Muse model, for high-volume agent work; 1M context, closed weights, size undisclosed; "first model trained using Muse Wonder Full".','https://research.meta.ai/blog/muse-ember','Meta'],
+['2026-12-16','c',0,'Muse Video 2 and Image 2','Video clips up to 30 s with image, video or audio references, $0.08 per second; images at $0.01 each. Closed.','https://research.meta.ai/blog/muse-video2-and-image2','Meta'],
+['2026-12-18','o',1,'Muse Glimmer 1.5','Same dense 30B architecture, Apache 2.0; image and video input, 1M context with a 4-bit KV cache (32 GB of RAM for 1M); INT4 and NVFP4 builds, DFlash-2 drafters, open muse-inference engine; 31 on Intelligence Index v5.1.','https://research.meta.ai/blog/muse-glimmer-1-5','Meta']
 ];
 // Training tokens per parameter for each Llama generation (Fig. 2, the overtraining stage): [generation, year, tokens note, source, models]
 // each model [name, parameters N (active per token for an MoE model), training tokens D, total stored parameters for an MoE model].

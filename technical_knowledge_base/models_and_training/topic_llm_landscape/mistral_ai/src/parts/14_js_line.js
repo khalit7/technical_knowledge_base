@@ -37,7 +37,8 @@
    ['2026-07-15','g','Next flagship (early access)','u','Partner early access to an open-weight model expected to be considerably larger than Large 3; released as Large 4 in October. Date shown is mid-July: the month is sourced, the day is not.','{{Tech Times|@tt}}'],
    ['2026-08-04','x','Shieldstral 1.0','a','Policy-adaptive guard model, text and image, 32k context, public preview.','{{Mistral|@shieldn}}'],
    ['2026-10-06','g','Mistral Large 4','p','"Le Chonk": 1T total, 52B active MoE, multimodal; public API preview at $1.36 / $4.18. 38 on Intelligence Index v4.3.','{{Mistral|@l4}}'],
-   ['2026-10-29','g','Large 4 open weights','m','Weights on Hugging Face under the Mistral Ecosystem Open-Weight License (modified MIT; model-as-a-service needs a commercial licence); 128 routed experts, 4 active plus 1 shared, 1M context, embedded DSpark draft head.','{{model card|@l4hf}}']
+   ['2026-10-29','g','Large 4 open weights','m','Weights on Hugging Face under the Mistral Ecosystem Open-Weight License (modified MIT; model-as-a-service needs a commercial licence); 128 routed experts, 4 active plus 1 shared, 1M context, embedded DSpark draft head.','{{model card|@l4hf}}'],
+   ['2026-12-17','g','Mistral 5 Flash and Nano (preview)','m','Pretrained with NVIDIA\'s Nemotron team: 422B total, 24B active and 95B, 7B active; 40 of Flash\'s 52 blocks Gated DeltaProduct linear attention, 12 sparse multi-query attention, 512 experts with 10 active in a shortcut latent MoE; 1M context; $0.21 / $0.60 for Flash. Mistral 5 Ecosystem Open-Weight License (modified MIT; model-as-a-service or over $1B annual revenue needs a commercial licence).','{{Mistral|https://mistral.ai/news/mistral-5/}}']
   ].map(([d,k,n,l,t,src],i)=>({d:new Date(d+'T00:00:00Z'),k,n,l,t,src,id:'ln'+i}));
   const ABS=[['Magistral','Mistral Small 4'],['Devstral','Mistral Small 4'],['Magistral','Mistral Medium 3.5'],['Devstral 2','Mistral Medium 3.5'],['Pixtral 12B','Mistral Large 3']];
   let range='all',filt='all';const mon=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -45,12 +46,12 @@
   const SH=n=>n.replace('Mistral ','').replace(' (early access)',' (early access)');
   function draw(){
     const narrow=$('lnSvg').clientWidth<560,W=narrow?600:880,pl=narrow?74:92,pr=16;
-    const t0=range==='all'?Date.UTC(2023,7,1):Date.UTC(2025,0,1),t1=Date.UTC(2026,9,22);
+    const t0=range==='all'?Date.UTC(2023,7,1):Date.UTC(2025,0,1),t1=Date.UTC(2026,11,31);
     const T26=Date.UTC(2026,0,1),sp=range==='all'?0.6:0.45;const x=t=>{const w=W-pl-pr;return t<T26?pl+w*sp*(t-t0)/(T26-t0):pl+w*(sp+(1-sp)*(t-T26)/(t1-T26))};
     const keep=e=>+e.d>=t0&&(filt==='all'||(filt==='open'?(e.l==='a'||e.l==='m'||e.l==='r'):e.l==='p'));
     const lanes=['g','c','r','v','s','e','x'],LH=58,top=16,H=top+lanes.length*LH+24;let s='';
     const tick=(xx,l)=>'<line x1="'+xx+'" x2="'+xx+'" y1="'+top+'" y2="'+(H-18)+'" stroke="var(--line)" stroke-dasharray="3 3"/><text x="'+(xx+3)+'" y="'+(H-5)+'" font-size="10.5" fill="var(--mute)">'+l+'</text>';
-    if(range==='all'){[2024,2025,2026].forEach(y=>s+=tick(x(Date.UTC(y,0,1)),String(y)));[4,7].forEach(m=>s+=tick(x(Date.UTC(2026,m-1,1)),mon[m-1]))}else [[2025,0,'2025'],[2025,6,'Jul 2025'],[2026,0,'2026'],[2026,3,'Apr'],[2026,6,'Jul']].forEach(([y,m,l])=>s+=tick(x(Date.UTC(y,m,1)),l));
+    if(range==='all'){[2024,2025,2026].forEach(y=>s+=tick(x(Date.UTC(y,0,1)),String(y)));[4,7,10].forEach(m=>s+=tick(x(Date.UTC(2026,m-1,1)),mon[m-1]))}else [[2025,0,'2025'],[2025,6,'Jul 2025'],[2026,0,'2026'],[2026,3,'Apr'],[2026,6,'Jul'],[2026,9,'Oct']].forEach(([y,m,l])=>s+=tick(x(Date.UTC(y,m,1)),l));
     lanes.forEach((k,li)=>{const y=top+li*LH+LH/2;s+='<line x1="'+pl+'" x2="'+(W-pr)+'" y1="'+y+'" y2="'+y+'" stroke="var(--line)"/><text x="'+(pl-6)+'" y="'+(y+4)+'" font-size="11" text-anchor="end" font-weight="600">'+L[k]+'</text>'});
     const ev=E.filter(keep).sort((a,b)=>a.d-b.d),pos={};
     // consolidation arrows, behind the dots
