@@ -1,29 +1,77 @@
 <div class="s3sp"><div class="s3L">
-<section id="s-comp"><h2>6. Composition over inheritance, and when patterns help</h2>
-<p>The Gang of Four's <i>Design Patterns</i> (Gamma, Helm, Johnson and Vlissides, 1994) states the principle in five words: "Favor object composition over class inheritance" (chapter 1; the book is not online). <b>Inheritance</b> reuses code by making a class a kind of another class, so the subclass depends on its parent's insides (tight coupling, and the coupling cannot be changed at run time). <b>Composition</b> reuses code by holding another object behind its interface, so each piece can be swapped or stacked. The difference shows the moment features combine:</p>
-<p class="pq">Predict: two model providers, and you want retries, caching and logging in any combination. How many classes does each design need? Then press the feature buttons on the right.</p>
-<p>Inheritance is still right for a true "is a" with a stable parent you control: an exception hierarchy (<a href="#s-err">section 8</a>), a framework's base class that is designed for it. Python's mechanics (the MRO, mixins, <code>super()</code>) are {{Python: the data model and protocols, section 5|n:4055c17b0d0d816a8705e4d3f20b3da7#s5}}'s.</p>
+<section id="l4-ref">
+<h2><span class="num">3</span>Refactoring: small steps, each one tested</h2>
+<p class="dl-def"><b>Refactoring</b> is changing the structure of code without changing what it does. Martin Fowler's definition: "a change made to the internal structure of software to make it easier to understand and cheaper to modify without changing its observable behavior" ({{refactoring.com|https://refactoring.com/}}). Done in small named steps, each followed by the tests.</p>
+<p>Each step is one <b>named move</b> from Fowler's catalogue: <b>Extract Function</b> (lift some lines into a function with a name that says what they are for), <b>Move Function</b> (put a function next to the data it uses), a rename, a constant for a repeated value. After each one the 14 tests run. In a real project each step would be a <b>commit</b> (a saved snapshot in version control, such as git); here each step is one file (<code>src/lab/steps/step1.py</code> to <code>step10.py</code>), kept as if each were a commit. Either way a red test points at the last few lines changed, and undoing them costs seconds. The figure steps through all ten on the handler; the number on each step is the handler's own lines and complexity, and the squares are the 14 tests.</p>
+<ol class="sx" id="sx-l4-ref">
+<li><b>Setup: step 0, the handler as it is.</b> Bars: the handler's lines at each step; dots: its cyclomatic complexity (radon); squares: the 14 tests on that step's copy, green for a pass. Step 0: @S0_L@ lines, complexity @S0_CC@, 14 of 14.</li>
+<li><b>Step 1: pin the behaviour.</b> The 14 tests, no change to the code. Without this step none of the others is safe.</li>
+<li><b>Step 2: Extract Function, <code>model_policy()</code>.</b> The three lines that read the model call's defences from the lab knobs (section 2) get a name. +@S2_ADD@ / &minus;@S2_REM@ lines in the file; the new function sits outside the handler, which drops to @S2_L@ lines.</li>
+<li><b>Step 3: name the duplicate, <code>MODEL_ERRORS</code>.</b> The list of errors a model call raises was written twice; now once, by name. This is the line fix A will change.</li>
+<li><b>Step 4: Move the stray SQL behind a name, <code>release_key()</code>.</b> The one raw SQL statement in the handler (forget an idempotency key) moves into a function whose docstring (the string at the top of a Python function that documents it) says why it exists.</li>
+<li><b>Step 5: Extract Function, <code>open_turn()</code>.</b> The first transaction (ownership, key, spend, store the message, read the conversation's earlier messages for the model) becomes one function returning a small record, a <code>Turn</code> (one message and its reply, from the charge to the end). The handler drops to @S5_L@ lines and complexity @S5_CC@, and ruff stops flagging it.</li>
+<li><b>Step 6: Extract Function, <code>cancel_turn()</code>.</b> The refund and the key release become one function. There is still only one caller: the refund is still missing on the other two paths.</li>
+<li><b>Step 7: Move Function, <code>save_reply()</code>.</b> The save, nested inside the handler, moves out to module level. The handler @S7_L@ lines.</li>
+<li><b>Step 8: authentication becomes a FastAPI dependency.</b> <code>Depends(current_user)</code>, which tells FastAPI to call <code>current_user</code> and pass its result to the handler (section 5). One test goes red: no token and empty content now answers 401, not 422. That is a behaviour change, not a refactoring; it is accepted on purpose (see below) and test 04 is updated on its own (+@TD_ADD@ / &minus;@TD_REM@ lines, the suite <code>tests_v2</code>); 14 of 14 again.</li>
+<li><b>Step 9: one path for the reply, <code>reply_events()</code>.</b> The whole reply and the stream stop duplicating each other: the model's reply becomes one sequence of events (tokens, then done) that two small functions format. The reply is now read in one place, <code>reply_events()</code>, but the <code>try</code> that refunds is still in the handler, so fix A here would still be more than one move: either the token loop moves out of <code>reply_events()</code> into the handler's <code>try</code>, or the <code>try</code> and its refund move into <code>reply_events()</code>. The handler @S9_L@ lines, complexity @S9_CC@.</li>
+<li><b>Step 10: one <code>Turn</code> owns the credit, the key and the reply.</b> The helpers that held the charge become methods of one class (section 4 names this kind of module). What it adds for fix A: the refunding <code>try</code> and the token loop now sit in one method, <code>Turn.events</code> (the skeleton below). The handler @H10_LINES@ lines, complexity @H10_CC@; 14 of 14.
+<p><b>Step 10, concretely.</b> <code>Turn</code> and the handler that calls it, stripped to their control flow:</p>
+<pre class="l4-code"><span class="cm"># step 10 (src/lab/steps/step10.py), "..." = lines left out</span>
+<span class="cm"># Turn: the only code that spends, refunds, claims or</span>
+<span class="cm"># releases anything for a message</span>
+class Turn:
+    @classmethod
+    async def open(cls, pool, timer, uid, cid, content, key):
+        <span class="cm"># one transaction: check ownership, claim the key</span>
+        <span class="cm"># (or replay, or 409), spend the credit, store the</span>
+        <span class="cm"># message and its outbox event, read hist; then</span>
+        <span class="cm"># clear the cached copy of the conversation</span>
+    async def events(self, max_tokens, policy):
+        try:
+            (first, rest, self.ttft), _ = await R.call(
+                ... first_token(self.history, max_tokens) ...)
+        except (*MODEL_ERRORS, R.BreakerOpen) as e:
+            await self.cancel()  <span class="cm"># refund, release the key</span>
+            yield Event("error", ...); return  <span class="cm"># Event: kind + data</span>
+        <span class="cm"># the token loop, after the try, so a cut here</span>
+        <span class="cm"># escapes it (fix A moves these lines into it)</span>
+        pieces = [first]
+        yield Event("token", {"token": first})
+        async for p in rest: ...
+        yield Event("done", await self.save(...))
+    async def cancel(self): ...  <span class="cm"># refund, release_key()</span>
+    async def save(self, text, ntok): ...
+        <span class="cm"># store the reply, and the response the key replays</span>
+
+async def send_message(cid, body, request, uid=Depends(...)):
+    turn = await Turn.open(...)
+    if turn.replay is not None:  <span class="cm"># a repeated key: its stored reply</span>
+        return JSONResponse(turn.replay, ...)
+    events = turn.events(...)
+    <span class="cm"># anext: the first event, a token or the error; read</span>
+    <span class="cm"># first because a 503 is only possible before the 200</span>
+    first = await anext(events)
+    if first.kind == "error" or not body.stream:
+        <span class="cm"># whole_reply: one JSON body (503 on error);</span>
+        <span class="cm"># prepend: puts the first event back in front</span>
+        return await whole_reply(turn, prepend(first, events))
+    <span class="cm"># sse: the events as a Server-Sent Events stream</span>
+    return StreamingResponse(sse(turn, prepend(first, events)))</pre></li>
+<li><b>Against: the same design written in one go.</b> A rewrite of the handler straight into step 10's shape, the way someone might do it in an afternoon. It was written for this lesson with planted slips of the kinds a rewrite tends to have, so it illustrates what goes wrong rather than proving how often. Its handler has the same @RW_LINES@ lines and complexity @RW_CC@ as step 10, and @RW_FAIL@ of the 14 tests fail.</li>
+</ol>
+<p><b>Step 8: when a refactor changes behaviour.</b> Once authentication is a dependency, FastAPI runs the token check before it validates the body, so no token and empty content now gets 401, not 422 (the aside says why). Both answers are defensible; this lesson keeps 401 first, so a caller who is not logged in learns nothing about what a valid body looks like. Step 8 is a behaviour change, not a refactoring; the point is that someone decided, and the test was changed on its own: the characterization suite made an accidental change a visible decision.</p>
+<details class="why"><summary>Why does a dependency change 422 into 401?</summary><div><p>FastAPI handles a request body in two stages. <b>Parsing</b> turns the bytes into JSON; a malformed body fails here, with 422, before anything else runs. <b>Validating</b> checks that JSON against the request body's schema (here: the body's expected fields, not lesson 2's database tables), declared in a Pydantic model (the class FastAPI checks a request body against); here <code>content</code> must not be empty. FastAPI @V_FASTAPI@ does it after the route's dependencies, such as the token check, have run. So once authentication is a dependency, a well-formed body with empty content and no token gets 401: the token check fails before validation is reached.</p></div></details>
+<p><b>What the ten steps cost.</b> The handler went from @H0_LINES@ lines to @H10_LINES@, but the code around it grew: the part of the file the steps touched went from @REG0@ lines (the handler and its route line) to @REG10@ (the handler and the helpers it grew). Refactoring does not make code smaller; it makes each piece answer one question. And it is not free: the ten steps added or removed @REF_CHANGED@ lines in all, each one read and tested. One fix is not the payoff; every later change to a message's turn is, and fix A no longer needs three refund copies.</p>
+<p><b>The rewrite, measured.</b> The same target reached in one jump fails @RW_FAIL@ of the 14 tests, among them someone else's conversation now costing the caller a credit. Two more slips no test covers, and one the suite masks: a missing outbox event (the app's record of events for other services, lesson 8), a stale cache, and a replay that is charged (that path runs, but test 08 fails first on its header check). The aside below has all seven. Complexity numbers cannot see any of this: they are the same as step 10's. The step-by-step route can slip too; the difference is that each slip lands in a small change, right after one move, where a test, or a second reader, sees it.</p>
+<details class="why"><summary>The rewrite's seven slips, in detail</summary><div><p>The four the tests catch: someone else's conversation costs the caller a credit (the spend moved before the ownership check, outside the transaction), the whole reply lost its first-token timing, a replay lost its <code>Idempotent-Replayed</code> header, and a failed model call no longer releases the key, so a retry gets 409.</p><p>The rewrite stops writing the outbox event when that feature is switched on: the outbox is off in the 14 tests, so that branch never runs and section 2's rule, every branch you are about to move must run, was not met; a separate probe on step 10 and on the rewrite shows it (<code>src/lab/probes/</code>). It no longer clears the cached copy of the conversation (<code>state["cache"].invalidate</code>). And it spends the credit before it claims the key, outside the transaction, so a replay or a 409 is charged too: every branch involved runs in the 14 tests and the suite goes red on the rewrite, but not for this effect (test 08 fails first, on the missing header, which hides it).</p></div></details>
+<div class="box"><div class="t">AT SCALE</div><p>GitHub swapped the engine behind its site's merges in 2015 with its Scientist library: old and new ran side by side on real requests and their answers were compared, starting at 1% of requests and raising it over 4 days of fixes, then 100% for 24 hours with no mismatches; "Scientist verified tens of millions of merge commits" ({{Vicent Martí, Move Fast and Fix Things, 2015-12-15|https://github.blog/engineering/engineering-principles/move-fast/}}). Characterization tests, with production traffic as the suite.</p></div>
+<div class="box iv"><div class="t">IN AN INTERVIEW</div><p>"Tell me about a time you changed a risky piece of code." Give this section's order: pin the behaviour first (and say how), change the structure in steps small enough to undo, change behaviour separately and on purpose, and say what you measured.</p></div>
+<div class="wrong"><div class="t">The wrong idea: fix the bugs while you are in there</div>Then a red test means either "my fix worked" or "I broke something", and you cannot tell which. Steps 1 to 10 left tests 11 to 14 green, bugs and all; the fixes came after, each test first.</div>
+<p class="recap"><b>So far:</b> ten named steps, each held by the 14 tests, took the handler from @H0_LINES@ lines to @H10_LINES@ with one behaviour change made on purpose; the same design written in one go failed @RW_FAIL@ tests. <b>Next:</b> what is it about step 10's shape that makes fix A cheap?</p>
 </section>
-</div>
-<div class="s3R"><div class="s3side">
-<div class="fig" id="ci-card"><div class="ft" id="ci-title"></div>
-<div class="seg" id="ci-seg"><button data-m="1">1 feature</button><button data-m="2">2 features</button><button data-m="3" class="on">3 features</button></div>
-<div class="rd-svg" id="ci-svg"></div>
-<p class="cap">Derived, <span class="ill">illustrative</span> names: with <i>m</i> providers and <i>k</i> optional features, a subclass per combination needs <i>m</i> &times; 2<sup><i>k</i></sup> classes (2 &times; 8 = 16 at three features, counting the plain one); wrappers that each satisfy the same <code>ChatModel</code> Protocol need <i>m</i> + <i>k</i> = 5 and are stacked at the composition root: <code>Logged(Cached(Retrying(HttpChatModel(...))))</code>. Each wrapper is testable alone with a fake inside it.</p></div>
+</div><div class="s3R"><div class="card s3stick" id="l4-ref-card">
+<div class="rd-ph">The handler through the ten steps: lines, complexity and the 14 tests</div>
+<div id="l4-reffig"></div>
+<div class="an-ctl" id="l4-ref-ctl"></div>
+<p class="an-cap" id="l4-ref-cap"></p>
 </div></div></div>
-<section id="s-comp-b">
-<h3>Patterns: a name for a variation you already have</h3>
-<p>A design pattern is a named, reusable shape for a recurring problem. It <b>helps</b> when the variation it handles already exists in your code (the third copy of <a href="#s-when">section 4</a>) and when the name speeds review ("this is a Strategy"). It <b>hurts</b> when applied before the variation exists, which adds the interest of an abstraction without the principal. Many classic patterns shrink in a language with first-class functions and modules: Peter Norvig found "16 of 23 patterns have qualitatively simpler implementation in Lisp or Dylan than in C++ for at least some uses of each pattern", for example Strategy, Command, Template Method and Visitor through first-class functions and Facade through modules ({{Design Patterns in Dynamic Languages|https://norvig.com/design-patterns/}}, first presented 5 May 1996). Python has the same features:</p>
-<div class="tw"><table>
-<thead><tr><th>Pattern</th><th>The Python form</th><th>Here</th></tr></thead>
-<tbody>
-<tr><td>Strategy</td><td>pass a function (or an object satisfying a Protocol)</td><td><code>sleep=time.sleep</code> in <code>HttpChatModel</code></td></tr>
-<tr><td>Adapter</td><td>a class that implements a port for one technology</td><td><code>SqliteChatStore</code>, <code>HttpChatModel</code></td></tr>
-<tr><td>Decorator (the GoF one)</td><td>a wrapper satisfying the same Protocol</td><td><code>Retrying(HttpChatModel(...))</code> above</td></tr>
-<tr><td>Factory</td><td>a function, or the class itself (classes are callables)</td><td>the composition root</td></tr>
-<tr><td>Singleton</td><td>a module-level object, or better one built in <code>main.py</code> and injected; a singleton reached from everywhere is a hidden global (coupling)</td><td>the HTTP client and database pool</td></tr>
-<tr><td>Observer</td><td>a list of callbacks</td><td></td></tr>
-<tr><td>Facade</td><td>a module whose <code>__all__</code> is the public surface</td><td><code>chatsummary/__init__.py</code> (<a href="#s-lib">section 12</a>)</td></tr>
-</tbody></table></div>
-<p class="small"><b>When patterns hurt</b>: an <code>AbstractFactory</code> with one product, a <code>Visitor</code> over a three-case union that a <code>match</code> statement says in six lines, a class with one method that should have been a function.</p>
-</section>

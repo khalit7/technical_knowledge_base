@@ -1,4 +1,4 @@
-# Handoff to code_design (Code design: readable code, abstractions, review, library design)
+# Handoff to code_design (Code design: changing code safely)
 
 From the old Notion page "API and Code Design" (3c65c17b0d0d8190ade6c34e8f653e79, fetched 2026-09-22; full text in `src/live.md` of building_a_backend_api). The API half is carried by building_a_backend_api; everything below now belongs to code_design (3ef5c17b0d0d817b99a0ff9701ff30cd). Copied verbatim by script; notes from the backend API builder follow.
 

@@ -1,5 +1,5 @@
 """Two more Review lab checks (run from this folder, about 15 s):
-  uv run --no-project --python 3.12 --with pydantic --with httpx --with pytest --with mypy python proofs2.py
+  <venv>/bin/python proofs2.py   (the lesson venv: src/README.md)
 Adds r3_bool_flag (mypy on the diff) and r11_good_pr (the proposed test) to ../inputs/review_proofs.json."""
 import json, pathlib, shutil, subprocess, sys, tempfile
 HERE = pathlib.Path(__file__).parent

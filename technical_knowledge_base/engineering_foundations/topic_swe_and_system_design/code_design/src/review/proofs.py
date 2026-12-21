@@ -1,7 +1,7 @@
 """Run the evidence behind the Review lab: each flagged diff is applied to the real code and executed.
 
 Run from this folder (about 20 seconds):
-  uv run --no-project --python 3.12 --with fastapi --with httpx --with pydantic --with pytest python proofs.py
+  <venv>/bin/python proofs.py   (the lesson venv: src/README.md)
 Writes ../inputs/review_proofs.json.
 """
 import asyncio, importlib.util, json, pathlib, sqlite3, subprocess, sys, time, types, warnings
@@ -11,7 +11,6 @@ import httpx
 
 HERE = pathlib.Path(__file__).parent
 LLM = HERE.parent / "llmcall"
-STEPS = HERE.parent / "refactor" / "steps"
 out = {"date": str(date.today()), "python": sys.version.split()[0]}
 
 
@@ -76,24 +75,7 @@ rows_p = c.execute("select role, content from messages where chat_id=? order by 
 out["r6_sql_injection"] = {"chat_id": evil, "fstring_rows": len(rows_f), "fstring_contents": [r[1] for r in rows_f],
                            "param_rows": len(rows_p)}
 
-# 7. a blocking call inside an async handler: 10 concurrent requests
-from fastapi import FastAPI
-app = FastAPI()
-@app.get("/async-sleep")
-async def a_sleep():
-    await asyncio.sleep(0.2)
-    return {}
-@app.get("/blocking-sleep")
-async def b_sleep():
-    time.sleep(0.2)          # the diff under review: a synchronous call (here a sleep; in the diff, requests.post)
-    return {}
-async def burst(path, n=10):
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as cl:
-        t = time.perf_counter()
-        await asyncio.gather(*[cl.get(path) for _ in range(n)])
-        return time.perf_counter() - t
-out["r7_blocking_in_async"] = {"n": 10, "each_s": 0.2, "async_total_s": round(asyncio.run(burst("/async-sleep")), 2),
-                               "blocking_total_s": round(asyncio.run(burst("/blocking-sleep")), 2)}
+# 7. the blocking call is measured on the app itself: lab/review_probe/test_r7_blocking.py (runs/l4_review7.json)
 
 # 8. renaming a public keyword argument without a deprecation period
 after = load(LLM / "after.py", name="after")

@@ -39,7 +39,7 @@ def runs(handler):
         if c: prev = c
     return r
 out["idem_runs_before"] = runs(steps[0]["handler"])["idem"]
-src = (pathlib.Path(__file__).parent / "refactor" / "steps" / "step10.py").read_text().splitlines()
+src = (pathlib.Path(__file__).parent / "old_refactor" / "steps" / "step10.py").read_text().splitlines()
 tree = ast.parse("\n".join(src))
 body = {}
 for n in tree.body:
