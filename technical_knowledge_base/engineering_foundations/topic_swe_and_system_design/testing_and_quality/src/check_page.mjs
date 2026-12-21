@@ -5,17 +5,14 @@ import { createRequire } from 'module'; import path from 'path'; import fs from 
 const require = createRequire(path.resolve('html_utils/package.json'));
 const puppeteer = require('puppeteer');
 const base = path.resolve('technical_knowledge_base/engineering_foundations/topic_swe_and_system_design/testing_and_quality');
-const shots = path.join(base, '.shots'); fs.mkdirSync(shots, { recursive: true });
+const shots = process.env.SHOTS || path.join(process.env.TMPDIR || '/tmp', 'tq-shots'); fs.mkdirSync(shots, { recursive: true });
 const ref = JSON.parse(execSync('python3 recompute.py', { cwd: path.join(base, 'src') }).toString());
 const browser = await puppeteer.launch({ headless: 'shell', args: ['--no-sandbox'] });
 const problems = []; let actions = 0;
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-// autoplay (2026-11-06 rule): with normal motion the property stage plays by itself once scrolled into view (check_stages.mjs checks every stage,
-// and that nothing moves under reduced motion, which every pass below emulates)
-{ const p = await browser.newPage(); await p.setViewport({ width: 920, height: 900 }); await p.goto('file://' + path.join(base, 'index.html'));
-  await p.evaluate(() => document.getElementById('stg-prop').scrollIntoView({ block: 'center' })); await sleep(2500);
-  const f = await p.$eval('#stg-prop', s => +s.dataset.frames || 0); if (!(f > 0)) problems.push('property stage did not play when scrolled into view'); await p.close() }
+// Lesson 3 (2026-12-21): the 3D stages are gone; the earlier version's figures and widgets live on the Advanced tab (t-adv),
+// the Mutation lab and the lesson's own figures on Reading. Saves element screenshots outside the page folder: set SHOTS.
 for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   const p = await browser.newPage();
   await p.setViewport({ width: w, height: 900 });
@@ -45,27 +42,23 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   const calc = await p.evaluate(() => window.TQ.calc);
   for (const k of Object.keys(ref)) if (String(calc[k]) !== String(ref[k])) problems.push('calc ' + k + ': page ' + calc[k] + ' vs recompute ' + ref[k]);
   // nothing moves before the reader acts (normal motion is emulated in the extra pass below)
+  await tab('t-adv'); await check('advanced');
   // pyramid / trophy (SVG bands)
   for (const l of ['e2e', 'int', 'unit', 'static']) { await p.evaluate(l => document.querySelector('#tq-lay .lay-pick[data-l="' + l + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true })), l); await sleep(30); await check('layer ' + l) }
   await shot('#lay-card', 'layers');
   // predict blocks
-  await clickAll('#t-read .pr .opts button');
+  await clickAll('#t-adv .pr .opts button');
   // static prose numbers against recompute.py
   const html = fs.readFileSync(path.join(base, 'index.html'), 'utf8');
   for (const s of ['killed only ' + ref.mutWeak + ' of ' + ref.mutN, (ref.mutN - ref.mutWeak) + ' of ' + ref.mutN + ' planted bugs', ref.mutWeak + ': about seven in ten', ref.mutWeakCrash + ' of the ' + ref.mutWeak + ' kills'])
     if (w === 390 && !html.includes(s) && !(await p.evaluate(s => document.body.innerText.includes(s), s))) problems.push('prose number missing: ' + s);
-  // property stage: both modes, every step from its list
-  for (const m of ['bug', 'fix']) {
-    await p.evaluate(m => document.querySelector('#prop-mode button[data-m="' + m + '"]').click(), m); await sleep(50);
-    const lid = m === 'bug' ? 'sx-prop' : 'sx-prop-fix', n = await p.$eval('#' + lid, l => l.children.length);
-    for (let i = 0; i < n; i++) { await p.evaluate((lid, i) => document.getElementById(lid).children[i].click(), lid, i); await check('prop ' + m + ' ' + i) }
-    await shot('#stg-prop', 'prop-' + m);
-  }
-  await p.evaluate(() => document.querySelectorAll('#t-read details').forEach(d => d.open = true)); await check('details open');
+  await p.evaluate(() => document.querySelectorAll('#t-adv details').forEach(d => d.open = true)); await check('advanced details open');
   await shot('#fl-card', 'flaky'); await shot('#s-mut', 'mut-section');
+  await clickAll('#adv-nav a');
+  await tab('t-read'); await p.evaluate(() => document.querySelectorAll('#t-read details').forEach(d => d.open = true)); await check('reading details open');
   await clickAll('#rd-nav a');
-  const gl = await p.$$eval('#gloss div', a => a.length); if (gl < 30) problems.push(w + ' glossary has ' + gl);
-  // Mutation lab (inline in section 10)
+  await tab('t-adv'); const gl = await p.$$eval('#gloss div', a => a.length); await tab('t-read'); if (gl < 30) problems.push(w + ' glossary has ' + gl);
+  // Mutation lab (inline in Reading section 7)
   await p.evaluate(() => document.querySelectorAll('#ml-card details').forEach(d => d.open = true));
   for (const pr of ['weak', 'strong', 'all', 'none', 'min']) {
     await p.evaluate(pr => document.querySelector('#ml-pre button[data-m="' + pr + '"]').click(), pr); await sleep(30); await check('preset ' + pr);

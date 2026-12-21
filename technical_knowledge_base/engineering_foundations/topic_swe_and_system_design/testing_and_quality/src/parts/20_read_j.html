@@ -1,27 +1,86 @@
-<section id="s-ai"><h2>13. Very large and AI-written changes: where tests are silent</h2>
-<p>A green suite says the behaviours someone thought to test still hold. It says nothing about the rest, and a big change travels straight through the rest. Nous Research's refactor of its Hermes agent codebase is a measured example: about nineteen active hours, 1,393 subagents (up to 218 at once) working on a repository of 1,063,826 non-test Python lines, cutting non-test source by 34.4% for about $19,300 in model costs for the main run (roughly $25k with follow-ups). Per-agent worktrees and a frozen baseline made the parallel edits integrable. Community review then caught public names that had been removed and a <code>suppress()</code> rewrite that changed exception handling at about 65 sites: "These were real regressions the existing tests had missed" ({{Nous Research, 2026|https://nousresearch.com/refactoring-hermes-with-1393-agents}}). What closes that gap:</p>
-<ul>
-<li><b>Public-API diffing as a merge gate.</b> List the exported surface (<code>__all__</code>, public classes, function signatures) before and after, and fail on any removal or signature change the change does not declare. Tests cover what someone called; the public surface is the promise.</li>
-<li><b>Exception-contract tests.</b> Assert the exception type and the condition that raises it (<code>pytest.raises(RateLimited)</code> on the 429 path), not only that an error happens. Broadened or swallowed exceptions are exactly the change a happy-path suite cannot see.</li>
-<li><b>Frozen baselines.</b> Compare behaviour against the pinned pre-change commit, not a moving main branch; run the old and new code on the same recorded inputs and diff the outputs. When the old system keeps changing and its replies are nondeterministic, the running old system is the baseline: call the model once, replay its output to both versions, compare every intermediate step, and log only where the first difference is. Anthropic's port of its Messages API from Python to Rust needed exactly that, since the port passed about 98% of its integration tests while only about a quarter of shadowed production inputs matched ({{Migrating our Messages API to Rust|n:4285c17b0d0d8137974fe87c32264366}}).</li>
-<li><b>Review by surface, not by file.</b> Nobody reads a million-line diff. Spend human attention on the public interface, the error paths and the deleted code; mutation testing on the changed lines shows where the tests are silent.</li>
-</ul>
-<p>The same rules apply to one AI-written pull request: read the tests first, and check they would fail if the code were wrong. An agent's own tests are where that check fails most often. In Dan Luu's 4,800 single-turn runs of GPT-5.6 Sol writing a Zstd decoder from its spec, agents fed four identical streams to a decoder that reads four, tested a backwards bitstream read with palindromic data, and wrote expected values that encoded the code's own wrong answer, so the tests passed on wrong code; naming a technique in the prompt (TDD, property tests, fuzzing, a proof tool) did not change that (one model, one task; {{How well do agents use test/verification techniques?|n:4255c17b0d0d81dba827fd72b3b28671}}). {{Code design|n:3ef5c17b0d0d817b99a0ff9701ff30cd}} (section 13 and its Review lab) covers reviewing AI-written code.</p>
-</section>
+<div class="s3sp"><div class="s3L">
+<section id="l3-ci">
+<h2><span class="num">9</span>Continuous integration: every change, checked from scratch</h2>
+<p class="dl-def"><b>Continuous integration</b> (CI) runs the checks automatically on every push and every pull request (a proposed change waiting for review), on a clean machine, and blocks the merge if any fail. On GitHub Actions the checks are a <b>workflow</b> (a YAML file, section 6, in <code>.github/workflows/</code>) made of <b>jobs</b>; each job runs on a <b>runner</b> (a fresh machine) as a list of <b>steps</b>, each a shell command or a published <b>action</b> (a reusable step, such as <code>actions/checkout</code>, which copies the repository onto the runner). A <b>service container</b> is a dependency, such as Postgres, that the runner starts beside a job.</p>
+<p><b>The worked instance: the app's workflow, two jobs.</b> <code>src/ci/make_ws.py</code> builds the repository it checks: the app with section 4's fix, its tests in <code>tests/unit/</code> (14 unit, 2 property) and <code>tests/integration/</code> (10). In plain words: on every push to <code>main</code> and every pull request, <code>unit</code> installs the libraries and runs <code>tests/unit</code>; if it passed, <code>integration</code> starts a Postgres service, waits for its health check, loads the seeded world and runs <code>tests/integration</code>. The file, verbatim except for two cuts: its first lines (a comment and <code>name: ci</code>), and the integration job's first three steps, the same as unit's, replaced by a comment (the whole file is <code>src/ci/ci.yml</code>):</p>
+<pre class="code">on:
+  push:
+    branches: [main]
+  pull_request:
+concurrency:                       # a newer push to the same branch cancels the older run
+  group: ci-$&#123;&#123; github.ref }}       # $&#123;&#123; }}: filled in by GitHub; github.ref is the branch or pull request
+  cancel-in-progress: true
 
-<section id="s-depth"><h2>Reference</h2>
-<details class="dp"><summary>What pros run in production <span class="mute">(the common choice per concern, 2026-10-04)</span></summary><div class="b">
-<div class="tw"><table><thead><tr><th>Concern</th><th>Common choice (2026-10-04)</th></tr></thead><tbody>
-<tr><td>Runner and plugins</td><td>pytest <span data-v="env.pytest"></span> with pytest-xdist (parallel), pytest-randomly (order), pytest-asyncio or AnyIO (async), pytest-recording or vcrpy (HTTP), syrupy or inline-snapshot (snapshots).</td></tr>
-<tr><td>Inputs</td><td>Literal fixtures and factories; Hypothesis <span data-v="env.hypothesis"></span> for parsers, transforms and data structures.</td></tr>
-<tr><td>Real dependencies</td><td>testcontainers or CI service containers for PostgreSQL, Redis and Kafka; in-memory fakes for third-party APIs; Pact where both sides are your teams.</td></tr>
-<tr><td>Static checks</td><td>ruff for lint and format, mypy or pyright for types, in pre-commit and as the first CI job.</td></tr>
-<tr><td>Data</td><td>pandera schemas inside pipelines, Great Expectations for warehouse tables, drift monitoring in production.</td></tr>
-<tr><td>ML and LLM</td><td>Seeded, tolerance-based numeric tests; a training smoke test per pull request; pydantic contracts on model output; fake model servers; evals as a separate gate.</td></tr>
-<tr><td>Suite health</td><td>Coverage reported on every pull request (no mandate on the number); mutation testing on critical modules or changed lines; flaky tests tracked, quarantined and owned.</td></tr>
-<tr><td>CI</td><td>GitHub Actions (or GitLab CI, Buildkite) with uv caching, cheapest checks first, a merge queue, nightly slow and GPU tiers.</td></tr>
-</tbody></table></div>
-</div></details>
-<details class="dp"><summary>Glossary <span class="mute">(every term this page defines, linked to where it is defined)</span></summary><div class="b">
-<div class="gl" id="gloss"></div></div></details>
+jobs:
+  unit:                            # seconds: no database, no network
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install the app's libraries and the test tools
+        run: |                       # |: the lines below are one multi-line shell script
+          pip install -q -r requirements.txt
+          pip install -q -r requirements-test.txt
+      - name: Unit and property tests
+        run: python -m pytest -q tests/unit
+
+  integration:                     # a real Postgres, started by the runner next to the job
+    needs: unit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app
+          POSTGRES_DB: app
+        ports: ["5432:5432"]           # the job reaches Postgres at localhost, port 5432 (the number a server listens on)
+        # health check: run pg_isready every 1 s, up to 60 times; the job's steps wait until it passes
+        options: &gt;-                    # &gt;-: the lines below joined into one line
+          --health-cmd "pg_isready -U app" --health-interval 1s --health-timeout 3s --health-retries 60
+    env:
+      TEST_DSN: postgresql://app:app@localhost:5432/app
+    steps:
+      # ... the same three steps as in unit (checkout, setup-python, install) ...
+      - name: Load the schema and the seeded world
+        run: python scripts/load_db.py
+      - name: Integration tests
+        run: python -m pytest -q tests/integration</pre>
+<details class="why"><summary>How do the tests find Postgres, and what is <code>$&#123;&#123; github.ref }}</code>?</summary><div>The service's <code>env</code> sets Postgres's user, password and database; <code>ports</code> (<code>"5432:5432"</code>: the runner's port, then the container's) makes it reachable from the job at <code>localhost:5432</code>; the job's <code>TEST_DSN</code> is the address the tests connect to. The app's integration tests read <code>TEST_DSN</code> when it is set instead of starting their own container, so on the runner they use the service container rather than testcontainers. A <code>$&#123;&#123; ... }}</code> is a GitHub expression, filled in by the runner: <code>github.ref</code> is the branch or pull request being checked, so each gets its own <code>concurrency</code> group and a newer push cancels only its own older run.</div></details>
+<p><b>What runs where.</b> The property tests in <code>tests/unit</code> carry two pinned examples, <code>@example("²")</code> and <code>@example("1.é")</code>: one per crash that section 4's search found on a developer's machine. The search hit the second crash with the unreadable <code>'0.\x80'</code>; <code>'1.é'</code> is a readable input with the same crash, pinned instead.</p>
+<ol>
+<li><b>CI repeats one fixed search.</b> Hypothesis loads its CI profile by itself when the environment variable <code>CI</code> is set to any value (GitHub runners set it; <code>run_local.py</code> sets <code>CI=true</code>). The profile turns <code>derandomize</code> on, so every run repeats one search at the default 100 inputs, reproducibly, and the saved-inputs folder off (<code>database=None</code>).</li>
+<li><b>So without the pins, CI passed the reverted token check</b>, in three runs of three.</li>
+<li><b>So the pins carry what developers' runs found.</b> New failing inputs come from runs with fresh seeds: a developer's laptop, or a nightly job that opts out of the CI profile (aside below).</li>
+<li><b>Not every test is in this workflow.</b> It holds the app's tests plus the property tests that come with section 4's fix. The other lab tests (section 5's fault tests, about 5 s with their container, 3 s of it the deliberate hang; section 3's <code>test_spend.py</code>) would fit the integration job (section 6 files them there) but were left out to keep the example small. The end-to-end tests need the whole stack and belong to a slower tier, nightly or before release, which catches a cut-reply bug merged in the morning that night.</li>
+</ol>
+<p><b>Run here, not on GitHub.</b> This lesson ran the workflow on its own machine with a small runner (<code>src/ci/run_local.py</code>) that does what a GitHub runner does for these steps (fresh containers, Postgres health-checked, <code>CI=true</code>, a job skipped when the one it needs failed); not pushed to GitHub, and the times are this machine's. Three versions of the app's repository went through it:</p>
+<div class="tw"><table class="dl-t" id="l3-ci-t">
+<tr><th>The change</th><th><code>unit</code> job</th><th><code>integration</code> job</th><th>Whole run (s)</th></tr>
+<tr><td>The app with section 4's fix and its property tests (the starting point)</td><td class="good">passed, 16 tests: 14 unit, 2 property (@CI_BASE_UNIT_S@ s)</td><td class="good">passed, 10 tests (@CI_BASE_INTEGRATION_S@ s)</td><td class="n">@CI_BASE_S@</td></tr>
+<tr><td>A teammate rewrites the spend as read, check, write</td><td class="good">passed (@CI_SPEND_CHANGE_UNIT_S@ s)</td><td class="bad">failed: <code>test_concurrent_spending_never_overdraws</code>, 50 charged where 10 were allowed (@CI_SPEND_CHANGE_INTEGRATION_S@ s)</td><td class="n">@CI_SPEND_CHANGE_S@</td></tr>
+<tr><td>Someone reverts the token check to the original</td><td class="bad">failed: the property test, at the pinned inputs <code>'²'</code> and <code>'1.é'</code> (@CI_AUTH_REVERT_UNIT_S@ s)</td><td>skipped</td><td class="n">@CI_AUTH_REVERT_S@</td></tr>
+</table></div>
+<details class="why"><summary>How this was measured</summary><div>One run of each version (<code>src/runs/l3_ci_*.json</code>); a job's seconds are the sum of its steps, install included; the whole run adds container starts and Postgres's health check.</div></details>
+<p>Each bad change was stopped by the job holding the right kind of test: the lost update by the integration test on a real Postgres (the unit job, with no database, passed it), the crash by the pinned property test, before the slower job even started.</p>
+<details class="why"><summary>Where does the time go?</summary><div>Installing the libraries took about @CI_INSTALL@ s per job; the unit and property tests themselves about @CI_UNIT_TESTS_S@ s. Caching the installed libraries between runs is usually the cheapest speed-up a workflow has.</div></details>
+<details class="why"><summary>Without the pins: how was that measured, and how does a nightly job opt out?</summary><div>A nightly job on GitHub has <code>CI</code> set too, so it loads the CI profile unless it asks for another (<code>pytest --hypothesis-profile=default</code>). The property test on the reverted check, without the <code>@example</code> lines, ran with <code>CI=true</code> three times (<code>lab/ci_nopin.py</code>, <code>src/runs/l3_ci_nopin.json</code>); its one search does not reach a crashing input, as most searches at the default budget do not (section 4: @PS_TEXT_100_FOUND@ of 50 found it).</div></details>
+<p class="slogan">Every change, every check, from scratch: the cheapest first.</p>
+<p><b>The rules that make CI useful.</b> Cheapest checks first (lint, which flags suspicious code such as an unused variable, and a type checker, which checks values against declared types, in seconds; then unit, then integration); slow tiers (end-to-end suites, GPU tests, evals) on a schedule or before release; cancel runs a newer push made worthless; and make the workflow a <b>required check</b>, so a red run blocks the merge.</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "the tests pass on my machine, so CI is a formality"</div>A laptop has the data its tests left behind, a warm cache, Hypothesis's saved inputs and the libraries someone installed by hand a month ago. CI starts from the repository alone. On a laptop that had once found <code>'²'</code>, Hypothesis would replay it from its saved folder and fail the revert every time, so nobody would notice that CI, without the pinned examples, passes it (as it did here).</div>
+<details class="why"><summary>Why does a job wait for its service's health check?</summary><div>A container counts as started as soon as its process runs, but Postgres needs a moment more to accept connections; tests that connect at once fail at random (a flaky test, section 8). The health check (<code>pg_isready</code>, every second) holds the job until Postgres answers: @CI_BASE_INTEGRATION_HEALTHY@ s here. testcontainers does the same wait inside a test run (section 3).</div></details>
+<details class="dl-chk"><summary><b>Check (optional):</b> the spend rewrite passed the <code>unit</code> job. Should a unit test have caught it?</summary><div>No: nothing in a single process without a database shows the lost update (section 2's plain fake passed it). A green unit job and a red integration job is the pyramid working: the bug was caught at the lowest level able to see it.</div></details>
+<div class="box"><div class="t">AT SCALE</div><p>Google's CI system, TAP, handles "more than 50,000 unique changes and running more than four billion individual test cases" every day; with more than one change a second it cannot run every test on every change, so it batches. Before submitting, a change runs a presubmit set, and Google's rule for what goes in it is "only fast, reliable ones" (<i>Software Engineering at Google</i>, chapter 23, 2020).</p></div>
+<div class="box iv"><div class="t">IN AN INTERVIEW</div><p>"Design CI for a backend team of 20." Two tiers: on every pull request, lint, types, unit, property and integration tests, in that order, under ten minutes, as a required check; nightly or on the merge queue (which tests each approved change on top of those merged before it), the slow suites. Cache dependencies, cancel stale runs, quarantine flaky tests. Say what each tier catches and costs.</p></div>
+<p class="recap"><b>So far:</b> CI runs the workflow on every change from a clean start. Run locally, it passed the app, stopped the spend rewrite in the integration job and the token revert in the unit job (in @CI_AUTH_REVERT_S@ s). Order checks cheapest first; pin what randomness found. Next: the summary.</p>
+<details class="why"><summary>Sources</summary><div class="srcs">Sources: this page's <code>src/ci/ci.yml</code>, <code>make_ws.py</code> (the three versions), <code>run_local.py</code> and <code>run_ci.sh</code> (<code>src/runs/l3_ci_base.json</code>, <code>l3_ci_spend_change.json</code>, <code>l3_ci_auth_revert.json</code>); <code>lab/ci_nopin.py</code> (<code>src/runs/l3_ci_nopin.json</code>: the reverted check without pinned examples under <code>CI=true</code>); GitHub Actions documentation, workflow syntax and service containers; Hypothesis documentation, settings (<code>derandomize</code>); <i>Software Engineering at Google</i>, chapter 23 (quotes in <code>src/inputs/at_scale_sources.md</code>). The earlier version's fuller workflow (static checks, a test matrix, nightly GPU tests), static analysis and review, and very large or AI-written changes: Advanced A11 to A13.</div></details>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">Three changes through the same workflow</div>
+<div id="l3-fig-ci" class="rd-svg"></div>
+<p class="an-cap">The setup: <code>ci.yml</code>'s two jobs run locally, once per version of the app's repository. Each row is one run, left to right in time; each box is a job, its width its seconds; green passed, red failed, grey never ran. The spend rewrite gets through <code>unit</code> and stops at <code>integration</code>; the token revert stops at <code>unit</code>.</p>
+</div></div></div></div>

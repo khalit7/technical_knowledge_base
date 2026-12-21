@@ -1,0 +1,58 @@
+# .github/workflows/ci.yml in the app's repository (lesson 3, section 9). Written 2026-12-21; action versions are the
+# latest releases on GitHub that day (actions/checkout v7.0.1, actions/setup-python v7.1.0). Run on this machine by
+# run_local.py, which does what a GitHub runner does for these steps (it was not run on GitHub).
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+concurrency:                       # a newer push to the same branch cancels the older run
+  group: ci-${{ github.ref }}       # ${{ }}: filled in by GitHub; github.ref is the branch or pull request
+  cancel-in-progress: true
+
+jobs:
+  unit:                            # seconds: no database, no network
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install the app's libraries and the test tools
+        run: |                       # |: the lines below are one multi-line shell script
+          pip install -q -r requirements.txt
+          pip install -q -r requirements-test.txt
+      - name: Unit and property tests
+        run: python -m pytest -q tests/unit
+
+  integration:                     # a real Postgres, started by the runner next to the job
+    needs: unit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app
+          POSTGRES_DB: app
+        ports: ["5432:5432"]           # the job reaches Postgres at localhost, port 5432 (the number a server listens on)
+        # health check: run pg_isready every 1 s, up to 60 times; the job's steps wait until it passes
+        options: >-                    # >-: the lines below joined into one line
+          --health-cmd "pg_isready -U app" --health-interval 1s --health-timeout 3s --health-retries 60
+    env:
+      TEST_DSN: postgresql://app:app@localhost:5432/app
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install the app's libraries and the test tools
+        run: |
+          pip install -q -r requirements.txt
+          pip install -q -r requirements-test.txt
+      - name: Load the schema and the seeded world
+        run: python scripts/load_db.py
+      - name: Integration tests
+        run: python -m pytest -q tests/integration

@@ -1,109 +1,45 @@
-<div class="s3sp"><div class="s3L"><section id="s-llm"><h2>7. Testing code that calls an LLM</h2>
-<p>An LLM feature is ordinary code wrapped around a call whose answer varies. Split it accordingly: the code around the call (building the prompt, parsing the answer, retrying, falling back) is tested like any code, fast and exactly, with the model replaced; the model's quality is measured by evals. Mixing the two gives slow, flaky, expensive unit tests that still do not tell you whether the model is good.</p>
+<div class="s3sp"><div class="s3L">
+<section id="l3-prop">
+<h2><span class="num">4</span>Property-based testing: let the computer choose the inputs</h2>
+<p class="dl-def"><b>A property</b> is a claim that must hold for every valid input, not for one example. <b>Property-based testing</b> checks it on many inputs that a tool generates; <b>Hypothesis</b> is Python's tool for it. A <b>strategy</b> describes the inputs to generate (<code>st.text()</code>: any string of Unicode characters; <code>st.integers(1, 10**12)</code>). When an input breaks the property, Hypothesis <b>shrinks</b> it: it tries smaller and simpler versions and reports the simplest one that still fails.</p>
+<p><b>The worked instance: the token check, for every header.</b> Section 1's seven bad headers are examples of one claim: whatever follows <code>Bearer </code>, the check returns a user id or <code>None</code>, and never raises an error (an error in the handler is a 500, "the server broke", where the right answer is 401). As a property:</p>
+<pre class="code">from hypothesis import given, strategies as st
 
-<p><b>Deterministic seams.</b> Make every source of variation something the caller passes in: the HTTP or SDK client (so a test supplies a fake), the clock as a function (so a test advances it instantly instead of sleeping), the random generator seeded (<a href="#s-flaky">section 9</a>'s jitter fix). With all three injected, a test of the code around the model is as deterministic as a test of a pure function.</p>
-
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card"><div class="fig" style="margin:0"><div class="ft">One LLM feature, four checks: three exact tests on our code, one eval on the model</div><div class="rd-svg" id="tq-llm"></div>
-<p class="cap">The highlighted box is the <b>seam</b>: the HTTP client is passed in, so a test can put a fake server or a recorded cassette behind it without editing the code. Everything left and right of it is our code and gets exact tests on every push; only the model's quality needs a statistical eval.</p></div></div></div></div></div>
-<section id="s-llm-more">
-<h3>Contract tests on structured output</h3>
-<p>When model output feeds other code, the boundary needs a <b>contract</b>: a schema the output must satisfy, checked on every response. In Python that is a pydantic model. Structured-output modes (JSON mode, JSON schema, tool calling) and constrained decoding make valid output much more likely; validate anyway. Put semantic rules in the schema too: enum fields really in the enum, numbers within bounds, ids that resolve, citation indices in range.</p>
-<div class="cvh"><span class="real">real</span> <code>experiments/llm/extract.py</code> with pydantic <span data-v="env.pydantic"></span>, httpx <span data-v="env.httpx"></span></div>
-<pre class="cv py">class Ticket(BaseModel):
-    category: Literal["billing", "bug", "account", "other"]
-    priority: int = Field(ge=1, le=4)
-    summary: str = Field(min_length=1, max_length=200)
-
-def extract_ticket(client: httpx.Client, message: str, retries: int = 1) -&gt; Ticket:
-    prompt = f"Return JSON with category, priority (1-4) and summary for: {message}"
-    for attempt in range(retries + 1):
-        r = client.post("/v1/chat/completions", json={
-            "model": "small", "temperature": 0,
-            "response_format": {"type": "json_object"},
-            "messages": [{"role": "user", "content": prompt}]})
-        r.raise_for_status()
-        text = r.json()["choices"][0]["message"]["content"]
-        try:
-            return Ticket.model_validate_json(text)
-        except ValidationError as e:              # repair: one retry with the error appended
-            prompt += f"\nYour last answer was invalid: {e.errors()[0]['msg']}. Return valid JSON only."
-    raise ValueError("model output failed validation after retries")</pre>
-<p>The <b>repair loop</b> retries once with the validation error in the prompt, then gives up and lets the caller fall back. Count how often it fires: a rising repair rate is an early signal that a model or prompt change has regressed.</p>
-
-<h3>A fake model server</h3>
-<p><code>httpx.MockTransport</code> routes requests to a Python function in the same process: a fake chat-completions server that returns scripted replies and records what it was sent (a fake and a spy at once).</p>
-<div class="cvh"><span class="real">real</span> <code>experiments/llm/test_extract.py</code> (3 passed in 0.18 s)</div>
-<pre class="cv py">def fake_llm(*replies):
-    """A fake chat-completions server: returns the given replies in order and records requests."""
-    seen = []
-    def handler(request: httpx.Request) -&gt; httpx.Response:
-        seen.append(json.loads(request.content))
-        content = replies[min(len(seen) - 1, len(replies) - 1)]
-        return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
-    return httpx.Client(base_url="http://fake-llm", transport=httpx.MockTransport(handler)), seen
-
-def test_out_of_range_priority_is_repaired_once():
-    client, seen = fake_llm('{"category": "bug", "priority": 7, "summary": "App crashes"}',
-                            '{"category": "bug", "priority": 4, "summary": "App crashes"}')
-    assert extract_ticket(client, "the app crashes on login").priority == 4
-    assert len(seen) == 2 and "invalid" in seen[1]["messages"][0]["content"]
-
-def test_gives_up_after_one_repair():
-    client, seen = fake_llm('not json at all')
-    with pytest.raises(ValueError):
-        extract_ticket(client, "hello")
-    assert len(seen) == 2</pre>
-<p>These tests pin what matters to the rest of the system (valid output passes through, one repair, then a clean failure, <code>temperature=0</code> and JSON mode are actually sent) and run in milliseconds with no API key. The same fake can be a small local HTTP server (FastAPI or <code>http.server</code>) when the code under test builds its own client.</p>
-
-<h3>Record and replay (VCR)</h3>
-<p>A fake returns what <i>you</i> think the provider returns. A <dfn id="g-vcr">recorded response</dfn> test captures what it really returned once: {{vcrpy|https://vcrpy.readthedocs.io/en/latest/usage.html}} intercepts HTTP, saves request and response to a YAML <i>cassette</i>, and replays it on later runs without a network; {{pytest-recording|https://pypi.org/project/pytest-recording/}} wraps it as a marker. Here the "provider" is a local server so the run is self-contained; with a real provider the steps are the same.</p>
-<p><b>Costs:</b> cassettes go stale when the provider changes its API, so re-record on a schedule and when upgrading the SDK; they can capture secrets and user data, so filter headers and use synthetic inputs; and a cassette replays one sample of a nondeterministic model, so assert on structure, not on exact wording. Record modes decide what happens on a miss: <code>once</code> (vcrpy's default) records if the cassette does not exist and replays otherwise; <code>none</code> never touches the network, which pytest-recording uses by default "to prevent unintentional network requests"; <code>new_episodes</code> and <code>all</code> record more.</p>
-<details class="dp"><summary>The recorded test and its three runs <span class="mute">(record, replay offline, fail without the cassette)</span></summary><div class="b">
-<div class="cvh"><span class="real">real</span> <code>experiments/llm/test_vcr.py</code> with vcrpy <span data-v="env.vcrpy"></span>, pytest-recording <span data-v="env.pytest_recording"></span></div>
-<pre class="cv py">@pytest.fixture(scope="module")
-def vcr_config():
-    return {"filter_headers": ["authorization"]}     # never write API keys into the cassette
-
-@pytest.mark.vcr
-def test_password_reset_is_an_account_ticket(provider_url):
-    with httpx.Client(base_url=provider_url, headers={"authorization": "Bearer sk-secret"}) as client:
-        t = extract_ticket(client, "I can't reset my password")
-    assert t.category == "account"</pre>
-<div class="term">$ pytest --record-mode=once test_vcr.py              <b># provider up: records the cassette</b>
-<span class="g">1 passed in 1.29s</span>
-$ PROVIDER_DOWN=1 pytest --record-mode=none test_vcr.py   <b># nothing listening: replays it</b>
-<span class="g">1 passed in 0.14s</span>
-$ (cassette deleted) PROVIDER_DOWN=1 pytest --record-mode=none test_vcr.py
-<span class="r">1 failed in 0.14s</span>
-<i># the saved cassette: method, URL, request body, response body, no authorization header</i></div>
-</div></details>
-
-<h3>Golden outputs: snapshot the prompt</h3>
-<p>Some outputs are too big to write by hand in a test: the full message list sent to the model, a rendered email, a transformed data frame. A <dfn id="g-snapshot">snapshot test</dfn> (also <dfn id="g-golden">golden test</dfn>) records the output once into a file, you review that file like code, and every later run compares against it; any difference fails and shows a diff. Here it pinned the exact prompt the chat product sends; someone changed <code>max_turns=2</code> to <code>max_turns=1</code>, and the snapshot failed with a diff.</p>
-<details class="dp"><summary>The snapshot test and its failing diff <span class="mute">(syrupy)</span></summary><div class="b">
-<div class="cvh"><span class="real">real</span> <code>experiments/snap/</code> with {{syrupy|https://github.com/syrupy-project/syrupy}} <span data-v="env.syrupy"></span></div>
-<pre class="cv py">SYSTEM = "You are a helpful assistant for Acme. Answer briefly."
-
-def build_messages(history, user_msg, max_turns=2):
-    """The exact message list sent to the model: system prompt, the last few turns, the new message."""
-    return [{"role": "system", "content": SYSTEM}] + history[-2 * max_turns:] + [{"role": "user", "content": user_msg}]
-
-def test_prompt_is_stable(snapshot):      # syrupy's fixture
-    assert build_messages(HISTORY, "refund?") == snapshot</pre>
-<div class="term">$ pytest --snapshot-update      <b># first run: writes __snapshots__/test_prompt_snapshot.ambr</b>
-1 snapshot generated.
-<i># someone changes max_turns=2 to max_turns=1</i>
-$ pytest
-E       AssertionError: assert [+ received] == [- snapshot]
-E         -   dict({
-E         -     'content': 'price?',
-E         -     'role': 'user',...
-<span class="r">1 snapshot failed.</span></div>
-</div></details>
-<p>The change dropped a whole turn of conversation from every prompt; a snapshot makes that visible in review, where an assertion on "the last message is the user's" would not. Use it for prompt assembly, rendered templates, API response shapes and data transforms checked against a reviewed <i>golden file</i>; never for live model output, which needs an eval with a tolerance, not equality. <b>The danger</b> is the update flag: <code>--snapshot-update</code> and commit, and the test now blesses the bug, so read a snapshot diff like a code change.</p>
-<details class="dp"><summary>Snapshot hygiene <span class="mute">(scrubbing, size, inline snapshots)</span></summary><div class="b"><p>Treat a snapshot diff as a code change and read it in review. Scrub values that change on every run (timestamps, generated ids) or the test is flaky. Snapshot a small, meaningful view, not huge outputs nobody will read. {{inline-snapshot|https://15r10nk.github.io/inline-snapshot/}} writes the value into the test file itself, which keeps small snapshots next to the code that checks them.</p></div></details>
-
-<h3>When an eval replaces a test</h3>
-<p>A unit test asks "is this exactly right?" and expects yes every time. For model quality ("are tickets categorised correctly?") the honest answer is a rate ("on 94% of cases", say), so the check is an eval: a versioned set of cases, scored, compared with the current production configuration, with a threshold and per-slice results ({{Production eval engineering|n:3c65c17b0d0d81b39ad9e96193d21adc}}, {{Eval harnesses|n:3c65c17b0d0d81ea9cd5eb65795ff5c9}}). The split: <b>tests</b> (exact, every push, fake model) for prompt assembly, output parsing, schema validation, repair and fallback logic, retries, streaming, token counting, cost accounting and the gateway's routing rules; <b>evals</b> (statistical, on merge or nightly, real model) for answer quality, categorisation accuracy, refusal behaviour, tone and groundedness, run on every model, prompt, temperature or provider change. A few deterministic assertions sit in between and can run on real model output in the eval job: the output parses, the tool call is valid, no forbidden string appears. Treat prompts as code: versioned, reviewed, and every edit runs the eval. Runtime checks on live traffic are {{Guardrails|n:3c65c17b0d0d819bbfa5dffa9246c297}}.</p>
+@given(st.text())                                     # any string, chosen by Hypothesis
+def test_any_header_gets_a_user_or_none(text):
+    result = user_from_token("s", "Bearer " + text)   # must return, never raise
+    assert result is None or isinstance(result, int)   # checks "no crash", not that the answer is right</pre>
+<p>Run once with Hypothesis's default of 100 inputs, from seed 0 (a seed is the starting value of a random number generator, so the same seed makes the same inputs, for the same test code and the same Hypothesis version), it fails. The first failing input was number @PS_S0_AT@: the string <code>'²²'</code>, which raised <code>ValueError</code>. Hypothesis then shrank it toward fewer and simpler characters (<code>'0'</code> first), <code>'²²'</code> to <code>'²0'</code> to <code>'²'</code>, and reported:</p>
+<pre class="term"><span class="r">E       ValueError: invalid literal for int() with base 10: '²'</span>
+E       Failing test case: test_any_header_gets_a_user_or_none(
+E           text='²',
+E       )</pre>
+<p><b>Why it crashes.</b> <code>'²'.isdigit()</code> is <code>True</code>: Python's <code>isdigit</code> accepts every Unicode digit, superscripts included, but <code>int('²')</code> refuses it. Longer runs found a second crash, in <code>hmac.compare_digest</code>, which raises <code>TypeError</code> when one of its strings is not ASCII. The Arabic-Indic zero <code>'٠'</code> passes <code>isdigit</code> and <code>int('٠')</code> is 0, so the check makes the token for user 0 (all ASCII) and compares it with the non-ASCII <code>'٠'</code>: <code>compare_digest</code> refuses to compare them and raises. <code>'1.é'</code> does it with a non-ASCII signature. Reading the code finds a third (in the aside below). All three are reachable by anyone who sends a header; section 6 sends one to the running app and gets a @E2E_TOKEN_STATUS@.</p>
+<details class="why"><summary>The third crash: an id too long for <code>int</code></summary><div>No run here generated it: an id of 4,301 or more ASCII digits makes <code>int</code> raise <code>ValueError</code>, because Python 3.12 refuses to convert a string of more than 4,300 digits (a guard against slow conversions).</div></details>
+<div class="tw"><table class="dl-t" id="l3-prop-t">
+<tr><th>Inputs per run</th><th>Runs that found a crash (of 50 seeds)</th><th>Inputs tried up to the first failure (median, over the runs that found one)</th><th>The fixed check</th></tr>
+<tr><td>100 (the default)</td><td class="n">@PS_TEXT_100_FOUND@</td><td class="n">@PS_TEXT_100_AT@</td><td class="n good">@PS_TEXT_100_FIXED@ of 50</td></tr>
+<tr><td>1,000</td><td class="n">@PS_TEXT_1000_FOUND@</td><td class="n">@PS_TEXT_1000_AT@</td><td class="n good">@PS_TEXT_1000_FIXED@ of 50</td></tr>
+</table></div>
+<details class="why"><summary>How this was measured</summary><div>Each row is 50 runs of the property with <code>st.text()</code>, seeds 0 to 49, with Hypothesis's folder of saved failing inputs (explained below) switched off; a run counts as found when it raised. Of the @PS_TEXT_1000_FOUND@ found at 1,000 inputs, @PS_VE_1000@ were the <code>ValueError</code> and @PS_TE_1000@ the <code>TypeError</code>. The fixed check is <code>src/lab/auth_fixed.py</code> (<code>prop_sweep.py</code>).</div></details>
+<p><b>Read the table as a probability.</b> At the default 100 inputs, the search found the bug for @PS_TEXT_100_FOUND@ of the 50 seeds; at 1,000 inputs, for @PS_TEXT_1000_FOUND@. A property test is a search, and a passing run means "not found this time". Two habits follow. When one is found, pin it as a fixed example with <code>@example("²")</code> so every later run checks it first. And raise the number of inputs (<code>@settings(max_examples=1000)</code>) for code that parses what users send: here a run then took @PS_FIX_1000_S@ s instead of @PS_FIX_100_S@ s.</p>
+<details class="why"><summary>Why pin, when Hypothesis already saves failing inputs?</summary><div>Hypothesis does save failing inputs in a local folder and retries them first, but a fresh machine, such as a CI server (continuous integration, section 9: a machine that runs the tests on every change), does not have that folder.</div></details>
+<p><b>The fix</b> accepts only what the token format allows: it refuses any token that is not ASCII (the second crash), then accepts as the id only ASCII digits (the first), at most 18 of them (the third: user ids are <code>bigserial</code>, Postgres's 64-bit auto-numbered id: not every 19-digit number fits, 18 digits always do, and 4,301 never get through). Under the same 50 seeds at both budgets the property found nothing: evidence, not proof that no input crashes it.</p>
+<pre class="code">if not token.isascii():
+    return None
+uid, _, _sig = token.partition(".")
+if not (uid.isascii() and uid.isdigit() and len(uid) &lt;= 18):
+    return None</pre>
+<p class="slogan">Examples check what you thought of; a property checks what you claimed.</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "the property passed 100 inputs, so no input fails"</div>It passed the 100 that this run generated. For this bug, @PS_TEXT_100_FOUND@ seeds in 50 found it at 100 inputs. A green property test is evidence, not proof; proof needs other tools (Advanced A6, "Above sampling").</div>
+<details class="why"><summary>Why does Hypothesis find <code>'²'</code> at all, when a random string of Unicode almost never contains a digit?</summary><div>Likely, not measured here: Hypothesis does not draw characters uniformly from all of Unicode but favours short strings and characters near the start of the code table, where <code>'²'</code> and <code>'¹'</code> sit (both are in Latin-1, the first 256). What is measured is the result: finding it is a matter of chance per run. A strategy closer to real headers (characters from Latin-1 only) found it in @PS_LATIN1_100_FOUND@ of 50 at 100 inputs and @PS_LATIN1_1000_FOUND@ of 50 at 1,000: <code>src/runs/l3_prop_sweep.json</code>.</div></details>
+<details class="dl-chk"><summary><b>Check (optional):</b> write a second property of the token check, one that must hold for every user id.</summary><div>"A token made for a user names that user": for every id from 1 to 10<sup>12</sup>, <code>user_from_token(s, "Bearer " + make_token(s, uid)) == uid</code>. It is in <code>src/lab/test_auth_property.py</code> and passes; it is section 1's round-trip example made general. Round trips (encode then decode, save then load) are the most common good property.</div></details>
+<div class="box"><div class="t">AT SCALE</div><p>Amazon checks ShardStore, the storage node behind S3, against "executable reference models as specifications to be checked against the implementation": small models of what the code must do, compared with the real code on generated sequences of operations. The team reports that the work "prevented 16 issues from reaching production, including subtle crash consistency and concurrency problems" (Bornholt et al., SOSP 2021); crash consistency means the stored data is still correct after a crash at any moment.</p></div>
+<p class="recap"><b>So far:</b> a property is a claim for every input; Hypothesis generates inputs and shrinks a failure to the simplest. It found two crashes in a function every test already ran (reading the code found a third); at 100 inputs it found them in @PS_TEXT_100_FOUND@ runs of 50. Next: the app's riskiest dependency is the model. What does the app do when the model fails?</p>
+<details class="why"><summary>Sources</summary><div class="srcs">Sources: this page's <code>src/lab/test_auth_property.py</code>, <code>auth_fixed.py</code> and <code>prop_sweep.py</code> (<code>src/runs/l3_prop_sweep.json</code>, <code>l3_prop_sweep_fixed.json</code>; Hypothesis @V_HYPOTHESIS@); Python documentation, <code>str.isdigit</code> and <code>hmac.compare_digest</code>; Bornholt et al., "Using Lightweight Formal Methods to Validate a Key-Value Storage Node in Amazon S3", SOSP 2021 (quotes in <code>src/inputs/at_scale_sources.md</code>). Stateful testing, properties for ML code, fuzzing and proof, and the earlier chunker example: Advanced A6.</div></details>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">One property run, input by input</div>
+<div id="l3-fig-prop" class="rd-svg"></div>
+<p class="an-cap">The setup: one run of the property, seed 0, 100 generated inputs plus the shrinking that follows. Each tick is one call of the test; red ticks failed. After the first failure, input @PS_S0_AT@, the calls (to @PS_S0_TOTAL@) are Hypothesis trying smaller versions, down to <code>'²'</code>. Below: how often a run finds the crash, out of 50 seeds, at each budget.</p>
+</div></div></div></div>

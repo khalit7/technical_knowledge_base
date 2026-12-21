@@ -1,108 +1,30 @@
-<div class="s3sp"><div class="s3R"><div id="stg-ci"></div></div><div class="s3L"><section id="s-ci"><h2>11. CI: fast feedback, cheapest checks first</h2>
-<p><dfn id="g-ci">Continuous integration</dfn> (CI) runs the checks automatically on every push and pull request, on a clean machine, and blocks the merge if any fail. It turns "the tests pass on my laptop" into "the tests pass, from scratch, for everyone". The design problem is time: developers wait for CI, so the order and split of the checks matter as much as the checks.</p>
-
-<p>Fig. 4 is the job graph of the workflow in the closed block below (written for this page on 2026-10-04 and parsed as valid YAML, not run on GitHub). Block sizes are not measurements; the durations in the step text are the order of magnitude each tier should aim for.</p>
-<ol class="sx" id="sx-ci">
-<li><b>Jobs in needs: order.</b> pre-commit on the laptop (ruff, optionally the fast tests, before each commit), then on every push <code>static</code> (ruff check, ruff format, mypy: seconds), <code>unit</code> (minutes), <code>integration</code> (minutes), then review and merge. Each job runs only if the one before it passed (<code>needs:</code>).</li>
-<li><b>A bad change stops at the first job.</b> A lint error (illustrative) fails <code>static</code> in seconds, and <code>unit</code> and <code>integration</code> never start: the cheapest check gives the fastest feedback and saves the rest of the run.</li>
-<li><b>The unit matrix.</b> A good change fans out into one unit job per Python version (3.12 and 3.13), each running <code>pytest -m "not slow and not gpu" -n auto -p randomly</code>; <code>fail-fast: false</code> lets every version report.</li>
-<li><b>Integration with a real database.</b> The job talks to <code>postgres:17</code>, started by GitHub Actions as a service container next to it and health-checked with <code>pg_isready</code> before the tests run.</li>
-<li><b>Cancel stale runs.</b> A newer push to the same branch arrives; <code>concurrency</code> with <code>cancel-in-progress: true</code> cancels the older run, which was worthless anyway.</li>
-<li><b>Merge, and the nightly tier.</b> A human reads the tests first and the change merges. The slow tiers run on their own trigger: <code>schedule: cron "0 3 * * *"</code> starts <code>gpu-nightly</code> on a <code>gpu-t4</code> runner (smoke training, slow tests, evals), where hours are fine.</li>
-</ol>
-<ul>
-<li><b>Cheapest first, fail fast.</b> Lint and type checks take seconds and catch a large share of mistakes; run them first and stop there if they fail. Then unit tests (aim for a few minutes), then integration tests, then the slow tiers.</li>
-<li><b>Tiers by cost.</b> Unit on every push; integration with real services and fakes on every pull request; GPU, full-model and eval tiers on the merge queue or nightly. Mark tests (<code>@pytest.mark.slow</code>, <code>gpu</code>, <code>integration</code>) so laptops and CI select with <code>-m</code>.</li>
-<li><b>Cache dependencies.</b> Resolving and downloading packages can take longer than the tests; uv with its cache restores an environment in seconds.</li>
-<li><b>Cancel stale runs.</b> A new push to the same branch makes the previous run worthless; <code>concurrency</code> with <code>cancel-in-progress: true</code> cancels it ({{workflow syntax|https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax}}).</li>
-<li><b>Parallelise</b> with <code>pytest -n auto</code> (pytest-xdist) inside a job, and a matrix across Python versions; set <code>fail-fast: false</code> on a matrix when you want every version to report rather than stop at the first failure.</li>
-<li><b>Same checks locally.</b> pre-commit hooks run ruff (and optionally the fast tests) before each commit, so CI is rarely the first to find a lint error.</li>
-</ul>
-</section></div>
-</div>
-<section id="s-ci-more">
-<details class="dp"><summary>The complete GitHub Actions workflow <span class="mute">(experiments/ci/ci.yml, dated 2026-10-04, with the version pins checked that day)</span></summary><div class="b">
-<pre class="cv yml"># .github/workflows/ci.yml  (written 2026-10-04; action versions checked on GitHub that day)
-name: ci
-on:
-  pull_request:
-  push:
-    branches: [main]
-  schedule:
-    - cron: "0 3 * * *"              # nightly: slow and GPU tiers
-
-concurrency:                          # a new push cancels the older run of the same branch
-  group: ci-${&#123;&#123; github.ref }}
-  cancel-in-progress: true
-
-jobs:
-  static:                             # seconds: fail fast on the cheapest checks
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.2.0   # no floating @v10 tag since v8: pin a release or a SHA
-        with: { enable-cache: true }
-      - run: uv sync --locked
-      - run: uv run ruff check . &amp;&amp; uv run ruff format --check .
-      - run: uv run mypy src
-
-  unit:                               # minutes at most: every push
-    needs: static
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false                # let every Python version report
-      matrix: { python: ["3.12", "3.13"] }
-    steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.2.0
-        with: { enable-cache: true, python-version: "${&#123;&#123; matrix.python }}" }
-      - run: uv sync --locked
-      - run: uv run pytest -m "not slow and not gpu" -n auto -p randomly --junitxml=unit.xml
-
-  integration:                        # real PostgreSQL as a service container
-    needs: unit
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:17
-        env: { POSTGRES_PASSWORD: test }
-        ports: ["5432:5432"]
-        options: &gt;-
-          --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 20
-    env:
-      DATABASE_URL: postgresql://postgres:test@localhost:5432/postgres
-    steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.2.0
-        with: { enable-cache: true }
-      - run: uv sync --locked
-      - run: uv run pytest -m "integration" --junitxml=integration.xml
-
-  gpu-nightly:                        # smoke training run and evals on a GPU runner
-    if: github.event_name == 'schedule'
-    runs-on: gpu-t4                   # the name you gave your GPU larger runner
-    steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.2.0
-        with: { enable-cache: true }
-      - run: uv sync --locked
-      - run: uv run pytest -m "gpu or slow"</pre>
-<div class="corr"><div class="t">Version pins, checked 2026-10-04</div><code>actions/checkout</code> is at v7 (v7.0.1, 2026-07-20); many examples online still show v4. <code>astral-sh/setup-uv</code> stopped publishing floating major tags at v8.0.0 ("You won't be able to use <code>@v8</code> or <code>@v8.0</code> any longer", {{release notes|https://github.com/astral-sh/setup-uv/releases/tag/v8.0.0}}), so <code>@v10</code> does not resolve: pin a full release such as <code>v10.2.0</code>, or a commit SHA, which is the safer habit for every third-party action.</div>
-</div></details>
-<h3>GPU tests in CI</h3>
-<p>Some code paths (CUDA kernels, mixed precision, a serving engine) only run on a GPU. Whatever runs on GPUs: cache model weights on the runner, use the smallest model that exercises the code, assert numeric results with tolerances (<a href="#s-ml">section 8</a>), and keep full-size evals in the nightly tier.</p>
-<details class="dp"><summary>Four ways to get a GPU into CI <span class="mute">(CPU stand-ins, GitHub's T4 runner and its price, self-hosted, ephemeral cloud GPUs)</span></summary><div class="b">
-<div class="tw"><table><thead><tr><th>Option</th><th>What you get</th><th>Cost and catch</th></tr></thead><tbody>
-<tr><td>Avoid needing one</td><td>CPU runs of the smallest model that exercises the path, or a fake engine.</td><td>Free; misses GPU-only bugs.</td></tr>
-<tr><td>GitHub-hosted GPU runner</td><td>4 vCPU, one NVIDIA T4 (16 GB), 28 GB RAM.</td><td>$0.052 per minute on Linux, GitHub Team or Enterprise Cloud only ({{runner pricing|https://docs.github.com/en/billing/reference/actions-runner-pricing}}, 2026-10-04). A T4 is old and small: fine for smoke tests, not for a 70B model.</td></tr>
-<tr><td>Self-hosted runner on your own GPU machine</td><td>Any GPU, weights cached on local disk.</td><td>You run and secure it; never attach one to a public repository, where anyone's pull request could run code on it.</td></tr>
-<tr><td>Ephemeral cloud GPU from a CPU job (Modal, SkyPilot, a cloud batch API)</td><td>A large GPU for the minutes the test needs.</td><td>Pay per second; needs credentials in CI; cold starts add minutes.</td></tr>
-</tbody></table></div>
-</div></details>
+<div class="s3sp"><div class="s3L">
+<section id="l3-flaky">
+<h2><span class="num">8</span>Flaky tests: a test you cannot trust</h2>
+<p class="dl-def"><b>A flaky test</b> passes and fails on the same code. Its result depends on something the test does not control: a random number, the order tests run in, the time, how fast another process answers. A seeded test (seed: section 4) makes the same random choices every run.</p>
+<p><b>The worked instance: two flaky tests, run thousands of times.</b> Both are this page's lab tests, on section 7's retry policy. The retry policy adds <b>jitter</b> to its waits: a random part, so that many clients retrying after the same failure do not all retry at the same instant and overload the server again. Its <code>full_jitter(attempt, rng=None)</code> (the optional <code>rng</code> lets a test pass in a seeded generator) uses <b>full jitter</b>, the whole wait drawn at random between 0 and that attempt's delay (<code>backoff_delay</code>, section 7: 2 s at attempt 3). The first flaky test checks that a retry waits at least 0.1 s, with no seed:</p>
+<pre class="code">def test_jitter_waits_a_bit():
+    assert full_jitter(3) &gt;= 0.1      # attempt 3: a random wait in [0, 2.0] s; false 5% of the time</pre>
+<p>Run in six batches of 2,000 on unchanged code, it failed @FL_BATCHES@ times: @FL_FAILS@ of @FL_RUNS@ runs, @FL_PCT@%, close to the 5% the arithmetic predicts (0.1 s of a 2 s range). The fixed test asserts the rule the code really promises and seeds its own generator:</p>
+<pre class="code">def test_jitter_stays_within_bounds():
+    rng = random.Random(1234)             # seeded: the same 7,000 draws (1,000 per attempt) on every run
+    for attempt in range(1, 8):
+        for _ in range(1000):
+            assert 0 &lt;= full_jitter(attempt, rng) &lt;= backoff_delay(attempt)</pre>
+<p>@FL_FIXED@ of 2,000 runs of it passed; the new assert fixed it, not the seed. The second pair shares a setting: <code>test_large_model_override</code> (the culprit) sets the model in <code>CONFIG</code>, the settings dict every request is built from, to <code>"large"</code> and never puts it back, so <code>test_default_model</code> (the victim), which expects <code>"small"</code>, fails, but only when it runs after the culprit: under @FL_ORD_N@ random orders the pair failed in @FL_ORD@, about the half of the orders that put the culprit first. Restoring the setting (pytest's <code>monkeypatch</code>, section 1) made it pass in all @FL_ORD_N@.</p>
+<details class="why"><summary>Which change fixed the jitter test: the seed or the new assert?</summary><div>The assert. It holds for every draw, seeded or not (0 failures in 700,000 unseeded draws: <code>src/lab/jitter_check.py</code>, <code>src/runs/l3_jitter_check.json</code>). The seed only makes the run repeatable. With the seed and the old assert (<code>&gt;= 0.1</code>), the loop above fails on every run instead: its third draw, at attempt 1, is 0.004 s. And a seeded single draw at attempt 3, like the original test's, waits 1.933 s and would pass forever: seeding a wrong assert can hide the bug rather than fix it.</div></details>
+<p><b>Why a flaky test costs more than it seems.</b> A red result now means "maybe a bug, maybe noise", so people rerun until green, and a real failure gets rerun away too. With many such tests nearly every run fails, and the team stops reading the results.</p>
+<details class="why"><summary>Is section 3's race test flaky?</summary><div> Section 3's race test failed the broken spend in @RR_CAUGHT@ of @RR_ALL_RUNS@ runs, so on this machine it gives the same answer every time. It is still a race: on a machine where the 50 spends did not overlap, it could pass a broken spend. The same goes for section 5's "answered within a second": a timing claim needs a margin wide enough that a slow, busy CI machine does not cross it (1 s against a @FI_DL_S@ s answer, not 0.35 s).</div></details>
+<p class="slogan">A test that sometimes fails on correct code teaches people to ignore red.</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "rerun it until it passes"</div>The rerun hides the noise and the next real bug with it. Find the cause (an unseeded random number, shared state, a timing assumption, an unawaited task: async work started and never waited for, so the test may end before it finishes), fix it or delete the test; while it is being fixed, quarantine it (run it, record it, do not let it block a merge) so the rest of the suite stays trusted.</div>
+<details class="why"><summary>Why does pytest-randomly help find order dependence?</summary><div>pytest-randomly shuffles the order of tests on every run and prints the seed it used (and reseeds Python's random generator at the start of each test). A test that depends on another having run first fails under some orders; passing the printed seed back (<code>pytest -p randomly --randomly-seed=</code> followed by the number) replays the exact failing order. Here, 200 seeds were 200 orders.</div></details>
+<details class="dl-chk"><summary><b>Check (optional):</b> 6 batches of 2,000 runs gave between @FL_MIN@ and @FL_MAX@ failures. Is that spread itself a sign of a second problem?</summary><div>No. Each run fails with probability about 0.05 independently, so the count in 2,000 varies around 100 by roughly the square root of 2,000 &times; 0.05 &times; 0.95, about 10. @FL_MIN@ to @FL_MAX@ is that ordinary spread; the cause is one unseeded random draw.</div></details>
+<div class="box"><div class="t">AT SCALE</div><p>Google measured flakiness across its whole test system: "we see a continual rate of about 1.5% of all test runs reporting a 'flaky' result", and "Almost 16% of our tests have some level of flakiness associated with them!" (John Micco, Google Testing Blog, 27 May 2016).</p></div>
+<p class="recap"><b>So far:</b> a flaky test passes and fails on the same code (@FL_PCT@% of @FL_RUNS@ runs for an unseeded random wait; @FL_ORD@ of @FL_ORD_N@ orders for shared state). Seed randomness, isolate state, give timing claims a margin; quarantine, then fix or delete. Next: who runs all these tests, on every change, on a clean machine?</p>
+<details class="why"><summary>Sources</summary><div class="srcs">Sources: the earlier version's flaky tests (<code>src/experiments/flaky</code>) rerun on this machine by <code>l3_runs.py flaky</code> (<code>src/runs/l3_flaky.json</code>; pytest-repeat 0.9.4, pytest-randomly seeds 1 to 200); Micco (2016). The causes of flakiness measured across open-source projects (Luo et al., 2014), async tests and their traps, and finding, measuring and quarantining flaky tests: Advanced A9.</div></details>
 </section>
-
-<section id="s-static"><h2>12. Static analysis, types and review: the checks that are not tests</h2>
-<p><b>Static analysis</b> (ruff for lint, mypy or pyright for types) reads the code and catches whole classes of bugs before anything runs: type errors (passing a <code>str</code> where an <code>int</code> is expected), misspelled names, unused imports, unreachable code, a missing <code>await</code>. It misses anything about values at run time: a wrong formula type-checks fine. It costs seconds for a whole repository, which is why it is the first CI job and a pre-commit hook in the figure above.</p>
-<p><b>Code review</b> is the human check: a second engineer reads the change before it merges. As a quality practice it covers what no automated check can: whether the tests would fail if the code were wrong (read the tests first), whether the public surface and the error paths changed on purpose, and whether the change was needed at all. Google's mutants as review comments (<a href="#s-mut">section 10</a>) make the first question visible to the reviewer.</p>
-<p>How to write types (hints, checkers, dataclasses against pydantic, protocols) and how to give and take a review are {{Code design|n:3ef5c17b0d0d817b99a0ff9701ff30cd}}'s (types and checkers in its closed "Depth: types and tooling" block, review as a craft in section 13), with its measured checker runs; this page places them in the pipeline.</p>
-</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">The same unchanged test, six batches of 2,000 runs</div>
+<div id="l3-fig-flaky" class="rd-svg"></div>
+<p class="an-cap">The setup: <code>test_jitter_waits_a_bit</code> run 2,000 times per batch, six batches, the code unchanged throughout. Each bar is the number of failed runs in one batch; the dashed line is 100, the 5% the arithmetic predicts. Not one batch was clean.</p>
+</div></div></div></div>

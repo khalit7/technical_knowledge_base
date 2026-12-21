@@ -102,6 +102,6 @@ window.TQF=(function(){
 
   // CI job graph
   // predict blocks
-  document.querySelectorAll('#t-read .pr').forEach(p=>p.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!p.contains(b))return;
+  document.querySelectorAll('#t-read .pr, #t-adv .pr').forEach(p=>p.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!p.contains(b))return;
     p.querySelectorAll('.opts button').forEach(x=>x.classList.toggle('right',!!x.dataset.ok));if(!b.dataset.ok)b.classList.add('wrong');p.querySelector('.ans').hidden=false}));
 })();
