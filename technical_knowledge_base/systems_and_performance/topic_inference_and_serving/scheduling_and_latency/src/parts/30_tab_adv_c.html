@@ -1,0 +1,33 @@
+
+<section id="adv-runs">
+<h2>A7. The runs in full</h2>
+<p class="lead">Every desk number on the Reading tab, with what was run and how much the repeats moved. The desk throughout: vLLM 0.35.0 (FlashAttention 2, its default attention backend here), Qwen2.5-7B-Instruct in bf16, GPU 0 of the bench (RTX 5090), <code>--gpu-memory-utilization 0.9 --generation-config vllm</code>, otherwise vLLM's defaults (budget 2,048, at most 256 requests, chunked prefill and prefix caching on); greedy decoding; the client on the same machine, one asyncio process at nice 15 (the course world's <code>serve_lib</code>), every token timestamped as it arrived; each run under the bench lock with nothing else on the GPU. Timings rough: one machine, one day.</p>
+<div class="tw"><table class="dl-t">
+<tr><th>Run (file in <code>src/runs/</code>)</th><th>What</th><th>Repeats and spread</th></tr>
+<tr><td>World chunk run (the world's <code>runs/vllm_chunk.json</code>)</td><td>Sections 1 and 2: 16 chat users (chat workload prompts, median 18 tokens; 32 requests of 1,024 answer tokens, end-of-sequence ignored), 4 documents of 12,040 tokens with 8 answer tokens sent one after another from 5 s; chunking off (<code>--max-num-batched-tokens 16384</code>, <code>--max-model-len 16384</code>) and on (2,048); the prefix cache emptied before each repeat</td><td>3; medians; the figures show repeat 1</td></tr>
+<tr><td><code>l5_budget.json</code></td><td>Section 3: the same scenario with chunking on at budgets of 512, 1,024, 4,096 and 8,192</td><td>3; longest gap within 2.5%, the document's first token within 0.3%</td></tr>
+<tr><td><code>l5_open_r&lt;rate&gt;.json</code>, <code>l5_open.json</code></td><td>Sections 5 to 8: Poisson arrivals at 2, 4, 8, 12, 14, 15, 16 and 18 requests a second, rate &times; 60 requests, 512 random tokens in and 256 out; gauges every 0.25 s</td><td>3 per rate; within a few percent up to 12 a second; at 14 and 15 the p99s disagree widely (first token 253 to 493 ms at 14, 291 to 1,675 ms at 15; TPOT 37 to 60 ms at 14, 37 to 69 ms at 15)</td></tr>
+<tr><td><code>l5_open_closed256.json</code></td><td>256 closed-loop users, 1,024 requests of the same lengths: the first 256 requests' median first token 4.6 s (all of the slowest 1%), the rest's 579 ms (p99 1,086 ms); its p99 of 9,270 ms is close to lesson 3's sweep at 256 users (9,244 ms)</td><td>1</td></tr>
+<tr><td><code>l5_wave.json</code></td><td>Section 4: 64 closed-loop users, 512 requests, then Poisson arrivals at the closed loop's measured rate (12.5 a second), 512 requests</td><td>1 each</td></tr>
+<tr><td><code>l5_co.json</code></td><td>Section 9: 256 random tokens in, 16 out; a closed loop of 4 users and 1,800 requests, then Poisson at its measured rate, 1,800 requests; the server's process group stopped (SIGSTOP) 45 s in and continued (SIGCONT) 3.0 s later</td><td>3; closed loop within 4%; the open loop's p99 3,090 to 3,532 ms, slow requests 58 to 64</td></tr>
+<tr><td><code>l5_bench.json</code></td><td>The opening and section 10: <code>vllm bench serve</code> 0.35.0 (random data set, 512 prompts of 512 tokens, 256 out with <code>--ignore-eos</code>): the default rate, <code>--max-concurrency 64</code>, <code>--request-rate 12</code>; then 128 prompts with <code>--seed 0</code> three times around prefix-cache resets (server in development mode for <code>/reset_prefix_cache</code>); 5 single requests before any of it</td><td>1 each</td></tr>
+<tr><td><code>l5_short.json</code></td><td>Section 5: Poisson arrivals at 12 and 16 a second with 16-token prompts, 256 out, rate &times; 60 requests</td><td>2 per rate; TPOT within 1%</td></tr>
+<tr><td><code>l5_steps.json</code></td><td>Section 6: the steps rebuilt from token arrivals at the cap: a closed loop of 256 users (1,024 requests), Poisson at 18 and evenly spaced at 15 a second (rate &times; 60), 512 in, 256 out, one server start</td><td>1 per pattern; per-step medians from 22 to 324 steps per class</td></tr>
+<tr><td><code>l5_even.json</code></td><td>Section 6: evenly spaced arrivals (one every 1/rate seconds) at 12, 14 and 15 a second, 512 in, 256 out, rate &times; 60 requests, one server start</td><td>3 per rate; median TPOT within 2%, p99 first token within 13%</td></tr>
+<tr><td><code>l5_cold.json</code></td><td>Section 10: 3 server starts, 5 single requests each with vLLM's phase histograms, then 2 from a fresh process</td><td>3 starts; first request 120 to 127 ms every time</td></tr>
+</table></div>
+<p>Scripts: <code>src/code/l5_vllm.py</code> (the runs; one step per GPU job) and <code>src/code/l5_numbers.py</code> (every number on the page from the runs and the world's <code>numbers.json</code>, into <code>src/out/l5.json</code> and the figures' data). No preemptions and no prefix-cache hits in any open-loop run (vLLM's counters).</p>
+<p><b>The first-token percentiles in the opening</b> are <code>vllm bench serve</code>'s own; its TPOT excludes the first token, as this lesson's does. <code>vllm bench serve</code>'s default run reports 16.4 requests a second because its 512 requests were sent at once and the desk ran 256 at a time; the capacity, the ceiling for lesson 3's closed loop of 256 users, is 16.1; under Poisson overload the desk sustained only about 14 (section 6).</p>
+</section>
+
+<section id="adv-scale">
+<h2>A8. Where the desk's numbers stop applying</h2>
+<p class="lead">Extends sections 3, 5 and 6.</p>
+<ul>
+<li><b>Other cards.</b> The longest pause is one budget step; a card with more arithmetic finishes the same piece sooner, which is why vLLM gives H100-class cards a budget of 8,192 by default (A1). Each card's best budget is where its curve bends, measured as in section 3.</li>
+<li><b>Other workloads.</b> Every rate in sections 5 to 8 is for 512-token prompts and 256-token answers. Longer answers raise TPOT's share of the time and move the target's break point; long prompts make the stall of section 1 the thing that breaks the TPOT p99 (and ITL's maximum, which no p99 shows).</li>
+<li><b>Other targets.</b> The rate the desk can serve within a target moves with the target (a rate meeting a target, not a ceiling): about 12 requests a second at 500 ms and 30 ms, about 14 at 2 s and 100 ms (every request passed up to 15 in 60 s runs, but 15 is above the Poisson ceiling). A real service's target comes from its product, not from the server.</li>
+<li><b>A fleet.</b> Several servers behind a router change the queueing (pooling, the SWE course's lesson 5) and add their own delays (routing, autoscaling, cold starts of whole servers: lesson 12).</li>
+</ul>
+</section>
+</div>
