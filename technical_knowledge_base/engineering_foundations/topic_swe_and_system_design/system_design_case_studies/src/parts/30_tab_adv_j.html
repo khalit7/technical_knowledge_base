@@ -1,0 +1,29 @@
+<details class="adv-blk" id="s-more2"><summary><b>A10. Two more short designs: file upload, and a payment</b> <span class="mute">(bytes that never pass through your app; a call to another company that may or may not have charged)</span></summary><div class="adv-in">
+<h3>File upload and download</h3>
+<p><b>Requirement.</b> People send photos in the app's chats, and others in the chat see them. <b>Estimate</b> (assumed: 1 message in 20 of lesson 6's 10 million a day has a photo of 2 MB, seen 10 times): 500,000 uploads a day is 5.8 a second and 1 TB a day, so 365 TB a year. The views are 10 TB a day, 116 MB a second on average.</p>
+<p><b>What the numbers ask for.</b> The requests are few; the bytes are many. Hundreds of terabytes belong in an <b>object store</b> (a service that keeps files by name, such as Amazon S3), with only a row per file in Postgres. And there is no reason for the bytes to pass through the app: a 2 MB upload from a phone at 1 MB a second would hold a request open for 2 seconds.</p>
+<ol>
+<li><b>Ask.</b> The phone calls <code>POST /files</code>. The app checks who is asking, the type and the size, stores a row (random id, owner, state "waiting"), and returns a <b>presigned URL</b>: an address of the object store with a signature in it, good for one file and a short time. Amazon: it "will allow an upload without requiring another party to have AWS security credentials or permissions" ({{S3 user guide|https://docs.aws.amazon.com/AmazonS3/latest/userguide/PresignedUrlUploadObject.html}}, read 2026-12-22).</li>
+<li><b>Upload.</b> The phone sends the bytes straight to the store.</li>
+<li><b>Confirm.</b> The phone tells the app; the app asks the store whether the file is there and how large it is, copies the file to its final name, and sets the row to "ready". Only ready files are shown. (The copy matters: the presigned address stays good until it expires, so the phone could still send other bytes to the first name.)</li>
+<li><b>Download.</b> A <b>CDN</b> (content delivery network) keeps copies of files in many cities, so most views never reach the store. The final name is random, no phone can write to it, and so its content never changes: a copy can be kept for as long as you like. Private files get signed download addresses that expire.</li>
+</ol>
+<p><b>What fails.</b> The phone dies after step 1 or 2: the row stays "waiting", and a job deletes waiting rows and their files after a day. The same confirmation arrives twice: the second changes nothing. A file is not what its name says: check the copy in a background job before "ready". <b>The price:</b> a deleted photo can live on in the CDN's copies until they expire or are purged, so deletion is a call to the CDN as well.</p>
+
+<h3>A payment</h3>
+<p><b>Requirement.</b> Charge a card once, through a payment company. <b>Estimate:</b> almost never the hard part; even a million payments a day is 12 a second. The hard part is one line of the requirements: "exactly once", across two systems that cannot share a transaction.</p>
+<ol>
+<li><b>Write down the intention.</b> The client sends a random key with the request, the same on every retry (an idempotency key, {{lesson 7|n:3ef5c17b0d0d81aebf91df927f215b6e}}). The app inserts a payment row with that key as the primary key and the state "started", and commits.</li>
+<li><b>Charge.</b> The app calls the payment company and sends the same key along. Stripe "saves the status code and body of the first request made with a given idempotency key", so a second call with that key returns the first result and does not charge again. Its keys are removed after "at least 24 hours" ({{Stripe API reference|https://docs.stripe.com/api/idempotent_requests}}, read 2026-12-20).</li>
+<li><b>Record.</b> The app sets the row to "paid" or "refused" and answers the client.</li>
+</ol>
+<div class="tw"><table>
+<thead><tr><th>The app stops</th><th>What is true</th><th>What repairs it</th></tr></thead>
+<tbody>
+<tr><td>before step 1 commits</td><td>nothing was charged, no row</td><td>the client sends the request again</td></tr>
+<tr><td>between 1 and 2</td><td>a "started" row, no charge</td><td>a job finds rows that stay "started" and repeats step 2 with the same key: it charges now</td></tr>
+<tr><td>between 2 and 3</td><td>charged, but the row says "started"</td><td>the same job repeats step 2: the company returns the saved result, and the row is corrected</td></tr>
+</tbody></table></div>
+<p>The job and a retrying client may run step 2 at the same time. The key is the same, so there is still one charge. The job must run well within the 24 hours; after that a repeated key is a new charge, so older rows go to a person, who looks the payment up. A daily comparison of your rows with the company's own list of payments catches what this reasoning missed. When a payment is one step among several (charge, book, send), undoing the earlier steps is a saga: {{lesson 8|n:43e5c17b0d0d81a98a3febbb84097498}}.</p>
+</div></details>
+

@@ -1,0 +1,336 @@
+Start 1 The method 2 The estimate 3 The simplest design 4 What breaks first 5 Rate limiter 6 News feed 7 Booking a seat 8 The hour Summary Where we are So far in this course, one app grew part by part:
+Two colleagues draw a design (right).
+One drawing has nine boxes, the other has two.
+a system design interview is about 45 minutes of talking and drawing with one interviewer; greetings and your own questions fill the rest of the hour.
+This lesson's 8 core ideas:
+The design method Requirements and the back-of-the-envelope estimate The simplest design What breaks first, the fix and its price The atomic counter (a rate limiter) Fan-out on write or on read (a news feed) The rule in the database (booking a seat) The hour, out loud Sections 1 to 4 work through one design completely, the link shortener.
+Sections 5 to 7 are three short ones, each hard for a different reason.
+Section 8 puts the method on a clock.
+the earlier lessons, mostly lesson 2, The database behind a service (indexes, transactions, the pool), lesson 6, Load testing and capacity, lesson 10, Partitions, clocks and consensus and lesson 13, ML system design.
+All runs are on one 16-core desktop, no GPU used; timings are rough.
+Advanced A1.
+Two drawings for the same sentence Top:
+1 The design method:
+six steps, each answering one question and handing its answer to the next.
+The fewest boxes that do step 3.
+Take step 2's numbers to the drawing.
+Then ask step 5 again.
+Hold each number of step 2 against a rate that you have measured or read.
+One copy of our app answered almost four thousand simple reads a second (lesson 6).
+One row of a database takes some hundreds of changes a second (section 4).
+Section 2 will find 232 clicks a second in the ordinary busy hour, fine for one copy, and 1,667 a second on one link in the worst minute, too many for one row.
+Steps 5 and 6 repeat until the numbers of step 2 are met.
+"one database is enough up to about this load; here is what I would add then." Other books count seven steps.
+The Design drill splits our step 3 into two (interface, data), and calls steps 5 and 6 "deep dives" and "bottlenecks, failure, close".
+Advanced A2.
+six questions, in order, and no box without a reason.
+the first two, on our link shortener.
+Six questions, and what each hands on (the shortener's answers) 2 Requirements and the estimate:
+simple arithmetic with rounded numbers, exact enough to choose between designs, usually within a factor of two or so.
+lesson 6's 10 million messages a day.
+(It assumed 1 million people a day, with 10 messages each.) Links.
+Assume 1 message in 10 carries an address:
+1 million new links a day, 12 a second.
+Assume 10 clicks for each link:
+10 million a day.
+A day has 86,400 seconds, so 116 a second.
+Twice the average (lesson 6 measured 1.92 on a real service):
+232 clicks a second .
+Assume 500 bytes a link.
+1 million × 365 days × 5 years × 500 bytes is about 0.9 TB.
+The company sends one link to all those 1 million people.
+Assume that 1 in 10 clicks in the first minute:
+100,000 / 60 = 1,667 clicks a second, all on one link .
+Two of these numbers decide something at once:
+With digits, small and capital letters there are 62 characters.
+Six of them make 62 6 , about 57 billion codes; seven make 3.5 trillion.
+In five years we store 1.8 billion links.
+With six, 1 in 31 codes would be taken, so anyone who tries random codes soon opens strangers' links.
+With seven it is 1 in 1,930.
+We take seven .
+Are 232 clicks a second a lot?
+In lesson 6 one copy of the app answered almost four thousand simple reads a second.
+(Lesson 5's 228 a second were reads that we had made slower, with 4 ms of extra work each.) The ordinary day asks for no extra box.
+all of it lands on one link (section 4).
+"I take 10 clicks per link; tell me if you know better." Round hard:
+a day is about 100,000 seconds, so a million a day is about 10 a second.
+Where do 1 in 10, 10 clicks and 500 bytes come from?
+The 10 clicks have a real relative:
+Bitly, a large link shortener, reported 6 billion clicks and 600 million new links a month in 2014 (High Scalability's notes on a Bitly talk).
+In our test table a link with a 90-character address took @BPL@ bytes, index included, so 500 leaves room for longer ones.
+62 6 = 56.8 billion, divided by 1.825 billion links is 31.
+62 7 = 3.52 trillion, divided by the same is 1,930.
+232 clicks a second at a busy hour, 1,667 on one link in the worst minute, under 1 TB, and clicks may be a second late.
+From one known number to the ones that decide 3 The simplest design:
+The interface is two calls:
+Call Answer POST /links with a long address 201 and a code, such as q7Hd2Lx GET /q7Hd2Lx 302 , "it is over there for now", and the long address; 404 if there is no such code The data is one table.
+We leave that for the end of section 4, on purpose.) It is built with the tools the team already runs.
+The service adds 1 to the count and reads the address, in one statement.
+Ben is sent on with a 302.
+The service picks seven random characters and tries to store them.
+Two links could get the same code by chance.
+(The same address posted twice gets two codes.
+one field, url , which must be a web address ( HttpUrl , at most 2,083 characters).
+FastAPI checks that before our function runs (lesson 1); BaseModel is the class that makes NewLink such a checked form.
+201 means "created".
+state["pool"] is the pool of 10 database connections that the service keeps open (lesson 2).
+One statement adds 1 to the count and returns the address.
+If no row has this code, nothing comes back, and the user gets a 404.
+What if it stops half-way?
+It dies after counting a click, before the 302:
+the user clicks again and is counted twice.
+Why 302 and not 301?
+301 means "moved for good":
+302 means "for now":
+We want the count, so 302.
+Bitly's own answer in October 2026 was a mixture:
+a 301 that a browser may keep for only 90 seconds.
+Advanced A3.
+Why not number the links 1, 2, 3 and turn the number into letters?
+Then no two codes collide, and the codes are shorter at first.
+At 1.8 billion stored links, 1 insert in 1,930 has to draw again.
+Advanced A3.
+two calls, one table, two boxes.
+does it hold the two numbers of section 2?
+The code is printed from src/lab/l14_links.py , the file that ran.
+One link is made, then followed 4 What breaks first, the fix and its price The bottleneck :
+Step 5:
+We filled the table with 1 million links and sent clicks for @LK_S@ seconds at a time.
+232 a second, spread over 100,000 links.
+1,667 a second on one link, on top of the 232 on the others.
+In the busy hour that was @B1@%.
+In the announcement it was @A1@% on the one link, and @O1@% on all the others:
+this version (version 1) failed even the people who clicked on something else.
+Half of the answers took under @BP50@ ms.
+In this run one change took about @RMS@ ms, and one after another that is about @RATE@ clicks a second, not 1,667.
+The service has 10 database connections.
+Soon all 10 wait for that one row.
+(A second pool would keep connections free for the other links, but not save this one.) Why only @A1@% in time?
+The line for the row grows by 1,667 - @RATE@ = @GROWX@ clicks a second.
+After about half a second, @RATE@ clicks stand in it:
+So only about the first half second of the @LK_S@ was answered in time.
+In another run version 1 managed about @M1M@ clicks a second spread over many links, and @ONE1@ on one.
+Step 6:
+version 2.
+1,667 clicks on one link become one change to one row.
+In the same announcement, @A2@% were answered within a second, on every link.
+1,899 clicks a second, and one copy can answer about @M2@.
+We killed it under load, three times:
+@LOSTK@ of about @ANSK@ clicks were never counted, everything since the last finished write.
+In the announcement, a second of clicks is about 1,900, so agree beforehand that "a few" may mean that.
+An ordinary stop lost @LOSTS@:
+version 3 is version 2 with the addresses in Redis, a separate server that keeps values by name in memory (lesson 6).
+It brought little or no gain over version 2:
+Advanced A1.
+Step 5 again:
+Links must go on working when a machine dies (section 2), and so far we have one of everything.
+(The load balancer must not be a single machine either; a cloud provider runs it on several.) The database gets what lesson 9 chose:
+two replicas on other machines, and a commit is confirmed only when it is in the log of one of them too.
+The replica that received the most takes over; a person or a failover tool switches (lessons 9 and 10).
+Until then the replicas answer the redirects (one of the two may miss the very newest links), the click counts wait in the service's memory, and new links cannot be made.
+our commit waits only for its log (lesson 9's stale read).
+every commit waits for a trip over the network, 12 new links a second and the clicks written once a second.
+We did not run this part here; lesson 9 measured replicas and a failover on the chat app.
+On paper, all of section 2 is met.
+Can two requests spoil clicks[code] += 1 ?
+There is none inside the += 1 , and none between taking the counts and clearing them.
+(An ordinary dictionary's would overwrite.) And at twenty times the load?
+One copy of version 2 answers about @M2@ clicks a second.
+As in lesson 6, we plan with 70% of it, @PLAN@, and one copy more than needed:
+Load Clicks a second Links in 5 years Copies of the service Ours, busy hour 232 0.9 TB @C_US@ Ours, announcement 1,899 0.9 TB @C_ANN@ 20 times ours (Bitly, 2014), busy hour 4,630 18 TB @C_BIT@ 20 times ours, announcement 37,963 18 TB @C_BITA@ The worst minute asks for more copies of the same service.
+One machine can still store 18 TB, but filling a new replica with it takes 10 hours at 500 MB a second (0.9 TB:
+half an hour).
+So we would split the table by code (lesson 10).
+1 million links, one day's worth, @BPL@ MB.
+Our own 0.9 TB will not fit there either.
+Bitly, a large link shortener, made the same cut in 2014.
+It used a queue where we use memory, because several other systems wanted every click (High Scalability, 2014).
+What if the write fails, and what if two copies write at once?
+If the connection breaks at the very moment of the commit, the service cannot know whether it was stored, and a second of clicks may be counted twice.
+Two copies each keep their own counts and add them to the same rows; clicks = clicks + $2 adds, so nothing is overwritten.
+We stopped the service under load three times (6.0, 6.3 and 6.6 seconds after the start) and three times while a write was held up:
+The percentages above are from one repeat of three.
+In all three, version 1 answered @A1R@% of the clicks on the announced link within a second, and version 2 @A2R@%.
+in an earlier run that day the row took @OLDR@ changes a second and @OLDP@% were in time.
+@RATER@ changes a second in the three repeats.
+Just before this repeat, one connection changed a quiet row 500 times with nobody in its way.
+Half of the changes took under @ALONE@ ms, but a few slow ones pulled the average up to @MEAN@ ms.
+A line moves at the average speed, so expect about @MEANRATE@ changes a second, not the @MEDRATE@ that the median promises.
+The hot row reached @RATE@; where the rest went, we did not measure.
+64 users who click again as soon as they have their answer, 11 seconds, median of three:
+version 1 @M1M@ a second on many links and @ONE1@ on one; version 2 @M2M@ and @M2O@; version 3 @M3M@ and @M3O@.
+The service had one core, the database two.
+with a table larger than memory, version 2 would be slower and the cache could win.
+three more prompts.
+someone's script makes 10,000 links a minute.
+src/runs/l14_links.json , l14_max.json , l14_crash.json , l14_links_earlier.json (made by src/lab/l14_runs.py ).
+One FastAPI process, PostgreSQL 17.6, Redis 7.4, in containers on one desktop, no GPU used; timings rough.
+1,667 clicks a second on one link 5 A rate limiter:
+A script makes 10,000 links a minute.
+"Limit every user to 100 new links a minute." Such a guard is a rate limiter ; a user over the limit gets 429 , "too many requests" (lesson 11).
+A few links over the limit do no harm; ten times the limit does.
+12 new links a second, plus the 167 requests a second of this script, because refused requests are counted too.
+With 4 copies a user gets up to 4 × 100.
+(Section 4 could count in memory, because its parts are added up later.
+adding 1 took about @RD1@ ms.
+two requests read the same value, and each acts as if it were alone.
+An atomic step cannot be cut in half:
+The code that comes to mind first asks for the count, compares, then adds 1.
+Suppose the count is 99, and two copies ask at the same moment:
+Copy A reads 99.
+That is below 100, so A will allow its request.
+Copy B reads 99 too.
+A has not added its 1 yet.
+Both add 1.
+The count is 101.
+Redis's INCR adds 1 and returns the new count, as one atomic step:
+A gets 100 and allows.
+B gets 101 and refuses.
+Four copies got 200 requests for one user at the same moment, with a limit of 100.
+Then the same 200, spread over a tenth of a second.
+Each cell shows the lowest and the highest of 20 repeats:
+Requests allowed, of 200 (limit 100) All at the same moment Spread over a tenth of a second Read, compare, then add 1 @L_CR@ @L_CSR@ Add 1, then compare @L_AR@ @L_ASR@ Why 200, not 101?
+At the same moment, all 200 can read the count before anybody has added to it.
+the limit was passed in @L_OVR@ of the @L_REP@ repeats, by one or two requests.
+The name of the counter contains the user and the minute, for example limit:maya:14:05 , so a new minute starts at zero.
+EXPIRE tells Redis to delete the old one after two minutes; any time longer than the minute itself would do.
+when its memory is full it throws keys out, and after a restart it is empty (lesson 6).
+The count then starts at 0 again, and the user may make up to 100 links more.
+Where a limit must hold, keep the counters in a Redis of their own that is not allowed to throw keys out (Advanced A4).
+Could a user still get more than 100 in a minute?
+100 at 14:05:59 and 100 more at 14:06:00.
+(Two copies' clocks may also disagree a little about when the minute turns, with the same effect.) For stopping a script that is good enough.
+Methods that smooth this out (sliding window, token bucket) are taught in lesson 11, Advanced A11; the token bucket as an atomic script in Redis, and the design for 50 gateways:
+Advanced A4.
+A refused request also adds 1, so the count can show 137.
+Only "above 100 or not" is used.
+Yes, at 12 new links a second easily:
+SET n = n + 1 ...
+RETURNING n is atomic as well, at about @PG1@ ms a time.
+Each user has a row of their own; even the script's, with 10,000 requests a minute, gets 167 changes a second, which one row can take (section 4).
+src/runs/l14_limiter.json .
+Four processes, each on its own core with 50 connections, Redis 7.4 on the same machine.
+The times are medians of one connection sending one request after another; over a network, each adds the way there and back.
+Two copies of the service, one count, limit 100 6 A news feed:
+Show each one the newest posts of everyone they follow." We take Twitter's published numbers of 2012:
+300,000 feeds read a second, about 5,000 posts written a second, and about 75 deliveries for each post on average.
+We take 75 as the number of people you follow, too (an aside says how rough that is).
+Opening a feed looks up the latest posts of each of those 75 people:
+300,000 × 75 = 22.5 million look-ups a second.
+One post is copied into 75 lists:
+5,000 × 75 = 375,000 writes a second.
+300,000 reads more.
+Together that is 33 times fewer steps, so at Twitter's size:
+One account had 31 million followers.
+One post means 31 million writes; it was reported to take up to 5 minutes.
+a few more look-ups for each reader, instead of 31 million writes.
+300,000 to 5,000, or 60 to 1.
+Assume that its 1 million people open a feed 10 times a day:
+232 a second in the busy hour, as in section 2.
+10,000 people, who each follow 75 as well.
+Collecting took well under a millisecond, and the database managed about @FQ@ feeds a second.
+With the posts of a million people we expect less than @FQ@, because a hundred times the posts would not fit in our test database's memory (3 GB).
+Advanced A1.
+A follower sees a post a little later, because the copying is done by background workers from a queue (lesson 7).
+The largest one has 31 million followers, so I treat it differently." Did Twitter really have 375,000 writes a second?
+That is our product of two rounded numbers.
+30 billion deliveries a day, which is 347,000 a second, from 400 million posts a day, 4,630 a second (High Scalability, 2013:
+notes on a 2012 talk by Raffi Krikorian).
+Ours is larger only because we rounded 4,630 posts up to 5,000.
+The 75 comes from the same two figures (30 billion divided by 400 million), so this is one source used twice, not a second check.
+We also use 75 for "how many you follow".
+Followers and followed are the same pairs counted from two sides, so over all accounts the averages are equal; but readers and posters are not average accounts, so the 22.5 million is rougher.
+In 2023 Twitter wrote that it had stopped using this fan-out service.
+By then half of a feed came from accounts that people do not follow, picked by a model, and a list prepared per follower holds none of those.
+Advanced A6.
+a prompt with little load, where one wrong row makes two people angry.
+src/runs/l14_feed.json :
+PostgreSQL 17.6, all data in memory; medians over 500 readers, one repeat of three; feeds a second:
+32 connections on two database cores, the median of three.
+One post, 75 followers; then one with 31 million 7 Booking a seat:
+The company holds a conference and sells its 200 numbered seats online.
+Somebody who clicks twice, or whose phone sends the request again, must not lose the seat they just got.
+200 rows.
+is seat 7 free?
+Both see "seat 7 is yours".
+It is section 5's race, now with two angry people.
+The seat is the primary key, so there can be only one row for seat 7.
+a rule about the data that the database itself enforces, for every writer, such as "no two rows with the same seat".
+If two inserts for one seat arrive together, Postgres makes the second wait until the first has committed, and then it stores nothing.
+For each of the 200 seats, 20 people ask.
+The first two rows ran on a table without the primary key; with it, the second insert would have been refused:
+Seats sold more than once, of 200 All 20 at the same moment Spread over a tenth of a second Check, then insert @S_N@ @S_SP@ The same two statements in one transaction @S_T@ @S_TSP@ The seat as primary key @S_K@ @S_KSP@ Look at the middle row.
+It does not stop another transaction from reading "free" at the same time (lesson 2).
+In the runs with the primary key, every request was also sent three times.
+Each person got the same answer all three times, for all @S_R@ seats.
+What if the service dies half-way?
+At scale When Ticketmaster opened a Taylor Swift sale in November 2022, its site received "3.5 billion total system requests", four times its earlier peak, and sold over 2 million tickets that day.
+One seat, one row is still the rule at the end; what such a day adds is a line in front of it, so that only as many people as the service can handle reach the seats (Ticketmaster, 2022-11-19).
+How do you hold a seat for ten minutes while somebody pays?
+Give the row two more columns:
+It needs a key that is the same on every retry (lesson 7's idempotency key).
+The three steps, with a crash at each point:
+Advanced A10.
+A row lock (lesson 2) does not help with this table:
+If all 200 seats exist as rows from the start, UPDATE seats SET person = $2 WHERE seat = $1 AND person IS NULL RETURNING seat does the same:
+Stricter transactions (serializable, lesson 2) also work, but then your code must run the losers again.
+four designs, each decided by one thing:
+src/runs/l14_seats.json :
+PostgreSQL 17.6; three repeats:
+a range shows the lowest and the highest, one number means that all three agreed.
+Two people, one seat 8 The hour, out loud You now know the steps.
+"Clicks may be a second late, so I count in memory; if a copy dies we lose about a second of clicks." Minutes 0 to 5:
+5 to 10:
+Three or four numbers:
+10 to 16:
+Two or three calls, one or two tables, and how each read finds its row.
+16 to 25:
+25 to 42:
+Go deep in one or two places that your numbers point to.
+42 to 45:
+Three sentences:
+In an interview One prompt, two first sentences.
+The Design drill tab gives you a prompt and a 45-minute clock.
+Start with the four prompts of this lesson, then take one you have not seen, such as the web crawler (a program that visits web pages and follows their links).
+Advanced A11.
+Alex Xu's widely used guide gives 3 to 10 minutes for understanding the problem, 10 to 15 for the first design, 10 to 25 for going deep and 3 to 5 for closing (ByteByteGo).
+Our 10, 15, 17 and 3 minutes lie inside those ranges and add up to 45.
+the method, four designs, and a clock.
+45 minutes, to scale Summary for later Four designs, each in one row Prompt What may go wrong?
+The number or rule that decides The one move Its price Link shortener A few clicks may be missed, a second late 1,667 clicks a second on one row Count in memory, write once a second A dying copy loses about a second of clicks Rate limiter A few requests over the limit Several copies, one count Add and read in one atomic step, in Redis One more dependency; it fails open News feed A post may arrive late 60 reads for each write; one account with 31 million followers At Twitter's size:
+collect when reading Space for the lists, and two ways to build a feed Booking a seat Nothing:
+This lesson's 8 core ideas:
+Repeat the last two until the numbers are met.
+Work out the busy hour (232 clicks a second) and the worst minute (1,667 on one link), and say what each number decides.
+two calls, one table, one service, one database.
+For every write, ask what happens if it stops half-way.
+Counting in memory raised the share answered within a second from @A1@% to @A2@%.
+read, compare, add lets too many through (up to @L_MAX@ of 200 at a limit of 100).
+never more than 100, as long as the counter itself is not lost.
+a check in the code, even inside a transaction, sold seats twice.
+A complete simple design by minute 25, then depth where the numbers point, and three minutes to close.
+The load asked for the two boxes of the small drawing.
+a second copy with a load balancer, and two replicas of the database.
+Would the nine boxes have survived the bad minute?
+But if the workers change that one row click by click, a commit each, about 68,000 clicks ((1,667 - @RATE@) × 60) still wait at the end of the minute, and the count runs about two minutes late instead of one second.
+Adding up first is our fix, with three more boxes to run (queue, workers, and the analytics store for the counts).
+The lesson's terms in one table Term Meaning Requirements What the system must do, and what may be lost, late or wrong Back-of-the-envelope estimate Rounded arithmetic, exact enough to choose between designs Redirect; 302; 301 "Go there instead"; for now; for good (a browser may remember it) Bottleneck; hot row The part that runs out first; one row that very many requests change Rate limiter; fail open A guard on how often one user may ask; if the guard is broken, allow Race; atomic Two requests act on the same old value; a step that nothing can cut in half Fan-out on read; on write Collect when a feed is opened; copy into every follower's list when a post is written Constraint A rule about the data that the database enforces for every writer You can now turn a vague sentence into requirements and a few numbers; draw the least that meets them; find what breaks first and say what the fix costs; keep a shared count and a scarce seat right; and do it in 45 minutes, out loud.
+5 What breaks first?
+Six questions, top to bottom.
+The fewest boxes that do step 3.
+Step 2\'s numbers, held against step 4\'s drawing.
+Then back to step 5, until the numbers are met.
+lesson 6\'s messages, and one assumption.
+One statement adds 1 and returns the address.
+The answer is 302 with the long address, and Ben\'s browser goes there.
+The busy hour, version 1:
+All 10 connections wait for that row.
+Version 2:
+The count is 99, the limit 100.
+Both saw 99, so both allow, and both add 1:
+101.
+each adds 1 and gets its own new count back.
+opening one feed asks for the posts of 75 people (8 drawn).
+one post goes into 75 lists (8 drawn).
+Ada asks whether seat 7 is free.
+Two rows for one seat.

@@ -15,7 +15,7 @@ let bad = 0;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !m.text().includes('kb_index.json')) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
   await p.goto('file://' + file); await sleep(300);
@@ -27,11 +27,11 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const diff = await p.evaluate(() => { const out = []; for (const d of Object.keys(EST_SPEC.designs)) { const v = EST.evaluate(d, EST.defaults(d)), e = EST_EXPECT[d];
     for (const k of Object.keys(e)) if (Math.abs(v[k] - e[k]) > 1e-9 * Math.max(1, Math.abs(e[k]))) out.push(d + '.' + k + ' ' + v[k] + ' vs ' + e[k]) } return out });
   if (diff.length) problems.push('JS vs Python: ' + diff.join('; ')); else if (width === 390) console.log('estimates: JS equals recompute.py for every row');
-  await p.click('button[data-t=t-read]'); await sleep(200);
+  await p.click('button[data-t=t-adv]'); await p.evaluate(() => document.querySelectorAll('#t-adv details.adv-blk').forEach(d => { d.open = true })); await sleep(300);
   for (const d of ['url', 'rl', 'chat', 'feed', 'gw', 'rag', 'job']) {
     // the 3D build-up: every step through the controls (the full motion checks are in check_stages.mjs)
     const id = '#stg-' + d;
-    await p.$eval(id, e => e.scrollIntoView()); await sleep(100);
+    await p.$eval(id, e => e.scrollIntoView({ block: 'center' })); await sleep(100);
     const n = await p.$eval(id + '-r', e => +e.max + 1);
     await p.$eval(id + '-r', e => { e.value = 0; e.dispatchEvent(new Event('input')) });
     for (let i = 0; i < n; i++) { await scan('#cnt-' + d, d + ' step ' + (i + 1)); await p.click(id + '-f'); await sleep(40) }

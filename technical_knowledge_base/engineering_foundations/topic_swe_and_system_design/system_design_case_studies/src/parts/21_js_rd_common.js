@@ -19,7 +19,7 @@ window.RD=(function(){
     const $=s=>document.getElementById(pid+s);
     // fwd: the step moved forward by one, so marks drawn with class rd-new ease in (CSS) and the caption fades in
     // the step list on the left: one item per step, the current one marked, a click jumps to it (and stops autoplay)
-    function bindList(id){const L=id&&document.getElementById(id);st.lis=L?[...L.children]:[];
+    function bindList(id){const L=id&&document.getElementById(id);st.lis=L?[...(L.tagName==='OL'?L.children:L.querySelectorAll('ol.sx>li'))]:[];
       st.lis.forEach((li,i)=>{li.tabIndex=0;li.setAttribute('role','button');const j=()=>{st.user=true;setPlay(false);st.i=i;show()};li.onclick=j;li.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();j()}}})}
     function show(fwd){const sc=$('s');sc.max=st.n-1;sc.value=st.i;(st.lis||[]).forEach((li,i)=>{li.classList.toggle('on',i===st.i);li.classList.toggle('done',i<st.i);if(i===st.i)li.setAttribute('aria-current','step');else li.removeAttribute('aria-current')});card.classList.toggle('rd-fwd',!!fwd);o.draw(st.i);
       if(fwd&&!RM)card.querySelectorAll('.an-cap').forEach(c=>{c.classList.remove('rd-fade');void c.offsetWidth;c.classList.add('rd-fade')})}

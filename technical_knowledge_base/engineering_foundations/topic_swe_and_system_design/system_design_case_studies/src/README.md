@@ -1,5 +1,68 @@
 # System design case studies: source
 
+`bash build.sh` writes `../index.html` from `parts/` (its first lines say what goes where). Links: `{{text|url}}`, `n:<id>` for Notion, `#t-<tab>` for a tab.
+
+## 2026-12-22: Rebuilt as lesson 14 of the SWE and system design course
+**Question:** how do you design a system you have never built, out loud, in an hour? **Motto:** estimate first, then draw only the boxes the numbers ask for. Plan: `lesson_plan.md`.
+
+**What changed.** The Reading tab was seven designs in one template. It is now one lesson: the method, one design worked through and built (a link shortener on FastAPI and Postgres, put under load), three short designs that are hard for other reasons (rate limiter, news feed, booking a seat), and the hour. The seven designs went whole into the Advanced tab, one closed block each, with their estimates, 3D build-ups, sources and quotes.
+
+**Reading time** (`html_utils/audit_pages.mjs`, 230 words a minute): before: Reading 41 min plus 28 closed, Design drill 1, Further reading 3. After (round 2): Reading 29 min plus 8 closed, Advanced 77 (closed blocks), Design drill 1, Further reading 3. The main line is shorter because it teaches one method on four small designs; nothing was dropped, the seven large designs moved to Advanced.
+
+**Where each old section is now**
+
+| Old section | Now |
+|---|---|
+| The idea in one screen (hero, terms, the seven designs in one table) | Advanced A2; its core idea is the lesson's section 1 |
+| The method, out loud; the estimating toolkit | Advanced A2; the method itself sections 1 and 8, estimating section 2 |
+| Design 1, URL shortener | Advanced A3 (Bitly's size); our own size, built and measured: sections 2 to 4 |
+| Design 2, Rate limiter | Advanced A4; the race on a real Redis: section 5 |
+| Design 3, Chat | Advanced A5 |
+| Design 4, News feed | Advanced A6; the decision: section 6 |
+| Design 5, LLM gateway | Advanced A7 |
+| Design 6, RAG service | Advanced A8 |
+| Design 7, Job scheduler | Advanced A9 |
+| How to practise, the traps | Advanced A11; short form section 8 |
+| Glossary | Advanced A12; the lesson's own terms in a table in its summary |
+| Design drill | its own tab, as before; its links open the Advanced blocks |
+
+The old anchors are kept (`#s-url`, `#s-rl`, `#s-chat`, `#s-feed`, `#s-gw`, `#s-rag`, `#s-job`, `#s-method`, `#s-one`, `#s-prac`, `#s-gl`). The pages that link here link to the page, not to an anchor. New in Advanced: A1 (the runs) and A10 (file upload with a CDN, a payment).
+
+**Runs.** `lab/l14_runs.py` (the course's world plus `lab/l14.yaml`, `l14_links.sql`, `l14_links.py`, `l14_k6.js`) writes `runs/l14_*.json`; `lab/l14_data.py` turns them into the tokens of the text and `parts/22_js_l14_data.js`; `lab/l14_numbers.py` stops the build on a number without an origin and on any changed sentence that holds a number (`--accept` after reading). PostgreSQL 17.6, Redis 7.4.6, no GPU used. The older blocks keep their two laptop runs (`lab/measure_pg.py`, PostgreSQL 16.2, 2026-10-04), labelled as such.
+
+**Corrected.** Lambda H100 price $4.59 (was $3.99), with its date and source; the feed's 375,000 deliveries a second is our product, Twitter's own figure is 347,000; Claude Sonnet price read again on 2026-12-22; the feed's "34 times" was one laptop's setup and is no longer called the lesson.
+
+**Checks.** `check_figs.mjs [dir]` (the lesson's figures at three widths), `check_page.mjs [dir]` (every control of the Advanced designs and the drill), `check_stages.mjs [dir]` (the seven 3D stages), `lab/l14_numbers.py`, `terms.json` with `html_utils/term_order.py`, and `recompute.py` (the older estimates; run by hand).
+
+**Ledger:** 571 units: core 51, depth 490, fat 30; problems 0. The five new fat units are tab names, the old section navigation and three further-reading cards.
+
+## Round 1 of the review (2026-12-22)
+Newcomer's scores: opening 5, sections 1 to 8: 5, 4, 4, 3, 4, 4, 4, 5, summary 5. An expert found 6 errors.
+- **The design meets its own requirements.** Section 2 now asks for a count that the team reads from the table (no owner, no page), and for links that work when a machine dies; section 4 answers that under "Step 5 again: what breaks next?" (a spare copy, two replicas as in lesson 9) and adds the worst minute at 20 times the size. The replicas and the load at 20 times are reasoned and computed, not run.
+- **Section 4's code** is a shorter loop; the clean stop is an aside and writes once more after the loop (a stop during a write lost clicks before). The speed of the hot row and the few per cent answered in time are worked out from the same run.
+- **Runs repeated with the new code** (`links`, `max`, `crash`, `seats`, `feed`; new: `row`): version 3 with a warm cache; a stop during a write; seats spread out inside a transaction; the feed's query takes at most 50 posts of each author, with 100,000 and 1 million posts. `limiter` was not repeated.
+- **The disk's speed changes from run to run**: one row took about 290 to 350 changes a second in a run that morning and 530 to 660 in the published one. The page compares numbers only within one repeat.
+- **Sections 5 to 8:** the limit holds only while the counter exists; the 75 is derived, so no second check; the reason why Twitter stopped its service is called a guess; the failing seat versions ran without the key; the clock has a closing step; the puzzle's nine boxes are named and judged.
+
+## Round 2 of the review (2026-12-22)
+Every section at 4 or 5, except the second half of section 4 (3). No new runs.
+- **Section 4** finishes the hot row first (readers and the writer; more connections; a second pool). The cache's numbers went to Advanced A1 ("no clear gain": the repeats overlap), the load at twenty times to an aside; "Step 5 again" keeps only the dying machine, with its price.
+- **Corrected:** a queue would have saved the redirects, only the count would run about two minutes late; the slow feed query at 1 million posts is another plan, not a cost that grows with history; the disk also varies between repeats (`runs/l14_links_earlier.json`, an earlier run of the same day with the same code, before `in_1s_by_second` and `one_change_ms` were recorded).
+- **Clauses:** `fetchval`, the pool and `BaseModel` before the code; what Redis is and why `INCR` is atomic; when counting in memory is right; fewer numbers in section 6; what the ID service and the analytics store are.
+
+## Round 3 of the review (2026-12-22)
+Section 4 at 3, every other section at 4 or 5. No new runs.
+- **Section 4** in three parts under the method's own step names (step 5, step 6, step 5 again). The reason for the 3% follows the test, with its sum; the result table went into sentences (every repeat is in A1); the two safety arguments are an aside.
+- `21_js_rd_common.js` differs from the template in one line: a step list may be a block that holds several `ol.sx` (section 4's steps run across two sub-headings).
+- **Corrected:** the 68,000 waiting clicks hold only if the workers commit click by click; the cache was a little ahead on one link; our own 0.9 TB does not fit in memory either; replicas may not show a brand-new link yet, so the primary answers while it lives.
+
+## Final polish (2026-12-22)
+Every section at 4 or 5. Two sentences corrected (the percentages are from one repeat; why a million people would give fewer feeds a second), who takes over when the primary dies, section 1's worked pair, links to lessons 11 to 13 under their new titles and sections. In A3's stage the label "90% of redirects answered here" appears later, so that it no longer crosses "ID range service" while the camera moves. `l14_links.py` got one comment after the runs (the function that holds the clean stop); no statement changed.
+
+# Before the rebuild (the seven designs, now in Advanced)
+
+File names below are the old ones: `20_read_a.html` is now `30_tab_adv_b.html` (its styles: `02_old_css.html`), `20_read_b` to `20_read_h` are `30_tab_adv_c` to `30_tab_adv_i`, and `20_read_i` is `30_tab_adv_k`.
+
 `sh build.sh` writes `../index.html` from `parts/` (same build as the parent root: `{{text|url}}` links, `n:<id>` for Notion, `#t-<tab>` for tabs).
 
 - Reading: `parts/20_read_a.html` (styles, the idea in one screen: core sentence, hero, you need, new terms, the one-screen table; the method out loud; estimating toolkit) to `20_read_h.html` (one file per design: b URL shortener, c rate limiter, d chat, e feed, f LLM gateway, g RAG, h job scheduler), `20_read_i.html` (how to practise, traps, glossary in a closed block; closes the tab). Each design: framing, requirements, live estimate, what the numbers say, the 3D build-up with its step list, the decisions that matter (core); API and data model, further deep dives, real companies, failure modes and interviewer notes (closed blocks).

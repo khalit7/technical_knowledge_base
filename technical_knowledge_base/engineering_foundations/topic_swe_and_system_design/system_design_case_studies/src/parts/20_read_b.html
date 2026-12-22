@@ -1,87 +1,95 @@
-<section id="s-url">
-<h2 class="dhead"><span class="dnum">Design 1</span>URL shortener: IDs, base62, caching, read-heavy scaling</h2>
 <div class="s3sp"><div class="s3L">
-<p>The warm-up: small enough to finish, and it still touches IDs, caching, HTTP and storage. A <b>URL shortener</b> turns a long address into a short one (<code>sho.rt/aZ3kQ9x</code>); visiting the short one <b>redirects</b>: the server answers "go here instead" and the browser follows.</p>
-<div class="req"><div class="t">Requirements (agreed with the interviewer)</div><div class="cols">
-<div><h5>Functional</h5><ul><li>Create a short link (optionally a custom alias); visiting it redirects.</li><li>Click counts per link for owners.</li><li>Out of scope: accounts, editing, link previews.</li></ul></div>
-<div><h5>Non-functional</h5><ul><li>Sized like Bitly in 2014: 600 million new links and 6 billion clicks a month ({{High Scalability, 2014|http://web.archive.org/web/2015/http://highscalability.com/blog/2014/7/14/bitly-lessons-learned-building-a-distributed-system-that-han.html}}, a summary of a Bitly engineer's talk).</li><li>Redirect under 50 ms at the server, p99. Links never break, kept 5 years; never give two users the same code.</li><li>Click counts may lag by minutes; a few lost clicks are acceptable.</li></ul></div></div></div>
-<p><b>What the numbers say.</b> Writes are 230 a second and redirects under 5,000 a second at peak: both within one database (about 17,500 a second at our half-benchmark planning figure), so the cache is about latency and headroom, not survival. Two numbers do change the design: 36 billion links after five years fill <b>63%</b> of the 6-character code space, so random 6-character codes would collide on most attempts and 7 characters are needed; and 18 TB of rows is more than one comfortable database server, so storage must be <a href="#d-url-store">split later</a>. The app tier needs about a dozen servers, the order Bitly reported: "~30 servers handle all incoming traffic from the outside world including shortens, redirects, api requests, web ui, etc." (same source).</p>
-</div><div class="s3R"><div class="s3side"><div class="est" id="est-url"></div></div></div></div>
-
-<div class="s3sp"><div class="s3R"><div class="sc-pin"><div id="stg-url"></div><div class="an-cnt" id="cnt-url"></div><p class="sc-leg">Each <span class="sk-bad">red</span> step is a bottleneck the estimate exposed; the next <span class="sk-fix">green</span> step fixes it. The counters show the naive design's value struck through beside the current one, for the same traffic.</p></div></div><div class="s3L">
-<h3>The design, built step by step: three bottlenecks, three fixes</h3>
-<ol class="sx" id="sx-url">
-<li data-k="naive"><b><span class="sk">The naive design:</span> one server, one database.</b> The browser asks the app server for a code; it reads the long URL from Postgres, adds 1 to a click counter in the same row, and answers 302. New links get a random 6-character code.</li>
-<li data-k="bad"><b><span class="sk">Bottleneck:</span> the code space fills up.</b> After five years, 36 billion links fill 63% of the 56.8 billion 6-character codes, so most new random codes collide and must be retried, and the retries get worse every month.</li>
-<li data-k="fix"><b><span class="sk">Fix:</span> 7-character codes from leased ID ranges.</b> Each server leases a block of numbers from an ID range service, scrambles and encodes it in base62: 7 characters, 3.52 trillion codes, 1% used after five years, no collisions and no network call per create.</li>
-<li data-k="bad"><b><span class="sk">Bottleneck:</span> every redirect is a database read and a write.</b> At peak, 4,630 redirects a second each read the row and update its click count. A viral link becomes one row locked by thousands of requests in turn.</li>
-<li data-k="fix"><b><span class="sk">Fix:</span> a cache in front, clicks to a queue.</b> Redis answers 90% of redirects (cache-aside, about 0.14 ms). The click becomes an event on a queue that consumers aggregate; the redirect no longer writes anything.</li>
-<li data-k="bad"><b><span class="sk">Bottleneck:</span> one app server: capacity and a single point of failure.</b> 5,093 requests a second at peak against about 500 per server, and if the one machine dies, every link on the internet that points at us breaks.</li>
-<li data-k="fix"><b><span class="sk">Fix:</span> a load balancer and 12 stateless servers.</b> Servers hold no state (codes come from leased blocks, data from cache and database), so any server can answer any request and one can die unnoticed.</li>
-<li data-k="bad"><b><span class="sk">Bottleneck:</span> 18 TB, and one primary for every write.</b> Five years of links is 18 TB on one database primary: backups, index rebuilds and failover all get slow, and the primary is still a single point of failure for creates.</li>
-<li data-k="fix"><b><span class="sk">Fix:</span> partition by code, a replica per shard.</b> Hash the code to choose a shard; each shard has a replica that takes over on failure. Planned from day one (code is the key), executed when storage demands it.</li>
+<section id="l14-simsec">
+<h2><span class="num">3</span>The simplest design: what is the least that does the job?</h2>
+<p class="dl-def"><b>The simplest design</b>: the fewest parts that meet the requirements at the ordinary load. It is a starting point to measure.</p>
+<p><b>The interface</b> is two calls:</p>
+<div class="tw"><table class="dl-t">
+<tr><th>Call</th><th>Answer</th></tr>
+<tr><td><code>POST /links</code> with a long address</td><td><code>201</code> and a code, such as <code>q7Hd2Lx</code></td></tr>
+<tr><td><code>GET /q7Hd2Lx</code></td><td><code>302</code>, "it is over there for now", and the long address; <code>404</code> if there is no such code</td></tr>
+</table></div>
+<p><b>The data</b> is one table. The code is the primary key, which brings an index with it, so the lookup that every click needs goes straight to its row:</p>
+<pre class="code">CREATE TABLE links (
+    code   text PRIMARY KEY,
+    url    text NOT NULL,
+    clicks bigint NOT NULL DEFAULT 0
+)</pre>
+<p><b>The boxes:</b> one copy of a FastAPI service and one Postgres. (If one of these machines dies, links stop working. We leave that for the end of section 4, on purpose.) It is built with the tools the team already runs. One link's life:</p>
+<ol class="sx" id="sx-si">
+<li><b>Maya posts</b> a long address.</li>
+<li><b>The service stores it</b> under a new random code.</li>
+<li><b>Maya gets the code</b> and shares the short link.</li>
+<li><b>Ben clicks.</b> The service adds 1 to the count and reads the address, in one statement.</li>
+<li><b>Ben is sent on</b> with a 302.</li>
 </ol>
-</div></div>
-
-<h3>The decision that matters: where short codes come from</h3>
-<p><b>Base62</b> writes a number with 62 symbols (0 to 9, a to z, A to Z): 6 characters give 62<sup>6</sup> = 56.8 billion codes, 7 give 3.52 trillion. Three schemes:</p>
-<ul class="rej">
-<li><b>Hash the long URL</b> (the first 7 base62 characters of its SHA-256). Deduplicates for free, but different URLs can collide, so every create must check, and two users shortening one URL share one code and one click count. <i>Rejected as the main scheme.</i></li>
-<li><b>Random codes</b>, made unique by a unique index (the database refuses a duplicate and the server retries). The chance a new code collides is the share already used: about 1% at 7 characters after five years, 63% at 6. <i>Acceptable at 7 characters.</i></li>
-<li><b>A counter turned into base62.</b> Never collides, but a single counter is a coordination point and sequential codes let anyone walk every link (<code>aZ3kQ9x</code>, <code>aZ3kQ9y</code>, ...). <i>Chosen, with both costs removed:</i> each app server leases a block of 10,000 numbers from an <b>ID range service</b> (one row incremented in a database), so a create needs no network call, and a fixed reversible scramble (a permutation of the 7-character space) makes neighbouring numbers give unrelated codes.</li>
-</ul>
-<p>Three smaller decisions finish the design: answer <b>302</b>, not a cacheable 301, so every click still reaches you (analytics, takedowns); put a <b>cache</b> in front and send each click to a <b>queue</b> instead of updating the row, so the redirect writes nothing; and pick the shard key (the code) now but <b>split the database only when storage demands it</b>. Each is argued in the closed block below.</p>
-
-<details class="dp"><summary>API and data model <span class="mute">(the calls and the one table)</span></summary><div class="b">
-<div class="code">POST /v1/links                       <span class="cm">create; Idempotency-Key header makes retries safe</span>
-  {"url": "https://example.com/a/very/long/path", "alias": null}
-  -> 201 {"code": "aZ3kQ9x", "short_url": "https://sho.rt/aZ3kQ9x"}
-  -> 409 if the alias is taken; 422 if the URL is not http(s)
-
-GET /{code}                          <span class="cm">the redirect: the hot path</span>
-  -> 302 Found, Location: https://example.com/a/very/long/path
-  -> 404 if unknown, 410 Gone if taken down for abuse
-
-GET /v1/links/{code}/stats?from=..   <span class="cm">owner analytics, read from the analytics store</span></div>
-<p>Status codes, the <code>Idempotency-Key</code> header (a client-chosen ID that lets the server recognise a retried request and return the first answer instead of creating a second link) and error bodies are taught in {{Service APIs, sections 2 and 4|n:3c65c17b0d0d81cb88a3f1f63e85f27b}}.</p>
-<div class="code">links(code TEXT PRIMARY KEY,          <span class="cm">7 base62 characters</span>
-      long_url TEXT NOT NULL,
-      owner_id BIGINT, created_at TIMESTAMPTZ, status SMALLINT)
-<span class="cm">-- the redirect is one primary-key lookup: no other index is on the hot path</span>
-click_events -> a queue, then an analytics store (counts per link per hour)</div>
-</div></details>
-
-<details class="dp"><summary>Deep dives: 301 or 302, the cache and click counting, when to split <span class="mute">(with sources)</span></summary><div class="b">
-<h4>301 or 302?</h4>
-<p>Both redirect; the difference is caching. RFC 9110 says "A 301 response is heuristically cacheable", meaning a browser or proxy may reuse it without asking again, while 302 "Found" says the target "resides temporarily under a different URI" and is not on the list of heuristically cacheable codes ({{RFC 9110 §15.4.2, §15.4.3, §15.1|https://www.rfc-editor.org/rfc/rfc9110.html#section-15.4.2}}). A cached 301 is free for you, but the browser stops coming back, so you lose its later clicks and cannot change or take down the destination for that browser. Choose 302 (or 301 with an explicit short cache lifetime) when analytics or takedowns matter. Bitly answers <code>301</code> with <code>cache-control: private, max-age=90</code> (checked with <code>curl -I</code> on 2026-10-04, <code>src/inputs/bitly_headers.txt</code>): shared caches may not store it and a browser may reuse it for only 90 seconds, so nearly every click still reaches Bitly. Bitly's reason is not published; this is an observation, not their statement.</p>
-<h4>The cache, and counting clicks without slowing redirects</h4>
-<p>The redirect looks up the code in <b>Redis</b> (an in-memory key-value store, about 0.14 ms a lookup); on a miss it reads the database and puts the answer in Redis with a <b>TTL</b> (time to live, after which the entry expires). That is <b>cache-aside</b>, taught with its traps (stampedes when a hot key expires, stale entries after a takedown: delete the key on takedown) in {{Load testing and capacity, caching|n:3ef5c17b0d0d81458291d55d7443700c}}. Links are written once and almost never change, the easiest possible thing to cache. An <code>UPDATE links SET clicks = clicks + 1</code> on every visit turns each redirect into a write, and a viral link becomes one row that thousands of requests lock in turn; instead the server emits a click event to a queue and answers immediately, and consumers aggregate counts per link per hour. Bitly did exactly this: "Data about the conversion is popped onto a queue for the analytics and other downstream systems" (High Scalability, 2014). Delivery is <b>at-least-once</b> (an event may arrive twice after a crash), which a few duplicate clicks tolerate ({{Slow work: queues and workers|n:3ef5c17b0d0d81aebf91df927f215b6e}}).</p>
-<h4 id="d-url-store">18 TB, and when to split the database</h4>
-<p>The access pattern is a pure key lookup by code, with no joins: the easiest data to <b>partition</b> (split rows across several databases by a key). Hash the code to pick a shard; each shard has a replica for failover. Not on day one: the first year is 3.6 TB and 230 writes a second, which one PostgreSQL primary with a replica handles. Use the shard key now, so moving later is mechanical. A partitioned key-value store (DynamoDB, Cassandra) fits this pattern natively and is an equally good answer; pick what the team can operate. How partitioning and consistent hashing work: {{Partitions, clocks and consensus, Consistent hashing|n:43e5c17b0d0d810ba58cc239ba6e5361}}.</p>
-</div></details>
-
-<details class="dp"><summary>What real companies built: Flickr's ticket servers, Twitter Snowflake</summary><div class="b">
-<p><b>Flickr, 2010:</b> "Ticket servers give us globally (Flickr-wide) unique integers to serve as primary keys in our distributed setup": a MySQL table where <code>REPLACE INTO</code> plus <code>LAST_INSERT_ID()</code> hands out the next number, run on two servers, one giving odd and one even numbers, so either can fail ({{Kremerskothen, Flickr, 2010-02-08|https://code.flickr.net/2010/02/08/ticket-servers-distributed-unique-primary-keys-on-the-cheap/}}).</p>
-<p><b>Twitter Snowflake, 2010:</b> a 64-bit ID made of "time - 41 bits (millisecond precision w/ a custom epoch gives us 69 years)", a "configured machine id - 10 bits - gives us up to 1024 machines" and a "sequence number - 12 bits - rolls over every 4096 per machine", so machines "should not have to coordinate with each other" and IDs sort roughly by time ({{snowflake README, 2010|https://github.com/twitter-archive/snowflake/blob/snowflake-2010/README.mkd}}; {{announcement, 2010-06-01|http://web.archive.org/web/2011/http://engineering.twitter.com/2010/06/announcing-snowflake.html}}). Snowflake IDs are too long for a shortener (a 64-bit number needs 11 base62 characters) but are the standard answer for "unique IDs across many machines", and Discord uses them for every message (<a href="#s-chat">design 3</a>). Instagram built the same idea inside PostgreSQL (root {{Case files: Instagram 2012|n:3c65c17b0d0d81048ae0dd14ac399b4d}}).</p>
-</div></details>
-
-<details class="dp"><summary>Failure modes, and what interviewers listen for</summary><div class="b">
-<div class="tw"><table>
-<thead><tr><th>What fails</th><th>What happens</th><th>Defence</th></tr></thead>
-<tbody>
-<tr><td>The cache cluster</td><td>All 4,630 redirects a second at peak hit the database</td><td>Within its planning capacity (17,500): degraded latency, no outage. Warm a new cache gradually.</td></tr>
-<tr><td>A database primary</td><td>Creates fail for its shard; redirects continue from cache and replica</td><td>Automatic failover to the replica; creates return 503 with Retry-After meanwhile</td></tr>
-<tr><td>The ID range service</td><td>Servers keep issuing from the blocks they hold</td><td>Blocks large enough for minutes of creates; two range servers like Flickr's</td></tr>
-<tr><td>Abuse: phishing and spam links</td><td>The domain gets blocklisted by browsers</td><td>Scan new URLs asynchronously, rate-limit creates per user (<a href="#s-rl">design 2</a>), answer 410 for removed links</td></tr>
-<tr><td>Enumeration</td><td>Private links discovered by walking codes</td><td>Non-sequential codes (scramble or random), rate limits on 404s</td></tr>
-</tbody></table></div>
-<div class="say"><div class="t">What interviewers listen for</div>
+<p><b>Making a link.</b> The service picks seven random characters and tries to store them. Two links could get the same code by chance. We do not ask first whether a code is free, because another request could take it between our question and our insert. We insert, and the primary key refuses a second row. <code>ON CONFLICT (code) DO NOTHING</code> says: if the code is taken, insert nothing and raise no error. <code>RETURNING code</code> then gives back the code if a row was stored, and nothing if not. In that case the loop draws again. (The same address posted twice gets two codes. That is a choice: it saves a search by address.)</p>
+<p>In the code, <code>NewLink</code> says what a request must bring: one field, <code>url</code>, which must be a web address (<code>HttpUrl</code>, at most 2,083 characters). FastAPI checks that before our function runs (lesson 1); <code>BaseModel</code> is the class that makes <code>NewLink</code> such a checked form. <code>201</code> means "created". <code>state["pool"]</code> is the pool of 10 database connections that the service keeps open (lesson 2). Its <code>fetchval</code> borrows one, runs the statement and gives back the first value of the answer, or <code>None</code> if there is no row.</p>
+<pre class="code">@CODE_CREATE@</pre>
+<p><b>Following a link.</b> One statement adds 1 to the count and returns the address. If no row has this code, nothing comes back, and the user gets a 404. FastAPI calls this function for every <code>GET /{code}</code>.</p>
+<pre class="code">@CODE_V1@</pre>
+<p><b>What if it stops half-way?</b> Ask this of every write.</p>
 <ul>
-<li>You asked about the read-to-write ratio and computed the code space instead of picking "6 characters" by habit.</li>
-<li>You named at least two ID schemes and why you rejected one (collisions, enumeration, coordination).</li>
-<li>You said 301 versus 302 out loud and tied it to analytics.</li>
-<li>Click counting is off the hot path, and you said what at-least-once means for counts.</li>
-<li>You did not shard on day one, and you said when you would.</li>
-</ul></div>
-</div></details>
+<li>The service dies <i>before</i> the insert is stored: there is no row. The user tries again.</li>
+<li>It dies <i>after</i> the insert, before the answer: a row exists that nobody knows about. The user tries again and gets another code. One wasted row does no harm.</li>
+<li>It dies after counting a click, before the 302: the user clicks again and is counted twice. We allowed a count that is a little wrong.</li>
+</ul>
+<p>So neither call needs protection against repeats.</p>
+<details class="why"><summary>Why 302 and not 301?</summary><div><p>Both send the browser on. <code>301</code> means "moved for good": a browser may remember it and go straight to the long address next time, without asking us. That is faster and cheaper, and the click is never counted. <code>302</code> means "for now": by default the browser asks every time. We want the count, so 302. Bitly's own answer in October 2026 was a mixture: a 301 that a browser may keep for only 90 seconds. More: {{Advanced A3|#t-adv}}.</p></div></details>
+<details class="why"><summary>Why not number the links 1, 2, 3 and turn the number into letters?</summary><div><p>Then no two codes collide, and the codes are shorter at first. But anyone can count through them and open every link in the company, and see how many links are made per day. Random codes cost one thing: a rare second try. At 1.8 billion stored links, 1 insert in 1,930 has to draw again. Schemes that give out numbers without a shared counter: {{Advanced A3|#t-adv}}.</p></div></details>
+<p class="recap"><b>So far:</b> two calls, one table, two boxes. <b>Next:</b> does it hold the two numbers of section 2?</p>
+<p class="srcs">The code is printed from <code>src/lab/l14_links.py</code>, the file that ran.</p>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card s3stick" id="l14-si-card">
+<div class="rd-ph">One link is made, then followed</div>
+<div class="l14-fig" id="l14-si"></div>
+<div id="l14-si-ctl" class="an-ctl"></div>
+<p class="an-cap" id="l14-si-cap"></p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l14-brksec">
+<h2><span class="num">4</span>What breaks first, the fix and its price</h2>
+<p class="dl-def"><b>The bottleneck</b>: the part that runs out first as the load grows. Until it is changed, a change anywhere else helps nobody.</p>
+<h3>Step 5: what breaks first?</h3>
+<p>We filled the table with 1 million links and sent clicks for @LK_S@ seconds at a time. First the busy hour: 232 a second, spread over 100,000 links. Then the announcement: 1,667 a second on <i>one</i> link, on top of the 232 on the others. We counted the clicks that were answered within one second. In the busy hour that was @B1@%. In the announcement it was <b>@A1@%</b> on the one link, and @O1@% on all the others: this version (version 1) failed even the people who clicked on something else.</p>
+<div id="sx-br"><ol class="sx">
+<li><b>The busy hour.</b> Each click changes its own row. Half of the answers took under @BP50@ ms.</li>
+<li><b>The announcement.</b> All those clicks change the <i>same</i> row: a <b>hot row</b>. Postgres lets one transaction at a time change a row and holds the others back until it has committed. Each commit waits for the disk. In this run one change took about @RMS@ ms, and one after another that is about @RATE@ clicks a second, not 1,667.</li>
+<li><b>Why the others suffer.</b> The service has 10 database connections. Soon all 10 wait for that one row. A click on another link finds no free connection, so it waits as well. More connections would not help: the row still changes once at a time. (A second pool would keep connections free for the other links, but not save this one.)</li>
+</ol>
+<p><b>Why only @A1@% in time?</b> The line for the row grows by 1,667 - @RATE@ = @GROWX@ clicks a second. After about half a second, @RATE@ clicks stand in it: a whole second of work. Everybody who clicks later waits for more than a second. So only about the first half second of the @LK_S@ was answered in time.</p>
+<p><b>The limit belongs to the row, not to Postgres.</b> In another run version 1 managed about @M1M@ clicks a second spread over many links, and @ONE1@ on one.</p>
+<h3>Step 6: the fix, and its price</h3>
+<ol class="sx" start="4" style="counter-reset:sx 3">
+<li><b>The fix: version 2.</b> The redirect now only <i>reads</i> the row; readers wait neither for each other nor for a writer: in Postgres, while a row is being changed, a plain <code>SELECT</code> gets its last committed version. The click is added to a count in the service's memory. Once a second, the counts are written together: 1,667 clicks on one link become one change to one row. In the same announcement, @A2@% were answered within a second, on every link. There is room left: 1,899 clicks a second, and one copy can answer about @M2@.</li>
+</ol></div>
+<pre class="code">@CODE_V2@</pre>
+<p><code>clicks</code> is a <code>Counter</code>, a dictionary of counts, one number per code. The service starts <code>write_every_second</code> once, when it starts itself; <code>state["stopping"]</code> becomes true when it is told to stop. <code>executemany</code> sends all the changes as one transaction: either every count of that second is stored, or none.</p>
+<p><b>The price.</b> A count in memory is lost if the service dies. We killed it under load, three times: @LOSTK@ of about @ANSK@ clicks were never counted, everything since the last finished write. In the announcement, a second of clicks is about 1,900, so agree beforehand that "a few" may mean that. An ordinary stop lost @LOSTS@: the service writes once more before it ends. Had the clicks been money, we could not pay this price.</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "it is slow under load, so put a cache in front"</div><p>We tried it: version 3 is version 2 with the addresses in Redis, a separate server that keeps values by name in memory (lesson 6). It brought little or no gain over version 2: the service's own processor core was full, not the database. The runs: {{Advanced A1|#t-adv}}.</p></div>
+<h3>Step 5 again: what if a machine dies?</h3>
+<p>Links must go on working when a machine dies (section 2), and so far we have one of everything. <b>The service</b> gets a second copy, with a load balancer in front that sends clicks to a copy that is alive. (The load balancer must not be a single machine either; a cloud provider runs it on several.) <b>The database</b> gets what {{lesson 9|n:3c65c17b0d0d8115bc45c31d915b4d33}} chose: two replicas on other machines, and a commit is confirmed only when it is in the log of one of them too.</p>
+<p>If the primary dies, no confirmed link is lost. The replica that received the most takes over; a person or a failover tool switches (lessons 9 and 10). Until then the replicas answer the redirects (one of the two may miss the very newest links), the click counts wait in the service's memory, and new links cannot be made. While the primary lives, it answers the redirects itself, because a replica may not show a brand-new link yet: our commit waits only for its log (lesson 9's stale read).</p>
+<p><b>The price:</b> every commit waits for a trip over the network, 12 new links a second and the clicks written once a second. We did not run this part here; lesson 9 measured replicas and a failover on the chat app. On paper, all of section 2 is met.</p>
+<details class="why"><summary>Can the counting itself go wrong?</summary><div><p><b>Can two requests spoil <code>clicks[code] += 1</code>?</b> No. The service runs in one thread, which turns to another request only at an <code>await</code>. There is none inside the <code>+= 1</code>, and none between taking the counts and clearing them.</p><p><b>Does putting counts back overwrite newer ones?</b> No. A Counter's <code>update</code> <i>adds</i>. (An ordinary dictionary's would overwrite.)</p></div></details>
+<details class="why"><summary>And at twenty times the load?</summary><div><p>One copy of version 2 answers about @M2@ clicks a second. As in lesson 6, we plan with 70% of it, @PLAN@, and one copy more than needed:</p>
+<div class="tw"><table class="dl-t">
+<tr><th>Load</th><th>Clicks a second</th><th>Links in 5 years</th><th>Copies of the service</th></tr>
+<tr><td>Ours, busy hour</td><td class="n">232</td><td class="n">0.9 TB</td><td class="n">@C_US@</td></tr>
+<tr><td>Ours, announcement</td><td class="n">1,899</td><td class="n">0.9 TB</td><td class="n">@C_ANN@</td></tr>
+<tr><td>20 times ours (Bitly, 2014), busy hour</td><td class="n">4,630</td><td class="n">18 TB</td><td class="n">@C_BIT@</td></tr>
+<tr><td>20 times ours, announcement</td><td class="n">37,963</td><td class="n">18 TB</td><td class="n">@C_BITA@</td></tr>
+</table></div>
+<p>The worst minute asks for more copies of the same service. The <i>bytes</i> ask for a new design. One machine can still store 18 TB, but filling a new replica with it takes 10 hours at 500 MB a second (0.9 TB: half an hour). All that time there is one replica less, and a second failure hurts more. So we would split the table by code (lesson 10). Our test kept every row in memory: 1 million links, one day's worth, @BPL@ MB. Our own 0.9 TB will not fit there either. When the links that people click no longer fit, measure again. These are sums, not runs.</p><p>Bitly, a large link shortener, made the same cut in 2014. The redirect was answered at once; the click was "popped onto a queue for the analytics and other downstream systems". It used a queue where we use memory, because several other systems wanted every click ({{High Scalability, 2014|http://web.archive.org/web/2015/http://highscalability.com/blog/2014/7/14/bitly-lessons-learned-building-a-distributed-system-that-han.html}}).</p></div></details>
+<details class="why"><summary>What if the write fails, and what if two copies write at once?</summary><div><p>If Postgres is away, <code>executemany</code> raises an error, the counts go back into memory, and the next second tries again. If the connection breaks at the very moment of the commit, the service cannot know whether it was stored, and a second of clicks may be counted twice. For "about how many clicks" that is fine.</p><p>Two copies each keep their own counts and add them to the same rows; <code>clicks = clicks + $2</code> adds, so nothing is overwritten. The batch is sorted by code so that both copies change the rows in the same order. Without that, each could hold a row the other needs, and wait for ever (a deadlock; Postgres would end one of them).</p><p>A backup is needed beside the replicas: a replica copies mistakes too.</p></div></details>
+<details class="why"><summary>How does the service stop without losing clicks?</summary><div><p><code>state["stopping"]</code> is false while the service runs. This code runs when it starts and when it is told to stop:</p><pre class="code">@CODE_STOP@</pre><p>The last line matters. If the stop comes while a write is under way, clicks that arrived during that write are still in memory when the loop ends. We stopped the service under load three times (6.0, 6.3 and 6.6 seconds after the start) and three times while a write was held up: none of the clicks was lost. If the last write itself fails, its counts are gone.</p></div></details>
+<details class="why"><summary>How sure are these numbers?</summary><div><p>The percentages above are from one repeat of three. In all three, version 1 answered @A1R@% of the clicks on the announced link within a second, and version 2 @A2R@%. The disk's speed varied: in an earlier run that day the row took @OLDR@ changes a second and @OLDP@% were in time. The conclusion is the same.</p><p>The speed of the hot row is the disk's speed: @RATER@ changes a second in the three repeats. Just before this repeat, one connection changed a quiet row 500 times with nobody in its way. Half of the changes took under @ALONE@ ms, but a few slow ones pulled the average up to @MEAN@ ms. A line moves at the <i>average</i> speed, so expect about @MEANRATE@ changes a second, not the @MEDRATE@ that the median promises. The hot row reached @RATE@; where the rest went, we did not measure.</p><p>The most a copy could do: 64 users who click again as soon as they have their answer, 11 seconds, median of three: version 1 @M1M@ a second on many links and @ONE1@ on one; version 2 @M2M@ and @M2O@; version 3 @M3M@ and @M3O@. The service had one core, the database two. All rows were in memory: with a table larger than memory, version 2 would be slower and the cache could win.</p></div></details>
+<p class="recap"><b>So far:</b> one design, from a sentence to a measured service. The bad minute asked for no box at all, only for a count moved out of the way; a machine that may die asked for the spares. <b>Next:</b> three more prompts. First: someone's script makes 10,000 links a minute.</p>
+<p class="srcs">Runs: <code>src/runs/l14_links.json</code>, <code>l14_max.json</code>, <code>l14_crash.json</code>, <code>l14_links_earlier.json</code> (made by <code>src/lab/l14_runs.py</code>). One FastAPI process, PostgreSQL 17.6, Redis 7.4, in containers on one desktop, no GPU used; timings rough.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card s3stick" id="l14-br-card">
+<div class="rd-ph">The announcement: 1,667 clicks a second on one link</div>
+<div class="l14-fig" id="l14-br"></div>
+<div id="l14-br-ctl" class="an-ctl"></div>
+<p class="an-cap" id="l14-br-cap"></p>
+</div></div></div></div>

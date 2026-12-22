@@ -3,7 +3,7 @@
 (function(){
   const host=document.getElementById('hero-svg');if(!host||!window.EST_EXPECT)return;
   const E=window.EST_EXPECT,F=RD.fmt;
-  const STEPS=[['Requirements',5],['Estimate',5],['API',3],['Data model',3],['High-level design',9],['Deep dives',15],['Bottlenecks and failure',5]];
+  const STEPS=[['Requirements',5],['Estimate',5],['API',3],['Data model',3],['High-level design',9],['Deep dives',12],['Bottlenecks, failure, close',8]];
   const KINDS=[
     {k:'Storage',d:[['URL shortener',F(E.url.tb,0)+' TB of links'],['RAG service',F(E.rag.vgb,0)+' GB of vectors']]},
     {k:'Open connections',d:[['Chat',F(E.chat.conns)+' sockets'],['Chat',F(E.chat.pres)+' heartbeats/s']]},
@@ -47,5 +47,5 @@
     }
     host.innerHTML=RD.svg(W,H,defs+s,'The seven method steps to scale, and the number that bound in each design');
   }
-  draw();RD.onRender(draw);RD.onResize(draw);
+  draw();RD.onRenderAdv(draw);RD.onResizeAdv(draw);
 })();

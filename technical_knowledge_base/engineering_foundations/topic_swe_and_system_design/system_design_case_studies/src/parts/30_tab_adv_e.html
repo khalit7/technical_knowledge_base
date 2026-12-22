@@ -1,0 +1,76 @@
+<details class="adv-blk" id="s-chat"><summary><b>A5. Chat and messaging</b> <span class="mute">(10 million open connections, ordering, presence; Discord, Slack, WhatsApp)</span></summary><div class="adv-in">
+<div class="s3sp"><div class="s3L">
+<p>A chat system delivers a message to the others in a conversation within a second, keeps the history forever and shows who is online. The new ingredient after designs 1 and 2: the server must <b>push</b>, sending you a message while you are not asking for anything.</p>
+<div class="req"><div class="t">Requirements</div><div class="cols">
+<div><h5>Functional</h5><ul><li>One-to-one and group conversations (both called <b>channels</b>), groups up to a few thousand members.</li><li>Real-time delivery to online members; offline members catch up on return and get a push notification.</li><li>Full scrollable history; presence (online dots); read receipts.</li></ul></div>
+<div><h5>Non-functional</h5><ul><li>50 million daily users, 40 messages each a day, 20% connected at the peak (illustrative).</li><li>Delivery under 500 ms for online members.</li><li>Never lost once acknowledged; order within a channel the same for everyone; history kept forever.</li></ul></div></div></div>
+<p><b>What the numbers say.</b> The message rate (46,000 a second at peak) is not the hard part. Three numbers are: <b>10 million open connections</b>, about 100 servers that do nothing but hold connections; <b>333,000 presence heartbeats a second</b>, seven times the message rate, so presence must be cheap and lossy; and <b>657 TB a year</b> of stored messages with three copies, which no single database holds. If clients instead asked "anything new?" every 5 seconds, that is 2 million mostly empty requests a second, 43 times the real message rate: the row turns red, and that is why chat uses persistent connections.</p>
+</div><div class="s3R"><div class="s3side"><div class="est" id="est-chat"></div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="sc-pin"><div id="stg-chat"></div><div class="an-cnt" id="cnt-chat"></div><p class="sc-leg">Each <span class="sk-bad">red</span> step is a bottleneck the estimate exposed; the next <span class="sk-fix">green</span> step fixes it. The counters show the naive design's value struck through beside the current one, for the same traffic.</p></div></div><div class="s3L">
+<h3>The design, built step by step: from polling to channel servers and partitioned storage</h3>
+<ol class="sx" id="sx-chat">
+<li data-k="naive"><b><span class="sk">The naive design:</span> clients poll an HTTP API.</b> Each app asks "anything new?" every 5 seconds; the service reads new messages from one Postgres table.</li>
+<li data-k="bad"><b><span class="sk">Bottleneck:</span> 2 million polls a second, almost all empty.</b> 10 million connected clients &divide; 5 s = 2,000,000 requests a second, 43 times the real message rate, and messages still wait up to 5 seconds.</li>
+<li data-k="fix"><b><span class="sk">Fix:</span> persistent WebSocket connections.</b> Each client holds one WebSocket to a gateway server, which can push the moment a message arrives. About 100 gateways at a conservative 100,000 connections each.</li>
+<li data-k="bad"><b><span class="sk">Bottleneck:</span> which gateway holds the recipient?</b> A message arrives at gateway 17; the recipients sit on gateways 3, 58 and 90. Something must know who is where and fan out.</li>
+<li data-k="fix"><b><span class="sk">Fix:</span> channel servers on a hash ring; push for the offline.</b> Each channel is owned by one channel server, chosen by consistent hashing; gateways subscribe for their users and receive each message once per gateway. The channel server assigns the order. Offline members get a push notification.</li>
+<li data-k="bad"><b><span class="sk">Bottleneck:</span> 657 TB a year in one database.</b> 46,000 writes a second at peak and history kept forever: no single Postgres holds it, and a busy channel is a hot spot.</li>
+<li data-k="fix"><b><span class="sk">Fix:</span> a wide-column store keyed by channel and time.</b> Partition by (channel_id, time bucket), sort by message id inside: Discord's key. Reads of "the latest 50" hit one bounded partition.</li>
+<li data-k="bad"><b><span class="sk">Bottleneck:</span> presence: 333,000 heartbeats a second.</b> Every connection reports "still here" every 30 s, seven times the message rate; naively each change fans out to every contact.</li>
+<li data-k="fix"><b><span class="sk">Fix:</span> presence as TTL keys, sent only to watchers, batched.</b> A heartbeat refreshes a key that expires on its own; changes go only to people looking, in batches, and may be seconds stale.</li>
+</ol>
+</div></div>
+
+<h3>The decisions that matter</h3>
+<p><b>The connection.</b> A <b>WebSocket</b> ({{RFC 6455|https://www.rfc-editor.org/rfc/rfc6455}}) starts as an HTTP request that asks to "upgrade", then either side can send at any time over the same TCP connection. <b>Long polling</b> (the server holds each request until there is news) works everywhere but costs a request per message; <b>server-sent events</b> are one-way server push, what LLM APIs use to stream tokens ({{Streaming and real-time, section 2|n:3c65c17b0d0d812daa9fdb38719fc82b}}). Chat needs both directions often: WebSockets, with long polling as a fallback for hostile networks. Connection setup and TLS cost: {{Topic: protocols|n:3c65c17b0d0d81ec9355f4eecd6eed02}}.</p>
+<p><b>Routing to the right connection.</b> The sender is on gateway 17, recipients on 3, 58 and 90. A session registry ("user u is on gateway g") with direct forwarding is simple for one-to-one chat but costs 5,000 lookups per message in a 5,000-member group. <i>Chosen:</i> <b>channel servers</b>: each channel is owned by one server, picked by <b>consistent hashing</b> (adding a server moves only a small share of keys: {{Partitions, clocks and consensus, Consistent hashing|n:43e5c17b0d0d810ba58cc239ba6e5361}}); gateways subscribe to their users' channels, so fan-out is one message per gateway, not per user.</p>
+<p><b>Ordering, offline, presence.</b> The channel's server assigns increasing message IDs, so order is per channel, decided in one place; order across channels is not promised (nobody can see it), and clients use the last ID to ask for what they missed after a reconnect. A message is stored before it is acknowledged, so pushing to connections is best effort and a missed push is caught up from storage by cursor; recipients with no connection get a mobile push through a queue ({{Slow work: queues and workers|n:3ef5c17b0d0d81aebf91df927f215b6e}}). Presence is a key with a TTL that heartbeats refresh, so a dead phone goes offline when the key expires; changes go only to people who are looking, batched, and may be seconds stale.</p>
+<p><b>Storage.</b> Reads are always "the latest 50 messages in channel c, then the 50 before", which points to a <b>wide-column store</b> (Cassandra, ScyllaDB: partitioned by a key across machines, rows sorted within a partition) keyed by channel and a time bucket, so a busy channel's partition stays bounded. A very busy channel is a <b>hot partition</b> (one key with a large share of traffic): cache recent messages in the channel servers and coalesce identical concurrent reads.</p>
+
+<details class="dp"><summary>API and data model <span class="mute">(frames over the WebSocket, Discord's storage key)</span></summary><div class="b">
+<div class="code"><span class="cm">// over the WebSocket, as small JSON frames</span>
+client -> {"op":"send", "channel":"c_42", "client_msg_id":"7f3a...", "text":"hi"}
+server -> {"op":"ack", "client_msg_id":"7f3a...", "msg_id":"1124203949381050368"}
+server -> {"op":"message", "channel":"c_42", "msg_id":"1124...", "from":"u_9", "text":"hi"}
+server -> {"op":"presence", "user":"u_9", "status":"online"}
+<span class="cm">// over plain HTTP</span>
+GET /v1/channels/c_42/messages?before=1124203949381050368&amp;limit=50     <span class="cm">history, by cursor</span></div>
+<p>The <code>client_msg_id</code> is an idempotency key: if the acknowledgement is lost and the phone resends, the server recognises the ID and does not store the message twice. The server-assigned <code>msg_id</code> is a Snowflake-style ID (time first), so sorting by it sorts by time, and it doubles as the pagination cursor ({{Service APIs, section 2|n:3c65c17b0d0d81cb88a3f1f63e85f27b}}).</p>
+<div class="code">messages  PRIMARY KEY ((channel_id, bucket), message_id)    <span class="cm">-- Discord's key, below</span>
+          author_id, content, edited_at, ...
+<span class="cm">-- bucket = time window (Discord: about 10 days), so one channel's history is many bounded partitions</span>
+channel_members(channel_id, user_id, last_read_message_id)  <span class="cm">-- read receipts and unread counts</span>
+sessions (in memory, e.g. Redis): user_id -> set of gateway servers holding that user's connections
+presence (in memory, with TTL):    user_id -> online, expires unless refreshed by a heartbeat</div>
+</div></details>
+
+<details class="dp"><summary>What real companies built: Discord, Slack, WhatsApp</summary><div class="b">
+<p><b>Discord presence, 2017:</b> "When a user comes online, they connect to a guild, and the guild publishes a presence to all other connected sessions", and in servers with "up to 30,000 concurrent users", "publishing an event from a large guild could take anywhere from 900ms to 2.1s" until they batched sends per node ({{Vishnevskiy, Discord, 2017-07-06|https://discord.com/blog/how-discord-scaled-elixir-to-5-000-000-concurrent-users}}).</p>
+<p><b>Discord storage, 2017:</b> from one MongoDB collection "with a single compound index on channel_id and created_at" to Cassandra, because "our read/write ratio was about 50/50" and "Cassandra was the only database that fulfilled all of our requirements"; "channel_id became the partition key", message IDs are Snowflakes, and "if we stored about 10 days of messages within a bucket that we could comfortably stay under 100MB", giving the key "((channel_id, bucket), message_id)". They ran "a 12 node cluster with a replica factor of 3" at "well past 120 million" messages a day ({{Vishnevskiy, Discord, 2017-01-13|https://discord.com/blog/how-discord-stores-billions-of-messages}}).</p>
+<p><b>Discord, 2023:</b> "At the beginning of 2022, it had 177 nodes with trillions of messages"; hot partitions led to data services that coalesce reads ("If multiple users are requesting the same row at the same time, we'll only query the database once") and a move to "just 72 ScyllaDB nodes", with history p99 from "between 40-125ms" to 15 ms ({{Ingram, Discord, 2023-03-06|https://discord.com/blog/how-discord-stores-trillions-of-messages}}; root {{Case files: Discord 2023|n:3c65c17b0d0d81048ae0dd14ac399b4d}}).</p>
+<p><b>Slack, 2023:</b> "Every Slack client has a persistent websocket connection to Slack's servers"; Channel Servers "are stateful and in-memory", mapped to channels "based on consistent hashing"; a message goes from the web app to an Admin Server, which "discovers CS through a consistent hash ring", then to Gateway Servers and clients; "At peak times, about 16 million channels are served per host", messages arrive "across the world in 500ms", and "a new CS is ready to serve traffic in under 20 seconds" ({{Thangudu, Slack, 2023-04-11|https://slack.engineering/real-time-messaging/}}). Slack's January 2021 outage (root {{Case files: Slack 2021|n:3c65c17b0d0d81048ae0dd14ac399b4d}}) shows the other side: when the network, not the servers, is the bottleneck, autoscaling on CPU misreads it.</p>
+<p><b>WhatsApp, 2012:</b> one tuned Erlang server held "over 2 million tcp connections", "with plenty of CPU and memory to spare" ({{WhatsApp blog, 2012-01-06|https://blog.whatsapp.com/1-million-is-so-2011}}). Our planning figure of 100,000 per server is deliberately 20 times lower: a conservative default you would raise after load testing.</p>
+</div></details>
+
+<details class="dp"><summary>Failure modes, and what interviewers listen for</summary><div class="b">
+<div class="tw"><table>
+<thead><tr><th>What fails</th><th>What happens</th><th>Defence</th></tr></thead>
+<tbody>
+<tr><td>A gateway server</td><td>100,000 clients disconnect at once and reconnect at once</td><td>Reconnect with jittered backoff; catch up by cursor from storage, not from the server that died</td></tr>
+<tr><td>A channel server</td><td>Live delivery for its channels pauses</td><td>The hash ring moves its channels to others; Slack's replacement is ready in under 20 s</td></tr>
+<tr><td>A hot channel (a giant group)</td><td>One partition and one channel server overloaded</td><td>Recent messages served from memory; coalesced reads; batched fan-out per gateway</td></tr>
+<tr><td>Lost acknowledgement</td><td>The client resends; risk of a duplicate</td><td><code>client_msg_id</code> deduplication</td></tr>
+<tr><td>Presence storm after an outage</td><td>Millions of "online" events in seconds</td><td>Batch and throttle presence; it may be stale</td></tr>
+</tbody></table></div>
+<div class="say"><div class="t">What interviewers listen for</div>
+<ul>
+<li>You computed connections, not just messages, and noticed presence outweighs messaging.</li>
+<li>You justified WebSockets against polling with a number.</li>
+<li>Order is per channel, assigned in one place; you did not promise global order.</li>
+<li>Store before acknowledging; deliver best effort; catch up by cursor.</li>
+<li>The storage key follows the read pattern (channel and time), and you named the hot-partition risk.</li>
+</ul></div>
+</div></details>
+</div></details>
+

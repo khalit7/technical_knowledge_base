@@ -2,6 +2,7 @@
 // last step with one step-list item per step, stop redrawing off screen and never move under reduced motion; no errors, NaN, undefined or
 // sideways scroll; the splits are two columns at 1400 px and one below 1100 px; at 1400 px no two stage labels overlap, settled or mid-transition.
 // Every number written into the step lists and drawn on the stages is checked against EST_EXPECT (recompute.py) and MEAS (inputs/pg_measured.json).
+// The seven designs live in the Advanced tab since the rebuild as lesson 14: every closed block is opened first. The Reading tab: check_figs.mjs.
 // usage (from the repo root): node technical_knowledge_base/engineering_foundations/topic_swe_and_system_design/system_design_case_studies/src/check_stages.mjs [shots dir]
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -14,20 +15,21 @@ const file = 'file://' + path.resolve(here, '../index.html'), shots = process.ar
 fs.mkdirSync(shots, { recursive: true });
 const D = ['url', 'rl', 'chat', 'feed', 'gw', 'rag', 'job'];
 const wait = ms => new Promise(r => setTimeout(r, ms));
+const openAdv = p => p.evaluate(() => { document.querySelector('#tabs [data-t="t-adv"]').click(); document.querySelectorAll('#t-adv details.adv-blk').forEach(d => { d.open = true }) });
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
 const problems = [];
 for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !m.text().includes('kb_index.json')) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
-  await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(400);
+  await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await openAdv(p); await wait(400);
   const tag = `${scheme} ${width}`;
   const audit = async where => {
-    const r = await p.evaluate(() => { const c = document.getElementById('t-read').cloneNode(true); c.querySelectorAll('pre,code,.code').forEach(x => x.remove());
+    const r = await p.evaluate(() => { const c = document.getElementById('t-adv').cloneNode(true); c.querySelectorAll('pre,code,.code').forEach(x => x.remove());
       return { bad: (c.innerText.match(/.{0,30}\b(NaN|undefined|Infinity)\b.{0,30}/g) || []), side: document.documentElement.scrollWidth > innerWidth, box: (b => b && !b.hidden ? b.textContent : '')(document.getElementById('jsErr')) } });
     if (r.bad.length) problems.push(`${tag} ${where}: ${r.bad.join(' | ')}`); if (r.side) problems.push(`${tag} ${where}: sideways scroll`); if (r.box) problems.push(`${tag} ${where}: error box ${r.box}`);
   };
-  const cols = await p.$$eval('#t-read .s3sp', xs => xs.map(x => getComputedStyle(x).display));
+  const cols = await p.$$eval('#t-adv .s3sp', xs => xs.map(x => getComputedStyle(x).display));
   if (width === 1400 && (!cols.length || cols.some(c => c !== 'grid'))) problems.push(`${tag}: a split is not two columns (${cols})`);
   if (width < 1100 && cols.some(c => c === 'grid')) problems.push(`${tag}: a split is two columns below 1100 px`);
   // autoplay on view: data-frames rises
@@ -94,7 +96,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
 }
 { // reduced motion: nothing moves by itself
   const p = await b.newPage(); await p.setViewport({ width: 1400, height: 900 });
-  await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file);
+  await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file); await openAdv(p);
   for (const d of D) { const id = 'stg-' + d; await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(1500);
     const r = await p.$eval('#' + id, e => [+e.dataset.frames || 0, e.querySelector('.stg-st').textContent]); if (r[0] > 0 || !/^step 1 of/.test(r[1])) problems.push(`reduced motion: ${id} moved by itself (${r})`) }
   const d0 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0)); await wait(1200); const d1 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0));

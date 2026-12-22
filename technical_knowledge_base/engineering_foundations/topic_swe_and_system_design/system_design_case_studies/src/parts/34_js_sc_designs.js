@@ -18,7 +18,7 @@
       if(k===1)plate(c.win(e,0,.5),E.url.fill6,P.bad,'6 characters · '+F(sp6/1e9,1)+' billion codes',pc(E.url.fill6)+' used after 5 years');
       if(k===2){plate(1-e,E.url.fill6,P.bad,'6 characters · '+F(sp6/1e9,1)+' billion codes',pc(E.url.fill6)+' used after 5 years');plate(e,E.url.fill7,P.good,'7 characters · '+F(sp7/1e12,2)+' trillion codes',pc(E.url.fill7)+' used after 5 years')}
       if(k===3)plate(1-e,E.url.fill7,P.good,'7 characters · '+F(sp7/1e12,2)+' trillion codes','');
-      if(k===4)lab(R,[X(3),.95,Z(0)],pc(I('url').hit)+' of redirects answered here',{fs:12,c:P.c5,b:1,dy:-44,a:c.win(e,.3,.8),wide:1});
+      if(k===4)lab(R,[X(3),.95,Z(0)],pc(I('url').hit)+' of redirects answered here',{fs:12,c:P.c5,b:1,dy:-78,a:c.win(e,.6,.95),wide:1});
       if(k===7)lab(R,[X(4),.56,Z(0)],F(E.url.tb,0)+' TB after 5 years',{fs:12.5,b:1,c:P.bad,dy:-44,a:c.win(e,.3,.8)})}});
   // 2. Rate limiter: 50 gateways each allowing the limit, then the measured race and the atomic fix
   ARCH.mount('rl',{fig:'Fig. 3 · rate limiter, built step by step',aspect:.46,

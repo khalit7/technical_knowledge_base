@@ -1,0 +1,20 @@
+# Lesson 14's overlay on the course's base.yaml and cache.yaml: the link shortener, a second small service on the app's core
+# (the app itself is not started), and a larger Postgres memory cap for the feed's tables. Nothing here touches a GPU.
+services:
+  pg:
+    mem_limit: 3g
+    volumes: ["${L14_LAB}/l14_links.sql:/docker-entrypoint-initdb.d/03_links.sql:ro"]
+  links:
+    image: swe-world-app:1
+    command: ["uvicorn", "l14_links:app", "--app-dir", "/srv/l14", "--host", "0.0.0.0", "--port", "8000", "--log-level", "critical", "--no-access-log", "--timeout-graceful-shutdown", "10"]
+    environment: {DSN: "postgresql://app:app@pg:5432/app", REDIS_URL: "redis://redis:6379/0"}
+    volumes: ["${L14_LAB}/l14_links.py:/srv/l14/l14_links.py:ro"]
+    ports: ["127.0.0.1:58081:8000"]
+    cpuset: "14"
+    mem_limit: 1g
+    ulimits: {nofile: 65536}
+    stop_grace_period: 15s
+    depends_on: {pg: {condition: service_healthy}, redis: {condition: service_healthy}}
+    healthcheck: {test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/lab')"], interval: 1s, timeout: 3s, retries: 60}
+  k6:
+    volumes: ["${L14_LAB}:/l14:ro", "${L14_BIG}:/data:ro"]

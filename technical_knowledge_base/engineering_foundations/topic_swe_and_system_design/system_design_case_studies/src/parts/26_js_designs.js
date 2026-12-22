@@ -196,5 +196,5 @@
           const w=Math.max(2,bw*r[1]/mx);s+='<rect x="'+lw+'" y="'+(y+1)+'" width="'+w.toFixed(1)+'" height="14" rx="3" fill="'+r[2]+'"/>';
           s+=RD.t(lw+w+6,y+12,(r[1]<1?F(r[1],3):F(r[1],1))+' ms');y+=22});y+=8});
       fb.innerHTML=RD.svg(W,y,s,'Measured medians: fan-out on read against a precomputed timeline, and fan-out cost by account size')}
-    draw();RD.onRender(draw);RD.onResize(draw);}
+    draw();RD.onRenderAdv(draw);RD.onResizeAdv(draw);}
 })();

@@ -1,67 +1,48 @@
-<section id="s-feed">
-<h2 class="dhead"><span class="dnum">Design 4</span>News feed and timeline: fan-out on write against on read, and celebrities</h2>
-<div class="s3sp"><div class="s3L">
-<p>A <b>news feed</b> (home timeline) shows each user the recent posts of the accounts they follow, newest first. The classic case is Twitter around 2012: its engineers published the numbers, and one decision, when to do the merging work, dominates everything else.</p>
-<div class="req"><div class="t">Requirements</div><div class="cols">
-<div><h5>Functional</h5><ul><li>Post a short message; follow and unfollow.</li><li>Home timeline: newest posts from followed accounts, paginated.</li><li>Out of scope at first: ranking, search, replies.</li></ul></div>
-<div><h5>Non-functional</h5><ul><li>Twitter's published scale (2012): "150M world wide active users, handles 300K QPS to generate timelines"; "5K/sec daily average; 7K/sec daily peak; >12K/sec during large events" for posts; "30b deliveries / day" ({{High Scalability, 2013-07-08|http://highscalability.com/blog/2013/7/8/the-architecture-twitter-uses-to-deal-with-150m-active-users.html}}, notes on Raffi Krikorian's QCon 2012 talk {{Timelines at Scale|https://www.infoq.com/presentations/Twitter-Timeline-Scalability/}}; the blogger's notes, not a transcript).</li><li>Timeline reads in hundreds of ms end to end; a new post visible to followers within seconds.</li></ul></div></div></div>
-<p><b>What the numbers say.</b> Reads outnumber posts 60 to 1. Assembling each timeline when it is read (<b>fan-out on read</b>: look up everyone you follow, fetch their recent posts, merge) is about 22 million index lookups a second. Copying each post into every follower's timeline when it is written (<b>fan-out on write</b>) makes a read one lookup and moves the work to 375,000 deliveries a second, about 1.1 million inserts counting three copies. Twitter chose write. The bill: 2.9 TB of RAM to hold 800 entries for every user, and one post by an account with 31 million followers is 93 million inserts.</p>
-</div><div class="s3R"><div class="s3side"><div class="est" id="est-feed"></div></div></div></div>
-
-<div class="s3sp"><div class="s3R"><div class="sc-pin"><div id="stg-feed"></div><div class="an-cnt" id="cnt-feed"></div><p class="sc-leg">Each <span class="sk-bad">red</span> step is a bottleneck the estimate exposed; the next <span class="sk-fix">green</span> step fixes it. The counters show the naive design's value struck through beside the current one, for the same traffic.</p></div></div><div class="s3L">
-<h3>The design, built step by step: on read, on write, then the hybrid</h3>
-<ol class="sx" id="sx-feed">
-<li data-k="naive"><b><span class="sk">The naive design:</span> fan-out on read.</b> Each timeline request looks up who you follow, fetches each account's recent posts and merges them. Posting is one insert.</li>
-<li data-k="bad"><b><span class="sk">Bottleneck:</span> 22.5 million index lookups a second.</b> 300,000 timeline reads a second, each touching about 75 accounts. Measured on a laptop: the join took 2.9 ms against 0.085 ms for a precomputed list (34 times slower).</li>
-<li data-k="fix"><b><span class="sk">Fix:</span> fan-out on write into cached timelines.</b> A post goes on a queue; fan-out workers push its id into each follower's timeline list in Redis (800 ids, 3 copies). A read is one lookup.</li>
-<li data-k="bad"><b><span class="sk">Bottleneck:</span> celebrities: 31 million deliveries for one post.</b> One post by the biggest account is 93 million inserts with 3 copies; reported to take up to 5 minutes, delaying everyone else's posts behind it.</li>
-<li data-k="fix"><b><span class="sk">Fix:</span> the hybrid: no fan-out above a threshold.</b> Celebrity posts are stored once and merged into each reader's timeline at read time: a handful of extra lookups per read, not millions of writes per post.</li>
-<li data-k="bad"><b><span class="sk">Bottleneck:</span> 2.9 TB of RAM for every user's timeline.</b> 150 million users &times; 800 ids &times; 8 bytes &times; 3 copies, most of them for users who will not open the app today.</li>
-<li data-k="fix"><b><span class="sk">Fix:</span> cache only active users; rebuild on login.</b> Inactive users' timelines are dropped and rebuilt from the follow graph when they return: one slow first read instead of terabytes of idle memory.</li>
+<section id="l14-sum">
+<h2>Summary for later</h2>
+<h3>Four designs, each in one row</h3>
+<div class="tw"><table class="dl-t dec">
+<tr><th>Prompt</th><th>What may go wrong?</th><th>The number or rule that decides</th><th>The one move</th><th>Its price</th></tr>
+<tr><td>Link shortener</td><td>A few clicks may be missed, a second late</td><td>1,667 clicks a second on one row</td><td>Count in memory, write once a second</td><td>A dying copy loses about a second of clicks</td></tr>
+<tr><td>Rate limiter</td><td>A few requests over the limit</td><td>Several copies, one count</td><td>Add and read in one atomic step, in Redis</td><td>One more dependency; it fails open</td></tr>
+<tr><td>News feed</td><td>A post may arrive late</td><td>60 reads for each write; one account with 31 million followers</td><td>At Twitter's size: copy posts when they are written, except a celebrity's. At ours: collect when reading</td><td>Space for the lists, and two ways to build a feed</td></tr>
+<tr><td>Booking a seat</td><td>Nothing: a seat has one owner</td><td>A rule, not a number</td><td>The seat as primary key, one insert</td><td>Rivals for a seat wait for each other</td></tr>
+</table></div>
+<div class="sum">
+<p class="slogan">Estimate first, then draw only the boxes the numbers ask for.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<ol class="dl-core">
+<li><b>The design method</b>: requirements, estimate, interface and data, the simplest design, what breaks first, the fix and its price. Repeat the last two until the numbers are met.</li>
+<li><b>Requirements and the estimate</b>: ask what may be lost, late or wrong. Work out the busy hour (232 clicks a second) and the worst minute (1,667 on one link), and say what each number decides.</li>
+<li><b>The simplest design</b>: two calls, one table, one service, one database. For every write, ask what happens if it stops half-way.</li>
+<li><b>What breaks first, the fix and its price</b>: the click count on one row, not the reads. Counting in memory raised the share answered within a second from @A1@% to @A2@%. A cache for the reads would not have helped. Then ask again: a machine that may die asks for a spare copy and for replicas.</li>
+<li><b>The atomic counter</b>: read, compare, add lets too many through (up to @L_MAX@ of 200 at a limit of 100). Add and read in one step: never more than 100, as long as the counter itself is not lost.</li>
+<li><b>Fan-out on write or on read</b>: do the work on the side that happens less often, and treat the extreme account separately. While the load is small, collect when reading.</li>
+<li><b>The rule in the database</b>: a check in the code, even inside a transaction, sold seats twice. A primary key did not, and it makes a repeated request harmless.</li>
+<li><b>The hour, out loud</b>: number, choice, price, in that order. A complete simple design by minute 25, then depth where the numbers point, and three minutes to close.</li>
 </ol>
-</div></div>
-
+<p><b>The puzzle, answered.</b> The load asked for the two boxes of the small drawing. "Also when a machine dies" asked for the spares: a second copy with a load balancer, and two replicas of the database. What broke first was the click count: every click on the announced link had to change the same row. The fix needed no new box. The estimate had pointed at the place, "all on one link", before a line of code was written.</p>
+<p><b>Would the nine boxes have survived the bad minute?</b> We did not build them; this is read from the drawing. Its cache, the service that hands out codes, database shards and replicas do nothing for one hot row: the row lives on one shard, and replicas take no writes. Its queue would have saved the people who click, because the redirect no longer waits for the row. But if the workers change that one row click by click, a commit each, about 68,000 clicks ((1,667 - @RATE@) × 60) still wait at the end of the minute, and the count runs about two minutes late instead of one second. Adding up first is our fix, with three more boxes to run (queue, workers, and the analytics store for the counts).</p>
+<p><b>How do you design a system you have never built?</b> You do not recall a drawing. You ask what may go wrong, work out a few numbers, build the least that meets them on paper, and look for what breaks first.</p>
+<details class="why"><summary>The lesson's terms in one table</summary><div><div class="tw"><table class="dl-t">
+<tr><th>Term</th><th>Meaning</th></tr>
+<tr><td>Requirements</td><td>What the system must do, and what may be lost, late or wrong</td></tr>
+<tr><td>Back-of-the-envelope estimate</td><td>Rounded arithmetic, exact enough to choose between designs</td></tr>
+<tr><td>Redirect; 302; 301</td><td>"Go there instead"; for now; for good (a browser may remember it)</td></tr>
+<tr><td>Bottleneck; hot row</td><td>The part that runs out first; one row that very many requests change</td></tr>
+<tr><td>Rate limiter; fail open</td><td>A guard on how often one user may ask; if the guard is broken, allow</td></tr>
+<tr><td>Race; atomic</td><td>Two requests act on the same old value; a step that nothing can cut in half</td></tr>
+<tr><td>Fan-out on read; on write</td><td>Collect when a feed is opened; copy into every follower's list when a post is written</td></tr>
+<tr><td>Constraint</td><td>A rule about the data that the database enforces for every writer</td></tr>
+</table></div></div></details>
+<p><b>You can now</b> turn a vague sentence into requirements and a few numbers; draw the least that meets them; find what breaks first and say what the fix costs; keep a shared count and a scarce seat right; and do it in 45 minutes, out loud.</p>
+</div>
 <div class="s3sp"><div class="s3L">
-<h3 id="s-feed-meas">The two strategies, measured</h3>
-<p>The gap widens with the number of accounts followed (on-read work grows with it; a precomputed read stays one index range). The price: every post stored once per follower (8 million rows, 766 MB for this toy), and at 31 million followers one post takes minutes to fan out.</p>
-
-<h3>The decision that matters: celebrities, and the hybrid</h3>
-<p>The talk notes: "it can take up to 5 minutes for a tweet to flow from Lady Gaga's fingers to her 31 million followers", and the plan was "Not fanning out the high value users anymore. For people like Taylor Swift don't bother with fanout anymore, instead merge in her timeline at read time. Balances read and write paths" (High Scalability, 2013). This <b>hybrid</b> is the expected answer: accounts under a follower threshold fan out on write; accounts over it are stored once and merged into each reader's timeline at read time (a handful of extra lookups, not hundreds); inactive users get no maintained timeline and have it rebuilt on login, which cuts the 2.9 TB to the active users' share.</p>
-<div class="co"><div class="t">The lesson that generalises: on write or on read is where to spend work</div><p>Spend it when something is produced if reads vastly outnumber writes and the result is reused; spend it when it is consumed if writes fan out enormously, or the result is personal and changes per read. Caches (design 1), materialised views and search indexes are the same decision under other names. Ranking moved Twitter itself back to read time (closed block below).</p></div>
-</div><div class="s3R"><div class="s3side"><div class="meas"><div class="t">A precomputed timeline reads <span id="feed-speed"></span> times faster; the price is paid when a popular account posts. PostgreSQL 16.2 on a laptop, 10,000 users following 100 accounts each, 100,000 posts</div>
-<div class="rd-svg" id="feed-bars"></div>
-<p class="small">Medians over 500 users. Top pair: reading the 50 newest posts by joining <code>follows</code> to <code>posts</code> at read time, against reading 50 rows from a <code>timelines</code> table capped at 800 entries per user. Bottom pair: inserting one new post into every follower's timeline, for the most-followed account against a median one (<span id="feed-fan"></span> times longer). Each pair has its own scale. Follows are Zipf-skewed (illustrative: synthetic graph); absolute numbers are a laptop's, the ratios are the lesson. <code>src/lab/measure_pg.py</code>, 2026-10-04.</p>
-<details class="mist"><summary>All timings, with p99 and the table's size</summary><div class="b"><div class="tw"><table id="feed-tab"></table></div></div></details></div></div></div></div>
-
-<details class="dp"><summary>API and data model</summary><div class="b">
-<div class="code">POST /v1/posts                       {"text": "..."}  -> 201 {"id": "..."}
-POST /v1/follows                     {"followee": "u_7"}
-GET  /v1/timeline?cursor=...&amp;limit=50 -> {"items": [...], "next_cursor": "..."}</div>
-<div class="code">posts(id BIGINT PRIMARY KEY, author_id, created_at, text)    <span class="cm">-- id is time-ordered (Snowflake)</span>
-follows(follower_id, followee_id)  + an index on followee_id     <span class="cm">-- "who must receive this post?"</span>
-timeline:{user_id} -> list of up to 800 post ids, newest first   <span class="cm">-- in Redis, 3 copies</span></div>
-</div></details>
-
-<details class="dp"><summary>Deep dives: deletes and unfollows, and how ranking changes the question</summary><div class="b">
-<p>Deleting a post must remove it from millions of timelines (store ids, not copies of the text, and filter deleted ids at read time); unfollowing leaves old entries (filter at read time or accept it); the fan-out runs on a queue of delivery jobs, so a burst of posts delays delivery rather than failing posts (backpressure: {{Slow work, section 6|n:3ef5c17b0d0d81aebf91df927f215b6e}}).</p>
-<p>A chronological timeline is a merge; a ranked one ("For You") is a search problem. Twitter's 2023 description: the system must "distill the roughly 500 million Tweets posted daily down to a handful", first by candidate sourcing ("we attempt to extract the best 1500 Tweets from a pool of hundreds of millions"), then a "~48M parameter neural network" ranks them; the timeline is "50% In-Network Tweets and 50% Out-of-Network Tweets on average"; the pipeline "runs approximately 5 billion times per day and completes in under 1.5 seconds on average", and "A single pipeline execution requires 220 seconds of CPU time". Most strikingly: "We recently stopped using Fanout Service, a 12-year old service that was previously used to provide In-Network Tweets from a cache of Tweets for each user" ({{Twitter engineering, 2023-03-31, Wayback copy|http://web.archive.org/web/2023/https://blog.x.com/engineering/en_us/topics/open-source/2023/twitter-recommendation-algorithm}}). Once most of a feed comes from accounts you do not follow, precomputing per-follower lists stops paying, and the work moves back to read time, with heavy caching and machine learning. Facebook had made the read-time choice from the start: an aggregator "fanned out the request to all the leaves to fetch data, rank and filter data", where leaves keep recent actions in memory ({{Zhu, Facebook Multifeed, 2015-03-10|https://engineering.fb.com/2015/03/10/production-engineering/serving-facebook-multifeed-efficiency-performance-gains-through-redesign/}}).</p>
-</div></details>
-
-<details class="dp"><summary>Failure modes, and what interviewers listen for</summary><div class="b">
-<div class="tw"><table>
-<thead><tr><th>What fails</th><th>What happens</th><th>Defence</th></tr></thead>
-<tbody>
-<tr><td>A celebrity posts (or many at once, during a live event)</td><td>Fan-out queue backs up; everyone's delivery slows</td><td>Hybrid: no fan-out above the threshold; delivery queue per priority</td></tr>
-<tr><td>Timeline cache node lost</td><td>Those users' timelines missing</td><td>Three copies; rebuild from the graph on demand</td></tr>
-<tr><td>Traffic spike 25&times; average (Twitter's 2013 record)</td><td>Write path and fan-out overwhelmed</td><td>Accept posts into a durable queue first; fan out as capacity allows (root {{Case files: Twitter 2013|n:3c65c17b0d0d81048ae0dd14ac399b4d}})</td></tr>
-<tr><td>Deleted post still visible</td><td>Ids remain in millions of lists</td><td>Filter against a deleted-ids set at read time; clean up lazily</td></tr>
-</tbody></table></div>
-<div class="say"><div class="t">What interviewers listen for</div>
-<ul>
-<li>You computed the read-to-write ratio first and let it choose fan-out on write.</li>
-<li>You raised the celebrity problem yourself and proposed the hybrid, with a threshold.</li>
-<li>You estimated the timeline cache memory and trimmed it (cap at N entries, active users only).</li>
-<li>Deletes, unfollows and ranking were at least mentioned.</li>
-</ul></div>
-</div></details>
+<p><b>What is still open, and next: the synthesis page, "Systems: the map and the numbers".</b> You have now met every part of the course in its own lesson, and used most of them here. What is missing is one place where they stand side by side: which part answers which question, and which numbers are worth knowing by heart.</p>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">The finished shortener: every box with the number that asked for it</div>
+<div id="l14-sumsys"></div>
+<p class="an-cap">Full line: a number or a requirement asked for the box. Dashed: it waits for a number that has not come yet.</p>
+</div></div></div></div>
 </section>
+</div>
