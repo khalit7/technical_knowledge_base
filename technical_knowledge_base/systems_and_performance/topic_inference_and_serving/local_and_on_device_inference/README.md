@@ -1,4 +1,4 @@
-# Local and on-device inference: llama.cpp, Ollama, MLX
+# Local inference: llama.cpp, GGUF and one machine
 
 Notion: https://app.notion.com/p/3c65c17b0d0d81f7a144fe25d799e811 (child of Topic: inference-and-serving)
 Site: https://khalit7.github.io/technical_knowledge_base/systems_and_performance/topic_inference_and_serving/local_and_on_device_inference/

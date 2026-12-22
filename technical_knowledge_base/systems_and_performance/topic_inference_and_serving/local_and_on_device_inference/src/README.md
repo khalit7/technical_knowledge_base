@@ -1,4 +1,6 @@
-# Local and on-device inference: sources, runs and how to rebuild
+# Local inference: llama.cpp, GGUF and one machine: sources, runs and how to rebuild
+
+**Since 2026-12-21 this page is lesson 9 of the inference and serving course** (section "Rebuilt as lesson 9" at the end). The sections between here and there describe the earlier page, whose Reading is now the Advanced tab (`t-adv`, parts `30_tab_adv_a.html` to `30_tab_adv_z.html`, moved with plain `mv` from `20_read_a.html` to `20_read_z.html`).
 
 Child page of Topic: inference-and-serving. Built 2026-10-10; rebuilt 2026-10-23 to the teaching contract, absorbing the sibling Model formats (see the rebuild section below). Tabs: Reading (`t-read`, parts `20_read_a.html` to `20_read_n.html`), File explorer (`t-bytes`), Fit and speed (`t-fit`), Further reading (`t-more`). Ids and classes use the `lo-` prefix; parts absorbed from Model formats keep its `mf-` prefix; since 2026-11-12 also `stg-` stages and `sx-` step lists. Storage key `lo-tab`.
 
@@ -127,3 +129,168 @@ Why about 48 minutes is right: the extra 7 minutes are the step lists of the fou
 
 ### Ledger
 796 units: core 362, depth 395, fat 39 (problems 0). Eight units were added by hand for the new figures (`hand29` to `hand36`); five keys were updated where the rewording moved them (lo30, lo31, lo32, lo34 in section 1; mf271 in the File explorer). The root's ledger check stays at problems 0.
+
+## Rebuilt as lesson 9 (2026-12-16 course), 2026-12-21
+
+**What changed.** The page became lesson 9 of the from-zero inference and serving course: "how do you serve one person on their own machine, and what changes when the GPU is small or absent?", taught on the course's running world, the desk (Qwen2.5-7B-Instruct, the RTX 5090, now with its CPU too). New Reading tab (`20_read_a.html` to `20_read_i.html`): an opening with the puzzle (five measured speeds), seven core ideas (GGUF; block quantization, Q8_0; K-quants and recipes, Q4_K and Q4_K_M; the bandwidth rule on one machine; partial offload; a local server, llama-server and Ollama; unified memory, Apple silicon and phones), and a summary with formulas, a "which is which" table, the puzzle answered and the terms table. Every number in it is an `@@key@@` filled from `out/l9.json`, written by `code/l9_numbers.py` from `runs/` and `inputs/`. Figures: `27_js_l9_figs.js` (static diagrams; the Q4_K zoom and the context buttons are reader-driven), data `22_js_l9_data.js` (generated). The earlier Reading moved whole to the Advanced tab with an opening (what it measured, on which machine, which Reading section each A-section extends) and a corrections box (RTX 5090 datasheet against measured bandwidth; the "40 times" FP16 claim; peer-to-peer forum post; vLLM NVFP4 claim; versions; the 1.2 TB/s figure; Ollama refusing, not truncating, a too-long request on 0.32.15; Q4_K repacking on CPUs). Title changed to "Local inference: llama.cpp, GGUF and one machine" (pages.json still has the old title: not edited here).
+
+**Runs (all 2026-12-21, under the bench lock, owner inf-l9; llama.cpp b13525, commit a902b6a, CUDA build; timings rough).**
+- `code/l9_membw.c`: OpenMP read of a 4 GiB array, 1, 2, 4, 8 threads, 5 passes after a warm-up: 51.4, 55.2, 55.4, 56.4 GB/s (median). AMD Ryzen 9 9950X, 16 cores, 32 threads; at most 8 threads used on this shared machine.
+- `code/l9_runs.py` steps `membw`, `cpu` (CUDA_VISIBLE_DEVICES empty, 8 threads, 3 repeats), `gpu` (GPU 0, 5 repeats), `offload` (`-ngl` 0 to 28 and 99, GPU memory sampled with nvidia-smi; `--no-op-offload` at 0), `server` (llama-server on port 8091, five chats of 128 tokens, GPU then CPU), `ollama` (Ollama 0.32.15 from /usr/local/bin on port 11481 with its own model store outside the repo; the machine's system Ollama service was not touched), `extra` (llama-server at verbosity 4 for its memory log and `/props`; Ollama with Vulkan off on port 11482, and a 12,040-token document at a 4,096-token context). Every server was started in its own session and stopped by its process group. Results: `runs/l9_*.json`; logs kept outside the repo.
+- `code/l9_bytes.py`: the safetensors headers and the three GGUF files (bf16, Q8_0, Q4_K_M, made by the course in lesson 8) read with gguf-py from the llama.cpp tree; one Q8_0 block and one Q4_K super-block (blk.14.attn_q row 0) decoded by hand and checked against `gguf.quants.dequantize` (both match). `runs/l9_bytes.json`.
+- Published: `inputs/apple_llamacpp_4167.json` (llama.cpp discussion #4167 rows, read 2026-12-21); Ollama's context defaults (docs.ollama.com/context-length); AMD EPYC 9005 datasheet (12 channels of DDR5-6400; 614.4 GB/s is calculated); Apple's Mac Studio announcement (5 March 2025); Apple's foundation models tech report (about 3B at 2 bits); Llama 3.1 70B and the H200 from the course world's `published.json`; lesson 8's `q8_llama.json` for the GGUF files' perplexity.
+
+**Findings worth keeping.** The CPU runs every file at 93 to 97% of bandwidth over bytes; the GPU at 78 to 94%. Threads stop helping at 4. A split model is predicted within 6% by adding the two reads (time = CPU share x 81.2 ms + GPU share x 3.33 ms). `-ngl` counts 29 parts (the output layer is part 28), so `-ngl 28` leaves layer 0 on the CPU (176.7 tok/s, not 300). With a GPU visible and no layers on it, prompts still run on the GPU (op offload, 1,962 against 181 tok/s); `--no-op-offload` gave 303, still above the CPU-only 181, not explained (noted on the page as not looked into). llama-server reserves a 32,768-token KV cache (1,792 MiB) shared by 4 slots; Ollama picks the context from total VRAM across every GPU it sees, including through Vulkan (on this two-card machine it ran on the second card at first).
+
+**Reading time.** Before: Reading 41 min core, 49 in closed details (9,448 and 11,347 words, `audit_pages.mjs` 2026-12-21). After: Reading 32 min core plus 7 closed (7,420 and 1,636 words); Advanced 43 min plus 49 (the earlier Reading plus its opening and corrections, 9,988 and 11,347 words); File explorer 4 min, Fit and speed 3 min. Why shorter: the lesson teaches one question on the desk; the earlier page's breadth (MLX, LM Studio, pickle and model formats, very low bits, consumer GPUs, interview questions) is kept whole in Advanced, each section opening with the Reading section it extends.
+
+**Ledger.** 796 units: core 347, depth 351, fat 98, problems 0. All 682 units of the earlier Reading relabelled to tab `t-adv`. Thirteen more units labelled fat, each navigation (old tab list, section menu, Further reading cards, self-references to the old title); eight keys updated where the Advanced opening or the "Extends Reading section" lines moved text (lo2, lo3, mf2, mf3, lo56, lo265, lo416, mf280).
+
+**Checks.** `bash src/build.sh`; `sh html_utils/checkpage.sh` fail=0, emdash 0, errbox 1, buddy 1, clipped 0; `python3 html_utils/term_order.py` 0 problems (`terms.json`); `python3 html_utils/ledger.py check` problems 0; `node html_utils/verify_layout.mjs` only the AI buddy's `kb_index.json` fetch under `file://`; `src/check_ui.mjs` OK (now opens Reading and Advanced) and `src/check_stages.mjs` (now on `t-adv`).
+
+## Review round 1 (2026-12-21)
+
+Newcomer scores: sections 3 and 5 at 3, the rest 4 or 5; the expert found 8 errors and 5 doubtful points. Applied, each checked first:
+- Section 5 rebuilt on time against speed: every layer moved saves about 2.5 ms (measured from -ngl 4 to 28; 2.5 by the sum), so half the bytes on the card about halves the time (42.3 ms against 81.2 by the sum, 1.9 times the speed; the measured 59% split, -ngl 16, gives 36.3 ms and 2.2 times; corrected in round 2). The figure now has a milliseconds panel (a straight line) above tokens a second. The new wrong idea is "half the model on a 25 times faster card gives half the card's speed". The sum's fractions are printed to 3 places (0.415 and 0.585), so the printed sum gives 35.6.
+- Ollama: a new run, step `trunc` (its own server on port 11483, its own store, Vulkan off, GPU 0, num_ctx 4096; the machine's own Ollama service not used) -> `runs/l9_trunc.json`. A 25-message chat of 5,095 words was answered from its last 3,473 tokens, with no warning, and the model could not recall the first message's word. One 5,000-word message (7,615 tokens) was refused. The same behaviour shows in its v0.32.15 code: `server/prompt.go` chatPrompt. Section 6, the summary and the Advanced corrections box now split the two cases.
+- Errors fixed: section 7 now says bandwidth is the ceiling and the share depends on chip and build (M5 Max 119.9 against M3 Ultra 92.1). The 512 GB Mac is now the M5 Ultra (Apple, 25 August 2026, 1.2 TB/s; 400 GB gives 3 tokens/s). "About 17 times coarser" (254/15). A K-quant's half bit buys both a scale and a minimum. Q6_K's layout (16 sub-blocks of 16) is in the definition. The largest weight is -0.017456, code -127. Prompt FLOP/s leave out the output layer (1.5 and 186 TFLOP/s; still 124 times).
+- Doubtful points settled: --fit, the 24 cached prompt tokens, Ollama's sampling defaults (0.8, 40, 0.9, from api/types.go), its 23/47 GiB switch, and --cpu-moe against --n-cpu-moe.
+- One value per quantity: section 5 uses the offload sweep's own ends and names section 4's runs. The thread sweep is named as a 64-token run. The input table is explained in section 2. The Which-is-which table gains rows for these.
+- Reader questions answered in a clause each: why not vLLM at home; that this 4-bit file is not lesson 8's AWQ file; that Q8_0 is integer arithmetic, not fp8 (mmvq.cu, ggml-cpu); the 399 placeholder token rows; merge rules; why the data is aligned and that llama.cpp refuses misaligned files (gguf.cpp); a file larger than memory (aside); why 4-bit prompts are faster on the CPU; the core limit; one chat can use all 32,768 tokens (kv_unified, n_ctx_slot 32768); choosing N; PCIe defined; and F16 is not bf16. The promise to place a phone on the rule was dropped.
+- Main line kept from growing (core words 7,395 before, 7,387 after, by the build's count):
+  - The Apple table and the Which-is-which table moved into closed asides.
+  - Section 4's code block, which repeated the formula, was removed.
+  - A summary aside "Which setup for my machine" was added.
+- Checks: checkpage fail=0, term_order 0, ledger 0, check_ui OK. verify_layout and check_stages show only the buddy's file:// kb_index fetch errors.
+
+## Review round 2 (2026-12-22)
+
+Every section scored 4 or 5. The expert found 2 errors, both in section 5. Applied, each checked first:
+
+**Section 5**
+- Exactly half the bytes gives 42.3 ms by the sum (1.9 times the speed). The measured 59% split, -ngl 16, gives 36.3 ms (2.2 times the sweep's -ngl 0).
+- Each of the 28 layers saves about 2.5 ms. The output layer, moved first (0.45 GB), saves about 8.0 ms by the sum. The time is straight against GB on the card.
+- The -ngl order is stated plainly: the output layer first, then layer 27, 26, and so on.
+- The activations transfer is about 10 us, from the world's 9.4 us small-message figure.
+- The code block was removed; the check-yourself answer now derives the two speeds.
+
+**New run: step `small`** (`runs/l9_small.json`, bench lock, GPU 0)
+- A Q3_K_M file, made with llama-quantize from the bf16 file without an importance matrix. It is 3.81 GB and reads 3.57 GB a step.
+- Wholly on the card it makes 340.2 tokens a second with a peak of 4.36 GB on the card. The 4-bit file at -ngl 24 takes 4.45 GB and makes 62.2.
+- Quality, with lesson 8's llama-perplexity text, settings and bf16 logits: perplexity +6.2% (Q4_K_M +2.0%); the top token is the same at 87.7% of positions (93.4%).
+
+**Section 6**
+- The Ollama runs are named.
+- llama-server refuses both a too-long message and a too-long chat, per server-context.cpp.
+- The limit is raised with num_ctx or OLLAMA_CONTEXT_LENGTH (envconfig).
+- The shared cache holds only on auto slots; `-np` set by hand without `-kvu` splits it.
+- The main line drops the input-table row and the nvidia-smi line. Which-is-which now names the log's 589 MiB "unaccounted".
+
+**Section 7**
+- The ceiling (bandwidth) and the share (chip and build) are now separate. Speeds run from the M1's 14.2.
+- The shares are 40 to 84% for Macs and 93% for the desk's CPU. Why the Ultras are low is not known here.
+- The M4 Max to M5 Max share gain is given: 1.44 times the speed for 1.12 times the bandwidth.
+- The dashed line uses the Macs' 3.82 GB file, so the desk's own ceiling sits 13% lower.
+- The phone bandwidth claim was dropped.
+- The summary gives the range to expect on an unknown machine.
+
+**Other sections**
+- Section 3 opens with what a code means and notes that the file's 4.68 GB includes the 0.31 GB input table.
+- The pointer in section 1 and the opening's card wording are fixed.
+- Section 4 compares served one-user times: vLLM's 9.71, 6.11 and 4.09 ms against llama-server's 3.90 on the 4-bit file, a different file. Bare llama-bench times were not compared with served ones.
+
+**Space**
+- The thread sweep moved to an aside, and the CPU server timings to the server-speed aside.
+
+**Totals and checks**
+- Core words: 7,387 before, 7,381 after.
+- checkpage fail=0, term_order 0, ledger 0, check_ui OK.
+- verify_layout reports only the buddy's file:// fetch.
+
+## Review round 3 (2026-12-22)
+
+Newcomer: section 3 at 3, the rest 4 or 5. The expert found 3 errors. No new run. Applied, each checked first:
+
+**Section 3** now starts from one sub-block:
+- Two plain numbers (step 0.002233, lowest value -0.01754) and one weight coded and read back.
+- Why a super-block: 16 bits each would cost 1 bit a weight, and the super-block halves that.
+- Then Q4_K's 144 bytes, then the recipe.
+- Q6_K's layout moved to the recipe aside.
+- The definition box stays first (course rule) but holds one idea.
+- On quality: the measurement, not the 13 times larger weight error, says how much is lost.
+
+**Section 7**
+- The "newer GPUs raised the share" sentence is replaced. In discussion #4167 (read 2026-12-22, row added to inputs/) the M2 Ultra goes from 94.27 on 8e672ef to 125.21 on c1d0e7a with flash attention, 1.33 times on the same chip, so chip and build cannot be separated. The M2 Ultra reaches 60% on the newer build.
+- The desk's share is against a measured bandwidth.
+- Phones: no speed is given, since none was found published with its bandwidth.
+- The narrow summary figure drops the M5 Ultra label, which overlapped the card's points.
+
+**Summary**
+- The setup table is corrected: a split gives about twice the CPU's speed; a machine reaches 40 to 93% of its ceiling.
+- The 3-bit file is "with a short context". The two are level near 9,200 tokens (8,900 beyond the 256 both peaks already held; corrected in the final polish): at 32,768 tokens the 3-bit file needs 6.22 GB against the split's 5.98 (computed in l9_numbers.py).
+
+**Section 6** (the paragraph after the memory table)
+- The paragraph is unpacked: the cache is reserved at start; each server's context length; what each does when a chat outgrows it.
+- Plan on nvidia-smi's 7.04 GB: an 8 GiB card leaves about 1.5 GB.
+- Slots, -np/-kvu, --fit, the cached prompt tokens and the source files moved to a new aside.
+- The defaults table drops its speed row.
+- Raising Ollama's limit: num_ctx in its own API, PARAMETER num_ctx for its OpenAI API (Ollama docs), or OLLAMA_CONTEXT_LENGTH.
+
+**Section 5**
+- The activations note now gives 14 KB over PCIe 5.0 x8 (rated 32 GB/s), about 0.5 us, and PCIe is defined here.
+- One CPU baseline in the main line.
+- The 1.15 GB figure is dropped.
+- "95% of the summed time".
+
+**Smaller fixes**
+- Section 2: the w_back comment is fixed, and the cost of block size is answered (16/n bits).
+- Section 1: the mapping sentence is split; safetensors can be mapped too; GGUF is a container.
+
+**Not applied:** dropping the vLLM comparison. Its 4.09 ms is lesson 8's own repeated run (runs/q8_awq.json, median of 3: 4.088, 4.091, 4.093), not only the world's smoke run. Its source is now named.
+
+**Totals and checks**
+- Core words: 7,381 before, 7,379 after.
+- checkpage fail=0, term_order 0, ledger 0, check_ui OK. verify_layout reports only the buddy's file:// fetch.
+
+## Final polish (2026-12-22)
+
+Round 4 scores: opening 5, s1 4.5, s2 5, s3 4, s4 5, s5 4, s6 4, s7 4, summary 5. The expert found 3 wording errors and 3 doubtful points. Changed:
+
+**Section 3**
+- Definition: of the types on this page only Q4_K stores a lowest value (Q6_K and Q3_K store a scale only).
+- Q4_K's d is named apart from Q8_0's.
+- Why a 6-bit multiple is enough: in the decoded super-block the 8 steps differ by at most 1.5 times (s from 42 to 63), so a whole multiple sets each within 1.2%.
+
+**Section 5**
+- Each layer's KV cache stays beside its layer (llama-kv-cache.cpp, dev_layer).
+- Every GB is labelled as weights or card memory used, figure bars included.
+- "Or a smaller file" is rewritten as three plain sentences.
+- The level point moved to a new aside "Why with a short context": 9,200 tokens, not 8,900, because both peaks already held a 256-token cache. Fixed in l9_numbers.py.
+- The PCIe transfer now adds a fixed delay per copy.
+- The "95%" clause is dropped from the main line.
+
+**Section 6**
+- The Tempting box uses nvidia-smi's 7.04 GB (KV cache 27%).
+- The gap to the log's 6.4 GB is named: 589 MiB unaccounted.
+- The tokens-per-second sentence left the main line; it is in the aside.
+- The Ollama error is paraphrased (the quote stays in Advanced).
+
+**Section 7**
+- The three-bracket sentence is split; "build" is defined as the llama.cpp version.
+- The older Ultras' 40 to 45% is stated as not known here.
+- "The M5 Pro, Max and Ultra reach higher shares than older rows of their class" (the base M5, at 79%, does not).
+- The near-neighbours example, the phone byte ratio and the October note are cut.
+
+**Section 4:** for one user the two engines are about as fast (different files and prompts).
+
+**Opening:** "2.3 times the CPU run above".
+
+**Summary:** unchanged in this polish.
+
+**Space:** section 1 lost two sentences, and section 3 lost the "giving the step" clause.
+
+**Figures:** all figures looked at, 1400 light and 390 dark.
+
+**Totals and checks**
+- Core words: 7,379 before, 7,371 after.
+- checkpage fail=0, ledger 0, term_order 0, check_ui OK. verify_layout reports only the buddy's file:// fetch.

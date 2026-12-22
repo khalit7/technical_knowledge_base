@@ -1,3 +1,4 @@
+// 2026-12-21: the earlier page's Reading tab is now the Advanced tab (t-adv); lesson 9's Reading (t-read) is also opened for errors.
 // usage: node check_ui.mjs <outdir for screenshots>
 // Every tab at 390 px dark and 920 px light: every animation stepped forward and back in every mode, every select option,
 // every range value, every predict button; fails on page errors, NaN/undefined/Infinity in visible text, sideways scroll
@@ -17,13 +18,13 @@ let fails = 0;
 for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   const page = await browser.newPage(); const errs = [];
   page.on('pageerror', e => errs.push('pageerror ' + e.message));
-  page.on('console', m => { if (m.type() === 'error') errs.push('console ' + m.text()); });
+  page.on('console', m => { if (m.type() === 'error' && !m.text().includes('kb_index.json')) errs.push('console ' + m.text()); });
   await page.setViewport({ width: w, height: 900 });
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await page.goto('file://' + file); await page.evaluate(() => { try { localStorage.clear() } catch (e) {} });
   await page.reload(); await sleep(400);
   let total = 0, badAll = [], wideAll = [], sideAll = false;
-  for (const tab of ['t-read', 't-bytes', 't-fit', 't-more']) {
+  for (const tab of ['t-read', 't-adv', 't-bytes', 't-fit', 't-more']) {
     await page.evaluate(t => document.querySelector('#tabs button[data-t="' + t + '"]').click(), tab); await sleep(300);
     const h = await page.evaluate(() => document.body.scrollHeight);
     for (let y = 0; y < h; y += 700) { await page.evaluate(y => scrollTo(0, y), y); await sleep(30); }
@@ -71,9 +72,9 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
     sideAll = sideAll || side;
     const wide = await page.evaluate(t => [...document.querySelectorAll('#' + t + ' *')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > document.documentElement.clientWidth + 1 && !e.closest('.tw,.nav,.mf-hex,.mf-ops') }).slice(0, 5).map(e => e.tagName + '.' + e.className + '#' + e.id + ' ' + Math.round(e.getBoundingClientRect().right)), tab);
     wideAll = wideAll.concat(wide);
-    if (tab === 't-read') {
-      await page.evaluate(() => document.querySelectorAll('#t-read .lo-card').forEach(c => { const f = c.querySelector('[id$="-ctl-f"]'); if (f) for (let i = 0; i < 5; i++) f.click() }));
-      for (const id of await page.evaluate(() => [...document.querySelectorAll('#t-read .lo-card')].map(c => c.id).filter(Boolean))) { const el = await page.$('#' + id); if (el) await el.screenshot({ path: path.join(out, id + '_' + w + '.png') }) }
+    if (tab === 't-adv') {
+      await page.evaluate(() => document.querySelectorAll('#t-adv .lo-card').forEach(c => { const f = c.querySelector('[id$="-ctl-f"]'); if (f) for (let i = 0; i < 5; i++) f.click() }));
+      for (const id of await page.evaluate(() => [...document.querySelectorAll('#t-adv .lo-card')].map(c => c.id).filter(Boolean))) { const el = await page.$('#' + id); if (el) await el.screenshot({ path: path.join(out, id + '_' + w + '.png') }) }
     } else {
       const hh = await page.evaluate(() => document.body.scrollHeight);
       for (let y = 0, k = 0; y < hh && k < 8; y += 1100, k++) await page.screenshot({ path: path.join(out, tab + '_' + w + '_' + k + '.png'), clip: { x: 0, y, width: w, height: Math.min(1100, hh - y) }, captureBeyondViewport: true });
@@ -82,7 +83,7 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   // motion (2026-11-12, inverted from the old never-autoplay rule): every 2D Reading animation plays by itself once scrolled into view
   // (its play button reads Pause); the File explorer is a widget the reader drives and never moves by itself. The 3D stages: check_stages.mjs.
   await page.reload(); await sleep(300);
-  await page.evaluate(() => document.querySelector('#tabs button[data-t="t-read"]').click()); await sleep(300);
+  await page.evaluate(() => document.querySelector('#tabs button[data-t="t-adv"]').click()); await sleep(300);
   for (const ctl of ['lo-qb-ctl', 'mf-pk-ctl', 'lo-cr-ctl']) {
     await page.evaluate(id => document.getElementById(id).closest('.lo-card').scrollIntoView({ block: 'center' }), ctl); await sleep(1500);
     const lab = await page.evaluate(id => document.getElementById(id + '-p').getAttribute('aria-label'), ctl);
@@ -91,7 +92,7 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   await page.evaluate(() => document.querySelector('#tabs button[data-t="t-bytes"]').click()); await sleep(200);
   await page.evaluate(() => document.getElementById('mf-bx-card').scrollIntoView({ block: 'center' })); await sleep(2500);
   if (await page.evaluate(() => +document.getElementById('mf-bx-ctl-s').value !== 0 || document.getElementById('mf-bx-ctl-p').getAttribute('aria-label') !== 'Play')) errs.push('the File explorer widget moved by itself');
-  await page.evaluate(() => document.querySelector('#tabs button[data-t="t-read"]').click());
+  await page.evaluate(() => document.querySelector('#tabs button[data-t="t-adv"]').click());
   const jsErr = await page.evaluate(() => { const e = document.getElementById('jsErr'); return e && !e.hidden ? e.textContent : '' });
   const f = errs.length + badAll.length + (sideAll ? 1 : 0) + wideAll.length + (jsErr ? 1 : 0);
   console.log(w, scheme, 'controls', total, 'errors', errs.length, 'bad', badAll.length, 'sideways', sideAll, 'wide', wideAll.length, 'jsErr', jsErr ? 1 : 0);

@@ -1,27 +1,52 @@
-<section id="lo-s7">
-<h2>7. MLX and mlx-lm on Apple silicon</h2>
-<p><dfn>MLX</dfn> is Apple's array framework (unified memory, lazy evaluation) and <dfn>mlx-lm</dfn> its language-model package; new architectures often reach it within days, and Ollama, LM Studio and Perplexity's Lily build on it for Macs.</p>
-<details class="dp"><summary>What MLX is, and why it exists beside llama.cpp <span class="mute">(depth)</span></summary><div class="b">
-<p>NumPy-like arrays and automatic differentiation, open source. <b>Unified memory</b>: CPU and GPU use the same bytes without copies. <b>Lazy</b> evaluation: operations build a graph that runs only when a result is needed, which lets MLX fuse work and skip what is never used. mlx-lm adds generation, a server, conversion and quantisation from Hugging Face checkpoints, and LoRA fine-tuning (MLX 0.32.3, mlx-lm 0.32.0 of 1 October 2026, {{PyPI|https://pypi.org/project/mlx-lm/}}). It exists beside llama.cpp because researchers can read and change it in Python (a model is a short Python file).</p>
-</div></details>
-<p><b>Its quantisation</b> is the per-group scale and bias laid out in section 3: by default 4-bit codes with a 16-bit scale and bias per 64 weights, <code>w &asymp; scale &times; q + bias</code>, 4 + 32/64 = 4.5 bits per weight, the size of Q4_0 or Q4_K with an offset like Q4_1; group size, bit width and FP4 or FP8 modes are options.</p>
-<details class="dp"><summary>MLX's other quantisation modes <span class="mute">(reference)</span></summary><div class="b"><p>Other modes: <code>mxfp4</code> (groups of 32 sharing an 8-bit power-of-two scale: 4.25 bits, since v0.29.0, 2025-08-29), <code>nvfp4</code> (groups of 16 with an FP8 scale) and <code>mxfp8</code> (both since v0.29.4, 2025-11-11; {{ops.cpp|https://github.com/ml-explore/mlx/blob/v0.32.3/python/src/ops.cpp}}); affine allows 2 to 8 bits (and 1) with groups of 32, 64 or 128, and mixed recipes (<code>--quant-predicate mixed_3_6</code>: 3 bits for most layers, 6 for sensitive ones; <code>mlx_lm/convert.py</code> L20 to L80). mlx-lm also ships calibrated methods (<code>awq</code>, <code>gptq</code>, <code>dwq</code> distilled quantisation), not measured here.</p></div></details>
-
-<h3>Measured: MLX against llama.cpp on the same model</h3>
-<details class="dp"><summary>How the MLX ladder was measured, and every file against its GGUF counterpart <span class="mute">(depth)</span></summary><div class="b">
-<p>Qwen3-1.7B converted here to MLX bf16 (the reference) and seven quantised variants, scored exactly like the GGUF ladder: the same WikiText-2 token ids (from llama.cpp's tokenizer, so both engines see identical inputs), the same 40 windows and 255 scored tokens per window, KLD against MLX bf16; speed with <code>mlx_lm benchmark</code> (512-token prompt, 128 generated, 5 trials). <span class="meas">Measured here</span> (they are also the triangles in section 5's chart):</p>
-
-<div id="lo-mx-res"></div><p class="small" id="lo-mx-note"></p></div></details>
-<p>MLX's default 4-bit (no calibration) drifted <span data-lo="mlx4Kld"></span>, close to llama.cpp's legacy Q4_0 (<span data-lo="kldQ40"></span>), the same kind of scheme, and four times Q4_K_M with an importance matrix (<span data-lo="kldQ4kmI"></span>). Halving the group to 32 helped (<span data-lo="mlxG32Kld"></span>) for 11% more bytes. At 8 bits both engines are near lossless (MLX <span data-lo="mlx8Kld"></span>, Q8_0 <span data-lo="kldQ8"></span>); at 3 bits MLX's plain affine scheme broke (<span data-lo="mlx3Kld"></span>) where an imatrix K-quant held (<span data-lo="kldQ3I"></span>). <span data-lo="mlxSpeed"></span></p>
-
-<h3>mlx_lm.server: good for one person</h3>
-<p><b>mlx_lm.server is for one person:</b> it batches, but its own docs say "not recommended for production", and under load on this laptop Metal ran out of memory. For more than a few users on a Mac, llama-server is the steadier server.</p>
-<details class="dp"><summary>Its batching limits, and why it fell over here <span class="mute">(depth)</span></summary><div class="b">
-<p>It batches: up to 32 requests decode together and 8 prompts are read together (<code>--decode-concurrency</code>, <code>--prompt-concurrency</code>, <code>server.py</code> L1876 to L1887), since v0.28.4 (December 2025); a quantised KV cache (<code>--kv-bits</code>) or a draft model turns batching off (L365). Its own documentation says "not recommended for production" ({{SERVER.md|https://github.com/ml-explore/mlx-lm/blob/v0.32.0/mlx_lm/SERVER.md}}), and the parent's {{Engine bench|n:3c65c17b0d0d81c08b3bc95ff45c7b13}} found why: past about 2 requests per second on Qwen3-0.6B its memory grew to 12 GB and Metal ran out of memory, killing the generation thread. SGLang's MLX backend fared worse on this machine (wrong text from cache hits, crashes on eviction: the {{SGLang sibling|n:3c65c17b0d0d81e691e4ce9f9b5d1fad}}).</p>
-</div></details>
-<details class="dp"><summary>Beyond one Mac, and other engines on MLX <span class="mute">(depth, vendor claims)</span></summary><div class="b"><ul class="tight">
-<li><b>Several Macs.</b> <code>mx.distributed</code> splits a model over Macs (tensor or pipeline parallel, <code>--pipeline</code> in mlx-lm). From macOS 26.2, RDMA over Thunderbolt 5 lets Macs exchange data directly; MLX's JACCL back end uses it with "communication latency an order of magnitude lower than the ring backend" ({{MLX distributed docs|https://ml-explore.github.io/mlx/build/html/usage/distributed.html}}). <span class="vend">docs</span></li>
-<li><b>Lily</b> (Perplexity, open source, 2 September 2026): a Rust and Metal server for one model, Qwen3.6-35B-A3B, on M5-class chips, loading MLX's 4-bit checkpoints. Its own report against mlx-lm on an M5 Max: decode 1.31 times faster at 256 tokens of context and 1.24 at 131K; prefill 1.13 times at 256 tokens but 0.80 (slower) at 131K ({{pplx-garden performance doc|https://github.com/perplexityai/pplx-garden/blob/main/lily/docs/2026-09-02-performance-mlx-0.32.2.md}}). <span class="vend">vendor</span> A specialised engine buys speed for one model on one chip.</li>
-<li><b>Ollama on MLX</b>: its blog reported Qwen3.5-35B-A3B in NVFP4 on MLX against Q4_K_M on llama.cpp at 1,810 against 1,154 tokens per second of prefill and 112 against 58 of decode, using the M5's GPU neural accelerators ({{Ollama blog, 30 March 2026|https://ollama.com/blog/mlx}}). <span class="vend">vendor</span>, one model, one chip, two different quantisations.</li>
-</ul></div></details>
+<div class="s3sp"><div class="s3L">
+<section id="l9-sum">
+<h2>Summary for later</h2>
+<div class="sum">
+<p><b>You can now</b> read a GGUF header and a block of weights by hand; count the bytes a step reads in Q8_0 and Q4_K_M; predict one user's tokens a second on any machine, CPU, GPU or split; read a local server's memory budget and defaults; and place a Mac on the same rule.</p>
+<p><b>This lesson's 7 core ideas:</b></p>
+<ol class="sx">
+<li><b>GGUF, the model in one file:</b> header, metadata (tokenizer, template, sampling), tensor table, then aligned data, mapped from disk; the 4-bit file is @@q4_file_gb@@ GB, its metadata @@gg_hdr_mb@@ MB.</li>
+<li><b>Block quantization, Q8_0:</b> 32 weights share one 16-bit scale, 34 bytes a block, 8.5 bits a weight; error about @@q8_relerr@@% of the weights' size.</li>
+<li><b>K-quants and recipes, Q4_K and Q4_K_M:</b> Q4_K spends Q8_0's half bit on a 6-bit scale and a 6-bit minimum per 32 weights, 4.5 bits a weight; the recipe keeps @@mix_q6k_n@@ tensors at Q6_K; a step reads @@rd_q4@@ GB.</li>
+<li><b>The bandwidth rule on one machine:</b> tokens a second &le; bandwidth &divide; bytes a step reads; the desk's CPU reads @@cpu_bw@@ GB/s and makes @@cpu_tg_q4@@ tokens a second on the 4-bit file, @@cpu_eff_q4@@% of its ceiling.</li>
+<li><b>Partial offload:</b> the two reads add, and each layer moved saves about the same time: @@half_gpu_pct@@% of the bytes on the card cuts the time to @@half_time_pct@@%, so @@half_tg@@ tokens a second, about twice the CPU's.</li>
+<li><b>A local server:</b> the weights, a KV cache reserved for the whole context (@@srv_kv_mib@@ MiB at @@srv_ctx@@ tokens) and work space; Ollama sets the context from the card's memory, refuses one message longer than it and silently drops a long chat's oldest messages.</li>
+<li><b>Unified memory:</b> one pool, no copy, the same rule: Macs reach @@ap_eff_lo@@ to @@ap_eff_hi@@% of their ceilings; expect an unknown machine somewhere in this page's @@ap_eff_lo@@ to @@ap_all_hi@@%.</li>
+</ol>
+<p><b>Formulas:</b></p>
+<div class="fm">
+<p class="eq">bits a weight: Q8_0 = (2 + 32) &times; 8 &divide; 32 = 8.5; Q4_K = (2 + 2 + 12 + 128) &times; 8 &divide; 256 = 4.5</p>
+<p class="eq">one user's tokens a second &le; bandwidth &divide; bytes a step reads</p>
+<p class="eq">split model: time a token &asymp; CPU bytes &divide; CPU bandwidth + GPU bytes &divide; GPU bandwidth</p>
+<p class="eq">KV cache = context tokens &times; 56 KiB (this 7B, 16 bits)</p>
+</div>
+<details class="why"><summary>Which setup for my machine</summary><div><div class="tw"><table class="dl-t"><thead><tr><th>Your machine</th><th>What to run</th><th>What to expect</th></tr></thead><tbody>
+<tr><td>A card that holds the file and its KV cache</td><td>every layer on the card (<code>-ngl 99</code>)</td><td>near the card's ceiling: @@gpu_tg_q4@@ tokens a second here</td></tr>
+<tr><td>A card too small for it</td><td>the largest <code>-ngl</code> that fits, or a smaller file wholly on the card (section 5)</td><td>split: only about twice the CPU's speed with @@half_gpu_pct@@% of the bytes on the card (@@half_tg@@ here); a 3-bit file whole, with a short context: @@q3_tg@@, with a larger quality loss</td></tr>
+<tr><td>No card, or a Mac</td><td>a 4-bit file (Q4_K_M) on the CPU, or on the Mac's GPU</td><td>@@ap_eff_lo@@ to @@ap_all_hi@@% of bandwidth &divide; bytes a step reads: @@cpu_tg_q4@@ on the desk's CPU; long prompts slow on a CPU (section 4)</td></tr>
+</tbody></table></div></div></details>
+<details class="why"><summary>Which is which: one value for each quantity on this page</summary><div>
+<div class="tw"><table class="dl-t"><thead><tr><th>Quantity</th><th>Value</th><th>Where from</th></tr></thead><tbody>@@ww_rows@@</tbody></table></div></div></details>
+<p><b>The puzzle, answered.</b> The CPU is @@ratio_gpu_cpu_q4@@ times slower than the card on the same file because its memory is @@bw_ratio@@ times slower and each token reads every multiplied weight (section 4). The 4-bit file makes the CPU @@cpu_q4_vs_bf16@@ times faster than 16 bits because it reads @@rd_ratio_bf16_q4@@ times fewer bytes. And @@half_gpu_pct@@% of the bytes on the card only about doubles the CPU's speed because it cuts the time only to @@half_time_pct@@%: the CPU still reads the other @@half_cpu_pct@@% at its own pace, and that read is most of each token's time (section 5).</p>
+<details class="why"><summary>The terms of this lesson, in one table</summary><div><div class="tw"><table class="dl-t">
+<tr><th>Term</th><th>Meaning</th></tr>
+<tr><td>llama.cpp, GGUF, safetensors</td><td>An engine in C and C++ for CPUs and GPUs of every brand; its one-file model format; the Hugging Face format the 7B is published in</td></tr>
+<tr><td>Metadata, tensor table, alignment, memory map</td><td>Named values in the header (tokenizer, template, sizes); each tensor's name, shape, type and offset; data starting at a multiple of 32 bytes; reading a file by mapping it into memory pages</td></tr>
+<tr><td>Block, super-block, Q8_0, Q4_K, Q6_K</td><td>32 weights sharing a scale; 256 weights with 16-bit numbers of their own and small scales for their sub-blocks; 8-bit codes with one scale; 4-bit codes, 8 sub-blocks of 32 with 6-bit scales and minimums; 6-bit codes, 16 sub-blocks of 16 with 8-bit scales</td></tr>
+<tr><td>Q4_K_M, recipe</td><td>A file mixing Q4_K with Q6_K for chosen tensors; the rule that chooses them</td></tr>
+<tr><td>System memory, threads</td><td>The CPU's memory (DDR5 here); the parallel workers the CPU runs (8 used here)</td></tr>
+<tr><td>Partial offload, <code>-ngl</code></td><td>Some layers on the GPU, the rest on the CPU; how many parts (28 layers plus the output layer) go to the GPU</td></tr>
+<tr><td>llama-server, Ollama, slot, context length</td><td>llama.cpp's HTTP server; a program that stores models and runs llama.cpp's server for them; a place for one request in a server (4 slots serve 4 requests at once); the most tokens a request may hold</td></tr>
+<tr><td>Unified memory</td><td>One memory pool read by both CPU and GPU (Apple silicon, phones)</td></tr>
+</table></div></div></details>
+</div>
+<p><b>So far:</b> lesson 0 traced one request on the desk; lesson 1 found the KV cache; lesson 2 the sampler; lesson 3 shared each step among hundreds of requests; lesson 4 kept their caches in blocks; lesson 5 measured what users feel; lessons 6 and 7 opened two engines; lesson 8 stored the weights in fewer bytes; this lesson served one person on one machine, where every token is a read of the weights.</p>
+<p><b>What is still open.</b> Each decode step makes one token, and with one user nothing shares its read. <b>Next: {{lesson 10, Speculative decoding|n:3f35c17b0d0d81e086fde85940ebac1c}}</b>: can one read of the weights make several tokens?</p>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">The lesson on one chart: tokens a second against bandwidth &divide; bytes</div>
+<p class="setup">Every one-user speed on this page: the desk's three files on the CPU and the card (llama.cpp b13525, measured) and the published Mac rows. x: the ceiling (bandwidth &divide; bytes a step reads); y: measured.</p>
+<div id="l9-sumfig" class="l9-fig"></div>
+<p class="an-cap">All points lie under the diagonal (the ceiling) and follow it: one rule, many machines.</p>
+</div></div></div></div>
+</div>

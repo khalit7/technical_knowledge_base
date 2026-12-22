@@ -2,7 +2,7 @@
 (function(){
   const F=(window.MF&&MF.facts)||{};
   document.querySelectorAll('[data-mf]').forEach(el=>{const k=el.dataset.mf;el.innerHTML=(k in F)?F[k]:'[missing '+k+']'});
-  document.querySelectorAll('#t-read .pr').forEach(pr=>{const ans=pr.querySelector('.ans');
+  document.querySelectorAll('#t-adv .pr').forEach(pr=>{const ans=pr.querySelector('.ans');
     pr.querySelectorAll('.opts button').forEach(b=>b.addEventListener('click',()=>{
       pr.querySelectorAll('.opts button').forEach(x=>{x.classList.remove('right','wrong');if(x.dataset.ok)x.classList.add('right')});
       if(!b.dataset.ok)b.classList.add('wrong');if(ans)ans.hidden=false}))});

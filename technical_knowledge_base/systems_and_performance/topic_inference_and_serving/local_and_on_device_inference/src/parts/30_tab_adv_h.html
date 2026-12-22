@@ -1,0 +1,94 @@
+<section id="lo-s6">
+<h2>A6. llama-server in depth</h2>
+<p class="ext">Extends Reading section 6: llama-server's slots, cache reuse, context shift and router.</p>
+<p><code>llama-server</code> is llama.cpp's HTTP server (OpenAI- and Anthropic-compatible), read at build 11146 and run here on Qwen3-1.7B Q4_K_M.</p>
+<details class="dp"><summary>What llama-server serves <span class="mute">(depth)</span></summary><div class="b">
+<p><code>llama-server</code> is llama.cpp's HTTP server: one process, one model (or many in router mode), an OpenAI-compatible API (<code>/v1/chat/completions</code>, <code>/v1/completions</code>, embeddings, reranking), an Anthropic-compatible <code>/v1/messages</code> ({{PR #17570|https://github.com/ggml-org/llama.cpp/pull/17570}}, November 2025), its own <code>/completion</code>, and a web UI. {{C++: reading llama.cpp|n:4055c17b0d0d8150a5effbb5a667dd9d}} walks the code itself (its server is section 12).</p>
+</div></details>
+
+<div class="s3sp"><div class="s3L">
+<h3>Slots: how one server serves several people</h3>
+<p>A <dfn>slot</dfn> is one conversation in progress: its tokens, sampling settings and share of the KV cache. <code>-np N</code> sets the number of slots; every step all busy slots go through the model together (<dfn>continuous batching</dfn>, the parent's section 5), and a request that finds every slot busy waits. <code>-c</code> is the total KV cache in tokens: with the default <dfn>split</dfn> KV each slot gets <code>-c / N</code>; with a <dfn>unified</dfn> KV (<code>-kvu</code>) all slots draw from one pool, so one long conversation can use most of it. Defaults at b11146: <code>-np</code> "auto" means 4 slots with a unified cache (<code>tools/server/server.cpp</code> L156 to L160). <span class="meas">Measured here</span>: <span data-lo="uniSummary"></span></p>
+
+<p>A request goes to the idle slot that already holds the longest shared prefix, so a returning conversation skips most of its prefill.</p>
+<details class="dp"><summary>Which slot a request gets, and the prompt cache tier <span class="mute">(depth)</span></summary><div class="b">
+<p><b>Which slot a request gets</b> (<code>get_available_slot</code>, <code>server-context.cpp</code> L1547 to L1655): among idle slots, the one whose cached tokens share the longest common prefix with the new prompt, if that prefix is more than 10% of the prompt (<code>--slot-prompt-similarity</code>, default 0.1); otherwise the least recently used. A slot about to be overwritten is first saved to a host-memory <dfn>prompt cache</dfn> (<code>--cache-ram</code>, 8,192 MiB by default); the {{batching sibling|n:3c65c17b0d0d819db53bd2c48909e5b2}} measured that tier (113 to 421 ms to restore a 5,010-token prompt against 5.63 s to recompute it).</p>
+</div></details>
+</div><div class="s3R"><div class="s3side">
+<div class="lo-card" id="lo-slots"><h4>More slots: more total throughput, slower tokens for each user</h4>
+<p class="small">Eight users in a closed loop (each sends its next request when the previous answer finishes), 400-word prompts, 128-token answers, 32 requests, two seeds; <code>-c 16384</code> split across the slots. <span class="meas">Measured here</span>.</p>
+<div class="lo-svg" id="lo-slots-svg"></div><div class="small mute" id="lo-slots-note"></div></div>
+</div></div></div>
+
+<div class="s3sp"><div class="s3R">
+<div class="lo-card" id="lo-cr">
+<h4>The same edited prompt, without and with --cache-reuse: most of the prefill disappears</h4>
+<div class="seg" id="lo-cr-seg"><button data-m="off" class="on">Prompt caching only</button><button data-m="on">With --cache-reuse 256</button></div>
+<div class="lo-svg" id="lo-cr-svg"></div>
+<div class="an-ctl" id="lo-cr-ctl"></div>
+<div class="an-cnt" id="lo-cr-cnt"></div>
+<p class="small mute">Token counts and times are the measured run below: a system text, document A and document B, then the same request with document A removed. Bars to scale in tokens.</p>
+</div>
+</div><div class="s3L">
+<h3>Two ways the cache is reused, and one way it is stretched</h3>
+<p><b>Prompt caching</b> (<code>cache_prompt</code>, on by default) keeps the cached tokens a new request shares <b>as a prefix</b> with the slot's previous prompt (L3216 to L3225), like vLLM's prefix cache, per slot; after the first differing token (an edited message, an inserted tool result, a removed document) everything is recomputed. <b>Cache reuse</b> (<code>--cache-reuse N</code>, off by default) also <b>moves</b> later cached runs of at least N matching tokens (L3226 to L3290), re-rotating their keys to the new positions (RoPE positions are a rotation). It is <b>approximate</b>: the moved keys and values attended to the old preceding text.</p>
+<ol class="sx" id="sx-cr-off">
+<li><b>Request 1 is in the slot.</b> The slot holds the keys and values of request 1: the system text (671 tokens), document A (821) and document B with the question (736).</li>
+<li><b>Request 2 arrives without document A.</b> The new prompt is the system text, then document B and the question. It shares the first 671 tokens with the cache.</li>
+<li><b>Keep the common prefix, drop the rest.</b> Everything after the first different token is thrown away, including document B, which is still in the new prompt.</li>
+<li><b>Recompute what follows.</b> The 736 tokens after the prefix again: 684 ms of prefill (measured).</li>
+<li><b>Result.</b> Reused 671 tokens, computed 736. Exact: identical to a fresh run.</li>
+</ol>
+<ol class="sx" id="sx-cr-on" hidden>
+<li><b>Request 1 is in the slot.</b> The same cache: system text (671), document A (821), document B with the question (736).</li>
+<li><b>Request 2 arrives without document A.</b> The same 671-token prefix.</li>
+<li><b>Keep the prefix, then look further.</b> With <code>--cache-reuse 256</code> the server scans the old cache for runs of at least 256 tokens matching the new prompt in order.</li>
+<li><b>Shift the matching chunk.</b> Document B and the question match: their keys and values move 821 positions earlier (keys re-rotated) instead of being recomputed.</li>
+<li><b>Result.</b> Reused 1,406 tokens, computed 1: 27 ms of prefill instead of 684. Approximate: document B's keys and values were computed after document A, not after the system text.</li>
+</ol>
+</div></div>
+<div id="lo-cr-res"></div>
+<p><b>Context shift</b> (off by default) keeps generating when a slot fills by discarding half of the middle: fine for endless chat, wrong for anything that must see its whole input.</p>
+<details class="dp"><summary>Context shift: how it works <span class="mute">(depth)</span></summary><div class="b">
+<p>Off (the b11146 default), generation stops when the slot is full and a longer prompt is refused ("exceeds the available context size", L3195 to L3215). With <code>--context-shift</code> the server keeps the first <code>n_keep</code> tokens, discards half of the rest and shifts the remainder back (L2909 to L2970). Like cache reuse, wrong for an evaluation that must match a fresh run.</p>
+<div id="lo-cs-res"></div>
+</div></details>
+
+
+<h3>Router mode: several models behind one port</h3>
+<p>Started without <code>-m</code> and with <code>--models-dir</code>, llama-server becomes a <dfn>router</dfn>: it lists the GGUF files, starts one child llama-server per model on demand, forwards each request by its <code>"model"</code> field, and at <code>--models-max</code> unloads the least recently used (router mode {{PR #17470|https://github.com/ggml-org/llama.cpp/pull/17470}}, December 2025; LRU scheduling {{PR #26572|https://github.com/ggml-org/llama.cpp/pull/26572}}, August 2026). It is Ollama's model lifecycle, inside llama.cpp; the price is a model load on every switch (0.7 to 2 s here, files in the page cache).</p>
+<details class="dp"><summary>The router run <span class="mute">(evidence)</span></summary><div class="b"><div id="lo-rt-res"></div></div></details>
+
+<details class="dp"><summary>The options that matter, with their b11146 defaults <span class="mute">(reference)</span></summary><div class="b">
+<div class="tw"><table class="lo-tbl tbl-sm">
+<thead><tr><th>Option</th><th>Default</th><th>What it trades</th></tr></thead>
+<tbody>
+<tr><td><code>-ngl</code> GPU layers</td><td>auto (all that fit)</td><td>Layers left on the CPU run at CPU bandwidth: partial offload lets a too-big model run, slowly (section 2). <code>--n-cpu-moe N</code> keeps only experts on the CPU.</td></tr>
+<tr><td><code>-c</code> context (total KV, tokens)</td><td>0 = the model's, then shrunk by <code>--fit</code></td><td>Memory against the longest conversation; divided by slots unless unified.</td></tr>
+<tr><td><code>-np</code> slots</td><td>auto = 4, unified KV</td><td>Concurrency against per-slot context and per-user speed (measured above).</td></tr>
+<tr><td><code>-b</code> / <code>-ub</code> batch sizes</td><td>2,048 / 512</td><td>Tokens per step (logical / physical): bigger reads prompts faster, but a long prompt then stalls the other slots' streams longer (the {{batching sibling|n:3c65c17b0d0d819db53bd2c48909e5b2}} measured 242 ms to 7.26 s gaps).</td></tr>
+<tr><td><code>-fa</code> flash attention</td><td>auto</td><td>Faster long contexts and required for a quantised V cache.</td></tr>
+<tr><td><code>-ctk</code> / <code>-ctv</code> KV cache type</td><td>f16</td><td>q8_0 halves the cache with no measured loss on Qwen3-1.7B (15.18 against 15.18 perplexity); q4_0 costs 15.18 to 19.42 ({{batching sibling|n:3c65c17b0d0d819db53bd2c48909e5b2}}).</td></tr>
+<tr><td><code>--cache-ram</code></td><td>8,192 MiB</td><td>Host memory for saved slot caches.</td></tr>
+<tr><td><code>--cache-reuse N</code></td><td>0 (off)</td><td>Faster edited prompts against exactness (above).</td></tr>
+<tr><td><code>--context-shift</code></td><td>off</td><td>Endless generation against forgetting the middle.</td></tr>
+<tr><td><code>-sm</code> split mode</td><td>layer</td><td>Several GPUs: layer (fit, no speed-up for one user), row, tensor (experimental; section 9).</td></tr>
+<tr><td><code>--metrics</code> / <code>--slots</code></td><td>off / on</td><td>Prometheus metrics at <code>/metrics</code>; per-slot state at <code>/slots</code>.</td></tr>
+<tr><td><code>--lora FILE</code> (repeatable)</td><td>none</td><td>Several fine-tunes on one base model, with a trap: slots are batched together only when their adapter sets are identical, and a request that names no adapter gets every loaded adapter at its load scale, not the bare base model. Measured with 8 users: one shared adapter 352 tokens/s, two different adapters 109 to 127, four to eight different 83 to 90 ({{LLM serving in production|n:3f35c17b0d0d818aa406da1f7a784c62}}, section 4).</td></tr>
+<tr><td><code>--models-dir</code>, <code>--models-max</code></td><td>off, 4</td><td>Router mode (above).</td></tr>
+</tbody></table></div>
+<p class="small mute">From <code>tools/server/README.md</code> and <code>common/arg.cpp</code> at b11146.</p>
+<p><b>Reading its metrics.</b> With <code>--metrics</code>, <code>/metrics</code> exports Prometheus counters and gauges named <code>llamacpp:*</code> (<code>server-task.cpp</code> L1596). The ones read from a live server here, after one request:</p>
+<div id="lo-met"></div>
+</div></details>
+<details class="dp"><summary>Every run behind this section, with raw numbers <span class="mute">(depth)</span></summary><div class="b">
+<p class="small">Each experiment started its own server on this laptop (port range 8170 to 8179, stopped as soon as its run ended), held the shared bench lock, and recorded the one-minute load average before and after. <span class="meas">Measured here</span>, Apple M1 Pro, llama.cpp build 11146, Qwen3-1.7B Q4_K_M (the store's Unsloth file, 1.11 GB) unless noted. Scripts: <code>src/scripts/srvlab.py</code>, <code>ollamalab.py</code>, <code>mlxjob.sh</code>; load generator: the parent's <code>loadgen.py</code>.</p>
+<h4>Defaults: what a bare <code>llama-server -m model.gguf</code> chooses</h4><div id="lo-sv-def"></div>
+<h4>Slots sweep: 8 users against 1, 2, 4 and 8 slots</h4><div id="lo-sv-slots"></div>
+<h4>Split against unified KV: one 2,925-token prompt, 4 slots, 8,192 tokens of cache</h4><div id="lo-sv-uni"></div>
+<h4>Context shift: asking for 1,500 tokens in a 512-token slot</h4><div id="lo-sv-cs"></div>
+<h4>Cache reuse: a document removed from the middle of the prompt</h4><div id="lo-sv-cr"></div>
+<h4>Router mode: three models, one loaded at a time</h4><div id="lo-sv-rt"></div>
+<h4>/metrics after one request</h4><div id="lo-sv-met"></div>
+</div></details>
+</section>

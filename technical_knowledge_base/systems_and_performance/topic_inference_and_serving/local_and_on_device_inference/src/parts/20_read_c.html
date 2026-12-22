@@ -1,43 +1,36 @@
-<section id="lo-s2">
-<div class="s3sp"><div class="s3R"><div id="stg-mem"></div></div><div class="s3L">
-<h2>2. Will it fit? Weights, cache and buffers</h2>
-<p>The model must sit in memory the GPU reads fast (a card's VRAM, or the GPU's share of a Mac's unified memory), and three things need room:</p>
-<div class="fm"><div class="eq">memory &asymp; weights + KV cache + buffers</div>
-<dl><dt>weights</dt><dd>parameters &times; bits per weight / 8 (Qwen3-4B at Q4_K_M: 4.02 billion &times; <span data-lo="bpwQ4km4"></span> bits measured, about 2.5 GB)</dd>
-<dt>KV cache</dt><dd>bytes per token &times; context &times; slots, where bytes per token = 2 &times; layers &times; KV heads &times; head size &times; bytes per value</dd>
-<dt>buffers</dt><dd>scratch for one step's activations, a few hundred MB for small models (llama.cpp prints its compute buffer at start)</dd></dl></div>
-<p><b>The cache can outweigh the model</b>: Qwen3-4B keeps 2 &times; 36 &times; 8 &times; 128 &times; 2 = 147,456 bytes per token in F16, Fig. 1's 6.0 GB at its full 40,960-token context. Two remedies: a quantised cache (<code>-ctk q8_0 -ctv q8_0</code> halves it; the {{batching sibling|n:3c65c17b0d0d819db53bd2c48909e5b2}} measured no perplexity change at q8_0 on Qwen3-1.7B), and a context no longer than you need.</p>
-<p>llama-server's <code>--fit</code> shrinks unset settings until the plan fits in the memory the GPU may use.</p>
-<details class="dp"><summary>The Mac working set and llama-server's defaults <span class="mute">(depth)</span></summary><div class="b">
-<p><b>How much a Mac lets the GPU use.</b> Metal reports a "recommended maximum working set", and llama.cpp sizes its plans to it (<code>ggml-metal-device.m</code> L1276, L1350). <span class="meas">Measured here</span>: <span data-lo="wsGB"></span> of 16 GB (<span data-lo="wsPct"></span>). <b>What llama-server does by default</b> at b11146: <code>-c 0</code> asks for the model's trained context, and <code>--fit</code> (on) shrinks unset settings until the plan fits with a 1,024 MiB margin (<code>common/fit.h</code>). <span class="meas">Measured here</span>, Qwen3-1.7B Q4_K_M with no options: <span data-lo="defSummary"></span></p>
-</div></details>
-<p>The {{Fit and speed|#t-fit}} tab does this arithmetic for any model and machine before you download anything (a Mac, a DGX Spark, one or two RTX 5090s).</p>
-
-<p class="sxh">Fig. 4, two kinds of local machine: where the bytes live decides what fits and how fast it streams</p>
-<ol class="sx" id="sx-mem">
-<li><b>A Mac: one pool for both.</b> The M1 Pro's CPU and GPU read the same 16 GB at 200 GB/s, and the GPU reads the file where it lies: Fig. 1's 2.49 GB of weights and 6.04 GB of cache sit inside its <span data-lo="wsGB"></span> share.</li>
-<li><b>A PC: two memories and a link.</b> An RTX 5090 has its own 32 GB of GDDR7 at 1,792 GB/s (section 9), the CPU has system RAM, and between them runs PCIe 5.0 (about 32 GB/s each way at x8, as when a desktop holds two cards).</li>
-<li><b>Loading crosses the link once.</b> Disk to system RAM, then over PCIe into the card's memory; nothing crosses again while tokens are generated.</li>
-<li><b>Then every token reads the card's memory.</b> The same file streams at up to 1,792 GB/s: a ceiling of 1,792 / 2.49 = 719 tokens per second (<span class="der">derived</span>; the published scoreboard reaches 64% of the 5090's peak, section 9) against 80 on the laptop.</li>
-<li><b>Too big for the card.</b> A 70B model at about 4.8 bits is about 43 GB: 32 GB fit on the card and the remaining 11 GB of layers run on the CPU from system RAM at tens of GB/s (partial offload, <code>-ngl</code>, below), and set the pace.</li>
-<li><b>The trade.</b> A GPU streams a model that fits about nine times faster than this laptop (1,792 against 200 GB/s); a Mac's single pool, up to 512 GB, fits a model no single card can hold.</li>
-</ol>
-</div></div>
 <div class="s3sp"><div class="s3L">
-<h3>Why a Mac has one pool</h3>
-<p>On Apple silicon the memory sits in the chip's own package, beside the processor: Apple describes "a unified memory architecture that brings together high-bandwidth, low-latency memory into a single pool within a custom package" ({{Apple, M1 announcement, 10 November 2020|https://www.apple.com/newsroom/2020/11/apple-unleashes-m1/}}). CPU and GPU are two clients of the same chips, so a model is never copied to the GPU; the price is a pool size fixed at purchase (16 GB here, up to 512 GB on the largest Macs).</p>
-</div><div class="s3R"><div class="s3side">
-<figure class="lo-card lo-ph"><img src="img/m1_package.webp" alt="Photo of an Apple M1 package on a Mac mini logic board: a metal lid with the Apple logo on the left and two dark memory packages on the right, on one green substrate" loading="lazy" width="560" height="639">
-<figcaption class="small"><b>The memory is in the package.</b> An Apple M1 (the generation before this laptop's M1 Pro) on a Mac mini board: the processor (CPU and GPU) is under the metal lid; the two dark parts on the right are its memory, on the same substrate. Photo: Sonic8400, {{CC BY-SA 4.0|https://creativecommons.org/licenses/by-sa/4.0/}}, {{Wikimedia Commons|https://commons.wikimedia.org/wiki/File:Mac_Mini_M1_chip.jpg}}.</figcaption></figure>
-</div></div></div>
-
-<h3>When it does not fit</h3>
-<ul class="tight">
-<li><b>Partial offload.</b> <code>-ngl N</code> puts only N layers on the GPU; the rest run on the CPU at its bandwidth: tens of GB/s of system RAM on a PC; on a Mac the CPU shares the memory but pulls less of it (<span data-lo="cpuTg"></span> against <span data-lo="gpuTg"></span> tokens per second, section 1).</li>
-<li><b>Mixture-of-experts models</b> read only a few experts per token, so keeping the experts in system RAM (<code>--n-cpu-moe N</code> or <code>--cpu-moe</code>) and attention and shared layers on the GPU costs less than offloading a dense model of the same size.</li>
-<li><b>Memory-mapped files.</b> llama.cpp maps the GGUF file (section 3), so a model larger than RAM still loads and its pages are read from disk as needed: a loading trick, not a way to run fast.</li>
+<section id="l9-q8">
+<h2><span class="num">2</span>Block quantization: Q8_0</h2>
+<p class="dl-def"><b>Block quantization</b>: cut each row of a weight matrix into small <b>blocks</b> of neighbouring weights and give every block its own scale, so one large weight spoils the precision of only its own block. <b>Q8_0</b> is llama.cpp's 8-bit block type: a block of 32 weights is stored as one 16-bit scale <i>d</i> and 32 signed 8-bit codes, and each weight is read back as <i>d</i> &times; code.</p>
+<p><b>The question.</b> Lesson 8 met two ways to share scales: one scale for a whole matrix (fp8) and one per group of 128 weights with a zero point (the AWQ file). A scale shared by many weights has to cover the largest of them, so the small ones get coarse steps. How small can a block be, and what does it cost?</p>
+<p><b>The worked instance.</b> Row 0 of layer 14's query matrix, the first 32 weights, as published in bf16: @@q8_orig8@@, ... The largest in size is @@q8_maxw@@ (the tenth); Q8_0 gives it the code &minus;127:</p>
+<ul>
+<li>the scale: <i>d</i> = @@q8_absmax@@ &divide; 127 = @@q8_d@@, stored in 16 bits (the bytes <code>@@q8_d_hex@@</code>);</li>
+<li>each code: weight &divide; <i>d</i>, rounded: @@q8_w0@@ &divide; @@q8_d@@ = @@q8_w0_ratio@@, so 39; then 2, 90, 54, &minus;20, ... (the bytes <code>27 02 5a 36 ec</code> ...: a negative code is stored as 256 minus its size, so &minus;20 is <code>ec</code>, 236);</li>
+<li>read back: 39 &times; @@q8_d@@ = @@q8_w0_deq@@, against @@q8_w0@@: off by @@q8_w0_err@@.</li>
 </ul>
-<details class="dp"><summary>How to check <span class="mute">(depth)</span></summary><div class="b">
-<div class="cost"><div class="t">How to check</div><p>Read the server's first lines: llama.cpp prints the model, KV and compute buffer sizes per device and the context it chose. On a Mac, Activity Monitor's memory pressure shows when the system starts swapping.</p></div>
-</div></details>
+<p>Over the block the largest error is @@q8_maxerr@@ and the typical (root mean square) error @@q8_rmserr@@, about @@q8_relerr@@% of the typical weight. The block takes 2 + 32 = <b>34 bytes</b> for 32 weights: <b>8.5 bits a weight</b>. Smaller blocks cost more: the scale adds 16 &divide; n bits a weight, 1 for blocks of 16, 0.25 for 64.</p>
+<p><b>The idea.</b> Each block of 32 is scaled to its own largest weight, so the rounding step is at most 1/127 of that weight and the error at most half a step. In the whole file every matrix the model multiplies is stored this way (the norm weights, a few thousand numbers per layer, stay in 32-bit floats), so a decode step reads <b>@@rd_q8@@ GB</b> instead of bf16's @@rd_bf16@@ (less than the file: the <b>input table</b>, the token embeddings, is looked up one row a token, never multiplied): on this card a floor of @@fl_gpu_q8@@ ms, and measured, @@gpu_tg_q8@@ tokens a second (@@gpu_ms_q8@@ ms a token).</p>
+<div class="fm"><p class="eq"><i>d</i> = max |<i>w</i>| &divide; 127 over the block; code = round(<i>w</i> &divide; <i>d</i>); <i>w</i> &asymp; <i>d</i> &times; code</p>
+<p class="eq">bytes per weight = (2 + 32) &divide; 32 = 1.0625</p></div>
+<pre class="code"># one Q8_0 block, as llama.cpp's quantize_row_q8_0 does it (w: 32 floats)
+d = np.abs(w).max() / 127
+codes = np.round(w / d).astype(np.int8)       # -127 .. 127
+block = np.float16(d).tobytes() + codes.tobytes()   # 34 bytes
+w_back = np.float32(np.float16(d)) * codes    # the weight a block stands for
+# on the row above: d = @@q8_d@@, codes[:5] = [39, 2, 90, 54, -20]</pre>
+<p class="wrong"><b>Tempting, but wrong:</b> "an 8-bit file stores 8 bits a weight." Every block carries its 2-byte scale, so Q8_0 is 8.5 bits, and the file is @@q8_file_gb@@ GB, not half of bf16's @@bf16_file_gb@@.</p>
+<details class="why"><summary>Why no zero point, unlike lesson 8's 4-bit file</summary><div><p>A block of 32 weights of a trained layer is usually spread on both sides of zero, so codes from &minus;127 to 127 around zero fit it with little waste, and the multiply needs only <i>d</i> &times; code. A zero point pays off when there are few codes (16 at 4 bits) and the block is lopsided; section 3's 4-bit type adds a minimum per sub-block for that reason.</p></div></details>
+<details class="dl-chk"><summary>Check yourself (optional)</summary><div><p>Before looking at the measured error: what is the largest error Q8_0 can make on this block?</p><details><summary>Answer</summary><div>Half a step: <i>d</i> &divide; 2 = @@q8_halfstep@@ (a little more after <i>d</i> is rounded to 16 bits). The measured largest is @@q8_maxerr@@, just under it.</div></details></div></details>
+<div class="llm"><div class="t">At scale</div><p>The newest tensor cores multiply block formats directly, such as NVFP4 (4-bit numbers with an 8-bit scale per 16), measured on this card at 1,245.7 TFLOP/s, against lesson 0's 220.7 in bf16 ({{Number formats in silicon|n:43a5c17b0d0d817f82e3f8e8d545a450}}). Q8_0 is not lesson 8's fp8: llama.cpp multiplies its integer codes with 8-bit integer instructions, against activations rounded to 8-bit blocks too (its <code>mmvq.cu</code> and <code>ggml-cpu</code> code).</p></div>
+<p class="recap"><b>So far:</b> Q8_0 keeps a 16-bit scale per 32 weights, 8.5 bits a weight, with an error of a fraction of a percent on the 7B's weights; a step reads @@rd_q8@@ GB. Next: can 4 bits work as well, with a cleverer block?</p>
+<p class="srcs">Sources: the block read from the course's Q8_0 file and checked against llama.cpp's own decoder (gguf-py), the original from the safetensors file: <code>src/code/l9_bytes.py</code> &rarr; <code>src/runs/l9_bytes.json</code>; the type: llama.cpp's <code>ggml-quants.c</code>, <code>quantize_row_q8_0_ref</code>; speeds: <code>src/code/l9_runs.py</code> step gpu &rarr; <code>src/runs/l9_gpu.json</code>.</p>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">One block of 32 real weights, before and after Q8_0</div>
+<p class="setup">Layer 14's query matrix, row 0, weights 0 to 31: the published bf16 values (bars) and the values Q8_0 gives back (dots). Below: the block's 34 bytes as stored.</p>
+<div id="l9-q8fig" class="l9-fig"></div>
+<div class="l9-hex">@@hex_q8@@</div>
+<div class="l9-key"><span><i style="background:color-mix(in srgb,var(--c1) 40%,transparent)"></i>scale d, 16 bits</span><span><i style="background:color-mix(in srgb,var(--c2) 40%,transparent)"></i>32 codes, 8 bits each</span></div>
+<p class="an-cap">The dots sit on the bars: with its own scale, a block of 32 keeps every weight within @@q8_maxerr@@ of its value.</p>
+</div></div></div></div>
