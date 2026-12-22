@@ -19,13 +19,13 @@ Approved by Khalid on 2026-12-22. Level: from zero, for an AI engineer who train
 | **Part 3** | **Neural networks that train** | How do you build a deep model, and make it learn? | | | |
 | 7 | From a line to a network: hidden layers and activations (activation_functions) | What does a hidden layer add? | waiting means the opposite for new and regular customers | "Bend, then add: enough bends make any shape." | core |
 | 8 | Initialisation and normalisation (normalisation_and_initialisation) | How does a signal survive many layers? | the network made deep | "Keep sizes near one, messages apart, and steps small." | core |
-| 9 | Optimisers and learning-rate schedules (optimisers_and_learning_rate_schedulers) | How do you take better steps? | the deep network, many optimisers | "Smooth the direction, scale each step, then slow down." | core |
-| 10 | Regularisation (regularisation) | How do you stop a model from memorising? | few labelled messages, big network | "Make memorising expensive." | core |
+| 9 | Optimisers and learning-rate schedules (optimisers_and_learning_rate_schedulers) | How do you take better steps? | the deep network, many optimisers | "Give every weight a step that fits it, and make all steps smaller at the end." | core |
+| 10 | Regularisation (regularisation) | How do you stop a model from memorising? | few labelled messages, big network | "Make memorising hard, or stop in time." | core |
 | 11 | Why won't it learn? Debugging a training run (new: debugging_training) | A run went wrong: how do you find out why? | six broken runs of the inbox network | "Make it fail small, then change one thing." | core |
 | **Part 4** | **Learning what to look at** | What if the inputs are pictures, words or unlabelled? | | | |
 | 12 | Convolutional networks (new: convolutional_networks) | How do you read an image? | the photo of a parcel: torn or not? | "One small detector, tried everywhere." | wider |
 | 13 | Sequence models before the transformer (sequence_models_pre_transformer) | How do you read word by word, and why did attention win? | "not urgent": the words in order | "Carry a summary forward; then learn to look back." | wider |
-| 14 | Contrastive and self-supervised learning (contrastive_and_self_supervised_learning) | How do you learn from data without labels at scale? | two messages about the same problem | "Pull pairs together, push the rest apart." | wider |
+| 14 | Labels for free: pairs, embeddings and self-supervised learning (contrastive_and_self_supervised_learning) | How do you learn from data without labels at scale? | two messages about the same problem | "Pull partners together, push strangers apart." | wider |
 | 15 | ML fundamentals: the map (new: the_map_of_ml, read last) | Which method fits this problem, and what do real models use? | everything side by side | (reference page) | core |
 
 16 lessons: 13 core, 3 wider (12, 13, 14). No core lesson needs a wider one.

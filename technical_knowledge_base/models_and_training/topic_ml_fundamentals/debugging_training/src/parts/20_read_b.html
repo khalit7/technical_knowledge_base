@@ -1,0 +1,162 @@
+<div class="s3sp"><div class="s3L">
+<section id="dt-batch">
+<h2><span class="num">3</span>Overfitting one batch: can it learn sixteen messages by heart?</h2>
+<p class="dt-def"><b>Overfitting one batch</b>: train on the same few examples again and again. A network that works must reach a loss of almost 0 on them.</p>
+<p>Lesson 10 fought against memorising. Here we want it. Our network has 4,673 weights and bases; sixteen messages are nothing to it. If it cannot learn even those, more data, more passes or a larger network will not help: something between the batch and the weights is broken.</p>
+<p><b>The experiment.</b></p>
+<ol>
+<li>Take 16 training messages, 8 marked urgent and 8 not, so that always giving one answer gets only 8 right.</li>
+<li>Train on these 16 for 200 steps, with the optimiser and the loss of the real run.</li>
+<li>Read the loss, and count how many of the 16 are right.</li>
+<li>Repeat for 32 starts and batches.</li>
+</ol>
+<div class="tw"><table class="dt-t"><thead><tr><th>run</th><th class="n">loss after 200 steps</th><th class="n">right of 16, on average</th><th class="n">all 16 right</th></tr></thead><tbody>
+<tr><td>healthy</td><td class="n">0.0004</td><td class="n">16</td><td class="n">32 of 32</td></tr>
+<tr class="on"><td>A, labels mixed up</td><td class="n">0.0005</td><td class="n">16</td><td class="n">32 of 32</td></tr>
+<tr class="on"><td>B, dead units</td><td class="n bad">0.693</td><td class="n bad">8</td><td class="n bad">0 of 32</td></tr>
+</tbody></table></div>
+<p><b>This check separates the two runs of the opening, whatever you know about mail.</b> Sixteen wrong labels are as easy to learn by heart as sixteen right ones, so A passes. Run A is the one with the mixed-up labels, the suspect of section 2. B cannot tell the messages apart: every one leaves the first hidden layer as the same row of zeros. It can only give all sixteen the same probability, one half, and that is 0.693 and 8 right. (In the full run it ends at 0.48, because there the share is 18% and not a half.)</p>
+<h3>What does each answer rule out?</h3>
+<div class="tw"><table class="dt-t"><thead><tr><th></th><th>ruled out</th><th>still possible</th></tr></thead><tbody>
+<tr><td><b>it fails</b></td><td>too little data; labels that do not fit the messages; too few passes over the data</td><td>the code, the start, the step size, the scale of the inputs</td></tr>
+<tr><td><b>it passes</b></td><td>the network cannot learn at all: slopes arrive, weights move, the loss can reach 0</td><td>wrong labels, wrong order of the data, overfitting, a step size that suits 16 messages and not 4,200</td></tr>
+</tbody></table></div>
+<p>A pass is not a certificate. A step size of 1.0, about 300 times too large, ruins the full run every time, and still 20 of 32 networks learned their sixteen messages.</p>
+<p>And a failure names no culprit yet: dead units, tiny steps and a broken loss function all look like run B. Check 4 tells them apart.</p>
+<pre class="dt-code">yes, no = torch.where(y == 1)[0], torch.where(y == 0)[0]
+rows = torch.cat([yes[:8], no[:8]])
+# on a copy of the model; dropout and weight decay off,
+# because both work against learning by heart
+for step in range(200):
+    optimiser.zero_grad()
+    loss = loss_fn(model(x[rows]), y[rows])
+    loss.backward(); optimiser.step()
+print(loss)</pre>
+<details class="dt-why"><summary>Why 16, and why 200 steps?</summary><p>Few enough to be quick, enough that luck does not get them all right. It is a habit, not a law: Andrej Karpathy, in a well-known recipe for training networks, uses as few as two examples. How many steps a healthy network needs depends on its step size: with plain steps of 0.1 instead of Adam, 30 of our 32 had all sixteen right after 200 steps, and all 32 after 300. So before you call it a failure, look whether the loss is still falling, and run the same check once on a network that you know to be healthy.</p></details>
+<div class="dt-chk"><b>Check yourself.</b> A network learns its sixteen messages, but its full run stays at the loss of the share. Which would you check next: the learning code, or the labels?<details><summary>Show the answer</summary><p>The labels, and the order in which the data come. The code has just shown that it can bring a loss to 0. This is run A's pattern.</p></details></div>
+<div class="dt-recap"><div class="k">So far</div><p>One minute on sixteen messages splits the causes in two: code, start and step size on one side, data on the other. <b>Next:</b> they did not go in. Which part is broken?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dt-ttl">The same sixteen messages, 200 times</div>
+<div class="dt-fig" id="dt-obf"></div>
+<p class="dt-cap">Loss on the 16 messages (the middle one of 32 runs). In the figure at the top these two runs were one line. Here run A falls to 0 like a healthy one, and run B stays at a guess.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="dt-inside">
+<h2><span class="num">4</span>Looking inside: do the units live, do the weights move, is the loss right?</h2>
+<p>Sixteen messages did not go in. Three small measurements say which part is broken:</p>
+<div class="dt-def"><p><b>Silent unit</b>: a unit that gives 0 for <i>every</i> message of a batch. The <b>silent share</b> is the part of a layer's units that are silent. (A unit that gives 0 for half the messages is not silent; that is what ReLU does.)</p>
+<p><b>Update ratio</b>: the length of one step, divided by the length of the weights it changes; one number for each table.</p>
+<p><b>Loss of a perfect answer</b>: write scores that are right and very sure, by hand, and give them to the loss function. It must cost almost 0.</p></div>
+<h3>The update ratio by hand</h3>
+<p>A table holds the weights (0.3, −0.4), and a step changes them by (0.003, 0.004). The length of the weights is √(0.09 + 0.16) = 0.5, the length of the step √(0.000009 + 0.000016) = 0.005. The ratio is 0.005 ÷ 0.5 = 0.01: one part in a hundred. At a ratio of 1, little is left of what the weights had learned.</p>
+<h3>Which number gives each run away?</h3>
+<p>One change to the healthy run each time:</p>
+<ul>
+<li><b>A</b>: the labels were mixed up.</li>
+<li><b>B, dead units</b>: the bases of the first layer were set to −30, so every sum there is negative.</li>
+<li><b>Copy</b>: the optimiser was built first, then the network was copied. It still holds the old one, which gets no slopes, so nothing moves.</li>
+<li><b>Tiny steps</b> and <b>huge steps</b>: step size 0.000003 and 1.0, not 0.003.</li>
+</ul>
+<p>You can measure during the sixteen messages or during the full run. We took the full run (the middle value of 32):</p>
+<div class="tw"><table class="dt-t"><thead><tr><th>silent share at step 50</th><th class="n">layer 1</th><th class="n">layer 2</th></tr></thead><tbody>
+<tr><td>healthy</td><td class="n">0%</td><td class="n">27%</td></tr>
+<tr><td>A, labels mixed up</td><td class="n">0%</td><td class="n">41%</td></tr>
+<tr class="on"><td>B, dead units</td><td class="n bad">100%</td><td class="n">66%</td></tr>
+<tr><td>copy</td><td class="n">0%</td><td class="n">2%</td></tr>
+<tr><td>tiny steps</td><td class="n">0%</td><td class="n">2%</td></tr>
+<tr class="on"><td>huge steps</td><td class="n">0%</td><td class="n bad">97%</td></tr>
+</tbody></table></div>
+<div class="tw"><table class="dt-t"><thead><tr><th>update ratio of the three tables</th><th class="n">first step</th><th class="n">step 50</th></tr></thead><tbody>
+<tr><td>healthy</td><td class="n">0.01, 0.04, 0.04</td><td class="n">0.004, 0.009, 0.009</td></tr>
+<tr><td>A, labels mixed up</td><td class="n">0.01, 0.04, 0.04</td><td class="n">0.003, 0.005, 0.005</td></tr>
+<tr><td>B, dead units</td><td class="n bad">0, 0, 0.03</td><td class="n bad">0, 0, 0.012</td></tr>
+<tr class="on"><td>copy</td><td class="n bad">0, 0, 0</td><td class="n bad">0, 0, 0</td></tr>
+<tr class="on"><td>tiny steps</td><td class="n bad">0.00001, 0.00004, 0.00004</td><td class="n bad">0.00001, 0.00003, 0.00004</td></tr>
+<tr class="on"><td>huge steps</td><td class="n bad">4, 13, 13</td><td class="n">0.004, 0.003, 0.005</td></tr>
+</tbody></table></div>
+<ul>
+<li><b>A</b>: none. The network <i>is</i> healthy.</li>
+<li><b>B</b>: the silent share of the first layer, 100%. (The last table still moves: the living units of layer 2 feed it.)</li>
+<li><b>Copy</b>: the ratio, exactly 0 with units that live. A missing <code>optimiser.step()</code> reads the same, and so do frozen weights (<code>requires_grad = False</code>).</li>
+<li><b>Tiny steps</b>: the ratio, about a thousand times too small.</li>
+<li><b>Huge steps</b>: the ratio of the <i>first</i> step, 4 to 13. At step 50 it looks healthy, because the weights have become huge and the same step looks small beside them. So log the ratio from step 1.</li>
+</ul>
+<p><b>After steps that were far too large the weights are huge. Correct the step size and start again from new weights.</b></p>
+<details class="dt-why"><summary>Can a run be saved after a step that was far too large? A small investigation</summary>
+<p>We took ten steps at 1.0, which left 64% of the second layer silent, and then went back to the healthy 0.003 for four passes. Result: 0 of 32 runs learned. (<b>Learned</b>: a held-out loss at least 0.03 below that of the share.)</p>
+<p>Is it the silent units, or the size of the weights? After those ten steps the three tables were 11, 47 and 38 times as large as at the start, and four passes at 0.003 changed each by only 1% to 4%. To test this suspect, we changed the repair and nothing else:</p>
+<div class="tw"><table class="dt-t"><thead><tr><th>after ten steps at 1.0</th><th class="n">held-out loss</th><th class="n">runs that learned</th></tr></thead><tbody>
+<tr><td>step size 0.003, 4 passes</td><td class="n bad">0.902</td><td class="n bad">0 of 32</td></tr>
+<tr><td>step size 0.003, 16 passes</td><td class="n">0.549</td><td class="n">4 of 32</td></tr>
+<tr><td>step size 0.03, 16 passes</td><td class="n">0.412</td><td class="n">22 of 32</td></tr>
+<tr class="on"><td>weights and bases scaled back to their starting size, then 0.003, 4 passes</td><td class="n">0.375</td><td class="n">26 of 32</td></tr>
+<tr><td>a new start, 0.003, 4 passes</td><td class="n">0.303</td><td class="n">32 of 32</td></tr>
+</tbody></table></div>
+<p><b>The damage sits mostly in the size of the weights.</b> Once they are small again, a step of 0.003 is again a noticeable part of them, and training works. The scaling woke no units (84% were silent at the end). In 5 of the 6 runs that still failed, the second layer had given only 0s for at least 97% of the messages before the scaling (the middle value was 58% in the runs that learned). So the silence is probably the rest of the damage. After 200 steps at 1.0 a rescue is harder: step size 0.03 for 16 passes saved 2 of 32.</p></details>
+<details class="dt-why"><summary>Why do the first two tables of run B stand still, and the last one not?</summary><p>The slope of a weight is a product (lesson 7): the slope that arrives at its unit × the input it multiplies. The units of the first layer are silent, so no slope arrives there: 0. All inputs of the second table come from that silent layer, so they are 0, and anything × 0 = 0, although a third of its units still live. The last table gets inputs that are not 0, from those living units, and its slope comes straight from the loss. So it moves. But its inputs are the same for every message, so all it can learn is the share.</p><p>Can a silent unit wake? In a later layer yes, when the layers before it learn and its inputs change. In the first layer the inputs are the clues, which never change, so nothing wakes it.</p></details>
+<h3>When is it a worry?</h3>
+<ul>
+<li><b>Silent share.</b> 27% and 41% were harmless here. The alarm is a layer that is silent as a whole, or nearly.</li>
+<li><b>Update ratio.</b> There is no right value for all networks: Stanford's CS231n course gives "somewhere around 1e-3" (0.001) as a rough rule, and ours has 0.01 to 0.04 at the first step and 0.004 to 0.009 at step 50. Compare with a run you trust. A 0, a thousandth of the usual value, or a 1 is a reason to look.</li>
+</ul>
+<h3>The third measurement: a perfect answer</h3>
+<p>The weights move, but towards the right thing? The loss decides that. Give every urgent message the score +20 and every other −20: our loss must then be almost 0. Section 8 uses this. (Know your loss: one that expects probabilities needs 1 and 0 instead, and label smoothing keeps it above 0 on purpose.)</p>
+<details class="dt-why"><summary>Show the code of the three measurements</summary>
+<pre class="dt-code">old = [p.detach().clone() for p in model.parameters()]
+optimiser.step()
+for p, o in zip(model.parameters(), old):    # update ratio
+    print(((p - o).norm() / o.norm()).item())
+
+def silent(layer, inputs, out):              # silent share
+    print((out.max(0).values == 0).float().mean())
+relu.register_forward_hook(silent)   # relu: one nn.ReLU()
+
+print(loss_fn((40 * y - 20)[:, None], y))    # perfect answer</pre>
+<p class="small">A <i>hook</i> is a function that PyTorch calls each time the layer runs. <code>[:, None]</code> turns the list into one column, the shape that the network returns.</p></details>
+<div class="dt-recap"><div class="k">So far</div><p>Units alive, weights moving, loss right: three parts, one number each. <b>Next:</b> sixteen messages do go in. What can the full run show?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dt-ttl">Update ratio of the middle table: first step and step 50</div>
+<div class="dt-fig" id="dt-inf"></div>
+<p class="dt-cap">Each mark on the scale is a hundred times the one before. Ring: first step. Dot: step 50. Shaded: the healthy network between the two. Runs whose ratio is exactly 0 have no place on such a scale and stand at the left edge. With huge steps only the ring gives the fault away.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="dt-curve">
+<h2><span class="num">5</span>The loss curve: which faults have a shape of their own?</h2>
+<p class="dt-def"><b>Loss curve</b>: the training loss against the step, drawn with the two lines of section 1.</p>
+<p>We broke the healthy run in four ways, one at a time. Pick one on the right. The first three:</p>
+<div class="tw"><table class="dt-t"><thead><tr><th>what we did</th><th>shape</th><th class="n">held-out loss</th></tr></thead><tbody>
+<tr><td>nothing (healthy)</td><td>falls fast, then slowly</td><td class="n">0.303</td></tr>
+<tr><td>step size 1.0, not 0.003</td><td>jumps far above 0.693, then lies flat on the share</td><td class="n">0.519</td></tr>
+<tr><td>step size 0.000003</td><td>flat from the first step, near 0.69</td><td class="n">0.680</td></tr>
+<tr><td>data sorted by label, never shuffled</td><td>waves, each as long as one pass</td><td class="n">0.442</td></tr>
+</tbody></table></div>
+<p><b>Too large.</b> The huge steps made 94% of the second table's weights negative. Its inputs come from ReLU and are never below 0. So the sums of layer 2 fall far below 0, and ReLU turns them into 0: after 200 steps the whole layer gives 0 for 99% of the messages. Only the last base can still learn, and all it can learn is the share. (The average is 0.519 and not 0.48 because two of the 32 runs ended near 1.)</p>
+<details class="dt-why"><summary>What if the loss prints as nan?</summary><p>With a larger step still, or a deeper network, the loss can print as <code>nan</code> ("not a number"): numbers grew past the largest one the computer can hold, and are stored as <code>inf</code>; inf − inf has no answer. It never comes back, because every sum with a nan in it is nan. Advanced (A2) shows how to find the first one.</p></details>
+<p><b>Sorted data.</b> Each pass shows about 54 batches of calm (not urgent) messages, then 12 of urgent ones. The network learns "never urgent", is badly wrong when the urgent ones come, and starts again. <b>Waves as long as a pass mean: look at the order of the data.</b></p>
+<h3>Slopes never cleared: a curve that turns up</h3>
+<p>PyTorch <i>adds</i> new slopes to those already stored. <code>optimiser.zero_grad()</code> empties the store. Without it, every step uses the sum of all slopes so far.</p>
+<p>One weight, step size 0.1, and three slopes in a row: 2, 1, −1. The third slope is negative, so the weight should now go <i>up</i>, by 0.1 × 1 = 0.1. But the store holds 2 + 1 − 1 = 2, and the weight goes <i>down</i> by 0.1 × 2 = 0.2. Old slopes that were right then outvote the one that is right now. (Lesson 9's momentum also adds old slopes, but it forgets them step by step. This is momentum without forgetting.)</p>
+<p>In the figure ("never cleared") the slopes agree during the first steps. So their sum helps, and the loss falls much faster than it should. Soon new slopes point the other way. But the store is never emptied: it keeps growing, and it hardly points downhill any more. So the steps get longer, and from about step 110 <b>the middle curve turns up</b>. The sum is the cause: when we cleared the store from step 110 on, none of the 32 runs climbed.</p>
+<p>In lesson 10 the <i>held-out</i> loss rose, because of memorising. Here the <i>training</i> loss itself rises: the steps are wrong.</p>
+<p>These runs use plain steps, so compare them only with each other:</p>
+<div class="tw"><table class="dt-t"><thead><tr><th>plain steps, step size 0.1</th><th class="n">held-out loss</th><th class="n">runs that learned</th></tr></thead><tbody>
+<tr><td>healthy: cleared before each step</td><td class="n">0.380</td><td class="n">32 of 32</td></tr>
+<tr class="on"><td>never cleared</td><td class="n bad">0.494</td><td class="n bad">8 of 32</td></tr>
+</tbody></table></div>
+<p>A <b>pair</b>: the same start and the same batches, run once each way. The cleared twin was better in all 32 of them. <b>Learned</b> means a held-out loss at least 0.03 below that of the share, as in lessons 8 and 9. (With Adam: 0.456 instead of 0.303.)</p>
+<h3>What a curve cannot tell</h3>
+<p>Dead units, mixed-up labels and a step size of 1.0 all end flat on the line of the share. <b>A curve that lies flat on the share does not say what is wrong.</b> Go back to checks 2, 3 and 4.</p>
+<p>If all of them pass, there may be no bug. <b>Perhaps the clues say nothing about the answer</b>, and the share is the best anybody can do. If a person and a simple model also fail with them, you need other clues, not another network.</p>
+<div class="dt-ml"><div class="k">In a real system</div><p>Plot the loss against the step, not only once per pass: the wave and the first jump disappear in an average. {{Reading a training run|n:4385c17b0d0d810cacc8c9989902ef54}} reads the curves of large language models.</p></div>
+<div class="dt-recap"><div class="k">So far</div><p>Shapes that speak: a first jump, a flat start, waves, a turn upwards. A flat line on the share is silent. <b>Next:</b> the curve is good. Is the result?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dt-ttl">Four faults, one at a time, against the healthy run</div>
+<div class="chips" id="dt-cvb"><button data-m="big" class="on">step 1.0</button><button data-m="small">step 0.000003</button><button data-m="sorted">sorted</button><button data-m="noz">never cleared</button></div>
+<div class="dt-fig" id="dt-cvf"></div>
+<p class="dt-cap" id="dt-cvc"></p>
+</div></div></div></div>

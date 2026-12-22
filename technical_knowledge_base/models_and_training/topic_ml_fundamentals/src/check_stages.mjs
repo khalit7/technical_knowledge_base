@@ -45,7 +45,7 @@ for (const [scheme, width] of (FAST ? [['light', 1400]] : [['light', 1400], ['li
   const tag = `${scheme} ${width}`, big = width === 1400 || width === 390;
   const audit = async (where, tab = 't-adv') => {
     const r = await p.evaluate(tab => { const c = document.getElementById(tab).cloneNode(true); c.querySelectorAll('pre,code').forEach(x => x.remove());
-      return { bad: (c.innerText.match(tab === 't-debug' ? /.{0,30}\b(undefined|Infinity)\b.{0,30}/g : /.{0,30}\b(NaN|undefined|Infinity)\b.{0,30}/g) || []), /* the debug tab is about NaN losses: there only undefined and Infinity count */ side: document.documentElement.scrollWidth > innerWidth, box: (b => b && !b.hidden ? b.textContent : '')(document.getElementById('jsErr')) } }, tab);
+      return { bad: (c.innerText.match(/.{0,30}\b(NaN|undefined|Infinity)\b.{0,30}/g) || []), /* the debug tab is about NaN losses: there only undefined and Infinity count */ side: document.documentElement.scrollWidth > innerWidth, box: (b => b && !b.hidden ? b.textContent : '')(document.getElementById('jsErr')) } }, tab);
     if (r.bad.length) problems.push(`${tag} ${where}: ${r.bad.join(' | ')}`); if (r.side) problems.push(`${tag} ${where}: sideways scroll`); if (r.box) problems.push(`${tag} ${where}: error box ${r.box}`);
   };
   const cols = await p.$$eval('#t-adv .s3sp', xs => xs.map(x => getComputedStyle(x).display));
@@ -108,32 +108,10 @@ for (const [scheme, width] of (FAST ? [['light', 1400]] : [['light', 1400], ['li
   };
   await anim2d('rd-vn', 'rd-vnC', 'sx-vn', 'Fig. 2');
   await audit('Advanced');
-  for (const t of ['t-lab', 't-defaults', 't-debug', 't-more']) {
+  for (const t of ['t-defaults', 't-more']) {
     await p.click(`#tabs button[data-t="${t}"]`); await wait(400);
     const h = await p.evaluate(() => document.body.scrollHeight);
     for (let y = 0; y < h; y += 700) { await p.evaluate(y => scrollTo(0, y), y); await wait(40) }
-    if (t === 't-lab') { const pl = await p.$eval('#lb-play', e => e.getAttribute('aria-pressed')); if (pl === 'true') problems.push(`${tag}: the Training lab's run started by itself`) }
-    if (t === 't-debug') {
-      const cnt = await p.$$eval('#t-debug .s3sp', xs => xs.map(x => getComputedStyle(x).display));
-      if (width === 1400 && cols.length && cnt.join() !== 'grid') problems.push(`${tag}: the debug split is not two columns (${cnt})`);
-      await p.evaluate(() => scrollTo(0, 0)); await wait(150);
-      await p.$eval('#dg-anim', e => e.scrollIntoView({ block: 'center' })); await wait(1500);
-      if (!(await p.$eval('#dg-aplay', e => /Pause/.test(e.textContent)))) problems.push(`${tag}: the bug-and-fix replay did not play when scrolled into view`);
-      if (big) await (await p.$('#dg-anim')).screenshot({ path: `${shots}/x-dg-anim-autoplay-${scheme}-${width}.png` });
-      await p.$eval('#dg-afwd', e => e.click()); const k0 = await p.$eval('#dg-ascrub', e => +e.value); await wait(2000);
-      if ((await p.$eval('#dg-ascrub', e => +e.value)) !== k0) problems.push(`${tag}: the bug-and-fix replay kept playing after a control`);
-      for (const m of ['exp', 'spk', 'van']) {
-        await p.$eval(`#dg-am button[data-m=${m}]`, b => b.click()); await wait(900);
-        const vis = await p.$$eval('#t-debug ol.sx', xs => xs.filter(x => !x.hidden).map(x => x.id));
-        if (vis.join() !== 'sx-dg-' + m) problems.push(`${tag}: debug case ${m} shows lists ${vis}`);
-        if (!(await p.$eval('#dg-aplay', e => /Pause/.test(e.textContent)))) problems.push(`${tag}: the replay did not replay after switching to ${m}`);
-        const n = await p.$eval('#sx-dg-' + m, e => e.children.length); if (n !== 4) problems.push(`${tag}: debug list ${m} has ${n} items`);
-        for (let j = 0; j < n; j++) { await p.evaluate((m, j) => document.getElementById('sx-dg-' + m).children[j].click(), m, j); await wait(120);
-          const on = await p.$eval('#sx-dg-' + m, e => [...e.children].findIndex(li => li.classList.contains('on'))); if (on !== j) problems.push(`${tag}: debug ${m} item ${j + 1} click marks ${on + 1}`); await audit(`debug ${m} ${j + 1}`, 't-debug') }
-        const last = await p.$eval('#dg-ascrub', e => +e.max); await p.$eval('#dg-ascrub', (e, v) => { e.value = v; e.dispatchEvent(new Event('input')) }, last); await wait(100);
-        const on = await p.$eval('#sx-dg-' + m, e => [...e.children].findIndex(li => li.classList.contains('on'))); if (on !== 3) problems.push(`${tag}: debug ${m} last frame marks item ${on + 1}`);
-      }
-    }
     await audit(t, t);
   }
   if (errs.length) problems.push(`${tag}: errors ${errs.join(' | ')}`);
@@ -148,8 +126,6 @@ if (!FAST) { // reduced motion: nothing moves by itself
   if (d1 !== d0) problems.push(`reduced motion: flows kept redrawing (${d0} -> ${d1})`);
   await p.$eval('#rd-vn', e => e.scrollIntoView({ block: 'center' })); await wait(1800);
   if (await p.$eval('#rd-vnC-p', e => /Pause/.test(e.textContent))) problems.push('reduced motion: rd-vn played by itself');
-  await p.click('#tabs button[data-t="t-debug"]'); await wait(300); await p.$eval('#dg-anim', e => e.scrollIntoView({ block: 'center' })); await wait(1800);
-  if (await p.$eval('#dg-aplay', e => /Pause/.test(e.textContent))) problems.push('reduced motion: the bug-and-fix replay played by itself');
   await p.close();
 }
 } finally { await b.close(); }

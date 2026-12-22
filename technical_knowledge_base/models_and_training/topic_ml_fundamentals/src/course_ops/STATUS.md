@@ -17,10 +17,11 @@ Works in the worktree ~/tech_knowledge_base_topic2 (branch topic2). Another sess
 | Lesson 6 | published 2026-12-22, 4 rounds; classical_ml trimmed | author a0a272f5 |
 | Lesson 8 | live (six rounds; 5 and 8 ended at 3, rewritten in the polish) | author a4d9c868, expert a8738b04 |
 | Lesson 9 | live (six rounds, every section at 4 or 5) | |
-| Lesson 10 | fixes after round 1 | |
-| Lesson 11 | review round 3 | |
-| Lesson 12 | fixes after round 1 | |
-| Lesson 13 | fixes after round 1 (memory test again with a fair search) | |
+| Lesson 10 | live (four rounds, every section at 4 or 5) | |
+| Lesson 11 | live (three rounds, every section at 4 or 5; id 43e5c17b0d0d8192821ac68b442967ed) | |
+| Lesson 12 | fixes after round 4 (section 7: preparing the photos beats training) | |
+| Lesson 13 | fixes after round 2 (only 8 at 3; copying runs again) | |
+| Lesson 15 | review round 1 | |
 | Lesson 14 | live (six rounds, every section at 4 or 5) | |
 
 Notion ids of new pages: lesson 1 43e5c17b0d0d811a8c4ec4f2b3685ad8; lesson 2 43e5c17b0d0d81719e24dce5c50683ca.
@@ -29,5 +30,5 @@ Notion ids of new pages: lesson 1 43e5c17b0d0d811a8c4ec4f2b3685ad8; lesson 2 43e
 - Lesson 10: 56 ledger units of topic_math/statistics are labelled owned by regularisation (bias and variance): point them to lesson 2 (overfitting_and_honest_splits); regularisation's times quoted on lesson 8's Further reading.
 - Lesson 10 also: Math maximum_likelihood, the_training_step, lessons 8 and 9 quote its old time; prereqs lessons 9 and 2; lesson 9 follows decision 29 on decay already.
 - Lesson 11: the root's tabs "When training goes wrong" and "Training lab" become pointers; every page that links #t-debug and #t-lab moves to lesson 11.
-- Lesson 13: its page still names lesson 8 by its old title.
+- Lesson 13: its live page still names lesson 8 by its old title, quotes the old times of lessons 8 and 14, and points to the root for the two tabs now in lesson 11; the draft has all of this right.
 - End: stale owners in whats_new/papers/dream_rsi (unit 301) and seq_vs_seq (unit 238).

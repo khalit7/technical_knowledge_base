@@ -1,4 +1,19 @@
-Source of the interactive HTML on the Notion page "Regularisation" (child of Topic: ml-fundamentals).
+Source of the interactive HTML on the Notion page "Regularisation" (child of Topic: ml-fundamentals): lesson 10 of the ML fundamentals course.
+
+## 2026-12-22: rebuilt as lesson 10 of the course
+The Reading tab is new (plan: `lesson_plan.md`); the Reading tab from before is the Advanced tab (A0 to A10, same ids), A11 says how the lesson's numbers were made. Coefficient paths is unchanged except for its references.
+- **Build**: `bash build.sh`. `page_text.py` handles the header and the Reading parts (maths, printed code with its real output). The older figures register on the Advanced tab between `22_js_adv_on.js` and `61_js_adv_off.js`; the lesson's figures are `71_js_rg_figs.js`.
+- **Numbers**: `compute.py` (three processes of one thread, CPU): `runs` 12 min, `more` 16 min, `ten` about 10 min, `track` 36 s, `odd` 30 s, `round1` 8 min, `tengrid` 11 min, `other` 4 s, then `choose`, `facts`, `blocks`, `page` in seconds. The curves of all runs are not committed (they go to the folder named in `RAW`); `out/` holds the results, `parts/70_js_rg_data.js` what the figures draw.
+- **Checks**: `check_numbers.py` (arithmetic, tables, facts, printed code and output against `out/`), `check_lesson.mjs [shots dir]` (Reading figures, stepper, buttons, slider, deep links to old ids), `terms.json` with `html_utils/term_order.py`; `check_page.mjs`, `check_stages.mjs`, `check_core.mjs`, `recompute.py`, `check_wd.py` for the older figures.
+- **Moved out**: bias, variance and double descent (units 20, 21, 249, 252 to 301; the figures `dd-card` and `wf-card`, their scripts and data) belong to lesson 2, `overfitting_and_honest_splits`; pointers stand under the same ids in A1 and A8.
+- **Corrected**: "effects do not add up" (Cutout and label smoothing did gain together, 0.84 points); BERT's paper says L2, its released code subtracts the decay after Adam's division; large models and dropout or decay brought up to December 2026 with sources (A9).
+- **Length** (230 words a minute): Reading 34 min plus 8 in closed asides (before: 32 plus 8); Advanced 30 plus 7; Coefficient paths 2; Further reading 3. Ledger: 311 units, core 189, depth 37, owned by lesson 2 60, fat 25, problems 0.
+- **Equal grids** (after the first review): nine settings for every brake; `round1` and `tengrid` hold the added runs, the small network with step size and passes searched, the two clues deleted, λ = 1 for 600 passes and 3,000 messages for 6 passes. "Agreed with" an unlikely label is not "memorised": the same share on new messages stands beside it.
+- **Reviews**: four rounds, then a final polish; no number left open. λ = 10 is best here because 300 messages are few, not because the run is short.
+- **After the second review**: `twoweights` (10 s; section 3's two weights under AdamW, `out/twoweights.json`) and `round2` (1 min; a rare and a common extra clue in the network, and the false change with divided scores, `out/round2.json`).
+- **Strengths are chosen on the 60 validation messages, never on the 8,000.** The tuning tables of sections 5 and 6 look at the 8,000 and say so. Losses come from the scores, unclipped (decision 19).
+
+The sections below describe the page as it was before the course; where they say "Reading", read "Advanced".
 
 Build: `sh build.sh` writes `../index.html` (parts listed explicitly; page prefix `rg`, storage key `rg-tab`). Data parts are generated: `uv run --with scikit-learn --with numpy python mk_diabetes.py` (parts/20_js_diab.js, inputs/diabetes.csv); `OMP_NUM_THREADS=2 uv run --with torch --with scikit-learn --with numpy python train_digits.py` (parts/30_js_digits.js, inputs/digits_mlp.json; a few minutes); `OMP_NUM_THREADS=2 uv run --with scikit-learn --with numpy python double_descent.py && python3 mk_parts_data.py` (parts/31_js_dd.js).
 

@@ -3,7 +3,7 @@ R=$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null) && [ -x "$R/
 # Assemble ../index.html from parts/.
 # HTML: 01_head, 02_split (template), 10_header (title, place, subtitle), 11_strip (the four parts, generated), 12_tabs (the tab bar),
 # 20_read_*.html (Reading tab: lesson 0 of the course; b_cards, d_ninth and v_map are generated), then 3*_tab_*.html
-# (30 Advanced: the page before the course; 32 Training lab; 33 Defaults; 34 When training goes wrong; 39 Further reading).
+# (30 Advanced: the page before the course; 33 Defaults; 39 Further reading; the Training lab and When training goes wrong are tabs of lesson 11 since 2026-12-22).
 # JS: the course's shared drawings (world/world_draw.js), then every *.js in parts/ in file-name order, each in its own <script>, 99_js_tabs.js (the tab wiring) last.
 # @@file@@ in a part is replaced by lesson0/file (the page's code and its printed output, so the page shows what ran).
 # Links may be written {{text|url}} (url may be n:<notion id>, or #t-<tab> for a link to a tab); plain <a> tags pass through.

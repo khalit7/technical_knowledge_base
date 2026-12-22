@@ -1,132 +1,85 @@
 <div class="s3sp"><div class="s3L">
-<section id="s-aug">
-<h2>5 · Data augmentation, mixup and CutMix</h2>
-<p><b>Data augmentation</b> applies random but realistic transforms (flips, rotations, crops, colour shifts, noise) that do not change the label, which enlarges and diversifies the training set: it attacks overfitting at the data level, and is the highest-leverage fix where it is possible. A transform is only an augmentation if it preserves the label, and that depends on the task: a horizontal flip is fine for photographs of cats and wrong for digits, where a flipped 2 is not a 2.</p>
-<p><b>Mixup</b> trains on blends of two random training examples and their one-hot labels, <i>x̃</i> = λ<i>x<sub>i</sub></i> + (1 &minus; λ)<i>x<sub>j</sub></i>, <i>ỹ</i> = λ<i>y<sub>i</sub></i> + (1 &minus; λ)<i>y<sub>j</sub></i>, with λ drawn from Beta(α, α); α &rarr; 0 recovers ordinary training. <b>CutMix</b> pastes a random rectangle of one image into another and mixes the labels in proportion to the area ({{Yun et al. 2019|https://arxiv.org/abs/1905.04899}}); <b>Cutout</b> blanks a random square with no label change ({{DeVries and Taylor 2017|https://arxiv.org/abs/1708.04552}}).</p>
-<p class="try"><b>Try:</b> pick a real 8 &times; 8 digit and a transform; for mixup, a second digit and λ. The label row shows what the network is trained to predict. Predict first: is the horizontal flip an augmentation for digits?</p>
-<p class="small mute">Digits: scikit-learn's copy of the UCI optical digits (8 &times; 8, 17 grey levels), the test digits of the hero's network. Transforms are computed here: integer shifts of one pixel, rotation by up to 15&deg; with bilinear resampling, Gaussian noise, a 3 &times; 3 cutout, mixup and CutMix with the label weights the papers use (CutMix: the pasted area's share).</p>
+<section id="rg-wd">
+<h2><span class="num">5</span>Weight decay: how strong must it be to do anything?</h2>
+<p class="rg-def"><b>Weight decay</b>: at every step, take away a small share of every weight. It is the pull of the L2 penalty, done as a step of its own.</p>
+<p>The L2 pull on a weight is λ × weight. A step multiplies it by the step size. So each step takes away step size × λ × weight. With a step size of 0.001 and λ = 10, a weight of 2 loses 0.001 × 10 × 2 = 0.02 and becomes 1.98: it keeps 99% of itself.</p>
+<p>AdamW does this shrinking outside Adam's division, because inside it the pull would be divided by the usual size of the slopes and come out different for every weight (lesson 9). In PyTorch it is one argument: <code>AdamW(..., weight_decay=10)</code>.</p>
+<h3>Two checks for a λ</h3>
+<p>Is there time for the decay to act? And where does a weight end? One pass over 300 messages in batches of 64 makes 5 steps, so 60 passes make 5 × 60 = 300. (Over 240 messages a pass has only 4.)</p>
+<div class="tw"><table class="rg-t"><thead><tr><th>λ</th><th class="n">time: 0.001 × λ × 300</th><th class="n">left of a weight</th><th class="n">end: 1 / λ</th></tr></thead><tbody>
+<tr class="bad"><td>0.01 (PyTorch's default)</td><td class="n">0.003</td><td class="n">99.7%</td><td class="n">100</td></tr>
+<tr><td>1</td><td class="n">0.3</td><td class="n">74%</td><td class="n">1</td></tr>
+<tr class="on"><td>10</td><td class="n">3</td><td class="n">5%</td><td class="n">0.1</td></tr>
+</tbody></table></div>
+<p><b>Is there time?</b> Take the row λ = 1. Each step keeps 0.999 of a weight. If the messages asked for nothing, 0.999<sup>300</sup> = 74% would be left after 300 steps. The quick check is the product 0.001 × 1 × 300 = 0.3. With a product far below 1 the decay hardly acts. Near 1 it begins to. At a product of 3 it dominates: only 5% is left.</p>
+<p><b>Where does it end?</b> Say the messages always push a weight the same way. Then AdamW moves it by about 0.001 at every step (lesson 9), and the decay takes away 0.001 × λ × $w$. Both are equal when 0.001 = 0.001 × λ × $w$, so $w$ = 1 / λ. For λ = 1 that is 1. It is roughly a ceiling. Most weights are pushed now up, now down, and settle far below it. That is why λ = 1 can already help a little, although its ceiling is far above the weights.</p>
+<p><b>With the default, nothing happens in a training this short</b>, and its ceiling is far above any weight here (usual sizes 0.03 to 0.25). Both checks count. λ = 1 for 600 passes has as much time as λ = 10 for 60, but a ceiling ten times higher. We tried it: held-out loss 0.699 against 0.366, worse in all 30 shops. The ten times longer training only gave the network more time to get too sure. (λ = 10 is high because 300 messages are few: with 3,000 the best is mostly 1, section 8. Large models that read each text about once often use 0.1.)</p>
+<h3>What it does to our network</h3>
+<p>We trained the network of the puzzle on all 300 messages with each λ, in the same 30 shops, and judged it on the new messages after 60 passes:</p>
+<div class="tw"><table class="rg-t"><thead><tr><th>λ</th><th class="n">training loss</th><th class="n">held-out loss</th><th class="n">right on new messages</th><th class="n">average size of a score</th></tr></thead><tbody>
+<tr><td>0</td><td class="n">0.051</td><td class="n bad">0.609</td><td class="n">84.6%</td><td class="n">7.4</td></tr>
+<tr><td style="white-space:nowrap">0.01</td><td class="n">0.052</td><td class="n bad">0.608</td><td class="n">84.6%</td><td class="n">7.4</td></tr>
+<tr><td>1</td><td class="n">0.078</td><td class="n">0.500</td><td class="n">84.9%</td><td class="n">5.6</td></tr>
+<tr><td>3</td><td class="n">0.136</td><td class="n">0.406</td><td class="n">85.4%</td><td class="n">3.8</td></tr>
+<tr class="on"><td>10</td><td class="n">0.264</td><td class="n">0.366</td><td class="n">85.8%</td><td class="n">2.2</td></tr>
+<tr><td>30</td><td class="n">0.399</td><td class="n">0.431</td><td class="n">83.1%</td><td class="n">1.3</td></tr>
+<tr><td>100</td><td class="n">0.690</td><td class="n bad">0.690</td><td class="n">80.9%</td><td class="n">0.01</td></tr>
+</tbody></table></div>
+<p>Read the last column first: the stronger the decay, the smaller the scores, so the network is less sure. The training loss only gets worse, from row to row. The held-out loss falls, up to a point, and then rises. At λ = 100 hardly any weight is left. Every score is close to 0, every probability about 0.5, and the loss is that of a coin, ln 2 = 0.693. (It is still right for 80.9%. Most messages are not urgent, so the little pull that is left says no to everybody.)</p>
+<p>And the unlikely labels of section 1? Without a brake the network agreed with 91% of the unlikely labels in training after 60 passes. With λ = 10 it agreed with 33% of them, not far from the 23% that the same network reaches on new messages, where nothing can be memorised. With the likely labels it still agreed in 96%. In our network λ held all weights small, and we saw no sign that it pressed the rare ones harder, unlike the L2 penalty in section 3. It probably helps all the same because of section 1: to fit an unlikely label the score must be steep, and small weights cannot make it so.</p>
+<p>But this table looked at the 8,000 new messages, and the owner of a new shop has none. He must choose λ on his 60 validation messages, as in section 2. So for each shop we trained on 240 messages with every λ, took the λ with the lowest loss on the 60, and then trained again on all 300 with it. The average held-out loss was <b>0.382</b>, not 0.366. The choice was λ = 10 in 22 shops, 30 in 6 and 3 in 2. Section 8 uses only such honest numbers.</p>
+<details class="rg-why"><summary>Does the rare weight of section 3 still give in most?</summary><p>In section 3 $b$ kept 0.182 and $a$ 1.818, because few messages pull at $b$. But Adam divides each pull by its usual size, and so makes small pulls large. We trained the same two weights with AdamW until they settled (squared loss with some noise, batches of 64, 32 random starts):</p>
+<div class="tw"><table class="rg-t"><thead><tr><th>λ</th><th class="n">ceiling</th><th class="n"><i>a</i>, always on</th><th class="n"><i>b</i>, 1 in 100</th></tr></thead><tbody>
+<tr><td>1</td><td class="n">1</td><td class="n">0.992</td><td class="n">0.595</td></tr>
+<tr><td>3</td><td class="n">0.333</td><td class="n">0.332</td><td class="n">0.204</td></tr>
+<tr><td>10</td><td class="n">0.1</td><td class="n">0.100</td><td class="n">0.061</td></tr>
+</tbody></table></div>
+<p>Yes, but far less: $b$ ends about 40% lower, not ten times. Of the batches, 0.99<sup>64</sup> = 53% have no message with clue $b$. A batch has on average 64 × 0.01 = 0.64 such messages, and the usual size of that number (the root of its average square) is 1.02. The average divided by the usual size is 0.64 / 1.02 = 0.63. The same holds roughly for the slope, so the steps of $b$ are about 0.6 of the step size, and it stops near 0.6 / λ.</p>
+<p>In the network we saw no sign of it. We gave it one more clue that makes a message more urgent, on in half of the messages or in 3 of the 300. With λ = 10, about three tenths of the effect that the clue had on the score without decay was left, for the common clue and for the rare one. (But the network trained for 300 steps, the two weights for 40,000.)</p></details>
+<details class="rg-why"><summary>Which weights should not decay?</summary><p>Many recipes leave out the bases (the added constants) and the numbers inside normalisation layers. The base of the last layer only shifts the score. The base of a hidden unit moves the place where its ReLU starts to work. Neither can make a score steeper than the weights allow. Our code decays everything, which is PyTorch's behaviour if you say nothing. The {{Advanced tab|#t-adv}}, A3, shows how recipes split their weights into two groups.</p></details>
+<div class="rg-recap"><div class="k">So far</div><p>Weight decay keeps weights and scores small. Two checks: is there time, and where does it end? <b>Next:</b> a brake of a different kind, which leaves the weights alone and disturbs the units.</p></div>
 </section>
-</div><div class="s3R"><div class="s3side">
-<div class="card" id="au-card">
-<h4>Each transform keeps the label, changes it on purpose, or breaks it</h4>
-<div class="seg2" id="au-t" role="group" aria-label="Transform"><button data-v="shift" class="on">Shift</button><button data-v="rot">Rotate</button><button data-v="noise">Noise</button><button data-v="cut">Cutout</button><button data-v="flip">Horizontal flip</button><button data-v="mix">Mixup</button><button data-v="cutmix">CutMix</button></div>
-<div class="ctl2"><button id="au-new">Another digit</button><button id="au-draw">Draw again</button><label id="au-lw" hidden>λ <input type="range" id="au-l" min="0" max="1" step="0.05" value="0.7"> <b id="au-lv">0.70</b></label></div>
-<div class="augrow" id="au-row"></div>
-<div id="au-lab" class="small"></div>
-</div>
-</div></div></div>
-<section id="s-aug2">
-<p><b>What they bought.</b> On ImageNet, mixup with α between 0.1 and 0.4 helped and larger α underfitted; ResNet-50's top-1 error fell from 23.5% to 23.3% at 90 epochs and from 23.6% to 22.1% at 200 epochs, bigger models and longer runs gaining most ({{Zhang et al. 2018, section 3.1 and Table 1|https://arxiv.org/abs/1710.09412}}).</p>
-<details class="dp"><summary>AlexNet's augmentation, its cost, and searched policies <span class="mute">(depth)</span></summary><div class="b">
-<p>AlexNet's random 224 &times; 224 crops and their horizontal reflections from 256 &times; 256 images "increases the size of our training set by a factor of 2048" (with highly dependent examples), and without them "our network suffers from substantial overfitting"; random shifts of colour along the principal components of the RGB values "reduces the top-1 error rate by over 1%" ({{Krizhevsky et al. 2012, section 4.1|https://proceedings.neurips.cc/paper_files/paper/2012/file/c399862d3b9d6b76c8436e924a68c45b-Paper.pdf}}). AlexNet computed its crops on the CPU while the GPU trained, so they cost nothing. Later work searched the space of transforms automatically: RandAugment, with two parameters, matched AutoAugment's searched policy on ImageNet, 77.6% top-1 for ResNet-50 against 76.3% for the standard baseline ({{Cubuk et al. 2019, Table 3|https://arxiv.org/abs/1909.13719}}).</p>
-</div></details>
-<p><b>Label smoothing</b> is the target-side relative: train against (1 &minus; ε) on the true class and ε spread over the rest, which caps how confident the model becomes. Its formulas, its two conventions, its effect on calibration and why it hurts distillation are on {{Loss functions|n:3c65c17b0d0d8161a72bc8c572f37d55}}; the parent's Training lab has the preset "Label smoothing caps overconfidence". As a regulariser of accuracy its record is mixed: on CIFAR-100 with PyramidNet-200 it raised top-1 error from 16.45% to 16.73% on its own, and helped only combined with Cutout or DropBlock (Yun et al., Table 5; section 7).</p>
-</section>
-
-<section id="s-es">
-<h2>6 · Early stopping</h2>
-<p>Monitor the validation loss during training and stop before the model overfits: training loss keeps falling while validation loss traces an asymmetric U ({{Goodfellow et al., section 7.8 and Figure 7.3|https://www.deeplearningbook.org/contents/regularization.html}}), as the hero's unregularised run does (lowest at epoch 60, 0.0974, then up to 0.1297 by epoch 300). In practice: evaluate every so often, keep the checkpoint with the best validation loss, and stop once it has not improved for a set number of evaluations (the <b>patience</b>). It is free, and it composes with everything else here. Two costs: it needs a validation set, and the data held out for it are not trained on; Goodfellow et al. describe retraining on all the data for the number of steps early stopping found (Algorithm 7.2).</p>
-<p><b>Why it regularises.</b> Stopping gradient descent after τ steps of size ε keeps the weights near where they started. For a linear model with a quadratic loss, starting from 0, it is equivalent to L2 regularisation with α &asymp; 1/(τε) (eq. 7.45): the number of steps plays the role of the inverse weight decay. The early-stopping mode of the explorer in section 2 shows it on real data: the gradient-descent iterates stay close to the ridge path, closest for the weakly correlated pair, and visibly apart for the two cholesterol measures correlated at 0.90, where the approximation's assumptions are stretched.</p>
-<p>What it saves can be large. In mixup's corrupted-label experiments, with half the CIFAR-10 labels randomised, plain training reached 18.8% test error at its best epoch and ended at 44.6% (Zhang et al. 2018, Table 2; the "Corrupted labels" view in section 7). Recorded runs are on the parent page: When training goes wrong &rarr; "Train falls, validation rises" (300 digit images with 30% of labels wrong, best validation step marked), and the Training lab's preset "Early stopping keeps the best validation loss", which also shows the gap between stopping and rolling back to the best checkpoint.</p>
-</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rg-ttl">Held-out loss against the strength of the decay</div>
+<div class="rg-fig" id="rg-tdf"></div>
+<p class="rg-cap">Mean of 30 shops, trained on all 300 messages for 60 passes. Up to 0.1 the decay changes almost nothing; the valley is around 10. Dashed grey: always the average share (0.490).</p>
+</div></div></div></div>
 
 <div class="s3sp"><div class="s3L">
-<section id="s-buy">
-<h2>7 · What each buys, measured</h2>
-<p>Published comparisons that ran several regularisers on one model, one dataset and one recipe. Pick a study; bars are the change in test error against the study's own baseline run (the dashed line), so a bar to the left is a gain.</p>
+<section id="rg-drop">
+<h2><span class="num">6</span>Dropout: what does a network learn if units keep failing?</h2>
+<p class="rg-def"><b>Dropout</b>: during training, set a random part of the hidden units to 0 at every step, a new part for every message. When the network answers real messages, all units work.</p>
+<h3>Four units by hand</h3>
+<p>For one message four hidden units give 1, 3, 2 and 4. Their weights into the score are 0.5, −1, 2 and 0.25. So they add 0.5, −3, 4 and 1, and the score is 0.5 − 3 + 4 + 1 = 2.5.</p>
+<p>Now drop each unit with a chance of one half. A list of zeros and ones that says who stays is a <b>mask</b>. Say the mask is 1, 0, 1, 0: units 1 and 3 stay. They add 0.5 + 4 = 4.5. With half of the units missing, a sum is on average only half as large. So we divide by the share that is kept: 4.5 / 0.5 = 9.</p>
+<p>At the next step the mask is 0, 1, 1, 1: (−3 + 4 + 1) / 0.5 = 2 / 0.5 = 4. The same message, the same weights, and the scores 9 and 4 instead of 2.5.</p>
+<p>Four units have 16 possible masks. Their scores run from −6 to 11, and <b>their average is exactly 2.5</b>, the score with all units on. The reason: each unit is in half of the masks, and there it counts double. Unit 1 adds 1 in 8 of the 16 masks and 0 in the others, on average its 0.5. So when the network answers for real, we switch dropout off, and the score needs no correction. (That is exact for this last sum. With a ReLU or the sigmoid after it, the average is only nearly right.)</p>
+<p>In PyTorch the layer is <code>nn.Dropout(0.5)</code>, placed after ReLU. The number is the share that is <i>dropped</i>.</p>
+<details class="rg-why"><summary>Why do some papers say 0.9 where PyTorch says 0.1?</summary><p>The {{paper of 2014|https://jmlr.org/papers/v15/srivastava14a.html}} that made dropout famous used the letter p for the share that is <i>kept</i>. With 0.5 nobody notices; with 0.1 it matters.</p></details>
+<h3>Forgetting to switch it off</h3>
+<p><code>net.train()</code> switches dropout on and <code>net.eval()</code> switches it off. If you forget the second, nothing fails. The answers just change from call to call. One new message, asked five times by a network trained with dropout 0.5:</p>
+<div class="tw"><table class="rg-t"><thead><tr><th></th><th class="n" colspan="5">probability of urgent</th></tr></thead><tbody>
+<tr class="bad"><td><code>train()</code>, five calls</td><td class="n">0.91</td><td class="n">0.24</td><td class="n">0.93</td><td class="n">0.74</td><td class="n">0.71</td></tr>
+<tr class="on"><td><code>eval()</code>, every call</td><td class="n" colspan="5">0.75</td></tr>
+</tbody></table></div>
+<p>Over all 30 shops the held-out loss was 0.428 with <code>eval()</code> and 0.468 without it, worse in every shop. The first thing to check when a model gives two answers to the same message is <code>eval()</code>.</p>
+<h3>What it does to our network, and why</h3>
+<div class="tw"><table class="rg-t"><thead><tr><th>share dropped</th><th class="n">0</th><th class="n">0.1</th><th class="n">0.3</th><th class="n">0.5</th><th class="n">0.7</th><th class="n">0.8</th><th class="n">0.9</th></tr></thead><tbody>
+<tr><td>held-out loss</td><td class="n bad">0.609</td><td class="n">0.557</td><td class="n">0.479</td><td class="n">0.428</td><td class="n on">0.402</td><td class="n">0.408</td><td class="n">0.446</td></tr>
+</tbody></table></div>
+<p>Again this table looked at the new messages. With the share chosen on the 60 validation messages, mostly 0.7 to 0.9, the mean was 0.430. Our network is far too wide for 300 messages, so it can lose most of its units. In common recipes the share is 0.1 to 0.5.</p>
+<p><b>Why does it help?</b> The usual story: a unit that cannot count on its neighbours must be useful on its own, so units cannot remember one training message together. A second story: the full network is like an average of many smaller ones, and an average is calmer than its parts (lesson 5: a forest and its trees). Neither is a proven cause. What we can show is the effect: as with decay, the scores got smaller (7.4 without dropout, 3.7 with half of the units dropped), the training loss got worse (0.051 to 0.171), and the network agreed with fewer of the unlikely labels in training (36% with a share of 0.7, instead of 91%).</p>
+<div class="rg-recap"><div class="k">So far</div><p>Dropout adds noise inside the network, corrected so that the average score stays right. <b>Next:</b> all brakes so far take something away from the network. Can we add messages instead?</p></div>
 </section>
-</div><div class="s3R"><div class="s3side">
-<div class="card" id="ef-card">
-<h4>Augmentation and mixing buy whole points; weight decay and label smoothing alone, tenths or nothing</h4>
-<div class="seg2" id="ef-s" role="group" aria-label="Study"></div>
-<div id="ef-plot"></div>
-<p class="small" id="ef-note"></p>
-</div>
-</div></div></div>
-<section id="s-buy2">
-<div class="co"><div class="t">How to read these</div>Each study is one run per setting, so differences of a few tenths of a point are within noise. CutMix's tables are its authors' re-runs of the rival methods (except the rows marked *, taken from the original papers), in a study written to show CutMix winning. Gains do not add: Cutout plus label smoothing beat either alone on CIFAR-100, while on CIFAR-10 weight decay added nothing to random crops for Inception.</div>
-<details class="dp"><summary>The values behind the chart <span class="mute">(transcribed from the papers' tables)</span></summary><div class="b">
-<ul>
-<li><b>MNIST, dropout paper</b> (Srivastava et al. 2014, Table 9; 784-1024-1024-2048-10 ReLU network): L2 1.62%, L2 + L1 towards the end 1.60%, L2 + KL-sparsity 1.55%, max-norm 1.35%, dropout + L2 1.25%, dropout + max-norm 1.05%.</li>
-<li><b>CIFAR-10, Inception</b> (Zhang et al. 2017, Table 1; 100% training accuracy in every row): test accuracy 85.75% with neither, 86.03% weight decay only, 89.31% random crops only, 89.05% both. Augmentation buys about 3.5 points; weight decay at most 0.3.</li>
-<li><b>ImageNet, ResNet-50</b> (Yun et al. 2019, Table 3; 300 epochs): baseline 23.68%, Cutout 22.93%, Mixup 22.58%, Manifold Mixup 22.50%, stochastic depth 22.46%, DropBlock* 21.87%, Feature CutMix 21.80%, CutMix 21.40% top-1 error.</li>
-<li><b>CIFAR-100, PyramidNet-200</b> (Yun et al., Table 5): baseline 16.45%, label smoothing 16.73%, Cutout 16.53%, Mixup (α = 1.0) 15.63%, Cutout + label smoothing 15.61%, DropBlock + label smoothing 15.16%, ShakeDrop 15.08%, CutMix 14.47%, CutMix + ShakeDrop 13.81%.</li>
-<li><b>Corrupted labels, CIFAR-10</b> (Zhang et al. 2018, Table 2; PreAct ResNet-18, 200 epochs; best epoch / last epoch): 20% wrong, plain 12.7 / 16.6, mixup + dropout 6.2 / 6.2; 50% wrong, plain 18.8 / 44.6, mixup + dropout 10.9 / 10.9; 80% wrong, plain 36.5 / 73.9, mixup + dropout 24.0 / 24.8. Dropout rates there are drop probabilities (0.7 at 20%, 0.8 at 50% and 80%).</li>
-</ul>
-</div></details>
-</section>
-
-<section id="s-modern">
-<h2>8 · Regularisation in networks that can memorise everything</h2>
-<p>Zhang et al. trained standard image networks on CIFAR-10 with the labels replaced by random ones. Every network still fitted them, 99.3% to 100% training accuracy with test accuracy at chance, about 10% ({{Zhang et al. 2017, Table 1|https://arxiv.org/abs/1611.03530}}). Explicit regularisers did not stop it: with weight decay on, Inception and both MLPs still fitted random labels (99.2% to 100%), and so did Inception with random crops or augmentation, given more epochs; only AlexNet with weight decay failed to converge (Appendix, Table 4). Their conclusion: explicit regularisation "may improve generalization performance, but is neither necessary nor by itself sufficient for controlling generalization error", and the architecture and SGD itself regularise implicitly.</p>
-</section>
-<div class="s3sp"><div class="s3L">
-<section id="s-dd">
-<p><b>Double descent.</b> Classical intuition says test error rises steadily once a model has more parameters than examples. For many models it instead peaks at the <b>interpolation threshold</b>, where the model can just barely fit the training set, then falls again; well-tuned L2 regularisation removes the peak. Nakkiran et al. prove it for isotropic linear regression and show it for random-feature models and CNNs ({{2020, abstract and section 5.2|https://arxiv.org/abs/2003.01897}}). Their random ReLU features experiment, repeated here on the digits at a smaller size, reproduces both the peak and its removal.</p>
-<p class="try"><b>Predict:</b> with 200 training images, at what number of random features does the unregularised test error peak? Then compare the curves.</p>
-<p class="small mute"><span class="nl r">toy</span> Random ReLU features <i>x̃</i> = ReLU(<i>Wx</i>), <i>W<sub>ij</sub></i> ~ <i>N</i>(0, 1/<i>d</i>), pixels scaled to [&minus;1, 1], one-hot targets, least squares (1/<i>n</i>)‖&Phi;<i>b</i> &minus; <i>Y</i>‖<sup>2</sup> + λ‖<i>b</i>‖<sup>2</sup>; λ = 0 is the minimum-norm solution. The unregularised peak is at 210 features (test MSE 41.5); the best-λ curve has no peak. Nakkiran et al. used Fashion-MNIST (<i>d</i> = 784) and <i>n</i> = 500; here scikit-learn's digits (<i>d</i> = 64), <i>n</i> = 200 training images, the other 1,597 for testing, mean of 10 seeds (features and training images redrawn). "Best λ" picks, at each width, the λ of this grid with the lowest mean test squared error (on the test images, as their optimal curves do); the classification view uses the same λ. <code>double_descent.py</code>.</p>
-</section>
-</div><div class="s3R"><div class="s3side">
-<div class="card" id="dd-card">
-<h4>Without a penalty, test error peaks where features just outnumber the 200 images; the best λ flattens it</h4>
-<div class="seg2" id="dd-m" role="group" aria-label="Measure"><button data-v="mse" class="on">Test squared error</button><button data-v="err">Test classification error</button></div>
-<div class="lbox" id="dd-l"></div>
-<div id="dd-plot"></div>
-</div>
-</div></div></div>
-<div class="s3sp"><div class="s3L">
-<section id="s-wf">
-<p><b>Which term makes the peak.</b> Belkin et al. (PNAS 2019, arXiv 1812.11118): "This 'double descent' curve subsumes the textbook U-shaped bias-variance trade-off curve by showing how increasing model capacity beyond the point of interpolation results in improved performance." The smallest setting where this can be checked against an exact formula is Belkin, Hsu and Xu's weak-features regression (SIAM J. Math. Data Science 2020, arXiv 1903.07571): 100 independent Gaussian features, a target linear in all 100 plus noise (\(\sigma = 0.2\), \(\lVert\beta\rVert = 1\)), a model that sees only the first \(p\) features, fitted by least squares on \(n = 40\) examples (the minimum-norm solution once \(p > 40\), which is what gradient descent from zero finds). We refitted it on 1,000 independent training sets for every \(p\) from 1 to 100 and split the test error into bias² and variance (section 1) <i class="nl m">simulated</i> (with Gaussian inputs a fit's test error is exact, \(\lVert\hat w - \beta_{1..p}\rVert^2 + \lVert\beta_{p+1..D}\rVert^2 + \sigma^2\)); against the paper's closed-form Theorem 1 (excerpt in <code>src/inputs/</code>) our averages reproduce it independently to within 3.2% everywhere at least 5 features from the threshold. At \(p = 39, 40, 41\) the theorem's expectation is <b>infinite</b>, and our average there is dominated by a few near-singular training sets.</p>
-<p class="try"><b>Predict, then drag:</b> at the threshold \(p = 40\), is the spike in bias² or in variance? Then raise λ.</p>
-<p>Switch the signal: whether the second descent beats the first depends on the problem, and tuned ridge makes the curve monotonic.</p>
-<p class="small mute">Median over the 1,000 training sets of the smallest singular value of the \(40 \times p\) training inputs: 0.086 at \(p = 40\) against 3.55 at \(p = 10\) and 3.95 at \(p = 100\). Least squares divides the noise by these singular values ({{The SVD: low rank and conditioning|n:3c65c17b0d0d81d89c26e1dab2fcb701}} owns the SVD), so at \(p = n\) (a square random matrix) the fit amplifies noise without limit; this is one of the three factors in Schaeffer et al., "Double Descent Demystified" (arXiv 2303.14151). Past the threshold the minimum-norm solution spreads the weight over many directions and variance falls again. Ridge adds \(\lambda\) to the squared singular values, which caps the amplification: \(\lambda = 0.1\) cuts the error at \(p = 40\) from about 285,600 to 6.8. With \(\lambda = 0\) the circles are Theorem 1, exact. <code>weak_features_dd.py</code>.</p>
-</section>
-</div><div class="s3R"><div class="s3side">
-<div class="card" id="wf-card">
-<h4>Variance, not bias, makes the peak, and a little ridge removes it</h4>
-<div class="seg" id="wf-beta" role="group" aria-label="Signal"><button data-m="even" class="on">Spread evenly</button><button data-m="decay05">Decaying, \(\beta_j \propto j^{-1/2}\)</button><button data-m="decay1">First features matter most, \(\beta_j \propto 1/j\)</button></div>
-<div class="seg" id="wf-lam" role="group" aria-label="Ridge penalty"><button data-m="0" class="on">\(\lambda = 0\)</button><button data-m="0.01">0.01</button><button data-m="0.1">0.1</button><button data-m="1">1</button></div>
-<label class="small">Features used \(p\): <b id="wf-pv">40</b> <input type="range" id="wf-p" min="1" max="100" step="1" value="40" aria-label="Features used"></label>
-<div class="rd-svg" id="wf-svg"></div>
-<div class="cnt" id="wf-cnt"></div>
-<h4 style="margin-top:10px">Why the peak: the smallest singular value of the training matrix collapses at \(p = n\)</h4>
-<div class="rd-svg" id="wf-sv"></div>
-</div>
-</div></div></div>
-<section id="s-wf2">
-<details class="dp"><summary>Which descent wins, tuned ridge, and when more data hurts <span class="mute">(depth)</span></summary><div class="b"><p>Selecting features in order of decreasing \(\beta_j^2\), as the two decaying signals do, is the paper's "prescient" selection model (its Figure 2).</p><p>With the signal spread evenly the best error is at \(p = 100\) (0.667, against 1.057 at best below the threshold); when the first features carry most of the signal, the classic sweet spot wins (0.119 at \(p = 14\) against 0.440). Nakkiran et al. (arXiv 2003.01897) prove that "optimally-tuned \(\ell_2\) regularization achieves monotonic test performance as we grow either the sample size or the model size" in this kind of setting. <b>More data can hurt:</b> the same formula at fixed \(p = 60\) with the signal spread evenly gives 1.195 at 30 examples, 6.54 at 55 (near the threshold \(n = p\)), 1.83 at 80 and only 0.63 at 200. Nakkiran et al. ("Deep Double Descent", arXiv 1912.02292) found the same in deep networks: "increasing (even quadrupling) the number of train samples actually hurts test performance" in some regimes, and "double descent occurs not just as a function of model size, but also as a function of the number of training epochs".</p></div></details>
-<div class="co warn"><div class="t">Checked against the papers</div>The old notes said "the decomposition still holds; the variance term just behaves non-monotonically". The decomposition is an identity, so it always holds, and in this linear run the variance is indeed what spikes. But as an explanation of double descent in deep networks that sentence is a simplification: Yang et al. (ICML 2020, arXiv 2002.11328) measure that "the bias is monotonically decreasing as in the classical theory, the variance is unimodal or bell-shaped" with width, Nakkiran et al. show epoch-wise and sample-wise versions and propose an "effective model complexity", and no single mechanism is agreed for deep networks (unconfirmed as a single cause).</div>
-<p><b>Grokking.</b> On small algorithmic datasets (modular arithmetic tables), Power et al. saw networks fit the training set early and then, long after, jump from chance to perfect validation accuracy; of the interventions they tried, "weight decay is particularly effective at improving generalization", more than halving the data needed ({{2022, sections 1 and 3|https://arxiv.org/abs/2201.02177}}).</p>
-</section>
-
-<section id="s-now">
-<h2>9 · What large-model training still uses</h2>
-<p>A model that sees most of its data once has little opportunity to overfit, so LLM pretraining dropped dropout (PaLM, T5 1.1 and nanoGPT pretrain with none, where the 2017 Transformer and BERT used 0.1) but kept weight decay, 0.1 with AdamW in GPT-3, for its effect on the optimisation (section 3). Overfitting returns with repetition: fine-tuning on small datasets for several epochs is where dropout (0.1 in PaLM's fine-tuning), LoRA dropout (0.05 to 0.1 in QLoRA), early stopping on a validation set and data augmentation come back. Image classifiers, trained for many epochs on far fewer examples, are where augmentation, mixing and stochastic depth still earn whole points (section 7).</p>
-<details class="dp"><summary>Model by model: dropout, weight decay and the rest, with sources <span class="mute">(reference)</span></summary><div class="b">
-<div class="tw"><table>
-<tr><th>Model</th><th>Dropout</th><th>Weight decay and other</th><th>Source</th></tr>
-<tr><td>AlexNet (2012)</td><td>0.5 in the first two fully connected layers; "roughly doubles the number of iterations required to converge"</td><td>0.0005, SGD; crops, flips, colour shifts</td><td>{{sections 4 and 5|https://proceedings.neurips.cc/paper_files/paper/2012/file/c399862d3b9d6b76c8436e924a68c45b-Paper.pdf}}</td></tr>
-<tr><td>Transformer (2017)</td><td>0.1 on every sub-layer output and the embeddings; removing it cost 1.2 BLEU</td><td>label smoothing 0.1</td><td>{{paper page|n:3c65c17b0d0d81999af7f16f8ed8ee9e}}</td></tr>
-<tr><td>BERT (2018)</td><td>0.1 on all layers</td><td>L2 weight decay 0.01</td><td>{{paper page|n:3c65c17b0d0d81e5ad9bd09cbf18ad7c}}</td></tr>
-<tr><td>GPT-3 (2020), ViT (2020)</td><td></td><td>0.1 with AdamW</td><td>{{GPT-3|n:3c65c17b0d0d8193ac92c7648cfaca12}}, {{ViT|n:3c65c17b0d0d811fa231cfcde6c1954d}}</td></tr>
-<tr><td>T5 1.1</td><td>none in pretraining (T5 itself used 0.1)</td><td></td><td>{{paper page|n:3d45c17b0d0d81ec8ebfec02e953a7fd}}</td></tr>
-<tr><td>Switch Transformer (2021)</td><td>fine-tuning: 0.1 outside the experts and 0.4 inside them worked best; raising it everywhere hurt</td><td></td><td>{{paper page|n:3c65c17b0d0d81a8b541c9babbf40c94}}</td></tr>
-<tr><td>PaLM (2022)</td><td>"trained without dropout, although dropout of 0.1 is used for finetuning in most cases"</td><td></td><td>{{section 5|https://arxiv.org/abs/2204.02311}}</td></tr>
-<tr><td>nanoGPT</td><td>"for pretraining 0 is good, for finetuning try 0.1+"</td><td>0.1 on matrices and embeddings only</td><td>{{train.py|https://github.com/karpathy/nanoGPT/blob/master/train.py}}</td></tr>
-<tr><td>QLoRA (2023)</td><td>LoRA dropout 0.1 up to 13B parameters, 0.05 above</td><td></td><td>{{paper page|n:3c65c17b0d0d815a8f4edc33f9583671}}</td></tr>
-<tr><td>DDPM (2020)</td><td>0.1 on CIFAR-10, where samples without it showed overfitting artefacts; 0 on the other datasets</td><td></td><td>{{paper page|n:3c65c17b0d0d811481e4e36333454f7a}}</td></tr>
-</table></div>
-</div></details>
-</section>
-
-<section id="s-mist">
-<h2>10 · Mistakes that the sections above do not show</h2>
-<details class="mist"><summary>Evaluating with dropout or BatchNorm still in training mode</summary><div class="b">In PyTorch, dropout and BatchNorm behave differently under <code>model.train()</code> and <code>model.eval()</code>. Evaluating in training mode drops units at random and gives noisy, worse numbers; forgetting the inference-side correction in a hand-written scheme gives inputs 1/<i>p</i> times larger than training ever saw (the "Scaling forgotten" mode in section 4).</div></details>
-<details class="mist"><summary>Adam's <code>weight_decay</code> argument is L2, not decoupled decay</summary><div class="b"><code>torch.optim.Adam(weight_decay=...)</code> adds λ<i>w</i> to the gradient, which Adam then rescales per parameter (section 3). Use AdamW for decoupled decay, with weight matrices in one parameter group and biases, LayerNorm and RMSNorm gains in another with no decay, as nanoGPT does.</div></details>
-<details class="mist"><summary>Copying λ between libraries or learning rates</summary><div class="b">scikit-learn's Ridge alpha is <i>n</i> times its Lasso alpha for the same penalty; PyTorch's AdamW decay per step is learning rate &times; λ, so a λ tuned at one learning rate is a different decay at another (sections 2 and 3).</div></details>
-<details class="mist"><summary>Standardising with statistics from the whole dataset</summary><div class="b">L1 and L2 penalties depend on each feature's units, so features must be standardised; but compute the means and scales on the training split only, then apply the same transform to validation and test data, as the held-out chart in section 1 does.</div></details>
-<details class="mist"><summary>Choosing λ, patience or the stopping step on the test set</summary><div class="b">Every regularisation knob is a hyperparameter; tuning it on the test set leaks it. Use a validation set or cross-validation. (The "best λ" curves in sections 1 and 8 are chosen on their test data, as in the paper they follow, and labelled so.)</div></details>
-<details class="mist"><summary>An augmentation that changes the label</summary><div class="b">Flipping digits or text, rotating a 6 into a 9, cropping out the object: the transform must preserve the label for the task at hand. Mixup and CutMix change the label on purpose, and say by how much.</div></details>
-<details class="mist"><summary>Regularising a model that is underfitting</summary><div class="b">If training loss is itself high, more regularisation makes it worse. Check the training curve first; the parent's When training goes wrong tab starts from the symptom.</div></details>
-</section>
-</div>
+</div><div class="s3R"><div class="s3side"><div class="card" id="rg-drc">
+<div class="rg-ttl">Four units, one message, half of them dropped</div>
+<div class="rg-fig" id="rg-drf"></div>
+<div id="rg-drk"></div>
+<ol class="sx" id="sx-rg">
+<li><b>All units on.</b> Contributions 0.5, −3, 4 and 1: score 2.5.</li>
+<li><b>First mask, 1 0 1 0.</b> 0.5 + 4 = 4.5, doubled: 9.</li>
+<li><b>Second mask, 0 1 1 1.</b> −3 + 4 + 1 = 2, doubled: 4.</li>
+<li><b>All 16 masks.</b> Scores from −6 to 11; the average is 2.5.</li>
+<li><b>Answering for real.</b> All units on, nothing doubled: 2.5 again.</li>
+</ol>
+</div></div></div></div>

@@ -1,0 +1,65 @@
+<section id="rg-build">
+<h2>Build it: two brakes, and a copy that is not one</h2>
+<p>The loop you would write at work, with everything from sections 2, 5 and 6: weight decay, dropout, <code>net.train()</code> and <code>net.eval()</code>, and early stopping that keeps the best weights. (To keep it short it does not stop early. It runs all 60 passes and goes back to the best one at the end.) It runs three times. The first run keeps the best weights in the way most people try first.</p>
+<pre class="rg-code" data-code="1"></pre>
+<p>Output:</p>
+<pre class="rg-code rg-out" data-out="1"></pre>
+<p>Look at the first line of the three. The network found its best pass and "kept" the weights, but both losses are the same: the kept weights are those of the last pass. <code>net.state_dict()</code> does not copy the weights. It hands out <b>references</b>, that is, the addresses of the very numbers that the optimiser goes on changing. So <code>best</code> changed with every later step. <code>copy.deepcopy</code> copies the numbers themselves. There is no error and no warning; the only sign is that early stopping never seems to help. (So equal losses are a warning, not a proof. In the third run they are equal for a good reason: with two brakes the best pass was the last one. Its λ = 3 is too weak alone, so dropout has something to add: section 8.)</p>
+<p>The habit that catches it: after loading the kept weights, measure the validation loss again and compare it with the lowest one you logged. (This is one shop and one random start, so the size of the losses proves nothing.)</p>
+<p>And note where <code>net.train()</code> stands: inside the loop over passes, because <code>verdict</code> has just called <code>net.eval()</code>. If you call it only once, before the loop, dropout works in the first pass and never again.</p>
+<p class="rg-src">Numbers of this lesson: <code>src/compute.py</code> (all runs on the simulated inbox), <code>src/build_it.py</code> (this code), PyTorch 2.16.0, scikit-learn 1.10.0 and LightGBM 4.7 on a CPU. How the runs were made: Advanced, A11.</p>
+</section>
+
+<section id="rg-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> tell overconfidence from a loss of accuracy, work out where a penalty stops a weight, say why L1 gives zeros, check whether a weight decay does anything at all, and use dropout and early stopping without their two silent mistakes.</p>
+<p><b>The puzzle, answered.</b> <i>The network gets 99 of 100 right. Why is it worse than no network?</i> Because the loss asks how sure the answers are. After 14 passes this network had learned most of what it would get from the 300 messages. From then on it lowered its training loss by getting surer and by fitting unlikely labels. It was right almost as often on new messages (0.8 points less), but its wrong answers now cost almost twice as much. A brake makes that harder, or ends the training earlier. The loss then stays near 0.4 instead of climbing to 0.6, with about the same accuracy.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<div class="tw"><table class="rg-t"><tbody>
+<tr><td><b>1 Overconfidence</b></td><td>With 85 of 100 right, score size 2 costs 0.427 and size 4 costs 0.618. With 99 of 100 right, size 4 is better. Training only sees the 99.</td></tr>
+<tr><td><b>2 Early stopping</b></td><td>Keep the weights of the pass with the lowest validation loss: 0.697 to 0.431 on 240 messages. Sixty validation messages choose noisily, from pass 1 to 33.</td></tr>
+<tr><td><b>3 L2 penalty</b></td><td>Pull = λ × weight. At λ = 0.1 the often needed weight stops at 1.818, the seldom needed one at 0.182.</td></tr>
+<tr><td><b>4 L1 penalty</b></td><td>Pull = λ, whatever the size (at 0: up to λ). The same two weights stop at 1.9 and exactly 0.</td></tr>
+<tr><td><b>5 Weight decay</b></td><td>Each step keeps 1 − step size × λ of a weight. In 300 steps λ = 0.01 leaves 99.7%, λ = 10 leaves 5%. Two checks: is there time, and where does it end (roughly 1 / λ)? λ = 0.01: held-out loss 0.608; λ = 10: 0.366, and 33% instead of 91% of the unlikely training labels agreed with.</td></tr>
+<tr><td><b>6 Dropout</b></td><td>Drop units at random, divide by the share kept; all units on when answering. Forgotten <code>eval()</code>: 0.468 instead of 0.428.</td></tr>
+<tr><td><b>7 Data augmentation</b></td><td>Change what cannot change the label: 0.609 to 0.381. Change what can: fewer answers are right (83.0% and 82.1% instead of 84.6%).</td></tr>
+<tr><td><b>8 Comparing the brakes</b></td><td>Weight decay 0.382, early stopping 0.427, dropout 0.430; only dividing the scores 0.413. Ten times the messages 0.291, with a milder brake. The share of right answers moves by about one point at most.</td></tr>
+</tbody></table></div>
+<p class="rg-slogan">Make memorising hard, or stop in time.</p>
+<p><b>Which one do I take?</b> Starting points, not laws:</p>
+<div class="tw"><table class="rg-t"><thead><tr><th>you have</th><th>try first</th><th>watch out for</th></tr></thead><tbody>
+<tr><td>a small table, any model allowed</td><td>boosted trees (lesson 5), then a braked network beside them</td><td>the same number of tries for both</td></tr>
+<tr><td>a network, few examples, many passes</td><td>weight decay, trying λ = 0.1, 0.3, 1, 3, 10, 30; early stopping always runs along</td><td>a λ copied from a training on far more data: it may do nothing in yours</td></tr>
+<tr><td>a released model that you train further on few examples <i>(from the literature, Advanced A9; not tested here)</i></td><td>few passes, early stopping, a little dropout (0.05 to 0.1)</td><td><code>net.eval()</code> before every answer</td></tr>
+<tr><td>images, sound, text <i>(not tested here)</i></td><td>augmentation, if you can name changes that leave the label alone</td><td>changes that turn one label into another</td></tr>
+<tr><td>many clues, and you want a short list</td><td>L1</td><td>of clues that say the same it tends to keep only one</td></tr>
+<tr><td>a chance to get more real examples</td><td>get them</td><td>customers not seen before for the final verdict (lesson 2)</td></tr>
+</tbody></table></div>
+<details class="rg-why"><summary>Terms and symbols of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="rg-t"><tbody>
+<tr><td>regularisation</td><td>everything that holds a model back in training so that it does better on new data; here also: a brake</td></tr>
+<tr><td>overconfidence</td><td>surer than right</td></tr>
+<tr><td>validation set; patience</td><td>messages set aside for choosing; how many passes without a new best value one waits</td></tr>
+<tr><td>λ (lambda), strength</td><td>how strong the pull towards 0 is; <code>weight_decay</code> in PyTorch; α in Math lesson 7</td></tr>
+<tr><td>L2 penalty, ridge</td><td>an amount added to the loss that grows with the squared weight; ridge: the same for a line with squared errors</td></tr>
+<tr><td>L1 penalty, lasso</td><td>an amount added to the loss that grows with the size of the weight; lasso: the same for a line</td></tr>
+<tr><td>weight decay</td><td>taking a small share off every weight at every step</td></tr>
+<tr><td>dropout, mask</td><td>setting random units to 0 in training; the list that says which stay</td></tr>
+<tr><td>augmentation, mixup</td><td>made-up examples: changed copies whose label stays; blends of two examples and of their labels</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> In this lesson we knew what was wrong: the network was too sure. At work you see only a curve. The loss does not fall at all, or it falls and the model is useless. Where do you look first? That is lesson 11, {{Why won't it learn? Debugging a training run|n:43e5c17b0d0d8192821ac68b442967ed}}.</p>
+</section>
+
+<section id="rg-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="rg-qa"><summary>Validation loss goes up while validation accuracy stays flat. What is going on?</summary><p>The model is getting overconfident. Accuracy only looks at the side of the threshold, cross-entropy at the probability. As training examples are fitted, the logits (our scores) grow, so the few wrong predictions cost much more. Fixes: early stopping, weight decay, dropout, more data; or, afterwards, dividing the logits by one number fitted on validation data (temperature scaling), which leaves the accuracy as it is.</p></details>
+<details class="rg-qa"><summary>Why does L1 give sparse weights (many exact zeros) and L2 does not?</summary><p>The derivative of λ|w| is λ in size, however small w is, so a weight whose data gradient at 0 is smaller than λ stays at exactly 0. The derivative of ½λw² is λw, which vanishes as w goes to 0, so the balance is always at a value other than 0. Picture: the loss contour meets the L1 diamond at a corner, the L2 circle on its side.</p></details>
+<details class="rg-qa"><summary>Is weight decay the same as L2 regularisation?</summary><p>For plain SGD yes, if you rescale λ by the learning rate. For Adam no: an L2 term in the loss goes through the division by √v̂ (the running average of squared gradients, corrected for its start at 0; lesson 9), so weights with large gradients are decayed too little. AdamW subtracts lr · λ · w outside the division.</p></details>
+<details class="rg-qa"><summary>You set weight_decay=0.01 and nothing changes. Why?</summary><p>Two checks. Did it have time to act? lr × λ × steps = 0.001 × 0.01 × 300 = 0.003, so the weights shrink by 0.3% in the whole run. And where would it settle? AdamW moves a weight usually by about lr per step, so decay balances it near 1/λ = 100, far above any weight here. A longer run cures the first, only a larger λ the second. Search λ by factors of 3, over several powers of ten.</p></details>
+<details class="rg-qa"><summary>What does dropout do differently in training and in inference?</summary><p>In training each unit is zeroed with probability p and the survivors are divided by 1 − p, so that the expected activation is unchanged (inverted dropout). In inference it does nothing: <code>model.eval()</code>. Forgetting <code>eval()</code> gives random, on average worse predictions. Note that the 2014 paper uses p for the probability of keeping a unit.</p></details>
+<details class="rg-qa"><summary>Do large language models use dropout and weight decay in pretraining?</summary><p>Weight decay yes, typically 0.1 with AdamW. Dropout mostly not: with one pass over a huge corpus there is little to memorise, and a controlled comparison (BERT-base, Pythia 160M and 1.4B; dropout 0, 0.1, 0.3) found training without it best. When data are few and repeated many times, strong regularisation comes back.</p></details>
+<details class="rg-qa"><summary>How do you choose the strength of a regulariser with little data?</summary><p>On a validation set split by group (for example by customer), on a grid of factors of about 3, then retrain on everything with the chosen value. With very little data the choice is noisy: use cross-validation, or prefer a value in the middle of a flat valley. Never choose on the test set, and give every method the same number of tries before you compare.</p></details>
+<details class="rg-qa"><summary>A network can fit random labels perfectly. What does that say about regularisation?</summary><p>That capacity (how much a network could memorise) and explicit regularisation alone do not explain why networks generalise. Zhang et al. (2017) trained an Inception network to 100% on random CIFAR-10 labels. On true labels the same network had 85.75% test accuracy with no regulariser and 89.05% with weight decay and random crops: brakes help, but most of the good result is there without them.</p></details>
+</section>
+</div>

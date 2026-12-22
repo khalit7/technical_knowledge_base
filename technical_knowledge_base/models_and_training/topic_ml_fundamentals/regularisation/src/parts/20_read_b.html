@@ -1,121 +1,62 @@
-<div class="s3sp"><div class="s3R"><div id="stg-wd"></div></div><div class="s3L">
-<section id="s-wd">
-<h2>3 · Weight decay, and why AdamW decouples it</h2>
-<p>Weight decay pulls every weight a little towards 0 at each step. It can be implemented two ways:</p>
-<ol>
-<li><b>L2 in the loss:</b> add (λ/2)‖<i>w</i>‖<sup>2</sup> to the objective. The penalty enters the gradient as λ<i>w</i> and then flows through the optimiser's machinery.</li>
-<li><b>Decoupled, in the optimiser:</b> change the update rule itself, <i>w</i> &larr; <i>w</i> &minus; ηλ<i>w</i>, applied beside the gradient step.</li>
-</ol>
-<p>For plain SGD the two coincide, up to rescaling λ by the learning rate ({{Loshchilov and Hutter 2017, Proposition 1|https://arxiv.org/abs/1711.05101}}). For Adam they do not: the L2 term is divided by the per-parameter √<i>v̂</i> like the rest of the gradient, so weights with large, noisy gradients are barely decayed while weights with tiny gradients are pulled to 0 at full speed. Decoupling restores the same decay for every weight, and that is the whole of <b>AdamW</b>.</p>
-<p class="try"><b>Predict:</b> six weights get pure noise as their gradient, from tiny to large, so the only systematic force on them is the decay. Under Adam with L2, which end lowest, the quiet ones or the noisy ones? Fig. 3 runs both optimisers on the same noise.</p>
-<p class="sxh">Fig. 3, step by step</p>
-<ol class="sx" id="sx-wd">
-<li><b>Twelve weights at 1, the same noise twice.</b> Front row Adam with L2 in the loss, back row AdamW; each column gets a gradient of pure noise, σ = 10<sup>&minus;4</sup> to 10 (labels on the floor). With no signal anywhere, the only systematic force is the decay, and the green glass sheet is what decay alone gives, (1 &minus; ηλ)<sup>t</sup>.</li>
-<li><b>AdamW, steps 0 to 2,000.</b> The decay is applied to the weight directly, outside Adam's rescaling, so all six sink with the sheet (<span data-wd="pure2">0.82</span> by step 2,000; the six weights at <span data-wd="aw2lo">0.73</span> to <span data-wd="aw2hi">0.87</span>); the noise only jiggles them around it.</li>
-<li><b>Adam with L2, steps 0 to 2,000.</b> The term λw enters the gradient and is divided by √v̂ with everything else. Where the noise is tiny, λw dominates the gradient, Adam normalises it to a full-size step, and the weight is driven to <span data-wd="l2q">0.02</span>; where the noise is large, λw is drowned and the σ = 10 weight is still at <span data-wd="l2loud">1.00</span>. The dots show how fast each column is falling.</li>
-<li><b>Both rows at step 3,000.</b> AdamW's six weights sit at <span data-wd="aw3lo">0.70</span> to <span data-wd="aw3hi">0.81</span>, around decay alone (<span data-wd="pure3">0.74</span>); Adam with L2 has sent the three quietest to about 0 and left the loudest at <span data-wd="l2loud3">0.97</span>.</li>
-</ol>
-<p class="small mute">Adam with β = (0.9, 0.999), ε = 10<sup>&minus;8</sup>, learning rate 10<sup>&minus;3</sup>, λ = 0.1, 3,000 steps; gradients are seeded Gaussian noise with the standard deviation under each bar <i class="ill">illustrative</i>. At step 2,000 Adam with L2 has driven the three quietest weights to 0.02, where decay alone leaves 0.82; the σ = 10 weight is still at 1.00. Matches <code>torch.optim.Adam</code> and <code>AdamW</code> (torch 2.14.1, float64) to 10<sup>&minus;14</sup> (<code>check_wd.py</code>).</p>
+<div class="s3sp"><div class="s3L">
+<section id="rg-l2">
+<h2><span class="num">3</span>L2 penalty: what does a penalty on large weights do?</h2>
+<p class="rg-def"><b>L2 penalty</b>: add to the loss an amount for every weight that grows with its square. A weight then stays large only if the messages pay for it.</p>
+<h3>One weight between two pulls</h3>
+<p>A model of two weights stands in for the network, with a squared loss, so that we can work by hand. They are the two of lesson 9. Clue $a$ is on in every message, clue $b$ in 1 message of 100, and the messages want both weights at 2. The loss is ½ × ($a$ − 2)² + 0.01 × ½ × ($b$ − 2)². (Why 0.01? The loss is a mean over messages, and $b$ makes a difference in only 1 of 100.) Without a penalty both weights end at 2, however long it takes.</p>
+<p>Now add the penalty ½ × 0.1 × $a$² + ½ × 0.1 × $b$². The number 0.1 is the <b>strength</b> of the penalty. It is written λ (lambda). A weight now feels two pulls. (A pull is minus the slope, as in lesson 4. The slope of ½ × $w$² is $w$.)</p>
+<ul>
+<li>The messages pull $a$ up with 2 − $a$, and $b$ with 0.01 × (2 − $b$).</li>
+<li>The penalty pulls each weight down with 0.1 × the weight.</li>
+</ul>
+<p>The weight stops where both pulls are equal. For $a$: 2 − $a$ = 0.1 × $a$, so 2 = 1.1 × $a$, and $a$ = 2 / 1.1 = 1.818. For $b$: 0.01 × (2 − $b$) = 0.1 × $b$, so 0.02 = 0.11 × $b$, and $b$ = 0.02 / 0.11 = 0.182.</p>
+<div class="tw"><table class="rg-t"><thead><tr><th>weight</th><th class="n">no penalty</th><th class="n">strength 0.1</th><th class="n">lost</th></tr></thead><tbody>
+<tr><td><i>a</i>, clue on in every message</td><td class="n">2</td><td class="n">1.818</td><td class="n">9%</td></tr>
+<tr class="on"><td><i>b</i>, clue on in 1 message of 100</td><td class="n">2</td><td class="n">0.182</td><td class="n">91%</td></tr>
+</tbody></table></div>
+<p>Both weights are charged the same for the same size. But few messages pull at $b$, so it gives in. <b>The penalty shrinks most what the fewest messages ask for.</b></p>
+<p>That is what we want in a small shop. Of 300 messages, only three have clue $b$ on. If two of the three happen to be urgent, the messages ask for a large weight, and it would rest on two messages. The weight of $a$ rests on all 300. This is the overconfidence of section 1 again: a large weight, and so a large score, bought by very few messages. The cost is real too: if the rare clue truly matters, the penalty shrinks its weight all the same.</p>
+<p>In symbols, with $c$ for the number in front of the message part (1 for $a$, 0.01 for $b$): $w$ = 2 × $c$ / ($c$ + λ). Move the slider: a weight begins to give in when λ comes near its $c$.</p>
+<p><b>The tempting wrong idea</b> is that a penalty makes a model better by making it simpler. It makes the fit to the training messages <i>worse</i>; that is certain. It helps on new messages only if what was given up was chance. Too strong a penalty gives up the rule as well: at λ = 1 even $a$ falls to 1.</p>
+<details class="rg-chk"><summary>Check yourself: a clue is on in 1 message of 10, so <i>c</i> = 0.1. Where does its weight stop at strength 0.1?</summary><p>Messages: 0.1 × (2 − $w$). Penalty: 0.1 × $w$. They are equal at $w$ = 1, half of what the messages want. Whenever λ equals $c$, half is left.</p></details>
+<details class="rg-why"><summary>Where you have met this penalty before</summary><p>For a line and squared errors it is called ridge ({{Math lesson 7|n:43e5c17b0d0d81129126fcd5c0587d0f}}, where the strength is written α, because λ is an eigenvalue there). A penalty has the same effect as a limit on the length of the weight vector ({{Math lesson 11|n:43e5c17b0d0d814ca2c6f92d7bd9a7aa}}), and it can be read as a belief, held before seeing any data, that weights are small ({{Math lesson 13|n:43e5c17b0d0d8123b68eefea3b3a1314}}).</p></details>
+<div class="rg-recap"><div class="k">So far</div><p>A squared penalty shrinks every weight, the seldom needed ones most, but never quite to 0. <b>Next:</b> can a penalty remove a weight altogether?</p></div>
 </section>
-</div></div>
-<section id="s-wd2">
-<p><b>What λ multiplies.</b> In Loshchilov and Hutter's Algorithm 2 the decay step is η<sub><i>t</i></sub>λθ, where η<sub><i>t</i></sub> is the schedule multiplier and not the base learning rate α, so decay and learning rate are tuned independently. PyTorch's <code>AdamW</code> applies θ &larr; θ &minus; γλθ with γ the learning rate itself ({{PyTorch 2.14 docs|https://docs.pytorch.org/docs/2.14/generated/torch.optim.AdamW.html}}; default λ = 0.01). So <code>weight_decay=0.1</code> at a learning rate of 3 &times; 10<sup>&minus;4</sup> shrinks each weight by 3 &times; 10<sup>&minus;5</sup> of itself per step <i class="nl d">derived: γλ</i>, and halving the learning rate halves the decay too. The paper's λ is PyTorch's λ times α.</p>
-<p><b>Which parameters.</b> Decay is usually applied to weight matrices only. nanoGPT decays every parameter with two or more dimensions (matrix weights and embeddings) and leaves biases and LayerNorm gains alone ({{model.py, configure_optimizers|https://github.com/karpathy/nanoGPT/blob/master/model.py}}), with λ = 0.1 ({{train.py|https://github.com/karpathy/nanoGPT/blob/master/train.py}}). Decaying a normalisation gain pulls it towards 0 and fights the normalisation it belongs to.</p>
-<p><b>Typical values.</b> AlexNet used SGD with weight decay 0.0005 and found "this small amount of weight decay was important for the model to learn. In other words, weight decay here is not merely a regularizer: it reduces the model's training error" ({{Krizhevsky et al. 2012, section 5|https://proceedings.neurips.cc/paper_files/paper/2012/file/c399862d3b9d6b76c8436e924a68c45b-Paper.pdf}}). With AdamW, 0.1 is the usual pretraining value: GPT-3 ({{paper page|n:3c65c17b0d0d8193ac92c7648cfaca12}}), ViT ({{paper page|n:3c65c17b0d0d811fa231cfcde6c1954d}}); BERT used L2 weight decay 0.01 ({{paper page|n:3c65c17b0d0d81e5ad9bd09cbf18ad7c}}).</p>
-<p><b>Why decay at all if an LLM never overfits?</b> A model that sees most of its data once has little to overfit, yet nearly every LLM recipe keeps weight decay. D'Angelo, Andriushchenko et al. argue that in both regimes "weight decay is never useful as an explicit regularizer but instead changes the training dynamics in a desirable way": with multi-epoch SGD on vision tasks it strengthens SGD's implicit regularisation, and in near one-epoch LLM training it balances the bias-variance trade-off of stochastic optimisation, giving lower training loss and more stable training ({{NeurIPS 2024, abstract|https://arxiv.org/abs/2310.04415}}). AlexNet's authors saw the same in 2012: decay lowered the training error.</p>
-</section>
-
-<div class="s3sp"><div class="s3R"><div id="stg-dr"></div></div><div class="s3L">
-<section id="s-drop">
-<h2>4 · Dropout</h2>
-<p>In each training step every unit is dropped independently at random: its output is 0 for that step, with all its incoming and outgoing connections. No unit can rely on one specific partner (<b>co-adaptation</b>), so the network learns redundant, robust features. A network with <i>n</i> units contains 2<sup><i>n</i></sup> possible <b>thinned</b> networks sharing one set of weights, and each training case trains a freshly sampled one: dropout trains an implicit ensemble ({{Srivastava et al. 2014, section 1|https://jmlr.org/papers/v15/srivastava14a.html}}). At test time there are three ways to use it: the single <b>weight-scaled</b> network (with inverted dropout, the plain forward pass), the <b>arithmetic mean</b> of <i>k</i> sampled thinned networks (Srivastava et al.'s Monte Carlo average), or their <b>geometric mean</b>, which AlexNet's authors said weight scaling approximates.</p>
-<p class="sxh">Fig. 4, step by step</p>
-<ol class="sx" id="sx-dr">
-<li><b>The full network.</b> Test digit 242, labelled <span data-dr="lab">4</span>: its 64 pixels (grey columns, height is brightness), two hidden layers of 96 ReLU units (height is activation) and 10 outputs. With nothing dropped (the weight-scaled network, a plain forward pass under inverted dropout) it says <span data-dr="ws">4</span> at <span data-dr="wsp">32%</span>: an ambiguous digit.</li>
-<li><b>Thinned network 1.</b> One mask: <span data-dr="m0k0">52</span> of 64 pixels and <span data-dr="m0k1">47</span> and <span data-dr="m0k2">40</span> of the 96 units survive (flat grey tiles are dropped), and the dots flow only through survivors. This subnetwork says <span data-dr="m0">1</span> (<span data-dr="m0p">38%</span>).</li>
-<li><b>Thinned network 2.</b> A fresh mask is a different network with the same weights (<span data-dr="m1k0">50</span>, <span data-dr="m1k1">39</span> and <span data-dr="m1k2">52</span> kept); it says <span data-dr="m1">9</span> (<span data-dr="m1p">30%</span>).</li>
-<li><b>Thinned network 3.</b> Another (<span data-dr="m2k0">54</span>, <span data-dr="m2k1">42</span>, <span data-dr="m2k2">40</span> kept) says <span data-dr="m2">7</span> (<span data-dr="m2p">59%</span>). In training, every example meets a freshly sampled one.</li>
-<li><b>The average of 30.</b> Averaging the outputs of 30 thinned networks gives <span data-dr="avg">4</span> at <span data-dr="avgp">26%</span>; the black marks are the weight-scaled network's single pass, close to the average. The votes are split: the most common single answer, <span data-dr="vtd">1</span>, gets only <span data-dr="vt">8</span> of 30. MC dropout reads that spread as uncertainty.</li>
-</ol>
-<p class="small mute">The hero's network, seed 0 with dropout: 64 inputs (8 &times; 8 pixels scaled to [0, 1]), two hidden layers of 96 ReLU units, 10 outputs; dropout keeping 0.8 of the inputs and 0.5 of each hidden layer (<code>nn.Dropout(0.2)</code> and <code>nn.Dropout(0.5)</code>), Adam at 10<sup>&minus;3</sup>, batch 64, 300 epochs, on 1,437 of scikit-learn's 1,797 digits; the other 360 (stratified, fixed seed) are the test set. Weights stored as 8-bit integers with one scale per unit; the stored network's weight-scaled error is the same 1.39% offline and here. Thirty masks per digit, from a fixed seed.</p>
-</section>
-</div></div>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rg-ttl">Two weights, each between two pulls</div>
+<div class="rg-sl"><label for="rg-lam">strength λ</label><input type="range" id="rg-lam" min="0" max="60" step="1" value="30"><b id="rg-lamv">0.1</b></div>
+<div class="rg-fig" id="rg-pulf"></div>
+<p class="rg-cap" id="rg-pulc"></p>
+</div></div></div></div>
 
 <div class="s3sp"><div class="s3L">
-<section id="s-drop2">
-<p class="try"><b>Try any digit:</b> the explorer runs the same 30 masks on six ambiguous and three clear test digits and opens on all 30 averaged; step back to see them one at a time. On a clear digit they all agree. The spread of the votes is what MC dropout uses as an uncertainty.</p>
-</section>
-</div><div class="s3R"><div class="s3side">
-<div class="card" id="dr-card">
-<h4>Each mask is a different network with its own opinion; their average lands on the weight-scaled answer</h4>
-<div class="chips" id="dr-pick" role="group" aria-label="Test digit"></div>
-<div class="geo">
-<div><div class="ph">This thinned network <small id="dr-k"></small></div>
-<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start"><div><div id="dr-img"></div><div class="small mute" style="text-align:center">input, × = dropped pixel</div></div>
-<div style="flex:1;min-width:150px"><div class="small mute">hidden layer 1 (96 units, keep 0.5)</div><div id="dr-h1"></div><div class="small mute" style="margin-top:4px">hidden layer 2 (96 units, keep 0.5)</div><div id="dr-h2"></div></div></div>
-<div class="ph" style="margin-top:8px">Its prediction</div><div class="pbars" id="dr-p1"></div></div>
-<div><div class="ph">Average of the thinned networks so far <small>(black tick: weight-scaled network)</small></div><div class="pbars" id="dr-pa"></div>
-<div class="ph" style="margin-top:8px">Votes so far</div><div class="pbars" id="dr-v"></div></div>
-</div>
-<div class="an-ctl" id="dr-ctl"></div>
-<div class="an-cap" id="dr-cap" aria-live="polite"></div>
-<div class="cnt" id="dr-n"></div>
-</div>
-</div></div></div>
-<section id="s-drop3">
-<div class="co corr"><div class="t">Corrected: the paper keeps about half the hidden units, not 0.8</div>An older version of this page said to keep about 0.8 of hidden units. Srivastava et al. write that the retention probability "can simply be set at 0.5, which seems to be close to optimal for a wide range of networks and tasks. For the input units, however, the optimal probability of retention is usually closer to 1 than to 0.5" (section 1). Their practical guide: "Typical values of p for hidden units are in the range 0.5 to 0.8. For input layers ... For real-valued inputs (image patches or speech frames), a typical value is 0.8" (Appendix A.4), and their MNIST runs use 0.5 for hidden units and 0.8 for inputs (sections 6.1 and 7.4). So: <b>keep about 0.5 for hidden units, about 0.8 for inputs.</b> On MNIST with the width fixed, test error was flat for retention between 0.4 and 0.8 and rose towards 1 (section 7.3, Figure 9a).</div>
-<div class="co warn"><div class="t">p means opposite things in the paper and in PyTorch</div>In Srivastava et al., <i>p</i> is the probability of <b>keeping</b> a unit. In PyTorch's <code>nn.Dropout(p)</code> it is the probability of <b>dropping</b> it (default 0.5), and Keras and most papers since follow the framework. The paper's "<i>p</i> = 0.8 for inputs" is <code>nn.Dropout(0.2)</code>, and <code>nn.Dropout(0.8)</code> would keep only a fifth. Even the mixup paper's dropout experiments use the dropping convention (<i>p</i> &isin; {0.5, 0.7, 0.8, 0.9}; {{Zhang et al. 2018, section 3.4|https://arxiv.org/abs/1710.09412}}).</div>
-</section>
-<div class="s3sp"><div class="s3R"><div class="s3side">
-<div class="card s3stick" id="da-card">
-<h4>The factor 1/<i>p</i> goes either in training or at inference, never nowhere</h4>
-<div class="seg2" id="da-m" role="group" aria-label="Scaling scheme"><button data-v="inv" class="on">Inverted dropout</button><button data-v="orig">Original scheme</button><button data-v="bug">Scaling forgotten</button></div>
-<div class="lg"><span><i style="background:var(--c1)"></i>activation</span><span><i style="background:var(--c3)"></i>scaled up by 1/<i>p</i> in training</span><span><i style="background:var(--c2)"></i>scaled down by <i>p</i> at inference</span><span><i style="border:1px solid var(--dim)"></i>what a dropped unit would have sent</span></div>
-<div class="plotbox" id="da-plot"></div>
-<div class="an-ctl" id="da-ctl"></div>
-<div class="cnt" id="da-n"></div>
-</div>
-</div></div><div class="s3L">
-<section id="s-drop4">
-<h3>Train against inference: where the scaling goes</h3>
-<p>Training drops units; inference drops nothing. With every unit present a layer would send about 1/<i>p</i> times what the next layer saw in training, so the activations are rescaled to match the expected value: the <b>original scheme</b> multiplies them (equivalently the outgoing weights) by <i>p</i> at inference; <b>inverted dropout</b>, what frameworks do, divides the survivors by <i>p</i> in training, so inference is a plain forward pass. The two "are equivalent with appropriate scaling of the learning rate and weight initializations at each layer" (Srivastava et al., section 10).</p>
-<p class="try"><b>Watch</b> the inverted scheme, then switch to the original one: the numbers that reach the next layer are the same, only the place of the factor moves. Then switch to "Scaling forgotten" to see the bug; the counters under the chart carry this pass's numbers.</p>
-<ol class="sx" id="sx-da">
-<li><b>The layer.</b> 96 activations of the first hidden layer, from one real test digit; together they send their sum to the next layer.</li>
-<li><b>Draw a mask.</b> Each unit is kept with probability p = 0.5, independently, a coin per unit (&times; marks the dropped ones).</li>
-<li><b>Drop.</b> Dropped units output 0 for this pass and receive no gradient; the survivors send about half as much.</li>
-<li><b>Scale in training?</b> Inverted dropout divides every survivor by p, so each doubles (green); the original scheme and the bug pass them through unchanged.</li>
-<li><b>One training pass.</b> What this pass sends to the next layer. Every training step draws a fresh mask, so the next layer sees a different thinned network each time.</li>
-<li><b>Over 1,000 masks.</b> The average of what the layer sends, against the exact expectation p &times; (sum of all activations) &times; (training scale): the size of input the next layer learned its weights for.</li>
-<li><b>Inference: nothing dropped.</b> Every unit is present. Inverted dropout scales nothing, a plain forward pass; the original scheme multiplies the outputs by p = 0.5 (orange), the paper's "weights are multiplied by p at test time"; with the bug nothing is scaled because the training-side scaling never happened.</li>
-<li><b>Train and test agree, or not.</b> With either scheme inference sends the training average: they differ only in where the factor sits. With the scaling forgotten, inference sends twice what the next layer saw in training. Frameworks build the scaling in, so the usual slip there is evaluating in <code>train()</code> mode, where dropout keeps firing.</li>
-</ol>
-<p class="small mute">The 96 bars are the real first-hidden-layer activations of the same network on one test digit; keep probability 0.5 for this layer, as it was trained. "Sent" is the plain sum of the layer's outputs; the mean over 1,000 masks uses a fixed seed. Exact expectation: <i>p</i> &times; (sum of all activations) &times; (training scale). Forgetting the factor sends inputs 2&times; larger than training ever saw.</p>
-</section>
-</div></div>
-<section id="s-drop5">
-<p><b>How good the weight-scaled shortcut is.</b> Averaging all 2<sup><i>n</i></sup> thinned networks is impossible; the weight-scaled network is the shortcut. On MNIST, Srivastava et al. found that "around <i>k</i> = 50, the Monte-Carlo method becomes as good as the approximate method" and thereafter slightly better, "well within one standard deviation" (section 7.5). AlexNet calls the shortcut "a reasonable approximation to taking the geometric mean of the predictive distributions" of the thinned networks ({{Krizhevsky et al. 2012, section 4.2|https://proceedings.neurips.cc/paper_files/paper/2012/file/c399862d3b9d6b76c8436e924a68c45b-Paper.pdf}}). Gal and Ghahramani read dropout as approximate Bayesian inference and kept it on at test time to get uncertainty from the spread of the sampled predictions, "MC dropout" ({{2016|https://arxiv.org/abs/1506.02142}}).</p>
-<div class="co"><div class="t">Does not reproduce the k = 50 crossing on this network</div>Here weight scaling (1.39% test error) stays below the Monte Carlo average at every <i>k</i> tried, 1.90% at <i>k</i> = 200; the shape does reproduce (one thinned network alone errs on 10.65%, and the average improves quickly up to a few tens). A different network, dataset and test set from the paper's MNIST run.</div>
-<details class="dp" id="mc-dp"><summary>Monte Carlo averaging against weight scaling, measured over all 360 test digits <span class="mute">(chart, and a live re-run)</span></summary><div class="b">
-<div class="card" id="mc-card">
-<div class="lg"><span><i class="ln" style="background:var(--c1)"></i>arithmetic mean of <i>k</i> thinned networks (band: lowest to highest of the repeats)</span><span><i class="ln" style="background:var(--c4)"></i>geometric mean</span><span><i class="ln" style="background:var(--ink)"></i>weight scaling, one pass</span><span><i style="background:var(--c2)"></i>your browser's run</span></div>
-<div class="plotbox" id="mc-plot"></div>
-<div class="ctl2"><button id="mc-run">Run it here with a new seed</button><span class="small mute" id="mc-st"></span></div>
-<p class="repro" id="mc-repro"></p>
-</div>
-</div></details>
-<p><b>Dropout on a linear model is ridge.</b> For linear regression with each input kept with probability <i>p</i>, the expected loss is ‖<i>y</i> &minus; <i>pXw</i>‖<sup>2</sup> + <i>p</i>(1 &minus; <i>p</i>)‖Γ<i>w</i>‖<sup>2</sup> with Γ = (diag(<i>X</i>ᵀ<i>X</i>))<sup>1/2</sup>: ridge with each weight's penalty scaled by its feature's spread, strength (1 &minus; <i>p</i>)/<i>p</i> after absorbing <i>p</i> into <i>w</i> ({{Srivastava et al., section 9.1|https://jmlr.org/papers/v15/srivastava14a.html}}). On the diabetes data, whose columns have unit length so Γ = <i>I</i>, input dropout with keep 0.8 is ridge with alpha = 0.25: averaged over 4,000 random masks, the fitted coefficients match scikit-learn's ridge to within 0.3% of the largest coefficient <i class="nl m">measured</i> (<code>recompute.py</code>).</p>
-<h3>Variants</h3>
+<section id="rg-l1">
+<h2><span class="num">4</span>L1 penalty: which penalty sets a weight to exactly 0?</h2>
+<p class="rg-def"><b>L1 penalty</b>: the penalty is λ times the size of the weight, not its square. Its pull is the same for a large and for a tiny weight (the slope of a size is 1 or −1), so it can hold a weight at exactly 0.</p>
+<p>Look at how the two penalties pull as a weight comes down to 0, at strength 0.1:</p>
+<div class="tw"><table class="rg-t"><thead><tr><th>weight</th><th class="n">2</th><th class="n">1</th><th class="n">0.1</th><th class="n">0.01</th><th class="n">exactly 0</th></tr></thead><tbody>
+<tr><td>pull of L2: 0.1 × weight</td><td class="n">0.2</td><td class="n">0.1</td><td class="n">0.01</td><td class="n">0.001</td><td class="n">0</td></tr>
+<tr class="on"><td>pull of L1: 0.1 until the weight is 0</td><td class="n">0.1</td><td class="n">0.1</td><td class="n">0.1</td><td class="n">0.1</td><td class="n">up to 0.1</td></tr>
+</tbody></table></div>
+<p>L2 lets go as the weight gets small. L1 does not. At exactly 0 the L1 pull works like a stop: it pushes back just as hard as something pushes, up to 0.1 in either direction. Now let our two weights come down from 2 with L1:</p>
 <ul>
-<li><b>Stochastic depth</b> drops whole residual blocks instead of units, with a survival probability falling linearly from 1 at the input to <i>p<sub>L</sub></i> = 0.5 at the last block ({{Huang et al. 2016|https://arxiv.org/abs/1603.09382}}); a dropped block passes its input through the skip connection, so the network is shallower for that step. Vision Transformers call it drop-path. In CutMix's ImageNet comparison it took ResNet-50 from 23.68% to 22.46% top-1 error (section 7).</li>
-<li><b>DropBlock</b> drops contiguous regions of a convolutional feature map, because neighbouring activations are correlated and information still flows past single dropped units ({{Ghiasi et al. 2018, abstract|https://arxiv.org/abs/1810.12890}}); <b>attention dropout</b> drops attention weights.</li>
-<li><b>Gaussian dropout</b> multiplies activations by noise from <i>N</i>(1, σ<sup>2</sup>) with σ<sup>2</sup> = (1 &minus; <i>p</i>)/<i>p</i>, matching Bernoulli dropout's mean and variance with no scaling at test time; it worked "as well, or perhaps better" (Srivastava et al., section 10).</li>
+<li><b>The strong clue, $a$.</b> The messages pull up with 2 − $a$, the penalty down with 0.1. They are equal at $a$ = 1.9.</li>
+<li><b>The weak clue, $b$.</b> The messages pull up with 0.01 × (2 − $b$). At $b$ = 2 that is 0, and it is never more than 0.01 × 2 = 0.02. The penalty pulls down with 0.1. So $b$ falls all the way to 0. There the penalty needs only 0.02 of its 0.1 to cancel the messages, and $b$ stays.</li>
 </ul>
-<details class="dp"><summary>The 2014 practical guide, and dropout with BatchNorm <span class="mute">(depth)</span></summary><div class="b">
-<ul>
-<li><b>Width:</b> if <i>n</i> units are right without dropout, use at least <i>n</i>/<i>p</i> with it (Appendix A.1).</li>
-<li><b>Learning rate and momentum:</b> dropout makes gradients noisy, so the paper used 10 to 100 times the usual learning rate, or momentum 0.95 to 0.99 instead of 0.9 (A.2), with <b>max-norm</b> constraints (each unit's incoming weight vector capped at a norm <i>c</i> of 3 to 4) to stop the weights blowing up (A.3). On MNIST, dropout with max-norm gave 1.05% error against 1.62% for L2 alone (Table 9, section 7).</li>
-<li><b>With BatchNorm:</b> dropout shifts a unit's variance between training and test, while BatchNorm keeps the running variance it measured in training; when dropout sits before a BatchNorm layer this "variance shift" makes the pair worse than either alone; one of Li et al.'s remedies is to apply dropout only after the last BatchNorm layer ({{Li et al. 2018, abstract and Table 4|https://arxiv.org/abs/1801.05134}}). BatchNorm also regularises a little by itself, through the noise of its batch statistics, "in some cases eliminating the need for Dropout" ({{Ioffe and Szegedy 2015, abstract|https://arxiv.org/abs/1502.03167}}; more on {{Normalisation and initialisation|n:3c65c17b0d0d81369e1cc38ed4e11d48}}).</li>
-</ul>
-</div></details>
+<div class="tw"><table class="rg-t"><thead><tr><th>strength 0.1</th><th class="n"><i>a</i></th><th class="n"><i>b</i></th></tr></thead><tbody>
+<tr><td>no penalty</td><td class="n">2</td><td class="n">2</td></tr>
+<tr><td>L2</td><td class="n">1.818</td><td class="n">0.182</td></tr>
+<tr class="on"><td>L1</td><td class="n">1.9</td><td class="n">0</td></tr>
+</tbody></table></div>
+<p><b>L2 makes everything smaller. L1 makes a choice.</b> A model with a weight of 0 no longer needs that clue at all: nobody has to collect it, and the list of clues that remain can be read. For a line fitted with an L1 penalty the usual name is the <b>lasso</b>.</p>
+<details class="rg-why"><summary>How do you get L1 in code?</summary><p>PyTorch's optimisers have no argument for it. You add λ times the sum of all sizes to the loss. But ordinary steps then jump back and forth over 0 and hardly ever land on it. An exact 0 needs a step that sets a weight to 0 when it would cross over (a <b>proximal</b> step). The lasso in scikit-learn gives real zeros too.</p></details>
+<details class="rg-why"><summary>Why does the picture show a corner? (the figure, with numbers)</summary><p>The figure is a map of all pairs ($a$, $b$); the ovals join pairs with the same loss, best at (2, 2). It tells the penalty as a limit. Our answer (1.9, 0) has the total size 1.9. No pair of that size or less can have a lower loss: it would have a lower loss plus penalty too, and would have been the answer (Math lesson 11). So we may look for the best pair within the limit. For L1, all pairs of size 1.9 form a diamond. For L2, all pairs with the same sum of squares form a circle.</p><p><b>Diamond.</b> At the corner (1.9, 0) the loss is 0.5 × 0.1² + 0.005 × 2² = 0.025. Move 0.1 of size from $a$ to $b$, to (1.8, 0.1): 0.5 × 0.2² + 0.005 × 1.9² = 0.038. Worse, so $b$ stays 0.</p><p><b>Circle.</b> Our L2 answer (1.818, 0.182) lies on a circle that meets the axis at (1.827, 0). There the loss is 0.5 × 0.173² + 0.005 × 2² = 0.035. Going round to (1.818, 0.182), $b$ wins 0.182 and $a$ loses only 0.009: 0.5 × 0.182² + 0.005 × 1.818² = 0.033. Better, so here the best point lies beside the axis.</p></details>
+<p><b>Which one?</b> Take L1 when you want a short list of clues from a wide table. Take L2 when many clues each say a little, or when several say the same thing. Two equal clues can share a weight of 2 as 1 and 1. L2 likes that (1² + 1² = 2 against 2² = 4). For L1 both cost 2, so whichever fits slightly better often takes all. For networks nearly everybody takes L2 or its close relative in the next section: there no single weight stands for a clue, so an exact 0 explains nothing. The {{Coefficient paths|#t-path}} tab shows both on real patients' data.</p>
+<div class="rg-recap"><div class="k">So far</div><p>L2 pulls in proportion to the weight, L1 always equally hard. <b>Next:</b> how does the L2 pull get into AdamW, and what does it do to our network?</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rg-ttl">The best pair inside a limit</div>
+<div class="seg" id="rg-geb"><button data-m="L1" class="on">L1: a diamond</button><button data-m="L2">L2: a circle</button></div>
+<div class="rg-fig" id="rg-gef"></div>
+<p class="rg-cap" id="rg-gec"></p>
+</div></div></div></div>

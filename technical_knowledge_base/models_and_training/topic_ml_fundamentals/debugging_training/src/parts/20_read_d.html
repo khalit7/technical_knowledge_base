@@ -1,0 +1,150 @@
+<div class="s3sp"><div class="s3L">
+<section id="dt-case">
+<h2><span class="num">8</span>The order of the checks: one unknown run from start to finish</h2>
+<p class="dt-def"><b>The order of the checks</b>: cheapest first, and each one chosen so that either answer rules something out.</p>
+<p>Go down the path on the right as long as the answer is yes. At the first no, turn right: the causes in that box are the first suspects. When you have a cause, prove it by changing one thing.</p>
+<p>A colleague brings <b>run C</b>: the inbox network, trained for four passes. The held-out loss is 0.48, it answers "not urgent" to every message, and Python raised no error.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dt-ttl">The six checks, and what a "no" leaves</div>
+<div class="dt-fig" id="dt-trf"></div>
+<p class="dt-cap">The numbers are those of the sections. Print checks 1 to 4 together before every full run, as the function below does, and read them in this order. If check 3 fails, check 4 says which part is broken. If it passes, still read the first update ratio: a step size of 1.0 passed check 3 in 20 of 32 cases.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<div id="dt-steps">
+<h3>Check 1, the first loss: passes</h3>
+<p>It is 0.690, which is a guess. <b>Ruled out:</b> wildly scaled clues, an absurdly large start.</p>
+<h3>Check 2, the data: pass</h3>
+<p>The clues have average 0 and standard deviation 1. Over all training messages, those marked urgent waited 15.0 hours on average, the others 9.8. <b>Ruled out:</b> wrong units, completely mixed labels.</p>
+<h3>Check 3, sixteen messages by heart: fails</h3>
+<p>After 200 steps the loss is still 0.693 and about 8 of 16 are right, in all 32 starts. <b>Ruled out:</b> too little data, too few passes, clues that say nothing. <b>Left:</b> the code, the start, the step size. So we look inside.</p>
+<h3>Check 4, units and weights: healthy</h3>
+<p>Silent share: 0% and 44%. Update ratios: 0.01, 0.04, 0.04 at the first step, 0.002, 0.004, 0.003 at step 50. No layer is silent as a whole, and the first step is exactly that of the healthy run. <b>Ruled out:</b> dead units, a step size that is far off, an optimiser that holds other weights. The loss function is still a suspect: Adam's first step has the same length for almost any loss.</p>
+<h3>Check 4, the perfect answer: fails</h3>
+<p>The weights move, but perhaps towards the wrong thing. Either the loss function asks for something else, or the network mixes up its inputs on the way, for example by a reshape that puts clues of one message into the row of another. (To test that: change the clues of one message; only its own score may move.) <b>We test the loss first: that needs no network and one line of code.</b> Scores of +20 for the 11 urgent messages of a batch and −20 for the other 53 must cost almost 0. They cost <b>5.69</b>. The loss function is wrong.</p>
+<p>What does it do? The colleague wrote it by hand: one loss for each message, then <code>.mean()</code>. (PyTorch's own <code>binary_cross_entropy_with_logits</code> refuses the shapes that follow, and <code>mse_loss</code> warns.) Leave out the <code>.mean()</code> and print the shape of the single losses: 64 × 64 instead of 64. The network returns one column of 64 scores. The labels are a plain list of 64, which PyTorch reads as one row. When two shapes differ, PyTorch repeats whatever has size 1 until they fit: the column 64 times, the row 64 times. So <i>every</i> score meets <i>every</i> label. This is called <b>broadcasting</b>.</p>
+<p>Take two messages, the first urgent, the second not, with perfect scores. A score of +20 gives "urgent" a probability of almost 1. If the label is "urgent", that costs almost 0. If the label is "not", the true answer got only e<sup>−20</sup>, and −ln e<sup>−20</sup> = 20:</p>
+<div class="tw"><table class="dt-t"><thead><tr><th></th><th class="n">label of message 1: urgent</th><th class="n">label of message 2: not</th></tr></thead><tbody>
+<tr><td>score of message 1: +20</td><td class="n on">0</td><td class="n bad">20</td></tr>
+<tr><td>score of message 2: −20</td><td class="n bad">20</td><td class="n on">0</td></tr>
+</tbody></table></div>
+<p>Only score 1 with label 1 and score 2 with label 2 should count. The code averages all four cells: 40 ÷ 4 = 10. In the batch, a cell costs 20 when an urgent score meets a calm label or the other way round: 2 × 11 × 53 = 1,166 cells of 4,096. So 1,166 × 20 ÷ 4,096 = <b>5.69</b>.</p>
+<h3>The proof: change that one thing</h3>
+<p>Turn the scores into a list, <code>model(x)[:, 0]</code>, and keep the start and the batches. The held-out loss, always measured with the correct loss function, goes from 0.479 to 0.303, better in 32 of 32 pairs. Now every run learns sixteen messages by heart.</p>
+<details class="dt-why"><summary>Why does that bug teach the share? And why was the first loss right?</summary><p>Every score is compared with the labels of the whole batch, about 18% of them urgent. So every message is pulled towards "urgent with 18%", and the best answer is the same for everybody: the share. The first loss was right because all scores were near 0. A score of 0 costs 0.693 against either label, so it does not matter which labels it is paired with.</p></details>
+</div>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dt-ttl">Run C, seen by the checks</div>
+<div class="chips" id="dt-csb"><button data-m="0" class="on">the full run</button><button data-m="3">check 3</button><button data-m="5">perfect answer</button><button data-m="6">proof</button></div>
+<div class="dt-fig" id="dt-csf"></div>
+<p class="dt-cap" id="dt-csc"></p>
+</div></div></div></div>
+
+<section id="dt-bugs">
+<h3>Three more bugs that give no error</h3>
+<p>Each was put into a working program:</p>
+<div class="tw"><table class="dt-t"><thead><tr><th>bug</th><th>what happened</th><th>the check that catches it</th></tr></thead><tbody>
+<tr><td>sigmoid in the network, and again in the loss</td><td>the program ends at a loss of 0.69 and seems to have learned nothing</td><td>check 1: first loss 0.88, not 0.69</td></tr>
+<tr><td>no <code>model.eval()</code> with BatchNorm (lesson 8: it normalises each unit over the batch)</td><td>trained well, judged badly: held-out loss 0.40 in batches of 8 and 0.66 in batches of 2, not 0.30</td><td>a test of its own: judge the same messages in batches of 64 and of 2; the answers must not change</td></tr>
+<tr><td>softmax (which turns a list of scores into probabilities that add up to 1) over the wrong side of the table; digits, 10 classes</td><td>85% right, not 95%, and the loss never gets low</td><td>check 1: first loss 4.16, not 2.30</td></tr>
+</tbody></table></div>
+<p>In the last row the network <i>does</i> learn, only worse. Without a comparison nobody would look for a bug.</p>
+<details class="dt-why"><summary>Where do the 0.88 and the 0.69 of the two sigmoids come from?</summary><p>A sigmoid turns a score into a probability. The network's score is near 0, so the first sigmoid gives 0.5. The loss takes this 0.5 for a score and applies the sigmoid again: 0.62. The urgent ones (18%) cost −ln 0.62 = 0.47, the others −ln 0.38 = 0.97. Together 0.18 × 0.47 + 0.82 × 0.97 = 0.88.</p><p>After the first sigmoid no "score" is below 0 or above 1, so the last probability stays between 0.5 and 0.73. The best the program can say to a calm message is 0.5, and that costs 0.69. To get there it pushes its own scores far below 0. If you then judge those scores with the correct loss, you get 1.92 on held-out messages, worse than a guess: the network was driven to be far too sure.</p></details>
+<details class="dt-why"><summary>Why does the wrong side of the table start at 4.16?</summary><p>The network returns one row per picture and one column per digit, here 64 rows and 10 columns. The softmax should share out a probability of 1 along each row: "which digit is this picture?" An untrained network gives each digit 1/10, and the loss is ln 10 = 2.30. Along a column it shares the 1 among the 64 pictures: "which picture is most like a 3?" Each gets about 1/64, and ln 64 = 4.16. So a first loss that equals the logarithm of your <i>batch size</i> points at this bug. <code>cross_entropy(scores, labels)</code> takes the right side by itself, as long as the table is (batch, classes).</p></details>
+<h3>What is known beyond the inbox?</h3>
+<p>Two guides from long practice agree with parts of this list. Karpathy's recipe: look at the data, check the first loss, overfit one batch. Google's Deep Learning Tuning Playbook: isolate the setting you want to know about, and repeat a run before you believe it. That is experience, not measurement: <b>we found no study that counts how often each cause is the culprit</b>. So we order the checks by their price, not by how likely each cause is. And all six can pass with a bug still there.</p>
+</section>
+
+<section id="dt-build">
+<h2>Build it: checks 1 to 4 in one function</h2>
+<p>Each line of the output carries the number of its check. Reading messages by eye stays your job. For check 2 the function prints, for each clue, the average of the urgent messages minus the average of the others. The silent share is measured <b>before training</b>, so a healthy layer 2 shows 2% here and not the 27% of step 50.</p>
+<pre class="dt-code" data-code="b1"></pre>
+<p>For the healthy run and the three runs of this lesson it prints:</p>
+<pre class="dt-code dt-out" data-out="b2"></pre>
+<details class="dt-why"><summary>Show the code that makes the four runs</summary>
+<pre class="dt-code" data-code="b2"></pre></details>
+<ul>
+<li><b>Labels mixed up (run A)</b>: only check 2 sees it. The gaps are in standard deviations. In the healthy run the hours (+0.60) and the account age (−0.41) stand out. In run A no gap is larger than 0.05. That is luck: mixed labels give about 0.04 for one clue, and about 0.06 for the largest of six.</li>
+<li><b>First bases at −30 (run B)</b>: check 3 fails, and the first silent share is 100%.</li>
+<li><b>Table against list (run C)</b>: check 3 fails, units and weights are fine, and the perfect answer costs 8.09. (Not 5.69, because this batch has 18 urgent messages and not 11.)</li>
+</ul>
+<p><b>What it cannot see.</b> It runs a loop and an optimiser of its own. So a missing <code>zero_grad()</code> or a copy in <i>your</i> loop stays hidden, and so do units that die later. For those, print the measurements of check 4 inside your own loop.</p>
+<p class="small">This one inbox has 17.5% urgent messages, so "always the share" is 0.463 and not 0.48. The code is for <code>nn.Sequential</code>; in a module of your own, use the hook of section 4. torch 2.16.0, CPU; another version can change the last digits.</p>
+</section>
+
+<section id="dt-end">
+<h2>Summary for later</h2>
+<p><b>The puzzle, answered.</b> <i>Which cheap check catches which run?</i> Check 2 catches run A: its labels do not go with the clues. Check 3 catches run B: it cannot learn sixteen messages by heart (0.693 and 8 of 16), because a silent layer makes all messages equal. Run A can (0.0005), so check 3 alone tells the two apart. <i>And in what order do you check?</i> Cheapest first, with the numbers below: first loss, the data, sixteen by heart, a look inside, the curve of the full run, then held-out and new messages.</p>
+<p><b>This lesson's 8 core ideas</b> (1 to 6 are the checks):</p>
+<div class="tw"><table class="dt-t"><tbody>
+<tr><td><b>1 First loss</b></td><td>ln 2 = 0.693 for yes or no, ln $K$ for $K$ classes. Second line: the loss of always giving the share, about 0.48 here. Only a held-out loss below it shows that the clues help. Too low is a fault too.</td></tr>
+<tr><td><b>2 Looking at a batch</b></td><td>As the network gets it, turned back, labels beside it. Then averages by label over all training messages: 15.0 against 9.8 hours when labels are right, 10.9 against 10.7 when mixed up.</td></tr>
+<tr><td><b>3 Overfitting one batch</b></td><td>Sixteen examples, half of each kind, about 200 steps, loss near 0. It fails: code, start, step or scale; go to 4. It passes: look at the data and at the full run.</td></tr>
+<tr><td><b>4 Look inside</b></td><td>A layer that is silent as a whole blocks learning before it. Update ratio, from step 1: in this network 0.01 to 0.04, then 0.004 to 0.009; a 0, a thousandth or a 1 is a reason to look. A perfect answer must cost almost 0. After steps that were far too large the weights are huge: start again.</td></tr>
+<tr><td><b>5 Loss curve</b></td><td>A first jump: step too large. Flat at a guess: too small, or nothing moves. Waves of one pass: order of the data. Turning up: for example slopes never cleared. Flat on the share: it does not say why, and perhaps the clues say nothing.</td></tr>
+<tr><td><b>6 Training, held-out, new</b></td><td>In that order. Too good is a symptom: the leaking clue gave 96% in the test and 83% in use.</td></tr>
+<tr><td><b>7 Change one thing</b></td><td>Same start, same messages, one difference, several pairs. Two starts of one network differ by 0.008; a single comparison of a gain of 0.004 was wrong in more than a quarter of the cases. List what moves along: batch 32 looked better only because it took twice the steps.</td></tr>
+<tr><td><b>8 The order</b></td><td>Cheapest first. Each check must rule something out, whichever way it ends.</td></tr>
+</tbody></table></div>
+<p class="dt-slogan">Make it fail small, then change one thing.</p>
+<details class="dt-why"><summary>What do you do first when you see ...? (a table to come back to)</summary>
+<div class="tw"><table class="dt-t"><thead><tr><th>you see</th><th>do this first</th></tr></thead><tbody>
+<tr><td>a first loss far above ln $K$</td><td>print the sizes of the inputs, then the starting weights</td></tr>
+<tr><td>a loss flat on the share</td><td>averages by label; sixteen by heart: does it pass?</td></tr>
+<tr><td>sixteen by heart fails</td><td>silent units, update ratio, loss of a perfect answer</td></tr>
+<tr><td>every check passes, still flat on the share</td><td>can a person or a simple model do it with these clues?</td></tr>
+<tr><td>training good, held-out bad</td><td>lesson 10: stop early, more data, dropout</td></tr>
+<tr><td>held-out far better than expected</td><td>look for a leak, clue by clue</td></tr>
+<tr><td>a change that looks slightly better</td><td>more pairs, same starts</td></tr>
+</tbody></table></div></details>
+<details class="dt-why"><summary>Terms and symbols of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="dt-t"><tbody>
+<tr><td>first loss, ln $K$</td><td>loss of the untrained network; what guessing among $K$ classes costs</td></tr>
+<tr><td>loss of always giving the share</td><td>the best loss without any clue (often: the baseline)</td></tr>
+<tr><td>overfitting one batch</td><td>learning a few examples by heart, as a test of the code</td></tr>
+<tr><td>loss curve</td><td>training loss against the step</td></tr>
+<tr><td>silent (dead) unit; silent share</td><td>gives 0 for every message of a batch, or of the whole data; the part of a layer's units that do</td></tr>
+<tr><td>update ratio</td><td>length of a step ÷ length of the weights it changes</td></tr>
+<tr><td>loss of a perfect answer</td><td>the loss of right and very sure scores written by hand; must be almost 0</td></tr>
+<tr><td>leak</td><td>a clue that holds the answer and is missing in use</td></tr>
+<tr><td>pair</td><td>two runs with the same start and batches and one difference</td></tr>
+<tr><td>broadcasting</td><td>PyTorch stretching a smaller shape to fit a larger one</td></tr>
+</tbody></table></div></details>
+</section>
+
+<section id="dt-part">
+<h2>Part 3 closes: what can you do now?</h2>
+<ol>
+<li><b>{{From a line to a network|n:3c65c17b0d0d819f8049c255e6f206e2}}</b> (lesson 7). Units with a bend build clues that nobody gave them.</li>
+<li><b>{{Initialisation and normalisation|n:3c65c17b0d0d81369e1cc38ed4e11d48}}</b> (lesson 8). A start by rule, norms and shortcuts carry a signal through many layers.</li>
+<li><b>{{Optimisers|n:3c65c17b0d0d817080bbc90954681d09}}</b> (lesson 9). Adam gives each weight a step of its own; find the step size by trying, and let it shrink.</li>
+<li><b>{{Regularisation|n:3c65c17b0d0d81e988b5c3cb5e197f98}}</b> (lesson 10). A network that memorises is held back by stopping early, a price on weights, dropout, and best by more data.</li>
+<li><b>Debugging</b> (this lesson). When it goes wrong: cheap checks in order, then one change.</li>
+</ol>
+<details class="dt-why"><summary>One problem that uses the whole part (optional)</summary>
+<p>A colleague sorts messages into five kinds. Her network has five hidden layers of 100 ReLU units. She starts all weights at random with a standard deviation of 0.01.</p>
+<p>(a) What should her first loss be? (b) By which factor does each hidden layer multiply the size of the signal, and what is left after five? What start do you suggest? (c) With her start the first loss is right. Does that prove the start is good, and which check would show the fault? (d) With the new start and Adam at 0.003, a typical weight is 0.14. How large is a first step next to it? (e) Now the training loss is 0.05 and the held-out loss 1.9. What has happened, and how can the held-out loss be worse than your answer to (a)? (f) With dropout she gets 1.21 in one run and without it 1.24 in another. Two starts of the same network usually differ by 0.04. Does she keep the dropout?</p>
+<details><summary>Show the answers</summary>
+<p><b>(a)</b> ln 5 = 1.61.</p>
+<p><b>(b)</b> √100 × 0.01 × 0.707 = 0.0707. Five times: 0.0707<sup>5</sup> = 0.0000018. He's rule gives √(2/100) = 0.141, and the factor is 1.</p>
+<p><b>(c)</b> No. A signal of size 0 also gives scores of 0, and that is a guess. Print the size of the signal after each layer: it shrinks to almost nothing. Overfitting one batch does not find this reliably, because Adam can sometimes repair a small start: we built her network and tried 16 starts, and 10 of them learned their sixteen messages. The first loss finds starts that are too large, not those that are too small. So the size of the signal is not among our six checks; in a deep network, add it to check 4.</p>
+<p><b>(d)</b> Adam's first step moves nearly every weight by the step size: 0.003 ÷ 0.14 = 0.02, two parts in a hundred. Normal for the first steps; it falls later.</p>
+<p><b>(e)</b> Overfitting. On some held-out messages the network is very sure and wrong, and each of those costs far more than a guess. Stop earlier, then try dropout, weight decay, and more data.</p>
+<p><b>(f)</b> Not on this evidence: 0.03 is less than what the start alone does. Train several pairs with the same starts.</p></details></details>
+<p><b>What is still missing.</b> All networks of this part read a list of clues, and each clue had its own weights. In a picture the same edge can appear anywhere, and in a text the same word. Must a network learn it again for every place? Part 4 begins there, with lesson 12, Convolutional networks: one small detector, tried everywhere.</p>
+</section>
+
+<section id="dt-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="dt-qa"><summary>Your training loss does not go down. What do you do?</summary><p>Say the order and what each check rules out. First loss against ln K (scale, start, loss function). One decoded batch with its labels (data). Overfit 10 to 20 examples: if that fails, it is code, initialisation or learning rate, and I look at dead units, at the update-to-weight ratio, and at the loss of a perfect prediction. If it passes, I check the labels, the shuffling and the learning rate of the full run. Then one change at a time.</p></details>
+<details class="dt-qa"><summary>What should the initial loss be for a 1,000-class classifier, and what if it is not?</summary><p>−ln(1/1000) = 6.9. Much higher: logits too large, from unscaled inputs or a last layer started too large. ln of the batch size: softmax over the wrong dimension. Much lower: a bug in the loss (averaged twice, say), or an output bias set to the class shares; a leak cannot show here, since nothing has been learned yet. With very unequal classes that last one is a good idea, because the first steps are then not spent on learning the shares.</p></details>
+<details class="dt-qa"><summary>Overfitting a single batch works, the full run does not. What does that tell you?</summary><p>Forward pass, loss, gradients and optimiser can work together. Suspects: labels that do not match, data that is not shuffled, a learning rate that suits a few examples only, or simply a hard problem. It does not prove the code correct: a wrong evaluation or a learning rate somewhat too high can pass.</p></details>
+<details class="dt-qa"><summary>What are dead ReLUs, how do you find them, what do you do?</summary><p>Units whose input is negative for every example: output 0, gradient 0, so their own weights stop changing (a unit in a later layer can still wake up when the layers before it move). Count, per layer, the units that are 0 on a whole batch; some are normal, a full layer is not. Causes: a learning rate that is too high, a negative bias. Correct the cause and start again; in our test the huge step had also blown up the weights, so the old small rate could no longer move them; a larger rate and more passes saved 22 of 32 runs, but a new start was cheaper and better. Leaky ReLU or GELU keep a slope on the negative side.</p></details>
+<details class="dt-qa"><summary>What is the update-to-weight ratio?</summary><p>The norm of the change of a weight matrix in one step, divided by the norm of the matrix. CS231n's rough rule is 1e-3. It turns "is the learning rate right?" into a number per layer. 0 means that no step reaches these weights: the optimiser holds others, they are frozen, or no gradient arrives. Near 1 means that a step overwrites them. Log it from step 1: after a blow-up the weights are huge and the ratio looks healthy again.</p></details>
+<details class="dt-qa"><summary>What happens if you forget zero_grad()?</summary><p>PyTorch adds gradients up, so each step uses the sum of all past ones. With plain steps that is momentum without any forgetting: at first the loss falls faster, but the sum keeps growing and soon hardly points downhill, so the training loss turns up. On purpose, for a few batches, it is gradient accumulation, which imitates a larger batch.</p></details>
+<details class="dt-qa"><summary>Your model gets 99% on the test set. What now?</summary><p>I ask what I had reason to expect: the simplest rule, a person, an older model. Then I look for leaks: duplicates across the split, the same customer or a later time on both sides, scaling fitted on all data, a feature written after the event. I remove the strongest feature and see how far it falls, and test on data collected later.</p></details>
+<details class="dt-qa"><summary>A new setting is 0.3% better in one run. Do you adopt it?</summary><p>Not yet. I compare with the spread between random seeds, run both settings on the same seeds, and count pairs. Both sides get the same number of tries. The Tuning Playbook gives the same advice: run the best trial several times before adopting a change, and weigh the gain against the complexity it adds.</p></details>
+</section>
+</div>

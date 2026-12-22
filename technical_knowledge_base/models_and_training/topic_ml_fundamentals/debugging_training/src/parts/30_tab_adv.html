@@ -1,0 +1,87 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<h2>Advanced: symptoms, numbers that break, and runs that differ</h2>
+<p>A reference to come back to; nothing here is needed for the lesson. A1 a table from symptom to check, A2 finding the first NaN, A3 loss scaling, A4 why two runs of the same program differ, A5 what changes for large runs, A6 more checks from the sources, A7 how this lesson's numbers were made. Here the usual words are used: <b>learning rate</b> (step size), <b>logits</b> (scores), <b>gradient</b> (slopes).</p>
+
+<section id="dt-a1">
+<h3>A1. From symptom to check</h3>
+<p>The short form of the tab {{When training goes wrong|#t-debug}}, which has a recorded run for most rows. The order within a row is a judgement from the sources and our runs; no study counts how often each cause is the culprit.</p>
+<div class="tw"><table class="dt-t"><thead><tr><th>symptom</th><th>suspects, first one first</th><th>check</th></tr></thead><tbody>
+<tr><td>NaN or inf</td><td>learning rate too high or no warmup; log(0) or exp overflow in the loss; weights started too large; a non-finite input; fp16 overflow</td><td>does it go at a third of the rate? then A2</td></tr>
+<tr><td>flat from the start, at ln K</td><td>learning rate far too low; optimiser holds other parameters; a layer frozen or cut off by <code>.detach()</code>; a dead start</td><td>one batch by heart; update ratio</td></tr>
+<tr><td>flat at the class shares</td><td>labels do not fit the inputs; dead layer; broadcasting in the loss</td><td>one batch by heart; loss of a perfect answer</td></tr>
+<tr><td>swings that do not shrink</td><td>learning rate too high; batch too small; unscaled inputs; data in a fixed order</td><td>a third of the rate; a larger batch; shuffle</td></tr>
+<tr><td>falls, then a plateau</td><td>it is done; the schedule reached 0; units dying; a floor in the loss (label smoothing, softmax twice)</td><td>plot the rate that was applied; silent units; loss of a perfect answer</td></tr>
+<tr><td>training falls, held-out rises</td><td>overfitting; or held-out data prepared differently</td><td>is the gap there at step 0? Then it is the pipeline</td></tr>
+<tr><td>both stay high</td><td>model too small; too few steps; too much weight decay or dropout</td><td>switch the brakes off; a wider model</td></tr>
+<tr><td>accuracy good, rare class missed</td><td>accuracy hides it; threshold 0.5</td><td>precision and recall ({{Evaluation metrics|n:3c65c17b0d0d81a29acef722e842a29b}})</td></tr>
+<tr><td>held-out far too good</td><td>a leak; duplicates across the split</td><td>remove the strongest feature; split by customer or by time ({{Overfitting and honest splits|n:43e5c17b0d0d81719e24dce5c50683ca}})</td></tr>
+</tbody></table></div>
+<p><b>A worked case: a layer that collapsed.</b> {{From a line to a network|n:3c65c17b0d0d819f8049c255e6f206e2#s-dead}} trains a digits network of three layers of 128 ReLU units at several learning rates. At 0.08 all five runs lost a whole layer and ended at a guess; leaky ReLU at the same rate blew up instead. So when units die, try a lower rate before another activation: the rate was the cause there, not the bend.</p>
+<p><b>Mistakes that look like a training fault</b>, each explained by its owner:</p>
+<ul>
+<li>BatchNorm judged in training mode, or trained with tiny batches: call <code>model.eval()</code>, use GroupNorm or synchronised BatchNorm when each device sees few examples, and compute the running averages again after fine-tuning on new data ({{Initialisation and normalisation|n:3c65c17b0d0d81369e1cc38ed4e11d48}}).</li>
+<li>A learning rate copied from another rule: the averaged form of momentum needs one 10 times larger than PyTorch's at β = 0.9, and Adam's and SGD's rates have nothing to do with each other ({{Optimisers|n:3c65c17b0d0d817080bbc90954681d09}}).</li>
+<li>A checkpoint from the middle of a cosine schedule judged as a finished run: its rate was still high ({{Optimisers|n:3c65c17b0d0d817080bbc90954681d09}}).</li>
+<li>A schedule-free model judged at its training weights instead of its averaged ones (same page).</li>
+<li>A scaler fitted on all the data, or a constant input divided by almost 0 ({{Overfitting and honest splits|n:43e5c17b0d0d81719e24dce5c50683ca}}).</li>
+</ul>
+</section>
+
+<section id="dt-a2">
+<h3>A2. Finding the first NaN</h3>
+<p>A NaN spreads: any sum that contains one is NaN, so one bad number in one gradient poisons every weight it touches, and the loss you see is the last victim. Look for the first.</p>
+<ol>
+<li>Test the batch: <code>torch.isfinite(x).all()</code>.</li>
+<li>Test the loss before <code>backward()</code>. If it is finite there, the NaN is born on the way back.</li>
+<li>Run that one step under <code>torch.autograd.set_detect_anomaly(True)</code>. PyTorch then stops at the first backward function that returns a NaN and prints where its forward operation was called. The documentation asks you to use it only for debugging, because the tests slow the program down.</li>
+<li>Look at the gradient norm of the steps before: a norm that climbs for some steps points at the learning rate, a single jump at one batch or one operation.</li>
+</ol>
+<p>Usual birthplaces: <code>log(0)</code> in a loss written by hand (take <code>log_softmax</code>, <code>cross_entropy</code> or the <code>_with_logits</code> functions, which work with logarithms throughout); a division by a standard deviation of 0; the square root at 0, whose slope is infinite; <code>0 × inf</code> in a masked loss. The tab {{When training goes wrong|#t-debug}} holds a recorded pair: with the loss written by hand the run ends in NaN, with the built-in one, on the same seed and batches, it stays finite.</p>
+</section>
+
+<section id="dt-a3">
+<h3>A3. Loss scaling: small numbers that vanish</h3>
+<p>Training in 16-bit floating point (fp16) saves time and memory, but its smallest positive number is about 6 × 10<sup>−8</sup> and its largest 65,504. Small gradients are rounded to 0, large ones become inf. <b>Loss scaling</b> multiplies the loss by a large factor S before the backward pass, so all gradients are S times larger and survive, and divides them by S before the step. <code>torch.amp.GradScaler</code> chooses S by itself: when it finds an inf or NaN in the gradients it skips the step and lowers S, and after a long clean stretch it raises S again.</p>
+<p>So with a scaler a few skipped steps are normal and many are a symptom. If you clip gradients, call <code>scaler.unscale_(optimizer)</code> first; otherwise you clip numbers that are S times too large. bf16 has the range of fp32 and needs no scaling, but keeps only 8 significant bits, so long sums still belong in fp32. The memory side is on {{Precision and memory|n:4385c17b0d0d8168ae36d083fc7054d8}}.</p>
+</section>
+
+<section id="dt-a4">
+<h3>A4. The same program, two results</h3>
+<p>A fixed seed makes a run repeatable on the same machine with the same versions, which is what you need to compare in pairs. It does not do more. PyTorch's notes say it plainly: "Completely reproducible results are not guaranteed across PyTorch releases, individual commits, or different platforms", nor between CPU and GPU, "even when using identical seeds".</p>
+<p>Three sources, and what to do:</p>
+<ul>
+<li><b>Random numbers.</b> <code>torch.manual_seed</code> sets PyTorch's; Python's and NumPy's have their own; a DataLoader with workers needs a <code>worker_init_fn</code> and a <code>generator</code>.</li>
+<li><b>Operations that add in any order.</b> Rounded sums depend on the order, and on a GPU the order can change. <code>torch.use_deterministic_algorithms(True)</code> picks repeatable versions or raises an error; the notes warn that they are often slower.</li>
+<li><b>The choice of algorithm.</b> <code>torch.backends.cudnn.benchmark = False</code> stops cuDNN from choosing by a race.</li>
+</ul>
+<p>A stable run forgives small differences; an unstable one enlarges them. That is why the step at which a broken run dies is not a fact to remember. And one repeatable run is still one run: a fixed seed hides the spread of section 7, it does not remove it.</p>
+</section>
+
+<section id="dt-a5">
+<h3>A5. What changes for large runs</h3>
+<p>The order of the checks stays; the price of a run changes it. Nobody trains a large language model 32 times. So:</p>
+<ul>
+<li>Every check of this lesson is made on a small copy of the model first. Faults of large runs that come from a high learning rate can be reproduced in small ones ({{Wortsman et al. 2023|https://arxiv.org/abs/2309.14322}}).</li>
+<li>The first loss is ln of the vocabulary: for 128,256 tokens ln K = 11.76.</li>
+<li>Gradient norm, applied learning rate, update ratio and skipped steps are logged at every step, because you cannot go back and look.</li>
+<li>Checkpoints are kept often enough to restart before a spike. Spikes, their causes and how to read them: {{Reading a training run|n:4385c17b0d0d810cacc8c9989902ef54}}; the sources are in a box of {{When training goes wrong|#t-debug}}.</li>
+</ul>
+</section>
+
+<section id="dt-a6">
+<h3>A6. More checks from the sources</h3>
+<ul>
+<li><b>An input-independent baseline</b> (Karpathy): set all inputs to 0 and train. The real run must do better; if it does not, the inputs are not used. It is the loss of the share, measured instead of computed.</li>
+<li><b>Chart dependencies with backward</b> (Karpathy): make the loss the sum of the outputs of example <i>i</i> and call <code>backward()</code>. Only input <i>i</i> may get a gradient. It finds a <code>view</code> where a <code>transpose</code> was meant, and a language model that sees the next word.</li>
+<li><b>Start the last bias at the share</b>: b = ln(share ÷ (1 − share)). For our 18% that is about −1.5. On the inbox it was better in 30 of 32 pairs, by 0.006.</li>
+<li><b>Scientific, nuisance and fixed settings</b> (Tuning Playbook): the one whose effect you want to know; those that must be tuned again for each of its values so that the comparison is fair; those you leave alone. Section 7's batch of 256 is an example: with the step size left at 0.003 it looked far worse than it is.</li>
+<li><b>Gradient clipping as a gauge</b> (Tuning Playbook): put the threshold near the 90th percentile of the norms you logged. If most steps are clipped, lower the learning rate instead ({{Optimisers|n:3c65c17b0d0d817080bbc90954681d09}}).</li>
+</ul>
+</section>
+
+<section id="dt-a7">
+<h3>A7. How this lesson's numbers were made</h3>
+<p>All runs: the course's simulated inbox, seeds 0 to 3, 6,000 messages each, split by customer into about 4,200 training and 1,800 held-out ones; clues scaled with the training average and standard deviation; a network 6-64-64-1 with ReLU and PyTorch's own start; Adam at 0.003, batches of 64, four passes, unless a row says otherwise. Each row is 8 starts on 4 inboxes, 32 runs. torch 2.16.0 on a CPU with 3 threads; another version or thread count changes the last digits. Losses in tables are averages, except the losses on sixteen messages in section 3, which are medians. Curves are medians over the 32 runs, averaged over six steps; silent shares and update ratios are medians too.</p>
+<p>The faults: labels permuted once; bases of the first layer set to −30; step size 1.0 or 0.000003; training messages sorted by label and never shuffled; <code>zero_grad()</code> left out (plain steps, 0.1). The digits are scikit-learn's 1,797 images of 8 × 8 pixels, 1,200 for training, 64-64-64-10, 20 starts. The runs share four inboxes, so 32 pairs are not 32 independent proofs: we say "probably" when the gain is small. Scripts: <code>src/compute.py</code>, <code>src/build_it.py</code>.</p>
+</section>
+</div>

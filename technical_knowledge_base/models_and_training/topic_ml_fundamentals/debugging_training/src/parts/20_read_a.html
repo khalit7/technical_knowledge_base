@@ -1,0 +1,108 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="rd-nav">
+<a href="#dt-start">Start</a><a href="#dt-first">1 First loss</a><a href="#dt-data">2 Look at a batch</a><a href="#dt-batch">3 Overfit one batch</a><a href="#dt-inside">4 Look inside</a><a href="#dt-curve">5 Loss curve</a><a href="#dt-result">6 Judge the result</a><a href="#dt-one">7 Change one thing</a><a href="#dt-case">8 The whole method</a><a href="#dt-build">Build it</a><a href="#dt-end">Summary</a><a href="#dt-part">Part 3 closes</a><a href="#dt-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="dt-start">
+<h2>Two runs, one bad loss. What is wrong with each?</h2>
+<p><b>Where we are.</b> Lessons 7 to 10 built a network that trains: units with a bend, a start that keeps the signal alive, an optimiser, and brakes against memorising. At work something goes wrong and nobody tells you which part it is.</p>
+<p><b>The problem.</b> Two colleagues train the same network on the inbox: is this message urgent? Both runs finish without an error, and both are bad. On held-out messages run A ends at a loss of 0.49 and run B at 0.48. A healthy run ends at 0.30. Both answer "not urgent" to every message. (To rule out luck, we trained every version 32 times: 8 random starts on each of 4 inboxes. Numbers are averages.)</p>
+<p>In one run the labels were mixed up, so each message carries the answer of another. In the other, every unit of the first hidden layer gives 0 for every message. The two need opposite repairs: one a new data file, the other a new start. Look at the curves on the right. B begins more slowly, but smaller steps would do that too. After 70 steps they lie on top of each other.</p>
+<p>Which cheap check catches which run? And in what order do you check, when you do not even know the possible causes?</p>
+<p><b>At the end you can</b> take a run that went wrong, find the cause with a few cheap checks, and prove your repair.</p>
+<nav class="dt-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#dt-first">First loss, and the loss of always giving the share</a></li><li><a href="#dt-data">Looking at a batch</a></li><li><a href="#dt-batch">Overfitting one batch</a></li><li><a href="#dt-inside">Silent units, the update ratio and the loss of a perfect answer</a></li><li><a href="#dt-curve">The loss curve</a></li><li><a href="#dt-result">Training, held-out and new data</a></li><li><a href="#dt-one">Changing one thing at a time</a></li><li><a href="#dt-case">The order of the checks</a></li></ol>
+<p>Ideas 1 to 6 are <b>six checks</b>, the cheapest first. Checks 1 to 4 need a minute; 5 and 6 need a full run. They keep these numbers everywhere on this page. Idea 7 proves a repair, and idea 8 walks down the list with an unknown run until a check fails.</p></nav>
+<p><b>Words from before.</b> The <b>loss</b> of one message is −ln of the probability that the model gave to the true answer; we print averages. A <b>batch</b> is the handful of messages used for one <b>step</b>; a <b>pass</b> goes through all training messages once. The <b>share</b> is the part of the messages that is urgent, about 18%. A <b>unit</b> adds up its inputs times its <b>weights</b>, plus its <b>base</b> (bias), and ReLU turns a negative sum into 0. A layer's weights form a <b>table</b>. The network ends in one number, the <b>score</b>, which becomes a probability. The <b>start</b> is the random weights before the first step. A <b>slope</b> says how the loss changes with one weight. A <b>plain step</b> moves each weight by −(<b>step size</b> × slope); <b>Adam</b> also gives each weight a step of its own (lesson 9).</p>
+<p class="small">You need lesson 10, {{Regularisation|n:3c65c17b0d0d81e988b5c3cb5e197f98}}, and the lessons before it in this part. The inbox is <b>simulated</b>, so results here are facts about this inbox; section 8 says what is known beyond it. The network: 6 clues in, two hidden layers of 64 ReLU units, Adam with step size 0.003, batches of 64, four passes (about 260 steps). Closed boxes are optional.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dt-ttl">Two broken runs: after 70 steps the curves are one</div>
+<div class="dt-fig" id="dt-twf"></div>
+<p class="dt-cap">Training loss. At each step we took the middle value of the 32 runs, then averaged six steps at a time to calm the line. Nothing in the right half says that these are two different faults.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="dt-first">
+<h2><span class="num">1</span>First loss: what should the loss be before anything is learned?</h2>
+<p class="dt-def"><b>First loss</b>: the loss of the untrained network on its first batch. You can work out what it should be before you run anything, so it is the cheapest check there is.</p>
+<h3>Line 1: the loss of guessing</h3>
+<p>A new network has small random weights. Each score is a sum of many small numbers, some positive and some negative, so it ends up near 0. A score of 0 means a probability of one half. So whatever the true answer is, it got 0.5:</p>
+<p>loss = −ln 0.5 = ln 2 = <b>0.693</b>.</p>
+<p>With more classes the guess is spread thinner. For ten kinds of handwritten digits each kind gets 1/10, so the loss is −ln(1/10) = ln 10 = 2.303. For $K$ classes it is ln $K$. Measured:</p>
+<div class="tw"><table class="dt-t"><thead><tr><th>network</th><th class="n">expected</th><th class="n">measured first loss</th><th class="n">lowest and highest</th></tr></thead><tbody>
+<tr><td>inbox, yes or no, 32 starts</td><td class="n">0.693</td><td class="n">0.690</td><td class="n">0.629 to 0.733</td></tr>
+<tr><td>digits, 10 classes, 20 starts</td><td class="n">2.303</td><td class="n">2.306</td><td class="n">2.276 to 2.327</td></tr>
+</tbody></table></div>
+<p>It is never exact, because random weights are small and not 0. But 6.7 instead of 0.69 is a fault: some scores are huge. So is 0.1, because an untrained network cannot know anything yet. A first loss that is too low usually means that the loss itself is computed wrongly, for example divided by the batch size twice. (Another cause is harmless: the last base was set to the share on purpose, and the first loss is then line 2 below.)</p>
+<p>A right first loss proves little. Section 8 has a run whose first loss is perfect and whose loss function is broken.</p>
+<h3>Line 2: always giving the share</h3>
+<p>The first thing a network learns needs no clues at all: that most messages are not urgent. Moving one number, the last base, is enough for that. Among our held-out messages 18.5% are urgent. Give everybody the probability 0.185. The urgent ones cost −ln 0.185 = 1.687 each, the others −ln 0.815 = 0.205:</p>
+<p>loss = 0.185 × 1.687 + 0.815 × 0.205 = 0.312 + 0.167 = 0.479, <b>about 0.48</b>.</p>
+<p>That is the loss of <b>always giving the share</b>. No single probability for everybody does better. No clue has helped with it.</p>
+<h3>Now read a healthy run</h3>
+<p>The healthy run starts on the first line. After about 15 steps it crosses the second one. <b>Only a held-out loss below the second line shows that the clues have helped.</b> (The training loss can dip a little below it by memorising alone: run A's ends at 0.47.) The healthy run ends at 0.28 on training messages and 0.30 on held-out ones. Keep the 0.30 as a <b>line 3</b>, the result of the last run you trusted: a new run should come at least that far.</p>
+<p>Runs A and B stop <i>on</i> the second line: they learned the share, and gained nothing from the clues.</p>
+<pre class="dt-code"># y_train: one yes-or-no label per message
+share = y_train.float().mean()
+always = -(share * share.log()
+           + (1 - share) * (1 - share).log())
+# draw always and ln 2 into every plot</pre>
+<div class="dt-chk"><b>Check yourself.</b> A network with 1,000 classes prints a first loss of 6.9, another one 25. What do you conclude?<details><summary>Show the answer</summary><p>ln 1000 = 6.91, so the first is guessing, as it should. The second is far more wrong than a guess: it gives the true class a probability of about e<sup>−25</sup>. A new network that is this sure of itself has scores that are far too large. Look at the size of the inputs and of the starting weights.</p></details></div>
+<div class="dt-recap"><div class="k">So far</div><p>Two lines, known in advance, turn a loss into a statement: guessing, only the share, or a gain from the clues. <b>Next:</b> what makes a first loss far too high?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dt-ttl">A healthy run with its reference lines</div>
+<div class="dt-fig" id="dt-okf"></div>
+<p class="dt-cap">Training loss of the healthy network (the middle one of 32 runs, smoothed over six steps). Above 0.693 a run is worse than a guess. Between 0.69 and 0.48 it is on its way to the share. Well below 0.48 the clues help. The dashed line at 0.303 is what a good run reaches on held-out messages.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="dt-data">
+<h2><span class="num">2</span>Looking at a batch: what does the network really get?</h2>
+<p class="dt-def"><b>Looking at a batch</b>: print one batch at the last moment before it enters the network, after all loading, scaling and shuffling, turn it back into something you can read, and put the labels beside it. Then compare the labels with the clues, over <i>all</i> training messages.</p>
+<p>Not the file on disk: much goes wrong on the way to the batch.</p>
+<h3>First the sizes</h3>
+<p>Our network gets clues that were scaled: subtract the average, divide by the standard deviation (lesson 1). Three versions of the same clues, and what they do:</p>
+<div class="tw"><table class="dt-t"><thead><tr><th>clues as the network gets them</th><th class="n">account age, average</th><th class="n">first loss</th><th class="n">held-out loss at the end</th></tr></thead><tbody>
+<tr class="on"><td>scaled</td><td class="n">0</td><td class="n">0.69</td><td class="n">0.303</td></tr>
+<tr><td>not scaled, age in days</td><td class="n">194</td><td class="n">6.7</td><td class="n">0.409</td></tr>
+<tr><td>not scaled, age in minutes</td><td class="n">279,936</td><td class="n bad">thousands</td><td class="n bad">huge</td></tr>
+</tbody></table></div>
+<p>One clue in the wrong unit, and the first loss is between 1,100 and 18,000 (32 starts, each measured on 512 messages to calm the luck of a single batch): each unit multiplies the clue by a weight, so a huge clue makes a huge score, and a huge score is a very sure answer. With days the network usually still learns, only worse, and no error is raised. The first loss can miss this fault (with days, one single batch happened to give 0.41); the printed averages of the batch show it every time.</p>
+<h3>Then the labels: eight by eye</h3>
+<p>Here are eight messages of a suspect batch, four of each label, turned back into hours, marks and days. Read it as if you had to answer the mail:</p>
+<div class="tw"><table class="dt-t"><thead><tr><th class="n">hours waited</th><th class="n">exclamation marks</th><th class="n">account age, days</th><th>label in the batch</th></tr></thead><tbody>
+<tr><td class="n">6.4</td><td class="n">2</td><td class="n">32</td><td>urgent</td></tr>
+<tr><td class="n">13.0</td><td class="n">2</td><td class="n">1,017</td><td>urgent</td></tr>
+<tr><td class="n">4.5</td><td class="n">1</td><td class="n">30</td><td>urgent</td></tr>
+<tr><td class="n">6.6</td><td class="n">1</td><td class="n">300</td><td>urgent</td></tr>
+<tr class="on"><td class="n">31.0</td><td class="n">0</td><td class="n">3</td><td>not urgent</td></tr>
+<tr class="on"><td class="n">14.1</td><td class="n">6</td><td class="n">11</td><td>not urgent</td></tr>
+<tr><td class="n">18.6</td><td class="n">1</td><td class="n">4</td><td>not urgent</td></tr>
+<tr><td class="n">12.2</td><td class="n">1</td><td class="n">217</td><td>not urgent</td></tr>
+</tbody></table></div>
+<p>A three-day-old customer who has waited 31 hours, and one with six exclamation marks: not urgent? Suspicious, but eight messages prove nothing.</p>
+<h3>Then all training messages, by average</h3>
+<p>Average a clue for each label. Use the whole training set, about 4,200 messages: a batch of 64 has only about 11 urgent ones, too few.</p>
+<div class="tw"><table class="dt-t"><thead><tr><th>average hours waited</th><th class="n">marked urgent</th><th class="n">marked not urgent</th></tr></thead><tbody>
+<tr><td>labels as they should be</td><td class="n">15.0</td><td class="n">9.8</td></tr>
+<tr class="on"><td>labels of the suspect batch's run</td><td class="n">10.9</td><td class="n">10.7</td></tr>
+</tbody></table></div>
+<p>With the right labels, urgent messages waited longer. In the suspect run the gap is 0.2 hours, and luck alone gives about 0.4. The other clues show no gap either. <b>That is a suspicion, not a proof.</b> The labels may be mixed up. Or the clues are useless, or they count only together (lesson 7), and then the averages are equal too. The source decides: look up twenty messages in the original file and compare their labels by hand. Here they differ. These labels are mixed up.</p>
+<pre class="dt-code">x, y = next(iter(loader))     # what the training loop gets
+print(x.mean(0), x.std(0), y.float().mean())
+print((x * sd + mean)[:8], y[:8])   # turned back; labels
+
+# sd, mean: of the training clues, as used for scaling
+for label in (1, 0):          # ALL training messages
+    print(label, x_train[y_train == label].mean(0) * sd + mean)</pre>
+<p><b>The limit.</b> Looking works when a person can judge an example: hard for six numbers, easy for pictures and texts. The next check needs no such eye.</p>
+<div class="dt-recap"><div class="k">So far</div><p>A printed batch shows wrong units and lets you doubt the labels; an average per label over all training messages shows whether they go with the clues at all; equal averages are a suspicion, and the original file decides. Both cost a minute. <b>Next:</b> the data look right, and it still does not learn.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dt-ttl">Do the labels have anything to do with the clues?</div>
+<div class="dt-fig" id="dt-lbf"></div>
+<p class="dt-cap">Average hours waited, by label, about 4,200 training messages. In the suspect run the two bars are almost equal: nothing is left to learn from this clue.</p>
+</div></div></div></div>

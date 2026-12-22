@@ -4,7 +4,7 @@ Build: `sh build.sh` writes `../index.html` from `parts/`.
 
 Shape (agreed with Khalid 2026-10-03): the Reading tab follows one training step (data and init, forward, loss, backward, update, regularise, measure), each component at the moment it acts, then the four threads that cut across the bands. Tabs: Training lab (component swap, trained live), Defaults across models (what landmark models used), When training goes wrong (symptom to cause to fix; the child page "Debugging training" is folded in here and in the Reading tab), Further reading. Nine child pages stay.
 
-Part ownership (parallel build): `20_read*` and `39_tab_more*` Reading and Further reading; `32_*` lab (ids `lb-`); `33_*` defaults (ids `df-`); `34_*` debugger (ids `dg-`). CSS scoped under each tab id. Data and scripts per tab in `data/` and a subfolder named after the tab.
+Part ownership (parallel build): `20_read*` and `39_tab_more*` Reading and Further reading; `32_*` lab and `34_*` debugger moved to lesson 11 (`../debugging_training/src/`) on 2026-12-22; `33_*` defaults (ids `df-`). CSS scoped under each tab id. Data and scripts per tab in `data/` and a subfolder named after the tab.
 
 ## Rebuilt as lesson 0 (2026-12-22 course)
 The page is now the root and lesson 0 of the ML fundamentals course (plan: `course.md`; world: `world/README.md`; this lesson's plan: `lesson_plan.md`). Where older sections below say "Reading tab", read "Advanced tab".
@@ -16,7 +16,7 @@ The page is now the root and lesson 0 of the ML fundamentals course (plan: `cour
 - **Corrected in the old text**: L2 with momentum (coupled L2 passes through the momentum too, step 6 and thread 4); AdamW as the default of most, not all, LLMs (Muon since 2025); "sees most data about once" qualified; feed-forward ratios in Defaults (2.57x to 5.4x); reading times on the cards of Further reading and of the Advanced tab.
 - **Review round 1**: section 2 shows the three-number model as a line (new figure `l0-gf`, its own split); section 4 has a fourth step (the row no line gets right) and a table of costs; section 7 says how a label is drawn before the table; section 8 is two tables. Advanced: letters, Xavier for tanh only, Shampoo's AlgoPerf result, random search and warmup softened.
 - **Generated parts**: `lesson0/make_static.mjs` (run by `build.sh`) writes `11_strip`, `20_read_b_cards`, `20_read_d_ninth`, `20_read_v_map`. When a lesson publishes, add its id to LINKS and its time to TIMES there and take its old page out of `20_read_w_old.html`. `lesson0/l0_numbers.py` writes `lesson0/l0.json` and `22_js_l0_data.js`.
-- **Checks**: `lesson0/check_lesson.py` (tables, code, output, every decimal), `lesson0/check_figs.mjs` (the figures), `../../../../html_utils/term_order.py`; the older checks (`check_read.mjs`, `check_stages.mjs`, `read/`, `lab/`, `defaults/`, `debug/`) now open the Advanced tab and ignore the buddy's failed fetch of its index from a local file.
+- **Checks**: `lesson0/check_lesson.py` (tables, code, output, every decimal), `lesson0/check_figs.mjs` (the figures), `../../../../html_utils/term_order.py`; the older checks (`check_read.mjs`, `check_stages.mjs`, `read/`, `defaults/`; the lab and debug checks went to lesson 11) now open the Advanced tab and ignore the buddy's failed fetch of its index from a local file.
 
 **Review (2026-12-22)**, two rounds; raw reports in `review/2026-12-22_*`.
 

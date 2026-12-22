@@ -20,7 +20,7 @@ try {
       if (t.querySelectorAll('.s3sp').length !== 8) out.push('splits ' + t.querySelectorAll('.s3sp').length);
       t.querySelectorAll('.l0-fig').forEach(f => { const s = f.querySelector('svg'); if (!s) return out.push('empty ' + f.id); const a = s.getBoundingClientRect(); s.querySelectorAll('text').forEach(x => { const q = x.getBoundingClientRect(); if (q.right > a.right + 2 || q.left < a.left - 2) out.push(f.id + ' cuts ' + x.textContent) }) });
       t.querySelectorAll('a[href^="#"]:not([data-tab])').forEach(a => { if (!document.getElementById(a.getAttribute('href').slice(1))) out.push('dead link ' + a.getAttribute('href')) }); return out }); r.forEach(say);
-    await p.click('button[data-t=t-lab]'); await p.$eval('#l0-strip a[href="#l0-part-3"]', a => a.click()); await wait(300); if (!(await p.$eval('#t-read', e => !e.hidden))) say('strip link did not open Reading');
+    await p.click('button[data-t=t-defaults]'); await p.$eval('#l0-strip a[href="#l0-part-3"]', a => a.click()); await wait(300); if (!(await p.$eval('#t-read', e => !e.hidden))) say('strip link did not open Reading');
     const q = await b.newPage(); await q.goto(url + '#rd-s5'); await wait(500); if (await q.$eval('#t-adv', e => e.hidden)) say('#rd-s5 did not open Advanced'); await q.close(); await p.close();
   }
 } finally { await b.close() }
