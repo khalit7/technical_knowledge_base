@@ -48,5 +48,5 @@
     $('slP').innerHTML='<b>'+NM[fn]+(k!==1?', inputs × '+k:'')+'.</b> '+msg[fn];
   }
   RD.seg($('slF'),m=>{fn=m;draw()});RD.seg($('slK'),m=>{k=+m;draw()});
-  RD.onRender(draw);draw();RD.onResize(draw);
+  RD.onRender(draw,'t-adv');draw();addEventListener('resize',draw);
 })();

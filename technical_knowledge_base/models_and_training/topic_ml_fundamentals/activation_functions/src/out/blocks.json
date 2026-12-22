@@ -1,0 +1,18 @@
+{
+ "b1": {
+  "code": "import numpy as np\n\nclues = np.array([[0, 0], [0, 1], [1, 0], [1, 1]])   # one row per case: regular, long wait\nW1 = np.array([[-1, 1],                              # unit 1: long - regular\n               [1, -1]])                             # unit 2: regular - long\nW2, base = np.array([2, 2]), -1\n\nsums = clues @ W1.T                                  # .T turns W1, because here each case is a row; one column per unit\nh = np.maximum(0, sums)                              # the bend\nprint(\"hidden layer\\n\", h)\nprint(\"scores          \", h @ W2 + base)\nprint(\"without the bend\", sums @ W2 + base)\n",
+  "out": "hidden layer\n [[0 0]\n [1 0]\n [0 1]\n [0 0]]\nscores           [-1  1  1 -1]\nwithout the bend [-1 -1 -1 -1]\n"
+ },
+ "b2": {
+  "code": "import torch\nfrom torch import nn\n\nx = torch.tensor(clues, dtype=torch.float32)\ny = torch.tensor([0., 1., 1., 0.])                   # urgent: new and long, regular and short\n\ndef learn(units, start):\n    torch.manual_seed(start)\n    model = nn.Sequential(nn.Linear(2, units), nn.ReLU(), nn.Linear(units, 1))\n    for table in (model[0], model[2]):               # start: random weights, bases 0\n        nn.init.normal_(table.weight)\n        nn.init.zeros_(table.bias)\n    optimiser = torch.optim.Adam(model.parameters(), lr=0.03)\n    for step in range(1500):\n        loss = nn.functional.binary_cross_entropy_with_logits(model(x)[:, 0], y)\n        optimiser.zero_grad()\n        loss.backward()\n        optimiser.step()\n    return model, loss.item()\n\nfor units in (2, 8):\n    losses = [learn(units, start)[1] for start in range(20)]\n    print(units, \"units, starts 0 to 9:\", *(f\"{l:.3f}\" for l in losses[:10]))\n    print(\"  all four cases right:\", sum(l < 0.01 for l in losses), \"of 20 starts\")\n",
+  "out": "2 units, starts 0 to 9: 0.347 0.477 0.477 0.478 0.693 0.001 0.347 0.693 0.477 0.477\n  all four cases right: 2 of 20 starts\n8 units, starts 0 to 9: 0.000 0.000 0.477 0.000 0.000 0.000 0.000 0.000 0.001 0.000\n  all four cases right: 19 of 20 starts\n"
+ },
+ "b3": {
+  "code": "def never_on(model, inputs):\n    \"\"\"How many hidden units are 0 for every one of these inputs?\"\"\"\n    h = model[1](model[0](inputs))                   # after the ReLU\n    return (h == 0).all(dim=0).sum().item()\n\nfor start in range(5):\n    model, loss = learn(2, start)\n    print(f\"start {start}: loss {loss:.3f}, units never on: {never_on(model, x)} of 2\")\n",
+  "out": "start 0: loss 0.347, units never on: 0 of 2\nstart 1: loss 0.477, units never on: 1 of 2\nstart 2: loss 0.477, units never on: 1 of 2\nstart 3: loss 0.478, units never on: 1 of 2\nstart 4: loss 0.693, units never on: 2 of 2\n"
+ },
+ "b4": {
+  "code": "class SwiGLU(nn.Module):\n    def __init__(self, d, hidden):\n        super().__init__()\n        self.gate = nn.Linear(d, hidden, bias=False)\n        self.value = nn.Linear(d, hidden, bias=False)\n        self.down = nn.Linear(hidden, d, bias=False)\n\n    def forward(self, x):\n        return self.down(nn.functional.silu(self.gate(x)) * self.value(x))\n\ncount = lambda m: sum(p.numel() for p in m.parameters())\nd = 768\nplain = nn.Sequential(nn.Linear(d, 4 * d, bias=False), nn.GELU(), nn.Linear(4 * d, d, bias=False))\nprint(\"plain, 4 d wide     \", f\"{count(plain):,}\")\nprint(\"SwiGLU, 4 d wide    \", f\"{count(SwiGLU(d, 4 * d)):,}\")\nprint(\"SwiGLU, 8 d / 3 wide\", f\"{count(SwiGLU(d, 8 * d // 3)):,}\")\n",
+  "out": "plain, 4 d wide      4,718,592\nSwiGLU, 4 d wide     7,077,888\nSwiGLU, 8 d / 3 wide 4,718,592\n"
+ }
+}

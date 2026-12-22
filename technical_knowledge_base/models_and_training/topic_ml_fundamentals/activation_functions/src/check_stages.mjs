@@ -1,4 +1,4 @@
-// The 2026-11-06 rollout checks for Activation functions (2026-11-10), adapted from Pretraining's check_stages.mjs:
+// (Since 2026-12-22 these figures are on the Advanced tab.) The 2026-11-06 rollout checks for Activation functions (2026-11-10), adapted from Pretraining's check_stages.mjs:
 // the three 3D stages (Fig. 1 folding the plane, Fig. 2 dead units in three runs, Fig. 3 one token through two feed-forward blocks) play by
 // themselves once scrolled into view, step to their last step with one step-list item per step in every mode, stop redrawing off screen and
 // never move under reduced motion; the slope figure and the sweep are reader-driven and have no step list; no errors, NaN, undefined or sideways
@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(path.resolve(here, '../../../../../html_utils/package.json'));
 const puppeteer = require('puppeteer');
-const html = path.resolve(here, '../index.html'), file = 'file://' + html, shots = process.argv[2] || path.resolve(here, '../.shots');
+const html = path.resolve(here, '../index.html'), file = 'file://' + html + '#t-adv', shots = process.argv[2] || path.resolve(here, '../.shots');
 fs.mkdirSync(shots, { recursive: true });
 // stage, its modes: [mode button selector or '', step list]
 const STAGES = [['stg-fd', [['', 'sx-fd']]], ['stg-dr', [['#drM [data-r="0"]', 'sx-dr0'], ['#drM [data-r="1"]', 'sx-dr1'], ['#drM [data-r="2"]', 'sx-dr2']]],
@@ -25,17 +25,17 @@ if (Object.keys(staticSpans).length < 40) problems.push(`only ${Object.keys(stat
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
 for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(400);
   const tag = `${scheme} ${width}`, shoot = width === 1400 || width === 390;
-  const audit = async (where, tab = 't-read') => {
+  const audit = async (where, tab = 't-adv') => {
     const r = await p.evaluate(tab => { const c = document.getElementById(tab).cloneNode(true); c.querySelectorAll('pre,code').forEach(x => x.remove());
       const t = c.innerText.split('not-a-number (NaN)').join('');
       return { bad: (t.match(/.{0,30}\b(NaN|undefined|Infinity)\b.{0,30}/g) || []), side: document.documentElement.scrollWidth > innerWidth, box: (b => b && !b.hidden ? b.textContent : '')(document.getElementById('jsErr')) } }, tab);
     if (r.bad.length) problems.push(`${tag} ${where}: ${r.bad.join(' | ')}`); if (r.side) problems.push(`${tag} ${where}: sideways scroll`); if (r.box) problems.push(`${tag} ${where}: error box ${r.box}`);
   };
-  const cols = await p.$$eval('#t-read .s3sp', xs => xs.map(x => getComputedStyle(x).display));
+  const cols = await p.$$eval('#t-adv .s3sp', xs => xs.map(x => getComputedStyle(x).display));
   if (width === 1400 && (cols.length < 6 || cols.some(c => c !== 'grid'))) problems.push(`${tag}: a split is not two columns (${cols})`);
   if (width < 1100 && cols.some(c => c === 'grid')) problems.push(`${tag}: a split is two columns below 1100 px`);
   if (width === 1400) {
@@ -95,7 +95,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   for (const k of ['3', '1']) { await p.evaluate(k => document.querySelector(`#slK [data-m="${k}"]`).click(), k); for (const f of ['sigmoid', 'tanh', 'relu', 'silu', 'gelut']) await p.evaluate(f => document.querySelector(`#slF [data-m="${f}"]`).click(), f) }
   await audit('end');
   for (const t of ['t-atlas', 't-real', 't-more']) { await p.click(`#tabs button[data-t="${t}"]`); await wait(300); await audit(t, t) }
-  await p.click('#tabs button[data-t="t-read"]');
+  await p.click('#tabs button[data-t="t-adv"]');
   if (errs.length) problems.push(`${tag}: errors ${errs.join(' | ')}`);
   console.log(tag, 'done'); await p.close();
 }

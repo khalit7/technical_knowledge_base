@@ -1,4 +1,23 @@
-# Visualisation ideas: Activation functions (2026-10-03)
+# Visualisation ideas: From a line to a network
+
+## Lesson 7 (2026-12-22)
+| Idea | Kind | Data | Where | Status |
+|---|---|---|---|---|
+| The corner network on the four cases | stepper | by hand | 1 | built |
+| A score made of three units, folds marked | static plot | by hand | 2 | built |
+| The four cases and the network's two edges | static plane | by hand | 2 | built |
+| Copying the inbox's curve with 1 to 8 units | buttons | simulated inbox | 2 | built |
+| The same score with and without its bends | static plot | by hand | 3 | built |
+| Loss curves of twelve starts, 2 and 8 units | buttons | 4,000 starts, the first 12 shown | 4 | built |
+| A tent folded one, two, three times | stepper | by hand | 5 | built |
+| A bend and its slope; the slope left after four layers | buttons, log plot | formulas | 6 | built |
+| One unit before and after a step that is too large | buttons | by hand | 7 | built |
+| ReLU, GELU and SiLU | static plot | formulas | 7 | built |
+| One gated unit on the four cases | buttons | by hand | 8 | built |
+| Gain over ReLU, bend alone against gated | bars | Shazeer 2020 | 8 | built |
+| The two folds of the corner network in 3D | 3D stage | by hand | 2 | not built: Fig. 1 on Advanced folds the same plane; the plane with two edges says it in 2D |
+
+## Before the course (2026-10-03)
 
 Central question: **what does the nonlinearity do to the signal and to the gradient, and what does it actually output in trained networks?**
 

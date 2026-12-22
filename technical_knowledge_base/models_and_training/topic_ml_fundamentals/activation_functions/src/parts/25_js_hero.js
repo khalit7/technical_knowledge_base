@@ -48,5 +48,5 @@
     el.innerHTML=RD.svg(W,H,s,'SwiGLU block: two projections of x, one through SiLU, multiplied, then the down projection');
   }
   function draw(){P.forEach(panel);glu()}
-  RD.onRender(draw);draw();RD.onResize(draw);
+  RD.onRender(draw,'t-adv');draw();addEventListener('resize',draw);
 })();

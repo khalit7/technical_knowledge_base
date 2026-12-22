@@ -33,7 +33,7 @@ window.AFD=(function(){
       'Source: <a href="https://arxiv.org/abs/2002.05202" target="_blank" rel="noopener noreferrer">Shazeer 2020</a>, '+(k.startsWith('p')?'Table 1':k==='glue'?'Table 2':'Table 3')+'.'}
   document.getElementById('szM').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;k=b.dataset.k;
     document.querySelectorAll('#szM button').forEach(x=>x.classList.toggle('on',x===b));draw()});
-  RD.onRender(draw);draw();addEventListener('resize',draw);
+  RD.onRender(draw,'t-adv');draw();addEventListener('resize',draw);
 })();
 // FFN width table: Llama's rounding rule against config.json, and the departures
 (function(){

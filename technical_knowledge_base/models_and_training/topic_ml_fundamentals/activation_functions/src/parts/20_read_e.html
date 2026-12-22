@@ -1,0 +1,108 @@
+<div class="s3sp"><div class="s3L">
+<section id="nn-dead">
+<h2><span class="num">7</span>ReLU and dead units: what can go wrong with a slope of 1 or 0?</h2>
+<p class="nn-def"><b>A dead unit</b> is a ReLU unit that is off for every example. It gives 0 and gets slope 0, so training cannot bring it back while its inputs stay the same.</p>
+<p>Section 4 had units that were dead from the start. A healthy unit can also be <b>killed during training</b>, by one step that is too large.</p>
+<p><b>One unit, two messages.</b> The unit has weight 0.5 and base 0.5. The clue is 1 in the first message and 3 in the second.</p>
+<ol>
+<li>The sums are 0.5 × 1 + 0.5 = 1 and 0.5 × 3 + 0.5 = 2. The unit is on for both.</li>
+<li>Say the slopes arriving at the unit are 2 and 1 (made up for the example). The ReLU's own slope is 1, so they pass unchanged.</li>
+<li>The weight's slope is slope arriving × clue, averaged: (2 × 1 + 1 × 3) ÷ 2 = 2.5. The base's is (2 + 1) ÷ 2 = 1.5.</li>
+</ol>
+<p>Now take one step against these slopes, with two step sizes:</p>
+<div class="tw"><table class="nn-t"><thead><tr><th class="n">step size</th><th class="n">new weight</th><th class="n">new base</th><th class="n">first sum</th><th class="n">second sum</th></tr></thead><tbody>
+<tr><td class="n">0.1</td><td class="n">0.5 − 0.25 = 0.25</td><td class="n">0.5 − 0.15 = 0.35</td><td class="n">0.6</td><td class="n">1.1</td></tr>
+<tr class="on"><td class="n">1</td><td class="n">0.5 − 2.5 = −2</td><td class="n">0.5 − 1.5 = −1</td><td class="n bad">−3</td><td class="n bad">−7</td></tr>
+</tbody></table></div>
+<p>After the small step the unit is still on for both. After the large one it is off for both: both slopes are 0 from now on, and it stays at −2 and −1 as long as its inputs stay the same. (In a deeper layer they change, because the layers below go on learning. There a dead unit can come back.)</p>
+<p><b>How to see it.</b> Run a large batch through the network and count the units whose output is 0 for every example: <code>(h == 0).all(dim=0).sum()</code>.</p>
+<p><b>How it looks in a real network.</b> We trained a network with three hidden layers of 128 ReLU units on small pictures of handwritten digits, from five random starts for each step size. With step sizes of 0.01 to 0.04, only one unit was dead at the end, in all 20 runs together, of 384 in each. At 0.08 all five runs lost a whole layer. Nothing gets through a layer that is all 0, so such a network gives every picture the same answer, no better than guessing. Advanced shows such a run <a href="#" data-tab="t-adv" data-to="s-dead">unit by unit</a>.</p>
+<p>(In our example 0.1 was harmless. But a step is step size × slope, and here the slopes are others. No step size is safe in general.)</p>
+<p><b>What helps:</b> a smaller step size, above all. A <b>leaky ReLU</b> keeps a small slope, 0.01, on the negative side, so no unit is ever quite without a slope. But it does not repair a step that is too large: with it, the runs at 0.08 blew up: every step overshot further, until the numbers were too big for the computer (lesson 11).</p>
+<details class="nn-chk"><summary>Check yourself (optional): is a unit that is off for 90% of the messages dead?</summary><p>And is it a fault?</p><details><summary>Show the answer</summary><p>No, and no. On the other 10% its slope is 1, and it learns from those. Units that are on only for some messages are what makes the new clues useful: $h₁$ in section 1 was on in one case of four. Dead means off for <i>every</i> example.</p></details></details>
+<h3>GELU and SiLU: smooth at the corner</h3>
+<p>Two newer bends round off ReLU's corner. <b>SiLU</b> (also called Swish) multiplies the sum by its own sigmoid: SiLU(sum) = sum × sigmoid(sum). At −1 that is −1 × 0.269 = −0.269. <b>GELU</b> has nearly the same shape: close to 0 for clearly negative sums, close to the sum itself for clearly positive ones, smooth in between.</p>
+<div class="tw"><table class="nn-t"><thead><tr><th>sum</th><th class="n">−3</th><th class="n">−1</th><th class="n">0</th><th class="n">1</th><th class="n">3</th></tr></thead><tbody>
+<tr><td>ReLU</td><td class="n">0</td><td class="n">0</td><td class="n">0</td><td class="n">1</td><td class="n">3</td></tr>
+<tr><td>GELU</td><td class="n">−0.004</td><td class="n">−0.159</td><td class="n">0</td><td class="n">0.841</td><td class="n">2.996</td></tr>
+<tr><td>SiLU</td><td class="n">−0.142</td><td class="n">−0.269</td><td class="n">0</td><td class="n">0.731</td><td class="n">2.858</td></tr>
+</tbody></table></div>
+<details class="nn-why"><summary>Where do GELU's values come from?</summary><p>Take random numbers from the bell curve (the normal distribution, average 0, spread 1), where most numbers lie near 0. GELU multiplies the sum by the share of them that lie below it. Below −1 lie 15.9%, so GELU(−1) is −1 × 0.159 = −0.159. SiLU uses the sigmoid instead of this share.</p></details>
+<p>Just below 0 both dip a little under 0, and there the slope is not exactly 0: a unit that is a little "off" still learns. <b>On our inbox it makes no difference:</b> two layers of 32 get a loss of 0.276 with ReLU, 0.276 with GELU and 0.274 with SiLU.</p>
+<div class="nn-recap"><div class="k">So far</div><p>ReLU passes slopes whole or not at all; its smooth relatives soften the edge. <b>Next:</b> today's language models use something that is more than a new bend.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="nn-ttl">One step, two step sizes: the second kills the unit</div>
+<div class="chips" id="nn-ddb"><button data-m="0" class="on">before</button><button data-m="1">step size 0.1</button><button data-m="2">step size 1</button></div>
+<div class="nn-fig" id="nn-ddf"></div>
+<p class="nn-cap" id="nn-ddc"></p>
+</div><div class="card">
+<div class="nn-ttl">ReLU, GELU and SiLU</div>
+<div class="nn-fig" id="nn-smf"></div>
+<p class="nn-cap">Same shape from afar. The lowest points are −0.17 for GELU and −0.28 for SiLU.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="nn-gate">
+<h2><span class="num">8</span>Gated units: what is SwiGLU?</h2>
+<p class="nn-def"><b>Gated unit</b>: a unit that makes <i>two</i> weighted sums of the same input, bends one of them, and multiplies the two. The bent one is the <b>gate</b>, the other the <b>value</b>. The first of its kind was called GLU, gated linear unit; with SiLU (Swish) as the bend it is <b>SwiGLU</b>.</p>
+<p><b>How to picture it.</b> The gate is a tap on the value: near 0 it is closed, a large number lets much through. With SiLU the gate can also go a little below 0, which no tap can. Then it turns the value's sign round, as in the example below.</p>
+<p><b>One gated unit solves the four customers.</b> Give it these two sums:</p>
+$$g = 1 − 2 × regular&emsp;&emsp;u = 2 × long − 1$$
+<p>The gate's sum $g$ is 1 for a new customer and −1 for a regular. The value $u$ is 1 for a long wait and −1 for a short one. The unit's output is SiLU($g$) × $u$, and we read it directly as the score. Take the new customer with the long wait: SiLU(1) = 1 × 0.731 = 0.731, times $u$ = 1, gives 0.731. Above 0: urgent. All four:</p>
+<div class="tw"><table class="nn-t"><thead><tr><th>case</th><th class="n">$g$</th><th class="n">SiLU($g$)</th><th class="n">$u$</th><th class="n">product</th><th>urgent?</th></tr></thead><tbody>
+<tr><td>new, short wait</td><td class="n">1</td><td class="n">0.731</td><td class="n">−1</td><td class="n">−0.731</td><td>no</td></tr>
+<tr><td>new, long wait</td><td class="n">1</td><td class="n">0.731</td><td class="n">1</td><td class="n">0.731</td><td>yes</td></tr>
+<tr><td>regular, short wait</td><td class="n">−1</td><td class="n">−0.269</td><td class="n">−1</td><td class="n">0.269</td><td>yes</td></tr>
+<tr><td>regular, long wait</td><td class="n">−1</td><td class="n">−0.269</td><td class="n">1</td><td class="n">−0.269</td><td>no</td></tr>
+</tbody></table></div>
+<p>This is lesson 1's repair again, a product of two clues. Here the multiplication is built in, and the unit learns <i>what</i> to multiply.</p>
+<details class="nn-why"><summary>Would another bend do? And is one unit against two a fair comparison?</summary><p>With ReLU as the gate's bend both regulars would get 0, the same answer, so other weights would be needed. With SiLU the dip does the turning round, but weakly, so the regulars' scores are smaller. And one gated unit has two rows of weights, as many as two plain units.</p></details>
+<div class="nn-recap"><div class="k">So far</div><p>One gated unit multiplies two sums of the same input, and that is enough for the four customers. <b>Next:</b> the <b>feed-forward block</b>, a network like ours inside a language model.</p></div>
+<h3>The feed-forward block of a language model</h3>
+<p>We leave the customers here, because this block is where nearly every gated unit in use today sits. A language model keeps one list of $d$ numbers for every word piece of the text ({{Math lesson 0|n:3c65c17b0d0d81cdb851c0835b25a538}}); in a small model $d$ is 768. The model is a stack of steps. Each step takes these lists and gives back lists of the same length, so that the next step can take them.</p>
+<p>There are two kinds of step. One, attention, lets the words look at each other ({{Topic: LLM architecture|n:3fd5c17b0d0d8172b490dc9f9ac281df}}). The other is the feed-forward block, applied to each list by itself.</p>
+<p><b>A tiny plain block by hand.</b> One word piece, held as $d$ = 2 numbers: (1, 2). Three hidden units, with ReLU:</p>
+<div class="tw"><table class="nn-t"><thead><tr><th>unit</th><th class="n">weights</th><th class="n">sum</th><th class="n">after the bend</th></tr></thead><tbody>
+<tr><td>1</td><td class="n">(1, 0)</td><td class="n">1 × 1 + 0 × 2 = 1</td><td class="n">1</td></tr>
+<tr><td>2</td><td class="n">(1, −1)</td><td class="n">1 × 1 − 1 × 2 = −1</td><td class="n">0</td></tr>
+<tr><td>3</td><td class="n">(0, 1)</td><td class="n">0 × 1 + 1 × 2 = 2</td><td class="n">2</td></tr>
+</tbody></table></div>
+<p>A second table, with the rows (1, 0, −1) and (0, 1, 1), makes two numbers again: 1 − 2 = −1 and 0 + 2 = 2. The cost: 2 × 3 weights on the way in and 3 × 2 on the way back, 12. (Today's language models mostly leave the bases out.)</p>
+<p><b>A tiny gated block.</b> Now every hidden unit needs two sums, so there are two tables on the way in, one for the gates and one for the values. Two units, with SiLU:</p>
+<div class="tw"><table class="nn-t"><thead><tr><th>unit</th><th class="n">gate weights</th><th class="n">$g$</th><th class="n">SiLU($g$)</th><th class="n">value weights</th><th class="n">$u$</th><th class="n">product</th></tr></thead><tbody>
+<tr><td>1</td><td class="n">(1, 0)</td><td class="n">1</td><td class="n">0.731</td><td class="n">(0, 1)</td><td class="n">2</td><td class="n">1.462</td></tr>
+<tr><td>2</td><td class="n">(1, −1)</td><td class="n">−1</td><td class="n">−0.269</td><td class="n">(1, 0)</td><td class="n">1</td><td class="n">−0.269</td></tr>
+</tbody></table></div>
+<p>The table back, with the rows (1, 0) and (1, 1), gives 1.462 and 1.462 − 0.269 = 1.193. The cost: three tables of 2 × 2, again 12 weights. So SwiGLU is another block, not a bend that you swap in for ReLU.</p>
+<h3>What it costs: the 2/3 rule</h3>
+<p>For the same 12 weights the plain block had three units and the gated one two. That is the rule: with three tables instead of two, a gated block may be 2/3 as wide. At real size, with $d$ = 768 and the usual 4$d$ hidden units (a habit, not a law):</p>
+<ul>
+<li>plain, 3,072 units: 2 × 768 × 3,072 = 4,718,592 weights;</li>
+<li>gated, 2,048 units: 3 × 768 × 2,048 = 4,718,592 weights.</li>
+</ul>
+<p>So the matched width is 2/3 × 4$d$, about 2.67$d$. Many models choose their own number, from 2.6$d$ to 6$d$ (<a href="#" data-tab="t-adv" data-to="s-width">Advanced</a> has a table).</p>
+<h3>Does it help?</h3>
+<p>Shazeer (2020) trained the same language model with different blocks, each with the same number of weights. The model fills in missing pieces of a text. The score is its average loss per missing word piece on held-out text; in brackets, the standard deviation between runs. Three of the blocks:</p>
+<div class="tw"><table class="nn-t"><thead><tr><th>feed-forward block</th><th class="n">loss</th></tr></thead><tbody>
+<tr><td>plain, ReLU</td><td class="n">1.997 (0.005)</td></tr>
+<tr><td>gated, with no bend at all</td><td class="n">1.960 (0.005)</td></tr>
+<tr class="on"><td>gated with SiLU (SwiGLU)</td><td class="n">1.944 (0.010)</td></tr>
+</tbody></table></div>
+<p>SwiGLU gained 0.053. A plain product of two sums, with no bend, already gained 0.037. (Such layers do not collapse into one line as in section 3, because a product of two sums is not a weighted sum.) A new bend without a gate gained 0.014 at most. But a gate with a sigmoid, also a product, gained only 0.015. So multiplying can help more than a new bend, and the bend in the gate matters too.</p>
+<p><b>Is 0.05 much?</b> The loss is −ln of a probability, so 0.05 less means a probability $e^{0.05}$ = 1.05 times as high, say 0.42 where it was 0.40.</p>
+<p><b>Why does it help?</b> Nobody has an agreed answer. The paper offers no explanation and credits "divine benevolence".</p>
+<div class="nn-ml"><div class="k">In a real system</div><p>In a model's <code>config.json</code>, <code>hidden_act: "silu"</code> with <code>intermediate_size: 11008</code> (the hidden units) does not say that the block is gated. The model's code does: look for three tables, usually called <code>gate_proj</code>, <code>up_proj</code> (the value) and <code>down_proj</code>.</p></div>
+<p class="nn-src">Shazeer, GLU variants improve transformer (arXiv 2002.05202), table 1, after 65,536 steps.</p>
+<div class="nn-recap"><div class="k">So far</div><p>A gated block has three tables instead of two, so at the same cost it is 2/3 as wide. <b>Next:</b> all of it in code.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="nn-ttl">One gated unit, four customers</div>
+<div class="chips" id="nn-gtb"><button data-m="0">new, short</button><button data-m="1" class="on">new, long</button><button data-m="2">regular, short</button><button data-m="3">regular, long</button></div>
+<div class="nn-fig" id="nn-gtf"></div>
+<p class="nn-cap" id="nn-gtc"></p>
+</div><div class="card">
+<div class="nn-ttl">The bend alone gains little; multiplying two sums mostly gains more</div>
+<div class="nn-fig" id="nn-shf"></div>
+<p class="nn-cap">How far below ReLU's loss of 1.997 each block came (Shazeer 2020, 65,536 steps). Longer is better. GEGLU: gated with GELU. "Gate, no bend": a plain product of two sums.</p>
+</div></div></div></div>

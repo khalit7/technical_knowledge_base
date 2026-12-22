@@ -22,7 +22,7 @@ for (const [scheme, w] of [['light', 920], ['dark', 390]]) {
   const click = s => p.evaluate(s => document.querySelector(s).click(), s);
   const slide = async (sel, vals) => { for (const v of vals) await p.evaluate((s, v) => { const e = document.querySelector(s); e.value = v; e.dispatchEvent(new Event('input')) }, sel, v) };
   const shot = async (sel, name) => { try { const e = await p.$(sel); await e.scrollIntoView(); await e.screenshot({ path: shots + '/x-' + name + '-' + scheme + '-' + w + '.png' }) } catch (x) { errs.push('shot ' + sel + ': ' + x.message + ' tab ' + await p.evaluate(() => [...document.querySelectorAll('.tab')].filter(t => !t.hidden).map(t => t.id).join())) } };
-  await p.evaluate(() => document.querySelector('button[data-t="t-read"]').click());
+  await p.evaluate(() => document.querySelector('button[data-t="t-adv"]').click());
   const caps = [];
   await shot('#ds', 'sweep');
   // the gate function menu of Fig. 3 (the stage itself is stepped by check_stages.mjs)

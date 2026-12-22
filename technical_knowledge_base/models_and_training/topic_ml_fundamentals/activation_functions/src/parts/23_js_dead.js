@@ -28,7 +28,7 @@
     $('dsX').innerHTML='Five seeds per rate. ReLU, rates 0.01 to 0.04: '+lo+' dead unit'+(lo===1?'':'s')+' in all 20 runs together. Rates 0.05 and 0.06: '+Math.min(...mid.map(r=>r[0]))+' to '+Math.max(...mid.map(r=>r[0]))+' dead, accuracy '+pct(Math.min(...mid.map(r=>r[1])))+' to '+pct(Math.max(...mid.map(r=>r[1])))+'. Rates 0.07 and above: '+
       ['relu|0.07','relu|0.08','relu|0.1','relu|0.3'].reduce((a,k)=>a+s[k].filter(r=>!r[2]&&r[1]<0.2).length,0)+' of 20 runs collapse to chance and '+['relu|0.07','relu|0.08','relu|0.1','relu|0.3'].reduce((a,k)=>a+s[k].filter(r=>r[2]).length,0)+' overflow; leaky ReLU: '+
       ['leaky|0.06','leaky|0.07','leaky|0.08','leaky|0.1','leaky|0.3'].reduce((a,k)=>a+s[k].filter(r=>r[2]).length,0)+' of 25 runs at 0.06 and above overflow, none collapse. <code>src/dead_relu_toy.py</code>.'})();
-  RD.onRender(sweep);sweep();addEventListener('resize',sweep);
+  RD.onRender(sweep,'t-adv');sweep();addEventListener('resize',sweep);
 
   // OPT sentence in the Reading tab
   const o=DATA.real.models.find(m=>m.key==='opt');
