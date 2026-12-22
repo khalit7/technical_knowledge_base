@@ -3,15 +3,15 @@
 Build: `bash src/build.sh` (runs `lab/l9_data.py`, then concatenates `parts/` into `../index.html`, filling the `@TOKEN@`s from `out/l9.json` and the reading time from `reading_time.txt`). Storage key for the open tab: `dsf-tab` (unchanged).
 
 Checks, from the repo root unless stated:
-- `sh html_utils/checkpage.sh <page>`, `python3 html_utils/term_order.py <page>` (`terms.json`), `python3 html_utils/ledger.py check <page>`, `node html_utils/verify_layout.mjs <page> <shot dir>`. verify_layout reports the four 3D stages as "did not autoplay": they sit in closed blocks of the Advanced tab; `check_stages.mjs` opens the blocks and checks that they do.
-- In `src/`: `python3 recompute.py && node check_recompute.mjs` (ring, clocks, the seven histories, the 2026-10-04 table), `node check_raft.mjs` (fuzzes the Raft model), `node check_page.mjs all <shot dir>` (every control, with all blocks open), `node check_stages.mjs <shot dir>` (stages and animations of the Advanced tab), `python lab/l9_printed.py` (runs the code as the page prints it, against the replica stack).
+- `sh html_utils/checkpage.sh <page>`, `python3 html_utils/term_order.py <page>` (`terms.json`), `python3 html_utils/ledger.py check <page>`, `node html_utils/verify_layout.mjs <page> <shot dir>`. verify_layout reports the 3D stage (A3) as "did not autoplay": it sits in a closed block of the Advanced tab; `check_stages.mjs` opens the blocks and checks that it does.
+- In `src/`: `python3 recompute.py && node check_recompute.mjs` (the seven histories, the 2026-10-04 table), `node check_page.mjs all <shot dir>` (every control, with all blocks open), `node check_stages.mjs <shot dir>` (the quorum stage and the lag stepper of the Advanced tab), `python lab/l9_printed.py` (runs the code as the page prints it, against the replica stack).
 - Runs: `lab/l9_runs.py` (docstring says what each does), about 35 minutes for all, Docker on the CPU under the world's docker lock: `OWNER=swe-l9 KB_SCRATCH=~/kb_data/swe/scratch python -B l9_runs.py split newold failover policy block stall pause`. Results in `runs/`. `lab/replica2.yaml` adds the second replica to the world's stack.
 
 ## Rebuilt as lesson 9 (2026-12-22, the 2026-12-16 course)
 
-Before: "Distributed systems fundamentals", one page for the whole subject, 46 min core reading and 10 in closed blocks (audit_pages, 2026-12-22). Now the first half is a from-zero lesson and the second half waits for lesson 10.
+Before: "Distributed systems fundamentals", one page for the whole subject, 46 min core reading and 10 in closed blocks (audit_pages, 2026-12-22). Now the first half is a from-zero lesson; the second half waited in the Advanced tab (blocks B1 to B9) and went to lesson 10 the same day (next section).
 
-Reading time (audit_pages): before, Reading 46 min and 10 closed, Further reading 4. Now Reading: 33 min, plus 7 in closed asides; Advanced 54 min, in closed blocks (about 36 of them lesson 10's material); Further reading 3 min. The 33 minutes are the length the lesson needs: seven ideas, each with a definition, a run or a worked figure, the tempting mistake and a recap, for a reader who starts from zero. The earlier page covered twice as many ideas in 46 minutes, for a reader who knew them.
+Reading time (audit_pages): before, Reading 46 min and 10 closed, Further reading 4. Now Reading: 33 min, plus 7 in closed asides; Advanced 18 min, in closed blocks (54 before B1 to B9 left); Further reading 3 min. The 33 minutes are the length the lesson needs: seven ideas, each with a definition, a run or a worked figure, the tempting mistake and a recap, for a reader who starts from zero. The earlier page covered twice as many ideas in 46 minutes, for a reader who knew them.
 
 - World: the course's Postgres with one or two streaming replicas; user 7's credits; a shared conversation's title for the histories (the values 0, 1, 2 of the old lab are now "New", "Trip", "Rome").
 - From the course world: the 500 lost writes and the 1.0 ms position wait (run c, `../../src/world/runs/replica.json`), etcd's cut-off member (run h, `etcd.json`). Everything else was measured here.
@@ -23,23 +23,42 @@ Where each section of the earlier page is now:
 
 | Earlier section | Now |
 |---|---|
-| The idea in one screen, problem table, terms | Advanced B1 (lesson 10) |
-| 1 Why it is hard | Advanced B2 (lesson 10) |
-| 2 Time and order | Advanced B3 (lesson 10) |
+| The idea in one screen, problem table, terms | B1: lesson 10, Advanced A2 |
+| 1 Why it is hard | B2: lesson 10, Advanced A3 |
+| 2 Time and order | B3: lesson 10, Reading 3 to 5, Advanced A4 |
 | 3 Replication | Reading 1 to 4; the 2026-10-04 laptop measurement, the lag stepper, consistent prefix, Patroni, several leaders and CRDTs in Advanced A2 |
 | 4 Quorums | Reading 6 (the slider widget, relabelled); the 3D stage, Cassandra's levels, what weakens a quorum in Advanced A3 |
 | 5 Consistency models | Reading 5 (the checker, with titles for numbers); the sources' definitions, session guarantees, linearizable against serializable, causal+ in Advanced A4 |
 | 6 CAP and PACELC | Reading 7 (the toggle, relabelled); the theorem's words, what CAP does not say, Abadi's classes in Advanced A5 |
-| 7 Consensus, Raft, the cluster to break | Advanced B4 (lesson 10) |
-| 8 Leases and fencing | Advanced B5 (lesson 10); fencing defined in Reading 4 |
-| 9 Idempotency end to end | Advanced B6 (lesson 10; the lesson's version is lesson 7) |
-| 10 Partitioning | Advanced B7 (lesson 10) |
-| 11 Transactions across machines | Advanced B8 (lesson 10) |
-| 12 Real systems, Jepsen | Advanced B9 (lesson 10) |
+| 7 Consensus, Raft, the cluster to break | B4: lesson 10, Reading 6 to 8, Advanced A5, tab Raft lab |
+| 8 Leases and fencing | B5: lesson 10, Reading 9, Advanced A6; fencing defined in Reading 4 here |
+| 9 Idempotency end to end | B6: lesson 10, Advanced A7 (the lesson's version is lesson 7) |
+| 10 Partitioning | B7: lesson 10, Reading 1 and 2, Advanced A8 |
+| 11 Transactions across machines | B8: lesson 10, Advanced A9 |
+| 12 Real systems, Jepsen | B9: lesson 10, Advanced A10 |
 
-Blocks B1 to B9 are near verbatim, so lesson 10's author finds the material and its ledger units together. Changed in them: references to other sections and to "the old page", links about Kafka and the outbox (now to lesson 8), spelling, and one sentence added in B4 (three or five members, not four).
+Ledger: 563 units: core 166, depth 14, fat 125, owned 258 (249 of them lesson 10's: 237 from B1 to B9, 12 about sources in Further reading). Units of the old sections 3 to 6 were rekeyed to the lesson's sentences. `check`: 0 problems.
 
-Ledger: 563 units: core 362, depth 69, owned 9, fat 123 (14 more than before: two menus, widget instructions, build notes, transition sentences and four links to sibling pages that the course root lists). Units of the old sections 3 to 6 were rekeyed to the lesson's sentences. `check`: 0 problems.
+## B1 to B9 handed to lesson 10 (2026-12-22)
+
+Lesson 10 is `../partitions_clocks_and_consensus` (Notion id 43e5c17b0d0d810ba58cc239ba6e5361). For pages that point to a section here by name:
+
+| Block here | Place in lesson 10 |
+|---|---|
+| B1 The whole picture, terms | Advanced A2 |
+| B2 Why it is hard | Advanced A3 (skewed clocks also Reading 3) |
+| B3 Time and order | Reading 3 to 5, Advanced A4 |
+| B4 Consensus, Raft, the cluster to break | Reading 6 to 8, Advanced A5, tab Raft lab |
+| B5 Leases and fencing tokens | Reading 9, Advanced A6 |
+| B6 Idempotency end to end | Advanced A7 |
+| B7 Partitioning | Reading 1 and 2, Advanced A8 |
+| B8 Transactions across machines | Advanced A9 |
+| B9 What real systems choose, Jepsen | Advanced A10 |
+
+- Checked before removing: the 237 ledger units of these blocks each have a key in lesson 10's built page, and every sentence was compared with it by its words. One piece of advice was missing there and stays here, at the end of A3: three or five members, not four.
+- In the ledger the 237 units are now `owned:` by lesson 10, with its keys and unit numbers.
+- Removed with the blocks: scripts 23, 26, 27, 29, 31 (two), 34, 36, 38, 39, `check_raft.mjs`, `clocks_def.py`, the ring, clock and Raft parts of the other checks, the styles only they used, and seven Further reading sources that lesson 10 has (Raft, distributed locking, etcd 3.4.3, Spanner, Lamport, all Jepsen reports, Amazon DynamoDB).
+- `#l9a-B` is the paragraph that links to lesson 10.
 
 ## Review round 1 (2026-12-22)
 

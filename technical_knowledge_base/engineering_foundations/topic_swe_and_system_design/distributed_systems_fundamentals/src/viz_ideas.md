@@ -14,7 +14,7 @@ Central question: what happens when the app's data lives on more than one machin
 9. CAP and PACELC toggle (from the earlier page): four end states.
 
 ## Built (Advanced)
-The lag stepper with four modes (A2), the 3D quorum stage (A3); for lesson 10: the hero stage, the four silences, clocks, Raft stage and cluster, fencing stage, idempotency stepper, ring widget.
+The lag stepper with four modes (A2), the 3D quorum stage (A3). The other widgets and stages of the earlier page went with their blocks to lesson 10 (2026-12-22).
 
 ## Rejected
 Failover as an animation of its own (four steps are a list; split brain is the picture that matters); a chart of commit times (four numbers: a table); a 3D stage for the replica's log (depth carries nothing).

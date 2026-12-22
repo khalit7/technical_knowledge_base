@@ -22,7 +22,7 @@ So far everything sits in one Postgres. Puzzle: reads right after a write that w
 Summary, puzzle answered, terms, next: lesson 10.
 
 ## Advanced
-A1 runs in detail; A2 replication in depth; A3 quorums in depth; A4 definitions; A5 CAP and PACELC in depth. B1 to B9: the old page's second half, kept for lesson 10 with its widgets and stages.
+A1 runs in detail; A2 replication in depth; A3 quorums in depth; A4 definitions; A5 CAP and PACELC in depth. The old page's second half is in lesson 10 (2026-12-22).
 
 ## Terms, in order
 replication, primary, replica (1); write-ahead log, log position, replay (1); replication lag, stale read, read-your-writes (2), monotonic reads (2, aside); asynchronous, synchronous (3); failover, promote, fencing, split brain (4); history, consistency model, linearizable, sequential, causal, eventual (5); quorum, write quorum, read quorum, leaderless, read repair (6); network partition, CAP, available, PACELC (7).
