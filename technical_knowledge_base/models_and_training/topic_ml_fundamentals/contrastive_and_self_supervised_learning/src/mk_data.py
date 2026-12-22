@@ -19,8 +19,8 @@ mae = json.load(open('inputs/mae.json'))
 
 flat = lambda M: [int(round(v * 1000)) for row in M for v in row]
 mods = rb['models']
-order = [('BERT-base, masked-LM only', 'bert:first_last_avg', 'first-last avg'), ('BERT-base, masked-LM only', 'bert:emb_last_avg', 'embedding + last avg'),
-         ('BERT-base, masked-LM only', 'bert:cls', '[CLS], last layer'), ('Same BERT after unsupervised SimCSE', 'simcse:cls', '[CLS], no MLP'),
+order = [('BERT-base as released', 'bert:first_last_avg', 'first-last avg'), ('BERT-base as released', 'bert:emb_last_avg', 'embedding + last avg'),
+         ('BERT-base as released', 'bert:cls', '[CLS], last layer'), ('Same BERT after unsupervised SimCSE', 'simcse:cls', '[CLS], no MLP'),
          ('Same BERT after unsupervised SimCSE', 'simcse:first_last_avg', 'first-last avg'), ('Same BERT after unsupervised SimCSE', 'simcse:mean_last', 'mean, last layer')]
 tbl = [dict(name=n, pool=p, sp=mods[k]['spearman_x100'], al=mods[k]['align'], un=mods[k]['unif'], mc=mods[k]['mean_cos_random']) for n, k, p in order if k in mods]
 RB = dict(s1=rb['batch_s1'], s2=rb['batch_s2'], gold=rb['batch_gold'],

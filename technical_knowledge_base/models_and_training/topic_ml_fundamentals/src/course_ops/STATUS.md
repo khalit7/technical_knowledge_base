@@ -16,10 +16,18 @@ Works in the worktree ~/tech_knowledge_base_topic2 (branch topic2). Another sess
 | Lesson 5 | published 2026-12-22, 4 rounds | author a1746f0a, expert a1ee3bad |
 | Lesson 6 | published 2026-12-22, 4 rounds; classical_ml trimmed | author a0a272f5 |
 | Lesson 8 | live (six rounds; 5 and 8 ended at 3, rewritten in the polish) | author a4d9c868, expert a8738b04 |
-| Lesson 9 | fixes after round 3 (7 and 8 at 3) | |
-| Lesson 10 | brief written, waits for lesson 9 | |
-| Lesson 12 | first draft by its author | |
-| Lesson 13 | first draft by its author | |
-| Lesson 14 | fixes after round 3 (5, 6, 8 at 3; no errors) | |
+| Lesson 9 | review round 6, the last, with the check of the polish | |
+| Lesson 10 | fixes after round 1 | |
+| Lesson 11 | fixes after round 1 | |
+| Lesson 12 | fixes after round 1 | |
+| Lesson 13 | fixes after round 1 (memory test again with a fair search) | |
+| Lesson 14 | live (six rounds, every section at 4 or 5) | |
 
 Notion ids of new pages: lesson 1 43e5c17b0d0d811a8c4ec4f2b3685ad8; lesson 2 43e5c17b0d0d81719e24dce5c50683ca.
+
+## To do when a lesson publishes
+- Lesson 10: 56 ledger units of topic_math/statistics are labelled owned by regularisation (bias and variance): point them to lesson 2 (overfitting_and_honest_splits); regularisation's times quoted on lesson 8's Further reading.
+- Lesson 10 also: Math maximum_likelihood, the_training_step, lessons 8 and 9 quote its old time; prereqs lessons 9 and 2; lesson 9's advice on decay 0.01 needs 'check step size x lambda x steps' (tell its author in the polish).
+- Lesson 11: the root's tabs "When training goes wrong" and "Training lab" become pointers; every page that links #t-debug and #t-lab moves to lesson 11.
+- Lesson 13: its page still names lesson 8 by its old title.
+- End: stale owners in whats_new/papers/dream_rsi (unit 301) and seq_vs_seq (unit 238).

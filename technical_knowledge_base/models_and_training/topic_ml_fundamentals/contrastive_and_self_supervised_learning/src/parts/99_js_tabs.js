@@ -1,4 +1,4 @@
-// ---- Tabs ---- (skill template; this page remembers its last tab under cs-tab)
+// ---- Tabs ---- (the template's, with one addition: a link to an id inside a closed tab opens that tab)
 (function(){
   const bar=document.getElementById('tabs');const btns=[...bar.querySelectorAll('button')];
   const shown={};
@@ -18,5 +18,9 @@
   let start='t-read';try{const v=localStorage.getItem('cs-tab');if(v&&document.getElementById(v))start=v}catch(e){}
   // a link may name a tab in the URL (page/#t-kv): open it
   try{const h=decodeURIComponent(location.hash.slice(1));if(h.startsWith('t-')&&document.getElementById(h))start=h}catch(e){}
-  show(start,false);
+  // a link may name a place in a tab that is not open (page/#stg-tr, from the course's lesson 0): open its tab and go there
+  const hop=()=>{let h='';try{h=decodeURIComponent(location.hash.slice(1))}catch(e){}const e=h&&!h.startsWith('t-')&&document.getElementById(h),t=e&&e.closest('.tab');if(!t)return '';return [t.id,e]};
+  const at=hop();if(at)start=at[0];
+  show(start,false);if(at)setTimeout(()=>at[1].scrollIntoView({block:'start'}),60);
+  addEventListener('hashchange',()=>{const a=hop();if(a&&a[1].offsetParent===null){show(a[0],false);a[1].scrollIntoView({block:'start'})}});
 })();

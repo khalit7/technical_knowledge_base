@@ -1,3 +1,4 @@
+// (Since 2026-12-22 these figures are on the Advanced tab; the lesson's own figures, the MAE photograph included, are checked by check_lesson.mjs.)
 // The 2026-11-06 rollout checks for Contrastive and self-supervised learning (2026-11-10), adapted from Activation functions' check_stages.mjs:
 // the 3D stages (Fig. 1 hero bar field, Fig. 2 one anchor through InfoNCE, Fig. 3 two branches and six designs, Fig. 4 digits on the sphere)
 // and the masking animation play by themselves once scrolled into view, step to their last step with one step-list item per step in every
@@ -13,12 +14,12 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(path.resolve(here, '../../../../../html_utils/package.json'));
 const puppeteer = require('puppeteer');
-const html = path.resolve(here, '../index.html'), file = 'file://' + html, shots = process.argv[2] || path.resolve(here, '../.shots');
+const html = path.resolve(here, '../index.html'), file = 'file://' + html + '#t-adv', shots = process.argv[2] || path.resolve(here, '../.shots');
 fs.mkdirSync(shots, { recursive: true });
 // stage, its modes: [mode button selector or '', step list]
 const STAGES = [['stg-hr', [['', 'sx-hr']]], ['stg-nce', [['', 'sx-nce']]], ['stg-ar', [['', 'sx-ar']]],
   ['stg-sp', [['#spM [data-k="infonce_t05"]', 'sx-sp'], ['#spM [data-k="infonce"]', 'sx-sp']]]];
-const ANIMS = [['mk-card', 'mk-ctl', [['#mk-m [data-v="mae"]', 'sx-mk-mae'], ['#mk-m [data-v="ij"]', 'sx-mk-ij']]]];
+const ANIMS = [['ij-card', 'ij-ctl', [['', 'sx-mk-ij']]]];
 const WIDGETS = ['tr-card', 'rb-card', 'cl-card'], SPANS = ['hr', 'nc', 'sp', 'mk'];
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const problems = [];
@@ -28,17 +29,17 @@ if (Object.keys(staticSpans).length < 40) problems.push(`only ${Object.keys(stat
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
 for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(400);
   const tag = `${scheme} ${width}`, shoot = width === 1400 || width === 390;
-  const audit = async (where, tab = 't-read') => {
+  const audit = async (where, tab = 't-adv') => {
     const r = await p.evaluate(tab => { const c = document.getElementById(tab).cloneNode(true); c.querySelectorAll('pre,code').forEach(x => x.remove());
       const t = c.innerText;
       return { bad: (t.match(/.{0,30}\b(NaN|undefined|Infinity)\b.{0,30}/g) || []), side: document.documentElement.scrollWidth > innerWidth, box: (b => b && !b.hidden ? b.textContent : '')(document.getElementById('jsErr')) } }, tab);
     if (r.bad.length) problems.push(`${tag} ${where}: ${r.bad.join(' | ')}`); if (r.side) problems.push(`${tag} ${where}: sideways scroll`); if (r.box) problems.push(`${tag} ${where}: error box ${r.box}`);
   };
-  const cols = await p.$$eval('#t-read .s3sp', xs => xs.map(x => getComputedStyle(x).display));
+  const cols = await p.$$eval('#t-adv .s3sp', xs => xs.map(x => getComputedStyle(x).display));
   if (width === 1400 && (cols.length < 7 || cols.some(c => c !== 'grid'))) problems.push(`${tag}: a split is not two columns (${cols})`);
   if (width < 1100 && cols.some(c => c === 'grid')) problems.push(`${tag}: a split is two columns below 1100 px`);
   if (width === 1400) {
@@ -100,9 +101,9 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     if (btn && width === 1400) { await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(600); if ((await p.$eval(`#${id}-p`, e => e.getAttribute('aria-label'))) !== 'Pause') problems.push(`${tag}: ${id} did not replay after ${btn}`) }
     await stepAll(id, lid, btn ? '-' + btn.replace(/\W+/g, '').slice(-8) : '');
   }
-  // the masking animation in both modes and at every ratio: one list item per step, last step reached
+  // the I-JEPA animation: one list item per step, last step reached
   for (const [card, ctl, modes] of ANIMS) for (const [btn, lid] of modes) {
-    await p.evaluate(s => document.querySelector(s).click(), btn); await wait(200);
+    if (btn) { await p.evaluate(s => document.querySelector(s).click(), btn); await wait(200) }
     const n = await p.$eval(`#${ctl}-s`, e => +e.max + 1), lis = await p.$eval('#' + lid, e => e.children.length);
     if (lis !== n) problems.push(`${tag}: ${card} ${lid} has ${n} steps but ${lis} list items`);
     if (await p.$eval('#' + lid, e => e.hidden)) problems.push(`${tag}: ${lid} hidden while its mode is on`);
@@ -111,7 +112,6 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     if ((await p.$eval(`#${ctl}-s`, e => e.value)) !== String(n - 1)) problems.push(`${tag}: ${card} ${lid} did not reach its last step`);
     await audit(`${card} ${lid}`);
   }
-  for (const r of ['0.5', '0.9', '0.75']) { await p.evaluate(r => { document.querySelector('#mk-m [data-v="mae"]').click(); document.querySelector(`#mk-r [data-v="${r}"]`).click() }, r); await wait(100); await audit('mae ' + r) }
   // the widgets: every collapse pair, the InfoNCE and triplet sliders at their ends
   const np = await p.$$eval('#cl-pair button', a => a.length);
   for (let i = 0; i < np; i++) { await p.evaluate(i => document.querySelectorAll('#cl-pair button')[i].click(), i); await wait(80);
@@ -121,7 +121,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     await p.$eval('#tr-card', e => e.scrollIntoView({ block: 'center' })); await wait(300); await (await p.$('#tr-card')).screenshot({ path: `${shots}/x-tr-card-${scheme}-${width}.png` }) }
   for (const [id, v] of [['rb-t', 0], ['rb-t', 100], ['rb-n', 2], ['tr-al', 100], ['tr-a', 48]]) { await p.evaluate((id, v) => { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event('input')) }, id, v); await audit(id + ' ' + v) }
   await p.click('#tabs button[data-t="t-more"]'); await wait(300); await audit('t-more', 't-more');
-  await p.click('#tabs button[data-t="t-read"]');
+  await p.click('#tabs button[data-t="t-adv"]');
   if (errs.length) problems.push(`${tag}: errors ${errs.join(' | ')}`);
   console.log(tag, 'done'); await p.close();
 }

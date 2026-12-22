@@ -1,6 +1,40 @@
 Source of the interactive HTML on the Notion page "Contrastive and self-supervised learning" (child of Topic: ml-fundamentals).
 
-Build: `python3 mk_data.py` (only when `inputs/` change), then `sh build.sh` writes `../index.html`. The header's reading time comes from `rtime.txt` (core minutes, closed minutes), updated by hand from `node html_utils/audit_pages.mjs` after a build.
+## Rebuilt as lesson 14 (2026-12-22 course)
+Lesson 14 of the ML fundamentals course (Part 4, one of its three wider lessons). Plan: `lesson_plan.md`. Tabs: Reading (new, from zero), Advanced (the Reading tab below, whole, with its ids), Further reading.
+
+| | Before | After |
+|---|---|---|
+| Reading | 31 min, plus 8 closed | 34 min, plus 9 closed |
+| Advanced | none | 34 min, plus 8 closed |
+| Further reading | 2.4 min | 2.7 min |
+
+- **Moved to the lesson**: the MAE photograph (`#mk-card`, section 7; its I-JEPA half stays in Advanced as `#ij-card`, `25_js_ijepa.js`). All other figures and labs stay in Advanced.
+- **Corrected in the older text**: BERT was labelled "masked-LM only" (it was also trained on next-sentence prediction); ln 4,096 was called the most a SimCLR batch can certify (one positive among 4,096 candidates; SimCLR has 8,191, chance level ln 8,191 = 9.0); LeWM's venue dropped (arXiv names none); "an encoder suffices"; "in 2026 the standard" replaced by a dated example.
+- **Ledger**: 271 units (201 core, 29 depth, 41 fat), problems 0; keys of 6 reworded sentences renewed.
+- **Files**: `compute.py` (all measured numbers; writes `out/numbers.json` and `parts/22_js_ct_data.js`), `build_it.py` (printed code; `out/blocks.json`), `page_text.py` (maths and code into the page), `terms.json`, `23_js_ct_figs.js` (figures), `22_js_adv_on.js` and `49_js_adv_off.js` (the older scripts register for the Advanced tab).
+- **Checks**: `check_numbers.py`, `check_lesson.mjs` (the lesson); `check_core.mjs` + `recompute.py`, `check_page.mjs`, `check_stages.mjs` (Advanced).
+- **Build**: `bash src/build.sh`. After a change to `compute.py` or `build_it.py`, run them first with the course's venv (CPU).
+- The 100% of section 3 is for wordings never paired but each seen in training; a wording never seen gets 15% (the protocol of lesson 6, `without_labels/src/compute.py`; `compute.py` stops if the two lessons disagree).
+
+**Round 1 (2026-12-22, newcomer and expert).** Section 5 compares runs in which only the number of strangers differs (20 starts); section 6 has all three parts of VICReg; section 8 has a fair fine-tuning recipe (last layer first), the collapsed encoder and 40 runs; "teaches what the halves share, lets the rest go" became "strong" and "faint". H1: "Labels for free: pairs, embeddings and self-supervised learning".
+
+**Round 2 (2026-12-22, newcomer and expert).** The collapsed encoder's high hit rate is explained in section 2, where it is first met; section 6 works the price for moving together by hand; section 5 measures how the groups form (pushes before the first step); the advice on fine-tuning is split by whether the pairs shared the question, in the same words in section 8, the summary, the table, Part 4's problem and the interview. `compute.py` section 5 holds the side tests: VICReg's weight, those pushes, and why last layer first loses on the product (98% of the 30 labels right after its time alone; 63% with small steps, 68% with full ones).
+
+**Round 3 (2026-12-22).** Subtraction: section 8 gives its rule before the product table and says that from scratch was at least as good as fine-tuning there at every size (the same in the summary, the table, Part 4 and the interview); why last layer first loses, and why a finished group stops closing up, are closed asides; VICReg's three parts are named once, and the third ends with its number.
+
+**Round 4 (2026-12-22).** Section 6 computes VICReg's whole loss once, for three encoders side by side, and names what to print without labels (tested in `compute.py`, section 5). The third part's weight is now written for the average over the two halves of the pairs: 0.1, 0.4 and 2 are the 0.05, 0.2 and 1 of rounds 1 to 3; the runs are the same. Section 8 cites SimCLR's table 8 for when fine-tuning pays. `compute.py` takes its thread count from `OMP_NUM_THREADS`.
+
+**Round 5 (2026-12-22).** Section 6 made small: one idea (a price on collapse itself), one calculation (one number over four messages), three rows of results; the third part of VICReg and the reason for 0.25 are a closed aside, the count of directions is in Advanced ("What to print without labels").
+
+**Rounds and publishing.** Six review rounds (newcomer and expert), final polish, expert check of the polish; every section ended at 4 or 5 of 5. Reports: `src/review/`.
+
+**Final polish (2026-12-22).** Section 6 says on the main line what the third part charges for; section 5 gives the pulls as one row of three numbers; section 8 ties the photographs to the rule (marked as our reading).
+
+## The page before the course
+
+
+Build: `python3 mk_data.py` (only when `inputs/` change), then `sh build.sh` writes `../index.html`. (The header's times are now written in `10_header.html`.)
 
 Shape: `.claude/skills/explainer-page/page-kinds/topic-child.md` (a child page), rebuilt 2026-10-24 to the teaching contract. Tabs: Reading (every visual inline) and Further reading.
 

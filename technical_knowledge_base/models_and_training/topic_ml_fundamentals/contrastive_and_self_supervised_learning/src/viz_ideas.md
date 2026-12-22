@@ -41,3 +41,9 @@ What the methodology lacked here: guidance for pooling conventions that share a 
 ## 2026-11-19 visual pass (3D step fixes)
 - Fig. 3 (`34_js_sc_arch.js`): dense at 390 px (part names, "same weights", "other views = negatives" and "queue of past keys" on top of each other and of the loss name). Under 520 px those labels now hide and the step list names the parts; the loss, the branch names, x and EMA stay. Wide screens unchanged.
 - Fig. 4 (`35_js_sc_sphere.js`): checked; the sphere outlines read at 1400 and 390 px after the cosmetic pass. No change.
+
+## Lesson 14 (2026-12-22)
+Built: one encoder on two messages; 8 × 8 squares of similarities (before, pull only, InfoNCE, pull with a price); the batch of four step by step; a temperature slider on its first row; a batch of 16 with its hidden partners; the hidden word's probabilities; labels against accuracy. Moved here: the MAE photograph. Not used: the sphere (needs real digits and the papers' words; the squares show collapse on the lesson's own messages).
+
+
+After five review rounds: section 6's square of similarities has three states (pull only, price for spread, with the third part) and opens on the price for spread, whose dark cell off the diagonal is what the text talks about. The three encoders of VICReg's third part are a table in the closed aside, not a figure: the numbers are the point.

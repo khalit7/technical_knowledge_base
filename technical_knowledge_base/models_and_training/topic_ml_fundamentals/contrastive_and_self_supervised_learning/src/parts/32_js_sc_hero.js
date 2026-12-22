@@ -30,7 +30,7 @@
       for(let j=0;j<n;j++){if(p[j]<.01)continue;const tg=[x(j),lerp(cos('bert',ROW,j),cos('simcse',ROW,j),t)*H+.08,z(ROW)];
         R.flowArc(src,tg,.35+.04*j,{c:j===ROW?P.acc:P.c2,a:fa*(.3+.7*Math.min(1,p[j]*2.5)),r:.04+.05*p[j],n:Math.max(2,Math.round(2+p[j]*14)),speed:1.2})}}
     // the means, read off this field
-    const m=t<.5?'bert':'simcse',ms=S[m],nm=t<.5?'BERT, masked-LM only':'after SimCSE';
+    const m=t<.5?'bert':'simcse',ms=S[m],nm=t<.5?'BERT as released':'after SimCSE';
     R.label([x(0)-G*.5,H*1.25,z(0)-G*.6],R.W<520?(t<.5?'BERT':'SimCSE')+' · pos '+ms.pos.toFixed(2)+' · neg '+ms.neg.toFixed(2):nm+' · positives '+ms.pos.toFixed(2)+' · negatives '+ms.neg.toFixed(2),{mono:true,fs:12.5,b:1,al:'left',c:P.ink})
   }
   const st=S3.stage({id:'stg-hr',list:'sx-hr',fig:'Fig. 1 · eight real sentence pairs, cosine as height',cam:[.62,.62],bounds:[[-4.4,0,-4.4],[4,2.7,4.6]],aspect:.78,dur:1700,hold:4400,draw,

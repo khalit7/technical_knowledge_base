@@ -1,6 +1,6 @@
 """Real sentence embeddings before and after contrastive training, same backbone.
 
-Before: bert-base-uncased (masked-LM pretraining only), pooled as "first-last avg" (the BERT baseline of
+Before: bert-base-uncased (as released: masked words and next-sentence prediction, no contrastive training), pooled as "first-last avg" (the BERT baseline of
 SimCSE, Gao et al. 2021, Table 5) and as the last layer's [CLS].
 After:  princeton-nlp/unsup-simcse-bert-base-uncased (the same BERT, further trained with unsupervised
 SimCSE: InfoNCE where the positive is the same sentence with a different dropout mask), pooled as the
