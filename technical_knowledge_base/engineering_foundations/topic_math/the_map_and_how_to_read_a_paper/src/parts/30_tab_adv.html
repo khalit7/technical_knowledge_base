@@ -1,0 +1,149 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<!-- A1, A2 and A4 come from the course root's Advanced tab (its sections 2, 5, 6), A3 is what remained of its section 3; the letters are now the course's: q the model, p the truth -->
+<style>
+#t-adv dfn{font-style:normal;font-weight:600}
+#t-adv .gl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:4px 14px;font-size:13.5px}
+#t-adv .gl div{min-width:0;padding:3px 0;border-bottom:1px solid var(--line)}
+#t-adv .gl b a{color:var(--ink);text-decoration:none;border-bottom:1px dotted var(--acc)}
+#t-adv ol.steps>li{margin:8px 0}
+#t-adv .tw{overflow-x:auto;max-width:100%}
+#t-adv table.map td,#t-adv table.map th{vertical-align:top;font-size:13.5px}
+#t-adv table.map td:first-child{font-weight:600}
+@media (max-width:520px){#t-adv table.map td,#t-adv table.map th{font-size:12.5px}}
+</style>
+<nav class="nav"><a href="#rd-step">A1 The training step as a table</a><a href="#rd-eq">A2 The attention equation</a><a href="#rd-hats">A3 More on the shared objects</a><a href="#rd-gloss">A4 Glossary</a></nav>
+<p>A reference for coming back to: the whole training step with every number, one more equation read in five steps, the matrix version of section 4, and a glossary with the symbols. Letters as in the course: \(q\) is the model, \(p\) the truth, \(y\) the true word.</p>
+<section id="rd-step">
+<h2>A1. One training step, with every number</h2>
+<p class="small mute">Extends section 1, in the notation papers use.</p>
+<p>The training step's moves as one table: each with the one number that matters, what that number teaches, and where it is explained. The {{Gradient lab|#t-grad}} recomputes the numbers live when you change the model.</p>
+<div class="tw"><table class="map">
+<thead><tr><th>Move</th><th>The three-word model's number</th><th>What it teaches</th><th>Explained on</th></tr></thead>
+<tbody>
+<tr><td>Score</td><td>\(z = Wx = (2, 1, 0)\); cosine of each row with \(x\): cat 0.894, dog 0.447, sat 0</td><td>a score is a dot product: large when the word's row points where the input points</td><td>{{Vectors: length, angle and similarity, section 2|n:43e5c17b0d0d81fda44addf0b5dee0b2#vc-dot}}</td></tr>
+<tr><td>Predict</td><td>\(q = (0.665, 0.245, 0.090)\); adding 10 to every score changes nothing</td><td>softmax only sees differences between scores; temperature rescales them</td><td>{{Maximum likelihood, section A1|n:43e5c17b0d0d8123b68eefea3b3a1314#rd-s6}}</td></tr>
+<tr><td>Pay</td><td>\(L = -\ln 0.090 = 2.408\) nats \(= 3.473\) bits; a uniform guess costs \(\ln 3 = 1.099\)</td><td>the loss is a surprise in nats; this model did worse than knowing nothing. With a real vocabulary of 50,000 tokens the uniform guess, and so the loss at initialisation, is \(\ln 50000 = 10.82\) nats</td><td>{{Maximum likelihood, section A2|n:43e5c17b0d0d8123b68eefea3b3a1314#rd-s7}}; {{Entropy, cross-entropy and KL, section 1|n:3c65c17b0d0d81c6baf3f778a62e14e5#xe-sur}}</td></tr>
+<tr><td>Gradient</td><td>\(\nabla_z L = q - y = (0.665, 0.245, -0.910)\); \(\nabla_W L = (q - y)\,x^\top\), rank 1</td><td>for a matched loss and output the gradient is prediction minus target; a weight's gradient is an outer product</td><td>{{Derivatives and gradients, section 6|n:43e5c17b0d0d81c1afe3cc9cd94a5851#dg-loss}}; <<5#bp-back|Backprop, section 5>></td></tr>
+<tr><td>Step</td><td>learning rate 0.1: loss 1.773; 0.3: 0.778; 1: 0.011; 2: 0.00003. Largest curvature \(\lambda_{\max} = 1.855\)</td><td>near the bottom of a bowl, a step past \(2/\lambda_{\max}\) (here 1.08) overshoots and the loss grows; this loss has no bottom (one example, no best weights), so here every larger step lowers it further, and the limit itself moves as the model grows confident. Lesson 10 shows the limit on examples that disagree</td><td>{{Gradient descent: curvature and step size, section 5|n:3c65c17b0d0d81eb8b49ed6a0f897f3b#gd-top}}</td></tr>
+<tr><td>Was it real?</td><td>when the paired differences between the two models have a spread of 0.5 nats per sentence, their average over 100 sentences has a 95% error bar of \(\pm 1.96 \times 0.5/\sqrt{100} = \pm 0.098\), and a test on 100 sentences finds a true gain of 0.1 nats only 52% of the time; finding it 80% of the time takes 197. A 500-question benchmark near 50% has a 95% interval of about \(\pm 4.4\) points</td><td>the loss on the training sentence fell by construction; only the average change on held-out text, with its error bar, says whether the model improved</td><td>{{Averages and error bars, section A5|n:3f05c17b0d0d810f896cf688ce9aed1b#rd-s5}}</td></tr>
+<tr><td>Under every box</td><td>logits \((1000, 999, 0)\): \(e^{z}\) passes the largest float32 at \(z = 88.72\), so a naive softmax returns NaN</td><td>subtract the largest logit first (log-sum-exp); frameworks fuse softmax and cross-entropy for this reason</td><td>{{Floating point and stable code, section 7|n:3f05c17b0d0d81d6af0be4a9a2edba8d#rd-soft}}</td></tr>
+</tbody></table></div>
+<p>The step itself is gradient descent, \(W \leftarrow W - \eta\,\nabla_W L\). On this model the new scores are \(z - \eta \lVert x \rVert^2 (q - y)\) with \(\lVert x \rVert^2 = 5\), so at \(\eta = 0.1\) each score moves by half its gradient and sat's probability rises from 0.090 to 0.170. One backward pass did two matrix products (\((q - y)\,x^\top\) for the weights, \(W^\top (q - y)\) for the input, needed only when the input is itself trained or comes from an earlier layer) against the forward pass's one: the factor of two behind "training costs about 6 FLOPs per parameter per token", derived in <<5#bp-cost|Backprop, section 6>>.</p>
+</section>
+<section id="rd-eq">
+<h2>A2. The attention equation in five steps</h2>
+<p class="small mute">Extends section 7: a fourth equation, on the same scores and softmax.</p>
+<p>Scaled dot-product attention, equation 1 of {{Attention Is All You Need (Vaswani et al. 2017)|https://arxiv.org/abs/1706.03762}}:</p>
+\[ \operatorname{Attention}(Q, K, V) = \operatorname{softmax}\!\left(\frac{Q K^\top}{\sqrt{d_k}}\right) V \]
+<ol class="steps">
+<li><b>Name.</b> \(Q\) holds the queries (one row per position, "what should I look at?"), \(K\) the keys ("what I contain"), \(V\) the values ("what I hand over"), \(d_k\) the length of each query and key row, \(\top\) the transpose, softmax applied to each row separately. If a symbol is not defined near the equation, search the paper for its first use; the {{Notation decoder|#t-notation}} lists the conventions papers assume without saying.</li>
+<li><b>Shape.</b> With \(n\) queries and \(m\) keys: \(Q\) is \(n \times d_k\), \(K\) is \(m \times d_k\), so \(QK^\top\) is \(n \times m\), one score for every query-key pair; \(V\) is \(m \times d_v\), so the result is \(n \times d_v\), one output row per query. If the shapes do not fit, you have misread a symbol.</li>
+<li><b>Read, from the inside out.</b> Dot each query with each key (how well they match); divide by \(\sqrt{d_k}\); turn each query's row of scores into weights that add up to 1; return, for each query, the weighted average of the value rows.</li>
+<li><b>Plug in.</b> One query, the input \(x = (2, 1)\), the three keys and values are the rows of the three-word model's \(W\), \(d_k = 2\). The raw scores are \((2, 1, 0)\); divided by \(\sqrt{2}\) they are \((1.414, 0.707, 0)\), and softmax turns them into weights \((0.576, 0.284, 0.140)\). The output is \(0.576\,(1, 0) + 0.284\,(0, 1)\) \(+\, 0.140\,(1, -2)\) \(= (0.716, 0.004)\): mostly cat's row. Without the division the weights would be \((0.665, 0.245, 0.090)\), sharper.</li>
+<li><b>Extremes.</b> Let \(d_k\) grow. If the entries of a query and a key are independent, with mean 0 and variance 1, their dot product has the variance \(d_k\) (the paper's footnote 4). With \(d_k = 64\) raw scores are typically about 8 in size. Softmax then puts nearly all the weight on one key, and its slopes almost vanish. Dividing by \(\sqrt{d_k}\) brings the variance back to 1. That is what the odd-looking piece is for. A piece you cannot explain is often what the paper is about.</li>
+</ol>
+<p>The attention block itself, with every shape, is owned by {{The transformer from zero|n:3fd5c17b0d0d8174980ddde4a20c7b3c}}; its backward pass on these same numbers is in {{Matrix gradients, A5|n:43e5c17b0d0d81a982d2cb7550f5ceae#mc-s6}}.</p>
+</section>
+<section id="rd-hats">
+<h2>A3. More on the shared objects</h2>
+<p class="small mute">Extends sections 3 and 4: the matrix version, and one claim that is often overstated.</p>
+<p><b>All scores at once.</b> For the three words the curvature of the loss in the scores is a table, \(\operatorname{diag}(q) - q\,q^\top\). It is exactly the covariance matrix of the one-hot draw: the vector that is 1 for the word that comes and 0 for the others. On its diagonal stand the variances \(q_i(1 - q_i) = (0.223, 0.185, 0.082)\). (A simulation of 200,000 draws gives 0.222, 0.185, 0.081.) Its largest eigenvalue, times \(\lVert x \rVert^2 = 5\), is the 1.855 of A1. The same table is the Jacobian of softmax (<<6#mg-jac>>).</p>
+<p><b>A yes-or-no prediction.</b> With one score \(z\) and \(q = \sigma(z)\), the curvature is 0.25 at \(z = 0\), its largest value, and 0.09 at \(z = \ln 9 = 2.197\), where \(q = 0.9\). A confident prediction sits in a flat part of the loss. The {{Gradient lab|#t-grad}}, panel 4, computes the second derivative, the variance and the Fisher information by three separate routes, for any \(z\).</p>
+<p><b>When Hessian and Fisher are one table.</b> For the matched pairs (sigmoid with binary cross-entropy, softmax with cross-entropy, the plain score with squared error at variance 1) the curvature in the scores does not depend on the label. So it equals its own average over labels, which is the Fisher information. Natural-gradient methods and K-FAC divide by the Fisher for another reason: they measure a step by the KL between the predictions, and the Fisher is the curvature of that KL. The curvature of TRPO's KL limit is the Fisher matrix too.</p>
+<p><b>The overstated claim</b> is that the two are the same for a deep network. With respect to the weights the Hessian has a further term: the slopes \(q - y\) times the curvature of the network itself. The Fisher is exactly the other part, the generalised Gauss-Newton matrix ({{Martens 2020, New insights and perspectives on the natural gradient method|https://arxiv.org/abs/1412.1193}}; <<11#cv-rel|lesson 11, A3>>).</p>
+<p><b>Cross-entropy in other units.</b> A loss of 2.408 nats is 3.473 bits: the length of sat's code word in a code built for the model's probabilities (<<14#it-s3|lesson 14, A3>>). Its gradient in the scores is prediction minus target, and the three numbers add up to 0 (<<4#dg-loss>>). CLIP trains with 32,768 pairs in a batch ({{Radford et al. 2021|https://arxiv.org/abs/2103.00020}}) so its bound can certify at most \(\ln 32768 = 10.4\) nats (<<15#mi-ceil>>).</p>
+</section>
+<section id="rd-gloss">
+<h2>A4. Glossary</h2>
+<details class="mist"><summary>Glossary: every term and symbol, each linked to the page that owns it <span class="mute">(reference)</span></summary><div class="b">
+<h3>Terms</h3>
+<div class="gl">
+<div><b><a href="https://app.notion.com/p/3c65c17b0d0d81cdb851c0835b25a538" target="_blank" rel="noopener noreferrer">Vocabulary</a></b>: the set of tokens a language model can output (3 words here, about 100,000 in real models).</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d81fda44addf0b5dee0b2#vc-vec" target="_blank" rel="noopener noreferrer">Vector</a></b>: an ordered list of numbers; its <a href="https://app.notion.com/p/43e5c17b0d0d81fda44addf0b5dee0b2" target="_blank" rel="noopener noreferrer">dimension</a> is how many.</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d8141a8fdf05fd620dd38" target="_blank" rel="noopener noreferrer">Matrix</a></b>: a table of numbers; its <a href="https://app.notion.com/p/43e5c17b0d0d8141a8fdf05fd620dd38" target="_blank" rel="noopener noreferrer">shape</a> is rows by columns.</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d81fda44addf0b5dee0b2" target="_blank" rel="noopener noreferrer">Dot product</a></b>: multiply two vectors entry by entry and add; large when they point the same way.</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d8141a8fdf05fd620dd38#mx-mv" target="_blank" rel="noopener noreferrer">Matrix-vector product</a></b>: one dot product per row of the matrix.</div>
+<div><b><a href="https://app.notion.com/p/3c65c17b0d0d81cdb851c0835b25a538#m0-score" target="_blank" rel="noopener noreferrer">Weight matrix</a></b>: the numbers a layer learns.</div>
+<div><b><a href="https://app.notion.com/p/3c65c17b0d0d81cdb851c0835b25a538#m0-score" target="_blank" rel="noopener noreferrer">Logits</a></b>: raw scores before softmax.</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d81fda44addf0b5dee0b2" target="_blank" rel="noopener noreferrer">Length (norm)</a></b>: \(\lVert x \rVert = \sqrt{\sum_i x_i^2}\).</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d81fda44addf0b5dee0b2" target="_blank" rel="noopener noreferrer">Cosine similarity</a></b>: the dot product divided by both lengths; 1 aligned, 0 at right angles.</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d8141a8fdf05fd620dd38" target="_blank" rel="noopener noreferrer">Transpose</a></b>: rows and columns swapped, \(W^\top\).</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d8141a8fdf05fd620dd38#mx-tr" target="_blank" rel="noopener noreferrer">Batch</a></b>: several inputs processed together as one matrix.</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d8141a8fdf05fd620dd38" target="_blank" rel="noopener noreferrer">Outer product</a></b>: a column times a row, giving a rank-1 matrix.</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d81129126fcd5c0587d0f#rk-rank" target="_blank" rel="noopener noreferrer">Rank</a></b>: how many independent directions a matrix really uses.</div>
+<div><b><a href="https://app.notion.com/p/3c65c17b0d0d81d89c26e1dab2fcb701" target="_blank" rel="noopener noreferrer">Singular value decomposition (SVD)</a></b>: any matrix as a sum of rank-1 layers, largest first.</div>
+<div><b><a href="https://app.notion.com/p/3c65c17b0d0d81d89c26e1dab2fcb701#sv-lora" target="_blank" rel="noopener noreferrer">LoRA</a></b>: fine-tuning by learning only a low-rank change \(BA\).</div>
+<div><b><a href="https://app.notion.com/p/3c65c17b0d0d815f9a47d613409b5a0c" target="_blank" rel="noopener noreferrer">Probability distribution</a></b>: non-negative numbers, one per outcome, adding up to 1.</div>
+<div><b><a href="https://app.notion.com/p/3c65c17b0d0d815f9a47d613409b5a0c" target="_blank" rel="noopener noreferrer">Categorical distribution</a></b>: one draw among several outcomes.</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d81319bf8c4dcb308ff6f#fx-soft" target="_blank" rel="noopener noreferrer">Softmax</a></b>: exponentiate the scores, then divide by their total.</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d81319bf8c4dcb308ff6f#fx-exp" target="_blank" rel="noopener noreferrer">Exponential</a></b>: \(e^z\), always positive; \(e \approx 2.718\).</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d8123b68eefea3b3a1314#ml-cal" target="_blank" rel="noopener noreferrer">Temperature</a></b>: divide the scores by \(T\) before softmax; low sharpens, high flattens.</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d8123b68eefea3b3a1314" target="_blank" rel="noopener noreferrer">Likelihood</a></b>: the probability the model gave to what actually happened.</div>
+<div><b><a href="https://app.notion.com/p/3c65c17b0d0d815f9a47d613409b5a0c" target="_blank" rel="noopener noreferrer">Independent (i.i.d.)</a></b>: knowing one tells nothing about another; identically distributed means drawn from the same distribution.</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d8123b68eefea3b3a1314#ml-mle" target="_blank" rel="noopener noreferrer">Negative log-likelihood (NLL)</a></b>: \(-\ln q_y\), the loss.</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d8123b68eefea3b3a1314" target="_blank" rel="noopener noreferrer">Maximum-likelihood estimation (MLE)</a></b>: choose the weights that make the data most probable.</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d8123b68eefea3b3a1314" target="_blank" rel="noopener noreferrer">MAP estimation</a></b>: MLE plus a prior; "loss plus regulariser".</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d8123b68eefea3b3a1314" target="_blank" rel="noopener noreferrer">Proper scoring rule</a></b>: a loss whose expected value is lowest at the true probabilities.</div>
+<div><b><a href="https://app.notion.com/p/3c65c17b0d0d815f9a47d613409b5a0c#pz-notnormal" target="_blank" rel="noopener noreferrer">Bernoulli</a></b>: a yes-or-no outcome; its NLL is binary cross-entropy.</div>
+<div><b><a href="https://app.notion.com/p/3c65c17b0d0d815f9a47d613409b5a0c" target="_blank" rel="noopener noreferrer">Gaussian</a></b>: the bell curve; its NLL is squared error for a fixed variance, up to scale and a constant.</div>
+<div><b><a href="https://app.notion.com/p/3c65c17b0d0d81c6baf3f778a62e14e5" target="_blank" rel="noopener noreferrer">Surprise</a></b>: \(-\log p\) of an outcome.</div>
+<div><b><a href="https://app.notion.com/p/3c65c17b0d0d81c6baf3f778a62e14e5" target="_blank" rel="noopener noreferrer">Bit</a></b> and <b><a href="https://app.notion.com/p/3c65c17b0d0d81c6baf3f778a62e14e5" target="_blank" rel="noopener noreferrer">nat</a></b>: units of surprise with \(\log_2\) and \(\ln\); 1 nat = 1.443 bits.</div>
+<div><b><a href="https://app.notion.com/p/3c65c17b0d0d81c6baf3f778a62e14e5" target="_blank" rel="noopener noreferrer">Entropy</a></b>: average surprise; the shortest average code length.</div>
+<div><b><a href="https://app.notion.com/p/3c65c17b0d0d81c6baf3f778a62e14e5" target="_blank" rel="noopener noreferrer">Cross-entropy</a></b>: average surprise when the data comes from \(p\) and you predict with \(q\); the training loss.</div>
+<div><b><a href="https://app.notion.com/p/3c65c17b0d0d81c6baf3f778a62e14e5" target="_blank" rel="noopener noreferrer">KL divergence</a></b>: cross-entropy minus entropy; the removable part of the loss; not symmetric.</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d8141a8fdf05fd620dd38" target="_blank" rel="noopener noreferrer">One-hot</a></b>: a vector with 1 for the right answer and 0 elsewhere.</div>
+<div><b><a href="https://app.notion.com/p/3c65c17b0d0d81c6baf3f778a62e14e5" target="_blank" rel="noopener noreferrer">Perplexity</a></b>: \(e^{\text{loss}}\); an effective number of choices; tokenizer-dependent.</div>
+<div><b><a href="https://app.notion.com/p/3c65c17b0d0d81c6baf3f778a62e14e5" target="_blank" rel="noopener noreferrer">Bits per byte</a></b>: total surprise in bits divided by text length in bytes; tokenizer-free.</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d81c1afe3cc9cd94a5851" target="_blank" rel="noopener noreferrer">Derivative</a></b>: a slope, change in output per tiny change in input.</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d81c1afe3cc9cd94a5851" target="_blank" rel="noopener noreferrer">Partial derivative</a></b>: the slope along one input with the others fixed.</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d81c1afe3cc9cd94a5851" target="_blank" rel="noopener noreferrer">Gradient</a></b>: all partial derivatives together; points uphill.</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d81c1afe3cc9cd94a5851" target="_blank" rel="noopener noreferrer">Chain rule</a></b>: the slope through a chain of steps is the product of their slopes.</div>
+<div><b><a href="https://app.notion.com/p/3f05c17b0d0d817e9892e01088179c93" target="_blank" rel="noopener noreferrer">Backpropagation</a></b>: the chain rule run from the loss backwards through every layer.</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d81a982d2cb7550f5ceae" target="_blank" rel="noopener noreferrer">Jacobian</a></b>: the table of every output's slope with respect to every input.</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d81a982d2cb7550f5ceae" target="_blank" rel="noopener noreferrer">Vector-Jacobian product</a></b>: what each layer computes in backprop, without building its Jacobian.</div>
+<div><b><a href="https://app.notion.com/p/3c65c17b0d0d81eb8b49ed6a0f897f3b" target="_blank" rel="noopener noreferrer">Gradient descent</a></b>: \(W \leftarrow W - \eta \nabla_W L\).</div>
+<div><b><a href="https://app.notion.com/p/3c65c17b0d0d81eb8b49ed6a0f897f3b" target="_blank" rel="noopener noreferrer">Learning rate</a></b>: the step size \(\eta\).</div>
+<div><b><a href="https://app.notion.com/p/3c65c17b0d0d81eb8b49ed6a0f897f3b" target="_blank" rel="noopener noreferrer">Curvature</a></b> or <b><a href="https://app.notion.com/p/3c65c17b0d0d81eb8b49ed6a0f897f3b" target="_blank" rel="noopener noreferrer">second derivative</a></b>: how fast the slope changes.</div>
+<div><b><a href="https://app.notion.com/p/3c65c17b0d0d81eb8b49ed6a0f897f3b" target="_blank" rel="noopener noreferrer">Hessian</a></b>: the matrix of second derivatives.</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d81eabd09d5fbd321c19a#eg-vec" target="_blank" rel="noopener noreferrer">Eigenvalues</a></b>: here, the curvatures along the Hessian's principal directions.</div>
+<div><b><a href="https://app.notion.com/p/3c65c17b0d0d81eb8b49ed6a0f897f3b#gd-cond" target="_blank" rel="noopener noreferrer">Condition number</a></b>: largest over smallest curvature; how lopsided the bowl is.</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d814ca2c6f92d7bd9a7aa#cv-newton" target="_blank" rel="noopener noreferrer">Newton's method</a></b>: divide the gradient by the curvature, \(-H^{-1}g\).</div>
+<div><b><a href="https://app.notion.com/p/3c65c17b0d0d817080bbc90954681d09" target="_blank" rel="noopener noreferrer">Adam</a></b>: a per-weight step size from a moving average of squared gradients.</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d814ca2c6f92d7bd9a7aa#cv-convex" target="_blank" rel="noopener noreferrer">Convex</a></b>: bowl-shaped everywhere; any local minimum is the global one.</div>
+<div><b><a href="https://app.notion.com/p/3f05c17b0d0d810f896cf688ce9aed1b" target="_blank" rel="noopener noreferrer">Mean</a></b>, <b><a href="https://app.notion.com/p/3f05c17b0d0d810f896cf688ce9aed1b" target="_blank" rel="noopener noreferrer">standard deviation</a></b>, <b><a href="https://app.notion.com/p/3f05c17b0d0d810f896cf688ce9aed1b" target="_blank" rel="noopener noreferrer">variance</a></b>: the average, the typical distance from it, and that distance squared.</div>
+<div><b><a href="https://app.notion.com/p/3f05c17b0d0d810f896cf688ce9aed1b" target="_blank" rel="noopener noreferrer">Standard error</a></b>: the uncertainty of a mean, \(s/\sqrt{n}\).</div>
+<div><b><a href="https://app.notion.com/p/3c65c17b0d0d815f9a47d613409b5a0c#pz-clt" target="_blank" rel="noopener noreferrer">Central limit theorem</a></b>: averages of many independent measurements from one distribution with finite variance are approximately normal.</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d81a395bfe4bafb4ef184" target="_blank" rel="noopener noreferrer">Paired comparison</a></b>: compare two models example by example so shared difficulty cancels.</div>
+<div><b><a href="https://app.notion.com/p/3f05c17b0d0d810f896cf688ce9aed1b" target="_blank" rel="noopener noreferrer">Minibatch gradient</a></b>: the average gradient over \(B\) examples; noise shrinks like \(1/\sqrt{B}\).</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d8182a9ead034b26bef17#mi-nce" target="_blank" rel="noopener noreferrer">InfoNCE</a></b>: cross-entropy over one positive and \(N - 1\) negatives; contrastive learning's loss.</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d8182a9ead034b26bef17#mi-mi" target="_blank" rel="noopener noreferrer">Mutual information</a></b>: how much knowing one variable tells you about another.</div>
+<div><b><a href="https://app.notion.com/p/3f05c17b0d0d810f896cf688ce9aed1b" target="_blank" rel="noopener noreferrer">Score</a></b> (statistics): the slope of the log-likelihood.</div>
+<div><b><a href="https://app.notion.com/p/3c65c17b0d0d81c6baf3f778a62e14e5#xa-bowl" target="_blank" rel="noopener noreferrer">Fisher information</a></b>: the variance of the score; the expected curvature of the NLL.</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d811eb643e2853fa51604#lv-elbo" target="_blank" rel="noopener noreferrer">ELBO</a></b>: a lower bound of \(\ln p(x)\) for a model with a hidden cause; below it by the KL from the guess to the posterior.</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d811eb643e2853fa51604#lv-lat" target="_blank" rel="noopener noreferrer">Latent variable</a></b>: a cause in the model that nobody recorded.</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d814ca2c6f92d7bd9a7aa#cv-mult" target="_blank" rel="noopener noreferrer">Lagrange multiplier</a></b>: the price of a constraint.</div>
+</div>
+<h3>Symbols</h3>
+<div class="gl">
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d8141a8fdf05fd620dd38" target="_blank" rel="noopener noreferrer">\(x\), \(W\), \(z\)</a></b>: the input vector, the weight matrix, the scores \(z = Wx\).</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d8141a8fdf05fd620dd38" target="_blank" rel="noopener noreferrer">\(W_{ij}\), \(w_i\)</a></b>: the entry in row \(i\), column \(j\); row \(i\).</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d8141a8fdf05fd620dd38" target="_blank" rel="noopener noreferrer">\(\sum_{j=1}^{d}\)</a></b>: add up over \(j\) from 1 to \(d\).</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d81fda44addf0b5dee0b2" target="_blank" rel="noopener noreferrer">\(\lVert x \rVert\)</a></b>: the length of \(x\).</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d8141a8fdf05fd620dd38" target="_blank" rel="noopener noreferrer">\(\top\)</a></b>: transpose.</div>
+<div><b><a href="https://app.notion.com/p/3c65c17b0d0d815f9a47d613409b5a0c" target="_blank" rel="noopener noreferrer">\(p\), \(q\), \(q_i\), \(y\)</a></b>: the true probabilities; the model's; the model's probability of word \(i\); the right answer (an index, or a one-hot vector).</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d81319bf8c4dcb308ff6f" target="_blank" rel="noopener noreferrer">\(e\), \(\ln\), \(\log_2\)</a></b>: Euler's number; the natural log; the base-2 log.</div>
+<div><b><a href="https://app.notion.com/p/3c65c17b0d0d815f9a47d613409b5a0c" target="_blank" rel="noopener noreferrer">\(\propto\)</a></b>: proportional to.</div>
+<div><b><a href="https://app.notion.com/p/3c65c17b0d0d815f9a47d613409b5a0c" target="_blank" rel="noopener noreferrer">\(L\)</a></b>: the loss.</div>
+<div><b><a href="https://app.notion.com/p/3c65c17b0d0d815f9a47d613409b5a0c" target="_blank" rel="noopener noreferrer">\(P(Y \mid X)\)</a></b>: the probability of \(Y\) given \(X\).</div>
+<div><b><a href="https://app.notion.com/p/3c65c17b0d0d81c6baf3f778a62e14e5" target="_blank" rel="noopener noreferrer">\(H(p)\), \(H(p, q)\), \(D_{\mathrm{KL}}(p \Vert q)\)</a></b>: entropy, cross-entropy, KL divergence.</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d81c1afe3cc9cd94a5851" target="_blank" rel="noopener noreferrer">\(\partial\), \(\nabla\)</a></b>: partial derivative; gradient (\(\nabla_W L\): gradient of \(L\) with respect to \(W\)).</div>
+<div><b><a href="https://app.notion.com/p/43e5c17b0d0d81319bf8c4dcb308ff6f" target="_blank" rel="noopener noreferrer">\(\sigma(z)\)</a></b>: the sigmoid \(1/(1 + e^{-z})\). (Elsewhere \(\sigma\) can mean a standard deviation; context decides.)</div>
+<div><b><a href="https://app.notion.com/p/3c65c17b0d0d81eb8b49ed6a0f897f3b" target="_blank" rel="noopener noreferrer">\(\eta\), \(\leftarrow\)</a></b>: the learning rate; "replace with".</div>
+<div><b><a href="https://app.notion.com/p/3c65c17b0d0d81eb8b49ed6a0f897f3b" target="_blank" rel="noopener noreferrer">\(\lambda\), \(\lambda_{\max}\), \(\kappa\)</a></b>: a curvature (eigenvalue), the largest one, the condition number.</div>
+<div><b><a href="https://app.notion.com/p/3c65c17b0d0d81eb8b49ed6a0f897f3b" target="_blank" rel="noopener noreferrer">\(H\), \(g\)</a></b>: the Hessian and the gradient (on the information page, \(H\) is entropy: papers reuse letters).</div>
+<div><b><a href="https://app.notion.com/p/3f05c17b0d0d810f896cf688ce9aed1b" target="_blank" rel="noopener noreferrer">\(\bar{d}\), \(s\), \(n\), \(\mathrm{SE}\)</a></b>: a mean, a standard deviation, a sample size, a standard error.</div>
+<div><b><a href="#rd-eq">\(Q\), \(K\), \(V\), \(d_k\)</a></b>: attention's queries, keys, values and key length.</div>
+</div>
+</div></details>
+</section>
+</div>

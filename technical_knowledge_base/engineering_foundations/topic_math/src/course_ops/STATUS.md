@@ -31,6 +31,8 @@ Khalid's answers (2026-12-21): from zero; maths for an AI/ML engineer first, but
 | Lesson 15 | PUBLISHED 2026-12-22 | new page; six rounds (2 to 6 targeted). In round 6 section 7 scored 3.5 (one sentence of the list-and-place argument); it was replaced in the polish by the table the reader asked for, checked by the expert, not read again by a newcomer; Notion 43e5c17b0d0d8182a9ead034b26bef17; A8, A9 and half of A11 left lesson 14; Part 5 complete |
 | Lesson 20 | PUBLISHED 2026-12-22 | new page, passed in round 5 (rounds 3 to 5 targeted); Notion 43e5c17b0d0d811eb643e2853fa51604 |
 | Lesson 11 | PUBLISHED 2026-12-22 | new page; six rounds (3 to 6 targeted), all sections 4 or 5; Notion 43e5c17b0d0d814ca2c6f92d7bd9a7aa; A5, A6, A8, A9 left lesson 10; Part 4 complete |
+| Lesson 21 | PUBLISHED 2026-12-22 | commit d0e92ae0c; six rounds; variational_inference_and_generative_models rebuilt in place, Notion page renamed; Part 7 complete |
+| Lesson 22 | PUBLISHED 2026-12-22 | new page, passed in round 3, polish checked by the expert; Notion 43e5c17b0d0d81429709eaafec95f03e; the root's Advanced tab, Notation decoder and Gradient lab moved here; all lessons of the plan are published |
 
 
 Notes for later briefs (from the world's report and the lead's look at the drawings):

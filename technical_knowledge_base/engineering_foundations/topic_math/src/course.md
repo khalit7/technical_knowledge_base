@@ -48,7 +48,7 @@ Inputs: inventories of the nine old pages (`~/kb_data/math/review_work/inv/inv_{
 | 19 | Sampling, and gradients through randomness (new) | How do you train through a dice roll? | Drawing samples, Monte Carlo, importance sampling, score function against reparameterisation, baselines, Gumbel, Markov chains | "Move the dice outside the function." | core |
 | 20 | Latent variables and the ELBO (new) | How do you fit a model whose key variable you never see? | The multivariate Gaussian, mixtures and EM, the posterior, the ELBO on an exact example, the VAE's loss | "The bound is the evidence minus the gap." | core |
 | 21 | The maths of diffusion and flows (reuses Variational inference) | Why does learning to remove noise give a generator? | Adding Gaussian noise, the diffusion ELBO, scores and Tweedie, DDIM, guidance, change of variables, flow matching with its proof | "Predicting the noise is predicting the score." | wider |
-| 22 | Math for ML: the map, and how to read a paper (read last, new) | Now that you know the pieces, which one does this paper or bug need? | The map of ML and its maths, cross-entropy four ways, curvature three ways, symptom to tool, the Notation decoder (14 paper equations), interview questions | (reference page) | core |
+| 22 | Math for ML: the map, and how to read a paper (read last, new) | Now that you know the pieces, which one does this paper or bug need? | The map of ML and its maths, cross-entropy four ways, curvature three ways, symptom to tool, the Notation decoder (15 paper equations), the Gradient lab, interview questions | (reference page) | core |
 
 Twenty-three pages: nine keep an old page's folder, Notion page and your notes; fourteen are new. Twenty are core and three are wider.
 
@@ -90,7 +90,7 @@ Maths owns the idea and its derivation; the other page owns the practice, and ea
 What a lesson does not need on its main line goes to its Advanced tab.
 | Old page | Goes to |
 |---|---|
-| Root | the training step to 0; reading an equation to 1; the map, symptom table and Notation decoder to 22; the Gradient lab's panels to 4 (nudge against formula), 5 (backprop tape, the eight bugs), 10 (step size), 13 (Bernoulli curvature), 18 (overflow) |
+| Root | the training step to 0; reading an equation to 1; the map, symptom table, Notation decoder and glossary to 22; the Gradient lab to 22 as a whole (lessons 4, 5, 10, 13 and 18 link to its panels). Done 2026-12-22: the root keeps lesson 0 and Further reading |
 | Linear algebra | vectors to 2; products and shapes to 3; rank, projection and least squares to 7; eigenvectors and symmetric matrices to 8; norms, SVD, low rank and conditioning to 9, which keeps the folder |
 | Matrix calculus and backprop | the two-layer example, cost and gradient checks to 5, which keeps the folder; Jacobians, layouts, matrix rules and forward mode to 6 |
 | Calculus and optimisation | derivatives and loss gradients to 4; Taylor, Hessian, descent, momentum and sharpness to 10, which keeps the folder and the Optimisation lab; convexity, constraints, Newton and quasi-Newton to 11; stochastic gradients to 16 |

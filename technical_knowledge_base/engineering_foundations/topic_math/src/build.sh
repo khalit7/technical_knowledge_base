@@ -2,7 +2,7 @@
 R=$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null) && [ -x "$R/.venv/bin/python3" ] && PATH="$R/.venv/bin:$PATH"; export LC_ALL=en_US.UTF-8   # pin repo Python (3.12) and locale (glob order): page hashes depend on both
 # Assemble ../index.html from parts/.
 # HTML: 01_head, 02_split (template), 10_header (title, place, subtitle), 11_strip (the seven parts, generated), 12_tabs (the tab bar),
-# 20_read_*.html (Reading tab: lesson 0 of the course; 20_read_k_map is generated), then 3x_tab_*.html (30 Advanced, 31 Notation decoder, 32 Gradient lab, 39 Further reading).
+# 20_read_*.html (Reading tab: lesson 0 of the course; 20_read_k_map is generated), then 39_tab_more.html (Further reading). The Advanced tab, the Notation decoder and the Gradient lab are on lesson 22 since 2026-12-22.
 # JS: the course's world (world/world.js, world/world_draw.js), then every *.js in parts/ in file-name order, each in its own <script>, 99_js_tabs.js (the tab wiring) last.
 # @@file@@ in a part is replaced by lesson0/file (the exercise's code and its printed output, so the page shows what ran).
 # Links may be written {{text|url}} (url may be n:<notion id>, or #t-<tab> for a link to a tab); plain <a> tags pass through.

@@ -4,7 +4,7 @@ import html, json, math, re, subprocess, sys
 from pathlib import Path
 here = Path(__file__).resolve().parent; src = here.parent; bad = 0
 page = (src.parent / 'index.html').read_text()
-t = page[page.index('id="t-read"'):page.index('id="t-adv"')]
+t = page[page.index('id="t-read"'):page.index('id="t-more"')]
 for pid, f in (('m0-np', 'numpy_step.py'), ('m0-npo', 'numpy_step.out'), ('m0-pt', 'torch_step.py'), ('m0-pto', 'torch_step.out')):
     got = html.unescape(re.search(rf'<pre[^>]*id="{pid}">(.*?)</pre>', t, re.S).group(1))
     if got.strip() != (here / f).read_text().strip(): print('page differs from', f); bad += 1

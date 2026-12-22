@@ -21,5 +21,5 @@ Then Summary for later, interview questions (closed), the course map.
 ## Not in the main line
 Transpose, nabla, rank, eigenvalue, curvature, learning-rate symbol. "Vector", "matrix" and "gradient" named once with a plain definition. No step limit (lesson 10).
 
-## Advanced tab
+## Advanced tab (on lesson 22 since 2026-12-22)
 The old root's map, step table, hats, symptom table, reading an equation, glossary, with the four errors of the inventory fixed.

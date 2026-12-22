@@ -16,9 +16,11 @@
   // links inside the reading tab that point at other tabs
   document.querySelectorAll('a[data-tab]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();show(a.dataset.tab,true);const to=a.dataset.to&&document.getElementById(a.dataset.to);(to||bar).scrollIntoView({block:'start'})}));
   let to=null,start='t-read';try{const v=localStorage.getItem('math-tab');if(v&&document.getElementById(v))start=v}catch(e){}
-  // a link may name a tab in the URL (page/#t-kv): open it
+  // a link may name a tab in the URL (page/#t-more): open it
   try{const h=decodeURIComponent(location.hash.slice(1));const t=h&&document.getElementById(h);
-    // or any element inside a tab (page/#rd-eq): open that tab and go there
-    if(t){const p=t.closest('.tab');if(p){start=p.id;if(p!==t)to=t}}}catch(e){}
+    // or any element inside a tab (page/#m0-course): open that tab and go there
+    if(t){const p=t.closest('.tab');if(p){start=p.id;if(p!==t)to=t}}
+    // an old address (#t-notation, #t-grad, #rd-eq: on lesson 22 now) opens the lesson; the line under the title says where they went
+    else if(/^(t-(adv|notation|grad)$|rd-|nd-|gl-)/.test(h))start='t-read'}catch(e){}
   show(start,false);if(to)to.scrollIntoView({block:'start'});
 })();

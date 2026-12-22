@@ -1,33 +1,32 @@
 # Source of "Topic: math"
 
 ## Rebuilt as lesson 0 (2026-12-16 course), 2026-12-22
-The current state; the sections below it record the page before.
+The current state; the sections after "Length" record the page before. On 2026-12-22, when lesson 22 (`../the_map_and_how_to_read_a_paper/`) was published, the Advanced tab, the Notation decoder and the Gradient lab left for it, with `notation/`, `grad/` and their checks. An old address (`#t-notation`, `#t-grad`, `#rd-*`) opens the lesson (`parts/99_js_tabs.js`); the line under the title says where they are.
 
 **Build and check**
-- `bash build.sh` writes `../index.html`. It first runs `node lesson0/make_static.mjs`, which writes the strip (`parts/11_strip.html`) and the course map (`parts/20_read_k_map.html`) from `world/world_draw.js`. When a lesson publishes, add its page id to `LINKS` and its header time to `TIMES` there, take its old page out of `parts/20_read_m.html`, and rebuild.
+- `bash build.sh` writes `../index.html`. It first runs `node lesson0/make_static.mjs`, which writes the strip (`parts/11_strip.html`) and the course map (`parts/20_read_k_map.html`) from `world/world_draw.js`. Page ids are in `LINKS`, header times in `TIMES` there: when a lesson's header time changes, change it there and rebuild.
 - `lesson0/l0_numbers.py` (CPU, NumPy) writes `lesson0/l0.json` and `parts/22_js_m0_data.js`; `lesson0/numpy_step.py` and `torch_step.py` with their `.out` files are put on the page by the build (`@@file@@`).
 - `python lesson0/check_lesson.py` (from `src/`, an environment with NumPy and PyTorch): code and output on the page are the files, the scripts still print them, every decimal of the Reading tab is known.
-- `node check_stages.mjs <shots dir>`, `node grad/check_js.mjs`, `node check_page.mjs <shots dir>` then `python3 recompute.py` (from `notation/`), `python3 check_numbers.py` (from `read/`; it now reads the Advanced tab), `html_utils/term_order.py`, `ledger.py check`, `checkpage.sh`, `verify_layout.mjs` (its only messages are the AI buddy's `kb_index.json`, which a `file://` page cannot load; every page has them).
+- `node check_stages.mjs <shots dir>` (from `src/`; the steppers, old addresses, lesson 22's card), `html_utils/term_order.py`, `ledger.py check`, `checkpage.sh`, `verify_layout.mjs` (its only messages are the AI buddy's `kb_index.json`, which a `file://` page cannot load; every page has them).
 
 **Tabs and parts**
 | Tab | Parts |
 |---|---|
-| Reading `t-read` | `20_read_a` (styles, opening), `b` (1 Scores, 2 Softmax), `c` (3 The loss, 4 The gradient), `d` (5 The update, 6 code, 7 real size), `e` (8 the seven parts, summary, interview questions, map heading), `k_map` (generated), `m` (the earlier pages); figures `23_js_m0.js` |
-| Advanced `t-adv` | `30_tab_adv_a..f`: the old Reading tab, moved whole (map, step table, hats, diagnosis, reading an equation, glossary), anchors `rd-*` unchanged |
-| Notation decoder, Gradient lab, Further reading | as before; a line on the letters on top of the first two; this lesson's sources first in the last |
+| Reading `t-read` | `20_read_a` (styles, opening), `b` (1 Scores, 2 Softmax), `c` (3 The loss, 4 The gradient), `d` (5 The update, 6 code, 7 real size), `e` (8 the seven parts, summary, interview questions, map heading), `k_map` (generated), `m` (where the earlier pages went); figures `23_js_m0.js` |
+| Further reading `t-more` | `39_tab_more`: this lesson's sources, the last page of the course, the lessons that grew out of the earlier pages, a reading path, related pages, primary sources |
 
 **Corrected in the old text**: the step limit 2/lambda_max does not bind on this one example (every larger step lowers its loss); 100 sentences find a 0.1-nat gain 52% of the time, 80% takes 197; the InfoNCE bound is about the average loss, one draw certifies nothing; 0.789 nats is 1.138 bits.
 
-**Retired**: the 3D hero and its scripts (`22_js_rd_one`, `25_js_s3`, `26_js_sc_one`; in git history). Its nine steps are the Reading's sections 1 to 5 and the Advanced step table.
+**Retired**: the 3D hero and its scripts (`22_js_rd_one`, `25_js_s3`, `26_js_sc_one`; in git history). Its nine steps are the Reading's sections 1 to 5 and the step table, now lesson 22, A1.
 
 **Length** (230 words a minute, `html_utils/audit_pages.mjs`)
-| Tab | Before | After |
-|---|---|---|
-| Reading | 14.6 + 4.4 closed | 23.3 + 6.2 closed |
-| Advanced | none | 10.7 + 4.5 closed |
-| Notation decoder | 42.1 + 0.5 | 42.3 + 0.5 |
-| Gradient lab | 19.7 | 20.1 |
-| Further reading | 7.9 | 8.7 |
+| Tab | Before | As lesson 0 | Now, without the three tabs |
+|---|---|---|---|
+| Reading | 14.6 + 4.4 closed | 23.3 + 6.2 closed | 23.5 + 5.6 closed |
+| Advanced | none | 10.7 + 4.5 closed | on lesson 22 |
+| Notation decoder | 42.1 + 0.5 | 42.3 + 0.5 | on lesson 22 |
+| Gradient lab | 19.7 | 20.1 | on lesson 22 |
+| Further reading | 7.9 | 8.7 | 9.2 |
 
 Why 23 minutes is right: about three of them are the course map, which is for coming back to; the rest teaches five ideas from multiplication and addition, where the old page assumed them.
 
