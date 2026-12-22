@@ -51,5 +51,5 @@
     const t0=performance.now(),per=420;const f=now=>{const s=Math.min(b,a+Math.floor((now-t0)/per));paint(s);if(s<b)raf=requestAnimationFrame(f)};paint(a);raf=requestAnimationFrame(f)}
   const A=RD.anim({card:'rd-ba-card',ctl:'rd-ba-ctl',n:N,draw:draw,ms:4600,label:'Stretch of seconds',list:'sx-ba-before'});
   RD.seg(document.getElementById("rd-ba-seg"),m=>{mode=m;document.getElementById('sx-ba-before').hidden=m!=='before';document.getElementById('sx-ba-after').hidden=m!=='after';A.reset(N,'sx-ba-'+m)});
-  RD.onResize(()=>A.redraw());
+  RD.onResizeAdv(()=>A.redraw());
 })();

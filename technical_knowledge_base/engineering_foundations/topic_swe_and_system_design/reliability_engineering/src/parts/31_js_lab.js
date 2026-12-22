@@ -63,7 +63,7 @@
     const k=cur&&cur.indexOf('m_')===0?cur.slice(2):null;let v='';
     if(k&&window.MEAS){const rs=['1','2','3'].map(s=>MEAS.runs[k][s]);const m=rs.reduce((a,r)=>a+r.success,0)/3;
       v='<b>Against the real runs:</b> measured success '+pct(m)+' (3 seeds; recovery '+rs.map(r=>r.recovery_s===null?'never':r.recovery_s+' s').join(', ')+'), model '+pct(T.success)+' for seed '+seed+'. The dotted line in the first chart is the measured answers per second (mean of 3 seeds).'}
-    else if(cur==='before'||cur==='after')v='The Reading animates this preset second by second (section Graceful degradation).';
+    else if(cur==='before'||cur==='after')v='Advanced A10 animates this preset second by second.';
     else v='Your own setting: compare with a preset to see what each change did.';
     $('lab-vs').innerHTML=v;
     $('lab-pre-note').textContent=cur?'Preset: '+PRE.find(p=>p[0]===cur)[1]+'.':'Custom setting.'}

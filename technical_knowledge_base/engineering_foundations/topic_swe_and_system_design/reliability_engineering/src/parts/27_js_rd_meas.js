@@ -41,5 +41,5 @@
     CF.map(c=>{const rs=['1','2','3'].map(s=>M.runs[c][s]),ms=['1','2','3'].map(s=>M.model[c][s]);
       return '<tr><td>'+LB[c]+'</td><td class="num">'+pct(mean(rs.map(r=>r.success)))+rng(rs.map(r=>r.success))+'</td><td class="num">'+mean(rs.map(r=>r.attempts_per_req)).toFixed(2)+'</td><td class="num">'+pct(mean(rs.map(r=>r.useful_share)))+'</td><td class="num">'+rec(rs.map(r=>r.recovery_s))+'</td><td class="num">'+pct(mean(ms.map(m=>m.success)))+', '+rec(ms.map(m=>m.recovery))+'</td></tr>'}).join('')+'</tbody>'}
   RD.seg(seg,m=>{cf=m;draw()});RD.seg(sseg,m=>{seed=m;draw()});
-  table();draw();RD.onRender(draw);RD.onResize(draw);
+  table();draw();RD.onRenderAdv(draw);RD.onResizeAdv(draw);
 })();

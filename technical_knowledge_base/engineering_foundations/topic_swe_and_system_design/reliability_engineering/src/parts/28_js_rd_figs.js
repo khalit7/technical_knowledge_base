@@ -1,5 +1,4 @@
 // ---- Reading: static figures drawn at the measured width (chains, loops, probes, latency, jitter, goodput, stream) ----
-// 2026-11-07: the hero, deadline, amplification and breaker figures became the 3D stages Fig. 1, 2, 3 and 5 (34_js_sc_hero.js and the others).
 // Static diagrams have no controls. The jitter figure is a before/after toggle on one seeded input; the goodput
 // curve runs the shared engine (22_js_engine.js) at each offered load. recompute.py checks the jitter and goodput numbers.
 window.RFIG=(function(){
@@ -33,7 +32,7 @@ window.RFIG=(function(){
       else{let y=0;nodes.forEach((d,i)=>{const h=30+15*d.l.length;b+=box(.5,y+.5,w-1,h,d.hl)+T(8,y+19,d.t,{fs:12,w:600})+lines(8,y+36,d.l,{fill:d.c||'var(--ink)'});
           y+=h;if(i<n-1){b+=arrow(28,y+2,28,y+20);y+=22}});
         el.innerHTML=S(w,y+1,b,label)}};
-    draw();RD.onRender(draw);RD.onResize(draw)}
+    draw();RD.onRenderAdv(draw);RD.onResizeAdv(draw)}
 
   chain('rd-chain',[
     {t:'Load balancer',l:['99.99%']},{t:'Our servers',l:['99.9%']},{t:'Database',l:['99.95%']},{t:'Cache',l:['99.9%']},{t:'Model provider',l:['99.5%']},
@@ -52,7 +51,7 @@ window.RFIG=(function(){
       N.forEach((d,i)=>{const [x,y]=pos[i];b+=box(x+.5,y+.5,bw-1,bh,i===1)+T(x+8,y+19,d.t,{fs:12,w:600})+T(x+8,y+36,d.l[0],{fs:11})+T(x+8,y+51,d.l[1],{fs:11,fill:d.cut?'var(--good)':'var(--ink)',w:d.cut?600:400})});
       b+=arrow(bw+3,top+bh/2,bw+g-3,top+bh/2,'var(--bad)')+arrow(bw+g+bw/2,top+bh+3,bw+g+bw/2,top+bh+g-3,'var(--bad)')+arrow(bw+g-3,top+bh+g+bh/2,bw+3,top+bh+g+bh/2,'var(--bad)')+arrow(bw/2,top+bh+g-3,bw/2,top+bh+3,'var(--bad)');
       el.innerHTML=S(w,top+2*bh+g+2,b,'The retry loop that sustains a metastable failure, and where a retry budget or a bounded queue cuts it')};
-    draw();RD.onRender(draw);RD.onResize(draw)})();
+    draw();RD.onRenderAdv(draw);RD.onResizeAdv(draw)})();
 
   // probe -> action pairs
   (function(){const el=document.getElementById('rd-probe');if(!el)return;
@@ -62,7 +61,7 @@ window.RFIG=(function(){
       b+=box(.5,y+.5,bw-1,bh,0)+T(8,y+18,r[0][0],{fs:12,w:600})+T(8,y+34,r[0][1],{fs:11,fill:'var(--mute)'});
       b+=arrow(bw+3,y+bh/2,bw+g-3,y+bh/2)+box(bw+g+.5,y+.5,bw-1,bh,r[2])+T(bw+g+8,y+18,r[1][0],{fs:12,w:600})+T(bw+g+8,y+34,r[1][1],{fs:11})});
       el.innerHTML=S(w,R.length*(bh+10)-9,b,'What each health check failure does')};
-    draw();RD.onRender(draw);RD.onResize(draw)})();
+    draw();RD.onRenderAdv(draw);RD.onResizeAdv(draw)})();
 
   // measured latency histogram of the baseline run
   (function(){const el=document.getElementById('rd-lat');if(!el||!window.LAT)return;const L=LAT;
@@ -74,7 +73,7 @@ window.RFIG=(function(){
       for(let v=20;v<=100;v+=w<480?20:10)b+=T(X(v),top+h+14,String(v),{fs:11,a:'middle',fill:'var(--mute)'});
       b+=T((x0+x1)/2,top+h+29,'latency of one call, ms ('+L.n.toLocaleString('en-GB')+' calls)',{fs:11,a:'middle',fill:'var(--mute)'});
       el.innerHTML=S(w,top+h+34,b,'Histogram of measured call latencies with p50, p99.9 and the chosen 100 ms timeout marked')};
-    draw();RD.onRender(draw);RD.onResize(draw)})();
+    draw();RD.onRenderAdv(draw);RD.onResizeAdv(draw)})();
 
   // jitter before/after on the same 20 clients
   (function(){const el=document.getElementById('rd-jit');if(!el)return;const seg=document.getElementById('rd-jit-seg'),cnt=document.getElementById('rd-jit-cnt');let mode='none';
@@ -85,26 +84,26 @@ window.RFIG=(function(){
       for(let t=0;t<=1600;t+=w<480?400:200)b+=T(X(t),Y(0)+14,t+(t===1600?' ms':''),{fs:11,a:t===1600?'end':'middle',fill:'var(--mute)'});
       el.innerHTML=S(w,Y(0)+20,b,'Retries per 25 ms from 20 clients, '+(mode==='none'?'exponential backoff without jitter':'with full jitter'));
       cnt.innerHTML=RD.stat('Retries sent',r.retries,'20 clients × 4')+RD.stat('Most in one 25 ms',r.peak,mode==='none'?'all 20 at once, in waves':'spread out');};
-    RD.seg(seg,m=>{mode=m;draw()});draw();RD.onRender(draw);RD.onResize(draw)})();
+    RD.seg(seg,m=>{mode=m;draw()});draw();RD.onRenderAdv(draw);RD.onResizeAdv(draw)})();
 
   // goodput against offered load, live from the engine
   (function(){const el=document.getElementById('rd-gp');if(!el)return;const G=RFIG.goodput();if(!G)return;
     const draw=()=>{const w=W(el),x0=38,x1=w-8,X=v=>x0+(x1-x0)*v/320,h=150,tp=10,mx=160,Y=v=>tp+h*(1-v/mx);let b='';
       [0,40,80,120,160].forEach(v=>{b+='<line x1="'+x0+'" x2="'+x1+'" y1="'+Y(v)+'" y2="'+Y(v)+'" stroke="var(--line)"/>'+T(x0-4,Y(v)+4,String(v),{fs:11,a:'end',fill:'var(--mute)'})});
-      b+='<line x1="'+X(0)+'" y1="'+Y(0)+'" x2="'+X(160)+'" y2="'+Y(160)+'" stroke="var(--mute)" stroke-dasharray="2 3"/>'+T(x0+6,Y(150),'dotted: every request served',{fs:11,fill:'var(--mute)'});
-      [[G[1],'var(--good)','bounded queue (8): sheds the excess'],[G[0],'var(--bad)','unbounded queue: collapses']].forEach((s,j)=>{let d='';s[0].forEach((p,i)=>{d+=(i?'L':'M')+X(p.rate).toFixed(1)+' '+Y(p.good).toFixed(1)});
+      b+='<line x1="'+X(0)+'" y1="'+Y(0)+'" x2="'+X(160)+'" y2="'+Y(160)+'" stroke="var(--mute)" stroke-dasharray="2 3"/>'+T(x0+6,Y(150),(x1-x0)<330?'dotted: all served':'dotted: every request served',{fs:11,fill:'var(--mute)'});
+      [[G[1],'var(--good)',(x1-x0)<330?'bounded queue (8)':'bounded queue (8): sheds the excess'],[G[0],'var(--bad)','unbounded queue: collapses']].forEach((s,j)=>{let d='';s[0].forEach((p,i)=>{d+=(i?'L':'M')+X(p.rate).toFixed(1)+' '+Y(p.good).toFixed(1)});
         b+='<path d="'+d+'" fill="none" stroke="'+s[1]+'" stroke-width="2.4"/>';s[0].forEach(p=>b+='<circle cx="'+X(p.rate)+'" cy="'+Y(p.good)+'" r="2.6" fill="'+s[1]+'"/>');
         b+=T(x1,j?Y(12):Y(s[0][s[0].length-1].good)-6,s[2],{fs:11,a:'end',fill:s[1],w:600})});
       for(let v=0;v<=320;v+=w<480?80:40)b+=T(X(v),Y(0)+14,String(v),{fs:11,a:v===320?'end':'middle',fill:'var(--mute)'});
       b+=T((x0+x1)/2,Y(0)+29,'offered load, new requests per second',{fs:11,a:'middle',fill:'var(--mute)'});
       el.innerHTML=S(w,Y(0)+34,b,'Goodput against offered load for an unbounded and a bounded queue')};
     const g=G[0].find(p=>p.rate===200),k=G[1].find(p=>p.rate===200);const o=document.getElementById('rd-gp-n');if(o)o.textContent=g.good+' against '+k.good;
-    draw();RD.onRender(draw);RD.onResize(draw)})();
+    draw();RD.onRenderAdv(draw);RD.onResizeAdv(draw)})();
 
   // one streaming LLM reply under three timeout designs (illustrative times)
   (function(){const el=document.getElementById('rd-stream');if(!el)return;
     const rows=[{n:'Total timeout 10 s',end:48,cut:10,why:'kills a healthy reply at 10 s',bad:1},{n:'First token 5 s + idle 10 s',end:48,cut:null,why:'the long reply completes',bad:0},
-      {n:'Same, stream stalls at 20 s',end:20,cut:30,why:'idle timeout frees it at 30 s',bad:0}];
+      {n:'Same, stalls at 20 s',end:20,cut:30,why:'idle timeout frees it at 30 s',bad:0}];
     const draw=()=>{const w=W(el),x0=6,x1=w-6,X=s=>x0+(x1-x0)*s/50,rh=46;let b='';
       rows.forEach((r,i)=>{const y=i*rh+14;b+=T(x0,y,r.n+': '+r.why,{fs:11.5,w:600,fill:r.bad?'var(--bad)':'var(--ink)'});
         const stop=r.cut!==null&&r.cut<r.end?r.cut:r.end;for(let s=1.5;s<=stop;s+=0.5)b+='<rect x="'+X(s)+'" y="'+(y+8)+'" width="1.5" height="12" fill="var(--c1)"/>';
@@ -112,9 +111,9 @@ window.RFIG=(function(){
         if(r.cut!==null)b+='<line x1="'+X(r.cut)+'" x2="'+X(r.cut)+'" y1="'+(y+4)+'" y2="'+(y+24)+'" stroke="var(--bad)" stroke-width="2.4"/>'});
       const yb=rows.length*rh+8;for(let s=0;s<=50;s+=w<480?10:5)b+=T(X(s),yb,s+(s===50?' s':''),{fs:11,a:s===50?'end':s===0?'start':'middle',fill:'var(--mute)'});
       el.innerHTML=S(w,yb+4,b,'Tokens of one streaming reply over time under a total timeout, a first-token plus idle timeout, and a stalled stream')};
-    draw();RD.onRender(draw);RD.onResize(draw)})();
+    draw();RD.onRenderAdv(draw);RD.onResizeAdv(draw)})();
 
   // predict-then-reveal blocks
-  document.querySelectorAll('#t-read .pr').forEach(p=>p.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!p.contains(b))return;
+  document.querySelectorAll('#t-adv .pr').forEach(p=>p.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!p.contains(b))return;
     p.querySelectorAll('.opts button').forEach(x=>x.classList.toggle(x.dataset.ok?'right':'wrong',x===b||!!x.dataset.ok));const a=p.querySelector('.ans');if(a)a.hidden=false}));
 })();

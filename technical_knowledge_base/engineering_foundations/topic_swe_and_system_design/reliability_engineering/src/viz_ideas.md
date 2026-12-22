@@ -1,4 +1,21 @@
-# Visualisation ideas: Reliability engineering (2026-10-04)
+# Visualisation ideas: Failure and defences (lesson 11, 2026-12-22)
+
+| Figure | Section | Why this form |
+|---|---|---|
+| `l11-sys` the app, database and model, the wall on the model | opening | the course's system diagram |
+| `l11-fd` open files and answered reads by second | 1 | the measured run: one curve reaches its limit, the other stops |
+| `l11-to` open files with and without a timeout | 2 | the same axis, two curves |
+| `l11-amp` one tap to 27 calls | 3 | a count that multiplies is seen at a glance |
+| `l11-st` the storm under five reactions (buttons) | 4 | same axes, so the reader compares by switching |
+| `l11-cb` the breaker's three states | 5 | a state diagram is what the concept is |
+| `l11-bh` one supply, or a wall | 6 | area is the shared limit |
+| `l11-hc` copies down, reads failed | 7 | the measured run |
+| `l11-bud` events as shares of the budget | 8 | bars on one scale |
+
+Rejected: replaying the storm as an animation (the time series shows the whole run at once); 3D (depth carries nothing here; the earlier version's six stages were retired and their steps kept as text in Advanced).
+
+## The earlier version (its figures now stand in the Advanced tab)
+
 
 Scores: teaching value (T), uses real data (R), not already on the root or a sibling (N), each 1 to 5.
 

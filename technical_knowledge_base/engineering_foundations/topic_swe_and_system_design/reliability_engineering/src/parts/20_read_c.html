@@ -1,93 +1,90 @@
-<section id="s-idem">
-<h2>6. Idempotency: making a retry safe</h2>
-<p>An operation is <dfn id="d-idem">idempotent</dfn> if doing it twice equals doing it once ("set the title" is; "append a message" and "charge $20" are not; HTTP defines GET, PUT and DELETE as idempotent and POST as not, RFC 9110 &sect;9.2.2). After a timeout the client cannot tell "never arrived" from "done, reply lost", so a retry of a non-idempotent call needs an <dfn id="d-idemkey">idempotency key</dfn>: a client-made ID sent with every attempt, stored by the server with the result, so a repeat returns the stored result instead of a second charge ({{Brandur Leach, Stripe, 2017|https://stripe.com/blog/idempotency}}). AWS does the same with "client request tokens", and returns an error if the same token arrives with different parameters ({{Featonby, Builders' Library|https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/}}). Building it (storage, the race between two attempts, expiry, a reused key with a different body) is {{Service APIs|n:3c65c17b0d0d81cb88a3f1f63e85f27b}}' (section 4); why exactly-once is an end-to-end property is {{Distributed systems fundamentals|n:3c65c17b0d0d8115bc45c31d915b4d33}} section 9; consumers deduplicating is {{Slow work: queues and workers|n:3ef5c17b0d0d81aebf91df927f215b6e}}'s.</p>
-<p><b>The reliability rule:</b> no automatic retry of a non-idempotent call without a key, and read what your client libraries retry: Jepsen found the etcd Java client "jetcd incorrectly retries non-idempotent requests which may have actually succeeded" ({{Kingsbury, Jepsen, 2024-08-08|https://jepsen.io/analyses/jetcd-0.8.2}}). An LLM call is idempotent in effect (you pay twice) unless it has side effects such as tool calls that send email; those need keys at the tool.</p>
-</section>
-
-<div class="s3sp"><div class="s3R"><div id="stg-brk"></div></div><div class="s3L"><section id="s-cb">
-<h2>7. Circuit breakers: stop calling what is broken</h2>
-<p>Timeouts bound how long each call to a sick dependency wastes; a <dfn id="d-breaker">circuit breaker</dfn> stops making the calls: "Once the failures reach a certain threshold, the circuit breaker trips, and all further calls to the circuit breaker return with an error, without the protected call being made at all" ({{Fowler, 2014|https://martinfowler.com/bliki/CircuitBreaker.html}}, crediting Michael Nygard's <i>Release It!</i>).</p>
-<p>Fig. 5 runs the after design of section 8's before and after (a 100 ms timeout, a breaker that opens at 50% failures over the last 20 calls, waits 2 s and tries 5 calls, a smaller fallback model) through the same 3 s provider slowdown, in the page's simulation engine.</p>
-<ol class="sx" id="sx-brk">
-<li><b>Closed: calls go through.</b> The breaker counts outcomes in a sliding window: here the last 20 calls (resilience4j's default: at least 50% of the last 100 calls). Before the slowdown every call succeeds in 25 ms.</li>
-<li><b>Failures fill the window.</b> At second 10 the provider takes 3 s per call, so each call fails at its 100 ms timeout. Once at least half of the last 20 calls failed, the breaker trips.</li>
-<li><b>Open: fail fast.</b> For a wait period (2 s here; 60 s by default in resilience4j) every call returns at once, answered by the fallback, without calling the provider. What it buys: no full timeout per call, workers freed at once, breathing room for the dependency, and the fallback runs immediately. In this run the breaker refused 315 calls, and 336 requests in all were answered by the fallback.</li>
-<li><b>Half-open: a few trial calls.</b> After the wait, 5 trial calls go through (resilience4j: 10). While the provider is still slow they fail and the breaker opens again; a trial that fails sends it back to Open. It was open for 6.0 s in all, flickering through half-open every 2 s.</li>
-<li><b>Closed again.</b> Once the provider recovers at second 15, the trials pass and the breaker closes; full answers return. Not one request failed in the whole run, against 403 without the defences (Fig. 1).</li>
-</ol>
-<div class="corr"><div class="t">Envoy's "circuit breakers" are not Fowler's</div>Envoy's are "fully distributed (not coordinated)" concurrency caps per upstream cluster: by default 1,024 connections, 1,024 pending requests, 1,024 parallel requests and 3 parallel retries ({{Envoy docs|https://www.envoyproxy.io/docs/envoy/latest/intro/arch_overview/upstream/circuit_breaking}}). That is a <a href="#s-shed">bulkhead</a>. Envoy's closest thing to a breaker is <dfn id="d-outlier">outlier detection</dfn>, which ejects one bad host: after 5 consecutive 5xx, checked every 10 s, ejected for 30 s times the number of ejections, never more than 10% of the cluster at once ({{outlier detection API|https://www.envoyproxy.io/docs/envoy/latest/api-v3/config/cluster/v3/outlier_detection.proto}}). The 10% cap stops a bad health signal from ejecting everything.</div>
-<p><b>Costs and when not to.</b> A breaker rejects calls that might have worked and adds a mode that appears only during failures; Brooker argues breakers "introduce modal behavior into systems that can be difficult to test" and prefers the retry token bucket. Do not put one breaker in front of many independent hosts or tenants (one bad shard opens it for all; use outlier detection or a breaker per host), nor on low-traffic calls where 5 failures are noise; and decide what Open returns, or an open breaker is just a faster outage.</p>
-<details class="dp"><summary>Breaker defaults by library, and Hystrix's history</summary><div class="b">
-<div class="tw"><table>
-<thead><tr><th>Library</th><th>Trips when</th><th>Stays open</th><th>Half-open trials</th></tr></thead>
-<tbody>
-<tr><td>resilience4j 2.4.0 (Java, released 2026-03-14; {{CircuitBreakerConfig.java|https://raw.githubusercontent.com/resilience4j/resilience4j/v2.4.0/resilience4j-circuitbreaker/src/main/java/io/github/resilience4j/circuitbreaker/CircuitBreakerConfig.java}})</td><td>&ge;50% of the last 100 calls failed (needs at least 100 calls); also counts slow calls (60 s, 100% threshold by default)</td><td>60 s</td><td>10</td></tr>
-<tr><td>Polly 8 (.NET; {{docs|https://raw.githubusercontent.com/App-vNext/Polly/main/docs/strategies/circuit-breaker.md}})</td><td>&ge;10% failures over 30 s, with at least 100 calls</td><td>5 s</td><td>not listed in the defaults table</td></tr>
-<tr><td>pybreaker 1.4.1 (Python; {{source|https://raw.githubusercontent.com/danielfm/pybreaker/v1.4.1/src/pybreaker/__init__.py}})</td><td>5 consecutive failures</td><td>60 s</td><td>1 success closes it</td></tr>
-<tr><td>Hystrix (Netflix; maintenance mode since 2018; {{configuration wiki|https://raw.githubusercontent.com/wiki/Netflix/Hystrix/Configuration.md}})</td><td>&ge;50% errors with at least 20 requests in a 10 s window</td><td>5 s</td><td>"allowing attempts again" (count not stated)</td></tr>
-</tbody></table></div>
-<p>Hystrix's README: "Hystrix is no longer in active development, and is currently in maintenance mode"; Netflix would use "open and active projects like resilience4j for new internal projects", and its "focus has shifted towards more adaptive implementations that react to an application's real time performance rather than pre-configured settings" ({{README, 2018-11-19|https://raw.githubusercontent.com/Netflix/Hystrix/master/README.md}}). Today the same protection often lives in a proxy such as Envoy, configured once for every service.</p>
-</div></details>
-</section></div></div>
-
-<div class="s3sp"><div class="s3R"><div id="stg-bulk"></div></div><div class="s3L"><section id="s-shed">
-<h2>8. Overload: bulkheads, load shedding, degradation</h2>
-<p>A <dfn id="d-bulkhead">bulkhead</dfn> splits capacity into pools so one consumer cannot take it all: "Isolate the elements of an application into pools so that if one element fails, the others continue to function" ({{Azure Architecture Center|https://learn.microsoft.com/en-us/azure/architecture/patterns/bulkhead}}). For our chat API: model-provider calls get at most 30 of the 50 workers and their own connection pool, so a provider stall leaves 20 for login, history and billing. At larger scale it is cell isolation (the root's Case files: Shopify's "pods", so one shop's bad day stays theirs), one way to shrink blast radius. The cost is idle capacity; the mistake is pools too small for normal peaks.</p>
-<ol class="sx" id="sx-bulk">
-<li><b>One shared pool.</b> The 20 workers of the before design (end of this section) serve both kinds of request: 50 a second send a message and call the provider, 50 load history (5 ms of our own work).</li>
-<li><b>The provider slows; everything fails.</b> At 3 s per call, message requests take all 20 of 20 workers; history loads queue behind them, and 175 of them fail although they never touch the provider.</li>
-<li><b>Two pools.</b> Split the same 20 workers: 10 only for requests that call the provider, 10 for everything else (the engine run once per pool, 50 requests a second each).</li>
-<li><b>The same slowdown, contained.</b> The provider pool fills (10 of 10) and 242 message requests fail; the other pool never notices: 0 of 2,053 history loads fail.</li>
-<li><b>What it costs, and what it does not fix.</b> History needs about a quarter of one worker (50 a second &times; 5 ms), so its pool sits mostly idle; that idle capacity is the price. The provider pool still fails its own requests: bounding the wait (timeout, breaker, fallback; Fig. 5) is what saves those.</li>
-</ol>
-</section></div></div>
-
-<div class="s3sp"><div class="s3L"><section id="s-shed2">
-<h3>Load shedding and goodput</h3>
-<p>When more work arrives than a service can finish, a queue that grows without limit turns overload into latency, then timeouts, then (with retries) a metastable failure. <dfn id="d-shed">Load shedding</dfn> rejects the excess early and cheaply so accepted work still succeeds. The quantity to protect is <dfn id="d-goodput">goodput</dfn>: "the subset of the throughput that is handled without errors and with low enough latency for the client to make use of the response" ({{Yanacek, Builders' Library|https://builder.aws.com/content/3Eun1EEyX6p2e3VYNyRLSJzLuMV/using-load-shedding-to-avoid-overload}}).</p>
+<div class="s3sp"><div class="s3L">
+<section id="l11-retry">
+<h2><span class="num">3</span>Retries: when does trying again help, and what does it cost?</h2>
+<p class="dl-def"><b>A retry:</b> sending the same request again after it failed.</p>
+<p>Many failures are momentary: a lost connection, one slow answer. A second try succeeds, and the user never notices.</p>
+<p>We made the database a little unreliable: each of its answers came a random 0 to 60 ms late. One read waits for <b>two</b> such answers: the messages, and then the reply to a short clean-up command with which the app's database library makes the connection ready for the next user. So a read takes about 30 + 30 = 60 ms, and at worst 120. We gave every read a timeout of 100 ms, which the two delays together exceed about once in 18 reads. Then we compared giving up at once with up to three retries.</p>
+<div class="tw"><table class="dl-t nt">
+<tr><th>Reads asked for each second</th><th>Answered, no retry</th><th>Answered, up to 3 retries</th><th>Attempts per read, with retries</th></tr>
+<tr><td>40</td><td class="n">@F40_T@</td><td class="n">@F40_R@</td><td class="n">@F40_A@</td></tr>
+<tr><td>100</td><td class="n">@F100_T@</td><td class="n">@F100_R@</td><td class="n">@F100_A@</td></tr>
+<tr><td>150</td><td class="n">@F150_T@</td><td class="n hi">@F150_R@</td><td class="n hi">@F150_A@</td></tr>
+</table></div>
+<p>At 40 and 100 reads a second the retries repair everything, for about 7% more work. At 150, the same retries turn a bad situation into a collapse.</p>
+<p>Here is why. The app has 10 database connections, and a read holds one for its whole 60 ms. So the app can finish about 10 &divide; 0.06 = 170 reads a second. At 150 it is nearly full: reads wait in line for a connection, and that wait also counts against the 100 ms. Some time out, and each of those comes back up to three times. At @F150_A@ attempts per read, 150 &times; @F150_A@ = @F150_N@ attempts a second now ask for the ten connections.</p>
+<p>So <b>the connections were busy, but almost only with work that nobody used</b>. Most attempts that got one had already waited nearly all of their 100 ms, and were cut off soon after. And a cut-off read holds its connection as long as an answered one, or longer: @W3_H@ ms on average, because the library first stops the query and then cleans up, over the same slow link.</p>
+<details class="why"><summary>What became of the attempts, counted</summary><div><p>In 12 seconds at 150 reads a second, the app made @W3_A@ attempts. @W3_L@ gave up in line and cost the database nothing, @W3_C@ were cut off after they had got a connection, and @W3_F@ finished. The reader waits for the clean-up too: a cut-off attempt with a timeout of 100 ms ended after about @W3_END@ ms on average.</p></div></details>
+<p class="slogan">A retry is extra load at the worst moment.</p>
+<h3>Retries multiply across layers</h3>
+<p>It gets worse when several layers retry. Say the phone, the app and the model's own gateway (the server that receives calls for the model) each try three times. If the model fails, one tap on "send" becomes 3 &times; 3 &times; 3 = 27 calls to it.</p>
+<p>So retry with three rules:</p>
 <ul>
-<li><b>Bound every queue:</b> "it is usually better to have small queue lengths relative to the thread pool size (e.g., 50% or less)" (SRE book, ch. 22). In the measured storm a queue of 8 was the fix.</li>
-<li><b>Reject cheaply and drop expired work:</b> reject before parsing the body or calling anything (even <code>iptables</code> limits "can reject excess connections far more cheaply than any server process"); if the deadline has passed, "it can skip doing the rest of the work" (Yanacek).</li>
-<li><b>Shed by priority:</b> Google tags requests from CRITICAL_PLUS to SHEDDABLE and sheds from the bottom ({{SRE book, ch. 21|https://sre.google/sre-book/handling-overload/}}); Stripe reserves "a fraction of our infrastructure for critical requests" (20%: non-critical traffic over its 80% gets 503, {{Tarjan, 2017|https://stripe.com/blog/rate-limiters}}). For us: paid before free, interactive chat before batch summaries.</li>
-
-<li><b>Adapt the limit</b> to measured latency instead of fixing it (details below).</li>
+<li><b>In one layer only: the one directly above the service that failed.</b> For the database and the model that is the app. It knows what failed, and it repeats one call instead of the whole way from the phone. The other layers report the failure. Check your client libraries: many retry without telling you.</li>
+<li><b>Only what is safe to repeat</b> (idempotent, lesson 7). Reading is. Sending a message is too, if it carries an idempotency key, the client's own id for the request. And never after the first token: the user has already seen half an answer.</li>
+<li><b>Only what may pass.</b> A timeout or a 503 may pass. A 400 ("your request is malformed") will fail the same way every time.</li>
 </ul>
-<details class="dp"><summary>Adaptive concurrency limits and client-side throttling <span class="mute">(Netflix, Google)</span></summary><div class="b"><p>Netflix's concurrency-limits treats it like a TCP congestion window with Little's law, "Limit = Average RPS * Average Latency" ({{README|https://raw.githubusercontent.com/Netflix/concurrency-limits/master/README.md}}), shrinking it as latency rises above the no-load latency ({{Netflix, 2018, archived|https://web.archive.org/web/2019id_/https://medium.com/@NetflixTechBlog/performance-under-load-3e6fa9a60581}}). Google's clients throttle themselves, rejecting locally with probability max(0, (requests &minus; K &times; accepts) / (requests + 1)), K = 2 (ch. 21).</p></div></details>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card fig"><div class="ft">Past capacity, an unbounded queue's goodput collapses; a bounded one holds</div><div class="rd-svg" id="rd-gp"></div>
-<p class="cap">The measured experiment's service (4 slots of 28 ms, so 143 calls a second; 100 ms client timeout; no retries, no slowdown), run by the Resilience lab engine at each load. At 200 a second: <b id="rd-gp-n">0.7 against 143.1</b> good answers a second. Yanacek: "If load shedding is working, goodput will remain steady even as offered throughput increases well beyond the scaled capabilities of the service".</p></div></div></div></div>
-
-<section id="s-degr">
-<h3>Graceful degradation</h3>
-<p><dfn id="d-degrade">Graceful degradation</dfn> goes further: serve "responses that are not as accurate as or that contain less data than normal responses, but that are easier to compute" (ch. 21). A <dfn id="d-brownout">brownout</dfn> switches optional features off under load (Amazon's load-shedding essay uses the word for the overload state itself). Decide the ladder in advance:</p>
-<div class="flow"><div><b>Full</b>Large model, retrieval, tools</div><i>&rarr;</i><div><b>Lighter</b>Smaller or other provider's model</div><i>&rarr;</i><div><b>Leaner</b>No retrieval, shorter context</div><i>&rarr;</i><div><b>Cached</b>Common questions</div><i>&rarr;</i><div><b>Honest error</b>"Busy, try in a minute", fast</div></div>
-<p>Each rung needs a switch an operator can flip in seconds (an ops toggle or <dfn id="d-kill">kill switch</dfn>, {{Fowler and Hodgson, Feature Toggles|https://martinfowler.com/articles/feature-toggles.html}}) and a test: code that only runs in emergencies is the least tested you own, so run "a small subset of servers near overload in order to exercise this code path" (SRE book). Do not degrade where a wrong answer is worse than none (a payment, a dosage).</p>
+<p>Even so, one layer alone can bury a service that is nearly full.</p>
+<div class="box iv"><div class="t">IN AN INTERVIEW</div><p>"The service times out sometimes. What do you do?" "Add retries" is half an answer. Say which layer retries, that the request is idempotent, how long it waits, and what caps the retries.</p></div>
+<p class="recap"><b>So far:</b> retries repair rare, momentary failures, and add load exactly when a service is overloaded. <b>Next:</b> what happens when the fault itself goes away?</p>
+<p class="srcs">Sources: the course world's run (f), <code>src/world/runs/faults.json</code>, 20 December 2026: 15 s for each cell, the median of three repeats. What became of each attempt: this page's run work. The spread of the repeats: {{Advanced A1|#t-adv}}. The layer to retry in: Site Reliability Engineering, ch. 21 ("only be retried at the layer immediately above the layer that is rejecting them"); Amazon's advice is "a single point in the stack".</p>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">One tap, three layers, three tries each</div>
+<div id="l11-amp" class="l11-fig"></div>
+<p class="an-cap">Arithmetic, not a measurement: every try fails, so every layer uses all three. One tap makes 3 calls to the app, 9 to the gateway and 27 to the model.</p>
+</div></div></div></div>
 
-<div class="s3sp"><div class="s3R"><div class="card" id="rd-ba-card">
-<div class="seg" id="rd-ba-seg"><button data-m="before" class="on">Before: no protection</button><button data-m="after">After: timeout + breaker + shedding</button></div>
-<div class="chart" id="rd-ba-svg"></div>
-<div class="leg" id="rd-ba-leg"></div>
-<div class="an-cnt" id="rd-ba-cnt"></div>
-<div class="an-ctl" id="rd-ba-ctl"></div>
-<p class="small mute">Same deterministic engine as the {{Resilience lab|#t-lab}}, which lets you change every one of these settings.</p>
-</div></div><div class="s3L"><section id="s-ba">
-<h3>Before and after: one slowdown, two designs</h3>
-<p>Same event through two versions of our chat API: half the requests need the provider (send a message), half do not (load history); 20 worker slots; users give up after 2 s; at second 10 the provider takes 3 s per call instead of 25 ms, for 5 seconds. <b>Before:</b> no timeout on the provider call, no breaker, unbounded queue. <b>After:</b> 100 ms timeout, a breaker (opens at 50% failures over the last 20 calls, waits 2 s, tries 5 calls), a fallback answer (a smaller model) and a queue bounded at 40. Watch the worker strip: in Before, history loads fail although they never touch the provider. Each step plays a stretch of seconds.</p>
-<ol class="sx" id="sx-ba-before">
-<li><b>Seconds 7 to 9: normal traffic.</b> 100 requests a second: half send a message (need the provider, 25 ms), half load history (5 ms of our own work). 20 workers are plenty; nothing waits.</li>
-<li><b>Second 10: the provider slows to 3 s per call.</b> With no timeout, each message request holds a worker for 3 s. At 50 such requests a second, all 20 workers are stuck within half a second.</li>
-<li><b>Seconds 11 to 14: the cascade.</b> Every worker waits on the provider, so history loads, which never needed it, queue behind them too. The queue grows by about 100 a second and everyone waits past 2 s.</li>
-<li><b>Second 15: the provider recovers.</b> Calls started before second 15 still take 3 s, and the queue holds hundreds of requests whose users already gave up; we still process them.</li>
-<li><b>Seconds 16 to 21: draining.</b> The backlog is worked off, mostly for users who left; then service is normal again.</li>
-<li><b>Totals.</b> Before: 89.8% of all requests answered in time; 403 failed, 175 of them history loads that never needed the provider. Switch to After to run the same slowdown with the defences on.</li>
-</ol>
-<ol class="sx" id="sx-ba-after" hidden>
-<li><b>Seconds 7 to 9: normal traffic.</b> The same 100 requests a second; nothing waits.</li>
-<li><b>Second 10: timeouts, then the breaker.</b> Calls now hit the 100 ms timeout. After 20 calls with at least half failing, the breaker opens and message requests get the fallback model at once.</li>
-<li><b>Seconds 11 to 14: contained.</b> Workers are free: history loads are untouched, message requests get the fallback model. Every 2 s the breaker lets 5 trial calls through; they time out, so it opens again. The queue never forms.</li>
-<li><b>Second 15: the provider recovers.</b> The next half-open trial succeeds and the breaker closes; full answers return.</li>
-<li><b>Seconds 16 to 21: normal.</b> Nothing to drain: nothing piled up.</li>
-<li><b>Totals.</b> After: 100% of all requests answered in time (91.5% with the full model); 0 failed. Compare with Before: the same slowdown, no user saw an error.</li>
-</ol>
-</section></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="l11-meta">
+<h2><span class="num">4</span>Metastable failure and the retry budget: why does the failure outlive its cause?</h2>
+<p class="dl-def"><b>A metastable failure:</b> a system that stays broken after the cause is gone, because its own reaction to the failure keeps it broken.</p>
+<p>We set up a busy but healthy app: 150 reads a second, each made to take 40 ms in the database. With 10 connections the app managed @ST_CAP@ a second when pushed, so it was about @ST_UTIL@% busy. Then, for five seconds, every answer of the database came 40 ms late. A read waits for two answers (section 3), so it now needed 40 + 40 + 40 = 120 ms, and its timeout is 100 ms. During the fault nearly every read must fail. And after it?</p>
+<div class="tw"><table class="dl-t nt">
+<tr><th>Reads answered</th><th>Before</th><th>The 5 s fault</th><th>First 10 s after</th><th>10 to 30 s after</th></tr>
+<tr><td>No retries</td><td class="n">@S_NO0@</td><td class="n">@S_NO1@</td><td class="n">@S_NO2@</td><td class="n">@S_NO3@</td></tr>
+<tr><td>Up to 3 retries</td><td class="n">@S_RE0@</td><td class="n">@S_RE1@</td><td class="n hi">@S_RE2@</td><td class="n hi">@S_RE3@</td></tr>
+</table></div>
+<p>Without retries the app was well from the first second after the fault. With retries it never came back while we watched, although nothing was wrong any more.</p>
+<h3>The loop that keeps it broken</h3>
+<p>The slow database was only the <b>trigger</b>. What keeps the failure alive is a <b>loop</b>: reads time out, so they are tried again; the retries fill the line for a connection; so reads time out. That gives this app two states at the same 150 reads a second:</p>
+<ul>
+<li><b>Healthy:</b> one attempt per read, 150 attempts a second. The app can finish @ST_CAP@, so no line forms and nothing times out.</li>
+<li><b>Stuck:</b> up to four attempts per read, @S_RE_ATT@ a second in the run. The app can finish @ST_CAP@, so the line stays, and a read gets its connection when most of its 100 ms are gone, too late for the 40 it needs.</li>
+</ul>
+<p>Looking for the trigger is useless by now. It is gone. Section 1's app was stuck in the same way, in a loop of open files and failed tries.</p>
+<h3>What ends it: less work</h3>
+<p>Only one thing ends the loop: less work for the connections, <i>counting the retries</i>. Three ways lead there.</p>
+<ul>
+<li><b>Let fewer requests in.</b> If every read makes four attempts, the app keeps up with @ST_CAP@ &divide; 4, about @S_ESC@ reads a second. Below that it must heal. It may heal at a higher rate too, because not every read needs all four. This is why, in a real outage, one blocks most of the traffic and lets it back in slowly.</li>
+<li><b>Limit the reads in progress.</b> We let the storm run, and at second 30 told the app to refuse any read beyond 15 at a time (section 6). It was well within @S_CL_REC@ s, although 150 still arrived each second: a refused read never reaches the database, and the 15 that are let in get their connection in time, so they need no retry.</li>
+<li><b>Cap the retries.</b> This is the one to have from the start, because the loop then cannot begin.</li>
+</ul>
+<h3>The retry budget</h3>
+<p><b>A retry budget</b> caps retries at a small share of the traffic. Each copy of the app keeps a jar of at most 10 tickets. Every new read puts in a tenth of a ticket, and every retry takes out a whole one. When the jar is empty, nobody retries: the user sees the failure. So retries add at most about 10% to the load, however many reads fail.</p>
+<pre class="code">class RetryBudget:
+    def __init__(self, ratio=0.1, cap=10.0):
+        self.ratio, self.cap, self.tickets = ratio, cap, cap
+
+    def deposit(self):             # called for every new request
+        self.tickets = min(self.cap, self.tickets + self.ratio)
+
+    def withdraw(self):            # called before every retry
+        if self.tickets >= 1:
+            self.tickets -= 1
+            return True
+        return False               # no retry: report the failure</pre>
+<p>With the budget, plus <b>backoff</b> (a longer wait before each try) and <b>jitter</b> (a random part in that wait), the app made @S_BU_ATT@ attempts a second in the fault instead of @S_RE_FATT@, and in the first ten seconds after it @S_BU2@ of reads were answered. In this storm we did not run the budget alone.</p>
+<p>A budget is not free. On a nearly full app (section 3, at 150 a second), even a tenth more work can cost answers. The remedy there is more room (lesson 6), not a better retry.</p>
+<h3>What backoff and jitter do, and do not</h3>
+<p>Spacing retries out (lesson 7) keeps clients that failed together from returning together. But alone it did not end this storm: @S_JI3@ of the reads were answered 10 to 30 s after the fault, because each read still makes its four attempts, only later. Backoff and jitter move the load; the budget removes it.</p>
+<div class="box"><div class="t">AT SCALE</div><p>A study of 22 such failures at 11 organisations (2022) found retries to be the most common loop, in more than half of them, and counted at least 4 of Amazon Web Services' 15 major outages of a decade as metastable. AWS's outage of October 2025 had such a phase too ({{Advanced A16|#t-adv}}).</p></div>
+<p class="recap"><b>So far:</b> a retry loop can keep a system down after the cause is gone; only less work ends it, so cap retries with a budget. <b>Next:</b> even without retries, the app keeps calling a dependency that it could know is broken.</p>
+<p class="srcs">Sources: this page's run storm (<code>src/runs/l11_storm.json</code>): timeout 100 ms per attempt; up to three retries at once, or with full jitter from a base of 100 ms. The jar is the app's own code (<code>src/world/app/v3/chatapp/resilience.py</code>), shortened by one rounding and with tickets for its "tokens". L. Huang and others, "Metastable Failures in the Wild", OSDI 2022; N. Bronson and others, "Metastable Failures in Distributed Systems", HotOS 2021.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="l11-st-card">
+<div class="rd-ph">A five-second fault, under five ways to react</div>
+<p class="an-cap" style="margin:0 0 8px">The same fault five times: no retries; up to 3 retries at once; the same with backoff and jitter; that with a budget; and retries at once with a limit of 15 reads switched on at second 30.</p>
+<div class="l11-pick" id="l11-st-pick"></div>
+<div id="l11-st" class="l11-fig"></div>
+<p class="an-cap" id="l11-st-cap"></p>
+</div></div></div></div>

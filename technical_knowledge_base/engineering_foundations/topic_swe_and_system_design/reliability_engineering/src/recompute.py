@@ -112,7 +112,7 @@ out['pm'] = {'failed': round(pm_failed), 'budget_share': round(pm_failed / 30000
 AL = [(14.4, 60, 5), (6, 360, 30), (1, 4320, 360)]
 
 
-def slo_run(slo, rpd, e0, e, d, DAYS=28):
+def slo_run(slo, rpd, e0, e, d, DAYS=30):
     M = DAYS * 1440; START = 14 * 1440; rpm = rpd / 1440; bud = (1 - slo) * rpd * DAYS
     pre = [0.0] * (M + 1)
     for t in range(M):

@@ -1,39 +1,132 @@
-<div class="s3sp"><div class="s3L"><section id="s-rl">
-<h2>9. Rate-limit algorithms: per-client fairness</h2>
-<p>Shedding protects the service from the total; a <dfn id="d-ratelimit">rate limit</dfn> protects it from one client, and other clients from that client: each API key, user or tenant gets a rate such as 10 requests a second, and the rest get 429 Too Many Requests, ideally with <code>Retry-After</code> (RFC 6585 &sect;4). LLM APIs limit tokens per minute as well, because one request can cost 100 times another. This page owns the algorithms; how an API exposes limits (headers, quotas, tiers) is {{Service APIs|n:3c65c17b0d0d81cb88a3f1f63e85f27b}}', and budgets at an LLM gateway are {{Gateways and routing|n:3f15c17b0d0d81e4a964c129a3e520ae}}'.</p>
+<div class="s3sp"><div class="s3L">
+<section id="l11-brk">
+<h2><span class="num">5</span>The circuit breaker: why keep calling something that is broken?</h2>
+<p class="dl-def"><b>A circuit breaker:</b> a switch in front of a dependency. After several failures it opens, and calls then fail at once without being made.</p>
+<p>In section 2's run each message still waited the full 2 s before it failed, @A1_CALLS@ times over, and the slow model was sent every one of those calls. After the first few failures the app could have known. The breaker remembers for it. It has three states:</p>
 <ul>
-<li><dfn id="d-fixedwin">Fixed window</dfn>: count per calendar second, reset at each boundary. One counter, but a client can send the limit just before and again just after the boundary: twice the limit within one real second.</li>
-<li><dfn id="d-slidelog">Sliding log</dfn>: remember every accepted request's time and count the last second. Exact; memory grows with the limit.</li>
-<li><dfn id="d-slidewin">Sliding window counter</dfn>: this window's and the previous window's counts, assuming the previous was spread evenly. Cloudflare: 42 requests last minute, 18 so far in a minute that started 15 s ago gives 42 &times; (45/60) + 18 = 49.5; over 400 million requests "0.003% of requests have been wrongly allowed or rate limited", with "an average difference of 6% between real rate and the approximate rate" ({{Cloudflare, 2017|https://blog.cloudflare.com/counting-things-a-lot-of-different-things/}}).</li>
-<li><dfn id="d-tb2">Token bucket</dfn>: up to B tokens, refilled at R per second, one per request. Bursts up to B, average R. Stripe: "We use the token bucket algorithm to do rate limiting", in Redis; standardised in networking as early as RFC 2697 (1999), refilled "CIR times per second" ({{RFC 2697|https://www.rfc-editor.org/rfc/rfc2697.txt}}).</li>
-<li><dfn id="d-leaky">Leaky bucket</dfn> (as a queue): requests wait in a bounded queue drained at a fixed rate; smooth output at the cost of delay, like Linux's token bucket filter, which "is a pure shaper" ({{tc-tbf(8)|https://man7.org/linux/man-pages/man8/tc-tbf.8.html}}). "Leaky bucket as a meter" is equivalent to a token bucket; GCRA, used by some Redis limiters, is that form.</li>
+<li><b>Closed:</b> calls go through, as current does through a closed switch. The breaker counts failures.</li>
+<li><b>Open:</b> after five failures in a row, every call is refused at once for the next 2 s.</li>
+<li><b>Half-open:</b> after those 2 s, one trial call is let through. If it succeeds, the breaker closes. If it fails, it opens for another 2 s.</li>
 </ul>
-<p><b>In production:</b> at the edge (gateway, Envoy, Cloudflare) or in a shared store (Redis, with check-and-decrement atomic in one Lua script so two servers cannot both take the last token; the script, and three limiter algorithms measured on Redis, are on {{NoSQL in practice|n:3ef5c17b0d0d81ec8456c41e4e8f5f6b}}, section 3); per tenant and per expensive resource (tokens per minute per model). Make your own clients obey 429 with jitter: the root's Case files include Cloudflare's September 2025 dashboard outage, where its own dashboard overwhelmed its API.</p>
-<details class="dp"><summary>Stripe's four limiters <span class="mute">(2017)</span></summary><div class="b"><p>Stripe runs four limiters: a request rate limiter ("by far the most important one"), a concurrent-requests limiter ("You can only have 20 API requests in progress at the same time") and two load shedders, and warns: "Make sure you have kill switches to disable the rate limiters should they kick in erroneously" ({{Tarjan, Stripe, 2017|https://stripe.com/blog/rate-limiters}}).</p></div></details>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card" id="rd-rl-card">
-<b>The same 7 seconds of one client's traffic through each limiter (limit: 10 per second)</b>
-<div class="chart" id="rd-rl-svg"></div>
-<div class="leg"><span style="--sw:var(--good)">accepted</span><span style="--sw:var(--bad)">rejected (429)</span><span style="--sw:var(--c4)">accepted after waiting (line shows the wait)</span></div>
-<div class="tw"><table id="rd-rl-tab"></table></div>
-<p class="small mute">Illustrative fixed trace: 5 a second, then 10 just before and 10 just after the 3-second boundary, then a burst of 25 at 4.5 s. "Most in any 1 s" counts accepted requests in the busiest sliding second, what the dependency behind the limiter feels: the fixed window lets 20 through, the token bucket 15. Checked by <code>src/recompute.py</code>.</p>
+<p>How to choose the two numbers: five in a row are too many for bad luck when 1 call in 100 fails, and few enough to be collected in a fifth of a second. The 2 s are how long you accept to refuse good requests after the recovery.</p>
+<p>What to expect: a failure is known only after 2 s. Until then 28 &times; 2 = 56 calls are already on their way. After that comes one trial about every 4 s (2 s open, then 2 s until the trial has failed), some 9 in this fault. So we expect about 65 calls.</p>
+<div class="tw"><table class="dl-t nt">
+<tr><th>Messages while the model was slow</th><th>2 s timeout</th><th>Timeout and breaker</th></tr>
+<tr><td>Time until the user hears "no", typical</td><td class="n">@A1_FMS@ s</td><td class="n">@A2_FMS@ ms</td></tr>
+<tr><td>Calls made to the model</td><td class="n">@A1_CALLS@</td><td class="n">@A2_CALLS@</td></tr>
+<tr><td>Messages refused after the model had recovered</td><td class="n">@A1_LATE@</td><td class="n">@A2_LATE@</td></tr>
+</table></div>
+<p>The user gets an honest answer at once, and the model gets quiet in which to recover. In section 4's storm a breaker before the <i>database</i> also ended the loop, but later than the budget: @S_BR2@ of reads were answered in the first ten seconds after the fault against @S_BU2@, because it stays open for 2 s at a time.</p>
+<p>The last row is the price. The app learns that the model is well only from the next trial. Until then it refuses messages that would have worked, for up to about 4 s: a trial sent just before the recovery waits its 2 s and fails, and the breaker then stays open for 2 more. A breaker also needs one switch per thing that can fail: if the model and the database shared one, a breaker opened by the model would refuse the reads too. And a dependency that fails one call in ten gives five in a row only about once in 110,000 calls, so other breakers count the share.</p>
+<h3>Two rules our first breaker broke</h3>
+<p><b>Count every way the dependency can fail, but not your own mistakes.</b> Ours did not count a refused connection. With a dead model it never opened: all @BW_N@ messages called the model and got a 500, and nobody got the credit back. It did count a "400, your request is malformed", so five bad requests of ours would have shut out everyone. Of the 4xx answers, count only 408 (timeout) and 429 (too many requests).</p>
+<p><b>However the trial ends, the next one must be possible.</b> A half-open breaker has one place for a trial. Ours gave it back only after a success or a counted failure. We made the model slow, then dead, then well. A trial met the dead model, its refused connection was not counted, and the place stayed taken: @BW_OK@ messages were answered in the last 20 s.</p>
+<p>With both corrected, the dead model got @BF_CALLS@ calls in 20 s instead of @BW_N@: the first five, then one trial every 2 s. Every refused user got a 503 and the credit back, and after the recovery @BF_OK@ of messages were answered.</p>
+<details class="why"><summary>The code: a call behind a breaker that follows both rules</summary><div>
+<pre class="code">class Rejected(Exception):                 # a 4xx: the model is well, our request was wrong
+    pass
+
+async def check(response):                 # httpx calls this for every answer
+    s = response.status_code
+    if 400 &lt;= s &lt; 500 and s not in (408, 429):
+        raise Rejected(s)
+
+class Client(ModelClient):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.http.event_hooks = {"response": [check]}
+
+    async def first_token(self, messages, max_tokens):
+        try:
+            first, rest, seconds = await super().first_token(messages, max_tokens)
+        except Rejected:
+            raise
+        except Exception as e:             # whatever else went wrong before the first token
+            raise ModelError(repr(e)) from e
+        if not first:
+            raise ModelError("the reply ended without a token")
+        return first, rest, seconds
+
+FAILED = (ModelError, asyncio.TimeoutError)
+
+async def guarded(breaker, call, limit=2.0):
+    if not breaker.allow():                # open, or a trial is under way
+        raise BreakerOpen(breaker.name)
+    trial = breaker.trial                  # is this call the trial?
+    try:
+        result = await asyncio.wait_for(call(), limit)
+    except FAILED:
+        breaker.failure()                  # counts it; a failed trial opens the breaker again
+        raise
+    except BaseException:                  # cancelled, or our own mistake: says nothing about the model
+        if trial:
+            breaker.trial = False          # give the place back: the next call is the trial
+        raise
+    breaker.success()                      # closes it
+    return result</pre>
+<p><code>ModelClient</code> is the app's client for the model, and <code>allow</code>, <code>success</code> and <code>failure</code> are the three states above in a few lines each (<code>src/world/app/v3/chatapp/resilience.py</code>). The runs used the same rules inside the app's helper, which also retries (<code>src/lab/l11_resilience.py</code>). We ended a trial in seven ways (a reply, a reply without a token, silence, a refused connection, a 400, a bug, a cancelled call): after each, the next message was answered. Eight 400s in a row left the breaker closed; eight 429s opened it. The app's own list of errors needs <code>Rejected</code> too: give the credit back, free the idempotency key, and answer 500, because a 503 would invite a retry that fails the same way. And keep <code>limit</code> no longer than the time the breaker stays open (here both 2 s), or an old trial that ends late can give away the place of a newer one (a cancelled call that is slow to clean up can still do that).</p>
+</div></details>
+<p>Decide what an open breaker returns, too: "your message was not sent" is better than an error code, and an answer from a second, smaller model is better still.</p>
+<details class="dl-chk"><summary><b>Check</b> (optional): with the breaker in place, do you still need the 2 s timeout?</summary><div><p>Yes. The breaker counts failures, and a call that is still waiting has not failed. Without the timeout, nothing would have counted as a failure for 20 s.</p></div></details>
+<p class="recap"><b>So far:</b> timeouts bound each wait, a budget bounds retries, and a breaker stops calls that are bound to fail. <b>Next:</b> all three act when a dependency is in trouble. What if there is simply more work than the app can do?</p>
+<p class="srcs">Sources: this page's runs slow_model (variants "deadline" and "breaker"), storm and breaker_cases, and <code>src/lab/l11_checks.py</code>. The @A2_CALLS@ calls: the three repeats made @A2_CALLS3@. The pattern: M. Nygard, "Release It!", 2007; M. Fowler, "CircuitBreaker", 2014.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">The app's breaker: three states</div>
+<div id="l11-cb" class="l11-fig"></div>
+<p class="an-cap">The numbers are the app's settings: five failures in a row open it, it stays open for 2 s, and one trial decides.</p>
 </div></div></div></div>
 
-<div class="s3sp"><div class="s3L"><section id="s-hc">
-<h2>10. Health checks done right</h2>
-<p>A <dfn id="d-hc">health check</dfn> is a request a load balancer or orchestrator sends to decide whether a server gets traffic or a restart. AWS separates <b>liveness</b> ("basic connectivity to a service and the presence of a server process"), <b>local</b> (disk, config) and <b>dependency</b> checks ("a thorough inspection of the ability of an application to interact with its adjacent systems"; {{Implementing health checks|https://builder.aws.com/content/3Ev53O39izHCtWLzp4XU6t8PC1O/implementing-health-checks}}). Kubernetes has <dfn id="d-liveness">liveness</dfn>, <dfn id="d-readiness">readiness</dfn> and startup probes (startup holds the others off while a model server loads weights); defaults: every 10 s, 1 s timeout, 3 failures to fail, 1 success to pass ({{Kubernetes docs|https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/}}).</p>
+<div class="s3sp"><div class="s3L">
+<section id="l11-shed">
+<h2><span class="num">6</span>Load shedding: what should the app refuse when not everything fits?</h2>
+<p class="dl-def"><b>Load shedding:</b> refusing part of the work at once, so that the rest can be done well.</p>
+<p>A server that accepts everything ends up serving nobody: the answers come after the users have left. One that takes only what it can finish serves those it lets in, and tells the others at once, with a 503.</p>
+<p>The simplest way is to count the requests in progress and refuse one more. With a count for each kind of request, one kind can never use up what another needs. That separation is called a <b>bulkhead</b>, after the walls that divide a ship's hull so that one leak does not flood all of it.</p>
+<p>We ran section 1's slow model once more, this time <i>without</i> any timeout, and let the app have at most 200 messages in progress. The table repeats section 1's run beside it.</p>
+<div class="tw"><table class="dl-t nt">
+<tr><th>While the model was slow</th><th>No limit</th><th>At most 200 messages</th></tr>
+<tr><td>Chat histories answered</td><td class="n">@A0_R1@</td><td class="n">@A3_R1@</td></tr>
+<tr><td>Messages answered</td><td class="n">@A0_S1@</td><td class="n">@A3_S1@</td></tr>
+<tr><td>Messages refused at once</td><td class="n">0</td><td class="n">@A3_REF@</td></tr>
+<tr><td>Most open files at once</td><td class="n">@A0_FDF@</td><td class="n">@A3_FDF@</td></tr>
+</table></div>
+<p>The reads never noticed. The messages that were let in got their slow reply, and the rest heard "no" at once. So the limit protects the app even from a fault that nobody gave a timeout for. In section 4's storm, a limit of 15 reads in progress did the same: retries still ran, but nothing could pile up, and @S_CA2@ of reads were answered in the first ten seconds after the fault.</p>
+<h3>Where to put the limit</h3>
+<ul>
+<li><b>Above the normal number, below the shared limit.</b> Normally 70 messages are in progress. 200 leaves room for a busy moment, and uses 400 of the 1,024 files (the table's other 28: the database and idle connections).</li>
+<li><b>Allow a short line, not a long one.</b> The 15 reads are 10 that use a connection and 5 that wait. Each of section 4's reads takes 40 ms, so ten connections finish one every 4 ms, and the fifth in line waits about 5 &times; 4 = 20 ms, well inside its 100 ms timeout. The fiftieth would wait 200 ms, for an answer that comes too late.</li>
+<li><b>Say when to come back.</b> A refusal is cheap, but clients that try again at once bring the load back. So the 503 carries a header, <code>Retry-After</code>, with the seconds to wait, and the caller's own retry budget caps how often it returns.</li>
+</ul>
+<h3>Refuse the least important first</h3>
+<p>For this app: background work first (summaries, search indexing), then messages from free accounts, then those from paying ones, and reading old chats last, because it is cheap and lets people keep working. With counts: a smaller limit for the less important kind.</p>
+<p>A cheaper answer often beats a refusal. This is <b>graceful degradation</b>: a smaller model, a shorter context, a saved answer to a common question, or a chat that can be read while sending is paused.</p>
+<div class="box"><div class="t">AT SCALE</div><p>Stripe, the payments company, described in 2017 how it keeps part of its capacity (20% in its example) for critical requests such as creating a charge. When less important ones, such as listing charges, use more than the other 80%, they get a 503.</p></div>
+<details class="why"><summary>How is this different from a rate limit?</summary><div><p>A rate limit counts what one client sends in a given time, and answers 429 ("you are sending too much"). It protects clients from each other and works on good days too. Load shedding looks at the whole server and answers 503 ("I am too busy"), whoever is asking. Most services need both. How rate limits count is in {{Advanced A11|#t-adv}}.</p></div></details>
+<details class="why"><summary>The code: a limit on the requests in progress</summary><div>
+<p>The app's web framework lets you wrap the whole app in a small object that sees every request first. Ours, shortened, keeps one counter per kind:</p>
+<pre class="code">class Limit:
+    def __init__(self, app, limits):              # limits: {"send": 200}
+        self.app, self.limits, self.open = app, limits, {}
 
-<p><b>Three outage patterns.</b> Liveness that checks the database: a slow minute fails every pod, all restart, and the stampede (cold caches, new connections) keeps the database down. Every host unhealthy at once: the problem is shared, so removing every host guarantees an outage (Meta's October 2021 outage in the root's Case files: a health rule correct for one site withdrew every data center). A <code>/health</code> cheaper than real work: 200 while real requests fail is gray failure by design; pair it with user-side SLIs.</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card fig"><div class="ft">What each failure does decides what each probe may check</div><div class="rd-svg" id="rd-probe"></div>
-<p class="cap">Kubernetes: "Incorrect implementation of liveness probes can lead to cascading failures"; "the liveness probe passes when the app itself is healthy, but the readiness probe additionally checks that each required back-end service is available." AWS: "when all servers fail health checks at the same time, the load balancer fails open, allowing traffic to all servers"; Envoy's 10% ejection cap is the same idea.</p></div></div></div></div>
-
-<div class="s3sp"><div class="s3L"><section id="s-dep">
-<h2>11. Deployment safety: most outages are changes</h2>
-<p>"SRE has found that roughly 70% of outages are due to changes in a live system"; the remedies are "progressive rollouts", "quickly and accurately detecting problems" and "rolling back changes safely when problems arise" ({{SRE book, ch. 1|https://sre.google/sre-book/introduction/}}). A change is code, config, flags, model versions, prompts, dependency upgrades and infrastructure. The lever is blast radius: a <dfn id="d-canary">canary</dfn> releases to a small slice first, and if a bad build fails 20% of requests, a 5% canary gives "a 1% overall error rate" ({{SRE workbook, Canarying releases|https://sre.google/workbook/canarying-releases/}}); it should be "sizeable and last long enough to be representative", and "We strongly advise running only one canary deployment at a time."</p>
-
-<p><dfn id="d-flag">Feature flags</dfn> ship code switched off and turn it on separately. Fowler and Hodgson's four kinds: release toggles (latent code "which may never be turned on"), experiment toggles (A/B tests), ops toggles ("disable or degrade that feature quickly in production"), permissioning toggles ({{Feature Toggles|https://martinfowler.com/articles/feature-toggles.html}}). A flag flip is itself a change. <b>Config is code:</b> the root's Case files hold four outages from config or content pushed everywhere at once: Cloudflare's November 2025 proxy crash from a doubled feature file, Cloudflare's 2026 follow-up that now rolls config out like code, CrowdStrike's July 2024 content update that crashed 8.5 million PCs, and Knight Capital's 2012 deploy that reached seven of eight servers. Model and prompt changes (shadow traffic, canaries judged by evals, A/B tests) are {{Production eval engineering|n:3c65c17b0d0d81b39ad9e96193d21adc}}'s.</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card fig"><div class="ft">Waves, each baked before the next</div><div class="rd-svg" id="rd-waves"></div>
-<p class="cap">AWS deploys first to a "one-box" stage ("a single virtual machine or single container"), then in <dfn id="d-waves">waves</dfn> of increasing size: "A typical pipeline waits at least one hour after each one-box stage, at least 12 hours after the first regional wave" ({{Liguori, Automating safe, hands-off deployments|https://builder.aws.com/content/3ErTKQOTKc5NIw031UePBPxTQ6I/automating-safe-hands-off-deployments}}). The wait is <dfn id="d-bake">bake time</dfn>; a high-severity alarm is used "to page the oncall engineer and to automatically roll back the service if a deployment is in progress" (<dfn id="d-rollback">automatic rollback</dfn>: roll back first, debug later).</p></div></div></div></div>
-
+    async def __call__(self, scope, receive, send):
+        kind = kind_of(scope)                     # "send", "read" or None
+        if kind not in self.limits:
+            return await self.app(scope, receive, send)
+        if self.open.get(kind, 0) >= self.limits[kind]:
+            return await answer(send, 503, {"error": "busy, try again"})
+        self.open[kind] = self.open.get(kind, 0) + 1
+        try:
+            await self.app(scope, receive, send)  # until the whole reply is sent
+        finally:
+            self.open[kind] -= 1                  # however the request ended</pre>
+<p><code>finally</code> matters: a counter that is not lowered after an error slowly closes the app for good. When a user leaves in the middle of a reply, the server notices and the place is free at once. When they leave before the first token, this server does not tell the app, so the place stays taken until the model answers or the timeout ends the wait: one more reason to have both. No lock is needed, because one event loop runs this code and nothing is awaited between the check and the count (lesson 1). <code>kind_of</code> and <code>answer</code> are a few lines each, in <code>src/lab/l11_app.py</code>.</p>
+</div></details>
+<p class="recap"><b>So far:</b> limit the requests in progress, kind by kind; refuse early, the least important first; offer a cheaper answer where you can. <b>Next:</b> all these faults came from outside. Most real ones come from us.</p>
+<p class="srcs">Sources: this page's runs slow_model (variant "cap") and storm (variant "cap"). P. Tarjan, "Scaling your API with rate limiters", Stripe, 2017 (read 2026-12-22). D. Yanacek, "Using load shedding to avoid overload", Amazon Builders' Library.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">One shared supply, or a wall between two kinds of request</div>
+<div id="l11-bh" class="l11-fig"></div>
+<p class="an-cap">The app's 1,024 open files. Left: messages may take them all. Right: messages may hold at most 200 &times; 2 = 400, so reads always find room. Numbers from this section's table and settings; the drawing is schematic.</p>
+</div></div></div></div>

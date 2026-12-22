@@ -25,7 +25,7 @@
     { hot: ['one'], sw: '600 in, 400 out a second', sf: 'balancer + servers', wall: '600 arrive a second, 400 served (illustrative)', fix: 'load balancer + stateless servers', own: 'Capacity planning · Building a backend API' },
     { hot: ['db'], sw: '1,000 reads/s, 600 answered', sf: 'cache + replicas', wall: '1,000 reads a second, 600 answered (illustrative)', fix: 'cache, 90% hits + read replicas', own: 'Topic: databases · Distributed systems' },
     { hot: ['app'], sw: 'uploads hold the slots', sf: 'queue + workers', wall: '5 uploads in 4 slots: chats wait up to 3 s (illustrative)', fix: 'queue + workers: 202 Accepted at once', own: 'Queues, streams and async work' },
-    { hot: ['mo'], sw: '1 call in 100 hangs', sf: 'timeouts, retries, breaker', wall: '1 call in 100 hangs a minute (illustrative)', fix: 'timeouts · backoff and jitter · breaker', own: 'Reliability engineering · Observability' },
+    { hot: ['mo'], sw: '1 call in 100 hangs', sf: 'timeouts, retries, breaker', wall: '1 call in 100 hangs a minute (illustrative)', fix: 'timeouts · backoff and jitter · breaker', own: 'Failure and defences · Observability' },
     { hot: ['mo'], sw: 'at most 210 tokens/s a reply', sf: 'batch of 64: 13,000 tokens/s', wall: '4.8 ms a token: at most about 210 tokens/s per reply', fix: 'batch of 64: about 13,000 tokens/s', own: 'ML system design · Gateways and routing' },
     { hot: [], own: 'System design case studies · Capacity planning' },
     { hot: [], own: 'Testing and quality · Code design' }];

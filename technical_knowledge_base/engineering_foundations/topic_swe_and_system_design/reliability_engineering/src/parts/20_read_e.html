@@ -1,63 +1,130 @@
-<section id="s-slo">
-<h2>12. SLIs, SLOs and error budgets: how reliable is enough</h2>
-<p>From the SRE book ({{ch. 4|https://sre.google/sre-book/service-level-objectives/}}): an <dfn id="d-sli">SLI</dfn> is "a carefully defined quantitative measure of some aspect of the level of service that is provided", best written as "the number of good events divided by the total number of events" ({{SRE workbook, ch. 2|https://sre.google/workbook/implementing-slos/}}); an <dfn id="d-slo">SLO</dfn> is "a target value or range of values for a service level that is measured by an SLI", by default over "a four-week rolling window" (whole weeks, "so it always contains the same number of weekends"); an <dfn id="d-sla">SLA</dfn> is a contract "that includes consequences of meeting (or missing) the SLOs" ("if there is no explicit consequence, then you are almost certainly looking at an SLO"). S3 keeps the gap on purpose: designed for 99.99% availability, with "an availability SLA of 99.9%" ({{S3 storage classes|https://aws.amazon.com/s3/storage-classes/}}).</p>
-<p>The workbook's menu for request-driven services is availability, latency and quality (responses "served in an undegraded state"); for pipelines freshness, correctness and coverage; for storage durability; "five or fewer" SLI types. A first set for the chat assistant, measured at the load balancer or in the app:</p>
-<div class="tw"><table>
-<thead><tr><th>User journey</th><th>SLI (good / valid events)</th><th>SLO, 28 days</th></tr></thead>
-<tbody>
-<tr><td>Send a message</td><td>Replies that start streaming without a 5xx or a timeout / messages sent</td><td>99.9%</td></tr>
-<tr><td>Send a message (latency)</td><td>Replies whose first token arrives within 2 s / messages sent</td><td>95% (percentiles, not the mean: the book prefers "percentiles rather than the mean")</td></tr>
-<tr><td>Send a message (quality)</td><td>Replies served by the full model, not a fallback rung / messages sent</td><td>99%</td></tr>
-<tr><td>Load history</td><td>History loads without error within 500 ms / loads</td><td>99.95%</td></tr>
-<tr><td>Saved messages</td><td>Messages that can be read back / messages saved (durability)</td><td>far more nines; checked by restore tests</td></tr>
-</tbody></table></div>
-<p class="small mute">Targets illustrative. Keep the external promise looser than the internal target: "Using a tighter internal SLO than the SLO advertised to users gives you room to respond to chronic problems" (ch. 4). Serving-level SLOs for an LLM endpoint (time to first token, time per output token, goodput) are {{LLM serving in production|n:3f35c17b0d0d818aa406da1f7a784c62}}'s.</p>
-<p>The <dfn id="d-budget2">error budget</dfn> is "100% minus the SLO" (workbook). At 10 million messages a day and 99.9% it is <b id="rd-b-day">10,000</b> failed messages a day, <b id="rd-b-mo">300,000</b> per 30 days (the SRE book's own: "a system that serves 2.5M requests in a day with a daily availability target of 99.99% can serve up to 250 errors"). It turns arguments into arithmetic: while budget remains, "new releases can be pushed"; when it is spent, "releases are temporarily halted" ({{ch. 3|https://sre.google/sre-book/embracing-risk/}}). Google's example policy: "halt all changes and releases other than P0 issues or security fixes until the service is back within its SLO", and any incident using more than 20% of the budget gets a postmortem with at least one top-priority action item; "This policy is not intended to serve as a punishment for missing SLOs" ({{Example error budget policy, 2018|https://sre.google/workbook/error-budget-policy/}}).</p>
+<div class="s3sp"><div class="s3L">
+<section id="l11-chg">
+<h2><span class="num">7</span>Health checks and careful releases: how do you change a running app without breaking it?</h2>
+<p>Google's reliability engineers put about 70% of their outages down to changes in a live system: new code, a new setting, a new model. Two tools watch over a change.</p>
+<p class="dl-def"><b>A health check:</b> a small request sent to every copy of the app, every few seconds, whose answer decides whether the copy is restarted or gets traffic.</p>
+<p>Those are two different questions, so there should be two checks:</p>
+<ul>
+<li><b>Liveness: would a restart help?</b> It should ask only whether the process still answers.</li>
+<li><b>Readiness: should this copy get requests now?</b> A copy that is starting up or shutting down says no.</li>
+</ul>
+<h3>The check that made it worse</h3>
+<p>It is tempting to let the liveness check also test the database. We ran three copies on one database. Every 2 s a script asked each copy's check, which had 1 s to answer; three failures in a row meant a restart. Then the database answered 1.2 s late for 30 seconds. A check that asks the database now needs more than its 1 s, so it fails every time.</p>
+<div class="tw"><table class="dl-t nt">
+<tr><th>While the database was slow</th><th>The check asks the process</th><th>The check asks the database</th></tr>
+<tr><td>Copies restarted</td><td class="n">@H0_RS@</td><td class="n">@H1_RS@</td></tr>
+<tr><td>Chat histories answered</td><td class="n">@H0_R@</td><td class="n">@H1_R@</td></tr>
+<tr><td>Messages answered in full</td><td class="n">@H0_S@</td><td class="n">@H1_S@</td></tr>
+</table></div>
+<p>With the simple check everything was slow and everything worked. (There was no timeout on the database, and only 5 reads and 1 message came each second. With section 2's 500 ms the reads would have failed in both columns, but only the thorough check would kill copies too.) With the thorough one all three copies failed the check at the same moment, because they share the database, and all three were restarted together, twice. That cut every reply under way. A copy that starts has to connect to the slow database first, so for @H1_DOWN@ of the 30 seconds there was no app at all.</p>
+<p>A restart cures a stuck process. It cannot cure someone else's database. <span class="hl">Let liveness ask only about the process itself.</span> And when all copies fail a check at once, suspect the check, or something they share: a balancer should then keep sending to all of them rather than to none.</p>
+<p><b>May readiness ask a dependency?</b> "Not ready" makes the balancer send a copy's requests to the others. That helps only if another copy can still reach the dependency. Ours share one database: all would say "not ready" together, and a balancer that removes every such copy (as in Kubernetes) would leave nobody to answer. So a new copy checks the database once, before its first "ready". The price: a copy that alone has lost the database keeps getting requests, so watch each copy's errors (lesson 12).</p>
+<h3>Releasing a new version in small steps</h3>
+<p><b>A rolling deploy</b> replaces the copies one at a time and waits until each new one is ready. The old copy says "not ready", gets no new requests, finishes the replies it is streaming (this app allows 30 s; a reply takes about 2.5) and only then stops. So no reply is cut. But if the new version is bad, the release calmly rolls it out to everyone.</p>
+<p><b>A canary</b> is a small share of the traffic that gets the new version first, while you compare its errors with the old version's. Say the new version fails 20% of messages, for the ten minutes until you go back:</p>
+<div class="tw"><table class="dl-t nt">
+<tr><th>Who gets the new version</th><th>Messages that fail, of all</th><th>In ten minutes of the busy hour</th></tr>
+<tr><td>Everyone at once</td><td class="n">20%</td><td class="n">26,640</td></tr>
+<tr><td>One copy of eight (12.5% of the traffic)</td><td class="n">2.5%</td><td class="n">3,330</td></tr>
+<tr><td>A canary of 5%</td><td class="n">1%</td><td class="n">1,332</td></tr>
+</table></div>
+<p class="fm">failed = 222 messages a second &times; 600 s &times; share of traffic &times; 20%</p>
+<p>For 5%, less than one copy's share, the balancer sends the new copy one request in twenty.</p>
+<p>Then go back first and look for the reason afterwards. Returning to the version that worked (<b>rollback</b>) is a known, short step. Settings, prompts and model versions are changes too, and deserve the same care as code.</p>
+<p class="recap"><b>So far:</b> a health check must not restart what a restart cannot fix, and a release should reach few users first and be easy to undo. <b>Next:</b> the canary failed 1,332 messages. Is that a lot?</p>
+<p class="srcs">Sources: this page's run health ({{Advanced A1|#t-adv}}). Kubernetes checks every 10 s by default, so in a fault of 30 s it would restart each copy about once at most. Its view on readiness: {{Advanced A12|#t-adv}}. The canary table is arithmetic on lesson 6's busy hour. The 70%: Site Reliability Engineering, ch. 1; the 5% canary: The Site Reliability Workbook, ch. 16 (both read 2026-12-22).</p>
 </section>
-
-<div class="s3sp"><div class="s3L"><section id="s-burn">
-<h3>Alerting on the budget: burn rate</h3>
-<p>"Error rate above 0.1%" pages for blips and misses slow leaks. The <dfn id="d-burn">burn rate</dfn> is "how fast, relative to the SLO, the service consumes the error budget"; at 99.9% over 30 days "a constant 0.1% error rate uses exactly all of the error budget: a burn rate of 1" ({{SRE workbook, ch. 5|https://sre.google/workbook/alerting-on-slos/}}). Its starting point pages on 2% of the budget in one hour or 5% in six hours and tickets at 10% in three days; since share spent = burn rate &times; window / period, the thresholds follow:</p>
-<div class="tw"><table id="rd-burn"></table></div>
-<p>Each alert checks a long window (is it real?) and a short one, "1/12 the duration of the long window" (is it still happening?), so the page stops soon after the problem does. Predict before you play: does a 5-minute spike of 10% errors page anyone?</p>
-<p><b>Low traffic breaks burn-rate alerts:</b> at 10 requests an hour one failure is a 10% error ratio and 1 &divide; 7.2 = 13.9% of a 30-day budget at 99.9%. A slip to know: the workbook's low-traffic example calls that one failure "a 1,000x burn rate", but 10% &divide; 0.1% = <b>100x</b> (its 13.9% is right). Building these alerts as tested Prometheus rules, and the workbook's six alerting approaches played against the same incidents, is the {{Observability|n:3ef5c17b0d0d811e8490c54dd42c2b9b}} page's <b>Alert lab</b>.</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card" id="slo-card"><b>Play an incident against the workbook's alerts</b>
-<div class="chips" id="slo-pre"></div>
-<div class="ctl">
-<label>SLO <span id="slo-v-slo"></span><select id="slo-slo" aria-label="SLO"><option value="0.99">99%</option><option value="0.995">99.5%</option><option value="0.999" selected>99.9%</option><option value="0.9995">99.95%</option><option value="0.9999">99.99%</option></select></label>
-<label>Messages per day: <b id="slo-v-rpd"></b><input type="range" id="slo-rpd" min="0" max="5" step="1" value="4" aria-label="Messages per day"></label>
-<label>Normal error ratio: <b id="slo-v-e0"></b><input type="range" id="slo-e0" min="0" max="50" step="1" value="2" aria-label="Normal error ratio, hundredths of a percent"></label>
-<label>Incident error ratio: <b id="slo-v-e"></b><input type="range" id="slo-e" min="0" max="20" step="1" value="20" aria-label="Incident error ratio"></label>
-<label>Incident length: <b id="slo-v-d"></b><input type="range" id="slo-d" min="0" max="16" step="1" value="7" aria-label="Incident length"></label>
-</div>
-<div class="out" id="slo-out"></div>
-<p class="small"><b>The incident and the alerts</b> (time from the start of the incident)</p><div class="chart" id="slo-c1"></div><div class="leg" id="slo-l1"></div>
-<p class="small"><b>Error budget left over the 28-day window</b> (incident on day 14)</p><div class="chart" id="slo-c2"></div>
-<p class="small mute">The spike spends about 1% of the budget and pages nobody; a 30-minute full outage pages after one minute (it burns 1,000 times too fast); the 4-day slow leak never pages, tickets after about 1.3 days, yet spends a large share of the month. Move the SLO to 99.99% and the same incident becomes an emergency. Budget = (1 &minus; SLO) &times; requests in the window; burn rate = error ratio / (1 &minus; SLO); share spent = burn rate &times; duration / window. Window: 28 days, the workbook's "four-week rolling window" (its thresholds are quoted for 30 days; over 28 days they spend 7% more budget, shown rather than hidden). An alert fires when the error ratio over both its windows exceeds threshold &times; (1 &minus; SLO), minute by minute; requests are spread evenly over the day (a night-time incident spends less). Checked by <code>src/recompute.py</code>.</p>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">The database is slow; the check turns that into an outage</div>
+<div id="l11-hc" class="l11-fig"></div>
+<p class="an-cap">The run whose check asks the database. Top: when each of the three copies was down. Bottom: chat histories asked for in each second, answered or failed. Shaded: the database answers 1.2 s late, seconds 10 to 40. One of three repeats.</p>
 </div></div></div></div>
 
-
-<section id="s-inc">
-<h2>13. Incidents and postmortems</h2>
-<p>An <dfn id="d-incident">incident</dfn> is an unplanned event that hurts or threatens users and needs coordinated work. Declare one if any holds: "Do you need to involve a second team in fixing the problem? Is the outage visible to customers? Is the issue unsolved even after an hour's concentrated analysis?"; "It is better to declare an incident early and then find a simple fix and close out the incident than to have to spin up the incident management framework hours into a burgeoning problem" ({{SRE book, ch. 14|https://sre.google/sre-book/managing-incidents/}}).</p>
-<div class="flow"><div><b>Detect</b>An SLO burn alert pages on-call</div><i>&rarr;</i><div><b>Declare</b>Name an IC, open a channel and a doc, set severity</div><i>&rarr;</i><div><b>Mitigate</b>Stop the harm first: roll back, flip the flag, shed load, fail over</div><i>&rarr;</i><div><b>Communicate</b>Status page and stakeholders, on a fixed rhythm</div><i>&rarr;</i><div><b>Resolve</b>SLI back; close; schedule the postmortem</div></div>
-<p><b>Mitigate before you understand:</b> if a deploy went out an hour ago, roll it back now. Name the roles at once: an incident commander who coordinates and does not fix, an operations lead who alone changes the system, a communications lead, and a scribe (details below). An update can be one line: "Some replies are failing. We have rolled back a recent change and are watching recovery. Next update 14:30 UTC." PagerDuty: "Never hesitate to page the IC" ({{During an incident|https://response.pagerduty.com/during/during_an_incident/}}).</p>
-<details class="dp"><summary>Incident roles, in their sources' words</summary><div class="b"><p><b>Roles</b>, from the Incident Command System used by fire services (the workbook's "three Cs": coordinate, communicate, maintain control, {{ch. 9|https://sre.google/workbook/incident-response/}}): the <b>incident commander</b> "holds the high-level state about the incident" and is "NOT a resolver" ({{PagerDuty roles|https://response.pagerduty.com/before/different_roles/}}); the <b>operations lead</b>: "The operations team should be the only group modifying the system during an incident"; the <b>communications lead</b> issues "periodic updates"; the <b>scribe</b> "documents the timeline", since the IC's "most important responsibility is to keep a living incident document" (SRE book).</p></div></details>
-<p>A <dfn id="d-pm">postmortem</dfn> is the written account: what happened, why, what will change. Google writes one for user-visible downtime beyond a threshold, any data loss, any on-call intervention such as a rollback, a long resolution or a monitoring failure ({{SRE book, ch. 15|https://sre.google/sre-book/postmortem-culture/}}). <dfn id="d-blameless">Blameless</dfn>: "identifying the contributing causes of the incident without indicting any individual or team", because "You can't 'fix' people, but you can fix systems and processes"; Allspaw (Etsy, 2012): without accounts given "without fear of punishment or retribution" the organisation never learns how it happened, which "all but guarantees that it will repeat" ({{Code as Craft, archived|https://web.archive.org/web/20231230191519/https://www.etsy.com/codeascraft/blameless-postmortems/}}). Headings from the book's {{example postmortem|https://sre.google/sre-book/example-postmortem/}} (Shakespeare search, "down for 66 minutes", ending "Freeze production until 2015-11-20 due to error budget exhaustion"): Summary, Impact, Root causes (the sustaining effect, not just the trigger), Trigger, Resolution, Detection, Action items (type, owner, bug), Lessons learned (what went well, wrong, where we got lucky), Timeline.</p>
-<div class="card"><b>A short example on the running product</b> <span class="ill">illustrative incident</span>
-<p class="small"><b>Summary.</b> For 23 minutes, 31% of chat replies failed. <b>Impact.</b> About 50,000 failed messages: 17% of the 30-day error budget at 99.9% and 10 million messages a day. <b>Trigger.</b> The provider's latency rose from 1 s to 20 s in one region for 4 minutes. <b>Root causes.</b> (1) a 60 s provider timeout, so workers filled; (2) the app, the API and the gateway each retried 3 times (27 attempts per message), keeping the provider overloaded after its incident ended, a metastable failure; (3) history shared the worker pool and failed too. <b>Detection.</b> The 14.4x burn-rate page fired 5 minutes in. <b>Resolution.</b> Kill switch to the fallback model; retries drained. <b>Action items.</b> 5 s time-to-first-token timeout; retries only in the API, with a 10% budget; a separate pool for history; a breaker with the fallback as its open state; a monthly game day on the fallback. <b>Where we got lucky.</b> The fallback provider had spare capacity.</p></div>
-<p><b>Postmortem mistakes:</b> "human error" as the root cause (it is where the investigation starts); stopping at the trigger; action items nobody owns; Five Whys chains that pick one linear story out of several causes; skipping near misses, which teach the same lessons for free.</p>
-<details class="dp"><summary>Severity levels <span class="mute">(PagerDuty's five, Atlassian's three)</span></summary><div class="b">
-<div class="tw"><table>
-<thead><tr><th>PagerDuty level ({{severity levels|https://response.pagerduty.com/before/severity_levels/}})</th><th>Definition</th><th>Chat assistant example</th></tr></thead>
-<tbody>
-<tr><td>SEV-1</td><td>"Critical issue that warrants public notification and liaison with executive teams."</td><td>No one can send messages</td></tr>
-<tr><td>SEV-2</td><td>"Critical system issue actively impacting many customers' ability to use the product."</td><td>Replies fail for 20% of users, or all paid users</td></tr>
-<tr><td>SEV-3</td><td>"Stability or minor customer-impacting issues that require immediate attention from service owners."</td><td>Fallback model serving for an hour</td></tr>
-<tr><td>SEV-4</td><td>"Minor issues requiring action, but not affecting customer ability to use the product."</td><td>Error budget burning at 1x for days</td></tr>
-<tr><td>SEV-5</td><td>"Cosmetic issues or bugs, not affecting customer ability to use the product."</td><td>Wrong icon on the status page</td></tr>
-</tbody></table></div>
-<p class="small">PagerDuty's rule when unsure: "treat it as the higher one. During an incident is not the time to discuss or litigate severities." Atlassian uses three levels (SEV 1 to 3) and pages on-call only for SEV 1 and 2 ({{Atlassian|https://www.atlassian.com/incident-management/kpis/severity-levels}}). Atlassian's postmortem template adds leadup, backlog check and recurrence ({{templates|https://www.atlassian.com/incident-management/postmortem/templates}}).</p>
-</div></details>
+<div class="s3sp"><div class="s3L">
+<section id="l11-slo">
+<h2><span class="num">8</span>SLOs and the error budget: how much failure is allowed?</h2>
+<p>Perfect is not the goal. Beyond some point users cannot tell, because their own phone network fails more often. So agree on a number.</p>
+<p class="dl-def"><b>An SLO</b> (service level objective): the share of good events you aim for over a period. <b>The error budget:</b> the rest, the failures you may spend.</p>
+<p>First decide what to count. That measured share is the <b>SLI</b>, the service level indicator: good events &divide; all events. For this app:</p>
+<div class="tw"><table class="dl-t">
+<tr><th>What the user does</th><th>A good event</th><th>SLO, over 30 days</th></tr>
+<tr><td>Sends a message</td><td>The first token within 2 s, and the reply finishes</td><td class="n">99.9%</td></tr>
+<tr><td>Opens an old chat</td><td>The messages within 500 ms</td><td class="n">99.9%</td></tr>
+</table></div>
+<p><b>A bad event</b> is a request that was fine and that we failed: an error of ours (500, 503, 504), an answer that came too late, a reply cut off. A 503 on purpose counts too: load shedding and an open breaker spend the budget, only less of it than a collapse would. What the user got wrong does not count: a 402 (no credits left), a 404 (no such chat), a 400, or a 429 for going over their own rate limit.</p>
+<p>The first token's 2 s include the app's own steps; section 2's timeout covers only the model call. So one can still arrive after 2.5 s, and counts as bad. The app cannot promise more than the model behind it, unless a second model can answer. The targets are our example. Now the arithmetic, for messages. Lesson 6's app handles 10 million a day:</p>
+<p class="fm">error budget = (1 &minus; 0.999) &times; 10,000,000 &times; 30 = 300,000 failed messages in 30 days</p>
+<p>In time, that is 0.1% of 30 days: 43 minutes of complete outage at the average rate, 116 messages a second. So this lesson's failures get a price:</p>
+<div class="tw"><table class="dl-t nt">
+<tr><th>Event, in the busy hour (222 messages a second)</th><th>Failed messages</th><th>Share of the budget</th></tr>
+<tr><td>The model slow for 40 s for all copies, with the 2 s timeout</td><td class="n">8,880</td><td class="n">3.0%</td></tr>
+<tr><td>The bad release, canary of 5%, ten minutes</td><td class="n">1,332</td><td class="n">0.4%</td></tr>
+<tr><td>The bad release, everyone at once, ten minutes</td><td class="n">26,640</td><td class="n">8.9%</td></tr>
+<tr><td>A complete outage of one hour</td><td class="n">799,200</td><td class="n">266%</td></tr>
+</table></div>
+<p>One hour costs 266%, though 43 minutes are 100%, because it is the busy hour, with about twice the average traffic. At the average rate it would cost 139%.</p>
+<p><b>What the budget is for.</b> While budget is left, ship. When it is spent, stop risky releases and work on what failed.</p>
+<p>An <b>SLA</b> (service level agreement) is something else: a promise to customers, with money owed when it is broken. Set it looser than the SLO.</p>
+<p class="small mute">Why 30 days: the alert rules that lesson 12 builds were published for 30 days. Google's workbook prefers four weeks, so that every window has the same number of weekends.</p>
+<div class="box iv"><div class="t">IN AN INTERVIEW</div><p>"How reliable should this be?" Name what the user does, a good event, a target and a window; turn it into minutes or failed requests; and say what you would do when the budget runs out.</p></div>
+<p class="recap"><b>So far:</b> eight ideas, from one slow answer to a budget for all failures. <b>Next:</b> which of them this app gets, and in which order.</p>
+<p class="srcs">Sources: Site Reliability Engineering, ch. 3 and 4; The Site Reliability Workbook, ch. 2 and 5 (read 2026-12-22). Volumes: lesson 6 (10 million messages a day, 222 a second in the busy hour). All tables here are arithmetic.</p>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">300,000 failures to spend in 30 days</div>
+<div id="l11-bud" class="l11-fig"></div>
+<p class="an-cap">The whole bar is the error budget of a 99.9% SLO at 10 million messages a day. Each row is one event of the table and the share of the budget it takes. The one-hour outage does not fit: it takes 2.7 budgets.</p>
+</div></div></div></div>
+
+<section id="l11-sum">
+<h2>Summary for later</h2>
+<div class="sum">
+<p class="slogan">A retry is extra load at the worst moment.</p>
+<p><b>What this app gets, in this order.</b> The first two bound the damage of any fault, known or not, so they come first. The numbers are choices for this app, not defaults to copy: section by section, the lesson says what each follows from. We measured them alone or in pairs, never all seven together.</p>
+<div class="tw"><table class="dl-t">
+<tr><th></th><th>Defence</th><th>Setting for this app</th><th>What it costs</th></tr>
+<tr><td>1</td><td>Timeouts on every call</td><td>Model: 2 s to the first token, then 1 s between tokens (normally 10 ms). Database: 500 ms</td><td>Now and then a good answer is cut off</td></tr>
+<tr><td>2</td><td>A limit per kind of request</td><td>200 messages in progress; 15 reads, as in section 4's storm</td><td>Some users are refused at a peak; the numbers must follow the app's growth</td></tr>
+<tr><td>3</td><td>Retries in one layer, with a budget</td><td>Database: at most 2, with backoff and jitter (the runs allowed 3 to show the storm). Model: none after a timeout, because no user waits another 2 s; never after the first token. At most 10% extra load</td><td>A few failures that another try would have saved</td></tr>
+<tr><td>4</td><td>Liveness asks only the process</td><td>Readiness separate, about this copy only; never remove all copies</td><td>Nothing: it is a simpler check</td></tr>
+<tr><td>5</td><td>Canary, then rolling deploy</td><td>5% first; go back when its errors rise</td><td>Slower releases; two versions run side by side</td></tr>
+<tr><td>6</td><td>An SLO and its budget</td><td>99.9% of messages over 30 days</td><td>Counting good events; the will to stop shipping</td></tr>
+<tr><td>7</td><td>A breaker on the model, with a cheaper answer behind it</td><td>Five failures, 2 s, one trial that always gives its place back</td><td>Good messages refused for up to about 4 s after recovery; a second path to test</td></tr>
+</table></div>
+<p>The breaker comes last because the timeout and the limit already keep the app alive without it. What it adds is a faster "no" and, with a second model, an answer.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<ol class="dl-core">
+<li><b>Cascading failure</b>: waiting requests hold things (open requests = rate &times; time each stays) and use up what all requests share. A model 20 s late stopped reads that never call it.</li>
+<li><b>Timeouts and deadlines</b>: a timeout bounds one wait and frees what it holds; choose it from the dependency's healthy p99.9. It does not bound the rest of a stream, or all attempts together: a deadline does.</li>
+<li><b>Retries</b>: repair rare failures (@F40_T@ to @F40_R@ at 40 reads a second) and bury a busy service (@F150_T@ to @F150_R@ at 150). Only in the layer directly above the failure, only what is safe to repeat; three layers of three tries make 27.</li>
+<li><b>Metastable failure and the retry budget</b>: a loop keeps the failure alive after its cause has gone; only less work ends it. A budget holds retries to about 10% extra; backoff and jitter only spread them out.</li>
+<li><b>The circuit breaker</b>: closed, open, half-open; refuses at once what would fail anyway. However the trial ends, the next one must be possible.</li>
+<li><b>Load shedding</b>: a limit on the requests in progress, one per kind (a bulkhead); refuse early, the least important first, or give a cheaper answer.</li>
+<li><b>Health checks and careful releases</b>: a liveness check must not ask about shared dependencies; a canary lets few users meet a bad version.</li>
+<li><b>SLOs and the error budget</b>: 99.9% over 30 days is 300,000 failed messages, or 43 minutes at the average rate; our own 503s count; ship while there is budget.</li>
+</ol>
+<p><b>The puzzle, answered.</b></p>
+<div class="tw"><table class="dl-t">
+<tr><th>Measured</th><th>Why</th><th>Section</th></tr>
+<tr><td>@A0_R1@ of chat histories answered while the model was slow</td><td>630 waiting messages need 1,260 open files, and the app may hold 1,024. After that, no new user gets in; the failed tries fill the core</td><td>1</td></tr>
+<tr><td>@A0_R2@ in the 30 s after the model had recovered</td><td>A metastable failure: a line of 2,000 kept the app at its limit, so the failed tries went on</td><td>1, 4</td></tr>
+<tr><td>@A1_R1@ and @A1_R2@ with a 2 s timeout</td><td>At most 56 messages wait at once</td><td>2</td></tr>
+</table></div>
+<details class="why"><summary>The lesson's terms in one table</summary><div><div class="tw"><table class="dl-t">
+<tr><th>Term</th><th>Meaning</th></tr>
+<tr><td>Dependency; cascading failure</td><td>A service the app needs an answer from; a failure that spreads through something shared</td></tr>
+<tr><td>Timeout; deadline</td><td>The longest one wait may last; the moment after which the whole request is worthless</td></tr>
+<tr><td>Retry; backoff; jitter; retry budget</td><td>The same request again; a longer wait before each try; a random part in that wait; a cap on retries as a share of the traffic</td></tr>
+<tr><td>Metastable failure; trigger</td><td>A failure that keeps itself going after its cause is gone; the event that started it</td></tr>
+<tr><td>Circuit breaker: closed, open, half-open</td><td>A switch before a dependency: calls pass, calls are refused, one trial decides</td></tr>
+<tr><td>Load shedding; bulkhead; graceful degradation; rate limit</td><td>Refuse some work to do the rest well; a separate limit per kind; a cheaper answer; a cap per client</td></tr>
+<tr><td>Health check: liveness, readiness</td><td>Would a restart help; should this copy get requests</td></tr>
+<tr><td>Rolling deploy; canary; rollback</td><td>Replace copies one at a time; a small share gets the new version first; back to the version that worked</td></tr>
+<tr><td>SLI; SLO; error budget; SLA</td><td>The measured share of good events; the target for it; the failures left over; a promise to customers with a price</td></tr>
+</table></div></div></details>
+<p><b>You can now</b> explain how a slow dependency stops an app; choose a timeout and say what it misses; decide whether a retry helps or harms, and cap it; recognise a failure that outlives its cause and end it; use a breaker and a limit; write a health check that does no harm; release to a few users first; and turn a target into a budget.</p>
+</div>
+<details class="why"><summary>And when the slow dependency is a language model?</summary><div><p>All of this applies, with three differences. A reply is long and streamed, so limits go on the first token and on silence, never on the total. Every retry is paid for in GPU time or tokens. And when a hosted model is overloaded, its provider says so (status 429 or 529), so a retry budget and a breaker matter more. {{Advanced A17|#t-adv}} has the details, and {{lesson 13, ML system design|n:3c65c17b0d0d8117b057dc2586836ec8}} owns the subject.</p></div></details>
+<p><b>What is still broken, and next: {{lesson 12, Observability|n:3ef5c17b0d0d811e8490c54dd42c2b9b}}.</b> In this lesson we broke things ourselves, so we always knew what was wrong and when. In production nobody tells you. Lesson 12 makes the app report what it is doing, and wakes someone when the error budget burns too fast.</p>
+</section>
+</div>

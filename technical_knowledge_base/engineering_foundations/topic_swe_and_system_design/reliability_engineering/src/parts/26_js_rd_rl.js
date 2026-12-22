@@ -39,5 +39,5 @@ window.RLIM=(function(){
     svg.innerHTML=RD.svg(W,res.length*rh+20,b,'Accepted and rejected requests over 7 seconds for five rate limiting algorithms')}
   tab.innerHTML='<thead><tr><th>Algorithm</th><th class="num">Accepted</th><th class="num">Rejected</th><th class="num">Most in any 1 s</th><th class="num">Longest wait</th></tr></thead><tbody>'+
     res.map(p=>'<tr><td>'+p[0][1]+'</td><td class="num">'+p[1].accepted+'</td><td class="num">'+p[1].rejected+'</td><td class="num">'+p[1].busiest+'</td><td class="num">'+(p[1].maxWait?p[1].maxWait+' ms':'0')+'</td></tr>').join('')+'</tbody>';
-  draw();RD.onRender(draw);RD.onResize(draw);
+  draw();RD.onRenderAdv(draw);RD.onResizeAdv(draw);
 })();

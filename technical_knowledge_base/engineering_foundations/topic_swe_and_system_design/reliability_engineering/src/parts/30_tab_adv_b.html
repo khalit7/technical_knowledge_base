@@ -1,0 +1,487 @@
+<details class="adv-blk" id="l11a-2"><summary><b>A2. The earlier version's opening: the idea in one screen and its terms</b></summary><div class="adv-in">
+<p class="adv-note">From the earlier version of this page (October 2026). It extends the whole lesson: one map of where each defence acts, told on a simulated service with 20 workers. Its numbers come from the page's simulation engine, not from the app.</p>
+<div class="adv-x"><div class="adv-x">
+<section id="s-top">
+<p class="core">A service survives dependencies that are slow, overloaded or down when it <span class="hl">bounds every wait</span> (timeouts, deadlines), <span class="hl">caps the extra work failures create</span> (one retry layer with a budget) and <span class="hl">refuses or cheapens work it cannot finish</span> (shedding, breakers, fallbacks); an SLO then says how much failure is allowed, and the rest is spent on shipping.</p>
+<p>Running example, from the parent topic: a phone app sends a message to <b>our chat API</b>, which saves it and calls a <b>model provider</b> (another company's service). At the parent root's 10 million messages a day, "rarely" means "every few minutes". The numbered steps below follow one provider slowdown run through the page's simulation engine (the one the {{Resilience lab|#t-lab}} uses), without and with the defences; the seconds and counts are the simulation's.</p>
+<ol class="adv-steps">
+<li><b>Normal traffic.</b> 100 requests a second reach our chat API's 20 workers: half send a message and call the provider (25 ms), half load history (5 ms of our own work). At most 6 workers wait on the provider at any moment.</li>
+<li><b>The provider slows to 3 s per call.</b> Nothing errors. Each message request now holds its worker 120 times longer (3 s against 25 ms), and within the second all 20 of 20 workers are waiting on the provider.</li>
+<li><b>The cascade.</b> New requests queue behind the stuck workers (458 waiting at the worst moment) and users give up after 2 s. History loads, which never touch the provider, fail with the rest: 403 requests failed, 175 of them history loads.</li>
+<li><b>Bound every wait.</b> A 100 ms timeout on the provider call frees each worker after 100 ms instead of 3 s, and a deadline passed down every hop stops work nobody is waiting for (<a href="#l11a-5">A5</a>).</li>
+<li><b>Cap the extra work.</b> A retry turns one failure into more calls, at every layer that retries. In the laptop storm of <a href="#l11a-7">A7</a>, retrying at once sent 2.5 attempts per request and never recovered; a retry budget held it to 1.0.</li>
+<li><b>Refuse or cheapen what cannot be finished.</b> After 20 calls with at least half failing, a circuit breaker opens and message requests get a smaller fallback model at once; a queue bounded at 40 sheds the rest. Same slowdown: 0 requests failed, 336 answered by the fallback.</li>
+<li><b>Where each defence acts.</b> At the edge and load balancer: a rate limit per client (429), health checks that choose servers, a canary that gives a new build 5%. In our chat API: a bounded queue that sheds early (503), bulkheads (separate pools), a 10 s deadline per request. On the provider call: timeout = the deadline left, retries here only and budgeted, a breaker, then the fallback model. SLIs are counted at the phone app, as near the user as we can.</li>
+</ol>
+<p><b>The rule under every section:</b> each defence adds load or removes work. Retries add load; shedding, breakers and deadlines remove it. A system in trouble recovers only when the work removed beats the work added, which is why <a href="#s-meas">the measured retry storm</a> never recovered with backoff and jitter alone and recovered at once with a retry budget or a bounded queue. And slow is worse than down: a dependency that is down fails fast, one that is slow quietly holds your workers until you fall over too.</p>
+</section>
+</div></div>
+<div class="rd-need">
+<p class="small">The parent {{Topic: swe-and-system-design|n:3c65c17b0d0d81048ae0dd14ac399b4d}} Step 4 (in its Advanced tab) is the five-minute version of this subject. <b>Elsewhere:</b> measuring (metrics, traces, alert rules) is {{Observability|n:3ef5c17b0d0d811e8490c54dd42c2b9b}}'s; how many servers is {{Load testing and capacity|n:3ef5c17b0d0d81458291d55d7443700c}}'s; end-to-end idempotency is {{lesson 9's|n:3c65c17b0d0d8115bc45c31d915b4d33}} Advanced tab (B6); rate limits as an API surface (headers, quotas) are {{Service APIs|n:3c65c17b0d0d81cb88a3f1f63e85f27b}}'; an LLM gateway's retries, cooldowns and fallbacks are {{Gateways and routing|n:3f15c17b0d0d81e4a964c129a3e520ae}}'.</p>
+<dl class="terms">
+<dt>SLI, SLO, error budget</dt><dd>the measure (good events / all events), the target for it, and 100% minus the target: the failures you may spend</dd>
+<dt>Timeout, deadline</dt><dd>the longest one call waits; the absolute time after which the whole request is worthless</dd>
+<dt>Retry budget</dt><dd>retries capped at a share of normal traffic, so they switch themselves off when most calls fail</dd>
+<dt>Circuit breaker</dt><dd>stops calling a failing dependency for a while and fails fast instead</dd>
+<dt>Bulkhead, load shedding</dt><dd>separate pools so one dependency cannot take every worker; rejecting excess work early and cheaply</dd>
+<dt>Metastable failure</dt><dd>a bad state that persists after its trigger is gone, kept alive by a sustaining effect (usually retries)</dd>
+<dt>Blast radius</dt><dd>how much of the product one failure or one change can hurt; canaries, waves, cells and bulkheads shrink it</dd>
+</dl>
+</div>
+
+</div></details>
+<details class="adv-blk" id="l11a-3"><summary><b>A3. What "reliable" means, what each nine costs, and dependencies in a chain</b></summary><div class="adv-in">
+<p class="adv-note">From the earlier version of this page (October 2026). It extends section 8: availability, durability and correctness, the nines as minutes, and why a service cannot beat its required dependencies.</p>
+<div class="adv-x"><div class="adv-x"><section id="s-mean">
+<p>Three promises that break separately: <dfn id="d-avail">availability</dfn> (it answers; for a service spread over many machines Google measures it by requests, "availability in terms of the request success rate", {{SRE book, ch. 3|https://sre.google/sre-book/embracing-risk/}}), <dfn id="d-durab">durability</dfn> (saved data stays saved: Amazon S3 is "designed to provide 99.999999999% (11 nines) data durability" but "99.99% availability", {{S3 FAQ|https://aws.amazon.com/s3/faqs/}}) and <dfn id="d-correct">correctness</dfn> (the answer is right: a model can return 200 OK with a worse answer, as in Anthropic's 2025 account of three serving bugs that no error counter saw, in the root's {{Case files|n:3c65c17b0d0d81048ae0dd14ac399b4d}}; LLM quality is measured with evaluations, {{Production eval engineering|n:3c65c17b0d0d81b39ad9e96193d21adc}}).</p>
+<p>100% is impossible, and each row is ten times less downtime while the cost grows faster: "an incremental improvement in reliability may cost 100x more than the previous increment" (SRE book, ch. 3). Its worked example: moving a service with $1M of revenue from 99.9% to 99.99% is worth at most $900 ($1M &times; 0.09%). Past a point users cannot tell, because their phone network fails more often.</p>
+<p>Treynor and colleagues: "A service cannot be more available than the intersection of all its critical dependencies", so critical dependencies "must offer one additional 9 relative to your service", the "rule of the extra 9" ({{ACM Queue 2017, archived|https://web.archive.org/web/20231218074029/https://queue.acm.org/detail.cfm?id=3096459}}). The ways out are to need fewer things (an optional dependency with a fallback) or to have copies (two providers, three replicas). Their second rule: availability is bounded by incident frequency times detection and recovery time. Three 20-minute outages a year are 60 minutes, already more than the 52.56 minutes that 99.99% allows: past three nines, reliability is mostly how fast you notice and undo a problem.</p>
+<details class="dp"><summary>What the big LLM services showed <span class="mute">(dated reading, 2026-10-04)</span></summary><div class="b">
+<p>90-day uptime on their own status pages: OpenAI APIs 99.96%, ChatGPT 99.65% ({{status.openai.com|https://status.openai.com/}}); Claude API 99.52%, claude.ai 99.44% ({{status.claude.com|https://status.claude.com/}}). Each company's own aggregate definition, not comparable SLOs, but LLM products live around two to three nines.</p></div></details>
+</section></div>
+<div class="adv-x"><div class="adv-x"><div class="card fig"><div class="ft">Each nine is ten times less downtime</div><div class="tw"><table id="rd-nines"></table></div>
+<p class="small mute">Allowed downtime = (1 &minus; target) &times; period; the SRE book's {{availability table|https://sre.google/sre-book/availability-table/}} gives the same values with a 30-day month.</p></div>
+<div class="card fig"><div class="ft">Required dependencies multiply: the chain is weaker than its weakest link</div><div class="rd-svg" id="rd-chain"></div>
+<p class="cap">The parent's example figures; product <b id="rd-chain-v">99.24%</b>. The parent's {{Numbers to know|n:3c65c17b0d0d81048ae0dd14ac399b4d}} tab has a calculator for chains like this.</p></div>
+</div></div></div>
+
+</div></details>
+<details class="adv-blk" id="l11a-4"><summary><b>A4. The ways things fail: crash, slow, partial, gray, metastable</b></summary><div class="adv-in">
+<p class="adv-note">From the earlier version of this page (October 2026). It extends sections 1 and 4: four kinds of failure, and the papers behind metastable failure.</p>
+<div class="adv-x"><div class="adv-x"><section id="s-fail">
+<div class="two">
+<div><h4>Crash (fail-stop)</h4><p class="small">The process dies; connections are refused at once. Easy to detect and route around.</p></div>
+<div><h4>Slow</h4><p class="small">It answers in 3 s instead of 30 ms. Nothing errors, so nothing alarms, while every caller holds a worker, a connection and memory 100 times longer. Most cascades start here.</p></div>
+<div><h4>Partial</h4><p class="small">One shard, zone or kind of request fails. Averages hide it: 1% of users completely broken looks like a 99% healthy service.</p></div>
+<div><h4>Gray failure</h4><p class="small">Health checks say "fine" while users see failures: "differential observability" (Huang et al., {{HotOS 2017|https://web.eecs.umich.edu/~ryanph/paper/grayfailure-hotos17.pdf}}). Defence: measure from the user's side (<a href="#s-slo">SLIs</a>).</p></div>
+</div>
+<h3>Metastable failure: broken after the cause is gone</h3>
+<p>Bronson and colleagues: "Metastable failures occur in open systems with an uncontrolled source of load where a trigger causes the system to enter a bad state that persists even when the trigger is removed" ({{HotOS 2021|https://sigops.org/s/conferences/hotos/2021/papers/hotos21-s11-bronson.pdf}}). An <dfn id="d-open">open system</dfn> keeps receiving new work whatever it does (users keep sending messages). A system runs <b>stable</b>, then <b>vulnerable</b> (above a hidden load threshold, still healthy and efficient), until a <dfn id="d-trigger">trigger</dfn> tips it over and a <dfn id="d-sustain">sustaining effect</dfn> keeps it there.</p>
+<p>"One of the most common failure-sustaining mechanisms is request retries" (same paper). A study of 22 metastable failures at 11 organisations found retry policy "by far, the most common sustaining effect ... affecting more than 50% of the studied incidents", and at least 4 of 15 major AWS outages in a decade were metastable ({{Huang et al., OSDI 2022|https://www.usenix.org/system/files/osdi22-huang-lexiang.pdf}}). Bronson's lesson for postmortems: outages are "initially blamed on the trigger, but the true root cause is the sustaining effect." The root's Case files hold real ones: AWS's October 2025 EC2 outage (a queue that never drained), Google Cloud's June 2025 restart stampede, Roblox's 73-hour outage.</p>
+</section></div>
+<div class="adv-x"><div class="adv-x"><div class="card fig"><div class="ft">The loop that kept the measured service down after a 5-second trigger</div><div class="rd-svg" id="rd-loop"></div>
+<p class="cap">Numbers from the laptop run in <a href="#l11a-7">A7</a> (4 slots of 25 ms, so 160 calls a second). The two green lines are the cuts that ended it there.</p></div></div></div></div>
+</div></details>
+<details class="adv-blk" id="l11a-5"><summary><b>A5. Timeouts and deadlines in depth, with library defaults</b></summary><div class="adv-in">
+<p class="adv-note">From the earlier version of this page (October 2026). It extends section 2: AWS's way to choose the number, a deadline passed down every hop, and what the common libraries do by default.</p>
+<div class="adv-x"><div class="adv-x"><section id="s-to">
+<p>A <dfn id="d-timeout">timeout</dfn> is the longest a caller waits before giving up and freeing what it holds (a worker, a connection, memory). Without a timeout, a single hung dependency can hold every worker in our chat API, and requests that never needed it (loading the conversation list) fail too. Many libraries do not set one: Python <code>requests</code> does "not time out unless a timeout value is set explicitly" ({{docs|https://requests.readthedocs.io/en/latest/user/quickstart/}}); "By default, gRPC does not set a deadline" ({{gRPC deadlines guide|https://grpc.io/docs/guides/deadlines/}}).</p>
+<p><b>Choosing the number.</b> Too long and workers pile up behind a slow dependency; too short and you abandon calls about to succeed (and retrying them doubles the load). Marc Brooker's method at AWS: "we choose an acceptable rate of false timeouts (such as 0.1%). Then, we look at the corresponding latency percentile on the downstream service (p99.9 in this example)" ({{Builders' Library, archived|https://web.archive.org/web/2024/https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/}}). A <dfn id="d-pct">percentile</dfn> such as p99.9 is the latency 99.9% of calls beat. When p99.9 sits close to p50, "adding some padding helps us avoid small latency increases that cause high numbers of timeouts."</p>
+</section></div>
+<div class="adv-x"><div class="adv-x"><div class="card fig"><div class="ft">Measured: the tail, not the 25 ms of work, sets the timeout</div><div class="rd-svg" id="rd-lat"></div>
+<p class="cap">The tiny service of the laptop experiment in <a href="#l11a-7">A7</a> (4 worker slots, 25 ms per call, 100 requests a second at random) answered 2,972 requests in 30 s: p50 <b>27.5 ms</b>, p90 42.5 ms, p99 62.3 ms, p99.9 <b>72.3 ms</b>, max 77.6 ms (Apple M1 Pro, 2026-10-04, <code>src/lab/old_laptop/</code>; histogram by <code>src/gen_lat_js.py</code>). Brooker's rule gives about 72 ms; padded to <b>100 ms</b>. Queueing makes the tail.</p></div></div></div></div>
+
+<div class="adv-x"><div class="adv-x"><section id="s-dl">
+<h3>Deadlines: pass the time left down the chain</h3>
+<p>A <dfn id="d-deadline">deadline</dfn> is absolute ("worthless after 12:00:03.200"). Passing it down every hop is <dfn id="d-dprop">deadline propagation</dfn>: "The tree of RPCs emanating from an initial request will all have the same absolute deadline" ({{SRE book, ch. 22|https://sre.google/sre-book/addressing-cascading-failures/}}).</p>
+<ol class="adv-steps">
+<li><b>One deadline for the whole request.</b> The phone app sets it once, now + 10 s, and it travels with the request to every hop (times illustrative).</li>
+<li><b>Each hop spends some of it.</b> Our chat API spends 7 s on history and retrieval; what is left shrinks from 10 s to 3 s while the request moves.</li>
+<li><b>The next call gets only the time that remains.</b> A 10 s request budget with 7 s already spent leaves the provider call 3 s, not a fresh 10, which would hold a worker for 7 s after the user stopped caring. gRPC converts "the deadline to a timeout from which the already elapsed time is already deducted", automatically in some languages and opt-in in others such as C++. Over HTTP there is no standard header (our experiment's service reads <code>X-Deadline</code>).</li>
+<li><b>Past the deadline, skip the work.</b> A server that sees an expired deadline skips the work, because nobody is waiting (Yanacek, {{Using load shedding to avoid overload|https://builder.aws.com/content/3Eun1EEyX6p2e3VYNyRLSJzLuMV/using-load-shedding-to-avoid-overload}}). In the laptop storm of <a href="#l11a-7">A7</a> this raised the share of useful server work from 15.9% to 22.4% (mean of 3 seeds), but did not end the storm.</li>
+</ol>
+<p><b>Mistakes that matter:</b> one timeout for the whole stack, so an inner call outlives the caller who already gave up; an outer timeout shorter than inner timeout plus retries (Envoy counts retries inside the route timeout "to avoid an exponential retry/timeout explosion", {{Envoy router docs|https://www.envoyproxy.io/docs/envoy/latest/configuration/http/http_filters/router_filter}}); a total timeout on a streamed LLM reply (<a href="#l11a-17">A17</a>).</p>
+<details class="dp"><summary>Library defaults and code <span class="mute">(httpx, the requests and gRPC advice)</span></summary><div class="b">
+<p><code>httpx</code> is the exception among Python clients: it raises after "5 seconds of network inactivity" by default and splits the timeout into connect, read, write and pool parts ({{httpx docs|https://www.python-httpx.org/advanced/timeouts/}}). The requests docs: "Nearly all production code should use this parameter in nearly all requests". gRPC without a deadline means "a client to end up waiting for a response effectively forever".</p>
+<div class="code"><span class="cm"># Python, httpx 0.28: a limit on each step, and the time left as a limit on the whole call</span>
+client = httpx.AsyncClient(timeout=httpx.Timeout(2.0, connect=0.5))
+
+async def post_by(url, body, deadline):          <span class="cm"># deadline: a time.monotonic() value</span>
+    remaining = deadline - time.monotonic()
+    if remaining &lt;= 0:
+        raise TimeoutError("past the deadline")  <span class="cm"># do not call at all</span>
+    async with asyncio.timeout(remaining):       <span class="cm"># every step together</span>
+        return await client.post(url, json=body)</div>
+<p>httpx's own numbers bound each step (connecting, one read, one write, waiting for a connection), not the call. With <code>timeout=0.5</code>, a reply that came in ten pieces, 0.2 s apart, took 2.0 s and raised nothing. <code>post_by</code> gave up at 0.5 s (<code>src/lab/l11_checks.py</code>, run 2026-12-22).</p>
+</div></details>
+</section>
+</div></div>
+
+</div></details>
+<details class="adv-blk" id="l11a-6"><summary><b>A6. Retries, backoff, jitter, budgets and hedging in depth</b></summary><div class="adv-in">
+<p class="adv-note">From the earlier version of this page (October 2026). It extends sections 3 and 4: when a retry is allowed, jitter compared, the retry budgets of real libraries, and hedged requests.</p>
+<div class="adv-x"><div class="adv-x"><section id="s-re">
+<p>A <dfn id="d-retry">retry</dfn> turns a momentary failure (a reset, a restarting server, a 503 from an instance being replaced) into a success. Retry only when all three hold: <b>the error is transient</b> (connection errors, timeouts, 503, 429 after its <code>Retry-After</code>; not 400, 422, 401 or 403); <b>the operation is safe to repeat</b> (reads are; "charge $20" needs an <a href="#s-idem">idempotency key</a>; gRPC retries only before reply headers: "Once the response header is received, the RPC is committed", {{gRPC retry guide|https://grpc.io/docs/guides/retry/}}); and <b>the dependency is healthy overall</b>: "We avoid this amplification by retrying only when we observe that the dependency is healthy" (Brooker).</p>
+<ol class="adv-steps">
+<li><b>One layer retries.</b> The phone app tries 3 times: one tap, up to 3 requests to our API.</li>
+<li><b>Two layers.</b> Our API also tries each of those 3 times: up to 9 provider calls.</li>
+<li><b>Three layers.</b> The provider's gateway tries each 3 times: in our product, 3 tries each at the app, the API and the provider's gateway turn one tap into up to 27 model calls. The SRE book: attempts can reach "the product of the number of attempts at each layer" (ch. 22). Brooker's five-deep stack with three tries per layer: "the load on the database will increase 243x" (3<sup>5</sup> = 243).</li>
+<li><b>Retry at one layer.</b> Hence "retry at a single point in the stack", usually the layer that knows the operation is idempotent; the others fail fast. One tap is then at most 3 model calls, and a retry budget (below) caps even those once most calls fail.</li>
+</ol>
+</section></div></div>
+
+<div class="adv-x"><div class="adv-x"><section id="s-jit">
+<h3>Backoff and jitter</h3>
+<p><dfn id="d-backoff">Exponential backoff</dfn> waits longer before each retry; <dfn id="d-jitter">jitter</dfn> randomises each wait, because clients that failed together and back off by the same amounts come back together, in waves. Predict before you toggle: does jitter reduce the number of retries?</p>
+<p>Brooker's 2015 simulation ({{AWS Architecture Blog|https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/}}), with <i>attempt</i> counting from 0: no jitter, <code>min(cap, base * 2 ** attempt)</code>, is "the clear loser. It not only takes more work, but also takes more time"; <b>full jitter</b>, <code>random_between(0, min(cap, base * 2 ** attempt))</code>, "uses less work, but slightly more time" and is the usual default; "Of the jittered approaches, 'Equal Jitter' is the loser" (half fixed, half random); decorrelated jitter, <code>min(cap, random_between(base, sleep * 3))</code>, is close to full. With 100 contending clients jitter "reduced our call count by more than half"; the 2023 update says the scheme "continues to serve as a pillar for how Amazon builds remote client libraries".</p>
+</section></div>
+<div class="adv-x"><div class="adv-x"><div class="card" id="rd-jit-card"><b>The same 20 clients, failing at the same moment, retrying 4 times (base 100 ms)</b>
+<div class="seg" id="rd-jit-seg"><button data-m="none" class="on">Backoff, no jitter</button><button data-m="full">Backoff + full jitter</button></div>
+<div class="rd-svg" id="rd-jit"></div><div class="an-cnt" id="rd-jit-cnt"></div>
+<p class="small mute">Retries per 25 ms. Illustrative, seeded; checked by <code>src/recompute.py</code>. Jitter flattens the waves; the count stays 80. Brooker: "none of these approaches fundamentally change the N<sup>2</sup> nature of the work". That is why the laptop storm of <a href="#l11a-7">A7</a> did not end with jitter alone.</p></div></div></div></div>
+
+<section id="s-rb">
+<h3>Retry budgets: capping the total</h3>
+<p>A <dfn id="d-rbudget">retry budget</dfn> limits retries to a share of normal traffic, so they switch themselves off when most calls fail. It is usually a <dfn id="d-tbucket">token bucket</dfn>: a counter that refills slowly and is spent by each retry. Google allows at most 3 attempts per request and retries only while they are under 10% of a client's requests: three attempts alone let load grow to "somewhere just below 3X"; the budget "reduces the growth to just 1.1x in the general case" ({{SRE book, ch. 21|https://sre.google/sre-book/handling-overload/}}). gRPC's throttle: each failure takes 1 token, each success adds <code>tokenRatio</code>, no retries while tokens &le; <code>maxTokens</code>/2.</p>
+<details class="dp"><summary>Retry budgets in real libraries, and code <span class="mute">(gRPC, Finagle, Envoy, AWS SDKs, tenacity)</span></summary><div class="b">
+<div class="tw"><table>
+<thead><tr><th>Where</th><th>Rule</th><th>Default</th></tr></thead>
+<tbody>
+<tr><td>gRPC <code>retryThrottling</code> ({{gRFC A6|https://github.com/grpc/proposal/blob/master/A6-client-retries.md}})</td><td>Failure &minus;1 token, success +<code>tokenRatio</code>; no retries while tokens &le; <code>maxTokens</code>/2</td><td>No default; example 10 tokens, ratio 0.1. <code>maxAttempts</code> above 5 is treated as 5</td></tr>
+<tr><td>Finagle <code>RetryBudget</code> ({{docs|https://twitter.github.io/finagle/guide/Clients.html}})</td><td>Retries up to a share of requests, plus a floor per second</td><td>20% plus 10 retries a second, 10 s window</td></tr>
+<tr><td>Envoy retry budget ({{API docs|https://www.envoyproxy.io/docs/envoy/latest/api-v3/config/cluster/v3/circuit_breaker.proto}})</td><td>Concurrent retries capped at a share of active requests</td><td>20%, at least 3; route retries default to 1, full jitter from a 25 ms base</td></tr>
+<tr><td>AWS SDKs ({{retry behaviour|https://docs.aws.amazon.com/sdkref/latest/guide/feature-retry-behavior.html}})</td><td>3 attempts; a 500-token quota per client; a first-try success refunds 1 token</td><td>Before 2026: 5 tokens a retry, 10 after a timeout. Opt-in 2026 behaviour (<code>AWS_NEW_RETRIES_2026=true</code>): 14 tokens per transient retry, 5 per throttling retry, base delay 50 ms (1 s for throttling), cap 20 s</td></tr>
+</tbody></table></div>
+<p>The AWS quota starts to drain when "more than approximately 22% of requests result in sustained transient failures". Brooker: the token bucket "allows all calls to retry as long as there are tokens, and then retry at a fixed rate when the tokens are exhausted. AWS added this behavior to the AWS SDK in 2016."</p>
+<div class="code"><span class="cm"># Python, tenacity 9.1.4: full jitter, 3 attempts, only on transient errors</span>
+from tenacity import retry, stop_after_attempt, wait_random_exponential, retry_if_exception_type
+
+@retry(stop=stop_after_attempt(3),                         <span class="cm"># 1 try + 2 retries</span>
+       wait=wait_random_exponential(multiplier=0.1, max=2), <span class="cm"># "Full Jitter" per its docstring</span>
+       retry=retry_if_exception_type((httpx.ConnectError, httpx.ReadTimeout)))
+def call_provider(body): ...</div>
+<div class="code"><span class="cm"># gRPC service config (gRFC A6): retry policy plus the retry throttle</span>
+{"methodConfig": [{"name": [{"service": "chat.Model"}],
+   "retryPolicy": {"maxAttempts": 3, "initialBackoff": "0.1s", "maxBackoff": "1s",
+                   "backoffMultiplier": 2, "retryableStatusCodes": ["UNAVAILABLE"]}}],
+ "retryThrottling": {"maxTokens": 10, "tokenRatio": 0.1}}</div>
+<p class="small mute">gRPC's own jitter is narrower than full jitter: each wait is the exponential value times random(0.8, 1.2) (gRFC A6). tenacity's <code>wait_random_exponential</code> is documented as corresponding "to the 'Full Jitter' algorithm" ({{source, 9.1.4|https://raw.githubusercontent.com/jd/tenacity/9.1.4/tenacity/wait.py}}).</p>
+</div></details>
+<p><b>Hedging</b> is the retry for slowness rather than failure: a <dfn id="d-hedge">hedged request</dfn> sends a second copy when the first is merely slow and takes whichever answers first. It fights the fan-out tail: if one call in 100 is slow and a page makes 100 calls in parallel, "63% of user requests will take more than one second" (1 &minus; 0.99<sup>100</sup> = <span id="rd-fan">63.4%</span>; Dean and Barroso, {{The Tail at Scale, 2013|https://www.barroso.org/publications/TheTailAtScale.pdf}}). Hedge only idempotent reads, never toward an overloaded dependency; for LLM calls it doubles GPU cost, so it is rare.</p>
+<details class="dp"><summary>Hedging's numbers <span class="mute">(Dean and Barroso)</span></summary><div class="b"><p>Defer the second request "until the first request has been outstanding for more than the 95th-percentile expected latency", which limits extra load to about 5%. In a Google BigTable benchmark, hedging after 10 ms cut the 99.9th-percentile latency of reading 1,000 values "from 1,800ms to 74ms while sending just 2% more requests". Reducing variability itself is {{Load testing and capacity|n:3ef5c17b0d0d81458291d55d7443700c}}'s subject.</p></div></details>
+</section>
+
+</div></details>
+<details class="adv-blk" id="l11a-7"><summary><b>A7. The earlier retry storm, measured on a laptop</b></summary><div class="adv-in">
+<p class="adv-note">From the earlier version of this page (October 2026). It extends section 4. These are older runs, of a small test service and not of the app (Apple M1 Pro, 4 October 2026), so their numbers differ from the Reading tab's; they agree on what ends a storm and what does not.</p>
+<div class="adv-x"><div class="adv-x"><section id="s-meas">
+<p><b>Setup</b> (code in <code>src/lab/old_laptop/</code>, Python standard library, run 2026-10-04 on an Apple M1 Pro): a real HTTP service on a local socket with 4 worker slots, each request holding a slot for 25 ms (a call through a pool of 4 connections), so about 160 requests a second. A load generator sends 100 new requests a second at random moments (open system) for 40 s, with the 100 ms client timeout chosen in <a href="#l11a-5">A5</a> and at most 3 attempts. <b>Trigger:</b> from second 10 to 15 each call takes 100 ms, so capacity drops to 40 a second. Like most servers, ours keeps working on a request after its client has given up. Six policies, 3 random seeds each.</p>
+<div class="pr"><div class="q">Predict: which of these ends the storm once the 5-second slowdown is over?</div>
+<div class="opts"><button>Exponential backoff with full jitter</button><button data-ok="1">A retry budget</button><button>The server skipping work whose deadline passed</button></div>
+<div class="ans" hidden>Only the budget (and, below, a bounded queue). Backoff with jitter recovered in no seed: each request still makes its 3 attempts, only later. Skipping expired work raised useful work but every retry still had to be queued and rejected. The steps below go through the runs policy by policy.</div></div>
+<ol class="adv-steps">
+<li><b>The service before anything goes wrong.</b> 4 slots of 25 ms each: about 160 requests a second. About 100 new requests a second arrive at random and almost all are answered: 962 of 967 in the first 10 seconds of seed 1. </li>
+<li><b>The trigger, with timeouts and no retries.</b> From second 10 to 15 each call takes 100 ms, so capacity drops to 40 a second; the queue reaches 307 and calls time out. With timeouts and no retries the service falls behind, drains its queue and recovers, 7 s after the slowdown in seed 1.</li>
+<li><b>Retry at once.</b> Each timed-out request comes back up to twice more: about 300 attempts a second arrive at a service that can do 160, the queue grows without end (4,957 waiting when the run stopped) and the server answers clients who already left. Success 24.2%; it never recovers. The trigger lasted 5 seconds; the outage lasted until the experiment ended.</li>
+<li><b>Backoff with full jitter.</b> 2.515 attempts per request, exactly as with immediate retries, and a queue of 4,894. Backoff with full jitter did not help at all: in an open system each request still makes its 3 attempts, only later, so the average load is the same.</li>
+<li><b>The server skips expired work.</b> The queue stays short (96 at most) because work whose deadline passed is dropped, but every retry still has to be queued and rejected: attempts stay at 2.469 per request, success 28.1%, no recovery.</li>
+<li><b>A retry budget.</b> What fixed it was removing work: the budget cut retries to almost nothing once failures dominated, 1.002 attempts per request. The attempts per second look like those of the run without retries, and it recovers 7 s after the slowdown.</li>
+<li><b>A bounded queue (shed at 8 waiting).</b> The server answers the excess with an immediate 503, keeping the wait short enough for accepted requests to succeed: success 87.3%, back to normal 1 s after the slowdown, the best of the six.</li>
+</ol>
+</section>
+</div></div>
+
+<div class="adv-x"><div class="adv-x"><section id="s-meas2">
+<h3>Every run, policy by policy and seed by seed</h3>
+<p>The steps above describe seed 1. The chart below replays any policy and seed: answered and failed requests and HTTP attempts per second, with the server queue under them. The table gives the mean of all three seeds.</p>
+<details class="dp"><summary>Honest limits of this experiment, and how the model was checked</summary><div class="b">
+<p>One laptop, Python's asyncio, a socket on the same machine, an artificial dependency (a sleep), a small scale. A sleep overshoots: {{Load testing and capacity|n:3ef5c17b0d0d81458291d55d7443700c}} measured about 1 ms per sleep on the same kind of laptop, so real utilisation may sit a few percent above the nominal figures (the measured 28 ms per call already includes it; the runs were not repeated). Real networks add delays and real services more layers. The direction of every result matches the sources and the Resilience lab's model: with the per-call time set to the measured 28 ms (25 ms of work plus about 3 ms of overhead, read from the baseline p50) and 103 ms in the slowdown, its "Measured" presets land within 2.5 points of the measured success and on the same recovery verdict for all six configurations (last column of the table). That agreement is by construction for the per-call time and independent for everything else.</p></div></details>
+</section></div>
+<div class="adv-x"><div class="adv-x"><div class="card" id="rd-ms-card">
+<b>Measured: the same 5-second slowdown under six retry policies</b>
+<div class="seg" id="rd-ms-seg"></div>
+<div class="seg" id="rd-ms-seed"></div>
+<div class="chart" id="rd-ms-svg"></div>
+<div class="leg" id="rd-ms-leg"></div>
+<div class="an-cnt" id="rd-ms-cnt"></div>
+<p class="small" id="rd-ms-note"></p>
+</div></div></div></div>
+<div class="tw"><table id="rd-ms-tab"></table></div>
+<p class="small mute">Success: share of the 4,000 logical requests answered on some attempt. Attempts per request: HTTP requests per logical request. Useful work: share of the server's completed work whose client was still waiting. Recovery: seconds after the slowdown until every later second answered at least 90% of its arrivals ("never" means not within the 25 s left). Mean of 3 seeds, with the range. Model: the {{Resilience lab|#t-lab}} engine on the same configuration and seeds.</p>
+
+</div></details>
+<details class="adv-blk" id="l11a-8"><summary><b>A8. Idempotency: making a retry safe</b></summary><div class="adv-in">
+<p class="adv-note">From the earlier version of this page (October 2026). It extends section 3. {{Lesson 7|n:3ef5c17b0d0d81aebf91df927f215b6e}} owns idempotency keys.</p>
+<section id="s-idem">
+<p>An operation is <dfn id="d-idem">idempotent</dfn> if doing it twice equals doing it once ("set the title" is; "append a message" and "charge $20" are not; HTTP defines GET, PUT and DELETE as idempotent and POST as not, RFC 9110 &sect;9.2.2). After a timeout the client cannot tell "never arrived" from "done, reply lost", so a retry of a non-idempotent call needs an <dfn id="d-idemkey">idempotency key</dfn>: a client-made ID sent with every attempt, stored by the server with the result, so a repeat returns the stored result instead of a second charge ({{Brandur Leach, Stripe, 2017|https://stripe.com/blog/idempotency}}). AWS does the same with "client request tokens", and returns an error if the same token arrives with different parameters ({{Featonby, Builders' Library|https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/}}). Building it (storage, the race between two attempts, expiry, a reused key with a different body) is {{Service APIs|n:3c65c17b0d0d81cb88a3f1f63e85f27b}}'; why exactly-once is an end-to-end property is in {{lesson 9's|n:3c65c17b0d0d8115bc45c31d915b4d33}} Advanced tab (B6); consumers deduplicating is {{Slow work: queues and workers|n:3ef5c17b0d0d81aebf91df927f215b6e}}'s.</p>
+<p><b>The reliability rule:</b> no automatic retry of a non-idempotent call without a key, and read what your client libraries retry: Jepsen found the etcd Java client "jetcd incorrectly retries non-idempotent requests which may have actually succeeded" ({{Kingsbury, Jepsen, 2024-08-08|https://jepsen.io/analyses/jetcd-0.8.2}}). An LLM call is idempotent in effect (you pay twice) unless it has side effects such as tool calls that send email; those need keys at the tool.</p>
+</section>
+
+</div></details>
+<details class="adv-blk" id="l11a-9"><summary><b>A9. Circuit breakers in depth: windows, half-open trials, library defaults</b></summary><div class="adv-in">
+<p class="adv-note">From the earlier version of this page (October 2026). It extends section 5. The app's breaker counts five failures in a row; the one here counts a share of recent calls. Its numbers come from the page's simulation engine, not from the app.</p>
+<div class="adv-x"><div class="adv-x"><section id="s-cb">
+<p>Timeouts bound how long each call to a sick dependency wastes; a <dfn id="d-breaker">circuit breaker</dfn> stops making the calls: "Once the failures reach a certain threshold, the circuit breaker trips, and all further calls to the circuit breaker return with an error, without the protected call being made at all" ({{Fowler, 2014|https://martinfowler.com/bliki/CircuitBreaker.html}}, crediting Michael Nygard's <i>Release It!</i>).</p>
+<p>The steps below run the "after" design of <a href="#l11a-10">A10</a>'s before and after (a 100 ms timeout, a breaker that opens at 50% failures over the last 20 calls, waits 2 s and tries 5 calls, a smaller fallback model) through the same 3 s provider slowdown, in the page's simulation engine.</p>
+<ol class="adv-steps">
+<li><b>Closed: calls go through.</b> The breaker counts outcomes in a sliding window: here the last 20 calls (resilience4j's default: at least 50% of the last 100 calls). Before the slowdown every call succeeds in 25 ms.</li>
+<li><b>Failures fill the window.</b> At second 10 the provider takes 3 s per call, so each call fails at its 100 ms timeout. Once at least half of the last 20 calls failed, the breaker trips.</li>
+<li><b>Open: fail fast.</b> For a wait period (2 s here; 60 s by default in resilience4j) every call returns at once, answered by the fallback, without calling the provider. What it buys: no full timeout per call, workers freed at once, breathing room for the dependency, and the fallback runs immediately. In this run the breaker refused 315 calls, and 336 requests in all were answered by the fallback.</li>
+<li><b>Half-open: a few trial calls.</b> After the wait, 5 trial calls go through (resilience4j: 10). While the provider is still slow they fail and the breaker opens again; a trial that fails sends it back to Open. It was open for 6.0 s in all, flickering through half-open every 2 s.</li>
+<li><b>Closed again.</b> Once the provider recovers at second 15, the trials pass and the breaker closes; full answers return. Not one request failed in the whole run, against 403 without the defences (the "before" design).</li>
+</ol>
+<div class="corr"><div class="t">Envoy's "circuit breakers" are not Fowler's</div>Envoy's are "fully distributed (not coordinated)" concurrency caps per upstream cluster: by default 1,024 connections, 1,024 pending requests, 1,024 parallel requests and 3 parallel retries ({{Envoy docs|https://www.envoyproxy.io/docs/envoy/latest/intro/arch_overview/upstream/circuit_breaking}}). That is a <a href="#s-shed">bulkhead</a>. Envoy's closest thing to a breaker is <dfn id="d-outlier">outlier detection</dfn>, which ejects one bad host: after 5 consecutive 5xx, checked every 10 s, ejected for 30 s times the number of ejections, never more than 10% of the cluster at once ({{outlier detection API|https://www.envoyproxy.io/docs/envoy/latest/api-v3/config/cluster/v3/outlier_detection.proto}}). The 10% cap stops a bad health signal from ejecting everything.</div>
+<p><b>Costs and when not to.</b> A breaker rejects calls that might have worked and adds a mode that appears only during failures; Brooker argues breakers "introduce modal behavior into systems that can be difficult to test" and prefers the retry token bucket. Do not put one breaker in front of many independent hosts or tenants (one bad shard opens it for all; use outlier detection or a breaker per host), nor on low-traffic calls where 5 failures are noise; and decide what Open returns, or an open breaker is just a faster outage.</p>
+<details class="dp"><summary>Breaker defaults by library, and Hystrix's history</summary><div class="b">
+<div class="tw"><table>
+<thead><tr><th>Library</th><th>Trips when</th><th>Stays open</th><th>Half-open trials</th></tr></thead>
+<tbody>
+<tr><td>resilience4j 2.4.0 (Java, released 2026-03-14; {{CircuitBreakerConfig.java|https://raw.githubusercontent.com/resilience4j/resilience4j/v2.4.0/resilience4j-circuitbreaker/src/main/java/io/github/resilience4j/circuitbreaker/CircuitBreakerConfig.java}})</td><td>&ge;50% of the last 100 calls failed (needs at least 100 calls); also counts slow calls (60 s, 100% threshold by default)</td><td>60 s</td><td>10</td></tr>
+<tr><td>Polly 8 (.NET; {{docs|https://raw.githubusercontent.com/App-vNext/Polly/main/docs/strategies/circuit-breaker.md}})</td><td>&ge;10% failures over 30 s, with at least 100 calls</td><td>5 s</td><td>not listed in the defaults table</td></tr>
+<tr><td>pybreaker 1.4.1 (Python; {{source|https://raw.githubusercontent.com/danielfm/pybreaker/v1.4.1/src/pybreaker/__init__.py}})</td><td>5 consecutive failures</td><td>60 s</td><td>1 success closes it</td></tr>
+<tr><td>Hystrix (Netflix; maintenance mode since 2018; {{configuration wiki|https://raw.githubusercontent.com/wiki/Netflix/Hystrix/Configuration.md}})</td><td>&ge;50% errors with at least 20 requests in a 10 s window</td><td>5 s</td><td>"allowing attempts again" (count not stated)</td></tr>
+</tbody></table></div>
+<p>Hystrix's README: "Hystrix is no longer in active development, and is currently in maintenance mode"; Netflix would use "open and active projects like resilience4j for new internal projects", and its "focus has shifted towards more adaptive implementations that react to an application's real time performance rather than pre-configured settings" ({{README, 2018-11-19|https://raw.githubusercontent.com/Netflix/Hystrix/master/README.md}}). Today the same protection often lives in a proxy such as Envoy, configured once for every service.</p>
+</div></details>
+</section></div></div>
+
+</div></details>
+<details class="adv-blk" id="l11a-10"><summary><b>A10. Overload in depth: bulkheads, shedding, adaptive limits, degradation</b></summary><div class="adv-in">
+<p class="adv-note">From the earlier version of this page (October 2026). It extends section 6. Its numbers come from the page's simulation engine, not from the app.</p>
+<div class="adv-x"><div class="adv-x"><section id="s-shed">
+<p>A <dfn id="d-bulkhead">bulkhead</dfn> splits capacity into pools so one consumer cannot take it all: "Isolate the elements of an application into pools so that if one element fails, the others continue to function" ({{Azure Architecture Center|https://learn.microsoft.com/en-us/azure/architecture/patterns/bulkhead}}). For the chat API: model-provider calls get at most 30 of the 50 workers and their own connection pool, so a provider stall leaves 20 for login, history and billing. At larger scale it is cell isolation (the root's Case files: Shopify's "pods", so one shop's bad day stays theirs), one way to shrink blast radius. The cost is idle capacity; the mistake is pools too small for normal peaks.</p>
+<ol class="adv-steps">
+<li><b>One shared pool.</b> The 20 workers of the before design (end of this section) serve both kinds of request: 50 a second send a message and call the provider, 50 load history (5 ms of our own work).</li>
+<li><b>The provider slows; everything fails.</b> At 3 s per call, message requests take all 20 of 20 workers; history loads queue behind them, and 175 of them fail although they never touch the provider.</li>
+<li><b>Two pools.</b> Split the same 20 workers: 10 only for requests that call the provider, 10 for everything else (the engine run once per pool, 50 requests a second each).</li>
+<li><b>The same slowdown, contained.</b> The provider pool fills (10 of 10) and 242 message requests fail; the other pool never notices: 0 of 2,053 history loads fail.</li>
+<li><b>What it costs, and what it does not fix.</b> History needs about a quarter of one worker (50 a second &times; 5 ms), so its pool sits mostly idle; that idle capacity is the price. The provider pool still fails its own requests: bounding the wait (timeout, breaker, fallback; <a href="#l11a-9">A9</a>) is what saves those.</li>
+</ol>
+</section></div></div>
+
+<div class="adv-x"><div class="adv-x"><section id="s-shed2">
+<h3>Load shedding and goodput</h3>
+<p>When more work arrives than a service can finish, a queue that grows without limit turns overload into latency, then timeouts, then (with retries) a metastable failure. <dfn id="d-shed">Load shedding</dfn> rejects the excess early and cheaply so accepted work still succeeds. The quantity to protect is <dfn id="d-goodput">goodput</dfn>: "the subset of the throughput that is handled without errors and with low enough latency for the client to make use of the response" ({{Yanacek, Builders' Library|https://builder.aws.com/content/3Eun1EEyX6p2e3VYNyRLSJzLuMV/using-load-shedding-to-avoid-overload}}).</p>
+<ul>
+<li><b>Bound every queue:</b> "it is usually better to have small queue lengths relative to the thread pool size (e.g., 50% or less)" (SRE book, ch. 22). In the laptop storm (<a href="#l11a-7">A7</a>) a queue of 8 was the fix.</li>
+<li><b>Reject cheaply and drop expired work:</b> reject before parsing the body or calling anything (even <code>iptables</code> limits "can reject excess connections far more cheaply than any server process"); if the deadline has passed, "it can skip doing the rest of the work" (Yanacek).</li>
+<li><b>Shed by priority:</b> Google tags requests from CRITICAL_PLUS to SHEDDABLE and sheds from the bottom ({{SRE book, ch. 21|https://sre.google/sre-book/handling-overload/}}); Stripe reserves "a fraction of our infrastructure for critical requests" (20%: non-critical traffic over its 80% gets 503, {{Tarjan, 2017|https://stripe.com/blog/rate-limiters}}). For us: paid before free, interactive chat before batch summaries.</li>
+
+<li><b>Adapt the limit</b> to measured latency instead of fixing it (details below).</li>
+</ul>
+<details class="dp"><summary>Adaptive concurrency limits and client-side throttling <span class="mute">(Netflix, Google)</span></summary><div class="b"><p>Netflix's concurrency-limits treats it like a TCP congestion window with Little's law, "Limit = Average RPS * Average Latency" ({{README|https://raw.githubusercontent.com/Netflix/concurrency-limits/master/README.md}}), shrinking it as latency rises above the no-load latency ({{Netflix, 2018, archived|https://web.archive.org/web/2019id_/https://medium.com/@NetflixTechBlog/performance-under-load-3e6fa9a60581}}). Google's clients throttle themselves, rejecting locally with probability max(0, (requests &minus; K &times; accepts) / (requests + 1)), K = 2 (ch. 21).</p></div></details>
+</section></div>
+<div class="adv-x"><div class="adv-x"><div class="card fig"><div class="ft">Past capacity, an unbounded queue's goodput collapses; a bounded one holds</div><div class="rd-svg" id="rd-gp"></div>
+<p class="cap">The measured experiment's service (4 slots of 28 ms, so 143 calls a second; 100 ms client timeout; no retries, no slowdown), run by the Resilience lab engine at each load. At 200 a second: <b id="rd-gp-n">0.7 against 143.1</b> good answers a second. Yanacek: "If load shedding is working, goodput will remain steady even as offered throughput increases well beyond the scaled capabilities of the service".</p></div></div></div></div>
+
+<section id="s-degr">
+<h3>Graceful degradation</h3>
+<p><dfn id="d-degrade">Graceful degradation</dfn> goes further: serve "responses that are not as accurate as or that contain less data than normal responses, but that are easier to compute" (ch. 21). A <dfn id="d-brownout">brownout</dfn> switches optional features off under load (Amazon's load-shedding essay uses the word for the overload state itself). Decide the ladder in advance:</p>
+<div class="flow"><div><b>Full</b>Large model, retrieval, tools</div><i>&rarr;</i><div><b>Lighter</b>Smaller or other provider's model</div><i>&rarr;</i><div><b>Leaner</b>No retrieval, shorter context</div><i>&rarr;</i><div><b>Cached</b>Common questions</div><i>&rarr;</i><div><b>Honest error</b>"Busy, try in a minute", fast</div></div>
+<p>Each rung needs a switch an operator can flip in seconds (an ops toggle or <dfn id="d-kill">kill switch</dfn>, {{Fowler and Hodgson, Feature Toggles|https://martinfowler.com/articles/feature-toggles.html}}) and a test: code that only runs in emergencies is the least tested you own, so run "a small subset of servers near overload in order to exercise this code path" (SRE book). Do not degrade where a wrong answer is worse than none (a payment, a dosage).</p>
+</section>
+
+<div class="adv-x"><div class="adv-x"><div class="card" id="rd-ba-card">
+<div class="seg" id="rd-ba-seg"><button data-m="before" class="on">Before: no protection</button><button data-m="after">After: timeout + breaker + shedding</button></div>
+<div class="chart" id="rd-ba-svg"></div>
+<div class="leg" id="rd-ba-leg"></div>
+<div class="an-cnt" id="rd-ba-cnt"></div>
+<div class="an-ctl" id="rd-ba-ctl"></div>
+<p class="small mute">Same deterministic engine as the {{Resilience lab|#t-lab}}, which lets you change every one of these settings.</p>
+</div></div><div class="adv-x"><section id="s-ba">
+<h3>Before and after: one slowdown, two designs</h3>
+<p>Same event through two versions of our chat API: half the requests need the provider (send a message), half do not (load history); 20 worker slots; users give up after 2 s; at second 10 the provider takes 3 s per call instead of 25 ms, for 5 seconds. <b>Before:</b> no timeout on the provider call, no breaker, unbounded queue. <b>After:</b> 100 ms timeout, a breaker (opens at 50% failures over the last 20 calls, waits 2 s, tries 5 calls), a fallback answer (a smaller model) and a queue bounded at 40. Watch the worker strip: in Before, history loads fail although they never touch the provider. Each step plays a stretch of seconds.</p>
+<ol class="sx" id="sx-ba-before">
+<li><b>Seconds 7 to 9: normal traffic.</b> 100 requests a second: half send a message (need the provider, 25 ms), half load history (5 ms of our own work). 20 workers are plenty; nothing waits.</li>
+<li><b>Second 10: the provider slows to 3 s per call.</b> With no timeout, each message request holds a worker for 3 s. At 50 such requests a second, all 20 workers are stuck within half a second.</li>
+<li><b>Seconds 11 to 14: the cascade.</b> Every worker waits on the provider, so history loads, which never needed it, queue behind them too. The queue grows by about 100 a second and everyone waits past 2 s.</li>
+<li><b>Second 15: the provider recovers.</b> Calls started before second 15 still take 3 s, and the queue holds hundreds of requests whose users already gave up; we still process them.</li>
+<li><b>Seconds 16 to 21: draining.</b> The backlog is worked off, mostly for users who left; then service is normal again.</li>
+<li><b>Totals.</b> Before: 89.8% of all requests answered in time; 403 failed, 175 of them history loads that never needed the provider. Switch to After to run the same slowdown with the defences on.</li>
+</ol>
+<ol class="sx" id="sx-ba-after" hidden>
+<li><b>Seconds 7 to 9: normal traffic.</b> The same 100 requests a second; nothing waits.</li>
+<li><b>Second 10: timeouts, then the breaker.</b> Calls now hit the 100 ms timeout. After 20 calls with at least half failing, the breaker opens and message requests get the fallback model at once.</li>
+<li><b>Seconds 11 to 14: contained.</b> Workers are free: history loads are untouched, message requests get the fallback model. Every 2 s the breaker lets 5 trial calls through; they time out, so it opens again. The queue never forms.</li>
+<li><b>Second 15: the provider recovers.</b> The next half-open trial succeeds and the breaker closes; full answers return.</li>
+<li><b>Seconds 16 to 21: normal.</b> Nothing to drain: nothing piled up.</li>
+<li><b>Totals.</b> After: 100% of all requests answered in time (91.5% with the full model); 0 failed. Compare with Before: the same slowdown, no user saw an error.</li>
+</ol>
+</section></div></div>
+</div></details>
+<details class="adv-blk" id="l11a-11"><summary><b>A11. Rate-limit algorithms: fixed window, sliding log, sliding counter, token bucket, leaky bucket</b></summary><div class="adv-in">
+<p class="adv-note">From the earlier version of this page (October 2026). It extends section 6: a limit for each client, where section 6 limits the total. This block is the knowledge base's home for these algorithms.</p>
+<div class="adv-x"><div class="adv-x"><section id="s-rl">
+<p>Shedding protects the service from the total; a <dfn id="d-ratelimit">rate limit</dfn> protects it from one client, and other clients from that client: each API key, user or tenant gets a rate such as 10 requests a second, and the rest get 429 Too Many Requests, ideally with <code>Retry-After</code> (RFC 6585 &sect;4). LLM APIs limit tokens per minute as well, because one request can cost 100 times another. This page owns the algorithms; how an API exposes limits (headers, quotas, tiers) is {{Service APIs|n:3c65c17b0d0d81cb88a3f1f63e85f27b}}', and budgets at an LLM gateway are {{Gateways and routing|n:3f15c17b0d0d81e4a964c129a3e520ae}}'.</p>
+<ul>
+<li><dfn id="d-fixedwin">Fixed window</dfn>: count per calendar second, reset at each boundary. One counter, but a client can send the limit just before and again just after the boundary: twice the limit within one real second.</li>
+<li><dfn id="d-slidelog">Sliding log</dfn>: remember every accepted request's time and count the last second. Exact; memory grows with the limit.</li>
+<li><dfn id="d-slidewin">Sliding window counter</dfn>: this window's and the previous window's counts, assuming the previous was spread evenly. Cloudflare: 42 requests last minute, 18 so far in a minute that started 15 s ago gives 42 &times; (45/60) + 18 = 49.5; over 400 million requests "0.003% of requests have been wrongly allowed or rate limited", with "an average difference of 6% between real rate and the approximate rate" ({{Cloudflare, 2017|https://blog.cloudflare.com/counting-things-a-lot-of-different-things/}}).</li>
+<li><dfn id="d-tb2">Token bucket</dfn>: up to B tokens, refilled at R per second, one per request. Bursts up to B, average R. Stripe: "We use the token bucket algorithm to do rate limiting", in Redis; standardised in networking as early as RFC 2697 (1999), refilled "CIR times per second" ({{RFC 2697|https://www.rfc-editor.org/rfc/rfc2697.txt}}).</li>
+<li><dfn id="d-leaky">Leaky bucket</dfn> (as a queue): requests wait in a bounded queue drained at a fixed rate; smooth output at the cost of delay, like Linux's token bucket filter, which "is a pure shaper" ({{tc-tbf(8)|https://man7.org/linux/man-pages/man8/tc-tbf.8.html}}). "Leaky bucket as a meter" is equivalent to a token bucket; GCRA, used by some Redis limiters, is that form.</li>
+</ul>
+<p><b>In production:</b> at the edge (gateway, Envoy, Cloudflare) or in a shared store (Redis, with check-and-decrement atomic in one Lua script so two servers cannot both take the last token; the script, and three limiter algorithms measured on Redis, are on {{NoSQL in practice|n:3ef5c17b0d0d81ec8456c41e4e8f5f6b}}, section 3); per tenant and per expensive resource (tokens per minute per model). Make your own clients obey 429 with jitter: the root's Case files include Cloudflare's September 2025 dashboard outage, where its own dashboard overwhelmed its API.</p>
+<details class="dp"><summary>Stripe's four limiters <span class="mute">(2017)</span></summary><div class="b"><p>Stripe runs four limiters: a request rate limiter ("by far the most important one"), a concurrent-requests limiter ("You can only have 20 API requests in progress at the same time") and two load shedders, and warns: "Make sure you have kill switches to disable the rate limiters should they kick in erroneously" ({{Tarjan, Stripe, 2017|https://stripe.com/blog/rate-limiters}}).</p></div></details>
+</section></div>
+<div class="adv-x"><div class="adv-x"><div class="card" id="rd-rl-card">
+<b>The same 7 seconds of one client's traffic through each limiter (limit: 10 per second)</b>
+<div class="chart" id="rd-rl-svg"></div>
+<div class="leg"><span style="--sw:var(--good)">accepted</span><span style="--sw:var(--bad)">rejected (429)</span><span style="--sw:var(--c4)">accepted after waiting (line shows the wait)</span></div>
+<div class="tw"><table id="rd-rl-tab"></table></div>
+<p class="small mute">Illustrative fixed trace: 5 a second, then 10 just before and 10 just after the 3-second boundary, then a burst of 25 at 4.5 s. "Most in any 1 s" counts accepted requests in the busiest sliding second, what the dependency behind the limiter feels: the fixed window lets 20 through, the token bucket 15. Checked by <code>src/recompute.py</code>.</p>
+</div></div></div></div>
+
+</div></details>
+<details class="adv-blk" id="l11a-12"><summary><b>A12. Health checks in depth: liveness, readiness, dependency checks, failing open</b></summary><div class="adv-in">
+<p class="adv-note">From the earlier version of this page (October 2026). It extends section 7.</p>
+<div class="adv-x"><div class="adv-x"><section id="s-hc">
+<p>A <dfn id="d-hc">health check</dfn> is a request a load balancer or orchestrator sends to decide whether a server gets traffic or a restart. AWS separates <b>liveness</b> ("basic connectivity to a service and the presence of a server process"), <b>local</b> (disk, config) and <b>dependency</b> checks ("a thorough inspection of the ability of an application to interact with its adjacent systems"; {{Implementing health checks|https://builder.aws.com/content/3Ev53O39izHCtWLzp4XU6t8PC1O/implementing-health-checks}}). Kubernetes has <dfn id="d-liveness">liveness</dfn>, <dfn id="d-readiness">readiness</dfn> and startup probes (startup holds the others off while a model server loads weights); defaults: every 10 s, 1 s timeout, 3 failures to fail, 1 success to pass ({{Kubernetes docs|https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/}}).</p>
+
+<p><b>May readiness ask a dependency?</b> Kubernetes describes it for an app with "a strict dependency on back-end services": the readiness probe "additionally checks that each required back-end service is available", which "helps you avoid directing traffic to Pods that can only respond with error messages" (read 2026-12-22). That pays when one copy can lose what another still has. When all copies share the dependency, all leave together: Kubernetes takes every pod that is not ready off the list its traffic goes to, so users get no answer at all, not even a clear error. (AWS's balancers then send to all of them again, see below.) So section 7's rule for this app: ask at the start, not afterwards, and watch each copy's errors instead. Kubernetes asks for as long as the copy runs, so the app has to remember that it was ready once. The course's own <code>/readyz</code> does not do that yet: it asks the database every time.</p>
+<p><b>Three outage patterns.</b> Liveness that checks the database: a slow minute fails every pod, all restart, and the stampede (cold caches, new connections) keeps the database down. Every host unhealthy at once: the problem is shared, so removing every host guarantees an outage (Meta's October 2021 outage in the root's Case files: a health rule correct for one site withdrew every data center). A <code>/health</code> cheaper than real work: 200 while real requests fail is gray failure by design; pair it with user-side SLIs.</p>
+</section></div>
+<div class="adv-x"><div class="adv-x"><div class="card fig"><div class="ft">What each failure does decides what each probe may check</div><div class="rd-svg" id="rd-probe"></div>
+<p class="cap">Kubernetes: "Incorrect implementation of liveness probes can lead to cascading failures"; "the liveness probe passes when the app itself is healthy, but the readiness probe additionally checks that each required back-end service is available." AWS: "when all servers fail health checks at the same time, the load balancer fails open, allowing traffic to all servers"; Envoy's 10% ejection cap is the same idea.</p></div></div></div></div>
+
+</div></details>
+<details class="adv-blk" id="l11a-13"><summary><b>A13. Deployment safety in depth: waves, bake time, flags, config</b></summary><div class="adv-in">
+<p class="adv-note">From the earlier version of this page (October 2026). It extends section 7.</p>
+<div class="adv-x"><div class="adv-x"><section id="s-dep">
+<p>"SRE has found that roughly 70% of outages are due to changes in a live system"; the remedies are "progressive rollouts", "quickly and accurately detecting problems" and "rolling back changes safely when problems arise" ({{SRE book, ch. 1|https://sre.google/sre-book/introduction/}}). A change is code, config, flags, model versions, prompts, dependency upgrades and infrastructure. The lever is blast radius: a <dfn id="d-canary">canary</dfn> releases to a small slice first, and if a bad build fails 20% of requests, a 5% canary gives "a 1% overall error rate" ({{SRE workbook, Canarying releases|https://sre.google/workbook/canarying-releases/}}); it should be "sizeable and last long enough to be representative", and "We strongly advise running only one canary deployment at a time."</p>
+
+<p><dfn id="d-flag">Feature flags</dfn> ship code switched off and turn it on separately. Fowler and Hodgson's four kinds: release toggles (latent code "which may never be turned on"), experiment toggles (A/B tests), ops toggles ("disable or degrade that feature quickly in production"), permissioning toggles ({{Feature Toggles|https://martinfowler.com/articles/feature-toggles.html}}). A flag flip is itself a change. <b>Config is code:</b> the root's Case files hold four outages from config or content pushed everywhere at once: Cloudflare's November 2025 proxy crash from a doubled feature file, Cloudflare's 2026 follow-up that now rolls config out like code, CrowdStrike's July 2024 content update that crashed 8.5 million PCs, and Knight Capital's 2012 deploy that reached seven of eight servers. Model and prompt changes (shadow traffic, canaries judged by evals, A/B tests) are {{Production eval engineering|n:3c65c17b0d0d81b39ad9e96193d21adc}}'s.</p>
+</section></div>
+<div class="adv-x"><div class="adv-x"><div class="card fig"><div class="ft">Waves, each baked before the next</div><div class="rd-svg" id="rd-waves"></div>
+<p class="cap">AWS deploys first to a "one-box" stage ("a single virtual machine or single container"), then in <dfn id="d-waves">waves</dfn> of increasing size: "A typical pipeline waits at least one hour after each one-box stage, at least 12 hours after the first regional wave" ({{Liguori, Automating safe, hands-off deployments|https://builder.aws.com/content/3ErTKQOTKc5NIw031UePBPxTQ6I/automating-safe-hands-off-deployments}}). The wait is <dfn id="d-bake">bake time</dfn>; a high-severity alarm is used "to page the oncall engineer and to automatically roll back the service if a deployment is in progress" (<dfn id="d-rollback">automatic rollback</dfn>: roll back first, debug later).</p></div></div></div></div>
+
+</div></details>
+<details class="adv-blk" id="l11a-14"><summary><b>A14. SLIs, SLOs, error budgets and burn-rate alerts in depth</b></summary><div class="adv-in">
+<p class="adv-note">From the earlier version of this page (October 2026). It extends section 8. {{Lesson 12|n:3ef5c17b0d0d811e8490c54dd42c2b9b}} builds the alerts.</p>
+<section id="s-slo">
+<p>From the SRE book ({{ch. 4|https://sre.google/sre-book/service-level-objectives/}}): an <dfn id="d-sli">SLI</dfn> is "a carefully defined quantitative measure of some aspect of the level of service that is provided", best written as "the number of good events divided by the total number of events" ({{SRE workbook, ch. 2|https://sre.google/workbook/implementing-slos/}}); an <dfn id="d-slo">SLO</dfn> is "a target value or range of values for a service level that is measured by an SLI", by default over "a four-week rolling window" (whole weeks, "so it always contains the same number of weekends"); an <dfn id="d-sla">SLA</dfn> is a contract "that includes consequences of meeting (or missing) the SLOs" ("if there is no explicit consequence, then you are almost certainly looking at an SLO"). S3 keeps the gap on purpose: designed for 99.99% availability, with "an availability SLA of 99.9%" ({{S3 storage classes|https://aws.amazon.com/s3/storage-classes/}}).</p>
+<p>The workbook's menu for request-driven services is availability, latency and quality (responses "served in an undegraded state"); for pipelines freshness, correctness and coverage; for storage durability; "five or fewer" SLI types. A first set for the chat assistant, measured at the load balancer or in the app:</p>
+<div class="tw"><table>
+<thead><tr><th>User journey</th><th>SLI (good / valid events)</th><th>SLO, 30 days</th></tr></thead>
+<tbody>
+<tr><td>Send a message</td><td>Replies whose first token arrives within 2 s and that finish / messages sent (section 8 says what counts as bad)</td><td>99.9%. It bounds the slow end and not the mean: the book prefers "percentiles rather than the mean"</td></tr>
+<tr><td>Send a message (quality)</td><td>Replies served by the full model, not a fallback rung / messages sent</td><td>99%</td></tr>
+<tr><td>Load history</td><td>History loads without error within 500 ms / loads</td><td>99.9%</td></tr>
+<tr><td>Saved messages</td><td>Messages that can be read back / messages saved (durability)</td><td>far more nines; checked by restore tests</td></tr>
+</tbody></table></div>
+<p class="small mute">Targets illustrative. Keep the external promise looser than the internal target: "Using a tighter internal SLO than the SLO advertised to users gives you room to respond to chronic problems" (ch. 4). Serving-level SLOs for an LLM endpoint (time to first token, time per output token, goodput) are {{LLM serving in production|n:3f35c17b0d0d818aa406da1f7a784c62}}'s.</p>
+<p>The <dfn id="d-budget2">error budget</dfn> is "100% minus the SLO" (workbook). At 10 million messages a day and 99.9% it is <b id="rd-b-day">10,000</b> failed messages a day, <b id="rd-b-mo">300,000</b> per 30 days (the SRE book's own: "a system that serves 2.5M requests in a day with a daily availability target of 99.99% can serve up to 250 errors"). It turns arguments into arithmetic: while budget remains, "new releases can be pushed"; when it is spent, "releases are temporarily halted" ({{ch. 3|https://sre.google/sre-book/embracing-risk/}}). Google's example policy: "halt all changes and releases other than P0 issues or security fixes until the service is back within its SLO", and any incident using more than 20% of the budget gets a postmortem with at least one top-priority action item; "This policy is not intended to serve as a punishment for missing SLOs" ({{Example error budget policy, 2018|https://sre.google/workbook/error-budget-policy/}}).</p>
+</section>
+
+<div class="adv-x"><div class="adv-x"><section id="s-burn">
+<h3>Alerting on the budget: burn rate</h3>
+<p>"Error rate above 0.1%" pages for blips and misses slow leaks. The <dfn id="d-burn">burn rate</dfn> is "how fast, relative to the SLO, the service consumes the error budget"; at 99.9% over 30 days "a constant 0.1% error rate uses exactly all of the error budget: a burn rate of 1" ({{SRE workbook, ch. 5|https://sre.google/workbook/alerting-on-slos/}}). Its starting point pages on 2% of the budget in one hour or 5% in six hours and tickets at 10% in three days; since share spent = burn rate &times; window / period, the thresholds follow:</p>
+<div class="tw"><table id="rd-burn"></table></div>
+<p>Each alert checks a long window (is it real?) and a short one, "1/12 the duration of the long window" (is it still happening?), so the page stops soon after the problem does. Predict before you play: does a 5-minute spike of 10% errors page anyone?</p>
+<p><b>Low traffic breaks burn-rate alerts:</b> at 10 requests an hour one failure is a 10% error ratio and 1 &divide; 7.2 = 13.9% of a 30-day budget at 99.9%. A slip to know: the workbook's low-traffic example calls that one failure "a 1,000x burn rate", but 10% &divide; 0.1% = <b>100x</b> (its 13.9% is right). Building these alerts as tested Prometheus rules, and the workbook's six alerting approaches played against the same incidents, is {{lesson 12, Observability|n:3ef5c17b0d0d811e8490c54dd42c2b9b}}.</p>
+</section></div>
+<div class="adv-x"><div class="adv-x"><div class="card" id="slo-card"><b>Play an incident against the workbook's alerts</b>
+<div class="chips" id="slo-pre"></div>
+<div class="ctl">
+<label>SLO <span id="slo-v-slo"></span><select id="slo-slo" aria-label="SLO"><option value="0.99">99%</option><option value="0.995">99.5%</option><option value="0.999" selected>99.9%</option><option value="0.9995">99.95%</option><option value="0.9999">99.99%</option></select></label>
+<label>Messages per day: <b id="slo-v-rpd"></b><input type="range" id="slo-rpd" min="0" max="5" step="1" value="4" aria-label="Messages per day"></label>
+<label>Normal error ratio: <b id="slo-v-e0"></b><input type="range" id="slo-e0" min="0" max="50" step="1" value="2" aria-label="Normal error ratio, hundredths of a percent"></label>
+<label>Incident error ratio: <b id="slo-v-e"></b><input type="range" id="slo-e" min="0" max="20" step="1" value="20" aria-label="Incident error ratio"></label>
+<label>Incident length: <b id="slo-v-d"></b><input type="range" id="slo-d" min="0" max="16" step="1" value="7" aria-label="Incident length"></label>
+</div>
+<div class="out" id="slo-out"></div>
+<p class="small"><b>The incident and the alerts</b> (time from the start of the incident)</p><div class="chart" id="slo-c1"></div><div class="leg" id="slo-l1"></div>
+<p class="small"><b>Error budget left over the 30-day window</b> (incident on day 14)</p><div class="chart" id="slo-c2"></div>
+<p class="small mute">The spike spends about 1% of the budget and pages nobody; a 30-minute full outage pages after one minute (it burns 1,000 times too fast); the 4-day slow leak never pages, tickets after about 1.3 days, yet spends a large share of the month. Move the SLO to 99.99% and the same incident becomes an emergency. Budget = (1 &minus; SLO) &times; requests in the window; burn rate = error ratio / (1 &minus; SLO); share spent = burn rate &times; duration / window. Window: 30 days, as everywhere in this course and as in the workbook's own threshold table. An alert fires when the error ratio over both its windows exceeds threshold &times; (1 &minus; SLO), minute by minute; requests are spread evenly over the day (a night-time incident spends less). Checked by <code>src/recompute.py</code>.</p>
+</div></div></div></div>
+
+
+</div></details>
+<details class="adv-blk" id="l11a-15"><summary><b>A15. Incidents and postmortems, with an example</b></summary><div class="adv-in">
+<p class="adv-note">From the earlier version of this page (October 2026). It extends section 8: what people do while the budget burns, and what they write afterwards. The 60 s timeout, the 31% and the 27 attempts are an invented example.</p>
+<section id="s-inc">
+<p>An <dfn id="d-incident">incident</dfn> is an unplanned event that hurts or threatens users and needs coordinated work. Declare one if any holds: "Do you need to involve a second team in fixing the problem? Is the outage visible to customers? Is the issue unsolved even after an hour's concentrated analysis?"; "It is better to declare an incident early and then find a simple fix and close out the incident than to have to spin up the incident management framework hours into a burgeoning problem" ({{SRE book, ch. 14|https://sre.google/sre-book/managing-incidents/}}).</p>
+<div class="flow"><div><b>Detect</b>An SLO burn alert pages on-call</div><i>&rarr;</i><div><b>Declare</b>Name an IC, open a channel and a doc, set severity</div><i>&rarr;</i><div><b>Mitigate</b>Stop the harm first: roll back, flip the flag, shed load, fail over</div><i>&rarr;</i><div><b>Communicate</b>Status page and stakeholders, on a fixed rhythm</div><i>&rarr;</i><div><b>Resolve</b>SLI back; close; schedule the postmortem</div></div>
+<p><b>Mitigate before you understand:</b> if a deploy went out an hour ago, roll it back now. Name the roles at once: an incident commander who coordinates and does not fix, an operations lead who alone changes the system, a communications lead, and a scribe (details below). An update can be one line: "Some replies are failing. We have rolled back a recent change and are watching recovery. Next update 14:30 UTC." PagerDuty: "Never hesitate to page the IC" ({{During an incident|https://response.pagerduty.com/during/during_an_incident/}}).</p>
+<details class="dp"><summary>Incident roles, in their sources' words</summary><div class="b"><p><b>Roles</b>, from the Incident Command System used by fire services (the workbook's "three Cs": coordinate, communicate, maintain control, {{ch. 9|https://sre.google/workbook/incident-response/}}): the <b>incident commander</b> "holds the high-level state about the incident" and is "NOT a resolver" ({{PagerDuty roles|https://response.pagerduty.com/before/different_roles/}}); the <b>operations lead</b>: "The operations team should be the only group modifying the system during an incident"; the <b>communications lead</b> issues "periodic updates"; the <b>scribe</b> "documents the timeline", since the IC's "most important responsibility is to keep a living incident document" (SRE book).</p></div></details>
+<p>A <dfn id="d-pm">postmortem</dfn> is the written account: what happened, why, what will change. Google writes one for user-visible downtime beyond a threshold, any data loss, any on-call intervention such as a rollback, a long resolution or a monitoring failure ({{SRE book, ch. 15|https://sre.google/sre-book/postmortem-culture/}}). <dfn id="d-blameless">Blameless</dfn>: "identifying the contributing causes of the incident without indicting any individual or team", because "You can't 'fix' people, but you can fix systems and processes"; Allspaw (Etsy, 2012): without accounts given "without fear of punishment or retribution" the organisation never learns how it happened, which "all but guarantees that it will repeat" ({{Code as Craft, archived|https://web.archive.org/web/20231230191519/https://www.etsy.com/codeascraft/blameless-postmortems/}}). Headings from the book's {{example postmortem|https://sre.google/sre-book/example-postmortem/}} (Shakespeare search, "down for 66 minutes", ending "Freeze production until 2015-11-20 due to error budget exhaustion"): Summary, Impact, Root causes (the sustaining effect, not just the trigger), Trigger, Resolution, Detection, Action items (type, owner, bug), Lessons learned (what went well, wrong, where we got lucky), Timeline.</p>
+<div class="card"><b>A short example on the running product</b> <span class="ill">illustrative incident</span>
+<p class="small"><b>Summary.</b> For 23 minutes, 31% of chat replies failed. <b>Impact.</b> About 50,000 failed messages: 17% of the 30-day error budget at 99.9% and 10 million messages a day. <b>Trigger.</b> The provider's latency rose from 1 s to 20 s in one region for 4 minutes. <b>Root causes.</b> (1) a 60 s provider timeout, so workers filled; (2) the app, the API and the gateway each retried 3 times (27 attempts per message), keeping the provider overloaded after its incident ended, a metastable failure; (3) history shared the worker pool and failed too. <b>Detection.</b> The 14.4x burn-rate page fired 5 minutes in. <b>Resolution.</b> Kill switch to the fallback model; retries drained. <b>Action items.</b> 5 s time-to-first-token timeout; retries only in the API, with a 10% budget; a separate pool for history; a breaker with the fallback as its open state; a monthly game day on the fallback. <b>Where we got lucky.</b> The fallback provider had spare capacity.</p></div>
+<p><b>Postmortem mistakes:</b> "human error" as the root cause (it is where the investigation starts); stopping at the trigger; action items nobody owns; Five Whys chains that pick one linear story out of several causes; skipping near misses, which teach the same lessons for free.</p>
+<details class="dp"><summary>Severity levels <span class="mute">(PagerDuty's five, Atlassian's three)</span></summary><div class="b">
+<div class="tw"><table>
+<thead><tr><th>PagerDuty level ({{severity levels|https://response.pagerduty.com/before/severity_levels/}})</th><th>Definition</th><th>Chat assistant example</th></tr></thead>
+<tbody>
+<tr><td>SEV-1</td><td>"Critical issue that warrants public notification and liaison with executive teams."</td><td>No one can send messages</td></tr>
+<tr><td>SEV-2</td><td>"Critical system issue actively impacting many customers' ability to use the product."</td><td>Replies fail for 20% of users, or all paid users</td></tr>
+<tr><td>SEV-3</td><td>"Stability or minor customer-impacting issues that require immediate attention from service owners."</td><td>Fallback model serving for an hour</td></tr>
+<tr><td>SEV-4</td><td>"Minor issues requiring action, but not affecting customer ability to use the product."</td><td>Error budget burning at 1x for days</td></tr>
+<tr><td>SEV-5</td><td>"Cosmetic issues or bugs, not affecting customer ability to use the product."</td><td>Wrong icon on the status page</td></tr>
+</tbody></table></div>
+<p class="small">PagerDuty's rule when unsure: "treat it as the higher one. During an incident is not the time to discuss or litigate severities." Atlassian uses three levels (SEV 1 to 3) and pages on-call only for SEV 1 and 2 ({{Atlassian|https://www.atlassian.com/incident-management/kpis/severity-levels}}). Atlassian's postmortem template adds leadup, backlog check and recurrence ({{templates|https://www.atlassian.com/incident-management/postmortem/templates}}).</p>
+</div></details>
+</section>
+</div></details>
+<details class="adv-blk" id="l11a-16"><summary><b>A16. A worked incident: AWS, 19 and 20 October 2025, read with this lesson's words</b></summary><div class="adv-in">
+<p class="adv-note">New with lesson 11. It extends sections 1, 4, 6 and 7. The facts are from AWS's own summary of the event; the last column is this lesson's reading of it.</p>
+<p>For about 14 and a half hours (23:48 on 19 October to 14:20 on 20 October, Pacific time) many AWS services in one region, Northern Virginia, failed or ran slowly. One small fault started it. Most of the time was spent on what it left behind.</p>
+<div class="tw"><table class="dl-t">
+<tr><th>When (PDT)</th><th>What happened</th><th>In this lesson's words</th></tr>
+<tr><td>23:48 to 02:25</td><td>DynamoDB, AWS's key-value database, vanished from DNS, the system that turns a name into an address. Three independent programs apply DNS plans. One was unusually slow, and put an old plan in place over a newer one after its check that the plan was new had gone stale; a clean-up then deleted that old plan, and with it every address. People had to repair the record by hand.</td><td>The trigger. A slow worker with an outdated check is lesson 10's paused lock holder: the store took a write it should have refused.</td></tr>
+<tr><td>until 02:25, and after</td><td>EC2, the service that runs virtual machines, tracks its physical servers with leases that must be renewed. The program that renews them needs DynamoDB, so leases ran out, and servers without a lease cannot take new machines.</td><td>The cascade: a shared dependency.</td></tr>
+<tr><td>02:25 to 05:28</td><td>DynamoDB was back, but EC2 did not recover. There were so many leases to renew that each attempt timed out before it finished and was put back in the queue. AWS: the system "had entered a state of congestive collapse and was unable to make forward progress". No recovery procedure existed for it.</td><td>A metastable failure: the cause was gone, and the repeated work kept the failure alive.</td></tr>
+<tr><td>04:14</td><td>Engineers limited the incoming work and restarted hosts of that program, which emptied its queues. All leases were back at 05:28.</td><td>Only removing work ended it.</td></tr>
+<tr><td>05:30 to 14:09</td><td>Some of the programs that run the load balancers' health checks were new machines whose network settings had not arrived yet, so they reported healthy servers as failing, then as healthy again. The switching overloaded the health checks, and an automatic failover took working capacity out. At 09:36 engineers turned that failover off, and the connection errors stopped.</td><td>Health checks that make an outage bigger.</td></tr>
+</table></div>
+<p><b>What AWS said it would change.</b> The load balancers get a "velocity control mechanism to limit the capacity a single NLB can remove" when health checks fail, and EC2 a limit on incoming work "based on the size of the waiting queue". These are section 7's rule (a check must not be able to remove everything) and section 6's bounded queue.</p>
+<p class="srcs">Source: AWS, "Summary of the Amazon DynamoDB Service Disruption in the Northern Virginia (US-EAST-1) Region", aws.amazon.com/message/101925 (read 2026-12-22). The table leaves out Lambda, Redshift and the other services that depended on these.</p>
+</div></details>
+<details class="adv-blk" id="l11a-17"><summary><b>A17. Calls to a language model: what is different</b></summary><div class="adv-in">
+<p class="adv-note">From the earlier version of this page (October 2026). It extends section 2 and leads to {{lesson 13|n:3c65c17b0d0d8117b057dc2586836ec8}}, which owns the subject.</p>
+<div class="adv-x"><div class="adv-x"><section id="s-llm">
+<p>Every mechanism above applies to a model provider, with four differences that change the numbers.</p>
+<ul>
+<li><b>The provider is the weakest link and you do not control it.</b> At two to three nines (<a href="#l11a-3">A3</a>), it sets the chat API's ceiling unless the call is optional: a fallback rung (another provider, a smaller model, a cached answer) is what lifts availability above the provider's. Routing, cooldowns and fallback chains across providers are {{Gateways and routing|n:3f15c17b0d0d81e4a964c129a3e520ae}}'s; this page's job is the breaker that decides when to use them and the test that proves they work.</li>
+<li><b>Overload has its own codes.</b> Anthropic's API returns <code>529 overloaded_error</code>, which "can occur when the API experiences high traffic across all users", separate from 429 for your own rate limit ({{Anthropic API errors|https://docs.claude.com/en/api/errors}}); OpenAI returns <code>503</code> with code <code>server_is_overloaded</code>: "Follow the Retry-After header when it's present" ({{OpenAI error codes|https://platform.openai.com/docs/guides/error-codes}}). A 529 or 503 means the dependency is not healthy, which is exactly when a retry budget and a breaker should stop retrying.</li>
+<li><b>SDKs retry for you.</b> Anthropic's SDK "automatically retries transient failures (such as connection errors, rate limits, and 5xx server errors) with exponential backoff, twice by default" (same page). Wrap it in your own 3 attempts and one call becomes up to 9; set <code>max_retries</code> so only one layer retries.</li>
+<li><b>Latency is long and streamed.</b> A reply can take tens of seconds, and when "receiving a streaming response over server-sent events (SSE), an error can occur after the API returns a 200 response" (Anthropic). Anthropic advises streaming or batches for requests "especially those over 10 minutes", since "Some networks might drop idle connections". So a total timeout is the wrong tool:</li>
+</ul>
+
+<p><b>Retries cost money and quota.</b> A retried completion is billed again and spends tokens-per-minute quota, so a retry storm against a provider can turn into a 429 storm on your own account. Budget retries (section 4 of the Reading tab), cap concurrency per provider (a bulkhead), and alert on the share of replies served by fallback rungs (the quality SLI of <a href="#l11a-14">A14</a>).</p>
+</section></div>
+<div class="adv-x"><div class="adv-x"><div class="card fig"><div class="ft">One long reply under three timeout designs</div><div class="rd-svg" id="rd-stream"></div>
+<p class="cap">Illustrative times: first token at 1.5 s, a healthy reply streaming to 48 s. A time-to-first-token timeout catches a provider that never starts; an idle timeout between tokens catches a stall; neither kills a long healthy answer. Long-tail latency is also why hedging is rare here: a second copy doubles GPU cost.</p></div></div></div></div>
+
+</div></details>
+<details class="adv-blk" id="l11a-18"><summary><b>A18. Chaos testing: when it pays</b></summary><div class="adv-in">
+<p class="adv-note">From the earlier version of this page (October 2026). It extends section 7: breaking things on purpose, as this lesson did, but in production.</p>
+<section id="s-chaos">
+<p>Fallbacks, breakers and failovers run only during failures, so they rot unless failure is made on purpose. "Chaos Engineering is the discipline of experimenting on a system in order to build confidence in the system's capability to withstand turbulent conditions in production" ({{Principles of Chaos Engineering, March 2019|https://principlesofchaos.org/}}). Its principles: build a hypothesis around steady-state behaviour, vary real-world events, run experiments in production ("Chaos strongly prefers to experiment directly on production traffic"), automate them to run continuously, and minimise blast radius ("Experimenting in production has the potential to cause unnecessary customer pain"). Netflix's Chaos Monkey "randomly terminates virtual machine instances and containers that run inside of your production environment" ({{README|https://github.com/Netflix/chaosmonkey}}), by default only on weekdays between 9 and 15 local time ({{configuration|https://github.com/Netflix/chaosmonkey/blob/master/docs/Configuration-file-format.md}}), when engineers are there to watch.</p>
+<p><b>When it pays:</b> once the defences exist and the SLIs can see the effect (an experiment with no steady-state metric proves nothing), when there is redundancy to test (replicas, a second provider), and when the error budget can absorb the experiment. Start with a game day in office hours on staging or a canary slice: kill the provider connection and watch whether the breaker opens and the fallback rung serves. <b>When it does not:</b> a single-instance service with no fallback (the answer is known: it goes down), a team without on-call or rollback, or a budget already spent. Fault injection in tests (a mock dependency that hangs or returns 529) catches most of the same bugs earlier and cheaper; testing practice is {{Testing and quality|n:3c65c17b0d0d81548848e2ebdd2f63ee}}'s.</p>
+</section>
+
+</div></details>
+<details class="adv-blk" id="l11a-19"><summary><b>A19. Reference: a starting configuration, and the glossary</b></summary><div class="adv-in">
+<p class="adv-note">From the earlier version of this page (October 2026). It extends the summary: a first value for every defence, and every term of these blocks.</p>
+<section id="s-depth">
+<details class="dp"><summary>A starting configuration for a service like our chat API <span class="mute">(defaults to beat, not laws)</span></summary><div class="b">
+<div class="tw"><table>
+<thead><tr><th>Mechanism</th><th>Starting point</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td>Timeouts</td><td>Every outbound call; about p99.9 of the dependency plus padding; connect timeout well under a second; deadline passed down</td><td>Brooker's percentile rule; gRPC and SRE book on deadlines</td></tr>
+<tr><td>Retries</td><td>At one layer only; 3 attempts in all; full jitter from a 50 to 100 ms base; only transient errors on idempotent calls</td><td>AWS SDK and tenacity defaults; Envoy jitters by default</td></tr>
+<tr><td>Retry budget</td><td>About 10% of requests (gRPC throttle 10 tokens, ratio 0.1; Finagle 20%; Envoy 20%)</td><td>SRE book ch. 21; the measured storms</td></tr>
+<tr><td>Circuit breaker</td><td>Per dependency (per host if hosts fail independently); about 50% failures over enough calls; open 5 to 60 s; a defined fallback</td><td>resilience4j, Polly, Hystrix defaults</td></tr>
+<tr><td>Bulkheads</td><td>Separate worker and connection pools per critical dependency; per-cluster concurrency caps in the proxy</td><td>Envoy defaults (1,024 each) are a ceiling, not a design</td></tr>
+<tr><td>Queues</td><td>Bounded, at most about half the worker count; drop expired work; shed lowest priority first</td><td>SRE book ch. 21 and 22; Stripe's shedders</td></tr>
+<tr><td>Rate limits</td><td>Token bucket per tenant at the edge, in Redis or the gateway; tokens per minute for LLM calls; 429 with <code>Retry-After</code></td><td>Stripe; Cloudflare</td></tr>
+<tr><td>Health checks</td><td>Liveness: process answers. Readiness: this copy only; a dependency only at the start, or if another copy might still reach it (A12). Fail open when everything fails</td><td>Kubernetes docs; Builders' Library</td></tr>
+<tr><td>Deploys</td><td>One box, then waves with bake time; automatic rollback on alarms; config and flags rolled out the same way</td><td>Liguori; SRE workbook ch. 16</td></tr>
+<tr><td>SLOs</td><td>Two to five SLIs per user journey, 30-day window, burn-rate alerts at 14.4x/1 h and 6x/6 h (page), 1x/3 d (ticket)</td><td>SRE workbook ch. 2 and 5</td></tr>
+<tr><td>Practice</td><td>Game days and fault injection in office hours</td><td>Netflix Chaos Monkey (2011, in the root's Case files)</td></tr>
+</tbody></table></div>
+<p>The habits behind the table, as the old Distributed Systems Basics page put them: make every mutation idempotent, bound every queue, jitter every retry (and budget it), and name the failure you are defending against when you add a component. Where these live: in the client library (tenacity, resilience4j, Polly, the AWS SDKs, gRPC service config), in a sidecar or gateway (Envoy, Istio, an LLM gateway), or in the platform (Kubernetes probes, deployment controllers). A proxy gives one consistent policy; code knows what is idempotent. Many teams do both, and must then make sure only one layer retries.</p>
+</div></details>
+<details class="dp"><summary>Glossary <span class="mute">(every term the earlier version defined)</span></summary><div class="b"><div class="gl">
+<div><b><a href="#d-avail">Availability</a></b>: share of time or requests the service works.</div>
+<div><b><a href="#d-durab">Durability</a></b>: saved data stays saved.</div>
+<div><b><a href="#d-correct">Correctness</a></b>: the answer is right, not just returned.</div>
+<div><b><a href="#d-open">Open system</a></b>: new work arrives whatever the system does.</div>
+<div><b><a href="#d-trigger">Trigger</a></b> / <b><a href="#d-sustain">sustaining effect</a></b>: what pushes a system into a bad state / what keeps it there.</div>
+<div><b><a href="#d-pct">Percentile</a></b>: p99.9 is the latency 99.9% of calls beat.</div>
+<div><b><a href="#d-timeout">Timeout</a></b>, <b><a href="#d-deadline">deadline</a></b>, <b><a href="#d-dprop">deadline propagation</a></b>: longest wait; absolute end time; passing the remaining time down.</div>
+<div><b><a href="#d-retry">Retry</a></b>, <b><a href="#d-backoff">exponential backoff</a></b>, <b><a href="#d-jitter">jitter</a></b>: send again; wait longer each time; randomise the wait.</div>
+<div><b><a href="#d-rbudget">Retry budget</a></b>, <b><a href="#d-tbucket">token bucket</a></b>: retries capped at a share of traffic; a refilling allowance.</div>
+<div><b><a href="#d-hedge">Hedged request</a></b>: a second copy sent when the first is slow.</div>
+<div><b><a href="#d-idem">Idempotent</a></b>, <b><a href="#d-idemkey">idempotency key</a></b>: twice equals once; a client-made ID that marks a repeat.</div>
+<div><b><a href="#d-breaker">Circuit breaker</a></b>, <b><a href="#d-outlier">outlier detection</a></b>: stop calling a failing dependency; eject one bad host.</div>
+<div><b><a href="#d-bulkhead">Bulkhead</a></b>, <b><a href="#d-shed">load shedding</a></b>, <b><a href="#d-goodput">goodput</a></b>: separate pools; reject excess early; useful timely answers per second.</div>
+<div><b><a href="#d-degrade">Graceful degradation</a></b>, <b><a href="#d-brownout">brownout</a></b>, <b><a href="#d-kill">kill switch</a></b>: a cheaper answer; optional features off; a flag that turns a feature off in seconds.</div>
+<div><b><a href="#d-ratelimit">Rate limit</a></b>: a cap per client, answered with 429; <b><a href="#d-fixedwin">fixed window</a></b>, <b><a href="#d-slidelog">sliding log</a></b>, <b><a href="#d-slidewin">sliding window counter</a></b>, <b><a href="#d-tb2">token bucket</a></b>, <b><a href="#d-leaky">leaky bucket</a></b> are its algorithms.</div>
+<div><b><a href="#d-hc">Health check</a></b>, <b><a href="#d-liveness">liveness</a></b> / <b><a href="#d-readiness">readiness</a></b>: a probe; restart it / stop sending it traffic.</div>
+<div><b><a href="#d-canary">Canary</a></b>, <b><a href="#d-waves">waves</a></b>, <b><a href="#d-bake">bake time</a></b>, <b><a href="#d-rollback">rollback</a></b>, <b><a href="#d-flag">feature flag</a></b>: a small first slice; growing stages; the wait between them; back to the last good version; a switch that turns code on without a deploy.</div>
+<div><b><a href="#d-sli">SLI</a></b> / <b><a href="#d-slo">SLO</a></b> / <b><a href="#d-sla">SLA</a></b>, <b><a href="#d-budget2">error budget</a></b>, <b><a href="#d-burn">burn rate</a></b>: measure / target / contract; 100% minus the SLO; how fast it is spent (1 = exactly on time).</div>
+<div><b><a href="#d-incident">Incident</a></b>, <b><a href="#d-pm">postmortem</a></b> (<b><a href="#d-blameless">blameless</a></b>): an unplanned event needing coordinated response; the written account, aimed at systems not people.</div>
+</div></div></details>
+</section>
+
+</div></details>
