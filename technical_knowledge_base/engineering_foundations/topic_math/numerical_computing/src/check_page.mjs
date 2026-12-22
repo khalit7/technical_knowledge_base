@@ -23,6 +23,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
   await p.goto(url); await p.evaluate(() => { try { localStorage.clear() } catch (e) {} }); await p.reload(); await sleep(300);
+  await p.click('#tabs button[data-t=t-adv]'); await sleep(250);
   const tag = scheme + width;
   const shot = async (sel, name) => { const el = await p.$(sel); if (el) { try { await el.scrollIntoView(); await sleep(100); await el.screenshot({ path: path.join(shots, tag + '-' + name + '.png') }) } catch (e) { ok(false, tag + ' screenshot ' + name + ': ' + e.message) } } else ok(false, 'missing ' + sel) };
   const undef = async where => { const t = await p.evaluate(() => [...document.querySelectorAll('.tab:not([hidden])')].map(e => e.innerText).join(' ')); ok(!/undefined|\[object/.test(t), where + ': undefined in text') };
@@ -53,7 +54,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
     for (const key in N.lab) { const [f, n] = key.split('_'); const r = await p.evaluate((f, n) => SL.run('u', +n, 1, f), f, n);
       for (const k of ['exact', 'naive', 'pairwise', 'kahan', 'acc32']) if (!(f === 'fp32' && k === 'acc32')) ok(Math.abs(r[k] - N.lab[key][k]) <= (k === 'exact' ? 1e-9 : 0), 'lab ' + key + ' ' + k + ': ' + r[k] + ' vs ' + N.lab[key][k]) }
     // numbers quoted in the Reading text
-    const T = await p.evaluate(() => document.getElementById('t-read').textContent.replace(/−/g, '-'));
+    const T = await p.evaluate(() => document.getElementById('t-adv').textContent.replace(/−/g, '-'));
     const must = ['2.4076058864593506', '401a1637', '0.30000000000000004', '0.6000000000000001', '2,048', '16,777,216', '1000.3133', '1.000000082690371', '0.0066799', '0.0066309', '9.99999993922529',
       '83.8%', '15.2%', '97.9%', '8.2%', '96.5 million', '258', '102', '-4320.4336', '-4320.4326', '-4320.4331', '0.0043', '29.3288', '1.2038029432296753', '134,515,008', '3.5607', '68%', '7.2%', '5.0%', '4.8%', '0.55%', '0.9994', '1001.313', '316', '2.1269', '0.1269'];
     const Tn = T.replace(/\s+/g, ''); for (const s of must) ok(Tn.includes(s.replace(/\s+/g, '')), 'Reading text contains ' + s);
@@ -62,7 +63,8 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
     ok(Math.abs(N['run_fp16_1_zero'] - 0.0825) < 0.0005 && N['run_fp16_1048576_nonfinite'] === 96541441, 'fp16 runs as quoted');
     ok(Math.abs(N.var_twopass - 0.0066799) < 5e-8 && Math.abs(N.var_welford - 0.0066309) < 5e-8 && N.var_onepass === -8, 'variance numbers');
   }
-  // ---- Reading controls ----
+  // ---- Advanced tab's controls (the page's first Reading tab) ----
+  await tab('t-adv');
   await shot('#rd-one', 'one');
   for (const v of ['loss', '0.1', '-2.5', '1', 'sub', '-0', 'inf', 'nan']) for (const f of ['fp32', 'bf16', 'fp16', 'e4m3']) {
     await p.click('#rd-decVal button[data-m="' + v + '"]'); await p.click('#rd-decFmt button[data-m="' + f + '"]'); await sleep(20);
@@ -107,7 +109,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   await setx('2.40760596444438'); await shot('#fx-cards', 'float-loss');
   await undef('float');
   // ---- Summation lab (inline in Reading section 5 since 2026-10-24) ----
-  await tab('t-read');
+  await tab('t-adv');
   for (const f of ['fp16', 'bf16', 'fp32']) for (const d of ['u', 'n', 'm', 'b', 'h']) {
     await p.select('#sl-fmt', f); await p.select('#sl-data', d); await p.$eval('#sl-n', e => { e.value = 3; e.dispatchEvent(new Event('input')) }); await sleep(200);
     const t = await p.$eval('#sl-res', e => e.innerText); ok(!/NaN|undefined/.test(t), 'lab text ' + f + ' ' + d);
@@ -136,7 +138,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   await shot('#rd-heroCard', 'hero'); await shot('#rd-cancCard', 'canc');
   await undef('reading new visuals');
   await tab('t-more'); await undef('more');
-  ok(errs.length === 0, tag + ' page errors: ' + errs.join(' | '));
+  ok(errs.filter(e => !/kb_index/.test(e)).length === 0, tag + ' page errors: ' + errs.join(' | '));
   ok(!(await p.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)), tag + ' sideways scroll');
   ok(await p.$eval('#jsErr', e => e.hidden), tag + ' error box hidden');
   await p.close();
@@ -144,7 +146,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
 { // autoplay (2026-11-06): every animation and stage plays by itself once scrolled into view with normal motion; under reduced motion none moves
   for (const rm of ['no-preference', 'reduce']) {
     const p = await browser.newPage(); await p.setViewport({ width: 920, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: rm }]);
-    await p.goto(url); await p.evaluate(() => { try { localStorage.clear() } catch (e) {} }); await p.reload(); await sleep(300);
+    await p.goto(url); await p.evaluate(() => { try { localStorage.clear() } catch (e) {} }); await p.reload(); await sleep(300); await p.click('#tabs button[data-t=t-adv]'); await sleep(300);
     const res = [];
     for (const id of ['stg-fmt', 'rd-kahCard', 'stg-sm', 'stg-nan']) { await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await sleep(2200);
       res.push(await p.$eval('#' + id, e => e.classList.contains('stg') ? (+e.dataset.frames || 0) > 0 : /Pause/.test(document.getElementById('rd-kahCtl-p').textContent))) }

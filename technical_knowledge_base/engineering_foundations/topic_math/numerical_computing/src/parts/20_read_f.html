@@ -1,69 +1,69 @@
-<section id="rd-sum">
-<h2>5. Summation: order matters, and long sums drift</h2>
-<p>A loss is a mean over a batch, a matrix multiply is millions of sums, a gradient is a sum over tokens. Each \(+\) rounds, and the rounding depends on the operands' sizes, so <b>floating-point addition is not associative</b>. Measured in float64: \((0.1 + 0.2) + 0.3 = 0.6000000000000001\) but \(0.1 + (0.2 + 0.3) = 0.6\); \((10^{16} + 1) - 10^{16} = 0\) but \((10^{16} - 10^{16}) + 1 = 1\), because near \(10^{16}\) the gap is 2, so \(10^{16} + 1\) is a tie that rounds back and the 1 is <dfn id="rd-g-absorb">absorbed</dfn>. Addition is still commutative (\(a + b = b + a\) exactly); it is chains of additions in different orders that differ.</p>
-<p>Adding \(x_1, \dots, x_n\) left to right (<dfn id="rd-g-recsum">recursive summation</dfn>), \(x_1\) and \(x_2\) pass through \(n - 1\) roundings, \(x_3\) through \(n - 2\), and so on, so to first order in \(u\)</p>
-\[ |\hat s_n - s_n| \le (n - 1)\, u \sum_{i=1}^{n} |x_i| . \]
-<details class="mist"><summary>Where that bound comes from, in three lines</summary><div class="b">
-<p>\(\hat s_2 = (x_1 + x_2)(1 + \delta_2)\), \(\hat s_3 = \bigl((x_1 + x_2)(1 + \delta_2) + x_3\bigr)(1 + \delta_3)\), and so on. Multiplying out, \(\hat s_n = \sum_i x_i \prod_{k = \max(i, 2)}^{n} (1 + \delta_k)\). Each product of at most \(n - 1\) factors \((1 + \delta_k)\) lies within \((1 \pm u)^{n-1} = 1 \pm (n-1)u + O(u^2)\). Subtract the exact sum and bound each term by \(|x_i|\,(n-1)u\). The full statement with the \(O(u^2)\) term is in {{Higham 2002|https://doi.org/10.1137/1.9780898718027}}, chapter 4.</p></div></details>
-<p>The bound grows with \(n\) and is relative to \(\sum|x_i|\), not to the answer: with mixed signs the answer can be tiny and the relative error huge. Worse is <dfn id="rd-g-stag">stagnation</dfn>: once the running sum is large, each small term is below half a gap and lost entirely. Adding 1 over and over (measured), float16 stops at <b>2,048</b>, bfloat16 at <b>256</b>, float32 at <b>16,777,216</b>: these are \(2^{p}\), where the gap becomes 2 and adding 1 is a tie that rounds back (to even). Three fixes:</p>
-<ul class="tight">
-<li><b>Pairwise summation</b>: add neighbours in pairs, then pairs of pairs. Each term passes through \(\lceil \log_2 n \rceil\) roundings, so the bound becomes \(\lceil \log_2 n \rceil\, u \sum|x_i|\): 20 instead of a million for \(n = 10^6\). GPUs do this naturally (a tree reduction); NumPy uses "partial pairwise summation" (its <code>sum</code> docstring).</li>
-<li><dfn id="rd-g-kahan">Kahan (compensated) summation</dfn> ({{Kahan 1965|https://doi.org/10.1145/363707.363723}}) carries a second number \(c\) holding what the last addition lost and feeds it into the next one. Its bound is \(\bigl(2u + O(n u^2)\bigr)\sum|x_i|\): independent of \(n\) while \(n u \ll 1\).</li>
-<li><b>Accumulate in higher precision</b>: 16-bit inputs added in a float32 accumulator. Tensor cores do this for fp16 and bf16 matrix multiplies (PyTorch notes: "intermediate accumulations (reduction) in single-precision"); FP8 recipes promote partial sums periodically: DeepSeek-V3 every 128 elements ({{Quantization and precision for deployment|n:3c65c17b0d0d817b8f41ff66fba4cd0e}}).</li>
-</ul>
+<section id="fl-build">
+<h2>Build it: rounding, a loss that holds, and a real model in 16 bits</h2>
+<p>Runs on a CPU (NumPy 2.5.5, PyTorch 2.15.0).</p>
+<h3>1. Your own rounding function</h3>
+<p>Find the power of 2, get the gap from it, and round to a whole number of gaps:</p>
+<pre class="fl-code" data-code="1"></pre>
+<pre class="fl-code fl-out" data-out="1"></pre>
+<details class="fl-why"><summary>Why trust it? 100,000 numbers against PyTorch</summary><p>Try random fp32 numbers:</p>
+<pre class="fl-code" data-code="2"></pre>
+<pre class="fl-code fl-out" data-out="2"></pre>
+<p>Why fp32? Start from fp64 numbers, and 5 of the 100,000 differ in fp16. PyTorch goes from fp64 to fp32 and then to fp16, so it rounds twice, and the first rounding can land on a tie. NumPy rounds once, and gives our result every time.</p></details>
+<h3>2. The loss, naive and stable</h3>
+<pre class="fl-code" data-code="3"></pre>
+<pre class="fl-code fl-out" data-out="3"></pre>
+<p>The stable order agrees with PyTorch for every word.</p>
+<details class="fl-why"><summary>Why trust the table of section 2? Ask PyTorch for the limits and gaps</summary><p><code>torch.finfo</code> knows a format's limits. <code>torch.nextafter(a, b)</code> gives the neighbour of a towards b, so the difference is the gap.</p>
+<pre class="fl-code" data-code="4"></pre>
+<pre class="fl-code fl-out" data-out="4"></pre></details>
+<h3>3. The grown model in 16 bits</h3>
+<p>Now the grown model, 336,384 weights. <code>grown.py</code>, in this page's <code>src</code> folder, loads them and the unseen text; <code>grown.scores</code> runs the model in the format you name. In the two 16-bit formats, every weight and every step has 16 bits. Only the final mean is taken in fp64. Does the loss of 2.9504 survive?</p>
+<pre class="fl-code" data-code="5"></pre>
+<pre class="fl-code fl-out" data-out="5"></pre>
+<p>With the stable loss, 16 bits cost nothing in four decimals. With the naive loss, fp16 breaks on 91% of the words. The reason is section 4's ceiling. In fp16 $e<sup>z</sup>$ overflows above 11.09, and two thirds of the texts have a higher score. In most of the others, the total of the 2,000 terms overflows. bf16 has fp32's range, so the naive loss survives there, a little less exact. With either loss, bf16 changes the scores a little, and the mean hides it: for one word in 67, the word with the highest score is not the one of fp64.</p>
+<details class="fl-why"><summary>Why does the mean not drift, as it did in section 6? And why does the top word change?</summary><p>Each score is rounded up or down by itself, and the mean is taken in fp64, so these errors do average out. In a growing total they all go one way.</p><p>In fp16 the top word changes for one word in 660, in bf16 for one in 67 (against fp64). In bf16 a score of 12 has neighbours 0.0625 away, so two close scores can become equal.</p></details>
+<h3>4. How small should a nudge be?</h3>
+<p>Lessons 4 and 5 checked slopes by nudging: raise and lower a weight by a little, and divide the change of the loss by twice the nudge. Should the nudge be as small as possible? Try it on sat's weight for dogs, $w$ = −2, and the text with 2 cats and 1 dog. Sat's score is 2 (one for each cat) plus $w$ (one dog): <code>2 + w</code>.</p>
+<pre class="fl-code" data-code="6"></pre>
+<pre class="fl-code fl-out" data-out="6"></pre>
 </section>
-<div class="s3sp"><div class="s3R"><div class="card" id="rd-kahCard">
-<h4>Before and after: the same eleven float16 numbers, 2048 then ten copies of 0.4</h4>
-<div class="small">0.4 is stored as \(0.39990234\). Exact sum \(2051.999\); the nearest float16 is 2052.</div>
-<div class="seg" id="rd-kahMode"><button data-m="naive" class="on">Naive running sum</button><button data-m="kahan">Kahan summation</button></div>
-<div class="an-stage" id="rd-kahStage"></div>
-<div class="an-cnt" id="rd-kahCnt"></div>
-<div class="an-ctl" id="rd-kahCtl"></div>
-</div>
-</div><div class="s3L"><section id="rd-sum2">
-\[ y = x_k - c, \qquad t = s + y, \qquad c = (t - s) - y, \qquad s = t \]
-<p>Read Kahan's four lines as: \(y\) is the new term corrected by last step's loss; \(t\) is the rounded new sum; \((t - s)\) is what actually got added, so \((t - s) - y\) is minus what was lost. In exact arithmetic \(c\) would always be 0, which is why a compiler allowed to reassociate (<code>-ffast-math</code>, some JIT settings) can silently delete it. Step through both on the same input; the steps play by themselves once the card is in view:</p>
-<p class="small">Predict the naive sum before it plays; the mode buttons on the card swap the steps below.</p>
-<ol class="sx" id="sx-kahN">
-<li><b>Start.</b> \(s = 0\). Eleven float16 numbers will be added: 2048, then ten copies of 0.4, stored as \(0.39990234\). At 2048 float16's gap is 2.</li>
-<li><b>Add 2048.</b> It is exactly representable: \(s = 2048\).</li>
-<li><b>Add the first 0.4: absorbed.</b> The exact sum \(2048.3999\) is less than half a gap (1) above 2048, so it rounds back to 2048. Lost this step: \(0.39990234\).</li>
-<li><b>Add the other nine: all absorbed.</b> Each is lost the same way, so the naive sum never moves: it ends at <b>2048</b>, against an exact \(2051.999\) whose nearest float16 is 2052.</li>
-</ol>
-<ol class="sx" id="sx-kahK" hidden>
-<li><b>Start.</b> \(s = 0\), \(c = 0\). The same eleven float16 numbers; at 2048 the gap is 2.</li>
-<li><b>Add 2048.</b> \(y = 2048\), \(t = 2048\), \(c = 0\): nothing lost.</li>
-<li><b>First 0.4: the sum does not move, but \(c\) remembers.</b> \(y = 0.39990234\); \(t = s + y\) rounds to 2048; \(c = (t - s) - y = -0.39990234\), minus what was lost.</li>
-<li><b>Second 0.4.</b> \(y = x - c = 0.79980469\); \(t\) still rounds to 2048; \(c = -0.79980469\).</li>
-<li><b>Third 0.4: the carried amount moves the sum.</b> \(y = 1.19921875\) is more than half a gap, so \(t = 2050\); \(c = (2050 - 2048) - 1.19921875 = 0.80078125\): the sum overshot, and \(c\) holds the overshoot.</li>
-<li><b>Fourth to eighth: \(c\) cycles, the sum waits at 2050.</b> \(y\) is cut by the overshoot (\(-0.40087891\), \(-0.00097656\)), then grows again (\(0.39892578\), \(0.79882813\)); \(c\) ends at \(-0.79882813\).</li>
-<li><b>Ninth: one more step up.</b> \(y = 1.19921875\) again, so \(t = 2052\) and \(c = 0.80078125\).</li>
-<li><b>Tenth and eleventh: done.</b> The sum stays at <b>2052</b>, the nearest float16 to the exact \(2051.999\); \(c\) ends at \(0.00097656\).</li>
-</ol>
-</section></div></div>
-<div class="s3sp"><div class="s3L"><section id="rd-sum3">
-<p>The same error growth on many numbers: add \(N\) numbers with the four algorithms, every addition rounded to the chosen format exactly as the hardware would, against the exact sum (Shewchuk's algorithm, as Python's <code>math.fsum</code>). <b>Predict</b> what the naive float16 sum of 10,000 uniform numbers returns, then look.</p>
-
-<p><b>Measured on a million numbers</b> (NumPy and PyTorch on this laptop, uniform on \([0, 1)\)): the naive 16-bit running sum is useless past a few thousand terms (float16 59% low at \(N = 10^4\), bfloat16 50% low at \(N = 10^3\)); pairwise and Kahan stay within one rounding; Kahan in bfloat16 fails at \(N = 10^6\) (87% error) exactly as its bound warns, since \(n u^2 = 10^6 \times 2^{-16} \approx 15\) is no longer small; the float32 accumulator is the best by orders of magnitude. At \(N = 10^6\) the true sum, about 500,000, is beyond float16's 65,504, so pairwise, NumPy and <code>torch.sum</code> overflow to infinity and Kahan to NaN (its correction becomes \(\infty - \infty\)); only the naive sum stays finite, because it stalled at 2,048 long before. Rules: accumulate in float32 (float64 for metrics), prefer the library's reduction to a Python loop, never keep a running total in bf16.</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card" id="rd-labCard">
-<h4>Error against \(N\): naive drifts, pairwise and Kahan stay near one rounding, a float32 accumulator wins</h4>
-<div class="ctl">
-<label>Format<select id="sl-fmt"><option value="fp16" selected>float16</option><option value="bf16">bfloat16</option><option value="fp32">float32</option></select></label>
-<label>Data<select id="sl-data"><option value="u" selected>uniform on [0, 1)</option><option value="n">normal (mean 0, sd 1)</option><option value="m">mixed signs: uniform on [−1, 1)</option><option value="b">big first value: 10,000 then uniform [0, 0.1)</option><option value="h">decreasing: 1/i</option></select></label>
-<label>\(N\) = <b id="sl-nv"></b><input type="range" id="sl-n" min="1" max="5" step="0.25" value="4" aria-label="log10 of N"></label>
-<label>Seed <input type="number" id="sl-seed" value="1" min="1" max="999" step="1" style="width:5em" aria-label="seed"></label>
-</div>
-<div class="sl-res" id="sl-res"></div>
-<div class="rd-svg" id="sl-fig"></div>
-<div class="leg" id="sl-leg"></div>
-<p><button id="sl-shuf">Shuffle 20 orders (naive sum)</button></p>
-<div class="sl-shuf" id="sl-shufOut"></div>
-<div class="small mute">Float16, uniform, \(N = 10{,}000\): the naive sum stalls at 2,048 (59% low) while pairwise and Kahan are within one rounding. Try <b>big first value</b> (naive loses almost all the small numbers), <b>mixed signs</b> (every bound is relative to \(\sum|x_i|\), not to the small answer) and <b>Shuffle</b>. "Best possible" is the exact sum rounded once to the format. A relative error of exactly 0 is drawn at the bottom edge, an infinite one (overflow) at the top. Data from a seeded generator (mulberry32), rounded to the format first so only the summation rounds; <code>recompute.py</code> reproduces the uniform cases at \(N = 100\), 1,000 and 10,000 in NumPy.</div>
+<div class="s3sp"><div class="s3L">
+<section id="fl-nudge">
+<p>Smaller is better, until it is much worse. Two errors pull in opposite directions.</p>
+<p><b>The curve's bend.</b> The nudge gives the slope of the straight line through two points of the curve. The loss curve bends between them, so that line is not exactly as steep as the curve in the middle.</p>
+<p>Take $w × w × w$ at $w$ = 2, where the slope is 3 × 2 × 2 = 12 (lesson 4). Nudge by 0.1: (9.261 − 6.859) ÷ 0.2 = 12.01. Nudge by 0.01: 12.0001. A nudge ten times smaller, an error a hundred times smaller. Any smooth loss does almost exactly the same near a point:</p>
+<p class="fl-eq">error from the bend = fixed number × nudge × nudge</p>
+<p>In our 64-bit column the fixed number is 0.012 at both nudges: 0.00012 ÷ (0.1 × 0.1) and 0.0000012 ÷ (0.01 × 0.01).</p>
+<details class="fl-why"><summary>Why the square of the nudge?</summary><p>Call the nudge $d$ and multiply the cube out, once up and once down:</p>
+<p class="fl-eq">(w + d)<sup>3</sup> = w<sup>3</sup> + 3w<sup>2</sup>d + 3w d<sup>2</sup> + d<sup>3</sup><br>(w − d)<sup>3</sup> = w<sup>3</sup> − 3w<sup>2</sup>d + 3w d<sup>2</sup> − d<sup>3</sup></p>
+<p>Subtract: $6w<sup>2</sup>d + 2d<sup>3</sup>$. Divide by $2d$: $3w<sup>2</sup> + d<sup>2</sup>$. The slope is $3w<sup>2</sup>$, so the error is $d<sup>2</sup>$. For $w × w$ the same steps give $2w$ exactly, with no error. For other curves the reason is Taylor's series, lesson 10.</p></details>
+<p><b>Rounding.</b> Each loss is about 2.4, and off by roughly half of $ε$ as a share of its size: 2.4 × half of $ε$, about 1.2 $ε$. Two losses: up to about 2.4 $ε$. Divide by twice the nudge, and leave out the 1.2:</p>
+<p class="fl-eq">error from rounding = about ε ÷ nudge</p>
+<p>Test it at 10<sup>−3</sup> in fp32. The rule gives 0.00000012 ÷ 0.001 = 0.00012, and the printed error is 0.000082. That is the right size, not the exact number: rounding errors are partly luck. At 10<sup>−8</sup> the nudge is less than half the gap near −2, so in fp32 the weight does not move at all, and the slope comes out as 0.</p>
+<div class="tw"><table class="fl-t"><thead><tr><th>Nudge, in fp32</th><th class="n">Error from rounding</th><th class="n">Error from the bend</th></tr></thead><tbody>
+<tr><td>0.002</td><td class="n"><b>0.00006</b></td><td class="n">0.00000005</td></tr>
+<tr><td>0.02</td><td class="n">0.000006</td><td class="n">0.000005</td></tr>
+<tr><td>0.2</td><td class="n">0.0000006</td><td class="n"><b>0.0005</b></td></tr>
+</tbody></table></div>
+<p>(The bend's error is a share of the slope. The rounding error is not yet divided by the slope, 0.910; that would hardly change it.) The best nudge is near where the two are equal, here about 0.02: one error falls and the other rises, so on either side of that point one of them is larger.</p>
+<p>For another loss you do not know the fixed number. Leave it out. Then the two errors are equal when $ε$ ÷ nudge = nudge × nudge. Multiply both sides by the nudge: $ε$ = nudge × nudge × nudge. The number that does this is called the <b>cube root</b> of $ε$. In fp32 it is 0.005: 0.005 × 0.005 × 0.005 = 0.000000125, close to $ε$ = 0.000000119. The rough rule: <b>nudge by about the cube root of ε</b>, 0.005 in fp32 and 0.000006 in fp64. Leaving the number out moved the answer only from 0.02 to 0.005.</p>
+<details class="fl-why"><summary>Does the rule hold in the grown model?</summary><p>For 400 of its weights (slopes above 0.01 in size) the best nudge was about 0.01 in fp32 and 0.00002 in fp64. With a nudge of 0.00001 in fp32, their slopes are typically off by 9%: they are smaller than 0.910, so the same rounding error is a larger share.</p></details>
+<p>Lesson 4's 0.00001 was right for 64 bits: 11 to 12 good digits here. In 32 bits the same nudge is off by 0.4%, and for 400 weights of the grown model typically by 9%. Even the best fp32 nudge in the figure, which has more nudges than the printout, is off by 0.000006, and lesson 4's pass mark was 0.0000001. This is why gradient checks run in fp64.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="fl-nuc">
+<div class="fl-ttl">A smaller nudge helps until rounding takes over, and in fp32 that comes much sooner</div>
+<div class="fl-fig" id="fl-nuf"></div>
+<p class="fl-cap">Sat's weight for dogs in the three-word model; the true slope is −0.910. Both axes are log axes (lesson 1). Dashed: the cube root of ε in each format. Right: the error from the bend. Left: from rounding.</p>
 </div></div></div></div>
-<section id="rd-sum4">
-<details class="dp"><summary>The measured table: three formats, five methods, \(N\) from 100 to \(10^6\)</summary><div>
-<p class="small">Sum the first \(N\) of a million numbers drawn uniformly from \([0, 1)\), each first rounded to the format so that only the summation rounds. Relative error against <code>math.fsum</code>; "fp32 accumulator" adds the 16-bit inputs in a float32 running sum; <code>torch.sum</code> is PyTorch 2.14.1 on the CPU.</p>
-<div class="tw" id="rd-sumTbl"></div>
-<p class="small">Python's built-in <code>sum</code> of floats switched to a compensated algorithm in 3.12: measured, Python 3.13 gives <code>sum([1e16, 1.0, -1e16]) = 1.0</code> where Python 3.9 gives <code>0.0</code>; <code>math.fsum</code> is exactly rounded.</p></div></details>
+<section id="fl-tol">
+<h3>5. Choose a tolerance: how close is close enough?</h3>
+<p>"Equal?" is the wrong question for two rounded numbers. PyTorch and NumPy allow a difference of two parts. <b>rtol</b>, the relative tolerance, follows section 3: an error as a share of the size. <b>atol</b>, the absolute one, is a fixed amount. Two numbers $a$ and $b$ are close if:</p>
+<p class="fl-eq">|a − b| ≤ atol + rtol × |b|</p>
+<p>Lesson 4's pass mark was such a pair: 0.0000001 relative, and 0.000000001 absolute for small slopes. Do you need both? Compare the grown model's scores in fp32 with those in fp64. PyTorch's rtol for fp32 is 0.0000013, about 11 $ε$.</p>
+<pre class="fl-code" data-code="7"></pre>
+<pre class="fl-code fl-out" data-out="7"></pre>
+<p>With rtol alone, 50 million of 895 million scores fail, though nothing is wrong. After "girl learned an important", the score of "clap" is −0.00079870 in one format and −0.00079862 in the other: a tiny difference, but 0.0001 as a share of this score. The model turns each text into 128 numbers, and a score is a sum of 128 products: each number times one weight of the word. When they cancel to nearly 0, the error of the large parts stays (section 5). So a score near 0 needs an atol, set by the size of the <i>parts</i>. Without their signs, the parts of this score add up to 7.3, and 0.0000013 × 7.3 is about 0.00001. That is also PyTorch's atol for fp32.</p>
+<p>With atol alone the large scores fail, as their gaps are larger. With both, PyTorch's default for fp32, all 895 million pass.</p>
+<p><b>How to choose:</b> rtol a few times $ε$ of the narrower format; atol about rtol times the size of the numbers that were added up.</p>
+<details class="fl-why"><summary>Why 11 ε? PyTorch's defaults</summary><p>The way of choosing above is our reading. PyTorch's defaults are fixed numbers, based on the errors seen in its own tests: rtol is 11 $ε$ in fp32, 2 $ε$ in bf16, 1 $ε$ in fp16, and a loose 0.0000001 in fp64.</p></details>
 </section>

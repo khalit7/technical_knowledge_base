@@ -1,4 +1,69 @@
-# Numerical computing for ML: page source
+# src: Floating point and stable code
+
+Build: `bash src/build.sh`. Lesson 18's own files come first; everything from "The page's first version" down describes the material that now stands in the Advanced tab (its scripts print the numbers of F1 to F10).
+
+## Rebuilt as lesson 18 (2026-12-22)
+- **Why**: the page assumed the reader's calculus and opened with everything at once. It is now the one lesson of Part 6: one puzzle (lesson 5's nan), one toy format in which every failure happens by hand, then the real formats and a trained model. Plan: `lesson_plan.md`.
+- **Moved to Advanced, whole**: the old Reading, parts `30_tab_adv_b` to `_l` (old `20_read_a` to `_k`), sections 1 to 10 numbered F1 to F10. Its figures draw through `RD.onAdv` (`21_js_tab_adv.js`). `30_tab_adv_a.html` is new (nav, table of letters).
+- **Times** (words / 230): before, Reading 41 min plus 9 closed. After, Reading 35 plus 7, Advanced 42 plus 9.
+- **Ledger**: 523 units: 502 old, 21 new (`note: new in lesson 18`). None dropped; 2 owned by Quantization and precision, as before. The 43 `fat` units were read again: wind-ups, headings, pointers to removed tabs; nothing to restore.
+- **Fixed**, each checked in PyTorch 2.15.0 (`compute.py`, `out/numbers.json`): 0.1 + 0.2 = 0.3 is true in fp32 and bf16 and false in fp16 and fp64; a sigmoid then a log fails early on one side only (exactly 1 from 16.64; 0 only at -89); 17.3 is where the true value rounds to 1, 16.64 where the computed one does; `v.norm()` has gradient 0 at a zero vector (a hand-written root gives inf or nan); links to the owners of online softmax (Writing kernels) and GradScaler (Precision and memory). Also: the loss's fraction times 2^23 is 1,709,623.3 (was 1,709,622.6); the naive loss with cat or dog is nan and with sat inf; the by-hand slopes for sat are (nan, nan, -1), PyTorch's autograd gives nan three times.
+
+- **Rounding test** (Build it 1): inputs are fp32 on purpose. From fp64, PyTorch goes to fp16 through fp32 and rounds twice, so 5 of 100,000 differ from `to_format`; NumPy rounds once and agrees on all (`from_fp64` in `out/numbers.json`).
+
+- **Review round 1 (2026-12-22)**: one gap rule in section 2, worked on 999 and reused in 3, 5 and 6; seven corrections (`x.var(correction=0)`; rounding before overflow; fp16 keeps values above 2^-25; comparisons with nan; which weights one step loses; the cancellation factor; scores stored in bf16); yes-or-no loss worked on 30 and -30 before the formula; a clean forward pass with a nan slope (std of (2, 2, 2), `VarBackward0`); nudge size measured on 400 weights from 20 texts. Two digressions of Build it are now closed asides; the 1.0001 example stands in F4 only.
+
+- **Review round 2 (2026-12-22)**: a nan born on the way back has its own worked example in section 8 (slopes of the std of (2, 2, 2)); the balance of the two nudge errors is corrected (curvature is 0.0123 x nudge^2 for this loss, so the best fp32 nudge is about 0.02; the cube root of epsilon is what remains when the factor is unknown); the gap rule is limited to numbers of normal precision; the fp16 total's way from 32,768 to 34,432 is counted (52 losses of 16 or more).
+
+- **Review round 3 (2026-12-22)**: both backward slopes of the std example are derived on the spot; the error left in a two-sided nudge is derived (slope + c x d^2) before c is read off the table, and is called "the bend that is left"; PyTorch's tolerances rest on errors logged in its own tests (comment in torch/testing/_comparison.py, PR 32538). Build it has five parts: the check of the formats in PyTorch, the lack of drift in 16 bits and PyTorch's tolerances are closed asides.
+
+- **Review round 4 and final polish (2026-12-22)**: the error of a two-sided nudge comes from multiplying out w x w and w x w x w, no series; reasons for "4 of 6" and for the moving mean in closed asides; the summary has a line for Build it.
+
+- **Final polish (2026-12-22, after round 6)**: the rounding error of a nudge worked out as its own rule and tested on a printed line; births in section 8 made exact; four details moved into closed asides to stay at 35 min; Probability links repointed to its new sections.
+
+### Review rounds
+The reports as written (cold reader, checker of the reader's explanations, expert) are in `review/2026-12-22_*.md`.
+
+| Round | Cold reader's scores, "could I follow?" (1 to 5) | Checker | Expert |
+|---|---|---|---|
+| 1 | 3 to 5; at 3: section 2, yes or no (7), Build it 1 and 5 | `checker_v1.md` | 6 errors, fixed |
+| 2 | 3 to 5; at 3: yes or no (7), section 8, Build it 1, 5 and 6 | no report | 2 errors, fixed |
+| 3 | 3 to 5; at 3: section 8, Build it 5 | no report | 1 error, fixed |
+| 4 (yes or no, section 8, Build it, summary only) | 4 or 5; at 3: Build it 4 | no report | no errors |
+| 5 (section 8, Build it 4, summary only) | section 8 at 4, summary at 5; at 3: Build it 4, rewritten after it (idea, one example in numbers, conclusion; letters in an aside) | no report | 1 error of wording, fixed |
+| 6 (section 8, Build it, summary only) | 4 or 5 everywhere: passed | no report | no errors; three wordings, taken in the final polish |
+| Final polish | not read again | no report | no errors (`expert_v7.md`); two wordings, taken |
+
+Build it 5 of rounds 1 to 3 (the nudge) is Build it 4 since round 3.
+
+### Old sections to new (for links on other pages)
+Any id below opens its tab.
+
+| Old section | In the lesson | Old text, whole |
+|---|---|---|
+| 1 A float, bit by bit (`#rd-ieee`) | 1, `#rd-ieee` | F1, `#rd-f1` |
+| 2 Gaps, epsilon, rounding (`#rd-gap`) | 3, `#fl-round` | F2, `#rd-gap` (stochastic rounding: `#rd-gap2`) |
+| 3 The formats ML uses (`#rd-fmt`) | 2, `#fl-formats` | F3, `#rd-fmt` (FP8 there) |
+| 4 Error, conditioning, cancellation (`#rd-canc`) | 5, `#fl-canc` | F4, `#rd-canc` |
+| 5 Summation (`#rd-sum`) | 6, `#rd-sum` | F5, `#rd-f5` (Kahan, pairwise, the lab) |
+| 6 Determinism (`#rd-det`) | 6, `#rd-sum` | F6, `#rd-det` |
+| 7 Stable softmax (`#rd-soft`) | 4 and 7, `#rd-soft` | F7, `#rd-f7` (online softmax, PyTorch source) |
+| 8 Stable toolbox (`#rd-tool`) | 7, `#fl-yes` | F8, `#rd-tool` |
+| 9 Mixed precision (`#rd-mp`) | "In ML" boxes of 3 and 4 | F9, `#rd-mp` (loss-scale slider `#rd-mp2`, GradScaler `#rd-mp3`) |
+| 10 NaN hunting (`#rd-nan`) | 8, `#rd-nan` | F10, `#rd-f10` |
+| Depth (`#rd-deep`) | | Deeper, `#rd-deep` |
+| The idea in one screen (`#rd-one`) | the opening, `#fl-start` | "The whole subject on one screen", `#rd-one`, `#rd-one2` |
+
+The old sub-anchors are all kept, on the old text in the Advanced tab: `#rd-ieee2` (F1); `#rd-gap2` (F2); `#rd-fmt2` to `#rd-fmt4` (F3); `#rd-canc2`, `#rd-canc3` (F4); `#rd-sum2` to `#rd-sum4` (F5); `#rd-det2` (F6); `#rd-soft2` (F7); `#rd-tool2` (F8); `#rd-mp2`, `#rd-mp3` (F9); `#rd-nan2` (F10). Four ids now open the lesson, not the old text (`#rd-ieee`, `#rd-sum`, `#rd-soft`, `#rd-nan`): for the old text use `#rd-f1`, `#rd-f5`, `#rd-f7`, `#rd-f10`.
+
+### Scripts
+Environment: python 3.12, PyTorch 2.15.0, NumPy 2.5.5; `CUDA_VISIBLE_DEVICES="" OMP_NUM_THREADS=4`; weights and text come from `../../src/world` through `grown.py`.
+1. `python src/build_it.py > src/out/build_it.txt` (run in `src/`; about 35 s): the code printed on the page and its output; `insert_code.py` puts both in.
+2. `python src/compute.py`: every other number of the Reading tab, to `out/numbers.json`, and the figures' data `parts/20_js_fl_data.js`.
+3. `python src/check_numbers.py`: page against both, and reruns `build_it.py`.
+4. `node src/check_stages.mjs [shots]`: Reading's four steppers and five static figures. `node src/check_adv_stages.mjs [shots]` and `node src/check_page.mjs`: the Advanced tab's stages and controls, the emulator and the Float explorer.
+
+# The page's first version
 
 `sh build.sh` writes `../index.html` (LaTeX in the HTML parts is converted to MathML by `html_utils/tex2mathml.mjs`, which also wraps display formulas in scrolling `.dm` boxes). Child of Topic: math (Notion 3f05c17b0d0d81d6af0be4a9a2edba8d); a new page, no child pages, databases or video.
 

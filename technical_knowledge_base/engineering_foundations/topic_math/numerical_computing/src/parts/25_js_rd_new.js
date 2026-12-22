@@ -132,5 +132,5 @@
     {t:'Update, then the next forward pass: everything',m:[['X',X0],['new W',W1],['next Y',Y1]],loss:NaN}];
   window.NC_NAN={NS,steps:()=>NS.map(s=>s.m.map(([n,M])=>M.flat().filter(Number.isNaN).length))}; // drawn by the 3D stage of section 10 (27_js_sc_nan.js)
   function all(){hero();canc();tree();tool()}
-  all();RD.onRender(all);RD.onResize(all);
+  all();RD.onAdv(all);RD.onAdvResize(all);
 })();

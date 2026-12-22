@@ -1,3 +1,21 @@
+# Lesson 18: figures of the Reading tab (2026-12-22)
+
+| Section | Figure | Type, and why |
+|---|---|---|
+| 1 | The toy's 28 numbers on a line, added power by power, with 0 to 2 enlarged | stepper: the doubling of the gap is the idea |
+| 2 | Bits to scale and range on a log axis | static: a comparison |
+| 3 | 0.1 + 0.2 and 0.3 between the same two neighbours, four formats | static |
+| 4 | Largest score whose e^z fits, against 30.2 and 1000 | static bars |
+| 5 | The variance in two orders | stepper, two columns |
+| 6 | Mean loss so far with 16-bit totals | static, measured |
+| 7 | The loss in two orders | stepper, two columns |
+| 8 | One long text spreads nan through a batch and the weights | stepper on tables |
+| Build it | Error of a nudged slope | static, measured |
+
+No 3D: no figure needs depth. The three old stages stay in Advanced (F3, F7, F10). Not built: a slider for the nudge (the curve shows every size at once).
+
+# The first version's figures
+
 # Visualisation ideas: Numerical computing for ML (2026-10-05)
 
 Central question: **what does a finite grid of numbers do to a computation, and which rearrangement keeps it finite and accurate?** (range: overflow and underflow; precision: rounding, cancellation, summation; order: non-associativity and determinism). Existing visuals elsewhere, not rebuilt: the root Gradient lab's overflow and log-sum-exp panel (top-logit slider, float32 and float64), the Quantization and precision page's Bit explorer (block formats MXFP4, NVFP4, NF4, INT) and One real layer tab, the DeepSeek-V3 paper page's FP8 tile scaling and accumulation animation, the FlashAttention paper page's kernel run.

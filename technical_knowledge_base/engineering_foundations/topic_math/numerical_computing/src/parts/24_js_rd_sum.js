@@ -51,6 +51,6 @@
     $('sl-shufOut').innerHTML='Same '+n.toLocaleString('en')+' numbers in 20 random orders, naive '+f.name+' sum: <b>'+u.length+' distinct results</b>, from '+S(u[0],10)+' to '+S(u[u.length-1],10)+' (exact '+S(ex,10)+'). Pairwise and Kahan results also depend on the order, by much less. <br><code>'+u.slice(0,12).map(v=>S(v,10)).join(', ')+(u.length>12?', …':'')+'</code>';
   }
   ['sl-fmt','sl-data','sl-seed'].forEach(id=>$(id).addEventListener('change',draw));let tm=0;$('sl-n').addEventListener('input',()=>{$('sl-nv').textContent=N().toLocaleString('en');clearTimeout(tm);tm=setTimeout(draw,120)});$('sl-shuf').addEventListener('click',shuffle);
-  RD.onRender(draw);RD.onResize(draw);draw();
+  RD.onAdv(draw);RD.onAdvResize(draw);draw();
   window.SL={run,data};
 })();

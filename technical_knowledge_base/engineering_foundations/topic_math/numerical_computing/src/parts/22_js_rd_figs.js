@@ -109,5 +109,5 @@
   }
   $('rd-lsR').addEventListener('input',ls);
   function all(){grid();stair();ls()}
-  sumTbl();lsTbl();all();RD.onRender(all);RD.onResize(all);
+  sumTbl();lsTbl();all();RD.onAdv(all);RD.onAdvResize(all);
 })();

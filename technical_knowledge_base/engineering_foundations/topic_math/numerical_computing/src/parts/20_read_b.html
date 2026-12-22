@@ -1,36 +1,70 @@
-<div class="s3sp"><div class="s3L"><section id="rd-ieee">
-<h2>1. A float, bit by bit</h2>
-<p>In <dfn id="rd-g-bin">binary</dfn> each place is worth twice the place to its right, and places after the point are worth \(\tfrac12, \tfrac14, \tfrac18, \dots\). A fraction has a finite binary expansion only if its denominator is a power of two, so \(0.1 = 0.0\overline{0011}_2\) repeats forever and any fixed number of bits must cut it off: that is why \(0.1 + 0.2\) prints as <code>0.30000000000000004</code> in Python (measured). ML needs \(3 \times 10^{-8}\) (a small gradient) and \(5 \times 10^{4}\) (a large activation) in the same tensor; an evenly spaced grid fine enough for the first needs about \(10^{12}\) steps, about 41 bits, to reach the second. So numbers are stored in base-2 scientific notation, \(x = (-1)^{s} \times m \times 2^{E}\) with \(1 \le m \lt 2\): \(13 = 1101_2 = 1.101_2 \times 2^{3} = 1.625 \times 8\). The point "floats" to just after the first 1, and every number carries the same number of significant bits whatever its size: <b>the gaps between neighbours grow in proportion to the number</b>.</p>
-<details class="dp"><summary>Integers and two's complement (for quantised codes and index overflow)</summary><div>
-<p>An unsigned 8-bit integer holds \(0\) to \(2^8 - 1 = 255\). For negative numbers every modern machine uses <dfn id="rd-g-twos">two's complement</dfn>: the top bit is worth \(-2^{7} = -128\) instead of \(+128\), so int8 holds \(-128\) to \(127\) and \(-13 = 11110011_2 = -128 + 64 + 32 + 16 + 2 + 1\). Adding uses the same circuit as unsigned addition, and negating is "flip every bit, add 1" (\(13 = 00001101_2\), flipped \(11110010_2\), plus one \(11110011_2\)). The price is that integers <b>wrap around</b>: in int8, \(127 + 1 = -128\) (derived; NumPy does the same and warns). Integers are exact inside their range and evenly spaced, which is why quantised weights are stored as int8 or int4 codes with a separate scale ({{Quantization and precision for deployment|n:3c65c17b0d0d817b8f41ff66fba4cd0e}}). Token ids, counts and quantised codes are integers; wraparound appears in practice when an int32 index overflows past \(2^{31} - 1 \approx 2.1 \times 10^{9}\) elements, the size of a single large embedding or attention tensor.</p></div></details>
-<h3>IEEE 754 float32: three fields</h3>
-<p>The standard that fixes every bit is <dfn id="rd-g-ieee">IEEE 754</dfn> (1985, revised 2008 and 2019: {{IEEE 754-2019|https://doi.org/10.1109/IEEESTD.2019.8766229}}; William Kahan, its main architect, received the 1989 {{Turing Award|https://amturing.acm.org/award_winners/kahan_1023746.cfm}}). Before it, every computer maker rounded differently. A 32-bit float (<dfn>float32</dfn>, fp32) is:</p>
-<div class="keyb"><span style="--sw:color-mix(in srgb,var(--c2) 22%,var(--bg));--bd:var(--c2)">sign: 1 bit</span><span style="--sw:color-mix(in srgb,var(--c1) 22%,var(--bg));--bd:var(--c1)">exponent field: 8 bits</span><span style="--sw:color-mix(in srgb,var(--c3) 18%,var(--bg));--bd:var(--c3)">fraction (mantissa) field: 23 bits</span></div>
-\[ x = (-1)^{s} \times \Bigl(1 + \frac{f}{2^{23}}\Bigr) \times 2^{\,e - 127} \qquad (1 \le e \le 254) \]
-<dl class="sym">
-<dt>\(s\)</dt><dd>the sign bit: 0 for positive, 1 for negative.</dd>
-<dt>\(e\)</dt><dd>the 8-bit <dfn id="rd-g-bias">biased exponent</dfn>, read as an unsigned integer 0 to 255; the true exponent is \(E = e - 127\), and 127 is the <b>bias</b> (\(2^{8-1} - 1\)). Storing \(E + 127\) makes positive floats sort like their bit patterns, so hardware compares floats with integer comparisons.</dd>
-<dt>\(f\)</dt><dd>the 23-bit fraction, an integer 0 to \(2^{23} - 1\). The leading 1 is not stored (the <dfn>hidden bit</dfn>), so float32 carries \(p = 24\) significant bits, its <dfn id="rd-g-prec">precision</dfn>.</dd>
-</dl>
-<p><b>The loss, by hand.</b> The exact loss \(\ln(e^2 + e^1 + e^0) = 2.40760596444438\ldots\) lies between 2 and 4, so \(E = 1\) and \(e = 128 = 10000000_2\). The significand is \(1.2038\ldots\); its fractional part times \(2^{23}\) is \(1{,}709{,}622.6\ldots\), which rounds to \(f = 1{,}709{,}623\). Read back, \(1.2038029432296753 \times 2 = 2.4076058864593506\): off by \(7.8 \times 10^{-8}\), a relative error of \(3.2 \times 10^{-8}\). <code>struct.pack('&gt;f', loss).hex()</code> gives <code>401a1637</code>, the same 32 bits (measured). The card does the same for other values and formats:</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card" id="rd-decCard">
-<h4>Decode a number: the bits, then the formula read back</h4>
-<div class="seg" id="rd-decVal"><button data-m="loss" class="on">loss 2.4076</button><button data-m="0.1">0.1</button><button data-m="-2.5">\(-2.5\)</button><button data-m="1">1</button><button data-m="sub">\(10^{-40}\) (subnormal in fp32)</button><button data-m="-0">\(-0\)</button><button data-m="inf">\(\infty\)</button><button data-m="nan">NaN</button></div>
-<div class="seg" id="rd-decFmt"><button data-m="fp32" class="on">float32</button><button data-m="bf16">bfloat16</button><button data-m="fp16">float16</button><button data-m="e4m3">FP8 E4M3</button></div>
-<div id="rd-decOut"></div>
-</div></div></div></div>
-<section id="rd-ieee2">
-<h3>Four kinds of bit pattern</h3>
-<p>The two extreme exponent fields are reserved. Every ML bug involving NaN starts in this table:</p>
-<div class="tw"><table class="mini fieldtab"><thead><tr><th>Exponent field \(e\)</th><th>Fraction \(f\)</th><th>Meaning</th><th>Value (float32)</th></tr></thead><tbody>
-<tr><td>1 to 254</td><td>anything</td><td><dfn id="rd-g-normal">normal</dfn></td><td>\(\pm(1 + f/2^{23}) \times 2^{e-127}\): from \(2^{-126} \approx 1.18 \times 10^{-38}\) to \((2 - 2^{-23}) \times 2^{127} \approx 3.40 \times 10^{38}\)</td></tr>
-<tr><td>0</td><td>0</td><td><dfn>zero</dfn></td><td>\(+0\) or \(-0\): two zeros, equal when compared; \(1/(-0) = -\infty\)</td></tr>
-<tr><td>0</td><td>not 0</td><td><dfn id="rd-g-subn">subnormal</dfn> (denormal)</td><td>\(\pm (f/2^{23}) \times 2^{-126}\): no hidden 1, so fewer significant bits; down to \(2^{-149} \approx 1.4 \times 10^{-45}\)</td></tr>
-<tr><td>255</td><td>0</td><td><dfn>infinity</dfn></td><td>\(\pm\infty\): the result of overflow, or of \(1/0\)</td></tr>
-<tr><td>255</td><td>not 0</td><td><dfn id="rd-g-nan">NaN</dfn> ("not a number")</td><td>the result of \(0/0\), \(\infty - \infty\), \(0 \times \infty\), \(\sqrt{-1}\), \(\ln(-1)\); any operation on a NaN gives NaN, and NaN is not equal even to itself</td></tr>
-</tbody></table></div>
-<p><b>Subnormals</b> make numbers fade to zero in equal steps of \(2^{-149}\) (<b>gradual underflow</b>), so \(x - y = 0\) only when \(x = y\) ({{Goldberg 1991|https://doi.org/10.1145/103162.103163}}, "Denormalized Numbers"); without them the gap between 0 and \(2^{-126}\) would be \(2^{23}\) times wider than the gap just above it. The price: \(10^{-40}\) in float32 keeps only 17 significant bits. <b>NaN</b> spreads (one NaN in a matrix multiply's input makes every output that touches it NaN) and compares false with everything, so <code>loss &gt; 10</code> is false for a NaN loss and a divergence check written that way never fires: use <code>not torch.isfinite(loss)</code>. In a tensor dump, <code>7fc00000</code> is a NaN and <code>7f800000</code> is \(+\infty\); <code>torch.finfo(torch.float32)</code> prints the constants (<code>eps</code>, <code>max</code>, <code>smallest_normal</code>, <code>tiny</code>).</p>
-<details class="dp"><summary>Hardware that flushes subnormals to zero</summary><div>
-<p>Some hardware drops subnormals for speed (<dfn>flush to zero</dfn>): Google's TPU blog says "bfloat16 handles denormals differently from FP32: it flushes them to zero" ({{Wang and Kanwar 2019|https://cloud.google.com/blog/products/ai-machine-learning/bfloat16-the-secret-to-high-performance-on-cloud-tpus}}), and PyTorch's notes say AMD MI200's FP16 and BF16 matrix instructions "flush input and output denormal values to zero" ({{numerical accuracy notes, v2.14.1|https://github.com/pytorch/pytorch/blob/v2.14.1/docs/source/notes/numerical_accuracy.md}}). On such hardware the bottom of the range is \(2^{-126}\), not \(2^{-133}\) (bfloat16's smallest subnormal).</p></div></details>
+<div class="s3sp"><div class="s3L">
+<section id="rd-ieee">
+<h2><span class="num">1</span>Floating-point number: which numbers can a computer hold?</h2>
+<p class="fl-def"><b>Floating-point number</b>: a number stored as a sign, a power of 2, and a fraction with a fixed number of bits. Only some numbers can be written that way.</p>
+<p><b>The worked instance.</b> Our format has six bits, so you can list all its numbers: 1 bit for the sign, 3 for the power, 2 for the fraction. To store 2.5, write it as a number between 1 and 2 times a power of 2:</p>
+<p class="fl-eq">2.5 = 1.25 × 2 = (1 + [[1//4]]) × 2<sup>1</sup></p>
+<ul>
+<li><b>Sign</b>: 0 for plus.</li>
+<li><b>Power</b>: 2<sup>1</sup>. The bits hold its <b>exponent</b>, the 1. Three bits count from 0 to 7, and we also need negative exponents, so they hold the exponent plus 3. (The 3 puts about as many powers below 1 as above.) Here 4, which is 100 in binary.</li>
+<li><b>Fraction</b>: how many quarters above 1. Two bits count 0, 1, 2 or 3 quarters. Here one: 01.</li>
+</ul>
+<p>So 2.5 is stored as <code>0 100 01</code>. The 1 before the plus sign is always there, so it needs no bit. In general, with $E$ for the exponent and $f$ for the number of quarters:</p>
+<p class="fl-eq">number = (1 + [[f//4]]) × 2<sup>E</sup> &emsp; f = 0, 1, 2, 3 &emsp; E = −2, −1, 0, 1, 2, 3</p>
+<p>Four numbers for each power, and none between them. The six exponents use the bits 001 to 110. The other two patterns, 000 and 111, are kept for special numbers, below.</p>
+<ol class="sx" id="sx-ln">
+<li><b>The setup: power 2<sup>0</sup> = 1.</b> The four numbers 1, 1.25, 1.5, 1.75. Neighbours are 0.25 apart. That distance is called the <b>gap</b>.</li>
+<li><b>Power 2.</b> The same four, twice as large: 2, 2.5, 3, 3.5. The gap doubles too: 0.5.</li>
+<li><b>Powers 4 and 8.</b> 4, 5, 6, 7 with a gap of 1, then 8, 10, 12, 14 with a gap of 2. There the format ends: its <b>largest number is 14</b>.</li>
+<li><b>Powers 0.5 and 0.25.</b> Downwards the gap halves: 0.125, then 0.0625.</li>
+<li><b>Down to 0.</b> The power bits 000 are special: no leading 1, and the power stays at the lowest one, 0.25. So they hold 0, 1, 2 or 3 quarters of 0.25: 0, 0.0625, 0.125, 0.1875. They carry the last gap on to 0. (They are called <b>subnormal</b>.)</li>
+</ol>
+<p>With the minus signs that is every number of the toy. The power bits 111 mean inf or nan, which section 4 needs.</p>
+<p><b>The tempting wrong idea</b> is that a computer's numbers are evenly spaced, like the marks on a ruler. The toy cannot hold 9, 11 or 13, but it has four numbers between 0.25 and 0.5. Large numbers are far apart, small ones close together.</p>
+<div class="fl-chk"><p><b>Check yourself:</b> what is stored as <code>0 110 11</code>?</p><details><summary>Answer</summary><p>110 in binary is 6, so the exponent is 6 − 3 = 3 and the power 2<sup>3</sup> = 8. The fraction 11 is 3 quarters. (1 + 3/4) × 8 = 14, the largest number.</p></details></div>
+<div class="fl-ml"><div class="k">In ML</div><p>Every weight, score and slope in a tensor is one of these numbers, and the tensor's <code>dtype</code> says from which format. Type any number into the {{Float explorer|#t-float}} to see its bits in the formats you use.</p></div>
+<div class="fl-recap"><div class="k">So far</div><p>A format is a list of numbers, dense near 0 and sparse far out, with a last one. <b>Next:</b> how do the real formats spend their bits?</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="fl-lnc">
+<div class="fl-ttl">All the numbers of a six-bit format from 0 up: the gap doubles with each power of 2</div>
+<div class="fl-fig" id="fl-lnf"></div>
+<div class="an-ctl" id="fl-lnk"></div>
+<p class="fl-cap">Each mark is a number the toy can hold. Top: the whole line. Bottom: its first part, 0 to 2, enlarged. Orange: the marks this step adds.</p>
+</div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="fl-formats">
+<h2><span class="num">2</span>Number formats: what do more bits buy?</h2>
+<p class="fl-def"><b>Number format</b>: how many bits go to the power and how many to the fraction. More power bits buy <b>range</b> (larger and smaller numbers); more fraction bits buy <b>precision</b> (smaller gaps).</p>
+<p>The real formats work like the toy. PyTorch calls them <code>float32</code>, <code>float16</code>, <code>bfloat16</code> and <code>float64</code>; we write fp32, fp16, bf16 and fp64.</p>
+<div class="tw"><table class="fl-t"><thead><tr><th>Format</th><th class="n">Power bits</th><th class="n">Fraction bits</th><th class="n">Largest number</th><th class="n">Gap just above 1</th></tr></thead><tbody>
+<tr><td>toy</td><td class="n">3</td><td class="n">2</td><td class="n">14</td><td class="n">0.25</td></tr>
+<tr><td>fp16</td><td class="n">5</td><td class="n">10</td><td class="n">65,504</td><td class="n">0.00098</td></tr>
+<tr><td>bf16</td><td class="n">8</td><td class="n">7</td><td class="n">3.4 × 10<sup>38</sup></td><td class="n">0.0078</td></tr>
+<tr><td>fp32</td><td class="n">8</td><td class="n">23</td><td class="n">3.4 × 10<sup>38</sup></td><td class="n">1.2 × 10<sup>−7</sup></td></tr>
+<tr><td>fp64</td><td class="n">11</td><td class="n">52</td><td class="n">1.8 × 10<sup>308</sup></td><td class="n">2.2 × 10<sup>−16</sup></td></tr>
+</tbody></table></div>
+<p>The largest number is the largest fraction times the largest power: (2 − 1/4) × 8 = 14 in the toy, (2 − 1/1,024) × 2<sup>15</sup> = 65,504 in fp16.</p>
+<p><b>The gap anywhere.</b> The last column is the gap just above 1. It doubles with each power of 2. So for any number of normal precision (in the toy, from 0.25 up; below that the gap stays the same):</p>
+<p class="fl-eq">gap = (the power of 2 at or just below it) × (the gap just above 1)</p>
+<p>In bf16 the gap just above 1 is 1 ÷ 128, because 7 fraction bits make 2<sup>7</sup> = 128 steps. So divide the power by 128. In fp16 divide by 2<sup>10</sup> = 1,024, in fp32 by 2<sup>23</sup> = 8,388,608. Take our score 999. The power of 2 below it is 512:</p>
+<ul>
+<li>bf16: 512 ÷ 128 = 4. The marks here are the multiples of 4. The neighbours are 996 and 1000, so 999 is stored as 1000.</li>
+<li>fp16: 512 ÷ 1,024 = 0.5. Here 999 fits exactly.</li>
+</ul>
+<p><b>One number, stored by hand.</b> Take the loss from lesson 0, 2.408, with more digits: 2.40760596. It lies between 2 and 4, so the power is 2, and 2.40760596 ÷ 2 = 1.20380298. The fraction bits must hold the part after the 1, as a whole number of steps:</p>
+<div class="tw"><table class="fl-t"><thead><tr><th>Format</th><th>0.20380298 in steps</th><th class="n">Rounded</th><th class="n">Read back: (1 + steps) × 2</th></tr></thead><tbody>
+<tr><td>toy</td><td>× 4 = 0.82</td><td class="n">1</td><td class="n">2.5</td></tr>
+<tr><td>bf16</td><td>× 128 = 26.09</td><td class="n">26</td><td class="n">2.40625</td></tr>
+<tr><td>fp16</td><td>× 1,024 = 208.69</td><td class="n">209</td><td class="n">2.408203125</td></tr>
+<tr><td>fp32</td><td>× 8,388,608 = 1,709,623.3</td><td class="n">1,709,623</td><td class="n">2.40760589</td></tr>
+</tbody></table></div>
+<p>None is exact. fp32 agrees with the true loss to 7 digits, fp16 to about 3, bf16 to 2 or 3.</p>
+<p><b>The tempting wrong idea</b> is that two 16-bit formats must be about equally good. They fail at opposite ends: bf16 loses the difference between 1000 and 999, and fp16 ends at 65,504.</p>
+<div class="fl-ml"><div class="k">In ML</div><p>bf16 is fp32 with 16 fraction bits cut off: the same range, far fewer digits. So numbers rarely run off its end in training. A 7-billion-weight model takes 28 GB in fp32 and 14 GB in either 16-bit format. Formats of 8 and 4 bits are the subject of {{Quantization and precision|n:3c65c17b0d0d817b8f41ff66fba4cd0e}}.</p></div>
+<div class="fl-recap"><div class="k">So far</div><p>Power bits set where the line ends, fraction bits how far apart its marks are. <b>Next:</b> how wrong can that make a result?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="fl-ftc">
+<div class="fl-ttl">The same 16 bits, spent differently: bf16 bought range, fp16 bought precision</div>
+<div class="fl-fig" id="fl-ftf"></div>
+<p class="fl-cap">Top: the bits, to scale: <span style="color:var(--c2)">sign</span>, <span style="color:var(--c1)">power</span>, <span style="color:var(--c3)">fraction</span>. Bottom: the sizes each format can hold, from its smallest number of normal precision to its largest. Each mark on this axis is ten million times the one before.</p>
+</div></div></div></div>

@@ -21,7 +21,7 @@
     const fin=KT[KT.length-1].s;
     $('rd-kahCnt').innerHTML=RD.stat('Sum now',S(r.s,9),'after '+n+' of 11 numbers')+RD.stat('Exact so far',S(exactSoFar,9),'math.fsum')+RD.stat('Final ('+(km==='naive'?'naive':'Kahan')+')',n===11?S(fin,9):'…','exact '+S(EX,9)+'; nearest float16 2052');
   }
-  const KA=RD.anim({card:'rd-kahCard',ctl:'rd-kahCtl',n:CNT.naive.length,draw:kdraw,ms:4200,label:'Summation step',list:'sx-kahN'});
+  const KA=RD.anim({card:'rd-kahCard',ctl:'rd-kahCtl',n:CNT.naive.length,draw:kdraw,ms:4200,label:'Summation step',list:'sx-kahN'});RD.onAdv(()=>KA.redraw());RD.onAdvResize(()=>KA.redraw());
   RD.seg($('rd-kahMode'),m=>{km=m;KT=kahanTrace(km);$('sx-kahN').hidden=m!=='naive';$('sx-kahK').hidden=m==='naive';KA.reset(CNT[m].length,m==='naive'?'sx-kahN':'sx-kahK')});
   // ---------- softmax ----------
   const Z=[1000,999,0],NM=['cat','dog','sat'],TGT=2;
@@ -37,7 +37,7 @@
       const p=e.map(v=>FP.div(v,s,f));
       st.push({t:'Divide',rows:p.map((v,i)=>['p<sub>'+NM[i]+'</sub>',v,'']),p:'inf / inf is NaN (exponent all ones, fraction not 0); 1 / inf is 0. The probabilities are NaN, NaN, 0.'});
       const L=-FP.log(p[TGT],f),g=p.map((v,i)=>FP.sub(v,i===TGT?1:0,f));
-      st.push({t:'Loss and gradient',rows:[['loss',L,'−ln p<sub>sat</sub>']].concat(g.map((v,i)=>['∂L/∂z<sub>'+NM[i]+'</sub>',v,''])),p:'−ln 0 = inf for the loss, and the gradient p − onehot is NaN, NaN, −1: one optimiser step with it makes every weight NaN. PyTorch measured the same: loss inf, gradient [nan, nan, nan].'});
+      st.push({t:'Loss and gradient',rows:[['loss',L,'−ln p<sub>sat</sub>']].concat(g.map((v,i)=>['∂L/∂z<sub>'+NM[i]+'</sub>',v,''])),p:'−ln 0 = inf for the loss, and the gradient p − onehot is NaN, NaN, −1: one optimiser step with it makes cat\'s and dog\'s weights NaN, the next step all of them. PyTorch: loss inf too, but gradient [nan, nan, nan], so all at once.'});
     }else{
       const m=Math.max(...z),d=z.map(v=>FP.sub(v,m,f));
       st.push({t:'Subtract the largest logit',rows:d.map((v,i)=>['z<sub>'+NM[i]+'</sub> − m',v,'']),p:'m = '+S(m)+'. Every shifted logit is 0 or negative, so every exponential will lie in (0, 1]. The subtraction is exact here.'});

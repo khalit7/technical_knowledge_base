@@ -1,28 +1,68 @@
-<div class="s3sp"><div class="s3L"><section id="rd-det">
-<h2>6. Determinism: why the same code gives different numbers</h2>
-<p>Fix every seed, run the same step twice, and the losses can still differ in the sixth digit. The cause is the order of additions. A parallel reduction splits a sum into chunks, adds each chunk, then adds the chunk totals; the chunking depends on the thread count, the block sizes a kernel picks for this shape, and whether a matrix multiply splits its inner dimension (<b>split-K</b>). A kernel that lets many threads add into one location uses <dfn id="rd-g-atomic">atomic adds</dfn>, and then the order is whichever thread finishes first.</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card" id="rd-treeCard"><h4>Same eight numbers, three reduction trees, three answers to a sum that is exactly 0</h4>
-<div class="seg" id="rd-treeMode"><button data-m="1" class="on">1 thread: left to right</button><button data-m="2">2 threads: two chunks of 4</button><button data-m="4">4 threads: pairs, then a tree</button></div>
-<div class="rd-svg" id="rd-tree"></div>
-<div class="small mute" id="rd-treeCap"></div>
-<div class="small mute">Thinking Machines' eight numbers \(\pm10^{-10}, \pm10^{-5}, \pm10^{-2}, \pm1\) in one fixed order, float64, exact sum 0. Each numbered circle is one rounded addition (the list under the tree gives its operands and result, shortest exact decimal); orange marks the additions that lost digits. Results: \(8.7 \times 10^{-18}\), \(4.5 \times 10^{-17}\) and \(3.6 \times 10^{-17}\). Derived, <code>src/derive_new_visuals.py</code>.</div></div></div></div></div>
-<section id="rd-det2">
-<p>Measured on this laptop:</p>
-<div class="tw"><table class="mini"><thead><tr><th>Experiment</th><th>Distinct results</th><th>Note</th></tr></thead><tbody>
-<tr><td>8 numbers \(\pm10^{-10}, \pm10^{-5}, \pm10^{-2}, \pm1\) (exact sum 0), 10,000 shuffles, plain left-to-right loop</td><td class="num">258</td><td>results from \(-2.2 \times 10^{-16}\) to \(2.2 \times 10^{-16}\)</td></tr>
-<tr><td>same, Python 3.13 built-in <code>sum</code></td><td class="num">102</td><td>reproduces the 102 printed by {{Thinking Machines, 10 Sep 2025|https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/}}</td></tr>
-<tr><td>\(10^5\) normal float32 values, sequential fp32 sum, 20 random orders</td><td class="num">20 of 20</td><td>spread 0.0043 around the exact 29.3288</td></tr>
-<tr><td><code>torch.sum</code> of \(10^7\) float32 on the CPU, 5 runs each at 1, 2, 4, 8 threads</td><td class="num">1 per thread count, 3 overall</td><td>1 or 2 threads \(-4320.4326\), 4 threads \(-4320.4336\), 8 threads \(-4320.4331\) (exact \(-4320.4332\))</td></tr>
-<tr><td><code>index_add_</code> of \(10^6\) float32 into 10 slots, 20 runs, Apple GPU (MPS)</td><td class="num bad">20 of 20</td><td>the same call on the CPU: 1 of 20; <code>torch.sum</code> on MPS: 1 of 20</td></tr>
+<section id="fl-end">
+<h2>Summary for later</h2>
+<p><b>The puzzle, answered.</b> <i>Why does the program print nan when the formula says 0.313?</i> The formula passes through $e<sup>1000</sup>$, which none of these formats can hold. It becomes inf, and inf ÷ inf is nan. For sat, 1 ÷ inf is 0, and −ln 0 is inf. <i>Why does subtracting the largest score repair it, and is the answer exact?</i> It takes $e<sup>1000</sup>$ out of the total as a factor, and ln turns that factor into the ordinary number 1000. In algebra nothing changed; the computer rounds the last digit, as always.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<div class="tw"><table class="fl-t"><tbody>
+<tr><td><b>1 Floating-point number</b></td><td>Sign, power of 2, fraction. The numbers are close together near 0 and far apart far out.</td></tr>
+<tr><td><b>2 Number formats</b></td><td>Power bits buy range, fraction bits buy precision. The gap at a number of normal precision is its power of 2 times the gap just above 1. fp16 ends at 65,504; bf16 has fp32's range, but only 2 to 3 digits.</td></tr>
+<tr><td><b>3 Rounding</b></td><td>Every result goes to the nearest number of the format: off by at most half of ε, as a share of its size (for numbers of normal precision).</td></tr>
+<tr><td><b>4 Overflow and underflow</b></td><td>Rounded past the largest number: inf. Too close to 0: 0. inf ÷ inf and 0 ÷ 0 give nan. $e<sup>z</sup>$ overflows above 88.7 in fp32, above 11.09 in fp16.</td></tr>
+<tr><td><b>5 Cancellation</b></td><td>Subtracting nearly equal numbers uncovers old rounding errors. Subtract before you round, not after.</td></tr>
+<tr><td><b>6 Long sums</b></td><td>A large total swallows small addends, and the order changes the result. Keep the total in a wider format.</td></tr>
+<tr><td><b>7 Log-sum-exp</b></td><td>ln(Σ $e<sup>z</sup>$) = $m$ + ln(Σ $e<sup>z − m</sup>$), with $m$ the largest score. Compute losses from scores, never from stored probabilities.</td></tr>
+<tr><td><b>8 Nan hunt</b></td><td>Find the first result that is not finite, inf included, and repair that operation. A nan can also be born on the way back, as inf × 0.</td></tr>
+<tr><td><b>Build it</b></td><td>Check slopes in 64 bits, with a nudge of about the cube root of $ε$, 0.000006. Compare numbers with an rtol, and an atol from the size of the parts.</td></tr>
 </tbody></table></div>
-<p>So "nondeterminism" has two meanings. <b>Run-to-run</b>: the same call on the same input differs between runs (atomics, the MPS <code>index_add_</code> row). <b>Configuration-dependent</b>: repeatable, but changes with thread count, batch size or hardware (the <code>torch.sum</code> row). Thinking Machines showed that LLM inference is mostly the second kind: the forward pass "involves no operations that require atomic adds" and is run-to-run deterministic, but kernels are not <dfn id="rd-g-batchinv">batch invariant</dfn>, so a request's numbers depend on how many other requests share its batch. Sampling Qwen3-235B-A22B-Instruct-2507 1,000 times at temperature 0, they got 80 unique completions, all identical for the first 102 tokens; with batch-invariant kernels all 1,000 matched (same post; the serving side is on {{ML system design|n:3c65c17b0d0d8117b057dc2586836ec8}}). In training, the backward pass is where atomics live: gradients of embeddings, gathers and scatters add many contributions into the same row. Bit-identical reruns matter for bisecting a divergence, for on-policy RL (sampler and trainer must compute the same log-probabilities, Thinking Machines' motivation) and for regression tests, which should compare with a tolerance, not <code>==</code>; expect small differences between runs and providers at temperature 0.</p>
-<details class="dp"><summary>What PyTorch lets you control (v2.14.1)</summary><div>
-<ul class="tight">
-<li><code>torch.manual_seed(0)</code> seeds "the RNG for all devices"; DataLoader workers need their own seeding function and generator (the notes give a <code>seed_worker</code> recipe).</li>
-<li><code>torch.use_deterministic_algorithms(True)</code> picks deterministic implementations where they exist and raises a <code>RuntimeError</code> for operations that have none. The docstring lists both: made deterministic, for example <code>index_add</code>, <code>scatter_add_</code> and the backward of <code>nn.Embedding</code> on CUDA; raising, for example <code>NLLLoss</code> and <code>histc</code> on CUDA. Deterministic kernels "tend to have worse performance".</li>
-<li><code>torch.backends.cudnn.benchmark = False</code> stops cuDNN choosing among algorithms by timing (which "may select different algorithms on subsequent runs"); <code>torch.backends.cudnn.deterministic = True</code> controls only cuDNN's convolution choice.</li>
-<li>Up to v2.9.1 the docstring also required <code>CUBLAS_WORKSPACE_CONFIG=:4096:8</code> (or <code>:16:8</code>) for some CUDA operations; that paragraph is absent from v2.10.0 onward (checked in both sources).</li>
-<li>Even then: "Completely reproducible results are not guaranteed across PyTorch releases, individual commits, or different platforms" ({{reproducibility notes|https://github.com/pytorch/pytorch/blob/v2.14.1/docs/source/notes/randomness.md}}), and <code>A.sum(-1)[0]</code> "is not guaranteed to be bitwise equal" to the sum of the slice ({{numerical accuracy notes|https://github.com/pytorch/pytorch/blob/v2.14.1/docs/source/notes/numerical_accuracy.md}}).</li>
-</ul></div></details>
+<p class="fl-slogan">Right formula, wrong order.</p>
+<details class="fl-why"><summary>Terms and symbols of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="fl-t"><tbody>
+<tr><td>fp16, bf16, fp32, fp64</td><td><code>torch.float16</code>, <code>bfloat16</code>, <code>float32</code>, <code>float64</code></td></tr>
+<tr><td>gap</td><td>the distance between a number of the format and the next: the power of 2 at or below it, times ε (for numbers of normal precision; below them the gap stays the same). Papers: ulp, "unit in the last place"</td></tr>
+<tr><td>fraction bits</td><td>papers also say mantissa or significand bits; "power bits" are exponent bits</td></tr>
+<tr><td>subnormal</td><td>the numbers between 0 and the smallest number of normal precision; same gap all the way down</td></tr>
+<tr><td>$ε$, machine epsilon</td><td>the gap just above 1. Half of it is the unit roundoff</td></tr>
+<tr><td>inf, nan</td><td>too large to store, or 1 ÷ 0; no meaningful value</td></tr>
+<tr><td>variance</td><td>the mean of the squared distances from the mean</td></tr>
+<tr><td>$m$</td><td>the largest score</td></tr>
+<tr><td>log-softmax</td><td>the ln of every word's probability, computed from the scores</td></tr>
+<tr><td>sigmoid, logit</td><td>the probability of yes for one score; another word for score</td></tr>
+<tr><td>cube root of $ε$</td><td>the number whose third power is $ε$</td></tr>
+<tr><td>rtol, atol</td><td>allowed error as a share of the size; as a fixed amount</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> Some models roll dice inside: they draw a word or an image. How do you take a slope through a random draw? <b>Read next:</b> lesson 19, which opens Part 7 (it needs {{lesson 13|n:43e5c17b0d0d8123b68eefea3b3a1314}}). If you came straight from lesson 5, go on with lesson 6.</p>
 </section>
+
+<section id="fl-part">
+<h2>Part 6 in four lines, and one problem that uses all of it</h2>
+<p>Part 6 asked: <b>why can correct maths give a wrong number?</b></p>
+<ul>
+<li>Because a computer holds only some numbers. Each result moves to a neighbour, off by at most half of ε.</li>
+<li>One such error is harmless. It hurts when a step leaves the range, when a subtraction uncovers it, or when a long sum collects it.</li>
+<li>In each case the same maths has another order that avoids the bad step. For the loss: take out the largest score.</li>
+<li>When it still breaks, the first result that is not finite tells you where.</li>
+</ul>
+<details class="fl-chk"><summary>One problem for the whole part (optional): the loss, by hand, in the toy format</summary>
+<p>The scores are (3, 2, 0) and cat came. Compute the loss in the six-bit toy, rounding after every step: once naively, once by log-sum-exp. You need $e<sup>3</sup>$ = 20.09, $e<sup>2</sup>$ = 7.39, $e<sup>−1</sup>$ = 0.368, $e<sup>−3</sup>$ = 0.0498 and ln 1.5 = 0.405. The toy's numbers: 0, 0.0625, 0.125, 0.1875, then 0.25, 0.3125, 0.375, 0.4375, then the same four doubled again and again, up to 14.</p>
+<details><summary>Answer</summary>
+<p><b>Naive.</b> $e<sup>3</sup>$ = 20.09 is beyond 14: inf. The total is inf, and cat's probability is inf ÷ inf: nan.</p>
+<p><b>Log-sum-exp.</b> The largest score is 3, so the distances are 0, −1 and −3.</p>
+<ul>
+<li>$e<sup>0</sup>$ = 1. $e<sup>−1</sup>$ = 0.368 is stored as 0.375. $e<sup>−3</sup>$ = 0.0498 is stored as 0.0625.</li>
+<li>1 + 0.375 = 1.375, halfway between 1.25 and 1.5. The tie goes to the one whose last bit is 0: 1.5 (two quarters, bits 10; 1.25 has bits 01).</li>
+<li>1.5 + 0.0625 = 1.5625, stored as 1.5: swallowed.</li>
+<li>ln 1.5 = 0.405, stored as 0.375. Cat has the largest score, so nothing is added: <b>the loss is 0.375</b>.</li>
+</ul>
+<p>The true loss is 0.349, and the number of the toy nearest to it is 0.375. With six bits, the stable order gives the best answer that the format can hold.</p></details></details>
+</section>
+
+<section id="fl-int">
+<h2>Interview questions</h2>
+<details class="fl-qa"><summary>Why do we subtract the maximum before a softmax?</summary><p>So that no exponential can overflow. Top and bottom of the softmax share the factor $e<sup>−m</sup>$, so the result is the same in algebra. After it, all exponents are at most 0, all terms lie between 0 and 1, and the sum is at least 1. For the loss, use the same step inside the ln: ln(Σ $e<sup>z</sup>$) = $m$ + ln(Σ $e<sup>z − m</sup>$).</p></details>
+<details class="fl-qa"><summary>Why does cross_entropy take logits and not probabilities?</summary><p>Because a small probability may already have been stored as 0, and a large one as 1. Then ln gives −inf, whatever you do next. From the scores the loss is ln(total) − score, which stays finite and accurate.</p></details>
+<details class="fl-qa"><summary>fp16 or bf16: what is the difference, and which would you train in?</summary><p>Both have 16 bits. fp16: 5 for the exponent, 10 for the fraction, largest number 65,504, about 3 digits. bf16: 8 and 7, the range of fp32, 2 to 3 digits. bf16 is easier to train in, because activations do not overflow and small gradients do not become 0; fp16 needs loss scaling. With either, keep the weights and the optimiser's numbers in fp32, or small updates are lost.</p></details>
+<details class="fl-qa"><summary>What is machine epsilon?</summary><p>The gap between 1 and the next number of the format: 2<sup>−23</sup>, about 1.2 × 10<sup>−7</sup>, in fp32. One rounded result is off by at most half of it, relative to its size. It is not the smallest positive number, which is far smaller.</p></details>
+<details class="fl-qa"><summary>Two training runs with the same seed give slightly different losses. Why?</summary><p>Rounding makes addition depend on the order. When a sum is split over threads or GPUs, their number, the batch shape, the library version or the timing sets the order. The first difference is in the last bit; training then amplifies it. For identical runs, fix hardware, versions and shapes, and tell PyTorch to use only operations that give the same result every time (<code>torch.use_deterministic_algorithms(True)</code>).</p></details>
+<details class="fl-qa"><summary>Your loss is nan at step 41,200. What do you do?</summary><p>Reload the last good checkpoint and replay the batch. Check each layer's output for finite values and find the first inf or nan. If the forward pass is clean, use anomaly detection for the backward pass. Run the step in fp64: if it is fine there, it is range or precision; if not, it is the data or the formula. Look at the gradient's length in the steps before: if it was growing, the learning rate or an unstable layer is the cause.</p></details>
+<details class="fl-qa"><summary>You check a gradient by nudging and the match gets worse as the nudge gets smaller. Is the gradient wrong?</summary><p>Not necessarily. The two losses nearly cancel, and their rounding error is divided by the nudge. For nudges both ways (papers: central differences) the best nudge is near the cube root of machine epsilon: about 10<sup>−5</sup> in fp64, 10<sup>−2</sup> in fp32. The nudged weight is rounded too: near −2 in fp32, a nudge of 0.00001 is really 0.14% longer. Use fp64, try a few sizes, and look for the lowest error.</p></details>
+</section>
+</div>

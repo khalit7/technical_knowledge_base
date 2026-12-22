@@ -1,25 +1,53 @@
-<div class="s3sp"><div class="s3L"><section id="rd-gap">
-<h2>2. Gaps between floats, machine epsilon and rounding</h2>
-<p>Between two consecutive powers of two, \(2^E\) and \(2^{E+1}\) (one <dfn id="rd-g-binade">binade</dfn>), a format with \(p\) significant bits has exactly \(2^{p-1}\) evenly spaced values, so the gap there, one <dfn id="rd-g-ulp">ulp</dfn> ("unit in the last place"), is the value of the last stored bit. For float32 it is \(2^{-23}\) between 1 and 2 and \(2^{-13} \approx 1.2 \times 10^{-4}\) between 1024 and 2048: float32 can tell 1000.0 from 1000.0001 but not from 1000.00001. Below the smallest normal number the spacing stops shrinking (subnormals are evenly spaced). FP8 E4M3 (\(p = 4\): 8 values per binade) is small enough to draw every value:</p>
-
-\[ \operatorname{ulp}(x) = 2^{\,E - (p - 1)} \quad \text{for } 2^E \le |x| \lt 2^{E+1} . \]
-<p><dfn id="rd-g-eps">Machine epsilon</dfn> \(\varepsilon = 2^{-(p-1)}\) is the gap between 1 and the next float. The <dfn id="rd-g-u">unit roundoff</dfn> \(u = \varepsilon / 2 = 2^{-p}\) is the largest relative error of one rounding: libraries report \(\varepsilon\) (<code>torch.finfo(...).eps</code>, C's <code>FLT_EPSILON</code>), numerical analysis texts write \(u\) ({{Higham 2002|https://doi.org/10.1137/1.9780898718027}}, chapter 2), and mixing them up is a factor of two. \(p\) bits are about \(0.301\,p\) decimal digits: float64 about 16, float32 about 7.2, float16 about 3.3 and bfloat16 about 2.4 (derived). bfloat16 cannot tell 256 from 257: both round to 256. An update, a residual or a loss difference smaller than \(\varepsilon\) times the value it is added to is invisible, which is also why test tolerances (<code>torch.testing.assert_close</code>) are set from the dtype's \(\varepsilon\).</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card" id="rd-gridCard"><h4>The grid doubles its spacing every power of two</h4><div class="rd-svg" id="rd-grid"></div>
-<div class="small mute">Every non-negative FP8 E4M3 value up to 16 (ticks), with the gap under each binade. Left of \(2^{-6} = 0.0156\) the subnormals are evenly spaced (\(2^{-9}\) apart); each binade after that has 8 values and twice the previous spacing. The formats you train with have the same shape with many more points. Drawn from the format's definition by this page's emulator.</div>
-<div class="seg" id="rd-gridScale"><button data-m="lin" class="on">linear axis (0 to 16)</button><button data-m="log">log axis (every binade the same width)</button></div></div></div></div></div>
-<section id="rd-gap2">
-<details class="dp"><summary>Why one rounding costs at most \(u\) relative error, checked on the loss</summary><div>
-<p>Take \(x\) with \(2^E \le |x| \lt 2^{E+1}\). Neighbouring floats there are \(2^{E-p+1}\) apart, so the nearest one is at most half that away: \(|\operatorname{fl}(x) - x| \le 2^{E-p}\). Divide by \(|x| \ge 2^E\):</p>
-\[ \frac{|\operatorname{fl}(x) - x|}{|x|} \le \frac{2^{E-p}}{2^{E}} = 2^{-p} = u . \]
-<p>Here \(\operatorname{fl}(x)\) means "\(x\) rounded to the format". Check on the loss: float32 \(3.2 \times 10^{-8} \le u = 5.96 \times 10^{-8}\); float16 \(2.408203125\), error \(2.5 \times 10^{-4} \le 2^{-11} = 4.9 \times 10^{-4}\); bfloat16 \(2.40625\), error \(5.6 \times 10^{-4} \le 2^{-8} = 3.9 \times 10^{-3}\) (all derived from the bits). In the subnormal range the bound fails: the absolute error is at most half the smallest subnormal, and the relative error can reach 100%.</p></div></details>
-<h3>Round to nearest, ties to even</h3>
-<p>IEEE 754 requires every basic operation (\(+, -, \times, \div, \sqrt{\ }\) and the fused multiply-add) to be <b>exactly rounded</b>: computed as if with infinite precision, then rounded once. The default mode is <dfn id="rd-g-rne">round to nearest, ties to even</dfn>: on an exact tie, pick the neighbour whose last bit is 0, which avoids the upward drift of ties away from zero. Measured:</p>
-<div class="tw"><table class="mini"><thead><tr><th>Sum</th><th>Neighbours</th><th>Result</th><th>Why</th></tr></thead><tbody>
-<tr><td>float16 \(1 + 2^{-11}\)</td><td>\(1\) and \(1 + 2^{-10}\)</td><td class="num">\(1\)</td><td>exactly halfway; 1 has last bit 0 (even)</td></tr>
-<tr><td>float16 \(1 + 3 \cdot 2^{-11}\)</td><td>\(1 + 2^{-10}\) and \(1 + 2^{-9}\)</td><td class="num">\(1.001953125\)</td><td>halfway; \(1 + 2^{-9}\) is the even one, so the tie goes up</td></tr>
-<tr><td>bfloat16 \(1 + 2^{-8}\)</td><td>\(1\) and \(1 + 2^{-7}\)</td><td class="num">\(1\)</td><td>halfway, ties to even: the addition is lost entirely</td></tr>
-</tbody></table></div>
-<p>The last row is why bf16 weights need help: any update smaller than half an ulp of the weight disappears, every time (section 9 measures how often on a real model). <dfn id="rd-g-sr">Stochastic rounding</dfn> is the alternative: if \(x\) sits a fraction \(t\) of the way from \(a\) to the next float \(b\), return \(b\) with probability \(t\), so \(\mathbb{E}[\operatorname{SR}(x)] = (1 - t)a + tb = x\). Example (derived): a bfloat16 weight \(0.107\) sits where the gap is \(2^{-11} \approx 0.000488\); an update of \(10^{-4}\) is \(0.205\) of a gap, so nearest rounding never moves the weight, while stochastic rounding moves it one gap up about one step in five, and after 1,000 updates it has moved about \(0.1\) in expectation, as it should. The same property moves a block-scaled tensor between block layouts without bias: when a 4-bit forward value must be regrouped under a new block scale for the backward pass, a stored \(4.5\) that becomes \(2.25\) units of the new scale is rounded by nearest to \(2\) (so \(4\)) every time, but stochastically to \(2\) three times in four and \(3\) once, \(4.5\) on average (Thinking Machines' end-to-end 4-bit recipe; the mechanism is on {{Quantization and precision for deployment|n:3c65c17b0d0d817b8f41ff66fba4cd0e}}, A6 (Training in low precision), and the evidence judged on {{End-to-End 4-Bit Training|n:4255c17b0d0d81cd83d7e569b8174abc}}).</p>
-<details class="dp"><summary>Where stochastic rounding is used</summary><div><p>Gupta et al. trained networks with 16-bit fixed point "when using stochastic rounding" ({{Gupta et al. 2015|https://arxiv.org/abs/1502.02551}}); Zamirai et al. used it, and Kahan summation (section 5), to train in bf16 alone ({{Zamirai et al. 2020|https://arxiv.org/abs/2010.06192}}); NVIDIA's 4-bit pretraining recipe uses it on gradients "for unbiased gradient estimation" ({{NVIDIA 2025|https://arxiv.org/abs/2509.25149}}).</p></div></details>
+<div class="s3sp"><div class="s3L">
+<section id="fl-round">
+<h2><span class="num">3</span>Rounding: how wrong is one result?</h2>
+<p class="fl-def"><b>Rounding</b>: a result that falls between two numbers of the format is replaced by the nearer one. Halfway, the one whose last fraction bit is 0 wins.</p>
+<p><b>The worked instance.</b> In the toy, 1.25 × 1.25 is 1.5625. The neighbours are 1.5 and 1.75, and 1.5 is nearer. So the toy says 1.25 × 1.25 = 1.5. This happens after <i>every</i> plus, minus, times and divide, and in every format.</p>
+<p><b>How large can the error be?</b> Never more than half a gap, or the other neighbour would be nearer. Here the error is 0.0625 and half the gap is 0.125. Now compare the gap with the number itself. By the gap rule the toy's gap is a quarter of the power, from 0.25 up, and the number is at least as large as its power. So the error is at most half of a quarter of the number: 12.5%.</p>
+<p>The gap just above 1 is called <b>machine epsilon</b>, written $ε$ (the Greek letter epsilon; <code>eps</code> in code). In words: a stored result is off by at most half of $ε$, as a share of its size.</p>
+<p class="fl-eq">|stored − true| ≤ [[ε//2]] × |true|</p>
+<p>(The bars mean "size, without the sign".) Half of $ε$ is 0.05% in fp16, 0.4% in bf16 and 0.000006% in fp32. The rule holds between the format's smallest number of normal precision (0.25 in the toy) and its largest. Section 4 looks beyond both ends.</p>
+<p><b>A famous case.</b> Python, which uses fp64, prints 0.1 + 0.2 as 0.30000000000000004. None of the three can be stored exactly: a tenth is not a whole number of halves, quarters, eighths and so on. The stored 0.1 and 0.2 are both a little too large. Their sum falls exactly halfway between two neighbours, and the tie goes up. But 0.3 itself is nearer to the lower one (last line of the figure). So the test <code>0.1 + 0.2 == 0.3</code> is false.</p>
+<p><b>The tempting wrong idea</b> is that this is false in every format. It is luck, and the figure shows it: in fp32 and in bf16 the sum and 0.3 land on the same mark, so there the test is true. So do not test with <code>==</code>. Compare with a tolerance; Build it shows how to choose one.</p>
+<div class="fl-ml"><div class="k">In ML</div><p><b>The lost update.</b> Take a weight of 0.107 in bf16. The power below it is 0.0625, so the gap is 0.0625 ÷ 128 = 0.00049. Add an update of 0.0001: less than half a gap, so the result rounds back to the old weight, and the step did nothing. In SmolLM2-135M, a small real language model, that happens to 83.8% of the 134.5 million weights in bf16, and to none in fp32 (measured). So training keeps an fp32 copy of the weights: {{Precision and memory|n:4385c17b0d0d8168ae36d083fc7054d8}}.</p><details class="fl-why"><summary>Why 83.8%?</summary><p>Half the weights are larger than 0.107 in size. Smaller ones fail too, down to 0.03125: there the gap is 0.03125 ÷ 128 = 0.00024, and half of it is still more than 0.0001.</p></details></div>
+<div class="fl-recap"><div class="k">So far</div><p>One result is off by at most half of ε. <b>Next:</b> what happens to a result beyond the end of the line?</p></div>
+<p class="fl-src">The 83.8%: <code>src/inputs/measure_b.py</code>, all weights of SmolLM2-135M.</p>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="fl-rdc">
+<div class="fl-ttl">0.1 + 0.2 and 0.3, each between the same two neighbours: equal in two formats, not in the other two</div>
+<div class="fl-fig" id="fl-rdf"></div>
+<p class="fl-cap">One line per format, enlarged until only the two stored numbers around 0.3 are left. Orange: the exact sum of the stored 0.1 and 0.2, and the end it is rounded to. Blue: the number 0.3, and its end.</p>
+</div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="fl-over">
+<h2><span class="num">4</span>Overflow and underflow: what lies beyond the ends?</h2>
+<p class="fl-def"><b>Overflow</b>: a result that would round past the format's largest number becomes <b>inf</b>. <b>Underflow</b>: a result too close to 0 becomes 0.</p>
+<p><b>The worked instance.</b> In the toy, 10 + 10 = 20. The line ends at 14, so the toy stores inf. At the other end, 0.25 ÷ 16 = 0.0156 lies between 0 and 0.0625, nearer to 0: it is stored as 0.</p>
+<details class="fl-why"><summary>Why does 14.5 not become inf?</summary><p>Rounding comes first. The next mark would be 16, and 15 is halfway. So 14.5 becomes 14. At 15 the tie goes up, because the last bit of 14 is 1: from 15 on it is inf.</p></details>
+<p>$e<sup>z</sup>$ grows fast, so that is where models overflow first. In fp32, $e<sup>88</sup>$ is 1.65 × 10<sup>38</sup> and fits. $e<sup>89</sup>$ is 4.49 × 10<sup>38</sup>, above the largest number 3.40 × 10<sup>38</sup>: inf.</p>
+<p><b>inf means "too large, and nobody knows how large".</b> It has its own rules, and so has <b>nan</b>:</p>
+<div class="tw"><table class="fl-t"><thead><tr><th>Operation</th><th>Result</th><th>Why</th></tr></thead><tbody>
+<tr><td>inf + 1, inf × 2</td><td>inf</td><td>still too large</td></tr>
+<tr><td>1 ÷ 0</td><td>inf</td><td>1 ÷ 0.1, 1 ÷ 0.01 and so on grow without end</td></tr>
+<tr><td>1 ÷ inf</td><td>0</td><td>closer to 0 than any number</td></tr>
+<tr><td>inf ÷ inf, inf − inf, 0 × inf</td><td><b>nan</b></td><td>the sizes are forgotten, so it could be anything</td></tr>
+<tr><td>0 ÷ 0</td><td><b>nan</b></td><td>every number times 0 is 0, so no answer is singled out</td></tr>
+<tr><td>ln 0</td><td>−inf</td><td>ln falls without end towards 0</td></tr>
+<tr><td>ln or square root of a negative number</td><td><b>nan</b></td><td>there is no such number</td></tr>
+<tr><td>anything with nan</td><td><b>nan</b></td><td>unknown in, unknown out</td></tr>
+</tbody></table></div>
+<p><b>Now the puzzle.</b> For the scores (1000, 999, 0), $e<sup>1000</sup>$ is a number with 435 digits. So:</p>
+<ul>
+<li>$e<sup>z</sup>$ = (inf, inf, 1), and their total is inf.</li>
+<li>$q$ = (inf ÷ inf, inf ÷ inf, 1 ÷ inf) = (nan, nan, 0).</li>
+<li>If cat or dog came, the loss is −ln nan = nan. If sat came, it is −ln 0 = inf.</li>
+</ul>
+<p><b>The tempting wrong idea</b> is to switch to 64 bits. The figure shows what that buys: the highest score that survives moves from 88.7 to 709.8. These limits are the ln of the largest number: ln(3.4 × 10<sup>38</sup>) = 88.7. A score of 1000 still gives nan. And in fp16 the limit is only ln 65,504 = 11.09.</p>
+<div class="fl-ml"><div class="k">In ML</div><p>The other end bites in training. When SmolLM2 ran one training step entirely in fp16, 8.2% of its slopes came out as exactly 0 (measured). The cure is to multiply the loss by a large number first, so that all slopes grow: loss scaling, taught in {{Precision and memory|n:4385c17b0d0d8168ae36d083fc7054d8}}. A slider on these slopes: {{Advanced tab|#t-adv}}, F9.</p></div>
+<div class="fl-recap"><div class="k">So far</div><p>The nan is explained: overflow, then inf ÷ inf. <b>Next:</b> can that happen with ordinary, medium-sized numbers?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="fl-ovc">
+<div class="fl-ttl">The largest score whose e<sup>z</sup> still fits: more bits move the ceiling, they do not remove it</div>
+<div class="fl-fig" id="fl-ovf"></div>
+<p class="fl-cap">Bars: the scores each format can put into $e<sup>z</sup>$. Dashed: the 1000 of our puzzle, and 30.2, the largest score that the course's grown model (2,000 words, reads the last four) gives on text it was not trained on.</p>
+</div></div></div></div>

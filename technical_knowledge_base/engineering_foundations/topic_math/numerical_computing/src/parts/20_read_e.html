@@ -1,44 +1,90 @@
-<section id="rd-canc">
-<h2>4. The error of one operation, conditioning and cancellation</h2>
-<p>Because IEEE 754 rounds each basic operation once, correctly, every operation obeys the <dfn id="rd-g-std">standard model</dfn> ({{Higham 2002|https://doi.org/10.1137/1.9780898718027}}, chapter 2): the computed result is the exact result of the exact inputs, nudged by a relative error of at most \(u\) (\(5.96 \times 10^{-8}\) in float32), as long as it neither overflows nor underflows.</p>
-\[ \operatorname{fl}(x \circ y) = (x \circ y)(1 + \delta), \qquad |\delta| \le u, \qquad \circ \in \{+, -, \times, \div\} \]
-<p>One operation is almost perfect; problems come from errors already in the inputs and from many operations in a row. The <dfn>fused multiply-add</dfn> (FMA, required since IEEE 754-2008) computes \(a \times b + c\) with one rounding instead of two; matrix-multiply units are built from it. Two ways to measure a wrong answer: the <dfn id="rd-g-fwd">forward error</dfn> is the distance from the true answer; the <dfn id="rd-g-bwd">backward error</dfn> asks how much the input would have to change for the computed answer to be exact. An algorithm whose answers are exact for inputs perturbed by a few \(u\) is <dfn id="rd-g-stable">backward stable</dfn>, and</p>
-\[ \text{forward error} \lesssim \kappa \times \text{backward error} . \]
-<p>So there are two separate ways to get a bad answer: a <b>badly conditioned problem</b> (large \(\kappa\): any algorithm loses digits) or an <b>unstable algorithm</b> (large backward error on a well-conditioned problem: a better algorithm fixes it). The naive softmax of section 7 is the second kind.</p>
+<div class="s3sp"><div class="s3L">
+<section id="rd-soft">
+<h2><span class="num">7</span>Log-sum-exp: how do you get the loss without the big number?</h2>
+<p class="fl-def"><b>Log-sum-exp</b>: the ln of a sum of $e<sup>z</sup>$'s. To compute it safely, take the largest score out of the sum first; then no $e<sup>z</sup>$ is ever above 1.</p>
+<p><b>The worked instance.</b> Lesson 1 wrote the loss without the division: ln(total) − score of the true word, where the total is the sum of all the $e<sup>z</sup>$. For (1000, 999, 0) the total is far too large to store. But we need only its ln, which is about 1000. So keep the total as a product:</p>
+<p class="fl-eq">total = e<sup>1000</sup> + e<sup>999</sup> + e<sup>0</sup><br>&emsp;&emsp; = e<sup>1000</sup> × (1 + e<sup>−1</sup> + e<sup>−1000</sup>)<br>&emsp;&emsp; = e<sup>1000</sup> × 1.368</p>
+<p>The first step takes $e<sup>1000</sup>$ out of each term: $e<sup>999</sup> = e<sup>1000</sup> × e<sup>−1</sup>$. Then ln turns the product into a sum (lesson 1), and ln undoes $e$:</p>
+<p class="fl-eq">ln(total) = ln e<sup>1000</sup> + ln 1.368 = 1000 + 0.313 = 1000.313</p>
+<p>The loss for cat is 1000.313 − 1000 = <b>0.313</b>, for dog 1.313, for sat 1000.313. With $m$ for the largest score, and the sign Σ for "add up over all words":</p>
+<p class="fl-eq">ln(Σ e<sup>z</sup>) = m + ln(Σ e<sup>z − m</sup>)</p>
+<p><b>Is the repair exact?</b> In algebra, yes, whatever $m$ is. Choosing the largest score makes it safe. Every $z − m$ is 0 or negative, so every $e<sup>z − m</sup>$ is at most 1. The largest is exactly 1, so the sum is never 0. What is left is ordinary rounding. Here $e<sup>−1000</sup>$ becomes 0, but next to 1.368 it would be swallowed anyway.</p>
+<ol class="sx" id="sx-ls">
+<li><b>The setup.</b> The same three scores go two ways. Left: the formula as written. Right: the same formula with the largest score, 1000, taken out first.</li>
+<li><b>Subtract the largest score.</b> Only the right side does it: (0, −1, −1000).</li>
+<li><b>e to each.</b> Left: two numbers overflow to inf. Right: 1, 0.368 and 0.</li>
+<li><b>Add up.</b> Left: inf. Right: 1.368.</li>
+<li><b>The loss.</b> Left: inf ÷ inf is nan for cat and dog; 1 ÷ inf is 0 for sat, and −ln 0 is inf. Right: ln 1.368 = 0.313, plus the distance of the word's score from the largest: 0, 1 or 1000.</li>
+</ol>
+<p>The last line on the right is how the code does it: loss = ($m$ − score) + ln(Σ $e<sup>z − m</sup>$). It subtracts the large scores before any further rounding, as section 5 asked. (What was lost earlier stays lost: scores stored in bf16 are (1000, 1000, 0), and the loss for cat is 0.693.)</p>
+<p>Turned round, −loss is the ln of the word's probability: score − ln(total). Computed this way for all words at once it is called the <b>log-softmax</b>: here (−0.313, −1.313, −1000.313).</p>
+<p><b>The tempting wrong idea</b> is to repair the softmax and then take its ln: <code>torch.log(torch.softmax(z, 0))</code>. PyTorch's softmax does subtract the largest score, so cat and dog come out right. But sat's probability is $e<sup>−1000.3</sup>$, which underflows to 0, and ln 0 is −inf. So the ln must be taken in the formula. That is why <code>F.cross_entropy</code> asks for scores, not probabilities.</p>
+<h3 id="fl-yes">The same move for a yes-or-no answer</h3>
+<p>A model that answers yes or no has one score, $z$, for yes. No has the score 0. So it is a softmax over two scores, ($z$, 0), and the loss is the one you know: ln(total) minus the score of the true answer.</p>
+<p class="fl-eq">loss = ln(e<sup>z</sup> + e<sup>0</sup>) − y z</p>
+<p>Here $y$ is 1 for yes and 0 for no. So $y z$ is the true answer's score: $z$ for yes, 0 for no. The probability of yes, $e<sup>z</sup> ÷ (e<sup>z</sup> + 1)$, is called the <b>sigmoid</b> of $z$. (Divide top and bottom by $e<sup>z</sup>$: 1 ÷ (1 + $e<sup>−z</sup>$), the other form in lesson 1.)</p>
+<p>Say $z$ = 30 and the answer was no. The loss should be ln($e<sup>30</sup>$ + 1) = 30.0. Computed in fp32 from the probability, it fails. The sigmoid is so close to 1 that it is stored as 1, so no gets the probability 1 − 1 = 0, and the loss is inf.</p>
+<p>So take the larger score out first. Two cases:</p>
+<ul>
+<li>$z$ = 30, answer no: the larger score is 30. Minus 30, the scores are 0 and −30. The loss is 30 + ln(1 + $e<sup>−30</sup>$) − 0 = 30.0.</li>
+<li>$z$ = −30, answer yes: the larger score is 0. The scores stay −30 and 0. The loss is 0 + ln($e<sup>−30</sup>$ + 1) − (−30) = 30.0.</li>
+</ul>
+<p>What was taken out is $z$ if it is positive, otherwise 0. Code writes that max($z$, 0). What is left is, in both cases, 0 and minus the size of $z$: −|$z$|. So for any $z$:</p>
+<p class="fl-eq">loss = max(z, 0) + ln(1 + e<sup>−|z|</sup>) − y z</p>
+<p>This is the formula inside <code>F.binary_cross_entropy_with_logits</code>; a <b>logit</b> is a score.</p>
+<details class="fl-why"><summary>Why does the sigmoid fail on one side only?</summary><p>$e<sup>30</sup>$ itself still fits in fp32; from 88.7 on it overflows as well. For $z$ = −30 and the answer yes, the loss from the probability is right: 30.0. The sigmoid of −30 is 0.000000000000094, and close to 0 the gaps are tiny, so it is stored well. Just below 1 the gap is 0.00000006 in fp32, half of the gap just above 1, and from $z$ = 16.64 on, the computed sigmoid is exactly 1. PyTorch's <code>BCELoss</code>, which takes probabilities, hides the inf: it returns 100 for the first case instead of 30.</p></details>
+<div class="fl-ml"><div class="k">In ML</div><p>Hand PyTorch the scores: <code>F.cross_entropy</code> for many words, <code>F.binary_cross_entropy_with_logits</code> for yes or no, <code>torch.logsumexp</code> for the total. Attention computes its stable softmax in pieces: {{Writing kernels|n:3c65c17b0d0d81b9ab89c1bb7238cb6c}}. Push a score over the edge yourself in panel 5 of the {{Gradient lab|n:3c65c17b0d0d81cdb851c0835b25a538#t-grad}}.</p></div>
+<div class="fl-recap"><div class="k">So far</div><p>The loss is repaired, exactly. But the next nan will come from another line. <b>Next:</b> how do you find it?</p></div>
 </section>
-<div class="s3sp"><div class="s3L"><section id="rd-canc2">
-<h3>Catastrophic cancellation</h3>
-<p>Subtracting two nearly equal floats is exact (the Sterbenz lemma: if \(y/2 \le x \le 2y\), then \(x - y\) is a float), but it exposes the rounding errors the two numbers already carried, now measured against a tiny result:</p>
-
-<p>The rule: when \(a \approx b\), the relative error of \(a - b\) is the inputs' relative error times \(|a| / |a - b|\), and the fix is always to <b>rewrite the formula so the subtraction of nearly equal quantities never happens.</b></p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card" id="rd-cancCard"><h4>Subtracting 1 keeps the rounding noise and throws away the digits that agreed</h4><div class="rd-svg" id="rd-cancFig"></div>
-<div class="small mute">\(1.0001\) stored in float32 is \(1.000100016593933\) (bits <code>3f800347</code>), relative error \(1.7 \times 10^{-8}\), within \(u\). Subtracting 1 is exact, but the four leading digits that agreed are gone and the result \(0.00010001659393310547\) has a relative error of \(1.66 \times 10^{-4}\): the input's own error times \(\kappa = 10{,}001\), within the bound \(\kappa u = 10{,}001 \times 2^{-24} = 6.0 \times 10^{-4}\). Green: correct digits; orange: digits that are rounding noise. Derived, <code>src/derive_new_visuals.py</code>.</div></div></div></div></div>
-<section id="rd-canc3">
-<details class="dp"><summary>The same cancellation measured with \(x = 10^{-8}\), in float32 and float64</summary><div><p>Measured with \(x = 10^{-8}\): in float32, \(1 + 10^{-8}\) rounds to 1 (the gap above 1 is \(1.2 \times 10^{-7}\)), so \((1 + x) - 1 = 0\), <b>100% error</b>; in float64, \((1 + x) - 1 = 9.99999993922529 \times 10^{-9}\), a relative error of \(6.1 \times 10^{-9}\), which is \(5 \times 10^{7}\) times float64's \(u = 1.1 \times 10^{-16}\): eight of sixteen digits gone because \(1 + x\) was rounded first.</p></div></details>
-<h3>The condition number of a function</h3>
-<p>How much does a small relative change in \(x\) change \(f(x)\)? Divide the two relative changes and let the input change shrink to zero:</p>
-\[ \kappa_f(x) = \left|\frac{\Delta f / f}{\Delta x / x}\right| \to \left| \frac{x\, f'(x)}{f(x)} \right| . \]
-<p>An input known to relative accuracy \(u\) gives an output known to about \(\kappa_f(x)\, u\), whatever algorithm you use. Worked values (derived):</p>
-<div class="tw"><table class="mini"><thead><tr><th>\(f\)</th><th>\(\kappa_f(x)\)</th><th>At</th><th class="num">\(\kappa\)</th><th>Meaning</th></tr></thead><tbody>
-<tr><td>\(x - 1\)</td><td>\(|x / (x - 1)|\)</td><td>\(x = 1.0001\)</td><td class="num">10,001</td><td>4 of float32's 7 digits are lost (the figure above)</td></tr>
-<tr><td>\(\ln x\)</td><td>\(1 / |\ln x|\)</td><td>\(x = 1.0001\)</td><td class="num">10,000</td><td>\(\ln\) near 1 is ill-conditioned in \(x\): pass \(x - 1\) instead (log1p)</td></tr>
-<tr><td>\(e^{x}\)</td><td>\(|x|\)</td><td>\(x = 1000\)</td><td class="num">1,000</td><td>large logits amplify their own errors</td></tr>
-<tr><td>\(\sqrt{x}\)</td><td>\(1/2\)</td><td>any</td><td class="num">0.5</td><td>harmless</td></tr>
-<tr><td>\(\ln \sum_j e^{z_j}\)</td><td>\(\sum_j |z_j|\, p_j / |\ln \sum_j e^{z_j}|\)</td><td>\(z = (1000, 999, 0)\)</td><td class="num">0.9994</td><td>perfectly well-conditioned: overflow there is the algorithm's fault</td></tr>
-</tbody></table></div>
-<p class="small mute">The last row uses \(\partial \ln\sum_j e^{z_j} / \partial z_i = p_i\), the softmax; for several inputs the condition number sums \(|z_i|\,|\partial f/\partial z_i|\) and divides by \(|f|\). Matrices have their own condition number, \(\sigma_{\max}/\sigma_{\min}\): {{Linear algebra|n:3c65c17b0d0d81d89c26e1dab2fcb701}}, section 11, where the float32 normal equations lose 77% of the answer and QR keeps it.</p>
-<p><b>log1p and expm1</b> compute \(\ln(1 + x)\) and \(e^{x} - 1\) directly from \(x\), with no rounded \(1 + x\) to cancel: at \(x = 10^{-10}\) in float64, <code>log(1 + x)</code> keeps about 8 correct digits and <code>log1p(x)</code> all 16 (measured). Section 8 uses both inside softplus and BCE.</p>
-<details class="dp"><summary>log1p and expm1, the measured values</summary><div><p>Measured in float64 at \(x = 10^{-10}\): <code>log(1 + x)</code> gives \(1.000000082690371 \times 10^{-10}\) (relative error \(8.3 \times 10^{-8}\)), <code>log1p(x)</code> gives \(9.9999999995 \times 10^{-11}\); <code>exp(x) - 1</code> is off by the same \(8.3 \times 10^{-8}\) and <code>expm1(x)</code> is exact.</p></div></details>
-<h3>Variance: one pass, two passes, Welford</h3>
-<p>The variance \(\frac1n \sum_i (x_i - \bar x)^2\) expanded into the one-pass "computational formula" \(\frac1n \sum_i x_i^2 - \bar{x}^2\) subtracts two huge, nearly equal numbers. Measured in float32 on three numbers near 10,000 (stored as \(10000.0996\), \(10000.2002\), \(10000.2998\); exact variance of the stored values \(0.0066797\)):</p>
-<div class="tw"><table class="mini"><thead><tr><th>Method</th><th class="num">float32 result</th><th>What happened</th></tr></thead><tbody>
-<tr><td>one pass, \(\overline{x^2} - \bar x^2\)</td><td class="num bad">\(-8.0\)</td><td>\(\sum x_i^2 \approx 3.0 \times 10^{8}\), where float32's gap is 32; the true difference, 0.02, is far below one gap. A variance cannot be negative: \(\sqrt{\cdot}\) of it is NaN.</td></tr>
-<tr><td>two passes: mean first, then \(\sum (x_i - \bar x)^2\)</td><td class="num good">\(0.0066799\)</td><td>the subtraction happens before squaring, on numbers of size 0.1</td></tr>
-<tr><td>Welford, one pass</td><td class="num good">\(0.0066309\)</td><td>updates the mean and the sum of squared deviations together; 0.7% off here, never negative</td></tr>
-</tbody></table></div>
-<p><dfn id="rd-g-welford">Welford's algorithm</dfn> ({{Welford 1962|https://doi.org/10.1080/00401706.1962.10490022}}) keeps a running mean \(m_k\) and sum of squared deviations \(M_k\), so nothing large is ever subtracted from something large:</p>
-\[ m_k = m_{k-1} + \frac{x_k - m_{k-1}}{k}, \qquad M_k = M_{k-1} + (x_k - m_{k-1})(x_k - m_k), \qquad \operatorname{var} = M_n / n . \]
-<p>It also merges partial results from two halves of the data exactly (Chan et al. 1979), which parallel hardware needs: PyTorch's reductions for variance and normalisation statistics use a <code>WelfordOps</code> accumulator ({{SharedReduceOps.h, v2.14.1|https://github.com/pytorch/pytorch/blob/v2.14.1/aten/src/ATen/native/SharedReduceOps.h}}). A hand-written <code>(x**2).mean() - x.mean()**2</code> inside a LayerNorm, BatchNorm or RMSNorm can go negative on large activations and turn \(1/\sqrt{\operatorname{var} + \epsilon}\) into NaN.</p>
-<details class="dp"><summary>Welford on the three numbers, step by step</summary><div><p>\(m = 10000.0996, 10000.1504, 10000.2002\) and \(M = 0, 0.00501, 0.01989\), so \(\operatorname{var} = 0.01989 / 3 = 0.00663\) (measured, float32).</p></div></details>
+</div><div class="s3R"><div class="s3side"><div class="card" id="fl-lsc">
+<div class="fl-ttl">The loss for the scores (1000, 999, 0) in fp32, computed in two orders</div>
+<div class="fl-fig" id="fl-lsf"></div>
+<div class="an-ctl" id="fl-lsk"></div>
+<p class="fl-cap">Orange: not a finite number any more. The rows are cat, dog and sat.</p>
+</div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="rd-nan">
+<h2><span class="num">8</span>Nan hunt: where was it born?</h2>
+<p class="fl-def"><b>Nan hunt</b>: finding the first operation whose result is not a finite number. Everything after it is a consequence.</p>
+<p><b>Three births on the way forwards.</b></p>
+<ul>
+<li><b>Overflow, then inf ÷ inf or inf − inf.</b> An $e<sup>z</sup>$ or a square that grew too large.</li>
+<li><b>A negative number under a root or in an ln.</b> Often a variance that cancelled (section 5).</li>
+<li><b>0 ÷ 0.</b> A vector divided by its own length when all its entries are 0, or a mean over nothing.</li>
+</ul>
+<p><b>The worked instance: how it spreads.</b> Take the three-word model of lesson 4, one table, six weights, and a batch of three texts. Each word has one weight for cats and one for dogs: cat (1, 0), dog (0, 1), sat (1, −2). Two texts are short. The second is very long, 1,000 cats and 999 dogs, and the word that came after it is cat. So its scores are 1000 for cat, 999 for dog, and 1000 − 2 × 999 = −998 for sat. The loss is computed the naive way.</p>
+<ol class="sx" id="sx-sp">
+<li><b>The setup.</b> Nine scores, three per text, all finite.</li>
+<li><b>The birth.</b> $e<sup>z</sup>$ overflows twice, for the long text only.</li>
+<li><b>The first nan: inf ÷ inf.</b> In the long text the total is inf too, so cat and dog get inf ÷ inf = nan. The other two texts still have right probabilities, but cat came after the long text, so its loss is nan, and with it the mean loss of the batch.</li>
+<li><b>Backwards.</b> A weight's slope is $(q − y)$ × the count (lesson 4), averaged over all three texts. So one bad text is enough: the slopes for cat's and dog's weights are nan, 4 of 6.</li>
+<li><b>One update later.</b> The update writes these nans into cat's and dog's 4 weights. Every text uses them, so cat's and dog's scores are nan in all three. Each total contains both scores, so all nine probabilities are nan.</li>
+</ol>
+<details class="fl-why"><summary>Why 4 of 6 here, and 6 of 6 in PyTorch?</summary><p>We use the formula $q − y$. Sat's probability in the long text is 0 ÷ inf = 0, a finite number, so its two slopes stay finite. PyTorch goes back step by step, through the division by the total. The total is inf, and that gives nan for sat too. In our version sat's weights follow with the next update, and all six are gone.</p></details>
+<p><b>A nan can also be born on the way back.</b> Take the standard deviation of (2, 2, 2), the square root of the variance.</p>
+<ul>
+<li>Forwards: the mean is 2 and the distances from it are 0, 0, 0. The variance $v$ is 0 and its root is 0. All finite.</li>
+<li>Backwards, the root. Call it $r$, so $r × r = v$. A small move of $r$ moves $r × r$ by 2$r$ times as much (lesson 4). So a small move of $v$ moves $r$ by 1 ÷ (2$r$) times as much. At $r$ = 0 that slope is 1 ÷ 0 = inf.</li>
+<li>Backwards, the variance: the mean of three squared distances. A square has the slope 2 × distance, and the mean divides by 3: [[2//3]] × distance. Take (1, 2, 6), with the mean 3: the 6 is 3 away, so its slope is [[2//3]] × 3 = 2. For our three numbers it is 0.</li>
+<li>The chain rule multiplies: inf × 0 = nan, for all three numbers.</li>
+</ul>
+<p>So the loss looks fine, and the update ruins the weights. This is a reason why normalisation layers add a small number under the root. The root of 0.00001 is 0.00316, so the slope is at most 1 ÷ (2 × 0.00316) = 158, and 158 × 0 = 0.</p>
+<details class="fl-why"><summary>Why may we ignore that the mean moves too?</summary><p>Moving one number by a little moves the mean by a third of it, and so every distance by the same amount. The squares then change by 2 × that amount × the sum of the distances. The distances from a mean add up to 0, so this part is 0.</p></details>
+<p><b>The hunt, in five steps:</b></p>
+<ol class="fl-bug">
+<li><b>Go back to the last good weights.</b> Take the last saved copy, and the batch that broke it. (If the loss was still fine but its slopes were nan, the update ruined the weights. Then the guilty batch is the one before the first nan loss.)</li>
+<li><b>Walk forwards and stop at the first bad result.</b> After each layer, test <code>torch.isfinite(x).all()</code>. Look for inf as well as nan: here inf came two operations before the first nan.</li>
+<li><b>If the forward pass is clean, look backwards.</b> <code>torch.autograd.detect_anomaly()</code> stops at the first backward step that returns nan, and names it. For the example above, <code>x.var(correction=0).sqrt()</code>, it says <code>VarBackward0</code>: the variance is the first step that returns nan. The inf was born one step earlier, at the root.</li>
+<li><b>Run the same batch in fp64.</b> If the nan goes away, the format was too small. If it stays, as with 1000, look at the formula and the data.</li>
+<li><b>Repair the birthplace.</b> Use the stable form, or a wider format for that one operation.</li>
+</ol>
+<p><b>The tempting wrong idea</b> is that the line that prints nan is the guilty one. The loss printed it, but the first bad number was an $e<sup>z</sup>$.</p>
+<div class="fl-ml"><div class="k">In ML</div><p>If the loss jumps up for some steps before the nan, the scores were growing, and the format only set the moment of the crash. {{Normalisation, residuals and stability|n:3fd5c17b0d0d8163b50dc5e9d9240e89}} shows how models keep them small. A table of causes: {{Advanced tab|#t-adv}}, F10.</p></div>
+<div class="fl-recap"><div class="k">So far</div><p>You can explain each failure, repair the loss, and find the birthplace of a nan. <b>Next:</b> does it hold in code, on a real model?</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="fl-spc">
+<div class="fl-ttl">One long text in a batch of three: two overflows become nine nans in one update</div>
+<div class="fl-fig" id="fl-spf"></div>
+<div class="an-ctl" id="fl-spk"></div>
+<p class="fl-cap">Every number is what NumPy gives in fp32, with the naive loss and step size 0.1. Orange: not finite. The words that came after the three texts, in order: sat, cat, dog.</p>
+</div></div></div></div>
