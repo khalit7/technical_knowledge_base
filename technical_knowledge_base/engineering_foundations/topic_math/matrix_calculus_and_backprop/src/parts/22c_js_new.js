@@ -5,7 +5,7 @@ window.MC2=(function(){
   const mtv=(A,v)=>A[0].map((_,j)=>A.reduce((s,r,i)=>s+r[j]*v[i],0));
   const outer=(u,v)=>u.map(a=>v.map(b=>a*b));
   // section 5: x -> a = W1 x -> h = ReLU(a) -> z = W2 h -> p = softmax(z) -> L = -ln p[sat]
-  // the root page's Gradient lab network (topic_math src/parts/32_js_grad_core.js, M0): logits (2, 1, 0), hidden unit 3 off
+  // lesson 22's Gradient lab network (the_map_and_how_to_read_a_paper src/parts/32_js_grad_core.js, M0): logits (2, 1, 0), hidden unit 3 off
   const NET={x:[2,1],W1:[[0.5,0],[0,1],[1,-3]],W2:[[2,0,1],[0,1,0],[-1,1,0]],y:2,lr:0.1};
   function fwd(W1,W2){const a=mv(W1,NET.x),h=a.map(t=>Math.max(0,t)),z=mv(W2,h),m=Math.max(...z),e=z.map(t=>Math.exp(t-m)),s=e.reduce((u,v)=>u+v,0),p=e.map(t=>t/s);
     return {a,h,z,p,loss:-Math.log(p[NET.y])}}

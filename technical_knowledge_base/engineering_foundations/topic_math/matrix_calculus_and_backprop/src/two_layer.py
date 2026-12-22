@@ -10,7 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 # ---- 1. Two-layer network on the tiny model: x -> a = W1 x -> h = ReLU(a) -> z = W2 h -> p = softmax(z) -> L = -ln p[sat]
 x = [2.0, 1.0]
-# the root page's Gradient lab network (engineering_foundations/topic_math, src/parts/32_js_grad_core.js, M0):
+# lesson 22's Gradient lab network (topic_math/the_map_and_how_to_read_a_paper, src/parts/32_js_grad_core.js, M0):
 # illustrative weights chosen so the logits come out (2, 1, 0), the running example; hidden unit 3 is off
 W1 = [[0.5, 0.0], [0.0, 1.0], [1.0, -3.0]]
 W2 = [[2.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 1.0, 0.0]]

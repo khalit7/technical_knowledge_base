@@ -1,5 +1,5 @@
 // ---- Scenes: the two-layer network of section 5 forward and backward (renderer v2), used twice: the hero (Fig. 1, five steps) and section 5 (Fig. 5, twelve steps) ----
-// The root page's Gradient lab network: x = (2, 1), W1 (3 x 2), ReLU, W2 (3 x 3), softmax cross-entropy on sat. Every bar is a value or gradient
+// Lesson 22's Gradient lab network: x = (2, 1), W1 (3 x 2), ReLU, W2 (3 x 3), softmax cross-entropy on sat. Every bar is a value or gradient
 // computed by MC2.two() (parts/22c_js_new.js, checked against PyTorch autograd by src/check_new.mjs). The chain runs left to right; values flow
 // forward along the front row (green), gradients back along the row behind it (blue) through the same glass weight plates, and each weight's
 // gradient rises as an outer-product bar field behind its plate, fed by the gradient arriving at the layer (blue) and the kept input (green).
