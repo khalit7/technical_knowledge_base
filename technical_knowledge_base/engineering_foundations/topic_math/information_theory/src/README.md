@@ -10,9 +10,9 @@ Page prefixes `xe` (Reading figures and sections), `pz` (lesson styles), `it-`, 
 
 ## Rebuilt as lesson 14 (2026-12-22)
 - **Why**: the earlier page assumed a reader who knew the subject and covered twelve topics at once. This lesson uses only lessons 0 to 5, 12 and 13, and one question: why does a perfect model still have a loss?
-- **Reading time** (`audit_pages.mjs`, 230 words a minute): Reading 38 min plus 8 closed before, 33 plus 8 now (27 plus 5 before review round 1). Advanced 41 plus 8 (new tab), lab 2, Real text 3, Further reading 5.
-- **Moved to Advanced, whole**: the overview (A0) and sections 1 to 12 (A1 to A12), with their anchors, figures and four 3D stages. New there: letters, and KL near the truth as a bowl (Fisher information).
-- **Ledger**: 697 units: 183 core, 464 depth, 50 fat (question openers, headings, stale pointers; read again one by one). A unit that lives only in Advanced is `depth`, with a note naming its section.
+- **Reading time** (`audit_pages.mjs`, 230 words a minute): Reading 38 min plus 8 closed before, 33 plus 8 now (27 plus 5 before review round 1). Advanced 41 plus 8 (new tab; 35 plus 7 since lesson 15 took its part), lab 2, Real text 3, Further reading 5.
+- **Moved to Advanced, whole**: the overview (A0) and sections 1 to 12 (A1 to A12), with their anchors, figures and four 3D stages (three since A8 left). New there: letters, and KL near the truth as a bowl (Fisher information).
+- **Ledger** (before lesson 15 took its part): 697 units: 183 core, 464 depth, 50 fat (question openers, headings, stale pointers; read again one by one). A unit that lives only in Advanced is `depth`, with a note naming its section.
 - **Errors of the earlier page fixed**: the wide bell puts 18.9% of its area in the valley, not 18.6% (a coarse sum; `recompute.py` and the browser's code now agree); the 0.153 bits per byte between GPT-2 and Qwen2.5 is one passage's estimate of the difference of their KLs, not exactly it; a single InfoNCE loss certifies no bound, only its average does; the bias formula's 0.405 against the measured 0.48 nats is explained (100 samples are too few for 100 cells, A11); reading times of other pages refreshed.
 - **Also fixed**: the lab printed "the extra cost is exactly KL" for every pair, true only for powers of one half; Real text's two highest bands had one colour.
 - **Letters**: p the truth, q the model, truth first, everywhere, also in the lab (green truth, blue model as in the Reading tab). Lesson 0's Advanced tab and Gradient lab still write them the other way; A0 says so.
@@ -54,8 +54,12 @@ The expert found seven errors in round 1, five wordings in round 2 and none in r
 
 **Rounds 4 and 5 (targeted)**: round 4 re-read sections 2, 5, 8 and the summary (4, 3, 4, 5); section 5 never said who is surprised in reverse KL. Its opening, the "Reverse" bullet, the caption, "Does it matter" and summary row 5 now do; round 5 read section 5 again (4). The expert checked the polish and the new wording: two small corrections ("no habit over three words", "the unrounded perplexity") and four wordings, all taken.
 
-### Leaves for lesson 15 (Mutual information and contrastive bounds)
-Kept whole in the Advanced tab until that page exists: A8 (`#it-s8`, `#it-s8-kl`, `#it-s8-dpi`, the stage `#stg-mi`), A9 (`#it-s9`, `#it-s9-more`), and the mutual-information half of A11 (`#it-s11-mi`, and the mutual-information items of `#it-s11-check`). The entropy half of A11 stays here. Further reading's cards 7 and 8 go with them.
+### Taken out for lesson 15 (Mutual information and contrastive bounds, 2026-12-22)
+- **Gone from here, whole on lesson 15's Advanced tab**: A8 (its A1), A9 (its A2) and the mutual-information half of A11 (its A3), with the stage Fig. A4, the InfoNCE chart, their code, numbers and checks, and Further reading's cards 7 and 8. The texts were compared line by line before the cut.
+- **Kept**: the numbers A10 to A12, and every old anchor: `#it-s8`, `#it-s8-kl`, `#it-s8-dpi`, `#stg-mi`, `#it-s9`, `#it-nce-card`, `#it-s9-more` land on the one line that stands where A8 and A9 stood, `#it-s11-mi` on a line in A11. Lesson 15 links here at `#it-s1`, `#it-s7` and `#it-s11`.
+- **Now stated here, since A8 is gone**: the chain rule of entropy, in a clause of A7. A0's table shows conditional entropy and mutual information on the tree split of A1.
+- **Reading time**: Advanced 35 min plus 7 closed (41 plus 8 before); Further reading 5; the Reading tab only gained the link to lesson 15.
+- **Ledger**: 121 units are now `owned:` by lesson 15: the 116 of its own ledger and five of Further reading. 697 units: 173 core, 360 depth, 43 fat, 121 owned; problems 0.
 
 ### Where the old sections went (to repoint links from other pages)
 Links with an anchor still land: the anchors did not change, and they open the Advanced tab. Only section numbers written in words are out of date. Bare numbers now mean the lesson's sections 1 to 8.
@@ -70,10 +74,10 @@ Links with an anchor still land: the anchors did not change, and they open the A
 | 5 | Temperature, distillation | A5 | `#it-s5`, `#it-s5-dist` | lessons 1 and 13 (temperature) |
 | 6 | Perplexity and bits per byte | A6 | `#it-s6`, `#it-s6-real`, `#it-s6-more` | sections 6, 7 (`#xe-ppl`, `#xe-bpb`) |
 | 7 | The loss floor, compression | A7 | `#it-s7`, `#it-s7-ac`, `#it-s7-lad`, `#it-s7-more` | section 8 (`#xe-floor`) |
-| 8 | Conditional entropy, mutual information | A8 | `#it-s8`, `#it-s8-kl`, `#it-s8-dpi`, `#stg-mi` | lesson 15 will |
-| 9 | InfoNCE | A9 | `#it-s9`, `#it-s9-more` | lesson 15 will |
+| 8 | Conditional entropy, mutual information | lesson 15, A1 | the same anchors: `#it-s8`, `#it-s8-kl`, `#it-s8-dpi`, `#stg-mi` | lesson 15, sections 1 to 5 |
+| 9 | InfoNCE | lesson 15, A2 | the same anchors: `#it-s9`, `#it-s9-more` | lesson 15, sections 6 to 8 |
 | 10 | KL penalties, DPO, ELBO | A10 | `#it-s10`, `#it-s10-more` | |
-| 11 | Estimating entropy and mutual information | A11 | `#it-s11`, `#it-s11-mi`, `#it-s11-check` | lesson 15 will (the mutual-information half) |
+| 11 | Estimating entropy and mutual information | A11 (entropy); lesson 15, A3 (mutual information) | `#it-s11`, `#it-s11-bias`, `#it-s11-check`; on lesson 15 `#it-s11-mi` | lesson 15, section 9 (the mutual-information half) |
 | 12 | f-divergences, which quantity when | A12 | `#it-s12` | |
 
 ## The earlier page: sources and history (sections, parts and tabs are named as they were then)

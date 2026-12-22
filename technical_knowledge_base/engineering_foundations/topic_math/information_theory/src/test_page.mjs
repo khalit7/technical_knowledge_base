@@ -36,8 +36,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
     await p.select('#' + id + '-ctl-v', '2'); clicks++;
   }
   for (const m of ['fwd', 'rev', 'both']) { await p.click(`#it-fr-seg button[data-m=${m}]`); clicks++; await sleep(80) }
-  for (const m of ['0', '1', '2', '3', '4']) { await p.click(`#it-nce-seg button[data-m="${m}"]`); clicks++; await sleep(150); await bad('nce ' + m) }
-  for (const id of ['it-hb-card', 'it-fn-card', 'it-nce-card', 'it-lad-card', 'it-pb-card']) {
+  for (const id of ['it-hb-card', 'it-fn-card', 'it-lad-card', 'it-pb-card']) {
     const c = await p.$('#' + id); await c.screenshot({ path: path.join(outdir, `${id}-${scheme}-${width}.png`) })
   }
   await bad('adv');

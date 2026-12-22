@@ -1,4 +1,4 @@
-// ---- Reading: conditional-entropy ladder (s4), forward against reverse KL fit (s7), InfoNCE ceiling (s9) ----
+// ---- Reading: conditional-entropy ladder (s4), forward against reverse KL fit (s7) ----
 (function(){
   const T=RD.t;
   // generic line chart: series [{pts:[[x,y]], col, dash, dots, label}], log2 x option
@@ -48,15 +48,4 @@
     const t0=performance.now(),D=2200;const run=now=>{const u=Math.min(1,(now-t0)/D),k=Math.round(from+(to-from)*(1-Math.pow(1-u,2)));frame(k);frRaf=u<1?requestAnimationFrame(run):0};frRaf=requestAnimationFrame(run)}
   if(fr){const a=RD.anim({card:'it-fr-card',ctl:'it-fr-ctl',n:FR_STEPS.length,draw:drawFr,ms:5200,label:'Stretch',list:'sx-fr'});
     RD.seg(document.getElementById('it-fr-seg'),m=>{mode=m;frame(FR_STEPS[frI])});RD.onAdvResize(()=>frame(FR_STEPS[frI]))}
-
-  // s9: InfoNCE estimate against N
-  const nce=document.getElementById('it-nce');let rhoI=4;const RHO=[0.5,0.9,0.99,0.999,0.99999],NN=[2,4,8,16,32,64,128,256,512,1024];const cache={};
-  function drawNce(){if(!nce)return;const rho=RHO[rhoI],I=-0.5*Math.log(1-rho*rho);
-    const est=cache[rhoI]||(cache[rhoI]=NN.map(N=>IT.infonce(rho,N,2048,7)));
-    chart(nce,{logx:true,x0:2,x1:1024,y0:0,y1:7,yt:[0,1,2,3,4,5,6,7],xt:[2,8,32,128,512],xlab:'N, candidates per anchor (log scale)',aria:'InfoNCE estimate against batch size',
-      series:[{pts:NN.map(N=>[N,Math.log(N)]),col:'var(--mute)',dash:true},
-        {pts:[[2,I],[1024,I]],col:'var(--c3)',label:'true I = '+I.toFixed(3),lab:0,a:'start',dx:4,dy:I>6?14:-6},
-        {pts:NN.map((N,i)=>[N,est[i]]),col:'var(--c2)',dots:true}]});
-    document.getElementById('it-nce-tab').innerHTML='<table class="mini"><tr><th>N</th>'+NN.map(N=>'<th>'+N+'</th>').join('')+'</tr><tr><td>ln N</td>'+NN.map(N=>'<td class="num">'+Math.log(N).toFixed(2)+'</td>').join('')+'</tr><tr><td>estimate</td>'+est.map(v=>'<td class="num">'+v.toFixed(2)+'</td>').join('')+'</tr></table>'}
-  if(nce){RD.seg(document.getElementById('it-nce-seg'),m=>{rhoI=+m;drawNce()});RD.onAdv(drawNce);RD.onAdvResize(drawNce)}
 })();

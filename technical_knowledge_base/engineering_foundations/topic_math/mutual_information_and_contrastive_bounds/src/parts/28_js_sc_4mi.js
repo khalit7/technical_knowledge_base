@@ -1,4 +1,4 @@
-// ---- Scene, Fig. 4 (section 8): a joint distribution as a grid of bars, its marginals on the edges, independence as glass lids,
+// ---- Scene, Fig. A1 of the Advanced tab (copied from lesson 14's page): a joint distribution as a grid of bars, its marginals on the edges, independence as glass lids,
 // and the mutual information as the per-cell gap between the joint and the product of the marginals (renderer v2) ----
 // Steps 1 to 4: two fair binary signals that agree 80% of the time (p(0,0) = p(1,1) = 0.4). Step 5: X uniform on -1, 0, 1 and Y = X^2.
 // Every marginal, product, term and total is computed here from the two joint tables.
@@ -38,7 +38,7 @@
       R.label([xs[0]-.75,YK,ZK],'I(X; Y) = '+A.I.toFixed(3)+' bits',{al:'right',dx:-6,mono:true,fs:12.5,b:1,c:P.c2,grp:'row',a:e})}
     if(k===4&&aB>0){R.label([gx(B,1),1.75,gz(B,0)],'I(X; Y) = '+B.I.toFixed(3)+' bits · correlation 0',{fs:13,b:1,c:P.c2,a:aB,dy:-26})}
   }
-  S3.stage({id:'stg-mi',list:'sx-mi',fig:'Fig. A4 · a joint against independence',cam:[.62,.6],bounds:[[-2.9,0,-2.2],[3.3,2,2.2]],aspect:.72,dur:1500,hold:4800,draw,
+  S3.stage({id:'stg-mi',list:'sx-mi',fig:'Fig. A1 · a joint against independence',cam:[.62,.6],bounds:[[-2.9,0,-2.2],[3.3,2,2.2]],aspect:.72,dur:1500,hold:4800,draw,
     margin:w=>w<520?[14,10,14,10]:[22,16,14,16],
     view:k=>k===3?{cam:[.35,.5],bounds:[[-2.9,0,-1.2],[2.9,1.9,3.6]]}:null});
 })();

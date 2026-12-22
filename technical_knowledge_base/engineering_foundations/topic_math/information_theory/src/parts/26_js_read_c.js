@@ -54,7 +54,4 @@
         {pts:PBN.map((N,i)=>[N,PB[i][0]]),col:'var(--c2)',dots:true}]});
     document.getElementById('it-pb-tab').innerHTML='<table class="mini"><tr><th>N</th>'+PBN.map(N=>'<th>'+N+'</th>').join('')+'</tr><tr><td>plug-in</td>'+PB.map(v=>'<td class="num">'+v[0].toFixed(3)+'</td>').join('')+'</tr><tr><td>Miller-Madow</td>'+PB.map(v=>'<td class="num">'+v[1].toFixed(3)+'</td>').join('')+'</tr><tr><td>bias formula</td>'+PBN.map(N=>'<td class="num">'+(-99/(2*N)).toFixed(3)+'</td>').join('')+'</tr></table>'}
   RD.onAdv(drawPb);RD.onAdvResize(drawPb);
-  const mt=document.getElementById('it-mib-tab');
-  if(mt){const NN=[50,100,200,500,1000,5000];const est=NN.map(N=>IT.miSim(10,N,200,13));
-    mt.innerHTML='<tr><th>samples N</th>'+NN.map(N=>'<th>'+N.toLocaleString('en-US')+'</th>').join('')+'</tr><tr><td>plug-in I, nats</td>'+est.map(v=>'<td class="num">'+v.toFixed(3)+'</td>').join('')+'</tr><tr><td>81 / (2N)</td>'+NN.map(N=>'<td class="num">'+(81/(2*N)).toFixed(3)+'</td>').join('')+'</tr>'}
 })();

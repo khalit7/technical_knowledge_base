@@ -36,14 +36,10 @@ for (const [n, L] of N.huff_blocks) {
 const pa = [1 / 2, 1 / 4, 1 / 8, 1 / 8], qa = [1 / 8, 1 / 2, 1 / 4, 1 / 8];
 near('an_H', IT.H(pa, 2), N.an_H); near('an_CE', IT.CE(pa, qa, 2), N.an_CE); near('an_KL', IT.KL(pa, qa, 2), N.an_KL); near('an_KLrev', IT.KL(qa, pa, 2), N.an_KLrev);
 near('an_huff_lens', IT.huffman(pa).len.map((l, i) => l).reduce((s, l, i) => s + pa[i] * l, 0), N.an_H);
-near('mi_HXY', IT.H([0.4, 0.1, 0.1, 0.4], 2), N.mi_HXY); near('mi_kl_form', IT.KL([0.4, 0.1, 0.1, 0.4], [0.25, 0.25, 0.25, 0.25], 2), N.mi_kl_form);
-near('dpi_IXZ', 1 - IT.H([0.18, 0.82], 2), N.dpi_IXZ);
 // RNG and Monte Carlo: identical generator, so identical draws
 near('rng_check', [r(IT.mulberry32(7)(), 10), r(IT.gauss(IT.mulberry32(7)), 10)], N.rng_check, 1e-10);
-N.nce_rho.forEach((rho, i) => near('nce_est_rho' + rho, N.nce_N.map(n => r(IT.infonce(rho, n, 2048, 7), 4)), N.nce_est[i], 2e-4));
 const pb = N.pb_N.map(n => IT.pluginSim(100, n, 200, 11));
 near('pb_plugin', pb.map(v => r(v[0], 4)), N.pb_plugin, 2e-4); near('pb_mm', pb.map(v => r(v[1], 4)), N.pb_mm, 2e-4);
-near('mib_est', N.mib_N.map(n => r(IT.miSim(10, n, 200, 13), 4)), N.mib_est, 2e-4);
 // forward and reverse fits
 const ft = IT.fit('fwd', 200), rt = IT.fit('rev', 200);
 near('fit_fwd', ft[200].map(v => r(v, 3)), N.fit_fwd, 2e-3); near('fit_rev', rt[200].map(v => r(v, 3)), N.fit_rev, 2e-3);

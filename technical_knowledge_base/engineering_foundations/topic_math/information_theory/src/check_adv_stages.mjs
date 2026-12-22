@@ -9,7 +9,7 @@ const require = createRequire(path.resolve(here, '../../../../../html_utils/pack
 // (Information theory for ML; adapted from Calculus and optimisation for ML; the temperature slider is a widget with no steps)
 const puppeteer = require('puppeteer');
 const file = 'file://' + path.resolve(here, '../index.html'), shots = process.argv[2] || path.resolve(here, '../.shots');
-const STAGES = ['stg-hero', 'stg-ent', 'stg-kl', 'stg-mi'];
+const STAGES = ['stg-hero', 'stg-ent', 'stg-kl'];
 // [card, controls, {mode: step list}, mode buttons, data attribute]
 const ANIMS = [['it-huf-card', 'it-huf-ctl', { one: 'sx-huf' }, null, null], ['it-fr-card', 'it-fr-ctl', { both: 'sx-fr' }, null, null], ['it-ac-card', 'it-ac-ctl', { one: 'sx-ac' }, null, null]];
 const MODES = {};
@@ -30,11 +30,10 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     if (r.bad.length) problems.push(`${tag} ${where}: ${r.bad.join(' | ')}`); if (r.side) problems.push(`${tag} ${where}: sideways scroll`); if (r.box) problems.push(`${tag} ${where}: error box ${r.box}`);
   };
   if (width === 1400) { // the stages draw the numbers recompute.py writes (inputs/numbers.json)
-    const g = await p.evaluate(() => ({ h: window.IT_HERO, k: window.IT_KLSC, m: window.IT_MISC }));
+    const g = await p.evaluate(() => ({ h: window.IT_HERO, k: window.IT_KLSC }));
     const near = (n, a, b, t = 6e-4) => { const A = [].concat(a), B = [].concat(b); if (A.length !== B.length || A.some((v, i) => Math.abs(v - B[i]) > t)) problems.push(`stage numbers ${n}: ${A} against ${B}`) };
     near('hero H', g.h.Hp, NUM.hero3d_H); near('hero CE', g.h.CE0, NUM.hero3d_CE); near('hero KL', g.h.KL0, NUM.hero3d_KL); near('hero KL after 40', g.h.KLe, NUM.hero3d_KL_after40);
     near('kl bits', [g.k.TP, g.k.TQ], NUM.kl3d_bits); near('kl fwd', g.k.fwd, NUM.kl3d_fwd_terms); near('kl rev', g.k.rev, NUM.kl3d_rev_terms);
-    near('mi terms', g.m.A.terms, NUM.mi3d_terms); near('mi I', g.m.A.I, NUM.mi3d_I); near('mi sq terms', g.m.B.terms, NUM.mi3d_sq_terms); near('mi sq I', g.m.B.I, NUM.mi3d_sq_I);
   }
   if (width === 1400) { // two columns where a section has a visual
     const cols = await p.$$eval('#t-adv .s3sp', xs => xs.map(x => getComputedStyle(x).display));

@@ -24,31 +24,12 @@ window.IT=(function(){
   // mulberry32, identical to the Python port in recompute.py
   function mulberry32(a){a=a>>>0;return function(){a=(a+0x6D2B79F5)>>>0;let t=Math.imul(a^(a>>>15),1|a);t=(t+Math.imul(t^(t>>>7),61|t))^t;return ((t^(t>>>14))>>>0)/4294967296}}
   const gauss=r=>{const u1=r(),u2=r();return Math.sqrt(-2*Math.log(1-u1))*Math.cos(2*Math.PI*u2)};
-  // InfoNCE estimate ln N - L with the optimal critic log p(y|x) - log p(y), correlated Gaussians
-  function infonce(rho,N,pairs,seed){
-    const r=mulberry32(seed===undefined?7:seed),c=Math.sqrt(1-rho*rho);let tot=0,cnt=0;
-    const B=Math.max(1,Math.floor((pairs||2048)/N));
-    for(let b=0;b<B;b++){const xs=new Float64Array(N),ys=new Float64Array(N);
-      for(let i=0;i<N;i++){const x=gauss(r);const y=rho*x+c*gauss(r);xs[i]=x;ys[i]=y}
-      const f=new Float64Array(N);
-      for(let i=0;i<N;i++){let m=-Infinity;for(let j=0;j<N;j++){const d=ys[j]-rho*xs[i];f[j]=-d*d/(2*c*c)+ys[j]*ys[j]/2;if(f[j]>m)m=f[j]}
-        let s=0;for(let j=0;j<N;j++)s+=Math.exp(f[j]-m);tot+=f[i]-(m+Math.log(s))+Math.log(N);cnt++}}
-    return tot/cnt;
-  }
   // plug-in entropy (nats) of a uniform m-outcome source from N samples, averaged over reps; with Miller-Madow
   function pluginSim(m,N,reps,seed){
     const r=mulberry32(seed===undefined?11:seed);let tot=0,tmm=0;
     for(let k=0;k<(reps||200);k++){const c=new Array(m).fill(0);for(let i=0;i<N;i++)c[Math.floor(r()*m)]++;
       let h=0,seen=0;for(const v of c)if(v){h-=v/N*Math.log(v/N);seen++}tot+=h;tmm+=h+(seen-1)/(2*N)}
     return [tot/(reps||200),tmm/(reps||200)];
-  }
-  // plug-in mutual information (nats) of two independent uniform m-valued variables
-  function miSim(m,N,reps,seed){
-    const r=mulberry32(seed===undefined?13:seed);let tot=0;
-    for(let k=0;k<(reps||200);k++){const c=new Map(),cx=new Array(m).fill(0),cy=new Array(m).fill(0);
-      for(let i=0;i<N;i++){const x=Math.floor(r()*m),y=Math.floor(r()*m),key=x*m+y;c.set(key,(c.get(key)||0)+1);cx[x]++;cy[y]++}
-      let s=0;for(const [key,v] of c){const x=Math.floor(key/m),y=key%m;s+=v/N*Math.log(v*N/(cx[x]*cy[y]))}tot+=s}
-    return tot/(reps||200);
   }
   // one Gaussian fitted to 0.5 N(-2,0.6^2) + 0.5 N(2,0.6^2) by gradient descent on forward or reverse KL (grid)
   const GX=[];for(let i=0;i<=1200;i++)GX.push(-12+0.02*i);const DX=0.02;
@@ -68,5 +49,5 @@ window.IT=(function(){
   // KL-regularised optimum pi* = ref * exp(r / beta) / Z
   function rlopt(ref,rew,beta){const w=ref.map((a,i)=>a*Math.exp(rew[i]/beta));const Z=w.reduce((a,b)=>a+b,0);const pi=w.map(v=>v/Z);
     const ER=pi.reduce((s,v,i)=>s+v*rew[i],0),K=KL(pi,ref,Math.E);return {pi,Z,ER,KL:K,obj:ER-beta*K}}
-  return {LN2,H,CE,KL,JS,TV,chi2,hell2,softmax,huffman,mulberry32,gauss,infonce,pluginSim,miSim,GX,MIX,npdf,fit,kls,valley,rlopt};
+  return {LN2,H,CE,KL,JS,TV,chi2,hell2,softmax,huffman,mulberry32,gauss,pluginSim,GX,MIX,npdf,fit,kls,valley,rlopt};
 })();

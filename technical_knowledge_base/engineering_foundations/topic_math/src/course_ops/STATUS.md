@@ -28,7 +28,8 @@ Khalid's answers (2026-12-21): from zero; maths for an AI/ML engineer first, but
 | Lesson 9 | PUBLISHED 2026-12-22 | passed in round 5, polish checked; linear_algebra rebuilt in place, Notion page renamed; the old-to-new section map is in its src/README.md; Part 3 complete |
 | Lesson 10 | PUBLISHED 2026-12-22 | read in six rounds (3 to 6 targeted), polish checked; calculus_and_optimisation rebuilt in place, Notion page renamed; old section N is Advanced AN; A5, A6, A8, A9 go to lesson 11 |
 | Lesson 17 | PUBLISHED 2026-12-22 | new page, passed in round 4 (rounds 3 and 4 targeted), polish checked; Notion 43e5c17b0d0d81a395bfe4bafb4ef184; A7 to A9 and the lab left lesson 16; Part 5 has only lesson 15 to come |
-| Lessons 11, 15, 20 | in review 2026-12-22 | |
+| Lesson 15 | PUBLISHED 2026-12-22 | new page; six rounds (2 to 6 targeted). In round 6 section 7 scored 3.5 (one sentence of the list-and-place argument); it was replaced in the polish by the table the reader asked for, checked by the expert, not read again by a newcomer; Notion 43e5c17b0d0d8182a9ead034b26bef17; A8, A9 and half of A11 left lesson 14; Part 5 complete |
+| Lessons 11, 20 | in review 2026-12-22 | |
 
 Notes for later briefs (from the world's report and the lead's look at the drawings):
 - Lesson 3: in the grid drawing the two "where ... goes" labels crowd the area label; place them by hand.

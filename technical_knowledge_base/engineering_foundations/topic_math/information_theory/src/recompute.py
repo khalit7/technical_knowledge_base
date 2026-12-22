@@ -72,22 +72,8 @@ put('an_counts', [cnt[s] for s in 'ABCD'])
 put('an_bits_own', sum(la['ABCD'.index(s)] for s in seq)); put('an_bits_wrong', sum(lq['ABCD'.index(s)] for s in seq))
 put('an_H', H(pa)); put('an_CE', CE(pa, qa)); put('an_KL', KL(pa, qa)); put('an_KLrev', KL(qa, pa)); put('an_Hq', H(qa))
 
-# ---- 4. joint, conditional, mutual information ----
-J = [[0.4, 0.1], [0.1, 0.4]]
-HXY = H([0.4, 0.1, 0.1, 0.4]); put('mi_HXY', HXY); put('mi_I', 2 - HXY); put('mi_HXgY', HXY - 1)
-put('mi_HXY_terms', [round(2*0.4*-math.log2(0.4), 3), round(2*0.1*-math.log2(0.1), 3)])
-put('mi_kl_form', KL([0.4, 0.1, 0.1, 0.4], [0.25] * 4))
-put('mi_xsq', H([2/3, 1/3]))
-# chain rule example on the weather: X = weather, Y = umbrella? use the 2x2 table above: H(X)+H(Y|X)
-# data processing: X fair bit -> Y (flip 0.1) -> Z (flip 0.1)
-put('dpi_IXY', 1 - H([0.9, 0.1])); put('dpi_flipXZ', 2 * 0.1 * 0.9); put('dpi_IXZ', 1 - H([0.18, 0.82]))
-
-# ---- 5. InfoNCE ----
-put('nce3_loss', -math.log(p[0])); put('nce3_bound', math.log(3) + math.log(p[0]))
-p4 = math.exp(2) / (math.exp(2) + 3)
-put('nce4_p', p4); put('nce4_loss', -math.log(p4)); put('nce4_bound', math.log(4) + math.log(p4)); put('nce4_bound_bits', (math.log(4) + math.log(p4)) / LN2)
-put('ln4', math.log(4)); put('ln3', math.log(3))
-put('clip_ceiling_nats', math.log(32768)); put('clip_ceiling_bits', math.log2(32768))
+# ---- 4, 5. (mutual information and InfoNCE: lesson 15's src/recompute.py) ----
+put('clip_ceiling_nats', math.log(32768))  # the terms table of A0
 
 # seeded RNG shared with the page (mulberry32, as in the JavaScript)
 def mulberry32(a):
@@ -102,22 +88,6 @@ def mulberry32(a):
 def gauss(r):
     u1 = r(); u2 = r()
     return math.sqrt(-2 * math.log(1 - u1)) * math.cos(2 * math.pi * u2)
-def infonce(rho, N, pairs=2048, seed=7):
-    r = mulberry32(seed); c = math.sqrt(1 - rho * rho); tot = 0.0; cntb = 0
-    for _ in range(max(1, pairs // N)):
-        xs = []; ys = []
-        for i in range(N):
-            x = gauss(r); y = rho * x + c * gauss(r); xs.append(x); ys.append(y)
-        for i in range(N):
-            f = [-(ys[j] - rho * xs[i]) ** 2 / (2 * c * c) + ys[j] ** 2 / 2 for j in range(N)]
-            m = max(f); lse = m + math.log(sum(math.exp(v - m) for v in f))
-            tot += f[i] - lse + math.log(N); cntb += 1
-    return tot / cntb
-NCE_N = [2, 4, 8, 16, 32, 64, 128, 256, 512, 1024]
-NCE_RHO = [0.5, 0.9, 0.99, 0.999, 0.99999]
-put('nce_N', NCE_N); put('nce_rho', NCE_RHO)
-put('nce_trueI', [round(-0.5 * math.log(1 - r_ * r_), 4) for r_ in NCE_RHO])
-put('nce_est', [[round(infonce(r_, N), 4) for N in NCE_N] for r_ in NCE_RHO])
 put('rng_check', [round(mulberry32(7)() , 10), round(gauss(mulberry32(7)), 10)])
 
 # ---- 6. perplexity, bits per byte (old illustrative example; the Pile; the root's " sat") ----
@@ -215,16 +185,6 @@ PB_N = [25, 50, 100, 200, 400, 1000, 4000]
 pb = [plugin_sim(100, N) for N in PB_N]
 put('pb_N', PB_N); put('pb_true', math.log(100)); put('pb_plugin', [round(a, 4) for a, b in pb]); put('pb_mm', [round(b, 4) for a, b in pb])
 put('pb_formula', [round(-(100 - 1) / (2 * N), 4) for N in PB_N])
-def mi_sim(m, N, reps=200, seed=13):
-    r = mulberry32(seed); tot = 0.0
-    for _ in range(reps):
-        c = {}; cx = [0] * m; cy = [0] * m
-        for _ in range(N):
-            x = int(r() * m); y = int(r() * m); c[(x, y)] = c.get((x, y), 0) + 1; cx[x] += 1; cy[y] += 1
-        tot += sum(k / N * math.log(k * N / (cx[x] * cy[y])) for (x, y), k in c.items())
-    return tot / reps
-MI_N = [50, 100, 200, 500, 1000, 5000]
-put('mib_N', MI_N); put('mib_est', [round(mi_sim(10, N), 4) for N in MI_N]); put('mib_formula', [round(81 / (2 * N), 4) for N in MI_N])
 FN = json.load(open(os.path.join(HERE, 'inputs', 'darwin_fn.json')))
 put('fn_book', FN['book']['F']); put('fn_sample', FN['sample']['F'])
 put('shannon51', {'F0': math.log2(26), 'F1': 4.14, 'F2': 3.56, 'upper100': 1.3, 'lower100': 0.6})
@@ -234,8 +194,7 @@ put('order0_H', M['order0']['H_bits_per_byte']); put('order0_huff', M['order0'][
 
 json.dump(OUT, open(os.path.join(HERE, 'inputs', 'numbers.json'), 'w'), indent=0)
 for k, v in OUT.items():
-    if k not in ('nce_est', 'hb', 'fn_book', 'fn_sample'): print(k, v)
-print('nce_est', OUT['nce_est'])
+    if k not in ('hb', 'fn_book', 'fn_sample'): print(k, v)
 
 # ---- additions (section 2) ----
 for th in (0.99, 0.95, 0.7, 0.6): OUT['hb_%s' % th] = round(H([th, 1 - th]), 4)
@@ -266,7 +225,7 @@ OUT['hero_gap_bpb'] = round(M['texts']['en']['models']['openai-community/gpt2'][
 json.dump(OUT, open(os.path.join(HERE, 'inputs', 'numbers.json'), 'w'), indent=0)
 print({k: OUT[k] for k in ('temp', 'temp_var_T1', 'temp_dHdT_numeric_T1', 'temp_eff_choices_T1', 'pinsker_tv', 'pinsker_bound', 'hero_gap_bpb')})
 
-# ---- additions (2026-11-06 rollout): the numbers the four 3D stages draw and their step lists quote ----
+# ---- additions (2026-11-06 rollout): the numbers the three 3D stages draw and their step lists quote ----
 # Fig. 1: cross-entropy surface against the soft target p = (cat 0, dog 0.2, sat 0.8); gradient descent on the scores, step size 1, 40 steps
 pt = [0, 0.2, 0.8]; z = [2.0, 1.0, 0.0]
 OUT['hero3d_H'] = round(H(pt, math.e), 4); OUT['hero3d_CE'] = round(CE(pt, softmax(z), math.e), 4); OUT['hero3d_KL'] = round(KL(pt, softmax(z), math.e), 4)
@@ -279,11 +238,5 @@ OUT['ent3d_uniform'] = round(math.log2(3), 4); OUT['ent3d_tiny'] = round(H(softm
 ps, qs = [1/2, 1/4, 1/8, 1/8], [1/8, 1/2, 1/4, 1/8]
 OUT['kl3d_fwd_terms'] = [round(a * math.log2(a / b), 4) for a, b in zip(ps, qs)]; OUT['kl3d_rev_terms'] = [round(b * math.log2(b / a), 4) for a, b in zip(ps, qs)]
 OUT['kl3d_bits'] = [sum(16 * a * l for a, l in zip(ps, [1, 2, 3, 3])), sum(16 * a * l for a, l in zip(ps, [3, 1, 2, 3]))]
-# Fig. 4: per-cell mutual-information terms (bits) for the 80%-agreement signals and for Y = X^2
-def mi_terms(J):
-    px = [sum(r) for r in J]; py = [sum(r[j] for r in J) for j in range(len(J[0]))]
-    return [round(v * math.log2(v / (px[i] * py[j])), 4) if v > 0 else 0 for i, r in enumerate(J) for j, v in enumerate(r)]
-OUT['mi3d_terms'] = mi_terms([[.4, .1], [.1, .4]]); OUT['mi3d_I'] = round(sum(mi_terms([[.4, .1], [.1, .4]])), 4)
-OUT['mi3d_sq_terms'] = mi_terms([[0, 1/3], [1/3, 0], [0, 1/3]]); OUT['mi3d_sq_I'] = round(sum(mi_terms([[0, 1/3], [1/3, 0], [0, 1/3]])), 4)
 json.dump(OUT, open(os.path.join(HERE, 'inputs', 'numbers.json'), 'w'), indent=0)
-print({k: OUT[k] for k in OUT if k.startswith(('hero3d', 'ent3d', 'kl3d', 'mi3d'))})
+print({k: OUT[k] for k in OUT if k.startswith(('hero3d', 'ent3d', 'kl3d'))})
