@@ -12,9 +12,9 @@ Khalid's answers (2026-12-21): from zero; maths for an AI/ML engineer first, but
 | Running world (src/world/) | done 2026-12-22 | the ten canonical numbers recomputed by the lead; check_world.py and check_draw.mjs pass; venv ~/kb_data/math/venv, weights and per-word losses ~/kb_data/math/world/ |
 | Lesson 0 (root) | PUBLISHED 2026-12-22 | passed in round 2, polish checked by the expert |
 | Lesson 1 | PUBLISHED 2026-12-22 | passed in round 4, polish checked by the expert; Notion 43e5c17b0d0d81319bf8c4dcb308ff6f |
-| Lesson 2 | passed round 2, final polish running 2026-12-22 | Notion 43e5c17b0d0d81fda44addf0b5dee0b2 (created, not in pages.json yet) |
-| Lesson 3 | round 2 read 2026-12-22 | sections 3, 6, 8 and Build it at 3 |
-| Lesson 4 | author running 2026-12-22 | brief_l4.txt; briefs 5, 6, 7 and 12 are ready |
+| Lesson 2 | PUBLISHED 2026-12-22 | passed in round 2, polish checked by the expert; Notion 43e5c17b0d0d81fda44addf0b5dee0b2 |
+| Lesson 3 | round 2 fixes running 2026-12-22 | section 6 changes approach (picture first on a plain matrix) |
+| Lessons 4 and 5 | authors running 2026-12-22 | brief_l4.txt, brief_l5.txt; briefs 6, 7 and 12 are ready |
 
 Notes for later briefs (from the world's report and the lead's look at the drawings):
 - Lesson 3: in the grid drawing the two "where ... goes" labels crowd the area label; place them by hand.
