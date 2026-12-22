@@ -62,6 +62,7 @@ The lead, with the `sync-kb-github` skill (checks, commit, push, Notion link pag
 ## 12. Close
 - Final memory-log line: what is live, commits, reading times (flag a map root over 30 minutes or a map child over about 45; a course lesson has no time budget, contract Length), what Khalid must do (delete "TO DELETE: ..." pages), open items.
 - Delete scratch of finished, published work (venvs, large intermediates, `uv cache prune`), keeping what an open fix still needs. Stop containers you started.
+- `python3 html_utils/check_stale.py --about <topic folder>` passes (step 7 under "A course").
 
 ## A course: a from-zero topic taught as lessons
 Sections 1 to 12 describe a map root and its children. A from-zero topic is a course ([../understand/curriculum.md](../understand/curriculum.md), [../page-kinds/topic-root.md](../page-kinds/topic-root.md)); the RL rebuild of 2026-12-16 ran it this way (plan in `topic_rl/src/course.md`):
@@ -72,6 +73,7 @@ Every lesson is written by an author subagent and reviewed by the lead and fresh
 4. **The other lessons**, at most about four agents at once, each reviewed the same way and published as it passes; an earlier lesson not rebuilt yet is given to agents and reviewers as its course-plan paragraph.
 5. **The synthesis page** (reference shape, step 3 of the review only), built when the lessons it compares exist; it takes over the root's old map and atlas tabs.
 6. **The wiring pass**: the course list on lesson 0 with each lesson's reading time, Further reading, `pages.json` order and `prereqs` (each lesson's prerequisite is the one before), the synthesis page's Notion link page, `check_times.py --fix`, then publish.
+7. **Nothing stale, the last step (Khalid, 2026-12-22)**: with every page built, `python3 html_utils/check_stale.py --about <topic folder>` ends with 0 TITLE, 0 ANCHOR, 0 PAGE and 0 TIME, and its notes are read one by one. It finds links that still use a former title of a page (from the git history of `pages.json`), links to section ids that are gone, unknown page ids and outdated reading times. It cannot see a quoted section number or a sentence about what a page teaches: search other pages for the names of sections that moved. A topic is not finished before this passes and its result is in the report to Khalid; findings on pages that another session is editing go to that session as exact lines. Run it also after every retitled or moved page.
 
 ## Lead rules
 - **Never idle; watch, don't poll** ([../evidence/resource-safety.md](../evidence/resource-safety.md), Waiting): while agents run, review landed work, write the next brief, verify reports, update the log; one watcher per long job, and resume the agent with SendMessage when its marker appears.
