@@ -76,7 +76,7 @@
       notes:[[0.3,560,'600 W'],[4.3,140,f0(I.ready_w)+' W'],[9,105,f1(I.mid_w)+' W'],[22,70,f1(I.deep_w)+' W']]})});
 
   // ---- section 4: the boost stepper (first 6 s of the same trace)
-  (function(){const card=$('l7-boost-card'),el=$('l7-boost'),cap=$('l7-boost-cap');if(!card||!el)return;
+  (function(){const card=$('l7-boost-card'),el=$('l7-boost-fig'),cap=$('l7-boost-cap');if(!card||!el)return;
     const tr=L.idle_trace.filter(p=>p[0]<=6.2),we=L.idle_work_end;
     const S=[{t:0,h:'The setup',p:'GPU 0, limit 600 W; the random matmul starts at about 1.0 s.'},
       {t:1.34,h:'The work starts',p:'The clock is still at 2,932 MHz; the readings have not caught up.'},

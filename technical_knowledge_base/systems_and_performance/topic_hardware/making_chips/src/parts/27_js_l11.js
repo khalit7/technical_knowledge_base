@@ -106,7 +106,7 @@
     el.innerHTML=svg(w,h,g,'Murphy yield and cost per good square millimetre against die area')});
 
   // ---- section 4: die areas against the reticle
-  reg(()=>{const el=$('l11-ret');if(!el)return;const w=W(el),nar=w<480;const rows=L.chips.map(c=>({n:c.name.split(' ')[0]+' ('+c.year+')',a:c.mm2,b:c.k==='gb202'})).concat([{n:'B200, each die',a:858,hat:1}]);
+  reg(()=>{const el=$('l11-ret-fig');if(!el)return;const w=W(el),nar=w<480;const rows=L.chips.map(c=>({n:c.name.split(' ')[0]+' ('+c.year+')',a:c.mm2,b:c.k==='gb202'})).concat([{n:'B200, each die',a:858,hat:1}]);
     const rh=26,lx=nar?104:130,h=rows.length*rh+34,sx=v=>lx+(w-lx-46)*v/900;let g='';
     [0,300,600,900].forEach(v=>{g+=line(sx(v),4,sx(v),rows.length*rh+6,'var(--line)')+T(sx(v),rows.length*rh+20,v,{a:'middle',fs:10.5,fill:'var(--mute)'})});
     rows.forEach((r,i)=>{const y=8+i*rh;g+=T(4,y+13,r.n,{fs:nar?10.5:11.5});
