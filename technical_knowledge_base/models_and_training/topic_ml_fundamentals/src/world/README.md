@@ -164,3 +164,12 @@ CPU only. Environment, outside the repository: `~/kb_data/mlf/venv` (Python 3.12
 | 4,000 messages and 2,000 pairs as files | `$P words.py`, into `~/kb_data/mlf/world/` | 1 s |
 
 `check_world.py` recomputes the by-hand numbers with scikit-learn, SciPy and PyTorch, writes the inbox's rule a second time, draws labels from it to confirm the best possible scores, and proves that the word pairs hold the same words. The by-hand numbers are the same everywhere; trained numbers repeat (to about a part in a thousand) only on the same machine type, library versions and four threads.
+
+## Where a finished lesson replaced a number of this folder (2026-12-22)
+The lessons are written; when they differ from `numbers.json`, the lesson's own runs (its `src/`) are the ones to quote.
+- **Small training sets**: lesson 10 repeated them over thirty simulated shops with equal tries for every method; use its values, not `runs/small.json`.
+- **Photos**: lesson 12 trains its networks with its own recipe over ten seeds (`convolutional_networks/src/compute.py`); its shares replace the ones here.
+- **Words**: lesson 13's memory and copying tables come from its own search over step sizes.
+- **Two groups**: the hand start ends at a squared distance of 18.5; the lowest possible for these eight messages is 17.87 (lesson 6).
+- **Prices**: 45 and 5 minutes for a missed urgent message and a false alarm (lesson 3).
+- `exp_inbox.py` sets the penalty with scikit-learn's older `C`; the lessons write `alpha` or λ.

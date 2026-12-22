@@ -27,5 +27,5 @@
   }
   function seg(id,key,cb){$(id).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;st[key]=isNaN(+b.dataset.v)?b.dataset.v:+b.dataset.v;[...$(id).children].forEach(x=>{x.classList.toggle('on',x===b);x.setAttribute('aria-pressed',x===b)});cb&&cb();draw()})}
   seg('mr-tm','tmax');
-  RD.onRender(draw);draw();let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(draw,150)});
+  RD.onRender(draw,'t-adv');draw();let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(draw,150)});
 })();

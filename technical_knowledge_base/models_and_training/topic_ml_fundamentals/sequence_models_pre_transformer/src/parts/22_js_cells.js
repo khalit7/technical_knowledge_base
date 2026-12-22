@@ -13,7 +13,7 @@ window.CELL=(function(){
     if(m.kind==='rnn'){for(let k=0;k<H;k++)h[k]=Math.tanh(xi[k]+hh[k]);o.h=h;return o}
     if(m.kind==='gru'){const r=[],z=[],nn=[];
       for(let k=0;k<H;k++){r[k]=sig(xi[k]+hh[k]);z[k]=sig(xi[H+k]+hh[H+k]);nn[k]=Math.tanh(xi[2*H+k]+r[k]*hh[2*H+k]);h[k]=(1-z[k])*nn[k]+z[k]*st.h[k]}
-      // PyTorch's z is the share of the old state kept; the page shows u = 1 - z (share of the candidate written), Cho et al.'s convention
+      // PyTorch's z is the share of the old state kept; so is Cho et al.'s (2014, eq. 7); the page shows u = 1 - z, the share of the candidate written: Chung et al.'s convention (2014, eq. 5)
       o.r=r;o.u=z.map(v=>1-v);o.cand=nn;o.h=h;return o}
     const i=[],f=[],g=[],oo=[],c=[];
     for(let k=0;k<H;k++){i[k]=sig(xi[k]+hh[k]);f[k]=sig(xi[H+k]+hh[H+k]);g[k]=Math.tanh(xi[2*H+k]+hh[2*H+k]);oo[k]=sig(xi[3*H+k]+hh[3*H+k]);c[k]=f[k]*st.c[k]+i[k]*g[k];h[k]=oo[k]*Math.tanh(c[k])}

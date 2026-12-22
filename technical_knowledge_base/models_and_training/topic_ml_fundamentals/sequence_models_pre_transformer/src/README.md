@@ -1,4 +1,4 @@
-Source of the interactive HTML on the Notion page "Sequence models: the pre-transformer lineage" (child of Topic: ml-fundamentals).
+Source of lesson 13 of the ML fundamentals course, "Sequence models before the transformer: carry a summary, then look back" (Notion page 3c65c17b0d0d818da4ded61ace6847ce, before the course "Sequence models: the pre-transformer lineage"). The section "Rebuilt as lesson 13" at the end is the current state; the sections before it describe the page that is now the Advanced tab.
 
 Build: `sh build.sh` runs `export_data.py` (writes `parts/21_js_data.js` from `inputs/` and `model/runs/`), then writes `../index.html` from `parts/` (HTML and JS parts listed explicitly in `build.sh`; links as {{text|url}}, n:<notion id> or #t-<tab>), and fills in the reading time (`RT_CORE`, `RT_DET` in `build.sh`, set by hand from `html_utils/audit_pages.mjs` after a rebuild) and the best-resources total. `02_split.html`, `25_js_s3.js`, `21_js_rd_common.js` and `99_js_tabs.js` are the explainer-page skill templates, copied unchanged (storage key `sq-tab`). Since 2026-11-10 the stages and the gradient animation play by themselves once in view (see the section at the end).
 
@@ -85,3 +85,37 @@ The 1,213 new words are almost all the five step lists (about 1,250 words). Abou
 
 ### Checks (2026-11-10)
 `sh html_utils/checkpage.sh <folder>`: tabs 3, fail=0, emdash 0, errbox 1, clipped 0. `node src/check_stages.mjs [shots dir]` (about 4 minutes): problems 0. `node src/check_page.mjs [dir]`: 1,166 actions, 0 problems, seq2seq forward OK. `python3 html_utils/ledger.py check`: problems 0.
+
+## Rebuilt as lesson 13 (2026-12-22)
+- **Reading** is new (plan: `lesson_plan.md`): word counts, embedding, a recurrent network by hand, slopes through time, the LSTM, the bottleneck, attention by hand, order for attention and why the transformer won; code, summary, interview questions. Parts `20_read_a` to `_e`; figures `23_js_sm_figs.js`; classes `sm-`.
+- **Advanced** (`30_tab_adv_a` to `_c`) is the old Reading tab, whole, with its ids, as A0 to A10; `_d` is A11, the lesson's runs. **Moved to the lesson**: the seq2seq stage `#stg-s2s` with its digit input (section 7; its step list is rewritten in the lesson's words). Unchanged: Word vectors tab. Further reading opens with the best sources for the lesson.
+- **Build**: `bash src/build.sh`. `compute.py` (jobs in its docstring) writes `out/*.json`, `compute.py figs` the figures' data, `compute.py blocks` the printed code's real output (`build_it.py`).
+- **Checks**: `check_numbers.py` (chains, tables, facts, code), `check_lesson.mjs` (the lesson's figures and controls, deep links), and the older `recompute.py`, `check_cells.py`, `check_page.mjs`, `check_stages.mjs`, adapted to the new tabs; `terms.json` for `html_utils/term_order.py`.
+- **Corrected**: the GRU's z as written is Chung et al.'s convention (2014, eq. 5), not Cho et al.'s (2014, eq. 7) or PyTorch's; the plain network's gradient 86 steps back is 10^-20.2, not zero (only the 32-bit norm underflowed: `model/grad_init64.py`); "attention copies every trained length perfectly" was two seeds, now ten starts and "almost every string"; "direct descendant of word2vec" is "the same idea as"; "one multiplication per step" is "one update per step".
+- **Rerun**: `model/train_memory.py` on PyTorch 2.16: the plain RNN trained up to 10 symbols solves the task in 7 of 9 runs (3 at every length), the gated cells in 36 of 36 each. The committed weights and `model/runs` are the older ones, except for `grad_init64.json` and `memory_rerun.json` (the rerun's accuracies), which are new.
+
+| | Before | After |
+|---|---|---|
+| Reading (+ closed) | 24 + 5 min | 34 + 8 min |
+| Advanced (+ closed) | none | 31 + 5 min |
+| Word vectors | 3.5 min | 3.5 min |
+| Further reading | 3.2 min | 4 min |
+
+Ledger: 241 units (core 194, depth 30, fat 13, owned 4), 0 lost; fifteen units added for the lesson, keys changed where the text was corrected or moved.
+
+### Round 1 (2026-12-22)
+- **The memory test is now a search** (`compute.py search`, `out/search_<fillers>.json`): five networks, four step sizes, ten starts, up to 80 passes, stopped and chosen on validation messages. The draft's table came from one setting (Adam 0.005, 8 passes; `out/memory.json`, `out/longer.json`, `out/far.json`, still used for the slopes and the look back). "Cannot learn" is gone.
+- **The digits after 24,000 steps** (`compute.py copying`, `out/copying.json`): one list of 32, of 64, and the look back, ten starts each. The last starts ran in their own processes (every start sets its own seeds; one start run both ways gave the same numbers) and were joined with the log of the others.
+- **New by hand**: one full decoder step (section 6), reused with attention (section 7); every word asks, places added, a state without tanh as a sum (section 8). The 3D figure stands in a closed box (`#sm-watch`), which a link to `#stg-s2s` opens.
+
+### Round 2 (2026-12-22)
+- **The digits with a falling step size** (`compute.py falling 10`, `out/falling.json`; 0.01 to 0.0002 along a cosine, 24,000 steps): the same 32 numbers copy 90% of twelve-digit numbers instead of 38%. The lesson prints this; the constant-step runs stand beside it and in A11.
+- **More patience** (`compute.py patient`, `out/patient_80.json`): the plain network at 80 fillers, up to 300 passes at 0.0003: 1 of 10 learns, after 161.
+- **Section 8** solves the puzzle by hand: three words in two orders, without and with a list for the first place (figure `#sm-puf`). The state-space arithmetic is a closed aside.
+
+### Round 3 (2026-12-22)
+- **Section 7**: the writer's step with attention, in the order of `model/train_seq2seq.py`: the old state asks, the read-out goes in with the digit, the new state scores.
+- **Section 8**: the first place has a number of its own (it was the list of "not"); averages 0.076 and -0.076. The example does not use "not", and says so.
+- **Section 5**: the LSTM's second road for the slope, measured (`compute.py roads`, `out/roads.json`): 9.4e-11 with it cut, 9.5e-9 with both, at PyTorch's start.
+- **Final polish**: the identity start leaves 0.84 of the slope per word (not "near 1"); section 4 says in the main line that its slopes are from before training.
+- **Reviews** (2026-12-22, `review/`): four rounds (newcomer and expert), every section at 4 or 5 after the fourth; rounds 1 and 2 showed that two results blamed the method for a weak training recipe (the memory table and the copying table), and both were made again with a search and a falling step size. Final polish, checked by the expert.

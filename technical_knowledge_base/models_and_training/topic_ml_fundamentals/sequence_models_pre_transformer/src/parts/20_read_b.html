@@ -1,67 +1,119 @@
-<div class="s3sp"><div class="s3R"><div id="stg-lstm"></div></div><div class="s3L">
-<section id="rd-lstm">
-<h2>The LSTM, gate by gate</h2>
-<p>The long short-term memory network gives each unit a memory cell <i>C</i> whose update is an addition, guarded by sigmoid <b>gates</b> (<a href="https://www.bioinf.jku.at/publications/older/2604.pdf" target="_blank" rel="noopener noreferrer">Hochreiter and Schmidhuber 1997</a>). Fig. 3 is one step of the toy LSTM (8 units, trained the same way as the other cells on sequences of 5 to 50 symbols), with its real activations on the running example at length 40: <code>b w w z y y x w w ... ?</code>. The input <i>x<sub>t</sub></i> and the previous hidden state <i>h</i><sub><i>t</i>&minus;1</sub> are concatenated and fed to all four in parallel; the cell state runs along the back like a conveyor.</p>
-<ol class="sx" id="sx-lstm">
-<li><b>Four layers read the same input.</b> The key "b" and the previous state (zeros) go into four glass plates at once: the forget gate <i>f</i>, the input gate <i>i</i> and the output gate <i>o</i> (sigmoids, bars from 0 to 1) and the candidate <i>C̃</i> (tanh, bars above or below the plinth). Each makes 8 numbers, one per unit.</li>
-<li><b>The key is written.</b> On unit 4 (outlined) the input gate is <span data-ls="i0">0.80</span> and the candidate <span data-ls="g0">+0.82</span>, so <i>i</i> ⊙ <i>C̃</i> puts <span data-ls="c0">+0.65</span> on the conveyor. With key "a" the same unit's candidate is <span data-ls="ga0">&minus;0.59</span>: the key is written as a sign.</li>
-<li><b>A distractor: keep, and add again.</b> At "w" the forget gate keeps <span data-ls="f1">0.90</span> of the cell and the input gate, <span data-ls="i1">0.86</span>, is not shut: <span data-ls="f1b">0.90</span> × <span data-ls="c0b">0.65</span> + <span data-ls="i1b">0.86</span> × <span data-ls="g1">0.75</span> = <span data-ls="c1">1.23</span>. The candidate has the key's sign because it reads <i>h</i>, which carries the key.</li>
-<li><b>Forty steps on the conveyor.</b> Unit 4's cell at every step, key "b" in front and key "a" behind, on the same distractors: one grows to <span data-ls="cb">+15.2</span>, the other to <span data-ls="ca">&minus;5.8</span>. The forget gates average <span data-ls="mf">0.95</span>, so the first write alone would have shrunk to <span data-ls="pf">0.15</span> of its size; the memory is the running sum, re-written in the key's direction at every step.</li>
-<li><b>At "?", the output gate reads it out.</b> <i>o</i> = <span data-ls="o">0.99</span> on unit 4 and tanh of a large cell is ±1, so <i>h</i> = <span data-ls="h">0.99</span>; the readout over all eight units answers "b" with probability <span data-ls="pk">1.00</span>.</li>
-</ol>
-<p class="small mute">Not the textbook picture: this trained LSTM never shuts its input gate on the distractors (it averages <span data-ls="mi">0.88</span> on unit 4); it keeps writing in the key's direction, and a saturated tanh reads a large cell the same way. The protected path is what matters for learning: along the cell, ∂<i>C<sub>t</sub></i>/∂<i>C</i><sub><i>t</i>&minus;1</sub> is the forget gate alone.</p>
-<p>The same four layers as formulas:</p>
-<div class="tw"><table>
-<tr><th>Part</th><th>Formula</th><th>Role</th></tr>
-<tr><td>Forget gate</td><td><i>f<sub>t</sub></i> = σ(<i>W<sub>f</sub></i>[<i>h</i><sub><i>t</i>&minus;1</sub>, <i>x<sub>t</sub></i>] + <i>b<sub>f</sub></i>)</td><td>how much of the old cell <i>C</i><sub><i>t</i>&minus;1</sub> to keep</td></tr>
-<tr><td>Input gate</td><td><i>i<sub>t</sub></i> = σ(<i>W<sub>i</sub></i>[<i>h</i><sub><i>t</i>&minus;1</sub>, <i>x<sub>t</sub></i>] + <i>b<sub>i</sub></i>)</td><td>which units to write</td></tr>
-<tr><td>Candidate</td><td><i>C̃<sub>t</sub></i> = tanh(<i>W<sub>C</sub></i>[<i>h</i><sub><i>t</i>&minus;1</sub>, <i>x<sub>t</sub></i>] + <i>b<sub>C</sub></i>)</td><td>what would be written</td></tr>
-<tr><td>Output gate</td><td><i>o<sub>t</sub></i> = σ(<i>W<sub>o</sub></i>[<i>h</i><sub><i>t</i>&minus;1</sub>, <i>x<sub>t</sub></i>] + <i>b<sub>o</sub></i>)</td><td>what part of the cell to expose</td></tr>
-<tr><td>Updates</td><td><i>C<sub>t</sub></i> = <i>f<sub>t</sub></i> ⊙ <i>C</i><sub><i>t</i>&minus;1</sub> + <i>i<sub>t</sub></i> ⊙ <i>C̃<sub>t</sub></i>; &nbsp; <i>h<sub>t</sub></i> = <i>o<sub>t</sub></i> ⊙ tanh(<i>C<sub>t</sub></i>)</td><td>the cell is added to, not rewritten</td></tr>
-</table></div>
-<p><b>Why it works.</b> Along the cell, ∂<i>C<sub>t</sub></i>/∂<i>C</i><sub><i>t</i>&minus;1</sub> = diag(<i>f<sub>t</sub></i>) plus terms through the gates' dependence on <i>h</i>: no weight matrix and no squashing slope on the direct path, only the forget gate, which the network can hold near 1. It is a skip connection through time, the idea residual networks later used through depth. It does not abolish vanishing gradients: the path through <i>h</i> still multiplies Jacobians, and a forget gate of 0.9 still shrinks the cell path by 0.9<sup>50</sup> &asymp; 0.005 over 50 steps. Setting the forget-gate bias to 1 or more at initialisation, so that the cell starts by remembering, is the standard recommendation (<a href="https://proceedings.mlr.press/v37/jozefowicz15.pdf" target="_blank" rel="noopener noreferrer">Jozefowicz, Zaremba and Sutskever 2015</a>) and is used in the toy.</p>
-<div class="co corr"><div class="t">Correction: the 1997 LSTM had no forget gate</div>Its input and output gates guarded a "constant error carrousel", a cell whose self-connection was fixed at 1.0 (§3.2, §4). The forget gate came with <a href="https://doi.org/10.1162/089976600300015015" target="_blank" rel="noopener noreferrer">Gers, Schmidhuber and Cummins 2000</a>, and that version is the LSTM in every library today.</div>
-<details class="dp"><summary>Peepholes, and the history of the variants <span class="mute">(under 1 min)</span></summary><div class="b"><p>"Peephole" connections from the cell to the gates were added by Gers and Schmidhuber in 2000 too; library LSTMs usually leave them out. <a href="https://arxiv.org/abs/1503.04069" target="_blank" rel="noopener noreferrer">Greff et al. 2015</a>, §III, has the history of the variants.</p></div></details>
-
-</section>
-</div></div>
-
 <div class="s3sp"><div class="s3L">
-<section id="rd-gru">
-<h2>The GRU: two gates, one state</h2>
-<p>The gated recurrent unit merges the cell and the hidden state and uses two gates (<a href="https://arxiv.org/abs/1406.1078" target="_blank" rel="noopener noreferrer">Cho et al. 2014</a>, who called it a new hidden unit; the name is from <a href="https://arxiv.org/abs/1412.3555" target="_blank" rel="noopener noreferrer">Chung et al. 2014</a>).</p>
-<div class="fm"><div class="eq"><i>h<sub>t</sub></i> = (1 &minus; <i>z<sub>t</sub></i>) ⊙ <i>h</i><sub><i>t</i>&minus;1</sub> + <i>z<sub>t</sub></i> ⊙ <i>h̃<sub>t</sub></i>, &nbsp; <i>h̃<sub>t</sub></i> = tanh(<i>W x<sub>t</sub></i> + <i>U</i>(<i>r<sub>t</sub></i> ⊙ <i>h</i><sub><i>t</i>&minus;1</sub>))</div>
-<dl><dt>z<sub>t</sub></dt><dd>update gate: one gate doing the forget and input jobs together (keep 1 &minus; <i>z</i>, write <i>z</i>)</dd><dt>r<sub>t</sub></dt><dd>reset gate: how much of the old state the candidate may look at</dd></dl></div>
-<p>The same interpolating, additive trick with three weight blocks instead of four, so at equal width a GRU has exactly 3/4 of an LSTM's parameters: 3<i>n</i>(<i>n</i> + <i>m</i> + 1) against 4<i>n</i>(<i>n</i> + <i>m</i> + 1) for <i>n</i> units and <i>m</i> inputs <i class="nl d">derived</i> (PyTorch keeps two bias vectors, so +2 instead of +1: the toy's recurrent layers, <i>n</i> = 8, <i>m</i> = 9, have 456 against 608). Quality is usually comparable, so the GRU's real advantage is a quarter fewer parameters at the same width.</p>
-<details class="dp"><summary>GRU against LSTM: what the side-by-side studies found <span class="mute">(under 1 min)</span></summary><div class="b"><p>Chung et al. 2014 "could not make concrete conclusion on which of the two gating units was better"; Jozefowicz et al. 2015 found that "adding a bias of 1 to the LSTM's forget gate closes the gap between the LSTM and the GRU"; Greff et al. 2015's search over eight LSTM variants found none significantly better than the standard LSTM, with the forget gate and the output activation its most critical parts.</p></div></details>
-<p><b>All four cells on any sequence.</b> The widget beside this runs the LSTM, the GRU, the plain RNN and the plain RNN trained only on short sequences, gate by gate, on a key and length you choose; the bottom line shows what each would answer if "?" came now. Switch to the plain RNN: no gate, and the answer drifts to a guess. <b>Predict</b> whether the fourth model, a plain RNN trained only on short sequences, holds the key at length 120.</p>
+<section id="sm-time">
+<h2><span class="num">4</span>Slopes through time: why is a far word hard to learn from?</h2>
+<p class="sm-def"><b>Backpropagation through time</b>: to learn, the slope of the loss goes back from the last word to the first, through the same layer once per word. Each word multiplies it by one factor.</p>
+<p>It is lesson 8's story, with forty words in place of twenty layers.</p>
+<h3>By hand: 3 words and 40 words</h3>
+<p>Take our network after "urgent" and let words with the number 0 follow. The state climbs to 0.9575 and stays there, because tanh(2 × 0.9575) is 0.9575 again. A fine memory: it would still say "urgent" after a thousand words.</p>
+<p>Now, if the state had been a little different, how much would the next one change?</p>
+<ol>
+<li>Push the state up by 0.01, from 0.9575 to 0.9675.</li>
+<li>The next state is tanh(2 × 0.9675) = tanh(1.935) = 0.9591 instead of 0.9575.</li>
+<li>So a push of 0.01 arrives as 0.0016, about a sixth. For smaller and smaller pushes the factor becomes 0.166.</li>
+</ol>
+<p>Every further word leaves only a sixth of what is left:</p>
+<ul>
+<li>after 3 words: 0.166 × 0.166 × 0.166 = 0.0046;</li>
+<li>after 40 words: 0.166 multiplied forty times, about 7 × 10<sup>−32</sup>.</li>
+</ul>
+<p>If the number of "urgent" were wrong, the loss at the end could not say so: as long as the slope stays that small, its steps move nothing. This is the <b>vanishing gradient</b>.</p>
+<p><b>What makes the memory safe makes it deaf.</b> The state holds because tanh is flat out there: small disturbances do not get through. But a correction is a small disturbance too.</p>
+<details class="sm-why"><summary>Why 0.166? And can it also explode?</summary>
+<p>The slope of tanh is 1 − (its result)²: steepest at 0, where it is 1, and flat near −1 and 1. Here the result is 0.9575, so 1 − 0.9168 = 0.0832. The weight 2 stands in front: 2 × 0.0832 = 0.166.</p>
+<p>At a state of 0 the factor is 2 × 1 = 2, and forty words would give 2 multiplied forty times, about 10<sup>12</sup>: an <b>exploding gradient</b>. That one has a simple cure, <b>gradient clipping</b>: if the list of all slopes is longer than a limit, shrink it to the limit and keep its direction. Every network in this lesson is trained with it. For slopes that vanish there is nothing left to stretch.</p></details>
+<h3>Measured: the memory is there</h3>
+<p>A test of memory. The first word is "urgent" or "calm", and it is the answer. Then come filler words ("the shop is on my street and ...") that say nothing. The network is a plain recurrent one with a state of 32.</p>
+<p><b>The tempting wrong idea</b> is that a far word is lost because 32 numbers are too small a memory. So we trained the network on short messages only, with 1 to 10 fillers, and then asked it about long ones. After 40, 80, 200 and even 1,000 filler words it was right for all 500 messages, in ten runs of ten. Room is not the trouble. Now let it <i>learn</i> from long messages.</p>
+<h3>Measured: the way back is not</h3>
+<p><b>Before any training,</b> take the slope of the final score for each word's list of numbers. How large is it (the length of that list) at the first word, compared with the last? With 40 fillers, 7 × 10<sup>−13</sup>. So about a half is left after every word, where our example by hand left a sixth: the factor depends on the weights and on where the state sits.</p>
+<details class="sm-why"><summary>Where does the half come from?</summary>
+<p>By hand the weight was 2 and tanh was flat. Here the state is still near 0, where tanh is steep, but the weights are small: PyTorch draws the 32 × 32 weights of the old state with a standard deviation of 1 ÷ √(3 × 32) = 0.102. By lesson 8's rule, √n × sd, a list that passes through such a table keeps √32 × 0.102 = 0.58 of its size, and so does a list of slopes on its way back. The slope of tanh, at most 1, takes a little more.</p></details>
+<p><b>Then the training.</b> A failure can be the fault of the settings, so we searched: four step sizes for Adam, up to 80 passes over 1,500 messages, ten starts each. A run has learned if it gets at least 99% of 500 new messages right.</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>filler words</th><th class="n">slope, first ÷ last, before training</th><th class="n">runs that learned, of 10, best step size</th></tr></thead><tbody>
+<tr><td>20</td><td class="n">6 × 10<sup>−7</sup></td><td class="n">10</td></tr>
+<tr><td>40</td><td class="n">7 × 10<sup>−13</sup></td><td class="n">9</td></tr>
+<tr><td>80</td><td class="n">8 × 10<sup>−25</sup></td><td class="n">0</td></tr>
+<tr><td>200</td><td class="n">1 × 10<sup>−60</sup></td><td class="n">0</td></tr>
+</tbody></table></div>
+<p class="small">The slope is typical of ten starts. The step size is chosen on 500 further messages, not on the test. Ten runs are few: a difference of two or three between two rows can be luck.</p>
+<p><b>What the slope column does not tell.</b> It is the slope <i>before</i> training, and training can enlarge it. In the runs that learned at 40 with step size 0.001, it had grown to 0.0004 or more shortly before. So a tiny starting slope makes learning late and uncertain, not impossible.</p>
+<p>At 80 and 200 fillers no run learned within 80 passes. Another start helps: hand the state on as it is (recurrent weights 1 from each number to itself, 0 elsewhere). Then the weights take nothing away, only tanh does: about 0.83 of the slope is left after every word instead of 0.50. After 80 words we measured 4 × 10<sup>−7</sup> instead of 8 × 10<sup>−25</sup>, and 6 of 10 runs learned. The idea is from <a href="https://arxiv.org/abs/1504.00941" target="_blank" rel="noopener noreferrer">Le, Jaitly and Hinton, 2015</a>.</p>
+<p class="sm-ml"><b>A plain recurrent network can hold a memory that it hardly learns.</b> The memory was there; learning to use it was the trouble.</p>
+<details class="sm-why"><summary>Is a larger slope enough? And does patience help?</summary>
+<p>Not enough: the slope also grew in runs that failed. Patience helps a little. With up to 300 passes at the smallest step size, one of ten learned at 80, after 161 passes. The step size counts more: at 40 fillers, with 0.001, 9 of 10 runs learned; with 0.005, 3 of 10.</p></details>
+<details class="sm-why"><summary>Adam enlarges small slopes. Why is that not enough here?</summary>
+<p>In lesson 8 Adam rescued twenty layers, because each layer has its own weights and Adam scales each weight's steps separately. Here all words share the same weights. The slope of a shared weight is a sum over all words, and with 40 fillers, at the start, the last ones say about a million million times more than the first. Adam enlarges the sum, not the whisper in it.</p></details>
+<div class="sm-recap"><div class="k">So far</div><p>The slope multiplies once per word, so far words teach late or not at all, although the network could remember them. <b>Next:</b> a state that is not squeezed at every word.</p></div>
 </section>
-</div>
-<div class="s3R"><div class="s3side"><div class="card" id="mm">
-<h4>All four cells on any sequence: the gated cells hold the key, the plain RNN trained on the same lengths loses it</h4>
-<div class="seg" id="mm-mode" role="group" aria-label="Cell"><button class="on" data-m="lstm" aria-pressed="true">LSTM</button><button data-m="gru" aria-pressed="false">GRU</button><button data-m="rnn" aria-pressed="false">Plain RNN</button><button data-m="rnn_short" aria-pressed="false">Plain RNN, short training</button></div>
-<div class="ctlrow"><label>Key <select id="mm-key" aria-label="Key"><option value="0">a</option><option value="1" selected>b</option><option value="2">c</option><option value="3">d</option></select></label><label>Length <b id="mm-Tv"></b><input type="range" id="mm-T" min="8" max="120" value="40" aria-label="Sequence length"></label><button id="mm-new">New distractors</button></div>
-<div id="mm-svg"></div>
-<div class="an-cap" id="mm-cap"></div>
-<div class="an-ctl" id="mm-ctl"></div>
-<div class="an-cnt" id="mm-cnt"></div>
-<p class="small mute">Trained weights (8 units; LSTM 644 parameters, GRU 492, plain RNN 188), PyTorch's arithmetic (checked to 7.5e-8, <code>src/check_cells.py</code>). A widget: pick a cell, a key and a length, then step through; it opens on the answer. Gate by gate at the key, the first distractor and "?". Gates white (0) to green (1); states blue (+) and orange (&minus;). GRU <i>z</i> in Cho et al.'s convention (share written; PyTorch's <i>z</i> is 1 &minus; <i>z</i>).</p>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sm-ttl">Safe and deaf: the next state against the state</div>
+<div class="sm-fig" id="sm-flf"></div>
+<p class="sm-cap">The curve is tanh(2 × state). In the middle a small push comes out twice as large. At 0.9575, where the memory rests, the curve is almost flat.</p>
+</div><div class="card">
+<div class="sm-ttl">The slope at each word of a sentence, before training</div>
+<div class="sm-fig" id="sm-slf"></div>
+<p class="sm-cap">Plain network, 1 + 40 words, typical of ten starts. The slope at the last word is 1. Each mark is 1,000 times smaller than the one above.</p>
 </div></div></div></div>
 
 <div class="s3sp"><div class="s3L">
-<section id="rd-mem">
-<h2>Measured: who learns to remember</h2>
-<p>The memory task as an experiment: each cell trained from scratch on sequences up to 10, 20, 50 or 100 symbols long, at three learning rates (0.003, 0.01, 0.03) and three seeds, 3,000 Adam steps of 64 sequences, gradient norm clipped at 1; then tested on 2,000 fresh sequences at each length from 5 to 200.</p>
-
-<p><b>The plain RNN can hold a memory but cannot learn one from long sequences:</b> trained on lengths up to 10 it solved the task in <span id="rd-m-r10"></span> of 9 runs, and two of those hold the key correctly at every test length up to 200; trained on lengths up to 50 or 100 it solved it in none of 18, ending at 25% (chance) or 50% (one bit of the key kept). <b>The gated cells learn it at every training length:</b> <span id="rd-m-g"></span>. This is Bengio et al.'s 1994 diagnosis on a laptop: the trouble is the gradient that must find the key (the gradient section above), not the capacity to store it.</p>
-<p class="small mute">Toy scale, said plainly: 8 units, one task, nine runs per setting; it shows the mechanism, not how real language models compare. Scripts and every run's numbers: <code>src/model/train_memory.py</code>, <code>runs/memory_results.json</code>.</p>
+<section id="sm-lstm">
+<h2><span class="num">5</span>LSTM: keep, and add</h2>
+<p class="sm-def"><b>LSTM</b> (long short-term memory): a recurrent network with a second state, its <b>memory</b>, that is not squeezed at every word. The memory is multiplied by a share and added to. The shares come from small learned units called <b>gates</b>.</p>
+<h3>One memory number by hand</h3>
+<p class="sm-key">new memory = keep × old memory + add × new content</p>
+<p>"keep" and "add" are shares between 0 and 1. Read "urgent the shop ...", starting from a memory of 0. (All shares and contents are made up. A real cell squeezes the new content with a tanh, so 1 is its upper end.)</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>word</th><th class="n">keep</th><th class="n">add</th><th class="n">new content</th><th>new memory</th></tr></thead><tbody>
+<tr><td>urgent</td><td class="n">0.98</td><td class="n">1</td><td class="n">1</td><td>0.98 × 0 + 1 × 1 = 1</td></tr>
+<tr><td>the</td><td class="n">0.98</td><td class="n">0.02</td><td class="n">0.5</td><td>0.98 × 1 + 0.02 × 0.5 = 0.99</td></tr>
+<tr><td>shop</td><td class="n">0.98</td><td class="n">0.02</td><td class="n">−0.5</td><td>0.98 × 0.99 − 0.02 × 0.5 = 0.96</td></tr>
+</tbody></table></div>
+<p>Where do the shares come from? An LSTM carries two things: the <b>memory</b>, and the <b>state</b> of section 3, which it shows to the rest of the network. A <b>gate</b> is a unit with a sigmoid: it looks at the new word and at the last state, makes a score, and the sigmoid turns the score into a share. A score of 4 gives 1 ÷ (1 + e<sup>−4</sup>) = 0.98. A score of −4 gives 0.02. So a network can learn "at filler words, keep everything and add nothing".</p>
+<h3>Why this protects the slope</h3>
+<p>Push the old memory up by 0.01, and the new one goes up by 0.98 × 0.01. Nothing is squeezed, so along the memory the factor for one word is simply <b>the keep share</b>. After 40 words:</p>
+<ul>
+<li>keep 0.98: 0.98 multiplied forty times is 0.45. Almost half of the slope arrives.</li>
+<li>keep 0.73, a score of 1: about 3 × 10<sup>−6</sup>.</li>
+<li>keep 0.5, a score of 0: about 9 × 10<sup>−13</sup>.</li>
+</ul>
+<p>As in lesson 8's residual connection, we add to what is there. But shares below 1 multiply too. <b>An LSTM is better, not a cure.</b></p>
+<h3>The whole cell, by its usual names</h3>
+<div class="tw"><table class="sm-t"><thead><tr><th>in our words</th><th>usual name</th><th>what it does</th></tr></thead><tbody>
+<tr><td>keep</td><td>forget gate</td><td>share of the old memory that stays (1 forgets nothing)</td></tr>
+<tr><td>add</td><td>input gate</td><td>share of the new content that is written</td></tr>
+<tr><td>new content</td><td>candidate</td><td>what could be written, squeezed by a tanh to between −1 and 1</td></tr>
+<tr><td>show</td><td>output gate</td><td>share of the memory that is passed on: state = show × tanh(memory)</td></tr>
+</tbody></table></div>
+<p>"show" lets the memory hold something that is not needed yet. All four look at the new word and the last state, each with its own weights. The memory's usual name is <b>cell state</b>.</p>
+<p>So there is <b>a second road for the slope</b>: the memory makes the state (last row), and the state goes into the next shares and the next new content. The two add up at every word. Measured before training, at a share of 0.5, about 0.63 is left after every word instead of 0.5. After 40 words that is 10<sup>−8</sup>: more, but still tiny.</p>
+<p>A smaller relative, the <b>GRU</b>, has one state and two gates: new state = keep × old state + (1 − keep) × new content. The second gate (reset) decides how much of the old state the new content may see. (The Advanced tab runs both cells.)</p>
+<h3>Measured: start the gate open</h3>
+<p>The memory test and the search of section 4 again, with three LSTMs. They differ only in the base of the keep gate <i>before</i> training: sigmoid(0) = 0.5, sigmoid(1) = 0.73 and sigmoid(4) = 0.98. (PyTorch starts it near 0.) The base is only a start: training moves it, and the shares are still worked out anew at every word. Runs that learned, of 10, each with its best step size:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>network</th><th class="n">20</th><th class="n">40</th><th class="n">80</th><th class="n">200 fillers</th><th class="n">passes needed at 40, step 0.001</th></tr></thead><tbody>
+<tr><td>plain (section 4)</td><td class="n">10</td><td class="n">9</td><td class="n">0</td><td class="n">0</td><td class="n">28</td></tr>
+<tr><td>LSTM, keeps about 0.5 (PyTorch's start)</td><td class="n">10</td><td class="n">7</td><td class="n">0</td><td class="n">0</td><td class="n">32</td></tr>
+<tr><td>LSTM, keeps about 0.73</td><td class="n">10</td><td class="n">10</td><td class="n">10</td><td class="n">0</td><td class="n">10</td></tr>
+<tr class="on"><td>LSTM, keeps about 0.98</td><td class="n">10</td><td class="n">10</td><td class="n">10</td><td class="n">10</td><td class="n">2</td></tr>
+<tr><td>plain, identity start</td><td class="n">10</td><td class="n">10</td><td class="n">6</td><td class="n">0</td><td class="n">8</td></tr>
+</tbody></table></div>
+<p class="small">Passes: the middle one of the runs that learned.</p>
+<p><b>The open gate helps.</b> Started at 0.98, and with its best step size, the LSTM learned at 200 fillers in every run, and quickly: at 40 fillers after 2 passes, where the plain network needed 28 with the same step size. With PyTorch's start the LSTM did no better here than the plain network, although its starting slope is larger (10<sup>−8</sup> against 7 × 10<sup>−13</sup>). So the starting slope alone does not say who learns. We did not look into why.</p>
+<p><b>In your own code:</b> start the keep gate at a base of 1. That is old advice (<a href="https://doi.org/10.1162/089976600300015015" target="_blank" rel="noopener noreferrer">Gers and others, 2000</a>; <a href="https://proceedings.mlr.press/v37/jozefowicz15.pdf" target="_blank" rel="noopener noreferrer">Jozefowicz and others, 2015</a>). Try 4 only if something must be remembered for very long. A model must also forget.</p>
+<details class="sm-why"><summary>How far does an LSTM reach on real text?</summary>
+<p>Not far either. An LSTM trained to continue text used about the last 200 words, and beyond the last 50 it no longer cared about their order (<a href="https://arxiv.org/abs/1805.04623" target="_blank" rel="noopener noreferrer">Khandelwal and others, 2018</a>).</p></details>
+<div class="sm-recap"><div class="k">So far</div><p>The LSTM adds to its memory and keeps a share of it, so slopes reach much further, above all if the gate starts open. <b>Next:</b> one word was all it had to remember. What about a whole message?</p></div>
 </section>
-</div>
-<div class="s3R"><div class="s3side"><div class="card" id="mr">
-<h4>The plain RNN learns the task only from short sequences; the gated cells learn it at every training length</h4>
-<div class="seg" id="mr-tm" role="group" aria-label="Training length"><button data-v="10" aria-pressed="false">trained up to 10</button><button data-v="20" aria-pressed="false">up to 20</button><button class="on" data-v="50" aria-pressed="true">up to 50</button><button data-v="100" aria-pressed="false">up to 100</button></div>
-<div class="leg"><span><i class="ln" style="background:var(--c3)"></i>LSTM</span><span><i class="ln" style="background:var(--c4)"></i>GRU</span><span><i class="ln" style="background:var(--c2)"></i>plain RNN</span></div>
-<div id="mr-svg"></div>
-<div class="out" id="mr-n"></div>
-<p class="small mute" id="mr-note"></p>
+</div><div class="s3R"><div class="s3side"><div class="card" id="sm-gac">
+<div class="sm-ttl">One memory number, three words</div>
+<div class="sm-fig" id="sm-gaf"></div>
+<div class="an-ctl" id="sm-gak"></div>
+<p class="sm-cap an-cap" id="sm-gat"></p>
+</div><div class="card">
+<div class="sm-ttl">The slope at each word, before training</div>
+<div class="sm-fig" id="sm-s2f"></div>
+<p class="sm-cap">Typical of ten starts. The LSTM's slope fades more slowly than the keep share alone predicts, because it can also travel through the state into the new content.</p>
+</div><div class="card">
+<div class="sm-ttl">Every run as a dot: right on new messages</div>
+<div class="chips" id="sm-dob"><button data-m="plain" class="on">plain</button><button data-m="LSTM, PyTorch">LSTM 0.5</button><button data-m="LSTM, keep 0.73">LSTM 0.73</button><button data-m="LSTM, keep 0.98">LSTM 0.98</button><button data-m="plain, identity start">plain, identity</button></div>
+<div class="sm-fig" id="sm-dof"></div>
+<p class="sm-cap">Ten runs at each distance, each network with its best step size. They learn it, or they guess: there is almost nothing in between.</p>
 </div></div></div></div>

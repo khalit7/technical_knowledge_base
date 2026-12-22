@@ -1,109 +1,118 @@
-<div class="s3sp"><div class="s3R"><div id="stg-s2s"></div></div><div class="s3L">
-<section id="rd-s2s">
-<h2>Seq2seq, the bottleneck, and attention</h2>
-<p>Translation maps a sequence to a sequence of a different length. The <b>encoder-decoder</b> answer of 2014: an encoder RNN reads the source and its final state becomes a fixed-size vector <i>c</i>; a decoder RNN, started from <i>c</i>, writes the target one word at a time, feeding back the word it just wrote (<a href="https://arxiv.org/abs/1406.1078" target="_blank" rel="noopener noreferrer">Cho et al. 2014</a>, who also gave <i>c</i> to the decoder at every step; <a href="https://arxiv.org/abs/1409.3215" target="_blank" rel="noopener noreferrer">Sutskever, Vinyals and Le 2014</a>). Everything about the source passes through one vector of fixed size, however long the sentence: Sutskever et al.'s 4-layer, 1,000-cell LSTM (384M parameters) had to fit every sentence in 8,000 numbers (cell and hidden state of every layer). <a href="https://arxiv.org/abs/1409.1259" target="_blank" rel="noopener noreferrer">Cho et al.</a> found their smaller encoder-decoder's performance "degrades rapidly as the length of the sentence and the number of unknown words increase", and Bahdanau et al. built attention on that observation.</p>
-<details class="dp"><summary>Sutskever et al.'s result <span class="mute">(under 1 min)</span></summary><div class="b"><p>The model used 1,000-dimension embeddings. An ensemble of five scored 34.81 BLEU on WMT'14 English to French against 33.30 for the phrase-based baseline, "the first time that a pure neural translation system outperforms a phrase-based SMT baseline on a large scale MT task".</p></div></details>
-<p><b>The toy:</b> a translation that only memory can solve, copying a string of digits. Two models with the same GRU encoder and decoder (16-dimension embeddings, 32 units) and the same training, differing only in the context vector: the encoder's last state at every step (the fixed vector, as Cho et al.) or attention over all encoder states. Fig. 4 runs both on 12 digits of π with their trained weights (13,836 and 15,948 parameters, 8-bit; accuracy within a few points of full precision; greedy decoding; outputs equal to PyTorch's on 8 references).</p>
-<p class="try"><b>Predict</b> how many of the 12 digits the fixed vector gets right before step 3. Then type 25 digits, past the longest training string (20).</p>
+<div class="s3sp"><div class="s3L">
+<section id="sm-neck">
+<h2><span class="num">6</span>The bottleneck: a whole message in one list</h2>
+<p class="sm-def"><b>Encoder and decoder</b> (sequence to sequence, seq2seq): one recurrent network, the encoder, reads the text and hands its last state over. A second one, the decoder, starts from that state and writes a new text, word by word.</p>
+<p>Neural translation worked like this in 2014. Look at what passes from one to the other: one list of numbers, always of the same size, whether the message has 5 words or 50. This is the <b>bottleneck</b>.</p>
+<p>A new trouble: in sections 4 and 5 there was <i>one</i> thing to remember for long. Now there are many at once.</p>
+<h3>One step of the writer</h3>
+<p>Take the simplest text to write: an order number, read once and then written down from memory. It is 4711, and the decoder has just written the 4.</p>
+<ol>
+<li><b>It reads</b> the digit it just wrote, the 4, as a list of 16 numbers from an embedding. The encoder's 32 numbers are written behind it, so the input is one list of 48. (The encoder's list does two jobs: it is the decoder's first state, and it comes in again at every step.)</li>
+<li><b>It makes a new state</b> from its old state and this input, by the rule of the GRU (section 5). Encoder and decoder are both GRUs.</li>
+<li><b>It scores the answers,</b> from the new state and the same input. There are eleven: the ten digits and "end". Say 7 gets a score of 5, 1 gets 3, and the other nine get 0.</li>
+<li><b>Softmax</b> turns the scores into shares. e<sup>5</sup> = 148.4, e<sup>3</sup> = 20.1 and nine times e<sup>0</sup> = 1: together 177.5. So 7 has 148.4 ÷ 177.5 = 0.84, and 1 has 0.11.</li>
+<li><b>It writes the digit with the largest share,</b> 7. At the next step it reads that 7, and so on, until it writes "end". (Before the first digit there is nothing to read, so it gets a special sign, "start".)</li>
+</ol>
+<p>(During training it is given the true digit to read, not its own.)</p>
+<h3>How much fits?</h3>
+<ol>
+<li>The encoder reads a random number, digit by digit. Its last state, 32 numbers, is all the decoder gets.</li>
+<li>Training: batches of 128 numbers with 3 to 20 digits. Again we did not trust one setting: 6,000 steps, then four times as many, then the same number with a step size that falls from 0.01 to 0.0002: large steps to get near, small ones to settle (lesson 9).</li>
+<li>Test: 1,000 new numbers of each length. Every digit must be right. Ten runs for each setting.</li>
+</ol>
+<div class="tw"><table class="sm-t"><thead><tr><th>digits</th><th class="n">6,000 steps</th><th class="n">24,000 steps</th><th class="n">24,000, falling step size</th></tr></thead><tbody>
+<tr><td>8</td><td class="n">62% (56% to 74%)</td><td class="n">95% (87% to 99%)</td><td class="n">100% (99% to 100%)</td></tr>
+<tr><td>12</td><td class="n">3% (0.9% to 4%)</td><td class="n">38% (8% to 67%)</td><td class="n">90% (86% to 93%)</td></tr>
+<tr><td>16</td><td class="n">0% (0% to 0.1%)</td><td class="n">2% (0% to 9%)</td><td class="n">44% (37% to 50%)</td></tr>
+<tr><td>20</td><td class="n">0% (0% to 0%)</td><td class="n">0% (0% to 0%)</td><td class="n">3% (2% to 5%)</td></tr>
+</tbody></table></div>
+<p class="small">Whole numbers right: average of ten runs, in brackets the lowest and the highest.</p>
+<p>Read the row of twelve digits: 3%, 38%, 90%. The network is the same; only the training differs. <b>The tempting wrong idea</b> was that 32 numbers cannot hold twelve digits. The last column shows that they can: nine of ten such numbers come back whole, from nothing but the list.</p>
+<p><b>What is left of the bottleneck</b> shows at twenty digits. Our best training brings back 3% of them. Is that the list or the training? A list of 64 numbers, trained in the same way, brings back 68%, so with this training the size of the list counts. What the table cannot say is how far a better training would take the 32. But each new digit must fit into the same list, and the list does not grow with the text.</p>
+<p>Real translators met the same wall: a small encoder and decoder of 2014 got worse quickly as sentences grew longer (<a href="https://arxiv.org/abs/1409.1259" target="_blank" rel="noopener noreferrer">Cho and others, 2014</a>).</p>
+<div class="sm-recap"><div class="k">So far</div><p>One list of fixed size must carry everything, and the longer the text, the less of it gets through. But the encoder had a state after <i>every</i> word, and we threw all but the last away. <b>Next:</b> keep them.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sm-ttl">What passes from the reader to the writer</div>
+<div class="sm-fig" id="sm-nkf"></div>
+</div><div class="card">
+<div class="sm-ttl">Whole numbers right, by their length: every run</div>
+<div class="sm-fig" id="sm-nlf"></div>
+<p class="sm-cap">After 24,000 steps with a falling step size, ten runs each. Orange: a list of 32 numbers. Grey: a list of 64.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sm-att">
+<h2><span class="num">7</span>Attention: look back at every state</h2>
+<p class="sm-def"><b>Attention</b>: keep the state after every word. When you need something, compare a question with each state, turn the results into shares, and take the average of the states, weighted by these shares.</p>
+<h3>By hand, on three words</h3>
+<p>The words "urgent", "the" and "shop" left three states of two numbers each: (1, 0), (−1, 1) and (0, 1). The question is a list too: (2, 1). In a real network both come from learned weights; here we chose them.</p>
+<ol class="sx" id="sx-look">
+<li><b>Three states are kept.</b> Nothing is thrown away: one list per word.</li>
+<li><b>Score each state against the question.</b> Multiply matching places and add. "urgent": 2 × 1 + 1 × 0 = 2. "the": 2 × (−1) + 1 × 1 = −1. "shop": 2 × 0 + 1 × 1 = 1.</li>
+<li><b>Softmax: from scores to shares.</b> e to the power of each score is 7.389, 0.368 and 2.718, together 10.475. Divide each by the sum: 0.705, 0.035 and 0.259.</li>
+<li><b>The weighted average.</b> First number: 0.705 × 1 + 0.035 × (−1) + 0.259 × 0 = 0.670. Second number: 0.705 × 0 + 0.035 × 1 + 0.259 × 1 = 0.294. (With more digits, 0.295.)</li>
+</ol>
+<p>The answer, (0.670, 0.295), is mostly the state of "urgent", because that state fitted the question best. With letters, for the states $h_1$, $h_2$, and so on (the dot is "multiply and add"):</p>
+$$shares = softmax(question · h_1, question · h_2, ...)$$
+$$read out = share_1 × h_1 + share_2 × h_2 + ...$$
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="sm-lkc">
+<div class="sm-ttl">One question, three states</div>
+<div class="sm-fig" id="sm-lkf"></div>
+<div class="an-ctl" id="sm-lkk"></div>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sm-turn">
+<h3>The writer's step, with attention</h3>
+<p>Who asks? The decoder of section 6, before every digit. There the encoder's list had two jobs. The first stays: the decoder still starts from the encoder's last state. The second, coming in at every step, goes to the read-out. The number is 4711 again, and the 4 has just been written:</p>
+<ol>
+<li><b>It asks.</b> The state that wrote the 4 makes the question, through learned weights. It says, so to speak, "I need what comes after the 4".</li>
+<li><b>It looks back.</b> Each of the encoder's four states gets a score (in our copying networks from a small network, not by multiplying and adding). Say 0, 4, 1 and 0. Softmax: 1, 54.6, 2.7 and 1, together 59.3, so the shares are 0.017, 0.920, 0.046 and 0.017. The read-out is the average of the four states with these shares: nearly the state at the 7.</li>
+<li><b>It reads</b> the 4, as a list of 16 numbers. The read-out's 32 numbers are written behind it: one list of 48.</li>
+<li><b>It makes a new state</b> from its old state and this input.</li>
+<li><b>It scores the eleven answers,</b> from the new state and the same input. The state at the 7 is in there, so say 5 for the 7, 3 for the 1 and 0 for the others, as in section 6.</li>
+<li><b>It writes the digit with the largest share,</b> the 7, with 0.84. The new state asks the next question.</li>
+</ol>
+<p><b>How can a comparison find "after the 4"?</b> The encoder's state at the 7 was made from the state before it, so it can carry both: "a 7, and before it a 4".</p>
+<details class="sm-why"><summary>And if there are two 4s? And who teaches the question?</summary>
+<p>The states also carry what came earlier, so after two 4s they can differ. Our test numbers of twenty digits always repeat some digit, and they came back whole (next table).</p>
+<p>Nobody marks the right state in training. But score, softmax and average all pass slopes back, so a wrong digit also corrects the weights that made the question.</p></details>
+<p class="small">The small network is that of <a href="https://arxiv.org/abs/1409.0473" target="_blank" rel="noopener noreferrer">Bahdanau, Cho and Bengio</a>, 2014: the decoder's state and one encoder state go in, one score comes out.</p>
+<h3>Why this was the turning point</h3>
+<p><b>No bottleneck.</b> Nothing has to be packed into one list. The test of section 6 once more, with its best training (the falling step size):</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>whole number right, average of ten runs</th><th class="n">6 digits</th><th class="n">12 digits</th><th class="n">16 digits</th><th class="n">20 digits</th><th class="n">26 digits</th></tr></thead><tbody>
+<tr><td>one list of 32 numbers</td><td class="n">100%</td><td class="n">90%</td><td class="n">44%</td><td class="n">3%</td><td class="n">0%</td></tr>
+<tr class="on"><td>with a look back</td><td class="n">100%</td><td class="n">100%</td><td class="n">100%</td><td class="n">100%</td><td class="n">15%</td></tr>
+</tbody></table></div>
+<p>Twenty digits was the longest number in training. Beyond that attention fails too: it removed the bottleneck, but the network does not go further than it practised. We did not look into why.</p>
+<p><b>No long way back.</b> From the end to the first word it is one step, not forty. Back to the messages of section 4, where the answer is only yes or no. We gave that plain network a look back. Its last state asks one question, and the answer is scored from that state and the read-out. At 40 filler words the slope at the first word is now 0.035 of the last one, instead of 7 × 10<sup>−13</sup>. (Not 1: the last word also reaches the answer directly, through the last state. The first has only its share of the average: untrained, about 1 ÷ 41 on average.) It learned in ten runs of ten at every distance, up to 400 fillers, with the first step size we took.</p>
+<h3>What it costs</h3>
+<p>Every state must be kept, and every question is compared with every state. If each word of a text looks at each word, 1,000 words cost 1,000 × 1,000 = one million scores, and twice the words cost four times as much.</p>
+<details class="sm-why"><summary>Do the shares show what the network "thinks"?</summary>
+<p>Only partly. In the memory test at 40 fillers, all ten runs were right every time. Two of them put nearly all the weight on the first word, as you would expect. Six did so for only one of the two answers: for "calm", say, and with "urgent" they spread the weight evenly over the filler words. (Their states carry the answer too: if it was not "calm", it was "urgent".) The last two did that for both answers. Same task, same score, three ways to look.</p></details>
+<div class="sm-recap"><div class="k">So far</div><p>Attention reads any earlier state in one step. Up to the lengths seen in training, neither distance nor the size of one list limited it. <b>Next:</b> if it can reach everything, what is the recurrent network still for?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sm-ttl">Whole numbers right, one list against a look back</div>
+<div class="sm-fig" id="sm-cpf"></div>
+<p class="sm-cap">Every run a dot, ten each, both after 24,000 steps with a falling step size. Orange: one list of 32 numbers. Green: with a look back. Training had 3 to 20 digits.</p>
+</div></div></div></div>
+
+<details class="sm-why sm-wide" id="sm-watch"><summary>Watch two trained networks copy a number, digit by digit (3D)</summary>
+<div class="s3sp"><div class="s3L">
+<p>The figure runs two trained networks on twelve digits of π, 314159265358, and you can type your own number. Both were trained for 6,000 steps, so the one without attention is weaker than in the table above.</p>
 <ol class="sx" id="sx-s2s">
-<li><b>The encoder reads the digits.</b> A GRU reads one digit per step, and each state is a strip of 32 numbers (blue positive, orange negative): 32 numbers per digit, each strip built from the one before.</li>
-<li><b>The bottleneck.</b> The fixed-vector model hands the decoder only the last strip, <i>h</i><sub><span data-s2="L">12</span></sub>: <span data-s2="H">32</span> numbers must carry all <span data-s2="L2">12</span> digits. The other strips fade: the decoder never sees them.</li>
-<li><b>The fixed vector writes the copy.</b> Every output reads the same vector (the streams all leave the last strip). It gets <span data-s2="fr">8</span> of <span data-s2="L3">12</span> digits right<span data-s2="fwc">; the first wrong one is output 7, where it wrote 5 for 2</span>.</li>
-<li><b>Attention keeps every state.</b> The attention model scores all <span data-s2="L4">12</span> strips for output <span data-s2="t">7</span> and takes a softmax: each column is a weight, each stream as dense as its weight. <span data-s2="tw">60%</span> of the weight is on input <span data-s2="tj">7</span> ("<span data-s2="tx">2</span>"), so the right digit is read where it is.</li>
-<li><b>One row of weights per output.</b> Every output does the same: the rows form the alignment matrix, and on a copy task it is a diagonal, each output reading its own input. The last row, the end marker, spreads its weight.</li>
-<li><b>Attention writes the copy.</b> <span data-s2="ar">12</span> of <span data-s2="L5">12</span> digits right, and the end marker in place: nothing had to be squeezed through one vector.</li>
+<li><b>The encoder reads.</b> One digit per step. Each upright strip is the state after that digit: 32 numbers, blue above 0, orange below.</li>
+<li><b>One list.</b> Without attention only the last of the <span data-s2="L">12</span> strips is passed on: <span data-s2="H">32</span> numbers for all <span data-s2="L2">12</span> digits.</li>
+<li><b>The decoder writes from it.</b> It gets <span data-s2="fr">8</span> of <span data-s2="L3">12</span> digits right<span data-s2="fwc">; the first wrong one is output 7, where it wrote 5 for 2</span>.</li>
+<li><b>With attention all <span data-s2="L4">12</span> strips stay.</b> Before it writes output <span data-s2="t">7</span>, the decoder scores every strip. Each column on the floor is a share: <span data-s2="tw">60%</span> goes to input <span data-s2="tj">7</span>, the digit <span data-s2="tx">2</span>.</li>
+<li><b>One row of shares per output.</b> To copy a number, each output looks at its own input, so the rows form a diagonal.</li>
+<li><b>The copy.</b> <span data-s2="ar">12</span> of <span data-s2="L5">12</span> digits right.</li>
 </ol>
 <div class="sq-ctl"><label>Digits <input type="text" id="sa-in" inputmode="numeric" aria-label="Digits to copy"></label><label>Length <b id="sa-lenv">12</b><input type="range" id="sa-len" min="2" max="30" value="12" aria-label="Random string length"></label><button id="sa-rand">Random digits</button></div>
 <div class="msg" id="sa-msg"></div>
 <div class="out small" id="sa-out"></div>
-<p class="small mute">A one-way encoder where Bahdanau et al. used a bidirectional one. Strips: 32 numbers per digit. Streams: the attention weights (density) or the single vector.</p>
-
-<p><b>The formula.</b> <a href="https://arxiv.org/abs/1409.0473" target="_blank" rel="noopener noreferrer">Bahdanau, Cho and Bengio</a> (2014, published at ICLR 2015) kept every encoder state <i>h<sub>j</sub></i> (from a bidirectional RNN, so each state sees the whole sentence) and, at every output step <i>i</i>, let the decoder choose which to read:</p>
-<div class="fm"><div class="eq"><i>e<sub>ij</sub></i> = <i>v</i><sup>⊤</sup> tanh(<i>W s</i><sub><i>i</i>&minus;1</sub> + <i>U h<sub>j</sub></i>), &nbsp; α<sub><i>ij</i></sub> = softmax<sub><i>j</i></sub>(<i>e<sub>ij</sub></i>), &nbsp; <i>c<sub>i</sub></i> = Σ<sub><i>j</i></sub> α<sub><i>ij</i></sub> <i>h<sub>j</sub></i></div>
-<dl><dt>s<sub>i&minus;1</sub></dt><dd>the decoder's state before writing word <i>i</i></dd><dt>e<sub>ij</sub></dt><dd>"alignment" score: how well source position <i>j</i> matches what the decoder needs now; a small network, so this is called additive attention</dd><dt>c<sub>i</sub></dt><dd>a fresh context vector for every output word, fed to the decoder with the previous word</dd></dl></div>
-<p>The decoder now reads as many numbers as the source has states, so nothing has to be squeezed. In the paper's Table 1, trained on sentences up to 50 words, the attention model (RNNsearch-50) scored 26.75 BLEU against 17.82 without it (RNNencdec-50), and even the attention model trained up to 30 words (21.50) beat the plain one trained up to 50; RNNsearch-50 "shows no performance deterioration even with sentences of length 50 or more" (Figure 2). The weights α are soft word alignments, readable as a matrix. A year later <a href="https://arxiv.org/abs/1508.04025" target="_blank" rel="noopener noreferrer">Luong, Pham and Manning</a> scored with a plain <b>dot</b> product, <i>h<sub>t</sub></i><sup>⊤</sup><i>h̄<sub>s</sub></i>; the transformer's softmax(<i>QK</i><sup>⊤</sup>/√<i>d<sub>k</sub></i>)<i>V</i> is that dot score with a scale and separate projections for queries, keys and values.</p>
-</section>
-</div></div>
-
-<div class="s3sp"><div class="s3L">
-<p>What the toy reproduces: the fixed vector copies 6 digits almost always (96%) and 12 almost never (4%), so 32 numbers are not enough for a dozen digits; reversing the source alone lifts 10 digits from 24% to 68% (Sutskever et al.'s effect); attention copies every trained length perfectly. What it adds: <b>attention fixed the bottleneck, not length generalisation</b>. Past 20 digits it degrades too (93% whole strings at 22, 1% at 26), and Bahdanau et al. claim no deterioration only for RNNsearch-50, the model trained on the longer sentences. Toy scale: digits, not language, two seeds.</p>
-<div class="co corr"><div class="t">Correction: "seq2seq quality collapses on long inputs" was not universal</div>Sutskever et al.: "Surprisingly, the LSTM did not suffer on very long sentences", which they credit to feeding the source <b>reversed</b>, so the first source words sit next to the first target words ("many short term dependencies"; test BLEU 25.9 to 30.6, perplexity 5.8 to 4.7, §3.3). The collapse belongs to smaller, unreversed encoder-decoders (Cho et al.'s, Bahdanau et al.'s RNNencdec).</div>
-</div>
-<div class="s3R"><div class="s3side"><div class="card" id="sr">
-<h4>Reversing the source helps the fixed vector; attention copies every trained length and slips only past 20</h4>
-<div class="seg" id="sr-view" role="group" aria-label="Measure"><button class="on" data-v="seq_acc" aria-pressed="true">Whole string right</button><button data-v="tok_acc" aria-pressed="false">Digits right</button><button data-v="pos" aria-pressed="false">By position, 20 digits</button></div>
-<div class="leg"><span><i class="ln" style="background:var(--c2)"></i>fixed vector</span><span><i class="ln" style="background:var(--c5)"></i>fixed vector, source reversed</span><span><i class="ln" style="background:var(--c3)"></i>attention</span></div>
-<div id="sr-svg"></div>
-<div class="out" id="sr-n"></div>
-<p class="small mute">1,000 fresh strings per length, two seeds per model (the fainter line is the second), 6,000 Adam steps of 128 strings, lengths 3 to 20. The reversed model is the fixed-vector model fed the digits backwards, Sutskever et al.'s trick.</p>
-</div></div></div></div>
-
-<div class="s3sp"><div class="s3R"><div id="stg-wave"></div></div><div class="s3L">
-<section id="rd-wave">
-<h2>Convolutions for sequences: WaveNet</h2>
-<p>Recurrence is sequential: step <i>t</i> waits for step <i>t</i> &minus; 1, in training as in use. <a href="https://arxiv.org/abs/1609.03499" target="_blank" rel="noopener noreferrer">WaveNet</a> (van den Oord et al., DeepMind 2016) generated raw audio one sample at a time (16,000 samples a second in its speech experiments) with a stack of <b>causal convolutions</b>: each output sees only the past, and every position of a training clip is computed in parallel. A plain causal stack grows its receptive field by one sample per layer (the paper's Figure 2: 4 layers, filter 2, field 5). Dilating the filters (skipping 1, 2, 4, ... inputs) doubles the field every layer instead.</p>
-<p class="try"><b>Predict</b> the receptive field of 4 dilated layers before the last step. Fig. 5 traces one output back through the paper's Figure 3 stack (behind) and a plain stack of the same depth (in front).</p>
-<ol class="sx" id="sx-wave">
-<li><b>One output, two stacks.</b> The newest output sample (right) of a plain causal stack (front) and a dilated one (back), 4 layers each. Filters have width 2 and are causal: a unit sees its own time step and one earlier one, never the future.</li>
-<li><b>Layer 4.</b> The output reaches its own step and the one <span data-wv="d4">8</span> steps earlier in the dilated stack, 1 step earlier in the plain one: <span data-wv="n4d">2</span> units at this depth in each.</li>
-<li><b>Layer 3.</b> Dilation 4 against 1: the output now depends on <span data-wv="n3d">4</span> units in the dilated stack and <span data-wv="n3p">3</span> in the plain one.</li>
-<li><b>Layer 2.</b> Dilation 2 against 1: <span data-wv="n2d">8</span> units against <span data-wv="n2p">4</span>.</li>
-<li><b>Layer 1, the input.</b> Dilation 1 in both: <span data-wv="n1d">16</span> input samples against <span data-wv="n1p">5</span>, with no sample counted twice.</li>
-<li><b>Receptive field: <span data-wv="rd">16</span> samples against <span data-wv="rp">5</span>.</b> With dilations 1, 2, 4, 8 the field doubles every layer, 2<sup>4</sup> = 16 samples (<span data-wv="msd">1.00</span> ms at 16 kHz); without dilation each layer adds one, 4 + 1 = 5 (the paper's Figure 2; <span data-wv="msp">0.31</span> ms).</li>
-</ol>
-<p class="small mute">Filter width 2, as in the paper. Receptive field = 1 + (filter width &minus; 1) × sum of dilations <i class="nl d">derived</i>.</p>
-<p>The paper repeats blocks of dilations 1, 2, 4, ..., 512: "each 1, 2, 4, ..., 512 block has receptive field of size 1024" (§2.1). Stack them:</p>
-<div class="card" id="wv-bk"><div class="ctlrow"><label>Blocks <b id="wv-bv"></b><input type="range" id="wv-b" min="1" max="6" value="1" aria-label="Blocks of ten layers"></label></div><div class="out" id="wv-cfg"></div></div>
-<p>Training is parallel, but <b>generation is still one sample at a time</b>, because each sample feeds the next. WaveNet's lesson for text came quickly: ByteNet and ConvS2S translated with convolutions, whose path between two positions is O(log<sub><i>k</i></sub> <i>n</i>) layers for dilated and O(<i>n</i>/<i>k</i>) for contiguous filters, against self-attention's O(1) (the transformer paper, §4; {{Attention Is All You Need|n:3c65c17b0d0d81999af7f16f8ed8ee9e}}).</p>
-<div class="co corr"><div class="t">Correction: the WaveNet in production was not the 2016 model</div>The old page said WaveNet "powered Google TTS"; one sample at a time is far too slow to serve. What shipped in the Google Assistant in 2017 was <a href="https://arxiv.org/abs/1711.10433" target="_blank" rel="noopener noreferrer">Parallel WaveNet</a>, a feed-forward student distilled from a trained WaveNet ("probability density distillation"), more than 20 times faster than real time, "deployed online by Google Assistant, including serving multiple English and Japanese voices".</div>
-<details class="dp"><summary>WaveNet's other three pieces: μ-law output, the gated activation, the listening test <span class="mute">(1 min)</span></summary><div class="b">
-<p>Audio samples were μ-law companded and quantised to 256 values, so the output is a softmax over 256 classes instead of 65,536 (§2.2). Each layer uses the <b>gated activation</b> <i>z</i> = tanh(<i>W<sub>f</sub></i> ∗ <i>x</i>) ⊙ σ(<i>W<sub>g</sub></i> ∗ <i>x</i>), from gated PixelCNN, which "worked significantly better than the rectified linear activation" for audio (§2.3): the LSTM's gating idea without the recurrence, and an ancestor of the GLU family that ended in SwiGLU ({{From a line to a network|n:3c65c17b0d0d819f8049c255e6f206e2}}). Conditioned on linguistic features, its text-to-speech scored a mean opinion score of 4.21 in US English and 4.08 in Mandarin, against 3.86 and 3.79 for the best earlier systems and 4.55 and 4.21 for natural 16-bit speech (Table 1). The text-to-speech models had a 240 ms receptive field <i class="nl d">= 3,840 samples at 16 kHz</i>.</p>
-</div></details>
-</section>
-</div></div>
-
-<section id="rd-end">
-<h2>Why the transformer replaced them</h2>
-<p>The hero figure's last lane. The transformer (2017) kept only attention (self-attention in the encoder and in the decoder, cross-attention between them) and so removed both costs at once: <b>parallelism</b>, since a recurrent layer needs <i>n</i> sequential steps in training and self-attention one, and <b>path length</b>, one hop between any two positions instead of <i>n</i> or log<sub><i>k</i></sub> <i>n</i>. The price is a layer cost of O(<i>n</i><sup>2</sup>·<i>d</i>) against the RNN's O(<i>n</i>·<i>d</i><sup>2</sup>), cheaper while the sequence is shorter than the width (Table 1 and §4). Its paper page animates one sentence through a recurrent layer (11 sequential steps) against one self-attention layer and runs a small trained transformer ({{Attention Is All You Need, Reading tab and "Run a Transformer"|n:3c65c17b0d0d81999af7f16f8ed8ee9e}}).</p>
-<p>Two things the RNN gave for free had to be added back: <b>word order</b>, since attention is blind to it ({{Positional Encodings|n:3c65c17b0d0d81a5b7c9e578fcdfac00}}), and <b>a bound on memory per token</b>, since attention keeps every past state (the KV cache: {{the attention lesson, Advanced tab, section A9|n:3fd5c17b0d0d8174980ddde4a20c7b3c#tz-s9}}). Everything after lives in {{Topic: llm-architecture|n:3fd5c17b0d0d8172b490dc9f9ac281df}}.</p>
-<p><b>Recurrence returns.</b> Constant memory and compute per generated token, the RNN's advantage, came back with recurrences that train in parallel over the sequence: state-space models such as {{Mamba|n:3c65c17b0d0d8179984fc3a1fee4c36a}}, linear attention, RWKV and the hybrids in production are on {{Beyond attention|n:3fd5c17b0d0d8142bc9ecac1fc366966}}, whose section 3 also traces the LSTM's descendants (Mamba's Theorem 1, which makes the gated RNN a special case of selection; xLSTM; "Were RNNs all we needed?").</p>
-</section>
-
-<section id="rd-emb">
-<h2>The inputs: one vector per word</h2>
-<p>Every model above reads words as vectors (the toys use one-hot symbols). Before 2013 a word was a one-hot vector, in which every pair of words is equally far apart. <b>word2vec</b> (<a href="https://arxiv.org/abs/1301.3781" target="_blank" rel="noopener noreferrer">Mikolov et al. 2013a</a>) learned a dense vector per word by predicting neighbouring words with a deliberately shallow model, so it could be trained on billions of words; <b>GloVe</b> (<a href="https://nlp.stanford.edu/pubs/glove.pdf" target="_blank" rel="noopener noreferrer">Pennington, Socher and Manning 2014</a>) fitted vectors whose dot products match the log co-occurrence counts. The two learn nearly the same thing (details closed below). Both were judged on the <b>analogy test</b>, "<i>a</i> is to <i>b</i> as <i>c</i> is to ?", answered by the word nearest to <i>b</i> &minus; <i>a</i> + <i>c</i>; run here on the real 50-dimension GloVe vectors, all 19,544 questions, all 400,000 words:</p>
-<div class="out" id="rd-glove-n"></div>
-<div class="co corr"><div class="t">What "king &minus; man + woman = queen" leaves out</div>The nearest word to king &minus; man + woman, on these vectors, is <b>king</b> (cosine 0.885); queen is second (0.852). Every published analogy score forbids the three question words as answers, and without that rule the answer is a question word in nearly half of all questions (<a href="https://aclanthology.org/W16-2503/" target="_blank" rel="noopener noreferrer">Linzen 2016</a>). The same rule manufactures bias examples: man : doctor :: woman : ? returns doctor, and "nurse" appears only once doctor is forbidden (<a href="https://doi.org/10.1162/coli_a_00379" target="_blank" rel="noopener noreferrer">Nissim, van Noord and van der Goot 2020</a>). The bias in the vectors is real and measurable by other means (<a href="https://arxiv.org/abs/1607.06520" target="_blank" rel="noopener noreferrer">Bolukbasi et al. 2016</a>); the analogy is a poor way to show it.</div>
-<p><b>Static, then contextual.</b> One vector per word cannot tell the river bank from the money bank, and a word missing from the vocabulary has no vector at all. ELMo (<a href="https://arxiv.org/abs/1802.05365" target="_blank" rel="noopener noreferrer">Peters et al. 2018</a>) replaced the lookup with the states of a bidirectional LSTM language model, so each word's vector is "a function of the entire input sentence"; {{BERT|n:3c65c17b0d0d81e5ad9bd09cbf18ad7c}} did the same with a transformer, and subword pieces solved the vocabulary problem ({{Tokens: how text is cut before a model sees it|n:3c65c17b0d0d817187bcd94a1b0f15ea}}). The embedding matrix at the bottom of every LLM is the direct descendant of word2vec's input vectors. Query the 2,000 real vectors in the {{Word vectors|#t-vec}} tab.</p>
-<details class="dp"><summary>How word2vec and GloVe are trained, and why they agree <span class="mute">(2 min)</span></summary><div class="b">
-<p><b>Skip-gram</b> predicts the words around a word from the word; <b>CBOW</b> (continuous bag of words) predicts a word from the average of its neighbours. The full softmax over a vocabulary of millions is too expensive, so the first word2vec paper used a hierarchical softmax (a Huffman tree, about log<sub>2</sub> <i>V</i> outputs per word) and the second (<a href="https://arxiv.org/abs/1310.4546" target="_blank" rel="noopener noreferrer">Mikolov et al. 2013b</a>) replaced it with <b>negative sampling</b>: push the true (word, context) pair together and <i>k</i> random words apart.</p>
-<div class="fm"><div class="eq">log σ(<i>v′</i><sub><i>c</i></sub> · <i>v</i><sub><i>w</i></sub>) + Σ<sub><i>i</i>=1..<i>k</i></sub> E<sub><i>n<sub>i</sub></i> ~ <i>P<sub>n</sub></i></sub> log σ(&minus;<i>v′</i><sub><i>n<sub>i</sub></i></sub> · <i>v</i><sub><i>w</i></sub>)</div>
-<dl><dt>v<sub>w</sub>, v′<sub>c</sub></dt><dd>input vector of the word, output vector of a context word</dd><dt>k</dt><dd>negatives per pair: 5 to 20 for small corpora, 2 to 5 for large ones</dd><dt>P<sub>n</sub></dt><dd>the unigram distribution raised to the 3/4 power, which beat both the plain unigram and the uniform distribution (§2.2); frequent words are also subsampled (§2.3)</dd></dl></div>
-<p><b>GloVe</b> counts first, then fits: build the global word-by-word co-occurrence matrix <i>X</i> (pairs <i>d</i> words apart counted as 1/<i>d</i>), then fit vectors to the log counts by weighted least squares:</p>
-<div class="fm"><div class="eq"><i>J</i> = Σ<sub><i>i</i>,<i>j</i></sub> <i>f</i>(<i>X<sub>ij</sub></i>) (<i>w<sub>i</sub></i> · <i>w̃<sub>j</sub></i> + <i>b<sub>i</sub></i> + <i>b̃<sub>j</sub></i> &minus; log <i>X<sub>ij</sub></i>)<sup>2</sup>, &nbsp; <i>f</i>(<i>x</i>) = min(1, (<i>x</i>/<i>x</i><sub>max</sub>)<sup>α</sup>)</div>
-<dl><dt>f</dt><dd>down-weights rare pairs and caps frequent ones; the paper uses <i>x</i><sub>max</sub> = 100, α = 3/4, AdaGrad, and the sum <i>W</i> + <i>W̃</i> as the final vectors</dd></dl></div>
-<p><b>Why they agree.</b> Skip-gram with negative sampling implicitly factorises the word-context pointwise mutual information matrix shifted by log <i>k</i> (<a href="https://papers.nips.cc/paper/5477-neural-word-embedding-as-implicit-matrix-factorization" target="_blank" rel="noopener noreferrer">Levy and Goldberg 2014</a>), so "predictive" (word2vec) against "count-based" (GloVe) is a difference of method more than of what is learned. On the analogy test, 300-dimension GloVe trained on 6 billion tokens scored 71.7%, against 69.1% for skip-gram and 65.7% for CBOW trained by the GloVe authors on the same corpus (GloVe paper, Table 2). On these 50-dimension GloVe vectors man : programmer :: woman : ? gives "prodigy", not Bolukbasi's "homemaker", which came from word2vec's Google News vectors and a constrained search.</p>
-<p>Negative sampling's descendant is InfoNCE, with the batch as the set of negatives ({{Contrastive and self-supervised learning|n:3c65c17b0d0d811db6a7d02d0ee7215c}}).</p>
-</div></details>
-</section>
-
-<section id="rd-depth">
-<h2>Depth</h2>
-<details class="dp"><summary>Luong's variants: three scores, global against local <span class="mute">(under 1 min)</span></summary><div class="b">
-<p>Luong, Pham and Manning 2015 scored with the decoder's current state <i>h<sub>t</sub></i> rather than the previous one, and compared three score functions, <b>dot</b> <i>h<sub>t</sub></i><sup>⊤</sup><i>h̄<sub>s</sub></i>, <b>general</b> <i>h<sub>t</sub></i><sup>⊤</sup><i>W<sub>a</sub>h̄<sub>s</sub></i> and <b>concat</b> (Bahdanau's form), plus "global" attention over all source words against "local" attention over a window. The transformer paper still describes its dot-product attention against "additive attention", Bahdanau's form.</p>
-</div></details>
-<details class="dp"><summary>Common misreadings, each answered on this page <span class="mute">(1 min)</span></summary><div class="b"><ul>
-<li><b>"The LSTM solved vanishing gradients."</b> It gave the gradient one protected path, scaled only by the forget gate; untrained, the toy LSTM's gradient 50 steps back is still about 10<sup>&minus;6</sup> of its size at the answer. Training opens the path; it does not start open.</li>
-<li><b>"A plain RNN cannot remember for long."</b> It can represent a long memory (the short-trained plain RNN holds the key for 200 steps); it cannot learn that memory from long sequences. Representation and learnability are different questions.</li>
-<li><b>"The LSTM had forget, input and output gates in 1997."</b> The forget gate came in 2000.</li>
-<li><b>"king &minus; man + woman = queen."</b> Only once king, man and woman are forbidden as answers; without the rule GloVe 50d scores 30.4% on the analogy test instead of 46.2%.</li>
-<li><b>"Seq2seq always collapses on long sentences."</b> Small, unreversed encoder-decoders did; Sutskever et al.'s reversed deep LSTM did not.</li>
-<li><b>"Attention was invented by the transformer."</b> It was added to RNN translation in 2014 and refined in 2015; the transformer's contribution was to remove everything else.</li>
-<li><b>"GRUs are better than LSTMs" (or the reverse).</b> Side-by-side studies did not settle it; the GRU's real advantage is a quarter fewer parameters at the same width.</li>
-<li><b>"WaveNet is a recurrent network."</b> It has no recurrence; only its generation is sequential.</li>
-</ul></div></details>
-<details class="dp"><summary>What reproduces what <span class="mute">(under 1 min)</span></summary><div class="b">
-<p>The analogy scores (46.2%, 30.4%, 49.7%) are measured here on the released GloVe 6B 50d vectors, independently, with no published 50-dimension figure to compare against; the WaveNet receptive fields (5 for the paper's Figure 2, 1,024 per block of dilations 1 to 512) reproduce the paper independently from the formula; the toy models reproduce Bahdanau et al.'s and Sutskever et al.'s qualitative findings, not their numbers. Every number is recomputed by <code>src/recompute.py</code>.</p>
-</div></details>
-</section>
-</div>
+</div><div class="s3R"><div id="stg-s2s"></div></div></div>
+</details>

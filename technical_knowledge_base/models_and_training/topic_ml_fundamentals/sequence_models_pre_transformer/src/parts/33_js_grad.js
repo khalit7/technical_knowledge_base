@@ -1,5 +1,5 @@
 // ---- Reading: the gradient travelling back from the answer, plain RNN (before) against LSTM (after), untrained networks ----
-// Data: grad_init from model/train_memory.py (PyTorch autograd), exported by export_data.py as SQ.mem.summ[<cell>_50].gi:
+// Data: model/grad_init64.py (PyTorch autograd, the untrained networks of train_memory.py, norms in 64-bit numbers), exported by export_data.py as SQ.mem.summ[<cell>_50].gi:
 // log10 of the gradient norm at each of 100 steps, relative to the last step (the answer), averaged over 256 sequences.
 (function(){
   const $=id=>document.getElementById(id);
@@ -12,12 +12,12 @@
   // average factor per step between 10 and 50 steps back (derived from the recorded curve)
   const fac=k=>Math.pow(10,(at(k,50)-at(k,10))/40);
   const st={mode:'all'};
-  const sup=v=>v<=FLOOR?'0 (recorded)':(v>-0.05?'1':'10<sup>&minus;'+Math.abs(v).toFixed(1)+'</sup>');
+  const sup=v=>(v>-0.05?'1':'10<sup>&minus;'+Math.abs(v).toFixed(1)+'</sup>');
   let anim,tw=0;
   // six explained stretches (the long-replay rule): the cursor glides from one stop to the next during its step
   const BACKS=[0,10,30,50,86,99],N=BACKS.length,card=$('gt'),RM=RD.RM;
   const SP={frnn:fac('rnn').toFixed(2),fgru:fac('gru').toFixed(2),flstm:fac('lstm').toFixed(2),gap30:(at('lstm',30)-at('rnn',30)).toFixed(1),
-    r50:sup(at('rnn',50)),g50:sup(at('gru',50)),l50:sup(at('lstm',50)),gap50:(at('lstm',50)-at('rnn',50)).toFixed(1),l86:sup(at('lstm',86)),l99:sup(at('lstm',99))};
+    r50:sup(at('rnn',50)),g50:sup(at('gru',50)),l50:sup(at('lstm',50)),gap50:(at('lstm',50)-at('rnn',50)).toFixed(1),r86:sup(at('rnn',86)),l86:sup(at('lstm',86)),l99:sup(at('lstm',99))};
   document.querySelectorAll('[data-gt]').forEach(e=>{if(SP[e.dataset.gt]!=null)e.innerHTML=SP[e.dataset.gt]});
   function draw(s){cancelAnimationFrame(tw);const to=BACKS[s],from=s>0?BACKS[s-1]:0;
     if(!RM&&s>0&&card.classList.contains('rd-fwd')){const t0=performance.now(),D=1100;
@@ -55,5 +55,5 @@
   }
   RD.seg($('gt-mode'),m=>{st.mode=m;[...$('gt-mode').children].forEach(x=>x.setAttribute('aria-pressed',x.dataset.m===m));anim.reset(N)});
   anim=RD.anim({card:'gt',ctl:'gt-ctl',n:N,draw,ms:4600,label:'Steps back from the answer',list:'sx-gt'});
-  RD.onResize(()=>anim.redraw());
+  RD.onResize(()=>anim.redraw(),'t-adv');
 })();

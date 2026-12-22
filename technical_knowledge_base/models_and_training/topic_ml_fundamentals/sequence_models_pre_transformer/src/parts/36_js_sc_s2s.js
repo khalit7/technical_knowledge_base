@@ -1,4 +1,4 @@
-// ---- Scene (Fig. 4): seq2seq on the digit-copy toy, the fixed vector against Bahdanau attention (renderer v2) ----
+// ---- Scene (section 7 of the lesson; it was Fig. 4 of the page before the course): seq2seq on the digit-copy toy, the fixed vector against Bahdanau attention (renderer v2) ----
 // The two trained GRU encoder-decoders (S2S in 25_js_s2s.js, outputs equal to PyTorch's on 8 references, check_page.mjs) on the digits
 // the reader types (default: 12 digits of pi). Back: the encoder states, one strip of 32 numbers per digit (blue +, orange -);
 // right: the outputs, one per row; floor: the attention weights, one row per output (the alignment matrix as a bar field).
@@ -16,7 +16,7 @@
     const F={L:L,H:HN,L2:L,L3:L,L4:L,L5:L,fr,ar,t:ts+1,tw:Math.round(100*row[tj])+'%',tj:tj+1,tx:X[tj],
       fwc:fw>=0?'; the first wrong one is output '+(fw+1)+', where it wrote '+lab(fx.out[fw])+' for '+X[fw]:fr===L?'; this string fits':''};
     document.querySelectorAll('[data-s2]').forEach(e=>{if(F[e.dataset.s2]!=null)e.textContent=F[e.dataset.s2]});
-    const o=$('sa-out');if(o)o.textContent='Fixed vector: '+fx.out.map(lab).join(' ')+' ('+fr+' of '+L+' right) · Attention: '+at.out.map(lab).join(' ')+' ('+ar+' of '+L+' right)';
+    const o=$('sa-out');if(o)o.textContent='One list: '+fx.out.map(lab).join(' ')+' ('+fr+' of '+L+' right) · With attention: '+at.out.map(lab).join(' ')+' ('+ar+' of '+L+' right)';
     window.SQ_S2S={D,F,X:X.slice()};return D}
   compute();
   const ZE=-2.1,ZF0=-.95,HS=1.45,YS=.12,HB=.85;
@@ -33,7 +33,7 @@
       for(let u=0;u<HN;u++){const v=h[u]/D.mx,y0=YS+u*ch;R.quad([[x0,y0,ZE+.12],[x1,y0,ZE+.12],[x1,y0+ch,ZE+.12],[x0,y0+ch,ZE+.12]],{fill:mix(P.paper,v>=0?P.c1:P.c2,Math.min(1,Math.abs(v))*.95),edge:false,a})}
       if(k===0&&j>0&&ap>0)R.flow([[x(j-1)+XS*.3,YS+HS+.12,ZE+.1],[x(j)-XS*.3,YS+HS+.12,ZE+.1]],{c:P.c1,a:ap,r:.045,n:2,speed:.8})}
     if(k===1||k===2){const a=k===1?e:1;R.box([x(L-1),YS+HS,ZE+.12],[XS*.86,.04,.06],{fill:P.acc,a});
-      R.label([x(L-1),YS+HS+.05,ZE],'h'+String(L).replace(/\d/g,d=>'₀₁₂₃₄₅₆₇₈₉'[d])+' · the only vector passed on',{mono:true,fs:12.5,b:1,al:'right',dx:4,dy:-12,c:P.acc,a,wide:1})}
+      R.label([x(L-1),YS+HS+.05,ZE],'h'+String(L).replace(/\d/g,d=>'₀₁₂₃₄₅₆₇₈₉'[d])+' · the only list passed on',{mono:true,fs:12.5,b:1,al:'right',dx:4,dy:-12,c:P.acc,a,wide:1})}
     // the outputs, one per row on the right
     const outs=att?atn:fx,showOut=t=>k===2?Math.min(1,Math.max(0,e*1.3*(L+1)-t)):k===3?(t===ts?e:0):k===5?Math.min(1,Math.max(0,e*1.3*(L+1)-t)):0;
     for(let t=0;t<=L;t++){const a=showOut(t);R.box([xo,0,z(t)],[.42,.22,DZ*.7],{fill:a>0?mix(P.paper,outs.ok[t]?P.good:P.bad,.55):P.paper,a:Math.max(.14,a)});
@@ -52,12 +52,12 @@
     if(k===5)R.label([xo,.3,z(L)],D.ar+' of '+L+' right',{mono:true,fs:12.5,b:1,al:'left',dx:30,dy:14,c:P.ink,a:e,wide:1});
     const LX=x(0)-XS/2-.25;
     R.label([LX,0,ZE+.62],'input digits',{al:'right',dx:-6,mono:true,fs:12,c:P.mute,grp:'row'});
-    R.label([LX,YS+HS*.6,ZE],'encoder states · 32 each',{al:'right',dx:-6,mono:true,fs:12,c:P.mute,grp:'row'});
-    if(att)R.label([LX,0,z(Math.floor(L/2))],'attention weights · a row per output',{al:'right',dx:-6,mono:true,fs:12,c:P.c3,grp:'row'});
-    if(k>=2)R.label([xo,.25,z(0)-.15],att?'outputs · attention':'outputs · fixed vector',{mono:true,fs:12,b:1,dy:-24,al:'left',c:P.ink,wide:1})
+    R.label([LX,YS+HS*.6,ZE],'states · 32 numbers each',{al:'right',dx:-6,mono:true,fs:12,c:P.mute,grp:'row'});
+    if(att)R.label([LX,0,z(Math.floor(L/2))],'shares · a row per output',{al:'right',dx:-6,mono:true,fs:12,c:P.c3,grp:'row'});
+    if(k>=2)R.label([xo,.25,z(0)-.15],att?'outputs · with attention':'outputs · one list',{mono:true,fs:12,b:1,dy:-24,al:'left',c:P.ink,wide:1})
   }
   function B(){const {L,XS,DZ}=D,x0=-(L-1)/2*XS-XS/2,x1=(L-1)/2*XS+XS/2+1.4;return [[x0-.2,0,ZE-.2],[x1,1.75,ZF0+(L+1)*DZ]]}
-  const st=S3.stage({id:'stg-s2s',list:'sx-s2s',fig:'Fig. 4 · two trained encoder-decoders copy digits',cam:[-.3,.7],bounds:()=>B(),aspect:.62,dur:1500,hold:4800,draw,
+  const st=S3.stage({id:'stg-s2s',list:'sx-s2s',fig:'Two trained networks copy a number, digit by digit',cam:[-.3,.7],bounds:()=>B(),aspect:.62,dur:1500,hold:4800,draw,
     margin:w=>w<520?[16,10,12,8]:[20,16,14,200],
     view:k=>k>=3?{cam:[-.2,.98],bounds:[[B()[0][0],0,ZE-.2],[B()[1][0],.9,B()[1][2]]]}:k<=1?{cam:[-.35,.55],bounds:[[B()[0][0],0,ZE-.2],[B()[1][0],1.8,ZF0+.4]]}:null});
   // the reader's digits

@@ -1,0 +1,83 @@
+<div class="s3sp"><div class="s3L">
+<section id="sm-won">
+<h2><span class="num">8</span>Order for attention: why the transformer won, and what came back</h2>
+<p>In 2017 the <b>transformer</b> dropped the recurrent network and kept attention. It is a stack of blocks like lesson 8's, each with attention, then lesson 7's feed-forward layer, both with a shortcut and a norm (<a href="https://arxiv.org/abs/1706.03762" target="_blank" rel="noopener noreferrer">Vaswani and others, 2017</a>). The main gain was time. A recurrent network must finish word 1 before it can start word 2, so 1,000 words are 1,000 steps in a row, and a graphics card that could do thousands of things at once has to wait. Attention computes all words of a training text at once. (Writing still goes word by word: the next word is not there yet. And while it trains to write, a mask hides the later words.) So the same time and money bought much more training, and that is what large language models are made of. (The whole machine: {{Topic: llm-architecture|n:3fd5c17b0d0d8172b490dc9f9ac281df}}.)</p>
+<h3>Every word asks its own question</h3>
+<p>In section 7 one state asked. In a transformer <b>every word asks</b>, and looks at all words, itself included.</p>
+<p>By hand, on the puzzle, shortened to three words: "urgent not question" (it is urgent) against "question not urgent" (it is not). Each word has two numbers. The first is section 2's: "urgent" (1, 0), "question" (−1, 0). The second says "not": (0, 1). Each word's list is also its question. (Real networks first multiply by learned weights.)</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>who asks</th><th class="n">scores: urgent, not, question</th><th class="n">shares</th><th class="n">new list</th></tr></thead><tbody>
+<tr><td>"urgent" (1, 0)</td><td class="n">1, 0, −1</td><td class="n">0.665, 0.245, 0.090</td><td class="n">(0.575, 0.245)</td></tr>
+<tr><td>"not" (0, 1)</td><td class="n">0, 1, 0</td><td class="n">0.212, 0.576, 0.212</td><td class="n">(0, 0.576)</td></tr>
+<tr><td>"question" (−1, 0)</td><td class="n">−1, 0, 1</td><td class="n">0.090, 0.245, 0.665</td><td class="n">(−0.575, 0.245)</td></tr>
+</tbody></table></div>
+<p>The first row in full. Scores: 1 × 1 + 0 × 0 = 1, then 1 × 0 + 0 × 1 = 0, then 1 × (−1) + 0 × 0 = −1. Softmax: 2.718, 1 and 0.368, together 4.086, give the shares. The new list: 0.665 × 1 + 0.245 × 0 + 0.090 × (−1) = 0.575, and the second number is 0.245. No row needs another row, so nobody waits.</p>
+<p>Three words in, three new lists out. For one answer about the message we average them: (0.575 + 0 − 0.575) ÷ 3 = 0 for the first number.</p>
+<h3>The price: our puzzle is back</h3>
+<p>That 0 says neither "urgent" nor "not urgent". And "question not urgent" gives the same three rows in another order, so the same average. In section 7 the order was hidden in the states, because a recurrent network had made them. Without one, <b>attention over plain word lists is a bag of words</b>.</p>
+<p class="sm-def"><b>Position</b>: the place of a word in the text, first, second, third, given to the network as a list of its own, which is added to the word's list. (The usual name is positional encoding.)</p>
+<p>By hand, every list gets a third number, 0 for all three words. The first place has the list (0, 0, 1), the others (0, 0, 0). So the first word of "urgent not question" becomes (1, 0, 1). Only one score changes, its score with itself: 1 × 1 + 0 × 0 + 1 × 1 = 2.</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>who asks</th><th class="n">scores</th><th class="n">shares</th><th class="n">new list, first number</th></tr></thead><tbody>
+<tr><th>"urgent not question"</th><th class="n">urgent, not, question</th><th class="n"></th><th class="n"></th></tr>
+<tr><td>urgent, first (1, 0, 1)</td><td class="n">2, 0, −1</td><td class="n">0.844, 0.114, 0.042</td><td class="n">0.802</td></tr>
+<tr><td>not (0, 1, 0)</td><td class="n">0, 1, 0</td><td class="n">0.212, 0.576, 0.212</td><td class="n">0</td></tr>
+<tr><td>question (−1, 0, 0)</td><td class="n">−1, 0, 1</td><td class="n">0.090, 0.245, 0.665</td><td class="n">−0.575</td></tr>
+<tr class="on"><td>average</td><td class="n"></td><td class="n"></td><td class="n">0.076</td></tr>
+<tr><th>"question not urgent"</th><th class="n">question, not, urgent</th><th class="n"></th><th class="n"></th></tr>
+<tr><td>question, first (−1, 0, 1)</td><td class="n">2, 0, −1</td><td class="n">0.844, 0.114, 0.042</td><td class="n">−0.802</td></tr>
+<tr><td>not (0, 1, 0)</td><td class="n">0, 1, 0</td><td class="n">0.212, 0.576, 0.212</td><td class="n">0</td></tr>
+<tr><td>urgent (1, 0, 0)</td><td class="n">−1, 0, 1</td><td class="n">0.090, 0.245, 0.665</td><td class="n">0.575</td></tr>
+<tr class="on"><td>average</td><td class="n"></td><td class="n"></td><td class="n">−0.076</td></tr>
+</tbody></table></div>
+<p>The first average: (0.802 + 0 − 0.575) ÷ 3 = 0.076. Say "urgent" when it is above 0, and <b>both messages are answered right</b>. The first word now keeps more of itself.</p>
+<p>That is all this example can do: it sees which word stood first, and does not use "not". For "not urgent question" it gives 0, no answer. A trained network has learned weights and more numbers. So it can also keep place and meaning in different numbers, as we did by hand.</p>
+<h3>Trained instead of chosen</h3>
+<p>A small network of this kind: word lists of 32 numbers, one attention step, a layer with a bend, the average, a score. We trained it on the messages of section 1, ten runs each. In the second row it also learns a second table, with a list for each place, looked up by the place's number:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>attention, no recurrence</th><th class="n">right on new messages, average</th><th class="n">lowest to highest</th></tr></thead><tbody>
+<tr><td>the word's list only</td><td class="n bad">0.678</td><td class="n">0.656 to 0.695</td></tr>
+<tr class="on"><td>the word's list + a learned list for its place</td><td class="n">0.998</td><td class="n">0.994 to 1.000</td></tr>
+</tbody></table></div>
+<p>The first row is the counter of section 1, with its limit of 0.675 (the 0.003 above it is luck). It gives both messages of the puzzle the same score. The second row solves the puzzle. How to do it well: {{Positional Encodings|n:3c65c17b0d0d81a5b7c9e578fcdfac00}}.</p>
+<h3>What came back</h3>
+<p>Attention's cost grows with the square of the length, and it must keep something for every word so far. A state has a fixed size, so recurrence returned in <b>state-space models</b> such as Mamba (<a href="https://arxiv.org/abs/2312.00752" target="_blank" rel="noopener noreferrer">Gu and Dao, 2023</a>): recurrent layers without a tanh from word to word. Then a state is only a sum, and the parts of a sum can be worked out side by side. But a state of fixed size cannot keep a long text word for word, so the 2026 models that use such layers also keep a few attention layers ({{Beyond attention|n:3fd5c17b0d0d8142bc9ecac1fc366966}}).</p>
+<details class="sm-why"><summary>Why does it help to leave out the tanh?</summary>
+<p>Take new state = 0.5 × old state + word, starting from 0:</p>
+<ol>
+<li>state 1 = word 1</li>
+<li>state 2 = 0.5 × word 1 + word 2</li>
+<li>state 3 = 0.5 × (0.5 × word 1 + word 2) + word 3 = 0.25 × word 1 + 0.5 × word 2 + word 3</li>
+</ol>
+<p>State 3 is a plain sum of the words, with factors that need no state. One computer can add up the first half of a long text while another adds up the second half, and then they join them: the first sum times the second half's factors (0.5 for each of its words), plus the second sum. With a tanh around every step this is not possible: state 2 must be finished before state 3 can begin.</p>
+<p>And without any bend many layers would be only one (lesson 7). The bend is still there, but after the sum: it changes each word's result by itself, on the way to the next layer. (In Mamba the factors change with the word, but not with the state, so the argument holds.)</p></details>
+<div class="sm-recap"><div class="k">So far</div><p>Attention won because it reaches every word in one step and trains on all words at once. It pays with the square of the length, and it must be told the order. <b>Next:</b> the code.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sm-ttl">How long must a word wait?</div>
+<div class="chips" id="sm-wab"><button data-m="0" class="on">recurrent network</button><button data-m="1">attention</button></div>
+<div class="sm-fig" id="sm-waf"></div>
+<p class="sm-cap" id="sm-wac"></p>
+</div><div class="card">
+<div class="sm-ttl">The puzzle by hand: first number of each new list</div>
+<div class="chips" id="sm-pub"><button data-m="0" class="on">without places</button><button data-m="1">first place added</button></div>
+<div class="sm-fig" id="sm-puf"></div>
+<p class="sm-cap" id="sm-puc"></p>
+</div><div class="card">
+<div class="sm-ttl">Which of our models tell the two orders apart?</div>
+<div class="sm-fig" id="sm-orf"></div>
+<p class="sm-cap">Right on new messages of the inbox, every run a dot, ten per model. Dashed: 0.675, the most a counter can expect.</p>
+</div></div></div></div>
+
+<section id="sm-build">
+<h2>Build it</h2>
+<p><b>1. The recurrent network of section 3,</b> in NumPy, and the same weights in PyTorch's <code>nn.RNN</code>:</p>
+<pre class="sm-code" data-code="b1"></pre>
+<pre class="sm-code sm-out" data-out="b1"></pre>
+<p>The numbers are those of section 3.</p>
+<p><b>2. An LSTM reads the inbox.</b> <code>words.py</code> is the course's message generator. It is <a href="https://github.com/khalit7/technical_knowledge_base/blob/main/technical_knowledge_base/models_and_training/topic_ml_fundamentals/src/world/words.py" target="_blank" rel="noopener noreferrer">on GitHub</a>; put it beside your program. Two things to know before you read. The texts have different lengths, so <code>encode</code> fills the short ones up with zeros (<b>padding</b>), and we must find the last real word. And PyTorch keeps the bases of all four parts of the cell in one row, 32 for each, in the order input gate, forget gate, candidate, output gate: so <code>[32:64]</code> is the forget gate, our "keep" (input is "add", output is "show").</p>
+<pre class="sm-code" data-code="b2"></pre>
+<pre class="sm-code sm-out" data-out="b2"></pre>
+<p>There are two such rows (<code>ih</code> for the word, <code>hh</code> for the state), and PyTorch adds them, so we set one to 0 and the other to 1. A base of 1 is enough for these short messages. The longest message here has 24 words, so no slope has a long way back, and 0.005 with twelve passes is enough. Without the line with <code>last</code> you would read the state after the padding.</p>
+<p><b>3. Attention in three lines,</b> on the three words of section 7:</p>
+<pre class="sm-code" data-code="b3"></pre>
+<pre class="sm-code sm-out" data-out="b3"></pre>
+<p class="small">PyTorch 2.16 on a CPU; the three blocks together take under a minute.</p>
+</section>

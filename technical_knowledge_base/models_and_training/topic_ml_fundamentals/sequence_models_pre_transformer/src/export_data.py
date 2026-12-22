@@ -1,6 +1,7 @@
 # Writes parts/21_js_data.js from the offline results (run by build.sh).
 #   inputs/glove_subset.json, inputs/glove_eval.json, inputs/glove_questions_subset.json  (glove_subset.py)
 #   model/runs/memory_results.json, memory_weights.json                                    (model/train_memory.py)
+#   model/runs/grad_init64.json                                                            (model/grad_init64.py)
 #   model/runs/seq2seq_results.json, seq2seq_weights.json                                  (model/train_seq2seq.py)
 import json, os, random
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -38,6 +39,8 @@ for kind in ['rnn', 'gru', 'lstm']:
         # runs (of 9: 3 learning rates x 3 seeds) that solve the task at every test length
         summ['%s_%d' % (kind, tmax)]['solved'] = sum(min(a) >= 0.99 for v in allr.values() for a in v)
         summ['%s_%d' % (kind, tmax)]['solved_in_range'] = sum(min(x for x, T in zip(a, LENS) if T <= tmax) >= 0.99 for v in allr.values() for a in v)
+# the untrained gradient curves again with the norm in 64-bit numbers: the recorded ones hit 0 about 86 steps back (their squares underflow)
+for kind, gi in J('model', 'runs', 'grad_init64.json').items(): summ[kind + '_50']['gi'] = gi
 ANIM_T = 50
 models = {}
 for kind in ['rnn', 'gru', 'lstm']:

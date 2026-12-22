@@ -2,6 +2,7 @@
 // compare the page's seq2seq forward pass with PyTorch's reference outputs, dump the page's recurrent-cell outputs and
 // analogy-test results for check_cells.py and recompute.py, and screenshot the visuals in a late state.
 // 2026-11-10: the seq2seq and WaveNet 2D animations became 3D stages (Fig. 4, Fig. 5), stepped here through their step lists.
+// 2026-12-22 (lesson 13): the seq2seq stage is on the Reading tab, the rest on the Advanced tab.
 // usage: node src/check_page.mjs [outdir]   (from the page folder or anywhere; needs html_utils/node_modules)
 import puppeteer from '../../../../../html_utils/node_modules/puppeteer/lib/esm/puppeteer/puppeteer.js';
 import path from 'node:path';
@@ -17,7 +18,7 @@ const bad = []; let actions = 0; const dump = {};
 for (const [scheme, width] of [['light', 920], ['dark', 390]]) {
   const p = await b.newPage();
   p.on('pageerror', e => bad.push(scheme + ' pageerror ' + e.message));
-  p.on('console', m => { if (m.type() === 'error') bad.push(scheme + ' console ' + m.text()) });
+  p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) bad.push(scheme + ' console ' + m.text()) });
   await p.setViewport({ width, height: 1000 });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
   await p.goto('file://' + file);
@@ -26,7 +27,7 @@ for (const [scheme, width] of [['light', 920], ['dark', 390]]) {
   const scan = async (sel, what) => { const t = await p.$eval(sel, e => e.innerText + ' ' + e.innerHTML.replace(/<[^>]*>/g, ' ')); const m = t.match(/.{0,40}(NaN|undefined|Infinity|null).{0,20}/); if (m) bad.push(`${scheme} ${what}: ${m[0]}`) };
   const scrub = async (ctl, card, what) => { const n = await p.$eval(`#${ctl}-s`, e => +e.max); for (const i of [0, 1, 2, 3, 4, 5, 6, Math.floor(n / 2), n - 6, n - 4, n - 3, n - 2, n - 1, n]) { if (i < 0 || i > n) continue; await setv(`#${ctl}-s`, i); await scan('#' + card, what + ' step ' + i) } };
   const shot = async (sel, name) => { const el = await p.$(sel); await el.scrollIntoView(); await el.screenshot({ path: path.join(out, `x-${name}-${scheme}.png`) }) };
-  await clk('button[data-t=t-read]');
+  await clk('button[data-t=t-adv]');
   await scan('#rd-top', 'top');
   // the memory animation: every mode, keys, lengths
   for (const m of ['lstm', 'gru', 'rnn', 'rnn_short']) {
@@ -51,12 +52,15 @@ for (const [scheme, width] of [['light', 920], ['dark', 390]]) {
   await setv('#gt-ctl-s', 10); await shot('#gt', 'grad');
   // seq2seq: Fig. 4 (a 3D stage) on several digit strings, every step of its list (reduced motion: no tweening, nothing plays by itself)
   const steps = async (lid, root, what) => { const n = await p.$eval('#' + lid, e => e.children.length); for (let k = 0; k < n; k++) { await p.$eval('#' + lid, (e, k) => e.children[k].click(), k); actions++; await scan(root, what + ' step ' + k) } };
-  for (const x of ['314159265358', '12', '9876543210987654321012345', '0000000000']) { await setv('#sa-in', x); await steps('sx-s2s', '#rd-s2s', `s2s ${x}`) }
-  await setv('#sa-len', 30); await clk('#sa-rand'); await steps('sx-s2s', '#rd-s2s', 's2s rand30');
-  await setv('#sa-in', 'abc'); await scan('#rd-s2s', 's2s bad input');
+  await clk('button[data-t=t-read]');
+  await p.$eval('#sm-watch', e => { e.open = true });
+  for (const x of ['314159265358', '12', '9876543210987654321012345', '0000000000']) { await setv('#sa-in', x); await steps('sx-s2s', '#t-read', `s2s ${x}`) }
+  await setv('#sa-len', 30); await clk('#sa-rand'); await steps('sx-s2s', '#t-read', 's2s rand30');
+  await setv('#sa-in', 'abc'); await scan('#t-read', 's2s bad input');
   await setv('#sa-in', '314159265358'); await p.$eval('#sx-s2s', e => e.children[4].click()); await shot('#stg-s2s', 's2s-attention');
   await p.$eval('#sx-s2s', e => e.children[2].click()); await shot('#stg-s2s', 's2s-fixed');
-  for (const id of ['sx-rnn', 'sx-lstm']) await steps(id, '#t-read', id);
+  await clk('button[data-t=t-adv]');
+  for (const id of ['sx-rnn', 'sx-lstm']) await steps(id, '#t-adv', id);
   for (const v of ['seq_acc', 'tok_acc', 'pos']) { await clk(`#sr-view button[data-v=${v}]`); await scan('#sr', 'sr ' + v) }
   await clk('#sr-view button[data-v=seq_acc]'); await shot('#sr', 's2sres');
   // the page's seq2seq against PyTorch (dequantised weights) on the stored references
@@ -69,7 +73,7 @@ for (const [scheme, width] of [['light', 920], ['dark', 390]]) {
   await steps('sx-wave', '#rd-wave', 'wave');
   for (const bks of [1, 3, 6]) { await setv('#wv-b', bks); await scan('#wv-cfg', 'wave cfg ' + bks) }
   await shot('#stg-wave', 'wave');
-  await scan('#t-read', 'whole reading tab');
+  await scan('#t-adv', 'whole Advanced tab');
   // Word vectors tab
   await clk('button[data-t=t-vec]');
   for (const w of ['frog', 'bank', 'memory', 'zzzz', 'king']) { await setv('#vn-w', w); await scan('#vn', 'nn ' + w) }

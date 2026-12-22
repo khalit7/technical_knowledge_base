@@ -45,3 +45,9 @@ What the methodology lacked for this page: a rule for **toy tasks that isolate o
 | S21 | Hero as a 3D stage | none | rejected | five lanes compared side by side read best flat; a perspective would distort the path lengths the reader compares |
 | S22 | Gradient curve over 100 steps in 3D | none | rejected | a log-scale curve reads best flat; kept 2D, regrouped into six explained stops |
 | S23 | GloVe vectors as a 3D projection | none | rejected | a scatter; the 2D PCA with its variance caveat is the honest view |
+
+## Lesson 13 (2026-12-22)
+Chosen: what a counter sees (words, neighbours, three in a row, for the puzzle and a history); two lanes with the state in each box (stepped with the list); the flat part of tanh; the slope along a sentence; one memory number through keep and add (stepped); every run as a dot; what passes from encoder to decoder; attention on three words (stepped); the older seq2seq stage; who waits for whom; five models on the inbox.
+Rejected: a 3D view of the hand-made network (one number per word: depth would carry nothing); the full LSTM cell in the lesson (it stays in Advanced, `#stg-lstm`; the lesson needs one gate).
+
+Round 2: the puzzle by hand as bars around 0, two orders under each other, with a button for the places (`#sm-puf`): the three bars change places, and only with places do the averages differ.

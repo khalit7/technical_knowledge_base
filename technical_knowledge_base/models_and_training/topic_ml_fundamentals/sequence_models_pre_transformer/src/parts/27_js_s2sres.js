@@ -22,5 +22,5 @@
       :MS.map(([m,n])=>RD.stat(n+', 12 digits',F(100*mean(m,st.view,12),1)+'%',(st.view==='seq_acc'?'whole string':'per digit')+', mean of 2 seeds')).join('');
   }
   $('sr-view').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;st.view=b.dataset.v;[...$('sr-view').children].forEach(x=>{x.classList.toggle('on',x===b);x.setAttribute('aria-pressed',x===b)});draw()});
-  RD.onRender(draw);draw();let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(draw,150)});
+  RD.onRender(draw,'t-adv');draw();let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(draw,150)});
 })();

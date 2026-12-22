@@ -49,5 +49,5 @@
     const el=$('hr-lanes'),W=RD.width(el);
     el.innerHTML=LANES.map(L=>'<div class="hr-lane"><div class="hr-nm">'+L.nm+' <span>'+L.sub+'</span></div>'+lane(L.id,Math.min(W,760))+'<div class="hr-st">'+L.st+'</div></div>').join('');
   }
-  RD.onRender(draw);RD.onResize(draw);draw();
+  RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');draw();
 })();

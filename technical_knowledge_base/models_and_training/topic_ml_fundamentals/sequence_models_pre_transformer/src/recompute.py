@@ -75,8 +75,16 @@ check('GRU solved in range, of 36', sum(solved('gru', t, True) for t in [10, 20,
 g50 = {r['kind']: r['grad_init'][-51] for r in mr['runs'] if r['tmax'] == 50 and r['seed'] == 0 and r['lr'] == 0.01}
 out['gradient 50 steps back, untrained, log10'] = g50
 check('LSTM minus RNN, orders of magnitude', g50['lstm'] - g50['rnn'], 5.7, 0.05)
+g64 = J('model', 'runs', 'grad_init64.json')     # the same curves with the norm in 64-bit numbers (2026-12-22)
+check('64-bit curves equal the recorded ones where those are not 0', max(abs(a - b) for r in mr['runs'] if r['tmax'] == 50 and r['seed'] == 0 and r['lr'] == 0.01 for a, b in zip(g64[r['kind']], r['grad_init']) if b > -18), 0, 0.0011)
+check('plain RNN 86 steps back, log10', g64['rnn'][-87], -20.2, 0.05)
+rr = J('model', 'runs', 'memory_rerun.json')     # train_memory.py again on PyTorch 2.16
+ok = lambda kind, tm, all_: sum(min(a for a, l in zip(r['acc'], rr['eval_lengths']) if all_ or l <= tm) >= .99 for r in rr['runs'] if r['kind'] == kind and r['tmax'] == tm)
+check('rerun: plain RNN, trained to 10, solved in range', ok('rnn', 10, False), 7, 0)
+check('rerun: plain RNN, trained to 10, at every length', ok('rnn', 10, True), 3, 0)
+for kind in ('gru', 'lstm'): check(f'rerun: {kind} solved in range', sum(ok(kind, t, False) for t in (10, 20, 50, 100)), 36, 0)
 
-# ---- seq2seq results (mean of two seeds)
+# ---- seq2seq results (mean of the two seeds of the chart; the text prints ten starts from out/digits.json, checked by check_numbers.py)
 sr = J('model', 'runs', 'seq2seq_results.json'); SL = sr['eval_lengths']
 def mean(model, key, l):
     rs = [r for r in sr['runs'] if r['model'] == model]
