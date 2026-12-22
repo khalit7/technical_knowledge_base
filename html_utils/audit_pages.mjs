@@ -10,6 +10,8 @@ import path from 'node:path';
 import fs from 'node:fs';
 
 const [out, ...dirs] = process.argv.slice(2);
+// The first argument is overwritten: refuse anything that is not a .json or .jsonl file (a page passed first was emptied twice, 2026-12-22).
+if (!/\.jsonl?$/.test(out || '') || !dirs.length) { console.error('usage: node html_utils/audit_pages.mjs <out.jsonl> <page folder>...'); process.exit(2); }
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined,
   args: process.platform === 'linux' ? ['--no-sandbox'] : [] });
 const fd = fs.openSync(out, 'w');
