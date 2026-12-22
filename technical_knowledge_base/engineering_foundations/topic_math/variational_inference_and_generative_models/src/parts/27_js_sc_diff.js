@@ -1,4 +1,4 @@
-// ---- Scene, Fig. 6 (section 6): diffusion as a latent-variable model, its noise levels as a stack of plates (renderer v2, 2026-11-07) ----
+// ---- Scene of A1: diffusion as a latent-variable model, its noise levels as a stack of plates (renderer v2, 2026-11-07) ----
 // 200 of D3's 400 two-moons points (VI.moons(400, 3), noise from VI.rng(4): the same draws as D3's schedule widget) pushed to
 // t = 100, 200, 500 and 1000 on the linear schedule by the closed form x_t = sqrt(abar_t) x_0 + sqrt(1 - abar_t) eps (VI.abar).
 // The highlighted point is the root's worked example, x_0 = (0.5, -0.2), eps = (1, -0.5) (D3). The weights are VIN.w12 (D4, Ho et al. eq. 12).
@@ -41,7 +41,7 @@
     if(k>=4){const eq=k===5?e:0;TS.forEach((t,i)=>{const w=WT[t],h=lerp(Math.max(.012,w*2.6),.32,eq)*(k===4?e:1),c=[PX(i)+HW+.25,0,PZ(i)+.25];
         R.box(c,[.26,h,.26],{fill:k===5?mix(P.c2,P.c3,eq):P.c2});R.label([c[0],h,c[2]],k===5&&eq>.5?'1':(i===0?'t = 1 · ':'')+(w<.1?w.toFixed(4):w.toFixed(2)),{dy:-11,mono:true,fs:12,b:1,c:k===5&&eq>.5?P.c3:P.c2})})}
   }
-  S3.stage({id:'stg-diff',list:'sx-diff',fig:'Fig. 6 · diffusion, noise level by noise level',cam:[.22,.34],bounds:[[-4.6,0,-1.4],[4.6,1.75,1.2]],aspect:.46,dur:1700,hold:5000,draw,
+  S3.stage({id:'stg-diff',list:'sx-diff',fig:'Diffusion, noise level by noise level',cam:[.22,.34],bounds:[[-4.6,0,-1.4],[4.6,1.75,1.2]],aspect:.46,dur:1700,hold:5000,draw,
     margin:w=>w<520?[16,8,12,8]:[20,16,14,16],
     view:k=>k===2?{cam:[.3,.3],bounds:[[-4.6,0,-.4],[.6,1.75,1.2]]}:null});
 })();

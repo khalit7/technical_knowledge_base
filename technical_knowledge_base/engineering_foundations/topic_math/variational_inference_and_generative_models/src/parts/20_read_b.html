@@ -1,19 +1,94 @@
-<section id="vi-s2">
-<h2>2. The posterior, and turning inference into optimisation</h2>
-<p>The <dfn>posterior</dfn> is the distribution of \(z\) after seeing \(x\), by Bayes' rule ({{Probability from zero, section A5|n:3c65c17b0d0d815f9a47d613409b5a0c}}):</p>
-\[ p_\theta(z \mid x) = \frac{p_\theta(x \mid z)\, p(z)}{p_\theta(x)} . \]
-<p>The numerator is easy (run the decoder, evaluate the prior); the denominator is the evidence of section 1. So the posterior is intractable for exactly the same reason, and two jobs need it: <b>inference</b> ("what is this image's latent code?", for representations, compression, editing) and <b>learning</b>, because the gradient of \(\log p_\theta(x)\) is an average under the posterior (Fisher's identity, below), which is also why EM cannot run when the posterior is intractable, the second intractability Kingma and Welling list.</p>
-<div class="nums"><div class="t">Model A's posterior, exactly</div>
-<p>Multiply prior and likelihood and complete the square in \(z\): \(-\tfrac{z^2}{2} - \tfrac{(1.5 - z)^2}{2 \cdot 0.25}\) has leading coefficient \(-\tfrac12(1 + 4) = -\tfrac{5}{2}\), so the posterior variance is \(1/5 = 0.2\); the peak is where \(-z + 4(1.5 - z)\) vanishes, \(z = 6/5 = 1.2\). So \(p(z \mid x{=}1.5) = \mathcal{N}(1.2,\ 0.2)\), standard deviation 0.447. In general \(\mathcal{N}\!\big(\tfrac{x}{1+s^2}, \tfrac{s^2}{1+s^2}\big)\): the observation pulls the prior's mean 0 most of the way to 1.5 and shrinks its spread five-fold. This is the shaded curve in the hero figure.</p></div>
-<p><b>Model B, where no Gaussian fits.</b> Change one thing: \(x \mid z \sim \mathcal{N}(z^2, 0.25)\), the data is the <i>square</i> of the hidden value plus noise, and observe \(x = 2\). Now \(z \approx +1.37\) and \(z \approx -1.37\) explain it equally well: the posterior has two humps. Section 3 measures what that costs a Gaussian \(q\).</p>
-<h3>Variational inference: pick the closest simple distribution</h3>
-<p>Choose a family \(\mathcal{Q}\) simple enough to sample and evaluate (say all Gaussians, each fixed by a mean and a variance) and take the member closest to the posterior in KL ({{Entropy, cross-entropy and KL, section 4|n:3c65c17b0d0d81c6baf3f778a62e14e5#xe-kl}}), in this direction (equation (10) of {{Blei, Kucukelbir and McAuliffe's review|https://arxiv.org/abs/1601.00670}}):</p>
-\[ q^{*} = \arg\min_{q \in \mathcal{Q}} D_{\mathrm{KL}}\big(q(z) \,\Vert\, p(z \mid x)\big), \qquad D_{\mathrm{KL}}(q \Vert p) = \mathbb{E}_{z \sim q}\left[\log \frac{q(z)}{p(z \mid x)}\right]. \]
-<p>The search is ordinary optimisation over the numbers that define \(q\), the <dfn>variational parameters</dfn> \(\phi\) (\(\mu, \sigma\) for a Gaussian). ("Variational" comes from the calculus of variations, optimising over functions; here they are indexed by \(\phi\), so it is gradient ascent on \(\phi\).)</p>
-<ul class="tight"><li><b>Why this direction (reverse KL).</b> It is an average under \(q\), which we can sample; \(D_{\mathrm{KL}}(p(z\mid x) \Vert q)\) would average under the posterior we cannot sample. The price: reverse KL is <i>mode-seeking</i>. It punishes \(q\) for mass where the posterior has none, not for missing some of the posterior's mass, so on a two-humped posterior a Gaussian \(q\) picks one hump. {{Entropy, cross-entropy and KL, section A4|n:3c65c17b0d0d81c6baf3f778a62e14e5#it-s4}} animates it (its reverse fit lands on one mode with a KL of 0.692, about \(\ln 2\)); model B shows the same number as an ELBO gap.</li>
-<li><b>The KL still contains the posterior.</b> Expand it with \(p(z \mid x) = p(x, z)/p(x)\) (Blei et al. eq. 11 to 12): \[D_{\mathrm{KL}}\big(q \,\Vert\, p(z\mid x)\big) = \mathbb{E}_q[\log q(z)] - \mathbb{E}_q[\log p(x, z)] + \log p(x)\] The unknown \(\log p(x)\) does not depend on \(q\), so minimising the KL over \(q\) is maximising the computable rest with its sign flipped. That quantity is the ELBO.</li></ul>
-<details class="dp"><summary>Fisher's identity, EM, and the sampling road <span class="mute">(depth)</span></summary><div class="b">
-<p>Fisher's identity: \(\nabla_\theta \log p_\theta(x) = \mathbb{E}_{p_\theta(z \mid x)}\big[\nabla_\theta \log p_\theta(x, z)\big]\) (differentiate \(\log\int p_\theta(x,z)\,dz\), then use \(\nabla p = p\, \nabla \log p\)). The EM algorithm alternates exactly the two jobs: compute the posterior (E-step), then maximise the expected log-joint (M-step).</p>
-<p>The full Bayesian view (keep every answer, weighted) is {{Maximum likelihood, section A4|n:43e5c17b0d0d8123b68eefea3b3a1314#rd-s9}}. Sampling methods that target the exact posterior instead of approximating it (MCMC: Metropolis-Hastings, HMC) are the other road; Murphy's <i>Probabilistic Machine Learning: Advanced Topics</i> has a part on each (Further reading). Variational inference is used for every VAE encoder, Bayesian neural networks (Bayes by Backprop), topic models (LDA's original inference), Gaussian processes with inducing points, and the training objective of diffusion models (section 6).</p>
-</div></details>
+<div class="s3sp"><div class="s3R"><div class="s3side">
+<div class="card" id="df-adc"><div class="pz-ttl">Noise melts two pauses into one hill</div><div class="pz-fig" id="df-adf"></div><p class="pz-key" id="df-adn"></p><div class="an-ctl" id="df-adk"></div><p class="pz-cap">Left to right: the number. Height of the green curve: how often the numbers lie there. Dot: one pause, which started at 10. Each picture has its own scale from left to right.</p></div>
+</div></div><div class="s3L">
+<section id="df-add">
+<h2><span class="num">1</span>Noising process: what does noise do to a number?</h2>
+<p class="pz-def"><b>Noising process</b> (papers: forward process): add normal noise to the data in many small steps, until nothing of the data can be seen. Any amount of noise can also be added in one jump.</p>
+<p>Take the long pause, 10. We want noise with the standard deviation 8. Draw a number from N(0, 1), as in {{lesson 19|n:43e5c17b0d0d81d9b6eef300ebb6e395}}, and multiply it by 8. The draw is −0.6:</p>
+$$10 + 8 × (−0.6) = 5.2$$
+<p>The draw is called $ε$ ("epsilon"), and the standard deviation $σ$ ("sigma"). In letters:</p>
+$$x_σ = x_0 + σ × ε$$
+<p>Read: "the noisy number is the clean number, plus the noise level times a draw from N(0, 1)".</p>
+<p><b>Many small steps, or one jump?</b> Say that the noise already has the standard deviation 4, and we want 8. How much must we add? Variances of independent numbers add, standard deviations do not. We have the variance 4 × 4 = 16 and want 8 × 8 = 64, so we add noise with the variance 64 − 16 = 48. The sum of two independent normal numbers is normal again. So nobody can tell whether a pause got its noise in two steps or in one, and training always jumps.</p>
+<p><b>The tempting wrong idea</b> is to add noise with the standard deviation 4, because 4 + 4 = 8. That gives the variance 16 + 16 = 32, a standard deviation of only 5.7.</p>
+<p>From now on we use a ladder of noise levels: 2, 4, 8, 16, 32 and 64. (So 64 comes in two roles: the top level, and, as 8², the variance at level 8.) All the numbers at one level together are the <b>crowd</b> at that level, and $q(x)$ is the height of its density:</p>
+<ol class="sx" id="sx-ad">
+<li><b>The setup: clean.</b> Two bars, two thirds of the pauses at −5 and one third at 10.</li>
+<li><b>Level 2.</b> Two narrow hills.</li>
+<li><b>Level 4.</b> The hills touch.</li>
+<li><b>Level 8.</b> One lopsided hill. Our pause stands at 5.2, and it no longer shows where it came from.</li>
+<li><b>Level 64.</b> The crowd is almost exactly N(0, 64²): the pauses have the mean 0 and the variance 2/3 × 25 + 1/3 × 100 = 50, which is little beside 64² = 4096.</li>
+</ol>
+<p>Step 5 of this list matters for later. The last crowd is one that anybody can draw from, without knowing a single pause.</p>
+<div class="pz-ml"><div class="k">In ML</div><p>Every number of a picture gets its own noise. The best-known recipe, DDPM (denoising diffusion probabilistic model), also shrinks the picture, so that its numbers keep their size. A number $ᾱ$ ("alpha bar") falls from nearly 1 to nearly 0 on the way, and noisy = √$ᾱ$ × clean + √(1 − $ᾱ$) × $ε$. Divide by √$ᾱ$ and you have our formula, with $σ$ = √(1 − $ᾱ$) ÷ √$ᾱ$.</p></div>
+<div class="pz-recap"><div class="k">So far</div><p>Noisy = clean + $σ$ × $ε$, at any level in one jump. <b>Next:</b> the network sees 5.2 and must say how much noise is in it. What is the best answer?</p></div>
 </section>
+</div></div>
+<div class="s3sp"><div class="s3R"><div class="s3side">
+<div class="card" id="df-guc"><div class="pz-ttl">Two pasts lead to 5.2. The best guess is their average</div><div class="pz-fig" id="df-guf"></div><p class="pz-key" id="df-gun"></p><div class="an-ctl" id="df-guk"></div><p class="pz-cap">The line is the scale of the number. Green marks: the two clean pauses. Each arrow is the noise that would lead from a pause to 5.2.</p></div>
+</div></div><div class="s3L">
+<section id="df-guess">
+<h2><span class="num">2</span>Best noise guess: what does the network learn to say?</h2>
+<p class="pz-def"><b>Best noise guess</b>: the average of the noise over all the ways in which the noisy number can have come about, each weighted by its probability.</p>
+<p>The network is shown $x_8$ = 5.2 and the level 8. (The 8 is the standard deviation of the noise, not a number of steps.) Only two pasts are possible:</p>
+<ol class="sx" id="sx-gu">
+<li><b>The setup.</b> 5.2, and the two clean pauses −5 and 10.</li>
+<li><b>It was a short pause.</b> Then the noise was (5.2 + 5) ÷ 8 = 1.275.</li>
+<li><b>It was a long pause.</b> Then the noise was (5.2 − 10) ÷ 8 = −0.6.</li>
+<li><b>Weigh the two.</b> Short pauses are more common, but noise as large as 1.275 is rarer. Together: 0.5151 to 0.4849 (worked out in the table below).</li>
+<li><b>Average.</b> 0.3658. Take that noise away, and 2.274 is left.</li>
+</ol>
+<p><b>The weights</b> are the posterior of lesson 20, the probability of each pause given 5.2: how often a pause comes, times the height of the normal at the noise it needs. The height of N(0, 1) is a constant times e to minus half the square, and the constant cancels:</p>
+<div class="tw"><table class="pz-t"><thead><tr><th>Pause</th><th class="n">How often</th><th class="n">Noise</th><th class="n">$e^{−½ × noise²}$</th><th class="n">Product</th><th class="n">Share</th></tr></thead><tbody>
+<tr><td>short, −5</td><td class="n">2/3</td><td class="n">1.275</td><td class="n">0.4436</td><td class="n">0.2957</td><td class="n">0.5151</td></tr>
+<tr><td>long, 10</td><td class="n">1/3</td><td class="n">−0.6</td><td class="n">0.8353</td><td class="n">0.2784</td><td class="n">0.4849</td></tr>
+</tbody></table></div>
+<p>A share is the product divided by the sum of both products, 0.2957 + 0.2784 = 0.5741. Then the average:</p>
+$$best noise guess = 0.5151 × 1.275 + 0.4849 × (−0.6) = 0.3658$$
+<p><b>Why does training lead to the average?</b> The loss is the squared error (its reason is in {{lesson 13|n:43e5c17b0d0d8123b68eefea3b3a1314}}), (noise − guess)². The network cannot tell the two pasts apart, so it must give one answer for both. Call the average noise $m$, here 0.3658, and write $ε$ − guess = ($ε$ − $m$) + ($m$ − guess). The square of a sum is the two squares plus twice the product, 2 × ($ε$ − $m$) × ($m$ − guess). ($m$ − guess) is the same for both pasts, and $ε$ − $m$ averages to 0, so the product does too. The two squares are left:</p>
+$$average of (ε − guess)^{2} = 0.878 + (guess − 0.3658)^{2}$$
+<p>The first part is 0.5151 × (1.275 − 0.3658)² + 0.4849 × (−0.6 − 0.3658)² = 0.878. It does not depend on the guess. The second is 0 at the average. Somebody who always says 1.275, the more likely past, pays 0.878 + 0.827 = 1.705, nearly twice as much. This is <b>the average rule: squared error is lowest at the average.</b> We will use it again in sections 5 and 8. It also says that the loss of a perfect network is not 0.</p>
+<p><b>The tempting wrong idea</b> is that the network finds the noise that was added. It was −0.6, and the best guess is 0.3658: not even the sign is right. Nobody can do better from 5.2 alone.</p>
+<p>The guess of the noise is also a guess of the clean number: 5.2 − 8 × 0.3658 = 2.274. There is no such pause: it is an average of −5 and 10.</p>
+<div class="pz-ml"><div class="k">In ML</div><p>Call the network's guess $ε̂$ ("epsilon hat"). This is the whole training loop: take a clean example, draw a level $σ$ and noise $ε$, show the network $x_σ$ and $σ$, and lower ($ε$ − $ε̂$)². One network learns all levels.</p></div>
+<details class="pz-chk"><summary>Check yourself (optional)</summary><p>The network sees $x_8$ = 34. Roughly, what is the best noise guess?</p><details><summary>Show the answer</summary><p>From −5 the noise would be 39 ÷ 8 = 4.875, from 10 it would be 24 ÷ 8 = 3. Both are rare, but 4.875 is far rarer: half the squares are 11.9 and 4.5, and $e^{−11.9}$ is tiny beside $e^{−4.5}$. So nearly all the weight is on the long pause, and the best guess is 3.00.</p></details></details>
+<div class="pz-recap"><div class="k">So far</div><p>The dull task has a best answer: the average noise. <b>Next:</b> what does somebody know about the pauses who knows this average everywhere?</p></div>
+</section>
+</div></div>
+<div class="s3sp"><div class="s3R"><div class="s3side">
+<div class="card" id="df-scc"><div class="pz-ttl">The slope of ln q is minus the noise guess, divided by 8</div><div class="pz-fig" id="df-scf"></div><p class="pz-key" id="df-scn"></p><div class="an-ctl" id="df-sck"></div><p class="pz-cap">The curve is ln of a height at level 8: of one hill in steps 1 and 2, of the whole crowd in steps 3 and 4. The orange line touches it at 5.2 and shows its slope there.</p></div>
+</div></div><div class="s3L">
+<section id="df-score">
+<h2><span class="num">3</span>Score: what does the noise guess know about the data?</h2>
+<p class="pz-def"><b>Score</b>: the slope of ln $q(x)$, where $q(x)$ is the height of the crowd at one noise level. It says in which direction the numbers get more frequent, and how fast.</p>
+<p>Why ln? Because the height of a normal is a constant times e to a power. ln leaves the power, which has a simple slope, and the constant drops out of the slope.</p>
+<p>(It is not lesson 19's score function: that is a slope for a number inside the model, this one for the data $x$.)</p>
+<p><b>One hill first.</b> The noisy versions of the long pause form a normal around 10 with the variance 64. From {{lesson 20|n:43e5c17b0d0d811eb643e2853fa51604}}, ln of its height is a constant minus (difference)² ÷ (2 × 64), where the difference is the number minus 10. The slope of a square is twice the difference, so the slope is minus the difference, divided by 64. At 5.2 the difference is −4.8:</p>
+$$slope = −(−4.8) ÷ 64 = 0.6 ÷ 8 = 0.075$$
+<p>The difference is 8 times the noise, −0.6. So for one hill the slope is <b>minus the noise, divided by 8</b>. For the hill of the short pauses it is −1.275 ÷ 8 = −0.159.</p>
+<p><b>Now the crowd</b>, both hills together: $q$ = 2/3 × (hill at −5) + 1/3 × (hill at 10). Three rules of lesson 4 are enough:</p>
+<ol>
+<li>The slope of ln $q$ is the slope of $q$, divided by $q$.</li>
+<li>The slope of $q$ is the sum of the slopes of its two parts.</li>
+<li>The slope of a part is the part times the slope of its ln. That is rule 1, turned around.</li>
+</ol>
+<p>So the slope of ln $q$ is the sum of (part ÷ $q$) × (slope of ln of this part). And part ÷ $q$ is the share of this hill at 5.2, the same 0.5151 and 0.4849 as in section 2:</p>
+$$0.5151 × (−1.275 ÷ 8) + 0.4849 × (0.6 ÷ 8) = −0.3658 ÷ 8 = −0.0457$$
+<p>It is the average noise again, with a minus and a division by 8. It works in the same way for any data and any level, with one hill for each clean example:</p>
+$$score = −(best noise guess) ÷ σ$$
+<p class="pz-slogan">Predicting the noise is predicting the score.</p>
+<p><b>Tweedie's formula.</b> Section 2 took the guessed noise away: clean guess = noisy − $σ$ × noise guess. Put in the score, since the noise guess is −$σ$ × score:</p>
+$$best clean guess = noisy number + σ^{2} × score$$
+<p>In words: to clean a number, move it uphill, to where the crowd is denser.</p>
+<ol class="sx" id="sx-sc">
+<li><b>The setup: the long pauses alone.</b> At 5.2 the hill rises to the right, slope 0.075.</li>
+<li><b>The short pauses alone.</b> At 5.2 it falls, slope −0.159.</li>
+<li><b>The crowd.</b> The two slopes, averaged with the shares: −0.0457.</li>
+<li><b>From the slope to the clean number.</b> 5.2 + 64 × (−0.0457) = 2.27, the clean guess of section 2: Tweedie's formula.</li>
+</ol>
+<p><b>This is the first half of the answer to the puzzle.</b> Whoever gives the best noise guess at every place and every level knows the slope of the crowd at every place and every level. And the slopes give the whole shape: add them up from left to right and you have ln $q$ up to a constant, and the constant is fixed because the area under $q$ is 1. The only way to be good at the dull task is to learn where the data lies.</p>
+<p><b>The tempting wrong idea</b> is that the score points to the nearest pause. The nearest pause to 5.2 is 10, but the score is negative and points to −5. At this level the noise has melted both pauses into one hill, and its top lies to the left of 5.2, at −3.3 (found by computer). So the way uphill at one fixed level does not end at a pause. The level must fall on the way: with less noise there are two hills again, and the score can turn around.</p>
+<div class="pz-ml"><div class="k">In ML</div><p>"Score-based model" and "diffusion model" are two names for one thing. In code the difference is this minus sign and this division by $σ$.</p></div>
+<div class="pz-recap"><div class="k">So far</div><p>The noise guess is a map of where the data is dense. <b>Next:</b> how do you walk with this map, from pure noise to a pause?</p></div>
+</section>
+</div></div>

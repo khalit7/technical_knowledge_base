@@ -1,16 +1,6 @@
-// ---- Reading visuals, part A: estimator variances, schedules (the CAVI animation became the 3D stage 27_js_sc_2cavi.js, 2026-11-07) ----
+// ---- The Advanced tab: the schedule widget of D3, and closed blocks that open for links ----
 (function(){
   const $=id=>document.getElementById(id),f=(v,d)=>Number(v).toFixed(d==null?3:d);
-  const N=window.VIN;
-  // ===== estimator variances =====
-  function est(){const el=$('vi-est-svg');if(!el)return;const W=Math.min(RD.width(el),640),rows=['1','10','100'];
-    const ser=[['pathwise (reparameterisation)','rep_var','var(--c3)'],['score function','sf_var','var(--c2)'],['score function with baseline','sfb_var','var(--c5)']];
-    const L=118,R=56,rowH=58,H=rowH*rows.length+26;const lmin=0,lmax=6;const X=v=>L+(Math.log10(v)-lmin)/(lmax-lmin)*(W-L-R);
-    let s='';[1,10,100,1e3,1e4,1e5,1e6].forEach((v,i)=>{const x=X(v);s+='<line x1="'+x+'" y1="4" x2="'+x+'" y2="'+(H-20)+'" stroke="var(--line)"/>'+RD.t(x,H-6,['1','10','100','1k','10k','100k','1M'][i],{a:'middle',fs:10})});
-    rows.forEach((d,ri)=>{const y0=6+ri*rowH;s+=RD.t(4,y0+24,'d = '+d,{fs:12,w:600});
-      ser.forEach((se,k)=>{const v=N.est[d][se[1]],y=y0+k*16;s+='<rect x="'+L+'" y="'+y+'" width="'+Math.max(1,X(v)-L).toFixed(1)+'" height="12" fill="'+se[2]+'" rx="2"/>'+RD.t(X(v)+4,y+10,v>=1000?Math.round(v).toLocaleString('en-US'):v.toFixed(v<10?2:1),{fs:10.5})})});
-    el.innerHTML=RD.svg(W,H,s,'Estimator variance by dimension')+'<div class="leg">'+ser.map(se=>'<span style="--sw:'+se[2]+'">'+se[0]+'</span>').join('')+'</div>'}
-  est();RD.onResize(est);
   // ===== schedules =====
   (function(){const el=$('vi-sch-svg');if(!el)return;let sched='linear';const D=VI.moons(400,3);const r=VI.rng(4);const EPS=new Float64Array(800);for(let i=0;i<800;i++)EPS[i]=r.g();
     function draw(){const t=+$('vi-sch-t').value;$('vi-sch-tv').textContent=t;const W0=RD.width(el),W=Math.min(W0,760),narrow=W<560;
@@ -27,5 +17,9 @@
       el.innerHTML='<div style="display:flex;flex-wrap:wrap;gap:12px">'+RD.svg(w1,h1,s,'Schedules')+RD.svg(w2,h2,s2,'Noised points')+'</div><div class="leg"><span style="--sw:var(--c1)">curve: linear; points: upper moon</span><span style="--sw:var(--c2)">curve: cosine; points: lower moon</span></div>';
       const lam=Math.log(ab/(1-ab));
       $('vi-sch-out').innerHTML=RD.stat('ᾱ_t ('+sched+')',ab<1e-3?ab.toExponential(2):ab.toFixed(4),'signal variance left')+RD.stat('√ᾱ_t, √(1−ᾱ_t)',sa.toFixed(4)+', '+sn.toFixed(4),'x_t = first × x₀ + second × ε')+RD.stat('log-SNR λ_t',lam.toFixed(2),'log(ᾱ/(1−ᾱ))')}
-    $('vi-sch-t').addEventListener('input',draw);RD.seg($('vi-sch-seg'),m=>{sched=m;draw()});draw();RD.onResize(draw);RD.onRender(draw)})();
+    $('vi-sch-t').addEventListener('input',draw);RD.seg($('vi-sch-seg'),m=>{sched=m;draw()});RD.onAdv(draw);RD.onAdvResize(draw)})();
+  // closed blocks: what is inside measures its width when opened; a link to a block opens it
+  document.querySelectorAll('#t-adv details').forEach(d=>d.addEventListener('toggle',()=>{if(d.open)dispatchEvent(new Event('resize'))}));
+  const openAt=h=>{const t=h&&document.getElementById(h),d=t&&(t.tagName==='DETAILS'?t:t.closest('details'));if(d&&!d.open&&t.closest('#t-adv'))d.open=true};
+  document.querySelectorAll('#t-adv a[href^="#"]').forEach(a=>a.addEventListener('click',()=>openAt(a.getAttribute('href').slice(1))));openAt(decodeURIComponent(location.hash.slice(1)));
 })();

@@ -1,38 +1,78 @@
-<section id="vi-s5">
-<div class="s3sp"><div class="s3L">
-<h2>5. Gradients through samples: score function against reparameterisation</h2>
-<p>With a neural \(q_\phi\) there is no closed-form update; we need \(\nabla_\phi\) of \(\mathbb{E}_{z\sim q_\phi}[f_\phi(z)]\), with \(f_\phi(z) = \log p(x,z) - \log q_\phi(z)\), an average whose sampling distribution moves with the parameters. {{Sampling, and gradients through randomness, section A3|n:43e5c17b0d0d81d9b6eef300ebb6e395#rd-s11}} introduces both estimators on \(f(x) = x^2\); here they are derived for the ELBO and pushed to the case that decides between them, many latent dimensions.</p>
-<div class="two"><div>
-<h3>Score function (REINFORCE, likelihood ratio)</h3>
-<ol class="steps"><li>Differentiate under the integral: \(\nabla_\phi \int q_\phi f_\phi = \int \nabla_\phi q_\phi\, f_\phi + \int q_\phi\, \nabla_\phi f_\phi\).</li>
-<li>Use \(\nabla q = q\, \nabla \log q\): the first integral is \(\mathbb{E}_q\big[f_\phi\, \nabla_\phi \log q_\phi\big]\); \(\nabla_\phi \log q_\phi(z)\) is the <dfn>score</dfn> of \(q\).</li>
-<li>The second integral is \(-\mathbb{E}_q[\nabla_\phi \log q_\phi] = -\nabla_\phi \int q_\phi = -\nabla_\phi 1 = 0\): the score averages to zero.</li></ol>
-\[ \nabla_\phi \text{ELBO} = \mathbb{E}_{q_\phi}\big[f_\phi(z)\,\nabla_\phi \log q_\phi(z)\big]. \]
-<p class="plain">Try a \(z\), see how good it was, push \(q\) towards it in proportion. No derivative of \(f\) needed, so it works for discrete \(z\) and non-differentiable rewards ({{Williams 1992|https://doi.org/10.1007/BF00992696}}), which is why policy gradients use it.</p>
-</div><div>
-<h3>Reparameterisation (pathwise)</h3>
-<ol class="steps"><li>Write the sample as a function of the parameters and of noise that does not depend on them: \(z = g_\phi(\varepsilon) = \mu + \sigma\varepsilon\), \(\varepsilon \sim \mathcal{N}(0, 1)\) (element-wise for a diagonal Gaussian; Kingma and Welling eq. 5 and 10).</li>
-<li>The average is now over \(\varepsilon\), whose distribution has no \(\phi\), so the gradient moves inside: \(\nabla_\phi \mathbb{E}_\varepsilon[f_\phi(g_\phi(\varepsilon))] = \mathbb{E}_\varepsilon[\nabla_\phi f_\phi(g_\phi(\varepsilon))]\).</li>
-<li>The chain rule does the rest (\(\partial z/\partial\mu = 1\), \(\partial z/\partial \sigma = \varepsilon\)); autograd treats the sample as one more node.</li></ol>
-<p class="plain">It uses the slope of \(f\) at the sample, not only its value: one sample already says which way is uphill.</p>
-</div></div>
-<div class="nums"><div class="t">Model A: the gradient of the ELBO with respect to \(q\)'s mean, at \(q = \mathcal{N}(0.5, 0.5^2)\)</div>
-<p>True value: \(\frac{\partial}{\partial m}\text{ELBO} = \frac{x - m}{s^2} - m = \frac{1.0}{0.25} - 0.5 = 3.5\). Pathwise, one sample gives \(\frac{x - z}{s^2} - z\) (the \(\log q\) term has no \(m\) once \(z = m + \sigma\varepsilon\)); \(z\) enters linearly with slope \(-(1/s^2 + 1) = -5\), so the variance is exactly \(25 \cdot \sigma^2 = 6.25\). Score function, one sample: \(f(z)\,(z - m)/\sigma^2\), variance 71 by simulation, 25 with a baseline (the average of \(f\), the ELBO itself) subtracted from \(f\). Both average to 3.5. Now give the latent \(d\) dimensions (\(d\) independent copies of model A) and ask for the gradient with respect to the first mean: pathwise looks only at coordinate 1, while the score function multiplies the whole \(f\), a sum of \(d\) noisy terms, by coordinate 1's score.</p></div>
-</div><div class="s3R"><div class="s3side">
-<div class="card" id="vi-est-card"><h4>Same mean, different noise: the score function's variance grows with the dimension, pathwise stays at 6.25</h4><div id="vi-est-svg"></div>
-<p class="small">Variance of one-sample estimates (log scale), 400,000 draws each, model A copied \(d\) times. At \(d = 100\) the score-function estimator needs about 65,000 times as many samples as the pathwise one for the same precision (variance 403,466 against 6.25), and still 200 times as many with a baseline (1,256).</p></div>
-</div></div></div>
-<div class="s3sp"><div class="s3L">
-<p>A VAE latent has from about ten dimensions (small VAEs) to many thousands (16,384 in the image VAE of Stable Diffusion 1.5). That gap is why the reparameterisation trick made VAEs trainable, and why the score function lives on in RL only with heavy variance reduction (baselines, advantages: {{Policy gradients and actor-critic|n:3ee5c17b0d0d8101a262d3620e75747c}}).</p>
-<div class="co"><div class="t">When you cannot reparameterise</div>Discrete latents (a category, a token) have no smooth \(g_\phi\). Options: the score function with baselines (control variates); the Gumbel-softmax relaxation, a differentiable approximation to a categorical sample ({{Sampling, and gradients through randomness, section A1|n:43e5c17b0d0d81d9b6eef300ebb6e395#rd-s10}}); or straight-through estimators, which VQ-VAE uses to pass gradients through its codebook lookup ({{van den Oord et al. 2017|https://arxiv.org/abs/1711.00937}}).</div>
-</div><div class="s3R"><div class="s3side">
-<div class="card" id="el-opt-card"><h4>Fit \(q\) by gradient ascent with either estimator: same destination, different paths</h4>
-<p class="pred"><b>Predict first:</b> with 1 sample per step and step size 0.03, which estimator's ELBO trace wobbles more?</p>
-<div class="row"><div class="seg" id="el-est"><button data-m="rep" class="on">Pathwise (reparameterisation)</button><button data-m="sf">Score function</button></div>
-<label class="small">samples per step <select id="el-ns"><option>1</option><option selected>4</option><option>32</option></select></label>
-<label class="small">step size <select id="el-lr"><option>0.003</option><option selected>0.01</option><option>0.03</option></select></label>
-<button id="el-run">Run 300 steps</button></div>
-<div id="el-tr"></div><div class="out" id="el-opt-out"></div>
-<p class="small mute" id="el-note">Starts from the \(q\) set in section 3's widget (model A by default) and moves it there too. Gradient ascent on \((m, \log\sigma)\), seeded so a run repeats exactly. The pathwise estimator uses the slope of \(\log p(x, z)\) at each sample and the closed-form entropy of \(q\); the score-function estimator uses only the values of \(\log p(x,z) - \log q(z)\), times the score of \(q\). Both are unbiased; the trace plots the exact ELBO of the current \(q\).</p></div>
-</div></div></div>
+<section id="df-build">
+<h2>Build it: a generator from one dull task</h2>
+<p><b>1. The best guess</b> of section 2, and a check of section 3: PyTorch finds the slope of ln $q$ by backpropagation, without knowing anything about noise guesses.</p>
+<pre class="pz-code" data-code="b1"></pre>
+<pre class="pz-code pz-out" data-out="b1"></pre>
+<p>The two last numbers agree: the score is minus the noise guess, divided by $σ$.</p>
+<p><b>2. The walk</b> of section 4, first with the exact guess.</p>
+<pre class="pz-code" data-code="b2"></pre>
+<pre class="pz-code pz-out" data-out="b2"></pre>
+<p><b>3. Now a small network</b> instead of the exact guess. It sees noisy numbers and their level, and it is asked only for the noise. The four numbered lines are the whole training. The level goes in as its ln, because the levels run from 0.4 to 80, and in ln every doubling is a step of the same size.</p>
+<pre class="pz-code" data-code="b3"></pre>
+<pre class="pz-code pz-out" data-out="b3"></pre>
+<p>The exact guess at 5.2 is 0.366; the network says 0.353. The sampler is the same function as before, and the network was never trained with it. Its squared error, on fresh numbers at all levels, is 0.121. The lowest possible is 0.119, the spread of section 2 averaged over all levels: so there is almost nothing left to learn. With five different random starts of the training, the 100-step walk gave between 0.333 and 0.342 long pauses.</p>
+<details class="pz-chk"><summary>Exercise (optional): guidance in five lines</summary><p>Write <code>guided(x, sd)</code> for the yawn of section 7 with size 3, and walk back with it from 100,000 random numbers. What share of long pauses do you expect?</p><details><summary>Show the answer</summary><p>Let <code>best_guess</code> take the shares as a third argument. The shares with a yawn are 0.4 and 0.6. Then <code>guided</code> returns <code>a + 3 * (b - a)</code>, with <code>a</code> the guess without and <code>b</code> the guess with the yawn. With <code>hundred</code> the share is 0.871, below the 0.931 of the sharpened crowd. Section 7 has 0.902 because it starts much higher. The guided walk aims at noisy numbers around 3 × 4 = 12 (4 is the mean of the pauses with a yawn), not around 0. At level 64 a start around 0 still shows; from level 1,000 on it does not.</p></details></details>
 </section>
+
+<section id="df-end">
+<h2>Summary for later</h2>
+<p><b>The answer to the puzzle.</b> The best answer to "how much noise was added?" is an average over everything that could have been there. Whoever knows this average everywhere knows the slope of the data's density at every noise level. That is a map, and a walk along it turns pure noise into data. The network is a generator because the dull task cannot be done well without knowing the data.</p>
+<p class="pz-slogan">Predicting the noise is predicting the score.</p>
+<ol>
+<li><b>Noising process.</b> Noisy = clean + $σ$ × $ε$. Variances add, so any level is one jump: 10 became 5.2 at level 8.</li>
+<li><b>Best noise guess.</b> Squared error is lowest at the average. At 5.2 the average of 1.275 and −0.6, with the shares 0.5151 and 0.4849, is 0.3658.</li>
+<li><b>Score.</b> The slope of ln $q$, equal to −(noise guess) ÷ $σ$. Tweedie: best clean guess = noisy + $σ²$ × score.</li>
+<li><b>Sampler (DDIM).</b> Remove a part of the guessed noise, ask again. It gives the right crowd because every border is crossed by the same number, not because every number finds its way home.</li>
+<li><b>KL of one step.</b> A weight times the squared error on the noise. DDPM leaves the weights out, by choice.</li>
+<li><b>Diffusion ELBO.</b> Turn the noising process around, and the bound is one KL for each step and two end terms.</li>
+<li><b>Guidance.</b> without + $g$ × (with − without). A rule of thumb, because a power of an average is not the average of the powers: 0.902 long pauses, not 0.931.</li>
+<li><b>Flow matching.</b> Any road, if the network learns the average speed on it. On the straight road the speed is noise minus clean.</li>
+</ol>
+<p><b>Which name for which output?</b> All four are the same knowledge, with $σ$ known:</p>
+<div class="tw"><table class="pz-t"><thead><tr><th>The network predicts</th><th>From the noise guess $ε̂$</th><th class="n">At 5.2, level 8</th></tr></thead><tbody>
+<tr><td>the noise</td><td>$ε̂$</td><td class="n">0.366</td></tr>
+<tr><td>the clean number</td><td>noisy − $σ$ × $ε̂$</td><td class="n">2.274</td></tr>
+<tr><td>the score</td><td>−$ε̂$ ÷ $σ$</td><td class="n">−0.0457</td></tr>
+<tr><td>the speed (straight road)</td><td>$ε̂$ − clean guess</td><td class="n">−1.908</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="df-part">
+<h2>Part 7 is complete: what the three lessons gave you</h2>
+<p>The part asked: <i>How do you train a model that rolls dice or hides a cause?</i></p>
+<div class="tw"><table class="pz-t"><thead><tr><th>Lesson</th><th>Its question</th><th>To remember</th></tr></thead><tbody>
+<tr><td>{{19 Sampling, and gradients through randomness|n:43e5c17b0d0d81d9b6eef300ebb6e395}}</td><td>How do you train through a dice roll?</td><td>Move the dice outside the function: $μ$ + $σ$ × $ε$.</td></tr>
+<tr><td>{{20 Latent variables and the ELBO|n:43e5c17b0d0d811eb643e2853fa51604}}</td><td>How do you fit a model whose key variable you never see?</td><td>The bound is the evidence minus the gap.</td></tr>
+<tr><td>21 Diffusion and flows (a wider lesson: no core lesson needs it)</td><td>Why does learning to remove noise give a generator?</td><td>Predicting the noise is predicting the score.</td></tr>
+</tbody></table></div>
+<p>A VAE and a diffusion model beside each other: both losses come from an ELBO (DDPM's with the weights left out). The VAE learns its guess about the hidden cause and makes a picture in one jump. Diffusion has a fixed guess, adding noise, and makes a picture in many steps.</p>
+<details class="pz-chk"><summary>One problem that uses the whole part (optional)</summary>
+<p>A pause is −5 with probability 2/3 or 10 with probability 1/3. With noise of level 8 it became exactly 2.5.</p>
+<ol>
+<li>Draw a clean pause by stacking, short first, with the random number 0.8 (lesson 19).</li>
+<li>What is the posterior of the two pauses, given 2.5 (lesson 20)?</li>
+<li>Somebody guesses ½ and ½ instead. How large is the gap of the ELBO (lesson 20)?</li>
+<li>What are the best noise guess, the clean guess and the score at 2.5?</li>
+<li>Take one step of the sampler, to level 4.</li>
+</ol>
+<details><summary>Solution</summary>
+<p><b>1.</b> The short pause takes 0 to 0.667, the long one 0.667 to 1. So 0.8 gives 10.</p>
+<p><b>2.</b> 2.5 lies in the middle: the noise is 7.5 ÷ 8 = 0.9375 or −0.9375. Both are equally likely, so 2.5 tells nothing, and the posterior is the prior: 2/3 and 1/3.</p>
+<p><b>3.</b> The gap is the KL from the guess to the posterior: ½ × ln(½ ÷ ⅔) + ½ × ln(½ ÷ ⅓) = ½ × (−0.2877) + ½ × 0.4055 = 0.059.</p>
+<p><b>4.</b> Noise: ⅔ × 0.9375 − ⅓ × 0.9375 = 0.3125. Clean: 2.5 − 8 × 0.3125 = 0. That is the average of all pauses, as it must be, since 2.5 told us nothing. Score: −0.3125 ÷ 8 = −0.0391.</p>
+<p><b>5.</b> 2.5 − (8 − 4) × 0.3125 = 1.25, halfway to the clean guess.</p></details></details>
+<p><b>This was the last numbered lesson.</b> One page is left, to be read last: lesson 22, <i>Math for ML: the map, and how to read a paper</i>, with all the lessons on one page.</p>
+</section>
+
+<section id="df-int">
+<h2>Interview questions</h2>
+<p class="small">The answers are closed.</p>
+<details class="pz-qa"><summary>Why does a network trained to predict noise end up as a generator?</summary><p>With squared error its best answer is the average noise given the noisy input. That average is −$σ$ times the score, the slope of ln of the density of the noisy data. With the score at every noise level you can move pure noise so that the crowd passes through all noise levels down to the data.</p></details>
+<details class="pz-qa"><summary>State Tweedie's formula and say why it holds.</summary><p>Best clean guess = noisy + $σ²$ × score. The noisy density is a sum of normals, one for each clean example. The slope of its ln is the average of the single slopes, −noise ÷ $σ$, weighted with the posterior. So the score is −(average noise) ÷ $σ$, and the clean guess is noisy − $σ$ × average noise.</p></details>
+<details class="pz-qa"><summary>How does the noise loss follow from the ELBO, and where does DDPM leave it?</summary><p>The noising process is the fixed guess $q$. The ELBO splits into two end terms and one KL for each step, between the true step back given the clean example and the model's step. Both are normals with the same variance, so the KL is a squared distance of means, a weight times the squared error on the noise. DDPM sets the weights to 1. That is a choice, made for the quality of the pictures and because it is simpler.</p></details>
+<details class="pz-qa"><summary>DDPM and DDIM: what is the same, and what differs?</summary><p>The same trained network. DDPM adds fresh noise in every step. DDIM adds none: the start decides the result, and it usually needs fewer steps.</p></details>
+<details class="pz-qa"><summary>Does classifier-free guidance sample from q(x) × p(clue | x)^g?</summary><p>No. The formula is exact for the slope at one fixed noise level, but the guided slopes of the different levels do not belong to one noised crowd: a power of an average is not the average of the powers. In our example it gave 0.902 where the sharpened crowd has 0.931. It is a useful rule of thumb.</p></details>
+<details class="pz-qa"><summary>What does a flow matching network learn to predict, and why may a single pair be its target?</summary><p>The speed of a chosen road between a clean example and a noise, for the straight road noise minus clean. Many roads cross at one place. Squared error makes the network predict their average, and moving with the average speed carries the same crowd as the single roads do.</p></details>
+<details class="pz-qa"><summary>Flow matching has straight roads. Why does its sampler still need several steps?</summary><p>Only the road of each pair is straight. The sampler follows the average speed, which changes from place to place, so its path bends.</p></details>
+</section>
+</div>
