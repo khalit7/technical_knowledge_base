@@ -40,5 +40,5 @@
     [['+ Fine-tuning','format, domain style, a smaller model doing a narrow job',2,'3']],
     [['+ Workflow or agent','several calls; an agent when the steps depend on what is found',3,'4']]
   ],'The LLM design ladder: prompt a model, then add retrieval for facts, fine-tuning for behaviour, and a workflow or agent for multi-step work; each rung adds cost, latency and things to evaluate']);
-  D.forEach(([id,rows,label,side])=>{const el=document.getElementById(id);if(!el)return;const f=()=>draw(el,rows,label,side);f();RD.onRender(f);RD.onResize(f)});
+  D.forEach(([id,rows,label,side])=>{const el=document.getElementById(id);if(!el)return;const f=()=>draw(el,rows,label,side);f();RD.onRenderAdv(f);RD.onResizeAdv(f)});
 })();

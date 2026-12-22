@@ -1,0 +1,35 @@
+# Lesson 12's overlay on base.yaml and observe.yaml: the course's app started through l12_app.py (the same v3 app, watched),
+# the model stub through l12_stub.py (the same stub, traced), Postgres told to log long lock waits and new connections, the
+# lesson's Prometheus configuration (a scrape every 5 s, the alert rules), and the credit top-up job, started by the run script.
+services:
+  pg:
+    command: ["postgres", "-c", "max_connections=200", "-c", "shared_buffers=256MB", "-c", "log_lock_waits=on", "-c", "log_connections=on"]
+  app:
+    command: ["uvicorn", "l12_app:app", "--host", "0.0.0.0", "--port", "8000", "--log-level", "info", "--timeout-graceful-shutdown", "30"]
+    environment:
+      L12_WATCH: "${L12_WATCH:-1}"
+      L12_TRACES: "${L12_TRACES:-http://jaeger:4318}"
+      L12_SHARE: "${L12_SHARE:-1}"
+      L12_SWITCH_MS: "${L12_SWITCH_MS:-5}"
+    volumes:
+      - "${L12_LAB}/l12_app.py:/srv/v3/l12_app.py:ro"
+      - "${L12_LAB}/l12_watch.py:/srv/v3/l12_watch.py:ro"
+      - "${L12_LAB}/l12_tracing.py:/srv/v3/l12_tracing.py:ro"
+  stub:
+    command: ["uvicorn", "l12_stub:app", "--app-dir", "/srv/stub", "--host", "0.0.0.0", "--port", "8000", "--log-level", "warning"]
+    environment: {L12_TRACES: "${L12_TRACES:-http://jaeger:4318}"}
+    volumes: ["${L12_LAB}/l12_stub.py:/srv/stub/l12_stub.py:ro"]
+  jaeger: {mem_limit: 2g}      # keeps every trace of a run in memory
+  prometheus:
+    volumes:
+      - "${L12_LAB}/prometheus.yml:/etc/prometheus/prometheus.yml:ro"
+      - "${L12_LAB}/rules.yml:/etc/prometheus/rules.yml:ro"
+  topup:
+    image: swe-world-app:1
+    profiles: [job]           # never started by up; the run script starts it
+    command: ["python", "/srv/l12_topup.py"]
+    environment: {DSN: "postgresql://app:app@pg:5432/app", FIXED: "${FIXED:-0}"}
+    volumes: ["${L12_LAB}/l12_topup.py:/srv/l12_topup.py:ro"]
+    cpuset: "12"
+    cpus: 1
+    mem_limit: 128m

@@ -1,36 +1,66 @@
-
-<section id="s-logs">
-<h2>2. Logs: what happened, one event at a time</h2>
 <div class="s3sp"><div class="s3L">
-<p>A <dfn id="g-log">log</dfn> is a timestamped record of one event. A line of text such as <code>2026-10-04 19:36:42 request failed for user7 after 1014ms</code> reads well, but a machine has to guess where the user name ends, and at 10 million messages a day (the parent root's estimate) nobody reads lines; you query them. So write <dfn id="g-slog">structured logs</dfn>: one JSON object per line, with named fields. A real line from the demo, written by the incident's first failed request, is on the right.</p>
-
-<p>Now <code>level="ERROR" and route="/v1/chat"</code> is a filter and the average <code>duration_ms</code> by <code>status</code> is a query. Three fields do most of the work:</p>
-<ul>
-<li><b>level</b>: Python's standard levels, in order, are DEBUG, INFO, WARNING, ERROR, CRITICAL ({{Python logging docs|https://docs.python.org/3/library/logging.html#logging-levels}}); production usually runs at INFO. A DEBUG call that is switched off costs almost nothing: we measured 0.14 microseconds, against 17 for a JSON line actually written.</li>
-<li><b>request_id</b>: a random ID given at the edge and returned to the client in an <code>X-Request-Id</code> header (a common convention, not a standard), so a support ticket can be matched to your logs.</li>
-<li><b>trace_id and span_id</b>: the <a href="#s-tr">trace</a> this event belongs to, the field that ties the three signals together. Our <code>JsonFormatter</code> reads them from the current OpenTelemetry span, so no handler code passes them around.</li>
-</ul>
-</div>
-<div class="s3R"><div class="s3side"><div class="card"><div class="logbox" id="lg-one"></div></div></div></div></div>
-<div class="s3sp"><div class="s3L">
-<h3>What never to log</h3>
-<p>Logs are copied to agents, storage, backups and laptops, and read by many people, so a secret in a log is a leaked secret. OWASP lists what "should usually not be recorded directly in the logs, but instead should be removed, masked, sanitized, hashed, or encrypted": session identifiers, access tokens, passwords, database connection strings, encryption keys, payment card data and sensitive personal data ({{OWASP Logging Cheat Sheet|https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html}}). For the chat product: never log prompts or replies by default (customer data; retention is on {{ML system design|n:3c65c17b0d0d8117b057dc2586836ec8}} section 7), API keys or bearer tokens. The demo deliberately passes an email and an <code>Authorization</code> header to the logger, and a redaction filter in the formatter masks them:</p>
-
-<p class="small">Treat the filter as a seatbelt, not the plan: a filter only catches the patterns it knows, so the plan is not to pass secrets to the logger at all.</p>
-</div>
-<div class="s3R"><div class="s3side"><div class="card"><div class="two">
-<div><h4>What the handler passed in</h4><div class="kvs" id="lg-in"></div></div>
-<div><h4>What reached the log file</h4><div class="kvs" id="lg-out"></div></div>
-</div></div></div></div></div>
-<h3>Where logs go, and what they cost</h3>
-<p>The program writes JSON lines to standard output; an <b>agent</b> on each machine (Fluent Bit, Vector or the OpenTelemetry Collector) adds the host and pod and ships them to a store. A <b>full-text index</b> (Elasticsearch, OpenSearch, Datadog's indexed logs) makes any word searchable in milliseconds and charges for the index; <b>labels only</b> (Grafana Loki: "Loki does not index the contents of the logs, but only indexes metadata about your logs as a set of labels for each log stream", {{Loki overview|https://grafana.com/docs/loki/latest/get-started/overview/}}) scans compressed lines at query time: cheaper to keep, slower to search widely.</p>
-<div class="cost"><div class="t">The count of lines, not their size, drives the bill</div>
-<p class="small">Measured: chat-api's lines average <b id="lc-a"></b> bytes, retrieval's <b id="lc-r"></b>; one message makes one line in each. At 10 million messages a day that is <b id="lc-gb"></b> GB a day, <b id="lc-gbm"></b> GB per 30 days. At Datadog's list prices on 2026-10-04 ($0.10 per ingested GB and $1.70 per million log events indexed with 15-day retention, annual billing, {{Datadog pricing|https://www.datadoghq.com/pricing/}}), ingesting costs about <b id="lc-ing"></b> a month but indexing <b id="lc-idx"></b> lines costs about <b id="lc-idxc"></b>. DEBUG at 20 lines per request <span class="ill">(illustrative)</span> makes the indexing line ten times larger. The usual answers: index only WARNING and above, keep INFO in cheap archive storage, sample repetitive success lines, and count with metrics, not logs.</p></div>
-<div class="s3sp"><div class="s3L">
-<h3>The incident, as seen in logs alone</h3>
-<p>14 consecutive chat-api lines from the real incident, around the first failure, are on the right (time, level, service, message, status, duration, start of the trace ID).</p>
-
-<p class="small">The error line is obvious. What the stream does not show is that one request in seven is about 900 ms slower than normal, because those succeed and log "request served" like every other. Logs answer "what happened to this request"; they are bad at "what is happening to all requests". That is the job of metrics.</p>
-</div>
-<div class="s3R"><div class="s3side"><div class="card"><div class="logbox" id="lg-stream"></div></div></div></div></div>
+<section id="l12-met">
+<h2><span class="num">2</span>Metrics: what are all requests doing?</h2>
+<p>Counting is cheaper than writing. Instead of a line for each message, the app can keep one number in memory, "messages answered so far", and add 1 each time.</p>
+<p class="dl-def"><b>A metric:</b> a number that a program keeps up to date about itself. <b>A counter</b> is a metric that only goes up: requests answered. <b>A gauge</b> goes up and down: requests waiting right now.</p>
+<p>Someone has to collect the numbers. Here that is <b>Prometheus</b>, a separate program. Every 5 s it asks the app for the page <code>/metrics</code>, which lists all its metrics as text, and stores each value with the time. This is called a <b>scrape</b>. Because Prometheus does the asking, a missing answer is itself a sign of trouble. Two lines of the page:</p>
+<div class="l12-log">requests_total{route="send",status="200"} @CNT@
+requests_waiting @GAUGE@</div>
+<p>(The one request that waits is the scrape itself: it is a request too.) The part in braces holds <b>labels</b>: named values that split one metric into several numbers, here one for each route and status.</p>
+<h3>Reading a counter: its rate</h3>
+<p>"@CNT_N@ messages since the app started" says little. How fast it grows says a lot. Subtract the value of a minute ago and divide by 60 s: messages per second. In <b>PromQL</b>, Prometheus's query language:</p>
+<div class="l12-log">sum(rate(requests_total{route="send"}[1m]))</div>
+<p>From the inside out: take the counters of the route <code>send</code>, over the last minute (<code>[1m]</code>; the figure uses 30 s); <code>rate</code> turns each into a growth per second; <code>sum</code> adds them up, over all statuses and all copies of the app.</p>
+<p>What if the app restarts? Its counter begins again at 0. In the figure the raw number falls from @RS_BEFORE@ to nearly nothing, but the rate only dips, from about 50 to @RS_DIP@ a second, and comes back. A counter can only go up, so when <code>rate</code> sees it fall, it knows of the restart and counts on from 0. The dip is real: requests failed while the app was down, and what the old process counted after its last scrape is lost.</p>
+<h3>The code</h3>
+<p>The metrics and the log line come from one function, <code>watch</code>. One line at the app's start, <code>app.middleware("http")(watch)</code>, makes FastAPI run it around every request (such a function is called <b>middleware</b>). <code>call_next(request)</code> hands the request to its handler, the function that answers it, and comes back when the handler returns its response.</p>
+<p>For a message, that is the moment of the first token. The part under <code>finally</code> runs whatever happened, so that a request whose handler crashed is counted too, as a 500. The three dots stand for lines that section 3 adds.</p>
+<pre class="code">@CODE_SHORT@</pre>
+<details class="why"><summary>Why the first token, and what does this function not see?</summary><div><p>Our handler waits for the model's first token, and only then returns a response, which streams the rest. A handler that returned at once and waited afterwards would show a few milliseconds here, however slow the model is.</p><p>A reply that breaks off after its first token is still counted as a 200, because the function has returned by then; to count those, add a counter where the reply ends. And it sees one process only. With two worker processes (lesson 1) each counts for itself and a scrape reaches only one; Python's library has a multiprocess mode for that.</p></div></details>
+<p>During the fault the counter shows nothing: about 28 messages a second, every status 200. The gauge shows a little: rebuilt from the log, without the scrape itself, usually @W_B@ requests waited instead of @W_A@, for a moment @W_MAX@ (why: the third answer). Prometheus looks only every 5 s and can miss such a moment, and nothing says how long anybody waited. So measure what users feel: the wait.</p>
+<details class="dl-chk"><summary><b>Check (optional):</b> three scrapes of a counter, a minute apart, read 3,000, then 40, then 290. How many requests were counted in these two minutes?</summary><div><p>At least 290. Between 3,000 and 40 the app restarted, so those are 40 new requests; then 250 more. The requests between the first scrape and the restart are lost, because nobody collected them. A rate is a very good estimate, not bookkeeping: never bill customers from it.</p></div></details>
+<p class="recap"><b>So far:</b> metrics follow all requests for the price of a few additions; a counter is read as a rate. <b>Next:</b> how can a handful of counters tell how slow the slowest messages are?</p>
+<p class="srcs">Sources: runs restart (50 opened chats a second, the app restarted at second 70), page (the two lines, one minute after the start) and incident (<code>src/runs/</code>); code: <code>src/lab/l12_watch.py</code>, printed as it ran (line breaks aside); Prometheus documentation, "Metric types" and "Query functions" (read 2026-12-22). Prometheus asks once a minute unless told otherwise.</p>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">The counter falls to zero at a restart; its rate only dips</div>
+<div id="l12-reset" class="l12-fig"></div>
+<p class="an-cap">Setup: 50 opened chats a second; the app is restarted at second 70. Top: the counter as Prometheus stored it, one point per scrape. Bottom: <code>rate</code> over the last 30 s. (It climbs at first, while its 30 s fill up.) It dips for as long as the restart is inside those 30 s. One of three repeats.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l12-hist">
+<h2><span class="num">3</span>Histograms: how slow are the slowest messages?</h2>
+<p>We want the <b>p99</b>, the time that 99 of 100 messages beat (lesson 5). It needs all the times, sorted, and Prometheus gets only a few numbers per scrape. The trick is to count in classes.</p>
+<p class="dl-def"><b>A histogram:</b> a set of counters, one for each upper limit you choose. Each counts the requests that took at most that long. The requests between two neighbouring limits are a <b>bucket</b>.</p>
+<p>Here are the messages of the last 100 seconds of the fault. Each counter includes the ones before it, so the numbers only grow. (The app has 11 limits, up to 10 s; the two smallest held no message and are left out.)</p>
+<div class="tw"><table class="dl-t nt" id="l12-btab"><tr><th>Took at most</th>@BTAB_H@</tr><tr><td>Messages</td>@BTAB_N@</tr></table></div>
+<p>Now read the p99. There were @E_N@ messages, and 0.99 &times; @E_N@ = @E_RANK@, so we look for number @E_RANK@ in the order from fast to slow. @E_LO_N@ messages took at most @E_LO@ s, and @E_HI_N@ at most @E_HI@ s. So the p99 is in the bucket between @E_LO@ and @E_HI@ s, which holds @E_IN@ messages, and ours is number @E_ABOVE@ of them. Prometheus assumes that they are spread evenly over the @E_WIDTH@ s:</p>
+<p class="fm">@E_LO@ + @E_WIDTH@ &times; @E_ABOVE@ &divide; @E_IN@ = <b>@E_P99@ s</b></p>
+<p>The query that asks for it:</p>
+<div class="l12-log">histogram_quantile(0.99, sum by (le) (rate(answer_start_seconds_bucket{route="send"}[100s])))</div>
+<p>Again from the inside out. The library stores the counters of <code>answer_start_seconds</code> under that name plus <code>_bucket</code>, with the limit in the label <code>le</code>, "less than or equal" (so here <code>_bucket</code> is the running total up to the limit, not the slice). They count since the app started, so <code>rate</code> takes only what was added in the last 100 s. (It divides all counters by the same 100, so the p99 stays where it is.) <code>sum by (le)</code> adds the copies of the app together, limit by limit, and <code>histogram_quantile</code> does the reading; a <b>quantile</b> is a percentile written as a fraction, 0.99.</p>
+<p>The log has every single time, so we can check: the true p99 of these 100 s was <b>@X_P99@ s</b>. An estimate can be wrong by as much as its bucket is wide, and above the largest limit the answer is always 10 s. So <span class="hl">put a limit exactly where you made a promise.</span> The app has one at 2 s, and "how many messages took longer than 2 s?" is then a plain subtraction, with nothing estimated.</p>
+<h3>The first answer: something is wrong, since when, for how many</h3>
+<p>The upper figure shows it. The p50, the message in the middle, stays at about @P50_B@ ms. The p99 goes from @P99_A@ ms in the first minute to over 3 s in the fault. So this is a normal app in which a few messages wait very long.</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "watch the average"</div><p>The average rose from @MEAN_A@ to @MEAN_B@ ms. That reads like "everybody waits a little longer", and it happened to nobody: @N_FAST@ of 100 messages still started within 250 ms, against @N_FAST_A@ before.</p></div>
+<details class="why"><summary>What do the lines left out in section 2 look like?</summary><div><p>This is all of it. <code>ANSWER</code> is the histogram, and <code>observe</code> adds one request to it. The <code>print</code> is section 1's log line. The small helpers <code>route_name</code>, <code>trace_id</code> (section 5) and <code>user_from_token</code> are in the page's sources.</p>
+<pre class="code">@CODE_METRICS@
+
+@CODE_WATCH@</pre></div></details>
+<details class="why"><summary>With several copies of the app, why not average their p99s?</summary><div><p>Because a percentile is a place in a sorted list, and places do not average (lesson 5). Bucket counts are plain counts, so they add up: sum them over all copies first, then read the percentile. {{Advanced A6|#t-adv}} shows a real case: the average of three p99s was 527 ms, the true one at least 910 ms.</p></div></details>
+<details class="why"><summary>How far off is the estimate on fast requests?</summary><div><p>On another run of this course (150 opened chats a second, each made to cost 3 ms of work) the histogram said 28 ms where the app's own times gave 21 ms. Its limits there were 20 and 50 ms, so every value in between was a guess. The newer <b>native histograms</b> choose many narrow buckets by themselves, and Prometheus's documentation now recommends them; {{Advanced A6|#t-adv}} has their state.</p></div></details>
+<p class="recap"><b>So far:</b> a histogram gives percentiles for all requests at the price of a few counters. It shows <i>that</i> something is wrong. <b>Next:</b> the slow messages belong to certain users. Why not count for each user?</p>
+<p class="srcs">Sources: run incident (<code>src/runs/l12_incident.json</code>); the 28 against 21 ms: the course's shared run (g), <code>src/world/runs/observe.json</code>, medians of three; Prometheus documentation, "Histograms and summaries" (read 2026-12-22).</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">The middle message is fine; the slowest are not</div>
+<div id="l12-pct" class="l12-fig"></div>
+<p class="an-cap">Setup: p50 and p99 of the time to the first token, as Prometheus computed them from the histogram over the last 30 s, every 5 s. The fault is on from second 60 to 180. They are estimates from buckets: here the p50 comes out a little below the true value, and the p99 mostly above it.</p>
+</div><div class="card">
+<div class="rd-ph">Reading a percentile from the buckets</div>
+<div class="l12-modes" id="l12-qmode"><button data-m="0.5">p50</button><button data-m="0.95">p95</button><button data-m="0.99" class="on">p99</button></div>
+<div id="l12-bk" class="l12-fig"></div>
+<p class="l12-read" id="l12-bkr"></p>
+<p class="an-cap">Setup: the @E_N@ messages of the last 100 s of the fault. Bars: how many fell into each bucket. The dark bar is the bucket that holds the chosen percentile.</p>
+</div></div></div></div>

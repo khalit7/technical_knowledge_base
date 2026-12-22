@@ -1,4 +1,81 @@
-# ML system design: LLM and ML services (source)
+# ML system design: putting models in products (source)
+
+Lesson 13 of the SWE and system design course. Build: `bash src/build.sh` (needs `../../src/world`, whose drawing file is included, not copied). The section below describes the page as it is; the older sections under it are the history of the earlier version, most of which now sits in the Advanced tab.
+
+## Rebuilt as lesson 13 (2026-12-16 course), 2026-12-22
+
+**What changed and why.** The page was a reference on ML system design for a reader who had met the terms. As a lesson it needs one problem, one app and measured runs. The new Reading tab has eight sections on the course's app; the old Reading moved to closed blocks in a new Advanced tab, in its old order. The title is now "ML system design: putting models in products" (Notion and `pages.json` still have the old one: the lead renames).
+
+**Length.** Reading: 28 min before (plus 15 in closed details), 30 now (plus 5 in closed asides; 26 before round 1); Advanced 48; Cost-quality lab 3; Further reading 3. The plan said 30 to 35. Eight ideas are taught, each with one number and one figure, and nothing was added to reach the range.
+
+**Files.**
+- `parts/20_read_a.html` to `20_read_f.html`: Reading. `29_js_l13_figs.js`: its figures (2 course diagrams, 2 charts, 7 steppers). `30_tab_adv_a.html` to `c`: Advanced. `23_js_adv_shim.js`: draws the old widgets when their tab or block opens. `31_*`, `32_*`: Cost-quality lab. `39_tab_more.html`: Further reading.
+- `lab/`: `l13_synth.py` (the seeded conversations), `l13_model.py` (features, threshold, bill), `l13_offline.py` (three seeds in memory, the eight weeks), `l13_more.py` (1,000 data sets of the wrong count, 600 of the eight weeks, 40 of quiet weeks, with the model and with a tree), `l13_service.py` and `l13_flag_run.py` (the service and the run on Postgres), `l13_app.py`, `l13_breaker_check.py` (the breaker's test call ended in every way, one process), `l13.yaml`, `l13_runs.py` (fallback and pasted-page runs on the course's world), `l13_calc.py` (arithmetic), `l13_data.py` (writes `out/l13.json` and `parts/22_js_l13_data.js`; its asserts hold the statements of the text). Results: `runs/`. Prices, one provider, dated: `data/prices.json`.
+- Checks: `check_figs.mjs` (Reading figures, every step at three widths), `check_stages.mjs` and `check/check_ui.mjs` (Advanced and the lab; both open the closed blocks first), `check_js.mjs` with `recompute.py` and `models.py` (lab and latency bar against Python).
+
+**Setup of the runs.** Ryzen 9 9950X, Docker 29.1, CPU only, no GPU used; Postgres 17.6 on 2 cores and 1 GB, service or app on 1, each model stub on 1, load script on 2. Counts are exact and repeat with the seed; times are rough.
+
+**Corrected.** Lambda H100 $3.99 to $4.59 (hardware lesson 13, read 2026-12-19) and what follows from it; Sonnet 5.5 to 5.6 with cache reads at $0.10; the cached worked budget to $25,050 a day; one provider in the lab (GPT and Llama rows dropped, own GPUs from lesson 6, the second provider assumed to cost the same). The LiteLLM recording is labelled a demonstration with scripted providers. Character.AI's "95% cache rate" was not found in its post on 2026-12-22; the text says so.
+
+**Round 1 (2026-12-22).** Newcomer scores: opening 5, s1 5, s2 5, s3 4, s4 3, s5 4, s6 4, s7 3, s8 4, summary 5; the expert found 6 errors and 6 doubtful points. What changed:
+- The decision: one per conversation, at the pause (user silent for ten minutes), defined in s1 and used in s2, s4, the summary and A1. The synthetic data already decided once per conversation, so A's and B's numbers did not move. The service now also sees the reply to the last message, so the miscounted example is 8 rows, not 7, and the skew's cost is higher. `at_message_id` is the last stored row before the pause.
+- The fallback code: `Client` turns every error before the first token into `ModelError` (httpx's own errors got no fallback before and could leave the breaker's test call open). New runs: refused, name not found, line dropped, users who leave; the breaker's test call in one process. Step 3 and the figure say when the first test really comes; the times come from the run.
+- s3: 40 more seeds; "within two weeks" in place of "week 5". s6: both limits, the price without thinking, the monthly cap, the fair comparison and where the lines cross. s7: why the beginning matters, why 45%, `cache_control`. s8: "and this step can pass it", skipping, how an agent acts. A8: prices 2 to 80 times apart. A7: `prompt_cache_key` optional from GPT-5.6 on.
+
+**Round 2 (2026-12-22).** Newcomer scores: opening 5, s1 5, s2 5, s3 4, s4 4, s5 3, s6 4, s7 5 (router 4), s8 5, summary 4; the expert found 3 errors and 4 doubtful points. What changed:
+- The data set of sections 1 to 4 is now seed 21, the middle of the three by the cost of the skew ($479; seed 11 gave $616). Of the 43 data sets tried then, a few lose nearly the whole gain: the group with three messages and no other sign is then just above the line.
+- s4's "372" was wrong: `l13_flag_run.py` compared with B's answers from the second service, the one that counts replies too. It now uses the first service's answers, and `l13_data.py` checks the value against the in-memory run and against B's offline misses.
+- `l13_numbers.py` (new, run by `build.sh`): every number typed in the Reading must follow from the prices, the arithmetic or another page (claims), or be listed as a setting or source; tokens are checked in `l13_data.py`.
+- s5: one call in words before the code; an answer without a token is an error (new run "no token"); a breaker that counts only whole replies is simulated in `l13_cut_sim.py` with the world's `Breaker`. The breaker's exact times moved to A1.
+- s3: the quiet week's cost. s4: how shadow finds B out, in the main line. s6: requests a minute, Haiku's thinking. s8 and the summary: who judges an answer, reasons for the new advice.
+
+**Round 3 (2026-12-22).** Newcomer scores: opening 5, s1 5, s2 5, s3 3, s4 4, s5 3 with the code and 4 without, s6 4, s7 5, s8 4, summary 4; the expert found 2 errors and 2 doubtful points. What changed:
+- s2: how often the wrong count takes most of the gain now comes from 1,000 data sets (`lab/l13_more.py`, `runs/l13_more.json`): 314 have the three-message group above the 20% line, and there it takes 80% or more of the gain; round 2's "6 of 43" was a lucky draw.
+- s3: why training on flagged conversations works in quiet weeks. The selection uses only the model's own features, so the share of yes for given features does not change; 40 data sets of eight weeks without the bug cost the same as training on every label. The limit (a simple model that fits simple data) is in the aside.
+- s5: the code moved into a closed aside and shows `class TwoModels`; the breaker's price for judging the whole reply; thinking models and the deadline.
+- `l13_numbers.py` stops `build.sh` before the page is written. The threshold, the deadline, the breaker's settings and the 20 tokens are compared with the code, and `lab/l13_sentences.txt` holds every sentence with a number or a token as last read: a changed or swapped one stops the build until `--accept`.
+- A1's median in the simulation is the true one (71%).
+
+**Round 4 (2026-12-22).** Newcomer scores: opening 5, s1 5, s2 5, s3 4, s4 4, s5 3, s6 4, s7 4, s8 5, summary 5; the expert found 3 errors and 4 doubtful points. What changed:
+- s3: round 3's reason was not the whole reason. A group that is never flagged gets its chance from weights fitted elsewhere; that fits our simple data, and fails for a decision tree (`tree` in `lab/l13_more.py`, 40 data sets). The full reason is in an aside. The alarm and the repair now come from 600 data sets (`loop`): the ranges overlap, and 3 sets are not repaired in week 6. `loop_more` and `skew_more` are gone from `l13_offline.py`.
+- s5: the breaker's timeline, judging a call at its end and the simulation left the main line; they are in A1. The figure now follows the four steps of one call. Step 1 goes to the second provider without counting a failure. "Think" is explained at its first use.
+- s4: the sum of what B misses and A looks at. s6: why the test program's replies count as more tokens; the GPU's price per reply holds at 10 million a day. s7: why all earlier messages are sent now.
+- `l13_numbers.py`: sentences with a number in words are locked too, and the second provider's deadline is compared with the first.
+
+**Round 5 and final polish (2026-12-22).** Newcomer scores 4 or 5 in every section; the expert found 3 small errors. What changed:
+- s4: A pays for all 1,300 extra looks ($2,600); with B's $6,400 of misses this gives the table's difference. s6: the GPU's price per reply at 100,000 a day, and where 370,000 comes from. s7: the aside asks "what if"; why the last reply counts as new; the 5 minutes.
+- s3: the training schedule, and why the repair takes two weeks (checked in memory with a window of one week: 38 of 40 data sets repaired in week 5, against 21 with two). The tree's harm comes and goes.
+- s1, s5, summary: a pointer forward, the second provider has no breaker, what the Release row means for the reply.
+
+- s5's code, after the expert check: a 4xx other than 408 and 429 is our mistake (lesson 11's `Rejected`, `Client` and `guarded`, copied into `l13_app.py`, with its two changes to the app: `Rejected` gives the credit back and is answered 500): the breaker does not count it and the test's place is given back. 400 and 422 do not go to the second provider; 401, 402, 403 and 404 do, with a log line; a refusal by the second is logged too. Checked in one process, also through the app's own route with a faked database (`l13_breaker_check.py`); the Docker runs used the version before, and none of their faults is a 4xx.
+
+**To change at publish** (outside this folder; section numbers are the old ones, the table below says where each went):
+- `pages.json` and Notion: the title "ML system design: putting models in products"; prereqs lessons 12 and 6. `OWNERS.md`: this page's row still names the old sections.
+- Section numbers: Caching (Reading and Further reading: "section 6", "section 7"); System design case studies ("section 4" for embeddings, "sections 4, 6 and 7", "section 7", "section 8", and "section 6" twice: the Lambda H100 price, now $4.59 in A7, and the price of Sonnet 5.5, now 5.6); the course root's Advanced ("sections 4, 6 and 7", "section 8", "Fig. 4"); the Claude family page ("section 6", prompt layout, now section 7).
+- Titles and state on the course root: "LLM and ML services", "Becomes lesson 13", "being rebuilt".
+- Reading times (28 min, about 26 min): cards on other pages, `html_utils/check_times.py --fix`.
+
+**Dropped.** The six-turn prefix-cache animation: section 7 has the same lesson with lesson 6's reply length and current prices. The one-hour entry, the minimum length and the parallel-request miss from its caption are in A7.
+
+**Ledger.** 430 units: core 9, depth 286, owned 15, fat 120, problems 0. Core counts only units still in the main line in recognisable words; the new main line was written afresh, so nearly every old unit is depth. The 14 units newly marked fat are tab names, titles, a build line and link cards. Three units of an old rollout example were taken out of fat and restored in A4.
+
+**Where each old section is now** (for links from other pages that name a section):
+
+| Old section | Its short form in the Reading | Its full text |
+|---|---|---|
+| The idea in one screen | opening and summary | A2 |
+| 1 Frame the problem: objective, metric, baseline | section 1 | A2 |
+| 2 The data loop, training-serving skew, feature stores | section 2 | A3 |
+| 3 Offline evaluation against online metrics, rollout | section 4 | A4 |
+| 4 Serving shape, latency budget, batch, embeddings | (section 5: deadline on the first token) | A5 |
+| 5 Feedback loops, drift, monitoring | section 3 | A6 |
+| 6 LLM applications: ladder, cost of a request, worked budget, prompt layout | sections 6, 7 and 8 | A7 |
+| 7 Running an LLM service: gateway, tenants, caches, failure ladder, prompt retention | sections 5 and 7 | A8 |
+| 8 The design interview | summary, "Both designs on one page" | A9 |
+
+Element ids `rd-...` of the old sections still exist, inside the closed blocks.
+
+## The earlier version (to 2026-12-21)
 
 - `build.sh` writes `../index.html` from `parts/` (same scheme as the parent root; Reading CSS in `02_read_css.html`, Reading parts `20_read_a.html` (the idea, s1) to `20_read_f.html` (s8)). Reading JS: `21_js_rd_common.js` (the skill template: animations play once in view), `24_js_rd_prefix.js`, `25_js_rd_arch.js` (box-row diagrams: metric ladder, LLM ladder), `28_js_rd_gaps.js`, `29_js_rd_lat.js`, `30_js_rd_fb.js`, `26_js_s3.js` (the 3D renderer v2, template, unchanged), `33_js_sc_kit.js` (shared scene pieces) and the scenes `34_js_sc_hero.js` to `37_js_sc_llm.js`; `99_js_tabs.js` is the template (storage key `msd-tab`). `02_split.html` (template, unchanged) comes after `01_head.html` in `build.sh`. See the 2026-11-07 section below.
 - `models.py`: Python copy of the page's models (the Cost-quality lab, formerly Gateway lab, and the prefix-cache turns; the autoscaling burst model `scale()` is kept but no longer on the page) and the section 1 and section 14 arithmetic. `recompute.py` writes `recompute_out.json` and prints the figures quoted in the Reading; `node check_js.mjs` (run from `src/`) compares the page JS with it (the lab, the prefix turns and, since 2026-10-24, section 4's latency bar via `models.latency_e2e`).
@@ -8,7 +85,7 @@
 - `inputs/`: research notes with verbatim quotes, URLs and versions (`research_*.md`, gathered 2026-10-04), the MLPerf latency rows, the LiteLLM run.
 - `viz_ideas.md`: visuals built and rejected.
 - Shape: a topic child (`page-kinds/topic-child.md`). Until 2026-10-19 the Reading had fourteen sections following one request through the model layer; since 2026-10-24 it has eight sections in the order a design is made (below).
-- Shared figures with the parent: 2,209 tokens/s per H100 (Llama 3.3 70B FP8, TP2, TensorRT-LLM 8a9c66c), $3.99 per GPU-hour, derate 0.5, peak factor 2, m7i.xlarge $0.2016/h, 1M daily users x 10 messages, 1,000 input / 400 output tokens (the Scale simulator's defaults). Prices from `models_and_training/topic_llm_landscape/src/data/aa_snapshot.json` (2026-10-01).
+- Shared figures with the parent: 2,209 tokens/s per H100 (Llama 3.3 70B FP8, TP2, TensorRT-LLM 8a9c66c), $4.59 per GPU-hour (was $3.99), derate 0.5, peak factor 2, m7i.xlarge $0.2016/h, 1M daily users x 10 messages, 1,000 input / 400 output tokens (the Scale simulator's defaults). Prices from `models_and_training/topic_llm_landscape/src/data/aa_snapshot.json` (2026-10-01).
 - Overlap fix (2026-10-19): sections 3 to 5 (gateway, routing and fallbacks, token limits and quotas) and section 8 (GPU autoscaling) were cut to one paragraph each plus links. Their depth lives on the owners: Gateways and routing (3f15c17b0d0d81e4a964c129a3e520ae) for the gateway, fallbacks, limits and budgets, LLM serving in production (3f35c17b0d0d818aa406da1f7a784c62) for replica routing, autoscaling and cold starts; what those pages lacked was moved there first. The autoscaling animation was removed; the Gateway lab was renamed Cost-quality lab. Section numbers are unchanged so links from other pages still land. Reading time now about 40 minutes (9,126 words at 230 per minute).
 
 ## 2026-11-07: split layout, four 3D stages, explained and autoplaying animations (the 2026-11-06 rollout)

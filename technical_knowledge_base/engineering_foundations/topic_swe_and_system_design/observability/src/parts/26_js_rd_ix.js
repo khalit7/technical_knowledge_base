@@ -42,5 +42,5 @@
   const an=RD.anim({card:'ix-card',ctl:'ix-ctl',n:6,draw,ms:5200,label:'Incident step',list:'sx-ix-a'});
   RD.seg($('ix-seg'),m=>{mode=m;['a','b'].forEach(x=>$('sx-ix-'+x).hidden=x!==m);an.reset(6,'sx-ix-'+m)});
   $('ix-r3n').textContent=r3.n;$('ix-r3m').textContent=fmt(r3.median_ms);
-  RD.onResize(()=>an.redraw());
+  RD.onResizeAdv(()=>an.redraw());
 })();

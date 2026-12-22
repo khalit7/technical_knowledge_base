@@ -1,5 +1,5 @@
 """Models behind the page's two computed visuals, in Python. The page's JavaScript
-(parts/22_js_rd_scale.js and parts/31_js_gw_model.js) implements the same formulas;
+(parts/31_js_gw_model.js and parts/29_js_rd_lat.js) implements the same formulas;
 recompute.py runs these and check_js.mjs compares the two.
 
 1. scale(): the same burst of chat traffic hitting a GPU pool under four autoscaling
@@ -12,7 +12,7 @@ import math
 GPU_TPS = 2209          # output tokens/s per H100, Llama 3.3 70B FP8, TP2, 1000/1000 (TensorRT-LLM 8a9c66c; root's shared figure)
 GPUS_PER_REP = 2        # tensor parallel 2 (the same run)
 REP_TPS = GPU_TPS * GPUS_PER_REP   # 4,418 output tokens/s per replica at full load
-GPU_PRICE_H = 3.99      # Lambda on-demand H100 SXM, per GPU-hour (root, 2026-10-04)
+GPU_PRICE_H = 4.59      # Lambda on-demand H100 SXM, per GPU-hour (hardware course lesson 13, read 2026-12-19)
 PREFILL_S = 0.09        # derived: 2 x 70.55e9 x 1000 / (1979e12 x 0.4 x 2) = 0.089 s (root sim's prefill MFU 0.4, illustrative)
 
 SCALE = dict(
@@ -134,15 +134,16 @@ def scale_summary(rows, slo=2.0):
 
 
 # ---------------------------------------------------------------- gateway lab
-# Prices in USD per million tokens, read 2026-10-01 (KB shared snapshot: models_and_training/topic_llm_landscape/src/data/aa_snapshot.json)
+# Prices in USD per million tokens: data/prices.json (Anthropic's pricing page, read 2026-12-22)
 TIERS = {
-    'sonnet': dict(name='Claude Sonnet 5.5 (API)', pin=2.0, pout=10.0, pcache=0.2, ttft=0.8, tps=60.0),
-    'gpt61sol': dict(name='GPT-6.1 Sol (API)', pin=2.0, pout=10.0, pcache=0.1, ttft=0.8, tps=60.0),
-    'haiku': dict(name='Claude 4.5 Haiku (API)', pin=1.0, pout=5.0, pcache=0.1, ttft=0.4, tps=120.0),
-    'luna': dict(name='GPT-6 Luna (API)', pin=0.1, pout=0.5, pcache=0.01, ttft=0.4, tps=120.0),
-    # self-hosted: the root's cost per output token, input included in the 1000/1000 throughput run; prefix caching saves time, not money
-    'llama': dict(name='Llama 3.3 70B, self-hosted (2 x H100)', self=True, ttft=0.2, tps=69.0),
+    'sonnet': dict(name='Claude Sonnet 5.6', pin=2.0, pout=10.0, pcache=0.10, ttft=0.8, tps=60.0),
+    'opus': dict(name='Claude Opus 5.6', pin=4.0, pout=20.0, pcache=0.20, ttft=0.8, tps=60.0),
+    'haiku': dict(name='Claude Haiku 5.5', pin=0.10, pout=0.50, pcache=0.01, ttft=0.4, tps=120.0),
+    # own GPUs: lesson 6's plan, 30 RTX 5090 at $1.39 an hour for 10 million replies of 256 tokens a day, input included
+    'own': dict(name='Qwen2.5-7B on own GPUs (lesson 6)', self=True, ttft=0.2, tps=69.0),
+    'second': dict(name='A second provider, same prices as Sonnet 5.6 (assumed)', pin=2.0, pout=10.0, pcache=0.10, ttft=0.8, tps=60.0),
 }
+OWN_PER_OUT = 30 * 1.39 * 24 / 10_000_000 / 256    # USD per output token
 SELF_DERATE = 0.5   # root: run GPUs at half the vendor's max-load throughput (illustrative)
 
 
@@ -153,7 +154,7 @@ def self_cost_per_out_token():
 def tier_cost(tier, tin, tout, cached_share):
     """USD for one request on this tier"""
     if tier.get('self'):
-        return tout * self_cost_per_out_token()
+        return tout * OWN_PER_OUT
     cin = tin * cached_share
     return ((tin - cin) * tier['pin'] + cin * tier['pcache'] + tout * tier['pout']) / 1e6
 
@@ -164,15 +165,16 @@ def tier_time(tier, tin, cached_share, tout):
     return ttft, ttft + tout / tier['tps']
 
 
-GW = dict(rps=231.5, easy=0.6, tin=1000.0, tout=400.0,
-          router=True, router_acc=0.9, router_ms=20.0, small='haiku', big='sonnet', fb='gpt61sol',
+PEAK = 1.92     # busy hour over the average (lesson 6)
+GW = dict(rps=222.0, easy=0.6, tin=512.0, tout=256.0,
+          router=True, router_acc=0.9, router_ms=20.0, small='haiku', big='sonnet', fb='second',
           exact=0.05, sem=True, sem_hit=0.15, sem_false=0.03, prefix=0.7,
           outage=0.0, fallback=True, detect_s=2.0, gw_ms=10.0)
 
 
 def gateway(p=GW):
     """Per-request expectations. Returns shares of requests by path, cost per 1,000 requests,
-    monthly cost at the average rate (peak / 2), mean TTFT and full time, error and wrong-answer shares."""
+    monthly cost at the average rate (peak / 1.92), mean TTFT and full time, error and wrong-answer shares."""
     big, small, fb = TIERS[p['big']], TIERS[p['small']], TIERS[p['fb']]
     gw = p['gw_ms'] / 1000
     share = {}
@@ -222,7 +224,7 @@ def gateway(p=GW):
             + to_fb * (pre + p['detect_s'] + f_full) + err * (pre + p['detect_s']))
     wrong = sem * p['sem_false'] + to_small_hard
     per_k = cost * 1000
-    monthly = cost * p['rps'] / 2 * 3600 * 730
+    monthly = cost * p['rps'] / PEAK * 3600 * 730
     return dict(share={k: round(v, 8) for k, v in share.items()}, per_k=round(per_k, 6),
                 monthly=round(monthly, 2), ttft=round(ttft, 6), full=round(full, 6),
                 err=round(err, 8), wrong=round(wrong, 8))
@@ -234,7 +236,7 @@ GW_PRESETS = {
     'semantic': dict(router=True, exact=0.05, sem=True, sem_hit=0.3, sem_false=0.05, prefix=0.7, outage=0.0, fallback=True),
     'outage_nofb': dict(router=True, exact=0.05, sem=False, prefix=0.7, outage=1.0, fallback=False),
     'outage_fb': dict(router=True, exact=0.05, sem=False, prefix=0.7, outage=1.0, fallback=True),
-    'selfhost': dict(router=True, small='llama', exact=0.05, sem=False, prefix=0.7, outage=0.0, fallback=True),
+    'selfhost': dict(router=True, small='own', exact=0.05, sem=False, prefix=0.7, outage=0.0, fallback=True),
 }
 
 
@@ -246,27 +248,6 @@ def cost_per_request_compare():
     return dict(crud=crud, llm_self=llm_self, llm_api=llm_api,
                 ratio_self=llm_self / crud, ratio_api=llm_api / crud,
                 orders_self=math.log10(llm_self / crud), orders_api=math.log10(llm_api / crud))
-
-
-# ---------------------------------------------------------------- prefix-cache animation (Reading, section 9)
-PREFIX = dict(SYS=2000, USER=130, REPLY=400, TURNS=6, PIN=2.0, PWRITE=2.5, PREAD=0.2, POUT=10.0)
-
-
-def prefix_turns(mode, p=PREFIX):
-    out, cum, cum_tok = [], 0.0, 0
-    for k in range(1, p['TURNS'] + 1):
-        inp = p['SYS'] + (k - 1) * (p['USER'] + p['REPLY']) + p['USER']
-        prev = 0 if k == 1 else p['SYS'] + (k - 2) * (p['USER'] + p['REPLY']) + p['USER']
-        cached = prev if mode == 'after' else 0
-        fresh = inp - cached
-        if mode == 'after':
-            cost = (cached * p['PREAD'] + fresh * p['PWRITE'] + p['REPLY'] * p['POUT']) / 1e6
-        else:
-            cost = (inp * p['PIN'] + p['REPLY'] * p['POUT']) / 1e6
-        cum += cost
-        cum_tok += fresh
-        out.append(dict(k=k, input=inp, cached=cached, fresh=fresh, cost=cost, cum=cum, cumTok=cum_tok))
-    return out
 
 
 # ---------------------------------------------------------------- interview worked example (Reading, section 14); every input illustrative

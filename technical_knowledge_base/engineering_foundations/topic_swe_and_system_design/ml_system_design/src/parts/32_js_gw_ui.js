@@ -4,7 +4,7 @@
   const $=id=>document.getElementById('gw-'+id);
   let P=Object.assign({},G.D,G.PRESETS.tuned);
   const opt=(sel,keys)=>{sel.innerHTML=keys.map(k=>'<option value="'+k+'">'+G.TIERS[k].name+'</option>').join('')};
-  opt($('big'),['sonnet','gpt61sol']);opt($('small'),['haiku','luna','llama']);opt($('fbm'),['gpt61sol','sonnet']);
+  opt($('big'),['sonnet','opus']);opt($('small'),['haiku','own']);opt($('fbm'),['second']);
   const pct=v=>(v*100).toFixed(v<0.1&&v>0?1:0)+'%';
   const money=v=>v>=1e6?'$'+(v/1e6).toFixed(2)+'M':v>=1e3?'$'+(v/1e3).toFixed(0)+'k':'$'+v.toFixed(0);
   const sec=v=>v<1?Math.round(v*1000)+' ms':v.toFixed(2)+' s';

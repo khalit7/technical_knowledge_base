@@ -8,7 +8,7 @@
     ['Calls to retrieval: p99, as chat-api sees them',[{pts:D.series.dep_p99,color:'var(--c3)'}],v=>v.toFixed(1)+' s']];
   const g=$('db-grid');g.innerHTML=P.map((p,i)=>'<div><div class="small" style="font-weight:600">'+p[0]+'</div><div class="chart" id="db-'+i+'"></div></div>').join('');
   function draw(){P.forEach((p,i)=>LC($('db-'+i),{series:p[1],x0:0,x1:225,band:[90,180],h:130,yfmt:p[2],label:p[0]}))}
-  RD.onRender(draw);RD.onResize(draw);draw();
+  RD.onRenderAdv(draw);RD.onResizeAdv(draw);draw();
 
   // telemetry sizing for the chat product
   const N=10e6,spr=WF.byId(D.highlight.typical).sp.length,spm=spr*N*30;

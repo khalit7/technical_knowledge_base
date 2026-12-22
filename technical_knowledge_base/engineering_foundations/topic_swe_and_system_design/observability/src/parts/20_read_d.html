@@ -1,113 +1,67 @@
+<div class="s3sp"><div class="s3L">
+<section id="l12-prop">
+<h2><span class="num">6</span>Context propagation: how does one trace cross from one service to the next?</h2>
+<p>The app and the model server are two programs. Each makes its own spans and sends them to Jaeger by itself. For Jaeger to put them into one trace, both must use the same trace ID. So the app has to tell the model server.</p>
+<p class="dl-def"><b>Context propagation:</b> passing the trace ID along with every call to another service, so that the spans made there join the same trace.</p>
+<p>Over HTTP it travels in a header with a standard name, <code>traceparent</code>. This is the one that the model server received for our slow message:</p>
+<div class="l12-log">traceparent: 00-<b>@TS_ID_FULL@</b>-@TS_PARENT@-01</div>
+<p>In the middle is the trace ID, then the ID of the app's span that made the call, which becomes the parent. The <code>00</code> is the version of the format, and the <code>01</code> says that this trace is being kept.</p>
+<p>FastAPI's wrapper reads the header when a request arrives. Somebody must write it when a call leaves. For the call to the model that is our own client: it starts a span and writes this one header.</p>
+<details class="why"><summary>What does that look like in the code?</summary><div>
+<pre class="code">@CODE_MODEL@</pre>
+<p>The print stops here; the rest reads the tokens and ends the span. <code>start_span</code> begins a span, and <code>CLIENT</code> marks an outgoing call. <code>set_span_in_context</code> puts it into a <b>context</b>, the small object that says which trace and span we are in, and <code>inject</code> writes that into the headers.</p><p>The client uses the library httpx, and there is a ready wrapper for it. But its span ends when the reply's headers arrive, and we want one for the whole reply.</p></div></details>
+<div class="wrong"><div class="t">Tempting, but wrong: "OpenTelemetry does this by itself"</div><p>Only where a wrapped library sends the call. A client of your own, a job queue (put the header's text into the job's row) or a proxy that drops unknown headers breaks the chain, and nothing reports an error: you simply find two short traces instead of one long one. So check one trace: is every service in it?</p></div>
+<h3>One ID for the logs too</h3>
+<p>Each service also writes the trace ID into its own log lines. Search all logs for one ID, and you get everything that every service said about this one request.</p>
+<p class="recap"><b>So far:</b> the trace ID travels in a header, so one trace covers all services, and their logs carry it too. <b>Next:</b> back to our message. One statement took over 3 s, and the trace cannot say why. Who can?</p>
+<p class="srcs">Sources: run incident; W3C Trace Context; httpx's wrapper: the source of opentelemetry-instrumentation-httpx 0.58b0; code: <code>src/lab/l12_tracing.py</code>, printed as it ran. {{Advanced A11|#t-adv}} takes the header apart and shows a real break in the chain.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">What the header carries, and where it does not reach</div>
+<div id="l12-chain" class="l12-fig"></div>
+<p class="an-cap">The slow message's way through the services. The trace ID (blue) goes from the app to the model server, and both send their spans to Jaeger. Postgres does not know it: the trace shows the app's side of each statement, how long it took, and nothing of what happened inside.</p>
+</div></div></div></div>
 
-<div class="s3sp"><div class="s3R"><div id="stg-trace"></div></div><div class="s3L">
-<section id="s-tr">
-<h2>8. Traces: one request, followed everywhere</h2>
-<p>Metrics say the slowest requests got slower; they cannot say <i>where</i> the time went. A <dfn id="g-trace">trace</dfn> can: it records one request's journey as a tree of <dfn id="g-span">spans</dfn>. A span is one timed operation with a name ("load history"), a start and duration, the ID of its <b>parent</b> span, <b>attributes</b> (<code>http.route</code>, <code>db.system.name</code>), <b>events</b> (timestamped notes such as an exception), a <b>status</b> (unset, OK or error) and a <b>kind</b> (SERVER for an incoming request, CLIENT for an outgoing call, INTERNAL for work inside one service). Fig. 2 builds two real traces from the run, span by span: time runs left to right, each service has its own lane, and a child sits on top of its parent.</p>
-<ol class="sx" id="sx-trace">
-<li><b>The root span.</b> A real, typical trace from the normal phase (<code>75f41503...</code>): chat-api's SERVER span <code>POST /v1/chat</code>, 316.5 ms from the request arriving to the reply leaving. Every other span of the request hangs from it.</li>
-<li><b>Its children, inside chat-api.</b> auth check (3.0 ms), load history (0.3 ms), the CLIENT call to retrieval (16.2 ms), the model call (291.8 ms) and save message (4.9 ms), each with the root as its parent. The model call dominates: a normal request is mostly waiting for the model.</li>
-<li><b>Across the process boundary.</b> The CLIENT span writes the trace's identity into a header (the dot); retrieval's SERVER span <code>GET /search</code> (15.2 ms) and its child "vector index lookup" (14.8 ms, replica r2) come from a <i>different process</i> yet sit inside chat-api's tree, because the two processes passed the trace's identity between them (next section).</li>
-<li><b>The same tree, in the incident.</b> The slow request of Fig. 1 (<code>abb78623...</code>, 1,497 ms), on its own time axis: the same eight spans, but the CLIENT call took 911.6 ms, nearly all of it the lookup on r3-cold in the other process (910.0 ms), and the model call a normal 579.2 ms. The waterfall shows at a glance which span to blame.</li>
-<li><b>One span, up close.</b> The CLIENT span's recorded fields: its kind, its own span ID, its parent (the root's ID), the attribute <code>server.port</code> 8702 and the reply's status 200. Below them, the header retrieval received: the trace ID, then this span's ID as the parent, then the flags.</li>
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="l12-wcard">
+<div class="rd-ph">The same few seconds, seen from both sides</div>
+<div id="l12-wait" class="l12-fig"></div>
+<div class="an-ctl" id="l12-wc"></div>
+<p class="an-cap">Setup: the recorded times of our slow message and of the job's transaction that it met, on one clock.</p>
+</div></div></div><div class="s3L">
+<section id="l12-why">
+<h2>The third answer: why did the statement wait?</h2>
+<p>The trace gives the statement and the moment, and Postgres writes a log of its own. Two settings make it useful here, and both are off by default. <code>log_lock_waits</code> reports every wait for a lock that lasts over a second. <code>log_connections</code> notes who opens each connection.</p>
+<p>Recall lesson 2: a transaction that changes a row keeps it locked until it commits, and any other change to that row waits. Postgres's log does not say "waits for a row". It says "waits for transaction so-and-so", the one that changed the row, because the lock is gone when that transaction ends. (<code>ShareLock</code> in such a line is only its way of waiting.)</p>
+<p>Who is who below: process @PG_WAITER@ serves our message, process @PG_HOLDER@ the top-up job, and transaction @PG_TX@ is one of its batches.</p>
+<ol class="sx" id="l12-wl">
+<li><b>Our message arrives</b> at @TL_ARR@. At @TL_UPD@ its <code>UPDATE credits</code> begins, says the trace, and gets no answer.</li>
+<li><b>One second later Postgres reports the wait.</b>
+<div class="l12-log">@PG_WAIT@</div>
+Postgres serves each connection with a process of its own. Ours, @PG_WAITER@, waits for transaction @PG_TX@ to end, and that one belongs to @PG_HOLDER@.</li>
+<li><b>Who is process @PG_HOLDER@?</b> Search the same log for the number. It connected earlier that morning:
+<div class="l12-log">@PG_CONN@</div>
+A job named <code>credit-topup</code>. It renews the credits of paying users, and somebody had just started it. (Our test has only 1,000 users, so the job starts over until we stop it; a real one would have more users.)</li>
+<li><b>What was the job doing at that moment?</b> Its own log has one line per batch. This is the one for our seconds:
+<div class="l12-log">@JOB_LINE@</div>
+The same process, @PG_HOLDER@: 100 users in <i>one</i> transaction of @JOB_S@ s, from @TL_JOB0@ to @TL_JOB1@.</li>
+<li><b>The job commits, and the wait ends</b> with it.
+<div class="l12-log">@PG_GOT@</div>
+Our <code>UPDATE</code> had waited @TL_WAIT@ s. The first token follows @TL_AFTER@ ms later.</li>
 </ol>
+<p><b>The mistake.</b> For each user, the job asked the payment provider to charge the card, which took 60 ms, and then raised the balance, all for 100 users inside one transaction. So the first user's row stayed locked for the other 99, almost @JOB_S@ s, and the last one's hardly at all. This is lesson 2's rule, broken: nothing slow inside a transaction.</p>
+<details class="why"><summary>Would a timeout have helped?</summary><div><p>Lesson 11 gave database calls 500 ms, but the app we ran has no such limit on a message yet. With it, and no retry, these messages would have failed after half a second: errors, so easier to see, but with the same cause.</p></div></details>
+<p><b>Why it hurt more users than those 100.</b> A message that waits for its row keeps one of the app's 10 connections to Postgres (lesson 2's pool). Once, for at least @POOL_S@ s, all 10 were waiting like this. Every other request then stood in line for a connection: opening a chat touches no credits, and yet all @POOL_N@ chats opened in that spell took over @POOL_MIN@ ms.</p>
+<p><b>The repair:</b> ask the provider first, then change that one user's row in a statement of its own. The job does the same work in about the same time (@JOB_S1@ s for 100 users), and holds each lock only for that one statement. What if it dies between the two steps? Then the user has paid and has no credits. So a real job sends a <b>key</b> with each charge ({{lesson 7|n:3ef5c17b0d0d81aebf91df927f215b6e}}'s idempotency), one that a rerun makes again (for a monthly renewal: the user and the month), and stores it in the same transaction as the new credits. If it is run again soon, before the provider forgets its keys, nobody pays twice or gets credits twice.</p>
+<div class="tw"><table class="dl-t nt">
+<tr><th></th><th>Before the job</th><th>The job, one transaction per 100 users</th><th>The job, repaired</th></tr>
+<tr><td>Messages, p50</td><td class="n">@C_A_P50@ ms</td><td class="n">@C_B_P50@ ms</td><td class="n">@C_F_P50@ ms</td></tr>
+<tr><td>Messages, p99</td><td class="n">@C_A_P99@ ms</td><td class="n">@C_B_P99@ ms</td><td class="n">@C_F_P99@ ms</td></tr>
+<tr><td>Messages slower than 2&nbsp;s</td><td class="n">@C_A_2S@</td><td class="n">@C_B_2S@</td><td class="n">@C_F_2S@</td></tr>
+<tr><td>Opened chats, p99</td><td class="n">@R_A_P99@ ms</td><td class="n">@R_B_P99@ ms</td><td class="n">@R_F_P99@ ms</td></tr>
+</table></div>
+<p class="slogan">Metrics tell you that, traces tell you where, logs tell you why.</p>
+<div class="box iv"><div class="t">IN AN INTERVIEW</div><p>"Some users say the app is slow. What do you do?" A metric first: is it real, since when, how many, one route or all? Then a trace of one slow request: which piece is long? Then the logs of that piece at that time. Ask early what changed around the start: a release, a setting, a new job.</p></div>
+<p class="recap"><b>So far:</b> the cause was a job that held row locks for seconds; it was not in the trace, but the trace said in which log to look and when. <b>Next:</b> we kept every trace of every request. What does all this watching cost?</p>
+<p class="srcs">Sources: run incident (times from the app's log, from arrival to first token; one repeat, the middle one; the other two show the same, one of them much worse: {{Advanced A1|#t-adv}}); all 10 connections: from the waits over a second, the only ones that Postgres logs; the payment provider is simulated by a wait of 60 ms; <code>src/lab/l12_topup.py</code>; PostgreSQL 17 documentation, "Error Reporting and Logging" (the second is the default of <code>deadlock_timeout</code>) and "pg_locks" (read 2026-12-22). One log line that says where the row is stored is left out, and <code>...</code> stands for the other waiting processes.</p>
 </section>
 </div></div>
-
-<div class="s3sp"><div class="s3L">
-<p>Instrumentation is a few lines per operation (real code from <code>src/demo/api.py</code>):</p>
-<div class="code"><span class="cm"># once, at start-up: who we are, and where finished spans go</span>
-provider = TracerProvider(resource=Resource.create({"service.name": "chat-api"}))
-provider.add_span_processor(BatchSpanProcessor(exporter))   <span class="cm"># sends spans in the background</span>
-trace.set_tracer_provider(provider)
-tracer = trace.get_tracer("chat-api")
-
-<span class="cm"># per request</span>
-with tracer.start_as_current_span("POST /v1/chat", kind=SpanKind.SERVER,
-                                  attributes={"http.route": "/v1/chat"}) as sp:
-    with tracer.start_as_current_span("load history"):        <span class="cm"># child: parent is set automatically</span>
-        rows = db().execute(...)
-    with tracer.start_as_current_span("GET retrieval /search", kind=SpanKind.CLIENT):
-        headers = {}
-        inject(headers)                                        <span class="cm"># writes the traceparent header</span>
-        urllib.request.urlopen(Request(url, headers=headers), timeout=1.0)</div>
-<p>The same typical trace as a <dfn id="g-wf">waterfall</dfn>, the flat view every tracing tool shows (one row per span on a shared time axis); click a row for all of its recorded fields.</p>
-</div>
-<div class="s3R"><div class="s3side"><div class="card"><div class="wf" id="tr-typ"></div><div class="kvs" id="tr-typ-d" style="max-height:220px"></div></div></div></div></div>
-
-<section id="s-tp">
-<h2>9. Context propagation: the traceparent header, byte by byte</h2>
-<div class="s3sp"><div class="s3L">
-<p><dfn id="g-prop">Context propagation</dfn> carries the trace's identity across a network call: the caller writes it into a header, the callee reads it and makes its spans children of the caller's span. The format is the W3C Trace Context standard, a Recommendation since February 2020, edited November 2021 ({{W3C Trace Context|https://www.w3.org/TR/trace-context/}}), with a Level 2 draft adding a "random" flag ({{Trace Context Level 2, Candidate Recommendation Draft, 28 March 2024|https://www.w3.org/TR/trace-context-2/}}). The real header chat-api sent to retrieval on the incident's first failed request is on the right; click each part.</p>
-
-<p>From the spec: IDs are lowercase hex; an all-zero trace ID or parent ID is invalid and the header "MUST" then be ignored; and "Vendors MUST expect the header name in any case (upper, lower, mixed), and SHOULD send the header name in lowercase." That last rule bit this page's demo: Python's <code>urllib</code> sent the header as <code>Traceparent</code>, the receiving code looked it up case-sensitively, missed it, and every retrieval span silently started a new trace. Nothing errored; the traces were just broken in two. The fix was one line (lower-case the header names before <code>extract</code>); the lesson is to check that a cross-service trace actually joins up before you need it. A companion header, <code>tracestate</code>, carries vendor-specific data; <b>baggage</b> (a separate W3C header) carries your own key-value pairs, such as a tenant ID, downstream.</p>
-<p class="small">Propagation also crosses queues: put <code>traceparent</code> in the message headers when you publish and extract it in the consumer, so an async job joins the trace of the request that created it (sibling {{Slow work: queues and workers|n:3ef5c17b0d0d81aebf91df927f215b6e}}). A trace per agent turn, with a span per model and tool call, is how agent runs are evaluated: {{Agent and trajectory evaluation|n:3ef5c17b0d0d81fdbabaf3582bff37f2}}.</p>
-</div>
-<div class="s3R"><div class="s3side"><div class="card" id="tp-card">
-<div class="tp" id="tp-view"></div>
-<div class="detail" id="tp-detail"></div>
-<label class="small">Or paste any traceparent to check it: <input id="tp-in" type="text" spellcheck="false" style="width:100%;font-family:ui-monospace,Menlo,monospace;font-size:13px"></label>
-<p class="small" id="tp-check"></p>
-</div></div></div></div>
-</section>
-
-<section id="s-samp">
-<h2>10. Sampling and exemplars: which traces to keep, and how to find them</h2>
-<div class="s3sp"><div class="s3L">
-<p>About eight spans per request in our demo; at 10 million messages a day, 80 million spans a day, most of them boring. <dfn id="g-samp">Sampling</dfn> keeps a subset ({{OpenTelemetry sampling|https://opentelemetry.io/docs/concepts/sampling/}}):</p>
-<ul>
-<li><dfn id="g-head">Head sampling</dfn> decides at the start, usually from the trace ID ("keep 10%"), and passes the decision downstream in the <code>traceparent</code> flags so every service agrees. Cheap and stateless, but "you cannot ensure that all traces with an error within them are sampled with head sampling alone": nobody knows yet whether this request will fail or be slow.</li>
-<li><dfn id="g-tail">Tail sampling</dfn> decides after the trace completes, "by considering all or most of the spans within the trace": keep every error, every slow trace, a small share of the rest. It is stateful (spans wait in memory, 30 seconds by default), and "All spans for a given trace MUST be received by the same collector instance" ({{tail sampling processor README at 9056197|https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/9056197f9bf1320dc8d15bf0c6eb631d7f71dbbc/processor/tailsamplingprocessor/README.md}}), so at scale a load-balancing layer routes by trace ID in front of the samplers.</li>
-</ul>
-<p>Both, replayed on the real incident phase's 657 trace IDs (head: OpenTelemetry's trace-ID-ratio rule at 10%; tail: keep errors, keep anything over 1 s, plus 5% of the rest). At 10% head sampling the run kept 8 of the 90 traces you would want (right).</p>
-
-<p class="small">Count with metrics (computed before sampling) and explain with traces: if you keep 5% of normal traces you cannot count requests from them. The collector configuration for this tail policy is in the {{Real telemetry|#t-real}} tab; it passes <code>otelcol-contrib validate</code> (version 0.162.0), and the processor's stability is "beta" for traces.</p>
-</div>
-<div class="s3R"><div class="s3side"><div class="card"><div class="bars" id="sp-bars"></div><p class="small mute" id="sp-note"></p></div></div></div></div>
-<div class="s3sp"><div class="s3L">
-<p>An <dfn id="g-ex">exemplar</dfn> is a trace ID attached to one histogram observation, so a dot on a latency graph links to a real request that landed in that bucket (the ringed dot in the figure at the top). Our chat-api attached one to every observation; in the OpenMetrics text format they follow a <code>#</code> (real lines on the right).</p>
-
-<p class="small">Prometheus stores them only with <code>--enable-feature=exemplar-storage</code>; queried over the incident minute and a half it returned <b id="ex-n"></b> exemplars, the slowest pointing at a <b id="ex-top"></b> request. Grafana draws them as dots that open the trace in Tempo or Jaeger.</p>
-</div>
-<div class="s3R"><div class="s3side"><div class="code" id="ex-text"></div></div></div></div>
-</section>
-
-<div class="s3sp"><div class="s3R"><div id="stg-otel"></div></div><div class="s3L">
-<section id="s-otel">
-<h2>11. OpenTelemetry: one standard for producing all of it</h2>
-<p><dfn id="g-otel">OpenTelemetry</dfn> (OTel) is the open, vendor-neutral standard for producing telemetry, a Cloud Native Computing Foundation project born from the merger of OpenTracing and OpenCensus ({{What is OpenTelemetry|https://opentelemetry.io/docs/what-is-opentelemetry/}}). You instrument once against its API and send the data to any backend (Prometheus, Tempo, Jaeger, Datadog, Honeycomb and most others accept it). Fig. 4 draws the path, from the collector configuration this page validated:</p>
-<ol class="sx" id="sx-otel">
-<li><b>Instrument once: API and SDK.</b> Services call the <b>API</b>; the <b>SDK</b> inside each process samples, batches and exports spans, metric points and log records over <b>OTLP</b>, OpenTelemetry's own protocol.</li>
-<li><b>Into the Collector.</b> The <b>Collector</b>, a separate program, receives OTLP (gRPC on port 4317, HTTP on 4318) and runs each signal through its own pipeline of processors: memory_limiter first, so an overloaded collector refuses data instead of crashing (above 80% of its memory limit in this configuration).</li>
-<li><b>tail_sampling, on traces only.</b> Spans wait until their trace is complete (<code>decision_wait: 10s</code>), then the policy keeps every error, anything over 1,000 ms and 5% of the rest. Replayed on the incident phase's 657 traces: 114 kept, including all 90 slow or failed ones; 543 dropped.</li>
-<li><b>batch, then one exporter per store.</b> Traces to Tempo over OTLP, metrics to Prometheus by remote write, logs to Loki. Metrics and logs pass no sampler, so counts stay exact. Change vendors, add redaction or tail sampling in one config file instead of in every service.</li>
-<li><b>Head sampling instead.</b> A 10% rule in the SDK decides at the start of each trace, from its ID: 69 of the 657 kept, but only 8 of the 90 slow or failed, because nobody knows yet which requests will be slow.</li>
-</ol>
-</section>
-</div></div>
-<section id="s-otel-b">
-<div class="tw"><table>
-<thead><tr><th>Part</th><th>What it does</th><th>In the demo</th></tr></thead>
-<tbody>
-<tr><td><b>API</b></td><td>What your code calls: <code>start_as_current_span</code>, meters, the propagator. Does nothing until an SDK is installed, so libraries can depend on it safely.</td><td><code>opentelemetry-api</code> 1.45.0</td></tr>
-<tr><td><b>SDK</b></td><td>The implementation: sampling, batching, resource attributes (service name and version), exporters</td><td><code>opentelemetry-sdk</code> 1.45.0</td></tr>
-<tr><td><b>Collector</b></td><td>A separate program; run as an <i>agent</i> beside each app, a <i>gateway</i> pool in front of the backends, or both</td><td>Config validated with otelcol-contrib 0.162.0 (2026-09-29)</td></tr>
-<tr><td><b>Semantic conventions</b></td><td>Agreed attribute names, so every library says <code>http.request.method</code>, not <code>method</code> or <code>verb</code>. HTTP conventions stable since v1.23.0 (2023-11-03, {{release notes|https://github.com/open-telemetry/semantic-conventions/releases/tag/v1.23.0}}); latest v1.44.0 (2026-08-04)</td><td><code>http.route</code>, <code>http.response.status_code</code>, <code>db.system.name</code></td></tr>
-<tr><td><b>Auto-instrumentation</b></td><td>Packages that wrap web frameworks, HTTP clients and database drivers so spans appear without code changes</td><td>Not used, to show the mechanics by hand</td></tr>
-</tbody></table></div>
-<p><b>Maturity differs by signal and language.</b> OpenTelemetry's status page lists Python as Stable for traces and metrics and "Development" for logs; Go logs are a release candidate; Java is Stable for all three ({{OTel status|https://opentelemetry.io/status/}}, fetched 2026-10-04). That is why the demo wrote logs through Python's standard <code>logging</code> with the trace ID added, which most Python teams do; the collector can still ingest those lines. The collector is now part of your production path: monitor it (it exports its own metrics) and keep it outside the systems it watches (the Roblox lesson). For model calls the GenAI conventions (status "Development") are on {{LLM observability|n:3c65c17b0d0d81fe82c0c6e9360afec4}}, attribute by attribute, with eight real instrumentations of one agent.</p>
-</section>
-
-<section id="s-prof">
-<h2>12. Profiling: the fourth signal</h2>
-<div class="s3sp"><div class="s3L">
-<p>When the slow span is your own code burning CPU, you need the <i>function</i>. A <dfn id="g-prof">profiler</dfn> samples: many times a second it records the stack (the chain of functions running), then counts how often each function appears. A <dfn id="g-flame">flame graph</dfn> draws the counts: "The x-axis shows the stack profile population, sorted alphabetically (it is not the passage of time), and the y-axis shows stack depth... The wider a frame is, the more often it was present in the stacks" ({{Brendan Gregg, Flame Graphs|https://www.brendangregg.com/flamegraphs.html}}). <dfn id="g-cprof">Continuous profiling</dfn> runs a low-overhead sampler on every production process; Google did so fleet-wide in 2010 "with negligible overhead" ({{Google-Wide Profiling, IEEE Micro 2010|https://research.google/pubs/google-wide-profiling-a-continuous-profiling-infrastructure-for-data-centers/}}). Tools: Grafana Pyroscope, Parca, Datadog's profiler, and OpenTelemetry Profiles, a fourth OTel signal in public alpha since 2026-03-26 with an eBPF-based reference profiler ({{OTel blog|https://opentelemetry.io/blog/2026/profiles-alpha/}}).</p>
-<p>A real use, answering "what does all this telemetry cost my service?": each kind of telemetry call timed as the demo makes it, then one request's worth (six spans, two histogram observations, one counter, one JSON log line) profiled with a 30-line sampling profiler of exactly this kind (stacks read every millisecond):</p>
-
-<p class="small">About 96 microseconds of CPU per request in Python, against a request of about 320 ms, is 0.03%: negligible here. The flame graph shows where it goes: span creation and the JSON log line, not the metrics. At 10,000 requests a second on one machine the same cost is about one CPU core, which is when teams sample traces, drop INFO logs on hot paths, or move work to the collector.</p>
-</div>
-<div class="s3R"><div class="s3side"><div class="card">
-<div class="out" id="pf-bench"></div>
-<div class="fg" id="pf-flame"></div>
-<p class="small mute" id="pf-note"></p>
-</div></div></div></div>
-</section>

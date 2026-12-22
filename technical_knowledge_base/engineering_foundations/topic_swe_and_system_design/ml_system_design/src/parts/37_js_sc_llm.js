@@ -21,7 +21,7 @@ window.MSD_LITELLM={version:'1.104.0',pause:.5,
     plate(R,[XC,0,0],P.c5,k===0?.25:k===1?1:.6,null,{w:.9,h:.95,glow:k===1?.35:0});under(XC,0,'cache (F)',P.c5,k===0?.4:1);
     plate(R,[XR,0,0],P.c2,k===0?.25:k===1||k===3?1:.6,null,{w:.9,h:.95});under(XR,0,'router (B)',P.c2,k===0?.4:1);
     if(k===0)lab(R,[XG,1.05,0],'tenant · token limits · budget · input rails',{fs:12,c:CA,dy:-12,a:win(e,.2,.6),wide:1});
-    const tier=t=>R.W<520?'':' · '+G.TIERS[G.D[t]].name.replace(' (API)','');   // on a phone the step text names the models
+    const tier=t=>R.W<520?'':' · '+({small:'Haiku 5.5',big:'Sonnet 5.6',fb:'same prices'})[t];   // on a phone the step text names the models
     block(R,[XM,0,ZS],[1,.55,.8],CS,'small'+tier('small'),{a:k===0?.25:1,t:.35,al:'left',dx:-20,dy:-12});
     block(R,[XM,0,ZL],[1.2,.75,.9],CL,'large'+tier('big'),{a:k===2||k===3?.6:1,t:.35,al:'left',dx:-24,dy:-12});
     block(R,[XM,0,ZF],[1.1,.6,.85],CF,'second provider'+tier('fb'),{a:k===3?1:.2,t:.35,amin:k===3?1:.3,al:'left',dx:-24,dy:-12});
@@ -51,7 +51,7 @@ window.MSD_LITELLM={version:'1.104.0',pause:.5,
     // the budget of this step, from the lab's model: cost per 1,000 requests and mean TTFT as bars that move between steps
     const pr=RUN[st&&st.pk!=null?st.pk:k],t=e,mv=(a,b)=>a+(b-a)*t,cost=mv(pr.per_k,r.per_k),tt=mv(pr.ttft,r.ttft);
     const er=mv(pr.err,r.err);
-    MSK.bar(R,[XB,0,2.2],cost/6*1.5,P.c5,1,'$'+cost.toFixed(2),{w:.5,d:.5});
+    MSK.bar(R,[XB,0,2.2],cost/3.6*1.5,P.c5,1,'$'+cost.toFixed(2),{w:.5,d:.5});
     MSK.bar(R,[XB+1.6,0,2.2],tt/1.3*1.5,P.c1,1,tt.toFixed(2)+' s',{w:.5,d:.5});
     MSK.bar(R,[XB+3.2,0,2.2],er*1.5,P.bad,1,pct(er),{w:.5,d:.5});
     [['cost per 1k',P.c5],['mean TTFT',P.c1],['errors',P.bad]].forEach(([t,c],i)=>lab(R,[XB+1.6*i,0,2.55],t,{fs:12,b:1,c,dy:16}));

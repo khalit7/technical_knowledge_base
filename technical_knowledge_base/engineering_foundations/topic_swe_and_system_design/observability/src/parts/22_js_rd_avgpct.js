@@ -1,4 +1,4 @@
-// ---- Reading: averaged percentiles (section 4). The hero and the OpenTelemetry path are 3D stages since 2026-11-07 (34_js_sc_hero.js, 37_js_sc_otel.js) ----
+// ---- Reading: averaged percentiles (Advanced A6). ----
 // All numbers from window.DEMO (the real run, src/inputs) and DEMO.avgpct (src/avgpct.py). Static figures: nothing moves.
 (function(){
   if(!document.getElementById('ap-chart'))return;
@@ -21,5 +21,5 @@
     el.innerHTML=RD.svg(W,H,b,'Three replicas p99, their mean, and the pooled p99');
   }
   function all(){avgP()}
-  RD.onRender(all);RD.onResize(all);all();
+  RD.onRenderAdv(all);RD.onResizeAdv(all);all();
 })();

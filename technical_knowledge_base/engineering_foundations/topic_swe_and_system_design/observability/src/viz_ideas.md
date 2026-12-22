@@ -1,5 +1,13 @@
 # Visualisation ideas: Observability (child of Topic: swe-and-system-design)
 
+## 2026-12-22, rebuilt as lesson 12 (all 2D, all from this lesson's runs)
+- One dot per message of the whole run: what the log alone can show (section 1).
+- The counter and its rate across a restart (2). p50 and p99 over the fault, and a percentile read from the buckets with the log's truth beside it (3).
+- The size of the metrics page against users in a label (4).
+- Stepper: a normal and a slow message, span by span (5). Who holds the lock and what the trace ID reaches (6).
+- What watching adds, p50 and p99 with every repeat (7). The two alert windows for four situations (8).
+- Not built: a 3D trace (depth carried nothing that the 2D bars do not); an animated scrape (nothing changes that a reader needs to see). The four older stages were taken out of the page.
+
 Method: `.claude/skills/explainer-page/visuals/choosing.md`. Scores are teaching value (T), uses real data (R), interaction earns its place (I), 1 to 5. Built ones first.
 
 ## What the text needs to be understood

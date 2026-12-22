@@ -12,6 +12,8 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
   await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) {} }); await p.goto(file);
+  // the earlier version's widgets are in the Advanced tab, in closed blocks
+  await p.evaluate(() => { document.querySelector('#tabs [data-t="t-adv"]').click(); document.querySelectorAll('#t-adv details').forEach(d => { d.open = true }) }); await new Promise(r => setTimeout(r, 300));
   const bad = async (where) => { const r = await p.evaluate(() => { const t = document.body.innerText; return { nan: /\bNaN\b|undefined|Infinity/.test(t), side: document.documentElement.scrollWidth > innerWidth } });
     if (r.nan || r.side) { problems++; console.log('PROBLEM', scheme, width, where, JSON.stringify(r)) } };
   const shot = async (sel, name) => { const el = await p.$(sel); if (el) { await el.scrollIntoView(); await el.screenshot({ path: path.join(out, name + '-' + scheme + '-' + width + '.png') }) } };
@@ -20,21 +22,18 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   for (const v of [1, 400, 1500]) { await p.$eval('#rd-lat-n', (e, v) => { e.value = v; e.dispatchEvent(new Event('input')) }, v); await bad('lat ' + v) }
   await shot('#rd-lat-svg', 'lat'); await p.$eval('#rd-lat-n', e => { e.value = 400; e.dispatchEvent(new Event('input')) });
   // this run emulates reduced motion, under which nothing may move by itself (2026-11-06: otherwise the animations play once in view,
-  // checked by src/check_stages.mjs): the stepper and the prefix animation sit on step 0
-  const s0 = await p.evaluate(() => [document.getElementById('rd-fb-ctl-s').value, document.getElementById('rd-pc-ctl-s').value]);
-  if (s0.join() !== '0,0') { problems++; console.log('PROBLEM autoplay', s0) }
+  // checked by src/check_stages.mjs): the stepper sits on step 0
+  const s0 = await p.evaluate(() => [document.getElementById('rd-fb-ctl-s').value]);
+  if (s0.join() !== '0') { problems++; console.log('PROBLEM autoplay', s0) }
   for (let i = 0; i < 4; i++) { await p.$eval('#rd-fb-ctl-s', (e, i) => { e.value = i; e.dispatchEvent(new Event('input')) }, i); await bad('fb ' + i); if (i === 2 || i === 3) await shot('#rd-fb-card', 'fb-' + i) }
   await p.$$eval('details.dp', ds => ds.forEach(d => d.open = true)); await bad('details open'); await p.$$eval('details.dp', ds => ds.forEach(d => d.open = false));
-  for (const m of ['before', 'after']) { await p.click(`#rd-pc-seg button[data-m=${m}]`);
-    for (const i of [0, 3, 5]) { await p.$eval('#rd-pc-ctl-s', (e, i) => { e.value = i; e.dispatchEvent(new Event('input')) }, i); await bad('pc ' + m + ' ' + i) }
-    await shot('#rd-pc-card', 'pc-' + m) }
   // cost-quality lab (tab id t-gw)
   await p.click('button[data-t=t-gw]'); await new Promise(r => setTimeout(r, 200));
   for (const pr of ['naive', 'tuned', 'semantic', 'outage_nofb', 'outage_fb', 'selfhost']) { await p.click(`#gw-pre button[data-p=${pr}]`); await bad('gw ' + pr); if (pr === 'tuned' || pr === 'outage_fb') await shot('#t-gw', 'gw-' + pr) }
   for (const id of ['rps', 'easy', 'acc', 'exact', 'prefix', 'semhit', 'semfalse', 'outage', 'det']) {
     for (const v of ['min', 'max']) { await p.$eval('#gw-' + id, (e, v) => { e.value = e[v]; e.dispatchEvent(new Event('input')) }, v); await bad('gw ' + id + ' ' + v) } }
   for (const id of ['router', 'sem', 'fb']) { await p.click('#gw-' + id); await bad('gw ' + id); await p.click('#gw-' + id) }
-  for (const [id, vals] of [['tin', ['200', '20000']], ['tout', ['100', '1500']], ['big', ['gpt61sol', 'sonnet']], ['small', ['luna', 'llama', 'haiku']], ['fbm', ['sonnet', 'gpt61sol']]]) for (const v of vals) { await p.select('#gw-' + id, v); await bad('gw ' + id + ' ' + v) }
+  for (const [id, vals] of [['tin', ['200', '20000']], ['tout', ['100', '1500']], ['big', ['opus', 'sonnet']], ['small', ['own', 'haiku']], ['fbm', ['second']]]) for (const v of vals) { await p.select('#gw-' + id, v); await bad('gw ' + id + ' ' + v) }
   await p.click('button[data-t=t-more]'); await bad('more');
   // tab links from the reading tab
   await p.click('button[data-t=t-read]'); const n = await p.$$eval('#t-read a[data-tab]', a => a.length);

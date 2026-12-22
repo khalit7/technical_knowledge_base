@@ -18,5 +18,5 @@
     b+=RD.t(x(0),y+r+40,'score 0',{fs:10.5,fill:'var(--mute)'})+RD.t(x(1),y+r+40,'score 1',{fs:10.5,a:'end',fill:'var(--mute)'});
     el.innerHTML=RD.svg(W,y+r+46,b,'24 tickets on a score axis with an escalation threshold at 0.5');}
   const A=RD.anim({card:'rd-fb-card',ctl:'rd-fb-ctl',n:4,draw,ms:4600,label:'Step',list:'sx-fb'});
-  RD.onResize(()=>A.redraw());
+  RD.onResizeAdv(()=>A.redraw());RD.onRenderAdv(()=>A.redraw());
 })();

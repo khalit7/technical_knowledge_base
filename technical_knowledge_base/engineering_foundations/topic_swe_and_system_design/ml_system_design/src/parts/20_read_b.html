@@ -1,54 +1,75 @@
-
-<div class="s3sp"><div class="s3R"><div id="stg-skew"></div></div><div class="s3L">
-<section id="rd-data">
-<h2>2. The data loop: features, two paths, and training-serving skew</h2>
-<p>The escalation model reads <dfn id="d-feature">features</dfn>, numbers computed from data such as "tickets this customer opened in the last 7 days". Each feature is computed twice: offline, for every historical training row, from the warehouse; and online, for the live ticket, in milliseconds. Uber's Michelangelo is the reference picture of the two paths: online features "precomputed and stored in Cassandra where they can be read at low latency", serving at "P95 latency of less than 5 milliseconds" without stored features and "less than 10ms" with them ({{Uber Engineering, Meet Michelangelo, 5 Sep 2017|https://www.uber.com/blog/michelangelo-machine-learning-platform/}}). Two code paths for one number is where the classic ML bug lives.</p>
-<p>Fig. 2 follows one feature, "tickets this customer opened in the last 7 days", for one live ticket. <span class="ill">Illustrative</span> ticket times; the two definitions differ the way real ones do: a calendar-day window in UTC against a rolling 168 hours, and a nightly job that has not yet seen today.</p>
-<ol class="sx" id="sx-skew">
-<li><b>One feature, one ticket.</b> The customer opened five tickets in the last eight days, two of them today; a new ticket arrives now, at 15:00 UTC, and the escalation model needs the count.</li>
-<li><b>Offline: the nightly SQL.</b> Training rows got the feature from a nightly warehouse job over the 7 calendar days before today; it has not yet seen today, so it counts 3.</li>
-<li><b>Online: the stream counter.</b> The live service counts on a stream over the last 168 hours up to now, so it counts 5. Both are "tickets in the last 7 days".</li>
-<li><b>The model meets an input it never learned from.</b> Trained on 3, it answers a ticket like this alone; served 5, it escalates, a different call than offline evaluation predicted. No error is raised anywhere.</li>
-<li><b>Fix: one definition, logged at serving.</b> Both sides call the same feature code (Rule #32), and the service writes the value it used into the log; training reads that logged value (Rule #29). The model is trained on exactly what it will see.</li>
-</ol>
-<p>Google's Rules of ML define <dfn id="d-skew">training-serving skew</dfn> as "a difference between performance during training and performance during serving", caused by "A discrepancy between how you handle data in the training and serving pipelines", "A change in the data between when you train and when you serve", or "A feedback loop between your model and your algorithm" (the last is section 5). Three rules fix the first two causes ({{Rules of ML|https://developers.google.com/machine-learning/guides/rules-of-ml}}):</p>
+<div class="s3sp"><div class="s3L">
+<section id="l13-decsec">
+<h2><span class="num">1</span>The decision and its costs: what does a mistake cost?</h2>
+<p class="dl-def">Before choosing a model, write down four things: the <b>decision</b> it makes, what each kind of <b>mistake costs</b>, a <b>baseline</b> (the simplest thing that could work), and the one <b>number</b> that says a change was an improvement.</p>
+<p><b>The decision.</b> When a user has sent nothing for ten minutes, the app asks once: should a person look at this conversation now? If yes, we say it is <b>flagged</b>, and a support person opens it, once.</p>
+<p><b>The moment of the decision</b> is this pause, one for each conversation. The app knows what has been written up to the pause, and nothing more. Some users come back later and write again. The app could ask again then, and would find some of them, but late. To keep the count simple, ours asks once. So a user who needed a person at the pause and was not flagged counts as <b>missed</b>, whatever they write afterwards.</p>
+<p><b>The two mistakes.</b> They are not equally bad:</p>
 <ul>
-<li><b>Rule #32</b>: "Re-use code between your training pipeline and your serving pipeline whenever possible."</li>
-<li><b>Rule #29</b>: "save the set of features used at serving time, and then pipe those features to a log to use them at training time". YouTube's home page did this "with significant quality improvements and a reduction in code complexity".</li>
-<li><b>Rule #31</b>: "Beware that if you join data from a table at training and serving time, the data in the table may change"; "The easiest way to avoid this sort of problem is to log features at serving time".</li>
+<li>Every flagged conversation takes a support person about 4 minutes. At $30 an hour that is <b>$2</b>, needed or not.</li>
+<li>A user who needed a person and got none may leave. We put that at <b>$10</b> on average, and assume that a look prevents it.</li>
 </ul>
+<p>Both prices are our assumptions; a real team would ask support and finance.</p>
+<p><b>The number.</b> Now any way of deciding has a price: $2 for each flag plus $10 for each miss. We state it per 1,000 conversations.</p>
+<p><b>The baseline.</b> The simplest rule: flag a conversation when the user writes "person" or "human". Here it is on @N@ conversations, of which @NEED@ (@NEEDP@%) need a person:</p>
+<div class="tw"><table class="dl-t">
+<tr><th>Way of deciding</th><th>Flagged</th><th>Missed</th><th>Cost per 1,000</th></tr>
+<tr><td>Flag nobody</td><td class="n">0</td><td class="n">@NEED@</td><td class="n">$@NOTH@</td></tr>
+<tr><td>Flag everybody</td><td class="n">@N@</td><td class="n">0</td><td class="n">$2,000</td></tr>
+<tr><td>The rule</td><td class="n">@RU_F@</td><td class="n">@RU_M@</td><td class="n hi">$@RULE@</td></tr>
+</table></div>
+<p>So the rule already helps, and a model must beat $@RULE@ to be worth its trouble. If it cannot, ship the rule. Keep the rule in any case: it can decide when the model's service is down.</p>
+<p><b>The costs also set the threshold.</b> A model does not say yes or no. It gives a chance, say 30%, that a person is needed. (It must be a true chance: 30 of 100 such conversations do need one. The check below tests that.) Flag when the expected loss of staying silent is larger than the price of a look:</p>
+<div class="fm"><div class="eq">chance × $10 &gt; $2, so flag when the chance is above $2 / $10 = <b>20%</b></div></div>
+<div class="wrong"><div class="t">Tempting, but wrong: "pick the model with the best accuracy"</div><p>Accuracy is the share of decisions that are right. Flagging nobody is right for @ACC0@% of these conversations, and it is useless. When one answer is rare, or the two mistakes cost differently, count the cost.</p></div>
+<details class="dl-chk"><summary><b>Check</b> (optional): support gets cheaper tools, and a look now costs $1. What is the new threshold? And are the chances true?</summary><div><p>Chance × $10 &gt; $1, so 10%. The model stays the same; the app flags more often. Keep the threshold outside the model for that reason.</p><p>To test the chances, take conversations with similar ones and count. The model that section 2 builds gave @CA_N@ new conversations between 20% and 40%, @CA_P@% on average; @CA_S@% of them needed a person. Close enough. (The average is so high because most of them are one group at @CA_G@%: two messages, the last with "still" or "again", which are signs that section 2 introduces.)</p></div></details>
+<p class="recap"><b>So far:</b> a price for each mistake gives a number to beat, $@RULE@, and a threshold, 20%. <b>Next:</b> a model learns to beat it, and then the same model gets worse when the app calls it. Why?</p>
+<p class="srcs">Runs: <code>src/runs/l13_flag.json</code>. The advice to start with a metric and without a model: Google, {{Rules of Machine Learning|https://developers.google.com/machine-learning/guides/rules-of-ml}}, rules 1 to 4 (read 2026-12-22). Several metrics at once, and which one to trust: {{Advanced A2|#t-adv}}.</p>
 </section>
-</div></div>
-<section id="rd-data-b">
-<p>A <dfn id="d-fstore">feature store</dfn> productises Rule #32: features are defined once, computed into an offline store for training and an online store for serving, and read through one API. Its key guarantee is <dfn id="d-pit">point-in-time correctness</dfn>: a training example labelled at 8:50 must only see feature values known at 8:50, not ones computed at 8:52, or the model learns from the future and disappoints in production ({{Databricks docs, point-in-time joins|https://docs.databricks.com/aws/en/machine-learning/feature-store/time-series}}). How feature stores work (Feast's offline and online calls, materialisation, the point-in-time join) is owned by {{ML platforms and workflows|n:3c65c17b0d0d81b9943cf6c72600f96b}}, section 9; a point-in-time join measured in DuckDB, with the leak it prevents, is section 11 of {{Analytics: columnar engines, DuckDB and the lakehouse|n:3ef5c17b0d0d8157814ec5dd8a0d4fb5}}.</p>
-<p><b>LLM products have skew too</b>, with prompts in place of features: a prompt template assembled differently in the evaluation harness and in production, a retrieval index rebuilt between evaluation and launch, a tokenizer or chat-template version mismatch. Rule #29 transfers directly: log the exact prompt the model saw, and evaluate on logged prompts.</p>
-<details class="dp"><summary>Michelangelo at scale, and Chronon's consistency check <span class="mute">(depth)</span></summary><div class="b">
-<p>Michelangelo in 2017 had "approximately 10,000 features in Feature Store", "the highest traffic models right now serving more than 250,000 predictions per second", and offline models wrote predictions "back to Hive" for other jobs to read. By 2024 there were "more than 5K models in production, serving 10 million real-time predictions per second at peak", and the platform had added a Gen AI Gateway with logging, cost attribution and PII redaction ({{Uber, From predictive to generative AI, 2 May 2024|https://www.uber.com/blog/from-predictive-to-generative-ai/}}).</p>
-<p>Airbnb's Chronon (open-sourced 2024 with Stripe as co-maintainer) lets teams "define their features only once, powering both offline flows for model training as well as online flows for model inference", and measures consistency by comparing logged online fetches with backfilled values ({{Airbnb Engineering|https://medium.com/airbnb-engineering/chronon-airbnbs-ml-feature-platform-is-now-open-source-d9c4dba859e8}}): Rule #37's third gap (section 3), measured per feature. Feast (v0.66.0) likewise "ensures point-in-time correctness so future feature values do not leak to models" ({{Feast quickstart|https://docs.feast.dev/getting-started/quickstart}}).</p>
-</div></details>
-</section>
+</div><div class="s3R"><div class="s3side"><div class="card s3stick">
+<div class="rd-ph">What each way of deciding costs, per 1,000 conversations</div>
+<div class="l13-fig" id="l13-cost"></div>
+<div class="l13-leg"><span><i style="background:var(--c1)"></i>looks, $2 each</span><span><i style="background:var(--bad)"></i>missed, $10 each</span></div>
+<p class="an-cap">Setup: the same @N@ synthetic conversations each time. The rule trades a few looks for fewer misses. The last bar is the model of section 2.</p>
+</div></div></div></div>
 
-<div class="s3sp"><div class="s3L"><section id="rd-eval">
-<h2>3. Offline evaluation against online metrics</h2>
-<p>An offline score is measured on stored data; the decision to ship is about live traffic. Rules of ML, Rule #37 ("Measure Training/Serving Skew"), splits the distance between them into gaps, each with its own meaning. Adding the gap to the product goal from section 1 gives four.</p>
-
-<p>For an LLM the offline set is a set of past tickets scored by tests, graders or judges, and it is a statistic, not a test suite: models sample, and even at temperature zero serving engines are not deterministic, because the numerical result of a matrix multiplication depends on how many other requests share the batch. Thinking Machines sampled the same prompt 1,000 times at temperature 0 from Qwen3-235B and got 80 different completions; with batch-invariant kernels all 1,000 were identical, at a cost in speed ({{Thinking Machines, 10 Sep 2025|https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/}}).</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card"><b>Each step down is a different problem; only the third is a bug</b>
-<div class="rd-svg" id="rd-gaps"></div>
-<ol class="tight">
-<li><b>Training to holdout</b>: "In general, this will always exist, and it is not always bad."</li>
-<li><b>Holdout to next-day</b>: "Again, this will always exist"; tune regularisation for next-day performance, and "large drops in performance between holdout and next-day data may indicate that some features are time-sensitive and possibly degrading model performance."</li>
-<li><b>Next-day to live</b>: "If you apply a model to an example in the training data and the same example at serving, it should give you exactly the same result. Thus, a discrepancy here probably indicates an engineering error": skew, section 2.</li>
-<li><b>Live metric to product goal</b>: the proxy gap of the metric ladder; only an online experiment measures it.</li>
+<div class="s3sp"><div class="s3L">
+<section id="l13-skewsec">
+<h2><span class="num">2</span>Training-serving skew: why does the same model decide differently in the app?</h2>
+<p><b>The model.</b> It sees four numbers about a conversation, its <b>features</b>:</p>
+<ul>
+<li>how many messages the user has sent so far,</li>
+<li>whether the last one says "still" or "again",</li>
+<li>whether the user asked for a person,</li>
+<li>whether the user wrote "charged".</li>
+</ul>
+<p><b>Training.</b> We take @N@ past conversations. For this first training, support people read every one of them as it stood at the pause and gave it a <b>label</b>: did it need a person, yes or no? (At $2 a look that is $40,000, paid once.) A query computes the four features of each one, and scikit-learn finds a weight for each feature, so that the weighted sum gives the chance. (This is logistic regression, one of the simplest models there is.)</p>
+<p><b>Serving.</b> A small FastAPI service holds the weights. At the pause, the app asks it about the conversation. It computes the four features from Postgres and answers in @LAT@ ms. The result on @N@ new conversations: <b>$@MOD@</b> per 1,000, against the rule's $@RULE@.</p>
+<p class="dl-def"><b>Training-serving skew</b>: the model gets a different input in the app than it got in training, for the same conversation. The model is unchanged; its answers are not.</p>
+<p><b>How it happens.</b> Suppose that another person had written the service, months after the training query. Both count "the messages". The conversation's table has one row for each message, the user's and the model's:</p>
+<pre class="code">training:  count(*) ... WHERE role = 'user'     -- the user's messages
+serving:   count(*)                              -- all messages, replies too</pre>
+<ol class="sx" id="sx-sk">
+<li><b>One conversation.</b> At the pause, the user has sent four messages and received four replies. No person is needed.</li>
+<li><b>Counted as in training.</b> Four. The model gives a chance of @EX_P@%. That is below 20%: not flagged.</li>
+<li><b>Counted by the other person's service.</b> Eight, because the replies are rows too. The model learned that eight messages from one user mean trouble. It says @EX_PS@%: flagged.</li>
+<li><b>Everywhere at once.</b> Over @N@ conversations, the flags go from @M_F@ to @K_F@, and the cost from $@MOD@ to $@SKEW@. Fewer users are missed, @K_M@ in place of @M_M@, but the extra looks cost more than that saves.</li>
 </ol>
-<p class="small mute">Quotes from {{Rules of ML|https://developers.google.com/machine-learning/guides/rules-of-ml}}, Rule #37. Bar heights are schematic: the rule names the gaps, not their sizes.</p></div></div></div></div>
-<section id="rd-eval-b">
-<p>So a change ships in stages, each answering a question the one before cannot. A "change" is any of: a new model or provider version, a prompt, sampling parameters, an engine version or GPU type (Anthropic's postmortem shows the same model behaving differently on different hardware stacks), or a router.</p>
-<div class="flow"><div><b>0. Pin and version</b>model snapshot, prompt, parameters and router in versioned config, recorded in every usage event; rollback is a config change</div><i>&rarr;</i><div><b>1. Offline gate</b>is it better on stored cases? (gaps 1 and 2)</div><i>&rarr;</i><div><b>2. Shadow</b>live inputs, answers thrown away: same quality, latency, cost? (gap 3)</div><i>&rarr;</i><div><b>3. Canary</b>1%, 5%, 25%, 100% of real traffic, keyed by user or tenant: is it safe?</div><i>&rarr;</i><div><b>4. A/B test</b>a fixed split long enough to measure users: is it better? (gap 4)</div></div>
-<p>The statistics of each stage (how much traffic, for how long, which test) and golden sets and CI gates are owned by {{Production eval engineering|n:3c65c17b0d0d81b39ad9e96193d21adc}}; the offline regression suite by the sibling {{Testing and quality|n:3c65c17b0d0d81548848e2ebdd2f63ee}}. Staged rollout costs days instead of minutes per change, shadow compute, and two versions in production at once (two prompt caches, two sets of GPUs if self-hosted); internal tools and prototypes can switch at once behind a flag, anything customers depend on cannot.</p>
-<details class="dp"><summary>The rollout machinery, and pinning <span class="mute">(depth)</span></summary><div class="b">
-<p>The machinery (Istio mirroring with <code>mirrorPercentage</code>, KServe's <code>canaryTrafficPercent</code>, Argo Rollouts' analysis steps) is on {{Production eval engineering|n:3c65c17b0d0d81b39ad9e96193d21adc}}, section 8. Two design rules stay here: shadowing doubles model cost for the mirrored share, so mirror a sample and never mirror requests with side effects (tool calls that send email or charge cards); and key the canary split by user or tenant so one conversation stays on one version.</p>
-<p><b>Pinning.</b> Use a dated model snapshot, not an alias the provider moves: otherwise quality changes overnight with no deploy to roll back.</p>
-</div></details>
+<p>No error, no slow answer, and the code looks right in both places. A metric that counts flags, as in lesson 12, would jump, but not say why. The bill is @SKD@ higher per 1,000 conversations: a third of the model's gain over the rule is gone. In about 3 of 10 data sets (the same script, other random starts), most or all of the gain was gone.</p>
+<p><b>The cure: compute each feature in one place.</b> Two ways:</p>
+<ul>
+<li>Training and serving use the same query, or call the same function. Then they cannot disagree.</li>
+<li>Or the service writes down the features it used, with each decision, and the next training uses those rows. Then the model learns from exactly what it will see.</li>
+</ul>
+<p>And test it: take a hundred conversations, compute their features both ways, and compare. This test needs no labels, and it would have failed on the first one.</p>
+<div class="box"><div class="t">At scale</div><p>Google's rules for machine learning recommend the second way. They report that YouTube's home page switched to logging features at serving time "with significant quality improvements and a reduction in code complexity" (rule 29, read 2026-12-22). The log keeps what the model really saw, also when a table has changed since (rule 31).</p></div>
+<details class="why"><summary>How much harm does a wrong feature do?</summary><div><p>That depends on the weights and on the threshold. We tried @SK_ALL@ more data sets. In @SK_BIG@ of them the same mistake cost between $@SK_BLO@ and $@SK_BHI@, and at least @SK_LLO@% of the gain. In the others it cost between $@SK_SLO@ and $@SK_SHI@. The reason is one large group: users with three messages and no other sign, @SK_G@ of @N@ here. Counted as six, they get a chance of @SK_P@%, just below the line at 20%. In those @SK_BIG@ sets they are above it, and all of them are flagged.</p><p>It can also do no harm at all. In our first version of this data, a different feature carried most of the signal, and the same wrong count changed nothing at all. So the test must compare the features themselves. Looking only at the decisions can hide a bug that starts to hurt after the next training.</p></div></details>
+<p class="recap"><b>So far:</b> a small model costs $@MOD@ where the rule cost $@RULE@, as long as both sides count the same way. <b>Next:</b> the world changes, and the model has to learn again. From which labels?</p>
+<p class="srcs">Run: <code>src/runs/l13_flag.json</code> (made by <code>src/lab/l13_runs.py</code>): Postgres 17.6 on two cores, the service on one, scikit-learn @SKL@; the script calls the service for each conversation as it stands at the pause; time is the median of 2,000 calls, one after another. The 1,000 data sets: <code>l13_more.json</code>. Feature stores, which keep one definition for many teams: {{ML platforms and workflows|n:3c65c17b0d0d81b9943cf6c72600f96b}} and {{Advanced A3|#t-adv}}.</p>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card s3stick" id="l13-sk-card">
+<div class="rd-ph">One conversation, counted in two ways</div>
+<div class="l13-fig" id="l13-sk"></div>
+<div id="l13-sk-ctl" class="an-ctl"></div>
+<p class="an-cap" id="l13-sk-cap"></p>
+</div></div></div></div>

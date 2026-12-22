@@ -94,7 +94,7 @@
   RD.seg($('cd-seg'),m=>{extra=+m;drawCd()});
   window.OBS_CARD=(b,r,s,i,x)=>(b+2)*r*s*i*x;
 
-  RD.onRender(()=>{drawPc();drawHq();drawCd()});
-  RD.onResize(()=>{drawPc();drawHq()});
+  RD.onRenderAdv(()=>{drawPc();drawHq();drawCd()});
+  RD.onResizeAdv(()=>{drawPc();drawHq()});
   drawPc();drawHq();drawCd();
 })();

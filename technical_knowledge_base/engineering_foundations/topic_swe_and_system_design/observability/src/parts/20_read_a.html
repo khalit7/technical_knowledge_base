@@ -1,82 +1,120 @@
 <div class="tab" id="t-read" role="tabpanel">
 <style>
-#t-read .core{font-size:16.5px;line-height:1.5;border-left:4px solid var(--acc);padding:4px 0 4px 12px;margin:10px 0}
-#t-read .tid{background:var(--hl);border-radius:3px;padding:0 2px}
-#t-read code.tlog{font-size:12px}
-#t-read .terms{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;font-size:13.5px;margin:6px 0}
-#t-read .terms dt{font-weight:600}#t-read .terms dd{margin:0}
-@media (max-width:520px){#t-read .terms{grid-template-columns:minmax(0,1fr)}#t-read .terms dd{margin:0 0 4px}}
-#t-read details.dp{border:1px solid var(--line);border-radius:8px;margin:10px 0;background:var(--bg)}
-#t-read details.dp>summary{cursor:pointer;padding:7px 12px;font-size:14px;font-weight:600}
-#t-read details.dp>summary .mute{font-weight:400}
-#t-read details.dp>.b{padding:0 12px 10px}
+#t-read h2 .num{color:var(--mute);font-weight:500;margin-right:6px}
+#t-read .rd-ph{font-size:14px;color:var(--ink);font-weight:600;margin:2px 0 8px}
 #t-read .an-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:8px 0}
 #t-read .an-ctl input[type=range]{flex:1 1 120px;width:auto;min-width:0}
-#t-read .an-play{min-width:6.4em}
-#t-read figure{margin:10px 0}#t-read figure img{width:100%;height:auto;border:1px solid var(--line);border-radius:6px}
-#t-read figcaption{font-size:13px;margin-top:4px}#t-read figcaption .cr{display:block;font-size:12px;color:var(--mute)}
-#t-read code{overflow-wrap:anywhere}
-#t-read #al-table{min-width:600px}
-#t-read #al-sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:6px}
-@media (max-width:520px){#t-read #al-sum{grid-template-columns:1fr 1fr}}
-</style>
-<p class="small mute">This page owns observability in general. LLM-specific signals (time to first token, tokens per second, KV cache, cost per request) are on the sibling {{ML system design|n:3c65c17b0d0d8117b057dc2586836ec8}} (section 7); traces of model calls and agent runs and the OpenTelemetry GenAI conventions on {{LLM observability|n:3c65c17b0d0d81fe82c0c6e9360afec4}}; GPU counters, DCGM, goodput and GPU-hour accounting on {{Observability and cost|n:3c65c17b0d0d818ebf79d1af4532f3ee}}; SLO definitions, error budgets as policy and incident response on {{Reliability engineering|n:3ef5c17b0d0d8152b8dececf34196174}}.</p>
-
-<div class="s3sp"><div class="s3R"><div id="stg-hero"></div></div><div class="s3L">
-<section id="s-idea">
-<p class="core"><b>The idea in one sentence.</b> Count every request into a histogram (metrics), follow a sample of requests across services (traces), write one structured line per event (logs), tie the three together with one trace ID, and page a human only when users' error budget is burning fast.</p>
-<p>Fig. 1 follows <b>one slow request, recorded three ways, joined by one ID</b>: a real request from the demo's incident, <code>POST /v1/chat</code>, trace ID <code><span class="tid">abb78623</span>4a7345e9a0ff1bb9fd531735</code>, <b>1,497 ms</b> where a normal one takes about 320 ms, status 200 (so no error counter saw it). Every timing, count and line in the figure is from that request; the layout is a schematic.</p>
-<ol class="sx" id="sx-hero">
-<li><b>The request arrives.</b> The load generator sends <code>POST /v1/chat</code> to chat-api, which checks auth (3 ms) and loads the conversation from SQLite (0.5 ms). The clock above chat-api replays the trace's own timings.</li>
-<li><b>A call into another process.</b> chat-api calls retrieval, writing the trace ID into a <code>traceparent</code> header (the large dot); retrieval sent the lookup to replica r3-cold, the cold one, where it took 910 ms.</li>
-<li><b>The model, then the answer.</b> The model call took a normal 579 ms (<span class="ill">simulated: a sleep</span>); the reply left after 1,497 ms, with status 200.</li>
-<li><b>Metrics: how many, how slow, across all requests.</b> It is one count in the 1.0 to 1.5 s bucket of the latency histogram (about 63 of that minute's 481 requests; the bars are that minute's real buckets). Cheap enough to record every request; the ringed dot is an <b>exemplar</b>, its trace ID kept with the bucket. Cost: per time series (name &times; label values).</li>
-<li><b>Traces: where this request's time went.</b> Eight spans from two processes on one time axis. 912 ms of it was the call to retrieval, almost all inside "vector index lookup" on replica r3-cold, in another process; the model call took a normal 579 ms. Cost: per span; usually sampled.</li>
-<li><b>Logs: what exactly happened.</b> One JSON line per event, with named fields, from each service: <code class="tlog">{"ts":"19:37:32.140Z", "level":"INFO", "service":"chat-api", "msg":"request served", "trace_id":"<span class="tid">abb78623</span>...", "status":200, "duration_ms":1496.7}</code>. It says the request was slow but not why. Cost: per gigabyte stored and per line indexed.</li>
-<li><b>The join, and the alert.</b> The same trace ID sits in the exemplar, in every span and in every log line, so a spike on a graph leads to a trace, and a trace to its logs. <b>The alert</b> sits on the metrics: the share of failing requests divided by the error budget (the <b>burn rate</b>) pages a human when it is high enough to matter (section 15).</li>
-</ol>
-</section>
-</div></div>
-
-<p><b>You need</b>: nothing beyond running an HTTP service. The parent root's Step 4 is the two-paragraph version of this page.</p>
-<dl class="terms">
-<dt>Signal</dt><dd>A kind of telemetry: logs, metrics, traces, profiles.</dd>
-<dt>Time series, label</dt><dd>A metric's (time, value) pairs for one combination of labels (key="value" dimensions); <b>cardinality</b> is how many such series exist.</dd>
-<dt>Percentile (p99)</dt><dd>The latency that 99% of requests beat.</dd>
-<dt>Span, trace</dt><dd>One timed operation; the tree of spans for one request across services.</dd>
-<dt>traceparent</dt><dd>The W3C header that carries the trace ID across a network call.</dd>
-<dt>Exemplar</dt><dd>A trace ID stored with one histogram observation.</dd>
-<dt>Head, tail sampling</dt><dd>Keeping a trace decided at its start, or after it finishes.</dd>
-<dt>SLO, burn rate</dt><dd>A reliability target (99.9% of messages succeed over 30 days); how fast failures spend the allowed 0.1%.</dd>
-</dl>
-
-<nav class="nav" id="rd-nav">
-<a href="#s-why">1. Why</a><a href="#s-logs">2. Logs</a><a href="#s-met">3. Metrics</a><a href="#s-pct">4. Percentiles</a><a href="#s-prom">5. PromQL</a><a href="#s-card">6. Cardinality</a><a href="#s-meth">7. RED, USE</a><a href="#s-tr">8. Traces</a><a href="#s-tp">9. traceparent</a><a href="#s-samp">10. Sampling</a><a href="#s-otel">11. OpenTelemetry</a><a href="#s-prof">12. Profiling</a><a href="#s-inc">13. One incident</a><a href="#s-dash">14. Dashboards</a><a href="#s-al">15. Alerting</a><a href="#s-deep">More</a>
+#t-read .an-ctl select{padding:3px 6px}#t-read .an-play{min-width:6.4em}
+#t-read .an-cap{font-size:13px;color:var(--mute);margin:6px 0 0;min-height:1.5em}
+#t-read .dl-open{font-size:16.5px;line-height:1.55}
+#t-read .dl-q{font-weight:600;color:var(--ink)}
+#t-read .hl{color:var(--acc);font-weight:600}
+#t-read .dl-def{background:var(--acc-bg,rgba(37,99,235,.08));border-left:3px solid var(--acc);border-radius:6px;padding:8px 12px;margin:6px 0 12px;font-size:15px}
+#t-read ol.dl-core{margin:4px 0 12px 1.4em;padding:0}#t-read ol.dl-core li{margin:2px 0}
+#t-read .slogan{font-family:var(--serif);font-size:18px;border-left:4px solid var(--acc);padding:6px 0 6px 14px;margin:14px 0}
+#t-read details.dl-chk{border:1px dashed var(--line);border-radius:10px;margin:14px 0;background:var(--bg)}
+#t-read details.dl-chk>summary{cursor:pointer;padding:8px 12px;font-size:14px;white-space:normal;overflow-wrap:anywhere}
+#t-read details.dl-chk>summary b{color:var(--acc)}
+#t-read details.dl-chk>div{padding:0 12px 10px;font-size:14px}
+#t-read .llm{border:1px solid var(--line);border-left:4px solid var(--c4);background:color-mix(in srgb,var(--c4) 7%,var(--bg));border-radius:0 12px 12px 0;padding:10px 14px;margin:18px 0;font-size:14.5px}
+#t-read .llm .t{font-weight:700;color:var(--c4);font-size:13px;letter-spacing:.02em;margin-bottom:2px}
+#t-read .llm p{margin:6px 0}
+#t-read .recap{font-size:14.5px;color:var(--ink);background:var(--soft);border-radius:10px;padding:8px 12px;margin:14px 0}
+#t-read .recap b:first-child{color:var(--acc)}
+#t-read .wrong{border-left:3px solid var(--bad);padding:4px 0 4px 12px;margin:12px 0}
+#t-read .wrong .t{font-weight:600;color:var(--bad);font-size:13px}
+#t-read .srcs{font-size:12.5px;color:var(--mute);margin:10px 0 0}
+#t-read table.dl-t{font-size:13.5px}#t-read table.dl-t td,#t-read table.dl-t th{padding:5px 8px}
+#t-read table.dl-t td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+#t-read .fm{background:var(--soft);border-radius:8px;padding:8px 12px;margin:10px 0;overflow-x:auto}
+#t-read .fm .eq{font-size:15.5px;margin:3px 0}
+#t-read pre.code{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px 12px;overflow-x:auto;font-size:12.5px;line-height:1.45;margin:10px 0}
+#t-read .terms{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:3px 14px;font-size:14px;margin:6px 0}
+#t-read .terms dt{font-weight:600}#t-read .terms dd{margin:0}
+#t-read .sum{border:1px solid var(--line);border-radius:14px;padding:6px 16px 12px;background:var(--card);box-shadow:var(--shadow);margin:16px 0;min-width:0;overflow:hidden}
+#t-read .sum .tw{max-width:100%}
+#t-read details.why{border:1px solid var(--line);border-radius:10px;margin:12px 0;background:var(--bg)}
+#t-read details.why>summary{cursor:pointer;padding:8px 12px;font-size:14px;font-weight:600;white-space:normal}
+#t-read details.why>div{padding:0 12px 10px;font-size:14px}
+#t-read .l12-modes{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+#t-read .l12-modes button{font-size:12.5px;padding:4px 9px;border:1px solid var(--line);border-radius:99px;background:var(--bg);color:var(--ink);cursor:pointer}
+#t-read .l12-modes button.on{border-color:var(--acc);color:var(--acc);font-weight:600;background:color-mix(in srgb,var(--acc) 8%,var(--bg))}
+#t-read .l12-read{font-size:13.5px;background:var(--soft);border-radius:8px;padding:6px 10px;margin:6px 0;font-variant-numeric:tabular-nums}
+#t-read .l12-ctl{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:6px 0;font-size:13.5px}
+#t-read .l12-ctl input[type=range]{flex:1 1 160px;min-width:0}
+#t-read .l12-leg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;color:var(--mute);margin:4px 0}
+#t-read .l12-leg i{display:inline-block;width:14px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+#t-read ol.sx li .v{font-variant-numeric:tabular-nums}
+#t-read .l12-fig{min-height:120px}
+@media (max-width:520px){#t-read .terms{grid-template-columns:minmax(0,1fr)}#t-read .terms dd{margin:0 0 6px}#t-read .slogan{font-size:16.5px}}
+#t-read .corr{border:1px solid var(--bad);border-radius:10px;padding:8px 12px;margin:12px 0;font-size:14px;background:color-mix(in srgb,var(--bad) 6%,var(--bg))}
+#t-read .corr .t{font-weight:700;color:var(--bad);font-size:13px}
+#t-read .box{border:1px solid var(--line);border-left:4px solid var(--c4);background:color-mix(in srgb,var(--c4) 7%,var(--bg));border-radius:0 12px 12px 0;padding:10px 14px;margin:18px 0;font-size:14.5px}
+#t-read .box.iv{border-left-color:var(--c6);background:color-mix(in srgb,var(--c6) 7%,var(--bg))}
+#t-read .box .t{font-weight:700;color:var(--c4);font-size:13px;letter-spacing:.02em;margin-bottom:2px}
+#t-read .box.iv .t{color:var(--c6)}
+#t-read .box p{margin:6px 0}
+#t-read .l12-key{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;color:var(--mute);margin:4px 0}
+#t-read .l12-key i{display:inline-block;width:16px;height:3px;border-radius:2px;margin-right:5px;vertical-align:3px}
+#t-read .l12-tl{font-size:13px}
+#t-read .l12-mini{font-size:12.5px;color:var(--mute)}
+#t-read table.dl-t td.hi{font-weight:700;color:var(--acc)}
+#t-read .l12-pick{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 8px}
+#t-read .l12-pick button{font-size:12.5px;padding:4px 9px;border:1px solid var(--line);border-radius:99px;background:var(--bg);color:var(--ink);cursor:pointer}
+#t-read .l12-pick button.on{border-color:var(--acc);color:var(--acc);font-weight:600;background:color-mix(in srgb,var(--acc) 8%,var(--bg))}
+#t-read table.nt th:not(:first-child):not([colspan]){text-align:right}
+#t-read .l12-log{font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:10px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+#t-read .l12-log b{color:var(--acc)}
+#t-read .l12-log .m{color:var(--mute)}
+#t-read .tw{overflow-x:auto}
+</style><nav class="nav" id="rd-nav" aria-label="Sections">
+<a href="#l12-top">Start</a><a href="#l12-logs">1 Structured logs</a><a href="#l12-met">2 Metrics</a><a href="#l12-hist">3 Histograms</a><a href="#l12-card">4 Cardinality</a><a href="#l12-trace">5 Traces and spans</a><a href="#l12-prop">6 Context propagation</a><a href="#l12-why">The third answer</a><a href="#l12-samp">7 Sampling</a><a href="#l12-burn">8 Burn-rate alerts</a><a href="#l12-sum">Summary</a>
 </nav>
 
-<section id="s-why">
-<h2>1. Monitoring, observability, and the running example</h2>
-<p><dfn id="g-mon">Monitoring</dfn> answers questions decided in advance: is the error rate above 1%, is the disk 90% full? Google's SRE book defines it as "collecting, processing, aggregating, and displaying real-time quantitative data about a system, such as query counts and types, error counts and types, processing times, and server lifetimes" ({{SRE book, ch. 6|https://sre.google/sre-book/monitoring-distributed-systems/}}). Production keeps producing failures nobody predicted (one replica with a cold cache, one tenant whose documents are huge), and for those you need <dfn id="g-obs">observability</dfn>: "the ability to investigate a system by asking any question about its behavior without needing to predict those questions in advance" ({{Honeycomb, What is observability|https://www.honeycomb.io/what-is-observability}}): slice requests by any field, follow one request across services, without new code and a redeploy first.</p>
-<div class="two">
-<div><h4>Monitoring: the known failures</h4><p class="small">Fixed questions: dashboards and alert rules over a few metrics. Cheap, fast, reliable. Tells you <i>that</i> something is wrong.</p></div>
-<div><h4>Observability: the unknown ones</h4><p class="small">Open questions, asked after the fact, by route, tenant, replica, model version. Tells you <i>where and why</i>. Costs more data.</p></div>
-</div>
-<p>A second line from the SRE book runs through this page. <dfn id="g-bb">Black-box monitoring</dfn> is "testing externally visible behavior as a user would see it": it shows symptoms happening now. <dfn id="g-wb">White-box monitoring</dfn> is "based on metrics exposed by the internals of the system, including logs": it shows causes, and can warn before users notice. Page humans on the first; debug with the second (section 15).</p>
-<p><b>The running example, instrumented for real.</b> The parent topic's chat assistant, built small on a laptop and broken on purpose on 2026-10-04 (code in <code>src/demo/</code>):</p>
-<div class="flow">
-<div><b>load generator</b>4 clients in a loop, about 10 requests a second</div><i>&rarr;</i>
-<div><b>chat-api</b> (port 8701)<span class="small mute"> auth, load history (real SQLite), call retrieval, model call (<span class="ill">simulated: a sleep</span>), save</span></div><i>&rarr;</i>
-<div><b>retrieval</b> (port 8702)<span class="small mute"> a separate process; normally about 15 ms</span></div>
-</div>
-<div class="flow">
-<div><b>Prometheus 3.15.0</b> scrapes <code>/metrics</code> on both every second</div>
-<div><b>OpenTelemetry SDK 1.45.0</b> writes every span to a file</div>
-<div><b>JSON log lines</b> carry the trace ID</div>
-</div>
-<p><b>The incident.</b> 90 seconds normal, 90 seconds of incident, 45 seconds of recovery. During the incident one retrieval replica went cold: 15% of retrieval calls took 900 ms and 2% hung for 1.5 s, past chat-api's 1-second timeout, so those requests failed with HTTP 503. The model call and the database were unchanged. One dependency, some of the time, for some users: the classic shape of a real slowdown, debugged twice in section 13. The incident shape is chosen; its numbers are measured. All of it is browsable in the {{Real telemetry|#t-real}} tab.</p>
-<details class="dp"><summary>Versions, the cost of the second data system, and three real outages <span class="mute">(1 min)</span></summary><div class="b">
-<p class="small">Versions: Python 3.12.11, opentelemetry-sdk 1.45.0 (released 2026-09-25), prometheus-client 0.26.0 (2026-07-24), Prometheus 3.15.0 (2026-09-25). The word observability comes from control theory, where a system is observable if its internal state can be worked out from its outputs.</p>
-<p class="small">Observability is a second data system beside your product: code to emit the data (about 96 microseconds of CPU per request in our measurement, section 12), pipelines, storage and people. The SRE book notes that a Google SRE team of 10 to 12 "typically has one or sometimes two members whose primary assignment is to build and maintain monitoring systems".</p>
-<p class="small">Three outages from the parent root's {{Case files tab|n:3c65c17b0d0d81048ae0dd14ac399b4d}}: "73 hours down: the service directory everything depends on choked" (Roblox, 2021: the monitoring depended on the system that failed, so keep it outside); "A monitoring tool overloaded the cluster brains, and DNS went with them" (OpenAI, December 2024: a new telemetry agent on every node made expensive Kubernetes API calls that overloaded the control plane); and "Three serving bugs quietly made Claude's answers worse" (Anthropic, 2025), a failure no error counter sees.</p>
-</div></details>
+<div class="s3sp"><div class="s3L">
+<section id="l12-top">
+<h2 style="margin-top:14px">Where we are</h2>
+<p class="dl-open"><b>So far in this course,</b> the app, a chat backend, has learned to survive trouble: timeouts, limits, careful releases. Lesson 11 ended with a promise, the <b>SLO</b> (the target for the share of requests that go well): 99.9% of messages get their first token within 2 s and then the whole reply, over 30 days.</p>
+<p class="dl-open"><b>What that could not handle.</b> In lesson 11 we broke things ourselves, so we always knew what was wrong and when. In production nobody tells you.</p>
+<p class="dl-open"><span class="dl-q">This lesson's question.</span> One morning a few users write: "I press send, and for some seconds nothing happens." Most users notice nothing. You look at what the app's server prints, one line for each request:</p>
+<div class="l12-log">@ACCESS@</div>
+<p>In the two minutes of trouble the server printed @INC_LINES@ lines like these, for messages and for opened chats, and every one says <code>200 OK</code>: it worked. One of the four above took over 3 s to begin its answer. Can you tell which? No line says how long it took, or for whom. <span class="dl-q">How do you see what the app is doing in production, and know when to wake someone?</span></p>
+<p>Making a program report what it does, so that you can answer questions about it from outside, is called <b>observability</b>. The fault is real: we put it into the running app and recorded everything. This lesson looks for it with the tools as they are introduced, and finds it after section 6.</p>
+<p class="small mute">The setup, unless a section says otherwise: the course's app on one CPU core, with 28 messages and 111 opened chats a second (one copy's share of lesson 6's busy hour) from 1,000 users; Postgres 17.6 on two cores; a stand-in for the model at a measured GPU's pace; all in Docker on one desktop, no GPU used. One minute normal, two minutes with the fault, then a minute and a half with the repair. The page shows one of three repeats, the middle one by the number of slow messages. Counts are exact, times rough. Details: {{Advanced A1|#t-adv}}.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<nav aria-label="This lesson's core ideas"><ol class="dl-core"><li>Structured logs</li><li>Metrics</li><li>Histograms</li><li>Cardinality</li><li>Traces and spans</li><li>Context propagation</li><li>Sampling</li><li>Burn-rate alerts</li></ol></nav>
+<p class="small"><b>You need:</b> {{lesson 11, Failure and defences|n:3ef5c17b0d0d8152b8dececf34196174}} (the SLO, and how much failure it allows), {{lesson 5, Latency and queueing|n:43c5c17b0d0d817aa6dde057a267d521}} (how waiting times are summed up: the middle one and the slowest) and {{lesson 2, The database behind a service|n:43d5c17b0d0d814589b9c615e4503d7e}} (transactions, row locks). Each is recalled in a clause where it is used.</p>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">The app gains a block that watches it</div>
+<div id="l12-sys"></div>
+<p class="an-cap">The app's blocks as lesson 0 drew them, with this lesson's new one: Prometheus, which stores metrics, and Jaeger, which stores traces. The red mark is this lesson's wall: what happens inside the app is unseen.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l12-logs">
+<h2><span class="num">1</span>Structured logs: what happened to this one request?</h2>
+<p>The server's line leaves out what we need. So the app prints its own, one for each request:</p>
+<div class="l12-log">@LOG_NORMAL@</div>
+<p class="dl-def"><b>A log:</b> the lines a program writes, each about one event, with its time. <b>A structured log:</b> each line is data with named fields (here JSON), so that a program can search it by field.</p>
+<p>Three of the fields do most of the work (<code>trace_id</code> is section 5's; <code>level</code> is <code>error</code> when the app failed, so that failures can be found first).</p>
+<ul>
+<li><code>answer_start_ms</code>: the time from the request's arrival to the first byte of its answer. For a message, that is the first token, the moment the SLO counts. (The line is written then, so <code>time</code> is the start of the answer.) Here @LOG_NORMAL_MS@ ms, a normal value.</li>
+<li><code>user</code>: whose request it was.</li>
+<li><code>request_id</code>, the <b>request ID</b>: a random name for this one request. The app also sends it back to the browser, in the response header <code>X-Request-Id</code>. If the app's page shows it, a user who complains can quote it, and you find the one line about them. (If the app's code crashes, only the log has the ID.)</li>
+</ul>
+<p>In production the lines are copied into a log store, which searches them by field ({{Advanced A4|#t-adv}}); for one file, a tool like <code>jq</code> is enough.</p>
+<p>Now the complaint can be checked. Of the messages sent during the two minutes, keep the lines where <code>answer_start_ms</code> is above 2,000. There are <b>@SLOW_N@ of @SEND_N@</b>, from @SLOW_USERS@ different users. This is one of them:</p>
+<div class="l12-log">@LOG_SLOW@</div>
+<p>So the users are right, and the line says who, when and how long. It does not say why. All @SLOW_N@ look alike: status 200, and a large number.</p>
+<h3>What never to put in a log</h3>
+<p>Log lines are copied to other machines, kept for weeks and read by many people. So never write anything that opens a door (passwords, access tokens, API keys) or that users told you in confidence (the text of their messages). The app names each field of its line, one by one, so nothing else slips in there. An error message or a stack trace (the functions that were running at a crash) is free text and can: check what they print. The user's number is personal data too: keep it, because it answers "who was affected?", and delete old logs on a fixed date.</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "log every step, then we can answer anything"</div><p>One line for each request already makes about @LOG_GB@ GB a day for the whole product (10 million messages and 40 million opened chats, @LOG_BYTES@ bytes a line). At Datadog's price of $1.70 for a million lines, searchable for 15 days (billed annually, {{Advanced A19|#t-adv}}), those 50 million cost $85. Ten lines each make it $850 a day, mostly to say that nothing happened. Write one line per request with many fields, and an extra one when something goes wrong.</p></div>
+<p class="recap"><b>So far:</b> a structured log answers questions about one request, and shows that @SLOW_PCT@ of messages were too slow. <b>Next:</b> we looked only because somebody complained. What tells us about all requests, all the time, without reading millions of lines?</p>
+<p class="srcs">Sources: run incident (<code>src/runs/l12_incident.json</code>, made by <code>src/lab/l12_runs.py</code>); volumes: lesson 6; what not to log: OWASP Logging Cheat Sheet.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">Every message of the run, one dot for each log line</div>
+<div id="l12-dots" class="l12-fig"></div>
+<p class="an-cap">Setup: across, when the message was sent; up, how long its answer took to start, on a scale where each line is ten times the one below. The fault is on from second 60 to 180 (shaded). A few wait up to @MAX_S@ s. The dashed line is the SLO's 2 s.</p>
+</div></div></div></div>

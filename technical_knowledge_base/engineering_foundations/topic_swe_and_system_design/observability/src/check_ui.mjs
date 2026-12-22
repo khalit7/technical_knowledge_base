@@ -1,4 +1,4 @@
-// Clicks every control on every tab at 390 dark and 920 light (the 3D stages and autoplay are checked by check_stages.mjs); reports errors, NaN/undefined text, sideways scroll;
+// Clicks every control on every tab at 390 dark and 920 light (autoplay and the split layout are checked by html_utils/verify_layout.mjs); reports errors, NaN/undefined text, sideways scroll;
 // screenshots each visual; and checks the Alert lab's JavaScript against src/recompute_out.json.
 // Run from the repo root: node technical_knowledge_base/engineering_foundations/topic_swe_and_system_design/observability/src/check_ui.mjs [shots dir]
 import { createRequire } from 'node:module';
@@ -18,7 +18,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage();
   const errs = [];
   p.on('pageerror', e => errs.push(e.message));
-  p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()) /* the AI buddy looks for the site's index, which file:// refuses */ });
   await p.setViewport({ width, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto('file://' + file);
@@ -35,10 +35,24 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const shot = async (sel, name) => { const el = await p.$(sel); if (el) { await el.scrollIntoView(); await sleep(150); await el.screenshot({ path: path.join(out, `${name}-${scheme}-${width}.png`) }) } else { problems++; console.log('missing', sel) } };
   const clickAll = async (sel, label, after) => { const n = await p.$$eval(sel, x => x.length); for (let i = 0; i < n; i++) { await p.evaluate((s, i) => document.querySelectorAll(s)[i].click(), sel, i); await sleep(40); await bad(label + ' ' + i); if (after) await after(i) } return n };
   const setRange = async (id, v) => p.evaluate((id, v) => { const e = document.getElementById(id); e.value = v === 'min' ? e.min : v === 'max' ? e.max : v; e.dispatchEvent(new Event('input')) }, id, v);
-  // ---- Reading ----
-  await shot('#stg-hero', 'hero');
-  // since 2026-11-07 the incident animation plays by itself once in view (check_stages.mjs checks that, and that nothing moves under reduced motion)
-  await shot('#s-logs', 'logs');
+  // ---- Reading: lesson 12's own figures ----
+  for (const id of ['l12-sys', 'l12-dots', 'l12-reset', 'l12-pct', 'l12-ser', 'l12-chain', 'l12-cost']) await shot('#' + id, id);
+  await clickAll('#l12-qmode button', 'bucket mode', async i => shot('#l12-bk', 'l12-bk-' + i));
+  await clickAll('#l12-bmode button', 'burn mode', async i => shot('#l12-burnf', 'l12-burn-' + i));
+  await clickAll('#l12-trl li', 'trace step', async i => shot('#l12-tcard', 'l12-tr-' + i));
+  await clickAll('#l12-wl li', 'wait step', async i => shot('#l12-wcard', 'l12-wait-' + i));
+  await bad('reading');
+  // the burn figure's page time against promtool's (src/runs/l12_rules.json), to 2 minutes
+  const rules = JSON.parse(fs.readFileSync(path.join(here, 'runs', 'l12_rules.json'), 'utf8')).cases;
+  for (const m of ['incident', 'outage', 'blip', 'leak']) {
+    const t = await p.evaluate(m => { document.querySelector('#l12-bmode button[data-m=' + m + ']').click(); return document.getElementById('l12-burnr').innerText }, m);
+    const got = (t.match(/after about (\d+) minute/) || [])[1], want = rules[m].fires_at;
+    if ((want == null) !== (got === undefined) || (want != null && Math.abs(got - want) > 2)) { problems++; console.log('burn figure', m, got, 'promtool', want) }
+  }
+  // ---- Advanced: the earlier version's figures ----
+  await p.click('button[data-t=t-adv]'); await sleep(200);
+  await p.evaluate(() => document.querySelectorAll('#t-adv details').forEach(d => d.open = true)); await sleep(400);
+  await shot('#ob-logs', 'logs');
   await clickAll('#pc-seg button', 'pc', async i => { if (i === 1) await shot('#pc-card', 'pc-incident') });
   for (const v of ['min', 'max', 900, 990]) { await setRange('hq-p', v); await sleep(30); await bad('hq ' + v) }
   await shot('#hq-card', 'hq'); await shot('#ap-card', 'avgp99');
@@ -53,7 +67,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
     await p.evaluate(v => { const e = document.getElementById('tp-in'); e.value = v; e.dispatchEvent(new Event('input')) }, v); await bad('tp ' + v)
   }
   await shot('#tp-card', 'tp');
-  await shot('#sp-bars', 'samp'); await shot('#stg-otel', 'otel'); await shot('#pf-flame', 'flame'); await shot('#pf-bench', 'bench');
+  await shot('#sp-bars', 'samp'); await shot('#pf-flame', 'flame'); await shot('#pf-bench', 'bench');
   for (const m of ['a', 'b']) {
     await p.evaluate(m => document.querySelector('#ix-seg button[data-m=' + m + ']').click(), m); await sleep(50);
     const n = await p.$eval('#ix-ctl input[type=range]', x => +x.max + 1);
@@ -63,10 +77,10 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   }
   await shot('#db-grid', 'dash');
   await shot('#tc-table', 'cost');
-  await p.evaluate(() => document.querySelectorAll('#t-read details').forEach(d => d.open = true));
-  await shot('#s-mist', 'mist'); await shot('#s-oc', 'oncall');
-  await bad('read');
-  // ---- Alert lab (Reading section 15) ----
+  await p.evaluate(() => document.querySelectorAll('#t-adv details').forEach(d => d.open = true));
+  await shot('#l12a-21', 'mist'); await shot('#l12a-18', 'oncall');
+  await bad('adv');
+  // ---- Alert lab (Advanced A17) ----
   // engine check against Python
   const mism = await p.evaluate(ref => {
     const bad = [];

@@ -11,5 +11,5 @@
       if(i){const px=x-gap/2,py=y-12;b+='<circle cx="'+px+'" cy="'+py+'" r="8" fill="'+(i===3?'var(--bad)':i===4?'var(--c5)':'var(--acc)')+'"/>'+RD.t(px,py+3.5,G[i-1],{fs:10.5,a:'middle',fill:'var(--bg)',w:600})}});
     b+=RD.t(0,12,'metric measured on each set (schematic heights)',{fs:10.5,fill:'var(--mute)'});
     el.innerHTML=RD.svg(W,H,b,'Four gaps between a model\'s score on training data, holdout data, next-day data, live traffic and the product goal')}
-  draw();RD.onRender(draw);RD.onResize(draw);
+  draw();RD.onRenderAdv(draw);RD.onResizeAdv(draw);
 })();

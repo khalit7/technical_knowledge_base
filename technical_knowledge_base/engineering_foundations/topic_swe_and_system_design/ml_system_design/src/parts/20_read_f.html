@@ -1,23 +1,56 @@
-
-<section id="rd-interview">
-<h2>8. The design interview, run with this page</h2>
-<p>An ML or LLM design interview keeps the parent topic's method and its timing for 45 minutes (scope 3 to 10 minutes, high-level design 10 to 15, deep dive 10 to 25, wrap-up 3 to 5, after Alex Xu) and swaps the middle for this page's sections in order: frame (1), data and skew (2), evaluation (3), serving and budget (4), monitoring (5), and for an LLM product the design ladder and cost (6, 7). What interviewers reward is quantified trade-offs, not component names. Full worked designs from requirements to bottlenecks are on {{System design case studies|n:3ef5c17b0d0d81c3b211d75127ef5ded}}; its <b>Design 5, an LLM gateway for a company</b>, is the one to practise with after this page. Frontier-lab interviews go deeper into the engine (KV cache sizing, prefill and decode on separate GPUs, speculative decoding): {{Topic: inference-and-serving|n:3c65c17b0d0d81c08b3bc95ff45c7b13}}.</p>
-<details class="dp"><summary>Rehearsal: the method for an LLM product, step by step <span class="mute">(optional)</span></summary><div class="b">
-<ol>
-<li><b>Requirements (5 min).</b> Users and tenants; traffic; what a good answer is; latency as TTFT and TPOT targets; cost per request or per user; data rules (which vendors may see what); realtime or batch. State assumptions aloud.</li>
-<li><b>Metrics (3 min).</b> Offline: task metrics on an evaluation set. Online: resolution rate, thumbs, escalations. System: TTFT and TPOT percentiles, availability, cost per request. Guard metrics: safety violations, wrong-answer rate.</li>
-<li><b>Estimate (5 min).</b> Tokens per second at peak, GPUs or API dollars, concurrent streams (Little's law), as in section 6's worked budget.</li>
-<li><b>Model and data (5 min).</b> API or self-hosted; which tier; prompt, retrieval or fine-tune, justified by the estimate.</li>
-<li><b>High-level design (10 min).</b> The hero figure and section 7's model layer, pruned to what the requirements need.</li>
-<li><b>Deep dives (10 to 15 min).</b> The two the numbers flag: usually cost (routing and caching) and capacity (autoscaling and the degradation ladder), or quality (rollout and monitoring).</li>
-<li><b>Wrap-up.</b> What breaks at ten times the traffic, and what you would build next.</li>
+<section id="l13-sum">
+<h2>Summary for later</h2>
+<h3>Both designs on one page</h3>
+<p>This is what you would write on the board in an interview, one row after another. Say the reason with each choice.</p>
+<div class="tw"><table class="dl-t dec">
+<tr><th></th><th>Flag a conversation</th><th>Write the reply</th></tr>
+<tr><td>Decision</td><td>Should a person look now? Once, when the user pauses</td><td>What to answer? After every user message</td></tr>
+<tr><td>A mistake costs</td><td>A needless look $2, a missed user $10 (assumed)</td><td>A wrong answer, a slow answer, no answer: priced with the support team</td></tr>
+<tr><td>Baseline</td><td>A rule: the user wrote "person" or "human"</td><td>A prompt with a good model, nothing else</td></tr>
+<tr><td>Model</td><td>Logistic regression on four features, on the CPU, beside the app</td><td>Rented by the token; own GPUs when traffic keeps them busy</td></tr>
+<tr><td>Data</td><td>One query for training and serving, only what was known at the pause; 2% random looks</td><td>50 to 100 test questions, with new ones from real failures</td></tr>
+<tr><td>Release</td><td colspan="2">Both: offline test, shadow, canary, A/B test. For the reply, test questions replace the labels</td></tr>
+<tr><td>When it fails</td><td>No answer from the model: use the rule</td><td>2 seconds for the first token, breaker, second provider; no switch in mid-reply</td></tr>
+<tr><td>Bill</td><td>The looks; the computing is close to nothing</td><td>$0.00358 a reply; a limit of tokens per user; the prompt's fixed part first</td></tr>
+<tr><td>Watch</td><td>Misses found by the random looks</td><td>Time to the first token, tokens per user, share served by the second provider (it rises when the main one fails), test score</td></tr>
+</table></div>
+<div class="box iv"><div class="t">In an interview</div><p>Start with the first three rows. Most candidates start with the fourth. Then ask which number hurts most, the bill, the delay or the mistakes, and spend the rest of the time there. How such an interview is timed: {{Advanced A9|#t-adv}}.</p></div>
+<div class="sum">
+<p class="slogan">The model is a dependency with a bill attached.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<ol class="dl-core">
+<li><b>The decision and its costs</b>: price both mistakes first. That gives a baseline to beat ($@RULE@ per 1,000 conversations) and a threshold (20%).</li>
+<li><b>Training-serving skew</b>: the same model with a feature counted differently cost $@SKEW@ in place of $@MOD@, without an error. Compute each feature in one place.</li>
+<li><b>The feedback loop and drift</b>: a model gets labels only where it acts. When the world changed, misses doubled and the dashboard looked fine. A small random slice showed it and, within two weeks, repaired it.</li>
+<li><b>Offline score, online result</b>: B had learned from messages written after the pause, which do not exist yet when the app asks. Release in steps: shadow, canary, A/B test.</li>
+<li><b>Fallback</b>: a deadline on the first token, a breaker and a second provider answered everyone who had no reply yet. After that, say that it was cut off.</li>
+<li><b>Cost per reply</b>: tokens in and tokens out, each times its price; thinking counts as out. Limit tokens per user, not messages. Own GPUs pay only when they are busy.</li>
+<li><b>Prompt caching</b>: what stays the same goes first, because the kept work depends on everything before it; one conversation cost @CV_S@% less. A router to a smaller model saves too, but pays with some worse answers.</li>
+<li><b>The design ladder</b>: prompt, retrieval, fine-tuning, workflow or agent, each step because a named test failed that this step can pass. Steps can be skipped.</li>
 </ol>
-</div></details>
-<details class="dp"><summary>Mistakes that are not obvious from the sections <span class="mute">(depth)</span></summary><div class="b">
-<ul>
-<li><b>Huge <code>max_tokens</code> by default.</b> Where limits reserve <code>max_tokens</code> (OpenAI), it burns rate limit that is never used; everywhere it allows runaway cost. Set it per feature.</li>
-<li><b>A fallback that has never carried full traffic.</b> Its quota, prompt format, tool-call format and cold cache are untested until the outage. Test failover on a schedule (the checklist is on {{Gateways and routing|n:3f15c17b0d0d81e4a964c129a3e520ae}}, section 3).</li>
-<li><b>An evaluation set drawn only from what the current model escalated or answered.</b> It inherits the feedback loop of section 5; keep a random slice.</li>
-</ul>
-</div></details>
+<p><b>The puzzle, answered.</b> B was trained and tested on finished conversations and used what users wrote after the pause. In the app the question comes at the pause, and those messages are not there yet. In shadow, a look at the conversations where A and B disagree shows it, before any user is touched.</p>
+<p><b>What changes when the dependency is a model?</b> It can be wrong without an error, so you watch its decisions, not only its status codes. Its behaviour comes from data, so a change in the data is a change in the program. And every call has a price that grows with its length.</p>
+<details class="why"><summary>The lesson's terms in one table</summary><div><div class="tw"><table class="dl-t">
+<tr><th>Term</th><th>Meaning</th></tr>
+<tr><td>Feature; label; threshold</td><td>A number the model gets; the right answer for a past case; the chance above which the app acts</td></tr>
+<tr><td>Baseline</td><td>The simplest thing that could work, which a model must beat</td></tr>
+<tr><td>Training-serving skew; leakage</td><td>A different input in the app than in training; training data from after the moment of the decision</td></tr>
+<tr><td>Feedback loop; drift</td><td>The model's decisions choose its next data; the world no longer fits what was learned</td></tr>
+<tr><td>Offline score; online result</td><td>Measured on stored data; measured in the running app</td></tr>
+<tr><td>Shadow; canary; A/B test</td><td>Answers only logged; acts for a few users; users split at random and compared</td></tr>
+<tr><td>Provider; fallback</td><td>A company that runs the model for you; a prepared second way to answer</td></tr>
+<tr><td>Token; prompt; prefill; decode; batching</td><td>A piece of text; everything sent for one reply; reading it; writing the reply; doing many users' work in one step</td></tr>
+<tr><td>Prompt caching; router</td><td>Reusing the work on a prompt's beginning; sending easy messages to a smaller model</td></tr>
+<tr><td>Retrieval; fine-tuning; workflow; agent</td><td>Searching passages for the prompt; training a model further; calls in an order your code fixes; the model chooses the next step</td></tr>
+</table></div></div></details>
+<p><b>You can now</b> say what a model's mistake costs; find out why it decides differently in the app; keep it honest when the world changes; release it in steps; keep replies coming when a provider fails; and work out what a reply costs.</p>
+</div>
+<div class="s3sp"><div class="s3L">
+<p><b>What is still open, and next: lesson 14, {{System design case studies|n:3ef5c17b0d0d81c3b211d75127ef5ded}}.</b> Every part of the app has now had its lesson, one at a time. A real design starts from an empty page and a vague request. Which part first, and how do you decide in 45 minutes?</p>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">The growing diagram: the model, now with a plan for its failures</div>
+<div id="l13-sumsys"></div>
+<p class="an-cap">The app with the earlier lessons' blocks, and the model it depends on: rented, with a deadline, a second provider and a bill.</p>
+</div></div></div></div>
 </section>
+</div>

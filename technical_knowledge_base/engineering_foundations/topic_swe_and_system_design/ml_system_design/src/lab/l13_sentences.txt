@@ -1,0 +1,290 @@
+Start 1 The decision 2 Training-serving skew 3 The feedback loop 4 Offline and online 5 Fallback 6 Cost per reply 7 Prompt caching 8 The design ladder Summary Where we are So far in this course, the app, a chat backend, stores every message in Postgres and streams a reply to it.
+Lesson 11 made it survive a part that is slow or down.
+Lesson 12 made it report what it does.
+Two were trained, A and B, and we counted what their mistakes cost:
+Cost of the decisions, per 1,000 conversations Model A Model B Tested on past conversations $@OFFA@ $@OFFB@ In the running app $@MOD@ $@LIVEB@ B won the test clearly and is much worse in the app.
+Every run is on the CPU of one 16-core desktop, no GPU used.
+Advanced A1.
+This lesson's 8 core ideas:
+The decision and its costs Training-serving skew The feedback loop and drift Offline score, online result, and the staged rollout Fallback Cost per reply Prompt caching The design ladder Sections 1 to 4 build the small model that flags conversations.
+Sections 5 to 8 turn to the large one that writes the replies.
+lesson 12, Observability, lesson 11, Failure and defences (timeouts, circuit breakers, canaries), lesson 6, Load testing and capacity (what the app costs) and lesson 0 of the inference course (one request through a model's engine).
+The app has had this block since lesson 0; now we look inside it The app's blocks from lesson 0, with this lesson's subject marked:
+1 The decision and its costs:
+Before choosing a model, write down four things:
+When a user has sent nothing for ten minutes, the app asks once:
+The two mistakes.
+Every flagged conversation takes a support person about 4 minutes.
+At $30 an hour that is $2 , needed or not.
+We put that at $10 on average, and assume that a look prevents it.
+$2 for each flag plus $10 for each miss.
+We state it per 1,000 conversations.
+Here it is on @N@ conversations, of which @NEED@ (@NEEDP@%) need a person:
+Way of deciding Flagged Missed Cost per 1,000 Flag nobody 0 @NEED@ $@NOTH@ Flag everybody @N@ 0 $2,000 The rule @RU_F@ @RU_M@ $@RULE@ So the rule already helps, and a model must beat $@RULE@ to be worth its trouble.
+It gives a chance, say 30%, that a person is needed.
+30 of 100 such conversations do need one.
+chance × $10 > $2, so flag when the chance is above $2 / $10 = 20% Tempting, but wrong:
+Flagging nobody is right for @ACC0@% of these conversations, and it is useless.
+When one answer is rare, or the two mistakes cost differently, count the cost.
+support gets cheaper tools, and a look now costs $1.
+Chance × $10 > $1, so 10%.
+The model that section 2 builds gave @CA_N@ new conversations between 20% and 40%, @CA_P@% on average; @CA_S@% of them needed a person.
+(The average is so high because most of them are one group at @CA_G@%:
+two messages, the last with "still" or "again", which are signs that section 2 introduces.) So far:
+a price for each mistake gives a number to beat, $@RULE@, and a threshold, 20%.
+src/runs/l13_flag.json .
+Google, Rules of Machine Learning, rules 1 to 4 (read 2026-12-22).
+Advanced A2.
+What each way of deciding costs, per 1,000 conversations looks, $2 each missed, $10 each Setup:
+the same @N@ synthetic conversations each time.
+The last bar is the model of section 2.
+2 Training-serving skew:
+It sees four numbers about a conversation, its features :
+We take @N@ past conversations.
+(At $2 a look that is $40,000, paid once.) A query computes the four features of each one, and scikit-learn finds a weight for each feature, so that the weighted sum gives the chance.
+It computes the four features from Postgres and answers in @LAT@ ms.
+The result on @N@ new conversations:
+$@MOD@ per 1,000, against the rule's $@RULE@.
+At the pause, the user has sent four messages and received four replies.
+Four.
+The model gives a chance of @EX_P@%.
+That is below 20%:
+Eight, because the replies are rows too.
+The model learned that eight messages from one user mean trouble.
+It says @EX_PS@%:
+Over @N@ conversations, the flags go from @M_F@ to @K_F@, and the cost from $@MOD@ to $@SKEW@.
+Fewer users are missed, @K_M@ in place of @M_M@, but the extra looks cost more than that saves.
+A metric that counts flags, as in lesson 12, would jump, but not say why.
+The bill is @SKD@ higher per 1,000 conversations:
+a third of the model's gain over the rule is gone.
+In about 3 of 10 data sets (the same script, other random starts), most or all of the gain was gone.
+Two ways:
+take a hundred conversations, compute their features both ways, and compare.
+They report that YouTube's home page switched to logging features at serving time "with significant quality improvements and a reduction in code complexity" (rule 29, read 2026-12-22).
+The log keeps what the model really saw, also when a table has changed since (rule 31).
+We tried @SK_ALL@ more data sets.
+In @SK_BIG@ of them the same mistake cost between $@SK_BLO@ and $@SK_BHI@, and at least @SK_LLO@% of the gain.
+In the others it cost between $@SK_SLO@ and $@SK_SHI@.
+users with three messages and no other sign, @SK_G@ of @N@ here.
+Counted as six, they get a chance of @SK_P@%, just below the line at 20%.
+In those @SK_BIG@ sets they are above it, and all of them are flagged.
+a small model costs $@MOD@ where the rule cost $@RULE@, as long as both sides count the same way.
+src/runs/l13_flag.json (made by src/lab/l13_runs.py ):
+Postgres 17.6 on two cores, the service on one, scikit-learn @SKL@; the script calls the service for each conversation as it stands at the pause; time is the median of 2,000 calls, one after another.
+The 1,000 data sets:
+l13_more.json .
+ML platforms and workflows and Advanced A3.
+One conversation, counted in two ways 3 The feedback loop and drift:
+Each week brings @N@ conversations.
+Section 2's model decides in week 1.
+After every week the model is trained again, on the labels of the last two weeks, for the week after.
+(Week 2's model still learns from section 2's complete set, too; from week 3 on, only from flagged conversations.) In week 4 a billing bug appears:
+@BUGP@% of the conversations are now "I was charged twice this month", short and polite, and 9 in 10 of them need a person.
+Weeks 1 to 3.
+The model misses about @LP_M3@% of the conversations that need a person.
+Week 4, the bug.
+It now misses @LP_M4@%.
+@LP_P3@% in week 3, @LP_P4@% in week 4.
+A person also opens 2% of the conversations that were not flagged, picked at random.
+They find @RF3@ that needed help in week 3, and @RF4@ in week 4.
+in @LM_N@ other data sets, quiet weeks gave @LM_FLO@ to @LM_FHI@ and week 4 gave @LM_GLO@ to @LM_GHI@.) And the cure.
+The misses fall to @LP_R5@% in week 5, when one of its two training weeks is from before the bug, and to @LP_R6@% in week 6.
+Without random looks they stay at @LP_M6@%.
+Of those @LM_N@ data sets, @LM_5@ were repaired (misses under 20%) in week 5 and @LM_6@ in week 6.
+So count on two weeks.
+Each conversation in it stands for 50 like it (2% is 1 in 50), so in training it counts 50 times.
+And @RF4@ found means about @RF4X@ missed (it was @LP_X4@:
+The price is the extra looks, about $@LP_COST@ per 1,000 conversations on top of a quiet week's $@LP_C3@ (section 2's $@MOD@, in another week).
+In week 6 the total is $@LP_C6R@ with them and $@LP_C6@ without.
+Of the flagged conversations @LP_P3@% need a person, of all only @NEEDP@%.
+But the model flags by its four numbers alone.
+Over eight weeks without the bug, training on flagged conversations cost $@QF@ per 1,000 and training on all of them $@QC@.
+In the same quiet weeks it cost $@TR_F@ in week 3, the first one trained on flagged conversations only, against $@TR_C@ trained on all:
+in @TR_N@ of @TR_ALL@ data sets it flagged nearly everybody, because it had seen no group with a low share.
+a tree that flags everybody gets everybody's labels, so week 4 cost $@TR_4@, and week 6 $@TR_6@ again.
+In all @LM_N@ repeats, precision stayed between @LM_PLO@% and @LM_PHI@%, and without random looks the misses rose to about half and stayed there.
+With them, the misses in week 5 were anywhere from @LM_5LO@% to @LM_5HI@%, and in week 6 from @LM_6LO@% to @LM_6HI@%.
+Here the share of conversations with "charged" jumps in week 4.
+Both kinds, and what to watch for a language model, are in Advanced A6.
+src/runs/l13_offline.json (made by src/lab/l13_offline.py ), in memory, no database; one data set shown; the others, the weeks without the bug (40 data sets) and the tree:
+l13_more.json .
+The same advice for a spam filter, "label 1% of all traffic":
+Google, Rules of Machine Learning, rule 34 (read 2026-12-22).
+Eight weeks; the billing bug starts in week 4 4 Offline score, online result:
+A and B are the same kind of model with the same four features, trained on the same past conversations.
+B has learned to rely on signs that often come only later, so it misses @LB_M@ of @NEED@.
+At the end of the same conversations it would flag @LB_END@ of those @LB_M@:
+Cost per 1,000 conversations Model A Model B Offline:
+past conversations $@OFFA@ $@OFFB@ Online:
+conversations as they stand at the pause $@MOD@ $@LIVEB@ The rule, online $@RULE@ The name for B's mistake is leakage :
+It is not section 2's skew.
+the same quantity, computed in two ways.
+So a new model reaches users in three steps, the staged rollout :
+A flags @DI_A@ that B does not, and about half of them (@DI_N@) need a person.
+B's misses there cost $@DI_CM@, A's @DI_A@ looks $@DI_CL@.
+A model that survives acts for a small share of users, say 5%.
+The question is lesson 11's:
+Users are split at random, half with A, half with B, for long enough to compare the number of section 1; the random looks of section 3 count the misses on both sides.
+Section 3's random looks tell how many there are.
+The four places where a score can drop between training and the product:
+Advanced A4.
+src/runs/l13_flag.json :
+both models score the same @N@ live conversations in the same service; offline scores on @N@ others, finished ones.
+The other two data sets agree:
+Advanced A1.
+Three steps from "good on past data" to "good for users" 5 Fallback:
+Two things set this call apart from a database query:
+The model writes tokens , pieces of text of about three quarters of a word, one after another.
+So the deadline of lesson 11 goes on the first token:
+2 seconds.
+Lesson 11's circuit breaker, which counts failures.
+Call the main provider , and wait at most 2 seconds for the first token.
+(Not if our own request was malformed.) After 5 failures in a row the breaker opens:
+for 2 seconds it refuses at once, and then lets one call through as a test.
+Client , guarded and FAILED are from lesson 11, section 5.
+Client turns every error before the first token, and an answer without a token, into a ModelError , except a refusal that is our own mistake (a 4xx status other than 408 and 429):
+five malformed requests must not shut out a healthy provider for everybody.
+With the breaker open, guarded raises BreakerOpen ( R is lesson 11's module).
+A malformed request (400 or 422) would fail at the second provider too, so the user gets an error and the credit back.
+For that, the app's own list of errors needs Rejected too, as in lesson 11.
+A 401, 402, 403 or 404 is about our key, our bill or the model's name at that provider only.
+The app may now pay twice for one reply.
+We made the main provider fail in several ways, each for 20 seconds, while about 10 users a second sent a message:
+users with a whole reply With the fallback First token with the fallback, median works @F_NO1@ @F_NO2@ @F_NOT@ refuses at once (error 500) @F_FA1@ @F_FA2@ @F_FAT@ gives no answer (four ways:
+connection refused, name not found, line dropped, an answer without a token) @F_RE1@ @F_RE2@ @F_RET@ hangs:
+accepts, then silence @F_HA1@ @F_HA2@ @F_HAT@ breaks off after 20 tokens @F_CU1@ @F_CU2@ @F_CUT@ Without a fallback , users get an error (after 2 seconds, if the provider hangs) and their credit back.
+the repeats of "works" alone gave @F_NLO@ to @F_NHI@ ms.) When it hangs, @F_HAW@ of @F_HAN@ users wait 2 seconds first:
+(Advanced A1 has the timeline.) The last row is the hard one.
+When it is down, a retry fails too, and adds load to a provider in trouble (lesson 11).
+One retry is worth it when the provider says it is a passing problem, such as "too many requests, wait 3 seconds".
+src/runs/l13_fallback.json (the code is src/lab/l13_app.py without its switch and counters; this run used the version before, with lesson 11's older call; the code shown was checked in one process):
+the app on one core, 10 messages a second for 20 s, 64 tokens a reply; a stand-in (lesson 0's model stub) plays each provider at the pace of a measured GPU.
+the middle one of three repeats, by whole replies.
+For "gives no answer" the first token is the slowest of the four medians.
+Advanced A1.
+checked in one process, with a faked database ( src/lab/l13_breaker_check.py ).
+Waiting times on "too many requests" and "overloaded":
+Anthropic, API errors (its client library retries twice by default; read 2026-12-22).
+the breaker, two providers, and one deadline 6 Cost per reply:
+The worked instance is lesson 6's message:
+512 tokens in, 256 out.
+Claude Sonnet 5.6 costs $2 per million tokens in and $10 per million out:
+512 × $2 / 1,000,000 + 256 × $10 / 1,000,000 = $0.00102 + $0.00256 = $0.00358 This is the price without thinking, which is billed as tokens out.
+Sonnet 5.6 decides for each message whether to think first, and you cannot switch that off.
+So take $0.00358 as the least, and read the real number of tokens from each answer.
+(With Haiku 5.5, below, you can switch it off, and we assume that.) Tokens out are half as many as tokens in, and make @OUTSH@% of the price.
+Lesson 6 planned the second:
+30 rented GPUs at $1.39 an hour, enough for the busiest hour of an app with 10 million messages a day.
+The same message, three ways.
+So the fair comparison of prices is the second row with the third.
+One reply 10 million a day 10,000 a day Claude Sonnet 5.6, by the token $0.00358 $35,840 $35.84 Claude Haiku 5.5, a small model, by the token ($0.10 and $0.50 per million) $0.00018 $1,792 $1.79 Own GPUs with Qwen2.5-7B, a small open model $0.00010 $1,001 $66.72 At 10 million messages a day your own GPUs are cheaper, before anyone is paid to run them.
+(At 100,000 a day, their reply costs $@GP_L@.) At 10,000 a day the app still rents two GPUs, one of them as a spare, and pays $66.72 for $1.79 worth of work.
+The lines cross at about @CROSS@ messages a day:
+two GPUs still suffice there, and $66.72 / $0.00018 is that many Haiku replies.
+We let two users send 12 messages each.
+One types a line; the other pastes a page of about @PA_G@ tokens every time.
+Each time, the app sends the last 10 messages, the new one included, so the pages are sent again and again:
+Credits paid Tokens sent to the model Types a line 12 about @PA_L@ Pastes a page 12 about @PA_P@ Twelve short lines make 16,800 tokens because the model's earlier replies, about @PA_R@ tokens each, are sent again too.
+On its largest standard plan, Anthropic, the company behind Claude, allows 13,000 requests, 10 million tokens in and 2 million tokens out a minute for this model.
+Lesson 6's busiest hour has 222 messages a second, about twice the day's average of @AVG@.
+That makes @LIM_R@ requests a minute, just too many; @LIM_I@ million tokens in, which fits; and @LIM_O@ million out, far too many.
+The same plan stops at $200,000 a month, less than six days at $35,840.
+Does this agree with lesson 6, and what is left out?
+30 × $1.39 × 24 hours, divided by 10 million messages, is $0.000100.
+Lesson 6's $0.000101 includes the app's own servers.
+Work that can wait costs half with Anthropic, sent as a batch.
+And the table gives all three models the same number of tokens, but each cuts text into tokens in its own way:
+newer Claude models make about 30% more of the same text than older ones.
+Anthropic, Pricing and Rate limits (Scale tier) and Thinking, read 2026-12-22; the GPU:
+the hardware course's lesson 13 (RTX 5090, RunPod, 2026-12-18); replies per GPU:
+lesson 6, from the inference course's measured runs.
+src/lab/l13_calc.py .
+The two users:
+src/runs/l13_pasted.json , characters divided by 4, a usual estimate for English; our test program sends a whole word as each token, so its 256 count as @PA_R@.
+512 tokens in and 256 out for each message; both scales grow tenfold from line to line.
+at least two, then as many as the busiest hour needs, with lesson 6's spare third.
+7 Prompt caching:
+It now sends the model 2,000 tokens of instructions before every conversation, and all earlier messages.
+(Section 6 sent the last 10; the note below says why we change that.) (Everything the app sends for one reply is the prompt .) With each turn the prompt gets longer, and almost all of it was sent the turn before.
+A model's engine works in two phases.
+With Sonnet 5.6, a token read from the cache costs $0.10 per million, not $2:
+a twentieth.
+Putting it into the cache costs a little more than usual, $2.50.
+The entry lasts 5 minutes, and each use renews it.
+Say the first line of the instructions is "The time is 14:03:22".
+Then no two prompts begin alike, and nothing is ever reused.
+The time comes first The time comes last Turn 1.
+2,130 tokens in:
+the instructions with the time on top, then the user's 130 tokens.
+Turn 2.
+The time has changed, so all 2,516 tokens are read again and paid in full.
+Turn 3.
+2,902 tokens, all in full.
+Turn 4.
+3,288 tokens.
+Turn 5.
+3,674 tokens.
+The conversation has cost $@CV_B@.
+Turn 1.
+The same 2,130 tokens, with the time in the user's message, where it stays.
+Turn 2.
+The first 2,130 tokens match and cost a twentieth.
+New are 386:
+the last reply (256) and the new message (130).
+(The cache holds what the app sent, not what the model wrote.) Turn 3.
+2,516 match, 386 are new.
+Turn 4.
+2,902 match, 386 are new.
+Turn 5.
+3,288 match.
+The conversation has cost $@CV_A@, @CV_S@% less.
+Why 45% and not more?
+Both sums include the five replies, $@CV_O@, and no cache makes writing cheaper.
+The second also assumes that each message comes within 5 minutes of the one before.
+The tokens in alone cost $@CV_IB@ with the time first and $@CV_IA@ with the time last, @CV_IS@% less.
+Two more gains.
+At Anthropic, tokens read from the cache do not count against section 6's limit of 10 million tokens in.
+on the inference course's GPU, with 2,048 shared tokens and one user, the first token came after 15.5 ms with the cache and 142.2 ms without it.
+What if the app still sent only the last 10 messages?
+It would break the cache from turn 6 on, when the conversation has 11 messages.
+let the history grow, and when it is too long, cut half of it at once.
+a smaller model Haiku 5.5 costs a twentieth of Sonnet 5.6 for the same tokens.
+Say 60% of messages are easy, and the router is wrong for 1 in 10 of the easy ones and for 1 in 10 of the hard ones.
+Then the small model gets 58% of all messages, 54% rightly and 4% wrongly.
+Each costs 95% less, so the bill falls by @RT_S@%.
+But the 4% are hard questions, and those users get a worse answer.
+It is a model with a decision and two mistakes, so sections 1 to 4 apply to it.
+the same reply costs @CV_S@% less when the prompt keeps its beginning.
+Prices, the 5 minutes and "the first token that differs":
+Anthropic, Prompt caching and Pricing (read 2026-12-22); its cache needs at least 512 tokens for this model.
+130 for a message, 256 for a reply.
+The 60% and the 1 in 10 are assumptions; change them in the Cost-quality lab.
+The KV cache as memory (Qwen2.5-7B, vLLM, one RTX 5090).
+One conversation, five turns:
+what is paid in full paid in full read from the cache 8 The design ladder:
+With 50 to 100 questions you can run the test after every change.
+So the model is trained further on some hundred good answers.
+An agent that takes 10 steps makes 10 calls, and each one carries everything so far.
+If each cost only as much as section 6's reply, one answer would cost $0.036, ten times as much; in practice it is more, because the prompts grow.
+Building effective agents, 2024.
+After every user message A mistake costs A needless look $2, a missed user $10 (assumed) A wrong answer, a slow answer, no answer:
+the user wrote "person" or "human" A prompt with a good model, nothing else Model Logistic regression on four features, on the CPU, beside the app Rented by the token; own GPUs when traffic keeps them busy Data One query for training and serving, only what was known at the pause; 2% random looks 50 to 100 test questions, with new ones from real failures Release Both:
+use the rule 2 seconds for the first token, breaker, second provider; no switch in mid-reply Bill The looks; the computing is close to nothing $0.00358 a reply; a limit of tokens per user; the prompt's fixed part first Watch Misses found by the random looks Time to the first token, tokens per user, share served by the second provider (it rises when the main one fails), test score In an interview Start with the first three rows.
+Advanced A9.
+This lesson's 8 core ideas:
+That gives a baseline to beat ($@RULE@ per 1,000 conversations) and a threshold (20%).
+the same model with a feature counted differently cost $@SKEW@ in place of $@MOD@, without an error.
+When the world changed, misses doubled and the dashboard looked fine.
+A small random slice showed it and, within two weeks, repaired it.
+tokens in and tokens out, each times its price; thinking counts as out.
+what stays the same goes first, because the kept work depends on everything before it; one conversation cost @CV_S@% less.
+lesson 14, System design case studies.
+Which part first, and how do you decide in 45 minutes?
+Eight rows in the table:
+four from the user, four replies.
+%, below the line at 20%.
+All 20,000 conversations:
+The bug starts in week 4, and the misses jump.
+if B survives, it decides for 5% of the users.
+half and half, split at random, and the costs are compared.
+The main provider gets 2 seconds for its first token.

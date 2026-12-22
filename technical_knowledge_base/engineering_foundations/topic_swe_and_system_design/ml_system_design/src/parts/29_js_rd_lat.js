@@ -15,5 +15,5 @@ window.MSD_LAT=(function(){const PREFILL=0.09,TPOT=64/4418;
     el.innerHTML=RD.svg(W,y+h+44,b,'One chat reply on a time axis: prefill until the first token, then one token every 14.5 ms');
     nv.textContent=n.toLocaleString('en-US');
     out.innerHTML=RD.stat('Time to first token','0.09 s','empty queue')+RD.stat('End to end',t.toFixed(1)+' s',(n-1)+' tokens after the first')+RD.stat('Share spent decoding',(100*(t-L.PREFILL)/t).toFixed(0)+'%','')}
-  sl.addEventListener('input',draw);draw();RD.onRender(draw);RD.onResize(draw);
+  sl.addEventListener('input',draw);draw();RD.onRenderAdv(draw);RD.onResizeAdv(draw);
 })();

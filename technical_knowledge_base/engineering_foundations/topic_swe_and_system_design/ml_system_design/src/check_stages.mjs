@@ -1,7 +1,7 @@
-// The 2026-11-06 rollout checks for ML system design: every 3D stage and 2D animation plays by itself once scrolled into view, steps to its last
+// The Advanced tab's checks (the earlier version's stages and animation; the Reading tab has check_figs.mjs): every 3D stage and 2D animation plays by itself once scrolled into view, steps to its last
 // step (in every mode) with one step-list item per step, stops redrawing off screen and never moves under reduced motion; no errors, NaN, undefined
 // or sideways scroll; the splits are two columns at 1400 px and one below 1100 px. Every number written into the step lists is checked against the
-// page's own models (window.MSD_LAT, MSD_SERVE, MSD_SKEW, MSD_GW through MSD_LLMPATH, MSD_PREFIX) and the LiteLLM recording in src/inputs.
+// page's own models (window.MSD_LAT, MSD_SERVE, MSD_SKEW, MSD_GW through MSD_LLMPATH) and the LiteLLM recording in src/inputs.
 // usage (from the repo root): node technical_knowledge_base/engineering_foundations/topic_swe_and_system_design/ml_system_design/src/check_stages.mjs [shots dir]
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -15,22 +15,23 @@ fs.mkdirSync(shots, { recursive: true });
 const REC = JSON.parse(fs.readFileSync(path.resolve(here, 'inputs/litellm_fallback_run.json'), 'utf8'));
 const STAGES = ['stg-hero', 'stg-skew', 'stg-serve', 'stg-llm'];
 // 2D animations: card, control id, mode buttons (selector), modes, step list for each mode
-const ANIMS = [['rd-fb-card', 'rd-fb-ctl', null, [null], () => 'sx-fb'], ['rd-pc-card', 'rd-pc-ctl', '#rd-pc-seg', ['before', 'after'], m => 'sx-pc-' + m]];
+const ANIMS = [['rd-fb-card', 'rd-fb-ctl', null, [null], () => 'sx-fb']];
+const openAdv = p => p.evaluate(() => { document.querySelector('#tabs [data-t="t-adv"]').click(); document.querySelectorAll('#t-adv details').forEach(d => { d.open = true }) });
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
 const problems = [];
 for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()) /* the AI buddy's index is fetched only on the site, not from file:// */ });
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
-  await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(400);
+  await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await openAdv(p); await wait(400);
   const tag = `${scheme} ${width}`;
   const audit = async where => {
-    const r = await p.evaluate(() => { const c = document.getElementById('t-read').cloneNode(true); c.querySelectorAll('pre,code,.code').forEach(x => x.remove());
+    const r = await p.evaluate(() => { const c = document.getElementById('t-adv').cloneNode(true); c.querySelectorAll('pre,code,.code').forEach(x => x.remove());
       return { bad: (c.innerText.match(/.{0,30}\b(NaN|undefined|Infinity)\b.{0,30}/g) || []), side: document.documentElement.scrollWidth > innerWidth, box: (b => b && !b.hidden ? b.textContent : '')(document.getElementById('jsErr')) } });
     if (r.bad.length) problems.push(`${tag} ${where}: ${r.bad.join(' | ')}`); if (r.side) problems.push(`${tag} ${where}: sideways scroll`); if (r.box) problems.push(`${tag} ${where}: error box ${r.box}`);
   };
-  const cols = await p.$$eval('#t-read .s3sp', xs => xs.map(x => getComputedStyle(x).display));
+  const cols = await p.$$eval('#t-adv .s3sp', xs => xs.map(x => getComputedStyle(x).display));
   if (width === 1400 && (!cols.length || cols.some(c => c !== 'grid'))) problems.push(`${tag}: a split is not two columns (${cols})`);
   if (width < 1100 && cols.some(c => c === 'grid')) problems.push(`${tag}: a split is two columns below 1100 px`);
   // autoplay on view: a stage's data-frames rises; a 2D animation's play button reads Pause
@@ -101,10 +102,6 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
         if (T[k].seconds !== rec[nm].seconds || T[k].served !== rec[nm].served_by) out.push(`LiteLLM ${k} seconds or server differ from the recording`) });
       need('sx-llm', [[3, 'LiteLLM ' + T.version], [3, 'failed twice'], [3, T.big.seconds + ' s measured'], [3, T.pause + ' s is a pause'], [3, 'about ' + (T.big.seconds - T.pause).toFixed(1) + ' s'], [3, T.small.seconds + ' s measured'], [3, 'about ' + (T.small.seconds - T.pause).toFixed(2) + ' s']]);
       if (T.big.events.filter(e => e[0] === 'fail').length !== 2) out.push('the recording does not show two failures');
-      ['before', 'after'].forEach(m => MSD_PREFIX.turns(m).forEach((t, k) => need('sx-pc-' + m, [[k, 'Turn ' + t.k + ': ' + fmt(t.input) + ' input tokens, ' + (t.cached ? fmt(t.cached) : 'none') + ' from the cache']])));
-      const B = MSD_PREFIX.turns('before'), A = MSD_PREFIX.turns('after');
-      need('sx-pc-before', [[5, fmt(B[5].cumTok) + ' input tokens'], [5, '$' + B[5].cum.toFixed(4)]]);
-      need('sx-pc-after', [[1, fmt(A[1].fresh) + ' tokens'], [5, fmt(A[5].cumTok) + ' input tokens'], [5, '$' + A[5].cum.toFixed(4)]]);
       return out }, REC);
     r.forEach(x => problems.push(`${tag}: ${x}`));
   }
@@ -114,7 +111,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
 }
 { // reduced motion: nothing moves by itself
   const p = await b.newPage(); await p.setViewport({ width: 1400, height: 900 });
-  await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file);
+  await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file); await openAdv(p);
   for (const id of STAGES) { await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(1500);
     const r = await p.$eval('#' + id, e => [+e.dataset.frames || 0, e.querySelector('.stg-st').textContent]); if (r[0] > 0 || !/^step 1 of/.test(r[1])) problems.push(`reduced motion: ${id} moved by itself (${r})`) }
   for (const [card, ctl] of ANIMS) { await p.$eval('#' + card, e => e.scrollIntoView({ block: 'center' })); await wait(1500);

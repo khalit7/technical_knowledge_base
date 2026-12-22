@@ -80,5 +80,5 @@
   top[2].forEach(k=>{const n=k[0];if(/^info /.test(n))sl+=k[1];else if(/^(inc|observe|labels) /.test(n))sm+=k[1];else ss+=k[1]});
   const tt=sl+sm+ss;
   $('pf-note').textContent='Flame graph from '+fmt(B.profile_samples)+' real stack samples (one every millisecond for 6 s; frames under 0.5% folded into their parent; hover a frame for its share). Under one_request: span work '+fmt(100*ss/tt)+'%, the JSON log line '+fmt(100*sl/tt)+'%, metrics '+fmt(100*sm/tt)+'%. Timings are the best of 5 runs of 20,000 calls on an Apple-silicon laptop, Python 3.12.11; they vary by machine, language and SDK.';
-  RD.onRender(drawFlame);RD.onResize(drawFlame);drawFlame();
+  RD.onRenderAdv(drawFlame);RD.onResizeAdv(drawFlame);drawFlame();
 })();

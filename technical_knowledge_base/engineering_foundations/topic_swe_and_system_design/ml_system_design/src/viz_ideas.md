@@ -1,3 +1,18 @@
+# Lesson 13: visuals of the Reading tab (2026-12-22)
+
+| Section | Visual | Why this kind | Status |
+|---|---|---|---|
+| Opening, summary | the course's app diagram with the model marked | the same picture in every lesson | built (`systemDiagram` of the world) |
+| 1 | bars: what each way of deciding costs, split into looks and misses | a comparison of amounts | built |
+| 2 | one conversation counted twice, then the bill | the difference is in what is counted, so the messages are shown | built, 4 steps |
+| 3 | eight weeks: misses, the dashboard's number, the random looks | change over time is the point | built, 5 steps |
+| 4 | shadow, canary, A/B test as traffic | who gets which model | built, 3 steps |
+| 5 | users one after another while the provider hangs | order in time decides who waits | built, 3 steps |
+| 6 | dollars a day against messages a day, log scales | where the lines cross | built |
+| 7 | five turns, the changing line first or last | before and after, same data | built, 2 x 5 steps |
+| 8 | the ladder with the failed test on each step | a static order; steps match the text | built, 4 steps |
+| any | a 3D stage | depth carries nothing here | rejected; the four old stages stay in Advanced |
+
 # ML system design: visual ideas (2026-10-04)
 
 What the text needs to be understood: that LLM requests are sized in tokens, not requests; how a GPU pool behaves under a burst with each autoscaling signal; why prompt layout decides prefix-cache hits; how routing, caches and fallbacks trade cost, latency and quality.
