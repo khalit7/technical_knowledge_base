@@ -33,3 +33,16 @@ What the methodology lacked here: a pattern for "what does this objective estima
 | LF5 | z-loss on real logits | | | moved into a closed block: z-loss is owned by Normalisation, residuals and stability | moved |
 | LF15 | Triplet loss geometry (anchor, positive, negative in 2-D with the margin) | 6 | | none | rejected: the Contrastive sibling owns metric learning; a sentence and the PyTorch formula carry what this page needs |
 | LF16 | Real logits for LF13 from SmolLM2 | 8 | | none | not built: the model is not in the local cache and the brief allows no downloads or new runs; illustrative logits labelled as such. Proposal: extend `real_logits.py` to dump one easy and one wrong next-token prediction (seconds on CPU once the model is cached) |
+
+## 2026-12-22, lesson 4 (Reading)
+| Figure | What it shows that the text cannot | Status |
+|---|---|---|
+| Staircase against curve | the count is flat between jumps, the loss is not | built |
+| Price and pull with an error slider | two prices, two pulls | built |
+| One guess for five times, slider | where the pulls cancel | built |
+| One record against four, stepper | the line tilting | built, plays in view |
+| Huber's price and pull; distances on the inbox | the cut at 20 | built |
+| Pull against score; the walk of 1,000 steps | the vanishing pull | built |
+| Crossing pulls with a weight slider; bars | weight against threshold | built |
+| Smoothed pull; average q against smoothing | why smoothing did not help here | built |
+| Hinge against cross-entropy; one pair, step by step | where a loss lets go; order only | built |

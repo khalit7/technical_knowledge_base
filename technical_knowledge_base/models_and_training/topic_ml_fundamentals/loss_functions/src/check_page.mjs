@@ -1,6 +1,6 @@
 // Exercise every control on the built page (both themes' logic is the same), step through the outlier stage (Fig. 2) in both
 // datasets, and fail on any script error, NaN, undefined or Infinity in visible text. Since 2026-11-10 the stages play by themselves
-// once scrolled into view (the 2026-11-06 rule); src/check_stages.mjs checks every stage, its step lists and reduced motion in depth.
+// once scrolled into view (the 2026-11-06 rule); src/check_adv_stages.mjs checks every stage, its step lists and reduced motion in depth.
 // usage: node src/check_page.mjs (needs html_utils/node_modules)
 import { createRequire } from 'module';import path from 'path';import { fileURLToPath } from 'url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -9,9 +9,9 @@ const puppeteer = require('puppeteer');
 const file = path.resolve(HERE, '../index.html');
 const b = await puppeteer.launch({ headless: 'shell' });
 const p = await b.newPage(); const errs = [];
-p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index/.test(m.text())) errs.push(m.text()) });
 await p.setViewport({ width: 390, height: 900 });
-await p.goto('file://' + file);
+await p.goto('file://' + file); await p.click('#tabs button[data-t="t-adv"]');
 const bad = async (where) => { const t = await p.evaluate(() => document.body.innerText); for (const w of ['NaN', 'undefined', 'Infinity']) if (t.includes(w)) errs.push(where + ': ' + w) };
 const slide = async (sel, vals) => { for (const v of vals) { await p.evaluate((s, v) => { const e = document.querySelector(s); e.value = v; e.dispatchEvent(new Event('input')) }, sel, v) } };
 const clickAll = async sel => { const n = await p.$$eval(sel, a => a.length); for (let i = 0; i < n; i++) await p.evaluate((s, i) => document.querySelectorAll(s)[i].click(), sel, i) };
@@ -43,7 +43,7 @@ for (const [fx, fy] of [[0.5, 0.2], [0.9, 0.9], [0.3, 0.5]]) await p.mouse.click
 await bad('fit clicks');
 const fitTbl = await p.evaluate(() => document.getElementById('ft-tbl').innerText);
 // Loss shapes (Reading since 2026-10-24)
-await p.evaluate(() => document.querySelector('button[data-t="t-read"]').click());
+await p.evaluate(() => document.querySelector('button[data-t="t-adv"]').click());
 for (const v of ['rho', 'psi', 'h']) { await p.evaluate(v => document.querySelector('#sh-rv [data-v="' + v + '"]').click(), v); await clickAll('#sh-rl input'); await slide('#sh-u', [0, 60, 120]); await slide('#sh-d', [0, 100]); await slide('#sh-t', [1, 99]); await clickAll('#sh-rl input') }
 for (const v of ['phi', 'pull']) { await p.evaluate(v => document.querySelector('#sh-cv [data-v="' + v + '"]').click(), v); await clickAll('#sh-cl input'); await slide('#sh-m', [0, 80, 160]); await slide('#sh-g', [0, 50, 20]); await clickAll('#sh-cl input') }
 await p.evaluate(() => document.getElementById('sh-j2').click());

@@ -1,5 +1,5 @@
 // ---- Scene (The level of the logits, Fig. 4): the same real prediction as Fig. 3, every logit shifted together, then z-loss (renderer v2) ----
-// LT.pred (src/real_tokens.py): SmolLM2-135M's nine most likely next tokens after "... it was the spring of hope, it was the", their
+// LT.pred (src/real_tokens.py): SmolLM2-135M's most likely next tokens (nine stored, seven drawn) after "... it was the spring of hope, it was the", their
 // logits and log Z over all 49,152 tokens. The logits stand as signed bars on a white plinth (negative ones hang below); the glass plate is
 // the level log Z; the front row is the softmax, which no shift changes. z-loss is PaLM's 1e-4 log^2 Z; its gradient on logit i is
 // 2e-4 log Z p_i. The shift +8 is illustrative (labelled on the page); every other number is the model's. Static spans: data-zl.
