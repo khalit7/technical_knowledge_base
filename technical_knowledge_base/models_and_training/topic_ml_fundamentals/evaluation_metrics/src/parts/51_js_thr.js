@@ -28,10 +28,10 @@
       s+='<line x1="'+x(t)+'" x2="'+x(t)+'" y1="4" y2="'+(H-14)+'" stroke="var(--ink)" stroke-width="2"/><text x="'+ml+'" y="11" font-size="11" fill="var(--mute)">positives ('+mx+' in tallest bar)</text><text x="'+ml+'" y="'+(H-16)+'" font-size="11" fill="var(--mute)">negatives</text>';
       s+='<text x="'+ml+'" y="'+(H-2)+'" font-size="11" fill="var(--mute)">'+(ax==='p'?'p = 0':'log-odds &le; &minus;10')+'</text><text x="'+(W-mr)+'" y="'+(H-2)+'" font-size="11" text-anchor="end" fill="var(--mute)">'+(ax==='p'?'p = 1':'&ge; +10')+'</text>';box.innerHTML=s+'</svg>'})();
     const prev=(c.tp+c.fn)/r.n;
-    $('th-S').innerHTML=RD.stat('Accuracy',RD.pct(r.acc),'always negative: '+RD.pct(1-prev))+RD.stat('Precision',c.tp+c.fp?F(r.prec,3):'undefined','TP / (TP + FP)')+RD.stat('Recall (TPR)',F(r.rec,3),'TP / (TP + FN)')+RD.stat('F1',F(r.f1,3),'harmonic mean of P and R')+
-      RD.stat('Specificity',F(r.spec,3),'FPR '+F(r.fpr,3))+RD.stat('MCC',F(r.mcc,3),'0 = no better than chance')+RD.stat('Balanced accuracy',F(r.bacc,3),'(recall + specificity) / 2')+RD.stat('F2 / F0.5',F(fb(r,2),3)+' / '+F(fb(r,.5),3),'recall or precision weighted');
+    $('th-S').innerHTML=RD.stat('Accuracy',RD.pct(r.acc),'always negative: '+RD.pct(1-prev))+RD.stat('Precision',c.tp+c.fp?F(r.prec,3):'undefined','TP / (TP + FP)')+RD.stat('Recall (TPR)',F(r.rec,3),'TP / (TP + FN)')+RD.stat('F1',F(r.f1,3),'harmonic mean of P and R');
+    $('th-S3').innerHTML=RD.stat('Specificity',F(r.spec,3),'FPR '+F(r.fpr,3))+RD.stat('MCC',F(r.mcc,3),'0 = no better than chance')+RD.stat('Balanced accuracy',F(r.bacc,3),'(recall + specificity) / 2')+RD.stat('F2 / F0.5',F(fb(r,2),3)+' / '+F(fb(r,.5),3),'recall or precision weighted');
     plot2('th-R',D.cv.roc,[r.fpr,r.rec],'false positive rate','recall','d');plot2('th-P',D.cv.pr,[r.rec,r.prec],'recall','precision',prev);
-    $('th-S2').innerHTML=RD.stat('ROC-AUC',F(D.auc,3),'threshold-free')+RD.stat('Average precision',F(D.cv.ap,3),'chance = '+F(prev,3))+RD.stat('Log-loss',F(D.ll,3),'cross entropy of p')+RD.stat('Brier',F(D.brier,3),'mean (p &minus; y)&sup2;')+RD.stat('ECE',F(D.rel.ece,3),'10 equal bins (section 3)');
+    $('th-S2').innerHTML=RD.stat('ROC-AUC',F(D.auc,3),'threshold-free')+RD.stat('Average precision',F(D.cv.ap,3),'chance = '+F(prev,3))+RD.stat('Log-loss',F(D.ll,3),'cross entropy of p')+RD.stat('Brier',F(D.brier,3),'mean (p &minus; y)&sup2;')+RD.stat('ECE',F(D.rel.ece,3),'10 equal bins (A3)');
     examples(D,t)}
   function plot2(id,pts,pt,xl,yl,diag){const o=plot(id,pts,pt,xl,yl,diag);$(id).innerHTML=o.s+'</svg>'}
   const fb=(r,b)=>r.prec+r.rec?(1+b*b)*r.prec*r.rec/(b*b*r.prec+r.rec):0;
@@ -45,6 +45,7 @@
   $('th-M').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;tEx=null;m=b.dataset.m;$('th-M').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));draw()});
   $('th-D').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;tEx=null;d=b.dataset.d;$('th-D').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));draw()});
   $('th-CM').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;cell=b.dataset.c;draw();$('th-Ed').open=true});
-  $('th-Pre').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const v=b.dataset.th;const t=v==='0.5'?.5:best(v);tEx=t;$('th-T').value=Math.round(Math.min(1,Math.max(0,t))*1000);draw()});
+  ['th-Pre','th-Pre2'].forEach(id=>$(id).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const v=b.dataset.th;const t=v==='0.5'?.5:best(v);tEx=t;$('th-T').value=Math.round(Math.min(1,Math.max(0,t))*1000);draw()}));
+  $('th-Mo').addEventListener('toggle',draw);
   RD.onRender(draw);draw();RD.onResize(draw);
 })();

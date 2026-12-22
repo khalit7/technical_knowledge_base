@@ -141,11 +141,11 @@ def small():
     X = torch.tensor([[0, 0], [0, 1], [1, 0], [1, 1.]]); t = torch.tensor([0, 1, 1, 0.]); S = {}
     for w in (2, 3, 4, 8):
         ok = 0
-        torch.manual_seed(w); n = 200; W1 = (torch.randn(n, w, 2)).requires_grad_(); b1 = torch.zeros(n, w, requires_grad=True); W2 = (torch.randn(n, w)).requires_grad_(); b2 = torch.zeros(n, requires_grad=True); o = torch.optim.Adam([W1, b1, W2, b2], .03)
+        torch.manual_seed(w); n = 4000; W1 = (torch.randn(n, w, 2)).requires_grad_(); b1 = torch.zeros(n, w, requires_grad=True); W2 = (torch.randn(n, w)).requires_grad_(); b2 = torch.zeros(n, requires_grad=True); o = torch.optim.Adam([W1, b1, W2, b2], .03)
         for _ in range(1500):
             z = (torch.relu(torch.einsum('nwi,ei->new', W1, X) + b1[:, None]) * W2[:, None]).sum(-1) + b2[:, None]; o.zero_grad(); bce(z, t.expand(n, 4), reduction='none').mean(1).sum().backward(); o.step()
         S[str(w)] = float(((z > 0) == (t > 0)).all(1).float().mean())
-    out['corners_solved_from_200_random_starts'] = S; return out
+    out['corners_solved_from_4000_random_starts'] = S; return out
 
 
 def deep():

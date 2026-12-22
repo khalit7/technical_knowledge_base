@@ -1,3 +1,42 @@
+# src: Evaluation metrics (lesson 3)
+
+Page prefix `ev` (Reading), `rd` (Advanced), `th` (the lab); storage key `evm-tab`. Plan: `lesson_plan.md`. Figure ideas: `viz_ideas.md`.
+
+- **Build**: `bash src/build.sh`: parts, the world's drawings (`../../src/world/world_draw.js`), maths, links and the printed code with its real output (`page_text.py`).
+- **Numbers**: `CUDA_VISIBLE_DEVICES="" OMP_NUM_THREADS=4 python -B compute.py` (torch, numpy, scikit-learn, CPU, inside `src/`) runs `build_it.py` and writes `out/numbers.json`, `out/blocks.json` and `parts/23_js_ev_data.js`.
+- **Parts**: `20_read_a` to `20_read_e` the lesson (`c` holds the lab), `30_tab_adv_a`, `30_tab_adv_b` the Advanced tab, `39_tab_more` Further reading; `24_js_ev_figs.js` the lesson's figures; `38` and `49` wrap the older widgets so that they redraw with the Advanced tab.
+- **Checks** (repo root): `shot_parts.mjs [dir]` (every control of the Advanced tab and the lab), `python -B <page>/src/check_numbers.py`, `node <page>/src/check_stages.mjs [shots dir]` (Reading, and links into Advanced), `node <page>/src/check_adv.mjs [shots dir]` (Advanced, some minutes), `node check_core.mjs` inside `src/` (the metric engine), then `checkpage.sh`, `term_order.py`, `ledger.py check`, `verify_layout.mjs` (it reports only the buddy's `kb_index.json`, which a local file cannot fetch).
+
+## Rebuilt as lesson 3 (2026-12-22)
+- **Why**: the page assumed its reader knew the four counts and why accuracy fails. The lesson starts from a program that always answers "not urgent" and is right 82% of the time.
+- **Moved**: the old Reading is the Advanced tab, whole, A1 to A10 = old sections 1 to 10, with the same ids (`rd-s*`, `stg-*`), so links from other pages open it. The lab (`rd-hero`) stays in Reading as a guest after section 6: its text uses sections 3 to 6; other models, MCC and the curves are in a closed block.
+- **Prices**: a miss costs 45 minutes and a false alarm 5; chosen for the lesson, not in the world. The threshold comes from the prices, never from the held-out messages.
+- **Which numbers**: the four counts are one inbox (seed 2); costs, areas and ranked lists are averages over the world's eight inboxes.
+- **Letters**: q (probability), z (score), TP, FP, FN, TN, k.
+- **Reading time**: before, Reading 27 min and 7 closed; now Reading 33 and 6 closed, Advanced 28 and 5, Further reading 3.
+- **Ledger**: 243 units: core 194, depth 24, owned 5, fat 20. The closed block on entropy, cross-entropy and KL is owned by Math lesson 14.
+- **Errors of the older page fixed**: the order of F1 scores, nDCG can fall as k grows, bits compared with bits and not with perplexity, 0.778 at threshold 0.789, isotonic calibration nearly keeps the order, MCC depends on how common positives are, the divisor of average precision at k, MoverScore's wording.
+- **Stored outputs rerun** (2026-12-22): the SST-2 scores, perplexity tokens, BLEU, chrF and BERTScore came out the same; ROUGE and METEOR (with WordNet) too, in round 1 (sacrebleu 2.6.0, rouge-score 0.1.2, NLTK 3.10.4, bert-score 0.3.13).
+
+## Review round 1 (2026-12-22)
+- **Section 6**: the precision-recall curve walked on the eight messages, what a good curve and a random order look like; **section 9** reads average precision off it, then grades in a part of their own: reciprocal rank, DCG, nDCG, one step each.
+- **The lab** asks only about what is visible; the question about the two curves is now a sentence in A2.
+- **Explained**: the half in F1, score to probability in section 4, a price for right calls, why the ROC area counts pairs, length in tens of words, the baseline of R squared, the flipped roles in section 10.
+- **Corrected** (expert): the cost curve starts at 0; one test set against another; calibration and accuracy in the summary; logistic regression on SST-2 is not calibrated (A3); macro and weighted (A4); the discount of 2002 (A6); 11.5 (A8).
+
+## Review round 2 (2026-12-22)
+- **Section 9**: which question each number answers comes first (a table), then one step each with what the last one could not say; the logarithm, the area view, MRR and MAP are closed asides.
+- **Section 6**: one team with its own share asks for precision, a comparison across places for recall at one false positive rate; the closing table says the same.
+- **Section 4**: the validation experiment as three steps (held out, picked, used); a price for right calls is an aside. **Section 5**: the false positive rate has its own sentences.
+- **Corrected** (expert): a random order gives the share only on average; trapezoids under a precision-recall curve are not always too kind (A2, ten checks).
+
+## Review round 3 and polish (2026-12-22)
+All sections at 4 or 5: the lesson passed. The polish gives the reason why cells below the ROC path are pairs in the right order, says how average precision differs from the ROC area, and repairs two sentences: 0.308 is the F1 to beat, not a floor (3); a constant answer of 0.18 is calibrated but cannot tell messages apart (7). Raw reports: `review/`.
+
+---
+
+# The page before the lesson (2026-10-24 to 2026-11-10; section n is now A n, `59_tab_more` is `39_tab_more`, check_stages.mjs is check_adv.mjs)
+
 Source of the interactive HTML on the Notion page "Evaluation metrics" (https://app.notion.com/p/3c65c17b0d0d81a29acef722e842a29b), a child of Topic: ml-fundamentals.
 
 Build: `sh build.sh` writes `../index.html` from `parts/` (parts listed explicitly in `build.sh`).

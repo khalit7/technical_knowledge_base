@@ -7,13 +7,13 @@ const out = process.argv[2] || path.join(here, '..', '.shots'); fs.mkdirSync(out
 const b = await puppeteer.launch({ headless: 'shell' }); const errs = []; let bad = 0;
 const wait = ms => new Promise(r => setTimeout(r, ms));
 for (const [scheme, width] of [['light', 920], ['dark', 390]]) {
-  const p = await b.newPage(); p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  const p = await b.newPage(); p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 1000 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
-  await p.goto('file://' + page); await wait(300); await p.click('button[data-t="t-read"]'); await wait(200);
+  await p.goto('file://' + page); await wait(300); await p.click('button[data-t="t-adv"]'); await wait(200);
   const scan = async (sel, what) => { const t = await p.$eval(sel, e => e.innerText); if (/NaN|undefined(?! *\|)|Infinity/.test(t.replace(/undefined\b(?=<)/g, ''))) { if (/NaN|Infinity/.test(t) || /\bundefined\b/.test(t.replace('undefined', ''))) { bad++; console.log('BAD TEXT', what, t.slice(0, 200)) } } };
   const shot = async (sel, name) => { const el = await p.$(sel); await el.scrollIntoView(); await wait(150); await el.screenshot({ path: path.join(out, name + '-' + scheme + '-' + width + '.png') }) };
   await p.$eval('#rd-bsD', e => { e.open = true }); await wait(300);
-  for (const id of ['rd-hero', 'rd-trap', 'rd-rp', 'rd-cal', 'rd-mc', 'rd-rg', 'rd-rk', 'rd-tx', 'rd-pn', 'rd-ed', 'rd-bs']) await shot('#' + id, id);
+  for (const id of ['rd-trap', 'rd-rp', 'rd-cal', 'rd-mc', 'rd-rg', 'rd-rk', 'rd-tx', 'rd-pn', 'rd-ed', 'rd-bs']) await shot('#' + id, id);
   for (const v of [0, 500, 1000]) { await p.$eval('#rd-rgD', (e, v) => { e.value = v; e.dispatchEvent(new Event('input')) }, v); await scan('#rd-rg', 'reg ' + v) }
   await shot('#rd-rg', 'rd-rg-1000');
   for (let v = 1; v <= 10; v++) { await p.$eval('#rd-rkK', (e, v) => { e.value = v; e.dispatchEvent(new Event('input')) }, v); await scan('#rd-rk', 'rank ' + v) }
@@ -36,15 +36,17 @@ for (const [scheme, width] of [['light', 920], ['dark', 390]]) {
   for (const a of ['weighted', 'micro', 'macro']) { await p.click('#rd-mcM button[data-a="' + a + '"]'); await scan('#rd-mc', 'mc ' + a) }
   for (const v of [50, 200, 872]) { await p.$eval('#rd-bsN', (e, v) => { e.value = v; e.dispatchEvent(new Event('input')) }, v); await wait(400); await scan('#rd-bs', 'bs ' + v) }
   await p.click('#rd-bsR'); await wait(300);
+  await p.click('button[data-t="t-read"]'); await wait(200); await p.$$eval('#rd-hero details', x => x.forEach(d => { d.open = true })); await wait(200);
   // hero (threshold explorer)
   for (const m of ['lr', 'nb', 'nbc']) for (const d of ['all', 'rare']) {
     await p.click('#th-M button[data-m="' + m + '"]'); await p.click('#th-D button[data-d="' + d + '"]');
-    for (const t of ['0.5', 'f1', 'mcc', 'bacc']) { await p.click('#th-Pre button[data-th="' + t + '"]'); await scan('#rd-hero', 'thr ' + m + d + t) }
+    for (const t of ['0.5', 'f1', 'mcc', 'bacc']) { await p.click('#rd-hero button[data-th="' + t + '"]'); await scan('#rd-hero', 'thr ' + m + d + t) }
     for (const v of [0, 1, 250, 999, 1000]) { await p.$eval('#th-T', (e, v) => { e.value = v; e.dispatchEvent(new Event('input')) }, v); await scan('#rd-hero', 'thr slider ' + m + d + v) }
     for (const c of ['tp', 'fp', 'fn', 'tn']) { await p.click('#th-CM button[data-c="' + c + '"]'); await scan('#rd-hero', 'thr cell ' + c) }
   }
-  await p.click('#th-M button[data-m="nb"]'); await p.click('#th-D button[data-d="rare"]'); await p.click('#th-Pre button[data-th="mcc"]'); await p.click('#th-CM button[data-c="fp"]');
+  await p.click('#th-M button[data-m="nb"]'); await p.click('#th-D button[data-d="rare"]'); await p.click('#rd-hero button[data-th="mcc"]'); await p.click('#th-CM button[data-c="fp"]');
   await p.click('#th-X button[data-x="l"]'); await scan('#rd-hero', 'thr logodds'); await shot('#rd-hero', 'rd-hero-nb-rare');
+  await p.click('button[data-t="t-adv"]'); await wait(200);
   // own sentences editor and presets table
   await p.$$eval('#rd-s7e details', ds => ds.forEach(d => { d.open = true }));
   for (const k of ['copy', 'reorder', 'para', 'syn', 'neg', 'morph', 'short', 'salad']) { await p.click('#tx-P button[data-k="' + k + '"]'); await scan('#rd-s7', 'text ' + k) }
@@ -54,7 +56,7 @@ for (const [scheme, width] of [['light', 920], ['dark', 390]]) {
   await p.close();
 }
 // autoplay (2026-11-06 rule, inverted from the old never-autoplay check): with normal motion each step animation plays once scrolled into view
-{ const p = await b.newPage(); await p.setViewport({ width: 920, height: 1000 }); await p.goto('file://' + page); await wait(300);
+{ const p = await b.newPage(); await p.setViewport({ width: 920, height: 1000 }); await p.goto('file://' + page); await p.click('button[data-t="t-adv"]'); await wait(300);
   for (const [id, ctl] of [['rd-cal', 'rd-calC'], ['rd-tx', 'rd-txC']]) { await (await p.$('#' + id)).scrollIntoView(); await wait(1200);
     const pl = await p.$eval('#' + ctl + '-p', e => e.getAttribute('aria-label')); if (pl !== 'Pause') errs.push('autoplay: ' + id + ' did not play when scrolled into view'); else console.log('autoplay:', id, 'plays') }
   await p.close() }

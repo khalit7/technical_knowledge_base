@@ -1,5 +1,24 @@
 # Evaluation metrics: visualisation ideas
 
+## Lesson 3 (2026-12-22)
+
+| Section | Figure | Why this form |
+|---|---|---|
+| 1 | silent program against two lines, bars; where the urgent ones went | the bars are nearly equal, the found shares are not |
+| 2 | stepper: eight messages move into four boxes | the change is the point: each message ends in one box |
+| 3, 4 | the eight on the score axis with a threshold slider and its table; cost against threshold | the reader moves the line and sees one count traded for another |
+| 5 | stepper: 15 pairs as cells, the ROC path walks between won and lost | shows why the area under the curve is the share of pairs won |
+| 6 | stepper: the precision-recall curve of the eight messages, with the flat line of a random order | the same walk as the ROC curve, so the two can be compared |
+| 6 | ROC and precision-recall, all urgent against one in ten kept | same model, one curve holds and the other falls |
+| 7 | promised against true share, model against its doubled scores | the diagonal is the promise |
+| 8 | four errors as sticks, then a fifth message | one stick dwarfs the rest |
+| 9 | a list with a k slider; average precision as three bars; the weights of the first ten places | the reader moves the cut; the area is the average; the slow fall of the logarithm |
+| 10 | F1 per class with the three averages | shows which bar each average listens to |
+
+Rejected: a 3D stage (no depth in the data), a cost surface over both prices (two new ideas at once), an animated ranking.
+
+## The page before the lesson (now the Advanced tab)
+
 Central question: what does each score reward, what can it not see, and how much should a number on a finite test set be trusted? A visual earns its place when it makes one of those three measurable on real model outputs.
 
 Existing visuals elsewhere (not repeated here): ROC against precision-recall as prevalence falls, binormal classifier, ROC-AUC 0.856 while AUPRC falls 0.85 to 0.11 (Topic: ml-fundamentals, Reading step 7, `rd-pr`); entropy, cross entropy and KL bar with a probability slider (same page, thread 1, `rd-ce`); perplexity of twelve decoders on GPT-2 (Sampling and Decoding, SD3); bootstrap re-ranking of a leaderboard from released judge grades (RocketEval, P-rocketeval.1); Wilson intervals on corrected benchmark scores (Re-grading six physics benchmarks); Elo tournament bootstrap (QLoRA, P-qlora.3). Topic: evaluation-and-llm-judges is not migrated, so its judge material is linked, not built.
