@@ -43,9 +43,9 @@
       row('Reconstruction after epoch 1, 30',e[0][1].toFixed(2)+', '+last[1].toFixed(2),'−E_q log p(x|z), 10,000 test images')+
       row('KL to the prior after epoch 1, 30',e[0][2].toFixed(2)+', '+last[2].toFixed(2),'closed form, section 3')+
       row('Negative ELBO after epoch 30',(last[1]+last[2]).toFixed(2),'reconstruction + KL')+
-      row('Importance-weighted bound, K = 1, 10, 100, 1000',['1','10','100','1000'].map(k=>V.iwae[k].toFixed(1)).join(', '),'first 1,000 test images; encoder as proposal (Math page, section 3)')+
+      row('Importance-weighted bound, K = 1, 10, 100, 1000',['1','10','100','1000'].map(k=>V.iwae[k].toFixed(1)).join(', '),'first 1,000 test images; encoder as proposal (Latent variables and the ELBO, section A3)')+
       row('Mean encoder sd per latent dimension',V.sdmean.map(v=>v.toFixed(3)).join(', '),'prior sd is 1')+
-      row('log p(x) by quadrature',g.logpx_quadrature.toFixed(2),'first 100 test images, 161 × 161 grid per image (Math page, section 4)')+
+      row('log p(x) by quadrature',g.logpx_quadrature.toFixed(2),'first 100 test images, 161 × 161 grid per image (Latent variables and the ELBO, section A4)')+
       row('ELBO with the encoder’s q; with q optimised per image',g.elbo_encoder.toFixed(2)+'; '+g.elbo_optimised.toFixed(2),'same 100 images')+
       row('Approximation gap; amortisation gap',g.approximation_gap.toFixed(2)+'; '+g.amortisation_gap.toFixed(2),'Cremer et al. 2018 split')+'</table></div>'}
   // ===== beta sweep: one row per run, KL per dimension as bars =====
@@ -54,7 +54,7 @@
     B.forEach(b=>{const kd=b.kd.slice().sort((a,c)=>c-a);const mx=2.7;
       const bars='<svg width="112" height="22" viewBox="0 0 112 22">'+kd.map((v,i)=>'<rect x="'+(i*7).toFixed(1)+'" y="'+(21-Math.max(0.6,v/mx*20)).toFixed(1)+'" width="5.6" height="'+Math.max(0.6,v/mx*20).toFixed(1)+'" fill="'+(v<0.01?'var(--dim)':'var(--c4)')+'"/>').join('')+'</svg>';
       h+='<tr><td class="num">'+b.beta+'</td><td class="num">'+b.rec.toFixed(1)+'</td><td class="num">'+b.kl.toFixed(1)+'</td><td class="num">'+b.active+'</td><td class="num">'+b.iwae1000.toFixed(1)+'</td><td>'+bars+'</td></tr>'});
-    el.innerHTML=h+'</table></div><p class="av-note">Grey bars: dimensions with KL below 0.01 nats (unused). The best log-likelihood is near β = 1, the only value that trains on a bound of it.</p>'}
+    el.innerHTML=h+'</table></div><p class="av-note">Grey bars: dimensions with KL below 0.01 nats (unused). The best log-likelihood is near β = 1. Every β of at least 1 trains on a bound of it, and β = 1 on the tightest; below 1 nothing is guaranteed.</p>'}
   beta();meas();
   const d1=$('av-m-vae');let drawn=false;
   const all=()=>{curves();map();grid();rec()};

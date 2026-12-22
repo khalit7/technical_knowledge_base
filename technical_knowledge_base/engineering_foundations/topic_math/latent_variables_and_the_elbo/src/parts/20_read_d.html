@@ -1,0 +1,84 @@
+<div class="s3sp"><div class="s3R"><div class="s3side">
+<div class="card" id="lv-mvc"><div class="pz-ttl">The covariance matrix is the shape of the cloud</div><div class="pz-fig" id="lv-mvf"></div><p class="pz-key" id="lv-mvn2"></p><div class="an-ctl" id="lv-mvk"></div><p class="pz-cap">600 draws of two hidden numbers. The inner ellipse reaches one standard deviation of each number, the outer one two.</p></div>
+</div></div><div class="s3L">
+<section id="lv-mvn">
+<h2><span class="num">8</span>Multivariate Gaussian: a normal distribution for many numbers at once</h2>
+<p class="pz-def"><b>Multivariate Gaussian</b> (or normal): a cloud of points, described by one mean for each number and by one covariance matrix. On its diagonal stand the variances; off the diagonal, how two numbers go up and down together (lesson 8).</p>
+<p>("Gaussian" is another name for the normal distribution.) A picture has many hidden numbers, so its guess is such a cloud, and section 5's split asks for the KL from this guess to the prior. With two hidden numbers, a draw is a point in the plane:</p>
+<ol class="sx" id="sx-mv">
+<li><b>The setup: the prior of a VAE.</b> Means 0, variances 1, covariance 0: $[m 1 0; 0 1]$. A round cloud.</li>
+<li><b>A guess for one picture.</b> Means (1, −0.5), covariance matrix $[m 0.25 0; 0 4]$: standard deviations 0.5 and 2. The cloud is stretched along the axes, but it does not lean.</li>
+<li><b>A cloud that leans.</b> $[m 1 0.8; 0.8 1]$: when the first number is high, the second usually is too.</li>
+<li><b>If the leaning cloud is the posterior</b>, a guess that cannot lean (orange) leaves a gap.</li>
+</ol>
+<p>A <b>diagonal</b> covariance matrix has zeros off the diagonal. In a Gaussian (not in every distribution) the numbers are then independent: the height of the cloud is a product, one factor for each number. Most VAEs use such guesses because they are cheap: a mean and a variance for each hidden number, and no table of pairs. The price is a gap when the true posterior leans.</p>
+<details class="pz-why"><summary>How large is that gap, and why is the orange guess so narrow?</summary><p>Let the leaning cloud of step 3 play the posterior. The gap is a reverse KL: it punishes a guess for standing where the posterior is nearly empty, as a wide round guess often would. So the best guess is narrow.</p><p>How narrow? In the leaning cloud the second number is 0.8 × the first, plus a rest that has nothing to do with the first. The variances add up: 1 = 0.8² × 1 + the rest, so the rest has 0.36. This is what stays open about one number when the other is known, and the best guess takes it as its variance for both.</p><p>The gap is then ½ × ln(determinant of the posterior's matrix ÷ product of the guess's variances). The determinant is 1 × 1 − 0.8 × 0.8 = 0.36, so the gap is ½ × ln(0.36 ÷ (0.36 × 0.36)) = 0.511. (Both rules follow from the KL formula for whole matrices, a known result that we only use.)</p></details>
+<p><b>The KL from such a guess to the prior.</b> This is not the gap of the leaning cloud, which goes to the posterior. ln of a product is a sum, so we can work out each number alone and add up. For one number the guess is N($μ$, $σ²$) and the prior N(0, 1). Section 7's formula for both, with ln(2π × variance) = ln(2π) + ln(variance):</p>
+$$ln q(z) = −½ ln(2π) − ½ ln σ² − [[(z − μ)²//2σ²]]$$
+$$ln p(z) = −½ ln(2π) − [[z²//2]]$$
+<p>The first term is the same in both and cancels. Average the rest over the guess:</p>
+<ul>
+<li><b>ln $q$.</b> The squared distance from the guess's own mean is $σ²$ on average: that is what variance means. Divided by 2$σ²$ it is ½. So ln $q$ averages −½ ln $σ²$ − ½.</li>
+<li><b>ln $p$.</b> The prior's mean is 0, so its squared distance is $z²$. Write $z$ = $μ$ + $d$. Then $z²$ = $μ²$ + 2$μd$ + $d²$, where $d$ averages 0 and $d²$ averages $σ²$. So ln $p$ averages −½($μ²$ + $σ²$).</li>
+</ul>
+<p>The first minus the second:</p>
+$$KL = ½ × (μ² + σ² − 1 − ln σ²)$$
+<p>Read: "half of: mean squared, plus variance, minus 1, minus ln of the variance". The $μ²$ is the price for standing away from 0. The rest is the price for another width than 1: 0 at $σ²$ = 1, but 0.097 at $σ²$ = 0.5 and 0.153 at 2.</p>
+<p>For the first number of step 2, $μ$ = 1 and $σ²$ = 0.25, with −ln 0.25 = 1.386:</p>
+$$½ × (1 + 0.25 − 1 + 1.386) = 0.818$$
+<p>For the second, $μ$ = −0.5 and $σ²$ = 4: ½ × (0.25 + 4 − 1 − 1.386) = 0.932. Together 1.750 nats.</p>
+<details class="pz-why"><summary>And between any two normals?</summary><p>To another normal N($m$, $v$) in place of N(0, 1) the KL is ½ × (ln($v$/$σ²$) + ($σ²$ + ($μ − m$)²)/$v$ − 1). Test it on section 7: from the guess N(0.9, 0.3) to the posterior N(1.2, 0.2) it gives ½ × (−0.405 + 0.39 ÷ 0.2 − 1) = 0.272, the gap in section 9's table.</p></details>
+<p><b>The tempting wrong idea</b> is that the narrower the guess, the better. A narrow guess pays: at $μ$ = 0 and $σ²$ = 0.01 the KL is ½ × (0.01 − 1 + 4.605) = 1.808. The data must be explained better by more than that.</p>
+<div class="pz-ml"><div class="k">In ML</div><p>In PyTorch the usual line is <code>-0.5 * (1 + logvar - mu**2 - logvar.exp())</code>, summed over the hidden numbers. The network gives ln $σ²$ and not $σ²$, because ln $σ²$ may be any number while a variance must be positive.</p></div>
+<div class="pz-recap"><div class="k">So far</div><p>A diagonal Gaussian is a list of means and variances, and its KL to the prior is a sum of short formulas. <b>Next:</b> both parts of the split in one loss.</p></div>
+</section>
+</div></div>
+<div class="s3sp"><div class="s3R"><div class="s3side">
+<div class="card" id="lv-vac"><div class="pz-ttl">One training step of the smallest VAE</div><div class="pz-fig" id="lv-vaf"></div><p class="pz-key" id="lv-van"></p><div class="an-ctl" id="lv-vak"></div><p class="pz-cap">Orange: the guess, made by the first network. Blue: the model. The KL in this loss goes to the prior. It is not the gap.</p></div>
+</div></div><div class="s3L">
+<section id="lv-vae">
+<h2><span class="num">9</span>The VAE loss: rebuild the picture, and pay for the code</h2>
+<p class="pz-def"><b>VAE</b> (variational autoencoder; an autoencoder rebuilds its own input): two networks trained together on the ELBO. The <b>encoder</b> looks at $x$ and gives the guess: a mean and a variance for each hidden number. The <b>decoder</b> takes a draw $z$ from that guess and rebuilds $x$. The loss is minus the ELBO.</p>
+<h3>How does a rebuilt picture get a probability?</h3>
+<p>Here the decoder's output is the mean of a normal, and its variance is ours to choose. ln $p(x | z)$ is the ln height of the true $x$ under this normal. For a picture it is added up over the pixels: we assume that, given $z$, each pixel is its own draw. The average of ln $p(x | z)$ over the guess is section 5's <b>reconstruction</b>, and the split reads:</p>
+$$ELBO = reconstruction − KL(q ‖ prior)$$
+<p><b>With numbers</b>, for section 7's guess N(0.9, 0.3) and $x$ = 1.5:</p>
+<ol>
+<li><b>The height.</b> The decoder copies $z$, and we chose the noise's variance ¼. So ln $p(x | z)$ = −0.226 − 2 × ($x − z$)².</li>
+<li><b>The average of ($x − z$)²</b> over the guess is 0.6² + 0.3 = 0.66: the guess's mean 0.9 is 0.6 away from 1.5, and its variance 0.3 comes on top, as in section 8.</li>
+<li><b>The reconstruction</b> is −0.226 − 2 × 0.66 = −1.546.</li>
+<li><b>The KL to the prior</b>, with $μ$ = 0.9, $σ²$ = 0.3 and −ln 0.3 = 1.204: ½ × (0.9² + 0.3 − 1 + 1.204) = 0.657.</li>
+</ol>
+<p>Together, the average over all draws:</p>
+$$−1.546 − 0.657 = −2.203$$
+<div class="tw"><table class="pz-t"><thead><tr><th>Guess</th><th class="n">Reconstruction</th><th class="n">KL to prior</th><th class="n">ELBO</th><th class="n">Gap</th></tr></thead><tbody>
+<tr><td>N(0.9, 0.3)</td><td class="n">−1.546</td><td class="n">0.657</td><td class="n">−2.203</td><td class="n">0.272</td></tr>
+<tr><td>N(1.2, 0.2), the posterior</td><td class="n">−0.806</td><td class="n">1.125</td><td class="n">−1.931</td><td class="n">0</td></tr>
+</tbody></table></div>
+<h3>One training step</h3>
+<ol class="sx" id="sx-va">
+<li><b>The setup: a picture goes in</b>, here the single number 1.5.</li>
+<li><b>Encoder.</b> It guesses the mean 0.9 and ln $σ²$ = −1.204, so the variance 0.3 and the standard deviation 0.548.</li>
+<li><b>Draw, with the dice outside.</b> $ε$ = −1.3 gives $z$ = 0.9 − 0.548 × 1.3 = 0.188.</li>
+<li><b>Decoder.</b> It rebuilds 0.188, which is 1.312 too low. ln $p(x | z)$ = −0.226 − 2 × 1.312² = −3.669.</li>
+<li><b>The loss of this draw:</b> 3.669 + 0.657 = 4.326. On average over the draws it is 2.203.</li>
+<li><b>Slopes flow back</b> through the decoder and through the draw into the encoder.</li>
+</ol>
+<p>One draw for each picture is usually enough: noisy but right on average, and a batch averages over many pictures. Step 3 is the reparameterisation of {{lesson 19|n:43e5c17b0d0d81d9b6eef300ebb6e395}}, $z$ = $μ$ + $σε$.</p>
+<h3>One network for all guesses</h3>
+<p>In EM every session had its own guess. A VAE has too many pictures for that: one network guesses for all of them. This is called <b>amortised</b> inference. It usually makes the gap larger, because the network's guess is not quite the best one for each picture.</p>
+<h3>A weight on the KL</h3>
+<p>Many people train with reconstruction − $β$ × KL. With a small $β$ the code may carry more about its picture, so rebuilt pictures get sharper. A large $β$ keeps the codes nearer to the prior. For which $β$ is this still a floor under ln $p(x)$? For $β$ = 1 it is the ELBO. A larger $β$ subtracts more, so it stays below, only further away. For a $β$ below 1 nothing is guaranteed. With the posterior as the guess, where ln $p(x)$ is −1.931 (with unrounded values):</p>
+<div class="tw"><table class="pz-t"><thead><tr><th class="n">$β$</th><th class="n">−0.806 − $β$ × 1.125</th><th>Below −1.931?</th></tr></thead><tbody>
+<tr><td class="n">0.5</td><td class="n">−1.368</td><td>no: it is above, so it bounds nothing</td></tr>
+<tr><td class="n">1</td><td class="n">−1.931</td><td>touches it</td></tr>
+<tr><td class="n">2</td><td class="n">−3.055</td><td>yes, but loose</td></tr>
+</tbody></table></div>
+<p>With a large $β$ it can be cheapest to pay no KL at all: the encoder gives N(0, 1) for every picture, the code says nothing, and the decoder makes the same average picture for all. That is called <b>posterior collapse</b>. To see it, print the KL of each hidden number, averaged over many pictures: near 0 means unused. So a KL of 0 is collapse, not success.</p>
+<details class="pz-why"><summary>Can a large $β$ get into the code by accident?</summary><p>Yes, in two ways. A picture of a handwritten digit in the data set MNIST has 28 × 28 = 784 pixels, and ln $p(x | z)$ is a <i>sum</i> over them. If the code takes the <i>mean</i> over the pixels and leaves the KL as a sum, the reconstruction is 784 times too small. Multiply the whole loss by 784, which does not move its lowest point: now the reconstruction is right and the KL is 784 times too heavy, so $β$ = 784.</p><p>The second way: with a fixed variance, minus ln $p(x | z)$ is the squared error ÷ (2 × variance), plus a constant (lesson 13). A plain squared error leaves out 1 ÷ (2 × variance). With the variance ¼ that factor is 2, so plain squared error + KL is a loss with $β$ = 2.</p></details>
+<div class="pz-ml"><div class="k">In ML</div><p>To make a new picture, throw the encoder away: draw $z$ from the prior N(0, 1) and decode it. That works only because the KL kept the codes near the prior: not each code, but the codes of all pictures together roughly fill it, perhaps with holes. (The prior is a convenience: a decoder network can bend it into other shapes.)</p></div>
+<details class="pz-why"><summary>Why do the codes of all pictures together fill the prior?</summary><p>Two forces act. Each picture pays KL when its guess stands away from N(0, 1), so no code wanders far off. But the decoder must tell the pictures apart, so their guesses cannot all lie on top of each other. Together they spread over the region where the prior is high. Nothing guarantees that no holes remain. A draw that lands in one gives a poor picture, because the decoder was hardly ever trained there.</p></details>
+<p class="pz-src">More: {{Autoencoders and VAEs|n:3c65c17b0d0d814da93bdb159b7c1e11}}.</p>
+<div class="pz-recap"><div class="k">So far</div><p>The VAE's loss is the ELBO in two parts: reconstruction and KL to the prior. <b>Next:</b> run all of it.</p></div>
+</section>
+</div></div>

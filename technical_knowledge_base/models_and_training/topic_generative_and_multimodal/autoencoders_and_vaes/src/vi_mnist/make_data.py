@@ -1,6 +1,6 @@
 # The MNIST VAE run and the beta sweep (moved here from the Variational inference maths page, 2026-10-26).
 # Builds parts/22_js_av_2mnist.js (window.AVM) from vae_out.json (written by vae.py) and vae_gap.json (written by the
-# maths page's src/data/vae_gap.py from the same checkpoint, copied here for the measurements table).
+# script src/inputs/vae_gap.py of the Math lesson Latent variables and the ELBO, from the same checkpoint, copied here for the measurements table).
 # Run from anywhere: python3 vi_mnist/make_data.py
 import base64, json, os
 H = os.path.dirname(os.path.abspath(__file__))

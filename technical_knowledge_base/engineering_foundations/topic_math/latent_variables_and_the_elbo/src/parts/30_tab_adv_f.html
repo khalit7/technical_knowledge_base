@@ -1,0 +1,37 @@
+<section id="vi-s6">
+<div class="s3sp"><div class="s3R"><div id="stg-vae"></div></div><div class="s3L">
+<h2>A5. The ELBO inside a VAE</h2>
+<p class="ext">Extends section 9.</p>
+<p><b>The VAE</b> ({{Kingma and Welling 2013|https://arxiv.org/abs/1312.6114}}; {{Rezende, Mohamed and Wierstra 2014|https://arxiv.org/abs/1401.4082}}) is A3 and A4 with networks: an encoder outputs a diagonal Gaussian \(q_\phi(z\mid x)\) (amortised, A4), a decoder outputs \(p_\theta(x\mid z)\), the prior is \(\mathcal{N}(0, I)\), and the loss is minus the "reconstruction minus KL" ELBO of A3 (Kingma and Welling eq. 3 and 7) with one reparameterised sample per image (their section 2.3). The KL has a closed form, \(\frac12 \sum_{j} (\mu_j^2 + \sigma_j^2 - 1 - \ln \sigma_j^2)\) (their Appendix B, <a href="#vi-d-kl">derived in A6</a>; 1.750 nats for \(\mu = (1, -0.5)\), \(\sigma = (0.5, 2)\)). Two consequences are pure ELBO maths: with a weight \(\beta\) on the KL the objective is still a lower bound on \(\ln p(x)\) for every \(\beta \ge 1\), since the KL is never negative, but it is looser than the ELBO; below 1 there is no guarantee (a \(\beta\)-VAE trains a rate-distortion objective, {{Alemi et al. 2018|https://arxiv.org/abs/1711.00464}}), and the KL is minimised, to 0, by \(q(z\mid x) = p(z)\), so a decoder that reconstructs well without \(z\) gives nothing a reason to move away: <dfn>posterior collapse</dfn>. The model itself (architectures, the units of the loss, the blur, collapse and its fixes, VQ-VAE, the latent scaling factor of latent diffusion) is taught on {{Autoencoders and VAEs|n:3c65c17b0d0d814da93bdb159b7c1e11}}; the MNIST VAE of A4, its training curves, latent map and a \(\beta\) sweep, are measured there (sections 3 and 5, closed blocks).</p>
+<p class="small">A VAE's \(q\) is learned and takes one step. Diffusion uses the same bound with a \(q\) that is fixed and takes many steps (lesson 21).</p>
+<ol class="sx" id="sx-vae">
+<li><b>Encoder.</b> One image goes through the encoder, which outputs a diagonal Gaussian \(q_\phi(z\mid x)\): a mean and a standard deviation per latent dimension. The figure's two-dimensional latent uses A6's worked numbers, \(\mu = (1, -0.5)\), \(\sigma = (0.5, 2)\) (illustrative; the plates stand for networks and carry no weights).</li>
+<li><b>Noise from the side.</b> \(z = \mu + \sigma \odot \varepsilon\) with \(\varepsilon \sim \mathcal{N}(0, I)\) drawn outside the network ({{lesson 19|n:43e5c17b0d0d81d9b6eef300ebb6e395}}). The dots are 40 seeded draws: an ellipse of samples on the latent plane, against the prior's rings.</li>
+<li><b>Decoder.</b> Each \(z\) goes through the decoder, which outputs \(p_\theta(x\mid z)\); the reconstruction term \(\mathbb{E}_q[\ln p_\theta(x\mid z)]\) is estimated with one sample per image.</li>
+<li><b>The KL to the prior.</b> \(q\)'s ellipses (1 and 2 sd) against the rings of \(\mathcal{N}(0, I)\): \(\tfrac12(\mu^2 + \sigma^2 - 1 - \ln\sigma^2)\) per dimension, 0.818 and 0.932, so 1.750 nats. The loss is minus the ELBO: reconstruction minus <span class="hl">this KL</span>.</li>
+<li><b>Gradients come back.</b> Autograd runs back through the decoder and through \(z = \mu + \sigma\varepsilon\) (\(\partial z/\partial\mu = 1\), \(\partial z/\partial\sigma = \varepsilon\)) into the encoder; \(\varepsilon\) has no parameters and gets no gradient. A VAE learns both arrows.</li>
+</ol>
+</div></div>
+</section>
+<section id="vi-d-kl">
+<h2>A6. The Gaussian KL in closed form, and the loss in code</h2>
+<p class="ext">Extends section 8. The derivation is Kingma and Welling's Appendix B. It was called D1 on the page it comes from.</p>
+<p>One dimension first: \(q = \mathcal{N}(\mu, \sigma^2)\), \(p = \mathcal{N}(0, 1)\).</p>
+<ol class="steps"><li>Definition: \(D_{\mathrm{KL}}(q\Vert p) = \mathbb{E}_q[\ln q(z) - \ln p(z)]\).</li>
+<li>Write both log-densities: \(\ln q(z) = -\tfrac12\ln(2\pi\sigma^2) - \frac{(z-\mu)^2}{2\sigma^2}\) and \(\ln p(z) = -\tfrac12 \ln 2\pi - \frac{z^2}{2}\).</li>
+<li>Subtract; the \(\ln 2\pi\) cancels: \(\ln q - \ln p = -\tfrac12 \ln \sigma^2 - \frac{(z-\mu)^2}{2\sigma^2} + \frac{z^2}{2}\).</li>
+<li>Average under \(q\), using \(\mathbb{E}_q[(z - \mu)^2] = \sigma^2\) (definition of variance) and \(\mathbb{E}_q[z^2] = \mu^2 + \sigma^2\) (variance plus squared mean): \(-\tfrac12\ln\sigma^2 - \tfrac12 + \tfrac12(\mu^2 + \sigma^2)\).</li>
+<li>Collect, and sum over the \(J\) independent dimensions of a diagonal Gaussian (the KL of independent factors adds):</li></ol>
+\[ D_{\mathrm{KL}}\big(\mathcal{N}(\mu, \operatorname{diag}\sigma^2) \,\Vert\, \mathcal{N}(0, I)\big) = \frac12 \sum_{j=1}^{J} \big(\mu_j^2 + \sigma_j^2 - 1 - \ln \sigma_j^2\big). \]
+<p class="plain">Each dimension pays for its mean being away from 0 (\(\mu^2\)) and for its spread being anything but 1 (\(\sigma^2 - 1 - \ln\sigma^2\), zero at \(\sigma = 1\), growing as \(\sigma\) shrinks or grows). Kingma and Welling print it as \(\frac12\sum_j(1 + \ln\sigma_j^2 - \mu_j^2 - \sigma_j^2)\), the negative KL, because they maximise.</p>
+<div class="nums"><div class="t">Worked and checked</div><p>\(\mu = (1, -0.5)\), \(\sigma = (0.5, 2)\): dimension 1 gives \(\tfrac12(1 + 0.25 - 1 - \ln 0.25) = 0.818\) (the same number as the {{Entropy, cross-entropy and KL|n:3c65c17b0d0d81c6baf3f778a62e14e5}} page's example), dimension 2 gives \(\tfrac12(0.25 + 4 - 1 - \ln 4) = 0.932\); total 1.750 nats. A two-million-sample Monte Carlo average of \(\ln q - \ln p\) gives 1.748 (standard error 0.002).</p></div>
+<h3>The whole loss, in code</h3>
+<p>This is the loss that A4's VAE was trained with (PyTorch 2; \(\ln\sigma^2\) is predicted rather than \(\sigma\) so it can take any real value):</p>
+<pre class="codew" style="display:block;white-space:pre;overflow-x:auto;padding:8px 10px;line-height:1.45">mu, logvar = encoder(x)                      # [batch, J] each
+z = mu + torch.exp(0.5 * logvar) * torch.randn_like(mu)   # reparameterised sample
+logits = decoder(z)                          # [batch, 784]
+rec = F.binary_cross_entropy_with_logits(logits, x, reduction='none').sum(-1)  # -log p(x|z)
+kl = 0.5 * (mu**2 + logvar.exp() - 1 - logvar).sum(-1)                          # closed form
+loss = (rec + beta * kl).mean()              # beta = 1: minus the ELBO</pre>
+<div class="cx"><div class="t">Two common bugs in this snippet's neighbours</div>Averaging the reconstruction over pixels (<span class="codew">reduction='mean'</span>) while summing the KL over dimensions silently multiplies the KL weight by 784: the model then behaves like a heavily over-weighted beta-VAE (see Autoencoders and VAEs) and its samples blur. And the BCE loss on grey-level pixels is not the likelihood of any normalised distribution over grey levels ({{Loaiza-Ganem and Cunningham 2019, the continuous Bernoulli|https://arxiv.org/abs/1907.06845}}), so a "log-likelihood" computed that way is not comparable across papers; binarise the data, as here, or use a proper continuous likelihood.</div>
+</section>
