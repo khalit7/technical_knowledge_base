@@ -78,5 +78,5 @@
     RD.seg($('tz-kv-seg'),m=>{kvMode=+m;['sx-kv0','sx-kv1'].forEach((id,j)=>{$(id).hidden=j!==kvMode});kvA.reset(KVS.length,'sx-kv'+kvMode)})}
   if($('tz-ffn-seg'))RD.seg($('tz-ffn-seg'),m=>{ffnMode=m;ffn()});
   if($('tz-mat-seg'))RD.seg($('tz-mat-seg'),m=>{matMode=m;mat()});
-  RD.onRender(all);RD.onResize(all);all();
+  RD.onRender(all,'t-adv');RD.onResize(all,'t-adv');all();
 })();

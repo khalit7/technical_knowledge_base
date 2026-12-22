@@ -6,4 +6,6 @@ Decisions and page list (approved by Khalid 2026-12-22, "Build all in order"): `
 |---|---|
 | 0. One sentence through a whole model (root) | PUBLISHED 2026-12-22. To watch: a click on "6 Logit lens" left section 5 lit in the menu for about a second at 1400 px (shared template code) |
 | 1. Tokens (tokenizers) | PUBLISHED 2026-12-22. Its two link edits on the_transformer_from_zero ride with lesson 2 |
-| 2. Attention (the_transformer_from_zero) | author started on Opus 5.5 at Khalid's request (first try on 5.6 stopped by a safety classifier before writing) |
+| 2. Attention (the_transformer_from_zero) | PUBLISHED 2026-12-22 as "Attention: what a word looks for and what it brings back"; 2 review rounds, final polish, expert check of the polish; links on normalisation_residuals_and_stability ride with lesson 4; topic_math and ml_fundamentals links for the other session |
+| 3. The feed-forward layer (the_feed_forward_layer, new) | author started 2026-12-22 16:45 (brief_l3.txt), overlapping lesson 2 review |
+| 4. The residual stream and norms (normalisation_residuals_and_stability) | author started 2026-12-22 16:55 (brief_l4.txt), overlapping lesson 3 |

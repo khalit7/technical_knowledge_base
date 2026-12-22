@@ -8,7 +8,7 @@ const b = await puppeteer.launch({ headless: 'shell', executablePath: process.en
 let bad = 0;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function sweep(p, t) {
-  await p.click(`button[data-t=${t}]`); await sleep(150);
+  await p.$eval(`button[data-t=${t}]`, x => x.click()); await sleep(150);
   await p.evaluate(async (t) => {
     const tab = document.getElementById(t), wait = ms => new Promise(r => setTimeout(r, ms));
     const fire = (el, ev) => el.dispatchEvent(new Event(ev, { bubbles: true }));
@@ -23,10 +23,10 @@ async function sweep(p, t) {
 }
 for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && !/Fetch API cannot load file:.*kb_index/.test(m.text()) && errs.push(m.text()));   // the AI buddy looks for the site index, absent from a file:// copy
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto(file); await sleep(300);
-  for (const t of await p.$$eval('button[data-t]', bs => bs.map(x => x.dataset.t))) {
+  for (const t of await p.$$eval('#tabs button[data-t]', bs => bs.map(x => x.dataset.t).filter(t => document.getElementById(t)))) {
     await sweep(p, t);
     const txt = await p.$eval('#' + t, el => el.innerText);
     const m = txt.match(/\bNaN\b|\bundefined\b|\bInfinity\b/);
@@ -42,14 +42,18 @@ for (const rm of ['reduce', 'no-preference']) {
   const p = await b.newPage();
   await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: rm }]);
   await p.setViewport({ width: 920, height: 900 }); await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await sleep(300);
-  const ids = await p.$$eval('#t-read .an-ctl:not(.stg-bar)', cs => cs.map(c => c.id)), notPlaying = [];
-  for (const id of ids) {
+  const ids = [], notPlaying = [];
+  for (const tab of ['t-read', 't-adv']) {   // the lesson, then the older page kept whole (2026-12-22)
+  await p.$eval(`button[data-t=${tab}]`, x => x.click()); await sleep(300);
+  const tids = await p.$$eval('#' + tab + ' .an-ctl:not(.stg-bar)', cs => cs.map(c => c.id)); ids.push(...tids);
+  for (const id of tids) {
     await p.evaluate(id => document.getElementById(id).scrollIntoView({ block: 'center' }), id); await sleep(1600);
     const on = await p.$eval('#' + id + '-p', b => /Pause/.test(b.textContent)); if (!on) notPlaying.push(id);
   }
+  }
   if (rm === 'reduce') {
     const playing = await p.$$eval('.an-play', bs => bs.filter(x => /Pause/.test(x.textContent)).length);
-    const moved = await p.$$eval('#t-read .an-ctl:not(.stg-bar) input[type=range]', rs => rs.filter(r => +r.value !== 0).length);
+    const moved = await p.$$eval('.an-ctl:not(.stg-bar) input[type=range]', rs => rs.filter(r => +r.value !== 0).length);
     console.log('reduced motion: animations playing =', playing, ', scrubbers off step 0 =', moved); if (playing || moved) bad++;
   } else { console.log('motion: ' + ids.length + ' animations, not playing when in view:', notPlaying.length ? notPlaying : 'none'); if (notPlaying.length) bad++; }
   await p.close();

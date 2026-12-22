@@ -101,7 +101,7 @@
       for(let i=1;i<C.L;i++){const x0=fc-fw/2+i*.03,x1=fc+fw/2+i*.03,y1=1.56+i*.012,z=-(FD+.3)/2-i*.07;R.line([[x0,.01,z],[x0,y1,z],[x1,y1,z],[x1,.01,z]],{c:P.mute,w:.8,a:fa*.14})}}
     lab(R,[fc,1.56,FD/2+.15],'× 32 blocks, '+T.block+' weights each',{...mono,b:1,dy:-34,a:L([6])});
     lab(R,[fc,1.56,FD/2+.15],'with the two vocabulary tables: '+T.total,{...mono,dy:-12,a:L([6])});
-    lab(R,[fc,1.56,FD/2+.15],ph?'→ The transformer from zero':'→ The transformer from zero · LLM architecture gallery',{...mono,b:1,c:P.acc,dy:-56,a:L([6])});
+    lab(R,[fc,1.56,FD/2+.15],ph?'→ Attention, Advanced tab':'→ Attention, Advanced tab · LLM architecture gallery',{...mono,b:1,c:P.acc,dy:-56,a:L([6])});
     // 8. a distribution out: final norm, the unembedding, one probability per vocabulary entry
     const ad=fo([7],.3);
     plate(R,XF,.07,{c:P.c5,a:ad,nu:1,nv:6,th:.03});plate(R,XW,VD,{c:P.c1,a:ad,nu:14});

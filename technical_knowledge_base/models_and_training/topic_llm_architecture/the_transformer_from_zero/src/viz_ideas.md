@@ -1,5 +1,21 @@
 # The transformer from zero: visuals built and rejected
 
+## Lesson 2 (2026-12-22): the Reading tab's visuals
+| visual | kind | why |
+|---|---|---|
+| Two sentences, two wren models: the five likeliest next words (section 1) | static bars | the lesson's failure, made visible: without attention both sentences get identical guesses |
+| One head by hand, seven steps (section 2) | stepper with step list | a process; every number is the toy's (toy.py) |
+| The masked score matrix and its weights (section 3) | static grids | the mask is a picture of a triangle; numbers from toy.py |
+| Largest weight against head width, divided and not (section 3) | static bars | the reason for the square root, measured on random numbers |
+| Robin's block 8: eight heads from the last "the" (section 4) | heatmap | several heads look at different places, on the running sentence |
+| Shapes through one layer (section 5) | static diagram | which axis is which; the head axis coloured |
+| Copying: first copy, second copy, best heads off, random heads off (section 6) | bars with a range | the claim and its control side by side, guest and robin |
+| Parking by block, guest and robin (section 6) | bars | where parking starts; robin's contrast |
+
+Rejected for the lesson: a 3D stage of the (B, H, T, d_h) tensor (the 2D shape list carries the axes; depth adds nothing here; the older page's 3D stages stay in Advanced); an interactive attention-map explorer (the root's Inside a real model tab owns it); an animation of training without attention (the static before/after says it).
+
+## The older page (now the Advanced tab)
+
 Scores 0 to 2 on the criteria of the explainer-page skill (visuals/choosing.md); double-weighted criteria counted twice.
 
 ## Built

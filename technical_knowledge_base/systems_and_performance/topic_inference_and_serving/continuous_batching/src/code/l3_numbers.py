@@ -60,7 +60,7 @@ O["cap512"] = {"tok_s": nv("vllm.cap512.c512.out_tok_s"), "tpot": nv("vllm.cap51
                "running_max": nv("vllm.cap512.running_max"), "kv_tokens": nv("vllm.cap512.server.kv_tokens"),
                "ttft": nv("vllm.cap512.c512.ttft_ms.median")}
 O["cap512"]["drop"] = 1 - O["cap512"]["tok_s"] / sw[256]["tok_s"]
-O["cap512"]["fit_768"] = O["cap512"]["kv_tokens"] / 768
+O["cap512"]["fit_768"] = (O["cap512"]["kv_tokens"] // 64 - 1) // 12  # 64-token blocks, one held back by vLLM (lesson 4: 291 fit, the 292nd preempts)
 O["kv"] = {"tokens": nv("vllm.sweep.server.kv_tokens"), "req768": nv("vllm.kv_requests_of_768"),
            "gib": nv("vllm.sweep.server.kv_gib")}
 

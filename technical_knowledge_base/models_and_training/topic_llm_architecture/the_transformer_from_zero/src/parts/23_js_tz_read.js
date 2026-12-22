@@ -15,7 +15,7 @@
     fmt(v,d){return v==null?'n/a':v.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d})}
   };
   // drills
-  document.querySelectorAll('#t-read .pr').forEach(pr=>{pr.querySelectorAll('.opts button').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('#t-adv .pr').forEach(pr=>{pr.querySelectorAll('.opts button').forEach(b=>b.addEventListener('click',()=>{
     pr.querySelectorAll('.opts button').forEach(x=>{x.classList.toggle('right',x.dataset.ok==='1');x.classList.toggle('wrong',x===b&&x.dataset.ok!=='1')});
     pr.querySelector('.ans').hidden=false}))});
   const leg=$('tz-trn-leg');if(leg){let g=[];for(let i=0;i<=8;i++)g.push(TZ.lossColor(i)+' '+(i*12.5)+'%');leg.style.background='linear-gradient(90deg,'+g.join(',')+')'}
@@ -44,7 +44,7 @@
     }
     const trA=RD.anim({card:'tz-trn',ctl:'tz-trn-ctl',n:SI.length,draw,ms:4200,label:'Training snapshot',list:'sx-trn'});
     $('tz-trn-tok').addEventListener('click',e=>{const sp=e.target.closest('span[data-i]');if(sp)$('tz-trn-info').textContent='"'+D.pieces[+sp.dataset.i]+'" at '+sp.title})
-    RD.onResize(()=>plot(SI[trA.i]));
+    RD.onResize(()=>plot(SI[trA.i]),'t-adv');
   }
   // sampling explorer
   if($('tz-smp')){
@@ -62,6 +62,6 @@
       $('tz-smp-bars').innerHTML='<div class="small mute" style="margin:2px 0 4px">Context: ...'+esc(p.context)+'</div>'+idx.slice(0,12).map(i=>'<div class="row'+(keep.has(i)?'':' cut')+(i===p.true_id?' true':'')+'"><span class="nm">'+esc(JSON.stringify(p.names[i]||'?').slice(1,-1))+'</span><span class="tr"><span style="width:'+(pr[i]*100).toFixed(1)+'%"></span></span><span class="v">'+(pr[i]*100).toFixed(1)+'%</span></div>').join('');
     }
     $('tz-smp-t').addEventListener('input',draw);$('tz-smp-k').addEventListener('change',draw);
-    RD.onRender(draw);draw();
+    RD.onRender(draw,'t-adv');draw();
   }
 })();

@@ -47,7 +47,7 @@
   function samp(){const i=+$('tza-prompt').value;
     $('tza-samp').innerHTML=[base,cur].map(a=>'<div><h4>'+esc(a.label)+' <span class="k">held-out '+a.val.toFixed(3)+'</span></h4><p class="k">'+esc(D.prompts[i])+'</p><p><span class="k">greedy:</span> '+(a.samples[i].greedy.trim()?esc(a.samples[i].greedy):'<i>(empty: the first token chosen was end-of-text)</i>')+'</p><p><span class="k">T 0.8:</span> '+(a.samples[i].t08.trim()?esc(a.samples[i].t08):'<i>(empty: the first token drawn was end-of-text)</i>')+'</p></div>').join('')}
   $('tza-prompt').addEventListener('change',samp);$('tza-pick').addEventListener('change',samp);
-  RD.onRender(()=>{plot();an.redraw();samp()});
-  RD.onResize(plot);
+  RD.onRender(()=>{plot();an.redraw();samp()},'t-adv');
+  RD.onResize(plot,'t-adv');
   plot();samp();
 })();

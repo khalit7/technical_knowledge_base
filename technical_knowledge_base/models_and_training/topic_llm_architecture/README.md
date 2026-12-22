@@ -8,7 +8,7 @@ Site: https://khalit7.github.io/technical_knowledge_base/models_and_training/top
 Split out of Topic: llms on 2026-10-18: this topic owns how an LLM is built (the decoder block, attention variants, position, tokenizers, mixture of experts, normalisation and the residual stream, long context, state-space and hybrid models, families and objectives); Topic: llm-landscape owns the labs, models, benchmarks and prices.
 
 Child pages, one folder each:
-- `the_transformer_from_zero/`: The transformer from zero: one block, every shape, a GPT you train
+- `the_transformer_from_zero/`: Attention: what a word looks for and what it brings back (lesson 2; the older page, The transformer from zero, is its Advanced tab)
 - `attention_variants/`: Attention variants: MHA, MQA, GQA, MLA, sliding window, sparse attention and sinks
 - `positional_encodings/`: Positional Encodings (moved from Topic: llm-training-and-post-training)
 - `tokenizers/`: Tokens: how text is cut before a model sees it (lesson 1 of the course; moved from Topic: llm-training-and-post-training)

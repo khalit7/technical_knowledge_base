@@ -1,5 +1,38 @@
 # How this page is built
 
+## Rebuilt as lesson 2 (2026-12-22 course)
+The Reading tab is now lesson 2 of the LLM architecture course, **Attention: how one word reads the others** (`20_read_a` to `20_read_d`; figures `23_js_l2.js`; data `22_js_l2_data.js` from `lesson2/make_l2_data.py`; plan `lesson_plan.md`; terms `terms.json`). The whole older Reading tab is the **Advanced tab** (`30_tab_adv_a` to `_z`, div `t-adv`), sections numbered A0 to A12, every `tz-*`, `tza-*` and `stg-*` id kept so the 93 links from 48 pages still open the right place (`99_js_tabs.js` opens the tab that holds a linked id). Its scripts now register with `RD.onRender(f,'t-adv')` (`21_js_rd_common.js` is the two-tab version from lessons 0 and 1). Sections below this one that say "Reading" describe the tab now called Advanced. `<title>` and the Notion title stay the old ones until the lead renames them; the `<h1>` is the lesson's.
+
+| Older section (id) | Now | Which lesson takes it from zero |
+|---|---|---|
+| The idea in one screen (tz-s0, tz-s0b) | A0 | lesson 0 (the whole trip) |
+| 1. The task, the running example, the notation (tz-s1) | A1 | lesson 2, section 5 (B, T, D, H, d_h) |
+| 2. Embedding and position table (tz-s2) | A2 | lesson 1 (rows), lesson 5 (position) |
+| 3. One attention head by hand (tz-s3, tz-s3b) | A3 | lesson 2, sections 2 and 3 |
+| 4. Many heads in one matrix multiply (tz-s4) | A4 | lesson 2, sections 4 and 5 |
+| 5. The feed-forward network (tz-s5) | A5 | lesson 3 |
+| 6. The block: residual stream and pre-norm (tz-s6) | A6 | lesson 4 |
+| 7. The whole model, unembedding and loss (tz-s7) | A7 | lesson 0 section 5; lesson 11 |
+| 8. Training and the loss curve (tz-s8) | A8 | the LLM training course |
+| 9. Sampling, KV cache (tz-s9, tz-s9b) | A9 | inference course lesson 1 (cache) and its sampling lesson; lesson 6 (cheaper attention) |
+| 10. Counting parameters and FLOPs (tz-s10, tz-s10b) | A10 | the last page, Reading and choosing a design |
+| 11. Six ablations (tz-s11 to tz-s11c) | A11 | each lesson its own; lesson 2 reruns no attention and one head (3 seeds, 5090) |
+| Depth: mistakes, interview (tz-mis) | A12 | lesson 2, section 5 (the split bug); the rest stays here |
+| Shapes and counts, Further reading tabs | unchanged | -- |
+
+**Scripts** (`lesson2/`, outputs `lesson2/out/`; weights of the trained wren models in `~/kb_data/llm_architecture/l2/`): `explore.py` (first CPU look: does robin copy or park at all), `toy.py` (every toy number), `robin_attn.py` (heads A and B, score spreads, random scores, the copy test with controls, parking; CPU), `robin_attn2.py` (full-validation losses without the division and with the wrong split, the mask, block 8's heads; card 1), `train_wren.py` (wren variants, 3 seeds each), `guest.py` (Qwen2.5-0.5B-Instruct: copying and parking with controls; card 1), `runs.sh` (the GPU holds), `make_l2_data.py`, `bigram.py` (counted word pairs, CPU).
+
+**Length.** Before: Reading 40 min plus 22 closed (the older page). After: Reading 27 min plus 3 in closed asides (6,120 core words, 8 visuals); Advanced 42 min plus 22 (the older Reading, whole); Shapes and counts and Further reading unchanged apart from the lesson's links. Ledger: all 388 units kept (core 260, depth 115, fat 13), the old Reading's now on `t-adv`; keys of 5 units updated to their new wording (section numbers A0 to A12, the Further reading line), unit 7's key was already stale.
+
+**What the runs showed** (card 1, 2026-12-22; every number on the page comes from `lesson2/out/`, the prose numbers from `out/prose.json`, filled in by `build.sh`):
+- wren, 3 seeds each, 50 M tokens, about 27 s a run: as built 1.840; no attention 3.649 (identical guesses for both test sentences); without the division 1.833 (no worse at head width 32); one head of 256: 1.895; one head of 256 without the division: 3.438. Spreads within a kind: under 0.01, 0.017 and 0.032.
+- robin: division removed 1.373 to 4.636; the wrong split (view without transpose) 6.454; the mask leaves the nine earlier tokens bit-identical.
+- guest (Qwen2.5-0.5B-Instruct, fp32): random tokens repeated, first copy 14.14, second 0.27; 12 best copying heads off 9.30; 12 random heads, ten draws: middle 0.50, two draws 3.61 and 5.40. Parking: average weight on the first token 0.25 to 0.79 in blocks 4 to 22, at most 0.02 elsewhere; switching off the 12 that park most costs less on stories (1.707 to 1.716) than 12 random heads (1.752 to 2.342).
+- Review round 1 (2026-12-22): the random-head control restated (5 of 10 random twelves at least doubled the second-copy loss; median 0.50); the wide undivided head's failure is read from its training log (loss 3.49 at step 250, 4.10 to 4.62 at step 500, after the warmup), not from slow learning; counted bigram on the same tokens 3.630 (`lesson2/bigram.py`, from the expert check); robin's held-out loss printed as 1.372 like the world README. Two asides added, the cost paragraph moved to an aside, so the main line stayed the same length.
+- Review round 2, final polish (2026-12-22): section 3 says in the main line why all-or-nothing weights stop learning, says we do not know why narrow heads cope without the division, reads the wide head's jump from the log (steps 250 to 500, around the step-300 peak), and limits the rule to these runs; section 2 "partly explained", a head's write split by source token, and the output table / output projection / output layer kept apart; section 4 Gemma's 4,096 projected back to 3,072, "the same number of learned numbers"; section 1 learned place row, ranges across the three runs, "run" for seed; section 6 "largest share" for robin's heads 6 and 8, the guest has no start token, the not-adding-to-1 study moved to an aside; the summary includes the token itself; the Advanced tab points to the three-seed one-head result. Not changed: the section-2 stepper card stays first in its split (02_split.html: a sticky step card goes first in .s3R so it stays in view on narrow screens). Main line +69 words net.
+- robin copies weakly (11.25 to 8.65; 3 best heads off 10.35, random 8.56 to 9.44) and parks little in long texts (strongest head 0.27). A first run of the one-head models built the config with 8 key heads and is discarded (`runs.sh` notes it).
+
+
 `sh build.sh` runs `make_page_data.py` (recorded outputs to `parts/22_js_tz_0data.js` and `page_text.json`),
 concatenates `parts/`, expands `{{text|link}}` macros, then `fill.py` resolves the `[[...]]` placeholders (facts, code
 snippets with their real line numbers, step outputs, file:line references), and prints the Reading time.

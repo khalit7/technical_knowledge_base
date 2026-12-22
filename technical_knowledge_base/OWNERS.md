@@ -7,8 +7,9 @@ Agreed 2026-10-23 with the teaching contract ([../.claude/skills/explainer-page/
 ## Models and training
 | Concept | Owner | Others name it and link |
 |---|---|---|
-| The decoder block end to end, every shape (hero, Shapes and counts tab `#t-drill`), a tiny GPT | `models_and_training/topic_llm_architecture/the_transformer_from_zero` | architecture root (map only) |
-| Why a KV cache exists: recompute the prefix against keep it | `.../topic_llm_architecture/the_transformer_from_zero` (section 9) | Long context keeps the sizing |
+| Attention from zero (LLM architecture lesson 2): self-attention, queries, keys and values by hand, scaled dot-product attention and the causal mask, multi-head attention, attention in code with every axis, what trained heads do (copying and parking, tested against random heads) | `models_and_training/topic_llm_architecture/the_transformer_from_zero` | architecture root (map only) |
+| The decoder block end to end, every shape (its Advanced tab, the older page; Shapes and counts tab `#t-drill`), a tiny GPT | `models_and_training/topic_llm_architecture/the_transformer_from_zero` | architecture root (map only) |
+| Why a KV cache exists: recompute the prefix against keep it | `.../topic_llm_architecture/the_transformer_from_zero` (Advanced, section A9) | Long context keeps the sizing |
 | Attention mechanisms: MHA, MQA, GQA, MLA, windows, NSA, DSA, MoBA, CSA/HCA, sinks | `.../topic_llm_architecture/attention_variants` | lab pages say what the lab chose |
 | KV-cache sizing, the memory wall, cache compression and eviction, effective context | `.../topic_llm_architecture/long_context` (calculator `#t-kv`, including the MiniMax presets) | provider pages, hardware memory, serving |
 | Positional encodings: absolute, sinusoidal, T5 bias, ALiBi, RoPE and its base, partial and M-RoPE, NoPE layers, RoPE scaling (PI, NTK, YaRN, Llama 3, LongRoPE) | `.../topic_llm_architecture/positional_encodings` | MLA's decoupled key is Attention variants' |
