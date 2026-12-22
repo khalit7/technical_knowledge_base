@@ -1,0 +1,343 @@
+{
+ "run": "policy",
+ "date": "2026-12-22",
+ "setup": "Lesson 9's runs: the app's Postgres 17.6 with one or two streaming replicas, on the course world's replica stack\n(primary \"pg\" on cores 8 and 9, \"pg-replica\" on core 12, \"pg-replica2\" on core 13; this process on cores 2 and 3).\n\n  P=~/kb_data/swe/venv/bin/python; OWNER=swe-l9 KB_SCRATCH=~/kb_data/swe/scratch $P -B l9_runs.py <run> [<run> ...]\nRuns (written to ../runs/l9_<run>.json; each stack starts under the docker lock and always stops with down -v):\n  pause     set a user's balance on the primary, wait 0 to 50 ms, read it on the replica: how many reads are stale;\n            500 per pause and repeat, with the primary idle and with lesson 6's busy hour (222 sends a second)\n  stall     a long report on the replica reads the table messages; a migration on the primary (ALTER TABLE messages ADD\n            COLUMN) then has to wait on the replica; every 100 ms a new balance is written on the primary and read on the\n            replica: how old is what the replica shows\n  policy    1,000 spends, each followed after 0 to 20 ms by a read of the balance, by three rules (always the copy, always\n            the primary, the copy only if it has replayed the user's position: l9_code.py), on a healthy replica and\n            during the stall\n  failover  four writers commit without pause; after 3 s the primary is killed (SIGKILL) and the replica promoted: how many\n            acknowledged writes are missing, with asynchronous and with synchronous replication; five repeats each\n  split     the replica is cut off the network but the primary lives; the replica is promoted; a user with 10 credits sends\n            20 messages through each of the two\n  block     synchronous replication: a commit while the only replica is stopped, watched for 60 s; then two replicas with\n            \"any 1 of 2\": commit times with both, and with one stopped\n  newold    synchronous replication with remote_apply: a reader sees a new value on the replica, then at once reads the\n            primary: how often does the primary still give the old one\nThree repeats unless stated. Counts are exact for each repeat; timings rough (a shared desktop).",
+ "env": {
+  "stack": "replica",
+  "up_s": 7.5,
+  "containers": {
+   "pg": {
+    "image": "postgres:17.6@sha256:00bc86618629af00d2937fdc5a5d63db3ff8450acf52f0636ec813c7f4902929",
+    "digest": "postgres@sha256:00bc86618629af00d2937fdc5a5d63db3ff8450acf52f0636ec813c7f4902929",
+    "cpus": 2.0,
+    "cpuset": "8,9",
+    "mem_mib": 1024
+   },
+   "pg-replica": {
+    "image": "postgres:17.6@sha256:00bc86618629af00d2937fdc5a5d63db3ff8450acf52f0636ec813c7f4902929",
+    "digest": "postgres@sha256:00bc86618629af00d2937fdc5a5d63db3ff8450acf52f0636ec813c7f4902929",
+    "cpus": 1.0,
+    "cpuset": "12",
+    "mem_mib": 768
+   }
+  },
+  "stack_env": {}
+ },
+ "runs": [
+  {
+   "repeat": 0,
+   "stalled": false,
+   "copy": {
+    "reads": 1000,
+    "stale": 91,
+    "answered_by_copy": 1000,
+    "answered_by_primary": 0,
+    "read_ms": {
+     "n": 1000,
+     "mean": 0.138,
+     "p50": 0.088,
+     "p90": 0.166,
+     "p99": 1.576,
+     "p999": 3.421,
+     "max": 3.647
+    }
+   },
+   "primary": {
+    "reads": 1000,
+    "stale": 0,
+    "answered_by_copy": 0,
+    "answered_by_primary": 1000,
+    "read_ms": {
+     "n": 1000,
+     "mean": 0.075,
+     "p50": 0.069,
+     "p90": 0.12,
+     "p99": 0.202,
+     "p999": 0.255,
+     "max": 0.26
+    }
+   },
+   "check": {
+    "reads": 1000,
+    "stale": 0,
+    "answered_by_copy": 951,
+    "answered_by_primary": 49,
+    "read_ms": {
+     "n": 1000,
+     "mean": 0.142,
+     "p50": 0.116,
+     "p90": 0.153,
+     "p99": 0.533,
+     "p999": 3.453,
+     "max": 3.509
+    }
+   },
+   "took_s": 36.7
+  },
+  {
+   "repeat": 0,
+   "stalled": true,
+   "copy": {
+    "reads": 250,
+    "stale": 250,
+    "answered_by_copy": 250,
+    "answered_by_primary": 0,
+    "read_ms": {
+     "n": 250,
+     "mean": 0.111,
+     "p50": 0.058,
+     "p90": 0.084,
+     "p99": 2.43,
+     "p999": 4.725,
+     "max": 5.304
+    }
+   },
+   "primary": {
+    "reads": 250,
+    "stale": 0,
+    "answered_by_copy": 0,
+    "answered_by_primary": 250,
+    "read_ms": {
+     "n": 250,
+     "mean": 0.081,
+     "p50": 0.078,
+     "p90": 0.108,
+     "p99": 0.208,
+     "p999": 0.331,
+     "max": 0.347
+    }
+   },
+   "check": {
+    "reads": 250,
+    "stale": 0,
+    "answered_by_copy": 0,
+    "answered_by_primary": 250,
+    "read_ms": {
+     "n": 250,
+     "mean": 0.131,
+     "p50": 0.105,
+     "p90": 0.149,
+     "p99": 0.281,
+     "p999": 3.868,
+     "max": 5.024
+    }
+   },
+   "took_s": 8.6,
+   "report": {
+    "started_s": 0.01,
+    "ended_s": 32.01,
+    "error": "SerializationError: canceling statement due to conflict with recovery\nDETAIL:  User was holding a relation lock for too long."
+   }
+  },
+  {
+   "repeat": 1,
+   "stalled": false,
+   "copy": {
+    "reads": 1000,
+    "stale": 80,
+    "answered_by_copy": 1000,
+    "answered_by_primary": 0,
+    "read_ms": {
+     "n": 1000,
+     "mean": 0.096,
+     "p50": 0.073,
+     "p90": 0.118,
+     "p99": 0.355,
+     "p999": 3.007,
+     "max": 3.114
+    }
+   },
+   "primary": {
+    "reads": 1000,
+    "stale": 0,
+    "answered_by_copy": 0,
+    "answered_by_primary": 1000,
+    "read_ms": {
+     "n": 1000,
+     "mean": 0.074,
+     "p50": 0.067,
+     "p90": 0.112,
+     "p99": 0.227,
+     "p999": 0.35,
+     "max": 0.38
+    }
+   },
+   "check": {
+    "reads": 1000,
+    "stale": 0,
+    "answered_by_copy": 913,
+    "answered_by_primary": 87,
+    "read_ms": {
+     "n": 1000,
+     "mean": 0.21,
+     "p50": 0.138,
+     "p90": 0.259,
+     "p99": 1.94,
+     "p999": 2.7,
+     "max": 4.789
+    }
+   },
+   "took_s": 36.3
+  },
+  {
+   "repeat": 1,
+   "stalled": true,
+   "copy": {
+    "reads": 250,
+    "stale": 250,
+    "answered_by_copy": 250,
+    "answered_by_primary": 0,
+    "read_ms": {
+     "n": 250,
+     "mean": 0.179,
+     "p50": 0.067,
+     "p90": 0.144,
+     "p99": 3.202,
+     "p999": 3.741,
+     "max": 3.833
+    }
+   },
+   "primary": {
+    "reads": 250,
+    "stale": 0,
+    "answered_by_copy": 0,
+    "answered_by_primary": 250,
+    "read_ms": {
+     "n": 250,
+     "mean": 0.098,
+     "p50": 0.088,
+     "p90": 0.14,
+     "p99": 0.269,
+     "p999": 1.0,
+     "max": 1.22
+    }
+   },
+   "check": {
+    "reads": 250,
+    "stale": 0,
+    "answered_by_copy": 0,
+    "answered_by_primary": 250,
+    "read_ms": {
+     "n": 250,
+     "mean": 0.168,
+     "p50": 0.122,
+     "p90": 0.182,
+     "p99": 1.552,
+     "p999": 3.653,
+     "max": 3.839
+    }
+   },
+   "took_s": 9.1,
+   "report": {
+    "started_s": 0.01,
+    "ended_s": 32.01,
+    "error": "SerializationError: canceling statement due to conflict with recovery\nDETAIL:  User was holding a relation lock for too long."
+   }
+  },
+  {
+   "repeat": 2,
+   "stalled": false,
+   "copy": {
+    "reads": 1000,
+    "stale": 83,
+    "answered_by_copy": 1000,
+    "answered_by_primary": 0,
+    "read_ms": {
+     "n": 1000,
+     "mean": 0.114,
+     "p50": 0.078,
+     "p90": 0.13,
+     "p99": 1.049,
+     "p999": 3.044,
+     "max": 3.502
+    }
+   },
+   "primary": {
+    "reads": 1000,
+    "stale": 0,
+    "answered_by_copy": 0,
+    "answered_by_primary": 1000,
+    "read_ms": {
+     "n": 1000,
+     "mean": 0.077,
+     "p50": 0.068,
+     "p90": 0.111,
+     "p99": 0.199,
+     "p999": 0.608,
+     "max": 3.11
+    }
+   },
+   "check": {
+    "reads": 1000,
+    "stale": 0,
+    "answered_by_copy": 947,
+    "answered_by_primary": 53,
+    "read_ms": {
+     "n": 1000,
+     "mean": 0.151,
+     "p50": 0.118,
+     "p90": 0.151,
+     "p99": 1.16,
+     "p999": 3.474,
+     "max": 5.213
+    }
+   },
+   "took_s": 35.5
+  },
+  {
+   "repeat": 2,
+   "stalled": true,
+   "copy": {
+    "reads": 250,
+    "stale": 250,
+    "answered_by_copy": 250,
+    "answered_by_primary": 0,
+    "read_ms": {
+     "n": 250,
+     "mean": 0.092,
+     "p50": 0.06,
+     "p90": 0.081,
+     "p99": 0.953,
+     "p999": 3.494,
+     "max": 3.875
+    }
+   },
+   "primary": {
+    "reads": 250,
+    "stale": 0,
+    "answered_by_copy": 0,
+    "answered_by_primary": 250,
+    "read_ms": {
+     "n": 250,
+     "mean": 0.077,
+     "p50": 0.07,
+     "p90": 0.108,
+     "p99": 0.135,
+     "p999": 0.261,
+     "max": 0.283
+    }
+   },
+   "check": {
+    "reads": 250,
+    "stale": 0,
+    "answered_by_copy": 0,
+    "answered_by_primary": 250,
+    "read_ms": {
+     "n": 250,
+     "mean": 0.141,
+     "p50": 0.109,
+     "p90": 0.133,
+     "p99": 0.318,
+     "p999": 4.425,
+     "max": 4.913
+    }
+   },
+   "took_s": 8.7,
+   "report": {
+    "started_s": 0.01,
+    "ended_s": 31.02,
+    "error": "SerializationError: canceling statement due to conflict with recovery\nDETAIL:  User was holding a relation lock for too long."
+   }
+  }
+ ]
+}

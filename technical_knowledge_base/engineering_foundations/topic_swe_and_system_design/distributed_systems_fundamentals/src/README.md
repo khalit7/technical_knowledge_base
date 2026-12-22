@@ -1,18 +1,101 @@
-# Distributed systems fundamentals: source
+# src: Replication and consistency (lesson 9 of the SWE and system design course)
 
-Child page of Topic: swe-and-system-design (page prefix `dsf`, storage key `dsf-tab`). Built 2026-10-04; rebuilt 2026-10-24 to the teaching contract (editing and two new visuals, no new runs).
+Build: `bash src/build.sh` (runs `lab/l9_data.py`, then concatenates `parts/` into `../index.html`, filling the `@TOKEN@`s from `out/l9.json` and the reading time from `reading_time.txt`). Storage key for the open tab: `dsf-tab` (unchanged).
 
-## Build and checks
-`sh build.sh` (the skill template) writes `../index.html` from `parts/`: `01_head`, `10_header` (title, subtitle with the measured reading time, tab bar), Reading `20_read_a` to `20_read_l` plus `20_read_z`, `39_tab_more`, then every `*.js` part in its own script, `99_js_tabs.js` last.
+Checks, from the repo root unless stated:
+- `sh html_utils/checkpage.sh <page>`, `python3 html_utils/term_order.py <page>` (`terms.json`), `python3 html_utils/ledger.py check <page>`, `node html_utils/verify_layout.mjs <page> <shot dir>`. verify_layout reports the four 3D stages as "did not autoplay": they sit in closed blocks of the Advanced tab; `check_stages.mjs` opens the blocks and checks that they do.
+- In `src/`: `python3 recompute.py && node check_recompute.mjs` (ring, clocks, the seven histories, the 2026-10-04 table), `node check_raft.mjs` (fuzzes the Raft model), `node check_page.mjs all <shot dir>` (every control, with all blocks open), `node check_stages.mjs <shot dir>` (stages and animations of the Advanced tab), `python lab/l9_printed.py` (runs the code as the page prints it, against the replica stack).
+- Runs: `lab/l9_runs.py` (docstring says what each does), about 35 minutes for all, Docker on the CPU under the world's docker lock: `OWNER=swe-l9 KB_SCRATCH=~/kb_data/swe/scratch python -B l9_runs.py split newold failover policy block stall pause`. Results in `runs/`. `lab/replica2.yaml` adds the second replica to the world's stack.
 
-- `python3 recompute.py && node check_recompute.mjs`: ring, clocks and history verdicts in JS against Python; the measured table against `inputs/replication_local.json`.
-- `node check_raft.mjs`: fuzzes the Raft model (300 runs, safety after every event, liveness after healing).
-- `node check_page.mjs`: clicks every control at 390 dark and 920 light; `node check_stages.mjs` (see 2026-11-07); `node shot_el.mjs <w> <dark|light> t-read <id>` for element screenshots.
-- `python3 ../../../../../html_utils/ledger.py check <page>` from the repo root: the knowledge ledger.
-- Measurement (unchanged): `measure_replication.py` (real Postgres 16.2 primary and streaming replica via the pgserver wheel, about a minute) writes `inputs/replication_local.json`.
-- Older provenance kept: `handoff_queues.md`, `handoff_reliability.md`.
+## Rebuilt as lesson 9 (2026-12-22, the 2026-12-16 course)
 
-## 2026-11-07: split layout, four 3D stages, explained and autoplaying animations (the 2026-11-06 rollout)
+Before: "Distributed systems fundamentals", one page for the whole subject, 46 min core reading and 10 in closed blocks (audit_pages, 2026-12-22). Now the first half is a from-zero lesson and the second half waits for lesson 10.
+
+Reading time (audit_pages): before, Reading 46 min and 10 closed, Further reading 4. Now Reading: 33 min, plus 7 in closed asides; Advanced 54 min, in closed blocks (about 36 of them lesson 10's material); Further reading 3 min. The 33 minutes are the length the lesson needs: seven ideas, each with a definition, a run or a worked figure, the tempting mistake and a recap, for a reader who starts from zero. The earlier page covered twice as many ideas in 46 minutes, for a reader who knew them.
+
+- World: the course's Postgres with one or two streaming replicas; user 7's credits; a shared conversation's title for the histories (the values 0, 1, 2 of the old lab are now "New", "Trip", "Rome").
+- From the course world: the 500 lost writes and the 1.0 ms position wait (run c, `../../src/world/runs/replica.json`), etcd's cut-off member (run h, `etcd.json`). Everything else was measured here.
+- Found while measuring: killing a primary whose replica keeps up lost no confirmed write in five tries, so the lesson says that the loss needs a replica that is behind. With `remote_apply` a reader can see a new value on the replica and then the old one on the primary (2 to 4 of 1,000). One report plus one migration holds a replica up for the full 30 s of `max_standby_streaming_delay`.
+- The first run with two replicas failed: both ran `pg_basebackup` at once and one container stopped. The second replica now waits for the first. The middle repeat of run block was slower throughout (another job on the machine); the page prints medians and says how much the repeats differ.
+- Spelling: linearizable and serializable throughout, as in the sources and in lesson 2 (the earlier page had -is-).
+
+Where each section of the earlier page is now:
+
+| Earlier section | Now |
+|---|---|
+| The idea in one screen, problem table, terms | Advanced B1 (lesson 10) |
+| 1 Why it is hard | Advanced B2 (lesson 10) |
+| 2 Time and order | Advanced B3 (lesson 10) |
+| 3 Replication | Reading 1 to 4; the 2026-10-04 laptop measurement, the lag stepper, consistent prefix, Patroni, several leaders and CRDTs in Advanced A2 |
+| 4 Quorums | Reading 6 (the slider widget, relabelled); the 3D stage, Cassandra's levels, what weakens a quorum in Advanced A3 |
+| 5 Consistency models | Reading 5 (the checker, with titles for numbers); the sources' definitions, session guarantees, linearizable against serializable, causal+ in Advanced A4 |
+| 6 CAP and PACELC | Reading 7 (the toggle, relabelled); the theorem's words, what CAP does not say, Abadi's classes in Advanced A5 |
+| 7 Consensus, Raft, the cluster to break | Advanced B4 (lesson 10) |
+| 8 Leases and fencing | Advanced B5 (lesson 10); fencing defined in Reading 4 |
+| 9 Idempotency end to end | Advanced B6 (lesson 10; the lesson's version is lesson 7) |
+| 10 Partitioning | Advanced B7 (lesson 10) |
+| 11 Transactions across machines | Advanced B8 (lesson 10) |
+| 12 Real systems, Jepsen | Advanced B9 (lesson 10) |
+
+Blocks B1 to B9 are near verbatim, so lesson 10's author finds the material and its ledger units together. Changed in them: references to other sections and to "the old page", links about Kafka and the outbox (now to lesson 8), spelling, and one sentence added in B4 (three or five members, not four).
+
+Ledger: 563 units: core 362, depth 69, owned 9, fat 123 (14 more than before: two menus, widget instructions, build notes, transition sentences and four links to sibling pages that the course root lists). Units of the old sections 3 to 6 were rekeyed to the lesson's sentences. `check`: 0 problems.
+
+## Review round 1 (2026-12-22)
+
+A cold reader, a checker and an expert. Main line 7,648 words before, 7,632 after (audit_pages).
+- Section 5 (the weakest): a table of the seven histories comes before the four models, and each model is defined by pointing at its rows. `lab/l9_data.py` writes the table: linearizable and sequential from `recompute_out.json`, causal and eventual (by hand) from `32_js_hist.js`. The order that makes history 2 sequential is found by trying all of them.
+- Section 6: with read repair quorum reads do not go back (Cassandra's "monotonic quorum reads"), but versions are clock times, so the store is still not one copy.
+- Section 7: two meanings of partition; 69 ms only when commits wait for that replica; waiting counts as refusing. etcd's 1.1 s is a median, with the leader cut off on purpose (`r_etcd.py`).
+- Expert errors fixed: which machine may stop with "any one of two", the cost table's caption, "no GPU used", the definition of a quorum in A3, the AWS 2025 sequence in B5.
+- Section 2: where the lag's milliseconds go was not measured, and the page says so. The 30 s limit covers one cause of lag only.
+- Section 4: how to turn off a machine that does not answer; "any one of two" is not a fence.
+- `build.sh` counts words after filling the tokens.
+
+## Review round 2 (2026-12-22)
+
+Main line 7,632 words before, 7,632 after (audit_pages).
+- Section 5 again: each model is defined first, with the histories it allows or forbids beside it; the table of all seven comes last, as the recap. All seven stay: 2 and 4 get the same verdicts for different reasons (section 6 needs 4), and so do 6 and 7 (the Postgres paragraph needs 7). Every "allowed" and "forbidden" in the text is written by `lab/l9_data.py` from the same results as the table. The position test gives read-your-writes and no more. ZooKeeper's documentation is the source for a store whose reads are sequential.
+- Section 6: check and spend must be one step; write set and read set defined.
+- Section 3: an error on a commit means "unknown" (now in the main line). Section 4: how the app is pointed at the new primary.
+- GitLab's size limit read in its source (`load_balancing/host.rb`): a replica is used if it is under the time limit or under the size limit.
+- `check_stages.mjs` runs its parts (each layout, and at 1400 and 390 each stage) at the same time, each in its own browser: the same checks and pictures in less time.
+
+## Review round 3 (2026-12-22)
+
+Main line 7,632 words before, 7,526 after (audit_pages).
+- Section 5 teaches three models in the main line: linearizable, causal, eventual, with histories 1 to 4 and their small table. Sequential is one closed box, with histories 5 to 7, the order that fits histories 1 and 2, the table of all seven and ZooKeeper; a tick box shows the same in the figure. The histories were renumbered (`histories_def.py`, `32_js_hist.js`): 1 stale read, 2 new then old, 3 effect before cause, 4 own write missed, 5 two orders, 6 as with one copy, 7 old then new. The causal rule is stated for reads. Read-your-writes and monotonic reads are parts of causal (Jepsen, "PRAM" and "Causal Consistency").
+- Section 7: the example of latency against consistency is a read from the nearby replica against one that asks the far primary (Abadi 2012, case 2b); section 3's wait buys that no confirmed write is lost. The figure's fourth state is now copy 3 asking first.
+- Section 3: a lost connection or a timeout during a commit means "unknown"; an error that Postgres itself returns does not.
+- Section 4: "any one of two is no fence" moved to the closed check; a majority does not replace the fence.
+- Section 2: why asking for the position after the write is safe. Section 6: how the nine pairs are counted. Section 8: a message carries its transaction's start time (`DEFAULT now()` in the app's schema).
+
+## Review round 4 (2026-12-22)
+
+Main line 7,526 words before, 7,523 after (audit_pages).
+- Section 5: "Where our Postgres stands" is a table of four ways of reading. Its cells come from `ways_of_reading.py` (every order of events, one to three replicas; output `ways_of_reading.json`), which also checks each row's promise; `lab/l9_data.py` fills them in.
+- Section 6: read repair is played on the figure's copies. Section 2: the policy table's rows are separate reads (`l9_policy.json`: stale 91, 80, 83; moved to the primary 49, 87, 53), so they do not match one to one.
+- Position after the commit has returned; `synchronous_commit = off` in Advanced A1. Section 4's closed check: an old primary that still reaches one replica goes on confirming writes. "Versions", not "histories", outside section 5.
+
+## Review round 5 (2026-12-22)
+
+Main line 7,523 words before, 7,571 after (audit_pages).
+- Section 5: causal is shown on history 3 before its rule; history 3 is now called "One reader goes back to the older title"; every row of the ways-of-reading table has its reason. `ways_of_reading.py` also tries the position test with the last read remembered: both promises hold.
+- DynamoDB: the choice is per read of a table. Section 6: the count of pairs, and two columns for copies down. Section 8: the bill's case (dated 31 January, committed 1 February).
+- Section 3: a client's cancel ends the wait for a replica; `statement_timeout` does not (PostgreSQL 17 source: `finish_xact_command` disables it before the commit, `SyncRepWaitForLSN` ends on a cancel).
+
+## Final polish (2026-12-22)
+
+Round 6 scores: opening 5, sections 1 to 8: 5, 4, 4, 5, 3, 4, 4, 4, summary 5; expert 0 errors, 3 doubtful. Main line 7,571 words before, 7,570 after (audit_pages).
+- Section 5: "allowed" means not ruled out; the phone call has its story; the ways-of-reading table names each history; both tables ask which histories can happen; which part of causal the app uses.
+- Section 8: read the primary's position after January's transactions have finished. Section 3: asyncpg sends a cancel when its timeout runs out (`protocol.pyx`, `_on_timeout`).
+- Section 2: the position test's idea before its functions; writes that slip in moved to a closed box. Section 7: what an etcd majority confirms. Section 6: "any one machine can die" holds for 2 and 2.
+
+## Earlier versions of this page (kept for their provenance)
+
+The build note of that time: Built 2026-10-04; rebuilt 2026-10-24 to the teaching contract; `measure_replication.py` (real Postgres 16.2 primary and replica via the pgserver wheel) wrote `inputs/replication_local.json`; `handoff_queues.md` and `handoff_reliability.md` hold older provenance. File names below are of that time.
+
+### 2026-11-07: split layout, four 3D stages, explained and autoplaying animations (the 2026-11-06 rollout)
 - **Templates** `02_split.html`, `25_js_s3.js` (renderer v2, as `33_js_s3.js`), `21_js_rd_common.js` and `99_js_tabs.js` (key `dsf-tab`) copied unchanged; `build.sh` cats `02_split.html` after `01_head.html`. The page's `#t-read .an-ctl` rules no longer reach the stage bars (`:not(.stg-bar)`). `22_js_hero.js` and `26_js_fence.js` were removed.
 - **Four stages** (`35_js_sc_kit.js` holds the shared machine, log-stack, tag, timer and cross pieces), each with an `ol.sx` step list on the left and no per-step caption:
   - Fig. 1 `stg-hero` (5 steps, `36_js_sc_hero.js`) replaces the 2D hero; its numbered list became the steps. Illustrative layout.
@@ -27,7 +110,7 @@ Child page of Topic: swe-and-system-design (page prefix `dsf`, storage key `dsf-
 - **Ledger** (problems 0): 563 units, core 376, depth 69, owned 9, fat 109 (unchanged counts); units 302, 478, 479, 480 and 554 re-keyed to the stage's step list and the free-mode text.
 - **Length**: Reading core 40.3 to 49.4 min (9,260 to 11,358 words), closed 9.7 to 9.8, Further reading 3.9 unchanged. The growth is the step lists (2,178 words), which carry what the script-drawn captions of the tour, the fencing, replication and idempotency steppers said (the audit did not count those); 833 of those words sit in modes not on screen, so one mode per figure reads in about 46 minutes. Nothing knowledge-bearing was cut.
 
-## Reading parts (2026-10-24)
+### Reading parts (2026-10-24)
 | Part | Section | Visual |
 |---|---|---|
 | `20_read_a` | Styles, nav, the idea in one screen: core sentence, hero, running example, "You need", problem-technique table, the invariant habit, new terms, who owns the neighbours | hero `22_js_hero.js` (new, static annotated diagram) |
@@ -45,7 +128,7 @@ Child page of Topic: swe-and-system-design (page prefix `dsf`, storage key `dsf-
 
 (2026-10-24 state; superseded by the 2026-11-07 section above.)
 
-## What changed and why (2026-10-24)
+### What changed and why (2026-10-24)
 - **Top**: the core sentence, a hero figure (shards, leaders and followers, a stale read, an etcd group, numbered to the four jobs), "You need", new terms. The 50-entry glossary and the old reading-time line were deleted as fat: every term is defined where it first appears.
 - **Two lab tabs moved inline.** Each explained one mechanism, so the Raft cluster now sits in section 7 and the history checker in section 5, beside the claims they prove. Tabs left: Reading and Further reading.
 - **The consistency ladder is drawn**: the checker's verdicts are rungs from linearisable to eventual, each with its availability under partition (Jepsen's model pages, checked 2026-10-24).
@@ -59,7 +142,7 @@ Child page of Topic: swe-and-system-design (page prefix `dsf`, storage key `dsf-
 - SVG labels raised to at least 11 px (clocks, Raft, histories, fence, replication). Prose uses British spelling (linearisable, serialisable); quotations keep their source spelling.
 - No real image: the page is about mechanisms, and no photo or source figure would teach more than the diagrams (step 4 of the brief).
 
-## Length judgement
+### Length judgement
 | | Before (2026-10-23 audit) | After (2026-10-24) |
 |---|---|---|
 | Reading, core (230 words a minute, `html_utils/audit_pages.mjs`) | 49.1 min (11,291 words) | 40.3 min (9,262 words) |
@@ -69,7 +152,9 @@ Child page of Topic: swe-and-system-design (page prefix `dsf`, storage key `dsf-
 
 Why about 40 minutes is right: the page owns ten mechanisms, taught from zero (partial failure, logical clocks, three replication styles, quorums, the consistency ladder, CAP and PACELC, Raft, fencing, end-to-end idempotency, partitioning), each with its numbers and its picture, and it absorbed both lab tabs plus a new section. About a tenth of the core words are widget captions and counters. What made it long before (glossary, mistakes list, incident and product detail, reference tables) is deleted as fat or closed.
 
-## Knowledge ledger (`ledger.json`; `ledger.py check`: problems 0)
+### Knowledge ledger (`ledger.json`; `ledger.py check`: problems 0)
 563 units: core 376, depth 69, owned 9, fat 109. 552 were drafted by `ledger.py init` from the old page; 11 were added by hand (script-rendered presets and steppers, and the new content). Keys were found by matching word n-grams of each unit against the rebuilt page, then reviewed by hand; fat units carry a `note`.
 
 2026-10-26 (final follow-up sweep): the history checker's result line reads "Linearisable order" (British spelling, as the verdict table already did); quoted sources keep "linearizable".
+
+The expert check of this polish (review/2026-12-22_expert_final.md) found no errors; two of its optional points were applied by the lead (asyncpg cancels only at a timeout you set; `pg_stat_activity` is read on the primary).

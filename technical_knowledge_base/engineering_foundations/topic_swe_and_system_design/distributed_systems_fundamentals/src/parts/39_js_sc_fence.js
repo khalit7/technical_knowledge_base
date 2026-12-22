@@ -1,4 +1,4 @@
-// ---- Scene: Fig. 4, leases and fencing tokens (stg-fence): the same garbage-collection pause twice. A lock service hands out leases with
+// ---- Scene: leases and fencing tokens (stg-fence): the same garbage-collection pause twice. A lock service hands out leases with
 // tokens (33 and 34, Kleppmann's numbers); Worker 1 freezes inside a glass case while its lease runs out; Worker 2 takes the lease and writes;
 // Worker 1 wakes and writes with its old token. Without a check the storage takes the stale write; with one it rejects it.
 // Illustrative amounts (100 credits, charges of 10 and 60). Mode 0: lease only; mode 1: fencing token. ----
@@ -38,7 +38,7 @@ window.DSF_FENCE={start:100,c1:10,c2:60,t1:33,t2:34};
   }
   // on a phone (canvas under 520 px) the camera looks along the row of machines, so the long axis becomes depth and the scene fills the tall card
   let st=null;const narrow=()=>st&&st.R&&st.R.W<520;
-  st=S3.stage({id:'stg-fence',list:'sx-fence-0',fig:'Fig. 4 · one pause, two storages',cam:[0,.66],bounds:[[-4.1,0,-2.1],[4.1,1.0,2.4]],aspect:.52,dur:1500,hold:4800,draw,
+  st=S3.stage({id:'stg-fence',list:'sx-fence-0',fig:'one pause, two storages',cam:[0,.66],bounds:[[-4.1,0,-2.1],[4.1,1.0,2.4]],aspect:.52,dur:1500,hold:4800,draw,
     margin:w=>w<520?[40,8,30,8]:[44,16,34,16],view:()=>narrow()?{cam:[1.3,.9]}:null});
   const seg=document.getElementById('fc-seg');
   if(seg&&st)seg.addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b)return;seg.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));

@@ -44,5 +44,5 @@ window.DSF_CLK=(function(){
   $('rd-clk-svg').addEventListener('click',e=>{const g=e.target.closest('.ck-ev');if(!g)return;const id=g.dataset.e;
     if(sel.indexOf(id)>=0)sel=sel.filter(x=>x!==id);else{sel.push(id);if(sel.length>2)sel=sel.slice(-2)}draw()});
   RD.seg($('rd-clk-seg'),m=>{mode=m;draw()});
-  RD.onRender(draw);RD.onResize(draw);draw();
+  RD.onRenderAdv(draw);RD.onResizeAdv(draw);draw();
 })();

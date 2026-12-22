@@ -1,33 +1,76 @@
-
-<div class="s3sp"><div class="s3L"><section id="rd-cons">
-<h2>5. Consistency models: the ladder from linearisable to eventual</h2>
-<p>"Consistent" is used loosely. A <dfn id="d-cmodel">consistency model</dfn> is a precise promise: Jepsen defines it as "a safety property which declares what a system can do. Formally, a consistency model defines a set of histories that a system can legally execute" ({{Jepsen, Consistency|https://jepsen.io/consistency}}). A <dfn id="d-history">history</dfn> is what clients observed: who called which operation, when it started, when it returned, and what it returned. To make each model concrete, take one value <code>x</code> (say, the title of Ana's chat, encoded as a number), initially 0. Each bar below is one operation, from the moment the client sent it to the moment the answer came back; <code>w(1)</code> writes 1 and <code>r→0</code> is a read that returned 0.</p>
-
-<p>Now the models, strongest first. Each one is a rule for which histories are allowed:</p>
-<ul>
-<li><dfn id="d-lin">Linearisability</dfn> (Herlihy and Wing, 1990): "every operation appears to take place atomically, in some order, consistent with the real-time ordering of those operations: e.g., if operation A completes before operation B begins, then B should logically take effect after A" ({{Jepsen, Linearizability|https://jepsen.io/consistency/models/linearizable}}). Picture each operation taking effect at one instant somewhere inside its bar. History 2 fails (the write ended before the read began, so the read must see 1). History 4 fails too, and it is the subtle one: both reads overlap the write, so either answer alone would be fine, but once client 2 has seen 1 and returned, nobody may see 0 afterwards. Linearisability is what makes a system behave like one copy; it is what you need for a lock, a leader, a unique username or "never spend the same credit twice". It is the "strong consistency" of the parent page.</li>
-<li><dfn id="d-seq">Sequential consistency</dfn> (Lamport, 1979): all operations appear in one total order that every client agrees on, and each client's own operations are in that order in the order it issued them, but the order need not match real time. Histories 2 and 4 both pass: put the read of 0 before the write. A client may be behind, but everyone sees the same story.</li>
-<li><dfn id="d-causal">Causal consistency</dfn>: operations that are causally related must be seen by everyone in that order; unrelated (concurrent) ones may be seen in different orders by different clients. Jepsen's example is a chat: Attiya asks "shall we have lunch?", Barbarella says "yes" and Cyrus "no"; "no participant ever observes 'yes' or 'no' prior to the question 'lunch?'", but they may disagree on the order of "yes" and "no" ({{Jepsen, Causal|https://jepsen.io/consistency/models/causal}}). Its great property: it can stay available during a partition, as long as each client sticks to the same server.</li>
-<li><dfn id="d-eventual">Eventual consistency</dfn>: if writes stop, all copies eventually return the same value. It promises nothing about what you read meanwhile, not even your own write. DynamoDB's default read is this: "the responses might not reflect the results of a recently completed write operation" ({{DynamoDB read consistency|https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/HowItWorks.ReadConsistency.html}}).</li>
+<div class="s3sp"><div class="s3L">
+<section id="l9-cons">
+<h2><span class="num">5</span>Consistency models: what exactly does a store with copies promise?</h2>
+<div class="dl-def"><b>A history:</b> what the clients saw: each write and each read, when it was sent, when its answer came, and what it returned. <b>A consistency model:</b> a promise about which histories can happen. It <b>allows</b> every history it does not rule out (which does not make them right). A stronger model allows fewer.</div>
+<p>"Consistent" can mean very different promises. Here are three, strongest first. In every history, Ana shares a conversation with Ben, Cy and Di, and its title starts as "New".</p>
+<h3>Linearizable: as if there were one copy</h3>
+<p>Every write and read takes effect at one instant between its start and its answer, and a read returns the title of that instant. So <b>once a write has returned, every read that starts later sees it</b>, whoever reads.</p>
+<ul class="l9-hs">
+<li><b>1.</b> @H1@ @V1L@ The write had returned, so "New" was gone. This is section 2's stale read.</li>
+<li><b>2.</b> @H2@ @V2L@ While the write runs, a read may return either title. But Ben's "Trip" shows that the write has taken effect, and Cy read later.</li>
 </ul>
-<p>Between causal and eventual sit the <dfn id="d-session">session guarantees</dfn> from the replication section: read-your-writes, monotonic reads, and two more (monotonic writes: one client's writes are applied in order; writes follow reads: a write made after reading something is ordered after it). They are cheap and they fix most of what users notice.</p>
+<h3>Causal: never an effect before its cause</h3>
+<ul class="l9-hs">
+<li><b>3.</b> @H3@ @V3C@ Ben had read "Trip" when he wrote "Rome", so "Trip" <b>comes before</b> "Rome". Once Cy has seen "Rome", he must not go back to "Trip".</li>
+</ul>
+<p>The rule: <b>a read must reflect every write that comes before it, the reader's own included</b>. One operation comes before another if the same client did both in that order, if the second client had read what the first wrote, or through a chain of such steps. The store knows only what passed through it. If Ana phones Ben after her rename has returned, a causal store may still show him "New", a linearizable one may not.</p>
+<ul class="l9-hs">
+<li><b>4.</b> @H4@ @V4C@ She misses her own write.</li>
+<li><b>1 and 2.</b> @V1C@ Whoever read "New" had not yet seen "Trip".</li>
+</ul>
+<p>Two smaller promises, each to one user, are parts of it: section 2's read-your-writes (forbids history 4) and <b>monotonic reads</b> (never back to an older state). Of causal, our app needs only these two; users of a chat expect all.</p>
+<h3>Eventual: the copies agree in the end</h3>
+<p>If the writes stop, all copies come to hold the same value. It does not say when, or what you read until then, so all four are allowed.</p>
 </section></div>
-<div class="s3R"><div class="s3side"><div class="widget" id="rd-hl-card">
-<h4>One history, five models: the ladder lights up what each model allows</h4>
-<p class="try"><b>Predict:</b> history 4, "A new value, then an old one": both reads overlap the slow write, so is it linearisable? Pick it, then <b>tap any read bar</b> to change what it returned and watch the rungs flip.</p>
+<div class="s3R"><div class="s3side"><div class="card" id="l9-hl-card">
+<div class="rd-ph">Small histories, and which promise each one breaks</div>
+<p class="small mute">Each bar runs from when an operation was sent to when its answer came: green sets, blue reads. Pick a history, or tap a blue bar to change its answer.</p>
 <div class="hl-list" id="hl-list"></div>
 <div class="story" id="hl-story"></div>
-<div id="hl-svg" class="rd-svg"></div>
+<div id="hl-svg" class="l9-fig"></div>
 <div class="ladder" id="hl-vt"></div>
-<p class="ord" id="hl-ord"></p>
-<p class="small mute">Strongest at the top: Jepsen's {{map of consistency models|https://jepsen.io/consistency}} places linearisable above sequential above causal above read-your-writes; eventual is a convergence promise and sits at the bottom. Availability per rung is Jepsen's: linearisability and sequential consistency "cannot be totally or sticky available"; causal and read-your-writes are "sticky available" (every node can make progress during a partition "so long as clients never change which server they talk to").</p>
-<details class="dp"><summary>How the verdicts are computed <span class="mute">(optional)</span></summary><div><p><b>Linearisable</b> and <b>sequentially consistent</b> are checked by brute force in your browser: try every ordering of the operations, keep those that respect each client's own order (and, for linearisability, real time: if one operation ended before another began, it must come first), and accept if in one of them every read returns the latest preceding write. With at most six operations that is at most 720 orderings. <code>src/recompute.py</code> runs the same check in Python for every preset. <b>Causal</b>, <b>read-your-writes</b> and <b>eventual</b> verdicts are written by hand for the presets, with the reasoning shown; once you edit a read they show "?" rather than guess.</p></div></details>
+<p class="small mute" id="hl-ord"></p>
+<label class="small mute"><input type="checkbox" id="hl-more"> Show more, for the closed box below</label>
 </div></div></div></div>
-<section id="rd-cons-b">
-<h3>Linearisable is not serialisable</h3>
-<p>Two words sound alike and are different. <b>Linearisability</b> is about single operations on one object and respects real time. <dfn id="d-serial">Serialisability</dfn> is about <b>transactions</b> (groups of reads and writes on many objects): the result equals some one-at-a-time order of the transactions, but not necessarily the real-time order. <dfn id="d-strictser">Strict serialisability</dfn> is both: Jepsen describes it as "serializability's total order of transactional multi-object operations, plus linearizability's real-time constraints" ({{Jepsen, Strong Serializability|https://jepsen.io/consistency/models/strong-serializable}}). Spanner calls its version external consistency (below). Isolation levels inside one database are taught in {{Transactions and concurrency|n:3ef5c17b0d0d8155aa64ddeb09da144e}}; transactions across machines get a <a href="#rd-tx">short section</a> here.</p>
-<div class="corr"><div class="t">Correction to the old page</div>The old page grouped "<b>Sequential / causal</b>: causally related ops are ordered everywhere; concurrent ops may interleave differently". That sentence describes causal consistency only. Sequential consistency is stronger: <b>everyone sees the same single order</b>, concurrent operations included. History 6, "Two observers disagree", separates them: allowed under causal, forbidden under sequential.</div>
-<details class="dp"><summary>The sources behind the correction, and causal+ <span class="mute">(optional)</span></summary><div><p>Jepsen: under sequential consistency "operations appear to take place in some total order, and that that order is consistent with the order of operations on each individual process" ({{Jepsen, Sequential|https://jepsen.io/consistency/models/sequential}}). The old page's "Causal+ is the sweet spot for geo-replicated data" is an opinion; it is the argument of the COPS paper that introduced causal+ (causal plus convergence) for wide-area stores ({{Lloyd et al., SOSP 2011|https://www.cs.cmu.edu/~dga/papers/cops-sosp2011.pdf}}), and Jepsen notes "Most 'causally consistent' systems actually provide these stronger properties, such as RTC or causal+".</p></div></details>
-
+<section id="l9-cons4">
+<p>Histories that can happen under each promise:</p>
+<div class="tw"><table class="dl-t l9-ht l9-ht3">
+<tr><th></th><th>History</th><th>Linearizable</th><th>Causal</th><th>Eventual</th></tr>
+@HT_MAIN@
+</table></div>
+<div class="slogan">The question is never "is it consistent?" but "which histories can my users see?"</div>
+<p><b>Where our Postgres stands</b> depends on where you read. (Writes go to the primary; the replicas are asynchronous.)</p>
+<div class="tw"><table class="dl-t" id="l9-ways">
+<tr><th>Read from</th><th>Histories that can happen</th><th>Promise</th><th>Use it when</th></tr>
+<tr><td>The primary only</td><td>@WR_PRIMARY@</td><td><b>Linearizable</b>: one copy, and later reads see every commit (until a failover loses it)</td><td>You act on the answer</td></tr>
+<tr><td>Any of several replicas</td><td>@WR_ANY@</td><td><b>Eventual</b>: each may lag differently, so the next read can go back</td><td>Old is fine</td></tr>
+<tr><td>For each user, always the same replica</td><td>@WR_SAME@</td><td><b>Monotonic reads</b>: it replays one log in order, so the user never goes back (unless moved to another), but it may lag</td><td>The user only reads</td></tr>
+<tr><td>A replica that passes section 2's position test, else the primary</td><td>@WR_POSITION@</td><td><b>Read-your-writes</b>: the test knows the user's own last write, but not what they have read</td><td>The user reads what they wrote</td></tr>
+</table></div>
+<p>So the last row does not give monotonic reads: a user can see Ben's newer change on the primary, then miss it on a replica. To get both, remember the position of their last read too (<a href="#l9-ryw">section 2</a>'s box "can a page go back in time?").</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "we use transactions, so we are consistent"</div>
+Lesson 2's isolation levels are about transactions running at the same time, not about copies. Even with the strictest, serializable (transactions run as if one at a time), reads through a lagging replica can be stale.</div>
+<details class="why"><summary>Sequential consistency: one order, but not the clock's</summary><div>
+<p>A fourth promise, <b>sequential</b>, sits between linearizable and causal. One order of all operations explains what everybody read, and keeps each client's own operations in their order. <b>It need not be the order in which things really happened</b>, whatever the name suggests.</p>
+<ul class="l9-hs">
+<li><b>1.</b> @V1S@ By the clock Ana wrote first, but this order fits every read: <i>@HT_SEQ1@</i>.</li>
+<li><b>2.</b> @V2S@ In the same way: <i>@HT_SEQ2@</i>.</li>
+<li><b>3.</b> @V3S@ Ben read "Trip" before he wrote "Rome", so in any order "Trip" was written first. Cy's last read would need "Trip" to be written again.</li>
+<li><b>4.</b> @V4S@ In Ana's own order the read comes after her write.</li>
+<li><b>5.</b> @H5@ @V5S@ Cy's reads need "Trip" written first, Di's need "Rome" first. Causal allows this: neither writer had read the other's title.</li>
+</ul>
+<p>Two more histories pass every model. <b>6.</b> @H6@ <b>7.</b> @H7@ (In 7 the write took effect between the two reads.)</p>
+<p>Histories that can happen under each promise:</p>
+<div class="tw"><table class="dl-t l9-ht l9-ht4">
+<tr><th></th><th>History</th><th>Linearizable</th><th>Sequential</th><th>Causal</th><th>Eventual</th></tr>
+@HT_ROWS@
+</table></div>
+<p class="small mute">In both tables, linearizable and sequential are computed, by trying every order; the others are worked out by hand. Eventual allows 3 and 5 only if the copies agree later.</p>
+<p>ZooKeeper, a small store for settings and locks, promises sequential consistency for its reads.</p></div></details>
+<details class="why"><summary>Linearizable and serializable: which is which?</summary><div>
+<p><b>Serializable</b> (lesson 2) is about whole transactions, each touching many rows: the result is as if they had run one at a time, in <i>some</i> order. That order may differ from the clock. <b>Linearizable</b> is about single operations on one value, and the order must respect the clock. A store that gives both is called <b>strictly serializable</b>. More in {{Advanced A4|#t-adv}}.</p></div></details>
+<details class="dl-chk"><summary><b>Check (optional):</b> the replica in section 3's first aside shows a new value before the primary does. Which history is that, and which model does it break?</summary><div><p>History 2: a write is still running (the primary waits for the replica), one read returns the new value, and a later read returns the old one. Each read alone would be fine. Together they break linearizability.</p></div></details>
+<div class="box"><div class="t">AT SCALE</div><p>Amazon's DynamoDB lets you choose for every read of a table. The default is eventually consistent. A strongly consistent read reflects every write that succeeded before it, and costs twice as much.</p></div>
+<p class="recap"><b>So far:</b> three promises, each known by the histories it rules out. <b>Next:</b> can we do without a primary, and what would we be promised then?</p>
+<p class="srcs">Sources: the definitions follow Jepsen, "Consistency Models" (jepsen.io/consistency), after Herlihy and Wing 1990 (linearizable) and Lamport 1979 (sequential); its pages "PRAM" and "Causal Consistency" (the smaller promises); "eventually consistent": PostgreSQL 17 documentation, "Hot Standby"; Apache ZooKeeper 3.9, "ZooKeeper Internals"; Amazon DynamoDB Developer Guide, "Read consistency" (all read 2026-12-22). Computed verdicts: <code>src/recompute.py</code>, <code>src/ways_of_reading.py</code>.</p>
 </section>
-

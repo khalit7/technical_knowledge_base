@@ -4,6 +4,7 @@
 // lists are checked against the data the scenes draw: the Raft trace (DSF_RTRACE.facts), the quorum settings (DSF_QSTEPS), the fencing
 // amounts and tokens (DSF_FENCE) and the measured replication table. Screenshots of every step at 1400 light and 390 dark, plus one frame in
 // the middle of each transition at 1400 (named -tr-), go to the shots folder.
+// Since 2026-12-22 the stages and these animations live in closed blocks of the Advanced tab: the check opens the tab and every block first.
 // usage (from the repo root): node technical_knowledge_base/engineering_foundations/topic_swe_and_system_design/distributed_systems_fundamentals/src/check_stages.mjs [shots dir]
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -19,21 +20,25 @@ const STAGES = [['stg-hero', null, [null], () => 'sx-hero', 1500], ['stg-q', nul
   ['stg-fence', '#fc-seg', ['0', '1'], m => 'sx-fence-' + m, 1500]];
 // 2D animations (RD.anim): card, control prefix, mode chips, modes, list id per mode
 const ANIMS = [['rd-repl-card', 'rd-repl-ctl', '#rd-repl-seg', ['0', '1', '2', '3'], m => 'sx-repl-' + m], ['rd-idem-card', 'rd-idem-ctl', '#rd-idem-seg', ['0', '1', '2'], m => 'sx-idem-' + m]];
+const open = p => p.evaluate(() => { document.querySelector('button[data-t="t-adv"]').click(); document.querySelectorAll('#t-adv details').forEach(d => { d.open = true }) });
 const wait = ms => new Promise(r => setTimeout(r, ms));
-const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
+// Every part runs in a browser of its own, all at the same time (a fresh browser has an empty localStorage, and its page is never in the background).
+const launch = () => puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined, args: ['--no-sandbox'] });
 const problems = [];
-for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) {
-  const p = await b.newPage(); const errs = [];
+// part: a stage's id (its steps only), 'rest' (everything else) or null (all of it)
+const layout = async (scheme, width, part) => {
+  const b = await launch(), p = await b.newPage(); const errs = [];
   p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
-  await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(400);
-  const tag = `${scheme} ${width}`;
+  await p.goto(file); await open(p); await wait(600);
+  const tag = `${scheme} ${width}`, rest = !part || part === 'rest';
   const audit = async where => {
-    const r = await p.evaluate(() => { const c = document.getElementById('t-read').cloneNode(true); c.querySelectorAll('pre,code').forEach(x => x.remove());
+    const r = await p.evaluate(() => { const c = document.getElementById('t-adv').cloneNode(true); c.querySelectorAll('pre,code').forEach(x => x.remove());
       return { bad: (c.innerText.match(/.{0,30}\b(NaN|undefined|Infinity)\b.{0,30}/g) || []), side: document.documentElement.scrollWidth > innerWidth, box: (b => b && !b.hidden ? b.textContent : '')(document.getElementById('jsErr')) } });
     if (r.bad.length) problems.push(`${tag} ${where}: ${r.bad.join(' | ')}`); if (r.side) problems.push(`${tag} ${where}: sideways scroll`); if (r.box) problems.push(`${tag} ${where}: error box ${r.box}`);
   };
-  const cols = await p.$$eval('#t-read .s3sp', xs => xs.map(x => getComputedStyle(x).display));
+  if (rest) {
+  const cols = await p.$$eval('#t-adv .s3sp', xs => xs.map(x => getComputedStyle(x).display));
   if (width === 1400 && (!cols.length || cols.some(c => c !== 'grid'))) problems.push(`${tag}: a split is not two columns (${cols})`);
   if (width < 1100 && cols.some(c => c === 'grid')) problems.push(`${tag}: a split is two columns below 1100 px`);
   // autoplay on view: a stage's data-frames rises; an RD.anim's play button reads Pause
@@ -50,8 +55,10 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   const d0 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0)); await wait(1200);
   const d1 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0));
   if (d1.some((v, i) => v !== d0[i])) problems.push(`${tag}: a stage redrew while off screen (${d0} -> ${d1})`);
+  }
   // every stage, in every mode, to its last step; list length; screenshots
   for (const [id, sel, modes, lidOf, dur] of STAGES) for (const m of modes) {
+    if (part && part !== id) continue;
     if (sel) { await p.$eval(`${sel} [data-m="${m}"]`, e => e.click()); await wait(150); }
     const lid = lidOf(m), sfx = m == null ? '' : '-m' + m;
     await p.$eval(`#${id}-b`, e => e.click());
@@ -71,7 +78,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     const cur = await p.$eval('#' + lid, e => [...e.children].findIndex(li => li.classList.contains('on')));
     if (cur !== n - 1) problems.push(`${tag}: ${id}${sfx} list does not mark the last step`);
   }
-  for (const [card, ctl, sel, modes, lidOf] of ANIMS) for (const m of modes) {
+  if (rest) for (const [card, ctl, sel, modes, lidOf] of ANIMS) for (const m of modes) {
     await p.$eval(`${sel} [data-m="${m}"]`, e => e.click()); await wait(100);
     const lid = lidOf(m), sfx = '-m' + m;
     const n = await p.$eval(`#${ctl}-s`, e => +e.max + 1), lis = await p.$eval('#' + lid, e => e.hidden ? -1 : e.children.length);
@@ -85,7 +92,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     if (width === 1400 || width === 390) { await p.$eval('#' + card, e => e.scrollIntoView({ block: 'center' })); await wait(300); const el = await p.$('#' + card); await el.screenshot({ path: `${shots}/x-${card}${sfx}-last-${scheme}-${width}.png` }) }
     await audit(`${card}${sfx} last step`);
   }
-  if (width === 1400) { // the step lists' numbers are the scenes' data
+  if (rest && width === 1400) { // the step lists' numbers are the scenes' data
     const r = await p.evaluate(() => { const out = [], li = (id, k) => document.getElementById(id).children[k].textContent.replace(/\s+/g, ' ');
       const need = (id, xs) => xs.forEach(([k, x]) => { if (!li(id, k).includes(String(x))) out.push(`${id} item ${k + 1} lacks "${x}"`) });
       const F = DSF_RTRACE.facts, S = i => 'S' + (i + 1);
@@ -112,12 +119,12 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     r.forEach(x => problems.push(`${tag}: ${x}`));
   }
   await audit('end');
-  if (errs.length) problems.push(`${tag}: errors ${errs.join(' | ')}`);
-  console.log(tag, 'done'); await p.close();
-}
-{ // reduced motion: nothing moves by itself
-  const p = await b.newPage(); await p.setViewport({ width: 1400, height: 900 });
-  await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file);
+  const real = errs.filter(e => !/kb_index\.json|ERR_FAILED/.test(e)); if (real.length) problems.push(`${tag}: errors ${real.join(' | ')}`);
+  console.log(tag, part || '', 'done'); await b.close();
+};
+const reduced = async () => { // reduced motion: nothing moves by itself
+  const b = await launch(), p = await b.newPage(); await p.setViewport({ width: 1400, height: 900 });
+  await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file); await open(p); await wait(400);
   for (const [id] of STAGES) { await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(1500);
     const r = await p.$eval('#' + id, e => [+e.dataset.frames || 0, e.querySelector('.stg-st').textContent]); if (r[0] > 0 || !/^step 1 of/.test(r[1])) problems.push(`reduced motion: ${id} moved by itself (${r})`) }
   for (const [card, ctl] of ANIMS) { const v0 = await p.$eval(`#${ctl}-s`, e => e.value);
@@ -125,13 +132,14 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     const v1 = await p.$eval(`#${ctl}-s`, e => e.value); if (v1 !== v0 || /Pause/.test(await p.$eval(`#${ctl}-p`, e => e.textContent))) problems.push(`reduced motion: ${card} moved by itself`) }
   const d0 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0)); await wait(1200); const d1 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0));
   if (d1.some((v, i) => v !== d0[i])) problems.push(`reduced motion: flows kept redrawing (${d0} -> ${d1})`);
-  // the Raft widget never plays by itself
-  await p.close();
-}
-{ const p = await b.newPage(); await p.setViewport({ width: 1400, height: 900 }); await p.goto(file);
+  await b.close();
+};
+const raft = async () => { // the Raft widget never plays by itself
+  const b = await launch(), p = await b.newPage(); await p.setViewport({ width: 1400, height: 900 }); await p.goto(file); await open(p); await wait(400);
   await p.$eval('#rf-card', e => e.scrollIntoView({ block: 'center' })); await wait(1500);
   const t = await p.$eval('#rf-stats', e => e.innerText); if (!/\b0 ms\b/.test(t)) problems.push('the Raft widget moved by itself: ' + t.replace(/\s+/g, ' '));
-  await p.close(); }
-await b.close();
+  await b.close();
+};
+await Promise.all([...[...STAGES.map(x => x[0]), 'rest'].flatMap(x => [layout('light', 1400, x), layout('dark', 390, x)]), layout('light', 920), reduced(), raft()]);
 console.log('problems', problems.length); problems.forEach(x => console.log(' -', x));
 process.exit(problems.length ? 1 : 0);

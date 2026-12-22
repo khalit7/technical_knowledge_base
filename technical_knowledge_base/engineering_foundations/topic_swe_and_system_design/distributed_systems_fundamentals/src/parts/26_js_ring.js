@@ -46,5 +46,5 @@ window.DSF_RING=(function(){
   }
   RD.seg($('rd-ring-seg'),m=>{mode=m;draw()});
   ['rd-ring-n','rd-ring-v'].forEach(id=>$(id).addEventListener('input',draw));
-  RD.onRender(draw);RD.onResize(draw);draw();
+  RD.onRenderAdv(draw);RD.onResizeAdv(draw);draw();
 })();

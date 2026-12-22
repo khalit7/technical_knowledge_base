@@ -1,4 +1,4 @@
-// ---- Scene: Fig. 1, the hero (stg-hero): the chat product spread over machines. Three shards (key ranges as tinted glass plates), each a
+// ---- Scene: the hero (stg-hero): the chat product spread over machines. Three shards (key ranges as tinted glass plates), each a
 // leader and two followers with their logs; Ana's "hello" flowing to shard 2's leader and on to its followers, a read landing on the
 // lagging follower, and the etcd group that decides who leads each shard. Illustrative layout and log positions (100 "hi", 101 "hello"). ----
 (function(){
@@ -44,7 +44,7 @@
   }
   const full={cam:[.2,.66],bounds:[[-4.8,0,-1.6],[4.8,1.0,3.4]]};
   let st=null;const narrow=()=>st&&st.R&&st.R.W<520;
-  st=S3.stage({id:'stg-hero',list:'sx-hero',fig:'Fig. 1 · one product, many machines',cam:full.cam,bounds:full.bounds,aspect:.6,dur:1500,hold:4600,draw,
+  st=S3.stage({id:'stg-hero',list:'sx-hero',fig:'one product, many machines',cam:full.cam,bounds:full.bounds,aspect:.6,dur:1500,hold:4600,draw,
     margin:w=>w<520?[22,8,14,8]:[26,16,16,16],
     view:k=>narrow()?(k===2||k===3?{cam:[1.25,.95],bounds:[[-2.2,0,-1.5],[2.2,1.2,3.4]]}:{cam:[1.3,.95],bounds:k===4?[[-4.8,0,-3.6],[4.8,1.0,1.4]]:full.bounds}):k===2||k===3?{cam:[.12,.58],bounds:[[-2.6,0,-1.5],[2.2,1.2,3.4]]}:k===4?{cam:[.2,.7],bounds:[[-4.8,0,-3.6],[4.8,1.0,1.4]]}:full});
 })();

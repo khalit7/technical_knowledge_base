@@ -1,4 +1,4 @@
-// ---- Scene: Fig. 2, quorums (stg-q): N replicas on an arc, a write confirmed by W of them, a read that hears from R, drawn as the quorum
+// ---- Scene: quorums (stg-q): N replicas on an arc, a write confirmed by W of them, a read that hears from R, drawn as the quorum
 // widget draws it (the write lands on the first W replicas, the read takes the worst R, the last R), so the overlap R + W - N is the set
 // both touch. Settings are the widget's presets: Dynamo's (3,2,2), Cassandra ONE / ONE (3,1,1), QUORUM with 5 copies (5,3,3). ----
 window.DSF_QSTEPS=[{N:3,W:0,R:0},{N:3,W:2,R:0},{N:3,W:2,R:2},{N:3,W:1,R:1},{N:5,W:3,R:3}].map(s=>Object.assign(s,{ov:Math.max(0,s.R+s.W-s.N),ok:s.R+s.W>s.N}));
@@ -27,6 +27,6 @@ window.DSF_QSTEPS=[{N:3,W:0,R:0},{N:3,W:2,R:0},{N:3,W:2,R:2},{N:3,W:1,R:1},{N:5,
     if(k===1)R.label([CL[0],0,CL[2]+.3],'2 of 3 confirmed: write succeeds',{fs:13,b:1,c:P.good,dy:33,a:ew});
   }
   let st=null;const narrow=()=>st&&st.R&&st.R.W<520;
-  st=S3.stage({id:'stg-q',list:'sx-q',fig:'Fig. 2 · where a read meets a write',cam:[0,.7],bounds:[[-3.9,0,-1.5],[3.9,1.0,3.2]],aspect:.56,dur:1500,hold:4600,draw,
+  st=S3.stage({id:'stg-q',list:'sx-q',fig:'where a read meets a write',cam:[0,.7],bounds:[[-3.9,0,-1.5],[3.9,1.0,3.2]],aspect:.56,dur:1500,hold:4600,draw,
     margin:w=>w<520?[26,8,44,8]:[28,16,50,16],view:()=>narrow()?{cam:[0,1.05]}:null});
 })();

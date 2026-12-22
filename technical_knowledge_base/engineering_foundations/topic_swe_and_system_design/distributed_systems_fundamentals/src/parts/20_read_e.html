@@ -1,37 +1,36 @@
-
-<div class="s3sp"><div class="s3R"><div id="stg-q"></div></div><div class="s3L">
-<section id="rd-quorum">
-<h2>4. Quorums: N, R and W</h2>
-<p>In a leaderless system each piece of data is stored on <b>N</b> replicas. A write is sent to all N and counts as successful once <b>W</b> of them confirm. A read asks replicas and waits for <b>R</b> answers, then takes the newest version among them (every value carries a version). The rule that makes this work is one line:</p>
-<div class="fm"><div class="eq">R + W &gt; N</div><dl><dt>N</dt><dd>replicas that hold each item</dd><dt>W</dt><dd>replicas that must confirm a write</dd><dt>R</dt><dd>replicas a read must hear from</dd></dl></div>
-<p>If R + W &gt; N, every read set and every write set share at least R + W − N replicas, so at least one replica the read hears from has the latest successful write. This overlapping set is a <dfn id="d-quorum">quorum</dfn>. Amazon's Dynamo paper: "The common (N,R,W) configuration used by several instances of Dynamo is (3,2,2)" ({{DeCandia et al., SOSP 2007|https://www.allthingsdistributed.com/files/amazon-dynamo-sosp2007.pdf}}).</p>
-<ol class="sx" id="sx-q">
-<li><b>N = 3 copies of each item.</b> Every replica holds version v1 of the value (say, Ana's chat title). The client, or a coordinator acting for it, talks to all three.</li>
-<li><b>A write confirmed by W = 2.</b> The write of v2 is sent to all three and counts as successful once two confirm (r1 and r2). r3 has not got it yet, and nothing waits for it.</li>
-<li><b>A read that hears from R = 2.</b> Drawn at its worst: the read hears from r2 and r3, the two replicas it is least lucky with. R + W = 4 &gt; 3, so at least one of them (r2, glowing) holds v2, and the read keeps the newest version it hears.</li>
-<li><b>Cassandra ONE / ONE: R + W = 2 ≤ 3.</b> W = 1 and R = 1. The write reaches only r1; the read hears only from r3, which the write never reached, and returns v1 although the write "succeeded".</li>
-<li><b>QUORUM with 5 copies: (5, 3, 3).</b> Three of five for writes and three of five for reads still overlap in at least one replica (r3), and writes keep working with N − W = 2 replicas down, reads with N − R = 2.</li>
+<div class="s3sp"><div class="s3R"><div class="card s3stick" id="l9-sb-card">
+<div class="rd-ph">Two primaries: the same 10 credits are spent twice</div>
+<div id="l9-sb" class="l9-fig"></div>
+<p class="an-cap" id="l9-sb-cap"></p>
+<div class="an-ctl" id="l9-sb-ctl"></div>
+</div></div><div class="s3L">
+<section id="l9-fail">
+<h2><span class="num">4</span>Failover: how does a replica take over, and what can go wrong?</h2>
+<div class="dl-def"><b>Failover:</b> making a replica the new primary after the old one has failed. To <b>promote</b> a replica: to tell it to stop following and start taking writes. <b>Split brain:</b> two machines that both believe they are the primary, and both take writes.</div>
+<p><b>By hand, a failover is four steps, in this order.</b></p>
+<ol>
+<li><b>Decide that the primary is gone.</b> All you see is that it does not answer.</li>
+<li><b>Make sure it stays gone.</b> Turn the machine off from outside (through the cloud provider or its power switch), or cut it off from the app. This is called <b>fencing</b>. (Lesson 10 has another way: a right to write that runs out by itself.)</li>
+<li><b>Promote the replica.</b> In Postgres: <code>SELECT pg_promote();</code>. With several replicas, take the one that has received the most of the log.</li>
+<li><b>Point the app at it</b>, and build a new replica. The app connects to a name that you move, or to a proxy (a small server that passes every connection on). Or its driver gets both addresses, and can pick the machine that takes writes if told to.</li>
 </ol>
-
+<p>Promoting took about 0.1 s in our runs; in real life the time goes into the first two steps. People skip step 2, because the primary looks dead. But a dead machine and one you merely cannot reach look the same: silent.</p>
+<p><b>The worked instance:</b> we cut the network between the two machines, left the primary running, and promoted the replica without fencing. Then we sent messages through both.</p>
+<ol class="sx" id="sx-sb">
+<li><b>The setup.</b> User 7 has 10 credits, on both machines. One app process sits beside each.</li>
+<li><b>The network between them breaks.</b> The primary is healthy, but the replica hears nothing from it.</li>
+<li><b>Someone decides the primary is dead, and promotes the replica.</b> Nobody told the old primary. Now there are two.</li>
+<li><b>User 7 sends 20 messages through each side.</b> Each machine runs lesson 2's safe spend, and each stops correctly at zero credits: 10 messages accepted on the left, 10 on the right.</li>
+<li><b>The network is repaired.</b> 20 messages were accepted for 10 credits, and there are two versions of one account. The machines cannot merge them.</li>
+</ol>
+<p>Lesson 2's <code>UPDATE ... WHERE balance &gt;= 1</code> did its job on each machine. It protects a row in one database, and there were two. Now someone must choose one side, save what only the other has, and rebuild that one as a replica.</p>
+<div class="slogan">Silence is not death: fence the old primary before you promote a new one.</div>
+<div class="wrong"><div class="t">Tempting, but wrong: "let the replica promote itself when it has heard nothing for 10 seconds"</div>
+That is step 3 of the four steps, without step 2. If only the network between them is broken, you get the figure above. Two machines can never settle this: each sees the other silent. It takes a third party, and a rule that only a majority may decide (lesson 10); tools such as Patroni use it to fail over a Postgres automatically. A majority does not replace the fence: the old primary must still be stopped.</div>
+<details class="dl-chk"><summary><b>Check (optional):</b> you fenced the old primary, promoted the replica, and later start the old machine again. Can it just rejoin as a replica?</summary><div><p>Not if it holds writes the new primary never received, and it may: confirmed ones with asynchronous replication, unconfirmed ones even with synchronous. Its log has a stretch that the new primary's log lacks. Copy the new primary afresh, or use <code>pg_rewind</code>, which undoes the old machine's extra stretch and is faster for a large database. (It works only if the setting <code>wal_log_hints</code> or data checksums were on beforehand; in Postgres 17 both are off by default.) First save those extra writes somewhere: some may be confirmed messages that someone will ask for.</p><p>And with section 3's "any one of two", was the fence needed at all? Yes. A primary cut off from both replicas confirms no write (unless the wait is cancelled), but it still answers reads, with old data. And if it still reaches the other replica, it even goes on confirming writes.</p></div></details>
+<div class="box"><div class="t">AT SCALE</div><p>GitHub, 21 October 2018. A network connection on the US East Coast broke for 43 seconds. The failover software promoted databases on the West Coast, while the East Coast ones held writes that had not been copied: 954 in one busy cluster. Repairing it by hand took 24 hours and 11 minutes of degraded service. Afterwards GitHub stopped its software from promoting a primary in another region.</p></div>
+<div class="box iv"><div class="t">IN AN INTERVIEW</div><p>"What happens when your database's primary dies?" Say how much may be lost (asynchronous: whatever the replica lacks; synchronous to one of two: nothing confirmed). Say who decides, and how the old primary is fenced. Then say what the app does meanwhile: writes fail, reads can go on from the replicas.</p></div>
+<p class="recap"><b>So far:</b> a failover can lose writes, or make two primaries that both accept them; fence first, then promote. <b>Next:</b> we have now seen stale reads, lost writes and two primaries. What exactly may an app expect from a store with copies?</p>
+<p class="srcs">Sources: run split (<code>src/runs/l9_split.json</code>); promotion times: run failover and the course's shared run (c); PostgreSQL 17 documentation, "pg_rewind", target_session_attrs (both addresses) and "Failover" (it calls fencing "STONITH", Shoot The Other Node In The Head); GitHub, "October 21 post-incident analysis", 30 October 2018 (read 2026-12-22).</p>
 </section>
 </div></div>
-<div class="s3sp"><div class="s3L"><section id="rd-q-try">
-<h3>Try any N, R and W</h3>
-<p>Predict: with N = 3, can W = 1 and R = 2 ever miss the latest write? Set it and see; the read is drawn picking the worst replicas it could.</p>
-<p>The knobs trade against each other: lower W makes writes faster and keeps them working with more replicas down (N − W may be down), lower R does the same for reads (N − R).</p><details class="dp"><summary>Cassandra's consistency levels, read repair and anti-entropy <span class="mute">(optional)</span></summary><div><p>Cassandra exposes this per query as <dfn id="d-cl">consistency levels</dfn>: "QUORUM: A majority (n/2 + 1) of the replicas must respond", ONE, ALL, LOCAL_QUORUM (a majority in the local data centre) and others, and its docs call them "a version of Dynamo's R + W &gt; N consistency mechanism" ({{Apache Cassandra docs, Dynamo architecture|https://cassandra.apache.org/doc/latest/cassandra/architecture/dynamo.html}}). Replicas that missed a write catch up by <b>read repair</b> (a read that sees an old version writes the new one back) and by <b>anti-entropy</b>: background comparison of Merkle trees, hash trees that let two replicas find differing ranges without sending all the data (Dynamo, Table 1).</p></div></details>
-<div class="corr"><div class="t">R + W &gt; N is not the same as strong consistency</div>It guarantees overlap, not linearisability (defined <a href="#rd-cons">below</a>). Abadi: by increasing R + W such systems "gain more consistency at the expense of latency (although they cannot achieve full consistency as defined by Gilbert and Lynch, even if R + W &gt; N)" ({{Abadi, IEEE Computer, Feb 2012|https://www.cs.umd.edu/~abadi/papers/abadi-pacelc.pdf}}). The gaps: two concurrent writes, settled by timestamps (Cassandra uses "a simpler last-write-wins model where every mutation is timestamped", so a skewed clock picks the winner); a write that reached fewer than W replicas reports failure but is not rolled back where it landed; and a <b>sloppy quorum</b>, Dynamo's choice under failures, accepts writes on replicas outside the usual N ("hinted handoff") so the overlap no longer holds.</div>
-<p class="small mute">Discord, which read and wrote "with quorum consistency level" on Cassandra, also found that one slow replica in a busy partition slowed everyone ("discord-2023" in the parent's Case files).</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="widget" id="rd-q-card">
-<h4>Overlap is guaranteed only when R + W &gt; N</h4>
-<div class="ctl">
-<label>N, replicas <b id="rd-q-nv"></b><input type="range" id="rd-q-n" min="1" max="7" value="3"></label>
-<label>W, write confirmations <b id="rd-q-wv"></b><input type="range" id="rd-q-w" min="1" max="3" value="2"></label>
-<label>R, read answers <b id="rd-q-rv"></b><input type="range" id="rd-q-r" min="1" max="3" value="2"></label>
-</div>
-<div class="chips" id="rd-q-pre"><button data-p="3,2,2">Dynamo (3,2,2)</button><button data-p="3,1,1">Cassandra ONE / ONE</button><button data-p="5,3,3">QUORUM with 5 copies</button><button data-p="3,3,1">Write ALL, read ONE</button></div>
-<div id="rd-q-svg" class="rd-svg"></div>
-<div class="out" id="rd-q-out"></div>
-<p class="small" id="rd-q-cap"></p>
-</div></div></div></div>
-

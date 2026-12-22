@@ -1,31 +1,60 @@
-<div class="s3sp"><div class="s3R"><div id="stg-fence"></div></div><div class="s3L">
-<section id="rd-lease">
-<h2>8. Leases and fencing tokens</h2>
-<p>Most systems do not run consensus on every write. They use it to elect one leader, then let that leader work alone. To make "one leader" survive crashes, leadership is a <dfn id="d-lease">lease</dfn>: permission that expires after a fixed time (the TTL, time to live) unless renewed. If the leader dies, the lease runs out and someone else takes it. DynamoDB works this way per partition: its replication group "uses Multi-Paxos for leader election and consensus", and "Once elected leader, a replica can maintain leadership as long as it periodically renews its leadership lease" ({{Elhemali et al., USENIX ATC 2022|https://www.usenix.org/system/files/atc22-elhemali.pdf}}).</p>
-<p>The trap is the pause from section 1. A lease holder that freezes does not know its lease ran out. When it wakes, it carries on writing as if it were still the leader. Martin Kleppmann's 2016 analysis of the Redlock algorithm walks through this with a garbage-collection pause and gives the fix ({{Kleppmann, How to do distributed locking, 2016-02-08|https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html}}): every time the lock is granted, the lock service hands out a number that only grows, a <dfn id="d-fence">fencing token</dfn>, and the storage rejects any write carrying a token lower than one it has already seen: "the storage server remembers that it has already processed a write with a higher token number (34), and so it rejects the request with token 33." Predict before stepping: in the "lease only" run, what is Ana's balance at the end, and what should it be?</p>
-<div class="seg" id="fc-seg"><button data-m="0" class="on">Before: lease only</button><button data-m="1">After: fencing token</button></div>
-<ol class="sx" id="sx-fence-0">
-<li><b>Worker 1 gets the lease.</b> Worker 1 must charge Ana 10 credits. It takes the lease (TTL 10 s) and receives token 33. It reads her balance: 100.</li>
-<li><b>Worker 1 freezes.</b> A long garbage-collection pause stops Worker 1 mid-task. It still has "100" in memory and believes it holds the lease. It cannot notice time passing.</li>
-<li><b>The lease expires; Worker 2 takes it.</b> The lock service has not heard from Worker 1 for 10 s, so the lease expired. Worker 2, which must charge Ana 60 credits, takes the lease and receives token 34.</li>
-<li><b>Worker 2 writes 100 − 60 = 40.</b> Correct so far: the storage now holds 40.</li>
-<li><b>Worker 1 wakes and writes 100 − 10 = 90.</b> Its code continues from the next line. Without a check, the storage accepts the write: the balance is 90 and the 60-credit charge has vanished; it should end at 30 (100 − 60 − 10). Two workers both "held the lock".</li>
-</ol>
-<ol class="sx" id="sx-fence-1" hidden>
-<li><b>Worker 1 gets the lease.</b> Worker 1 must charge Ana 10 credits. It takes the lease (TTL 10 s) and receives token 33. It reads her balance: 100.</li>
-<li><b>Worker 1 freezes.</b> A long garbage-collection pause stops Worker 1 mid-task. It still has "100" in memory and believes it holds the lease. It cannot notice time passing.</li>
-<li><b>The lease expires; Worker 2 takes it.</b> The lock service has not heard from Worker 1 for 10 s, so the lease expired. Worker 2, which must charge Ana 60 credits, takes the lease and receives token 34.</li>
-<li><b>Worker 2 writes 100 − 60 = 40.</b> Correct so far: the storage now holds 40 and remembers the highest token it has seen, 34.</li>
-<li><b>Worker 1 wakes; the storage rejects token 33.</b> The storage has already seen 34, so 33 must belong to an expired lease: rejected. The balance stays 40. Worker 1 gets an error, re-takes the lease (token 35) and reads the balance again.</li>
-</ol>
-<p class="small mute"><span class="ill">Illustrative</span> amounts and timing; the tokens 33 and 34 are Kleppmann's.</p>
-
-<p>Real evidence that this matters:</p>
-<ul>
-<li><b>Jepsen, etcd 3.4.3 (2020-01-30):</b> "etcd locks are fundamentally unsafe". With "two-second leases TTLs, five concurrent processes, and process pauses every five seconds, we could reliably induce the loss of ~18% of acknowledged updates", and short TTLs of 1 to 3 seconds "generally failed to provide mutual exclusion after only a few minutes of testing, even in healthy clusters". The fix Jepsen names: "users can use the revision of their lock key as a globally ordered fencing token" (Google's Chubby calls these sequencers; in ZooKeeper, Kleppmann suggests the zxid).</li>
-<li><b>AWS, 19 October 2025:</b> two DynamoDB DNS automation workers raced; a slow one had checked its plan was newer than the live one, but "The check that was made at the start of the plan application process ... was stale by this time", and it overwrote a newer plan, leaving the regional endpoint with an empty DNS record for hours ({{AWS summary|https://aws.amazon.com/message/101925/}}; "aws-2025-dns" in the parent's Case files). A check made on old information is not a check; the store itself must reject the older write, which is exactly what a fencing token does.</li>
-</ul>
-<div class="corr"><div class="t">Correction to the old page</div>The old page advised taking a lease from etcd or ZooKeeper and to "keep the lease TTL well above GC pauses". A long TTL makes the failure rarer, not impossible: a pause can always outlast it, and Jepsen showed mutual exclusion failing even "in healthy clusters". The old page's next sentence is the real fix and is kept: fence every write with a monotonically increasing token, checked by the storage. Jepsen adds that this gives isolation but "does not guarantee atomicity": a holder that dies halfway through a multi-step update still leaves a half-done state.</div>
-<p>Kleppmann's other useful distinction: a lock for <b>efficiency</b> (stop two workers doing the same job twice; an occasional double is harmless) can be simple, even a single Redis key; a lock for <b>correctness</b> (two writers would corrupt data) needs consensus plus fencing.</p>
+<section id="l9-which">
+<h2><span class="num">8</span>Which of the app's data may be read from a copy?</h2>
+<p><b>Ask one question of every read: what is the worst that happens if this answer is 30 seconds old?</b> If the answer is "someone sees an old page", use a replica. If it is "we act on it and cannot take it back", use the primary.</p>
+<div class="tw"><table class="dl-t">
+<tr><th>The read</th><th>Where</th><th>Why</th></tr>
+<tr><td>Your own conversations and messages</td><td>A replica, with section 2's position test</td><td>Someone else's delay is invisible to you; your own missing message is not</td></tr>
+<tr><td>A conversation someone shared with you</td><td>A replica, for each user always the same one</td><td>A message may come late, but must not vanish again (section 2)</td></tr>
+<tr><td>The balance shown on the screen</td><td>A replica, with the position test</td><td>It is information; nothing is decided on it</td></tr>
+<tr><td>The balance checked before a spend</td><td><b>The primary</b>, inside the UPDATE itself</td><td>A check on a copy and a spend on the primary is lesson 2's lost update, with a longer gap</td></tr>
+<tr><td>Job claims, idempotency keys, the outbox</td><td><b>The primary</b></td><td>"Has this been done already?" must see the latest write, or it is done twice</td></tr>
+<tr><td>Is this user blocked? Is this access token withdrawn?</td><td><b>The primary</b></td><td>A stale "no" lets someone in who was just shut out</td></tr>
+<tr><td>Usage counts on a dashboard, weekly reports</td><td>A replica kept for reports</td><td>Old is fine, and a long report holds up only its own replica</td></tr>
+<tr><td>Usage counts that become a bill</td><td>A replica, a day later</td><td>A message dated 31 January can commit on 1 February, after the sum was made. So wait until January's transactions have finished (<code>pg_stat_activity</code> on the primary shows when each open one began). Then note the primary's position, and sum on a replica that has passed it</td></tr>
+</table></div>
+<p><b>And the writes.</b> All go to the primary. We would run two replicas and wait for any one of them: well under a millisecond more per commit here, and no confirmed message or credit is lost with one machine. A third, asynchronous, takes the reports.</p>
+<details class="dl-chk"><summary><b>Check (optional):</b> a colleague caches the balance in Redis for 60 s (lesson 6) and calls it "just a cache, not a replica". Which of the rules above apply to it?</summary><div><p>All of them. A cache is one more copy that is a little behind, up to its 60 s, and it does not even replay changes in order. Show the balance from it if you like; never spend on it. After a user's own spend, delete the entry or skip the cache, or they will see the old number.</p></div></details>
+<p class="srcs">Our recommendation, from this page's runs: sections 2 to 4.</p>
 </section>
-</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l9-sum">
+<h2>Summary for later</h2>
+<div class="sum">
+<div class="slogan">A copy is always a little behind; decide who may read it.</div>
+<p><b>This lesson's 7 core ideas:</b></p>
+<ol class="dl-core">
+<li><b>Replication:</b> the primary takes the writes; a replica receives its write-ahead log and replays it in the same order. It buys a spare and more reads, not more writes or a backup.</li>
+<li><b>Replication lag and read-your-writes:</b> read at once after a write, the replica was stale; in our run 20 ms was enough, but the lag has no upper limit: one report made it @ST_WORST0@ s. Remember the log position of a user's last write, and read a replica only if it has passed it.</li>
+<li><b>Asynchronous and synchronous replication:</b> asynchronous can lose confirmed writes (500 of 500 with the replica cut off); synchronous cannot, but costs a round trip per commit (@CO_ASYNC@ to @CO_SYNC@ ms here) and stops the writes when its only replica stops. Two replicas, wait for any one.</li>
+<li><b>Failover:</b> decide, fence, promote, repoint. Without the fence there can be two primaries: 20 messages accepted for 10 credits.</li>
+<li><b>Consistency models:</b> linearizable (as if one copy: a finished write is seen by all later reads), causal (no effect before its cause, no own write missed), eventual (the copies agree in the end).</li>
+<li><b>Quorums:</b> write quorum + read quorum &gt; copies, so a read meets every finished write. Not linearizable by itself, and no protection against two writes at once.</li>
+<li><b>CAP and PACELC:</b> in a partition, a cut-off copy answers with what it has or refuses; otherwise, a surely fresh read costs a round trip.</li>
+</ol>
+<p><b>The puzzle, answered.</b></p>
+<div class="tw"><table class="dl-t">
+<tr><th>Measured</th><th>Why</th><th>Section</th></tr>
+<tr><td>@PZ_STALE@ of @PZ_N@ reads old, right after the write</td><td>The primary answers before the replica has replayed the change. Read the replica only if it has passed the user's log position</td><td class="n">1, 2</td></tr>
+<tr><td>500 confirmed messages gone</td><td>They were on one disk when they were confirmed. Wait for one of two replicas before confirming</td><td class="n">3</td></tr>
+</table></div>
+<details class="why"><summary>The lesson's terms in one table</summary><div><div class="tw"><table class="dl-t">
+<tr><th>Term</th><th>Meaning</th></tr>
+<tr><td>Primary; replica; replication</td><td>Takes the writes; a copy that follows it; keeping copies the same while the data changes</td></tr>
+<tr><td>Write-ahead log; log position; replay</td><td>Every change, in order, on disk; a place in it, a number that only grows; making the logged changes in the tables</td></tr>
+<tr><td>Replication lag; stale read; read-your-writes; monotonic reads</td><td>How far behind; a read that misses a finished write; you see your own changes; you never go back in time</td></tr>
+<tr><td>Asynchronous; synchronous replication</td><td>Confirm after the primary's disk; confirm after a replica's disk too</td></tr>
+<tr><td>Failover; promote; fencing; split brain</td><td>A replica takes over; tell it to take writes; make sure the old primary cannot act; two primaries at once</td></tr>
+<tr><td>History; consistency model</td><td>What the clients saw, with times; a promise about which histories can happen</td></tr>
+<tr><td>Leaderless; write quorum; read quorum; read repair</td><td>No primary; how many copies must confirm a write; how many must answer a read; a read that brings old copies up to date</td></tr>
+<tr><td>Network partition; available (in CAP)</td><td>The network splits the machines into groups; every running machine answers every request</td></tr>
+</table></div></div></details>
+<p><b>You can now</b> send each read to the right copy; choose what a commit waits for, and say what is lost when a machine dies; run a failover without making two primaries; name a store's promise by the histories it allows; and pick quorums.</p>
+</div>
+<p><b>What is still broken, and next: lesson 10, Partitions, clocks and consensus.</b> When the machines cannot reach each other, who decides which one is the primary? And when the data or the writes outgrow one machine, how do you split them (into partitions, in lesson 8's sense)? Until that lesson is published, its material is in the {{Advanced tab|#t-adv}}, in the blocks marked "Lesson 10".</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">The growing diagram: this lesson's block</div>
+<div id="l9-sumsys"></div>
+<p class="an-cap">This lesson's block: a replica that follows Postgres, answers reads that may be a little old, and stands ready to take over.</p>
+</div></div></div></div>

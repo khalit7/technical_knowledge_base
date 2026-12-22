@@ -29,5 +29,5 @@
     cap.innerHTML='<b>'+s.k+'.</b> '+s.c+' <span class="mute">The app server\'s side (left) is the same in all four: a request, silence, a timeout.</span>';
   }
   RD.seg(document.getElementById('rd-net-seg'),v=>{m=+v;draw()});
-  RD.onRender(draw);RD.onResize(draw);draw();
+  RD.onRenderAdv(draw);RD.onResizeAdv(draw);draw();
 })();

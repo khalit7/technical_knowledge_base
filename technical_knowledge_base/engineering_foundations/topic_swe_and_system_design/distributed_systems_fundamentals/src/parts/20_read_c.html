@@ -1,26 +1,46 @@
-<div class="s3sp"><div class="s3L"><section id="rd-clock">
-<h2>2. Time and order without a shared clock</h2>
-<p>Last-write-wins, leases and "which happened first?" all need an order of events across machines, and wall clocks cannot give it reliably. Two ways out: give up physical time and track cause and effect (<b>logical clocks</b>), or keep physical time but bound its error (<b>hybrid and bounded clocks</b>).</p>
-<p>Leslie Lamport (1978) defined <dfn id="d-hb">happened-before</dfn> (→): a → b if a came before b on the same machine, or a is sending a message and b is receiving it, or there is a chain of these. If neither a → b nor b → a, the events are <dfn id="d-concurrent">concurrent</dfn>: neither could have influenced the other.</p>
-<ul>
-<li>A <dfn id="d-lamport">Lamport clock</dfn> is one counter per machine: add one at every event; put the counter on every message; on receiving, set yours to max(yours, received) + 1. It satisfies Lamport's "Clock Condition. For any events a, b: if a→b then C(a) &lt; C(b)", and he points out the converse fails: "we cannot expect the converse condition to hold as well" ({{Lamport, CACM 1978|https://lamport.azurewebsites.net/pubs/time-clocks.pdf}}). A smaller number does not mean "happened before"; it may be concurrent.</li>
-<li>A <dfn id="d-vector">vector clock</dfn> keeps one counter <i>per machine</i>: add one to your own entry at every event; on receiving, take the element-wise maximum, then add one to your own. Now a → b exactly when a's vector is ≤ b's in every entry (and differs somewhere); if each is larger somewhere, they are concurrent. The cost is one number per participant on every message. Dynamo used vector clocks to keep concurrent versions of an item side by side for the application to merge (the shopping cart that keeps both additions); Cassandra chose last-write-wins timestamps instead.</li>
-</ul>
-
-<ul>
-<li><dfn id="d-hlc">Hybrid logical clocks</dfn> (Kulkarni et al., 2014) pair the wall-clock time with a small logical counter: they capture causality like a Lamport clock while staying close to real time, and fit in a 64-bit timestamp ("HLC captures the causality relationship like logical clocks ... Moreover HLC fits in to 64 bits NTP timestamp format", {{Kulkarni et al.|https://cse.buffalo.edu/tech-reports/2014-04.pdf}}). CockroachDB uses them.</li>
-<li><dfn id="d-truetime">TrueTime</dfn> (Google Spanner) returns not a time but an interval, [earliest, latest], guaranteed to contain the true time, from GPS receivers and atomic clocks in every data centre. In 2012 the uncertainty ε was "typically a sawtooth function of time, varying from about 1 to 7 ms over each poll interval" (the 6 ms climb is the drift budget above). Spanner then <b>waits out the uncertainty</b> before making a commit visible (<dfn id="d-commitwait">commit wait</dfn>), so any transaction that starts after another finished gets a larger timestamp. That is how it offers external consistency, under which "the system behaves as if all transactions run sequentially" ({{Spanner docs, TrueTime and external consistency|https://docs.cloud.google.com/spanner/docs/true-time-external-consistency}}). Better clocks mean shorter waits.</li>
-</ul>
-<details class="dp"><summary>Clock bounds in CockroachDB and on AWS <span class="mute">(optional)</span></summary><div>
-<p>CockroachDB still needs synchronised clocks: when a node's clock is off from at least half the others "by 80% of the maximum offset allowed, it spontaneously shuts down. This offset defaults to 500ms", with 250 ms recommended for new clusters ({{CockroachDB operational FAQs|https://docs.cockroachlabs.com/docs/stable/operational-faqs}}).</p>
-<p>In November 2023 AWS announced "microsecond-level clock accuracy on supported Amazon EC2 instances" and ClockBound, an open-source daemon that reports the time with an error bound, TrueTime-style ({{AWS Compute Blog, 16 Nov 2023|https://aws.amazon.com/blogs/compute/its-about-time-microsecond-accurate-clocks-on-amazon-ec2-instances/}}).</p>
-</div></details>
+<div class="s3sp"><div class="s3L">
+<section id="l9-lag">
+<h2><span class="num">2</span>Replication lag and read-your-writes: who notices that the copy is behind?</h2>
+<div class="dl-def"><b>Replication lag:</b> how far a replica is behind its primary, in time. A <b>stale read</b>: a read that returns an old value because the replica has not replayed the newest change yet. <b>Read-your-writes:</b> the promise that a user who has changed something sees that change in every later read of their own. It promises nothing about other people's changes.</div>
+<p><b>How soon after a write is it safe to read the replica?</b> We changed user 7's balance on the primary, waited between 0 and 50 ms, and read the balance on the replica. Meanwhile the app's traffic ran, 222 messages a second.</p>
+<p>With no wait, @PZ_STALE@ of @PZ_N@ reads were stale. After a wait of 5 ms, @P5@ were stale; after 10 ms, @P10@; after 20 ms, none. (Little of that is travel; we did not measure the rest.) So on a good day the danger is a handler that writes, then reads the replica in the same request.</p>
+<h3>The lag has no upper limit</h3>
+<p><b>One long report can stall the whole replica.</b> Replicas are where people run slow reports. Here a report was reading the table <code>messages</code> on the replica when we ran a migration on the primary, adding an empty column to the same table. (A <b>migration</b> is a change to a table's structure.) For that change Postgres briefly needs the table with nobody reading it. On the primary that took @ST_MIG@ ms. On the replica the report was in the way, so the replay stopped and waited.</p>
+<p>Everything later in the log waited too, even changes to other tables. In the lower chart the replica fell further behind every second, up to @ST_WORST@ s. Then Postgres cancelled the report, and the replica caught up within a second. For half a minute its balance was out of date, and no read returned an error. <b>The 30 s are a setting for this one cause</b>, a query in the way of the replay. A slow network or an overloaded replica has no such limit.</p>
+<div class="slogan">A copy is always a little behind; decide who may read it.</div>
 </section></div>
-<div class="s3R"><div class="s3side"><div class="widget" id="rd-clk-card">
-<h4>Lamport numbers order everything, so they cannot say "concurrent"; vectors can</h4>
-<p class="try"><b>Predict:</b> event b1 has Lamport number 3 and c1 has 1. Did c1 happen before b1? Tap the two events, then switch to vectors.</p>
-<div class="seg" id="rd-clk-seg"><button data-m="lamport" class="on">Before: Lamport clocks</button><button data-m="vector">After: vector clocks</button></div>
-<div id="rd-clk-svg" class="rd-svg"></div>
-<p class="small" id="rd-clk-cap"></p>
-<p class="small mute">Click (tap) two events to compare them. Three machines A, B, C; arrows are messages. The labels are computed by the rules above; <code>src/recompute.py</code> recomputes them.</p>
+<div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">A few milliseconds after a write, the replica usually has it</div>
+<div id="l9-pause" class="l9-fig"></div>
+<p class="an-cap">Setup: a balance is changed on the primary, and read on the replica after a wait. Share of @PZ_N@ reads that were stale, one repeat. The repeats differ: with no wait @PA_0@, at 5 ms @PA_5@.</p>
+</div><div class="card" style="margin-top:12px">
+<div class="rd-ph">One report on the replica, and it falls @ST_WORST0@ s behind</div>
+<div id="l9-stall" class="l9-fig"></div>
+<p class="an-cap">Setup: a new balance is written on the primary every 100 ms and read on the replica.  The report starts at 8 s, the migration at 10 s, and the replica cancels the report at @ST_END@ s. The worst lag was the same in all three repeats.</p>
 </div></div></div></div>
+<section id="l9-ryw">
+<h3>The fix: read the replica only when it has your last write</h3>
+<p>A fixed wait fails in a stall. The log position gives an exact test: after a user's write, remember for that user how far the primary's log has got. Read the replica only if it has replayed that far, else the primary.</p>
+<p>In Postgres, <code>pg_current_wal_lsn()</code> gives the primary's position, asked for once the write has committed, and <code>pg_last_wal_replay_lsn()</code> how far the replica has replayed. (WAL is the write-ahead log, LSN its name for a position.) The <code>::text::pg_lsn</code> only turns the remembered text back into a position. In the code, <code>copy</code> is the replica.</p>
+<pre class="code">@CODE@</pre>
+<p>The app keeps <code>position</code> where the user's next request will find it: in a cookie (a small value the browser sends back with each request), or on the server under the user's id, so that it also works on their phone.</p>
+<p><b>The worked instance:</b> user 7 spends a credit and reads the balance 0 to 20 ms later, repeatedly, on a healthy replica and during a stall.</p>
+<div class="tw"><table class="dl-t">
+<tr><th>Where the balance is read</th><th>Healthy: stale reads</th><th>Healthy: answered by the replica</th><th>Stall: stale reads</th><th>Stall: answered by the replica</th></tr>
+<tr><td>Always the replica</td><td class="n">@PO_COPY@</td><td class="n">@PO_COPY_R@</td><td class="n">@PS_COPY@</td><td class="n">@PS_COPY_R@</td></tr>
+<tr><td>The replica if it has this user's position, else the primary</td><td class="n hi">@PO_CHECK@</td><td class="n">@PO_CHECK_R@</td><td class="n hi">@PS_CHECK@</td><td class="n">@PS_CHECK_R@</td></tr>
+</table></div>
+<p class="small mute">One repeat; stale reads were 0 in all three with the position test. Each row had its own reads, so the rows do not match one to one.</p>
+<p>In the stall, the test moved this user's reads to the primary. A user who has not written has no position, always reads the replica, and still read old data: the promise covers only your own writes.</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "the lag is a few milliseconds, so wait 20 ms and then read"</div>
+The replica above was also only milliseconds behind, until the report started.</div>
+<details class="why"><summary>Why not have the replica wait until it catches up, or send everyone to the primary for a while?</summary><div>
+<p>Both are used. Waiting on the replica until it reaches the position keeps the read off the primary, and usually costs about a millisecond (1.0 ms at the median, in an earlier run with the same two databases); but in a stall it needs a time limit and then the primary anyway. Sending a user to the primary for, say, 5 seconds after each write needs no position at all, but is wrong whenever the lag exceeds the 5 seconds. The test above needs neither number. (If other writes slip in before the app asks for the position, the test is too strict, never too weak.)</p>
+<p>Whatever you choose, limit how many reads can move to the primary at once. If the replicas carry most of the reads and all fall behind together, the primary gets the full load, like lesson 6's database behind an empty cache.</p></div></details>
+<details class="why"><summary>With two replicas, can a page go back in time?</summary><div>
+<p>Yes. Ben reads Ana's shared conversation from replica A, which has her newest message. He refreshes, the request goes to replica B, which is further behind, and the message is gone. He wrote nothing, so read-your-writes does not help him. The promise he is missing is called <b>monotonic reads</b>: once you have seen something, you never see an older state. The simple fix is to send each user always to the same replica. The other fix is the position again: remember the position the last <i>read</i> came from. {{Advanced A2|#t-adv}} plays both problems step by step.</p></div></details>
+<details class="dl-chk"><summary><b>Check (optional):</b> the app process dies after the spend is committed, but before it has sent the position to the browser. What does the user see next?</summary><div><p>The user got an error or no answer, and the browser holds no new position. The next read may come from a replica that does not have the spend yet, so the balance can look unspent for a moment. No credit is lost, and it corrects itself. It is one more reason why the retry must carry lesson 7's idempotency key: the user cannot tell from the balance whether the message went through.</p></div></details>
+<div class="box"><div class="t">AT SCALE</div><p>GitLab sends a user's reads to the primary after a write, until the replicas have caught up, "for up to 30 seconds". If a replica needs longer, that user can see old data again. A replica more than 60 s behind is skipped for everyone, unless it lacks only a little data (8 MB; both are defaults).</p></div>
+<p class="recap"><b>So far:</b> the lag has no upper limit; a user's own writes are safe to read from a replica that has passed their log position. <b>Next:</b> a stale read is over in a moment. What if the primary dies while the replica is behind?</p>
+<p class="srcs">Sources: runs pause, stall and policy, this page's <code>src/lab/l9_runs.py</code> (<code>src/runs/l9_pause.json</code>, <code>l9_stall.json</code>, <code>l9_policy.json</code>; code in <code>src/lab/l9_code.py</code>); the wait of 1.0 ms: the course's shared run (c), <code>src/world/runs/replica.json</code>; PostgreSQL 17 documentation, "Hot Standby", on query conflicts and max_standby_streaming_delay; GitLab documentation, "Database load balancing", and its source, load_balancing/host.rb (both read 2026-12-22).</p>
+</section>

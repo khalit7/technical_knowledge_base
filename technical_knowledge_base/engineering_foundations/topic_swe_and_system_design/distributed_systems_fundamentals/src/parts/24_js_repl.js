@@ -48,5 +48,5 @@
   }
   const A=RD.anim({card:'rd-repl-card',ctl:'rd-repl-ctl',n:M[0].steps.length,draw:draw,ms:4200,label:'Replication step',list:'sx-repl-0'});
   RD.seg(document.getElementById('rd-repl-seg'),v=>{mode=+v;for(let j=0;j<4;j++)document.getElementById('sx-repl-'+j).hidden=j!==mode;A.reset(M[mode].steps.length,'sx-repl-'+mode)});
-  RD.onResize(()=>A.redraw());
+  RD.onResizeAdv(()=>A.redraw());
 })();

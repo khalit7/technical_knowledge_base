@@ -1,37 +1,63 @@
-<div class="s3sp"><div class="s3L"><section id="rd-cap">
-<h2>6. CAP read correctly, and PACELC</h2>
-<p>CAP is the most quoted and most misquoted result in the field. Eric Brewer conjectured it in 2000; Seth Gilbert and Nancy Lynch proved it in 2002 ({{Gilbert and Lynch, 2002|https://users.ece.cmu.edu/~adrian/731-sp04/readings/GL-cap.pdf}}). Their theorem, in their terms: in an asynchronous network where messages can be lost, it is impossible to implement a read/write object that guarantees both</p>
+<div class="s3sp"><div class="s3R"><div class="card s3stick" id="l9-qs-card">
+<div class="rd-ph">Two of three to write, two of three to read: the sets always share a copy</div>
+<div id="l9-qs" class="l9-fig"></div>
+<p class="an-cap" id="l9-qs-cap"></p>
+<div class="an-ctl" id="l9-qs-ctl"></div>
+</div></div><div class="s3L">
+<section id="l9-quo">
+<h2><span class="num">6</span>Quorums: how can copies work without a primary?</h2>
+<div class="dl-def"><b>A quorum:</b> the number of copies that must answer before an operation counts as done. The <b>write quorum</b> is that number for a write, the <b>read quorum</b> for a read. In a <b>leaderless</b> store there is no primary: a client sends each write to all copies of the item, and each read to several.</div>
+<p><b>With no primary there is no failover:</b> with write and read quorum 2 of three, any one machine can die, and reads and writes simply go on. That is why people choose it. (When it returns, the others send it what it missed; a regular comparison of all copies catches the rest.) The price is that no copy is surely up to date. Cassandra is a well-known store of this kind. Every value is stored with a version, there the time of the write on some machine's clock. A reader asks several copies, and keeps the newest version it hears. How many copies are enough?</p>
+<ol class="sx" id="sx-qs">
+<li><b>The setup.</b> Three copies of one title, all holding version 1, "New". (The numbers 1, 2, 3 stand for times.) Write quorum 2, read quorum 2.</li>
+<li><b>A write.</b> Ana sets "Trip", version 2. It goes to all three copies. Copies 1 and 2 answer, so the write is done. Copy 3 is slow and still has version 1.</li>
+<li><b>An unlucky read still finds it.</b> Ben's read hears from copies 2 and 3. They disagree; version 2 is newer, so he gets "Trip".</li>
+<li><b>Now a write that is only half done.</b> Ana sets "Rome", version 3. So far only copy 1 has it, and the write has not returned. (Copy 3 has by now received "Trip".)</li>
+<li><b>Two reads, one after the other.</b> Cy hears from copies 1 and 2, and gets "Rome". After that, Di hears from copies 2 and 3, and gets "Trip". The new title, then the old one.</li>
+</ol>
+<p><b>Why step 3 always works.</b> Only one copy lacks the write, so a reader who asks two copies meets one that has it. Call the copies that answered a write its <b>write set</b>, and those that answered a read its <b>read set</b>. For any number of copies:</p>
+<div class="fm"><div class="eq">write quorum + read quorum &gt; number of copies</div><div class="small mute">then every read set shares at least one copy with every write set. Here 2 + 2 &gt; 3. With 1 + 1 a read can miss the write.</div></div>
+<div class="tw"><table class="dl-t">
+<tr><th>Three copies: write quorum, read quorum</th><th>Pairs of write set and read set that share a copy</th><th>Writes work with</th><th>Reads work with</th></tr>
+<tr><td>2 and 2</td><td class="n">9 of 9</td><td>1 down</td><td>1 down</td></tr>
+<tr><td>3 and 1</td><td class="n">3 of 3</td><td>none down</td><td>2 down</td></tr>
+<tr><td>1 and 2</td><td class="n">6 of 9</td><td>2 down</td><td>1 down</td></tr>
+<tr><td>1 and 1</td><td class="n">3 of 9</td><td>2 down</td><td>2 down</td></tr>
+</table></div>
+<p class="small mute">Nine pairs: three possible write sets times three read sets. With write quorum 3 there is one write set.</p>
+<div class="slogan">If the write set and the read set must overlap, someone you ask has the newest value.</div>
+<p><b>What the overlap promises:</b> a read that starts after a write has <i>finished</i> hears of that write.</p>
+<p><b>What it does not promise:</b></p>
 <ul>
-<li><b>C</b>onsistency, meaning precisely <b>linearisability</b> ("atomic" consistency), and</li>
-<li><b>A</b>vailability, meaning <b>every request received by a non-failing node gets a response</b> (not "the system is mostly up"),</li>
+<li><b>It is not linearizable by itself.</b> Step 5 is history 2 of section 5: while a write is under way, a later reader can get an older value. The cure for step 5 is <b>read repair</b>: a read that sees copies disagree first brings a quorum up to date, and only then answers. In step 5, Cy's read would first write "Rome" to copy 2; then any two copies Di asks include one that has it. Cassandra does this by default, and promises that one quorum read never returns something older than the one before it.</li>
+<li><b>A failed write is not undone.</b> If a write reaches one copy and then fails, that copy keeps it, and a later read may still find it.</li>
+<li><b>Two writes at the same time do not combine.</b> One version wins and the other vanishes. Two users of one account who spend at once both write "9 credits": lesson 2's lost update, with no row lock to stop it.</li>
 </ul>
-<p>in all executions, including those where the network <b>P</b>artitions. The proof is the picture below: split the replicas into two groups that cannot talk; a write lands in one group; a read arrives in the other. To be available the second group must answer, and it cannot know the new value, so it answers with the old one and breaks linearisability. To stay linearisable it must refuse, and so it is not available.</p>
-
-<div class="corr"><div class="t">What CAP does not say</div><ul class="tight">
-<li><b>Not "pick two of three".</b> You cannot opt out of partitions; they happen. The real statement: <i>during</i> a partition, a system that keeps linearisability must refuse some requests. Brewer himself: "you only need forfeit something during an actual partition" ({{Brewer, 2017|https://storage.googleapis.com/gweb-research2023-media/pubtools/pdf/45855.pdf}}).</li>
-<li><b>Its C and A are narrow.</b> A system that is neither linearisable nor CAP-available (most real databases in some configuration) is not "breaking" CAP; CAP simply says nothing about it. Causal consistency can be available under partition; linearisability cannot.</li>
-<li><b>"CA" is a label for "we assume partitions are rare".</b> Brewer on Spanner: "It is technically a CP system", yet "effectively CA" because Google's network makes partitions so rare that users do not write code for them; he cites Chubby at "an average availability of 99.99958%" and Spanner incidents with the network category "under 8%".</li>
-<li><b>It says nothing about latency</b>, which is what you trade every day. That is PACELC.</li>
-</ul></div>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="widget" id="rd-cap-card">
-<h4>During a partition the far replica can answer stale or refuse; without one, it can answer fast or wait</h4>
-<p class="try"><b>Predict:</b> with no partition at all, is there still a trade-off? Try the two "no partition" modes.</p>
-<div class="seg" id="rd-cap-seg"><button data-m="0" class="on">Partition: stay available</button><button data-m="1">Partition: stay consistent</button><button data-m="2">No partition: low latency</button><button data-m="3">No partition: consistent</button></div>
-<div id="rd-cap-svg" class="rd-svg"></div>
-<div class="an-cnt" id="rd-cap-cnt"></div>
-<p class="small" id="rd-cap-cap"></p>
-<p class="small mute"><span class="ill">Illustrative</span> balances; the 69 ms is the parent page's US cross-country round trip ({{Numbers to know|n:3c65c17b0d0d81048ae0dd14ac399b4d}}).</p>
-</div></div></div></div>
-<section id="rd-cap-b">
-<p><dfn id="d-pacelc">PACELC</dfn> (Daniel Abadi, 2012): if there is a <b>P</b>artition, choose <b>A</b>vailability or <b>C</b>onsistency; <b>E</b>lse, in normal running, choose <b>L</b>atency or <b>C</b>onsistency, because keeping copies in step means waiting for them ({{Abadi, IEEE Computer, Feb 2012|https://www.cs.umd.edu/~abadi/papers/abadi-pacelc.pdf}}). Abadi's own classification (2012, of the default settings):</p>
-<div class="tw"><table>
-<thead><tr><th>Class</th><th>Meaning</th><th>Abadi's examples (2012)</th></tr></thead>
-<tbody>
-<tr><td>PA/EL</td><td>Give up consistency both under partition and for speed</td><td>"The default versions of Dynamo, Cassandra, and Riak"</td></tr>
-<tr><td>PC/EC</td><td>Never give up consistency; pay in availability and latency</td><td>"Fully ACID systems such as VoltDB/H-Store and Megastore", BigTable and HBase</td></tr>
-<tr><td>PA/EC</td><td>Consistent normally, available under partition</td><td>MongoDB (as of 2012)</td></tr>
-<tr><td>PC/EL</td><td>Fast normally; under partition it does not reduce consistency further</td><td>Yahoo's PNUTS</td></tr>
-</tbody></table></div>
-<p>In our product: Ana's chat list is PA/EL territory (serve from a nearby replica, slightly stale is fine). Her credit balance is PC/EC (the spend must go through one linearisable place, and if that place is unreachable the spend is refused). One product, two choices, one per invariant.</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "read and write with quorums, and the store behaves like one copy"</div>
+Not even with read repair. Reads then no longer go back, but "newest" is decided by clocks: a machine whose clock runs fast can make an older write win over a newer one that had finished (lesson 10). And for "check the balance, then spend" even one copy is not enough if check and spend are two steps. Make them one step (lesson 2's <code>UPDATE ... WHERE balance &gt;= 1</code>), at one place that decides the order: a primary, or an agreement between the copies (lesson 10).</div>
+<details class="why"><summary>Is "any one of two replicas" a quorum too?</summary><div>
+<p>Yes. In section 3 the primary and any one of its two replicas held every confirmed write: a write quorum of 2 out of 3. After the primary dies, ask both replicas how much of the log they have received: that is the read. At least one has every confirmed write, and it is the one that is further along. That is why step 3 of the failover says to take the replica that has received the most.</p></div></details>
+<details class="dl-chk"><summary><b>Check (optional):</b> five copies, and you want both reads and writes to survive two dead copies. Which quorums?</summary><div><p>With two down, three answer, so neither quorum may exceed 3. They must add up to more than 5, so both are 3. That is a majority for each. The widget below shows it: 5 copies, 3 and 3.</p></div></details>
 </section>
+</div></div>
+<div class="s3sp"><div class="s3L"><section id="l9-quo-try">
+<h3>Try other numbers</h3>
+<p>The figure draws the unluckiest read. Can five copies with a write quorum of 2 and a read quorum of 3 miss a finished write?</p>
+<p>A lower quorum is faster, and works with more copies down.</p>
+<div class="box"><div class="t">AT SCALE</div><p>Discord kept its messages in Cassandra and later in ScyllaDB, a compatible store, and wrote in 2023 that it read and wrote them at quorum. When many people read one busy channel, the copies that held it slowed down, and so did every query that needed a quorum of them.</p></div>
+<div class="box iv"><div class="t">IN AN INTERVIEW</div><p>The usual symbols are N copies, W for the write quorum and R for the read quorum, and the rule is R + W &gt; N. Give (3, 2, 2) as the common choice, say that it survives one dead copy, and add what people forget: overlap is not linearizable.</p></div>
+<p class="recap"><b>So far:</b> overlapping quorums make a finished write findable, but give no single order of events. <b>Next:</b> a quorum needs enough copies to answer. What should a copy do when the network has cut it off from the others?</p>
+<p class="srcs">Sources: the pairs: <code>src/lab/l9_data.py</code>; (3, 2, 2): DeCandia et al., "Dynamo", SOSP 2007; the limits: Abadi, "Consistency Tradeoffs in Modern Distributed Database System Design", IEEE Computer, February 2012; Apache Cassandra documentation, "Read repair", "Hints" and "Dynamo" (read 2026-12-22); Discord, "How Discord Stores Trillions of Messages", 2023.</p>
+</section></div>
+<div class="s3R"><div class="s3side"><div class="card" id="rd-q-card">
+<div class="rd-ph">A read is safe only when the two quorums add up to more than the copies</div>
+<div class="ctl">
+<label>Copies <b id="rd-q-nv"></b><input type="range" id="rd-q-n" min="1" max="7" value="3"></label>
+<label>Write quorum <b id="rd-q-wv"></b><input type="range" id="rd-q-w" min="1" max="3" value="2"></label>
+<label>Read quorum <b id="rd-q-rv"></b><input type="range" id="rd-q-r" min="1" max="3" value="2"></label>
+</div>
+<div class="chips" id="rd-q-pre"><button data-p="3,2,2">3 copies: 2 and 2</button><button data-p="3,1,1">3 copies: 1 and 1</button><button data-p="5,3,3">5 copies: 3 and 3</button><button data-p="3,3,1">3 copies: 3 and 1</button></div>
+<div id="rd-q-svg" class="l9-fig" style="min-height:0"></div>
+<div class="out" id="rd-q-out"></div>
+<p class="small" id="rd-q-cap"></p>
+</div></div></div></div>

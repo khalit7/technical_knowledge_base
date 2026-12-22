@@ -1,4 +1,4 @@
-// ---- Reading, section 9: a lost reply and a retry under three designs (stepper; illustrative amounts and key) ----
+// ---- Advanced, block B6: a lost reply and a retry under three designs (stepper; illustrative amounts and key) ----
 (function(){
   const box=document.getElementById('rd-idem-svg');if(!box)return;
   const cnt=document.getElementById('rd-idem-cnt');
@@ -41,5 +41,5 @@
   }
   const A=RD.anim({card:'rd-idem-card',ctl:'rd-idem-ctl',n:S.length,draw:draw,ms:4200,label:'Retry step',list:'sx-idem-0'});
   RD.seg(document.getElementById('rd-idem-seg'),v=>{mode=+v;S=steps(mode);for(let j=0;j<3;j++)document.getElementById('sx-idem-'+j).hidden=j!==mode;A.reset(S.length,'sx-idem-'+mode)});
-  RD.onResize(()=>A.redraw());
+  RD.onResizeAdv(()=>A.redraw());
 })();

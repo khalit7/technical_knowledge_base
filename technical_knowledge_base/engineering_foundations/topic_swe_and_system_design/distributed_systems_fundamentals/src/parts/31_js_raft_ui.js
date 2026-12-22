@@ -1,4 +1,4 @@
-// ---- Reading, section 7: the Raft cluster to break yourself (free mode, a widget: it never plays by itself). The guided tour became Fig. 3, the 3D stage driven by 34_js_raft_trace.js (2026-11-07) ----
+// ---- Advanced, block B4: the Raft cluster to break yourself (free mode, a widget: it never plays by itself). The guided tour became the 3D stage driven by 34_js_raft_trace.js (2026-11-07) ----
 (function(){
   const $=id=>document.getElementById(id);if(!$('rf-svg'))return;
   const RM=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -61,7 +61,7 @@
   $('rf-svg').addEventListener('click',e=>{const n=e.target.closest('.rf-node');if(!n)return;sel=+n.dataset.i;draw()});
   $('rf-speed').addEventListener('change',()=>{});
   document.addEventListener('visibilitychange',()=>{if(playing&&visible()&&!raf){last=0;raf=requestAnimationFrame(loop)}});
-  RD.onRender(()=>{draw();if(playing&&!raf){last=0;raf=requestAnimationFrame(loop)}});
-  RD.onResize(draw);
+  RD.onRenderAdv(()=>{draw();if(playing&&!raf){last=0;raf=requestAnimationFrame(loop)}});
+  RD.onResizeAdv(draw);
   $('rf-cap').innerHTML=FREE;draw();
 })();

@@ -4,8 +4,8 @@ import fs from 'fs'; import vm from 'vm'; import path from 'path'; import { file
 const H = path.dirname(fileURLToPath(import.meta.url));
 const R = JSON.parse(fs.readFileSync(path.join(H, 'recompute_out.json'), 'utf8'));
 const ctx = { window: {}, Math, Uint32Array, Int16Array, Array, Set, Object, Error, Infinity, console, document: { getElementById: () => null } };
-ctx.RD = { onRender() {}, onResize() {}, width: () => 400, svg: () => '', t: () => '' }; vm.createContext(ctx);
-for (const f of ['25_js_ring.js', '27_js_clocks.js', '32_js_hist.js']) vm.runInContext(fs.readFileSync(path.join(H, 'parts', f), 'utf8'), ctx);
+ctx.RD = { onRender() {}, onResize() {}, onRenderAdv() {}, onResizeAdv() {}, width: () => 400, svg: () => '', t: () => '' }; vm.createContext(ctx);
+for (const f of ['26_js_ring.js', '27_js_clocks.js', '32_js_hist.js']) vm.runInContext(fs.readFileSync(path.join(H, 'parts', f), 'utf8'), ctx);
 let bad = 0, n = 0;
 const eq = (a, b, w) => { n++; if (JSON.stringify(a) !== JSON.stringify(b)) { bad++; console.log('MISMATCH', w, JSON.stringify(a), JSON.stringify(b)) } };
 const ring = ctx.window.DSF_RING;

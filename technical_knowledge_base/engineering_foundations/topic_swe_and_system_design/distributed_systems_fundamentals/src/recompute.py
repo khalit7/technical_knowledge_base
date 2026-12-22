@@ -3,7 +3,7 @@ Run: python3 recompute.py   (stdlib only) -> recompute_out.json ; then node chec
 1. Partitioning widget: keys moved and imbalance for hash mod N and consistent hashing (N = 2..10, 1..256 points per machine).
 2. Clocks widget: Lamport and vector timestamps of the fixed three-process diagram.
 3. Consistency lab: linearizable / sequentially consistent verdicts of each history by brute force.
-4. Measured replication table in parts/20_read_d.html against inputs/replication_local.json.
+4. Measured replication table in parts/30_tab_adv_a.html against inputs/replication_local.json.
 5. Small derived numbers quoted in the text."""
 import json, re, itertools, os
 H = os.path.dirname(os.path.abspath(__file__))
@@ -91,7 +91,7 @@ out['hist'] = {h['id']: {'lin': check(h, True), 'seq': check(h, False)} for h in
 
 # ---- 4. measured table ----
 m = json.load(open(os.path.join(H, 'inputs/replication_local.json')))['modes']
-html = open(os.path.join(H, 'parts/20_read_d.html')).read()
+html = open(os.path.join(H, 'parts/30_tab_adv_a.html')).read()
 rows = {'async': 'Asynchronous (default)', 'sync_on': 'Synchronous, <code>on</code>', 'remote_apply': 'Synchronous, <code>remote_apply</code>', 'async_lsn_wait': 'Asynchronous + client waits'}
 bad = []
 for k, label in rows.items():

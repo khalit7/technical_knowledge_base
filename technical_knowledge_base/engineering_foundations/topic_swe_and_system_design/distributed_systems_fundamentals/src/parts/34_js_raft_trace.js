@@ -1,4 +1,4 @@
-// ---- The Raft trace that drives Fig. 3 (no DOM): the page's own Raft model (31_js_raft_model.js, seed 11) run through eight stretches
+// ---- The Raft trace that drives the Raft stage (no DOM): the page's own Raft model (31_js_raft_model.js, seed 11) run through eight stretches
 // (an election, writes, a leader crash, a restart, a split with the leader on the small side, healing, losing the majority). Every event is
 // recorded: each server's role, term, log and commit index after it, and every message with the times it was sent and delivered or dropped.
 // The step list's numbers (who won which term, how many ms after the crash, which entries commit or are overwritten) come from DSF_RTRACE.facts;

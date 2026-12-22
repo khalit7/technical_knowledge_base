@@ -1,4 +1,27 @@
-# Visualisation ideas: Distributed systems fundamentals
+# Visualisation ideas: Replication and consistency (lesson 9)
+
+Central question: what happens when the app's data lives on more than one machine?
+
+## Built (Reading, 2026-12-22)
+1. The growing system diagram (world `systemDiagram`, blocks db and replica): opening and end.
+2. The replica's log, stepper (5 steps): two logs, two tables, and the moment they differ. A process.
+3. Stale reads against the wait after the write (line, measured).
+4. The replica's lag while a report and a migration hold it up (line, measured): a slope that a table of numbers would hide.
+5. The table of what a commit waits for, beside the text: cost and what it survives.
+6. Split brain, stepper (5 steps): two primaries, one account.
+7. The history checker (from the earlier page): timelines, one per person, with the verdict of each model; reads can be changed.
+8. Quorums, stepper (5 steps): the unlucky read that still finds the write, then new-then-old. The slider widget for "what if".
+9. CAP and PACELC toggle (from the earlier page): four end states.
+
+## Built (Advanced)
+The lag stepper with four modes (A2), the 3D quorum stage (A3); for lesson 10: the hero stage, the four silences, clocks, Raft stage and cluster, fencing stage, idempotency stepper, ring widget.
+
+## Rejected
+Failover as an animation of its own (four steps are a list; split brain is the picture that matters); a chart of commit times (four numbers: a table); a 3D stage for the replica's log (depth carries nothing).
+
+---
+
+# Earlier versions
 
 Ranked by teaching value (T, 1 to 5), data reality (D: real, derived or illustrative) and cost (C, 1 cheap to 5 expensive).
 

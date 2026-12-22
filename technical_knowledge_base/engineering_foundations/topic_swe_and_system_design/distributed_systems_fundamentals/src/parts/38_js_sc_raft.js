@@ -1,4 +1,4 @@
-// ---- Scene: Fig. 3, Raft (stg-raft): the page's own Raft trace (34_js_raft_trace.js, the model of 31_js_raft_model.js with seed 11) in
+// ---- Scene: Raft (stg-raft): the page's own Raft trace (34_js_raft_trace.js, the model of 31_js_raft_model.js with seed 11) in
 // eight stretches. During each step the stretch's simulated time plays: every message is a dot on its way (vote requests and votes purple,
 // AppendEntries and replies blue), each server's log grows as a stack of slabs coloured by term (see-through until that server knows it is
 // committed), and a follower's election timer drains as a glass column. At the end of a step the leader's heartbeats keep flowing. ----
@@ -34,7 +34,7 @@
     if(end&&k===7)sn.S.forEach((s,i)=>{if(!s.alive)return;sn.S.forEach((o,j)=>{if(j===i)return;const a0=pos(i),b0=pos(j);
       R.flow(arcPts(R,[a0[0],.6,a0[2]],[b0[0],.6,b0[2]],.45,20),{c:P.c4,a:o.alive?.6:.3,r:.05,n:3,speed:.9})})});
   }
-  const st=S3.stage({id:'stg-raft',list:'sx-raft',fig:'Fig. 3 · five Raft servers, one log',cam:[0,.78],bounds:[[-3.6,0,-2.6],[3.6,1.6,3.1]],aspect:.66,dur:3600,hold:4400,draw,
+  const st=S3.stage({id:'stg-raft',list:'sx-raft',fig:'five Raft servers, one log',cam:[0,.78],bounds:[[-3.6,0,-2.6],[3.6,1.6,3.1]],aspect:.66,dur:3600,hold:4400,draw,
     margin:w=>w<520?[34,10,24,10]:[40,20,30,20]});
   window.DSF_RAFT_STAGE=st;
 })();

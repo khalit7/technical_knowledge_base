@@ -1,101 +1,37 @@
 <div class="s3sp"><div class="s3L">
-<section id="rd-repl">
-<h2>3. Replication: keeping copies</h2>
-<p><dfn id="d-repl">Replication</dfn> means keeping a copy of the same data on several machines, each copy a <dfn id="d-replica">replica</dfn>. It answers a dead machine, too many reads and far-away users. Copying data that never changes is trivial; all the difficulty is in <b>changes</b>. There are three ways to organise who accepts changes.</p>
-
-<h3>Single leader (leader and followers)</h3>
-<p>One replica is the <dfn id="d-leader">leader</dfn> (also called primary or master): every write goes to it. It records each change in an ordered <dfn id="d-log">log</dfn> (Postgres calls it the write-ahead log, WAL: every change is written there before the tables are touched, which is also how it survives a crash). The other replicas, <dfn id="d-follower">followers</dfn> (secondaries, standbys, read replicas), receive that log and replay it in the same order, so they pass through the same states. Reads may go to any replica. This is Postgres streaming replication, MySQL replication, MongoDB replica sets and Kafka partitions; it is what the parent page called a read replica.</p>
-
-<h3>Synchronous or asynchronous: when does the leader say "saved"?</h3>
-<p>The leader can confirm a write to the client before or after followers have it:</p>
-<ul>
-<li><dfn id="d-async">Asynchronous</dfn>: confirm after the leader's own disk has it. Fast, and a slow follower never slows writes. Cost: if the leader dies, writes its followers had not received are lost, even though the client was told "saved".</li>
-<li><dfn id="d-sync">Synchronous</dfn>: confirm only after a follower has it too. A confirmed write survives the leader's death. Cost: every commit waits a round trip to the follower, and if that follower is down, writes stop (so real setups wait for "any one of several").</li>
-</ul>
-<p>Postgres makes this one setting, <code>synchronous_commit</code>, and its documentation is exact about what each value waits for ({{PostgreSQL 18 docs, synchronous_commit|https://www.postgresql.org/docs/current/runtime-config-wal.html}}). With no synchronous standby named, only the leader's flush counts. With one named in <code>synchronous_standby_names</code>: <code>on</code> waits until the standby has "flushed it to durable storage"; <code>remote_apply</code> waits until it has "applied it, so that it has become visible to queries on the standby(s)". Those are different moments, and the difference is exactly the stale-read question. So it was measured.</p>
+<section id="l9-sync">
+<h2><span class="num">3</span>Asynchronous and synchronous replication: when may the primary say "done"?</h2>
+<div class="dl-def"><b>Asynchronous replication:</b> the primary confirms a commit as soon as its own disk has it, and the replica gets it afterwards. This is Postgres's default. <b>Synchronous replication:</b> the primary confirms a commit only after a replica has it on disk too.</div>
+<p><b>The danger of asynchronous replication is a confirmed write that exists in one place.</b> To show it, we cut the network between primary and replica. 500 more messages were stored on the primary, each confirmed to its user. Then we killed the primary, connected the replica again and carried on with it. All 500 were gone, in each of three repeats. Nobody sees an error: every user was told "sent".</p>
+<p>The loss is whatever the replica had not received when the primary died. With a healthy replica that is very little: we killed the primary @FO_N@ times, and no confirmed write was missing. But nothing promises a healthy replica: what breaks a primary may first slow its network.</p>
+<h3>Synchronous: wait for the replica</h3>
+<p>If Postgres waits for the replica, whatever it confirmed is on both disks, and survives the primary. This is why lesson 8's Kafka lost nothing: it confirmed an event only when the copies had it too. Waiting costs two things.</p>
+<p><b>Every commit waits for a round trip to the replica.</b> Here that took a one-row commit from @CO_ASYNC@ to @CO_SYNC@ ms. With the replica in another region the round trip is far longer (section 7).</p>
+<p><b>If the replica stops, so do the writes.</b> We stopped the only replica and sent one commit. After 60 s it was still waiting. A second copy was meant to keep the app running, and now either machine can stop it. (If the client cancels the wait, as the driver asyncpg does when a timeout you set runs out, Postgres only warns: the commit stays on the primary, perhaps nowhere else.)</p>
+<p><b>A lost connection or a timeout during a commit means "unknown", not "failed".</b> The write may be there, so retry it with lesson 7's idempotency key.</p>
+<h3>The usual answer: two replicas, wait for either</h3>
+<p>With two replicas, tell the primary to wait for any one of them. A confirmed write is then on at least two of the three machines, and either replica can stop without stopping the writes: we stopped one, and commits went on. If the primary stops, no confirmed write is lost, but writes wait until a replica takes over (section 4).</p>
+<pre class="code">ALTER SYSTEM SET synchronous_standby_names = 'ANY 1 (replica1, replica2)';
+SELECT pg_reload_conf();   -- read the changed setting, without a restart
+-- a replica's name is its application_name</pre>
+<div class="slogan">"Done" is a promise: know how many disks stand behind it.</div>
+<div class="wrong"><div class="t">Tempting, but wrong: "replication is synchronous now, so reading from the replica is never stale"</div>
+The commit waits until the change is in the replica's <i>log</i>. The replica replays it a moment later, and a read in between is still stale. And with "any one of two", the other replica may be far behind. Section 2's test is needed either way.</div>
+<details class="why"><summary>Can Postgres wait until the replica has replayed the change too?</summary><div>
+<p>Yes: the setting <code>synchronous_commit = remote_apply</code>. After such a commit returned, the replica showed it every time (@NO_N@ writes, three repeats). Even so, the two machines do not behave like one. The replica shows the new value slightly <i>before</i> the primary does, because the primary is still waiting for the replica's answer. A reader who saw the new value on the replica and then at once asked the primary got the old value in @NO_OLD3@ of @NO_N@ tries. Section 5 has a name for what is broken there.</p></div></details>
+<details class="why"><summary>Must every write pay?</summary><div>
+<p>No. The setting can be changed for one transaction. With synchronous replicas configured, <code>SET LOCAL synchronous_commit = local</code> inside a transaction makes that commit wait only for the primary's own disk. A usage counter that can be rebuilt from its events may use it; a credit purchase should not.</p></div></details>
+<details class="dl-chk"><summary><b>Check (optional):</b> the synchronous primary dies while four commits are waiting for the replica. No answer came back. Are those writes lost?</summary><div><p>Perhaps not. In five tries with four writers each, between @FO_P_MIN@ and @FO_P_MAX@ of the four unconfirmed writes were on the replica anyway: they had arrived, and only the answer was missing. No answer to a commit means "unknown", not "no". This is lesson 7's lost reply again.</p></div></details>
+<p class="recap"><b>So far:</b> asynchronous replication can lose confirmed writes; synchronous cannot, but pays a round trip per commit, and needs two replicas. <b>Next:</b> the primary is dead and a replica has the data. How does the replica take over?</p>
+<p class="srcs">Sources: the 500 lost writes: the course's shared run (c), <code>src/world/runs/replica.json</code>; commit times, the 60 s wait and the stopped replica: run block; the kills of a healthy pair: run failover; the readers in the aside: run newold (<code>src/runs/l9_block.json</code>, <code>l9_failover.json</code>, <code>l9_newold.json</code>); asyncpg 0.30, <code>protocol.pyx</code> (<code>_on_timeout</code>); PostgreSQL 17 documentation, "Synchronous Replication" and synchronous_commit (read 2026-12-22).</p>
 </section></div>
-<div class="s3R"><div class="s3side"><div class="card" id="rd-meas">
-<h4>Measured for this page: asynchronous replication missed 1,993 of 2,000 immediate reads, even on one laptop</h4>
-<p class="small">A real primary and a real streaming replica (PostgreSQL 16.2 from the <code>pgserver</code> wheel, built with <code>pg_basebackup</code>), on one Apple M1 Pro laptop over TCP loopback, 4 October 2026. In each mode: 2,000 single-row inserts on the primary; right after each commit returns, read that row on the replica. Script <code>src/measure_replication.py</code>, output <code>src/inputs/replication_local.json</code>; takes about a minute.</p>
-<div class="tw"><table id="rd-meas-t">
-<thead><tr><th>Mode</th><th>Commit waits for</th><th class="num">Reads that missed the write</th><th class="num">Commit, median</th><th class="num">Commit, p99</th></tr></thead>
-<tbody>
-<tr><td>Asynchronous (default)</td><td>primary's own flush</td><td class="num">1,993 of 2,000 (99.65%)</td><td class="num">0.150 ms</td><td class="num">0.588 ms</td></tr>
-<tr><td>Synchronous, <code>on</code></td><td>replica has flushed WAL</td><td class="num">1 of 2,000 (0.05%)</td><td class="num">0.244 ms</td><td class="num">0.821 ms</td></tr>
-<tr><td>Synchronous, <code>remote_apply</code></td><td>replica has replayed it</td><td class="num">0 of 2,000</td><td class="num">0.266 ms</td><td class="num">0.859 ms</td></tr>
-<tr><td>Asynchronous + client waits for position</td><td>primary's flush; the reader waits for replay</td><td class="num">0 of 2,000</td><td class="num">0.206 ms</td><td class="num">0.684 ms</td></tr>
-</tbody></table></div>
-<p class="small">How to read it. <b>Even with both copies on one machine, asynchronous replication missed nearly every immediate read</b>: the write became visible on the replica a median 0.236 ms later (worst 6.8 ms), but the read was faster. <b>Synchronous <code>on</code> is not read-your-writes</b>: it guarantees the write is durable on the replica, not visible there, and one read in 2,000 still slipped through the gap between flush and replay. Only <code>remote_apply</code>, or the client waiting for the replica to reach its own write position (median extra wait 0.105 ms, p99 0.624 ms), closed it.</p>
-<details class="dp"><summary>What does not transfer to production <span class="mute">(optional)</span></summary><div><p>here the "network" is loopback and macOS <code>fsync</code> returns before the drive truly flushes (see the parent's {{Numbers to know|n:3c65c17b0d0d81048ae0dd14ac399b4d}}), so every commit is unrealistically cheap. With the replica in another availability zone, each synchronous commit adds at least one round trip (Microsoft targets under about 2 ms between zones); across the US, 69 ms. Lag grows the same way, so stale reads get more likely, not less.</p></div></details>
+<div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">What each choice costs, and what it survives</div>
+<div class="tw"><table class="dl-t">
+<tr><th>The commit waits for</th><th>Commit, median</th><th>Primary dies</th><th>One replica stops</th></tr>
+<tr><td>The primary's disk only (asynchronous)</td><td class="n">@CO_ASYNC@ ms</td><td>Loses what the replica lacks (500 of 500 when cut off)</td><td>Nothing changes</td></tr>
+<tr><td>The only replica as well</td><td class="n">@CO_SYNC@ ms</td><td>Loses nothing confirmed</td><td><b>Writes stop</b> (watched for 60 s)</td></tr>
+<tr><td>Any one of two replicas</td><td class="n">@CO_ANY@ ms</td><td>Loses nothing confirmed</td><td>Writes go on, @CO_ANY_DOWN@ ms</td></tr>
+</table></div>
+<p class="an-cap">Setup: one-row commits, one at a time, 500 per repeat; medians of three repeats. Waiting for the only replica was slower than not waiting in every repeat. One replica against any one of two differs by less than the repeats do. With one of the two stopped, commits were 0.3 to 0.4 ms faster each time; we did not look for the reason. On one desktop the round trip is almost free.</p>
 </div></div></div></div>
-<div class="s3sp"><div class="s3R"><div class="card" id="rd-repl-card">
-<h4>The same write, four ways of reading it back: two failures and their fixes</h4>
-<div class="seg" id="rd-repl-seg"><button data-m="0" class="on">Before: stale read</button><button data-m="1">After: read-your-writes</button><button data-m="2">Before: reads go backwards</button><button data-m="3">After: monotonic reads</button></div>
-<div id="rd-repl-svg" class="rd-svg"></div>
-<div class="an-cnt" id="rd-repl-cnt"></div>
-<div class="an-ctl" id="rd-repl-ctl"></div>
-<p class="small mute"><span class="ill">Illustrative</span> positions and timing; the stale-read rate and the wait are the measured ones beside section 3's table.</p>
-</div></div><div class="s3L">
-<section id="rd-lag">
-<h3>What lag does to readers: the before and after</h3>
-<p>Asynchronous followers are behind by some amount, the <dfn id="d-lag">replication lag</dfn>: usually milliseconds, sometimes seconds or minutes when a follower is overloaded or recovering. Three anomalies follow, and each has a standard fix. The animation plays each mode as a step list; pick a mode to replay it.</p>
-<ol class="sx" id="sx-repl-0">
-<li><b>Three copies, in step.</b> One <b>leader</b> takes every write and appends it to its log; two <b>followers</b> replay that log. All three hold Ana's earlier message "hi" (log position 100).</li>
-<li><b>Ana sends "hello".</b> The write goes to the leader, which appends it at position 101 and flushes it to its own disk.</li>
-<li><b>The leader says "saved" at once.</b> With <b>asynchronous</b> replication (Postgres's default), the commit returns after the leader's own flush. The followers have not seen 101 yet. Ana's screen shows "hello ✓".</li>
-<li><b>The change streams to the followers.</b> Follower 1 receives and replays 101. Follower 2 is a little behind (busy, or further away): 101 is still in flight. That gap is <b>replication lag</b>.</li>
-<li><b>Ana's page refreshes: "hello" has vanished.</b> The read is load-balanced to Follower 2, which has replayed only up to 100. It answers honestly with what it has. To Ana the message she just saw saved is gone: a <b>read-your-writes</b> violation.</li>
-<li><b>A moment later it is back.</b> Follower 2 replays 101 and the next refresh shows "hello". The copies did converge (<b>eventual consistency</b>), but Ana saw the past in between. On a laptop this gap is a fraction of a millisecond and still caught 99.65% of immediate reads (measured, above).</li>
-</ol>
-<ol class="sx" id="sx-repl-1" hidden>
-<li><b>Three copies, in step.</b> All three hold "hi" at position 100.</li>
-<li><b>Ana sends "hello".</b> The leader appends it at 101.</li>
-<li><b>"Saved" at once.</b> Asynchronous: the commit returns after the leader's own flush.</li>
-<li><b>Lag.</b> Follower 1 has replayed 101; Follower 2 is behind.</li>
-<li><b>The read carries "I have written up to 101".</b> The app kept Ana's last write position (101) in her session. Follower 2 has replayed only 100, so the read <b>waits</b> until it reaches 101 (or the app sends it to the leader instead).</li>
-<li><b>Same follower, same lag: "hello" is there.</b> Follower 2 replays 101 and answers. No stale read; the price was a short wait on this one read. Other users' reads are untouched. Measured on Postgres above: 0 of 2,000 reads stale, median extra wait 0.105 ms.</li>
-</ol>
-<ol class="sx" id="sx-repl-2" hidden>
-<li><b>Three copies, in step.</b> All three hold "hi" at position 100.</li>
-<li><b>Ana sends "hello".</b> The leader appends it at 101.</li>
-<li><b>"Saved" at once.</b> Asynchronous: the commit returns after the leader's own flush.</li>
-<li><b>Lag.</b> Follower 1 has replayed 101; Follower 2 is behind.</li>
-<li><b>Refresh 1 goes to Follower 1: "hello" is there.</b> Imagine Ana is reading on another device, so there is no session position to wait for. The first refresh happens to hit the up-to-date follower.</li>
-<li><b>Refresh 2 goes to Follower 2: "hello" disappears again.</b> The second refresh hits the lagging follower. Ana saw a newer state and then an older one: time went backwards. That is a <b>monotonic reads</b> violation, and it is more confusing than plain staleness.</li>
-</ol>
-<ol class="sx" id="sx-repl-3" hidden>
-<li><b>Three copies, in step.</b> All three hold "hi" at position 100.</li>
-<li><b>Ana sends "hello".</b> The leader appends it at 101.</li>
-<li><b>"Saved" at once.</b> Asynchronous: the commit returns after the leader's own flush.</li>
-<li><b>Lag.</b> Follower 1 has replayed 101; Follower 2 is behind.</li>
-<li><b>Refresh 1: Ana is pinned to Follower 1.</b> The fix: choose the follower by hashing the user's id, so all of Ana's reads go to the same copy (it may be behind, but it never goes back).</li>
-<li><b>Refresh 2: same follower, same answer or newer.</b> Follower 2 is still behind, but Ana never reads from it. If Follower 1 dies, she moves to another copy and the guarantee can break once; real systems accept that or carry a position as in read-your-writes.</li>
-</ol>
-
-
-<ul>
-<li><dfn id="d-ryw">Read-your-writes</dfn> (read-after-write): a user always sees their own writes. Fixes: read data the user may have just changed from the leader (for example, for one minute after their last write), or remember the log position of their last write and have the replica wait until it has replayed that far. The cost is a short wait on the reads that need it, and the session must carry a position.<details class="dp"><summary>The Postgres version, as the measurement ran it <span class="mute">(optional)</span></summary><div>In Postgres the position wait is two functions:
-<div class="fm" style="font-size:12.5px"><code>-- on the primary, right after the write commits<br>SELECT pg_current_wal_insert_lsn();   -- e.g. 0/3000148, keep it in the session<br>-- on the replica, before reading<br>SELECT pg_last_wal_replay_lsn() &gt;= '0/3000148'::pg_lsn;   -- wait until true</code></div>
-This is exactly what the measurement's fourth row ran.</div></details></li>
-<li><dfn id="d-mono-r">Monotonic reads</dfn>: once a user has seen some state, they never see an older one. Fix: send each user's reads to the same replica (hash the user id), as in the animation.</li>
-<li><dfn id="d-prefix">Consistent prefix reads</dfn>: if writes happened in an order, readers see them in that order. In the chat, Ben asks "lunch?" and Ana answers "yes". If the two messages are stored on different machines with different lag, a third user can see "yes" before "lunch?". Fix: keep things that are causally related (one chat's messages) on the same partition, so one log orders them; the general tool is <a href="#rd-clock">causal ordering</a>.</li>
-</ul>
-</section>
-</div></div>
-<section id="rd-fail">
-<h3>Failover: when the leader dies</h3>
-<p>If the leader dies, a follower must be <dfn id="d-promote">promoted</dfn> to leader and clients must switch to it: <dfn id="d-failover">failover</dfn>. Done by hand it takes minutes; done automatically it is fast and dangerous, for three reasons:</p>
-<ol>
-<li><b>Is it really dead?</b> Only a timeout says so (the four silences above). A leader that was merely slow or cut off comes back still believing it is the leader: two leaders accepting writes, <dfn id="d-splitbrain">split brain</dfn>. Preventing this is what consensus and fencing are for.</li>
-<li><b>Lost writes.</b> With asynchronous replication, the promoted follower may lack the last writes the old leader confirmed. Those confirmed writes are gone, and if the old leader returns its extra writes conflict with the new history.</li>
-<li><b>Across regions.</b> GitHub's 2018 outage is all three in one: 43 seconds of partition, automatic promotion of the other coast's replicas, writes on both sides, and a 24-hour repair because GitHub "chose data integrity" over a fast fail-back ({{GitHub|https://github.blog/news-insights/company-news/oct21-post-incident-analysis/}}). Afterwards it stopped automatic promotion across regions.</li>
-</ol>
-<details class="dp"><summary>Who actually promotes a Postgres follower <span class="mute">(optional)</span></summary><div><p>In practice, Postgres itself never promotes anything; tools such as Patroni do it. Patroni "supports a variety of distributed configuration stores like ZooKeeper, etcd, Consul or Kubernetes" ({{Patroni 4.1 documentation|https://patroni.readthedocs.io/en/latest/}}): consensus-backed stores that decide which single node holds the leader key at any moment. Managed services (Amazon RDS Multi-AZ, Cloud SQL) do the same internally.</p></div></details>
-
-<h3>Multi-leader: writes in several places</h3>
-<p>With users on several continents, you may want a leader in each region so writes do not cross an ocean. Each leader accepts writes and replicates them to the others. The price is <dfn id="d-conflict">write conflicts</dfn>: Ana renames a chat to "Trip" on her phone (Europe leader) while her laptop renames it to "Holiday" (US leader). Both succeed locally; when the changes meet, something must choose. Options: <b>last write wins</b> (keep the one with the later timestamp; simple, silently discards the other, and clocks can lie), merge both values, ask the user, or use data types designed to merge automatically (<dfn id="d-crdt">CRDTs</dfn>, conflict-free replicated data types: counters, sets and text that merge the same way whatever the order). Avoid multi-leader unless you need it; the usual trick is to route all writes for one item (one user, one chat) to one "home" leader, which avoids most conflicts.</p>
-
-<h3>Leaderless: any replica takes writes</h3>
-<p>Amazon's Dynamo paper (2007) made the third style famous: no leader at all. The client (or a coordinator acting for it) sends each write to several replicas and each read to several replicas, and counts answers. Cassandra, Riak and ScyllaDB work this way. Its central idea, the quorum, is the next section.</p>
-<div class="deepnote"><b>Go deeper.</b> Read replicas in a real database (routing, lag monitoring, Long Fork): {{Scaling a database|n:3ef5c17b0d0d81f0aaceee1e21b972be}}; WAL shipping, logical replication and MVCC in {{Topic: databases|n:3cd5c17b0d0d815d8841ec845f5f3324}}; the parent's {{Case files|n:3c65c17b0d0d81048ae0dd14ac399b4d}} for GitHub 2018 and Discord 2023 in full.</div>
-</section>
