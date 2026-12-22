@@ -5,24 +5,9 @@ import json, math, os, heapq
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 out = {}
 
-# ---------------------------------------------------------------- Kafka murmur2 (Utils.murmur2) and the UtilsTest vectors
+# 32-bit helpers for the simulator's seeded generator (Kafka's murmur2, which also used them, moved to lesson 8 with A10)
 def i32(x): x &= 0xffffffff; return x - (1 << 32) if x & 0x80000000 else x
 def imul(a, b): return i32((a & 0xffffffff) * (b & 0xffffffff))
-def murmur2(s):
-    d = s.encode(); n = len(d); m = 0x5bd1e995; h = i32(0x9747b28c ^ n)
-    for i in range(n // 4):
-        j = i * 4; k = i32(d[j] | d[j+1] << 8 | d[j+2] << 16 | d[j+3] << 24)
-        k = imul(k, m); k = i32(k ^ ((k & 0xffffffff) >> 24)); k = imul(k, m); h = imul(h, m); h = i32(h ^ k)
-    t = n & ~3; r = n % 4
-    if r >= 3: h = i32(h ^ (d[t+2] << 16))
-    if r >= 2: h = i32(h ^ (d[t+1] << 8))
-    if r >= 1: h = i32(h ^ d[t]); h = imul(h, m)
-    h = i32(h ^ ((h & 0xffffffff) >> 13)); h = imul(h, m); h = i32(h ^ ((h & 0xffffffff) >> 15))
-    return h
-vectors = {"21": -973932308, "foobar": -790332482, "a-little-bit-long-string": -985981536,
-           "a-little-bit-longer-string": -1486304829, "lkjh234lh9fiuh90y23oiuhsafujhadof229phr9h19h89h8": -58897971, "abc": 479470107}
-out['murmur2_vectors_ok'] = all(murmur2(k) == v for k, v in vectors.items())
-out['partitions'] = {k: {P: (murmur2(k) & 0x7fffffff) % P for P in range(1, 9)} for k in ['user-1', 'user-4', 'user-6', 'user-8']}
 
 # ---------------------------------------------------------------- the measured lab, summarised as the page states it
 lab = json.load(open('inputs/lab_measured.json')); b1 = json.load(open('inputs/lab_outbox_batch1.json'))
@@ -152,5 +137,5 @@ for name, meas in (('labCrash', out['lab']['at_least_once_dups']), ('labVT', out
     out['qsim'][name]['dups_20_seeds_mean'] = round(sum(d) / 20, 1); out['qsim'][name]['dups_20_seeds_range'] = [min(d), max(d)]
     out['qsim'][name]['measured'] = meas
 json.dump(out, open('recompute_out.json', 'w'), indent=1)
-print(json.dumps({k: out[k] for k in ('murmur2_vectors_ok', 'lab', 'formulas')}, indent=1))
+print(json.dumps({k: out[k] for k in ('lab', 'formulas')}, indent=1))
 for k, v in out['qsim'].items(): print(k, {kk: v['st'][kk] for kk in ('completed', 'redeliveries', 'duplicates', 'dlq', 'rejected', 'left')}, v.get('dups_20_seeds_mean', ''), v.get('dups_20_seeds_range', ''))

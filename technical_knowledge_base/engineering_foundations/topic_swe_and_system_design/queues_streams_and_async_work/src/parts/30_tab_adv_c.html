@@ -1,5 +1,5 @@
 <details class="adv-blk" id="l7a-2"><summary><b>A2.</b> The earlier version's opening: the idea in one screen, its terms, the page in one table, why async</summary><div class="adv-in">
-<p class="adv-note">Extends the opening and section 1. Written in October 2026 for a reader who already knew the field; its measured counts came from the earlier laptop runs (A9). Its event-side rows belong to lesson 8 (A10).</p>
+<p class="adv-note">Extends the opening and section 1. Written in October 2026 for a reader who already knew the field; its measured counts came from the earlier laptop runs (A9). Its event-side rows are taught in {{lesson 8|n:43e5c17b0d0d81a98a3febbb84097498}}.</p>
 <div class="adv-x"><div>
 <section id="s-top">
 <h2 style="margin-top:14px">The idea in one screen</h2>
@@ -7,8 +7,8 @@
 <p>The steps below follow one piece of work from the request that accepts it to the receipt it produces, and stops at the <b>three places where handed-off work goes wrong</b>. The failure counts are measured on a real Postgres later on this page, the backlog is the {{Queue lab|#t-lab}}'s simulator; the layout and the number of boxes are a schematic.</p>
 <ol class="adv-steps">
 <li><b>Accept now.</b> The user's request reaches the order API, which writes a small message, <code>{"type": "embed_document", "doc_id": 981}</code>, and answers <code>202 Accepted</code> at once; the slow work happens later, elsewhere.</li>
-<li><b>Hand the message off, in one transaction.</b> The order and an outbox row commit together in Postgres; a relay copies the row to the broker. Saving a row and publishing its event as two writes with no shared transaction is failure point 1: a crash between them lost 19 to 28 events per 500 orders in the measured lab, and the <a href="#s-dual">transactional outbox</a> lost none.</li>
-<li><b>The broker holds it.</b> Messages wait in the broker until a worker takes one. A queue deletes each once it is done; a log keeps them all (<a href="#s-kinds">two shapes</a>).</li>
+<li><b>Hand the message off, in one transaction.</b> The order and an outbox row commit together in Postgres; a relay copies the row to the broker. Saving a row and publishing its event as two writes with no shared transaction is failure point 1: a crash between them lost 19 to 28 events per 500 orders in the measured lab, and the <a href="#l7a-10">transactional outbox</a> lost none.</li>
+<li><b>The broker holds it.</b> Messages wait in the broker until a worker takes one. A queue deletes each once it is done; a log keeps them all (<a href="#l7a-10">two shapes</a>).</li>
 <li><b>Workers take one each, work, then ack.</b> The work sends the receipt; the ack tells the broker the message is done, and a queue deletes it.</li>
 <li><b>A crash between the work and the ack.</b> A worker that dies after the work but before the ack gets the message back: after a timeout another worker takes it, and the work runs twice. Failure point 2. Measured: 1,000 jobs with a 5% crash chance were done 1,046 to 1,053 times, and exactly 1,000 with a unique key on the job id, an <a href="#s-idem">idempotent consumer</a> keyed on a producer-assigned id.</li>
 <li><b>Arrivals faster than the workers finish.</b> Four workers at 0.15 s a message finish at most 26.7 a second (C/S). In the simulator, 20 arrivals a second never leave a message waiting more than 1.3 s; at 30 a second (&rho; = 1.125) 419 messages are waiting after two minutes, the oldest 15 s old, and nothing has errored: the backlog just grows. Failure point 3 (&lambda; &gt; C/S).</li>
@@ -32,15 +32,15 @@
 <thead><tr><th>Problem</th><th>Tool</th><th>What it costs</th><th>When not to use it</th></tr></thead>
 <tbody>
 <tr><td>Slow work holds the user's request</td><td><a href="#s-why">A queue and background workers</a>; reply <code>202 Accepted</code></td><td>The result arrives later; one more system to run</td><td>The answer the user is waiting to read</td></tr>
-<tr><td>Many services need the same events, or a replay</td><td><a href="#s-kinds">A log</a> (Kafka, Kinesis, Redpanda) instead of a queue</td><td>Partitions to plan, offsets to manage, a cluster to run</td><td>A simple job queue with one kind of worker</td></tr>
+<tr><td>Many services need the same events, or a replay</td><td><a href="#l7a-10">A log</a> (Kafka, Kinesis, Redpanda) instead of a queue</td><td>Partitions to plan, offsets to manage, a cluster to run</td><td>A simple job queue with one kind of worker</td></tr>
 <tr><td>A worker crashes halfway through a job</td><td><a href="#s-sem">At-least-once delivery</a>: acknowledge after the work</td><td>Duplicates: a job can run twice</td><td>Never acknowledge first unless losing work is acceptable</td></tr>
 <tr><td>Duplicates do damage (two e-mails, two charges)</td><td><a href="#s-idem">Idempotent consumer</a>: a unique key on the message id</td><td>A table of processed ids, and an expiry policy</td><td>When the effect is already naturally idempotent</td></tr>
-<tr><td>"Exactly once" is promised</td><td><a href="#s-eos">Kafka transactions</a>, or at-least-once plus deduplication</td><td>Latency and complexity; covers Kafka-to-Kafka only</td><td>When the side effect is outside Kafka (then deduplicate)</td></tr>
+<tr><td>"Exactly once" is promised</td><td><a href="#l7a-10">Kafka transactions</a>, or at-least-once plus deduplication</td><td>Latency and complexity; covers Kafka-to-Kafka only</td><td>When the side effect is outside Kafka (then deduplicate)</td></tr>
 <tr><td>A job is slower than the timeout and runs twice</td><td><a href="#s-vt">Visibility timeout</a> set above the slowest job, extended by a heartbeat</td><td>Slower recovery after a real crash</td><td>Never set it below normal processing time</td></tr>
 <tr><td>One bad message fails forever</td><td><a href="#s-dlq">Dead-letter queue</a> after N tries, with an alert and a replay path</td><td>Someone must look at it</td><td>Strictly ordered streams, where skipping breaks order</td></tr>
 <tr><td>Work arrives faster than it is done</td><td><a href="#s-bp">Backpressure</a>, bounded queues, Little's law to size workers</td><td>Some producers are told "not now"</td><td>Never let a queue grow without bound instead</td></tr>
-<tr><td>Save a row and publish an event, atomically</td><td><a href="#s-dual">Transactional outbox</a> (polling relay or Debezium)</td><td>A relay to run; events arrive at least once</td><td>When the database itself is the queue (enqueue in the same transaction)</td></tr>
-<tr><td>One business action spans several services</td><td><a href="#s-saga">Saga</a> with compensating steps (not two-phase commit)</td><td>No isolation between steps; compensations to write</td><td>When one database transaction can do it</td></tr>
+<tr><td>Save a row and publish an event, atomically</td><td><a href="#l7a-10">Transactional outbox</a> (polling relay or Debezium)</td><td>A relay to run; events arrive at least once</td><td>When the database itself is the queue (enqueue in the same transaction)</td></tr>
+<tr><td>One business action spans several services</td><td><a href="#l7a-10">Saga</a> with compensating steps (not two-phase commit)</td><td>No isolation between steps; compensations to write</td><td>When one database transaction can do it</td></tr>
 <tr><td>Multi-step jobs that must survive crashes for hours</td><td><a href="#s-jobs">Durable workflows</a> (Temporal, DBOS, Restate)</td><td>A new programming model; deterministic code</td><td>Single-step jobs a plain queue handles</td></tr>
 </tbody></table></div></div></details>
 

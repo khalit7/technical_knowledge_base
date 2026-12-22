@@ -1,4 +1,4 @@
-// ---- Reading, measured lab: redelivery outcomes, SKIP LOCKED throughput, dual write vs outbox (data: 25_js_lab_data.js) ----
+// ---- Reading, measured lab: redelivery outcomes and SKIP LOCKED throughput (data: 25_js_lab_data.js; the outbox table moved to lesson 8 with A10) ----
 (function(){
   const D=window.LABDATA;if(!D)return;
   const fmt=n=>Math.round(n).toLocaleString('en-US');
@@ -34,13 +34,6 @@
       y+=32});
     b+='<rect x="'+x0+'" y="'+(y+2)+'" width="10" height="10" fill="var(--c3)"/>'+RD.t(x0+14,y+11,'SKIP LOCKED',{fs:10.5})+'<rect x="'+(x0+100)+'" y="'+(y+2)+'" width="10" height="10" fill="var(--c2)"/>'+RD.t(x0+114,y+11,'plain FOR UPDATE',{fs:10.5});
     sk.innerHTML=RD.svg(W,y+16,b,'Jobs per second by number of workers');}
-  // 3. outbox table
-  const tb=document.getElementById('rd-ob-tbl');
-  const O=by(D.outbox,'mode');const rng=(rs,k)=>{const v=rs.map(r=>r[k]||0);return v.join(', ')};
-  const NM={naive:'Commit, then publish',naive_publish_first:'Publish, then commit',outbox:'Outbox, relay batches of 10',outbox_batch1:'Outbox, relay one event per transaction'};
-  tb.innerHTML='<thead><tr><th>Design</th><th class="num">Crashes (producer; relay)</th><th class="num">Lost events</th><th class="num">Phantom events</th><th class="num">Duplicate events</th><th>After deduplication</th></tr></thead><tbody>'+
-    ['naive','naive_publish_first','outbox','outbox_batch1'].map(m=>{const rs=O[m];if(!rs)return '';const ok=rs.every(r=>(r.lost_events||0)===0&&(r.phantom_events||0)===0);
-      return '<tr><td>'+NM[m]+'</td><td class="num">'+rng(rs,'producer_crashes')+(m.indexOf('outbox')===0?'; '+rng(rs,'relay_crashes'):'')+'</td><td class="num">'+rng(rs,'lost_events')+'</td><td class="num">'+rng(rs,'phantom_events')+'</td><td class="num">'+rng(rs,'duplicate_events')+'</td><td>'+(ok?'<b style="color:var(--good)">exact: 500 orders, 500 events</b>':'<b style="color:var(--bad)">wrong</b>')+'</td></tr>'}).join('')+'</tbody>';
   function all(){drawMs();drawSk()}
   RD.onRenderAdv(all);RD.onResizeAdv(all);all();
 })();
