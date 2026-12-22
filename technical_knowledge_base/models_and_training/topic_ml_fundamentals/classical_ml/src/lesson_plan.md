@@ -21,4 +21,4 @@ Part 2 begins: tables, when a line is not enough. The line is right on 83.8%, th
 q, y, p, z from lessons 1 and 2; n once, for the bootstrap. Depth is "questions in a row", as in lesson 2. "Gradient" is explained after the hand example. "Foundation model" only in section 8.
 
 ## Left to others
-Splits by customer, bias and variance: lesson 2. AUC: lesson 3. Losses: lesson 4. Nearest neighbours, clustering, anomalies, PCA: lesson 6 (until then in Advanced). Newton's step: Gradient descent.
+Splits by customer, bias and variance: lesson 2. AUC: lesson 3. Losses: lesson 4. Nearest neighbours, clustering, anomalies, PCA: lesson 6. Newton's step: Gradient descent.

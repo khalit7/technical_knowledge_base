@@ -33,7 +33,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   for (const sel of await p.$$eval('#t-adv select', a => a.filter(s => s.id && !s.id.endsWith('-v') && !s.id.endsWith('-s')).map(s => s.id))) {
     for (const v of await p.$eval('#' + sel, s => [...s.options].map(o => o.value))) { await p.select('#' + sel, v); await sleep(120); }
   }
-  for (const id of await p.$$eval('#t-adv .seg button, #t-adv #rd-clNew, #t-adv #rd-hpNew, #t-adv .stg-bar button', a => a.map((x, i) => { x.dataset.ck = 'b' + i; return x.dataset.ck; }))) {
+  for (const id of await p.$$eval('#t-adv .seg button, #t-adv #rd-hpNew, #t-adv .stg-bar button', a => a.map((x, i) => { x.dataset.ck = 'b' + i; return x.dataset.ck; }))) {
     await p.$eval(`[data-ck="${id}"]`, x => x.click()); await sleep(80);
   }
   await steps();

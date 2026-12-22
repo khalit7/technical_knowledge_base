@@ -14,10 +14,10 @@ Works in the worktree ~/tech_knowledge_base_topic2 (branch topic2). Another sess
 | Lesson 7 | published 2026-12-22, 6 rounds | author aadd85fd, expert a373140d |
 | Lesson 4 | published 2026-12-22, 4 rounds | author a8fb48f1, expert a7a52ba7 |
 | Lesson 5 | published 2026-12-22, 4 rounds | author a1746f0a, expert a1ee3bad |
-| Lesson 6 | live (2026-12-22); trim classical_ml and Normalisation next | author a0a272f5 |
-| Lesson 8 | fixes after round 4 (second half of 5, and 8, at 3) | author a4d9c868, expert a8738b04 |
-| Lesson 9 | first draft in, review round 1 | |
+| Lesson 6 | published 2026-12-22, 4 rounds; classical_ml trimmed | author a0a272f5 |
+| Lesson 8 | fixes after round 5 (only 8 at 3; cause found) | author a4d9c868, expert a8738b04 |
+| Lesson 9 | fixes after round 1 (8 and the interview at 3; warmup rewritten) | |
 | Lesson 10 | brief written, waits for lesson 9 | |
-| Lesson 14 | drafting (its prerequisites 4 and 7 are live) | |
+| Lesson 14 | fixes after round 1 (5, 6 and the interview at 3) | |
 
 Notion ids of new pages: lesson 1 43e5c17b0d0d811a8c4ec4f2b3685ad8; lesson 2 43e5c17b0d0d81719e24dce5c50683ca.

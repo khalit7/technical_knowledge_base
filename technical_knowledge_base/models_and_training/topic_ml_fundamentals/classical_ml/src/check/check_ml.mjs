@@ -23,11 +23,4 @@ const gb=ML.gboost(Xm,mc.y,{task:'reg',nStages:100,lr:0.3,maxDepth:2,seeds:ML.SK
 out.mcycle={gb:mx(xg.map(x=>gb.predict(x)),R.mcycle.gb),tree:mx(xg.map(x=>ML.tree(Xm,mc.y,null,{task:'reg'}).predict(x)),R.mcycle.tree),
   bag:mx(xg.map(x=>ML.forest(Xm,mc.y,{task:'reg',nTrees:50,seed:11,treeSeed:ML.SK_SEEDS[0]}).predict(x)),R.mcycle.bag50_seed11),
   gb_mse:mx([...Array(100).keys()].map(m=>Xm.reduce((a,x,i)=>a+(gb.predict(x,m+1)-mc.y[i])**2,0)/Xm.length),R.mcycle.gb_train_mse)};
-const fa=D.faithful,P=fa.x.map((v,i)=>[v,fa.y[i]]),mu=[0,1].map(d=>P.reduce((a,p)=>a+p[d],0)/P.length),sd=[0,1].map(d=>Math.sqrt(P.reduce((a,p)=>a+(p[d]-mu[d])**2,0)/P.length));
-const Z=P.map(p=>[(p[0]-mu[0])/sd[0],(p[1]-mu[1])/sd[1]]);
-const km=ML.kmeans(Z,[Z[0],Z[1],Z[2]]);out.kmeans={centers:mx(km.C.flat(),R.kmeans.centers.flat()),inertia:[km.inertia,R.kmeans.inertia]};
-const g0=ML.gmmInit(Z,[Z[0],Z[1]]);out.gmm={};
-for(const it of [1,5,30]){const g=ML.gmm(Z,g0,it).g,r=R.gmm[it];out.gmm[it]=mx([...g.w,...g.mu.flat(),...g.S.flat(2)],[...r.w,...r.mu.flat(),...r.S.flat(2)])}
-out.dbscan={};for(const [key,lab] of Object.entries(R.dbscan)){const [nm,eps,ms]=key.split('_');const Q=D[nm].x.map((v,i)=>[v,D[nm].y[i]]);const j=ML.dbscan(Q,+eps,+ms);out.dbscan[key]={same:JSON.stringify(j.lab)===JSON.stringify(lab),clusters:j.nClusters,diff:j.lab.filter((v,i)=>v!==lab[i]).length}}
-out.pca={};for(const nm of ['std','raw']){const p=ML.pca(D.wine.X,nm==='std');out.pca[nm]={ratio:mx(p.ratio,R.pca[nm].ratio),c0:mx(p.comps[0],R.pca[nm].c0),c1:mx(p.comps[1],R.pca[nm].c1),r01:p.ratio.slice(0,2)}}
 fs.writeFileSync('check/summary.json',JSON.stringify(out,null,1));console.log(JSON.stringify(out,null,0).slice(0,6000));

@@ -11,18 +11,19 @@ Page prefix `tb` for the lesson, `rd-` and `stg-` for the older parts in Advance
 ## Rebuilt as lesson 5 (2026-12-22)
 - **Why**: the page was a reference for ten methods. The course needs one lesson that starts where lesson 1's line got stuck and answers one question: how does a program find good questions by itself?
 - **Order**: a tree by hand (1), how it finds its question (2), why one is not enough (3), two repairs (4 forest, 5 and 6 boosting), settings (7), trees against networks (8), which clues count (9).
-- **Moved whole to Advanced**: the tree on tumours (A1), bagging and boosting on crash data (A2), XGBoost, LightGBM and CatBoost (A3), searches (A4), benchmarks (A5), SVM (A6), the methods side by side (A7), nearest neighbours, clustering, anomalies and PCA with t-SNE (A9 to A12, kept until lesson 6 takes them), mistakes (A13). A14: how the lesson's numbers were made.
+- **Moved whole to Advanced**: the tree on tumours (A1), bagging and boosting on crash data (A2), XGBoost, LightGBM and CatBoost (A3), searches (A4), benchmarks (A5), SVM (A6), the methods side by side (A7), mistakes (A10). A11: how the lesson's numbers were made.
+- **Given to lesson 6** (`without_labels`, when it went live, 2026-12-22): nearest neighbours, clustering, anomaly detection, PCA with t-SNE and UMAP (A9 to A12 until then), with their scripts (old `38_js_sc_pca`, `44`, `45`, `46`, `48`), engine functions, data and checks. Compared unit by unit first: lesson 6 has all of it, in places corrected. Here A9 is a pointer that keeps the old ids (`#rd-knn`, `#stg-pc` and so on); the engine keeps kNN for the lab. Old A13 and A14 are now A10 and A11. `inputs/faithful.csv` is no longer used here.
 - **Given to lesson 1**: linear regression, logistic regression and naive Bayes; A8 is a pointer.
 - **Corrected**: the out-of-bag share (36.8%), scikit-learn's default for regression forests, what the hinge loss estimates, "more trees never hurt" (on average), the wording of Probst and others, `SVC(probability=True)` (deprecated since 1.9), KMeans `n_init`, the start of t-SNE.
 - **Words and letters**: "clue" for feature, "question" for split, "right" for accuracy, "rounds" for boosted trees; q, y, p and z as in lessons 1 and 2, no other letter in the main line.
 - **Losses**: a pure leaf that is wrong has an infinite loss, so section 3 counts "wrong, though it was certain" instead. The loss after 1,000 full steps is printed as "above 4", because its value depends on where the probability is clipped.
-- **Chosen examples** (disclosed in A14): inbox seed 2 in section 2, the two inboxes of 400 in section 3, seed 1 in Build it. Everything else is an average of eight inboxes.
+- **Chosen examples** (disclosed in A11): inbox seed 2 in section 2, the two inboxes of 400 in section 3, seed 1 in Build it. Everything else is an average of eight inboxes.
 
 | Reading time (230 words a minute, `audit_pages.mjs`) | Before | After |
 |---|---|---|
 | Reading, main line | 29 min | 31 min; 35 after the review rounds |
 | Reading, closed asides | 8 min | 4 min; 5 after the review rounds |
-| Advanced | none | 30 min, plus 8 closed |
+| Advanced | none | 30 min, plus 8 closed; 23, plus 6 after the hand-over to lesson 6 |
 | Boundary lab, Further reading | 4 min | 4 min |
 
 ## Reviews
@@ -37,7 +38,7 @@ Reports in `review/`. A section passes at 4 or 5 of 5 with no core step misread 
 | polish | not read again | 2 wording errors, fixed |
 
 ## Review round 1 (2026-12-22)
-- **Section 2, the summary, A14**: the question about marks was one inbox's; it is now told with four questions in a row, where all eight trees ask it.
+- **Section 2, the summary, A11**: the question about marks was one inbox's; it is now told with four questions in a row, where all eight trees ask it.
 - **Section 5**: why a tree when the errors are known; the leaf rescaled into a step for the score, in the main line.
 - **Section 7**: both knobs really vary in the game (25 step sizes, 7 penalties); before, the penalty was held at 1.
 - **Section 8**: what the points mean, by how much the trees lose, what the trees in the table had cost.
@@ -46,7 +47,7 @@ Reports in `review/`. A section passes at 4 or 5 of 5 with no core step misread 
 
 ## Review round 2 (2026-12-22)
 - **Section 5**: the rescaled leaf is two sentences in the main line; the aside is complete, with a check of the factor q × (1 − q).
-- **Section 7**: map, then game, in plain order, on all eight inboxes; ranges of the knobs in A14.
+- **Section 7**: map, then game, in plain order, on all eight inboxes; ranges of the knobs in A11.
 - **Section 8**: advice first; the error gap for all four sizes.
 - **Section 6**: what the penalty and `min_child_weight` add up for yes or no.
 
@@ -57,9 +58,9 @@ Reports in `review/`. A section passes at 4 or 5 of 5 with no core step misread 
 
 - **Polish**: in section 5 the reason for the division stands before the numbers; section 7 has the ranges of the TabArena paper (table C.2); section 8 gives speed and gap of the same CatBoost.
 
-`check_ml.mjs`, `check_search.mjs`, `hero_numbers.mjs` and `recompute.py` were not run again: the engine and its data did not change.
+`check_ml.mjs`, `check_search.mjs`, `hero_numbers.mjs` and `recompute.py` were not run again in these rounds; they were after the hand-over to lesson 6, on the smaller engine and data, with the same results.
 
-Ledger: the 209 units of the old page, core 136, depth 45, fat 16, owned by lesson 1 12.
+Ledger: the 209 units of the old page, core 101, depth 36, fat 16, owned by lesson 6 44, by lesson 1 11 and by Regularisation 1.
 
 ---
 

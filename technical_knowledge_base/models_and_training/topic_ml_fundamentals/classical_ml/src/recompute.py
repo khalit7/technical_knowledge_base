@@ -4,9 +4,6 @@ import json, math, numpy as np, warnings
 from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
 from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor
 from sklearn.svm import SVC
-from sklearn.cluster import KMeans
-from sklearn.decomposition import PCA
-from sklearn.preprocessing import StandardScaler
 warnings.filterwarnings("ignore")
 D = json.load(open("inputs/datasets.json")); S = json.load(open("inputs/svm_digits_surface.json"))
 R = {}
@@ -39,12 +36,6 @@ for k in ["linear", "rbf"]:
         s = SVC(kernel=k, C=C).fit(X, y)
         R["svm_moons"][f"{k}_{C}"] = {"nsv": int(s.support_.size), "train": float(s.score(X, y)), "test": float(s.score(Xt, yt)),
             "margin": float(2 / np.linalg.norm(s.coef_)) if k == "linear" else None}
-# 4. PCA on wine
-W = np.array(D["wine"]["X"]); R["pca"] = {}
-for nm, A in [("std", StandardScaler().fit_transform(W)), ("raw", W)]:
-    p = PCA().fit(A); R["pca"][nm] = {"ratio": p.explained_variance_ratio_.tolist(), "cum2": float(p.explained_variance_ratio_[:2].sum())}
-R["pca"]["raw_top_feature"] = D["wine"]["features"][int(np.argmax(np.abs(PCA().fit(W).components_[0])))]
-R["wine_var"] = dict(zip(D["wine"]["features"], np.var(W, 0).round(4).tolist()))
 # 5. search: random-search arithmetic and grid values on the real surface
 A = np.array(S["acc"]); flat = A.ravel(); n1, n2 = A.shape
 R["surface"] = {"best": S["best"] if "best" in S else None, "max": float(flat.max()), "cells": int(flat.size),
@@ -86,4 +77,4 @@ paths = {s: bo(s, 40) for s in range(1, 41)}
 R["bo_paths"] = {str(s): p for s, p in list(paths.items())[:3]}
 R["bo_best_by_budget"] = {str(B): sorted(float(flat[p[:B]].max()) for p in paths.values()) for B in [4, 9, 16, 25, 36]}
 json.dump(R, open("inputs/recompute.json", "w"), indent=1)
-print(json.dumps({k: R[k] for k in ["tree_depth", "cancer_majority_test"]})[:1500]); print(R["mcycle"]); print({k: v for k, v in R["svm_moons"].items()}); print(R["pca"]["std"]["ratio"][:3], R["pca"]["raw"]["ratio"][:2], R["pca"]["raw_top_feature"]); print(R["surface"]); print({k: (v[len(v)//2], v[0], v[-1]) for k, v in R["bo_best_by_budget"].items()})
+print(json.dumps({k: R[k] for k in ["tree_depth", "cancer_majority_test"]})[:1500]); print(R["mcycle"]); print({k: v for k, v in R["svm_moons"].items()}); print(R["surface"]); print({k: (v[len(v)//2], v[0], v[-1]) for k, v in R["bo_best_by_budget"].items()})
