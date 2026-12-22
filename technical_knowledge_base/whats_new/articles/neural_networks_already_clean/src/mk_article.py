@@ -149,7 +149,7 @@ def more():
     if P.get('since'):
         h.append('</div><h3>Since the article (papers that build on it)</h3><div class="grid">')
         for r in P['since']:
-            h.append(sp(A(r['u'], E(r['t'])), day(r['date']), E(r['n']), r['time']))
+            h.append(sp(A(url(r['u']), E(r['t'])), day(r['date']), E(r['n']), r['time']))
     h.append('</div><h3>What it rests on</h3><div class="grid">')
     for r in P.get('resources', []):
         h.append(sp(A(r['u'], E(r['t'])), r['by'], E(r['n']), r['time']))
@@ -172,7 +172,7 @@ def resp():
 
 def since():
     """the closed "Since the article" block's list (placed at @@SINCE@@): volatile follow-ups, dated"""
-    return '<ul>' + ''.join('<li>%s (%s): %s</li>' % (A(r['u'], E(r['t'])), day(r['date']), E(r['n'])) for r in P.get('since', [])) + '</ul>'
+    return '<ul>' + ''.join('<li>%s (%s): %s</li>' % (A(url(r['u']), E(r['t'])), day(r['date']), E(r['n'])) for r in P.get('since', [])) + '</ul>'
 
 
 def data():

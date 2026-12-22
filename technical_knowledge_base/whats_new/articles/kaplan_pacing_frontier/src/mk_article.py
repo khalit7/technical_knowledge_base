@@ -153,7 +153,7 @@ def more():
     if P.get('since'):
         h.append('</div><h3>Since the article</h3><div class="grid">')
         for r in P['since']:
-            h.append(sp(A(r['u'], E(r['t'])), day(r['date']), E(r['n']), r['time']))
+            h.append(sp(A(url(r['u']), E(r['t'])), day(r['date']), E(r['n']), r['time']))
     h.append('</div><h3>What it rests on</h3><div class="grid">')
     for r in P.get('resources', []):
         h.append(sp(A(r['u'], E(r['t'])), r['by'], E(r['n']), r['time']))

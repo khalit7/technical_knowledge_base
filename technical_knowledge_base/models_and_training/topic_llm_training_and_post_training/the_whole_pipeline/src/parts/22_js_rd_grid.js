@@ -33,7 +33,7 @@
     'Rollouts and environments',
     'Verifier gaming, collapse']},
   {g:'Making it cheaper'},
-  {n:'Distillation',k:'a student imitates a teacher',page:`{{Distillation and Small Language Models|n:3c65c17b0d0d81efa2a8c3b3b623eb09}}`,c:[
+  {n:'Distillation',k:'a student imitates a teacher',page:`{{Distillation and small models|n:3c65c17b0d0d81efa2a8c3b3b623eb09}}`,c:[
     'A smaller model',
     'Teacher outputs',
     'Cheap per point',

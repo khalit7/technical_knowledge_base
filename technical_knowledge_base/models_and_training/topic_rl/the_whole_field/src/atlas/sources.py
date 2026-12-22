@@ -69,7 +69,7 @@ PAGES = {
  'mb': ['Model-based RL and planning', '3ee5c17b0d0d8116be5fd39e10bd94c5'],
  'off': ['Offline RL and imitation', '3ee5c17b0d0d81d4995ec47e428de9b3'],
  'llm': ['RL for LLMs', '3c65c17b0d0d818c9bcff7177325fe56'],
- 'align': ['Alignment: SFT, RLHF, DPO Family, RLVR', '3c65c17b0d0d81d5bed7e608d4061c7a'],
+ 'align': ['Preference tuning', '3c65c17b0d0d81d5bed7e608d4061c7a'],
 }
 PAPER_PAGES = {
  'instructgpt': ['InstructGPT paper page', '3c65c17b0d0d8180b958d8299996a063'],

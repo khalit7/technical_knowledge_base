@@ -10,7 +10,7 @@
 - Model-free prediction and control (3c65c17b0d0d81898a0cd4c05c744969): MC, TD(0), TD(lambda), SARSA, Expected SARSA, Q-learning, Double Q-learning.
 - RL for LLMs (3c65c17b0d0d818c9bcff7177325fe56): RLHF with PPO, GRPO, RLVR, Dr. GRPO, DAPO, GSPO, off-policy corrections, RLOO and SA-MRPO mentioned. GDPO rows link here too.
 - Dynamic programming (3c65c17b0d0d81baada7e1c05ce69d01): value and policy iteration.
-- DPO links to Alignment (3c65c17b0d0d81d5bed7e608d4061c7a), which owns the DPO family.
+- DPO links to Preference tuning (3c65c17b0d0d81d5bed7e608d4061c7a), which owns the DPO family.
 
 ## Corrections the sources make to common claims (shown in the tab)
 1. DQN's target network is from the 2015 Nature paper; the 2013 arXiv paper has replay but no target network (phrase absent from its text; Double DQN's paper: "as proposed by Mnih et al. (2015)").
