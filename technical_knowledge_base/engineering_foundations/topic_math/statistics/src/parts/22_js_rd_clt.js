@@ -35,5 +35,5 @@ ST.hist=function(o){
   const LIST={tiny:'sx-clt-tiny',exponential:'sx-clt-exponential',lognormal:'sx-clt-lognormal',pareto15:'sx-clt-pareto15'};
   const A=RD.anim({card:'rd-clt-card',ctl:'rd-clt-ctl',n:NS.length,draw:draw,ms:4200,label:'Sample size step',list:LIST.tiny});
   RD.seg(document.getElementById('rd-clt-seg'),m=>{dist=m;Object.keys(LIST).forEach(k=>{const l=document.getElementById(LIST[k]);if(l)l.hidden=k!==m});A.reset(NS.length,LIST[m])});
-  RD.onResize(()=>A.redraw());
+  RD.onAdv(()=>A.redraw());RD.onAdvResize(()=>A.redraw());
 })();

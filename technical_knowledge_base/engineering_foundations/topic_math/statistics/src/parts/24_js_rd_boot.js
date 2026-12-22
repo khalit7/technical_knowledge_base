@@ -30,7 +30,7 @@ ST.Phi=x=>{// Abramowitz and Stegun 7.1.26 erf, |error| < 1.5e-7
     const b=ST.bounds(n);
     document.getElementById('rd-conc-cnt').innerHTML=RD.stat('exact',C.exact[i].toPrecision(3),'accuracy 0.5, n = '+n)+RD.stat('CLT approx.',b.clt.toPrecision(3),'an approximation')+RD.stat('Hoeffding bound',Math.min(1,b.hoeff).toPrecision(3),'a guarantee')+RD.stat('Chebyshev bound',Math.min(1,b.cheb).toPrecision(3),'a guarantee');
   }
-  sl.addEventListener('input',draw);RD.onRender(draw);RD.onResize(draw);draw();
+  sl.addEventListener('input',draw);RD.onAdv(draw);RD.onAdvResize(draw);draw();
 })();
 // ---- Mistakes: peeking table (SD.peek from sims.py) ----
 (function(){const t=document.getElementById('rd-peek-tab');if(!t)return;const P=SD.peek.rate;

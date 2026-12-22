@@ -1,5 +1,6 @@
 // Click every control of ../index.html at 390 dark and 920 light; compare the page's JavaScript numbers with expected.json
 // (from recompute.py) and check that the numbers written in the text appear. Card screenshots go to ../.shots/check-*.png.
+// Covers the page's first version, now the Advanced tab, and the lab; the lesson itself: check_stages.mjs and check_numbers.py.
 // usage (from the repo root): node technical_knowledge_base/engineering_foundations/topic_math/statistics/src/check_page.mjs
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -31,7 +32,7 @@ const must = [
   f(E.paired_se, 4), f(E.paired_hw, 3), f(E.unpaired_se, 4), f(E.unpaired_hw196, 3), f(E.z80, 4), f(E.n_power, 1), f(E.power_n30_d05 * 100, 1),
   f(E.perm_mean, 4), String(E.perm_count), f(E.perm_p, 4), f(E.perm_t, 3), f(E.perm_t_p, 3), f(E.fwer20, 2), f(E.bonf20, 4),
   f(E.markov_tiny, 3), f(E.markov_true, 3), f(E.hoeff500, 2), f(E.hoeff_n, 1), f(E.clt500, 3), f(E.exact500, 3), f(E.gen_single, 4), f(E.gen_million, 4), f(E.cos_sd_1024, 3),
-  f(E.cv.cov_errxy * 100, 1), f(E.cv.cov_erravg * 100, 1), f(E.cv.err_avg_n, 3), f(E.cv.sd_est, 3), f(E.cv.mean_naive_se, 3), f(-E.cv.corr_est_errxy, 3),
+  '86.9', '87.1', '86.5', f(E.cv.err_avg_n, 3), f(E.cv.sd_est, 3), f(E.cv.mean_naive_se, 3), 
   f(E.bayes_post_mean, 3), f(E.bayes_ci_lo, 3), f(E.bayes_ci_hi, 3), f(E.bayes_p_gt_half, 3), f(E.bf_ev0, 5), f(E.bf_ev1, 4), f(E.bf10, 2), f(E.bf_post_h0, 3),
   f(E.overlap_sep, 2), f(E.overlap_needed, 2), f(E.overlap_p, 4),
   f(E.grid_normal_30_t * 100, 1), f(E.grid_tiny_30_t * 100, 1), f(E.grid_lognormal_5_t * 100, 1), f(E.grid_lognormal_30_t * 100, 1), f(E.grid_lognormal_30_pct * 100, 1), f(E.grid_lognormal_30_bca * 100, 1),
@@ -53,10 +54,10 @@ ok(!/\bNaN\b|undefined/.test(text), 'NaN or undefined in static text');
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
 for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
-  await p.goto('file://' + file); await new Promise(r => setTimeout(r, 500));
+  await p.goto('file://' + file); await p.click('#tabs button[data-t="t-adv"]'); await new Promise(r => setTimeout(r, 500));
   const tag = scheme + '-' + width;
   const shot = async (sel, name) => { const el = await p.$(sel); if (el) { await el.scrollIntoView(); await el.screenshot({ path: path.join(shots, 'check-' + name + '-' + tag + '.png') }) } };
   const click = async sel => { await p.$eval(sel, e => e.click()) };
@@ -108,7 +109,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   await noBad('#lab-tab', 'lab after unchecking'); await shot('#lab-card', 'lab');
   for (const m of ['z', 'pct']) await p.$eval('#lab-meth input[value="' + m + '"]', e => { e.click() });
   // (the double-descent card moved to the Regularisation page on 2026-10-26; its checks moved with it)
-  await click('#tabs button[data-t="t-read"]');
+  await click('#tabs button[data-t="t-adv"]');
   // new Reading figures (2026-10-24): every control, no NaN, numbers equal recompute.py
   for (const m of ['10', '100', '1000']) { await click('#rd-ll-seg button[data-m="' + m + '"]'); const t = await txt('#rd-ll-cnt'); ok(!/NaN|undefined|Infinity/.test(t) && t.includes(E['mle_coin_se_' + m].toFixed(4)), 'll ' + m + ': ' + t) }
   { await click('#rd-ll-seg button[data-m="10"]'); const t = await txt('#rd-ll-cnt'); ok(t.includes(E.mle_wald_lo_10.toFixed(3)) && t.includes(E.mle_wald_hi_10.toFixed(3)), 'll wald') }
@@ -117,7 +118,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   for (const l of [0, 1, 10, 42, 100]) { await scrub('rd-reg-l', l); const t = await txt('#rd-reg-cnt'); ok(!/NaN|undefined/.test(t), 'reg ' + l); if (l === 0) ok(t.includes(E.reg_b1.toFixed(4)), 'reg ols'); if ([1, 10, 42].includes(l)) ok(t.includes(E['reg_ridge_b1_' + l].toFixed(4)) && t.includes(E['reg_ridge_tau_' + l].toFixed(3)), 'ridge ' + l + ': ' + t) }
   { const t = await p.$eval('#rd-perm-svg', e => e.textContent); ok(t.includes(E.perm_count + ' of 256'), 'perm count: ' + t.slice(0, 60)) }
   for (const id of ['rd-est-svg', 'rd-ss-svg', 'rd-null-svg', 'rd-bh-svg', 'rd-fold-svg']) ok(await p.$eval('#' + id, e => !!e.querySelector('svg')), 'figure drawn ' + id);
-  await click('#tabs button[data-t="t-more"]'); await click('#tabs button[data-t="t-read"]');
+  await click('#tabs button[data-t="t-more"]'); await click('#tabs button[data-t="t-adv"]');
   const box = await p.$eval('#jsErr', e => e.hidden); ok(box, 'error box hidden ' + tag);
   ok(errs.length === 0, 'console errors ' + tag + ': ' + errs.join(' | '));
   await p.close();

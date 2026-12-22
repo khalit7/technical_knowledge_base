@@ -1,4 +1,11 @@
-# Visualisation ideas: Statistics for ML (2026-10-05)
+# Visualisation ideas: Averages and error bars (lesson 16, 2026-12-22)
+
+All 2D: every idea is one number moving on one axis, so depth would carry nothing.
+
+Built: a sentence's losses sorted, with median, mean and quantiles (stepper); histogram of all losses; tests of 16 words as stacked dots, then the exact distribution (stepper); the sampling distribution for 4, 16, 64, 256 words (stepper); squares about the own average and about the truth (stepper); 100 intervals (stepper); resampling one test (stepper); bootstrap against truth for the median and the largest (stepper); story averages against losses dealt at random (still); three error bars from five seeds, and the stories' (stepper); slopes of batches of 2, 8, 32 (stepper).
+Not built: a live slider for n (the four steps say it); a 3D stack of samples (A0 has it).
+
+## The earlier page, now Advanced and the lab (2026-10-05)
 
 Central question: **how much would this number change on another sample, and is a difference bigger than that?** A visual earns its place when it makes that wobble measurable on a case whose truth is known.
 

@@ -42,5 +42,5 @@ ST.ivalCount=(key,meth)=>{const iv=ST.ivals(key,meth);return {cov:iv.filter(v=>v
   const A=RD.anim({card:'rd-ci-card',ctl:'rd-ci-ctl',n:CI_STEPS.length,draw:draw,ms:5000,label:'Stretch of experiments',list:LIST.normal30});
   RD.seg(document.getElementById('rd-ci-seg'),m=>{key=m;iv=ST.ivals(key,meth);Object.keys(LIST).forEach(k=>{const l=document.getElementById(LIST[k]);if(l)l.hidden=k!==m});ciI=0;A.reset(CI_STEPS.length,LIST[m])});
   RD.seg(document.getElementById('rd-ci-meth'),m=>{meth=m;iv=ST.ivals(key,meth);frame(CI_STEPS[A.i])});
-  RD.onResize(()=>frame(CI_STEPS[A.i]));
+  RD.onAdv(()=>frame(CI_STEPS[A.i]));RD.onAdvResize(()=>frame(CI_STEPS[A.i]));
 })();

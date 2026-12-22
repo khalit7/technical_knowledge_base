@@ -1,3 +1,87 @@
+# src: Averages and error bars (lesson 16)
+
+Page prefixes `er` (Reading figures and sections) and `pz` (lesson styles shared with lesson 12), `rd-`, `stg-`, `lab-` (the earlier page), storage key `stat-tab`. Plan: `lesson_plan.md`. Figure ideas: `viz_ideas.md`.
+
+- **Build**: `bash src/build.sh`: `parts/`, the course's world scripts (`../../src/world`), maths written as `$...$` and printed code in the new parts (`page_text.py`), LaTeX of the earlier parts (`tex2mathml.mjs`), links (`{{text|url}}`).
+- **Numbers of the lesson**: `CUDA_VISIBLE_DEVICES="" OMP_NUM_THREADS=4 python -B compute.py` (torch, numpy, scipy, CPU, under half a minute; needs the course's trained weights) writes `out/numbers.json`, `out/blocks.json` (the printed code of `build_it.py` with its real output) and `parts/22_js_er_data.js`. `grown.py` gives the grown model's loss and story number for every held-out word. `cv_coverage.py` writes `out/cv.json` for section A13.
+- **Numbers of the Advanced tab and the lab**: `sims.py`, `recompute.py`, `mk_stage.py`, `mk_data.py`, as described in the dated sections below.
+- **Checks of the lesson**: `python -B src/check_numbers.py`; `node src/check_stages.mjs [shots dir]` (nine steppers, two still figures, the browser's 100 tests against compute.py's, five old anchors opening the Advanced tab).
+- **Checks of the Advanced tab and the lab**: `node src/check_page.mjs`; `node src/check_adv_stages.mjs [shots dir]` (about two minutes).
+
+## Rebuilt as lesson 16 (2026-12-22)
+- **Why**: the earlier page ("Statistics for ML") assumed a reader who knew the subject and covered estimation, tests, Bayes and regression at once. This lesson uses only lessons 0 to 4 and 12, and one question: how far can you trust an average loss?
+- **Reading time** (`audit_pages.mjs`, 230 words a minute): Reading 33 min plus 6 closed before, 35 plus 7 now (30 before review round 1). Advanced 37 plus 6 (new tab), CI and test lab 1, Further reading 4.
+- **Moved to Advanced, whole**: the overview (A0) and sections 1 to 12 and 14 (A1 to A13), with their anchors, figures and both 3D stages. New there: letters and population, log scales, correlation, moving average with bias correction, log-log lines.
+- **Leaves for lesson 17**: A7, A8, A9 and the power half of the CI and test lab.
+- **Ledger**: 504 units; units that now live only in Advanced or the lab are `depth`, with a note naming the section.
+- **Two populations**: the lesson draws words from the toddler's habit (mean 1.658, sd 0.829); A0 to A13 and the lab from the model's own bet (0.832, 0.651). The Advanced tab says so first.
+- **Errors of the earlier page fixed**: averages of two words take five values, not six; the naive cross-validation interval covers about 87% (three sets of 8,000 datasets: 86.9, 87.1, 86.5), 85.8% was one low draw; the unsupported aside on RLHF data selection is gone; McNemar's statistic is uncorrected here unless said otherwise, and the corrected form of Eval statistics is named; `recompute.out` was rerun and no longer lists double descent (`expected.json` unchanged); the empty section 13 is deleted; the box about "the old notes" now only states the numbers.
+- **Coincidence to know**: the sd of the four fixed pairs' slopes (0.4146) equals the standard error of a test of 4 words. The page does not print it, and shows minibatch noise with random batches.
+
+### Review round 1 (2026-12-22)
+- **Section 9 and the interview**: the advice on batch size was wrong in general. Now: four times the batch gives nearly four times the progress while noise dominates (step size chosen anew), almost nothing above the critical batch size (McCandlish et al. 2018, eq. 2.7, with this page's two measured lengths; not trained here). Where one slope comes from, and the spread of the eight, are worked in full.
+- **Section 7**: the recipe is five steps, done on two small stories and on the grown model's real sums; the shortcut by story averages (0.0077) and why it differs.
+- **Section 4** ends with the recipe on the first test; sections 2, 3, 5 say where 33, 34 of 100, 1.96 and 0.952 come from; section 6 says why a sample may be resampled.
+- **Errors fixed**: 271 losses above 14 are 0.06%; the t-interval on the model's bet at n = 30 covers 93.3% (enumerated), 92.7% was the simulation; the bet is after "cat dog cat"; the drawn shuffle has sd 0.180; Gosset, James-Stein and Cramer-Rao worded with their conditions; the remark on reinforcement learning has its source (Henderson et al. 2018, read).
+
+### Review round 2 (2026-12-22)
+- **Section 7**: the known formula rewritten into the table's form, and the reason for squaring story totals now in the main line.
+- **Section 9, second half**: vector length and how the error was measured; the gradient noise scale (48,000; McCandlish et al., eq. 2.9) worked from squared lengths and kept apart from the critical batch size (found by training); why the progress formula has its form, and its conditions.
+- **Smaller**: 29 of the normal curve removed from section 3; where 1.96 and 2.131 come from; roundings that now match by hand.
+
+### Review round 3 (2026-12-22)
+- **Section 9, second half**: the main line reaches the noise scale with this lesson's own rule only (38.6 times too long, so 38.6 x 38.6 times the batch); the derivation of 3.99 and 1.07, its conditions and the learning rate moved to a closed aside.
+- **Section 7**: small stories at +2, +2 and -2, -2 (sum of squares not equal to n), the algebra in two steps, the reason for the totals before the table.
+- **Section 5**: t explained by counting each test's own standard errors; block 2 of `build_it.py` prints 1.96 and 2.131.
+
+### Review round 4 (2026-12-22)
+- **Section 7**: the error of the average is the sum of the distances from the true mean (those from the sample's average add up to 0); the paragraph now goes error, totals, variances, squares, sample average as a stand-in.
+- **Section 9, aside**: the cross term is 0 on average because the gradient is unbiased. **Summary**: even independent words would have to number about 870,000.
+
+### Review rounds and scores (records in `review/`)
+| Section (score out of 5) | Round 1 | Round 2 | Round 3 | Round 4 | Round 5 |
+|---|---|---|---|---|---|
+| Opening | 5 | 5 | 5 | | |
+| 1 Histogram, median and quantiles | 5 | 5 | 5 | | |
+| 2 Estimate and its sampling distribution | 4 | 5 | 5 | | |
+| 3 Standard error | 4 | 4 | 5 | | |
+| 4 Sample standard deviation | 4 | 4 | 4 | | |
+| 5 Confidence interval | 4 | 4 | 4 | 4 | |
+| 6 Bootstrap | 4 | 4 | 4 | | |
+| 7 Clustered data | 3 | 3 | 3 | 3 | 4 |
+| 8 Spread over seeds | 4 | 4 | 4 | | |
+| 9 Minibatch noise | 3 | 3 | 3 | 5 (first half), 4 (second half) | |
+| Build it | 4 | 4 | 4 | | |
+| Summary | 5 | 5 | 5 | | 4 |
+| Interview questions | (with the summary) | 4 | 4 | | |
+
+Rounds 4 and 5 were targeted reads of the sections that had changed. The explain-back check ran in round 1 only. The expert's last read (round 5) found no errors.
+
+**Last polish after round 5**: section 7 runs the two small stories first, with the reason beside the numbers, and the old formula after them as the comparison; the three counts of words stand side by side; 869,000 independent words and 18,400 stories (3.7 million words) are worked out there and only quoted in the summary. To stay within 35 minutes, the remark on 0.180 against 0.167 moved to that section's closed aside.
+
+### Where the old sections went (to repoint links from other pages)
+Links with an anchor still land: the anchors did not change. Only section numbers written in words are out of date. Bare numbers now mean the lesson's sections 1 to 9.
+
+| Old section | Its subject | Now | Anchor | Taught from zero |
+|---|---|---|---|---|
+| (opening) | The idea in one picture, terms, one-screen table | A0 | `#rd-top`, `#rd-top2` | sections 2, 3, 5 |
+| 1 | Estimators: bias, variance, MSE; entropy estimators | A1 | `#rd-s1`, `#rd-s1b` | section 2 (unbiased) |
+| 2 | Maximum likelihood as an estimator | A2 | `#rd-s2` | lesson 13 will |
+| 3 | Why n - 1 | A3 | `#rd-s3` | section 4 |
+| 4 | Where the central limit theorem fails | A4 | `#rd-s4` | section 3; lesson 12 |
+| 5 | Confidence intervals | A5 | `#rd-s5` | section 5 |
+| 6 | The bootstrap | A6 | `#rd-s6`, `#rd-s6b` | section 6 |
+| 7 | Tests, p-values, power, A/B, peeking | A7 | `#rd-s7`, `#rd-s7b` | lesson 17 will |
+| 8 | Which test: t, McNemar, permutation | A8 | `#rd-s8`, `#rd-s8b` | lesson 17 will |
+| 9 | Many tests at once | A9 | `#rd-s9` | lesson 17 will |
+| 10 | Bayesian estimation | A10 | `#rd-s10` | lesson 13 will |
+| 11 | Regression as statistics | A11 | `#rd-s11` | |
+| 12 | Concentration bounds | A12 | `#rd-s12` | section 3 (closed aside) |
+| 13 | Pointer to Regularisation | deleted | none (nobody links to it) | Regularisation |
+| 14 | Cross-validation | A13 | `#rd-s14` | |
+| (notation) | Notation table | Notation | `#rd-not` | |
+
+## The earlier page: sources and history (sections and tabs are named as they were then)
 Source of the interactive HTML on the Notion page "Statistics for ML: estimation, bias and variance, bootstrap, hypothesis tests" (child of Topic: math).
 
 Build: `sh build.sh` writes `../index.html`: parts `01_head`, `10_header`, `20_read_a` to `20_read_j` and `20_read_z` (Reading), `31_tab_lab`, `39_tab_more`, then every `*.js` in name order in its own `<script>` (`20_js_data.js` first), `99_js_tabs.js` last. LaTeX in `\( \)` and `\[ \]` becomes MathML through `html_utils/tex2mathml.mjs` (530 formulas).

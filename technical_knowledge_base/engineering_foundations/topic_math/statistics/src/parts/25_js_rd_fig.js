@@ -14,7 +14,7 @@
   const E=SD.E,X8=SD.ex.x8;
   // text with a halo in the panel colour, so a reference line behind it does not cut through it
   const TH=(x,y,t,o)=>RD.t(x,y,t,o).replace('<text ','<text style="paint-order:stroke;stroke:var(--soft);stroke-width:4px;stroke-linejoin:round" ');
-  const reg=(id,f)=>{const el=document.getElementById(id);if(!el)return null;const go=()=>f(el);RD.onRender(go);RD.onResize(go);go();return go};
+  const reg=(id,f)=>{const el=document.getElementById(id);if(!el)return null;const go=()=>f(el);RD.onAdv(go);RD.onAdvResize(go);go();return go};
 
   // (the 2D hero was replaced by the 3D stage of 35_js_sc_hero.js on 2026-11-07)
 
@@ -51,7 +51,7 @@
       el.innerHTML=RD.svg(W,H,s,'Log-likelihood of the heads probability and its quadratic approximation');
       document.getElementById('rd-ll-cnt').innerHTML=RD.stat('MLE',F(qh,1),k+' heads of '+n)+RD.stat('curvature at the MLE',F(n/(qh*(1-qh)),1),'n / (q(1 - q))')+RD.stat('standard error',F(se,4),'1 / √curvature')+RD.stat('Wald 95% interval','('+F(a,3)+', '+F(b,3)+')',b>1?'runs past 1':'inside (0, 1)');
     }
-    RD.seg(document.getElementById('rd-ll-seg'),m=>{n=+m;draw()});RD.onRender(draw);RD.onResize(draw);draw();})();
+    RD.seg(document.getElementById('rd-ll-seg'),m=>{n=+m;draw()});RD.onAdv(draw);RD.onAdvResize(draw);draw();})();
 
   // ---- section 3: the sum of squared deviations from a centre c ----
   reg('rd-ss-svg',el=>{
@@ -97,7 +97,7 @@
       el.innerHTML=RD.svg(W,H,s,'Null and alternative distributions of the z statistic with the rejection regions shaded');
       document.getElementById('rd-pow-cnt').innerHTML=RD.stat('n',n,'observations')+RD.stat('power',F(100*pow,1)+'%','blue area beyond the lines')+RD.stat('false-positive rate','5.0%','orange area, set by α')+RD.stat('80% power needs','n = 32','31.4 rounded up');
     }
-    sl.addEventListener('input',draw);RD.onRender(draw);RD.onResize(draw);draw();})();
+    sl.addEventListener('input',draw);RD.onAdv(draw);RD.onAdvResize(draw);draw();})();
 
   // ---- section 8: the sign-flip permutation distribution of eight differences ----
   reg('rd-perm-svg',el=>{
@@ -144,7 +144,7 @@
       el.innerHTML=RD.svg(W,H,s,'Prior and posterior Beta densities with the 95% credible interval shaded');
       document.getElementById('rd-post-cnt').innerHTML=RD.stat('posterior mean',F(E['conj_'+pr+'_mean'],3),'('+a+' + 9) / ('+(a+b)+' + 10)')+RD.stat('95% credible interval','('+F(lo,3)+', '+F(hi,3)+')','equal-tailed')+RD.stat('P(q > 0.5 | data)',F(E['conj_'+pr+'_pgt'],3),'');
     }
-    RD.seg(document.getElementById('rd-post-seg'),m=>{pr=m;draw()});RD.onRender(draw);RD.onResize(draw);draw();})();
+    RD.seg(document.getElementById('rd-post-seg'),m=>{pr=m;draw()});RD.onAdv(draw);RD.onAdvResize(draw);draw();})();
 
   // ---- section 11: least squares and ridge on the eight points ----
   (function(){const el=document.getElementById('rd-reg-svg'),sl=document.getElementById('rd-reg-l');if(!el||!sl)return;
@@ -160,7 +160,7 @@
       el.innerHTML=RD.svg(W,H,s,'Eight points with the least-squares line and the ridge line');
       document.getElementById('rd-reg-cnt').innerHTML=RD.stat('λ',lam,'σ² / τ²')+RD.stat('slope',F(b1,4),'Sₓᵧ / (Sₓₓ + λ)')+RD.stat('prior sd τ',lam?F(s0/Math.sqrt(lam),3):'none','s / √λ')+RD.stat('shrinkage',F(100*(1-b1/o1),1)+'%','of the least-squares slope');
     }
-    sl.addEventListener('input',draw);RD.onRender(draw);RD.onResize(draw);draw();})();
+    sl.addEventListener('input',draw);RD.onAdv(draw);RD.onAdvResize(draw);draw();})();
 
   // ---- section 14: the ten models of 10-fold cross-validation ----
   reg('rd-fold-svg',el=>{

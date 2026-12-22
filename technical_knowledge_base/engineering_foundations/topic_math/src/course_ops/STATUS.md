@@ -20,8 +20,9 @@ Khalid's answers (2026-12-21): from zero; maths for an AI/ML engineer first, but
 | Lesson 6 | PUBLISHED 2026-12-22 | passed in round 4, polish checked; Notion 43e5c17b0d0d81a982d2cb7550f5ceae; Part 2 complete; M1 to M4, M6, M7 left lesson 5 |
 | Lesson 12 | PUBLISHED 2026-12-22 | passed in round 3, polish checked; old section N is Advanced AN |
 | Lesson 8 | PUBLISHED 2026-12-22 | passed in round 4 (targeted), polish checked; Notion 43e5c17b0d0d81eabd09d5fbd321c19a |
-| Lessons 13, 16, 18 | passed or in final polish 2026-12-22 | 13 maximum_likelihood is new (Notion 43e5c17b0d0d8123b68eefea3b3a1314); 16 rebuilds statistics; 18 rebuilds numerical_computing |
-| Lesson 9 | first draft running 2026-12-22 | rebuilds linear_algebra in place |
+| Lesson 16 | PUBLISHED 2026-12-22 | passed in round 5 (rounds 4 and 5 targeted), polish checked; statistics rebuilt in place, Notion page renamed; old section N is Advanced AN (14 is A13); A7 to A9 and the power half of the lab leave for lesson 17 |
+| Lessons 13, 18 | passed or in final polish 2026-12-22 | 13 maximum_likelihood is new (Notion 43e5c17b0d0d8123b68eefea3b3a1314); 18 rebuilds numerical_computing |
+| Lessons 9, 10 | first drafts running 2026-12-22 | 9 rebuilds linear_algebra, 10 rebuilds calculus_and_optimisation; their Further reading must quote "Averages and error bars" (35 min, plus 7 in closed asides) |
 
 Notes for later briefs (from the world's report and the lead's look at the drawings):
 - Lesson 3: in the grid drawing the two "where ... goes" labels crowd the area label; place them by hand.
