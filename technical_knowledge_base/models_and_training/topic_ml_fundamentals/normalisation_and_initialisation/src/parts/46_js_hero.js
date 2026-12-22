@@ -24,7 +24,7 @@
     ends.forEach(e=>{const s=e.s,v=H0[s[0]][20];h+='<line x1="'+lx(20)+'" y1="'+ly(v)+'" x2="'+(lx(20)+6)+'" y2="'+e.y+'" stroke="'+s[2]+'"/>'+
       RD.t(lx(20)+8,e.y+3.5,(narrow?s[1].replace('PyTorch ','').replace(', gain √2',''):s[1])+(narrow?'':' '+fe(v)),{fs:narrow?10.5:11,fill:s[2],w:s[3]?600:400})});
     svg.innerHTML=h}
-  RD.onRender(draw);RD.onResize(draw);draw();
+  RD.onRender(draw,'t-adv');RD.onResize(draw);draw();
 })();
 // a closed block that opens redraws the Reading visuals inside it at their real width
-document.querySelectorAll('#t-read details.dp').forEach(d=>d.addEventListener('toggle',()=>{if(d.open)((window.TAB_RENDER||{})['t-read']||[]).forEach(f=>{try{f()}catch(e){}})}));
+document.querySelectorAll('#t-adv details.dp').forEach(d=>d.addEventListener('toggle',()=>{if(d.open)((window.TAB_RENDER||{})['t-adv']||[]).forEach(f=>{try{f()}catch(e){}})}));

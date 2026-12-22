@@ -2,7 +2,7 @@
 (function(){
   const NI=window.NI,dsvg=document.getElementById('dp-svg'),rsvg=document.getElementById('rm-svg');if(!dsvg)return;
   // both cards sit in closed <details> blocks of the Reading tab: compute and draw only once a block is opened
-  const onOpen=(id,f)=>{const d=document.getElementById(id);if(!d)return;d.addEventListener('toggle',()=>{if(d.open)f()});RD.onRender(()=>{if(d.open)f()});RD.onResize(()=>{if(d.open)f()})};
+  const onOpen=(id,f)=>{const d=document.getElementById(id);if(!d)return;d.addEventListener('toggle',()=>{if(d.open)f()});RD.onRender(()=>{if(d.open)f()},'t-adv');RD.onResize(()=>{if(d.open)f()})};
   const PL=[['post','Post-norm','var(--c2)'],['pre','Pre-norm','var(--c1)'],['peri','Peri-norm','var(--c3)'],['out','Output norm','var(--c4)'],['deep','DeepNorm','var(--c5)']];
   const LS=[3,6,12,24,48],SEEDS=5;
   let sweep=null,q='g',busy=false;

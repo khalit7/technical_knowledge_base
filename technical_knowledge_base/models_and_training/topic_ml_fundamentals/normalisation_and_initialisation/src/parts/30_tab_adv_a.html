@@ -1,0 +1,74 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<h2 style="margin-top:14px">Advanced</h2>
+<p>The page as it was before the course, for somebody who already works with these layers: more starts, more norms, transformers, measurements on released models, sources. Read the lesson first; each section says which part of it it extends. It measures a signal by its <b>mean square</b>, which is the lesson's size, squared: a factor of 1/2 here is 0.707 there.</p>
+<nav class="nav" id="ra-nav" aria-label="Sections of the Advanced tab"><a href="#s-top">A0 The idea</a><a href="#s-scale">A1 Scaling and training</a><a href="#s-init">A2 Initialisation</a><a href="#s-axes">A3 Which axes</a><a href="#s-bn">A4 BatchNorm</a><a href="#s-ln">A5 LayerNorm, RMSNorm</a><a href="#s-deep">A6 Depth and &mu;P</a><a href="#s-l8">A7 The lesson's runs</a></nav>
+
+<div class="s3sp"><div class="s3R"><div id="stg-hr"></div></div><div class="s3L">
+<section id="s-top">
+<h2>A0 · The idea in one sentence</h2>
+<p class="small mute">Extends sections 1 to 5 of the lesson.</p>
+<p class="core">Training works when the <span class="hl-t">scale of the signal</span> stays about 1 at every layer: feature scaling fixes the inputs once, initialisation picks weights that neither shrink nor grow the signal at step zero, and normalisation layers reset the scale at every layer on every step.</p>
+<div class="co corr"><div class="t">Correction: a norm does not make the start unimportant</div>This page used to add "which is why a normalised network barely cares about its initialisation". That is true of the numbers going forward, and not of training: twenty LayerNorm layers started at standard deviation 0.01 learned in 0 of 32 runs, because a normal step is huge next to such small weights (section 5 of the lesson).</div>
+
+<ol class="sx" id="sx-hr">
+<li><b>The network.</b> 1,024 random inputs, mean square 1.00, enter 20 linear layers of width 512, each followed by ReLU, with no bias (built in PyTorch). Each glass plate is one layer's output, its side the root mean square; the dashed squares are the size the signal should keep.</li>
+<li><b>PyTorch's default: &times;<span data-hr="default.f">0.162</span> per layer.</b> <code>nn.Linear</code>'s own initialisation shrinks the mean square about six times at every layer: after 20 layers it is <span data-hr="default.end">1.7 × 10⁻¹⁶</span>, so almost nothing reaches the output, and the gradient on the way back shrinks the same way.</li>
+<li><b>Xavier: &times;<span data-hr="xavier.f">0.495</span>.</b> Derived for tanh, which is roughly linear near 0, it loses half the second moment at every ReLU: <span data-hr="xavier.end">7.8 × 10⁻⁷</span> after 20 layers.</li>
+<li><b>He: &times;<span data-hr="he.f">0.990</span>.</b> Twice Xavier's variance, to pay for ReLU's halving: the signal holds, <span data-hr="he.end">0.82</span> after 20 layers.</li>
+<li><b>Twice He: &times;<span data-hr="he2.f">1.980</span>.</b> Var(w) = 4/n<sub>in</sub>, a scale chosen to show the other failure <span class="nl i">illustrative</span>, run on the same network: the mean square doubles at every layer, <span data-hr="he2.end">8.6 × 10⁵</span> after 20 (plates wider than 2.4 times the input's are drawn at that size).</li>
+<li><b>The default plus a LayerNorm before every ReLU.</b> The same shrinking weights, but each LayerNorm (the thin teal plates) resets the scale to 1 and ReLU halves it: <span data-hr="default_ln.end">0.51</span> at every layer, whatever came before. Get the scale right once, or reset it every layer.</li>
+</ol>
+<p class="small mute">Fig. 1 is <span class="nl m">measured</span> (<code>src/recompute.py</code>, <code>src/signal_prop.py</code>, torch 2.16.0); A2 derives each factor and draws all of them, with orthogonal weights and N(0, 0.02), on one log-scale chart.</p>
+
+<p><b>You need</b> the training step (forward, backward, update) from the parent's Advanced tab, {{Topic: ml-fundamentals|n:3c65c17b0d0d81d796ccc0a293218c57}}, and what ReLU does to its input ({{From a line to a network|n:3c65c17b0d0d819f8049c255e6f206e2}}).</p>
+<dl class="terms">
+<dt>second moment</dt><dd>E[x&sup2;], the mean square of a layer's numbers; equal to the variance when the mean is 0. The quantity every scheme on this page keeps near 1.</dd>
+<dt>fan-in, fan-out</dt><dd>n<sub>in</sub>, n<sub>out</sub>: how many inputs a unit sums, and how many units read its output.</dd>
+<dt>&gamma;, &beta;</dt><dd>the learned gain and shift a norm applies after normalising, one per feature.</dd>
+<dt>running statistics</dt><dd>BatchNorm's moving averages of the mean and variance, used at inference instead of batch statistics.</dd>
+<dt>residual stream</dt><dd>the vector x in x &rarr; x + F(x) that every block of a residual network adds into.</dd>
+</dl>
+
+<details class="dp"><summary>Every tool on one table</summary><div class="b">
+<div class="tw"><table>
+<thead><tr><th>Tool</th><th>Averages over</th><th>Learned</th><th>Training against inference</th><th>Where it lives</th></tr></thead>
+<tbody>
+<tr><td>Standardisation (z-score)</td><td>each input feature, over the training set</td><td>nothing</td><td>statistics fixed from the training set</td><td>inputs of distance-based and gradient-trained models</td></tr>
+<tr><td>Min-max scaling</td><td>each feature's range, over the training set</td><td>nothing</td><td>as above</td><td>inputs that need a bounded range</td></tr>
+<tr><td>BatchNorm (2015)</td><td>each feature (channel), over the batch (and positions)</td><td>&gamma;, &beta; per feature</td><td><b>different</b>: batch statistics in training, running averages at inference</td><td>CNNs</td></tr>
+<tr><td>LayerNorm (2016)</td><td>each example (token), over its features</td><td>&gamma;, &beta; per feature</td><td>identical</td><td>the 2017 transformer, BERT, GPT-2</td></tr>
+<tr><td>RMSNorm (2019)</td><td>as LayerNorm, without subtracting the mean</td><td>&gamma; only</td><td>identical</td><td>most current LLMs</td></tr>
+<tr><td>GroupNorm, InstanceNorm (2018, 2016)</td><td>each example, over a group of channels (or one channel) and the pixels</td><td>&gamma;, &beta; per channel</td><td>identical</td><td>detection and segmentation with small batches; style transfer</td></tr>
+<tr><td>QK-norm</td><td>each query and key head vector</td><td>&gamma;</td><td>identical</td><td>attention in many 2024 to 2026 LLMs</td></tr>
+</tbody></table></div>
+<div class="tw"><table>
+<thead><tr><th>Initialisation</th><th>Var(w)</th><th>Keeps the variance for</th></tr></thead>
+<tbody>
+<tr><td>Xavier (Glorot)</td><td>2 / (n<sub>in</sub> + n<sub>out</sub>)</td><td>linear units, and tanh, which is roughly linear with slope 1 near 0. Not the sigmoid: its slope there is 1/4, so gradients still shrink at every layer</td></tr>
+<tr><td>He (Kaiming)</td><td>2 / n<sub>in</sub></td><td>ReLU and its family</td></tr>
+<tr><td>LeCun</td><td>1 / n<sub>in</sub></td><td>linear units; SELU (self-normalising networks)</td></tr>
+<tr><td>Orthogonal</td><td>rows orthonormal, times a gain</td><td>every direction, not only the average (A2)</td></tr>
+<tr><td>Small fixed, residual-scaled</td><td>&sigma; = 0.02; residual output layers &divide; &radic;(2L)</td><td>transformers, which lean on their norms</td></tr>
+</tbody></table></div>
+<p class="small mute">Labels used on this page: <span class="nl d">derived</span> computed here from a stated formula; <span class="nl m">measured</span> computed here on real data or a real released model; <span class="nl i">illustrative</span> seeded toy inputs; <span class="nl r">reported</span> the authors' own figure. Everything else carries its source link.</p>
+</div></details>
+</section>
+</div></div>
+
+<section id="s-scale">
+<h2>A1 · Feature scaling: the inputs, once</h2>
+<p class="small mute">Extends the opening of section 5 of the lesson.</p>
+<p>{{Lesson 6, Without labels|n:43e5c17b0d0d815fa955ecaae4d8b57c}}, holds feature scaling: by hand in its section 3, and in its Advanced A2 the real wines, the three ways to scale, and an error in scikit-learn's own example. What stays here is what scaling does to training.</p>
+</section>
+
+<div class="s3sp"><div class="s3R"><div id="stg-bw"></div></div><div class="s3L">
+<h3 id="s-ravine">Gradient descent: a ravine in raw units, a round bowl after standardising</h3>
+<p>Gradient descent suffers from raw units too: unequal scales stretch the loss surface into a narrow ravine, so the step that is safe along the steep feature is tiny along the flat one. Fig. 3 fits the smallest model that shows it on the 124 training wines of lesson 6's example (178 wines of the <a href="https://archive.ics.uci.edu/dataset/109/wine" target="_blank" rel="noopener noreferrer">UCI Wine data</a>; <i>proline</i> runs from 278 to 1,680, <i>hue</i> from 0.48 to 1.71), hue = w &middot; proline + b, by gradient descent on the mean squared error, from w = b = 0, with the same rule each time: a learning rate of 1.2/&lambda;<sub>max</sub>, 60% of the largest stable step (2/&lambda;<sub>max</sub>, where &lambda;<sub>max</sub> is the steepest curvature). Both axes are drawn to the same scale, as gradient descent sees them <span class="nl d">derived</span>, computed in your browser.</p>
+<ol class="sx" id="sx-bw">
+<li><b>Raw units: a crack, not a bowl.</b> One unit of w multiplies proline, which is in the hundreds, so the loss is <span data-bw="raw.kappa">4.4 × 10⁶</span> times more curved along w than along b (the <b>condition number</b> &kappa;, the ratio of the steepest to the flattest curvature). At equal scale the ravine is a line; its bottom, b = <span data-bw="raw.bs">0.85</span>, is at the far end.</li>
+<li><b>30 steps in raw units.</b> The first step drops onto the floor of the crack; after that the flat direction moves 1.2/&kappa; of the remaining way per step. After 30 steps b is <span data-bw="raw.bn">8.3 × 10⁻⁶</span> and the loss <span data-bw="raw.Ln">0.078</span>, against <span data-bw="raw.Lmin">0.026</span> at the bottom: still <span data-bw="raw.gap">11%</span> of the way from the bottom to the start, and at this rate it would take millions of steps to close.</li>
+<li><b>Min-max scaled: a stretched bowl, &kappa; = <span data-bw="mm.kappa">23</span>.</b> One way is 23 times more curved than the other, which is mild: the first steps drop to the valley floor and the rest slide down it, and after 30 steps the loss is <span data-bw="mm.Ln">0.026</span>, the bottom.</li>
+<li><b>Standardised: a round bowl, &kappa; = <span data-bw="std.kappa">1.0</span>.</b> With mean 0 and variance 1, the two curvatures are equal (the Hessian is the identity), so every step points at the bottom: the loss is <span data-bw="std.Ln">0.026</span> within a few steps.</li>
+</ol>
+<p>On all 13 Wine features, for least squares (alcohol from the other 12 features), the condition number of the Hessian X<sup>T</sup>X/n, which sets roughly how many steps gradient descent needs ({{lesson 10 of the Math course|n:3c65c17b0d0d81eb8b49ed6a0f897f3b}}), is 1.6 &times; 10<sup>8</sup> raw, 690 after min-max scaling and 45 standardised <span class="nl m">measured</span> (<code>src/scaling.py</code>).</p>
+</div></div>

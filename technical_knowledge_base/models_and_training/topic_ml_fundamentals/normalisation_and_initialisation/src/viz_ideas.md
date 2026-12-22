@@ -49,3 +49,18 @@ What the methodology lacked for this page: a rule for measurements on finished c
 - Built: Fig. 5, the GroupNorm paper's Figure 2 as a 3D block of the page's own tensor, one norm per step, plus the batch test. The 2D click-to-explore grid stays in a closed block (it also has the token layout).
 - Kept 2D: the kNN scatter, BatchNorm's number grids, Fig. 4, the calculator, the QK-norm bars, the depth sweep and the six models (log axes and curves).
 - Rejected: a 3D BatchNorm batch-size scene (the grids of numbers are the point, and bars in perspective would hide them); a 3D residual-stream scene in section 6 (owned by Normalisation, residuals and stability; this page's measurements sit in closed blocks); a muP width scene (no data on this page to drive it).
+
+## 2026-12-22: lesson 8 of the course
+| # | Visual | Data | Where | Status |
+|---|---|---|---|---|
+| NI-L1 | **(2, 1) through three layers**, weights to choose, sizes as bars | by hand | section 1 | built |
+| NI-L2 | **Signal size after each of twenty layers**, three starts, powers of ten | `compute.py sizes` | section 1 | built |
+| NI-L3 | Size of a sum against the number of inputs, dots on the root-n line | `compute.py sums` | section 2 | built |
+| NI-L4 | **What ReLU throws away**: 100,000 sums, before and after | `compute.py sums` | section 3 | built |
+| NI-L5 | How far messages still differ, eight tanh layers | `compute.py tanh8` | section 4 | built |
+| NI-L6 | **LayerNorm on four numbers**, step by step | by hand | section 5 | built (animation) |
+| NI-L7 | **Along the row or down the column**, and the same message in other company | by hand | section 6 | built |
+| NI-L8 | **One residual block, forward and back** | by hand | section 7 | built (animation) |
+| NI-L9 | Size after ten blocks with and without a norm | `compute.py sizes` | section 7 | built |
+| NI-L10 | **Every run is a dot**, 20 and 60 layers | `compute.py adam` | section 8 | built |
+| NI-L11 | A 3D tower of twenty layers | | | rejected: the Advanced hero has it; powers of ten read best on a flat axis |

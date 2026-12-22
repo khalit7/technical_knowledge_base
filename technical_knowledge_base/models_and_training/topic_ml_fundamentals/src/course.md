@@ -18,7 +18,7 @@ Approved by Khalid on 2026-12-22. Level: from zero, for an AI engineer who train
 | 6 | Without labels: neighbours, clusters and fewer dimensions (new: without_labels) | What can you find when nobody marked the answers? | what kinds of messages come in; a strange one | "Near things are alike, if near is measured well." | core |
 | **Part 3** | **Neural networks that train** | How do you build a deep model, and make it learn? | | | |
 | 7 | From a line to a network: hidden layers and activations (activation_functions) | What does a hidden layer add? | waiting means the opposite for new and regular customers | "Bend, then add: enough bends make any shape." | core |
-| 8 | Initialisation and normalisation (normalisation_and_initialisation) | How does a signal survive many layers? | the network made deep | "Keep every layer's numbers near size one." | core |
+| 8 | Initialisation and normalisation (normalisation_and_initialisation) | How does a signal survive many layers? | the network made deep | "Keep sizes near one, messages apart, and steps small." | core |
 | 9 | Optimisers and learning-rate schedules (optimisers_and_learning_rate_schedulers) | How do you take better steps? | the deep network, many optimisers | "Smooth the direction, scale each step, then slow down." | core |
 | 10 | Regularisation (regularisation) | How do you stop a model from memorising? | few labelled messages, big network | "Make memorising expensive." | core |
 | 11 | Why won't it learn? Debugging a training run (new: debugging_training) | A run went wrong: how do you find out why? | six broken runs of the inbox network | "Make it fail small, then change one thing." | core |

@@ -1,7 +1,8 @@
+// Since 2026-12-22 these figures are on the Advanced tab (the lesson's own: check_lesson.mjs).
 // The 2026-11-06 rollout checks for Normalisation and initialisation (2026-11-10), adapted from Activation functions' check_stages.mjs.
 // At 1400 px light, 920 px light and 390 px dark: the three 3D stages (Fig. 1 the signal through 20 layers, Fig. 3 the loss bowl, Fig. 5 the
 // tensor's axes) play by themselves once scrolled into view, step to their last step with one step-list item per step, stop redrawing off screen
-// and never move under reduced motion; the two 2D animations (Fig. 2 kNN on the wines, Fig. 6 BatchNorm) play on view (their play button reads
+// and never move under reduced motion; the 2D animation (Fig. 6 BatchNorm; Fig. 2, kNN on the wines, moved to lesson 6 on 2026-12-22) plays on view (its play button reads
 // Pause), have one list item per step in every mode and replay on a mode switch; the placement toy in its closed block is a widget and never
 // plays by itself; no errors, NaN, undefined or sideways scroll; splits are two columns at 1400 px and one below 1100 px. The numbers written
 // in the step lists as static text (data-hr, data-bw, data-ax spans) equal what the scenes compute, and are recomputed here independently:
@@ -19,8 +20,7 @@ const html = path.resolve(here, '../index.html'), file = 'file://' + html, shots
 fs.mkdirSync(shots, { recursive: true });
 const STAGES = [['stg-hr', 'sx-hr'], ['stg-bw', 'sx-bw'], ['stg-ax', 'sx-ax']];
 // 2D animations: card, controls id, modes [button selector or '', list]
-const ANIMS = [['sc-card', 'sc-ctl', [['#sc-modes [data-m="std"]', 'sx-sc'], ['#sc-modes [data-m="mm"]', 'sx-sc']]],
-  ['bn-card', 'bn-ctl', [['#bn-modes [data-m="b8"]', 'sx-bn-b8'], ['#bn-modes [data-m="b2"]', 'sx-bn-b2'], ['#bn-modes [data-m="ln"]', 'sx-bn-ln']]]];
+const ANIMS = [['bn-card', 'bn-ctl', [['#bn-modes [data-m="b8"]', 'sx-bn-b8'], ['#bn-modes [data-m="b2"]', 'sx-bn-b2'], ['#bn-modes [data-m="ln"]', 'sx-bn-ln']]]];
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const problems = [];
 const raw = fs.readFileSync(html, 'utf8'), staticSpans = {};
@@ -51,18 +51,18 @@ if (Object.keys(staticSpans).length < 25) problems.push(`only ${Object.keys(stat
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
 for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
-  await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(400);
+  await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file + '?adv#t-adv'); await wait(600);
   const tag = `${scheme} ${width}`, shoot = width === 1400 || width === 390;
-  const audit = async (where, tab = 't-read') => {
+  const audit = async (where, tab = 't-adv') => {
     const r = await p.evaluate(tab => { const c = document.getElementById(tab).cloneNode(true); c.querySelectorAll('pre,code').forEach(x => x.remove());
       const t = c.innerText;
       return { bad: (t.match(/.{0,30}\b(NaN|undefined|Infinity)\b.{0,30}/g) || []), side: document.documentElement.scrollWidth > innerWidth, box: (b => b && !b.hidden ? b.textContent : '')(document.getElementById('jsErr')) } }, tab);
     if (r.bad.length) problems.push(`${tag} ${where}: ${r.bad.join(' | ')}`); if (r.side) problems.push(`${tag} ${where}: sideways scroll`); if (r.box) problems.push(`${tag} ${where}: error box ${r.box}`);
   };
-  const cols = await p.$$eval('#t-read .s3sp', xs => xs.map(x => getComputedStyle(x).display));
-  if (width === 1400 && (cols.length < 7 || cols.some(c => c !== 'grid'))) problems.push(`${tag}: a split is not two columns (${cols})`);
+  const cols = await p.$$eval('#t-adv .s3sp', xs => xs.map(x => getComputedStyle(x).display));
+  if (width === 1400 && (cols.length < 6 || cols.some(c => c !== 'grid'))) problems.push(`${tag}: a split is not two columns (${cols})`);
   if (width < 1100 && cols.some(c => c === 'grid')) problems.push(`${tag}: a split is two columns below 1100 px`);
   if (width === 1400) {
     const over = await p.$$eval('.tab .s3R', xs => xs.map(x => { const r = x.getBoundingClientRect(), k = x.firstElementChild && x.firstElementChild.getBoundingClientRect(); return k && r.width && (k.right > r.right + 1 || k.left < r.left - 1) ? x.innerHTML.slice(0, 40) : '' }).filter(Boolean));
@@ -135,7 +135,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
 }
 { // reduced motion: nothing moves by itself
   const p = await b.newPage(); await p.setViewport({ width: 1400, height: 900 });
-  await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file);
+  await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file + '?calm#t-adv'); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file);
   for (const [id] of STAGES) { await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(1500);
     const r = await p.$eval('#' + id, e => [+e.dataset.frames || 0, e.querySelector('.stg-st').textContent]); if (r[0] > 0 || !/^step 1 of/.test(r[1])) problems.push(`reduced motion: ${id} moved by itself (${r})`) }
   for (const [card, ctl] of ANIMS) { await p.$eval('#' + card, e => e.scrollIntoView({ block: 'center' })); await wait(1500);

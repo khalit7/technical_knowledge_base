@@ -1,0 +1,196 @@
+
+<section id="s-deep">
+<h2>A6 · Depth: residual stacks, initialisation instead of normalisation, and &mu;P</h2>
+<p class="small mute">Extends sections 7 and 8 of the lesson.</p>
+<p><b>A residual stack adds, so its variance grows.</b> A2 treats one layer at a time. A residual network adds every block's output into one stream, x &rarr; x + F(x), so even if each block preserves variance the stream's variance grows with the number of additions. In Xiong et al.'s analysis of a pre-norm transformer at initialisation, the stream's expected squared size after l blocks lies between (1 + l/2)d and (1 + 3l/2)d (their Lemma 2): linear in depth, which the exact toy below reproduces. Depth-aware schemes therefore shrink the residual branches at initialisation: GPT-2 scales the weights that write into the stream by 1/&radic;(2 &middot; n_layer), 0.02/&radic;24 = 0.00408 for GPT-2 small <span class="nl m">measured</span> from Hugging Face's <code>GPT2LMHeadModel</code> init. The transformer schemes (GPT-2's, DeepNorm, OLMo 2 dropping OLMo-0424's depth scaling, DeepSeek-V3's &sigma; = 0.006) and the norm placements are taught, and measured on a tiny GPT, on {{Normalisation, residuals and stability|n:3fd5c17b0d0d8163b50dc5e9d9240e89}} (sections 2 and 6).</p>
+<p><b>Initialisation instead of normalisation.</b> <a href="https://arxiv.org/abs/1901.09321" target="_blank" rel="noopener noreferrer">Fixup</a> (Zhang, Dauphin and Ma 2019) drops normalisation altogether: it rescales the residual branches (the last layer of each branch starts at zero) and adds scalar multipliers and biases, and trains residual networks "with 10,000 layers" as stably as with normalisation. The point of the hero, from the other side: get the scale right at step zero and keep it right, and the norm is optional.</p>
+<p><b>A small fixed scale only works with norms.</b> &sigma; = 0.02 is not variance-preserving on its own: a layer of width d multiplies the second moment by d &middot; 0.02&sup2;, which is 0.31 at d = 768 and 1.64 at d = 4,096 <span class="nl d">derived</span> (the calculator in A2; ReLU halves both). Transformers get away with it because every branch input is re-normalised. Configs record it as <code>initializer_range</code> = 0.02 (GPT-2, BERT, Llama 3.1, Mistral, Qwen3, Gemma 3, OLMo 2), the value Hugging Face uses when a model is initialised from scratch; SmolLM2-135M sets 0.0417 = 1/&radic;576, LeCun's scale for its width (<code>src/inputs/configs_norm_init.json</code>). The config value is not proof of how the released weights were trained; the parent's <b>Defaults across models</b> tab gives each lab's stated scheme.</p>
+
+<details class="dp" id="pl-det"><summary>Xiong et al.'s theorem in an exact toy: why post-norm needs warmup</summary><div class="b">
+<p><a href="https://arxiv.org/abs/2002.04745" target="_blank" rel="noopener noreferrer">Xiong et al. 2020</a> analyse a simplified Transformer at initialisation and prove that in post-norm "the expected gradients of the parameters near the output layer are large", so a large learning rate on them is unstable and warmup is "practically helpful for avoiding this problem"; with pre-norm "the gradients are well-behaved at initialization". In their Theorem 1 the last layer's gradient is O(d&radic;(ln d)) for post-norm whatever the depth, and O(d&radic;(ln d / L)) for pre-norm, shrinking with the number of layers L. Lemma 2 (above) is the price of pre-norm; post-norm's pre-normalisation sum stays at 3d/2.</p>
+<div class="card" id="pl-card">
+<h3>Pre-norm's stream grows; post-norm's late gradients stay large</h3>
+<p class="try"><b>Try:</b> press Play: the same input climbs the residual stream block by block (top: the stream's size; for post-norm, also the sum before each norm), then the gradient comes back down (bottom: the size of each block's second feed-forward matrix gradient). Pick the placement and what to compare it with; raise the depth.</p>
+<div class="modes" id="pl-modes"></div>
+<div class="ctl2"><label>Compare with <select id="pl-cmp"></select></label><label>Depth L <select id="pl-L"><option>6</option><option selected>12</option><option>24</option><option>48</option></select></label><label>Initialisation <select id="pl-init"><option value="xavier">Xavier (as Xiong et al.)</option><option value="gpt2">residual outputs &divide; &radic;(2L) (GPT-2)</option></select></label></div>
+<div class="an-ctl" id="pl-ctl"></div>
+<div class="an-cap" id="pl-cap"></div>
+<div class="cv"><svg id="pl-svg" viewBox="0 0 600 380" role="img" aria-label="Residual stream size and gradient size per block"></svg></div>
+<div class="legend" id="pl-leg"></div>
+<div class="an-cnt" id="pl-cnt"></div>
+<p class="small mute">Xiong et al.'s simplified Transformer: width d = 64, 16 tokens, attention with W<sub>Q</sub> = W<sub>K</sub> = 0 (every token attends uniformly), a ReLU feed-forward of width d, Xavier-initialised weights, LayerNorm without learned gain, a 10-class softmax output; inputs and labels seeded <span class="nl i">illustrative</span>. Forward and backward passes are written by hand and match PyTorch autograd to 3 &times; 10<sup>&minus;15</sup> over 24 configurations (<code>src/checks/toy_ref.py</code>). <b>Defaults reproduce Lemma 2 (Xiong et al. 2020) independently</b>: averaged over 20 seeds, post-norm's squared sum before the norm is 1.42 to 1.53 times d at every layer (theory 3/2), and pre-norm's squared stream after layer l stays inside (1 + l/2)d to (1 + 3l/2)d at every l from 1 to 12 (13.1d at l = 12, bounds 7d and 19d) <span class="nl m">measured</span>.</p>
+</div>
+<p>Post-norm keeps the stream at size 1, but its late blocks get the largest gradients and those do not shrink as L grows (5 seeds: the last block's is 2.7 at L = 6 and 3.2 at L = 48) <span class="nl m">measured</span>, Theorem 1's warmup problem. Pre-norm lets the stream grow, so each block's contribution is a shrinking fraction of it and the late blocks' gradients fall: 1.04, 0.67, 0.53, 0.40 at L = 6, 12, 24, 48, close to Theorem 1's 1/&radic;L (&radic;8 = 2.8 against the measured 2.6) <span class="nl m">measured</span>. Peri-norm and the output norm add a branch of fixed size each time, so their stream grows like the square root of the number of sub-layers (RMS 9.8 after 48 blocks, &radic;97 = 9.8); the DeepNorm mode keeps post-norm but up-weights the residual and shrinks the branch init (<a href="https://arxiv.org/abs/2203.00555" target="_blank" rel="noopener noreferrer">Wang et al. 2022</a>).</p>
+<div class="card" id="dp-card">
+<h3>Swept over depth: post-norm's last gradient does not fall, pre-norm's falls like 1/&radic;L</h3>
+<p class="try"><b>Try:</b> switch the quantity; hover or tap a point for its value. The dashed line is 1/&radic;L.</p>
+<div class="modes" id="dp-q"><button data-q="g" class="on">Last block's gradient</button><button data-q="r">First / last block gradient</button><button data-q="s">Final stream RMS</button></div>
+<div class="cv"><svg id="dp-svg" viewBox="0 0 600 300" role="img" aria-label="Gradient against depth for five placements"></svg></div>
+<div class="legend" id="dp-leg"></div>
+<p class="small mute" id="dp-note">Computing in your browser&hellip;</p>
+<p class="small mute">Each point averages 5 seeds of the toy above at L = 3, 6, 12, 24 and 48 blocks; "gradient" is the Frobenius norm of the second feed-forward matrix's gradient. Log-log axes.</p>
+</div>
+<p class="small mute">What the toy cannot show: instability in real runs appears later in training and at scale (attention logits, rare huge gradients), which a 64-wide toy at initialisation cannot reproduce. {{Normalisation, residuals and stability|n:3fd5c17b0d0d8163b50dc5e9d9240e89}} trains a small transformer under four placements, with and without QK-norm, in its <b>Stability explorer</b> tab; the parent's <b>When training goes wrong</b> tab maps the symptoms to fixes.</p>
+</div></details>
+
+<details class="dp" id="rm-det"><summary>Measured: the residual stream in six released models</summary><div class="b">
+<div class="card" id="rm-card">
+<h3>Every pre-norm stream grows a hundredfold or more; OLMo 2's output norm keeps it small</h3>
+<p class="try"><b>Try:</b> switch the quantity, and hide models with their buttons. The horizontal axis is depth as a fraction of each model's layers.</p>
+<div class="modes" id="rm-q"><button data-q="rms" class="on">Typical token's stream size</button><button data-q="grow">Growth from the embedding</button><button data-q="amax">Largest single value</button><button data-q="tok0">First token's size</button><button data-q="logit">Largest attention logit</button></div>
+<div class="modes" id="rm-models"></div>
+<div class="cv"><svg id="rm-svg" viewBox="0 0 600 320" role="img" aria-label="Residual stream statistics by depth in six models"></svg></div>
+<p class="small mute" id="rm-desc"></p>
+<div class="tw"><table class="mini"><thead><tr><th>Model</th><th>Placement</th><th class="num">layers</th><th class="num">d</th><th class="num">embedding RMS</th><th class="num">last block RMS</th><th class="num">growth</th><th class="num">largest logit</th></tr></thead><tbody id="rm-tb"></tbody></table></div>
+<p class="small mute" id="rm-src"></p>
+</div>
+<ul class="tight">
+<li><b>Post-norm (BERT) keeps the stream at a fixed size</b>: each block ends with a LayerNorm, so the typical token's stream stays between 0.55 and 0.8 (the learned gain sets it, not 1), and the sum entering each norm is 0.94 to 1.62.</li>
+<li><b>Every pre-norm model's stream grows with depth</b>, as Lemma 2 says it must at initialisation, and training does not undo it: from embedding to last block, ×106 in GPT-2, ×289 in SmolLM2-135M and ×531 in Qwen3-0.6B. The final norm before the output head removes the scale.</li>
+<li><b>Peri-norm does not stop the growth.</b> Gemma 3 270M's stream grows ×1,041, to a typical RMS of 1,073: the sandwich fixes the size of each addition only up to the post-norm's learned gain, and those gains are large.</li>
+<li><b>OLMo 2's output norm keeps the stream smallest</b> of the five decoders: ×12.8, ending at RMS 0.88, and its first token shows no outsized values on this passage (largest first-token RMS 0.7).</li>
+<li><b>The first token is different</b> in the other decoders: its stream reaches RMS 111 (GPT-2), 193 (Qwen3), 832 (SmolLM2) and 4,119 (Gemma 3) against typical tokens' 14 to 1,073, the "massive activations" of <a href="https://arxiv.org/abs/2402.17762" target="_blank" rel="noopener noreferrer">Sun et al. 2024</a>; that is why it is excluded from the medians and shown separately.</li>
+<li><b>Largest attention logits</b> stay below 50 in all six on this passage (BERT 31, GPT-2 42, Qwen3 48, with or without QK-norm); the instabilities QK-norm prevents appear during training at scale, not in a finished small model's forward pass.</li>
+</ul>
+<p class="small mute">One passage, one forward pass per model: measurements of six trained checkpoints, not a controlled comparison of placements (the models differ in size, data and training) <span class="nl m">measured</span>; the controlled comparison is the toy above.</p>
+</div></details>
+
+<p><b>&mu;P: initialisation and learning rate as one choice.</b> In the standard parametrisation the best learning rate and init shift as a model gets wider, so hyperparameters tuned on a small model do not transfer. The Maximal Update Parametrization (<a href="https://arxiv.org/abs/2203.03466" target="_blank" rel="noopener noreferrer">Yang et al. 2022</a>) changes how both scale with width so that "each layer is updated on the same order during training regardless of width"; the &mu;P row of the calculator is its output-layer init, Var = 1/n<sub>in</sub>&sup2;. The payoff reported: "by transferring from 40M parameters, we outperform published numbers of the 6.7B GPT-3 model, with tuning cost only 7% of total pretraining cost" <span class="nl r">reported</span>.</p>
+<details class="dp"><summary>&mu;P's rules for Adam, and OLMo 2's use of the argument</summary><div class="b"><p>Yang et al.'s Table 3, for Adam: hidden weights keep Var = 1/fan_in but their learning rate scales as 1/fan_in; output weights are initialised with Var = 1/fan_in&sup2; (not 1/fan_in) and also get a 1/fan_in learning rate; input weights and biases keep both; attention uses 1/d instead of 1/&radic;d. OLMo 2's init argument uses the same reasoning: its gradient norm at initialisation grows with &radic;d, which by Yang et al.'s argument lets a width-independent learning rate transfer (OLMo 2 &sect;3.2).</p></div></details>
+
+<details class="dp"><summary>Common mistakes, one line each</summary><div class="b"><ul class="tight">
+<li><b>Evaluating a BatchNorm network in training mode, or training it with tiny batches</b>: outputs then depend on the batch, and at batch 2 every output is &plusmn;1; use GroupNorm or SyncBatchNorm for small per-device batches, and recompute running statistics after fine-tuning (A4).</li>
+<li><b>Copying BatchNorm's momentum between PyTorch and Keras</b>: PyTorch's m is Keras's 1 &minus; m, so 0.1 becomes 0.9; and the defaults (0.1 against 0.99) differ tenfold in memory (A4).</li>
+<li><b>Calling OLMo 2's or Gemma's norm "post-norm"</b>: both keep the residual stream unnormalised and normalise the branch output (Gemma also its input); the 2017 post-norm normalises the stream itself.</li>
+<li><b>Assuming PyTorch layers are He-initialised</b>: <code>nn.Linear</code> uses U(&plusmn;1/&radic;n<sub>in</sub>), a sixth of He's variance (A2).</li>
+<li><b>Using Xavier with ReLU, or He with tanh</b>: Xavier halves the ReLU signal's second moment at every layer (7.8 &times; 10<sup>&minus;7</sup> after 20 layers, measured); He doubles a tanh signal near 0.</li>
+<li><b>Reading &sigma; = 0.02 as a variance-preserving init</b>: at width 4,096 it grows the second moment by 1.64 per linear layer and at 768 it shrinks it to 0.31 of its size; the norms rescue it.</li>
+</ul>
+<p class="small mute">Loss spikes, NaNs and their fixes (QK-norm, z-loss, OLMo 2's init change, clipping) are diagnosed in the parent's <b>When training goes wrong</b> tab ({{Topic: ml-fundamentals|n:3c65c17b0d0d81d796ccc0a293218c57}}), which replaced the old "Debugging training" page.</p>
+</div></details>
+</section>
+
+<section id="s-l8">
+<h2>A7 · The lesson's runs in detail</h2>
+<p>Extends sections 4, 5 and 8 of Reading. Same words as there: size, difference, step, and a run "learned" if its held-out loss ended at least 0.03 below that of always giving the average share of urgent messages (0.480). Every cell is 32 runs, eight starts on each of four simulated inboxes.</p>
+<h3>Eight layers of 32, lesson 7's networks (section 4)</h3>
+<p>Difference between messages before training, with tanh:</p>
+<div class="tw"><table class="sg-t"><thead><tr><th>start</th><th class="n">layer 1</th><th class="n">layer 2</th><th class="n">layer 4</th><th class="n">layer 8</th></tr></thead><tbody>
+<tr><td>PyTorch's default, tanh</td><td class="n">0.426</td><td class="n">0.226</td><td class="n">0.070</td><td class="n bad">0.007</td></tr>
+<tr><td>Xavier, tanh</td><td class="n">0.428</td><td class="n">0.360</td><td class="n">0.289</td><td class="n">0.223</td></tr>
+</tbody></table></div>
+<p>The rule gives the default a factor of 0.58 without a bend; tanh flattens a little more. Layer 1 is equal because PyTorch's Xavier averages inputs and outputs: for 6 inputs and 32 units √(2/38) = 0.229, close to the default's √(1/18) = 0.236. In the later tables it is √(2/64) = 0.177 against 0.102. With tables of 64 × 64 and Xavier's start the size after tanh is 0.59, 0.35, 0.25 and 0.15 after 1, 4, 8 and 20 layers.</p>
+<p>Held-out loss after lesson 7's training (Adam, 20 passes):</p>
+<div class="tw"><table class="sg-t"><thead><tr><th>bend</th><th class="n">PyTorch's default</th><th class="n">Xavier</th></tr></thead><tbody>
+<tr><td>sigmoid</td><td class="n bad">0.371</td><td class="n bad">0.352</td></tr>
+<tr><td>tanh</td><td class="n bad">0.342</td><td class="n">0.291</td></tr>
+<tr><td>ReLU</td><td class="n">0.283</td><td class="n">0.286</td></tr>
+</tbody></table></div>
+<p>With the larger start tanh nearly catches up. The sigmoid does not: its slopes also fade in the bend itself (lesson 7). Fading alone cannot be why tanh suffers from the default: ReLU's difference at layer 8 is even smaller, 0.0005, and its loss is the best in the table. Adam hides at least a part of it. With plain steps and momentum, step size 0.1, ReLU ends at 0.377 from the default and at 0.282 from Xavier's start.</p>
+<h3>Where the default stops, plain ReLU layers (section 4)</h3>
+<div class="tw"><table class="sg-t"><thead><tr><th>layers of 64, PyTorch's default, Adam</th><th class="n">20</th><th class="n">30</th><th class="n">40</th><th class="n">60</th></tr></thead><tbody>
+<tr><td>runs that learned, safety number 10<sup>−8</sup> (PyTorch's)</td><td class="n">32</td><td class="n bad">2</td><td class="n bad">0</td><td class="n bad">0</td></tr>
+<tr><td>runs that learned, 10<sup>−20</sup></td><td class="n">32</td><td class="n">31</td><td class="n">24</td><td class="n bad">4</td></tr>
+</tbody></table></div>
+<p>The slopes of the hidden weights at the start are typically 2 × 10<sup>−7</sup> at twenty layers, 2 × 10<sup>−9</sup> at thirty and 2 × 10<sup>−11</sup> at forty. At sixty a still smaller safety number helps only with 64-bit numbers: with those and 10<sup>−40</sup>, 11 of 32 learn. With plain steps and five layers, 0 runs learn in six passes at step size 0.03, 31 with 40 passes, and 26 in six passes at step size 0.3.</p>
+<h3>One step of the LayerNorm network (section 5)</h3>
+<p>The "one pattern" of a change is its largest singular direction, the best table whose rows are all multiples of one list. At layer 10 it holds 97% of the change's summed squares (median of 16 starts; the lowest 82%), from 0.01 and from He alike. It holds only deep down: 53%, 85%, 97% and 100% at layers 2, 5, 10 and 15. The lists that come in are the reason: at layer 10 one pattern holds 87% of their squares, but only 35% of the arriving slopes'. With random lists in their place the change falls to 38%; with random slopes it stays at 89%.  From He's start the step takes it from 0.11 to 0.10 (16 draws). The size after each ReLU is 0.7 at every layer, but at layer 20 only 0.11 to 0.14 of it is difference, before any step. After ten steps of Adam layer 10 had changed by 38% from 0.01 and by 2% from He.</p>
+<p>Is the pattern the cause? Take the first plain step from 0.01 and keep only a part of it (median of 100 draws, inbox 0):</p>
+<div class="tw"><table class="sg-t"><thead><tr><th>what we keep of the step</th><th class="n">difference at layer 20</th></tr></thead><tbody>
+<tr><td>nothing (before the step)</td><td class="n">0.14</td></tr>
+<tr><td>all of it</td><td class="n bad">0.0000001</td></tr>
+<tr><td>only its one pattern</td><td class="n bad">0.0000001</td></tr>
+<tr><td>all but the pattern</td><td class="n">0.24</td></tr>
+<tr><td>a random change of the same size</td><td class="n">0.14</td></tr>
+</tbody></table></div>
+<p>The one pattern does it. The rest of the step answers to what differs between the messages, so it raises the difference.</p>
+<p><b>Why the lists are alike deep down.</b> Likeness is the average cosine of two messages' lists: 1 is the same list up to its size, 0 is nothing in common. In the puzzle's network, before any step, it is 0.86 at layer 10. The same comes out of 512 random, unrelated lists sent through random layers (table, LayerNorm, bend; 16 draws):</p>
+<div class="tw"><table class="sg-t"><thead><tr><th>likeness after so many layers</th><th class="n">0</th><th class="n">1</th><th class="n">2</th><th class="n">5</th><th class="n">10</th><th class="n">20</th></tr></thead><tbody>
+<tr><td>with ReLU</td><td class="n">0.00</td><td class="n">0.32</td><td class="n">0.49</td><td class="n">0.74</td><td class="n">0.87</td><td class="n">0.94</td></tr>
+<tr><td>with tanh, or without a bend</td><td class="n">0.00</td><td class="n">0.00</td><td class="n">0.00</td><td class="n">0.00</td><td class="n">0.00</td><td class="n">0.00</td></tr>
+</tbody></table></div>
+<p><b>Why it does not recover.</b> LayerNorm with all tables from 0.01, medians of 32 runs. With plain steps the difference at layer 20 is 0.0005 after six passes, and the slope of the first table has fallen from 0.009 to 0.000003. With Adam the difference is 0.0000002, and that slope 5 × 10<sup>−12</sup>, far below the safety number. From He's start the difference grows, from 0.14 to 0.25 and 0.30.</p>
+<p><b>The pulls (step 5 of section 5's chain).</b> LayerNorm from 0.01, plain steps, measured over all training messages, 18.2% of them urgent; medians of 32 runs. A pull is the part of a slope that comes from one kind of message; for the last table we give its size:</p>
+<div class="tw"><table class="sg-t"><thead><tr><th>after so many steps</th><th class="n">0</th><th class="n">1</th><th class="n">10</th><th class="n">100</th><th class="n">390</th></tr></thead><tbody>
+<tr><td>probability given, average</td><td class="n">0.55</td><td class="n">0.02</td><td class="n">0.16</td><td class="n">0.18</td><td class="n">0.18</td></tr>
+<tr><td>last base: pull of the urgent</td><td class="n">−0.082</td><td class="n">−0.179</td><td class="n">−0.156</td><td class="n">−0.148</td><td class="n">−0.148</td></tr>
+<tr><td>last base: pull of the others</td><td class="n">0.445</td><td class="n">0.014</td><td class="n">0.134</td><td class="n">0.148</td><td class="n">0.149</td></tr>
+<tr><td>last table: pull of the urgent</td><td class="n">0.055</td><td class="n">0.130</td><td class="n">0.097</td><td class="n">0.091</td><td class="n">0.093</td></tr>
+<tr><td>last table: pull of the others</td><td class="n">0.308</td><td class="n">0.010</td><td class="n">0.080</td><td class="n">0.094</td><td class="n">0.093</td></tr>
+<tr><td>last table: what is left of both</td><td class="n">0.246</td><td class="n">0.121</td><td class="n">0.020</td><td class="n">0.012</td><td class="n">0.010</td></tr>
+</tbody></table></div>
+<p>From about 100 steps on the two pulls cancel, up to the chance of the last batches; with Adam too (−0.149 and 0.149 after 390 steps).</p>
+<p><b>Which network is this?</b> In section 5's runs with plain steps, and in all numbers here on one plain step, only the twenty hidden tables start from 0.01; the last table, which has no norm behind it, starts from He. If it starts from 0.01 too, the slopes arrive 17.7 times smaller. The first plain step at layer 10 is then 3% of the weights, not 63%, and the difference at layer 20 falls to 0.006 instead of 0.0000001, and to 0.002 after ten steps. That is enough: 0 of 32 learn here too. The reason is the same, only milder: 3% is still 17 times He's 0.2%, and twenty layers add it up. With one divisor for all messages 31 learn.</p>
+<p><b>LayerNorm against BatchNorm, from 0.01 with Adam.</b> After ten steps layer 10's weights have changed by 38% and by 39%, medians of 32 runs. "Centred" is a LayerNorm in front of which each unit's average over the messages is subtracted, as BatchNorm does:</p>
+<div class="tw"><table class="sg-t"><thead><tr><th>after ten steps from 0.01</th><th class="n">LayerNorm</th><th class="n">centred</th><th class="n">BatchNorm</th></tr></thead><tbody>
+<tr><td>difference at layer 20</td><td class="n bad">0.0000004</td><td class="n">0.55</td><td class="n">0.62</td></tr>
+<tr><td>likeness of the lists into layer 20</td><td class="n">1.00</td><td class="n">0.36</td><td class="n">0.35</td></tr>
+<tr><td>one pattern in the change of layer 20</td><td class="n">64%</td><td class="n">26%</td><td class="n">31%</td></tr>
+<tr><td>runs that learned, from 0.01</td><td class="n bad">0</td><td class="n bad">3</td><td class="n">21</td></tr>
+<tr><td>runs that learned, from He</td><td class="n">32</td><td class="n">32</td><td class="n">24</td></tr>
+</tbody></table></div>
+<p><b>The divisor per message.</b> Twenty layers, Adam, runs that learned, of 32. "One divisor for all" subtracts each message's own average as LayerNorm does, but divides all messages of the batch by the same number:</p>
+<div class="tw"><table class="sg-t"><thead><tr><th>norm</th><th class="n">from 0.01</th><th class="n">from the default</th><th class="n">from He</th></tr></thead><tbody>
+<tr><td>LayerNorm</td><td class="n bad">0</td><td class="n bad">5</td><td class="n">32</td></tr>
+<tr><td>LayerNorm, one divisor for all messages</td><td class="n">32</td><td class="n">32</td><td class="n">32</td></tr>
+<tr><td>LayerNorm, centred</td><td class="n bad">3</td><td class="n">32</td><td class="n">32</td></tr>
+<tr><td>LayerNorm, centred, one divisor for all</td><td class="n bad">11</td><td class="n">32</td><td class="n">32</td></tr>
+<tr><td>BatchNorm</td><td class="n">21</td><td class="n">29</td><td class="n">24</td></tr>
+<tr><td>BatchNorm, then each message divided by its size</td><td class="n bad">12</td><td class="n">31</td><td class="n">23</td></tr>
+</tbody></table></div>
+<p>With one divisor for all, LayerNorm's failure is gone (again 32 and 32 with fresh starts; with plain steps from 0.01, 30, and 31 if the last table starts from 0.01 too). It is also gone from the default when the hidden steps are 10 times smaller, 32 of 32. So it takes both, the large step and the divisor per message. BatchNorm fits only in part: a divisor per message hurts it from 0.01 (from the other two starts it changes little), and the subtraction alone is enough for LayerNorm from the default; but from 0.01 no centred network learns in all runs, and that we did not explain.</p>
+<p>The difference at layer 20 from the default, in the course of training with Adam (medians of 32 runs, 390 steps in all):</p>
+<div class="tw"><table class="sg-t"><thead><tr><th>difference after so many steps</th><th class="n">0</th><th class="n">10</th><th class="n">100</th><th class="n">200</th><th class="n">350</th></tr></thead><tbody>
+<tr><td>plain layers</td><td class="n">0.00000001</td><td class="n">0.00000002</td><td class="n">0.11</td><td class="n">0.39</td><td class="n">0.88</td></tr>
+<tr><td>with LayerNorm</td><td class="n">0.11</td><td class="n">0.01</td><td class="n">0.14</td><td class="n">0.08</td><td class="n">0.0004</td></tr>
+<tr><td>with one divisor for all</td><td class="n">0.21</td><td class="n">0.20</td><td class="n">0.44</td><td class="n">0.48</td><td class="n">0.51</td></tr>
+</tbody></table></div>
+<h3>Five networks, three starts, two depths (section 8)</h3>
+<p>Adam, step size 0.001, six passes. Runs that learned, of 32:</p>
+<div class="tw"><table class="sg-t"><thead><tr><th rowspan="2">learned</th><th class="n" colspan="3">20 layers</th><th class="n" colspan="3">60 layers</th></tr><tr><th class="n">0.01</th><th class="n">default</th><th class="n">He</th><th class="n">0.01</th><th class="n">default</th><th class="n">He</th></tr></thead><tbody>
+<tr><td>plain</td><td class="n bad">0</td><td class="n">32</td><td class="n">32</td><td class="n bad">0</td><td class="n bad">0</td><td class="n">29</td></tr>
+<tr><td>LayerNorm</td><td class="n bad">0</td><td class="n bad">5</td><td class="n">32</td><td class="n bad">0</td><td class="n bad">0</td><td class="n bad">0</td></tr>
+<tr><td>BatchNorm</td><td class="n">21</td><td class="n">29</td><td class="n">24</td><td class="n bad">0</td><td class="n bad">0</td><td class="n bad">0</td></tr>
+<tr><td>shortcut</td><td class="n">32</td><td class="n">32</td><td class="n bad">0</td><td class="n">32</td><td class="n">32</td><td class="n bad">0</td></tr>
+<tr><td>shortcut and LayerNorm</td><td class="n">32</td><td class="n">32</td><td class="n">32</td><td class="n">32</td><td class="n">32</td><td class="n">32</td></tr>
+</tbody></table></div>
+<p>Average held-out loss:</p>
+<div class="tw"><table class="sg-t"><thead><tr><th rowspan="2">loss</th><th class="n" colspan="3">20 layers</th><th class="n" colspan="3">60 layers</th></tr><tr><th class="n">0.01</th><th class="n">default</th><th class="n">He</th><th class="n">0.01</th><th class="n">default</th><th class="n">He</th></tr></thead><tbody>
+<tr><td>plain</td><td class="n">0.482</td><td class="n">0.322</td><td class="n">0.340</td><td class="n">0.595</td><td class="n">0.480</td><td class="n">0.388</td></tr>
+<tr><td>LayerNorm</td><td class="n">0.480</td><td class="n">0.469</td><td class="n">0.366</td><td class="n">0.480</td><td class="n">0.480</td><td class="n">0.481</td></tr>
+<tr><td>BatchNorm</td><td class="n">0.429</td><td class="n">0.380</td><td class="n">0.428</td><td class="n">0.481</td><td class="n">0.527</td><td class="n">0.577</td></tr>
+<tr><td>shortcut</td><td class="n">0.306</td><td class="n">0.301</td><td class="n">0.939</td><td class="n">0.303</td><td class="n">0.305</td><td class="n">huge</td></tr>
+<tr><td>shortcut and LayerNorm</td><td class="n">0.322</td><td class="n">0.303</td><td class="n">0.321</td><td class="n">0.351</td><td class="n">0.308</td><td class="n">0.315</td></tr>
+</tbody></table></div>
+<p>("Huge" is in the thousands: such a network is completely sure, and wrong.) At twenty plain layers the default ends a little better than He's start. The norm beside the shortcut, from the default at twenty layers: 96 pairs with the same inbox and start number, the norm better in 40, its loss higher by 0.003 on average.</p>
+<p><b>LayerNorm with smaller steps of the hidden layers.</b> Several numbers in a cell are repeats with fresh starts:</p>
+<div class="tw"><table class="sg-t"><thead><tr><th>start, layers</th><th>steps smaller by</th><th class="n">learned, of 32</th><th class="n">loss</th></tr></thead><tbody>
+<tr><td>default, 20</td><td>2.45</td><td class="n">30, 32</td><td class="n">0.38, 0.37</td></tr>
+<tr><td>default, 60</td><td>2.45</td><td class="n bad">0</td><td class="n">0.48</td></tr>
+<tr><td>default, 60</td><td>24.5</td><td class="n">13</td><td class="n">0.46</td></tr>
+<tr><td>default, 60</td><td>245</td><td class="n">26</td><td class="n">0.43</td></tr>
+<tr><td>He, 60</td><td>10</td><td class="n">28, 24, 23</td><td class="n">0.43, 0.43, 0.44</td></tr>
+<tr><td>He, 60</td><td>100</td><td class="n">28, 32, 30</td><td class="n">0.42, 0.42, 0.42</td></tr>
+<tr><td>0.01, 60</td><td>177</td><td class="n">16</td><td class="n">0.45</td></tr>
+<tr><td>0.01, 60</td><td>1,770</td><td class="n">25</td><td class="n">0.43</td></tr>
+</tbody></table></div>
+<p>PyTorch's weights are 2.45 times smaller than He's (√6), so each of Adam's steps weighs 2.45 times more. With steps that much smaller 30 runs learn instead of 5, so at twenty layers the failure needs the large step. At sixty, smaller steps help from every start, but most runs stay far from the 0.31 that the shortcut reaches, so the step is not shown to be the whole cause.</p>
+<p><b>BatchNorm.</b> With steps 2.45 times smaller, 27 runs learn from the default at twenty layers, not more than the 29 before. At sixty layers from He none learns, with steps 10 or 100 times smaller. Two suspects:</p>
+<ul>
+<li><b>The way back.</b> Before training its slopes explode: at layer 2 they are about 440 times as large as the weights, at the last hidden layer 0.02 times. Yang and others (2019, <a href="https://arxiv.org/abs/1902.08129" target="_blank" rel="noopener noreferrer">arXiv 1902.08129</a>) derive this for deep networks with BatchNorm and no shortcuts, whatever the start. But Adam divides a slope's size away.</li>
+<li><b>The company.</b> Send the same 32 messages through an untrained network twice, with 32 others beside them each time, and divide the change of the last layer's numbers by the difference between the messages: 0.52, 0.87, 1.34 and 1.41 at 5, 10, 20 and 60 layers (eight networks each). Two unrelated lists would give √2 = 1.41. At sixty layers the numbers show the batch, not the message. (At twenty it is 1.34, and 24 of 32 runs still learn.)</li>
+</ul>
+<p>Neither is shown to be what stops the runs.</p>
+<p><b>The shortcut from He, trained longer</b> (twenty layers, Adam): 0 runs have learned after 6 passes; after 20 passes 2, 2 and 1 of 32, after 60 passes 18, 12 and 10, with fresh starts each time. Over 1,000 draws the first scores have a size of 476 (root of the average square; √2 × 340 = 481 by the rule) and typically 339; the first loss is 161 on average and typically 96.</p>
+<p><b>With plain steps,</b> LayerNorm alone rescues PyTorch's default at twenty layers, 30 runs instead of 0. Twenty layers, step size 0.03, runs that learned:</p>
+<div class="tw"><table class="sg-t"><thead><tr><th>plain steps</th><th class="n">0.01</th><th class="n">default</th><th class="n">He</th></tr></thead><tbody>
+<tr><td>plain</td><td class="n">0</td><td class="n">0</td><td class="n">28</td></tr>
+<tr><td>LayerNorm</td><td class="n">0</td><td class="n">30</td><td class="n">28</td></tr>
+<tr><td>BatchNorm</td><td class="n">27</td><td class="n">24</td><td class="n">24</td></tr>
+<tr><td>shortcut</td><td class="n">32 (barely: 0.440)</td><td class="n">32</td><td class="n">0 (too big for the computer)</td></tr>
+<tr><td>shortcut and LayerNorm</td><td class="n">28</td><td class="n">31</td><td class="n">29</td></tr>
+</tbody></table></div>
+<p class="small">Everything here: <code>src/compute.py</code>, results in <code>src/out/</code>.</p>
+</section>
+<details class="dp"><summary>Provenance and checks</summary><div class="b"><p class="small">Built from the old Notion page "Normalisation and initialisation" (last edited 22 September 2026, fetched 3 October 2026; saved verbatim in <code>src/live.md</code>), with every claim rechecked against the linked sources on 3 October 2026; rebuilt to the teaching contract on 24 October 2026. Every norm is checked against <code>torch.nn</code> (<code>src/checks/norms_ref.py</code>), the placement toy against PyTorch autograd (<code>src/checks/toy_ref.py</code>), the init numbers and QK-norm ceilings in <code>src/recompute.py</code>, orthogonal init, twice He and the LayerNorm line of Fig. 1 and Fig. 4 in <code>src/signal_prop.py</code>, the wine numbers in <code>src/scaling.py</code>, and the six released models in <code>src/real/real_streams.py</code>.</p></div></details>
+</div>

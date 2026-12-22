@@ -1,39 +1,81 @@
-
 <div class="s3sp"><div class="s3L">
-<section id="s-init">
-<h2>2 · Initialisation: the scale of step zero</h2>
-<p><b>Why random, and why the scale matters.</b> A constant initialisation gives every neuron in a layer the same input and the same gradient, so they stay copies of each other for ever (the <b>symmetry problem</b>; the parent's <b>Training lab</b> preset "All-zero init never breaks symmetry"). Random weights break the symmetry, but their scale decides Fig. 1: too small and the signal shrinks layer by layer (vanishing gradients), too large and it grows exponentially (exploding gradients).</p>
-<p><b>The factor per layer, in three lines.</b> A unit computes y = &Sigma;<sub>i</sub> w<sub>i</sub>x<sub>i</sub> over n<sub>in</sub> inputs. With zero-mean weights independent of the inputs, each of the n<sub>in</sub> terms contributes Var(w) &middot; E[x&sup2;]. In the hero network, n<sub>in</sub> = 512 and He's Var(w) = 2/512, so Var(y) = 2 E[x&sup2;]; ReLU then zeroes the negative half, and E[relu(y)&sup2;] = &frac12; Var(y) = E[x&sup2;]: factor 1 <span class="nl d">derived</span>.</p>
-<div class="fm"><div class="eq">E[x<sub>next</sub>&sup2;] = c &middot; n<sub>in</sub> &middot; Var(w) &middot; E[x&sup2;]</div>
-<dl><dt>c</dt><dd>&frac12; after ReLU (it zeroes half of a symmetric input); 1 for a linear unit, or tanh near 0</dd><dt>forward</dt><dd>keep c &middot; n<sub>in</sub> Var(w) = 1: Var(w) = 1/n<sub>in</sub> (linear, LeCun), 2/n<sub>in</sub> (ReLU, He)</dd><dt>backward</dt><dd>the gradient flows through the transposed weights, summing over n<sub>out</sub> units: c &middot; n<sub>out</sub> Var(w) = 1</dd><dt>compromise</dt><dd>both cannot hold when n<sub>in</sub> &ne; n<sub>out</sub>; Glorot and Bengio average them: Var(w) = 2/(n<sub>in</sub> + n<sub>out</sub>), drawn as U[&minus;&radic;6/&radic;(n<sub>in</sub>+n<sub>out</sub>), +&radic;6/&radic;(n<sub>in</sub>+n<sub>out</sub>)] (their Eq. 16)</dd></dl></div>
-<p>So Xavier, derived for tanh and sigmoid (roughly linear near 0), gives ReLU a factor of &frac12; per layer; He (Kaiming) doubles the variance to 2/n<sub>in</sub> for ReLU; LeCun's 1/n<sub>in</sub> keeps a linear unit and pairs with SELU. Which activation pairs with which scheme is also drawn as one batch through five networks in the parent's Reading tab (step 2) and thread 2, "Keep the variance constant"; activations themselves are on {{Activation functions|n:3c65c17b0d0d819f8049c255e6f206e2}}.</p>
-
+<section id="sg-fan">
+<h2><span class="num">2</span>Fan-in: why does the number of inputs matter?</h2>
+<p class="sg-def"><b>Fan-in</b>, written $n$: how many numbers one unit adds up. The more it adds, the larger the sum gets, but only like the root of $n$, because random signs partly cancel.</p>
+<p><b>One unit, two inputs, 3 and 4.</b> Toss a coin for each weight: 1 or −1. There are four equally likely cases:</p>
+<div class="tw"><table class="sg-t"><thead><tr><th>weights</th><th class="n">sum</th><th class="n">squared</th></tr></thead><tbody>
+<tr><td>1 and 1</td><td class="n">3 + 4 = 7</td><td class="n">49</td></tr>
+<tr><td>1 and −1</td><td class="n">3 − 4 = −1</td><td class="n">1</td></tr>
+<tr><td>−1 and 1</td><td class="n">−3 + 4 = 1</td><td class="n">1</td></tr>
+<tr><td>−1 and −1</td><td class="n">−3 − 4 = −7</td><td class="n">49</td></tr>
+</tbody></table></div>
+<p>The average square is (49 + 1 + 1 + 49) ÷ 4 = 25, so the typical size of the sum is √25 = 5. Not 7: sometimes the two inputs help each other, sometimes they cancel.</p>
+<p><b>Where does 25 come from?</b> It is 9 + 16, the two inputs' own squares. Write out the first two rows: (3 + 4)² = 9 + 16 + 24, and (3 − 4)² = 9 + 16 − 24. The 24 appears with a plus as often as with a minus, so it is gone from the average. Only the squares are left, and they add up.</p>
+<p><b>The rule for one layer.</b> The 64 units of a layer play the part of the many tosses: each has its own random weights, so the average over the units comes close to the average over all tosses. And weights need not be 1 or −1. With 0.5 and −0.5 every product is half as large and every square a quarter. So every input adds its own square, times the weight's average square. For random weights around 0, that is the standard deviation (sd), squared. With $n$ inputs there are $n$ such terms, so:</p>
+<ul>
+<li>average square of the sum = $n$ × sd² × average square of the inputs;</li>
+<li>take the root of everything: <b>size of the sum = √$n$ × sd × size of the inputs</b>.</li>
+</ul>
+<p>Check it on the example. The inputs 3 and 4 have the size √(25 ÷ 2) = 3.54, $n$ is 2, and weights of 1 or −1 have sd 1: 1.414 × 1 × 3.54 = 5. And with sd 1/√2 = 0.707 the factor is 1.414 × 0.707 = 1: that is why 0.707 kept the size in section 1.</p>
+<p><b>Now the puzzle.</b> A unit in our deep network has 64 inputs, and √64 = 8. So a layer should multiply the size by 8 × sd. Compare with section 1's twenty layers, the factor that, 19 times in a row, leads from layer 1 to layer 20:</p>
+<div class="tw"><table class="sg-t"><thead><tr><th class="n">sd</th><th class="n">rule: 8 × sd</th><th class="n">measured factor per layer</th></tr></thead><tbody>
+<tr><td class="n">0.01</td><td class="n">0.08</td><td class="n">0.056</td></tr>
+<tr><td class="n">0.177</td><td class="n">1.41</td><td class="n">0.99</td></tr>
+<tr><td class="n">1</td><td class="n">8</td><td class="n">5.6</td></tr>
+</tbody></table></div>
+<p>The rule has the right idea, but every row comes out at 0.7 of what it says. Something else takes a part away at every layer.</p>
+<p><b>The tempting wrong idea</b> is that 0.01 is small and 1 is normal. Neither says anything without $n$: with 64 inputs a weight of 1 makes a signal explode.</p>
+<div class="sg-recap"><div class="k">So far</div><p>One layer multiplies the size by √$n$ × sd. <b>Next:</b> who takes the missing part, and which sd gives a factor of exactly 1?</p></div>
 </section>
-</div><div class="s3R"><div class="s3side">
-<div class="card" id="hr-card">
-<h3>Twenty layers multiply a small error twenty times; a norm resets it each layer</h3>
-<div class="cv" id="hr-cv"><svg id="hr-svg" viewBox="0 0 600 300" role="img" aria-label="Mean square of the activations after each of 20 ReLU layers, one line per initialisation, log scale"></svg></div>
-<p class="small">Fig. 4 · the same 1,024 inputs through the same 20-layer ReLU network of width 512, built in PyTorch, with no bias; only the initialisation changes, or a LayerNorm is added before every ReLU. Each layer multiplies the <span class="hl-t">mean square</span> (the second moment, E[x&sup2;]) by a fixed factor: 0.162 with <code>nn.Linear</code>'s own default (1.7 &times; 10<sup>&minus;16</sup> after 20 layers), 0.495 with Xavier (7.8 &times; 10<sup>&minus;7</sup>), 0.990 with He (0.82), 0.101 with a fixed N(0, 0.02) (1.3 &times; 10<sup>&minus;20</sup>), 1.015 with orthogonal weights (1.32), 1.98 with twice He's variance, an <span class="nl i">illustrative</span> scale (8.6 &times; 10<sup>5</sup>), and the LayerNorm line stays at 0.51 whatever came before <span class="nl m">measured</span> (<code>src/recompute.py</code>, <code>src/signal_prop.py</code>, torch 2.14.1). The text beside it derives the factors; sections 3 onwards are the norm line.</p>
-</div>
-</div></div></div>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sg-ttl">More inputs, larger sums, but only like √n</div>
+<div class="sg-fig" id="sg-fnf"></div>
+<p class="sg-cap">Dots: 100,000 random sums each, inputs of size 1, weights with sd 0.5. Line: the rule, 0.5 × √n. Four times as many inputs double the size.</p>
+</div></div></div></div>
 
 <div class="s3sp"><div class="s3L">
-<h3>Anything but a factor of 1 compounds with depth</h3>
-<p class="try"><b>Predict</b> the factor after 20 layers for Xavier with ReLU, then read the row. Set the fan-in and fan-out, the depth and the activation. The per-layer factor is how much one layer multiplies the second moment of the signal (forward) or of the gradient (backward). Green: within a factor 10 after L layers.</p>
-<div class="co corr"><div class="t">PyTorch's default is not He initialisation</div><code>nn.Linear</code> and the convolutions initialise with <code>kaiming_uniform_(a=&radic;5)</code>, which the source comment explains "is the same as initializing with uniform(&minus;1/sqrt(in_features), 1/sqrt(in_features))" (PyTorch 2.14, <code>torch/nn/modules/linear.py</code>): Var = 1/(3n<sub>in</sub>), a third of LeCun's and a sixth of He's. That is the "commonly used heuristic" Glorot and Bengio set out to replace (their Eq. 1). In a deep ReLU stack with no normalisation it shrinks the second moment about 6 times per layer, to 1.7 &times; 10<sup>&minus;16</sup> after 20 layers (Fig. 1, step 2, and the bottom lines of Fig. 4). Norm layers hide this, so it rarely bites; a plain deep MLP needs <code>kaiming_normal_</code> explicitly. Embeddings default to N(0, 1).</div>
-
-</div><div class="s3R"><div class="s3side">
-<div class="card" id="in-card">
-<h3>Per-layer factor and after L layers, for every scheme</h3>
-<div class="ctl2"><label>Fan-in n<sub>in</sub> <b id="in-fi-v"></b><input type="range" id="in-fi" min="4" max="14" step="1" value="9"></label><label>Fan-out n<sub>out</sub> <b id="in-fo-v"></b><input type="range" id="in-fo" min="4" max="14" step="1" value="9"></label><label>Depth L <b id="in-L-v"></b><input type="range" id="in-L" min="2" max="100" step="1" value="20"></label><label>Activation <select id="in-act"><option value="relu" selected>ReLU (E[x&sup2;] = &frac12; Var)</option><option value="lin">linear, or tanh near 0 (E[x&sup2;] = Var)</option></select></label></div>
-<div class="tw"><table class="calc"><thead><tr><th>Scheme</th><th>Var(w)</th><th class="num">forward factor</th><th class="num">after L layers</th><th class="num">backward factor</th><th class="num">std</th><th class="num">uniform bound</th></tr></thead><tbody id="in-tb"></tbody></table></div>
-<p class="small mute">Closed forms: factor = n &middot; Var(w) &middot; c; after L layers, factor<sup>L</sup>; uniform bound = &radic;(3 Var). <b>Defaults reproduce PyTorch, independently</b>: every Var(w) matches <code>torch.nn.init</code> on a 1,024 &times; 1,024 tensor to within sampling error, and the hero's network multiplies the second moment per layer by 0.990 with He (theory 1), 0.495 with Xavier or LeCun (theory 0.5) and 0.162 with <code>nn.Linear</code>'s default (theory 1/6) <span class="nl m">measured</span> (<code>src/recompute.py</code>). The &sigma; = 0.02, GPT-2 and &mu;P rows are section 6.</p>
-</div>
-</div></div></div>
-
-<p><b>Orthogonal initialisation: every direction, not only the average.</b> Variance scaling preserves the <i>mean</i> square; a random Gaussian matrix still stretches some directions and crushes others, and a product of 20 of them spreads those factors apart. An orthogonal matrix (orthonormal rows, <code>torch.nn.init.orthogonal_</code>) has every singular value equal to 1, so a product of orthogonal layers preserves the length of every input exactly. In a 20-layer <i>linear</i> network of width 512 at initialisation, Gaussian weights with Var = 1/n keep the mean square at 0.94, yet half the singular values of the whole map are below 9.2 &times; 10<sup>&minus;4</sup> and the largest is 6.4; with orthogonal weights all 512 are 1.000 <span class="nl m">measured</span> (<code>src/signal_prop.py</code>, float64). With ReLU, a gain of &radic;2 plays He's role: the hero's orthogonal line multiplies the second moment by 1.015 per layer. <a href="https://arxiv.org/abs/1312.6120" target="_blank" rel="noopener noreferrer">Saxe, McClelland and Ganguli 2013</a> solve the learning dynamics of deep linear networks exactly and show that random orthogonal initialisation gives learning times that do not grow with depth, where scaled Gaussian initialisation does not (paraphrase of their abstract). It is the standard init for recurrent weight matrices, which multiply the same matrix at every time step.</p>
-
-<details class="dp"><summary>Where each formula comes from</summary><div class="b">
-<p>Xavier: <a href="https://proceedings.mlr.press/v9/glorot10a.html" target="_blank" rel="noopener noreferrer">Glorot and Bengio 2010</a>, derived for activations assumed linear near 0; uniform and normal flavours. He: <a href="https://arxiv.org/abs/1502.01852" target="_blank" rel="noopener noreferrer">He, Zhang, Ren and Sun 2015</a> (&sect;2.2), who note "it is sufficient to use either" the forward or the backward condition, because a single layer's mismatch does not compound, and show it lets a 30-layer ReLU model converge where Xavier stalls. LeCun: <a href="http://yann.lecun.com/exdb/publis/pdf/lecun-98b.pdf" target="_blank" rel="noopener noreferrer">LeCun, Bottou, Orr and M&uuml;ller 1998</a> (standard deviation m<sup>&minus;1/2</sup> for m inputs), which SELU networks adopt as "LeCun normal" so that their activations converge to mean 0 and variance 1 by themselves (<a href="https://arxiv.org/abs/1706.02515" target="_blank" rel="noopener noreferrer">Klambauer et al. 2017</a>). He's derivation keeps the non-zero mean of ReLU's output in view: what is preserved is the second moment, not the variance.</p>
-</div></details>
-
+<section id="sg-init">
+<h2><span class="num">3</span>Xavier and He initialisation: which start keeps the size?</h2>
+<p class="sg-def"><b>Initialisation</b>: the choice of the random weights a network starts from. <b>Xavier</b> initialisation uses sd = √(1/$n$), <b>He</b> initialisation sd = √(2/$n$). Both are chosen so that a layer leaves the size of the signal alone.</p>
+<p><b>First without a bend.</b> We want √$n$ × sd = 1. So sd = 1/√$n$, which is the same as √(1/$n$). For 64 inputs that is 1/8 = 0.125. This is Xavier's rule. It fits layers without a bend, and it nearly fits tanh, which leaves small numbers almost as they are (tanh of 0.1 is 0.0997) and pulls larger ones towards 0.</p>
+<p>PyTorch's version of Xavier, <code>xavier_uniform_</code>, averages the inputs and the outputs of a layer: sd = √(2 ÷ (inputs + outputs)). When a layer has as many units as inputs, that is the same √(1/$n$).</p>
+<p><b>Then ReLU.</b> Take section 2's four sums again and bend them:</p>
+<div class="tw"><table class="sg-t"><thead><tr><th></th><th class="n" colspan="4">four equally likely cases</th><th class="n">average square</th><th class="n">size</th></tr></thead><tbody>
+<tr><td>sum</td><td class="n">7</td><td class="n">−1</td><td class="n">1</td><td class="n">−7</td><td class="n">25</td><td class="n">5</td></tr>
+<tr><td>after ReLU</td><td class="n">7</td><td class="n">0</td><td class="n">1</td><td class="n">0</td><td class="n">50 ÷ 4 = 12.5</td><td class="n">3.54</td></tr>
+</tbody></table></div>
+<p>Sums from random weights are negative as often as positive. ReLU sets the negative half to 0, and with it goes half of the average square. The size falls by √2, to 0.707 of what it was. That is the missing part.</p>
+<p>So the weights must make up for it: twice the average square, sd² = 2/$n$ instead of 1/$n$. For 64 inputs, √(2/64) = 0.177. <b>That is the number that worked in the puzzle.</b> The example shows it too: for $n$ = 2 He's rule gives √(2/2) = 1, just the weights 1 and −1 we used. The inputs had the size 3.54, and after the ReLU it is 3.54 again. (In section 1 the same weights made the size grow. No sum there was negative, so the ReLU cut nothing.) The rule keeps the <i>average</i> square over many random draws. A typical draw shrinks a little: 0.77 at layer 20 in section 1.</p>
+<p>The puzzle's first layer has only 6 inputs, the clues, so its sd is √(2/6) = 0.577. All later layers get 0.177.</p>
+<p><b>No number is right for every width:</b></p>
+<div class="tw"><table class="sg-t"><thead><tr><th>inputs $n$</th><th class="n">64</th><th class="n">512</th><th class="n">4,096</th></tr></thead><tbody>
+<tr><td>Xavier, √(1/$n$)</td><td class="n">0.125</td><td class="n">0.044</td><td class="n">0.016</td></tr>
+<tr><td>He, √(2/$n$)</td><td class="n">0.177</td><td class="n">0.063</td><td class="n">0.022</td></tr>
+</tbody></table></div>
+<h3>Does it decide the training?</h3>
+<ol>
+<li>Build the twenty ReLU layers with one of four starts. All bases start at 0.</li>
+<li>Train for six passes with plain steps, step size 0.03.</li>
+<li>Do it 32 times for each start: eight random starts on each of four simulated inboxes.</li>
+<li>Count the runs that learned: the held-out loss ends at least 0.03 below that of a rule that always gives the average share of urgent messages (0.480).</li>
+</ol>
+<div class="tw"><table class="sg-t"><thead><tr><th>start</th><th class="n">sd</th><th class="n">factor per layer</th><th class="n">runs that learned</th></tr></thead><tbody>
+<tr><td>small</td><td class="n">0.01</td><td class="n">0.06</td><td class="n">0 of 32</td></tr>
+<tr><td>Xavier</td><td class="n">0.125</td><td class="n">0.7</td><td class="n">0 of 32</td></tr>
+<tr class="on"><td>He</td><td class="n">0.177</td><td class="n">1</td><td class="n">28 of 32</td></tr>
+<tr><td>large</td><td class="n">1</td><td class="n">5.6</td><td class="n">0 of 32</td></tr>
+</tbody></table></div>
+<p>With ReLU only He's start learns here. 0.7 looks close to 1, but 0.7 multiplied by itself twenty times is less than a thousandth. (He's start is no guarantee. The four runs that failed were all on one inbox; their signal arrived, but they were slow. With 18 passes three of them learned.)</p>
+<p><b>In real networks.</b> He and others (2015) trained convolutional networks (for pictures) with ReLU. With 30 layers their start learned, while Xavier's "completely stalls". With 14 layers the two ended equally good (33.8% and 33.9% of the photos named wrongly). They also explain with it why other groups' deep networks had stalled from a fixed 0.01, our puzzle's number.</p>
+<details class="sg-chk" id="sg-four"><summary>Check yourself (optional): why divide by 4?</summary><p>{{Backprop, lesson 5 of the Math course|n:3f05c17b0d0d817e9892e01088179c93}}, sent numbers through twenty random tables of 32 × 32 with ReLU. It took random numbers with sd 1 and divided them by 4, "so that the numbers inside keep a steady size". Why 4?</p><details><summary>Show the answer</summary><p>Each unit has 32 inputs. He's rule asks for sd = √(2/32) = √(1/16) = 1/4. Without the division a layer multiplies the size by √32 × 1 × 0.707 = 4: the "about fourfold per table" of that lesson.</p></details></details>
+<details class="sg-why"><summary>Why must the weights be random at all? Could they not all start equal?</summary><p>Then all units of a layer would stay the same unit for ever. Take one clue, 2, and two hidden units that both start with weight 0.5 and base 0. Both give 1. Let both have the outgoing weight 1, and let the slope arriving from the loss be −0.5.</p><ul><li>The slope of either weight is −0.5 × 1 × 2 = −1.</li><li>A step of size 0.1 makes both weights 0.5 + 0.1 = 0.6.</li></ul><p>They were equal, they got equal slopes, and they are equal again. Two units that always agree do the work of one. Random starts make them different, and from there each goes its own way. (Bases may start at 0: different weights are enough.)</p></details>
+<details class="sg-why"><summary>And the slopes going back? Why do libraries use fan-out too?</summary><p>On the way back the same rule holds, but each slope is a sum over the units that <i>read</i> the number, the <b>fan-out</b>. When a layer has as many units as inputs, both rules agree. When not, they cannot both hold. Glorot and Bengio (2010; Xavier is Glorot's first name) take the middle, sd² = 2 ÷ (fan-in + fan-out): the version in PyTorch. The simpler 1/$n$ is often called LeCun's rule, and many texts call it Xavier too, as we do. He and others show that it is enough to follow either fan-in or fan-out.</p></details>
+<p class="sg-src">He, Zhang, Ren and Sun (2015), Delving deep into rectifiers (arXiv 1502.01852), section 2.2 and figures 2 and 3. Our runs: the simulated inbox, <code>src/compute.py</code>.</p>
+<div class="sg-recap"><div class="k">So far</div><p>√2/√$n$ keeps the size with ReLU. 1/√$n$ keeps it without a bend, and nearly with tanh. <b>Next:</b> which start did you get all these years, when you wrote <code>nn.Linear</code> and nothing else?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sg-ttl">What ReLU throws away</div>
+<div class="chips" id="sg-hsb"><button data-m="0" class="on">the sums</button><button data-m="1">after ReLU</button></div>
+<div class="sg-fig" id="sg-hsf"></div>
+<p class="sg-cap" id="sg-hsc"></p>
+</div></div></div></div>

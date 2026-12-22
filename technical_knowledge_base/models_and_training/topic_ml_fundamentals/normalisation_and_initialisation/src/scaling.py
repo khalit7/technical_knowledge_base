@@ -25,17 +25,17 @@ out = {'sklearn': sklearn.__version__}
 # The example passes ONE PCA object to both pipelines, so fitting the scaled pipeline refits the PCA that the
 # unscaled pipeline then uses. We run it as published (shared) and with a PCA of its own (separate).
 from sklearn.linear_model import LogisticRegressionCV
-Cs = np.logspace(-5, 5, 20)
+alphas = 1 / np.logspace(-5, 5, 20)      # scikit-learn 1.10 renamed Cs (= 1 / alphas)
 res = {}
 for shared in (True, False):
     pca = PCA(n_components=2)
-    u = make_pipeline(pca if shared else PCA(n_components=2), LogisticRegressionCV(Cs=Cs, scoring='neg_log_loss')).fit(Xtr, ytr)
-    s_ = make_pipeline(StandardScaler(), pca, LogisticRegressionCV(Cs=Cs, scoring='neg_log_loss')).fit(Xtr, ytr)
+    u = make_pipeline(pca if shared else PCA(n_components=2), LogisticRegressionCV(alphas=alphas, scoring='neg_log_loss')).fit(Xtr, ytr)
+    s_ = make_pipeline(StandardScaler(), pca, LogisticRegressionCV(alphas=alphas, scoring='neg_log_loss')).fit(Xtr, ytr)
     res['shared' if shared else 'separate'] = dict(
         raw_acc=accuracy_score(yte, u.predict(Xte)), raw_ll=log_loss(yte, u.predict_proba(Xte)),
         std_acc=accuracy_score(yte, s_.predict(Xte)), std_ll=log_loss(yte, s_.predict_proba(Xte)))
 for name, pre in [('minmax', MinMaxScaler()), ('robust', RobustScaler())]:
-    p = make_pipeline(pre, PCA(n_components=2), LogisticRegressionCV(Cs=Cs, scoring='neg_log_loss')).fit(Xtr, ytr)
+    p = make_pipeline(pre, PCA(n_components=2), LogisticRegressionCV(alphas=alphas, scoring='neg_log_loss')).fit(Xtr, ytr)
     res[name] = dict(acc=accuracy_score(yte, p.predict(Xte)), ll=log_loss(yte, p.predict_proba(Xte)))
 out['pca_lr'] = res
 print('PCA(2)+LRCV:', json.dumps(res))

@@ -1,97 +1,102 @@
-
-<div class="s3sp"><div class="s3R"><div id="stg-ax"></div></div><div class="s3L">
-<section id="s-axes">
-<h2>3 · One recipe, five choices of axes</h2>
-<p>Every normalisation layer picks a set of numbers, computes their mean &mu; and variance &sigma;&sup2;, and replaces each number x in the set with</p>
-<div class="fm"><div class="eq">y = &gamma; &middot; (x &minus; &mu;) / &radic;(&sigma;&sup2; + &epsilon;) + &beta;</div>
-<dl><dt>&mu;, &sigma;&sup2;</dt><dd>mean and (biased, divide-by-n) variance over the set; RMSNorm skips &mu; and uses the mean square</dd><dt>&epsilon;</dt><dd>a small constant against division by zero (10<sup>&minus;5</sup> by default in PyTorch)</dd><dt>&gamma;, &beta;</dt><dd>learned per feature or channel, initialised to 1 and 0, so the layer can undo the normalisation if that helps; without them normalising would limit what a layer can represent (<a href="https://arxiv.org/abs/1502.03167" target="_blank" rel="noopener noreferrer">Ioffe and Szegedy 2015, &sect;3</a>)</dd></dl></div>
-<p>The kinds differ only in <b>which numbers share one &mu; and &sigma;</b>, and that choice decides the rest: whether an example's output depends on the other examples in its batch, and whether training and inference compute the same thing. Fig. 5 is Figure 2 of the <a href="https://arxiv.org/abs/1803.08494" target="_blank" rel="noopener noreferrer">GroupNorm paper</a> (Wu and He 2018) in 3D, on numbers computed in your browser: an activation tensor as a block, each norm lighting the set that shares one &mu; and &sigma;.</p>
-<ol class="sx" id="sx-ax">
-<li><b>The tensor.</b> One layer's activations for a batch of images: N = 4 examples across, C = 6 channels in depth, H &times; W = 2 &times; 2 positions stacked. Colour is the value, orange positive and blue negative; each channel has its own offset and scale and each example its own scale <span class="nl i">illustrative</span>, so every norm has something to remove.</li>
-<li><b>BatchNorm: one channel, across the batch.</b> The front slab, channel 1 in all 4 examples at all 4 positions: <span data-ax="bn.size">16</span> numbers stream into one &mu; and &sigma;, <span data-ax="bn.sets">6</span> sets in all, then every number becomes its z-score. Each output now depends on the other examples in the batch.</li>
-<li><b>LayerNorm: one example, every channel.</b> <span data-ax="ln.size">24</span> numbers per set, <span data-ax="ln.sets">4</span> sets. An example's output depends on nothing else, and training and inference compute the same thing.</li>
-<li><b>InstanceNorm: one channel of one example.</b> <span data-ax="in.size">4</span> numbers per set, <span data-ax="in.sets">24</span> sets. It removes each image's own contrast per channel, which is why it suits style transfer and hurts classification.</li>
-<li><b>GroupNorm: a group of channels of one example.</b> With 3 groups of 2 channels, <span data-ax="gn.size">8</span> numbers per set, <span data-ax="gn.sets">12</span> sets. G = 1 is LayerNorm, G = C is InstanceNorm; it never looks at the batch, so it works with a batch of 1 or 2.</li>
-<li><b>RMSNorm: LayerNorm's set, without the mean.</b> Each example is divided by its root mean square; nothing is subtracted, so a set's mean survives and only its scale is fixed (compare the colours with step 3).</li>
-<li><b>Multiply example 1 by 3.</b> Under BatchNorm, <span data-ax="bn.chg">72</span> outputs in the other three examples change (outlined); under LayerNorm, InstanceNorm, GroupNorm and RMSNorm, <span data-ax="ln.chg">0</span>. Only BatchNorm couples the examples of a batch.</li>
-</ol>
-<p>For token sequences, BatchNorm would average one feature over every token of every sequence in the batch, padding included, and its statistics would change with sequence length; LayerNorm and RMSNorm average each token over its own D features, so a token's output depends on nothing else. That independence is why transformers use them.</p>
+<div class="s3sp"><div class="s3L">
+<section id="sg-pt">
+<h2><span class="num">4</span>PyTorch's default start: what does nn.Linear give you?</h2>
+<p class="sg-def"><b>PyTorch's default start</b>: <code>nn.Linear</code> draws every weight, and every base, evenly from −1/√$n$ to 1/√$n$. That is neither Xavier's nor He's start. Its sd is √(1/(3$n$)).</p>
+<p>Why this one? One of PyTorch's founders says it was found by trial long ago and carried from library to library; no paper records it.</p>
+<p>(Numbers drawn evenly between −1 and 1 have an average square of 1/3. Hence the 3.) For 64 inputs the sd is 0.072, where He's rule asks for 0.177. With ReLU the factor per layer is 8 × 0.072 × 0.707 = 0.41.</p>
+<h3>What does that do to the messages?</h3>
+<p>0.41 twenty times is about 0.00000002. Yet the numbers at layer 20 of the puzzle's network have the size 0.06. That size comes from the random bases, and a base adds the same number for every message. So it says nothing about the message.</p>
+<p>What counts is the second item of section 1's list. We measure the <b>difference</b>: subtract each unit's average over 512 messages, then take the size of what is left. For one unit and two messages with the sums 2 and 3, that leaves −0.5 and 0.5. Add a base of 10, and 12 and 13 leave −0.5 and 0.5 again. The base cancels. Only the weights count, and the ReLU: where the bases hold a unit's sums above 0 it passes the difference whole, and where they hold them below 0, in about half of the units, it passes nothing. So half of the square is lost again, and the difference shrinks by the same 0.41 per layer. At layer 20 we measured 0.000000008.</p>
+<h3>When does it matter?</h3>
+<p>Take the puzzle's network at several depths, with plain steps and with Adam. Six passes; runs that learned, of 32:</p>
+<div class="tw"><table class="sg-t"><thead><tr><th rowspan="2">layers</th><th class="n" colspan="2">plain steps, 0.03</th><th class="n" colspan="2">Adam, 0.001</th></tr><tr><th class="n">default</th><th class="n">He</th><th class="n">default</th><th class="n">He</th></tr></thead><tbody>
+<tr><td>5</td><td class="n bad">0</td><td class="n">31</td><td class="n">32</td><td class="n">32</td></tr>
+<tr><td>10</td><td class="n bad">0</td><td class="n">28</td><td class="n">32</td><td class="n">32</td></tr>
+<tr><td>20</td><td class="n bad">0</td><td class="n">28</td><td class="n">32</td><td class="n">32</td></tr>
+<tr><td>30</td><td class="n bad">0</td><td class="n">27</td><td class="n bad">2</td><td class="n">32</td></tr>
+<tr><td>60</td><td class="n bad">0</td><td class="n">21</td><td class="n bad">0</td><td class="n">29</td></tr>
+</tbody></table></div>
+<p class="sg-rule"><b>Rule of thumb for plain ReLU layers.</b> With Adam and up to about twenty layers, leave PyTorch's default. With plain steps, or deeper, set He's start yourself. (The twenty is this network's, not a law. He's start is safe there too; the default just ended a little better, held-out loss 0.322 against 0.340.)</p>
+<p><b>With plain steps</b> small slopes make small steps. That is slow, not impossible: with 40 passes instead of 6, 31 of the 32 runs with five layers learn.</p>
+<p><b>With Adam</b> you do not notice, up to a point. <b>Adam</b> (lesson 9) measures how large each weight's slopes usually are and gives even small slopes steps of ordinary size. So the weights do change, and after 100 steps the difference at layer 20 has grown to 0.1. But at thirty layers the slopes are so tiny that even Adam hardly moves.</p>
+<details class="sg-why"><summary>Why does Adam stop near thirty layers?</summary><p>Adam divides a slope by its usual size. So that it never divides by 0, it first adds a tiny safety number to that size, 10<sup>−8</sup>. The fading signal makes the slopes fade too: a typical one is 2 × 10<sup>−7</sup> at twenty layers, but 2 × 10<sup>−9</sup> at thirty, smaller than the safety number. In units of 10<sup>−9</sup>, the step is then 2 ÷ (2 + 10) = 0.17 of an ordinary one, and deeper it is almost nothing.</p><p>We tested this: with a safety number of 10<sup>−20</sup>, 31 runs learn at thirty layers instead of 2. It stops Adam in the puzzle too, where slopes are 10<sup>−28</sup>.</p></details>
+<p><b>With tanh</b> the start matters earlier. With lesson 7's eight layers of 32 tanh units and its training (Adam, 20 passes) the held-out loss is 0.342 from the default and 0.291 from Xavier's start, which won in all 32 pairs. Eight ReLU layers, trained the same way, gain nothing from Xavier's start (0.283 and 0.286). Why tanh pays for the small start and ReLU does not is open.</p>
+<p>Setting the start takes two lines per layer:</p>
+<pre class="sg-code"><span class="c"># He, for ReLU (for tanh: nn.init.xavier_uniform_)</span>
+nn.init.kaiming_normal_(layer.weight, nonlinearity="relu")
+nn.init.zeros_(layer.bias)</pre>
+<p>(Kaiming is He's first name. More on tanh and the sigmoid: <a href="#" data-tab="t-adv" data-to="s-l8">Advanced, A7</a>.)</p>
+<p class="sg-src">The default's history: S. Chintala in PyTorch issue 57109 (GitHub, 2021).</p>
+<div class="sg-recap"><div class="k">So far</div><p>A start decides size and difference before the first step. But then the weights change. <b>Next:</b> can a layer put its numbers right by itself, at every step?</p></div>
 </section>
-</div></div>
-<details class="dp" id="ax-det"><summary>Every number, clickable: inputs, outputs, and a token layout</summary><div class="b">
-<div class="card" id="ax-card">
-<h3>Only BatchNorm lets one example change another's output</h3>
-<p class="try"><b>Try:</b> pick a layout and a norm, then click any number: everything outlined shares its statistics. Then press "Change example 1": example 1 is multiplied by 3, and every output that changes in <i>another</i> example is ringed in orange.</p>
-<div class="modes" id="ax-lay"><button data-l="img" class="on">Image: N &times; C &times; H &times; W</button><button data-l="tok">Tokens: B &times; T &times; D</button></div>
-<div class="modes" id="ax-kind"></div>
-<div class="modes"><button id="ax-in" class="on">Show inputs</button><button id="ax-out">Show outputs</button><button id="ax-chg">Change example 1</button></div>
-<div id="ax-t"></div>
-<div class="an-cnt" id="ax-cnt"></div>
-<p class="small mute" id="ax-note"></p>
-<p class="small mute">For images: BatchNorm shares statistics across the N examples and H &times; W pixels of one channel; LayerNorm across all channels and pixels of one example; InstanceNorm across the pixels of one channel of one example; GroupNorm across a group of channels of one example (one group is LayerNorm, one channel per group is InstanceNorm). Inputs are seeded random numbers with an offset and scale per channel and a scale per example <span class="nl i">illustrative</span>; outputs with &gamma; = 1, &beta; = 0, &epsilon; = 10<sup>&minus;5</sup> match <code>torch.nn.BatchNorm2d</code>, <code>BatchNorm1d</code>, <code>LayerNorm</code>, <code>RMSNorm</code>, <code>GroupNorm</code> and <code>InstanceNorm2d</code> to 10<sup>&minus;14</sup> (<code>src/checks/norms_ref.py</code>).</p>
-</div>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sg-ttl">PyTorch's default: the size stays, the message goes</div>
+<div class="sg-fig" id="sg-spf"></div>
+<p class="sg-cap">Twenty layers of 64 ReLU units before training. Each mark on the scale is 1,000 times the one below. The default's size stops falling, because the bases hold it up; its difference does not.</p>
+</div></div></div></div>
 
-</div></details>
-<details class="dp"><summary>The five norms, their sets and their papers</summary><div class="b"><div class="tw"><table>
-<thead><tr><th>Norm</th><th>Set sharing &mu;, &sigma; (image)</th><th>Set (tokens)</th><th>Depends on the batch</th><th>Paper</th></tr></thead>
-<tbody>
-<tr><td>BatchNorm</td><td>one channel, all N examples and pixels</td><td>one feature, all B &times; T tokens</td><td>yes</td><td><a href="https://arxiv.org/abs/1502.03167" target="_blank" rel="noopener noreferrer">Ioffe and Szegedy 2015</a></td></tr>
-<tr><td>LayerNorm</td><td>one example, all C channels and pixels</td><td>one token, its D features</td><td>no</td><td><a href="https://arxiv.org/abs/1607.06450" target="_blank" rel="noopener noreferrer">Ba, Kiros and Hinton 2016</a></td></tr>
-<tr><td>InstanceNorm</td><td>one channel of one example</td><td>(not used)</td><td>no</td><td><a href="https://arxiv.org/abs/1607.08022" target="_blank" rel="noopener noreferrer">Ulyanov, Vedaldi and Lempitsky 2016</a>, for style transfer</td></tr>
-<tr><td>GroupNorm</td><td>a group of C/G channels of one example (G = 32 in the paper)</td><td>(not used)</td><td>no</td><td><a href="https://arxiv.org/abs/1803.08494" target="_blank" rel="noopener noreferrer">Wu and He 2018</a></td></tr>
-<tr><td>RMSNorm</td><td>as LayerNorm, no mean</td><td>one token, its D features, no mean</td><td>no</td><td><a href="https://arxiv.org/abs/1910.07467" target="_blank" rel="noopener noreferrer">Zhang and Sennrich 2019</a></td></tr>
-</tbody></table></div></div></details>
-
-
-
-<div class="s3sp"><div class="s3R"><div class="s3side">
-<div class="card" id="bn-card">
-<h3>At batch size 2 every training output is &plusmn;1; inference then sees a range it never trained on</h3>
-<div class="modes" id="bn-modes"><button data-m="b8" class="on">BatchNorm, batch 8</button><button data-m="b2">BatchNorm, batch 2</button><button data-m="ln">LayerNorm, batch 8</button></div>
-<div class="an-ctl" id="bn-ctl"></div>
-<div class="bng" id="bn-g"></div>
-<div class="an-cnt" id="bn-cnt"></div>
-<p class="small mute">Fig. 6 · four features with true means 5, &minus;1, 0, 2 and standard deviations 2, 0.5, 3, 1; batches from a seeded generator <span class="nl i">illustrative</span>. PyTorch conventions: momentum 0.1, running mean starting at 0 and running variance at 1, &epsilon; = 10<sup>&minus;5</sup>, &gamma; = 1, &beta; = 0. Training outputs, running statistics and inference outputs match <code>torch.nn.BatchNorm1d</code> to 10<sup>&minus;14</sup> (<code>src/checks/norms_ref.py</code>).</p>
-</div>
-</div></div><div class="s3L">
-<section id="s-bn">
-<h2>4 · BatchNorm: z-scores inside the network, and the batch it cannot do without</h2>
-<p>BatchNorm is feature scaling per layer, over the batch. In <b>training</b>, for every feature (channel): compute the batch mean &mu;<sub>B</sub> and variance &sigma;<sub>B</sub>&sup2; (in a CNN, across the pixels too); normalise, x&#770; = (x &minus; &mu;<sub>B</sub>) / &radic;(&sigma;<sub>B</sub>&sup2; + &epsilon;); apply y = &gamma;x&#770; + &beta;, one &gamma; and one &beta; per feature; and update <b>running averages</b> of &mu; and &sigma;&sup2; with a momentum. At <b>inference</b> a single input has no batch, so the layer uses the running averages. The original paper averages the mini-batch statistics over the training data once training is done (<a href="https://arxiv.org/abs/1502.03167" target="_blank" rel="noopener noreferrer">&sect;3.1, Algorithm 2</a>), but those change every time the weights do, so frameworks keep a moving average instead. With frozen statistics the layer is a fixed affine map, which can be folded into the preceding convolution or linear layer at deployment.</p>
-
-<p class="try"><b>Predict</b> what BatchNorm outputs with a batch of 2, then watch Fig. 6: it normalises each column (feature) of a batch, updates its running statistics, then meets one test batch at inference. Switch to batch size 2, then to LayerNorm, the method that replaced BatchNorm in transformers, on the same numbers.</p>
-<p class="sxh" id="sx-bn-h">Batch 8</p>
-<ol class="sx" id="sx-bn-b8">
-<li><b>Batch 1: normalise each column.</b> Each feature (column) is normalised by the batch's own mean and standard deviation, written under the grid, then the running averages move 10% of the way towards this batch's statistics (PyTorch momentum 0.1), from their starting values 0 and 1.</li>
-<li><b>Batch 2: the running mean creeps.</b> Same procedure; the running mean moves another 10% of the way towards the true feature means (5, &minus;1, 0, 2).</li>
-<li><b>200 batches later.</b> The running averages are an exponential average over roughly the last 10 batches (1 / momentum), so they track the true statistics with some noise.</li>
-<li><b>Inference, with the running statistics.</b> A test batch from the same distribution: inference uses the stored averages, training mode would have used the batch's own statistics. Close with batch 8, never identical.</li>
-<li><b>A shifted test batch: every feature +3.</b> The running averages still describe the training data, so every output column is pushed off centre by about 3 / sd in expectation (1.5 for feature 1, 6 for feature 2; this batch's own means are under the grid). The fix is to recompute the statistics on new data, or adapt them at test time, which LayerNorm never needs.</li>
+<div class="s3sp"><div class="s3L">
+<section id="sg-ln">
+<h2><span class="num">5</span>LayerNorm: can a layer repair its own numbers?</h2>
+<p class="sg-def"><b>LayerNorm</b>: for each message by itself, take all the numbers of a layer, subtract their average and divide by their standard deviation. The result has average 0 and size 1, whatever size came in. (Only if all numbers are equal, all become 0.)</p>
+<p><b>You have done it to the inputs.</b> Lesson 1 <b>standardised</b> each clue, so that an order value of 80 does not drown 3 hours ({{section 6|n:43e5c17b0d0d811a8c4ec4f2b3685ad8}}). A normalisation layer does the same to the numbers <i>inside</i> the network.</p>
+<p><b>By hand.</b> Four units give 1, 7, 9 and 15 for one message.</p>
+<ol>
+<li>The average is (1 + 7 + 9 + 15) ÷ 4 = 8.</li>
+<li>Subtract it: −7, −1, 1, 7.</li>
+<li>The squares are 49, 1, 1, 49, their average is 25, so the standard deviation is 5.</li>
+<li>Divide by it: <b>−1.4, −0.2, 0.2, 1.4</b>.</li>
 </ol>
-<ol class="sx" id="sx-bn-b2" hidden>
-<li><b>Batch 1 of two examples: every output is &plusmn;1.</b> Each column is just two numbers: after normalising they are always +1 and &minus;1, whatever the inputs.</li>
-<li><b>Batch 2: &plusmn;1 again.</b> Only which of the two was larger survives; the running averages still move 10% per batch.</li>
-<li><b>200 batches later.</b> Even at batch 2 the running statistics are fine on average, because the unbiased variance corrects for the tiny batch.</li>
-<li><b>Inference: a range it never trained on.</b> Training only ever produced &plusmn;1; inference produces a continuous range, so the next layer meets inputs it never saw in training. The gap between the two modes is large.</li>
-<li><b>A shifted test batch: every feature +3.</b> As at batch 8, the frozen statistics push every output column off centre.</li>
-</ol>
-<ol class="sx" id="sx-bn-ln" hidden>
-<li><b>Batch 1: normalise each row.</b> Each row (example) is normalised by its own mean and spread across its 4 features, written in the right-hand column.</li>
-<li><b>Batch 2: nothing carried over.</b> Nothing depends on the other rows and nothing is stored for later.</li>
-<li><b>200 batches later: nothing to carry.</b> The training-time machinery of BatchNorm (running averages, momentum, unbiased variance) is absent.</li>
-<li><b>Inference: the same computation.</b> Exactly what training computed, one example at a time.</li>
-<li><b>A shifted test batch: removed.</b> A shift added to every feature of an example is removed with the example's own mean: the output is unchanged.</li>
-</ol>
-<p><b>Why &plusmn;1.</b> With two values per feature, subtracting their mean leaves &plusmn;d/2 and their biased standard deviation is d/2, so every training output is &plusmn;1 (up to &epsilon;) <span class="nl d">derived</span>, whatever the inputs: the layer passes on only which value was larger. Under a shifted test distribution (a recalibrated sensor, a new camera) the frozen running statistics no longer centre the data either, while LayerNorm re-centres each example on its own. GroupNorm's ResNet-50 on ImageNet has "10.6% lower error than its BN counterpart when using a batch size of 2" <span class="nl r">reported</span> (<a href="https://arxiv.org/abs/1803.08494" target="_blank" rel="noopener noreferrer">Wu and He 2018</a>).</p>
+<p>If the layers below had made everything 100 times smaller (0.01, 0.07, 0.09, 0.15), the average would be 0.08 and the standard deviation 0.05, and the result the same four numbers. The size that came in is forgotten.</p>
+<p>Two details. The layer then multiplies each unit by its own <b>gain</b> and adds its own <b>shift</b>. Both are learned and start at 1 and 0, so that the network can choose another size where it wants one. They are the same for every message, so its own size stays forgotten. And a tiny number, 0.00001 in PyTorch, is added under the root, so that nothing is divided by 0.</p>
+<p><b>RMSNorm</b> leaves out the average and only divides by the size: here √((1 + 49 + 81 + 225) ÷ 4) = √89 = 9.43, which gives 0.11, 0.74, 0.95 and 1.59. It is a little cheaper, and Llama, Qwen, Gemma and DeepSeek use it.</p>
+<h3>What it does to twenty layers</h3>
+<p>Put a LayerNorm before every ReLU of the puzzle's network. The size after the ReLU is then 0.7 at every layer (1, cut by the ReLU), with sd 0.01 just as with He's start.</p>
+<p><b>The tempting wrong idea</b> is that the start no longer matters now. We started the twenty hidden tables from 0.01 again (the last table, with no norm behind it, from He) and trained with plain steps, 32 runs. None learned; with every table from He 29 did. The size is repaired, so look at the third thing on section 1's list, the <b>step</b>.</p>
+<h3>Why small weights get large steps</h3>
+<p>LayerNorm forgets the size. So a layer with all its weights 17.7 times larger gives the same result, and changing a weight by 1% <i>of itself</i> does the same to the loss in both. Take 0.00002 for that change, an example that brings us near the measured step. A slope is the change of the loss divided by the change of the weight:</p>
+<div class="tw"><table class="sg-t"><thead><tr><th>one weight in front of a LayerNorm</th><th class="n">0.01</th><th class="n">0.177 (He)</th></tr></thead><tbody>
+<tr><td>1% of it</td><td class="n">0.0001</td><td class="n">0.00177</td></tr>
+<tr><td>slope: 0.00002 divided by that</td><td class="n">0.2</td><td class="n">0.0113</td></tr>
+<tr><td>plain step: 0.03 × slope</td><td class="n">0.006</td><td class="n">0.00034</td></tr>
+<tr class="on"><td>the step next to the weight</td><td class="n bad">60%</td><td class="n">0.19%</td></tr>
+<tr><td>measured: first plain step, layer 10 of 20</td><td class="n bad">63%</td><td class="n">0.2%</td></tr>
+</tbody></table></div>
+<p>The slope is 17.7 times larger and the weight 17.7 times smaller, so the step weighs 17.7 × 17.7, about 313 times as much. (Without a norm, in section 1, small weights had tiny slopes.)</p>
+<p>That holds for a plain step. <b>Adam</b> divides the slope's size away and moves every weight by about its step size, 0.001. That is 10% of a weight of 0.01, at every step, and 0.6% of He's. Milder, but again 0 of 32 learn from 0.01.</p>
 </section>
-</div></div>
-<p><b>What it buys, and costs.</b> Centred, unit-scale inputs to every layer allow higher learning rates and make deep plain networks trainable (the parent's <b>Training lab</b> preset "BatchNorm rescues the deep sigmoid net"); each example also carries the noise of its batch partners, a mild regulariser. The costs: noisy statistics at small batches; awkward for RNNs and variable-length sequences (statistics per time step, padding inside the batch); running averages that go stale under distribution shift and must be recomputed after fine-tuning; and across devices each GPU's batch is small unless statistics are synchronised (SyncBatchNorm), which costs communication. In evaluation, call <code>model.eval()</code>, or outputs depend on the rest of the batch.</p>
-<div class="co corr"><div class="t">Correction: why BatchNorm works</div>The original paper's explanation is that BN reduces "internal covariate shift", the change in each layer's input distribution as earlier layers train. <a href="https://arxiv.org/abs/1805.11604" target="_blank" rel="noopener noreferrer">Santurkar et al. 2018</a> showed that "such distributional stability of layer inputs has little to do with the success of BatchNorm" and that BN instead "makes the optimization landscape significantly smoother", so gradients are more predictive and larger steps are safe. The old page listed the original claim as an advantage.</div>
-<p><b>Small batches: change where the statistics come from.</b> Batch Renormalization corrects the batch statistics towards the running ones (<a href="https://arxiv.org/abs/1702.03275" target="_blank" rel="noopener noreferrer">Ioffe 2017</a>); SyncBatchNorm pools them across devices; <b>GroupNorm</b> abandons the batch axis (Fig. 5), which is why detection and segmentation models, trained with one or two images per GPU, moved to it. <b>Weight standardisation</b> normalises the weights instead of the activations: each convolution filter's weights are re-centred and re-scaled to mean 0 and variance 1 over its fan-in before every forward pass, &#373; = (w &minus; mean(w)) / std(w), and the authors pair it with GroupNorm for micro-batch training of one or two images per GPU, reporting that it matches or beats large-batch BatchNorm on several tasks (<a href="https://arxiv.org/abs/1903.10520" target="_blank" rel="noopener noreferrer">Qiao, Wang, Liu, Shen and Yuille 2019</a>, paraphrase of their abstract; they argue it smooths the loss landscape). It is a per-filter z-score with no batch statistics, so it, too, computes the same thing at training and inference.</p>
-<details class="dp"><summary>Framework details: momentum, two variances, placement, the headline result</summary><div class="b">
-<ul class="tight">
-<li><b>The two "momentum" conventions are opposite.</b> PyTorch: running = (1 &minus; momentum) &middot; running + momentum &middot; batch, default momentum 0.1, and its docs warn this "is different from one used in optimizer classes" (<a href="https://docs.pytorch.org/docs/stable/generated/torch.nn.BatchNorm1d.html" target="_blank" rel="noopener noreferrer">BatchNorm1d</a>). Keras: moving = moving &middot; momentum + batch &middot; (1 &minus; momentum), default momentum 0.99 and &epsilon; = 10<sup>&minus;3</sup> (<a href="https://keras.io/api/layers/normalization_layers/batch_normalization/" target="_blank" rel="noopener noreferrer">BatchNormalization</a>). Both mean "keep 90% (or 99%) of the old estimate"; porting 0.1 from PyTorch to Keras keeps only 10%.</li>
-<li><b>Two variances.</b> PyTorch normalises with the biased batch variance (divide by n) but stores the unbiased one (divide by n &minus; 1) in the running average.</li>
-<li><b>Placement.</b> The original paper adds BN "immediately before the nonlinearity", normalising x = Wu, and drops the layer's bias because &beta; replaces it (&sect;3.2); after the activation also appears in practice.</li>
-<li><b>Headline.</b> On ImageNet, BN reached the same accuracy "with 14 times fewer training steps" and an ensemble reached 4.9% top-5 validation error <span class="nl r">reported</span>.</li>
-</ul></div></details>
+</div><div class="s3R"><div class="s3side"><div class="card" id="sg-lnc">
+<div class="sg-ttl">LayerNorm on four numbers, step by step</div>
+<div class="sg-fig" id="sg-lnf"></div>
+<div class="an-ctl" id="sg-lnk"></div>
+<ol class="sx" id="sx-ln">
+<li><b>What comes in.</b> One message, four units: 1, 7, 9, 15. All positive, far from 0.</li>
+<li><b>Subtract the average, 8.</b> The numbers now lie around 0. Their distances from each other are unchanged.</li>
+<li><b>Divide by the standard deviation, 5.</b> The size is now 1.</li>
+<li><b>The same with a tiny input.</b> 0.01, 0.07, 0.09 and 0.15 end in exactly the same place.</li>
+</ol>
+</div></div></div></div>
 
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card s3stick" id="sg-chc">
+<div class="sg-ttl">Two messages, one large step, one norm</div>
+<div class="sg-fig" id="sg-chf"></div>
+<div class="an-ctl" id="sg-chk"></div>
+</div></div></div><div class="s3L">
+<div id="sg-chain">
+<h3 id="sg-lnp">How a large step and the norm stop the network</h3>
+<p>Four units take in two numbers. Follow them in five steps:</p>
+<ol class="sx" id="sx-ch">
+<li><b>The step is large.</b> It is 60% of a weight of 0.01, so it decides what the weights become. Take the extreme case, old weights of 0: then the change <i>is</i> the new weight.</li>
+<li><b>It writes one pattern into all rows.</b> A weight changes by −(step size × slope at its unit × the number that comes in) (Math 5). The list that comes in is the same for all units; let it be (1, 2). Take a step size of 1 and the slopes −1, −7, −9 and −15 (chosen so that the list from above comes back). The first unit gets −(1 × −1 × (1, 2)) = (1, 2), the others (7, 14), (9, 18) and (15, 30).</li>
+<li><b>A message now only says how much.</b> Message A brings (1, 0) and gets 1, 7, 9, 15. Message B brings (0, 1) and gets 2, 14, 18, 30: the same list, twice.</li>
+<li><b>The norm removes the "how much".</b> It divides A by 5 and B by 10. Both become −1.4, −0.2, 0.2, 1.4.</li>
+<li><b>All messages look alike, and their pulls cancel.</b> Only the last base can still learn, and it settles at the average share. Of 100 messages 18 are urgent, and all now get 0.18. An urgent one pulls its score up by 1 − 0.18 = 0.82, any other one down by 0.18 (lesson 1). 18 × 0.82 = 14.76 up and 82 × 0.18 = 14.76 down. The weights get the same two pulls, times the same list, so nothing moves them either.</li>
+</ol>
+<p><b>Measured</b> in the twenty layers: at layer 20 the difference is 0.14 before the first plain step from 0.01 and 0.0000001 after it. After 100 steps every message gets 0.18, and the two pulls on the last base are −0.148 and 0.148.</p>
+<p><b>Why does He's start escape?</b> There, too, a step writes nearly one pattern. But it is only 0.2% of a weight, 0.6% with Adam. The random start stays underneath and keeps the messages apart.</p>
+<p><b>So it takes two things: a large step, and a divisor for each message.</b> Take away either one, and the network learns.</p>
+<details class="sg-why"><summary>How do we know that it takes both?</summary><p><b>Smaller steps.</b> With the plain steps of the hidden weights 313 times smaller, 28 of 32 runs learn from 0.01. With steps 313 times larger, 0 of 32 learn from He. With Adam the weights are 17.7 times smaller but the steps equal, so the factor is only 17.7, and steps 17.7 times smaller are enough: 32 of 32.</p><p><b>One divisor.</b> Subtract each message's own average as before, but divide by one number, the size over all 64 messages of the batch. The "how much" is then kept, and with the large steps from 0.01, 30 of 32 learn. (All tests: <a href="#" data-tab="t-adv" data-to="s-l8">Advanced, A7</a>.)</p></details>
+<details class="sg-why"><summary>A batch has 64 messages. Why does it not write 64 patterns?</summary><p>Each message brings its own list, and their changes add up. But deep in the network the lists are nearly the same, and the reason is the ReLU. Take two lists that share nothing, (1, 0) and (0, 1), and a layer whose units add and subtract the two numbers. They become (1, 1) and (1, −1), and after the ReLU (1, 1) and (1, 0): now they share the first number. Each layer adds to that, and the norm does not undo it. Random lists with nothing in common were nearly one list after ten such layers (with tanh, which leaves negative numbers, they stayed unrelated).</p><p>(One thing the norm does keep: a negative multiple of the list, which turns all signs.)</p></details>
+<div class="sg-recap"><div class="k">So far</div><p>LayerNorm sets the size at every step, but after a step that is large next to the weights the messages differ only in size, and LayerNorm removes that: the start still matters. <b>Next:</b> the older recipe, which looks the same and behaves quite differently.</p></div>
+</div>
+</div></div>

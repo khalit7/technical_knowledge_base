@@ -6,28 +6,28 @@ const here=path.dirname(fileURLToPath(import.meta.url));const file=path.resolve(
 const width=+(process.argv[2]||920);
 const b=await puppeteer.launch({headless:'shell'});const p=await b.newPage();const errs=[];
 p.on('pageerror',e=>errs.push(e.message));p.on('console',m=>{if(m.type()==='error')errs.push(m.text())});
-await p.setViewport({width,height:900});await p.goto('file://'+file);
+await p.setViewport({width,height:900});await p.goto('file://'+file+'#t-adv');
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 async function wide(){return p.evaluate(()=>{const o=[];document.querySelectorAll('.tab:not([hidden]) *').forEach(e=>{const r=e.getBoundingClientRect();if(r.width&&r.right>innerWidth+1&&!e.closest('.tw,.hmwrap,.nav,.tabs'))o.push(e.tagName+'.'+e.className+' '+Math.round(r.right))});return o.slice(0,8)})}
 async function bad(){return p.evaluate(()=>{const t=document.querySelector('.tab:not([hidden])').innerText;const m=t.match(/.{0,40}(NaN(?!s)|undefined|Infinity|null).{0,20}/g);return m?m.slice(0,5):[]})}
 async function clickAll(sel,steps){const n=await p.$$eval(sel,a=>a.length);for(let i=0;i<n;i++){await p.evaluate((s,i)=>document.querySelectorAll(s)[i].click(),sel,i);await wait(60);
   if(steps)for(let k=0;k<steps;k++){await p.evaluate(s=>{const c=document.querySelector(s);c&&c.click()},steps===true?'':steps);}
   const B=await bad();if(B.length)console.log('BAD after',sel,i,B)}}
-// Reading tab (inverted 2026-11-10, the autoplay rule of 2026-11-06): the two step animations play once scrolled into view,
+// Advanced tab since 2026-12-22 (inverted 2026-11-10, the autoplay rule of 2026-11-06): the step animation (BatchNorm) plays once scrolled into view,
 // the placement toy in its closed block is a widget and never plays by itself (src/check_stages.mjs checks all of this more fully)
-const played=[];for(const c of ['sc','bn']){await p.$eval('#'+c+'-card',e=>e.scrollIntoView({block:'center'}));await wait(1600);if(/Pause/.test(await p.$eval('#'+c+'-ctl-p',e=>e.textContent)))played.push(c)}
+const played=[];for(const c of ['bn']){await p.$eval('#'+c+'-card',e=>e.scrollIntoView({block:'center'}));await wait(1600);if(/Pause/.test(await p.$eval('#'+c+'-ctl-p',e=>e.textContent)))played.push(c)}
 await p.evaluate(()=>document.querySelectorAll('details.dp').forEach(d=>d.open=true));await wait(200);
 await p.$eval('#pl-card',e=>e.scrollIntoView({block:'center'}));await wait(1600);
-console.log('played on view (must be sc,bn)',played.join(','),'| placement widget played by itself (must be false)',/Pause/.test(await p.$eval('#pl-ctl-p',e=>e.textContent)));
+console.log('played on view (must be bn)',played.join(','),'| placement widget played by itself (must be false)',/Pause/.test(await p.$eval('#pl-ctl-p',e=>e.textContent)));
 console.log('wide at load',await wide());
-for(const ctl of ['sc-ctl','bn-ctl','pl-ctl']){
+for(const ctl of ['bn-ctl','pl-ctl']){
   const n=await p.$eval('#'+ctl+'-s',e=>+e.max);
   for(let k=0;k<=n;k++){await p.evaluate((c,k)=>{const s=document.getElementById(c+'-s');s.value=k;s.dispatchEvent(new Event('input'))},ctl,k);await wait(20)}
   const B=await bad();if(B.length)console.log('BAD',ctl,B)}
-for(const sel of ['#sc-modes button','#bn-modes button','#ax-lay button','#ax-kind button','#pl-modes button']){
+for(const sel of ['#bn-modes button','#ax-lay button','#ax-kind button','#pl-modes button']){
   const n=await p.$$eval(sel,a=>a.length);
   for(let i=0;i<n;i++){await p.evaluate((s,i)=>document.querySelectorAll(s)[i].click(),sel,i);await wait(30);
-    for(const ctl of ['bn-ctl','pl-ctl','sc-ctl']){const mx=await p.$eval('#'+ctl+'-s',e=>+e.max);for(const k of [0,1,Math.floor(mx/2),mx]){await p.evaluate((c,k)=>{const s=document.getElementById(c+'-s');s.value=k;s.dispatchEvent(new Event('input'))},ctl,k)}}
+    for(const ctl of ['bn-ctl','pl-ctl']){const mx=await p.$eval('#'+ctl+'-s',e=>+e.max);for(const k of [0,1,Math.floor(mx/2),mx]){await p.evaluate((c,k)=>{const s=document.getElementById(c+'-s');s.value=k;s.dispatchEvent(new Event('input'))},ctl,k)}}
     const B=await bad();if(B.length)console.log('BAD',sel,i,B);
     if(sel.startsWith('#ax-kind')){for(const id of ['#ax-out','#ax-chg','#ax-chg','#ax-in']){await p.click(id);}await p.evaluate(()=>{const c=document.querySelectorAll('#ax-t .c');c[c.length-1].click()})}}}
 for(const L of ['6','24','48','12']){await p.select('#pl-L',L);await wait(50)}
