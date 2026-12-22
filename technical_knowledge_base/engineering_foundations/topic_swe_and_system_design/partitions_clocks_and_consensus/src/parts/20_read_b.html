@@ -1,0 +1,29 @@
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card s3stick" id="l10-sh-card">
+<div class="rd-ph">Ranges keep neighbours together; a hash spreads newcomers</div>
+<div class="l10-fig" id="l10-sh"></div>
+<div id="l10-sh-ctl" class="an-ctl"></div>
+<p class="an-cap" id="l10-sh-cap"></p>
+</div></div></div><div class="s3L">
+<section id="l10-shard">
+<h2><span class="num">1</span>Sharding: why split the data, and by what?</h2>
+<p class="dl-def"><b>Sharding</b>: splitting the data so that each machine holds only a part of it. One part is a <b>shard</b>. The <b>shard key</b> is the value that decides which shard a row belongs to.</p>
+<p><b>Why a replica does not help here.</b> A replica holds everything and repeats every write. So two limits stay, however many replicas you add: how much data one machine can hold, and how many writes it can take. (Sharding does not replace replicas: each shard still needs its own, or a dead machine takes its users with it.)</p>
+<p><b>How far away is that for the app?</b> Lesson 6 planned for 10 million messages a day, each with its reply. We stored such pairs (100 characters and 1,024) and measured @SZ_EX@ bytes each, indexes included. That is @SZ_GB@ GB a day, or @SZ_TB@ TB a year. One machine can hold that for a while. But a new replica or a restored backup has to copy all of it: at 500 MB a second, a year's data takes @SZ_H@ hours.</p>
+<p><b>Choosing the key.</b> The app shards by user: a user's credits, conversations and messages all sit on one machine. Then almost every request needs one machine only, and lesson 2's transaction (spend a credit and store the message, both or neither) still works. Sharded by message, one conversation would be spread over every machine.</p>
+<p><b>From key to machine.</b> Two rules:</p>
+<ol class="sx" id="sx-sh">
+<li><b>The setup.</b> One Postgres holds users 1 to 8. Three machines are ready to share them.</li>
+<li><b>By range.</b> Users 1 to 3 go to machine 1, 4 to 6 to machine 2, 7 and up to machine 3. "Users 4 to 6" is one question to one machine.</li>
+<li><b>Range, a month later.</b> New users get the next numbers, so 9, 10, 11 and 12 all land on machine 3, and it takes all the growth.</li>
+<li><b>By hash.</b> Lesson 8's hash turns the key into a large number that looks random. The remainder after dividing by 3 picks the machine: 0 is machine 1, 1 is machine 2, 2 is machine 3. New users spread out.</li>
+<li><b>What the hash costs.</b> "Users 9 to 11" was one question to machine 3. Now it goes to all three and waits for the slowest.</li>
+</ol>
+<p><b>Which one?</b> For users, the hash: the app looks up one user at a time and never asks for a range of them. A range suits keys you read in stretches, such as time.</p>
+<p><b>What you give up.</b> Whatever crosses machines gets harder. A total over all users must ask every shard, and so must a join (a query that matches rows of two tables) across users. A change to two users on different shards is no longer one transaction (lesson 8's saga is the usual way out). And one very busy user is still one key on one machine.</p>
+<p class="slogan">Replicas copy the whole; shards divide it.</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "we expect to grow, so let us shard on day one"</div><p>Every query, migration and backup becomes harder on that day, and the key is expensive to change later. First try a bigger machine, replicas for the reads, and moving old data out. On day one, only keep a user id on every table, so that the split stays possible.</p></div>
+<details class="dl-chk"><summary><b>Check (optional):</b> the app starts selling to companies, and the people in one company share conversations. Is the user still a good shard key?</summary><div><p>No: a shared conversation would belong to users on several machines. Shard by the company, so that everything its people share is together. The price is a less even split, because a company of 5,000 people is one key.</p></div></details>
+<p class="recap"><b>So far:</b> sharding divides the data and the writes; the key keeps together what is used together. <b>Next:</b> the remainder after dividing by 3 works for three machines. What happens to the users when a fourth arrives?</p>
+<p class="srcs">Sources: src/runs/l10_size.json (100,000 pairs in the app's messages table); {{lesson 6|n:3ef5c17b0d0d81458291d55d7443700c}} (10 million a day); the 500 MB a second is an assumption; Hot keys, indexes and routing across shards: {{Advanced A8|#t-adv}}.</p>
+</section>
+</div></div>

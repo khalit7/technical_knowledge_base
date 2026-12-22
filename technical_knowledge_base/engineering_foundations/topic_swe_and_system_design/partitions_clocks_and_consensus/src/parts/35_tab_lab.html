@@ -1,0 +1,44 @@
+<div class="tab" id="t-lab" role="tabpanel" hidden>
+<h2>Raft lab</h2>
+<p>Sections 7 and 8 of the lesson, on five machines, S1 to S5. First a story in eight stretches, then the same cluster in your hands. An entry here is a change like x=1; it is <b>committed</b> once 3 of the 5 have it.</p>
+<p>Two of Raft's own words you will see: <b>RequestVote</b> is the message that asks for a vote, and <b>AppendEntries</b> the one that carries log entries (empty, it is the heartbeat). A <b>candidate</b> is a machine that is asking for votes. A <b>no-op</b> is the empty entry a new leader writes first.</p>
+<div class="s3sp"><div class="s3R"><div id="stg-raft"></div></div><div class="s3L">
+<section id="rd-raft-steps">
+<h3>A story in eight stretches</h3>
+<p>The stage runs the page's own Raft model (it follows the paper's Figure 2) on five servers, with random election timeouts of 150 to 300 ms, heartbeats every 50 ms and message delays of 12 to 24 ms, in simulated time. Each step plays one stretch of the run: dots are messages (purple for vote requests and votes, blue for AppendEntries and their replies), each server's log is a stack of slabs coloured by term, see-through until that server knows the entry is committed, and the glass column beside a follower is its election timer draining.</p>
+<ol class="sx" id="sx-raft">
+<li><b>Five followers, no leader.</b> All five start as followers in term 0, each with its own random election timeout. Nobody sends heartbeats, so the first timer to run out starts an election: S1's, at 227 ms.</li>
+<li><b>A split vote, then a leader.</b> S1, S2, S4 and S3 all time out within 14 ms and each asks for votes in term 1; the votes split, nobody reaches 3 of 5, and new random timeouts break the tie. In term 2, S3 collects votes from a majority (3 of 5, counting its own) at 444 ms, appends a <b>no-op</b> entry and commits it once a majority stores it. Its heartbeats now reset everyone's timers, so no one else runs.</li>
+<li><b>Client writes commit.</b> The client sends x=1, then x=2 and x=3, to the leader. Each is appended, sent in AppendEntries, and committed as soon as <b>3 of 5</b> servers have stored it; only then may the leader answer "done". Followers learn the new commit index from the next heartbeat (their slabs turn solid).</li>
+<li><b>Crash the leader.</b> S3 crashes. Followers stop hearing heartbeats; the first whose timer runs out, S2, starts an election for term 3 and wins it 224 ms after the crash (the paper measured a median of 287 ms with 5 ms of randomness, and 35 ms with 12 to 24 ms timeouts). The election restriction made sure the winner already had every committed entry.</li>
+<li><b>Writes continue; the old leader catches up.</b> With one server down, 3 of the 4 remaining still form a majority of 5, so x=4 commits. Then S3 restarts as a follower with its log from disk and its old term; the first message from the leader carries a higher term, so it adopts it, and the AppendEntries consistency check sends it the entries it missed.</li>
+<li><b>A split, with the leader on the small side.</b> The network splits S2 (the leader) and S1 away from the other three. A client sends x=5 and x=6 to S2: it appends them as entries 7 and 8 but can reach only 2 of 5 servers, so they <b>never commit</b> (its commit index stays at 6) and the client never hears "done". On the majority side S4 times out and wins term 4. Two servers now call themselves leader, but only one can commit: that is why Raft is safe during a split.</li>
+<li><b>Heal: uncommitted entries are overwritten.</b> S4 commits x=7. Then the network heals. S2 receives a message with term 4 and steps down; its entries x=5 and x=6 conflict with the new leader's log and are <b>overwritten</b> on S2 and S1. Nothing promised was lost: those writes were never acknowledged, so their client must retry (safely, if they are idempotent).</li>
+<li><b>Lose the majority.</b> S1, S2 and S4 go down. The two survivors, S3 and S5, keep timing out and starting elections (their terms climb from 4 to 11 in 1.5 s of simulated time), but neither can collect 3 votes, so there is <b>no leader and no writes</b>, and a client write is refused. Raft chooses consistency over availability: a minority never decides anything.</li>
+</ol>
+</section>
+</div></div>
+<div class="s3sp"><div class="s3L"><section id="rd-raft-free">
+<h3>Break it yourself</h3>
+<p>The same model runs live beside this paragraph, on the same random seed, and nothing moves until you press <b>Play</b> or <b>Next event</b>. Tap a server to select it, then crash or restart it, or split it off from the others (servers you split off can still talk to each other); send client writes and watch whether they commit. The log table and the event list show exactly what happened.</p>
+<details class="dp"><summary>How the simulation is checked, and what it leaves out <span class="mute">(optional)</span></summary><div><p>The model is checked by <code>src/check_raft.mjs</code>: 300 random runs of crashes, restarts, splits and writes, asserting after every event that no term has two leaders and that no committed entry ever differs between servers or changes, and that a write commits once the network heals (0 failures). The stage's trace (seed 11, eight stretches) gets the same checks on every one of its recorded states. Simplifications, stated plainly: no log compaction or snapshots, no membership changes, a client write goes to the newest reachable leader, and a restarted server forgets its commit index until the leader tells it (as in the paper, where it is volatile state).</p></div></details>
+</section></div>
+<div class="s3R"><div class="s3side"><div class="widget" id="rf-card">
+<h4>Break it yourself: crash, restart and split servers, and the committed entries never change</h4>
+<div id="rf-free">
+<div class="rf-bar"><button id="rf-play">▶ Play</button><button id="rf-step" title="Advance to the next message delivery or timer">Next event</button><button id="rf-write">Client write</button><button id="rf-heal">Heal network</button><button id="rf-reset">Reset cluster</button></div>
+<div class="rf-bar"><span class="small">Selected <b id="rf-selname">S1</b> (tap a server):</span><button id="rf-crash">Crash</button><button id="rf-iso">Move to the other side of a split</button></div>
+</div>
+<div class="rf-cap" id="rf-cap" aria-live="polite"></div>
+<div class="rf-bar"><label class="small">Speed <select id="rf-speed"><option value="50">1 s shows 50 ms</option><option value="100" selected>1 s shows 100 ms</option><option value="250">1 s shows 250 ms</option></select></label></div>
+<div id="rf-svg" class="rd-svg"></div>
+<div class="leg dot"><span style="--sw:var(--good)">leader</span><span style="--sw:var(--c5)">candidate</span><span style="--sw:var(--acc)">follower</span><span style="--sw:var(--dim)">crashed</span><span style="--sw:var(--c4)">vote messages</span><span style="--sw:var(--acc)">append (log) messages</span></div>
+<div class="rf-stats" id="rf-stats"></div>
+<h3>Logs</h3>
+<p class="small mute">One row per server; each cell is a log entry (its term above, its command below). Green cells are committed on that server; outlined cells are not (yet).</p>
+<div class="rf-log" id="rf-log"></div>
+<h3>What just happened</h3>
+<div class="rf-ev" id="rf-ev"></div>
+
+</div></div></div></div>
+</div>

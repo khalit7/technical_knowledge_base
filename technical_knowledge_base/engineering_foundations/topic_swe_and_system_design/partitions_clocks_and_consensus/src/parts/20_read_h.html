@@ -1,0 +1,32 @@
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card s3stick" id="l10-el-card">
+<div class="rd-ph">The first machine to run out of patience asks for votes in a new term</div>
+<div class="l10-fig" id="l10-el"></div>
+<div id="l10-el-ctl" class="an-ctl"></div>
+<p class="an-cap" id="l10-el-cap"></p>
+</div></div></div><div class="s3L">
+<section id="l10-elecsec">
+<h2><span class="num">7</span>Raft, terms and votes: how is a leader chosen?</h2>
+<p class="dl-def"><b>Raft</b>: a method by which a group of machines elects a leader by majority and then keeps one list of changes in one order. A <b>term</b>: the number of a period of leadership; every election starts a new term, one higher. A <b>follower</b> is a machine that is not leading.</p>
+<p>etcd runs Raft. Three rules choose the leader:</p>
+<ul>
+<li><b>Silence starts an election.</b> The leader sends every follower a short message, a <b>heartbeat</b>, in etcd every 100 ms. A follower that hears nothing for its <b>election timeout</b> raises the term by one and asks for votes.</li>
+<li><b>One vote per term.</b> Each machine gives its vote in a term to the first that asks, and writes that on disk before it answers, so that it cannot vote twice after a restart. (Section 8 adds one condition.)</li>
+<li><b>The higher term wins.</b> Every message carries its sender's term. Whoever sees a higher one takes it over, and if it was leading, it stops.</li>
+</ul>
+<ol class="sx" id="sx-el">
+<li><b>The setup.</b> Machine 1 leads in term 1. The bar at each follower is the time left before it loses patience. Every heartbeat fills it up again.</li>
+<li><b>Machine 1 is cut off.</b> It still believes that it leads. The others hear no heartbeats (as if it were dead), and their bars run down. They started at different lengths.</li>
+<li><b>Machine 3 runs out first.</b> It goes to term 2, votes for itself, and asks machine 2 (its message to machine 1 is lost).</li>
+<li><b>Machine 2 votes for it.</b> That makes 2 of 3, a majority: machine 3 leads in term 2, and its heartbeats begin.</li>
+<li><b>The network is repaired.</b> Machine 1 hears "term 2", takes over the 2 and becomes a follower.</li>
+</ol>
+<p><b>Why two leaders can never have the same term.</b> A leader needs a majority of the votes of that term, two majorities share a machine, and that machine has one vote. For a while there can still be an old leader who does not know that it is over, like machine 1 in step 4. Its term gives it away the moment it talks to anybody. (etcd's leader also gives up by itself, after a second or two without hearing from a majority.)</p>
+<p>The term is section 4's Lamport clock again: a counter that travels on every message. It counts elections instead of events.</p>
+<p><b>Why the bars have different lengths.</b> If all followers lost patience together, each would vote for itself and nobody would win. So each picks its timeout at random, in etcd's default settings between 1 and 2 seconds. If the votes are split all the same, the term ends without a leader and the next begins.</p>
+<p><b>Measured.</b> We killed etcd's leader ten times. A new one was elected after @MJ_MIN@ to @MJ_MAX@ s, @MJ_MED@ s in the middle: roughly the shorter of two random timeouts. (Below 1 s is possible: a timeout starts at the last heartbeat, before the kill, and etcd counts it in ticks of 0.1 s. Each takes off up to 0.1 s.)</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "then set the timeout to 50 ms, and a dead leader costs us nothing"</div><p>A short pause or one slow message would then look like a death. etcd's documentation asks for at least ten times the time a message takes to go and come back.</p></div>
+<details class="dl-chk"><summary><b>Check (optional):</b> five machines, all in term 4. Two of them are cut off from the other three. The leader is one of the three. What do the two do?</summary><div><p>They hear no heartbeats, so they ask for votes, but can collect two at most, and three are needed. They try again and again, in plain Raft with a higher term each time, and never lead. When the network is back their high term forces the healthy side into a needless election. etcd avoids that by first asking "would you vote for me?" without raising the term.</p></div></details>
+<p class="recap"><b>So far:</b> silence, a new term, one vote each, a majority: at most one leader per term. <b>Next:</b> the leader now takes writes. When may it tell a client "done", and what if it dies a moment later?</p>
+<p class="srcs">Sources: src/runs/l10_majority.json; Ongaro and Ousterhout, "In Search of an Understandable Consensus Algorithm", USENIX ATC 2014; etcd's Raft library: <code>resetRandomizedElectionTimeout</code> (the random range), <code>tickElection</code> (whole ticks), <code>CheckQuorum</code> (a leader without a majority steps down); etcd 3.6 documentation, "Tuning" and <code>--pre-vote</code>.</p>
+</section>
+</div></div>

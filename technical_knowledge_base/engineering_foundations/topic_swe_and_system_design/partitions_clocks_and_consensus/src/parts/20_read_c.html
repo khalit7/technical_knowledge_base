@@ -1,0 +1,61 @@
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card s3stick" id="l10-rg-card">
+<div class="rd-ph">A fourth machine takes over one stretch of the circle, and nobody else moves</div>
+<div class="l10-fig" id="l10-rg"></div>
+<div id="l10-rg-ctl" class="an-ctl"></div>
+<p class="an-cap" id="l10-rg-cap"></p>
+</div></div></div><div class="s3L">
+<section id="l10-chash">
+<h2><span class="num">2</span>Consistent hashing: how do you add a machine without moving everything?</h2>
+<p class="dl-def"><b>Consistent hashing</b>: hash the machines' names and the keys onto the same circle. A key belongs to the first machine at or after it, going clockwise. Adding a machine then moves only the keys on one stretch of the circle.</p>
+<p><b>The problem first.</b> Divide by 4 instead of 3 (the numbers are remainders):</p>
+<div class="tw"><table class="dl-t">
+<tr><th>User</th>@MOD_HEAD@</tr>
+<tr><td>hash mod 3</td>@MOD_3@</tr>
+<tr><td>hash mod 4</td>@MOD_4@</tr>
+</table></div>
+<p>@MOD_N@ of the 8 users change machine (in bold), most of them between two old machines. Over 100,000 users it is @MOD_100K@%: adding one machine would move most of the data.</p>
+<p><b>The same users on a circle.</b> The circle has 100 places, 0 to 99, and after 99 comes 0 again. A name's place is its hash mod 100. That 100 never changes.</p>
+<ol class="sx" id="sx-rg">
+<li><b>The setup.</b> Three machines, placed by the hash of their names: machine 1 at 4, machine 2 at 23, machine 3 at 36.</li>
+<li><b>The users, on the same circle.</b> User 1 is at 24, user 6 at 7, user 8 at 89, and so on.</li>
+<li><b>Each user goes clockwise to the next machine.</b> User 1, at 24, meets machine 3 at 36. User 8, at 89, passes 99 and meets machine 1 at 4.</li>
+<li><b>Machine 4 arrives, at 68.</b> It takes the stretch from 37 to 68, which was part of machine 1's.</li>
+<li><b>Only users 3 and 4 move,</b> at 52 and 57, both to the new machine. The other six stay where they were.</li>
+</ol>
+<details class="why"><summary>What does that look like in code?</summary><div><p><code>bisect_left</code> finds the first machine at or after the user's place in a sorted list, and the remainder in the last line leads from the end of the list back to its start:</p>
+<pre class="code">@CODE_RING@</pre></div></details>
+<p><b>One point each is uneven.</b> Before machine 4 came, machine 1 owned 68 of the 100 places and machine 3 only 13. So each machine gets many points on the circle, called <b>virtual nodes</b>: many small stretches add up to about the same share for everyone.</p>
+</section>
+</div></div>
+<div class="s3sp"><div class="s3L">
+<section id="l10-chash2">
+<h3>The same with 10,000 users</h3>
+<p>The figure adds a fifth machine to four. Try the two buttons, then the lower slider.</p>
+<ul>
+<li>With hash mod 4 changed to mod 5, <b>@RW_MOD@%</b> of the users move.</li>
+<li>On the circle with 64 points per machine, <b>@RW_RING@%</b> move, all to the new machine. A fair share is 20%.</li>
+<li>With 1 point per machine, the busiest of the four holds @RW_IMB1@ times the average. With 64 it holds @RW_IMB64@ times.</li>
+</ul>
+<h3>What we would run instead: fixed groups and a table</h3>
+<p>There is a plainer way. Fix a number of <b>groups</b> much larger than the number of machines, say 480 (it divides evenly in many ways), and never change it. Then group = hash(user) mod 480 is safe: mod 3 failed only because the 3 changed. A small table, the <b>shard map</b>, says which machine holds each group. To add a machine, move some whole groups to it and update their rows. You choose which groups move, and when. Notion did this in 2021: 480 pieces, split by workspace, on 32 databases.</p>
+<p>The circle needs no table: whoever knows the machines' names can work out the owner. That suits caches, where machines come and go often. Amazon's Dynamo (2007) and Cassandra place their data this way too.</p>
+<p>Either way, every copy of the app must use the <i>same</i> map, or the same list of machines. If one still believes that group 5 is on machine 1 after it has moved to machine 3, it writes messages where nobody will look for them. The map is tiny, and it must have one value. The rest of this lesson is about facts like that.</p>
+<p class="small"><b>How one group moves, with the app running:</b> copy it, catch up with the writes that arrived meanwhile, hold new ones for a moment, switch the map, delete the old copy. The app's copies keep the map in memory and learn of the change late. So the old machine notes which groups have left and refuses their requests, and the app then reads the map again.</p>
+<p class="slogan">Move a slice, not the cake.</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "consistent hashing balances the load"</div><p>It spreads <i>keys</i>, not the work each key brings: a customer with half of all traffic still lands on one machine.</p></div>
+<details class="dl-chk"><summary><b>Check (optional):</b> in the first figure, with machines 1 to 3, machine 2 dies. Who gets its users, and what do virtual nodes change?</summary><div><p>Everything on its stretch goes on clockwise to machine 3 alone, which may be too much for it. With many points per machine, the dead one's stretches are scattered, and so their next machines are too: the load is shared among all that are left.</p></div></details>
+<p class="recap"><b>So far:</b> with a circle or with fixed groups, adding a machine moves about one machine's share. Both leave a small fact that everyone must agree on. <b>Next:</b> two machines hold different versions of such a fact. Can we not simply take the newer one, by the time on it?</p>
+<p class="srcs">Sources: Notion, "Herding elephants: lessons learned from sharding Postgres at Notion", 6 October 2021; src/lab/l10_calc.py (the small circle: SHA-1 of "user 1" to "user 8" and "db-1" to "db-4") and l10_ring.py (10,000 users); DeCandia et al., "Dynamo: Amazon's Highly Available Key-value Store", SOSP 2007; Apache Cassandra documentation, "Dynamo".</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="widget" id="rd-ring-card">
+<h4>Adding one machine: mod moves almost everyone, the circle about one machine's share</h4>
+<div class="seg" id="rd-ring-seg"><button data-m="mod" class="on">Hash mod the number of machines</button><button data-m="ring">Consistent hashing</button></div>
+<div class="ctl">
+<label>Machines before adding one: <b id="rd-ring-nv"></b><input type="range" id="rd-ring-n" min="2" max="10" value="4"></label>
+<label>Points per machine (virtual nodes): <b id="rd-ring-vv"></b><input type="range" id="rd-ring-v" min="0" max="5" value="3"></label>
+</div>
+<div id="rd-ring-svg" class="rd-svg"></div>
+<div class="out" id="rd-ring-out"></div>
+<p class="small mute" id="rd-ring-cap"></p>
+<p class="small mute">Setup: 10,000 user names hashed onto a circle of 2³² places (the 100 places in the text only keep the sums small). The grey bar is a machine's users before the change, the coloured bar after it.</p>
+</div></div></div></div>

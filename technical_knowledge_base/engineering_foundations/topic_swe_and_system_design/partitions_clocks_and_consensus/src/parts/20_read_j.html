@@ -1,0 +1,56 @@
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card s3stick" id="l10-fn-card">
+<div class="rd-ph" id="l10-fn-title">The old holder of the lock wakes up and writes</div>
+<div class="s3chips" id="l10-fn-seg"><button data-m="0" class="on">Lease only</button><button data-m="1">With a token</button></div>
+<div class="l10-fig" id="l10-fn"></div>
+<div id="l10-fn-ctl" class="an-ctl"></div>
+<p class="an-cap" id="l10-fn-cap"></p>
+</div></div></div><div class="s3L">
+<section id="l10-fencesec">
+<h2><span class="num">9</span>Leases and fencing tokens: how do you stop a leader who does not know that he was replaced?</h2>
+<p class="dl-def">A <b>lease</b>: a right that ends by itself after a set time unless its holder renews it (lesson 7). A <b>fencing token</b>: a number that goes up with every new holder. Every holder sends its own with each write, and the store refuses a write whose number is not the newest.</p>
+<p><b>The job.</b> Something has to move user groups between machines and update the shard map: the <b>coordinator</b>. Two processes can do it, so that one may die, but only one may act at a time. They use a lock in etcd, held on a lease of 5 seconds. A living coordinator keeps renewing it; if it dies, the lease runs out and the other one gets the lock. But the map is a table in Postgres, where the app reads it, and Postgres knows nothing about the lock.</p>
+<p><b>What we broke on purpose.</b> We froze coordinator 1 at the worst moment: right after etcd had confirmed that it still held the lock, and just before it wrote the map. In real life this is a long pause for cleaning up memory, or a virtual machine that is being moved.</p>
+<ol class="sx" id="sx-fn-0">
+<li><b>The setup.</b> Group 5, with 100 messages, is on machine 1, and the map says so. No one holds the lock.</li>
+<li><b>Coordinator 1 gets the lock.</b> It will move group 5 to machine 2. It copies the messages, asks etcd "is the lock still mine?" and hears yes.</li>
+<li><b>It freezes.</b> It no longer renews the lease. After @FN_PASS@ s coordinator 2 has the lock.</li>
+<li><b>Coordinator 2 moves group 5 to machine 3</b> and writes that in the map. The users send 10 more messages, which go to machine 3.</li>
+<li><b>Coordinator 1 wakes up and writes "machine 2".</b> For it, no time has passed. The app now looks on machine 2 and finds @FN_SEEN@ of @FN_SENT@ messages.</li>
+</ol>
+<ol class="sx" id="sx-fn-1" hidden>
+<li><b>The setup.</b> The same, but each row of the map also keeps the highest token it has seen, 0 so far.</li>
+<li><b>Coordinator 1 gets the lock, and token 1.</b> It first puts its token on the map's row, then reads where group 5 is. It copies the messages and asks etcd: still mine.</li>
+<li><b>It freezes.</b> The lease runs out, and coordinator 2 gets the lock, with token 2.</li>
+<li><b>Coordinator 2 puts token 2 on the row,</b> moves group 5 to machine 3 and writes the map. The 10 new messages go to machine 3.</li>
+<li><b>Coordinator 1 wakes up and writes, with token 1.</b> The row says 2, so the write changes nothing. The app finds all @FN_SENT@ messages.</li>
+</ol>
+<div class="tw"><table class="dl-t">
+<tr><th>Ten runs each</th><th>The old coordinator's write</th><th>Messages the app finds</th></tr>
+<tr><td>Lease only</td><td>Accepted, @FN_P_ACC@ of 10 times</td><td class="n">@FN_P_SEEN@</td></tr>
+<tr><td>With a fencing token</td><td>Refused, @FN_F_REF@ of 10 times</td><td class="n">@FN_F_SEEN@</td></tr>
+</table></div>
+<p><b>How it works.</b> etcd supplies the number: it counts all its writes, and the count at which a lock was taken serves as the token. One statement puts the token on the row and returns the group's home. The map is written only if the token is still there.</p>
+<p><b>Every store must check it, the delete included.</b> A coordinator also deletes the old copy. We froze one just before that delete:</p>
+<ol>
+<li>Coordinator 1 has moved group 5 to machine 2 and written the map. It freezes.</li>
+<li>Coordinator 2 moves the group back to machine 1.</li>
+<li>Coordinator 1 wakes up and deletes the copy on machine 1.</li>
+</ol>
+<p>With the token checked by the map alone, the app then found @DL_MAP@ messages, @DL_MAPN@ of 10 times. When each machine also kept the highest token it had seen, and refused a lower one, it found all @FN_SENT@.</p>
+<p><b>Does our app need etcd for this?</b> No. In lesson 7 every claim of a job raised a number on the job's row, and a worker could finish only if the number was still its own. That claim number is a fencing token. So a row beside the map can be the lock, as long as the machines check its number too. A separate lock is for services that share no database.</p>
+<details class="why"><summary>What does the code look like, and why stamp the row before reading it?</summary><div><p>Every coordinator calls the first function to take office, then the second to write the map, and <code>drop_copy</code>, on the old machine, to delete the old copy. (The copy to the new machine comes between the first two. It makes the same check, and first removes whatever an earlier move left there.) <b>Whoever is refused by any of these stops at once.</b> After a refused <code>set_home</code> the old machine may hold the only copy, and <code>drop_copy</code> would empty it. A single UPDATE checks its WHERE and changes the row in one step (lesson 2), so nobody can slip in between. <code>RETURNING home</code> hands back the row's present value, and <code>execute</code> answers with "UPDATE 1" if one row was changed. <code>newest_here</code> works in the same way, and adds the row if this machine has never heard of the group; its answer for one row, added or changed, is "INSERT 0 1".</p>
+<pre class="code">@CODE_FENCE@</pre>
+<p><b>Why this order?</b> If coordinator 2 read the map first and stamped it later, coordinator 1 could wake up and write in between, and coordinator 2 would act on an old map. After the stamp, every write to the map that the old one tries is refused; anything it wrote before is seen by the read. If <code>take_office</code> returns nothing, the process stops and looks: a newer coordinator is in office, or this one has already stamped the row, or the group does not exist, or it is already on its target.</p>
+<p><b>Why stop if the group is already there?</b> This is an ordinary restart. Coordinator 1 writes "machine 2" and dies; coordinator 2 gets the same job and reads "machine 2". Without the rule it would copy the group onto itself and then delete the "old" copy, which is the only one, with a valid token. Stopping leaves the old copy on machine 1. It does no harm: the map does not point there, and a later move to machine 1 removes it first.</p>
+<p><b>What the code leaves out.</b> It assumes that nobody writes to the group during the move. A real move must also catch up with new messages and hold them for a moment (section 2). The token does not do that.</p></div></details>
+<p><b>What is the lock still for?</b> With the token alone, both coordinators would copy the same groups and keep shutting each other out.</p>
+<p class="slogan">The lock says who may start; the token decides whose write counts.</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "check the lock right before the write", or "use a longer lease"</div><p>Our coordinator did check, and etcd said yes. The freeze fell between the check and the write, and there is always such a gap. A longer lease only makes this rarer.</p></div>
+<details class="why"><summary>How is the lock taken in etcd?</summary><div><p>Three calls. The first asks for a lease of so many seconds. (etcd's leader counts them on its own machine. A new leader starts the count again, so a lease can last longer, not shorter.) The second waits until the lock is free and ties it to the lease. The third reads the lock's key, whose <code>create_revision</code> is the token. <code>renew</code> runs beside all this and extends the lease every third of its time. It has to start before the wait for the lock, or the lease of a process that waits longer than 5 seconds is gone when its turn comes. <code>b64</code> is there because etcd's web interface wants names in that encoding.</p><pre class="code">@CODE_LOCK@</pre><p>The tokens are therefore not 1 and 2 as in the figure but numbers like @FN_TOKA@ and @FN_TOKB@. Only their order matters.</p></div></details>
+<details class="dl-chk"><summary><b>Check (optional):</b> the coordinator also sends each customer an e-mail, "we have moved your data". Does the token protect that?</summary><div><p>No. The mail server does not check tokens, so a coordinator that wakes up can still send its mail. A token works only where the receiver compares it. For the rest, make the action harmless to repeat, or let it follow from the map: whoever sees the committed change sends the mail.</p></div></details>
+<div class="box"><div class="t">AT SCALE</div><p>On 19 October 2025 this failure took down a large part of an AWS region in Virginia. Of two programs updating the addresses of the database DynamoDB, one was very slow. Its check, "my plan is newer", was no longer true when it wrote an old plan over a newer one. The other then cleaned up old plans, that one included, and all addresses were gone.</p></div>
+<div class="box iv"><div class="t">IN AN INTERVIEW</div><p>"Design a distributed lock." Ask what the lock is for. If it only saves double work, a key with an expiry time in Redis will do. If two holders would damage data: a lock in a store that uses consensus, a lease, and a token that every data store checks. Then name the pause between check and write.</p></div>
+<p class="recap"><b>So far:</b> consensus picks one holder, a lease lets the job move on when the holder dies, and the token stops the holder who comes back. <b>Next:</b> how much of this do you need to run yourself?</p>
+<p class="srcs">Sources: src/runs/l10_fence.json, l10_delete.json and l10_restart.json (src/lab/l10_worker.py; the three "machines" are three schemas in one Postgres 17.6); the lease's seconds: <code>Promote</code> in etcd 3.6's lease code; Kleppmann, "How to do distributed locking", 8 February 2016; AWS, "Summary of the Amazon DynamoDB Service Disruption in the Northern Virginia (US-EAST-1) Region", October 2025. Every order of the two coordinators' steps (src/lab/l10_orders.py): {{Advanced A1|#t-adv}}; Jepsen's test of etcd's locks: {{A6|#t-adv}}.</p>
+</section>
+</div></div>

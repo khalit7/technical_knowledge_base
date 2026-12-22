@@ -1,0 +1,58 @@
+<section id="l10-need">
+<h2><span class="num">10</span>Do you need consensus, and which one?</h2>
+<p>You will often use it and should never write your own: the rules fit on a page, and the mistakes hide in the crashes between them.</p>
+<div class="tw"><table class="dl-t">
+<tr><th>Your situation</th><th>Use</th><th>Why</th></tr>
+<tr><td>One process at a time should do a job, and one Postgres can hold its lock</td><td>A row in that Postgres: lesson 7's claim with a lease and a claim number</td><td>One primary already gives one order. Every store the job writes to checks the number</td></tr>
+<tr><td>Postgres itself should fail over with nobody awake</td><td>A hosted Postgres that does it, or Patroni with etcd on three machines</td><td>Postgres has no election built in; it leaves noticing a dead primary to other programs</td></tr>
+<tr><td>Kafka or Kubernetes</td><td>The consensus group inside it</td><td>It is there already; give it 3 or 5 members</td></tr>
+<tr><td>Several services need one lock, and share no database</td><td>etcd, or ZooKeeper or Consul (stores of the same kind), and a token that every store checks</td><td>This is what they are for</td></tr>
+<tr><td>Messages, credits, anything large or written all the time</td><td>Not etcd. A database. Some, such as Spanner and DynamoDB, give each shard its own small consensus group</td><td>Every etcd member stores everything, and every write goes through one leader; the suggested maximum is 8 GB</td></tr>
+</table></div>
+<p><b>How Patroni fits together.</b> Patroni is a program that runs beside each Postgres. The one beside the primary holds a key in etcd on a lease, 30 seconds by default, and keeps renewing it. If it cannot renew it, it turns its own Postgres into a read-only one. If the key runs out, the others compete for it, and the winner promotes its replica. That is lesson 9's failover, decided by a majority. It decides only who leads; whether confirmed writes survive is still lesson 9's choice, synchronous or not.</p>
+<p><b>And if Patroni itself freezes?</b> That is section 9's gap: the key passes on while the old Postgres still takes writes. A token does not help, because Postgres checks none on its clients' writes. So the machine itself is stopped: a <b>watchdog</b>, a timer in it, restarts it when Patroni stops reporting, by default 5 seconds before the lease ends. You have to set it up.</p>
+<p>The bill: three more machines to run and watch. And when etcd is down, Patroni by default makes a healthy primary read-only, since it cannot be sure of being the only one.</p>
+<details class="why"><summary>Is the watchdog a full guarantee, and must the primary stop when etcd is down?</summary><div><p>With the default, not quite. Patroni renews the key first and resets the timer just after. A freeze between the two can last longer than the 5 seconds, and then the old primary may still run when the lease ends. The setting <code>safety_margin: -1</code> closes this gap: the timer then runs for only half the lease.</p><p>As for etcd: the setting <code>failsafe_mode</code> lets the primary go on if every other Patroni member answers it. That is safe because a member that has answered does not try to become primary.</p></div></details>
+<p><b>For our app:</b> one primary, two replicas and a hosted failover, where the provider decides who leads. Jobs and the coordinator take their lock as a row in Postgres, with a claim number that every store checks. (That row needs synchronous replication: a failover that lost the last claim would give its number out twice.) Our own etcd comes when we run the failover ourselves, or when services without a common database need one lock.</p>
+<p class="srcs">Sources: etcd 3.6 documentation, "System limits" (2 GiB by default, 8 GiB suggested maximum); Kafka 4.1 documentation, "KRaft"; Patroni documentation, "Dynamic configuration" (<code>ttl</code> 30), "Watchdog support" and "DCS Failsafe Mode"; PostgreSQL 17 documentation, "Failover" (all read 2026-12-22); Corbett et al., OSDI 2012; Elhemali et al., "Amazon DynamoDB", USENIX ATC 2022. What eight real systems chose: {{Advanced A10|#t-adv}}.</p>
+</section>
+<section id="l10-sum">
+<h2>Summary for later</h2>
+<div class="sum">
+<p class="slogan">Agreement needs a majority, not a clock.</p>
+<p><b>This lesson's 9 core ideas:</b></p>
+<ol class="dl-core">
+<li><b>Sharding</b>: each machine holds a part of the data, chosen by the shard key. It divides the writes, which replicas do not. Keep together what is used together; whatever crosses shards gets harder.</li>
+<li><b>Consistent hashing</b>: machines and keys on one circle, a key goes clockwise to the next machine. A fifth machine moved @RW_RING@% of 10,000 users, against @RW_MOD@% with hash mod the number of machines. The plainer way: many fixed groups and a shard map.</li>
+<li><b>Clock skew</b>: two wall clocks never agree exactly, so "last write wins" can drop the last write. Use the monotonic clock for durations.</li>
+<li><b>Lamport clocks</b>: one counter per machine, sent with every message. A cause always has the smaller number; a smaller number need not be a cause.</li>
+<li><b>Vector clocks</b>: one counter for each machine. They tell "after" from "concurrent", and leave the conflict to you.</li>
+<li><b>The majority</b>: more than half of all members. At most one side of a cut has it, and any two majorities share a machine. Three survive one failure, five survive two, two survive none.</li>
+<li><b>Raft, terms and votes</b>: silence starts an election in a new, higher term; one vote per machine and term; a majority makes a leader. etcd needed @MJ_MIN@ to @MJ_MAX@ s after a kill.</li>
+<li><b>Raft, the replicated log and commit</b>: an entry that reaches a majority in its own term is committed and stays, because a machine refuses its vote to anyone whose log is behind its own. An error means "unknown".</li>
+<li><b>Leases and fencing tokens</b>: a lease lets the job pass on when its holder dies; a number that only goes up lets the store refuse a holder who comes back. Every store the holder writes to has to check it. Without it, an old write won 10 times out of 10.</li>
+</ol>
+<p><b>The puzzle, answered.</b> The cut-off leader accepted no write because it could not get a second copy. The other two are a majority; most of the @PT_LEAD@ s was their patience running out. After the repair the old leader saw a higher term and took over the new leader's log.</p>
+<details class="why"><summary>The lesson's terms in one table</summary><div><div class="tw"><table class="dl-t">
+<tr><th>Term</th><th>Meaning</th></tr>
+<tr><td>Shard; shard key; shard map</td><td>One part of the data; the value that decides the part; the table that says which machine holds which group</td></tr>
+<tr><td>Consistent hashing; virtual nodes</td><td>Keys and machines on one circle; many points per machine, for even shares</td></tr>
+<tr><td>Wall clock; monotonic clock; clock skew; last write wins</td><td>Time of day; a clock that only goes forward, for durations; the difference between two wall clocks; keep the version with the later time</td></tr>
+<tr><td>Happened before; concurrent</td><td>Could have influenced; neither could have influenced the other</td></tr>
+<tr><td>Lamport clock; vector clock</td><td>One counter per machine; one counter for each machine, on every message</td></tr>
+<tr><td>Majority; consensus</td><td>More than half of all members; several machines settling on one value for good</td></tr>
+<tr><td>Raft; leader; follower; term; heartbeat; election timeout</td><td>A consensus method; the one that orders the writes; the others; the number of a leadership; "I am alive"; a follower's patience</td></tr>
+<tr><td>Replicated log; committed</td><td>One list of changes, copied to every member; stored by a majority in its own term, so it stays</td></tr>
+<tr><td>Lease; fencing token; coordinator</td><td>A right that runs out; a number that lets the store refuse an old holder; the process that moves groups and writes the map</td></tr>
+</table></div></div></details>
+<p><b>You can now</b> choose a shard key; add a machine without moving everything; say why a timestamp cannot order writes, and what a counter can; explain why three machines and not two; walk through a Raft election and a commit; make a lock safe with a token; and say when a row in Postgres is enough.</p>
+</div>
+<div class="s3sp"><div class="s3L">
+<p><b>What is still broken, and next: lesson 11, {{Reliability engineering|n:3ef5c17b0d0d8152b8dececf34196174}}.</b> All this handles machines that are dead or cut off. Far more often a machine is just slow. Then callers ask again and pile more work on it, until the whole app is down.</p>
+<p class="small mute">The {{Advanced tab|#t-adv}} has the runs in detail and the finer points.</p>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">The growing diagram: this lesson's block</div>
+<div id="l10-sumsys"></div>
+<p class="an-cap">The app with the earlier lessons' job queue, Kafka and replica, and this lesson's block: etcd, for when we run the failover ourselves.</p>
+</div></div></div></div>
+</section>

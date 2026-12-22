@@ -1,0 +1,34 @@
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card s3stick" id="l10-lg-card">
+<div class="rd-ph">An entry on two of three machines survives the leader; an entry on one does not</div>
+<div class="l10-fig" id="l10-lg"></div>
+<div id="l10-lg-ctl" class="an-ctl"></div>
+<p class="an-cap" id="l10-lg-cap"></p>
+</div></div></div><div class="s3L">
+<section id="l10-logsec">
+<h2><span class="num">8</span>Raft, the replicated log and commit: when is a write safe?</h2>
+<p class="dl-def">The <b>replicated log</b>: a list of changes, in one order, of which every machine keeps a copy. An entry is <b>committed</b> once a majority has it on disk while the term it was written in still lasts (an aside below says why the term matters; it can wait). Only then does the leader change its own data and tell the client "done". The followers hear of it with the leader's next message and do the same, in the same order, so all arrive at the same data.</p>
+<p>It is lesson 9's write-ahead log again, except that the leader waits for any majority, not for one particular replica. So one slow or dead machine does not stop it.</p>
+<p><b>One more condition for a vote.</b> A machine refuses anyone whose log is behind its own. A committed entry is on a majority, and a winner needs a majority; the two share a machine, and that machine has the entry and refuses everyone who lacks it. So a new leader always has every committed entry. This needs every machine to keep its disk: one that lost it must rejoin as a new member.</p>
+<p><b>The worked instance: a lock.</b> A <b>lock</b> is a fact with one owner: whoever holds it may do a certain job. Here etcd's log says which of three programs, C1, C2 or C3, has it. Machine 3 leads in term 2.</p>
+<ol class="sx" id="sx-lg">
+<li><b>The setup.</b> The entry "C1 has it" is on all three machines. The small number is the term in which it was written.</li>
+<li><b>C1 gives the lock back.</b> The entry "free" is now on machines 2 and 3; machine 1 is slow. Two of three: committed, and C1 hears "done".</li>
+<li><b>The leader is cut off, and C2, on its side, asks for the lock.</b> "C2 has it" is on machine 3 only. One of three: C2 never hears "done".</li>
+<li><b>Machine 1 asks for votes, in term 3.</b> Machine 2 goes to term 3 too, but refuses: machine 1 lacks "free".</li>
+<li><b>Machine 2 asks.</b> It is at term 3, and every election adds one, so this is term 4. Machine 1 votes for it. A new leader sends each follower what it lacks and replaces what differs: machine 1 gets "free", now on all three.</li>
+<li><b>C3 asks the new leader for the lock.</b> "C3 has it" is on machines 1 and 2: committed, and C3 hears "done".</li>
+<li><b>The network is repaired.</b> Machine 3 sees term 4 and follows. Its "C2 has it", which nobody was promised, is replaced by "C3 has it".</li>
+</ol>
+<p><b>What does C2 know?</b> It got an error, or no answer. That means "unknown", not "no": had the network come back before step 4, its entry could have been committed after all. So make such a write safe to repeat (lesson 7's idempotency key), and send it again. Here C2 then learns that C3 has the lock.</p>
+<details class="why"><summary>What does "behind" mean exactly, and what does the vote look like in code?</summary><div><p>Compare the term of the last entry first; if the terms are equal, the longer log is ahead. In Python that is how two pairs are compared: <code>last</code> is (term of the last entry, number of entries). <code>me</code> holds what this machine has on disk.</p><pre class="code">@CODE_VOTE@</pre><p>In step 4, machine 1's pair is (1, 1) and machine 2's is (2, 2): refused. In step 5 it is the other way round: granted. (The figure is Raft as the paper has it. etcd first asks without raising the term, so there the refused try would not use up term 3.)</p></div></details>
+<details class="why"><summary>Why "while its term still lasts", and why does a new leader first write an empty entry?</summary><div><p>A new leader may find entries from older terms that it cannot be sure are committed. Counting copies is not enough for those: Raft's paper shows a sequence of crashes in which an old entry on a majority is still replaced. So a leader counts copies only for entries of its own term. It writes an empty one at once (the figure leaves it out), and when that is committed, everything before it is too.</p></div></details>
+<p><b>Reads need the majority too.</b> Before a leader answers a read, it makes sure that a majority still follows it. Without that, a cut-off leader would hand out old values (lesson 9's stale read).</p>
+<p><b>What does it cost?</b> On our three nodes, one client writing one value after another waited @CO_PUT@ ms for each, since a write has to reach the disks. A read that checks with the majority took @CO_RM@ ms, and one that takes whatever the node has, @CO_RL@ ms. Between data centres, every write and every checked read adds a trip to the nearest majority and back.</p>
+<p class="slogan">Written by one is a wish; written by a majority is a fact.</p>
+<details class="dl-chk"><summary><b>Check (optional):</b> suppose machine 2 had voted for machine 1 in step 4. What could have gone wrong?</summary><div><p>Machine 1 would lead with a log that ends at "C1 has it". It would overwrite the committed "free", although C1 was told "done". The lock would belong to a program that has given it back.</p></div></details>
+<div class="box"><div class="t">AT SCALE</div><p>Kubernetes, which runs containers on many machines, normally keeps its state in etcd. Kafka keeps its list of topics, their partitions (pieces) and leaders in a Raft group of its own.</p></div>
+<p><b>Break it yourself.</b> The {{Raft lab|#t-lab}} runs five machines through a story and then hands you the controls. Try to make a committed entry disappear. In 300 random runs with crashes and cuts it never happened.</p>
+<p class="recap"><b>So far:</b> a write is safe once a majority has it, and only a machine that has all such writes can become leader. <b>Next:</b> etcd gives a lock to one program only. But that program can freeze, and not notice that its time is over. What then?</p>
+<p class="srcs">Sources: src/runs/l10_cost.json (2,000 of each, medians of three repeats); the votes of steps 4 and 5: src/lab/l10_calc.py; Ongaro and Ousterhout, sections 5.3, 5.4 and 8; Kubernetes documentation, "Kubernetes Components"; the 300 runs: src/check_raft.mjs, on this page's own model of Raft, not on etcd. Timings and a real stale-read bug: {{Advanced A5|#t-adv}}.</p>
+</section>
+</div></div>
