@@ -4,7 +4,7 @@
 import fs from 'node:fs'; import path from 'node:path'; import vm from 'node:vm'; import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url)), src = path.join(here, '..');
 vm.runInThisContext(fs.readFileSync(path.join(src, 'world/world_draw.js'), 'utf8'));
-const D = globalThis.MWD, LINKS = {}, TIMES = { 0: 'this page, __T0__' };
+const D = globalThis.MWD, LINKS = { 1: '43e5c17b0d0d81319bf8c4dcb308ff6f' }, TIMES = { 0: 'this page, __T0__', 1: '34 min' };
 const t0 = (fs.readFileSync(path.join(src, 'parts/10_header.html'), 'utf8').match(/Reading: (\d+) min/) || [])[1];
 fs.writeFileSync(path.join(src, 'parts/11_strip.html'), '<!-- written by src/lesson0/make_static.mjs; do not edit -->\n<div id="m0-strip">' + D.strip({ lesson: 0, href: n => '#m0-part-' + n }) + '</div>\n');
 let m = D.courseMap({ lesson: 0, href: n => LINKS[n] && 'https://app.notion.com/p/' + LINKS[n], time: n => TIMES[n] && TIMES[n].replace('__T0__', t0 + ' min') });

@@ -11,8 +11,10 @@ Khalid's answers (2026-12-21): from zero; maths for an AI/ML engineer first, but
 | Course plan (src/course.md) | APPROVED 2026-12-21 | parts shown on the root and in every lesson (his request) |
 | Running world (src/world/) | done 2026-12-22 | the ten canonical numbers recomputed by the lead; check_world.py and check_draw.mjs pass; venv ~/kb_data/math/venv, weights and per-word losses ~/kb_data/math/world/ |
 | Lesson 0 (root) | PUBLISHED 2026-12-22 | passed in round 2, polish checked by the expert |
-| Lesson 1 | round 2 fixes running 2026-12-22 | sections 6 and 8 were at 3 |
-| Lessons 2 and 3 | authors running 2026-12-22 | brief_l2.txt, brief_l3.txt; briefs for 4 and 5 are ready; pilot_notes.txt has the lessons so far |
+| Lesson 1 | PUBLISHED 2026-12-22 | passed in round 4, polish checked by the expert; Notion 43e5c17b0d0d81319bf8c4dcb308ff6f |
+| Lesson 2 | passed round 2, final polish running 2026-12-22 | Notion 43e5c17b0d0d81fda44addf0b5dee0b2 (created, not in pages.json yet) |
+| Lesson 3 | round 2 read 2026-12-22 | sections 3, 6, 8 and Build it at 3 |
+| Lesson 4 | author running 2026-12-22 | brief_l4.txt; briefs 5, 6, 7 and 12 are ready |
 
 Notes for later briefs (from the world's report and the lead's look at the drawings):
 - Lesson 3: in the grid drawing the two "where ... goes" labels crowd the area label; place them by hand.
@@ -20,3 +22,8 @@ Notes for later briefs (from the world's report and the lead's look at the drawi
 - Lesson 13: the grown model is well calibrated; make overconfidence with a temperature below 1.
 - Lesson 17: draw a smaller held-out set; pair on words, not seeds.
 - Lessons 9, 11, 15, 21: guests needed (world README, last table column).
+
+## World follow-ups (from the authors of lessons 2 and 3, not done yet)
+- The demo's grid uses [[2,0],[1,1]], the transpose of the batch X; for X, (1, 0) lands on (2, 0).
+- `MWD`'s shared plane drawing crowds its labels; lesson 3 draws its own planes. A histogram drawing would help lessons 7, 12 and 16.
+- `numbers.json` lists the best weights whose columns add up to 0; `solve` gives another version with the same probabilities: add a note. Store nearest-word cosines with 6 decimals.
