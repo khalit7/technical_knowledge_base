@@ -20,5 +20,5 @@
     out.innerHTML=RD.stat('steps needed',S(k).toFixed(2)+'× Smin','fewer as B grows, never below 1×')+RD.stat('examples needed',Ex(k).toFixed(2)+'× Emin','more as B grows')+
       RD.stat('SGD rate, from a run tuned at Bcrit','× '+(k>=1?k:k.toPrecision(3)),'linear rule, κ = '+(k>=1?k:'1/'+(1/k)))+
       RD.stat('Adam rate and β₂ (from 0.95)','× '+Math.sqrt(k).toPrecision(3)+', β₂ '+(b2>0?b2.toPrecision(3):'outside the rule'),b2>0?'square-root rule':'κ(1 − β₂) ≥ 1: the rule has run out')}
-  r.addEventListener('input',draw);draw();RD.onRender(draw);RD.onResize(draw);
+  r.addEventListener('input',draw);draw();RD.onRender(draw,"t-adv");RD.onResize(draw);
 })();

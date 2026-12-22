@@ -5,7 +5,7 @@ window.RD=(function(){
   const RM=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
   const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const stat=(k,v,d)=>'<div class="stat"><div class="k">'+k+'</div><div class="v">'+v+'</div><div class="d">'+(d||'')+'</div></div>';
-  const onRender=f=>{(window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER['t-read']=window.TAB_RENDER['t-read']||[]).push(f)};
+  const onRender=(f,tab)=>{tab=tab||'t-read';(window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER[tab]=window.TAB_RENDER[tab]||[]).push(f)};   // tab: the lesson (t-read) unless named; the older figures are on t-adv
   // o: {card, ctl (element id), n (number of steps), draw(i), ms (time on each step, default 3600 so its caption can be read), label, list (id of the ol.sx step list on the left), auto (false: a widget, never autoplays), start (the step it opens on)}
   function anim(o){
     const card=document.getElementById(o.card),ctl=document.getElementById(o.ctl);
@@ -42,7 +42,7 @@ window.RD=(function(){
       if(st.vis)auto();kick()},{threshold:[0,.25,.5,.75]}).observe(card)}else st.vis=true;
     bindList(o.list);
     document.addEventListener('visibilitychange',kick);
-    onRender(()=>{show();kick()});
+    onRender(()=>{show();kick()},(card.closest('.tab')||{}).id);
     show();
     return {
       // restart from step 0 with a new step count (used when a mode toggle changes the sequence)
@@ -68,7 +68,15 @@ RD.t=(x,y,s,o)=>{o=o||{};return '<text x="'+x+'" y="'+y+'"'+(o.a?' text-anchor="
 // segmented buttons: el contains <button data-m>; calls f(value)
 RD.seg=(el,f)=>el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;el.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));f(b.dataset.m)});
 // section nav highlight
-(function(){const nav=document.getElementById('rd-nav');if(!nav||!('IntersectionObserver' in window))return;
+['rd-nav','ra-nav'].forEach(id=>{const nav=document.getElementById(id);if(!nav||!('IntersectionObserver' in window))return;
   const links=[...nav.querySelectorAll('a')];const map={};links.forEach(a=>map[a.getAttribute('href').slice(1)]=a);
   const io=new IntersectionObserver(es=>{es.forEach(en=>{if(en.isIntersecting){links.forEach(a=>a.classList.remove('cur'));const a=map[en.target.id];if(a){a.classList.add('cur');nav.scrollLeft=Math.max(0,a.offsetLeft-40)}}})},{rootMargin:'-45% 0px -50% 0px'});
-  Object.keys(map).forEach(id=>{const s=document.getElementById(id);if(s)io.observe(s)});})();
+  Object.keys(map).forEach(id=>{const s=document.getElementById(id);if(s)io.observe(s)});});
+
+// ---- helpers shared by the Advanced tab's figures ----
+// number formats: fixed with n decimals, and powers of ten written with a superscript exponent
+RD.f=(v,n)=>v.toFixed(n==null?2:n);
+RD.e=(v,n)=>{if(v===0)return '0';const a=Math.abs(v);if(a>=0.01&&a<1e4)return v.toPrecision(n||3).replace(/\.?0+$/,m=>m.indexOf('.')===0&&m.length>1&&!/e/.test(m)?'':m);const ex=Math.floor(Math.log10(a)),m=v/Math.pow(10,ex);return m.toFixed(n?n-1:1)+' &times; 10<sup>'+(ex<0?'&minus;'+(-ex):ex)+'</sup>'};
+RD.pct=(v,n)=>(100*v).toFixed(n==null?1:n)+'%';
+// svg text in SVG must not contain HTML entities beyond XML ones; use plain unicode there
+RD.se=(v)=>{if(v===0)return '0';const ex=Math.floor(Math.log10(Math.abs(v))+1e-9);return ex>=-2&&ex<=3?String(+v.toPrecision(2)):'1e'+ex};

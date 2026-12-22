@@ -17,5 +17,5 @@
     s+=RD.t(x(lo)+4,y(aw)-6,narrow?'AdamW: 1e-4':'AdamW: ηλθ = 1e-4 for every weight',{fs:11,fill:'var(--acc)',w:600});
     [[1e-3,'10×'],[10,'0.1×']].forEach(([sg,lab])=>{const px=x(Math.log10(sg)),py=y(l2(sg));s+='<circle cx="'+px+'" cy="'+py+'" r="3.5" fill="var(--bad)"/>'+RD.t(px+(sg>1?-6:6),py+(sg>1?-8:-8),lab,{fs:11,a:sg>1?'end':'start',fill:'var(--bad)'})});
     host.innerHTML=RD.svg(W,H,s,'Shrink per step against gradient noise under L2 in Adam and under AdamW')}
-  draw();RD.onRender(draw);RD.onResize(draw);
+  draw();RD.onRender(draw,"t-adv");RD.onResize(draw);
 })();

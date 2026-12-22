@@ -31,5 +31,5 @@
     function arrow(x1,y1,x2,y2){const ang=Math.atan2(y2-y1,x2-x1),a=6;
       return '<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="var(--mute)" stroke-width="1.5"/><path d="M'+x2+','+y2+'L'+(x2-a*Math.cos(ang-0.5))+','+(y2-a*Math.sin(ang-0.5))+'L'+(x2-a*Math.cos(ang+0.5))+','+(y2-a*Math.sin(ang+0.5))+'Z" fill="var(--mute)"/>'}
   }
-  draw();RD.onRender(draw);RD.onResize(draw);
+  draw();RD.onRender(draw,"t-adv");RD.onResize(draw);
 })();

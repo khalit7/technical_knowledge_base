@@ -1,69 +1,82 @@
-<section id="s-adapt">
-<h2>2 &middot; Per-parameter steps: Adam and AdamW</h2>
-<div class="s3sp"><div class="s3R"><div id="stg-ad"></div></div><div class="s3L">
-<p>Scale each parameter's step by its own gradient history: divide by the square root of an average of its squared gradients, coordinate by coordinate (a <i>diagonal</i> preconditioner). AdaGrad sums every past g&sup2;, so its rate only falls; RMSProp replaces the sum with a decaying average; Adam adds momentum and a bias correction; AdamW moves weight decay out of the division.</p>
-<div class="fm"><div class="eq">m<sub>t</sub> = &beta;<sub>1</sub>m<sub>t&minus;1</sub> + (1&minus;&beta;<sub>1</sub>)g<sub>t</sub>, &nbsp; v<sub>t</sub> = &beta;<sub>2</sub>v<sub>t&minus;1</sub> + (1&minus;&beta;<sub>2</sub>)g<sub>t</sub>&sup2;</div>
-<div class="eq">m&#770;<sub>t</sub> = m<sub>t</sub>/(1&minus;&beta;<sub>1</sub><sup>t</sup>), &nbsp; v&#770;<sub>t</sub> = v<sub>t</sub>/(1&minus;&beta;<sub>2</sub><sup>t</sup>), &nbsp; &theta;<sub>t</sub> = &theta;<sub>t&minus;1</sub> &minus; &eta; m&#770;<sub>t</sub>/(&radic;v&#770;<sub>t</sub> + &epsilon;)</div>
-<dl><dt>m, v</dt><dd>running averages of the gradient and of its square, per parameter, both started at zero</dd><dt>&beta;<sub>1</sub>, &beta;<sub>2</sub></dt><dd>their decay rates; the paper's defaults are 0.9 and 0.999, with &eta; = 0.001 and &epsilon; = 10<sup>&minus;8</sup> ({{Kingma and Ba 2014, Algorithm 1|https://arxiv.org/abs/1412.6980}})</dd><dt>1 &minus; &beta;<sup>t</sup></dt><dd>the bias correction: the share of the average that is real data rather than the zero it started from</dd></dl></div>
-<p>The step m&#770;/&radic;v&#770; is roughly the sign of the gradient, scaled by how consistent it has been: about 1 when every recent gradient agrees, smaller when they disagree. So Adam's step is bounded by about &eta; per parameter, whatever the size of the gradient, which is why one learning rate works across very different layers.</p>
-
-<h3>The limit no diagonal method escapes</h3>
-<p>AdaGrad, RMSProp and Adam rescale each <i>coordinate</i>. That helps exactly when the directions of very different curvature are the coordinates. In a network, the weight-space directions of high curvature are rarely single weights.</p>
-<p class="sxh">Fig. 2, step by step</p>
-<ol class="sx" id="sx-ad">
-<li><b>One gradient, two very different coordinates.</b> At the start of the race's axis-aligned ravine the gradient is (&minus;<span data-ad="gx">5</span>, <span data-ad="gy">60</span>): the columns on the right. Plain SGD steps along &minus;g, almost entirely across the valley, and one rate has to serve both sizes.</li>
-<li><b>Adam divides each coordinate by its own size.</b> On step 1, m&#770; = g and &radic;v&#770; = |g|, so the step is g/|g| per coordinate: x and y both move by <span data-ad="sx">1.00</span>&eta; and <span data-ad="sy">1.00</span>&eta;. The step's size no longer depends on the gradient's.</li>
-<li><b>On this valley, that fixes the conditioning.</b> The steep direction is the y coordinate, so a per-coordinate scale undoes the curvature directly: AdaGrad and RMSProp reach 10<sup>&minus;3</sup> at step <span data-ad="agf">15</span> and <span data-ad="rmf">15</span>, Adam at <span data-ad="adf">46</span>, Nesterov (faint) at <span data-ad="nef">24</span>.</li>
-<li><b>Turn the valley 45&deg;.</b> The same valley rotated about its minimum. Now the gradient's coordinates are alike (<span data-ad="hx">46</span> and <span data-ad="hy">39</span> at the start), so dividing each by its own size cannot tell the steep direction from the shallow one: Adam's first step points straight across the valley.</li>
-<li><b>The per-coordinate methods lose their advantage.</b> After 150 steps AdaGrad is at a loss of <span data-ad="agl">0.27</span> and RMSProp at <span data-ad="rml">0.042</span>, neither near 10<sup>&minus;3</sup>; Adam, helped by its momentum, needs <span data-ad="adfr">50</span> steps.</li>
-<li><b>A full-matrix preconditioner turns with the valley.</b> Shampoo (here full-matrix AdaGrad, H<sup>&minus;1/2</sup>) learns the valley's own axes: its accumulated preconditioner (the purple cross) steps <span data-ad="mr">15</span> times further along the floor than across it. It lands in <span data-ad="shf">24</span> steps on the rotated valley, as on the original (<span data-ad="shf0">24</span>); Nesterov is unchanged too (<span data-ad="nefr">24</span>), because its update is rotation-invariant.</li>
+<div class="s3sp"><div class="s3L">
+<section id="op-adam">
+<h2><span class="num">3</span>Adam: can the size of the slope be taken out of the step?</h2>
+<p class="op-def"><b>Adam</b>: divide a weight's average slope by the usual size of its slopes, then multiply by the step size. What remains is the direction, and how well the slopes agree on it. The size of the slope drops out.</p>
+<p>Adam keeps two running averages for every weight. The first is $m$, the average of its slopes. (It is section 2's sum divided by ten: it takes in 10% of each new slope.) The second is $v$, the average of its <i>squared</i> slopes. A square is never negative, so slopes of both signs count, and the root of $v$ is the usual size of a slope. (It is not the velocity $v$ of Math lesson 10.) $v$ keeps 99.9% of itself and takes in 0.1% of the new square, so it remembers longer than $m$. The direction must follow news quickly; the usual size should be a calm measure, made from many slopes.</p>
+<h3>Step 1, with every number</h3>
+<p>Our two weights again, both at 0, step size 0.5. The slopes are −2 for $a$ and −0.02 for $b$. For $a$:</p>
+<ol>
+<li><b>Average the slopes:</b> $m$ = 0.9 × 0 + 0.1 × (−2) = −0.2.</li>
+<li><b>Average the squares:</b> $v$ = 0.999 × 0 + 0.001 × (−2)² = 0.004.</li>
+<li><b>Correct for the start at 0.</b> The one slope so far was −2, but $m$ says −0.2, because nine tenths of it are still the 0 it began with. Only 0.1 of $m$ is real data, so divide by 0.1: −0.2 / 0.1 = −2. Of $v$ only 0.001 is real data: 0.004 / 0.001 = 4.</li>
+<li><b>Divide and step.</b> The usual size is √4 = 2. So −2 / 2 = −1, and $a$ moves by −0.5 × (−1) = +0.5.</li>
 </ol>
-<p class="small mute">Same valley, same start relative to the minimum, each optimiser at its best rate for each surface (<code>checks/race_facts.json</code>); Shampoo is the one rotation-invariant preconditioner here.</p>
-<details class="dp"><summary>The lineage: AdaGrad, RMSProp, AdaDelta; &beta;<sub>2</sub> and &epsilon; in practice <span class="mute">(depth)</span></summary><div class="b">
-<div class="tw"><table>
-<thead><tr><th>Optimiser</th><th>Idea</th><th>Strength and weakness</th></tr></thead>
-<tbody>
-<tr><td>AdaGrad ({{Duchi, Hazan and Singer 2011|https://jmlr.org/papers/v12/duchi11a.html}})</td><td>&theta; &larr; &theta; &minus; &eta; g / (&radic;(&Sigma; g&sup2;) + &epsilon;), the sum over every past step</td><td>Good for sparse features (a rarely seen feature keeps a large step). But the denominator only grows, so the rate decays towards nothing.</td></tr>
-<tr><td>RMSProp ({{Hinton, lecture 6e, 2012|https://www.cs.toronto.edu/~tijmen/csc321/slides/lecture_slides_lec6.pdf}})</td><td>v &larr; &rho;v + (1 &minus; &rho;)g&sup2; (0.9 in the lecture, 0.99 in PyTorch)</td><td>Fixes AdaGrad's dying rate; good for online and non-stationary problems. Never published as a paper: the citation is a slide.</td></tr>
-<tr><td>AdaDelta ({{Zeiler 2012|https://arxiv.org/html/1212.5701}})</td><td>no global learning rate at all: the step is scaled by a running average of past <i>updates</i> divided by one of past gradients, so its units match &theta;'s</td><td>Removes the choice of &eta;; rarely used now.</td></tr>
+<p>For $b$: $m$ = −0.002, corrected −0.02. $v$ = 0.0000004, corrected 0.0004, and its root is 0.02. So −0.02 / 0.02 = −1, and $b$ moves by +0.5 as well. <b>The factor of 100 was in the top and in the bottom, so it is gone.</b></p>
+<h3>Steps 2 and 3</h3>
+<p>Now $a$ = 0.5, so its slope is −1.5. The averages go on from where they were: $m$ = 0.9 × (−0.2) + 0.1 × (−1.5) = −0.33 and $v$ = 0.999 × 0.004 + 0.001 × 2.25 = 0.006246. After two steps the real data in $m$ is 0.1 + 0.9 × 0.1 = 0.19, which is 1 − 0.9². In $v$, which takes in 0.001 where $m$ takes in 0.1, it is 1 − 0.999² = 0.001999.</p>
+<div class="tw"><table class="op-t"><thead><tr><th>weight <i>a</i></th><th class="n">step 1</th><th class="n">step 2</th><th class="n">step 3</th></tr></thead><tbody>
+<tr><td>slope, <i>a</i> − 2</td><td class="n">−2</td><td class="n">−1.5</td><td class="n">−1.0087</td></tr>
+<tr><td><i>m</i></td><td class="n">−0.2</td><td class="n">−0.33</td><td class="n">−0.39787</td></tr>
+<tr><td><i>v</i></td><td class="n">0.004</td><td class="n">0.006246</td><td class="n">0.0072573</td></tr>
+<tr><td><i>m</i> corrected (÷ 0.1, 0.19, 0.271)</td><td class="n">−2</td><td class="n">−1.7368</td><td class="n">−1.4682</td></tr>
+<tr><td><i>v</i> corrected (÷ 0.001, 0.001999, 0.002997)</td><td class="n">4</td><td class="n">3.1246</td><td class="n">2.4215</td></tr>
+<tr><td>root of that: the usual size</td><td class="n">2</td><td class="n">1.7676</td><td class="n">1.5561</td></tr>
+<tr><td>average slope ÷ usual size</td><td class="n">−1</td><td class="n">−0.9826</td><td class="n">−0.9435</td></tr>
+<tr class="on"><td><i>a</i> moves by −0.5 × that</td><td class="n">+0.5</td><td class="n">+0.4913</td><td class="n">+0.4717</td></tr>
+<tr><td><i>a</i> is now at</td><td class="n">0.5</td><td class="n">0.9913</td><td class="n">1.4630</td></tr>
 </tbody></table></div>
-<ul>
-<li><b>&beta;<sub>2</sub>:</b> 0.999 is the paper's default for sparse and vision problems; 0.98 in the original Transformer ({{section 5.3|https://arxiv.org/html/1706.03762#S5.SS3}}); 0.95 in most LLM pretraining (GPT-3, Llama; DeepSeek-V3: &beta; = (0.9, 0.95), weight decay 0.1, {{section 4.2|https://arxiv.org/html/2412.19437#S4.SS2}}; SmolLM3 the same, {{blog|https://huggingface.co/blog/smollm3}}; others on the parent's Defaults across models tab). A shorter memory reacts faster when gradient statistics shift, at the price of a noisier v.</li>
-<li><b>&epsilon;:</b> 10<sup>&minus;8</sup> by default and 10<sup>&minus;9</sup> in the Transformer; it only matters where &radic;v&#770; is tiny, but there it caps the step, so a parameter with near-zero gradients moves at most &eta;&middot;m&#770;/&epsilon;.</li>
-<li><b>Sparse gradients</b> need a long memory in v (&beta;<sub>2</sub> near 1), which the Adam paper names as exactly the case where an uncorrected v starts far too small: in the bias-correction figure, the sparse parameter's corrected step on step 11 is 0.46&eta; against 1&eta; on step 1 (&beta;<sub>2</sub> = 0.999), because its m and v still remember the earlier spikes.</li>
-</ul></div></details>
-</div></div>
-<div class="s3sp"><div class="s3L">
-<p><b>Bias correction.</b> Both averages start at zero, so for the first steps they are too small; dividing by 1 &minus; &beta;<sup>t</sup> undoes that. Without it a steady gradient's step overshoots, by 6.57 times at step 12 with &beta;<sub>2</sub> = 0.999 (the figure, which opens on step 12; the dashed lines are the uncorrected run). The overshoot is the paper's own warning: "values &beta;<sub>2</sub> close to 1 indeed lead to instabilities in training when no bias correction term was present, especially at first few epochs" ({{Kingma and Ba, section 6.4|https://arxiv.org/abs/1412.6980}}). With &beta;<sub>2</sub> = 0.95, the value most LLM runs use, the uncorrected step is within 10% of correct from step 6 on (numbers below).</p>
-<details class="dp"><summary>The uncorrected step in numbers <span class="mute">(depth)</span></summary><div class="b"><p>In numbers (<code>recompute.py</code>): without correction a steady gradient gives a step of (1 &minus; 0.9<sup>t</sup>)/&radic;(1 &minus; &beta;<sub>2</sub><sup>t</sup>) times &eta;. With &beta;<sub>2</sub> = 0.999 that is 3.16&eta; on step 1, a peak of 6.57&eta; at step 12, still 3.24&eta; at step 100 and 1.26&eta; at step 1,000. With &beta;<sub>2</sub> = 0.95 the uncorrected step starts too small (0.45&eta;), peaks 10% too large around step 20 and stays within 10% of correct from step 6 on, one reason the correction matters less for LLM runs, which mostly use 0.95.</p></div></details>
-
-<h3>Why warmup</h3>
-<p>Bias correction removes the bias of v&#770;, not its noise. On step 1, m&#770;/&radic;v&#770; = g/|g|: every parameter moves by exactly &eta;, whatever its gradient, and for the next few steps v&#770; is an average of a handful of squares, so per-parameter steps are large and erratic. {{Liu et al. 2019 (RAdam)|https://arxiv.org/html/1908.03265}} name this: the variance of the adaptive learning rate "is problematically large in the early stage", and warmup works as variance reduction. Warmup ramps &eta; from near zero until the statistics can be trusted; RAdam instead switches the adaptive term on only once enough steps have accumulated. A post-norm transformer is especially sensitive (the original Transformer warmed up for 4,000 steps). Warmup length is optimiser-dependent and worth tuning rather than copying ({{Semenov et al. 2025, takeaway 5|https://arxiv.org/html/2509.01440}}).</p>
-
-</div>
-<div class="s3R"><div class="s3side"><div class="card" id="bc-card">
-<h4>Without bias correction, a steady gradient's step overshoots 6.57 times at step 12</h4>
-<p class="try"><b>Try:</b> three parameters receive three kinds of gradient: a steady tiny one, pure noise, and a sparse one that fires every tenth step. Scrub through Adam as published, then switch to <b>uncorrected</b> and scrub the same 40 steps again (dashed lines show the other mode). Then set &beta;<sub>2</sub> to 0.95, the value most LLM runs use.</p>
-<div class="row2"><span class="seg" id="bc-mode"><button data-v="1" class="on">bias-corrected (Adam)</button><button data-v="0">uncorrected</button></span><span class="seg" id="bc-b2"><button data-v="0.999" class="on">&beta;<sub>2</sub> = 0.999</button><button data-v="0.95">&beta;<sub>2</sub> = 0.95</button></span></div>
-<div class="an-ctl" id="bc-ctl"></div>
-<div class="an-cap" id="bc-cap"></div>
-<div class="an-cnt" id="bc-cnt"></div>
-<div class="lanes" id="bc-lanes"></div>
-<div class="plot"><svg id="bc-plot" role="img" aria-label="Step size divided by learning rate against step"></svg></div>
-<p class="small mute">Bars are to scale within each column across all 40 steps and both modes; the step column runs from &minus;7 to 7 times the learning rate. Chart: |step| &divide; lr per parameter, solid for the mode shown, dashed for the other. &beta;<sub>1</sub> = 0.9, &epsilon; = 10<sup>&minus;8</sup>; the gradient streams are illustrative (the noisy one is seeded). The corrected rule is <code>torch.optim.Adam</code>'s.</p>
-</div>
-</div></div></div>
-<div class="s3sp"><div class="s3L">
-<h3>AdamW: why weight decay must leave the division</h3>
-<p>Put L2 in the loss and its gradient &lambda;&theta; goes through Adam's division by &radic;v&#770; like everything else: a weight whose gradient is large and noisy is barely decayed, and a weight whose gradient is tiny is pulled towards zero at up to the full step &eta;. AdamW applies &theta; &larr; &theta; &minus; &eta;&lambda;&theta; outside the division, so every weight decays alike ({{Loshchilov and Hutter 2017|https://arxiv.org/html/1711.05101}}).</p>
-<p>For plain SGD the two are the same up to a rescaling of &lambda; by the learning rate ({{Loshchilov and Hutter, abstract|https://arxiv.org/html/1711.05101}}). Because AdamW's decay per step is &eta;&lambda;, it shrinks with the schedule. In code, <code>torch.optim.Adam(weight_decay=...)</code> is the L2 version; <code>AdamW</code> is the decoupled one.</p>
-
-</div>
-<div class="s3R"><div class="s3side"><div class="card" id="wd-card">
-<h4>L2 inside Adam decays quiet weights 10 times too hard and noisy ones 10 times too little</h4>
-<div class="rd-svg" id="wd-svg"></div>
-<p class="small mute"><span class="der">derived</span>: one weight &theta; = 1 with &lambda; = 0.1 and &eta; = 10<sup>&minus;3</sup>, at steady state, its gradient noise of mean 0 and RMS &sigma;. L2 in Adam: m&#770; &asymp; &lambda;&theta; and &radic;v&#770; &asymp; &radic;(&sigma;&sup2; + &lambda;&sup2;&theta;&sup2;), so the shrink per step is &eta;&lambda;&theta;/&radic;(&sigma;&sup2; + &lambda;&sup2;&theta;&sup2;). AdamW: &eta;&lambda;&theta; = 10<sup>&minus;4</sup> for every weight. The ratio runs from 10 at &sigma; = 0.001 to 0.1 at &sigma; = 10 (<code>ns_data.py</code>). The step-by-step animation of both on the same noise, and the regularisation side, are on {{Regularisation|n:3c65c17b0d0d81e988b5c3cb5e197f98}}, section 3.</p>
-</div>
-</div></div></div>
+<p>For $b$ every slope and every $m$ is a hundredth of this, every $v$ a ten-thousandth, and the last two rows are the same.</p>
+<ol class="sx" id="sx-op">
+<li><b>The start.</b> Both weights are at 0 and should reach 2 (dashed). The slope of <i>a</i> is −2, the slope of <i>b</i> −0.02. The step size is 0.5 for both rules.</li>
+<li><b>Step 1.</b> Plain: <i>a</i> moves by 1, <i>b</i> by 0.01. Adam: both move by 0.5.</li>
+<li><b>Step 2.</b> Plain: <i>a</i> is at 1.5, <i>b</i> at 0.02. Adam: both are at 0.99.</li>
+<li><b>Step 3.</b> Plain: 1.75 and 0.03. Adam: both at 1.46.</li>
+<li><b>Step 8.</b> Plain: <i>a</i> has arrived, <i>b</i> has made 4% of its way. Adam has carried both weights past the goal, to 2.88: $m$ still remembers the early slopes, and our step size is large.</li>
+<li><b>Step 40.</b> Plain: <i>b</i> is at 0.36. Adam: both have swung back and forth and are near 2. The swings die down because near 2 the slopes are small, while $v$ still remembers the large early ones.</li>
+</ol>
+<h3>As a formula</h3>
+<p>The step number is $t$: 1, 2, 3 and so on. For every weight $w$ by itself:</p>
+<p class="op-eq"><i>m</i> <span class="ar">←</span> 0.9 × <i>m</i> + 0.1 × slope<br><i>v</i> <span class="ar">←</span> 0.999 × <i>v</i> + 0.001 × slope²<br><i>w</i> <span class="ar">←</span> <i>w</i> − step size × <span class="fr"><span class="nu"><i>m</i> / (1 − 0.9<sup><i>t</i></sup>)</span><span class="de">√(<i>v</i> / (1 − 0.999<sup><i>t</i></sup>)) + 10<sup>−8</sup></span></span></p>
+<p>The shares 0.9 and 0.999 are called <code>betas</code> in PyTorch. The tiny 10<sup>−8</sup> (<code>eps</code>) prevents a division by 0.</p>
+<p><b>What it does in the network.</b> In the first update with step size 0.01, every weight that has a slope moved by 0.01, in every one of the nine tables. With plain steps of 0.1 the first table had moved by less than 0.000001. That is the answer to the puzzle: <b>Adam's first steps do not depend on the size of the slope, so layers with small slopes start at the same pace.</b> (Later they stay close as well: Advanced tab, section A2.)</p>
+<p><b>What Adam does not know.</b> It does not know how far a weight still has to go: in the example it carried $a$ and $b$ past 2.</p>
+<div class="op-chk"><b>Check yourself.</b> A weight gets the slopes 2 and then −2: the messages do not agree. How far does Adam move it in the second step, with step size 0.5?<details><summary>Answer</summary><p>$m$ = 0.1 × 2 = 0.2, then 0.9 × 0.2 + 0.1 × (−2) = −0.02. Corrected: −0.02 / 0.19 = −0.105. All squares are 4, so the usual size is 2. The ratio is −0.053 and the move is 0.026, about a twentieth of the step size. When slopes disagree, Adam takes small steps.</p></details></div>
+<h3>When a step is longer than the step size</h3>
+<p>The ratio is usually at most about 1, but not always. Think of a clue that is on for the first time after thousands of steps. Its $m$ and $v$ were 0. Now a slope of 1 arrives: $m$ = 0.1 and $v$ = 0.001. The corrections divide by 1 − 0.9<sup><i>t</i></sup> and 1 − 0.999<sup><i>t</i></sup>, and after thousands of steps these are close to 1: Adam counts the silent steps as data too. With $t$ = 3,000:</p>
+<ul><li>$m$ corrected: 0.1 / 1 = 0.1.</li><li>$v$ corrected: 0.001 / 0.950 = 0.00105, and its root is 0.03244.</li><li>The ratio is 0.1 / 0.03244 = 3.08.</li></ul>
+<p><b>So a weight that wakes up after a long silence takes a first step of about three times the step size</b> (after an endless silence both corrections are 1, and it is 0.1 / √0.001 = 0.1 / 0.0316 = 3.16). If its slopes keep agreeing, the next steps are longer still, because $m$ fills up faster than $v$: at the second such slope $m$ is 1.9 times as large, the root of $v$ only 1.4 times. If a loss jumps when a rare word or category turns up, this is one suspect.</p>
+<details class="op-why"><summary>How long do these steps get?</summary><p>Up to 6.4 times the step size, at the twelfth slope of 1 in a row. By then $m$ = 1 − 0.9<sup>12</sup> = 0.718 and $v$ = 1 − 0.999<sup>12</sup> = 0.01193. The correction of $v$ still divides by about 0.95: 0.01255, with the root 0.112. The ratio is 0.718 / 0.112 = 6.4.</p></details>
+<details class="op-why"><summary>Why is the correction needed at all?</summary><p>Without it the first step would be 0.2 / √0.004 = 3.16 times the step size, for every weight at once, because $v$ fills up more slowly than $m$. That is the same 3.16 as after an endless silence, and here too it grows further before it shrinks (animation in the Advanced tab, A2).</p></details>
+<details class="op-why"><summary>When is 10<sup>−8</sup> not tiny?</summary><p>When the slopes are smaller. In lesson 8's network of twenty layers, started PyTorch's way, the first table's slopes are about 7 × 10<sup>−11</sup>. The usual size plus 10<sup>−8</sup> is then almost only the 10<sup>−8</sup>, and the ratio is far below 1: with step size 0.01 the first table moved by 0.000065, while the later tables moved by about 0.005 (root mean square; many weights there have no slope and stay; the others moved by 0.01). Adam repairs small slopes, not vanished ones.</p></details>
+<div class="op-recap"><div class="k">So far</div><p>Adam starts every weight with a step of about the step size, whatever the size of its slope. The price is two extra numbers for each weight. <b>Next:</b> the version in every recipe is called AdamW. What is the W for?</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="op-adc">
+<div class="op-ttl">Two weights on their way from 0 to 2: plain steps and Adam</div>
+<div class="op-fig" id="op-adf"></div>
+<div class="an-ctl" id="op-adk"></div>
+<p class="op-cap">Adam overshoots because its average <i>m</i> still remembers the early slopes, and because we chose a very large step to see something. Smaller steps towards the end would calm it: that is section 7.</p>
+</div></div></div></div>
 
+<div class="s3sp"><div class="s3L">
+<section id="op-w">
+<h2><span class="num">4</span>AdamW: what is the W for?</h2>
+<p class="op-def"><b>AdamW</b>: Adam, plus a small pull of every weight towards 0 that does <i>not</i> go through Adam's division.</p>
+<p>That pull is <b>weight decay</b>: at every step each weight loses a small share of itself. If it is strong enough, it can keep a model from bending itself around single training messages (lesson 10). Here we only ask where in the formula it belongs.</p>
+<p>Let the step size be 0.1 and the decay 0.1. A weight of 1 should then shrink by 0.1 × 0.1 × 1 = 0.01 at every step. (The step size is a factor here too, so that the pull gets smaller together with the steps.) The old way was to add the pull, 0.1 × 1 = 0.1, to the slope and let Adam do the rest. Take two weights, both 1:</p>
+<ul>
+<li>One has large, disagreeing slopes: usual size 10, average 0. Only the pull remains in $m$, 0.1. Adam divides it by 10. The weight shrinks by 0.1 × 0.1 / 10 = 0.001.</li>
+<li>The other has no slopes of its own: its clue never occurs. The pull is all there is, so the usual size is 0.1 as well. The weight shrinks by 0.1 × 0.1 / 0.1 = 0.1.</li>
+</ul>
+<div class="tw"><table class="op-t"><thead><tr><th>one step shrinks a weight of 1 by</th><th class="n">large slopes</th><th class="n">no slopes</th></tr></thead><tbody>
+<tr><td>pull added to the slope, <code>Adam(weight_decay=0.1)</code></td><td class="n bad">0.001</td><td class="n bad">0.1</td></tr>
+<tr class="on"><td>pull taken out of the division, <code>AdamW(weight_decay=0.1)</code></td><td class="n">0.01</td><td class="n">0.01</td></tr>
+</tbody></table></div>
+<p>We asked for 0.01 and got a tenth of it for one weight and ten times as much for the other. AdamW subtracts the pull separately, so both shrink by 0.01 ({{Loshchilov and Hutter, 2017|https://arxiv.org/abs/1711.05101}}).</p>
+<p><b>Does it show on the inbox?</b> No. With PyTorch's default decay of 0.01, AdamW and Adam ended at 0.317 and 0.316, each at its best step size, and Adam was lower in 20 of 32 pairs. (A <b>pair</b> is the same starting weights and the same batches, run once with each rule. On this page we call a difference clear if it shows in at least 22 of 32 pairs and points the same way on every inbox. Runs on one inbox share its messages, so counting pairs alone would make us too sure.) So this is a tie. A decay so small has little to do in four passes. AdamW's advantage is that its decay means what it says when you turn it up.</p>
+<div class="op-recap"><div class="k">So far</div><p>AdamW is Adam with an honest weight decay. <b>Next:</b> all of this multiplies one number that you must still choose. How?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="op-ttl">How much does one step shrink a weight of 1?</div>
+<div class="op-fig" id="op-wdf"></div>
+<p class="op-cap">Step size 0.1, decay 0.1, so 0.01 was asked for (dashed). Through the division the shrinking depends on the slopes; outside it does not.</p>
+</div></div></div></div>

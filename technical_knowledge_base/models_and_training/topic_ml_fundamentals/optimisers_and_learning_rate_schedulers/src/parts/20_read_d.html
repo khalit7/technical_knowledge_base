@@ -1,104 +1,90 @@
 <div class="s3sp"><div class="s3L">
-<section id="s-batch">
-<h2>6 &middot; Batch size and the learning rate</h2>
-<p>A larger batch averages more examples per gradient, so the gradient is less noisy and a larger step is safe. Up to a point that buys fewer steps for the same data; beyond it, extra examples per step are wasted. {{McCandlish et al. 2018|https://arxiv.org/abs/1812.06162}} fit this trade-off with one relation, (S/S<sub>min</sub> &minus; 1)(E/E<sub>min</sub> &minus; 1) = 1 (their equation 2.11), where S and E are the steps and training examples needed to reach a given loss, and define the <b>critical batch</b> B<sub>crit</sub> = E<sub>min</sub>/S<sub>min</sub> (equation 2.12). Solving with E = BS gives S = S<sub>min</sub>(1 + B<sub>crit</sub>/B) and E = E<sub>min</sub>(1 + B/B<sub>crit</sub>).</p>
-<ul>
-<li><b>SGD: the linear scaling rule.</b> "When the minibatch size is multiplied by k, multiply the learning rate by k", all other hyperparameters unchanged, with a gradual warmup that reaches k&eta; after 5 epochs: ResNet-50 at a batch of 8,192 on 256 GPUs in one hour, matching small-batch accuracy ({{Goyal et al. 2017, sections 2.1 and 2.2|https://arxiv.org/abs/1706.02677}}). The rule fails at the start of training (hence the warmup) and at very large batches.</li>
-<li><b>Adam and RMSProp: the square-root rule.</b> For batch &kappa;B use &eta;&radic;&kappa;, &beta;<sub>1</sub>&prime; = 1 &minus; &kappa;(1 &minus; &beta;<sub>1</sub>), &beta;<sub>2</sub>&prime; = 1 &minus; &kappa;(1 &minus; &beta;<sub>2</sub>) and &epsilon;/&radic;&kappa; ({{Malladi et al. 2022, Definition 5.2|https://arxiv.org/abs/2205.10287}}), derived from an SDE approximation of Adam. The &beta; rule is the part usually forgotten, and it runs out: with &beta;<sub>2</sub> = 0.95, &kappa;(1 &minus; &beta;<sub>2</sub>) reaches 1 at &kappa; = 20.</li>
-<li><b>Past the critical batch</b> no rule helps: steps barely fall. Muon is reported to keep its data efficiency at batch sizes far beyond AdamW's critical batch (Essential AI 2025, linked below), and for LLMs the peak rate is usually found by sweeps at small scale and transferred by fitted scaling rules or by parametrisations such as &mu;P, designed to keep the optimum fixed as width grows; Essential AI report &mu;P transfer with Muon up to 3.7B parameters ({{2025|https://arxiv.org/html/2505.02222}}).</li>
-</ul>
-</section>
-</div>
-<div class="s3R"><div class="s3side"><div class="card" id="bt-card">
-<h4>At the critical batch you pay twice the minimum steps and twice the minimum data</h4>
-<p class="try"><b>Predict</b> what an 8 times larger batch than B<sub>crit</sub> saves in steps, then drag.</p>
-<label class="small">Batch size B relative to B<sub>crit</sub>: <b id="bt-v">1</b><input type="range" id="bt-r" min="-4" max="4" step="1" value="0" aria-label="Batch size relative to the critical batch"></label>
-<div class="rd-svg" id="bt-svg"></div>
-<div class="bt-out" id="bt-out"></div>
-<p class="small mute"><span class="der">derived</span> from McCandlish et al.'s equations 2.11 and 2.12; the default (B = B<sub>crit</sub>) lands on their statement that training then "takes twice as many passes through the training data as an optimally data-efficient (small-batch) run would take, and twice as many optimization steps as an optimally time-efficient (large-batch) run would take", by construction of the formula. At 8 B<sub>crit</sub>: 1.12 times the minimum steps for 9 times the minimum data. Their critical batch grows during a run ("the noise scale increases as the loss decreases") and is predicted, at the order-of-magnitude level, by the gradient noise scale. The rate rules below are relative to a batch you have tuned, scaled by &kappa;.</p>
-</div>
-</div></div></div>
-
-<section id="s-sched">
-<h2>7 &middot; Schedules: how the base rate moves over the run</h2>
-<div class="s3sp"><div class="s3R"><div id="stg-nz"></div></div><div class="s3L">
-<p>A high rate early travels quickly towards a basin; a low rate late settles at its bottom. With noisy gradients there is a second reason: at a constant rate the iterate never converges but hovers in a region whose size grows with &eta;, so the final loss is set by how low the rate gets at the end.</p>
-<p class="sxh">Fig. 5, step by step</p>
-<ol class="sx" id="sx-nz">
-<li><b>Noise on every gradient, a constant rate.</b> The race's noisy ravine: the axis-aligned valley with Gaussian noise of standard deviation 1.5 on every gradient component (seed 1). Adam (rate <span data-nz="alr">0.1</span>) and Nesterov (<span data-nz="nlr">0.00562</span>) at their tuned constant rates reach the floor of the valley quickly, then stop improving: after 300 steps their losses are <span data-nz="ac">3.4e-2</span> and <span data-nz="nc">3.5e-2</span>.</li>
-<li><b>Close up: they hover.</b> The dots are their last 60 positions. Each step adds fresh noise as fast as the pull of the valley removes it, so the iterate wanders in a cloud whose size is set by the rate. Over seeds 1 to 20, Adam's loss over its last 60 steps averages <span data-nz="afl">0.031</span>.</li>
-<li><b>Cosine: the same peak, decayed to zero.</b> Early steps are as fast as before; late steps are small enough to average the noise out, so the cloud shrinks onto the minimum: Adam ends at <span data-nz="acos">2.8e-4</span> and Nesterov at <span data-nz="ncos">1.1e-4</span>, about a hundred times below the constant-rate floor (over 20 seeds, Adam's cosine run ends at <span data-nz="acos20">0.011</span> on average).</li>
-<li><b>WSD: hover, then cool down.</b> Constant for the first <span data-nz="ws">240</span> steps, then a 1&minus;sqrt cooldown over the last 20%: the path hovers at the floor until the cooldown starts, then settles below it, ending at <span data-nz="aw">9.6e-3</span> (Adam) and <span data-nz="nw">1.0e-2</span> (Nesterov). Here that is above cosine, whose decay is longer.</li>
-</ol>
-<p class="small mute">300 steps, the same peak rate under each schedule. For plain SGD the 20-seed floor is 0.103 and cosine ends at 0.062 (<code>checks/race_facts.mjs</code>).</p>
-</div></div>
-<p>Two questions separate every schedule family: <b>does it need the total number of steps T in advance</b>, and <b>what shape is the decay</b>.</p>
-<div class="tw"><table>
-<thead><tr><th>Scheduler</th><th class="sk">shape</th><th>Rule</th><th>Needs T?</th><th>Where it lives</th></tr></thead>
-<tbody>
-<tr><td>Warmup + cosine</td><td class="sk"><svg class="spark" data-s="warmcos"></svg></td><td>a linear ramp from about 0, then &eta;<sub>min</sub> + (&eta;<sub>max</sub> &minus; &eta;<sub>min</sub>)(1 + cos(&pi;t/T))/2 (here to 10% of the peak)</td><td>yes</td><td>classic LLM pretraining (Kaplan, Chinchilla, Llama); still the single most common recipe</td></tr>
-<tr><td>WSD, trapezoid ({{MiniCPM|https://arxiv.org/html/2404.06395}})</td><td class="sk"><svg class="spark" data-s="wsd"></svg></td><td>warmup, a long constant plateau, a short cooldown over the last 10 to 20%</td><td>no: the decay start is chosen later</td><td>MiniCPM, DeepSeek-V3, Kimi K2, ERNIE 4.5, SmolLM3</td></tr>
-<tr><td>Linear decay to zero</td><td class="sk"><svg class="spark" data-s="linear"></svg></td><td>a straight line from the peak to 0</td><td>yes</td><td>the fine-tuning default: the Hugging Face Trainer's <code>lr_scheduler_type</code> defaults to "linear", with 0 warmup steps unless set ({{docs|https://huggingface.co/docs/transformers/main_classes/trainer}})</td></tr>
-<tr><td>Inverse square root (Noam)</td><td class="sk"><svg class="spark" data-s="invsqrt"></svg></td><td>&eta; &prop; 1/&radic;t after a linear warmup</td><td>no</td><td>the original Transformer: d<sup>&minus;0.5</sup>&middot;min(t<sup>&minus;0.5</sup>, t&middot;w<sup>&minus;1.5</sup>) with w = 4,000 ({{Equation 3|https://arxiv.org/html/1706.03762#S5.SS3}}), a peak of 512<sup>&minus;0.5</sup>&middot;4,000<sup>&minus;0.5</sup> = 6.99 &times; 10<sup>&minus;4</sup> (derived); degrades gracefully if the run is extended</td></tr>
-<tr><td>Constant (after warmup)</td><td class="sk"><svg class="spark" data-s="constant"></svg></td><td>flat at &eta;<sub>peak</sub></td><td>no</td><td>the base case of every decay-free method (section 8); on its own it ends visibly above an annealed run</td></tr>
+<section id="op-sched">
+<h2><span class="num">7</span>Learning-rate schedule: when should the step be large, and when small?</h2>
+<p class="op-def"><b>Learning-rate schedule</b>: a plan that changes the step size during training. The largest value in the plan is called the <b>peak</b>. The usual plan is a short climb (<b>warmup</b>), then a long fall (<b>decay</b>). This decay is about the step size; the weight decay of section 4 is another thing.</p>
+<h3>Down at the end</h3>
+<p>Far from the bottom, large steps save time. Near it, a large step only wanders (section 6). So start large and let the step shrink to almost 0.</p>
+<p>The most common shape is <b>cosine decay</b>. As a share of the peak, the step size is:</p>
+<div class="tw"><table class="op-t"><thead><tr><th>how far training is</th><th class="n">start</th><th class="n">a quarter</th><th class="n">half</th><th class="n">three quarters</th><th class="n">end</th></tr></thead><tbody>
+<tr><td>cosine decay</td><td class="n">100%</td><td class="n">85%</td><td class="n">50%</td><td class="n">15%</td><td class="n">0%</td></tr>
+<tr><td>linear decay</td><td class="n">100%</td><td class="n">75%</td><td class="n">50%</td><td class="n">25%</td><td class="n">0%</td></tr>
 </tbody></table></div>
-<p class="small mute">Sparklines: 100 steps, rate as a share of its own peak; equal to <code>torch.optim.lr_scheduler</code> to 10<sup>&minus;15</sup> where PyTorch has the shape (<code>checks/sched_check.py</code>); warmup lengths are illustrative. Eight more shapes (step, exponential, warm restarts, one-cycle, plateau, schedule-free, WSM) are in the closed reference table in Depth.</p>
-
-<div class="s3sp"><div class="s3R"><div id="stg-en"></div></div><div class="s3L">
-<p>Cosine's cost is easiest to see when you want models at several lengths, say 250, 500 and 1,000 steps (to fit a scaling law, or because you do not yet know how long you can train). Fig. 6 runs plain SGD on the noisy quadratic model of {{Zhang et al. 2019|https://arxiv.org/abs/1907.04164}} (<span class="ill2">illustrative</span> toy, exact expected losses); each curtain is one run's rate as a share of its peak, and its length is what it costs.</p>
-<p class="sxh">Fig. 6, step by step</p>
-<ol class="sx" id="sx-en">
-<li><b>Cosine must know its length.</b> Each endpoint is a separate run from step 0, its rate tuned for that length (<span data-en="clr">1.0, 0.56, 0.42</span>). Three endpoints cost 250 + 500 + 1,000 = <span data-en="cc">1,750</span> steps.</li>
-<li><b>WSD branches cooldowns off one trunk.</b> One constant-rate trunk (rate <span data-en="wlr">0.18</span>, tuned once for 1,000 steps) is shared; each length branches a 1&minus;sqrt cooldown over its last 20% off it. Three endpoints cost 800 + 50 + 100 + 200 = <span data-en="cw">1,150</span> steps.</li>
-<li><b>Schedule-free reads all three off one run.</b> Schedule-free SGD keeps a constant rate (<span data-en="slr">0.32</span>) and averages its iterates on the fly: one run of 1,000 steps, read at 250, 500 and 1,000 with no cooldown at all: <span data-en="cs">1,000</span> steps.</li>
-<li><b>What each endpoint reaches.</b> Expected loss at each length. Re-tuned for each length, cosine is lowest everywhere (<span data-en="c1k">0.0014</span> at 1,000); schedule-free (<span data-en="s1k">0.0018</span>) and WSD (<span data-en="w1k">0.0022</span>), tuned once, come within <span data-en="sp">26</span>% and <span data-en="wp">54</span>% at 1,000 and are further behind at 250 (<span data-en="c250">0.0050</span> against <span data-en="s250">0.0097</span> and <span data-en="w250">0.0108</span>), where their single rate is too low. All three end far below the never-decayed rate (grey, <span data-en="k1k">0.0063</span>).</li>
-</ol>
-<div class="tw" id="en-tab"></div>
-
-<details class="dp"><summary>How the three-endpoints toy works, and what it does not show <span class="mute">(depth)</span></summary><div class="b"><p>The model: 10 coordinates with curvatures from 1 down to 0.01 (condition number 100), start at 1, gradient noise with covariance 0.09&middot;H, plain SGD. The losses are exact expected values computed by recursion (no sampling); <code>checks/nqm_check.py</code> matches them with 4,000 seeded PyTorch runs (<code>torch.optim.SGD</code> and <code>schedulefree.SGDScheduleFree</code>), largest deviation 2.1 standard errors. Learning rates: the best of a log grid (10<sup>k/8</sup>), cosine re-tuned per length, the others tuned once for 1,000 steps. Grey line: the same SGD at its best constant rate, never decayed. Re-tuned for each length, cosine reaches the lowest loss at every endpoint here, by 1.3 to 2.2 times; schedule-free and WSD, tuned once, come within 26% and 54% at 1,000 steps and are further behind at 250, where their single rate is too low; all three end 2.9 to 4.4 times below the never-decayed rate. A quadratic favours schedules that decay throughout; in LLM pretraining tuned constant-plus-cooldown runs match cosine (below), and schedule-free gives "strong (but not optimal)" results there (H&auml;gele et al., section 4.2). What the toy shows exactly is the cost structure.</p></div></details>
-</div></div>
-
-<h3>How the schedules compare</h3>
-<ul>
-<li><b>At a fixed, known budget, final quality is a near-tie.</b> "The constant learning rate with a short cooldown (&lt; 20% of total training steps) can achieve the same final loss as cosine, and only outperforms for a longer fraction of cooldown steps", and it "scales predictably and reliably similar to cosine" ({{H&auml;gele et al. 2024|https://arxiv.org/html/2405.18392}}), which is why WSD spread so fast. Not everyone agrees: GLM-4.5 chose cosine because WSD runs "perform worse on general benchmarks (SimpleQA, MMLU)" ({{section 2.4|https://arxiv.org/html/2508.06471#S2.SS4}}).</li>
-<li><b>Cosine's real cost is optionality, not loss.</b> Every checkpoint before the end of a cosine run sits at a rate that is still high, so it is worse than a run planned to stop there: you cannot stop early, extend the run, or reuse it at another length. Kaplan et al.'s scaling laws read such intermediate checkpoints, and Chinchilla corrected it with one schedule per training length: "overestimating the number of training steps beyond 25% leads to clear drops in performance" ({{Chinchilla, Appendix B|https://arxiv.org/html/2203.15556#A2}}). WSD branches or a WSM merge give honest intermediate models.</li>
-<li><b>Cooldown shape, length and end:</b> roughly the last 10 to 20% of steps, to well below 10% of the peak (evidence below); and 1&minus;sqrt "consistently performs better than linear decay" (H&auml;gele et al., takeaway 2), and both beat convex shapes (exponential, EMA-like), which linger at a high rate and then collapse too fast.</li>
-<li><b>The cooldown is also a data lever:</b> labs up-weight curated mathematics, code and instruction-like data while the rate falls, so in practice the schedule and the data anneal are one decision; how that is done and how to separate the two effects is on {{Pretraining a real model: data, recipe and evaluation|n:3c65c17b0d0d814f82cffd0d5c0dd5ba}} (what goes into the mixture: {{Data mixing|n:3c65c17b0d0d819ea5d6c59471e66875}}).</li>
-</ul>
-<details class="dp"><summary>Cooldown length, the final rate, and weight averaging: the evidence <span class="mute">(depth)</span></summary><div class="b"><ul>
-<li><b>A dissent on shape:</b>: Semenov et al. find that for most optimisers "the cosine scheduler dominates".</li><li><b>Cooldown length:</b> roughly 10 to 20% of the steps, with diminishing returns beyond. MiniCPM found "a decay of 10% of the total tokens is sufficient to achieve the best results, while a decay of 2.5% of total tokens falls short" ({{section 4.3|https://arxiv.org/html/2404.06395#S4.SS3}}); for long runs a shorter fraction can suffice if it is long enough in absolute steps (H&auml;gele et al.).</li>
-<li><b>The final rate matters, and 10% of the peak is a habit, not an optimum.</b> Chinchilla decayed by 10&times; and found it "slightly more performant" than decaying to 0 (Appendix B); Llama 2 used 10%, Llama 3 405B 1%. {{Bergsma et al. 2025|https://arxiv.org/html/2502.15938}} find that linear decay to zero beats 10&times; decay at compute-optimal dataset sizes and beyond, and that the gap grows with tokens per parameter (a 610M model at 80 tokens per parameter with decay to zero beat the same model at 200 with 10&times; decay: about 60% less compute); {{Semenov et al. 2025|https://arxiv.org/html/2509.01440}} find decaying below 10% "significantly improves the results" but that the best final rate differs by schedule (in their runs a final rate of 1% of the peak beat decaying all the way to 0).</li>
-<li><b>Weight averaging substitutes for part of the decay.</b> Averaging along the trajectory (SWA, EMA) improves checkpoints at no training cost: "While it does not match the cooldown, it reduces the gap without the need for a separate decay phase" (H&auml;gele et al., takeaway 5). WSM turns this into a full replacement (section 8).</li>
-</ul></div></details>
-<div class="co corr"><div class="t">Correction</div>The old version of this page said that decaying nearer to zero "improves loss but can hurt some downstream benchmarks". No source for the downstream part was found, and the evidence points the other way: Bergsma et al. report that trends in validation loss also hold for downstream evaluations. The nearest benchmark finding, GLM-4.5's, is about the schedule's shape (WSD against cosine), not the final rate.</div>
-<h3>Finding the peak, and choosing a schedule</h3>
-<p>The schedule's shape is less sensitive than its peak. The <b>learning-rate range test</b> ({{Smith 2015, section 3.3|https://arxiv.org/html/1506.01186#S3.SS3}}): train for a few epochs "while letting the learning rate increase linearly between low and high LR values", and read off where the loss starts to fall and where it turns noisy or rises: one run gives both a good rate and a good range, in Smith's words. For LLMs, sweeps at small scale and transfer (section 6).</p>
-<ul>
-<li>LLM pretraining whose length may change or be extended: <b>WSD</b>, 1&minus;sqrt cooldown over the last 10 to 20%.</li>
-<li>LLM pretraining at a fixed, final budget: <b>warmup then cosine</b>, to well below 10% of the peak (or <b>linear to zero</b>, Bergsma et al.).</li>
-<li>Supervised fine-tuning: <b>linear or cosine to zero</b>, 3 to 5% warmup (a convention; the Trainer's default warmup is 0).</li>
-<li>A small supervised model with a cheap, steady validation metric: <b>ReduceLROnPlateau</b> or <b>MultiStep</b>.</li>
-<li>No schedule at all: <b>schedule-free</b>, or <b>WSM</b> (next section).</li>
-</ul>
+<p><b>Does it pay?</b> We trained the inbox networks with a constant step and with cosine decay, each at its own best peak from a validation set. The runs are compared in pairs:</p>
+<div class="tw"><table class="op-t"><thead><tr><th>network and optimiser</th><th class="n">passes</th><th class="n">constant</th><th class="n">cosine decay</th><th class="n">decay was lower in</th></tr></thead><tbody>
+<tr class="on"><td>He's start, Adam</td><td class="n">4</td><td class="n">0.334</td><td class="n">0.310</td><td class="n">31 of 32</td></tr>
+<tr><td>He's start, momentum</td><td class="n">4</td><td class="n">0.342</td><td class="n">0.326</td><td class="n">28 of 32</td></tr>
+<tr><td>PyTorch's start, Adam</td><td class="n">4</td><td class="n">0.316</td><td class="n">0.313</td><td class="n">19 of 32</td></tr>
+<tr><td>PyTorch's start, Adam</td><td class="n">20</td><td class="n">0.296</td><td class="n">0.286</td><td class="n">27 of 32</td></tr>
+<tr><td>He's start, momentum</td><td class="n">20</td><td class="n">0.314</td><td class="n">0.304</td><td class="n">20 of 32</td></tr>
+</tbody></table></div>
+<p>(Mean held-out loss of 32 runs.) Decay was better on average in every row, by 0.003 to 0.024. Three rows are clear; the third and the last are ties. In the second and fourth row it also allowed a peak about three times as high. Linear decay, tried in the three settings with four passes, did as well as cosine. For both you must fix the length of training in advance.</p>
+<h3>Up at the start: warmup</h3>
+<p>With warmup the first step is, say, a hundredth of the peak, the second two hundredths, and so on. In the puzzle's network it changed nothing. So we put a LayerNorm into every layer, because in lesson 8 such networks broke easily without shortcuts. We trained with Adam from PyTorch's start for four passes and counted the runs that learned:</p>
+<div class="tw"><table class="op-t"><thead><tr><th>peak</th><th>warmup</th><th class="n">runs that learned, on eight inboxes</th></tr></thead><tbody>
+<tr><td>0.01</td><td>none</td><td class="n bad">26 of 64</td></tr>
+<tr><td>0.01</td><td>over 100 steps</td><td class="n">45 of 64</td></tr>
+<tr class="on"><td>0.001</td><td>none</td><td class="n">64 of 64</td></tr>
+</tbody></table></div>
+<p>Warmup helped this network at a high peak, and a lower peak without warmup did better still. Nearly every published recipe for a large language model has it, and why it helps is open (what we looked for is in Advanced, A2). <b>So use warmup when you train a large language model, or when runs fail at a peak that you want to keep. Otherwise lower the peak first.</b></p>
+<h3>A cap for single bad batches</h3>
+<p>One odd batch can still produce huge slopes. <b>Gradient clipping</b> puts a cap on the length of the whole list of slopes: a longer list is shortened to the cap and keeps its direction. In PyTorch it is <code>clip_grad_norm_</code>, called before the optimiser's step. Language models usually take a cap of 1.0.</p>
+<details class="op-why"><summary>An example, and why a cap although Adam divides?</summary><p>With a cap of 1, the list (3, 4) has length √(9 + 16) = 5, so it is divided by 5: (0.6, 0.8). Its length is now 1.</p><p>Adam divides by the usual size, and one batch is not yet usual. Say a weight's slopes have long been 1, and one batch gives 100. Then $m$ = 0.9 × 1 + 0.1 × 100 = 10.9 and $v$ = 0.999 × 1 + 0.001 × 10,000 = 10.999, with the root 3.32. The step is 10.9 / 3.32 = 3.3 times the step size. After that, $v$ stays large for hundreds of steps and makes them all too small.</p></details>
+<div class="op-recap"><div class="k">So far</div><p>Go large early, after a warmup if the peak needs one, then fall to almost 0. <b>Next:</b> Adam treats every weight as a number of its own. But the weights of a layer form a table. Does Adam miss something?</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="op-ttl">Step size during training, as a share of the peak</div>
+<div class="op-fig" id="op-shf"></div>
+<p class="op-cap">Warmup over the first tenth, then decay to 0. The length of the warmup is an example.</p>
+</div><div class="card">
+<div class="op-ttl">20 passes: constant against cosine decay</div>
+<div class="op-fig" id="op-dcf"></div>
+<p class="op-cap">Training loss, Adam with 0.01, PyTorch's start, average of 32 runs. Both fall alike for the first third. Then the constant step slows down and the shrinking one goes on.</p>
+</div></div></div></div>
 
-<section id="s-free">
-<h2>8 &middot; Decay-free: schedule-free optimisation and WSM</h2>
-<p>WSD removed the need to know T, but not the decay: you still choose when to start it, over how many tokens and with which curve, and extending training after the decay has begun means rolling back to the pre-decay checkpoint. Two methods remove the decay itself.</p>
-<h3>Schedule-free (Defazio et al. 2024)</h3>
-<div class="fm"><div class="eq">y<sub>t</sub> = (1&minus;&beta;)z<sub>t</sub> + &beta;x<sub>t</sub>, &nbsp; z<sub>t+1</sub> = z<sub>t</sub> &minus; &gamma;&nabla;f(y<sub>t</sub>), &nbsp; x<sub>t+1</sub> = (1&minus;c<sub>t+1</sub>)x<sub>t</sub> + c<sub>t+1</sub>z<sub>t+1</sub></div>
-<dl><dt>z</dt><dd>the plain SGD (or Adam) sequence, at a constant rate &gamma;</dd><dt>x</dt><dd>a running average of z, with c<sub>t+1</sub> = 1/(t+1) at a constant rate (weighted by &gamma;<sub>t</sub>&sup2; with warmup); this is the model you evaluate</dd><dt>y</dt><dd>the point where the gradient is taken, between the two; &beta; &asymp; 0.9 plays the role of momentum</dd></dl></div>
+<div class="s3sp"><div class="s3L">
+<section id="op-muon">
+<h2><span class="num">8</span>Muon: what if a table of weights is treated as a table?</h2>
+<p class="op-def"><b>Muon</b>: an optimiser that takes the momentum of a whole table of weights (section 2's fading sum of slopes), splits it into simple patterns, and gives every pattern the same strength.</p>
+<h3>What Adam loses</h3>
+<p>A layer with two units and two inputs has a table of four weights, one row for each unit. Say the slopes are (1.1, 0.9) for unit 1 and (0.9, 1.1) for unit 2. Only the small difference between 1.1 and 0.9 would make them different, and two units that do the same are worth only one (lesson 7). Adam divides each of the four slopes by its own size, so all become 1 and the difference is gone.</p>
+<h3>How Muon keeps it</h3>
+<p><b>1. Split the table into patterns.</b></p>
+$$[m 1.1 0.9; 0.9 1.1] = 1 × [m 1 1; 1 1] + 0.1 × [m 1 −1; −1 1]$$
+<p>There are two patterns in it. The strong one says "all four weights together". The weak one says "make the two units different". For these four numbers you can find the split yourself. The average of 1.1 and 0.9 is 1. Each number is 0.1 away from it, above (+1) or below (−1).</p>
+<p>Many other sums give this table too. Muon uses the singular value decomposition (Math lesson 9), which sets two conditions. In each pattern every row is a multiple of one list: here (1, 1) in the strong pattern, (1, −1) in the weak one. And the lists of different patterns are at right angles: 1 × 1 + 1 × (−1) = 0. Both must hold along the rows and down the columns, and here they do. For larger tables software finds the split, approximately and fast (Advanced, A4).</p>
+<p>Why lift the weak one? It can carry something useful that the strong one drowns out: on a small language model, lifting the weak patterns made Muon win. It can also be noise (see the last box of this section).</p>
+<p><b>2. Give both the same strength.</b> The <b>strength</b> of a pattern is the number in front times the length of the pattern. (It is the singular value of Math lesson 9, the stretch: this table turns (1, 1) into (2, 2), twice as long.) For the length, read the pattern's four numbers as one list: √(1² + 1² + 1² + 1²) = 2. The weak pattern has the length 2 as well, because a minus sign vanishes in the square. Muon gives every pattern the strength 1. (Any equal number would do, because the step size multiplies it.) So the new number in front is 1 ÷ length. It replaces the old one:</p>
+<div class="tw"><table class="op-t"><thead><tr><th>pattern</th><th class="n">number<br>in front now</th><th class="n">length of<br>the pattern</th><th class="n">strength<br>now</th><th class="n">strength<br>wanted</th><th class="n">new number<br>in front</th></tr></thead><tbody>
+<tr><td>strong</td><td class="n">1</td><td class="n">2</td><td class="n">1 × 2 = 2</td><td class="n">1</td><td class="n">1 ÷ 2 = ½</td></tr>
+<tr><td>weak</td><td class="n">0.1</td><td class="n">2</td><td class="n">0.1 × 2 = 0.2</td><td class="n">1</td><td class="n">1 ÷ 2 = ½</td></tr>
+</tbody></table></div>
+<p><b>3. Add them up again.</b></p>
+$$½ × [m 1 1; 1 1] + ½ × [m 1 −1; −1 1] = [m 1 0; 0 1]$$
+<p>(The zeros come from these four numbers. Most tables give none.)</p>
+<p><b>So the size of the slopes drops out here too, but for each pattern of a table, where Adam does it for each weight.</b> A table with tiny slopes, as in our puzzle, moves as fast as the others.</p>
+<h3>Three steps with each rule</h3>
+<p>Take the extreme case: both units start with the same weights (their weights to the next layer differ, so their slopes do too). Keep the slopes as they are, and take three steps of size 0.1. Then each weight moves by −0.3 times its number: 1.1 or 0.9 for plain steps, 1 for Adam, 1 or 0 for Muon.</p>
+<div class="tw"><table class="op-t"><thead><tr><th></th><th class="n">unit 1 has moved by</th><th class="n">unit 2 has moved by</th><th class="n">each weight now differs by</th></tr></thead><tbody>
+<tr><td>plain</td><td class="n">(−0.33, −0.27)</td><td class="n">(−0.27, −0.33)</td><td class="n">0.06</td></tr>
+<tr><td>Adam</td><td class="n">(−0.3, −0.3)</td><td class="n">(−0.3, −0.3)</td><td class="n bad">0</td></tr>
+<tr class="on"><td>Muon</td><td class="n">(−0.3, 0)</td><td class="n">(0, −0.3)</td><td class="n">0.3</td></tr>
+</tbody></table></div>
+<p>After three steps Adam still has two copies of one unit. In real training the slopes change, and Adam's units part later.</p>
+<h3>Does it help, and who uses it?</h3>
+<p><b>The short answer, December 2026:</b> teams that train large language models from nothing use it, for example {{Kimi K3|n:3c65c17b0d0d81f5abf5dbdbac821a12}} and {{DeepSeek-V4|n:3c65c17b0d0d81a2ae7ec6796947a235}}; for a small network it is not a first choice, and how much it helps is open.</p>
+<p><b>On our inbox</b> we gave tables 2 to 8, the inner ones, to Muon and the rest to AdamW. Its rival was AdamW alone, also with two step sizes, one for the inner tables and one for the rest. Each tried 21 combinations of step sizes and was judged on eight fresh inboxes.</p>
 <ul>
-<li>Averaging iterates is old; the trick is taking the gradient at the interpolation y, which makes the average converge as fast as a well-tuned decay without knowing T ({{The Road Less Scheduled, section 2|https://arxiv.org/html/2405.15682#S2}}; {{NeurIPS 2024 oral|https://neurips.cc/virtual/2024/oral/98003}}). It won AlgoPerf's 2024 self-tuning track (section 5). In Fig. 6 it reads all three endpoints off one run.</li>
-<li>In code, call <code>optimizer.eval()</code> before evaluating or saving: the weights held during training are y, not the average x (practice notes below).</li>
-<li>Both variants are in the {{Optimiser race|#t-race}}, checked against the <code>schedulefree</code> package; on the noisy ravine they go below the constant-rate floor with no schedule.</li>
+<li><b>From PyTorch's start: probably a small gain.</b> The held-out loss was 0.287 against 0.292, lower on six of the eight inboxes. Not clear by section 4's rule: not all inboxes agree. (AdamW had 0.317 in section 5, on other inboxes and with a single step size.)</li>
+<li><b>From He's start: a tie.</b> It was 0.294 against 0.296. Muon was also lower on six of eight, but by only 0.002 on average, and on the other two it was worse by 0.007 and 0.008.</li>
 </ul>
-<details class="dp"><summary>Schedule-free in practice <span class="mute">(depth)</span></summary><div class="b"><ul><li>In practice ({{repository README|https://github.com/facebookresearch/schedule_free}}): call <code>optimizer.train()</code> and <code>optimizer.eval()</code> wherever you call them on the model, and keep the optimiser in eval mode when saving checkpoints, because the weights held during training are y, not the average x you should evaluate; warmup is still recommended; &beta; = 0.9 by default, and 0.95 or 0.98 may be needed for very long runs; rates 10 to 50 times larger than classical ones for SGD, 1 to 10 times for AdamW.</li></ul></div></details>
-<h3>WSM: Warmup-Stable and Merge (Tian et al. 2025)</h3>
-<p>The rate warms up, then stays constant forever; checkpoints are saved periodically, and a weighted merge of the last n of them stands in for the annealed model. The link to decay is exact: merging checkpoints with weights c<sub>j</sub> is algebraically the same as applying per-step weights w<sub>i</sub> = &Sigma;<sub>j&ge;i</sub> c<sub>j</sub> to the updates after the base checkpoint, so any monotone decay curve can be inverted into merge weights (c<sub>k</sub> = w<sub>k</sub>, c<sub>j</sub> = w<sub>j</sub> &minus; w<sub>j+1</sub>, c<sub>0</sub> = 1 &minus; w<sub>1</sub>). Mean averaging corresponds to linear decay, EMA to a convex decay, and cosine or 1&minus;sqrt can be built directly. The framework is optimiser-agnostic and needs no change to the training loop. Details, a live toy and the equivalence test are on the {{WSM paper page|n:3c75c17b0d0d8105b452d2c1bc1d087a}}.</p>
-<details class="dp"><summary>WSM's results and practical read <span class="mute">(depth)</span></summary><div class="b"><ul>
-<li><b>Results</b> (a 16.3B-parameter MoE with 1.4B active, 400B tokens branched off a 10.2T-token constant-rate checkpoint, with a switch to the high-quality annealing set): merge duration mattered far more than the checkpoint interval or the number of checkpoints merged, and EMA merging was the weakest, mirroring the convex-is-worse order above.</li>
-<li><b>Practical read:</b> the storage cost (one checkpoint per interval) is small next to a pretraining budget, and a merge is a cheap, repeatable proxy for "how good would this model be if I annealed now", with no throwaway decay runs to gauge progress.</li>
-</ul></div></details>
-<div class="co corr"><div class="t">Correction</div>The old page said WSM "beat a matched WSD decay by ~1.3 points on average". The paper's +1.28 points (62.67 to 63.95, average of 41 benchmarks) compares the best checkpoint of each run; when both stop at WSD's 400B tokens the gain is +1.18 (derived from Figure 3); each comparison is a single run, and the checkpoint was picked on the test benchmarks.</div>
+<p><b>In language models</b>, one study tuned ten optimisers with equal care ({{Wen et al., version of October 2026|https://arxiv.org/abs/2509.02046}}). The best of them, Muon among them, needed less training text than AdamW for the same loss: they were 1.3 to 1.4 times as fast on models with 0.1 billion weights, and about 1.1 times on 1.2 billion. On a small model, tuning only AdamW's learning rate made a well-known recipe up to 2 times as fast. <b>So when a paper claims "twice as fast", ask who tuned the old optimiser.</b></p>
+<p><b>One caution:</b> small models trained with AdamW on a lot of data were <i>better after fine-tuning</i> (further training on a new task), although Muon had the lower loss before ({{Li et al., November 2026|https://arxiv.org/abs/2611.03633}}).</p>
+<p>PyTorch has it as <code>torch.optim.Muon</code>. Why only the inner tables: Advanced, A4. Other rules: Advanced, A3 to A5, and the {{Optimiser race|#t-race}}.</p>
+<details class="op-why"><summary>Are weak patterns more than noise?</summary><p>A weak pattern may be nothing but batch noise, and Muon lifts that as well. On a small language model the weak patterns were mostly not noise, and lifting them made Muon win ({{Goyal and Ramkumar, 2026|https://arxiv.org/abs/2610.10965}}). Theory and small simulations say that near the end of training Muon adds noise of its own ({{Xie, 2026|https://arxiv.org/abs/2609.32861}}).</p></details>
+<div class="op-recap"><div class="k">So far</div><p>Muon sees tables where Adam sees numbers. Its gain over a tuned AdamW is modest. <b>Next:</b> all of it in code.</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="op-ttl">Four slopes of one table: their two patterns, and what three rules make of them</div>
+<div class="op-fig" id="op-muf"></div>
+<p class="op-cap">Each square is one weight. Top: the two patterns. Bottom: plain keeps the slopes, Adam makes every number 1, Muon adds the two patterns again, each with ½ in front.</p>
+</div></div></div></div>

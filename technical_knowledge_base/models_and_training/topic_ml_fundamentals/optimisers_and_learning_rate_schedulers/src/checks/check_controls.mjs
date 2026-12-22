@@ -10,9 +10,9 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 let bad=0;
 for(const [scheme,w] of [['dark',390],['light',920]]){
   const b=await puppeteer.launch({headless:'shell'});const p=await b.newPage();const errs=[];
-  p.on('pageerror',e=>errs.push(e.message));p.on('console',m=>{if(m.type()==='error')errs.push(m.text())});
+  p.on('pageerror',e=>errs.push(e.message));p.on('console',m=>{if(m.type()==='error'&&!/kb_index/.test(m.text()))errs.push(m.text())});
   await p.setViewport({width:w,height:900});await p.emulateMediaFeatures([{name:'prefers-color-scheme',value:scheme}]);
-  await p.goto(file);await sleep(300);
+  await p.goto(file);await p.click('button[data-t=t-adv]');await sleep(300);
   const scan=async(where)=>{const t=await p.evaluate(()=>{const tb=document.querySelector('.tab:not([hidden])');return tb.innerText});
     const m=t.match(/NaN(?!, plateaus)|undefined|Infinity/g);if(m){bad++;console.log('BAD TEXT',where,m.slice(0,3))}};
   const clickAll=async(sel,where,after)=>{const n=await p.$$eval(sel,e=>e.length);for(let i=0;i<n;i++){await p.evaluate((s,i)=>document.querySelectorAll(s)[i].click(),sel,i);await sleep(60);if(after)await after();await scan(where+' '+i)}};

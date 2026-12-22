@@ -1,81 +1,77 @@
 <div class="tab" id="t-read" role="tabpanel">
-<nav class="nav" id="rd-nav" aria-label="Sections"><a href="#s-one">The idea</a><a href="#s-mom">Momentum</a><a href="#s-adapt">Adam, AdamW</a><a href="#s-pre">Preconditioning</a><a href="#s-muon">Muon, Lion</a><a href="#s-evid">Evidence</a><a href="#s-batch">Batch size</a><a href="#s-sched">Schedules</a><a href="#s-free">Decay-free</a><a href="#s-depth">Depth</a></nav>
+<nav class="nav" id="rd-nav">
+<a href="#op-start">Start</a><a href="#op-one">1 One step size</a><a href="#op-mom">2 Momentum</a><a href="#op-adam">3 Adam</a><a href="#op-w">4 AdamW</a><a href="#op-lr">5 Learning rate</a><a href="#op-noise">6 Batch noise</a><a href="#op-sched">7 Schedule</a><a href="#op-muon">8 Muon</a><a href="#op-build">Build it</a><a href="#op-end">Summary</a><a href="#op-int">Interview</a>
+</nav>
+
+<section id="op-start">
+<h2>Which step size do you give a network whose slopes are thousands of times apart?</h2>
+<p><b>Where we are.</b> Lesson 8 showed how a signal gets through many layers. Two of its results hung on the steps: Adam learned where plain steps failed, and a step that was too large tore small weights apart. This lesson is about the steps themselves.</p>
+<p><b>The problem.</b> Take lesson 7's network: the six clues of the inbox, eight hidden layers of 32 ReLU units, one score. Write it in PyTorch the ordinary way and train it for four passes over the messages with plain gradient descent. Which step size? We tried seven, from 0.01 to 10, with 32 runs each.</p>
+<p>Of these 224 runs, two learned something. At five of the seven step sizes, none did. Then we changed one line, <code>SGD</code> to <code>Adam</code>. Now all 32 runs learned, and they did so at every step size we tried between 0.001 and 0.03. The network, the messages, the starting weights and the four passes were the same.</p>
+<p>A look inside gives the hint. A <b>slope</b> says how fast the loss changes with one weight. Before training, the slopes of the last table of weights are about 3,700 times as large as those of the first. What does Adam do with such slopes that plain steps do not?</p>
+<p><b>At the end you can</b> work out Adam's step by hand, say what the W in AdamW repairs, find a learning rate instead of guessing it, choose a schedule, and read a claim that a new optimiser is "twice as fast".</p>
+<nav class="op-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#op-one">One step size for all weights</a></li><li><a href="#op-mom">Momentum</a></li><li><a href="#op-adam">Adam</a></li><li><a href="#op-w">AdamW</a></li><li><a href="#op-lr">Learning rate</a></li><li><a href="#op-noise">Batch noise</a></li><li><a href="#op-sched">Learning-rate schedule</a></li><li><a href="#op-muon">Muon</a></li></ol></nav>
+<p><b>Words from before.</b> The list of all slopes is the gradient. A <b>plain step</b> moves each weight by −(step size × slope). A <b>batch</b> is the group of messages, here 64, whose average slope makes one step; a <b>pass</b> uses every training message once. Math lesson 10: every weight has a <b>step limit</b>, above which its steps grow instead of settling. Lesson 8: PyTorch's <b>default start</b> uses rather small random weights, <b>He's start</b> larger ones made for ReLU.</p>
+<p>A run has <b>learned</b> here if its loss on held-out messages is at least 0.03 below 0.480, the loss of a model that gives every message the average share of urgent ones.</p>
+<p class="small">You need: lesson 8, {{Initialisation and normalisation|n:3c65c17b0d0d81369e1cc38ed4e11d48}}, and {{lesson 10 of the Math course|n:3c65c17b0d0d81eb8b49ed6a0f897f3b}} (gradient descent). An <b>optimiser</b> turns slopes into steps; "learning rate" is the usual name of the step size. "Check yourself" and "Why?" boxes are optional. We compute with more digits than we print, so your last digit can differ by one.</p>
+</section>
 
 <div class="s3sp"><div class="s3L">
-<section id="s-one">
-<h2 style="margin-top:14px">The idea in one screen</h2>
-<p class="core">An optimiser turns each gradient into a step in two moves: it <span class="hl">smooths the gradient over time</span> (momentum) and it <span class="hl">reshapes it</span> (per coordinate in Adam, per matrix in Shampoo and Muon, to a sign in Lion); the <span class="hl">schedule</span> then multiplies the step by a base rate &eta;<sub>t</sub> that warms up, holds and decays. The two are always chosen as a pair, because adaptive methods only rescale relative to &eta;.</p>
-
-<p><b>You need:</b> what one training step does with a gradient (the parent {{Topic: ml-fundamentals|n:3c65c17b0d0d81d796ccc0a293218c57}}, Advanced tab, section 5) and why a badly conditioned valley is slow (the Hessian and the stable-rate bound 2/&lambda;<sub>max</sub> are on {{Gradient descent: curvature and step size|n:3c65c17b0d0d81eb8b49ed6a0f897f3b}}, sections 4 to 6: section A4 also derives momentum's rate, 0.519 per step on diag(1, 10); section A10 the minibatch noise floor; section 9 sharpness and the edge of stability). How the schedule's anneal phase is combined with a data switch in real pretraining runs is on {{Pretraining a real model: data, recipe and evaluation|n:3c65c17b0d0d814f82cffd0d5c0dd5ba}}.</p>
-<dl class="terms">
-<dt>Momentum</dt><dd>a running sum or average of past gradients; steps along directions where gradients agree grow.</dd>
-<dt>Preconditioner</dt><dd>whatever divides or transforms the gradient before the step: Adam's &radic;v per coordinate, Shampoo's matrix roots.</dd>
-<dt>Bias correction</dt><dd>Adam's division by 1 &minus; &beta;<sup>t</sup>, which undoes averages that started at zero.</dd>
-<dt>Decoupled decay</dt><dd>AdamW's &theta; &larr; &theta; &minus; &eta;&lambda;&theta;, applied outside the adaptive division.</dd>
-<dt>Orthogonalise</dt><dd>replace a matrix by the nearest one whose singular values are all 1 (Muon, by Newton-Schulz iterations).</dd>
-<dt>Warmup, cooldown</dt><dd>a ramp of &eta; from near 0 at the start; a decay towards 0 at the end.</dd>
-<dt>WSD</dt><dd>warmup, stable, decay: a constant rate with a short cooldown, so the run's length can be chosen late.</dd>
-<dt>Critical batch</dt><dd>the batch size beyond which more examples per step stop saving steps (section 6).</dd>
-</dl>
-<div class="co key"><div class="t">The takeaway, as of October 2026</div>AdamW with warmup and a decaying schedule (cosine, or WSD when the run's length may change) is still the safe default. Muon on hidden matrices, with AdamW for everything else, is the challenger with frontier-scale evidence: it trained the 1T-parameter Kimi K2 and the GLM-4.5 family (section 4). But every independent re-tuning finds the challengers' speed-ups smaller than their papers report, and shrinking with model size: about 1.1&times; at 1.2B parameters against a well-tuned AdamW ({{Wen et al. 2025|https://arxiv.org/html/2509.02046}}; section 5).</div>
-<details class="dp"><summary>Every optimiser in one table <span class="mute">(reference)</span></summary><div class="b">
-<div class="tw"><table>
-<thead><tr><th>Optimiser</th><th>Update, in one line</th><th class="num">state per parameter</th><th>What it fixed</th><th>Its catch</th></tr></thead>
-<tbody>
-<tr><td>SGD (mini-batch)</td><td>&theta; &larr; &theta; &minus; &eta;g</td><td class="num">0</td><td>the baseline</td><td>one step size for every direction</td></tr>
-<tr><td>Momentum (heavy ball), Nesterov</td><td>v &larr; &beta;v + g; &theta; &larr; &theta; &minus; &eta;v (Nesterov: gradient at the look-ahead)</td><td class="num">1</td><td>zig-zag across ravines; speed along them</td><td>still one step size</td></tr>
-<tr><td>AdaGrad</td><td>divide by &radic;(sum of all past g&sup2;)</td><td class="num">1</td><td>per-parameter steps; sparse features</td><td>the sum only grows, so the rate dies</td></tr>
-<tr><td>RMSProp</td><td>divide by &radic;(decaying average of g&sup2;)</td><td class="num">1</td><td>AdaGrad's dying rate</td><td>no momentum, no bias correction</td></tr>
-<tr><td>AdaDelta</td><td>no global rate; step scaled by a running average of past updates</td><td class="num">2</td><td>choosing &eta;</td><td>rarely used now</td></tr>
-<tr><td>Adam</td><td>momentum m and RMSProp's v, both bias-corrected</td><td class="num">2</td><td>a robust default</td><td>L2 in the loss is rescaled per parameter</td></tr>
-<tr><td>AdamW</td><td>Adam plus decoupled decay &theta; &larr; &theta; &minus; &eta;&lambda;&theta;</td><td class="num">2</td><td>uniform weight decay; the LLM default</td><td>two buffers of state</td></tr>
-<tr><td>Adafactor</td><td>Adam's v factored into row and column sums</td><td class="num">about 0</td><td>optimiser memory</td><td>a coarser second moment</td></tr>
-<tr><td>Lion</td><td>sign of an interpolated momentum</td><td class="num">1</td><td>memory; found by program search</td><td>needs a smaller rate and larger decay</td></tr>
-<tr><td>Shampoo, SOAP</td><td>precondition rows and columns with L<sup>&minus;1/4</sup>, R<sup>&minus;1/4</sup>; SOAP runs Adam in their eigenbasis</td><td class="num">2 + factors</td><td>directions that are not coordinates</td><td>memory and matrix roots; one more knob</td></tr>
-<tr><td>Muon</td><td>orthogonalise the momentum of each hidden matrix (5 Newton-Schulz steps)</td><td class="num">1</td><td>updates dominated by a few directions</td><td>matrices only; the rest stays on AdamW</td></tr>
-<tr><td>Schedule-free</td><td>constant rate; gradient at an interpolation; iterates averaged</td><td class="num">1 or 2</td><td>knowing the run's length</td><td>evaluate at the average, not at the training point</td></tr>
-</tbody></table></div></div></details>
-<p class="small mute">On the parent page, not repeated here: its {{Training lab|n:3c65c17b0d0d81d796ccc0a293218c57}} trains SGD, momentum, Adam, AdamW and Muon live on a small network with step, cosine or WSD schedules, and its Defaults across models tab lists the optimiser, betas, epsilon, rate, warmup, schedule, final rate, decay and clipping of 21 landmark models. This page owns the rules, the evidence and the schedule family.</p>
-</section>
-</div>
-<div class="s3R"><div class="s3side"><div class="hero" id="hero-card"><h4>Every optimiser on this page is one path through the same three boxes</h4>
-<div class="rd-svg" id="hero-svg"></div>
-<p class="small">Read left to right (top to bottom on a phone): the gradient g<sub>t</sub> is smoothed, reshaped, scaled by the schedule and applied with decoupled weight decay. The number under each box is the <b>state it keeps per parameter</b>, which is what an optimiser costs in memory (section 3). The schedule's shape is illustrative.</p></div></div></div></div>
-
-<div class="s3sp"><div class="s3R"><div id="stg-mom"></div></div><div class="s3L">
-<section id="s-mom">
-<h2>1 &middot; Momentum: smooth the gradient over steps</h2>
-<p>The problem every method below answers is <b>conditioning</b>. When the loss curves 100 times more sharply across a valley than along it (condition number 100), the largest stable step for the steep direction is tiny for the shallow one, and gradient descent crawls along the floor while zig-zagging across it. Momentum adds up the gradients of successive steps: the components along the floor agree and grow, the ones across it flip sign and cancel.</p>
-<p class="sxh">Fig. 1, step by step</p>
-<ol class="sx" id="sx-mom">
-<li><b>A ravine 100 times steeper across than along.</b> The race's axis-aligned surface, f = ((x &minus; 1)&sup2; + 100(y &minus; 0.6)&sup2;)/2, from the start at (&minus;4, 1.2) to the minimum at (1, 0.6). Height is log<sub>10</sub>(1 + loss). The largest stable rate is set by the walls; the floor then gets a hundredth of the pull.</li>
-<li><b>Plain SGD: quick across, a crawl along.</b> At its best constant rate (<span data-mo="glr">0.0178</span>) the step across the walls shrinks within a few steps, but the step along the floor is that tiny rate times a tiny slope. After 150 steps the loss is still <span data-mo="gl">0.057</span>, short of 10<sup>&minus;3</sup>.</li>
-<li><b>Momentum, close up: across cancels, along adds.</b> Grey arrows are what each gradient alone would do at momentum's rate (<span data-mo="mlr">0.01</span>). Across the floor they point alternately up and down the walls and cancel in the sum; along it they all point the same way and accumulate. By step 12 the step along the floor is <span data-mo="v12">27.7</span>&eta; against a gradient of <span data-mo="g12">2.83</span>: <span data-mo="r12">9.8</span> times larger, approaching the 1/(1 &minus; &beta;) = 10 of a steady direction.</li>
-<li><b>Momentum over the run.</b> The speed along the floor carries it to 10<sup>&minus;3</sup> at step <span data-mo="mf">89</span>; the swing across the walls dies out only slowly, because momentum also carries it (loss <span data-mo="ml">2.3e-6</span> at step 150).</li>
-<li><b>Nesterov corrects before it steps.</b> Taking the gradient at the look-ahead point damps the swing across the walls almost at once, so the whole step goes along the floor: 10<sup>&minus;3</sup> at step <span data-mo="nf">24</span> (loss <span data-mo="nl">4.5e-7</span> at step 150).</li>
-</ol>
-<p class="small mute">Each optimiser at its own best constant rate (a log grid, <code>checks/tune.mjs</code>), the exact <code>torch.optim.SGD</code> rule in float64 (<code>checks/race_facts.json</code>). All 13 rules on five surfaces are in the {{Optimiser race|#t-race}}.</p>
-<div class="fm"><div class="eq">v<sub>t</sub> = &beta; v<sub>t&minus;1</sub> + g<sub>t</sub>, &nbsp; &theta;<sub>t</sub> = &theta;<sub>t&minus;1</sub> &minus; &eta; v<sub>t</sub></div>
-<dl><dt>g<sub>t</sub></dt><dd>the gradient of the loss at &theta;<sub>t&minus;1</sub> on the current mini-batch</dd><dt>v<sub>t</sub></dt><dd>the velocity: past gradients, each older one weighted by a further factor &beta; (usually 0.9)</dd><dt>&eta;</dt><dd>the learning rate</dd></dl></div>
-<ul>
-<li><b>Heavy ball</b> ({{Polyak 1964|https://doi.org/10.1016/0041-5553(64)90137-5}}). Along a consistent direction the step grows up to 1/(1 &minus; &beta;) = 10 times at &beta; = 0.9. On a quadratic with condition number R, tuned momentum needs about &radic;R times fewer iterations than steepest descent ({{Sutskever et al. 2013, section 2|http://proceedings.mlr.press/v28/sutskever13.pdf}}). Momentum 0.9 is not the optimum for this valley; the &radic;R speed-up needs momentum tuned to the curvature, which nobody knows for a network, so 0.9 is the habit.</li>
-<li><b>Nesterov (NAG)</b> ({{Nesterov 1983|http://proceedings.mlr.press/v28/sutskever13.pdf}}, in Sutskever et al.'s form): take the gradient at the look-ahead point &theta; &minus; &eta;&beta;v<sub>t&minus;1</sub>, where momentum is about to carry you, so the step is corrected before it is taken. PyTorch implements the equivalent rewrite &theta; &larr; &theta; &minus; &eta;(g<sub>t</sub> + &beta;v<sub>t</sub>), which needs no second gradient evaluation.</li>
-<li><b>Two conventions, one trap.</b> The formula above is PyTorch's ({{torch.optim.SGD|https://docs.pytorch.org/docs/stable/generated/torch.optim.SGD.html}}, dampening 0): a sum. Many papers write v<sub>t</sub> = &beta;v<sub>t&minus;1</sub> + (1 &minus; &beta;)g<sub>t</sub>, an average; it traces the same path only with a learning rate 1/(1 &minus; &beta;) = 10 times larger, so a rate never transfers between the two without that factor.</li>
-</ul>
-<details class="dp"><summary>The landscape vocabulary: optima, saddles, simultaneous updates, batch, stochastic and mini-batch <span class="mute">(basics)</span></summary><div class="b">
-<ul>
-<li><b>Local optimum:</b> the gradient is zero and moving in <i>any</i> direction increases the loss.</li>
-<li><b>Saddle point:</b> the gradient is zero, but the loss decreases along some directions and increases along others (a horse saddle); the second derivative says it is neither a maximum nor a minimum. Saddles are frequent in high dimensions but are not a big problem in practice: the descending direction is there to be found, and momentum, mini-batch noise and even floating-point rounding push the optimiser off. In the race's {{Saddle|#t-race}}, starting 0.001 off the ridge, plain SGD needs 15 steps to leave, while Adam, AdaGrad and RMSProp leave on the first step, because they divide the tiny gradient by its own size.</li>
-<li><b>All parameters update simultaneously.</b> J(&theta;<sub>0</sub>, &theta;<sub>1</sub>) is always evaluated at the previous parameters: compute every gradient first, then update every weight. Updating &theta;<sub>0</sub> and then using the new &theta;<sub>0</sub> to compute &theta;<sub>1</sub>'s gradient is a different (coordinate-descent) algorithm.</li>
-</ul>
-<div class="tw"><table>
-<thead><tr><th>Variant</th><th>Gradient computed on</th><th>Trade-off</th></tr></thead>
-<tbody>
-<tr><td>Batch gradient descent</td><td>the entire training set</td><td>deterministic descent to a (local) minimum, but slow and expensive per step</td></tr>
-<tr><td>Stochastic gradient descent (SGD)</td><td>one random example</td><td>cheap and fast, but noisy; may never settle at the minimum</td></tr>
-<tr><td>Mini-batch gradient descent</td><td>a small batch</td><td>standard in practice: efficient, less noisy than one example, hardware-friendly. "SGD" in code (<code>torch.optim.SGD</code>) almost always means this</td></tr>
+<section id="op-one">
+<h2><span class="num">1</span>One step size for all weights: who is badly served?</h2>
+<p class="op-def"><b>One step size for all weights</b>: plain gradient descent multiplies every slope by the same number. A weight with a small slope then gets a small step, however far it still has to go.</p>
+<h3>Two weights by hand</h3>
+<p>Let a model have two weights, $a$ and $b$. Both start at 0 and both should become 2. The clue of $a$ is on in every message, the clue of $b$ in 1 message of 100. The slope of a weight is an average over the messages, and a message whose clue is off adds 0 to it. So $b$'s slope is 100 times smaller. The loss is ½ × ($a$ − 2)² + 0.01 × ½ × ($b$ − 2)², and its slopes are:</p>
+<ul><li>slope of $a$ = $a$ − 2, at the start −2;</li><li>slope of $b$ = 0.01 × ($b$ − 2), at the start −0.02.</li></ul>
+<p>The numbers in front are the curvatures, 1 for $a$ and 0.01 for $b$: how fast each slope changes when its weight moves. The step limit is 2 ÷ curvature (Math lesson 10), so it is 2 for $a$ and 2 ÷ 0.01 = 200 for $b$. One step size must stay below both.</p>
+<p>With step size 0.5, $a$ moves by 0.5 × 2 = 1, half of its way. $b$ moves by 0.5 × 0.02 = 0.01. With step size 50, $b$ moves by 50 × 0.02 = 1, half of its way. But now $a$ moves by 50 × 2 = 100. It lands at 100, where its slope is 98, and the next step throws it to 100 − 50 × 98 = −4,800.</p>
+<div class="tw"><table class="op-t"><thead><tr><th>step size</th><th class="n">steps until <i>a</i> is within 1% of 2</th><th class="n">steps until <i>b</i> is</th></tr></thead><tbody>
+<tr><td>0.5</td><td class="n">7</td><td class="n bad">919</td></tr>
+<tr><td>1.98</td><td class="n bad">228</td><td class="n bad">231</td></tr>
+<tr><td>50</td><td class="n bad">never</td><td class="n">7</td></tr>
 </tbody></table></div>
-<p>The noise matters for the schedule: with a noisy gradient a constant rate cannot converge, only hover in a region whose size grows with the rate (section 7).</p>
-</div></details>
+<p>The middle row is about the best for both: 1.98 is just below $a$'s step limit, 2, so $a$ jumps from side to side and settles slowly. <b>With one step size for both, one is always badly served, or both are.</b></p>
+<h3>The same thing in the network</h3>
+<p>Curvatures are hard to measure in a network. So from here on we look at the slopes themselves: a small slope makes a small plain step, whatever the reason for it.</p>
+<p><b>Rare clues.</b> In the inbox, "waited more than 45 hours" is true for 7% of the messages. In a small model with this clue and a base, both at 0, the clue's weight has a slope of 0.027 and the base, which is always on, 0.33: twelve times as much.</p>
+<p><b>Depth.</b> On its way back through the layers a slope is multiplied by weights again and again (lesson 8). In the network of the puzzle this gives, before training:</p>
+<div class="tw"><table class="op-t"><thead><tr><th>table of weights</th><th class="n">1</th><th class="n">3</th><th class="n">5</th><th class="n">7</th><th class="n">9 (last)</th></tr></thead><tbody>
+<tr><td>typical slope</td><td class="n">0.0000067</td><td class="n">0.000023</td><td class="n">0.000098</td><td class="n">0.00066</td><td class="n">0.025</td></tr>
+<tr><td>a plain step of 0.1 moves its weights by</td><td class="n bad">0.00000067</td><td class="n">0.0000023</td><td class="n">0.0000098</td><td class="n">0.000066</td><td class="n">0.0025</td></tr>
+</tbody></table></div>
+<p>The weights of table 1 are about 0.24 in size. A step of 0.00000067 is nothing to them, and four passes are only about 210 steps. A larger step size helps the first tables, but it is too much for others. At step size 10 the puzzle's runs ended with hidden units that gave 0 for every message (dead units, lesson 7). Their weights no longer moved, and every message got the same answer.</p>
+<p>Why not one step size for each layer? That would help with depth, but not with rare clues inside a layer, and there would be nine numbers to search.</p>
+<p><b>The tempting wrong idea</b> is that such a network cannot be trained with plain steps. It can, if you wait. With step size 1, 1 of 32 runs had learned after four passes, 20 after ten and 26 after twenty. Plain steps are slow here, not unable. He's start is the other way out, because it makes the slopes more equal: the last table's are then only 21 times those of the first.</p>
+<div class="op-recap"><div class="k">So far</div><p>Slopes differ for reasons that have nothing to do with how far a weight has to go. <b>Next:</b> Math lesson 10 made steps better with momentum. Is that enough?</p></div>
 </section>
-</div></div>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="op-ttl">Typical slope in each table of weights, before training</div>
+<div class="op-fig" id="op-slf"></div>
+<p class="op-cap">Eight hidden layers of 32, so nine tables. Each line up the scale is ten times the one below. From PyTorch's start the slopes climb from 0.0000067 to 0.025, from He's start only from 0.010 to 0.22. Averages (geometric) of eight random starts, 512 messages.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="op-mom">
+<h2><span class="num">2</span>Momentum: does a smoother slope help?</h2>
+<p class="op-def"><b>Momentum</b>: step with a fading sum of the slopes, instead of with the newest slope alone.</p>
+<p>Math lesson 10 showed what it is for: slopes that flip their sign from step to step cancel, slopes that agree add up. The sum starts at 0. At every step it keeps 90% of itself and takes in the new slope (this is also what <code>torch.optim.SGD(..., momentum=0.9)</code> does):</p>
+<p class="op-eq">sum <span class="ar">←</span> 0.9 × sum + slope<br><i>w</i> <span class="ar">←</span> <i>w</i> − step size × sum</p>
+<p>Say the slopes of $a$ are −2 and then −1.5 (made up, to keep the sum short). The sum becomes:</p>
+<ul><li>0.9 × 0 + (−2) = −2</li><li>0.9 × (−2) + (−1.5) = −1.8 − 1.5 = −3.3</li></ul>
+<p>For $b$ we make up slopes a hundredth as large, so its sum is a hundredth too: −0.02, −0.033. If the slopes go on agreeing, the sum grows to 1 ÷ (1 − 0.9) = 10 slopes, for either weight. <b>Momentum makes steps steadier, and at most ten times longer. It does not make a small slope as large as a big one.</b></p>
+<h3>But did it not help in a ravine?</h3>
+<p>It did in Math lesson 10, and $a$ and $b$ together are such a ravine: steep along $a$, almost flat along $b$. A good step size for both $a$ and $b$, without and with momentum:</p>
+<div class="tw"><table class="op-t"><thead><tr><th></th><th class="n">step size</th><th class="n">steps until <i>a</i> is within 1% of 2 for good</th><th class="n">steps until <i>b</i> is</th></tr></thead><tbody>
+<tr><td>plain</td><td class="n">1.98</td><td class="n">228</td><td class="n">231</td></tr>
+<tr class="on"><td>momentum</td><td class="n">1.8</td><td class="n">87</td><td class="n">83</td></tr>
+</tbody></table></div>
+<p>That makes 87 steps instead of 231. Why not ten times fewer? The sum carries both weights past 2, so they swing back and forth for a while. How fast the swing fades depends on the 0.9, not on the step size, so a step longer than 1.8 would not arrive sooner.</p>
+<p>In the puzzle's network ten times is not enough. Momentum lifts every table by the same factor, so the first stays as far behind the last as before. Momentum learned in none of our runs there: eight step sizes from 0.001 to 3, 32 runs each.</p>
+<div class="op-recap"><div class="k">So far</div><p>A fading sum says in which direction a weight should go. <b>Next:</b> how do you find out how large the slopes of a weight usually are, so that you can take the size out?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="op-ttl">Slopes that flip, and slopes that agree</div>
+<div class="op-fig" id="op-mof"></div>
+<p class="op-cap">Dots: the slopes of two weights, made up. Lines: their fading sum. Above, the slope flips between 2 and −2, and the sum gets no larger than one slope. Below, the slope is always 1, and the sum climbs towards 10.</p>
+</div></div></div></div>

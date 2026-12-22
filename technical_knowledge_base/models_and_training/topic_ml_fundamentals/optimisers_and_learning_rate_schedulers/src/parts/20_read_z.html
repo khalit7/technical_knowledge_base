@@ -1,0 +1,69 @@
+<section id="op-build">
+<h2>Build it: Adam by hand, then a full training loop</h2>
+<p>First the two weights of section 3, with NumPy and with PyTorch's own Adam beside it:</p>
+<pre class="op-code" data-code="1"></pre>
+<p>Output:</p>
+<pre class="op-code op-out" data-out="1"></pre>
+<p>All printed digits agree. (Weight $a$ ends step 1 at 0.4999999975 and not at 0.5 because of the 10<sup>−8</sup> in the division.)</p>
+<p>Now the loop you would write at work: AdamW, warmup, cosine decay, clipping. The peak, 0.03, was the best in our search with Adam from He's start. (This small network needs only the decay. Warmup and the cap are here because you will meet them in every larger loop. The weight decay acts on the bases too; many recipes leave them out.) Watch the order inside the loop: slopes, cap, <code>optimiser.step()</code>, then <code>schedule.step()</code>, once per batch. The function also runs the two usual mistakes.</p>
+<pre class="op-code" data-code="2"></pre>
+<p>Output:</p>
+<pre class="op-code op-out" data-out="2"></pre>
+<p>Each line says when <code>schedule.step()</code> was called, the step size used at four of the updates, and the held-out loss. (Four passes are 260 updates here and not about 210, because this code also trains on the fifth of the messages that section 5 kept for validation.) If it is forgotten, the step size stays at its first warmup value, 0.0015, a twentieth of the peak, for the whole run. If it is called once per pass, the schedule is still in its warmup when training ends. <b>Neither gives an error or a warning.</b> (One run each: the step sizes prove the mistake, not the losses.) The habit that catches it: log the learning rate beside the loss.</p>
+<p class="op-src">Numbers of this lesson: <code>src/compute.py</code> (all runs on the simulated inbox), <code>src/build_it.py</code> (this code), PyTorch 2.16.0 on a CPU.</p>
+</section>
+
+<section id="op-end">
+<h2>Summary for later</h2>
+<p><b>The puzzle, answered.</b> <i>Which step size do you give a network whose slopes are thousands of times apart?</i> One for all, but only after dividing the size of the slopes out, as Adam does. In its first step every table then moves by 0.01 when you ask for 0.01, and later the tables stay close to each other.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<div class="tw"><table class="op-t"><tbody>
+<tr><td><b>1 One step size for all weights</b></td><td>Slopes −2 and −0.02: with 0.5 one weight needs 7 steps, the other 919; with 50 the first explodes.</td></tr>
+<tr><td><b>2 Momentum</b></td><td>sum ← 0.9 × sum + slope. Steadier, and faster in a ravine: 87 steps instead of 231. But a step grows at most tenfold, and small slopes stay small.</td></tr>
+<tr><td><b>3 Adam</b></td><td>Average slope ÷ usual size of the slopes, both corrected for starting at 0. The first steps are about the step size for every weight; a weight that wakes after a long silence takes about 3 times that at first, up to 6.4 times if its slopes keep agreeing.</td></tr>
+<tr><td><b>4 AdamW</b></td><td>Weight decay outside the division: both weights shrink by 0.01, instead of 0.001 and 0.1.</td></tr>
+<tr><td><b>5 Learning rate</b></td><td>Search it by factors of 3 on validation data. From He's start a wrong one cost more than the wrong optimiser: 0.334 at 0.03, 0.462 at 0.1.</td></tr>
+<tr><td><b>6 Batch noise</b></td><td>Batches disagree, so a constant step wanders around the bottom. Four times the batch: half the noise, a quarter of the steps.</td></tr>
+<tr><td><b>7 Learning-rate schedule</b></td><td>Decay to almost 0: clearly better in three of five tests, a tie in two. Warmup where a high peak fails without it; why it helps is open.</td></tr>
+<tr><td><b>8 Muon</b></td><td>Treats a table as a table: weak patterns get the same strength as strong ones. In language models the best optimisers, Muon among them, were 1.3 to 1.4 times as fast as a tuned AdamW with 0.1 billion weights, about 1.1 times with 1.2 billion. On our inbox: not clear, or a tie.</td></tr>
+</tbody></table></div>
+<p class="op-slogan">Give every weight a step that fits it, and make all steps smaller at the end.</p>
+<p><b>What do people take today?</b> Starting points, not laws (December 2026):</p>
+<div class="tw"><table class="op-t"><thead><tr><th>you train</th><th>optimiser, betas</th><th>weight decay</th><th>learning rate and schedule</th></tr></thead><tbody>
+<tr><td>a small network from nothing</td><td>AdamW, 0.9 and 0.999</td><td>0.01, the default; in a short training it does almost nothing</td><td>search around 0.001; cosine or linear decay; warmup only if runs fail without it</td></tr>
+<tr><td>a released model further (fine-tuning)</td><td>AdamW, 0.9 and 0.999</td><td>0 to 0.01</td><td>about 0.00005 to 0.0001, because the weights are already good; linear decay; sometimes a warmup over 10% of the steps</td></tr>
+<tr><td>a large language model from nothing</td><td>AdamW, 0.9 and 0.95, or Muon for the inner tables</td><td>0.1</td><td>peak about 0.0002 to 0.0006, warmup over about 2,000 steps, then (sometimes after a constant stretch) cosine decay (DeepSeek-V4 and Olmo 3: down to a tenth of the peak)</td></tr>
+</tbody></table></div>
+<p>Search the weight decay as well, as lesson 10 does.</p>
+<details class="op-why"><summary>Why 0.95, and why a decay of 0.1, for large models?</summary><p>With 0.95 instead of 0.999, $v$ remembers about 20 steps instead of 1,000, so it follows a changing network faster. And a decay of 0.1 is not ten times the pull of row 1 at each step: it is multiplied by a step size that is several times smaller. In a short training the decay of row 1 has no time to act: in 300 steps of 0.001 it shrinks the weights by 0.001 × 0.01 × 300 = 0.003, which is 0.3%.</p></details>
+<p class="op-src">Sources: row 1, PyTorch 2.16's defaults for AdamW and Google's {{tuning playbook|https://github.com/google-research/tuning_playbook}} (linear or cosine decay). Row 2, the defaults of Hugging Face's Trainer, version 5.27 (0.00005, decay 0, linear, no warmup); {{Olmo 3|https://arxiv.org/abs/2512.13961}}'s fine-tuning (0.00005 to 0.0001, table 47; a warmup of 10% in its preference tuning). Row 3, {{DeepSeek-V4|https://arxiv.org/abs/2606.19348}} (betas, decay 0.1, 2,000 steps, peaks 0.00027 and 0.0002) and Olmo 3 (2,000 steps, peaks 0.0003 and 0.0006).</p>
+<details class="op-why"><summary>Terms and symbols of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="op-t"><tbody>
+<tr><td>optimiser</td><td>the rule that turns slopes into steps</td></tr>
+<tr><td>learning rate, step size</td><td>two names for the number that multiplies every step</td></tr>
+<tr><td><i>m</i>, <i>v</i></td><td>running averages of a weight's slopes and of its squared slopes</td></tr>
+<tr><td>usual size of the slopes</td><td>the root of <i>v</i>, corrected</td></tr>
+<tr><td>correction (bias correction)</td><td>dividing <i>m</i> and <i>v</i> by the share of them that is real data, 1 − 0.9<sup><i>t</i></sup> and 1 − 0.999<sup><i>t</i></sup></td></tr>
+<tr><td>betas (β<sub>1</sub>, β<sub>2</sub>); eps</td><td>the shares 0.9 and 0.999 that the averages keep; the 10<sup>−8</sup> in the division</td></tr>
+<tr><td>weight decay</td><td>a small pull of every weight towards 0 at every step</td></tr>
+<tr><td>validation set</td><td>messages for choosing settings, apart from training and held-out messages</td></tr>
+<tr><td>batch noise</td><td>slope of a batch minus slope over all messages</td></tr>
+<tr><td>peak, warmup, decay</td><td>the largest step size of a schedule, the climb to it, the fall after it</td></tr>
+<tr><td>gradient clipping</td><td>a cap on the length of the whole list of slopes</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> With good steps the training loss gets low. After 20 passes with decay it was 0.219 in our network, while the held-out loss was 0.286. The gap means that part of what was learned is true only of the training messages. How do you close it? That is lesson 10, {{Regularisation|n:3c65c17b0d0d81e988b5c3cb5e197f98}}.</p>
+</section>
+
+<section id="op-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="op-qa"><summary>Write down Adam's update and explain each part.</summary><p>$m$ = β₁$m$ + (1 − β₁)$g$ and $v$ = β₂$v$ + (1 − β₂)$g$², where $g$ is the gradient. Bias-correct both: divide by 1 − β₁<sup>t</sup> and 1 − β₂<sup>t</sup>. Then $w$ = $w$ − lr · m̂ / (√v̂ + ε). (m̂ and v̂ are the corrected $m$ and $v$.) m̂ smooths the direction, √v̂ removes the scale of the gradient per parameter, the correction undoes the start at 0, and ε avoids a division by 0.</p></details>
+<details class="op-qa"><summary>Is Adam's step bounded by the learning rate?</summary><p>Usually about, not strictly. If gradients agree, the ratio is about 1; if they disagree, smaller. After a long run of zero gradients the first step is (1 − β₁)/√(1 − β₂) = 3.16 times the learning rate for the default betas, and if the next gradients agree it grows to about 6.6 times. (Section 3 got 3.08 and 6.4, because its silence was 3,000 steps long and not endless.)</p></details>
+<details class="op-qa"><summary>What is the difference between Adam with weight_decay and AdamW?</summary><p>In <code>torch.optim.Adam</code>, <code>weight_decay</code> adds λ$w$ to the gradient, where λ is the decay (called L2 regularisation: the pull as a part of the loss), so it is divided by √v̂: parameters with large gradients are decayed too little, those with small ones too much. AdamW subtracts lr · λ · $w$ outside the division.</p></details>
+<details class="op-qa"><summary>Why decay the learning rate?</summary><p>Mini-batch gradients do not vanish at the minimum, so SGD with a constant rate fluctuates around it, in a region that grows with the rate. A large rate covers distance early, a small one reduces the fluctuation at the end. Decay also allows a higher peak.</p></details>
+<details class="op-qa"><summary>Why warmup?</summary><p>The reasons usually given: early on, Adam's second-moment estimate (our $v$) rests on a few batches, so every parameter takes a full step on little evidence; and the first steps can hit a sharply curved region. Neither is settled. In our runs warmup helped one network and not another. In practice, warmup lets you use a higher peak. If a smaller rate trains well without it, you do not need it.</p></details>
+<details class="op-qa"><summary>You double the batch size. What do you do with the learning rate?</summary><p>Tune it again. First guesses: times 2 for SGD (linear scaling), times √2 for Adam. The gradient noise falls by √2 only, and for the same number of epochs (passes) you now have half the steps. Beyond a critical batch size, about where the noise is no larger than the gradient itself, larger batches stop reducing the number of steps needed. (That counts the steps to reach a given loss. Section 6's table fixes the passes instead, so there a larger batch loses much earlier.)</p></details>
+<details class="op-qa"><summary>When would you choose SGD with momentum over Adam?</summary><p>When you have a recipe that works with it (convolutional networks for images are the classic case), or when the optimiser's memory matters: Adam keeps two extra numbers for each parameter, momentum one. With good initialisation and normalisation the gap is often small. Tune both before you judge.</p></details>
+<details class="op-qa"><summary>A paper claims that its optimiser is twice as fast as AdamW. What do you check?</summary><p>Whether AdamW's learning rate, warmup and decay were tuned with the same budget; whether both used a fully decayed schedule; whether the comparison is at the end of training and not at an intermediate step; the model size, since gains shrink with scale; the batch size; several seeds (random starts); and whether "faster" means steps, training data or time on the clock.</p></details>
+</section>
+</div>
