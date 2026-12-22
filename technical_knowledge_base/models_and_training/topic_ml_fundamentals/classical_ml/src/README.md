@@ -1,6 +1,71 @@
-Source of the interactive HTML on the Notion page "Classical ML" (https://app.notion.com/p/3c65c17b0d0d81ffb886ff30176bc6ce), a child of Topic: ml-fundamentals.
+# src: Trees, forests and boosting (lesson 5; until 2026-12-22 "Classical ML")
 
-Build: `sh build.sh` writes `../index.html` from `parts/` (parts listed explicitly in `build.sh`).
+Page prefix `tb` for the lesson, `rd-` and `stg-` for the older parts in Advanced; storage key `tb-tab`. Plan: `lesson_plan.md`. Figure ideas: `viz_ideas.md`.
+
+- **Build**: `bash src/build.sh`: assembles `parts/`, the world's drawings (`../../src/world/world_draw.js`), maths, links and the printed code with its real output (`page_text.py`).
+- **Numbers**: `CUDA_VISIBLE_DEVICES="" OMP_NUM_THREADS=4 python -B compute.py` (numpy, scikit-learn, lightgbm, torch, CPU, about two minutes) runs `build_it.py` block by block and writes `out/blocks.json`, `out/numbers.json` and `parts/22_js_tb_data.js`.
+- **Benchmark board**: `inputs/tabarena/*.csv`, version 0.1.9.35 of 18 December 2026, read 22 December; `data/mk_data.py` packs them into `parts/31_js_data.js`. After a new download, also update section 8, Advanced A5 and the arena part of `compute.py`.
+- **Figures of the lesson**: `parts/23_js_tb_figs.js`. **Older figures**, now in Advanced and the lab: `parts/30` to `51`; `29_js_adv_on.js` and `69_js_adv_off.js` register them with the Advanced tab instead of Reading. `99_js_tabs.js` opens the closed tab that holds a link's target, so old links such as `#stg-sv` still work.
+- **Checks** (repo root): `python -B <page>/src/check_numbers.py` (sums, tables, code output), `node <page>/src/check_stages.mjs [shots dir]` (Reading, all tabs), `node <page>/src/check/check_adv_stages.mjs [shots dir]` and `node <page>/src/check/check_controls.mjs <page>/index.html` (the older figures; minutes each), then `checkpage.sh`, `term_order.py`, `ledger.py check`, `verify_layout.mjs` (reports only the buddy's `kb_index.json`, which a local file cannot fetch, and the lab's canvas, a full-width tool).
+
+## Rebuilt as lesson 5 (2026-12-22)
+- **Why**: the page was a reference for ten methods. The course needs one lesson that starts where lesson 1's line got stuck and answers one question: how does a program find good questions by itself?
+- **Order**: a tree by hand (1), how it finds its question (2), why one is not enough (3), two repairs (4 forest, 5 and 6 boosting), settings (7), trees against networks (8), which clues count (9).
+- **Moved whole to Advanced**: the tree on tumours (A1), bagging and boosting on crash data (A2), XGBoost, LightGBM and CatBoost (A3), searches (A4), benchmarks (A5), SVM (A6), the methods side by side (A7), nearest neighbours, clustering, anomalies and PCA with t-SNE (A9 to A12, kept until lesson 6 takes them), mistakes (A13). A14: how the lesson's numbers were made.
+- **Given to lesson 1**: linear regression, logistic regression and naive Bayes; A8 is a pointer.
+- **Corrected**: the out-of-bag share (36.8%), scikit-learn's default for regression forests, what the hinge loss estimates, "more trees never hurt" (on average), the wording of Probst and others, `SVC(probability=True)` (deprecated since 1.9), KMeans `n_init`, the start of t-SNE.
+- **Words and letters**: "clue" for feature, "question" for split, "right" for accuracy, "rounds" for boosted trees; q, y, p and z as in lessons 1 and 2, no other letter in the main line.
+- **Losses**: a pure leaf that is wrong has an infinite loss, so section 3 counts "wrong, though it was certain" instead. The loss after 1,000 full steps is printed as "above 4", because its value depends on where the probability is clipped.
+- **Chosen examples** (disclosed in A14): inbox seed 2 in section 2, the two inboxes of 400 in section 3, seed 1 in Build it. Everything else is an average of eight inboxes.
+
+| Reading time (230 words a minute, `audit_pages.mjs`) | Before | After |
+|---|---|---|
+| Reading, main line | 29 min | 31 min; 35 after the review rounds |
+| Reading, closed asides | 8 min | 4 min; 5 after the review rounds |
+| Advanced | none | 30 min, plus 8 closed |
+| Boundary lab, Further reading | 4 min | 4 min |
+
+## Reviews
+Reports in `review/`. A section passes at 4 or 5 of 5 with no core step misread and no error left.
+
+| Round | Newcomer | Expert |
+|---|---|---|
+| 1 | every section 4 or 5 | 6 errors |
+| 2 | sections 5 and 7 at 3 | errors fixed |
+| 3 | section 8 at 3 | small points |
+| 4 | passed: 5, 6, 8 at 4, 7 at 5 | no wrong number |
+| polish | not read again | 2 wording errors, fixed |
+
+## Review round 1 (2026-12-22)
+- **Section 2, the summary, A14**: the question about marks was one inbox's; it is now told with four questions in a row, where all eight trees ask it.
+- **Section 5**: why a tree when the errors are known; the leaf rescaled into a step for the score, in the main line.
+- **Section 7**: both knobs really vary in the game (25 step sizes, 7 penalties); before, the penalty was held at 1.
+- **Section 8**: what the points mean, by how much the trees lose, what the trees in the table had cost.
+- **Words**: "penalty on leaf values", since lesson 4 uses "price" for what a mistake adds to the loss.
+- **Corrected** (expert): the third and fourth tree, "least of six methods", SHAP's shares, scaling, TabM-A.
+
+## Review round 2 (2026-12-22)
+- **Section 5**: the rescaled leaf is two sentences in the main line; the aside is complete, with a check of the factor q × (1 − q).
+- **Section 7**: map, then game, in plain order, on all eight inboxes; ranges of the knobs in A14.
+- **Section 8**: advice first; the error gap for all four sizes.
+- **Section 6**: what the penalty and `min_child_weight` add up for yes or no.
+
+## Review round 3 (2026-12-22)
+- **Section 8**: one measure in the main line, the error gap (the board's improvability), with the leader and an open model named; points and expected wins are in A5. The best trees are now the ones with the smallest gap.
+- **Section 5**: one yes-or-no round by hand in the main line; the aside keeps the factor and the no side. Why many small trees and not one larger one.
+- **Sections 6 and 7**: `early_stopping(50)`, CatBoost's knobs, leaves against depth; one recipe for real use, with ranges.
+
+- **Polish**: in section 5 the reason for the division stands before the numbers; section 7 has the ranges of the TabArena paper (table C.2); section 8 gives speed and gap of the same CatBoost.
+
+`check_ml.mjs`, `check_search.mjs`, `hero_numbers.mjs` and `recompute.py` were not run again: the engine and its data did not change.
+
+Ledger: the 209 units of the old page, core 136, depth 45, fat 16, owned by lesson 1 12.
+
+---
+
+# The page before the lesson (kept for the engine, the data and the older figures)
+
+Section numbers and tabs below are those of the old page; `40` to `51` and the four stages are now drawn in the Advanced tab, `check_stages.mjs` of that time is `check/check_adv_stages.mjs`.
 
 ## Shape
 

@@ -41,5 +41,5 @@
   $('rd-hpS').addEventListener('change',e=>{sc=+e.target.value;restart()});
   $('rd-hpNew').addEventListener('click',()=>{seed++;restart()});
   restart();
-  let rz=0;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{if(!document.getElementById('t-read').hidden)An.redraw()},200)});
+  let rz=0;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{if(!document.getElementById('t-adv').hidden)An.redraw()},200)});
 })();

@@ -1,4 +1,21 @@
-# Visualisation ideas: Classical ML
+# Visualisation ideas
+
+## Lesson 5, Trees, forests and boosting (2026-12-22)
+| Section | Figure | Why this form |
+|---|---|---|
+| 1 | the tree on eight messages, and the same tree as boxes on the plane | static pair: "nested questions" and "cuts parallel to an axis" are the same thing seen twice |
+| 2 | ten questions as bars; the tree grown on the inbox | the winner is the shortest bar; the real tree shows marks asked in one branch only |
+| 3 | right answers against depth; two inboxes, two trees as boxes | the peak; the jumpiness is visible without a number |
+| 4 | running average of 300 trees for one message; right answers against trees | shows both "settles" and "levels off" |
+| 5 | stepper, six steps: guess, errors, tree, sum | the change is the point, so it is the page's one animation |
+| 6 | held-out loss for five step sizes; training against held out | the dials go together |
+| 7 | grid and random as points under the measured curve | Bergstra and Bengio's figure 1, with our own curve |
+| 8 | the cliff at 30 days, four curves; share of wins on real tables | the reason, then the evidence |
+| 9 | two importance measures side by side | the trap is the difference |
+
+Rejected: a 3D tree in Reading (depth carries nothing here; the old stage stays in Advanced); an animation of bagging (the running average says it in one picture).
+
+## The page before the lesson
 
 Question the page keeps returning to: how does each classical method decide, what does it assume, and when does it still win?
 

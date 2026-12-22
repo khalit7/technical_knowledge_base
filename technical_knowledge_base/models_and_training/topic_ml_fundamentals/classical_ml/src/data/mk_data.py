@@ -7,7 +7,7 @@ def lb(path):
     for r in csv.DictReader(open(path, encoding="utf-8")):
         m = re.match(r"\[(.*)\]\((.*)\)", r["Model"]); name, url = (m.group(1), m.group(2)) if m else (r["Model"], "")
         reg = "default" if "(default)" in name else ("tuned + ensembled" if "ensembled" in name else "tuned")
-        base = re.sub(r"\s*\((default|tuned|tuned \+ ensembled)\)", "", name).replace("[15.49% IMPUTED]", "").replace("[14.65% IMPUTED]", "").strip()
+        base = re.sub(r"\s*\[[\d.]+% IMPUTED\]", "", re.sub(r"\s*\((default|tuned|tuned \+ ensembled)\)", "", name)).strip()
         up, dn = re.match(r"\+(\d+)/-(\d+)", r["Elo 95% CI"]).groups()
         out.append([base, r["TypeName"], reg, float(r["Elo [⬆️]"]), int(up), int(dn), float(r["Median Train Time (s/1K) [⬇️]"] or 0), r["Hardware"], r["License"], float(r["Imputed (%) [⬇️]"] or 0), url])
     return out

@@ -64,5 +64,5 @@
   $('rd-clE').addEventListener('input',e=>{eps=+e.target.value;$('rd-clEv').textContent=eps;restart()});
   $('rd-clNew').addEventListener('click',()=>{seed++;restart()});
   $('rd-clEw').hidden=true;run=null;compute();
-  let rz=0;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{if(!document.getElementById('t-read').hidden)A.redraw()},200)});
+  let rz=0;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{if(!document.getElementById('t-adv').hidden)A.redraw()},200)});
 })();

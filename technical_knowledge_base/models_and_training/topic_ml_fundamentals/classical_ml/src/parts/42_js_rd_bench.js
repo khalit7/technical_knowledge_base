@@ -1,4 +1,4 @@
-// ---- Reading 4: TabArena and BeyondArena leaderboards as of 2 October 2026 (card rd-bm) ----
+// ---- Advanced A5: TabArena and BeyondArena leaderboards, version of 18 December 2026 (card rd-bm) ----
 (function(){
   const T=CD.tab,SUB=[['ta_all','TabArena, all 51'],['ta_small','TabArena, small (36)'],['ta_medium','TabArena, medium (15)'],['ba_tiny','BeyondArena, up to 1,000 rows (52)'],['ba_small','BeyondArena, 1,001 to 10,000 (38)'],['ba_medium','BeyondArena, 10,001 to 100,000 (30)'],['ba_large','BeyondArena, 100,001 to 1,000,000 (22)']];
   const FAM={'Foundation Model':['foundation model','--c4'],'Neural Network':['neural network','--c1'],'Tree-based':['tree-based','--c3'],'Baseline':['baseline','--mute'],'Other':['other','--c5']};
