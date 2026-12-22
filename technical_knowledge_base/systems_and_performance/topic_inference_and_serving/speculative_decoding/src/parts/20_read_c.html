@@ -1,102 +1,89 @@
 <div class="s3sp"><div class="s3L">
-<section id="sd-s4">
-<h2>4. How many tokens does a step give?</h2>
-<p>Say each guess is kept with probability &alpha; = 0.8, independently, and k = 4. The first guess survives with probability 0.8, the first two with 0.64, three with 0.512, all four with 0.4096, and the target always adds one token of its own. So a step yields on average 1 + 0.8 + 0.64 + 0.512 + 0.4096 = <b>3.36 tokens per target pass</b> <span class="der">derived</span>.</p>
-<div class="fm"><div class="eq">E[tokens per step] = 1 + &alpha; + &alpha;<sup>2</sup> + &hellip; + &alpha;<sup>k</sup> = (1 &minus; &alpha;<sup>k+1</sup>) / (1 &minus; &alpha;)</div>
-<dl><dt>&alpha;</dt><dd>acceptance probability of one guess, &Sigma; min(p, q), averaged over positions</dd><dt>k</dt><dd>guesses per step</dd></dl></div>
-<p>The yield is capped at 1/(1 &minus; &alpha;) however long the draft: at &alpha; = 0.7 that is 3.33, and k = 4 already gets 2.77 of it. And it is very non-linear in &alpha;: at k = 4, &alpha; = 0.5 gives 1.94 tokens per step, &alpha; = 0.9 gives 4.10. "Acceptance rate 0.7" and "acceptance length 2.8" are different numbers; engines report one or the other (vLLM and SGLang acceptance length, llama.cpp drafted and accepted counts, from which a per-drafted-token rate follows but not &alpha;), and a per-drafted-token rate falls as k grows because tokens after the first rejection are wasted.</p>
+<section id="l10-ar">
+<h2><span class="num">3</span>Accept or resample: speculative sampling</h2>
+<p class="dl-def"><b>The accept-or-resample rule</b> keeps a guessed token with a probability that depends on how likely both models find it and, when it refuses one, draws a replacement from what the target wanted more than the drafter offered. The tokens written then follow the target's distribution exactly.</p>
+<p><b>The question.</b> Above temperature 0 the 7B draws its next token from a distribution (lesson 2), so there is no single right token to compare a guess with. What must happen to a guess so that, over many draws, each token still appears exactly as often as the 7B alone would write it?</p>
+<p><b>The worked instance, in round numbers.</b> At some place in a text only three words are possible. The target gives them probabilities <b>p</b>, the drafter <b>q</b> (numbers chosen for easy arithmetic; in practice p is taken after temperature, top-k and top-p, and q is whatever the drafter really draws from):</p>
+<div class="tw"><table class="dl-t"><thead><tr><th>Word</th><th>Target p</th><th>Drafter q</th><th>Of 100 guesses</th><th>Kept with probability</th><th>Kept</th><th>Refused</th><th>Added after a refusal</th><th>Written</th></tr></thead><tbody>
+<tr><td>stay</td><td class="n">0.5</td><td class="n">0.2</td><td class="n">20</td><td class="n">1</td><td class="n">20</td><td class="n">0</td><td class="n">30</td><td class="n"><b>50</b></td></tr>
+<tr><td>keep</td><td class="n">0.3</td><td class="n">0.3</td><td class="n">30</td><td class="n">1</td><td class="n">30</td><td class="n">0</td><td class="n">0</td><td class="n"><b>30</b></td></tr>
+<tr><td>remain</td><td class="n">0.2</td><td class="n">0.5</td><td class="n">50</td><td class="n">0.2 &divide; 0.5 = 0.4</td><td class="n">20</td><td class="n">30</td><td class="n">0</td><td class="n"><b>20</b></td></tr>
+</tbody></table></div>
+<p>The drafter offers "remain" 50 times in 100; the target wants it 20 times. So keep each "remain" with probability 0.4, and 20 survive. "stay" and "keep" are never offered too often, so every one is kept. That leaves 30 refused guesses to replace. Which words are still short? "stay" has 20 of its 50, the others are complete. So all 30 replacements are "stay", and the totals are 50, 30 and 20: the target's p. In probabilities: only "stay" has p above q, by 0.5 &minus; 0.2 = 0.3; divided by the sum of such gaps, also 0.3, that is 1.</p>
+<p><b>The rule.</b> Draw a guess x from q. Keep it with probability min(1, p(x) &divide; q(x)). If it is refused, throw it and every later guess away and draw one token from the <b>residual</b>, the part of p that sticks out above q: p(x) &minus; q(x) where that is positive, 0 elsewhere, divided by its sum so that it adds to 1. If all k guesses are kept, draw the bonus token from p at the next place.</p>
+<div class="fm"><p class="eq">keep x with probability min(1, p(x) &divide; q(x)); otherwise draw from max(0, p &minus; q) &divide; &Sigma; max(0, p &minus; q)</p></div>
+<p>A drafter that just offers a token, as lookup and a greedy draft do, counts as certain of it: q = 1, so the guess is kept with probability p(x), and the residual is p without that token, scaled to add to 1. Always offer "remain" above: 20 in 100 are kept, and the other 80 split 0.5 to 0.3 between "stay" and "keep", 50 and 30: again p.</p>
+<details class="why"><summary>The rule in code</summary><div><p>Section 2's loop with the rule in it changes in four places: step 1 draws each guess from the drafter's distribution and stores it in <code>q</code>; step 2 keeps the target's whole distributions <code>p</code>, not only their top tokens; step 3 applies the rule; the last line returns <code>own</code>, the token the target adds. <code>draw</code> scales what it is given to sum 1 and draws one token.</p>
+<pre class="code" id="l10-rulecode">def speculate(target, draft, seq, k, T):
+    guesses, q, kept = [], [], 0
+    for i in range(k):          # 1. draw, not the top token
+        q.append(softmax(draft.feed(seq + guesses)[-1] / T))
+        guesses.append(draw(q[i]))
+    # 2. one pass of the target, k + 1 distributions
+    p = softmax(target.feed(seq + guesses)[-(k + 1):] / T)
+    for i, x in enumerate(guesses):     # 3. the rule
+        if rand() &lt; p[i][x] / q[i][x]:
+            kept += 1           # keep the guess
+        else:                   # draw from the residual
+            own = draw((p[i] - q[i]).clamp(min=0))
+            break
+    else:                       # all kept: the bonus token
+        own = draw(p[k])
+    # 4. drop the refused guesses from both KV caches
+    target.forget_after(len(seq) + kept)
+    draft.forget_after(len(seq) + kept)
+    return guesses[:kept] + [own]</pre><p class="small"><code>src/code/rule_toy.py</code> runs exactly these lines on two toy models: the tokens follow the target's distribution.</p></div></details>
+<p>Temperature 0 is the special case where p is 1 on one token: a guess is kept with probability 1 if it is that token and 0 if not, which is section 2.</p>
+<details class="why"><summary>Why is this exactly p? The proof in four lines</summary><div><p>A token x can be written in two ways.</p><p><b>As a kept guess:</b> it is offered with probability q(x) and kept with probability min(1, p(x) &divide; q(x)); multiplied, that is min(q(x), p(x)).</p><p><b>As a replacement:</b> some guess is refused with probability 1 &minus; &Sigma; min(p, q), summing over all tokens. The residual is drawn from max(0, p &minus; q) divided by its sum, and that sum is the same number: &Sigma; max(0, p &minus; q) = &Sigma; (p &minus; min(p, q)) = 1 &minus; &Sigma; min(p, q). The two cancel, leaving max(0, p(x) &minus; q(x)).</p><p><b>Together:</b> min(p(x), q(x)) + max(0, p(x) &minus; q(x)) = p(x). If p is the larger, this is q + (p &minus; q); if q is, it is p + 0. Nothing about q is left: a poor drafter lowers how often a guess is kept, not what is written ({{Leviathan et al.|https://arxiv.org/abs/2211.17192}}, {{Chen et al.|https://arxiv.org/abs/2302.01318}}, found independently).</p></div></details>
+<p class="wrong"><b>Tempting, but wrong:</b> "when a guess is refused, just draw from the target." The 30 replacements would then split 15, 9 and 6, and the totals would be 35, 39 and 26 in place of 50, 30 and 20: words the drafter offers get counted twice, once when kept and once when redrawn.</p>
+<p><b>On the real models.</b> The figure shows one real place, where the 7B's favourite word is one the 0.5B never offers: only @@ex_a@@% of guesses survive.</p>
+<p><b>Checked by counting.</b> From that place, the loop wrote openings of 4 tokens under the rule, 200,000 of them, and the counts were compared with the 7B's exact probabilities. They differ by no more than chance explains. The wrong rule above, "just draw from the target", was caught at once: its counts lay over 20 times as far off as chance allows (the test is in the aside "The counting test in full").</p>
+<p>What stays the same is the distribution, not the text: with the same random seed, an answer may come out in other words.</p>
+<p class="slogan">The drafter sets the speed; the target sets the words.</p>
+<details class="why"><summary>The counting test in full</summary><div><p>A chi-square test sums how far the counts lie from what p predicts. Chance alone gives about one unit for each thing counted, and @@ex_df@@ things are counted here; the <b>p-value</b> is the share of honest runs that would look at least this far off. Besides this section's rule and the plain 7B, the table has two other exact rules (next aside) and two wrong ones.</p>
+<div class="tw"><table class="dl-t"><thead><tr><th>Rule</th><th>Openings</th><th>Chi-square (chance: about @@ex_df@@)</th><th>p-value</th></tr></thead><tbody>@@ex_rows@@</tbody></table></div><p>Context: the prompt and the first 145 tokens of lesson 2's greedy answer. Temperature 1, both models cut to their top 50 tokens (lesson 2's top-k), k = 3, so that rounds end in refusals, replacements and bonus tokens alike. p and q were computed once for each text and shared by all rules, so rounding differences between passes play no part. The @@ex_cat@@ openings that p expects at least 5 times (@@ex_mass@@% of the probability) are counted one by one, the rest together.</p><p>The first run, 40,000 openings, gave the rule a p-value of @@ex_p1@@. With four exact rules tested at once, one that low turns up in about @@ex_multi@@ of 100 such sets by chance alone, but this is the claim the lesson rests on, so it was tested again. Repeating a test until it pleases would be cheating. This repeat was fair: it was the only one, its seed and its size (five times the openings, where a real bias would show five times as clearly) were fixed before it ran, and both results are reported. Nothing showed: chi-square @@ex_x2@@ where chance gives about @@ex_df2@@ (more openings now pass the count of 5), p-value @@ex_p2@@; the control got @@ex_p2c@@. Had the first run's excess of @@ex_exc@@ been a bias, it would have come back as about @@ex_exc5@@. A test like this can only fail to find a bias, not prove there is none; the proof does that.</p></div></details>
+<details class="why"><summary>What vLLM does by default: a greedy draft under the same rule</summary><div><p>vLLM's drafter does not draw from q; it offers its top token. The rule still holds with q equal to 1 on that token: keep it with probability p(token), otherwise draw from p with that token removed. No table of q has to be stored. On text the 7B wrote at temperature 1, that keeps @@al_pg_chat@@% of guesses on <i>chat</i>, against @@al_ov_chat@@% for a draft drawn from q (means over @@al_n_chat@@ places; @@al_pg_edit@@% and @@al_ov_edit@@% on <i>edit</i>). A third exact way, used by llama.cpp unless told otherwise, draws the target's own token and keeps the guess only if the two are equal; with a drawn draft it keeps @@al_pq_chat@@% on <i>chat</i> (Advanced A3 compares the two rules).</p><p><b>Checked in vLLM too:</b> 20,000 five-token openings to one chat question at temperature 1 with top-k 50, with and without a drafter, compared two at a time by the same test. (Chance gives about 30 here, not @@ex_df@@: only about 30 openings came up often enough to be counted one by one.) Plain against the EAGLE-3 head of section 6: chi-square @@vx_ea_x@@ where chance gives about @@vx_ea_df@@ (p-value @@vx_ea_p@@). Plain against the 0.5B: @@vx_dr_x@@ against @@vx_dr_df@@ (@@vx_dr_p@@). Plain against plain again: @@vx_again_x@@ against @@vx_again_df@@ (@@vx_again_p@@). No difference shows (<code>src/runs/sd_exact_plain.json</code> and its neighbours).</p></div></details>
+<details class="dl-chk"><summary>Check yourself (optional)</summary><div><p>In the round-number case, how many of 100 guesses are kept, and how would you get that from the columns p and q alone?</p><details><summary>Answer</summary><div>20 + 30 + 20 = 70. For each word take the smaller of p and q and add: 0.2 + 0.3 + 0.2 = 0.7. That sum, the overlap of the two distributions, is what section 4 averages over the text.</div></details></div></details>
+<p class="recap"><b>So far:</b> keep a guess with probability min(1, p &divide; q), replace a refused one from the residual, and the output is the target's own distribution whatever the drafter is. Next: how many tokens does a pass then yield, and how many should we guess?</p>
+<p class="srcs">Sources: <code>src/code/sd_loop.py</code> steps exact, exact_big and alpha &rarr; <code>src/runs/sd_exact.json</code>, <code>sd_exact_big.json</code>, <code>sd_alpha.json</code>; vLLM's default: <code>vllm/config/speculative.py</code> (0.35.0), <code>draft_sample_method</code>; its drafter offers its plain top token by default and, set to "probabilistic", draws with the temperature only (<code>spec_decode/speculator.py</code>).</p>
 </section>
-</div><div class="s3R"><div class="s3side"><div class="card" id="sd-ytk-card">
-<h4>Tokens per pass saturate: long drafts stop paying, and &alpha; matters more than k</h4>
-<div class="ytk"><label for="sd-ytk-a">Acceptance &alpha;: <b id="sd-ytk-av"></b></label><input type="range" id="sd-ytk-a" min="0.3" max="0.97" step="0.01" value="0.8"></div>
-<div class="rd-svg" id="sd-ytk-svg"></div>
-<p class="small mute" id="sd-ytk-note"></p>
-</div>
-</div></div></div>
-<div class="s3sp"><div class="s3L"><section id="sd-s4b">
-<p><b>Real acceptance is anything but uniform</b>: near 1 inside a word or a repeated pattern, near 0 where the text could go many ways. Click a token in the coloured text to see the two distributions there.</p>
-<p><b>&alpha; follows the kind of token, not its position.</b> A long chain of thought does not wear a drafter down. Over 1.78 million verification rounds on MATH-500, with DeepSeek-R1-Distill-Qwen-7B as target and two independent 1.5B drafters, acceptance did not fall with position out to 8K tokens under greedy decoding and 12K under sampling, once a greedy repetition pathology was removed; rejections clustered instead on reflection tokens such as "wait", "however" and "check" ({{Speculative Acceptance Does Not Decay with Position, arXiv 2610.30644|https://arxiv.org/abs/2610.30644}}). That is the pattern in the coloured text: &alpha; drops at choices, wherever they fall.</p>
-</section></div><div class="s3R"><div class="s3side"><div class="card" id="sdr-pcard">
-<h4>&alpha; at every position of real text: high inside words and patterns, low at choices</h4>
-<div class="seg" id="sdr-text"></div>
-<div class="sd-strip sdr-strip" id="sdr-strip"></div>
-<div class="out" id="sdr-pstats"></div>
-<div class="sdr-bars" id="sdr-pbars"></div>
-<p class="small mute"><span class="meas">measured here</span> Text written by Qwen3-1.7B at temperature 1; each token coloured by &alpha; = &Sigma; min(p, q) for the Qwen3-0.6B draft at that position, dark green near 1, pale near 0. <span id="sdr-pnote"></span></p>
-</div>
-</div></div></div>
-<div class="s3sp"><div class="s3L"><section id="sd-s4c">
-<div class="sdpr" id="sd-pr2"><div class="q">Predict: on a story (the hardest text here), the 0.6B draft and the 1.7B target agree on about half the guesses at temperature 1 (mean &alpha; <span data-f="accStoryA"></span>). With k = 4, does the formula with the mean &alpha; over- or under-predict the tokens per step actually measured?</div>
-<div class="opts"><button data-a="0">Over-predicts</button><button data-a="1">About right</button><button data-a="2">Under-predicts</button></div><div class="rev" hidden></div></div>
-<p>With &alpha; measured as the mean over the guesses actually examined, the formula predicted the measured tokens per step with a median error of <span data-f="yieldMed"></span>% (largest <span data-f="yieldMax"></span>%) over all <span data-f="yieldN"></span> combinations of prompt, temperature and k run here <span class="meas">measured here</span>. The catch is that &alpha; itself cannot be predicted: it was <span data-f="accListA"></span> on the list and <span data-f="accStoryA"></span> on the story with the same two models. Measure it on a sample of your own traffic; engines report it (section 8).</p>
-</section></div><div class="s3R"><div class="s3side"><div class="card" id="sd-yield-card">
-<h4>With the measured mean &alpha;, the simple formula predicts real runs well</h4>
-<div class="seg" id="sd-yield-p"></div>
-<div class="seg" id="sd-yield-t"><button class="on" data-m="1">Temperature 1</button><button data-m="0">Temperature 0 (greedy)</button></div>
-<div class="rd-svg" id="sd-yield-svg"></div>
-<p class="small mute" id="sd-yield-note"></p>
-</div>
-</div></div></div>
-<section id="sd-s4d">
-<details class="dp"><summary>Acceptance can be attacked <span class="mute">(adversarial suffixes, 2026)</span></summary><div class="b"><p>Because acceptance depends on the text, text can be written to lower it: an adversarial suffix appended to attacker-controlled content (a retrieved page, a shared document) makes drafter and target disagree more often, in some cases until speculative decoding is slower than plain decoding; the suffixes survive sampling and transfer across drafters, and regularising them to keep output quality gives up most of the slowdown ({{Speedbumps (arXiv 2610.10929)|https://arxiv.org/abs/2610.10929}}). Per-request acceptance is worth monitoring for that reason too.</p></div></details>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">100 guesses, by hand: what is kept and what is added</div>
+<p class="setup">The three-word case. Each word: 100 &times; q offered (outline), kept (green), replacements (blue); the line marks 100 &times; p.</p>
+<div id="l10-hand" class="l10-fig"></div>
+<div class="rd-ph" style="margin-top:14px">One real place: the 7B's words against the 0.5B's</div>
+<p class="setup">After "... 3. **" in the polar-bear answer, temperature 1, both models cut to their top 50 tokens; the 12 tokens with the largest p + q.</p>
+<div id="l10-real" class="l10-fig"></div>
+<p class="an-cap">Green: the overlap, where a guess can be kept. Blue: the residual, what replacements are drawn from. Orange outline: what the 0.5B offers beyond what the 7B wants, refused.</p>
+</div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="l10-ytk">
+<h2><span class="num">4</span>Tokens per pass, and how many to guess</h2>
+<p class="dl-def"><b>The acceptance rate</b>, &alpha;: the probability that a guess is kept when the target gets to examine it (every guess before it was kept). <b>Tokens per pass</b>: the average number of tokens one round writes, the target's own included, so between 1 and k + 1.</p>
+<p><b>The question.</b> How much faster does a given drafter make the answer, and should it guess 2 tokens a round or 20?</p>
+<p><b>The worked instance.</b> On <i>chat</i> the 7B keeps @@a_chat_pct@@% of the 0.5B's examined guesses at temperature 0. With k = 4, the first guess survives with probability @@a_chat@@. The second counts only if both survive: @@a_chat@@ &times; @@a_chat@@ = @@a2@@. The third needs three in a row, @@a3@@, the fourth @@a4@@. The target's own token comes always. Add them up:</p>
+<div class="fm"><p class="eq">tokens per pass = 1 + &alpha; + &alpha;&sup2; + ... + &alpha;<sup>k</sup> = (1 &minus; &alpha;<sup>k+1</sup>) &divide; (1 &minus; &alpha;)</p>
+<p class="eq"><i>chat</i>, k = 4: 1 + @@a_chat@@ + @@a2@@ + @@a3@@ + @@a4@@ = @@ytk_f_chat@@; measured @@ytk_m_chat@@</p>
+<p class="eq"><i>edit</i>, k = 4, &alpha; = @@a_edit@@: @@ytk_f_edit@@; measured @@ytk_m_edit@@</p></div>
+<p><b>What the formula says.</b> More guesses help less and less: the sum never passes 1 &divide; (1 &minus; &alpha;): @@cap_chat@@ on <i>chat</i>, @@cap_edit@@ on <i>edit</i>. On <i>chat</i>, 8 guesses a round give @@ytk_m_chat8@@ tokens, barely more than 4 give; on <i>edit</i>, where the 0.5B is nearly always right because most of the answer stands in its prompt too, they give @@ytk_m_edit8@@ (both measured). The formula assumes the same &alpha; at every place; in this loop it is still within @@ytk_err@@%. (The acceptance vLLM prints is not &alpha;: aside.)</p>
+<p><b>What a round costs.</b> k passes of the drafter and one verification pass. In this loop a plain step of the 7B takes @@pl_ms@@ ms, one pass of the 0.5B @@dr_ms@@ ms, and the check of 4 guesses @@p5@@ ms. The speed-up is what a round writes against what it costs:</p>
+<div class="fm"><p class="eq">speed-up = tokens per pass &times; time of a plain step &divide; (k &times; time of a draft pass + time of the verification pass)</p>
+<p class="eq"><i>edit</i>, k = 4: @@ytk_m_edit@@ &times; @@pl_ms@@ &divide; (4 &times; @@dr_ms@@ + @@p5@@) = @@su_edit_pred@@; measured @@su_edit@@</p>
+<p class="eq"><i>chat</i>, k = 4: @@ytk_m_chat@@ &times; @@pl_ms@@ &divide; (4 &times; @@dr_ms@@ + @@p5@@) = @@su_chat_pred@@; measured @@su_chat@@</p></div>
+<p>So the hand-written loop makes <i>edit</i> faster and <i>chat</i> <b>slower</b>, though it writes @@ytk_m_chat@@ tokens a pass there (measured). The culprit is the drafter's time: the 0.5B is 14 times smaller than the 7B, but here its pass takes @@dr_pct@@% as long, likely because PyTorch starts each operation from Python, whatever its size (aside).</p>
+<p><b>So how many?</b> Where guesses are nearly always kept, many: on <i>edit</i> 8 was the best number tried. Where a third are refused, few: on <i>chat</i> none pays in this loop, and 2 to 4 are best in vLLM, where drafting is cheaper (section 5). To find yours, measure tokens per pass and speed at two or three values of k; stop where more guesses no longer raise the speed.</p>
+<p class="slogan">Tokens per pass is the income; drafting and checking are the bill.</p>
+<details class="why"><summary>vLLM reports 40% acceptance. Is &alpha; 0.4?</summary><div><p>No. Engines divide the kept guesses by <i>all</i> guesses made, including those after the first miss, which nobody examined. On <i>chat</i> with k = 4 that share is @@sh_chat@@%, while &alpha; is @@a_chat_pct@@%. The share falls as k grows; the 0.5B's &alpha; does not.</p></div></details>
+<details class="why"><summary>Why is the 0.5B's pass so slow here?</summary><div><p>Its weights are about 0.99 GB in bf16, a read of @@dr_read@@ ms at the card's bandwidth, a ninth of the @@dr_ms@@ ms measured. The rest is not the read: most likely (not profiled) it is PyTorch starting each layer's operations one by one from Python, which costs the same for a small layer as for a large one, and the 0.5B has 24 layers against the 7B's 28. Engines work to shrink that part (lesson 6); section 5 serves the same drafter in vLLM.</p></div></details>
+<details class="why"><summary>&alpha; is the overlap of the two distributions</summary><div><p>At one place, a guess drawn from q is kept with probability &Sigma; min(p, q), section 3's 0.7: 1 when the two models agree completely, 0 when they never want the same token. &alpha; is that number averaged over the places examined. On text the 7B writes at temperature 1 it is @@al_ov_chat@@% on <i>chat</i> and @@al_ov_edit@@% on <i>edit</i>. The loop at temperature 1 measured @@as_chat@@% and @@as_edit@@% with k = 4, and @@ys_chat@@ and @@ys_edit@@ tokens per pass, close to the greedy runs.</p></div></details>
+<details class="dl-chk"><summary>Check yourself (optional)</summary><div><p>A drafter costs nothing at all and a check costs @@pass5_x@@ plain steps. What &alpha; does it need to break even with k = 1?</p><details><summary>Answer</summary><div>Tokens per pass must reach the cost: 1 + &alpha; = @@pass5_x@@, so &alpha; = @@be1@@. A free drafter pays even when it is wrong most of the time. That is section 5's first idea.</div></details></div></details>
+<p class="recap"><b>So far:</b> &alpha; sets the tokens per pass, (1 &minus; &alpha;<sup>k+1</sup>) &divide; (1 &minus; &alpha;), and the drafter's own time decides whether they are worth it. Next: where do cheap, good guesses come from?</p>
+<p class="srcs">Sources: <code>src/code/sd_loop.py</code> steps greedy, sampled, alpha, pass &rarr; <code>src/runs/sd_greedy.json</code>, <code>sd_sampled.json</code>, <code>sd_alpha.json</code>, <code>sd_pass.json</code> (16 prompts of each workload, one run); the formula: {{Leviathan et al.|https://arxiv.org/abs/2211.17192}}, section 3.</p>
 </section>
-<div class="s3sp"><div class="s3R"><div id="stg-xo"></div></div><div class="s3L">
-<section id="sd-s5">
-<h2>5. What it costs, and the batch-size crossover</h2>
-<p>A step costs k draft passes plus one target pass over k + 1 tokens. Put the laptop's measured numbers in: the 0.6B draft costs c = <span data-f="cDraft"></span> of a 4B target pass (it is 15% of the target's parameters, not tiny), and checking 5 tokens costs t(5)/t(1) = <span data-f="ratio5"></span>. On the story (&alpha; around 0.5, k = 4): <span data-f="m1Story"></span> On a list, where the draft is right most of the time: <span data-f="m1List"></span> That is why the parent page measured slow-downs on free text and a gain only on a predictable list.</p>
-<div class="fm"><div class="eq">speed-up = E[tokens per step] &times; t(1) / ( k &middot; t<sub>draft</sub> + t(k + 1) )</div>
-<dl><dt>t(n)</dt><dd>time of one target pass over n tokens per sequence (section 1's curve)</dd><dt>t<sub>draft</sub></dt><dd>time of one draft pass; Leviathan et al. call t<sub>draft</sub>/t(1) the cost coefficient c</dd></dl></div>
-<p>Leviathan et al. assume t(k + 1) = t(1), which gives their speed-up (1 &minus; &alpha;<sup>k+1</sup>) / ((1 &minus; &alpha;)(kc + 1)), with c below 0.05 for their T5 drafts (though their own Table 4 gives 0.11 for T5-large). Neither assumption holds on the laptop.</p>
-<p><b>The batch-size crossover.</b> Serve B users at once (how an engine forms those batches is on {{Batching, KV cache and scheduling in depth|n:3c65c17b0d0d819db53bd2c48909e5b2}}) and the verification pass carries B &times; (k + 1) tokens. The weights are still read once per step, so plain decoding gets cheaper per token as B grows, but the flat part of section 1's curve is used up by the batch itself (Fig. 3): once B tokens fill the arithmetic, every extra guessed token costs real compute, and rejected guesses are pure waste. <span class="hl">Speculation trades idle arithmetic for latency, and a full batch has no idle arithmetic.</span></p>
-<ol class="sx" id="sx-xo">
-<li><b>One user, plain decoding.</b> On the H100 model a step reads Llama 3.1 8B's FP8 weights in 3.44 ms (the glass), while one token's arithmetic takes 0.02 ms (the blue sliver); with the fixed 2.5 ms per step (the grey base) the step takes 5.94 ms. The chip idles.</li>
-<li><b>One user, k = 4 guesses.</b> Five tokens of arithmetic take 0.12 ms, still far inside the 3.44 ms read, so the check is free: the step costs 5.94 ms plus 1.19 ms of drafting (gold, 0.05 of a step per guess) and yields 3.36 tokens at &alpha; = 0.8: <b>2.80x</b>.</li>
-<li><b>16 users.</b> The read grows to 4.19 ms (16 KV caches of 1,024 tokens join the weights); the arithmetic grows to 0.39 ms, and to 1.94 ms with the guesses, still inside: <b>2.80x</b>.</li>
-<li><b>64 users.</b> Now the guesses' arithmetic (7.78 ms) is longer than the read (6.59 ms): the speculative step grows to 10.28 ms against 9.09 ms plain, and the speed-up starts to fall: <b>2.53x</b>.</li>
-<li><b>256 users.</b> The plain step is still memory-bound (6.22 ms of arithmetic under a 16.21 ms read), but with the guesses the arithmetic takes 31.12 ms: every guessed token now costs real time and every rejected one is waste: <b>1.68x</b>, and falling as B grows.</li>
-<li><b>Long context.</b> At 8,192 tokens per sequence each step also reads far more KV cache (29.03 ms at 64 users), so the guesses fit under the read again: 2.80x at every batch shown. 256 sequences of 8,192 tokens would need 275 GB of KV cache, more than one H100 holds (80 GB, {{Memory technology|n:3f05c17b0d0d818ab063e327e3d7009f}}).</li>
-</ol>
-<p class="small mute"><span class="der">derived</span> Fig. 3 is the page's H100 cost model (the cost model below, H100 setting, with &alpha; 0.8, k 4, draft cost 0.05, context 1,024): Llama 3.1 8B FP8 on one H100, the parent's Capacity planner constants. Not run here. Read it for why the speed-up falls, not for the batch size where it falls: measured crossovers come much earlier (this laptop's runs and the published GPU results, next).</p>
-</section>
-</div></div>
-<div class="s3sp"><div class="s3L"><section id="sd-s5b">
-<p><span data-f="xText"></span></p>
-<div class="co"><div class="t">What the published GPU results say</div>The same crossover appears in every measured source, further out because an H100 stays memory-bound longer. EAGLE-3 in SGLang on one H100 (Llama 3.1 8B, MT-Bench): 1.81x throughput at batch 2, 1.48x at 16, 1.38x at 64; the older EAGLE fell below 1x from batch 24 ({{EAGLE-3, Table 3|https://arxiv.org/abs/2503.01840}}, measured by the SGLang team). DFlash on one B200 with Qwen3-4B: 4.8x at concurrency 1, 2.9x at 32 ({{DFlash, Table 3|https://arxiv.org/abs/2602.06036}}, <span class="vend">authors</span>). vLLM's own blog: 1.5x to 2.8x at QPS 1, but 1.4x to 1.8x slower at high QPS on Llama 3 70B, 4x H100 ({{2024-10-17|https://vllm.ai/blog/2024-10-17-spec-decode}}, <span class="vend">vendor</span>). On an L40S at QPS 16, even k = 1 cost 14% ({{TurboSpec|https://arxiv.org/abs/2406.14066}}, <span class="vend">vLLM authors</span>). SGLang: up to 60% more output throughput for DeepSeek V3 with MTP at 2 concurrent requests per GPU, 14% at 128 ({{LMSYS, 2025-07-17|https://www.lmsys.org/blog/2025-07-17-mtp}}, <span class="vend">vendor</span>). No benchmark across batch sizes by a party that is neither vendor nor author was found. Every headline number in section 6 is at batch 1 unless stated: measure at your real concurrency.</div>
-</section></div><div class="s3R"><div class="s3side"><div class="card" id="sd-xr-card">
-<h4>On the laptop the draft never pays, and its loss grows with users</h4>
-<div class="rd-svg" id="sd-xr-svg"></div>
-<p class="small mute" id="sd-xr-note"></p>
-</div>
-</div></div></div>
-<div class="s3sp"><div class="s3L"><section id="sd-s5c">
-<p><b>Two things move the crossover out.</b> <i>Long contexts:</i> every sequence's KV cache is also read each step, a read that grows with batch size times context length, so at long context a big batch is still memory-bound and verification is cheap again; MagicDec reports up to 2.51x for Llama 3.1 8B at batch 32 to 256 on 8x H100 with long contexts ({{Sadhukhan et al., ICLR 2025|https://arxiv.org/abs/2408.11049}}, <span class="vend">authors</span>). <i>Cheaper drafts and adaptive length:</i> a drafter whose cost does not grow with k (block diffusion), and choosing k per step from the load (TurboSpec, SGLang's adaptive table, vLLM's batch-size schedule, DSpark's per-request verification length) keep the gain at low load and avoid the loss at high load.</p>
-<p><b>A sparse MoE target bends the model.</b> Verifying k + 1 tokens routes them to more experts than one token, so counting activated-expert bytes predicts a speed-up that is poor at batch 1, peaks at a middle batch and then falls. Across 10 MoE models (30B to 1T parameters, 8 to 512 experts, each with its own EAGLE, EAGLE-3 or MTP drafter, k = 3, H100 and B200), coarse-expert models (Mixtral 8x7B, Qwen2-57B) followed that curve, but fine-grained ones (Qwen3-30B, Qwen3-235B, Kimi-K2.5) mostly did best at batch 1: their MoE layers take a smaller share of step time than of weights (MoE kernels use bandwidth better than attention, and L2 absorbs repeated reads of co-routed experts), and draft tokens share experts more than independent routing assumes ({{Ranjan et al., Cohere, NeurIPS 2026 (arXiv 2610.38981)|https://arxiv.org/abs/2610.38981}}, <span class="vend">authors</span>; speed-ups shown only in figures and kernel-dependent). For an MoE target, estimate t(B, k + 1) from measured kernel time, not from expert bytes.</p>
-</section></div><div class="s3R"><div class="s3side"><div class="card" id="sdx-card">
-<h4>The crossover as a cost model: move &alpha;, k and the drafter's cost, then switch to an H100</h4>
-<p class="small">Predict first: on the H100 setting, which moves the crossover further out, a longer context or a larger k?</p>
-<div class="fm"><div class="eq">speed-up(B) = E[tokens per step] &times; t(B, 1) / ( k &middot; t<sub>draft</sub>(B) + t(B, k + 1) )</div>
-<dl><dt>B</dt><dd>sequences decoding together (users in the batch)</dd><dt>t(B, n)</dt><dd>one target pass over n tokens for each of B sequences</dd></dl></div>
-<div class="seg" id="sdx-hw"></div>
-<div class="seg" id="sdx-pre"></div>
-<div class="ctl">
-<label>Acceptance &alpha;: <b id="sdx-av"></b><input type="range" id="sdx-a" min="0" max="0.95" step="0.01" value="0.6"></label>
-<label>Guesses per step k: <b id="sdx-kv"></b><input type="range" id="sdx-k" min="1" max="8" step="1" value="3"></label>
-<label>Draft cost per guess, as a fraction of t(B, 1): <b id="sdx-cv"></b><input type="range" id="sdx-c" min="0" max="0.6" step="0.01" value="0.3"></label>
-<label id="sdx-ctxl">Context length (tokens): <b id="sdx-ctxv"></b><input type="range" id="sdx-ctx" min="0" max="7" step="1" value="2"></label>
-</div>
-<div class="out" id="sdx-stats"></div>
-<div class="sd-svg" id="sdx-svg"></div>
-<p class="small mute" id="sdx-note"></p>
-<p class="small">On the laptop setting the model gets the shape right and the absolute numbers wrong: it leaves out llama-server's per-step overhead (the note above says by how much), so read it for shape. The H100 setting is derived from the parent's Capacity planner constants, not run here.</p>
-</div>
-</div></div></div>
-<section id="sd-s5d">
-<details class="dp"><summary>The measured server runs behind both charts <span class="mute">(setup, absolute throughput, load)</span></summary><div class="b">
-<p>llama-server (llama.cpp b11146, Metal) serving Qwen3-4B Q4_K_M with 16 slots, and 1, 2, 4, 8 and then 16 closed-loop clients in turn, each sending a different prompt from a mixed pool of 16 (code, explanations, stories, lists), greedy, 192 tokens per answer. Three servers: no draft; the Qwen3-0.6B Q4_K_M draft (<code>--spec-type draft-simple</code>, k = 3, the default); and the same draft under llama-server's <code>--spec-synth-len 4.5</code> benchmarking mode (k = 4), which runs the real draft but accepts guesses at random so the mean acceptance length is fixed at 4.5 (its output text is not valid). Idle slots do no work, so one 16-slot server serves every user count. The whole sweep ran twice per server; the machine was shared, so the load average is recorded with each run and the spread between the two sweeps is shown.</p>
-<div class="seg" id="sdx-mm"></div>
-<div class="sd-svg" id="sdx-msvg"></div>
-<div class="tw"><table class="tbl-sm" id="sdx-tbl"></table></div>
-<p class="small mute" id="sdx-mnote"></p>
-</div></details>
-<details class="dp"><summary>Does the drafter need a long context of its own? <span class="mute">(2026 result)</span></summary><div class="b"><p>No. A drafter that attends over the full prefix inherits the target's context cost and its speed-up erodes, then reverses, at ultra-long context, but target-conditioned drafters (EAGLE-style heads) already read the target's hidden states over the whole prefix. Frozen short-context drafters with a bounded attention cache and rotary positions re-based into their trained range kept their short-context speed-up flat from 4k to two million tokens across three target-drafter pairs and five corpora, at a cost of at most 0.16x of speed-up at short length ({{Long-Context Drafting Does Not Require Long-Context Drafters (arXiv 2610.20865)|https://arxiv.org/abs/2610.20865}}, <span class="vend">authors</span>).</p></div></details>
-</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">More guesses, fewer extra tokens, a growing bill</div>
+<p class="setup">The course's PyTorch loop: the 0.5B drafts for the 7B, temperature 0, 16 prompts of each workload, up to 256 tokens, one run. Lines: the formula with the measured &alpha;; dots: measured.</p>
+<div id="l10-yk" class="l10-fig"></div>
+<div id="l10-ms" class="l10-fig"></div>
+<p class="an-cap">Top: on <i>chat</i> the curve is flat after a few guesses. Bottom: each guess costs a draft pass, so on <i>chat</i> more guesses make each token slower; the dashed line is the 7B alone.</p>
+</div></div></div></div>

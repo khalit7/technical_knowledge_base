@@ -35,7 +35,7 @@
     if(k===0)R.label([X[0]-G,.6,0],'1 token of arithmetic: '+f1(S1[0].p.tc)+' ms of '+f1(S1[0].p.tm)+' ms',{al:'left',dx:30,fs:12.5,b:1,c:P.acc,a:e,wide:1});
     if(k===5)R.label([0,3.4,0],'context '+(e<.5?'1,024':'8,192')+' tokens',{fs:13,b:1,c:P.ink,wide:1})}
   const full={cam:[.25,.38],bounds:[[-5.0,0,-.5],[5.0,3.3,.8]]};
-  S3.stage({id:'stg-xo',list:'sx-xo',fig:'Fig. 3 · one step\'s time as the batch grows (H100, derived)',cam:full.cam,bounds:full.bounds,aspect:.5,dur:1600,hold:5200,draw,
+  S3.stage({id:'stg-xo',list:'sx-xo',fig:'Fig. A3 · one step\'s time as the batch grows (H100, derived)',cam:full.cam,bounds:full.bounds,aspect:.5,dur:1600,hold:5200,draw,
     margin:w=>w<520?[18,10,40,10]:[20,16,44,16],
     view:k=>k<=1?{cam:[.3,.4],bounds:[[-5.4,0,-.5],[-3.0,.8,.8]]}:k===2?{cam:[.28,.4],bounds:[[-5.0,0,-.5],[-.4,1.0,.8]]}:k===3?{cam:[.26,.38],bounds:[[-5.0,0,-.5],[2.6,1.4,.8]]}:full});
 })();

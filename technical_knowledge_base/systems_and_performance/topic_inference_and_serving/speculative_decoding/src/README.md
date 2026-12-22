@@ -2,6 +2,68 @@
 
 Child page of Topic: inference-and-serving. A new page (no old Notion text). Built 2026-10-08.
 
+## Rebuilt as lesson 10 (2026-12-22, from-zero course)
+Row 10 of the inference and serving course (`../../src/course.md`), rebuilt in place; plan in `lesson_plan.md`. **Everything below this section describes the earlier page, which is now the Advanced tab** (A0 to A8; old "Reading section n" = A n, the opening = A0).
+
+**What changed**
+- New Reading tab (`parts/20_read_a` to `_e`): opening with a puzzle in three measurements, 7 core ideas (the verification pass; greedy draft and verify; accept or resample; tokens per pass; n-gram lookup and a draft model; EAGLE-3 and multi-token prediction; the crossover), a summary with a choosing table. All numbers from the desk (Qwen2.5-7B-Instruct bf16, one RTX 5090).
+- The earlier Reading moved whole to Advanced (`parts/30_tab_adv_a` to `_e`), each section opening with the lesson section it extends. Corrected there: acceptance length is defined once (the target's own token included; A7 counts accepted guesses only and says so); the H100 model's 3.44 ms explained (9.08 GB file + 0.13 GB of KV at 80% of 3.35 TB/s; it overcounts the input table by about 0.4 ms); one-paper 2026 results in closed asides; engine matrix re-read on 2026-12-22 (vLLM v0.35.0, SGLang v1.0.1, llama.cpp b13525). New closed block at the end of A8: common questions, short answers (restores the interview answers the 2026-10-23 rebuild had labelled fat).
+- Re-measured, not taken from the plan: every served figure (the plan's 3.5 times on *edit* and 1.7 on *chat* came from the world's one-run probe).
+
+**Scripts (`code/`) and runs (`runs/`)**
+| Script | GPU | Writes | What |
+|---|---|---|---|
+| `sd_loop.py` | yes | `sd_pass`, `sd_greedy`, `sd_sampled`, `sd_alpha`, `sd_exact`, `sd_exact_big` | the hand-written loop (`speculate` is the code on the page) in PyTorch/transformers, eager: pass times, 16 + 16 prompts at k = 1 to 8, acceptance by three rules, the counting test |
+| `sd_align.py` | no | (big, outside the repo) | the 0.5B with its token table padded from 151,936 to 152,064 rows, for vLLM |
+| `sd_vllm.py` | yes | `sd_refuse`, `sd_vllm_*`, `sd_exact_*` | vLLM 0.35.0 with each drafter; configurations in its docstring |
+| `sd_lookup.py` | no | `sd_lookup` | n-gram lookup by hand on the two recorded answers |
+| `sd_numbers.py` | no | `out/l10.json`, `parts/22_js_l10_data.js` | every number the Reading tab prints (`@@key@@`); an unknown key stops the build (`SD_DEV=1 bash build.sh` marks it instead) |
+
+GPU work ran under the bench lock (`../../src/world/gpu.sh inf-l10 ...`), one job at a time.
+
+**The counting test's follow-up.** In `sd_exact.json` the main rule (standard) got p = 0.016 with 40,000 openings. One follow-up was fixed before it was run (a new seed, 200,000 openings, the control and the standard rule only: `exact_big`); both results are on the page.
+
+**Length.** Before: Reading 36 min core + 8 closed (8,241 + 1,832 words), Drafters measured 5. After: Reading 29 + 13, Advanced 34 + 14, Drafters measured 5 (`set_times.py` writes the times). 29 minutes for 7 ideas is right for the course (its lessons run 32 to 45): each idea has one worked case, one measurement, one picture; proofs, vocabularies, the test's method and engine details sit in closed asides.
+
+**Ledger.** 342 units: core 9, depth 301 (now in Advanced or Drafters measured), volatile 10, fat 22 (navigation, headings, animation labels, old tab descriptions). 30 units labelled fat in 2026-10 (interview answers, common mistakes) are back in A8's closed block.
+
+**Findings worth knowing**
+- One user, 4 guesses, against no guesses: lookup 3.04 (*edit*) and 1.10 (*chat*), the 0.5B 2.74 and 1.63, EAGLE-3 2.04 and 1.70. The same 0.5B pair gives 0.82 on *chat* in the eager hand loop: its draft pass is 5.50 ms there.
+- On *chat* every drafter is below plain at 64 users (0.91, 0.81, 0.51) and at 256 (0.61, 0.51, 0.31); on *edit* the 0.5B still breaks even at 256 (1.03).
+- Tokens a pass does not depend on the load; the step's price does.
+
+**Checks (2026-12-22, full build).** term_order 0 problems, checkpage fail=0 emdash 0 errbox 1 buddy 1 clipped 0, ledger problems 0, check_ui OK, check_stages problems 0, check_data and recompute bad=0. `verify_layout.mjs` lists 3 problems, all the AI buddy's failed fetch of kb_index.json on file:// (published lesson 9 lists the same three).
+
+## Review round 1 (2026-12-22)
+Cold read: section 6 at 3, the others 4 or 5; expert check: method, formulas and desk numbers right, five corrections. No GPU run was needed.
+- **Section 6 rewritten**: one round of the head, guess by guess, read from vLLM's `llama_eagle3.py` and `target_dependent_ar/speculator.py` and from the paper's section 3.1. New `code/sd_places.py` -> `runs/sd_places.json`: the share of guesses kept at each place, from the 10-second lines of the k = 8 servers' logs (windows wholly inside one level, 57 to 96% of its rounds; the run totals agree within 2.2%). Head 54, 52, 50, 55% on *chat* and 76, 61, 50, 51% on *edit*; the 0.5B 67, 69, 70, 72 and 98, 98, 99, 98. The same script shows the head's 32,000-token list holds 96% of the tokens in the *edit* prompts, so the small vocabulary is not why it copies badly; the reason is unknown and the page says so.
+- **Corrected**: the head's layers are the 2nd, 14th and 25th (the card counts from 0); the DeepSeek-V3 pair (+60%, +14%) is two setups, now only in A5 with both; T5-XXL is not too big for a card; the vLLM sampling check used top-k 50; A5 and A8 name the right Reading sections.
+- **Not applied as asked**: "p and q are taken after the same temperature, top-p and top-k" is not what vLLM does (its drafter applies only the temperature, and the rule needs no match), so the page says p is taken after them and q is whatever the drafter draws from.
+- **Why an answer's numbers differ**: 8,784 tokens a second at 256 users against lesson 3's 4,128 is the prompts (57 tokens against 512), on the same kernels. The 0.5B's longer step on *edit* (17.29 against 16.29 ms) is mostly the first token's time spread over 49 steps an answer in place of 84; the median gap between chunks is 16.26 against 15.94 ms.
+
+## Review round 2 (2026-12-22)
+Section 6 at 3 to 4, the rest 4 or 5. Checked before applying: the head runs over the prompt and the kept tokens with the 7B's states (`_prefill` in `target_dependent_ar/speculator.py`), and with 0 guesses it still does so once a step. Lookup's places on *edit* are now in `sd_places.json`. (A sum added to section 7 in this round was wrong and is gone, see round 3.)
+
+## Review round 3 (2026-12-22)
+Section 6 at 3 for its order alone, the rest 4 or 5.
+- **Section 6 reordered**: one position (what goes in, what comes out), then the same at every earlier position (the cache), then guess 1 as the newest position, then guesses 2 to 4.
+- **Section 7**: "read plus arithmetic at 166 TFLOP/s" counted the read twice (lesson 3 divides by whole steps; its decode-only run of 128 tokens takes about 14 ms where that sum says 19). The main line now gives the reason in words. The aside has the whole-step sum with the prompt tokens: 117.0 against 116.4 ms at 256 users, short at 64 (29.9 against 34.6; 12.9 against 19.2), the rest not separated. Do not teach "read plus arithmetic" as a rule.
+- The schedule at 256 users is level with plain within the spread of the repeats.
+- **The rule in code** now draws its guesses from q and returns `own`.
+
+## Review round 4 (2026-12-22)
+Expert: small errors only. Section 6 still at 3 after three rewordings, so material went out of its main line: the pairs, the cache and the squeezing matrix are in the aside "What is in the head's cache?", the shares by place in "How often is a guess kept at each place?". Section 7 says that a step grows well before the arithmetic sets the pace. `code/rule_toy.py` now reads the code from the page's own text and runs it.
+
+## Final polish after round 5 (2026-12-22)
+Small edits only (every section at 4 or 5). Corrected in the cache aside of section 6: outside the guessing a pair is a token the 7B has read and the next one (guesses 2 to 4 write to the cache too, and the run after the check overwrites them), and working memory also takes card room. Added in a clause each: the head puts out a vector (scores are computed from it), MTP's place in the example and its input, the head's cache room against the 0.5B's, q = 1 on the three-word table, why the crude schedule loses at 64 users, why the 0.5B's pass is slow (likely), and that a shorter plain step leaves less to win (section 4's formula, not measured).
+
+## GPU runs of 2026-12-22, 08:04 to 09:10 (the ones paused overnight, all done)
+Commands from `src/`, `export KB_SCRATCH=~/kb_data/inference/scratch`, `R="sh ../../src/world/gpu.sh inf-l10 ~/kb_data/inference/venv/bin/python"`: `$R code/sd_vllm.py sched`; `eagle_k1 eagle_k2 eagle_k3 eagle_k6 eagle_k8`; `ngram_k2 ngram_k8 ngram_k16 draft_k2 draft_k8`; `$R code/sd_loop.py exact_big`. Docker labs of another course ran on the CPU: 1-minute load average 1.4 to 13.5 on 32 threads, recorded per repeat (`load_average_1min`).
+- **Controls** (added): `plain_day` and `eagle_k4_day` repeat last night's runs on three levels beside this load: medians within 0.5%. So the night's and the day's runs are compared directly.
+- **Repeated for spread**: `ngram_k8` and `ngram_k16` on *edit* spread 13% and 18%; `ngram_k8_day` and `ngram_k16_day` give the same speed repeat by repeat, so the spread is the texts each repeat draws, not the machine.
+- **What they changed on the page**: the crossover depends on the number of guesses (the head with 1 guess still gains 1.12 times at 64 users on *chat*, 4 guesses 0.81), so section 7 now says guess less first, then stop; the crude schedule does worse than expected exactly at 64 users (0.91), because guessing resumes whenever 63 are running; lookup with 16 guesses reaches 4.79 times on *edit*.
+- **exact_big**: standard rule p = 0.79 (chi-square 1,166 for 1,206), control 0.28; the first run's 0.016 did not come back. Both are on the page.
+
 ## Shape (since the 2026-10-23 rebuild)
 Teaching contract (`.claude/skills/explainer-page/teaching/teaching-contract.md`). Tabs: Reading, Drafters measured, Further reading.
 Reading: the idea in one screen (core sentence, static hero of one step against plain decoding, You need, new terms), then

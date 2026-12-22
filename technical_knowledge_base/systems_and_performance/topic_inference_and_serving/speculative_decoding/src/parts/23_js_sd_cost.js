@@ -24,7 +24,7 @@
       SD.chart(el,{series:[{pts:ns.map(n=>[n,SD.h100t(1,n,1024)]),color:'var(--c2)',label:'Llama 3.1 8B FP8 on one H100, context 1,024 (derived)'},
         {pts:ns.map(n=>[n,SD.h100t(1,1,1024)*n]),color:'var(--mute)',dash:'4 4',w:1.2,label:'n separate one-token passes'}],
         xlog:true,ylog:true,xmin:1,xmax:512,ymin:3,ymax:4000,xticks:[1,2,4,8,16,32,64,128,256,512],xlab:'tokens in the pass (n)',ylab:'ms per pass',legend:true,aria:'pass time against tokens, H100 derived'});
-      note.innerHTML='<span class="der">derived</span> step = max(bytes / (0.8 &times; 3.35 TB/s), FLOPs / (0.345 &times; 1,979 TFLOP/s)) + 2.5 ms, the parent\'s @@CAPP@@ constants calibrated on MLPerf vLLM runs on H100 (weights '+SD.fmt(H.wbytes/1e9,2)+' GB, KV '+SD.fmt(H.kvtok/1024)+' KiB per token). Not run here.';
+      note.innerHTML='<span class="der">derived</span> step = max(bytes / (0.8 &times; 3.35 TB/s), FLOPs / (0.345 &times; 1,979 TFLOP/s)) + 2.5 ms, the root page\'s @@CAPP@@ constants calibrated on MLPerf vLLM runs on H100 (weights '+SD.fmt(H.wbytes/1e9,2)+' GB, KV '+SD.fmt(H.kvtok/1024)+' KiB per token). Not run here.';
       note.innerHTML=note.innerHTML.replace('@@CAPP@@','<a href="https://app.notion.com/p/3c65c17b0d0d81c08b3bc95ff45c7b13" target="_blank" rel="noopener noreferrer">Capacity planner</a>');
     }
   }

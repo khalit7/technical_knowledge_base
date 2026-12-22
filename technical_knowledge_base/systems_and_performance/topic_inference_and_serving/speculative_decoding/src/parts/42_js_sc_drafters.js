@@ -59,7 +59,7 @@
       lab(R,[XB(7.5),.12,ZR],'block of 16 in one pass · '+meas.df.code.toFixed(2)+' on code, '+meas.df.story.toFixed(2)+' on a story',{dy:30,b:1,c:P.c1,a:e,wide:1})}
   }
   const full={cam:[.3,.5],bounds:[[-5,0,-2.4],[4.4,2.4,2.3]]};
-  S3.stage({id:'stg-dr',list:'sx-dr',fig:'Fig. 4 · where each drafter gets its guesses',cam:full.cam,bounds:full.bounds,aspect:.55,dur:1600,hold:5000,draw,
+  S3.stage({id:'stg-dr',list:'sx-dr',fig:'Fig. A4 · where each drafter gets its guesses',cam:full.cam,bounds:full.bounds,aspect:.55,dur:1600,hold:5000,draw,
     margin:w=>w<520?[16,10,30,10]:[18,16,34,16],
     view:k=>k===0?{cam:[.2,.55],bounds:[[-5,0,.8],[4.4,1,2.6]]}:k===2||k===4?{cam:[.3,.4],bounds:[[-2.4,0,-1.2],[4.4,2.8,2.4]]}:full});
 })();

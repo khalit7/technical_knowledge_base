@@ -58,7 +58,7 @@
         R.label([X0,.22,z],nm,{al:'right',dx:-8,fs:12.5,c:P.ink,grp:'t'});R.label([xx,.22,z],tot.toFixed(2)+' passes',{al:'left',dx:8,mono:true,fs:12.5,b:1,c:j===0?P.mute:j===1?gr:P.bad,a:e})})}
   }
   const full={cam:[.28,.62],bounds:[[-5.6,0,-2.0],[3.4,1.5,1.9]]};
-  S3.stage({id:'stg-hero',list:'sx-hero',fig:'Fig. 1 · one round of speculation, real tokens',cam:full.cam,bounds:full.bounds,aspect:.52,dur:1600,hold:5200,draw,
+  S3.stage({id:'stg-hero',list:'sx-hero',fig:'Fig. A1 · one round of speculation, real tokens',cam:full.cam,bounds:full.bounds,aspect:.52,dur:1600,hold:5200,draw,
     margin:w=>w<520?[16,10,14,10]:[18,16,16,16],
     view:k=>k===1?{cam:[.4,.55],bounds:[[-5.4,0,-.6],[2.6,1.2,1.8]]}:k===3||k===4?{cam:[.2,.5],bounds:[[-2.6,0,-2.2],[3.2,1.8,1.8]]}:k===5?{cam:[0,1.3],bounds:[[-6.2,0,2.0],[2.2,.4,4.0]]}:full});
 })();

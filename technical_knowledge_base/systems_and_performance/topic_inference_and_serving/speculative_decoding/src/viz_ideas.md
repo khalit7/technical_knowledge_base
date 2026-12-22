@@ -58,3 +58,18 @@ rule as a positive control, so a pass means something.
 | R7 | 3D for the pass-time curve, the tokens-per-pass bars, the yield chart, the measured crossover chart and the cost model | | rejected: curves and log axes read best flat; each stays 2D in the right column |
 | R8 | 3D for the p and q overlay of the rule animation | | rejected: the overlap min(p, q) is read off two bars on one axis; depth would hide it |
 | R9 | 3D for the alpha-coloured text and the real step strip | | rejected: text is the content; kept as HTML |
+
+## 2026-12-22 lesson 10 (the new Reading tab; the visuals above are in Advanced)
+| # | Idea | Placement | Status |
+|---|---|---|---|
+| 19 | Speed against no guesses, three situations (edit, chat, 256 users) | opening | built (static bars, measured) |
+| 20 | Time of one pass against its tokens, with the two floors and n separate passes | 1 | built (log axes, measured) |
+| 21 | Rounds of a real answer, draft then check, two answers | 2 | built (stepper, plays in view): the order of events is the point |
+| 22 | 100 guesses by hand: offered, kept, replaced, target | 3 | built (static) |
+| 23 | One real p and q as overlap, residual, refused | 3 | built (static, measured) |
+| 24 | Tokens per pass and time per token against k | 4 | built (static, formula and dots) |
+| 25 | Lookup rounds on the text to correct; speed by drafter | 5 | built (HTML strips, bars) |
+| 26 | Where the EAGLE-3 head reads; tokens a second against k | 6 | built (diagram, chart) |
+| 27 | Speed-up against users, chat and edit, with the schedule | 7 | built (static, measured) |
+| 28 | One round as a picture | summary | built |
+| R10 | 3D for any of these | | rejected: no quantity needs depth; Advanced keeps the 3D round |

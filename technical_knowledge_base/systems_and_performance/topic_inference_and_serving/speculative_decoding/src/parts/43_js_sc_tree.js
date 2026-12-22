@@ -49,7 +49,7 @@
   }
   const ph=()=>{const c=document.querySelector('#stg-tree canvas');return c&&c.clientWidth<520}; // a phone: the rows turn into depth so the tiles draw larger and their labels stack
   const full={cam:[.22,.88],bounds:[[-5.9,0,-2.6],[4.0,.6,2.5]]};
-  const st=S3.stage({id:'stg-tree',list:'sx-tree',fig:'Fig. 5 · chain against tree, real models, greedy',cam:full.cam,bounds:full.bounds,aspect:.6,dur:1500,hold:5000,draw,
+  const st=S3.stage({id:'stg-tree',list:'sx-tree',fig:'Fig. A5 · chain against tree, real models, greedy',cam:full.cam,bounds:full.bounds,aspect:.6,dur:1500,hold:5000,draw,
     margin:w=>w<520?[16,10,24,10]:[18,16,28,16],
     view:k=>ph()&&k<5?{cam:[1.0,.95],bounds:k===3?[[-4.2,0,-2.8],[6.6,.6,1.3]]:k===4?[[-5.9,0,-2.6],[5.4,.6,2.5]]:full.bounds}:k===3?{cam:[.22,.9],bounds:[[-5.9,0,-2.8],[6.6,.6,2.5]]}:k===4?{cam:[.22,.88],bounds:[[-5.9,0,-2.6],[5.4,.6,2.5]]}:k===5?{cam:[.2,.45],bounds:[[-3.2,0,-.2],[3.4,1.9,1.0]]}:full,
     onStep:()=>{try{readout()}catch(err){}}});
