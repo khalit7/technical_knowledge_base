@@ -13,8 +13,9 @@ Khalid's answers (2026-12-21): from zero; maths for an AI/ML engineer first, but
 | Lesson 0 (root) | PUBLISHED 2026-12-22 | passed in round 2, polish checked by the expert |
 | Lesson 1 | PUBLISHED 2026-12-22 | passed in round 4, polish checked by the expert; Notion 43e5c17b0d0d81319bf8c4dcb308ff6f |
 | Lesson 2 | PUBLISHED 2026-12-22 | passed in round 2, polish checked by the expert; Notion 43e5c17b0d0d81fda44addf0b5dee0b2 |
-| Lesson 3 | round 2 fixes running 2026-12-22 | section 6 changes approach (picture first on a plain matrix) |
-| Lessons 4 and 5 | authors running 2026-12-22 | brief_l4.txt, brief_l5.txt; briefs 6, 7 and 12 are ready |
+| Lesson 3 | PUBLISHED 2026-12-22 | passed in round 3, polish checked by the expert; Notion 43e5c17b0d0d8141a8fdf05fd620dd38; Part 1 complete |
+| Lesson 4 | first review running 2026-12-22 | folder derivatives_and_gradients |
+| Lessons 5 and 7 | authors running 2026-12-22 | brief_l5.txt, brief_l7.txt; briefs 6 and 12 are ready |
 
 Notes for later briefs (from the world's report and the lead's look at the drawings):
 - Lesson 3: in the grid drawing the two "where ... goes" labels crowd the area label; place them by hand.

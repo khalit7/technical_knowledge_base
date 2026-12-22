@@ -1,0 +1,84 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<p>True and useful, and not needed to follow the lesson. Each section names the part of the lesson it extends.</p>
+<section id="ma-four">
+<h2>One product, read in four ways</h2>
+<p><i>Extends sections 2 and 7.</i> Papers rewrite the same product in whichever form suits them. On two small matrices:</p>
+$$A B = [m 1 2; 3 4] [m 5 6; 7 8] = [m 19 22; 43 50]$$
+<div class="tw"><table class="mx-t"><thead><tr><th>Reading</th><th>On these numbers</th><th>Where you meet it</th></tr></thead><tbody>
+<tr><td><b>Row times column</b>: each entry is a dot product</td><td>row 1 with column 1: 1 × 5 + 2 × 7 = 19</td><td>attention scores: every query (a row) against every key (a column)</td></tr>
+<tr><td><b>Columns</b>: each column of the result is a mix of $A$'s columns</td><td>column 1: 5 × (1, 3) + 7 × (2, 4) = (19, 43)</td><td>what a layer can produce: only mixes of its weight matrix's columns</td></tr>
+<tr><td><b>Sum of outer products</b>: column $k$ of $A$ times row $k$ of $B$, added over $k$</td><td>$[m 5 6; 15 18] + [m 14 16; 28 32]$</td><td>LoRA's update, the gradient of a layer over a batch, and the SVD of lesson 9</td></tr>
+<tr><td><b>Composition</b>: $(A B)u = A(B u)$</td><td>$u$ = (1, 0): $B u$ = (5, 7), then $A$ gives (19, 43)</td><td>two layers in a row</td></tr>
+</tbody></table></div>
+<p>All four do the same 8 multiplications; they differ in grouping only. In each outer product every row is a multiple of one row, which lesson 7 calls rank 1. The other order gives $B A = [m 23 34; 31 46]$, a different matrix.</p>
+<p>The flipped matrix returns in training: the forward step multiplies by $W$, and lesson 5 sends the slopes back through the flipped matrix. The reason is the chain rule. If $s$ holds the output's slopes, a small change $u$ of the input changes the loss by $sᵀ(W u) = (Wᵀ s)ᵀ u$, so $Wᵀ s$ holds the input's slopes.</p>
+</section>
+<section id="ma-lay">
+<h2>Three ways to store the same weights</h2>
+<p><i>Extends section 3.</i> When you compare code with a paper, first find out which of these it uses.</p>
+<div class="tw"><table class="mx-t"><thead><tr><th>Where</th><th>Shape of the weight</th><th>Formula</th></tr></thead><tbody>
+<tr><td>Most papers: one input, a column</td><td>out × in</td><td>$y = W x + b$</td></tr>
+<tr><td>PyTorch's <code>nn.Linear</code>: inputs are rows</td><td>out × in</td><td>$Y = X Wᵀ + b$</td></tr>
+<tr><td>GPT-2's <code>Conv1D</code>: inputs are rows</td><td>in × out</td><td>$Y = X W + b$</td></tr>
+</tbody></table></div>
+<p>All three are the same map. Hugging Face says of its <code>Conv1D</code>: "Basically works like a linear layer but the weights are transposed." Mixing two conventions inside one derivation is an easy mistake. A layer with a bias is not quite a linear map, since zero does not stay at zero; the precise word is <b>affine</b>, which is the word PyTorch's documentation uses for <code>nn.Linear</code>.</p>
+<p>NumPy states the broadcasting rule like this: two dimensions are compatible when "they are equal, or one of them is 1", compared from the rightmost one. So (3, 1) + (1, 2) gives (3, 2), and ($B$, $T$, $d$) + ($d$,) gives ($B$, $T$, $d$).</p>
+<p class="mx-src">Sources: {{torch.nn.Linear|https://docs.pytorch.org/docs/stable/generated/torch.nn.Linear.html}}; {{transformers, pytorch_utils.py|https://github.com/huggingface/transformers/blob/main/src/transformers/pytorch_utils.py}}; {{OpenAI's GPT-2 code, conv1d|https://github.com/openai/gpt-2/blob/master/src/model.py}}; {{NumPy, broadcasting|https://numpy.org/doc/stable/user/basics.broadcasting.html}}. Read December 2026.</p>
+</section>
+<section id="ma-emb">
+<h2>An embedding lookup is a matrix product</h2>
+<p><i>Extends sections 1 and 3.</i> Write token number $i$ as a one-hot row, all zeros and a 1 in place $i$. That row times the embedding matrix $E$ (one row per token) picks out row $i$ of $E$. Libraries index instead, because multiplying by zeros is wasted work, but the gradient is that of the product: from the lookup, only the rows of tokens that occurred get a slope. If the same matrix is also the output matrix, as in GPT-2 small (50,257 × 768), the output side gives every row a slope, and the two are added.</p>
+</section>
+<section id="ma-att">
+<h2>Attention, followed by its shapes</h2>
+<p><i>Extends sections 3 and 5.</i> What attention is for belongs to {{The transformer from zero|n:3fd5c17b0d0d8174980ddde4a20c7b3c}}; here it is practice in reading shapes. Lesson 1's Advanced tab reads the same equation symbol by symbol. One text of $T$ tokens ($T$ is not a temperature here) is a matrix $X$, $T × d$, one row per token. One attention head has three weight matrices.</p>
+<div class="tw"><table class="mx-t"><thead><tr><th>Step</th><th>Shapes</th></tr></thead><tbody>
+<tr><td>$Q = X W_Q$, $K = X W_K$, $V = X W_V$</td><td>$(T × d)(d × d_k) → T × d_k$, three times</td></tr>
+<tr><td>scores $Q Kᵀ$: query of token $i$ with key of token $j$</td><td>$(T × d_k)(d_k × T) → T × T$</td></tr>
+<tr><td>divide by $√d_k$, softmax along each row</td><td>$T × T$, each row adds up to 1</td></tr>
+<tr><td>output: weights times $V$, a weighted average of value rows</td><td>$(T × T)(T × d_k) → T × d_k$</td></tr>
+</tbody></table></div>
+<ul>
+<li><b>With a batch and many heads</b> the scores are <code>'bhqd,bhkd->bhqk'</code>. For b = 2, h = 8, q = k = 128 and d = 64 the output is (2, 8, 128, 128), and the cost is the product of all the letters: 2 × 8 × 128 × 128 × 64 = 16,777,216 multiply-adds. The length of the text enters twice.</li>
+<li><b>Heads are blocks of one matrix.</b> GPT-2 small keeps its three matrices side by side in one 768 × 2,304 matrix, c_attn, and each of them is twelve 768 × 64 blocks, one per head. "Splitting heads" in code is therefore a reshape, from ($B$, $T$, 768) to ($B$, $T$, 12, 64), and a swap of two axes, with no arithmetic. With the einops library it can say so itself: <code>rearrange(x, 'b t (h d) -> b h t d', h=12)</code>.</li>
+<li><b>Two matrices that act as one.</b> The score of tokens $i$ and $j$ is $xᵢ (W_Q W_Kᵀ) xⱼᵀ$, with the two tokens as rows of $X$. The 768 × 768 matrix in the middle is a composition through only 64 numbers, so it cannot use all 768 directions (lesson 7).</li>
+</ul>
+</section>
+<section id="ma-elim">
+<h2>More unknowns: elimination</h2>
+<p><i>Extends section 8.</i> For three equations with three unknowns, use one equation to remove an unknown from the others, and repeat. Here $a$, $b$ and $c$ are the unknowns.</p>
+<div class="tw"><table class="mx-t"><thead><tr><th>Start</th><th>Remove $a$ from rows 2 and 3</th><th>Remove $b$ from row 3</th></tr></thead><tbody>
+<tr><td>$a + b + c = 6$</td><td>$a + b + c = 6$</td><td>$a + b + c = 6$</td></tr>
+<tr><td>$2a + b − c = 1$</td><td>$−b − 3c = −11$ (row 2 minus 2 × row 1)</td><td>$−b − 3c = −11$</td></tr>
+<tr><td>$a − b + 2c = 5$</td><td>$−2b + c = −1$ (row 3 minus row 1)</td><td>$7c = 21$ (row 3 minus 2 × the new row 2)</td></tr>
+</tbody></table></div>
+<p>Now read upwards: $c$ = 3, then $b$ = 11 − 9 = 2, then $a$ = 6 − 2 − 3 = 1. The numbers left on the diagonal, 1, −1 and 7, multiply to −7, the determinant of the original matrix: subtracting a multiple of one row from another does not change it, and no rows were swapped here (each swap flips the sign). If a 0 stands on the diagonal and no row below can replace it, the matrix is singular.</p>
+<p>This is what <code>solve</code> does, with care about which row to use first. For $n$ unknowns, removing the first one changes about $(n − 1)²$ numbers, the next about $(n − 2)²$, and so on: about $n³/3$ multiply-adds in all. Each further right-hand side takes about $n²$. The inverse is the solution for $n$ right-hand sides, the columns of $I$, so it costs several times as much as one solve.</p>
+</section>
+<section id="ma-maps">
+<h2>More about maps and determinants</h2>
+<p><i>Extends sections 6 and 9.</i></p>
+<ul>
+<li><b>The usual notation.</b> $ℝⁿ$ ("R n") is the set of all lists of $n$ real numbers. An $m × n$ matrix is a map from $ℝⁿ$ to $ℝᵐ$. The arrows (1, 0) and (0, 1) are written $e₁$ and $e₂$ and called the standard basis; $A e₁$ is the first column of $A$.</li>
+<li><b>Another example.</b> $A = [m 3 0; 4 5]$ sends (1, 0) to (3, 4) and (0, 1) to (0, 5). The unit square becomes a slanted box of area 3 × 5 − 0 × 4 = 15, and a circle becomes an ellipse. Lesson 9 takes this matrix apart.</li>
+<li><b>A turn by any angle.</b> The matrix $[m cos −sin; sin cos]$ of an angle turns the plane by that angle; for 30 degrees it is $[m 0.866 −0.5; 0.5 0.866]$, with determinant 0.75 + 0.25 = 1.</li>
+<li><b>More directions.</b> For an $n × n$ matrix the determinant is the factor by which volume grows, with a sign, and 0 again means "squashed flat, no inverse". The rule for a product, det($A B$) = det $A$ × det $B$, holds too. Beyond 2 × 2 it is computed by elimination, as above.</li>
+<li><b>Matrices that are not square</b> have no determinant, since area in one space cannot be compared with volume in another. A 3 × 2 matrix puts the plane into space as a sheet, if neither column is a multiple of the other; otherwise as a line or a point. A 2 × 3 matrix must squash at least one whole direction of space to zero, so it can never be undone.</li>
+<li><b>A matrix made from $W$.</b> $Wᵀ W = [m 2 −2; −2 5]$ is square and equal to its own transpose, though $W$ is neither. Its determinant is 2 × 5 − 4 = 6. Lesson 8 is about such matrices.</li>
+</ul>
+</section>
+<section id="ma-cost">
+<h2>What one GPT-2 matrix costs</h2>
+<p><i>Extends sections 2 and 7.</i> A 768 × 768 matrix applied to 1,024 tokens takes 1,024 × 768 × 768 = 603,979,776 multiply-adds, or about 1.2 billion FLOPs, since a multiply-add counts as two. The backward pass and whole models are counted in {{Matrix calculus and backprop|n:3f05c17b0d0d817e9892e01088179c93}} and {{Performance math|n:3c65c17b0d0d81faad1ef390b0e54d08}}.</p>
+<p><b>Where the brackets stand changes the cost, not the result.</b> Applying LoRA's two thin matrices, 8 × 768 and then 768 × 8, one after the other to a vector takes 12,288 multiply-adds. Forming their product first takes 768 × 8 × 768 = 4,718,592.</p>
+</section>
+<section id="ma-how">
+<h2>How the numbers were made</h2>
+<ul>
+<li><b>By hand.</b> $W$, $x$, the scores, the two phrases, the eight examples and their losses are the course's running world (<code>topic_math/src/world/numbers.json</code>). Its best weights are the version whose columns add up to 0; section 8's are the ones that the solve gives directly, with the same probabilities.</li>
+<li><b>Chosen for this lesson.</b> The word-counting layer, the bias (0.5, 0, 1), the stretch, the turn and the pair of phrases "cat dog" and "cat dog cat dog".</li>
+<li><b>The grown model</b> is seed 0 of the running world: 336,384 weights, trained on the validation file of TinyStories (licence CDLA-Sharing-1.0).</li>
+<li><b>Code.</b> <code>src/puzzle.py</code> and <code>src/build_it.py</code>, run on a CPU with PyTorch 2.15.0 and NumPy 2.5.5; the output on the page is theirs. <code>src/compute.py</code> computes the other numbers and collects PyTorch's error messages, and <code>src/check_numbers.py</code> compares all of them with the text.</li>
+</ul>
+</section>
+</div>

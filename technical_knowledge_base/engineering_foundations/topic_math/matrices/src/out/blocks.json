@@ -1,0 +1,30 @@
+{
+ "p1": {
+  "code": "import torch\n\nheard = torch.tensor([[1., 0.], [1., 1.], [2., 1.]])    # one row per phrase: times \"cat\", times \"dog\"\nw     = torch.tensor([[1.], [1.]])                      # one point per cat, one per dog\ntruth = torch.tensor([1., 2., 3.])                      # how many words each phrase has\n\npred  = heard @ w                      # line 1: the predictions\nerror = pred - truth                   # line 2: how far off each one is\nloss  = (error ** 2).mean()            # line 3: the mean squared error\n\nprint(pred.flatten())\nprint(loss)\n",
+  "out": "tensor([1., 2., 3.])\ntensor(1.3333)\n"
+ },
+ "p2": {
+  "code": "print(pred.shape, truth.shape, error.shape)\nprint(error)\n",
+  "out": "torch.Size([3, 1]) torch.Size([3]) torch.Size([3, 3])\ntensor([[ 0., -1., -2.],\n        [ 1.,  0., -1.],\n        [ 2.,  1.,  0.]])\n"
+ },
+ "p3": {
+  "code": "error = pred.squeeze(-1) - truth       # (3,) minus (3,)\nprint(error.shape, (error ** 2).mean())\n",
+  "out": "torch.Size([3]) tensor(0.)\n"
+ },
+ "b1": {
+  "code": "import numpy as np\n\ndef matmul(A, B):\n    rows, inner = A.shape\n    assert inner == B.shape[0], f\"inner sizes differ: {A.shape} times {B.shape}\"\n    cols = B.shape[1]\n    out = np.zeros((rows, cols))\n    for i in range(rows):                    # a row of A\n        for j in range(cols):                # a column of B\n            for k in range(inner):           # the size that vanishes\n                out[i, j] += A[i, k] * B[k, j]\n    return out\n\nW = np.array([[1., 0.], [0., 1.], [1., -2.]])          # rows cat, dog, sat\nX = np.array([[2., 1.], [0., 1.]])                     # \"cat dog cat\" and \"dog\"\nprint(matmul(X, W.T))\ntry:\n    matmul(X, W)\nexcept AssertionError as e:\n    print(e)\n",
+  "out": "[[ 2.  1.  0.]\n [ 0.  1. -2.]]\ninner sizes differ: (2, 2) times (3, 2)\n"
+ },
+ "b2": {
+  "code": "from grown import E, W1, W2, words, last_four\n\nphrases = [\"the little dog\", \"once upon a\", \"lily was very\"]\ninputs = E[last_four(phrases)].reshape(3, 128)         # lay each phrase's 4 rows of 32 end to end\nhidden = np.maximum(matmul(inputs, W1.T), 0)           # first matrix, then relu\nZ = matmul(hidden, W2.T)                               # second matrix: 2,000 scores per phrase\nprint(inputs.shape, hidden.shape, Z.shape)\n\nq = np.exp(Z) / np.exp(Z).sum(axis=-1, keepdims=True)\nfor text, row in zip(phrases, q):\n    print(text, \"->\", words[row.argmax()], row.max().round(3))\n",
+  "out": "(3, 128) (3, 128) (3, 2000)\nthe little dog -> was 0.319\nonce upon a -> time 0.998\nlily was very -> excited 0.47\n"
+ },
+ "b3": {
+  "code": "import torch\nfrom torch import nn\n\nfirst, second = nn.Linear(128, 128, bias=False), nn.Linear(128, 2000, bias=False)\nnet = nn.Sequential(first, nn.ReLU(), second).double()\nwith torch.no_grad():\n    first.weight.copy_(torch.tensor(W1))\n    second.weight.copy_(torch.tensor(W2))              # fits as it is: nn.Linear stores (out, in)\n    theirs = net(torch.tensor(inputs)).numpy()\nprint(tuple(second.weight.shape), abs(Z - theirs).max() < 1e-9)\n",
+  "out": "(2000, 128) True\n"
+ },
+ "b4": {
+  "code": "P = np.array([[1/4, 1/4, 1/2], [1/2, 1/4, 1/4]])       # how often each word came, by phrase\nbest = np.linalg.solve(X, np.log(P)).T                 # one column of wanted scores per word\nprint(best.round(3))\n\nwhich = np.array([0, 0, 0, 0, 1, 1, 1, 1])             # the eight examples: four after each phrase\ncame  = np.array([0, 1, 2, 2, 0, 0, 1, 2])             # the word that came (0 cat, 1 dog, 2 sat)\nfor weights in (W, best):\n    Z = X @ weights.T\n    q = np.exp(Z) / np.exp(Z).sum(axis=-1, keepdims=True)\n    right = q[which, came]                             # row of the phrase, column of the word that came\n    print(-np.log(right).mean().round(3))\n",
+  "out": "[[-0.347 -0.693]\n [ 0.    -1.386]\n [ 0.347 -1.386]]\n1.628\n1.04\n"
+ }
+}
