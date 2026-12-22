@@ -168,8 +168,8 @@ def chk(what, computed, published, how, src, verdict):
 
 l8 = P["llama-3.1-8b"]; l70 = P["llama-3.1-70b"]
 chk("Llama 3.1 8B, one 131,072-token sequence, bf16", fm(by(l8, 131072) / GIB) + " GiB (" + fm(by(l8, 131072) / 1e9) + " GB)",
-    "16 GiB (root Attention lab; Memory technology: 17.18 GB)", "2 x 32 x 8 x 128 x 2 = 131,072 B per token", "root calc.py", "by construction")
-chk("Llama 3.1 70B, one 131,072-token sequence, bf16", fm(by(l70, 131072) / GIB) + " GiB", "40 GiB (root section 3)", "2 x 80 x 8 x 128 x 2 = 327,680 B per token", "root calc.py", "by construction")
+    "16 GiB (root, Advanced section 1; Memory technology: 17.18 GB)", "2 x 32 x 8 x 128 x 2 = 131,072 B per token", "root calc.py", "by construction")
+chk("Llama 3.1 70B, one 131,072-token sequence, bf16", fm(by(l70, 131072) / GIB) + " GiB", "40 GiB (root, Advanced section 4)", "2 x 80 x 8 x 128 x 2 = 327,680 B per token", "root calc.py", "by construction")
 m7 = P["mistral-7b-v0.1"]
 chk("Mistral 7B: cache at 32,768 tokens, window against none", fm(seq_bytes({**m7, "groups": [{**g, "win": 0} for g in m7["groups"]]}, 32768) / by(m7, 32768), 1) + "x smaller",
     '"reduces the cache memory usage by 8x" (Mistral 7B paper)', "32,768 / 4,096 = 8", "https://arxiv.org/abs/2310.06825", "independently")

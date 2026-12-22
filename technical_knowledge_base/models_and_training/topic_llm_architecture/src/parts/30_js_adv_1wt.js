@@ -1,4 +1,4 @@
-// ---- Reading section 3: where a block's weights sit (static, to scale within each block, drawn at the measured width) ----
+// ---- Advanced tab, section 3: where a block's weights sit (static, to scale within each block, drawn at the measured width) ----
 // Numbers derived from the Llama 3.1 8B config and measured on the tiny GPT (src/read/derive.py, model.param_groups()).
 (function(){
   const host=document.getElementById('rd-wt-svg');if(!host||!window.RD)return;
@@ -30,5 +30,5 @@
     });
     host.innerHTML=RD.svg(W,y,g,'Share of one block’s weights: Llama 3.1 8B 15% Q and output, 4% K and V, 81% FFN; the tiny GPT 33% attention, 67% FFN.');
   }
-  RD.onRender(draw);RD.onResize(draw);draw();
+  RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');draw();
 })();

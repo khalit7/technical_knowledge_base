@@ -12,8 +12,8 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto('file://' + path.resolve(process.argv[2]));
-  for (const t of await p.$$eval('button[data-t]', bs => bs.map(b => b.dataset.t))) {
-    await p.click(`button[data-t=${t}]`); await sleep(300);
+  for (const t of await p.$$eval('button[role=tab][data-t]', bs => bs.map(b => b.dataset.t))) {
+    await p.click(`button[role=tab][data-t=${t}]`); await sleep(300);
     // scroll the whole tab, then check that no step controller moved off its first step by itself
     const h = await p.evaluate(() => document.body.scrollHeight);
     for (let y = 0; y < h; y += 700) { await p.evaluate(y => scrollTo(0, y), y); await sleep(60); }

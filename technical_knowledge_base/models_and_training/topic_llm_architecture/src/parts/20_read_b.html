@@ -1,46 +1,45 @@
-<section id="rd-s2">
-<h2>2. Tokens in, a distribution out</h2>
-<p>A <dfn>tokenizer</dfn> cuts text into integer ids from a vocabulary of size V (Llama 3.1: V = 128,256, {{config|https://huggingface.co/unsloth/Meta-Llama-3.1-8B/raw/main/config.json}}). Each id picks a row of a V &times; d embedding table; the blocks transform that vector; a final norm and a d &times; V unembedding give one score (<dfn>logit</dfn>) per vocabulary entry, and a softmax turns the logits into next-token probabilities. In <dfn>training</dfn> every position predicts its own next token at once, and a <dfn>causal mask</dfn> stops it seeing later ones, so one pass over a 4,096-token sequence gives 4,096 training examples; in <dfn>generation</dfn> the model predicts one token, appends it and runs again (picking the token is {{Sampling and decoding|n:3c65c17b0d0d8115bafcda29a2c7086e}}).</p>
-<p><b>The distinction that crosses pages: vocabulary size.</b> A bigger vocabulary needs fewer tokens per sentence, so attention and the KV cache (sections 4 and 9) are cheaper per sentence, but the two V &times; d tables grow and each token is rarer in training. <dfn>Tied embeddings</dfn> use one matrix for both ends ({{Press and Wolf 2016|https://arxiv.org/abs/1608.05859}}), which small models do because the table is a large share of them: in a 135M-parameter model with a 49,152-token vocabulary at d = 576 it is 28M parameters, a fifth of the model, so count it once when <code>tie_word_embeddings</code> is true. Llama 3.1 8B does not tie (<code>"tie_word_embeddings": false</code>); its two tables are 1.05 billion of its 8.03 billion parameters (<span class="der">derived</span> as 2 &times; 128,256 &times; 4,096).</p>
-<p class="deepnote">Go deeper: {{Tokenizers|n:3c65c17b0d0d817187bcd94a1b0f15ea}} (BPE, byte-level, unigram, the language tax, glitch tokens); {{Families and objectives|n:3fd5c17b0d0d8105b616c17c1439f766}} for what the mask and the objective can be instead; the {{logit lens|#t-inside}} shows what the residual stream would predict if the model stopped after each layer. Drawn in 3D: one sentence through a tokenizer ({{Tokenizers, Fig. 1|n:3c65c17b0d0d817187bcd94a1b0f15ea#stg-hero}}), one token becoming a vector ({{The transformer from zero, Fig. 2|n:3fd5c17b0d0d8174980ddde4a20c7b3c#stg-emb}}) and the last vector becoming a loss ({{Fig. 6|n:3fd5c17b0d0d8174980ddde4a20c7b3c#stg-out}}).</p>
-</section>
-
-<div class="s3sp" id="rd-s3sp"><div class="s3L">
-<section id="rd-s3">
-<h2>3. The block and its residual stream</h2>
-<p>A block does two things to the residual stream x of every position, each wrapped the same way: normalise a copy, transform it, add the result back. In the <dfn>pre-norm</dfn> layout every current model uses (section 7):</p>
-<div class="fm"><div class="eq">h = x + Attention(Norm(x))</div><div class="eq">x&prime; = h + FFN(Norm(h))</div>
-<dl><dt>x, h, x&prime;</dt><dd>the residual stream before, between and after the two sublayers: one vector of d numbers per position</dd><dt>Attention</dt><dd>the sequence mixer: the only step where a position reads other positions (section 4)</dd><dt>FFN</dt><dd>the feed-forward network: the same small MLP applied to each position on its own (section 6)</dd></dl></div>
-<p>Because each sublayer only adds to x, what layer 3 writes is still there for layer 30 to read, and gradients flow back along the same identity path; that is why a stack of 80 or 126 such blocks trains at all.</p>
-
-<div class="pr"><div class="q">Predict: in one Llama 3.1 8B block, what share of the weights sits in the feed-forward network rather than in attention?</div>
-<div class="opts"><button>About a third</button><button>About half</button><button data-r="1">About four fifths</button><button>Almost all, 95%</button></div>
-<div class="ans" hidden><span class="der">derived</span> 176.2M of 218.1M, 81%, drawn in the figure. The classic block (full multi-head attention, FFN width 4d) has 4d&sup2; in attention and 8d&sup2; in the FFN, two thirds; GQA shrinks K and V by 4 times and the three-matrix FFN is 3.5d wide, which pushes the FFN share up.</div></div>
-
-<p>That split is why mixture of experts (section 6) targets the FFN, where the parameters are, while the attention variants (section 4) target the cache. Each weight is used once per token in one multiply and one add, so a forward pass costs about <b>2 FLOPs per weight per token</b>; the backward pass costs about twice the forward, giving <b>6N FLOPs per training token</b> ({{Kaplan et al. 2020, section 2.1|https://arxiv.org/abs/2001.08361}}). Attention adds a term that grows with the context (section 8).</p>
-
-<details class="dp"><summary>One token through one Llama 3.1 8B block: every step's shape and weights</summary><div>
-<div class="tw"><table class="rd-cmp">
-<thead><tr><th>Step</th><th>What happens</th><th>Shape out (one token)</th><th>Weights</th></tr></thead>
-<tbody>
-<tr><td>Norm</td><td>RMSNorm: divide by the root mean square, multiply by a learned gain</td><td>4,096</td><td>4,096</td></tr>
-<tr><td>Q, K, V</td><td>Three linear maps. 32 query heads of 128, but only 8 key and 8 value heads (GQA)</td><td>Q 32 &times; 128; K, V 8 &times; 128</td><td>4,096 &times; 4,096 + 2 &times; 4,096 &times; 1,024 = 25.2M</td></tr>
-<tr><td>RoPE</td><td>Rotate Q and K by the position (section 5)</td><td>same</td><td>none</td></tr>
-<tr><td>Attention</td><td>Each query head scores the T cached keys of its group, softmax, weighted sum of values</td><td>32 &times; 128 = 4,096</td><td>none (cost grows with T)</td></tr>
-<tr><td>Output proj.</td><td>Merge heads back to d</td><td>4,096</td><td>4,096 &times; 4,096 = 16.8M</td></tr>
-<tr><td>Add</td><td>h = x + attention output</td><td>4,096</td><td>none</td></tr>
-<tr><td>Norm</td><td>RMSNorm again</td><td>4,096</td><td>4,096</td></tr>
-<tr><td>FFN</td><td>SwiGLU: gate and up to 14,336, SiLU(gate) &times; up, down to 4,096</td><td>14,336 inside, 4,096 out</td><td>3 &times; 4,096 &times; 14,336 = 176.2M</td></tr>
-<tr><td>Add</td><td>x&prime; = h + FFN output</td><td>4,096</td><td>none</td></tr>
-</tbody></table></div>
-<p>In your head: attention Q and output 2 &times; 4,096&sup2; = 33.6M, K and V 2 &times; 4,096 &times; 1,024 = 8.4M; FFN 3 &times; 4,096 &times; 14,336 = 176.2M; about 218M. Times 32, plus two 525M embedding tables: 8.03B. The {{Block lab|#t-block}} runs one real token of the running sequence through every step with the recorded vectors, and quotes the line of transformers' Llama code that does each.</p>
-</div></details>
-<p class="deepnote">Go deeper: {{The transformer from zero|n:3fd5c17b0d0d8174980ddde4a20c7b3c}} derives every step and trains the GPT; the {{Block lab|#t-block}} walks one token through it with shapes, parameters and FLOPs for six real models. Drawn in 3D: the block on its residual stream ({{The transformer from zero, Fig. 5|n:3fd5c17b0d0d8174980ddde4a20c7b3c#stg-blk}}) and where the norm sits in it ({{Normalisation, Fig. 2|n:3fd5c17b0d0d8163b50dc5e9d9240e89#stg-place}}).</p>
+<div class="s3sp"><div class="s3L">
+<section id="l0-att">
+<h2><span class="num">2</span>Attention: how does one word learn about the others?</h2>
+<div class="l0-def"><b>Attention</b> lets each token collect information from the tokens before it. It gives every earlier token, and the token itself, a share, and brings back the average of their vectors, weighted by those shares. Each share is an <b>attention weight</b>; a token's weights add up to 1.</div>
+<p><b>By hand, for the toy's last word.</b> "the" is (1, 0). Score it against each word of "dog bone the" with a dot product: multiply number by number and add up.</p>
+<div class="tw"><table class="l0-t"><thead><tr><th>Word</th><th>Its vector</th><th>Score against (1, 0)</th><th>Weight, after softmax</th></tr></thead><tbody><tr><td>dog</td><td>(0, 2)</td><td>1×0 + 0×2 = 0</td><td>0.090</td></tr><tr><td>bone</td><td>(2, 0)</td><td>1×2 + 0×0 = 2</td><td>0.665</td></tr><tr><td>the</td><td>(1, 0)</td><td>1×1 + 0×0 = 1</td><td>0.245</td></tr></tbody></table></div>
+<p>The weighted average is 0.090 × (0, 2) + 0.665 × (2, 0) + 0.245 × (1, 0) = <b>(1.575, 0.18)</b>, two thirds of it from "bone".</p>
+<p><b>The tempting wrong idea</b> is that attention looks for similar words. The toy does, only because we use the vectors as they are. A real model first multiplies them by learned tables: one table for the vector that asks, one for the vectors it is scored against, and one for the vectors that are averaged. What a token looks for need not be like itself.</p>
+<p><b>In robin</b> there are eight attention layers, one after another, and each runs eight attentions side by side, called <b>heads</b>: 64 in all. Each head has its own tables and its own weights; a fourth table mixes the layer's eight results into one vector.</p>
+<p><b>Does robin really use "bone"?</b> Hide the word from every token after it, and "bone" falls from 0.45 to 0.03, while "ball" rises to 0.63. Hide "threw" instead, and both collapse: the first guess becomes "cat". Both guesses need "threw"; only "bone" needs the word "bone".</p>
+<p><b>A surprise.</b> The chart shows two heads that look hard at "bone" from the last "the". Now let the last "the" give "bone" no weight in head B, and change nothing else: "bone" drops from 0.45 to <b>0.21</b>. Do the same in head A only, and "bone" <i>rises</i>, to <b>0.65</b>. So where a head looks does not tell you what it does with what it finds. What a head writes comes from its own learned table (the one for the averaged vectors) and the fourth, so it can make a word more or less likely, directly or through later layers. Head A lowers "bone" through later layers; why, we did not find out.</p>
+<p class="l0-slogan">Attention is the only place where one token learns anything about another.</p>
+<p>In a model like this one, attention never looks ahead. The model is trained to guess the next word at every position, and a peek at the answer would teach it nothing. Attention that reads only backwards is called <b>causal</b>.</p>
+<details class="l0-why"><summary>The same step as a formula, and in code</summary>
+<div class="l0-eq">w<sub>j</sub> = softmax<sub>j</sub>( x · v<sub>j</sub> ), &nbsp; out = Σ<sub>j</sub> w<sub>j</sub> v<sub>j</sub></div>
+<p>x is the vector that is asking; v<sub>j</sub> is the vector of token j, for every j up to and including the asking token; w<sub>j</sub> is the weight that token j gets; Σ<sub>j</sub> means "add up over all those tokens".</p>
+<pre class="l0-code">V = torch.tensor([[0., 2.], [2., 0.], [1., 0.]])   <span class="c"># dog, bone, the</span>
+x = V[-1]
+w = (V @ x).softmax(0)      <span class="c"># 0.090, 0.665, 0.245</span>
+out = w @ V                 <span class="c"># 1.575, 0.180</span></pre></details>
+<div class="l0-recap"><span class="k">So far</span> The last vector has collected something from "bone". <b>Next:</b> an average only mixes what is already there. Where does anything new get worked out?</div>
+<p class="small"><b>Taught in full in</b> lesson 2, Attention.</p>
 </section>
 </div><div class="s3R"><div class="s3side">
-<div class="fig" id="rd-wt">
-<h4>Four fifths of a Llama 3.1 8B block's weights are in the FFN, so attention design changes the cache far more than the parameter count</h4>
-<div class="rd-svg" id="rd-wt-svg"></div>
-<p class="cap"><span class="der">derived</span> from the {{Llama 3.1 8B config|https://huggingface.co/unsloth/Meta-Llama-3.1-8B/raw/main/config.json}} (hidden_size 4,096, 32 heads, 8 KV heads, head_dim 128, intermediate_size 14,336, no biases): 218.1M weights per block, 41.9M in attention and 176.2M in the FFN. The tiny GPT of the running example (d_model 256, 8 query heads of 32 with 8 KV heads, a GELU FFN of 1,024, two matrices): 786,944 weights per block, 262,144 in attention and 524,288 in the FFN, the classic 4d&sup2; and 8d&sup2; split <span class="meas">measured</span> (<code>model.param_groups()</code>).</p>
-</div>
+<div class="card"><p class="l0-ttl">Two of robin's heads, both looking at "bone" from the last "the"</p><div class="l0-fig" id="l0-head"></div><p class="l0-cap">Head A (layer 5, the fifth attention layer) puts 0.667 on "bone", head B (layer 8) 0.614. Stop that one look and ask again: without A's, "bone" is at <b>0.65</b>; without B's, at <b>0.21</b>; with both, 0.45. Other parts may make up for a missing head, so this shows the effect of removing it, no more. We repeated it with 16 things in place of "bone", such as "stick" and "cup". Without A's look the named thing rises for all 16; without B's it falls for all 16, but for six of them hardly at all.</p></div>
+<div class="card"><p class="l0-ttl">Hide one word, and ask again</p><div class="l0-mode" id="l0-hidec"></div><div class="l0-fig" id="l0-hide" style="min-height:90px"></div><p class="l0-cap">Robin's three likeliest next words when no later token may read the chosen word ("the" is the one before "bone"). Try <b>bone</b>, then <b>threw</b>.</p></div>
 </div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l0-ff">
+<h2><span class="num">3</span>The feed-forward layer: what happens to each word on its own?</h2>
+<div class="l0-def">The <b>feed-forward layer</b> takes one token's vector, checks it against many learned patterns, and for each pattern that matches, writes something back. It treats every token separately, in the same way. Each pattern checker is a <b>hidden unit</b>.</div>
+<p><b>By hand.</b> After attention, the toy's "the" holds what it had plus what it collected: (1, 0) + (1.575, 0.18) = (2.575, 0.18). Our toy layer has two hidden units:</p>
+<ul><li>Unit 1 asks "is the first number larger than the second?" It computes 2.575 − 0.18 = <b>2.395</b>. Positive, so it is awake.</li><li>Unit 2 asks the opposite: 0.18 − 2.575 = −2.395. Negative results are set to <b>0</b>, so it is asleep.</li></ul>
+<p>An awake unit writes its own learned vector, multiplied by how strongly it woke. Unit 1 writes (0.5, 0), so the layer's output is 2.395 × (0.5, 0) = <b>(1.198, 0)</b>. Unit 2 writes nothing.</p>
+<p>That cut at zero is the point: a unit can <i>stay silent</i> unless its pattern is there, which lets the layer say "if this, then that". Without it, the layer would be one plain matrix multiplication.</p>
+<p><b>In robin</b> each of these layers has 2,048 hidden units, each reading all 512 numbers and writing 512, and the cut is a smoother curve (GELU) instead of a sharp corner. These layers hold <b>61%</b> of robin's parameters: 16.8 million of 27.4 million.</p>
+<p class="l0-slogan">Attention gathers; the feed-forward layer reacts.</p>
+<details class="l0-why"><summary>The same step as a formula</summary>
+<div class="l0-eq">h = max(0, A x), &nbsp; out = B h</div>
+<p>x is one token's vector; each row of A is one unit's pattern; h holds how strongly each unit woke; each column of B is what one unit writes. In the toy A has rows (1, −1) and (−1, 1), and B has columns (0.5, 0) and (0, 0.5).</p></details>
+<div class="l0-recap"><span class="k">So far</span> One part moves information between tokens, and one works on each token alone. <b>Next:</b> robin has eight of each. How do sixteen layers work together without undoing one another?</div>
+<p class="small"><b>Taught in full in</b> lesson 3, The feed-forward layer, which also asks whether these units are where a model keeps its facts.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card"><p class="l0-ttl">The toy's feed-forward layer, on one word</p><div class="l0-fig" id="l0-ffn"></div><p class="l0-cap">Green lines are the paths in use. Unit 1 gets 2.575 × 1 + 0.18 × (−1) = 2.395 and wakes; unit 2 gets −2.395, is cut to 0, and adds nothing.</p></div></div></div></div>

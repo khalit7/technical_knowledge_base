@@ -2,6 +2,39 @@
 
 Root of the topic (storage key `la-tab`). Built 2026-10-18 to 2026-10-19 by a team of tab agents; rebuilt on 2026-10-23 as the pilot root of the teaching contract (`.claude/skills/explainer-page/teaching/teaching-contract.md`), editing only, no new runs.
 
+## 2026-12-22: rebuilt as lesson 0 of the course, "One sentence through a whole model"
+
+The page's heading is the lesson's; the `<title>` and the manifest keep "Topic: llm-architecture". Plan: `lesson_plan.md`; figures: `viz_ideas.md`.
+
+**Reading tab** (`20_read_a` to `20_read_e`, `22_js_l0_data.js`, `23_js_l0.js`): six sections, about 18 min plus 4 in closed asides (230 words a minute). The older page's helper `21_js_rd_common.js` and tab script `99_js_tabs.js` are the versions of the inference root: figures can render in either tab, and an old anchor (`#rd-s7`) opens the tab that holds it. The course's world drawings are not included: no figure here uses them.
+
+**Data** (`lesson0/`): `run_robin.py`, `run_guest.py`, `pushes.py` (each under a minute or two on one RTX 5090, float32, through `gpu1.sh`), `lens.py` (the plain lens and the fitted translator), `toy.py`, then `make_l0_data.py`. `explore.py` was used to choose the sentence. Checks: `check_l0_data.py` (prose against the outputs), `render_check.mjs` (every figure drawn without a browser at three widths).
+After review round 1: `heads.py` (heads stopped one at a time, and both push totals in contexts without throwing) and `guest_paris.py` (the guest's facts through the translator).
+Two corrections it brought: head 8 of block 5 has the largest weight on "bone" of all 64, yet stopping its look raises the named thing in 16 of 16 (bone 0.45 to 0.65), while head 4 of block 8 helps it most (0.45 to 0.21; under 0.02 of difference for six of the 16 things); and the feed-forward lean towards "ball" is there without throwing too (bone: -4.25 here, -3.54 after "ate the", -1.77 over 200 other openings), so only the attention half is about this sentence.
+Results worth keeping: after block 6 the lens's first guess is " ball" for all 16 things put in the sentence, and at the end the named thing is first in 8 and second in 8; attention's additions sum in favour of the named thing and the feed-forward additions in favour of " ball" in all 16; plain-lens agreement with the final guess halfway is 40% on robin and 0.3% on the guest, 50% and 36% with a translator (21% on the guest before any block has run). Turning a whole kind of layer off in the trained robin (loss 1.285 to 6.63 or 11.20) is in `out/robin.json` but not on the page: robin was never trained that way, so the size means little.
+
+**Advanced tab** (`30_tab_adv_0`, `a` to `h`, `z`; `30_js_adv_1wt`, `2ui`, `3map`): the older Reading tab, moved whole, 26 min plus 13. All its anchors are unchanged. Ledger: 986 units, core 557, depth 175, owned 168, fat 86, problems 0 (units of the old Reading tab now say `t-adv`).
+
+**Corrected on the way**: (1) giant activations are no longer said to cause attention sinks (Advanced section 7, Inside sections 4, 5 and its interview answer): Sun et al. 2026 (2603.05498) separate the two by removing pre-norm, Chen et al. 2026 (2603.17771) argue that sinks come first; (2) the key-value-memory sentence of Advanced section 6 carries its counter-evidence (Niu et al. 2024, Chughtai et al. 2024). Read from the abstracts, not the full papers. 
+
+**Where each older part should finally live** (nothing has moved yet beyond the tab):
+| Part | Final home |
+|---|---|
+| Advanced: the map, section 1 (Fig. 1, comparison table) | the page read last |
+| 2 Tokens | lesson 1 |
+| 3 The block and its stream (weights per block) | lesson 4; the bars also suit lesson 3 |
+| 4 The sequence mixer and the four levers on the cache | the page read last; the variants to lesson 6, sinks to lesson 2, the fixed state to lesson 9 |
+| 5 Position | lesson 5 |
+| 6 Feed-forward and mixture of experts | lessons 3 and 8 |
+| 7 Norms, massive activations | lesson 4 |
+| 8 Arithmetic, 11 Reading a config, 12 Choosing, the optional block | the page read last |
+| 9 Long context | lesson 7 |
+| 10 Families | lesson 11 |
+| Child pages | replaced by the course list once every child is rebuilt |
+| Block lab | lesson 2 (its walk), FLOPs to the page read last |
+| Config calculator, Architecture map | the page read last |
+| Inside a real model | lesson 12; its sinks before and after to lesson 2 |
+
 ## 2026-11-10: split layout, one 3D stage (renderer v2), the motion rules (layout rollout)
 
 Method: `.claude/skills/explainer-page/orchestration/briefs/rebuild-page.md`, after all ten children were rebuilt in the same rollout (none edited here). Copied unchanged from the templates: `build.sh` (writes the em-dash test as bytes; the old one held a literal em-dash), `parts/02_split.html`, `parts/25_js_s3.js` (renderer v2), `parts/21_js_rd_common.js`, `parts/05z_errbox.js.html`, `parts/99_js_tabs.js` (key `la-tab`). `parts/22_js_rd_hero.js` (the 2D hero map) is retired, git history keeps it: Fig. 1 replaces it. `block/out/trace_ref_baseline_s1500.json` (read by The transformer from zero's build) and `parts/33_js_cc_1core.js` (read by three children's builds) are untouched.

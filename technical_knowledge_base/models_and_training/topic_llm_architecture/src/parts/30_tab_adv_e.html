@@ -1,0 +1,47 @@
+<section id="rd-s8">
+<h2>8. Shape and the arithmetic that ties the parts together</h2>
+<p>Three numbers answer most questions about a model, and all three come from its config in a minute: parameters, FLOPs per token, and KV bytes per token (section 4).</p>
+<div class="fm"><div class="eq">N &asymp; L &times; (attention + FFN) + 2Vd</div><div class="eq">FLOPs per token &asymp; 2N + 4 L T H d<sub>h</sub></div>
+<dl><dt>attention</dt><dd>2d&sup2; for Q and output, plus 2 d H<sub>kv</sub> d<sub>h</sub> for K and V (4d&sup2; with full MHA)</dd>
+<dt>FFN</dt><dd>3 d d<sub>ff</sub> for SwiGLU (2 d d<sub>ff</sub> for a plain MLP; 8d&sup2; at d<sub>ff</sub> = 4d, hence the classic 12 L d&sup2;)</dd>
+<dt>2Vd</dt><dd>embedding and unembedding (Vd once if tied)</dd>
+<dt>4 L T H d<sub>h</sub></dt><dd>the attention term for one token attending to T earlier tokens: scores Q K<sup>&#8868;</sup> and the weighted sum with V, 2 FLOPs per multiply-add each; it does not depend on H<sub>kv</sub>, so GQA shrinks the cache, not these FLOPs</dd></dl></div>
+<p><b>Worked: Llama 3.1 8B.</b> 32 blocks of 218.1M = 6.98B, plus two 525.3M embedding tables and a final norm = 8.03B parameters, the published size (<span class="der">derived</span>). Forward FLOPs per token: 2N = 15.0 GFLOP. The attention term at T = 131,072: 4 &times; 32 &times; 131,072 &times; 4,096 = 68.7 GFLOP, more than four times the weights' share. The two are equal at T &asymp; 28,600 tokens: below that a token's cost is set by the parameter count, above it by the context (<span class="der">derived</span>). Training costs about three times the forward (plus three times the attention term).</p>
+
+<p><b>Shape</b> (width against depth) changes latency more than quality at a fixed parameter count: each layer is a sequential step, and small models are the exception that go deep and thin (closed block below).</p>
+<p><b>Read the fields, do not derive them.</b> Never derive <code>head_dim</code> as <code>hidden_size / num_attention_heads</code> when the field exists: Gemma 3 27B has hidden size 5,376 and 32 heads but head_dim 128, not 168 ({{config|https://huggingface.co/google/gemma-3-27b-pt/blob/main/config.json}}), so every derived cache and FLOP figure would be 31% too high; Qwen3-0.6B has 1,024 and 16 heads with head_dim 128 ({{config|https://huggingface.co/Qwen/Qwen3-0.6B/blob/main/config.json}}).</p>
+<details class="dp"><summary>Depth against width, with five real models</summary><div>
+<p><b>Depth against width</b> (large models run about 100 to 130 times wider than deep). At a fixed parameter count shape matters less than one might think: {{Kaplan et al. 2020|https://arxiv.org/abs/2001.08361}} found that "other architectural details such as network width or depth have minimal effects within a wide range" (abstract). It matters for speed: each layer is a sequential step, so a deeper model of the same size has more latency per token. Small models are the exception that go deep and thin: Meta's MobileLLM reports that under a billion parameters depth beats width ({{Liu et al. 2024|https://arxiv.org/abs/2402.14905}}, <span class="vend">vendor</span>), and SmolLM2-135M is 30 layers of 576.</p>
+<div class="tw"><table class="rd-cmp rd-narrow">
+<thead><tr><th>Model</th><th>Width d</th><th>Depth L</th><th>d / L</th></tr></thead>
+<tbody>
+<tr><td>SmolLM2-135M</td><td>576</td><td>30</td><td>19</td></tr>
+<tr><td>Llama 3.1 8B</td><td>4,096</td><td>32</td><td>128</td></tr>
+<tr><td>Llama 3.1 70B</td><td>8,192</td><td>80</td><td>102</td></tr>
+<tr><td>Llama 3.1 405B</td><td>16,384</td><td>126</td><td>130</td></tr>
+<tr><td>DeepSeek-V3</td><td>7,168</td><td>61</td><td>118</td></tr>
+</tbody></table></div>
+<p class="small">From each model's <code>config.json</code> (hidden_size, num_hidden_layers), rechecked on 2026-10-19 against the saved files (src/data/configs) and the Config calculator: 43 values agree, including every row of this table, Llama 3.1 70B and 405B, DeepSeek-V3, gpt-oss-120b, Gemma 3 27B, Qwen3-Next and SmolLM2-135M (<code>src/read/derive.py</code>).</p></div></details>
+<details class="dp"><summary>Checked against the checkpoints</summary><div>
+<p>The {{Config calculator|#t-calc}} reproduces the Hugging Face stored-tensor count of all 44 saved configs that have one exactly, once extra tensors are added back: multi-token-prediction modules (the largest: DeepSeek-V3's Hub count of 684.5B is the 671.0B main model plus a 13.5B MTP module plus 41.5M FP8 scale tensors), vision towers (Llama 4, 0.87B; Gemma 3 27B, 0.42B), buffers such as GPT-2's attention masks, and Qwen3-0.6B's stored copy of its tied head (155.6M) <span class="meas">measured</span>. Published headline sizes are rounded or truncated by their makers; 42 of 45 match one of three accountings, and GLM-4.5 (355B), MiniMax-M2 (230B) and Gemma 7B ("7B" for 8.54B) do not, for reasons the calculator explains.</p>
+</div></details>
+<p class="deepnote">Go deeper: the {{Config calculator|#t-calc}} does all of this for any config; the {{Block lab|#t-block}} counts FLOPs per operation against context; {{Performance math|n:3c65c17b0d0d81faad1ef390b0e54d08}} turns FLOPs and bytes into seconds on real hardware; {{Scaling Laws|n:3c65c17b0d0d81b08a1debb0c15cd252}} and {{Chinchilla|n:3c65c17b0d0d8116b7ddffba5c599f3f}} for how parameters and data trade. Drawn in 3D: five released stacks, one slab per layer ({{LLM architecture gallery, Fig. 1|n:3c65c17b0d0d81be8a07f2562fa2030a#stg-hero}}), and why layers in a config are not caches per token ({{Fig. 14|n:3c65c17b0d0d81be8a07f2562fa2030a#stg-stack}}).</p>
+</section>
+
+<section id="rd-s9">
+<h2>9. Long context: four walls, four pages</h2>
+<p>A model "supports 128K tokens" only if it clears four separate limits. Each is owned by a different page, which is why long context is a map question:</p>
+<div class="tw"><table class="rd-cmp">
+<thead><tr><th>Wall</th><th>What limits</th><th>Remedies</th><th>How to check</th><th>Owner</th></tr></thead>
+<tbody>
+<tr><td>1. Memory</td><td>The KV cache grows linearly with context and batch (40 GiB per 128K request for Llama 3.1 70B, section 4)</td><td>Fewer KV heads, MLA, windowed layers, FP8 caches, layers without a cache</td><td>Compute the cache at the target context and concurrency; read the server's KV capacity (vLLM prints it at start-up)</td><td>{{Attention variants|n:3fd5c17b0d0d8120859ecc2d0236e846}}, {{Long context|n:3fd5c17b0d0d81059ee1ce20c0326dc5}}</td></tr>
+<tr><td>2. Compute</td><td>Prefill attention grows with the square of the prompt; past about 29K tokens it is most of Llama 3.1 8B's work (section 8)</td><td>Sliding windows, trained sparse attention, linear layers</td><td>Time a prefill at that length</td><td>{{Long context|n:3fd5c17b0d0d81059ee1ce20c0326dc5}}, {{Beyond attention|n:3fd5c17b0d0d8142bc9ecac1fc366966}}</td></tr>
+<tr><td>3. Position</td><td>Rotation angles past the trained length were never seen (section 5)</td><td>RoPE scaling plus a long-context training phase</td><td>Read <code>rope_scaling</code> and <code>max_position_embeddings</code></td><td>{{Positional Encodings|n:3c65c17b0d0d81a5b7c9e578fcdfac00}}</td></tr>
+<tr><td>4. Use</td><td>A model can fit and run 128K tokens and still not use them</td><td>Long-context training data; retrieval-style evaluation</td><td>Run a long-context benchmark at the length you need, not the length on the card</td><td>{{Long context|n:3fd5c17b0d0d81059ee1ce20c0326dc5}}, {{Long-context and multimodal benchmarks|n:3ef5c17b0d0d810bb4dfc98919c9be8a}}</td></tr>
+</tbody></table></div>
+<p>Wall 4 is the one a spec sheet hides. RULER found that of models claiming 32K or more, "only half of them can maintain satisfactory performance at the length of 32K" ({{Hsieh et al. 2024|https://arxiv.org/abs/2404.06654}}, <span class="indep">third-party</span>), and information in the middle of a long prompt is used worse than at its ends ({{Liu et al. 2023|https://arxiv.org/abs/2307.03172}}). The claimed context is a ceiling; the <dfn>effective context</dfn> is measured.</p>
+<details class="dp"><summary>Measured on the Long context child (CPU)</summary><div>
+<p>SmolLM2-135M, whose config allows 8,192 positions, finds a pass key 80% of the time at 8,192 tokens and never at 12,288 or 16,384 (wall 3). Wall 4 hides behind perplexity: at 4,096 tokens, evicting three quarters of its KV cache with scores computed before the question is seen drops retrieval from 97% to 0%, while H2O eviction down to 12.5% of the cache moves the loss on a new story only from 2.07 to 2.10. A model trained with a window has no position wall: the tiny GPT with window 64 (RoPE, trained on 256 tokens) scores 2.09 on positions 1,024 to 2,047, where the same model with full attention scores 3.82 <span class="meas">measured</span>.</p>
+</div></details>
+<p class="deepnote">Go deeper: {{Long context|n:3fd5c17b0d0d81059ee1ce20c0326dc5}} owns cache growth and compression, local and global layouts and effective context; {{Long-context and multimodal benchmarks|n:3ef5c17b0d0d810bb4dfc98919c9be8a}} owns how it is measured. Drawn in 3D: one Llama 3.1 8B request on one GPU ({{Long context, Fig. 1|n:3fd5c17b0d0d81059ee1ce20c0326dc5#stg-hero}}), prefill against decode ({{Fig. 2|n:3fd5c17b0d0d81059ee1ce20c0326dc5#stg-pd}}) and the tiny GPT past its trained length ({{Fig. 4|n:3fd5c17b0d0d81059ee1ce20c0326dc5#stg-past}}).</p>
+</section>

@@ -40,15 +40,19 @@ for (const [scheme, width] of (FAST ? [['light', 1400]] : [['light', 1400], ['li
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(400);
   const tag = `${scheme} ${width}`;
-  const audit = async (where, tab = 't-read') => {
+  const audit = async (where, tab = 't-adv') => {
     const r = await p.evaluate(tab => { const c = document.getElementById(tab).cloneNode(true); c.querySelectorAll('pre,code').forEach(x => x.remove());
       return { bad: (c.innerText.match(/.{0,30}\b(NaN|undefined|Infinity)\b.{0,30}/g) || []), side: document.documentElement.scrollWidth > innerWidth, box: (b => b && !b.hidden ? b.textContent : '')(document.getElementById('jsErr')) } }, tab);
     if (r.bad.length) problems.push(`${tag} ${where}: ${r.bad.join(' | ')}`); if (r.side) problems.push(`${tag} ${where}: sideways scroll`); if (r.box) problems.push(`${tag} ${where}: error box ${r.box}`);
   };
-  const cols = await p.$$eval('#t-read .s3sp', xs => xs.map(x => getComputedStyle(x).display));
-  if (width === 1400 && (cols.length !== 2 || cols.some(c => c !== 'grid'))) problems.push(`${tag}: the two Reading splits are not two columns (${cols})`);
+  await audit('Reading', 't-read');
+  // old anchors (rd-s0 to rd-s12, rd-kids) open the Advanced tab, where the old Reading tab has lived since 2026-12-22
+  await p.goto(file + '#rd-s7'); await wait(400); if (await p.$eval('#t-adv', e => e.hidden)) problems.push(`${scheme} ${width}: #rd-s7 does not open the Advanced tab`);
+  await p.click('#tabs button[data-t="t-adv"]'); await wait(400);
+  const cols = await p.$$eval('#t-adv .s3sp', xs => xs.map(x => getComputedStyle(x).display));
+  if (width === 1400 && (cols.length !== 2 || cols.some(c => c !== 'grid'))) problems.push(`${tag}: the two Advanced splits are not two columns (${cols})`);
   if (width < 1100 && cols.some(c => c === 'grid')) problems.push(`${tag}: a split is two columns below 1100 px`);
-  if (width === 1400) { const over = await p.$$eval('#t-read .s3R', xs => xs.map(x => { const r = x.getBoundingClientRect(), k = x.firstElementChild && x.firstElementChild.getBoundingClientRect(); return k && (k.right > r.right + 1 || k.left < r.left - 1) ? x.innerHTML.slice(0, 40) : '' }).filter(Boolean));
+  if (width === 1400) { const over = await p.$$eval('#t-adv .s3R', xs => xs.map(x => { const r = x.getBoundingClientRect(), k = x.firstElementChild && x.firstElementChild.getBoundingClientRect(); return k && (k.right > r.right + 1 || k.left < r.left - 1) ? x.innerHTML.slice(0, 40) : '' }).filter(Boolean));
     over.forEach(o => problems.push(`${tag}: right-column content wider than its column: ${o}`)) }
   // the step list quotes the scene's own numbers
   if (width === 1400) {
@@ -86,7 +90,7 @@ for (const [scheme, width] of (FAST ? [['light', 1400]] : [['light', 1400], ['li
   const cur = await p.$eval('#sx-map', e => [...e.children].findIndex(li => li.classList.contains('on')));
   if (cur !== 2) problems.push(`${tag}: a click on step 3 of sx-map marks ${cur + 1}`);
   await wait(5500); const still = await p.$eval('#stg-map .stg-st', e => e.textContent); if (still !== `step 3 of ${n}`) problems.push(`${tag}: stg-map moved on after a list click (${still})`);
-  await audit('Reading end');
+  await audit('Advanced end');
   // the other tabs: the eras stepper plays in view and stops on a control; the long replays never play by themselves
   for (const t of ['t-block', 't-calc', 't-inside', 't-map', 't-more']) {
     await p.click(`#tabs button[data-t="${t}"]`); await wait(400);
@@ -108,7 +112,7 @@ for (const [scheme, width] of (FAST ? [['light', 1400]] : [['light', 1400], ['li
 }
 if (!FAST) { // reduced motion: nothing moves by itself
   const p = await b.newPage(); await p.setViewport({ width: 1400, height: 900 });
-  await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file);
+  await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await p.click('#tabs button[data-t="t-adv"]'); await wait(300);
   await p.$eval('#stg-map', e => e.scrollIntoView({ block: 'center' })); await wait(1500);
   const r = await p.$eval('#stg-map', e => [+e.dataset.frames || 0, e.querySelector('.stg-st').textContent]); if (r[0] > 0 || !/^step 1 of/.test(r[1])) problems.push(`reduced motion: stg-map moved by itself (${r})`);
   const d0 = await p.$eval('#stg-map', x => +x.dataset.draws || 0); await wait(1200); const d1 = await p.$eval('#stg-map', x => +x.dataset.draws || 0);
