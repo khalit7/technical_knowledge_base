@@ -1,0 +1,113 @@
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card s3stick" id="l8-ob-card">
+<div class="rd-ph">One transaction writes the message and its event; a repeat is caught by the reader</div>
+<div class="l8-fig" id="l8-ob"></div>
+<div id="l8-ob-ctl" class="an-ctl"></div>
+<p class="an-cap" id="l8-ob-cap"></p>
+</div></div></div><div class="s3L">
+<section id="l8-outbox">
+<h2><span class="num">5</span>The transactional outbox and the idempotent consumer: how do you make the two writes one?</h2>
+<p class="dl-def">The <b>transactional outbox</b>: write the event as a row in a table, the <b>outbox</b>, in the same transaction as the data it describes. A separate process, the <b>relay</b>, reads the new rows and publishes them. An <b>idempotent consumer</b>: a reader for which the same event twice has the same effect as once (lesson 7's idempotency).</p>
+<ol class="sx" id="sx-ob">
+<li><b>The setup.</b> The app's database now has two tables that matter: <code>messages</code> and <code>outbox</code>. The usage service has its own database, with the counts and a list of the messages already counted.</li>
+<li><b>One transaction, two rows.</b> The message and its event commit together or not at all. The app never talks to Kafka.</li>
+<li><b>The app dies now: nothing is lost.</b> The event is a row, waiting to be published.</li>
+<li><b>The relay publishes the event.</b> It reads the unpublished rows, oldest first, and sends them.</li>
+<li><b>The relay dies before it marks the row.</b> This is the dual write again, moved to a place where only one kind of damage is possible: the row still says "unpublished".</li>
+<li><b>A new relay publishes it again, then marks it.</b> Kafka now holds the event twice.</li>
+<li><b>The usage service counts it once.</b> It records the message's id and adds 1 in one transaction.</li>
+<li><b>The second copy changes nothing.</b> The id is already on the list, so the event is skipped.</li>
+</ol>
+<p class="slogan">Write the event where you write the data, then publish it.</p>
+<p><b>The app's side.</b> The send transaction of lesson 2 gets one more statement:</p>
+<pre class="code">BEGIN;
+-- no row changed: no credit left, ROLLBACK
+UPDATE credits SET balance = balance - 1
+  WHERE user_id = $1 AND balance &gt;= 1;
+INSERT INTO messages (conversation_id, role, content)
+  VALUES ($2, 'user', $3) RETURNING id;           -- returned 600812
+INSERT INTO outbox (topic, payload)
+  VALUES ('messages', '{"message_id": 600812, "user_id": 7}');
+COMMIT;</pre>
+<p><b>The relay</b> runs this function in a loop, and sleeps 50 ms when there was nothing to do. Three moves:</p>
+<p><b>Read and lock.</b> <code>FOR UPDATE</code> (lesson 2) locks the rows until the transaction ends, so a second relay would wait. <code>%s</code> is how this Python driver writes lesson 2's <code>$1</code>.</p>
+<pre class="code">def relay_once(conn, producer, batch=10):
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute("""SELECT id, topic, payload FROM outbox
+                       WHERE published_at IS NULL
+                       ORDER BY id LIMIT %s FOR UPDATE""", (batch,))
+        rows, errors = cur.fetchall(), []</pre>
+<p><b>Send, and wait for the answers.</b> <code>produce</code> only queues an event and returns at once; Kafka's answer comes later, to the function given as <code>on_delivery</code>, which here collects errors. <code>flush(60)</code> waits up to 60 s for the answers and returns how many are still missing.</p>
+<pre class="code">        for _id, topic, payload in rows:
+            producer.produce(
+                topic, key=str(payload["user_id"]), value=json.dumps(payload),
+                on_delivery=lambda err, msg: err and errors.append(err))
+        # wait for Kafka's answers; if any is missing, mark nothing
+        if producer.flush(60) or errors:
+            raise RuntimeError(f"not published: {errors}")</pre>
+<p><b>Mark</b> the rows as published.</p>
+<pre class="code">        cur.execute("""UPDATE outbox SET published_at = now()
+                       WHERE id = ANY(%s)""", ([r[0] for r in rows],))
+    return len(rows)</pre>
+<p><b>Where can the relay die?</b> Before the sends: nothing happened. After some or all of them, before the commit: the rows are still unmarked, and the next relay sends the whole batch again. So an event can go out twice and is never dropped. A repeated batch also puts older events after newer ones (a1, a2, a1, a2): harmless to a reader that checks ids, not to one that applies every event it reads.</p>
+<p><b>The usage service</b> keeps, in its own database, a table <code>counted</code> whose primary key is the message's id, so the same id cannot go in twice.</p>
+<p><b>Record the id and count,</b> in one transaction. <code>ON CONFLICT DO NOTHING</code> means: if the id is already there, insert nothing and return no row. <code>ON CONFLICT ... DO UPDATE</code> means: if this user already has a row, add 1 to it instead.</p>
+<pre class="code">def count_event(conn, event):
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute("""INSERT INTO counted (message_id) VALUES (%s)
+                       ON CONFLICT DO NOTHING RETURNING 1""",
+                    (event["message_id"],))
+        if cur.fetchone() is not None:     # a row came back: a new message
+            cur.execute("""INSERT INTO usage (user_id, messages)
+                           VALUES (%s, 1)
+                           ON CONFLICT (user_id)
+                           DO UPDATE SET messages = usage.messages + 1""",
+                        (event["user_id"],))</pre>
+<p><b>Save the offset,</b> after every 20 events or when there is nothing to read.</p>
+<pre class="code">unsaved = 0
+while True:
+    m = consumer.poll(0.2)       # the next event, or None after 0.2 s
+    if m is not None and not m.error():
+        count_event(conn, json.loads(m.value()))
+        unsaved += 1
+    if unsaved == 20 or (unsaved and m is None):
+        # save the offsets of events the database already has (this can
+        # raise during a rebalance: restart, the repeats are harmless)
+        consumer.commit(asynchronous=False)
+        unsaved = 0</pre>
+<p><b>Where can it die?</b> Inside the transaction: the id and the count are both undone, the event comes again and is counted. After the transaction, before the offset is saved: up to 20 events come again, and their ids are already there. If two consumers handle one event at once, the second insert waits for the first transaction, then finds the id taken.</p>
+<p><b>The worked instance: section 1's 1,000 messages, with every program crashing.</b> First the app handles all the requests, dying on 5% of them as before; then the relay and the usage service start (the latter under section 4's fixed name, so a restart does not wait for the timeout). The relay dies on 5% of its batches of 10, between Kafka's answer and the mark. The usage service dies on 1% of the events inside its transaction, and on 1% just after it, before the offset is saved.</p>
+<div class="tw"><table class="dl-t">
+<tr><th>1,000 messages, one repeat</th><th>Count</th></tr>
+<tr><td>Crashes: app, relay, usage service</td><td class="n">@OB_SC@, @OB_RC@, @OB_UC@</td></tr>
+<tr><td>Messages stored</td><td class="n">@OB_STORED@</td></tr>
+<tr><td>Events lost; phantom events</td><td class="n">@OB_LOST@; @OB_PH@</td></tr>
+<tr><td>Events in Kafka</td><td class="n">@OB_EV@ (@OB_DUP@ of them repeats)</td></tr>
+<tr><td>The bill, if the service just added 1 for every event it handles: @OB_EV@, plus @OB_REREAD@ handled again after its own crashes</td><td class="n">@OB_NOCHK@</td></tr>
+<tr><td>The bill, with the check on the message's id</td><td class="n hi">@OB_COUNT@</td></tr>
+</table></div>
+<p class="small mute">The repeat with the median relay crashes. In all three: 0 lost, 0 phantom, a bill of exactly 1,000, and every user's count right.</p>
+<p>The outbox turns "sometimes lost" into "sometimes twice"; the check turns "twice" into "once". Neither is enough alone.</p>
+<p><b>What it costs.</b></p>
+<div class="tw"><table class="dl-t">
+<tr><th>The send transaction, median time</th><th></th></tr>
+<tr><td>The message alone</td><td class="n">@C_MSG@ ms</td></tr>
+<tr><td>The message and its outbox row</td><td class="n">@C_OUT@ ms</td></tr>
+<tr><td>The message, then waiting for Kafka (section 1's order A)</td><td class="n">@C_PUB@ ms</td></tr>
+</table></div>
+<p class="small mute">Medians of three repeats, 1,800 messages each, one at a time.</p>
+<p><b>The bill is a moment behind.</b> At lesson 6's busy hour, 222 messages a second, the whole way from the send to the usage service took @C_D50@ ms at the median and @C_D99@ ms at the p99 (99% of events are faster), including up to 50 ms until the relay's next look at the table.</p>
+<p>One relay, in batches of 100, published about @C_RELAY@ events a second, so it is not the bottleneck. Delete old published rows, or the table grows for ever. An id in <code>counted</code> can go only when no copy can come back: the outbox row is marked and Kafka's retention has removed every copy of the event. One gain: a dead broker no longer stops anyone from sending a message.</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "Kafka has exactly-once, so I can skip the check"</div><p>It covers work that reads from Kafka and writes back to Kafka. The usage service writes to Postgres, which is outside, as is an e-mail or a card payment. For those, Kafka's own documentation says, exactly-once "generally requires cooperation with such systems", and the list of counted ids is that cooperation. How Kafka does its part: {{Advanced A4|#t-adv}}.</p></div>
+<details class="why"><summary>Why save the offset only every 20 events?</summary><div><p>Saving is slow, and a repeat is harmless. With the offset saved after every event, the service could not keep up with 222 messages a second: its lag grew all through the 30 s run, and the median event waited @C_E50@ s.</p></div></details>
+<details class="why"><summary>Why may the relay wait for Kafka with a transaction open, when lessons 2 and 7 said never to?</summary><div><p>That rule protects requests, which would wait for the connection or the locks. The relay is one process with its own connection, and the app only adds new rows, which these locks do not block. The relay holds them for a reason: no second relay may send the same rows meanwhile. The price: while a transaction is open, Postgres cannot clear away old versions of rows, so the wait must have a limit, here 60 s.</p></div></details>
+<details class="why"><summary>Why the FOR UPDATE, and does the order of a user's events survive?</summary><div>
+<p><b>During a deploy two relays may run at once.</b> With <code>FOR UPDATE</code> the second waits for the first, then finds those rows already published. With lesson 7's <code>SKIP LOCKED</code> it would take the next rows and might publish them first. We ran both, with four senders and two relays: with <code>FOR UPDATE</code> @OR_W3@ events of 4,000 came after a later event of the same user; with <code>SKIP LOCKED</code>, @OR_S3@. For jobs the order rarely matters; for events it does.</p>
+<p><b>Ids follow the order of commits for one user</b> because the transaction starts by updating that user's credits row: a second message from the same user waits there until the first has committed. Two different users' rows may commit in another order than their ids. That is harmless here, because the relay looks for unpublished rows. A relay that instead remembered "the last id I published" would skip a row that commits late.</p></div></details>
+<details class="why"><summary>Can the relay avoid polling the table?</summary><div><p>Yes: <b>change data capture</b> (CDC) reads the database's own log of changes instead (Postgres writes every change to its write-ahead log before it changes the table's own files; lesson 9 uses that log), and publishes the outbox rows it sees there. Debezium is the usual tool. It adds no polling and follows the order of commits, and in exchange you run and watch one more system. It too can publish an event twice, so the consumer's check stays. {{Advanced A5|#t-adv}} has the details.</p></div></details>
+<details class="dl-chk"><summary><b>Check (optional):</b> the usage service gives each event it receives a new random id and stores that in <code>counted</code>. What goes wrong?</summary><div><p>Both copies of an event get different ids, so both are counted. The id must be made once, where the event is born, and travel with it. Here the message's id does the job; an event with no natural id can carry the id of its outbox row.</p></div></details>
+<div class="box"><div class="t">AT SCALE</div><p>SeatGeek, the ticket seller, described its outbox between Postgres and Kafka in February 2025. It uses no table: the app writes the event straight into Postgres's own log of changes, inside the transaction, and the tool Debezium publishes it.</p></div>
+<div class="box iv"><div class="t">IN AN INTERVIEW</div><p>"You save an order and publish an event. What if the service crashes in between?" Name the dual write and why swapping the order does not help, then the outbox: same transaction, a relay, at-least-once. Finish with the half people forget: the consumer must recognise repeats.</p></div>
+<p class="recap"><b>So far:</b> the event is written in the data's own transaction, a relay publishes it at least once, and the reader's list of ids makes the repeat harmless: @OB_EV@ events, a bill of exactly 1,000. <b>Next:</b> an event reports what one service did. What if one action needs several services to succeed, and the second says no?</p>
+<p class="srcs">Sources: runs outbox, cost and order (src/runs/l8_outbox.json, l8_cost.json, l8_order.json; the printed functions are src/lab/l8_code.py without its crash points); the pattern's name: Chris Richardson, microservices.io, "Transactional outbox"; Kafka 4.1 documentation, Design, "Message Delivery Semantics"; SeatGeek, "The Transactional Outbox Pattern: Transforming Real-Time Data Distribution at SeatGeek", ChairNerd blog, 7 February 2025 (all read 2026-12-22).</p>
+</section>
+</div></div>

@@ -1,0 +1,35 @@
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card s3stick" id="l8-dw-card">
+<div class="rd-ph">A crash between two writes leaves two systems that disagree, whichever goes first</div>
+<div class="l8-fig" id="l8-dw"></div>
+<div id="l8-dw-ctl" class="an-ctl"></div>
+<p class="an-cap" id="l8-dw-cap"></p>
+</div></div></div><div class="s3L">
+<section id="l8-dual">
+<h2><span class="num">1</span>The dual write: why can a message be stored and its event lost?</h2>
+<p class="dl-def">An <b>event</b>: a small record that something happened, in the past tense, for any service that cares ("message 600,812 was sent by user 7"). To <b>publish</b> an event: to hand it to a <b>broker</b>, a server whose job is to accept events, keep them and give them to readers. The broker here is <b>Kafka</b>. A <b>dual write</b>: one action that must write to two systems with no transaction covering both, here Postgres and Kafka.</p>
+<ol class="sx" id="sx-dw">
+<li><b>The setup.</b> The app on the left; its Postgres and the broker on the right. The app must store message 600,812 in the first and publish its event to the second.</li>
+<li><b>Order A: store, then publish.</b> The transaction commits: the message is stored and the credit spent.</li>
+<li><b>The app dies before it publishes.</b> A <b>lost event</b>: the event existed only in the dead process's memory, and nothing anywhere says it is missing. The usage service never bills this message.</li>
+<li><b>Order B: publish, then store.</b> The app publishes the event first, while its transaction is still open.</li>
+<li><b>The app dies before the commit.</b> Postgres undoes the open transaction. A <b>phantom event</b>: it reports a message that does not exist, and the user is billed for it.</li>
+</ol>
+<p><b>The worked instance: 1,000 messages in each order.</b> On 5% of the requests the process kills itself between the two writes (with SIGKILL, the signal no code can catch, as a machine failure would). A replacement starts at once and takes the next request.</p>
+<div class="tw"><table class="dl-t">
+<tr><th>Order of the two writes</th><th>Crashes</th><th>Messages stored</th><th>Events published</th><th>Damage</th></tr>
+<tr><td>Store, then publish</td><td class="n">@CF_CRASH@</td><td class="n">@CF_STORED@</td><td class="n">@CF_EVENTS@</td><td>@CF_LOST@ events lost</td></tr>
+<tr><td>Publish, then store</td><td class="n">@PF_CRASH@</td><td class="n">@PF_STORED@</td><td class="n">@PF_EVENTS@</td><td>@PF_PHANTOM@ phantom events</td></tr>
+</table></div>
+<p class="small mute">One repeat per row, the one with the median crash count.</p>
+<p>Every crash does one piece of damage, and swapping the order only swaps which piece. Postgres's transaction covers Postgres's tables, and Kafka has no way yet to commit together with it (section 6). Nothing here is special to Kafka: a second database, or a direct call to the usage service, leaves the same gap.</p>
+<p class="slogan">Two writes with no shared transaction: a crash can always fall between them.</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "publish inside the database transaction, then both happen or neither"</div><p>That is order B. Postgres can undo its own rows, but not an event another server has accepted. Nor does catching errors help: a killed process runs no handler.</p></div>
+<details class="why"><summary>Why not call the usage service directly, or let it read the app's tables?</summary><div>
+<p><b>Calling it</b> (one HTTP request per message) is the same dual write. It also makes sending a message depend on the usage service being up, and the app must know every service that wants the news.</p>
+<p><b>Reading the app's tables</b> has no dual write, and for one small team it can be the right choice (section 7). Its price is that two programs now depend on the same tables: the app cannot rename a column without breaking the bill, and a heavy report by one slows the other. Teams split services, and give each its own database, to avoid that; the events are what the split costs.</p>
+</div></details>
+<details class="dl-chk"><summary><b>Check (optional):</b> nothing crashes, but the publish call ends in a network timeout after the message is stored. Is the event in the broker?</summary><div><p>You cannot know: the request may have been lost on the way there, or the answer on the way back. If you give up, the event may be lost; if you send it again, it may be there twice. It is lesson 7's choice between at-most-once and at-least-once, and section 5 takes the second and makes the repeat harmless.</p></div></details>
+<p class="recap"><b>So far:</b> storing data and publishing its event are two writes; a crash between them loses the event (@CF_LOST3@ of 1,000 in three repeats) or invents one (@PF_PHANTOM3@). <b>Next:</b> before the repair, what is this broker, and why not simply use lesson 7's queue?</p>
+<p class="srcs">Sources: run dual, this page's src/lab/l8_runs.py (src/runs/l8_dual.json; code in src/lab/l8_code.py); that Kafka cannot take part in a transaction with the database: Gunnar Morling, "Reliable Microservices Data Exchange With the Outbox Pattern", Debezium blog, 19 February 2019.</p>
+</section>
+</div></div>

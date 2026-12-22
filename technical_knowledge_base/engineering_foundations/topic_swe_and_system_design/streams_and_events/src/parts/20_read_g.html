@@ -1,0 +1,66 @@
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card s3stick" id="l8-sg-card">
+<div class="rd-ph">One upgrade across three services: a crash is resumed, a refusal is undone by a refund</div>
+<div class="l8-fig" id="l8-sg"></div>
+<div id="l8-sg-ctl" class="an-ctl"></div>
+<p class="an-cap" id="l8-sg-cap"></p>
+</div></div></div><div class="s3L">
+<section id="l8-saga">
+<h2><span class="num">6</span>Sagas: how do you undo half a change that spans several services?</h2>
+<p class="dl-def">A <b>saga</b>: one change split into a sequence of steps, each a transaction in one service's own database. If a step is refused, the steps already done are undone by <b>compensations</b>, new actions that cancel their effect (a refund for a charge). An <b>orchestrator</b>: the process that runs the steps in order and records how far each saga has come.</p>
+<p><b>The change.</b> User 7 taps "Upgrade to Pro". Three services must act: the <b>payments service</b> charges $20, the usage service raises the monthly quota from 1,000 to 10,000 messages, and the <b>e-mail service</b> sends a receipt. The usage service may refuse, because the account is suspended. Then the user has paid for nothing and needs the money back.</p>
+<ol class="sx" id="sx-sg">
+<li><b>The setup.</b> The request only adds a row to the app's table <code>sagas</code>, with the first step to do, <code>charge</code>, and answers. It is lesson 7's job queue with one more column, the step. Like the outbox, it sits in the app's own database, and a worker repeats from it until done.</li>
+<li><b>Charge.</b> A worker claims the row and calls the payments service, then records the next step.</li>
+<li><b>The worker dies.</b> The row still says what to do next.</li>
+<li><b>Another worker goes on.</b> When the claim's lease runs out, it takes the row and continues at <code>raise_quota</code>, not at the start.</li>
+<li><b>The usage service refuses.</b> The account is suspended. The answer sends the saga to <code>refund</code>.</li>
+<li><b>The compensation.</b> The payments service refunds the charge. The saga ends as <code>refused</code>: nothing upgraded, nothing paid.</li>
+</ol>
+<p><b>The orchestrator's loop.</b> A saga's row holds <code>step</code>, and lesson 7's lease and <code>claim_no</code>, a number that goes up with each claim, so that a worker whose claim was taken over can no longer write. <code>steps</code> maps a step's name to a function that calls the service and returns the next name: <code>charge</code> returns <code>raise_quota</code>; <code>raise_quota</code> returns <code>send_receipt</code>, or <code>refund</code> if the service refuses; <code>send_receipt</code> returns <code>done</code>, and <code>refund</code> returns <code>refused</code>.</p>
+<pre class="code">def run_saga(app, steps, saga):
+    saga_id, user_id, step, claim_no = saga     # from lesson 7's claim
+    while step not in ("done", "refused"):
+        # call the service; it returns the name of the next step
+        step = steps[step](saga_id, user_id)
+        row = app.execute(
+            """UPDATE sagas SET step = %s
+               WHERE id = %s AND claim_no = %s RETURNING 1""",
+            (step, saga_id, claim_no)).fetchone()
+        if row is None:
+            return None     # another worker holds this saga now: stop
+    return step</pre>
+<p>A worker can die after the service has acted and before the step is recorded, and the next worker calls it again. So every call must be safe to repeat. The saga's id is the idempotency key (lesson 7: a repeat is recognised by it):</p>
+<pre class="code">-- the payments service: one charge per saga
+INSERT INTO charges (saga_id, user_id, cents, status)
+  VALUES ($1, $2, 2000, 'charged')
+  ON CONFLICT (saga_id) DO NOTHING;
+-- its compensation: the second run finds nothing left to refund
+UPDATE charges SET status = 'refunded'
+  WHERE saga_id = $1 AND status = 'charged';</pre>
+<p><b>A real charge has section 1's gap again:</b> the card company's charge and this row are two writes. So the service first looks for its row, and if there is one, answers from it. If not, it calls the card company with the saga's id as the idempotency key, then stores the row. If it dies in between, a repeat gets the first answer back, not a second charge, while the key is kept (at Stripe, at least 24 hours); after that, look the charge up at the card company before calling again. The refund is a call of its own, with its own key. An e-mail provider without such a key may send two receipts.</p>
+<p>The usage service stores its answer, "raised" or "refused", under the saga's id too, so a repeated call gets the first answer again even if the account has changed in between.</p>
+<p><b>A timeout means repeat; a refusal means compensate.</b> After a timeout nobody knows what the service did, so call again with the same id. Only a clear no starts the refund.</p>
+<p><b>The worked instance: 1,000 upgrades, 100 of them for suspended accounts.</b> The process dies after 5% of its calls. First a request handler calls the services one after another; it knows how to refund, and is not run again after a crash. Then the saga, with four workers.</p>
+<div class="tw"><table class="dl-t">
+<tr><th>1,000 upgrades (900 should succeed, 100 be refused)</th><th>Calls in a handler</th><th>Saga</th></tr>
+<tr><td>Crashes</td><td class="n">@SI_CR@</td><td class="n">@SS_CR@</td></tr>
+<tr><td>Paid, upgraded, receipt sent</td><td class="n">@SI_OK@</td><td class="n">@SS_OK@</td></tr>
+<tr><td>Refused and refunded</td><td class="n">@SI_REF@</td><td class="n">@SS_REF@</td></tr>
+<tr><td>Paid and not upgraded</td><td class="n hi">@SI_BAD@</td><td class="n hi">@SS_BAD@</td></tr>
+<tr><td>Paid and upgraded, no receipt</td><td class="n">@SI_NOR@</td><td class="n">@SS_NOR@</td></tr>
+</table></div>
+<p class="small mute">One repeat per column, the one with the median crash count. In the handler's column the other 10 suspended accounts are among the @SI_BAD@: a crash came between their charge and their refund. A crash after the last call does no damage. The saga ended at 900 and 100 in all three. The three services are three databases.</p>
+<p class="slogan">Record the step, make each call safe to repeat, and know how to undo it.</p>
+<p><b>What a saga does not give you.</b> Between the charge and the quota, everyone can see a user who has paid and is not Pro. So show the state for what it is ("upgrade in progress"), and put a step that cannot be undone last: no action un-sends the receipt.</p>
+<div class="wrong"><div class="t">Tempting, but wrong: "a compensation is a rollback"</div><p>After a rollback nobody ever saw the change. A refund is a second event: the customer sees both lines on the card statement, the provider may keep its fee, and the refund itself can fail and must be retried until it succeeds.</p></div>
+<details class="why"><summary>Why not one transaction across the three services (two-phase commit)?</summary><div><p>It exists. In <b>two-phase commit</b> a coordinator asks every participant to do its work, hold its locks and promise to commit; when all have promised, it tells them to commit. The result is all or nothing. But a participant that has promised must hold its locks until it hears back, so if the coordinator dies at that moment, the others wait. And every participant must speak the protocol: card providers and e-mail services do not, and Kafka's standard client cannot do it yet (support is being added). It is used inside some distributed databases; between services, sagas are the usual choice. {{Advanced A6|#t-adv}} has more.</p></div></details>
+<details class="why"><summary>Why charge first, when the account might be refused?</summary><div><p>Check for a suspended account before the first step: that catches almost all of them cheaply. The refusal must still be handled, because the account can be suspended between the check and the step. Raising the quota first is possible too; then a declined card is the refusal, and lowering the quota is its compensation. Many card payments offer a third way: <i>hold</i> the amount first and take it at the end. If a step is refused, the hold is released and the customer never sees a charge and a refund. Stripe's holds on online card payments typically last 7 days.</p></div></details>
+<details class="why"><summary>Must there be an orchestrator? Services could react to each other's events</summary><div><p>That is the other style, <b>choreography</b>: payments publishes "charged", the usage service reads it and publishes "raised" or "refused", payments reads "refused" and refunds. There is no central process, and each service uses an outbox to publish. With two steps it is pleasantly simple. With five, no single place says what the flow is or where one upgrade is stuck. This lesson recommends the orchestrator because that question is one query on the table <code>sagas</code>.</p></div></details>
+<details class="why"><summary>When is a workflow engine worth it?</summary><div><p>A <b>workflow engine</b> (Temporal is one) is an orchestrator you do not write: it saves the progress of ordinary-looking code after each step, retries, waits for days and shows where each run stands. For one saga of three steps, the table above is less to run. Several sagas, long waits for people or partners, or flows that change while old ones are still running are the reasons to take the engine. The steps must be safe to repeat either way. Lesson 7's Advanced tab covers {{durable workflows|n:3ef5c17b0d0d81aebf91df927f215b6e}}.</p></div></details>
+<details class="dl-chk"><summary><b>Check (optional):</b> the call to the payments service times out. The saga does not know if the card was charged. Should it go to <code>refund</code>?</summary><div><p>No. Call again with the same saga id: if the first call did charge, the repeat changes nothing, and if it did not, this one charges. If you ever do give up on a charge whose fate you do not know, the payments service must also be told to refuse it should it still arrive.</p></div></details>
+<div class="box"><div class="t">AT SCALE</div><p>Cloudflare added sagas to its own workflow engine, Workflows, in June 2026: each step can carry the function that undoes it. Its advice: "Rollback functions should be idempotent".</p></div>
+<div class="box iv"><div class="t">IN AN INTERVIEW</div><p>"Book a flight, a hotel and a car: all or none." No transaction spans three companies, so a saga: an orchestrator with a saved step, the booking's id as the key of every call, a cancellation for each booking, the hardest to cancel last. What is lost: others can see the half-booked trip.</p></div>
+<p class="recap"><b>So far:</b> a saga does a change step by step, records each step, repeats safely after a crash and compensates after a refusal: @SI_BAD@ users who paid for nothing became @SS_BAD@. <b>Next:</b> that is a lot of machinery. Which of it do you need?</p>
+<p class="srcs">Sources: run saga (src/runs/l8_saga.json; a claim's lease was 1 s, and 1% of claims paused for twice that, so that two workers met on one saga); the pattern: Hector Garcia-Molina and Kenneth Salem, "Sagas", SIGMOD 1987, and Chris Richardson, microservices.io, "Saga"; Stripe documentation, "Place a hold on a payment method" and API reference, "Idempotent requests"; Cloudflare blog on rollbacks for Workflows, 25 June 2026 (read 2026-12-22).</p>
+</section>
+</div></div>

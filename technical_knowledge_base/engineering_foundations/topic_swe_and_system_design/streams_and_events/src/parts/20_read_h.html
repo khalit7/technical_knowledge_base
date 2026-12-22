@@ -1,0 +1,58 @@
+<section id="l8-need">
+<h2><span class="num">7</span>Do you need Kafka at all?</h2>
+<p>Often not: the repair was the outbox, and that is a table. If one or two services need the events, let the relay call them directly, with the event's id as the idempotency key, and leave Kafka out. (Section 1's direct call could be lost; this one is repeated from the table until the service has answered.)</p>
+<div class="tw"><table class="dl-t">
+<tr><th>Your situation</th><th>Use</th><th>Why</th></tr>
+<tr><td>All the data can live in one database</td><td>One transaction</td><td>Nothing to repair: no dual write, no saga</td></tr>
+<tr><td>Work to be done once, later</td><td>Lesson 7's job queue</td><td>Each job has its own retries and its own end</td></tr>
+<tr><td>One or two other services need your events</td><td>The outbox, with a relay that calls them</td><td>Nothing is lost, and no broker to run</td></tr>
+<tr><td>Several services read the same events, some start later, or the volume is beyond one database</td><td>The outbox, then Kafka (or a hosted log)</td><td>Each reader keeps its own place and can read again from the start</td></tr>
+<tr><td>One action must succeed in several services</td><td>A saga</td><td>No transaction spans them</td></tr>
+</table></div>
+<p>What Kafka asks in return: at least three servers to run (or a hosted service to pay), partitions and keys chosen in advance, lag to watch, and consumers that cope with repeats. This lesson's app, with 222 messages a second and two readers, does not need it: the relay can call both, with an outbox row and a relay loop of its own for each, so that neither holds up the other. Add Kafka when more readers come, or one must read old events again.</p>
+<div class="box"><div class="t">AT SCALE</div><p>RudderStack, which forwards events between systems, explained in March 2021 why its queue is built on Postgres and not Kafka: Kafka is harder to run, keeping customers apart would have needed a great many topics, and a failed event is easier to inspect and retry in a table.</p></div>
+<p class="srcs">Sources: RudderStack, "Why RudderStack used Postgres over Apache Kafka for streaming engine", 12 March 2021 (read 2026-12-22).</p>
+</section>
+<section id="l8-sum">
+<h2>Summary for later</h2>
+<div class="sum">
+<p class="slogan">Write the event where you write the data, then publish it.</p>
+<p><b>This lesson's 6 core ideas:</b></p>
+<ol class="dl-core">
+<li><b>The dual write</b>: storing data and publishing its event are two writes with no shared transaction. At a 5% crash rate, store-then-publish lost @CF_LOST3@ events of 1,000 in three repeats; publish-then-store invented @PF_PHANTOM3@.</li>
+<li><b>The log</b>: a list only added to at the end, each entry with an offset. A queue forgets a finished job; a log keeps events for a set time, and each reading service keeps its own place, so a late reader still gets everything (200,000 of 200,000).</li>
+<li><b>Partitions, keys and order</b>: a topic is split into partitions so that several machines share it; partition = hash(key) mod partitions; order holds inside a partition only, so key by what must stay in order.</li>
+<li><b>Consumer groups, saved offsets and rebalances</b>: each partition has one reader per group; a killed reader's partition waits for the session timeout (@GK_GAP@ s by default, @GC_GAP@ s after a clean stop); events after the last saved offset are read twice. So stop cleanly, time out sooner, save before handing over.</li>
+<li><b>The transactional outbox and the idempotent consumer</b>: write the event as a row in the data's transaction; a relay publishes it at least once; the reader records each event's id with its effect. With crashes everywhere: 0 lost, @OB_DUP@ repeats, a bill of exactly 1,000.</li>
+<li><b>Sagas</b>: a change across services as recorded steps, each safe to repeat, each with a compensation. Paid and not upgraded: @SI_BAD@ of 1,000 without a saga, @SS_BAD@ with one. The half-done state is visible meanwhile.</li>
+</ol>
+<p><b>The puzzle, answered.</b></p>
+<div class="tw"><table class="dl-t">
+<tr><th>Measured</th><th>Why</th><th>Section</th></tr>
+<tr><td>@CF_LOST@ of 1,000 messages missing from the bill, with no error</td><td>The app died between its two writes; the event existed only in its memory</td><td>1</td></tr>
+<tr><td>With the outbox: no event lost, though the app, the relay and the usage service all crashed</td><td>The message and its event are one transaction; the relay repeats until the row is marked</td><td>5</td></tr>
+<tr><td>@OB_EV@ events, a bill of exactly 1,000</td><td>The usage service stores the message's id and the count in one transaction, so a repeat changes nothing</td><td>5</td></tr>
+</table></div>
+<details class="why"><summary>The lesson's terms in one table</summary><div><div class="tw"><table class="dl-t">
+<tr><th>Term</th><th>Meaning</th></tr>
+<tr><td>Service; event; publish; broker</td><td>A program with one job and usually its own database; a record that something happened; hand an event to the broker; the server that keeps events and gives them to readers</td></tr>
+<tr><td>Dual write; lost event; phantom event</td><td>One action, two systems, no shared transaction; stored but never announced; announced but never stored</td></tr>
+<tr><td>Log; topic; offset; retention</td><td>A list only added to at the end; a named log in Kafka; an entry's number in its partition; how long entries are kept</td></tr>
+<tr><td>Producer; consumer; consumer group; saved (committed) offset; lag</td><td>Publishes; reads; the consumers that are one service; where reading restarts; newest offset minus saved offset</td></tr>
+<tr><td>Partition; key; hash; leader</td><td>One of a topic's separate logs; the value that picks the partition; a function that scatters keys evenly but repeatably; the copy that takes the writes</td></tr>
+<tr><td>Rebalance; heartbeat; session timeout</td><td>Partitions dealt out again; a consumer's "I am alive"; how long Kafka waits without one (45 s by default)</td></tr>
+<tr><td>Transactional outbox; relay; change data capture</td><td>The event as a row in the data's transaction; the process that publishes the rows; publishing from the database's own log of changes</td></tr>
+<tr><td>Idempotent consumer</td><td>Records each event's id with its effect, so a repeat does nothing</td></tr>
+<tr><td>Saga; compensation; orchestrator; choreography; workflow engine; two-phase commit</td><td>A change as steps in several services; the action that cancels a step; the process that runs the steps; services reacting to each other's events; an orchestrator you do not write; one transaction over several systems, which holds locks while it waits</td></tr>
+</table></div></div></details>
+<p><b>You can now</b> spot a dual write; choose between a queue and a log; pick a key and a partition count; make a consumer's exit cheap; write an outbox, its relay and a consumer that survives repeats; run a change across services as a saga; and say when a table is enough.</p>
+</div>
+<div class="s3sp"><div class="s3L">
+<p><b>What is still broken, and next: lesson 9, {{Replication and consistency|n:3c65c17b0d0d8115bc45c31d915b4d33}}.</b> The outbox, the counts and the sagas are only as safe as the one Postgres that holds each. Kafka survived a dead broker because every partition had copies. Lesson 9 gives the app's database a copy, and meets a new problem: the copy is always a little behind, so who may read it?</p>
+<p class="small mute">The Advanced tab has the runs in detail, seven brokers compared, more on Kafka, webhooks, two-phase commit and event sourcing.</p>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">The growing diagram: this lesson's block</div>
+<div id="l8-sumsys"></div>
+<p class="an-cap">The app as lesson 0 drew it, with lesson 7's job queue and this lesson's block, Kafka: events published from the outbox table in Postgres, read by other services at their own pace.</p>
+</div></div></div></div>
+</section>

@@ -1,0 +1,34 @@
+<div class="s3sp"><div class="s3L">
+<section id="l8-part">
+<h2><span class="num">3</span>Partitions, keys and order: how does one topic use several machines and still keep order?</h2>
+<p class="dl-def">A <b>partition</b>: one of the separate logs a topic is split into, each with its own offsets from 0, so that different machines can hold them and different consumers can read them at the same time. A <b>key</b>: a value the producer attaches to each event, here the user's id; events with the same key go to the same partition. Kafka keeps order <b>inside a partition</b>, and promises none between partitions.</p>
+<p><b>Why order matters.</b> Suppose user 1 sends a message and then edits it. If the search service read "edited" before "sent", it would edit a message it does not have. Events of two different users have no such tie. So we need order per user, and that is what a key buys.</p>
+<p><b>The worked instance: 12 events, four users, 3 partitions.</b> We published them one at a time, keyed by user, and then let one consumer read the whole topic. "1a" is user 1's first event, "1b" the second, and so on.</p>
+<div class="tw"><table class="dl-t">
+<tr><th></th><th>Order</th></tr>
+<tr><td>Sent</td><td><code>@KEY_SENT@</code></td></tr>
+<tr><td>Partition 0 holds</td><td><code>@KEY_P0@</code></td></tr>
+<tr><td>Partition 1 holds</td><td><code>@KEY_P1@</code></td></tr>
+<tr><td>Partition 2 holds</td><td><code>@KEY_P2@</code></td></tr>
+<tr><td>Read by one consumer</td><td><code>@KEY_READ@</code></td></tr>
+</table></div>
+<p class="small mute">One repeat. The partitions held the same events in all three; the order of reading them varied.</p>
+<p>The consumer did not see the order of sending: it read one partition after another. But each user's events came in order, a before b before c, because they share a partition. One partition holds many users: here users 1 and 7 are both in partition 0.</p>
+<p><b>How the key picks the partition.</b> The producer turns the key into a large whole number with a <b>hash</b> (a function that always gives the same number for the same input and scatters different inputs), then takes the remainder after dividing by the number of partitions:</p>
+<div class="fm"><div class="eq">partition = hash(key) mod (number of partitions)</div><div class="small">User 4: hash("4") = @H4@, and @H4@ mod 3 = @H4M3@, so partition @H4M3@.</div></div>
+<p>The number of partitions is inside the formula, so changing it sends many keys somewhere else. Move the slider from 3 to 4: @MOVED@. Events already written stay where they are, so for a while one user has events in two partitions with no order between them. Teams therefore start with more partitions than they need.</p>
+<p class="slogan">Key by whatever must stay in order.</p>
+<p><b>What if a broker dies?</b> Kafka keeps a copy of each partition on several brokers, here on all three. One copy, the <b>leader</b>, takes the writes. In a separate run of ours we killed the broker that led partition 0: that partition accepted nothing for @LEAD_GAP@ s, until another broker's copy took over as leader, and no event was lost or stored twice.</p>
+<details class="why"><summary>Why was nothing lost, and nothing stored twice?</summary><div><p><b>Not lost:</b> with the setting <code>acks=all</code> the leader confirms an event only when every copy that is up to date has it too (a copy that falls behind is left out until it catches up, and here at least two copies had to have the event). So the copy that takes over has every confirmed event. <b>Not twice:</b> the producer sends again whatever was not confirmed, and numbers its events, so the broker recognises one it already has. That covers the producer's own resends, not a program that crashes and publishes again ({{Advanced A4|#t-adv}}).</p></div></details>
+<div class="wrong"><div class="t">Tempting, but wrong: "Kafka delivers events in the order they were sent"</div><p>Only within one partition. One partition for everything would be fully ordered, but then one machine takes every write.</p></div>
+<details class="dl-chk"><summary><b>Check (optional):</b> you key the events by country instead of by user, and 80% of your users live in one country. What goes wrong?</summary><div><p>80% of the events land in one partition, a <b>hot partition</b>: one broker takes most of the writes and one consumer does most of the work while the others idle. Order is still right, for more events than you needed. A good key has many values and is no coarser than the order you need.</p></div></details>
+<p class="recap"><b>So far:</b> a topic is split into partitions; the key's hash picks one, so one user's events stay in order while the partitions work side by side. <b>Next:</b> the usage service will run as several processes. How do they share the partitions, and what happens when one of them dies?</p>
+<p class="srcs">Sources: run keys (src/runs/l8_keys.json); Kafka's hash for keyed events, murmur2, as in its Java client (our Python client needs <code>partitioner=murmur2_random</code> to match); the broker's death: src/world/runs/kafka.json, run (e) of the course's shared runs (a topic of 6 partitions, 500 events a second; median of three repeats: 8.5, 11.4 and 12.1 s); Kafka 4.1 documentation, Design, "Replication" and "Availability and Durability Guarantees".</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="rd-pt-card">
+<div class="rd-ph">Change the partition count and some users move to another partition</div>
+<div class="l8-ctl"><label for="rd-pt-p">Partitions: <b id="rd-pt-pv">3</b></label><input type="range" id="rd-pt-p" min="1" max="8" value="3"></div>
+<div class="l8-fig" id="rd-pt-svg"></div>
+<div id="rd-pt-out"></div>
+<p class="an-cap">Setup: the table's 12 events, placed by Kafka's own hash of the user's id. Each row is a partition, each block an event, colour and first digit the user, letter that user's first, second ... event. At 3 partitions it is what the brokers held in the run. Other counts are calculated with the same hash, as if the topic had been created with that many.</p>
+</div></div></div></div>
