@@ -32,5 +32,5 @@
       (idle?' A partition is read by at most one consumer of a group, so consumers beyond the partition count sit idle: the partition count caps a group\'s parallelism.':'')+
       ' A second group (say "analytics") would read all 12 messages again, at its own offsets.</p>'}
   [pS,cS].forEach(e=>e.addEventListener('input',draw));
-  RD.onRender(draw);RD.onResize(draw);draw();
+  RD.onRenderAdv(draw);RD.onResizeAdv(draw);draw();
 })();

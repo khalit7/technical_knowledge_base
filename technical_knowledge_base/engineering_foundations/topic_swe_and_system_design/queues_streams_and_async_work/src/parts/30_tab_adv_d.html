@@ -1,0 +1,105 @@
+<details class="adv-blk" id="l7a-3"><summary><b>A3.</b> Delivery semantics, idempotent consumers, visibility timeouts and dead letters, in depth</summary><div class="adv-in">
+<p class="adv-note">Extends sections 3 to 5: Kafka's wording of the three guarantees, the two generals, the four ways to make a consumer idempotent, SQS's visibility rules, Celery's defaults, and the dead-letter defaults of other brokers. The counts in these blocks are the earlier laptop runs (A9), superseded by this lesson's runs.</p>
+<div class="adv-x"><div>
+<section id="s-sem">
+<h2>Delivery semantics: which comes first, the work or the ack</h2>
+<p>A consumer does two things with each message: the <b>work</b> (send the receipt) and the <b>ack</b> (delete it, or commit the offset). A crash can land between them, and the order you chose decides what that crash costs. Kafka's documentation names the outcomes: "At most once: Messages may be lost but are never redelivered. At least once: Messages are never lost but may be redelivered. Exactly once: Each message is processed once and only once" ({{Kafka design, Message Delivery Semantics|https://kafka.apache.org/43/design/design/}}).</p>
+<p>The steps below walk one job through both orders, then give the measured counts.</p>
+<ol class="adv-steps">
+<li><b>One delivery, two actions.</b> The worker receives job 17, does the work (sends the receipt) and acks (the queue deletes the message). A crash can land between the two, and their order decides what it costs.</li>
+<li><b>At-most-once: ack, then work.</b> The ack goes first and the message is deleted; the worker crashes before sending. Nothing will ever redeliver it: the receipt is lost, with no error anywhere.</li>
+<li><b>At-least-once: work, then ack.</b> The receipt is sent, then the worker crashes before the ack. The message is still in the queue, hidden until its visibility timeout runs out, then visible again.</li>
+<li><b>Redelivered: the work runs twice.</b> The next delivery of job 17 sends a second receipt. A duplicate can be detected and a loss cannot, which is why this order is the default almost everywhere.</li>
+<li><b>An idempotent receiver catches the repeat.</b> The job id goes into <code>processed_events</code> (a primary key) in the same transaction as the receipt; the repeat's insert conflicts, so the handler skips the work and still acks.</li>
+<li><b>Measured at scale, and the model.</b> 1,000 jobs, four worker processes, a 5% crash chance per job, three runs per mode on a real Postgres: at-most-once lost 52, 44 and 53 receipts, one per crash; at-least-once sent every receipt, and 52, 46 and 53 customers got two; with the unique key, 0 duplicates and the 52, 46 and 53 repeats caught. The Queue lab's model of the same run gives 53.0 duplicates over 20 seeds.</li>
+</ol>
+<div class="two">
+<div><h4><dfn id="d-amo">At-most-once</dfn>: ack, then work</h4>
+<div class="code">msg = queue.receive()
+queue.delete(msg)        <span class="cm"># ack first</span>
+send_receipt(msg.order)  <span class="cm"># crash here: receipt never sent</span></div>
+<p class="small">Kafka: the consumer "crashes after saving its position but before saving the output ... This corresponds to 'at-most-once' semantics". Fine for metrics samples or a "typing..." indicator; wrong for anything a user paid for.</p></div>
+<div><h4><dfn id="d-alo">At-least-once</dfn>: work, then ack</h4>
+<div class="code">msg = queue.receive()
+send_receipt(msg.order)  <span class="cm"># crash after this line...</span>
+queue.delete(msg)        <span class="cm"># ...and msg comes back: sent twice</span></div>
+<p class="small">Kafka: "the first few messages it receives will already have been processed. This corresponds to the 'at-least-once' semantics". The default almost everywhere, because a duplicate can be detected and a loss cannot.</p></div>
+</div>
+</section>
+</div></div>
+<div class="s3sp"><div class="s3L">
+<p><b>The expected count.</b> If each delivery crashes after the side effect with probability p, a job is delivered on average 1/(1 &minus; p) times, so 1,000 jobs at p = 0.05 give 1,000 &times; 0.05 / 0.95 = 52.6 duplicates; the three runs gave 50.3 on average. The {{Queue lab|#t-lab}} simulates the same queue: its model of these two runs, averaged over 20 seeds, gives 53.0 duplicates (range 38 to 76) for the crash run and 21.5 (range 15 to 28) for the 0.3 s timeout run, against 50.3 and 22.3 measured. The defaults of its two "Lab run" presets reproduce the measurement independently: the model shares the settings and was not fitted to the results (checked in <code>src/recompute.py</code>).</p>
+<p><b>Why there is no exactly-once delivery.</b> The sender cannot know what the receiver did: "If a producer attempts to publish a message and experiences a network error, it cannot be sure if this error happened before or after the message was committed" (Kafka design). Jim Gray proved the general case in 1978 (the "two generals" problem, quoted below). What systems offer instead is an <i>effect</i> that happens once: <b>at-least-once delivery plus deduplication</b>, called <dfn id="d-eff1">effectively-once</dfn> or exactly-once processing. In an interview, say "at-least-once delivery, with idempotent consumers, so the effect happens once", and name the deduplication key (advice kept from the old page).</p>
+</div>
+<div class="s3R"><div class="s3side"><div class="card" id="rd-ms-card">
+<h4>Measured: one lost or one duplicated receipt per crash, none with a unique key, and duplicates with no crash at all</h4>
+<div class="chart" id="rd-ms-svg"></div>
+<div class="leg" id="rd-ms-leg"></div>
+<p class="small">A <code>jobs</code> table used the way SQS works, four worker processes, 1,000 jobs, a 5% chance of crashing per job, three runs per mode (the counts are in the steps above, step 6). With an <b>idempotent receiver</b> (a primary key on the job id, <code>ON CONFLICT DO NOTHING</code>): exactly 1,000 receipts in all three runs. And with <b>no crashes at all</b> but a visibility timeout of 0.3 s against job times averaging 0.1 s: 20, 24 and 23 duplicates per 600 jobs, because a slow job looks like a dead worker (<a href="#s-vt">visibility timeouts</a>).</p>
+<p class="small mute" id="rd-ms-note"></p>
+</div>
+</div></div></div>
+<div class="co warn"><div class="t">Read the fine print on "exactly-once"</div>Kafka's own docs: "Many systems claim to provide 'exactly-once' delivery semantics, but it is important to read the fine print, because sometimes these claims are misleading". SQS FIFO's "exactly-once processing" means the queue drops a <i>re-sent</i> message with the same deduplication id "within the 5-minute deduplication interval" ({{SQS FIFO|https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/FIFO-queues-exactly-once-processing.html}}); a consumer that crashes before deleting still gets the message again.</div>
+<details class="dp"><summary>How the experiment was run, the two generals, and an ack is only as good as the disk <span class="mute">(depth)</span></summary><div class="b">
+<p>Apple M1 Pro, PostgreSQL 16 from the <code>pgserver</code> wheel, 2026-10-04; script <code>src/lab/pg_lab.py</code>, about 3 minutes in all. Everything is real: separate OS processes, real transactions, real row locks, real redelivery by timeout. The only artificial part is the crash, injected with <code>os._exit()</code> at a chosen line, which kills the process with no clean-up, as a kill signal or a power cut would. A worker claims the oldest visible job and hides it for a visibility timeout (2 s here), all in one statement:</p>
+<div class="code">UPDATE jobs SET visible_at = now() + interval '2 seconds', receives = receives + 1
+WHERE id = (SELECT id FROM jobs WHERE visible_at &lt;= now()
+            ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED)
+RETURNING id, order_id, receives;</div>
+<p>It then "sends a receipt" by inserting a row into a second database (standing in for an e-mail provider: outside the queue's transaction, as a real one would be) and finally deletes the job. A supervisor restarts crashed workers, as systemd or Kubernetes would. In the timeout run, job times are exponential with mean 0.1 s, so about 5% of jobs take longer than 0.3 s.</p>
+<p>Gray's proof that two parties talking through messengers that may be lost cannot be certain they agree: "Let P be the shortest such protocol. Suppose the last messenger in P gets lost. Then either this messenger is useless or one of the generals doesn't get a needed message" ({{Gray, Notes on Data Base Operating Systems, §5.8.3.3.1|https://jimgray.azurewebsites.net/papers/dbos.pdf}}). So no protocol makes the <i>delivery</i> happen exactly once over a network that can lose messages.</p>
+<p>The rest of the Kafka quote names the cases where claims fail: "they don't translate to the case where consumers or producers can fail, cases where there are multiple consumer processes, or cases where data written to disk can be lost". The last one is real: Jepsen found that NATS JetStream "calls fsync to flush data to disk only once every two minutes, but acknowledges messages immediately", and simulated power failures lost "roughly thirty seconds of writes" ({{Jepsen, NATS 2.12.1, 2025-12-08|https://jepsen.io/analyses/nats-2.12.1}}).</p></div></details>
+
+<section id="s-idem">
+<h2>Idempotent consumers: making the second delivery harmless</h2>
+<p>An operation is <dfn id="d-idem">idempotent</dfn> when doing it twice has the same effect as once. The measured chart above is the whole argument: the same crashes, the same redeliveries, and the unique key turned 52 duplicates into 52 "caught". Four ways to get there, cheapest first:</p>
+<ol>
+<li><b>Write absolute values, not increments.</b> "Set document 981's embeddings to X", <code>SET status = 'paid'</code> instead of <code>balance = balance + 10</code>, overwrite a file at a path derived from the input. Kafka: "In many cases messages have a primary key and so the updates are idempotent (receiving the same message twice just overwrites a record with another copy of itself)". Free, but an e-mail cannot be "set".</li>
+<li><b>Record the message id in the same transaction as the effect</b>, the <dfn id="d-idcons">idempotent consumer</dfn>: "the message handler inserts the message's ID into the PROCESSED_MESSAGE table. Since the (subscriberId, messageID) is the PROCESSED_MESSAGE table's primary key the INSERT will fail if the message has been already processed successfully" ({{microservices.io, Idempotent Consumer|https://microservices.io/patterns/communication-style/idempotent-consumer.html}}). Works whenever the effect lives in your own database.</li>
+<li><b>Pass an idempotency key to the system that does the effect</b> (a payment, an e-mail provider, a model provider): <code>Idempotency-Key: order-42-receipt</code>, derived from the message, and they deduplicate. How a server implements such keys is on {{Service APIs|n:3c65c17b0d0d81cb88a3f1f63e85f27b}} (section 4); when a client should retry is on {{Reliability engineering|n:3ef5c17b0d0d8152b8dececf34196174}}.</li>
+<li><b>Version checks</b> for updates that can arrive out of order: <code>UPDATE orders SET ..., version = 7 WHERE id = 42 AND version &lt; 7</code> ignores anything not newer, deduplicating and reordering at once.</li>
+</ol>
+<div class="code">def handle(msg):                       <span class="cm"># called for every delivery, including redeliveries</span>
+    with conn.transaction():
+        cur = conn.execute(
+            "INSERT INTO processed_events (event_id) VALUES (%s) ON CONFLICT DO NOTHING",
+            (msg["event_id"],))
+        if cur.rowcount == 0:
+            return                         <span class="cm"># seen before: do nothing, but still ack</span>
+        conn.execute("INSERT INTO receipts (order_id, ...) VALUES (%s, ...)", (msg["order_id"],))
+    queue.ack(msg)                         <span class="cm"># a crash before this line is now harmless</span></div>
+<p><b>The key must come from the producer</b> (an event id, an order id plus event type), never be generated on receipt: a random id made by the consumer is new on every redelivery, so nothing is ever deduplicated. Choose it by what must happen once, not by what the transport calls a message: Stripe warns that sometimes "two separate Event objects are generated and sent" for one change and says to deduplicate by "the ID of the object in data.object along with the event.type" ({{Stripe webhooks|https://docs.stripe.com/webhooks}}).</p>
+<p class="small"><b>What it costs:</b> a row per processed message, so the table needs an expiry longer than the longest possible redelivery window (the broker's retention or maximum retry period). A dedup window shorter than the redelivery window lets duplicates through: SQS FIFO's 5-minute window means a re-send after 6 minutes is a new message.</p>
+</section>
+
+<div class="adv-x"><div>
+<section id="s-vt">
+<h2>Visibility timeouts, leases and heartbeats</h2>
+<p>A queue cannot see a worker die; it only sees that no ack came. So it lends each message out for a fixed time, the <dfn id="d-vt">visibility timeout</dfn>: "If you don't delete it before the timeout expires, the message becomes visible again" ({{SQS visibility timeout|https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-visibility-timeout.html}}); default 30 s, maximum 12 h. The general name for a time-limited claim is a <dfn id="d-lease">lease</dfn>, and every broker has one: Kafka's <code>max.poll.interval.ms</code> (5 minutes), share groups' record lock (30 s), Celery on Redis's <code>visibility_timeout</code> (1 hour), RabbitMQ's redelivery when a consumer's channel closes.</p>
+<p>The steps below replay three settings of the timeout for one job (the timeout trades duplicates against delay; a heartbeat removes the trade), then follows a message that can never succeed.</p>
+<ol class="adv-steps">
+<li><b>A claim hides the message.</b> Worker A takes the message and the queue hides it for the visibility timeout, here SQS's default of 30 s. The bar is the time left; if no delete arrives before it runs out, the message is handed to someone else.</li>
+<li><b>Too short: 30 s for a 45 s job.</b> At 30 s A is still working, the message becomes visible and worker B takes it. A finishes at 45 s, sends receipt 1 and deletes the message; B finishes at 75 s and sends receipt 2, and its delete finds nothing. Two runs, one duplicate, and no crash anywhere.</li>
+<li><b>A heartbeat: the lease follows the work.</b> A extends its own lease every 20 s (<code>ChangeMessageVisibility</code> on SQS, RENEW in Kafka share groups), so the message stays hidden while A is alive: to 50 s at the first heartbeat, to 70 s at the second. A finishes at 45 s and deletes. If A dies, the heartbeats stop and the message comes back within one timeout.</li>
+<li><b>Too long: 300 s, and A crashes.</b> A crashes 10 s into the job. Nobody can tell until the 300 s timeout expires; then B takes the message and finishes at 345 s. No duplicate, but every crash costs a full timeout of delay (with SQS's 12 h maximum, a crashed job can be 12 hours late). The times in steps 1 to 4 are <span class="ill">illustrative</span>; the measured version of "too short" is in the delivery-semantics block above (0.3 s timeout, 0.1 s mean job: 20 to 24 duplicates per 600 jobs).</li>
+<li><b>A poison message comes back forever.</b> A message that fails every time is never deleted, so it returns after every timeout and burns a worker each time. The Queue lab's model with 2% poison messages and a 5 s timeout: 1,058 redeliveries in a three-minute run, and the oldest message 180 s old.</li>
+<li><b>After five receives, the dead-letter queue.</b> With max receives set to 5, a message already received five times goes to the dead-letter queue on its next claim: 48 messages dead-lettered, redeliveries down to 192, the oldest message 25.5 s old. Alert on the dead-letter queue's depth.</li>
+</ol>
+<p>The production answer is a timeout comfortably above the normal job time plus a <dfn id="d-heartbeat">heartbeat</dfn>: a long job keeps extending its own lease. SQS: "use the <code>ChangeMessageVisibility</code> action to extend the visibility timeout while processing the message", within the 12-hour limit from first receipt; Kafka share groups added a RENEW acknowledgement in 4.2 "for extended processing times". To hand a message back early, set its timeout to 0. Even a correct setting is not a hard guarantee: SQS says "there's no absolute guarantee that a message won't be delivered more than once during the visibility timeout period", which is why the consumer is idempotent anyway.</p>
+<div class="co warn"><div class="t">A real trap: Celery acknowledges before it runs</div>"the default behavior is to acknowledge the message in advance, just before it's executed, so that a task invocation that already started is never executed again" ({{Celery 5.6.3 tasks guide|https://github.com/celery/celery/blob/v5.6.3/docs/userguide/tasks.rst}}): at-most-once, so a worker killed mid-task loses the task. <code>task_acks_late = True</code> makes it at-least-once, but "Even if task_acks_late is enabled, the worker will acknowledge tasks when the worker process executing them abruptly exits or is signaled" unless <code>task_reject_on_worker_lost = True</code>, which the docs warn "can cause message loops" ({{Celery configuration|https://github.com/celery/celery/blob/v5.6.3/docs/userguide/configuration.rst}}). On Redis, a task not acknowledged within the 1-hour visibility timeout "will be redelivered to another worker and executed", which breaks ETA and countdown tasks scheduled further out: "it will be executed again, and again in a loop" ({{Celery Redis broker|https://github.com/celery/celery/blob/v5.6.3/docs/getting-started/backends-and-brokers/redis.rst}}).</div>
+</section>
+<section id="s-dlq">
+<h2>Dead-letter queues and poison messages</h2>
+<p>A <dfn id="d-poison">poison message</dfn> fails every time (malformed data, a bug one input triggers, a document too large to embed). Under at-least-once delivery it comes back forever, burning a worker each time, and in an ordered stream it blocks everything behind it. A <dfn id="d-dlq">dead-letter queue</dfn> (DLQ) moves it aside after N attempts. SQS: "The <code>maxReceiveCount</code> is the number of times a consumer can receive a message from a source queue before it is moved to a dead-letter queue" ({{SQS DLQs|https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-dead-letter-queues.html}}). Load the "Poison, no DLQ" preset in the {{Queue lab|#t-lab}} and watch one bad message hold a worker until you set max receives.</p>
+<ul>
+<li><b>Alert on DLQ depth.</b> An unwatched DLQ is a slower way of losing data: every message in it is a customer's job that did not happen.</li>
+<li><b>Build the replay path first.</b> SQS has a "dead-letter queue redrive" back to the source queue once the bug is fixed; elsewhere you write a script. Replayed messages run again, so the consumer must be idempotent. AWS: "a best practice to always set the retention period of a dead-letter queue to be longer than the retention period of the original queue."</li>
+<li><b>Mind ordering.</b> Moving a message aside lets later ones overtake it: "Don't use a dead-letter queue with a FIFO queue if you don't want to break the exact order of messages or operations" (AWS). For ordered streams, stop and page someone, or park every later message for the same key too.</li>
+</ul>
+<p>How many retries and with what backoff and jitter is retry policy, owned by {{Reliability engineering|n:3ef5c17b0d0d8152b8dececf34196174}}, whose measured retry storm shows why retries without a budget make outages worse.</p>
+</section>
+</div></div>
+<details class="dp"><summary>DLQ defaults in RabbitMQ, Dramatiq and Kafka <span class="mute">(reference)</span></summary><div class="b">
+<p>RabbitMQ quorum queues count deliveries and default to a limit of 20 since 4.0; without a dead-letter exchange configured, a message over the limit is dropped ({{quorum queues|https://www.rabbitmq.com/docs/quorum-queues}}). Dramatiq moves a message to its dead letter queue after its retries (20 by default) "where it's kept for up to 7 days and then automatically dropped" ({{Dramatiq 2.2.1 guide|https://github.com/Bogdanp/dramatiq/blob/v2.2.1/docs/source/guide.rst}}). Kafka consumer groups have no built-in DLQ: the application (or Kafka Connect's error handling) writes failures to a separate topic; share groups count delivery attempts and let a consumer reject a record.</p></div></details>
+
+</div></details>

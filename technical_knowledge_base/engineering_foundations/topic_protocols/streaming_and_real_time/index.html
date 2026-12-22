@@ -731,7 +731,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 <div class="hk"><div><h5>Naive: verify, work, then answer</h5><ol id="wh-naive"></ol></div><div><h5>Careful: verify, dedupe, answer, queue</h5><ol id="wh-careful"></ol></div></div>
 <p class="small mute"><span class="meas">measured</span> src/lab/webhooks.py, raw src/raw/webhooks.json. Blue lines are the sender's attempts with the result it got; green lines are work done, orange are refusals.</p>
 </div></details>
-<p><b>The sender's side.</b> Sending webhooks (an agent platform notifying customers, A2A push notifications) means making HTTP requests to URLs your users chose, from inside your network. Standard Webhooks tells senders to route them through a proxy that refuses internal addresses, or an attacker registers <code>http://169.254.169.254/</code> and reads your cloud metadata (server-side request forgery, SSRF; the <a href="https://app.notion.com/p/3c65c17b0d0d812387d8f92b546f07af" target="_blank" rel="noopener noreferrer">DNS</a> page covers the rebinding variant). Sign every delivery, keep payloads small (the spec suggests under 20 KB), retry with jitter, and disable endpoints that fail for days, telling their owner another way. The outbox pattern that makes "update the database and send the webhook" reliable is on <a href="https://app.notion.com/p/3ef5c17b0d0d81aebf91df927f215b6e" target="_blank" rel="noopener noreferrer">Queues, streams and async work</a>; webhook API design on <a href="https://app.notion.com/p/3c65c17b0d0d81cb88a3f1f63e85f27b" target="_blank" rel="noopener noreferrer">Service APIs</a> (section 6).</p>
+<p><b>The sender's side.</b> Sending webhooks (an agent platform notifying customers, A2A push notifications) means making HTTP requests to URLs your users chose, from inside your network. Standard Webhooks tells senders to route them through a proxy that refuses internal addresses, or an attacker registers <code>http://169.254.169.254/</code> and reads your cloud metadata (server-side request forgery, SSRF; the <a href="https://app.notion.com/p/3c65c17b0d0d812387d8f92b546f07af" target="_blank" rel="noopener noreferrer">DNS</a> page covers the rebinding variant). Sign every delivery, keep payloads small (the spec suggests under 20 KB), retry with jitter, and disable endpoints that fail for days, telling their owner another way. The outbox pattern that makes "update the database and send the webhook" reliable is on <a href="https://app.notion.com/p/3ef5c17b0d0d81aebf91df927f215b6e" target="_blank" rel="noopener noreferrer">Slow work: queues and workers</a>; webhook API design on <a href="https://app.notion.com/p/3c65c17b0d0d81cb88a3f1f63e85f27b" target="_blank" rel="noopener noreferrer">Service APIs</a> (section 6).</p>
 <p>Designing webhooks as part of your own API (signing, the retry schedule, event shapes, thin against snapshot events) is on <a href="https://app.notion.com/p/3c65c17b0d0d81cb88a3f1f63e85f27b" target="_blank" rel="noopener noreferrer">Service APIs</a>, section 6; this section is the receiver's and the sender's wire-level discipline. Inside your own infrastructure the same need is met by a queue or event bus (SNS, EventBridge, Pub/Sub, Kafka) with the same at-least-once discipline: a function triggered by a queue also sees duplicates. An ML engineer meets webhooks at the end of long jobs: fine-tuning, batch inference, evaluations, training runs on a managed platform.</p>
 <details class="xc"><summary>Signature formats of Standard Webhooks, Stripe and GitHub, and the measured verification</summary><div>
 <p><span class="meas">measured</span> GitHub's published test vector (secret "It's a Secret to Everybody", payload "Hello, World!") reproduced exactly with a three-line HMAC. With the <code>standardwebhooks</code> Python library and a made-up secret, the raw body verified; the same JSON after <code>json.loads</code> and <code>json.dumps</code> (which adds spaces after colons and commas) failed with "No matching signature found"; a correctly signed message 10 minutes old failed with "Message timestamp too old" (the library's tolerance is 5 minutes).</p>
@@ -865,7 +865,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 <div class="grid">
 <div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d81c08b3bc95ff45c7b13" target="_blank" rel="noopener noreferrer">Topic: inference-and-serving</a></div><p>What the think before the first token is made of: queueing, prefill, decode; server-side TTFT. <span class="rt">see its header</span></p></div>
 <div class="sp"><div class="n"><a href="https://app.notion.com/p/4055c17b0d0d81fe857de8b34db109ea#s5" target="_blank" rel="noopener noreferrer">JavaScript: the event loop, promises and streams, section 5</a></div><p>Builds an SSE client on fetch and feeds it reads that split events mid-line. <span class="rt">14 min</span></p></div>
-<div class="sp"><div class="n"><a href="https://app.notion.com/p/3ef5c17b0d0d81aebf91df927f215b6e" target="_blank" rel="noopener noreferrer">Queues, streams and async work</a></div><p>At-least-once delivery, the outbox pattern, Kafka: the machinery behind reliable webhooks and resumable streams. <span class="rt">40 min</span></p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3ef5c17b0d0d81aebf91df927f215b6e" target="_blank" rel="noopener noreferrer">Slow work: queues and workers</a></div><p>At-least-once delivery, the outbox pattern, Kafka: the machinery behind reliable webhooks and resumable streams. <span class="rt">36 min</span></p></div>
 <div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d8190ade6c34e8f653e79" target="_blank" rel="noopener noreferrer">Building a backend API</a></div><p>Designing webhook payloads, long-running operations and status endpoints. <span class="rt">47 min</span></p></div>
 </div>
 <h3>Primary sources</h3>
@@ -1032,22 +1032,6 @@ window.SDATA={"fw":{"50":{"short polling":{"arr":[["message_start",0.0567],["con
   RD.onResize(()=>A.redraw());
 })();
 </script>
-<script>/* 24_js_rd.js */
-// ---- Reading: SSE anatomy (section 2), Wikimedia extract (section 3) ----
-(function(){
-  const D=window.SDATA,esc=RD.esc;
-  // SSE event anatomy
-  const INFO={ev:'<b>event: content_block_delta</b> (26 characters plus a newline = 27 bytes) sets this event\'s type. A browser delivers it to addEventListener(\'content_block_delta\'), not to onmessage.',
-    data:'<b>data:</b> one line of JSON: 6 bytes of <code>data: </code>, 83 bytes of JSON, 1 newline. The token "The" is 3 of the 83.',
-    blank:'<b>The blank line</b> (1 byte) is the signal: only now does the parser deliver the event. A stream cut before it loses the whole event.'};
-  const ann=document.getElementById('sse-ann'),info=document.getElementById('sse-info');
-  if(ann)ann.addEventListener('click',e=>{const s=e.target.closest('span[data-p]');if(!s)return;
-    ann.querySelectorAll('span[data-p]').forEach(x=>x.classList.toggle('on',x===s));info.innerHTML=INFO[s.dataset.p]});
-  // Wikimedia extract
-  const wm=document.getElementById('wm-pre');
-  if(wm)wm.textContent='$ '+D.wm.cmd+'\n'+D.wm.headers.join('\n')+'\n\n'+D.wm.first_line+'\n\nevent: '+D.wm.event_type_line+'\nid: '+D.wm.ids[0]+'\ndata: {'+D.wm.data_keys.map(k=>'"'+k+'":...').join(',')+'}\n\n(field values not kept; '+D.wm.complete_events_in_4s+' events in 4 s)';
-})();
-</script>
 <script>/* 24b_js_wh.js */
 // ---- Section 9: the recorded webhook delivery log (both receivers) and the signature results ----
 (function(){
@@ -1062,6 +1046,22 @@ window.SDATA={"fw":{"50":{"short polling":{"arr":[["message_start",0.0567],["con
   const cls=r=>r.sender?'snd':r.what==='work done'?'wk':/503|duplicate/.test(r.what)?'bad':'';
   const txt=r=>(r.sender?'sender, '+r.event+': '+r.what.replace(/^attempt (\d+): /,'attempt $1 sent (result: ')+')':r.event+': '+r.what)+(r.status_stored?' (stored status: '+r.status_stored+')':'');
   ['naive','careful'].forEach(m=>{document.getElementById('wh-'+m).innerHTML=L[m].map(r=>'<li class="'+cls(r)+' on"><span class="tt">'+r.t.toFixed(2)+' s</span> '+esc(txt(r))+'</li>').join('')});
+})();
+</script>
+<script>/* 24_js_rd.js */
+// ---- Reading: SSE anatomy (section 2), Wikimedia extract (section 3) ----
+(function(){
+  const D=window.SDATA,esc=RD.esc;
+  // SSE event anatomy
+  const INFO={ev:'<b>event: content_block_delta</b> (26 characters plus a newline = 27 bytes) sets this event\'s type. A browser delivers it to addEventListener(\'content_block_delta\'), not to onmessage.',
+    data:'<b>data:</b> one line of JSON: 6 bytes of <code>data: </code>, 83 bytes of JSON, 1 newline. The token "The" is 3 of the 83.',
+    blank:'<b>The blank line</b> (1 byte) is the signal: only now does the parser deliver the event. A stream cut before it loses the whole event.'};
+  const ann=document.getElementById('sse-ann'),info=document.getElementById('sse-info');
+  if(ann)ann.addEventListener('click',e=>{const s=e.target.closest('span[data-p]');if(!s)return;
+    ann.querySelectorAll('span[data-p]').forEach(x=>x.classList.toggle('on',x===s));info.innerHTML=INFO[s.dataset.p]});
+  // Wikimedia extract
+  const wm=document.getElementById('wm-pre');
+  if(wm)wm.textContent='$ '+D.wm.cmd+'\n'+D.wm.headers.join('\n')+'\n\n'+D.wm.first_line+'\n\nevent: '+D.wm.event_type_line+'\nid: '+D.wm.ids[0]+'\ndata: {'+D.wm.data_keys.map(k=>'"'+k+'":...').join(',')+'}\n\n(field values not kept; '+D.wm.complete_events_in_4s+' events in 4 s)';
 })();
 </script>
 <script>/* 25_js_s3.js */

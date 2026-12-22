@@ -40,7 +40,7 @@
     b+='<polyline fill="none" stroke="var(--acc)" stroke-width="2.5" points="'+sx(0)+','+sy(0)+' '+sx(60)+','+sy(60)+' '+sx(Math.min(tEnd,XM))+','+sy(Math.max(0,left))+(tEnd<XM?' '+sx(XM)+','+sy(0):'')+'"/>';
     if(tEnd<=XM)b+='<circle cx="'+sx(tEnd)+'" cy="'+sy(0)+'" r="4" fill="var(--acc)"/>'+T(Math.min(sx(tEnd)+6,x1-70),sy(0)-8,'empty again',{fs:11,fill:'var(--acc)'});
     else b+=T(x1,Math.min(y1-6,sy(left)+18),'still '+Math.round(left)+' min of backlog at 6 h',{a:'end',fs:11,fill:'var(--acc)'});
-    b+=T(x0+4,y1+30,'backlog, in minutes of arrivals (= age of the oldest message)',{fs:10.5,fill:'var(--mute)'});
+    b+=T(x0+4,y1+30,W<520?'backlog, minutes of arrivals':'backlog, in minutes of arrivals (= age of the oldest message)',{fs:10.5,fill:'var(--mute)'});
     el.innerHTML=RD.svg(W,y1+36,b,'Backlog during and after a one-hour outage');
     const fm=m=>m>=120?(m/60).toFixed(m%60?1:0)+' h':Math.round(m)+' min';
     $('rd-dr-out').innerHTML=RD.stat('Spare capacity',Math.round((k-1)*100)+'%','of the arrival rate')+RD.stat('Drain time',fm(drain),'after consumers return')+RD.stat('Oldest message, worst',fm(60),'when consumers return')}
@@ -63,8 +63,8 @@
       b+=T(9,y+17,r,{fs:12,w:600})+T(lx,y+17,st.s[k]||'',{fs:11,fill:on?'var(--ink)':'var(--mute)'})});
     el.innerHTML=RD.svg(W,2+BR.length*rh,b,'Batch job state at step '+(i+1))}
   window.QS_BJ=BS;   // the step list sx-bj is written from these titles and texts; check_stages.mjs compares them
-  if($('rd-bj-card'))bA=RD.anim({card:'rd-bj-card',ctl:'rd-bj-ctl',n:BS.length,draw:bj,ms:5200,label:'Batch job step',list:'sx-bj'});
+  if($('rd-bj-card'))bA=RD.anim({auto:false,card:'rd-bj-card',ctl:'rd-bj-ctl',n:BS.length,draw:bj,ms:5200,label:'Batch job step',list:'sx-bj'});
 
   function all(){eos();dr();if(bA)bA.redraw()}
-  RD.onRender(all);RD.onResize(all);all();
+  RD.onRenderAdv(all);RD.onResizeAdv(all);all();
 })();

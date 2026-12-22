@@ -42,5 +42,5 @@
     ['naive','naive_publish_first','outbox','outbox_batch1'].map(m=>{const rs=O[m];if(!rs)return '';const ok=rs.every(r=>(r.lost_events||0)===0&&(r.phantom_events||0)===0);
       return '<tr><td>'+NM[m]+'</td><td class="num">'+rng(rs,'producer_crashes')+(m.indexOf('outbox')===0?'; '+rng(rs,'relay_crashes'):'')+'</td><td class="num">'+rng(rs,'lost_events')+'</td><td class="num">'+rng(rs,'phantom_events')+'</td><td class="num">'+rng(rs,'duplicate_events')+'</td><td>'+(ok?'<b style="color:var(--good)">exact: 500 orders, 500 events</b>':'<b style="color:var(--bad)">wrong</b>')+'</td></tr>'}).join('')+'</tbody>';
   function all(){drawMs();drawSk()}
-  RD.onRender(all);RD.onResize(all);all();
+  RD.onRenderAdv(all);RD.onResizeAdv(all);all();
 })();

@@ -1,4 +1,19 @@
-# Visualisation ideas: Queues, streams and async work
+# Visualisation ideas: Slow work: queues, workers and delivery guarantees (lesson 7)
+
+## Rebuilt as lesson 7 (2026-12-21): the Reading tab's figures
+Central question: what do you do with work that takes longer than a user will wait? Each core idea has one figure, chosen by what the concept is (choosing.md):
+1. The growing system diagram (world `systemDiagram`, blocks db, queue, model; the queue new): where the lesson's block sits. Static.
+2. The deploy timeline (static, two rows on one seconds axis): the report inside a request dies at the drain's end (measured 35.3 s); as a job it answers in about a millisecond and the worker finishes. A before/after on one axis, because the point is a comparison of two timings.
+3. The claim chart (line chart, jobs per second against 1, 2, 4, 8 workers, four claim methods and perfect scaling): measured, the shape is the lesson (flat against linear).
+4. The crash stepper (RD.anim, 7 steps, step list on the left): one job through both orders, because the order of two steps and what a crash between them leaves is a process that changes step by step.
+5. The crash counts (bars, three repeats as dots, the expected values dashed): lost against repeated against repeated with a key.
+6. The retry waves (three small histograms of attempts per 0.5 s, the outage shaded): waves without jitter, a trickle with it; small multiples because the comparison is of shapes.
+7. The backlog (two stacked time series, depth and age of the oldest job, three scenarios as toggles): the depth and the age diverge when throughput falls, which is why the age is the signal.
+
+Rejected: a 3D stage of workers and a queue (depth carries no information here; the earlier version's six 3D stages were retired with this rebuild, their teaching kept in the Advanced tab's text and 2D figures); an animated backlog (the time series shows the whole run at once, which is the point).
+
+## The earlier version's ideas (2026-10-24 and 2026-11-07), kept for reference
+
 
 Central question: how often does handed-off work actually happen (zero, once, twice) when machines crash, and how do you make it exactly once in effect?
 
