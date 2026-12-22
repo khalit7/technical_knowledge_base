@@ -9,10 +9,10 @@ const require = createRequire(path.resolve(here, '../../../../../html_utils/pack
 // (Matrix calculus and backprop; adapted from Calculus and optimisation for ML on 2026-11-07; one reader-driven widget, the memory schedules)
 const puppeteer = require('puppeteer');
 const file = 'file://' + path.resolve(here, '../index.html'), shots = process.argv[2] || path.resolve(here, '../.shots');
-const STAGES = ['stg-net', 'stg-jac', 'stg-fr', 'stg-two'];
+const STAGES = ['stg-net', 'stg-two'];
 // [card, controls, {mode: step list}, mode buttons, data attribute]
 const ANIMS = [];
-const MODES = { 'stg-fr': ['mc-fr-mode', 'm', ['rev', 'fwd']] };
+const MODES = {};
 const WIDGETS = [['mc-mem-card', 'mc-mem-ctl', 't-adv']];
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const b = await puppeteer.launch({ headless: 'shell' });
@@ -50,7 +50,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   }
   await p.click('#tabs button[data-t="t-adv"]'); await wait(300);
   // flows stop off screen: draws do not rise while every stage is out of view
-  await p.evaluate(() => window.scrollTo(0, document.getElementById('mc-s7').getBoundingClientRect().top + scrollY)); await wait(800);
+  await p.evaluate(() => window.scrollTo(0, document.getElementById('mc-s12').getBoundingClientRect().top + scrollY)); await wait(800);
   const d0 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0)); await wait(1200);
   const d1 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0));
   if (d1.some((v, i) => v !== d0[i])) problems.push(`${tag}: a stage redrew while off screen (${d0} -> ${d1})`);

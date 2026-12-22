@@ -33,14 +33,12 @@ for r in g["nodes"]:
     nodes.append(dict(i=r["i"], op=r["op"], lb=r["label"], nx=r["next"], sv=sv, seq=r.get("seq"), pm=r.get("param", ""), sh=r.get("shape")))
 
 D = dict(
-    tiny=E["tiny"], wb=E["wb"], chain9=E["chain9"], fd=E["fd_zsat"],
+    fd=E["fd_zsat"],
     flops=dict(fwd=E["flops"]["fwd"], bwd=E["flops"]["bwd"], fwd_by=E["flops"]["fwd_by"], bwd_by=E["flops"]["bwd_by"],
                ckpt1_extra=E["flops"]["ckpt1_extra"]),
     timing=E["timing"], prof=json.load(open(os.path.join(M, "prof.json"))),
     mem={m: dict(held=round(E["memory"][m]["held"] / 2 ** 20, 1), peak=round(E["memory"][m]["peak"] / 2 ** 20, 1), tl=tl(m))
          for m in ["nograd", "none", "ckpt2", "ckpt1"]},
-    hvp=[{k: v for k, v in r.items() if k.startswith("t_") or k in ("n", "k", "hessian_bytes")} for r in E["hvp"]],
-    jac=E["jac"],
     graph=dict(nodes=nodes, exec=g["exec_order"], loss=g["loss"], torch=g["torch"], git=g["git"], cfg=g["config"], tokens=g["tokens"],
                saved=g["saved_unique_nonparam_bytes"])
 )

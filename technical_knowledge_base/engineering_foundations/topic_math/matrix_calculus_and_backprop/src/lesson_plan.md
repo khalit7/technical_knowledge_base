@@ -30,7 +30,7 @@ Lesson 4's rule (q − y) × input, used on the first table of the two-layer mod
 
 ## Anchors
 - On new sections: mc-s5 (5), mc-s8 (6), mc-s9 (7).
-- Advanced, unchanged: mc-one, mc-s1 to mc-s4, mc-s4b, mc-s6, mc-s6b, mc-s6f, mc-attn, mc-s7, mc-s9b, mc-s10, mc-s11, mc-s12, mc-deep. Old sections 5, 8 and 9 stand there as mc-m5, mc-m8, mc-m9. Old numbers 1 to 12 are kept as M1 to M12.
+- Advanced, unchanged when lesson 5 was built: mc-one, mc-s1 to mc-s4, mc-s4b, mc-s6, mc-s6b, mc-s6f, mc-attn, mc-s7, mc-s9b, mc-s10, mc-s11, mc-s12, mc-deep. Old sections 5, 8 and 9 stand there as mc-m5, mc-m8, mc-m9. Old numbers 1 to 12 are kept as M1 to M12.
 
-## Advanced (lesson 6's until it exists)
-Letters note; other boxes and their slopes; then the page's first version, whole.
+## Advanced
+Letters note; other boxes and their slopes; then the page's first version: M5 and M8 to M12. M1 to M4, M6, M7 and the last section went to lesson 6 on 2026-12-22 (`mc-moved` holds their old anchors).

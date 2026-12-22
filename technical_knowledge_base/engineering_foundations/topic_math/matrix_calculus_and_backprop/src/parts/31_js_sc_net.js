@@ -81,6 +81,6 @@
   if(document.getElementById('stg-net'))S3.stage({id:'stg-net',list:'sx-net',fig:'Fig. 1 · one forward pass, one backward pass',cam:[-.4,.62],bounds:[[-6,0,-2.4],[5.9,1.1,1.1]],aspect:.5,margin:marg,dur:1500,hold:4600,draw:scene(HERO,false,[null,[1.6,6.1],null,null,null]),
     view:k=>k===1?{cam:[-.35,.6],bounds:[[1.3,0,-2.4],[6.1,1.1,1.1]]}:null}); // the backward start is about the loss end: move in on it (2026-11-19)
   const Z=[null,[-6.3,-1.9],[-3.3,.4],[-1,3.4],[2,6],[2,6],[-1,3.4],[-1,3.4],[-3.3,.4],[-6.3,-1.9],[-6.3,-1.9],null];
-  if(document.getElementById('stg-two'))S3.stage({id:'stg-two',list:'sx-two',fig:'Fig. 5 · the two-layer network, by hand',cam:full.cam,bounds:full.bounds,aspect:.52,margin:marg,dur:1500,hold:4800,draw:scene(TWO,true,Z),
+  if(document.getElementById('stg-two'))S3.stage({id:'stg-two',list:'sx-two',fig:'Fig. 2 · the two-layer network, by hand',cam:full.cam,bounds:full.bounds,aspect:.52,margin:marg,dur:1500,hold:4800,draw:scene(TWO,true,Z),
     view:k=>Z[k]?zoom(Z[k][0],Z[k][1]):full});
 })();

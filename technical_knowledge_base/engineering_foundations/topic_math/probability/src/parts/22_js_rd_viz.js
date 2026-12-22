@@ -65,5 +65,5 @@ window.PM=(function(){
     box.dataset.eig=PM.f(l1,2)+','+PM.f(Math.max(l2,0),2);box.dataset.l21=PM.f(L[1][0],3);box.dataset.l22=PM.f(L[1][1],3);
   }
   ['rd-mvn-a','rd-mvn-b','rd-mvn-r'].forEach(id=>$(id).addEventListener('input',draw));
-  draw();RD.onRender(draw);RD.onResize(draw);
+  draw();RD.onAdv(draw);RD.onAdvResize(draw);
 })();

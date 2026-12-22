@@ -11,7 +11,7 @@
 | The shelf of kept numbers | stepper, 6 | first in, last out |
 | Loss with two bugs | static | a falling loss does not prove right slopes |
 
-The four 3D stages stay in Advanced (sections "in matrix form", M1, M4, M5): lesson 6 decides on them. Not built: a slider for depth against memory (the memory figure of M9 does it).
+Two of the four 3D stages stay in Advanced (sections "in matrix form" and M5); the other two went to lesson 6. Not built: a slider for depth against memory (the memory figure of M9 does it).
 
 ## The page's first version (now in Advanced)
 

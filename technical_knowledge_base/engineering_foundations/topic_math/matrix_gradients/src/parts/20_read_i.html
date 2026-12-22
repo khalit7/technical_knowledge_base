@@ -1,0 +1,25 @@
+<section id="mg-build">
+<h2>Build it: four backward functions, then a real model</h2>
+<p>Five short blocks; you can stop after any of them. The first is the whole lesson as code. Three of its functions take the slopes arriving at a layer and return the slopes for what went in. <code>loss_back</code> starts the walk, so it takes the probabilities and the words that came. <code>norm</code> is the forward step of layer norm, whose results <code>norm_back</code> needs.</p>
+<pre class="bp-code" data-code="1"></pre>
+<p>Try it yourself before reading on: cover the <code>return</code> lines and write them from sections 3, 5 and 6.</p>
+<p><b>A model that uses all of them.</b> Table and bias, layer norm, gain, relu, second table. The weights are random; only the slopes matter here. The four sizes are all different on purpose. Then a wrong product crashes instead of fitting by accident. The gain has section 5's two slopes: <code>dgain</code> for itself, and <code>G * gain</code> for what it multiplies, which goes on back into layer norm.</p>
+<pre class="bp-code" data-code="2"></pre>
+<p><b>Against PyTorch.</b> The same model with <code>F.layer_norm</code> and <code>F.cross_entropy</code>, and autograd for the slopes. (<code>eps=0</code> switches the tiny number under the root off, as in our version.)</p>
+<pre class="bp-code" data-code="3"></pre>
+<pre class="bp-code bp-out" data-out="3"></pre>
+<p>All five gradients agree to about 16 digits, the precision of the 64-bit numbers.</p>
+<details class="bp-chk"><summary>Exercise: RMSNorm</summary>
+<p>RMSNorm divides by the square root of the average square and does not subtract the average. Write <code>rms_back(G, out, size)</code>. Which of the two parts of layer norm's formula stays?</p>
+<details><summary>Show the answer</summary><p>There is no subtraction, so section 6's step 5 is gone and step 4 is all there is. Only the part along the output is taken out: <code>(G - out * (G * out).mean(1, keepdims=True)) / size</code>. With $x = (2, 1, 0, −1)$ and $g = (0.3, −0.3, −0.9, 0.2)$ it gives (0.218, −0.259, −0.735, 0.177). Check: the layer ignores a change of size (all inputs times one positive number), so these slopes times $x$ add up to 0. It does not ignore a shift, and the slopes do not add up to 0.</p></details></details>
+<h3>On the grown model</h3>
+<p>The grown model reads the last four words. Each is looked up in a table E as 32 learned numbers, which makes 128 inputs. A first table of 128 × 128 and a relu follow, then a second table with a row for each of the 2,000 words. Here it sees 128 texts that it did not learn from, and our functions give the slopes for all three tables. The lookup is the one new piece: a word may be heard in several texts, so its row collects all their slopes, added. (<code>np.add.at</code> adds every repeat; <code>dE[heard] += ...</code> would keep only one.)</p>
+<pre class="bp-code" data-code="4"></pre>
+<pre class="bp-code bp-out" data-out="4"></pre>
+<p><b>Now the trap.</b> With 128 texts, 128 inputs and 128 units (the rows of the first table), $G$ and $X$ are both 128 × 128. <i>Every</i> product of the two, in either order and with or without transposes, has the shape of the first table. The gradient's shape rule has nothing left to say. So nudge one weight, and take a learning step with each candidate:</p>
+<pre class="bp-code" data-code="5"></pre>
+<pre class="bp-code bp-out" data-out="5"></pre>
+<p>Only $Gᵀ X$ agrees with the nudge. Two of the wrong ones lower the loss too, but by 0.0006, where the right one lowers it by 0.0210. The reason is the opening's: their cosines with the right slopes are 0.031 and 0.030, almost at a right angle but just on its side. $Xᵀ G$ has −0.005, and raises the loss.</p>
+<p>We also took 100 such steps with each on these same texts, changing only the first table. The right slopes bring the loss to 1.648. $Gᵀ Xᵀ$ brings it to 2.881: still falling, just slowly, so the step size would get the blame. $G X$ gets to 2.901, then climbs. $Xᵀ G$ only climbs. Letters for the sizes, then one nudge: that is the habit to keep.</p>
+<p class="bp-src">Code: <code>src/build_it.py</code>; numbers: <code>src/compute.py</code>; the 100 steps: <code>src/train_wrong.py</code>. CPU, 64-bit numbers, NumPy and PyTorch 2.</p>
+</section>

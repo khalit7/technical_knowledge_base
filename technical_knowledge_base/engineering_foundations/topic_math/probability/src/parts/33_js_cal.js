@@ -44,6 +44,6 @@
     $('cal-ex').innerHTML=M.examples.map(e=>'<div class="ex">Context: <code>'+esc(e.context)+'</code><br>Right token: <code>'+esc(JSON.stringify(e.target))+'</code>, given probability '+f(e.p_target,3)+' at T = 1. Top 5: '+e.top.map(t=>'<code>'+esc(JSON.stringify(t[0]))+'</code> '+f(t[1],3)).join(', ')+'</div>').join('');
   }
   RD.seg($('cal-seg'),m=>{mk=m;draw()});$('cal-t').addEventListener('input',draw);
-  RD.onRender(draw);RD.onResize(draw);
+  RD.onAdv(draw);RD.onAdvResize(draw);
   draw();
 })();

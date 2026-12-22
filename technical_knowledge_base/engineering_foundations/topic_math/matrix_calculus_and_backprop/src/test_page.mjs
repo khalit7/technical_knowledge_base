@@ -17,14 +17,6 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   const shot = async (sel, name) => { const el = await p.$(sel); if (el) { await el.scrollIntoView(); await sleep(150); await el.screenshot({ path: path.join(shots, name + '-' + w + '-' + scheme + '.png') }); } };
   await tab('t-adv');
   await p.evaluate(() => document.querySelectorAll('#t-adv details').forEach(d => d.open = true)); await sleep(200);
-  for (const l of ['linear', 'act', 'softmax', 'sce', 'layernorm', 'attn']) { await p.click('#wb-layer button[data-m="' + l + '"]'); await sleep(80);
-    const acts = l === 'act' ? ['relu', 'tanh', 'sigmoid', 'gelu'] : [null];
-    for (const a of acts) { if (a) await p.select('#wb-act', a);
-      for (let r = 0; r < 4; r++) { await p.click('#wb-rand'); const wv = await p.evaluate(() => document.querySelector('#wb-sum .stat .d').textContent); if (!/agree/.test(wv)) { problems++; console.log(w, 'bench random disagree', l, a, wv); } }
-      await bad('bench ' + l + (a || '')); }
-    await p.click('#wb-reset'); }
-  for (const h of ['1e-3', '1e-7', '1e-9', '1e-5']) { await p.select('#wb-h', h); await bad('h ' + h); }
-  await shot('#mc-wb', 'bench');
   for (const m of ['infer', 'all', 'ckpt', 'none']) { await p.click('#mc-mem-mode button[data-m="' + m + '"]'); await sleep(100);
     for (let i = 0; i < 12; i++) await p.click('#mc-mem-ctl-f'); await bad('mem ' + m); }
   for (const [n, s] of [[16, 4], [4, 1], [12, 8], [9, 3]]) { await p.evaluate((n, s) => { const a = document.getElementById('mc-mem-n'); a.value = n; a.dispatchEvent(new Event('input')); const c = document.getElementById('mc-mem-s'); c.value = s; c.dispatchEvent(new Event('input')); }, n, s);
@@ -32,12 +24,10 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   await shot('#mc-mem-card', 'mem');
   for (const g of [0.5, 0.9, 1.25, 2]) { await p.evaluate(g => { const r = document.getElementById('mc-van-g'); r.value = g; r.dispatchEvent(new Event('input')); }, g); await bad('van ' + g); }
   await shot('#mc-van-card', 'van');
-  for (let i = 0; i < 6; i++) { await p.select('#mc-ein-sel', String(i)); await bad('einsum ' + i); }
-  await p.evaluate(() => { const e = document.getElementById('mc-ein-sz'); e.value = 'b=4 h=2'; e.dispatchEvent(new Event('input')); }); await bad('einsum missing');
   await p.click('#gr-hide'); await sleep(50); await p.click('#gr-hide');
   const nli = (await p.$$('#gr-list li')).length; for (const k of [0, 4, 8, 20, 45, nli - 1]) { await p.evaluate(k => document.querySelectorAll('#gr-list li')[k].click(), k); await sleep(30); } await bad('graph');
   await p.click('#gr-play'); await sleep(1500); await p.click('#gr-stop');
-  for (const id of ['#mc-jac-card', '#mc-cost-card', '#mc-tl-card', '#mc-hvp-card', '#mc-ein-card', '#mc-graph']) await shot(id, id.slice(4));
+  for (const id of ['#mc-cost-card', '#mc-tl-card', '#mc-graph']) await shot(id, id.slice(4));
   await tab('t-more'); await bad('more');
   const box = await p.$eval('#jsErr', d => d.hidden ? '' : d.textContent); if (box) errs.push(box);
   if (errs.length) { problems++; console.log(w, 'ERRORS', errs); }

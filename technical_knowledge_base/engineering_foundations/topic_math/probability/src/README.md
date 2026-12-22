@@ -1,12 +1,82 @@
-Source of the interactive HTML on the Notion page "Probability for ML: random variables, distributions to losses, MLE, MAP, Bayes" (child of Topic: math).
+# src: Probability from zero (lesson 12)
 
-Build: `sh build.sh` writes `../index.html`: parts `01_head`, `02_split` (the split-layout template), `10_header`, `20_read_a` to `20_read_k` and `20_read_z` (Reading), `31_tab_dist`, `39_tab_more`, then every `*.js` in name order in its own `<script>`, `99_js_tabs.js` last. LaTeX in `\( \)` and `\[ \]` becomes MathML through `html_utils/tex2mathml.mjs` (749 formulas; the build fails on a bad one).
+Page prefix `pz` (Reading), `rd-`, `stg-`, `dx-` (the earlier page), storage key `prob-tab`. Plan: `lesson_plan.md`. Figure ideas: `viz_ideas.md`.
+
+- **Build**: `bash src/build.sh`: `parts/`, the course's world scripts (`../../src/world`), maths written as `$...$` and printed code in the new parts (`page_text.py`), LaTeX of the earlier parts (`tex2mathml.mjs`), links (`{{text|url}}`).
+- **Numbers**: `CUDA_VISIBLE_DEVICES="" python -B compute.py` (torch, numpy, CPU; needs the course's trained weights) writes `out/numbers.json`, `out/blocks.json` (the printed code of `build_it.py` with its real output) and `parts/22_js_pz_data.js`. `grown.py` runs the grown model on all held-out words.
+- **Checks of the lesson**: `python -B src/check_numbers.py`; `node src/check_stages.mjs [shots dir]` (eight steppers, five still figures, the browser's random stream against compute.py's, five old anchors opening the Advanced tab).
+- **Checks of the Advanced tab**: `node src/check_page.mjs` and `node src/check_adv_stages.mjs [shots dir]` (the earlier page's checks, opening that tab first; the second takes about two minutes).
+
+## Rebuilt as lesson 12 (2026-12-22)
+- **Why**: the earlier page assumed a reader who knew probability and opened with densities, MLE and calibration. This lesson starts from lesson 0's open question (0.665 for cat, then sat came) and uses only lessons 0 to 4.
+- **Reading time** (audit_pages.mjs, 230 words a minute): Reading 32 min plus 16 closed before, 35 plus 6 now. Eleven ideas and a build; Parts 5 to 7 use all of them. Advanced 35 plus 16 (new tab), Distribution explorer 2, Further reading 5.
+- **Moved to Advanced, whole**: the twelve sections, now A1 to A12 with their old anchors, each with a line naming the lesson sections it extends or the lesson that will own it: A4 for 16; A6 to A9 for 13; A10, A11 for 19; A12 for 18; the reference block for 22. A table translates the letters (p there is the model's bet, q here).
+- **Ledger**: 591 units: core 82, depth 458, fat 50, owned 1, problems 0. Units now in Advanced are `depth`, with a note naming the lesson. Eleven "fat" units (basics an expert knew) are core again, because the lesson teaches them. The other 50 were read again: headings, wind-up questions, navigation.
+- **Errors of the earlier page fixed**: ECE at T = 1.05 is 0.011, not 0.012; the baseline that gives the least variance is 4 (variance 14), not the mean 2 (18); "exactly 0.95" for 1.96 is now "to four places"; 0.832 nats is also given in bits (1.201); the vLLM excerpt is v0.11.0, with a pointer to Sampling and Decoding for 0.35.0.
+- **Choices**: the half-and-half split of the two phrases is a recording choice, and the page says so. p(sleepy | sat) and p(sat | sleepy) are both 3/4 by coincidence; a second prior (0.1, giving 0.25) separates them. Expected loss 1.658 is under the truth, 0.832 (Advanced) under the model's own bet.
+
+### Review round 1 (2026-12-22)
+- **Section 10 split** (the newcomer scored it 3, everything else 4 or 5): the bell with x = 0.02 put through its formula piece by piece; the central limit theorem as section 11, the eleventh core idea, with what is not normal. The four named distributions are a closed reference there, "draw a word with a uniform" stands in Build it, the two-dimensional normal and its clouds open A2.
+- **Claims narrowed**: "prediction minus target" holds for BCE, cross-entropy, squared error and Poisson up to a constant, not for L1; the score function needs a differentiable density and a fixed range; loss plus penalty is MAP only for an NLL with a penalty on the weights alone, and lambda is 1/(2 n tau^2) for a mean loss; the uniform gives draws of any *other* distribution; probability 0 means never only for a list of outcomes.
+- **Mood table in Build it**: cat and dog share equally what sat leaves, so that half of each mood gives the habit. Written as decimals, because 3/8 and 1/8 are section 8's joint probabilities.
+
+### Review round 2 (2026-12-22)
+- **Section 10**: the constant in four numbered steps (height 1, area 2.5066 for sigma 1, area 0.050132 for 0.02, divide), the half checked with strips in Build it (variance 1 with it, 0.5 without), the square and pi in a closed aside.
+- **Sections 6, 7, 9, 11**: where lesson 1's product is approximate; an example before the definition of independent, and independent against "cannot both happen"; probability 0 by shrinking a stretch; the five averages of two losses with their probabilities, and why a finite variance.
+- **Claims narrowed**: which losses fall out of "minus the log of the probability" (hinge does not); a Gaussian's natural parameter is mu / sigma^2; batch losses are near normal only for many, nearly independent words.
+
+### Review rounds and scores (records in `review/`)
+| Section (score out of 5) | Round 1 | Round 2 | Round 3 |
+|---|---|---|---|
+| Opening | 5 | 5 | |
+| 1 Probability | 5 | 5 | |
+| 2 Random variable | 5 | 5 | |
+| 3 Expectation | 5 | 5 | |
+| 4 Variance | 5 | 5 | |
+| 5 Joint and marginal | 5 | 5 | |
+| 6 Conditional | 4 | 4 | 5 |
+| 7 Independence | 4 | 4 | 4 |
+| 8 Bayes' rule | 5 | 5 | |
+| 9 Density and integral | 4 | 4 | 5 |
+| 10 Normal distribution | 3 | 3 | 4 |
+| 11 Central limit theorem | (in 10) | 4 | 4 |
+| What is not normal | (in 10) | 4 | (with 11) |
+| Build it | 4 | 4 | 4 |
+| Summary | 5 | 5 | |
+| Interview questions | 4 | 4 | |
+
+Round 3 scored only the sections that had changed. Expert: four claims too broad in round 1, two wording errors in round 2, one contradiction in wording in round 3; no wrong number in any round; all fixed.
+
+**Last polish after round 3**: the area 2.506 and the variance 0.996 added up by hand from seven strips (10); the products behind 5/16 (11); where the reason for adding variances stands (7); "checked in code" in place of "checked by drawing", because densities use strips and the grown model is run; six narrower wordings of the expert.
+
+### Where the old sections went (to repoint links from other pages)
+Links with an anchor still land: the anchors did not change. Only the numbers written in words are out of date. Bare numbers now mean the lesson's own sections 1 to 11.
+
+| Old section | Its subject | Now | Anchor | Taught from zero |
+|---|---|---|---|---|
+| 1 | Random variables and the three distributions | A1 | `#rd-s1` | sections 1, 2, 9 and 10; "What is not normal" (the named distributions) |
+| 2 | The multivariate Gaussian | A2 | `#rd-s2` | section 10 for one dimension; lesson 20 will teach it |
+| 3 | Expectation and variance | A3 | `#rd-s3` | sections 3 and 4; variances that add: section 7 |
+| 4 | Law of large numbers and central limit theorem | A4 | `#rd-s4` | section 11; averages settling: sections 1 and 3; lesson 16 will teach the error bars |
+| 5 | Conditioning, independence and Bayes' rule | A5 | `#rd-s5` | sections 5 to 8 |
+| 6 | Softmax as a distribution, temperature | A6 | `#rd-s6` | no section here; softmax is taught in lessons 0 and 1 |
+| 7 | From distribution to loss: maximum likelihood | A7 | `#rd-s7` | no section here; lesson 13 will teach it |
+| 8 | Proper scoring rules and calibration | A8 | `#rd-s8` | section 1 names calibration; lesson 13 will teach it |
+| 9 | Priors, MAP and the posterior | A9 | `#rd-s9` | section 8 for Bayes' rule; lesson 13 will teach MAP |
+| 10 | Sampling: inverse CDF, Gumbel-max, Gumbel-softmax | A10 | `#rd-s10` | Build it draws a word with a uniform; lesson 19 will teach the rest |
+| 11 | Reparameterisation; the score function (REINFORCE) | A11 | `#rd-s11` | no section here; lesson 19 will teach it |
+| 12 | Log-probabilities and log-sum-exp | A12 | `#rd-s12` | no section here; lesson 18 will teach it |
+| Opening ("in one screen") | the overview, new terms, the page in one table | Advanced, Overview | `#rd-top` | |
+| Reference | formulas and where next | Advanced, Reference | `#rd-ref` | |
+| Distribution explorer, Further reading | | the same tabs | `#t-dist`, `#t-more` | |
+
+## The earlier page (now the Advanced tab)
 
 Data, in order:
 1. `inputs/calib.py` (run offline from the scratchpad with `uv run --no-project --with torch --with transformers --with pandas --with pyarrow python calib.py <model> 20480 <out>`, threads capped at 2) scored the first 20,480 tokens of WikiText-2 raw test with `openai-community/gpt2`, `Qwen/Qwen2.5-0.5B` and `Qwen/Qwen2.5-0.5B-Instruct` (transformers 5.18.0, torch 2.14.1, float32, CPU, 512-token windows) and stored 15-bin reliability counts and NLL for T = 0.50 to 2.00: `inputs/calibration.json` (36 KB). `python3 make_cal_data.py` writes `parts/32_js_cal_data.js` from it.
 2. `python3 recompute.py` recomputes every number on the page (tiny model, Bayes and base rates, umbrella, moments, every loss, proper-score values, MLE and MAP examples, the 12-flip coin with credible intervals by the same Simpson rule as the page, Gumbel and exponential-race draws, top-p and temperature, Monte Carlo errors, score-function against pathwise variances exactly and by a 200,000-draw simulation, explorer defaults, every ECE from the stored bins, and the numbers in `handoff_statistics.md`) into `expected.json` (stdout in `recompute.out`).
 3. From the repo root, `node technical_knowledge_base/engineering_foundations/topic_math/probability/src/check_page.mjs` checks 40-odd numbers written in the text and then, at 390 px dark and 920 px light with reduced motion, compares the JavaScript's numbers with `expected.json` and clicks every control (base-rate sliders, Gaussian sliders, every coin step in both modes, every sampler step in both modes, every distribution with every slider at its min and max, sample and reset buttons, every calibration model and temperature extremes). Since 2026-10-24 it also steps the LLN/CLT stepper and the temperature slider against `expected.json` (recompute.py ports the page's mulberry32 generator), drives the calibration lab inside the Reading, and checks with normal motion that each animation plays once scrolled into view and under reduced motion that none moves (inverted on 2026-11-07 from the old never-autoplay check). Last run 2026-11-07: 474 checks, 0 fails (fewer than before because the coin now has 5 steps, not 13).
-4. `node src/check_stages.mjs [shots dir]` (from the repo root): every 3D stage and 2D animation plays on view, steps to its end with one list item per step, flows stop off screen, nothing moves under reduced motion, splits are two columns at 1400 px (Reading and Distribution explorer), and the numbers each stage exports (`PM_HERO`, `PM_MVN`, `PM_JOINT`, `PM_BAYES`, `PM_MAP`) match `expected.json`. Last run 2026-11-07: problems 0. `sh html_utils/checkpage.sh` on the folder: fail=0, emdash 0, errbox 1, clipped 0.
+4. `node src/check_adv_stages.mjs [shots dir]` (from the repo root): every 3D stage and 2D animation plays on view, steps to its end with one list item per step, flows stop off screen, nothing moves under reduced motion, splits are two columns at 1400 px (Reading and Distribution explorer), and the numbers each stage exports (`PM_HERO`, `PM_MVN`, `PM_JOINT`, `PM_BAYES`, `PM_MAP`) match `expected.json`. Last run 2026-11-07: problems 0. `sh html_utils/checkpage.sh` on the folder: fail=0, emdash 0, errbox 1, clipped 0.
 
 Inputs (`inputs/`): `calib.py`, `calibration.json`, `torch_2.14.1_excerpts.txt` (`gaussian_nll_loss`, `gumbel_softmax`, `Categorical.sample`, `Bernoulli.log_prob`), `vllm_v0.11.0_random_sample.py` (the exponential-race sampler), `transformers_v5.18.0_sample_excerpt.py` (`torch.multinomial` sampling).
 

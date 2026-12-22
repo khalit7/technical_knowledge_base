@@ -1,0 +1,47 @@
+<div class="s3sp"><div class="s3L">
+<section id="mg-vjp">
+<h2><span class="num">2</span>Vector-Jacobian product: why does nobody build the table?</h2>
+<p class="bp-def"><b>Vector-Jacobian product</b> (VJP): the row of slopes that arrives at a layer's outputs, times the layer's Jacobian. The result is the row of slopes for the layer's inputs. "Vector" means the row.</p>
+<p><b>The size of the real table.</b> A layer with 4,096 inputs, 4,096 outputs and one weight for each pair has 4,096 × 4,096 weights. The Jacobian of its outputs for its weights has 4,096 times that: 69 billion entries, for one text. A softmax over 128,000 words has a table of 16 billion. Nobody builds these. A backward pass never needs the table, only one product with it.</p>
+<p><b>The worked instance.</b> The word that came was sat, and the loss is $−ln q<sub>sat</sub>$. Call the slopes arriving at a layer's outputs $g$. Here $g$ holds the slopes of the loss for the three probabilities. Cat's and dog's are 0, because the loss does not use them. Sat's is −1 ÷ 0.09003 = −11.107 (0.0900 is that probability rounded). These are the digits of section 1's total $S$: sat's score is 0, so its probability is $e<sup>0</sup> ÷ S = 1 ÷ S$, and its slope is $−S$.</p>
+<ol class="sx" id="sx-vjp">
+<li><b>Start at the loss.</b> The row $g = (0, 0, −11.107)$ arrives at softmax.</li>
+<li><b>Through softmax.</b> For cat's score, add over its three roads (the ways its change can reach the loss), one per probability: 0 × 0.223 + 0 × (−0.163) − 11.107 × (−0.0599) = 0.665 (with one more digit of −0.060). That is the row $g$ times the first column of $J$. All three columns give (0.665, 0.245, −0.910).</li>
+<li><b>That is $q − y$</b>, lesson 4's result, now as one product. It is the row that arrives at the next layer back, the table $W$.</li>
+<li><b>Through $W$, whose Jacobian for $x$ is $W$.</b> For cats: 0.665 × 1 + 0.245 × 0 − 0.910 × 1 = −0.245. For dogs: 0.665 × 0 + 0.245 × 1 − 0.910 × (−2) = 2.065. The row (−0.245, 2.065) holds the slopes for $x$.</li>
+</ol>
+<p>"Multiply along a road, add over the roads" (lesson 5) is exactly what a row times a table does. So for every layer:</p>
+<p class="bp-eq">slopes for the inputs = g J &emsp; (row × table)</p>
+<p><b>As a row or as a column.</b> Lesson 5 wrote the last step with a column, $Wᵀ (q − y)$. Both give the same numbers. For cats:</p>
+<ul>
+<li>row times $W$, down the column "cats": 0.665 × 1 + 0.245 × 0 − 0.910 × 1 = −0.245;</li>
+<li>$Wᵀ$ times column, along its first row (1, 0, 1): 1 × 0.665 + 0 × 0.245 − 1 × 0.910 = −0.245.</li>
+</ul>
+<p>The reason is lesson 3's rule: flipping a product flips both factors and swaps their order. So the row $g J$, turned into a column, is $Jᵀ$ times $g$ as a column. The table $W$ shows which side is right: (1 × 3) times (3 × 2) fits, and the other order does not. Softmax's table would not have told you, since it equals its own transpose.</p>
+<p><b>Why start at the loss?</b> The whole chain is $g J W$. From the left it is a row times a table, twice: 9 + 6 = 15 multiplications. From the right, $J W$ comes first, a table times a table: 18 + 6 = 24. With tables of 4,096 × 4,096, each table-times-table product costs 4,096 times as much as a row times a table.</p>
+<h3>The product without the table</h3>
+<p>Often the product has a short form that never writes $J$ down. For a table of weights nothing is needed: $J$ is $W$, and the model has it already. For the others:</p>
+<ul>
+<li><b>relu</b>, or any function applied number by number: the Jacobian is 0 off the diagonal, so $g J$ is $g$ times the slopes, entry by entry. Lesson 5's "pass on, or 0".</li>
+</ul>
+<p><b>softmax</b>, in numbers first. For cat's score, step 2 went down cat's column: 0 × 0.223 + 0 × (−0.163) − 11.107 × (−0.0599).</p>
+<ol>
+<li><b>Rewrite the column.</b> Its entries are 0.665 − 0.665 × 0.665, then −0.665 × 0.245, then −0.665 × 0.090. So each entry is minus 0.665 × that row's probability, and cat's own entry has 0.665 extra.</li>
+<li><b>Multiply by $g$ and add.</b> The extra 0.665 meets the slope arriving at cat's probability, $g<sub>cat</sub>$ = 0: it gives 0.665 × 0. The rest gives −0.665 × (0 × 0.665 + 0 × 0.245 − 11.107 × 0.0900). Call the sum in the bracket <b>the total</b>: every arriving slope times its probability, added. Here it is −1. Together: 0.665 × (0 + 1) = 0.665.</li>
+</ol>
+<p>The total is the same for every column. In letters, for any word $j$:</p>
+<p class="bp-eq">slope for z<sub>j</sub> = q<sub>j</sub> ( g<sub>j</sub> − total ), &emsp; total = Σ<sub>i</sub> g<sub>i</sub> q<sub>i</sub></p>
+<p>Sat: 0.0900 × (−11.107 + 1) = −0.910. It takes a few multiplications per word instead of a table with a row and a column per word.</p>
+<p>This also shows why $q − y$ always comes out with the log loss. The slope of the word that came is $−1 ÷ q<sub>j</sub>$, and the others are 0. So the total is $(−1 ÷ q<sub>j</sub>) × q<sub>j</sub>$ = −1, whichever word it was. A word that did not come gets $q<sub>j</sub>$ (0 + 1) = $q<sub>j</sub>$. The word that came gets $q<sub>j</sub> (−1 ÷ q<sub>j</sub> + 1) = −1 + q<sub>j</sub>$.</p>
+<p><b>The tempting wrong idea</b> is that autograd (lesson 5) builds Jacobians and multiplies them. It does not. For each operation PyTorch stores a <b>backward function</b>, and that function is the VJP: it takes $g$ and returns $g J$, written in the shortest way.</p>
+<div class="bp-ml"><div class="k">In ML</div><p>This is why <code>loss.backward()</code> needs a loss that is one number: it starts with the row (1). For a result with several numbers PyTorch asks you for the row, as in <code>out.backward(g)</code>; there $g$ is any row you choose. And <code>torch.autograd.grad(q, z, g)</code> is one VJP: with these probabilities and $g = (0, 0, −11.107)$ it returns (0.665, 0.245, −0.910).</p></div>
+<details class="bp-chk"><summary>Check yourself: another row through softmax</summary>
+<p>Suppose the slopes arriving at the three probabilities are $g = (0.5, −1, 0.25)$. What are the slopes for the scores? What should they add up to?</p>
+<details><summary>Show the answer</summary><p>$g$ times $q$, entry by entry: 0.3326, −0.2447, 0.0225; total 0.1104. Cat: 0.665 × (0.5 − 0.1104) = 0.259. Dog: 0.245 × (−1 − 0.1104) = −0.272. Sat: 0.0900 × (0.25 − 0.1104) = 0.013. They add up to 0: raising all scores together changes no probability, so it cannot change any loss.</p></details></details>
+<div class="bp-recap"><div class="k">So far</div><p>A layer's backward step is a row times its Jacobian, taken from the loss end, and it usually has a short form. <b>Next:</b> $g J$ gave the slopes for the input $x$. What does it give for the weights?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="mg-vjpc">
+<div class="bp-ttl">A row of slopes goes through each table and comes out as a row for the layer before</div>
+<div class="bp-fig" id="mg-vjpf"></div><div class="an-ctl" id="mg-vjpk"></div>
+<p class="bp-cap">The three-word model after "cat dog cat", backwards. Orange frames hold slopes of the loss, black frames the two Jacobians, softmax's and $W$. Shading: blue is positive, orange negative. Numbers are rounded to three decimals.</p>
+</div></div></div></div>

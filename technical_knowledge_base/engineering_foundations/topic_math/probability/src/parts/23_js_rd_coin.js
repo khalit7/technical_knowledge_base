@@ -62,7 +62,7 @@
     let j=a;const run=()=>{frame(j);ct=0;if(j<b){j++;ct=setTimeout(run,750)}};run()}
   const an=RD.anim({card:'rd-coin-card',ctl:'rd-coin-ctl',n:STR.length,draw,ms:5200,label:'Stretch of flips',list:'sx-coin-bayes'});
   RD.seg($('rd-coin-seg'),m=>{mode=m;['bayes','mle'].forEach(x=>{$('sx-coin-'+x).hidden=x!==m});an.reset(STR.length,'sx-coin-'+m)});
-  RD.onResize(()=>frame(fi));
+  RD.onAdv(()=>frame(fi));RD.onAdvResize(()=>frame(fi));
 })();
 
 // ---- section 10: inverse CDF against Gumbel-max on the tiny model ----
@@ -95,5 +95,5 @@
     $('rd-smp-cap').innerHTML=cap;box.dataset.freq=c.map(v=>n?PM.f(v/n,3):'0').join(',');
   }
   const an=RD.anim({card:'rd-smp-card',ctl:'rd-smp-ctl',n:STEPS.length,draw,ms:3800,label:'Draws',list:'sx-smp-inv'});
-  RD.seg($('rd-smp-seg'),m=>{mode=m;['inv','gum'].forEach(x=>{$('sx-smp-'+x).hidden=x!==m});an.reset(STEPS.length,'sx-smp-'+m)});RD.onResize(()=>an.redraw());
+  RD.seg($('rd-smp-seg'),m=>{mode=m;['inv','gum'].forEach(x=>{$('sx-smp-'+x).hidden=x!==m});an.reset(STEPS.length,'sx-smp-'+m)});RD.onAdv(()=>an.redraw());RD.onAdvResize(()=>an.redraw());
 })();

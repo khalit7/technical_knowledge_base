@@ -303,7 +303,7 @@ EQ.append({
     ],
     "links": [["Loss functions (cross-entropy and its relatives)", "n:3c65c17b0d0d8161a72bc8c572f37d55"],
               ["Pretraining a real model (where this objective is run at scale)", "n:3c65c17b0d0d814f82cffd0d5c0dd5ba"],
-              ["Probability for ML, section 7: why the loss is the negative log-likelihood", "n:3c65c17b0d0d815f9a47d613409b5a0c#rd-s7"]],
+              ["Probability from zero, section A7: why the loss is the negative log-likelihood", "n:3c65c17b0d0d815f9a47d613409b5a0c#rd-s7"]],
 })
 
 # ---------------------------------------------------------------- Adam

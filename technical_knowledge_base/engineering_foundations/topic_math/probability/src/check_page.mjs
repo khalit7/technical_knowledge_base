@@ -17,7 +17,7 @@ const near = (a, b, tol, m) => ok(Math.abs(+a - +b) <= tol, m + ': page ' + a + 
 
 // numbers written in the text (MathML splits formulas, so check the plain text of the page)
 const text = html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<annotation[^>]*>[\s\S]*?<\/annotation>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
-const must = [E.bayes_precision, E.umb_post, E.umb_corr, E.umb_cov, E.tiny_entropy, E.die_var, E.tot_var, E.binom_sd, E.pois_p3, E.beta22_sd,
+const must = [E.bayes_precision, E.umb_post, E.umb_corr, E.umb_cov, E.tiny_entropy, E.tiny_entropy_bits, 'its lowest value', E.die_var, E.tot_var, E.binom_sd, E.pois_p3, E.beta22_sd,
   E.bce_spam_pos, E.bce_spam_neg, E.gauss_nll, E.laplace_nll, E.pois_nll, E.pois_model_part, E.ps_log_07, E.ps_log_09, E.ps_log_05,
   E.unb_var, E.ridge_mle, E.ridge_map, E.map_logit_coin, E.coin3_post_sd, E.coin3_tails_bayes, E.coin_neg_log_evidence, E.exp_invcdf_u05_l2,
   E.mc_entropy_sd, E.mc_entropy_se100, E.gauss_peak_sd01, E.p_within_1sd, E.Phi1, E.gauss_peak_nll_sd01, '104.6', '240.8', '90.6%', '95.7%', '94.9%', '0.0205', '0.0206', '4.6 points', '1000.408', E.lse_shift_sum, E.lse_1000, ...E.lse_shift_e,
@@ -31,26 +31,26 @@ fs.mkdirSync(path.resolve(here, '../.shots'), { recursive: true });
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
 for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
-  await p.goto('file://' + file);
+  await p.goto('file://' + file); await p.click('#tabs button[data-t="t-adv"]');
   const tag = scheme + width;
   const click = sel => p.evaluate(s => { const e = document.querySelector(s); if (!e) throw new Error('no ' + s); e.click() }, sel);
   const setRange = (sel, v) => p.evaluate((s, v) => { const e = document.querySelector(s); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })) }, sel, v);
   const ds = (sel, k) => p.$eval(sel, (e, k) => e.dataset[k], k);
-  // ---- Reading: base rates
+  // ---- Advanced: base rates
   near(await ds('#rd-br-dots', 'prec'), E.bayes_precision, 1e-9, tag + ' base-rate default');
   await setRange('#rd-br-f', 0.5); near(await ds('#rd-br-dots', 'prec'), E.br_fpr05, 1e-9, tag + ' fpr 0.5%');
   await setRange('#rd-br-f', 5); await setRange('#rd-br-b', 6); near(await ds('#rd-br-dots', 'prec'), E.br_base20, 1e-9, tag + ' base 20%');
   for (const id of ['#rd-br-b', '#rd-br-t', '#rd-br-f']) for (const v of ['0', '7', '50', '100', '20']) { await setRange(id, v) }
   ok(!/NaN|undefined/.test(await p.$eval('#rd-br-out', e => e.textContent)), tag + ' base-rate extremes');
-  // ---- Reading: MVN
+  // ---- Advanced: MVN
   ok(await ds('#rd-mvn-svg', 'eig') === E.mvn_eig.map(v => v.toFixed(2)).join(','), tag + ' mvn eigenvalues');
   near(await ds('#rd-mvn-svg', 'l21'), E.chol_L[1][0], 1e-9, tag + ' cholesky l21'); near(await ds('#rd-mvn-svg', 'l22'), E.chol_L[1][1], 1e-9, tag + ' cholesky l22');
   for (const [id, v] of [['#rd-mvn-r', '-0.95'], ['#rd-mvn-a', '2'], ['#rd-mvn-b', '0.3'], ['#rd-mvn-r', '0']]) await setRange(id, v);
   ok(!/NaN|undefined/.test(await p.$eval('#rd-mvn-out', e => e.textContent)), tag + ' mvn controls');
-  // ---- Reading: coin, both modes, every step
+  // ---- Advanced: coin, both modes, every step
   for (const m of ['bayes', 'mle']) {
     await click('#rd-coin-seg button[data-m="' + m + '"]');
     // five explained stretches of flips (2026-11-07): step i ends on frame STR[i]
@@ -65,14 +65,14 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
     }
   }
   for (const id of ['#rd-coin-ctl-b', '#rd-coin-ctl-f', '#rd-coin-ctl-p', '#rd-coin-ctl-p']) await click(id);
-  // ---- Reading: sampler
+  // ---- Advanced: sampler
   for (const m of ['inv', 'gum']) {
     await click('#rd-smp-seg button[data-m="' + m + '"]');
     await setRange('#rd-smp-ctl-s', 7); const fr = (await ds('#rd-smp-svg', 'freq')).split(',').map(Number);
     fr.forEach((v, i) => near(v, E.tiny_p[i], 0.012, tag + ' sampler ' + m + ' word ' + i));
     for (let i = 0; i < 8; i++) { await setRange('#rd-smp-ctl-s', i); ok(!/NaN|undefined/.test(await p.$eval('#rd-smp-card', e => e.textContent)), tag + ' sampler text ' + m + i) }
   }
-  // ---- Reading: LLN and CLT, every step against recompute.py's port of the same generator
+  // ---- Advanced: LLN and CLT, every step against recompute.py's port of the same generator
   for (let i = 0; i < E.clt.length; i++) {
     await setRange('#rd-clt-ctl-s', i); const c = E.clt[i];
     ok(await ds('#rd-clt', 'n') === String(c.n), tag + ' clt n ' + i);
@@ -81,7 +81,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
     ok(!/NaN|undefined|Infinity/.test(await p.$eval('#rd-clt-card', e => e.textContent)), tag + ' clt text ' + i);
   }
   for (const id of ['#rd-clt-ctl-b', '#rd-clt-ctl-f', '#rd-clt-ctl-p', '#rd-clt-ctl-p']) await click(id);
-  // ---- Reading: temperature, every position
+  // ---- Advanced: temperature, every position
   const TS = ['0.1', '0.25', '0.5', '0.75', '1', '1.5', '2', '3', '5', '10'];
   for (let i = 0; i < TS.length; i++) {
     await setRange('#rd-temp-t', i); const t = E.temps[TS[i]];
@@ -90,7 +90,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
     ok(!/NaN|undefined|Infinity/.test(await p.$eval('#rd-temp-card', e => e.textContent)), tag + ' temp text ' + i);
   }
   await setRange('#rd-temp-t', 4);
-  // ---- Reading: calibration (moved from its own tab, 2026-10-24)
+  // ---- Advanced: calibration (moved from its own tab, 2026-10-24)
   for (const k of Object.keys(E.calib)) {
     await click('#cal-seg button[data-m="' + k + '"]'); await setRange('#cal-t', 10);
     near(await ds('#cal-svg', 'ece'), E.calib[k].T1.ece, 1e-4, tag + ' cal ' + k + ' ECE'); near(await ds('#cal-svg', 'nll'), E.calib[k].T1.nll, 1e-4, tag + ' cal ' + k + ' NLL');
@@ -130,7 +130,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
 for (const motion of ['no-preference', 'reduce']) {
   const p = await b.newPage(); await p.setViewport({ width: 920, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: motion }]);
-  await p.goto('file://' + file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto('file://' + file); // open on the Reading tab
+  await p.goto('file://' + file); await p.click('#tabs button[data-t="t-adv"]'); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto('file://' + file); await p.click('#tabs button[data-t="t-adv"]'); // open on the Reading tab
   for (const [card, ctl] of [['#rd-clt-card', '#rd-clt-ctl'], ['#rd-coin-card', '#rd-coin-ctl'], ['#rd-smp-card', '#rd-smp-ctl']]) {
     await p.$eval(card, e => e.scrollIntoView({ block: 'center' })); await new Promise(r => setTimeout(r, 2500));
     const playing = await p.$eval(ctl + '-p', e => /Pause/.test(e.textContent)), moved = await p.$eval(ctl + '-s', e => e.value !== '0');

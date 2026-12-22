@@ -72,7 +72,7 @@
       RD.stat('CLT prediction',f(d.th,4),'0.651 / √n')+RD.stat('Inside ±1.96 SE',f(100*d.inside,1)+'%','Gaussian rule: 95%')+RD.stat('One stream at n',f(D.run[n-1],4),'running mean');
     el.dataset.n=n;el.dataset.sd=f(d.sd,4);el.dataset.inside=f(d.inside,4);el.dataset.run=f(D.run[n-1],4);el.dataset.mean=f(d.m,4);
   }
-  if($('rd-clt')){const an=RD.anim({card:'rd-clt-card',ctl:'rd-clt-ctl',n:NS.length,draw:clt,ms:4200,label:'Draws per average',list:'sx-clt'});RD.onResize(()=>an.redraw())}
+  if($('rd-clt')){const an=RD.anim({card:'rd-clt-card',ctl:'rd-clt-ctl',n:NS.length,draw:clt,ms:4200,label:'Draws per average',list:'sx-clt'});RD.onAdv(()=>an.redraw());RD.onAdvResize(()=>an.redraw())}
 
   // ---------- temperature ----------
   const TS=[0.1,0.25,0.5,0.75,1,1.5,2,3,5,10];
@@ -91,7 +91,7 @@
       RD.stat('p(cat) / p(dog)',f(Math.exp(1/Tv),Tv<0.3?0:3),'e<sup>1/T</sup>: the gap of 1, divided by T')+RD.stat('Top word','cat','at every T > 0');
     el.dataset.p=q.map(v=>f(v,3)).join(',');el.dataset.h=f(H,3);
   }
-  if($('rd-temp')){$('rd-temp-t').addEventListener('input',temp);temp();RD.onRender(temp);RD.onResize(temp)}
+  if($('rd-temp')){$('rd-temp-t').addEventListener('input',temp);temp();RD.onAdv(temp);RD.onAdvResize(temp)}
 
   // ---------- reparameterisation: two computation paths and their variances ----------
   function rep(){const el=$('rd-rep');if(!el)return;
@@ -115,5 +115,5 @@
     el.innerHTML=RD.svg(W,y0+8+3*30+4,g,'Score-function against reparameterised gradient: computation paths and variances 30, 18 and 4');
   }
   function all(){dens();rep()}
-  all();RD.onRender(all);RD.onResize(all);
+  all();RD.onAdv(all);RD.onAdvResize(all);
 })();

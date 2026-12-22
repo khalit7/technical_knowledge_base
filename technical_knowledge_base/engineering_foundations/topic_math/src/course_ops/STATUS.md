@@ -17,9 +17,9 @@ Khalid's answers (2026-12-21): from zero; maths for an AI/ML engineer first, but
 | Lesson 4 | PUBLISHED 2026-12-22 | passed in round 4, polish checked by the expert; Notion 43e5c17b0d0d81c1afe3cc9cd94a5851 |
 | Lesson 5 | PUBLISHED 2026-12-22 | passed after round 4 and a re-read; matrix_calculus_and_backprop rebuilt in place, Notion page renamed; M1 to M7 leave for lesson 6 when it publishes (l6/handoff_to_lesson5.txt) |
 | Lesson 7 | PUBLISHED 2026-12-22 | passed in round 4, re-read and polish checked; Notion 43e5c17b0d0d81129126fcd5c0587d0f |
-| Lesson 6 | round 1 fixes running 2026-12-22 | matrix_gradients; at publishing follow review_work/l6/handoff_to_lesson5.txt |
-| Lesson 12 | round 1 fixes running 2026-12-22 | probability rebuilt in place; at publishing: new title, prereq lesson 4, "Probability for ML, section N" on other pages becomes "section AN", old Backprop title in its Further reading |
-| Lessons 6 and 12 | authors running 2026-12-22 | briefs 8 to 11 ready (generator: ~/kb_data/math/review_work/mkbrief.py); next 8 after 7, then 10 |
+| Lesson 6 | PUBLISHED 2026-12-22 | passed in round 4, polish checked; Notion 43e5c17b0d0d81a982d2cb7550f5ceae; Part 2 complete; M1 to M4, M6, M7 left lesson 5 |
+| Lesson 12 | PUBLISHED 2026-12-22 | passed in round 3, polish checked; old section N is Advanced AN |
+| Lessons 8 and 18 | first drafts running 2026-12-22 | at 18: numerical_computing still links the old Probability and Backprop titles and sections (AN; Matrix gradients) |
 
 Notes for later briefs (from the world's report and the lead's look at the drawings):
 - Lesson 3: in the grid drawing the two "where ... goes" labels crowd the area label; place them by hand.

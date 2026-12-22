@@ -41,3 +41,18 @@ Placement changed and five visuals were added; the rule was "every core idea has
 | PR20 | MLE against MAP on the probability triangle: likelihood q_cat^3 q_dog, prior Dirichlet(2, 2, 2), posterior Dirichlet(5, 3, 2), the cost of "the sat" | 3D stage, 5 steps | Reading section 9 | built; the 2D likelihood surface over the Gaussian (mu, sigma) was considered and not built (the triangle carries MLE and MAP together on the page's own counts) |
 | PR13b | LLN and CLT, coin, samplers | 2D animations with step lists, autoplay on view | sections 4, 9, 10 | captions moved into step lists; the coin's 13 frames grouped into 5 stretches |
 | PR21 | 3D for the density, the temperature bars, the CDF, the calibration charts, the reparameterisation paths | | | kept 2D: one variable, curves and bars on an axis read best flat |
+
+## Lesson 12, Probability from zero (2026-12-22)
+| # | Idea | Status |
+|---|---|---|
+| PZ1 | Fraction of cat over 10,000 moments on a tenfold axis, against 0.25 and 0.665 | built, section 1; the same stream drives the average loss in section 3 |
+| PZ2 | Truth and model side by side, with the loss of each word | built, section 2 |
+| PZ3 | Variance as squares on a line whose sides are the distances | built, section 4 |
+| PZ4 | One table for joint, marginal and conditional; keep a row, keep a column | built, sections 5 and 6 |
+| PZ5 | Three bars per word: after either phrase and overall, dog unchanged | built, section 7 |
+| PZ6 | Bayes on the unit square, with a second prior | built, section 8 |
+| PZ7 | 64,000 real starting numbers, their density, five strips | built, section 9 |
+| PZ8 | Exact distribution of the average loss of 1, 2, 4, 30 moments | built, section 11 |
+| PZ9 | Held-out losses against the normal with the same mean and variance; a round and a leaning cloud | built: the losses in section 11, the clouds in A2 (moved off the main line in review round 1) |
+| PZ10 | A slider for the prior in Bayes' rule | not built: the base-rate sliders in A5 do it; two priors make the point here |
+| PZ11 | The 2-D normal as a 3-D surface | exists in A2, after the clouds |

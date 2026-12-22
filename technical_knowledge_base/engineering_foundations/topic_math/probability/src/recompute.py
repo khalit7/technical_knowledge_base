@@ -19,7 +19,7 @@ ez = [math.exp(v) for v in z]; S = sum(ez); p = [v / S for v in ez]
 put("tiny_sum_exp", S, 3); E["tiny_p"] = [round(v, 3) for v in p]
 put("tiny_loss_sat", -ln(p[2]), 3); put("tiny_loss_cat", -ln(p[0]), 3)
 put("tiny_p_cat_or_dog", p[0] + p[1], 3)
-H = -sum(v * ln(v) for v in p); put("tiny_entropy", H, 3)
+H = -sum(v * ln(v) for v in p); put("tiny_entropy", H, 3); put("tiny_entropy_bits", H / ln(2), 3)
 E["tiny_cdf"] = [round(p[0], 3), round(p[0] + p[1], 3), 1.0]
 # categorical covariance diag(p) - p p^T
 E["tiny_cov"] = [[round((p[i] if i == j else 0) - p[i] * p[j], 3) for j in range(3)] for i in range(3)]
@@ -196,6 +196,10 @@ put("rep_grad", 2.0, 1); put("rep_var_path", 4.0, 1); put("rep_var_score", 30.0,
 # E[(2e^2 + e^3 - e)^2] = 4*3 + 15 + 1 + 2*(2*0... ) computed by simulation below and exactly:
 # (2e^2 + e^3 - e)^2 = 4e^4 + e^6 + e^2 + 4e^5 - 4e^3 - 2e^4 -> 4*3 + 15 + 1 - 2*3 = 22; mean 2 -> var 18
 put("rep_var_score_baseline", 18.0, 1)
+# any constant b: E[((1 + e)^2 - b)^2 e^2] - 4 with E[e^2, e^4, e^6] = 1, 3, 15 and a = 1 - b: (a + 2e + e^2)^2 e^2 -> a^2 + (4 + 2a) * 3 + 15
+var_const = lambda b: (1 - b) ** 2 + (4 + 2 * (1 - b)) * 3 + 15 - 4
+assert [var_const(b) for b in (0, 2, 4)] == [30, 18, 14] and all(var_const(4) <= var_const(k / 10) for k in range(-50, 100))
+put("rep_var_best_constant", float(var_const(4)), 1)
 rng = random.Random(1)
 n = 200000; sp = ss = sb = 0.0; sp2 = ss2 = sb2 = 0.0
 for _ in range(n):
