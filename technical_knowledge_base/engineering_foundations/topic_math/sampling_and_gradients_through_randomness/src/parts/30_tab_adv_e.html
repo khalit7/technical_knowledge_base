@@ -1,0 +1,45 @@
+<section id="vi-s5">
+<div class="s3sp"><div class="s3L">
+<h2>A4. Gradients through samples for the ELBO</h2>
+<p class="ext">Extends sections 5 to 7. The ELBO itself: {{Variational inference and generative-model maths|n:3f05c17b0d0d81aa9857eb5fa1bac530}}.</p>
+<p>With a neural \(q_\phi\) there is no closed-form update; we need \(\nabla_\phi\) of \(\mathbb{E}_{z\sim q_\phi}[f_\phi(z)]\), with \(f_\phi(z) = \ln p(x,z) - \ln q_\phi(z)\), an average whose sampling distribution moves with the parameters. New here: \(f\) itself contains \(\phi\), so the gradient has a second part. It averages to zero.</p>
+<div class="two"><div>
+<h3>Score function (REINFORCE, likelihood ratio)</h3>
+<ol class="steps"><li>Differentiate under the integral: \(\nabla_\phi \int q_\phi f_\phi = \int \nabla_\phi q_\phi\, f_\phi + \int q_\phi\, \nabla_\phi f_\phi\).</li>
+<li>Use \(\nabla q = q\, \nabla \ln q\): the first integral is \(\mathbb{E}_q\big[f_\phi\, \nabla_\phi \ln q_\phi\big]\); \(\nabla_\phi \ln q_\phi(z)\) is the <dfn>score</dfn> of \(q\).</li>
+<li>The second integral is \(-\mathbb{E}_q[\nabla_\phi \ln q_\phi] = -\nabla_\phi \int q_\phi = -\nabla_\phi 1 = 0\): the score averages to zero.</li></ol>
+\[ \nabla_\phi \text{ELBO} = \mathbb{E}_{q_\phi}\big[f_\phi(z)\,\nabla_\phi \ln q_\phi(z)\big]. \]
+<p class="plain">Try a \(z\), see how good it was, push \(q\) towards it in proportion. No derivative of \(f\) needed, so it works for discrete \(z\) and non-differentiable rewards ({{Williams 1992|https://doi.org/10.1007/BF00992696}}), which is why policy gradients use it.</p>
+</div><div>
+<h3>Reparameterisation (pathwise)</h3>
+<ol class="steps"><li>Write the sample as a function of the parameters and of noise that does not depend on them: \(z = g_\phi(\varepsilon) = \mu + \sigma\varepsilon\), \(\varepsilon \sim \mathcal{N}(0, 1)\) (element-wise for a diagonal Gaussian; Kingma and Welling eq. 5 and 10).</li>
+<li>The average is now over \(\varepsilon\), whose distribution has no \(\phi\), so the gradient moves inside: \(\nabla_\phi \mathbb{E}_\varepsilon[f_\phi(g_\phi(\varepsilon))] = \mathbb{E}_\varepsilon[\nabla_\phi f_\phi(g_\phi(\varepsilon))]\).</li>
+<li>The chain rule does the rest (\(\partial z/\partial\mu = 1\), \(\partial z/\partial \sigma = \varepsilon\)); autograd treats the sample as one more node.</li></ol>
+<p class="plain">It uses the slope of \(f\) at the sample, not only its value: one sample already says which way is uphill.</p>
+</div></div>
+<p><b>Model A</b>, the example: a hidden number \(z \sim \mathcal{N}(0, 1)\), an observation \(x \sim \mathcal{N}(z, s^2)\) with \(s = 0.5\), and we saw \(x = 1.5\).</p>
+<div class="nums"><div class="t">Model A: the gradient of the ELBO with respect to \(q\)'s mean, at \(q = \mathcal{N}(0.5, 0.5^2)\)</div>
+<p>True value: \(\frac{\partial}{\partial m}\text{ELBO} = \frac{x - m}{s^2} - m = \frac{1.0}{0.25} - 0.5 = 3.5\). Pathwise, one sample gives \(\frac{x - z}{s^2} - z\) (the \(\ln q\) term has no \(m\) once \(z = m + \sigma\varepsilon\)); \(z\) enters linearly with slope \(-(1/s^2 + 1) = -5\), so the variance is exactly \(25 \cdot \sigma^2 = 6.25\). Score function, one sample: \(f(z)\,(z - m)/\sigma^2\), variance 71.6, or 25.1 with a baseline (the average of \(f\), the ELBO itself) subtracted from \(f\). Both average to 3.5. Now give the latent \(d\) dimensions (\(d\) independent copies of model A) and ask for the gradient with respect to the first mean: pathwise looks only at coordinate 1, while the score function multiplies the whole \(f\), a sum of \(d\) noisy terms, by coordinate 1's score.</p></div>
+</div><div class="s3R"><div class="s3side">
+<div class="card" id="vi-est-card"><h4>Same mean, different noise: the score function's variance grows with the dimension, pathwise stays at 6.25</h4><div class="dgm" id="vi-est-svg"></div>
+<p class="small">Variance of one-sample estimates (log scale), exact, model A copied \(d\) times. At \(d = 100\) the score-function estimator needs about 65,000 times as many samples as the pathwise one for the same precision (variance 403,571 against 6.25), and still 200 times as many with a baseline (1,250).</p></div>
+</div></div></div>
+<p>A VAE latent has from about ten dimensions in small VAEs to many thousands in image VAEs. That gap is why the reparameterisation trick made VAEs trainable, and why the score function lives on in RL only with heavy variance reduction (baselines, advantages: {{Policy gradients and actor-critic|n:3ee5c17b0d0d8101a262d3620e75747c}}).</p>
+<div class="co"><div class="t">When you cannot reparameterise</div>Discrete latents (a category, a token) have no smooth \(g_\phi\). Options: the score function with baselines (control variates); the Gumbel-softmax relaxation, a differentiable approximation to a categorical sample (section A1); or straight-through estimators, which VQ-VAE uses to pass gradients through its codebook lookup ({{van den Oord et al. 2017|https://arxiv.org/abs/1711.00937}}).</div>
+</section>
+<section id="sa-mh">
+<h2>A5. Metropolis in general</h2>
+<p class="ext">Extends section 9. The theory of Markov chains is {{lesson 8|n:43e5c17b0d0d81eabd09d5fbd321c19a}}'s subject.</p>
+<p>The target needs to be known only up to a constant: \(\tilde q(x)\), here \(e^{z}\). From \(x\), propose \(x'\) with probability \(g(x' \mid x)\) and accept with</p>
+\[ \min\!\left(1,\; \frac{\tilde q(x')\, g(x \mid x')}{\tilde q(x)\, g(x' \mid x)}\right). \]
+<p>That is <b>Metropolis-Hastings</b>. With a symmetric proposal, as in the lesson, the two \(g\) cancel. The rule makes the flow between every pair equal in both directions, \(q(x)\,M(x, x') = q(x')\,M(x', x)\) (<b>detailed balance</b>), and adding over \(x\) gives \(qM = q\): the target stays as it is. It is the only such distribution, and the walk forgets its start, if every state can be reached from every other and the walk does not go round in a fixed cycle. For the lesson's walk the reason is short. Let one walk start at any word and the other with the shares \(q\), which it keeps. They move independently until they stand on the same word, and together from then on. From any two words there is a word that both can reach in the same step, so the chance that they have not met goes to 0. And the first walk's shares differ from \(q\) by at most that chance: once they have met, the two are the same walk. From cat it is 0.18, 0.10 and 0.017 after 1, 2 and 5 steps.</p>
+<div class="nums"><div class="t">The lesson's walk as a table (row: from; column: to)</div>
+<div class="tw"><table class="pz-t"><thead><tr><th></th><th class="n">cat</th><th class="n">dog</th><th class="n">sat</th></tr></thead><tbody>
+<tr><td>cat</td><td class="n">0.748</td><td class="n">0.184</td><td class="n">0.068</td></tr>
+<tr><td>dog</td><td class="n">0.500</td><td class="n">0.316</td><td class="n">0.184</td></tr>
+<tr><td>sat</td><td class="n">0.500</td><td class="n">0.500</td><td class="n">0.000</td></tr>
+</tbody></table></div>
+<p>\((0.665, 0.245, 0.090)\) times this table gives \((0.665, 0.245, 0.090)\) again.</p></div>
+<p><b>The price of related steps.</b> For a long walk, the variance of a fraction is that of independent draws times a factor. For this walk the factors are 1.66 (cat), 1.31 (dog) and 0.88 (sat). The toddler's habit gives 0.60, 1.00 and 0.75. Below 1 means better than independent draws: after a cat the toddler often says sat, and after sat often cat, so the visits are spread more evenly. \(n\) divided by the factor is called the effective sample size of the walk.</p>
+<p><b>Relatives.</b> <b>Gibbs sampling</b> redraws one coordinate at a time from its exact distribution given the others, and always accepts. <b>Langevin</b> and <b>Hamiltonian</b> Monte Carlo use the slope of \(\ln \tilde q\) to propose better moves for continuous \(x\); samplers for diffusion models are built on the same slope.</p>
+</section>

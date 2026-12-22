@@ -1,0 +1,50 @@
+<div class="s3sp"><div class="s3L">
+<section id="rd-s11">
+<h2>A3. Reparameterisation: why gradients can pass through a random sample</h2>
+<p class="ext">Extends sections 5 to 7.</p>
+<p>Training a VAE or a diffusion model needs \(\nabla_\theta\, \mathbb{E}_{x \sim q_\theta}[f(x)]\), with the parameters inside the distribution being sampled. "Draw a random number" has no derivative. There are two ways round it:</p>
+<ul class="tight">
+<li><b>Score function</b> (REINFORCE, likelihood ratio): \(\nabla_\theta\, \mathbb{E}_{q_\theta}[f(x)] = \mathbb{E}_{q_\theta}\big[f(x)\, \nabla_\theta \ln q_\theta(x)\big]\), from \(\nabla_\theta q_\theta = q_\theta \nabla_\theta \ln q_\theta\). It needs \(q_\theta\) to be differentiable in \(\theta\) and a range of \(x\) that does not move with \(\theta\). (Take \(x\) uniform on \([0, \theta]\) and \(f(x) = x\), at \(\theta = 1\): the true gradient is 0.5, the estimate averages \(-0.5\).) Discrete distributions are fine, and so is any \(f\) whose average is finite, even a non-differentiable reward ({{Williams, 1992|https://doi.org/10.1007/BF00992696}}), (an error bar also needs a finite variance), but it only sees \(f\)'s value, not its slope, so it is noisy: one sample \(x^2 (x - \mu) = (1 + \varepsilon)^2 \varepsilon\) has mean 2 and variance 30.</li>
+<li><b>Reparameterisation</b> (pathwise): write the sample as \(x = g_\theta(\varepsilon)\) with parameter-free noise, for a Gaussian \(x = \mu + \sigma\varepsilon\), \(\varepsilon \sim \mathcal{N}(0, 1)\). The expectation is now over \(\varepsilon\), which does not depend on \(\theta\), so the gradient moves inside: \(\nabla_\theta\, \mathbb{E}_{\varepsilon}[f(g_\theta(\varepsilon))] = \mathbb{E}_{\varepsilon}[\nabla_x f(x)\, \nabla_\theta g_\theta(\varepsilon)]\). One sample \(2x = 2(1 + \varepsilon)\) has mean 2 and variance 4.</li>
+</ul>
+<p>Subtracting a baseline \(b = \mathbb{E}[f] = 2\) from \(f\) keeps the score-function mean and cuts its variance to 18, still 4.5 times the pathwise estimator's. The mean is not the best constant baseline: \(b = 4\) gives 14, the lowest any constant can reach here. That gap is why VAEs ({{Kingma and Welling, 2013|https://arxiv.org/abs/1312.6114}}) use the reparameterisation, and why policy gradients, which cannot (the reward is not differentiable in the sampled text), work so hard on baselines. The variance gap for the ELBO, up to 100 dimensions, is in A4; the VAE and the diffusion loss that use the trick are on {{Variational inference and generative-model maths|n:3f05c17b0d0d81aa9857eb5fa1bac530}}; baselines and advantages on {{Policy gradients and actor-critic|n:3ee5c17b0d0d8101a262d3620e75747c}}.</p>
+</section>
+</div>
+<div class="s3R"><div class="s3side"><div class="card" id="rd-rep-card"><h4>Move the randomness to an input the parameters do not touch</h4>
+<div class="dgm" id="rd-rep"></div>
+<p class="small">Same target, \(f(x) = x^2\) with \(x \sim \mathcal{N}(\mu, 1)\) at \(\mu = 1\) (true gradient \(2\mu = 2\)); variances of a one-sample gradient estimate, derived exactly (a simulation with 4 million draws in <code>src/compute.py</code> agrees).</p>
+</div></div></div></div>
+<section>
+<details class="dp"><summary>The variance of the score-function estimator, worked <span class="mute">(derivation)</span></summary><div class="b">
+<p>\(\mathbb{E}[x^2] = \mu^2 + 1\). Score function with \(x = 1 + \varepsilon\): variance \(\mathbb{E}[(\varepsilon + 2\varepsilon^2 + \varepsilon^3)^2] - 4 = 34 - 4 = 30\), using \(\mathbb{E}\varepsilon^2 = 1\), \(\mathbb{E}\varepsilon^4 = 3\), \(\mathbb{E}\varepsilon^6 = 15\). With the baseline, \((x^2 - 2)\varepsilon = (2\varepsilon + \varepsilon^2 - 1)\varepsilon\), whose second moment is \(4 \times 3 + 15 + 1 - 2 \times 3 = 22\), so the variance is \(22 - 4 = 18\). For any constant \(b\), write \(a = 1 - b\): the variance is \(a^2 + 6a + 23\), which gives 30 at \(b = 0\), 18 at \(b = 2\) and its lowest value, 14, at \(b = 4\). Pathwise: \(\operatorname{Var}(2 + 2\varepsilon) = 4\).</p>
+</div></details>
+<p class="small">Used for: VAEs (sampling the latent); diffusion (\(x_t = \sqrt{\bar\alpha_t}\,x_0 + \sqrt{1 - \bar\alpha_t}\,\varepsilon\) is a reparameterisation); SAC's squashed Gaussian policy; Gumbel-softmax for discrete choices (section A1); the Cholesky sampler ({{lesson 12, section A2|n:3c65c17b0d0d815f9a47d613409b5a0c#rd-s2}}).</p>
+</section>
+<section>
+<h3>More random numbers, and when pathwise loses</h3>
+<p>Take \(d\) independent draws \(x_k \sim \mathcal{N}(1, 1)\), \(f = \sum_k x_k^2\), and the gradient for the first mean. Pathwise: \(2x_1\), variance 4 for every \(d\). Score function: \(f\,\varepsilon_1\), variance \(30 + 22(d-1) + 4(d-1)^2\). With the baseline \(b = \mathbb{E}[f] = 2d\): \(18 + 6(d-1)\).</p>
+<div class="tw"><table class="pz-t"><thead><tr><th class="n">Numbers drawn, \(d\)</th><th class="n">Pathwise</th><th class="n">Score function</th><th class="n">With baseline</th></tr></thead><tbody>
+<tr><td class="n">1</td><td class="n">4</td><td class="n">30</td><td class="n">18</td></tr>
+<tr><td class="n">10</td><td class="n">4</td><td class="n">552</td><td class="n">72</td></tr>
+<tr><td class="n">100</td><td class="n">4</td><td class="n">41,412</td><td class="n">612</td></tr>
+</tbody></table></div>
+<details class="dp"><summary>Where the formulas come from <span class="mute">(derivation)</span></summary><div class="b">
+<p>Split \(f - b = A + R\), with \(A = x_1^2 - b_1\) and \(R\) the other \(d - 1\) terms minus their share of the baseline. \(R\) is independent of \(\varepsilon_1\). So the second moment is \(\mathbb{E}[A^2\varepsilon_1^2] + 2\,\mathbb{E}[A\varepsilon_1^2]\,\mathbb{E}[R] + \mathbb{E}[R^2]\). One square has mean 2 and variance \(\operatorname{Var}(2\varepsilon + \varepsilon^2) = 4 + 2 = 6\). Without a baseline: \(\mathbb{E}[A^2\varepsilon^2] = 34\), \(\mathbb{E}[A\varepsilon^2] = 1 + 3 = 4\), \(\mathbb{E}[R] = 2(d-1)\), \(\mathbb{E}[R^2] = 6(d-1) + 4(d-1)^2\); together, minus \(2^2\): \(30 + 16(d-1) + 6(d-1) + 4(d-1)^2\). With the baseline \(\mathbb{E}[R] = 0\) and only \(6(d-1)\) is added to 18.</p>
+</div></details>
+<p><b>When pathwise loses.</b> Take a wave, \(f(x) = \cos(kx)\): it swings between −1 and 1, faster for a larger \(k\), and its slope \(-k\sin(kx)\) swings between \(-k\) and \(k\). The pathwise estimate is that slope. A squared sine is ½ on average, so its variance grows like \(k^2/2\): 50 at \(k = 10\). The score-function estimate \(\cos(kx)\,\varepsilon\) stays near 0.5 for a large \(k\): a squared cosine is ½ on average, and \(\varepsilon^2\) is 1. The same thing happens when the noise passes through a long chain of steps, such as a simulated world: products of many slopes can explode. {{Mohamed et al., 2020|https://arxiv.org/abs/1906.10652}} compare the estimators in detail.</p>
+</section>
+<div class="s3sp"><div class="s3L">
+<section id="sa-opt">
+<h3>Descend with either estimator</h3>
+<p>Make the average of \(x^2\) small by moving the mean \(\mu\), with \(x \sim \mathcal{N}(\mu, 1)\). Start at \(\mu = 2\); the best is \(\mu = 0\), where the average is 1. Each update draws a few numbers, estimates the slope and takes one step.</p>
+<p class="try"><b>Predict, then run:</b> with 1 draw per update and a step size of 0.03, which path wobbles more, and why does it not come to rest?</p>
+<details class="dp"><summary>What to look for</summary><div class="b"><p>Both estimators are right on average, so both paths go to 0. The score function's path is rougher: at \(\mu = 0\) the variance of one draw is 15 (\(\mathbb{E}[\varepsilon^6]\)) against 4 for pathwise. Neither comes to rest, because the slope estimate stays noisy even at the best point. More draws or a smaller step make the wobble smaller; the smaller step also makes the way there longer.</p></div></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="sa-opt-card"><h4>Fit the mean by draws: same destination, different paths</h4>
+<div class="seg" id="sa-est"><button data-m="path" class="on">Pathwise</button><button data-m="score">Score function</button><button data-m="base">With baseline</button></div>
+<div class="row"><label class="small">draws per update <select id="sa-ns"><option selected>1</option><option>4</option><option>32</option></select></label>
+<label class="small">step size <select id="sa-lr"><option>0.003</option><option>0.01</option><option selected>0.03</option></select></label>
+<button id="sa-run">Other dice</button></div>
+<div class="dgm" id="sa-opt-svg"></div><p class="small" id="sa-opt-out" aria-live="polite"></p>
+<p class="small mute">300 updates. The baseline is the true average, \(\mu^2 + 1\).</p></div></div></div></div>
+

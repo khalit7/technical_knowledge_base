@@ -1,0 +1,73 @@
+<section id="sg-build">
+<h2>Build it: train on draws and a reward</h2>
+<p>First two ways of drawing, and the weights of section 4. (All output below: NumPy 2.5.5 and PyTorch 2.15.0, on the CPU.)</p>
+<pre class="pz-code" data-code="b1"></pre>
+<pre class="pz-code pz-out" data-out="b1"></pre>
+<p><code>q.cumsum()</code> gives the running totals of section 1, and <code>searchsorted</code> finds the stretch in which each random number lies. The first three rows agree to about two decimals, as they should: for cat, the standard error is √(0.665 × 0.335 ÷ 100,000) = 0.0015. The last row should be 0.5. Its standard error is larger, 1.590 ÷ √100,000 = 0.005.</p>
+<p>Now the slope. Before you read on, try to write <code>slope_from_draws</code> yourself: draw words, look up their rewards, and average reward × ($y − q$). A hint for a large vocabulary: do not build a row of 2,000 numbers for each draw. The average of reward × $y$ just adds each reward to the word that was drawn.</p>
+<p>The code also has <code>exact</code>, which uses no draws. It is only a check, possible because one word has few outcomes; whole texts have no <code>exact</code>. It gives each word $q$ × (its reward − the average reward).</p>
+<details class="pz-why"><summary>Why is that the same average?</summary><p>Take reward × ($y − q$) with probabilities in place of draws, and look at one word. Its $y$ is 1 only when it is drawn itself, so reward × $y$ averages to its $q$ × its reward. Reward × $q$ averages to $q$ × the average reward. The difference is $q$ × (its reward − the average reward).</p></details>
+<pre class="pz-code" data-code="b2"></pre>
+<pre class="pz-code pz-out" data-out="b2"></pre>
+<p>The first two rows agree. With rewards of 10, 10 and 11, just as many draws are visibly off, and the baseline repairs it (section 6).</p>
+<p>Then the loop. It sees only drawn words and their rewards, 100 per update, and after 50 updates the model says sat 98% of the time. Note the plus sign: we climb, because a reward should grow. But the model has nearly stopped saying cat and dog. Real training therefore also punishes it for moving far from where it started.</p>
+<p>Now check it against PyTorch. There you write the stand-in loss of section 5 and let backpropagation do the rest:</p>
+<pre class="pz-code" data-code="b3"></pre>
+<pre class="pz-code pz-out" data-out="b3"></pre>
+<p>The slopes match (−0.0599, −0.0220, 0.0819) up to the noise of the draws. The second half is section 7: only <code>rsample</code> leaves a road back to the mean, and the slope comes out at 2.</p>
+<p>Last, <code>slope_from_draws</code>, unchanged, on the grown model of this course, which reads four words and scores 2,000. After "lily was very" (three words; the fourth, in front, is the mark &lt;end&gt; that stands before every story), let the reward be 1 for "happy" (<code>grown.py</code> in this page's <code>src</code> folder loads our trained weights, so only this block needs our file):</p>
+<pre class="pz-code" data-code="b4"></pre>
+<pre class="pz-code pz-out" data-out="b4"></pre>
+<p>"happy" is pushed up, and the others go down in proportion to their probabilities. The million draws agree with the exact slopes to three decimals.</p>
+</section>
+<section id="sg-end">
+<h2>Summary for later</h2>
+<p><b>The puzzle, answered.</b> <i>How do you take a slope through a dice roll?</i> Not through a single roll: a nudge of 0.01 changed 0 of the first 12 words and 146 of 100,000. What changes smoothly is how often each word comes. Which method, then? For a slope (sections 5 to 8), ask about the draw and about the reward. The other ideas are ways to draw and to average.</p>
+<div class="tw"><table class="pz-t"><thead><tr><th>The draw</th><th>The reward</th><th>Use</th></tr></thead><tbody>
+<tr><td>a number on a continuous scale</td><td>changes smoothly, without jumps</td><td>reparameterisation: dice outside, chain rule</td></tr>
+<tr><td>a number</td><td>jumps (a thumb, right or wrong)</td><td>score function with a baseline</td></tr>
+<tr><td>a word</td><td>cannot rate a mixture, or jumps</td><td>score function with a baseline</td></tr>
+<tr><td>a word</td><td>accepts a mixture and changes smoothly with it</td><td>Gumbel-softmax, biased but with less noise unless $T$ is small; or the score function</td></tr>
+</tbody></table></div>
+<p><b>You can now</b> draw from a softmax in two ways; put an error on an average of draws; reuse draws from another model, and see when that fails; compute a policy gradient by hand and lower its noise; and say why a VAE usually trains with less noise than a language model on rewards: its draw is made of numbers, and its loss changes smoothly with them.</p>
+<p><b>This lesson's 9 core ideas:</b></p>
+<div class="tw"><table class="pz-t"><tbody>
+<tr><td><b>1 Sampling</b></td><td>Stack the probabilities from 0 to 1 and see where one random number lands.</td></tr>
+<tr><td><b>2 Gumbel-max trick</b></td><td>Score + noise, take the largest: the softmax distribution without softmax. noise = −ln(−ln $u$).</td></tr>
+<tr><td><b>3 Monte Carlo estimate</b></td><td>Average over draws. Typical error: σ ÷ √$n$; here 0.286 ÷ √$n$.</td></tr>
+<tr><td><b>4 Importance sampling</b></td><td>Draws from $q$ answer for $p$ with the weights $p ÷ q$: 0.376, 1.022, 5.554. It fails when $q$ rarely draws what matters under $p$.</td></tr>
+<tr><td><b>5 Score-function estimator</b></td><td>Slope of the average reward = average of reward × slope of ln $q$, for the scores reward × ($y − q$). It needs no slope of the reward. For sat's score: 0.082, one draw ± 0.260.</td></tr>
+<tr><td><b>6 Baseline</b></td><td>Subtract a constant from the reward: same average, because the slopes of ln $q$ average 0. Rewards 10, 10, 11: 3.123 to 0.235. Rewards 0, 0, 1: only 0.260 to 0.235.</td></tr>
+<tr><td><b>7 Reparameterisation</b></td><td>$x = μ + σ × ε$, then the chain rule. For $x²$ the standard deviation is 2, against 5.5. The draw must be a number on a continuous scale, and the reward must not jump.</td></tr>
+<tr><td><b>8 Gumbel-softmax</b></td><td>Softmax with a temperature in place of the largest. At $T$ = 1 the slopes are wrong on average (sat's by 7%, dog's by 39%); at $T$ = 0.1 they are nearly right but noisy.</td></tr>
+<tr><td><b>9 Markov chain sampling</b></td><td>A way to draw when the total cannot be added up: walk and count, stays included. Metropolis: accept with $e$ to the score difference (at most 1). The steps are related.</td></tr>
+</tbody></table></div>
+<p class="pz-slogan">Move the dice outside the function.</p>
+<details class="pz-why"><summary>Terms this lesson defined (a table to come back to)</summary>
+<div class="tw"><table class="pz-t"><tbody>
+<tr><td>reward</td><td>a number that says how much we like a draw; fixed, it needs no slope</td></tr>
+<tr><td>$u$</td><td>a random number between 0 and 1, all stretches of equal width equally likely</td></tr>
+<tr><td>greedy</td><td>always take the likeliest word; no dice</td></tr>
+<tr><td>standard error</td><td>the typical distance of an average of $n$ draws from the truth: σ ÷ √$n$</td></tr>
+<tr><td>weight (of a draw)</td><td>$p ÷ q$ for the outcome that was drawn; not a weight of the network</td></tr>
+<tr><td>REINFORCE, likelihood-ratio method, policy gradient</td><td>names for the score-function estimator; the last in RL</td></tr>
+<tr><td>$ε$</td><td>a standard normal draw: mean 0, standard deviation 1</td></tr>
+<tr><td>bias (of an estimate)</td><td>how wrong it is on average; more draws do not remove it</td></tr>
+<tr><td>Markov chain</td><td>a random walk whose next step depends only on where it is</td></tr>
+<tr><td>Metropolis</td><td>propose another outcome, accept with a probability from the score difference, else stay</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> Here we always saw the draw: the word sat was on the table, and we could compute its probability. A VAE throws dice in the middle and shows only the picture. Suppose the toddler talks in one way when playful and in another when sleepy, and nobody writes down which. How do you train a model with a hidden cause like that? That is lesson 20, Latent variables and the ELBO.</p>
+</section>
+
+<section id="sg-int">
+<h2>Interview questions</h2>
+<p class="small">The answers are closed.</p>
+<details class="pz-qa"><summary>Derive the policy gradient (REINFORCE) in three lines.</summary><p>The average reward is the sum over outcomes of $q$ × reward. Its gradient is the sum of (gradient of $q$) × reward. The gradient of $q$ is $q$ × the gradient of ln $q$, so this is an expectation under $q$ of reward × gradient of ln $q$, and draws can estimate it. It needs ln $q$ to be differentiable, not the reward, and it assumes that the reward itself does not depend on the weights.</p></details>
+<details class="pz-qa"><summary>Why does a baseline not bias the gradient? When would it?</summary><p>The expectation of the gradient of ln $q$ is the gradient of the sum of all probabilities, which is the gradient of 1, so 0. A baseline that does not depend on the drawn action (the word) multiplies that 0. One that depends on the drawn action is no longer a constant in that average, so it does bias the gradient.</p></details>
+<details class="pz-qa"><summary>Score function or reparameterisation: when do you use which?</summary><p>Reparameterise when the draw is a smooth function of the parameters and noise, and what follows changes smoothly, without jumps: usually far lower variance, above all in many dimensions. Use the score function for discrete draws and for rewards you can only evaluate. Lower variance is typical, not guaranteed: for a rapidly changing function the pathwise gradient can be worse.</p></details>
+<details class="pz-qa"><summary>Your importance-sampling estimate looks stable. Why might it still be wrong?</summary><p>If the sampling distribution rarely visits outcomes that matter under $p$, the few huge weights have not come yet. Then both the estimate and its measured spread are too small. Compare the average weight with 1, look at the largest weights, and count how many equally weighted draws yours are worth: (sum of weights)² ÷ (sum of squared weights), called the effective sample size. If it is small, bring the two distributions closer. Only the average weight can reveal a region that was never drawn, and only if both probabilities are exact; a small region hardly moves it.</p></details>
+<details class="pz-qa"><summary>How do you sample from softmax(scores) without computing the softmax, and why would you?</summary><p>Add independent Gumbel noise −ln(−ln $u$) to each score and take the argmax. It works on the raw scores and is one parallel operation. (The Advanced tab, A1, draws several different tokens at once in this way.) Dividing the scores by the temperature first gives sampling at that temperature.</p></details>
+<details class="pz-qa"><summary>What does the Gumbel-softmax temperature trade?</summary><p>Bias against variance. A high temperature gives gradients with a low variance, but for the soft word and not for the real one. The size of the bias differs from score to score: at temperature 1 in our example 7% for sat and 39% for dog. As the temperature goes to 0 the soft word becomes a real one and the bias vanishes, but the variance of the gradient grows.</p></details>
+<details class="pz-qa"><summary>Why does Metropolis not need the total (the normalising constant, softmax's sum of all exponentials)?</summary><p>Its acceptance probability uses only the ratio of the wanted probabilities at two points, so the total cancels. The rule makes as many steps go from A to B as back, for every pair, once the visits have the wanted shares; so the shares stay. The price: neighbouring steps are related, and the walk has a start that has to be forgotten.</p></details>
+</section>
+</div>

@@ -25,7 +25,7 @@ The reader has lessons 0 to 4 only. No covariance matrix, eigenvector, entropy, 
 
 ## Not on the main line
 Asides: probability as belief; why the variances of independent variables add; why slopes undo areas (the running total, CDF); where 1/√(2π) comes from.
-Advanced: the page's first version, sections A1 to A12, whole: A1 to A3 and A5 extend this lesson; A4 waits for lesson 16; A6 to A9 went to 13 (moved 2026-12-22); A10 and A11 for 19; A12 for 18; the multivariate normal (A2) for 20. EM and hidden causes: the old page has none beyond the list of methods in A9.
+Advanced: the page's first version, sections A1 to A12, whole: A1 to A3 and A5 extend this lesson; A4 waits for lesson 16; A6 to A9 went to 13 (moved 2026-12-22); A10 and A11 went to 19 (moved 2026-12-22); A12 for 18; the multivariate normal (A2) for 20. EM and hidden causes: the old page has none beyond the list of methods in A9.
 
 ## Letters
 q model, p truth. L the loss, now a random variable. X in a general rule is any random variable (not lesson 3's batch: said). μ mean, σ standard deviation. x a value. "phrase" and "word" are written out in p(phrase, word). No H, no W for words. In Advanced the old letters stay (p is the model's bet): a table says so.

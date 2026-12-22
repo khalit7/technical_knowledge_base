@@ -11,7 +11,7 @@ const puppeteer = require('puppeteer');
 const file = 'file://' + path.resolve(here, '../index.html'), shots = process.argv[2] || path.resolve(here, '../.shots');
 const STAGES = ['stg-hero', 'stg-mvn', 'stg-joint', 'stg-bayes'];
 // [card, controls, {mode: step list}, mode buttons, data attribute]
-const ANIMS = [['rd-clt-card', 'rd-clt-ctl', { one: 'sx-clt' }, null, null], ['rd-smp-card', 'rd-smp-ctl', { inv: 'sx-smp-inv', gum: 'sx-smp-gum' }, 'rd-smp-seg', 'm']];
+const ANIMS = [['rd-clt-card', 'rd-clt-ctl', { one: 'sx-clt' }, null, null]];
 const MODES = {};
 const WIDGETS = [];
 import fs from 'node:fs';

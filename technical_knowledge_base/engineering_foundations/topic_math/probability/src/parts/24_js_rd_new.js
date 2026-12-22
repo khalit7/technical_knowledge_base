@@ -1,11 +1,10 @@
-// ---- Reading visuals added in the 2026-10-24 rebuild: density (s1), LLN and CLT (s4), reparameterisation (s11) ----
+// ---- Reading visuals added in the 2026-10-24 rebuild: density (s1), LLN and CLT (s4) ----
 // Numbers are checked against src/recompute.py (expected.json) by src/check_page.mjs.
 (function(){
   const $=id=>document.getElementById(id);
   const z=[2,1,0],W3=['cat','dog','sat'],COL=['var(--c1)','var(--c3)','var(--c2)'];
   const ez=z.map(Math.exp),S=ez.reduce((a,b)=>a+b),p=ez.map(v=>v/S);
   const T=RD.t,f=PM.f;
-  const box=(x,y,w,h,txt,o)=>{o=o||{};return '<rect x="'+x.toFixed(1)+'" y="'+y+'" width="'+w.toFixed(1)+'" height="'+h+'" rx="5" fill="'+(o.fill||'var(--soft)')+'" stroke="'+(o.stroke||'var(--line)')+'"/>'+T(x+w/2,y+h/2+4,txt,{a:'middle',fs:o.fs||12,fill:o.ink||'var(--ink)',w:o.w})};
 
   // ---------- density is not probability ----------
   function dens(){const el=$('rd-dens');if(!el)return;
@@ -74,27 +73,6 @@
   }
   if($('rd-clt')){const an=RD.anim({card:'rd-clt-card',ctl:'rd-clt-ctl',n:NS.length,draw:clt,ms:4200,label:'Draws per average',list:'sx-clt'});RD.onAdv(()=>an.redraw());RD.onAdvResize(()=>an.redraw())}
 
-  // ---------- reparameterisation: two computation paths and their variances ----------
-  function rep(){const el=$('rd-rep');if(!el)return;
-    const W=Math.min(RD.width(el),720),cw=(W-16)/3,bw=Math.min(150,cw-22),cx=k=>8+cw*k+cw/2;let g='';
-    const arrow=(x1,y1,x2,y2,o)=>{o=o||{};return '<line x1="'+x1.toFixed(1)+'" y1="'+y1+'" x2="'+(x2-6).toFixed(1)+'" y2="'+y2+'" stroke="'+(o.c||'var(--mute)')+'" stroke-width="'+(o.sw||1.6)+'"'+(o.dash?' stroke-dasharray="4 3"':'')+'/><path d="M'+x2.toFixed(1)+' '+y2+' l-7 -4 v8 z" fill="'+(o.c||'var(--mute)')+'"/>'};
-    // row A: score function
-    g+=T(8,14,'Score function: no path through the sample',{fill:'var(--bad)',w:600,fs:12});
-    g+=box(cx(0)-bw/2,24,bw,28,'μ',{fs:11})+box(cx(1)-bw/2,24,bw,28,'x ~ N(μ, 1)',{fs:11})+box(cx(2)-bw/2,24,bw,28,'f(x) = x²',{fs:11});
-    g+=arrow(cx(0)+bw/2,38,cx(1)-bw/2,38,{dash:true})+T((cx(0)+cx(1))/2,64,'✕ no derivative',{a:'middle',fill:'var(--bad)',fs:11})+arrow(cx(1)+bw/2,38,cx(2)-bw/2,38,{});
-    g+=T(8,84,'estimate f(x) · ∂ln p/∂μ: uses only f\'s value',{fill:'var(--mute)',fs:11});
-    // row B: pathwise
-    const yb=112;
-    g+=T(8,yb,'Pathwise: x = μ + ε, the noise is an input',{fill:'var(--good)',w:600,fs:12});
-    g+=box(cx(0)-bw/2,yb+12,bw,28,'ε ~ N(0, 1)',{fs:11})+box(cx(0)-bw/2,yb+48,bw,28,'μ',{fs:11})+box(cx(1)-bw/2,yb+30,bw,28,'x = μ + ε',{fill:'var(--acc2)',stroke:'var(--acc)',fs:11})+box(cx(2)-bw/2,yb+30,bw,28,'f(x) = x²',{fs:11});
-    g+=arrow(cx(0)+bw/2,yb+26,cx(1)-bw/2,yb+40,{})+arrow(cx(0)+bw/2,yb+62,cx(1)-bw/2,yb+50,{})+arrow(cx(1)+bw/2,yb+44,cx(2)-bw/2,yb+44,{});
-    g+=T(8,yb+96,'gradient ∂f/∂x · ∂x/∂μ = 2x: uses f\'s slope',{fill:'var(--acc)',fs:11,w:600});
-    // variance bars, to scale
-    const y0=yb+118,L=8,Rr=W-40,lab=[['pathwise',4,'var(--good)'],['score function, baseline 2',18,'var(--c4)'],['score function',30,'var(--bad)']];
-    g+=T(L,y0,'variance of one-sample estimates (truth: 2)',{fill:'var(--mute)',fs:11});
-    lab.forEach(([n,v,c],k)=>{const y=y0+8+k*30;g+=T(L,y+11,n,{fs:11})+'<rect x="'+L+'" y="'+(y+15)+'" width="'+((Rr-L)*v/30).toFixed(1)+'" height="10" rx="2" fill="'+c+'"/>'+T(L+(Rr-L)*v/30+6,y+24,v,{fs:11,w:600})});
-    el.innerHTML=RD.svg(W,y0+8+3*30+4,g,'Score-function against reparameterised gradient: computation paths and variances 30, 18 and 4');
-  }
-  function all(){dens();rep()}
+  function all(){dens()}
   all();RD.onAdv(all);RD.onAdvResize(all);
 })();

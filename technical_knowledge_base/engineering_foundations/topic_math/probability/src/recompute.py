@@ -5,7 +5,7 @@ Writes expected.json; check_page.mjs compares it with the numbers the page's
 JavaScript computes and with the numbers written in the page's text.
 Run from src/:  python3 recompute.py
 """
-import json, math, os, random
+import json, math, os
 
 E = {}
 def put(k, v, nd=4):
@@ -84,43 +84,18 @@ E["dir_mean"] = [round(a / a0d, 3) for a in alpha]
 # Sections 7 to 10 of this script (distribution to loss, proper scoring, MLE, MAP, the coin), the calibration data, the
 # temperature slider and the MAP triangle moved to ../../maximum_likelihood/src/recompute.py with sections A6 to A9 (2026-12-22).
 
-# ---------------- section 11: sampling ----------------
-put("exp_invcdf_u05_l2", -ln(1 - 0.5) / 2, 3)
-us = [0.2, 0.9, 0.5]; g = [-ln(-ln(u)) for u in us]
-E["gumbel_g"] = [round(v, 3) for v in g]; E["gumbel_zg"] = [round(a + b, 3) for a, b in zip(z, g)]
-E["exp_race_E"] = [round(-ln(u), 3) for u in us]
+# Sampling, importance weights and reparameterisation moved to lesson 19 with A10 and A11 (2026-12-22):
+# ../../sampling_and_gradients_through_randomness/src/compute.py.
+
+# ---------------- the bet at two temperatures (the hero) ----------------
 for T in (0.5, 2.0):
     e = [math.exp(v / T) for v in z]; s = sum(e); E["temp_%g" % T] = [round(v / s, 3) for v in e]
-# p^(1/T) equivalence
-e = [v ** 2 for v in p]; s = sum(e); E["pow2"] = [round(v / s, 3) for v in e]
 
 # ---------------- section 12: Monte Carlo ----------------
 f = [-ln(v) for v in p]
 mf = sum(a * b for a, b in zip(p, f)); vf = sum(a * (b - mf) ** 2 for a, b in zip(p, f))
 put("mc_entropy_sd", math.sqrt(vf), 3); put("mc_entropy_se100", math.sqrt(vf / 100), 3)
 put("mc_entropy_se10000", math.sqrt(vf / 10000), 4)
-# importance sampling with q uniform: weights 3 p_i
-E["is_weights"] = [round(3 * v, 3) for v in p]
-# ---------------- section 13: reparameterisation ----------------
-# J(mu) = E[x^2], x ~ N(mu, 1); at mu = 1. pathwise 2(mu+eps): var 4. score x^2 (x - mu): var 30.
-put("rep_grad", 2.0, 1); put("rep_var_path", 4.0, 1); put("rep_var_score", 30.0, 1)
-# score with baseline b = E[x^2] = mu^2 + 1 = 2: (x^2 - 2) eps with x = 1 + eps -> (2 eps + eps^2 - 1) eps
-# E[(2e^2 + e^3 - e)^2] = 4*3 + 15 + 1 + 2*(2*0... ) computed by simulation below and exactly:
-# (2e^2 + e^3 - e)^2 = 4e^4 + e^6 + e^2 + 4e^5 - 4e^3 - 2e^4 -> 4*3 + 15 + 1 - 2*3 = 22; mean 2 -> var 18
-put("rep_var_score_baseline", 18.0, 1)
-# any constant b: E[((1 + e)^2 - b)^2 e^2] - 4 with E[e^2, e^4, e^6] = 1, 3, 15 and a = 1 - b: (a + 2e + e^2)^2 e^2 -> a^2 + (4 + 2a) * 3 + 15
-var_const = lambda b: (1 - b) ** 2 + (4 + 2 * (1 - b)) * 3 + 15 - 4
-assert [var_const(b) for b in (0, 2, 4)] == [30, 18, 14] and all(var_const(4) <= var_const(k / 10) for k in range(-50, 100))
-put("rep_var_best_constant", float(var_const(4)), 1)
-rng = random.Random(1)
-n = 200000; sp = ss = sb = 0.0; sp2 = ss2 = sb2 = 0.0
-for _ in range(n):
-    e = rng.gauss(0, 1); x = 1 + e
-    a = 2 * x; b = x * x * e; c = (x * x - 2) * e
-    sp += a; sp2 += a * a; ss += b; ss2 += b * b; sb += c; sb2 += c * c
-put("rep_sim_var_path", sp2 / n - (sp / n) ** 2, 2); put("rep_sim_var_score", ss2 / n - (ss / n) ** 2, 1)
-put("rep_sim_var_base", sb2 / n - (sb / n) ** 2, 1)
-
 # ---------------- handoff to statistics (numbers in handoff_statistics.md) ----------------
 put("h_unpaired_196", 1.96 * math.sqrt(2 * 0.25 / 500), 3)
 put("h_mcnemar_exact", 2 * sum(math.comb(45, i) for i in range(16)) / 2 ** 45, 3)
@@ -128,7 +103,6 @@ put("h_mcnemar_exact", 2 * sum(math.comb(45, i) for i in range(16)) / 2 ** 45, 3
 # ---------------- extra Reading numbers ----------------
 put("br_fpr05", 0.95 * 0.01 / (0.95 * 0.01 + 0.005 * 0.99), 3)
 put("br_base20", 0.95 * 0.2 / (0.95 * 0.2 + 0.05 * 0.8), 3)
-E["exp_race_ratio"] = [round(pp / (-ln(u)), 3) for pp, u in zip(p, us)]
 # ---------------- Distribution explorer defaults ----------------
 lg = math.lgamma
 def lchoose(n, k): return lg(n + 1) - lg(k + 1) - lg(n - k + 1)
@@ -210,22 +184,10 @@ def bayes(b):
     prod = [b * tpr, (1 - b) * fpr]; ev = sum(prod)
     return {"prod": [round(v, 4) for v in prod], "evidence": round(ev, 4), "post": [round(v / ev, 3) for v in prod]}
 E["bayes3d"] = {"0.01": bayes(0.01), "0.2": bayes(0.2)}
-# the sampler's first three draws (seed 2026, the page's generator): inverse CDF uses one uniform a draw, Gumbel-max three
-r = mulberry32(2026); inv = []
-for _ in range(3):
-    u = r(); inv.append({"u": round(u, 3), "k": 0 if u < cdf2[0] else (1 if u < cdf2[1] else 2)})
-r = mulberry32(2026); gum = []
-for _ in range(3):
-    us = [r(), r(), r()]; g = [-ln(-ln(u)) for u in us]; s3 = [z[i] + g[i] for i in range(3)]
-    gum.append({"g": [round(v, 2) for v in g], "zg": [round(v, 2) for v in s3], "k": s3.index(max(s3))})
-E["smp_first3"] = {"inv": inv, "gum": gum}
 # density at the two points 1.342 from the mean (rho = 0.8): Mahalanobis 1 and 3
 def mvn_pdf(x, y, rho): d = 1 - rho * rho; return math.exp(-0.5 * (x * x - 2 * rho * x * y + y * y) / d) / (2 * math.pi * math.sqrt(d))
 ra = math.sqrt(1.8) / math.sqrt(2)
 E["mvn3d_dens"] = [round(mvn_pdf(ra, ra, 0.8), 4), round(mvn_pdf(-ra, ra, 0.8), 4)]
-# sampler step list: the typical error of cat's frequency, sqrt(p (1 - p) / n)
-E["smp_err_cat"] = {str(n): round(math.sqrt(p[0] * (1 - p[0]) / n), 4) for n in (10, 100, 1000, 10000)}
-
 here = os.path.dirname(os.path.abspath(__file__))
 json.dump(E, open(os.path.join(here, "expected.json"), "w"), indent=1)
 print(json.dumps({k: v for k, v in E.items() if True}, indent=0)[:6000])

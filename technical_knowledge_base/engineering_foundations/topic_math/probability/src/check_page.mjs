@@ -17,10 +17,9 @@ const near = (a, b, tol, m) => ok(Math.abs(+a - +b) <= tol, m + ': page ' + a + 
 
 // numbers written in the text (MathML splits formulas, so check the plain text of the page)
 const text = html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<annotation[^>]*>[\s\S]*?<\/annotation>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
-const must = [E.bayes_precision, E.umb_post, E.umb_corr, E.umb_cov, E.tiny_entropy, E.tiny_entropy_bits, 'its lowest value', E.die_var, E.tot_var, E.binom_sd, E.pois_p3, E.beta22_sd,
-  E.exp_invcdf_u05_l2,
+const must = [E.bayes_precision, E.umb_post, E.umb_corr, E.umb_cov, E.tiny_entropy, E.tiny_entropy_bits, E.die_var, E.tot_var, E.binom_sd, E.pois_p3, E.beta22_sd,
   E.mc_entropy_sd, E.mc_entropy_se100, E.gauss_peak_sd01, E.p_within_1sd, E.Phi1, E.gauss_peak_nll_sd01, '104.6', '240.8', '90.6%', '95.7%', '94.9%', '0.0205', '0.0206', '4.6 points', '1000.408', E.lse_shift_sum, E.lse_1000, ...E.lse_shift_e,
-  ...E.gumbel_g, ...E.gumbel_zg, ...E.exp_race_E, ...E.exp_race_ratio, ...E.temp_2, ...E.is_weights, ...E.tiny_cov[0]];
+  ...E.temp_2, ...E.tiny_cov[0]];
 const fmt = v => typeof v === 'number' ? (Number.isInteger(v) ? String(v) : v.toFixed(Math.max(2, (String(v).split('.')[1] || '').length))) : String(v);
 for (const v of must) { const s = typeof v === 'string' ? v : fmt(Math.abs(v)); ok(text.includes(s), 'text number ' + s) }
 ok(!/\bNaN\b|undefined/.test(text.replace('inf / inf = NaN', '').replace('NaN, and the run is lost', '')), 'NaN or undefined in static text');
@@ -48,13 +47,6 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   near(await ds('#rd-mvn-svg', 'l21'), E.chol_L[1][0], 1e-9, tag + ' cholesky l21'); near(await ds('#rd-mvn-svg', 'l22'), E.chol_L[1][1], 1e-9, tag + ' cholesky l22');
   for (const [id, v] of [['#rd-mvn-r', '-0.95'], ['#rd-mvn-a', '2'], ['#rd-mvn-b', '0.3'], ['#rd-mvn-r', '0']]) await setRange(id, v);
   ok(!/NaN|undefined/.test(await p.$eval('#rd-mvn-out', e => e.textContent)), tag + ' mvn controls');
-  // ---- Advanced: sampler
-  for (const m of ['inv', 'gum']) {
-    await click('#rd-smp-seg button[data-m="' + m + '"]');
-    await setRange('#rd-smp-ctl-s', 7); const fr = (await ds('#rd-smp-svg', 'freq')).split(',').map(Number);
-    fr.forEach((v, i) => near(v, E.tiny_p[i], 0.012, tag + ' sampler ' + m + ' word ' + i));
-    for (let i = 0; i < 8; i++) { await setRange('#rd-smp-ctl-s', i); ok(!/NaN|undefined/.test(await p.$eval('#rd-smp-card', e => e.textContent)), tag + ' sampler text ' + m + i) }
-  }
   // ---- Advanced: LLN and CLT, every step against recompute.py's port of the same generator
   for (let i = 0; i < E.clt.length; i++) {
     await setRange('#rd-clt-ctl-s', i); const c = E.clt[i];
@@ -97,7 +89,7 @@ for (const motion of ['no-preference', 'reduce']) {
   const p = await b.newPage(); await p.setViewport({ width: 920, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: motion }]);
   await p.goto('file://' + file); await p.click('#tabs button[data-t="t-adv"]'); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto('file://' + file); await p.click('#tabs button[data-t="t-adv"]'); // open on the Reading tab
-  for (const [card, ctl] of [['#rd-clt-card', '#rd-clt-ctl'], ['#rd-smp-card', '#rd-smp-ctl']]) {
+  for (const [card, ctl] of [['#rd-clt-card', '#rd-clt-ctl']]) {
     await p.$eval(card, e => e.scrollIntoView({ block: 'center' })); await new Promise(r => setTimeout(r, 2500));
     const playing = await p.$eval(ctl + '-p', e => /Pause/.test(e.textContent)), moved = await p.$eval(ctl + '-s', e => e.value !== '0');
     if (motion === 'reduce') ok(!playing && !moved, 'reduced motion: ' + card + ' moved by itself');
