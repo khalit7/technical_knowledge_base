@@ -111,7 +111,7 @@
     {k:'fin',name:'Final LR, % of peak',log:false,lo:0,hi:25,tk:[0,5,10,15,20,25],ex:[],cap:'Where the rate ends. 10% was the cosine default from GPT-3 to Llama 2. Recent runs go to 0 (OLMo 2, SmolLM3, Llama 3\'s final anneal) or a few percent after a stable phase (DeepSeek-V3, Kimi K2). Inverse square root never reaches 0: the Transformer ends at 20% only because it stopped at 100k steps.'},
     {k:'drop',name:'Dropout',log:false,lo:0,hi:0.6,tk:[0,0.1,0.2,0.3,0.4,0.5,0.6],ex:[],cap:'0.5 in AlexNet\'s classifier, 0.1 from the Transformer to T5, then 0 for large pretraining runs (ViT on JFT, OLMo 2). Most LLM reports no longer mention it; one epoch over a huge corpus leaves little to overfit.'},
     {k:'clip',name:'Gradient clip',log:false,lo:0,hi:1.5,tk:[0,0.5,1,1.5],ex:[],cap:'Every model that states a gradient-norm clip uses 1.0, from BERT\'s released code (2018) to SmolLM3. Kimi K2 clips weights (QK-Clip) instead and does not mention a gradient clip.'},
-    {k:'ffn',name:'FFN width / d',log:true,lo:0.2,hi:100,ex:[],cap:'4x was universal until gated FFNs. SwiGLU models run 2.7x to 5.4x (three matrices instead of two), MoE experts 0.29x to 0.375x each, and T5-11B is the 64x outlier.'},
+    {k:'ffn',name:'FFN width / d',log:true,lo:0.2,hi:100,ex:[],cap:'4x was universal until gated FFNs. Dense SwiGLU layers run 2.57x to 5.4x (three matrices instead of two), MoE experts 0.29x to 0.375x each, and T5-11B is the 64x outlier.'},
     {k:'istd',name:'Init std',log:true,lo:0.003,hi:0.05,ex:[],cap:'GPT\'s N(0, 0.02) of 2018 survives in OLMo 2 and SmolLM3; DeepSeek-V3 used 0.006 although its config says 0.02. Most reports do not say how they initialised.'},
   ];
   let cvK='betas',cvSel=null;

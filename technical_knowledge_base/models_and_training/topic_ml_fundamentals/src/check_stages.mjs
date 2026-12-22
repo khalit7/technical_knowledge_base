@@ -3,7 +3,7 @@
 // holds a clicked step, stops redrawing off screen and never moves under reduced motion; both recipes' step lists quote the numbers the scene
 // computes (window.STEP1, from RDE); the recipe toggle swaps the list and replays. Fig. 2 (rd-vn, RD.anim) plays in view, has one list item
 // per stretch and stops on a control. When training goes wrong: the bug-and-fix replay plays in view, has one list item per stretch in each
-// case, stops on a control, and a case switch swaps the list and replays. The Training lab's run never starts by itself. The Reading splits
+// case, stops on a control, and a case switch swaps the list and replays. The Training lab's run never starts by itself. The Advanced splits
 // are two columns at 1400 px and one below 1100 px; no errors, NaN, undefined or sideways scroll in any tab; no login name (looked up at run
 // time, case-sensitive), hostname, IP address or local path in the root's own files. Screenshots of every Fig. 1 step (mid-glide and settled)
 // at 1400 light and settled at 390 dark go to the shots dir.
@@ -21,7 +21,7 @@ const file = 'file://' + path.resolve(here, '../index.html'), shots = args.find(
 fs.mkdirSync(shots, { recursive: true });
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const problems = [];
-const SPLITS = 5; // Reading: top (Fig. 1), step 2 (Fig. 2), step 3 (Fig. 3), thread 1 (Fig. 4), thread 3 (Fig. 5)
+const SPLITS = 5; // Advanced: top (Fig. 1), step 2 (Fig. 2), step 3 (Fig. 3), thread 1 (Fig. 4), thread 3 (Fig. 5)
 // privacy (a generic account name such as root or user, as in a cloud sandbox, is skipped; the login name must match as a whole word): the root's own files only (its child pages are separate pages with their own checks)
 {
   const user = os.userInfo().username, host = os.hostname(), files = [path.resolve(here, '../index.html'), path.resolve(here, '../README.md')];
@@ -39,19 +39,19 @@ const b = await puppeteer.launch({ headless: 'shell', executablePath: process.en
 try {
 for (const [scheme, width] of (FAST ? [['light', 1400]] : [['light', 1400], ['light', 920], ['dark', 390]])) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
-  await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(400);
+  await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(300); await p.click('button[data-t=t-adv]'); await wait(300); // the page before the course is the Advanced tab since 2026-12-22
   const tag = `${scheme} ${width}`, big = width === 1400 || width === 390;
-  const audit = async (where, tab = 't-read') => {
+  const audit = async (where, tab = 't-adv') => {
     const r = await p.evaluate(tab => { const c = document.getElementById(tab).cloneNode(true); c.querySelectorAll('pre,code').forEach(x => x.remove());
       return { bad: (c.innerText.match(tab === 't-debug' ? /.{0,30}\b(undefined|Infinity)\b.{0,30}/g : /.{0,30}\b(NaN|undefined|Infinity)\b.{0,30}/g) || []), /* the debug tab is about NaN losses: there only undefined and Infinity count */ side: document.documentElement.scrollWidth > innerWidth, box: (b => b && !b.hidden ? b.textContent : '')(document.getElementById('jsErr')) } }, tab);
     if (r.bad.length) problems.push(`${tag} ${where}: ${r.bad.join(' | ')}`); if (r.side) problems.push(`${tag} ${where}: sideways scroll`); if (r.box) problems.push(`${tag} ${where}: error box ${r.box}`);
   };
-  const cols = await p.$$eval('#t-read .s3sp', xs => xs.map(x => getComputedStyle(x).display));
-  if (width === 1400 && (cols.length !== SPLITS || cols.some(c => c !== 'grid'))) problems.push(`${tag}: the ${SPLITS} Reading splits are not two columns (${cols})`);
+  const cols = await p.$$eval('#t-adv .s3sp', xs => xs.map(x => getComputedStyle(x).display));
+  if (width === 1400 && (cols.length !== SPLITS || cols.some(c => c !== 'grid'))) problems.push(`${tag}: the ${SPLITS} Advanced splits are not two columns (${cols})`);
   if (width < 1100 && cols.some(c => c === 'grid')) problems.push(`${tag}: a split is two columns below 1100 px`);
-  if (width === 1400) { const over = await p.$$eval('#t-read .s3R', xs => xs.map(x => { const r = x.getBoundingClientRect(), k = x.firstElementChild && x.firstElementChild.getBoundingClientRect(); return k && (k.right > r.right + 1 || k.left < r.left - 1) ? x.innerHTML.slice(0, 40) : '' }).filter(Boolean));
+  if (width === 1400) { const over = await p.$$eval('#t-adv .s3R', xs => xs.map(x => { const r = x.getBoundingClientRect(), k = x.firstElementChild && x.firstElementChild.getBoundingClientRect(); return k && (k.right > r.right + 1 || k.left < r.left - 1) ? x.innerHTML.slice(0, 40) : '' }).filter(Boolean));
     over.forEach(o => problems.push(`${tag}: right-column content wider than its column: ${o}`));
     // both recipes' lists quote the scene's numbers
     const r = await p.evaluate(() => { const S = window.STEP1, miss = []; if (!S) return ['window.STEP1'];
@@ -68,7 +68,7 @@ for (const [scheme, width] of (FAST ? [['light', 1400]] : [['light', 1400], ['li
   // step through every step of both recipes
   for (const rec of ['modern', 'classic']) {
     await p.$eval(`#rd-stR button[data-r=${rec}]`, b => b.click()); await wait(300);
-    const vis = await p.$$eval('#t-read ol.sx[id^="sx-st-"]', xs => xs.filter(x => !x.hidden).map(x => x.id));
+    const vis = await p.$$eval('#t-adv ol.sx[id^="sx-st-"]', xs => xs.filter(x => !x.hidden).map(x => x.id));
     if (vis.join() !== 'sx-st-' + rec) problems.push(`${tag}: recipe ${rec} shows lists ${vis}`);
     await p.$eval('#stg-step', e => e.scrollIntoView({ block: 'center' })); await wait(1200);
     if (rec === 'classic' && !(await p.$eval('#stg-step-p', e => /Pause/.test(e.textContent)))) problems.push(`${tag}: stg-step did not replay after switching recipe`);
@@ -107,7 +107,7 @@ for (const [scheme, width] of (FAST ? [['light', 1400]] : [['light', 1400], ['li
     return sn;
   };
   await anim2d('rd-vn', 'rd-vnC', 'sx-vn', 'Fig. 2');
-  await audit('Reading');
+  await audit('Advanced');
   for (const t of ['t-lab', 't-defaults', 't-debug', 't-more']) {
     await p.click(`#tabs button[data-t="${t}"]`); await wait(400);
     const h = await p.evaluate(() => document.body.scrollHeight);

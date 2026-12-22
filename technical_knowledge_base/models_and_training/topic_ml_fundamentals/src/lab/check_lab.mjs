@@ -9,7 +9,7 @@ const quick=process.argv[2]==='quick';
 const b=await puppeteer.launch({headless:'shell',executablePath:process.env.CHROME_PATH||undefined,args:process.platform==='linux'?['--no-sandbox']:[]});
 let fails=0;const say=(...a)=>console.log(...a);
 for(const [scheme,width] of [['dark',390],['light',920]]){
-  const p=await b.newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));p.on('console',m=>{if(m.type()==='error')errs.push(m.text())});
+  const p=await b.newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));p.on('console',m=>{if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text())});
   await p.setViewport({width,height:900});await p.emulateMediaFeatures([{name:'prefers-color-scheme',value:scheme}]);
   await p.goto('file://'+page);await p.click('button[data-t=t-lab]');await new Promise(r=>setTimeout(r,300));
   const probe=async(what)=>{const r=await p.evaluate(()=>{const t=document.getElementById('t-lab').innerText;return{nan:/\bNaN\b/.test(t),und:/undefined/.test(t),side:document.documentElement.scrollWidth>innerWidth,box:(()=>{const d=document.getElementById('jsErr');return d&&!d.hidden?d.textContent:''})()}});

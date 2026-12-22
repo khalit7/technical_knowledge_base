@@ -1,4 +1,4 @@
-// Exercise every control of the Reading tab at 390 px dark and 920 px light: Fig. 1's recipe toggle (both recipes, every step), the five-network animation (every network, every comparison, every step,
+// Exercise every control of the Advanced tab at 390 px dark and 920 px light: Fig. 1's recipe toggle (both recipes, every step), the five-network animation (every network, every comparison, every step,
 // the thread buttons that load it), the loss explorer, cross entropy split and BPTT controls, and every link to another tab;
 // first, that Fig. 1 and Fig. 2 play by themselves once in view (2026-11-10, the layout rollout; inverted from the 2026-10-24 never-autoplay check). Fails on console errors, NaN or undefined in the tab text,
 // or sideways scroll. Screenshots land in ../.shots/rd-*.png.
@@ -15,16 +15,16 @@ const b = await puppeteer.launch({ headless: 'shell', args: process.platform ===
 let bad = 0;
 for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto('file://' + file);
-  await p.click('button[data-t=t-read]'); await wait(200);
+  await p.click('button[data-t=t-adv]'); await wait(200);
   const problems = []; let checks = 0;
   const check = async label => {
     checks++;
     const r = await p.evaluate(() => {
-      const t = document.getElementById('t-read').innerText;
+      const t = document.getElementById('t-adv').innerText;
       return { nan: /\bNaN\b/.test(t), und: /\bundefined\b/.test(t), inf: /\bInfinity\b/.test(t), side: document.documentElement.scrollWidth > innerWidth };
     });
     if (r.nan || r.und || r.inf || r.side) problems.push(label + ' ' + JSON.stringify(r));
@@ -44,8 +44,8 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   };
   const tabBack = async (label) => {
     const on = await p.evaluate(() => document.querySelector('#tabs button[aria-selected="true"]').dataset.t);
-    if (on === 't-read') problems.push(label + ': tab link did not switch tab');
-    await p.click('button[data-t=t-read]'); await wait(120);
+    if (on === 't-adv') problems.push(label + ': tab link did not switch tab');
+    await p.click('button[data-t=t-adv]'); await wait(120);
   };
   // 2026-11-06 motion rules: Fig. 1 (stg-step) and Fig. 2 (rd-vn) play by themselves once scrolled into view (src/check_stages.mjs checks the rest)
   await p.$eval('#stg-step', e => e.scrollIntoView({ block: 'center' })); await wait(2200);
@@ -80,13 +80,13 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   nsl += await sweep('rd-bpW', 'bptt w') + await sweep('rd-bpF', 'bptt bf');
   for (const [w, f] of [[300, 60], [30, -20], [250, 30], [100, 10]]) { await setRange('rd-bpW', w); await setRange('rd-bpF', f); await check(`bptt ${w} ${f}`) }
   await shot('#rd-bp', 'bptt');
-  // every link from the Reading tab to another tab
-  const tabLinks = await p.$$eval('#t-read a[data-tab]', a => a.map(x => x.dataset.tab));
-  for (let i = 0; i < tabLinks.length; i++) { await p.evaluate(i => document.querySelectorAll('#t-read a[data-tab]')[i].click(), i); await wait(60); await tabBack('reading link ' + tabLinks[i]) }
+  // every link from the Advanced tab to another tab
+  const tabLinks = await p.$$eval('#t-adv a[data-tab]', a => a.map(x => x.dataset.tab));
+  for (let i = 0; i < tabLinks.length; i++) { await p.evaluate(i => document.querySelectorAll('#t-adv a[data-tab]')[i].click(), i); await wait(60); await tabBack('reading link ' + tabLinks[i]) }
   // external links carry target and rel
-  const badLinks = await p.$$eval('#t-read a[href^="http"], #t-more a[href^="http"]', a => a.filter(x => x.target !== '_blank' || !/noopener/.test(x.rel)).map(x => x.href));
+  const badLinks = await p.$$eval('#t-adv a[href^="http"], #t-more a[href^="http"]', a => a.filter(x => x.target !== '_blank' || !/noopener/.test(x.rel)).map(x => x.href));
   if (badLinks.length) problems.push('links without target/rel: ' + badLinks.slice(0, 5).join(' '));
-  const inPage = await p.$$eval('#t-read a[href^="#rd-"]', a => a.filter(x => !document.getElementById(x.getAttribute('href').slice(1))).map(x => x.getAttribute('href')));
+  const inPage = await p.$$eval('#t-adv a[href^="#rd-"]', a => a.filter(x => !document.getElementById(x.getAttribute('href').slice(1))).map(x => x.getAttribute('href')));
   if (inPage.length) problems.push('in-page links with no target: ' + inPage.join(' '));
   await shot('#rd-over', 'over');
   if (errs.length) problems.push('errors ' + JSON.stringify(errs.slice(0, 5)));

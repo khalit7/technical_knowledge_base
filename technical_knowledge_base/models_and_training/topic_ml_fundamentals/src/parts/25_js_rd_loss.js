@@ -26,7 +26,7 @@
         RD.stat('Focal, γ = '+F(gm,1),F(o.focal,3),'push '+FM(o.gfocal,3))+RD.stat('Focal push / cross entropy push',F(rel,3),p>0.5?'easy example: down-weighted':'hard example: kept');
     }
     ['rd-lsP','rd-lsG'].forEach(id=>$(id).addEventListener('input',draw));
-    RD.onRender(draw);draw();let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(draw,120)});
+    RD.onRender(draw,'t-adv');draw();let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(draw,120)});
   }
   // --- cross entropy = H(P) + KL(P||Q) ---
   if($('rd-ce')){
@@ -52,6 +52,6 @@
       $('rd-ceX').textContent=pr.x+' The wrong answers share the remaining 1 − q in proportion to the target\'s own wrong-answer probabilities (equally, for a one-hot target).';
     }
     $('rd-ceB').addEventListener('click',e=>{const b=e.target.closest('button[data-k]');if(!b)return;k=+b.dataset.k;draw()});
-    $('rd-ceQ').addEventListener('input',draw);RD.onRender(draw);draw();let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(draw,120)});
+    $('rd-ceQ').addEventListener('input',draw);RD.onRender(draw,'t-adv');draw();let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(draw,120)});
   }
 })();

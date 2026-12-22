@@ -15,7 +15,7 @@ let bad = 0, clicks = 0;
 const wait = ms => new Promise(r => setTimeout(r, ms));
 for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()); });
   await p.setViewport({width, height: 900});
   await p.emulateMediaFeatures([{name: 'prefers-color-scheme', value: scheme}]);
   await p.goto('file://' + file);

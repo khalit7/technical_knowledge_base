@@ -41,7 +41,7 @@ PAGES = {
     'opt': ('Optimisers', '3c65c17b0d0d817080bbc90954681d09', 'Optimisers page'),
     'reg': ('Regularisation', '3c65c17b0d0d81e988b5c3cb5e197f98', 'Regularisation page'),
     'loss': ('Loss functions', '3c65c17b0d0d8161a72bc8c572f37d55', 'Loss functions page'),
-    'prec': ('Quantization and Precision', '3c65c17b0d0d817b8f41ff66fba4cd0e', 'Precision page'),
+    'prec': ('Precision and memory', '4385c17b0d0d8168ae36d083fc7054d8', 'Precision and memory page'),
 }
 
 COLUMNS = [
@@ -713,7 +713,7 @@ CORR = [
     {'claim': 'Learning-rate warmup was introduced by the Transformer', 'primary': 'ResNet (December 2015) trained its 110-layer CIFAR-10 net at 0.01 until training error fell below 80% (about 400 iterations), then switched to 0.1.', 'src': R + '#S4.SS2', 'rows': ['resnet50']},
     {'claim': 'z-loss started with PaLM', 'primary': 'Mesh TensorFlow, the code T5 trained with in 2019, defaults to z_loss = 1e-4 (unconfirmed whether T5\'s runs kept it; the paper is silent). OLMo 2 cites PaLM, Chameleon and Wortsman et al. for it.', 'src': 'https://github.com/tensorflow/mesh/blob/master/mesh_tensorflow/transformer/transformer.py', 'rows': ['t5', 'olmo2']},
     {'claim': 'A model\'s config.json tells you how it was initialised', 'primary': 'DeepSeek-V3\'s report says every parameter was drawn with std 0.006; its config.json says initializer_range 0.02. The config describes loading the checkpoint, not the run.', 'src': D + '#S4.SS2', 'rows': ['dsv3']},
-    {'claim': 'The FFN is 4 x d_model', 'primary': 'Only for ungated FFNs, and not always then: T5-11B uses 65,536 / 1,024 = 64x; SwiGLU models use 2.7x to 5.4x; Gemma 3 runs a gated FFN at 4x, which is 1.5 times the parameters of a plain 4x block.', 'src': 'https://huggingface.co/google-t5/t5-11b/blob/main/config.json', 'rows': ['t5', 'llama1', 'gemma3', 'smollm3']},
+    {'claim': 'The FFN is 4 x d_model', 'primary': 'Only for ungated FFNs, and not always then: T5-11B uses 65,536 / 1,024 = 64x; dense SwiGLU layers in this table run from 2.57x (DeepSeek-V3) to 5.4x (SmolLM3), and each expert of a mixture is far narrower, 0.29x to 0.375x; Gemma 3 runs a gated FFN at 4x, which is 1.5 times the parameters of a plain 4x block.', 'src': 'https://huggingface.co/google-t5/t5-11b/blob/main/config.json', 'rows': ['t5', 'llama1', 'gemma3', 'smollm3']},
     {'claim': 'Llama 3 decays its learning rate to 10% of the peak', 'primary': 'The 405B decays by cosine to 8e-7, 1% of its 8e-5 peak, then linearly to 0 over the last 40M tokens. The 10% figure belongs to the scaling-law runs.', 'src': L3 + '#S3.SS4.SSS1', 'rows': ['llama3']},
     {'claim': 'Llama 3 405B used batches of 8M sequences', 'primary': 'The report\'s phrase "a batch size of 8M sequences of 8,192 tokens" would be 65.5 billion tokens per step, 8,192 times too many; it means 8M tokens, the 4M batch doubled.', 'src': L3 + '#S3.SS4.SSS1', 'rows': ['llama3']},
     {'claim': 'T5\'s learning rate decays exponentially', 'primary': 'The paper\'s words say "exponentially decays"; its formula, 1/sqrt(max(n, 10^4)), is an inverse square root, which at 1M steps is still 10% of the peak.', 'src': T5 + '#S3.SS1.SSS2', 'rows': ['t5']},

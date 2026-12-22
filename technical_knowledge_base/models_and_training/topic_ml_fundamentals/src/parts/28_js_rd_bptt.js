@@ -16,5 +16,5 @@
     const reach=a=>{const k=a.findIndex(v=>v<-3);return k<0?'beyond '+T+' steps':k+' steps'};
     $('rd-bpN').innerHTML=RD.stat('tanh RNN, 50 steps back',p10(o.rnn[50]),'below 10<sup>&minus;3</sup> after '+reach(o.rnn))+RD.stat('LSTM cell, 50 steps back',p10(o.lstm[50]),'below 10<sup>&minus;3</sup> after '+reach(o.lstm))+RD.stat('Mean forget gate',F(Math.pow(10,o.lstm[T]/T),3),'geometric mean over the sequence');
   }
-  ['rd-bpW','rd-bpF'].forEach(id=>$(id).addEventListener('input',draw));RD.onRender(draw);draw();let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(draw,120)});
+  ['rd-bpW','rd-bpF'].forEach(id=>$(id).addEventListener('input',draw));RD.onRender(draw,'t-adv');draw();let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(draw,120)});
 })();

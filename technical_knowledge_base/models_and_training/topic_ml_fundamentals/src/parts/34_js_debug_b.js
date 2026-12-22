@@ -72,7 +72,7 @@ window.DG = window.DG || {};
         {b: 'init', t: 'Initial weights too large', run: ['explode_init', 'explode_fix_he'],
           w: 'With weights drawn from N(0, 1) each 64-wide ReLU layer multiplies the signal by about &radic;(64/2) = 5.7, so 20 layers multiply it by about 10<sup>15</sup>.',
           ch: 'Measure the loss before the first update: it should be -ln(1/K) (2.303 for 10 classes). Print activation standard deviations layer by layer at initialisation.',
-          fx: 'Xavier (Glorot) for tanh and sigmoid, He (Kaiming) for ReLU; scale residual branches down.',
+          fx: 'Xavier (Glorot) for tanh, He (Kaiming) for ReLU; scale residual branches down.',
           note: 'Recorded: the loss at step 1 is 2.8 &times; 10<sup>16</sup> and NaN at step 2. With He initialisation the same network starts at 4.72 and trains.'},
         {b: 'data', t: 'Non-finite or wildly scaled inputs',
           w: 'A NaN in one input row, a feature divided by a zero standard deviation, or a value 10<sup>6</sup> standard deviations out flows straight into the logits.',
