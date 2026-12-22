@@ -39,3 +39,16 @@ A rule for experiments on a shared machine where the lock is contended for long 
 ## 2026-11-12 (layout rollout)
 - Built: Fig. 1 request path (3D, schematic, replaces the SVG hero); Fig. 2 eight measured requests on three replicas (3D, three modes, replaces the 2D stepper, which stays as a closed widget for all fifteen policy and scenario pairs); Fig. 3 the replica pool over half an hour from the page's simulator (3D, two metrics, cold starts as filling glass shells); Fig. 4 adapters in one layer (3D, two modes, replaces the 2D toggle); Fig. 5 the freeze replay regrouped into five explained stretches (2D).
 - Rejected: a 3D load test ramping concurrency (this page has no concurrency sweep; the parent's Engine bench owns it); 3D versions of the cost curve, CDF, replica-count curves, phase bars and throughput bars (numbers on an axis).
+
+## Lesson 12's figures (2026-12-22), one beside each core idea
+| Section | Figure | Why this kind |
+|---|---|---|
+| Opening | First-token time under four rules | static bars: the puzzle |
+| 1, 6 | A replica dies; a replica is drained | step animation: the change is the point |
+| 2 | Six requests dealt two ways, tokens read by each replica | step animation with the hand sums |
+| 3 | Thirty users placed by two rules | static, computed from the formula |
+| 4 | Cold start phases, four ways of starting | static bars, measured |
+| 5 | Running and waiting through a climb, the second replica arriving | static time series, measured |
+| 7 | One table W, a small A and B for each customer | static diagram |
+| 8 | Dollars per million tokens at three loads | static bars, computed |
+Not built: a 3D fleet (depth would carry nothing), a dashboard mock-up (decorative).

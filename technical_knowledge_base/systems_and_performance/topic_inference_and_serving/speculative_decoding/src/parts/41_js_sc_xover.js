@@ -1,5 +1,5 @@
 // ---- Scene, Fig. 3 (section 5): why the speed-up shrinks as the batch grows (renderer v2) ----
-// Every number from the page's derived H100 cost model (23_js_sd_cost.js, SD.h100t: Llama 3.1 8B FP8 on one H100, the parent's Capacity planner
+// Every number from the page's derived H100 cost model (23_js_sd_cost.js, SD.h100t: Llama 3.1 8B FP8 on one H100, the course's Capacity planner
 // constants; not run here): memory time = (weights + B x context x KV bytes per token) / (0.8 x 3.35 TB/s), arithmetic time = B x n x FLOPs per token
 // / (0.345 x 1,979 TFLOP/s), step = the larger + 2.5 ms. Speculation: alpha 0.8, k 4 (3.36 tokens per step, section 4), draft cost 0.05 of a one-token
 // step per guess (the cost model's H100 default). Each column pair: plain step (left) and speculative step (right); the glass is the memory read,

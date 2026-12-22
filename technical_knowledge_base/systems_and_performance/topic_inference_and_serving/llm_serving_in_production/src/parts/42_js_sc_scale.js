@@ -1,4 +1,4 @@
-// ---- Scene, section 3 (Fig. 3): the replica pool of the running example over half an hour, driven by the page's autoscaling simulator
+// ---- Scene, section 3 (Fig. A3): the replica pool of the running example over half an hour, driven by the page's autoscaling simulator
 // (window.PRSIM, a port of src/sim/autoscale.py) with the comparison chart's defaults: 6 requests a second, tripled from minute 10 to 20,
 // a 44.5 s cold start (36.3 s of weights, 8.2 s of engine initialisation), at most 16 replicas, HPA rules every 15 s.
 // Two modes: an autoscaler on waiting requests per replica (target 1) and one on GPU utilization (target 70%). The half hour is cut into
@@ -51,7 +51,7 @@
     lab([UX-.4,2.3,-1.7],'p90 TTFT '+(X.p90<10?X.p90.toFixed(2):X.p90.toFixed(1))+' s · target 1.05 s',{al:'left',dy:38,mono:true,fs:12,b:X.p90>BASE.slo,c:X.p90>BASE.slo?P.bad:P.mute});
   }
   const ph=()=>{const c=document.querySelector('#stg-as canvas');return c&&c.clientWidth<520};
-  const st=S3.stage({id:'stg-as',list:'sx-as-q',fig:'Fig. 3 · the pool over half an hour, simulated',cam:[.12,.78],bounds:[[-5.6,0,-1.6],[5.9,1.7,1.4]],aspect:.56,dur:3600,hold:3600,draw,
+  const st=S3.stage({id:'stg-as',list:'sx-as-q',fig:'Fig. A3 · the pool over half an hour, simulated',cam:[.12,.78],bounds:[[-5.6,0,-1.6],[5.9,1.7,1.4]],aspect:.56,dur:3600,hold:3600,draw,
     view:()=>ph()?{cam:[.5,.98]}:null, // a steeper camera on a phone so the scene draws larger
     margin:w=>w<520?[16,10,14,10]:[20,100,18,18]});
   const ch=document.getElementById('as-mode');

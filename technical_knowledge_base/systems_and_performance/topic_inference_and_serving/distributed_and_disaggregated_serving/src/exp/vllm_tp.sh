@@ -4,7 +4,7 @@
 # binding needs one NUMA node per worker and refuses to start two workers on this single-node VM.
 # vLLM v0.31.0 CPU server (4 CPUs) with one parallel layout; closed-loop load at 1 and 8 users with the bench load generator.
 H=$(cd "$(dirname "$0")" && pwd); I=${INF_DIR:?}; W=${DD_WORK:?}; tag=$1; xa=$2; k=$3
-LG=$H/../../../src/bench/scripts/loadgen.py
+LG=$H/../../../choosing_and_sizing/src/bench/scripts/loadgen.py
 O=$W/out/vtp; mkdir -p $O; name=dd-tp-$tag-$k; T=$O/${tag}_$k
 sysctl -n vm.loadavg > $T.load_before.txt
 docker run -d --rm --name $name -p 8150:8000 --cpuset-cpus 0-3 --shm-size=4g -e VLLM_CPU_KVCACHE_SPACE=1 -e VLLM_CPU_OMP_THREADS_BIND=${BIND:?} \

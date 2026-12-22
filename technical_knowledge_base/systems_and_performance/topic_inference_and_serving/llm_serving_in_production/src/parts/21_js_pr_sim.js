@@ -9,7 +9,9 @@ window.PRSIM=(function(){
   function run(p){
     const arr=arrivals(p),svc=p.prefill+p.out*p.tpot,nSteps=Math.round(p.T/DT),per=Math.round(p.period/DT);
     let ready=p.init,pending=[],running=[],queue=[],qi=0,ai=0;const ttft=[];
-    let acc={busy:0,q:0,kv:0,n:0},win=[],recs=[[0,p.init]],series=[],repSec=0,starts=[];
+    // the running sums are plain variables on purpose: as fields of an object made anew each period, Chrome 148's Maglev compiler sometimes
+    // did not start them from 0 (busy share 3 instead of 1, in about half the page loads; 2026-12-22)
+    let aB=0,aQ=0,aK=0,aN=0,win=[],recs=[[0,p.init]],series=[],repSec=0,starts=[];
     for(let k=0;k<nSteps;k++){
       const t=(k+1)*DT;
       while(pending.length&&pending[0]<=t){pending.shift();ready++}
@@ -18,11 +20,11 @@ window.PRSIM=(function(){
       const cap=ready*p.slots;
       while(qi<queue.length&&running.length<cap){const a=queue[qi];qi++;running.push(t+svc);const w=t-a+p.prefill;ttft.push(w);win.push(w)}
       const waiting=queue.length-qi;
-      acc.busy+=Math.min(ready,running.length)/Math.max(1,ready);acc.q+=waiting/Math.max(1,ready);acc.kv+=Math.min(1,running.length/Math.max(1,cap));acc.n++;
+      aB+=Math.min(ready,running.length)/Math.max(1,ready);aQ+=waiting/Math.max(1,ready);aK+=Math.min(1,running.length/Math.max(1,cap));aN++;
       repSec+=(ready+pending.length)*DT;
       if((k+1)%per===0){
-        const n=acc.n;let m={util:acc.busy/n,queue:acc.q/n,kv:acc.kv/n,ttft:win.length?pct(win,0.9)/p.slo:0}[p.metric];
-        if(p.metric==='queue'&&m===0)m=acc.kv/n*p.target;
+        const n=aN;let m={util:aB/n,queue:aQ/n,kv:aK/n,ttft:win.length?pct(win,0.9)/p.slo:0}[p.metric];
+        if(p.metric==='queue'&&m===0)m=aK/n*p.target;
         const total=ready+pending.length;let want;
         if(Math.abs(m/p.target-1)<=p.tol)want=total;else want=Math.ceil(ready*m/p.target-1e-9);
         want=Math.max(p.min_r,Math.min(p.max_r,want,total+Math.max(4,total)));
@@ -32,7 +34,7 @@ window.PRSIM=(function(){
         let rc=0;for(const x of arr){if(t-p.period<x&&x<=t)rc++}
         series.push({t:Math.round(t*100)/100,ready,starting:pending.length,waiting,running:running.length,metric:Math.round(m*1e4)/1e4,want,
           ttft_p90:Math.round(pct(win,0.9)*1000)/1000,rate:Math.round(rc/p.period*1000)/1000});
-        acc={busy:0,q:0,kv:0,n:0};win=[];
+        aB=0;aQ=0;aK=0;aN=0;win=[];
       }
     }
     let ok=0;for(const x of ttft)if(x<=p.slo)ok++;

@@ -1,4 +1,4 @@
-// ---- Scene, section 2 (Fig. 2): eight requests of four two-turn conversations routed to three real llama-server replicas (renderer v2).
+// ---- Scene, section 2 (Fig. A2): eight requests of four two-turn conversations routed to three real llama-server replicas (renderer v2).
 // Measured on the M1 Pro (window.PRD.route_detail, each row [request, replica, cached tokens, computed tokens, TTFT s]):
 // round robin and SGLang's cache-aware rules one request at a time with a 1.5 GiB host cache (root8big), and the weighted cache-plus-queue
 // score with two bursts of four (root8burst). Each request lands on its replica as a slab as long as its prompt: green the tokens the replica
@@ -36,7 +36,7 @@
   }
   const ph=()=>{const c=document.querySelector('#stg-rt canvas');return c&&c.clientWidth<520};
   const full={cam:[.12,.7],bounds:[[-5.1,0,-3.0],[5.1,.7,1.9]]};
-  const st=S3.stage({id:'stg-rt',list:'sx-rt-rr',fig:'Fig. 2 · eight real requests, three llama-server replicas',cam:full.cam,bounds:full.bounds,aspect:.5,dur:1400,hold:4400,draw,
+  const st=S3.stage({id:'stg-rt',list:'sx-rt-rr',fig:'Fig. A2 · eight real requests, three llama-server replicas',cam:full.cam,bounds:full.bounds,aspect:.5,dur:1400,hold:4400,draw,
     view:()=>ph()?{cam:[.12,.98]}:null, // a steeper camera on a phone so the scene draws larger
     margin:w=>w<520?[16,10,18,10]:[20,24,22,24]});
   const ch=document.getElementById('rt-mode');

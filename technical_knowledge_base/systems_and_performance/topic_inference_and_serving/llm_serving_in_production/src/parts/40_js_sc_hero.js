@@ -1,4 +1,4 @@
-// ---- Scene, the top of the page (Fig. 1): one request's path through a production LLM service, schematic (renderer v2).
+// ---- Scene, the top of the page (Fig. A1): one request's path through a production LLM service, schematic (renderer v2).
 // Client, gateway, router, three replicas (each an engine with its own KV cache, drawn as a glass plate on top), metrics, autoscaler and a
 // fourth replica starting. Each step lights the box it is about, lets the rest recede, and streams dots along the path the request or the
 // metrics take. No measured numbers: the step list says which section owns each box. ----
@@ -42,7 +42,7 @@
   }
   const ph=()=>{const c=document.querySelector('#stg-hero canvas');return c&&c.clientWidth<520};
   const full={cam:[.15,.66],bounds:[[-5.9,0,-2.6],[5.2,.55,2.7]]};
-  const st=S3.stage({id:'stg-hero',list:'sx-hero',fig:'Fig. 1 · one request through the service, schematic',cam:full.cam,bounds:full.bounds,aspect:.52,dur:1400,hold:4800,draw,
+  const st=S3.stage({id:'stg-hero',list:'sx-hero',fig:'Fig. A1 · one request through the service, schematic',cam:full.cam,bounds:full.bounds,aspect:.52,dur:1400,hold:4800,draw,
     view:()=>ph()?{cam:[.62,.92]}:null, // on a phone the long row turns into depth so the boxes draw larger
     margin:w=>w<520?[22,10,14,10]:[26,70,20,18]});
   (window.PRSTG=window.PRSTG||{})['stg-hero']=st;

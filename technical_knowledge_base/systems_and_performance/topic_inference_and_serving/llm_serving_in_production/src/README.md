@@ -1,8 +1,43 @@
-# src: LLM serving in production
+# src: Serving in production: a fleet of replicas (lesson 12)
+
+Child of Topic: inference-and-serving. `bash build.sh` writes `../index.html` from `parts/`; `FL_DRAFT=<file> bash build.sh` writes a draft there with missing numbers marked.
+
+## Rebuilt as lesson 12 (2026-12-22)
+- **Reading** (`parts/20_read_a..e.html`): eight sections, plan in `lesson_plan.md`, terms in `terms.json`, figures in `parts/27_js_l12_figs.js`.
+- **Numbers**: `code/fl_run.py` (steps route, util, stop, cold, ramp, lora; under the bench lock) with `fl_router.py`, `fl_client.py`, `fl_adapters.py` writes `runs/fl_*.json`; `code/fl_numbers.py` turns them into every `@@key@@` and stops the build when a run contradicts a sentence of the page. `fl_stub.py` is a CPU stand-in for dry runs, on ports 8030 to 8032 and only when nobody else holds the bench lock.
+- **Advanced** (`parts/30_tab_adv_a..g.html`): the October 2026 page whole, headings A1 to A9, with a note on what has changed since. Links to its figures (`#stg-rt` and so on) open the Advanced tab.
+- **Length**: 22 minutes for eight ideas plus 3 closed, below the plan's 35: the older page (Advanced, 39 plus 13) carries the depth.
+
+Where each old section is now (other pages link by the old number):
+
+| Old section | Lesson | Older detail |
+|---|---|---|
+| 1 The promise and its bill (Fig. 1) | 8 (the bill) | A1 (SLO, goodput, capacity, break-even) |
+| 2 Routing (Fig. 2) | 2 and 3 | A2 |
+| 3 Autoscaling (Fig. 3) | 5 | A3 |
+| 4 Cold starts | 4 | A4 |
+| 5 Multi-LoRA (Fig. 4) | 7 | A5 |
+| 6 Structured output under load | none | A6 |
+| 7 Metrics and alerts | 8 | A7 |
+| 8 Load testing (Fig. 5) | none (lesson 5 owns it) | A8 |
+| Interview rehearsal | none | A9 |
+
+Measurement notes (2026-12-22):
+- Reruns, because another job loaded the CPU beside the first try: `route` own repeat 0 (now `fl_route_first.json`), shared repeat 2 (`fl_route_third.json`), `util` at 1.4 a second (`fl_util_low.json`), the router's overhead (`fl_overhead.json`). `fl_numbers.py` uses the reruns.
+- `cold`: the `nograph` starts are not used on the page (other compile settings, two of three were still filling their caches).
+- `hang`: SIGTERM to vLLM 0.35.0's main process left 30 open streams hanging in 9 of 10 stops, to the whole process group in 4 of 10. `--shutdown-timeout` is not tested.
+- `fl_lora_check.json`: the 8 random adapters and the base give different answers in all 36 pairs.
+- Autoscaling simulator (Advanced A3): in Chrome 148 the October version gave wrong results in about half the page loads or more (the per-period sums were sometimes not reset; correct with `--no-maglev`). The sums are now plain variables: 40 of 40 loads match the Python reference.
+- Review round 1 (2026-12-22): section 3 says what w stands for and that only w = 100 was tried; the rules' rows are explained from the runs (in turn: one replica queues in each run; fewest in flight: both do). Requests queue only when about 256 run (`fl_ramp.json`; the KV cache was about 74% full), so the utilisation table's "7 waiting at 235" is an average over time. LoRA: a place is held while any running request uses the adapter (vLLM's scheduler), about 17 of 64 users decode at a time (tokens a second times time per token).
+- Review round 2 (2026-12-22): section 3's table shows the rules on both workloads side by side (nothing shared, as in section 2 and the opening; a shared system prompt), and the reasoning behind w moved to a closed aside. In turn, the replica that queued also had a full KV cache and found 52% of its prompts there against 69%. Section 2's sum: 60,000 prompt tokens a second offered, about 30,000 readable. Queues form near 256 running only with the 512-token requests of section 5; with 2,000 tokens and more the KV cache is full first. A1 uses the API price of 2026-12-22, $0.72 (it was $0.40 on 2026-10-08): break-even at 37% of the peak instead of 67%.
+- Review round 3 (2026-12-22, final polish): section 2 states the comparison that decides (41,500 tokens a second to read against at most 30,000); section 3's table gives the share found in cache on both workloads. A1's two prices were both read on 2026-12-22 (H200 at DigitalOcean still $4.47 an hour, $3.40 reserved for a year).
+
+The rest of this file describes the October 2026 page; its Reading parts are now `30_tab_adv_*`.
+
 
 Child of Topic: inference-and-serving. `sh build.sh` writes `../index.html` from `parts/`.
 
-## Layout
+## Layout of the October 2026 page
 | Path | What |
 |---|---|
 | `parts/` | `01_head`, `02_split` (the split layout, skill template), `10_header` (tabs: Reading, Further reading), Reading `20_read_a` (styles, Fig. 1 hero split: core idea, step list, You need, terms; then nav and decisions table) to `20_read_g` (sections 1 to 8, interview rehearsal closed), `20_read_z` closes the tab; `39_tab_more`. JS: `20_js_pr_data.js` (generated, window.PRD), `21_js_pr_sim.js` (autoscaling simulator, port of `sim/autoscale.py`; since 2026-11-12 it also returns `starts`, the decision time of every replica started, which only the Fig. 3 stage reads), `21_js_rd_common.js` (skill template: autoplay on view, step lists), `22_js_pr_cost.js` (s1 cost slider), `23_js_pr_rt.js` (s2 eight-request widget, every policy and scenario, in a closed block), `24_js_pr_conv.js` and `24_js_pr_route.js` (s2 trace table, TTFT CDF, replica-count simulation, closed per-request dots and repeats), `25_js_pr_co.js` (Fig. 5, s8 freeze animation in five stretches) and `25_js_pr_load.js` (closed all-runs block), `25_js_s3.js` (skill template, renderer v2), `26_js_pr_misc.js` (predict buttons, cold, LoRA and structured-output tables), `27_js_pr_scale.js` (s3 autoscaling comparison widget), `27_js_pr_cold.js` (s4 phase bars), `40_js_sc_hero.js` to `43_js_sc_lora.js` (the four 3D scenes), `99_js_tabs.js` (skill template, storage key `pr-tab`) |

@@ -3,7 +3,7 @@
 # Needs INF_DIR (shared scratch folder with models/) and VL_WORK (this page's scratch folder); the caller holds the bench lock.
 # Starts the CPU server on port 8110, saves /metrics before and after, scrapes every second, runs the loadgen, stops the server.
 H=$(cd "$(dirname "$0")" && pwd); I=${INF_DIR:?}; W=${VL_WORK:?}; R=$W/knob; mkdir -p $R
-LG=$H/../../../src/bench/scripts/loadgen.py
+LG=$H/../../../choosing_and_sizing/src/bench/scripts/loadgen.py
 tag=$1; xa=$2; kv=$3; la=$4; lb=$5; patched=${6:-0}
 P=""
 if [ "$patched" = 1 ]; then

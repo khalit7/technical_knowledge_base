@@ -1,5 +1,5 @@
 // ---- Reading tab, section 2 (closed block): eight requests replayed on three real replicas, every policy in every scenario. A widget the
-// reader drives (no autoplay, no step list): it opens on its last step; Fig. 2 above walks three of these runs step by step. ----
+// reader drives (no autoplay, no step list): it opens on its last step; Fig. A2 above walks three of these runs step by step. ----
 (function(){
   const svgEl=document.getElementById('pr-rt-svg');if(!svgEl||!window.PRD)return;
   const DET=PRD.route_detail||{},SUM=PRD.route||{};

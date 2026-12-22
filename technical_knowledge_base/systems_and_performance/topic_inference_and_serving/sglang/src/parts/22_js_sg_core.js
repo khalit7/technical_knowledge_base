@@ -10,7 +10,7 @@ window.SG=(function(){
     t=(t^((t+(Math.imul(t^(t>>>7),t|61)>>>0))>>>0))>>>0;
     return ((t^(t>>>14))>>>0)/4294967296};
   Rng.prototype.int=function(lo,hi){return lo+Math.floor(this.next()*(hi-lo+1))};
-  // the root page's Serving simulator workload generator (src/sim/sim.py make_workload)
+  // the course's Serving simulator workload generator (src/sim/sim.py make_workload)
   function makeWorkload(w){
     const r=new Rng(w.seed),reqs=[];let t=0,rid=0;
     const nconv=Math.max(1,Math.ceil(w.n/w.turns));

@@ -8,4 +8,4 @@ Decisions and page list (approved by Khalid 2026-12-22, "Build all in order"): `
 | 1. Tokens (tokenizers) | PUBLISHED 2026-12-22. Its two link edits on the_transformer_from_zero ride with lesson 2 |
 | 2. Attention (the_transformer_from_zero) | PUBLISHED 2026-12-22 as "Attention: what a word looks for and what it brings back"; 2 review rounds, final polish, expert check of the polish; links on normalisation_residuals_and_stability ride with lesson 4; topic_math and ml_fundamentals links for the other session |
 | 3. The feed-forward layer (the_feed_forward_layer, new) | author started 2026-12-22 16:45 (brief_l3.txt), overlapping lesson 2 review |
-| 4. The residual stream and norms (normalisation_residuals_and_stability) | author started 2026-12-22 16:55 (brief_l4.txt), overlapping lesson 3 |
+| 4. The residual stream and norms (normalisation_residuals_and_stability) | draft in 17:50 (28 min plus 8); round 1 cold read and expert running |

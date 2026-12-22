@@ -1,4 +1,4 @@
-// ---- Scene, section 5 (Fig. 4): four requests on three LoRA adapters through one layer, schematic (renderer v2).
+// ---- Scene, section 5 (Fig. A4): four requests on three LoRA adapters through one layer, schematic (renderer v2).
 // The base weight matrix W is one large glass plate; each adapter is a pair of thin plates (A, then B, rank r), drawn thin to say "low rank",
 // not to scale. Two modes: llama-server's rule (a batch holds only slots whose adapter sets are equal, so adapters take turns and W is read
 // once per turn) against a mixed batch (one read of W for every request, then one gathered launch for all the small adapter products). ----
@@ -33,7 +33,7 @@
     const reads=mode==='turns'?Math.min(k,3):(k>=1?1:0);
     lab([2.6,WH,ZW],reads?'W read '+reads+(reads===1?' time':' times'):'W not read yet',{al:'left',dx:6,b:1,mono:true,fs:12,c:reads>1?P.bad:P.good});
   }
-  const st=S3.stage({id:'stg-lora',list:'sx-lo-t',fig:'Fig. 4 · four requests, three adapters, one layer, schematic',cam:[.3,.8],bounds:[[-3,0,-2.7],[3,1.1,2.8]],aspect:.62,dur:1500,hold:4600,draw,
+  const st=S3.stage({id:'stg-lora',list:'sx-lo-t',fig:'Fig. A4 · four requests, three adapters, one layer, schematic',cam:[.3,.8],bounds:[[-3,0,-2.7],[3,1.1,2.8]],aspect:.62,dur:1500,hold:4600,draw,
     margin:w=>w<520?[18,70,22,80]:[22,110,24,120]});
   const ch=document.getElementById('lo-mode');
   if(ch)ch.addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b)return;mode=b.dataset.m;ch.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));

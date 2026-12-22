@@ -3,9 +3,9 @@
   const sel=document.getElementById('bk-rl-m');if(!sel)return;
   // prefill seconds per token and KV bytes per token; sources in the note line
   const M=[
-    {k:'l70',nm:'Llama 3.1 70B on one H200',pf:0.4235/2000,kv:327680,src:'FP8 weights, BF16 cache; prefill 2,000 tokens in 423.5 ms: the parent\'s Capacity planner (derived, calibrated on MLPerf)'},
+    {k:'l70',nm:'Llama 3.1 70B on one H200',pf:0.4235/2000,kv:327680,src:'FP8 weights, BF16 cache; prefill 2,000 tokens in 423.5 ms: the course\'s Capacity planner (derived, calibrated on MLPerf)'},
     {k:'l8',nm:'Llama 3.1 8B on one H100',pf:2*7504658432/(989.5e12*0.5),kv:131072,src:'BF16 weights and cache; prefill = 2 x 7.50 billion matmul parameters / (989.5 TFLOP/s x 0.50), the Serving simulator\'s fitted compute efficiency (derived)'},
-    {k:'q17',nm:'Qwen3-1.7B on the M1 Pro',pf:1/1182,kv:114688,src:'Q4_K_M weights, F16 cache; prefill 1,182 tokens/s, llama-bench pp512 on the parent\'s Engine bench (measured here)'}];
+    {k:'q17',nm:'Qwen3-1.7B on the M1 Pro',pf:1/1182,kv:114688,src:'Q4_K_M weights, F16 cache; prefill 1,182 tokens/s, llama-bench pp512 on the course\'s Engine bench (measured here)'}];
   const L=[['PCIe Gen4 x16, host memory',32e9],['PCIe Gen5 x16, host memory',64e9],['GH200 NVLink-C2C, host memory',450e9],['400 Gb/s network card, remote memory',50e9],['SSD at 5.76 GB/s (the M1\'s, measured)',5.76e9]];
   M.forEach(m=>{const o=document.createElement('option');o.value=m.k;o.textContent=m.nm;sel.appendChild(o)});
   const nSel=document.getElementById('bk-rl-n'),bars=document.getElementById('bk-rl-bars');

@@ -78,7 +78,7 @@ export default function () {
   const chat = 1 + Math.floor(Math.random() * 100000);   <span class="cm">// many keys: realistic cache hit rate</span>
   http.get(`https://staging.example.com/chats/${chat}/messages?limit=50`);
 }</div>
-<p class="small mute">Structure from the k6 docs above; rates, stages and thresholds are illustrative (the 1,200 a second step is the chat API's busy-hour rate from the root). If k6 reports "dropped_iterations", it ran out of VUs and the test stopped being open. Load testing an LLM endpoint (tokens, TTFT, goodput) is on {{LLM serving in production|n:3f35c17b0d0d818aa406da1f7a784c62}}.</p>
+<p class="small mute">Structure from the k6 docs above; rates, stages and thresholds are illustrative (the 1,200 a second step is the chat API's busy-hour rate from the root). If k6 reports "dropped_iterations", it ran out of VUs and the test stopped being open. Load testing an LLM endpoint (tokens, TTFT, goodput) is in {{inference lesson 5, Scheduling and latency|n:43d5c17b0d0d813ab471d67513b22d55}} and {{section A8 of the Advanced tab of Serving in production: a fleet of replicas|n:3f35c17b0d0d818aa406da1f7a784c62#pr-s8}}.</p>
 </div></details>
 </section>
 
@@ -117,7 +117,7 @@ py-spy record --gil --idle -o p.svg --pid 12345  <span class="cm"># only threads
 </div></details>
 
 <h3 id="s-gil">Async I/O, threads and processes in Python, and the GIL</h3>
-<p>Standard CPython has a <dfn id="g-gil">global interpreter lock (GIL)</dfn>: only one thread runs Python code at a time in a process; a thread waiting on the network or a disk releases it. So the GIL is a capacity question: how many cores can one process use? (How one FastAPI service waits, with 50 requests measured in four handler styles, is {{Building a backend API|n:3c65c17b0d0d8190ade6c34e8f653e79}}, section 6.)</p>
+<p>Standard CPython has a <dfn id="g-gil">global interpreter lock (GIL)</dfn>: only one thread runs Python code at a time in a process; a thread waiting on the network or a disk releases it. So the GIL is a capacity question: how many cores can one process use? (How one FastAPI service waits, with 50 requests measured in four handler styles, is {{Building a backend API|n:3c65c17b0d0d8190ade6c34e8f653e79}}, section 2.)</p>
 <ul>
 <li><b>Waiting on I/O</b> (database, Redis, the model API: almost everything our chat API does): <b>asyncio</b> (one thread, thousands of waits interleaved; FastAPI's <code>async def</code> endpoints) or <b>threads</b>. FastAPI runs plain <code>def</code> endpoints in AnyIO worker threads, and "The default AnyIO worker thread limiter has a value of 40" ({{AnyIO docs|https://anyio.readthedocs.io/en/stable/threads.html}}): a hidden concurrency cap, so by Little's law a sync endpoint holding a thread for a 10-second model call serves at most 4 requests a second per process.</li>
 <li><b>CPU work in Python</b> (tokenising, large JSON, image resizing): threads do not help under the GIL; use <b>processes</b> (several Uvicorn or Gunicorn workers, roughly one per core, or a <code>ProcessPoolExecutor</code>), or native code that releases the GIL (NumPy, tokenizers written in Rust or C).</li>
@@ -192,7 +192,7 @@ aws elbv2 modify-target-group-attributes --target-group-arn $TG \
                Key=deregistration_delay.timeout_seconds,Value=60</div>
 <p class="small mute">Directives quoted from the nginx upstream module page, the HAProxy 3.2 manual, Envoy's load balancer and outlier detection docs, and AWS's target group attributes page (all fetched 2026-10-04); versions from endoflife.date and Envoy's GitHub releases. The server addresses and the 30 s, 60 s and 2 s values are illustrative.</p>
 </div></details>
-<div class="when"><b>When not to bother:</b> two servers behind a managed balancer with similar, fast requests are fine on round robin. The policy matters once requests vary in cost (an LLM call against a cache hit), servers vary (one is garbage-collecting), or you run hot. For LLM servers the right signal is tokens or KV-cache memory in use, not requests in flight: {{LLM serving in production|n:3f35c17b0d0d818aa406da1f7a784c62}} measures that on real replicas.</div>
+<div class="when"><b>When not to bother:</b> two servers behind a managed balancer with similar, fast requests are fine on round robin. The policy matters once requests vary in cost (an LLM call against a cache hit), servers vary (one is garbage-collecting), or you run hot. For LLM servers the signal has to count tokens, not only requests in flight: {{Serving in production: a fleet of replicas|n:3f35c17b0d0d818aa406da1f7a784c62}} ({{sections 2 and 3|n:3f35c17b0d0d818aa406da1f7a784c62#l12-rt}}) routes by the prompt tokens each replica still has to read, which its cache shortens, plus the requests it is serving, measured on real replicas.</div>
 </section>
 
 <section id="cpa-4">
@@ -234,7 +234,7 @@ aws elbv2 modify-target-group-attributes --target-group-arn $TG \
 <li><b>8 connections: 2.9%.</b> Two more connections cut the waiting share by a factor of six.</li>
 <li><b>10 connections: 0.3%.</b> Almost no query waits; beyond this, extra connections buy nothing and cost the database memory and contention.</li>
 </ol>
-<p>Six to eight connections per database carry this whole product's reads, which surprises everyone the first time. HikariCP's authors make the same point with the Oracle Real-World Performance group's demonstration, where cutting a pool from 2,048 connections to 96 took response times from about 100 ms to about 2 ms, and a starting formula, "connections = ((core_count * 2) + effective_spindle_count)": "You want a small pool, saturated with threads waiting for connections" ({{HikariCP, About Pool Sizing|https://github.com/brettwooldridge/HikariCP/wiki/About-Pool-Sizing}}). A database with 8 cores cannot run more than 8 queries at once; extra connections only add contention. The same reasoning sizes every concurrency limit in the service: worker processes, thread pools(FastAPI's hidden AnyIO limit of 40 threads, <a href="#s-gil">below</a>), HTTP client pools, model streams (<a href="#s-llm">LLM-backed services</a>).</p>
+<p>Six to eight connections per database carry this whole product's reads, which surprises everyone the first time. HikariCP's authors make the same point with the Oracle Real-World Performance group's demonstration, where cutting a pool from 2,048 connections to 96 took response times from about 100 ms to about 2 ms, and a starting formula, "connections = ((core_count * 2) + effective_spindle_count)": "You want a small pool, saturated with threads waiting for connections" ({{HikariCP, About Pool Sizing|https://github.com/brettwooldridge/HikariCP/wiki/About-Pool-Sizing}}). A database with 8 cores cannot run more than 8 queries at once; extra connections only add contention. The same reasoning sizes every concurrency limit in the service: worker processes, thread pools(FastAPI's hidden AnyIO limit of 40 threads, <a href="#s-gil">below</a>), HTTP client pools, model streams (LLM-backed services).</p>
 
 <div class="co warn"><div class="t">The two traps that take databases down</div>
 <p><b>1. Pools multiply.</b> SQLAlchemy 2.1's default pool is <code>pool_size=5</code> plus <code>max_overflow=10</code> per process ({{create_engine docs|https://docs.sqlalchemy.org/en/21/core/engines.html}}). 20 app servers &times; 4 worker processes &times; 15 = 1,200 possible connections against a database allowing 100. Size pools from the database's side: total across every process &le; what the database can run.</p>
@@ -254,7 +254,7 @@ aws elbv2 modify-target-group-attributes --target-group-arn $TG \
 
 <section id="cpa-6">
 <h2>A6. Capacity for an LLM-backed service: a provider's limits (extends section 7)</h2>
-<p>When the model is called through a provider, the capacity you plan is not servers but <b>tokens per minute, requests per minute and open streams</b>, and the provider's limits are the ceiling. The same steps as section 7 (demand at the peak, Little's law for what is held at once, headroom against the limit) apply, in the provider's units. Inside a self-hosted serving engine the capacity question becomes KV-cache memory and batching, which {{Batching, KV cache and scheduling|n:3c65c17b0d0d819db53bd2c48909e5b2}} and {{LLM serving in production|n:3f35c17b0d0d818aa406da1f7a784c62}} own.</p>
+<p>When the model is called through a provider, the capacity you plan is not servers but <b>tokens per minute, requests per minute and open streams</b>, and the provider's limits are the ceiling. The same steps as section 7 (demand at the peak, Little's law for what is held at once, headroom against the limit) apply, in the provider's units. Inside a self-hosted serving engine the capacity question becomes KV-cache memory and batching, which {{Batching, KV cache and scheduling|n:3c65c17b0d0d819db53bd2c48909e5b2}} and {{Serving in production: a fleet of replicas|n:3f35c17b0d0d818aa406da1f7a784c62}} own.</p>
 
 <ul>
 <li><b>Output tokens bind first.</b> Every axis is over at the busy hour, output most of all; the fixes are a custom tier, spreading traffic over providers or model classes (each row has its own limits), shorter replies, or self-hosting. A gateway that spreads and budgets the traffic is {{Gateways and routing|n:3f15c17b0d0d81e4a964c129a3e520ae}}.</li>
@@ -284,7 +284,7 @@ aws elbv2 modify-target-group-attributes --target-group-arn $TG \
 <tr><td>Will it survive launch day?</td><td><a href="#cp-lt">Load testing</a> with an open workload model, finding the knee</td><td>A realistic environment and test data</td><td>A closed-loop test reported as user latency</td></tr>
 <tr><td>How many servers next quarter?</td><td><a href="#cp-plan">Capacity planning</a>: forecast, peak factor, headroom, N+1 or N+2</td><td>Idle hardware; forecasting effort</td><td>Over-planning things that autoscale in minutes</td></tr>
 </tbody></table></div>
-<p><b>Who owns what.</b> Load shedding, retry budgets, hedging, timeouts and circuit breakers live on {{Failure and defences|n:3ef5c17b0d0d8152b8dececf34196174}}; the LLM serving engine's own capacity (KV cache, batching, goodput per replica, GPU autoscaling) on {{LLM serving in production|n:3f35c17b0d0d818aa406da1f7a784c62}} and {{Batching, KV cache and scheduling|n:3c65c17b0d0d819db53bd2c48909e5b2}}; token rate limits and budgets at a gateway on {{Gateways and routing|n:3f15c17b0d0d81e4a964c129a3e520ae}}; queues as infrastructure on {{Slow work: queues and workers|n:3ef5c17b0d0d81aebf91df927f215b6e}}; measuring all of this in production on {{Observability|n:3ef5c17b0d0d811e8490c54dd42c2b9b}}; invalidation, Redis eviction measured and the LLM caches on {{Caching|n:3cd5c17b0d0d817ebd6ccadd4750c23a}}; database tuning on {{Topic: databases|n:3cd5c17b0d0d815d8841ec845f5f3324}}; the service's own shape on {{Building a backend API|n:3c65c17b0d0d8190ade6c34e8f653e79}}. Typical latencies (a Redis read, a Postgres query, a round trip) are in the course's {{Numbers to know|n:43e5c17b0d0d81069f9ee581466a1cbc}} tab.</p>
+<p><b>Who owns what.</b> Load shedding, retry budgets, hedging, timeouts and circuit breakers live on {{Failure and defences|n:3ef5c17b0d0d8152b8dececf34196174}}; the LLM serving engine's own capacity (KV cache, batching, goodput per replica, GPU autoscaling) on {{Serving in production: a fleet of replicas|n:3f35c17b0d0d818aa406da1f7a784c62}} and {{Batching, KV cache and scheduling|n:3c65c17b0d0d819db53bd2c48909e5b2}}; token rate limits and budgets at a gateway on {{Gateways and routing|n:3f15c17b0d0d81e4a964c129a3e520ae}}; queues as infrastructure on {{Slow work: queues and workers|n:3ef5c17b0d0d81aebf91df927f215b6e}}; measuring all of this in production on {{Observability|n:3ef5c17b0d0d811e8490c54dd42c2b9b}}; invalidation, Redis eviction measured and the LLM caches on {{Caching|n:3cd5c17b0d0d817ebd6ccadd4750c23a}}; database tuning on {{Topic: databases|n:3cd5c17b0d0d815d8841ec845f5f3324}}; the service's own shape on {{Building a backend API|n:3c65c17b0d0d8190ade6c34e8f653e79}}. Typical latencies (a Redis read, a Postgres query, a round trip) are in the course's {{Numbers to know|n:43e5c17b0d0d81069f9ee581466a1cbc}} tab.</p>
 <details class="dp" id="s-prod" open><summary>What pros run in production today, in one table <span class="mute">(reference)</span></summary><div class="b">
 <div class="tw"><table>
 <thead><tr><th>Concern</th><th>Typical choice (2026)</th><th>Why</th></tr></thead>
@@ -324,36 +324,36 @@ aws elbv2 modify-target-group-attributes --target-group-arn $TG \
 <details class="dp" id="s-gl"><summary>Glossary <span class="mute">(every term defined on this page)</span></summary><div class="b">
 <div class="gl">
 <div><b><a href="#g-cache">Cache</a></b>: a faster copy of an answer; hit rate is the share of reads it serves.</div>
-<div><b><a href="#g-capplan">Capacity planning</a></b>: forecast, peak factor, headroom and spares turned into hardware and dates.</div>
+<div><b>Capacity planning</b>: forecast, peak factor, headroom and spares turned into hardware and dates.</div>
 <div><b><a href="#g-cdn">CDN</a></b>: a cache run in many cities near users.</div>
 <div><b><a href="#g-closed">Closed workload</a></b>: a fixed set of users, each waiting for an answer before sending again.</div>
-<div><b><a href="#g-co">Coordinated omission</a></b>: a load tester missing the requests it failed to send during a stall.</div>
+<div><b>Coordinated omission</b>: a load tester missing the requests it failed to send during a stall.</div>
 <div><b><a href="#g-coalesce">Coalescing</a></b>: many identical requests in flight served by one backend call.</div>
 <div><b><a href="#g-chash">Consistent hashing</a></b>: key-to-server mapping that moves about 1/N of keys when a server changes.</div>
 <div><b><a href="#g-conn">Connection</a></b> and <b><a href="#g-pool">pool</a></b>: an open, logged-in channel to a database; a set kept open and lent out.</div>
-<div><b><a href="#g-cv">Coefficient of variation</a></b>: standard deviation divided by mean; 0 constant, 1 exponential.</div>
+<div><b>Coefficient of variation</b>: standard deviation divided by mean; 0 constant, 1 exponential.</div>
 <div><b><a href="#g-flame">Flame graph</a></b>: sampled call stacks; width is time share, not a timeline.</div>
 <div><b><a href="#g-gil">GIL</a></b>: CPython's lock letting one thread run Python code at a time.</div>
-<div><b><a href="#g-hedge">Hedged request</a></b>: a backup copy sent after a delay; the first answer wins.</div>
+<div><b>Hedged request</b>: a backup copy sent after a delay; the first answer wins.</div>
 <div><b><a href="#g-hit">Hit rate</a></b>: share of reads answered by the cache; backend load is (1 &minus; h) &times; reads.</div>
-<div><b><a href="#g-knee">Knee</a></b>: where latency starts to rise steeply with load.</div>
+<div><b>Knee</b>: where latency starts to rise steeply with load.</div>
 <div><b><a href="#g-l4">L4</a></b> / <b><a href="#g-l7">L7</a></b> balancer: picks per connection without reading HTTP / reads each HTTP request.</div>
-<div><b><a href="#g-lat">Latency</a></b>: time for one request, sent to answered.</div>
+<div><b>Latency</b>: time for one request, sent to answered.</div>
 <div><b><a href="#g-lb">Load balancer</a></b>: picks a server for each piece of work.</div>
 <div><b><a href="#g-loadtest">Load test</a></b>: synthetic traffic to learn behaviour under load.</div>
-<div><b><a href="#g-mm1">M/M/1</a></b>, <b><a href="#g-mmc">M/M/c</a></b>: random arrivals, random (exponential) service, 1 or c servers sharing one queue.</div>
+<div><b>M/M/1</b>, <b>M/M/c</b>: random arrivals, random (exponential) service, 1 or c servers sharing one queue.</div>
 <div><b><a href="#g-open">Open workload</a></b>: requests arrive at a rate regardless of answers.</div>
 <div><b><a href="#g-p2c">Power of two choices</a></b>: sample two servers, use the less loaded.</div>
-<div><b><a href="#g-peak">Peak factor</a></b>: busiest period's rate over the average.</div>
-<div><b><a href="#g-pct">Percentile</a></b>: the value a given share of requests beat (p50, p99).</div>
-<div><b><a href="#g-poisson">Poisson process</a></b>: independent random arrivals at a steady average rate.</div>
+<div><b>Peak factor</b>: busiest period's rate over the average.</div>
+<div><b>Percentile</b>: the value a given share of requests beat (p50, p99).</div>
+<div><b>Poisson process</b>: independent random arrivals at a steady average rate.</div>
 <div><b><a href="#g-profiler">Profiler</a></b>: measures where a program spends its time; sampling or tracing.</div>
-<div><b><a href="#g-queue">Queue</a></b>: work waiting for a busy resource.</div>
-<div><b><a href="#g-sat">Saturation</a></b>: work queued because a resource is fully busy.</div>
+<div><b>Queue</b>: work waiting for a busy resource.</div>
+<div><b>Saturation</b>: work queued because a resource is fully busy.</div>
 <div><b><a href="#g-stampede">Stampede</a></b>: many requests rebuilding the same expired cache entry at once.</div>
-<div><b><a href="#g-tail">Tail</a></b>: the slow end of the latency distribution.</div>
-<div><b><a href="#g-thr">Throughput</a></b>: requests finished per second.</div>
-<div><b><a href="#g-util">Utilisation</a></b> (&rho;): share of time a resource is busy.</div>
+<div><b>Tail</b>: the slow end of the latency distribution.</div>
+<div><b>Throughput</b>: requests finished per second.</div>
+<div><b>Utilisation</b> (&rho;): share of time a resource is busy.</div>
 </div>
 </div></details>
 </section>

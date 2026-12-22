@@ -5,7 +5,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, 'sim'))
 from autoscale import run, DEFAULT, TARGETS  # noqa: E402
 
-html = open(os.path.join(HERE, '..', 'index.html')).read()
+html = open(os.environ.get('L12_PAGE') or os.path.join(HERE, '..', 'index.html')).read()
 page = json.loads(re.search(r'window\.PRD=(\{.*?\});\n', html, re.S).group(1))
 M = json.load(open(os.path.join(HERE, 'exp', 'out', 'measured.json')))
 RS = json.load(open(os.path.join(HERE, 'exp', 'out', 'route_sim.json')))
@@ -83,10 +83,10 @@ for k, txt in spans.items():
 for k in want:
     if k not in spans:
         print('UNUSED CHECK', k)
-# section 1: the cost figure's arithmetic (inputs from the parent's Capacity planner, 2026-10-08) and the prose that quotes it
+# section 1: the cost figure's arithmetic (inputs from the parent's Capacity planner; the API's price of 2026-12-22) and the prose that quotes it
 fleet = 10 * 4.47; mt = lambda sh: 20 * sh * 2300 * 3600 / 1e6
-cost = {'$0.54 per million': f'${fleet / mt(0.5):.2f} per million', '$33.12 an hour': f'${0.40 * mt(0.5):.2f} an hour',
-        '67% of the peak': f'{100 * fleet / (0.40 * mt(1)):.0f}% of the peak', '$66.24': f'${0.40 * mt(1):.2f}', '35% dearer': f'{100 * (fleet / (0.40 * mt(0.5)) - 1):.0f}% dearer'}
+cost = {'$0.54 per million': f'${fleet / mt(0.5):.2f} per million', '$59.62 an hour': f'${0.72 * mt(0.5):.2f} an hour',
+        '37% of the peak': f'{100 * fleet / (0.72 * mt(1)):.0f}% of the peak', '$119.23': f'${0.72 * mt(1):.2f}', '25% cheaper': f'{100 * (1 - fleet / (0.72 * mt(0.5))):.0f}% cheaper', 'broke even at 67%': f'broke even at {100 * fleet / (0.40 * mt(1)):.0f}%', '35% dearer': f'{100 * (fleet / (0.40 * mt(0.5)) - 1):.0f}% dearer'}
 for k, v in cost.items():
     if k != v:
         print('COST MISMATCH', k, v); bad += 1

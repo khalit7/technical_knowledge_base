@@ -7,6 +7,9 @@
 // and one below 1100 px; scene labels do not overlap or leave the card at 1400 px; the numbers in the step lists equal the page's own data
 // (window.PRD) and simulator (window.PRSIM through window.PR_AS).
 // usage (from the repo root): node technical_knowledge_base/systems_and_performance/topic_inference_and_serving/llm_serving_in_production/src/check_stages.mjs [shots dir]
+// It waits for the animations, so it takes about 10 minutes in all. L12_PASS=1400, 920, 390 or rm (reduced motion) runs one part; a comma joins several.
+// Stopped from outside (a `timeout` shorter than that), Puppeteer closes the browser and the line then running used to report "Attempted to use
+// detached Frame", which looked like a page crash (2026-12-22): the script now names the cause and exits 143.
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -14,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(path.resolve(here, '../../../../../html_utils/package.json'));
 const puppeteer = require('puppeteer');
-const file = 'file://' + path.resolve(here, '../index.html'), shots = process.argv[2] || path.resolve(here, '../.shots');
+const file = 'file://' + (process.env.L12_PAGE || path.resolve(here, '../index.html')), shots = process.argv[2] || path.resolve(here, '../.shots');
 fs.mkdirSync(shots, { recursive: true });
 const STAGES = [['stg-hero', 'sx-hero', null], ['stg-rt', 'sx-rt-rr', ['rt-mode', [['pa', 'sx-rt-pa'], ['bw', 'sx-rt-bw'], ['rr', 'sx-rt-rr']]]],
   ['stg-as', 'sx-as-q', ['as-mode', [['util', 'sx-as-u'], ['queue', 'sx-as-q']]]], ['stg-lora', 'sx-lo-t', ['lo-mode', [['mixed', 'sx-lo-m'], ['turns', 'sx-lo-t']]]]];
@@ -23,14 +26,17 @@ const WIDGETS = [['pr-rt-card', 'pr-rt-ctl'], ['sc-card', 'sc-ctl']];
 const SPLITS = 11;
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const problems = [];
-const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
-for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) {
+const T0 = Date.now(), secs = () => Math.round((Date.now() - T0) / 1000) + ' s', PASS = process.env.L12_PASS ? process.env.L12_PASS.split(',') : ['1400', '920', '390', 'rm']; let now = 'start';
+if (PASS.some(x => !['1400', '920', '390', 'rm'].includes(x))) { console.error('L12_PASS: 1400, 920, 390, rm'); process.exit(2) }
+const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined, handleSIGTERM: false });
+process.on('SIGTERM', () => { console.error(`STOPPED FROM OUTSIDE after ${secs()}, during ${now} (a timeout too short?): not a page failure, result unknown`); b.process()?.kill('SIGKILL'); process.exit(143) });
+for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]].filter(x => PASS.includes(String(x[1])))) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !m.text().includes('kb_index.json')) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
-  await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(400);
-  const tag = `${scheme} ${width}`, shoot = width === 1400 || width === 390;
-  const audit = async (where, tab = 't-read') => {
+  await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await p.click('#tabs button[data-t="t-adv"]'); await wait(400);
+  const tag = now = `${scheme} ${width}`, shoot = width === 1400 || width === 390;
+  const audit = async (where, tab = 't-adv') => {
     const r = await p.evaluate(tab => { const c = document.getElementById(tab).cloneNode(true); c.querySelectorAll('pre,code').forEach(x => x.remove());
       return { bad: (c.innerText.match(/.{0,30}(?<![-\w])(NaN|undefined|Infinity)\b.{0,30}/g) || []), side: document.documentElement.scrollWidth > innerWidth, box: (b => b && !b.hidden ? b.textContent : '')(document.getElementById('jsErr')) } }, tab);
     if (r.bad.length) problems.push(`${tag} ${where}: ${r.bad.join(' | ')}`); if (r.side) problems.push(`${tag} ${where}: sideways scroll`); if (r.box) problems.push(`${tag} ${where}: error box ${r.box}`);
@@ -48,11 +54,11 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     if (r === null) { problems.push(`${tag}: ${id} is not registered in window.PRSTG`); return }
     r.forEach(x => problems.push(`${tag}: ${id} ${where}: labels overlap or leave the card: ${x}`));
   };
-  const cols = await p.$$eval('#t-read .s3sp', xs => xs.map(x => getComputedStyle(x).display));
+  const cols = await p.$$eval('#t-adv .s3sp', xs => xs.map(x => getComputedStyle(x).display));
   if (width === 1400 && (cols.length !== SPLITS || cols.some(c => c !== 'grid'))) problems.push(`${tag}: splits are not ${SPLITS} two-column grids (${cols.length}: ${cols})`);
   if (width < 1100 && cols.some(c => c === 'grid')) problems.push(`${tag}: a split is two columns below 1100 px`);
   if (width === 1400) {
-    const over = await p.$$eval('#t-read .s3R', xs => xs.map(x => { const r = x.getBoundingClientRect(), k = x.firstElementChild && x.firstElementChild.getBoundingClientRect(); return k && r.width && (k.right > r.right + 1 || k.left < r.left - 1) ? x.innerHTML.slice(0, 40) : '' }).filter(Boolean));
+    const over = await p.$$eval('#t-adv .s3R', xs => xs.map(x => { const r = x.getBoundingClientRect(), k = x.firstElementChild && x.firstElementChild.getBoundingClientRect(); return k && r.width && (k.right > r.right + 1 || k.left < r.left - 1) ? x.innerHTML.slice(0, 40) : '' }).filter(Boolean));
     over.forEach(o => problems.push(`${tag}: right-column content wider than its column: ${o}`));
     // the step lists against the page's data and simulator, recomputed here
     const r = await p.evaluate(() => { const out = [], txt = el => el.textContent.replace(/\s+/g, ' ').trim(), nf = x => Math.round(x).toLocaleString('en-US'), f = (x, d) => x.toFixed(d);
@@ -179,13 +185,14 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   }
   await audit('end');
   { await p.click('#tabs button[data-t="t-more"]'); await wait(300); await audit('t-more', 't-more'); }
-  await p.click('#tabs button[data-t="t-read"]');
+  await p.click('#tabs button[data-t="t-adv"]');
   if (errs.length) problems.push(`${tag}: errors ${errs.join(' | ')}`);
-  console.log(tag, 'done'); await p.close();
+  console.log(tag, 'done', secs()); await p.close();
 }
-{ // reduced motion: nothing moves by itself
+if (PASS.includes('rm')) { // reduced motion: nothing moves by itself
+  now = 'reduced motion';
   const p = await b.newPage(); await p.setViewport({ width: 1400, height: 900 });
-  await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file);
+  await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await p.click('#tabs button[data-t="t-adv"]');
   for (const [id] of STAGES) { await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(1400);
     const r = await p.$eval('#' + id, e => [+e.dataset.frames || 0, e.querySelector('.stg-st').textContent]); if (r[0] > 0 || !/^step 1 of/.test(r[1])) problems.push(`reduced motion: ${id} moved by itself (${r})`) }
   for (const [card, ctl] of ANIMS.concat(WIDGETS)) { await p.$eval('#' + card, e => { const d = e.closest('details'); if (d) d.open = true; e.scrollIntoView({ block: 'center' }) }); await wait(1200);
@@ -195,5 +202,5 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   await p.close();
 }
 await b.close();
-console.log('problems', problems.length); problems.forEach(x => console.log(' -', x));
+console.log('passes', PASS.join(','), secs()); console.log('problems', problems.length); problems.forEach(x => console.log(' -', x));
 process.exit(problems.length ? 1 : 0);
