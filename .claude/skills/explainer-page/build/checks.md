@@ -10,7 +10,7 @@ It opens every tab in light at 920 and 1400 px and dark at 390 px (`tabshot.mjs`
 ```
 <folder>: tabs N, bytes ..., emdash 0, errbox 1, buddy 1, scripts ..., clipped 0, fail=0
 ```
-- `fail=0`: no tab had errors or sideways scroll, nothing clipped.
+- `fail=0`: no tab had errors or sideways scroll, nothing clipped, no id used twice in the built HTML (`FAIL duplicate ids: ...` names them; ids a script creates are not checked).
 - `emdash 0`: no em-dash anywhere in the built page.
 - `errbox 1`: exactly one `#jsErr` box (the fail-safe build is in place).
 - `buddy 1`: exactly one AI buddy loader (`<script id="kb-buddy">`); if it is missing, run `python3 html_utils/apply_buddy.py <page>` and rebuild ([scaffold.md](scaffold.md), AI buddy).
