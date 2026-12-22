@@ -1,4 +1,4 @@
-# The Math course: plan (DRAFT, 2026-12-21, waiting for Khalid's approval)
+# The Math course: plan (approved by Khalid, 2026-12-21)
 
 Taught from zero, as a course of lessons, the way the RL, LLM training and hardware courses were rebuilt (rules in `.claude/skills/explainer-page/teaching/teaching-contract.md`, review in `build/review.md`). Khalid's answers (2026-12-21): from zero; he learns maths as an AI/ML engineer, so what ML uses comes first, but he wants a comprehensive understanding; goals: build, internals, judge and debug, interviews; CPU plus a rare small GPU job; same freedom with the old pages; each lesson publishes after up to six review rounds and a final polish.
 
@@ -52,6 +52,14 @@ Inputs: inventories of the nine old pages (`~/kb_data/math/review_work/inv/inv_{
 
 Twenty-three pages: nine keep an old page's folder, Notion page and your notes; fourteen are new. Twenty are core and three are wider.
 
+## The parts, visible to the reader
+Khalid likes the split into parts, so it is part of the teaching, not only of this plan.
+- **Lesson 0** carries the course map, grouped by part: each part with the one question it answers about the model and what the reader can do after it, then its lessons with their question, reading time, and "wider" marked where it applies. The parts are also marked on the lesson's own trace of one prediction and one update, so each part is tied to a place in the model.
+- **Every lesson** names its part and place in its header ("Part 2, Learning: lesson 5 of 22") and shows a one-line strip of the seven parts with its own lit.
+- **The first lesson of a part** opens with two or three sentences on what the part is for; **the last** closes with a short recap of the whole part: what the reader can now do, and one skippable problem that uses all its lessons together.
+- **Lesson 22** returns to the same seven parts as the skeleton of its map.
+- The part names are the seven headings in the table above, used word for word everywhere. The folders stay flat, so page addresses do not change.
+
 ## What every lesson does (on top of the contract)
 - **Opening**: last lesson and this lesson in two lines, then the question as a failure or puzzle on the model.
 - **Build it**: a short NumPy exercise on the three-word model, checked against PyTorch, then run on the grown model.
@@ -98,7 +106,7 @@ Links from other pages to moved sections are updated when each lesson publishes 
 The numbers give the reading order; no lesson uses an idea before the lesson that teaches it, and no core lesson needs a wider one. `prereqs` lists only what a lesson strictly needs: 1 needs 0; 2 needs 1; 3 needs 2; 4 needs 3; 5 needs 4; 6 needs 5; 7 needs 4; 8 needs 7; 9 needs 5 and 8; 10 needs 8; 11 needs 10; 12 needs 4; 13 needs 12; 14 needs 13; 15 needs 14; 16 needs 12; 17 needs 16; 18 needs 5; 19 needs 13; 20 needs 8, 14 and 19; 21 needs 20; 22 needs the core lessons. School algebra and Python are assumed, nothing else. Outside pages that need Math point at the lesson they use instead of the root (Optimisers at 10, Loss functions at 13, Eval statistics at 17).
 
 ## Order of work
-1. Khalid approves this plan.
+1. Approved by Khalid on 2026-12-21, to be run start to finish without waiting for him; he asked for the parts to be visible in the course.
 2. A setup agent builds the running world (the three-word model's numbers, the grown model, the shared drawing code); the lead checks numbers by hand.
 3. Pilot: lessons 0 and 1, reviewed round by round and published; Khalid can read them in order while the rest continue.
 4. The other lessons, about four agents at once, published as they pass.
