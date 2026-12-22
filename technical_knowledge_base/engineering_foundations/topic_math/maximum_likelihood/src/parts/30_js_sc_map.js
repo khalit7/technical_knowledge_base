@@ -1,4 +1,4 @@
-// ---- Scene, Fig. 5 (section 9): MLE against MAP on the probability triangle of cat, dog, sat (renderer v2) ----
+// ---- Scene (Advanced, A4): MLE against MAP on the probability triangle of cat, dog, sat (renderer v2) ----
 // Counts after "the": cat 3, dog 1, sat 0. The likelihood q_cat^3 q_dog has its peak (the MLE) on the edge where sat is 0;
 // the prior Dirichlet(2, 2, 2) is proportional to q_cat q_dog q_sat; the posterior Dirichlet(5, 3, 2) peaks at the MAP (4, 2, 1)/7,
 // add-one smoothing. Each surface is scaled to the same peak height (only its shape matters); every point is computed here.
@@ -32,7 +32,7 @@
         R.label([base[0],h+(s==null?.5:0),base[2]],t,{mono:true,fs:12.5,b:1,c,dy:i===1?-30:-12,al:i===0?'right':'left',dx:i===0?-8:6,a:e})})}
   }
   const full={cam:[.45,.6],bounds:[[-2.6,0,-2.5],[2.6,2,1.9]]};
-  S3.stage({id:'stg-map',list:'sx-map',fig:'Fig. 5 · a prior pulls the peak off the edge',cam:full.cam,bounds:full.bounds,aspect:.74,dur:1500,hold:4800,draw,
+  S3.stage({id:'stg-map',list:'sx-map',fig:'A prior pulls the peak off the edge',cam:full.cam,bounds:full.bounds,aspect:.74,dur:1500,hold:4800,draw,
     margin:w=>w<520?[14,10,14,10]:[22,16,14,16],
     view:k=>k===4?{cam:[.25,.45],bounds:[[-1.4,0,-1.6],[2.4,3,1.9]]}:null});
 })();

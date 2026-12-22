@@ -2,7 +2,7 @@
 R=$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null) && [ -x "$R/.venv/bin/python3" ] && PATH="$R/.venv/bin:$PATH"; export LC_ALL=en_US.UTF-8   # pin repo Python (3.12) and locale (glob order): page hashes depend on both
 # Assemble ../index.html from parts/ (order and rules: explainer-page/build/scaffold.md). Run with bash.
 # This lesson adds to the template: 03_pz_css.html, the course's world scripts, page_text.py (maths and printed code in the new parts).
-# 30_tab_adv_b.html to 30_tab_adv_l.html are the page's first version (LaTeX, turned into MathML at the end by html_utils/tex2mathml.mjs).
+# 30_tab_adv_b.html to 30_tab_adv_l.html (f is only the pointer to lesson 13, which took A6 to A9) are the page's first version (LaTeX, turned into MathML at the end by html_utils/tex2mathml.mjs).
 # Links: {{text|url}}: external link; url may be n:<notion id> (a page of this knowledge base) or #t-<tab> (switches tab).
 cd "$(dirname "$0")" || exit 1
 P=parts

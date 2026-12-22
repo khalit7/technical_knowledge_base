@@ -6,12 +6,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(path.resolve(here, '../../../../../html_utils/package.json'));
-// (Probability for ML; adapted from Information theory for ML. The base-rate, Gaussian, temperature and calibration sliders are widgets with no steps.)
+// (Probability for ML; adapted from Information theory for ML. The base-rate, and Gaussian sliders are widgets with no steps.)
 const puppeteer = require('puppeteer');
 const file = 'file://' + path.resolve(here, '../index.html'), shots = process.argv[2] || path.resolve(here, '../.shots');
-const STAGES = ['stg-hero', 'stg-mvn', 'stg-joint', 'stg-bayes', 'stg-map'];
+const STAGES = ['stg-hero', 'stg-mvn', 'stg-joint', 'stg-bayes'];
 // [card, controls, {mode: step list}, mode buttons, data attribute]
-const ANIMS = [['rd-clt-card', 'rd-clt-ctl', { one: 'sx-clt' }, null, null], ['rd-coin-card', 'rd-coin-ctl', { bayes: 'sx-coin-bayes', mle: 'sx-coin-mle' }, 'rd-coin-seg', 'm'], ['rd-smp-card', 'rd-smp-ctl', { inv: 'sx-smp-inv', gum: 'sx-smp-gum' }, 'rd-smp-seg', 'm']];
+const ANIMS = [['rd-clt-card', 'rd-clt-ctl', { one: 'sx-clt' }, null, null], ['rd-smp-card', 'rd-smp-ctl', { inv: 'sx-smp-inv', gum: 'sx-smp-gum' }, 'rd-smp-seg', 'm']];
 const MODES = {};
 const WIDGETS = [];
 import fs from 'node:fs';
@@ -31,7 +31,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     if (r.bad.length) problems.push(`${tag} ${where}: ${r.bad.join(' | ')}`); if (r.side) problems.push(`${tag} ${where}: sideways scroll`); if (r.box) problems.push(`${tag} ${where}: error box ${r.box}`);
   };
   if (width === 1400) { // the stages draw the numbers recompute.py writes (expected.json)
-    const g = await p.evaluate(() => ({ h: window.PM_HERO, m: window.PM_MVN, j: window.PM_JOINT, b: window.PM_BAYES, a: window.PM_MAP }));
+    const g = await p.evaluate(() => ({ h: window.PM_HERO, m: window.PM_MVN, j: window.PM_JOINT, b: window.PM_BAYES }));
     const near = (n, a, b, t = 6e-4) => { const A = [].concat(a).flat(), B = [].concat(b).flat(); if (A.length !== B.length || A.some((v, i) => Math.abs(v - B[i]) > t)) problems.push(`stage numbers ${n}: ${A} against ${B}`) };
     near('hero p', g.h.p, NUM.tiny_p); near('hero T=2', g.h.p2, NUM.temp_2); near('hero loss', g.h.loss, NUM.tiny_loss_sat); near('hero cdf', g.h.cdf, NUM.tiny_cdf);
     near('mvn eig', g.m.eig8, NUM.mvn3d['0.8'].eig); near('mvn det', g.m.det8, NUM.mvn3d['0.8'].det); near('mvn det .95', g.m.det95, NUM.mvn3d['0.95'].det); near('mvn peak .95', g.m.peak95, NUM.mvn3d['0.95'].peak);
@@ -39,7 +39,6 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     near('joint px', g.j.px, NUM.joint3d.px); near('joint py', g.j.py, NUM.joint3d.py); near('joint prod', g.j.prod, NUM.joint3d.prod); near('joint cond', g.j.cond, NUM.joint3d.given_umbrella);
     near('bayes 1%', [g.b.A.prod, g.b.A.ev, g.b.A.post], [NUM.bayes3d['0.01'].prod, NUM.bayes3d['0.01'].evidence, NUM.bayes3d['0.01'].post]);
     near('bayes 20%', [g.b.B.prod, g.b.B.ev, g.b.B.post], [NUM.bayes3d['0.2'].prod, NUM.bayes3d['0.2'].evidence, NUM.bayes3d['0.2'].post]);
-    near('map', [g.a.mle, g.a.map, g.a.mean, g.a.nllMap, g.a.nllMean], [NUM.map3d.mle, NUM.map3d.map, NUM.map3d.mean, NUM.map3d.nll_sat_map, NUM.map3d.nll_sat_mean]);
   }
   if (width === 1400) { // two columns where a section has a visual
     const cols = await p.$$eval('.s3sp', xs => xs.map(x => getComputedStyle(x).display));

@@ -4,8 +4,8 @@ Central question: how does a distribution become a loss, and when are the probab
 
 | # | Idea | Placement | Score | Status | Data and checks |
 |---|---|---|---|---|---|
-| PR1 | **The coin, flip by flip, before/after**: MLE alone (a spike at 1 after three heads, infinite log loss at the first tails) against the Beta(2, 2) posterior with MLE, MAP, mean and 95% credible interval, running sequential log loss for both | Reading, section 12 | 13 | built | recompute.py coin_steps (Simpson quantiles); total 8.518 = -ln evidence, reproduced independently |
-| PR2 | **Calibration on real models**: reliability diagram, ECE, NLL for GPT-2, Qwen2.5-0.5B, Qwen2.5-0.5B-Instruct on 20,480 WikiText-2 tokens, temperature slider over precomputed T, ECE and NLL against T | Own tab | 13 | built | inputs/calib.py; Guo et al. 2017 eq. 3, M = 15; direction agrees with GPT-4 report Fig. 8 qualitatively (pretrained calibrated, post-trained less), at much smaller scale |
+| PR1 | **The coin, flip by flip, before/after**: MLE alone (a spike at 1 after three heads, infinite log loss at the first tails) against the Beta(2, 2) posterior with MLE, MAP, mean and 95% credible interval, running sequential log loss for both | Reading, section 12 | 13 | built; moved to lesson 13, 2026-12-22 | recompute.py coin_steps (Simpson quantiles); total 8.518 = -ln evidence, reproduced independently |
+| PR2 | **Calibration on real models**: reliability diagram, ECE, NLL for GPT-2, Qwen2.5-0.5B, Qwen2.5-0.5B-Instruct on 20,480 WikiText-2 tokens, temperature slider over precomputed T, ECE and NLL against T | Own tab | 13 | built; moved to lesson 13, 2026-12-22 | inputs/calib.py; Guo et al. 2017 eq. 3, M = 15; direction agrees with GPT-4 report Fig. 8 qualitatively (pretrained calibrated, post-trained less), at much smaller scale |
 | PR3 | **Distribution explorer**: nine distributions, PMF/PDF/CDF, seeded samples checked against moment formulas, each read as a loss with analytic against numerical gradient | Own tab | 12 | built | Bishop PRML app. B; defaults reproduce the Reading's 0.223, 2.408, 1.712, 1.044, 1.193 by construction |
 | PR4 | Inverse CDF against Gumbel-max on the tiny model, animated 1 to 10,000 draws | Reading, section 13 | 10 | built | same seeded stream; frequencies within 0.012 of p at 10,000 |
 | PR5 | Base-rate dot grid (1,000 dots of 10 messages) with base rate, TPR, FPR | Reading, section 2 | 10 | built | 0.161 by construction; Gigerenzer and Hoffrage natural frequencies |
@@ -27,7 +27,7 @@ Placement changed and five visuals were added; the rule was "every core idea has
 | PR11 | Hero: scores to softmax bars, the loss on the true word, the CDF strip with u = 0.7 | static annotated diagram | top of Reading | built |
 | PR12 | A density is not a probability: N(0, 0.1^2), peak 3.989, shaded area 0.6827 | static annotated plot | Reading section 1 | built |
 | PR13 | LLN and CLT by simulation on the tiny model's token loss: running mean with its 1.96 band (top), 2,000 averages against the CLT curve (bottom), n = 1 to 1,000 | stepper (change over n is the point), paused until the reader acts | Reading section 4 | built; recompute.py ports mulberry32 and reproduces every counter |
-| PR14 | Softmax temperature slider on the tiny model, T = 0.1 to 10, default 1 lands on (0.665, 0.245, 0.090) | one slider, one variable | Reading section 6 | built |
+| PR14 | Softmax temperature slider on the tiny model, T = 0.1 to 10, default 1 lands on (0.665, 0.245, 0.090) | one slider, one variable | Reading section 6 | built; moved to lesson 13, 2026-12-22 |
 | PR15 | Log-sum-exp before/after on (1000, 999, 998) | before/after (static table) | Reading section 12 | built; the animated version with every intermediate's bits is Numerical computing's, linked |
 | PR16 | Proper-score curves | | | still rejected: three numbers at q = 0.7 carry it |
 
@@ -38,7 +38,7 @@ Placement changed and five visuals were added; the rule was "every core idea has
 | PR17 | The 2D Gaussian as a density surface; the slider's own seeded draws moved by L; eigen-axes from above; two points at the same distance with Mahalanobis 1 and 3; rho = 0.95 | 3D stage, 5 steps | Reading section 2, above the slider (kept) | built |
 | PR18 | The umbrella joint as a bar grid: marginals with flows, conditioning as keeping one column and renormalising, independence as glass lids at P(x) P(y) | 3D stage, 4 steps | Reading section 5 | built |
 | PR19 | Bayes as bars: prior times likelihood into the product, normalised by P(flag); then a 20% base rate | 3D stage, 5 steps | Reading section 5, above the base-rate dots (kept) | built |
-| PR20 | MLE against MAP on the probability triangle: likelihood q_cat^3 q_dog, prior Dirichlet(2, 2, 2), posterior Dirichlet(5, 3, 2), the cost of "the sat" | 3D stage, 5 steps | Reading section 9 | built; the 2D likelihood surface over the Gaussian (mu, sigma) was considered and not built (the triangle carries MLE and MAP together on the page's own counts) |
+| PR20 | MLE against MAP on the probability triangle: likelihood q_cat^3 q_dog, prior Dirichlet(2, 2, 2), posterior Dirichlet(5, 3, 2), the cost of "the sat" | 3D stage, 5 steps | Reading section 9 | built; moved to lesson 13, 2026-12-22; the 2D likelihood surface over the Gaussian (mu, sigma) was considered and not built (the triangle carries MLE and MAP together on the page's own counts) |
 | PR13b | LLN and CLT, coin, samplers | 2D animations with step lists, autoplay on view | sections 4, 9, 10 | captions moved into step lists; the coin's 13 frames grouped into 5 stretches |
 | PR21 | 3D for the density, the temperature bars, the CDF, the calibration charts, the reparameterisation paths | | | kept 2D: one variable, curves and bars on an axis read best flat |
 

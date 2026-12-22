@@ -80,103 +80,15 @@ put("beta22_mean", 0.5, 2)
 put("beta22_sd", math.sqrt(a0 * b0 / ((a0 + b0) ** 2 * (a0 + b0 + 1))), 3)
 alpha = [2, 1, 1]; a0d = sum(alpha)
 E["dir_mean"] = [round(a / a0d, 3) for a in alpha]
-# exponential family: Bernoulli curvature at z=0 and z=ln 9
-sig = lambda t: 1 / (1 + math.exp(-t))
-put("bern_curv_z0", sig(0) * (1 - sig(0)), 3); put("bern_curv_ln9", sig(ln(9)) * (1 - sig(ln(9))), 3)
 
-# ---------------- section 7: distribution to loss ----------------
-put("bce_spam_pos", -ln(0.8), 3); put("bce_spam_neg", -ln(0.2), 3)
-put("bce_ratio", ln(0.2) / ln(0.8), 1)
-put("gauss_nll", 0.5 * 0.25 + 0.5 * ln(2 * math.pi), 3); put("gauss_const", 0.5 * ln(2 * math.pi), 3)
-put("laplace_nll", 0.5 + ln(2), 3)
-put("pois_nll", 2 - 3 * ln(2) + ln(6), 3); put("pois_model_part", 2 - 3 * ln(2), 3)
-# learned variance: at residual 0.5, best sigma^2 = 0.25
-r = 0.5
-put("gnll_var1", 0.5 * (ln(1.0) + r * r / 1.0), 4); put("gnll_var025", 0.5 * (ln(0.25) + r * r / 0.25), 4)
-# proper scoring: q = 0.7
-q = 0.7
-logS = lambda rr: -(q * ln(rr) + (1 - q) * ln(1 - rr))
-brier = lambda rr: q * (1 - rr) ** 2 + (1 - q) * rr ** 2
-absS = lambda rr: q * (1 - rr) + (1 - q) * rr
-put("ps_log_07", logS(0.7), 3); put("ps_log_09", logS(0.9), 3); put("ps_log_05", logS(0.5), 3)
-put("ps_brier_07", brier(0.7), 3); put("ps_brier_09", brier(0.9), 3)
-put("ps_abs_07", absS(0.7), 2); put("ps_abs_10", absS(1.0), 2)
-
-# ---------------- section 8: MLE ----------------
-data = [2, 4, 4, 4, 5, 5, 7, 9]
-m = sum(data) / len(data); put("mle_mean", m, 1)
-put("mle_var", sum((x - m) ** 2 for x in data) / len(data), 3)
-put("unb_var", sum((x - m) ** 2 for x in data) / (len(data) - 1), 3)
-put("lik_p3_integral", 0.25, 2)
-# ---------------- section 9: MAP ----------------
-xs, ys = [1, 2, 3], [2, 3, 7]
-sxy = sum(a * b for a, b in zip(xs, ys)); sxx = sum(a * a for a in xs)
-put("ridge_mle", sxy / sxx, 3); put("ridge_map", sxy / (sxx + 1), 3)
-put("map_coin", (2 + 3 - 1) / (2 + 2 + 3 - 2), 2)
-put("map_logit_coin", 5 / 7, 3)
-# Dirichlet smoothing of bigram counts
-cnt = [3, 1, 0]
-E["bigram_mle"] = [round(c / sum(cnt), 3) for c in cnt]
-E["bigram_add1"] = [round((c + 1) / (sum(cnt) + 3), 3) for c in cnt]
-
-# ---------------- section 10: Beta-Bernoulli coin ----------------
-flips = "HHHTHHTHTHHT"
-E["coin_flips"] = flips
-
-def beta_cdf(x, a, b, n=4000):
-    # Simpson on [0, x] of the Beta density (same rule as the page's JS)
-    if x <= 0: return 0.0
-    if x >= 1: return 1.0
-    lB = math.lgamma(a) + math.lgamma(b) - math.lgamma(a + b)
-    f = lambda t: math.exp((a - 1) * ln(t) + (b - 1) * ln(1 - t) - lB) if 0 < t < 1 else (0.0 if (t <= 0 and a > 1) or (t >= 1 and b > 1) else 1.0 / math.exp(lB))
-    h = x / n; s = f(0) + f(x)
-    for i in range(1, n): s += (4 if i % 2 else 2) * f(i * h)
-    return s * h / 3
-
-def beta_q(qq, a, b):
-    lo, hi = 0.0, 1.0
-    for _ in range(50):
-        mid = (lo + hi) / 2
-        if beta_cdf(mid, a, b) < qq: lo = mid
-        else: hi = mid
-    return (lo + hi) / 2
-
-steps = []; h = t = 0; cum_b = 0.0; cum_m = 0.0
-for i in range(len(flips) + 1):
-    a, b = 2 + h, 2 + t; n = h + t
-    row = {"n": n, "h": h, "t": t, "a": a, "b": b,
-           "mle": None if n == 0 else round(h / n, 3),
-           "map": round((a - 1) / (a + b - 2), 3), "mean": round(a / (a + b), 3),
-           "lo": round(beta_q(0.025, a, b), 3), "hi": round(beta_q(0.975, a, b), 3),
-           "cum_bayes": round(cum_b, 3), "cum_mle": (None if math.isinf(cum_m) else round(cum_m, 3))}
-    steps.append(row)
-    if i < len(flips):
-        pb = a / (a + b); pm = 0.5 if n == 0 else h / n
-        if flips[i] == "H":
-            cum_b += -ln(pb); cum_m += (math.inf if pm == 0 else -ln(pm)); h += 1
-        else:
-            cum_b += -ln(1 - pb); cum_m += (math.inf if pm == 1 else -ln(1 - pm)); t += 1
-E["coin_steps"] = steps
-put("coin3_post_sd", math.sqrt(5 * 2 / (49 * 8)), 3)
-put("coin3_tails_bayes", -ln(2 / 7), 3)
-# evidence: sum of sequential log losses equals -ln of the marginal likelihood
-lBf = lambda a, b: math.lgamma(a) + math.lgamma(b) - math.lgamma(a + b)
-put("coin_neg_log_evidence", -(lBf(2 + 8, 2 + 4) - lBf(2, 2)), 3)
-put("rule_succession_3of3", (3 + 1) / (3 + 2), 1)
+# Sections 7 to 10 of this script (distribution to loss, proper scoring, MLE, MAP, the coin), the calibration data, the
+# temperature slider and the MAP triangle moved to ../../maximum_likelihood/src/recompute.py with sections A6 to A9 (2026-12-22).
 
 # ---------------- section 11: sampling ----------------
 put("exp_invcdf_u05_l2", -ln(1 - 0.5) / 2, 3)
 us = [0.2, 0.9, 0.5]; g = [-ln(-ln(u)) for u in us]
 E["gumbel_g"] = [round(v, 3) for v in g]; E["gumbel_zg"] = [round(a + b, 3) for a, b in zip(z, g)]
 E["exp_race_E"] = [round(-ln(u), 3) for u in us]
-def topp(pp, thr):
-    idx = sorted(range(len(pp)), key=lambda i: -pp[i]); keep = []; c = 0
-    for i in idx:
-        keep.append(i); c += pp[i]
-        if c >= thr: break
-    s = sum(pp[i] for i in keep)
-    return [round(pp[i] / s, 3) if i in keep else 0 for i in range(len(pp))]
-E["topp09"] = topp(p, 0.9)
 for T in (0.5, 2.0):
     e = [math.exp(v / T) for v in z]; s = sum(e); E["temp_%g" % T] = [round(v / s, 3) for v in e]
 # p^(1/T) equivalence
@@ -212,21 +124,6 @@ put("rep_sim_var_base", sb2 / n - (sb / n) ** 2, 1)
 # ---------------- handoff to statistics (numbers in handoff_statistics.md) ----------------
 put("h_unpaired_196", 1.96 * math.sqrt(2 * 0.25 / 500), 3)
 put("h_mcnemar_exact", 2 * sum(math.comb(45, i) for i in range(16)) / 2 ** 45, 3)
-
-# ---------------- calibration (real models, from inputs/calibration.json) ----------------
-here = os.path.dirname(os.path.abspath(__file__))
-cp = os.path.join(here, "inputs", "calibration.json")
-if os.path.exists(cp):
-    C = json.load(open(cp)); E["calib"] = {}
-    for mk, M in C["models"].items():
-        out = {}
-        for T, d in M["per_T"].items():
-            n = sum(b[0] for b in d["bins"])
-            ece = sum(abs(b[1] - b[2]) for b in d["bins"]) / n
-            out[T] = {"ece": round(ece, 4), "nll": round(d["nll"], 4)}
-        bestT = min(M["per_T"], key=lambda T: M["per_T"][T]["nll"])
-        E["calib"][mk] = {"T1": out["1.0"], "bestT": bestT, "best": out[bestT],
-                          "acc": round(M["top1_acc"], 4), "tokens": M["tokens"]}
 
 # ---------------- extra Reading numbers ----------------
 put("br_fpr05", 0.95 * 0.01 / (0.95 * 0.01 + 0.005 * 0.99), 3)
@@ -286,12 +183,6 @@ for i in range(1, 1001):
     u = r(); k = 0 if u < cdf2[0] else (1 if u < cdf2[1] else 2); s_ += fl[k]
     if i in CLT_N: run[i] = round(s_ / i, 4)
 E["lln_run"] = run
-# softmax temperature slider
-TEMPS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 5, 10]
-E["temps"] = {}
-for T in TEMPS:
-    e = [math.exp(v / T) for v in z]; s_ = sum(e); q = [v / s_ for v in e]
-    E["temps"]["%g" % T] = {"p": [round(v, 3) for v in q], "H": round(-sum(v * ln(v) for v in q if v > 0), 3)}
 # log-probabilities: a 100-token sentence at the tiny model's 0.090 per token
 put("sent100_log10", 100 * math.log10(p[2]), 1); put("sent100_ln", 100 * ln(p[2]), 1)
 # logsumexp on z + 998 = (1000, 999, 998): shift invariance
@@ -319,10 +210,6 @@ def bayes(b):
     prod = [b * tpr, (1 - b) * fpr]; ev = sum(prod)
     return {"prod": [round(v, 4) for v in prod], "evidence": round(ev, 4), "post": [round(v / ev, 3) for v in prod]}
 E["bayes3d"] = {"0.01": bayes(0.01), "0.2": bayes(0.2)}
-# Fig. 5, MAP on the triangle: counts cat 3, dog 1, sat 0; prior Dirichlet(2, 2, 2); posterior Dirichlet(5, 3, 2)
-cnt = [3, 1, 0]; al = [2 + c for c in cnt]; a0 = sum(al)
-E["map3d"] = {"mle": [round(c / sum(cnt), 3) for c in cnt], "map": [round((a - 1) / (a0 - 3), 3) for a in al],
-              "mean": [round(a / a0, 3) for a in al], "nll_sat_map": round(-ln(1 / 7), 3), "nll_sat_mean": round(-ln(al[2] / a0), 3)}
 # the sampler's first three draws (seed 2026, the page's generator): inverse CDF uses one uniform a draw, Gumbel-max three
 r = mulberry32(2026); inv = []
 for _ in range(3):
@@ -339,5 +226,6 @@ E["mvn3d_dens"] = [round(mvn_pdf(ra, ra, 0.8), 4), round(mvn_pdf(-ra, ra, 0.8), 
 # sampler step list: the typical error of cat's frequency, sqrt(p (1 - p) / n)
 E["smp_err_cat"] = {str(n): round(math.sqrt(p[0] * (1 - p[0]) / n), 4) for n in (10, 100, 1000, 10000)}
 
+here = os.path.dirname(os.path.abspath(__file__))
 json.dump(E, open(os.path.join(here, "expected.json"), "w"), indent=1)
-print(json.dumps({k: v for k, v in E.items() if k not in ("coin_steps",)}, indent=0)[:6000])
+print(json.dumps({k: v for k, v in E.items() if True}, indent=0)[:6000])

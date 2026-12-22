@@ -21,7 +21,9 @@ Khalid's answers (2026-12-21): from zero; maths for an AI/ML engineer first, but
 | Lesson 12 | PUBLISHED 2026-12-22 | passed in round 3, polish checked; old section N is Advanced AN |
 | Lesson 8 | PUBLISHED 2026-12-22 | passed in round 4 (targeted), polish checked; Notion 43e5c17b0d0d81eabd09d5fbd321c19a |
 | Lesson 16 | PUBLISHED 2026-12-22 | passed in round 5 (rounds 4 and 5 targeted), polish checked; statistics rebuilt in place, Notion page renamed; old section N is Advanced AN (14 is A13); A7 to A9 and the power half of the lab leave for lesson 17 |
-| Lessons 13, 18 | passed or in final polish 2026-12-22 | 13 maximum_likelihood is new (Notion 43e5c17b0d0d8123b68eefea3b3a1314); 18 rebuilds numerical_computing |
+| Lesson 13 | PUBLISHED 2026-12-22 | new page, passed in round 3, polish checked; Notion 43e5c17b0d0d8123b68eefea3b3a1314; Probability sections A6 to A9 moved here as A1 to A4; do not rerun its make_ledger.py (it read the old Probability ledger) |
+| Lesson 18 | final polish 2026-12-22 | passed in round 6 (rounds 5 and 6 targeted); rebuilds numerical_computing; round reports in ~/kb_data/math/review_work/l18/ |
+| Lesson 14 | first draft running 2026-12-22 | rebuilds information_theory; lesson 17: brief ready (brief_l17.txt) |
 | Lessons 9, 10 | first drafts running 2026-12-22 | 9 rebuilds linear_algebra, 10 rebuilds calculus_and_optimisation; their Further reading must quote "Averages and error bars" (35 min, plus 7 in closed asides) |
 
 Notes for later briefs (from the world's report and the lead's look at the drawings):

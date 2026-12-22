@@ -18,11 +18,9 @@ const near = (a, b, tol, m) => ok(Math.abs(+a - +b) <= tol, m + ': page ' + a + 
 // numbers written in the text (MathML splits formulas, so check the plain text of the page)
 const text = html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<annotation[^>]*>[\s\S]*?<\/annotation>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 const must = [E.bayes_precision, E.umb_post, E.umb_corr, E.umb_cov, E.tiny_entropy, E.tiny_entropy_bits, 'its lowest value', E.die_var, E.tot_var, E.binom_sd, E.pois_p3, E.beta22_sd,
-  E.bce_spam_pos, E.bce_spam_neg, E.gauss_nll, E.laplace_nll, E.pois_nll, E.pois_model_part, E.ps_log_07, E.ps_log_09, E.ps_log_05,
-  E.unb_var, E.ridge_mle, E.ridge_map, E.map_logit_coin, E.coin3_post_sd, E.coin3_tails_bayes, E.coin_neg_log_evidence, E.exp_invcdf_u05_l2,
+  E.exp_invcdf_u05_l2,
   E.mc_entropy_sd, E.mc_entropy_se100, E.gauss_peak_sd01, E.p_within_1sd, E.Phi1, E.gauss_peak_nll_sd01, '104.6', '240.8', '90.6%', '95.7%', '94.9%', '0.0205', '0.0206', '4.6 points', '1000.408', E.lse_shift_sum, E.lse_1000, ...E.lse_shift_e,
-  ...E.temps['2'].p, ...E.temps['0.5'].p,
-  ...E.gumbel_g, ...E.gumbel_zg, ...E.exp_race_E, ...E.exp_race_ratio, ...E.topp09.slice(0, 2), ...E.temp_2, ...E.is_weights, ...E.bigram_add1, ...E.tiny_cov[0]];
+  ...E.gumbel_g, ...E.gumbel_zg, ...E.exp_race_E, ...E.exp_race_ratio, ...E.temp_2, ...E.is_weights, ...E.tiny_cov[0]];
 const fmt = v => typeof v === 'number' ? (Number.isInteger(v) ? String(v) : v.toFixed(Math.max(2, (String(v).split('.')[1] || '').length))) : String(v);
 for (const v of must) { const s = typeof v === 'string' ? v : fmt(Math.abs(v)); ok(text.includes(s), 'text number ' + s) }
 ok(!/\bNaN\b|undefined/.test(text.replace('inf / inf = NaN', '').replace('NaN, and the run is lost', '')), 'NaN or undefined in static text');
@@ -50,21 +48,6 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   near(await ds('#rd-mvn-svg', 'l21'), E.chol_L[1][0], 1e-9, tag + ' cholesky l21'); near(await ds('#rd-mvn-svg', 'l22'), E.chol_L[1][1], 1e-9, tag + ' cholesky l22');
   for (const [id, v] of [['#rd-mvn-r', '-0.95'], ['#rd-mvn-a', '2'], ['#rd-mvn-b', '0.3'], ['#rd-mvn-r', '0']]) await setRange(id, v);
   ok(!/NaN|undefined/.test(await p.$eval('#rd-mvn-out', e => e.textContent)), tag + ' mvn controls');
-  // ---- Advanced: coin, both modes, every step
-  for (const m of ['bayes', 'mle']) {
-    await click('#rd-coin-seg button[data-m="' + m + '"]');
-    // five explained stretches of flips (2026-11-07): step i ends on frame STR[i]
-    const STR = [0, 3, 4, 8, 12];
-    for (let k = 0; k < STR.length; k++) {
-      await setRange('#rd-coin-ctl-s', k); const i = STR[k], s = E.coin_steps[i];
-      if (m === 'bayes') {
-        near(await ds('#rd-coin-svg', 'mean'), s.mean, 1e-9, tag + ' coin mean ' + i); near(await ds('#rd-coin-svg', 'lo'), s.lo, 1e-9, tag + ' coin lo ' + i);
-        near(await ds('#rd-coin-svg', 'hi'), s.hi, 1e-9, tag + ' coin hi ' + i); near(await ds('#rd-coin-svg', 'cb'), s.cum_bayes, 1e-9, tag + ' coin loss ' + i)
-      }
-      ok(!/NaN|undefined/.test(await p.$eval('#rd-coin-card', e => e.textContent)), tag + ' coin text ' + m + i);
-    }
-  }
-  for (const id of ['#rd-coin-ctl-b', '#rd-coin-ctl-f', '#rd-coin-ctl-p', '#rd-coin-ctl-p']) await click(id);
   // ---- Advanced: sampler
   for (const m of ['inv', 'gum']) {
     await click('#rd-smp-seg button[data-m="' + m + '"]');
@@ -81,23 +64,6 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
     ok(!/NaN|undefined|Infinity/.test(await p.$eval('#rd-clt-card', e => e.textContent)), tag + ' clt text ' + i);
   }
   for (const id of ['#rd-clt-ctl-b', '#rd-clt-ctl-f', '#rd-clt-ctl-p', '#rd-clt-ctl-p']) await click(id);
-  // ---- Advanced: temperature, every position
-  const TS = ['0.1', '0.25', '0.5', '0.75', '1', '1.5', '2', '3', '5', '10'];
-  for (let i = 0; i < TS.length; i++) {
-    await setRange('#rd-temp-t', i); const t = E.temps[TS[i]];
-    ok(await ds('#rd-temp', 'p') === t.p.map(v => v.toFixed(3)).join(','), tag + ' temp p T=' + TS[i]);
-    near(await ds('#rd-temp', 'h'), t.H, 1e-9, tag + ' temp H T=' + TS[i]);
-    ok(!/NaN|undefined|Infinity/.test(await p.$eval('#rd-temp-card', e => e.textContent)), tag + ' temp text ' + i);
-  }
-  await setRange('#rd-temp-t', 4);
-  // ---- Advanced: calibration (moved from its own tab, 2026-10-24)
-  for (const k of Object.keys(E.calib)) {
-    await click('#cal-seg button[data-m="' + k + '"]'); await setRange('#cal-t', 10);
-    near(await ds('#cal-svg', 'ece'), E.calib[k].T1.ece, 1e-4, tag + ' cal ' + k + ' ECE'); near(await ds('#cal-svg', 'nll'), E.calib[k].T1.nll, 1e-4, tag + ' cal ' + k + ' NLL');
-    ok(await ds('#cal-svg', 'bestT') === E.calib[k].bestT, tag + ' cal ' + k + ' best T');
-    for (const v of [0, 30, 11]) await setRange('#cal-t', v);
-    ok(!/NaN|undefined/.test(await p.$eval('#rd-cal-card', e => e.textContent)), tag + ' cal text ' + k);
-  }
   await p.screenshot({ path: path.resolve(here, '../.shots/check-read-' + tag + '.png') });
   // ---- Distribution explorer
   await click('button[data-t="t-dist"]');
@@ -131,7 +97,7 @@ for (const motion of ['no-preference', 'reduce']) {
   const p = await b.newPage(); await p.setViewport({ width: 920, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: motion }]);
   await p.goto('file://' + file); await p.click('#tabs button[data-t="t-adv"]'); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto('file://' + file); await p.click('#tabs button[data-t="t-adv"]'); // open on the Reading tab
-  for (const [card, ctl] of [['#rd-clt-card', '#rd-clt-ctl'], ['#rd-coin-card', '#rd-coin-ctl'], ['#rd-smp-card', '#rd-smp-ctl']]) {
+  for (const [card, ctl] of [['#rd-clt-card', '#rd-clt-ctl'], ['#rd-smp-card', '#rd-smp-ctl']]) {
     await p.$eval(card, e => e.scrollIntoView({ block: 'center' })); await new Promise(r => setTimeout(r, 2500));
     const playing = await p.$eval(ctl + '-p', e => /Pause/.test(e.textContent)), moved = await p.$eval(ctl + '-s', e => e.value !== '0');
     if (motion === 'reduce') ok(!playing && !moved, 'reduced motion: ' + card + ' moved by itself');
