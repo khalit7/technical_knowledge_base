@@ -56,3 +56,17 @@ Rejected: a prefix-routing before/after (the parent root draws it, section 9; LL
 | Who-does-what grid | section 8, beside Choosing | 2D static | a matrix reads flat |
 | Memory to scale | section 1 | 2D static | bars to scale read flat |
 Rejected for 3D: the goodput curves, the EP load bars, the time axis of Fig. 7 (all axes of numbers). No photo: the page is about software and layouts; the hardware it runs on (an HGX server, an NVL72 rack, InfiniBand cabling) is photographed on Interconnects and scaling, which this page links.
+
+## 2026-12-22: lesson 11 (Reading tab)
+| Figure | Kind | Why this form |
+|---|---|---|
+| `l11-puz` the second card spent two ways | bars, two groups | the puzzle in one look |
+| `l11-cur` service against token time, one line per layout | curves | the trade needs both axes; a table beside it has the values |
+| `l11-tp` one small layer on two cards | stepped drawing with numbers | what each card holds and sends is a sequence |
+| `l11-cross` one step, predicted and measured | stacked bars | the crossing beside the work it saves |
+| `l11-room` memory of each card, to scale | bars | "does not fit" is a length |
+| `l11-pipe` two stages over time | stepped timeline | the bubble is an empty box |
+| `l11-c14` the 14B three ways | curves | same axes as `l11-cur` |
+| `l11-ep` one token over 32 GPUs | static drawing | published layout; the Advanced tab has the 3D stage |
+| `l11-ga`, `l11-gb` arrival of tokens, 16 chats | measured timelines | the pauses are the point |
+| Rejected: a link-speed slider | | three rows of a table say it |

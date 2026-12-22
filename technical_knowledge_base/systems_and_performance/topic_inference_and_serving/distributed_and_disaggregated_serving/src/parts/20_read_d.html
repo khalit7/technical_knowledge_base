@@ -1,57 +1,47 @@
-<div class="s3sp"><div class="s3R"><div id="stg-ep"></div></div><div class="s3L"><section id="dd-s5">
-<h2>5. Expert parallelism at serve time: tokens fly to their experts</h2>
-<p>A <dfn>mixture-of-experts</dfn> (MoE) layer replaces the MLP with many smaller experts and a router that sends each token to a few of them (the layer itself, routing and its training-time balancing are on {{Mixture of experts|n:3fd5c17b0d0d81fda06bf955af7c2b58}}). DeepSeek-V3 (and R1) has 256 routed experts per MoE layer, picks 8 per token, and has 58 MoE layers: 671 billion parameters in all, 37.6 billion used per token as the hardware course's calculator model counts them from the {{config.json|https://huggingface.co/deepseek-ai/DeepSeek-V3/blob/main/config.json}} (DeepSeek rounds to 671B and 37B). Most of the weights are experts, and any one token touches a few percent of them.</p>
-<p>At serve time each GPU gets a few experts, and the attention layers usually run data-parallel (section 2), each GPU attending over its own users. Every MoE layer then needs two <dfn>all-to-alls</dfn>: <em>dispatch</em> (each token's hidden state to its 8 experts' GPUs) and <em>combine</em> (the 8 results back).</p>
-<div class="fm"><div class="eq">bytes per token per MoE layer = k &times; hidden &times; (1 byte FP8 dispatch + 2 bytes BF16 combine)</div>
-<p class="small">DeepSeek-V3: 8 &times; 7,168 &times; 3 = <span id="dd-s5-pl"></span> per token per layer; over 58 MoE layers, <span id="dd-s5-pt"></span> per token, about twice what tensor parallelism moves for the dense 70B model. FP8 dispatch and BF16 combine are what DeepSeek uses ({{inference system overview|https://github.com/deepseek-ai/open-infra-index/blob/main/202502OpenSourceWeek/day_6_one_more_thing_deepseekV3R1_inference_system_overview.md}}). <span class="der">derived</span></p></div>
-<p>Unlike tensor parallelism, much of this traffic can be overlapped: while one micro-batch's tokens are in flight, another micro-batch computes (DeepSeek's "dual-batch overlap"). That is why expert parallelism can cross servers where tensor parallelism cannot, and why it has its own communication libraries. DeepEP, DeepSeek's, had "normal" kernels for prefill (large batches, bandwidth-bound) and "low-latency" kernels for decode (pure RDMA); on H800s with 400 Gb/s cards its v1 README reported dispatch of 128 tokens in 77 &micro;s at EP 8 and 194 &micro;s at EP 256 ({{DeepEP v1.2.1 README|https://github.com/deepseek-ai/DeepEP/blob/v1.2.1/README.md}}, 2025-09-16, vendor; the current README is a rewrite, "V2.5", without these tables). vLLM exposes the same split as <code>--all2all-backend deepep_high_throughput</code> or <code>deepep_low_latency</code> ({{config/parallel.py L44-56|https://github.com/vllm-project/vllm/blob/v0.31.0/vllm/config/parallel.py}}).</p>
-
-<p class="small mute">Fig. 5: four GPUs drawn; DeepSeek's decode units use 144. One token on GPU 0 picks 8 experts; three of its trips are drawn. Dispatch carries the hidden state in FP8 (7,168 bytes per expert), combine brings the result back in BF16 (14,336 bytes). <span class="der">derived</span> from DeepSeek-V3's config.</p>
-<ol class="sx" id="sx-ep">
-<li><b>Attention stays home.</b> Each GPU runs attention, data-parallel, over its own users with their own KV cache; the 256 routed experts of each MoE layer are spread over the GPUs, 64 each when four are drawn.</li>
-<li><b>Dispatch.</b> A token on GPU 0 picks its 8 experts; its hidden state travels in FP8, 7,168 bytes to each chosen expert, most of them on other GPUs.</li>
-<li><b>Combine.</b> Each expert's result comes back in BF16, 14,336 bytes, and the eight are summed on GPU 0: 172,032 bytes per token per MoE layer, 9.98 MB per token over 58 layers.</li>
-<li><b>Hide it behind compute.</b> Two micro-batches take turns: while one's tokens are in flight to their experts, the other computes attention (DeepSeek's dual-batch overlap). This is why expert parallelism can cross servers where tensor parallelism cannot.</li>
-</ol>
-</section></div></div>
-<div class="s3sp"><div class="s3L"><section id="dd-s5b">
-<h3>The catch: the busiest GPU sets the pace</h3>
-<p>The router decides where tokens go, not the scheduler, and some experts are far more popular than others. Every GPU must finish its experts before the combine, so a step lasts as long as the most loaded GPU. Measured here on a real MoE (IBM's Granite 3.1 1B-A400M, 32 experts, 8 per token, on WikiText-2): <span id="dd-s5-imb"></span></p>
-<p><dfn>Redundant experts</dfn> are the fix DeepSeek published: copy the hottest experts onto extra slots and pack the copies so every GPU carries about the same load. Their {{EPLB|https://github.com/deepseek-ai/EPLB}} (Expert Parallelism Load Balancer) does it greedily from recent load statistics: replicate whichever expert has the highest load per copy until the slots run out, then fill GPUs heaviest-first. A hierarchical variant first balances groups of experts across servers (for prefill), a global one ignores groups (for decode). vLLM turns it on with <code>--enable-eplb</code>. The chart replays the real router's choices on 4 or 8 simulated GPUs; the balancer plans on the first half of the text (the <b>history</b>) and is judged on unseen batches from the second half (the <b>traffic</b>). Predict first: on one unseen 512-token batch, does EPLB still bring the busiest GPU close to the mean?</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="dd-card" id="dd-ep-lab"><h4>Default placement against EPLB, judged on traffic the balancer never saw</h4>
-<div class="ep-ctl">
-<label>GPUs <select id="ep-g"><option value="4">4</option><option value="8" selected>8</option></select></label>
-<label>Redundant experts <select id="ep-r"></select></label>
-<label>Layer <select id="ep-l"></select></label>
-<label>Judge on <select id="ep-w"></select></label>
-</div>
-<div class="ep-plot" id="ep-plot"></div>
-<div class="ep-leg"><span style="--sw:var(--c2)">default placement (expert e on GPU e &divide; experts per GPU)</span><span style="--sw:var(--c1)">EPLB placement</span><span style="--sw:var(--ink)">mean load (dashed)</span></div>
-<div class="ep-res" id="ep-res"></div>
-<p class="small" id="ep-say"></p>
-<p class="small mute">Averaged over all 24 layers and every unseen 512-token batch on 8 GPUs, the busiest GPU carries 1.52 times the mean load with the default placement, 1.22 with EPLB packing alone and 1.17 with 16 redundant experts: balance planned on history helps, but small batches stay uneven. <span class="meas">measured here</span></p>
-</div></div></div></div>
-<div class="s3sp"><div class="s3L"><section id="dd-s5c">
-<p>How EPLB reaches its placement, one decision at a time, on the history of the layer chosen above with its GPUs and redundant experts: each spare slot first goes to the expert with the most load per copy, then every copy is placed, heaviest first, on the lightest GPU that still has a free slot. The stepper opens on the finished plan; step back or drag the scrubber to watch it being built.</p>
-<details class="dp"><summary>The routing data, and every layer under every setting <span class="mute">(measured here)</span></summary><div class="b">
-<p class="small" id="ep-data"></p>
-<div class="tw"><table class="ep-tbl" id="ep-tbl"></table></div>
-<p class="small mute" id="ep-tnote"></p>
-<p class="small">The {{DeepSeek page|n:3c65c17b0d0d81a2ae7ec6796947a235}} steps through EPLB's README example on toy numbers; this one runs the unchanged code on measured routing.</p>
-</div></details>
-
-</section></div>
-<div class="s3R"><div class="s3side"><div class="dd-card" id="ep-an-card"><h4>How EPLB decides: copies to the hottest experts, then heaviest copy to the lightest GPU</h4>
-<div class="ep-plot" id="ep-an"></div>
-<div class="an-ctl" id="ep-an-ctl"></div>
-<div class="an-cap" id="ep-an-cap"></div>
-<p class="small mute">EPLB's global policy on the chosen layer's history, one decision per step, with the GPUs and redundant experts chosen above.</p></div></div></div></div>
-<section id="dd-s5d">
-<h3>What a production deployment looks like</h3>
-<p>DeepSeek's own V3/R1 service, as of February 2025 <span class="vend">vendor</span>: prefill units of 4 servers (32 H800s, expert parallelism 32, each GPU holding 9 routed experts and 1 shared expert, with 32 redundant experts) and decode units of 18 servers (144 GPUs, expert parallelism 144, 2 routed experts and 1 shared expert per GPU), so prefill and decode are also disaggregated (section 6). DeepSeek has since released the engine itself: {{DeepInfer|https://github.com/deepseek-ai/DeepInfer}} (Apache 2.0, October 2026) is the offline-inference release of "the high-performance inference framework that powers DeepSeek's large-scale production services", originally built mostly on vLLM, and it serves one model, DeepSeek-V4.1-Flash, on NVIDIA SM100 (Blackwell) and Huawei Ascend 950. Its layout is this section's: data-parallel attention with balanced context parallelism, experts spread by expert parallelism and balanced by EPLB, on DeepSeek's FlashMLA, DeepGEMM and DeepEP kernels. What it withholds is everything above one engine: the KV cache system, prefill/decode disaggregation and load balancing across replicas are not in the release, so whoever serves it at scale still builds sections 2, 6 and 8 themselves. Its README gives no throughput in text, only Pareto charts (prefill on 4 SM100 GPUs, decode on 64). The open re-creations of this layout (SGLang on 96 H100s, llm-d's wide-EP path, TensorRT-LLM's wide-EP on GB200 NVL72) are on {{SGLang|n:3c65c17b0d0d81e691e4ce9f9b5d1fad}} (section 9, with its two-batch overlap, vendor figures) and in section 8. TensorRT-LLM's team adds a caution: "if the MoE GroupGEMM computation is not the bottleneck, then large-scale EP may not help much" ({{wide-EP blog, part 1|https://github.com/NVIDIA/TensorRT-LLM/blob/main/docs/source/blogs/tech_blog/blog04_Scaling_Expert_Parallelism_in_TensorRT-LLM.md}}, vendor).</p>
-<details class="dp"><summary>DeepSeek's reported throughput and margin, and the slot check <span class="mute">(vendor, derived)</span></summary><div class="b">
-<p>DeepSeek reported about 73.7k input tokens per second per server during prefill and 14.8k output tokens per second per server during decode, and a 545% theoretical cost-profit margin at R1 prices that their actual revenue did not reach ({{inference system overview|https://github.com/deepseek-ai/open-infra-index/blob/main/202502OpenSourceWeek/day_6_one_more_thing_deepseekV3R1_inference_system_overview.md}}, 2025-03-01).</p>
-<p class="small">Check: 4 servers &times; 8 GPUs &times; 9 experts = 288 = 256 + 32, and 18 &times; 8 &times; 2 = 288: both units hold every expert once plus 32 copies. <span class="der">derived</span></p>
-</div></details>
+<div class="s3sp"><div class="s3L">
+<section id="l11-crs">
+<h2><span class="num">3</span>The cost of crossing: why is half the work not half the time?</h2>
+<p class="dl-def"><b>The cost of crossing</b> is the time the cards spend exchanging partial results: a fixed part for each message, plus its bytes divided by the speed of the link. Splitting halves the work of a step and adds this.</p>
+<p><b>First the road.</b> On the desk both cards sit on <b>PCIe</b>, the general-purpose connection between a computer's parts. NVIDIA's data-centre cards can also be joined by <b>NVLink</b>, a private and much wider road. And these consumer cards cannot write into each other's memory: they lack <b>peer-to-peer</b> access, so every message goes through the computer's own memory, down from one card and up to the other. Each card is run by its own program; the two meet in <b>shared memory</b>, a piece of that memory which both programs can read.</p>
+<p>What one all-reduce costs on that road, measured with no model at all:</p>
+<div class="tw"><table class="dl-t"><thead><tr><th>Tokens in the step</th>@@ar_h@@</tr></thead><tbody><tr><td>Bytes in the message</td>@@ar_b@@</tr><tr><td>Time, &micro;s (millionths of a second)</td>@@ar_t@@</tr></tbody></table></div>
+<p>The first message costs @@ar1@@ &micro;s for 7 KB, almost all of it the fixed part. The last is bytes: @@ar2048@@ MB in @@ar2048t@@ &micro;s, @@ar_gbs@@ GB/s.</p>
+<p><b>One user's token, by hand.</b> One card takes @@one1@@ ms: @@floor7@@ to read the weights and @@rest7@@ for everything else (starting the work, choosing the token). On two cards the read halves, the rest does not, and 57 small messages are added:</p>
+<div class="fm"><p class="eq">@@floor7@@ &divide; 2 + @@rest7@@ + 57 &times; @@ar1@@ &micro;s = @@half7@@ + @@rest7@@ + @@cr1@@ = @@pred1@@ ms &nbsp; (measured: @@tp1@@)</p></div>
+<p>So crossing is cheap for one user. Twice as fast would be @@tw_half@@ ms, and @@tw_lost@@ ms are missing: @@tw_rest@@ from the part that was never halved, @@cr1@@ from the crossing, and @@tw_un@@ we cannot explain (one token's scores are only about @@sc1@@ of it).</p>
+<p><b>A prompt of 2,048 tokens, by hand.</b> One card reads it in @@p2048_one@@ ms, nearly all of it arithmetic. Two cards halve that and send 57 messages of @@ar2048@@ MB:</p>
+<div class="fm"><p class="eq">@@p2048_one@@ &divide; 2 + 57 &times; @@ar2048t@@ &micro;s = @@p2048_half@@ + @@cr2048@@ = @@p2048_pred@@ ms &nbsp; (measured: @@p2048_tp@@)</p></div>
+<p>The crossing eats what the second card won. So what matters is the <b>tokens in a step</b>, not the number of users.</p>
+<p><b>A step for 256 people, by hand.</b> With no prompt to read, the step has 256 tokens. Lesson 0's rule put weights and caches together in one read. In a big batch the caches are read in a turn of their own, between the matrix products, so they add ({{lesson 3, section 5|n:43c5c17b0d0d814e9431da6e8c3da86e#cb-trade2}}):</p>
+<div class="tw"><table class="dl-t"><thead><tr><th>ms</th><th>One card</th><th>Two cards</th></tr></thead><tbody>
+<tr><td>Arithmetic, 256 &times; 14.14 GFLOP &divide; 220.7 TFLOP/s (hides the @@floor7@@ of reading the weights)</td><td class="n">@@ca@@</td><td class="n">@@ca2@@</td></tr>
+<tr><td>Reading 256 people's caches</td><td class="n">@@ck@@</td><td class="n">@@ck2@@</td></tr>
+<tr><td>The rest (one card's 25.5 less the rows above), not halved</td><td class="n">@@cr@@</td><td class="n">@@cr@@</td></tr>
+<tr><td>Crossing, 57 &times; @@ar256t@@ &micro;s</td><td class="n">0</td><td class="n">@@cr256@@</td></tr>
+<tr><td><b>Sum</b></td><td class="n">@@c1@@</td><td class="n">@@cp@@</td></tr>
+<tr><td>Measured</td><td class="n">@@c1@@</td><td class="n">@@c2@@</td></tr>
+</tbody></table></div>
+<p>Of the missing @@cgap@@ ms, about @@ag_r@@ are likely the exchange of scores. So these plain steps lose a little on two cards, and the steps that also carry prompts win a little (about @@bp2@@ ms against @@bp1@@). Together, the split serves 256 users no better than one card.</p>
+<p><b>A test that could fail.</b> If crossing is the cause, a slower road must slow a step by 57 times what it adds to one message. We made the two programs talk through the operating system's network code, as if they sat in two computers: one token took @@sock_got@@ ms longer (predicted @@sock_add@@), the prompt @@sock_pgot@@ (predicted @@sock_padd@@, so somewhat more).</p>
+<details class="why"><summary>The numbers of the two checks</summary><div>
+<div class="tw"><table class="dl-t"><thead><tr><th></th><th>One message: shared memory &rarr; network code</th><th>Predicted: 57 &times; the difference</th><th>Measured change of the step</th></tr></thead><tbody>
+<tr><td>One token</td><td class="n">@@ar1@@ &rarr; @@sock1@@ &micro;s</td><td class="n">+@@sock_add@@ ms</td><td class="n">@@tp1@@ &rarr; @@tps1@@ = +@@sock_got@@ ms</td></tr>
+<tr><td>A prompt of 2,048 tokens</td><td class="n">@@ar2048t@@ &rarr; @@sock2048@@ &micro;s</td><td class="n">+@@sock_padd@@ ms</td><td class="n">@@p2048_tp@@ &rarr; @@ps2048@@ = +@@sock_pgot@@ ms</td></tr>
+</tbody></table></div>
+<p>The small message varied between rounds (@@sock_lo@@ to @@sock_hi@@ &micro;s), so the prediction for one token is really +@@sock_addlo@@ to +@@sock_addhi@@ ms; the measured change lies inside. We did not trace the prompt's extra.</p>
+<p>The step for 256: the caches are 256 &times; 640 tokens &times; 56 KiB at @@bw@@ GB/s (640: the prompt and, on average, half the answer). The scores (section 2's closed note) are @@ag_mb@@ MB from each card, @@ag_ms@@ ms at the all-reduce's @@ar_gbs@@ GB/s: calculated, not timed.</p></div></details>
+<p class="slogan">Work divides; crossings add up.</p>
+<p class="wrong"><b>Tempting, but wrong:</b> "tensor parallelism is bad for throughput." It is bad <i>on a slow road</i>. On NVLink a split can even beat copies, while each copy has few users: for a 70B on eight H200s (data-centre cards of 141 GB) and 64 users, the Advanced tab calculates @@adv_tp@@ tokens a second against @@adv_rep@@. In a real crowd, whose prompts are read in the same steps, copies win again: there from about @@turn1@@ users per copy.</p>
+<details class="why"><summary>Why does NVLink change the answer, and why do copies win again?</summary><div><p>NVLink is rated at 450 GB/s, @@nvl_x@@ times the @@ar_gbs@@ GB/s we measured. A real all-reduce gets less than the rating, but the 64 ms above would shrink to a few. With 64 users a copy has 8, and every copy reads all its weights for those 8; the split's one read serves all 64. With a crowd every copy's read is shared by many too, and only the split still pays for crossing. All of this is calculated, not run: fp8, prompts of 2,000 tokens, half of each already cached, answers of 300 (A4). The @@adv_tp@@ and @@adv_rep@@ count answers only; on that count the copies would draw level only near @@turn0@@ users each, more than the @@turncap@@ a copy's cache holds.</p><p>For a 70B model in fp8 (72.7 GB) on the same eight H200s, the Advanced tab's planner gives 5.9 ms per token against 21.1 on one: 3.6 times faster on eight cards, not eight times (A3, calculated): a part never divides.</p></div></details>
+<details class="why"><summary>Why only @@ar_gbs@@ GB/s, when a plain copy between the cards reaches @@copy_gbs@@?</summary><div><p>Likely because an all-reduce does more than a copy: the cards swap halves, add them, and swap the sums. We did not measure its parts.</p></div></details>
+<details class="why"><summary>Why not send while computing, and hide the crossing?</summary><div><p>For the same tokens there is nothing to compute meanwhile: the next multiplication needs the sum. A second group of requests could fill the wait in principle. Section 6 shows a service that does this for its experts. Our runs did not.</p></div></details>
+<details class="dl-chk"><summary>Check yourself (optional)</summary><div><p>One user, but the model has 80 layers. On this desk, about how many ms per token does crossing add?</p><details><summary>Answer</summary><div>2 &times; 80 + 1 = 161 messages; at about @@ar1@@ &micro;s each, @@chk80@@ ms. (A bigger model's messages are wider, but at one token the fixed part dominates.)</div></details></div></details>
+<p class="recap"><b>So far:</b> a split step costs half the work, plus the part that does not divide, plus 57 all-reduces: cheap with one token in the step, ruinous here with 2,048. So why would anyone split on such a machine? Next: because sometimes there is no choice.</p>
+<p class="srcs">Sources: <code>src/code/mg_link.py</code> &rarr; <code>src/runs/mg_link.json</code> (NCCL, NVIDIA's library for such exchanges, through shared memory; median of 7 rounds); prompts: one request alone, 8 a run, 3 runs (<code>mg_one.json</code>, <code>mg_tp2.json</code>); the slower road: <code>mg_tp2sock.json</code>. The step for 256: the median gap between two tokens at 256 users; steps with prompts: the gap that one in ten exceeds. NVLink's 450 GB/s each way is NVIDIA's rating for the H100 (more on roads: {{Connecting GPUs in a node|n:43a5c17b0d0d81e3a690d53e7e62cb29}}). The planner's 7,949 and 2,796 count the input table as read; without it, 8,018 and 2,865.</p>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">Where the time of one step goes: one card, two cards predicted, two cards measured</div>
+<p class="setup">The 7B in bf16. Top: one token for one user. Middle: one prompt of 2,048 tokens. Bottom: a step with 256 people's tokens. The predictions use one card's time, lesson 3's counts and the message times of the table.</p>
+<div id="l11-cross" class="l11-fig"></div>
+<p class="an-cap">Orange is the crossing. In the top group it is a sliver; in the other two it eats the work that was saved.</p>
+</div></div></div></div>

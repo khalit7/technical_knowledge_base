@@ -1,4 +1,4 @@
-// ---- Scene, section 2 (Fig. 2): NVIDIA Dynamo's KV-aware router choosing among three workers. The cost is Dynamo's formula (routing concepts doc):
+// ---- Scene, A2 (Fig. A2): NVIDIA Dynamo's KV-aware router choosing among three workers. The cost is Dynamo's formula (routing concepts doc):
 // prefill weight x max(0, prompt blocks - cached blocks) + decode blocks carried + the request's own blocks, weight 1, no prefill in progress.
 // One request with a 2,000-token prompt = 125 blocks of 16 tokens (one glass cell per block); worker A caches 112 of them. Loads are illustrative. ----
 (function(){
@@ -37,7 +37,7 @@
     if(k===3)flowTo(0,e);
     if(k===4){flowTo(0,1-win*Math.min(1,(e-.5)*4));if(win)flowTo(1,Math.min(1,(e-.5)*3))}
   }
-  const st=S3.stage({id:'stg-rt',list:'sx-rt',fig:'Fig. 2 · a KV-aware router weighs cache against load',cam:[.1,.82],bounds:[[-4.7,0,-1.5],[4.9,1.2,3.6]],aspect:.52,dur:1500,hold:4800,draw,
+  const st=S3.stage({id:'stg-rt',list:'sx-rt',fig:'Fig. A2 · a KV-aware router weighs cache against load',cam:[.1,.82],bounds:[[-4.7,0,-1.5],[4.9,1.2,3.6]],aspect:.52,dur:1500,hold:4800,draw,
     view:k=>k===0?{cam:[.1,.7],bounds:[[-3,0,1.6],[3,.6,3.7]]}:null,margin:w=>w<520?[16,10,14,10]:[22,18,18,18]});
   (window.DDSTG=window.DDSTG||{})['stg-rt']=st;
 })();

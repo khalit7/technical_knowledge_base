@@ -1,4 +1,4 @@
-// ---- Reading section 7, the disaggregation grid (moved from the old Disaggregation lab tab): every number from window.DDP (src/pd/pd_sim.py -> out/pd_grid.json, compacted by gen_data.py) ----
+// ---- Reading A7, the disaggregation grid (moved from the old Disaggregation lab tab): every number from window.DDP (src/pd/pd_sim.py -> out/pd_grid.json, compacted by gen_data.py) ----
 (function(){
   const P=window.DDP;if(!P||!document.getElementById('pd-plot'))return;
   const $=id=>document.getElementById(id);

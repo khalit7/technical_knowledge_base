@@ -1,4 +1,4 @@
-// ---- Reading section 7: the simulated grid summarised from window.DDP (same goodput rule as the lab) ----
+// ---- Reading A7: the simulated grid summarised from window.DDP (same goodput rule as the lab) ----
 window.DDGP=function(P,w,k,i,j){const W=P.workloads[w],rs=W.res[k],NT=P.tpots.length;let g=0;for(let r=0;r<rs.length;r++){if(rs[r][i*NT+j]>=0.9)g=W.rates[r];else break}return g};
 window.DDBEST=function(P,w,i,j,x){let b=0,kb='';for(let p=1;p<P.gpus;p++){const k=p+'P'+(P.gpus-p)+'D:'+(x||'nic400'),g=window.DDGP(P,w,k,i,j);if(g>b){b=g;kb=k}}return {g:b,k:kb}};
 (function(){

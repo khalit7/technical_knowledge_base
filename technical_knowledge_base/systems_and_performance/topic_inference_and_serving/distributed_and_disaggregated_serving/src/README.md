@@ -1,4 +1,62 @@
-# src: Distributed and disaggregated serving
+# src: More than one GPU: parallel and disaggregated serving
+
+Lesson 11 of the inference and serving course since 2026-12-22; before that "Distributed and disaggregated serving". `bash build.sh` writes `../index.html`.
+
+## Rebuilt as lesson 11 (2026-12-22)
+
+**What changed.** A from-zero lesson replaced the reference page in the Reading tab: eight sections on two RTX 5090s with the 7B and the 14B (plan: `lesson_plan.md`). The earlier Reading is the Advanced tab, whole, renumbered A0 to A9 and Depth, with its ids (`dd-s1` and so on) unchanged, so links to a section id still work once the tab is open.
+
+**Reading time** (`html_utils/audit_pages.mjs`, 230 words a minute): before, Reading 41 min core plus 21 closed, Further reading 3. After, Reading 33 plus 9 (33 plus 4 before review round 2: numbers moved into closed asides), Advanced 42 plus 21, Further reading 3. The core path fell because the reference material moved to Advanced; nothing was cut from it.
+
+**Runs** (vLLM 0.35.0, bf16 unless said, FlashAttention 2, 512 random tokens in and 256 out, 3 repeats, bench lock held as inf-l11):
+
+| Step of `code/mg_run.py` | What | Output |
+|---|---|---|
+| `link` (`code/mg_link.py`) | all-reduce between the cards by size, through shared memory and through sockets; plain copies | `runs/mg_link.json` |
+| `one`, `tp2`, `pp2`, `rep2` | the 7B on one card, cut across layers, in two stages, as two servers | `runs/mg_*.json` |
+| `tp2sock` | the cut with shared memory switched off: the slower road that must slow the step | `runs/mg_tp2sock.json` |
+| `b14tp2`, `b14pp2`, `b14fp8` | the 14B: prompts at TP 2 (its sweep is the world's `big14.tp2`), two stages, fp8 on one card | `runs/mg_b14*.json` |
+| `pd`, `pdsweep` | prefill on card 0, decode on card 1 (NixlConnector), against two servers: chats with documents, and the plain sweep | `runs/mg_pd.json`, `mg_pdsweep.json` |
+
+`mg_run.py` refuses to start a step when one of its ports already answers. The first `b14fp8` run (2026-12-22, about 10:25 to 10:36) was disturbed by another session's tests (refused requests to its port 10:27:20 to 10:29:50, CPU load 10:30:30 to 10:30:47), so the whole step was run again; the disturbed file is kept outside the repo, `l11/mg_b14fp8_DISTURBED_*.json`, and nothing on the page uses it. Tokens a second at 1, 16, 64 and 256 users: disturbed 89, 1,102, 2,529, 2,333; clean 89, 1,104, 2,533, 2,385. The two servers also started with different cache room (57,344 against 61,952 tokens), the likely cause of the change at 256. `pd` was run twice as well: the first run kept the chunk times of one card only.
+
+NIXL (nixl 1.6.0 and nixl-cu13 1.6.0) sits in `~/kb_data/inference/l11/pylib`, apart from the course's shared environment; the disaggregating router of `mg_run.py` is a small client, not a product. `code/mg_numbers.py` turns the runs into every `@@key@@` of the Reading tab and the figures' data, and stops the build when a claim the text makes no longer holds.
+
+**Corrected in the old material**: DeepSeek-V3's active weights (37.6 to 36.6 billion multiplied); the planner's embedding table counted as read (21.6 to 21.1 ms on one H200, 6.0 to 5.9 ms at TP 8: said at the top of Advanced, figures unchanged because they come from the shared planner); "PP 8 takes as long as one GPU" beside 21.4 against 21.6 explained; NVLink 4 named for H100 and H200; two announcements of 1 December 2026 moved from the prose into a dated closed block; vLLM's "DOES NOT improve throughput" read again 2026-12-22; pointers into rebuilt lessons (batching, interconnects, SGLang).
+
+**Review round 1 (2026-12-22)**: the opening, section 8, the summary and the motto now give one answer (fewer bytes and guessing first, then copies or a split); section 4's memory sums close (table from vLLM's logs, cap 28.22 GiB of 31.36, not 0.9 of nvidia-smi's 31.84); section 5 says who forms the groups (vLLM's source) and counts the token's way back; section 6 starts from four experts on two cards; section 7 gives the transfer's share of the hand-over (4.8 GB/s, from `mg_pdsweep.json`; the decode server's log agrees). Outcome sentences are built and checked in `code/mg_claims.py`.
+
+**Review round 2 (2026-12-22)**: the short rules say compared with what and at what load (sections 1, 5, 7, 8 and the summary); sections 4, 6 and 7 lose numbers from the main line to closed asides (section 4 one table with two cases, section 6 three DeepSeek numbers, section 7 one document as one sum); the 7B's fp8 times come from lesson 8's three runs (`q8_fp8.json`), not the world's single run; one more batch in flight per extra stage (vLLM's `max_concurrent_batches`); Splitwise's 1.4 times is its design with A100s for both phases (its section VI.C); people being answered at a time are calculated from the runs (requests a second x mean time from first to last token); the NVLink crowd figure is the Advanced planner's.
+
+**Review round 3 (2026-12-22)**: section 3 has a third hand calculation, a step with 256 people's tokens (parts from lesson 3's counts, the step from the median gap between tokens: 25.5 ms on one card, 23.4 predicted and 27.4 measured on two; about 3 of the missing 4 ms are likely the exchange of scores, calculated only), as a third group in its figure, and the slower-road table is an aside; the NVLink claim is limited to few users per copy (the planner's copies overtake at about 1,230 users in all with answers only, about 130 with prompts); section 6's full-size part uses only 256 experts, 8 chosen, 32 GPUs, and says that DeepSeek gives no times for the hidden trip; people being answered at a time are scaled to 256 users (122 and 113).
+
+**Review round 4 (2026-12-22)**: section 3 says why the weights' read is hidden and the caches' read adds (lesson 3, section 5) and gives the turning point of copies against a split on NVLink (`mg_numbers.py` runs the Advanced planner); section 2 names the exchange of scores in its main line; section 6 uses DeepSeek's published profiler trace (`code/mg_trace.py`, `runs/mg_trace.json`: 13 ms a trip, 7% of the time only trips); section 7 says that the writing card runs the prompt's last token again (vLLM 0.35.0's scheduler sets the computed count to the prompt minus one) and that the router drops the reading card's token; the long pause is at the first document's hand-over, not the first of all.
+
+**Final polish (2026-12-22, after round 5)**: on NVLink copies win again from about 16 users per copy when prompts are read in the same steps; on answers alone they would draw level only near 160, more than the 141 a copy's cache holds, so the page no longer says that they win there. The step for 256 people is a table in section 3. Section 2's small matrices changed (token (1, 2), middle (4, 2, 1, 5), out (13, 8)), so that no half equals the token. The trace's computing (about 16 ms per layer and group) stands beside its 13 ms trips.
+
+**Old section to new place** (other pages link by section number):
+
+| Old section | Now |
+|---|---|
+| The idea in one screen (Fig. 1) | Advanced A0 (Fig. A1); the idea in Reading's opening and section 8's table |
+| 1 Why one GPU stops being enough | Reading 1 and 4; Advanced A1 |
+| 2 Replicas, and routing for the cache | Reading 1; Advanced A2 (Dynamo's rule, Fig. A2); routing is lesson 12's |
+| 3 Tensor parallelism | Reading 2 and 3; Advanced A3 (Fig. A3a) |
+| 4 Pipeline parallelism; one step, four layouts; laptop runs | Reading 5; Advanced A4 (Figs. A3b, A4) |
+| 5 Expert parallelism, EPLB, DeepSeek's deployment | Reading 6; Advanced A5 (Fig. A5) |
+| 6 Splitting prefill from decode, moving the cache, handoff failures | Reading 7; Advanced A6 (Figs. A6, A7) |
+| 7 When disaggregation pays, the simulated grid, published claims | Reading 7 and 8; Advanced A7 |
+| 8 The serving layer | Advanced A8 (Fig. A8) |
+| 9 Choosing a layout, and checking it | Reading 8; Advanced A9 |
+| Depth | Advanced, Depth |
+
+**Ledger**: 362 units, core 240, depth 86, fat 31, owned 3, volatile 2; problems 0. 26 keys reworded for new headings and section names; no unit dropped (every `fat` unit read again: lead-ins and tab leads only).
+
+**Checks**: `check_ui.mjs <shots>` (every tab at 390 dark and 920 light, the lesson's ten figures drawn, stepped and redrawn after a resize, every Advanced control), `check_stages.mjs <shots>` (the Advanced tab's stages and step lists against the planner's numbers), `check_data.py`, `terms.json` with `html_utils/term_order.py`, `html_utils/verify_layout.mjs`, `checkpage.sh`.
+
+---
+
+# The earlier page (to 2026-12-22): Distributed and disaggregated serving
 
 Child of Topic: inference-and-serving (built 2026-10-09/10). `sh build.sh` writes `../index.html` from `parts/`
 (HTML: 01_head, 10_header, 20_read_a..h.html, 39_tab_more.html; JS: every parts/*.js in its own script, 99_js_tabs.js last).

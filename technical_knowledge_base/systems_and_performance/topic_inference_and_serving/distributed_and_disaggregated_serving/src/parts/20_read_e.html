@@ -1,60 +1,38 @@
-<div class="s3sp"><div class="s3R"><div id="stg-pd"></div></div><div class="s3L"><section id="dd-s6">
-<h2>6. Splitting prefill from decode</h2>
-<p><b>The problem.</b> <dfn>Prefill</dfn> computes the whole prompt at once and is limited by compute; <dfn>decode</dfn> makes one token per user per step and is limited by memory bandwidth. In one engine they share every step, so a long prompt arriving makes every running user wait: {{Batching, KV cache and scheduling in depth|n:3c65c17b0d0d819db53bd2c48909e5b2}} (section 5) measured one prompt freezing running streams for 2.66 s on llama-server with a 2,048-token chunk budget. Chunked prefill cuts the prompt into pieces and so trades long stalls for many shorter ones; it cannot remove them.</p>
-<p><b>The idea</b> of <dfn>disaggregated serving</dfn>: a request is prefilled on a prefill engine, which produces the first token and the request's whole KV cache; the cache is copied to a decode engine, which produces every later token. Decode engines never see a prompt, so their users never stall, and each pool gets its own parallelism and batch size. Because the pools share nothing but the KV cache, they need not even be the same silicon: AWS's Trainium3SR prefills on Trainium3 and decodes on a new SRAM-based chip ({{Amazon|https://www.aboutamazon.com/news/aws/aws-trainium3sr-ai-inference-chip}}), and Cerebras and NVIDIA pair GB300 NVL72 racks for prefill with Cerebras CS-3 systems for decode, coordinated by NVIDIA Dynamo with the cache sent over RDMA ({{NVIDIA|https://nvidianews.nvidia.com/news/cerebras-and-nvidia-collaborate-to-accelerate-agentic-inference}}, no performance figures); both were announced on 1 December 2026, and the chips are on {{TPUs and other accelerators|n:3c65c17b0d0d8151bbc2e0ceea196187}}. Predict before it plays: when the prompt arrives, who pays, and what does the split cost instead?</p>
-<p class="small mute">Fig. 6: the running example on two H200s, 64 users mid-answer, no shared prefix; step lengths from the Capacity planner's roofline, one prompt only. <span class="der">derived</span></p>
-<ol class="sx" id="sx-pd">
-<li><b>Colocated: two engines, 64 users.</b> Each H200 runs a whole engine and decodes 32 users: every user gets a token every 27.3 ms.</li>
-<li><b>A prompt arrives.</b> A 2,000-token prompt lands on GPU A. It fits in one step's 8,192-token budget, so that step takes 430 ms, and GPU A's 32 users get no token until it ends.</li>
-<li><b>Split the roles.</b> Disaggregated, GPU A only prefills and GPU B only decodes, now for all 64 users: a token every 33.2 ms.</li>
-<li><b>Prefill builds the cache.</b> GPU A computes the prompt in 424 ms and, with it, the request's KV cache: 2,000 tokens &times; 320 KiB = 625 MiB across 80 layers.</li>
-<li><b>The cache crosses once.</b> The 625 MiB moves to GPU B: 13.1 ms over a 400 Gb/s card (NIXL over RDMA), 1.5 ms over NVLink; engines send it layer by layer while prefill is still running.</li>
-<li><b>Decode never pauses.</b> GPU B takes the new user as its 65th and keeps its rhythm; GPU A waits for the next prompt.</li>
-</ol>
-</section></div></div>
-<div class="s3sp"><div class="s3R"><div class="dd-card" id="dd-pdan-card">
-<h4>A 2,000-token prompt arrives at two busy GPUs: the split removes the pause and fills the decode GPU</h4>
-<div class="seg" id="dd-pdan-mode"><button class="on" data-m="co">Colocated, budget 8,192</button><button data-m="c512">Colocated, budget 512</button><button data-m="pd">Disaggregated</button></div>
-<div class="dd-svg" id="dd-pdan-svg"></div>
-<div class="leg"><span style="--sw:var(--c1)">decode step (stripes alternate)</span><span style="--sw:var(--c2)">a step with prefill in it</span><span style="--sw:var(--c4)">KV cache transfer</span></div>
-<div class="an-ctl" id="dd-pdan-ctl"></div>
-<div class="an-cap" id="dd-pdan-cap"></div>
-<div class="an-cnt" id="dd-pdan-cnt"></div>
-<p class="small mute">Running example on H200s, 64 users mid-answer (32 per GPU when colocated), no shared prefix; each step's length from the Capacity planner's roofline. Illustrative arrival time; one prompt only. <span class="der">derived</span></p>
-</div>
-</div><div class="s3L"><section id="dd-s6b">
-<p>Fig. 7 lays the same arrival on a time axis, in three settings: colocated with vLLM's 8,192-token budget, colocated with the budget turned down to 512 (chunked prefill), and disaggregated. Pick a setting; the scrubber replays the 760 ms window.</p>
-<p>Read the counters together. Disaggregation removes the pause, and the new user even gets the first token sooner (no decode work rides in the prefill step), but the decode GPU now carries 64 users, so everyone's normal time per token rises from <span id="dd-s6-co"></span> to <span id="dd-s6-pd"></span> ms, and the prefill GPU sits idle between prompts. Whether that trade wins depends on the traffic and the targets: section 7.</p>
-</section></div></div>
-<div class="s3sp"><div class="s3L"><section id="dd-s6c">
-<h3>What moving the cache costs</h3>
-<p>The KV cache of one request is (prompt tokens) &times; (KV bytes per token; the sizing for any model is {{Long context|n:3fd5c17b0d0d81059ee1ce20c0326dc5#t-kv}}'s calculator). For the running example that is 2,000 &times; 320 KiB = <b><span id="dd-s6-mib"></span> MiB</b>, which takes <span id="dd-s6-ms"></span> ms over one 400 Gb/s network card at full speed (about 1.5 ms over NVLink), about 3% of the <span id="dd-s6-pre"></span> ms the prefill itself takes. Engines also send the cache layer by layer while prefill is still running, so most of the transfer hides behind compute. Move the prompt length: the transfer grows with the prompt like the prefill does, so its share stays small; on a slow link it does not.</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="dd-card" id="dd-kvx">
-<h4>One request's cache on the wire, per link</h4>
-<div class="dd-ctl"><label>Model <select id="dd-kvx-m"></select></label><label>Prompt <input type="range" id="dd-kvx-p" min="0" max="6" value="2"> <b id="dd-kvx-pv"></b></label></div>
-<div id="dd-kvx-out"></div>
-<p class="small mute">KV bytes per token from each model's config.json with the hardware course's calculator model (BF16 cache; DeepSeek's MLA stores one compressed latent per layer, so its cache is 4.7 times smaller per token than the dense 70B's despite the larger model). Link speeds one direction: NVLink 4 from the H100's 900 GB/s both ways; PCIe 5.0 x16 as the planner uses; network cards at their line rate. Full speed assumed; real transfers reach less. <span class="der">derived</span></p>
-</div></div></div></div>
-<section id="dd-s6d">
-<p><b>How the cache moves.</b> Every engine has a pluggable transport. vLLM v0.31.0 registers 17 <dfn>KV connectors</dfn>, among them NixlConnector (NVIDIA's NIXL library over RDMA or NVLink), MooncakeConnector, LMCacheConnectorV1, OffloadingConnector and ExampleConnector, which writes the cache to shared files ({{kv_connector/factory.py L153-246|https://github.com/vllm-project/vllm/blob/v0.31.0/vllm/distributed/kv_transfer/kv_connector/factory.py}}); its documentation still labels the feature experimental. Who starts the transfer matters. With the default NixlConnector the decode instance pulls: after prefill finishes it allocates blocks and reads the cache, and that setup sits on the time to first token. In push mode (NixlPushConnector) decode registers its destination blocks when it allocates them, before prefill ends, and prefill writes the cache straight into decode's memory. On Qwen3-32B with one prefill and one decode P5en instance over EFA, AWS measured the time to first token for 16k-token prompts at 8 queries per second fall from about 1,744 ms to 540 ms, and time per output token improve by up to 30% ({{AWS, Oct 19 2026|https://aws.amazon.com/blogs/machine-learning/push-based-kv-transfer-to-improve-ttft-and-tpot-for-disaggregated-inference-in-vllm/}}) <span class="vend">vendor</span>. It buys an earlier start and costs routing freedom: the router commits to a decode instance before prefill instead of choosing one by load afterwards. SGLang v0.5.21 offers six transfer backends with Mooncake the default and NIXL the other common one ({{arg_groups/choices.py L120-127|https://github.com/sgl-project/sglang/blob/v0.5.21/python/sglang/srt/arg_groups/choices.py}}); TensorRT-LLM's current documentation sends the cache over NIXL. <dfn>NIXL</dfn> (NVIDIA Inference Xfer Library) abstracts "various types of memory (e.g., CPU and GPU) and storage (e.g., file, block and object store)" behind one point-to-point API, with UCX, GPUDirect Storage, Mooncake, libfabric and object-store plug-ins; it runs on Linux only ({{README|https://github.com/ai-dynamo/nixl}}, v1.5.0, 2026-09-30).</p>
-<p><b>Two ways the handoff goes wrong.</b> Decode attends over every page it reserved for a request, trusting that prefill filled them; freed pages keep their old contents ({{Batching, KV cache and scheduling in depth|n:3c65c17b0d0d819db53bd2c48909e5b2}}, section 2), so anything that lets decode read a page this request did not write serves another user's keys and values. Two such paths are documented, both in SGLang. <b>A refusal that still hands off</b>: before v0.5.20, a prompt longer than the prefill node's KV pool was refused inside the scheduler by swapping it for a one-token placeholder, but both disaggregated admission queues checked a different field and saw the request as live, so prefill sent one page and decode answered over thousands of reserved pages still holding earlier requests; Cloudflare's Workers AI returned 155 such replies over 13 days in 2026. <b>An abort whose writes outlive the slots</b>: prefill writes the cache into decode's memory by one-sided RDMA, and writes already posted cannot be recalled, so freeing an aborted request's slots at once lets a late write land in a slot now owned by another request. The fixes are to retire a refused request before any transfer, and to hold an aborted request's slots until prefill confirms its writes have drained (deferred release, SGLang's default from v0.5.21, within &plusmn;2% throughput in SGLang's runs). The incident, step by step: {{Cloudflare's KV cache exposure|n:4255c17b0d0d81daaaedd7f7c98e621f}}.</p>
-<p><b>Ratio.</b> How many prefill GPUs per decode GPU? TensorRT-LLM's guide states the rule: choose the ratio so that "aggregated throughput of context servers matches the aggregated throughput of generation servers" ({{disaggregated serving blog|https://nvidia.github.io/TensorRT-LLM/blogs/tech_blog/blog5_Disaggregated_Serving_in_TensorRT-LLM.html}}). The right ratio moves with prompt and answer lengths; a ratio sized for chat strands GPUs when traffic turns to long documents, which is why Dynamo and llm-d add planners that resize the two pools as traffic changes (section 8).</p>
-<div class="ff" id="dd-pd-meas"></div>
-<details class="dp" id="dd-m1-pd"><summary>Measured here: two llama-servers handing a cache over, interference on one GPU, and vLLM's KV connector <span class="mute">(runs, tables, chart)</span></summary><div class="b">
-<h4>Handing a KV cache from a prefill server to a decode server</h4>
-<p class="small">Two llama-server processes (Homebrew build 11146, Metal), Qwen3-1.7B Q8_0 with an F16 cache, prompt cache off. Server P computes a prompt and saves slot 0's cache to a file (<code>POST /slots/0?action=save</code>); server D loads the file into its slot 0 (<code>action=restore</code>) and answers 64 tokens reusing it; then D forgets the cache and computes the same prompt itself, for comparison. This is disaggregation through shared storage, the same idea as vLLM's ExampleConnector, with a disk instead of a network.</p>
-<div class="tw"><table class="m1-tbl" id="m1-lpd"></table></div>
-<p class="small" id="m1-lpd-say"></p>
-<h4>Does a separate prefill process protect a decode stream on the same GPU?</h4>
-<p class="small">A stream of 300 tokens runs on server D. After 60 tokens, a 3,000-word prompt arrives, either at D itself (colocated, its second slot) or at server P (another process on the same GPU). Every token's arrival time is recorded; the chart shows the gaps between consecutive tokens (the final end-of-stream message left out).</p>
-<div class="m1-ctl"><label>Run <select id="m1-gr"></select></label></div>
-<div class="m1-plot" id="m1-gap"></div>
-<div class="m1-leg"><span style="--sw:var(--c2)">prompt sent to the same server (colocated)</span><span style="--sw:var(--c1)">prompt sent to the other process</span></div>
-<div class="tw"><table class="m1-tbl" id="m1-int"></table></div>
-<p class="small" id="m1-int-say"></p>
-<h4>vLLM's KV connector on CPU</h4>
-<p class="small" id="m1-vpd-say"></p>
-<div class="tw"><table class="m1-tbl" id="m1-vpd"></table></div>
-</div></details>
+<div class="s3sp"><div class="s3L">
+<section id="l11-fit">
+<h2><span class="num">4</span>Fit and cache room: when is there no choice?</h2>
+<p class="dl-def"><b>Fit</b>: the weights <i>and</i> a useful KV cache must stay in the memory of the cards. <b>Cache room</b> is what the weights leave over; it decides how many conversations run at once (lesson 4).</p>
+<p><b>One token's cache, by hand.</b> The 14B keeps, in each of its 48 layers, a key and a value for 8 key-value heads of 128 numbers, 2 bytes each: 48 &times; 2 &times; 8 &times; 128 &times; 2 = 196,608 bytes, <b>192 KiB per token</b>.</p>
+<p><b>The worked instance.</b> Now subtract, for the 14B in bf16. vLLM may use nine tenths of each card. GiB on each card:</p>
+<div class="tw"><table class="dl-t"><thead><tr><th></th><th>On one card</th><th>Cut over two cards</th></tr></thead><tbody>
+@@mem_rows@@
+</tbody></table></div>
+<p>On one card the sum is negative, and vLLM refuses to start. Cut in half, the model starts and holds about @@conv14@@ conversations of 768 tokens (512 in, 256 out).</p>
+<details class="why"><summary>What is in the third row, and would the whole card have been enough?</summary><div><p>On two cards: lesson 6's CUDA graphs, the recorded GPU programs of a step (@@run_graph@@ GiB), the numbers in flight during one (@@run_act@@), and small parts (@@run_small@@). On one card vLLM gave up before it recorded any graphs, so what it needs there is more than the table shows. Given the whole card instead of nine tenths, it had 0.74 GiB left for the cache. That is room for 4,032 tokens, and it still refused, because we had asked for conversations of up to 4,096.</p></div></details>
+<p><b>A second reason to split: more conversations.</b> The 7B fits one card, but cut over two it has @@kv_x@@ times one card's cache room; two replicas have only twice. Two replicas hold the weights <i>twice</i>; a split holds them once, and what that saves becomes cache:</p>
+<div class="fm"><p class="eq">two replicas: 2 &times; (memory &minus; running &minus; weights)</p><p class="eq">one split model: 2 &times; (memory &minus; running) &minus; weights</p></div>
+<p>@@room_text@@</p>
+<p><b>The rival: make it smaller.</b> In fp8 the 14B runs on <i>one</i> card. @@fp8_text@@</p>
+<p>@@fp8_two@@</p>
+<details class="why"><summary>The numbers behind these two paragraphs</summary><div>
+<div class="tw"><table class="dl-t"><thead><tr><th></th><th>Weights on each card</th><th>Cache room, all cards</th></tr></thead><tbody>
+@@fit_rows@@
+</tbody></table></div>
+<p>The 14B's tokens a second for all users, then ms per token for one user:</p>
+<div class="tw"><table class="dl-t"><thead><tr><th>Users</th><th>fp8 on one card</th><th>bf16, tensor parallel over two cards</th></tr></thead><tbody>
+@@c14_rows@@
+</tbody></table></div>
+<p>@@fp8_why@@</p></div></details>
+<p class="slogan">First ask for fewer bytes, then for more cards.</p>
+<p class="wrong"><b>Tempting, but wrong:</b> "the weights are 27.6 GiB and the card has 32, so it fits." The weights are only the first subtraction. Running the model needs room too, and every conversation adds its cache.</p>
+<div class="llm"><div class="t">At scale</div><p>Llama 3.1 405B in 8-bit numbers is about 405 GB of weights; an H200 has 141 GB of memory ({{NVIDIA|https://www.nvidia.com/en-us/data-center/h200/}}). Three cards hold the weights with 6 GB a card to spare, too little to run it and hold conversations. It takes more.</p></div>
+<details class="dl-chk"><summary>Check yourself (optional)</summary><div><p>A model's weights take 20 GB. After what running needs, a card has 30 GB for weights and cache. How much cache room have two replicas together, and how much has one split model?</p><details><summary>Answer</summary><div>Replicas: 2 &times; (30 &minus; 20) = 20 GB. Split: 60 &minus; 20 = 40 GB, twice as much.</div></details></div></details>
+<p class="recap"><b>So far:</b> split when the weights, or the conversations, do not fit; try fewer bytes first. Next: tensor parallelism pays 57 all-reduces a step. Is there a cut that crosses only once?</p>
+<p class="srcs">Sources: the one-card failure: the course world's 14B runs (<code>big14</code> in its README); two cards: the same runs (<code>big14.tp2</code>); the 7B: <code>mg_one.json</code>, <code>mg_tp2.json</code>, <code>mg_rep2.json</code>; what the third row holds: vLLM's start-up logs; prompts of the 14B: <code>mg_b14fp8.json</code>, <code>mg_b14tp2.json</code>; fp8: <code>mg_b14fp8.json</code> (converted by vLLM while loading). 512 tokens in, 256 out, 3 runs a level. Llama's 405 billion parameters: Meta's model card.</p>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">What the weights leave for conversations, on each card</div>
+<p class="setup">Memory of each card, to scale, in GiB, as vLLM 0.35.0 reports it. Blue: weights. Green: KV cache. The gap to the dashed line is what running the model needs, and reserves.</p>
+<div id="l11-room" class="l11-fig"></div>
+<p class="an-cap">The red cross: weights so large that vLLM does not start. Cutting the model shrinks the blue part of each card, and the green part takes the space.</p>
+</div></div></div></div>

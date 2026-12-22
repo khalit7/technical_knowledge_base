@@ -1,4 +1,4 @@
-// ---- Scene, section 5 (Fig. 5): one MoE layer of DeepSeek-V3 under expert parallelism on four GPUs (DeepSeek's decode units use 144).
+// ---- Scene, A5 (Fig. A5): one MoE layer of DeepSeek-V3 under expert parallelism on four GPUs (DeepSeek's decode units use 144).
 // Bytes from window.DDC.ep (recompute.py from DeepSeek-V3's config.json): hidden 7,168, 8 experts per token, FP8 dispatch, BF16 combine, 58 MoE layers.
 // Which experts the token picks is illustrative (three of its eight trips drawn); the overlap step is DeepSeek's dual-batch overlap, drawn schematically. ----
 (function(){
@@ -31,7 +31,7 @@
     if(a>0){for(let g=0;g<4;g++)for(let h=1;h<4;h++)if(h!==g){const p=ex(h,(g+h)%8);R.flowArc([X[g],YA+.05,.1],[p[0],.5,p[2]],.4,{c:P.c2,a:a*.7,r:.05,n:4,speed:1.5})}
       lab(R,[X[3]+.7,YB,0],'batch 2 · computing attention',{al:'left',dx:8,fs:12.5,b:1,c:P.c1,a,wide:1});lab(R,[X[3]+.7,YA,0],'batch 1 · tokens in flight',{al:'left',dx:8,fs:12.5,b:1,c:P.c2,a,wide:1});}
   }
-  const st=S3.stage({id:'stg-ep',list:'sx-ep',fig:'Fig. 5 · one MoE layer under expert parallelism',cam:[.12,.62],bounds:[[-4.4,0,-1],[4.4,1.6,1.3]],aspect:.44,dur:1500,hold:4800,draw,
+  const st=S3.stage({id:'stg-ep',list:'sx-ep',fig:'Fig. A5 · one MoE layer under expert parallelism',cam:[.12,.62],bounds:[[-4.4,0,-1],[4.4,1.6,1.3]],aspect:.44,dur:1500,hold:4800,draw,
     view:k=>DDP('stg-ep',k===3?{cam:[.12,.55],bounds:[[-4.4,0,-1],[6.6,1.8,1.3]]}:null,[.12,.62]),margin:w=>w<520?[16,10,14,10]:[22,18,18,18]});
   (window.DDSTG=window.DDSTG||{})['stg-ep']=st;
 })();

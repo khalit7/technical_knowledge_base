@@ -58,7 +58,7 @@ Reports: `review/2026-12-20_expert_v7.md`, `review/2026-12-20_coldread_v7.md` (n
 Fixed:
 - **Expert error, section 5's rule.** Verified in vLLM 0.35.0's `schedule()`: a waiting request is admitted only while fewer than `max_num_active_reqs` run, and not in a step that preempted. The rule now says "a prompt is waiting and has a place (fewer than the cap's 256 running)", with the 512-user case (256 always waiting, median gap still 25.49 ms) in one clause.
 - **generate():** "about 2.47 s" and "(7.77 - 2.47) s", so 20.8 ms reproduces.
-- **Card memory:** 31.84 GiB (32,607 MiB from nvidia-smi, recorded in `runs/card_memory.txt`), sold as 32 GB; 90% is about 28.7 GiB (opening box, section 7 twice, Sources).
+- **Card memory:** 31.84 GiB (32,607 MiB from nvidia-smi, recorded in `runs/card_memory.txt`), sold as 32 GB; 90% is about 28.22 GiB (90% of the 31.36 GiB vLLM sees; corrected 2026-12-22 from its log) (opening box, section 7 twice, Sources).
 - **Toy box:** "the continuous run with 384 requests sent at once, 55 rows on average" ("queue" is defined only in section 7, so the expert's wording was adapted).
 - **Cold read:** the opening's 14.14 GB sentence is split in two; the puzzle's 0.64 s is labelled as the 256-user figure; section 5's main line now says that section 1's max() is the ideal floor and attention's separate kernel adds its cache read; KiB/GiB against KB/GB is stated where 56 KiB first appears; section 2 now says "on either model, more steps for the same answers means less throughput, and on the 7B it is measured", and the 384-request run points to section 4.
 

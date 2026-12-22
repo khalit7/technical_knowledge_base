@@ -1,46 +1,43 @@
-<section id="dd-s9">
-<h2>9. Choosing a layout, and checking it</h2>
-<p>A procedure that works for most deployments, in order:</p>
-<ol>
-<li><b>Fit.</b> Weights plus a useful cache on one GPU? If not, tensor parallelism inside the server up to the number of KV heads (and the NVLink domain); past one server, add pipeline stages (dense models) or expert parallelism (MoE models).</li>
-<li><b>Latency floor.</b> The fastest one token can be is weight bytes per GPU divided by its memory bandwidth, plus fixed per-step work. If the per-token target is below that, raise tensor parallelism; replicas cannot help.</li>
-<li><b>Cache.</b> Count the conversations that fit (the parent's {{Capacity planner|n:3c65c17b0d0d81c08b3bc95ff45c7b13}} does it). If too few, a higher TP degree often beats more replicas because the weights are paid once (section 1).</li>
-<li><b>Traffic.</b> Replicate the unit until the traffic fits, with a prefix-aware router if prompts repeat.</li>
-<li><b>Interference.</b> Only now consider disaggregation: long prompts, a strict time-per-token target, and enough traffic to keep a separate prefill pool busy. Simulate or measure before committing (section 7).</li>
-</ol>
-<div class="tw"><table class="dd-tbl">
-<tr><th>Knob (vLLM v0.31.0)</th><th>What it sets</th><th>What to watch</th></tr>
-<tr><td><code>--tensor-parallel-size</code></td><td>GPUs per layer slice</td><td>time per output token at batch 1; all-reduce time in a profile; KV cache size in the start-up log</td></tr>
-<tr><td><code>--pipeline-parallel-size</code></td><td>number of stages</td><td>per-stage GPU utilisation; requests in flight at least the number of stages</td></tr>
-<tr><td><code>--data-parallel-size</code></td><td>attention replicas (with MoE) or engine copies</td><td>even <code>vllm:kv_cache_usage_perc</code> and waiting requests across ranks</td></tr>
-<tr><td><code>--enable-expert-parallel</code>, <code>--all2all-backend</code></td><td>experts spread over GPUs instead of sliced; the all-to-all kernels</td><td>all-to-all time per layer; per-GPU expert load</td></tr>
-<tr><td><code>--enable-eplb</code>, <code>--eplb-config</code></td><td>redundant experts rebalanced from recent load</td><td>max over mean GPU load before and after, per batch, on traffic the balancer did not see</td></tr>
-<tr><td><code>--kv-transfer-config</code></td><td>the KV connector and the engine's role (producer, consumer, both)</td><td>TTFT split into prefill, transfer and the first decode step; transfer failures</td></tr>
-</table></div>
-<p class="small">Flags from {{engine/arg_utils.py L1183-L1290|https://github.com/vllm-project/vllm/blob/v0.31.0/vllm/engine/arg_utils.py}} and {{config/parallel.py|https://github.com/vllm-project/vllm/blob/v0.31.0/vllm/config/parallel.py}} at v0.31.0; the single-engine knobs (memory share, token budget, batch size, prefix caching) and the metrics are read from source on {{Inside vLLM: the engine, step by step|n:3c65c17b0d0d8113b976d8bcaf2c0722}}. SGLang's equivalents: <code>--tp-size</code>, <code>--pp-size</code>, <code>--dp-size</code> with <code>--enable-dp-attention</code>, <code>--ep-size</code>, <code>--disaggregation-mode prefill|decode</code> with <code>--disaggregation-transfer-backend</code> (default mooncake).</p>
-<p><b>Checks that catch most problems.</b> The start-up log's KV cache size against the planner's; time per token at batch 1 against weights over bandwidth; <code>nvidia-smi topo -m</code> and NCCL's logs for the link actually used ({{Interconnects and scaling|n:3c65c17b0d0d81808563fd41fb163af0}}, section 10); per-replica load; for disaggregation, the share of TTFT spent in transfer and the idle time of each pool, and the KV pool in every prefill and decode node's start-up log at least the advertised context window: the engine sizes the pool from the memory the weights leave, nothing ties it to the window, and a status-code test will not show the gap (test the content, for example a marker in a long prompt that the answer must repeat; section 6).</p>
+<div class="s3sp"><div class="s3L">
+<section id="l11-pd">
+<h2><span class="num">7</span>Prefill/decode disaggregation: can a long prompt stop freezing everyone?</h2>
+<p class="dl-def"><b>Prefill/decode disaggregation</b>: some cards only read prompts (the <b>prefill pool</b>), others only write answers (the <b>decode pool</b>). When a prompt has been read, its KV cache is copied once from the first to the second.</p>
+<p><b>The problem, from lesson 5.</b> Reading a prompt is heavy arithmetic, writing answers is light, and one card does both in the same steps. A 12,000-token document froze every running chat for 917 ms; cutting its prefill into pieces turned that into several stutters of about 129 ms. Smaller stutters, not none. But the two jobs only share one thing: the document's KV cache.</p>
+<p><b>What must cross, by hand.</b> A @@doc_tok@@-token document in the 7B, at 56 KiB of cache per token:</p>
+<div class="fm"><p class="eq">@@doc_tok@@ &times; 57,344 bytes = @@doc_mb@@ MB, once per request</p></div>
+<p>Tensor parallelism makes 57 all-reduces in <i>every</i> step; this sends one, large, per <i>request</i>. The <b>hand-over</b> has three steps: the reading card says where the cache lies; the writing card makes room and fetches it; then the request joins the writing card's next step. There the prompt's last token is run again, because the cache has crossed but not the scores, and the first token comes out. (The reading card had made one too; our small router throws it away.) One document, measured:</p>
+<div class="fm"><p class="eq">@@pd_pre@@ ms to read it + @@pd_hand@@ ms to hand it over = @@pd_doc_p@@ ms to its first token</p></div>
+<details class="why"><summary>Where do the @@pd_hand@@ ms go, and what would a faster road do?</summary><div><p>About @@pd_xfer@@ of them are the transfer itself: vLLM's transfer library (NIXL) moved the cache at @@pd_xgbs@@ GB/s. A plain copy between the same cards runs at @@copy_gbs@@ GB/s and would take @@copy_ms@@ ms. Why the library is so much slower was not measured. Calculated for other roads: @@nic_ms@@ ms over a network card of 400 gigabits a second (50 GB/s), @@nvl_ms@@ ms over NVLink in an H100 server (450 GB/s).</p></div></details>
+<p><b>Does it stop the stutters?</b> Sixteen people chat while four such documents arrive. With a full copy of the 7B on each card, every document makes the eight chats beside it stutter: the longest pause was @@pd_max_r@@ ms in the three runs. With card 0 only reading and card 1 only writing, no pause was longer than @@pd_max2@@ ms in two of the three runs. The exception is one pause of @@pd_first@@ ms when the first document was handed over: likely a cost of the first large transfer.</p>
+<details class="why"><summary>All the numbers of this test, and the single pause</summary><div>
+<div class="tw"><table class="dl-t"><thead><tr><th></th><th>Two full copies</th><th>One reads, one writes</th></tr></thead><tbody>
+<tr><td>Usual gap between two tokens of a chat</td><td class="n">@@pd_med_r@@ ms</td><td class="n">@@pd_med_p@@ ms</td></tr>
+<tr><td>A chat's first token</td><td class="n">@@pd_ttft_r@@ ms</td><td class="n">@@pd_ttft_p@@ ms</td></tr>
+<tr><td>A document's first token</td><td class="n">@@pd_doc_r@@ ms</td><td class="n">@@pd_doc_p@@ ms</td></tr>
+</tbody></table></div>
+<p>The middle one of 3 runs, each the median over its chats or documents. With two copies the documents were dealt in turn; each goes in pieces of at most 2,048 tokens, so it disturbs its card six times, @@pd_p_lo@@ to @@pd_p_hi@@ ms each. Its own first token took @@pd_doc_r@@ ms there, not @@pd_pre@@, because it shares the steps with eight chats. With the work split, all sixteen chats share one card's steps, so the usual gap is a little longer. A chat's first token waits about @@pd_cread@@ ms until its prompt is read, now that one card reads for all sixteen, and about @@pd_crest@@ for the hand-over and the first step.</p>
+<p>The single pause fits a cost of the first large transfer: we ran the whole experiment twice, each time from freshly started servers, and both times only the first document's hand-over paused the chats for long. (The chats' own small caches had crossed before without a pause.) In the first run, just starting the transfers took the writing card @@pd_post0@@ ms in all, against at most @@pd_post1@@ ms in the later runs. We did not test the cause separately.</p></div></details>
+<p><b>And ordinary traffic?</b> No long documents, 512 tokens in and 256 out for everybody:</p>
+<div class="tw"><table class="dl-t"><thead><tr><th>Users</th><th></th><th>Tokens a second</th><th>ms per token</th><th>First token, s</th></tr></thead><tbody>
+@@pds_rows@@
+</tbody></table></div>
+<p>With 256 users tokens come in @@pds_t@@ ms instead of @@rep256t@@, because the writing card never stops for a prompt, and the total stays about the same. But one card now reads all the prompts, and a queue forms in front of it: the first token takes @@pds_ttft_p@@ s.</p>
+<p><b>So when is the first token later?</b> For a user alone or a few (the hand-over is added), and for a crowd that fills the reading card (the queue). With 64 users the pair is better in every column (medians), a plain gain here; the queue comes with the larger crowd.</p>
+<details class="why"><summary>Do the tokens come faster only because so many people are still in the queue?</summary><div><p>No. At any moment about @@w_pd@@ of the 256 were being answered on the writing card, and about @@w_rep@@ on each of the two full copies (calculated from the runs: 256 &times; the share of a request's time that lies between its first and last token). As large a crowd on the card, and the token takes half the time.</p><p>First tokens, median: a user alone waits @@tt1_pd@@ ms, against @@tt1_one@@ on one full card. With 64 users it is @@tt64_pd@@ ms against @@tt64_rep@@, but the averages are @@ta64_pd@@ and @@ta64_rep@@.</p></div></details>
+<p class="slogan">Give prompts and answers their own cards, and ship the cache once.</p>
+<p class="wrong"><b>Tempting, but wrong:</b> "splitting the phases makes the service faster." It moves the wait: with 256 users a whole answer took @@pds_e_p@@ s against @@pds_e_r@@. vLLM's documentation: "Disaggregated prefill DOES NOT improve throughput" (read 2026-12-22). That is about the total from the same cards. Ours was @@pds_u64@@% higher with 64 users and @@pds_d256@@% lower with 256.</p>
+<div class="llm"><div class="t">At scale</div><p>The papers count something else, the number of requests served <i>within a promised latency</i> (lesson 5's goodput), and that does rise. (Not here with 256 users: @@pds_ttft_p@@ s to the first token is far outside lesson 5's half second.) DistServe reports up to 7.4 times more requests, or 12.6 times tighter limits, than the systems of its day ({{OSDI 2024|https://arxiv.org/abs/2401.09670}}); Splitwise, 1.4 times the throughput at 20% lower cost ({{ISCA 2024|https://arxiv.org/abs/2311.18677}}); Moonshot AI's Mooncake let Kimi handle 75% more requests ({{2024|https://arxiv.org/abs/2407.00079}}). All are the authors' own figures. DeepSeek's prefill and decode servers of section 6 are the same idea, and NVIDIA Dynamo and llm-d are software that runs such pools (Advanced, A8).</p></div>
+<details class="why"><summary>How many cards for each pool?</summary><div><p>As many as keep both busy. Take the worked instance: a document needs @@pd_pre@@ ms of a prefill card, so one card reads about @@pd_rate@@ documents a second. If the writing card can carry more than that, add prefill cards; if its answers slow down past the promise, add decode cards. The right ratio follows the length of prompts and answers, so it moves when the traffic does: long documents need more readers, long chats more writers. A pool that waits is money spent on nothing, which is the main argument against splitting a small service. A7 in the Advanced tab simulates every ratio on eight GPUs.</p></div></details>
+<details class="dl-chk"><summary>Check yourself (optional)</summary><div><p>The 14B holds 192 KiB of cache per token. How long would a 12,040-token document's cache take over a 400 Gb/s network card?</p><details><summary>Answer</summary><div>12,040 &times; 196,608 bytes = @@kv14_gb@@ GB; at 50 GB/s, @@kv14_ms@@ ms.</div></details></div></details>
+<p class="recap"><b>So far:</b> the model can be copied, cut across, cut in stages or spread by expert, and the work can be cut in two phases. Next: which one do you need?</p>
+<p class="srcs">Sources: <code>src/code/mg_run.py</code> steps pd and pdsweep &rarr; <code>src/runs/mg_pd.json</code>, <code>mg_pdsweep.json</code> (vLLM 0.35.0, the 7B in bf16; the course's <i>chat</i> and <i>long document</i> workloads, 1,024-token chat answers, cold prefix caches, 3 runs; hand-over by vLLM's NIXL connector; that the last prompt token is run again: read from vLLM 0.35.0's scheduler); plain copies: <code>src/runs/mg_link.json</code>; 917 and 129 ms: lesson 5 and the course world's chunking runs, one card, sixteen chats on it.</p>
 </section>
-
-<section id="dd-dp">
-<h2>Depth</h2>
-<details class="dp"><summary>Mistakes that look reasonable <span class="mute">(four)</span></summary><div class="b">
-<ul>
-<li><b>Calling an MoE deployment balanced because the average load is even.</b> The step waits for the busiest GPU in each batch, and small batches are far less even than the day's totals (section 5). Judge balance per batch, on traffic the balancer did not see.</li>
-<li><b>Disaggregating because the papers report big gains.</b> The gains are for strict per-token targets, long prompts and well-matched pools; with loose targets colocated engines with chunked prefill often serve more (section 7).</li>
-<li><b>Treating Triton's dynamic batching as continuous batching.</b> The dynamic batcher groups whole requests and runs each batch to completion. For LLMs the TensorRT-LLM or vLLM back end does the in-flight batching.</li>
-<li><b>Reading a vendor's "30x" as a software speed-up.</b> Dynamo's launch figure compared different parallel layouts on a GB200 NVL72 rack and was labelled projected; the README's "7x" compares GB200 NVL72 with Dynamo against B200 without.</li>
-</ul></div></details>
-<details class="dp"><summary>A design question: serve DeepSeek-R1 to a chat product <span class="mute">(rehearsal)</span></summary><div class="b">
-<p>FP8 weights about 671 GB: one 8-GPU H200 server holds them. Attention data-parallel, experts spread with expert parallelism (EP 8 in a server, wider across servers with RDMA and overlap), redundant experts from EPLB, MLA keeps the cache at about 69 KiB per token. Separate prefill and decode pools if the per-token target is tight, sized by rate matching; a KV-aware router (Dynamo or llm-d) in front; autoscale the pools on queue depth and SLO attainment. Check per-batch expert balance and all-to-all time before scaling out.</p>
-</div></details>
-<details class="dp" id="dd-cor"><summary>Corrections to the old version of this page <span class="mute">(five)</span></summary><div class="b">
-<p class="small">The old page ("NVIDIA Triton Inference Server, TensorRT-LLM, and Dynamo", saved verbatim in the parent's <code>src/read/old/</code>) was checked claim by claim; the full list is in this page's <code>src/coverage.md</code>. The ones that change what you would say:</p>
-<ul>
-<li><b>Dynamo's "up to 30x more requests/GPU"</b>: NVIDIA's wording is "increased the number of requests served by up to 30x", for DeepSeek-R1 on GB200 NVL72 with FP4 and 32K-in, 8K-out requests, and the figure is labelled "Projected performance subject to change". The "~2x for Llama-70B on Hopper" is "more than doubled the throughput" with vLLM, FP8, 3K in and 50 out.</li>
-<li><b>Triton branding</b>: not a lean but a rename, dated: Triton Inference Server "has been renamed to NVIDIA Dynamo Triton" as of 2025-03-18; GitHub still uses the old name.</li>
-<li><b>TensorRT-LLM "1.x, 2025-2026, PyTorch runtime as the default"</b>: confirmed and dated: default from v1.0.0 (2025-09-24; first in v1.0.0rc0, 2025-06-25). The latest stable is still v1.2.1 (2026-04-20) on 2026-10-26. "Runtime-reconfigurable xPyD" could not be confirmed in the current documentation and is left out.</li>
-<li><b>llm-d "CNCF/Red Hat/Google-led"</b>: launched by Red Hat, Google Cloud, IBM Research, CoreWeave and NVIDIA (May 2025), CNCF Sandbox announced 2026-03-24. Its scheduler is now the llm-d Router, which took over the endpoint picker code from the Gateway API Inference Extension.</li>
-<li><b>"AMD maintains a ROCm port" of Triton</b>: not confirmed in the Triton repositories read; left out.</li>
-</ul></div></details>
-</section>
-</div>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rd-ph">Sixteen chats while four documents arrive, as measured</div>
+<p class="setup">The first of the 3 runs, from the first document on. One line per chat; orange marks each gap between two tokens longer than 40 ms.</p>
+<p class="small" style="margin:8px 0 2px"><b>Two full copies.</b> Each document disturbs the eight chats on its card.</p>
+<div id="l11-ga" class="l11-fig"></div>
+<p class="small" style="margin:14px 0 2px"><b>One card reads, one writes.</b> One pause, at the first document's hand-over.</p>
+<div id="l11-gb" class="l11-fig"></div>
+<p class="an-cap">The yellow bars run from sending a document to its first token. They are longer below: that is the hand-over.</p>
+</div></div></div></div>

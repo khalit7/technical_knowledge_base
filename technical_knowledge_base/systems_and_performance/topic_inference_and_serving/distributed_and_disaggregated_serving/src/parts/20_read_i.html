@@ -1,0 +1,73 @@
+<section id="l11-cho">
+<h2><span class="num">8</span>Choosing a layout: which one do you need?</h2>
+<p class="dl-def"><b>Choosing a layout</b> is asking five questions in order. "Yes" is always the good answer, and each "no" says what to do.</p>
+<ol>
+<li><b>Does one card do it?</b> The model fits, its token is fast enough, and the crowd gets what you promised, with fewer bytes (lesson 8) and, for a few users, guessing (lesson 10). Yes: stop. No: keep them, or bf16 where it must stay, and ask what exactly fails:</li>
+<li><b>Does it fit,</b> weights and conversations? No: split the model. Tensor parallelism where the road is wide (cards of one server on NVLink) or the users are few; a pipeline where the road is narrow and the users are many; expert parallelism for a large mixture-of-experts model.</li>
+<li><b>Is the token fast enough for a user alone?</b> No: tensor parallelism, the only layout here that shortens it.</li>
+<li><b>Can it carry the traffic</b> within the promise? No: replicas of what you have so far.</li>
+<li><b>Do answers run on undisturbed</b> when long prompts arrive? No: smaller prefill pieces (lesson 5), and if that is not enough, separate cards for prompts and answers.</li>
+</ol>
+<p><b>The worked instance.</b> A support chat on the desk: the 7B, 250 users at busy times, a promise of 40 ms per token. (Our runs had 256 users; they stand in for the 250.)</p>
+<ol>
+<li><b>One card?</b> In fp8 the median user gets a token every @@fp8_256@@ ms (lesson 8), so about half the users miss the promise. No: keep fp8 if your quality test allows it, and go on.</li>
+<li><b>Fit?</b> 250 conversations of 768 tokens need 192,000 tokens of cache; one card has @@kv7@@ even in bf16. Yes.</li>
+<li><b>Fast enough?</b> A user alone gets a token every @@fp8_1@@ ms in fp8, @@one1@@ in bf16. Yes: no reason to split.</li>
+<li><b>Traffic?</b> One card is too slow, in fp8 and in bf16 (@@one256t@@ ms). No: add a <b>replica</b>. Two fp8 copies are the natural next step; we did not run them. Two bf16 copies, which we ran, already keep the promise: 99 of 100 answers at @@rep99@@ ms or less. (On average over an answer; steps that carry prompts still cause short pauses.)</li>
+<li><b>Undisturbed?</b> With questions of a few hundred tokens, yes.</li>
+</ol>
+<p>The whole lesson in one table:</p>
+<div class="tw"><table class="dl-t"><thead><tr><th>What is wrong</th><th>Layout</th><th>What crosses, and how often</th><th>A user alone: the token</th><th>The crowd</th><th>Where it belongs</th></tr></thead><tbody>
+<tr><td>It fits and is fast enough; there is just too much traffic</td><td><b>Replicas</b></td><td>nothing</td><td>unchanged</td><td>grows with the copies</td><td>anywhere</td></tr>
+<tr><td>The token is still too slow, or the model still does not fit one card</td><td><b>Tensor parallelism</b></td><td>a sum twice a layer, every step</td><td>faster (@@tp_x1@@&times; for the 7B on our two cards)</td><td>depends on the road and the load: nothing gained here with 64 or more</td><td>inside one server, on NVLink</td></tr>
+<tr><td>It does not fit one server, or the road is slow</td><td><b>Pipeline parallelism</b></td><td>a token's numbers once per stage, every step</td><td>as on one card</td><td>grows, if there are enough groups in flight</td><td>between servers</td></tr>
+<tr><td>A mixture-of-experts model too large for a server</td><td><b>Expert parallelism</b></td><td>each token to its experts and back, every expert layer</td><td>depends on the busiest GPU</td><td>grows with the number of GPUs</td><td>across servers with fast networks</td></tr>
+<tr><td>Long prompts freeze running answers</td><td><b>Prefill/decode split</b></td><td>the KV cache, once per request</td><td>as on one card; the first one later, by the hand-over</td><td>steadier tokens, about the same total; the first token queues once the reading card is full</td><td>a service large enough to keep both pools busy</td></tr>
+</tbody></table></div>
+<p><b>They stack.</b> A large service is often replicas <i>of</i> a tensor-parallel model, or a prefill and a decode pool made of such replicas. Choose the smallest unit that fits and is fast enough, then copy that unit until the traffic fits.</p>
+<p class="slogan">Fewer bytes first. Split a model only when it still does not fit, or its token is still too slow.</p>
+<p class="wrong"><b>Tempting, but wrong:</b> "we have eight GPUs in the server, so we should run the model across eight." If the 7B fits and is fast enough on one, eight replicas serve more people, and one failing takes an eighth of the service with it, not all.</p>
+<details class="dl-chk"><summary>Check yourself (optional)</summary><div><p>Which layout, on the desk? (a) The 14B must keep its bf16 numbers, for 60 users. (b) A coder working alone wants the 7B's fastest token. (c) A nightly job summarises a million short texts with the 7B; nobody waits.</p><details><summary>Answer</summary><div>(a) It must be split over both cards; on our road the pipeline, which beat tensor parallelism at 64 users on both counts (section 5). (b) First fp8 on one card, @@fp8_1@@ ms, and guessing on top (the two together: not run). The split bf16 model gives @@tp1@@ ms, no better: it is for a coder who must keep the exact bf16 numbers. (c) Two replicas: only the total counts.</div></details></div></details>
+<p class="recap"><b>So far:</b> five layouts, five questions, one habit: ask what crosses, how often, and over which road. Next: once there are many replicas, who gets which request, how many should run at two in the morning, and how long does a new one take to wake?</p>
+<p class="srcs">Sources: the runs of sections 1 to 7; fp8 on the 7B, @@fp8_1@@ and @@fp8_256@@ ms: lesson 8's runs, median of 3.</p>
+</section>
+
+<section id="l11-sum">
+<h2>Summary</h2>
+<div class="sum">
+<p><b>The question.</b> When does one model need several GPUs, and what crosses between them?</p>
+<p><b>The answer.</b> When fewer bytes and guessing are not enough or not allowed, and its weights and conversations still do not fit one card, or one user's token is still too slow. If only the traffic is too much, use copies, which exchange nothing. What crosses depends on the cut: sums in every layer, one message per stage, tokens to their experts, or a cache once per request. What decides is how many crossings, how big, and over which road.</p>
+<ol class="dl-core">
+<li><b>Replicas or one split model.</b> Two copies: @@rep256@@ tokens a second for 256 users against @@one256@@ on one card, and no faster token for a user alone. One split: @@tp1@@ ms against @@one1@@ for one user, and nothing for the crowd on our road (on NVLink it can, while each copy has few users).</li>
+<li><b>Tensor parallelism.</b> Every matrix cut in two, first by columns, then by rows; a sum over all cards (an all-reduce) twice a layer.</li>
+<li><b>The cost of crossing.</b> A fixed part plus bytes over speed, for 57 all-reduces a step in the 7B: @@cr1@@ ms with one token in the step, @@cr2048@@ ms with 2,048.</li>
+<li><b>Fit and cache room.</b> The 14B's @@w14gib@@ GiB do not start on one card. A split holds the weights once, so its cache room grows more than two copies' does. In fp8 the 14B fits one card.</li>
+<li><b>Pipeline parallelism.</b> Whole layers dealt out in stages: one crossing per stage boundary, each stage with its own layers' cache, more capacity when several groups of requests are in flight, and for a user alone no faster token than on one card.</li>
+<li><b>Expert parallelism.</b> Whole experts on different GPUs; tokens travel to their experts and back, hidden behind other work; the busiest GPU sets the pace.</li>
+<li><b>Prefill/decode disaggregation.</b> Prompts and answers on different cards; the KV cache crosses once (@@doc_mb@@ MB for a 12,040-token document). No more repeated stutters and about the same total; the first token is later for a user alone, and for a crowd that fills the reading card.</li>
+<li><b>Choosing.</b> Fewer bytes, fit, token time, traffic, disturbance, in that order.</li>
+</ol>
+<h3>Numbers worth remembering</h3>
+<div class="tw"><table class="dl-t"><tbody>
+<tr><td>One small all-reduce between our two cards</td><td class="n">@@ar1@@ &micro;s</td></tr>
+<tr><td>The same for 2,048 tokens of the 7B (@@ar2048@@ MB)</td><td class="n">@@ar2048ms@@ ms</td></tr>
+<tr><td>The 7B's cache room: one card, two copies, one split</td><td class="n">@@kv7@@; @@kv7r@@; @@kv7t@@ tokens</td></tr>
+<tr><td>Handing over a 12,040-token document's cache</td><td class="n">@@pd_hand@@ ms</td></tr>
+<tr><td>Roads, one way: our all-reduce, NVLink in an H100 server</td><td class="n">@@ar_gbs@@; 450 GB/s</td></tr>
+</tbody></table></div>
+<h3>Terms</h3>
+<dl class="terms">
+<dt>Replica</dt><dd>a complete copy of the engine and model; one request, one replica.</dd>
+<dt>Tensor parallelism (TP)</dt><dd>every matrix cut across the cards, all working on the same tokens at once.</dd>
+<dt>All-reduce</dt><dd>every card starts with a part and ends with the sum.</dd>
+<dt>Pipeline parallelism (PP)</dt><dd>whole layers dealt out in stages, one after the other.</dd>
+<dt>Bubble</dt><dd>the time a stage waits because too few groups of requests are in flight.</dd>
+<dt>Expert parallelism (EP)</dt><dd>whole experts of a mixture-of-experts model on different GPUs.</dd>
+<dt>Prefill/decode disaggregation</dt><dd>one pool of cards reads prompts, another writes answers.</dd>
+<dt>Peer-to-peer</dt><dd>one card writing straight into another's memory; our cards cannot.</dd>
+<dt>NVLink</dt><dd>NVIDIA's private road between cards in a server.</dd>
+</dl>
+<p><b>Next: lesson 12, {{LLM serving in production|n:3f35c17b0d0d818aa406da1f7a784c62}}:</b> a fleet of replicas: who gets which request, how many should run, and what a cold start costs.</p>
+</div>
+</section>
+</div>

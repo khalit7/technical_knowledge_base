@@ -1,68 +1,46 @@
-<section id="dd-s7">
-<h2>7. When disaggregation pays</h2>
-<p><b>Measure goodput, not throughput:</b> the highest request rate at which a target share of requests (90% here) meets both the time-to-first-token and the time-per-output-token targets, per GPU (DistServe's measure; {{Batching, KV cache and scheduling in depth|n:3c65c17b0d0d819db53bd2c48909e5b2}}, section 7, owns the definition and its scheduling side). The DistServe paper's own worked example shows why splitting can win on this measure ({{Zhong et al. 2024, section 1|https://arxiv.org/html/2401.09670v3}}, a 13B model on A100s, the authors' figures):</p>
-<div class="stepbox">
-<div style="--sc:var(--c2)"><div class="k">Colocated</div><div class="v">1.6 req/s per GPU</div><p>the most one GPU serves while meeting both targets</p></div>
-<div style="--sc:var(--c4)"><div class="k">Each phase alone</div><div class="v">5.6 and 10 req/s</div><p>one GPU doing only prefill, one doing only decode, each within its own target</p></div>
-<div style="--sc:var(--c1)"><div class="k">2 prefill + 1 decode</div><div class="v">3.3 req/s per GPU</div><p>10 req/s on 3 GPUs: 2.1 times the colocated goodput</p></div>
-</div>
-<p>The win comes from removing interference, so it is largest exactly when interference hurts most: strict per-token targets and long prompts. With loose targets, colocated engines with chunked prefill use every GPU for prompts and every GPU for decoding, and nothing is stranded in an idle pool.</p>
+<div class="s3sp"><div class="s3L">
+<section id="l11-pip">
+<h2><span class="num">5</span>Pipeline parallelism: is there a cut that crosses only once?</h2>
+<p class="dl-def"><b>Pipeline parallelism</b> (PP) deals out whole layers: the first card holds the first half of them, the second card the rest. Each card is a <b>stage</b>. A token passes through the stages one after the other.</p>
+<p><b>The worked instance.</b> The 14B has 48 layers: layers 1 to 24 on card 0, 25 to 48 on card 1. Follow one group of requests, A:</p>
+<ol class="sx" id="sx-l11pipe">
+<li><b>First stage.</b> Card 0 runs A's token through layers 1 to 24. Card 1 has nothing to do.</li>
+<li><b>One crossing.</b> The token's @@hid14@@ numbers (@@hid14b@@ KB) go to card 1, which runs layers 25 to 48. Now card 0 has nothing to do.</li>
+<li><b>Again and again.</b> A's next token can start only when this one is out. Each card works half the time, and each token takes both halves: as long as one card would need for all 48 layers.</li>
+<li><b>A second group.</b> Requests B fill the gaps: while A is on card 1, B is on card 0. Both cards work all the time and twice as many tokens come out. A's own tokens come no faster than on one card.</li>
+</ol>
+<p>So a pipeline needs at least as many groups in flight (started and not finished) as it has stages. Idle stage time is called the <b>bubble</b>.</p>
+<p><b>Who forms the groups?</b> The engine, out of lesson 3's running batch. vLLM allows one more batch in flight for each extra stage. A request whose token is still on its way through the stages cannot join the next batch, so the others go into it: the users divide themselves into groups. (At the start too: one batch takes at most 2,048 prompt tokens, so a crowd enters in pieces.) Each stage keeps the KV cache of its own layers.</p>
+<p><b>What crosses.</b> One message per stage boundary, instead of two in every layer. (The chosen token also travels back to the first stage, a few bytes, not counted.)</p>
+<div class="tw"><table class="dl-t"><thead><tr><th>The 14B, one step</th><th>Messages</th><th>Bytes in all, one token</th><th>Bytes in all, 2,048 tokens</th></tr></thead><tbody>
+<tr><td>Tensor parallelism</td><td class="n">2 &times; 48 + 1 = 97</td><td class="n">@@tp14_1@@ MB</td><td class="n">@@tp14_2048@@ GB</td></tr>
+<tr><td>Pipeline parallelism</td><td class="n">1</td><td class="n">@@pp14_1@@ MB</td><td class="n">@@pp14_2048@@ GB</td></tr>
+</tbody></table></div>
+<p><b>Measured,</b> the 14B in bf16 over the two cards, with tensor parallelism and as a pipeline:</p>
+<div class="tw"><table class="dl-t"><thead><tr><th>Users</th><th>Tensor parallelism</th><th>Pipeline, two stages</th></tr></thead><tbody>
+@@pp_rows@@
+</tbody></table></div>
+<p class="small">Each cell: tokens a second, all users together, then ms per token for one user.</p>
+<p>@@pp_text@@</p>
+<p>@@pp7_text@@</p>
+<p class="slogan">A pipeline carries a crowd; a user alone waits as long as on one card.</p>
+<p class="wrong"><b>Tempting, but wrong:</b> "each card has half the layers, so a token takes half the time." Each card's share takes half the time, but the token needs both shares, one after the other.</p>
+<div class="llm"><div class="t">At scale</div><p>Because one shortens the token and the other crosses rarely, the two are combined: tensor parallelism inside a server, where the road is wide, and pipeline stages between servers, where it is narrow. vLLM's guide gives this recipe: as many tensor slices as a server has cards, as many stages as there are servers ({{Parallelism and scaling|https://docs.vllm.ai/en/latest/serving/parallelism_scaling.html}}). A4 in the Advanced tab follows a 70B through both cuts.</p></div>
+<details class="why"><summary>What else decides at 256 users, and which stage gets the short straw?</summary><div><p>@@pp_256@@</p><p>The stages must take equally long, or the fast one waits. The last stage also turns the final numbers into scores over the vocabulary, the first one looks up the token; so an equal number of layers is not exactly equal work. Engines let you choose the cut by hand. We did not tune it.</p></div></details>
+<details class="dl-chk"><summary>Check yourself (optional)</summary><div><p>Four cards, four stages, one user. How much of the time does each card work, and how does the user's token compare with one (large enough) card?</p><details><summary>Answer</summary><div>A quarter of the time each; the token takes as long as on one card, plus three crossings.</div></details></div></details>
+<p class="recap"><b>So far:</b> tensor parallelism shortens the token and crosses often; a pipeline crosses once and adds capacity, but no speed for a user alone. Both cut a model whose every weight is used by every token. Next: the largest open models are not like that.</p>
+<p class="srcs">Sources: <code>src/runs/mg_b14pp2.json</code> (this page) and the course world's <code>big14.tp2</code>, vLLM 0.35.0, 512 tokens in, 256 out, 3 runs a level; the 7B: <code>mg_pp2.json</code> (cache room 3.1 times one card's). Batches in flight: read from vLLM 0.35.0's source (<code>max_concurrent_batches</code> and the scheduler's <code>next_decode_eligible_step</code>). Layers and width from the model's config.</p>
 </section>
-<div class="s3sp"><div class="s3L"><section id="dd-s7b">
-<h3>The running example, simulated on eight H200s</h3>
-<p>The parent's validated {{Serving simulator|n:3c65c17b0d0d81c08b3bc95ff45c7b13}} runs eight colocated engines against every split from 1 prefill + 7 decode to 7 + 1, for three workloads, three first-token targets, four per-token targets and two links (<span class="der">simulated</span>; what is and is not modelled is in the closed block below).</p>
-<div class="pr" id="pd-pr"><div class="q">Predict first. Chat traffic, p90 time to first token within 2 s, time per output token within 50 ms. Which serves more requests per second within the targets on eight GPUs?</div>
-<div class="opts"><button data-a="co">Eight colocated engines</button><button data-a="pd">The best prefill/decode split</button><button data-a="eq">About the same</button></div><div class="ans" hidden></div></div>
-<p>For chat traffic with a 2 s time-to-first-token target:</p>
-<div class="tw"><table class="dd-tbl" id="dd-s7-tbl"></table></div>
-<p>Four lessons from the grid, all visible in the chart:</p>
-<ul>
-<li><b>The tighter the per-token target, the bigger the win</b>: <span id="dd-s7-l1"></span></li>
-<li><b>A tight first-token target favours colocated engines</b>: <span id="dd-s7-l2"></span> All eight GPUs share the prompts, so queues for prefill are shorter. This is the pattern TaiChi reports: "aggregation is optimal for tight time-to-first-token (TTFT) and relaxed time-per-output-token (TPOT), while disaggregation excels for strict TPOT and relaxed TTFT" ({{arXiv 2508.01989|https://arxiv.org/abs/2508.01989}}, the authors').</li>
-<li><b>The ratio matters as much as the decision</b>: the best split here gives prefill most of the GPUs (4 to 7 of the 8), because a 2,000-token prompt costs about 424 ms of one H200 while the 300 decode steps are shared by a whole batch. A wrong ratio loses to colocated even where the right one wins.</li>
-<li><b>Long prompts need a fast link and parallel prefill</b>: <span id="dd-s7-l4"></span></li>
-</ul>
-<p class="small">Read these as directions, not forecasts: the simulator moves each cache as one transfer, does not route by load and has not been checked against a real disaggregated engine.</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="dd-card" id="dd-pd-lab"><h4>Share of requests meeting both targets as the load grows: where each curve crosses 90% is its goodput</h4>
-<div class="pd-ctl">
-<label>Workload <select id="pd-w"></select></label>
-<label>Time to first token within <select id="pd-a"></select></label>
-<label>Time per output token within <select id="pd-t"></select></label>
-<label>KV link <select id="pd-x"><option value="nic400">400 Gb/s (50 GB/s)</option><option value="nic50">50 Gb/s (6.25 GB/s)</option></select></label>
-<label>Split <select id="pd-l"></select></label>
+</div><div class="s3R"><div class="s3side"><div class="card" id="l11-pipecard">
+<div class="rd-ph">Two stages over time: one group leaves gaps, a second one fills them</div>
+<p class="setup">A drawing, not a measurement. Time runs to the right; each box is one card working on one group of requests. A1 is group A's first token, A2 its second.</p>
+<div id="l11-pipe" class="l11-fig"></div>
+<div class="an-ctl" id="l11-pipectl"></div>
+<p class="an-cap">Orange strokes are crossings: one from stage to stage, and the chosen token going back to the first stage.</p>
 </div>
-<div class="pd-plot" id="pd-plot"></div>
-<div class="pd-leg" id="pd-leg"></div>
-<div class="pd-res" id="pd-res"></div>
-<p class="small" id="pd-say"></p>
-<p class="small"><b>Goodput of every layout</b>, per GPU (the rate divided by 8); rates were tried in steps, so each value is the last step that passed:</p>
-<div class="bars" id="pd-bars"></div>
+<div class="card">
+<div class="rd-ph">The 14B, three ways to serve it</div>
+<p class="setup">bf16 over two cards, with tensor parallelism and as a pipeline, and fp8 on one card (section 4). Each dot is a number of users.</p>
+<div id="l11-c14" class="l11-fig"></div>
+<p class="an-cap">Up is more service, left is a faster token.</p>
 </div></div></div></div>
-<section id="dd-s7c">
-<details class="dp"><summary>What is simulated, inside one run, and all three workloads <span class="mute">(method, tables)</span></summary><div class="b">
-<div class="co"><div class="t">What is simulated, and what is not</div>
-<p>The model is Llama 3.1 70B with FP8 weights and a BF16 KV cache on H200s, one engine per GPU (no tensor parallelism): the root's running example. Weights and the KV pool per GPU come from the {{Capacity planner|n:3c65c17b0d0d81c08b3bc95ff45c7b13}}'s memory model (<span id="pd-pool"></span>); every step's duration is the simulator's roofline, with compute and memory efficiencies and per-step overheads fitted on NVIDIA's published NIM measurements of Llama 3.1 8B on an H100 (vendor figures) and applied to the H200's peak and bandwidth. Scheduling (continuous batching, paged blocks, chunked prefill with an 8,192-token budget, recompute preemption) is the simulator's, which matched vLLM v0.31.0's own scheduler step for step on the traces the root compared. Requests arrive as a Poisson process; <span id="pd-n"></span> requests per run, the first 10% left out as warm-up.</p>
-<p>Disaggregated mode: a request goes round robin to a prefill engine, which computes its prompt; the whole cache then travels to a decode engine (round robin) as one transfer of (prompt tokens &times; 320 KiB) at the link's full speed, and the decode engine produces every output token after the first. Not modelled: sending the cache layer by layer while prefill runs (real systems hide most of the transfer this way), link contention, routing by load, and the decode engine's prefix cache. This mode has not been checked against a real disaggregated engine. <span class="der">simulated</span></p></div>
-<h4>Inside one run</h4>
-<div class="pd-ctl"><label>Request rate <input type="range" id="pd-r" min="0" max="15" value="6"> <b id="pd-rv"></b></label></div>
-<div class="tw"><table class="pd-tbl" id="pd-tbl"></table></div>
-<p class="small mute">p50 and p90 over the measured requests; a TTFT in the tens of seconds means the queue grew for the whole run (the layout is overloaded at that rate).</p>
-<h4>All three workloads at the targets chosen above</h4>
-<div class="tw"><table class="pd-tbl" id="pd-find"></table></div>
-<p class="small">Goodput in requests per second on all 8 GPUs, with the KV link chosen above.</p>
-</div></details>
-<h3>What has been published</h3>
-<p>Every big number comes with long prompts, strict per-token targets, a large MoE model or a rack-scale system, and is measured by the people who built the system: DistServe's "7.4x more requests or 12.6x tighter SLO", Mooncake's "75% more requests" in Kimi's production. The modest numbers come from ordinary dense models on ordinary servers: Oracle's 10 to 30% on MI300X, and vLLM's own documentation, "Disaggregated prefill DOES NOT improve throughput". For a small fleet, chunked prefill with a tuned token budget gets much of the benefit ({{Batching, KV cache and scheduling in depth|n:3c65c17b0d0d819db53bd2c48909e5b2}}, section 5).</p>
-<details class="dp"><summary>The published claims, with their settings <span class="mute">(provenance)</span></summary><div class="b">
-<div class="tw"><table class="dd-tbl">
-<tr><th>Source</th><th>Setting</th><th>Claim</th><th>Who measured</th></tr>
-<tr><td>{{DistServe|https://arxiv.org/abs/2401.09670}} (OSDI 2024)</td><td>A100s, several applications</td><td>"7.4x more requests or 12.6x tighter SLO" within latency targets for over 90% of requests</td><td><span class="vend">authors</span></td></tr>
-<tr><td>{{Splitwise|https://arxiv.org/abs/2311.18677}} (ISCA 2024)</td><td>phases on different GPU types</td><td>"1.4x higher throughput at 20% lower cost", or "2.35x more throughput with the same cost and power budgets"</td><td><span class="vend">authors (Microsoft)</span></td></tr>
-<tr><td>{{Mooncake|https://arxiv.org/abs/2407.00079}} (FAST 2025)</td><td>Kimi in production</td><td>"75% more requests" on real workloads; "up to a 525% increase in throughput in certain simulated scenarios"</td><td><span class="vend">authors (Moonshot AI)</span></td></tr>
-<tr><td>{{TensorRT-LLM blog|https://nvidia.github.io/TensorRT-LLM/blogs/tech_blog/blog5_Disaggregated_Serving_in_TensorRT-LLM.html}}</td><td>GB200, DeepSeek R1 and Qwen 3</td><td>1.4 to 1.8 times (2.5 with MTP) for R1; 1.7 to 6.11 times for Qwen 3, "especially at lower concurrency levels"</td><td><span class="vend">vendor</span></td></tr>
-<tr><td>{{llm-d README|https://github.com/llm-d/llm-d}}</td><td>gpt-oss on B200; gpt-oss-120B and Llama 3.3 70B on MI300X</td><td>"up to 70% higher tokens/sec" (AWS); "10-30% throughput improvement ... on identical infrastructure" (Oracle)</td><td><span class="vend">partners</span></td></tr>
-<tr><td>{{vLLM docs|https://github.com/vllm-project/vllm/blob/v0.31.0/docs/features/disagg_prefill.md}} (v0.31.0)</td><td>its own feature</td><td>"Disaggregated prefill DOES NOT improve throughput"; it tunes TTFT and inter-token latency separately and controls tail latency</td><td><span class="vend">engine maintainers</span></td></tr>
-<tr><td>{{TaiChi|https://arxiv.org/abs/2508.01989}} (2025)</td><td>balanced targets</td><td>neither pure design is best; mixing both gives "up to 77%" more goodput</td><td><span class="vend">authors</span></td></tr>
-</table></div></div></details>
-</section>

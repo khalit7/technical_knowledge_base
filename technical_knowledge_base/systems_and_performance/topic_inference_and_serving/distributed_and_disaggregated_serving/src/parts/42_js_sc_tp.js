@@ -1,4 +1,4 @@
-// ---- Scenes, sections 3 and 4 (Fig. 3a tensor parallel, Fig. 3b pipeline parallel): the running example's 80 layers as eight glass slabs of ten,
+// ---- Scenes, A3 and A4 (Fig. A3a tensor parallel, Fig. A3b pipeline parallel): the running example's 80 layers as eight glass slabs of ten,
 // one server's eight H200s. Every number from window.DDC (recompute.py, the Capacity planner's step()): weights per GPU, step times at TP 1, TP 8, PP 8,
 // bytes per all-reduce and per token, link speeds (NVLink 4 and a 400 Gb/s card, one direction); Llama 3.1 405B's 126 layers from DDC.kvmods. ----
 (function(){
@@ -11,7 +11,7 @@
   const XG=g=>-5.25+1.5*g,GS=[1.25,.2,1.0],Y=j=>.32+j*.14,SD=.78;
   const slab=(R,x0,x1,j,c,a,z)=>R.glass([x0,Y(j),(z||0)-SD/2],[x1-x0,0,0],[0,0,SD],{c,a,nu:2,nv:2,th:.035});
   function server(R,z,a,hl){for(let g=0;g<8;g++)gpu(R,[XG(g),0,z],GS,{a,hl:hl&&hl(g)})}
-  // ---- Fig. 3a: tensor parallel ----
+  // ---- Fig. A3a: tensor parallel ----
   function drawTP(R,k,e,st){const P=R.P,v=f=>vis(k,e,st,f);R.grid(-6.5,9,-3.4,1.8,.5);
     const two=v(q=>q===4);server(R,0,1);for(let g=0;g<8;g++)lab(R,[XG(g),0,.5],'GPU '+g,{dy:14,fs:12,c:P.mute,a:g===0||g===7?1:0,wide:g>0&&g<7?1:0});
     let a=v(q=>q===0);
@@ -39,9 +39,9 @@
       const lk=[[XG(0)-.4,.1,0],[XG(0)-1.1,.1,-1.3],[XG(0)-.4,.1,-2.6]];R.line(lk,{c:P.c6,w:1.6,a});R.flow(lk,{c:P.c6,a,r:.05,n:3,speed:.35});
       lab(R,[XG(0)-1.1,.1,-1.3],'card · '+N.nic+' GB/s ('+N.ratio+'x less)',{al:'right',dx:-8,b:1,fs:12.5,c:P.c6,a})}
   }
-  const tp=S3.stage({id:'stg-tp',list:'sx-tp',fig:'Fig. 3a · one model, eight GPUs, cut across every layer',cam:[.1,.62],bounds:[[-6.1,0,-.9],[8.6,1.4,.9]],aspect:.34,dur:1500,hold:4800,draw:drawTP,
+  const tp=S3.stage({id:'stg-tp',list:'sx-tp',fig:'Fig. A3a · one model, eight GPUs, cut across every layer',cam:[.1,.62],bounds:[[-6.1,0,-.9],[8.6,1.4,.9]],aspect:.34,dur:1500,hold:4800,draw:drawTP,
     view:k=>k>=3?(k===3?{cam:[.1,.42],bounds:[[1.5,0,-.9],[10.3,2.4,.9]]}:{cam:[.25,.75],bounds:[[-9,0,-3.2],[6.1,1.4,.9]]}):DDP('stg-tp',null,[.1,.62]),margin:w=>w<520?[16,10,14,10]:[22,18,18,18]});
-  // ---- Fig. 3b: pipeline parallel ----
+  // ---- Fig. A3b: pipeline parallel ----
   function drawPP(R,k,e,st){const P=R.P,v=f=>vis(k,e,st,f);R.grid(-6.5,6.5,-3.4,1.8,.5);
     const two=v(q=>q===3),one=1-two;
     server(R,0,1);
@@ -64,7 +64,7 @@
       R.flowArc([XG(7),Y(5)+.08,0],[XG(7),Y(5)+.08,-2.6],.5,{c:P.c2,a,r:.08,n:4,speed:1});
       lab(R,R.arcPt([XG(7),Y(5)+.08,0],[XG(7),Y(5)+.08,-2.6],.5,.5),'16 KiB per token',{al:'left',dx:12,b:1,c:P.c2,fs:13,a})}
   }
-  const pp=S3.stage({id:'stg-pp',list:'sx-pp',fig:'Fig. 3b · one model, eight GPUs, cut by depth',cam:[.1,.62],bounds:[[-6.1,0,-.9],[8.4,1.0,.9]],aspect:.32,dur:1500,hold:4800,draw:drawPP,
+  const pp=S3.stage({id:'stg-pp',list:'sx-pp',fig:'Fig. A3b · one model, eight GPUs, cut by depth',cam:[.1,.62],bounds:[[-6.1,0,-.9],[8.4,1.0,.9]],aspect:.32,dur:1500,hold:4800,draw:drawPP,
     view:k=>DDP('stg-pp',k===3?{cam:[.25,.75],bounds:[[-7.8,0,-3.2],[7.8,1.4,.9]]}:null,[.1,.62]),margin:w=>w<520?[16,10,14,10]:[22,18,18,18]});
   Object.assign(window.DDSTG=window.DDSTG||{},{'stg-tp':tp,'stg-pp':pp});
 })();

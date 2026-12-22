@@ -1,4 +1,4 @@
-// ---- Reading section 5, expert balance (moved from the old Expert balancer tab): routing counts in window.DDE (src/ep/route.py, balance.py); EPLB's global policy ported line for line ----
+// ---- Reading A5, expert balance (moved from the old Expert balancer tab): routing counts in window.DDE (src/ep/route.py, balance.py); EPLB's global policy ported line for line ----
 window.DDEPLB=(function(){
   const f=Math.fround;
   // deepseek-ai/EPLB eplb.py, rebalance_experts with num_groups = num_nodes = 1 (the global policy), one layer.
@@ -60,7 +60,7 @@ window.DDEPLB=(function(){
     $('ep-say').textContent='Layer '+(s.l+1)+': the router’s favourite expert takes '+fmt(100*D.top_share[s.l],1)+'% of this layer’s choices over the whole text, against '+fmt(100/D.E,1)+'% if all were equal. '+(Ie<In?'The balancer, planned on history, cuts the wait on this batch from '+fmt(100*(1-1/In),0)+'% to '+fmt(100*(1-1/Ie),0)+'%.':'On this batch the balancer does not help: the batch differs from the history it planned on.');
     anim.reset(steps());anim.go(anim.n-1,true); // a widget: opens on the finished plan
   }
-  // section 2: the decisions
+  // A2: the decisions
   let AL=null;
   function steps(){const s=cur();AL=s;return s.pe.log.length+1}
   function drawAn(i){

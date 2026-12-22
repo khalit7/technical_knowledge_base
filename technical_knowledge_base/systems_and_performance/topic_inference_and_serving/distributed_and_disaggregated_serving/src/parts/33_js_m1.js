@@ -1,4 +1,4 @@
-// ---- Reading, closed blocks 'Measured here' in sections 4 and 6 (moved from the old Runs on this laptop tab): every number from window.DDM (src/exp/summarise.py) ----
+// ---- Reading, closed blocks 'Measured here' in A4 and A6 (moved from the old Runs on this laptop tab): every number from window.DDM (src/exp/summarise.py) ----
 (function(){
   const M=window.DDM;if(!M||!document.getElementById('m1-rpc'))return;
   const $=id=>document.getElementById(id);
