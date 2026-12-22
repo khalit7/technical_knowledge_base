@@ -36,7 +36,12 @@ def entries(text):
 
 def norm(s):
     s = html.unescape(re.sub(r'<[^>]+>', '', s))
-    return re.sub(r'\s+', ' ', s).strip(' .').lower()
+    return re.sub(r',? and ', ', ', re.sub(r'\s+', ' ', s).strip(' .').lower())          # "a, b and c" and "a, b, c" are one title
+
+
+def bare(s):
+    """A link's text or a title without "lesson 3, ", a leading "the" and a trailing "page"; both sides of a comparison go through it."""
+    return re.sub(r'^(?:lesson \d+[,:] )?(?:the )?|(?: page)?$', '', s)
 
 
 def names(title):
@@ -81,7 +86,7 @@ def main():
         now = names(e['title'])
         for al in e.get('aliases', []):                               # a merged page's own old title is stale too
             old[i].update(old.get(al.replace('-', ''), {}))
-        stale[i] = {n for t in old[i] for n in names(t) if not any(re.search(r'\b' + re.escape(n) + r'\b', m) for m in now)}   # a shortened title is fine
+        stale[i] = {n for t in old[i] for n in names(t) if not any(re.search(r'\b' + re.escape(bare(n)) + r'\b', m) for m in now)}   # a shortened title is fine
     for top in filter(None, (about, src)):
         if not any(under(e['path'], top) for e in pages):
             ap.error(f'no page is under {top}')
@@ -131,9 +136,10 @@ def main():
                 continue
             if not under(t['path'], about):
                 continue
-            lab = re.sub(r'^(?:lesson \d+, )?(?:the )?|(?: page)?$', '', norm(label))
-            hit = [n for n in stale[i] if lab == n or re.match(re.escape(n) + r'\s*[,;:(]', lab)]
-            if hit and '/tech_news/' not in e['path'] and (e['path'].removeprefix(KB + '/'), lab) not in ALLOW and not any(lab.startswith(n) and len(n) >= max(map(len, hit)) for n in names(t['title'])):
+            lab = bare(norm(label))
+            hit = [n for n in map(bare, stale[i]) if lab == n or re.match(re.escape(n) + r'(?: page)?(?:\s*[,;:(]| incl)', lab)
+                   or len(lab.split()) > 1 and n.startswith((lab + ' ', lab + ',')) and not any(re.search(r'\b' + re.escape(lab) + r'\b', m) for m in names(t['title']))]        # a former title cut short
+            if hit and '/tech_news/' not in e['path'] and (e['path'].removeprefix(KB + '/'), lab) not in ALLOW and not any(lab.startswith(n) and len(n) >= max(map(len, hit)) for n in map(bare, names(t['title']))):
                 f = (where(e, i, lab), f'"{lab[:80]}" is now "{t["title"]}"')
                 bad['TITLE'].add(f)
                 times[f] += 1
