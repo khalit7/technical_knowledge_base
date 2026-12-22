@@ -19,7 +19,9 @@ Khalid's answers (2026-12-21): from zero; maths for an AI/ML engineer first, but
 | Lesson 7 | PUBLISHED 2026-12-22 | passed in round 4, re-read and polish checked; Notion 43e5c17b0d0d81129126fcd5c0587d0f |
 | Lesson 6 | PUBLISHED 2026-12-22 | passed in round 4, polish checked; Notion 43e5c17b0d0d81a982d2cb7550f5ceae; Part 2 complete; M1 to M4, M6, M7 left lesson 5 |
 | Lesson 12 | PUBLISHED 2026-12-22 | passed in round 3, polish checked; old section N is Advanced AN |
-| Lessons 8 and 18 | first drafts running 2026-12-22 | at 18: numerical_computing still links the old Probability and Backprop titles and sections (AN; Matrix gradients) |
+| Lesson 8 | PUBLISHED 2026-12-22 | passed in round 4 (targeted), polish checked; Notion 43e5c17b0d0d81eabd09d5fbd321c19a |
+| Lessons 13, 16, 18 | passed or in final polish 2026-12-22 | 13 maximum_likelihood is new (Notion 43e5c17b0d0d8123b68eefea3b3a1314); 16 rebuilds statistics; 18 rebuilds numerical_computing |
+| Lesson 9 | first draft running 2026-12-22 | rebuilds linear_algebra in place |
 
 Notes for later briefs (from the world's report and the lead's look at the drawings):
 - Lesson 3: in the grid drawing the two "where ... goes" labels crowd the area label; place them by hand.
