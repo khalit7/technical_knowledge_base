@@ -1,4 +1,4 @@
-"""Compare every decimal number in the Reading tab (static text plus the animation texts captured by test_read.mjs)
+"""Compare every decimal number in the Advanced tab (the old Reading tab until 2026-12-22; static text plus the animation texts captured by test_read.mjs)
 with numbers.json (recompute.py). Prints the numbers not found there, for review by hand."""
 import json, re, sys, html
 R = json.load(open('numbers.json'))
@@ -9,7 +9,7 @@ def walk(v):
     elif isinstance(v, list): [walk(u) for u in v]
 for v in R.values(): walk(v)
 page = open('../../index.html').read()
-i = page.find('id="t-read"'); j = page.find('<div class="tab" id="t-notation"')
+i = page.find('id="t-adv"'); j = page.find('<div class="tab" id="t-notation"')
 t = page[i:j]
 t = re.sub(r'<annotation.*?</annotation>', ' ', t, flags=re.S)
 t = re.sub(r'<script.*?</script>|<style.*?</style>', ' ', t, flags=re.S)

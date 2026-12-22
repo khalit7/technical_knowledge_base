@@ -155,7 +155,7 @@ check("kl3 unbiased", sum(p * k for p, k in zip(pt, k3)), KL, 1e-12)
 # conventions panel numbers
 check("norms of (3,4)", [math.hypot(3, 4), 7, 4, 25], [5, 7, 4, 25])
 check("die mean", sum(range(1, 7)) / 6, 3.5)
-check("nats to bits", [1 / math.log(2), 0.788 / math.log(2)], [1.443, 1.137], 1e-3)
+check("nats to bits", [1 / math.log(2), 0.789 / math.log(2)], [1.443, 1.138], 1e-3)
 u, x = [1, 2], [3, 4, 5]
 check("layout u x^T", [[ui * xj for xj in x] for ui in u], [[3, 4, 5], [6, 8, 10]])
 Wt = [[0.1, 0.2, 0.3], [0.4, 0.5, 0.6]]

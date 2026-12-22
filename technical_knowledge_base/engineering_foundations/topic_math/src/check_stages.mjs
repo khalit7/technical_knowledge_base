@@ -1,5 +1,5 @@
-// The 2026-11-06 rollout checks (Topic: math): the hero stage (Fig. 1) and the Notation decoder's attention animation play by themselves once
-// scrolled into view, step to their last step, have one step-list item per step and never move under reduced motion; flows stop off screen;
+// Checks of Topic: math (lesson 0 since 2026-12-22): the Reading tab's four steppers and the Notation decoder's attention animation play by themselves once
+// scrolled into view, step to their last step, have one step-list item per step and never move under reduced motion;
 // the Gradient lab's two replays (backprop tape, optimiser path) are widgets that never play by themselves and open on their last frame;
 // splits are two columns at 1400 px; no errors, NaN, undefined or sideways scroll.
 // usage (from the repo root): node technical_knowledge_base/engineering_foundations/topic_math/src/check_stages.mjs [shots dir]
@@ -18,7 +18,7 @@ const problems = [];
 const tab = async (p, t) => { await p.click(`#tabs button[data-t="${t}"]`); await wait(400) };
 for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(400);
   const tag = `${scheme} ${width}`;
@@ -29,32 +29,31 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   };
   const splits = async t => { const c = await p.$$eval(`#${t} .s3sp`, xs => xs.filter(x => x.offsetParent !== null).map(x => getComputedStyle(x).display)); if (!c.length || c.some(d => d !== 'grid')) problems.push(`${tag}: ${t} splits not two columns (${c})`) };
   if (width === 1400) await splits('t-read');
-  // the hero stage: autoplay on view
-  await p.$eval('#stg-one', e => e.scrollIntoView({ block: 'center' })); await wait(2400);
-  if (!((await p.$eval('#stg-one', e => +e.dataset.frames || 0)) > 0)) problems.push(`${tag}: stg-one did not play when scrolled into view`);
-  // flows stop off screen
-  await p.$eval('#rd-kids', e => e.scrollIntoView({ block: 'start' })); await wait(800);
-  const d0 = await p.$eval('#stg-one', x => +x.dataset.draws || 0); await wait(1200);
-  const d1 = await p.$eval('#stg-one', x => +x.dataset.draws || 0);
-  if (d1 !== d0) problems.push(`${tag}: stg-one redrew while off screen (${d0} -> ${d1})`);
-  // step to the last step; list length; screenshot mid-way
-  {
-    const id = 'stg-one';
-    await p.$eval(`#${id}-b`, e => e.click());
-    await p.evaluate(id => { const e = document.getElementById(id + '-r'); e.value = 0; e.dispatchEvent(new Event('input')) }, id);
-    const n = await p.$eval(`#${id}-r`, e => +e.max + 1);
-    const lis = await p.$eval('#sx-one', l => l.children.length);
-    if (lis !== n || n !== 9) problems.push(`${tag}: ${id} has ${n} steps but ${lis} items`);
-    for (let k = 1; k < n; k++) {
-      await p.$eval(`#${id}-f`, e => e.click()); await wait(60);
-      if (k === Math.floor(n / 2)) { await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(2600); await (await p.$('#' + id)).screenshot({ path: `${shots}/x-${id}-${scheme}-${width}.png` }) }
-    }
-    await wait(2000);
-    const sh = await p.$eval(`#${id} .stg-st`, e => e.textContent); if (sh !== `step ${n} of ${n}`) problems.push(`${tag}: ${id} ended on ${sh}`);
-    const on = await p.$eval('#sx-one', l => [...l.children].findIndex(li => li.classList.contains('on'))); if (on !== n - 1) problems.push(`${tag}: ${id} list marks ${on}`);
-    await audit(`${id} last step`, 't-read');
-    for (let k = 0; k < n; k++) await p.evaluate(k => document.getElementById('sx-one').children[k].click(), k);
+  // lesson 0's steppers: autoplay on view, one list item per step, every step drawn, the last step reached
+  for (const [k, n, last] of [['s', 4, /-2|−2/], ['q', 4, /11\.107/], ['u', 5, /1\.773/], ['p', 8, /2\.408/]]) {
+    const card = '#m0-' + k + 'c', ctl = '#m0-' + k + 'k', list = '#sx-m0-' + k;
+    await p.$eval(card, e => e.scrollIntoView({ block: 'center' })); await wait(1300);
+    if (!/Pause/.test(await p.$eval(ctl + '-p', e => e.textContent))) problems.push(`${tag}: ${card} did not play when scrolled into view`);
+    await p.$eval(ctl + '-b', e => e.click());
+    const m = await p.$eval(ctl + '-s', e => +e.max + 1), li = await p.$eval(list, e => e.children.length);
+    if (m !== n || li !== n) problems.push(`${tag}: ${card} has ${m} steps, ${li} items, expected ${n}`);
+    const seen = new Set();
+    for (let i = 0; i < n; i++) { await p.evaluate((l, i) => document.querySelector(l).children[i].click(), list, i); await wait(60);
+      seen.add(await p.$eval('#m0-' + k + 'f', e => e.innerHTML));
+      const on = await p.$eval(list, l => [...l.children].findIndex(x => x.classList.contains('on'))); if (on !== i) problems.push(`${tag}: ${card} list marks ${on} at step ${i}`);
+      if (i === Math.floor(n / 2)) await (await p.$(card)).screenshot({ path: `${shots}/x-m0-${k}-${scheme}-${width}.png` }) }
+    if (seen.size !== n) problems.push(`${tag}: ${card} draws ${seen.size} different pictures for ${n} steps`);
+    if (!last.test(await p.$eval('#m0-' + k + 'f', e => e.textContent))) problems.push(`${tag}: ${card} last step lacks ${last}`);
   }
+  for (const id of ['m0-lf', 'm0-gf', 'm0-hf', 'm0-rf', 'm0-b1', 'm0-b2', 'm0-b3']) { const r = await p.$eval('#' + id, e => { const s = e.querySelector('svg'); return s ? [s.getBoundingClientRect().width, e.clientWidth, /NaN|undefined/.test(s.outerHTML)] : null }); if (!r || r[0] < 200 || r[0] > r[1] + 1 || r[2]) problems.push(`${tag}: ${id} ${r}`) }
+  await audit('lesson', 't-read');
+  if (/ᵀ|gradient/.test(await p.$eval('#m0-pf', e => e.textContent))) problems.push(`${tag}: the parts figure shows a transpose or the word gradient (MWD.model's title changed)`);
+  { const r = await p.$$eval('a[data-tab]', as => as.filter(a => { const t = document.getElementById(a.dataset.tab), o = a.dataset.to && document.getElementById(a.dataset.to); return !t || (a.dataset.to && (!o || !t.contains(o))) }).map(a => a.dataset.tab + ' ' + a.dataset.to)); if (r.length) problems.push(`${tag}: tab links that lead nowhere: ${r}`) }
+  { const r = await p.$$eval('#t-read a[href^="#"]:not([data-tab])', as => as.filter(a => !document.getElementById(a.getAttribute('href').slice(1))).map(a => a.getAttribute('href'))); if (r.length) problems.push(`${tag}: dead anchors ${r}`) }
+  // the strip opens a part's card on the course map, from another tab too
+  await tab(p, 't-adv'); await audit('advanced', 't-adv');
+  await p.$eval('#m0-strip a[href="#m0-part-5"]', e => e.click()); await wait(400);
+  { const y = await p.$eval('#m0-part-5', e => e.getBoundingClientRect().top); if (await p.$eval('#t-read', e => e.hidden) || y < -5 || y > 880) problems.push(`${tag}: strip link landed at ${y}`) }
   // Notation decoder: the attention animation (7 stretches), autoplay, both modes, list length, last step
   await tab(p, 't-notation');
   await p.evaluate(() => document.querySelector('#nd-pick button[data-eq="attn"]').click()); await wait(200);
@@ -86,12 +85,17 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   if (errs.length) problems.push(`${tag}: errors ${errs.join(' | ')}`);
   console.log(tag, 'done'); await p.close();
 }
+{ // a link to an element inside another tab opens that tab
+  const p = await b.newPage(); await p.setViewport({ width: 1400, height: 900 }); await p.goto(file + '#rd-eq'); await wait(600);
+  const r = await p.evaluate(() => [document.getElementById('t-adv').hidden, document.getElementById('rd-eq').getBoundingClientRect().top]);
+  if (r[0] || r[1] < -5 || r[1] > 400) problems.push(`#rd-eq opened at ${r}`); await p.close();
+}
 { // reduced motion: nothing moves by itself
   const p = await b.newPage(); await p.setViewport({ width: 1400, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file);
   await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(300);
-  await p.$eval('#stg-one', e => e.scrollIntoView({ block: 'center' })); await wait(1500);
-  const r = await p.$eval('#stg-one', e => [+e.dataset.frames || 0, e.querySelector('.stg-st').textContent]); if (r[0] > 0 || !r[1].startsWith('step 1 of')) problems.push(`reduced motion: stg-one moved by itself (${r})`);
+  await p.$eval('#m0-sc', e => e.scrollIntoView({ block: 'center' })); await wait(1500);
+  if (/Pause/.test(await p.$eval('#m0-sk-p', e => e.textContent))) problems.push('reduced motion: a stepper moved by itself');
   await tab(p, 't-notation'); await p.evaluate(() => document.querySelector('#nd-pick button[data-eq="attn"]').click());
   await p.$eval('#nd-an', e => e.scrollIntoView({ block: 'center' })); await wait(1500);
   if (/Pause/.test(await p.$eval('#nd-an-ctl-p', e => e.textContent))) problems.push('reduced motion: attention animation moved by itself');

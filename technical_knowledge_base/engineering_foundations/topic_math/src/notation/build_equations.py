@@ -122,7 +122,7 @@ EQ.append({
     "links": [["Attention Is All You Need (paper page, with a live toy Transformer)", "n:3c65c17b0d0d81999af7f16f8ed8ee9e"],
               ["LLM Architecture Gallery: what changed in attention since 2017", "n:3c65c17b0d0d81be8a07f2562fa2030a"]],
     "anim": True,
-    "note_html": "A smaller case is worked in the {{Reading tab, section 5 (\"How to read an equation in a paper\")|#t-read}}: one query against the tiny model's three keys, d<sub>k</sub> = 2, scores (2, 1, 0), weights (0.576, 0.284, 0.140). This one adds a second and third query so the whole matrix form, and every shape, shows.",
+    "note_html": "A smaller case is worked in the <a href=\"#\" data-tab=\"t-adv\" data-to=\"rd-eq\">Advanced tab, section 5 (How to read an equation in a paper)</a>: one query against the tiny model's three keys, d<sub>k</sub> = 2, scores (2, 1, 0), weights (0.576, 0.284, 0.140). This one adds a second and third query so the whole matrix form, and every shape, shows.",
 })
 
 # ---------------------------------------------------------------- multi-head attention
@@ -302,7 +302,7 @@ EQ.append({
         r"\(;\Theta\) marks parameters, \(\mid\) marks conditioning. Some papers write \(P_\Theta(u_i \mid \ldots)\) or \(p_\theta\): the same thing.",
     ],
     "links": [["Loss functions (cross-entropy and its relatives)", "n:3c65c17b0d0d8161a72bc8c572f37d55"],
-              ["Pretraining (where this objective is run at scale)", "n:3c65c17b0d0d814f82cffd0d5c0dd5ba"],
+              ["Pretraining a real model (where this objective is run at scale)", "n:3c65c17b0d0d814f82cffd0d5c0dd5ba"],
               ["Probability for ML, section 7: why the loss is the negative log-likelihood", "n:3c65c17b0d0d815f9a47d613409b5a0c#rd-s7"]],
 })
 
@@ -428,7 +428,7 @@ EQ.append({
         r"Read \(BAx\) right to left: \(B(Ax)\) costs \(r(d+k)\) multiplications per input; forming \(BA\) first costs \(dk\) memory.",
     ],
     "links": [["LoRA (paper page, with a live low-rank toy)", "n:3c65c17b0d0d81018f15edd19fa5c28a"],
-              ["Parameter-Efficient Fine-Tuning (PEFT)", "n:3c65c17b0d0d81eba08eef56b3e3b4eb"]],
+              ["Fine-tuning cheaply: LoRA, QLoRA and model merging", "n:3c65c17b0d0d81eba08eef56b3e3b4eb"]],
 })
 
 # ---------------------------------------------------------------- Chinchilla
@@ -480,7 +480,7 @@ EQ.append({
     ],
     "links": [["Chinchilla (paper page: refit Approach 3 yourself)", "n:3c65c17b0d0d8116b7ddffba5c599f3f"],
               ["Scaling Laws for Neural Language Models (Kaplan et al.)", "n:3c65c17b0d0d81b08a1debb0c15cd252"],
-              ["Pretraining", "n:3c65c17b0d0d814f82cffd0d5c0dd5ba"]],
+              ["Scaling laws and compute-optimal training", "n:4385c17b0d0d815ab964dac30e4d3e1d"]],
 })
 
 # ---------------------------------------------------------------- InfoNCE
@@ -519,7 +519,7 @@ EQ.append({
         {"tex": fill(r"f=\left(e^{2},\ e^{0.5},\ e^{-1}\right)=(<<f1>>,\ <<f2>>,\ <<f3>>)", d), "say": "Exponentiate the scores."},
         {"tex": fill(r"\frac{<<f1>>}{<<sum>>}=<<p>>", d), "say": "The positive's share: a softmax over the set."},
         {"tex": fill(r"\mathcal{L}_3=-\log <<p>>=<<L>>", d), "say": "Cross-entropy with the positive as the label. Averaged over many sets in practice."},
-        {"tex": fill(r"I(x_{t+k},c_t)\geq\log N-\mathcal{L}_N\quad =<<logN>>-<<L>>=<<bound>>\ \text{nats}", d), "say": "The paper's bound (unnumbered display, p. 4): the estimate can never exceed log N, so more negatives raise the ceiling."},
+        {"tex": fill(r"I(x_{t+k},c_t)\geq\log N-\mathcal{L}_N\quad =<<logN>>-<<L>>=<<bound>>\ \text{nats}", d), "say": "The paper's bound (unnumbered display, p. 4): it holds for the loss averaged over many sets, so read 0.241 as that average (one set alone certifies nothing). The bound can never exceed log N, so more negatives raise the ceiling."},
     ],
     "checks": {"f": fk.tolist(), "p_pos": prob, "loss": LN, "bound": math.log(3) - LN},
     "traps": [
@@ -629,7 +629,7 @@ EQ.append({
         r"\(\pi(y\mid x)\) of a whole response is a product over tokens, so its log is a sum of token log-probabilities.",
     ],
     "links": [["InstructGPT (paper page)", "n:3c65c17b0d0d8180b958d8299996a063"],
-              ["Alignment: SFT, RLHF, DPO family, RLVR", "n:3c65c17b0d0d81d5bed7e608d4061c7a"],
+              ["RL fine-tuning in practice: GRPO with a checkable reward", "n:4395c17b0d0d8162bf4dd866c1e2fd57"],
               ["RL for LLMs: RLHF, GRPO, RLVR", "n:3c65c17b0d0d818c9bcff7177325fe56"]],
 })
 
@@ -730,7 +730,7 @@ EQ.append({
         r"\(\mathcal{D}\) is fixed data, unlike RLHF's \(D_{\pi^{\mathrm{RL}}}\), which samples from the policy. That one subscript is the online versus offline difference.",
     ],
     "links": [["DPO (paper page, with a live preference toy)", "n:3c65c17b0d0d818bb1d8cafd30e20f9e"],
-              ["Alignment: SFT, RLHF, DPO family, RLVR", "n:3c65c17b0d0d81d5bed7e608d4061c7a"]],
+              ["Preference tuning: reward models and the DPO family", "n:3c65c17b0d0d81d5bed7e608d4061c7a"]],
 })
 
 # ---------------------------------------------------------------- GRPO advantage

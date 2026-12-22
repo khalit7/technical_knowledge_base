@@ -1,5 +1,69 @@
 # Source of "Topic: math"
 
+## Rebuilt as lesson 0 (2026-12-16 course), 2026-12-22
+The current state; the sections below it record the page before.
+
+**Build and check**
+- `bash build.sh` writes `../index.html`. It first runs `node lesson0/make_static.mjs`, which writes the strip (`parts/11_strip.html`) and the course map (`parts/20_read_k_map.html`) from `world/world_draw.js`. When a lesson publishes, add its page id to `LINKS` and its header time to `TIMES` there, take its old page out of `parts/20_read_m.html`, and rebuild.
+- `lesson0/l0_numbers.py` (CPU, NumPy) writes `lesson0/l0.json` and `parts/22_js_m0_data.js`; `lesson0/numpy_step.py` and `torch_step.py` with their `.out` files are put on the page by the build (`@@file@@`).
+- `python lesson0/check_lesson.py` (from `src/`, an environment with NumPy and PyTorch): code and output on the page are the files, the scripts still print them, every decimal of the Reading tab is known.
+- `node check_stages.mjs <shots dir>`, `node grad/check_js.mjs`, `node check_page.mjs <shots dir>` then `python3 recompute.py` (from `notation/`), `python3 check_numbers.py` (from `read/`; it now reads the Advanced tab), `html_utils/term_order.py`, `ledger.py check`, `checkpage.sh`, `verify_layout.mjs` (its only messages are the AI buddy's `kb_index.json`, which a `file://` page cannot load; every page has them).
+
+**Tabs and parts**
+| Tab | Parts |
+|---|---|
+| Reading `t-read` | `20_read_a` (styles, opening), `b` (1 Scores, 2 Softmax), `c` (3 The loss, 4 The gradient), `d` (5 The update, 6 code, 7 real size), `e` (8 the seven parts, summary, interview questions, map heading), `k_map` (generated), `m` (the earlier pages); figures `23_js_m0.js` |
+| Advanced `t-adv` | `30_tab_adv_a..f`: the old Reading tab, moved whole (map, step table, hats, diagnosis, reading an equation, glossary), anchors `rd-*` unchanged |
+| Notation decoder, Gradient lab, Further reading | as before; a line on the letters on top of the first two; this lesson's sources first in the last |
+
+**Corrected in the old text**: the step limit 2/lambda_max does not bind on this one example (every larger step lowers its loss); 100 sentences find a 0.1-nat gain 52% of the time, 80% takes 197; the InfoNCE bound is about the average loss, one draw certifies nothing; 0.789 nats is 1.138 bits.
+
+**Retired**: the 3D hero and its scripts (`22_js_rd_one`, `25_js_s3`, `26_js_sc_one`; in git history). Its nine steps are the Reading's sections 1 to 5 and the Advanced step table.
+
+**Length** (230 words a minute, `html_utils/audit_pages.mjs`)
+| Tab | Before | After |
+|---|---|---|
+| Reading | 14.6 + 4.4 closed | 23.3 + 6.2 closed |
+| Advanced | none | 10.7 + 4.5 closed |
+| Notation decoder | 42.1 + 0.5 | 42.3 + 0.5 |
+| Gradient lab | 19.7 | 20.1 |
+| Further reading | 7.9 | 8.7 |
+
+Why 23 minutes is right: about three of them are the course map, which is for coming back to; the rest teaches five ideas from multiplication and addition, where the old page assumed them.
+
+**Review round 1 (2026-12-22, newcomer read plus expert check; 25 items)**: section 4 works the slope rule in full on sat's cat weight (count 2) before stating it; section 7's mechanism is four numbered lines with the weight count (2,000 x 32 + 128 x 128 + 2,000 x 128) and says the q - y rule holds for the last table only; powers that are not whole numbers get a sentence and a pointer to lesson 1; the opening lists the seven parts with a question each; the formulas moved into the summary's closed aside, and captions that repeated the text were cut, to stay at 23 minutes. Advanced: conditions added (finite variance, fixed variance, local minimum, paired differences), "about 8 in size", two swapped labels in section 3. Further reading: Calculus before Matrix calculus.
+
+**Review (2026-12-22)**, two rounds; raw reports in `review/2026-12-22_*`.
+
+| Section (score out of 5) | Round 1 | Round 2 |
+|---|---|---|
+| Opening | 5 | 5 |
+| 1 Scores | 5 | 5 |
+| 2 Softmax | 4 | 4 |
+| 3 The loss | 4 | 5 |
+| 4 The gradient | 3 | 4 |
+| 5 The update | 4 | 5 |
+| 6 Code | 5 | 5 |
+| 7 At a useful size | 3 | 4 |
+| 8 The parts | 4 | 4 |
+| Summary, interview, map | 4 | 5, 4, not scored |
+
+Expert: 3 errors in round 1 (fixed), none in round 2. After round 2 a last polish: cat's score is nudged like sat's; the two kinds of slope are told apart; the ratio is shown on probabilities; relu and the word-frequency baseline each get their reason; nan or infinity in part 6; what `nn.Linear(2, 3)` stores. No round followed this polish.
+
+What round 2 still listed, and where it stands:
+- LOST AT, `nn.Linear(2, 3, bias=False)` (1), the ratio (2), ln turned round (3 check), cat's and dog's slopes (4; dog's nudge stays in the aside), 1.330 (5), relu and the baseline (7), `nan` (8), scores against weights (interview): answered in place by the polish. The other new weights of section 5 (-0.049, 0.976) are in its figure.
+- 1: would counting "sat" help, why random starting weights: left, the first is a modelling choice, the second is owned by Normalisation and initialisation. A bias in real models: left, a detail of the layer. W x as a new kind of multiplication: lesson 3.
+- 2: why e, other ways to make scores positive: the aside and lessons 1 and 4. Why draw at random and not take the likeliest: lesson 19.
+- 3: does the split among the wrong words matter: not to this loss, as "it looks at one thing" says. A good value in practice: section 7. What goes wrong with probabilities as input: the interview answer.
+- 4: why q - y: lesson 4. Why 0.001, and would 0.1 do: the aside (the slope changes along the way); lesson 4's finite differences. Which curve the figure shows: its title and axes, which a text-only reader does not see. Models with more tables: section 7.
+- 5: how to choose a step, what goes wrong with a big one: lesson 10, by the course plan. Why not reuse the slopes: the aside.
+- 6: how PyTorch finds the slopes: lesson 5. Forgetting `zero_grad`: lesson 5's gradient bugs.
+- 7: is 2.950 good, what would a larger model get: 7.601 and 5.404 are the comparison; how low is lesson 14; no larger model was run. Why six passes, when to stop, why average the slopes: left, lesson 16 treats the average of a batch. Why 32 and 128: a choice of size, left.
+- 8: when does a roll of the dice sit inside training: lesson 19. How a loss can be lucky: lessons 16 and 17.
+- Opening and map: what of Part 1 is learned here (its paragraph says a quick walk, the rest later); the length of the whole path is left until the lessons are built and have times.
+
+**Ledger**: 2,054 units: core 856, depth 208 (moved to Advanced), owned 910, fat 80, problems 0. Two units became fat: the old child list's heading and its reading order, both replaced by the course map.
+
 Root of the topic (storage key `math-tab`). Built October 2026 as a from-zero course for a rusty reader; rebuilt on 2026-10-24 at the topic close, after its eight children were rebuilt to the teaching contract (`.claude/skills/explainer-page/teaching/teaching-contract.md`). Editing only, no new runs.
 
 ## Build and check

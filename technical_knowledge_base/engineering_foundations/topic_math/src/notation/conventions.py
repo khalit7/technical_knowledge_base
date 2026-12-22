@@ -45,7 +45,7 @@ CONV = [
      "seen": ["ddpm", "dpo"]},
     {"key": "log ln natural bits nats base", "title": "\\(\\log\\) is the natural log",
      "ex": r"\log x=\ln x\ \ (\text{nats}),\qquad \text{bits}=\frac{\text{nats}}{\ln 2},\qquad 1\ \text{nat}=1.443\ \text{bits}",
-     "text": r"ML papers mean base \(e\) unless they say bits or write \(\log_2\). Information theory books often default to base 2. A loss of 0.788 nats per token is 1.137 bits per token.",
+     "text": r"ML papers mean base \(e\) unless they say bits or write \(\log_2\). Information theory books often default to base 2. A loss of 0.789 nats per token is 1.138 bits per token.",
      "seen": ["lm", "dpo", "nce"]},
     {"key": "indicator iverson 1 bracket", "title": "The indicator \\(\\mathbb{1}[\\cdot]\\)",
      "ex": r"\mathbb{1}[y=k]=\begin{cases}1&\text{if } y=k\\0&\text{otherwise}\end{cases},\qquad -\sum_k\mathbb{1}[y=k]\log p_k=-\log p_y",

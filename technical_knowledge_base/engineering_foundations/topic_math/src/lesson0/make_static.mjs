@@ -1,0 +1,14 @@
+// Writes the course strip and the course map as plain HTML (so they are text for the buddy, the reading-time audit and the newcomer review),
+// from the world's one copy of the course (world/world_draw.js, MWD.COURSE). Run by build.sh.
+// When a lesson publishes: add its page id to LINKS and its header time to TIMES, then rebuild.
+import fs from 'node:fs'; import path from 'node:path'; import vm from 'node:vm'; import { fileURLToPath } from 'node:url';
+const here = path.dirname(fileURLToPath(import.meta.url)), src = path.join(here, '..');
+vm.runInThisContext(fs.readFileSync(path.join(src, 'world/world_draw.js'), 'utf8'));
+const D = globalThis.MWD, LINKS = {}, TIMES = { 0: 'this page, __T0__' };
+const t0 = (fs.readFileSync(path.join(src, 'parts/10_header.html'), 'utf8').match(/Reading: (\d+) min/) || [])[1];
+fs.writeFileSync(path.join(src, 'parts/11_strip.html'), '<!-- written by src/lesson0/make_static.mjs; do not edit -->\n<div id="m0-strip">' + D.strip({ lesson: 0, href: n => '#m0-part-' + n }) + '</div>\n');
+let m = D.courseMap({ lesson: 0, href: n => LINKS[n] && 'https://app.notion.com/p/' + LINKS[n], time: n => TIMES[n] && TIMES[n].replace('__T0__', t0 + ' min') });
+let k = 0; m = m.replace(/<div class="pt/g, s => (++k <= 7 ? '<div id="m0-part-' + k + '" class="pt' : '<div id="m0-last" class="pt'));
+m = m.replace(/<a href="https:/g, '<a target="_blank" rel="noopener noreferrer" href="https:').replace(/<h4>/g, '<h3>').replace(/<\/h4>/g, '</h3>').replace(/(<\/li>|<\/p>|<\/h3>|<ol>)/g, '$1\n');
+fs.writeFileSync(path.join(src, 'parts/20_read_k_map.html'), '<!-- written by src/lesson0/make_static.mjs; do not edit -->\n' + m + '\n');
+if (k !== 8) throw new Error('expected 8 cards, got ' + k);
