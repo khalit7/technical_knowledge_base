@@ -1,0 +1,85 @@
+
+<section id="cv-build">
+<h2>Build it: from two loops to a trained network</h2>
+<p><b>Block 1, the filter by hand</b> (sections 2 and 3), then PyTorch's own on the same photo. <code>F.conv2d</code> wants four axes, so <code>[None, None]</code> adds two of length 1:</p>
+<pre class="cv-code" data-code="b1"></pre>
+<pre class="cv-code cv-out" data-out="b1"></pre>
+<p><b>Block 2, network B with every shape</b> (sections 4 and 5). The last column counts what a layer learns:</p>
+<pre class="cv-code" data-code="b2"></pre>
+<pre class="cv-code cv-out" data-out="b2"></pre>
+<p><b>Block 3, trained on the parcels</b>, beside network A:</p>
+<pre class="cv-code" data-code="b3"></pre>
+<pre class="cv-code cv-out" data-out="b3"></pre>
+<p>This is one run of each; the opening has averages of ten.</p>
+<p><b>Block 4, transfer</b> (section 7): forty envelopes of the style "between". First with the contrast stretched and nothing trained; then left as they are. Forty photos are one batch, so a pass is a single step; hence 1,500 passes instead of 50. One run with frozen filters (3,000 passes: after 1,500 it was still improving), one with the old last layer kept, then five random starts for each way that begins with random numbers:</p>
+<pre class="cv-code" data-code="b4"></pre>
+<pre class="cv-code cv-out" data-out="b4"></pre>
+<p><b>The same with a network trained on photographs.</b> Not run here: it downloads the weights.</p>
+<pre class="cv-code">from torchvision.models import resnet18, ResNet18_Weights
+
+trained = ResNet18_Weights.DEFAULT
+net = resnet18(weights=trained)                  <span class="c"># trained on ImageNet</span>
+for p in net.parameters():
+    p.requires_grad = False                      <span class="c"># 11,176,512 numbers stay as they are</span>
+net.fc = nn.Linear(512, 1)                       <span class="c"># 513 numbers to learn</span>
+prepare = trained.transforms()                   <span class="c"># size, crop and colour scale of its training</span>
+
+<span class="c"># later, to train everything on few photos: after net.train(),</span>
+for m in net.modules():
+    if isinstance(m, nn.BatchNorm2d): m.eval()   <span class="c"># the norms keep their averages</span></pre>
+<p>Three traps. Prepare your photos as the network's training did (<code>prepare</code>). It uses ImageNet's average and spread, not yours: if yours are much paler, correct that first. And while the filters are frozen, call <code>net.eval()</code>: otherwise the kept averages of its BatchNorm layers move towards your few photos, frozen weights or not (lesson 8). Third: when you train everything, <code>net.train()</code> is the usual choice, but with batches of a few photos the averages get noisy; then leave the BatchNorm layers in <code>eval()</code>.</p>
+<p class="cv-src">Run on a CPU with NumPy 2.5.5 and PyTorch 2.16.0, on three threads: <code>src/build_it.py</code>. On another computer, or with another number of threads, the trained results can differ a little. <code>photos.py</code> is in <code>src/world</code> of the course's folder, <code>parcels.py</code> in this page's <code>src</code>. The two counts for ResNet-18 come from torchvision 0.29.2, without its trained weights.</p>
+</section>
+
+<section id="cv-end">
+<h2>Summary for later</h2>
+<p><b>The puzzle, answered.</b> <i>What does network B know about pictures that network A does not?</i> Two things, and we built both in. What matters is small and close together (filters), and it looks the same everywhere (shared weights), so a lesson learned at one place holds everywhere. Pooling at the end then asks only "is it anywhere?". Network A has a weight of its own for each pixel and must learn a tear anew at every place.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<div class="tw"><table class="cv-t"><tbody>
+<tr><td><b>1 A picture is a grid of numbers</b></td><td>A fully connected layer has a weight per pixel and does not know neighbours. Trained on tears on the left it found 3.4% of those on the right.</td></tr>
+<tr><td><b>2 Filter</b></td><td>A small grid of weights: multiply, add up, slide on. 6 on the tear, 0 on a straight line. The answers form a feature map.</td></tr>
+<tr><td><b>3 Weight sharing</b></td><td>The same numbers at every place: 10 instead of 592. Move the picture, and the map moves too (equivariance).</td></tr>
+<tr><td><b>4 Channels, padding and stride</b></td><td>One map per filter. Weights = filters × (side × side × channels in + 1); 80 + 1,168 + 17 = 1,265. Padding keeps the size, stride 2 halves it.</td></tr>
+<tr><td><b>5 Pooling</b></td><td>Keep the largest number of a patch or a map. The answer then stays when the picture moves (invariance), nearly; the place is lost.</td></tr>
+<tr><td><b>6 Receptive field</b></td><td>What one answer can see. Layers of 3 × 3 see 3, 5, 7 pixels; after halving it grows twice as fast. Shortcuts made great depth possible.</td></tr>
+<tr><td><b>7 Transfer learning</b></td><td>Bring your photos to what a trained network knows (pale photos stretched: 97.8%), test it as it is, train last. Same question: keep the last layer (the pale photos left as they are, 40 of them: 93.9%, from scratch 87.2%). If your photos are far from the old ones, try from scratch too.</td></tr>
+<tr><td><b>8 Convolutions today</b></td><td>Wherever neighbours matter. A vision transformer lacks the two beliefs and needs more photos; with as much computing for both they are about equal.</td></tr>
+</tbody></table></div>
+<p class="cv-slogan">One small detector, tried everywhere.</p>
+<p><b>What do you take when?</b></p>
+<div class="tw"><table class="cv-t"><thead><tr><th>you have</th><th>take</th></tr></thead><tbody>
+<tr><td>clues in a table, no neighbours</td><td>trees (lesson 5) or a fully connected network; no filters</td></tr>
+<tr><td>few photos</td><td>a trained network, on well-prepared photos first as it is; then the last layer only, everything, and from scratch, compared by cross-validation</td></tr>
+<tr><td>many thousands of simple pictures unlike photographs</td><td>also a small convolutional network from scratch</td></tr>
+<tr><td>the question "where?"</td><td>shared filters, no global pooling, the last layer applied at every place</td></tr>
+</tbody></table></div>
+<details class="cv-why"><summary>Terms and symbols of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="cv-t"><tbody>
+<tr><td>fully connected (dense) layer</td><td>every unit has a weight for every input</td></tr>
+<tr><td>filter, kernel</td><td>a small grid of weights with a base, laid on every place</td></tr>
+<tr><td>convolution</td><td>laying one filter on every place</td></tr>
+<tr><td>feature map</td><td>the grid of a filter's answers</td></tr>
+<tr><td>channel</td><td>one of the maps of a layer; one of the colours of a photo</td></tr>
+<tr><td>padding; stride</td><td>zeros around the picture; steps between two places</td></tr>
+<tr><td>translation equivariance; invariance</td><td>the map moves with the picture; the answer stays when the picture moves</td></tr>
+<tr><td>global pooling</td><td>one number per map, the largest or the average</td></tr>
+<tr><td>receptive field</td><td>the part of the photo that can change an answer</td></tr>
+<tr><td>frozen; fine-tuning</td><td>weights that may not change; training on from trained weights</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> In a photo, what belongs together lies close together. In a sentence it need not: "the parcel that came on Monday after two calls is <i>torn</i>". And the order decides: "not urgent, just late" and "urgent, not just late" have the same words. Lesson 13, Sequence models before the transformer, reads words one after the other.</p>
+</section>
+
+<section id="cv-int">
+<h2>Interview questions</h2>
+<p class="small">Answer, then open.</p>
+<details class="cv-qa"><summary>How many parameters does <code>nn.Conv2d(64, 128, 3, padding=1)</code> have, and what shape does it give for an input of (8, 64, 56, 56)?</summary><p>Each filter has 3 × 3 × 64 = 576 weights and a bias, 577. Times 128 filters: 73,856. The padding keeps the size, so (8, 128, 56, 56).</p></details>
+<details class="cv-qa"><summary>Why does a convolutional layer need fewer weights and fewer examples than a fully connected one?</summary><p>Each unit sees only a small window (locality), and all places share one set of weights (weight sharing). Whatever place an example's clue is at, it trains the same weights. Both are assumptions about the data; if they are false, as for the columns of a table, the layer is a poor choice.</p></details>
+<details class="cv-qa"><summary>Equivariance or invariance: which one does convolution give, and which one pooling?</summary><p>Convolution is translation equivariant: shift the input and the feature map shifts by the same amount. Global pooling makes the result invariant: shift the input and the output stays. Both only roughly in real networks, because of the edges and because strides and 2 × 2 pooling keep only every second place.</p></details>
+<details class="cv-qa"><summary>What is the receptive field after three 3 × 3 layers? And with stride 2 in the first?</summary><p>3, 5, 7 without strides. A layer adds (kernel − 1) times the distance, in input pixels, between neighbours in the map that it reads. With stride 2 in the first layer that distance is 2 afterwards: 3, then 3 + 2 × 2 = 7, then 7 + 4 = 11.</p></details>
+<details class="cv-qa"><summary>Why several 3 × 3 layers instead of one 7 × 7?</summary><p>Same receptive field, fewer weights (27 against 49 per pair of channels) and a nonlinearity after each.</p></details>
+<details class="cv-qa"><summary>What does a 1 × 1 convolution do?</summary><p>At every place it mixes the channels: a small fully connected layer applied to each pixel's list of channel values. It changes the number of channels cheaply, for example on a ResNet shortcut.</p></details>
+<details class="cv-qa"><summary>Over what does BatchNorm average in a convolutional network, and why is it used there?</summary><p>Over the batch, the height and the width: one mean and one variance per channel, because all places of a map come from the same filter. That gives many numbers per average even for moderate batches. With very small batches it gets noisy; the usual way out is a norm that averages within one photo, such as GroupNorm (over groups of channels).</p></details>
+<details class="cv-qa"><summary>You have 500 labelled photos. What do you do?</summary><p>Take a pretrained network, and bring my photos to its training photos: its own preprocessing, and brightness and contrast if mine differ. If it already answers my question, test it as it is and keep its last layer. Otherwise train a new last layer first, alone: the cheap baseline. Then fine-tune everything, with augmentation that keeps the label true and a small search over the step size. Also train a small network from scratch: far from the pretraining data the head start can hurt. Compare all three on held-out photos, split by customer or by camera.</p></details>
+<details class="cv-qa"><summary>Convolutional network or vision transformer?</summary><p>With good pretrained weights either works, so test both on your data. The convolutional network has locality and weight sharing built in, which helps when you train from scratch on little data and on small devices. The transformer looks at the whole picture from the first layer and connects easily to language models.</p></details>
+</section>
+</div>

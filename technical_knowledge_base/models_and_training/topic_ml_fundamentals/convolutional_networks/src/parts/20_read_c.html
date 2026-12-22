@@ -1,0 +1,104 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="cv-pool">
+<h2><span class="num">5</span>Pooling: from "where" to "whether"</h2>
+<p class="cv-def"><b>Pooling</b> replaces a patch of a map by one number: its largest value (max pooling) or its average (average pooling). <b>Global</b> pooling takes the whole map as one patch.</p>
+<p>We take the largest: one tear is enough, and an average over 144 places waters it down: with our recipe such a network gets 95% (three runs), and needs longer training.</p>
+<p><b>By hand.</b> In section 2 the base −5 and ReLU left a map with a single 1, on the tear. Its largest value is 1. In section 3 the tear had moved. The map has its 1 at another place, and its largest value is again 1. Without a tear all 16 values are 0, and so is the largest.</p>
+<p>That is what network B does at its end: from each of its 16 maps it keeps only the largest value. In training, then, only the winning place of each map teaches: nudge any other place a little, and the largest value stays the same. But whichever place wins, it teaches the same weights of its filter, so section 3's saving holds. The question changes from "where is it?" to "is it anywhere?". An answer that stays the same when the picture moves is called <b>translation invariant</b>.</p>
+<p><b>Does it take both, the shared filters and the pooling?</b> Network A learned from tears on the left (section 1). Now three more networks take the same test: network B; network B without pooling, whose last layer reads all 16 × 12 × 12 = 2,304 numbers with a weight for each; and network B with pooling but without sharing, so that every place has filters of its own.</p>
+<div class="tw"><table class="cv-t"><thead><tr><th>trained on tears on the left</th><th class="n">finds tears on the left</th><th class="n">finds tears on the right</th><th class="n">passes untorn parcels</th></tr></thead><tbody>
+<tr><td>network A, fully connected</td><td class="n">94.0%</td><td class="n bad">3.4%</td><td class="n">94.2%</td></tr>
+<tr><td>shared filters, no pooling</td><td class="n">97.8%</td><td class="n bad">0.2%</td><td class="n">98.6%</td></tr>
+<tr><td>pooling, filters not shared</td><td class="n">97.3%</td><td class="n bad">0.8%</td><td class="n">97.5%</td></tr>
+<tr class="on"><td>network B: shared filters and pooling</td><td class="n">98.9%</td><td class="n">96.0%</td><td class="n">99.3%</td></tr>
+</tbody></table></div>
+<p>It takes both. (The orange numbers mean "nothing found": they are below the share of untorn parcels that the same network calls torn.) Without sharing, the filters on the right never met a tear. Without pooling, the filters do see the tear on the right. We tested that: the filters stay as they are, pooling and a new last layer go behind them, and only that layer is trained, again on tears on the left. It found 95.5% of the tears on the right. But the old last layer has a weight of its own for every place, and its weights on the right have never been part of a tear. That is network A's fault again, one layer later.</p>
+<p>The figure shows the other test, the whole parcel moved. Network B keeps between 98.4% and 99.2% wherever the parcel stands. The other two are best where the training parcels stood, and fall on both sides.</p>
+<p><b>Smaller patches.</b> Most networks also pool on the way, in patches of 2 × 2 with stride 2. Section 2's map of 16 answers becomes 4 numbers, the largest of each quarter:</p>
+<div class="cv-pair">$$[m 4 −2 −1 0; −2 6 −2 −1; −1 −2 4 −1; 0 −1 −1 2] → [m 6 0; 0 4]$$</div>
+<p>The grid is halved, the later layers cost less, and the strongest answers survive. (Many newer networks use a stride of 2 instead.)</p>
+<p><b>What do we lose?</b> The place. For "torn or not?" we do not need it. For "where is the tear?" one leaves the global pooling out and lets the same small last layer answer at every place: a map of scores. (In "no pooling" above, every place had last weights of its own; here all share 17 numbers.)</p>
+<p><b>The tempting wrong idea</b> is that a convolutional network never minds a shift. Only the largest value of a <i>whole</i> map does not mind, and only while nothing leaves the photo. Patches of 2 × 2 do mind: move the picture by one pixel, and other numbers fall into the same patch. In several well-known networks for photographs a shift by one pixel changed the answer for up to 30 of 100 pictures (<a href="#" data-tab="t-adv" data-to="cv-a4">Advanced, A4</a>).</p>
+<p class="cv-src">30%: Azulay and Weiss (2018), arXiv 1805.12177, section 2, 1,000 pictures. Our runs: ten starts, each with its own 4,000 training photos; 3,000 test photos for each half (<code>src/compute.py</code>). Spread over the ten runs: A6.</p>
+<div class="cv-recap"><div class="k">So far</div><p>Shared filters make the map move with the picture, pooling makes the answer stay. Together they are what network B knows. <b>Next:</b> was it a fair race?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cv-ttl">Only filters with pooling keep their answer when the parcel moves</div>
+<div class="cv-fig" id="cv-acf"></div>
+<p class="cv-cap">The same 1,500 new photos, the parcel moved. Lines: averages of ten runs; bands: one standard deviation. Without pooling: 97.2% at 0, 77.7% at 3 to the right.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="cv-fair">
+<h2>Was it a fair race?</h2>
+<p>Perhaps network A only needed better training. We tried, ten runs each:</p>
+<div class="tw"><table class="cv-t"><thead><tr><th>network A, 4,000 photos</th><th class="n">new photos</th><th class="n">moved 3 to the right</th></tr></thead><tbody>
+<!--rows:cures-->
+</tbody></table></div>
+<p>More units help a little: +1.7 points. More passes gain almost nothing, because the network already gives the right answer for all of its own photos. Weight decay changes nothing. A second hidden layer and dropout make it worse.</p>
+<h3>The obvious cure: show it moved photos</h3>
+<p>This is <b>data augmentation</b>: change the training photos in ways that do not change the answer. In every pass each photo is shifted at random, by up to three pixels in each direction.</p>
+<div class="tw"><table class="cv-t"><thead><tr><th>network A, 4,000 photos</th><th class="n">new photos</th><th class="n">moved 3 to the right</th></tr></thead><tbody>
+<!--rows:augment-->
+</tbody></table></div>
+<p>This one works, given time: with four times the passes 88.3% on moved parcels instead of 67.1%, and 92.0% where they usually stand. The moved photos teach place by place what network B has built in. In our runs they do not close the gap: 8.0% mistakes on new photos against 1.0%.</p>
+<p>Network B gains hardly anything from moved photos here (99.1%, and 99.3% with four times the passes). For real photographs, which also differ in size, angle and light, augmentation is usual with convolutional networks too.</p>
+<h3>How many photos does each network need?</h3>
+<p>The same two networks, with fewer and with more photos:</p>
+<div class="tw"><table class="cv-t"><thead><tr><th>training photos</th><th class="n">network B, new photos</th><th class="n">network A, new photos</th></tr></thead><tbody>
+<!--rows:photos-->
+</tbody></table></div>
+<p>Network B with <b>125</b> photos (96.8%) is better than network A with <b>64,000</b> (94.9%), that is with 512 times as many. With 125 photos network A does no better than guessing.</p>
+<p>That holds for our simulated photos, whose tears are all alike: do not carry the factor over to real ones.</p>
+<div class="cv-recap"><div class="k">So far</div><p>Better training hardly helps network A. Moved photos and more photos do, but what they teach slowly, network B has built in. <b>Next:</b> a frame of 3 × 3 is tiny. How does a network see anything large?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cv-ttl">125 photos do more for network B than 64,000 for network A</div>
+<div class="cv-fig" id="cv-phf"></div>
+<p class="cv-cap">Right answers on the 1,500 new photos. Averages of ten runs; bands: one standard deviation. 50% is guessing.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card s3stick" id="cv-rfc">
+<div class="cv-ttl">What one answer can see, layer by layer</div>
+<div class="cv-fig" id="cv-rff"></div>
+<div class="an-ctl" id="cv-rfk"></div>
+</div></div></div><div class="s3L">
+<section id="cv-field">
+<h2><span class="num">6</span>Receptive field: how do small filters see large things?</h2>
+<p class="cv-def">The <b>receptive field</b> of an answer is the part of the photo that can change it.</p>
+<p>A tear in our photos is four pixels long, and a frame of 3 cannot hold it. But the second layer does not look at the photo. It looks at the maps of the first, and each number there already stands for 3 × 3 pixels. The figure cuts through the photo along one row:</p>
+<ol class="sx" id="sx-rf">
+<li><b>One layer.</b> An answer sees 3 pixels.</li>
+<li><b>Two layers.</b> It reads three neighbours of layer 1. The outer two reach one pixel further on each side: 3 + 2 = 5.</li>
+<li><b>Three layers.</b> One more on each side: 5 + 2 = 7.</li>
+<li><b>With pooling in between.</b> Layer 1 sees 3 pixels, and pooling two neighbours sees 3 + 1 = 4: pixels 1 to 4 (the figure, last step). Pooling moves in steps of two, so the next number sees pixels 3 to 6, the next 5 to 8. Layer 2 reads these three: pixels 1 to 8. From here on every layer widens the view twice as fast.</li>
+</ol>
+<p><b>Does it matter here?</b> We built three networks with nearly the same number of weights, ending in the same global pooling:</p>
+<div class="tw"><table class="cv-t"><thead><tr><th></th><th class="n">weights</th><th class="n">an answer sees</th><th class="n">right on new photos</th></tr></thead><tbody>
+<tr><td>one layer, 115 filters</td><td class="n">1,266</td><td class="n">3 × 3</td><td class="n">97.0%</td></tr>
+<tr class="on"><td>two layers, network B</td><td class="n">1,265</td><td class="n">5 × 5</td><td class="n">99.0%</td></tr>
+<tr><td>three layers</td><td class="n">1,257</td><td class="n">7 × 7</td><td class="n">99.2%</td></tr>
+</tbody></table></div>
+<p>The second layer cuts the mistakes from 3.0% to 1.0%; it won in every one of ten runs. Why is 3 × 3 not far worse? It can find a piece of a tear, three pixels in a slant. The last 2 points probably need the whole tear, and that fits into 5 × 5. It is the view that counts here, not the number of layers: a single layer of 5 × 5 filters with 1,270 weights gets 99.1%.</p>
+<p>Does global pooling not see the whole photo anyway? No: each place answers from its own small view, and pooling only picks the largest answer. What fits into no view, no place sees whole.</p>
+<h3>The networks that went deep</h3>
+<p>In a photograph a parcel is hundreds of pixels wide. To see it whole takes many layers with halvings in between: the early ones find edges, later ones corners and textures, the last ones parts of things. You will rarely build such a network, but you will often load one (section 7). The names you will meet:</p>
+<div class="tw"><table class="cv-t"><thead><tr><th>network</th><th class="n">layers</th><th>what it brought</th><th class="n">wrong</th></tr></thead><tbody>
+<tr><td>LeNet-5 (1998)</td><td class="n">7</td><td>filters and pooling, all trained together</td><td class="n">0.95%, on digits</td></tr>
+<tr><td>AlexNet (2012)</td><td class="n">8</td><td>the same, much larger, with ReLU and a million photographs</td><td class="n">15.3%</td></tr>
+<tr><td>VGG (2014)</td><td class="n">19</td><td>only 3 × 3 filters, many in a row</td><td class="n">7.3%</td></tr>
+<tr><td>ResNet (2015)</td><td class="n">152</td><td>shortcuts, so that depth stops hurting</td><td class="n">3.57%</td></tr>
+</tbody></table></div>
+<p>The last three were judged on <b>ImageNet</b>, over a million photographs of 1,000 kinds of things. "Wrong" there means that the right kind is not among the network's five best guesses.</p>
+<ul>
+<li><b>Why 3 × 3 filters?</b> Three layers of them see as much as one filter of 7 × 7, with 3 × 9 = 27 weights instead of 49 (for one channel) and three bends instead of one.</li>
+<li><b>Why shortcuts?</b> They are lesson 8's <b>residual connection</b>, $x$ + f($x$): each block adds to what came in, so signal and slope have a road past it. Without them 34 layers were worse than 18; why exactly is not settled ({{lesson 8, section 8|n:3c65c17b0d0d81369e1cc38ed4e11d48}}).</li>
+</ul>
+<details class="cv-why"><summary>Inside a ResNet block: norms, and a shortcut whose shapes do not fit</summary>
+<p><b>BatchNorm</b> sits between convolution and ReLU. In lesson 8 every unit had its own average and spread. A map is one unit laid on many places, so here every <i>channel</i> has one average and one spread, over all its places in all photos of the batch. The first ResNet had its norms inside f, after each convolution; lesson 8's form, with the norm in front, came a year later.</p>
+<p><b>When shapes differ.</b> Where a block halves the grid or changes the number of channels, $x$ no longer fits. Then the shortcut gets a <b>1 × 1 convolution</b>: a filter that sees one place and only mixes its channels.</p></details>
+<p class="cv-src">LeCun and others (1998), Gradient-based learning applied to document recognition (LeNet-5's seven layers include its two pooling layers); Krizhevsky and others (2012); Simonyan and Zisserman (2014), arXiv 1409.1556, tables 2 and 7; He and others (2015), arXiv 1512.03385, table 5; norm in front: He and others (2016), arXiv 1603.05027; Ioffe and Szegedy (2015), arXiv 1502.03167, section 3.2. What the layers find: Zeiler and Fergus (2014), arXiv 1311.2901, figure 2. The three ImageNet results come from several networks voting together; AlexNet's includes two that had first been trained on 15 million pictures.</p>
+<div class="cv-recap"><div class="k">So far</div><p>Each layer widens the view, halving widens it faster, and shortcuts let the layers pile up. <b>Next:</b> such a network needs a million photos. You have forty.</p></div>
+</section>
+</div></div>

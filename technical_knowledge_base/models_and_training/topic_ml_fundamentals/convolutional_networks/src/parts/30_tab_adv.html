@@ -1,0 +1,129 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<h2>Advanced: sizes, relatives of the convolution, and how exact the promises are</h2>
+<p>Each part names the section of the Reading tab that it extends. Nothing here is needed for the next lessons.</p>
+
+<section id="cv-a1">
+<h3>A1. Output sizes and receptive fields in general (sections 4 and 6)</h3>
+<p>Let $n$ be the side of the input, $k$ the side of the filter, $pad$ the rows of zeros on each side (the padding) and $s$ the stride. The padded side is $n$ + 2 $pad$. The first frame uses $k$ of it, and every further place needs $s$ more. So the number of places is</p>
+$$m = floor((n + 2 pad − k) ÷ s) + 1$$
+<p>where floor means "round down": a frame that does not fit whole is dropped.</p>
+<div class="tw"><table class="cv-t"><thead><tr><th>layer</th><th class="n">$n$</th><th class="n">$k$</th><th class="n">$pad$</th><th class="n">$s$</th><th>places</th></tr></thead><tbody>
+<tr><td>network B, first layer</td><td class="n">16</td><td class="n">3</td><td class="n">0</td><td class="n">1</td><td>13 ÷ 1 + 1 = 14</td></tr>
+<tr><td>the same with padding 1</td><td class="n">16</td><td class="n">3</td><td class="n">1</td><td class="n">1</td><td>15 ÷ 1 + 1 = 16</td></tr>
+<tr><td>padding 1, stride 2</td><td class="n">16</td><td class="n">3</td><td class="n">1</td><td class="n">2</td><td>15 ÷ 2 = 7.5, down to 7, + 1 = 8</td></tr>
+<tr><td>ResNet's first layer</td><td class="n">224</td><td class="n">7</td><td class="n">3</td><td class="n">2</td><td>223 ÷ 2 = 111.5, down to 111, + 1 = 112</td></tr>
+<tr><td>a vision transformer's first layer</td><td class="n">224</td><td class="n">16</td><td class="n">0</td><td class="n">16</td><td>208 ÷ 16 + 1 = 14, so 14 × 14 = 196 patches</td></tr>
+</tbody></table></div>
+<p>For an odd $k$ and stride 1, $pad$ = ($k$ − 1) ÷ 2 keeps the size. PyTorch writes it <code>padding="same"</code>. A second size, a dilation $d$ (A3), replaces $k$ by $d$($k$ − 1) + 1.</p>
+<p><b>Receptive field.</b> Keep two numbers while you go up the layers: the field, and the jump, the distance in input pixels between neighbours of the current map. Start with 1 and 1. A layer adds ($k$ − 1) × jump to the field and then multiplies the jump by $s$. Pooling counts as a layer.</p>
+<div class="tw"><table class="cv-t"><thead><tr><th>the first layers of a ResNet</th><th class="n">$k$</th><th class="n">$s$</th><th class="n">field</th><th class="n">jump after it</th></tr></thead><tbody>
+<tr><td>the photo</td><td class="n"></td><td class="n"></td><td class="n">1</td><td class="n">1</td></tr>
+<tr><td>convolution</td><td class="n">7</td><td class="n">2</td><td class="n">1 + 6 × 1 = 7</td><td class="n">2</td></tr>
+<tr><td>max pooling</td><td class="n">3</td><td class="n">2</td><td class="n">7 + 2 × 2 = 11</td><td class="n">4</td></tr>
+<tr><td>convolution</td><td class="n">3</td><td class="n">1</td><td class="n">11 + 2 × 4 = 19</td><td class="n">4</td></tr>
+<tr><td>convolution</td><td class="n">3</td><td class="n">1</td><td class="n">19 + 2 × 4 = 27</td><td class="n">4</td></tr>
+</tbody></table></div>
+<p>The field says what <i>can</i> change an answer. How much each pixel does is another matter: pixels in the middle reach the answer by many more paths than those at the rim, so the effective field is smaller than the computed one ({{Luo and others, 2016|https://arxiv.org/abs/1701.04128}}).</p>
+</section>
+
+<section id="cv-a2">
+<h3>A2. A convolution is a matrix with shared entries (section 3)</h3>
+<p>Every convolution is a fully connected layer with two restrictions: most weights are 0, and the others repeat. Take one row of five pixels and a filter of three weights $a$, $b$, $c$. The three answers are</p>
+<div class="cv-pair">$$[m a b c 0 0; 0 a b c 0; 0 0 a b c] [m x₁; x₂; x₃; x₄; x₅]$$</div>
+<p>A free table of 3 × 5 has 15 weights; this one has 3. The zeros say "only neighbours count" (locality), the repeats say "the same everywhere" (weight sharing). So a fully connected layer can do everything that a convolutional layer can. A fully connected layer of 14 × 14 × 8 = 1,568 units could be network B's first layer. It would have to find it in the photos, and nothing in its training pushes it there.</p>
+<p>The way back follows from the table. The slope for $a$ is the sum of the slopes at all places where $a$ stands, and the slopes for the inputs come from the turned table (Math 5). That turned table, used as a layer of its own, is the <b>transposed convolution</b> (<code>nn.ConvTranspose2d</code>), which makes maps larger.</p>
+<p>In the other direction: any layer that is linear and moves its result along with its input, at every shift, must be a convolution (exactly so on a picture whose edges are joined). So equivariance is not a lucky property of convolutions; it is what defines them.</p>
+</section>
+
+<section id="cv-a3">
+<h3>A3. Relatives: 1 × 1, grouped, depthwise, dilated (section 4)</h3>
+<p>All examples read 64 channels and make 128, without bases.</p>
+<div class="tw"><table class="cv-t"><thead><tr><th>layer</th><th>what one filter sees</th><th>weights</th><th>used for</th></tr></thead><tbody>
+<tr><td>ordinary 3 × 3</td><td>3 × 3 places, all 64 channels</td><td>128 × 9 × 64 = 73,728</td><td>the default</td></tr>
+<tr><td>1 × 1</td><td>one place, all 64 channels</td><td>128 × 64 = 8,192</td><td>changing the number of channels; in ResNet-50 one before and one after each 3 × 3, so that the 3 × 3 works on fewer channels</td></tr>
+<tr><td>grouped 3 × 3, 4 groups (<code>groups=4</code>)</td><td>3 × 3 places, 16 of the channels</td><td>128 × 9 × 16 = 18,432</td><td>cheaper layers; groups do not exchange anything</td></tr>
+<tr><td>depthwise 3 × 3 (<code>groups=64</code>)</td><td>3 × 3 places, 1 channel</td><td>128 × 9 × 1 = 1,152</td><td>the extreme case of groups</td></tr>
+<tr class="on"><td>depthwise (64 to 64), then 1 × 1</td><td>first the places, then the channels</td><td>64 × 9 + 8,192 = 8,768</td><td>networks for phones (MobileNet); ConvNeXt, with 7 × 7. 8.4 times fewer than the ordinary layer</td></tr>
+<tr><td>dilated 3 × 3 (<code>dilation=2</code>)</td><td>9 places with gaps, spread over 5 × 5</td><td>73,728</td><td>a wide view without shrinking the map</td></tr>
+</tbody></table></div>
+<p>Doubling the dilation from layer to layer (1, 2, 4, 8, ...) doubles the added view each time, so the receptive field grows like a power of 2 with depth. WaveNet used that for sound; the {{page on sequence models|n:3c65c17b0d0d818da4ded61ace6847ce}} shows it.</p>
+</section>
+
+<section id="cv-a4">
+<h3>A4. Why the answer is only nearly the same after a shift (section 5)</h3>
+<p>Two promises, each with a gap.</p>
+<p><b>Edges.</b> The map moves with the picture only for places whose frame lies inside the photo. With padding, zeros enter at the rim. In our test the parcel moved by three pixels touches the edge of the photo, so frames that reach over its rim onto the table are missing. The noise stays where it was, too. How much does this cost? Little: network B has between 98.4% and 99.2% at the seven places, with no clear pattern: 98.5% at one to the right, 99.0% at two (A6).</p>
+<p><b>Strides.</b> Take one row of answers and pool it in pairs:</p>
+<div class="tw"><table class="cv-t"><thead><tr><th></th><th>answers</th><th>largest of each pair</th></tr></thead><tbody>
+<tr><td>as it is</td><td>0, 0, 5, 6, 0, 0</td><td>0, 6, 0</td></tr>
+<tr class="on"><td>moved by one</td><td>0, 0, 0, 5, 6, 0</td><td>0, 5, 6</td></tr>
+<tr><td>moved by two</td><td>0, 0, 0, 0, 5, 6</td><td>0, 0, 6</td></tr>
+</tbody></table></div>
+<p>A move by two, the stride, moves the result by one. A move by one gives a different result, not a moved one. With five halvings, as in a ResNet, only shifts by 2 × 2 × 2 × 2 × 2 = 32 pixels are safe.</p>
+<p><b>How much does it matter?</b> Azulay and Weiss moved 1,000 ImageNet pictures by one pixel; in the worst of their tests the best guess changed for up to 30%. Training on moved pictures helped only for pictures framed like the training ones. Zhang (2019) blurs a map slightly before every second place is dropped, so that neighbours share what is lost. The strongest of his three blurs made ResNet-50's answers agree 2.1 points more often between two shifts; all three gained 0.7 to 0.9 points of accuracy as well.</p>
+<p class="cv-src">{{Azulay and Weiss, Why do deep convolutional networks generalize so poorly to small image transformations?|https://arxiv.org/abs/1805.12177}}; {{Zhang, Making convolutional networks shift-invariant again|https://arxiv.org/abs/1904.11486}}, section 4.4.</p>
+</section>
+
+<section id="cv-a5">
+<h3>A5. Details of the known networks (sections 6 and 8)</h3>
+<ul>
+<li><b>Where the weights sit.</b> In AlexNet each convolutional layer holds about 1.5% of the 60 million numbers at most; nearly all are in the three fully connected layers at its end. VGG kept that end. ResNet replaced it by global average pooling and one last layer, which is why 152 layers have fewer weights than VGG's 19.</li>
+<li><b>The shortcut when shapes change.</b> $x$ + f($x$) needs equal shapes. Where a block halves the grid and doubles the channels, the shortcut gets a 1 × 1 convolution with stride 2.</li>
+<li><b>BatchNorm and small batches.</b> On ResNet-50 the ImageNet error with BatchNorm rose from 23.6% with 32 photos per graphics card to 34.7% with 2. <b>GroupNorm</b>, which normalises groups of channels within one photo, stayed at 24.1% for both ({{Wu and He, 2018|https://arxiv.org/abs/1803.08494}}, table 2).</li>
+<li><b>ConvNeXt</b> (2022) is a ResNet rebuilt step by step with habits of transformers: patches of 4 × 4 at the entrance, depthwise 7 × 7 filters, LayerNorm, GELU, fewer bends ({{Liu and others|https://arxiv.org/abs/2201.03545}}).</li>
+</ul>
+<p><b>Convolutional network or vision transformer: more studies (section 8).</b></p>
+<ul>
+<li><b>Equal scores, different answers.</b> Vishniakov, Shen and Liu (2024) compared two pairs with nearly equal ImageNet scores, a ConvNeXt and a vision transformer each, one pair trained on marked photos and one on captions (CLIP). When shape and texture disagree, the transformers went by shape more often; between the CLIP pair that gap was much smaller ({{arXiv 2311.09215|https://arxiv.org/abs/2311.09215}}, section 3).</li>
+<li><b>Starting points for both.</b> Meta's DINOv3 (2025) comes as vision transformers and as ConvNeXt, the latter for devices with little computing power ({{arXiv 2508.10104|https://arxiv.org/abs/2508.10104}}, section 7.2).</li>
+<li><b>The starting weights matter by task.</b> On industrial data (2026), a ConvNeXt fine-tuned from DINOv3's weights was better on three sets of colour photos, from the older ImageNet weights better on X-ray pictures; one run each ({{arXiv 2605.23472|https://arxiv.org/abs/2605.23472}}, table 2).</li>
+<li><b>Pictures made by a model.</b> Stable Diffusion's first versions remove noise with a large convolutional network. Newer models often use a transformer there; the part that shrinks and unfolds the picture is still mostly convolutional ({{Latent diffusion|n:3fc5c17b0d0d814fbcb5e0c8df5289f3}}).</li>
+</ul>
+</section>
+
+<section id="cv-a6">
+<h3>A6. The runs behind the numbers</h3>
+<p><b>The photos.</b> 16 × 16, a parcel 9 or 10 pixels in height and width with its corner at row 4, column 4, two straight marks, and a third mark that is slanted (torn) or straight. Then noise with standard deviation 0.10 on every pixel. Moving the parcel leaves the noise in place. Held out: 1,500 photos, 51.5% torn, the same for every network and every run.</p>
+<p><b>One recipe for all.</b> Adam with step size 0.001, batches of 64, 50 passes over 4,000 photos (3,150 steps), slopes clipped at length 1, inputs from −0.5 to 0.5. With fewer than 4,000 photos the number of steps stays 3,150. Ten runs; each has its own training photos and its own random start. All tables: average, and in brackets the standard deviation over the ten runs, in percent.</p>
+<p><b>The opening and section 5</b>, by how far the parcel is moved (right is positive):</p>
+<div class="tw"><table class="cv-t"><thead><tr><th></th><th class="n">own photos</th><th class="n">−3</th><th class="n">−2</th><th class="n">−1</th><th class="n">0</th><th class="n">1</th><th class="n">2</th><th class="n">3</th></tr></thead><tbody>
+<!--rows:a_main-->
+</tbody></table></div>
+<p><b>Tears trained on the left only</b> (sections 1 and 5; 3,000 photos for each half):</p>
+<div class="tw"><table class="cv-t"><thead><tr><th></th><th class="n">finds left</th><th class="n">finds right</th><th class="n">passes untorn</th></tr></thead><tbody>
+<!--rows:a_halves-->
+</tbody></table></div>
+<p><b>Was it a fair race?</b> All ten settings of network A. Step size 0.001 where nothing else is said; four times as many passes are 200:</p>
+<div class="tw"><table class="cv-t"><thead><tr><th></th><th class="n">own photos</th><th class="n">new photos</th><th class="n">moved 3 right</th><th class="n">moved 3 left</th></tr></thead><tbody>
+<!--rows:a_cures-->
+</tbody></table></div>
+<p>"Moved photos": in every pass each photo is shifted by up to three pixels sideways and up or down, at random. Its own photos are therefore judged unmoved.</p>
+<p><b>Number of training photos</b> (with 16,000 and 64,000 photos also 50 passes, so more steps):</p>
+<div class="tw"><table class="cv-t"><thead><tr><th>photos</th><th class="n">B, new</th><th class="n">B, moved 3</th><th class="n">A, new</th><th class="n">A, moved 3</th></tr></thead><tbody>
+<!--rows:a_photos-->
+</tbody></table></div>
+<p><b>Depth</b> (section 6):</p>
+<div class="tw"><table class="cv-t"><thead><tr><th></th><th class="n">own photos</th><th class="n">new photos</th></tr></thead><tbody>
+<!--rows:a_depth-->
+</tbody></table></div>
+<p><b>One part missing</b> (section 5): pooling with filters of their own at every place (184,000 numbers); and the filters of the network without pooling, frozen, with global pooling and a new last layer. Tears trained on the left only:</p>
+<div class="tw"><table class="cv-t"><thead><tr><th></th><th class="n">finds left</th><th class="n">finds right</th><th class="n">passes untorn</th></tr></thead><tbody>
+<!--rows:a_arms-->
+</tbody></table></div>
+<p><b>After the race</b> (fair race and section 6):</p>
+<div class="tw"><table class="cv-t"><thead><tr><th></th><th class="n">own photos</th><th class="n">new photos</th><th class="n">moved 3 right</th></tr></thead><tbody>
+<!--rows:a_more-->
+</tbody></table></div>
+<p><b>Transfer</b> (section 7). Shades of card, table and tear, and the noise: parcels 0.65, 0.25, 0.10, 0.10; near 0.75, 0.35, 0.20, 0.10; between 0.90, 0.60, 0.55, 0.08; far 0.35, 0.75, 0.90, 0.10. As it is, network B gets 98.3 (0.3), 55.6 (8.0) and 60.7 (2.7) on the three; 99.1 (0.1) on the negative of "far", 97.8 (0.3) on "between" stretched. With average and spread of the 40 photos matched to the parcels': near 99.1 (0.1), between 96.6 (0.3), far 52.5 (1.2), because that does not turn a negative round. All trained ways below use the photos left as they are. "New last layer first": half of the steps for the new last layer alone (step size 0.01), the other half for everything.</p>
+<div class="tw"><table class="cv-t"><thead><tr><th>envelopes</th><th class="n">photos</th><th class="n">from scratch</th><th class="n">new last layer only</th><th class="n">everything, new last layer</th><th class="n">everything, old last layer kept</th><th class="n">new last layer first, then everything</th></tr></thead><tbody>
+<!--rows:a_shop-->
+</tbody></table></div>
+<p><b>In pairs.</b> Everything with the old last layer kept against a new one, trained at once, with 20, 40, 100 and 400 photos: near better in 10, 10, 9, 9 of ten runs; between 10, 8, 10, 6; far 3, 0, 0, 0. New last layer first against everything at once: near 10, 10, 10, 9; between 9, 7, 7, 3; far 3, 0, 1, 2. Near, the old network as it is, was as good as anything trained on up to 100 photos. The wide spread of "new last layer only" comes mostly from which old network was frozen, not from the envelopes.</p>
+<p><b>How the settings were chosen.</b> For every cell of that table: four step sizes (0.0003, 0.001, 0.003, 0.01) with 500 and with 1,500 steps, four runs each with other old networks, other marked photos and other test photos. The best average was taken, and the ten runs above are new. With four runs a search is rough. Step size / steps:</p>
+<div class="tw"><table class="cv-t"><thead><tr><th>photos</th><th class="n">20</th><th class="n">40</th><th class="n">100</th><th class="n">400</th></tr></thead><tbody>
+<!--rows:a_set-->
+</tbody></table></div>
+<p>The small fully connected network has about as many numbers as network B but only five hidden units. It does not even fit its own photos well (75%), and it varies a lot from start to start.</p>
+<p><b>Other settings.</b> The course's shared numbers (<code>src/world</code>) use step size 0.003 and 25 passes. There network A is stopped before it has fitted its photos and gets 77.2% on new photos and 60.3% on moved ones; network B 99.1% and 98.8% (four runs). This page uses the recipe that is better for network A.</p>
+</section>
+</div>
