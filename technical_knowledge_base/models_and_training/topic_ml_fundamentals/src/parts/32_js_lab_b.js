@@ -45,6 +45,6 @@ LB.PRESETS=[
   claims:[{t:'B\'s validation loss is below A\'s',j:(A,B)=>B.vaL<A.vaL,ok:10},{t:'B\'s validation accuracy is higher than A\'s',j:(A,B)=>B.vaA>A.vaA,ok:6,dep:true}]}
 ];
 // which child page owns each preset's depth (Notion ids)
-LB.PAGES={l:['Loss functions','3c65c17b0d0d8161a72bc8c572f37d55'],a:['Activation functions','3c65c17b0d0d819f8049c255e6f206e2'],r:['Regularisation','3c65c17b0d0d81e988b5c3cb5e197f98'],
+LB.PAGES={l:['Loss functions','3c65c17b0d0d8161a72bc8c572f37d55'],a:['From a line to a network','3c65c17b0d0d819f8049c255e6f206e2'],r:['Regularisation','3c65c17b0d0d81e988b5c3cb5e197f98'],
   o:['Optimisers','3c65c17b0d0d817080bbc90954681d09'],n:['Normalisation and initialisation','3c65c17b0d0d81369e1cc38ed4e11d48']};
 })(typeof window!=='undefined'?window:globalThis);

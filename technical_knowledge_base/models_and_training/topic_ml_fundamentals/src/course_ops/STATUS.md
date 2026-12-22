@@ -14,8 +14,8 @@ Works in the worktree ~/tech_knowledge_base_topic2 (branch topic2). Another sess
 | Lesson 7 | published 2026-12-22, 6 rounds | author aadd85fd, expert a373140d |
 | Lesson 4 | published 2026-12-22, 4 rounds | author a8fb48f1, expert a7a52ba7 |
 | Lesson 5 | published 2026-12-22, 4 rounds | author a1746f0a, expert a1ee3bad |
-| Lesson 6 | fixes after round 1 (3, 6, Build it, interview at 3) | author a0a272f5 |
-| Lesson 8 | review round 2 | author a4d9c868, expert a8738b04 |
+| Lesson 6 | review round 2 | author a0a272f5 |
+| Lesson 8 | fixes after round 2 (4, 5, 8 at 3; thread corrected) | author a4d9c868, expert a8738b04 |
 | Lesson 9 | drafting | |
 
 Notion ids of new pages: lesson 1 43e5c17b0d0d811a8c4ec4f2b3685ad8; lesson 2 43e5c17b0d0d81719e24dce5c50683ca.
