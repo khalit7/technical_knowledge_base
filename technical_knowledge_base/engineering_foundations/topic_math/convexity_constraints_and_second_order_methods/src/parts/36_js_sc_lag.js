@@ -24,9 +24,9 @@
       R.label([fl[0]+.75*XS,.02,fl[2]-.75*XS],'∇f',{al:'left',dx:6,fs:13,b:1,c:P.c1});R.label([fl[0]+gg[0]*.5/(r||1)*XS,.02,fl[2]-gg[1]*.5/(r||1)*XS],'∇g',{al:'right',dx:-6,dy:10,fs:13,b:1,c:P.c2});
       if(k===1)R.label(on,'f = '+(x+y).toFixed(3)+' · angle '+Math.round(ang)+'°',{al:'left',dx:12,dy:-12,fs:12.5,b:1})}
     if(k===0)R.label(on,'f = x + y = '+(x+y).toFixed(3),{al:'left',dx:12,dy:-12,fs:12.5,b:1,a:e});
-    if(k===2){R.glow(on,.45,{c:P.good,a:e,top:1});R.label(on,'parallel · f* = √2 = 1.414 · λ = 0.707',{al:'left',dx:12,dy:-12,fs:12.5,b:1,c:P.good,a:e})}
+    if(k===2){R.glow(on,.45,{c:P.good,a:e,top:1});R.label(on,'parallel · f* = √2 = 1.414 · μ = 0.707',{al:'left',dx:12,dy:-12,fs:12.5,b:1,c:P.good,a:e})}
     if(k===3){R.glow(on,.4,{c:P.good,a:.8,top:1});R.label(on,'c = '+cc.toFixed(2)+' · f* = √(2c) = '+Math.sqrt(2*cc).toFixed(3),{al:'left',dx:12,dy:-12,fs:12.5,b:1,c:P.good})}
   }
-  S3.stage({id:'stg-lag',list:'sx-lag',fig:'Fig. 9 · a constraint on a surface',cam:[.5,.6],bounds:[[-2.4,0,-2.4],[2.4,2.6,2.4]],aspect:.72,dur:2200,hold:4800,draw,
+  S3.stage({id:'stg-lag',list:'sx-lag',fig:'Fig. A2 · a constraint on a surface',cam:[.5,.6],bounds:[[-2.4,0,-2.4],[2.4,2.6,2.4]],aspect:.72,dur:2200,hold:4800,draw,
     margin:w=>w<520?[14,10,14,10]:[20,16,16,16]});
 })();

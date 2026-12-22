@@ -1,5 +1,5 @@
-// ---- Advanced tab, A5: gradient descent against Newton on the same real one-weight loss, both at once, in six explained steps (RD.anim) ----
-// The loss is CO.lr1 (one standardised breast-cancer feature, the L2 penalty of A6). Gradient descent uses eta = 1/beta (beta the largest
+// ---- Advanced tab, A2: gradient descent against Newton on the same real one-weight loss, both at once, in six explained steps (RD.anim) ----
+// The loss is CO.lr1 (one standardised breast-cancer feature, the L2 penalty of A3). Gradient descent uses eta = 1/beta (beta the largest
 // curvature this loss can have); Newton divides by the true curvature. Each step of the list says which iterates it shows.
 (function(){
   const $=id=>document.getElementById(id),T=CO.T,M=CO.minus,F=CO.lr1;

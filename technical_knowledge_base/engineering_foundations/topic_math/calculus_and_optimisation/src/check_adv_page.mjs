@@ -33,7 +33,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   // ---- Reading ----
   await bad(tag + ' advanced');
   const rt = await p.$eval('#t-adv', e => e.innerText);
-  for (const s of ['0.974', '10.02', '0.519', '34.4', '0.493', '0.857', '1.768', '0.283', '0.471', '85.9', '1,855', '3.551', '2.539'])
+  for (const s of ['0.974', '10.02', '0.519', '34.4', '0.493', '0.857', '1.768', '85.9', '1,855'])
     ok(rt.includes(s), tag + ' advanced text has ' + s);
   // hero (Fig. 1): the step list's numbers against recompute.py and against the scene's own computation
   const hero = await p.evaluate(() => CO_HERO), pr = v => '(' + v.map(x => x.toFixed(2)).join(', ') + ')';
@@ -50,31 +50,14 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   ok(gdS[1] === N.gd_steps_eta01 && +(await txt('#rd-gd-n1')) === N.gd_steps_eta01, 'gd eta 0.1 steps ' + gdS[1]);
   ok(gdS[2] === N.gd_steps_best && +(await txt('#rd-gd-n2')) === N.gd_steps_best, 'gd best steps ' + gdS[2]);
   ok(gdS[4] === N.hb_steps_best && +(await txt('#rd-gd-n4')) === N.hb_steps_best, 'momentum steps ' + gdS[4]);
-  const cvx = await p.evaluate(() => CO_CVX);
-  near(await txt('#rd-cvx-ch'), N.cvx_chord_mid, 1e-3, 'chord mid'); near(cvx.chordMid, N.cvx_chord_mid, 1e-3, 'chord mid js');
-  near(await txt('#rd-cvx-lm'), N.cvx_loss_mid, 1e-3, 'loss mid'); near(cvx.lossMid, N.cvx_loss_mid, 1e-3, 'loss mid js');
-  near(await p.evaluate(() => CO_LAG.fstar), N.lag_f, 1e-3, 'lagrange f*');
   await setRange('#rd-tay-a', 0); near(await txt('#rd-tay-o1'), N.exp_first, 1e-4, 'taylor 1'); near(await txt('#rd-tay-o2'), N.exp_second, 1e-4, 'taylor 2'); near(await txt('#rd-tay-true'), N.exp_true, 1e-4, 'taylor true');
   await setRange('#rd-tay-a', 1.2); await shot('#rd-tay-card', 'tay');
   await setRange('#rd-rate-k', 10); near(await txt('#rd-rate-b'), N.q_best_eta, 1e-4, 'best eta'); near(await txt('#rd-rate-r'), N.q_rate, 1e-3, 'rate at best'); ok((await txt('#rd-rate-n')) === '35', 'steps 35');
   await setRange('#rd-rate-e', 1050); ok((await txt('#rd-rate-out')).includes('diverges'), 'rate diverges above limit');
   await setRange('#rd-rate-e', 500); near(await txt('#rd-rate-r'), N.q_rate_1overL, 1e-3, 'rate at 1/L');
   await setRange('#rd-rate-k', 100); near(await txt('#rd-rate-br'), N.gd_kappa100, 1e-4, 'kappa 100 rate'); await shot('#rd-rate-card', 'rate');
-  for (const m of ['sq', 'abs', 'lse', 'sin']) { await clk('#rd-chord-f button[data-m=' + m + ']'); for (const t of [0, 0.3, 0.5, 0.8, 1]) { await setRange('#rd-chord-t', t); await bad('chord ' + m) } }
-  await clk('#rd-chord-f button[data-m=sq]'); await setRange('#rd-chord-t', 0.5); near(await txt('#rd-chord-fv'), N.chord_lhs, 1e-3, 'chord f'); near(await txt('#rd-chord-c'), N.chord_rhs, 1e-3, 'chord c');
-  await clk('#rd-chord-f button[data-m=sin]'); await setRange('#rd-chord-t', 0.35); await shot('#rd-chord-card', 'chord-sin');
   near(await txt('#rd-xgb-w'), N.xgb_w, 1e-3, 'xgb w'); near(await txt('#rd-xgb-gain'), N.xgb_gain, 1e-3, 'xgb gain'); near(await txt('#rd-xgb-wl'), N.xgb_wL, 1e-3, 'xgb wL'); near(await txt('#rd-xgb-wr'), N.xgb_wR, 1e-3, 'xgb wR');
   await clk('#rd-xgb-ui button[data-i="3"]'); await bad('xgb flip'); await clk('#rd-xgb-ui button[data-s="1"]'); await bad('xgb split'); await shot('#rd-xgb-card', 'xgb');
-  // GD against Newton (section 5): the sequences against recompute, then every step of the six-step list
-  const Q = await p.evaluate(() => CO_NW.Q);
-  for (const [k, ref] of [['gd0', N.od_gd_0], ['nt0', N.od_newton_0], ['gd8', N.od_gd_8], ['nt8', N.od_newton_8]])
-    for (let i = 0; i < Math.min(Q[k].length, ref.length, 7); i++) near(Q[k][i], ref[i], 2e-3, 'anim ' + k + ' iterate ' + i);
-  const nS = await p.$eval('#rd-nw-ctl-s', e => +e.max + 1); ok(nS === (await p.$$eval('#sx-nw > li', l => l.length)), 'newton steps match the list');
-  for (let i = 0; i < nS; i++) { await setRange('#rd-nw-ctl-s', i); await bad('anim step ' + i); if (i === 2) near(await txt('#rd-nw-nw'), N.od_wstar, 2e-3, 'newton lands on w*'); if (width === 390 || i === 4) await shot('#rd-nw-card', 'nw-' + i) }
-  // real runs
-  for (const x of ['it', 'fe']) { await clk('#rd-lrc-x button[data-m=' + x + ']'); await shot('#rd-lrc-card', 'lrc-' + x) }
-  const tab = await p.$$eval('#rd-lrc-tab td[data-k]', t => t.map(e => [e.dataset.k, e.textContent]));
-  for (const [k, v] of tab) { const exp = N.lr_iters[k]; ok(exp == null ? /not within/.test(v) : parseInt(v) === exp, 'race ' + k + ': ' + v + ' vs ' + exp) }
   await shot('#rd-noise-card', 'noise'); await shot('#rd-sgdfig-card', 'sgd');
   // formulas render as MathML and none is wider than the page
   const wide = await p.evaluate(() => [...document.querySelectorAll('#t-adv .dm')].filter(d => d.getBoundingClientRect().width > document.documentElement.clientWidth).length);
@@ -114,9 +97,5 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   ok(await p.$eval('#jsErr', e => e.hidden), tag + ' error box hidden');
   await p.close();
 }
-// normal motion (2026-11-06): the 2D animation plays by itself once scrolled into view (the 3D stages: check_adv_stages.mjs)
-{ const p = await browser.newPage(); await p.setViewport({ width: 920, height: 900 }); await p.goto(url); await sleep(300); await p.$eval('#tabs button[data-t=t-adv]', b => b.click()); await sleep(200);
-  await p.$eval('#rd-nw-card', e => e.scrollIntoView({ block: 'center' })); await sleep(1500);
-  ok(/Pause/.test(await p.$eval('#rd-nw-ctl-p', e => e.textContent)), 'Newton animation plays when scrolled into view'); await p.close(); }
 await browser.close();
 console.log('checks', checks, 'fails', fails);

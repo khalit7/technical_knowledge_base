@@ -33,7 +33,7 @@
         R.label(md,'their average · 0',{al:'right',dx:-10,dy:-10,fs:12.5,b:1,a:e});
         [1,-1].forEach(sg=>{const pts=[];for(let t=.04;t<=1;t+=.04)pts.push(map2(0,t*sg,NF(0,t*sg)));R.flow(pts.map(p=>[p[0],p[1]+.05,p[2]]),{c:P.c4,a:e,r:.06,n:5,speed:.8,top:1})})}}
   }
-  S3.stage({id:'stg-cvx',list:'sx-cvx',fig:'Fig. 8 · convex against non-convex',cam:[.4,.66],bounds:[[-3.6,0,-2.8],[3.6,2.2,2.8]],aspect:.64,dur:1600,hold:4800,draw,
+  S3.stage({id:'stg-cvx',list:'sx-cvx',fig:'Fig. A1 · convex against non-convex',cam:[.4,.66],bounds:[[-3.6,0,-2.8],[3.6,2.2,2.8]],aspect:.64,dur:1600,hold:4800,draw,
     margin:w=>w<520?[14,10,14,10]:[20,16,16,16],
     view:k=>k>=2?{cam:[1.25,.42],bounds:[[-1.8,0,-2.6],[1.8,1.8,2.6]]}:null});
 })();

@@ -11,9 +11,9 @@ const require = createRequire(path.resolve(here, '../../../../../html_utils/pack
 const puppeteer = require('puppeteer');
 const file = 'file://' + path.resolve(here, '../index.html'), shots = process.argv[2] || path.resolve(here, '../.shots');
 mkdirSync(shots, { recursive: true });
-const STAGES = ['stg-hero', 'stg-hess', 'stg-gd', 'stg-cvx', 'stg-lag'];
+const STAGES = ['stg-hero', 'stg-hess', 'stg-gd'];
 // [card, controls, {mode: step list}, mode buttons, data attribute]
-const ANIMS = [['rd-nw-card', 'rd-nw-ctl', { one: 'sx-nw' }, null, null]];
+const ANIMS = [];
 const MODES = {};
 const WIDGETS = [];
 const wait = ms => new Promise(r => setTimeout(r, ms));
