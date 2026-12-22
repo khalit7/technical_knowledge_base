@@ -37,7 +37,7 @@
       for(let n=0;n<=3;n++){s+='<line x1="'+ml+'" x2="'+(w-mr)+'" y1="'+y(n)+'" y2="'+y(n)+'" stroke="var(--line)"/><text x="'+(ml-4)+'" y="'+(y(n)+4)+'" text-anchor="end" font-size="10.5" fill="var(--mute)">'+n+'</text>'}
       F.count.forEach((c,i)=>{if(i===0)return;s+='<circle cx="'+x(c).toFixed(1)+'" cy="'+y(F.norm[i]).toFixed(1)+'" r="'+(c===0?2.6:1.6)+'" fill="'+(c===0?'var(--bad)':'var(--c1)')+'" fill-opacity="'+(c===0?0.9:0.35)+'"/>'});
       s+='<text x="'+((ml+w-mr)/2)+'" y="'+(H-3)+'" text-anchor="middle" font-size="11" fill="var(--mute)">'+(w<520?'training count (log; 0 at left)':'occurrences in the 122M training tokens (log scale, 0 at the left)')+'</text><text x="'+(ml+4)+'" y="'+(mt+10)+'" font-size="11" fill="var(--mute)">embedding row norm</text></svg>';el.innerHTML=s}
-    RD.onRender(plot);RD.onResize(plot);plot();
+    RD.onRender(plot,'t-adv');RD.onResize(plot,'t-adv');plot();
     $('tk-glStats').innerHTML=RD.stat('Never seen',fmt(F.n_zero),F.n_byte_zero+' bytes, '+(F.n_zero-F.n_byte_zero)+' merges')+RD.stat('Median row norm',F.median_norm.toFixed(2),'all entries')+RD.stat('Unseen rows: norm','about '+F.buckets[0].median_norm.toFixed(2),'median')+RD.stat('Cosine among unseen rows',F.cos_zero.toFixed(3),'vs '+F.cos_common.toFixed(3)+' among common ones');
     $('tk-glProbe').innerHTML='<div class="small"><b>The trained tiny GPT, one token after "Once upon a time, there was a little":</b></div>'+F.probe.map(p=>'<div class="tk-gen"><b>'+esc(p.piece).replace(/ /g,'␣')+'</b> <span class="small mute">(id '+p.id+', '+fmt(p.count)+' training occurrences, next-token entropy '+p.next_entropy_nats.toFixed(2)+' nats)</span><br>'+esc(p.continuation).replace(/\n/g,' ↵ ')+'</div>').join('')}
 })();

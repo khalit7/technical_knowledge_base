@@ -1,73 +1,90 @@
-<section id="rd-alg">
-<h2>WordPiece, Unigram and SentencePiece</h2>
-<p>BPE is one of three ways to learn a vocabulary from a pre-tokenized corpus (counting over distinct words with their frequencies). They differ in what they merge or remove, and in how they encode a new word:</p>
-<div class="tw"><table class="cmp">
-<thead><tr><th>Method</th><th>Training: how the vocabulary is built</th><th>Encoding a new word</th><th>Unknown input</th><th>Used by</th></tr></thead><tbody>
-<tr><td>BPE</td><td>Start from characters; repeatedly merge the most <b>frequent</b> adjacent pair into a new token until the target size ({{Sennrich et al. 2016|https://arxiv.org/abs/1508.07909}})</td><td>Apply the learned merges in the order they were learned</td><td>Falls back to characters; a character never seen is unknown</td><td>LLaMA 1 and 2 ({{LLaMA section 2.1|https://arxiv.org/abs/2302.13971}}), Mistral 7B (via SentencePiece)</td></tr>
-<tr><td>Byte-level BPE</td><td>The same, over the 256 possible byte values instead of characters</td><td>Same</td><td>Impossible: every string is a byte sequence</td><td>GPT-2 onward, Llama 3 and 4, Qwen, DeepSeek, Kimi, gpt-oss, GLM, MiniMax, Olmo, Nemotron 3, and the running example</td></tr>
-<tr><td>WordPiece</td><td>Same skeleton as BPE; merge the pair maximising freq(ab) / (freq(a) &times; freq(b))</td><td>Greedy longest match from the left, <code>##</code> marks a continuation</td><td>The whole word becomes <code>[UNK]</code></td><td>BERT and its descendants</td></tr>
-<tr><td>Unigram LM</td><td>Start from a large candidate set; prune the tokens whose removal hurts corpus likelihood least ({{Kudo 2018|https://arxiv.org/abs/1804.10959}})</td><td>Most probable segmentation (Viterbi); can sample others</td><td>Characters, or bytes with byte fallback</td><td>T5, XLNet, ALBERT, mBART ({{HF course|https://huggingface.co/learn/llm-course/chapter6/7}})</td></tr>
-<tr><td>SentencePiece</td><td>A toolkit, not an algorithm: trains BPE or Unigram on raw text with the space as an ordinary symbol ({{Kudo and Richardson 2018|https://arxiv.org/abs/1808.06226}})</td><td>That of the algorithm inside</td><td>Optional byte fallback</td><td>T5, LLaMA 1 and 2, Gemma 1 to 4</td></tr>
+<section id="l1-nn">
+<h2><span class="num">7</span>What this part does once trained: nearest neighbours</h2>
+<div class="l1-def">A token's <b>nearest neighbours</b> are the tokens whose rows point in the most similar direction. We measure that with <b>cosine similarity</b>: the dot product of two rows, divided by both their lengths. It is 1 for the same direction and 0 for two directions at right angles. "Unrelated" is not 0, though: two rows picked at random score 0.23 in robin.</div>
+<p>"This part" is the table. Before training, its rows are random numbers. <b>The claim, in plain words: after training, words that are used in similar ways have rows that point in similar directions.</b></p>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section>
+<h3 id="l1-near-s">Who lives next to whom</h3>
+<p>Robin's nearest neighbours of " dog" are " dogs", " puppy" and " cat", and then " Spot" and " Rex", two names that dogs have in children's stories. Here is one reason. In training, each time a token is the right guess, its row is pushed a little towards the model's final vector at that place. " dog" and " puppy" are the right guess in the same kinds of places, so they are pushed the same way.</p>
+<p><b>Is that a lucky example?</b> Before looking, we wrote down words from seven groups, such as animals, colours and food. Then we asked for each word which other word on the list was closest. In robin it was one from the same group for <b>69 of 70</b> words, and in the guest for <b>72 of 73</b>. Choosing blindly would give about 1 in 7.</p>
+<p><b>Close does not mean "has the same meaning".</b> In robin the sixth nearest neighbour of " happy" is " sad". They are opposites, but they fit the same sentences: neighbours are words that are <i>used</i> alike.</p>
+<p>In the guest, the neighbours of " dog" are mostly other ways to write the same word: " Dog", "dog", even the Chinese word for dog. Each has its own row, and training has to bring them together.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card"><p class="l1-ttl">The nearest rows in the whole table</p><div class="l1-mode" id="l1-nearc"></div><div class="l1-fig" id="l1-near" style="min-height:175px"></div><p class="l1-cap">Bars are cosine similarities. Left robin, right the guest. A dot stands for a space.</p></div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section>
+<h3 id="l1-king-s">"king − man + woman = queen": how much of it is true?</h3>
+<p>A famous claim: take the row of "king", subtract "man", add "woman", and you land on "queen". Then a <i>difference</i> between two rows would have a meaning of its own, here "from man to woman".</p>
+<p>Try it in robin. The row closest to the result is <b>" king"</b>, where we started; " queen" comes second. The sum does bring " queen" closer (cosine similarity 0.50 before, 0.58 after), but " king" started at 1 and only falls to 0.68. Demonstrations usually leave out a detail: the three words that went in are not allowed as answers.</p>
+<p>So how much is left of the claim? We asked robin 286 such questions, made from pairs like king and queen, walk and walked, big and bigger. The right word came first in <b>6%</b> of them when every word was allowed, and in <b>95%</b> when the three input words were not.</p>
+<p>But maybe "queen" is the nearest neighbour of "king" anyway, or any sum would do. So we changed the sum. The input words are never allowed; an unrelated word is, say, a colour:</p>
+<div class="tw"><table class="l1-t"><thead><tr><th>What we looked up (all 286 questions, written as if each were about king)</th><th>Right word first</th></tr></thead><tbody>
+<tr><td>king (no sum, only its nearest neighbour)</td><td>55%</td></tr>
+<tr><td>king + woman</td><td>66%</td></tr>
+<tr><td>king + woman − an unrelated word</td><td>79%</td></tr>
+<tr><td>king + woman − man</td><td><b>95%</b></td></tr>
 </tbody></table></div>
-<div class="s3sp"><div class="s3L">
-<p><b>WordPiece</b> (BERT) scores a pair by a likelihood ratio (pointwise mutual information up to a constant) rather than raw frequency, so a pair of common parts scores low even if it is frequent. <b>Unigram</b> runs the other way: fit a unigram language model (a word's probability is the product of its tokens'), then prune the tokens whose removal least hurts corpus likelihood, 10% or 20% at a time, never single characters; because it is probabilistic it can also <b>sample</b> other segmentations, which Kudo used as training-time augmentation ("subword regularization"). <b>SentencePiece</b> needs no pre-tokenization: it writes whitespace as the meta symbol <code>▁</code> (U+2581), so "Hello▁world." becomes [Hello] [▁wor] [ld] [.] and decodes losslessly by replacing ▁ with a space ({{SentencePiece section 3.1|https://arxiv.org/abs/1808.06226}}). <b>Byte-level BPE</b>, as GPT-2 implemented it, maps each byte to a printable character, which is why a space shows up as <code>Ġ</code> in vocabulary files and a Hindi character as two or three odd Latin symbols.</p>
-<p><b>Train all three yourself.</b> Each row is one distinct word of the corpus (&times;N is how often it occurs), cut into its current tokens; the outlined tokens were created by this step. The table shows the candidates the algorithm weighed. <b>Predict</b> whether WordPiece's first merge is the same as BPE's, then switch modes and step; Unigram starts from 300 candidates and only removes. Edit the text and retrain to use your own corpus.</p>
-<details class="dp"><summary>How the three trainers were checked, and where WordPiece's score comes from <span class="mute">(provenance)</span></summary><div class="b">
-<p class="small">On the Hugging Face course's four-sentence corpus, the page's WordPiece learns exactly the course's 25 new tokens (<code>ab</code>, <code>##fu</code>, <code>Fa</code>, <code>Fac</code>, ... <code>##ut</code>), its Unigram starts at the course's loss of 413.10 and tokenizes "This is the Hugging Face course." exactly as the course prints, and its BPE gives the same merges as the Hugging Face <code>tokenizers</code> library's own BpeTrainer. All three were checked on four corpora (36 of 36 comparisons identical, including accents, emoji, Cyrillic and Japanese; <code>check_algos.mjs</code>). The course's printed BPE list differs from the library's at ties, as the course itself notes: when two pairs are equally frequent the course takes the first one it meets, the library the one whose token ids are smallest. The library has no WordPiece trainer of its own (its WordPieceTrainer runs BPE with <code>##</code> prefixes), and its Unigram trainer is SentencePiece's EM algorithm, so for those two the course's code is the reference; the page's Unigram is the course's simplified version (probabilities from substring counts, no EM re-estimation, exact removal losses).</p>
-<p class="small">WordPiece's original criterion was the language-model likelihood gain of each candidate unit ({{Schuster and Nakajima 2012|https://static.googleusercontent.com/media/research.google.com/en//pubs/archive/37842.pdf}}); the frequency ratio above is the Hugging Face course's reconstruction, because "Google never open-sourced its implementation of the training algorithm" ({{course|https://huggingface.co/learn/llm-course/chapter6/6}}). So a WordPiece vocabulary trained with the library and BERT's original are built by different rules. BPE itself came to translation from compression with Sennrich, Haddow and Birch, to make the model "capable of open-vocabulary translation by encoding rare and unknown words as sequences of subword units".</p>
-</div></details>
-</div>
-<div class="s3R"><div class="s3side"><div class="card" id="tk-trn">
-<p class="vt">Same corpus, three algorithms: BPE takes the most frequent pair, WordPiece skips frequent pairs of common parts, Unigram only removes</p>
+<p>More than half of the success is mere closeness. Taking away an unrelated word helps too, probably because every row leans a little the same way (random rows score 0.23, not 0), and taking one away removes some of that. But the right word helps more, 95% against 79%. So the difference between two rows does carry some meaning.</p>
+<p class="l1-slogan">Ask of every such picture: what was not allowed to win, and would a wrong sum do as well?</p>
+<details class="l1-why"><summary>The same questions in the guest, and more on the unrelated word</summary><p>The guest, 624 questions. Every word allowed: 21%. Input words not allowed: 19% for the start word alone, 56% with the third word added, 55% when an unrelated word is then taken away, 68% for the full sum. Here an unrelated word does not help, and the right one adds 12 points.</p><p>The unrelated word was drawn 20 times for each question, from our lists but from another kind of pair. In robin we also took the average of all rows away from every row first. Closeness alone then gives 78%, and an unrelated word no longer helps (82% against 88% without it). The full sum gives 96%. This fits the idea that robin's rows share a common part. But the guest's rows share one too (random rows score 0.16), and there an unrelated word does not help, so this may not be the whole story.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card"><p class="l1-ttl">What is closest to king − man + woman?</p><div class="l1-fig" id="l1-king"></div><p class="l1-cap">The five closest rows in robin's table, with every word allowed. Orange went into the sum; blue is the answer the demonstration wants.</p></div></div></div></div>
 
-<div class="seg" id="tk-trnMode"><button data-m="bpe" class="on">BPE (byte-level)</button><button data-m="wp">WordPiece</button><button data-m="ug">Unigram</button></div>
-<details style="margin:4px 0"><summary class="small">Edit the training text and the sizes</summary>
-<textarea id="tk-trnText" spellcheck="false" aria-label="Training corpus, one text per line"></textarea>
-<div class="ctlrow"><label>BPE merges <input type="number" id="tk-trnBpeN" min="1" max="300" value="25" style="width:5em"></label><label>WordPiece target vocabulary <input type="number" id="tk-trnWpN" min="10" max="600" value="70" style="width:5em"></label><label>Unigram target vocabulary <input type="number" id="tk-trnUgN" min="20" max="600" value="100" style="width:5em"></label><button id="tk-trnGo">Retrain</button><button id="tk-trnReset">Course corpus</button></div>
-<p class="small mute" id="tk-trnInfo"></p>
-</details>
-<div class="an-ctl" id="tk-trnCtl"></div>
-<div class="an-cap" id="tk-trnCap"></div>
-<div class="an-cnt" id="tk-trnCnt"></div>
-<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr))">
-<div><div class="panelt">Corpus, as the model would now see it</div><div class="scroll" id="tk-trnWords" style="max-height:300px"></div></div>
-<div><div class="panelt" id="tk-trnTabT">Candidates this step</div><div class="tw" id="tk-trnTab"></div></div>
-</div>
-<p class="small mute" id="tk-trnNote"></p>
-<p class="small">Defaults reproduce published lists, independently: the Hugging Face course's WordPiece tokens, its Unigram loss of 413.10, and the library's own BPE merges (36 of 36 comparisons identical; details below).</p>
-</div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<section>
+<h3 id="l1-split-s">Can the model put a split word together again?</h3>
+<p>A word in two pieces has two rows, and no row of its own. So we leave the table and look inside the blocks, at the <b>residual stream</b>: the running sum that each token carries (lesson 0). There, attention lets the last piece read the first, and every later word can read both. Where does the joining happen?</p>
+<p><b>The test.</b> We asked the guest for the capitals of 35 countries, with each name cut in two:</p>
+<p class="l1-eq">The capital of | Bel | gium | is the city of ...</p>
+<p>Then we blocked single links of attention, by setting the attention weight there to 0.</p>
+<ul>
+<li>Nothing blocked: <b>22</b> of 35 right.</li>
+<li>"is the city of" cannot read " Bel": still <b>22</b>.</li>
+<li>"gium" cannot read " Bel": <b>3</b>.</li>
+</ul>
+<p>So the later words hardly need the first piece, as long as the last piece has read it. The joining happens at the last piece, and the rest of the model picks the word up there.</p>
+<p class="l1-slogan">A split word is joined at its last piece.</p>
+<p><b>And " bones" in robin?</b> That word cannot tell us: "ones" on its own already lies closest to " bone". So we took 138 forms with an s, such as " c" + "akes". After one block, is the running sum at "akes" closer to that of " cake" than to those of 432 other whole words? The last piece alone finds the right word for about 15% of them, the first piece alone for 57%, and the last piece after reading the first for <b>77%</b>. So the last piece does take in the first, within one block.</p>
+<details class="l1-why" id="l1-more"><summary>How we can see the joined word, and more on the capitals</summary>
+<p><b>Seeing the join.</b> We took 200 common words that are one token, and also gave the guest each of them cut in two, such as " sm" + "iled" for " smiled". After every block we compared the running sum at "iled" with the running sums of all 200 whole words. Before the first block, the right word is closest for 12%. After three blocks it is 93%. Without the first piece it never gets above about 25%. In robin the same test reaches only 41%. These cuts are ones that the tokenizers would never make, so robin has not met them in training; the 77% above is for cuts it has met. That may explain the difference, but the two tests also differ in other ways.</p>
+<p><b>How much of the 77% is joining?</b> After a wrong first piece, the last piece finds the right word for only 9%. But if we let robin read each piece alone and simply add the two vectors, that finds 68%. So much of the join may be no more than collecting both pieces in one place. The 15% for the last piece alone is low partly because the 138 words share only 35 last pieces.</p>
+<div class="l1-fig" id="l1-split"></div><p class="l1-cap">Share of the 200 words for which the right whole word is closest, after each block. Solid: both pieces were given. Dashed: only the second piece. Guessing gives half a percent.</p>
+<p><b>The capitals.</b> The 22 are not all the same countries: with the later words blocked, two are gained and two are lost. When the later words cannot read the <i>last</i> piece, 8 of 35 are right: some first pieces, such as " Viet", give the country away. When nothing may read the first piece, none is right. With the name whole, 34 are right, so cutting a name costs something even when the pieces are joined. The links were blocked in all 24 blocks at once, so this test does not say in which block the joining that matters takes place.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card"><p class="l1-ttl">Capitals found when one link is blocked</p><div class="l1-fig" id="l1-cut"></div><p class="l1-cap">The guest, 35 countries, each name cut in two pieces.</p></div></div></div></div>
+
+<section>
+<h3 id="l1-trust">How far to trust these pictures</h3>
+<ul>
+<li><b>That words used alike lie close is solid.</b> It has been found in language models of every kind for more than ten years, and it held here in two very different ones.</li>
+<li><b>A single similarity says little.</b> Two rows picked at random already score 0.23 in robin and 0.16 in the guest. So 0.4 is less than it sounds, and numbers from two models cannot be compared.</li>
+<li><b>"Differences have meaning" is half true.</b> It mostly holds only with the rule about the input words, it differs between relations (guest: France to French, 90 of 90; France to Paris, 52 of 132), and much of the success comes without the right difference. Do not build on it without trying a wrong sum too.</li>
+<li><b>Joining split words has been reported in other models too</b>, mostly in the early and middle blocks. Our capitals test used cuts that the tokenizer itself would not make, and one single prompt.</li>
+</ul>
+<details class="l1-why l1-srcd"><summary>Sources, and how it was measured</summary>
+<p class="l1-src">Byte-pair encoding for words, and its origin in a 1994 method for compressing files: {{Sennrich and others, 2016|https://arxiv.org/abs/1508.07909}}. Letters read from rows: {{Kaushal and Mahowald, 2022|https://arxiv.org/abs/2206.02608}} (score F1: 93.7 for GPT-J, 84 for GPT-2). Commas and digit groups: {{Singh and Strouse, 2024|https://arxiv.org/abs/2402.14903}}, who found the same effect in GPT-3.5, and a weaker one in GPT-4. Glitch tokens: {{Land and Bartolo, 2024|https://arxiv.org/abs/2405.05417}}. The input words in "king − man + woman", and simple comparisons without arithmetic: {{Linzen, 2016|https://arxiv.org/abs/1606.07736}}. Joining split words: {{Kaplan and others, 2024|https://arxiv.org/abs/2410.05864}}, who also find it for misspelled and unknown words. A related sign, that the last piece of a word soon stops carrying which token it was: {{Feucht and others, 2024|https://arxiv.org/abs/2406.20086}}.</p>
+<p class="l1-src">Section 1: words are runs of letters, "The" and "the" counted as two. Section 5: work is two operations for each weight used per token, before the work of learning from the error, which grows in step; the scores inside attention are left out; the table's share is for 4,096 rows, while lesson 0's 7.8% includes robin's 64 spare rows. The 2026 sizes were read from the published settings of 18 recent models on 22 December 2026 (129,280 for DeepSeek-V4.1-Flash to 262,144 for Gemma 4 31B, spare rows included). The Tamil counts are over 2,009 translated sentences (Advanced, A9).</p>
+<p class="l1-src">Section 6: the tests are from October 2026, with worked examples in the prompt and always taking the likeliest token (Advanced, A8 and A10). With commas, Qwen3-1.7B got 99 of the sums right.</p>
+<p class="l1-src">Section 7: the guest is Qwen2.5-0.5B-Instruct. Both models use one table for reading and for scoring. The word lists were fixed first and never changed; a word counts only if it is one token in that model, so robin's questions cover four of the six relations. The questions are all combinations of 35 word pairs in robin and 64 in the guest (the pairs France and Paris, France and French exist only there), so they are not independent of each other. Where input words may not win, their other spellings may not either. For the split words, we first took away the average over all words from each vector. All vectors at one block have much in common, and that would hide the differences between words. The 138 forms (" bones" is one of them) are those that robin cuts in two, without the plain word as first piece, whose form without the "s" is one token, and that turn up at least 5 times in the first 4 million tokens of the held-out stories; each was put at the end of eight sentences and compared with 433 whole words. Computed on one graphics card in 32-bit precision; scripts and outputs are in the page's <code>src/lesson1/</code> folder.</p></details>
 </section>
 
-<section id="rd-enc">
-<div class="s3sp"><div class="s3R"><div id="stg-enc"></div></div><div class="s3L">
-<h2>Encoding is a different algorithm</h2>
-<p>Training builds the vocabulary once; encoding runs on every request, and each method encodes differently. <b>BPE</b> replays its merges in the order learned (the library does it as "apply the lowest-ranked merge present, repeat", which gives the same result). <b>WordPiece</b> stores no merges, only the vocabulary, and takes the longest vocabulary entry that matches from the left; if any part of a word cannot be matched, the whole word becomes <code>[UNK]</code>. <b>Unigram</b> finds the segmentation with the highest product of token probabilities by dynamic programming (Viterbi). So the same vocabulary entry can be reached differently: the course's example vocabulary tokenizes "hugs" as <code>hug ##s</code> by longest match, while BPE replaying the same merges gives <code>hu ##gs</code> ({{course|https://huggingface.co/learn/llm-course/chapter6/6}}).</p>
-<ol class="sx" id="sx-enc">
-<li><b>Bytes, and every pair's rank.</b> " climb" is 6 bytes. Each adjacent pair is looked up in the merge list: " c" is merge 20, "im" merge 45, "mb" merge 2,464; "cl" and "li" are not in the list at all.</li>
-<li><b>Lowest rank first.</b> " c" (merge 20) is merged. The new pair " c" + "l" is in the list as merge 237.</li>
-<li><b>"im" (45).</b> It takes the "m" that "mb" (2,464) wanted, so that merge never applies to this word.</li>
-<li><b>" cl" (237).</b> Then only " cl" + "im" + "b" are left.</li>
-<li><b>"imb" (748).</b> One pair remains, " cl" + "imb".</li>
-<li><b>" climb" (758): one token, id 1014,</b> the library's id. Training ranked the merges by frequency; encoding only uses that order, never a count.</li>
-<li><b>"Roxy".</b> No adjacent pair of "Roxy" is in the merge list, so nothing merges: four byte tokens, whatever order the merges are tried in.</li>
-</ol>
-</div></div>
-<div class="s3sp"><div class="s3L">
-<p><b>Try your own text.</b> The corpus and sizes above. Words the corpus never contained show the difference best: WordPiece and Unigram cut a word they never saw differently from BPE, from the same corpus.</p>
-</div>
-<div class="s3R"><div class="s3side"><div class="card" id="tk-encBox">
-<p class="vt">Encode any text with the three tokenizers you just trained</p>
-
-<input type="text" id="tk-encIn" value="Hopefully the tokenizer understands hugging." aria-label="Text to encode">
-<div id="tk-encOut"></div>
-</div></div></div></div>
-<p>Before any of this, production tokenizers run a <b>pre-tokenizer</b>, usually a regular expression, and its rules matter as much as the vocabulary. GPT-2's pattern, which the running example's <code>ByteLevel</code> pre-tokenizer uses by default:</p>
-<div class="tk-code" id="tk-qRegex"></div>
-<div class="tk-src" id="tk-qRegexSrc"></div>
-<p>Read it left to right: English contractions, then an optional space followed by a run of letters (so " Roxy" is one chunk with its space), an optional space and a run of digits (any length), an optional space and a run of punctuation, then whitespace. Every later tokenizer edits this pattern: GPT-4's cl100k caps digit runs at three, Qwen and Nemotron 3 cut single digits, Kimi gives Chinese characters their own runs. What those edits do to numbers and code is under <a href="#rd-num">Numbers and code</a>.</p>
-<details class="dp"><summary>The library's BPE encoder, quoted <span class="mute">(tokenizers v0.23.3, word.rs)</span></summary><div class="b">
-<p class="small">"Apply the lowest-ranked merge present, repeat" with a priority queue over the adjacent pairs of one pre-tokenized word (rank = the merge's position in the learned list):</p>
-<div class="tk-code" id="tk-qApply"></div>
-<div class="tk-src" id="tk-qApplySrc"></div>
-</div></details>
+<section id="l1-end">
+<h2>Summary for later</h2>
+<p><b>How is text cut before a model sees it?</b> A tokenizer, built once by counting, cuts it into pieces from a fixed list and gives the model their numbers. The list decides how long texts are, how big the table is, and what the model cannot see. What the pieces mean is learned later, in the rows and the first blocks.</p>
+<div class="tw"><table class="l1-t"><thead><tr><th>Core idea</th><th>In one line</th><th>Example</th></tr></thead><tbody>
+<tr><td>The token</td><td>A piece from a fixed list: common words whole, rare words in pieces.</td><td>10 tokens instead of 41 letters</td></tr>
+<tr><td>Byte-pair encoding</td><td>Count neighbouring pairs, join the commonest, repeat.</td><td>o + g, 19 times</td></tr>
+<tr><td>Encoding</td><td>Apply the learned merges, earliest first; count nothing.</td><td>"hog" → h | og</td></tr>
+<tr><td>Special tokens</td><td>Ids reserved by hand for signals; text from users must not be able to make one.</td><td>id 0, a new text starts</td></tr>
+<tr><td>Vocabulary size</td><td>A longer list gives shorter texts, a bigger table and rarer rows.</td><td>4,096: 3.95 characters per token</td></tr>
+<tr><td>Hidden letters and digits</td><td>What is inside a token is not in the input; how a number is cut changes the answers.</td><td>of 100 sums, 3 right; with commas, 19</td></tr>
+<tr><td>Nearest neighbours</td><td>Words used alike get rows that point the same way. That does not mean they mean the same.</td><td>dog: dogs, puppy, cat</td></tr>
+</tbody></table></div>
+<p><b>Other words from this lesson.</b> A <b>merge</b> joins two pieces into one; a <b>byte</b> is one of the 256 units in which computers store text; <b>decoding</b> turns ids back into text; a <b>glitch token</b> is in the list but was never, or almost never, seen in training; <b>cosine similarity</b> says how much two vectors point the same way.</p>
+<h3>What is still open</h3>
+<p>The table gives " bone" the same row in every sentence, whether a dog wants it or somebody broke it. And we saw that the last piece of a split word takes in the piece before it. Both times the missing knowledge is in <i>other</i> tokens. Lesson 2 takes apart the layer that fetches it: attention. It is not rewritten yet; the older page is {{The transformer from zero|n:3fd5c17b0d0d8174980ddde4a20c7b3c}}.</p>
 </section>
+</div>

@@ -52,6 +52,6 @@ window.TKG=(function(){
   $('tk-growK').addEventListener('input',e=>{k=+e.target.value;draw();insp()});
   RD.seg($('tk-growJump'),v=>{k=+v;draw();insp()});
   $('tk-inspIn').addEventListener('input',insp);
-  RD.onRender(()=>{draw();insp()});RD.onResize(drawCost);
+  RD.onRender(()=>{draw();insp()},'t-adv');RD.onResize(drawCost,'t-adv');
   draw();insp();
 })();

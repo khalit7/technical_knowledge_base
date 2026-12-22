@@ -1,10 +1,40 @@
 Source of the interactive HTML on the Notion page "Tokenizers" (child of Topic: llm-architecture). Rebuilt 2026-10-18 from the 2026-10-03 build (floor: every section, card and tab kept).
 
+## Rebuilt as lesson 1 (2026-12-22)
+The Reading tab is now lesson 1 of the LLM architecture course (`20_read_a` to `d`, figures `31_js_l1.js`, data `22_js_l1_data.js` from `lesson1/make_l1_data.py`). The whole older Reading tab is the **Advanced tab** (`30_tab_adv_*`, div `t-adv`), sections numbered A0 to A14, every `rd-*`, `tk-*` and `stg-*` id kept, so links from other pages still open the right place. Sections below this one that say "Reading" describe the tab now called Advanced. `<title>` and the Notion title stay "Tokenizers" until the lead renames them.
+
+| Older section (id) | Now | Lesson section that teaches the idea |
+|---|---|---|
+| The idea in one screen (rd-over) | A0 | -- |
+| What a tokenizer does (rd-what) | A1 | 1, 3 |
+| Words, characters, bytes, subwords (rd-units) | A2 | 1 |
+| BPE from zero (rd-bpe) | A3 | 2, 5 |
+| WordPiece, Unigram and SentencePiece (rd-alg) | A4 | none, Advanced only |
+| Encoding is a different algorithm (rd-enc) | A5 | 3 |
+| Vocabulary size (rd-vocab) | A6 | 5 |
+| What current models use (rd-now) | A7 | one sentence in 5 |
+| Numbers and code (rd-num) | A8 | 6 |
+| The language tax (rd-tax) | A9 | one sentence in 5 |
+| Failure modes (rd-fail) | A10 | 5 (glitch tokens), 6 (letters) |
+| Special tokens and chat templates (rd-special) | A11 | 4 |
+| Beyond subwords (rd-free) | A12 | none |
+| Training your own (rd-own) | A13 | none |
+| Depth (rd-deep) | A14 | none |
+| Same text, Vocabulary timeline, Further reading tabs | unchanged tabs | -- |
+
+**Scripts** (`lesson1/`, outputs in `lesson1/out/`): `toy_bpe.py` (the five words, checked against the library), `robin_tok.py` (cuts, word and token counts over robin's training text), `vocab_robin.py` (nine sizes costed for robin), `lists.py` (word lists, fixed before looking), `rows.py` (neighbours, analogies), `split.py` (split words, capitals), `bones.py` (round 3: 138 words robin really cuts, against each piece alone, a wrong first piece and plain adding; CPU), `controls2.py` (round 2: an unrelated word in the sum, with and without the average row), `controls.py` (round 1 of review: parts of the analogy sum alone; capitals with attention links blocked; CPU), `make_l1_data.py`, `render_check.mjs` (every figure without a browser at 330, 560 and 700 px), `check_l1_prose.py` (prose numbers against outputs). `out/vocab_configs_2026.json`: vocabulary sizes read from 18 configs on 2026-12-22. The GPU scripts ran on one RTX 5090 in 32-bit.
+
+**Two counts that look like a conflict**: 132 tokens never seen in Advanced is the tiny GPT's 122M-token shard; the lesson's 110 is all 486M tokens of robin's training.
+
+**Length**: the lesson is 22 min of written text (230 wpm), 24 as `audit_pages.mjs` counts it with the text the figures draw, plus 4 closed (20 plus 3 before the reviews, which asked for reasons and controls); seven sections, one method. The older tab was 46 plus 15, now 48 plus 15 with its introduction and one line per section. The table share of 7.65% of section 5 is for 4,096 rows; lesson 0's 7.8% counts robin's 4,160.
+
+**Ledger**: 423 units (core 302, depth 89, fat 32), problems 0; units of the older Reading tab now say `t-adv`; keys that joined a heading to its first sentence were shortened, since a line now stands between them.
+
 ## Build
 `sh build.sh` runs `export_data.py` (writes `parts/22_js_tk_0data.js` from `inputs/`: ten tokenizers, FLORES counts, examples, timeline) and `make_page_data.py` (writes `parts/22_js_tk_2new.js`, `window.TKN`, from `out/` and the root's `src/data/tokenizer.json`), then concatenates `parts/` into `../index.html` (01_head, 10_header, 20_read_*.html for the Reading tab, 3x_tab_*.html, every *.js in its own script, 99_js_tabs.js last; links `{{text|url}}`, `n:<notion id>`, `#t-<tab>`), and fills the reading time (Reading tab words at 230 per minute, closed `<details>` counted apart) and the best-resources total.
 
 ## Tabs and parts (rebuilt 2026-10-23 to the teaching contract)
-- Reading (`20_read_a` to `20_read_k`, `20_read_z` closes the tab): the idea in one screen (core sentence, hero figure `31_js_tk_hero.js`, you need, new terms); what a tokenizer does (pipeline stepper); units (granularity bars); BPE from zero (first merges, the merge replay moved from the old Grow tab, `30_js_tk_grow.js`, the nine-size cost plot); WordPiece, Unigram, SentencePiece (comparison table, three-trainer before/after); encoding; vocabulary size (Gemma 3 270M calculator and the 45-config share bars, moved from the old Vocabulary size tab); current models (savings plot, moved); numbers and code; the language tax; failure modes (gallery, trailing space, letters, glitch tokens, the string inspector moved from Grow); special tokens (new before/after of the two traps); beyond subwords (BLT patch stepper); training your own; Depth (three interview questions, closed). Code that ran, quoted library source, per-item tables and provenance are in closed `details.dp` blocks.
+- Advanced, called Reading until 2026-12-22 (`30_tab_adv_a` to `k`, `z` closes the tab): the idea in one screen (core sentence, hero figure `31_js_tk_hero.js`, you need, new terms); what a tokenizer does (pipeline stepper); units (granularity bars); BPE from zero (first merges, the merge replay moved from the old Grow tab, `30_js_tk_grow.js`, the nine-size cost plot); WordPiece, Unigram, SentencePiece (comparison table, three-trainer before/after); encoding; vocabulary size (Gemma 3 270M calculator and the 45-config share bars, moved from the old Vocabulary size tab); current models (savings plot, moved); numbers and code; the language tax; failure modes (gallery, trailing space, letters, glitch tokens, the string inspector moved from Grow); special tokens (new before/after of the two traps); beyond subwords (BLT patch stepper); training your own; Depth (three interview questions, closed). Code that ran, quoted library source, per-item tables and provenance are in closed `details.dp` blocks.
 - Same text, ten tokenizers (`32_*`): unchanged (a dataset view used from several Reading sections).
 - Vocabulary timeline (`33_tab_voc.html`, `33_js_tk_voc.js`): the 41-model timeline only; the rest of the old Vocabulary size tab moved into Reading (the JS registers the timeline for `t-voc` and the other three charts with `RD.onRender`).
 - Further reading (`39_tab_more.html`).

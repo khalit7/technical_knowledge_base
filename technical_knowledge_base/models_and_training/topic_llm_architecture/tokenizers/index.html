@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tokenizers</title>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tokens: how text is cut before a model sees it</title>
 <style>
 :root{--bg:#fff;--ink:#2f3437;--mute:#787774;--line:#e9e9e7;--soft:#f7f6f3;--acc:#2f6fb5;--acc2:#dbe7f5;--good:#3f7f56;--bad:#c2703a;--dim:#d3d3d0;--hl:#fff3c4;--open:#1a7f37;--open2:#dcefe0;--closed:#8250df;--closed2:#ece3fb;--c1:#2f6fb5;--c2:#c2703a;--c3:#3f7f56;--c4:#8a5cb8;--c5:#b8983a;--c6:#3a9aa8}
 @media (prefers-color-scheme:dark){:root{--bg:#191919;--ink:#e6e5e3;--mute:#9b9a97;--line:#2f2f2f;--soft:#222;--acc:#6ea8e6;--acc2:#233a52;--good:#5fae7b;--bad:#e8915c;--dim:#3a3a3a;--hl:#4a4020;--open:#4fbf6a;--open2:#1d3324;--closed:#b48ce0;--closed2:#2e2440;--c1:#6ea8e6;--c2:#e8915c;--c3:#5fae7b;--c4:#b48ce0;--c5:#d9bb5f;--c6:#5fc3d1;color-scheme:dark}}
@@ -196,18 +196,325 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 }
 @media (max-width:520px){.stg{top:50px;height:min(52vh,400px);min-height:270px;border-radius:12px}.stg-bar{gap:4px;padding:5px 6px 6px}.stg .stg-bar button{padding:4px 9px}.stg .stg-bar select{padding:3px 4px}.stg-hint{display:none}ol.sx>li{padding:7px 10px 7px 36px}ol.sx>li::before{left:7px}}
 </style>
-<h1>Tokenizers</h1>
-<div class="sub">How text becomes the integer ids a transformer reads, and what the vocabulary costs, on the running example of <a href="https://app.notion.com/p/3fd5c17b0d0d8172b490dc9f9ac281df" target="_blank" rel="noopener noreferrer">Topic: llm-architecture</a> (its own 4,096-token byte-level BPE) beside ten real tokenizers. Token counts computed offline with the real tokenizers (Hugging Face <code>tokenizers</code> 0.23.3; <code>tiktoken</code> 0.14.0); model probes measured on Apple M1 Pro (CPU). Data as of October 2026. <span class="mute">Reading: 46 min, plus 15 in closed details.</span></div>
+<h1>Tokens: how text is cut before a model sees it</h1>
+<div class="sub">Lesson 1 of the LLM architecture course, taught from zero: a tokenizer built by hand on five words, then the real one of our small storyteller; what a longer list of tokens costs and buys; what a model cannot see inside a token; and what its table of rows has learned once it is trained. Data as of December 2026. Reading: 23 min, plus 6 in closed asides; Advanced tab 48 min, plus 15.</div>
 <div class="tabs" role="tablist" id="tabs">
-<button role="tab" data-t="t-read" aria-selected="true">Reading</button><button role="tab" data-t="t-lang" aria-selected="false">Same text, ten tokenizers</button><button role="tab" data-t="t-voc" aria-selected="false">Vocabulary timeline</button><button role="tab" data-t="t-more" aria-selected="false">Further reading</button>
+<button role="tab" data-t="t-read" aria-selected="true">Reading</button><button role="tab" data-t="t-adv" aria-selected="false">Advanced</button><button role="tab" data-t="t-lang" aria-selected="false">Same text, ten tokenizers</button><button role="tab" data-t="t-voc" aria-selected="false">Vocabulary timeline</button><button role="tab" data-t="t-more" aria-selected="false">Further reading</button>
 </div>
 <div class="tab" id="t-read" role="tabpanel">
 <style>
-#t-read .an-ctl,#t-lang .an-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:8px 0}
+#t-read h2 .num{color:var(--mute);font-weight:500;margin-right:6px}
+#t-read .an-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:8px 0}
 #t-read .an-ctl input[type=range]{flex:1 1 120px;width:auto;min-width:0}
 #t-read .an-ctl select{padding:3px 6px}#t-read .an-play{min-width:6.4em}
-#t-read .an-cap{min-height:5.4em;border-left:3px solid var(--acc);padding:2px 0 2px 10px;margin:8px 0}
-#t-read .an-cap .t{font-weight:600;font-size:14px}#t-read .an-cap p{margin:2px 0;font-size:13.5px}
+#t-read .l1-fig{min-height:120px;min-width:0}
+#t-read .l1-ttl{font-weight:600;font-size:14.5px;margin:0 0 6px}
+#t-read .l1-cap{font-size:13.5px;color:var(--mute);margin:8px 0 2px}
+#t-read .l1-cap b{color:var(--ink)}
+#t-read .l1-chk{border:1px dashed var(--acc);border-radius:10px;padding:10px 14px;margin:16px 0;max-width:46em;font-size:14.5px}
+#t-read .l1-chk>.k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--acc);font-weight:600}
+#t-read details.l1-why{border:1px dashed var(--line);border-radius:10px;padding:6px 14px;margin:12px 0;max-width:46em;font-size:14.5px}
+#t-read .l1-chk details{margin-top:6px}#t-read .l1-chk summary,#t-read details.l1-why>summary{cursor:pointer;color:var(--acc);font-weight:600;font-size:13.5px}
+#t-read .l1-def{background:var(--soft);border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:0 10px 10px 0;padding:8px 14px;margin:6px 0 14px;max-width:46em;font-size:15px}
+#t-read .l1-recap{border-left:4px solid var(--good);background:var(--soft);border-radius:0 10px 10px 0;padding:8px 14px;margin:16px 0;max-width:46em;font-size:14.5px}
+#t-read .l1-recap>.k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--good);font-weight:700}
+#t-read .l1-slogan{font-family:var(--serif,Georgia,serif);font-size:18px;font-style:italic;margin:14px 0;padding:4px 0 4px 14px;border-left:3px solid var(--acc);max-width:40em}
+#t-read pre.l1-code{background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px;overflow-x:auto;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:8px 0;max-width:46em}
+#t-read pre.l1-code .c{color:var(--mute)}
+#t-read .l1-eq{font-family:"Cambria Math","STIX Two Math",Cambria,Georgia,serif;font-size:16.5px;overflow-x:auto;padding:4px 0;margin:8px 0}
+#t-read table.l1-t{font-size:13.5px;max-width:52em}#t-read table.l1-t td,#t-read table.l1-t th{padding:5px 8px;vertical-align:top}
+#t-read table.l1-t td:first-child{font-weight:600}
+#t-read .l1-src{font-size:12.5px;color:var(--mute);margin:10px 0 0;max-width:52em}
+#t-read details.l1-srcd{border:none;padding:0;margin:8px 0}#t-read details.l1-srcd>summary{color:var(--mute);font-weight:500;font-size:12.5px}
+#t-read .rd-fwd .rd-new{animation:l1In .5s cubic-bezier(.2,.7,.2,1) both}
+#t-read .rd-fade{animation:l1Fade .35s ease-out both}
+@keyframes l1In{from{opacity:0}to{opacity:1}}
+@keyframes l1Fade{from{opacity:.2}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){#t-read .rd-fwd .rd-new,#t-read .rd-fade{animation:none}}
+#t-read .l1-figsvg{display:block;max-width:100%;margin:0 auto}
+#t-read pre.l1-code .k{color:var(--c4);font-weight:600}#t-read pre.l1-code .u{color:var(--acc);font-weight:600}
+#t-read .l1-mode{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 8px}#t-read .l1-mode button{font-size:12.5px;padding:3px 10px;border:1px solid var(--line);border-radius:6px;background:var(--soft);color:var(--ink)}
+#t-read .l1-mode button.on{background:var(--acc2);border-color:var(--acc);font-weight:600}
+#t-read pre.l1-code{white-space:pre-wrap;overflow-wrap:anywhere}
+#t-read .l1-core{border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin:12px 0;max-width:46em;font-size:14.5px}#t-read .l1-core ol{margin:4px 0;padding-left:1.4em}
+#t-read .l1-row{display:flex;flex-wrap:wrap;gap:3px;margin:4px 0 2px}
+#t-read .l1-ch{font:12.5px/1.35 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;padding:2px 5px;border-radius:4px;background:var(--acc2);border:1px solid var(--line);white-space:pre}
+#t-read .l1-ch:nth-child(even){background:var(--closed2)}
+#t-read .l1-ch.bad{background:var(--card);border:1.5px dashed var(--bad)}#t-read .l1-ch.sp{background:var(--c4);color:#fff;font-weight:600}
+#t-read .l1-ch small{display:block;font-size:11px;color:var(--mute);text-align:center}
+#t-read .l1-lab{font-size:13px;margin:10px 0 0}#t-read .l1-lab b{font-size:13.5px}
+#t-read .l1-in{width:100%;box-sizing:border-box;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--soft);color:var(--ink)}
+#t-read .l1-dg{border-collapse:separate;border-spacing:2px 3px;font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;width:auto}
+#t-read .l1-dg td{border:0;padding:1px 7px;text-align:center;background:var(--acc2);border-radius:3px}#t-read .l1-dg td.o{background:var(--closed2)}#t-read .l1-dg td.n{background:none;color:var(--mute)}#t-read .l1-dg td.u{outline:2px solid var(--bad);outline-offset:-1px}
+</style>
+<nav class="nav" id="rd-nav">
+<a href="#l1-start">Start</a><a href="#l1-tok">1 Token</a><a href="#l1-bpe-s">2 Byte-pair encoding</a><a href="#l1-enc-s">3 Encoding</a><a href="#l1-spec">4 Special tokens</a><a href="#l1-voc-s">5 Vocabulary size</a><a href="#l1-hid">6 Hidden letters and digits</a><a href="#l1-nn">7 Nearest neighbours</a><a href="#l1-end">Summary</a>
+</nav>
+
+<section id="l1-start">
+<h2>Lesson 1: who cuts the text, and where?</h2>
+<p class="lead">Lesson 0 sent one sentence through a whole model. It began with the text already cut into ten neat pieces, called tokens. Each token had a number, its id, and the id picked a row of learned numbers from a table. This lesson asks who chose those pieces, and what the choice hides from the model.</p>
+<p><b>The problem this lesson is about.</b> <b>Robin</b>, the small model we take apart in this course (27.4 million learned numbers, trained on simple children's stories), reads " bone" as one token, number 2760. Add an s and you might expect "bone" plus "s". Robin gets <b>" b" and "ones"</b> instead, numbers 267 and 2341. Nothing in 2760, 267 and 2341 says that the two words have anything to do with each other, and the numbers are all the model is given. Who cuts a word there, and why? And what does a model lose by it?</p>
+<p><b>What you will be able to do at the end.</b> Build a tokenizer (the program that cuts text into tokens) by hand on five words and cut a new word with it; say what a longer list of tokens costs and buys; explain why spelling and long sums are harder for a model than they look; and read a picture of "words with similar meaning" without believing too much of it.</p>
+<nav class="l1-core" aria-label="This lesson's core ideas"><b>This lesson's 7 core ideas:</b>
+<ol><li><a href="#l1-tok">The token</a></li><li><a href="#l1-bpe-s">Byte-pair encoding</a></li><li><a href="#l1-enc-s">Encoding</a></li><li><a href="#l1-spec">Special tokens</a></li><li><a href="#l1-voc-s">Vocabulary size</a></li><li><a href="#l1-hid">Hidden letters and digits</a></li><li><a href="#l1-nn">Nearest neighbours</a></li></ol></nav>
+<p class="small"><b>You need</b> lesson 0, <a href="https://app.notion.com/p/3fd5c17b0d0d8172b490dc9f9ac281df" target="_blank" rel="noopener noreferrer">One sentence through a whole model</a>. A space at the front of a word, as in " bone", is part of the token; section 2 says why.</p>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="l1-tok">
+<h2><span class="num">1</span>The token: why not letters, or whole words?</h2>
+<div class="l1-def">A <b>token</b> is one piece of text from a fixed list, the <b>vocabulary</b>. The program that does the cutting, and swaps each piece for its number, is the <b>tokenizer</b>.</div>
+<p>The tokenizer is not part of the neural network. It is built once, before training starts, and then never changes. Its designer has to pick the size of the pieces, and there are two obvious choices.</p>
+<p><b>Letters.</b> The list is short and can write anything. But the texts become long. Lesson 0's sentence, "The dog wanted the bone, so Tim threw the", is 10 tokens for robin and would be 41 letters, counting spaces and the comma. Robin can read 256 pieces at once (it has learned rows for only 256 places; lesson 5 is about that). With its tokens that is about 1,010 characters of story; with letters it would be 256 characters, a few short sentences. And to write a story, a model runs once for every piece.</p>
+<p><b>Whole words.</b> The texts are short. But the list is never finished. We counted the 530,000 stories that robin's tokenizer was built from: they hold 37,186 different words, and 8,879 of those appear only once. One appearance teaches a row very little. And even this list is not enough: of 21,990 stories kept aside, 437 contain a word that the 530,000 never used, such as "fashionista" or "lumberjacks". A word that is not in the list has no row, so the model could not read it at all.</p>
+<p><b>Pieces in between</b> avoid both problems. Common words stay whole, so texts are short. Rare words are cut into smaller pieces that are in the list, so nothing is unreadable.</p>
+<p class="l1-slogan">Common words whole, rare words in pieces.</p>
+<div class="l1-recap"><span class="k">So far</span> We want a fixed list of pieces that keeps common words whole. <b>Next:</b> nobody writes such a list by hand. How is it found?</div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card"><p class="l1-ttl">Two sentences, each cut three ways</p><div class="l1-fig" id="l1-three"></div><p class="l1-cap">Each box is one piece the model would have to read. Dashed red: a word that is not in a list made from the 530,000 stories. "rhinoceros" is in those stories, but too rare to be one of robin's tokens.</p></div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l1-bpe-s">
+<h2><span class="num">2</span>Byte-pair encoding: how are the pieces chosen?</h2>
+<div class="l1-def"><b>Byte-pair encoding</b> (BPE) starts from single characters and, again and again, joins the two neighbours that occur together most often into one new piece. Each join is called a <b>merge</b>.</div>
+<p><b>By hand.</b> Take a tiny training text that contains five different words: "dog" 10 times, "dogs" 5 times, "log" 4 times, "hot" 6 times and "hop" 4 times. We allow four merges.</p>
+<ol class="sx" id="sx-l1-bpe">
+<li><b>Start with letters.</b> There are 92 letters in the text, of 8 kinds. Count every pair of neighbours inside a word. "o" is followed by "g" in dog, dogs and log: 10 + 5 + 4 = <b>19</b> times, more than any other pair.</li>
+<li><b>Merge 1: o + g → "og".</b> Rewrite the text with the new piece: 92 − 19 = 73 pieces are left. Now count again, because the pairs have changed. "d" + "og" leads with 15.</li>
+<li><b>Merge 2: d + og → "dog".</b> 58 pieces are left. A merge may use a piece made by an earlier merge, and the parts stay in the list: "log" still needs "og". Next is "h" + "o", with 6 from hot and 4 from hop.</li>
+<li><b>Merge 3: h + o → "ho".</b> 48 pieces. Now "ho" + "t" leads with 6.</li>
+<li><b>Merge 4: ho + t → "hot".</b> 42 pieces, and we stop. The vocabulary is the 8 letters plus "og", "dog", "ho" and "hot": <b>12 pieces</b>.</li>
+</ol>
+<p>That is the whole method. Two things are easy to miss.</p>
+<p><b>It knows nothing about meaning.</b> The tempting wrong idea is that the pieces are roots and endings, as in a grammar book. BPE only counts. "og" means nothing; it is in the list only because it had the highest count, 19.</p>
+<p><b>The order is part of the result.</b> What a tokenizer keeps is the list of merges, first to last. Section 3 will need that order.</p>
+<p class="l1-slogan">Count the pairs, join the commonest, repeat.</p>
+<div class="l1-chk"><span class="k">Optional check</span><p>We allow a fifth merge. Which one is it?</p><details><summary>Answer</summary><p>"dog" + "s", which occurs 5 times; "l" + "og" and "ho" + "p" occur 4 times each. "dogs" becomes one piece.</p></details></div>
+<details class="l1-why"><summary>The same method in code</summary>
+<pre class="l1-code">from collections import Counter
+
+def pairs(words):
+    count = Counter()
+    for w, n in words.items():
+        for a, b in zip(w, w[1:]): count[a, b] += n
+    return count
+
+def glue(w, a, b):                  <span class="c"># join a and b in one word</span>
+    out = []
+    for s in w:
+        if out and out[-1] == a and s == b: out[-1] = a + b
+        else: out.append(s)
+    return tuple(out)
+
+words = {tuple("dog"): 10, tuple("dogs"): 5, tuple("log"): 4,
+         tuple("hot"): 6, tuple("hop"): 4}
+merges = []
+for _ in range(4):
+    (a, b), n = pairs(words).most_common(1)[0]
+    merges.append((a, b))
+    words = {glue(w, a, b): k for w, k in words.items()}
+    print(a, "+", b, n)             <span class="c"># o + g 19, d + og 15, h + o 10, ho + t 6</span></pre></details>
+</section>
+</div><div class="s3R"><div class="card" id="l1-bpe-card"><p class="l1-ttl">Five words, four merges</p><div class="l1-fig" id="l1-bpe"></div><div class="an-ctl" id="l1-bpe-ctl"></div><p class="l1-cap">Left: the five words, how often each appears, and their pieces now. Right: how often each pair of neighbours occurs. The winner is lit.</p></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section>
+<h3 id="l1-robin">Robin's tokenizer: the same method on real stories</h3>
+<p>Robin's vocabulary was made in exactly this way, with three differences.</p>
+<p><b>It starts from bytes, the units in which computers store text.</b> Our toy could never write "cat": it has no "c". Real text also has "é", "你" and "🦏". A plain English letter is one byte, and other characters take two to four. There are only 256 different bytes (the same number as robin's 256 places, by coincidence), so a list that starts with all 256 can write anything. (The method's name is older: in 1994 it was a way to make files smaller by joining pairs of bytes.)</p>
+<p><b>The space belongs to the word after it.</b> The text is first cut into words, each with the space in front of it, and no merge ever joins across that cut. Why keep the space with the word? A separate token for every space would nearly double the length: our sentence has eight spaces, so 18 tokens instead of 10.</p>
+<p>Why not merge across words? The list would fill with combinations of words instead of words. It is a choice, not a law: some newer tokenizers do allow common phrases as one token. The price of robin's choice is that " dog" and "dog" are different tokens with different rows. Most words in a sentence are of the first kind.</p>
+<p><b>It makes 3,839 merges instead of 4.</b> The 256 bytes, 3,839 merges and one signal reserved by hand (section 4) give robin's 4,096 tokens. The first merges are "h" + "e", then a space + "t", then a space + "a". The seventh joins two earlier ones into " the".</p>
+<p>The figure shows our sentence after more and more merges. The first 50 take it from 41 pieces to 22. The last 2,048 merges shorten it by just one piece, when " b" and "one" become " bone".</p>
+<div class="l1-recap"><span class="k">So far</span> A tokenizer is an ordered list of merges, found by counting. <b>Next:</b> a new text arrives. How is it cut, and why did " bones" come out so strangely?</div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card"><p class="l1-ttl">Lesson 0's sentence after the first merges of robin's list</p><div class="l1-mode" id="l1-growc"></div><div class="l1-fig" id="l1-grow" style="min-height:90px"></div><p class="l1-cap">A dot stands for a space. Choose how many merges to apply.</p></div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="l1-enc-s">
+<h2><span class="num">3</span>Encoding: how is a new text cut?</h2>
+<div class="l1-def"><b>Encoding</b> cuts a text with merges that were already learned. Nothing is counted any more: apply the merge that was learned earliest, then the next earliest, until none fits. This replays the training, so a word is cut just as it was cut there. <b>Decoding</b> is the way back: put the pieces of the ids side by side.</div>
+<p><b>By hand.</b> The five-word tokenizer has never seen "hog". Two of its merges fit: "h" + "o" was merge 3, and "o" + "g" was merge 1. The earlier one goes first, which gives "h" and "og". No merge joins those two, so we are done: <b>h | og</b>.</p>
+<p>The tempting wrong idea is to read from the left and take the longest piece you know. That would give "ho" and "g". Some other tokenizers do work like that, but BPE does not.</p>
+<p>"hotdogs" is new to it as well, and comes out as <b>hot | dog | s</b>. An unknown word is written with known pieces, as we wanted.</p>
+<p><b>Now " bones" in robin.</b></p>
+<ol class="sx" id="sx-l1-enc">
+<li><b>Bytes.</b> A space and five letters. Four pairs are in robin's list of merges. The space + "b" is the earliest.</li>
+<li><b>" b" is made.</b> Next is "o" + "n".</li>
+<li><b>"on" is made, and now two merges want the same "e".</b> "one" is merge 232 and "es" is merge 58. The earlier one wins, so the "e" goes to the "s".</li>
+<li><b>"es" is made.</b> The way to " bone" is closed, because it needed "one". What fits is "on" + "es".</li>
+<li><b>"ones" is made.</b> No merge joins " b" and "ones", so the word stays in two pieces.</li>
+</ol>
+<div class="l1-def"><b>The answer to the opening question.</b> Nobody decided to cut " bones" there. Two things did it. " bones" was <b>too rare</b> in the stories to earn a merge of its own before the list was full. And "es" was learned <b>so early</b> that it takes the "e" before "one" can be made.</div>
+<p><b>Does it matter?</b> Less than it looks, because the cut is always the same. Whenever " bones" appears, robin sees 267 and 2341, so it can learn what that pair means. But it must learn it. The spelling does not tell it that " bones" is related to " bone".</p>
+<p>Two rules follow. A model must always be used with the tokenizer it was trained with, since with another list the same id is another piece. And in robin nothing is lost: decoding the ids gives back exactly the text that went in, spaces included. (Not every tokenizer promises that. Some tidy up the text first.)</p>
+<p class="l1-slogan">Training counts. Encoding only follows the order.</p>
+<details class="l1-why"><summary>Encoding in code, with the five-word tokenizer</summary>
+<pre class="l1-code">def encode(text):                   <span class="c"># merges and glue are from section 2</span>
+    w = tuple(text)
+    while True:
+        known = [p for p in zip(w, w[1:]) if p in merges]
+        if not known: return w
+        w = glue(w, *min(known, key=merges.index))   <span class="c"># the earliest merge first</span>
+
+print(encode("hog"), encode("hotdogs"))   <span class="c"># ('h', 'og') ('hot', 'dog', 's')</span></pre></details>
+<div class="l1-recap"><span class="k">So far</span> Any text can be turned into ids and back. <b>Next:</b> a model must also be told things that are not text, such as "a new story starts here". What is the id for that?</div>
+</section>
+</div><div class="s3R"><div class="card" id="l1-enc-card"><p class="l1-ttl">How robin cuts " bones"</p><div class="l1-fig" id="l1-enc"></div><div class="an-ctl" id="l1-enc-ctl"></div><p class="l1-cap">Boxes are the pieces so far; the dot is the space. Under each pair of neighbours is its place in robin's list of merges, if it has one. The smallest number goes first.</p></div>
+<div class="card"><p class="l1-ttl">Cut your own text with robin's tokenizer</p><input class="l1-in" id="l1-try" type="text" maxlength="160" value=" The rhinoceros ate the bones" aria-label="Text to cut"><div class="l1-fig" id="l1-tryo" style="min-height:70px"></div><p class="l1-cap">Under each piece is its id. Try a word with and without a space in front, in capitals, or misspelled.</p></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l1-spec">
+<h2><span class="num">4</span>Special tokens: how do you tell a model something that is not text?</h2>
+<div class="l1-def">A <b>special token</b> is an id that people reserve by hand for a signal, such as "a text starts here" or "the user is speaking". It never comes out of merges.</div>
+<p>Lesson 0 put a "start" token in front of the sentence. That is robin's id 0. In training it stood before every story, so it came to mean "whatever came before is over". It is written <code>&lt;|endoftext|&gt;</code> so that people can see it. Chat models have more of them, to mark who is speaking and where an answer ends. How they make up a conversation is taught in the training course, <a href="https://app.notion.com/p/4395c17b0d0d8180a0efc2bf2b23e1d2" target="_blank" rel="noopener noreferrer">Supervised fine-tuning</a>.</p>
+<p>Two mistakes with special tokens are common, and often neither gives an error message.</p>
+<p><b>Trap 1: a user types the signal.</b> Many tokenizers, robin's included, look for the written form of their special tokens before they do anything else. If a user types the 13 characters <code>&lt;|endoftext|&gt;</code>, robin's tokenizer turns them into the single id 0, the real signal. In a chat, a user could type the mark that ends a message, and go on as if someone else were speaking. The cure is to encode text from outside with special tokens switched off; the same characters then become eight ordinary tokens. (Some tokenizers refuse such text by default, which is safer.)</p>
+<p><b>Trap 2: the signal is added twice.</b> Many tokenizers put the start token in front by themselves. If the program that lays out the conversation has already written one, there are two. The model then gets an opening that it never saw in training. The cure is to print the first few ids of a real input once, and look.</p>
+<p class="l1-slogan">Special tokens are signals, so user text must never be able to make one.</p>
+<div class="l1-recap"><span class="k">So far</span> Robin's list has 1 special token, 256 bytes and 3,839 merges. <b>Next:</b> somebody chose to stop at 4,096. Why not 1,000, or 100,000?</div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card"><p class="l1-ttl">Two silent mistakes</p><div class="l1-fig" id="l1-traps"></div><p class="l1-cap">Purple boxes are special tokens. Trap 1 is robin's tokenizer; trap 2 is that of Gemma 3, a model by Google, whose start token is id 2.</p></div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="l1-voc-s">
+<h2><span class="num">5</span>Vocabulary size: how many tokens should there be?</h2>
+<div class="l1-def">The <b>vocabulary size</b> is the number of tokens in the list. You set it by choosing when to stop merging. A longer list makes texts shorter and the model's table bigger.</div>
+<p><b>One table, used twice.</b> When robin <i>reads</i> a token, it looks up the token's row in the table. When it <i>guesses</i> the next token, it compares its final vector with <b>every</b> row of that same table, and each row gets a score.</p>
+<p>So a longer list pulls in two directions. Texts get shorter, which means fewer places to work on, so the blocks have less to do. But at each place there are more rows to score. We built the tokenizer again at nine sizes and cut the same 21,990 held-out stories with each; here are four of them. Work means multiplications and additions in training, with robin's own total set to 1:</p>
+<div class="tw"><table class="l1-t"><thead><tr><th>Tokens in the list</th><th>Characters per token</th><th>Table's share of robin's learned numbers</th><th>Work of the blocks</th><th>Work of scoring</th><th>Sum</th></tr></thead><tbody>
+<tr><td>1,024</td><td>3.06</td><td>2%</td><td>1.19</td><td>0.02</td><td>1.21</td></tr>
+<tr><td>4,096 (robin)</td><td>3.95</td><td>8%</td><td>0.92</td><td>0.08</td><td><b>1</b></td></tr>
+<tr><td>16,384</td><td>4.14</td><td>25%</td><td>0.88</td><td>0.29</td><td>1.17</td></tr>
+<tr><td>43,702</td><td>4.15</td><td>47%</td><td>0.88</td><td>0.78</td><td>1.66</td></tr>
+</tbody></table></div>
+<p><b>What a longer list buys: fewer tokens.</b> Going from 1,024 to 4,096 makes the stories 22% shorter. The next four-fold step saves only 5% more, because most words are single tokens by then and no merge may join two words. At 43,702 the method stops by itself: no pair is left that occurs even twice.</p>
+<p><b>What it costs, first: a bigger table and more scoring.</b> Every token needs a row of 512 numbers. And in training the model guesses at every place in the text, so every row is scored at every place. Beyond a certain size, that costs more than the shorter texts save. The sum is lowest at 4,096, robin's size. That means the least work, not the best model: we did not train a robin at each size to compare.</p>
+<p><b>What it costs, second: rows that learn nothing.</b> A row learns what its token means only where the token is read or is the right guess. In all 486 million tokens of robin's training, 110 of its 4,096 tokens never appeared. Most are bytes that the stories do not use; five are pieces such as " underst", which is always joined on, as in " understand". Their rows still changed, because they were scored at every place, and each time the lesson was the same: "not me". So all 110 ended up pointing in the same direction. A token that is in the list but was never, or almost never, seen in training is called a <b>glitch token</b>. If one ever reaches the model, its row says nothing useful.</p>
+<p><b>Larger models choose longer lists.</b> Their blocks do far more work per token, so the scoring weighs less, and they must serve many languages and program code. Of 18 recent open models that we looked up in December 2026, all have between about 129,000 and 262,000 tokens.</p>
+<details class="l1-why"><summary>Two more facts about size: languages, and long prompts</summary><p>With the 50,257 tokens of GPT-2 (2019), made mostly from English, a text in Tamil takes 15.6 times as many tokens as the same text in English: few merges fit it, so it is cut almost into bytes. With the 262,144 tokens of Gemma 3 (2025) it takes 1.5 times as many.</p><p>A model that writes scores every row for each new token, as in training. But a finished model that only reads a long prompt needs a guess at the last place alone, so there a long list costs much less.</p></details>
+<div class="l1-chk"><span class="k">Optional check</span><p>Suppose robin used GPT-2's list of 50,257 tokens. All of robin except its token table is 25.3 million numbers. How much of the new model would be the table?</p><details><summary>Answer</summary><p>50,257 × 512 = 25.7 million, so just over half. Half the model would be a lookup table, for texts that hardly get shorter.</p></details></div>
+<div class="l1-recap"><span class="k">So far</span> The list is a trade: shorter texts against a bigger table with rarer rows. <b>Next:</b> once a word is a single number, what can the model still know about its letters?</div>
+<p class="small"><b>More in the <a href="#" data-tab="t-adv">Advanced tab</a>:</b> all nine sizes and other models' tables (A6), what released models chose (A7), and 204 languages (A9).</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card"><p class="l1-ttl">The work is lowest at robin's 4,096 tokens</p><div class="l1-fig" id="l1-voc"></div><p class="l1-cap">Work in training for the same stories, at nine vocabulary sizes. Robin's own size is 1. Green is the work of the blocks, purple the scoring of every row.</p></div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l1-hid">
+<h2><span class="num">6</span>Hidden letters and digits: what can a model not see?</h2>
+<div class="l1-def">A model receives ids and nothing else. Which <b>letters or digits</b> a token contains is not in its input. It can only be learned indirectly.</div>
+<p><b>Letters.</b> How many times does "r" occur in "strawberry"? You look at the letters. We ask this course's <b>guest</b>, Qwen2.5-0.5B, a general model about 18 times robin's size. For it, " strawberry" is the single number 72600. The letters are not there to be counted.</p>
+<p>Models still pick up a good deal of spelling, partly because related words are cut in different ways (robin has " bone", but " b" + "ones"). Researchers trained a small extra network to answer, from a token's row alone, "is this letter in it?". For the best of their models its answers scored 94, where 100 is perfect and guessing gives about 50. So the letters can be read from the row, which does not show that the model uses them.</p>
+<p>The tempting wrong idea is that tokens are the <i>whole</i> reason why models miscount letters. We asked a small model to count a letter in 24 words. It got <b>13</b> right. Then we spelled the words out, "s t r a w b e r r y", so that every letter was its own token. It got <b>14</b> right. So this model fails even with the letters in plain view. This test does not tell us why.</p>
+<p><b>Digits.</b> Here the cut does more harm. Before any merge is applied, a tokenizer cuts its text by a rule that people wrote, as robin's first cuts it into words. For numbers, many of them use this rule: groups of three, <i>from the left</i>. So 12345 becomes 123 | 45, and 6789 becomes 678 | 9. When you add on paper, you line the numbers up from the right. Here nothing lines up: the last piece has two digits in one number and one in the other.</p>
+<p>Now write the same numbers with commas: 12,345 and 6,789. The groups are cut from the right, and the last pieces are 345 and 789. They line up.</p>
+<p>We gave a small model that cuts in threes, OLMo 2 1B, 100 additions of numbers with four or five digits. Written plainly, it got <b>3</b> right. Written with commas, it got <b>19</b> right. Only the commas were new, and with them the cutting. So the cut matters, but it is not the whole story: 81 sums were still wrong, and our test does not tell why.</p>
+<p>Other tokenizers make every digit its own token, and pay with longer numbers. The model from the letter test, Qwen3-1.7B, has one of these, and it got <b>97</b> of the same 100 right, written plainly. But it is another model, and a larger one, so its lead cannot all be credited to the cutting.</p>
+<p>In practice: look at how your model cuts numbers before you blame it for bad sums, and try commas if it cuts in threes. Where a count or a sum must be right, let a program do it.</p>
+<p class="l1-slogan">The model never sees the word, only its number.</p>
+<div class="l1-recap"><span class="k">So far</span> A token's id says nothing about what is inside it, or what it means. All of that must be learned. <b>Next:</b> so look at a trained model. What did its table learn?</div>
+<p class="small"><b>More in the <a href="#" data-tab="t-adv">Advanced tab</a>:</b> digit rules and program code (A8), and other failures, such as a prompt that ends in a space (A10).</p>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><p class="l1-ttl">The same sum, cut in two ways</p><div class="l1-fig" id="l1-dig"></div><p class="l1-cap">Shading shows the pieces. The outlined column is the units digit, where adding on paper starts.</p></div>
+<div class="card"><p class="l1-ttl">What a different cut changed</p><div class="l1-fig" id="l1-tests"></div><p class="l1-cap">Additions: OLMo 2 1B, 100 sums. Letters: Qwen3-1.7B, 24 words, so one word more is not a real difference. Two models and two tasks: compare within a pair only.</p></div>
+</div></div></div>
+<section id="l1-nn">
+<h2><span class="num">7</span>What this part does once trained: nearest neighbours</h2>
+<div class="l1-def">A token's <b>nearest neighbours</b> are the tokens whose rows point in the most similar direction. We measure that with <b>cosine similarity</b>: the dot product of two rows, divided by both their lengths. It is 1 for the same direction and 0 for two directions at right angles. "Unrelated" is not 0, though: two rows picked at random score 0.23 in robin.</div>
+<p>"This part" is the table. Before training, its rows are random numbers. <b>The claim, in plain words: after training, words that are used in similar ways have rows that point in similar directions.</b></p>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section>
+<h3 id="l1-near-s">Who lives next to whom</h3>
+<p>Robin's nearest neighbours of " dog" are " dogs", " puppy" and " cat", and then " Spot" and " Rex", two names that dogs have in children's stories. Here is one reason. In training, each time a token is the right guess, its row is pushed a little towards the model's final vector at that place. " dog" and " puppy" are the right guess in the same kinds of places, so they are pushed the same way.</p>
+<p><b>Is that a lucky example?</b> Before looking, we wrote down words from seven groups, such as animals, colours and food. Then we asked for each word which other word on the list was closest. In robin it was one from the same group for <b>69 of 70</b> words, and in the guest for <b>72 of 73</b>. Choosing blindly would give about 1 in 7.</p>
+<p><b>Close does not mean "has the same meaning".</b> In robin the sixth nearest neighbour of " happy" is " sad". They are opposites, but they fit the same sentences: neighbours are words that are <i>used</i> alike.</p>
+<p>In the guest, the neighbours of " dog" are mostly other ways to write the same word: " Dog", "dog", even the Chinese word for dog. Each has its own row, and training has to bring them together.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card"><p class="l1-ttl">The nearest rows in the whole table</p><div class="l1-mode" id="l1-nearc"></div><div class="l1-fig" id="l1-near" style="min-height:175px"></div><p class="l1-cap">Bars are cosine similarities. Left robin, right the guest. A dot stands for a space.</p></div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section>
+<h3 id="l1-king-s">"king − man + woman = queen": how much of it is true?</h3>
+<p>A famous claim: take the row of "king", subtract "man", add "woman", and you land on "queen". Then a <i>difference</i> between two rows would have a meaning of its own, here "from man to woman".</p>
+<p>Try it in robin. The row closest to the result is <b>" king"</b>, where we started; " queen" comes second. The sum does bring " queen" closer (cosine similarity 0.50 before, 0.58 after), but " king" started at 1 and only falls to 0.68. Demonstrations usually leave out a detail: the three words that went in are not allowed as answers.</p>
+<p>So how much is left of the claim? We asked robin 286 such questions, made from pairs like king and queen, walk and walked, big and bigger. The right word came first in <b>6%</b> of them when every word was allowed, and in <b>95%</b> when the three input words were not.</p>
+<p>But maybe "queen" is the nearest neighbour of "king" anyway, or any sum would do. So we changed the sum. The input words are never allowed; an unrelated word is, say, a colour:</p>
+<div class="tw"><table class="l1-t"><thead><tr><th>What we looked up (all 286 questions, written as if each were about king)</th><th>Right word first</th></tr></thead><tbody>
+<tr><td>king (no sum, only its nearest neighbour)</td><td>55%</td></tr>
+<tr><td>king + woman</td><td>66%</td></tr>
+<tr><td>king + woman − an unrelated word</td><td>79%</td></tr>
+<tr><td>king + woman − man</td><td><b>95%</b></td></tr>
+</tbody></table></div>
+<p>More than half of the success is mere closeness. Taking away an unrelated word helps too, probably because every row leans a little the same way (random rows score 0.23, not 0), and taking one away removes some of that. But the right word helps more, 95% against 79%. So the difference between two rows does carry some meaning.</p>
+<p class="l1-slogan">Ask of every such picture: what was not allowed to win, and would a wrong sum do as well?</p>
+<details class="l1-why"><summary>The same questions in the guest, and more on the unrelated word</summary><p>The guest, 624 questions. Every word allowed: 21%. Input words not allowed: 19% for the start word alone, 56% with the third word added, 55% when an unrelated word is then taken away, 68% for the full sum. Here an unrelated word does not help, and the right one adds 12 points.</p><p>The unrelated word was drawn 20 times for each question, from our lists but from another kind of pair. In robin we also took the average of all rows away from every row first. Closeness alone then gives 78%, and an unrelated word no longer helps (82% against 88% without it). The full sum gives 96%. This fits the idea that robin's rows share a common part. But the guest's rows share one too (random rows score 0.16), and there an unrelated word does not help, so this may not be the whole story.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card"><p class="l1-ttl">What is closest to king − man + woman?</p><div class="l1-fig" id="l1-king"></div><p class="l1-cap">The five closest rows in robin's table, with every word allowed. Orange went into the sum; blue is the answer the demonstration wants.</p></div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section>
+<h3 id="l1-split-s">Can the model put a split word together again?</h3>
+<p>A word in two pieces has two rows, and no row of its own. So we leave the table and look inside the blocks, at the <b>residual stream</b>: the running sum that each token carries (lesson 0). There, attention lets the last piece read the first, and every later word can read both. Where does the joining happen?</p>
+<p><b>The test.</b> We asked the guest for the capitals of 35 countries, with each name cut in two:</p>
+<p class="l1-eq">The capital of | Bel | gium | is the city of ...</p>
+<p>Then we blocked single links of attention, by setting the attention weight there to 0.</p>
+<ul>
+<li>Nothing blocked: <b>22</b> of 35 right.</li>
+<li>"is the city of" cannot read " Bel": still <b>22</b>.</li>
+<li>"gium" cannot read " Bel": <b>3</b>.</li>
+</ul>
+<p>So the later words hardly need the first piece, as long as the last piece has read it. The joining happens at the last piece, and the rest of the model picks the word up there.</p>
+<p class="l1-slogan">A split word is joined at its last piece.</p>
+<p><b>And " bones" in robin?</b> That word cannot tell us: "ones" on its own already lies closest to " bone". So we took 138 forms with an s, such as " c" + "akes". After one block, is the running sum at "akes" closer to that of " cake" than to those of 432 other whole words? The last piece alone finds the right word for about 15% of them, the first piece alone for 57%, and the last piece after reading the first for <b>77%</b>. So the last piece does take in the first, within one block.</p>
+<details class="l1-why" id="l1-more"><summary>How we can see the joined word, and more on the capitals</summary>
+<p><b>Seeing the join.</b> We took 200 common words that are one token, and also gave the guest each of them cut in two, such as " sm" + "iled" for " smiled". After every block we compared the running sum at "iled" with the running sums of all 200 whole words. Before the first block, the right word is closest for 12%. After three blocks it is 93%. Without the first piece it never gets above about 25%. In robin the same test reaches only 41%. These cuts are ones that the tokenizers would never make, so robin has not met them in training; the 77% above is for cuts it has met. That may explain the difference, but the two tests also differ in other ways.</p>
+<p><b>How much of the 77% is joining?</b> After a wrong first piece, the last piece finds the right word for only 9%. But if we let robin read each piece alone and simply add the two vectors, that finds 68%. So much of the join may be no more than collecting both pieces in one place. The 15% for the last piece alone is low partly because the 138 words share only 35 last pieces.</p>
+<div class="l1-fig" id="l1-split"></div><p class="l1-cap">Share of the 200 words for which the right whole word is closest, after each block. Solid: both pieces were given. Dashed: only the second piece. Guessing gives half a percent.</p>
+<p><b>The capitals.</b> The 22 are not all the same countries: with the later words blocked, two are gained and two are lost. When the later words cannot read the <i>last</i> piece, 8 of 35 are right: some first pieces, such as " Viet", give the country away. When nothing may read the first piece, none is right. With the name whole, 34 are right, so cutting a name costs something even when the pieces are joined. The links were blocked in all 24 blocks at once, so this test does not say in which block the joining that matters takes place.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card"><p class="l1-ttl">Capitals found when one link is blocked</p><div class="l1-fig" id="l1-cut"></div><p class="l1-cap">The guest, 35 countries, each name cut in two pieces.</p></div></div></div></div>
+
+<section>
+<h3 id="l1-trust">How far to trust these pictures</h3>
+<ul>
+<li><b>That words used alike lie close is solid.</b> It has been found in language models of every kind for more than ten years, and it held here in two very different ones.</li>
+<li><b>A single similarity says little.</b> Two rows picked at random already score 0.23 in robin and 0.16 in the guest. So 0.4 is less than it sounds, and numbers from two models cannot be compared.</li>
+<li><b>"Differences have meaning" is half true.</b> It mostly holds only with the rule about the input words, it differs between relations (guest: France to French, 90 of 90; France to Paris, 52 of 132), and much of the success comes without the right difference. Do not build on it without trying a wrong sum too.</li>
+<li><b>Joining split words has been reported in other models too</b>, mostly in the early and middle blocks. Our capitals test used cuts that the tokenizer itself would not make, and one single prompt.</li>
+</ul>
+<details class="l1-why l1-srcd"><summary>Sources, and how it was measured</summary>
+<p class="l1-src">Byte-pair encoding for words, and its origin in a 1994 method for compressing files: <a href="https://arxiv.org/abs/1508.07909" target="_blank" rel="noopener noreferrer">Sennrich and others, 2016</a>. Letters read from rows: <a href="https://arxiv.org/abs/2206.02608" target="_blank" rel="noopener noreferrer">Kaushal and Mahowald, 2022</a> (score F1: 93.7 for GPT-J, 84 for GPT-2). Commas and digit groups: <a href="https://arxiv.org/abs/2402.14903" target="_blank" rel="noopener noreferrer">Singh and Strouse, 2024</a>, who found the same effect in GPT-3.5, and a weaker one in GPT-4. Glitch tokens: <a href="https://arxiv.org/abs/2405.05417" target="_blank" rel="noopener noreferrer">Land and Bartolo, 2024</a>. The input words in "king − man + woman", and simple comparisons without arithmetic: <a href="https://arxiv.org/abs/1606.07736" target="_blank" rel="noopener noreferrer">Linzen, 2016</a>. Joining split words: <a href="https://arxiv.org/abs/2410.05864" target="_blank" rel="noopener noreferrer">Kaplan and others, 2024</a>, who also find it for misspelled and unknown words. A related sign, that the last piece of a word soon stops carrying which token it was: <a href="https://arxiv.org/abs/2406.20086" target="_blank" rel="noopener noreferrer">Feucht and others, 2024</a>.</p>
+<p class="l1-src">Section 1: words are runs of letters, "The" and "the" counted as two. Section 5: work is two operations for each weight used per token, before the work of learning from the error, which grows in step; the scores inside attention are left out; the table's share is for 4,096 rows, while lesson 0's 7.8% includes robin's 64 spare rows. The 2026 sizes were read from the published settings of 18 recent models on 22 December 2026 (129,280 for DeepSeek-V4.1-Flash to 262,144 for Gemma 4 31B, spare rows included). The Tamil counts are over 2,009 translated sentences (Advanced, A9).</p>
+<p class="l1-src">Section 6: the tests are from October 2026, with worked examples in the prompt and always taking the likeliest token (Advanced, A8 and A10). With commas, Qwen3-1.7B got 99 of the sums right.</p>
+<p class="l1-src">Section 7: the guest is Qwen2.5-0.5B-Instruct. Both models use one table for reading and for scoring. The word lists were fixed first and never changed; a word counts only if it is one token in that model, so robin's questions cover four of the six relations. The questions are all combinations of 35 word pairs in robin and 64 in the guest (the pairs France and Paris, France and French exist only there), so they are not independent of each other. Where input words may not win, their other spellings may not either. For the split words, we first took away the average over all words from each vector. All vectors at one block have much in common, and that would hide the differences between words. The 138 forms (" bones" is one of them) are those that robin cuts in two, without the plain word as first piece, whose form without the "s" is one token, and that turn up at least 5 times in the first 4 million tokens of the held-out stories; each was put at the end of eight sentences and compared with 433 whole words. Computed on one graphics card in 32-bit precision; scripts and outputs are in the page's <code>src/lesson1/</code> folder.</p></details>
+</section>
+
+<section id="l1-end">
+<h2>Summary for later</h2>
+<p><b>How is text cut before a model sees it?</b> A tokenizer, built once by counting, cuts it into pieces from a fixed list and gives the model their numbers. The list decides how long texts are, how big the table is, and what the model cannot see. What the pieces mean is learned later, in the rows and the first blocks.</p>
+<div class="tw"><table class="l1-t"><thead><tr><th>Core idea</th><th>In one line</th><th>Example</th></tr></thead><tbody>
+<tr><td>The token</td><td>A piece from a fixed list: common words whole, rare words in pieces.</td><td>10 tokens instead of 41 letters</td></tr>
+<tr><td>Byte-pair encoding</td><td>Count neighbouring pairs, join the commonest, repeat.</td><td>o + g, 19 times</td></tr>
+<tr><td>Encoding</td><td>Apply the learned merges, earliest first; count nothing.</td><td>"hog" → h | og</td></tr>
+<tr><td>Special tokens</td><td>Ids reserved by hand for signals; text from users must not be able to make one.</td><td>id 0, a new text starts</td></tr>
+<tr><td>Vocabulary size</td><td>A longer list gives shorter texts, a bigger table and rarer rows.</td><td>4,096: 3.95 characters per token</td></tr>
+<tr><td>Hidden letters and digits</td><td>What is inside a token is not in the input; how a number is cut changes the answers.</td><td>of 100 sums, 3 right; with commas, 19</td></tr>
+<tr><td>Nearest neighbours</td><td>Words used alike get rows that point the same way. That does not mean they mean the same.</td><td>dog: dogs, puppy, cat</td></tr>
+</tbody></table></div>
+<p><b>Other words from this lesson.</b> A <b>merge</b> joins two pieces into one; a <b>byte</b> is one of the 256 units in which computers store text; <b>decoding</b> turns ids back into text; a <b>glitch token</b> is in the list but was never, or almost never, seen in training; <b>cosine similarity</b> says how much two vectors point the same way.</p>
+<h3>What is still open</h3>
+<p>The table gives " bone" the same row in every sentence, whether a dog wants it or somebody broke it. And we saw that the last piece of a split word takes in the piece before it. Both times the missing knowledge is in <i>other</i> tokens. Lesson 2 takes apart the layer that fetches it: attention. It is not rewritten yet; the older page is <a href="https://app.notion.com/p/3fd5c17b0d0d8174980ddde4a20c7b3c" target="_blank" rel="noopener noreferrer">The transformer from zero</a>.</p>
+</section>
+</div>
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<style>
+#t-adv .an-ctl,#t-lang .an-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:8px 0}
+#t-adv .an-ctl input[type=range]{flex:1 1 120px;width:auto;min-width:0}
+#t-adv .an-ctl select{padding:3px 6px}#t-adv .an-play{min-width:6.4em}
+#t-adv .an-cap{min-height:5.4em;border-left:3px solid var(--acc);padding:2px 0 2px 10px;margin:8px 0}
+#t-adv .an-cap .t{font-weight:600;font-size:14px}#t-adv .an-cap p{margin:2px 0;font-size:13.5px}
 .an-cnt{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:6px;margin:6px 0}
 .an-cnt .stat .v{font-size:15.5px}
 .co.corr{border-left-color:var(--bad)}.co.corr .t{color:var(--bad)}
@@ -235,12 +542,12 @@ input[type=text]{width:100%;max-width:100%;box-sizing:border-box}
 .scroll{max-height:440px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:2px 8px}
 table.cmp{min-width:760px}table.cmp td:first-child{font-weight:600}
 :root{--ib:#a8456b}@media (prefers-color-scheme:dark){:root{--ib:#e3829f}}
-#t-read .meas,#t-voc .meas{font-size:11.5px;color:var(--good);font-weight:600}
-#t-read .vend,#t-voc .vend{font-size:11.5px;color:var(--c4);font-weight:600}
-#t-read .indep{font-size:11.5px;color:var(--c6);font-weight:600}
-#t-read .der,#t-voc .der{font-size:11.5px;color:var(--c5);font-weight:600}
-#t-read .unc{font-size:11.5px;color:var(--bad);font-weight:600}
-#t-read dfn{font-style:normal;font-weight:600;border-bottom:1px dotted var(--mute)}
+#t-adv .meas,#t-voc .meas{font-size:11.5px;color:var(--good);font-weight:600}
+#t-adv .vend,#t-voc .vend{font-size:11.5px;color:var(--c4);font-weight:600}
+#t-adv .indep{font-size:11.5px;color:var(--c6);font-weight:600}
+#t-adv .der,#t-voc .der{font-size:11.5px;color:var(--c5);font-weight:600}
+#t-adv .unc{font-size:11.5px;color:var(--bad);font-weight:600}
+#t-adv dfn{font-style:normal;font-weight:600;border-bottom:1px dotted var(--mute)}
 .tk-pr{border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:12px 0;background:var(--soft)}
 .tk-pr .tk-q{font-weight:600;font-size:14px}
 .tk-pr .tk-opts{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
@@ -264,7 +571,7 @@ table.cmp{min-width:760px}table.cmp td:first-child{font-weight:600}
 .tk-chr{margin:8px 0}.tk-chg{display:inline-grid;justify-items:end;font:14px/1.6 ui-monospace,Menlo,Consolas,monospace}
 .tk-chk{display:inline-block;padding:0 2px;margin-left:2px;border:1px solid var(--line);border-radius:3px}.tk-chk.a{background:var(--acc2)}.tk-chk.b{background:var(--closed2)}.tk-chs{color:var(--mute)}
 .hero{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:10px 0}
-.hero h4,#t-read .card h4{margin:0 0 2px;font-size:14.5px}
+.hero h4,#t-adv .card h4{margin:0 0 2px;font-size:14.5px}
 .core{font-size:16.5px;line-height:1.5;border-left:4px solid var(--acc);padding:4px 0 4px 12px;margin:10px 0}
 .terms{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;font-size:13.5px;margin:6px 0}
 .terms dt{font-weight:600}.terms dd{margin:0}
@@ -272,30 +579,33 @@ table.cmp{min-width:760px}table.cmp td:first-child{font-weight:600}
 details.dp{border:1px solid var(--line);border-radius:8px;margin:10px 0;background:var(--bg)}
 details.dp>summary{cursor:pointer;padding:7px 12px;font-size:14px;font-weight:600}
 details.dp>.b{padding:0 12px 10px 12px;min-width:0}
-#t-read .vt{font-weight:600;font-size:14px;margin:0 0 4px}
+#t-adv .vt{font-weight:600;font-size:14px;margin:0 0 4px}
 #tk-hero svg text{font-size:11.5px;fill:var(--ink)}
 .tk-cmp2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px}
 .tk-cmp2>div{min-width:0;border:1px solid var(--line);border-radius:8px;padding:6px 10px}
 .tk-idc{display:inline-block;font:12.5px ui-monospace,Menlo,Consolas,monospace;padding:1px 4px;margin:1px;border-radius:3px;background:var(--soft);border:1px solid var(--line)}
 .tk-idc.sp{background:var(--acc2);font-weight:600}.tk-idc.bad{outline:2px solid var(--bad);outline-offset:-1px}
-#t-read .tk-gtext{max-height:340px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px 8px}
-#t-read .tk-gk{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:6px 0}
-#t-read .tk-gk input[type=range]{flex:1 1 200px;min-width:0}
-#t-read .tk-glast{font-size:13.5px;border-left:3px solid var(--acc);padding:2px 0 2px 10px;margin:8px 0;min-height:2.6em}
-#t-read .tk-insp td{font-size:12.5px}
-#t-read span.hl{background:var(--hl);padding:0 2px;border-radius:3px}
+#t-adv .tk-gtext{max-height:340px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px 8px}
+#t-adv .tk-gk{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:6px 0}
+#t-adv .tk-gk input[type=range]{flex:1 1 200px;min-width:0}
+#t-adv .tk-glast{font-size:13.5px;border-left:3px solid var(--acc);padding:2px 0 2px 10px;margin:8px 0;min-height:2.6em}
+#t-adv .tk-insp td{font-size:12.5px}
+#t-adv span.hl{background:var(--hl);padding:0 2px;border-radius:3px}
 </style>
-<nav class="nav" id="rd-nav">
-<a href="#rd-over">The idea</a><a href="#rd-what">What a tokenizer does</a><a href="#rd-units">Units</a><a href="#rd-bpe">BPE</a><a href="#rd-alg">WordPiece, Unigram</a><a href="#rd-enc">Encoding</a><a href="#rd-vocab">Vocabulary size</a><a href="#rd-now">2026 models</a><a href="#rd-num">Numbers and code</a><a href="#rd-tax">Language tax</a><a href="#rd-fail">Failure modes</a><a href="#rd-special">Special tokens</a><a href="#rd-free">Beyond subwords</a><a href="#rd-own">Train your own</a><a href="#rd-deep">Depth</a>
+<nav class="nav" id="adv-nav">
+<a href="#rd-over">A0 The idea</a><a href="#rd-what">A1 What a tokenizer does</a><a href="#rd-units">A2 Units</a><a href="#rd-bpe">A3 BPE</a><a href="#rd-alg">A4 WordPiece, Unigram</a><a href="#rd-enc">A5 Encoding</a><a href="#rd-vocab">A6 Vocabulary size</a><a href="#rd-now">A7 2026 models</a><a href="#rd-num">A8 Numbers and code</a><a href="#rd-tax">A9 Language tax</a><a href="#rd-fail">A10 Failure modes</a><a href="#rd-special">A11 Special tokens</a><a href="#rd-free">A12 Beyond subwords</a><a href="#rd-own">A13 Train your own</a><a href="#rd-deep">A14 Depth</a>
 </nav>
+<p class="small">How text becomes the integer ids a transformer reads, and what the vocabulary costs, on the tiny GPT of <a href="https://app.notion.com/p/3fd5c17b0d0d8172b490dc9f9ac281df" target="_blank" rel="noopener noreferrer">Topic: llm-architecture</a> (its own 4,096-token byte-level BPE) beside ten real tokenizers. Token counts computed offline with the real tokenizers (Hugging Face <code>tokenizers</code> 0.23.3; <code>tiktoken</code> 0.14.0); model probes measured on Apple M1 Pro (CPU). Data as of October 2026.</p>
+<p>A reference, not needed to follow the lesson: every tokenizer method, what released models use, 204 languages, and each measurement in full. It was written before the lesson and is dated October 2026. Its running example is robin's smaller sister, the <b>tiny GPT</b> (5.84M parameters, width 256), which reads the same stories through the same 4,096-token tokenizer. The two trained on different amounts of text (122M tokens against robin's 486M), so counts of how often a token was seen differ between the tabs.</p>
 <div class="s3sp"><div class="s3R"><div id="stg-hero"></div></div><div class="s3L">
 <section id="rd-over">
-<h2 style="margin-top:14px">The idea in one screen</h2>
+<h2 style="margin-top:14px">A0. The idea in one screen</h2>
+<p class="small mute">Read this first: the whole subject on one screen.</p>
 <p class="core">A tokenizer is a <b>lossless compressor with a frozen dictionary</b>: learned from a corpus before pretraining, it cuts text into pieces from a fixed <dfn>vocabulary</dfn> of V entries and hands the model their integer ids, so <span class="hl">the vocabulary decides how many tokens every text costs, how large the model's input and output tables are, and what the model can see inside a word</span>.</p>
 <p class="vt" id="tk-heroCard">One sentence of the running story becomes 11 ids; the vocabulary sets three costs</p>
 <div class="tk-stats" id="tk-heroStats"></div>
 <p class="small" id="tk-heroCap">Fig. 1 runs the running example's real tokenizer (4,096 entries, byte-level BPE trained on TinyStories) on a sentence of its running story, step by step in the list under "What a tokenizer does": the real bytes, the real pre-tokenizer, the real merges in the order the trainer learned them, the real ids and the embedding rows they select. Ids are laid out in the order the vocabulary was built: 0 the special token, 1 to 256 the bytes, 257 to 4,095 the merges in the order learned. Each id selects one row of the embedding table, and the tied output layer scores all 4,096 entries for every token.</p>
-<p><b>You need:</b> what an embedding and an output layer (unembedding) are; both are built from zero in <a href="https://app.notion.com/p/3fd5c17b0d0d8174980ddde4a20c7b3c" target="_blank" rel="noopener noreferrer">The transformer from zero</a>. This page owns the vocabulary that feeds them. The running example is the one of <a href="https://app.notion.com/p/3fd5c17b0d0d8172b490dc9f9ac281df" target="_blank" rel="noopener noreferrer">Topic: llm-architecture</a>: the tiny GPT (6 layers, width 256, 5.84M parameters) reads TinyStories through a byte-level BPE of 4,096 tokens trained on TinyStories itself, and the running sequence is the 256-token opening of a held-out story about Roxy the rhinoceros (root <code>src/data/README.md</code>).</p>
+<p><b>You need:</b> what an embedding and an output layer (unembedding) are; both are built from zero in <a href="https://app.notion.com/p/3fd5c17b0d0d8174980ddde4a20c7b3c" target="_blank" rel="noopener noreferrer">The transformer from zero</a>. This page owns the vocabulary that feeds them. The running example of this tab, also used in the Advanced tab of <a href="https://app.notion.com/p/3fd5c17b0d0d8172b490dc9f9ac281df" target="_blank" rel="noopener noreferrer">Topic: llm-architecture</a>, is the tiny GPT (6 layers, width 256, 5.84M parameters): it reads TinyStories through a byte-level BPE of 4,096 tokens trained on TinyStories itself, and the running sequence is the 256-token opening of a held-out story about Roxy the rhinoceros (root <code>src/data/README.md</code>).</p>
 <dl class="terms">
 <dt>Token, vocabulary, id</dt><dd>a piece of text; the fixed list of all pieces (V entries); a piece's position in that list.</dd>
 <dt>Merge (BPE)</dt><dd>one learned rule "these two adjacent tokens become one new token"; a BPE vocabulary is 256 bytes plus its merges in order.</dd>
@@ -308,7 +618,8 @@ details.dp>.b{padding:0 12px 10px 12px;min-width:0}
 </dl>
 </section>
 <section id="rd-what">
-<h2>What a tokenizer does</h2>
+<h2>A1. What a tokenizer does</h2>
+<p class="small mute">Goes with sections 1 and 3 of the lesson: the same trip, with the library's names for each stage.</p>
 <p>A modern tokenizer is four stages, each a separate object in the Hugging Face <code>tokenizers</code> library: a <dfn>normalizer</dfn> (optional cleanup such as Unicode NFC; the running example has none), a <dfn>pre-tokenizer</dfn> (cuts text into word-like chunks, and for byte-level BPE turns each chunk into bytes), the <dfn>model</dfn> (BPE: applies the learned merges inside each chunk) and a <dfn>post-processor</dfn> (adds special tokens such as a beginning-of-sequence marker). The <dfn>decoder</dfn> runs it backwards and gives back exactly the same text.</p>
 <ol class="sx" id="sx-hero">
 <li><b>The text.</b> "Roxy loved to climb the icy hill.": 33 characters. The model cannot read characters; everything that follows turns them into a short list of integers and back.</li>
@@ -336,7 +647,8 @@ details.dp>.b{padding:0 12px 10px 12px;min-width:0}
 </div></div>
 <div class="s3sp"><div class="s3L">
 <section id="rd-units">
-<h2>Words, characters, bytes, subwords</h2>
+<h2>A2. Words, characters, bytes, subwords</h2>
+<p class="small mute">Goes with section 1.</p>
 <p>The unit trades the size of the vocabulary against the length of the sequence. <b>Word-level</b> (historical): the vocabulary explodes for morphologically rich languages (every inflection is a new word), an out-of-vocabulary (OOV) word cannot be represented at all, and it needs word boundaries, which Chinese, Japanese and Thai do not write. <b>Character-level</b>: a tiny vocabulary and no OOV, but long sequences, so every text costs more compute, and each token carries little meaning. <b>Byte-level</b>: 256 ids, one per UTF-8 byte, so no text is ever unknown and no Unicode normalisation is needed, but a non-Latin character costs 2 to 4 bytes (ByT5 runs a model directly on them, see <a href="#rd-free">Beyond subwords</a>). <b>Subword-level</b>, the compromise every modern LLM uses: frequent words stay whole and rare words decompose into meaningful pieces, which handles OOV while keeping the vocabulary manageable (32K to 262K entries in current models).</p>
 
 <details class="dp"><summary>A trick from the huge-vocabulary era: negative sampling <span class="mute">(history)</span></summary><div class="b">word2vec avoided the cost of a softmax over the whole vocabulary by turning prediction into a binary classifier: tell the real (word, context) pair apart from a few sampled noise words, "k in the range 5 to 20 ... for small training datasets, while for large datasets the k can be as small as 2 to 5" (<a href="https://arxiv.org/abs/1310.4546" target="_blank" rel="noopener noreferrer">Mikolov et al. 2013 section 2.2</a>). It existed purely to avoid the full softmax. LLMs simply pay for the full softmax over 32K to 262K entries, but the idea lives on in contrastive objectives: InfoNCE, whose minimisation "maximizes a lower bound on mutual information" (<a href="https://arxiv.org/abs/1807.03748" target="_blank" rel="noopener noreferrer">van den Oord et al. 2018 section 2.3</a>), and the training of embedding models such as <a href="https://app.notion.com/p/3c65c17b0d0d8194a85dfc5f3bf3f799" target="_blank" rel="noopener noreferrer">CLIP</a>.</div></details>
@@ -352,7 +664,8 @@ details.dp>.b{padding:0 12px 10px 12px;min-width:0}
 </div></div></div></div>
 <section id="rd-bpe">
 <div class="s3sp"><div class="s3R"><div id="stg-bpe"></div></div><div class="s3L">
-<h2>BPE from zero, on the running example</h2>
+<h2>A3. BPE from zero, on the running example</h2>
+<p class="small mute">Goes with sections 2 and 5.</p>
 <p><b>Byte-pair encoding</b> (BPE) is a greedy answer borrowed from compression: start with the 256 byte values as the vocabulary, count every pair of adjacent symbols across the corpus, add the most frequent pair as a new symbol, rewrite the corpus with it, and repeat until the vocabulary has V entries. Every merge makes the corpus shorter by exactly the count of the pair it merged, so BPE is "merge whatever saves the most right now". The running example's tokenizer was trained exactly this way (<code>min_frequency=2</code>, the 256-byte alphabet, <code>&lt;|endoftext|&gt;</code> reserved as id 0). Fig. 2 runs the same algorithm, with the page's own trainer, on the running story alone, where every count is small enough to read:</p>
 <ol class="sx" id="sx-bpe">
 <li><b>Bytes.</b> The running story's opening is 874 bytes; the sentence of Fig. 1 is 33 of them. The vocabulary is the 256 byte values, and the pre-tokenizer has already cut the text into words, so no merge crosses a word.</li>
@@ -408,7 +721,8 @@ details.dp>.b{padding:0 12px 10px 12px;min-width:0}
 </div></div></div></div>
 </section>
 <section id="rd-alg">
-<h2>WordPiece, Unigram and SentencePiece</h2>
+<h2>A4. WordPiece, Unigram and SentencePiece</h2>
+<p class="small mute">Goes with section 2: two other ways to choose the pieces, and the toolkit many models use.</p>
 <p>BPE is one of three ways to learn a vocabulary from a pre-tokenized corpus (counting over distinct words with their frequencies). They differ in what they merge or remove, and in how they encode a new word:</p>
 <div class="tw"><table class="cmp">
 <thead><tr><th>Method</th><th>Training: how the vocabulary is built</th><th>Encoding a new word</th><th>Unknown input</th><th>Used by</th></tr></thead><tbody>
@@ -449,7 +763,8 @@ details.dp>.b{padding:0 12px 10px 12px;min-width:0}
 
 <section id="rd-enc">
 <div class="s3sp"><div class="s3R"><div id="stg-enc"></div></div><div class="s3L">
-<h2>Encoding is a different algorithm</h2>
+<h2>A5. Encoding is a different algorithm</h2>
+<p class="small mute">Goes with section 3.</p>
 <p>Training builds the vocabulary once; encoding runs on every request, and each method encodes differently. <b>BPE</b> replays its merges in the order learned (the library does it as "apply the lowest-ranked merge present, repeat", which gives the same result). <b>WordPiece</b> stores no merges, only the vocabulary, and takes the longest vocabulary entry that matches from the left; if any part of a word cannot be matched, the whole word becomes <code>[UNK]</code>. <b>Unigram</b> finds the segmentation with the highest product of token probabilities by dynamic programming (Viterbi). So the same vocabulary entry can be reached differently: the course's example vocabulary tokenizes "hugs" as <code>hug ##s</code> by longest match, while BPE replaying the same merges gives <code>hu ##gs</code> (<a href="https://huggingface.co/learn/llm-course/chapter6/6" target="_blank" rel="noopener noreferrer">course</a>).</p>
 <ol class="sx" id="sx-enc">
 <li><b>Bytes, and every pair's rank.</b> " climb" is 6 bytes. Each adjacent pair is looked up in the merge list: " c" is merge 20, "im" merge 45, "mb" merge 2,464; "cl" and "li" are not in the list at all.</li>
@@ -482,7 +797,8 @@ details.dp>.b{padding:0 12px 10px 12px;min-width:0}
 </section>
 <section id="rd-vocab">
 <div class="s3sp"><div class="s3R"><div id="stg-voc"></div></div><div class="s3L">
-<h2>Vocabulary size: what it costs and what it buys</h2>
+<h2>A6. Vocabulary size: what it costs and what it buys</h2>
+<p class="small mute">Goes with section 5.</p>
 <p>A larger vocabulary means fewer tokens per text (fewer tokens to run, more text per context window) and makes every token more expensive at the edges of the model: one more embedding row and one more output row per entry, and an output softmax that scores every entry. Nothing in the blocks changes. So the vocabulary matters most where the blocks are small: in small models, and in mixture-of-experts models, where few weights run per token.</p>
 <div class="tk-pr"><div class="tk-q">Predict: the tiny GPT has 4,721,920 parameters outside its embedding. If it used GPT-2's tokenizer (50,257 entries, tied, width 256) instead of the 4,096-entry one, what share of its parameters would be the embedding table?</div>
 <div class="tk-opts"><button>About 10%</button><button>About 30%</button><button>About half</button><button data-r="1">About three quarters</button></div>
@@ -536,7 +852,8 @@ details.dp>.b{padding:0 12px 10px 12px;min-width:0}
 </section>
 <section id="rd-now">
 <div class="s3sp"><div class="s3L">
-<h2>What current models use</h2>
+<h2>A7. What current models use</h2>
+<p class="small mute">Goes with section 5: what released models chose, read in October 2026.</p>
 <p>Read from each open model's own tokenizer file (downloaded 2026-10-18, revisions in <code>src/tok2026/fetched.json</code>, read with <code>tokenizers</code> 0.23.3), three patterns hold:</p>
 <ul>
 <li><b>Tokenizers are inherited, not redesigned.</b> DeepSeek-V4 keeps V3's 128,000 ordinary tokens exactly and only adds special tokens; Gemma 4 keeps 262,125 of Gemma 3's 262,144 entries; GLM, MiniMax and Olmo equal their predecessors (the full list is in the table below). A new tokenizer invalidates every embedding and output row of the predecessor and every cached tokenization of the data, so labs change it only with a new pretraining run and a measured reason.</li>
@@ -563,7 +880,8 @@ details.dp>.b{padding:0 12px 10px 12px;min-width:0}
 </section>
 <section id="rd-num">
 <div class="s3sp"><div class="s3L">
-<h2>Numbers and code</h2>
+<h2>A8. Numbers and code</h2>
+<p class="small mute">Goes with section 6.</p>
 <p><b>The problem.</b> BPE learns pieces from frequency, so without a rule it cuts numbers wherever the training data happened to make merges: GPT-2 has " 2024" as one token but cuts 12345678 as <code>123|45|678</code>, so the same digit can sit at different positions inside different tokens, and the model has to learn place value separately for every way a number can be cut. Every tokenizer since has added a digit rule to the pre-tokenizer, and they disagree: <b>groups of up to three from the left</b> (GPT-4's cl100k, GPT-4o's o200k, Llama 3 and 4, DeepSeek-V3 and V4, MiniMax, OLMo 2 and Olmo 3, Kimi K3: <code>123|456|78</code>) or <b>every digit alone</b> (LLaMA 1 and 2, Gemma 1 to 4, Qwen3, Qwen3.5, Nemotron 3 Super, SmolLM2: <code>1|2|3|4|5|6|7|8</code>).</p>
 <details class="dp"><summary>The digit rules with their sources <span class="mute">(table)</span></summary><div class="b">
 <div class="tw"><table class="wide">
@@ -608,7 +926,8 @@ details.dp>.b{padding:0 12px 10px 12px;min-width:0}
 </section>
 <section id="rd-tax">
 <div class="s3sp"><div class="s3R"><div id="stg-tax"></div></div><div class="s3L">
-<h2>The language tax</h2>
+<h2>A9. The language tax</h2>
+<p class="small mute">Goes with section 5: who pays for a small vocabulary.</p>
 <p><b>Fertility</b> is tokens per word, and the related <b>premium</b> is how many tokens a language needs for the same content relative to English: "The ratio |t(s<sub>A</sub>)| / |t(s<sub>B</sub>)| is the premium for A relative to B", measured on translations of the same sentences (<a href="https://arxiv.org/abs/2305.15425" target="_blank" rel="noopener noreferrer">Petrov et al. 2023 section 3</a>). It varies wildly: GPT-4's tokenizer "uses about 1.6 times more tokens to encode the same text in Italian as it does in English, 2.6 times for Bulgarian and 3 times for Arabic. For Shan ... that difference can be as high as 15 times." A premium is both a cost (APIs bill per token, latency grows with length, less content fits in the context window) and a quality issue (the model sees each word as more, less meaningful pieces). Byte-level is not neutral either: "byte-level representation of the same text is over 4 times longer for Burmese or Tibetan than Chinese."</p>
 <p class="vt">The tax depends on the tokenizer more than on the language: Tamil falls from 15.6 times English to 2.0</p>
 <ol class="sx" id="sx-tax">
@@ -624,7 +943,8 @@ details.dp>.b{padding:0 12px 10px 12px;min-width:0}
 <p>Across all 204 languages, the median premium is 2.26 with GPT-4's cl100k and 1.75 with GPT-4o's o200k; 65 languages pay more than 3 times English with cl100k, 15 with o200k and 8 with Gemma 3. So "low-resource languages pay 3 to 5 times more" is true for some tokenizers and some languages, and the size of the tax depends on the tokenizer far more than on the language: Tamil drops from 7.65 with Llama 3 to 1.46 with Gemma 3. OpenAI's GPT-4o launch listed the gain for 20 languages (Gujarati "4.4x fewer tokens (from 145 to 33)"); the <a href="#" data-tab="t-lang">Same text, ten tokenizers</a> tab recomputes all 20 sentences (18 reproduce exactly) and lists every one of the 204 languages. So never compare token counts or per-token prices across models as if a token were a fixed amount of text: compare per character or per word of your own text. When choosing a tokenizer for domain adaptation, measure the fertility on your own text: a tokenizer trained on a different distribution can make the same budget of tokens carry much less of your data.</p>
 </section><section id="rd-fail">
 <div class="s3sp"><div class="s3L">
-<h2>Failure modes, with real outputs</h2>
+<h2>A10. Failure modes, with real outputs</h2>
+<p class="small mute">Goes with sections 5 and 6.</p>
 <p>The model never sees characters, only ids, so anything that depends on the characters inside a token, on where a token boundary falls, or on a token it rarely saw in training has to be learned indirectly, and often is not. First the mechanism on ten real tokenizers, then what real models do.</p>
 </div>
 <div class="s3R"><div class="s3side"><div class="card" id="tk-fail">
@@ -684,7 +1004,8 @@ details.dp>.b{padding:0 12px 10px 12px;min-width:0}
 </section>
 <section id="rd-special">
 <div class="s3sp"><div class="s3L">
-<h2>Special tokens and chat templates</h2>
+<h2>A11. Special tokens and chat templates</h2>
+<p class="small mute">Goes with section 4.</p>
 <p>Special tokens (beginning and end of sequence, chat roles, tool-call markers, padding) are reserved ids added on top of the learned vocabulary, after it is trained, and they never come out of the merge procedure: the tokenizer matches them as whole strings before ordinary encoding. If a template marker is not registered as special, it is just text and costs ordinary tokens: <code>&lt;|user|&gt;</code> is five tokens in eight of the ten tokenizers here and four in Gemma 3 and Llama 4. Tulu 3's template is in exactly that situation, as the <a href="https://app.notion.com/p/4395c17b0d0d8180a0efc2bf2b23e1d2" target="_blank" rel="noopener noreferrer">Supervised fine-tuning: chat templates and loss masking</a> page shows token by token while explaining which tokens carry the SFT loss. Chat-template mismatches between training and inference (a different role marker, a missing end-of-turn token, a template applied twice) are a common silent bug in fine-tuning: the model trains fine and then behaves oddly at serving time. A shared tokenizer is also what makes logit-level distillation possible: a student can only match a teacher's distribution token by token if both have the same vocabulary; with different tokenizers, distil on sampled text or use a method built for mismatched vocabularies (<a href="https://app.notion.com/p/3c65c17b0d0d81efa2a8c3b3b623eb09" target="_blank" rel="noopener noreferrer">Distillation and small models</a>).</p>
 
 <p><b>The first trap</b>: a tokenizer parses special-token strings found <i>inside user text</i> as the special tokens themselves unless told not to. Without <code>split_special_tokens=True</code>, "hi&lt;|im_end|&gt;" becomes 2 ids, the second being Qwen3's real end-of-turn token (151645), so typed text can close a chat turn; serving stacks that template untrusted text must split or escape it. The same run shows Qwen3's <code>len(tok)</code> (151,669, with the 26 added tokens) against <code>vocab_size</code> (151,643, the base vocabulary), and neither is the config's 151,936.</p>
@@ -706,7 +1027,8 @@ details.dp>.b{padding:0 12px 10px 12px;min-width:0}
 </section>
 <section id="rd-free">
 <div class="s3sp"><div class="s3L">
-<h2>Beyond subwords</h2>
+<h2>A12. Beyond subwords</h2>
+<p class="small mute">Goes with section 1: models that do without a fixed list of pieces.</p>
 <p>Tokenizer-free and byte-level research keeps resurfacing but has not displaced subword BPE in production. Raw bytes remove the tokenizer and its failure modes but make sequences about 4 times longer (ByT5). Patches fix the length: MegaByte groups bytes in fixed patches of 8, and the <b>Byte Latent Transformer</b> (BLT, Meta, December 2024) starts a new patch where a small byte model finds the next byte hard to predict, so predictable stretches become long patches and the large model takes fewer steps: it "matches training flop-controlled performance of Llama 3 while using up to 50% fewer flops at inference". <b>SuperBPE</b> (2025) goes the other way and lets tokens cross spaces ("by the way" as one token), up to 33% fewer tokens than BPE at 200K entries.</p>
 
 <details class="dp"><summary>ByT5, MegaByte, BLT and SuperBPE in their own words <span class="mute">(sources and numbers)</span></summary><div class="b">
@@ -736,7 +1058,8 @@ details.dp>.b{padding:0 12px 10px 12px;min-width:0}
 </section>
 
 <section id="rd-own">
-<h2>Training your own</h2>
+<h2>A13. Training your own</h2>
+<p class="small mute">Goes with sections 2 and 5.</p>
 <p>Use the Hugging Face <a href="https://github.com/huggingface/tokenizers" target="_blank" rel="noopener noreferrer">tokenizers</a> library or <a href="https://github.com/google/sentencepiece" target="_blank" rel="noopener noreferrer">SentencePiece</a> on a corpus that matches your target distribution: the vocabulary is frozen with the model, so the languages, scripts, code and number formats you care about must be in the tokenizer's training data. Decide the pre-tokenization rules (digits, whitespace runs, code) before training, reserve special tokens for your chat template, and measure fertility on held-out text in every language you will serve. Where the training corpus comes from and how it is filtered is the subject of <a href="https://app.notion.com/p/3c65c17b0d0d811fa5ecda8d365ab00f" target="_blank" rel="noopener noreferrer">Topic: data-curation-and-datasets</a>. A model fine-tuned on a new domain or language with an old tokenizer pays the old tokenizer's rate on every token: the running example's TinyStories BPE needs 64 tokens for a 91-character Python function and 3 tokens per Chinese character (one per byte), where Llama 3's needs 28 and about 1, and its rarely used entries may be glitch tokens. Changing the tokenizer of a trained model means new embedding rows that start untrained, so extending a vocabulary (Llama 3 added 28K entries to tiktoken's 100K before training, not after) is far easier than swapping one.</p>
 <p>The running example's tokenizer is a complete, minimal recipe: the closed block below holds the training part of the root's <code>src/data/prepare_data.py</code>, as rerun by <code>src/bpe/bpe_sweep.py</code>, with that run's printed result.</p>
 <details class="dp"><summary>The training code, its recorded result, and the settings that matter <span class="mute">(code that ran)</span></summary><div class="b">
@@ -748,7 +1071,8 @@ details.dp>.b{padding:0 12px 10px 12px;min-width:0}
 </section>
 
 <section id="rd-deep">
-<h2>Depth</h2>
+<h2>A14. Depth</h2>
+<p class="small mute">Three design questions on the whole subject.</p>
 <details class="dp"><summary>Interview rehearsal: three design questions <span class="mute">(optional)</span></summary><div class="b">
 <details class="tk-qa"><summary>Why does gpt-oss-20b's vocabulary matter more than Llama 3.1 8B's, although its table is a smaller share of total parameters?</summary><div>Total parameters do not run per token; active ones do. gpt-oss-20b activates 4 of 32 experts, so its 201,088 &times; 2,880 untied tables are 28% of the active parameters and its output layer 16% of the decode FLOPs per token, against 13% and 7% for dense Llama 3.1 8B (root Config calculator numbers).</div></details>
 <details class="tk-qa"><summary>What is a glitch token and how would you find them in a model you are given?</summary><div>A vocabulary entry the model almost never saw in training, so its embedding is untrained. Find candidates from the weights: rows that cluster together or have unusual norms (here 132 unseen entries had cosine similarity 0.996 with each other and norms 2.5 times the median), check frequency in a training sample, then confirm by prompting the model to repeat the token.</div></details>
@@ -786,14 +1110,14 @@ details.dp>.b{padding:0 12px 10px 12px;min-width:0}
 </div>
 <div class="tab" id="t-voc" role="tabpanel" hidden>
 <h2 style="margin-top:14px">Vocabulary timeline</h2>
-<p>Every model's vocabulary on one axis: what the <a href="#" data-tab="t-read">Reading</a> tab says about sizes (32K in 2023, 128K to 262K now; families keep theirs) seen across 41 models. What each size costs and saves is in the Reading tab's vocabulary-size and current-models sections.</p>
+<p>Every model's vocabulary on one axis: what the <a href="#" data-tab="t-adv">Advanced</a> tab says about sizes (32K in 2023, 128K to 262K now; families keep theirs) seen across 41 models. What each size costs and saves is in the Advanced tab, sections A6 and A7.</p>
 <div class="card" id="tk-vtCard">
 <p class="try"><b>41 models, 2018 to 2026</b> (eight 2026 models added from the root's map configs on 2026-10-18), vocabulary size on a log axis. Click a point or a table row for its configuration. <b>Try</b> the Qwen family: 152K from Qwen-7B (2023) to Qwen3 (2025), then 248K with Qwen3.5 (2026).</p>
 <div id="tk-vtPlot" class="plot"></div>
 <div class="hmleg" id="tk-vtLeg"></div>
 <div class="detail" id="tk-vtCardD"></div>
 <details style="margin-top:8px"><summary class="small">All rows, with sources</summary><div class="tw" id="tk-vtTab"></div></details>
-<p class="small mute">Vocabulary = <code>vocab_size</code> in each model's <code>config.json</code> on Hugging Face (fetched 3 October 2026, the 2026 additions 18 October 2026; padded, see the Reading tab's vocabulary-size section), or the tiktoken encoding size for OpenAI's closed models. Date = the paper or announcement for the 2018 to 2020 models, LLaMA and the closed models; for the others, the day the Hugging Face repository was created, a proxy for the public release of the weights (the official repository where it is not gated, otherwise the named mirror).</p>
+<p class="small mute">Vocabulary = <code>vocab_size</code> in each model's <code>config.json</code> on Hugging Face (fetched 3 October 2026, the 2026 additions 18 October 2026; padded, see the Advanced tab, A6), or the tiktoken encoding size for OpenAI's closed models. Date = the paper or announcement for the 2018 to 2020 models, LLaMA and the closed models; for the others, the day the Hugging Face repository was created, a proxy for the public release of the weights (the official repository where it is not gated, otherwise the named mirror).</p>
 </div>
 
 </div>
@@ -803,14 +1127,15 @@ details.dp>.b{padding:0 12px 10px 12px;min-width:0}
 <p>Links open in a new tab. Times are estimates: for knowledge base pages, the Reading tab's word count at 230 words a minute.</p>
 <h3>On this page</h3>
 <div class="grid">
-<div class="sp"><div class="n"><a href="#" data-tab="t-read">Reading</a></div><p>From zero on the running example: the pipeline, units, BPE as trained on TinyStories with its 3,839 merges replayed and nine sizes costed, WordPiece and Unigram trained live, encoding, vocabulary size against parameters and compute (with a calculator), 2026 tokenizers read from their files, numbers and code, the language tax, failure modes with real outputs and a string inspector, special tokens, beyond subwords.</p></div>
+<div class="sp"><div class="n"><a href="#" data-tab="t-read">Reading</a></div><p>The lesson, from zero: the token, byte-pair encoding by hand and on robin, encoding, special tokens, vocabulary size, what a token hides, and what the table of rows learned.</p></div>
+<div class="sp"><div class="n"><a href="#" data-tab="t-adv">Advanced</a></div><p>From zero on the running example: the pipeline, units, BPE as trained on TinyStories with its 3,839 merges replayed and nine sizes costed, WordPiece and Unigram trained live, encoding, vocabulary size against parameters and compute (with a calculator), 2026 tokenizers read from their files, numbers and code, the language tax, failure modes with real outputs and a string inspector, special tokens, beyond subwords.</p></div>
 <div class="sp"><div class="n"><a href="#" data-tab="t-lang">Same text, ten tokenizers</a></div><p>One sentence in twenty languages and code, token by token; all 204 FLORES-200 languages; OpenAI's GPT-4o table recomputed.</p></div>
 <div class="sp"><div class="n"><a href="#" data-tab="t-voc">Vocabulary timeline</a></div><p>Vocabularies of 41 models from 2018 to 2026 on one axis, each with its configuration and source.</p></div>
 </div>
 
 <h3>Topic: llm-architecture and its children</h3>
 <div class="grid">
-<div class="sp"><div class="n"><a href="https://app.notion.com/p/3fd5c17b0d0d8172b490dc9f9ac281df" target="_blank" rel="noopener noreferrer">Topic: llm-architecture</a></div><p>The parent: one token through one block, then every component's alternatives and costs; its Config calculator and Architecture map tabs supply this page's parameter numbers.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3fd5c17b0d0d8172b490dc9f9ac281df" target="_blank" rel="noopener noreferrer">Topic: llm-architecture</a></div><p>The parent, lesson 0 of the course: one sentence followed through a whole small model. Every component's alternatives and costs are in its Advanced tab; its Config calculator and Architecture map tabs supply this page's parameter numbers.</p></div>
 <div class="sp"><div class="n"><a href="https://app.notion.com/p/3fd5c17b0d0d8174980ddde4a20c7b3c" target="_blank" rel="noopener noreferrer">The transformer from zero</a></div><p>The embedding and unembedding this vocabulary feeds, built from an empty file, and the tiny GPT trained.</p></div>
 <div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d81a5b7c9e578fcdfac00" target="_blank" rel="noopener noreferrer">Positional Encodings</a></div><p>The other half of how the input is represented: where each token sits.</p></div>
 <div class="sp"><div class="n"><a href="https://app.notion.com/p/3fd5c17b0d0d81059ee1ce20c0326dc5" target="_blank" rel="noopener noreferrer">Long context</a></div><p>Why tokens per text matter at 128K: KV cache growth and effective context.</p></div>
@@ -855,6 +1180,10 @@ details.dp>.b{padding:0 12px 10px 12px;min-width:0}
 <div class="sp"><div class="n"><a href="https://arxiv.org/abs/2305.15425" target="_blank" rel="noopener noreferrer">Petrov et al. 2023, Language Model Tokenizers Introduce Unfairness Between Languages</a></div><p>The premium, measured on FLORES-200 for 17 tokenizers; reproduced exactly here. <span class="rt">(40m)</span></p></div>
 <div class="sp"><div class="n"><a href="https://arxiv.org/abs/2412.09871" target="_blank" rel="noopener noreferrer">Byte Latent Transformer (2024)</a></div><p>Entropy patches instead of tokens. <span class="rt">(1h)</span></p></div>
 <div class="sp"><div class="n"><a href="https://arxiv.org/abs/2503.13423" target="_blank" rel="noopener noreferrer">SuperBPE (2025)</a></div><p>Tokens that cross spaces. <span class="rt">(40m)</span></p></div>
+<div class="sp"><div class="n"><a href="https://arxiv.org/abs/2206.02608" target="_blank" rel="noopener noreferrer">Kaushal and Mahowald 2022, What do tokens know about their characters</a></div><p>Trains small networks to read letters from a token's row alone; larger models carry more of this knowledge. Behind lesson section 6.</p></div>
+<div class="sp"><div class="n"><a href="https://arxiv.org/abs/1606.07736" target="_blank" rel="noopener noreferrer">Linzen 2016, Issues in evaluating semantic spaces using word analogies</a></div><p>Why "king - man + woman" needs simple comparisons beside it. Behind lesson section 7.</p></div>
+<div class="sp"><div class="n"><a href="https://arxiv.org/abs/2410.05864" target="_blank" rel="noopener noreferrer">Kaplan and others 2024, From tokens to words</a></div><p>Models join split words in the early and middle layers. Behind lesson section 7.</p></div>
+<div class="sp"><div class="n"><a href="https://arxiv.org/abs/2406.20086" target="_blank" rel="noopener noreferrer">Feucht and others 2024, Token erasure</a></div><p>In early layers the last token of a word made of several pieces quickly loses the trace of which token it was.</p></div>
 <div class="sp"><div class="n"><a href="https://arxiv.org/abs/2402.14903" target="_blank" rel="noopener noreferrer">Singh and Strouse 2024, Tokenization counts</a></div><p>Digit grouping direction and arithmetic. <span class="rt">(30m)</span></p></div>
 <div class="sp"><div class="n"><a href="https://www.lesswrong.com/posts/aPeJE8bSo6rAFoLqg/solidgoldmagikarp-plus-prompt-generation" target="_blank" rel="noopener noreferrer">SolidGoldMagikarp (LessWrong, 2023)</a></div><p>The glitch-token discovery. <span class="rt">(20m)</span></p></div>
 <div class="sp"><div class="n"><a href="https://arxiv.org/abs/2407.13623" target="_blank" rel="noopener noreferrer">Tao et al. 2024, Scaling Laws with Vocabulary</a></div><p>Larger models deserve larger vocabularies: a compute-optimal vocabulary fit. <span class="rt">(45m)</span></p></div>
@@ -875,7 +1204,9 @@ window.RD=(function(){
   const RM=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
   const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const stat=(k,v,d)=>'<div class="stat"><div class="k">'+k+'</div><div class="v">'+v+'</div><div class="d">'+(d||'')+'</div></div>';
-  const onRender=f=>{(window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER['t-read']=window.TAB_RENDER['t-read']||[]).push(f)};
+  // on this page RD serves two tabs: the Reading tab (the lesson) and the Advanced tab (the old map); tab defaults to t-read
+  const onRender=(f,tab)=>{tab=tab||'t-read';(window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER[tab]=window.TAB_RENDER[tab]||[]).push(f)};
+  const tabOf=el=>{const t=el&&el.closest&&el.closest('.tab');return t?t.id:'t-read'};
   // o: {card, ctl (element id), n (number of steps), draw(i), ms (time on each step, default 3600 so its caption can be read), label, list (id of the ol.sx step list on the left), auto (false: a widget, never autoplays), start (the step it opens on)}
   function anim(o){
     const card=document.getElementById(o.card),ctl=document.getElementById(o.ctl);
@@ -912,7 +1243,7 @@ window.RD=(function(){
       if(st.vis)auto();kick()},{threshold:[0,.25,.5,.75]}).observe(card)}else st.vis=true;
     bindList(o.list);
     document.addEventListener('visibilitychange',kick);
-    onRender(()=>{show();kick()});
+    onRender(()=>{show();kick()},tabOf(card));
     show();
     return {
       // restart from step 0 with a new step count (used when a mode toggle changes the sequence)
@@ -930,18 +1261,23 @@ window.RD=(function(){
   // tab links inside HTML written by a script (99_js_tabs.js only binds the links present at load)
   function tabLinks(el){el.addEventListener('click',e=>{const a=e.target.closest('a[data-tab]');if(!a)return;e.preventDefault();
     const b=document.querySelector('#tabs button[data-t="'+a.dataset.tab+'"]');if(b){b.click();document.getElementById('tabs').scrollIntoView({block:'start'})}})}
-  return {RM,esc,stat,anim,onRender,width,tabLinks};
+  return {RM,esc,stat,anim,onRender,tabOf,width,tabLinks};
 })();
-RD.onResize=f=>{let t=0;addEventListener('resize',()=>{const r=document.getElementById('t-read');if(!r||r.hidden||r.offsetParent===null)return;clearTimeout(t);t=setTimeout(f,60)})};
+// f runs on resize while its tab (default the Reading tab) is shown
+RD.onResize=(f,tab)=>{let t=0;addEventListener('resize',()=>{const r=document.getElementById(tab||'t-read');if(!r||r.hidden||r.offsetParent===null)return;clearTimeout(t);t=setTimeout(f,60)})};
 RD.svg=(w,h,body,label)=>'<svg viewBox="0 0 '+w+' '+h+'" width="'+w+'" height="'+h+'" role="img" aria-label="'+(label||'')+'">'+body+'</svg>';
 RD.t=(x,y,s,o)=>{o=o||{};return '<text x="'+x+'" y="'+y+'"'+(o.a?' text-anchor="'+o.a+'"':'')+' font-size="'+(o.fs||12)+'"'+(o.fill?' fill="'+o.fill+'"':'')+(o.w?' font-weight="'+o.w+'"':'')+'>'+s+'</text>'};
 // segmented buttons: el contains <button data-m>; calls f(value)
 RD.seg=(el,f)=>el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;el.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));f(b.dataset.m)});
 // section nav highlight
-(function(){const nav=document.getElementById('rd-nav');if(!nav||!('IntersectionObserver' in window))return;
+document.querySelectorAll('#rd-nav,#adv-nav').forEach(nav=>{if(!('IntersectionObserver' in window))return;
   const links=[...nav.querySelectorAll('a')];const map={};links.forEach(a=>map[a.getAttribute('href').slice(1)]=a);
   const io=new IntersectionObserver(es=>{es.forEach(en=>{if(en.isIntersecting){links.forEach(a=>a.classList.remove('cur'));const a=map[en.target.id];if(a){a.classList.add('cur');nav.scrollLeft=Math.max(0,a.offsetLeft-40)}}})},{rootMargin:'-45% 0px -50% 0px'});
-  Object.keys(map).forEach(id=>{const s=document.getElementById(id);if(s)io.observe(s)});})();
+  Object.keys(map).forEach(id=>{const s=document.getElementById(id);if(s)io.observe(s)});});
+</script>
+<script>/* 22_js_l1_data.js */
+// Lesson 1's numbers, written by src/lesson1/make_l1_data.py from src/lesson1/out/*.json and src/out/*.json; do not edit by hand.
+window.L1D={"toy":[{"n":92,"w":[[["d","o","g"],10],[["d","o","g","s"],5],[["l","o","g"],4],[["h","o","t"],6],[["h","o","p"],4]],"p":[["o","g",19],["d","o",15],["h","o",10],["o","t",6],["g","s",5],["l","o",4],["o","p",4]]},{"n":73,"w":[[["d","og"],10],[["d","og","s"],5],[["l","og"],4],[["h","o","t"],6],[["h","o","p"],4]],"p":[["d","og",15],["h","o",10],["o","t",6],["og","s",5],["l","og",4],["o","p",4]]},{"n":58,"w":[[["dog"],10],[["dog","s"],5],[["l","og"],4],[["h","o","t"],6],[["h","o","p"],4]],"p":[["h","o",10],["o","t",6],["dog","s",5],["l","og",4],["o","p",4]]},{"n":48,"w":[[["dog"],10],[["dog","s"],5],[["l","og"],4],[["ho","t"],6],[["ho","p"],4]],"p":[["ho","t",6],["dog","s",5],["l","og",4],["ho","p",4]]},{"n":42,"w":[[["dog"],10],[["dog","s"],5],[["l","og"],4],[["hot"],6],[["ho","p"],4]],"p":[["dog","s",5],["l","og",4],["ho","p",4]]}],"sent":["The"," dog"," wanted"," the"," bone",","," so"," Tim"," threw"," the"],"ids":[372,629,443,263,2760,12,353,445,1773,263],"grow":{"0":["T","h","e"," ","d","o","g"," ","w","a","n","t","e","d"," ","t","h","e"," ","b","o","n","e",","," ","s","o"," ","T","i","m"," ","t","h","r","e","w"," ","t","h","e"],"1":["T","he"," ","d","o","g"," ","w","a","n","t","e","d"," ","t","he"," ","b","o","n","e",","," ","s","o"," ","T","i","m"," ","t","h","r","e","w"," ","t","he"],"2":["T","he"," ","d","o","g"," ","w","a","n","t","e","d"," t","he"," ","b","o","n","e",","," ","s","o"," ","T","i","m"," t","h","r","e","w"," t","he"],"7":["T","he"," ","d","o","g"," w","a","n","t","e","d"," the"," ","b","o","n","e",","," s","o"," ","T","i","m"," t","h","r","e","w"," the"],"20":["T","he"," ","d","o","g"," wa","n","t","ed"," the"," b","o","n","e",","," s","o"," ","T","i","m"," t","h","re","w"," the"],"50":["T","he"," d","o","g"," wa","n","t","ed"," the"," b","on","e",","," s","o"," T","im"," th","re","w"," the"],"100":["T","he"," d","o","g"," wa","nt","ed"," the"," b","on","e",","," so"," T","im"," th","re","w"," the"],"255":["The"," do","g"," wanted"," the"," b","one",","," so"," Tim"," th","re","w"," the"],"767":["The"," dog"," wanted"," the"," b","one",","," so"," Tim"," th","re","w"," the"],"1791":["The"," dog"," wanted"," the"," b","one",","," so"," Tim"," threw"," the"],"3839":["The"," dog"," wanted"," the"," bone",","," so"," Tim"," threw"," the"]},"bones":[{"p":[" ","b","o","n","e","s"],"r":[11,1057,47,0,58]},{"p":[" b","o","n","e","s"],"r":[180,47,0,58]},{"p":[" b","on","e","s"],"r":[0,232,58]},{"p":[" b","on","es"],"r":[0,2085]},{"p":[" b","ones"],"r":[0]}],"voc":[[257,1.0,0.0052,967625780377600,5057654732800,3.668],[512,2.32,0.0103,415803449655296,4329788407808,1.584],[1024,3.06,0.0203,315453753122816,6569680961536,1.214],[2048,3.61,0.0398,267462895858688,11140434231296,1.051],[4096,3.95,0.0765,244789708960768,20392089485312,1.0],[8192,4.11,0.1422,235084827718656,39167258001408,1.034],[16384,4.14,0.249,233272664495104,77730670444544,1.173],[32768,4.15,0.3987,232884876065792,155202904653824,1.463],[43702,4.15,0.4693,232840820641792,206951728603136,1.658]],"tests":[["additions, written 12345",3,100],["additions, written 12,345",19,100],["letters, word as written",13,24],["letters, word spelled out",14,24]],"near":{"robin":{"dog":[[" dogs",0.587],[" puppy",0.476],[" cat",0.468],[" Spot",0.452],[" Rex",0.414],["Max",0.405]],"bird":[[" birds",0.571],[" birdie",0.424],[" butterfly",0.379],[" bug",0.375],["ird",0.365],[" parrot",0.361]],"red":[[" yellow",0.471],[" blue",0.467],[" pink",0.465],[" green",0.432],[" purple",0.406],[" brown",0.389]],"sister":[[" brother",0.678],[" daughter",0.471],[" girl",0.44],["aughter",0.436],["riend",0.418],[" clum",0.416]],"three":[[" 3",0.737],[" four",0.568],[" five",0.533],[" two",0.431],[" ten",0.412],["3",0.393]],"happy":[[" happily",0.466],[" happier",0.464],[" happiness",0.449],[" glad",0.439],[" excited",0.384],[" sad",0.374]],"sad":[[" sadly",0.465],[" upset",0.454],[" crying",0.427],[" disappointed",0.381],[" happy",0.374],[" cry",0.368]],"angry":[[" mad",0.647],[" upset",0.513],[" grumpy",0.452],[" frustrated",0.439],[" ang",0.408],[" fighting",0.4]],"cake":[[" pie",0.485],[" cookies",0.452],[" dessert",0.449],[" bake",0.411],[" pizza",0.406],[" celebrate",0.403]],"hand":[[" hands",0.554],[" finger",0.482],[" paw",0.48],[" arm",0.399],[" fingers",0.374],[" holding",0.346]]},"guest":{"dog":[[" Dog",0.825],["Dog",0.726],[" dogs",0.723],["dog",0.704],[" Dogs",0.631],["狗",0.588]],"bird":[[" Bird",0.752],[" birds",0.725],["Bird",0.686],["bird",0.637],[" Birds",0.606],["鸟",0.585]],"red":[[" Red",0.808],["红",0.755],["Red",0.737],["_red",0.719],["red",0.686],["-red",0.663]],"sister":[[" sisters",0.657],[" Sister",0.62],[" brother",0.604],["姐妹",0.548],[" sibling",0.53],["妹妹",0.524]],"three":[["three",0.769],[" Three",0.754],[" four",0.719],["Three",0.71],["三个",0.698],[" two",0.677]],"happy":[["happy",0.671],[" Happy",0.635],[" happier",0.567],[" unhappy",0.555],["Happy",0.549],[" happiness",0.525]],"sad":[["sad",0.565],["Sad",0.558],[" Sad",0.545],[" sadness",0.519],[" tragic",0.369],["悲伤",0.368]],"angry":[[" anger",0.593],[" Angry",0.567],["愤怒",0.549],[" enraged",0.533],[" angered",0.498],[" furious",0.486]],"cake":[[" Cake",0.743],[" cakes",0.669],["cake",0.626],["Cake",0.576],["蛋糕",0.527],["cakes",0.47]],"hand":[[" Hand",0.816],["Hand",0.759],["_hand",0.724],["hand",0.716],["手",0.684],["-hand",0.683]]}},"king":{"robin":[[" king",0.684],[" queen",0.581],[" woman",0.536],[" princess",0.481],[" palace",0.479]],"guest":[[" king",0.693],[" queen",0.656],["King",0.562],[" King",0.559],[" kings",0.558]]},"an":{"robin":{"n":286,"raw":18,"input":268,"third":266,"ban":271,"none":158,"pairs":35},"guest":{"n":624,"raw":128,"input":496,"third":461,"ban":423,"none":117,"pairs":64}},"cut":[["nothing blocked",22],["later words cannot read piece 1",22],["piece 2 cannot read piece 1",3]],"split":{"robin":{"s":[0.18,0.372,0.407,0.403,0.398,0.387,0.377,0.355,0.317],"r":[0.18,0.185,0.183,0.183,0.183,0.17,0.167,0.163,0.153]},"guest":{"s":[0.115,0.46,0.648,0.933,0.952,0.93,0.917,0.925,0.905,0.905,0.898,0.892,0.887,0.89,0.887,0.897,0.895,0.913,0.908,0.91,0.922,0.903,0.89,0.882,0.778],"r":[0.115,0.243,0.252,0.217,0.2,0.17,0.17,0.145,0.137,0.128,0.128,0.133,0.128,0.122,0.122,0.12,0.115,0.125,0.123,0.107,0.102,0.093,0.078,0.078,0.05]}}};
 </script>
 <script>/* 22_js_tk_0data.js */
 // Generated by export_data.py from src/inputs/ (do not edit by hand)
@@ -1571,7 +1907,7 @@ window.TKR=(function(){
       for(let n=0;n<=3;n++){s+='<line x1="'+ml+'" x2="'+(w-mr)+'" y1="'+y(n)+'" y2="'+y(n)+'" stroke="var(--line)"/><text x="'+(ml-4)+'" y="'+(y(n)+4)+'" text-anchor="end" font-size="10.5" fill="var(--mute)">'+n+'</text>'}
       F.count.forEach((c,i)=>{if(i===0)return;s+='<circle cx="'+x(c).toFixed(1)+'" cy="'+y(F.norm[i]).toFixed(1)+'" r="'+(c===0?2.6:1.6)+'" fill="'+(c===0?'var(--bad)':'var(--c1)')+'" fill-opacity="'+(c===0?0.9:0.35)+'"/>'});
       s+='<text x="'+((ml+w-mr)/2)+'" y="'+(H-3)+'" text-anchor="middle" font-size="11" fill="var(--mute)">'+(w<520?'training count (log; 0 at left)':'occurrences in the 122M training tokens (log scale, 0 at the left)')+'</text><text x="'+(ml+4)+'" y="'+(mt+10)+'" font-size="11" fill="var(--mute)">embedding row norm</text></svg>';el.innerHTML=s}
-    RD.onRender(plot);RD.onResize(plot);plot();
+    RD.onRender(plot,'t-adv');RD.onResize(plot,'t-adv');plot();
     $('tk-glStats').innerHTML=RD.stat('Never seen',fmt(F.n_zero),F.n_byte_zero+' bytes, '+(F.n_zero-F.n_byte_zero)+' merges')+RD.stat('Median row norm',F.median_norm.toFixed(2),'all entries')+RD.stat('Unseen rows: norm','about '+F.buckets[0].median_norm.toFixed(2),'median')+RD.stat('Cosine among unseen rows',F.cos_zero.toFixed(3),'vs '+F.cos_common.toFixed(3)+' among common ones');
     $('tk-glProbe').innerHTML='<div class="small"><b>The trained tiny GPT, one token after "Once upon a time, there was a little":</b></div>'+F.probe.map(p=>'<div class="tk-gen"><b>'+esc(p.piece).replace(/ /g,'␣')+'</b> <span class="small mute">(id '+p.id+', '+fmt(p.count)+' training occurrences, next-token entropy '+p.next_entropy_nats.toFixed(2)+' nats)</span><br>'+esc(p.continuation).replace(/\n/g,' ↵ ')+'</div>').join('')}
 })();
@@ -1636,8 +1972,104 @@ window.TKG=(function(){
   $('tk-growK').addEventListener('input',e=>{k=+e.target.value;draw();insp()});
   RD.seg($('tk-growJump'),v=>{k=+v;draw();insp()});
   $('tk-inspIn').addEventListener('input',insp);
-  RD.onRender(()=>{draw();insp()});RD.onResize(drawCost);
+  RD.onRender(()=>{draw();insp()},'t-adv');RD.onResize(drawCost,'t-adv');
   draw();insp();
+})();
+</script>
+<script>/* 31_js_l1.js */
+// ---- Lesson 1 (Reading tab): the figures. Data: window.L1D (22_js_l1_data.js, written by src/lesson1/make_l1_data.py); the text box uses TKG and TKR (the Advanced tab's encoder). ----
+(function(){
+const D=window.L1D;if(!D||!window.RD)return;
+const el=id=>document.getElementById(id),esc=RD.esc,r1=x=>Math.round(x*10)/10;
+const W=e=>Math.max(260,Math.min(720,Math.floor((e&&e.clientWidth)||RD.width(e))));
+const T=(x,y,s,o)=>{o=o||{};return '<text x="'+r1(x)+'" y="'+r1(y)+'" font-size="'+(o.fs||12)+'" fill="'+(o.fill||'var(--ink)')+'"'+(o.a?' text-anchor="'+o.a+'"':'')+(o.w?' font-weight="'+o.w+'"':'')+(o.halo?' stroke="var(--card)" stroke-width="4" paint-order="stroke" stroke-linejoin="round"':'')+'>'+esc(s)+'</text>'};
+const R=(x,y,w,h,c,o)=>{o=o||{};return '<rect x="'+r1(x)+'" y="'+r1(y)+'" width="'+r1(Math.max(0,w))+'" height="'+r1(h)+'" rx="'+(o.rx==null?3:o.rx)+'" fill="'+c+'"'+(o.op!=null?' opacity="'+o.op+'"':'')+(o.st?' stroke="'+o.st+'" stroke-width="'+(o.sw||1)+'"':'')+'/>'};
+const L=(x1,y1,x2,y2,c,o)=>{o=o||{};return '<line x1="'+r1(x1)+'" y1="'+r1(y1)+'" x2="'+r1(x2)+'" y2="'+r1(y2)+'" stroke="'+(c||'var(--line)')+'" stroke-width="'+(o.sw||1)+'"'+(o.d?' stroke-dasharray="'+o.d+'"':'')+(o.arr?' marker-end="url(#l1ar)"':'')+'/>'};
+const DEF='<defs><marker id="l1ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L8,4L0,8z" fill="var(--mute)"/></marker></defs>';
+const put=(f,w,h,b,l)=>{f.innerHTML=RD.svg(r1(w),r1(h),DEF+b,esc(l)).replace('<svg ','<svg class="l1-figsvg" ')};
+
+const dot=s=>s.replace(/ /g,'·').replace(/\n/g,'↵'),BL='var(--c1)',OR='var(--c2)',GR='var(--c3)',PU='var(--c4)',MU='var(--mute)';
+const MONO=s=>s.replace(/<text /g,'<text font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" ');
+// boxes for pieces, as html
+const chips=(a,bad)=>'<div class="l1-row">'+a.map(p=>{const o=typeof p==='string'?{p}:p;return '<span class="l1-ch'+(bad&&bad.has(o.p)?' bad':'')+(o.sp?' sp':'')+'">'+esc(dot(o.p))+(o.i!=null?'<small'+(o.sp?' style="color:inherit"':'')+'>'+o.i+'</small>':'')+'</span>'}).join('')+'</div>';
+const seg=(c,names,get,set)=>{if(!c.children.length)names.forEach((n,i)=>{const x=document.createElement('button');x.type='button';x.textContent=n;x.onclick=()=>set(i);c.appendChild(x)});[...c.children].forEach((x,i)=>{x.classList.toggle('on',i===get());x.setAttribute('aria-pressed',i===get())})};
+
+// 1. three ways to cut
+(function(){const f=el('l1-three');if(!f)return;const A=D.sent,B=['The',' fa','sh','ion','ist','a',' wanted',' the',' r','hin','o','cer','os'],wd=s=>s.match(/ ?[A-Za-z]+|[^A-Za-z ]/g);let h='';
+  [A,B].forEach((t,k)=>{const s=t.join(''),l=[...s],w=wd(s);if(k)h+='<hr style="border:0;border-top:1px solid var(--line);margin:12px 0 4px">';
+    h+='<p class="l1-lab"><b>Letters:</b> '+l.length+' pieces</p>'+chips(l)+'<p class="l1-lab"><b>Whole words:</b> '+w.length+' pieces</p>'+chips(w,new Set([' fashionista']))+'<p class="l1-lab"><b>Robin\'s tokens:</b> '+t.length+' pieces</p>'+chips(t)});
+  f.innerHTML=h})();
+
+// 2a. the toy, merge by merge
+function toy(i){const f=el('l1-bpe');if(!f)return;const w=W(f),nw=w<460,S=D.toy[i],x2=nw?0:w*.56,y2=nw?196:0,cs=nw?25:24;let b=T(2,14,'The training text: '+S.n+' pieces',{fs:12.5,w:600});
+  const win=S.p[0],ws=S.w;
+  ws.forEach(([k,n],r)=>{const p=k,y=26+r*30;let x=30;b+=T(24,y+17,'×'+n,{fs:12,a:'end',fill:MU});
+    p.forEach((s,j)=>{const W0=cs*s.length-3,hit=i<4&&((s===win[0]&&p[j+1]===win[1])||(s===win[1]&&p[j-1]===win[0]));b+=R(x,y,W0,24,hit?OR:s.length>1?'var(--acc2)':'var(--soft)',{st:hit?OR:'var(--line)',op:hit?.85:1,rx:4})+MONO(T(x+W0/2,y+17,s,{fs:13.5,a:'middle',w:600,fill:hit?'#fff':'var(--ink)'}));x+=W0+4})});
+  b+=T(x2+2,y2+14,i<4?'How often each pair occurs':'If we went on',{fs:12.5,w:600});
+  const m=nw?w-120:w-x2-104;S.p.slice(0,6).forEach((q,r)=>{const y=y2+26+r*24,on=r===0&&i<4,l=m*q[2]/19;b+=MONO(T(x2+62,y+14,q[0]+' + '+q[1],{fs:12.5,a:'end',w:on?700:400}))+R(x2+70,y+2,l,16,on?OR:BL,{op:on?.9:.4,rx:2})+T(x2+75+l,y+14,String(q[2]),{fs:12,w:on?700:400})});
+  const yb=nw?y2+186:190;b+=T(2,yb,'Pieces made so far: '+(i?['og','dog','ho','hot'].slice(0,i).join(', '):'none'),{fs:12,fill:MU});
+  put(f,w,yb+8,b,'The five words after '+i+' merges: '+S.n+' pieces; '+(i<4?'the commonest pair is '+win[0]+' and '+win[1]+' with '+win[2]:'finished'))}
+const tA=el('l1-bpe-card')?RD.anim({card:'l1-bpe-card',ctl:'l1-bpe-ctl',n:5,ms:5200,label:'Merge',list:'sx-l1-bpe',draw:toy}):null;
+
+// 2b. robin's merges on the sentence
+const GK=['0','1','2','7','20','50','255','1791','3839'];let gk=0;
+function grow(){const f=el('l1-grow'),c=el('l1-growc');if(!f||!c)return;seg(c,GK.map(k=>(+k).toLocaleString('en-US')),()=>gk,i=>{gk=i;grow()});const p=D.grow[GK[gk]];
+  f.innerHTML=chips(p)+'<p class="l1-lab"><b>'+p.length+' pieces</b> after '+(+GK[gk]).toLocaleString('en-US')+' merge'+(gk===1?'':'s')+'</p>'}
+
+// 3a. encoding " bones"
+function enc(i){const f=el('l1-enc');if(!f)return;const w=W(f),S=D.bones[i],cw=Math.min(54,(w-10)/6);let b='',x=Math.max(4,(w-cw*6)/2);const lo=Math.min(...S.r.filter(v=>v).concat(1e9));
+  const xs=[];S.p.forEach((s,j)=>{const W0=cw*s.length-6,hot=lo<1e9&&(S.r[j]===lo||S.r[j-1]===lo);b+=R(x,26,W0,42,hot?'var(--acc2)':'var(--soft)',{st:hot?OR:'var(--line)',sw:hot?2:1,rx:6})+MONO(T(x+W0/2,53,dot(s),{fs:18,a:'middle',w:600}));x+=W0+6;xs.push(x-3)});
+  S.r.forEach((r,j)=>{const X=xs[j],on=r===lo;b+=L(X,71,X,84,on?OR:MU,{sw:on?2:1})+T(X,99,r?r.toLocaleString('en-US'):'none',{fs:12.5,a:'middle',w:on?700:400,fill:on?OR:MU})});
+  b+=T(w/2,14,S.p.length+' pieces',{fs:12,a:'middle',fill:MU})+T(w/2,126,lo<1e9?'earliest merge that fits: number '+lo.toLocaleString('en-US'):'no merge fits: finished',{fs:12.5,a:'middle',w:600});
+  put(f,w,134,b,'Encoding bones, step '+(i+1)+': '+S.p.map(dot).join(' and ')+(lo<1e9?', earliest merge '+lo:', finished'))}
+const tE=el('l1-enc-card')?RD.anim({card:'l1-enc-card',ctl:'l1-enc-ctl',n:5,ms:4800,label:'Step',list:'sx-l1-enc',draw:enc}):null;
+// 3b. the reader's own text
+(function(){const a=el('l1-try'),f=el('l1-tryo');if(!a||!f||!window.TKG||!window.TKR)return;
+  const go=()=>{const ids=TKG.encode(a.value,3839),n=[...a.value].length;f.innerHTML=chips(ids.map(d=>{const p=TKR.piece(d);return{p:p.s!=null?p.s:'byte '+p.hex,i:d}}))+'<p class="l1-lab"><b>'+ids.length+' token'+(ids.length===1?'':'s')+'</b> for '+n+' characters</p>'};a.addEventListener('input',go);go()})();
+
+// 4. the two traps
+(function(){const f=el('l1-traps');if(!f)return;const E='<|endoftext|>',s=(p,i)=>({p,i,sp:1});
+  f.innerHTML='<p class="l1-lab"><b>Trap 1.</b> A user types <code>The end.'+esc(E)+'</code></p><p class="l1-lab">As it comes: 4 tokens, one of them real</p>'+chips([{p:'The',i:372},{p:' end',i:830},{p:'.',i:14},s(E,0)])+'<p class="l1-lab">Special tokens switched off: 11 ordinary tokens</p>'+chips(window.TKG&&window.TKR?TKG.encode('The end.'+E,3839).map(d=>TKR.piece(d).s):[E])+
+  '<hr style="border:0;border-top:1px solid var(--line);margin:12px 0 4px"><p class="l1-lab"><b>Trap 2.</b> The start token, added by two programs</p><p class="l1-lab">Wrong</p>'+chips([s('<bos>',2),s('<bos>',2),s('<start_of_turn>',105),{p:'...'}])+'<p class="l1-lab">Right</p>'+chips([s('<bos>',2),s('<start_of_turn>',105),{p:'...'}])})();
+
+// 5. work against vocabulary size
+function voc(){const f=el('l1-voc');if(!f)return;const w=W(f),V=D.voc,u=V[4][3]+V[4][4],x0=70,rh=25,m=(w-x0-44)/3.7;let b=R(x0,2,12,12,GR)+T(x0+16,12,'blocks',{fs:11.5})+R(x0+74,2,12,12,PU)+T(x0+90,12,'scoring every row',{fs:11.5})+T(x0-8,12,'tokens',{fs:11.5,a:'end',fill:MU});
+  V.forEach((r,i)=>{const y=22+i*rh,a=m*r[3]/u,c=m*r[4]/u,on=i===4;b+=T(x0-8,y+15,r[0].toLocaleString('en-US'),{fs:12,a:'end',w:on?700:400})+R(x0,y+2,a,18,GR,{op:on?1:.6,rx:2})+R(x0+a,y+2,c,18,PU,{op:on?1:.6,rx:2})+T(x0+a+c+6,y+15,r[5].toFixed(2),{fs:12,w:on?700:400})});
+  put(f,w,22+9*rh+4,b,'Work in training for the same stories: 3.67 at 257 tokens, 1.21 at 1,024, 1 at 4,096, 1.17 at 16,384, 1.66 at 43,702')}
+
+// 6a. digits lined up
+(function(){const f=el('l1-dig');if(!f)return;const row=(g,n)=>{const t=g.join('').length;let c='<td class="n"></td>'.repeat(n-t),k=t;g.forEach((s,i)=>[...s].forEach(d=>{k--;c+='<td class="'+(i%2?'o':'')+(k===0?' u':'')+'">'+d+'</td>'}));return '<tr>'+c+'</tr>'};
+  const bl=(h,a,b,t)=>'<p class="l1-lab"><b>'+h+'</b> '+t+'</p><table class="l1-dg">'+row(a,6)+row(b,6)+'</table>';
+  f.innerHTML=bl('Plain:',['123','45'],['678','9'],'last pieces 45 and 9')+bl('With commas:',['12',',','345'],['6',',','789'],'last pieces 345 and 789')})();
+// 6b. the two tests
+function tests(){const f=el('l1-tests');if(!f)return;const w=W(f);let b='';D.tests.forEach((t,i)=>{const y=2+i*44+(i>1?10:0),l=(w-112)*t[1]/t[2];b+=T(2,y+12,t[0],{fs:12.5})+R(2,y+18,w-112,16,'var(--soft)',{st:'var(--line)',rx:2})+R(2,y+18,l,16,i>1?BL:OR,{op:i%2?1:.55,rx:2})+T(w-104,y+31,t[1]+' of '+t[2]+' right',{fs:12,w:600})});put(f,w,186,b,'Additions right: 3 of 100 plain, 19 with commas; letters right: 13 of 24, 14 spelled out')}
+
+// 7a. neighbours
+const NW=Object.keys(D.near.robin);let ni=0;
+function near(){const f=el('l1-near'),c=el('l1-nearc');if(!f||!c)return;seg(c,NW,()=>ni,i=>{ni=i;near()});const w=W(f),hw=w/2;let b='';
+  ['robin','guest'].forEach((m,k)=>{const X=k*hw+(k?6:0),lw=Math.min(92,hw*.5),mx=hw-lw-48;b+=T(X+2,13,k?'the guest':'robin',{fs:12.5,w:600});
+    D.near[m][NW[ni]].forEach((q,r)=>{const y=22+r*25;b+=T(X+lw,y+15,dot(q[0]),{fs:12.5,a:'end'})+R(X+lw+6,y+3,mx*q[1],16,k?GR:BL,{op:.7,rx:2})+T(X+lw+10+mx*q[1],y+15,q[1].toFixed(2),{fs:11.5})})});
+  put(f,w,175,b,'Nearest neighbours of '+NW[ni]+': robin '+D.near.robin[NW[ni]].slice(0,3).map(q=>q[0]).join(',')+'; guest '+D.near.guest[NW[ni]].slice(0,3).map(q=>q[0]).join(','))}
+
+// 7b. king
+function king(){const f=el('l1-king');if(!f)return;const w=W(f),IN=[' king',' woman',' man'],lw=78,mx=w-lw-50;let b='';
+  D.king.robin.forEach((q,r)=>{const y=2+r*27,c=IN.includes(q[0])?OR:q[0]===' queen'?BL:MU;b+=T(lw,y+16,dot(q[0]),{fs:12.5,a:'end',w:q[0]===' queen'?700:400})+R(lw+6,y+3,mx*q[1]/.7,18,c,{op:c===MU?.4:.85,rx:2})+T(lw+11+mx*q[1]/.7,y+16,q[1].toFixed(2),{fs:12})});
+  put(f,w,140,b,'Closest rows in robin to king minus man plus woman: king 0.68, queen 0.58, woman 0.54')}
+
+// 7c. split words, block by block
+function split(){const f=el('l1-split');if(!f)return;const w=W(f),h=230,x0=36,x1=w-8,y0=h-36,y1=34,n=24,X=i=>x0+(x1-x0)*i/n,Y=v=>y0-(y0-y1)*v;let b='';
+  [0,.25,.5,.75,1].forEach(v=>{b+=L(x0,Y(v),x1,Y(v))+T(x0-5,Y(v)+4,(v*100)+'%',{fs:11,a:'end',fill:MU})});[0,3,6,12,18,24].forEach(i=>{b+=T(X(i),y0+15,String(i),{fs:11,a:'middle',fill:MU})});b+=T((x0+x1)/2,h-4,'blocks passed',{fs:11.5,a:'middle',fill:MU});
+  const li=(a,c,d)=>'<polyline fill="none" stroke="'+c+'" stroke-width="2.2"'+(d?' stroke-dasharray="5 4"':'')+' points="'+a.map((v,i)=>r1(X(i))+','+r1(Y(v))).join(' ')+'"/>';
+  const S=D.split;b+=li(S.guest.r,GR,1)+li(S.robin.r,BL,1)+li(S.guest.s,GR)+li(S.robin.s,BL)+'<circle cx="'+r1(X(3))+'" cy="'+r1(Y(S.guest.s[3]))+'" r="4" fill="'+GR+'"/>';
+  b+=L(x0,12,x0+22,12,GR,{sw:3})+T(x0+27,16,'guest',{fs:12})+L(x0+78,12,x0+100,12,BL,{sw:3})+T(x0+105,16,'robin (8 blocks)',{fs:12});
+  put(f,w,h,b,'Split words recognised: guest 12% before the first block, 46% after one, 93% after three; robin 18% rising to 41%')}
+
+// 7d. links blocked
+function cut(){const f=el('l1-cut');if(!f)return;const w=W(f);let b='';D.cut.forEach((t,i)=>{const y=2+i*44,l=(w-80)*t[1]/35;b+=T(2,y+12,t[0],{fs:12.5})+R(2,y+18,w-80,16,'var(--soft)',{st:'var(--line)',rx:2})+R(2,y+18,l,16,i===2?OR:GR,{op:.85,rx:2})+T(w-70,y+31,t[1]+' of 35',{fs:12,w:600})});put(f,w,134,b,'Capitals right: 22 of 35 with nothing blocked, 22 when later words cannot read piece 1, 3 when piece 2 cannot read piece 1')}
+
+const ALL=()=>{cut();grow();voc();tests();near();king();split();if(tA)tA.redraw();if(tE)tE.redraw()};
+const mo=el('l1-more');if(mo&&mo.addEventListener)mo.addEventListener('toggle',split);
+ALL();RD.onRender(ALL);RD.onResize(ALL);
 })();
 </script>
 <script>/* 31_js_tk_hero.js */
@@ -1794,8 +2226,8 @@ window.TKG=(function(){
     $('tk-vsNote').innerHTML='Gemma 3\'s 262K vocabulary needs '+(100*a).toFixed(0)+'% of GPT-2\'s tokens for this text and '+(100*b).toFixed(0)+'% for English. Not a controlled experiment: each tokenizer was trained on different data, by different rules (Llama 2\'s 32K SentencePiece splits digits and adds a leading space, which is why it sits above GPT-2 on English). It shows what the deployed tokenizers do, not what vocabulary size alone does.'}
   $('tk-vsL').addEventListener('change',drawS);
   const all=()=>{drawT();hiRow();drawS()};
-  (window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER['t-voc']=window.TAB_RENDER['t-voc']||[]).push(()=>{drawT();hiRow()});RD.onRender(drawS);
-  addEventListener('resize',()=>{if(!$('t-voc').hidden){drawT();hiRow()}});RD.onResize(drawS);
+  (window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER['t-voc']=window.TAB_RENDER['t-voc']||[]).push(()=>{drawT();hiRow()});RD.onRender(drawS,'t-adv');
+  addEventListener('resize',()=>{if(!$('t-voc').hidden){drawT();hiRow()}});RD.onResize(drawS,'t-adv');
   all();
 })();
 </script>
@@ -2088,7 +2520,13 @@ window.TKS = (function () {
   let start='t-read';try{const v=localStorage.getItem('tk-tab');if(v&&document.getElementById(v))start=v}catch(e){}
   // a link may name a tab in the URL (page/#t-kv): open it
   try{const h=decodeURIComponent(location.hash.slice(1));if(h.startsWith('t-')&&document.getElementById(h))start=h}catch(e){}
+  // a link may name an element inside a tab (page/#rd-s7, an old anchor now on the Advanced tab): open its tab, then scroll to it
+  let target=null;
+  const inTab=()=>{try{const h=decodeURIComponent(location.hash.slice(1));const el=h&&!h.startsWith('t-')&&document.getElementById(h);const t=el&&el.closest('.tab');return t?[t.id,el]:null}catch(e){return null}};
+  {const r=inTab();if(r){start=r[0];target=r[1]}}
   show(start,false);
+  if(target)setTimeout(()=>target.scrollIntoView({block:'start'}),60);
+  addEventListener('hashchange',()=>{const r=inTab();if(r){show(r[0],false);setTimeout(()=>r[1].scrollIntoView({block:'start'}),60)}});
 })();
 </script>
 </body></html>

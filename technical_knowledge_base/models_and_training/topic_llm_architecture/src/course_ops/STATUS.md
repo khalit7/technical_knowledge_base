@@ -5,5 +5,5 @@ Decisions and page list (approved by Khalid 2026-12-22, "Build all in order"): `
 | Lesson | Stage |
 |---|---|
 | 0. One sentence through a whole model (root) | PUBLISHED 2026-12-22. To watch: a click on "6 Logit lens" left section 5 lit in the menu for about a second at 1400 px (shared template code) |
-| 1. Tokens (tokenizers) | r3 done; fixes with the author (l1/fix_v3.txt); then r4 on section 7 |
-| 2. Attention (the_transformer_from_zero) | ON HOLD, not started: a safety classifier stopped the author at 14:23 on 2026-12-22, cause not given. Nothing written, no runs. Do not relaunch until Khalid decides |
+| 1. Tokens (tokenizers) | PUBLISHED 2026-12-22. Its two link edits on the_transformer_from_zero ride with lesson 2 |
+| 2. Attention (the_transformer_from_zero) | author started on Opus 5.5 at Khalid's request (first try on 5.6 stopped by a safety classifier before writing) |

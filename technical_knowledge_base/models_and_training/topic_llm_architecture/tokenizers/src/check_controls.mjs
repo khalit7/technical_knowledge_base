@@ -37,7 +37,7 @@ for (const [scheme, width, rm] of [['dark', 390, false], ['light', 920, false], 
   // motion; the two widgets (merge replay, three trainers) never play by themselves. The 3D stages are checked in check_stages.mjs.
   { const q = await b.newPage(); await q.setViewport({ width, height: 900 });
     await q.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: rm ? 'reduce' : 'no-preference' }]);
-    await q.goto('file://' + page_); await q.click('#tabs button[data-t=t-read]'); await new Promise(r => setTimeout(r, 300));
+    await q.goto('file://' + page_); await q.click('#tabs button[data-t=t-adv]'); await new Promise(r => setTimeout(r, 300));
     for (const c of ['tk-grow', 'tk-trn']) { await q.evaluate(c => document.getElementById(c).scrollIntoView({ block: 'center' }), c); await new Promise(r => setTimeout(r, 1200));
       if (await q.$eval('#' + c + 'Ctl-p', x => x.textContent.includes('Pause'))) errs.push('widget ' + c + ' plays by itself'); }
     await q.evaluate(() => document.getElementById('tk-patch').scrollIntoView({ block: 'center' })); await new Promise(r => setTimeout(r, 1500));

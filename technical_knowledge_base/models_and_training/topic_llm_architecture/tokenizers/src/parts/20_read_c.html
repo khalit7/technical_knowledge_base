@@ -1,73 +1,43 @@
 <div class="s3sp"><div class="s3L">
-<section id="rd-units">
-<h2>Words, characters, bytes, subwords</h2>
-<p>The unit trades the size of the vocabulary against the length of the sequence. <b>Word-level</b> (historical): the vocabulary explodes for morphologically rich languages (every inflection is a new word), an out-of-vocabulary (OOV) word cannot be represented at all, and it needs word boundaries, which Chinese, Japanese and Thai do not write. <b>Character-level</b>: a tiny vocabulary and no OOV, but long sequences, so every text costs more compute, and each token carries little meaning. <b>Byte-level</b>: 256 ids, one per UTF-8 byte, so no text is ever unknown and no Unicode normalisation is needed, but a non-Latin character costs 2 to 4 bytes (ByT5 runs a model directly on them, see <a href="#rd-free">Beyond subwords</a>). <b>Subword-level</b>, the compromise every modern LLM uses: frequent words stay whole and rare words decompose into meaningful pieces, which handles OOV while keeping the vocabulary manageable (32K to 262K entries in current models).</p>
-
-<details class="dp"><summary>A trick from the huge-vocabulary era: negative sampling <span class="mute">(history)</span></summary><div class="b">word2vec avoided the cost of a softmax over the whole vocabulary by turning prediction into a binary classifier: tell the real (word, context) pair apart from a few sampled noise words, "k in the range 5 to 20 ... for small training datasets, while for large datasets the k can be as small as 2 to 5" ({{Mikolov et al. 2013 section 2.2|https://arxiv.org/abs/1310.4546}}). It existed purely to avoid the full softmax. LLMs simply pay for the full softmax over 32K to 262K entries, but the idea lives on in contrastive objectives: InfoNCE, whose minimisation "maximizes a lower bound on mutual information" ({{van den Oord et al. 2018 section 2.3|https://arxiv.org/abs/1807.03748}}), and the training of embedding models such as {{CLIP|n:3c65c17b0d0d8194a85dfc5f3bf3f799}}.</div></details>
+<section id="l1-voc-s">
+<h2><span class="num">5</span>Vocabulary size: how many tokens should there be?</h2>
+<div class="l1-def">The <b>vocabulary size</b> is the number of tokens in the list. You set it by choosing when to stop merging. A longer list makes texts shorter and the model's table bigger.</div>
+<p><b>One table, used twice.</b> When robin <i>reads</i> a token, it looks up the token's row in the table. When it <i>guesses</i> the next token, it compares its final vector with <b>every</b> row of that same table, and each row gets a score.</p>
+<p>So a longer list pulls in two directions. Texts get shorter, which means fewer places to work on, so the blocks have less to do. But at each place there are more rows to score. We built the tokenizer again at nine sizes and cut the same 21,990 held-out stories with each; here are four of them. Work means multiplications and additions in training, with robin's own total set to 1:</p>
+<div class="tw"><table class="l1-t"><thead><tr><th>Tokens in the list</th><th>Characters per token</th><th>Table's share of robin's learned numbers</th><th>Work of the blocks</th><th>Work of scoring</th><th>Sum</th></tr></thead><tbody>
+<tr><td>1,024</td><td>3.06</td><td>2%</td><td>1.19</td><td>0.02</td><td>1.21</td></tr>
+<tr><td>4,096 (robin)</td><td>3.95</td><td>8%</td><td>0.92</td><td>0.08</td><td><b>1</b></td></tr>
+<tr><td>16,384</td><td>4.14</td><td>25%</td><td>0.88</td><td>0.29</td><td>1.17</td></tr>
+<tr><td>43,702</td><td>4.15</td><td>47%</td><td>0.88</td><td>0.78</td><td>1.66</td></tr>
+</tbody></table></div>
+<p><b>What a longer list buys: fewer tokens.</b> Going from 1,024 to 4,096 makes the stories 22% shorter. The next four-fold step saves only 5% more, because most words are single tokens by then and no merge may join two words. At 43,702 the method stops by itself: no pair is left that occurs even twice.</p>
+<p><b>What it costs, first: a bigger table and more scoring.</b> Every token needs a row of 512 numbers. And in training the model guesses at every place in the text, so every row is scored at every place. Beyond a certain size, that costs more than the shorter texts save. The sum is lowest at 4,096, robin's size. That means the least work, not the best model: we did not train a robin at each size to compare.</p>
+<p><b>What it costs, second: rows that learn nothing.</b> A row learns what its token means only where the token is read or is the right guess. In all 486 million tokens of robin's training, 110 of its 4,096 tokens never appeared. Most are bytes that the stories do not use; five are pieces such as " underst", which is always joined on, as in " understand". Their rows still changed, because they were scored at every place, and each time the lesson was the same: "not me". So all 110 ended up pointing in the same direction. A token that is in the list but was never, or almost never, seen in training is called a <b>glitch token</b>. If one ever reaches the model, its row says nothing useful.</p>
+<p><b>Larger models choose longer lists.</b> Their blocks do far more work per token, so the scoring weighs less, and they must serve many languages and program code. Of 18 recent open models that we looked up in December 2026, all have between about 129,000 and 262,000 tokens.</p>
+<details class="l1-why"><summary>Two more facts about size: languages, and long prompts</summary><p>With the 50,257 tokens of GPT-2 (2019), made mostly from English, a text in Tamil takes 15.6 times as many tokens as the same text in English: few merges fit it, so it is cut almost into bytes. With the 262,144 tokens of Gemma 3 (2025) it takes 1.5 times as many.</p><p>A model that writes scores every row for each new token, as in training. But a finished model that only reads a long prompt needs a guess at the last place alone, so there a long list costs much less.</p></details>
+<div class="l1-chk"><span class="k">Optional check</span><p>Suppose robin used GPT-2's list of 50,257 tokens. All of robin except its token table is 25.3 million numbers. How much of the new model would be the table?</p><details><summary>Answer</summary><p>50,257 × 512 = 25.7 million, so just over half. Half the model would be a lookup table, for texts that hardly get shorter.</p></details></div>
+<div class="l1-recap"><span class="k">So far</span> The list is a trade: shorter texts against a bigger table with rarer rows. <b>Next:</b> once a word is a single number, what can the model still know about its letters?</div>
+<p class="small"><b>More in the {{Advanced tab|#t-adv}}:</b> all nine sizes and other models' tables (A6), what released models chose (A7), and 204 languages (A9).</p>
 </section>
-</div>
-<div class="s3R"><div class="s3side"><div class="card" id="tk-gran">
-<p class="vt">The same sentence costs 7 to 291 units depending on the unit and the language</p>
-<p class="try">The same FLORES-200 sentence in each language. Each bar is the sentence's UTF-8 bytes drawn to scale, cut where each method cuts; the number is how many units the model would have to process. <b>Try</b> Burmese: 7 words, but 291 bytes (3.7 times the English sentence's 78) and 285 GPT-2 tokens, nearly one per byte, against 52 for GPT-4o's tokenizer.</p>
-<div class="cases" id="tk-granLang"></div>
-<div id="tk-granText" class="small" style="margin:4px 0 8px"></div>
-<div id="tk-granRows"></div>
-<p class="small mute">Words: split at spaces (Chinese and Japanese have none, so a whole clause counts as one "word"). Characters: Unicode code points. Bytes: UTF-8, which is what ByT5 reads (plus 3 special ids). Tokens: the real GPT-2 (r50k_base, 50,257 entries) and GPT-4o (o200k_base, 200,019) tokenizers run offline with tiktoken; sentence 366 of FLORES-200 dev + devtest ({{FLORES-200|https://github.com/facebookresearch/flores/blob/main/flores200/README.md}}, CC BY-SA 4.0).</p>
-</div></div></div></div>
-<section id="rd-bpe">
-<div class="s3sp"><div class="s3R"><div id="stg-bpe"></div></div><div class="s3L">
-<h2>BPE from zero, on the running example</h2>
-<p><b>Byte-pair encoding</b> (BPE) is a greedy answer borrowed from compression: start with the 256 byte values as the vocabulary, count every pair of adjacent symbols across the corpus, add the most frequent pair as a new symbol, rewrite the corpus with it, and repeat until the vocabulary has V entries. Every merge makes the corpus shorter by exactly the count of the pair it merged, so BPE is "merge whatever saves the most right now". The running example's tokenizer was trained exactly this way (<code>min_frequency=2</code>, the 256-byte alphabet, <code>&lt;|endoftext|&gt;</code> reserved as id 0). Fig. 2 runs the same algorithm, with the page's own trainer, on the running story alone, where every count is small enough to read:</p>
-<ol class="sx" id="sx-bpe">
-<li><b>Bytes.</b> The running story's opening is 874 bytes; the sentence of Fig. 1 is 33 of them. The vocabulary is the 256 byte values, and the pre-tokenizer has already cut the text into words, so no merge crosses a word.</li>
-<li><b>Count, merge the most frequent.</b> The trainer counts every adjacent pair over the story: " a" 22 times, " t" 21, "he" 19. " a" becomes entry 257 and every occurrence is rewritten, so the story shrinks by exactly 22, to 852 symbols (the sentence has no " a").</li>
-<li><b>Recount, repeat.</b> The counts change after each merge; " t" (21) and "he" (19) come next, and the sentence's " to" and " the" start to fuse: 812 symbols, 259 entries.</li>
-<li><b>Merges 4 to 10.</b> " s", "ll", "nd", "ill", "ed", "li", " i": later merges build on earlier ones ("ill" is "i" + "ll"). 718 symbols.</li>
-<li><b>Merges 11 to 13: "Roxy".</b> This story says Roxy 11 times, so "R" + "o", "x" + "y" and then "Ro" + "xy" win: "Roxy" becomes one token. 685 symbols.</li>
-<li><b>Merges 14 to 32.</b> " climb", " to", " the", " hill" and " icy" become whole tokens; the story is down from 874 to 542 symbols and the sentence to 12 tokens.</li>
-<li><b>The corpus decides.</b> The real tokenizer, trained the same way on all 477 million characters of TinyStories, has every word of the sentence whole except "Roxy", which never earned a merge there (four byte tokens, orange): 11 tokens. Same algorithm, different corpus, different vocabulary.</li>
-</ol>
-<p class="small mute">Fig. 2 runs <code>TOKALG.bpeTrain</code> in the page, the library's BpeTrainer rule (most frequent pair, ties to the smaller ids), checked against the library itself (<code>check_algos.mjs</code>, 36 of 36). On all of TinyStories the first merges are the commonest pairs of simple English:</p>
-<div class="card" id="tk-merges" style="padding:10px 14px">
-<div id="tk-mergeList"></div>
-<p class="small mute"><span class="meas">measured</span> read from the committed <code>tokenizer.json</code> (sha256 7f08264c...). <code>␣</code> marks a leading space. Merge 7, " the", reuses merge 2 (" t") and merge 1 ("he"): later merges build on earlier ones, which is why the list is ordered.</p>
-</div>
-<p><b>How it runs in practice.</b> The corpus is first pre-tokenized into words (no merge crosses a word boundary) and counted over <i>distinct</i> words weighted by frequency, so 477 million characters of TinyStories become a small table of word counts. The Hugging Face trainer keeps the candidate pairs in a priority queue ordered by count, breaks ties toward the pair with the smaller ids, refreshes counts that went stale, and stops at the target size or when no pair occurs at least <code>min_frequency</code> times. So the ids are laid out as 0 for the special token, 1 to 256 for the bytes and 257 to 4,095 for the 3,839 merges in the order they were learned.</p>
-<details class="dp"><summary>The trainer's ordering and main loop, quoted <span class="mute">(tokenizers v0.23.3, trainer.rs)</span></summary><div class="b">
-<div class="tk-code" id="tk-qOrder"></div>
-<div class="tk-src" id="tk-qOrderSrc"></div>
-<div class="tk-code" id="tk-qLoop"></div>
-<div class="tk-src" id="tk-qLoopSrc"></div>
-</div></details>
-</div></div>
-<div class="s3sp"><div class="s3L">
-<p><b>Replay the merges yourself.</b> The same 874 characters, from raw bytes to the full 4,096-entry vocabulary. Each chip is one token; outlined chips were created by the last merge. <b>Predict</b> how many tokens are left at 1,024 entries (a quarter of the vocabulary), then press a size or drag: the first merges ("he", " t", " a") halve the text fastest, "Roxy" stays four tokens to the end, and the last thousand merges barely move the count.</p>
-</div>
-<div class="s3R"><div class="s3side"><div class="card" id="tk-grow">
-<p class="vt">Replay the 3,839 merges on the running text: the first few hundred do most of the shortening</p>
+</div><div class="s3R"><div class="s3side"><div class="card"><p class="l1-ttl">The work is lowest at robin's 4,096 tokens</p><div class="l1-fig" id="l1-voc"></div><p class="l1-cap">Work in training for the same stories, at nine vocabulary sizes. Robin's own size is 1. Green is the work of the blocks, purple the scoring of every row.</p></div></div></div></div>
 
-<div class="an-ctl" id="tk-growCtl"></div>
-<div class="tk-gk"><label for="tk-growK" class="small">Merges <b id="tk-growKv"></b></label><input type="range" id="tk-growK" min="0" max="3839" value="0" step="1" aria-label="Number of merges"><span class="seg" id="tk-growJump"><button data-m="0">bytes</button><button data-m="255">512</button><button data-m="767">1,024</button><button data-m="1791">2,048</button><button data-m="3839" class="on">4,096</button></span></div>
-<div class="tk-glast" id="tk-growLast"></div>
-<div class="tk-stats" id="tk-growCnt"></div>
-<div class="tk-gtext" id="tk-growText"></div>
-<p class="small mute"><span class="meas">measured</span> merges from the committed <code>tokenizer.json</code>, applied in the page lowest rank first inside each GPT-2 pre-token, as the library's <code>merge_all</code> does; at 13 checkpoints from 0 to 3,839 merges the page's ids equal the library's (<code>src/check_grow.mjs</code> against <code>src/bpe/grow_check.py</code>). Embedding = (257 + merges) &times; 256 parameters; share against the tiny GPT's 4,721,920 other parameters.</p>
-</div></div></div></div>
 <div class="s3sp"><div class="s3L">
-<p><b>What the vocabulary size buys, measured.</b> Retraining it on the same 529,875 stories took 30 seconds on 4 CPU threads of the M1 Pro and reproduced the committed file byte for byte (same sha256), so a BPE tokenizer is a deterministic function of its data and settings. Trained at nine sizes, it shows the trade the vocabulary makes:</p>
-<p>Characters per token rise fast and then flatten: 256 bytes give 1.0, 4,096 entries 3.95, 16,384 entries 4.14, and the curve stops at 4.15, about the length of an average TinyStories word with its space, because a pre-tokenized word can never become less than one token. At 65,536 the trainer stops early, at 43,702 entries, when no pair occurs twice any more: TinyStories simply does not have 65,536 things worth a token. And the merge lists are <b>nested</b>: every smaller vocabulary's merges are exactly the first merges of the larger one (checked for all nine sizes), so "a 1,024 vocabulary" is just "stop after 767 merges", which is what the replay above uses.</p>
-<p><b>Why the best size grows with the model.</b> For a fixed model, the vocabulary moves compute two ways: fewer tokens per text (fewer passes through the blocks) against a bigger output layer per token (2 &times; V &times; d FLOPs). For the tiny GPT the total is lowest around 2,048 to 4,096 entries, the setup's choice; at 65,536 entries the output layer alone would be 3.5 times the blocks' FLOPs. Larger models have more FLOPs per token in their blocks, so the output layer is relatively cheaper and the best vocabulary grows: {{Tao et al. 2024|https://arxiv.org/abs/2407.13623}} fit a scaling law and "predict that the optimal vocabulary size of Llama2-70B should have been at least 216K", seven times its 32K, <span class="vend">published</span>.</p>
-<details class="dp"><summary>The nine trained sizes as a table <span class="mute">(measured)</span></summary><div class="b">
-<div class="tw" id="tk-sweepTab"></div>
-<p class="small mute">Embedding share = V &times; 256 / (V &times; 256 + 4,721,920 non-embedding parameters of the tiny GPT). FLOPs per validation pass = tokens &times; 2 &times; (4,721,920 + 256V): two FLOPs per weight per token, the tied output layer counted once as a V &times; 256 matmul.</p>
-<p class="small">Tao et al. also report ARC-Challenge rising "from 29.1 to 32.0 with the same 2.3e21 FLOPs" when going from a 32K to a 43K vocabulary <span class="vend">published</span>.</p>
-<p class="small"><b>How to check a tokenizer you are given.</b> Load its <code>tokenizer.json</code>, read <code>model.merges</code> (the first ones tell you what corpus it was trained on), print the pieces of a few strings from your own data, and measure characters per token on held-out text from your target distribution.</p>
-</div></details>
-</div>
-<div class="s3R"><div class="s3side"><div class="card" id="tk-cost">
-<p class="vt">Characters per token flatten at about 4; the tiny GPT's compute is lowest at 2,048 to 4,096 entries</p>
-<p class="try">Nine tokenizers trained from scratch at 257 to 65,536 entries, measured on the 19.2M-character validation split. Top: characters per token. Bottom: the tiny GPT's FLOPs for one pass over the validation split, split into the blocks and the output layer. The red marker follows the merge slider above.</p>
-<div class="tk-svg" id="tk-costPlot"></div>
-<p class="small mute"><span class="meas">measured on Apple M1 Pro (CPU)</span> token counts from <code>src/bpe/bpe_sweep.py</code> (tokenizers 0.23.3, 30 seconds per training run), each BPE trained on TinyStories train shard 0 and measured on the official validation split (never seen in training). <span class="der">derived</span> FLOPs = tokens &times; 2 &times; 4,721,920 for the blocks and tokens &times; 2 &times; 256V for the tied output layer; attention scores omitted (about 0.8M FLOPs per token at the average position 128, the same at every V). Not run here: the tiny GPT's loss at each vocabulary, which needs a GPU training run per size.</p>
-</div></div></div></div>
+<section id="l1-hid">
+<h2><span class="num">6</span>Hidden letters and digits: what can a model not see?</h2>
+<div class="l1-def">A model receives ids and nothing else. Which <b>letters or digits</b> a token contains is not in its input. It can only be learned indirectly.</div>
+<p><b>Letters.</b> How many times does "r" occur in "strawberry"? You look at the letters. We ask this course's <b>guest</b>, Qwen2.5-0.5B, a general model about 18 times robin's size. For it, " strawberry" is the single number 72600. The letters are not there to be counted.</p>
+<p>Models still pick up a good deal of spelling, partly because related words are cut in different ways (robin has " bone", but " b" + "ones"). Researchers trained a small extra network to answer, from a token's row alone, "is this letter in it?". For the best of their models its answers scored 94, where 100 is perfect and guessing gives about 50. So the letters can be read from the row, which does not show that the model uses them.</p>
+<p>The tempting wrong idea is that tokens are the <i>whole</i> reason why models miscount letters. We asked a small model to count a letter in 24 words. It got <b>13</b> right. Then we spelled the words out, "s t r a w b e r r y", so that every letter was its own token. It got <b>14</b> right. So this model fails even with the letters in plain view. This test does not tell us why.</p>
+<p><b>Digits.</b> Here the cut does more harm. Before any merge is applied, a tokenizer cuts its text by a rule that people wrote, as robin's first cuts it into words. For numbers, many of them use this rule: groups of three, <i>from the left</i>. So 12345 becomes 123 | 45, and 6789 becomes 678 | 9. When you add on paper, you line the numbers up from the right. Here nothing lines up: the last piece has two digits in one number and one in the other.</p>
+<p>Now write the same numbers with commas: 12,345 and 6,789. The groups are cut from the right, and the last pieces are 345 and 789. They line up.</p>
+<p>We gave a small model that cuts in threes, OLMo 2 1B, 100 additions of numbers with four or five digits. Written plainly, it got <b>3</b> right. Written with commas, it got <b>19</b> right. Only the commas were new, and with them the cutting. So the cut matters, but it is not the whole story: 81 sums were still wrong, and our test does not tell why.</p>
+<p>Other tokenizers make every digit its own token, and pay with longer numbers. The model from the letter test, Qwen3-1.7B, has one of these, and it got <b>97</b> of the same 100 right, written plainly. But it is another model, and a larger one, so its lead cannot all be credited to the cutting.</p>
+<p>In practice: look at how your model cuts numbers before you blame it for bad sums, and try commas if it cuts in threes. Where a count or a sum must be right, let a program do it.</p>
+<p class="l1-slogan">The model never sees the word, only its number.</p>
+<div class="l1-recap"><span class="k">So far</span> A token's id says nothing about what is inside it, or what it means. All of that must be learned. <b>Next:</b> so look at a trained model. What did its table learn?</div>
+<p class="small"><b>More in the {{Advanced tab|#t-adv}}:</b> digit rules and program code (A8), and other failures, such as a prompt that ends in a space (A10).</p>
 </section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><p class="l1-ttl">The same sum, cut in two ways</p><div class="l1-fig" id="l1-dig"></div><p class="l1-cap">Shading shows the pieces. The outlined column is the units digit, where adding on paper starts.</p></div>
+<div class="card"><p class="l1-ttl">What a different cut changed</p><div class="l1-fig" id="l1-tests"></div><p class="l1-cap">Additions: OLMo 2 1B, 100 sums. Letters: Qwen3-1.7B, 24 words, so one word more is not a real difference. Two models and two tasks: compare within a pair only.</p></div>
+</div></div></div>

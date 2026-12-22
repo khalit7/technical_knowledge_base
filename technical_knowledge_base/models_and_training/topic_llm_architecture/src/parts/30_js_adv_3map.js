@@ -44,7 +44,7 @@
     if(k===0)WORDS.forEach((w,i)=>R.flow([[XT,.12,-.66+i*.44],[XE,.5+.15*i,-.9+.6*i],[XE+.4,.13,(i-1.5)*.2]],{c:P.c1,a:e*.9,r:.05,n:6}));
     lab(R,[XE,Y0+PH,0],'embedding '+n0(C.V)+' × '+n0(C.d)+' = '+T.emb,{...mono,b:1,c:P.c1,dy:-10,a:L([0])});
     lab(R,[XE,Y0,VD/2],'drawn shortened: '+Math.round(C.V*U/VD)+' times deeper in full',{...mono,c:P.mute,dy:16,a:L([0]),wide:1});
-    lab(R,[XT,.1,-.95],'→ Tokenizers',{...mono,b:1,c:P.acc,dy:-14,a:L([0])});
+    lab(R,[XT,.1,-.95],'→ Tokens',{...mono,b:1,c:P.acc,dy:-14,a:L([0])});
     // 2. the two norms and the stream's branches
     const an=fo([1]);
     [XN1,XN2].forEach(x=>plate(R,x,.07,{c:P.c5,a:an,nu:1,nv:6,th:.03}));

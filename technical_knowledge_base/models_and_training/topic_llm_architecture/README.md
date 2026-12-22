@@ -11,7 +11,7 @@ Child pages, one folder each:
 - `the_transformer_from_zero/`: The transformer from zero: one block, every shape, a GPT you train
 - `attention_variants/`: Attention variants: MHA, MQA, GQA, MLA, sliding window, sparse attention and sinks
 - `positional_encodings/`: Positional Encodings (moved from Topic: llm-training-and-post-training)
-- `tokenizers/`: Tokenizers (moved from Topic: llm-training-and-post-training)
+- `tokenizers/`: Tokens: how text is cut before a model sees it (lesson 1 of the course; moved from Topic: llm-training-and-post-training)
 - `mixture_of_experts/`: Mixture of experts: routers, load balancing, fine-grained and shared experts, expert parallelism
 - `normalisation_residuals_and_stability/`: Normalisation, residuals and stability: pre-norm, RMSNorm, QK-norm, initialisation, loss spikes
 - `long_context/`: Long context: KV cache growth and compression, local and global attention, effective context

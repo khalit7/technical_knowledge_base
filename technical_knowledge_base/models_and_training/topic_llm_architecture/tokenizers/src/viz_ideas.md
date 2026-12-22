@@ -6,6 +6,22 @@ The old page had no visuals; its outbound links (Karpathy, minbpe, the HF course
 
 Scores: 0 to 2 on each Methodology question (parameter the reader controls; reproduces a published figure, counted double; computable from public data, counted double; shows what a sentence cannot; corrects a misconception; measures the central question; absent elsewhere; step-by-step animation against the method it replaced), minus build cost.
 
+## Built for lesson 1 (2026-12-22)
+
+| Idea | Section | Kind | Why this kind |
+|---|---|---|---|
+| Two sentences cut as letters, words and tokens | 1 | static | the lengths are the point |
+| Five words, four merges, with the pair counts beside them | 2 | stepper | each count depends on the merge before |
+| Lesson 0's sentence after 0 to 3,839 merges | 2 | buttons | before and after at any size |
+| " bones" with every pair's place in the list | 3 | stepper | shows the race for the "e" |
+| Cut your own text | 3 | tool | tests the reader's own guess |
+| The two special-token traps | 4 | wrong beside right | -- |
+| Work at nine vocabulary sizes | 5 | bars | the minimum at 4,096 |
+| Digits lined up from the right; right answers per way of cutting | 6 | static, bars | -- |
+| Nearest rows, king and queen, split words by block, capitals with links blocked | 7 | bars, bars, curves, bars | measured on robin and the guest |
+
+Rejected for the lesson: a 2D map of all words (a projection of 512 directions to two invents neighbours; the lists give the measured ones).
+
 ## Built
 
 | # | Idea | Score | Placement | Data and formulas | Reproduces |

@@ -1,27 +1,45 @@
-<section id="rd-what">
-<h2>What a tokenizer does</h2>
-<p>A modern tokenizer is four stages, each a separate object in the Hugging Face <code>tokenizers</code> library: a <dfn>normalizer</dfn> (optional cleanup such as Unicode NFC; the running example has none), a <dfn>pre-tokenizer</dfn> (cuts text into word-like chunks, and for byte-level BPE turns each chunk into bytes), the <dfn>model</dfn> (BPE: applies the learned merges inside each chunk) and a <dfn>post-processor</dfn> (adds special tokens such as a beginning-of-sequence marker). The <dfn>decoder</dfn> runs it backwards and gives back exactly the same text.</p>
-<ol class="sx" id="sx-hero">
-<li><b>The text.</b> "Roxy loved to climb the icy hill.": 33 characters. The model cannot read characters; everything that follows turns them into a short list of integers and back.</li>
-<li><b>UTF-8 bytes.</b> Byte-level BPE starts from bytes, so no input is ever unknown: 33 bytes, each one of the 256 base tokens (ids 1 to 256). A non-Latin character would be 2 to 4 bytes.</li>
-<li><b>Pre-tokenize.</b> GPT-2's regex (quoted under <a href="#rd-enc">Encoding</a>) cuts the bytes into 8 chunks; a space travels with the word after it, and no merge may cross a chunk boundary.</li>
-<li><b>Merge inside each chunk.</b> The learned merges apply lowest rank first: " loved" takes five merges, " the" three (merges 1, 2 and 7). <b>Predict</b> what happens to "Roxy" before it plays: the trainer never learned a merge for it, so it stays <span class="hl">four byte tokens</span> (orange); the full stop is a single byte too. 11 tokens.</li>
-<li><b>Ids.</b> 11 integers, [50, 79, 88, 89, 505, 266, 1014, 263, 3183, 1443, 14]: 33 bytes compressed 3.0 times. These integers are all the model receives.</li>
-<li><b>Embedding rows.</b> Each id selects one row of the 4,096 &times; 256 embedding matrix, so the model's input is an 11 &times; 256 array. "Roxy"'s four rows sit in the byte region at the front; " icy" (3183) was learned late.</li>
-<li><b>Output layer, tied.</b> After the six blocks, the same matrix scores all 4,096 entries for the next token: 2Vd = 2.10M FLOPs per token. Decoding runs the other way, ids to bytes to text, exactly: decode(encode(text)) == text, which the library guarantees for byte-level BPE.</li>
+<div class="s3sp"><div class="s3L">
+<section id="l1-enc-s">
+<h2><span class="num">3</span>Encoding: how is a new text cut?</h2>
+<div class="l1-def"><b>Encoding</b> cuts a text with merges that were already learned. Nothing is counted any more: apply the merge that was learned earliest, then the next earliest, until none fits. This replays the training, so a word is cut just as it was cut there. <b>Decoding</b> is the way back: put the pieces of the ids side by side.</div>
+<p><b>By hand.</b> The five-word tokenizer has never seen "hog". Two of its merges fit: "h" + "o" was merge 3, and "o" + "g" was merge 1. The earlier one goes first, which gives "h" and "og". No merge joins those two, so we are done: <b>h | og</b>.</p>
+<p>The tempting wrong idea is to read from the left and take the longest piece you know. That would give "ho" and "g". Some other tokenizers do work like that, but BPE does not.</p>
+<p>"hotdogs" is new to it as well, and comes out as <b>hot | dog | s</b>. An unknown word is written with known pieces, as we wanted.</p>
+<p><b>Now " bones" in robin.</b></p>
+<ol class="sx" id="sx-l1-enc">
+<li><b>Bytes.</b> A space and five letters. Four pairs are in robin's list of merges. The space + "b" is the earliest.</li>
+<li><b>" b" is made.</b> Next is "o" + "n".</li>
+<li><b>"on" is made, and now two merges want the same "e".</b> "one" is merge 232 and "es" is merge 58. The earlier one wins, so the "e" goes to the "s".</li>
+<li><b>"es" is made.</b> The way to " bone" is closed, because it needed "one". What fits is "on" + "es".</li>
+<li><b>"ones" is made.</b> No merge joins " b" and "ones", so the word stays in two pieces.</li>
 </ol>
-<p>Three things to read off Fig. 1. A leading space is part of the next token (<code>Ġloved</code> is " loved"; byte-level BPE writes the space byte as <code>Ġ</code> so that every byte has a printable character). "Roxy" costs four tokens while " climb" costs one, because merges are learned from frequency and the name is rare in TinyStories. And id 0 is <code>&lt;|endoftext|&gt;</code>, a <dfn>special token</dfn> that the setup reserved before training to separate stories.</p>
-<p><b>Where the ids go</b> (steps 6 and 7): id <i>i</i> selects row <i>i</i> of the embedding matrix <i>E</i> (V &times; d = 4,096 &times; 256 in the tiny GPT), and the output layer multiplies the final hidden state by a V &times; d matrix to give one score (logit) per entry. The tiny GPT <dfn>ties</dfn> the two: the output matrix is the embedding matrix ({{Press and Wolf 2016|https://arxiv.org/abs/1608.05859}}).</p>
-<details class="dp"><summary>The code that ran, and the tying in the tiny GPT <span class="mute">(provenance)</span></summary><div class="b">
-<p class="small">Encoding with the running example's tokenizer (<code>src/code/snippets.py</code>, Hugging Face <code>tokenizers</code> 0.23.3), with its real output:</p>
-<div class="tk-code" id="tk-snEncode"></div>
-<div class="tk-code tk-out" id="tk-snEncodeOut"></div>
-<p class="small">Where the tiny GPT ties its output layer to the embedding:</p>
-<div class="tk-code" id="tk-qTie"></div>
-<div class="tk-src" id="tk-qTieSrc"></div>
-</div></details>
-<div class="tk-pr"><div class="tk-q">Predict: the running story mentions Roxy the rhinoceros eleven times. How many tokens is " rhinoceros" (with its leading space) in the running example's 4,096-entry vocabulary?</div>
-<div class="tk-opts"><button>1, it is a whole word</button><button>2</button><button>3</button><button data-r="1">5</button></div>
-<div class="tk-ans" hidden><span class="meas">measured</span> 5: <code> r|hin|o|cer|os</code>. The running text's 874 characters become 255 tokens (3.43 characters per token), but rare words shatter: " rhinoceros" 5, " Roxy" and "Roxy" 4 each, " slippery" 3; every other word of the passage is 1 or 2 tokens. GPT-2's 50,257-entry vocabulary needs 228 tokens for the same text, Llama 3's 128,256 entries 222. A rarely seen word costs the model more positions, and the model must learn to assemble its meaning across them.</div></div>
+<div class="l1-def"><b>The answer to the opening question.</b> Nobody decided to cut " bones" there. Two things did it. " bones" was <b>too rare</b> in the stories to earn a merge of its own before the list was full. And "es" was learned <b>so early</b> that it takes the "e" before "one" can be made.</div>
+<p><b>Does it matter?</b> Less than it looks, because the cut is always the same. Whenever " bones" appears, robin sees 267 and 2341, so it can learn what that pair means. But it must learn it. The spelling does not tell it that " bones" is related to " bone".</p>
+<p>Two rules follow. A model must always be used with the tokenizer it was trained with, since with another list the same id is another piece. And in robin nothing is lost: decoding the ids gives back exactly the text that went in, spaces included. (Not every tokenizer promises that. Some tidy up the text first.)</p>
+<p class="l1-slogan">Training counts. Encoding only follows the order.</p>
+<details class="l1-why"><summary>Encoding in code, with the five-word tokenizer</summary>
+<pre class="l1-code">def encode(text):                   <span class="c"># merges and glue are from section 2</span>
+    w = tuple(text)
+    while True:
+        known = [p for p in zip(w, w[1:]) if p in merges]
+        if not known: return w
+        w = glue(w, *min(known, key=merges.index))   <span class="c"># the earliest merge first</span>
+
+print(encode("hog"), encode("hotdogs"))   <span class="c"># ('h', 'og') ('hot', 'dog', 's')</span></pre></details>
+<div class="l1-recap"><span class="k">So far</span> Any text can be turned into ids and back. <b>Next:</b> a model must also be told things that are not text, such as "a new story starts here". What is the id for that?</div>
 </section>
-</div></div>
+</div><div class="s3R"><div class="card" id="l1-enc-card"><p class="l1-ttl">How robin cuts " bones"</p><div class="l1-fig" id="l1-enc"></div><div class="an-ctl" id="l1-enc-ctl"></div><p class="l1-cap">Boxes are the pieces so far; the dot is the space. Under each pair of neighbours is its place in robin's list of merges, if it has one. The smallest number goes first.</p></div>
+<div class="card"><p class="l1-ttl">Cut your own text with robin's tokenizer</p><input class="l1-in" id="l1-try" type="text" maxlength="160" value=" The rhinoceros ate the bones" aria-label="Text to cut"><div class="l1-fig" id="l1-tryo" style="min-height:70px"></div><p class="l1-cap">Under each piece is its id. Try a word with and without a space in front, in capitals, or misspelled.</p></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l1-spec">
+<h2><span class="num">4</span>Special tokens: how do you tell a model something that is not text?</h2>
+<div class="l1-def">A <b>special token</b> is an id that people reserve by hand for a signal, such as "a text starts here" or "the user is speaking". It never comes out of merges.</div>
+<p>Lesson 0 put a "start" token in front of the sentence. That is robin's id 0. In training it stood before every story, so it came to mean "whatever came before is over". It is written <code>&lt;|endoftext|&gt;</code> so that people can see it. Chat models have more of them, to mark who is speaking and where an answer ends. How they make up a conversation is taught in the training course, {{Supervised fine-tuning|n:4395c17b0d0d8180a0efc2bf2b23e1d2}}.</p>
+<p>Two mistakes with special tokens are common, and often neither gives an error message.</p>
+<p><b>Trap 1: a user types the signal.</b> Many tokenizers, robin's included, look for the written form of their special tokens before they do anything else. If a user types the 13 characters <code>&lt;|endoftext|&gt;</code>, robin's tokenizer turns them into the single id 0, the real signal. In a chat, a user could type the mark that ends a message, and go on as if someone else were speaking. The cure is to encode text from outside with special tokens switched off; the same characters then become eight ordinary tokens. (Some tokenizers refuse such text by default, which is safer.)</p>
+<p><b>Trap 2: the signal is added twice.</b> Many tokenizers put the start token in front by themselves. If the program that lays out the conversation has already written one, there are two. The model then gets an opening that it never saw in training. The cure is to print the first few ids of a real input once, and look.</p>
+<p class="l1-slogan">Special tokens are signals, so user text must never be able to make one.</p>
+<div class="l1-recap"><span class="k">So far</span> Robin's list has 1 special token, 256 bytes and 3,839 merges. <b>Next:</b> somebody chose to stop at 4,096. Why not 1,000, or 100,000?</div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card"><p class="l1-ttl">Two silent mistakes</p><div class="l1-fig" id="l1-traps"></div><p class="l1-cap">Purple boxes are special tokens. Trap 1 is robin's tokenizer; trap 2 is that of Gemma 3, a model by Google, whose start token is id 2.</p></div></div></div></div>

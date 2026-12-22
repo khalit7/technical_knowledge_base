@@ -66,7 +66,7 @@
     $('tk-vsNote').innerHTML='Gemma 3\'s 262K vocabulary needs '+(100*a).toFixed(0)+'% of GPT-2\'s tokens for this text and '+(100*b).toFixed(0)+'% for English. Not a controlled experiment: each tokenizer was trained on different data, by different rules (Llama 2\'s 32K SentencePiece splits digits and adds a leading space, which is why it sits above GPT-2 on English). It shows what the deployed tokenizers do, not what vocabulary size alone does.'}
   $('tk-vsL').addEventListener('change',drawS);
   const all=()=>{drawT();hiRow();drawS()};
-  (window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER['t-voc']=window.TAB_RENDER['t-voc']||[]).push(()=>{drawT();hiRow()});RD.onRender(drawS);
-  addEventListener('resize',()=>{if(!$('t-voc').hidden){drawT();hiRow()}});RD.onResize(drawS);
+  (window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER['t-voc']=window.TAB_RENDER['t-voc']||[]).push(()=>{drawT();hiRow()});RD.onRender(drawS,'t-adv');
+  addEventListener('resize',()=>{if(!$('t-voc').hidden){drawT();hiRow()}});RD.onResize(drawS,'t-adv');
   all();
 })();
