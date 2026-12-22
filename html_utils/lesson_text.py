@@ -40,7 +40,7 @@ def summary_part(text):
     if not m:
         return ''
     rest = text[m.start():]
-    end = re.search(r'^(The course|What is still (missing|broken)|Further reading)\b', rest, re.M)
+    end = re.search(r'^(The course(?![\'\u2019]s\b)|What is still (missing|broken)|Further reading)\b', rest, re.M)
     return rest[:end.start()] if end else rest
 
 
