@@ -3,7 +3,7 @@
 Inputs (nothing is typed by hand except the stub's two default timings, checked against stub.py):
   ../world/numbers.json      the world's canonical numbers (medians of 3 repeats, with spreads)
   ../world/published.json    published numbers (Discord, Twitter, AWS, Google SRE)
-  ../num/num_data.json       the Numbers to know tab: the Virginia to London round trip (Azure, P50)
+  ../../the_map_and_the_numbers/src/num/num_data.json  the Numbers to know tab: the Virginia to London round trip (Azure, P50)
   l0_cpu.json                this lesson's own run (r_l0_cpu.py): CPU time per read of the app and of Postgres
 Outputs: l0_numbers.json (for review) and ../parts/22_js_l0_data.js (window.L0D, the figures' data).
   python3 l0_numbers.py           derive and write
@@ -16,7 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 W = os.path.join(HERE, '..', 'world')
 N = json.load(open(os.path.join(W, 'numbers.json')))
 P = json.load(open(os.path.join(W, 'published.json')))
-NUM = json.load(open(os.path.join(HERE, '..', 'num', 'num_data.json')))
+NUM = json.load(open(os.path.join(HERE, '..', '..', 'the_map_and_the_numbers', 'src', 'num', 'num_data.json')))
 CPU = json.load(open(os.path.join(HERE, 'l0_cpu.json'))) if os.path.exists(os.path.join(HERE, 'l0_cpu.json')) else None
 
 

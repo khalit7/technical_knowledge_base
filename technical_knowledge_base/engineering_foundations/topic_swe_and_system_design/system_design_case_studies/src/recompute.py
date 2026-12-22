@@ -8,7 +8,7 @@ import json, math, os
 here = os.path.dirname(os.path.abspath(__file__))
 spec = json.load(open(os.path.join(here, 'est_spec.json')))
 meas = json.load(open(os.path.join(here, 'inputs', 'pg_measured.json')))
-num = json.load(open(os.path.join(here, '..', '..', 'src', 'num', 'num_data.json')))
+num = json.load(open(os.path.join(here, '..', '..', 'the_map_and_the_numbers', 'src', 'num', 'num_data.json')))
 C = spec['consts']
 FN = {'ceil': math.ceil, 'max': max, 'min': min, 'log2': math.log2}
 

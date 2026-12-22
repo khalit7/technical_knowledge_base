@@ -1,4 +1,4 @@
-// ---- Reading, section 7: CAP and PACELC on one picture (toggle-compare of end states; illustrative balances, 69 ms from the parent's Numbers to know) ----
+// ---- Reading, section 7: CAP and PACELC on one picture (toggle-compare of end states; illustrative balances, 69 ms from the course's Numbers to know) ----
 (function(){
   const $=id=>document.getElementById(id);if(!$('rd-cap-card'))return;
   const M=[

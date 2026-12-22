@@ -4,7 +4,7 @@
 // conversations, and Little's law for how many replies are open at once. ----
 window.MSD_SERVE=(function(){
   const L=window.MSD_LAT;if(!L)return null;
-  const N=400,REP=4418,BATCH=64,GPU=REP/2,MSG=1e6*10/86400;   // the parent's chat assistant: 1 million daily users x 10 messages
+  const N=400,REP=4418,BATCH=64,GPU=REP/2,MSG=1e6*10/86400;   // the course's estimate for a chat assistant: 1 million daily users x 10 messages
   const e2e=L.e2e(N);
   return {N,REP,BATCH,GPU,MSG,e2e,tpot:L.TPOT,prefill:L.PREFILL,perUser:REP/BATCH,openStream:MSG*e2e,openWeb:MSG*.02};
 })();

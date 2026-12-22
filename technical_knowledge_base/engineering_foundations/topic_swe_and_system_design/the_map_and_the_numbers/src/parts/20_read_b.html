@@ -1,0 +1,44 @@
+<section id="mp-order">
+<h2><span class="num">2</span>In which order: the cheapest first, and what must be true before the next</h2>
+<p>Each row is a step you may never need. The middle column is the gate: do not go on until it is true. The first four rows need no new machine.</p>
+<div class="tw"><table class="mp-t"><thead><tr><th></th><th>Do this</th><th>But first, this must be true</th><th>Because</th></tr></thead><tbody>
+<tr><td class="w">1</td><td>One log line per request, and a histogram per route</td><td data-l="First">Nothing. Start here</td><td data-l="Because">Without them, every later step is a guess ([[L12]])</td></tr>
+<tr><td class="w">2</td><td>Tests for the rules that must not break, run on every change against a real Postgres</td><td data-l="First">Nothing. Before the next change</td><td data-l="Because">Every row below is a change ([[L3#l3-int]])</td></tr>
+<tr><td class="w">3</td><td>Repair the query and the statement: an index, one conditional update</td><td data-l="First">The plan shows a scan, or two requests can meet on a row</td><td data-l="Because">About 2,000 times faster inside Postgres on our 600,000 rows, for one line of SQL ([[L2#dbs-idx]])</td></tr>
+<tr><td class="w">4</td><td>A timeout on every call, a limit per kind of request, and one per user (a rate limiter, in memory while there is one copy)</td><td data-l="First">The app calls anything at all</td><td data-l="Because">The first two bound the damage of any fault, known or not ([[L11#l11-time]]); the third stops one user's script ([[L14#l14-limsec]])</td></tr>
+<tr><td class="w">5</td><td>Two replicas for the data, with a commit that waits for either; plus a backup</td><td data-l="First">Losing the last minutes would hurt. That is early</td><td data-l="Because">A backup from last night lacks today's messages. And with one replica only, writes stop when it stops ([[L9#l9-sync]])</td></tr>
+<tr><td class="w">6</td><td>More copies of the app</td><td data-l="First">The busy hour needs more than about 70% of one copy, or the app must survive losing a copy. And no copy keeps anything the others need</td><td data-l="Because">Waiting grows steeply past there ([[L5#lq-knee]], [[L6#cp-plan]])</td></tr>
+<tr><td class="w">7</td><td>A job queue</td><td data-l="First">The user can go on without the result</td><td data-l="Because">A queue makes nothing faster; it lets the user leave ([[L7#l7-queue]])</td></tr>
+<tr><td class="w">8</td><td>A cache</td><td data-l="First">The <i>database</i> is what runs out, the same questions repeat, and an old answer is allowed</td><td data-l="Because">In lesson 14 the database was not the limit, and a cache raised the most one copy could do from 6,900 clicks a second only to 7,500 ([[L14#l14-brksec]])</td></tr>
+<tr><td class="w">9</td><td>An event log such as Kafka</td><td data-l="First">Several services must read the same events, each at its own pace</td><td data-l="Because">At 222 messages a second and two readers, a table in Postgres is enough ([[L8#l8-need]])</td></tr>
+<tr><td class="w">10</td><td>Split the data over machines</td><td data-l="First">The writes, or the data, no longer fit the largest machine you can rent</td><td data-l="Because">Hard to undo, and whatever crosses the parts gets harder ([[L10#l10-shard]])</td></tr>
+<tr><td class="w">11</td><td>Your own etcd</td><td data-l="First">You run the failover yourself, or services without a common database need one lock</td><td data-l="Because">Until then a row in Postgres can be the lock ([[L10#l10-need]])</td></tr>
+</tbody></table></div>
+<p class="mp-src">The order is our recommendation, from the costs in the lessons; we did not build a system in two orders and compare.</p>
+</section>
+
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="mp-ex-card">
+<div class="mp-ttl">Fig. 2 · One small wish, taken through the map</div>
+<div class="mp-fig" id="mp-ex-svg"></div>
+<div class="mp-now" id="mp-ex-now" aria-live="polite"></div>
+<div class="an-ctl" id="mp-ex-ctl"></div>
+<p class="mp-run">Calculated, not measured, from the lessons' measured costs: 0.281 ms of a core for a read, 1,024 open files a copy. Measured in lesson 2: 65 and 3,851 reads a second (eight users in a loop, one copy, two database cores).</p>
+</div></div></div><div class="s3L">
+<section id="mp-ex">
+<h3>A worked problem: the number on the tab</h3>
+<p>The product team asks: &ldquo;Every open tab should show how many replies the user has not read yet, and keep it fresh.&rdquo; No lesson met this one. Take the app at the size of [[L6#cp-plan|lesson 6's plan]]: 1 million people a day, 222 messages and 889 reads a second at the busy hour, 8 copies. We <b>assume</b> that a tab is open for 20 minutes a day, that it asks every 10 seconds, and that this question costs as much as opening a chat.</p>
+<ol class="sx" id="sx-ex">
+<li><b>What may go wrong?</b> The number may be ten seconds old. It may even be missing. It must never delay a reply. That one sentence decides most of what follows.</li>
+<li><b>The numbers.</b> 1,000,000 &times; 20 minutes &divide; 1,440 minutes = 13,889 tabs open on average; &times; 1.92 at the busy hour = 26,667. Each asks every 10 s: <b>2,667 questions a second</b>, three times all the reads we have today.</li>
+<li><b>Which wall comes first? The query.</b> Without an index lesson 2's database managed 65 such reads a second; we need 2,667. With the index it managed 3,851, through a single copy of the app. So the index is not a detail here. It is the design.</li>
+<li><b>What fills up next? The app.</b> 2,667 &times; 0.281 ms = 0.75 of a core, on top of 3.19. At 70% busy that is 6 copies, and with spares for a lost zone 9. <b>One more copy</b>, at about 5 cents an hour, beside a bill of $42.10.</li>
+<li><b>Not a cache.</b> The database is not what runs out, and at this rate one more copy is cheaper than a second place where the number can be wrong.</li>
+<li><b>Not an open connection per tab, yet.</b> The server would tell the tab. But a copy may hold 1,024 open files, so 26,667 tabs need at least 27 copies, or a higher limit and a new load test. Asking costs one, if the load balancer keeps the tabs' connections and reuses a few to each copy. (If every tab's connection reached the app and stayed open for uvicorn's usual 5 s, that would be 2,667 &times; 5 = about 13,300 open, too many for 9 copies.)</li>
+<li><b>And when something breaks?</b> The question gets a short timeout and a small limit of its own, and is refused first. If all tabs tried again at once after an outage, they could keep it down, so each waits a random time. An old number stays on the screen; replies go on.</li>
+<li><b>At ten times the people?</b> 86 copies in place of 69 without the number. At 10 connections each, even the 69 want 690 of Postgres's 200, so a shared pool was due at 21 copies anyway. Asking every 60 seconds needs 72 copies: most of the cost is gone, for an older number.</li>
+</ol>
+</section>
+</div></div>
+<p><b>What to say in one breath:</b> &ldquo;It may be ten seconds old, so the tab asks every ten seconds. That is 2,667 reads a second, which is one index and one more copy of the app. I would not add a new kind of box, and I would measure the query first.&rdquo; Then name the weak spot yourself: the 20 minutes are a guess.</p>
+<details class="mp-why"><summary>Which of these numbers would you check before trusting the answer?</summary><p>The cost of the question. We borrowed it from opening a chat, whose index leads straight to a few rows. Counting unread replies over all of a user's chats is a different query, and if it reads 200 rows in place of 6 it costs more. The cheap repair is known from [[L2]]: put the index on exactly what is asked. The second is the 20 minutes, which your own logs can answer.</p></details>
+<p class="mp-src">Inputs: [[L6#cp-plan]] (rates, core time, copies, connections and the 21 copies, the bill, a copy at $0.0504 an hour), [[L2#dbs-idx]] (the read with and without its index), [[L11#l11-casc]] (1,024 files). The 5 s are uvicorn's default for an idle connection.</p>

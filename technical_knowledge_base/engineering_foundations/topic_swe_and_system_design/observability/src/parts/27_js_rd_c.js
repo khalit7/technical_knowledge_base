@@ -15,7 +15,7 @@
   const keep=D.sampling.tail_kept/D.sampling.incident_traces,C=window.OBS_COST;
   const cpu=D.bench.one_request_all_telemetry*1e-6*N/86400;
   const rows=[
-    ['Messages a day','10,000,000','parent root\'s estimate'],
+    ['Messages a day','10,000,000','estimate in Numbers to know'],
     ['Spans per message (measured)',fmt(spr),'chat-api 6, retrieval 2'],
     ['Spans per 30 days, unsampled',fmt(spm/1e9,1)+' billion','above Honeycomb Pro\'s 750 million a month'],
     ['... tail-sampled as in the demo',fmt(spm*keep/1e6)+' million','keeps '+fmt(100*keep,1)+'%, the incident-phase share; normal traffic keeps less'],

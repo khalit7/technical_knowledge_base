@@ -1,0 +1,2 @@
+// written by worked.py: the worked problem of section 2
+window.SM15={"tabs_avg":13889,"tabs":26667,"ask":2667,"times_reads":3.0,"got_scan":65,"got_idx":3851,"idle5":13333,"idle5_copy":1481,"core_base":3.19,"core_badge":0.75,"core_sum":3.94,"copies_base":8,"need_with":6,"copies_with":9,"ask60":444,"push":27,"ten_core_badge":7.5,"ten_core":39.4,"ten_copies":86,"ten_copies_plain":69,"ten_conn_plain":690,"ten_copies_60":72,"pool_full":21,"copy_share_pct":0.12};

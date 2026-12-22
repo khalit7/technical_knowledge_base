@@ -2,14 +2,14 @@
 (function(){
   const box=document.getElementById('rd-lad-svg'),tbl=document.getElementById('rd-lad-tbl');if(!box)return;
   const L=CA.layers,P=CA.pg;
-  const SWE='https://app.notion.com/p/3c65c17b0d0d81048ae0dd14ac399b4d';
+  const SWE='https://app.notion.com/p/43e5c17b0d0d81069f9ee581466a1cbc';
   const a=(t,u)=>'<a href="'+u+'" target="_blank" rel="noopener noreferrer">'+t+'</a>';
   // [layer, seconds, kind (hit | miss), holds, who invalidates, source html]
   const R=[
-    ['CPU L1 cache',0.98e-9,'hit','64-byte lines, tens of KB per core','hardware',a('measured, M1 Pro (Numbers to know)',SWE)],
-    ['CPU L2 cache',5.63e-9,'hit','MBs per core cluster','hardware',a('measured, M1 Pro (Numbers to know)',SWE)],
+    ['CPU L1 cache',0.98e-9,'hit','64-byte lines, tens of KB per core','hardware','measured on an M1 Pro laptop, October 2026'],
+    ['CPU L2 cache',5.63e-9,'hit','MBs per core cluster','hardware','measured on an M1 Pro laptop, October 2026'],
     ['In-process cache: Python dict hit',L.dict_ns*1e-9,'hit','objects in one process','you, once per process','measured here (<code>m_layers.py</code>)'],
-    ['RAM read that misses the CPU caches',126e-9,'miss','everything in memory','',a('measured, M1 Pro, 512 MiB working set',SWE)],
+    ['RAM read that misses the CPU caches',126e-9,'miss','everything in memory','','measured on an M1 Pro laptop, October 2026, 512 MiB working set'],
     ['OS page cache: 8 KiB file read',L.pagecache_us*1e-6,'hit','file blocks in free RAM','the kernel','measured here'],
     ['SSD random read (NVMe)',102e-6,'miss','','',a('Callaghan, 2025 (Numbers to know)',SWE)],
     ['Redis GET (shared cache), local',P.costs.redis_get.median_ms*1e-3,'hit','values for every app server','you','measured here, loopback; add a network round trip in production'],

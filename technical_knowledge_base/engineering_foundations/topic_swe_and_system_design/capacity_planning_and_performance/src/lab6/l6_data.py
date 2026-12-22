@@ -3,7 +3,7 @@
   the course world           src/world/numbers.json (canonical runs: request, knee, cache)
   the inference course       its world's numbers.json (vllm.sweep: Qwen2.5-7B on one RTX 5090, 512 in, 256 out)
   prices                     hardware lesson 13's src/sizing.py (PRICE, RunPod, read 2026-12-18) and the course root's
-                             src/num/num_data.json (m7i.xlarge, Vantage, read 2026-10-04)
+                             the_map_and_the_numbers/src/num/num_data.json (m7i.xlarge, Vantage, read 2026-10-04)
   Wikipedia                  src/inputs/wiki_hourly.json (fetch_peaks.py, fetched 2026-10-04)
 Writes src/out/l6.json ({"tokens": {...}}, filled into the page as @NAME@) and src/parts/22_js_l6_data.js (window.L6).
 The capacity plan's arithmetic is here (plan()); the planner widget repeats it in the page from the same inputs."""
@@ -29,7 +29,7 @@ assert L5_OP["good_share"]["median"] == 1.0 and L5["target"] == {"ttft_ms": 500.
 L5_NEXT = next(p for p in L5["open"] if p["rate"] == 14)
 HW = open(os.path.join(KB, "systems_and_performance/topic_hardware/choosing_and_sizing/src/sizing.py")).read()
 PRICE = json.loads(re.search(r"^PRICE = (\{.*\})$", HW, re.M).group(1).replace("'", '"'))
-ROOTNUM = json.load(open(os.path.join(COURSE, "src/num/num_data.json")))
+ROOTNUM = json.load(open(os.path.join(COURSE, "the_map_and_the_numbers/src/num/num_data.json")))
 M7I = next(p["v"] for p in ROOTNUM["prices"] if p["lab"].startswith("m7i.xlarge"))
 WIKI = json.load(open(os.path.join(SRC, "inputs/wiki_hourly.json")))
 

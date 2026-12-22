@@ -1,4 +1,4 @@
-// ---- Reading: box-row diagrams (drawer adapted from the parent root's 22_js_rd_one.js): the metric ladder (s1) and the LLM design ladder (s6); the model layer (s7) is the 3D stage in 37_js_sc_llm.js ----
+// ---- Reading: box-row diagrams (drawer adapted from the old course map): the metric ladder (s1) and the LLM design ladder (s6); the model layer (s7) is the 3D stage in 37_js_sc_llm.js ----
 (function(){
   const SC=['--mute','--c1','--c2','--c3','--c4','--c5','--c6'];
   function wrap(s,max){const w=s.split(' '),out=[];let l='';w.forEach(x=>{if(l&&(l+' '+x).length>max){out.push(l);l=x}else l=l?l+' '+x:x});if(l)out.push(l);return out}

@@ -1,5 +1,5 @@
 // ---- Reading, section 4: the latency budget of one chat reply, drawn to scale, one slider (output tokens) ----
-// TTFT = 0.09 s prefill (derived, parent's Scale simulator) with an empty queue; TPOT = 64 / 4,418 s (4,418 tokens/s per 2-GPU replica shared by 64 streams)
+// TTFT = 0.09 s prefill (derived, the course's Scale simulator) with an empty queue; TPOT = 64 / 4,418 s (4,418 tokens/s per 2-GPU replica shared by 64 streams)
 window.MSD_LAT=(function(){const PREFILL=0.09,TPOT=64/4418;
   const e2e=n=>PREFILL+(n-1)*TPOT;return {PREFILL,TPOT,e2e}})();
 (function(){

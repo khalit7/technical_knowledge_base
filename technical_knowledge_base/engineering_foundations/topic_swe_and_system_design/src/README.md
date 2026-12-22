@@ -1,5 +1,9 @@
 # Topic: swe-and-system-design: source
 
+## The old map and the tools left (2026-12-22)
+
+The Advanced tab (the topic's old six-wall map) and the tabs Scale simulator, Numbers to know and Case files moved to the course's last page, `../the_map_and_the_numbers/`, by its `src/root_change.py` (what went where, unit by unit: its `src/root_units.json` and `src/root_change.md`). Their data scripts (`num/`, `sim/`, `cases/`) are in that page's `src/`. Everything below that speaks of those tabs describes earlier versions.
+
 ## Review round 6 and final polish (2026-12-20)
 
 Scores: opening 5, sections 1 to 6 and 8 at 4, section 7 at 3; the expert found two errors, both fixed. Reports in `review/` (paths scrubbed).
