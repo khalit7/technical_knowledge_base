@@ -12,7 +12,7 @@ WD=../../src/world   # the course's shared engine (MW) and drawings (MWD)
 { cat $P/01_head.html $P/02_split.html $P/03_pz_css.html
   python3 -B page_text.py $P/10_header.html $reads $P/30_tab_adv_a.html || exit 1
   cat $(ls $P/30_tab_adv_[b-z].html | LC_ALL=C sort); echo '</div>'
-  cat $P/31_tab_lab.html $P/39_tab_more.html
+  cat $P/39_tab_more.html
   echo '<div id="jsErr" hidden style="margin:12px 0;padding:10px 12px;border:1px solid #c2703a;border-radius:8px;font:13px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap"></div>'
   cat $P/05z_errbox.js.html
   for f in $WD/world.js $WD/world_draw.js; do echo "<script>/* world: $(basename $f) */"; cat "$f"; echo '</script>'; done

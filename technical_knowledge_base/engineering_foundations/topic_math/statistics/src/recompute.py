@@ -13,7 +13,7 @@ from scipy import stats
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 S = {k: json.load(open(os.path.join(HERE, "inputs", "sims_%s.json" % k)))
-     for k in ("grid", "anim", "clt", "boot", "entropy", "conc", "peek", "cv")}
+     for k in ("grid", "anim", "clt", "boot", "entropy", "conc", "cv")}
 E = {}
 def put(k, v, nd=4):
     E[k] = round(float(v), nd) if isinstance(v, (float, np.floating)) else v
@@ -87,39 +87,9 @@ for k in ("counts", "H_plugin", "H_boot_mean", "H_boot_bias", "H_boot_corrected"
 put("boot_distinct_n3", math.comb(5, 3), 0); put("boot_distinct_n30", math.comb(59, 30), 0)
 put("boot_p_left_out", (1 - 1 / 30) ** 30, 3); put("boot_p_left_out_inf", math.exp(-1), 3)
 
-# ---- section 7 and 8: tests ----
-put("coin_one", 11 / 1024, 5); put("coin_two", 22 / 1024, 4)
-put("mcn1_chi", 25 / 55, 4); put("mcn1_p", stats.chi2.sf(25 / 55, 1), 3)
-put("mcn2_chi", 225 / 45, 2); put("mcn2_p", stats.chi2.sf(5.0, 1), 4)
-put("mcn2_cc", 196 / 45, 3); put("mcn2_cc_p", stats.chi2.sf(196 / 45, 1), 4)
-put("mcn2_exact", min(1.0, 2 * stats.binom.cdf(15, 45, 0.5)), 4)
-put("chi_crit", stats.chi2.ppf(0.95, 1), 2)
-put("paired_se", math.sqrt(55 - 25 / 500) / 500, 5); put("paired_hw", z975 * math.sqrt(55 - 25 / 500) / 500, 4)
+# ---- section 5: the unpaired error bar of a 1-point gap (tests and power: lesson 17) ----
 put("unpaired_se", math.sqrt(2 * 0.25 / 500), 4); put("unpaired_hw196", z975 * math.sqrt(2 * 0.25 / 500), 4)
 put("unpaired_hw2", 2 * math.sqrt(2 * 0.25 / 500), 4)
-# power and sample size: two-sided z test, effect 0.5 sd, power 0.8
-zb = stats.norm.ppf(0.8); put("z80", zb, 4)
-put("n_power", ((z975 + zb) / 0.5) ** 2, 2)
-put("power_n30_d05", Phi(0.5 * math.sqrt(30) - z975) + Phi(-0.5 * math.sqrt(30) - z975), 3)
-# permutation: the sign-flip test on the 8 differences used on the page
-dif = np.array([0.31, -0.12, 0.25, 0.40, 0.05, 0.18, -0.07, 0.22])
-obs = dif.mean(); cnt = 0
-for mask in range(256):
-    sg = np.array([1 if (mask >> i) & 1 == 0 else -1 for i in range(8)])
-    if abs((sg * dif).mean()) >= abs(obs) - 1e-12: cnt += 1
-put("perm_mean", obs, 4); put("perm_count", cnt, 0); put("perm_p", cnt / 256, 4)
-tt = stats.ttest_1samp(dif, 0.0); put("perm_t", tt.statistic, 3); put("perm_t_p", tt.pvalue, 4)
-# multiple comparisons
-put("fwer20", 1 - 0.95 ** 20, 4); put("bonf20", 0.05 / 20, 4)
-pv = [0.001, 0.008, 0.012, 0.019, 0.030, 0.041, 0.045, 0.21, 0.50, 0.80]; m = len(pv)
-put("mc_raw", sum(v < 0.05 for v in pv), 0); put("mc_bonf", sum(v <= 0.05 / m for v in pv), 0)
-holm = 0
-for k, v in enumerate(sorted(pv)):
-    if v <= 0.05 / (m - k): holm += 1
-    else: break
-put("mc_holm", holm, 0)
-bh = max([k + 1 for k, v in enumerate(sorted(pv)) if v <= (k + 1) * 0.05 / m] or [0]); put("mc_bh", bh, 0)
-E["peek"] = S["peek"]["rate"]
 
 # ---- section 10: concentration and generalisation ----
 put("markov_tiny", mu / L[2], 4); put("markov_true", p[2], 3)
@@ -158,16 +128,6 @@ put("mle_H_plugin", float(-(ph[ph > 0] * np.log(ph[ph > 0])).sum()), 3)
 for k_, n_ in ((9, 10), (90, 100), (900, 1000)):
     q = k_ / n_; put("mle_coin_info_%d" % n_, n_ / (q * (1 - q)), 1); put("mle_coin_se_%d" % n_, math.sqrt(q * (1 - q) / n_), 4)
 put("mle_wald_lo_10", 0.9 - z975 * math.sqrt(0.09 / 10), 3); put("mle_wald_hi_10", 0.9 + z975 * math.sqrt(0.09 / 10), 3)
-# A/B test, two proportions: baseline 10%, detect +1 point, alpha 0.05 two-sided, power 0.8
-p1, p2 = 0.10, 0.11
-put("ab_n_per_arm", (z975 + zb) ** 2 * (p1 * (1 - p1) + p2 * (1 - p2)) / (p2 - p1) ** 2, 0)
-put("ab_n_per_arm_half", (z975 + zb) ** 2 * (p1 * (1 - p1) + 0.105 * (1 - 0.105)) / 0.005 ** 2, 0)
-put("ab_n_per_arm_raw", (z975 + zb) ** 2 * (p1 * (1 - p1) + p2 * (1 - p2)) / (p2 - p1) ** 2, 3)
-put("ab_n_per_arm_half_raw", (z975 + zb) ** 2 * (p1 * (1 - p1) + 0.105 * (1 - 0.105)) / 0.005 ** 2, 3)
-put("ab_zsum2", (z975 + zb) ** 2, 3)
-put("power_n32_d05", Phi(0.5 * math.sqrt(32) - z975) + Phi(-0.5 * math.sqrt(32) - z975), 3)
-put("power_n10_d05", Phi(0.5 * math.sqrt(10) - z975) + Phi(-0.5 * math.sqrt(10) - z975), 3)
-put("power_n100_d05", Phi(0.5 * math.sqrt(100) - z975) + Phi(-0.5 * math.sqrt(100) - z975), 3)
 # regression as statistics: y = the eight numbers of section 3 against x = 1..8 (illustrative)
 xr = np.arange(1, 9, dtype=float); yr = x.copy()
 Sxx = float(((xr - xr.mean()) ** 2).sum()); Sxy = float(((xr - xr.mean()) * (yr - yr.mean())).sum())

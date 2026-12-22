@@ -32,6 +32,3 @@ ST.Phi=x=>{// Abramowitz and Stegun 7.1.26 erf, |error| < 1.5e-7
   }
   sl.addEventListener('input',draw);RD.onAdv(draw);RD.onAdvResize(draw);draw();
 })();
-// ---- Mistakes: peeking table (SD.peek from sims.py) ----
-(function(){const t=document.getElementById('rd-peek-tab');if(!t)return;const P=SD.peek.rate;
-  t.innerHTML='<tr><th>Looks, equally spaced up to n = 100</th>'+Object.keys(P).map(k=>'<th class="num">'+k+'</th>').join('')+'</tr><tr><td>False-positive rate</td>'+Object.keys(P).map(k=>'<td class="num">'+ST.pct(P[k])+'</td>').join('')+'</tr>';})();

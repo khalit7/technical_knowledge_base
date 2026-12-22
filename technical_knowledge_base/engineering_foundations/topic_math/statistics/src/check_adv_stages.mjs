@@ -47,7 +47,6 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     const cols = await p.$$eval('.s3sp', xs => xs.map(x => getComputedStyle(x).display));
     if (cols.some(c => c !== 'grid')) problems.push(`${tag}: a split is not two columns`);
   }
-  if (width === 1400) { await p.click('#tabs button[data-t="t-lab"]'); await wait(300); const c = await p.$$eval('#t-lab .s3sp', xs => xs.map(x => getComputedStyle(x).display)); if (!c.length || c.some(d => d !== 'grid')) problems.push(`${tag}: lab split not two columns`); await p.screenshot({ path: `${shots}/x-tab-t-lab-${scheme}-${width}.png` }); await p.click('#tabs button[data-t="t-adv"]'); await wait(300); }
   // autoplay on view
   for (const id of STAGES) {
     await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(2200);

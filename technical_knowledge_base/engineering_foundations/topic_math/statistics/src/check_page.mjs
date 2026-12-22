@@ -1,6 +1,6 @@
 // Click every control of ../index.html at 390 dark and 920 light; compare the page's JavaScript numbers with expected.json
 // (from recompute.py) and check that the numbers written in the text appear. Card screenshots go to ../.shots/check-*.png.
-// Covers the page's first version, now the Advanced tab, and the lab; the lesson itself: check_stages.mjs and check_numbers.py.
+// Covers the page's first version, now the Advanced tab; the lesson itself: check_stages.mjs and check_numbers.py.
 // usage (from the repo root): node technical_knowledge_base/engineering_foundations/topic_math/statistics/src/check_page.mjs
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -28,18 +28,14 @@ const must = [
   f(E.t4, 3), f(E.t29, 3), f(E.se500, 3), f(E.se2000, 3), f(E.hw500_196, 3), f(E.hw500_2se, 3), f(E.be_C, 4), f(E.logn_skew, 2), 
   f(E.boot_p_left_out * 100, 1), f(E.boot_p_left_out_inf * 100, 1), String(E.boot_distinct_n3),
   f(E.boot_tiny30_H_plugin, 3), f(E.boot_tiny30_H_boot_mean, 3), f(-E.boot_tiny30_H_boot_bias, 3), f(E.boot_tiny30_H_boot_corrected, 3),
-  f(E.coin_one, 3), f(E.coin_two, 3), f(E.mcn1_chi, 2), f(E.mcn1_p, 2), f(E.mcn2_p, 3), f(E.mcn2_cc, 2), f(E.mcn2_cc_p, 3), f(E.mcn2_exact, 3), f(E.chi_crit, 2),
-  f(E.paired_se, 4), f(E.paired_hw, 3), f(E.unpaired_se, 4), f(E.unpaired_hw196, 3), f(E.z80, 4), f(E.n_power, 1), f(E.power_n30_d05 * 100, 1),
-  f(E.perm_mean, 4), String(E.perm_count), f(E.perm_p, 4), f(E.perm_t, 3), f(E.perm_t_p, 3), f(E.fwer20, 2), f(E.bonf20, 4),
+  f(E.unpaired_se, 4), f(E.unpaired_hw196, 3),
   f(E.markov_tiny, 3), f(E.markov_true, 3), f(E.hoeff500, 2), f(E.hoeff_n, 1), f(E.clt500, 3), f(E.exact500, 3), f(E.gen_single, 4), f(E.gen_million, 4), f(E.cos_sd_1024, 3),
   '86.9', '87.1', '86.5', f(E.cv.err_avg_n, 3), f(E.cv.sd_est, 3), f(E.cv.mean_naive_se, 3), 
   f(E.bayes_post_mean, 3), f(E.bayes_ci_lo, 3), f(E.bayes_ci_hi, 3), f(E.bayes_p_gt_half, 3), f(E.bf_ev0, 5), f(E.bf_ev1, 4), f(E.bf10, 2), f(E.bf_post_h0, 3),
   f(E.overlap_sep, 2), f(E.overlap_needed, 2), f(E.overlap_p, 4),
   f(E.grid_normal_30_t * 100, 1), f(E.grid_tiny_30_t * 100, 1), f(E.grid_lognormal_5_t * 100, 1), f(E.grid_lognormal_30_t * 100, 1), f(E.grid_lognormal_30_pct * 100, 1), f(E.grid_lognormal_30_bca * 100, 1),
   f(E.grid_t3_10_bca * 100, 1), f(E.grid_t3_10_t * 100, 1), String(E.anim.normal30.cov_t), String(E.anim.tiny30.cov_t), String(E.anim.lognormal5.cov_t), String(E.anim.lognormal5.cov_z),
-  f(E.peek['10'] * 100, 1), f(E.peek['100'] * 100, 1),
   f(E.mle_se_cat, 4), f(E.mle_H_plugin, 3), f(E.mle_coin_info_10, 1), f(E.mle_coin_se_10, 4), f(E.mle_coin_se_100, 3), f(E.mle_coin_se_1000, 4), f(E.mle_wald_lo_10, 3), f(E.mle_wald_hi_10, 3),
-  f(E.power_n32_d05 * 100, 1), f(E.power_n10_d05 * 100, 1), f(E.ab_zsum2, 3), Math.ceil(E.ab_n_per_arm_raw).toLocaleString('en'), Math.ceil(E.ab_n_per_arm_half_raw).toLocaleString('en'),
   f(E.reg_b1, 4), f(E.reg_b0, 3), f(E.reg_rss, 3), f(E.reg_s, 3), f(E.reg_se_b1, 4), f(E.t6, 3), f(E.reg_t, 2), f(E.reg_p, 4), f(E.reg_ci_lo, 3), f(E.reg_ci_hi, 3),
   f(E.reg_ridge_b1_1, 4), f(E.reg_ridge_b1_10, 4), f(E.reg_ridge_b1_42, 4), f(E.reg_ridge_tau_1, 3), f(E.reg_ridge_tau_10, 3), f(E.reg_ridge_tau_42, 3),
   f(E.conj_scep_mean, 3), f(E.conj_scep_lo, 3), f(E.conj_scep_hi, 3), f(E.conj_scep_pgt, 3), f(E.conj_jeff_mean, 3), f(E.conj_jeff_lo, 3), f(E.conj_jeff_hi, 3)];
@@ -94,30 +90,13 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   for (let i = 0; i <= 16; i++) { await scrub('rd-conc-n', i); await noBad('#rd-conc-cnt', 'conc ' + i) }
   await scrub('rd-conc-n', 10); { const t = await txt('#rd-conc-cnt'); ok(t.includes(E.exact500.toPrecision(3).replace(/0+$/, '')) && t.includes(E.hoeff500.toPrecision(3)) && t.includes(E.clt500.toPrecision(3)), 'conc at 500: ' + t) }
   await shot('#rd-conc-card', 'conc');
-  // peek table
-  { const t = await txt('#rd-peek-tab'); ok(t.includes((100 * E.peek['10']).toFixed(1) + '%'), 'peek table') }
-
-  // CI and test lab: every population, n and method set
-  await click('#tabs button[data-t="t-lab"]');
-  for (const d of ['normal', 'tiny', 'exponential', 'lognormal', 't3', 'pareto25']) {
-    await click('#lab-dist button[data-m="' + d + '"]');
-    for (const n of ['5', '10', '20', '30', '50', '100', '200']) { await click('#lab-n button[data-m="' + n + '"]'); await noBad('#lab-tab', 'lab ' + d + n) }
-  }
-  await click('#lab-dist button[data-m="lognormal"]'); await click('#lab-n button[data-m="5"]');
-  { const t = await txt('#lab-tab'); ok(t.includes((100 * E.grid_lognormal_5_t).toFixed(1) + '%') && t.includes((100 * E.grid_lognormal_5_bca).toFixed(1) + '%'), 'lab lognormal 5') }
-  for (const m of ['z', 'pct']) await p.$eval('#lab-meth input[value="' + m + '"]', e => { e.click() });
-  await noBad('#lab-tab', 'lab after unchecking'); await shot('#lab-card', 'lab');
-  for (const m of ['z', 'pct']) await p.$eval('#lab-meth input[value="' + m + '"]', e => { e.click() });
   // (the double-descent card moved to the Regularisation page on 2026-10-26; its checks moved with it)
-  await click('#tabs button[data-t="t-adv"]');
   // new Reading figures (2026-10-24): every control, no NaN, numbers equal recompute.py
   for (const m of ['10', '100', '1000']) { await click('#rd-ll-seg button[data-m="' + m + '"]'); const t = await txt('#rd-ll-cnt'); ok(!/NaN|undefined|Infinity/.test(t) && t.includes(E['mle_coin_se_' + m].toFixed(4)), 'll ' + m + ': ' + t) }
   { await click('#rd-ll-seg button[data-m="10"]'); const t = await txt('#rd-ll-cnt'); ok(t.includes(E.mle_wald_lo_10.toFixed(3)) && t.includes(E.mle_wald_hi_10.toFixed(3)), 'll wald') }
-  for (const n of [4, 10, 30, 32, 100]) { await scrub('rd-pow-n', n); const t = await txt('#rd-pow-cnt'); ok(!/NaN|undefined/.test(t), 'pow ' + n); const want = { 10: E.power_n10_d05, 30: E.power_n30_d05, 32: E.power_n32_d05, 100: E.power_n100_d05 }[n]; if (want != null) ok(t.includes((100 * want).toFixed(1) + '%'), 'power at ' + n + ': ' + t) }
   for (const m of ['unif', 'scep', 'jeff']) { await click('#rd-post-seg button[data-m="' + m + '"]'); const t = await txt('#rd-post-cnt'); ok(t.includes(E['conj_' + m + '_mean'].toFixed(3)) && t.includes(E['conj_' + m + '_lo'].toFixed(3)) && t.includes(E['conj_' + m + '_pgt'].toFixed(3)), 'posterior ' + m + ': ' + t) }
   for (const l of [0, 1, 10, 42, 100]) { await scrub('rd-reg-l', l); const t = await txt('#rd-reg-cnt'); ok(!/NaN|undefined/.test(t), 'reg ' + l); if (l === 0) ok(t.includes(E.reg_b1.toFixed(4)), 'reg ols'); if ([1, 10, 42].includes(l)) ok(t.includes(E['reg_ridge_b1_' + l].toFixed(4)) && t.includes(E['reg_ridge_tau_' + l].toFixed(3)), 'ridge ' + l + ': ' + t) }
-  { const t = await p.$eval('#rd-perm-svg', e => e.textContent); ok(t.includes(E.perm_count + ' of 256'), 'perm count: ' + t.slice(0, 60)) }
-  for (const id of ['rd-est-svg', 'rd-ss-svg', 'rd-null-svg', 'rd-bh-svg', 'rd-fold-svg']) ok(await p.$eval('#' + id, e => !!e.querySelector('svg')), 'figure drawn ' + id);
+  for (const id of ['rd-est-svg', 'rd-ss-svg', 'rd-fold-svg']) ok(await p.$eval('#' + id, e => !!e.querySelector('svg')), 'figure drawn ' + id);
   await click('#tabs button[data-t="t-more"]'); await click('#tabs button[data-t="t-adv"]');
   const box = await p.$eval('#jsErr', e => e.hidden); ok(box, 'error box hidden ' + tag);
   ok(errs.length === 0, 'console errors ' + tag + ': ' + errs.join(' | '));

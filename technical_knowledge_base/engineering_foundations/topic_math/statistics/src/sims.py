@@ -3,14 +3,14 @@
 
 Run from src/ (outside the repo's uv project):
   uv run --no-project --with numpy==2.5.3 --with scipy==1.18.1 python sims.py [part ...]
-Parts: grid anim clt boot conc peek cv entropy (default: all). Each part rewrites only its own key.
+Parts: grid anim clt boot conc cv entropy (default: all). Each part rewrites only its own key.
 """
 import json, math, os, sys, time
 import numpy as np
 from scipy import stats
 
 IN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "inputs")
-parts = sys.argv[1:] or ["grid", "anim", "clt", "boot", "conc", "peek", "cv", "entropy"]
+parts = sys.argv[1:] or ["grid", "anim", "clt", "boot", "conc", "cv", "entropy"]
 
 # ---------------- the tiny model (root page): loss of a sampled next word ----------------
 z = np.array([2.0, 1.0, 0.0]); P = np.exp(z) / np.exp(z).sum()
@@ -206,20 +206,6 @@ if "conc" in parts:
         co["exact"].append(float(pk[np.abs(k / n - 0.5) >= 0.05 - 1e-12].sum()))
     co["exact"] = [float("%.6g" % v) for v in co["exact"]]
     put("conc", co); print("conc", co["exact"][ns.index(500)])
-
-# ---------------- part peek: optional stopping (testing as the data arrive) ----------------
-if "peek" in parts:
-    rng = np.random.default_rng(1969); R, N = 200000, 100
-    looks = {1: 100, 2: 50, 5: 20, 10: 10, 20: 5, 50: 2, 100: 1}
-    hit = {k: np.zeros(R, bool) for k in looks}
-    for a in range(0, R, 20000):
-        S = np.cumsum(rng.standard_normal((20000, N)), 1)
-        Z = np.abs(S) / np.sqrt(np.arange(1, N + 1))  # z statistic with known sigma = 1 after m observations
-        for k, step in looks.items():
-            at = np.arange(step, N + 1, step) - 1
-            hit[k][a:a + 20000] = (Z[:, at] > 1.959964).any(1)
-    pk = {"R": R, "N": N, "rate": {str(k): round(float(v.mean()), 4) for k, v in hit.items()}}
-    put("peek", pk); print("peek", pk)
 
 # ---------------- part cv: what a naive cross-validation interval covers ----------------
 if "cv" in parts:

@@ -1,4 +1,4 @@
-// ---- CI and test lab (data: SD.grid from sims.py) ----
+// ---- Power lab (from lesson 16's CI and test lab; data: SD.grid from sims.py) ----
 (function(){
   const G=SD.grid,card=document.getElementById('lab-card');if(!card)return;
   const M={z:['z','var(--c4)'],t:['t','var(--c1)'],pct:['percentile','var(--c2)'],bca:['BCa','var(--c3)']};

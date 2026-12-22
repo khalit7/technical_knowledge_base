@@ -1,0 +1,4 @@
+# Figures
+- `nu` twenty bars, then a growing histogram of sign-flipped averages; `pv` 200 dots; `pa` two bars, joined losses, gains; `ivf` four reports (still, illustration); `po` null and real t statistics at four sizes; `cl` twenty stories, 109 sets; `ma` three rounds of twenty equal rivals and the best of twenty; `pe` twenty growing tests, false alarms; `mt` right or wrong in proportion, then 450 coins; `ab` the table's rows, what they are, five seeds each.
+- Considered and left out: a live sign-flip machine (the stepper shows the same thing with fixed numbers that the text can quote); a slider for power (the Power lab and A1 have one).
+- Section 5 has two steppers: `be` (bells on one axis in standard errors, marks at 0, 1.960 and 2.802: where the true gain must lie) and `po` (the simulated tests of 10 to 40 words).

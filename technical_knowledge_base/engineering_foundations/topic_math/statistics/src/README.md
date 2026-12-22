@@ -1,20 +1,20 @@
 # src: Averages and error bars (lesson 16)
 
-Page prefixes `er` (Reading figures and sections) and `pz` (lesson styles shared with lesson 12), `rd-`, `stg-`, `lab-` (the earlier page), storage key `stat-tab`. Plan: `lesson_plan.md`. Figure ideas: `viz_ideas.md`.
+Page prefixes `er` (Reading figures and sections) and `pz` (lesson styles shared with lesson 12), `rd-`, `stg-` (the earlier page), storage key `stat-tab`. Plan: `lesson_plan.md`. Figure ideas: `viz_ideas.md`.
 
 - **Build**: `bash src/build.sh`: `parts/`, the course's world scripts (`../../src/world`), maths written as `$...$` and printed code in the new parts (`page_text.py`), LaTeX of the earlier parts (`tex2mathml.mjs`), links (`{{text|url}}`).
 - **Numbers of the lesson**: `CUDA_VISIBLE_DEVICES="" OMP_NUM_THREADS=4 python -B compute.py` (torch, numpy, scipy, CPU, under half a minute; needs the course's trained weights) writes `out/numbers.json`, `out/blocks.json` (the printed code of `build_it.py` with its real output) and `parts/22_js_er_data.js`. `grown.py` gives the grown model's loss and story number for every held-out word. `cv_coverage.py` writes `out/cv.json` for section A13.
-- **Numbers of the Advanced tab and the lab**: `sims.py`, `recompute.py`, `mk_stage.py`, `mk_data.py`, as described in the dated sections below.
+- **Numbers of the Advanced tab**: `sims.py`, `recompute.py`, `mk_stage.py`, `mk_data.py`, as described in the dated sections below.
 - **Checks of the lesson**: `python -B src/check_numbers.py`; `node src/check_stages.mjs [shots dir]` (nine steppers, two still figures, the browser's 100 tests against compute.py's, five old anchors opening the Advanced tab).
-- **Checks of the Advanced tab and the lab**: `node src/check_page.mjs`; `node src/check_adv_stages.mjs [shots dir]` (about two minutes).
+- **Checks of the Advanced tab**: `node src/check_page.mjs`; `node src/check_adv_stages.mjs [shots dir]` (about two minutes).
 
 ## Rebuilt as lesson 16 (2026-12-22)
 - **Why**: the earlier page ("Statistics for ML") assumed a reader who knew the subject and covered estimation, tests, Bayes and regression at once. This lesson uses only lessons 0 to 4 and 12, and one question: how far can you trust an average loss?
-- **Reading time** (`audit_pages.mjs`, 230 words a minute): Reading 33 min plus 6 closed before, 35 plus 7 now (30 before review round 1). Advanced 37 plus 6 (new tab), CI and test lab 1, Further reading 4.
+- **Reading time** (`audit_pages.mjs`, 230 words a minute): Reading 33 min plus 6 closed before, 35 plus 7 now (30 before review round 1). Advanced 30 plus 6 (new tab; 37 plus 6 before A7 to A9 left), Further reading 4.
 - **Moved to Advanced, whole**: the overview (A0) and sections 1 to 12 and 14 (A1 to A13), with their anchors, figures and both 3D stages. New there: letters and population, log scales, correlation, moving average with bias correction, log-log lines.
-- **Leaves for lesson 17**: A7, A8, A9 and the power half of the CI and test lab.
-- **Ledger**: 504 units; units that now live only in Advanced or the lab are `depth`, with a note naming the section.
-- **Two populations**: the lesson draws words from the toddler's habit (mean 1.658, sd 0.829); A0 to A13 and the lab from the model's own bet (0.832, 0.651). The Advanced tab says so first.
+- **Moved to lesson 17 (2026-12-22)**: A7, A8 and A9 (now its A1 to A3, same anchors) and the whole CI and test lab (now its Power lab), with their figures, data, checks and 108 ledger units. The numbers A10 to A13 did not change. `inputs/sims_grid.json` and its part of `sims.py` stay: A4 to A6 quote coverages from it (`mk_data.py` passes only the three the 100-intervals figure needs).
+- **Ledger**: 504 units; units that now live only in Advanced are `depth`, with a note naming the section.
+- **Two populations**: the lesson draws words from the toddler's habit (mean 1.658, sd 0.829); A0 to A13 from the model's own bet (0.832, 0.651). The Advanced tab says so first.
 - **Errors of the earlier page fixed**: averages of two words take five values, not six; the naive cross-validation interval covers about 87% (three sets of 8,000 datasets: 86.9, 87.1, 86.5), 85.8% was one low draw; the unsupported aside on RLHF data selection is gone; McNemar's statistic is uncorrected here unless said otherwise, and the corrected form of Eval statistics is named; `recompute.out` was rerun and no longer lists double descent (`expected.json` unchanged); the empty section 13 is deleted; the box about "the old notes" now only states the numbers.
 - **Coincidence to know**: the sd of the four fixed pairs' slopes (0.4146) equals the standard error of a test of 4 words. The page does not print it, and shows minibatch noise with random batches.
 
@@ -60,7 +60,7 @@ Rounds 4 and 5 were targeted reads of the sections that had changed. The explain
 **Last polish after round 5**: section 7 runs the two small stories first, with the reason beside the numbers, and the old formula after them as the comparison; the three counts of words stand side by side; 869,000 independent words and 18,400 stories (3.7 million words) are worked out there and only quoted in the summary. To stay within 35 minutes, the remark on 0.180 against 0.167 moved to that section's closed aside.
 
 ### Where the old sections went (to repoint links from other pages)
-Links with an anchor still land: the anchors did not change. Only section numbers written in words are out of date. Bare numbers now mean the lesson's sections 1 to 9.
+Links with an anchor still land, except those of A7 to A9 and the lab, which are on lesson 17's page: the anchors did not change. Only section numbers written in words are out of date. Bare numbers now mean the lesson's sections 1 to 9.
 
 | Old section | Its subject | Now | Anchor | Taught from zero |
 |---|---|---|---|---|
@@ -71,14 +71,15 @@ Links with an anchor still land: the anchors did not change. Only section number
 | 4 | Where the central limit theorem fails | A4 | `#rd-s4` | section 3; lesson 12 |
 | 5 | Confidence intervals | A5 | `#rd-s5` | section 5 |
 | 6 | The bootstrap | A6 | `#rd-s6`, `#rd-s6b` | section 6 |
-| 7 | Tests, p-values, power, A/B, peeking | A7 | `#rd-s7`, `#rd-s7b` | lesson 17 will |
-| 8 | Which test: t, McNemar, permutation | A8 | `#rd-s8`, `#rd-s8b` | lesson 17 will |
-| 9 | Many tests at once | A9 | `#rd-s9` | lesson 17 will |
+| 7 | Tests, p-values, power, A/B, peeking | lesson 17, A1 | there: `#rd-s7`, `#rd-s7b` | lesson 17 |
+| 8 | Which test: t, McNemar, permutation | lesson 17, A2 | there: `#rd-s8`, `#rd-s8b` | lesson 17 |
+| 9 | Many tests at once | lesson 17, A3 | there: `#rd-s9` | lesson 17 |
 | 10 | Bayesian estimation | A10 | `#rd-s10` | lesson 13 will |
 | 11 | Regression as statistics | A11 | `#rd-s11` | |
 | 12 | Concentration bounds | A12 | `#rd-s12` | section 3 (closed aside) |
 | 13 | Pointer to Regularisation | deleted | none (nobody links to it) | Regularisation |
 | 14 | Cross-validation | A13 | `#rd-s14` | |
+| (lab tab) | CI and test lab | lesson 17, Power lab | there: `#t-lab` | lesson 17 |
 | (notation) | Notation table | Notation | `#rd-not` | |
 
 ## The earlier page: sources and history (sections and tabs are named as they were then)

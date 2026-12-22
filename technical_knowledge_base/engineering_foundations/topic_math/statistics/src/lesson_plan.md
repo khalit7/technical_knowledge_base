@@ -21,7 +21,7 @@ Two tests of 16 words after "cat dog cat", the same model: 1.783 and 1.470, 0.31
 ## Not on the main line
 Asides: what the law of large numbers promises and what not; the proof of n - 1; why the t multiplier; the formula by story and its small correction.
 Advanced: the page's first version, A0 to A13, whole, plus four short tools (quantiles and averages on a log scale, correlation, moving average, a line on log axes).
-A7 to A9 (tests, power, which test, many tests) and the test half of the lab wait there for lesson 17.
+A7 to A9 (tests, power, which test, many tests) and the lab moved to lesson 17 when it was published.
 
 ## Letters
 n how many numbers; σ the true standard deviation of one; s the sample's; μ the true mean; B the number of examples in a batch; t the multiplier.

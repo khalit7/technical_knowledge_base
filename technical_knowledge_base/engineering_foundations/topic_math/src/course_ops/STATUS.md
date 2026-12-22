@@ -26,7 +26,7 @@ Khalid's answers (2026-12-21): from zero; maths for an AI/ML engineer first, but
 | Lesson 14 | PUBLISHED 2026-12-22 | passed in round 5 (rounds 3 to 5 targeted), polish checked; information_theory rebuilt in place, Notion page renamed; old section N is Advanced AN; mutual information and InfoNCE (A8, A9, half of A11) wait there for lesson 15 |
 | Lesson 9 | PUBLISHED 2026-12-22 | passed in round 5, polish checked; linear_algebra rebuilt in place, Notion page renamed; the old-to-new section map is in its src/README.md; Part 3 complete |
 | Lesson 10 | in review 2026-12-22 | rebuilds calculus_and_optimisation; round 3 |
-| Lesson 17 | passed in round 4, final polish 2026-12-22 | new page is_the_improvement_real_tests_and_power |
+| Lesson 17 | PUBLISHED 2026-12-22 | new page, passed in round 4 (rounds 3 and 4 targeted), polish checked; Notion 43e5c17b0d0d81a395bfe4bafb4ef184; A7 to A9 and the lab left lesson 16; Part 5 has only lesson 15 to come |
 | Lessons 15, 19 | first drafts running 2026-12-22 | |
 
 Notes for later briefs (from the world's report and the lead's look at the drawings):

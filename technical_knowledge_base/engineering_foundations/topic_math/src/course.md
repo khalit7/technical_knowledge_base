@@ -9,7 +9,7 @@ Inputs: inventories of the nine old pages (`~/kb_data/math/review_work/inv/inv_{
 
 ## The running world
 - **By hand: the three-word model** (kept from the old pages; all its numbers were recomputed). Input x = (2, 1), a 3 by 2 weight matrix, scores (2, 1, 0) for cat, dog and sat, probabilities (0.665, 0.245, 0.090), the true word sat, loss 2.408. Every idea is first met here, with numbers a reader can check on paper.
-- **It grows** by one part at a time: a hidden layer (lesson 5), many examples (10), a data distribution (12), a second model to compare with (16), a hidden cause (20).
+- **It grows** by one part at a time: a hidden layer (lesson 5), many examples (10), a data distribution (12), a second model to compare with (17), a hidden cause (20).
 - **At real size: the grown model**, the same kind of model with a larger vocabulary, trained on a small public text on the CPU. The setup agent builds it. The code written by hand in a lesson runs unchanged on it, so each idea is also seen on real weights, gradients and losses.
 - **Guests**, each for one point: a quadratic bowl (step size), GPT-2's weight matrices (low rank), SmolLM2's gradients (underflow), breast-cancer logistic regression (optimisers), a small Gaussian model solved exactly (ELBO; the old page's "Model A").
 - **Notation**: up to lesson 19, p is the truth being matched and q is the model's prediction, so the famous gradient reads q - y; lesson 4 says once that many papers and our Loss functions page write p - y. Lessons 20 and 21 keep the letters of the VAE and diffusion papers, where p is the model and q the approximation or the fixed noising process, and open by saying so.
