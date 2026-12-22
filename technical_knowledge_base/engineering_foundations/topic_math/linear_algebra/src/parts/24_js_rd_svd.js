@@ -1,4 +1,4 @@
-// ---- Reading s12: the unit circle under A in one step, under its SVD (rotate, stretch, rotate), and under its eigendecomposition ----
+// ---- Advanced: the unit circle under A in one step, under its SVD (rotate, stretch, rotate), and under its eigendecomposition ----
 (function(){
   const $=id=>document.getElementById(id);if(!$('rd-svd-card'))return;
   const F=LA.fixed,mul=LA.mul,RM=RD.RM;
@@ -6,7 +6,7 @@
   let mode='one',mk='A',cur=LA.I(2),tw=0;
   // factors: each {M, kind:'rot'|'scale'|'lin', p (angle or diag)}
   function factors(){const M=MATS[mk];
-    if(mode==='one')return [{M,kind:'lin',name:'A'}];
+    if(mode==='one')return [{M,kind:'lin',name:'G'}];
     if(mode==='svd'){const d=LA.svd(M),Vt=LA.T([d.V[0],d.V[1]]).map((r,i)=>r),V=[[d.V[0][0],d.V[1][0]],[d.V[0][1],d.V[1][1]]];
       const Vt2=LA.T(V),U=[[d.U[0][0],d.U[1][0]],[d.U[0][1],d.U[1][1]]];
       const aV=Math.atan2(V[1][0],V[0][0]),aU=Math.atan2(U[1][0],U[0][0]);
@@ -29,15 +29,15 @@
     el.innerHTML=RD.svg(W,H,b,'Unit circle and grid under the matrix');return mk2.map(v=>LA.mv(M,v))}
   function counters(M,img){const ang=Math.acos(Math.max(-1,Math.min(1,LA.dot(img[0],img[1])/LA.norm(img[0])/LA.norm(img[1]))))*180/Math.PI;
     $('rd-svd-cnt').innerHTML=RD.stat('Area scale so far',F(Math.abs(LA.det2(M)),3),'det = '+F(LA.det2(M),3))+RD.stat('Length of image of '+(mode==='eig'?'eigvec 1':'v1'),F(LA.norm(img[0]),3),'')+
-      RD.stat('Length of image of '+(mode==='eig'?'eigvec 2':'v2'),F(LA.norm(img[1]),3),'')+RD.stat('Angle between them',F(ang,1)+'°',mode==='eig'?'eigenvectors: not kept at 90°':'singular vectors: kept at 90°')}
-  function caps(){const M=MATS[mk],nm=mk==='A'?'A':'S',d=LA.svd(M),e=LA.eig2(M),m0=mode;mode='svd';const fs=factors();mode=m0;
+      RD.stat('Length of image of '+(mode==='eig'?'eigvec 2':'v2'),F(LA.norm(img[1]),3),'')+RD.stat('Angle between them',F(ang,1)+'°',mode==='eig'?(Math.abs(ang-90)<.05?'eigenvectors: at 90° here':'eigenvectors: not kept at 90°'):'singular vectors: kept at 90°')}
+  function caps(){const M=MATS[mk],nm=mk==='A'?'G':'S',d=LA.svd(M),e=LA.eig2(M),m0=mode;mode='svd';const fs=factors();mode=m0;
     const sv=F(d.s[0],3)+' and '+F(d.s[1],3);
     const C={one:[['Start','The unit circle (radius 1, dashed), the grid of the square [-1, 1]², and two marked input directions v1, v2: the right singular vectors, at right angles.'],
         ['Apply '+nm+' in one step','The circle becomes an ellipse with semi-axes '+sv+' (the singular values), and the marked arrows land on its axes, still at right angles. Switch to the SVD to see how.']],
       svd:[['Start','Same circle, same arrows v1 and v2. The SVD writes '+nm+' = UΣVᵀ.'],
         ['Rotate by Vᵀ ('+F(fs[0].p*180/Math.PI,2)+'°)','Vᵀ turns v1 onto the horizontal axis and v2 onto the vertical one. A rotation: lengths, angles and area unchanged.'],
         ['Stretch by Σ = diag('+sv+')','Now along the axes: horizontal by '+F(d.s[0],3)+', vertical by '+F(d.s[1],3)+'. Area grows by their product, '+F(d.s[0]*d.s[1],3)+' = |det|. This is the only step that changes shape.'],
-        ['Rotate by U ('+F(fs[2].p*180/Math.PI,2)+'°)','U turns the axes onto the output directions u1, u2. Final picture: identical to applying '+nm+' in one step. '+(mk==='S'?'For symmetric S, U = V, so this rotation undoes the first.':'U and V differ: A is not symmetric.')]],
+        ['Rotate by U ('+F(fs[2].p*180/Math.PI,2)+'°)','U turns the axes onto the output directions u1, u2. Final picture: identical to applying '+nm+' in one step. '+(mk==='S'?'For symmetric S, U = V, so this rotation undoes the first.':'U and V differ: G is not symmetric.')]],
       eig:[['Start','Marked arrows: the eigenvectors '+(mk==='A'?'(0, 1) for eigenvalue 5 and (1, -2) for eigenvalue 3, scaled to length 1 (signs may flip). They are not at right angles (dot product -2 before scaling).':'(1, -2) and (2, 1), scaled to length 1, at right angles because S is symmetric.')],
         ['Change basis by P⁻¹',mk==='A'?'P⁻¹ maps the eigenvectors onto the axes. It is not a rotation: it skews the grid, and the circle is already distorted.':'For symmetric S, P⁻¹ = Pᵀ is a rotation: nothing is distorted yet.'],
         ['Scale by Λ = diag('+F(e.vals[0],3)+', '+F(e.vals[1],3)+')','Each axis is scaled by its eigenvalue. In this basis the matrix is just two numbers.'],

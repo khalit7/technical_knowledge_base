@@ -3,7 +3,7 @@
 Run: python3 src/recompute.py   (numpy only; writes src/numbers.json)
 Hand-worked examples are recomputed here; the GPT-2 and LoRA figures are read from
 inputs/gpt2_la.json (made offline by inputs/la_gpt2.py) and summarised the way the page quotes them.
-check_page.mjs compares the page's JavaScript output with numbers.json.
+check_numbers.py compares what the Advanced tab quotes with numbers.json. The lesson's own numbers: compute.py.
 """
 import json, math, os
 import numpy as np
@@ -159,7 +159,7 @@ N["gpt2"]["lora"] = [{"name": L_["name"], "r": L_["r"],
 
 for i_, L_ in enumerate(G["lora"]):
     fr = [x_["dW_s"][0] ** 2 / sum(v ** 2 for v in x_["dW_s"]) for x_ in L_["layers"]]
-    N["gpt2"]["lora"][i_]["median_top1_pct"] = int(round(100 * sorted(fr)[len(fr) // 2]))
+    N["gpt2"]["lora"][i_]["median_top1_pct"] = int(round(100 * float(np.median(fr))))
     N["gpt2"]["lora"][i_]["amp_range"] = [round(min(x_["q_amplification"] for x_ in L_["layers"]), 2), round(max(x_["q_amplification"] for x_ in L_["layers"]), 2)]
     N["gpt2"]["lora"][i_]["rel_range_pct"] = [round(100 * min(x_["dW_fro"] / x_["W_fro"] for x_ in L_["layers"]), 1), round(100 * max(x_["dW_fro"] / x_["W_fro"] for x_ in L_["layers"]), 1)]
 

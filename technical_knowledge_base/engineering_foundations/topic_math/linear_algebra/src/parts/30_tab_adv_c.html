@@ -1,0 +1,66 @@
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card"><div class="sv-ttl">Making all stretches equal: the small one climbs to 1 in six steps</div><div class="rd-svg" id="rd-ns-svg"></div>
+<p class="sv-cap">The two singular values of $G$ ÷ (its Frobenius norm) under the Newton-Schulz iteration. Try it on any matrix in the {{Matrix playground|#t-play}}.</p></div></div></div><div class="s3L">
+<section id="sa-cond">
+<h2>More on the condition number</h2>
+<p><i>Extends section 7.</i> <b>Why the bound holds.</b> Solve $A x$ = $b$, and let $b$ change by a small δ. The solution changes by $A⁻¹$δ. Two facts from the SVD:</p>
+<ul>
+<li>going backwards stretches by at most 1 ÷ (smallest $s$), so the change in $x$ is at most (length of δ) ÷ (smallest $s$);</li>
+<li>going forwards stretches by at most $s₁$, so $b$ is at most $s₁$ × (length of $x$) long, or: $x$ is at least (length of $b$) ÷ $s₁$ long.</li>
+</ul>
+<p>Divide the first by the second: relative change of $x$ ≤ κ × relative change of $b$. It is reached when $b$ lies along $u₁$ and δ along the last $u$.</p>
+<p><b>Rule of thumb:</b> you lose about log₁₀ κ decimal digits. 32-bit numbers carry about 7, bfloat16 about 2.4. So κ = 10⁴ is harmless in 64 bits, uncomfortable in 32 and hopeless in bfloat16 ({{Floating point and stable code|n:3f05c17b0d0d81d6af0be4a9a2edba8d}}).</p>
+<p><b>A second run in 32 bits.</b> Fit a polynomial of degree 6 to 50 evenly spaced points between 0 and 1. The true coefficients are 1, −2, 3, −4, 5, −6, 7, without noise.</p>
+<div class="tw"><table class="sv-t"><thead><tr><th>method</th><th>condition number</th><th>relative error of the coefficients</th></tr></thead><tbody>
+<tr><td>through $X$ᵀ$X$</td><td>390 million</td><td>all digits lost: 0.31 to 1.01 in our runs</td></tr>
+<tr><td>QR of $X$</td><td>19,756</td><td>0.00002</td></tr>
+</tbody></table></div>
+<p>Why no single number in the first row? A 32-bit number resolves 1 part in 16.8 million. The condition number is far beyond that, so the answer is made of rounding errors. These depend on the order in which a library adds things up: 0.77, 0.87 and 1.01 with NumPy and different builds, 0.31 with PyTorch. The digits are lost with every one of them.</p>
+<p><b>The same thing in a model fit.</b> With 40 training rows and 40 features, the smallest singular value of the table collapses (to 0.086 in the middle case, against 3.55 with 10 features). Least squares divides the noise by it, and the test error peaks. That is the peak of "double descent" ({{Regularisation|n:3c65c17b0d0d81e988b5c3cb5e197f98}}).</p>
+<p><b>Ways to improve conditioning:</b></p>
+<ul>
+<li><b>Rescale the inputs</b>: average 0, variance 1 per column. Normalisation layers and a careful start do the same inside a network.</li>
+<li><b>Ridge</b> (lesson 7): adding α$I$ to $X$ᵀ$X$ adds α to every eigenvalue, which helps the smallest most. (If one column is all 1, for the intercept, this plain form shrinks the intercept as well. One usually leaves it out of the penalty.)</li>
+<li><b>Precondition the update.</b> The curvature of the loss has a condition number too, and with the best fixed step gradient descent's error shrinks by (κ − 1) ÷ (κ + 1) per step at worst; the next lesson derives it. Newton's method multiplies the gradient by the inverse curvature. Adam divides each entry by the root of its running average square, a rough version of the same idea.</li>
+<li><b>Equalise the update.</b> Muon replaces the update $U$ Σ $V$ᵀ by nearly $U V$ᵀ: every singular value comes close to 1, and no few directions dominate.</li>
+</ul>
+<p><b>How to equalise without an SVD.</b> The Newton-Schulz iteration replaces $X$ by 1.5 $X$ − 0.5 $X X$ᵀ$X$. In the SVD that keeps $U$ and $V$ and sends each $s$ to 1.5 $s$ − 0.5 $s$³, which climbs to 1. For $G$ ÷ 7.071 the values start at 0.949 and 0.316. The small one goes 0.459, 0.640, 0.829, 0.958, 0.997, 1.000. The result is $[m 0.894 −0.447; 0.447 0.894]$, a turn by 26.6°: the turn closest to $G$. Muon uses a tuned version of higher degree with five steps, which "can be stably run in bfloat16" ({{Keller Jordan, 2024|https://kellerjordan.github.io/posts/muon/}}); more on {{Optimisers and learning-rate schedulers|n:3c65c17b0d0d817080bbc90954681d09}}.</p>
+</section>
+</div></div>
+<section id="sa-tools">
+<h2>Which tool when</h2>
+<p><i>Extends section 7.</i></p>
+<ul>
+<li><b>Solve $A x$ = $b$</b>: <code>torch.linalg.solve</code>, or <code>cholesky_solve</code> for a positive definite $A$. Do not form $A⁻¹$ and multiply: it is slower and usually less accurate.</li>
+<li><b>Least squares</b>: <code>lstsq</code> (QR). Through $X$ᵀ$X$ only when well conditioned. With missing rank, use the SVD.</li>
+<li><b>The few strongest directions of a big matrix</b>: power iteration or a randomised SVD (<code>torch.svd_lowrank</code>), not the full one.</li>
+<li><b>Eigen or SVD?</b> Eigen for symmetric matrices and for repeated application; SVD for stretch, size, rank and conditioning.</li>
+</ul>
+<div class="tw"><table class="sv-t"><thead><tr><th>name</th><th>form</th><th>exists for</th><th>cost ($n$ × $n$)</th><th>use it for</th></tr></thead><tbody>
+<tr><td>LU</td><td>$A$ = $L U$, with rows swapped</td><td>every square matrix; solving needs an invertible one</td><td>⅔ $n$³</td><td>general linear systems</td></tr>
+<tr><td>Cholesky</td><td>$S$ = $K K$ᵀ</td><td>symmetric positive definite</td><td>⅓ $n$³</td><td>such systems, Gaussian sampling, the test for positive definite</td></tr>
+<tr><td>QR</td><td>$A$ = $Q R$</td><td>every matrix</td><td>1⅓ $n$³ (2$m n$² − ⅔ $n$³ for $m$ × $n$)</td><td>least squares, perpendicular bases</td></tr>
+<tr><td>Eigen, symmetric</td><td>$S$ = $V$ Λ $V$ᵀ</td><td>symmetric</td><td>a small multiple of $n$³</td><td>covariances, curvature, PCA</td></tr>
+<tr><td>Eigen, general</td><td>$A$ = $V$ Λ $V⁻¹$</td><td>square with enough eigenvectors</td><td>a larger multiple of $n$³</td><td>repeated application</td></tr>
+<tr><td>SVD</td><td>$A$ = $U$ Σ $V$ᵀ</td><td>every matrix</td><td>usually the largest multiple of $n$³</td><td>rank, norms, conditioning, cuts, pseudo-inverse</td></tr>
+</tbody></table></div>
+<p class="sv-src">Counts from Trefethen and Bau, Numerical Linear Algebra (1997), lectures 10 (QR), 20 (LU) and 23 (Cholesky). Eigen and SVD solvers iterate, so their constants depend on the method and on whether you want the vectors.</p>
+</section>
+<section id="sa-mist">
+<h2>Mistakes seen often</h2>
+<ul>
+<li><b>Taking eigenvalues for stretches.</b> For $G$: 5 and 3 against 6.708 and 2.236.</li>
+<li><b>Reading "low rank" as "small", or "small" as "unimportant".</b> Rank counts directions, norms measure size. A table of rank 1 can be huge. And small singular values of a trained table matter: dropping the lowest 10% of every GPT-2 matrix raises the loss from 3.17 to 3.91.</li>
+<li><b>Solving through $X$ᵀ$X$ or an inverse in 32 bits.</b> All digits lost, against an error of 0.00002 for QR in the run above.</li>
+<li><b>PCA without subtracting the average.</b> With GPT-2's word vectors, whose average cosine is far from 0, the first direction then mostly shows the average.</li>
+<li><b>Mixing row and column layouts.</b> $W x$ with $W$ as (outputs, inputs), $X W$ᵀ in PyTorch, $X W$ in GPT-2's code, whose tables are (inputs, outputs). Between them $U$ and $V$ change places. Write the shape beside every symbol.</li>
+</ul>
+</section>
+<section id="sa-how">
+<h2>How the numbers were made</h2>
+<ul>
+<li><b>Grown model</b>: seed 0 of the course's running world, 64-bit arithmetic. The loss is measured at every ninth place of the unseen stories, 49,699 places; the uncut loss there is 2.959. (Lesson 8 used 50,000 randomly chosen places and has 2.948; over all places it is 2.950.)</li>
+<li><b>Random stacks</b>: entries from a bell curve with spread σ ÷ √128, for σ = 0.45, 1, √2 and 2; then the typical stretch is close to σ. A random input forward, a random gradient of length 1 back, 20 seeds. Range of the measured lengths: 3.8 × 10⁻¹¹ to 2.9 × 10⁻¹⁰; 0.0003 to 0.0025; 0.34 to 2.6; 347 to 2,646. The spread between seeds is large, the order of magnitude is not in doubt.</li>
+<li><b>GPT-2</b>: cut in 64 bits, run in 32 bits on the first 2,048 tokens of the WikiText-2 test text.</li>
+</ul>
+</section>
+</div>

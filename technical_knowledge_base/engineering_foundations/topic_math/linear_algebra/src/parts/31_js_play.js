@@ -2,11 +2,11 @@
 (function(){
   const $=id=>document.getElementById(id);if(!$('t-play'))return;
   const F=LA.fixed;
-  const P2={'A = [[3, 0], [4, 5]]':[[3,0],[4,5]],'S = WᵀW':[[2,-2],[-2,5]],'Rotation 30°':LA.rot(Math.PI/6).map(r=>r.map(v=>+v.toFixed(4))),'Shear':[[1,1],[0,1]],
+  const P2={'G = [[3, 0], [4, 5]]':[[3,0],[4,5]],'S = WᵀW':[[2,-2],[-2,5]],'Rotation 30°':LA.rot(Math.PI/6).map(r=>r.map(v=>+v.toFixed(4))),'Shear':[[1,1],[0,1]],
     'Projection':[[1,0],[0,0]],'Rank 1: [[1, 2], [2, 4]]':[[1,2],[2,4]],'Reflection':[[1,0],[0,-1]],'Near-singular B':[[1,1],[1,1.001]],'Cholesky example':[[4,2],[2,3]]};
   const P3={'M (rank 2)':[[1,2,3],[2,4,6],[1,0,1]],'W Wᵀ (rank 2)':[[1,0,1],[0,1,-2],[1,-2,5]],'Identity':[[1,0,0],[0,1,0],[0,0,1]],
     'Rotation about z':[[0,-1,0],[1,0,0],[0,0,2]],'Hilbert 3x3':[[1,0.5,1/3],[0.5,1/3,0.25],[1/3,0.25,0.2]].map(r=>r.map(v=>+v.toFixed(6))),'diag(1, 10, 100)':[[1,0,0],[0,10,0],[0,0,100]]};
-  let n=2,M=P2['A = [[3, 0], [4, 5]]'].map(r=>r.slice()),preset='A = [[3, 0], [4, 5]]',ns=0;
+  let n=2,M=P2['G = [[3, 0], [4, 5]]'].map(r=>r.slice()),preset='G = [[3, 0], [4, 5]]',ns=0;
   function presets(){const P=n===2?P2:P3;$('pl-pres').innerHTML=Object.keys(P).map(k=>'<button data-k="'+k+'"'+(k===preset?' class="on"':'')+'>'+k+'</button>').join('')}
   function inputs(){const el=$('pl-in');el.style.gridTemplateColumns='repeat('+n+',auto)';
     el.innerHTML=M.map((r,i)=>r.map((v,j)=>'<input type="number" step="any" inputmode="decimal" aria-label="Entry row '+(i+1)+' column '+(j+1)+'" data-i="'+i+'" data-j="'+j+'" value="'+(+v.toFixed(6))+'">').join('')).join('')}
@@ -24,7 +24,7 @@
       '<dt>Norms</dt><dd>Frobenius '+F(fro,4)+', spectral '+F(d.s[0],4)+', nuclear '+F(nuc,4)+'</dd><dt>Symmetric</dt><dd>'+(sym?'yes':'no')+'</dd><dt>Positive definite</dt><dd>'+pd+'</dd>';
     // singular value bars
     const el=$('pl-bars'),W=Math.min(RD.width(el),380),H=24*n+26,mx=d.s[0]||1;let b=RD.t(0,12,'Singular values (bars to scale)',{fs:11.5,w:600});
-    d.s.forEach((v,i)=>{const w=Math.max(0,(W-90)*v/mx);b+=RD.t(0,32+i*24,'σ'+(i+1),{fs:12})+'<rect x="26" y="'+(21+i*24)+'" width="'+w+'" height="14" rx="3" fill="var(--c'+(i+1)+')"/>'+RD.t(30+w,32+i*24,F(v,3),{fs:11.5})});
+    d.s.forEach((v,i)=>{const w=Math.max(0,(W-90)*v/mx);b+=RD.t(0,32+i*24,'s'+(i+1),{fs:12})+'<rect x="26" y="'+(21+i*24)+'" width="'+w+'" height="14" rx="3" fill="var(--c'+(i+1)+')"/>'+RD.t(30+w,32+i*24,F(v,3),{fs:11.5})});
     el.innerHTML=RD.svg(W,H,b,'Singular values');return d}
   function pic(d){const el=$('pl-svg');if(n!==2){$('pl-pic').hidden=true;return}$('pl-pic').hidden=false;
     const t=+$('pl-t').value,V=[[d.V[0][0],d.V[1][0]],[d.V[0][1],d.V[1][1]]],U=[[d.U[0][0],d.U[1][0]],[d.U[0][1],d.U[1][1]]];
@@ -33,7 +33,7 @@
     const part=(Q,s,inv)=>isRot(Q)?LA.rot((inv?-1:1)*ang(Q)*s):lerp(inv?LA.T(Q):Q,s);
     let T=LA.I(2);const a=Math.min(1,t),b=Math.min(1,Math.max(0,t-1)),c=Math.max(0,t-2);
     T=part(V,a,true);if(t>1)T=LA.mul([[1+(d.s[0]-1)*b,0],[0,1+(d.s[1]-1)*b]],LA.T(V));if(t>2)T=LA.mul(part(U,c,false),LA.mul([[d.s[0],0],[0,d.s[1]]],LA.T(V)));
-    $('pl-tl').textContent=t<=0?'identity':t<1?'rotating by Vᵀ':t<2?'stretching by Σ':t<3?'rotating by U':'full map A = UΣVᵀ';
+    $('pl-tl').textContent=t<=0?'identity':t<1?'rotating by Vᵀ':t<2?'stretching by Σ':t<3?'rotating by U':'full map = UΣVᵀ';
     const W=Math.min(RD.width(el),520),H=Math.round(W*0.85);
     const pts=[[1,1],[-1,1],[1,-1],[-1,-1]].map(p=>LA.mv(M,p));let R=1.6;pts.forEach(p=>{R=Math.max(R,Math.abs(p[0])*1.08,Math.abs(p[1])*1.08)});
     const sc=Math.min(W,H)/(2*R),cx=W/2,cy=H/2,X=v=>cx+v*sc,Y=v=>cy-v*sc;let s='';
@@ -49,7 +49,7 @@
   function render(){const d=readouts();pic(d)}
   $('pl-in').addEventListener('input',e=>{const t=e.target;if(t.tagName!=='INPUT')return;const v=parseFloat(t.value);if(!isFinite(v))return;M[+t.dataset.i][+t.dataset.j]=v;ns=0;$('pl-nsnote').textContent='';preset='';presets();render()});
   $('pl-pres').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;preset=b.dataset.k;M=(n===2?P2:P3)[preset].map(r=>r.slice());ns=0;$('pl-nsnote').textContent='';presets();inputs();render()});
-  RD.seg($('pl-size'),m=>{n=+m;preset=n===2?'A = [[3, 0], [4, 5]]':'M (rank 2)';M=(n===2?P2:P3)[preset].map(r=>r.slice());ns=0;$('pl-nsnote').textContent='';presets();inputs();render()});
+  RD.seg($('pl-size'),m=>{n=+m;preset=n===2?'G = [[3, 0], [4, 5]]':'M (rank 2)';M=(n===2?P2:P3)[preset].map(r=>r.slice());ns=0;$('pl-nsnote').textContent='';presets();inputs();render()});
   $('pl-t').addEventListener('input',render);
   $('pl-tr').addEventListener('click',()=>{M=LA.T(M);inputs();render()});
   $('pl-reset').addEventListener('click',()=>{const P=n===2?P2:P3;if(!P[preset])preset=Object.keys(P)[0];M=P[preset].map(r=>r.slice());ns=0;$('pl-nsnote').textContent='';presets();inputs();render()});

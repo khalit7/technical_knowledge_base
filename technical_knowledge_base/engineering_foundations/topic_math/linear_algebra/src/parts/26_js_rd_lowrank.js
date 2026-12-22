@@ -1,4 +1,4 @@
-// ---- Reading s12 (moved from the old Low-rank lab tab on 2026-10-24): real GPT-2 small spectra, truncation errors and losses; two real LoRA updates ----
+// ---- Advanced (moved from the old Low-rank lab tab on 2026-10-24): real GPT-2 small spectra, truncation errors and losses; two real LoRA updates ----
 (function(){
   const $=id=>document.getElementById(id);if(!$('lr-card'))return;
   const D=window.LA_DATA,NAMES=RDF.NAMES;let mat='W_Q',k=64,ad=0,layer=5;
@@ -12,8 +12,8 @@
     const params=kk*(a+b),full=a*b;let lk=m.loss_k[0];m.loss_k.forEach(p=>{if(Math.abs(p[0]-kk)<Math.abs(lk[0]-kk))lk=p});
     $('lr-kv').textContent=kk;
     $('lr-stats').innerHTML=RD.stat('Parameters, low-rank form',fmtN(params),'k(m + n) against '+fmtN(full)+' = '+(100*params/full).toFixed(1)+'%'+(params>=full?': no saving':''))+
-      RD.stat('Matrix error (Frobenius)',(100*werr).toFixed(1)+'%','√(Σ dropped σ²) / ‖W‖; energy kept '+(100*c[kk-1]/tot).toFixed(1)+'%')+
-      RD.stat('Matrix error (spectral)',(100*serr).toFixed(1)+'%','σ'+(kk+1)+' / σ1'+(kk>=s.length?' (nothing dropped)':''))+
+      RD.stat('Matrix error (Frobenius)',(100*werr).toFixed(1)+'%','√(sum of dropped s²) / ‖W‖; energy kept '+(100*c[kk-1]/tot).toFixed(1)+'%')+
+      RD.stat('Matrix error (spectral)',(100*serr).toFixed(1)+'%','s'+(kk+1)+' / s1'+(kk>=s.length?' (nothing dropped)':''))+
       RD.stat('Output error on real inputs',(100*oerr).toFixed(1)+'%','‖X(W − W_k)‖ / ‖XW‖')+
       RD.stat('Model loss (nats)',lk[1].toFixed(3),'measured at k = '+lk[0]+(lk[0]!==kk?' (nearest measured)':'')+'; unchanged '+D.base_loss.toFixed(3))}
   function axes(l,r,t,b,yt,xt){let s='';yt.forEach(v=>{s+='<line x1="'+l+'" y1="'+v[0]+'" x2="'+r+'" y2="'+v[0]+'" stroke="var(--line)"/>'+RD.t(l-4,v[0]+4,v[1],{fs:10,a:'end',fill:'var(--mute)'})});
@@ -55,7 +55,7 @@
   function lora(){const L=D.lora[ad],x=L.layers[layer],el=$('lr-lbars'),W=RD.width(el),n=x.s.length,H=200,l=40,r=W-8,t=10,b=H-28;
     $('lr-lv').textContent=layer;const tot=x.s.reduce((a,v)=>a+v*v,0);
     $('lr-lstats').innerHTML=RD.stat('Nonzero singular values',String(x.s.filter(v=>v>1e-9*x.s[0]).length),'rank budget r = '+L.r)+
-      RD.stat('Largest σ carries',(100*x.s[0]*x.s[0]/tot).toFixed(1)+'%','of ‖ΔW‖²')+
+      RD.stat('Largest s carries',(100*x.s[0]*x.s[0]/tot).toFixed(1)+'%','of ‖ΔW‖²')+
       RD.stat('‖ΔW‖ / ‖W₀‖',(100*x.dW_fro/x.W_fro).toFixed(2)+'%','Frobenius, whole c_attn')+
       RD.stat('Amplification (query block)',x.amp.toFixed(2),'paper: 21.5 at r = 4, about 2 at r = 64 (GPT-3)')+
       RD.stat('Wq on ΔW\'s directions',x.proj_dW.toFixed(2),'random directions '+x.proj_rand.toFixed(2)+'; Wq\'s own top-'+L.r+' '+x.proj_W.toFixed(1));

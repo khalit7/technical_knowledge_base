@@ -24,8 +24,10 @@ Khalid's answers (2026-12-21): from zero; maths for an AI/ML engineer first, but
 | Lesson 13 | PUBLISHED 2026-12-22 | new page, passed in round 3, polish checked; Notion 43e5c17b0d0d8123b68eefea3b3a1314; Probability sections A6 to A9 moved here as A1 to A4; do not rerun its make_ledger.py (it read the old Probability ledger) |
 | Lesson 18 | PUBLISHED 2026-12-22 | passed in round 6 (rounds 5 and 6 targeted), polish checked; numerical_computing rebuilt in place, Notion page renamed; old section N is Advanced FN; Part 6 complete |
 | Lesson 14 | PUBLISHED 2026-12-22 | passed in round 5 (rounds 3 to 5 targeted), polish checked; information_theory rebuilt in place, Notion page renamed; old section N is Advanced AN; mutual information and InfoNCE (A8, A9, half of A11) wait there for lesson 15 |
-| Lesson 14 | first draft running 2026-12-22 | rebuilds information_theory; lesson 17: brief ready (brief_l17.txt) |
-| Lessons 9, 10 | first drafts running 2026-12-22 | 9 rebuilds linear_algebra, 10 rebuilds calculus_and_optimisation; their Further reading must quote "Averages and error bars" (35 min, plus 7 in closed asides) |
+| Lesson 9 | PUBLISHED 2026-12-22 | passed in round 5, polish checked; linear_algebra rebuilt in place, Notion page renamed; the old-to-new section map is in its src/README.md; Part 3 complete |
+| Lesson 10 | in review 2026-12-22 | rebuilds calculus_and_optimisation; round 3 |
+| Lesson 17 | passed in round 4, final polish 2026-12-22 | new page is_the_improvement_real_tests_and_power |
+| Lessons 15, 19 | first drafts running 2026-12-22 | |
 
 Notes for later briefs (from the world's report and the lead's look at the drawings):
 - Lesson 3: in the grid drawing the two "where ... goes" labels crowd the area label; place them by hand.
