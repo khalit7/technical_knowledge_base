@@ -1,0 +1,29 @@
+# Lesson 4 plan: The residual stream and norms
+
+Course plan: `~/kb_data/llm_architecture/review_work/decisions.md` (row 4, built from this page). Brief: `review_work/brief_l4.txt`. Running world: robin (`robin-base`), wren for training runs (3 seeds each, `src/lesson4/train_wren.py`), the guest Qwen2.5-0.5B-Instruct (`src/lesson4/guest.py`). Every number from `src/lesson4/out/` or a cited source; prose numbers are filled from `src/lesson4/out/prose.json` by `build.sh`.
+
+## The question
+Lesson 3 ended: every layer adds to one sum; why can sixteen additions build on each other instead of trampling each other, and why is the first feed-forward layer's write so large? Lesson 0 said "layers never replace the stream" and "a normalisation rescales what a layer reads", without showing either.
+
+Failure first: wren trained without residual connections (3 seeds) ends at 6.007, exactly what a model that only counts how common each token is scores (6.005): it learned nothing about context. Without norms: 2.06 against 1.84. Why add rather than replace, why normalise, and what does the sum look like in a trained model?
+
+## Core ideas (headings; the same numbered list in the opening and the summary)
+1. **The residual connection**: why add instead of replace? Def: the layer's output is added to its input, x + f(x), so a layer writes a change. Toy: replace vs add after lesson 0's two layers (bone 0.573 vs 0.977); a fresh layer that writes (0, 0) wipes everything if it replaces, nothing if it adds. Measured: wren without, 3 seeds, 6.007; its loss reaches the frequency floor by step 75. Training: gradient reaching block 1 at step 100: 0.34 with, under 1e-6 without. Slope by hand: 12 layers of slope 0.1: 1e-12 by replacing, 3.1 by adding (the "1" path). Aside: the chain rule, link Math backprop owner. Slogan: "A layer writes a change, not a replacement." Wrong idea: "the residual is a shortcut that skips layers".
+2. **Layer normalisation (LayerNorm and RMSNorm)**: why rescale what a layer reads? Def: rescale a token's vector to a standard size before a layer reads it; a learned gain per number. Robin's stream grows from 1.2 to 82 (median token, 16 additions); block 1's feed-forward write alone is 29 (answers lesson 3's question in part). Toy: RMSNorm of (3.773, 0.18) = (1.413, 0.067), and of twice that the same. LayerNorm subtracts the average first; at width 2 it leaves (1, -1) (aside). Robin LayerNorm (no bias), guest RMSNorm (eps 1e-6). wren RMSNorm vs LayerNorm: within seed spread. wren without norms 2.06. Formula and code (10 lines).
+3. **Pre-norm and post-norm, and the final norm**: where does the norm go? Def. Post-norm normalises the stream itself after each addition; pre-norm normalises only the copy a layer reads, so the stream stays a plain sum, and needs one last norm before the output layer. wren post-norm at the course's recipe (lr 3e-3, 300 warmup): 6.007, the same failure as no residual; gradient to block 1 under 1e-6 by step 300. With lr 1e-3 or longer warmup: trains (numbers from w5, w6). Stream size: post 16 always.
+4. **What the stream does once trained (1): a shared channel.** On the guest, each layer's push on the answer of a fact, stacked, last norm's divisor held fixed: they add to the answer's logit exactly. Where the pushes come from (late layers mostly; negative pushes too). The running total is what lesson 0's lens reads; answer's rank by layer (median over facts); over-reading warning: not readable is not unknown, and a push is direct only.
+5. **Removing and swapping layers.** Robin and guest: change in loss for each layer removed and neighbours swapped (3 text sets); the ends break, the middle bends; k middle layers removed: smooth worsening (Gromov's correction).
+6. **Massive activations and the first token.** Guest: one entry on the first token ~X times the median from layer N; on robin about 100x, also on the first position. Setting them to 0 vs their average (Sun 2024 replicated); attention sink weight; near-constant first-token vectors across texts. The 2026 correction (N1): they co-occur under pre-norm, not cause and effect: Sun et al. 2026 remove the giant values (sandwich norm, QK-norm) and keep the sinks; Chen et al. 2026 (preprint) argue the arrow runs from sinks to giant values through the norm's gradient.
+7. **The relay: how a fact reaches the last token.** (F4, Geva 2023) Guest, facts kept by a fixed rule: feed-forward off in windows 0-5, 6-11, 12-17, 18-23 at the subject, at the last token, at other tokens (control); attention from the last token to the subject blocked. Closing insight joining attention, FFN and the stream.
+
+## Opening
+Lesson 3's line; the failure numbers; robin and the guest in a clause each; you need lessons 0 to 3, the dot product, the chain rule (Math course).
+
+## Summary for later
+Core ideas table with the toy column; other words (gain, warmup, logit lens, direct push); you can now; what is still open: lesson 5, position: the stream holds which word, but where it stands reaches it only through a place row added at the start; and attention itself cannot tell order.
+
+## Advanced tab (t-adv)
+The older page whole, sections A0 to A10 with every old id kept: QK-norm, z-loss, init, massive activations in SmolLM2, loss spikes, production table, mistakes. Plus: the full runs table, the stability explorer stays a tab.
+
+## Terms and symbols
+token, vector, width, block, attention, feed-forward layer, residual stream, logit, softmax, loss (nats), logit lens, robin, wren, guest: re-defined in a clause (earlier lessons). New: residual connection (s1), gradient (known; re-said), vanishing gradient (s1), normalisation (s2, from lesson 0), LayerNorm (s2), RMSNorm (s2), gain (s2), pre-norm (s3), post-norm (s3), final norm (s3), warmup (s3), direct push (s4), massive activation (s6), attention sink (s6, lesson 2's parking), relay (s7), subject (s7).

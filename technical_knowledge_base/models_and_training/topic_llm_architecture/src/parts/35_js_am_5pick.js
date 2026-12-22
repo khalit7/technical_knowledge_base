@@ -40,7 +40,7 @@
     ax:[['Norm placement','Pre-norm RMSNorm, or norms on sub-layer outputs (OLMo 2), or both (Gemma)','Keeps the residual path clean and the activations bounded.'],
         ['Logits','QK-norm (or QK-clip, as Kimi K2 does with Muon)','Stops attention logits from growing until the softmax saturates.'],
         ['Other','No biases, z-loss, careful initialisation','OLMo 2 adds a z-loss on the output logits.'],
-        ['Cost','Small','A few vectors of parameters. Depth: '+L('Normalisation, residuals and stability',N('3fd5c17b0d0d8163b50dc5e9d9240e89'))+'.']],
+        ['Cost','Small','A few vectors of parameters. Depth: '+L('The residual stream and norms',N('3fd5c17b0d0d8163b50dc5e9d9240e89'))+'.']],
     filt:r=>r.qk||r.nk==='post'||r.nk==='sandwich',key:r=>r.dt,show:r=>esc(({pre:'pre-norm',post:'post-norm on outputs',sandwich:'pre- and post-norm',parallel:'parallel'}[r.nk]))+(r.qk?', QK-norm':''),lab:'models with QK-norm or non-standard norm placement, by date',desc:false},
    {id:'port',t:'Easiest to fine-tune, serve and port',
     ax:[['Block','The dense Llama block: pre-norm RMSNorm, RoPE, SwiGLU, GQA','Every inference engine and fine-tuning library supports it without special kernels.'],

@@ -54,7 +54,7 @@
     lab(R,[XN2,Y0+PH,0],'RMSNorm',{...mono,c:P.c5,dy:-10,a:L([1]),wide:1});
     lab(R,[XE+.5,.12,.3],'residual stream: 4,096 numbers per position',{...mono,b:1,c:P.c1,al:'left',dy:22,a:L([1])});
     lab(R,[XA2,.3,0],'add back',{...mono,c:P.c1,dy:-14,a:L([1]),wide:1});
-    lab(R,[XN1,1.95,0],'→ Normalisation, residuals and stability',{...mono,b:1,c:P.acc,al:'left',dx:-20,dy:-10,a:L([1])});
+    lab(R,[XN1,1.95,0],'→ The residual stream and norms',{...mono,b:1,c:P.acc,al:'left',dx:-20,dy:-10,a:L([1])});
     // 3. attention: Q, K, V, O to scale, RoPE on Q and K
     const aa=fo([2,3,4]),ao=fo([2]);
     plate(R,XQ,QD,{c:P.q,a:aa});plate(R,XK,KD,{c:P.k,a:aa,nu:2});plate(R,XV,KD,{c:P.v,a:aa,nu:2});plate(R,XO,QD,{c:P.ink,a:ao*.8});

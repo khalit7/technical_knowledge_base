@@ -1,4 +1,6 @@
-# Source of "Normalisation, residuals and stability: pre-norm, RMSNorm, QK-norm, initialisation, loss spikes"
+# Source of "The residual stream and norms: why layers add, and what keeps each layer's input in check" (lesson 4 of the LLM architecture course)
+
+Formerly "Normalisation, residuals and stability: pre-norm, RMSNorm, QK-norm, initialisation, loss spikes"; rebuilt in place as lesson 4 on 2026-12-22 (section at the end). The sections below the rebuild section describe the older page, which is now the Advanced tab.
 
 Child page 6 of Topic: llm-architecture (page prefix `ns`, storage key `ns-tab`). Built 2026-10-19 on an Apple M1 Pro; rebuilt 2026-10-23 to the teaching contract (editing only, no new runs).
 
@@ -99,3 +101,93 @@ Why about 27 minutes is right: the page teaches nine mechanisms (the residual pa
 - `check_stages.mjs` (new): stages play in view, step to the end with one list item per step (all four Fig. 4 comparisons), stop off screen, never move under reduced motion; splits two columns at 1400 px only; the numbers in the step lists against NSD.spike.caps, NSD.resid and NSS. `check_data.py` also regenerates `26_js_ns_scene.js`; `check_controls.mjs` no longer names removed cards.
 - **Ledger**: 354 units (core 260, depth 69, fat 25), problems 0; re-keyed the eleven Further reading units whose key held a reading time, and units 106 and 284 (the old replay and stepper controls); unit 36 (the placement table) is now depth.
 - **Length**: Reading core 6,456 to about 7,770 words (28 to 34 min, `audit_pages.mjs`); closed details 3,276 to about 3,520 (14 to 15 min). The added words are the 29 step-list items and five figure captions that explain the stages; the old stepper and replay captions they replace were drawn by script and not counted. Nothing was added as content; the length is right for the reason of 2026-10-23, now with every figure explained step by step beside it.
+
+## Rebuilt as lesson 4 (2026-12-22, the 2026-12-16 course design)
+
+The page is lesson 4 of the from-zero LLM architecture course (plan: the course's decisions file, kept outside the repo).
+Question: why do layers add rather than replace, why normalise what a layer reads, and what does the sum look like in a
+trained model? Running world: lesson 0's toy (two numbers per word), robin (the course's 8-block model), wren (lesson 2's
+6-block, width-256 relative, trained here with parts taken out) and the guest, Qwen2.5-0.5B-Instruct (pinned revision).
+
+### Tabs and parts now
+| Tab | Parts |
+|---|---|
+| Reading `t-read` (new) | `20_read_a` (styles, nav, opening, 7 core ideas), `20_read_b` (1 residual connection, 2 layer normalisation), `20_read_c` (3 pre-norm and post-norm, 4 the stream as a shared channel), `20_read_d` (5 removing and swapping layers, 6 massive activations, 7 the relay), `20_read_e` (summary), `20_read_z`; JS `22_js_l4_data.js` (`window.L4D`, written by `lesson4/make_l4_data.py`), `23_js_l4.js` (Figs. 1 to 7) |
+| Advanced `t-adv` | the older Reading, whole, every id kept: `30_tab_adv_a` to `30_tab_adv_l`, `30_tab_adv_z` (moved with `mv` from `20_read_a` to `20_read_l`, `20_read_z`); an intro box and A0 to A10 headings added, each with a line naming the lesson section it extends; one aside added to A7 (a confidence dial through the final norm, Stolfo et al. 2024) |
+| Stability explorer `t-stab`, Further reading `t-more` | unchanged parts; Further reading gained the course and the lesson's papers |
+
+`21_js_rd_common.js` and `99_js_tabs.js` are lesson 2's two-tab versions (storage key `ns-tab`); `25_js_ns_figs.js` draws on `t-adv`.
+
+### Where each old section lives, and which later lesson takes it
+| Old section | Now | Later lesson |
+|---|---|---|
+| The idea in one sentence, Fig. 1 | A0 | this lesson's sections 1 to 3 teach it from zero |
+| 1 The stream | A1 | this lesson, sections 1 and 4 |
+| 2 Placement (pre, post, sandwich, output norm) | A2 | this lesson, section 3 (sandwich and output norm stay in A2) |
+| 3 LayerNorm or RMSNorm | A3 | this lesson, section 2 |
+| 4 Attention logits: QK-norm, soft-capping, qk-clip | A4 | stays here; lesson 6 (cheaper attention: MLA cannot take QK-norm) and lesson 13 (newest designs) are where it is used |
+| 5 Output logits and z-loss | A5 | stays here; lesson 11 (what a model is trained to predict) may point to it |
+| 6 Initialisation | A6 | stays here |
+| 7 Massive activations (SmolLM2) | A7 | this lesson, section 6, with the 2026 correction; lesson 12 (opening up a trained model) |
+| 8 Loss spikes | A8 | the LLM training course owns reading a training run |
+| 9 In production | A9 | lesson 13 and the closing page (reading and choosing a design) |
+| Mistakes | A10 | stays here |
+
+### Scripts and runs (`lesson4/`; large files in the course's data folder outside the repo)
+- `train_wren.py`, `runs.sh`: wren variants, 3 seeds each (6 for post-norm), 50M tokens, about 30 s a run on card 1 under the `gpu1` lock: base, no residual, no norm, post-norm (lr 3e-3 warmup 300; no warmup; lr 1e-3; warmup 1,500), pre-norm no warmup and lr 1e-3, RMSNorm, no final norm. Outputs `out/runs/<name>_s<seed>.json` (losses every 25 steps, gradient length per block at fixed steps, stream sizes).
+- `robin_cpu.py` -> `out/robin.json`: robin on the CPU, 3 sets of 48 held-out windows: stream and write sizes, largest numbers, removing and swapping blocks, several middle blocks removed, norm divisors held fixed.
+- `toy.py` -> `out/toy.json`: lesson 0's toy, add against replace, RMSNorm and LayerNorm by hand.
+- `guest.py` -> `out/guest.json`: the guest by our own loop (logits equal the library's), removal and swaps, the giant number (channel 62) and its edits, the attention on the first token, 60 facts (58 kept by a rule fixed in advance), direct pushes with the final divisor held fixed, lens ranks, and a first relay test (6-block windows; control at all other tokens).
+- `relay2.py` -> `out/relay2.json`: the relay test the page prints, designed after the first: windows of 3 blocks, control at the same number of other tokens drawn 3 times per fact. Both versions are reported on the page.
+- `make_l4_data.py`: writes `parts/22_js_l4_data.js` and `out/prose.json` (every `@@key@@` in the Reading parts; `build.sh` stops on a missing key) and asserts the claims the prose makes (no-residual gradient at step 100, RMSNorm gap within seed spread, removal cost rising steadily, lens rank 1 from block 22, the giant channel).
+- `terms.json`: `python3 html_utils/term_order.py` passes with 0 problems.
+
+### Length judgement
+Reading 28 min plus 8 in closed asides (6,424 words plus 1,722 closed), seven sections and a summary, against a brief of
+about 30. The older Reading (about 31 min plus 15 closed) is the Advanced tab, 31 min plus 15 closed, whole.
+
+### Ledger
+`python3 html_utils/ledger.py check`: units 354, core 260, depth 69, fat 25, problems 0. Keys updated for the A0 to A10
+headings, the new header date and title, and the lesson 2 links (its new title, sections A6 and A11 of its Advanced tab).
+
+### Review round 1 (2026-12-22): cold read, checker, expert
+Cold-read scores: opening 5, s1 4, s2 4, s3 3, s4 4, s5 4, s6 3, s7 4. Every item verified against the outputs before applying.
+- s1: the toy feed-forward unit recalled in a clause; "cut at zero" defined; the 0.1^12 example framed as slopes that arise during training (at step 1 the model without additions got more gradient, measured); spread "at most 0.02"; He et al.'s 1,202 layers.
+- s2: "a norm keeps the direction" now said only of RMSNorm with gains of 1 (LayerNorm's toy gives (1, -1)); the gradient ratio and its causal link to slower training dropped; the RMSNorm gap computed from printed numbers (0.001); RMSNorm's speed agrees with A3 (fused kernel only); "added term" named as the bias; gain per coordinate. Frozen norms: new `lesson4/robin_freeze0.py` (`out/robin_freeze0.json`): with the first token left its own norm the cost is 0.30, not 1.5.
+- s3: what was seen (every post-norm run on the plateau at step 75; three escaped, three never did; step-100 gradients do not separate them; at step 1 block 1 and block 6 equal); Xiong's account moved to a closed aside as untested; "pre-norm needs the final norm" reconciled with the 1.835 run; trained post-norm mean from printed runs (1.820); why six seeds.
+- s4: lens and running total give the same order (one positive divisor); vocabulary size named; translator result recalled in a clause.
+- s5: costs of several middle blocks compared with the sum of single costs (more than additive past a few blocks); robin's sets renamed in 1-based blocks (they had been off by one; the six-block set touched the last block and is no longer printed); robin's block 2 and the guest's block 3 reported; Gromov restated.
+- s6: block indices corrected (huge after blocks 4 to 21, block 22 removes it), median wording, under 50 typical with 73 largest, cosine "rounds to 1.000", width 896; the two 2026 papers stated separately, only the shown direction claimed; mechanisms moved to a closed aside; the norm explanation moved to a closed aside.
+- s7: how attention is blocked; why the first token is left out of the control; blocks 1 to 3 may wreck the token; blocks 7 to 9 control; last-token results for every late window.
+- Advanced A7 aside: the divisor point turned the right way round. Title: "The residual stream and norms: why layers add, and what keeps the sum in check".
+Main line 6,424 words before, 6,421 after; closed asides 1,722 to 2,159. Reading 28 min plus 9 closed.
+
+### Review round 2 (2026-12-22): cold read and expert
+Cold-read scores: opening 5, s1 4, s2 4, s3 4, s4 3, s5 4, s6 4, s7 3.
+- Robin's middle-block sets: robin_cpu.py stores them 1-based; make_l4_data.py now reads them so (one: block 4; two: 4 and 5; three: 3 to 5; five: 2 to 6). Round 1's "off by one" note above was itself wrong. The guest's sets are 0-based and stand.
+- s5: several blocks together cost more than their single costs added up from two blocks in robin (0.65 against 0.45) and from nine in the guest (1.43 against 1.29), about the same up to eight; section 4 says the blocks are needed for predicting stories. The "why the middle bends" reading moved to a closed aside.
+- s6: Sun et al. 2026 Table 8 (checked in the paper): a model trained only on texts of 2,048 to 4,096 tokens has giant numbers of 7,193 with a 1.2% sink ratio, so each can appear without the other. Order of the block numbers, quantization and the paper's model size worded without undefined terms; how the giant number is written and removed is said to be unmeasured.
+- s3: post-norm survivors' mean from raw values (1.821), "about as good as" pre-norm; OLMo 2 said precisely (no norm in front, one on the output, plus QK-norm).
+- s7: the early claim rests on blocks 4 to 6 only (subject 0.61, last token 0.84, others 0.80; subject worse than control in 35 of 58, medians 0.79 against 0.86); blocks 1 to 3 shown to matter at every token; blocks 7 to 9 control worse in 46 of 58; late windows named.
+- s4: the held divisor stated before the list; lens and running total rank alike; the tuned lens named. s1: what the gradient chart measures; the step-1 numbers squared with the product story (also in Fig. 1's caption). s2: fused kernel defined; robin's 8 blocks.
+Main line 6,418 words before, 6,480 after; closed 2,159 to 2,313.
+
+### Review round 3 (2026-12-22): cold read and expert
+Cold-read scores: opening 5, s1 4, s2 4, s3 4, s4 4, s5 5, s6 3, s7 3.
+- s7 rewritten (verified in relay2.json joined to guest.json): in blocks 4 to 6 the subject effect comes only from the 18 landmark facts (subject 0.18 against control 0.87); capitals 0.80 against 0.72, languages 0.82 against 0.85; 35 of 58 overall is chance (two-sided sign test p = 0.15). The page now claims: the first blocks matter at every token; at the last token the late blocks matter most; attention from the last token to the subject carries part of the fact; early loading onto the subject showed only for multi-token landmark names, not countries. This corrects the course's insight F4 as first printed. The example is now the Eiffel Tower. A closed aside holds the per-relation table, the blocks 7 to 9 capital effect (46 of 58, p below 0.0001; hypothesis, untested: the control includes the relation words) and blocks 19 to 21 against 22 to 24 (feeding later layers; open).
+- s4: lesson 0's translator called a least-squares cousin of the tuned lens (ridge regression).
+- s3: the main line ties post-norm to section 1's slope-1 path and says post-norm needs no final norm; Xiong's account stated as untested by wren; other paragraphs shortened.
+- s6: the 2026 paragraph cut to two main-line sentences (details in the aside); huge from block 3 (792), about 1,650 from block 4; how block 22 removes it, not measured.
+- s2: new `lesson4/robin_cos.py` (`out/robin_cos.json`): writes nearly at right angles (pair median -0.007; with the stream -0.19 to 0.18, block 1's feed-forward 0.57); right-angle sum 76, actual 82, lengths added 261. Block 8's two layers read 62 and 64 times block 1's input. Attention's scores grow four times when the input doubles.
+- s5: "about or slightly less" up to eight blocks; Gromov's threshold and repair made concrete. s1: why the toy has no norm; the growth side held by norms and small initial writes (A6).
+Main line 6,480 words before, 6,477 after; closed 2,313 to 2,614.
+
+### Final polish (2026-12-22, after round 4: cold read 5/4/5/4/4/4/4/4, expert no errors)
+- s3: the slope argument labelled as our own reading, with what a norm does to a gradient (divided by the vector's size, the part along the vector removed; detail in the aside); Xiong et al.'s different account stated, and Liu et al. 2020 (arXiv 2004.08249) in the aside. Pre-norm without warmup (2.170) is said to be worse than no norms (2.059).
+- s7: "not seen in blocks 4 to 6 for countries", not "not loaded"; what the test cannot see (blocks 1 to 3, one-token countries, three-token names against relation) in the aside; the sign test explained in a clause; the reference to the course plan's summary dropped.
+- s2: four-times growth of attention scores is exact without biases (robin), not for the guest. s4: the converse warning on direct pushes; "token positions"; the tuned lens in a clause. "One coordinate (number 62)" instead of "channel" for a single position.
+- Subtitle changed to "why layers add, and what keeps each layer's input in check" (01_head, 10_header, opening, summary, READMEs, ledger key): under pre-norm only each layer's copy is rescaled.
+Main line 6,477 words before, about 6,540 after.
+
+## Lead, after the expert check of the polish (2026-12-22)
+expert_final said "Fix first" with one exact clause: section 3 now says pre-norm without warmup did worse than wren with no norms at all but with warmup (2.170 against 2.059), since those runs differ in two ways. Applied as written; rebuilt; ledger and term order 0 problems.

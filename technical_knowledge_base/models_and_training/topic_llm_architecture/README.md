@@ -13,7 +13,8 @@ Child pages, one folder each:
 - `positional_encodings/`: Positional Encodings (moved from Topic: llm-training-and-post-training)
 - `tokenizers/`: Tokens: how text is cut before a model sees it (lesson 1 of the course; moved from Topic: llm-training-and-post-training)
 - `mixture_of_experts/`: Mixture of experts: routers, load balancing, fine-grained and shared experts, expert parallelism
-- `normalisation_residuals_and_stability/`: Normalisation, residuals and stability: pre-norm, RMSNorm, QK-norm, initialisation, loss spikes
+- `the_feed_forward_layer/`: The feed-forward layer: what a model knows without being told (lesson 3)
+- `normalisation_residuals_and_stability/`: The residual stream and norms: why layers add, and what keeps each layer's input in check (lesson 4)
 - `long_context/`: Long context: KV cache growth and compression, local and global attention, effective context
 - `beyond_attention/`: Beyond attention: SSMs, Mamba, linear attention, RWKV and hybrids
 - `families_and_objectives/`: Families and objectives: decoder-only, encoders, encoder-decoder, multi-token prediction, diffusion LMs

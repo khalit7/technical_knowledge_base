@@ -67,5 +67,5 @@
   const all=()=>{lrChart();gnChart();muChart();lzChart();sgChart()};
   if($('ns-gn-when'))RD.seg($('ns-gn-when'),m=>{gnWhen=m;gnChart()});
   if($('ns-sg-pick'))RD.seg($('ns-sg-pick'),m=>{sgRun=m;sgChart()});
-  RD.onRender(all);RD.onResize(all);
+  RD.onRender(all,'t-adv');RD.onResize(all,'t-adv');
 })();
