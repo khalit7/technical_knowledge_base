@@ -1,4 +1,82 @@
-# Source of the Information theory page
+# src: Entropy, cross-entropy and KL (lesson 14)
+
+Page prefixes `xe` (Reading figures and sections), `pz` (lesson styles), `it-`, `stg-`, `lab-`, `re-` (the earlier page); storage key `it6-tab`. Plan: `lesson_plan.md`. Figure ideas: `viz_ideas.md`.
+
+- **Build**: `bash src/build.sh`: `parts/`, the course's world scripts (`../../src/world`), maths written as `$...$` and printed code in the new parts (`page_text.py`), LaTeX of the earlier parts (`tex2mathml.mjs`), links.
+- **Numbers of the lesson**: `CUDA_VISIBLE_DEVICES="" OMP_NUM_THREADS=4 python -B compute.py` (torch, numpy, scipy, CPU; needs the course's trained weights) writes `out/numbers.json`, `out/blocks.json` (the printed code of `build_it.py` with its real output) and `parts/22_js_xe_data.js`. `grown.py` loads the grown model.
+- **Numbers of the Advanced tab, the lab and Real text**: `recompute.py`, `inputs/`, `data/`, as described in the dated sections below.
+- **Checks of the lesson**: `python -B src/check_numbers.py` (arithmetic chains, numbers against their sources, printed code rerun); `node src/check_stages.mjs [shots dir]` (five steppers, four still figures, every old anchor opens the Advanced tab).
+- **Checks of the other tabs**: `node src/check_js.mjs`; `node src/check_adv_stages.mjs [shots dir]` (several minutes); `test_page.mjs` (run from `html_utils/`: `node ../<page>/src/test_page.mjs ../<page>/index.html <shots dir>`).
+
+## Rebuilt as lesson 14 (2026-12-22)
+- **Why**: the earlier page assumed a reader who knew the subject and covered twelve topics at once. This lesson uses only lessons 0 to 5, 12 and 13, and one question: why does a perfect model still have a loss?
+- **Reading time** (`audit_pages.mjs`, 230 words a minute): Reading 38 min plus 8 closed before, 33 plus 8 now (27 plus 5 before review round 1). Advanced 41 plus 8 (new tab), lab 2, Real text 3, Further reading 5.
+- **Moved to Advanced, whole**: the overview (A0) and sections 1 to 12 (A1 to A12), with their anchors, figures and four 3D stages. New there: letters, and KL near the truth as a bowl (Fisher information).
+- **Ledger**: 697 units: 183 core, 464 depth, 50 fat (question openers, headings, stale pointers; read again one by one). A unit that lives only in Advanced is `depth`, with a note naming its section.
+- **Errors of the earlier page fixed**: the wide bell puts 18.9% of its area in the valley, not 18.6% (a coarse sum; `recompute.py` and the browser's code now agree); the 0.153 bits per byte between GPT-2 and Qwen2.5 is one passage's estimate of the difference of their KLs, not exactly it; a single InfoNCE loss certifies no bound, only its average does; the bias formula's 0.405 against the measured 0.48 nats is explained (100 samples are too few for 100 cells, A11); reading times of other pages refreshed.
+- **Also fixed**: the lab printed "the extra cost is exactly KL" for every pair, true only for powers of one half; Real text's two highest bands had one colour.
+- **Letters**: p the truth, q the model, truth first, everywhere, also in the lab (green truth, blue model as in the Reading tab). Lesson 0's Advanced tab and Gradient lab still write them the other way; A0 says so.
+- **Reasons for two choices**: temperature stays in Advanced (lessons 1 and 13 own it); lesson 13's loss is used, not derived again.
+
+### Review round 1 (2026-12-22)
+- **Fractions of a question** (sections 1 to 3): what 0.588 of a halving means; the 1.5 is exact only because every probability is 1/2 or 1/4, and three even words cost 1.667 one at a time against an entropy of 1.585.
+- **Section 4**: a plain reason for "never negative" in the main line; why the entropy is largest for even words; the KL needs p, the cross-entropy only words drawn from it.
+- **Section 5**: from words to thin strips, in the main line; where 2.088 and 0.692 come from (three strips, `compute.py`); when to use the reverse direction.
+- **Sections 6 to 8**: e to a loss against e to an entropy; a pair is a word and the second given the first; one floor for each amount of context; how Shannon got two limits. His figures were read in the 1951 paper: 4.03 and 3.32 bits for 27 signs (section 2; he prints log2 27 as 4.76, it is 4.7549), 1.3 and 0.6 at 100 letters (table of section 6). Section 8 uses the 27-sign series throughout; A7 keeps the 26-letter one.
+- **Build it**: 2.950 - 2.910 is not a KL; the guesser by word frequency has loss 5.404 and own entropy 5.421.
+- **Errors fixed**: reverse KL of the wide bell 1.273 in A4 (grid widened from 8 to 12 in `recompute.py` and `22_js_core.js`); A0 and A7 no longer say that a loss that levels off is near its floor; the per-token average is the cross-entropy rate; a longer context lowers the floor and so proves nothing about the first model; whitespace tokens include line breaks; Gibbs, not Jensen.
+
+### Review round 2 (2026-12-22)
+- **Section 5**: the reason (who does the averaging) comes directly after the table of four numbers; strips, 2.088 (independent parts, variances add), the search and the three strips went into one closed aside.
+- **Section 8**: why guess numbers give an upper limit (they hold everything the text holds); the lower limit in a bracket, with its condition (a person who guesses as well as possible); a flat curve that nothing beats still proves nothing.
+- **Section 4**: one worked move (0.1 from sat to cat: gains 0.084, costs 0.112) in place of the argument in words; the floor has no slope is now in the main line.
+- **Section 2**: two words in one question, 1.611 per word for three even words. **Section 7**: both leads of Qwen in per cent (8 per token, 38 per byte). Smaller wordings from the expert in sections 3, 6, Build it, the summary and A7.
+
+### Review rounds and scores (records in `review/`)
+| Section (score out of 5) | Round 1 | Round 2 | Round 3 |
+|---|---|---|---|
+| Opening | 5 | 5 | |
+| 1 Surprise | 4 | 5 | |
+| 2 Entropy | 4 | 4 | 4 |
+| 3 Cross-entropy | 4 | 5 | |
+| 4 KL divergence | 4 | 4 | 4 |
+| 5 The two directions of KL | 3 | 3 | 4 |
+| 6 Perplexity | 4 | 5 | |
+| 7 Bits per byte | 4 | 4 | 4 |
+| 8 The floor of real text | 3 | 3 | 3 (4 without the Shannon paragraph) |
+| Build it | 4 | 4 | 4 |
+| Summary | 5 | 5 | 5 |
+| Interview questions | 4 | 4 | |
+
+The expert found seven errors in round 1, five wordings in round 2 and none in round 3.
+
+**Final polish after round 3**: section 8 tells Shannon's experiment in five sentences, and an aside shows with invented shares (80, 10, 5 and 5%) why guesses give an upper limit; section 2 gives the reason for 1.667 against 1.585 in the main line and the nine pairs, split by split, in an aside; section 5 names a density you can compute but not draw from; the summary answers the opening's question about a flat curve.
+
+**Rounds 4 and 5 (targeted)**: round 4 re-read sections 2, 5, 8 and the summary (4, 3, 4, 5); section 5 never said who is surprised in reverse KL. Its opening, the "Reverse" bullet, the caption, "Does it matter" and summary row 5 now do; round 5 read section 5 again (4). The expert checked the polish and the new wording: two small corrections ("no habit over three words", "the unrounded perplexity") and four wordings, all taken.
+
+### Leaves for lesson 15 (Mutual information and contrastive bounds)
+Kept whole in the Advanced tab until that page exists: A8 (`#it-s8`, `#it-s8-kl`, `#it-s8-dpi`, the stage `#stg-mi`), A9 (`#it-s9`, `#it-s9-more`), and the mutual-information half of A11 (`#it-s11-mi`, and the mutual-information items of `#it-s11-check`). The entropy half of A11 stays here. Further reading's cards 7 and 8 go with them.
+
+### Where the old sections went (to repoint links from other pages)
+Links with an anchor still land: the anchors did not change, and they open the Advanced tab. Only section numbers written in words are out of date. Bare numbers now mean the lesson's sections 1 to 8.
+
+| Old section | Its subject | Now | Anchors | Taught from zero |
+|---|---|---|---|---|
+| (opening) | The idea in one screen, letters, terms | A0 | `#it-top`, `#it-top-more`, `#stg-hero` | sections 3, 4 (`#xe-cross`, `#xe-kl`) |
+| 1 | Surprise and entropy | A1 | `#it-s1`, `#it-s1-ent`, `#it-s1-surf`, `#stg-ent` | sections 1, 2 (`#xe-sur`, `#xe-ent`) |
+| 2 | Codes, Huffman | A2 | `#it-s2`, `#it-s2-more` | section 2 (questions) |
+| 3 | Cross-entropy and KL | A3 | `#it-s3`, `#it-s3-loss`, `#stg-kl` | sections 3, 4 |
+| 4 | Forward against reverse KL | A4 | `#it-s4`, `#it-s4-use` | section 5 (`#xe-dir`) |
+| 5 | Temperature, distillation | A5 | `#it-s5`, `#it-s5-dist` | lessons 1 and 13 (temperature) |
+| 6 | Perplexity and bits per byte | A6 | `#it-s6`, `#it-s6-real`, `#it-s6-more` | sections 6, 7 (`#xe-ppl`, `#xe-bpb`) |
+| 7 | The loss floor, compression | A7 | `#it-s7`, `#it-s7-ac`, `#it-s7-lad`, `#it-s7-more` | section 8 (`#xe-floor`) |
+| 8 | Conditional entropy, mutual information | A8 | `#it-s8`, `#it-s8-kl`, `#it-s8-dpi`, `#stg-mi` | lesson 15 will |
+| 9 | InfoNCE | A9 | `#it-s9`, `#it-s9-more` | lesson 15 will |
+| 10 | KL penalties, DPO, ELBO | A10 | `#it-s10`, `#it-s10-more` | |
+| 11 | Estimating entropy and mutual information | A11 | `#it-s11`, `#it-s11-mi`, `#it-s11-check` | lesson 15 will (the mutual-information half) |
+| 12 | f-divergences, which quantity when | A12 | `#it-s12` | |
+
+## The earlier page: sources and history (sections, parts and tabs are named as they were then)
 
 `sh build.sh` writes `../index.html`: it generates `parts/23_js_data.js` from `inputs/measured.json` and `inputs/darwin_fn.json`, concatenates the parts, expands `{{text|url}}` links, and converts LaTeX to MathML with `html_utils/tex2mathml.mjs`.
 

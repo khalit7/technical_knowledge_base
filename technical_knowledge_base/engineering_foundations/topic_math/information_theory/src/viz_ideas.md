@@ -1,4 +1,23 @@
-# Visualisation ideas: Information theory for ML
+# Figure ideas: Entropy, cross-entropy and KL (lesson 14)
+
+Question of the lesson: which part of a loss could a better model remove? Colours: green the truth, blue the model, orange the mistake.
+
+| Section | Idea | Status |
+|---|---|---|
+| 1 | Halvings against probability: 1, 1/2, 1/4, then the model's 0.090 | built, stepper `su` |
+| 2 | Two question trees, 1.5 against 1.75 questions | built, stepper `en` |
+| 2 | Entropy against the share of sat, highest at the even choice | built, still `hsf` |
+| 3 | Blocks: width how often, height how surprised, area the cross-entropy | built, stepper `ce` |
+| 4 | The loss as floor plus mistake, word by word, then through training | built, stepper `kl` |
+| 4 | ln x under x - 1 (in the proof aside) | built, `lnf` |
+| 5 | One bell for two hills, both directions | built, stepper `di` |
+| 6 | Perplexity of four guessers, log axis | built, still `ppf` |
+| 7 | One model, two rulers: per token and per byte | built, still `bbf` |
+| 8 | Compressors and models above an unknown floor | built, still `flf` |
+| 5 | A 3D surface of KL over mean and spread | rejected: the two bells show it directly |
+| 8 | Photo of Shannon's guessing game | rejected: shows nothing the words do not |
+
+# The Advanced tab's figures (the earlier page)
 
 Updated 2026-10-24 (rebuild to the teaching contract): section numbers below are the old ones; the Reading tab is now sections 1 to 12. IT13 and IT14 added; IT7 moved from old section 4 to section 11 (its point is the estimator collapse).
 

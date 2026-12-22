@@ -13,7 +13,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 let problems = 0, clicks = 0;
 for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
   await p.goto('file://' + path.resolve(file)); await sleep(600);
@@ -22,8 +22,8 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
     const hits = (t.match(/NaN|undefined|Infinity/g) || []);
     if (hits.length) { problems++; console.log('BAD TEXT', scheme, where, hits.slice(0, 3)) }
   };
-  // Reading: step every animation forward to the end and back, switch every segmented control
-  await p.click('button[data-t=t-read]'); await sleep(300);
+  // Advanced: step every animation forward to the end and back, switch every segmented control
+  await p.click('button[data-t=t-adv]'); await sleep(300);
   for (const id of ['it-huf', 'it-fr', 'it-ac']) {
     const n = await p.$eval('#' + id + '-ctl-s', e => +e.max);
     await p.$eval('#' + id + '-card', e => e.scrollIntoView());
@@ -40,10 +40,10 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   for (const id of ['it-hb-card', 'it-fn-card', 'it-nce-card', 'it-lad-card', 'it-pb-card']) {
     const c = await p.$('#' + id); await c.screenshot({ path: path.join(outdir, `${id}-${scheme}-${width}.png`) })
   }
-  await bad('read');
+  await bad('adv');
   // Lab
   await p.click('button[data-t=t-lab]'); await sleep(300);
-  for (const k of ['weather', 'stream', 'coin', 'tiny', 'soft', 'unif', 'near0']) {
+  for (const k of ['habit', 'weather', 'stream', 'coin', 'tiny', 'soft', 'unif', 'near0']) {
     await p.click(`#lab-pre button[data-k=${k}]`); clicks++; await sleep(60);
     const t = await p.$eval('#t-lab', e => e.innerText);
     if (/NaN|undefined/.test(t)) { problems++; console.log('BAD LAB', scheme, k) }

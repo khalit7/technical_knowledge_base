@@ -49,7 +49,7 @@ const ft = IT.fit('fwd', 200), rt = IT.fit('rev', 200);
 near('fit_fwd', ft[200].map(v => r(v, 3)), N.fit_fwd, 2e-3); near('fit_rev', rt[200].map(v => r(v, 3)), N.fit_rev, 2e-3);
 N.fit_traj_steps.forEach((k, i) => { near('fit_fwd_traj' + k, ft[k].map(v => r(v, 3)), N.fit_fwd_traj[i], 2e-3); near('fit_rev_traj' + k, rt[k].map(v => r(v, 3)), N.fit_rev_traj[i], 2e-3); });
 near('fit_fwd_KLs', IT.kls(...ft[200]).map(v => r(v, 3)), N.fit_fwd_KLs, 3e-3); near('fit_rev_KLs', IT.kls(...rt[200]).map(v => r(v, 3)), N.fit_rev_KLs, 3e-3);
-near('valley_mass_fwd', IT.valley(...ft[200]), N.valley_mass_fwd, 1e-3);
+near('valley_mass_fwd', IT.valley(...ft[200]), N.valley_mass_fwd, 2e-4);
 // f-divergences (nats)
 near('fdiv_KL', IT.KL(w, wq, Math.E), N.fdiv.KL); near('fdiv_revKL', IT.KL(wq, w, Math.E), N.fdiv.revKL);
 near('fdiv_chi2', IT.chi2(w, wq), N.fdiv.chi2); near('fdiv_hell2', IT.hell2(w, wq), N.fdiv.hell2); near('fdiv_TV', IT.TV(w, wq), N.fdiv.TV); near('fdiv_JS', IT.JS(w, wq, Math.E), N.fdiv.JS);

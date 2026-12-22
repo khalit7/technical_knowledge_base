@@ -51,7 +51,7 @@ window.IT=(function(){
     return tot/(reps||200);
   }
   // one Gaussian fitted to 0.5 N(-2,0.6^2) + 0.5 N(2,0.6^2) by gradient descent on forward or reverse KL (grid)
-  const GX=[];for(let i=0;i<=800;i++)GX.push(-8+0.02*i);const DX=0.02;
+  const GX=[];for(let i=0;i<=1200;i++)GX.push(-12+0.02*i);const DX=0.02;
   const npdf=(x,m,s)=>Math.exp(-(x-m)*(x-m)/(2*s*s))/(s*Math.sqrt(2*Math.PI));
   const MIX=GX.map(x=>0.5*npdf(x,-2,0.6)+0.5*npdf(x,2,0.6));
   const qg=(m,ls)=>{const s=Math.exp(ls);return GX.map(x=>Math.max(npdf(x,m,s),1e-300))};
@@ -63,7 +63,8 @@ window.IT=(function(){
     return traj;
   }
   const kls=(m,s)=>{const q=qg(m,Math.log(s));return [klGrid(MIX,q),klGrid(q,MIX)]};
-  const valley=(m,s)=>{let t=0;for(const x of GX)if(Math.abs(x)<0.5)t+=npdf(x,m,s)*DX;return t};
+  // mass of N(m, s^2) between -0.5 and 0.5: Simpson's rule on 200 intervals (exact to 1e-9; a sum over the plotting grid lost a cell)
+  const valley=(m,s)=>{let t=0;for(let i=0;i<=200;i++)t+=npdf(-0.5+i/200,m,s)*(i===0||i===200?1:i%2?4:2);return t/600};
   // KL-regularised optimum pi* = ref * exp(r / beta) / Z
   function rlopt(ref,rew,beta){const w=ref.map((a,i)=>a*Math.exp(rew[i]/beta));const Z=w.reduce((a,b)=>a+b,0);const pi=w.map(v=>v/Z);
     const ER=pi.reduce((s,v,i)=>s+v*rew[i],0),K=KL(pi,ref,Math.E);return {pi,Z,ER,KL:K,obj:ER-beta*K}}

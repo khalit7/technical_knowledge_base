@@ -96,7 +96,7 @@ What a lesson does not need on its main line goes to its Advanced tab.
 | Calculus and optimisation | derivatives and loss gradients to 4; Taylor, Hessian, descent, momentum and sharpness to 10, which keeps the folder and the Optimisation lab; convexity, constraints, Newton and quasi-Newton to 11; stochastic gradients to 16 |
 | Probability | foundations to 12, which keeps the folder; likelihood, priors, temperature and calibration to 13; sampling and Gumbel to 19; the multivariate Gaussian to 20 |
 | Statistics | estimates and intervals to 16, which keeps the folder; tests, power and many comparisons to 17; bias and variance of models links to Regularisation |
-| Information theory | sections 1 to 7 and both labs to 14, which keeps the folder; mutual information, InfoNCE and estimation to 15; maximum entropy, f-divergences and KL penalties to 14's Advanced |
+| Information theory | sections 1 to 7 and both labs to 14, which keeps the folder; mutual information, InfoNCE and estimating mutual information to 15 (estimating entropy stays in 14's Advanced); maximum entropy, f-divergences and KL penalties to 14's Advanced |
 | Numerical computing | all of it to 18, which keeps the folder and the Float explorer; loss scaling links to Precision and memory |
 | Variational inference | latent variables, the ELBO, families and D1 to 20; gradients through samples to 19; D2 to D8 to 21, which keeps the folder because most outside links cite D3 to D8 |
 

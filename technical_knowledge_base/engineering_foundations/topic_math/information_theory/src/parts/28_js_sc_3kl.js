@@ -29,7 +29,7 @@
       const tot=lerp(sum(fwd),sum(rev),t);R.label([X[0]-.75,YK,ZK],(k===4&&e>.5?'KL(q ‖ p) = ':'KL(p ‖ q) = ')+tot.toFixed(3)+' bits',{al:'right',dx:-6,mono:true,fs:12.5,b:1,c:k===4&&e>.5?P.c4:P.c2,grp:'row',a})}
   }
   const full={cam:[.42,.62],bounds:[[-3.2,0,-2.9],[3.2,2.2,2.5]]};
-  S3.stage({id:'stg-kl',list:'sx-kl',fig:'Fig. 3 · one stream, two codes',cam:full.cam,bounds:full.bounds,aspect:.7,dur:1500,hold:4800,draw,
+  S3.stage({id:'stg-kl',list:'sx-kl',fig:'Fig. A3 · one stream, two codes',cam:full.cam,bounds:full.bounds,aspect:.7,dur:1500,hold:4800,draw,
     margin:w=>w<520?[14,10,14,10]:[18,14,14,210],
     view:k=>k>=3?{cam:[.25,.38],bounds:[[-3.2,0,-3.1],[3.2,2.2,-.4]]}:null});
 })();

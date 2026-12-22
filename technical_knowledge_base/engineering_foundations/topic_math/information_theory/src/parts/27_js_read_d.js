@@ -21,5 +21,5 @@
     o+='<path d="'+d+'" fill="none" stroke="var(--c4)" stroke-width="2.2"/><circle cx="'+X(t)+'" cy="'+Y(h)+'" r="4.5" fill="var(--c2)"/>';
     crv.innerHTML=RD.svg(W,H,o,'Entropy of the sampling distribution against temperature');
     document.getElementById('it-tp-cnt').innerHTML=RD.stat('entropy',h.toFixed(3)+' bits',hn.toFixed(3)+' nats')+RD.stat('effective choices 2^H',Math.pow(2,h).toFixed(2),'of 3 words')+RD.stat('dH/dT',(va/(t*t*t)).toFixed(3)+' nats','Var(z) / T³, always ≥ 0')}
-  sl.addEventListener('input',draw);RD.onRender(draw);RD.onResize(draw);draw();
+  sl.addEventListener('input',draw);RD.onAdv(draw);RD.onAdvResize(draw);draw();
 })();

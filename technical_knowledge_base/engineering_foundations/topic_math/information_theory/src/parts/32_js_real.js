@@ -21,7 +21,7 @@
       'On C code, GPT-2 spends 29% of its tokens on pure whitespace; its perplexity of 8.2 here is far lower than its 30.2 on Darwin, yet it compresses this code worse (1.514 against 1.003 bits per byte).'}
   const disp=s=>s.replace(/Ġ/g,'␣').replace(/Ċ/g,'↵').replace(/ĉ/g,'⇥');
   function toks(){const r=ITM.texts[txt].models[MOD[mi][0]];
-    const col=b=>b<1?'var(--c3)':b<4?'var(--c5)':b<8?'var(--c2)':'var(--bad)';
+    const col=b=>b<1?'var(--c3)':b<4?'var(--c5)':b<8?'var(--c2)':'var(--c4)';
     $('re-toks').innerHTML=r.head.map(([tk,nb,nats])=>{const b=nats/Math.LN2;return '<span title="'+RD.esc(disp(tk))+': '+nb+' bytes, '+b.toFixed(2)+' bits" style="border-left:4px solid '+col(b)+';">'+RD.esc(disp(tk))+'<sub style="color:var(--mute);font-size:9px"> '+b.toFixed(1)+'</sub></span>'}).join('');
     const nb=r.head.reduce((s,x)=>s+x[1],0),bits=r.head.reduce((s,x)=>s+x[2],0)/Math.LN2;
     $('re-toknote').textContent='Subscripts are bits per token. These 40 tokens cover '+nb+' bytes and cost '+bits.toFixed(1)+' bits: '+(bits/nb).toFixed(2)+' bits per byte, higher than the whole-text figure because the model has no context yet at the start.'}

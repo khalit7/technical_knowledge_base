@@ -24,7 +24,7 @@
       [[.5,'T = 0.5'],[1,'T = 1'],[2,'T = 2']].forEach(([T,s],i)=>{const q=qT(T),pt=S.at(q,H2(q)*SY+.05);R.ball(pt,.08,{c:P.c2,top:1,a:e});
         R.label(pt,s+' · '+H2(q).toFixed(3),{al:i===1?'right':'left',dx:i===1?-12:12,dy:i===2?-12:8,fs:12.5,b:1,c:P.c2,a:e})})}
   }
-  S3.stage({id:'stg-ent',list:'sx-ent',fig:'Fig. 2 · entropy over every bet',cam:[.32,.62],bounds:[[-2.6,0,-2.6],[2.6,1.7,1.6]],aspect:.7,dur:1500,hold:4800,draw,
+  S3.stage({id:'stg-ent',list:'sx-ent',fig:'Fig. A2 · entropy over every bet',cam:[.32,.62],bounds:[[-2.6,0,-2.6],[2.6,1.7,1.6]],aspect:.7,dur:1500,hold:4800,draw,
     margin:w=>w<520?[14,10,14,10]:[18,16,14,16],
     view:k=>k===3?{cam:[.12,.42],bounds:[[-2.4,0,-.6],[2.4,1.3,1.5]]}:null});
 })();

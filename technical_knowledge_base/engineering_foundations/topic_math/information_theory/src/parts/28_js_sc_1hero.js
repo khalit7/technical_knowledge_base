@@ -33,7 +33,7 @@
       if(e>.7)R.label(cur,'after 40 steps · KL '+KLe.toFixed(3),{al:'left',dx:12,dy:-14,fs:12.5,b:1,c:P.c2,a:(e-.7)/.3})}
   }
   const full={cam:[Math.PI-.42,.62],bounds:[[-2.6,0,-2.6],[2.6,2.3,1.6]]};
-  S3.stage({id:'stg-hero',list:'sx-hero',fig:'Fig. 1 · the loss over every bet',cam:full.cam,bounds:full.bounds,aspect:.72,dur:1500,hold:4800,draw,
+  S3.stage({id:'stg-hero',list:'sx-hero',fig:'Fig. A1 · the loss over every bet',cam:full.cam,bounds:full.bounds,aspect:.72,dur:1500,hold:4800,draw,
     margin:w=>w<520?[14,10,14,10]:[18,16,14,16],
     view:k=>k===3?{cam:[Math.PI-.75,.45],bounds:(()=>{const b=S.at(q0,0);return [[b[0]-1.3,0,b[2]-1.2],[b[0]+1.3,CE0*SY+.1,b[2]+1.2]]})()}:null});
 })();

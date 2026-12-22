@@ -141,7 +141,7 @@ put('E_chin_bits', 1.69 / LN2); put('E_besi_bits', 1.82 / LN2); put('E_chin_ppl'
 put('del_enwik9_70b_bpb', 0.083 * 8); put('del_gzip_enwik9_bpb', 0.323 * 8)
 
 # ---- 7. forward vs reverse KL: one Gaussian fitted to a two-peaked mixture (grid integration) ----
-GX = [-8 + 0.02 * i for i in range(801)]; DX = 0.02
+GX = [-12 + 0.02 * i for i in range(1201)]; DX = 0.02  # a grid to 8 cuts the wide bell's tails (reverse KL 1.267 for 1.273)
 def npdf(x, m, s): return math.exp(-(x - m) ** 2 / (2 * s * s)) / (s * math.sqrt(2 * math.pi))
 MIX = [0.5 * npdf(x, -2, 0.6) + 0.5 * npdf(x, 2, 0.6) for x in GX]
 def kl_grid(a, b): return sum(x * math.log(x / y) * DX for x, y in zip(a, b) if x > 1e-300 and y > 0)
@@ -163,8 +163,10 @@ put('fit_rev_KLs', [round(kl_grid(MIX, qg(rm, math.log(rs))), 3), round(kl_grid(
 put('fit_traj_steps', [0, 10, 25, 50, 100, 200])
 put('fit_fwd_traj', [[round(ftr[i][0], 3), round(ftr[i][1], 3)] for i in [0, 10, 25, 50, 100, 200]])
 put('fit_rev_traj', [[round(rtr[i][0], 3), round(rtr[i][1], 3)] for i in [0, 10, 25, 50, 100, 200]])
-put('valley_mass_p', sum(v * DX for x, v in zip(GX, MIX) if abs(x) < 0.5))
-put('valley_mass_fwd', sum(npdf(x, fm, fs) * DX for x in GX if abs(x) < 0.5))
+# exact normal areas: a sum over grid cells with |x| < 0.5 loses half a cell at each end (it gave 0.1855)
+ncdf = lambda x, m, s: 0.5 * math.erfc((m - x) / (s * math.sqrt(2)))
+put('valley_mass_p', 0.5 * sum(ncdf(0.5, m, 0.6) - ncdf(-0.5, m, 0.6) for m in (-2, 2)))
+put('valley_mass_fwd', ncdf(0.5, fm, fs) - ncdf(-0.5, fm, fs))
 
 # ---- 8. f-divergences on the weather pair (natural log, nats) ----
 def fdiv(p_, q_, f): return sum(b * f(a / b) for a, b in zip(p_, q_))

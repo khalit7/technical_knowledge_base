@@ -1,38 +1,67 @@
-<div class="s3sp"><div class="s3R"><div id="stg-kl"></div></div><div class="s3L">
-<section id="it-s3">
-<h2>3. Cross-entropy and KL: the wrong code, and the bits it wastes</h2>
-<p>Sixteen symbols drawn from \(p\) = (A 1/2, B 1/4, C 1/8, D 1/8), in exactly those proportions, go through two codes: the code built for \(p\) (A <span class="codew">0</span>, B <span class="codew">10</span>, C <span class="codew">110</span>, D <span class="codew">111</span>) and a code built for a wrong guess \(q\) = (A 1/8, B 1/2, C 1/4, D 1/8) (A <span class="codew">110</span>, B <span class="codew">0</span>, C <span class="codew">10</span>, D <span class="codew">111</span>). Predict before Fig. 3 plays: the wrong code is shorter on B, so does it lose overall, and by how much per symbol?</p>
-<ol class="sx" id="sx-kl">
-<li><b>Sixteen symbols in p's proportions.</b> 8 A, 4 B, 2 C and 2 D: exactly \(p\) = (1/2, 1/4, 1/8, 1/8).</li>
-<li><b>The code built for p: 28 bits.</b> \(8 \times 1 + 4 \times 2 + 2 \times 3 + 2 \times 3 = 28\) bits, 1.75 per symbol \(= H(p)\): each codeword is exactly \(-\log_2 p\) bits long.</li>
-<li><b>The code built for q: 38 bits.</b> \(8 \times 3 + 4 \times 1 + 2 \times 2 + 2 \times 3 = 38\) bits, 2.375 per symbol. The wrong code is shorter on B and C, but A, half the stream, now costs 3 bits instead of 1.</li>
-<li><b>The extra bits, outcome by outcome.</b> Per symbol, A costs 1 bit more, B saves 0.25 and C 0.125, and D is unchanged: the terms \(p(x)\log_2 \frac{p(x)}{q(x)}\). They add to 0.625 bits, \(2.375 - 1.75\). Single terms can be negative; the sum never is.</li>
-<li><b>The other direction is another number.</b> Swap the roles (a stream from \(q\) through the code for \(p\)) and the terms become \(q(x)\log_2 \frac{q(x)}{p(x)}\): \(-0.25, +0.5, +0.25, 0\), adding to 0.5 bits. KL is not symmetric.</li>
-</ol>
-<p>Frequencies from one distribution and code lengths from the other give the <dfn>cross-entropy</dfn> \(H(p, q)\), 2.375 bits here. The difference from the entropy, 0.625 bits per symbol, is the <dfn>Kullback-Leibler divergence</dfn> (or relative entropy) \(D_{\mathrm{KL}}(p \Vert q)\). Every probability here is a power of one half, so the equality is exact.</p>
-\[ H(p, q) = -\sum_x p(x) \log q(x), \qquad D_{\mathrm{KL}}(p \,\Vert\, q) = \sum_x p(x) \log \frac{p(x)}{q(x)} = H(p, q) - H(p) \]
-<p>The identity is one line: split \(\log \frac{p}{q} = -\log q + \log p\) and average under \(p\). The weather agrees: a forecaster who swaps sun and cloud builds cloud <span class="codew">0</span>, sun <span class="codew">10</span>, rain <span class="codew">11</span>, and the real weather costs 1.75 bits a day, \(= 1.5 + 0.25\). The ratio \(p(x)/q(x)\) is the <dfn>likelihood ratio</dfn>; the sum runs over outcomes with \(p(x) \gt 0\), and if \(q(x) = 0\) for any of them the divergence is infinite.</p>
-
+<section id="xe-build">
+<h2>Build it: floor, mistake and a trap in PyTorch</h2>
+<p>Four functions and lesson 0's scores. Try them yourself first: write <code>entropy</code>, <code>cross_entropy</code> and <code>kl</code> for two lists of probabilities, and check that the first plus the last gives the middle one. (All output below: PyTorch 2.15.0 and NumPy 2.5.5, on the CPU.)</p>
+<pre class="pz-code" data-code="b1"></pre>
+<pre class="pz-code pz-out" data-out="b1"></pre>
+<p>PyTorch has the same two sums, and one of them is a well-known trap:</p>
+<pre class="pz-code" data-code="b2"></pre>
+<pre class="pz-code pz-out" data-out="b2"></pre>
+<p><code>[None]</code> puts the list into a batch of one row. Now the trap. <code>F.kl_div(input, target)</code> computes $KL(target ‖ input)$, so <b>the model goes first and the truth second</b>, the reverse of the formula. Three things go wrong in practice, and none of them stops the program:</p>
+<ul>
+<li><b>The order.</b> With the two swapped you get 0.491, the other direction, without any error.</li>
+<li><b>The logs.</b> The first argument must already be a log: use <code>log_softmax</code>. The second is a plain probability, unless you set <code>log_target=True</code>.</li>
+<li><b>The average.</b> The default, <code>reduction="mean"</code>, divides by the number of all entries, here 3, and gives 0.206. <code>"batchmean"</code> divides by the number of rows, which is what the formula means. PyTorch prints a warning about it.</li>
+</ul>
+<p>Last, the grown model. <code>grown.py</code>, in this page's <code>src</code> folder, loads its trained weights and gives the scores and the words that came, 20,000 at a time. (Only this block needs our file of weights.) The code subtracts the largest score first. That is allowed because only the gaps between scores matter (lesson 1), and it is needed because $e$ to a large number does not fit into the computer's number format.</p>
+<pre class="pz-code" data-code="b3"></pre>
+<pre class="pz-code pz-out" data-out="b3"></pre>
+<p>Look at the second line, and mind whose entropy it is. 2.910 is the entropy of the <b>model's own</b> predictions, not of the truth. So it is not the floor, and 2.950 − 2.910 = 0.040 is <b>not</b> the KL. It says that on average this model is about as unsure as it is surprised. If its predictions were all true, the two would be equal (lesson 13's calibration, but only on average).</p>
+<p>A guesser that knows only how common each word is shows the difference. Its loss on the same words is 5.404, and the entropy of its own prediction is 5.421. (The loss may be the lower one: 5.421 is the guesser's own entropy, not the truth's, so it is no floor.) The two match almost perfectly. Yet somebody who reads four words can reach 2.950, as the grown model does. Against that, the guesser wastes 5.404 − 2.950 = 2.454 nats per word. A good match says nothing about how much better one could do.</p>
+<details class="pz-chk"><summary>Try it (optional): the misheard habit</summary><p>Put $p$ = (1/4, 1/4, 1/2) and $q$ = (1/2, 1/4, 1/4) into the functions. What do you expect for the KL in both directions, in bits?</p><details><summary>Show the answer</summary><p>0.25 both ways. Here the two directions agree, because $q$ is $p$ with cat and sat swapped. That is a special case: section 5's toddlers gave 0.625 and 0.5.</p></details></details>
 </section>
-</div></div>
-<section id="it-s3-loss">
-<h3>The training loss is a cross-entropy, so training minimises a KL</h3>
-<p>With \(n\) examples \((x_i, y_i)\), use the <dfn>empirical distribution</dfn> (each example gets \(1/n\)) as \(p\) and the model \(q_\theta(y \mid x)\) as \(q\). A one-hot target multiplies every term of \(-\sum_y p(y) \log q(y)\) by 0 except the true label, leaving the <dfn>negative log-likelihood</dfn></p>
-\[ \mathcal{L}(\theta) = -\frac{1}{n}\sum_{i=1}^{n} \log q_\theta(y_i \mid x_i) = H(\hat p) + D_{\mathrm{KL}}(\hat p \,\Vert\, q_\theta) \]
-<p>Minimising it maximises \(\prod_i q_\theta(y_i \mid x_i)\): <b>cross-entropy minimisation is maximum-likelihood estimation</b> (the {{Probability page|n:3c65c17b0d0d815f9a47d613409b5a0c}} arrives at the same loss from the likelihood side), and because \(H(\hat p)\) does not depend on \(\theta\), <b>it is exactly minimising \(D_{\mathrm{KL}}(\text{data} \Vert \text{model})\)</b>; the loss can never go below the data's own entropy. For the tiny model with the one-hot target sat, \(H(p) = 0\) and all 2.408 nats are KL. In nats, a correct-class probability of 0.7 costs 0.357 (0.515 bits), 0.99 costs 0.010, and 0.01 costs 4.61: the loss grows without bound, so a few confidently wrong examples can dominate a batch.</p>
-<p><b>Soft targets</b> (a teacher's probabilities, label smoothing) keep the full sum, and its minimum is \(H(p)\), not 0. Say the data after "the cat" were sat 0.8, dog 0.2 <span class="ill">illustrative</span>: against the tiny model \(H(p, q) = 2.208\) nats, of which \(H(p) = 0.500\) is the target's own entropy and 1.707 is removable. Cross-entropy and KL have the same gradient in the model (they differ by \(H(p)\)), "prediction minus target" \(q - p\) on the scores (derived on the {{Calculus and optimisation for ML, section 2|n:3c65c17b0d0d81eb8b49ed6a0f897f3b}}), but not the same value: report KL for "distance from the target", cross-entropy for "compressed length".</p>
-<details class="mist"><summary>Binary cross-entropy, logits, and why cross-entropy rewards calibration</summary><div class="b">Binary cross-entropy, \(-y \ln \hat y - (1 - y)\ln(1 - \hat y)\), is the two-outcome case; PyTorch's <code>BCEWithLogitsLoss</code> and <code>CrossEntropyLoss</code> take logits so they can compute the log of a softmax stably. Cross-entropy is also a <dfn>proper scoring rule</dfn>: its expected value is minimised only by reporting the true probabilities, which pushes a model towards calibration, not just correct rankings ({{Evaluation metrics|n:3c65c17b0d0d81a29acef722e842a29b}}). Cross-entropy among the other losses, with label smoothing and focal loss, is on {{Loss functions|n:3c65c17b0d0d8161a72bc8c572f37d55}}.</div></details>
 
-<h3>Never negative, and not a distance</h3>
-<p><b>\(D_{\mathrm{KL}}(p \Vert q) \ge 0\), with equality only when \(q = p\)</b> (Gibbs' inequality): on average you cannot beat the truth's own code. MacKay calls it "probably the most important inequality in this book" (§2.6, eq. 2.46); every "\(\ge\)" on this page (entropy below \(\log K\), conditioning reduces entropy, mutual information is non-negative, data processing, the ELBO) comes from it. It is <b>not symmetric</b>: a fair coin \(p = (0.5, 0.5)\) against a model \(q = (0.9, 0.1)\) gives \(D_{\mathrm{KL}}(p \Vert q) = 0.737\) bits but \(D_{\mathrm{KL}}(q \Vert p) = 0.531\); the stream above gives 0.625 one way and 0.5 the other; the weather gives 0.25 both ways only because \(q\) is \(p\) with two outcomes swapped. With no symmetry and no triangle inequality it is not a metric, despite the name "KL distance" (MacKay: it "is not strictly a distance"). Section 4 shows the direction changes the answer. Try your own pairs in the {{Entropy and KL lab|#t-lab}}.</p>
-<div class="co warn"><div class="t">Zero probability means infinite cost</div>A model that gives probability exactly 0 to something that happens has \(-\log 0 = \infty\): infinite cross-entropy and infinite forward KL. A softmax never outputs an exact 0 in exact arithmetic, but \(\log(\mathrm{softmax}(z))\) in floating point can underflow to \(\log 0\), which is why frameworks compute <code>log_softmax</code> directly as \(z_i - \log \sum_j e^{z_j}\) with the maximum subtracted ({{Numerical computing|n:3f05c17b0d0d81d6af0be4a9a2edba8d}}).</div>
-<details class="mist"><summary>Proof that KL is never negative (Jensen's inequality)</summary><div class="b">
-<p>Jensen: for a <dfn>convex</dfn> function \(f\) (curving upwards, like \(-\log u\)), \(\mathbb{E}[f(U)] \ge f(\mathbb{E}[U])\); the chord between two points of a bowl lies above the curve, and equality needs \(U\) constant. The same proof as MacKay's solution to exercise 2.26:</p>
-<ol>
-<li>Let \(U = q(x)/p(x)\) with \(x \sim p\), and \(f(u) = -\log u\). Then \(D_{\mathrm{KL}}(p \Vert q) = \mathbb{E}[f(U)]\).</li>
-<li>Jensen: \(\mathbb{E}[f(U)] \ge -\log \mathbb{E}_p\big[\tfrac{q(x)}{p(x)}\big]\).</li>
-<li>\(\mathbb{E}_p\big[\tfrac{q(x)}{p(x)}\big] = \sum_{x: p(x) \gt 0} q(x) \le 1\), so \(D_{\mathrm{KL}} \ge -\log(\text{something} \le 1) \ge 0\).</li>
-<li>Equality needs \(q/p\) constant and \(\sum q = 1\) on the support of \(p\): \(q = p\).</li>
-</ol></div></details>
-<div class="use"><div class="t">Where KL shows up in ML</div>The removable part of every log-loss; KL penalties that keep a fine-tuned model near its reference (section 10); the ELBO of VAEs and diffusion models (section 10 and {{Variational inference and generative-model maths|n:3f05c17b0d0d81aa9857eb5fa1bac530}}); trust regions in RL (TRPO constrains a KL between old and new policies); knowledge distillation (section 5).</div>
+<section id="xe-end">
+<h2>Summary for later</h2>
+<p><b>The puzzle, answered.</b> <i>Why can a perfect model not reach 0?</i> Because the toddler itself is unpredictable. Knowing the habit exactly still leaves 1.5 bits, or 1.040 nats, of surprise per word, and no model gets below that on average. <i>And of the 1.658?</i> 1.040 is the toddler's entropy, which nobody can remove. 0.618 is the KL divergence, the model's mistake. Training can remove all of it here, because this model is able to state the habit. <i>And a loss curve that goes flat: is the model finished, or stuck?</i> The curve cannot tell you. It shows only the sum of the two parts.</p>
+<p><b>You can now</b> compute surprise, entropy, cross-entropy and KL by hand and in code; say which part of a loss a better model could remove; tell the two directions of KL apart; turn a loss into a perplexity and into bits per byte, and know which one is fair; and read a flat loss curve with care.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<div class="tw"><table class="pz-t"><tbody>
+<tr><td><b>1 Surprise</b></td><td>−log₂ of the probability a word had: one bit per halving. With ln, in nats; 1 nat = 1.443 bits. The model's surprise at the word that came is its loss.</td></tr>
+<tr><td><b>2 Entropy</b></td><td>$H(p)$: the truth's average surprise at itself, 1.5 bits = 1.040 nats. The fewest yes-or-no questions per word (in general: the limit for long groups of words).</td></tr>
+<tr><td><b>3 Cross-entropy</b></td><td>$H(p, q)$: how often from the truth, how surprised from the model. 1.658 nats. The training loss.</td></tr>
+<tr><td><b>4 KL divergence</b></td><td>$KL(p ‖ q) = Σ p ln(p ÷ q)$: the difference, 0.618. Never negative; 0 only for the honest model.</td></tr>
+<tr><td><b>5 The two directions of KL</b></td><td>Forward, $KL(p ‖ q)$: the model hears the truth's words, so it must cover every hill of the truth. Reverse, $KL(q ‖ p)$: a believer in the truth hears the model's words, so a model too simple for all the hills settles on one. If the model can state the truth, both have the same best answer.</td></tr>
+<tr><td><b>6 Perplexity</b></td><td>$e$ to the loss: as surprised as somebody who picks evenly among so many words. The grown model: 19.1.</td></tr>
+<tr><td><b>7 Bits per byte</b></td><td>Total bits ÷ bytes of text. Fair between tokenizers on the same text; perplexity is not (19.1 or 365.3 for the same model).</td></tr>
+<tr><td><b>8 The floor of real text</b></td><td>Unknown, and lower with more context. Every model's average loss on fresh text is an upper limit. Shannon's lower and upper limit: 0.6 and 1.3 bits per letter.</td></tr>
+</tbody></table></div>
+<p class="pz-slogan">Loss = the floor + your mistake.</p>
+<details class="pz-why"><summary>Terms of this lesson, and their other names</summary>
+<div class="tw"><table class="pz-t"><tbody>
+<tr><td>bit; nat</td><td>the unit of surprise with log₂; with ln</td></tr>
+<tr><td>self-information</td><td>another name for surprise</td></tr>
+<tr><td>code</td><td>a string of 0s and 1s for each word; in a prefix code no code word is the beginning of another</td></tr>
+<tr><td>relative entropy</td><td>another name for KL divergence</td></tr>
+<tr><td>Gibbs' inequality</td><td>the statement that KL is never negative</td></tr>
+<tr><td>forward, reverse KL</td><td>$KL(truth ‖ model)$; $KL(model ‖ truth)$</td></tr>
+<tr><td>mode-covering, mode-seeking</td><td>papers' words for "covers every hill" and "picks one hill"</td></tr>
+<tr><td>distillation</td><td>training a small model to copy a large model's probabilities</td></tr>
+<tr><td>token, tokenizer</td><td>a piece of text; the rule that cuts text into pieces</td></tr>
+<tr><td>upper limit (bound)</td><td>a number that the unknown one cannot be above</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> The floor went down when more context was read. How much does one thing, such as the word before, tell you about another? Lesson 15 (Mutual information and contrastive bounds) measures that. And all averages here ran over a known habit or a very long text. How far can you trust an average over a few hundred words? On the core path, that is {{lesson 16 (Averages and error bars)|n:3f05c17b0d0d810f896cf688ce9aed1b}}.</p>
 </section>
+
+<section id="xe-int">
+<h2>Interview questions</h2>
+<p class="small">The answers are closed.</p>
+<details class="pz-qa"><summary>What is the difference between entropy, cross-entropy and KL divergence?</summary><p>Entropy $H(p)$ is the truth's average surprise at itself. Cross-entropy $H(p, q)$ is the average surprise of a model $q$ when outcomes come from $p$. KL is the difference, $H(p, q) − H(p) = Σ p ln(p ÷ q)$: never negative, and 0 only when $q = p$.</p></details>
+<details class="pz-qa"><summary>Why do we minimise cross-entropy and not KL?</summary><p>They differ by the entropy of the data, which does not depend on the weights, so the gradients are the same. For real data the entropy is unknown, so the KL cannot be computed, but the cross-entropy can be estimated from samples. With known target probabilities, as in distillation, KL is the better number to report, because it reaches 0.</p></details>
+<details class="pz-qa"><summary>Your validation loss is flat at 2.0. Has the model reached the best possible loss?</summary><p>You cannot tell from the curve. The loss is entropy plus KL and only the sum is visible. Compare with a larger model or one trained on more data, with the same tokens and the same context. If one of them gets lower, the first was above its floor. A longer context can also get lower, but it lowers the floor itself, so it does not answer the question.</p></details>
+<details class="pz-qa"><summary>Two models with different tokenizers report perplexity 13 and 17. Which is better?</summary><p>Unknown. Perplexity is per token, and the tokens differ. Take the total loss of each on the same text, turn it into bits and divide by the bytes of the text.</p></details>
+<details class="pz-qa"><summary>Forward or reverse KL: what does each do when the model is too simple?</summary><p>Forward, $KL(p ‖ q)$, averages over the data and punishes missing any part of it, so the model spreads out and covers, even where there is no data. Reverse, $KL(q ‖ p)$, averages over the model's samples and punishes going where the truth does not, so it settles on one part. Maximum likelihood is forward. The penalty that keeps a chat model near its starting point in reinforcement learning, and variational inference, are reverse.</p></details>
+<details class="pz-qa"><summary>What are the arguments of PyTorch's KL loss?</summary><p><code>F.kl_div(log_q, p, reduction="batchmean")</code> gives $KL(p ‖ q)$: the model first, as log-probabilities, and the target second, as probabilities. The default reduction divides by the number of all entries instead of by the batch size.</p></details>
+<details class="pz-qa"><summary>Show that KL is never negative.</summary><p>ln $x$ ≤ $x$ − 1, with equality only at $x$ = 1. With $x$ = $q ÷ p$: −KL = Σ $p$ ln($q ÷ p$) ≤ Σ $p$ ($q ÷ p$ − 1) = Σ $q$ − Σ $p$ ≤ 0, with the sums over words where $p$ is above 0. This is Gibbs' inequality.</p></details>
+<details class="pz-qa"><summary>Can a training loss be below the entropy of the data?</summary><p>Yes, on a finite training set: a model can learn it by heart, down to a loss near 0. The entropy is a floor for the average loss on fresh data from the same source.</p></details>
+</section>
+</div>

@@ -12,7 +12,7 @@
     [[0.9,'0.9 coin: 0.469'],[0.5,'fair: 1 bit']].forEach(([x,s])=>{const y=IT.H([x,1-x],2);o+='<circle cx="'+X(x)+'" cy="'+Y(y)+'" r="4" fill="var(--c2)"/>'+T(X(x)+(x>0.6?-6:6),Y(y)+(x>0.6?-6:16),s,{a:x>0.6?'end':'start',fs:11,w:600})});
     o+=T(l+pw/2,H-1,'θ, probability of heads',{a:'middle',fs:10.5,fill:'var(--mute)'});
     hb.innerHTML=RD.svg(W,H,o,'Binary entropy in bits against the probability of heads')}
-  RD.onRender(drawHb);RD.onResize(drawHb);drawHb();
+  RD.onAdv(drawHb);RD.onAdvResize(drawHb);drawHb();
 
   // Huffman on the tiny model's bet
   const P=[0.665,0.245,0.090],NM=['cat','dog','sat'];

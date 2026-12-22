@@ -38,7 +38,7 @@
       R.label([xs[0]-.75,YK,ZK],'I(X; Y) = '+A.I.toFixed(3)+' bits',{al:'right',dx:-6,mono:true,fs:12.5,b:1,c:P.c2,grp:'row',a:e})}
     if(k===4&&aB>0){R.label([gx(B,1),1.75,gz(B,0)],'I(X; Y) = '+B.I.toFixed(3)+' bits · correlation 0',{fs:13,b:1,c:P.c2,a:aB,dy:-26})}
   }
-  S3.stage({id:'stg-mi',list:'sx-mi',fig:'Fig. 4 · a joint against independence',cam:[.62,.6],bounds:[[-2.9,0,-2.2],[3.3,2,2.2]],aspect:.72,dur:1500,hold:4800,draw,
+  S3.stage({id:'stg-mi',list:'sx-mi',fig:'Fig. A4 · a joint against independence',cam:[.62,.6],bounds:[[-2.9,0,-2.2],[3.3,2,2.2]],aspect:.72,dur:1500,hold:4800,draw,
     margin:w=>w<520?[14,10,14,10]:[22,16,14,16],
     view:k=>k===3?{cam:[.35,.5],bounds:[[-2.9,0,-1.2],[2.9,1.9,3.6]]}:null});
 })();

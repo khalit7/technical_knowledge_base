@@ -82,7 +82,7 @@ The same kind of model: `z = W₂ relu(W₁ x)`, softmax, no biases, where x is 
 
 **Sizes.** E 2000 × 32, W₁ 128 × 128, W₂ 2000 × 128: **336,384 weights**. Small enough for NumPy, large enough for a spectrum. **The grown rival** is the same with 160 hidden units (404,480 weights).
 
-**Seeds.** At the same seed the two models start from the same word vectors, but not from the same other weights or order of examples: treat a seed as a label for a run, and pair on the held-out words, not on the seed.
+**Seeds.** At the same seed the two models start from the same word vectors and, for the 128 hidden units both have, the same `W1` rows; the rival's 32 extra units, the output weights and the order of the examples differ. Over the five seeds their losses correlate at 0.91. Treat a seed as a label for a run, and pair on the held-out words, not on the seed.
 
 **Training.** Plain gradient descent, the one-line update of lesson 0, on batches of 128 words, six passes (187,824 updates); step 1.0 for the first half, then shrinking tenfold. Word vectors start very small (sd 0.02), so what they hold at the end was learned. PyTorch, CPU, 8 threads, about 90 to 140 s per run on a shared machine.
 

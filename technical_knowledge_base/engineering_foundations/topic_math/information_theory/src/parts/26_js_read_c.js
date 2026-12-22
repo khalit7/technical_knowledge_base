@@ -25,7 +25,7 @@
     ac.innerHTML=RD.svg(W,Math.min(i,3)*rowH+40,o,'Arithmetic coding intervals');
     const w=iv[Math.min(i,3)][1];let sur=0;for(let k=0;k<Math.min(i,3);k++)sur+=-Math.log2(P[MSG[k]]);
     document.getElementById('it-ac-cnt').innerHTML=RD.stat('interval width',w.toFixed(4),'product of the probabilities')+RD.stat('−log₂ width',(-Math.log2(w)).toFixed(3)+' bits','')+RD.stat('sum of surprises',sur.toFixed(3)+' bits','3.473 + 0.588 + 0.588')}
-  if(ac){const a=RD.anim({card:'it-ac-card',ctl:'it-ac-ctl',n:4,draw:drawAc,ms:4200,label:'Symbols coded',list:'sx-ac'});RD.onResize(()=>a.redraw())}
+  if(ac){const a=RD.anim({card:'it-ac-card',ctl:'it-ac-ctl',n:4,draw:drawAc,ms:4200,label:'Symbols coded',list:'sx-ac'});RD.onAdvResize(()=>a.redraw())}
 
   // compression ladder on the Darwin passage
   const lad=document.getElementById('it-lad');
@@ -35,7 +35,7 @@
     const lw=Math.min(130,W*0.36),rh=22,pw=W-lw-58;let o='';
     rows.forEach((r,i)=>{const y=i*rh;o+=T(lw-6,y+15,r[0],{a:'end',fs:11.5})+'<rect x="'+lw+'" y="'+(y+4)+'" width="'+Math.max(1,r[1]/8*pw)+'" height="'+(rh-8)+'" rx="3" fill="'+r[2]+'"/>'+T(lw+r[1]/8*pw+5,y+15,r[1].toFixed(3),{fs:11.5,w:600})});
     lad.innerHTML=RD.svg(W,rows.length*rh+4,o,'Bits per byte on the Darwin passage')}
-  RD.onRender(drawLad);RD.onResize(drawLad);drawLad();
+  RD.onAdv(drawLad);RD.onAdvResize(drawLad);drawLad();
 
   // RL table
   const rt=document.getElementById('it-rl-tab');
@@ -53,7 +53,7 @@
         {pts:PBN.map((N,i)=>[N,PB[i][1]]),col:'var(--c4)',dots:true},
         {pts:PBN.map((N,i)=>[N,PB[i][0]]),col:'var(--c2)',dots:true}]});
     document.getElementById('it-pb-tab').innerHTML='<table class="mini"><tr><th>N</th>'+PBN.map(N=>'<th>'+N+'</th>').join('')+'</tr><tr><td>plug-in</td>'+PB.map(v=>'<td class="num">'+v[0].toFixed(3)+'</td>').join('')+'</tr><tr><td>Miller-Madow</td>'+PB.map(v=>'<td class="num">'+v[1].toFixed(3)+'</td>').join('')+'</tr><tr><td>bias formula</td>'+PBN.map(N=>'<td class="num">'+(-99/(2*N)).toFixed(3)+'</td>').join('')+'</tr></table>'}
-  RD.onRender(drawPb);RD.onResize(drawPb);
+  RD.onAdv(drawPb);RD.onAdvResize(drawPb);
   const mt=document.getElementById('it-mib-tab');
   if(mt){const NN=[50,100,200,500,1000,5000];const est=NN.map(N=>IT.miSim(10,N,200,13));
     mt.innerHTML='<tr><th>samples N</th>'+NN.map(N=>'<th>'+N.toLocaleString('en-US')+'</th>').join('')+'</tr><tr><td>plug-in I, nats</td>'+est.map(v=>'<td class="num">'+v.toFixed(3)+'</td>').join('')+'</tr><tr><td>81 / (2N)</td>'+NN.map(N=>'<td class="num">'+(81/(2*N)).toFixed(3)+'</td>').join('')+'</tr>'}
