@@ -15,8 +15,10 @@ Khalid's answers (2026-12-21): from zero; maths for an AI/ML engineer first, but
 | Lesson 2 | PUBLISHED 2026-12-22 | passed in round 2, polish checked by the expert; Notion 43e5c17b0d0d81fda44addf0b5dee0b2 |
 | Lesson 3 | PUBLISHED 2026-12-22 | passed in round 3, polish checked by the expert; Notion 43e5c17b0d0d8141a8fdf05fd620dd38; Part 1 complete |
 | Lesson 4 | PUBLISHED 2026-12-22 | passed in round 4, polish checked by the expert; Notion 43e5c17b0d0d81c1afe3cc9cd94a5851 |
-| Lesson 5 | round 3 review running 2026-12-22 | matrix_calculus_and_backprop rebuilt in place, 30 min; at publishing: new title in pages.json and Notion, prereq lesson 4, check_times on the pages quoting the old title and 32 min, outside references to old section numbers (map in its src/README.md) |
-| Lesson 7 | round 1 fixes running 2026-12-22 (l7/fix_r1.txt) | rank_projections_and_least_squares, 30 min |
+| Lesson 5 | PUBLISHED 2026-12-22 | passed after round 4 and a re-read; matrix_calculus_and_backprop rebuilt in place, Notion page renamed; M1 to M7 leave for lesson 6 when it publishes (l6/handoff_to_lesson5.txt) |
+| Lesson 7 | PUBLISHED 2026-12-22 | passed in round 4, re-read and polish checked; Notion 43e5c17b0d0d81129126fcd5c0587d0f |
+| Lesson 6 | round 1 fixes running 2026-12-22 | matrix_gradients; at publishing follow review_work/l6/handoff_to_lesson5.txt |
+| Lesson 12 | round 1 fixes running 2026-12-22 | probability rebuilt in place; at publishing: new title, prereq lesson 4, "Probability for ML, section N" on other pages becomes "section AN", old Backprop title in its Further reading |
 | Lessons 6 and 12 | authors running 2026-12-22 | briefs 8 to 11 ready (generator: ~/kb_data/math/review_work/mkbrief.py); next 8 after 7, then 10 |
 
 Notes for later briefs (from the world's report and the lead's look at the drawings):

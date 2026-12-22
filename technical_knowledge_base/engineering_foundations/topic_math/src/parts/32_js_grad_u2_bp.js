@@ -65,7 +65,7 @@
     $('gl-tape').innerHTML=h;
     $('gl-bpCap').innerHTML=s.cap;
     $('gl-bpCtr').innerHTML='<span>forward multiply-adds <b>'+s.fm+'</b></span><span>backward multiply-adds <b>'+s.bm+'</b></span>'+(mode==='both'?'<span>backward ÷ forward <b>'+(s.bm?U.f(s.bm/s.fm,2):'0')+'</b></span>':'')+'<span>step <b>'+(i+1)+'</b> of '+S.length+'</span>'}
-  // a widget the reader drives (the long-replay rule, case b; the walk itself is Matrix calculus and backprop's Fig. 5): it never plays by itself and opens on the finished tape
+  // a widget the reader drives (the long-replay rule, case b; the walk itself is Fig. 5 of Backprop): it never plays by itself and opens on the finished tape
   const A=U.anim({card:'gl-bpCard',ctl:'gl-bpCtl',n:S.length,draw:i=>draw(Math.min(i,S.length-1)),ms:2200,label:'Backprop step',autoplay:false});
   function rebuild(){S=steps();A.reset(S.length);A.go(S.length-1)}
   A.go(S.length-1);

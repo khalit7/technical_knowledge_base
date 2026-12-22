@@ -49,5 +49,5 @@
   const nr=document.getElementById('mc-mem-n'),sr=document.getElementById('mc-mem-s');
   nr.addEventListener('input',()=>{n=+nr.value;document.getElementById('mc-mem-nv').textContent=n;sr.max=Math.min(8,n);if(seg>n){seg=n;sr.value=n;document.getElementById('mc-mem-sv').textContent=n}rebuild()});
   sr.addEventListener('input',()=>{seg=+sr.value;document.getElementById('mc-mem-sv').textContent=seg;if(mode!=='ckpt'){mode='ckpt';document.querySelectorAll('#mc-mem-mode button').forEach(b=>b.classList.toggle('on',b.dataset.m==='ckpt'))}rebuild()});
-  RD.onResize(()=>A.redraw());
+  RD.onAdv(()=>A.redraw());RD.onAdvResize(()=>A.redraw());
 })();

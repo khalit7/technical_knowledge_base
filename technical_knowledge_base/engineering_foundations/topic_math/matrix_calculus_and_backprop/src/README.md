@@ -1,4 +1,46 @@
-# src: Matrix calculus and backprop
+# src: Backprop: build your own autograd
+
+Build: `bash src/build.sh`. Lesson 5's own files come first; everything from "The page's first version" down describes the material that now stands in the Advanced tab.
+
+## Rebuilt as lesson 5 (2026-12-22)
+- **Reading is new**: the hidden layer, computational graph, local slope, branches add, backpropagation, cheap gradient principle, activations, autograd, Build it, gradient bugs, summary, interview. Plan and anchors: `lesson_plan.md`.
+- **Moved to Advanced, whole**: the old Reading, parts `30_tab_adv_b` to `_j` (old `20_read_a` to `_i`), sections numbered M1 to M12 as before. Its figures draw through `RD.onAdv` (`21_js_tab_adv.js`). `30_tab_adv_a.html` is new: a letters table and more operations.
+- **Anchors**: `mc-s5`, `mc-s8`, `mc-s9` are on Reading sections 5, 6, 7; the old sections stand as `mc-m5`, `mc-m8`, `mc-m9`; every other `mc-*` id is where it was. A link to any id opens the tab that holds it.
+- **Old section numbers to new** (other pages may quote the old ones): 1 to M1, 2 to M2, 3 to M3, 4 to M4, 5 to Reading 5 (old text M5), 6 and 6a to 6f to M6 and M6a to M6f, 7 to M7, 8 to Reading 6 (old text M8), 9 to Reading 7 (old text M9), 10 to M10, 11 to M11, 12 to M12. The eight gradient bugs: Reading 9.
+- **Round 1 of review** (2026-12-22): 18 fixes from the newcomer's read, 3 wrong sentences and 8 doubtful points from the expert's; `build_it.py` has a ninth block, the tanh exercise.
+- **Round 2 of review** (2026-12-22): the missing transpose crashes on tables that are not square (expert); 15 fixes, chiefly section 5's payoff of section 2's roads (200,000 products against 10^18 roads) and one form for the eight bugs.
+- **Round 3 of review** (2026-12-22): 12 small edits: Build it's reason for dividing by 4 no longer rests on statistics (it links to Normalisation and initialisation); section 7 and Build it agree on who keeps q; section 5's formulas carry their step numbers; lesson 4 is linked.
+- **Round 4 of review** (2026-12-22): 10 small edits, most in section 9: the overflow case follows its own numbers (sat came, so the loss is infinite, the slopes and the next loss nan; run in NumPy and PyTorch by `compute.py`), softmax twice and broadcasting can be followed by hand; PyTorch's adding into `.grad` gives its own reason; "behind" is now "before, on the input side"; the 53 numbers of the graph are counted in an aside. Section 9 is to be read once more.
+- **Fixed**: the prerequisite and the "root page derives" references (now lesson 4); "exactly 2.00" now says it depends on how attention is written (2.06 in LLM training, 2.5 for a fused kernel); einsum links to its owner; the Karpathy, Olah and CS231n cards open Further reading.
+- **Times** (words / 230): before, Reading 32 min plus 22 closed, Further reading 6. After, Reading 35 plus 7, Advanced 34 plus 22, Further reading 6.
+- **Ledger**: 582 units: 550 old, 32 new (`note: new in lesson 5`). 315 old units carry `owner: lesson 6`. The `fat` units were read again: wind-ups, recaps and pointers to removed tabs; nothing to restore.
+
+**Review (2026-12-22)**, four rounds; raw reports in `review/2026-12-22_*`.
+
+| Section (score out of 5) | Round 1 | Round 2 | Round 3 | Round 4 |
+|---|---|---|---|---|
+| Opening | 4 | 4 | 5 | 5 |
+| 1 Hidden layer | 5 | 5 | 5 | 5 |
+| 2 Computational graph | 5 | 4 | 5 | 5 |
+| 3 Local slope | 4 | 4 | 4 | 4 |
+| 4 Branches add | 5 | 5 | 5 | 5 |
+| 5 Backpropagation | 4 | 4 | 4 | 4 |
+| 6 Cheap gradient | 4 | 4 | 5 | 5 |
+| 7 Activations | 3 | 4 | 4 | 5 |
+| 8 Autograd | 4 | 4 | 4 | 4 |
+| Build it | 3 | 3 | 3 | 4 |
+| 9 Gradient bugs | 3 | 3 | 4 | 3 |
+| Summary | 5 | 5 | 5 | 5 |
+| Interview | 4 | 4 | 5 | 5 |
+
+Expert: no wrong worked number in any round; three wrong sentences in round 1, one in round 2 (the missing transpose crashes on tables that are not square), all fixed; none in rounds 3 and 4. The newcomer of round 4 found what the experts had missed: with sat as the word that came, overflow makes the loss infinite, not nan (fixed). Checker: none of round 3's explanations contradicts the lesson, one of round 4's did (section 4, why `.grad` adds; fixed).
+
+Scripts (environment: python 3.12 with torch and numpy; `CUDA_VISIBLE_DEVICES="" OMP_NUM_THREADS=4`; the grown model's weights come from `../../src/world`):
+1. `python src/build_it.py > src/out/build_it.txt` (run in `src/`): the code printed on the page and its real output; `insert_code.py` puts both in. `grown.py` loads the model.
+2. `python src/compute.py`: every other number, to `out/numbers.json` (figure data: `parts/22_js_bp_data.js`).
+3. `python src/check_numbers.py`: page against both. `node src/check_stages.mjs [shots]`: Reading's four steppers and three static figures. `node src/check_adv_stages.mjs [shots]` and `node src/test_page.mjs [shots]`: the Advanced tab's stages and controls.
+
+# The page's first version
 
 Build: `sh src/build.sh` (concatenates `parts/`, converts LaTeX to MathML with `html_utils/tex2mathml.mjs`, writes `../index.html`). Page prefix `mc`, storage key `mcb-tab`.
 
@@ -54,7 +96,7 @@ Rebuilt to the teaching contract (`.claude/skills/explainer-page/teaching/teachi
 The audit counts every MathML token and the TeX annotation tex2mathml keeps inside each formula, so formulas weigh heavily: of the 10,127 core words about 5,400 are prose, 4,000 formula tokens and 700 the text of the steppers and workbench. Measured as prose, the core is about 25 minutes. Why this length is right: the page owns a whole subject (shapes, layouts, the chain rule as products, both AD modes, a full backward pass by hand, six layer rules, the trace trick, cost, memory, vanishing gradients, gradient checking) and every core unit is needed for one of them; each section is now concrete, then picture, then formula, with derivations, quotes, provenance, measured tables, the custom Function code, HVPs, einsum, mistakes and research in closed blocks. The closed time grew because nothing important was deleted: only wind-ups, recaps, restated mistakes and pointers to removed tabs were.
 
 ## Knowledge ledger (`ledger.json`, `python3 html_utils/ledger.py check`: problems 0)
-548 units: core 294, depth 176, owned 7 (Tensors, the dispatcher and autograd), fat 71. 538 were drafted by `ledger.py init` from the old page; keys were proposed by a script that looks for each sentence's longest phrase or number on the new page (label core if found outside closed blocks, depth if inside), and the 96 it could not place were labelled by hand (fat units carry a `note`). 10 units were added by hand for the new content (section "added 2026-10-24").
+550 units: core 294, depth 176, owned 7 (Tensors, the dispatcher and autograd), fat 71. 538 were drafted by `ledger.py init` from the old page; keys were proposed by a script that looks for each sentence's longest phrase or number on the new page (label core if found outside closed blocks, depth if inside), and the 96 it could not place were labelled by hand (fat units carry a `note`). 10 units were added by hand for the new content (section "added 2026-10-24").
 
 ## Departures from the page-kind shape, and why
 - No lab tabs: the workbench explains one section's rules and the graph one mechanism, so both moved into Reading.
@@ -62,7 +104,7 @@ The audit counts every MathML token and the TeX annotation tex2mathml keeps insi
 - The gradient-product toy uses random weights (seeded, labelled illustrative): the point is the product of factors, which any draw shows; the numbers are recomputed in `two_layer.py` with the same generator.
 
 ## The 2026-11-07 pass: split layout, four 3D stages, explained step lists, autoplay
-Khalid's standing rules of 2026-11-06 (`teaching/teaching-contract.md` "Page layout", `visuals/mechanics.md`, `visuals/three-d.md`), with the Attention Is All You Need page's Fig. 3 scene as the style reference. Nothing was re-condensed; captions the step lists now carry moved into them.
+the standing rules of 2026-11-06 (`teaching/teaching-contract.md` "Page layout", `visuals/mechanics.md`, `visuals/three-d.md`), with the Attention Is All You Need page's Fig. 3 scene as the style reference. Nothing was re-condensed; captions the step lists now carry moved into them.
 - **Templates**: `02_split.html` (added to `build.sh` after the head), `25_js_s3.js` (renderer v2), `21_js_rd_common.js` and `99_js_tabs.js` copied unchanged (storage key `mcb-tab`). The page's own `#t-read .an-ctl` rule made the stage control bars wrap; `20_read_a.html` now keeps `.stg .stg-bar` on one line.
 - **Four 3D stages** (`30_js_sc_util.js` shared bars and bar fields; one colour per role on every scene: values green, gradients blue, kept activations orange, weights purple glass, tangents gold), all driven by numbers the page already computes:
   - `31_js_sc_net.js`, Fig. 1 (hero, 5 steps, replaces the static 2D hero) and Fig. 5 (section 5, 12 steps, replaces the 2D stepper): the two-layer network of `MC2.two()` as a chain in depth; values flow forward along the front row, gradients back along the row behind through the same glass weight plates, each weight gradient rises as an outer-product bar field fed by the arriving gradient and the kept input. Fig. 5 moves the camera in close on each layer and labels the step's numbers; labels of parts outside a close view are not drawn.
@@ -80,4 +122,4 @@ Khalid's standing rules of 2026-11-06 (`teaching/teaching-contract.md` "Page lay
 | Further reading | 5.3 min | 5.3 min |
 | Visuals in Reading (audit) | 11 | 12 |
 
-The three extra minutes are the step lists (each step says what its picture shows and why, with the numbers the old captions and counters carried). Ledger: 548 units, core 294, depth 176, fat 71, owned 7; 5 units re-keyed to the new wording (the hero's VJP stream, the dz/dW figure twice, the mode buttons, section 5's step); `ledger.py check` problems 0.
+The three extra minutes are the step lists (each step says what its picture shows and why, with the numbers the old captions and counters carried). Ledger: 550 units, core 294, depth 176, fat 71, owned 7; 5 units re-keyed to the new wording (the hero's VJP stream, the dz/dW figure twice, the mode buttons, section 5's step); `ledger.py check` problems 0.

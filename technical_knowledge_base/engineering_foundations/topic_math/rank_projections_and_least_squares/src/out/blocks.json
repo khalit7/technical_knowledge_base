@@ -1,0 +1,22 @@
+{
+ "p1": {
+  "code": "import numpy as np\n\nX = np.array([[2., 1.], [0., 1.], [1., 0.]])     # cats and dogs in \"cat dog cat\", \"dog\", \"cat\"\ny = np.array([1.8, 0.4, 0.4])                    # seconds each phrase took\ntry:\n    np.linalg.solve(X, y)\nexcept np.linalg.LinAlgError as error:\n    print(error)\n",
+  "out": "Last 2 dimensions of the array must be square\n"
+ },
+ "r1": {
+  "code": "import numpy as np\nfrom grown import E, W1, W2, places\n\n# 1,000 places in the stories; 32-bit numbers, as in training\nlast_four, _ = places('held', 1000)\ninputs = E[last_four].reshape(1000, 128).astype(np.float32)\nhidden = np.maximum(inputs @ W1.T.astype(np.float32), 0)\nscores = hidden @ W2.T.astype(np.float32)\nprint(scores.shape)\nprint(np.linalg.matrix_rank(scores), np.linalg.matrix_rank(scores, tol=0))\n",
+  "out": "(1000, 2000)\n128 1000\n"
+ },
+ "b1": {
+  "code": "import numpy as np\nimport torch\n\ndef fit(X, y, alpha=0):\n    \"\"\"Least squares; alpha above 0 makes it ridge.\"\"\"\n    return np.linalg.solve(X.T @ X + alpha * np.eye(X.shape[1]), X.T @ y)\n\nX = np.array([[2., 1.], [0., 1.], [1., 0.]])\ny = np.array([1.8, 0.4, 0.4])\nw = fit(X, y)\nprint(w.round(3), (y - X @ w).round(3))\nprint(abs(X.T @ (y - X @ w)).max() < 1e-12)              # the error is perpendicular to both columns\n\nprint(np.linalg.lstsq(X, y)[0].round(3))                 # NumPy's own least squares\nv = torch.tensor(w, requires_grad=True)\n((torch.tensor(X) @ v - torch.tensor(y)) ** 2).sum().backward()\nprint(v.grad.abs().max().item() < 1e-12)                 # autograd: both slopes are 0\n",
+  "out": "[0.6 0.5] [ 0.1 -0.1 -0.2]\nTrue\n[0.6 0.5]\nTrue\n"
+ },
+ "b2": {
+  "code": "from grown import E, W1, W2, words, places, loss\n\ndef look_up(last_four):\n    return E[last_four].reshape(-1, 128)\ndef grown_model(inputs):\n    return np.maximum(inputs @ W1.T, 0) @ W2.T            # 2,000 scores per place\n\nX = look_up(places('train', 100_000)[0])\nscores = grown_model(X)\ncopy = fit(X, scores)                                     # one column of 128 weights per word\ntheirs = torch.linalg.lstsq(torch.tensor(X), torch.tensor(scores)).solution.numpy()\nprint(X.shape, copy.shape, abs(copy - theirs).max() < 1e-9)\n\nlast_four, came = places('held', 50_000)                  # places it has not seen\nnew = look_up(last_four)\ndog = words.index('dog')\nmiss = new @ copy[:, dog] - grown_model(new)[:, dog]\nprint(grown_model(new)[:, dog].std().round(2), np.sqrt((miss ** 2).mean()).round(2))\nprint(loss(grown_model(new), came).round(3), loss(new @ copy, came).round(3))\n",
+  "out": "(100000, 128) (128, 2000) True\n2.73 1.31\n2.948 3.705\n"
+ },
+ "b3": {
+  "code": "few = np.random.default_rng(0).permutation(100_000)[:140]\nfor alpha in (0, 1, 10, 100, 1000):\n    w = fit(X[few], scores[few, dog], alpha)\n    miss = new @ w - grown_model(new)[:, dog]\n    print(f\"{alpha:5}  length {np.sqrt(w @ w):5.2f}  miss {np.sqrt((miss ** 2).mean()):.2f}\")\n",
+  "out": "    0  length 16.17  miss 4.54\n    1  length  7.01  miss 2.12\n   10  length  4.17  miss 1.88\n  100  length  1.63  miss 2.36\n 1000  length  0.31  miss 2.91\n"
+ }
+}

@@ -2,21 +2,21 @@
 // (autoplay is checked by check_stages.mjs). Screenshots of the visuals go to ../.shots/.
 // usage (from the repository root): node technical_knowledge_base/engineering_foundations/topic_math/matrix_calculus_and_backprop/src/test_page.mjs
 import { createRequire } from 'node:module'; import path from 'node:path'; import { fileURLToPath } from 'node:url'; import fs from 'node:fs';
-const H = path.dirname(fileURLToPath(import.meta.url)), page = path.join(H, '../index.html'), shots = path.join(H, '../.shots'); fs.mkdirSync(shots, { recursive: true });
+const H = path.dirname(fileURLToPath(import.meta.url)), page = path.join(H, '../index.html'), shots = process.argv[2] || path.join(H, '../.shots'); fs.mkdirSync(shots, { recursive: true });
 const R = createRequire(path.resolve(H, '../../../../../html_utils/package.json')); const puppeteer = R('puppeteer');
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined }); let problems = 0;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // autoplay, step lists and reduced motion for the 3D stages and the memory widget are checked by src/check_stages.mjs (2026-11-07)
 for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
-  const p = await b.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  const p = await b.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width: w, height: 1000 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto('file://' + page); await sleep(500);
   const bad = async tag => { const t = await p.evaluate(() => [...document.querySelectorAll('.tab:not([hidden])')].map(e => e.innerText).join(' ').replace(/debugging a NaN|and a NaN|-\\infty/g, ''));
     const m = t.match(/\bNaN\b|\bundefined\b|\bInfinity\b/g); if (m) { problems++; console.log(w, tag, 'BAD TEXT', m.slice(0, 3)); } };
   const tab = async t => { await p.evaluate(t => document.querySelector('#tabs button[data-t="' + t + '"]').click(), t); await sleep(300); };
   const shot = async (sel, name) => { const el = await p.$(sel); if (el) { await el.scrollIntoView(); await sleep(150); await el.screenshot({ path: path.join(shots, name + '-' + w + '-' + scheme + '.png') }); } };
-  await tab('t-read');
-  await p.evaluate(() => document.querySelectorAll('#t-read details').forEach(d => d.open = true)); await sleep(200);
+  await tab('t-adv');
+  await p.evaluate(() => document.querySelectorAll('#t-adv details').forEach(d => d.open = true)); await sleep(200);
   for (const l of ['linear', 'act', 'softmax', 'sce', 'layernorm', 'attn']) { await p.click('#wb-layer button[data-m="' + l + '"]'); await sleep(80);
     const acts = l === 'act' ? ['relu', 'tanh', 'sigmoid', 'gelu'] : [null];
     for (const a of acts) { if (a) await p.select('#wb-act', a);

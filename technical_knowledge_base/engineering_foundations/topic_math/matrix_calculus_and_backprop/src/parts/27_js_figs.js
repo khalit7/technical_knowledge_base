@@ -79,7 +79,7 @@
     el.innerHTML=RD.svg(w,h,s,'Finite-difference error against step')}
 
   const all=()=>{drawLay();drawAtt();drawVan();drawFd()};
-  RD.onRender(all);RD.onResize(all);all();
+  RD.onAdv(all);RD.onAdvResize(all);all();
 })();
 // charts inside closed details have no width until opened: redraw everything when one opens
 document.addEventListener('toggle',e=>{if(e.target.open)dispatchEvent(new Event('resize'))},true);

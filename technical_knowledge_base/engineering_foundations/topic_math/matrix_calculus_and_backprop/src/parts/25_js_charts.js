@@ -55,5 +55,5 @@
     const big=H.filter(r=>r.t_hessian).pop(),last=H[H.length-1];
     document.getElementById('mc-hvp-cap').textContent='A two-layer tanh network on 1,024 examples, float64, CPU, 2 threads, medians of 7 runs. At n = '+big.n.toLocaleString('en-US')+' the explicit Hessian took '+ms(big.t_hessian).toFixed(0)+' ms and '+(big.hessian_bytes/1e6).toFixed(1)+' MB; one HVP took '+ms(big.t_hvp_double_backward).toFixed(1)+' ms. At n = '+last.n.toLocaleString('en-US')+' the Hessian would need '+(last.n*last.n*8/1e9).toFixed(0)+' GB, so it was not attempted; one HVP took '+ms(last.t_hvp_double_backward).toFixed(1)+' ms, '+(last.t_hvp_double_backward/last.t_grad).toFixed(1)+' gradients’ worth. HVPs matched H v to 1e-15 where H was built.'}
   const all=()=>{jac();cost();tl();hvp()};
-  RD.onRender(all);RD.onResize(all);all();
+  RD.onAdv(all);RD.onAdvResize(all);all();
 })();

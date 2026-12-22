@@ -1,27 +1,56 @@
-
-<div class="s3sp"><div class="s3R"><div id="stg-two"></div></div><div class="s3L">
-<section id="mc-s5">
-<h2>5. Backprop through a two-layer network, by hand</h2>
-<p>Put a ReLU layer in front of the scores: \(a = W_1 x\), \(h = \operatorname{ReLU}(a)\), \(z = W_2 h\), cross-entropy on sat. This is the root page's Gradient lab network, \(W_1\) (\(3 \times 2\)) with rows \((0.5, 0)\), \((0, 1)\), \((1, -3)\) and \(W_2\) (\(3 \times 3\)) with rows \((2, 0, 1)\), \((0, 1, 0)\), \((-1, 1, 0)\) <span class="ill">illustrative</span>, chosen so the scores come out \((2, 1, 0)\) again and one hidden unit is off. Every step below is one of the rules in section 6, and the hero figure at the top is this network. The stage walks it one value at a time, moving in close on each layer.</p>
-<ol class="sx" id="sx-two">
-<li><b>The network, before anything runs.</b> \(x = (2, 1)\), the plates \(W_1\) and \(W_2\) as above, and the right next word is sat. Predict before it plays: hidden unit 3 will come out negative. What will its row of \(\bar W_1\) be?</li>
-<li><b>Layer 1: \(a = W_1 x\).</b> \(a_1 = 0.5 \times 2 + 0 \times 1 = 1\), \(a_2 = 0 \times 2 + 1 \times 1 = 1\), \(a_3 = 1 \times 2 - 3 \times 1 = -1\), so \(a = (1, 1, -1)\). Six multiply-adds.</li>
-<li><b>ReLU: \(h = \max(0, a) = (1, 1, 0)\).</b> Unit 3 is off. The forward pass keeps \(x\), the sign of \(a\), and \(h\) (orange), because the backward rules need them.</li>
-<li><b>Layer 2: \(z = W_2 h = (2, 1, 0)\).</b> The running example's scores, cat 2, dog 1, sat 0. Nine multiply-adds, 15 forward in all.</li>
-<li><b>Loss.</b> \(p = \operatorname{softmax}(z) = (0.665, 0.245, 0.090)\), so \(L = -\ln 0.090 = 2.408\). The forward pass is done; \(p\) is kept.</li>
-<li><b>Start at the loss: \(\bar z = p - y\).</b> \(\bar L = 1\); softmax and cross-entropy together give \(\bar z = (0.665, 0.245, -0.910)\) (section 6d).</li>
-<li><b>\(W_2\)'s gradient, an outer product: \(\bar W_2 = \bar z\,h^\top\).</b> 3 × 3 like \(W_2\), nine multiply-adds. Its third column is 0 because \(h_3 = 0\): a weight that reads a silent unit gets no gradient.</li>
-<li><b>Back through \(W_2\): \(\bar h = W_2^\top \bar z\).</b> Each hidden unit collects the score gradients through its column of \(W_2\): \(\bar h_1 = 2 \times 0.665 - 1 \times (-0.910)\), \(\bar h_2 = 0.245 + (-0.910)\), \(\bar h_3 = 0.665\), so \(\bar h = (2.240, -0.665, 0.665)\). Nine multiply-adds.</li>
-<li><b>Back through the ReLU: \(\bar a = \bar h \odot [a > 0] = (2.240, -0.665, 0)\).</b> The ReLU's slope is 0 where it was off, so unit 3's 0.665 is blocked.</li>
-<li><b>\(W_1\)'s gradient: \(\bar W_1 = \bar a\,x^\top\).</b> Rows \((4.481, 2.240)\), \((-1.330, -0.665)\), \((0, 0)\), six multiply-adds. Unit 3's row is all zero, the answer to the prediction.</li>
-<li><b>And the input's gradient: \(\bar x = W_1^\top \bar a = (1.120, -0.665)\).</b> What the embedding below would receive. Six multiply-adds: 30 backward in all, twice the forward 15.</li>
-<li><b>One gradient step.</b> \(W \leftarrow W - 0.1\,\bar W\) on both layers, the input held fixed: \(p_{\text{sat}}\) rises from 0.090 to 0.483 and the loss falls from 2.408 to 0.728.</li>
-</ol>
-<p class="small mute">Every number above checked against PyTorch 2.14.1 autograd: largest difference 4.4e-16 (<code>src/two_layer.py</code>).</p>
-
-<p class="plain">Three moves did all of it: a matrix product sends \(\bar y\) back through \(W^\top\) and gives its weight \(\bar y\,x^\top\); an elementwise function multiplies by its slope (a ReLU's is 0 or 1); and the loss starts the pass at \(p - y\). Unit 3 was off, so its row of \(\bar W_1\) and its column of \(\bar W_2\) are zero: a unit that is off for every example never learns (a dead ReLU). The matrix-product work was 15 multiply-adds forward and 30 backward, twice, which is section 8's rule on the smallest possible case.</p>
-<details class="dp"><summary>Carried from the old Calculus and optimisation page (checked): one logistic unit and one step <span class="mute">(1 min)</span></summary><div class="b">
-<p>\(x = (1, 2)\), \(w = (0.5, -0.25)\), \(b = 0.1\), label 1. Forward: \(z = w \cdot x + b = 0.1\), \(p = \sigma(0.1) = 0.525\), loss \(-\ln 0.525 = 0.644\). Backward: \(\bar z = p - 1 = -0.475\); the linear rule gives \(\bar w = \bar z\,x = (-0.475, -0.950)\), \(\bar b = -0.475\) and \(\bar x = \bar z\,w = (-0.2375, 0.1188)\). One step with learning rate 0.1: \(w = (0.5475, -0.155)\), \(b = 0.1475\), new \(z = 0.385\), \(p = 0.595\): the right answer became more likely.</p>
-</div></details>
+<div class="s3sp"><div class="s3L">
+<section id="bp-local">
+<h2><span class="num">3</span>Local slope: what does one box have to know?</h2>
+<p class="bp-def"><b>Local slope</b>: how fast a box's own result moves when one of its inputs is raised a little and its other inputs hold still.</p>
+<p>A box knows nothing about words or losses. It knows its inputs, its result, and one rule from lesson 4:</p>
+<div class="tw"><table class="bp-t"><thead><tr><th>Box</th><th>Local slope</th><th>In our graph</th></tr></thead><tbody>
+<tr><td><b>add</b></td><td>1 for each input</td><td>unit 1's sum, 1 + 0: slope 1</td></tr>
+<tr><td><b>subtract</b></td><td>1 for the first, −1 for the one taken away</td><td>the loss, ln(total) − sat's score: 1 and −1</td></tr>
+<tr><td><b>multiply</b></td><td>the <i>other</i> input</td><td>0.5 × 2: slope 2 for the weight, 0.5 for the count</td></tr>
+<tr><td><b>relu</b></td><td>1 if on, 0 if off</td><td>unit 1: slope 1; unit 3: slope 0</td></tr>
+<tr><td><b><i>e</i> to the ...</b></td><td>its own result</td><td>cat's score 2: slope 7.389</td></tr>
+<tr><td><b>ln</b></td><td>1 ÷ its input</td><td>ln of the total 11.107: slope 1 ÷ 11.107 = 0.090</td></tr>
+</tbody></table></div>
+<p>Now start at the other end. The loss moves one for one with itself, so its slope is 1. Suppose a box has been told how fast the loss moves with the box's <i>result</i>. Call that the <b>slope arriving</b>. Then the box can work out how fast the loss moves with each of its <i>inputs</i>:</p>
+<p class="bp-eq">slope for an input = slope arriving × local slope</p>
+<p>This is the chain rule, taken one box at a time, from the loss back. <b>With numbers:</b> cat's score is told 0.665, its $q − y$. Inside cat's score sits the product 2 × $h₁$, where 2 is a weight and $h₁$ is 1. The add box passes 0.665 on unchanged. The multiply box hands the weight 0.665 × 1 = <b>0.665</b>, and hands $h₁$ 0.665 × 2 = <b>1.330</b>. The first is that weight's slope, finished. The second travels on.</p>
+<p><b>Even $q − y$ comes out of the boxes.</b> The loss is ln(total) − sat's score, where the total adds up <i>e</i> to each score (lesson 1). Walk back from the loss to cat's score: 1 (the loss) × 0.090 (ln) × 1 (add) × 7.389 (<i>e</i> to the 2) = <b>0.665</b>. Sat's score has two roads. Through the total: 1 × 0.090 × 1 × 1 = 0.090, as <i>e</i> to the 0 is 1. (The 0.090 of ln is 1 ÷ 11.107. Sat's probability is the same number only because sat's power is 1, as lesson 4 said.) And straight from the loss, where it is subtracted: −1. Together <b>−0.910</b>.</p>
+<p class="bp-slogan">Local slopes, multiplied backwards.</p>
+<p><b>The tempting wrong idea</b> is that a box needs to know what comes after it. It needs one number. Exchange the loss for another, or put ten more tables between the box and the loss: the number that arrives changes, the box's own rule does not. This is why a library with a rule for each operation can handle a model nobody has seen before.</p>
+<details class="bp-chk"><summary>Check yourself (optional): one box</summary><p>A multiply box computes 3 × 4 = 12. The slope arriving is −2. What does it hand to each input?</p><details><summary>Show the answer</summary><p>To the 3: −2 × 4 = −8. To the 4: −2 × 3 = −6. Each gets the arriving slope times the other number.</p></details></details>
+<div class="bp-ml"><div class="k">In ML</div><p>In PyTorch every operation comes with such a rule, called its <b>backward function</b>. It takes the slope arriving and returns the slope for each input. An operation that you build out of PyTorch's own needs no rule from you. Only one written from scratch does.</p></div>
+<div class="bp-recap"><div class="k">So far</div><p>A box turns the slope of its result into slopes of its inputs, and needs nothing else. <b>Next:</b> $h₁$ was handed 1.330 by cat's score, but the other scores use $h₁$ as well. What then?</p></div>
 </section>
-</div></div>
+</div><div class="s3R"><div class="s3side"><div class="card" id="bp-bxc">
+<div class="bp-ttl">One multiply box: the slope arriving, times the other number</div>
+<div class="bp-fig" id="bp-bxf"></div>
+<p class="bp-cap">The box inside cat's score that multiplies a weight by <i>h</i>₁. Blue: numbers on their way forward. Orange: slopes on their way back.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="bp-add">
+<h2><span class="num">4</span>Branches add: what if a number is used more than once?</h2>
+<p class="bp-def"><b>Branches add</b>: when several boxes use one number, each sends a slope back to it. The number's slope is their sum.</p>
+<p><b>The worked instance.</b> Three scores use $h₁$, so three slopes come back, each one the score's $q − y$ times the weight between them. Follow them to the first weight:</p>
+<ol class="sx" id="sx-bk">
+<li><b>The loss.</b> Its slope for itself is 1. Now walk back.</li>
+<li><b>The scores.</b> Lesson 4's $q − y$: cat 0.665, dog 0.245, sat −0.910.</li>
+<li><b>Three slopes meet at</b> $h₁$. From cat 0.665 × 2 = 1.330, from dog 0.245 × 0 = 0, from sat −0.910 × −1 = 0.910. The sum is <b>2.240</b>.</li>
+<li><b>Through the relu and the sum.</b> Unit 1 is on: 2.240 × 1. The add box hands on 2.240 to each of its inputs.</li>
+<li><b>The weight.</b> The multiply box: 2.2405 × 2 cats = <b>4.481</b>. (2.2405 is 2.240 with one more digit.) The same answer as forwards.</li>
+</ol>
+<p><b>Why add?</b> Raise $h₁$ by a tiny amount and all three scores move at once, each by its own small amount. The loss feels all three, and small changes add (lesson 4).</p>
+<p><b>The same rule for one word heard twice.</b> The grown model looks up 32 numbers for each word it hears. In "very , very happy" it uses the 32 numbers of "very" twice: as the first of the four words, and again as the third. Take one of the 32. Its slope from the first position is 0.119, and from the third 0.657. PyTorch says 0.776, and so does nudging: the sum.</p>
+<h3>A unit that is off passes nothing back</h3>
+<p>Look at unit 3. Its slope is 1 × 0.665 = 0.665, from cat's score: if $h₃$ were a little higher, the loss would be too. But unit 3's sum is −1, and relu's local slope there is 0. So 0.665 × 0 = 0 goes back, and both its weights get slope 0. That is right: raise either weight by 0.001, the sum is still negative, and the loss does not move. Unit 3 learns nothing from <i>this</i> text. From a text with four cats and one dog, where it is on, it would.</p>
+<p><b>The tempting wrong idea</b> is that the last slope to arrive is the slope. If section 8's program overwrites instead of adding, cat's road happens to arrive last and stays: our first weight gets 2.661 instead of 4.481, and nothing crashes.</p>
+<details class="bp-chk"><summary>Check yourself (optional): unit 2</summary><p>The second table's weights for $h₂$ are 0 (cat), 1 (dog) and 1 (sat). What is the slope of $h₂$, and what is the slope of unit 2's weight for cats?</p><details><summary>Show the answer</summary><p>0.665 × 0 + 0.245 × 1 + (−0.910) × 1 = −0.665. Unit 2 is on, so the weight for cats gets −0.665 × 2 = −1.330.</p></details></details>
+<div class="bp-ml"><div class="k">In ML</div><p>Because a number may be used more than once, PyTorch adds the slopes of all its uses. It also <i>adds</i> each new backward pass to what <code>.grad</code> already holds. So your training loop has to clear it with <code>zero_grad()</code> before every backward pass. Such numbers are common: every block of a transformer reads one running list, the residual stream, and many models use one table both to read words and to score them.</p></div>
+<div class="bp-recap"><div class="k">So far</div><p>Multiply along a road, add where roads meet, and an off unit blocks. One weight is done. <b>Next:</b> all 15 at once, for any number of tables.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="bp-bkc">
+<div class="bp-ttl">Backwards: the slope of the loss for every number on the way to one weight</div>
+<div class="bp-fig" id="bp-bkf"></div>
+<div class="an-ctl" id="bp-bkk"></div>
+<p class="bp-cap">Blue: the numbers of the forward pass. Orange: how fast the loss moves with each, filled in from the loss back.</p>
+</div></div></div></div>

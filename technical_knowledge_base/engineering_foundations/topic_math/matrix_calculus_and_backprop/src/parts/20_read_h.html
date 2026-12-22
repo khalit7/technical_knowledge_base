@@ -1,76 +1,49 @@
-
-<div class="s3sp"><div class="s3L"><section id="mc-s11">
-<h2>11. Checking any gradient numerically</h2>
-<p>Compare the analytic gradient with a finite difference. A Taylor expansion, \(f(x \pm h) = f(x) \pm h f'(x) + \tfrac{h^2}{2} f''(x) \pm \tfrac{h^3}{6} f'''(x) + \cdots\), shows how differently the two common differences behave:</p>
-\[ \frac{f(x + h) - f(x)}{h} = f'(x) + \frac{h}{2} f''(x) + \cdots, \qquad \frac{f(x + h) - f(x - h)}{2h} = f'(x) + \frac{h^2}{6} f'''(x) + \cdots \]
-
-<ul>
-<li><b>Use float64.</b> In float32 the rounding floor is about \(10^{-7}\) relative, and a correct gradient can fail: the correct fused softmax cross-entropy below fails <code>gradcheck</code> in float32 with "Jacobian mismatch". The documentation warns: "The default values are designed for input of double precision" ({{torch.autograd.gradcheck|https://docs.pytorch.org/docs/stable/generated/torch.autograd.gradcheck.gradcheck.html}}; defaults eps \(10^{-6}\), atol \(10^{-5}\), rtol \(10^{-3}\)). Machine epsilon and catastrophic cancellation are sections 2 and 4 of {{Numerical computing for ML|n:3f05c17b0d0d81d6af0be4a9a2edba8d}}.</li>
-<li><b>Compare relatively</b>: \(|a - n| / \max(1, |a|, |n|)\), so that large and small gradients are judged alike.</li>
-<li><b>Check a VJP with one random probe.</b> To check a layer's backward without building its Jacobian, pick a random \(\bar y\) and differentiate the scalar \(\bar y \cdot f(x)\) numerically: its gradient is exactly \(J^\top \bar y\). The workbench in section 6 checks every layer this way.</li>
-<li><b>Avoid kinks</b>: ReLU at exactly 0, max-pooling ties and absolute values make finite differences straddle a corner. Check at points away from them.</li>
-</ul>
-<p><b>What a check catches.</b> The most common bug in a hand-written backward rule is forgetting that a VJP must multiply by the incoming gradient. It goes unnoticed when the function is the last thing before <code>.sum().backward()</code> (the incoming gradient is then 1) and breaks as soon as anything is downstream; <code>gradcheck</code> reports it at once.</p>
-<details class="dp"><summary>A custom backward for softmax cross-entropy, its gradcheck, and the buggy version, run for real <span class="mute">(2 min)</span></summary><div class="b">
-<p>Write your own backward when the composed rule is numerically poor (it divides by a tiny probability, as in 6d), when it saves more than needed (keep \(p\) instead of every intermediate), when a fused kernel hides its inside from the framework, or when you deliberately want a different "gradient" (a straight-through estimator for rounding in quantisation-aware training). PyTorch's recipe: "Subclass Function and implement the forward(), (optional) setup_context() and backward() methods"; "backward() (or vjp()) defines the gradient formula. It will be given as many Tensor arguments as there were outputs, with each of them representing gradient w.r.t. that output ... It should return as many tensors as there were inputs"; and "save_for_backward() should be used to save any tensors needed for the backward pass" ({{Extending PyTorch|https://docs.pytorch.org/docs/stable/notes/extending.html}}). The mechanics of <code>autograd.Function</code> are on {{Tensors, the dispatcher and autograd|n:3f85c17b0d0d81138595c1c6cd52f795}}.</p>
-<pre>class SoftmaxCE(torch.autograd.Function):
-    @staticmethod
-    def forward(z, y):
-        logp = z - torch.logsumexp(z, dim=-1, keepdim=True)
-        return -logp.gather(-1, y[..., None]).squeeze(-1)
-
-    @staticmethod
-    def setup_context(ctx, inputs, output):
-        z, y = inputs
-        ctx.save_for_backward(torch.softmax(z, dim=-1), y)   <span class="c"># keep p, not the logits</span>
-
-    @staticmethod
-    def backward(ctx, gL):
-        p, y = ctx.saved_tensors
-        gz = p.clone()
-        gz.scatter_add_(-1, y[..., None], -torch.ones_like(y, dtype=p.dtype)[..., None])  <span class="c"># p - onehot</span>
-        return gL[..., None] * gz, None                      <span class="c"># times the incoming gradient; y gets none</span>
-
-<span class="c"># on the rows (2, 1, 0) with target 2 and (0.5, -1, 3) with target 0, float64:</span>
-loss  [2.4076, 2.5957]
-grad  [[0.6652, 0.2447, -0.9100], [-0.9254, 0.0166, 0.9088]]
-gradcheck(SoftmaxCE.apply, (z, y))         -> True
-<span class="c"># the same backward without "gL[..., None] *":</span>
-gradcheck(SoftmaxCEBuggy.apply, (z, y))    -> GradcheckError: Jacobian mismatch for output 0 with respect to input 0</pre>
-<p class="src">Script and output: <code>src/inputs/measure/custom_fn.py</code>, <code>custom_fn.out</code>. The first row is the tiny model: loss 2.408, gradient \(p - y\). JAX's equivalent is <code>jax.custom_vjp</code> (forward returns the output and the residuals to save; backward maps residuals and cotangent to input cotangents).</p>
-</div></details>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card"><h4 class="ft">The central difference's error falls a hundredfold per tenfold smaller step</h4>
-<div class="rd-svg" id="mc-fd"></div>
-<div class="tw"><table class="mini"><tr><th>\(h\)</th><th class="num">one-sided error</th><th class="num">central error</th></tr>
-<tr><td>0.1</td><td class="num">4.2e-3</td><td class="num">1.1e-4</td></tr><tr><td>0.01</td><td class="num">4.1e-4</td><td class="num">1.1e-6</td></tr><tr><td>0.001</td><td class="num">4.1e-5</td><td class="num">1.1e-8</td></tr><tr><td>0.0001</td><td class="num">4.1e-6</td><td class="num">1.1e-10</td></tr></table></div>
-<p class="small">On the tiny model's \(\partial L/\partial z_{\text{sat}} = -0.90997\), float64 (<code>src/recompute.py</code>): the one-sided error is proportional to \(h\), the central one to \(h^2\), as the expansion predicts. Too small an \(h\) loses again to rounding, because \(f(x + h) - f(x - h)\) subtracts two nearly equal numbers; the root's {{Gradient lab|n:3c65c17b0d0d81cdb851c0835b25a538}} plots the full V shape, where rounding takes over below about \(h = 10^{-6}\).</p></div></div></div></div>
-
-<section id="mc-s12">
-<h2>12. What autograd records</h2>
-<p>PyTorch's autograd is reverse-mode AD run on a graph recorded afresh on every forward pass (which is what lets ordinary Python control flow decide the graph): each operation adds a backward node, which is that operation's VJP rule from section 6, and saves the tensors the rule needs (section 9). <code>loss.backward()</code> starts at the root with gradient 1 and runs each node once all its incoming gradients have arrived; a parameter's node adds the result into <code>.grad</code>. Here is the tiny model, run for real (PyTorch 2.14.1, <code>src/inputs/measure/tiny_autograd.py</code>):</p>
-<pre>x = torch.tensor([2., 1.], requires_grad=True)
-W = torch.tensor([[1., 0.], [0., 1.], [1., -2.]], requires_grad=True)
-L = F.cross_entropy((W @ x)[None], torch.tensor([2]))
-<span class="c"># walking L.grad_fn and each node's next_functions prints:</span>
-NllLossBackward0     -> LogSoftmaxBackward0   saved: self (1, 3), target (1,), total_weight ()
-LogSoftmaxBackward0  -> UnsqueezeBackward0    saved: result (1, 3)
-UnsqueezeBackward0   -> MvBackward0           saved: nothing
-MvBackward0          -> AccumulateGrad (W), AccumulateGrad (x)   saved: self (3, 2), vec (2,)
-<span class="c"># the saved tensors are the very objects W and x, not copies:</span>
-z.grad_fn._saved_self is W, z.grad_fn._saved_vec is x   ->  True True</pre>
-<p><code>MvBackward0</code> is rule 6a; <code>LogSoftmaxBackward0</code> and <code>NllLossBackward0</code> are the two halves of 6d. Saved tensors are references, so a saved weight costs nothing extra; a saved activation is the memory of section 9. How the engine schedules nodes, version counters for in-place safety, <code>retain_graph</code>, hooks and <code>no_grad</code> are {{Tensors, the dispatcher and autograd|n:3f85c17b0d0d81138595c1c6cd52f795}}'s subject. JAX and <code>torch.func</code> do the same as function transforms (closed block below; {{JAX core|n:3c65c17b0d0d81b7a0d1faba6cef5561}}).</p>
-<details class="dp"><summary>JAX and torch.func: the same rules as function transforms <span class="mute">(1 min)</span></summary><div class="b">
-<p><b>JAX</b> traces the function into a jaxpr, applies forward mode with <code>jax.jvp</code>, extracts the linear map with <code>jax.linearize</code> and gets reverse mode by transposing it (<code>jax.vjp</code>; <code>jax.grad</code> is <code>vjp</code> with the cotangent 1); run on the tiny model in float64 it gives the same \(\bar W\) and \(\bar x\) as PyTorch to the last digit, and its backward <code>dot_general</code> contracts \(W\)'s rows where the forward one contracted its columns: the transpose of rule 6a, produced mechanically ({{JAX core|n:3c65c17b0d0d81b7a0d1faba6cef5561}}). <code>torch.func</code> offers the same function transforms on PyTorch's engine: <code>grad</code>, <code>vjp</code>, <code>jvp</code>, <code>jacrev</code>, <code>jacfwd</code>, <code>hessian</code> and <code>vmap</code>, which gives per-example gradients in one call.</p>
-</div></details>
-<details class="dp" id="mc-graph-dp"><summary>The real autograd graph of one transformer block: 71 nodes, what each saved, the engine's order <span class="mute">(explore)</span></summary><div class="b" id="mc-graph">
-<p>The graph PyTorch built, read back node by node: one pre-norm transformer block (layer norm, a 2-head causal self-attention written out as explicit matrix products and a softmax, a residual, layer norm, a GELU MLP, a residual), a final layer norm and a tied output layer, on the tokens [3, 1, 4, 1, 5] with width 8, MLP width 32 and a vocabulary of 16. The script walked <code>loss.grad_fn</code> through <code>next_functions</code>, read every <code>_saved_</code> attribute, and recorded the order the engine ran the nodes during <code>loss.backward()</code> with a pre-hook on each node (<code>src/inputs/measure/graph.py</code>). 13 of the 71 nodes are <code>AccumulateGrad</code>, one per parameter; the tied embedding's runs last, after both of its uses have sent their gradients.</p>
-<div class="out" id="gr-stats"></div>
-<div class="chips"><label class="chk"><input type="checkbox" id="gr-hide"> hide shape-only nodes (view, reshape, transpose, expand, split, clone, t)</label></div>
-<div class="leg" id="gr-leg"></div>
-<div class="chips"><button id="gr-play">&#9654; Play the backward pass in the engine's order</button><button id="gr-stop">Stop</button></div>
-<div class="det" id="gr-det"><b>Click a node</b> to see what it computes, what it saved and why.</div>
-<ol class="gl" id="gr-list"></ol>
-<p class="small mute">Nodes are listed in the order the engine executed them. Chips: <span class="chip act">activation saved</span> is memory held for the backward pass; <span class="chip par">weight</span> is a saved reference to a parameter, which costs nothing extra. Dimensions printed as <code>-1</code> and <code>-2</code> are stored by PyTorch as unsigned integers and converted here. Sizes in bytes (float32).</p>
-</div></details>
+<div class="s3sp"><div class="s3L">
+<section id="bp-bugs">
+<h2><span class="num">9</span>Gradient bugs: how do you spot a wrong slope?</h2>
+<p class="bp-def"><b>Gradient bug</b>: a mistake that makes the slopes, or the way they are used, wrong. Most do not crash. You see them only in the numbers.</p>
+<p>Here are eight, each really run, most on the two-layer model.</p>
+<h3>Loud: the loss itself looks wrong</h3>
+<ol class="bp-bug">
+<li value="1"><b>Wrong sign.</b><br><i>Cause:</i> the weights move <i>with</i> their slopes.<br><i>You see:</i> the loss climbs from the first step.<br><i>Here:</i> 2.408, then 6.159, 12.942, 23.522.<br><i>Repair:</i> subtract.</li>
+<li value="2"><b>Overflow.</b><br><i>Cause:</i> <i>e</i> to a large score is too big for the computer.<br><i>You see:</i> the loss is infinite or <code>nan</code>, "not a number".<br><i>Here:</i> we set the scores to (1000, 999, 0). <i>e</i><sup>1000</sup> and <i>e</i><sup>999</sup> count as infinity; infinity ÷ infinity is nan, 1 ÷ infinity is 0. So softmax gives (nan, nan, 0). Sat came, so the loss is −ln 0: infinite. (Had cat or dog come: nan.) The slopes $q − y$ are (nan, nan, −1), so one update puts nan into the weights and the next loss.<br><i>Repair:</i> use <code>F.cross_entropy</code>. It subtracts the largest score first (only the gaps matter, lesson 1) and takes ln(total) − sat's score, never ln 0. Here the scores become (0, −1, −1000), the total is 1 + 0.368 + 0 = 1.368 with the ln 0.313, and 0.313 + 1000 = 1,000.313.</li>
+<li value="3"><b>Softmax twice.</b><br><i>Cause:</i> the loss expects scores and is handed probabilities.<br><i>You see:</i> the loss stops falling well above 0.<br><i>Here:</i> softmax of (0.665, 0.245, 0.090) gives sat 0.2535, and −ln 0.2535 = 1.372 instead of 2.408. A perfect model hands over (0, 0, 1); that gives sat only 0.576, a loss of 0.551.<br><i>Repair:</i> hand it the scores.</li>
+</ol>
+<p><b>The smaller example, for 4 and 5:</b> four predictions with a squared error, the mean of the squared differences.</p>
+<div class="tw"><table class="bp-t"><tbody>
+<tr><td>predictions</td><td class="n">2.5</td><td class="n">0</td><td class="n">2</td><td class="n">8</td></tr>
+<tr><td>true values</td><td class="n">3</td><td class="n">−0.5</td><td class="n">2</td><td class="n">7</td></tr>
+<tr><td>difference</td><td class="n">−0.5</td><td class="n">0.5</td><td class="n">0</td><td class="n">1</td></tr>
+<tr><td>difference, squared</td><td class="n">0.25</td><td class="n">0.25</td><td class="n">0</td><td class="n">1</td></tr>
+</tbody></table></div>
+<p>The right loss is 1.5 ÷ 4 = 0.375.</p>
+<ol class="bp-bug">
+<li value="4"><b>Broadcasting.</b><br><i>Cause:</i> a column minus a list makes a table (lesson 3).<br><i>You see:</i> even a perfect model has a loss above 0.<br><i>Here:</i> with the predictions as a column, each meets all 4 true values: 16 differences. The mean of their squares is 258.5 ÷ 16 = 16.16 instead of 0.375. Perfect predictions still give 14.59, as 12 of the 16 pairs mix two examples.<br><i>Repair:</i> give both the same shape.</li>
+</ol>
+<details class="bp-why"><summary>Which 16 squares?</summary><p>One row for each prediction, one column for each true value (3, −0.5, 2, 7). The first row's differences are 2.5 − (3, −0.5, 2, 7) = (−0.5, 3, 0.5, −4.5). Squared, the four rows are:</p>
+<div class="tw"><table class="bp-t"><tbody>
+<tr><td>prediction 2.5</td><td class="n"><b>0.25</b></td><td class="n">9</td><td class="n">0.25</td><td class="n">20.25</td></tr>
+<tr><td>prediction 0</td><td class="n">9</td><td class="n"><b>0.25</b></td><td class="n">4</td><td class="n">49</td></tr>
+<tr><td>prediction 2</td><td class="n">1</td><td class="n">6.25</td><td class="n"><b>0</b></td><td class="n">25</td></tr>
+<tr><td>prediction 8</td><td class="n">25</td><td class="n">72.25</td><td class="n">36</td><td class="n"><b>1</b></td></tr>
+</tbody></table></div>
+<p>Only the four in bold compare a prediction with its own true value. Their sum is the 1.5 above; the sum of all 16 is 258.5.</p></details>
+<h3>Quiet: the loss may well fall, so look at the slopes</h3>
+<ol class="bp-bug">
+<li value="5"><b>Forgot to average.</b><br><i>Cause:</i> the loss is a mean, but the slopes are those of a sum.<br><i>You see:</i> every slope is as many times too large as there are examples, here 4 times.<br><i>Here:</i> a squared difference has the slope 2 × the difference (lesson 4). That gives the four predictions (−1, 1, 0, 2). The mean also divides by 4: (−0.25, 0.25, 0, 0.5).<br><i>Repair:</i> divide by the number of examples.</li>
+<li value="6"><b>Missing transpose.</b><br><i>Cause:</i> the walk back multiplies along the rows, not down the columns: <code>tables[k] @ slope</code> for <code>tables[k].T @ slope</code>.<br><i>You see:</i> quiet only if every table it walks back through is square: the last table's slopes pass the nudge check, the earlier ones fail. Otherwise a crash, as here.<br><i>Here:</i> the second table is square, and on its own it hands $h$ the slopes (0.421, 0.245, −0.421) instead of (2.240, −0.665, 0.665). The first table, 3 × 2, then crashes: without the transpose it needs 2 numbers, and 3 arrive.<br><i>Repair:</i> put the <code>.T</code> back.</li>
+<li value="7"><b>Cut graph.</b><br><i>Cause:</i> a <code>.detach()</code>, an <code>.item()</code> or a trip through NumPy ends the record.<br><i>You see:</i> the weights before the cut never move, and their <code>.grad</code> is <code>None</code>.<br><i>Here:</i> with $h$ cut off, the loss after 5 steps is 1.297 instead of 0.365.<br><i>Repair:</i> take the cut out.</li>
+<li value="8"><b>Never cleared.</b><br><i>Cause:</i> without <code>zero_grad()</code>, <code>.grad</code> keeps adding (section 4).<br><i>You see:</i> slopes 1, 2, 3 times the right size, step after step.<br><i>Here:</i> 4.481, 8.962, 13.443 for the first weight, with the weights held still.<br><i>Repair:</i> clear before every backward pass.</li>
+</ol>
+<p><b>The tempting wrong idea</b> is that a falling loss means right slopes. In the figure, with the graph cut (dashed), the first table never learns. The loss falls all the same: the second table does its best alone.</p>
+<p><b>A routine that finds most of them.</b> First: does the loss at the start look right? With small random starting weights a model should give every word about the same probability, so a loss near ln(number of words). Second: does every weight have a slope, and not <code>None</code>? (A 0 can be right: see the counts in Build it.) Third: do a few weights in <i>each</i> table pass the nudge check? Fourth: can the model learn one small batch by heart, with a loss close to 0? (In that batch no input $x$ may be followed by two different words: they cannot both have probability 1.)</p>
+<details class="bp-why"><summary>Two details of the routine: the first loss, and the marks of the nudge check</summary><p>Small random weights give scores near 0, so the probabilities are nearly equal. Our two-layer model starts at 2.408 and not near ln 3 = 1.099, because its weights were set by hand to be wrong here.</p><p>The marks are lesson 4's, in 64-bit numbers: the difference divided by the slope is below 0.0000001; for a slope below about 0.01, a difference below 0.000000001 also passes.</p></details>
+<details class="bp-why"><summary>Why can a loss with softmax twice never go below 0.551?</summary><p>The second softmax receives probabilities, numbers between 0 and 1, as if they were scores. The best case is (0, 0, 1). It turns that into <i>e</i> ÷ (<i>e</i> + 1 + 1) = 0.576 for the true word, and −ln 0.576 = 0.551. With 2,000 words the floor is 6.602, close to the 7.601 of blind guessing.</p></details>
+<div class="bp-ml"><div class="k">In ML</div><p>PyTorch writes the backward pass and its optimiser subtracts, so the missing transpose and the wrong sign are rare today. Break and repair all eight in the {{Gradient lab|n:3c65c17b0d0d81cdb851c0835b25a538#gl-bugs}} of the course's first page.</p></div>
+<div class="bp-recap"><div class="k">So far</div><p>You can build the walk, price it, and tell from the numbers when it is wrong.</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="bp-bgc">
+<div class="bp-ttl">Five steps on the two-layer model: one bug is loud, one is quiet</div>
+<div class="bp-fig" id="bp-bgf"></div>
+<p class="bp-cap">Step size 0.1, one text. Each mark on the vertical axis is 10 times the one below. Wrong sign is loud; cut graph is quiet, its loss falls at every step; right slopes are for comparison.</p>
+</div></div></div></div>

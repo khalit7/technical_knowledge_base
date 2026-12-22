@@ -1,11 +1,26 @@
-# Matrix calculus and backprop: visual ideas
+# Backprop: visual ideas
+
+## Lesson 5, Reading (2026-12-22): 2D, from the course's shared drawings
+| Figure | Kind | Why |
+|---|---|---|
+| The two-layer model | static | which rows belong to units, which to words |
+| One weight's change on its way to the loss | stepper, 5 | two roads, factors along each |
+| One multiply box | static | what a box hands back |
+| The slopes on their way back to it | stepper, 5 | the same graph, read from the loss |
+| All 15 slopes on tables | stepper, 5 | the order in which they are found |
+| The shelf of kept numbers | stepper, 6 | first in, last out |
+| Loss with two bugs | static | a falling loss does not prove right slopes |
+
+The four 3D stages stay in Advanced (sections "in matrix form", M1, M4, M5): lesson 6 decides on them. Not built: a slider for depth against memory (the memory figure of M9 does it).
+
+## The page's first version (now in Advanced)
 
 Central question: how does a framework get every slope of one loss, what does that cost in arithmetic and memory, and how do you derive and check one layer's rule by hand?
 
 ## Built (scored 0-2 on: moving parameter, reproduces a source, computable from public data (x2), shows what a sentence cannot, corrects a misconception, measures the central question, absent elsewhere, step animation; minus build cost)
 | # | Idea | Where | Score | Notes |
 |---|---|---|---|---|
-| 1 | One chain, four schedules (inference / store everything / checkpoint every k / store nothing), animated, n and k sliders, counters for held, peak, layer evaluations | Reading s9 | 13 | Khalid's before/after pattern; reproduces Chen et al.'s n/k + k shape; real values and gradients in the boxes; schedules recomputed in recompute.py |
+| 1 | One chain, four schedules (inference / store everything / checkpoint every k / store nothing), animated, n and k sliders, counters for held, peak, layer evaluations | Reading s9 | 13 | the before/after pattern; reproduces Chen et al.'s n/k + k shape; real values and gradients in the boxes; schedules recomputed in recompute.py |
 | 2 | Measured memory timeline of one training step on MPS, store-all against checkpoint every block and every other block, plus inference | Reading s9 | 12 | Real allocator counts after every op; held memory equals the graph walk to 444 bytes |
 | 3 | Forward mode (6 tangent sweeps) against reverse mode (1 sweep) on the tiny model, gradient grid filling, counters | Reading s4 (2026-10-24) | 11 | Before/after on the root's model |
 | 4 | jacfwd against jacrev timings, one output vs one input | Reading s4 | 10 | Real; shows the crossover the survey states |
