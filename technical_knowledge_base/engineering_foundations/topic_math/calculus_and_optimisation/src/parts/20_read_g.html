@@ -1,25 +1,27 @@
-<div class="s3sp"><div class="s3L">
-<section id="rd-qn">
-<h2>6. Quasi-Newton: learn the curvature from gradients, and a race on real data</h2>
-<p>After a step \(s_k = \theta_{k+1} - \theta_k\) the gradient changes by \(y_k = g_{k+1} - g_k\). For a quadratic \(y_k = H s_k\) exactly, so ask the curvature estimate to satisfy the <dfn>secant equation</dfn> \(B_{k+1} s_k = y_k\). <dfn>BFGS</dfn> (Broyden, Fletcher, Goldfarb, Shanno, 1970) picks the solution closest to the previous estimate and keeps its inverse directly; the step is \(-M_k g_k\) followed by a line search. It still stores \(n^2\) numbers. <dfn>L-BFGS</dfn> ({{Liu and Nocedal 1989|https://doi.org/10.1007/BF01589116}}) keeps only the last \(m\) pairs \((s_k, y_k)\), typically 5 to 20, and applies the inverse to the gradient with a "two-loop recursion" of \(4mn\) multiplications: memory \(2mn\) numbers instead of \(n^2\). It is scikit-learn's default solver for logistic regression. It needs full-batch, deterministic gradients: with minibatch noise \(y_k\) is dominated by sampling noise rather than curvature and the estimate degrades.</p>
-
-<p>Newton, with the exact curvature, needs 7 iterations, each solving a 31x31 system (cheap here, impossible at \(10^9\)). L-BFGS learns enough curvature from 10 gradient pairs to need 21 iterations and 23 gradient evaluations. First-order methods pay for the condition number (1,855 at the start, 85.9 at the optimum): plain gradient descent with the safe global step is still \(2 \times 10^{-3}\) from the optimum after 500 iterations. Adam does well here, but at a learning rate of 1.0 that no default would choose.</p>
-<details class="der"><summary>The BFGS update and the curvature condition</summary><div>
-\[ M_{k+1} = (I - \rho_k s_k y_k^\top)\, M_k\, (I - \rho_k y_k s_k^\top) + \rho_k s_k s_k^\top, \qquad \rho_k = \frac{1}{y_k^\top s_k} \]
-<p>\(M_k = B_k^{-1}\). The update needs \(y_k^\top s_k \gt 0\) (the <dfn>curvature condition</dfn>; the Wolfe line-search conditions guarantee it), which keeps \(M\) positive definite (Nocedal and Wright, <i>Numerical Optimization</i>, 2nd edition, chapter 6). Each update is a rank-two correction costing \(n^2\). The L-BFGS two-loop recursion is in chapter 7.</p>
-</div></details>
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="gd-coc">
+<div class="gd-ttl">Three step sizes on the ravine</div>
+<div class="gd-fig" id="gd-cof"></div>
+<div class="an-ctl" id="gd-cok"></div>
+</div></div></div><div class="s3L">
+<section id="gd-cond">
+<h2><span class="num">6</span>Condition number: why is the walk so slow?</h2>
+<p class="gd-def"><b>Condition number</b> of a loss at its bottom: its largest curvature divided by its smallest one that is not 0. It is 1 for a round bowl and large for a ravine.</p>
+<p><b>The worked instance.</b> The ravine has 10 ÷ 1 = 10. The step must stay small for $b$, and then $a$ hardly moves. Start at (10, 1) and count the updates until the distance to the bottom is, and stays, below 1% of the start:</p>
+<ol class="sx" id="sx-gd-co">
+<li><b>The setup.</b> Seen from above, each ring joins places of equal height. You stand at (10, 1). The bottom is at (0, 0).</li>
+<li><b>η = 0.1.</b> $b$ is multiplied by 1 − 1 = 0 and is gone at once. $a$ is multiplied by 0.9: 10, 9, 8.1, 7.29. It takes 44 updates.</li>
+<li><b>η = 2/11 = 0.182, the best single step.</b> The factors are 9/11 = 0.818 for $a$ and −0.818 for $b$. The path zigzags across the ravine and arrives after 23.</li>
+<li><b>η = 0.21, above the limit.</b> $b$ has the factor −1.1. The zigzag widens, and the walk leaves the ravine.</li>
+</ol>
+<p><b>Why 2/11?</b> A larger step helps $a$ and hurts $b$. The best one makes both equally slow. The factor for $a$ is 1 − η. The factor for $b$ is 1 − 10η, which is below 0 here, and its size is 10η − 1. Set the two sizes equal: 1 − η = 10η − 1, so 11η = 2. In general, with the smallest curvature that is not 0,</p>
+$$best step = [[2//largest + smallest curvature]]$$
+$$its factor = [[(ratio − 1)//(ratio + 1)]] = [[(10 − 1)//(10 + 1)]] = 0.818$$
+<p>Here "ratio" is the condition number, often written κ ("kappa"). (With all eigenvalues above 0 this is lesson 9's κ.)</p>
+<p><b>A ratio of 100</b> gives the factor 99/101 = 0.980, and about 230 updates instead of 23. <b>Ten times the ratio, ten times the time.</b></p>
+<details class="gd-why"><summary>Why 230?</summary><p>After $n$ updates 0.980<sup>$n$</sup> of the distance is left, and we want 0.980<sup>$n$</sup> = 1/100. Take ln of both sides: $n$ × (−0.0200) = −4.605.</p></details>
+<p><b>Our eight examples</b> are a ravine too: 0.970 ÷ 0.097 = 10.0. Best step 1.876 (from unrounded curvatures), factor 0.819.</p>
+<p><b>The tempting wrong idea</b> is that the fastest step is the one just under the limit. After 50 updates the loss is above its lowest value by 0.0000000006 with step 1.876, by 0.00002 with step 2, and by 0.003 with step 2.06. Close to the limit the steepest direction has a factor near −1 and hardly calms down.</p>
+<div class="gd-ml"><div class="k">In ML</div><p>One way out of a ravine is to make the bowl rounder, or to give each weight its own step; {{Normalisation and initialisation|n:3c65c17b0d0d81369e1cc38ed4e11d48}} and {{Optimisers|n:3c65c17b0d0d817080bbc90954681d09}} (Adam) are about that. The other is to steady the walk: the next section.</p></div>
+<div class="gd-recap"><div class="k">So far</div><p>The largest curvature sets the limit, the ratio sets the time. <b>Next:</b> the zigzag wastes effort. Across the ravine, one update undoes the last. Can the walk remember that?</p></div>
 </section>
-</div><div class="s3R"><div class="s3side"><div class="fig" id="rd-lrc-card"><div class="t small"><b>The ranking follows how much curvature each method uses</b></div><div class="seg" id="rd-lrc-x"><button class="on" data-m="it">per iteration</button><button data-m="fe">per gradient evaluation</button></div><div id="rd-lrc-svg" class="rd-svg"></div><div class="leg" id="rd-lrc-leg"></div><div class="cap">L2-regularised logistic regression on the breast-cancer data bundled with scikit-learn (569 patients, 30 standardised features plus an unpenalised intercept, penalty \(\lambda = 1/569\), the same problem as scikit-learn's <code>LogisticRegression(C=1)</code>, whose answer the page's script matches to \(1.1 \times 10^{-6}\)). Vertical axis: loss minus the optimum, log scale. Every method starts at \(w = 0\). Settings: gradient descent at \(\eta = 1/\beta\) with the global bound \(\beta = 3.32\); gradient descent with a backtracking (Armijo) line search; Nesterov with \(\eta = 1/\beta\) and momentum 0.955; Adam at its best learning rate from a grid of 0.001 to 3 (it was 1.0); L-BFGS with \(m = 10\) (SciPy); Newton with the exact Hessian.</div></div>
-<div class="tw"><table class="mini"><thead><tr><th>Method</th><th>Iterations to a gap of \(10^{-6}\)</th><th>Cost per iteration</th></tr></thead><tbody id="rd-lrc-tab"></tbody></table></div></div></div></div>
-<div class="s3sp"><div class="s3L">
-<section id="rd-xgb">
-<h2>7. XGBoost's leaf weights are Newton steps</h2>
-<p>XGBoost adds one regression tree per round to the current prediction and takes a second-order Taylor expansion of each example's loss around it ({{Chen and Guestrin 2016|https://arxiv.org/abs/1603.02754}}, equation 3), with per-example slope \(g_i\) and curvature \(h_i\), plus a penalty \(\gamma T + \tfrac12 \lambda \lVert w \rVert^2\) on a tree of \(T\) leaves with values \(w_j\). Every example in leaf \(j\) gets the same value, so with \(G_j = \sum_{i \in I_j} g_i\) and \(H_j = \sum_{i \in I_j} h_i\) each leaf's objective is a parabola \(G_j w_j + \tfrac12 (H_j + \lambda) w_j^2\), minimised at</p>
-\[ w_j^* = -\frac{G_j}{H_j + \lambda}, \qquad \text{Gain} = \frac12 \Big[ \frac{G_L^2}{H_L + \lambda} + \frac{G_R^2}{H_R + \lambda} - \frac{(G_L + G_R)^2}{H_L + H_R + \lambda} \Big] - \gamma \]
-<p><b>A Newton step \(-G/H\) for the leaf, damped by \(\lambda\)</b>; a split is worth the drop in the objective (their equations 5 to 7). That is why XGBoost needs losses with a second derivative, and why its custom-objective API asks for both the gradient and the Hessian of each example.</p>
-
-<details class="der"><summary>Derivation of the leaf weight and the gain</summary><div>
-<p>The round-\(t\) objective (their equation 2 and 3) is \(\tilde{\mathcal L}^{(t)} = \sum_{i} [ g_i f_t(x_i) + \tfrac12 h_i f_t(x_i)^2 ] + \Omega(f_t)\), with \(g_i = \partial l/\partial \hat y\) and \(h_i = \partial^2 l/\partial \hat y^2\) at the current prediction \(\hat y_i^{(t-1)}\). Grouped by leaves it is \(\sum_{j} [ G_j w_j + \tfrac12 (H_j + \lambda) w_j^2 ] + \gamma T\); each bracket's slope \(G_j + (H_j + \lambda) w_j\) is zero at \(w_j^*\), and substituting back gives \(\tilde{\mathcal L}^* = -\frac12 \sum_j \frac{G_j^2}{H_j + \lambda} + \gamma T\). The gain is the parent's value minus the two children's. Worked: \(G_L = -1.5\), \(H_L = 0.75\), \(G_R = 0.5\), \(H_R = 0.25\), Gain \(= \tfrac12[2.25/1.75 + 0.25/1.25 - 1/2] - \gamma\). Boosting in context, and whether boosted trees still win on tables: {{Classical ML|n:3c65c17b0d0d81ffb886ff30176bc6ce}} (sections 3 and 4).</p>
-</div></details>
-</section>
-</div><div class="s3R"><div class="s3side"><div class="fig" id="rd-xgb-card"><div class="small">Logistic loss, current prediction 0 (so \(p = 0.5\), \(g = p - y\), \(h = p(1-p) = 0.25\) for everyone), \(\lambda = 1\). Click a label to flip it; click "split here" positions to move the split.</div><div id="rd-xgb-ui"></div><div class="out" id="rd-xgb-out"></div><div class="cap">Labels 1, 1, 1, 0 (old page, recomputed): one leaf has \(G = -1\), \(H = 1\), \(w^* = 1/(1 + 1) = 0.5\), half a unit of log-odds towards the majority (the undamped Newton step would be 1.0). Splitting the three positives from the negative: Gain \(= 0.493 - \gamma\); the children get \(w_L = 0.857\) and \(w_R = -0.4\).</div></div></div></div></div>
+</div></div>

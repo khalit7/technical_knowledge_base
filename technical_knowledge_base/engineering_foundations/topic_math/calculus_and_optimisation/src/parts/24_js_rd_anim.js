@@ -1,5 +1,5 @@
-// ---- Reading tab, section 5: gradient descent against Newton on the same real one-weight loss, both at once, in six explained steps (RD.anim) ----
-// The loss is CO.lr1 (one standardised breast-cancer feature, the L2 penalty of section 6). Gradient descent uses eta = 1/beta (beta the largest
+// ---- Advanced tab, A5: gradient descent against Newton on the same real one-weight loss, both at once, in six explained steps (RD.anim) ----
+// The loss is CO.lr1 (one standardised breast-cancer feature, the L2 penalty of A6). Gradient descent uses eta = 1/beta (beta the largest
 // curvature this loss can have); Newton divides by the true curvature. Each step of the list says which iterates it shows.
 (function(){
   const $=id=>document.getElementById(id),T=CO.T,M=CO.minus,F=CO.lr1;
@@ -32,5 +32,5 @@
     $('rd-nw-cnt').innerHTML=RD.stat('gradient descent','<span id="rd-nw-gw">'+fmt(gw)+'</span>','after '+Math.min(ng,GD.length-1)+' steps')+RD.stat('Newton','<span id="rd-nw-nw">'+fmt(nw)+'</span>','after '+Math.min(nn,NT.length-1)+' steps')+RD.stat('optimum',wstar.toFixed(3),'loss '+fstar.toFixed(4));
   }
   const A=RD.anim({card:'rd-nw-card',ctl:'rd-nw-ctl',n:ST.length,ms:4600,draw,label:'Step',list:'sx-nw'});
-  RD.onResize(()=>A.redraw());
+  RD.onAdv(()=>A.redraw());RD.onAdvResize(()=>A.redraw());
 })();

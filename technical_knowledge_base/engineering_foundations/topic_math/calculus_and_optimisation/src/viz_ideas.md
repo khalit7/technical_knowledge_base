@@ -1,4 +1,22 @@
-# Calculus and optimisation for ML: visual ideas
+# Gradient descent: curvature and step size: visual ideas
+
+## Lesson 10 (2026-12-22), one figure per idea
+| Section | Figure | Kind | Why |
+|---|---|---|---|
+| Opening | three losses against updates | static | the puzzle: 2 settles, 2.5 does not |
+| 1 | w cubed above its slope | static | the second derivative is a tangent of the lower curve |
+| 2 | line, bowl and real loss for every step | static | where each picture stops being right |
+| 3 | four updates on 2w squared, five step sizes | stepper | the sign and size of one factor |
+| 4 | nudge a weight, read a column | stepper | the Hessian is built, not given |
+| 5 | loss above the lowest, log axes; curvature along the bounce | static | the predicted limit against the runs; why it does not explode |
+| 6 | three walks in the ravine, equal scales | stepper | slow, best, blow-up |
+| 7 | the ravine with and without momentum; eight examples | static | the bounce dies |
+| 8 | grown model at 0.9, 1.5 and 4 times its limit | static | the prediction on a real model |
+| 9 | sharpness, loss and one burst, five step sizes | picker | C2 below, with a new strip |
+
+3D was not used in the lesson: bowls with one or two weights read best flat; the 3D stages stay in Advanced.
+
+# The earlier page: visual ideas
 
 Central question: "what does the local Taylor model of the loss say, and how far should a method trust it?" Scored with the methodology's questions (0 to 2; reproduce and computable count double; build cost subtracted). Existing visuals checked first: the root's Gradient lab (loss explorer, curvature bowl with GD/momentum/Adam/Newton, Bernoulli curvature), the Optimisers page's Optimiser race (13 rules on 5 surfaces), Goh 2017's momentum figures.
 

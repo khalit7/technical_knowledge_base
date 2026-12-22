@@ -1,40 +1,9 @@
-// ---- Reading tab: small interactive figures (secant, directional derivative, Taylor, rate, chord, XGBoost, noise, SGD; the Hessian gallery and the Lagrange picture became 3D stages on 2026-11-06) ----
+// ---- Advanced tab: the small interactive figures of the old page (Taylor, rate, chord, XGBoost, noise, SGD) ----
 (function(){
   const T=CO.T,$=id=>document.getElementById(id);
-  const reg=f=>{RD.onRender(f);RD.onResize(f);try{f()}catch(e){window.__jsErr&&__jsErr(e.message)}};
-  const arrow=(x1,y1,x2,y2,col,w)=>{const a=Math.atan2(y2-y1,x2-x1),L=Math.hypot(x2-x1,y2-y1),h=Math.min(8,L*0.4);
-    return '<line x1="'+x1.toFixed(1)+'" y1="'+y1.toFixed(1)+'" x2="'+x2.toFixed(1)+'" y2="'+y2.toFixed(1)+'" style="stroke:'+col+';stroke-width:'+(w||2)+'"/>'+
-      '<path d="M'+x2.toFixed(1)+' '+y2.toFixed(1)+'L'+(x2-h*Math.cos(a-0.4)).toFixed(1)+' '+(y2-h*Math.sin(a-0.4)).toFixed(1)+'L'+(x2-h*Math.cos(a+0.4)).toFixed(1)+' '+(y2-h*Math.sin(a+0.4)).toFixed(1)+'Z" style="fill:'+col+'"/>'};
+  const reg=f=>{RD.onAdv(f);RD.onAdvResize(f);try{f()}catch(e){window.__jsErr&&__jsErr(e.message)}};
   const stat=(k,v,d)=>RD.stat(k,v,d);
   const M=CO.minus;
-
-  // 1. secant to tangent on x^2 at 3
-  const H=[1,0.1,0.01,0.001];
-  function sec(){const el=$('rd-sec-svg');if(!el)return;const h=H[+$('rd-sec-h').value];$('rd-sec-hv').textContent=h;
-    const W=Math.min(560,RD.width(el)),Hh=230;
-    const c=CO.chart({id:'sec',w:W,h:Hh,x:[1,5],y:[0,25],xt:[1,2,3,4,5],yt:[0,5,10,15,20,25],xl:'x',
-      series:[{pts:[...Array(81)].map((_,i)=>{const x=1+i*0.05;return[x,x*x]}),col:'var(--mute)'},
-        {pts:[[1,9-12],[5,9+12]],col:'var(--c1)',w:1.6},
-        {pts:[[1,9+(6+h)*(-2)],[5,9+(6+h)*2]],col:'var(--c2)',dash:'5 3',w:1.6}],
-      extra:(sx,sy)=>'<circle cx="'+sx(3)+'" cy="'+sy(9)+'" r="4" style="fill:var(--ink)"/><circle cx="'+sx(3+h)+'" cy="'+sy((3+h)*(3+h))+'" r="3.5" style="fill:var(--c2)"/>'});
-    el.innerHTML=c.svg;
-    $('rd-sec-out').innerHTML=stat('secant slope','<span id="rd-sec-slope">'+CO.fmt(6+h,4)+'</span>','(f(3+h) − 9)/h = 6 + h')+stat('tangent slope','6','the derivative f′(3) = 2·3')+stat('line error at 3 + h','<span id="rd-sec-err">'+CO.fmt(h*h,6)+'</span>','(3+h)² − (9 + 6h) = h²')}
-  $('rd-sec-h').addEventListener('input',sec);reg(sec);
-
-  // 2. directional derivative on x^2 + 3y^2 at (1,1)
-  function dir(){const el=$('rd-dir-svg');if(!el)return;const deg=+$('rd-dir-a').value;$('rd-dir-av').textContent=deg+'°';
-    const W=Math.min(420,RD.width(el)),Hh=W;const r=W/2.4;const cx=W/2,cy=Hh/2;
-    const map=(x,y)=>[cx+(x-1)*r,cy-(y-1)*r];
-    const f=(x,y)=>x*x+3*y*y;
-    const lv=[0.5,1,2,4,6,8,11,14];
-    let s=CO.contours(f,-0.3,2.3,-0.3,2.3,70,70,lv,map).map((d,i)=>'<path d="'+d+'" style="fill:none;stroke:'+(lv[i]===4?'var(--ink)':'var(--dim)')+';stroke-width:'+(lv[i]===4?1.4:1)+'"/>').join('');
-    const g=[2,6],gn=Math.hypot(2,6),ug=[g[0]/gn,g[1]/gn];const a=deg*Math.PI/180,u=[Math.cos(a),Math.sin(a)];
-    s+=arrow(cx,cy,cx+ug[0]*r*0.9,cy-ug[1]*r*0.9,'var(--c1)',2.4)+arrow(cx,cy,cx+u[0]*r*0.75,cy-u[1]*r*0.75,'var(--c2)',2.4);
-    s+='<circle cx="'+cx+'" cy="'+cy+'" r="4" style="fill:var(--ink)"/>'+T(cx+ug[0]*r*0.9+4,cy-ug[1]*r*0.9,'∇f','start',12,'var(--c1)',600)+T(cx+u[0]*r*0.78+4,cy-u[1]*r*0.78+12,'u','start',12,'var(--c2)',600)+T(8,16,'contour f = 4 passes through (1, 1)','start',10.5,'var(--mute)');
-    el.innerHTML=RD.svg(W,Hh,s,'contours and directions');
-    const d=g[0]*u[0]+g[1]*u[1];const phi=Math.acos(Math.max(-1,Math.min(1,d/gn)))*180/Math.PI;
-    $('rd-dir-out').innerHTML=stat('slope along u','<span id="rd-dir-d">'+M(CO.fx(d,3))+'</span>','∇f · u, with ∇f = (2, 6)')+stat('angle to the gradient',phi.toFixed(0)+'°','cos φ = '+M(CO.fx(Math.cos(phi*Math.PI/180),3)))+stat('steepest possible','6.325','‖∇f‖ = √40')}
-  $('rd-dir-a').addEventListener('input',dir);reg(dir);
 
   // 4. Taylor models of e^x
   function tay(){const el=$('rd-tay-svg');if(!el)return;const a=+$('rd-tay-a').value;$('rd-tay-av').textContent=M(a.toFixed(1));
@@ -46,8 +15,6 @@
     el.innerHTML=c.svg;const tr=Math.exp(a+0.5),o1=ea*1.5,o2=ea*1.625;
     $('rd-tay-out').innerHTML=stat('true f(a + 0.5)','<span id="rd-tay-true">'+tr.toFixed(4)+'</span>','')+stat('order 1','<span id="rd-tay-o1">'+o1.toFixed(4)+'</span>','error '+(tr-o1).toFixed(4))+stat('order 2','<span id="rd-tay-o2">'+o2.toFixed(4)+'</span>','error '+(tr-o2).toFixed(4))}
   $('rd-tay-a').addEventListener('input',tay);reg(tay);
-
-  // 6. Hessian gallery
 
   // 8. rate against step for a quadratic with lambda_min = 1, lambda_max = kappa
   function rate(){const el=$('rd-rate-svg');if(!el)return;const k=+$('rd-rate-k').value;$('rd-rate-kv').textContent=k;
@@ -75,8 +42,6 @@
     el.innerHTML=c.svg;const ok=fm<=cm+1e-12;
     $('rd-chord-out').innerHTML=stat('function at the mix','<span id="rd-chord-fv">'+CO.fx(fm,3)+'</span>','f(t·(−1) + (1−t)·3)')+stat('chord at the mix','<span id="rd-chord-c">'+CO.fx(cm,3)+'</span>','t f(−1) + (1−t) f(3)')+stat('chord above?',ok?'yes':'<b style="color:var(--bad)">no: not convex</b>','')}
   RD.seg($('rd-chord-f'),m=>{cf=m;chord()});$('rd-chord-t').addEventListener('input',chord);reg(chord);
-
-  // 14. Lagrange on the circle
 
   // 12. XGBoost leaf: four examples
   const xg={y:[1,1,1,0],split:3};

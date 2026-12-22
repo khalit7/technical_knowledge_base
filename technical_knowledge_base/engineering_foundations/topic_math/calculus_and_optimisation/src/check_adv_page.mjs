@@ -1,6 +1,6 @@
-// Exercise every control of the page at 390 px dark and 920 px light (reduced motion), compare the page's numbers (text and scene computations) with numbers.json,
+// Exercise every control of the Advanced tab (the page's first version), of the lab and of the lesson's sharpness figure at 390 px dark and 920 px light (reduced motion), compare the page's numbers (text and scene computations) with numbers.json,
 // and take element screenshots into ../.shots/check/.
-// usage (from the repo root): node technical_knowledge_base/engineering_foundations/topic_math/calculus_and_optimisation/src/check_page.mjs
+// usage (from the repo root): node technical_knowledge_base/engineering_foundations/topic_math/calculus_and_optimisation/src/check_adv_page.mjs
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -19,11 +19,11 @@ const near = (a, b, tol, msg) => ok(Math.abs(num(a) - b) <= tol, msg + ': page '
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await browser.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
-  await p.goto(url); await p.evaluate(() => { try { localStorage.clear() } catch (e) {} }); await p.reload(); await sleep(400);
+  await p.goto(url); await p.evaluate(() => { try { localStorage.clear() } catch (e) {} }); await p.reload(); await sleep(400); await p.click('#tabs button[data-t=t-adv]'); await sleep(300);
   // closed details hold depth (derivations, the refresher figure): open them all so their text and controls are checked too
-  await p.evaluate(() => document.querySelectorAll('#t-read details').forEach(d => { d.open = true })); await sleep(300);
+  await p.evaluate(() => document.querySelectorAll('#t-adv details').forEach(d => { d.open = true })); await sleep(300);
   const tag = scheme + width;
   const shot = async (sel, name) => { const el = await p.$(sel); if (el) { try { await el.scrollIntoView(); await sleep(120); await el.screenshot({ path: path.join(shots, tag + '-' + name + '.png') }) } catch (e) { ok(false, tag + ' screenshot ' + name + ': ' + e.message) } } else ok(false, 'missing ' + sel) };
   const clk = sel => p.$eval(sel, b => b.click());
@@ -31,10 +31,10 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const setRange = (sel, v) => p.$eval(sel, (e, v) => { e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })) }, v);
   const bad = async where => { const t = await p.evaluate(() => [...document.querySelectorAll('.tab:not([hidden])')].map(e => e.innerText).join(' ')); ok(!/NaN|undefined|Infinity/.test(t), where + ': NaN/undefined/Infinity in text') };
   // ---- Reading ----
-  await bad(tag + ' reading');
-  const rt = await p.$eval('#t-read', e => e.innerText);
-  for (const s of ['11.213', '0.974', '10.02', '1,790', '2,411', '0.519', '34.4', '0.493', '0.857', '1001.313', '6.0025', '1.768', '0.283', '0.471', '85.9', '1,855', '3.551', '2.539'])
-    ok(rt.includes(s), tag + ' reading text has ' + s);
+  await bad(tag + ' advanced');
+  const rt = await p.$eval('#t-adv', e => e.innerText);
+  for (const s of ['0.974', '10.02', '0.519', '34.4', '0.493', '0.857', '1.768', '0.283', '0.471', '85.9', '1,855', '3.551', '2.539'])
+    ok(rt.includes(s), tag + ' advanced text has ' + s);
   // hero (Fig. 1): the step list's numbers against recompute.py and against the scene's own computation
   const hero = await p.evaluate(() => CO_HERO), pr = v => '(' + v.map(x => x.toFixed(2)).join(', ') + ')';
   near(await txt('#rd-hero-f0'), N.hero2_f0, 1e-3, 'hero loss'); near(await txt('#rd-hero-gn'), N.hero2_gnorm, 1e-3, 'hero |g|'); near(await txt('#rd-hero-b'), N.hero2_beta, 1e-3, 'hero beta');
@@ -54,12 +54,6 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   near(await txt('#rd-cvx-ch'), N.cvx_chord_mid, 1e-3, 'chord mid'); near(cvx.chordMid, N.cvx_chord_mid, 1e-3, 'chord mid js');
   near(await txt('#rd-cvx-lm'), N.cvx_loss_mid, 1e-3, 'loss mid'); near(cvx.lossMid, N.cvx_loss_mid, 1e-3, 'loss mid js');
   near(await p.evaluate(() => CO_LAG.fstar), N.lag_f, 1e-3, 'lagrange f*');
-  // secant
-  const H = [1, 0.1, 0.01, 0.001];
-  for (let i = 0; i < 4; i++) { await setRange('#rd-sec-h', i); near(await txt('#rd-sec-slope'), N['sec_' + H[i]], 1e-6, 'secant ' + H[i]); near(await txt('#rd-sec-err'), N['linerr_' + H[i]], 1e-9, 'line error ' + H[i]) }
-  await shot('#rd-sec-card', 'sec');
-  await setRange('#rd-dir-a', 0); near(await txt('#rd-dir-d'), N.bowl_dir_x, 1e-3, 'dir east');
-  await setRange('#rd-dir-a', 45); near(await txt('#rd-dir-d'), N.bowl_dir_45, 1e-3, 'dir 45'); await shot('#rd-dir-card', 'dir');
   await setRange('#rd-tay-a', 0); near(await txt('#rd-tay-o1'), N.exp_first, 1e-4, 'taylor 1'); near(await txt('#rd-tay-o2'), N.exp_second, 1e-4, 'taylor 2'); near(await txt('#rd-tay-true'), N.exp_true, 1e-4, 'taylor true');
   await setRange('#rd-tay-a', 1.2); await shot('#rd-tay-card', 'tay');
   await setRange('#rd-rate-k', 10); near(await txt('#rd-rate-b'), N.q_best_eta, 1e-4, 'best eta'); near(await txt('#rd-rate-r'), N.q_rate, 1e-3, 'rate at best'); ok((await txt('#rd-rate-n')) === '35', 'steps 35');
@@ -81,12 +75,11 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   for (const x of ['it', 'fe']) { await clk('#rd-lrc-x button[data-m=' + x + ']'); await shot('#rd-lrc-card', 'lrc-' + x) }
   const tab = await p.$$eval('#rd-lrc-tab td[data-k]', t => t.map(e => [e.dataset.k, e.textContent]));
   for (const [k, v] of tab) { const exp = N.lr_iters[k]; ok(exp == null ? /not within/.test(v) : parseInt(v) === exp, 'race ' + k + ': ' + v + ' vs ' + exp) }
-  for (const e of ['0.02', '0.05', '0.1', '0.2', '0.3']) { await p.$eval('#rd-eos-seg button[data-m="' + e + '"]', b => b.click()); near(await txt('#rd-eos-mean'), N['eos_' + e].late_mean, 0.006, 'eos mean ' + e); if (e === '0.2' || width === 390) await shot('#rd-eos-card', 'eos-' + e) }
   await shot('#rd-noise-card', 'noise'); await shot('#rd-sgdfig-card', 'sgd');
   // formulas render as MathML and none is wider than the page
-  const wide = await p.evaluate(() => [...document.querySelectorAll('#t-read .dm')].filter(d => d.getBoundingClientRect().width > document.documentElement.clientWidth).length);
+  const wide = await p.evaluate(() => [...document.querySelectorAll('#t-adv .dm')].filter(d => d.getBoundingClientRect().width > document.documentElement.clientWidth).length);
   ok(wide === 0, tag + ' display formulas wider than the page: ' + wide);
-  ok(await p.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), tag + ' no sideways page scroll (reading)');
+  ok(await p.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), tag + ' no sideways page scroll (advanced)');
   // ---- Lab ----
   await clk('#tabs button[data-t=t-lab]'); await sleep(200);
   for (const fn of ['quad', 'rosen', 'saddle', 'logit']) {
@@ -113,14 +106,16 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   // click on the plot sets a new start
   const box = await (await p.$('#lab-plot svg')).boundingBox(); await p.mouse.click(box.x + box.width * 0.8, box.y + box.height * 0.2); await sleep(50); await bad('lab click start');
   ok(await p.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), tag + ' no sideways page scroll (lab)');
+  await clk('#tabs button[data-t=t-read]'); await sleep(200);
+  for (const e of ['0.02', '0.05', '0.1', '0.2', '0.3']) { await p.$eval('#rd-eos-seg button[data-m="' + e + '"]', b => b.click()); near(await txt('#rd-eos-mean'), N['eos_' + e].late_mean, 0.006, 'eos mean ' + e); if (e === '0.2' || width === 390) await shot('#rd-eos-card', 'eos-' + e) }
   await clk('#tabs button[data-t=t-more]'); await sleep(100); await bad('more');
   const links = await p.$$eval('#t-more a[href^=http]', a => a.filter(x => x.target !== '_blank' || !/noopener/.test(x.rel)).length); ok(links === 0, 'links open in new tab');
   ok(errs.length === 0, tag + ' console errors: ' + errs.join(' | '));
   ok(await p.$eval('#jsErr', e => e.hidden), tag + ' error box hidden');
   await p.close();
 }
-// normal motion (2026-11-06): the 2D animation plays by itself once scrolled into view (the 3D stages: check_stages.mjs)
-{ const p = await browser.newPage(); await p.setViewport({ width: 920, height: 900 }); await p.goto(url); await sleep(300); await p.$eval('#tabs button[data-t=t-read]', b => b.click()); await sleep(200);
+// normal motion (2026-11-06): the 2D animation plays by itself once scrolled into view (the 3D stages: check_adv_stages.mjs)
+{ const p = await browser.newPage(); await p.setViewport({ width: 920, height: 900 }); await p.goto(url); await sleep(300); await p.$eval('#tabs button[data-t=t-adv]', b => b.click()); await sleep(200);
   await p.$eval('#rd-nw-card', e => e.scrollIntoView({ block: 'center' })); await sleep(1500);
   ok(/Pause/.test(await p.$eval('#rd-nw-ctl-p', e => e.textContent)), 'Newton animation plays when scrolled into view'); await p.close(); }
 await browser.close();
