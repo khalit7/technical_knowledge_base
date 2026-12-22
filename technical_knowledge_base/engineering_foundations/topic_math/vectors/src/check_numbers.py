@@ -49,7 +49,7 @@ for k in ('0.6 to 1', '0.2 to 0.4'):
 for d, t in ((4, 2), (100, 10), (10000, 100)):   # root mean square of a total of d tosses, from the exact distribution
     lg = [math.lgamma(d + 1) - math.lgamma(k + 1) - math.lgamma(d - k + 1) - d * math.log(2) for k in range(d + 1)]
     assert abs(math.sqrt(sum(math.exp(p) * (2 * k - d) ** 2 for k, p in enumerate(lg))) - t) < 1e-6 and f'{t / d:g}' in page
-assert .65 < sum(math.comb(100, k) for k in range(101) if abs(2 * k - 100) <= 10) / 2 ** 100 < .75 and 'With 100 tosses, about seven totals in ten are no larger' in page   # 0.729
+assert .65 < sum(math.comb(100, k) for k in range(101) if abs(2 * k - 100) <= 10) / 2 ** 100 < .75 and 'With 100 tosses about seven totals in ten are no larger' in page   # 0.729
 R5 = [B['bands'][k]['average_rise'] for k in ('0.6 to 1', '0.4 to 0.6', '0.2 to 0.4', '0 to 0.2', '-1 to 0')]
 assert '%.2f above 0.6 then %.2f %.2f and %.2f for each step of 0.2 down and %.2f below 0' % tuple(R5) in page
 code = re.split(r'# --- \d+\n', open(os.path.join(H, 'build_it.py')).read())[1:]
