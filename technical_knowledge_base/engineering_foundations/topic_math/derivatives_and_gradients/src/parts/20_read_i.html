@@ -1,0 +1,63 @@
+<div class="s3sp"><div class="s3L">
+<section id="dg-check">
+<h2><span class="num">8</span>Gradient check: is the slope in your code right?</h2>
+<p class="dg-def"><b>Gradient check</b>: compare the slopes from a formula, or from PyTorch, with slopes found by nudging, on a few weights. A slope found by nudging is called a <b>finite difference</b>.</p>
+<p>A wrong gradient rarely crashes; the model only trains worse. Nudging is too slow for learning, but it needs no formula: a good judge.</p>
+<p><b>Nudge both ways.</b> Take $w<sup>2</sup>$ at 3 again, where the slope is 6, with a nudge of 0.1:</p>
+<div class="tw"><table class="dg-t"><tbody>
+<tr><td><b>One-sided</b>: up only</td><td>(9.61 − 9) ÷ 0.1</td><td class="n">6.1</td></tr>
+<tr class="on"><td><b>Two-sided</b>: up and down</td><td>(9.61 − 8.41) ÷ 0.2</td><td class="n"><b>6</b></td></tr>
+</tbody></table></div>
+<p class="dg-eq">slope ≈ [[f(w + Δw) − f(w − Δw)//2 Δw]]</p>
+<p>(8.41 is 2.9 × 2.9, one nudge to the left.) Why is it exact here? Multiply out both sides, as in section 1:</p>
+<p class="dg-eq">right: (3 + Δw)<sup>2</sup> = 9 + 6 Δw + (Δw)<sup>2</sup><br>left: (3 − Δw)<sup>2</sup> = 9 − 6 Δw + (Δw)<sup>2</sup></p>
+<p class="dg-eq">right − left = 12 Δw<br>12 Δw ÷ (2 Δw) = 6</p>
+<p>The 9 and the $(Δw)<sup>2</sup>$ are the same on both sides and drop out. For other functions a little is left, because the bend itself changes along the curve, but far less than one-sided. On sat's dog weight, a nudge of 0.001 leaves the one-sided slope off by 0.00004 and the two-sided one by 0.00000001.</p>
+<p><b>The tempting wrong idea</b> is that a smaller nudge is always better. In the figure the best is about 0.00001. Above it the nudge is too long for the curve. Below it rounding spoils the slope: a computer keeps only about 16 digits of the loss, and a tiny nudge changes only the last few. Two numbers that agree in the first 12 of their 16 digits leave only 4 after the subtraction (lesson 18). At a nudge of 0.0000001 the error is still only about 0.000000001.</p>
+<p><b>The recipe:</b></p>
+<ol>
+<li>Nudge both ways, by 0.00001.</li>
+<li>Use 64-bit numbers, the ones with about 16 digits. In 32 bits, with about 7 digits, the same nudge can miss this slope by up to about 1%. (The slopes from <code>backward()</code> are fine in 32 bits.)</li>
+<li>Use the same example every time, and nothing random: switch off dropout, which sets random numbers inside the model to 0 in training.</li>
+<li>A pass is a relative difference (the difference divided by the size of the slope) below 0.0000001. A slope below about 0.01 can miss this mark through rounding alone. Then look at the difference itself: below 0.000000001 is a pass (if the slope is smaller than that, test another weight).</li>
+</ol>
+<div class="dg-ml"><div class="k">In ML</div><p><code>torch.autograd.gradcheck</code> does this for you. Run it when you write your own <code>backward</code>.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="dg-erc">
+<div class="dg-ttl">A smaller nudge is better, until rounding takes over</div>
+<div class="dg-fig" id="dg-erf"></div>
+<p class="dg-cap">The error of the nudged slope of sat's dog weight, against the size of the nudge; both axes are logs, 64-bit numbers. 1e−5 on an axis means 10<sup>−5</sup>, that is 0.00001.</p>
+</div></div></div></div>
+<section id="dg-build">
+<h2>Build it: a gradient checker</h2>
+<p>The checker gets a function that returns the loss, a table of weights, and the places to test.</p>
+<pre class="dg-code" data-code="1"></pre>
+<p><b>On the three-word model</b>, all six weights, against the formula of section 6. <code>np.outer</code> is the outer product.</p>
+<pre class="dg-code" data-code="2"></pre>
+<pre class="dg-code dg-out" data-out="2"></pre>
+<p>1e-11 means 0.00000000001: the formula is right. PyTorch agrees too:</p>
+<pre class="dg-code" data-code="3"></pre>
+<pre class="dg-code dg-out" data-out="3"></pre>
+<h3>The grown model, step 1: its prediction</h3>
+<p>The example is one from lesson 1: "girl learned an important", and then came "moral". The route: the lists of the words heard, from the table <code>E</code>, side by side; the table <code>W1</code>, relu (positive numbers stay, negative ones become 0), the table <code>W2</code>, 2,000 scores, softmax. <code>import grown</code> loads our helper file: this block and the next two need our trained weights, the first three run anywhere.</p>
+<div class="tw"><table class="dg-t"><thead><tr><th>Table</th><th>Size</th><th>What it does</th></tr></thead><tbody>
+<tr><td><code>E</code></td><td>2,000 × 32</td><td>32 numbers for each word</td></tr>
+<tr><td><code>W1</code></td><td>128 × 128</td><td>turns the four lists, 4 × 32 = 128 numbers, into 128 new ones, called <b>units</b>; after relu they are $h$</td></tr>
+<tr><td><code>W2</code></td><td>2,000 × 128</td><td>turns $h$ into 2,000 scores</td></tr>
+</tbody></table></div>
+<pre class="dg-code" data-code="4"></pre>
+<pre class="dg-code dg-out" data-out="4"></pre>
+<p>The model was almost sure of "lesson". "moral" got only 0.00000004, so the loss is large.</p>
+<h3>The grown model, step 2: the check</h3>
+<p>A place is a row and a column of a table. (473, 26) in <code>W2</code> is the weight from unit 26 to the score of word 473, "lesson"; (48, 23) in <code>E</code> is number 23 in the list of word 48, "girl". We test four places in each table against PyTorch's <b>backward pass</b>: the sweep, started by <code>backward()</code>, that finds every slope in one go.</p>
+<p>The twelve were drawn at random where slopes are mostly large enough to test (in <code>W2</code>: the rows of the three likeliest words and "moral"). Only the lists of the four words heard, and only units that relu lets through, touch this loss. Every other slope is 0: the check would compare 0 with 0.</p>
+<pre class="dg-code" data-code="5"></pre>
+<pre class="dg-code dg-out" data-out="5"></pre>
+<p>All twelve pass, for 24 predictions; all 336,384 weights would cost 672,768. For the last table, section 6's formula needs one:</p>
+<pre class="dg-code" data-code="6"></pre>
+<pre class="dg-code dg-out" data-out="6"></pre>
+<p>256,000 slopes, equal to PyTorch's to the last few digits. For <code>E</code> and <code>W1</code>, nudging confirmed eight weights; a formula that gives all of them is still missing. Lesson 5 finds it.</p>
+<details class="dg-chk"><summary>Exercise (optional): catch a bug</summary><p>Replace <code>predict() - y</code> by <code>y - predict()</code> in the second block. What does the check print, and what would training with this gradient do?</p><details><summary>Show the answer</summary><p>Every slope has the wrong sign, so the largest difference is twice the largest slope: 2 × 1.820 = 3.640, printed as 4e+00. Training would walk uphill, making sat ever less likely.</p></details></details>
+<div class="dg-recap"><div class="k">So far</div><p>Nudging is the judge, the formula does the work. One assumption is left: that there is a slope to find. <b>Next:</b> what happens at a corner, and what does a slope of 0 mean?</p></div>
+<p class="dg-src">Run on a CPU with NumPy 2.5.5 and PyTorch 2.15.0, 64-bit numbers. </p>
+</section>
