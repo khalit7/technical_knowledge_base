@@ -1,0 +1,107 @@
+<div class="s3sp"><div class="s3L">
+<section id="os-leak">
+<h2><span class="num">6</span>Data leakage: which clue comes from the future?</h2>
+<p class="os-def"><b>Data leakage</b>: the training or the test uses information that will not be there when the model is used. The test score is then too good.</p>
+<p>The model must answer when a message arrives, say at 9:00. The shop's table has one more column, <b>escalated</b>: 1 if the message was passed on to a senior colleague. Someone suggests it as a seventh clue. It looks wonderful. Of 100 urgent messages 90 were escalated, of 100 others only 3.</p>
+<ol>
+<li>Take an inbox of 6,000 messages; keep all messages of one customer in five aside for the test (why whole customers: section 7).</li>
+<li>Train boosted trees on the six clues, and again with "escalated" added. Test both.</li>
+<li>Put the second model to work: it now sees each message at the moment it arrives.</li>
+<li>Repeat with 6 inboxes and average.</li>
+</ol>
+<div class="tw"><table class="os-t"><thead><tr><th>model</th><th class="n">right</th><th class="n">urgent messages found, of 100</th></tr></thead><tbody>
+<tr><td>six clues, tested</td><td class="n">91.2%</td><td class="n">65</td></tr>
+<tr class="on"><td>with "escalated", tested the same way</td><td class="n">96.9%</td><td class="n">91</td></tr>
+<tr><td>with "escalated", in use</td><td class="n">87.0%</td><td class="n">28</td></tr>
+<tr><td>the shop's rule itself, the best possible with what is known at 9:00</td><td class="n">91.4%</td><td class="n">68</td></tr>
+</tbody></table></div>
+<p class="small">The rule got 91.4% right here; in section 1 it could expect 90.4%. Other messages, other luck.</p>
+<p>In the test it was the best model by far. In use it is worse than the model without the new clue, and it misses 72 of 100 urgent messages. Why? Follow one urgent message through the morning. At 9:00 it arrives, and the model must answer. At 9:20 a colleague reads it, sees that it is urgent, and sets "escalated" to 1. So at 9:00 the column is 0 for <i>every</i> message. The model had learned that 0 means "almost surely not urgent", and that is what it now says to nearly everybody. (The 28 it still finds have other clues strong enough to outweigh the 0.)</p>
+<p>The held-out messages did not catch it. They came from the same finished table, with the same column filled in.</p>
+<p><b>How to find a leak:</b></p>
+<ul>
+<li><b>Ask of every clue: when was it written down?</b> Anything written after the moment of the prediction must go. This is the only sure way, and it takes somebody who knows how the table is filled.</li>
+<li><b>Distrust a score that is too good.</b> Here 96.9% is above the 91.4% of the rule itself, which is the best anyone can do with what is known when the message arrives. Apart from a little luck, only a clue that already contains the outcome can beat it. You will not know that limit for your own data, but a sudden jump from one clue is a reason to look.</li>
+<li><b>Try each clue alone.</b> "Escalated" by itself is right on 95.6% of messages. A clue that is almost the answer is often a copy of the answer.</li>
+</ul>
+<p>This is common. A survey of published research that uses machine learning found leakage in 17 fields, affecting 294 papers.</p>
+<div class="os-ml box2"><div class="k">The same leak, hidden in your own code</div><p><b>Preparing the data before the split.</b> Take 100 messages with random labels and 5,000 clues of pure noise. Pick the 20 clues that go best with the labels, and <i>then</i> run cross-validation: 88.5% right, on noise. It is the coin tossers of section 3 again: among 5,000 useless clues, 20 will match these 100 labels by luck, and the held-out folds had helped to pick them. Pick them inside each fold, from its training part only: 49%, the truth.</p><p>So everything that learns from data, also an average for scaling or for filling gaps, is learned from the training part alone. Scaling on all messages is the mild case: on 100 inbox messages, with a model that lets the 5 most similar messages vote, it made no visible difference (82.4% right when scaled on all, 82.7% inside each fold). Do it properly anyway: a scikit-learn <code>Pipeline</code> ties preparation and model together, so that each fold learns both from its training part.</p></div>
+<p class="os-src">Survey: Kapoor and Narayanan (Patterns, 2023; the earlier arXiv version 2207.07048 counts 329 papers); their eight kinds of leakage are in Advanced, {{A6|#t-adv}}. Noise experiment: averages of 20 repetitions.</p>
+<div class="os-recap"><div class="k">So far</div><p>A clue is allowed only if it exists at the moment of the prediction. <b>Next:</b> every clue is clean now. Can the split itself still leak?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="os-ttl">The clue is written after the answer is needed</div>
+<div class="os-fig" id="os-morf"></div>
+<p class="os-cap">One urgent message, one morning. The table you train on shows the state at the end of the day, "escalated" = 1. The model in use sees the state at 9:00, 0.</p>
+</div><div class="card">
+<div class="os-ttl">Best in the test, then worse than the model without it</div>
+<div class="os-fig" id="os-leakf"></div>
+<p class="os-cap">Share of messages answered correctly. Without the leaked clue 91.2%, with it 96.9% in the test and 87.0% in use. Always "not urgent" is right on 82.3%.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="os-grp">
+<h2><span class="num">7</span>Group split: what if the same customer is on both sides?</h2>
+<p class="os-def"><b>Group split</b>: put all examples of one group (a customer, a patient, a document) on the same side of the split, never on both.</p>
+<p>Now the shop wants to guess the minutes a message will take. One customer in five needs much longer than the others, four times as long, whatever the message is about. No clue says who they are. But a model can remember.</p>
+<p><b>The model that remembers.</b> A line first guesses the minutes from the length and the topic. Then the guess is multiplied by the customer's usual ratio, real minutes ÷ guessed minutes, taken from their old messages. For a customer never seen the ratio is 1, so the plain guess stays.</p>
+<p>Look at one slow customer. The line guesses 27, 69 and 41 minutes for three old messages. They took 71, 184 and 107, each time about 2.6 times the guess. (Not four times: the line learned from slow and ordinary customers together, so its guess lies between the two.) When a fourth message arrives from the same customer, the line says 22.7 minutes. Three messages are few, so we add half a message with the ratio 1 before averaging: (2.58 + 2.66 + 2.58 + 0.5) ÷ 3.5 = 2.38. The answer is 22.7 × 2.38 = 54.0 minutes. It took 49.</p>
+<p>Now split the 6,000 messages in two ways, and give the <b>typical miss</b> in minutes (lesson 1's root of the mean squared error):</p>
+<div class="tw"><table class="os-t"><thead><tr><th>model</th><th class="n">split at random</th><th class="n">split by customer</th></tr></thead><tbody>
+<tr><td>the line, does not remember</td><td class="n">39.3</td><td class="n">39.6</td></tr>
+<tr class="on"><td>the line, remembers each customer's pace</td><td class="n">23.8</td><td class="n">39.6</td></tr>
+<tr><td>the best possible for a customer never seen</td><td class="n">39.3</td><td class="n">39.6</td></tr>
+</tbody></table></div>
+<p>With the random split, 95% of the held-out messages come from customers who also have messages in the training set. The memory shines. With whole customers held out, there is nobody to remember, and it is worth nothing.</p>
+<p><b>Which number is true?</b> Both, for different futures. If the model will meet <i>new</i> customers, expect 39.6. If next month's messages come from the customers you know, the memory is real knowledge, and 23.8 is nearer. Usually next month brings both kinds: then report the two groups apart. So the rule is not "always split by group". It is: <b>make the held-out set differ from the training set in the way the future will differ from the past</b>.</p>
+<p><b>The tempting wrong idea</b> is that a random split is the neutral, scientific choice. It quietly promises that the future will bring the same customers.</p>
+<p>The survey of section 6 tells of such a case in medicine: pictures of the same patients in the training and the test set, while the claim was about new patients.</p>
+<div class="os-recap"><div class="k">So far</div><p>Examples that belong together stay together. <b>Next:</b> customers are not the only thing that changes. So does the world.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="os-ttl">The same messages, split in three ways</div>
+<div class="chips" id="os-spb"><button data-m="0" class="on">at random</button><button data-m="1">by customer</button><button data-m="2">by time</button></div>
+<div class="os-fig" id="os-spf"></div>
+<p class="os-cap" id="os-spc"></p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="os-time">
+<h2><span class="num">8</span>Time split: what if the rule itself moves?</h2>
+<p class="os-def"><b>Time split</b>: train on what came first, hold out what came last.</p>
+<p>A model is trained on the past and used in the future. In between, things change: the shop grows, customers get used to quick answers. In this version of the inbox, waiting counts a little more every day, for everybody. Over 180 days the share of urgent messages climbs from 18% in the first month to 39% in the last.</p>
+<div class="tw"><table class="os-t"><thead><tr><th>boosted trees, held-out messages are</th><th class="n">right</th><th class="n">best possible on them</th><th class="n">lost</th></tr></thead><tbody>
+<tr><td>customers picked at random, from all 180 days</td><td class="n">87.7%</td><td class="n">89.1%</td><td class="n">1.4 points</td></tr>
+<tr class="on"><td>everything from the last 30 days</td><td class="n">84.3%</td><td class="n">87.6%</td><td class="n">3.2 points</td></tr>
+</tbody></table></div>
+<p>The random split mixes the days: the model trains on messages from day 170 and is tested on others from day 170. When it goes to work on day 181, it will have no such neighbours. The second row plays the future honestly, and the score is lower.</p>
+<p>Part of the drop is no fault of the model. On the last 30 days more messages have a chance near one half, so even the rule is wrong more often (87.6% right, against 89.1% over all days). So compare the last column, what the model gives away: 1.4 points in the first test, 3.2 in the second (87.57 − 84.34 = 3.23 before rounding).</p>
+<p><b>It goes on after the launch.</b> Train on the first 60 days only, then leave the model alone. It is right on 87.5% of the next month's messages, then on 85.4%, 82.3% and 79.6%, while the best possible stays between 87.6% and 89.7%. So a time split tells you a second thing: how soon you must train again.</p>
+<p>Our inbox was built to drift; real data often do it by themselves. On five real datasets with dates, among them news articles and patient records, plainly trained models lost between 7% and 20% of their score from the years they were trained on to later years: for news headlines 79.4% right became 70.4%, and 9.0 ÷ 79.4 is a loss of 11%. (The authors chose the dates where the drop was largest, so take this as the bad case.)</p>
+<p><b>The tempting wrong idea</b> is to shuffle first out of habit. <code>train_test_split</code> shuffles unless you tell it not to.</p>
+<p class="os-src">Averages of 6 simulated inboxes. Five real datasets: Yao and others, Wild-Time (arXiv 2211.14238, table 20, the ERM rows; dates: appendix C.1).</p>
+<div class="os-recap"><div class="k">So far</div><p>If the world moves, hold out the latest data. <b>Next:</b> the same three traps, in the largest models there are.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="os-ttl">A model left alone falls behind month by month</div>
+<div class="os-fig" id="os-timef"></div>
+<p class="os-cap">Boosted trees trained on days 0 to 59 and never again; averages of 6 inboxes. Right on 87.5%, 85.4%, 82.3% and 79.6% of the messages of the following 30-day blocks. The best possible: 89.3%, 89.7%, 88.3% and 87.6%.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="os-llm">
+<h2><span class="num">9</span>Benchmark contamination: has the model seen the exam?</h2>
+<p class="os-def"><b>Benchmark contamination</b>: questions of a public test, or close copies of them, are in the text a model was trained on, so its score partly measures memory.</p>
+<p>A <b>benchmark</b> is a test set that everybody shares. GSM8K, for example, is a set of school maths problems in words. But a public test is copied into web pages, and language models train on web pages.</p>
+<p><b>How much can it matter?</b> Researchers did it on purpose. They reworded the test questions, so that the text was no longer the same, and trained a model of 13 billion weights (Llama 2) on them. Its score on GSM8K went from 28.7% to 95.3%. A score like that no longer says how good the model is at maths. And because the wording had changed, the usual search for shared runs of words missed copies like these.</p>
+<p><b>How much does it matter in practice?</b> Less, and it differs from model to model. Another group wrote a fresh test in the style of GSM8K. On it the worst model lost 8 percentage points (43.7% right became 35.7%), while many of the strongest models lost little or nothing.</p>
+<p><b>Choosing by the benchmark</b> is the other trap, and it needs no leaked question. It is section 3: try many versions, publish the best. In early 2025 one company tested 27 private versions of its models on a public ranking (Chatbot Arena) before a release. The best of 27 looks better than it is, even if all are equal.</p>
+<p><b>What to do.</b> Read a public score as probably too kind. Prefer tests written after the model's training data were collected (section 8's idea). And for your own product, keep a private set of real cases from your users, look at it rarely, and never put it into a prompt or a training file.</p>
+<p class="os-src">Reworded questions: Yang and others (arXiv 2311.04850, tables 2 and 4). Fresh test: Zhang and others (arXiv 2405.00332, version 4, appendix table). The original model was tested with five solved examples in the prompt, the retrained one with none. 27 versions: Singh and others (arXiv 2504.20879). More cases and defences: {{Topic: benchmarks|n:3c65c17b0d0d811fb43fece56e40041a}}; finding copies in training data: {{Decontamination, PII and data governance|n:3f95c17b0d0d8100b7e4e0f96074c309}}.</p>
+<div class="os-recap"><div class="k">So far</div><p>A shared test is used up like any other: by training on it, and by choosing with it. <b>Next:</b> the honest way, in code.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="os-ttl">Training on reworded test questions makes a "maths genius"</div>
+<div class="os-fig" id="os-gsmf"></div>
+<p class="os-cap">Llama 2 with 13 billion weights on two benchmarks, the original model and after training on reworded copies of their test questions. GSM8K (maths): 28.7% and 95.3%. MMLU (school and university knowledge): 54.8% and 85.9%.</p>
+</div></div></div></div>
