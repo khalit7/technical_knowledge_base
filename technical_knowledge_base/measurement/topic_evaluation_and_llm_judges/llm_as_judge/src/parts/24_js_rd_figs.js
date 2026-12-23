@@ -159,5 +159,5 @@
 
   const ALL=[hero,prompt,nullm,kappa,rv,jb,list];
   const draw=()=>ALL.forEach(f=>{try{f()}catch(e){window.__jsErr&&window.__jsErr('figure '+f.name+': '+e.message)}});
-  RD.onRender(draw);RD.onResize(draw);
+  RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');
 })();

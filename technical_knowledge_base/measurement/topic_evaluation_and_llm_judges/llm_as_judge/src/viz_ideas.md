@@ -52,3 +52,10 @@ A rule for two released runs of the same judge that disagree (the leaderboard ru
 ## 2026-11-09 rollout
 - Built: four renderer-v2 stages (modes, position bias, gold-slice correction, juries), each driven by the page's MT-Bench data or published numbers; the bias lab's one-pair animation got a step list and autoplay.
 - Rejected: a 3D kappa matrix (Human evaluation and annotation owns the agreement-against-chance stage; the 2D matrix carries the arithmetic); a 3D hero (a map, nothing spatial); 3D for the CALM grid, JudgeBench or the win-rate dumbbell (values on an axis read best flat).
+
+## Lesson 6 (2026-12-23): figures of the Reading tab
+- Modes diagram on request 35 (pointwise twice, pairwise once, reference shown as unused) with the 35-of-40 tally: static, since nothing changes.
+- The judge prompt as a card of four coloured parts with Claude's real reply: HTML, so the prompt reads as text.
+- Position bias stepper (5 steps): request 35 in both orders, then Qwen's and Claude's 80 pairs as tiles (kept, slot A, slot B, tie in one order), then the win rates with intervals by order. A stepper because the swap is the point.
+- Padded and list copies as stacked bars per judge and order; the two wordings as a 3 by 3 table; agreement with the leave-one-out majority as bars (axis from 50%, labelled); the gamed story as the world's sample card with the words highlighted; inconsistency by closeness as bars.
+- Considered and dropped: a 3D view of judge, order and verdict (depth carries nothing); an animated padding (the length is the only change, a bar says it).

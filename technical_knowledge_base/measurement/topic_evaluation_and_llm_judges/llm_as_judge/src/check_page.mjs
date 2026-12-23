@@ -19,7 +19,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage();
   const errs = [];
   p.on('pageerror', e => errs.push(e.message));
-  p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()) }); // the buddy's search index is fetched over http only
   await p.setViewport({ width, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
   await p.goto(file, { waitUntil: 'load' });
@@ -44,8 +44,20 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const click = async (sel) => { const n = (await p.$$(sel)).length; for (let i = 0; i < n; i++) { const e = (await p.$$(sel))[i]; if (!e) break; await e.evaluate(x => x.scrollIntoView({ block: 'center' })); await e.click(); actions++; } return n };
   const tab = async (t) => { await p.click(`#tabs button[data-t="${t}"]`); actions++; await new Promise(r => setTimeout(r, 150)) };
   const selectAll = async (sel, after) => { const vals = await p.$$eval(sel + ' option:not([disabled])', os => os.map(o => o.value)); for (const v of vals) { await p.select(sel, v); actions++; if (after) await after(v) } return vals };
-  // Reading
+  // Reading: lesson 6 (rebuilt 2026-12-23): every figure drawn, every step of the position stepper, and the step list's numbers against window.L6
   await tab('t-read'); await audit('read');
+  const l6f = await p.evaluate(() => ['l6-modesf','l6-posf','l6-lenf','l6-wordf','l6-peoplef','l6-closef','l6-blindf'].map(id => [id, !!(document.getElementById(id) && document.getElementById(id).firstElementChild)]));
+  for (const [id, ok] of l6f) if (!ok) problems.push(`${scheme}${width}: figure ${id} not drawn`);
+  const nst = await p.$$eval('#sx-l6pos li', l => l.length); if (nst !== 5) problems.push('position stepper list has ' + nst + ' items');
+  for (let i = 0; i < nst; i++) { await p.evaluate(i => document.querySelectorAll('#sx-l6pos li')[i].click(), i); actions++; await new Promise(r => setTimeout(r, 120)); await audit('l6 pos step ' + (i + 1)); }
+  const l6 = await p.evaluate(() => { const D = window.L6, li = k => document.querySelectorAll('#sx-l6pos li')[k].textContent, out = [];
+    const need = (k, x) => { if (!li(k).includes(String(x))) out.push('sx-l6pos item ' + (k + 1) + ' lacks "' + x + '"') };
+    need(2, D.qwen.inc + ' of 80'); need(3, (80 - D.claude.inc) + ' kept'); need(3, D.claude.inc + ' changed');
+    need(4, D.claude.r0[0].toFixed(3)); need(4, D.claude.r1[0].toFixed(3)); need(4, D.claude.rc[0].toFixed(3)); need(4, D.qwen.r0[0].toFixed(3)); need(4, D.qwen.r1[0].toFixed(3)); need(4, D.qwen.rc[0].toFixed(3));
+    need(4, D.qwen.comb.t + ' of its 80'); return out });
+  l6.forEach(x => problems.push(`${scheme}${width}: ${x}`));
+  // Advanced (the page's earlier Reading tab, ids kept)
+  await tab('t-adv'); await audit('adv');
   await click('#calm-seg button'); await click('#calm-seg button[data-m="rr"]');
   for (const i of [0, 3, 6]) { await click(`#calm-tbl th[data-k="${i}"]`); }
   for (let i = 0; i < 54; i += 5) { const c = (await p.$$('#calm-tbl td.v'))[i]; await c.evaluate(x => x.scrollIntoView({ block: 'center' })); await c.click(); actions++ }
@@ -107,7 +119,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   near(rho, R.list_P_all.spearman, 1e-4, 'spearman');
   await p.screenshot({ path: `${shots}/chk-proto-${scheme}-${width}.png`, fullPage: true });
   // Slice-size lab (Reading, Calibration; moved from the Calibration lab tab on 2026-10-24)
-  await tab('t-read'); await audit('cal');
+  await tab('t-adv'); await audit('cal');
   for (const j of ['P', 'S']) { await p.select('#cl-j', j); actions++;
     await selectAll('#cl-t', async () => { await click('#cl-new'); await audit('cal ' + j) }); }
   await p.select('#cl-j', 'P'); await p.select('#cl-t', '2'); await click('#cl-reset');
@@ -125,9 +137,10 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   await p.select('#cl-t', '2'); await click('#cl-run'); await click('#cl-curve');
   await p.$eval('#cl-card', e => e.scrollIntoView()); await p.screenshot({ path: `${shots}/chk-cal-${scheme}-${width}.png` });
   await tab('t-more'); await audit('more');
-  // tab links from the Reading tab
-  await tab('t-read'); const n = await p.$$eval('#t-read a[data-tab]', as => as.length);
-  for (let i = 0; i < n; i++) { await tab('t-read'); const as = await p.$$('#t-read a[data-tab]'); await as[i].evaluate(a => a.scrollIntoView({ block: 'center' })); await as[i].click(); actions++; }
+  // tab links from the Reading and Advanced tabs
+  for (const tt of ['t-read', 't-adv']) {
+  await tab(tt); const n = await p.$$eval('#' + tt + ' a[data-tab]', as => as.length);
+  for (let i = 0; i < n; i++) { await tab(tt); const as = await p.$$('#' + tt + ' a[data-tab]'); await as[i].evaluate(a => a.scrollIntoView({ block: 'center' })); await as[i].click(); actions++; } }
   await audit('links');
   if (errs.length) problems.push(`${scheme}${width}: console ${errs.slice(0, 3).join(' | ')}`);
   await p.close();

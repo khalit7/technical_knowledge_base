@@ -22,16 +22,17 @@ const problems = [];
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
 for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()) }); // the buddy's search index is fetched over http only
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(400);
   const tag = `${scheme} ${width}`;
-  const audit = async (where, tab = 't-read') => {
+  const audit = async (where, tab = 't-adv') => {
     const r = await p.evaluate(tab => { const c = document.getElementById(tab).cloneNode(true); c.querySelectorAll('pre,code').forEach(x => x.remove());
       return { bad: (c.innerText.match(/.{0,30}\b(NaN|undefined|Infinity)\b.{0,30}/g) || []), side: document.documentElement.scrollWidth > innerWidth, box: (b => b && !b.hidden ? b.textContent : '')(document.getElementById('jsErr')) } }, tab);
     if (r.bad.length) problems.push(`${tag} ${where}: ${r.bad.join(' | ')}`); if (r.side) problems.push(`${tag} ${where}: sideways scroll`); if (r.box) problems.push(`${tag} ${where}: error box ${r.box}`);
   };
-  const cols = await p.$$eval('#t-read .s3sp', xs => xs.map(x => getComputedStyle(x).display));
+  await p.click('#tabs button[data-t="t-adv"]'); await wait(400);   // the stages live in the Advanced tab (the old Reading tab) since the lesson 6 rebuild
+  const cols = await p.$$eval('#t-adv .s3sp', xs => xs.map(x => getComputedStyle(x).display));
   if (width === 1400 && (!cols.length || cols.some(c => c !== 'grid'))) problems.push(`${tag}: a split is not two columns (${cols})`);
   if (width < 1100 && cols.some(c => c === 'grid')) problems.push(`${tag}: a split is two columns below 1100 px`);
   for (const id of STAGES) {
@@ -103,13 +104,24 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   const pcols = await p.$$eval('#t-proto .s3sp', xs => xs.map(x => getComputedStyle(x).display));
   if (width === 1400 && pcols.some(c => c !== 'grid')) problems.push(`${tag}: the protocol lab split is not two columns`);
   await audit('protocol lab', 't-proto');
-  await p.click('#tabs button[data-t="t-read"]');
+  // the lesson's position stepper (Reading tab): plays once in view, one list item per step, stops on a list click
+  await p.click('#tabs button[data-t="t-read"]'); await wait(300);
+  const rcols = await p.$$eval('#t-read .s3sp', xs => xs.map(x => getComputedStyle(x).display));
+  if (width === 1400 && (!rcols.length || rcols.some(c => c !== 'grid'))) problems.push(`${tag}: a Reading split is not two columns (${rcols})`);
+  if (width < 1100 && rcols.some(c => c === 'grid')) problems.push(`${tag}: a Reading split is two columns below 1100 px`);
+  await p.$eval('#l6-pos-card', e => e.scrollIntoView({ block: 'center' })); await wait(6500);
+  if ((await p.$eval('#l6-pos-ctl-s', e => +e.value)) < 1) problems.push(`${tag}: the position stepper did not play when scrolled into view`);
+  const pn = await p.$eval('#l6-pos-ctl-s', e => +e.max + 1), pl = await p.$eval('#sx-l6pos', e => e.children.length); if (pn !== pl) problems.push(`${tag}: position stepper ${pn} steps, list ${pl}`);
+  await p.$eval('#sx-l6pos', e => e.children[0].click()); await wait(6000);
+  if ((await p.$eval('#l6-pos-ctl-s', e => +e.value)) !== 0) problems.push(`${tag}: the position stepper moved after the reader took a control`);
+  await audit('reading', 't-read');
   if (errs.length) problems.push(`${tag}: errors ${errs.join(' | ')}`);
   console.log(tag, 'done'); await p.close();
 }
 { // reduced motion: nothing moves by itself
   const p = await b.newPage(); await p.setViewport({ width: 1400, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file);
+  await p.click('#tabs button[data-t="t-adv"]'); await wait(300);
   for (const id of STAGES) { await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(1500);
     const r = await p.$eval('#' + id, e => [+e.dataset.frames || 0, e.querySelector('.stg-st').textContent]); if (r[0] > 0 || !/^step 1 of/.test(r[1])) problems.push(`reduced motion: ${id} moved by itself (${r})`) }
   const d0 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0)); await wait(1200); const d1 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0));

@@ -72,5 +72,5 @@
   $('cl-reset').addEventListener('click',()=>{seed=1;render()});
   $('cl-run').addEventListener('click',()=>{showRep=true;repeat()});
   $('cl-curve').addEventListener('click',()=>{showCurve=true;curve()});
-  RD.onRender(render);RD.onResize(render);
+  RD.onRender(render,'t-adv');RD.onResize(render,'t-adv');
 })();
