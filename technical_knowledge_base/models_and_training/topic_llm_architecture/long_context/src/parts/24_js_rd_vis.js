@@ -1,4 +1,4 @@
-// Reading-tab 2D figures (the hero is the 3D stage in 41_js_sc_hero.js; one token's entry per design is drawn on Attention variants):
+// Reading-tab 2D figures (the hero is the 3D stage in 41_js_sc_hero.js; one token's entry per design is drawn on Sharing keys and values: GQA and MLA):
 // attention's share of FLOPs, key and value channel outliers, and Gemma 3 27B's layer strip. Numbers from window.KC
 // (the calculator's engine) and KCD.vis (written by src/kv_calc/make_kv_data.py with the root's calc.py).
 (function(){

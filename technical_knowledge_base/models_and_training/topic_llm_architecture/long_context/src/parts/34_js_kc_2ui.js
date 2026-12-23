@@ -59,7 +59,7 @@
     const notes=[];
     if(!p0.shape)notes.push('The design lever needs the model\'s query heads and head size; this preset was copied without them, so only "as released" is offered.');
     if(des==='mha'||des==='gqa8'||des==='mqa')notes.push('Changing KV heads changes the K and V projections (a few percent of parameters, ignored here) and needs retraining or uptraining (GQA paper).');
-    if(des==='mla')notes.push('An MLA cache per layer is a 512-number latent plus a 64-number RoPE key, whatever the head count (DeepSeek-V2 and V3); the mechanism is on Attention variants.');
+    if(des==='mla')notes.push('An MLA cache per layer is a 512-number latent plus a 64-number RoPE key, whatever the head count (DeepSeek-V2 and V3); the mechanism is on Sharing keys and values: GQA and MLA.');
     if(des==='lg51'||des==='swa')notes.push('A window layout is a training-time choice: imposed on a trained model it loses retrieval (the Reading tab, section 5).');
     if(des==='hyb')notes.push('Three of every four layers replaced by Gated DeltaNet layers with Qwen3-Next\'s state (32 value heads of 128 x 128 numbers): a different model, trained as such.');
     if(o.keep<1)notes.push('Eviction counted as if every dropped entry were freed: the algorithmic saving. A paged engine frees only whole blocks (Batching, KV cache and scheduling).');

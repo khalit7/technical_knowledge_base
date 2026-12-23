@@ -2,7 +2,7 @@
 // window.BAD (recorded runs, configs and probes, 22_js_rd_0data.js), BA_WR (the write-rule toy, 23_js_rd_write.js, equal to src/state/state_rules.py)
 // and MM (cache and state from real configs, 31_js_mm_1core.js); anything illustrative is said so in the figure and its step.
 // Colours on every scene: a recurrent state is blue glass (P.c1); a KV cache entry is a solid brick, keys teal in front and values purple behind
-// (P.k, P.v, as on Attention variants); a query or the new token is orange (P.q). ----
+// (P.k, P.v, as on Sharing keys and values: GQA and MLA); a query or the new token is orange (P.q). ----
 window.BAS = (function () {
   if (!window.S3) return null;
   const { lerp, cl, mix } = S3;
