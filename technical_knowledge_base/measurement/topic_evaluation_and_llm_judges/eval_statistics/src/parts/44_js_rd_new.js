@@ -67,5 +67,5 @@
       s+=RD.t(W-rw/2-4,y+4,m[5]===m[6]?String(m[5]):m[5]+' to '+m[6],{a:'middle',fs:11,fill:hl?'var(--c2)':'var(--ink)',w:hl?600:400})});
     host.innerHTML=RD.svg(W,H,s,'MT-Bench scores with 95% intervals and rank ranges for 34 models');}
   const all=()=>{hero();sen();clu();power();ranks()};
-  all();RD.onRender(all);RD.onResize(all);
+  all();RD.onRender(all,'t-adv');RD.onResize(all,'t-adv');
 })();

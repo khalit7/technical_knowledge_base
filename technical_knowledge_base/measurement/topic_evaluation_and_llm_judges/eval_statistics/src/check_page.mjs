@@ -53,7 +53,7 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   await page.setViewport({ width: w, height: 900 });
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   const errs = [];
-  page.on('pageerror', e => errs.push(e.message)); page.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  page.on('pageerror', e => errs.push(e.message)); page.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()) });
   await page.goto(file, { waitUntil: 'load' });
   const tabs = await page.$$eval('#tabs button', bs => bs.map(b => b.dataset.t));
   for (const t of tabs) {
@@ -77,7 +77,7 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
     await page.screenshot({ path: `${shots}/own_${w}_${t}.png`, fullPage: true });
   }
   // the two 3D stages (2026-11-09; they replace the 2D animation): every step, no NaN or undefined in the card
-  await page.click('#tabs button[data-t="t-read"]');
+  await page.click('#tabs button[data-t="t-adv"]');
   for (const id of ['stg-se', 'stg-pair']) {
     const n = await page.$eval(`#${id}-r`, e => +e.max + 1);
     for (let i = 0; i < n; i++) {

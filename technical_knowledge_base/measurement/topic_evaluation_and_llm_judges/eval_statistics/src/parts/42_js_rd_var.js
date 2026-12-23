@@ -27,5 +27,5 @@
   }
   RD.seg($('rd-var-m'),m=>{mj=+m;draw()});
   document.querySelectorAll('#rd-var-m button').forEach((b,i)=>b.textContent=S.race.models[i]);
-  draw();RD.onRender(draw);RD.onResize(draw);
+  draw();RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');
 })();

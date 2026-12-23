@@ -9,7 +9,7 @@
     sys:{t:'Model or system',s:['one model, an agent','or a RAG app'],o:['Agent eval,','RAG eval'],f:1},
     grader:{t:'Grader',s:['program, LLM judge','or people'],o:['LLM-as-judge,','Human evaluation'],f:1},
     gold:{t:'Gold labels',s:['references, rubric,','human labels'],o:['Human evaluation'],f:1},
-    score:{t:'Score ± error',s:['a mean over a','sample of items'],o:['Eval statistics']},
+    score:{t:'Score ± error',s:['a mean over a','sample of items'],o:['A score is a sample']},
     dec:{t:'Decision',s:['gate, ship,','roll back'],o:['Production eval','engineering']}
   };
   const main=['items','harn','sys','grader','score','dec'];

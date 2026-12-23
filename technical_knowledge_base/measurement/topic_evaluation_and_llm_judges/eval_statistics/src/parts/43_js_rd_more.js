@@ -27,7 +27,7 @@
         RD.stat('SE, one run → '+o.r+' runs → ∞',(100*o.se1).toFixed(1)+' → '+(100*o.seK).toFixed(1)+' → '+(100*o.seInf).toFixed(1),'points, over problems')+RD.stat('SE if the '+(o.n*o.r)+' answers were independent',(100*o.seAns).toFixed(1),'points: too small by '+(o.seK/o.seAns).toFixed(2)+'×');
       $('rd-ma-cap').innerHTML='Each column is one problem, its '+o.r+' cells the runs (green = solved). Item variance Var(x) is the spread of the true per-problem solve rates (observed spread minus the part explained by finite runs), E[σ²] the average run-to-run variance (unbiased, × '+o.r+'/'+(o.r-1)+'). Source: MathArena\'s released answers on Hugging Face (CC BY-NC-SA 4.0), as compiled by %MB%. The last box is MathArena\'s own counting rule; the Math page shows its consequences for every table row.'.replace('%MB%','<a href="https://app.notion.com/p/3ef5c17b0d0d81ec942edf0040a2f596" target="_blank" rel="noopener noreferrer">Math benchmarks</a>');
     }
-    $('rd-ma-c').addEventListener('change',pick);$('rd-ma-m').addEventListener('change',draw);pick();RD.onRender(draw);RD.onResize(draw);
+    $('rd-ma-c').addEventListener('change',pick);$('rd-ma-m').addEventListener('change',draw);pick();RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');
     // check: median share of within-problem variance per competition
     window.ES_CHECK.ma=MA.map(c=>{const sh=c.models.map(m=>{const o=stats(m);return o.vx+o.sig2>0?o.sig2/(o.vx+o.sig2):null}).filter(v=>v!==null).sort((a,b)=>a-b);return{name:c.name,models:c.models.length,medShare:sh[sh.length>>1]}});
   }
@@ -49,7 +49,7 @@
         RD.stat('Between-judge variance',o.within.toFixed(3),'same item, different expert')+RD.stat('Between-item variance',o.between.toFixed(3),'true differences across items')+
         RD.stat('SE: 1 judge → 3 → ∞ per item',(o.se1).toFixed(3)+' → '+o.se3.toFixed(3)+' → '+o.seInf.toFixed(3),'on the mean score, '+o.n+' items');
       $('rd-hv-cap').innerHTML='One-way random-effects split <i class="nl d">derived</i>: between-judge variance is the pooled variance of votes within items that have several judges; between-item variance is the variance of item means minus the part that judge noise explains (divided by the average '+(S.mean(o.its.map(v=>v.length))).toFixed(2)+' votes per item). Source: %HJ%, 3,355 votes by 65 judges (authors and experts), 2023.'.replace('%HJ%','<a href="https://huggingface.co/datasets/lmsys/mt_bench_human_judgments" target="_blank" rel="noopener noreferrer">lmsys/mt_bench_human_judgments</a>');}
-    $('rd-hv-p').addEventListener('change',draw);draw();RD.onRender(draw);RD.onResize(draw);
+    $('rd-hv-p').addEventListener('change',draw);draw();RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');
     const sh=ALL.map(o=>o.share).sort((a,b)=>a-b);window.ES_CHECK.hv={medShare:sh[sh.length>>1],pairs:ALL.map(o=>({w:o.within,b:o.between}))};
     const el=document.querySelector('.esv[data-k="hv_med"]');if(el)el.textContent=(100*sh[sh.length>>1]).toFixed(0)+'%';
   }

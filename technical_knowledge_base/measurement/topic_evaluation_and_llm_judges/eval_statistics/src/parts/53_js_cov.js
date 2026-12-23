@@ -48,7 +48,7 @@
   function own(){let k=Math.max(0,Math.floor(+document.getElementById('cv-k').value||0)),n=Math.max(1,Math.floor(+document.getElementById('cv-m').value||1));if(k>n)k=n;
     document.getElementById('cv-own').innerHTML='<tr><th>Method</th><th class="num">95% interval</th><th class="num">Width</th></tr>'+M.map(m=>{const I=S.ci[m[0]](k,n,.95);return'<tr><td>'+m[1]+'</td><td class="num">'+(100*I[0]).toFixed(1)+'% to '+(100*I[1]).toFixed(1)+'%</td><td class="num">'+(100*(I[1]-I[0])).toFixed(1)+' pts</td></tr>'}).join('')}
   ['cv-k','cv-m'].forEach(id=>document.getElementById(id).addEventListener('input',own));
-  draw();own();RD.onRender(draw);RD.onResize(draw);
+  draw();own();RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');
   // the published check runs once at load so the recompute comparison does not depend on opening the tab
   (function(){const A=avg(100,.95);window.ES_CHECK.cov100={wald:A.wald.cov,wilson:A.wilson.cov,cp:A.cp.cov,bayes:A.bayes.cov}})();
 })();

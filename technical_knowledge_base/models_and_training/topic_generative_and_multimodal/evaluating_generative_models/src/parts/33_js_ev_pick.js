@@ -48,7 +48,7 @@
   const st={q:0,n:'m'};
   $('ev-k-q').innerHTML=Q.map((q,i)=>'<button data-m="'+i+'"'+(i?'':' class="on"')+'>'+q.name+'</button>').join('');
   const li=a=>'<ul>'+a.map(x=>'<li>'+x+'</li>').join('')+'</ul>';
-  function draw(){const q=Q[st.q];const nn=['vlm','human','t2i','tok'].includes(q.id)?'For this question the sample count is set by prompts or questions, not by a distribution metric: use enough items for the error bar you need (see Eval statistics, evaluation topic).':N[st.n];
+  function draw(){const q=Q[st.q];const nn=['vlm','human','t2i','tok'].includes(q.id)?'For this question the sample count is set by prompts or questions, not by a distribution metric: use enough items for the error bar you need (see A score is a sample, evaluation topic).':N[st.n];
     $('ev-k-out').innerHTML='<div class="ev-rec"><div><h5>Compute</h5>'+li(q.use)+'</div><div><h5>Set up</h5>'+li(q.set)+'<p class="small">'+nn+'</p></div><div><h5>Report next to it</h5>'+li(q.rep)+'</div><div><h5>Evidence</h5><p>'+q.ev+'</p></div></div>'}
   RD.seg($('ev-k-q'),m=>{st.q=+m;draw()});RD.seg($('ev-k-n'),m=>{st.n=m;draw()});draw();
 })();

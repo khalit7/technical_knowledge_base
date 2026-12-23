@@ -22,7 +22,7 @@ function draw(){
     g+='<text x="'+x+'" y="'+(Y(m.q)+L[1])+'" font-size="11.5" text-anchor="'+L[2]+'">'+m.n+' '+m.q.toFixed(2)+'</text>'});
   $('fr-plot').innerHTML=g+'</svg>';
   $('fr-note').innerHTML='On the frontier (filled, green): '+fr.map(m=>m.n).join(', ')+'. Score: mean GPT-4 grade on MT-Bench from the released file (FastChat\'s rule, failed grades dropped). Prices per million tokens, prompt / completion: '+M.map(m=>m.n+' $'+m.p[0]+' / $'+m.p[1]+' ('+m.p[2]+')').join('; ')+'. The blend is an assumption you set; quality differences of a few hundredths are within noise (%EVSTAT%).';
-  $('fr-note').innerHTML=$('fr-note').innerHTML.replace('%EVSTAT%','<a href="https://app.notion.com/p/3ef5c17b0d0d8187a7b4e5b4ec4a546d" target="_blank" rel="noopener noreferrer">Eval statistics</a>');
+  $('fr-note').innerHTML=$('fr-note').innerHTML.replace('%EVSTAT%','<a href="https://app.notion.com/p/3ef5c17b0d0d8187a7b4e5b4ec4a546d" target="_blank" rel="noopener noreferrer">A score is a sample</a>');
 }
 $('fr-mix').addEventListener('input',draw);
 let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>{if(!$('t-read').hidden)draw()},120)});
