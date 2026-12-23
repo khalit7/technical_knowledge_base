@@ -18,5 +18,11 @@
   let start='t-read';try{const v=localStorage.getItem('pee-tab');if(v&&document.getElementById(v))start=v}catch(e){}
   // a link may name a tab in the URL (page/#t-kv): open it
   try{const h=decodeURIComponent(location.hash.slice(1));if(h.startsWith('t-')&&document.getElementById(h))start=h}catch(e){}
+  // a link may name an element inside a tab (page/#rd-s7, an old anchor now on the Advanced tab): open its tab, then scroll to it
+  let target=null;
+  const inTab=()=>{try{const h=decodeURIComponent(location.hash.slice(1));const el=h&&!h.startsWith('t-')&&document.getElementById(h);const t=el&&el.closest('.tab');return t?[t.id,el]:null}catch(e){return null}};
+  {const r=inTab();if(r){start=r[0];target=r[1]}}
   show(start,false);
+  if(target)setTimeout(()=>target.scrollIntoView({block:'start'}),60);
+  addEventListener('hashchange',()=>{const r=inTab();if(r){show(r[0],false);setTimeout(()=>r[1].scrollIntoView({block:'start'}),60)}});
 })();

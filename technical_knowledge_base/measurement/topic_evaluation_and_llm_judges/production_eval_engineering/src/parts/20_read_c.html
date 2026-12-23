@@ -1,33 +1,53 @@
+
 <div class="s3sp"><div class="s3L">
-<section id="rd-golden">
-<h2>2. Golden sets</h2>
-<p>A golden set is the instrument the gate reads, so it is built and maintained like code: sources in, tagged items, two suites with different jobs, a version number.</p>
-<p><b>The tags make per-slice gating possible; the split keeps the pass rate readable</b> (the figure). A <b>regression</b> item guards something that already works and should pass almost always (Anthropic: regression suites "should have a nearly 100% pass rate"); a <b>capability</b> item measures something the system cannot yet do and is expected to fail often. One pass rate over both moves for reasons nobody can read. Notion's team, in a {{Braintrust case study|https://www.braintrust.dev/blog/notion}} (vendor page, undated), notes that a new model "might pass a regression eval at 100%", which is why they also keep frontier evals: a set everyone passes has stopped measuring.</p>
+<section id="pr-gold">
+<h2><span class="num">2</span>The golden set: what does every release run on?</h2>
+<div class="ev-def">A <b>golden set</b> is a fixed, versioned list of test items that every release is scored on: each item an input with its expected behaviour and its tags. A <b>slice</b> is the group of items that share a tag, scored and decided on its own.</div>
+<p><b>The order of events</b>, which sections 2 and 3 follow:</p>
+<ol class="ev-steps">
+<li>robin-sft is serving; robin-dpo serves a pre-release (beta) share for a month, and section 1 reads its traces.</li>
+<li>The team trains a seed twin of robin-dpo and sets the margins from the pair's noise (below); then it fixes the ending bar and the token cap (two margins revised after the data: section 3's timing aside).</li>
+<li>Week 2: robin-dpo is gated, shipped by a person, and serves from then on.</li>
+<li>Week 3: the twin itself goes through the gate. Weeks 4 to 7: later releases.</li>
+</ol>
+<p><b>robin's golden set, version 1.</b> Error analysis said what to hold. The items are robin's 200 <b>held-out requests</b> (never used in any training stage), each written in the three phrasings users use: 600 items. Each item carries:</p>
 <ul>
-<li><b>Sources:</b> a representative slice of real traffic, deduplicated and scrubbed of personally identifiable information (PII); regression cases (every production incident becomes a test); adversarial and edge cases; and <b>safety canaries</b>, items that must always be refused or always be answered.</li>
-<li><b>Each item</b> carries an input, the expected behaviour (a reference answer, a rubric, or programmatic checks) and metadata tags: intent, difficulty, source incident. Section 3's animation could split its 160 turns only because MT-Bench tags every question with a category.</li>
-<li><b>Size:</b> the practical range is 100 to 500 items per product surface; smaller sets can gate only large effects, larger ones rot because nobody maintains them. Anthropic: "20-50 simple tasks drawn from real failures is a great start"; Hamel Husain and Shreya Shankar: regression sets "grow to 100 or more examples"; GitHub Copilot runs "more than 4,000 offline tests". Write each gate's <b>minimum detectable effect</b> next to its threshold, so nobody believes a 20-item slice can see a half-point drop (how many items a threshold needs, power and the minimum detectable effect: {{A score is a sample, Advanced section 7|n:3ef5c17b0d0d8187a7b4e5b4ec4a546d#rd-power}}).</li>
+<li>the <b>input</b>, exactly as a user would type it ("Words: Marry, Mustache, Glad" for the capitalised copy of request 0);</li>
+<li>its <b>expected behaviour</b>, stated as checks: the word rule, "ends by itself" and, for the judge check, the dataset's own story for those words as an example of a good answer (a <b>reference</b>, lesson 3's word; unrelated to the reference model in dpo-noref's name);</li>
+<li>its <b>tags</b>: the request number and the phrasing.</li>
 </ul>
-<details class="mist"><summary>Published golden-set sizes, team by team</summary><div class="b">
-<p>Teams sit on both sides of the 100 to 500 range because they mean different things by an item:</p>
-<div class="tw"><table>
-<thead><tr><th>Team, date</th><th>What they gate on</th></tr></thead>
-<tbody>
-<tr><td>Anthropic, {{Demystifying evals for AI agents|https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents}}, 9 Jan 2026</td><td>"20-50 simple tasks drawn from real failures is a great start"; regression suites "should have a nearly 100% pass rate"</td></tr>
-<tr><td>Uber, {{Enhanced Agentic-RAG|https://www.uber.com/blog/enhanced-agentic-rag/}}, 29 May 2025</td><td>A "golden set of 100+ test queries" curated by experts; evaluation time cut "from weeks to minutes"</td></tr>
-<tr><td>Rechat (Hamel Husain, {{Your AI Product Needs Evals|https://hamel.dev/blog/posts/evals/}}, 29 Mar 2024)</td><td>"hundreds" of assertion-style unit tests, updated from new failures, run in CI on every change</td></tr>
-<tr><td>GitHub Copilot ({{How we evaluate AI models|https://github.blog/ai-and-ml/generative-ai/how-we-evaluate-models-for-github-copilot/}}, 17 Jan 2025)</td><td>"more than 4,000 offline tests, most of them as part of our automated CI pipeline": about 100 containerised repositories with deliberately broken tests, and more than 1,000 chat questions graded by an LLM judge</td></tr>
-<tr><td>GitLab Duo ({{How we validate and test AI models at scale|https://about.gitlab.com/blog/2024/05/09/developing-gitlab-duo-how-we-validate-and-test-ai-models-at-scale/}}, 9 May 2024)</td><td>"thousands of prompts tied to dozens of use cases" as a "proxy for production" without customer data; a focused subset during development, the broad set before release, and a daily run against the previous day's baseline</td></tr>
+<p>The tags make three slices of 200 items. On robin-dpo, the release now serving, with 4 answers per item, the word rule passes <b>0.800</b> of the as-trained slice (on a CPU; section 7 returns to the GPU's 0.818), <b>0.605</b> of the reordered slice and <b>0.0075</b> of the capitalised slice. One number over all 600 would hide all of that.</p>
+<p><b>Two suites with two jobs.</b> The as-trained and reordered slices hold behaviour robin already has: they form the <b>regression suite</b>, which every release must keep passing. The capitalised slice holds something robin cannot do yet (6 of 800 answers pass; it fails 16 of section 1's 17 capitalised traces, which the note-taker coded as 15 missing a word and one misusing it): it is the <b>capability suite</b>, expected to fail, tracked to see progress, never used to block a release. Pooled, a jump in the capability slice could hide a drop in the regression slices.</p>
+<p><b>How big.</b> Size a slice by what it must detect. Lesson 1's <b>minimum detectable effect</b> (the smallest true difference a comparison finds 80% of the time at the 95% level) is MDE = 2.80 &times; the standard error of the paired difference. The standard error comes from a seed twin (below): 1.57 points as trained and 1.91 reordered, so the MDE is <b>4.4</b> and <b>5.4 points</b> (lesson 1's 4.1 came from the same twin on GPU answers, 1.46): 200 requests see a drop of about 5 points, not 1. Write the MDE next to every threshold.</p>
+<p><b>Versioning.</b> Any edit to the set (a new slice, a fixed reference, removed items) makes a new version, and the release now serving is scored again on it. A score on version 2 is a reading on another instrument: it never goes on the same chart line as version 1.</p>
+<p><b>Decay.</b> A golden set ages: the traffic moves away from it, its items leak toward training, and the criteria move as people read outputs. It is refreshed and versioned against all three (the aside).</p>
+<details class="ev-why"><summary>Why a golden set decays, and what keeps it honest</summary><p>A golden set ages. The product and its traffic change, so the set stops looking like what users send; refresh it from new error analysis on a schedule. Its items leak, into prompts, examples or training data (lesson 4's contamination), so keep a part that is never shown to anyone who trains. And the criteria themselves move: people decide what "good" means partly by reading outputs, so the rubric changes as they read, and is versioned with the items (one study called this <b>criteria drift</b>). Here, the error analysis surfaced "unsuitable dark content", which nobody had asked about: version 2 of the set would gain a check for it.</p></details>
+<p class="ev-slogan">Slices answer "where did it break?"; one average cannot.</p>
+<p><b>The tempting wrong idea</b> is "the more items the better". A set of 10,000 items nobody reads goes stale and cannot be fixed when a reference is wrong; a few hundred items, tagged, read and kept up to date, measure the product better.</p>
+<details class="ev-chk"><summary>Check: a slice of 40 items shows a 3-point drop. Should the gate act on it?</summary><p>No: with 40 items the MDE is far above 3 points (the standard error grows as 1 over the square root of the number of items, so about &radic;5 &asymp; 2.2 times the 200-item value: roughly 10 points). The drop is within the slice's noise. Either grow the slice or accept that it can only catch large drops, and say so beside its threshold.</p></details>
+<p><b>Measuring the noise first: a seed twin.</b> The team retrains robin-dpo with another random seed (a <b>seed twin</b>) and compares the two, check by check. Nothing is meant to change, so what the comparison shows is its own noise: each check's paired standard error. Times 2.80 it gives the MDE. In principle a check's <b>margin</b> is the drop that matters to the product; on robin it is the MDE rounded up to a whole point, because 200 requests cannot see a smaller drop, and a product that cares about smaller drops needs more requests or answers, not a smaller margin. Each real comparison still gets its own interval from its own standard error (aside).</p>
+<details class="ev-why"><summary>Why a twin's standard error fits another release</summary><p>Both are comparisons of two robins of the same size on the same 200 requests; the twin is the one where nothing should change, so its standard error is a typical noise level for a comparison. A real pair is close to it: lesson 1's robin-grpo against robin-dpo had 1.46 points as trained, against the twin's 1.57. The margin is fixed once from the twin; each week's verdict uses that week's own interval.</p></details>
+<div class="tw"><table class="ev-t"><thead><tr><th>Check</th><th class="n">Twin's standard error</th><th class="n">MDE</th><th class="n">Margin</th></tr></thead><tbody>
+<tr><td>Word rule, as trained</td><td class="n">1.57</td><td class="n">4.4</td><td class="n">5</td></tr>
+<tr><td>Word rule, reordered</td><td class="n">1.91</td><td class="n">5.4</td><td class="n">6</td></tr>
+<tr><td>Judge (section 3: a model grading whether each story reads well; 100 stories)</td><td class="n">5.95</td><td class="n">16.7</td><td class="n">17</td></tr>
 </tbody></table></div>
-<p>The FAQ's other working numbers: "Start with 100 diverse traces and annotate at least the first 30 yourself"; in CI, "Favor assertions or other deterministic checks over LLM-as-judge" ({{evals FAQ|https://hamel.dev/blog/posts/evals-faq/}}, September 2026 revision). Anthropic's own documentation leans the other way on volume: "More questions with slightly lower signal automated grading is better than fewer questions with high-quality human hand-graded evals" ({{Develop tests|https://platform.claude.com/docs/en/test-and-evaluate/develop-tests}}).</p>
-</div></details>
-<h3>Lifecycle: a golden set decays</h3>
-<ul>
-<li><b>Decay.</b> It drifts away from reality three ways: the product changes, traffic changes, and the set leaks into prompts and fine-tunes. Refresh it on a schedule from recent traffic and error analysis; the FAQ adds that if "everything keeps passing", an eval should be run less often or retired.</li>
-<li><b>Criteria drift.</b> Shankar et al. found that "users need criteria to grade outputs, but grading outputs helps users define criteria" ({{Who Validates the Validators?|https://arxiv.org/abs/2404.12272}}, Apr 2024): the expected behaviour changes as people read outputs, so rubrics are versioned with the items.</li>
-<li><b>Versioning.</b> Any edit to the set is a reviewed change, and the champion is re-scored on every new version: a v2 score is a reading on a different instrument and never shares a chart line with v1.</li>
-<li><b>A held-out split</b> that is never published or sent to a vendor that might train on your traffic.</li>
-<li><b>Gold labels are fallible.</b> Before a gate failure is believed, audit the failing items: the eval system has three fallible parts (model, judge, gold). Keep "ambiguous, exclude from gating" as a valid label state and gate on the verified subset (auditing method and error rates: {{Human labels and how far people agree|n:3ef5c17b0d0d819485bcc54a45d49420}}; the root page's {{attribution stepper|n:3c65c17b0d0d8181b351e1b8fc6a1546#rd-fail}} shows the split on six physics benchmarks).</li>
-</ul>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card" id="pe-gs"><p class="pe-ft">One tagged item, sorted into suites with different jobs</p><div id="pe-gs-svg"></div></div></div></div></div>
+<p class="ev-cap">Points; robin-dpo against its seed-1 retrain, 200 requests (judge: 100 stories). <code>src/lesson12/gate.py</code> (<code>se_week3</code>, <code>mde</code>, <code>judge_mde</code>, <code>policy</code>).</p>
+<div class="ev-recap"><span class="k">So far</span> 600 tagged items in three slices: two that must keep passing and one that measures what robin cannot do yet, each sized by its MDE. <b>Next:</b> a new release arrives. What rule turns these scores into "ship" or "do not ship"?</div>
+<details class="ev-why ev-srcd"><summary>Sources and runs</summary><div class="b"><p class="ev-src">Slice scores and MDE: <code>src/lesson12/gate.py</code> (<code>out/gate.json</code>: <code>releases</code>, <code>mde</code>). Criteria drift: Shankar et al., <i>Who Validates the Validators?</i> (UIST 2024). Regression and capability suites: Anthropic, <i>Demystifying evals for AI agents</i> (9 January 2026). Published golden-set sizes team by team: Advanced, section 2.</p></div></details>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><p class="ev-ttl">One item, three copies: the tags make the slices</p>
+<div class="pr-item">
+<div class="pr-ib"><span class="k">Input (three phrasings)</span><code>Words: marry, mustache, glad</code><br><code>Words: glad, mustache, marry</code><br><code>Words: Marry, Mustache, Glad</code></div>
+<div class="pr-ib"><span class="k">Expected behaviour</span>uses all three words (word rule); ends by itself; reads well (the judge check, graded against the reference)</div>
+<div class="pr-ib"><span class="k">Reference</span><i>Once upon a time, there was a man who had a big mustache. He was always glad and happy, and everyone loved him. ...</i></div>
+<div class="pr-ib"><span class="k">Tags</span>request 0; phrasing: as trained, reordered or capitalised</div>
+</div>
+<div class="tw"><table class="ev-t"><thead><tr><th>Slice</th><th>Suite</th><th class="n">robin-dpo, word rule</th><th class="n">MDE</th></tr></thead><tbody>
+<tr><td style="color:var(--c1)">as trained</td><td>regression</td><td class="n">0.800</td><td class="n">4.4 points</td></tr>
+<tr><td style="color:var(--c3)">reordered</td><td>regression</td><td class="n">0.605</td><td class="n">5.4 points</td></tr>
+<tr><td style="color:var(--c4)">capitalised</td><td>capability</td><td class="n">0.0075</td><td class="n">not gated</td></tr>
+</tbody></table></div>
+<p class="ev-cap">Each slice is 200 requests with 4 answers each. robin-dpo's capitalised answer to request 0 tells a story about a man named Tom and uses none of the three words. The MDE is for a comparison between two releases (section 3's week 3).</p></div>
+</div></div></div>

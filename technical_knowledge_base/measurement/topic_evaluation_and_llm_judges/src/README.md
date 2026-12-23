@@ -2,6 +2,8 @@
 
 Root of the topic and, since 2026-12-22, **lesson 0 of the Evaluation and LLM judges course** (storage key `eval-tab`). The older history follows the new section.
 
+**2026-12-23: Advanced tab and Judge atlas moved out.** Both tabs (`30_*`, `33_*` parts, `src/judges/`) now live on Designing an eval (`../designing_an_eval/`), whose copies are the live ones; this page's copies were deleted, with the tab buttons, the header's Advanced time (`reading_time.json`'s `adv`, `@@ADV@@`) and their checks in `check_stages.mjs`. 214 ledger units (193 `t-adv`, 19 `t-judges`, and the old Advanced lead and date line, units 1 and 2) were removed, each matched by key or `root_id` on Designing an eval's ledger or page; 146 remain. The course list marks lesson 12 and Designing an eval Ready. The sections below describe the page before the move.
+
 ## Rebuilt as lesson 0 (2026-12-22 course)
 
 Brief: `.claude/skills/explainer-page/orchestration/briefs/lesson.md`, course plan approved 2026-12-22. Running world: robin's checkpoints from the LLM training course (`models_and_training/topic_llm_training_and_post_training/src/world/`, read only; its `world_draw.js` is included by `build.sh`). Plan: `lesson_plan.md`.

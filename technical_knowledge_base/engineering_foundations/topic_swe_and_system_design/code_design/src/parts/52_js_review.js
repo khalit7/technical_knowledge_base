@@ -132,7 +132,7 @@
     '+SYSTEM = \'Summarise this conversation in a friendly tone with a short title.\''],
    c:{2:[['b','<code>parse_summary</code> requires a JSON object with <code>title</code> and <code>summary</code>. This prompt no longer asks for JSON, so most replies will become <code>ModelOutputError</code>. Keep the format instruction and add the tone to it.'],
          ['q','What eval covers this? A prompt change is a program change: run it on the golden set of chats and compare parse rate and summary quality before merging.']]},
-   proof:()=>'The existing unit test <code>test_parse_rejects_unusable_replies</code> already shows a prose reply without JSON raising <code>ModelOutputError</code>; no unit test can tell how often the model will comply. That needs an eval ({{Production eval engineering|n:3c65c17b0d0d81b39ad9e96193d21adc}}).',
+   proof:()=>'The existing unit test <code>test_parse_rejects_unusable_replies</code> already shows a prose reply without JSON raising <code>ModelOutputError</code>; no unit test can tell how often the model will comply. That needs an eval ({{Evals in production: golden sets, CI gates, shadow and A/B tests|n:3c65c17b0d0d81b39ad9e96193d21adc}}).',
    v:'Request changes'},
   {t:'Add test for summarize_chat (AI-generated)',f:'test_summarize.py (new)',
    d:'Increases coverage of summarize_chat to 100%.',

@@ -2,12 +2,12 @@
 R=$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null) && [ -x "$R/.venv/bin/python3" ] && PATH="$R/.venv/bin:$PATH"; export LC_ALL=en_US.UTF-8   # pin repo Python (3.12) and locale (glob order): page hashes depend on both
 # Assemble ../index.html from parts/ (run with bash). Lesson 0 of the evaluation course.
 # HTML order: 01_head, 02_split, 10_header, 20_read_*.html (the Reading tab, the lesson; byte order), then 3*_tab_*.html
-#   (Advanced = the old Reading tab, ids kept; Judge atlas; Further reading).
+#   (Further reading; the Advanced tab and the Judge atlas moved to Designing an eval on 2026-12-23).
 # JS: the LLM training course's shared figures (world_draw.js: LTWD.sampleCard draws the story cards) first, then every
 #   *.js in parts/ in byte order, each in its own <script>; 99_js_tabs.js (the tab wiring) last.
 # Data: parts/22_js_ev_data.js and parts/20_read_d.html are written by lesson0/make_l0_data.py from lesson0/out/ and the
 #   cached judge verdicts (lesson0/judge_cache.jsonl); the build itself reads neither the saved answers nor Claude.
-# The header's reading times are @@READ@@ and @@ADV@@, filled from reading_time.json (html_utils/audit_pages.mjs).
+# The header's reading time is @@READ@@, filled from reading_time.json (html_utils/audit_pages.mjs).
 # Links: {{text|url}} becomes an external link (new tab); url may be n:<notion id> (a Notion page) or #t-<tab>.
 cd "$(dirname "$0")" || exit 1
 WD=../../../models_and_training/topic_llm_training_and_post_training/src/world
@@ -31,8 +31,8 @@ s/\{\{([^|{}]+)\|([^{}]+)\}\}/my($t,$u)=($1,$2);if($u=~m{^#(t-[\w-]+)$}){"<a hre
 python3 - <<'PY'
 import json
 s = open('../index.html').read()
-t = json.load(open('reading_time.json')) if __import__('os').path.exists('reading_time.json') else {"read": "?", "adv": "?"}
-s = s.replace('@@READ@@', t["read"]).replace('@@ADV@@', t["adv"])
+t = json.load(open('reading_time.json')) if __import__('os').path.exists('reading_time.json') else {"read": "?"}
+s = s.replace('@@READ@@', t["read"])
 open('../index.html', 'w').write(s)
 PY
 if grep -q '{{' ../index.html; then echo "unexpanded link"; grep -o '{{[^}]*}}' ../index.html | head; fi

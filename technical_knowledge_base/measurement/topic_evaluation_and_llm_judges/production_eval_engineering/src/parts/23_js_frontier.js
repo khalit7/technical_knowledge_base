@@ -25,7 +25,7 @@ function draw(){
   $('fr-note').innerHTML=$('fr-note').innerHTML.replace('%EVSTAT%','<a href="https://app.notion.com/p/3ef5c17b0d0d8187a7b4e5b4ec4a546d" target="_blank" rel="noopener noreferrer">A score is a sample</a>');
 }
 $('fr-mix').addEventListener('input',draw);
-let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>{if(!$('t-read').hidden)draw()},120)});
-(window.TAB_RENDER=window.TAB_RENDER||{})['t-read']=(window.TAB_RENDER['t-read']||[]).concat([draw]);
+let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>{if(!$('t-adv').hidden)draw()},120)});
+(window.TAB_RENDER=window.TAB_RENDER||{})['t-adv']=(window.TAB_RENDER['t-adv']||[]).concat([draw]);
 draw();
 })();

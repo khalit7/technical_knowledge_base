@@ -36,7 +36,7 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
     console.log(w, scheme, t, 'controls', n);
     await page.screenshot({ path: `${shots}/own_${w}_${t}.png`, fullPage: true });
   }
-  await page.click('#tabs button[data-t="t-read"]');
+  await page.click('#tabs button[data-t="t-adv"]');
   { const el = await page.$('#fr'); await el.screenshot({ path: `${shots}/own_${w}_frontier.png` }) }
   if (errs.length) { bad++; console.log(w, 'ERRORS', errs) }
   await page.close();

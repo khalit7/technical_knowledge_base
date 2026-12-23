@@ -12,8 +12,8 @@ function arrow(x1,y1,x2,y2,o){o=o||{};const a=Math.atan2(y2-y1,x2-x1),L=7;
   return '<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="'+(o.c||'var(--mute)')+'" stroke-width="'+(o.w||1.4)+'"'+(o.dash?' stroke-dasharray="'+o.dash+'"':'')+'/>'+
   '<path d="M'+x2+' '+y2+'L'+(x2-L*Math.cos(a-0.45))+' '+(y2-L*Math.sin(a-0.45))+'L'+(x2-L*Math.cos(a+0.45))+' '+(y2-L*Math.sin(a+0.45))+'Z" fill="'+(o.c||'var(--mute)')+'"/>'}
 const defs=[];
-function reg(f){defs.push(f);RD.onRender(f)}
-RD.onResize(()=>defs.forEach(f=>f()));
+function reg(f){defs.push(f);RD.onRender(f,'t-adv')}
+RD.onResize(()=>defs.forEach(f=>f()),'t-adv');
 
 // ---------- Hero: the promotion path ----------
 const ST=[
