@@ -76,6 +76,24 @@ checks.append(("last 64 keys plus position 0 hold only 46% to 76%", f"{100*min(r
 sp = kr["spectrum"]; fx = lambda key, r: [x[key][r] for x in sp]
 checks.append(("the top 64 directions hold 94.2% to 99.6% of their variance and the top 128 hold 99.3% to 99.98%", f"{100*min(fx('kv','64')):.1f} {100*max(fx('kv','64')):.1f} {100*min(fx('kv','128')):.1f} {100*max(fx('kv','128')):.2f}" == "94.2 99.6 99.3 99.98"))
 checks.append(("32 directions (what MQA keeps) hold 84% to 94%", f"{100*min(fx('k','32')):.0f} {100*max(fx('k','32')):.0f}" == "84 94"))
+# lesson 6's toy (round 3, 2026-12-22): section 5's two-number latent and section 6's folded queries, against src/lesson6/out/toy.json
+_toy = json.load(open(os.path.join(HERE, "lesson6", "out", "toy.json")))
+_m, _rp = _toy["mla"], _toy["rope"]
+f4 = lambda x: f"{x:.4f}"
+checks.append(("head 1 gives 0.8668 and 0.1173", [f4(x) for x in _m["head1"]["weights_last"]][1:] == ["0.8668", "0.1173"]))
+checks.append(("weights 0.0159, 0.8668, 0.1173; it brings back 0.8668 × 2 + 0.1173 × 1 = 1.851", [f4(x) for x in _m["head1"]["weights_last"]] == ["0.0159", "0.8668", "0.1173"] and f"{_m['head1']['out_last']:.3f}" == "1.851"))
+checks.append(("weights 0.9647, 0.0177, 0.0177; it brings back 0.9647 × 2 = 1.929", [f4(x) for x in _m["head2"]["weights_last"]] == ["0.9647", "0.0177", "0.0177"] and f"{_m['head2']['out_last']:.3f}" == "1.929"))
+checks.append(("weighs \"bone\" and \"the\" equally", _m["mqa_cannot"] is True))
+checks.append(("q̃ = (0, 2), now a pair of numbers", _m["absorbed"]["q_tilde"] == [0.0, 2.0] and _m["absorbed"]["out"] == _m["head2"]["out_last"]))
+checks.append(("= (0.053, 1.929)", [f"{x:.3f}" for x in _m["absorbed"]["avg_latent"]] == ["0.053", "1.929"]))
+checks.append(("q̃ = (0, 2) gives 4, 0 and 0", _rp["q_tilde"] == [0.0, 2.0] and _rp["content_scores"] == [4.0, 0.0, 0.0]))
+checks.append(("<td class=\"n\">−2</td><td class=\"n\">−4</td><td class=\"n\">4</td>", _rp["folded_query_per_word"] == [-2.0, 0.0, 2.0] and _rp["trap_scores"][0] == -4.0))
+checks.append(("Total scores 2, 0 and 1; weights 0.665, 0.090 and 0.245", _rp["total_scores"] == [2.0, 0.0, 1.0] and [f"{x:.3f}" for x in _rp["weights"]] == ["0.665", "0.090", "0.245"]))
+checks.append(("512 × 32,768, about 16.8 million", 512 * 32768 == 16777216))
+checks.append(("128 heads × 576 and its average 128 × 512, about 0.14 million", round((128 * 576 + 128 * 512) / 1e6, 2) == 0.14))
+checks.append(("(128 × 192 + 128 × 128, about 0.04 million", round((128 * 192 + 128 * 128) / 1e6, 2) == 0.04 and 128 * 192 + 128 * 128 == 40960))
+checks.append(("about 3.4 times the arithmetic to read 576 numbers instead of 32,832", round((128 * 576 + 128 * 512) / 40960, 1) == 3.4 and 128 * 128 * 2 + 64 == 32832))
+checks.append(("2 + 2 = <b>4 numbers</b> per word", _rp["kept_per_word"] == 4))
 for extra in json.load(open(os.path.join(HERE, "out", "prose_checks.json"))) if os.path.exists(os.path.join(HERE, "out", "prose_checks.json")) else []:
     checks.append((extra["text"], extra["ok"]))
 for text, ok in checks:

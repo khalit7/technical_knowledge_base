@@ -27,5 +27,5 @@
   }
   let inited=false;
   function init(){if(inited)return;inited=true;$('ld-L').addEventListener('input',draw);draw()}
-  RD.onRender(()=>{init();draw()});
+  RD.onRender(()=>{init();draw()},"t-adv");
 })();

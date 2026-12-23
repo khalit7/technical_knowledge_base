@@ -24,5 +24,5 @@
     el.innerHTML=RD.svg(Math.max(W,wd+24),y1+46,s,'DeepSeek-V4 '+mode.toUpperCase()+' step '+(i+1));
   }
   const an=RD.anim({card:'av-v4-card',ctl:'av-v4-ctl',n:5,ms:4200,draw,label:'V4 step',list:'sx-v4c'});
-  RD.seg($('av-v4-mode'),v=>{mode=v;$('sx-v4c').hidden=v!=='csa';$('sx-v4h').hidden=v!=='hca';an.reset(5,v==='csa'?'sx-v4c':'sx-v4h')});RD.onResize(()=>an.redraw());
+  RD.seg($('av-v4-mode'),v=>{mode=v;$('sx-v4c').hidden=v!=='csa';$('sx-v4h').hidden=v!=='hca';an.reset(5,v==='csa'?'sx-v4c':'sx-v4h')});RD.onResize(()=>an.redraw(),"t-adv");
 })();

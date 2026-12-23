@@ -1,4 +1,6 @@
-# Attention variants: MHA, MQA, GQA, MLA, sliding window, sparse attention and sinks
+# Sharing keys and values: GQA and MLA
+
+Lesson 6 of the LLM architecture course (rebuilt in place 2026-12-22); formerly "Attention variants: MHA, MQA, GQA, MLA, sliding window, sparse attention and sinks", which is now its Advanced tab, whole.
 
 Notion: https://app.notion.com/p/3fd5c17b0d0d8120859ecc2d0236e846
 Site: https://khalit7.github.io/technical_knowledge_base/models_and_training/topic_llm_architecture/attention_variants/

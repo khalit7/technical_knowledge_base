@@ -13,6 +13,7 @@ R=$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null) && [ -x "$R/
 #   Plain <a> tags pass through untouched.
 # Never put a literal backslash-n through echo here; keep such snippets in part files and cat them.
 cd "$(dirname "$0")" || exit 1
+python3 lesson6/make_l6_data.py || exit 1   # lesson 6: parts/22_js_l6_data.js (window.L6D) and lesson6/out/prose.json from lesson6/out/
 P=parts
 reads=$(ls $P/20_read_*.html 2>/dev/null | LC_ALL=C sort)
 tabs=$(ls $P/3*_tab_*.html 2>/dev/null | LC_ALL=C sort)
@@ -31,8 +32,17 @@ js=$(ls $P/*.js 2>/dev/null | LC_ALL=C sort)
   echo '</body></html>'; } | perl -CSD -pe '
 s/\{\{([^|{}]+)\|([^{}]+)\}\}/my($t,$u)=($1,$2);if($u=~m{^#(t-[\w-]+)$}){"<a href=\"#\" data-tab=\"$1\">$t<\/a>"}else{$u=~s{^n:}{https:\/\/app.notion.com\/p\/};"<a href=\"$u\" target=\"_blank\" rel=\"noopener noreferrer\">$t<\/a>"}/ge;
 ' > ../index.html
+# lesson 6: each @@key@@ in the built page is a number recorded in lesson6/out/prose.json (a key missing there stops the build)
+python3 - <<'PY' || exit 1
+import json,re
+s=open('../index.html').read();P=json.load(open('lesson6/out/prose.json'))
+miss=sorted(set(k for k in re.findall(r'@@(\w+)@@',s) if k not in P))
+if miss: raise SystemExit('no recorded number for '+', '.join(miss))
+open('../index.html','w').write(re.sub(r'@@(\w+)@@',lambda m:P[m.group(1)],s))
+PY
 # LaTeX pages only: convert \( \) and \[ \] to MathML at build time (fails loudly on a bad formula).
 # R=$(git rev-parse --show-toplevel); node "$R/html_utils/tex2mathml.mjs" < ../index.html > ../index.tmp && mv ../index.tmp ../index.html
+if grep -q 'PENDING' ../index.html; then echo "PENDING NUMBERS: $(grep -o 'PENDING' ../index.html | wc -l)"; fi
 if grep -q '{{' ../index.html; then echo "unexpanded link"; grep -o '{{[^}]*}}' ../index.html | head; fi
 ED=$(printf '\342\200\224')  # the em-dash character, written as bytes so this file contains none
 if grep -q "$ED" ../index.html; then echo "EM DASH FOUND"; grep -n -o ".\{30\}$ED.\{30\}" ../index.html | head; fi

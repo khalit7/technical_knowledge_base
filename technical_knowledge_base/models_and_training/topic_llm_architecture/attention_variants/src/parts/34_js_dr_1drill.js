@@ -44,5 +44,5 @@
       const a=el.querySelector('.ans');a.hidden=false;a.innerHTML=x.a();
       if(first){answered++;if(b.dataset.ok==='1')right++;$('dr-score').textContent=right+' of '+answered+' answered right so far.'}})});
   }
-  if(window.RD)RD.onRender(init);
+  if(window.RD)RD.onRender(init,"t-adv");
 })();

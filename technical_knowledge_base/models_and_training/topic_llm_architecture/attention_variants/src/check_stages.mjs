@@ -18,6 +18,9 @@ fs.mkdirSync(shots, { recursive: true });
 const STAGES = ['stg-hero', 'stg-cache', 'stg-gqa', 'stg-mla', 'stg-win', 'stg-dsa', 'stg-sink'];
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const problems = [];
+// lesson 6 (2026-12-22): Fig. 4 is in the Reading tab, the other stages and the V4 stepper in the Advanced tab; open the tab that holds an element first
+const goTo = async (p, id) => { const t = await p.evaluate(id => document.getElementById(id).closest('.tab').id, id); const cur = await p.evaluate(() => (([...document.querySelectorAll('.tab')].find(x => !x.hidden)) || {}).id);
+  if (t !== cur) { await p.click(`#tabs button[data-t="${t}"]`); await wait(500) } };
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
 for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) {
   const p = await b.newPage(); const errs = [];
@@ -37,7 +40,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   if (width === 1400) { const over = await p.$$eval('#t-read .s3R', xs => xs.map(x => { const r = x.getBoundingClientRect(), k = x.firstElementChild && x.firstElementChild.getBoundingClientRect(); return k && (k.right > r.right + 1 || k.left < r.left - 1) ? x.innerHTML.slice(0, 40) : '' }).filter(Boolean));
     over.forEach(o => problems.push(`${tag}: right-column content wider than its column: ${o}`)) }
   for (const id of STAGES) {
-    await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(2400);
+    await goTo(p, id); await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(2400);
     if (!((await p.$eval('#' + id, e => +e.dataset.frames || 0)) > 0)) problems.push(`${tag}: ${id} did not play when scrolled into view`);
     if (shoot) { await wait(300); await (await p.$('#' + id)).screenshot({ path: `${shots}/x-${id}-autoplay-${scheme}-${width}.png` }) }
   }
@@ -47,6 +50,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   const d0 = await offs(); await wait(1200); const d1 = await offs();
   if (d1.some((v, i) => v >= 0 && v !== d0[i])) problems.push(`${tag}: a stage redrew while off screen (${d0} -> ${d1})`);
   const stepAll = async (id, lid, sfx) => {
+    await goTo(p, id);
     await p.$eval(`#${id}-b`, e => e.click());
     await p.evaluate(id => { const e = document.getElementById(id + '-r'); e.value = 0; e.dispatchEvent(new Event('input')) }, id);
     const n = await p.$eval(`#${id}-r`, e => +e.max + 1), lis = await p.$eval('#' + lid, e => e.children.length);
@@ -74,6 +78,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   await p.$eval('#av-mlaM button[data-v="mla"]', e => e.click()); await wait(300);
   if ((await p.$eval('#stg-mla-r', e => +e.max + 1)) !== 7) problems.push(`${tag}: MLA mode did not restore 7 steps`);
   // the V4 stepper (2D, RD.anim): one list item per step in both modes, and it plays by itself once in view
+  await goTo(p, 'av-v4-card');
   for (const m of ['csa', 'hca']) {
     await p.$eval(`#av-v4-mode button[data-m="${m}"]`, e => e.click()); await wait(200);
     const lid = m === 'csa' ? 'sx-v4c' : 'sx-v4h';
@@ -104,7 +109,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     r.forEach(x => problems.push(`${tag}: ${x}`));
   }
   await audit('end');
-  for (const t of ['t-keys', 't-more']) { await p.click(`#tabs button[data-t="${t}"]`); await wait(300); await audit(t, t) }
+  for (const t of ['t-adv', 't-keys', 't-more']) { await p.click(`#tabs button[data-t="${t}"]`); await wait(300); await audit(t, t) }
   await p.click('#tabs button[data-t="t-read"]');
   if (errs.length) problems.push(`${tag}: errors ${errs.join(' | ')}`);
   console.log(tag, 'done'); await p.close();
@@ -112,11 +117,11 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
 { // reduced motion: nothing moves by itself
   const p = await b.newPage(); await p.setViewport({ width: 1400, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file);
-  for (const id of STAGES) { await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(1500);
+  for (const id of STAGES) { await goTo(p, id); await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(1500);
     const r = await p.$eval('#' + id, e => [+e.dataset.frames || 0, e.querySelector('.stg-st').textContent]); if (r[0] > 0 || !/^step 1 of/.test(r[1])) problems.push(`reduced motion: ${id} moved by itself (${r})`) }
   const d0 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0)); await wait(1200); const d1 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0));
   if (d1.some((v, i) => v !== d0[i])) problems.push(`reduced motion: flows kept redrawing (${d0} -> ${d1})`);
-  await p.$eval('#av-v4-card', e => e.scrollIntoView({ block: 'center' })); await wait(1500);
+  await goTo(p, 'av-v4-card'); await p.$eval('#av-v4-card', e => e.scrollIntoView({ block: 'center' })); await wait(1500);
   if ((await p.$eval('#av-v4-ctl-p', e => e.getAttribute('aria-label'))) === 'Pause') problems.push('reduced motion: the V4 stepper plays by itself');
   await p.close();
 }

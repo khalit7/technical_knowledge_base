@@ -50,3 +50,14 @@ Removed: the two-rung decode race (its point, memory-bound against near the bala
 Built as 3D stages: hero (entry per token to scale, read or not), the KV cache as bricks of layers by KV heads per token, GQA query plates sharing KV plates, the MLA before/after, the window staircase, DSA as a bar field on SmolLM2's attention, sinks (token 0 by layer, eviction, learned sink, gate).
 Kept 2D: NSA's branch diagram (static structure), the V4 stepper (a flat timeline of blocks), the key/value spectrum (curves on a log axis), the per-layer decode-cost rows (bytes over three orders of magnitude, a slider), the keys explorer tab (reader-driven).
 Rejected: decode cost as 3D columns (2 GiB against 16 MiB is unreadable on a linear height; log heights in 3D mislead); two side-by-side window stacks (the upper plates hid the lower ones; replaced by one staircase that changes design at step 4).
+
+## Lesson 6 (2026-12-22, the course rebuild)
+Each core idea of the Reading tab has one visual beside it, chosen by what the idea is:
+- 1 Cache size: bars, numbers kept per token per layer against the width of the vector they come from (robin, the guest, the guest as MHA, dashed). A static comparison of three sizes; nothing moves.
+- 2 MQA: a stepper on lesson 2's toy (5 steps), because the point is a sequence: two queries meet the same keys, look at different words, and bring back the same kind of thing.
+- 3 GQA: a static wiring diagram of the guest's layer (14 query heads to 2 key-value heads).
+- 4 Cost: dot plot of wren's held-out loss, three seeds per design, mean as a bar (the spread is the point next to the gaps); before/after bars for uptraining with MHA as the control.
+- 5 MLA: line charts of held-out loss against directions kept (robin, the guest), the dashed untouched model as the reference.
+- 6 Absorption and the RoPE key: Fig. 4 kept (the 3D stage from the DeepSeek page, Khalid's favourite), moved here from the old section 3, with its step lists reworded to the lesson's terms. Kept rather than rebuilt: it already shows the one thing a 2D drawing cannot show at once, the 576-number entry beside the 32,768 numbers rebuilt and thrown away, to the same scale, and its two modes (prefill, decode) are exactly the lesson's absorbed and rebuilding ways.
+- 7 Once trained: overlap by layer (same group against different groups, first token left out) and swap-test bars on the two story sets.
+Ideas not built: an interactive "pick H and H_kv" calculator (the root's Config calculator already does it); an animated absorption (the hand computation in the text is shorter than any animation of it).

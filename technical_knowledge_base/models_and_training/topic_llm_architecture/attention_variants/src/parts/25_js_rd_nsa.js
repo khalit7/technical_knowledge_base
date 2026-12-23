@@ -34,5 +34,5 @@
     s+=RD.t(x0,sy+20,nar?'NSA: l 32, l′ 64, n 16, w 512':'NSA itself: summaries of 32 tokens (stride 16), 16 blocks of 64, window 512',{fill:'var(--mute)'});
     el.innerHTML=RD.svg(W,sy+28,s,'Native Sparse Attention: compressed, selected and sliding-window branches combined by gates');
   }
-  RD.onRender(draw);RD.onResize(draw);draw();
+  RD.onRender(draw,"t-adv");RD.onResize(draw,"t-adv");draw();
 })();

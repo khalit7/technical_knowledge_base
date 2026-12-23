@@ -93,7 +93,7 @@
   if($('ky-mod'))RD.seg($('ky-mod'),m=>{mod=m;ktable()});
   let done=false;
   function all(){spec();conv();mla();win();sinks();ktable();if(!done){code();done=true}first=false}
-  RD.onRender(all);RD.onResize(all);all();
+  RD.onRender(all,"t-adv");RD.onResize(all,"t-adv");all();
   // charts inside closed blocks were drawn at a fallback width: redraw when a block opens
-  document.querySelectorAll('#t-read details.dp').forEach(d=>d.addEventListener('toggle',()=>{if(d.open)all()}));
+  document.querySelectorAll('#t-adv details.dp').forEach(d=>d.addEventListener('toggle',()=>{if(d.open)all()}));
 })();
