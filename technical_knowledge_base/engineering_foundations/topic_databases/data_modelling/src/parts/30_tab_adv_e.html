@@ -1,0 +1,101 @@
+<section id="rd-s11">
+<h2>A11. Migrations: changing a schema that is in use</h2>
+<p class="small mute">This was section 11 of "SQL and data modelling".</p>
+<p>The schema must change as the product does, but the database is serving traffic, several copies of the application are running, and during a deploy old and new code run at the same time. A <b>migration</b> is a small versioned script that moves the schema from one version to the next, kept in the repository beside the code that needs it; a migration tool applies the scripts in order and records which ran in a table of its own (Alembic's is <code>alembic_version</code>), so every environment, from a laptop to production, reaches the same schema by the same steps. Two rules: never edit a migration that has run somewhere else (write a new one), and never change production's schema except through one.</p>
+<h3>Every ALTER TABLE takes a lock</h3>
+<p>Postgres protects a table's definition with <b>table locks</b>. A SELECT takes the weakest, ACCESS SHARE; INSERT, UPDATE and DELETE take ROW EXCLUSIVE; most ALTER TABLE forms take the strongest, <b>ACCESS EXCLUSIVE</b>, which {{"guarantees that the holder is the only transaction accessing the table in any way"|https://www.postgresql.org/docs/18/explicit-locking.html}}: while it is held, even reads wait. What separates a safe change from an outage is how long that lock is held. Measured on a 2,000,000-row copy of <code>messages</code> (all 25 changes in {{ALTER TABLE, measured|#t-alter}}):</p>
+<div class="out" id="rd-alter-stats"></div>
+<ul>
+<li><b>Metadata-only changes take milliseconds</b>: adding a nullable column, adding a column with a constant default (since {{PostgreSQL 11|https://www.postgresql.org/docs/release/11.0/}} the default is stored once in the catalog, not written to every row), dropping or renaming a column, changing a default, widening a varchar.</li>
+<li><b>Rewrites hold ACCESS EXCLUSIVE for the whole copy</b>: a volatile default such as <code>clock_timestamp()</code>, a <code>STORED</code> generated column (since 18 a generated column is virtual unless you say STORED, and needs no rewrite), most type changes (integer to bigint, text to varchar(200)). 1.2 to 1.5 seconds here, hours on a big table.</li>
+<li><b>Scans hold the lock while they check every row</b>: SET NOT NULL, ADD CHECK, ADD FOREIGN KEY (which takes SHARE ROW EXCLUSIVE: reads continue, writes wait).</li>
+</ul>
+<p>Each slow form has a safe recipe: <b>CREATE INDEX CONCURRENTLY</b> (builds without blocking writes, slower, cannot run in a transaction); <b>ADD CONSTRAINT ... NOT VALID</b> (instant, checks only new rows) then <b>VALIDATE CONSTRAINT</b> (checks old rows under a lock that blocks neither reads nor writes), <b>each in its own transaction</b>: a lock lasts until COMMIT, so in one transaction the ACCESS EXCLUSIVE lock of the first is held through the scan of the second ({{ALTER TABLE, Notes|https://www.postgresql.org/docs/18/sql-altertable.html#SQL-ALTERTABLE-NOTES}}; Alembic's way is below); for NOT NULL, a validated <code>CHECK (col IS NOT NULL)</code> lets SET NOT NULL skip its scan (PostgreSQL 12 and later; PostgreSQL 18 also accepts NOT VALID on not-null constraints directly); for a volatile default, add the column nullable, set the default, then backfill in batches (rows inserted before the default is set keep NULL, so set it first).</p>
+<div class="corr"><div class="t">Older guides are out of date on two points</div>Many guides still say adding a column with a default rewrites the table; that stopped being true for constant defaults in PostgreSQL 11 (2018), and the measurement agrees (<span data-num="add_const_ms"></span> ms on 2,000,000 rows). GoCardless's widely shared {{"Zero-downtime Postgres migrations: the hard parts"|https://gocardless.com/blog/zero-downtime-postgres-migrations-the-hard-parts/}} was written against PostgreSQL 9.4 (its footnotes say so) and says adding a foreign key takes ACCESS EXCLUSIVE locks on both tables; {{PostgreSQL 9.5|https://www.postgresql.org/docs/release/9.5.0/}} reduced the lock level of foreign key commands, and current Postgres takes {{SHARE ROW EXCLUSIVE|https://www.postgresql.org/docs/18/sql-altertable.html}} on both, which was measured here: reads continue, writes wait. Its central lesson, the lock queue below, is still exactly right.</div>
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="rd-q-card">
+<h4 class="vt">Without lock_timeout, reads wait behind the waiting ALTER for up to 3.26 s; with it, at most 0.26 s</h4>
+<div class="seg" id="rd-q-mode"><button data-m="long" class="on">Long transaction, no lock_timeout</button><button data-m="timeout">Long transaction, lock_timeout 500 ms and retry</button><button data-m="quick">No long transaction</button></div>
+<div class="an-ctl" id="rd-q-ctl"></div>
+<div class="rd-svg" id="rd-q-svg"></div>
+<div class="leg"><span style="--sw:var(--dim)">long transaction</span><span style="--sw:var(--c4)">ALTER waiting, then done</span><span style="--sw:var(--c5)">ALTER attempt that gave up</span><span style="--sw:var(--bad)">read that waited over 100 ms</span><span style="--sw:var(--good)">read served at once</span></div>
+<div class="an-cnt" id="rd-q-cnt"></div>
+<p class="small mute" id="rd-q-note"></p>
+</div></div></div><div class="s3L">
+<h3>The lock queue: how a quick change causes an outage</h3>
+<p>Locks are granted in order. If a long transaction holds even the weakest lock on a table (a slow report, or a request that opened a transaction and is waiting on a model call), an ALTER TABLE asking for ACCESS EXCLUSIVE must wait for it, and <b>every query that arrives after the ALTER queues behind it</b>, because granting them would starve the ALTER. A change that takes milliseconds blocks all traffic to the table for as long as the oldest transaction lasts. Three real runs on the 2,000,000-row table: one long transaction holding the table for 4 seconds, one <code>ADD COLUMN ... DEFAULT 0</code> (metadata only), and seven ordinary point reads arriving every half second. Predict the worst read's wait in each before you play it. (Section 8 of the lesson tells it step by step. Finding the blocker on a live server and making schema changes safe in production are {{Running Postgres in production|n:3ef5c17b0d0d8149a0c9d3e2083ed0de}}'s section 8.)</p>
+<p class="sxh">The run, in stretches</p>
+<ol class="sx" id="sx-q-long">
+<li><b>A long transaction holds the table.</b> It has read <code>messages_big</code> and stays open for 4 s (a slow report, or a request waiting on a model call), holding the weak ACCESS SHARE lock.</li>
+<li><b>The ALTER asks and waits.</b> At 0.5 s the migration asks for ACCESS EXCLUSIVE, which conflicts with every lock, so it waits for the long transaction.</li>
+<li><b>Every read queues behind the ALTER.</b> Each new read needs only ACCESS SHARE, compatible with the long transaction, but it is queued behind the waiting ALTER: reads that normally take 1 ms wait. The <code>pg_locks</code> snapshot at 2.2 s (under the chart) shows them waiting.</li>
+<li><b>The commit releases everything at once.</b> At 4.0 s the long transaction commits; the ALTER gets its lock and finishes within 7 ms; the queued reads run. All 7 reads were delayed, the first by 3.26 s, for a change that needs milliseconds.</li>
+</ol>
+<ol class="sx" id="sx-q-timeout" hidden>
+<li><b>The same long transaction.</b> This time the migration session first runs <code>SET lock_timeout = '500ms'</code>.</li>
+<li><b>Attempt 1 gives up.</b> The ALTER waits, and the read behind it waits too, but only until the timeout: at about 1.0 s the ALTER gives up and the read proceeds after 0.25 s.</li>
+<li><b>Between attempts, reads run normally.</b> About 1 ms each; the migration sleeps 1 s and retries.</li>
+<li><b>Attempt 2 also times out.</b> The read that arrived during it waited 0.25 s, at most the timeout.</li>
+<li><b>Attempt 3 succeeds.</b> It is waiting when the long transaction commits at 4.0 s, so it gets the lock and finishes. Worst read wait: 0.26 s instead of 3.26 s.</li>
+</ol>
+<ol class="sx" id="sx-q-quick" hidden>
+<li><b>No other transaction.</b> Nothing else is using the table.</li>
+<li><b>The lock is granted at once.</b> At 0.5 s the ALTER gets ACCESS EXCLUSIVE and finishes in 8 ms: the default is stored in the catalog, not written to 2,000,000 rows.</li>
+<li><b>Every read runs in about a millisecond.</b> This is the run people test in development, and why the outage in the first scenario surprises them.</li>
+</ol>
+</div></div>
+<p><b>Bound the wait, do not hope.</b> Set <code>lock_timeout</code> in every migration session (<code>SET lock_timeout = '500ms'</code>): the ALTER gives up instead of queueing indefinitely ({{documentation|https://www.postgresql.org/docs/18/runtime-config-client.html#GUC-LOCK-TIMEOUT}}) and the migration retries after a pause, so a reader queued behind one attempt waits at most about the timeout. Set <code>statement_timeout</code> on backfills, keep application transactions short, and set <code>idle_in_transaction_session_timeout</code> so a forgotten open transaction cannot hold locks forever. (Lock modes in general are {{Transactions and isolation|n:3ef5c17b0d0d8155aa64ddeb09da144e}}.)</p>
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="rd-ec-card"><h4 class="vt">Fig. 6 · chats.title becomes chats.name, the code running throughout</h4>
+<div class="rd-svg" id="rd-ec"></div>
+<div class="an-ctl" id="rd-ec-ctl"></div>
+</div></div></div><div class="s3L">
+<h3>Expand and contract: changes that never break running code</h3>
+<p>During a rolling deploy old and new versions run together, so every intermediate schema must work with both. <b>Expand and contract</b> (also called parallel change) splits a breaking change into backward-compatible steps, each deployed on its own. <code>RENAME COLUMN</code> itself is instant, but it breaks every running instance that still uses the old name; that, not the lock, is why a rename takes these seven steps:</p>
+<ol class="sx" id="sx-ec">
+<li><b>Start.</b> <code>chats.title</code> exists and every running copy of the application (v1) reads and writes it.</li>
+<li><b>Expand: add the column.</b> <code>ALTER TABLE chats ADD COLUMN name text;</code> is metadata only, so ACCESS EXCLUSIVE is held for milliseconds (with lock_timeout set). v1 does not know the column exists and keeps working.</li>
+<li><b>Write both.</b> Deploy v2, which writes title and name (or add a trigger that copies one to the other). During the rolling deploy v1 and v2 run together; both still read title, so both are correct. Only new rows have a name.</li>
+<li><b>Backfill in batches.</b> Once no v1 is left writing title alone, copy the old rows a few thousand per transaction with a pause between batches, so no lock or replication lag builds up: <code>UPDATE chats SET name = title WHERE id BETWEEN $1 AND $2 AND name IS DISTINCT FROM title</code>. The obvious <code>name IS NULL</code> misses a row: v2 creates a chat with 'A' in both columns, a v1 copy then renames it and writes only the title, 'B'. We ran it: with IS NULL the name stayed 'A', with IS DISTINCT FROM (not equal, counting NULL as a value) it became 'B'. Now every row has the right name.</li>
+<li><b>Read the new column.</b> Deploy v3, which reads name and still writes both, so the v2 copies running beside it stay correct.</li>
+<li><b>Stop using the old column</b> once no running version reads it: v4 uses name only. If the old column is NOT NULL, as <code>title</code> is in the lesson's tables (here it allows NULL), first run <code>ALTER TABLE chats ALTER COLUMN title DROP NOT NULL</code>, or v4's INSERTs are refused.</li>
+<li><b>Contract: drop it.</b> <code>ALTER TABLE chats DROP COLUMN title;</code> a release or more later. Not before the last copy of v3 is gone, because v3 still names title. At every earlier step you can go back by redeploying the previous version; from here you cannot, because the column and its data are gone. RENAME COLUMN in one step would have broken every running v1 at once.</li>
+</ol>
+</div></div>
+<div class="co key"><div class="t">What professionals do</div>Migrations in the repository, applied by CI/CD (automated testing and deployment) before the code that needs them; reviewed as SQL, not just as model diffs; linted (Squawk, strong_migrations); timed on a production-sized copy; run with lock_timeout and retries; one risky operation per migration; roll forward with a new migration rather than run "down" migrations in production, with backups and point-in-time recovery as the real safety net ({{Running Postgres in production|n:3ef5c17b0d0d8149a0c9d3e2083ed0de}}).</div>
+<details class="dp"><summary>What Alembic actually generated, and what a reviewer must catch <span class="mute">(real output)</span></summary><div class="b">
+<p>The models gained a <code>chats.pinned</code> flag and an index on a foreign key; this is the script Alembic drafted and the SQL it would run (<code>alembic upgrade head --sql</code> prints instead of executing, the way to review a migration):</p>
+<div class="two"><div><div class="small mute" id="rd-alem-v" style="overflow-wrap:anywhere"></div><pre class="code" id="rd-alem-py" style="max-height:24em"></pre></div><div><div class="small mute">The SQL it emits</div><pre class="code" id="rd-alem-sql" style="max-height:24em"></pre></div></div>
+<p>The index is created without <code>CONCURRENTLY</code>, which blocks writes to <code>messages</code> while it builds. On a big table, edit the script to use <code>op.create_index(..., postgresql_concurrently=True)</code> inside an <code>autocommit_block()</code>, because Postgres refuses CREATE INDEX CONCURRENTLY inside a transaction. (If that command fails half way, it leaves an index marked <code>INVALID</code> behind, which writes still pay for: drop it and start again; {{documentation|https://www.postgresql.org/docs/18/sql-createindex.html#SQL-CREATEINDEX-CONCURRENTLY}}.)</p>
+<p><b>One transaction for the whole migration.</b> The SQL stands between BEGIN and COMMIT: this is Alembic's default for PostgreSQL. A NOT VALID rule and its VALIDATE written into one such script would hold the first one's ACCESS EXCLUSIVE lock through the scan. <code>autocommit_block()</code> takes them out of the transaction, each statement its own. We ran this migration on PostgreSQL 18.7, on a new column <code>token_price</code> that allowed NULL and had been filled, and looked at the rule from another session (<code>convalidated</code> in <code>pg_constraint</code>): no rule before it, false after the first statement, true after the second.</p>
+<div class="two"><div><pre class="code" id="rd-alem-rule"></pre></div><div><pre class="code" id="rd-alem-rsql"></pre></div></div>
+<p>(Two migrations also do it, but only with <code>transaction_per_migration=True</code> in Alembic's <code>env.py</code>; {{documentation|https://alembic.sqlalchemy.org/en/latest/api/runtime.html}}.) <code>autocommit_block()</code> first commits the open transaction, and with it the earlier migrations of the same run; so Alembic recommends that setting together with it. What runs in the block is not undone if a later statement fails: keep it in a migration of its own.</p>
+<p>Autogenerate also {{cannot detect renames|https://alembic.sqlalchemy.org/en/latest/autogenerate.html}} (it sees a drop and an add), so every draft is reviewed.</p>
+</div></details>
+<details class="dp"><summary>The migration tools, as of October 2026 <span class="mute">(dated reference)</span></summary><div class="b">
+<div class="tw"><table>
+<tr><th>Tool</th><th>Style</th><th>Latest</th><th>Notes</th></tr>
+<tr><td>{{Alembic|https://alembic.sqlalchemy.org/en/latest/}}</td><td>Versioned scripts in Python, with autogenerate</td><td>1.20.0 (2026-09-11, {{PyPI|https://pypi.org/project/alembic/}})</td><td>The SQLAlchemy project's tool; compares your models with the database and drafts the script.</td></tr>
+<tr><td>Django migrations</td><td>Versioned, generated from models</td><td>Django 6.1.1 (2026-09-02, {{PyPI|https://pypi.org/project/Django/}})</td><td>Built into Django; same review rule.</td></tr>
+<tr><td>{{Flyway|https://github.com/flyway/flyway}}</td><td>Versioned SQL files</td><td>13.9.0 (2026-10-01)</td><td>Plain SQL, language-agnostic, common in Java shops. golang-migrate (4.20.1) is the Go equivalent.</td></tr>
+<tr><td>{{Atlas|https://atlasgo.io/}}</td><td>Declarative: you write the desired schema, it computes the plan</td><td>v1.3.0 (2026-08-02)</td><td>"Define your desired state, Atlas computes the plan"; also lints plans for destructive changes.</td></tr>
+<tr><td>{{pgroll|https://github.com/xataio/pgroll}}</td><td>Expand and contract, automated</td><td>v0.16.3 (2026-09-08)</td><td>Serves the old and new schema at once through views during the change, so it is reversible.</td></tr>
+<tr><td>{{Squawk|https://squawkhq.com/}}</td><td>Linter, not a runner</td><td>v2.67.0 (2026-10-04)</td><td>Flags migrations that take dangerous locks or rewrite tables; runs in CI. Rails has {{strong_migrations|https://github.com/ankane/strong_migrations}} for the same job.</td></tr>
+<tr><td>{{sqlc|https://sqlc.dev/}}</td><td>Not a migration tool</td><td>v1.31.1 (2026-04-22)</td><td>Compiles your SQL queries into typed code (Go, Python, Kotlin and more); it reads your migration files to learn the schema.</td></tr>
+</table></div>
+<p class="small mute">Versions read from PyPI and the projects' GitHub release pages on 2026-10-04.</p>
+</div></details>
+</section>
+
+<section id="rd-s13">
+<h2>Checklist: seven modelling mistakes</h2>
+<p class="small mute">From the review list of "SQL and data modelling". The mistakes in queries are with lessons 1 and 2.</p>
+<ul class="tight">
+<li><b>Plain timestamp for instants, fixed offsets for zones</b>: ambiguous times and wrong day boundaries twice a year; timestamptz and IANA names (A10).</li>
+<li><b>A natural key (email) as the primary key; integer instead of bigint</b>: keys that change or run out; surrogate bigint or UUID v7 plus UNIQUE on the natural key (A7).</li>
+<li><b>Copying facts without an owner</b>: copies drift; a sync mechanism and a reconciliation query for each (A9).</li>
+<li><b>Rules only in application code; unindexed foreign keys</b>: rules in the schema; index the referencing column of every foreign key you join on or delete through (A2 and A10).</li>
+<li><b>Soft deletes everywhere by default</b>: leaks deleted data, breaks unique constraints and foreign keys, erases nothing; only where users undo, with a partial unique index and a purge job (A8).</li>
+<li><b>A migration without lock_timeout; an index built without CONCURRENTLY</b>: a queued ACCESS EXCLUSIVE lock blocks every query behind it, a plain CREATE INDEX blocks writes (A11).</li>
+<li><b>Renaming or dropping a column in one step</b> breaks the old code still running during the deploy: expand and contract (A11).</li>
+</ul>
+</section>
+</div>

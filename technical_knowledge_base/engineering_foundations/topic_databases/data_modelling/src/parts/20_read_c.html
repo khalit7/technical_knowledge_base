@@ -1,0 +1,62 @@
+<div class="s3sp"><div class="s3L">
+<section id="dm-rel">
+<h2><span class="num">4</span>Relationships: how does one table point to another?</h2>
+<p class="dm-def">A <b>relationship</b> says how many rows of one table can belong to one row of another: one to many, many to many, or one to one.</p>
+<p><b>One to many.</b> A user has many chats, a chat has one user. The pointer goes on the side of the many: each chat carries one <code>user_id</code>. The other way round, users would need a cell with a list, "1, 2" for Emma. Then a foreign key could not check the numbers in it, and every join would have to take the text apart first.</p>
+<h3>How to read a CREATE TABLE</h3>
+<p>This is the statement that made our table chats. Each line describes one column: its name, its type, then its rules. (<code>TIMESTAMPTZ</code> is the type for a moment in time, section 7.)</p>
+<pre class="dm-code">CREATE TABLE chats (
+  id         INTEGER PRIMARY KEY,
+  user_id    INTEGER NOT NULL REFERENCES users(id),
+  model_id   INTEGER NOT NULL REFERENCES models(id),
+  title      TEXT NOT NULL,
+  started_at TIMESTAMPTZ NOT NULL
+);</pre>
+<div class="tw"><table class="dm-t"><tbody>
+<tr><td><code>INTEGER</code>, <code>TEXT</code></td><td>The <b>type</b>, what may stand there: a whole number, a text.</td></tr>
+<tr><td><code>PRIMARY KEY</code></td><td>This column names the row: always a value, and no value twice.</td></tr>
+<tr><td><code>NOT NULL</code></td><td>The cell must have a value. There is no chat without a user.</td></tr>
+<tr><td><code>REFERENCES users(id)</code></td><td>This makes the <b>foreign key</b>: only a number that exists in <code>users.id</code> may stand here.</td></tr>
+</tbody></table></div>
+<h3>Many to many, and one to one</h3>
+<p><b>Many to many.</b> Now the product lets you share a chat. Emma shares "Cooking rice" with Lucia and Oskar, and Karim shares "Money back" with Emma. So a chat can have many guests, and a user can be a guest in many chats. The pairs get a table of their own. New is the last line: the primary key belongs to two columns, so it gets a line for itself.</p>
+<!--sql:guests-->
+<p>One row for each pair. <code>PRIMARY KEY (chat_id, user_id)</code> means: each <i>pair</i> exists once. Each number alone may repeat: chat 1 stands there twice, with two guests. But the same guest cannot be entered twice in one chat:</p>
+<!--sql:guest_twice-->
+<p><code>chat_guests_pkey</code> is the name of the rule that was broken. PostgreSQL gives every rule a name if you do not, here from the table and "pkey" for primary key.</p>
+<p>The table is also the right place for facts about the pair. Whether Lucia may write is decided neither by Lucia nor by the chat, only by both together. (Such a table is called a <b>join table</b>.)</p>
+<p><b>One to one.</b> A user has one balance. In our table credits, <code>user_id</code> is the primary key <i>and</i> a foreign key, so there is at most one row for each user. It is kept apart because a program logs in with a role of its own, and a role gets its rights table by table (lesson 2): so fewer programs can touch the money.</p>
+<div class="dm-chk"><b>Check yourself.</b> Users want to put labels on their chats, such as "kitchen" or "work". A chat can have several labels, and a label is on many chats. Which tables do you add?<details><summary>Show the answer</summary><p>Two: <code>labels</code>, one row per label, and <code>chat_labels(chat_id, label_id)</code> with the pair as its primary key. A text column with "kitchen, work" would be the list in a cell again.</p></details></div>
+<div class="dm-recap"><div class="k">So far</div><p>The many side points. If both sides are many, the pairs get a table. <b>Next:</b> what exactly do we point with?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dm-ttl">A pointer in each chat, or a table of pairs</div>
+<div class="dm-fig" id="dm-f4"></div>
+<p class="dm-cap">Top: one to many. Each chat has exactly one line to its owner; Emma has two chats, Oskar none. Bottom: many to many. The three rows of <code>chat_guests</code> stand in the middle, each with one line to a chat and one to a guest.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="dm-key">
+<h2><span class="num">5</span>Keys: why a number that means nothing?</h2>
+<p class="dm-def">A row is identified by its <b>primary key</b>, one column or several together. A <b>natural key</b> is a value from the real world, such as an email address. A <b>surrogate key</b> is a number that the database makes up.</p>
+<p>Each user has an email address, and no two share one. Why not use it as the key? Let us build it that way: a table <code>people</code> with email and name, the email as its primary key, and a table <code>people_chats</code> in which each chat carries the email of its user.</p>
+<details class="dm-why"><summary>The two tables, to try it yourself</summary><!--setup:email_key--></details>
+<p>Then Emma changes her address:</p>
+<!--sql:email_key-->
+<p>Refused. Two chats point to the old address and would point to nothing. The address would have to change in three rows at once: one person and two chats. It is the update anomaly again.</p>
+<details class="dm-why"><summary>Can PostgreSQL change all the copies for me?</summary><p>PostgreSQL can carry such a change through for you, with <code>ON UPDATE CASCADE</code>. It still has to write all those rows.</p></details>
+<p>With a number as the key, the address stands in one row, and <code>UPDATE users SET email = ... WHERE id = 1</code> is all it takes. The number 1 says nothing about Emma, so nothing in her life can change it. <b>So the usual choice: a surrogate key to point with, and a UNIQUE rule on the email</b>, so that nobody signs up twice (section 6). A table of pairs is the exception: there the pair is a good key.</p>
+<h3>Who hands out the numbers?</h3>
+<p>The database does, if you ask it to. The words for it are <code>GENERATED ALWAYS AS IDENTITY</code>: the value of this column is always made by the database, as a running number that identifies the row. The rest of the line you know, except <code>BIGINT</code>, a type for whole numbers with more room than INTEGER. <code>UNIQUE</code> allows no name twice:</p>
+<!--sql:identity-->
+<p>No id in the INSERT; RETURNING tells the program which ones it got. Now somebody adds "work" a second time by mistake, and after that "travel":</p>
+<!--sql:gap-->
+<p>"travel" is number 4. Number 3 went to the row that was refused, and it does not come back. Gaps are normal: PostgreSQL hands out each number once and does not wait to see whether the row survives. So never read the highest id as a count.</p>
+<p><b>How large?</b> <code>BIGINT</code>. The ids of our small tables are INTEGER, and an INTEGER ends at 2,147,483,647. A busy table can reach that. The alternative is a <b>UUID</b>, a random number so long that any program can make one without asking the database. It takes 16 bytes, a BIGINT 8, and random ones cost more to store. The server keeps the keys in order in a list beside the table (its index). The next running number goes at the end, one place that is in memory already; a random one goes anywhere in the middle, and once the list is larger than the memory, that place often has to be read from the disk first ({{lesson 4|n:3cd5c17b0d0d8102bc1fd11b22606e1a}}).</p>
+<div class="dm-recap"><div class="k">So far</div><p>Point with a number that has no meaning, and protect the real-world value separately. <b>Next:</b> all the rules that the database can watch for you.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dm-ttl">Emma's new address: three rows, or one</div>
+<div class="dm-fig" id="dm-f5"></div>
+<p class="dm-cap">Filled: the rows that hold the address and would have to change. Top: the email is the key, so her two chats carry it too. Bottom: the chats carry the number 1, which stays.</p>
+</div></div></div></div>

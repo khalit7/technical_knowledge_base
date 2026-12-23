@@ -1,0 +1,61 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="rd-nav">
+<a href="#dm-start">Start</a><a href="#dm-wide">1 The wide table</a><a href="#dm-norm">2 Normalisation</a><a href="#dm-twice">3 Denormalisation</a><a href="#dm-rel">4 Relationships</a><a href="#dm-key">5 Keys</a><a href="#dm-con">6 Constraints</a><a href="#dm-type">7 Types</a><a href="#dm-lock">8 The lock queue</a><a href="#dm-expand">9 Expand and contract</a><a href="#dm-try">Exercise</a><a href="#dm-end">Summary</a><a href="#dm-part">Part 1</a><a href="#dm-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="dm-start">
+<h2>Emma moves to Hamburg. Now she lives in two cities.</h2>
+<p><b>Where we are.</b> In lessons {{1|n:3ef5c17b0d0d813980dcd474e19f6c3f}} and 2 you asked five tables questions and wrote to them safely. Nobody asked why there are five, or why these. This lesson does.</p>
+<p><b>The problem.</b> Imagine that our chat product had started with one table. Each message is a row, and everything we know about it is in that row: the text, the title of its chat, the name and the city of its user, the AI model that answers. Practical: no joins.</p>
+<p>Emma has written or received five messages. She moves from Berlin to Hamburg. The app changes her city, and the database answers <code>UPDATE 4</code>. No error. Then somebody asks where Emma lives, and gets two answers: Hamburg and Berlin.</p>
+<p>No statement failed and nothing crashed. How can a single table contradict itself?</p>
+<p><b>At the end you can</b> decide which tables a product needs, let the database refuse rows that make no sense, and add a column to a table while people are using it.</p>
+<nav class="dm-core" aria-label="This lesson's core ideas"><b>This lesson's 9 core ideas:</b>
+<ol><li><a href="#dm-wide">The wide table and its three anomalies</a></li><li><a href="#dm-norm">Normalisation</a></li><li><a href="#dm-twice">Denormalisation</a></li><li><a href="#dm-rel">Relationships</a></li><li><a href="#dm-key">Keys</a></li><li><a href="#dm-con">Constraints</a></li><li><a href="#dm-type">Types</a></li><li><a href="#dm-lock">The lock queue</a></li><li><a href="#dm-expand">Expand and contract</a></li></ol></nav>
+<p>Sections 1 to 5 find the tables. Sections 6 and 7 protect them. Sections 8 and 9 change them while the product runs.</p>
+<p><b>How to use this page.</b> As before: PostgreSQL's answer stands under each query, and the button runs it in a small SQLite database inside the page.</p>
+<p><b>Two words from lesson 1.</b> A <b>primary key</b> is the column that names a row; each value exists only once in it, like <code>users.id</code>. A <b>foreign key</b> is a column that points to a row of another table and may hold only values that exist there: <code>chats.user_id</code> points to <code>users.id</code>.</p>
+<details class="dm-why"><summary>Our five tables, to look things up</summary>
+<p class="small">NULL marks a cell without a value. <code>reply_to</code> is the id of the message that a message answers. <code>credits_per_token</code> is the price of a model: a <b>token</b> is a piece of text that a model reads or writes, and a <b>credit</b> is the money of the product.</p>
+<!--table:users:id,user_name,email,city,country-->
+<!--table:chats:id,user_id,model_id,title-->
+<!--table:messages:id,chat_id,reply_to,sender,body,tokens-->
+<!--table:models:id,model_name,credits_per_token-->
+<!--table:credits:user_id,balance-->
+<p class="small">Left out here: <code>tier</code> and <code>joined_on</code> in users, <code>started_at</code> in chats, <code>sent_at</code> in messages.</p></details>
+<p class="small">You need lesson 2. "Check yourself" and "Why?" boxes are optional.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dm-ttl">One person, five rows, two cities</div>
+<div class="dm-fig" id="dm-f0"></div>
+<p class="dm-cap">Emma's five rows in the single table, after the update that answered <code>UPDATE 4</code>. Her city stands in each of them, and message 6 still has the old one.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="dm-wide">
+<h2><span class="num">1</span>The wide table: why not keep everything in one?</h2>
+<p class="dm-def">A <b>wide table</b> keeps facts about several kinds of things in each row, here about a message, its chat, its user and its model.</p>
+<p>We build it from our five tables, so that you can try it. (<code>CREATE TABLE ... AS</code> makes a table out of the answer of a query.)</p>
+<!--sql:wide-->
+<p>It has ten columns; five are shown. Now a screen that needs the text, the user and the model of a chat is a filter on one table. That is the temptation. The bill comes with the first change.</p>
+<h3>Change a fact: Emma moves</h3>
+<p>The app knows four of Emma's messages. It loaded them a while ago; message 6 is newer. It changes the ones that it knows:</p>
+<!--sql:move-->
+<p>Her city is one fact, stored five times. Whoever changes it must find all five copies, every time, in every program. <code>WHERE user_name = 'Emma'</code> alone would have found them today. (It would also move every other user called Emma.) Miss one, and the table contradicts itself. This is the <b>update anomaly</b>.</p>
+<h3>Add a fact: Oskar signs up</h3>
+<p>Oskar has registered and has written nothing yet. A row of this table is a message, so there is no row for him. Can we make one, with only a name and a city?</p>
+<!--sql:oskar_in-->
+<p>It goes in. We gave three values, and the other seven columns are NULL: no id, no text, no chat. And the table now counts nine messages, although eight were sent. A fact that cannot be stored without inventing another one: the <b>insert anomaly</b>.</p>
+<h3>Remove a fact: Lucia deletes her message</h3>
+<p>Lucia has one message, number 5. <b>Careful, this deletes for good:</b></p>
+<!--sql:lucia-->
+<p>One message was to go. Her name, her city and her country went with it. This is the <b>delete anomaly</b>.</p>
+<p><b>The tempting wrong idea</b> is that better code solves this: "we just have to update all rows". Then every program, every script and every colleague has to get it right each time.</p>
+<div class="dm-recap"><div class="k">So far</div><p>Three accidents with one cause: a row holds facts about four different things. <b>Next:</b> give each thing its own table.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="dm-c1">
+<div class="dm-ttl">Three changes, three accidents</div>
+<div class="seg" id="dm-s1" role="group" aria-label="Which change"><button data-m="u" class="on">Emma moves</button><button data-m="i">Oskar signs up</button><button data-m="d">Lucia deletes</button></div>
+<div class="dm-fig" id="dm-f1"></div>
+</div></div></div></div>

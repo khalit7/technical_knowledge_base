@@ -1,0 +1,63 @@
+<div class="s3sp"><div class="s3L">
+<section id="dm-con">
+<h2><span class="num">6</span>Constraints: who makes sure that the data makes sense?</h2>
+<p class="dm-def">A <b>constraint</b> is a rule in the table's definition. The database checks it at every write and refuses a row that breaks it.</p>
+<p>First without one. A script writes a message and misspells the sender. Then we count the replies of the assistant:</p>
+<!--sql:typo_in-->
+<p>It went in, and the count is wrong: four replies are stored, three are found. A check in the app's code would not have helped, because a script does not go through the app. All programs go through the table, so the rule belongs there.</p>
+<p>We add it with <code>ALTER TABLE ... ADD CONSTRAINT</code>, then the name of the rule, then the rule: a <code>CHECK</code> with a condition that each row must meet. The misspelled row is still in the table:</p>
+<!--sql:c_sender-->
+<p>The rule is refused, because a row in the table breaks it. We repair the row, and now the rule goes in. The next typing error is refused. (On a table in use this needs care: sections 8 and 9.)</p>
+<p>These are the kinds you need, each with one write that it refuses:</p>
+<!--refuse-->
+<p>Each message names the table and the rule. ("Relation" is PostgreSQL's word for a table here.)</p>
+<p><b>Two things to know about CHECK.</b> It refuses a row only if the condition is <i>false</i>. For NULL the condition is unknown, and unknown passes: with <code>CHECK (tokens &gt;= 0)</code> on messages, message 8 stays, without a token count. (WHERE is stricter, it keeps only what is true.) If a value must be there, write NOT NULL as well. Make NOT NULL your habit, and allow an empty cell only when you can say what it means.</p>
+<h3>Deleting a row that others point to</h3>
+<p>So much for rules about one row. Now rows that point to each other. Emma wants her account deleted, and her chats still point to her. By default the foreign key refuses:</p>
+<!--sql:del_user-->
+<p>So how does her account go? In one transaction, first the rows that nothing points to: the three rows of <code>chat_guests</code> for her chats and for her as a guest, the five messages in her chats (they answer only each other, so one DELETE takes them), her two chats, her balance, and then Emma herself. The other users and their chats stay.</p>
+<p>Refusing is the safe choice for anything you must not lose by accident. For rows that make no sense alone, the foreign key can delete them as well: <code>ON DELETE CASCADE</code>. We replace the foreign key of messages and delete the chat "Money back". (This box runs on the five tables without <code>chat_guests</code>. With it, the guest's row would refuse the DELETE.) <b>Careful, this deletes for good:</b></p>
+<!--sql:cascade-->
+<p>One chat deleted, says the answer. Its two messages went too, and only the count shows it: 6 of 8 are left. That silence is the danger. Take CASCADE where the row that points (the "child") is a part of the row it points to (the "parent"), as a message is a part of its chat. Keep the default where a mistake would be expensive. (A third choice, <code>ON DELETE SET NULL</code>, keeps the child and empties its pointer.)</p>
+<p><b>The tempting wrong idea</b> is that constraints are only for sloppy programmers. Two requests at the same moment can both look for the email, both find nothing, and both insert it. Only the UNIQUE rule catches the second one.</p>
+<div class="dm-recap"><div class="k">So far</div><p>A rule in the table holds for the app, the script and the colleague. <b>Next:</b> the rule you write without noticing, the type.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dm-ttl">Many programs, one gate</div>
+<div class="dm-fig" id="dm-f6"></div>
+<p class="dm-cap">The app checks its input before it writes. The script and the colleague's notebook do not. A rule in the table stands behind all three.</p>
+</div></div></div></div>
+
+<section id="dm-type">
+<h2><span class="num">7</span>Types: what may a column hold?</h2>
+<p class="dm-def">The <b>type</b> of a column says which values are allowed in it and what can be done with them. In PostgreSQL, the word "many" in an INTEGER column is refused: <code>invalid input syntax for type integer: "many"</code>.</p>
+<div class="tw"><table class="dm-t"><thead><tr><th>what you store</th><th>type</th><th>why</th></tr></thead><tbody>
+<tr><td>ids, counts</td><td><code>BIGINT</code></td><td>an INTEGER ends at about 2.1 billion</td></tr>
+<tr><td>money, credits</td><td><code>BIGINT</code>, in the smallest unit (cents), or <code>NUMERIC</code></td><td>exact; NUMERIC keeps decimal places, for prices below a cent (ours are whole credits, so INTEGER does); a float is not: 0.1 + 0.2 is 0.30000000000000004, as in Python</td></tr>
+<tr><td>text</td><td><code>TEXT</code></td><td>no length to guess; a limit is a CHECK</td></tr>
+<tr><td>yes or no</td><td><code>BOOLEAN</code></td><td>not "Y" here and "yes" there</td></tr>
+<tr><td>a moment</td><td><code>TIMESTAMPTZ</code></td><td>the same moment everywhere, see below</td></tr>
+<tr><td>a calendar day, such as a birthday</td><td><code>DATE</code></td><td>it has no time, so it cannot move by a day</td></tr>
+<tr><td>what differs from row to row</td><td><code>JSONB</code></td><td>see below, with care</td></tr>
+</tbody></table></div>
+<div class="s3sp"><div class="s3L">
+<h3>A moment in time</h3>
+<p>On which day was message 5 sent? We ask for two clocks: Honolulu, and UTC, the world's common clock.</p>
+<!--sql:zones-->
+<p>One moment, two days: 3 March in one place, 2 March in Honolulu. <code>TIMESTAMPTZ</code> ("timestamp with time zone") stores the moment itself and shows it in the zone you ask for. In spite of its name <b>it does not store a zone</b>. The plain <code>TIMESTAMP</code> stores only the digits "08:30", and nobody can tell later whose half past eight it was. Take TIMESTAMPTZ for everything that happened.</p>
+<details class="dm-why"><summary>How does the server read a time without a zone?</summary>
+<p><code>'2026-03-03 11:00:00'</code>, as in section 6, names no zone, so PostgreSQL takes the one in the setting <code>TimeZone</code>. Ours is UTC. With New York there, the same text became 16:00 UTC. So write the zone: <code>'2026-03-03 11:00:00+00'</code> is UTC on every server.</p>
+</details>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dm-ttl">One moment, two calendars</div>
+<div class="dm-fig" id="dm-f7"></div>
+<p class="dm-cap">Time runs to the right, the same for both. The day changes at midnight, and midnight comes to Honolulu ten hours later. Message 5 falls between the two midnights.</p>
+</div></div></div></div>
+<h3>JSONB: columns that you do not know yet</h3>
+<p>Models return different details with each answer. A column for each would be mostly empty. <code>JSONB</code> stores a JSON object in one cell, and <code>-&gt;&gt;</code> reads a field of it as text. Which answers were cut off because they became too long (<code>finish_reason</code> is "length")?</p>
+<!--sql:json-->
+<p>No rows, though message 4 was cut off. Look at its key: <code>finish_reson</code>. In a column, such a typing error is refused at once (<code>column "finish_reson" does not exist</code>). Inside JSONB each row may have its own keys, so nobody notices.</p>
+<p><b>So when does a field become a column?</b> When every row has it, when you ask for it again and again (filter, join, add up), or when it needs a rule. JSONB is for what you mostly keep and show. To search it once in a while is fine.</p>
+<div class="dm-ml"><div class="k">In a real system</div><p>What does an LLM product keep for each reply? As columns: the exact model, tokens read and written, the price of each at that moment, why the answer ended, how long it took, and the id of the request at the provider, with a UNIQUE rule so that the same reply is not stored twice (lesson 2). As JSONB: the arguments of tool calls, which differ from tool to tool. If tokens and prices sit inside the JSON as well, every bill must dig them out. They have no type and no foreign key there, and a rule only if you write a CHECK for each key.</p></div>
+<div class="dm-recap"><div class="k">So far</div><p>Whole numbers for money, TIMESTAMPTZ for moments, JSONB for what is rarely asked for. The design stands, except for the forgotten price. <b>Next:</b> how do you add a column to a table that is in use?</p></div>
+</section>

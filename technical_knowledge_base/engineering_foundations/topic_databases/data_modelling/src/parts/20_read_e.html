@@ -1,0 +1,120 @@
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="dm-c8">
+<div class="dm-ttl">Nobody works, and everybody waits</div>
+<div class="dm-fig" id="dm-f8"></div>
+<div class="an-ctl" id="dm-k8"></div>
+</div></div></div><div class="s3L">
+<section id="dm-lock">
+<h2><span class="num">8</span>The lock queue: how can a quick change stop everybody?</h2>
+<p class="dm-def">A <b>lock</b> is a mark that says who may use a table right now. Whoever cannot get one waits in a <b>lock queue</b>, in the order of asking.</p>
+<p>A change to the design of a table is called a <b>migration</b>: a small script, kept beside the code. It runs once on every database of the product: each colleague's own, the one for tests, and at last the real one. Ours adds the price at the time of the message:</p>
+<!--sql:add-->
+<p>How much work is that? A test table with 100,000 messages had 1,581 <b>pages</b> before (the pieces of 8,192 bytes in which PostgreSQL stores a table) and 1,581 after. PostgreSQL only notes the new column, and shows NULL for the old rows.</p>
+<h3>One migration, and everybody waits</h3>
+<p>That is quick. Is it safe in use? Everybody who uses a table takes a lock on it. Two kinds are enough for this story. A query says <b>"I am reading"</b>; many can say that at once. Our <code>ALTER TABLE</code> says <b>"the table is mine alone"</b>: nobody may read rows while the list of columns changes. And a lock is <b>kept until the transaction ends</b>, not only until the answer has arrived. (A single SELECT without BEGIN keeps it only while it runs.)</p>
+<p>We opened three sessions (a session is one open connection to the database) and let PostgreSQL tell us who waits for whom:</p>
+<ol class="sx" id="sx-8">
+<li><b>A report reads messages</b> in a transaction and does not end it. So its "I am reading" stays.</li>
+<li><b>The app reads too.</b> Two readers do not disturb each other. It is answered at once.</li>
+<li><b>The migration wants the table alone.</b> The report is still "reading", so the migration <b>waits for the report</b>.</li>
+<li><b>The app reads again, the same query.</b> The report is not in its way. The migration is: it stands in front, so the app <b>waits for the migration</b>.</li>
+<li><b>The report commits.</b> The migration gets the table, is done, and the app is answered.</li>
+</ol>
+<p>From step 3 on, every new request for this table joins the queue. For the users, the product is down. On 2 million rows, a report stayed open for 4 seconds. The migration asked after 0.5 seconds. The next read came at 0.75 and was answered at 4.01, when the report was over: it waited 3.26 seconds.</p>
+<p><b>The rule.</b> Two locks <b>conflict</b> when they cannot be held at the same time by two sessions. You wait if somebody <i>holds</i> a lock that conflicts with yours, <i>or is already waiting in front of you for one</i>.</p>
+<p><b>Why may the second reader not pass?</b> If each new reader could go ahead of the migration, then on a busy table the next one would come before the last one has finished, and the migration might never have its turn.</p>
+<p>The two locks of the story, and a third kind, for changing rows. (The small words are only PostgreSQL's names.)</p>
+<div class="tw"><table class="dm-t dm-locks"><thead><tr><th>you</th><th>your lock says</th><th>who must wait for you, until your COMMIT</th></tr></thead><tbody>
+<tr><td><b>read</b><br><code>SELECT</code></td><td>"I am reading"<small>ACCESS SHARE</small></td><td>only whoever needs the table alone</td></tr>
+<tr><td><b>change rows</b><br><code>INSERT</code>, <code>UPDATE</code></td><td>"I am changing rows"<small>ROW EXCLUSIVE</small>and a lock on each changed row</td><td>whoever needs the table alone, and whoever changes <b>the same rows</b></td></tr>
+<tr><td><b>add a column</b><br><code>ALTER TABLE</code></td><td>"the table is mine alone"<small>ACCESS EXCLUSIVE</small></td><td><b>everybody</b>, readers too</td></tr>
+</tbody></table></div>
+<h3>The way out: do not wait long</h3>
+<p>The setting <code>lock_timeout</code> says how long a statement waits for a lock, in this session. <b>Set it in every migration:</b></p>
+<pre class="dm-code">SET lock_timeout = '500ms';
+ALTER TABLE messages ADD COLUMN token_price INTEGER;</pre>
+<p>If the lock does not come within half a second, the statement ends with <code>canceling statement due to lock timeout</code>. The queue moves on, and the script tries again a little later. A read that arrives behind the migration waits at most about that half second. (In our run: 0.26 seconds instead of 3.26.) And do not leave transactions open, for instance while your code waits for a model.</p>
+<h3>Not every change is quick</h3>
+<p>Some changes write the whole table again, and the table is theirs alone all that time: most changes of a type, and a new column whose default differs from row to row, such as <code>clock_timestamp()</code>, the time now. With 2 million rows that was a table of about 32,000 pages, and nobody could read meanwhile. (<code>DEFAULT 0</code> is quick since PostgreSQL 11: the server notes the value once, instead of writing it into each row.) Others only read the whole table, but under the same lock: adding a CHECK or NOT NULL, as in section 6. The tab {{ALTER TABLE, measured|#t-alter}} lists 25 changes and the safe way to do each.</p>
+<details class="dm-why"><summary>What are these locks called?</summary>
+<p>The name ROW EXCLUSIVE misleads: others may change other rows. Most forms of ALTER TABLE take ACCESS EXCLUSIVE, a few a lighter one. This is what PostgreSQL showed after step 4, in its view <code>pg_locks</code>:</p>
+<div class="tw"><table class="dm-r"><thead><tr><th>session</th><th>lock on messages</th><th>granted</th></tr></thead><tbody><tr><td>report</td><td>AccessShareLock</td><td>yes</td></tr><tr><td>migration</td><td>AccessExclusiveLock</td><td>no</td></tr><tr><td>app</td><td>AccessShareLock</td><td>no</td></tr></tbody></table></div>
+<p>We tried every pair of the locks on this page: one session holds its lock, the other asks. And for the rows: with one UPDATE over all eight messages, a change to message 8 waited until the COMMIT; with an UPDATE of messages 1 to 4, it did not wait.</p><p>A plain <code>CREATE INDEX</code> (lesson 4) does not go together with changing rows: each waits for the other. Readers go on.</p><p>One exception to the rule of the queue: a session that already holds the same lock on the table gets it again at once. The report could read once more while the migration waits.</p><p>Some libraries send the BEGIN for you, psycopg for Python among them, and then an open transaction is easily forgotten. The rewrite above, exactly: 31,661 pages before, a new file of 33,715. Lesson 10 has the other locks, and lesson 11 shows how to find the session that holds everybody up.</p></details>
+<div class="dm-recap"><div class="k">So far</div><p>The column exists and is empty. <b>Next:</b> fill it, while old and new versions of the app are running side by side.</p></div>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="dm-c9">
+<div class="dm-ttl">100,000 old messages get their price, 10,000 at a time</div>
+<div class="dm-fig" id="dm-f9"></div>
+<div class="an-ctl" id="dm-k9"></div>
+</div></div></div><div class="s3L">
+<section id="dm-expand">
+<h2><span class="num">9</span>Expand and contract: how do you change a table in use?</h2>
+<p class="dm-def"><b>Expand and contract</b> means: first add the new beside the old, move everything over in small steps, and remove the old only when nobody needs it. That last step is the "contract". Our example replaces nothing, so it has none.</p>
+<p>Why not all at once? The app runs as several copies at the same time, and a release replaces them one after the other. So for a while <b>the old and the new version run side by side</b>, and each step must be good for every version that is still running.</p>
+<h3>The plan</h3>
+<ol class="sx" id="sx-9">
+<li><b>Add.</b> The empty column, without NOT NULL. <span class="dm-ov"><span><i>Old version:</i> does not know the column, works.</span></span></li>
+<li><b>Write.</b> The first release: it stores <code>token_price</code> with each new message. Then wait until the last old copy is gone (your release tool shows it). <span class="dm-ov"><span><i>Old version:</i> works, but its messages have no price.</span> <span><i>First release:</i> writes the price. Its bill does not read it yet.</span></span></li>
+<li><b>Fill.</b> Give the 100,000 old rows their price. <span class="dm-ov"><span><i>First release:</i> runs alone, works as before.</span></span></li>
+<li><b>Rule.</b> Forbid gaps with NOT NULL (two statements). <span class="dm-ov"><span><i>First release:</i> always gives a price, so nothing is refused.</span></span></li>
+<li><b>Read.</b> The second release: its bill reads <code>token_price</code>. <span class="dm-ov"><span><i>First release:</i> still works beside it.</span> <span><i>Second release:</i> writes the price and reads it.</span></span></li>
+</ol>
+<p><b>Why does step 2 come before step 3?</b> We tried it the other way round. After the filling, an old copy of the app stored one more message, without a price.</p>
+<h3>Step 3: fill in batches</h3>
+<p>An UPDATE locks each row that it changes, until its COMMIT, and whoever wants to change the same row waits. One UPDATE over 100,000 rows would hold more and more of them, all until the end. So we fill 10,000 at a time, each batch in a transaction of its own.</p>
+<pre class="dm-code">UPDATE messages
+SET token_price = models.credits_per_token
+FROM chats JOIN models ON models.id = chats.model_id
+WHERE chats.id = messages.chat_id
+  AND messages.id BETWEEN 1 AND 10000
+  AND messages.token_price IS NULL;</pre>
+<p>A small program repeats it with the next range, 10001 to 20000, and so on up to the highest id.</p>
+<details class="dm-why"><summary>How do I read this UPDATE? Which price does it give? And what if a price has changed?</summary>
+<p><code>FROM</code> lets an UPDATE look into other tables, and <code>BETWEEN 1 AND 10000</code> includes both ends. The last line leaves alone what has a price already.</p>
+<p>Today's, from models. In our tables standard costs 5; the 6 of section 3 was a trial. So the fill gives Emma her 330.</p>
+<p>If a price had really changed since a message was written, the message would get a wrong one, for good. So change no price until step 5 is done: until then the bill multiplies by today's price. If it is too late, fill from an old price list, if you have one; or leave NULL: then step 4 cannot be done (NOT NULL forbids it), and the bill must say what it does with such messages, because SUM leaves them out.</p></details>
+<h3>Step 4: the rule, new rows first, old rows later</h3>
+<p><b>The problem.</b> To forbid NULL, a plain <code>ALTER TABLE</code> reads every row while it has the table alone, and everybody waits.</p>
+<p><b>The idea.</b> Two statements. The first adds the rule with the words <code>NOT VALID</code>. <b>From now on every row that is written is checked: a new one, and also an old one that somebody changes.</b> Only the old rows that nobody touches are left for later. Statement 1 changes the design, so it needs the table alone, but only for a moment (set <code>lock_timeout</code>). The second checks the old rows. That takes long, but its lock is a lighter one: <b>"I am checking, do not change the design"</b>. Reading and changing rows go on.</p>
+<pre class="dm-code">-- 1: the rule for every row written from now on
+ALTER TABLE messages ADD CONSTRAINT messages_token_price_not_null
+  NOT NULL token_price NOT VALID;
+
+-- 2: check the old rows
+ALTER TABLE messages VALIDATE CONSTRAINT messages_token_price_not_null;</pre>
+<p>We ran them on three rows:</p>
+<div class="tw"><table class="dm-t dm-locks"><thead><tr><th>a message without a price</th><th>before the rule</th><th>after statement 1</th><th>then statement 2 (VALIDATE) runs</th></tr></thead><tbody>
+<tr><td><b>old</b>, nobody touches it</td><td>stays</td><td>stays</td><td>VALIDATE is <b>refused</b>: it finds the empty price (<code>contains null values</code>)</td></tr>
+<tr><td><b>old</b>, somebody changes its text</td><td>accepted</td><td><b>refused</b>: <code>null value in column "token_price"</code></td><td>VALIDATE is <b>refused</b>: the change failed, so the price is still empty</td></tr>
+<tr><td><b>new</b></td><td>accepted</td><td><b>refused</b>, the same</td><td>VALIDATE works: the row never got in</td></tr>
+</tbody></table></div>
+<p>A row that got in before statement 1 is an old row. That is why step 3 (fill) comes before step 4.</p>
+<p><b>Each statement in its own transaction.</b> A lock is kept until COMMIT. In one transaction, statement 1 would hold its heavy lock during the long read of statement 2.</p>
+<details class="dm-why"><summary>What if a gap is left? Can you go back? And what does a migration tool do?</summary>
+<p>If VALIDATE finds a gap, it refuses: <code>column "token_price" of relation "messages" contains null values</code>. It can happen, for instance when a script wrote past the app. Fill once more, and repeat the VALIDATE. Better still, count the NULLs before step 4. (A second VALIDATE, a <code>CREATE INDEX</code> and a <code>VACUUM</code>, the cleaning of lesson 10, wait for a VALIDATE.) (NOT VALID for NOT NULL is new in PostgreSQL 18; for CHECK and foreign keys it is older.)</p>
+<p><b>Can you go back?</b> Up to step 3, yes, but the old version leaves new gaps, so you fill again later. After step 4, drop the rule first, or the old version is refused: <code>null value in column "token_price"</code>.</p>
+<p><b>Migration tools</b> often put a whole script into one transaction, and then the two statements of step 4 share one. A11 in the {{Advanced tab|#t-adv}} has a way out.</p>
+</details>
+<h3>Step 5: read</h3>
+<p>Why the rule first? Without it, SUM would silently leave out a message with a gap: with message 2 empty, Emma's bill is 240 instead of 330. The second release calculates the bill of section 3 as <code>SUM(tokens * token_price)</code>, and the 330 stay 330 whatever the price does next.</p>
+<h3>And the "contract"?</h3>
+<p>If a new column replaces an old one, the old one is dropped when no running version names it any more.</p>
+<p><b>The tempting wrong idea</b> is <code>RENAME COLUMN</code>, because it is quick. From that moment every running copy of the old app asks for a column that no longer exists.</p>
+<details class="dm-why"><summary>The plan for replacing a column: chats.title becomes chats.name</summary>
+<p>v1 is the old version of the app; v2, v3 and v4 are three releases after it.</p>
+<div class="tw"><table class="dm-t"><thead><tr><th>step</th><th>who is running, and what it does</th></tr></thead><tbody>
+<tr><td>1 Add <code>name</code></td><td>v1 reads and writes title</td></tr>
+<tr><td>2 Write both</td><td>v2 writes title and name, reads title. Wait until v1 is gone.</td></tr>
+<tr><td>3 Fill <code>name</code> from <code>title</code></td><td>v2</td></tr>
+<tr><td>4 Read the new one</td><td>v3 reads name, writes both. Wait until v2 is gone.</td></tr>
+<tr><td>5 Drop NOT NULL on <code>title</code></td><td>v3</td></tr>
+<tr><td>6 Stop using the old one</td><td>v4 no longer names title. Wait until v3 is gone.</td></tr>
+<tr><td>7 <code>DROP COLUMN title</code></td><td>v4. <b>This deletes the old values for good.</b></td></tr>
+</tbody></table></div>
+<p>Step 5 is easily forgotten. We tried it without: v4 stores a chat, and gets <code>null value in column "title" of relation "chats" violates not-null constraint</code>. Step 3 has a trap too, and A11 in the {{Advanced tab|#t-adv}} shows it, together with a picture of the steps.</p></details>
+<div class="dm-chk"><b>Check yourself.</b> The new version of your app needs <code>language TEXT NOT NULL</code> in messages. Somebody writes <code>ALTER TABLE messages ADD COLUMN language TEXT NOT NULL;</code>. What happens on a table with rows?<details><summary>Show the answer</summary><p>It is refused: <code>column "language" of relation "messages" contains null values</code>. The old rows have no language. With <code>DEFAULT 'unknown'</code> it is quick and works for the old version of the app too, if "unknown" is a true statement about the old rows. Otherwise take the five steps.</p></details></div>
+<div class="dm-recap"><div class="k">So far</div><p>Add, write, fill, rule, read, and only then remove what was replaced.</p></div>
+<p class="dm-src">Sources for sections 1 to 9: the PostgreSQL 18 documentation, {{constraints|https://www.postgresql.org/docs/18/ddl-constraints.html}}, {{identity columns|https://www.postgresql.org/docs/18/ddl-identity-columns.html}}, {{sequences and gaps|https://www.postgresql.org/docs/18/functions-sequence.html}}, {{dates and times|https://www.postgresql.org/docs/18/datatype-datetime.html}}, {{JSON types|https://www.postgresql.org/docs/18/datatype-json.html}}, {{ALTER TABLE|https://www.postgresql.org/docs/18/sql-altertable.html}}, {{table-level locks|https://www.postgresql.org/docs/18/explicit-locking.html}}; the order of waiting: {{the lock manager's notes|https://github.com/postgres/postgres/blob/REL_18_STABLE/src/backend/storage/lmgr/README}} in the source of PostgreSQL 18; {{Kent 1983|https://doi.org/10.1145/358024.358054}} (what decides a column). Answers, locks and batches: <code>src/lesson/queries.py</code>; 2 million rows: <code>src/pg/measure_alter.py</code> and <code>measure_queue.py</code>; all on PostgreSQL 18.7. The big tables are generated.</p>
+</section>
+</div></div>
