@@ -30,7 +30,7 @@ Approved by Khalid on 2026-12-23. Level: from zero, for an AI engineer who has u
 | 15 | Warehouses and the lakehouse (new: warehouses_and_the_lakehouse) | How does a folder of files behave like a table? | the same messages as Parquet files under a table format | "Files that never change, and one pointer that moves." | wider |
 | 16 | NoSQL: start from the question (nosql_in_practice, rebuilt; retitled) | When is Postgres the wrong choice? | the latest 50 messages of a chat, stored four ways | "Start from the question, then choose the layout." | core |
 | 17 | Search in a database: words and vectors (search_and_vector_databases, rebuilt; retitled) | How do full-text and vector search work inside a database? | find the message about the refund, in other words | "Words for what it says, vectors for what it means, and WHERE for who may see it." | core |
-| 18 | Databases: the map (new: the_map_of_databases, read last) | Which database for this problem? | everything side by side; the atlas and the tools of the old front page | (reference page) | core |
+| 18 | Databases: the map (new: the_map_of_databases, read last) | Which database for this problem? | everything side by side; the atlas of the old front page | "Start with one PostgreSQL; add a second store for a reason you can count." | core |
 
 19 lessons: 17 core, 2 wider (8 and 15). No core lesson needs a wider one.
 

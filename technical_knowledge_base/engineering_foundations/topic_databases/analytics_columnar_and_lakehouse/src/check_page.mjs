@@ -1,5 +1,5 @@
 // Click every control on every tab at 390 px dark and 920 px light; report page errors, NaN/undefined/Infinity in visible text and
-// sideways page scroll; check that each 2D animation plays by itself once in view (2026-11-06; 3D stages and reduced motion: check_stages.mjs); step the pruning and commit steppers in every mode
+// sideways page scroll; check that each 2D animation plays by itself once in view (2026-11-06; 3D stages and reduced motion: check_stages.mjs); step the pruning stepper in every mode
 // to their end; compare the page's numbers with recompute_out.json.
 // Card screenshots in ../.shots/check/. Run from the repo root:
 //   node technical_knowledge_base/engineering_foundations/topic_databases/analytics_columnar_and_lakehouse/src/check_page.mjs
@@ -32,10 +32,9 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const clickAll = async (sel, tag) => { const n = await p.$$eval(sel, es => es.length); for (let i = 0; i < n; i++) { await p.evaluate((s, i) => document.querySelectorAll(s)[i].click(), sel, i); await sleep(30); await scan(tag + ' ' + i) } };
   await p.click('button[data-t=t-adv]'); await sleep(200);
   // Advanced (the old Reading): each animation plays by itself once scrolled into view (autoplay rule, 2026-11-06; inverted from the old never-autoplay check)
-  for (const c of ['prCard', 'occCard']) { await p.evaluate(c => document.getElementById(c).scrollIntoView({ block: 'center' }), c); await sleep(1500);
+  for (const c of ['prCard']) { await p.evaluate(c => document.getElementById(c).scrollIntoView({ block: 'center' }), c); await sleep(1500);
     const t = await p.evaluate(c => document.querySelector('#' + c + ' .an-play').textContent, c); if (!/Pause/.test(t)) probs.push(c + ' did not play when scrolled into view') }
-  await shot('#encDiagCard', 'encdiag'); await shot('#lateCard', 'late'); await shot('#whdCard', 'whd'); await shot('#eltCard', 'elt'); await shot('#asofCard', 'asof');
-  { const n = await p.evaluate(() => +document.getElementById('occCtl-s').max); for (let i = 0; i < n; i++) { await p.click('#occCtl-f'); await scan('occ ' + i); if (i === 2) await shot('#occCard', 'occ-3') } await shot('#occCard', 'occ-end') }
+  await shot('#encDiagCard', 'encdiag'); await shot('#lateCard', 'late'); await shot('#asofCard', 'asof');
   await clickAll('#encCols button', 'enc col'); await clickAll('#encOrder button', 'enc order');
   await p.evaluate(() => document.querySelector('#encCols button[data-c=role]').click()); await p.evaluate(() => document.querySelectorAll('#encOrder button')[1].click());
   await shot('#encCard', 'enc');
@@ -49,28 +48,17 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   }
   await p.click('#prCtl-p'); await sleep(300); await p.click('#prCtl-p'); await p.select('#prCtl-v', '2');
   await shot('#vecCard', 'vec'); await clickAll('#sortQ button', 'sort'); await shot('#sortCard', 'sort');
-  for (const r of ['0', '1', '2', '3']) for (const f of ['0', '2', '4']) { await p.evaluate((r, f) => { const a = document.getElementById('whRows'), b = document.getElementById('whRef'); a.value = r; b.value = f; a.dispatchEvent(new Event('input')); b.dispatchEvent(new Event('input')) }, r, f); await scan('wh ' + r + f) }
-  await shot('#whCard', 'wh');
-  await clickAll('#httpQ button', 'http'); await shot('#httpCard', 'http'); await shot('#sfCard', 'sf'); await shot('#sortCard', 'sort2'); await shot('#prCard', 'prune-final');
+  await clickAll('#httpQ button', 'http'); await shot('#httpCard', 'http'); await shot('#sortCard', 'sort2'); await shot('#prCard', 'prune-final');
   // numbers against recompute.py
-  const js = await p.evaluate(() => ({ sd: CHK.speed(true), s1: CHK.speed(false), sum: CHK.sumRatio, bq: CHK.bq, d_on: CHK.prune('on', 'day'), d_off: CHK.prune('off', 'day'), c_on: CHK.prune('on', 'chat'), c_off: CHK.prune('off', 'chat') }));
-  const cmp = [['speed default', js.sd.join(','), ref.speedup_default.join(',')], ['speed one', js.s1.join(','), ref.speedup_one.join(',')], ['sum ratio', js.sum, ref.sum_ratio_pg1_duck1], ['bq bytes', js.bq, ref.bq_bytes_10M],
+  const js = await p.evaluate(() => ({ sd: CHK.speed(true), s1: CHK.speed(false), sum: CHK.sumRatio, d_on: CHK.prune('on', 'day'), d_off: CHK.prune('off', 'day'), c_on: CHK.prune('on', 'chat'), c_off: CHK.prune('off', 'chat') }));
+  const cmp = [['speed default', js.sd.join(','), ref.speedup_default.join(',')], ['speed one', js.s1.join(','), ref.speedup_one.join(',')], ['sum ratio', js.sum, ref.sum_ratio_pg1_duck1],
     ['prune day on', js.d_on.by, ref.prune_day_on], ['prune day off', js.d_off.by, ref.prune_day_off], ['prune chat on', js.c_on.by, ref.prune_chat_on], ['prune chat off', js.c_off.by, ref.prune_chat_off], ['day rgs', js.d_on.rd, ref.prune_day_rgs]];
   for (const [k, a, r] of cmp) if (String(a) !== String(r)) probs.push(`JS ${k}=${a} but recompute ${r}`);
   await scan('advanced final');
-  // Byte map and Iceberg explorer (moved into Reading on 2026-10-24)
+  // Byte map
   const nr = await p.$$eval('#byMap rect[data-i]', es => [...new Set(es.map(e => e.dataset.i))].length);
   for (let i = 0; i < nr; i++) { await p.evaluate(i => { const r = [...document.querySelectorAll('#byMap rect[data-i]')].find(e => +e.dataset.i === i); r.dispatchEvent(new MouseEvent('click', { bubbles: true })) }, i); await scan('bytes region ' + i) }
   await shot('#byCard', 'bytes');
-  await p.evaluate(() => { document.getElementById('iceCard').closest('details').open = true }); await sleep(100);
-  for (const f of ['ice', 'delta']) {
-    await p.evaluate(f => document.querySelector('#iceFmt button[data-m=' + f + ']').click(), f);
-    const ns = await p.$$eval('#iceSteps button', es => es.length);
-    for (let i = 0; i < ns; i++) { await p.evaluate(i => document.querySelectorAll('#iceSteps button')[i].click(), i); await scan(`ice ${f} step ${i}`);
-      const ng = await p.$$eval('#iceMap g[data-p]', es => es.length);
-      for (let j = 0; j < ng; j++) { await p.evaluate(j => document.querySelectorAll('#iceMap g[data-p]')[j].dispatchEvent(new MouseEvent('click', { bubbles: true })), j); await scan(`ice ${f} ${i} file ${j}`) } }
-    await shot('#iceCard', `ice-${f}`);
-  }
   // Lab
   await p.click('button[data-t=t-lab]'); await sleep(200);
   for (const s of ['time', 'model', 'chat', 'random']) for (const rg of ['10000', '100000', '1000000']) for (const c of ['uncompressed', 'snappy', 'zstd']) {

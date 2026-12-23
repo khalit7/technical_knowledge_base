@@ -15,7 +15,7 @@
     if(e.key==='ArrowRight'||e.key==='ArrowLeft'){const n=btns[(i+(e.key==='ArrowRight'?1:btns.length-1))%btns.length];n.focus();show(n.dataset.t,true)}});
   // links inside the reading tab that point at other tabs
   document.querySelectorAll('a[data-tab]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();show(a.dataset.tab,true);const to=a.dataset.to&&document.getElementById(a.dataset.to);(to||bar).scrollIntoView({block:'start'})}));
-  let to=null,start='t-read';try{const v=localStorage.getItem('db-tab');if(v&&document.getElementById(v))start=v}catch(e){}
+  let to=null,start='t-read';try{const v=localStorage.getItem('db-tab');if(v&&btns.some(b=>b.dataset.t===v))start=v}catch(e){}
   // a link may name a tab in the address (page/#t-sql), or any element inside a tab (page/#rd-s4, page/#g-wal, both in Advanced since the page became lesson 0): open that tab and go there
   const find=()=>{try{const h=decodeURIComponent(location.hash.slice(1)),e=h&&document.getElementById(h),p=e&&e.closest('.tab');if(p){start=p.id;to=e===p?null:e;return true}}catch(e){}return false};
   find();

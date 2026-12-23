@@ -1,4 +1,4 @@
-// The 2026-11-06 rollout checks (Topic: databases): the two 3D stages and the JOIN animation play by themselves once scrolled into view,
+// The 2026-11-06 rollout checks (Topic: databases): the 3D stage and the JOIN animation play by themselves once scrolled into view,
 // step to their last step, have one step-list item per step, never move under reduced motion; flows stop off screen; the Query plans
 // race is a widget and never plays by itself; splits are two columns at 1400 px; no errors, NaN, undefined or sideways scroll.
 // usage (from the repo root): node technical_knowledge_base/engineering_foundations/topic_databases/src/check_stages.mjs [shots dir]
@@ -11,7 +11,7 @@ const require = createRequire(path.resolve(here, '../../../../html_utils/package
 const puppeteer = require('puppeteer');
 const file = 'file://' + path.resolve(here, '../index.html'), shots = process.argv[2] || path.resolve(here, '../.shots');
 fs.mkdirSync(shots, { recursive: true });
-const STAGES = ['stg-one', 'stg-write'];
+const STAGES = ['stg-one'];   // stg-write left with "One write" for lesson 18 (2026-12-23)
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
 const problems = [];
@@ -77,9 +77,6 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   await p.$eval('#qp-anim', e => e.scrollIntoView({ block: 'center' })); await wait(1500);
   if (/Pause/.test(await p.$eval('#qp-actl button[data-a=p]', e => e.textContent))) problems.push(`${tag}: Query plans race played by itself`);
   await audit('plans', 't-plan');
-  await p.click('#tabs button[data-t="t-atlas"]'); await wait(400);
-  if (width === 1400) await splits('t-atlas');
-  await audit('atlas', 't-atlas');
   if (errs.length) problems.push(`${tag}: errors ${errs.join(' | ')}`);
   console.log(tag, 'done'); await p.close();
 }

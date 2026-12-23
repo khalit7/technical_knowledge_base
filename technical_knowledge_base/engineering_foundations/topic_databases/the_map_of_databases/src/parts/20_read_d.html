@@ -1,0 +1,90 @@
+<section id="md-words">
+<h2><span class="num">4</span>Words that are easily mixed up</h2>
+<p>When two people disagree about one of these, ask first which meaning each has in mind. (Four more such words: <a href="#md-more">Advanced tab</a>.)</p>
+<div class="tw"><table class="md-c md-w"><thead><tr><th>The word</th><th>What it can mean</th></tr></thead><tbody>
+<tr><td>consistency</td><td><ul>
+<li><b>In ACID</b> (the promises of a transaction): the rules that you declared hold after every commit. <<9#ti-acid>></li>
+<li><b>In CAP</b>: every reader sees the latest write, whichever machine answers. CAP is a statement about data on several machines. When the network between them is cut, each side must choose: refuse some requests, or risk an old answer. A standby that is a little behind breaks this one, and not the first. <<13#sl-rep>>, {{Replication and consistency|n:3c65c17b0d0d8115bc45c31d915b4d33}}</li></ul></td></tr>
+<tr><td>partition, shard, replica</td><td><ul>
+<li><b>Partition</b> in PostgreSQL: a piece of one table, on the same server. <<13#sl-part>></li>
+<li><b>Partition</b> in Cassandra: all rows that share one partition key. <<16#ns-wide>></li>
+<li><b>Shard</b>: a server that holds a part of the rows, and alone accepts writes for them. <<13#sl-shard>></li>
+<li><b>Replica</b>: a copy of everything. It shares the reading and repeats all the writing. <<13#sl-rep>></li></ul></td></tr>
+<tr><td>snapshot</td><td><ul>
+<li><b>In a transaction</b>: which row versions it may see. At the default level each statement takes a new one; at REPEATABLE READ one holds for the whole transaction. <<9#ti-snap>>, <<10#rv-vis>></li>
+<li><b>In a table format</b>: the whole table as one list of files describes it. It stays until somebody removes it. <<15#lh-snap>></li>
+<li><b>In Redis</b>: a file with everything that was in memory, saved now and then. <<16#ns-crash>></li>
+<li><b>A base backup is none of them.</b> It is copied while people write, and it is right only together with its log. <<11#rp-bak>></li></ul></td></tr>
+<tr><td>log</td><td><ul>
+<li><b>The write-ahead log</b>: every change of the database, in order. After a crash it is repeated. <<7#wl-log>></li>
+<li><b>A program's log</b>: lines of text for people, or rows that you count later, such as the log of model calls. <<14#cs-real|lesson 14>></li>
+<li><b>A topic</b>, for example in Kafka: messages in order, which several programs read, each at its own pace. {{Streams and events|n:43e5c17b0d0d81a98a3febbb84097498}}</li></ul></td></tr>
+</tbody></table></div>
+</section>
+
+<section id="md-sym">
+<h2><span class="num">5</span>From what you see to what you check</h2>
+<p>Do not read this table through: come back to it when something breaks. (Two more complaints, wrong totals and a poor search, are in the <a href="#md-sym2">Advanced tab</a>.) The SQL is for PostgreSQL 18 with an administrator's account. The checks in the middle column change nothing. Two commands in the last column do: they end a session, and remove a bookmark.</p>
+<div class="tw"><table class="md-c md-r md-sy"><thead><tr><th>What you see</th><th>Check first</th><th>What it often is, and the way out</th></tr></thead><tbody>
+<tr><td><b>A page of the product is slow</b></td><td><pre>SELECT calls, total_exec_time, query
+FROM pg_stat_statements
+ORDER BY total_exec_time DESC LIMIT 5;</pre>The query shows $1 where a value was. Take a real value from the slow-statement log, then send EXPLAIN (ANALYZE, BUFFERS) with it. (ANALYZE runs the query: for anything but a SELECT, only on a test server.)</td><td>A missing index, or one small query sent hundreds of times. Change one thing, measure again. (The view and that log must both be switched on.) <<6#fq-find>></td></tr>
+<tr><td><b>Everything waits, and the processor has nothing to do</b></td><td><pre>SELECT pid, -- the session's number
+  pg_blocking_pids(pid) AS waits_for,
+  xact_start, -- its transaction began
+  state, query
+FROM pg_stat_activity
+WHERE xact_start IS NOT NULL
+ORDER BY xact_start;</pre></td><td>A lock. waits_for names the sessions that this one waits for, <code>{}</code> means none. Follow the numbers to a row with <code>{}</code>: there it begins. "idle in transaction": its program left the transaction open; repair the program. If that cannot wait, <code>SELECT pg_terminate_backend(pid)</code> with that number ends the session and undoes its transaction. <<10#rv-lock2|lesson 10, section 3>>, <<3#dm-lock>></td></tr>
+<tr><td><b>A balance is wrong</b></td><td><pre>SELECT balance,
+  (SELECT sum(amount) FROM charges
+   WHERE charges.user_id = credits.user_id) AS charged
+FROM credits WHERE user_id = 2;</pre>(charges has one row for each charge, lesson 2.) Take the credits that the user bought from your list of payments. Bought minus charged must be the balance.</td><td><b>The sum does not fit:</b> a lost update. The program calculated the balance and wrote it back; let the UPDATE itself calculate and test. <b>It fits, but the user complains:</b> look at the single charges. Two for one answer: a request arrived twice. Give it an id that may exist only once. <<9#ti-lost>>, <<2#sw-once>></td></tr>
+<tr><td><b>The disk is filling up</b></td><td><pre>-- the largest tables, with their indexes
+SELECT relname, -- the table's name
+  pg_total_relation_size(relid) / 1000000 AS mb
+FROM pg_stat_user_tables
+ORDER BY mb DESC LIMIT 5;
+-- all files of the log
+SELECT sum(size) / 1000000 AS log_mb
+FROM pg_ls_waldir();</pre></td><td>Is it the log or a table? Go on in one of the next three rows. A busy server keeps about 1 GB of log; several GB are too much. <<11#rp-watch|Lesson 11>></td></tr>
+<tr><td>... it is the log: does copying it fail?</td><td><pre>SELECT failed_count, last_failed_time
+FROM pg_stat_archiver;</pre></td><td>The count grows: the log cannot be copied to the backup's place, so the server keeps it. The reason stands in the server's messages. <<11#rp-watch|Lesson 11>></td></tr>
+<tr><td>... it is the log: does a bookmark hold it?</td><td><pre>SELECT slot_name, active,
+  -- bytes of log since the bookmark
+  pg_wal_lsn_diff(pg_current_wal_lsn(),
+                  restart_lsn) AS bytes_kept
+FROM pg_replication_slots;</pre></td><td>A bookmark (a replication slot) keeps log for a standby or another reader. Not active and many bytes: that reader is gone. If it will not come back: <code>SELECT pg_drop_replication_slot('its name')</code>. <<11#rp-watch|Lesson 11>></td></tr>
+<tr><td>... it is a table</td><td><pre>SELECT relname, n_live_tup, -- rows
+  n_dead_tup -- old versions
+FROM pg_stat_user_tables
+ORDER BY n_dead_tup DESC LIMIT 5;</pre></td><td>Many old versions: something keeps them from being cleared, mostly an old open transaction (<<10#rv-old>>). Few old versions, and many rows: they are rows that you keep. Old ones go best with a partition (<<13#sl-drop>>), because a DELETE does not make the file smaller. Few of both, and still a large file: it has free places from an earlier cleaning, and new rows will fill them (<<10#rv-vac2>>).</td></tr>
+<tr><td><b>Connections are refused</b><br>"remaining connection slots are reserved"</td><td><pre>SELECT usename, -- the user
+  state, count(*)
+FROM pg_stat_activity
+GROUP BY usename, state;</pre></td><td>Many "idle in transaction": the program keeps a connection while it waits for something else, such as a model. Give it back first. With very many programs: a pooler, which lets them share a few connections. <<11#rp-pool>>, <<:11#rp-bnc>></td></tr>
+<tr><td><b>A user's own message is missing, and later it is there</b></td><td>On the primary:<pre>SELECT application_name, replay_lag,
+  -- bytes of log that it has not repeated yet
+  pg_wal_lsn_diff(pg_current_wal_lsn(),
+                  replay_lsn) AS bytes_behind
+FROM pg_stat_replication;</pre></td><td>The question went to a standby that is behind. Send a user's questions to the primary for a while after a write, or wait until the standby has repeated the log up to that write. No row at all: no standby is connected. <<13#sl-rep>></td></tr>
+<tr><td><b>The screen shows an old value</b></td><td>Ask both: <code>GET key</code> and <code>TTL key</code> in Redis, and the SELECT in PostgreSQL.</td><td>Different: a write did not delete the copy, or a slow reader put the old one back. TTL −1 means that this copy never ends by itself. <<12#cx-inv>>, <<12#cx-stale>></td></tr>
+<tr><td><b>Error 40001 or 40P01</b></td><td><pre>SELECT datname, deadlocks FROM pg_stat_database;</pre>This counts 40P01 only. For 40001 there is no counter: count it in your program's own log. In both cases look whether the program sends the whole transaction again.</td><td>The server stopped one of two transactions that did not go together. The second try is the repair. 40P01 often: always lock rows in the same order. 40001 often: make the transactions shorter. <<9#ti-retry>>, <<10#rv-dead>></td></tr>
+</tbody></table></div>
+</section>
+
+<section id="md-num">
+<h2><span class="num">6</span>Numbers worth keeping</h2>
+<p>Some of these are definitions. The others are ours, from one computer: keep their size in mind, not their digits, and measure your own.</p>
+<div class="tw"><table class="md-c md-r"><thead><tr><th>The number</th><th>What it is good for</th><th>From</th></tr></thead><tbody>
+<tr><td><b>8,192 bytes</b> are a page; about 63 of our messages fit on one</td><td>Rows ÷ rows per page = pages: what a question over everything costs.</td><td><<4#pi-page>></td></tr>
+<tr><td><b>3 pages</b> down a B-tree of 10 million entries, 5 for 10 billion</td><td>With the right index, growth hardly touches a question for a few rows.</td><td><<4#pi-tree>></td></tr>
+<tr><td><b>4.7%</b> of the rows, scattered over the table, and the index saved little: 6,524 of 158,069 pages</td><td>What counts is on how many pages the rows lie, not how many rows there are.</td><td><<4#pi-no>></td></tr>
+<tr><td><b>About 2 ms</b> for one flush to our disk</td><td>One client alone cannot commit more than some hundred times a second. Many clients at once can, because they share flushes. Put many rows into one transaction.</td><td><<7#wl-commit>></td></tr>
+<tr><td><b>About 9,200</b> small commits a second, with 32 clients</td><td>Before you say "too many writes for PostgreSQL". (In another run: about 11,000.)</td><td><<7#wl-group>>, <<:7#wl-async>></td></tr>
+<tr><td><b>50 + 0.2 × the number of rows</b>: when more old versions than that wait in a table, autovacuum comes to clear them away</td><td>Late for a large table: make the 0.2 smaller there. (Since PostgreSQL 18 it never waits for more than 100 million, which matters above 500 million rows.)</td><td><<10#rv-vac2>></td></tr>
+<tr><td><b>Twice the processor cores</b></td><td>A first size for all connections that work at the same time. A core works on one query at a time; twice as many, because some wait for the disk or a lock. You need requests per second × seconds each holds a connection. If that is more, hold them for a shorter time.</td><td><<11#rp-pool2>></td></tr>
+<tr><td><b>Almost 3 hours</b> to copy back 2 TB, at 200 MB a second</td><td>How long you are away when only a backup is left. The reason for a standby.</td><td><<11#rp-bak2>></td></tr>
+<tr><td><b>About 82 GB</b> for the index of 10 million vectors with 1,536 numbers each</td><td>Does it fit in the server's memory? That is the first question about vectors. (The numbers alone are 61 GB, 4 bytes each. But only one vector of this length fits on a page, and the rest stays empty. Of our short ones, 384 numbers, four fit.)</td><td><<17#sw-free|lesson 17>></td></tr>
+</tbody></table></div>
+</section>

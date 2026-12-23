@@ -1,0 +1,42 @@
+<section id="lh-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> explain warehouse, lake and lakehouse, make a table out of a folder of files, read an old snapshot, say when deleted data is gone, and follow two writers through a commit.</p>
+<p><b>The puzzle, answered.</b> <i>How can a folder of whole files give a wrong answer?</i> The change had 7 parts, and the notebook looked between them: 7 days stood there twice, 193,045 messages too many. With a list of files and one pointer, the notebook counted 10,000,000 until the pointer moved, and 9,999,954 after.</p>
+<p><b>This lesson's 7 core ideas:</b></p>
+<div class="tw"><table class="lh-t"><tbody>
+<tr><td><b>1 The data warehouse</b></td><td>A second database for questions over everything. Storage apart from compute: the files stay, machines are rented for the question. 10 machine-minutes instead of 1,440.</td></tr>
+<tr><td><b>2 The object store and the data lake</b></td><td>Put, get, list, delete whole objects by name. One object changes in one step, several do not. A lake: open files there, for every program.</td></tr>
+<tr><td><b>3 The table format</b></td><td>Files and lists are never changed. A change writes new files and a new list, then moves one pointer: that is the commit. A reader keeps the list it started with. A data lake kept in this way is a <b>lakehouse</b>.</td></tr>
+<tr><td><b>4 The snapshot</b></td><td>Every list stays until it is expired: read the table as of yesterday. Deleted data is gone only after five steps: delete, wait for the next append, expire, remove the old data files, remove the old list files.</td></tr>
+<tr><td><b>5 Optimistic concurrency</b></td><td>The pointer moves only if it is still where you started. Who was too late reads again and tries again; if both rewrote the same file, it does the whole work again.</td></tr>
+<tr><td><b>6 Skipping files</b></td><td>Smallest and largest value for each file, in the list. One day opens 1 of 428 files. Partitioning keeps a day in files of its own.</td></tr>
+<tr><td><b>7 Compaction</b></td><td>A commit a minute makes 1,440 files and 727.5 MB of lists, for messages that fit into 0.6 MB as one file. Three jobs: compact, expire, let old top files go.</td></tr>
+</tbody></table></div>
+<p class="lh-slogan">Files that never change, and one pointer that moves.</p>
+<p><b>Which one, when?</b> PostgreSQL alone, as long as it can; DuckDB on Parquet files for many questions over all rows; a warehouse for many teams; a lakehouse when several programs change the same very large tables.</p>
+<details class="lh-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="lh-t"><tbody>
+<tr><td>object, key</td><td>a whole file in an object store; its name</td></tr>
+<tr><td>catalog</td><td>the place that keeps the pointer to each table's current list</td></tr>
+<tr><td>commit</td><td>the one step in which the pointer moves</td></tr>
+<tr><td>lakehouse</td><td>a data lake whose files are kept as tables by a table format</td></tr>
+<tr><td>time travel</td><td>reading an old snapshot</td></tr>
+<tr><td>expire</td><td>take a snapshot out of the table's history</td></tr>
+<tr><td>orphan file</td><td>a file that no list names</td></tr>
+<tr><td>partitioning</td><td>every file holds rows with one value only, such as one day</td></tr>
+<tr><td>ETL, ELT</td><td>transform before loading; load first, transform inside</td></tr>
+<tr><td>Iceberg, Delta Lake, Hudi</td><td>the three well-known table formats. Delta keeps a folder of numbered change files instead of whole lists; the idea is the same (Advanced, A4)</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> Some products keep their data not in tables but as documents or under a single key. The next lesson, {{NoSQL: start from the question|n:3ef5c17b0d0d81ec8456c41e4e8f5f6b}} (31 min, plus 6), asks when that is the better choice.</p>
+</section>
+
+<section id="lh-int">
+<h2>Interview questions</h2>
+<details class="lh-qa"><summary>What is a lakehouse, and what does a table format add to a folder of Parquet files?</summary><p>A lakehouse is a data lake (open files in an object store) whose files are kept as tables. The table format adds a list of the files that count, with the table's columns, and one pointer to the current list. So many files change in one step, two writers cannot undo each other, and the columns are agreed. It also gives old versions to read, and lets questions skip files.</p></details>
+<details class="lh-qa"><summary>How does Iceberg make a commit atomic?</summary><p>It writes everything new beside the old: data files, then a new list. Then it makes one change: the catalog's pointer moves from the old list to the new one, for example as one <code>UPDATE</code> of one row. Readers follow the pointer once at the start, so they see all of the change or nothing of it. A crash before that leaves only files that no list names.</p></details>
+<details class="lh-qa"><summary>Two jobs write to the same table: what happens?</summary><p>Both prepare without a lock. The catalog moves the pointer only if it still stands where the writer started. The second to commit is refused. If it only added files, it writes a new list on top of the winner's and tries again. If both rewrote the same file, the second must do its work again.</p></details>
+<details class="lh-qa"><summary>A user asks for deletion: when is the data really gone?</summary><p>Not after the delete. If it writes files anew, the old files stay for old snapshots. (If it only marks rows, first have the marked files written anew.) Wait for the next append, because until then the newest list may still note the replaced files. Then expire the old snapshots, remove the data files that no kept snapshot needs, and the old list files, because they keep smallest and largest values. Check whether your tool's expiry removes files or only forgets snapshots. Then the other copies: the product's database, backups, exports, tagged snapshots.</p></details>
+<details class="lh-qa"><summary>Why are many small files slow?</summary><p>Every file has to be opened, which in an object store is at least one request, and its footer read. Small files compress badly, and each commit writes the table's top file anew; by default the old ones are kept. The cure: commit less often, compact, expire and delete old top files regularly, and do not partition too finely.</p></details>
+<p class="lh-src">Run on 2026-12-23 with pyiceberg 0.12.0 (catalog in SQLite), pyarrow 27.0.0, DuckDB 2.0.1 and Python 3.12, on the course's generated messages, in a folder on a local disk. Programs and output: the page's <code>src/lesson15/</code>. What an object store promises: {{Amazon S3, data consistency model|https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html}} (with the quotation). Never-changed files, the pointer and the condition of a commit: {{Iceberg, table spec|https://iceberg.apache.org/spec/}}. Expiry, orphan files and the 3 days: {{Iceberg, maintenance|https://iceberg.apache.org/docs/latest/maintenance/}}; the 512 MB: {{Spark procedures|https://iceberg.apache.org/docs/latest/spark-procedures/}}. Storage apart from compute: {{Snowflake, key concepts|https://docs.snowflake.com/en/user-guide/intro-key-concepts}}, {{BigQuery, storage|https://cloud.google.com/bigquery/docs/storage_overview}}. Reading changes from the log: {{PostgreSQL 18, logical decoding|https://www.postgresql.org/docs/18/logicaldecoding-explanation.html}}.</p>
+</section>
+</div>

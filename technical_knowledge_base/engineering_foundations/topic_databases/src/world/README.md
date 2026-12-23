@@ -230,3 +230,13 @@ Colours are the template's variables only: read or chosen `--c1`, second session
 `check_world.py` works out every by-hand answer in plain Python, SQLite, DuckDB and a live PostgreSQL, makes the 100,000 messages again, and counts the big ones with DuckDB on the Parquet files; `check_draw.mjs` runs every by-hand script on the page's own SQLite.
 
 The old generator, tables and measurements (`../plan`, `../sql`) stay as they are for the old tabs. They have other columns (`role`, `content`, `plan`) and other numbers: do not mix them with these.
+
+## Found out while the lessons were written (2026-12-23)
+- **Lesson 5's puzzle asks about two cities**, and its page counts 2,441,049 pages against 167,375 in the tables; the New York question above (1,605,436) is a second example, not the puzzle.
+- **Credits** has four rows in the small tables. `pg_small` has a larger one; a page that shows an index at work on credits must say which it uses.
+- **The log after the kill**: 167,400 bytes in one run of `crash.py`, 173,384 in another; quote one run and call it one.
+- `World(..., more={...})` settings are forgotten when the server is started again after a kill: give them again.
+- `sessions.py` sets its own `deadlock_timeout`; a page that says "after one second" (the default) must run with the default.
+- psycopg sends small Python integers as `smallint`: a prepared or overloaded call may choose another function or plan than the same number typed in psql; add a cast.
+- `pg_small` has no index on `reply_to`: every DELETE of a message reads the table once for the foreign key.
+- Lessons 13 to 17 brought guests: standbys (13), DuckDB and Parquet (14), Iceberg (15), MongoDB 8.0.40, Cassandra 5.0.9 and Redis 8.12 (16), pgvector 1.0.0 (17). Each lesson's `src/lesson<n>/` says how they were started.

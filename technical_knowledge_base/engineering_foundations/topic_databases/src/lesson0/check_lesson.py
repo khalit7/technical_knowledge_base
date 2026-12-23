@@ -1,5 +1,5 @@
 """Lesson 0's checks: the code and output on the page are the scripts' and still what they print; every number of the Reading tab is in l0.json (or derived here); the tables match;
-the move kept every address: each id of the page before the course (ids.txt, written from it on 2026-12-23) is still on the page, in Advanced or its own tab.
+the move kept every address: each id of the page before the course (ids.txt, written from it on 2026-12-23) is still on the page, in Advanced or its own tab (the atlas's own ids, da-*, are on lesson 18's page since the same day).
 usage: python3 lesson0/check_lesson.py   (from src/, after build.sh; standard library only)"""
 import html, json, re, subprocess, sys, tempfile
 from pathlib import Path
@@ -44,7 +44,7 @@ sql = lambda pid: squeeze(html.unescape(re.search(rf'<pre[^>]*id="{pid}">(.*?)</
 if sql('l0-begin').split('; ') != ['BEGIN', S['two'][4]['sql'].replace(' RETURNING id', ''), 'COMMIT']: no('l0-begin is not what ran')
 if sql('l0-minus') != S['the database subtracts'][3]['sql']: no('l0-minus is not what ran')
 odd = sorted(set(re.findall(r'(?<![\w.,])\d{1,3}(?:,\d{3})+', text)) - known); [no('unknown number', x) for x in odd if x != '500,025']
-ids = set(re.findall(r'\sid="([^"]+)"', page)); gone = [i for i in (here / 'ids.txt').read_text().split() if i not in ids and i != 'rd-nav']; [no('address lost: #' + i) for i in gone]
+ids = set(re.findall(r'\sid="([^"]+)"', page)); gone = [i for i in (here / 'ids.txt').read_text().split() if i not in ids and i != 'rd-nav' and not i.startswith('da-')]; [no('address lost: #' + i) for i in gone]
 adv = page[page.index('<div class="tab" id="t-adv"'):page.index('<div class="tab" id="t-sql"')] if '<div class="tab" id="t-sql"' in page else page
 for i in re.findall(r'^(?:rd|g)-\S+$', (here / 'ids.txt').read_text(), re.M):
     if i != 'rd-nav' and f'id="{i}"' not in adv: no('not in Advanced: #' + i)

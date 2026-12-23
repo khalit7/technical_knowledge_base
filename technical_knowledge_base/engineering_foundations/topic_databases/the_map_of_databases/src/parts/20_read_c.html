@@ -1,0 +1,87 @@
+<div class="s3sp"><div class="s3L">
+<section id="md-choose">
+<h2><span class="num">3</span>Five questions that choose</h2>
+<p>Ask them about each wish, in this order:</p>
+<ol class="md-steps">
+<li><b>What will be asked, and by which key?</b> Almost any data fits into any store. The question decides what should lie together. <<16#ns-question>></li>
+<li><b>Which things must change together?</b> If a charge and an answer belong together, they belong into one database, in one transaction. <<9#ti-tx>></li>
+<li><b>How much?</b> Reads and writes per second in the busiest hour, and room on the disk for as long as you must keep the data. <<13#sl-out>></li>
+<li><b>Do you know tomorrow's questions?</b> If not, keep facts in tables: a new question then costs a query, perhaps an index. In a store built for one question it costs a new layout. <<16#ns-lose>></li>
+<li><b>Who runs it at three in the morning?</b> A backup that was tried, a second server, somebody who knows what to look at: for every store again. <<11#rp-watch>></li>
+</ol>
+<p>Answers 1 and 2 say how to try the wish on the database that you have: which index, which transaction. Answer 3 is the load to test it with. If that is too much, the drawing shows the exits; answers 4 and 5 help to choose one.</p>
+<p><b>Two exits fit?</b> Try the upper one first. They stand roughly in the order of how hard they are to take back. Then count again.</p>
+<p><b>What is "too much"?</b> More than your own server managed in a test, with your own questions. Do not wait for the limit: the numbers to act at are <a href="#md-change">at the end</a>.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<p class="md-ttl">A new wish: do you need a new store?</p>
+<div class="md-flow" id="md-flow">
+<div class="q">Can the PostgreSQL that you have do it, with the right index?</div>
+<div class="yes"><b>Yes, and you counted:</b> stay. No second store.</div>
+<div class="no"><b>No.</b> What is too much?</div>
+<ul>
+<li><span>The same dear answer, asked again and again</span><b>a copy in Redis</b><i><<12#cx-worth|lesson 12>></i></li>
+<li><span>Reads per second</span><b>read replicas: more servers with a copy of everything</b><i><<13#sl-rep|lesson 13>></i></li>
+<li><span>Old rows fill the disk</span><b>partitions: the table in pieces by time, and DROP for the oldest</b><i><<13#sl-drop|lesson 13>></i></li>
+<li><span>Totals over everything, and new ones every week</span><b>Parquet files and DuckDB</b><i><<14#cs-which|lesson 14>></i></li>
+<li><span>Writes, or room, beyond the largest server</span><b>shards: servers that each hold a part of the rows. Or Cassandra, if one key answers every frequent question</b><i><<13#sl-which|lessons 13>>, <<16#ns-gain|16>></i></li>
+<li><span>Search: the index outgrows the memory, or it finds too little</span><b>a search engine or a vector store</b><i><<17#sw-free|lesson 17>></i></li>
+</ul>
+<div class="yes"><b>No question at all, but a demand for safety</b> (wish 8): a backup elsewhere, and a standby. <i><<11#rp-bak|lesson 11>></i></div>
+<div class="pay"><b>The price, each time but for partitions:</b> one more thing to keep in step, to back up, and to watch at night.</div>
+</div>
+</div></div></div></div>
+<section id="md-wishes">
+<h3>The eight wishes, one by one</h3>
+<div class="tw"><table class="md-c md-r"><thead><tr><th>Wish</th><th>What decides</th><th>Where it goes</th><th>Shown in</th></tr></thead><tbody>
+<tr><td><b>1</b> The last 50 messages of a chat</td><td>One question with a known key.</td><td><b>PostgreSQL</b>, with an index on chat, time and id: 22 pages, for a chat of 587 messages.</td><td><<16#ns-near>></td></tr>
+<tr><td><b>2</b> Find the chat about Karnak</td><td>A search for a word, and only among one's own chats.</td><td><b>PostgreSQL</b>, with a GIN index for words. If people ask in other words, a vector column too. The condition on the owner stands in the same query.</td><td><<17#sw-gin>>, <<17#sw-filter>></td></tr>
+<tr><td><b>3</b> Tokens per model and day</td><td>A total over everything, known before; yesterday's state is enough.</td><td><b>PostgreSQL</b>, with a summary table that is renewed each night. We built it for all 10 million messages: one row for each day and model, 1,253 rows, 8 pages. (Our run; the way is lesson 14's.)</td><td><<14#cs-which|lesson 14, "which one, when?">></td></tr>
+<tr><td><b>4</b> Never lose a credit</td><td>The balance and the charge must change together.</td><td><b>PostgreSQL</b>: one transaction, with the test inside the UPDATE. Each charge has an id, so that a repeated request counts once. If a dead server must not cost a charge either, COMMIT has to wait for the standby.</td><td><<9#ti-tx>>, <<2#sw-once>>, <<11#rp-fail>></td></tr>
+<tr><td><b>5</b> 20 messages a minute</td><td>One small number for each user, changed with every message. It may be lost.</td><td><b>PostgreSQL</b>, a small table with a count for each user. (The dead versions of such a row are cleared on its page as it changes, <<10#rv-hotm|lesson 10>>.) Say the product gets a million messages a day (our assumption): about 12 a second, and ten times that in the busiest hour. Our server saved about 9,200 small changes a second. Redis would do it well too, but it is one more thing to run: take it with thousands a second, or when it is there anyway.</td><td><<16#ns-which>>, <<7#wl-group>></td></tr>
+<tr><td><b>6</b> Answers from the help pages</td><td>A search by words and by meaning.</td><td><b>PostgreSQL</b>, with a GIN index and pgvector, both lists merged. For 82% of our 1,456 test questions a useful paragraph was among the first ten. BM25, a better word search that PostgreSQL does not have built in, reached 85% alone. By the exact counts that is 3.5 more in a hundred: a first sign, but below 5, the limit that we set <a href="#md-change">at the end</a>. So PostgreSQL is enough to begin. Count on your own questions.</td><td><<17#sw-hybrid>></td></tr>
+<tr><td><b>7</b> 20,000 events a second, for two years</td><td>The room for two years, and new totals every week: decided below, step by step.</td><td><b>Parquet files</b> in an object store, asked with DuckDB.</td><td><<14#cs-real|lesson 14>>, <<15#lh-obj>></td></tr>
+<tr><td><b>8</b> A copy that survives a fire</td><td>A copy in another building, and a way back that was tried.</td><td>No new database: a <b>backup and the log since then</b>, stored elsewhere. A standby can take over in seconds, once somebody or a tool promotes it. But it also repeats a wrong DELETE, and changes that it had not received are lost.</td><td><<11#rp-bak>>, <<11#rp-stand>></td></tr>
+</tbody></table></div>
+<h3 id="md-w7">Wish 7, decided step by step</h3>
+<p>First the five questions:</p>
+<ol class="md-steps">
+<li><b>What is asked?</b> Totals for each day and kind, over very many events. Never one single event.</li>
+<li><b>What must change together?</b> Nothing. An event is written once and never changed.</li>
+<li><b>How much?</b> We take the small event of lesson 8: an id, a user, a number (here the kind) and a time, 32 bytes.
+<div class="md-calc">20,000 a second × 86,400 seconds = 1,728,000,000 events a day</div></li>
+<li><b>Tomorrow's questions?</b> Not known: a new total every week. So a summary table is not enough, and the events themselves must stay.</li>
+<li><b>Who runs it?</b> The same few people: no new server if we can help it.</li>
+</ol>
+<p><b>Now try it on PostgreSQL.</b> Writing and keeping are two sums:</p>
+<ul>
+<li><b>Writing would work.</b> In lesson 13 a server was full at 5,000 writes a second, each with a COMMIT of its own (<<13#sl-out>>). (An invented product's limit; the 9,200 above were measured.) Here a program puts a thousand events into one transaction, as lesson 8 did. With ids in order of time, one event then costs 254 written bytes, log and pages together (<<8#lt-amp>>):
+<div class="md-calc">20,000 × 254 bytes = about 5 MB a second</div>
+A disk can do that.</li>
+<li><b>Keeping does not.</b> The log is thrown away later. What stays is the row and its index entry, together 92 bytes for each event (<<8#lt-amp>>):
+<div class="md-calc">1,728,000,000 × 92 bytes = about 159 GB a day<br>10,000 GB ÷ 159 GB = about 63 days</div>
+A disk of 10 TB is full after two months, and we must keep two years, about 116 TB. </li>
+</ul>
+<p>So PostgreSQL alone cannot. <b>Go down the exits of the drawing:</b></p>
+<ul>
+<li><b>Redis, more servers for reading?</b> No. Neither gives room.</li>
+<li><b>Partitions?</b> Not yet. They give room back only when a month may be dropped, and for two years none may.</li>
+<li><b>Parquet files and DuckDB?</b> Yes, this is the wish. Three things come with it: a program that collects events into files, a nightly job that joins small files, and an object store that you rent.</li>
+<li><b>Shards, or Cassandra?</b> They have room too, but at the price of a dozen servers with 10 TB each. And Cassandra is made for "the latest events of one user", which nobody asks here.</li>
+</ul>
+<p><b>Why do the files have room?</b> For two reasons. An object store spreads the files over many machines, and you pay for what you keep. And columns pack smaller. We wrote 12 million such events, ten minutes' worth, into one compressed Parquet file: 182 MB, about 15 bytes for each event.</p>
+<div class="md-calc">1,728,000,000 × 15 bytes = about 26 GB a day</div>
+<p>Two years: about 19 TB. A new total by kind over both years reads about 2.5 TB, because kind and time take 2 of the 15 bytes (measured in our file). PostgreSQL would read its whole table, without the index: about 60 of the 92 bytes, 76 TB. (Our events were invented, and we have not run the collecting at 20,000 a second: try it first.)</p>
+<p>The program writes one file every ten minutes, and the nightly job joins the day's 144 files into a few large ones (<<15#lh-small>>). Who counts during the swap can get a wrong total. Good enough here: only this job changes files, at an hour when nobody asks. (The collector only adds new ones, so it does not count.) If a total must be right at every moment, or a second program changes files, add a table format (<<15#lh-which|lesson 15, "Which one, when?">>). After two years a day's files are deleted.</p>
+<p>If the collecting program crashes, up to ten minutes of events are lost. If that is too much, Kafka stands in front, a server that keeps events and passes them on. It is no database, but somebody must run it ({{Streams and events|n:43e5c17b0d0d81a98a3febbb84097498}}).</p>
+</section>
+
+<section id="md-doors">
+<h3>Three doors that open only one way</h3>
+<p>An index can be dropped, a cache switched off. Three choices can be undone only at a very high price:</p>
+<div class="tw"><table class="md-c md-r"><thead><tr><th>The door</th><th>Why it locks behind you</th><th>Before you go through</th></tr></thead><tbody>
+<tr><td><b>The shard key</b> (in Cassandra: the partition key)</td><td>It says on which server a row lies. With another key 7,495,553 of our 10 million messages, 75% on four servers, would have to move, and every question in the program would have to be written again.</td><td>Write down your most frequent questions. Find the column that is in nearly all of them. Check that no single value of it is too large. <<13#sl-key>></td></tr>
+<tr><td><b>The place and form of very large data</b></td><td>Files in an open format, listed by an open table format, can be read by many programs. Data in a classic warehouse (a database for totals that one company runs for you) can be reached only through that company's warehouse.</td><td>Ask how you would get all of it out again, and what that costs. <<15#lh-wh>></td></tr>
+<tr><td><b>A query language that only one product speaks</b></td><td>For example Cypher, the language of Neo4j. The data can be exported. The queries in your program cannot: each must be thought through again. </td><td>Keep such queries in one place in your code, behind functions with plain names.</td></tr>
+</tbody></table></div>
+</section>

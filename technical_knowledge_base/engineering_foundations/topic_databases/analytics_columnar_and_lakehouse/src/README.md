@@ -6,7 +6,7 @@ Former title: "Analytics: columnar engines, DuckDB and the lakehouse". The secti
 - **Reading time:** 46 min plus 9 before, 31 min plus 6 in closed asides after (`html_utils/audit_pages.mjs`). The brief planned about 30; nothing in the plan was left out.
 - **Runs:** `lesson14/measure.py` (about 65 s, PostgreSQL 18.7 and DuckDB 2.0.1 on the course's world) writes `lesson14/l14.json`. The page quotes that run; a new run moves the times. `lesson14/code_*.py` are the programs printed on the page, `lesson14/build_data.py` fills in their output and writes `parts/50_js_cs_data.js`; the minutes stand in `lesson14/time.txt`.
 - **Parts:** `03_cs_css`, `10_header`, `20_read_a` to `20_read_c` (the lesson, prefix `cs-`), `51_js_cs_figs.js` (its figures). The old Reading is `30_tab_adv_*`, its scripts run between `21z_js_adv_on.js` and `49_js_adv_off.js`.
-- **Moved to Advanced:** everything, as A1 to A12 in the old order with all ids (`s-ml` and `s-ml-b` are linked from other pages). A8, A9, A10 and A12 are lesson 15's subject and stay until it is built.
+- **Moved to Advanced:** everything, as A1 to A12 in the old order with all ids (`s-ml` and `s-ml-b` are linked from other pages). A8, A9, A10 and A12 are lesson 15's subject and stayed until it was built (see the note of 2026-12-23 below).
 - **Corrected in Advanced:** ClickHouse keeps the first key of each 8,192 rows, not min/max; current versions of DuckDB, ClickHouse and Delta beside the measured ones; change data capture belongs to Streams and events. The Advanced and lab tabs say that their data are the earlier generator's (534 MB, `role` and `content`).
 - `lesson14/condition.py` (one day asked in three ways) was run after `measure.py` and adds to the same file.
 - `lesson14/round1.py` (measured after the first review: files with other settings, bytes of log per change, the summary table, the cast in PostgreSQL) adds "round 1".
@@ -14,6 +14,13 @@ Former title: "Analytics: columnar engines, DuckDB and the lakehouse". The secti
 - `lesson14/http_ranges.py`, run on 2026-12-23, adds "http": DuckDB 2.0.1 with its official signed httpfs extension (f71cfdb4bf, repository `core`), against a range server on 127.0.0.1. One day: 2 requests, 757,048 bytes, 3 of 3 runs. The puzzle: 87 to 142 requests and 33.0 to 77.3 MB in 10 runs with one thread, 99 requests and 67.6 MB in 5 of 5 runs with four; with `parquet_prefetch_column_gap = 0`, 165 requests and 14,960,275 bytes, 3 of 3. The reviewer saw 60 to 77 MB. The extension and the server were removed afterwards.
 - **Ledger:** 458 units: core 381, depth 25, volatile 21, fat 31, problems 0. The labels are those of the old page, whose text is whole in Advanced; 10 keys follow renamed lines, and one breadcrumb became fat.
 - **Checks:** `python3 src/lesson14/check_numbers.py`, `node src/test_page.mjs [folder]` (the lesson), `node src/check_page.mjs` and `node src/check_stages.mjs [folder]` (Advanced and lab), `python3 html_utils/term_order.py <page>`.
+
+## 2026-12-23: the warehouse and lakehouse parts left for lesson 15
+Lesson 15, "Warehouses and the lakehouse" (`../warehouses_and_the_lakehouse`), owns them now; two copies would drift apart. Before deleting, every sentence, number and link was compared with lesson 15's sources: nothing was missing there.
+- **Left:** A8 (warehouses), A9 (table formats), A10 (ELT, dbt), A12 (dated versions and prices): `30_tab_adv_i`, `j`, `k`, `m`; the scripts `33_js_ice.js`, `46_js_ice.js`; "small files" and "warehouse bill" in `23_js_rd_charts.js`; storage apart from compute, the commit race and ETL against ELT in `27_js_rd_figs.js`; the keys `ice`, `delta`, `small`, `compaction` of `22_js_data.js`; `img/`. In lesson 15's Advanced tab they are A1 to A7.
+- **Stayed:** short pointers with all the old section ids (`30_tab_adv_i`, `m`); the numbering, so A11 (`s-ml`) is still A11; `measure/`, `inputs/` and `recompute.py`, which lesson 15 names as its source.
+- **Ledger:** 134 units are owned by lesson 15 (three keys follow its wording). The sections below describe the page before this.
+- **Advanced tab:** 58 minutes before, 40 after, closed boxes included.
 
 # The page before lesson 14
 

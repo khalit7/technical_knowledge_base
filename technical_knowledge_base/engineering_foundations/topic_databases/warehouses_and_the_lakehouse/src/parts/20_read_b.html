@@ -1,0 +1,161 @@
+<section id="lh-tf">
+<h2><span class="num">3</span>The table format: a list of files, and one pointer</h2>
+<p class="lh-def"><b>Table format</b>: rules for keeping, beside the data files, a <b>list</b> of the files that make up the table, and one <b>pointer</b> to the list that counts now.</p>
+</section>
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card s3stick" id="lh-fig-a">
+<div class="lh-ttl">New files, a new list, then one move of the pointer</div>
+<div class="lh-fig" id="lh-dr-a"></div>
+<div class="an-ctl" id="lh-ctl-a"></div>
+<p class="lh-cap">Top: the pointer. Middle: the lists, with the letters of their files. Bottom: the files, with the numbers of their messages. Blue: what counts now. Orange and dashed: written, but the pointer does not lead there. Grey: old.</p>
+</div></div></div><div class="s3L">
+<section>
+<p>The store changes one thing in one step. So let everything hang on one thing. Take the course's eight small messages, two in each file. Lucia wrote message 5. In the drawing the letters are files, and the numbers in them are messages:</p>
+<ol class="sx" id="lh-sx-a">
+<li><b>Start.</b> Three files, a, b and c, with six messages. List 3 names them, and the pointer says: list 3.</li>
+<li><b>Append messages 7 and 8: prepare.</b> The writer puts a new file d, then a new list, 4: a, b, c, d. The pointer still says 3, so nobody sees file d.</li>
+<li><b>Append: the one step.</b> The pointer moves to list 4. A reader who starts now follows it and gets eight messages.</li>
+<li><b>Delete Lucia's message: prepare.</b> It lies in file c, together with message 6. The writer puts a new file e with message 6 alone, and list 5: a, b, e, d. Three files are used again, one is replaced. File c is not touched.</li>
+<li><b>Delete: the one step.</b> The pointer moves to list 5.</li>
+<li><b>Two readers.</b> The one that started at step 3 still reads list 4: eight messages. One that starts now reads list 5: seven. Both totals are right, each for its moment.</li>
+</ol>
+<p>Two rules carry all of this. <b>A file that has been written is never changed</b>, neither a data file nor a list. And <b>a reader follows the pointer once</b>, at the start, and then keeps to its list.</p>
+<p>Moving the pointer is the <b>commit</b>: before it nothing has happened, after it everything has. That is the answer to the puzzle in one sentence: <b>the notebook asked the folder, which has no moment of change; it must ask the pointer, which has.</b></p>
+<p class="lh-slogan">Files that never change, and one pointer that moves.</p>
+</section>
+</div></div>
+
+<section id="lh-code">
+<h3>The same in Python</h3>
+<p>There are three well-known table formats: <b>Apache Iceberg</b>, <b>Delta Lake</b> and <b>Apache Hudi</b>. We use Iceberg with its Python library (<code>pip install "pyiceberg[pyarrow,sql-sqlite]"</code>). The place that keeps the pointer is called the <b>catalog</b>. Here it is a small SQLite database; in a company it is a service.</p>
+<details class="lh-why"><summary>How does Delta Lake keep its list?</summary><p>As numbered files, each with the changes of one commit ("add file d", "remove file c"). A reader adds them up, and creating the next number is the commit ({{Advanced, A4|#t-adv}}).</p></details>
+<p>The program makes the four files, deletes Lucia's chat (its <code>chat_id</code> is 3), and lets two readers count: <code>scan()</code> asks the pointer for the list and reads its files, and DuckDB counts the rows.</p>
+<pre class="lh-code">@@FILE lake_1.py@@</pre>
+<pre class="lh-code lh-out">@@OUT 1@@</pre>
+<p>The pointer is one row in the catalog, and moving it is one <code>UPDATE</code> of that row.</p>
+<details class="lh-why"><summary>Which files stand on each list? (four more lines of Python)</summary>
+<pre class="lh-code">@@FILE look.py@@</pre>
+<pre class="lh-code lh-out">@@OUT look@@</pre>
+<p>These are the lists 4 and 5 of the drawing, with file c replaced by file e. The last line is the file that the pointer names; the long part of its name is random.</p></details>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="lh-lay">
+<h3>What a list is made of</h3>
+<p>In our drawing a list is one box. On the disk Iceberg cuts it into three kinds of files:</p>
+<ul>
+<li>the <b>top file</b> (<code>metadata.json</code>): the columns of the table, and one entry for each version of the table that it still keeps. The pointer names this file.</li>
+<li>for each commit a <b>short list</b> (a <i>manifest list</i>): it names the parts.</li>
+<li>the <b>parts</b> (<i>manifests</i>): each names some data files. Short lists and parts have names that end in <code>.avro</code>.</li>
+</ul>
+<p>Why so many? Suppose a table has 428 files and one is added. The new part names only the new file. The new short list names this part and the old ones, so the 428 names are not written again. A commit like this writes three small files: a part, a short list, and a top file with one entry more than the last.</p>
+<p>We go on saying "the list" for all three together.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="lh-ttl">Three commits, each with one new data file</div>
+<div class="lh-fig" id="lh-lay3"></div>
+<p class="lh-cap">Orange: written by the third commit. Lines: how a reader gets from the pointer to the data. The two older top files are out of date; no line leads to them.</p>
+</div></div></div></div>
+
+<section id="lh-again">
+<h3>The puzzle again, with a list</h3>
+<p>Now with the 428 real files. Iceberg can take over files that already exist: it read their footers and wrote a list, about 146,000 bytes in all. Then the same deletion, stopped at the same moments. This time two notebooks count, one through the table and one through the folder:</p>
+<div class="tw"><table class="lh-t"><thead><tr><th>moment</th><th class="n">through the table</th><th class="n">through the folder</th></tr></thead><tbody>
+<tr><td>before</td><td class="n">10,000,000</td><td class="n">10,000,000</td></tr>
+<tr class="on"><td>7 new files written, pointer not moved</td><td class="n">10,000,000</td><td class="n">10,193,045</td></tr>
+<tr><td>pointer moved</td><td class="n">9,999,954</td><td class="n">10,193,045</td></tr>
+</tbody></table></div>
+<p>The new list has 428 files again: 421 used again and 7 new. But the 7 old files are still in the folder, so whoever counts the folder is now wrong all the time. <b>Once a folder is a table, read it through the table</b>, never with <code>*.parquet</code>.</p>
+<h3>The list also names the columns</h3>
+<p>The list also says which columns the table has. We added the column <code>language</code>. That was a commit too: it wrote a new top file, and no data file at all. A reader who asks for 1 September gets its 27,221 messages with <code>language</code> NULL, because the old files do not have it. No reader has to know an option.</p>
+<div class="lh-chk"><b>Check yourself.</b> The deletion job crashes after it has written 5 of its 7 new files. What do readers see, and what has to be cleaned up?<details><summary>Answer</summary><p>Readers see the old list, whole and right: the pointer never moved. The 5 new files lie in the store and no list names them. They cost space until a clean-up removes them (section 4). The job simply starts again.</p></details></div>
+<p>A data lake whose files are kept as tables in this way is called a <b>lakehouse</b>: open files that any program can read, with tables as dependable as those in a warehouse.</p>
+<div class="lh-recap"><div class="k">So far</div><p>A change writes new files and a new list, and one move of a pointer makes it count. Readers keep the list they started with. <b>Next:</b> the old list and the old files are still there. What are they good for, and what do they mean for Lucia?</p></div>
+</section>
+
+<section id="lh-snap">
+<h2><span class="num">4</span>The snapshot: the table as it was, and data that is not gone</h2>
+<p class="lh-def"><b>Snapshot</b>: the whole table as one list describes it. Every commit that changes the data makes a new one, and the old ones stay until somebody removes them.</p>
+</section>
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card s3stick" id="lh-fig-b">
+<div class="lh-ttl">Five steps until message 5 is gone</div>
+<div class="lh-fig" id="lh-dr-b"></div>
+<div class="an-ctl" id="lh-ctl-b"></div>
+<p class="lh-cap">Top: the pointer. Middle: the lists, with the letters of their files. Bottom: the files, with the numbers of their messages. Blue: what counts now. Orange and dashed: written, but the pointer does not lead there. Grey: old. The orange frame marks the file with message 5. Lists 1 to 3 are not drawn.</p>
+</div></div></div><div class="s3L">
+<section>
+<p>In {{lesson 9|n:3ef5c17b0d0d8155aa64ddeb09da144e}} a snapshot was what a statement sees (at REPEATABLE READ, a whole transaction), and it ended with it. Here it has a number and stays. It is no copy of the data: lists 4 and 5 share three of their four files. So you can ask: <b>what did the table say yesterday?</b> This is called <b>time travel</b>.</p>
+<ol class="sx" id="lh-sx-b">
+<li><b>Delete.</b> The pointer says list 5: seven messages, without Lucia's message 5. But list 4 is still there, and so is file c. A reader who names list 4 gets eight messages, with Lucia's.</li>
+<li><b>The next append.</b> In a real table it is tonight's. Here it has no rows, so list 6 names the same files as list 5. It is a step because list 5 still carries a note about file c, and list 6 does not (more below).</li>
+<li><b>Expire.</b> We tell the table to forget all lists but the last one. Nobody can ask for list 4 any more, but file c is still in the store.</li>
+<li><b>Remove the old data files.</b> The one list that we keep does not name file c, so it can be deleted.</li>
+<li><b>Remove the old list files.</b> They hold a few values from the data. Only now does no file of the table hold anything of message 5.</li>
+</ol>
+<p>To <b>expire</b> a snapshot means to take it out of the table's history. The program goes on where the last one ended, after step 1:</p>
+<pre class="lh-code">@@FILE lake_2.py@@</pre>
+<pre class="lh-code lh-out">@@OUT 2@@</pre>
+<p><code>[5, 6]</code> is Lucia's file, <code>[6]</code> its replacement. After expiring, both are still there. The loop removes <code>[5, 6]</code> and the old list files. Six files of the list are left: the top file, one short list, and four parts, because each of the four data files came with a commit of its own.</p>
+<p>Each snapshot also has its time, so "yesterday" is the last one before midnight.</p>
+<p>Whether expiring also removes the files depends on the program. pyiceberg 0.12.0 only forgets the snapshots, as you see. Iceberg's main library, which Spark uses, also deletes the data files that no snapshot needs any more.</p>
+<h3>Lucia's request, in the big table</h3>
+<p>The same five steps on the 428 files. We count what still holds or names her messages; a "part" is the piece of a list that names data files.</p>
+<div class="tw"><table class="lh-t lh-wr"><thead><tr><th>after</th><th class="n">her messages in the table</th><th class="n">data files that hold them</th><th class="n">parts of lists that name these files</th></tr></thead><tbody>
+<tr><td>1 the delete</td><td class="n">0</td><td class="n">7</td><td class="n">2, one on the newest list</td></tr>
+<tr><td>2 the next append</td><td class="n">0</td><td class="n">7</td><td class="n">2, none on the newest list</td></tr>
+<tr><td>3 expiring the old snapshots</td><td class="n">0</td><td class="n">7</td><td class="n">2, both of expired snapshots</td></tr>
+<tr><td>4 removing the data files that no kept snapshot needs</td><td class="n">0</td><td class="n">0</td><td class="n">2, both of expired snapshots</td></tr>
+<tr class="on"><td>5 removing the old list files</td><td class="n">0</td><td class="n">0</td><td class="n">0</td></tr>
+</tbody></table></div>
+<p><b>Why step 5?</b> For each file the list keeps the smallest and the largest value of each column (section 6 shows what for). For the text of the messages that is the beginning of two real messages. So the two parts that name her old files can hold a piece of what Lucia wrote: one part of the old list, and one that the delete itself wrote.</p>
+<p><b>Why step 2?</b> Because of that second part. The delete notes there which files it replaced, so that another writer can see it (section 5). The note has the same two values, and right after the delete it belongs to the newest list, which step 5 must keep. In pyiceberg the next append leaves the note out. Other programs may keep it longer, until they write that part of the list anew.</p>
+<p>So "deleted" in a lakehouse first means "not on the current list". A request like Lucia's needs all five steps, and a date by which they are done. The first three need this order; steps 4 and 5 can change places or run together, as in our loop. Then look at the other copies: the product's database, its backups, earlier exports, and old versions that the object store itself may keep.</p>
+<p class="small">This is so when a delete writes the file anew, as here. Iceberg can also leave the file and only mark the row as deleted. Then the current list still names the file with her text, and you must first have the marked files written anew.</p>
+<p>Keep old snapshots long enough for the slowest reader and for repairs, short enough for deletion. Iceberg's default is 5 days, but some job has to run the clean-up.</p>
+<details class="lh-why"><summary>Why not remove every file that no list names, at once?</summary><p>Because a writer that is at work right now has also written files that no list names yet. Remove them, and its commit will name files that are gone. Iceberg's documentation calls this dangerous. Its own procedure for such left-over files (<b>orphan files</b>) takes only files older than 3 days, unless you change it. And a reader that started before the expiry may still need an old file.</p><p>What does a list hold of a message? For a text column, by default, the first 16 characters of the smallest text in each file. (Of the largest too, with the last character raised by one, so that the cut value is surely not too small.) Our big table's list has <code>A photo of the f</code> for one of its files: the beginning of somebody's message.</p></details>
+<div class="lh-recap"><div class="k">So far</div><p>Each commit leaves a snapshot: good for "as of yesterday", bad for "forget me" until it is expired and its files are removed. <b>Next:</b> what if two jobs commit at the same time?</p></div>
+</section>
+</div></div>
+
+<section id="lh-occ">
+<h2><span class="num">5</span>Optimistic concurrency: two writers and one pointer</h2>
+<p class="lh-def"><b>Optimistic concurrency</b>: no writer waits for another, and nothing stays locked while they prepare. At the commit it is checked whether somebody else was faster. If so, try again.</p>
+</section>
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card s3stick" id="lh-fig-c">
+<div class="lh-ttl">The pointer moves only from the list you started with</div>
+<div class="lh-fig" id="lh-dr-c"></div>
+<div class="an-ctl" id="lh-ctl-c"></div>
+<p class="lh-cap">Top: the pointer. Middle: the lists, with the letters of their files. Bottom: the files, with the numbers of their messages. Blue: what counts now. Orange and dashed: written, but the pointer does not lead there. Grey: old. "1: list 7" is the list that writer 1 prepared.</p>
+</div></div></div><div class="s3L">
+<section>
+<p>Without a check, two writers would lose an update again, this time in the list. Both read list 6. One adds file f and moves the pointer to its list. The other adds file g and moves the pointer to <i>its</i> list, on which f is missing. So the catalog accepts a move only under one condition: the pointer still stands where the writer started. In a database, the last step can be written like this:</p>
+<pre class="lh-code">UPDATE tables SET pointer = 'list 7'
+WHERE table_name = 'messages'
+  AND pointer = 'list 6';   -- nobody moved it since I looked</pre>
+<p>One row changed: the commit counts. No row changed: somebody else was first. (The names are shortened. The row is locked only for this one statement, as in lesson 9.)</p>
+<ol class="sx" id="lh-sx-c">
+<li><b>Both start from list 6.</b> Writer 1 wants to add message 9, writer 2 message 10. Neither waits for the other.</li>
+<li><b>Both prepare.</b> Writer 1 puts file f and a list: a, b, e, d, f. Writer 2 puts file g and a list: a, b, e, d, g. Each calls its list 7.</li>
+<li><b>Writer 1 asks first.</b> "Move from 6 to my 7." The pointer is still at 6, so it moves.</li>
+<li><b>Writer 2 asks.</b> "Move from 6 to my 7." The pointer is at 7 now: refused. Nothing in the table has changed.</li>
+<li><b>Writer 2 tries again.</b> It reads list 7 and writes list 8: a, b, e, d, f, g. File g is already there and can be used again. "Move from 7 to 8": accepted.</li>
+</ol>
+<p>The program goes on. The library's own second try is off (<code>commit.retry.num-retries</code> in the first program), so that you can see the refusal:</p>
+<pre class="lh-code">@@FILE lake_3.py@@</pre>
+<pre class="lh-code lh-out">@@OUT 3@@</pre>
+<p>The last line shows <code>[10]</code> twice. Our second try was a second <code>append</code>, so it wrote message 10 into a new file. The file of the refused try is still there, on no list: a left-over for the clean-up.</p>
+<details class="lh-why"><summary>What exactly does pyiceberg check?</summary><p>Two things. First it reads the table again and compares: is the newest snapshot still the one that this writer started from? If not, it refuses at once; that was the refusal in our program. Then it runs the <code>UPDATE</code> with the condition on the pointer, which it has just read. This second check catches a writer who commits in the short moment between the two. If somebody has only added a column meanwhile, there is no new snapshot, and the append goes through.</p><p>Without our setting pyiceberg tries up to four more times by itself, and then it does use the first file again.</p></details>
+<h3>Two programs at the same time</h3>
+<p>Two programs each appended 100 messages 20 times to one table. We ran it five times. All five rounds ended with 40 × 100 = 4,000 messages: none was lost. Between 1 and 7 commits were refused in each round, and our programs tried them again; the number depends on chance.</p>
+<h3>When trying again is not enough</h3>
+<p>Adding a file fits onto any list. A deletion does not. Take list 4 again, with messages 5 and 6 in file c:</p>
+<ol>
+<li>Writer 1 deletes message 5. Its new file e holds message 6.</li>
+<li>Writer 2 started from list 4 too and deletes message 6. Its new file h holds message 5.</li>
+<li>Writer 1 commits: a, b, e, d. File c is off the list.</li>
+<li>Writer 2 may not just add its file h to the new list: h holds message 5, which writer 1 has deleted.</li>
+</ol>
+<p>So the library looks at what changed meanwhile: which files are new, and which ones a list notes as replaced. (For this the delete wrote its note in section 4.) File e is new and holds message 6, the very message that writer 2 wants to delete: refused (<code>ValidationException</code>). The note about file c alone would have been enough too. With the retries off, as in our program, the library does not compare at all: the newest snapshot is another one, so you get the <code>CommitFailedException</code> you have seen. Your program has to do writer 2's <b>whole work</b> again from the current files: message 6 is now in file e, alone, so the new list simply leaves e out.</p>
+<p>As in lesson 9, the first who commits wins, and the other repeats. It works well when writers rarely meet. For thousands of small changes a second you want a database such as PostgreSQL.</p>
+<div class="lh-recap"><div class="k">So far</div><p>One condition on one pointer keeps two writers apart, without a lock. All three gaps of the folder are closed. <b>Next:</b> the list knows every file. Can it also say which ones a question needs?</p></div>
+</section>
+</div></div>

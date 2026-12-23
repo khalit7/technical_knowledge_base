@@ -37,7 +37,7 @@ ok('version 2', [mb(abs(N['version 2'][c][1] - N['as printed'][c][1])) for c in 
 u = N['pg']; f5 = u['message 5,000,000: first change after a checkpoint, then again']; ok('log', f5[0] == 35648 and (min(f5[1:]), max(f5[1:])) == (112, 168) and [int(u[a]['median']) for a in u if a.startswith('5,000')] == [15928, 176] and u['summary table'] == {'rows': 856, 'pages as made': 8}, '15,928')
 for c in ('puzzle', 'footer', 'log', 'pandas', 'models'):
     if html.escape(D['code'][c], quote=False).strip() not in P: bad += 1; print('output of', c)
-for t in ('only as long as it keeps a snapshot', 'stores the first key of each block of 8,192 rows', 'Its numbers are from other data', *('This was section %d.' % i for i in range(1, 13))):
+for t in ('only as long as it keeps a snapshot', 'stores the first key of each block of 8,192 rows', 'Its numbers are from other data', *('This was section %d.' % i for i in (1, 2, 3, 4, 5, 6, 7, 11))):
     if t not in ADV: bad += 1; print('ADVANCED, missing:', t)
 for t in ('id="s-ml"', 'id="s-ml-b"'):
     if ADV.count(t) != 1: bad += 1; print('ID', t)

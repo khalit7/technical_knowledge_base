@@ -1,0 +1,116 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="lh-nav">
+<a href="#lh-start">Start</a><a href="#lh-wh">1 The warehouse</a><a href="#lh-obj">2 The data lake</a><a href="#lh-gap">What a folder lacks</a><a href="#lh-tf">3 The table format</a><a href="#lh-snap">4 The snapshot</a><a href="#lh-occ">5 Two writers</a><a href="#lh-skip">6 Skipping files</a><a href="#lh-small">7 Compaction</a><a href="#lh-get">How data gets there</a><a href="#lh-which">Which one, when?</a><a href="#lh-real">In a real system</a><a href="#lh-end">Summary</a><a href="#lh-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="lh-start">
+<h2>Whole files, wrong total</h2>
+<p><b>Where we are.</b> People talk to an AI model in a chat product, and PostgreSQL keeps the messages. In {{lesson 14|n:3ef5c17b0d0d8157814ec5dd8a0d4fb5}} we made a copy for questions over everything: every night, yesterday's messages go into a <b>Parquet</b> file, which stores them column by column. DuckDB reads such files directly.</p>
+<p class="small">This lesson is marked <b>wider</b>: useful, and good to have for an interview, but no core lesson after it needs it.</p>
+<p><b>The puzzle.</b> After 14 months there are 428 files in one folder, one for each day that has messages, with 10,000,000 messages. A notebook counts them:</p>
+<pre class="lh-code">SELECT count(*) FROM 'nights/*.parquet';</pre>
+<p>Now Lucia asks for all her messages to be deleted. She wrote and received 46, on 7 different days. A Parquet file is not made to be changed in the middle (lesson 14), so a job writes new files:</p>
+<ol>
+<li>For each of the 7 days, write a new file without her messages.</li>
+<li>When all 7 are written, remove the 7 old files.</li>
+</ol>
+<p>The notebook counts three times: before the job, between the two steps, and after it.</p>
+<div class="tw"><table class="lh-t"><thead><tr><th>the notebook counts</th><th class="n">messages</th></tr></thead><tbody>
+<tr><td>before the job</td><td class="n">10,000,000</td></tr>
+<tr class="on"><td>between step 1 and step 2</td><td class="n">10,193,045</td></tr>
+<tr><td>after the job</td><td class="n">9,999,954</td></tr>
+</tbody></table></div>
+<p>The first and the last number are right: 10,000,000 − 46 = 9,999,954. The one in the middle was never true. No error appeared, and no file is damaged. <b>How can a folder of whole files give a wrong answer, and how do you prevent it?</b></p>
+<p><b>At the end you can</b> say what the words <i>warehouse</i>, <i>lake</i> and <i>lakehouse</i> stand for, make a table out of a folder of files, read it as it was yesterday, say when deleted data is really gone, and decide whether you need any of it.</p>
+<nav class="lh-core" aria-label="This lesson's core ideas"><b>This lesson's 7 core ideas:</b>
+<ol><li><a href="#lh-wh">The data warehouse</a></li><li><a href="#lh-obj">The object store and the data lake</a></li><li><a href="#lh-tf">The table format</a></li><li><a href="#lh-snap">The snapshot</a></li><li><a href="#lh-occ">Optimistic concurrency</a></li><li><a href="#lh-skip">Skipping files</a></li><li><a href="#lh-small">Compaction</a></li></ol></nav>
+<p class="small">You need {{lesson 14|n:3ef5c17b0d0d8157814ec5dd8a0d4fb5}} (Parquet and DuckDB). Three ideas from {{lesson 7|n:43f5c17b0d0d81f78d2ae4e3593ad6d3}} and {{lesson 9|n:3ef5c17b0d0d8155aa64ddeb09da144e}} come back in a sentence each. "Check yourself" and "Why?" boxes are optional. 1 MB is 1,000,000 bytes. We generated the messages; in the big tables the users are called user1, user2 and so on, and Lucia is the one with id 3, as in the small tables.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="lh-ttl">The same 7 days at the three moments</div>
+<div class="lh-fig" id="lh-puz"></div>
+<p class="lh-cap">Each square is the file of one day; the other 421 files are not drawn. Blue: an old file. Orange: a new file, without Lucia's messages. Between the two steps both stand in the folder, and the notebook counts both.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="lh-wh">
+<h2><span class="num">1</span>The data warehouse: a second database for questions over everything</h2>
+<p class="lh-def"><b>Data warehouse</b>: a database for questions over everything, apart from the product's own. It stores columns, and gets its data as copies from the product's database and other sources.</p>
+<p>Our folder is a small, home-made version of this. Many companies buy it as a service: Snowflake, BigQuery and Amazon Redshift are the best-known. One idea makes them attractive. A small example (the numbers are invented):</p>
+<p>A report over all messages runs once a day. One machine needs 10 minutes for it.</p>
+<p><b>One server of your own.</b> The table lies on the server's disk. No other machine can reach that disk, so the server is left running all day. We count in <b>machine-minutes</b>: one machine that is switched on for one minute, whether it works or waits.</p>
+<p class="lh-calc">24 × 60 = 1,440 machine-minutes a day<br>10 of them work, 1,430 wait</p>
+<p><b>Storage apart from compute.</b> Now the files lie in a shared store that every machine can reach over the network. A machine is rented when the question comes and given back after it:</p>
+<p class="lh-calc">10 machine-minutes a day<br>1,440 ÷ 10 = 144 times less</p>
+<p>And ten machines can share the work. If it divides evenly, they need 1 minute. That is again 10 machine-minutes, and the answer comes ten times sooner.</p>
+<p>That is <b>storage apart from compute</b>: the data stays in one place all the time, and the machines that calculate come and go. It has two limits:</p>
+<ul>
+<li><b>It saves only while nobody asks.</b> A screen that asks again every minute keeps a machine running all day: a started machine is billed for at least 60 seconds (Snowflake).</li>
+<li><b>Every read goes over the network.</b> So it matters even more to read only the columns and blocks that a question needs.</li>
+</ul>
+<div class="lh-recap"><div class="k">So far</div><p>A warehouse keeps the data in a shared store and rents machines for the questions. Usually you reach its files only through the warehouse itself. <b>Next:</b> what is this store, and can we use it without the warehouse?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="lh-ttl">One question a day: a server that waits, or machines for some minutes</div>
+<div class="lh-fig" id="lh-whf"></div>
+<p class="lh-cap">Top: the disk belongs to one server, which runs 1,440 minutes for 10 minutes of work. Bottom: the files lie in a shared store; ten machines read them for one minute each and are given back.</p>
+</div></div></div></div>
+
+<section id="lh-obj">
+<h2><span class="num">2</span>The object store and the data lake: files that every program can read</h2>
+<p class="lh-def"><b>Object store</b>: a service that keeps whole files, called <b>objects</b>, by name, and is reached over the network. The best-known is Amazon S3.</p>
+<p>It is not a disk. A program can ask it for four things:</p>
+<div class="tw"><table class="lh-t"><thead><tr><th>request</th><th>example</th></tr></thead><tbody>
+<tr><td><b>put</b> a whole object</td><td><code>put nights/messages_2025-06-23.parquet</code>, with all its bytes</td></tr>
+<tr><td><b>get</b> an object, or a range of its bytes</td><td><code>get</code> only its last bytes: there lies the <b>footer</b>, a Parquet file's table of contents</td></tr>
+<tr><td><b>list</b> names</td><td>all names that begin with <code>nights/</code></td></tr>
+<tr><td><b>delete</b> an object</td><td><code>delete nights/messages_2025-06-23.parquet</code></td></tr>
+</tbody></table></div>
+<p>A range of bytes is all that a Parquet reader needs: first the footer, then the column chunks it wants (a <b>column chunk</b> is one column's piece in a block of rows, lesson 14). So DuckDB, your own Python program, Spark (a program that spreads a calculation over many machines) and many warehouses can all read the same files. That is a <b>data lake</b>: files in open formats such as Parquet, in an object store, for any program that can read them.</p>
+<p>The store promises one thing that helps us: a put is <b>one step for one object</b>. Who reads at the same moment gets the old object or the new one, never a mixture. And two things that it does not offer:</p>
+<ul>
+<li><b>No change inside an object.</b> To change one number you put the whole object again.</li>
+<li><b>No change of several objects in one step.</b> Amazon's documentation says it plainly: "There is no way to make atomic updates across keys." A <b>key</b> is an object's name, and <b>atomic</b> means all or nothing, as for a transaction.</li>
+</ul>
+<p>S3 does offer one more guard for a single object: a put can carry a condition, such as "only if the object is still the one I read".</p>
+<p>In this lesson a folder on our disk plays the object store: there too, one file can be replaced in one step, and seven cannot.</p>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="lh-gap">
+<h2>What a folder lacks: three things that go wrong</h2>
+<h3>Several files that belong to one change</h3>
+<p>Back to the puzzle. A program that reads a folder first asks for the names, then opens the files one by one. The 7 old files hold 193,091 messages, 46 of them Lucia's. So the 7 new ones hold 193,045, and between the steps they are counted in addition:</p>
+<p class="lh-calc">10,000,000 + 193,045 = 10,193,045</p>
+<p>Is another order better? We tried two:</p>
+<div class="tw"><table class="lh-t"><thead><tr><th>order of the job</th><th>the notebook counts in the middle</th><th class="n">messages</th></tr></thead><tbody>
+<tr><td>write 7 new, then remove 7 old</td><td>7 days twice</td><td class="n">10,193,045</td></tr>
+<tr><td>remove 7 old, then write 7 new</td><td>7 days missing: 10,000,000 − 193,091</td><td class="n">9,806,909</td></tr>
+<tr class="on"><td>give each new file the old name, one after the other</td><td>3 days new, 4 days old: 8 of her 46 messages gone</td><td class="n">9,999,992</td></tr>
+</tbody></table></div>
+<p>The last one is the best: each day is always there once. Still, 9,999,992 is a total that was never true: neither before the deletion nor after it.</p>
+<p>All three fail for the same reason: <b>the change has 7 parts, and a folder has no moment at which all 7 happen.</b></p>
+<h3>Two writers</h3>
+<p>A second user asks for deletion on the same day, and a second job starts. Both users have messages in the file of 23 June: Lucia 4, the other one 285. Both jobs use the third order, the old name. We ran the steps:</p>
+<ol>
+<li>Both jobs read the old file. Job 1 writes a file without Lucia, job 2 one without the other user.</li>
+<li>Job 1 puts its file under the old name. Left in the file: 0 of Lucia, 285 of the other.</li>
+<li>Job 2 puts its file under the same name. Left: <b>4 of Lucia</b>, 0 of the other.</li>
+</ol>
+<p>Lucia's messages are back, without any error. This is the <b>lost update</b> of {{lesson 9|n:3ef5c17b0d0d8155aa64ddeb09da144e}}: both read, both write, and the second write covers the first. (A put with a condition would have refused job 2. But it guards one object, not a change of seven.)</p>
+<h3>Which columns does the table have?</h3>
+<p>From tomorrow the export also writes a column <code>language</code>. The older files do not have it. We tried this with two small files in DuckDB, which takes the columns from the file whose name comes first:</p>
+<ul>
+<li>The older file comes first: the answer has no column <code>language</code>, and no warning.</li>
+<li>The newer file comes first: an error, because the older file lacks the column.</li>
+</ul>
+<p>There is an option to join all columns (<code>union_by_name</code>), but every reader has to know about it. The files say what is in each of them. Nobody says what the <i>table</i> is.</p>
+<div class="lh-chk"><b>Check yourself.</b> The nightly export adds just one new file each night, with a <code>put</code>. Can a notebook then get a wrong total?<details><summary>Answer</summary><p>Not from this. One file is put in one step, so the notebook sees the night or does not see it, and both are true totals: yesterday's or today's. The trouble begins with changes that take more than one file.</p></details></div>
+<div class="lh-recap"><div class="k">So far</div><p>A lake is open to every program, but a folder has no moment of change, no guard between two writers, and no agreed columns. <b>Next:</b> how do seven files change in one step, when the store can change only one?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="lh-ttl">Three orders, three wrong totals</div>
+<div class="lh-fig" id="lh-ord"></div>
+<p class="lh-cap">What a reader finds in the middle of the job. Blue: an old file. Orange: a new file. Dashed: no file for this day. From top to bottom: 10,193,045, then 9,806,909, then 9,999,992 messages. Before the job it was 10,000,000, after it 9,999,954.</p>
+</div></div></div></div>

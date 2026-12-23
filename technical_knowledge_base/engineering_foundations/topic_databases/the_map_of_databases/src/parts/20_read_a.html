@@ -1,0 +1,70 @@
+<div class="tab" id="t-read" role="tabpanel">
+<section id="md-start">
+<h2>How many databases does this product need?</h2>
+<p>The product manager of our chat product brings a list of eight wishes:</p>
+<ol class="md-wish">
+<li>"The last 50 messages of a chat, fast."</li>
+<li>"Find the chat where I asked about Karnak." (Karnak is a temple in Egypt.)</li>
+<li>"How many tokens per model, each day, over a year?"</li>
+<li>"Never lose a credit."</li>
+<li>"A limit of 20 messages a minute for each user."</li>
+<li>"Answers from our help pages."</li>
+<li>"20,000 new events a second, all day long. Keep each one for two years. We want totals for each day and kind, and every week somebody will ask for a new total." (An event is one short record of something that happened: a click, a call to a model.)</li>
+<li>"A copy that survives a fire."</li>
+</ol>
+<p>Each wish sounds like a product of its own, and for each somebody will name you one. <b>How many different databases would you run?</b> Count the kinds of database server: programs that run all the time, keep data and answer questions. A second copy of the same server is not counted again. A library inside your own program and a folder of files are none. Decide now, and write the number down. The answer stands <a href="#md-ans">at the end</a>, counted from what we measured in the lessons.</p>
+<nav class="md-core" aria-label="What is on this page"><ol>
+<li><a href="#md-course">The course on one page</a>: six ideas, and one charge on its way</li>
+<li><a href="#md-kinds">What each kind of store keeps together</a>: the main table</li>
+<li><a href="#md-choose">Five questions that choose</a>, the eight wishes, and three doors that open one way</li>
+<li><a href="#md-words">Words that are easily mixed up</a></li>
+<li><a href="#md-sym">From what you see to what you check</a></li>
+<li><a href="#md-num">Numbers worth keeping</a></li>
+</ol></nav>
+<p class="small">Our numbers come from the lessons they link to. Unless a row says otherwise: PostgreSQL 18.7 on one computer, with 10 million generated messages in 1 million chats. A page is a block of 8,192 bytes. We count pages and bytes where we can, because seconds depend on the computer. 1 MB is 1,000,000 bytes.</p>
+</section>
+
+<section id="md-course">
+<h2><span class="num">1</span>The course on one page</h2>
+<p>Almost everything in the course follows from six ideas:</p>
+<ol class="md-steps">
+<li><b>A page is the unit of reading.</b> The server reads whole pages, never single rows. So a question costs as many pages as its rows are spread over. <<4#pi-page>></li>
+<li><b>Sorted data is found in few steps.</b> An index is a sorted list with signposts above it. For 10 million messages the walk is 3 pages. <<4#pi-tree>></li>
+<li><b>The log comes first.</b> The log is a file that only grows at its end. A change is safe as soon as its short description stands there, on the disk. The table's own file follows later. <<7#wl-log>></li>
+<li><b>Old versions let readers and writers pass.</b> An UPDATE leaves the old row and writes a new one beside it. Who began earlier goes on reading the old one. Later somebody must clean up. <<10#rv-ver>></li>
+<li><b>A copy is behind</b>, unless every write waits for it. A cache, a standby (a second server that repeats the first one's log), a search engine, a file for reports: each shows what was true a moment ago, or last night. <<12#cx-inv>> and <<13#sl-rep>></li>
+<li><b>What is kept together is read together.</b> Every kind of store is one answer to the question "what should lie side by side?" <<16#ns-near>></li>
+</ol>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="md-write">
+<h3>One charge on its way through the server</h3>
+<p>An answer cost Karim 32 credits, and he has 90. The program sends one line, a transaction of its own:</p>
+<pre class="md-code">UPDATE credits SET balance = balance - 32
+WHERE user_id = 2 AND balance >= 32;</pre>
+<ol class="sx" id="sx-md">
+<li><b>Plan.</b> The planner estimates how many rows will come and takes the cheapest way: here the index on user_id. (Our test data has 100,000 users. A table of four rows would be read whole.) <<5#qp-plan>>, <<4#pi-tree>></li>
+<li><b>Find the row.</b> The index names the page and the line. What is not in memory yet is fetched from the disk. <<4#pi-index>></li>
+<li><b>Lock it.</b> The transaction puts its mark on the row. If another one's mark is there, ours waits until that one has finished, and then tests the newest balance. <<10#rv-lock>></li>
+<li><b>Write the new version.</b> 58 stands beside the 90, both in memory. At the same moment a note about it is added to the log, in memory too. <<10#rv-ver>>, <<7#wl-log>></li>
+<li><b>Commit.</b> The log goes to the disk, up to this commit. That is the wait, roughly 2 milliseconds on our computer. The file of the table still says 90. <<7#wl-commit>></li>
+<li><b>"Saved."</b> Only now the program gets its answer. If the server is killed after this, the next start repeats the log, and 58 is there. <<7#wl-rec>></li>
+<li><b>The standby repeats it.</b> The second server receives the same log a little later. Until then a reader there still sees 90. And if the first server dies before the log has left it, and the standby takes over, this charge is lost, although the program was told "saved". Only a COMMIT that waits for the standby prevents that: then the log travels before step 6. <<11#rp-fail>>, <<11#rp-stand>></li>
+<li><b>The page goes to its file.</b> At the next checkpoint, the regular writing of all changed pages, some minutes later. <<7#wl-ckpt>></li>
+<li><b>The old version is cleared away</b>, once nobody can need the 90 any more. <<10#rv-vac>></li>
+</ol>
+<p>Steps 1 to 6 come in this order; 7, 8 and 9 can change places.</p>
+<p>A question takes steps 1 and 2 only. It needs no row lock: it takes the version that its snapshot may see, a note of which transactions had finished when it began (<<10#rv-vis>>).</p>
+<p>So "the log comes first" is about the disk: there the note must stand before the answer, and before the page.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="md-wcard">
+<p class="md-ttl">Karim's 90 becomes 58: what stands where?</p>
+<div class="md-fig" id="md-wfig"></div>
+<div class="an-ctl" id="md-wctl"></div>
+<p class="md-cap">A drawing, not a measurement. Orange: what this step changes. Crossed out: the old version.</p>
+</div></div></div></div>
+<details class="md-why" id="md-all"><summary>All lessons: the question of each, and its closing sentence</summary>
+<div class="tw"><table class="md-c md-r"><thead><tr><th>Lesson</th><th>Its question</th><th>Its closing sentence</th></tr></thead><tbody>
+__COURSE__
+</tbody></table></div></details>

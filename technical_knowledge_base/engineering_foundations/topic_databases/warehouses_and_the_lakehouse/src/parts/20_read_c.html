@@ -1,0 +1,112 @@
+<div class="s3sp"><div class="s3L">
+<section id="lh-skip">
+<h2><span class="num">6</span>Skipping files: which ones must a question open?</h2>
+<p class="lh-def"><b>Skipping files</b> (also <b>file pruning</b>): the list keeps the smallest and the largest value of the columns for each file. A file that cannot hold a match is not opened.</p>
+<p>In {{lesson 14|n:3ef5c17b0d0d8157814ec5dd8a0d4fb5}} a Parquet file did this for its <b>row groups</b>, the blocks of rows inside it: smallest and largest value of each block, in the footer. The list does the same for whole files. For the four files of list 5:</p>
+<div class="tw"><table class="lh-t"><thead><tr><th>file</th><th>messages</th><th>smallest <code>sent_at</code></th><th>largest <code>sent_at</code></th><th>3 March possible?</th></tr></thead><tbody>
+<tr><td>a</td><td>1, 2</td><td>2 March, 09:00</td><td>2 March, 09:01</td><td>no</td></tr>
+<tr><td>b</td><td>3, 4</td><td>2 March, 09:05</td><td>2 March, 09:07</td><td>no</td></tr>
+<tr class="on"><td>e</td><td>6</td><td>3 March, 10:15</td><td>3 March, 10:15</td><td>yes: open it</td></tr>
+<tr class="on"><td>d</td><td>7, 8</td><td>3 March, 10:20</td><td>3 March, 10:21</td><td>yes: open it</td></tr>
+</tbody></table></div>
+<p>Why keep them twice? To read 428 footers you must open 428 files; the list has the values all in one place. The tokens of 1 September 2025, in the big table:</p>
+<div class="tw"><table class="lh-t"><thead><tr><th></th><th class="n">data files opened</th><th class="n">bytes read</th></tr></thead><tbody>
+<tr><td>all files of the folder, no list</td><td class="n">428</td><td class="n">6,577,262</td></tr>
+<tr class="on"><td>with the list</td><td class="n">1</td><td class="n">about 146,000 of the list + 54,761 of the file</td></tr>
+</tbody></table></div>
+<p>Both find 27,221 messages with 4,893,447 tokens. Without the list nearly all of the bytes are footers: DuckDB reads the last 16,384 bytes of a file to find its footer, and a smaller file whole (48 of ours are smaller). In an object store each opened file is at least one request over the network. With the list there are only 4: the top file, one short list, one part, and one data file, after a question to the catalog.</p>
+<p>And another column? All messages of chat 500,025: the list leaves 55 files, and only 4 of them hold the chat. New chats get larger numbers, but people come back to old chats days later. So the file of 7 September holds chats from 352,017 to 523,450. Chat 500,025 could be in it, but is not. A smallest and a largest value can only say "impossible" or "perhaps".</p>
+<h3>Partitioning: one day, one file</h3>
+<p>Our files are easy to skip because the export makes one for each day. What if the rows arrive mixed? Then the table can sort them into files itself. That is <b>partitioning</b>: every file holds rows with one value only, for example of one day.</p>
+<p><b>When is it worth it?</b> When most questions ask for that value, and each value fills a large file; Iceberg's own tools aim at 512 MB. So it is made for tables about a thousand times as large as ours. Our day has 0.4 MB, and all 14 months, 186 MB, would fit into one such file. We try it on our small data only to see what it does.</p>
+<p>For the test we made a new table, <code>week</code>: the messages of 1 to 7 September 2025 in mixed order. It got one more column, <code>sent_day</code>, which we filled with the date of <code>sent_at</code>. These lines stand alone, outside the program of the small table, and come before the first append:</p>
+<pre class="lh-code">from pyiceberg.transforms import IdentityTransform
+
+# The spec is the rule that sorts rows into files. "Identity":
+# take the value as it is, so one sent_day makes one file.
+with week.update_spec() as change:
+    change.add_field('sent_day', IdentityTransform())</pre>
+<p>The question: how many tokens were written on 3 September? Its condition uses only <code>sent_at</code>: from 3 September, 00:00, to before 4 September, 00:00. The rule only decides which row goes into which file; the smallest and largest <code>sent_at</code> of each file then do the skipping. In both tables one file is opened. The bytes read from it:</p>
+<div class="tw"><table class="lh-t lh-wr"><thead><tr><th>the week, written in one append</th><th class="n">files</th><th class="n"><code>sent_at</code></th><th class="n"><code>tokens</code></th><th class="n">footer</th><th class="n">together</th></tr></thead><tbody>
+<tr><td>as the rows came</td><td class="n">1</td><td class="n">1,419,094</td><td class="n">260,018</td><td class="n">16,384</td><td class="n">1,695,496</td></tr>
+<tr class="on"><td>partitioned by day</td><td class="n">7</td><td class="n">0</td><td class="n">40,985</td><td class="n">16,384</td><td class="n">57,369</td></tr>
+</tbody></table></div>
+<p>30 times fewer bytes, for two reasons:</p>
+<ul>
+<li><b>Less of <code>tokens</code>.</b> The opened file holds one day and not seven.</li>
+<li><b>Nothing of <code>sent_at</code>.</b> In the mixed file the times run from 1 to 7 September, so DuckDB must look at the time of every row. In the file of 3 September the smallest and the largest <code>sent_at</code> both meet the condition. Then every row between them meets it too, and the column need not be read.</li>
+</ul>
+<p>The tempting wrong idea is to partition by user, because "we often look up one user". On a normal day about 4,000 of our 100,000 users write, so every night would make about 4,000 tiny files. </p>
+<div class="lh-chk"><b>Check yourself.</b> Lucia's deletion had to find her messages by <code>chat_id</code>. Of the 428 files, 7 held them. Did the job open only these 7?<details><summary>Answer</summary><p>No. The list left 237 files that <i>could</i> hold one of her five chats, and the job had to look into all of them. It rewrote only 7.</p></details></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="lh-ttl">428 files: which can hold a match?</div>
+<div class="seg" id="lh-cseg"><button data-m="day" class="on">1 September</button><button data-m="chat">Chat 500,025</button></div>
+<div class="lh-fig" id="lh-cells"></div>
+<p class="lh-cap">Each square is one file, in the order of the days, line by line. Orange: opened, and it holds a match. Light orange: opened in vain. Grey: skipped by the list. 1 September: 1 file opened. Chat 500,025: 55 opened, 4 of them with a match.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="lh-small">
+<h2><span class="num">7</span>Compaction: many small files become one</h2>
+<p class="lh-def"><b>Compaction</b>: read many small files, write their rows into few large ones, and commit a new list. The rows stay the same.</p>
+<p>Your boss wants fresher numbers: not every night, but every minute. Each commit adds at least one file, so a day becomes 24 × 60 = 1,440 files. We wrote the 27,221 messages of 1 September in four ways and asked each table for the tokens per sender. (pyiceberg wrote these files; the day has 0.6 MB here, and 0.4 MB in the nightly export, which DuckDB wrote.)</p>
+<div class="tw"><table class="lh-t"><thead><tr><th>commits that day</th><th class="n">files opened</th><th class="n">bytes read from them</th><th class="n">data files, MB</th><th class="n">files of the lists, MB</th></tr></thead><tbody>
+<tr><td>1</td><td class="n">1</td><td class="n">58,261</td><td class="n">0.6</td><td class="n">0.01</td></tr>
+<tr><td>24, every hour</td><td class="n">24</td><td class="n">683,691</td><td class="n">0.7</td><td class="n">0.4</td></tr>
+<tr><td>288, every five minutes</td><td class="n">288</td><td class="n">2,403,272</td><td class="n">1.7</td><td class="n">34.1</td></tr>
+<tr class="on"><td>1,440, every minute</td><td class="n">1,440</td><td class="n">7,041,940</td><td class="n">5.5</td><td class="n">727.5</td></tr>
+</tbody></table></div>
+<p>The same answer, but three things got worse:</p>
+<ul>
+<li><b>More to open and more to read.</b> A file of one minute has about 19 rows (27,221 ÷ 1,440). For these few rows DuckDB must open it and read its footer first, 1,440 times: 7.0 MB instead of 0.06. (More than the files hold: with its cache off, DuckDB fetches a tiny file whole for the footer, then its columns again.)</li>
+<li><b>More space.</b> Every file needs its own footer, however few rows it has, and 19 rows compress less well than 27,221. Together the data takes 9 times the space: 5.5 against 0.6 MB.</li>
+<li><b>Old top files pile up.</b> Every commit writes the table's top file anew, with one entry more (section 3). At the end of the day it has 0.92 MB, and on average half of that: 1,440 times about half a megabyte is most of the 727.5 MB. The pointer leads only to the newest. The others are out of date, but by default Iceberg keeps them.</li>
+</ul>
+<p>So we wrote the 1,440 files back as one, in a normal commit. The question then read 58,261 bytes, as in the first row.</p>
+<p>It frees no space: old snapshots keep the old files. Such a table needs three regular jobs:</p>
+<ol>
+<li><b>Compact</b>: small data files become large ones.</li>
+<li><b>Expire</b> old snapshots, and remove the files that no kept snapshot needs (section 4).</li>
+<li><b>Let old top files go.</b> Expiring does not touch them. The loop of section 4 removed them too, but between two such clean-ups they pile up. A setting keeps the pile small: with <code>write.metadata.delete-after-commit.enabled</code> set to <code>true</code>, each commit deletes old ones and keeps the last 100. Then about 90 MB of top files were left.</li>
+</ol>
+<p>And your boss? Ask how fresh the numbers must be: every hour means only 24 files a day.</p>
+<div class="lh-recap"><div class="k">So far</div><p>The list lets a question skip files; days in separate files help it; tiny files and old lists undo the gain, until somebody cleans up. <b>Next:</b> how do the messages get from PostgreSQL into such a table?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="lh-ttl">One day of messages: 0.6 MB, or 733 MB</div>
+<div class="lh-fig" id="lh-sm"></div>
+<p class="lh-cap">What lies in the store after the day, in MB, all snapshots kept. Blue: data files. Orange: files of the lists. The four rows are 1, 24, 288 and 1,440 commits: 0.6, 1.1, 35.8 and 733 MB together.</p>
+</div></div></div></div>
+
+<section id="lh-get">
+<h2>How does the data get there?</h2>
+<p>There are two ways, and they differ in what happens to rows that <b>change</b>:</p>
+<ul>
+<li><b>The nightly export.</b> Yesterday's rows go across once a day ({{lesson 14|n:3ef5c17b0d0d8157814ec5dd8a0d4fb5}} has the command). It is simple, and up to a day old. A row that is changed or deleted later stays as it was in the copy, unless you export its day again.</li>
+<li><b>Change data capture.</b> A program follows PostgreSQL's log, in which every change is written down before it is made ({{lesson 7|n:43f5c17b0d0d81f78d2ae4e3593ad6d3}}), and passes on each insert, update and delete. The copy is seconds or minutes old and also learns about changes and deletions, at the price of one more program and many small commits (section 7). How it works: {{Streams and events|n:43e5c17b0d0d81a98a3febbb84097498}}.</li>
+</ul>
+<p>And where do you clean and reshape the data? Earlier a separate program did it on the way, before loading (<b>ETL</b>: extract, transform, load). Many teams today load the raw rows first, and then build the tidy tables from them with SQL, inside the warehouse or lakehouse (<b>ELT</b>). After a mistake in the SQL you run it again over the raw rows.</p>
+</section>
+
+<section id="lh-which">
+<h2>Which one, when?</h2>
+<div class="tw"><table class="lh-t"><thead><tr><th></th><th>take it when</th><th>its price</th></tr></thead><tbody>
+<tr class="on"><td><b>PostgreSQL alone</b></td><td>the questions are few, or an index or a summary table answers them ({{lesson 14|n:3ef5c17b0d0d8157814ec5dd8a0d4fb5}})</td><td>heavy questions disturb the product</td></tr>
+<tr class="on"><td><b>DuckDB on Parquet files</b></td><td>many different questions over all rows, one job that writes, data that one machine can read</td><td>a nightly job; no change of several files at once</td></tr>
+<tr><td><b>A warehouse</b></td><td>many people and teams ask, with SQL and report tools, and nobody wants to run machines</td><td>a bill for every question or minute; the data lives in one company's system</td></tr>
+<tr><td><b>A lakehouse</b></td><td>several programs (SQL, Spark, Python for training) read and change the same very large tables</td><td>a catalog to run, compaction and expiry to schedule</td></tr>
+</tbody></table></div>
+<p>For our product: <b>10 million messages need neither of the last two.</b> They are 186 MB of Parquet, and DuckDB on a laptop adds up a column in a fraction of a second.</p>
+<p><b>And Lucia's deletion, without a list?</b> The nightly job does it, as the only writer: it replaces the 7 files one after another under their old names. Who counts in between gets a total that is off by at most her 46 messages. There are no old snapshots, so her text is gone from the folder at once, and from the backups when the oldest one is thrown away. For this product that is good enough. If the total must be right at every moment, or a second program must write, that is the reason to take a table format.</p>
+</section>
+
+<section id="lh-real">
+<h2>In a real system</h2>
+<div class="lh-ml"><div class="k">Which rows did this model see?</div>
+<p>Keep training and evaluation data as versioned tables, and write the snapshot's id into the record of every training run. Then the question has an exact answer months later. Give the snapshot a name that protects it from expiry (a <b>tag</b> in Iceberg). More: {{ML platforms and workflows|n:3c65c17b0d0d81b9943cf6c72600f96b}}, and for building the data {{Data curation|n:3c65c17b0d0d811fa5ecda8d365ab00f}}.</p></div>
+<div class="lh-ml"><div class="k">The log of model calls</div>
+<p>Every call to a language model leaves a line: time, model, tokens, price, often the text. It grows quickly, and several programs want it. This is the typical first table of a lake: write it in batches of some minutes, partition it by day once a day is large enough, and compact yesterday every night.</p></div>
+<div class="lh-ml"><div class="k">A deletion request</div>
+<p>It has to reach the tagged snapshots too. And a model that was already trained on the messages does not forget them. Settle before you train what must be done then, with whoever is responsible for data protection. See {{Decontamination, PII and data governance|n:3f95c17b0d0d8100b7e4e0f96074c309}}.</p></div>
+</section>

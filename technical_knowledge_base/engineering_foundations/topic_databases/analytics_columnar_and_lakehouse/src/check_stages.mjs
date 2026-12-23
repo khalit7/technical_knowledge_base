@@ -11,7 +11,7 @@ const puppeteer = require('puppeteer');
 const file = 'file://' + path.resolve(here, '../index.html'), shots = process.argv[2] || path.resolve(here, '../.shots');
 const STAGES = ['stg-hero', 'stg-vec', 'stg-ch'];
 // [card, controls, {mode: step list}, mode buttons, data attribute]
-const ANIMS = [['prCard', 'prCtl', { on: 'sx-pr-on', off: 'sx-pr-off' }, 'prMode', 'm'], ['occCard', 'occCtl', { one: 'sx-occ' }, null, null]];
+const ANIMS = [['prCard', 'prCtl', { on: 'sx-pr-on', off: 'sx-pr-off' }, 'prMode', 'm']];
 const MODES = { };
 const WIDGETS = [];
 const wait = ms => new Promise(r => setTimeout(r, ms));

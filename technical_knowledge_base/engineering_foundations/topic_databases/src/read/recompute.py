@@ -1,6 +1,6 @@
 """Recompute every number the Reading tab states or animates, and compare with the page.
 Run after build.sh and check_read.mjs:  python3 recompute.py   (plain Python 3, no packages)
-Sources: inputs/read_measure.json (measure_read.py), ../atlas/inputs/pg_tps.json (atlas agent), the page parts.
+Sources: inputs/read_measure.json (measure_read.py), inputs/pg_tps.json (measure_tps.py; from the atlas, which moved to lesson 18), the page parts.
 """
 import json, os, re
 H = os.path.dirname(os.path.abspath(__file__))
@@ -48,17 +48,11 @@ mini = dict(m['agg_col']['result'])['mini']
 check('mini total', mini == 80277256 and '80,277,256' in read and str(mini) in m['agg_result'])
 check('2.6 ms', round(m['agg_col']['ms_median'], 1) == 2.6 and '2.6 ms' in read)
 check('Buffers hit=12', 'shared hit=12' in read and m['lookup_idx']['nodes'][1]['hit'] == 12)
-v = 1536 * 4
-check('6,152 pgvector', v + 8 == 6152 and '6,152' in read)
-check('615 GB', round((v + 8) * 1e8 / 1e9) == 615 and 'about 615 GB' in read)
 check('1.68 MB', f"{colb / 1e6:.2f}" == '1.68' and '1.68 MB' in read, colb)
-tps = json.load(open(os.path.join(H, '..', 'atlas', 'inputs', 'pg_tps.json')))
+tps = json.load(open(os.path.join(H, 'inputs', 'pg_tps.json')))
 wt = {r['clients']: r['tps'] for r in tps['writethrough']['runs']}
 check('148 / 2,133 tps', wt[1] == 148 and wt[32] == 2133 and '148 write transactions' in read and '2,133' in read)
-# 3. the write stage (2026-10-24: the six old animations were retired to read/retired/parts; their numbers stay in the prose above;
-#    2026-11-06: the write stepper became the 3D stage stg-write, its step list sx-write; check_stages.mjs checks it plays and has one item per step)
-steps = re.findall(r'<li><b>', re.search(r'id="sx-write">(.*?)</ol>', read, re.S).group(1))
-check('write stage 11 steps', len(steps) == 11, len(steps))
+# 3. the stage (the write stage, A7 and A8 left for lesson 18 on 2026-12-23)
 check('hero stage 4 steps', len(re.findall(r'<li><b>', re.search(r'id="sx-one">(.*?)</ol>', read, re.S).group(1))) == 4)
 co = os.path.join(H, 'check_out.json')
 expect = None

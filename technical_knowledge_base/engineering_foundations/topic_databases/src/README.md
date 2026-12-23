@@ -17,7 +17,7 @@ Plan `lesson_plan.md`, course `course.md`, shared world `world/`. The title stay
 | Advanced | none | 29.6 + 0.7 |
 | SQL playground | 5.0 + 1.1 | 5.0 + 1.1 |
 | Query plans | 5.5 + 1.1 | 5.5 + 1.1 |
-| Database atlas | 24.0 + 2.3 | 24.0 + 2.3 |
+| Database atlas (moved to lesson 18 the same day) | 24.0 + 2.3 | 24.0 + 2.3 |
 | Further reading | 4.9 | 5.0 |
 
 **Round 1 (2026-12-23)**, after a newcomer and an expert review: the credits case (`l0-credits`, a ninth split; since round 2 its own section 11; the run is `world/numbers.json`, "lost update, READ COMMITTED"); section 7 shows the example before the words; the note of section 5 as real byte positions (`lesson0/note.txt`); the PostgreSQL program makes its own table and stands in an aside; SQLite's foreign keys; expert errors 1 to 9, Advanced A4 and A5 included (units).
@@ -27,6 +27,17 @@ Plan `lesson_plan.md`, course `course.md`, shared world `world/`. The title stay
 **Polish (after round 3)**: small wording only: why the second writer waits and why the one-line repair works (section 11), the INSERT explained where it first appears (section 10), Python's pieces (section 3). The comments shown in `add_message` are numbered by `make_static.mjs`; the code is the one that ran.
 
 Ledger: 486 units, core 115, depth 231 (the old Reading, now Advanced), owned 46, fat 94, problems 0. Nothing was cut; 14 units re-keyed to corrected sentences.
+
+## The overviews move to lesson 18 (2026-12-23)
+With lesson 18, "Databases: the map" (`the_map_of_databases/`), these left the front page:
+- **The Database atlas**: the tab, `parts/33_*` and `src/atlas/` (compared file by file first: the copy there has everything and is newer). `atlas/measure_tps.py` and `inputs/pg_tps.json` are now `read/measure_tps.py` and `read/inputs/pg_tps.json`, because A4 quotes the 148 and 2,133 transactions a second.
+- **Advanced**: the map (`rd-map`), one write (`rd-write`, with the 3D stage `27_js_sc_write.js`), A7 (`rd-s7`), A8 (`rd-s8`), the habits (`rd-pro`). `30_tab_adv_a` and `_f` are gone; `30_tab_adv_e` is the section "What moved" (`rd-moved`), which keeps every old id with a pointer, `t-atlas` and the eight `g-` ids included. The atlas's own `da-*` ids are on lesson 18's page.
+- **Stays, because no lesson has it** (four remarks in `rd-moved`): the rule of thumb for growing (opinion), deciding early how data ends, reading independent tests, the SQLite count.
+- **A1 to A6, SQL playground, Query plans**: unchanged but for links. `25_js_s3.js` stays for the opening's stage (`stg-one`).
+- `99_js_tabs.js`: a remembered tab that no longer exists falls back to Reading. The address `#t-atlas` opens the pointer.
+- **Minutes** (core + closed): Reading 27.1 + 5.7 (unchanged), Advanced 19.3 + 0.6 (was 29.6 + 0.7), Further reading 4.9.
+- **Ledger**: 486 units; the units that moved are `owned:` by the page that has them now, each checked against that page's text; problems 0.
+Sections below describe earlier states.
 
 ## The 2026-10-24 close: Reading rebuilt as a map (teaching contract)
 After the ten children were rebuilt to `.claude/skills/explainer-page/teaching/teaching-contract.md`, the Reading tab was rebuilt with `orchestration/briefs/rebuild-page.md`'s method as a root (`page-kinds/topic-root.md`). No new runs.
