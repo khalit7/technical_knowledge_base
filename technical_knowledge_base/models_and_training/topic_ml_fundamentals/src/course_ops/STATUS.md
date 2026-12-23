@@ -21,9 +21,9 @@ Works in the worktree ~/tech_knowledge_base_topic2 (branch topic2). Another sess
 | Lesson 11 | live (three rounds, every section at 4 or 5; id 43e5c17b0d0d8192821ac68b442967ed) | |
 | Lesson 12 | live (five rounds, every section at 4 or 5; id 43e5c17b0d0d81d8a192c7e06d75d89b) | |
 | Lesson 13 | live (four rounds, every section at 4 or 5) | |
-| Lesson 15 | live (four rounds, every section at 4 or 5) | |
+| Lesson 15 | live (four rounds, every section at 4 or 5; id 43e5c17b0d0d8141a41dd514ecd8e047) | |
 | Lesson 14 | live (six rounds, every section at 4 or 5) | |
 
 Notion ids of new pages: lesson 1 43e5c17b0d0d811a8c4ec4f2b3685ad8; lesson 2 43e5c17b0d0d81719e24dce5c50683ca.
 
-## To do when a lesson publishes
+Course finished 2026-12-23: all sixteen lessons live; `check_stale.py` finds no old title, time or dead link on its pages. Links to it on pages of other topics are listed for their owner.
