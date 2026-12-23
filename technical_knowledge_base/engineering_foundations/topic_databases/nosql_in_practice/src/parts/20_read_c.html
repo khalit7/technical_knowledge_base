@@ -1,19 +1,82 @@
-<div class="s3sp"><div class="s3R"><div class="card" id="rd-lat-card"><h4 class="vt">An index finds the rows; only storing them together makes the read one page</h4>
-<div class="seg" id="rd-lat-mode"><button data-m="seq" class="on">Postgres, no index</button><button data-m="idx">+ index on (chat_id, created_at)</button><button data-m="clu">+ rows of a chat stored together (CLUSTER)</button><button data-m="cas">Cassandra partition</button></div>
-<div class="an-ctl" id="rd-lat-ctl"></div>
-<div class="an-cnt" id="rd-lat-cnt"></div>
-<div class="rd-svg" id="rd-lat-svg"></div>
-<p class="small mute">The first three are real <code>EXPLAIN (ANALYZE, BUFFERS)</code> runs on PostgreSQL 16.2; the fourth is the same rows in Apache Cassandra 5.0.9 in a table designed for this question, read with tracing on. The strip is the table's data on disk to scale: each cell is <span id="s2-cell"></span> pages, lit cells were read. Measured: no index 19,347 page reads, 38 ms; index 57 page reads (49 table pages), 0.129 ms; after CLUSTER 9 page reads (1 table page), 0.043 ms.</p>
-<details class="raw"><summary>The real plans and the Cassandra trace</summary><pre id="rd-lat-raw"></pre></details>
-</div></div><div class="s3L">
-<section id="rd-s2">
-<h2>2. One question, four storage layouts: "the latest 50 messages of a chat"</h2>
-<p>Opening a chat is the chat product's most frequent read. The table is the root page's 1M-message table (same generator and seed) plus 20 long-running chats holding 2% of the messages, so chat 7 has <span class="meas">measured</span> <span id="s2-rows"></span> messages over <span id="s2-days"></span> days. Messages are appended in time order, so a long chat's rows end up scattered: they sit on <span id="s2-pages"></span> different 8 KB pages out of <span id="s2-heap"></span>. Predict before the steps play: with an index on <code>(chat_id, created_at)</code>, how many table pages does Postgres read for 50 rows?</p>
-<p class="small mute">Pick a layout with the buttons on the figure; its steps:</p>
-<ol class="sx" id="sx-lat-seq"></ol><ol class="sx" id="sx-lat-idx" hidden></ol><ol class="sx" id="sx-lat-clu" hidden></ol><ol class="sx" id="sx-lat-cas" hidden></ol>
-
-<p>An index tells the database <i>where</i> each of chat 7's rows is, but if they are scattered it still reads one page per row: <span id="s2-idx"></span>. Putting a chat's rows next to each other (<code>CLUSTER</code> rewrites the table in index order) makes the same 50 rows one page. That is the whole idea of a <dfn id="g-partition">partition</dfn> in a wide-column store or DynamoDB: rows one question reads together are <i>stored</i> together, sorted the way the question wants, and the layout is maintained on every write instead of by an occasional rewrite.</p>
-<div class="cost"><div class="t">What each step costs</div>The index costs a little on every insert ({{Pages and B-tree indexes|n:3cd5c17b0d0d8102bc1fd11b22606e1a}} measures it) and is the right fix in Postgres. <code>CLUSTER</code> took <span id="s2-cluster"></span> seconds here but locks the table and is not maintained: new rows land at the end again, so it is a one-off, not a design. The Cassandra table answers this question and no other: "every message by message id" needs another table.</div>
-<div class="pg-when"><div class="t">When Postgres would still do</div>Almost always, for this question: with the composite index the 50 rows came back in <span id="s2-idxms"></span> ms on the server. A partitioned store earns its place when the <i>writes</i> outgrow one machine or must survive the loss of a whole data centre, not because one read is slow. Discord described its Cassandra message store at billions of messages in January 2017 and its move to ScyllaDB at trillions in March 2023 (the system design course's {{Case files|n:43e5c17b0d0d81069f9ee581466a1cbc}} tab, "Trillions of messages"); section 6 shows their table.</div>
+<div class="s3sp"><div class="s3L">
+<section id="ns-wide">
+<h2><span class="num">4</span>The wide-column store: Cassandra</h2>
+<p>Apache Cassandra is made for many machines and very many writes. Its language, CQL, looks like SQL, and that is misleading: the important line is the primary key, and it means more than in SQL. This is the table for our question:</p>
+<pre class="ns-code">@@FILE messages_by_chat.cql@@</pre>
+<p>Read the last two lines with chat 1 in mind:</p>
+<ol>
+<li><code>(chat_id)</code>, in its own brackets, is the <b>partition key</b>. All rows with the same value are kept together, as one <b>partition</b>. Messages 1, 2, 4 and 6 form the partition of chat 1.</li>
+<li><code>sent_at, id</code> is the <b>clustering key</b>. It gives the order inside a partition. With <code>DESC</code> the newest row comes first: 6, 4, 2, 1.</li>
+</ol>
+<p>So "the latest 2 of chat 1" is: go to partition 1, read from its beginning, stop after two rows.</p>
+<pre class="ns-code">SELECT id, body FROM messages_by_chat WHERE chat_id = 1 LIMIT 2;</pre>
+<pre class="ns-code ns-out">@@CQL latest 2 of chat 1@@</pre>
+<p>There is no ORDER BY. The order was decided when the table was made. And the real chat: for the latest 50 of "Fresh bread", Cassandra's own record of the query (its <b>trace</b>) says: one partition, "Read 50 live rows" (rows that are not deleted). From the disk it takes a little more, because it reads compressed pieces of 16 KiB. At about 125 bytes a row, one piece holds about 130 of these messages.</p>
+<p class="ns-def"><b>Wide-column store</b>: a database that keeps rows in partitions. The partition key says which rows lie together, the clustering key in which order. (The name helps little: it comes from an older design in which a row could have very many columns.)</p>
+<p>Why <code>id</code> as well, when the time gives the order? The whole primary key must be different for each row. In Cassandra, an INSERT with a key that exists already is not refused: it replaces the old row without a word, because looking first would cost a read at every write. (So sending the same INSERT twice does no harm: lesson 2's idempotent write.) Without <code>id</code>, two messages of one chat with the same time would become one.</p>
+<p><b>How does it keep a chat together, when messages of all chats arrive mixed?</b> It does not look for the right place in a file at each write. First it adds the row to a log, for safety, and to a table in memory that is kept sorted. Later it writes that table out as a new sorted file. This is why its writes are quick. ({{Lesson 8, LSM-trees|n:43f5c17b0d0d81ccac97cc5c3afb42f1}}, is about this way of storing.)</p>
+<p>The price comes later. A partition can now lie in several files, and a read has to look into them and merge what it finds. So Cassandra merges the files again and again in the background, and that costs reading and writing all the time. (We measured after a merge.)</p>
 </section>
-</div></div>
+</div><div class="s3R"><div class="s3side"><div class="card s3stick">
+<div class="ns-ttl">One partition for each chat, newest message first</div>
+<div class="ns-fig" id="ns-l4"></div>
+<p class="ns-cap">The eight messages as Cassandra keeps them in <code>messages_by_chat</code>. The read begins at the front of partition 1 and stops after two rows.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ns-second">
+<h3>A second question needs a second table</h3>
+<p>The product also has a page "everything you wrote and were told", with all messages of one user over all of her chats. Emma is user 1. We ask the same table:</p>
+<pre class="ns-code">SELECT id, body FROM messages_by_chat WHERE user_id = 1;</pre>
+<pre class="ns-code ns-out" style="white-space:pre-wrap">Cannot execute this query as it might involve data filtering and thus may have unpredictable performance. If you want to execute this query despite the performance unpredictability, use ALLOW FILTERING</pre>
+<p>The rows are there, and each has its <code>user_id</code>. But they are not <i>laid out</i> by user, so Cassandra would have to look through all partitions, and it refuses. PostgreSQL would have answered slowly. </p>
+<p>On the large sample we tried <code>ALLOW FILTERING</code>: we asked for the messages of the user who owns "Fresh bread". (None of his other chats is in the sample.) To return his 587 messages, Cassandra read all 1,005,496 rows.</p>
+<p>There is another way. With an index on <code>user_id</code>, Cassandra 5.0 answered the question (587 rows). But each machine indexes only its own rows, so on many machines the question has to go to many of them. For a question that is asked rarely, that is fine. For one that the product asks all the time, the usual way is a second table with the same facts, laid out for that question:</p>
+<pre class="ns-code">@@FILE messages_by_user.cql@@
+
+SELECT id, chat_id, body FROM messages_by_user WHERE user_id = 1;</pre>
+<pre class="ns-code ns-out">@@CQL every message of Emma@@</pre>
+<p>Quick again: one partition. The price: the program now writes <b>every message twice</b>, once into each table, and has to keep the two the same. Section 6 shows how that goes wrong.</p>
+<p>This is the opposite of lesson 3, "one fact, one place": here you combine the facts when you write, not when you ask.</p>
+<div class="ns-chk"><b>Check yourself.</b> In chat 1, messages 1, 2 and 4 are from 2 March and message 6 is from 3 March. You ask <code>messages_by_chat</code>: <code>WHERE chat_id = 1 AND sent_at &gt; '2026-03-03'</code>. Allowed? And <code>WHERE chat_id = 1 AND id = 6</code>?<details><summary>Answer</summary><p>The first one, yes: it names the partition, and then a range in the order of the clustering key. It returns message 6. The second one is refused, although it names the partition: the rows are sorted by time first, so <code>id</code> alone does not say where to look. It is as in an index on two columns (lesson 4).</p></details></div>
+<div class="ns-recap"><div class="k">So far</div><p>In Cassandra the primary key <i>is</i> the layout, and each question that must be quick gets its own table. Next: the simplest store of all.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card s3stick">
+<div class="ns-ttl">The same messages again, laid out by user</div>
+<div class="ns-fig" id="ns-l4b"></div>
+<p class="ns-cap"><code>messages_by_user</code>: Emma's partition holds the messages of both her chats, newest first. Every message now exists in two tables.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ns-kv">
+<h2><span class="num">5</span>The key-value store: Redis</h2>
+<p class="ns-def"><b>Key-value store</b>: a database that knows one question: "what is stored under this key?" It works like a Python dictionary that many programs share.</p>
+<p>In Redis the value can be more than a text: a number, a list, a set. And it keeps everything <b>in memory</b>. A list for each chat answers our question. <code>RPUSH</code> adds at the right end, and <code>LRANGE chat:1 -2 -1</code> reads from the second last to the last:</p>
+<pre class="ns-code ns-out">@@OUT redis@@</pre>
+<p>For "Fresh bread" it was one command, and 7,535 bytes came back: the 50 messages, with ids, senders, times and field names (the texts alone are 3,177 bytes). The price is memory. Our sample of 1,005,496 messages took 174.8 MB, so all 10 million would take about 1.7 GB of it. If you give Redis a memory limit, it refuses new writes there or throws old values away, as you choose ({{lesson 12, Caching|n:3cd5c17b0d0d817ebd6ccadd4750c23a}}).</p>
+<p>What does it gain? For our question, little: PostgreSQL had its pages in memory too. It gains when thousands of small requests arrive each second, because it does less for each. (We did not measure that.) But for "which chats mention bread?" a program would have to read every list.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card s3stick">
+<div class="ns-ttl">One list for each chat, read from its end</div>
+<div class="ns-fig" id="ns-l5"></div>
+<p class="ns-cap">The eight messages as four Redis lists. New messages are added on the right, and the latest 2 are taken from the right.</p>
+</div></div></div></div>
+
+<section id="ns-crash">
+<h3>Is it still there after a crash?</h3>
+<p>That depends on the settings.</p>
+<ul>
+<li><b>As installed</b>, Redis only saves a copy of its whole memory from time to time, a <b>snapshot</b>. After 1,000 changes it waits five minutes.</li>
+<li><b><code>appendonly yes</code></b> switches on a log, as in lesson 7. Redis calls it the <b>append-only file</b>. A second setting says when the log is flushed to the disk: <code>appendfsync everysec</code>, once a second, or <code>appendfsync always</code>, before each answer.</li>
+</ul>
+<p>We sent 1,000 messages one after the other, got 1,000 answers, killed the server at once, started it again and counted. Three times for each setting, with the same result each time:</p>
+<div class="tw"><table class="ns-t"><thead><tr><th style="min-width:9em">setting</th><th class="n">messages left after the kill</th><th class="n">how long an answered message is only in memory</th><th class="n">writes a second, one client (rough)</th></tr></thead><tbody>
+<tr><td>as installed</td><td class="n">0 of 1,000</td><td class="n">until the next snapshot</td><td class="n">not measured</td></tr>
+<tr><td>log, <code>everysec</code></td><td class="n">1,000 of 1,000</td><td class="n">585 ms, at most 993 ms</td><td class="n">76,000</td></tr>
+<tr><td>log, <code>always</code></td><td class="n">1,000 of 1,000</td><td class="n">not at all</td><td class="n">100 to 200</td></tr>
+</tbody></table></div>
+<p>Why did <code>everysec</code> lose nothing? We killed only the program. What it had handed to the operating system was still written. If the <i>power</i> goes, about the last second of answered messages is gone. (585 ms is the middle of 40 measurements, 993 ms the largest.)</p>
+<p>Why not <code>always</code>, then? Because each write waits for the disk, as COMMIT did in lesson 7: for one client, 100 to 200 writes a second instead of 76,000.</p>
+<p>So Redis can be a database, if the log is on and the data fits. It is used most for data that may be lost, such as counters, or for a second copy of data that is safe elsewhere.</p>
+<div class="ns-recap"><div class="k">So far</div><p>Three stores, one trick: the layout is the answer. Next: the bill.</p></div>
+</section>

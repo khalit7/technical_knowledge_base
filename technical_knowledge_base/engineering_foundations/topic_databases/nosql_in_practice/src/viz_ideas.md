@@ -28,3 +28,6 @@ Rejected: a read-path stepper for Cassandra (the quorum calculator and the secti
 ## 2026-11-06
 - Built: five 3D stages (renderer v2): the six families (Fig. 1), Redis failover (Fig. 2), Cassandra write path on a ring (Fig. 3), time-series chunks (Fig. 4), a graph traversal with measured counts (Fig. 5).
 - Considered, not built: a DynamoDB partitions stage (Fig. 1's DynamoDB step and the inline lab already carry it); the latest-50 page strip in 3D (a 1D file layout reads better flat); embedded against referenced documents in 3D (sizes to scale on an axis); tombstones in a partition (a measured table says it).
+
+## Lesson 16 (2026-12-23)
+Built: eight messages in five layouts (one drawing, repeated in sections 1, 3, 4, 5), the real chat's 173 pages to scale, pages read in six layouts (stepper), killed between two writes (stepper), tokens on machines (stepper: four machines, three copies, a write to 2 of 3, a read from 2 of 3, a fifth machine). Not built: bars that compare the engines (their counters are not one unit); a circle of tokens (a line shows the same with less).

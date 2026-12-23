@@ -40,7 +40,7 @@
     }
     if(id==='ap2'){
       if(c.userPK==='e')return {k:0,op:'GetItem(PK=EMAIL#ada@example.com)',read:1,ret:1,rcu:0.5,why:'Users are keyed by email, so login is one GetItem (but every request that knows only the user id now needs a scan: see the first pattern).'};
-      if(c.emailItem==='on')return {k:2,op:'GetItem(EMAIL#...) then GetItem(USER#...)',read:2,ret:1,rcu:1,why:'A small lookup item maps the email to the user id; two GetItems in a row. The lookup item is also how you enforce unique emails: write both items in one transaction with attribute_not_exists, as measured in section 4.5.'};
+      if(c.emailItem==='on')return {k:2,op:'GetItem(EMAIL#...) then GetItem(USER#...)',read:2,ret:1,rcu:1,why:'A small lookup item maps the email to the user id; two GetItems in a row. The lookup item is also how you enforce unique emails: write both items in one transaction with attribute_not_exists, as measured in A4.'};
       return scan({ret:1,why:'Nothing is keyed by email: a scan reads the whole table to find one user. A GSI on email would also work (eventually consistent, cannot enforce uniqueness).'});
     }
     if(id==='ap3'){
@@ -56,7 +56,7 @@
         return {k:2,op:'Query(PK=CHAT#7), filter on created_at',read:longMsgs,ret:n,rcu:rcu(longMsgs,B.msg,true),why:'The chat is one partition, but nothing inside it is sorted by time: the Query reads the whole chat ('+fmt(longMsgs)+' messages) and a filter throws most away. Filters do not reduce what you pay: read units count items read, not items returned.'};
       }
       if(c.msgPK==='u')return {k:2,op:'Query(PK=USER#7), filter chat = 7',read:Math.round(perUserMsgs),ret:n,rcu:rcu(perUserMsgs,B.msg,true),why:'Messages are grouped by user, so every message of every chat of that user is read and filtered.'};
-      return scan({ret:n,why:'Each message is its own partition (keyed by message id): "the newest messages of chat 7" names no key, so DynamoDB reads every item in the table. Measured on DynamoDB Local: a Scan with this filter read '+fmt(D.scan.scanned)+' items in its first page to return '+D.scan.count+'.'});
+      return scan({ret:n,why:'Each message is its own partition (keyed by message id): "the newest messages of chat 7" names no key, so DynamoDB reads every item in the table. Measured on DynamoDB Local: a Scan with this filter, limited by our script to '+fmt(D.scan.scanned)+' items, read them all to return '+D.scan.count+'.'});
     }
     if(id==='ap6'){
       if(c.usePK==='u'&&c.useSK==='d')return {k:0,op:'Query(PK=USER#7, SK begins_with USAGE#2025-09)',read:30,ret:30,rcu:rcu(30,B.usage,true),why:'One item per user per day, all under the user\'s partition, sorted by day: one Query for the month. Each request adds its tokens with UpdateItem ADD, an atomic counter.'};
@@ -136,7 +136,7 @@
       RD.stat('Provisioned, a month',usd(prW+prR),'sized for a peak 3x the average (assumed)')+
       (cur.gsi2==='on'?RD.stat('GSI2 busiest partition',fmt(gsi2)+'/s',gsi2>1000?'<span style="color:var(--bad)">hot: over 1,000 writes a second</span>':'under the limit at this volume'):'');
     el('lab-cost-note').innerHTML='Prices for US East (N. Virginia), standard table class, read on '+P.date+': on-demand $'+P.od_wru*1e6+' per million write units and $'+P.od_rru*1e6+' per million read units; provisioned $'+P.pr_wcu_h+' per write unit-hour and $'+P.pr_rcu_h+' per read unit-hour; storage $'+P.storage_gb_month+' per GB-month (not included above). '+
-      'Each message costs '+wpm+' write units here: DynamoDB Local charged that for the transaction that puts the message and moves the chat to the top of the chat list (section 4, closed block on writes); by the documented rules, each transactional write costs 2 units per KB and moving an index entry costs 2 more. Each read of "latest 50" costs '+rpm+' read units: 50 messages of about '+B.msg+' bytes is '+Math.ceil(50*B.msg/1024)+' KB, rounded up to 4 KB blocks, halved for eventual consistency. A month is 30 days for requests and 730 hours for capacity. '+
+      'Each message costs '+wpm+' write units here: DynamoDB Local charged that for the transaction that puts the message and moves the chat to the top of the chat list (A4, closed block on writes); by the documented rules, each transactional write costs 2 units per KB and moving an index entry costs 2 more. Each read of "latest 50" costs '+rpm+' read units: 50 messages of about '+B.msg+' bytes is '+Math.ceil(50*B.msg/1024)+' KB, rounded up to 4 KB blocks, halved for eventual consistency. A month is 30 days for requests and 730 hours for capacity. '+
       'Write sharding spreads one hot key over N keys but every reader must query all N.';
   }
   ['lab-w','lab-s','lab-md','lab-rr'].forEach(id=>el(id).addEventListener('input',hot));

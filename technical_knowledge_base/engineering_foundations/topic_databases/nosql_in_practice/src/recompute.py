@@ -30,7 +30,8 @@ lit(f"about {round(lb['zincrby_ops_1client'], -2):,.0f} a second", 'ZINCRBY roun
 lit(f"{rk['top10']['buffers']} page reads, {rk['top10']['ms']} ms", 'pg top 10')
 for x in rk['rank'][1:]:
     lit(f"{x['buffers']} page reads, {x['ms']:.2f} ms", f"pg rank {x['rank']}")
-lit(f"rank {rk['rank'][1]['rank']:,}", 'pg rank of user 4242'); lit(f"rank {rk['rank'][2]['rank']:,}", 'pg rank middle')
+lit(f"with {rk['rank'][1]['rank']:,} above (so rank {rk['rank'][1]['rank'] + 1:,})", "user 4242: the SQL counts the players above, so 'rank' in rank.json is one less than the rank"); lit(f"with {rk['rank'][2]['rank']:,} above", 'pg middle')
+assert lb['sample_rank_user_4242'] == rk['rank'][1]['rank'] + 1 
 rl = r['ratelimit']
 lit(f"let {rl['naive_allowed']} of {rl['attempts']} attempts through a limit of {rl['capacity']}", 'race')
 for k in ('fixed_window_ops_1client', 'window_log_ops_1client', 'lua_ops_1client'): lit(f"{f0(rl[k])} checks/s", k)
@@ -40,7 +41,7 @@ js('#one-repl', f"{rp['lost']:,} of {rp['during_acked']:,}")
 # DynamoDB (section 4)
 L = d['load']; aps = {a['label']: a for a in d['access_patterns']}; full = aps['Wrong: one model across all chats (full Scan)']; sc = aps['Wrong: latest 50 by Scan + filter (no key)']
 lit(f"{L['users']} users, {L['chats']:,} chats, {L['messages']:,} messages, {full['scanned']:,} items in all", 'load')
-lit(f"read {sc['scanned']:,} items in its first page and returned none", 'scan+filter'); assert sc['count'] == 0
+lit(f"looked at {sc['scanned']:,} items and returned none", 'scan+filter'); assert sc['count'] == 0
 lit(f"read all {full['scanned']:,} items in {full['pages']} pages of 1 MB for {full['capacity']:,} read units", 'full scan')
 lit(f"about {d['message_item_bytes']['mean']} bytes", 'item size'); lit(f"cost {round(d['append_txn_capacity'][0]['CapacityUnits'])} write units", 'txn WRU')
 lit(f"one message put cost {round(d['put_message_capacity'])} write unit", 'put WRU')

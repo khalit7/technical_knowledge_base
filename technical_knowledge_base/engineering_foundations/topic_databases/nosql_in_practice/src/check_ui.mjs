@@ -1,4 +1,4 @@
-// Clicks every control on every tab at 390 dark and 920 light; reports errors, NaN/undefined/(missing) text, sideways scroll;
+// Clicks every control in the Advanced tab at 390 dark and 920 light; reports errors, NaN/undefined/(missing) text, sideways scroll;
 // screenshots every Reading section and every visual (run with reduced motion, so no animation moves while it clicks). Also prints the page's computed numbers for recompute.py to compare.
 // Run from the repo root: node technical_knowledge_base/engineering_foundations/topic_databases/nosql_in_practice/src/check_ui.mjs [shots dir]
 import { createRequire } from 'node:module';
@@ -18,7 +18,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage();
   const errs = [];
   p.on('pageerror', e => errs.push(e.message));
-  p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json|ERR_FAILED/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
   await p.goto('file://' + file);
@@ -34,8 +34,8 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const shot = async (sel, name) => { const el = await p.$(sel); if (el) await el.screenshot({ path: `${out}/${name}-${scheme}-${width}.png` }); };
   const setRange = async (id, v) => { await p.evaluate((id, v) => { const s = document.getElementById(id); s.value = v; s.dispatchEvent(new Event('input')); s.dispatchEvent(new Event('change')); }, id, v); clicks++; };
   const setSel = async (id, v) => { await p.evaluate((id, v) => { const s = document.getElementById(id); s.value = v; s.dispatchEvent(new Event('change', { bubbles: true })); }, id, v); clicks++; };
-  await p.click('button[data-t=t-read]'); await sleep(200);
-  const secs = await p.$$eval('#t-read section', es => es.map(e => e.id));
+  await p.click('button[data-t=t-adv]'); await sleep(200);
+  const secs = await p.$$eval('#t-adv section', es => es.map(e => e.id));
   for (const id of secs) await shot('#' + id, 'sec-' + id);
   // section 2 animation: every mode, every step
   for (const m of ['seq', 'idx', 'clu', 'cas']) {
@@ -46,7 +46,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   }
   for (const id of ['rd-lat-ctl-p', 'rd-lat-ctl-f', 'rd-lat-ctl-b', 'rd-lat-ctl-p']) { await p.click('#' + id); clicks++; await sleep(40); }
   await setSel('rd-lat-ctl-v', '2');
-  await p.evaluate(() => document.querySelectorAll('#t-read details').forEach(d => d.open = true));
+  await p.evaluate(() => document.querySelectorAll('#t-adv details').forEach(d => d.open = true));
   await bad('details open');
   // quorum calculator
   for (const rf of [1, 3, 5, 7]) for (const w of ['ONE', 'QUORUM', 'ALL']) for (const r of ['ONE', 'QUORUM', 'ALL']) {

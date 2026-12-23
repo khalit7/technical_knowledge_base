@@ -1,75 +1,196 @@
-<section id="rd-s3">
-<h2>3. Key-value in memory: Redis</h2>
-<p>Some questions are tiny and asked constantly: "has this user sent more than 20 requests this minute?", "what rank is this player?", "is there a job waiting?". <dfn id="g-redis">Redis</dfn> keeps every key and value in memory, and a value is one of a handful of <b>data structures</b>, each with its own commands. The server executes commands one at a time on a single thread, so <b>every command is atomic</b>: no other client's command runs halfway through it. Measured here: Redis 8.8.0 in its default configuration unless stated.</p>
-<div class="tw"><table>
-<tr><th>Structure</th><th>What it holds</th><th>Commands</th><th>Real uses in the chat product</th></tr>
-<tr><td>String</td><td>bytes or a number</td><td><code>SET</code>, <code>GET</code>, <code>INCR</code>, <code>SET key val NX PX 30000</code></td><td>a counter; a short lock ("only one worker summarises chat 7")</td></tr>
-<tr><td>Hash</td><td>field to value map</td><td><code>HSET</code>, <code>HGET</code>, <code>HINCRBY</code></td><td>a session; one rate-limit bucket (tokens, last refill)</td></tr>
-<tr><td>List</td><td>ordered sequence</td><td><code>LPUSH</code>, <code>BRPOP</code></td><td>a simple work queue (no acknowledgement: a crashed worker loses its job)</td></tr>
-<tr><td>Set</td><td>unique members</td><td><code>SADD</code>, <code>SISMEMBER</code></td><td>who is online in a shared chat</td></tr>
-<tr><td>Sorted set</td><td>unique members, each with a score, kept in score order</td><td><code>ZADD</code>, <code>ZINCRBY</code>, <code>ZRANGE</code>, <code>ZREVRANK</code></td><td>leaderboards; sliding-window rate limits; delayed jobs scored by run time</td></tr>
-<tr><td>Stream</td><td>an append-only log of entries with ids</td><td><code>XADD</code>, <code>XREADGROUP</code>, <code>XACK</code>, <code>XAUTOCLAIM</code></td><td>jobs with acknowledgement and redelivery (summaries, embeddings)</td></tr>
-</table></div>
-<p>Speed is mostly the round trip: one <code>GET</code> took a median <b>52.1 µs</b> (p99 121 µs) from Python, almost all of it client library and loopback, so one client does about 16,000 to 18,000 operations a second and 50 clients that <dfn id="g-pipeline">pipeline</dfn> 16 commands per round trip (send many, then read all replies) over 520,000. In production the network dominates (Jeff Dean's classic figure is 0.5 ms for a round trip inside one data centre, and Microsoft aims for under about 2 ms between availability zones: the system design course's {{Numbers to know|n:43e5c17b0d0d81069f9ee581466a1cbc}} tab), so the habit that matters is fewer round trips: pipelines, multi-key commands and scripts.</p>
-<details class="dp"><summary>Throughput measured with redis-benchmark, and what else Redis 8 ships <span class="mute">(depth)</span></summary><div class="b">
-<div class="nums" id="rd-redis-nums"></div>
-<p class="small">50 clients with one request in flight each did about 33,000 to 35,000 operations a second (<code>redis-benchmark</code>, the tool that ships with Redis). Redis 8 also ships JSON documents, vector sets, time series and a query engine in the main server; HyperLogLog (approximate counts of unique items), bitmaps and geo indexes have existed for years. Each is a reason to keep more state in a store whose durability is weaker than your database's (below).</p></div></details>
-
 <div class="s3sp"><div class="s3L">
-<h3>A leaderboard: a sorted set against a count in SQL</h3>
-<p>A <dfn id="g-zset">sorted set</dfn> is a hash table (member to score) plus a <dfn id="g-skiplist">skip list</dfn>, a sorted linked list with "express lane" links, so a member's position takes about log<sub>2</sub>(N) steps ({{Redis sorted sets|https://redis.io/docs/latest/develop/data-types/sorted-sets/}}: "most sorted set operations are O(log(n))"). In Postgres a rank is a count of the players above you, and the index visits one entry per player above. Measured with 100,000 players:</p>
-<div class="pg-when"><div class="t">When Postgres would still do</div>Top-N lists are an index read in Postgres. Exact ranks for everyone on every page view are what the sorted set is for; with a few thousand players, or ranks shown as "top 5%", Postgres (or a rank recomputed every minute) is fine.</div>
-</div>
-<div class="s3R"><div class="s3side">
-<div class="card" id="rd-lb-card"><h4 class="vt">A rank in SQL costs more the lower the player stands; in a sorted set it costs the same everywhere</h4>
-<div class="rd-svg" id="rd-lb-svg"></div>
-<p class="small mute"><span class="meas">measured</span> Postgres 16.2, index on (score DESC), <code>SELECT count(*) FROM scores WHERE score &gt; (SELECT score FROM scores WHERE user_id = $1)</code>: rank 3 took 6 page reads, rank 50,000 took 142 page reads, 4.67 ms; rank 95,359 took 266 page reads, 8.98 ms (server time). Redis <code>ZREVRANK</code>: median 91 µs wherever the player stands, from the client, so it includes the round trip. The top 10 is cheap in both: 3 page reads, 0.059 ms in Postgres, median 99 µs for <code>ZRANGE lb 0 9 REV WITHSCORES</code>. The set holds 100,000 members in 8.9 MB (about 93 bytes each, <code>MEMORY USAGE</code>) and takes score updates (<code>ZINCRBY</code>) at about 10,500 a second from one client.</p></div>
-</div></div></div>
-
-<div class="s3sp"><div class="s3L">
-<h3>Rate limiting, and why it needs atomicity</h3>
-<p>A <dfn id="g-ratelimit">rate limiter</dfn> decides, on every request, whether a user may make another one. The obvious code reads the remaining allowance, decides in the application and writes back; run by many servers at once, two requests read the same allowance before either writes, and both pass. Predict: 16 processes each make 50 attempts against an allowance of 20; how many get through?</p>
-<p>The script is a <dfn id="g-tokenbucket">token bucket</dfn>: up to <i>capacity</i> tokens, refilled at a steady rate, one taken per request, so bursts up to the capacity and a long-run average equal to the refill rate. It uses the server's clock (<code>TIME</code>) so every app server agrees on "now", and passes the bucket's name in <code>KEYS</code>, which Redis Cluster needs to route the script to the server that owns the key. Choosing among limiter algorithms and where limits sit in a system is {{Failure and defences|n:3ef5c17b0d0d8152b8dececf34196174}}'s and {{Load testing and capacity|n:3ef5c17b0d0d81458291d55d7443700c}}'s.</p>
-<details class="dp"><summary>The script verbatim, and three limiter algorithms measured on Redis <span class="mute">(depth)</span></summary><div class="b">
-<pre class="sql" id="rd-rl-script"></pre>
-<div class="tw"><table>
-<tr><th>Algorithm</th><th>Redis implementation</th><th>Measured, one client</th><th>Behaviour</th></tr>
-<tr><td>Fixed window</td><td><code>INCR user:7:&lt;minute&gt;</code> plus <code>EXPIRE</code></td><td>7,623 checks/s</td><td>cheapest; a burst at the end of one minute and the start of the next can pass twice the limit</td></tr>
-<tr><td>Sliding window log</td><td>a sorted set of request times: trim older than 60 s, add, count (in <code>MULTI</code>)</td><td>4,645 checks/s</td><td>exact; one entry per request, so memory grows with the limit</td></tr>
-<tr><td>Token bucket</td><td>the Lua script above, one hash per user</td><td>8,155 checks/s (21,147 with 8 clients)</td><td>smooth; bursts up to the capacity; two numbers per user</td></tr>
-</table></div>
-<p class="small mute">All three are round-trip bound on this laptop (one check per round trip).</p></div></details>
-</div>
-<div class="s3R"><div class="s3side">
-<div class="card" id="rd-rl-card"><h4 class="vt">Read, decide, write lets nine times the limit through; one atomic script lets exactly the limit through</h4>
-<div class="nums" id="rd-rl-nums"></div>
-<div class="rd-svg" id="rd-rl-svg"></div>
-<p class="small mute">"Read, decide, write" in the application let 188 of 800 attempts through a limit of 20. The same limit as one Lua script inside Redis let exactly <b>20</b> through, because "while executing the script, all server activities are blocked during its entire runtime" ({{Redis docs, scripting with Lua|https://redis.io/docs/latest/develop/programmability/eval-intro/}}).</p>
-</div>
-</div></div></div>
-
-<h3>Durability: what survives a crash</h3>
-<p>Redis writes to disk in two optional ways ({{Redis persistence|https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/}}). An <dfn id="g-rdb">RDB snapshot</dfn> is a point-in-time copy written by a forked child every so often ("you should be prepared to lose the latest minutes of data"). The <dfn id="g-aof">append-only file</dfn> (AOF) logs every write; with <code>appendfsync everysec</code>, the default when AOF is on, it is flushed once a second, so a power cut loses about a second of writes; with <code>always</code> it is flushed before each reply. Measured (SET throughput from <code>redis-benchmark</code>, then a writer incrementing a counter for 3 seconds before <code>kill -9</code>):</p>
-<div class="tw" id="rd-persist"></div>
-<p class="small mute">RDB only: 40,255 acknowledged, all lost (no snapshot had been taken yet); AOF everysec: 50,324 acknowledged, 0 lost. A <code>kill -9</code> is a process crash, not a power cut: the operating system still holds what Redis wrote, which is why AOF lost nothing. On macOS a flush does not force the drive's own cache, so <code>always</code> is cheaper here than on a Linux server with a real flush.</p>
-
-<div class="s3sp"><div class="s3R"><div id="stg-fo"></div></div><div class="s3L">
-<h3>Replication: acknowledged writes that vanish</h3>
-<p>Redis copies writes to its replicas <i>after</i> replying to the client: replication is <b>asynchronous</b>. Fig. 2 replays the measured run: a primary and a replica on this laptop, the replica paused (as a long garbage-collection pause or a network problem would), 10 KB writes, the primary killed, the replica promoted.</p>
-<ol class="sx" id="sx-fo">
-<li><b>In sync.</b> 1,000 writes of 10 KB acknowledged; every one reached the replica, and <code>WAIT</code> returned 1.</li>
-<li><b>The replica stalls.</b> It is paused, as a long garbage-collection pause or a network problem would stop it. The primary does not know or care.</li>
-<li><b>The primary keeps saying OK.</b> 5,000 more writes, each acknowledged to the client before it is copied; <code>WAIT 1 500</code> returned 0: no replica confirmed, and asking does not make the writes safer.</li>
-<li><b>The primary dies.</b> <code>kill -9</code> on the primary: its memory, holding every acknowledged write, is gone.</li>
-<li><b>The replica is promoted.</b> It resumes and becomes the primary with only 53 of the 5,000 acknowledged writes: 4,947 are lost although every client was told OK.</li>
+<section id="ns-lose">
+<h2><span class="num">6</span>What you give up</h2>
+<p>In section 4 the program writes each message into two tables. Emma writes message 9 in chat 1, "And for four people?". We let the program send the first INSERT and killed it before the second:</p>
+<ol class="sx" id="ns-sx-kill">
+<li><b>Before.</b> Both tables hold Emma's five messages: 6, 4, 2, 1 in chat 1, and 3 in chat 2.</li>
+<li><b>First write.</b> Message 9 is in <code>messages_by_chat</code>.</li>
+<li><b>The program dies.</b> The second write is never sent.</li>
+<li><b>Two questions, two answers.</b> The chat shows message 9. Emma's list does not. No error was raised, and nothing will repair it by itself.</li>
 </ol>
-<div class="nums" id="rd-repl-nums"></div>
-<p>The <code>WAIT 1 500</code> call after the writes returned 0: it reports how many replicas confirmed, it does not make the writes safe ("WAIT does not make Redis a strongly consistent store", {{Redis WAIT|https://redis.io/docs/latest/commands/wait/}}). Jepsen measured the same with Sentinel failover in 2013 (56% of acknowledged writes lost; root atlas). So Redis must not be the only copy of anything you cannot rebuild.</p>
-</div></div>
-
-<h3>Streams: a job queue that survives a crashed worker</h3>
-<p>A list makes a queue, but a worker that pops a job and crashes loses it. A <dfn id="g-stream">stream</dfn> is an append-only log; a <b>consumer group</b> hands each entry to one consumer and keeps it in a <b>pending entries list</b> until the consumer acknowledges it with <code>XACK</code>; another worker can claim an idle pending entry with <code>XAUTOCLAIM</code>. That is <dfn id="g-alo">at-least-once delivery</dfn>: a job can run twice, so it must be safe to repeat. Durable logs, the outbox pattern and Kafka are {{Streams and events|n:43e5c17b0d0d81a98a3febbb84097498}}'s; a Redis stream is the small version, with Redis's durability.</p>
-<details class="dp"><summary>The measured stream run with real ids <span class="mute">(depth)</span></summary><div class="b"><ol class="tight" id="rd-stream-steps"></ol></div></details>
-<div class="cost"><div class="t">What it costs</div>Memory: everything lives in RAM, plus overhead per key (93 bytes per sorted-set member above). One thread executes commands, so a slow command (a <code>KEYS *</code>, a long script, a <code>ZRANGE</code> returning a million members) stalls every client. Durability and replication are weaker than a database's by default, as measured. Redis Cluster shards keys over 16,384 hash slots, and a multi-key command or script works only when all its keys are in one slot (use hash tags such as <code>{user:7}:bucket</code>). The licence changed in 2024 and Valkey forked (dated table in <a href="#rd-depth">Depth</a>); Valkey speaks the same protocol and commands as Redis 7.2, so the code here works on both.</div>
-<div class="pg-when"><div class="t">When Postgres would still do</div>A counter updated a few times a second (<code>UPDATE ... SET n = n + 1</code> is atomic); a job queue with <code>SELECT ... FOR UPDATE SKIP LOCKED</code> (measured on {{Transactions and isolation|n:3ef5c17b0d0d8155aa64ddeb09da144e}}); a rate limit at tens of requests a second; top-N lists. Redis <i>as a cache</i> in front of Postgres (cache-aside, eviction, invalidation, stampedes) is {{Caching|n:3cd5c17b0d0d817ebd6ccadd4750c23a}}'s subject.</div>
+<p>This is the half-done charge of lesson 9 again. There, BEGIN and COMMIT made two writes one. Here each write stands alone, and the second table is a copy that nobody checks.</p>
+<p>Four things that PostgreSQL did for you are now your program's job:</p>
+<div class="tw"><table class="ns-t"><thead><tr><th>you give up</th><th>what PostgreSQL did</th><th>what we saw elsewhere</th></tr></thead><tbody>
+<tr><td><b>Constraints</b></td><td>A message for chat 99999999, which does not exist: refused, error 23503 (a foreign key is broken).</td><td>MongoDB and Cassandra stored messages for chats that do not exist. MongoDB also stored a message with the misspelt field <code>chatid</code>. (You can give MongoDB a schema that checks the fields of a document, but not that the chat exists.)</td></tr>
+<tr><td><b>Transactions over several places</b></td><td>All or none, for any tables.</td><td>Cassandra: message 9 in one table and not in the other.</td></tr>
+<tr><td><b>Joins</b></td><td>Combine facts when you ask.</td><td>Cassandra and Redis have no join; you store the combined answer. MongoDB has <code>$lookup</code>, which joins in a query.</td></tr>
+<tr><td><b>Questions that nobody planned</b></td><td>Emma's list, over two tables: 254 pages for the latest 50 of the owner of "Fresh bread". It took an index on <code>chats (user_id)</code> and no new table.</td><td>Cassandra: refused, until there is an index, which asks many machines, or a second table into which all old messages are copied.</td></tr>
+</tbody></table></div>
+<p>The 254 pages could be fewer: the server fetched all 665 messages of his 9 chats and sorted them. But it worked at once, for a question that nobody had prepared.</p>
+<p>The last row is the most expensive one in practice, because a product's questions change every month. In PostgreSQL a new question costs a query, perhaps an index. Elsewhere it often costs a new layout.</p>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card s3stick" id="ns-fig-kill">
+<div class="ns-ttl">The program dies between two writes</div>
+<div class="ns-fig" id="ns-kill"></div>
+<div class="an-ctl" id="ns-ctl-kill"></div>
+<p class="ns-cap">Cassandra 5.0.9, the two tables of section 4 after each step, newest message on the left. Only Emma's rows are drawn.</p>
+</div></div></div></div>
+
+<section id="ns-tx">
+<h3>MongoDB has transactions</h3>
+<p>"NoSQL has no transactions" was once fair. It is not true any more: MongoDB has them, over several documents. We repeated lesson 9's charge: store an answer, take 50 credits from Karim's 90, and kill the program between the two.</p>
+<div class="tw"><table class="ns-t"><thead><tr><th>MongoDB 8.0.40</th><th class="n">answers stored</th><th class="n">Karim's balance</th></tr></thead><tbody>
+<tr><td>two separate writes, killed in between</td><td class="n">1</td><td class="n">90</td></tr>
+<tr class="on"><td>both in one transaction, killed in between</td><td class="n">0</td><td class="n">90</td></tr>
+<tr><td>both in one transaction, not killed</td><td class="n">1</td><td class="n">40</td></tr>
+</tbody></table></div>
+<p>The price: a transaction must finish within a minute by default. When two of them change the same document, one gets a <code>WriteConflict</code> and has to be tried again, as with 40001 in lesson 9. One write to <i>one</i> document is always all or nothing, and cheaper. That is the best reason to embed what changes together.</p>
+<div class="ns-chk"><b>Check yourself.</b> A colleague stores chats in MongoDB and credits in PostgreSQL. An answer is saved and must be paid for. Which transaction covers both?<details><summary>Answer</summary><p>None. Each database can only promise for itself. The safe way is lesson 9's outbox: write the charge and the text of the answer into PostgreSQL in one transaction, and let a second program copy the answer to MongoDB, as often as needed. This is a hidden price of every second database.</p></details></div>
+<div class="ns-recap"><div class="k">So far</div><p>You give up rules, joins, easy transactions and unplanned questions. In Cassandra too, a part can be bought back, with tools made for several machines. So the machines come first.</p></div>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="ns-gain">
+<h2><span class="num">7</span>What you gain: many machines from the beginning</h2>
+<p>A store like Cassandra is for the day when <b>one computer is no longer enough</b>, for the writes or for the data. Then several machines share the chats, and every program must know where a chat is.</p>
+<p>Cassandra computes it from the partition key, with a <b>hash</b>: a function that turns a key into a number that looks random, and always into the same number. It calls this number the <b>token</b>. For the drawing we made up tokens from 0 to 99: chat 1 has 31, chat 2 has 12, chat 3 has 88 and chat 4 has 57.</p>
+<p>Why not simply chats 1 to 100 on machine A, the next hundred on B? New chats get the highest numbers and are the busy ones, so the last machine would do most of the work.</p>
+<ol class="sx" id="ns-sx-ring">
+<li><b>Four machines share the tokens.</b> A takes 0 to 24, B 25 to 49, C 50 to 74, D 75 to 99. Chat 1 has token 31, so B keeps it.</li>
+<li><b>Three copies.</b> The next two machines keep the chat as well: chat 1 is on B, C and D. (After D comes A again.) If one dies, nothing is lost.</li>
+<li><b>A write, while D is down.</b> Message 9 goes to B and C. Two of three have it, and the write counts. None is the main server.</li>
+<li><b>A read, when D is back and B is down.</b> C and D are asked. D has not caught up and does not know message 9, C does. Each value carries the time of its write, and the later one wins: the reader sees message 9.</li>
+<li><b>A fifth machine joins.</b> E takes over the tokens 25 to 37 from B. Token 31 now names E, and the next two are B and C: these three keep chat 1. D is no longer one of them and may delete its copy. Chat 2 was on A, B and C, chat 3 on D, A and B: there E takes C's copy of chat 2 and B's copy of chat 3. Chat 4 stays.</li>
+</ol>
+<details class="ns-why"><summary>And with real tokens?</summary>
+<p>Real tokens go from about −9.2 to 9.2 quintillion (18 zeros). By the real tokens of our sample's 96,965 chats, the first copies would be spread over four machines as 249,573, 251,935, 255,880 and 248,108 messages: almost even. In real life each machine takes many small ranges, 16 by default in Cassandra 5.0, so a new one takes a little from several others.</p>
+</details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card s3stick" id="ns-fig-ring">
+<div class="ns-ttl">The token decides the machines</div>
+<div class="ns-fig" id="ns-ring"></div>
+<div class="an-ctl" id="ns-ctl-ring"></div>
+<p class="ns-cap">A made-up example with tokens from 0 to 99. The steps come from Cassandra's documentation; we ran it on one machine only.</p>
+</div></div></div></div>
+
+<section id="ns-quorum">
+<h3>What a question costs</h3>
+<p>"The latest 50 of chat 1" names its chat, so it goes to the few machines that keep it, even among four hundred. "All messages with bread" has to go to many.</p>
+<h3>How many must answer</h3>
+<p>In the drawing, the write and the read used a <b>quorum</b>, a majority of the copies: write to 2 of 3, read from 2 of 3. As 2 + 2 is more than 3, one machine at least is in both groups and knows the newest write. (D catches up later: the machine that took the write from the program and sent it to the others keeps a note for it.)</p>
+<p>The usual Python driver (the library that talks to Cassandra) asks only one copy by default and can miss message 9. Ask for a quorum, in writes and reads:</p>
+<pre class="ns-code">from cassandra import ConsistencyLevel
+from cassandra.query import SimpleStatement
+
+q = SimpleStatement("SELECT id, body FROM messages_by_chat WHERE chat_id = 1 LIMIT 2",
+                    consistency_level=ConsistencyLevel.QUORUM)
+rows = session.execute(q)    # session: the open connection</pre>
+<p><b>The later time wins.</b> If two programs change the same value, the later change stays, and the other is lost without a message. (We tried it.) With the usual driver the time comes from the program's computer, so a wrong clock can let the older change win.</p>
+<h3>What makes a good key</h3>
+<p>A good partition key stands in every frequent question. It has many values, none much busier than the others. And no partition grows for ever, because a partition is not divided among machines.</p>
+<p>Our own key breaks that last rule. The repair is a period of time in the key: <code>PRIMARY KEY ((chat_id, month), sent_at, id)</code>. The inner brackets name the partition key, here two columns together, so each month of a chat is a partition of its own, with its own token. The program fills the new column <code>month</code> with every message. The price: the program asks month after month, backwards, until it has 50 messages or the chat began.</p>
+<details class="ns-why"><summary>Does all NoSQL work without a main server?</summary>
+<p>No. MongoDB and Redis can spread their data too, but each part has one main server that takes its writes. PostgreSQL can be spread with more work: lesson 13, Scaling a database.</p>
+</details>
+</section>
+
+<section id="ns-tools">
+<h3>What can be bought back</h3>
+<p><b>Problem 1.</b> Message 9 is in one table and not in the other (section 6).</p>
+<p><b>The tool.</b> A <b>logged batch</b> sends several writes as one: <code>BEGIN BATCH ... APPLY BATCH;</code>. The machine that runs it first leaves a note of it on other machines, and only then makes the changes. If it dies in the middle, another machine finishes the work. In the end both tables have message 9, or neither, if the crash came before the note.</p>
+<p><b>The price.</b> The note takes time. And a reader can see the moment in between, which BEGIN and COMMIT never showed.</p>
+<p><b>Problem 2.</b> Karim has 90 credits, and two programs charge him 50 and 30. A quorum does not help: both read the same newest value, 90, and then both write (lesson 9's lost update).</p>
+<p><b>The tool.</b> A <b>lightweight transaction</b> writes only if a condition holds. We sent steps 2 and 3:</p>
+<ol>
+<li>Program 1 reads 90. Program 2 reads 90.</li>
+<li>Program 1 sends <code>UPDATE credits SET balance = 40 WHERE user_id = 2 IF balance = 90;</code>. Answer: applied.</li>
+<li>Program 2 sends <code>... SET balance = 60 ... IF balance = 90;</code>. Answer: not applied, the balance is 40. It computes again: 40 - 30 = 10, and sends <code>... SET balance = 10 ... IF balance = 40;</code>.</li>
+</ol>
+<p><b>The price.</b> The machines that keep the row must first agree on one winner, in several trips. (Ours was one machine.) Two limits follow:</p>
+<ul>
+<li><b>One partition only.</b> The agreement covers one partition. Another one can lie on other machines, which are not asked.</li>
+<li><b>Every write to the row needs a condition.</b> A plain UPDATE goes past the check.</li>
+</ul>
+<p><b>MongoDB's transactions</b> need a replica set, because they use the record of changes that it keeps for its copies.</p>
+</section>
+
+<section id="ns-which">
+<h2><span class="num">8</span>Which one, when?</h2>
+<p>Choose by the question, not by the product:</p>
+<div class="tw"><table class="ns-t"><thead><tr><th>what the product needs</th><th>layout</th><th>begin with</th></tr></thead><tbody>
+<tr><td>questions that still change; rules and money over several tables</td><td>facts in tables</td><td>PostgreSQL</td></tr>
+<tr><td>the latest N of one thing, on one server</td><td>index on (thing, time, id)</td><td>PostgreSQL</td></tr>
+<tr><td>records of varying shape, read and written as a whole</td><td>one document each</td><td>a JSONB column in PostgreSQL; MongoDB if nearly all of the data is like that</td></tr>
+<tr><td>the latest N of one thing, with more writes than one server can take, or writing must go on when a machine dies</td><td>one partition per thing, sorted by time</td><td>Cassandra (or ScyllaDB, a rewrite of it that speaks the same language)</td></tr>
+<tr><td>small values, asked thousands of times a second, that may be lost or rebuilt</td><td>key and value, in memory</td><td>Redis</td></tr>
+</tbody></table></div>
+<p><b>The default is PostgreSQL, until a number speaks against it.</b> There are three such numbers. None has a fixed limit, because it depends on your server. So measure:</p>
+<ol>
+<li><b>Pages read for the frequent question</b>, with the right index. Compare them with the rows that you show: 22 pages for 50 rows is fine.</li>
+<li><b>Writes per second at the busiest time.</b> One million messages a day are 1,000,000 ÷ 86,400 seconds = about 12 a second; ten times that for the busiest hour, about 120, is our assumption; count yours. Compare it with a test on your server; ours managed about 11,000 commits a second in lesson 7, with 32 clients. When the busiest hour comes near half of what you measured, start to plan: the other half is for the worst minute, for backups and for growth.</li>
+<li><b>Size.</b> Our 10 million messages are 1.29 GB; a hundred times as many are 129 GB and their indexes, still one server. Ask how long you can wait while a lost database is copied back: 1 TB at 500 MB a second takes 2,000 seconds at best, more than half an hour.</li>
+</ol>
+<p>A number that is crossed does not mean Cassandra at once. A larger server comes first, or a PostgreSQL spread over several (lesson 13). If all three are fine, stay with PostgreSQL. Two rows of the table are requirements and not numbers: writing that must go on when a machine dies, and values that may be lost, for which a Redis can stand beside PostgreSQL. Without a number or such a requirement, a second database brings only costs.</p>
+</section>
+
+<section id="ns-real">
+<h2>In a real system</h2>
+<div class="ns-ml"><div class="k">In an AI product</div>
+<p><b>Chat history</b> is this lesson's question. Start with a table and the index on chat, time and id. Discord outgrew one server: in 2017 it kept its messages in Cassandra, with chat room and a period of time in the partition key; by 2023 it had moved to ScyllaDB ({{Discord's own report|https://discord.com/blog/how-discord-stores-billions-of-messages}}).</p>
+<p><b>The state of an agent</b> is read and written as a whole, and its shape changes with every version: a document. A <code>JSONB</code> column is usually enough ({{lesson 3|n:43f5c17b0d0d81d6bdbeffc38487a3a8}}). Here a table <code>agent_runs</code> has an id and a column <code>state</code>. To find runs by one field inside <code>state</code>, index that field:</p>
+<pre class="ns-code"><span class="c">-- state-&gt;&gt;'status' takes the field "status" out of the JSON, as text.</span>
+<span class="c">-- The second pair of brackets says: index this expression, not a column.</span>
+CREATE INDEX runs_status ON agent_runs ((state-&gt;&gt;'status'));
+
+SELECT id FROM agent_runs WHERE state-&gt;&gt;'status' = 'waiting';</pre>
+<p>We stored 100,000 runs, and every thousandth was waiting. That is 100 rows, each on a page of its own: the server read 102 pages instead of 1,429.</p>
+<p><b>Rate limits and sessions</b> ("has this user sent more than 20 requests in this minute?") are small, asked all the time, and may be lost: Redis. The {{Advanced tab|#t-adv}} has a tested script for it in A3.</p>
+<p><b>Events at a very high rate</b>, asked by one key, suit Cassandra.</p></div>
+<details class="ns-why"><summary>And graph databases?</summary>
+<p>Neo4j and others store things and the connections between them, and are made for questions that follow many connections: "who knows somebody who knows ...?" If you know the number of steps, a join for each step does it in PostgreSQL. In our test with friends of friends, PostgreSQL was the fastest up to three steps (A8 in Advanced, October 2026). Think of a graph database when such paths, of a length that you do not know before, are the heart of the product.</p>
+</details>
+</section>
+
+<section id="ns-end">
+<h2>Summary for later</h2>
+<p><b>The puzzle, answered.</b> <i>Would NoSQL help?</i> Not here. The 177 pages came from an index that did not know the time. With (chat, time, id) it is 22 pages, and the best layout would save 17 more. <i>What would you give up?</i> Rules, joins, easy transactions, and questions you have not thought of yet. It pays when one server can no longer take the writes, or when writing must go on although a machine dies.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<div class="tw"><table class="ns-t"><tbody>
+<tr><td><b>1 Start from the question</b></td><td>Relational: store the facts, ask anything later. These stores: list the questions first, then store the answers.</td></tr>
+<tr><td><b>2 Read together, stored together</b></td><td>Clustering puts rows side by side, denormalising stores a fact twice. In PostgreSQL: 22 pages with an index, 5 to 10 with a layout, each with its price.</td></tr>
+<tr><td><b>3 Document store</b></td><td>MongoDB. One object, read as a whole: for our chat 1 piece of the file instead of 4. But a chat grows, and with it what is read and what is written at a checkpoint, up to the limit of 16 MiB. Buckets are the middle way. Embed what is read together, limited in number and changed together.</td></tr>
+<tr><td><b>4 Wide-column store</b></td><td>Cassandra. Partition key: which rows lie together. Clustering key: in which order. One table for each frequent question; others need an index that asks many machines.</td></tr>
+<tr><td><b>5 Key-value store</b></td><td>Redis. One key, one value, in memory. After a kill, 0 of 1,000 messages as installed, all 1,000 with the log switched on.</td></tr>
+<tr><td><b>6 What you give up</b></td><td>Constraints, transactions over several places, joins, unplanned questions. The program died between two writes: two tables, two answers.</td></tr>
+<tr><td><b>7 What you gain</b></td><td>The token names the machines, so machines can be added. Three copies, no main server; ask for a quorum, 2 of 3. The later time wins. Logged batch and lightweight transaction buy a part back.</td></tr>
+<tr><td><b>8 Which one, when?</b></td><td>PostgreSQL, until a number speaks against it: pages per question, writes per second, size.</td></tr>
+</tbody></table></div>
+<p><b>Which layout?</b></p>
+<div class="tw"><table class="ns-t"><thead><tr><th>what you see</th><th>what to do</th><th>section</th></tr></thead><tbody>
+<tr><td>a frequent question reads far more than it shows</td><td>first the right index in PostgreSQL; count again</td><td>2</td></tr>
+<tr><td>parts are read together, limited in number, changed together</td><td>one document: a JSONB column, or MongoDB</td><td>3</td></tr>
+<tr><td>an endless list of which you want the newest end</td><td>one row for each entry, sorted by (thing, time, id); or buckets</td><td>2 to 4</td></tr>
+<tr><td>more writes than one server takes, or no pause when a machine dies</td><td>Cassandra: one table for each question, written with a logged batch</td><td>4, 7</td></tr>
+<tr><td>small values, asked all the time, that may be lost</td><td>Redis; switch the log on if they may not</td><td>5</td></tr>
+<tr><td>new questions every month, rules, money</td><td>PostgreSQL</td><td>6</td></tr>
+</tbody></table></div>
+<p class="ns-slogan">Start from the question, then choose the layout.</p>
+<details class="ns-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="ns-t"><tbody>
+<tr><td>NoSQL</td><td>databases that do not keep their data as tables with SQL on top</td></tr>
+<tr><td>clustering</td><td>storing rows that are read together next to each other</td></tr>
+<tr><td>denormalising</td><td>storing a fact twice, or inside another one, for the sake of a question</td></tr>
+<tr><td>document, collection</td><td>a JSON-like object with an id; a set of such objects</td></tr>
+<tr><td>embed, reference</td><td>put a thing inside the document that uses it; store only its id there</td></tr>
+<tr><td>bucket pattern</td><td>a new document (or partition) after so many entries or so much time</td></tr>
+<tr><td>partition key, clustering key</td><td>which rows lie together; in which order</td></tr>
+<tr><td>token</td><td>the hash of the partition key; it decides the machine</td></tr>
+<tr><td>logged batch, lightweight transaction</td><td>Cassandra: several writes, in the end all or none; a write with a condition, in one partition</td></tr>
+<tr><td>snapshot, append-only file</td><td>Redis: a copy of the whole memory from time to time; a log of every change</td></tr>
+<tr><td>replica set</td><td>MongoDB: a group of servers that keep copies of the same data; transactions need one</td></tr>
+<tr><td>quorum</td><td>a majority of the copies, 2 of 3</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> "Which of my chats was about bread?" No layout of this lesson answers it: the word can stand anywhere in the text, and the chat may say "sourdough" instead. That is lesson 17, search in a database.</p>
+</section>
+
+<section id="ns-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="ns-qa"><summary>SQL or NoSQL: how do you decide?</summary><p>I start from the questions the product asks, and from three numbers: how much is read for the frequent question with the right index, how many writes come per second at the peak, and how large the data gets. If one PostgreSQL server handles them, I stay there, because it checks my rules, gives me transactions, and answers questions I have not thought of. I leave when a number says so: more writes than one server takes, or writing that must go on when a machine dies, and a larger or a spread PostgreSQL is not enough, points to a wide-column store; small values asked all the time that may be lost point to Redis; records that are always used as a whole point to documents, and a JSONB column may do.</p></details>
+<details class="ns-qa"><summary>Embed or reference?</summary><p>Embed when the parts are read together, limited in number, and changed together, such as a chat's settings. Reference when one of these fails. A chat's messages have no limit. Embedded, a short chat is quick to read, because it lies together. But the document is read as a whole and written as a whole at each checkpoint after a change, so both grow with the chat, and it ends at 16 MiB. The middle way is a bucket, one document for every hundred messages or so.</p></details>
+<details class="ns-qa"><summary>What are a partition key and a clustering key?</summary><p>In Cassandra's <code>PRIMARY KEY ((chat_id), sent_at, id)</code>, <code>chat_id</code> is the partition key: rows with the same value are stored together, and its hash decides which machines hold the copies. <code>sent_at, id</code> is the clustering key: the order inside the partition. A quick query names the partition and reads a run of rows in that order. A good partition key is in every frequent question, spreads the load evenly, and does not let one partition grow for ever.</p></details>
+<details class="ns-qa"><summary>What do you lose when you leave a relational database?</summary><p>Constraints such as foreign keys, joins (MongoDB has a limited one), simple transactions over any rows, and questions nobody planned. Facts are stored several times, so the program must keep the copies equal, and if it dies between two writes, they differ and no error appears. It is not all or nothing: MongoDB has transactions over several documents, at a price, and Cassandra has logged batches and conditional writes inside one partition.</p></details>
+<details class="ns-qa"><summary>Is Redis a database?</summary><p>It can be. It keeps everything in memory. As installed it only saves a snapshot from time to time, and in our test a kill lost all 1,000 answered messages. With <code>appendonly yes</code> it writes a log. With <code>appendfsync everysec</code> a power cut can take about the last second, with <code>always</code> each write is on the disk before the answer, and writing is much slower. The data has to fit into memory, and its basic types are asked by key. So most systems use it for data that may be lost or rebuilt.</p></details>
+<p class="ns-src">Runs for this page, December 2026, one computer, each engine alone: PostgreSQL 18.7 (10 million generated messages), MongoDB 8.0.40, Cassandra 5.0.9 (one node), Redis 8.12.2 (1,005,496 of these messages). Programs and records: <code>src/lesson16/</code>. 1 MB is 1,000,000 bytes; MongoDB's 16 MiB is 16 × 1,048,576. From the documentation: {{CLUSTER|https://www.postgresql.org/docs/18/sql-cluster.html}} (PostgreSQL 19 has REPACK, which can work without the long lock); {{MongoDB transactions|https://www.mongodb.com/docs/v8.0/core/transactions/}} and {{their limits|https://www.mongodb.com/docs/v8.0/core/transactions-production-consideration/}}; {{Cassandra's guarantees|https://cassandra.apache.org/doc/5.0/cassandra/architecture/guarantees.html}} (batches, lightweight transactions) and {{copies and quorums|https://cassandra.apache.org/doc/5.0/cassandra/architecture/dynamo.html}}; {{Redis persistence|https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/}}.</p>
+</section>
+</div>

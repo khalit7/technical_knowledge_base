@@ -1,83 +1,122 @@
-<div class="s3sp"><div class="s3R"><div id="stg-hero"></div></div><div class="s3L">
-<section id="rd-one">
-<h2>The idea in one screen</h2>
-<p class="core"><b>Every non-relational family stores together, in the order wanted, what one <span class="hl2">planned question</span> reads, so that question stays one cheap read at any scale; the price is that a question you did not plan becomes a scan, a new table or impossible. That is why Postgres stays the default until a measurement says otherwise.</b></p>
-<p>Fig. 1 puts the six families side by side; in each, the part one planned question reads turns orange and streams to the app. The shapes are drawn to explain (<span class="ill">illustrative</span>); the numbers are this page's measurements.</p>
-<ol class="sx" id="sx-hero">
-<li><b>Six layouts.</b> Key-value in memory, key-value partitioned, document, wide-column, time series, graph: each lays its data out around the questions it expects.</li>
-<li><b>Redis.</b> A key points at a data structure in memory (a hash, a sorted set, a stream); one atomic command reads or changes it, here a rank from a sorted set.</li>
-<li><b>DynamoDB.</b> The partition key is hashed to pick a partition; the items of <code>CHAT#7</code> sit there together in sort-key order, so a Query returns the newest ones in one request.</li>
-<li><b>Document.</b> The chat is one document read whole: its metadata and a bounded subset of messages embedded, the unbounded messages referenced as documents of their own.</li>
-<li><b>Wide-column.</b> The partition key (chat 7, bucket 3) is hashed to a token on a ring of nodes, copied to three replicas, and its rows are stored sorted newest first.</li>
-<li><b>Time series.</b> Data is cut into one chunk per day: the last hour reads today's chunk, and retention drops whole old chunks instead of deleting rows.</li>
-<li><b>Graph.</b> Users are nodes joined by FRIEND relationships; a path query follows pointers hop by hop: the measured shortest path from user 24204 to user 24891 took 4 hops.</li>
-</ol>
-</section>
-</div></div>
-<div id="rd-one-b">
-<div class="card" id="rd-hero-card"><h4 class="vt">Each family makes one shape of question cheap by how it lays data out, and pays for every other shape</h4>
-<div class="herog" id="rd-hero">
-<div><h4>Key-value in memory</h4><div class="sys">Redis 8.8, Valkey</div>
-<p class="ok"><b>Cheap:</b> counters, rate limits, leaderboards, queues hit thousands of times a second; pick the data structure that answers the question (a sorted set for ranks); every command is atomic.</p>
-<p class="no"><b>Hard:</b> data must fit in memory; replication is asynchronous, so a failover lost <span id="one-repl"></span> acknowledged writes here.</p>
-<p class="pg"><b>Postgres still does it:</b> a counter row with <code>UPDATE ... SET n = n + 1</code>, a job queue with <code>SKIP LOCKED</code>, at low rates.</p></div>
-<div><h4>Key-value, managed and partitioned</h4><div class="sys">DynamoDB</div>
-<p class="ok"><b>Cheap:</b> any planned question is one request at any scale, with no servers to run; list the access patterns first, then choose partition and sort keys (often one table for everything).</p>
-<p class="no"><b>Hard:</b> a question you did not plan becomes a scan of the whole table; one busy key is capped at 1,000 writes a second.</p>
-<p class="pg"><b>Postgres still does it:</b> you are not on AWS at that scale, or your questions still change every week.</p></div>
-<div><h4>Document</h4><div class="sys">MongoDB 8.0</div>
-<p class="ok"><b>Cheap:</b> records whose shape varies, read and written as one unit; embed what is read together, reference what grows without bound.</p>
-<p class="no"><b>Hard:</b> a document is capped at 16 MB; appends grow the document; cross-document invariants need transactions.</p>
-<p class="pg"><b>Postgres still does it:</b> almost always: a <code>jsonb</code> column next to normal columns (measured in section 5).</p></div>
-<div><h4>Wide-column</h4><div class="sys">Cassandra 5.0, ScyllaDB</div>
-<p class="ok"><b>Cheap:</b> writes beyond one machine, many regions, no single point of failure; one table per query, the partition key groups what it reads, the clustering key sorts it.</p>
-<p class="no"><b>Hard:</b> no joins, no ad hoc queries; deletes leave tombstones that later reads must skip.</p>
-<p class="pg"><b>Postgres still does it:</b> while one server keeps up with the writes: the root measured 2,133 to 9,212 small write transactions a second on this laptop, depending on whether each commit is really flushed to disk.</p></div>
-<div><h4>Time series</h4><div class="sys">Postgres partitions, Prometheus, TimescaleDB, ClickHouse</div>
-<p class="ok"><b>Cheap:</b> appends in time order, recent time ranges, rollups, dropping whole partitions for retention.</p>
-<p class="no"><b>Hard:</b> anything that is not a time range; high cardinality (a label per user) explodes memory.</p>
-<p class="pg"><b>Postgres still does it:</b> native partitioning plus a rollup table, measured in section 7.</p></div>
-<div><h4>Graph</h4><div class="sys">Neo4j 2026.09, Kuzu 0.11</div>
-<p class="ok"><b>Cheap:</b> questions of unknown or large depth over connected data: paths, fraud rings, patterns written in Cypher.</p>
-<p class="no"><b>Hard:</b> another system to run; a fixed one or two hops is no faster than Postgres.</p>
-<p class="pg"><b>Postgres still does it:</b> fixed one or two hops: a join per hop is fast (measured in section 8).</p></div>
-</div>
-<p class="small mute">Fig. 1 above draws the layout of each family. Systems named are the ones run for this page; their versions and licences are in one dated table in <a href="#rd-depth">Depth</a>.</p>
-</div>
-<p><b>You need:</b> the root {{Topic: databases|n:3cd5c17b0d0d815d8841ec845f5f3324}}, Advanced tab, A1 to A6 (the chat product, indexes, transactions, the families in one card each); its <b>Database atlas</b> tab compares about 60 systems on licence, consistency and scaling, with sources, and is cited here as "root atlas". Consistency models and quorums in general are {{Replication and consistency|n:3c65c17b0d0d8115bc45c31d915b4d33}}; LSM-trees and compaction internals are {{Pages and B-tree indexes|n:3cd5c17b0d0d8102bc1fd11b22606e1a}}; Redis as a cache is {{Caching|n:3cd5c17b0d0d817ebd6ccadd4750c23a}}; search and vector stores are {{Search and vector databases|n:3ef5c17b0d0d815eb4caef9b4cd4d732}}; graphs as a retrieval method for LLMs (GraphRAG) are {{GraphRAG and structured retrieval|n:3f85c17b0d0d81e2bb4cdbb749e48a5a}}.</p>
-<dl class="terms">
-<dt>Access pattern</dt><dd>one question the app asks: what it knows, what it wants back, how often.</dd>
-<dt>Partition key</dt><dd>the part of a key that decides which group, and so which machine, a record lives in.</dd>
-<dt>Sort key</dt><dd>the part of a key that orders records inside their partition (clustering columns in Cassandra).</dd>
-<dt>Denormalisation</dt><dd>storing a fact more than once, on purpose, so each question reads one place.</dd>
-<dt>Hot partition</dt><dd>one key that gets so much traffic it hits its partition's ceiling.</dd>
-<dt>Tombstone</dt><dd>a delete marker in an LSM store, kept until every replica has seen it.</dd>
-<dt>Cardinality</dt><dd>the number of distinct values (of a label, a key).</dd>
-</dl>
-<p>Results marked <span class="meas">measured</span> were recorded for this page on a laptop (an Apple M1 Pro, 16 GB) on 4 and 5 October 2026 against real servers running locally; <span class="ill">illustrative</span> marks drawings made to explain a shape. A laptop has no network between client and server, so absolute timings are best cases; the counts (pages, rows, items, partitions) are what carries over to production.</p>
-<div class="co key"><div class="t">The five habits of a professional</div>
-<ol class="tight">
-<li><b>Write the access patterns down first</b>: every question, with its inputs, sort order and frequency. The schema comes from that list, not from the shape of the data.</li>
-<li><b>Choose the partition key from the busiest question and check its spread</b>: no key may get a large share of the traffic, and no partition may grow without bound (add a time bucket).</li>
-<li><b>Count what a request reads, not what it returns</b>: a filter after a scan still reads, and pays for, every item.</li>
-<li><b>Know the durability and replication defaults</b>: Redis acknowledges before the replica has the write; Cassandra flushes its commit log every 10 seconds; MongoDB reads at "local" by default.</li>
-<li><b>Keep Postgres as the source of truth until a measurement says otherwise</b>, and treat every other store as a copy you can rebuild.</li>
-</ol></div>
-</div>
+<div class="s3sp"><div class="s3L">
+<section id="ns-near">
+<h2><span class="num">2</span>Data that is read together lies together</h2>
+<p>Back to "Fresh bread" and its latest 50. The index on <code>chat_id</code> made the server fetch all 587 messages. An index that is also sorted by time needs only the last 50 of them (lesson 4: first the column with =, then the one that sorts):</p>
+<pre class="ns-code">CREATE INDEX by_chat_time ON messages (chat_id, sent_at, id);
 
-<section id="rd-s1">
-<h2>1. Queries first: the one idea behind every family</h2>
-<p>A relational database is designed from the <i>data</i> (each fact stored once: <dfn id="g-norm">normalisation</dfn>) and answers any question by joining at query time. A join needs the rows of both tables in one place, which is why it lives on one machine. The non-relational families turn the design around: you write down the <dfn id="g-ap">access patterns</dfn> first, then store the data so that each question reads one contiguous piece of storage, by giving every record a <dfn id="g-pk">partition key</dfn> (which group, and so which machine) and a <dfn id="g-sk">sort key</dfn> (its order inside the group). Data needed by two questions is often stored twice: <dfn id="g-denorm">denormalisation</dfn>. The chat product's questions run through the whole page:</p>
-<div class="tw"><table>
-<tr><th>Access pattern</th><th>Knows</th><th>Wants</th><th>How often</th></tr>
-<tr><td>Open a chat</td><td>chat id</td><td>its newest 50 messages, newest first</td><td>every page view</td></tr>
-<tr><td>Send a message</td><td>chat id, user id</td><td>append one message; move the chat to the top of the list</td><td>every message</td></tr>
-<tr><td>Chat list</td><td>user id</td><td>the user's chats, most recently active first</td><td>every page view</td></tr>
-<tr><td>Log in</td><td>email</td><td>the user</td><td>every login</td></tr>
-<tr><td>Rate limit</td><td>user id</td><td>may this user send another request now?</td><td>every request</td></tr>
-<tr><td>Usage</td><td>user id, month</td><td>tokens used per day</td><td>billing page</td></tr>
-<tr><td>Operations</td><td>a time range</td><td>latency and tokens per model, per minute</td><td>dashboards, every few seconds</td></tr>
-<tr><td>Admin</td><td>a model, a day</td><td>every message of that model that day</td><td>rarely</td></tr>
-</table></div>
-<div class="cost"><div class="t">What it costs</div>Every question not on the list is a problem later: in DynamoDB or Cassandra it means a new table or index (written to on every write) and a backfill of all existing data. Relational databases are the right default precisely because they do not need this list in advance. The admin question is the typical one no partitioned store answers well: it goes to an analytics copy (the {{Analytics: columnar engines, DuckDB and the lakehouse|n:3ef5c17b0d0d8157814ec5dd8a0d4fb5}} child).</div>
+SELECT id, sender, body, sent_at
+FROM messages
+WHERE chat_id = 216497
+ORDER BY sent_at DESC, id DESC
+LIMIT 50;</pre>
+<p>Now the server reads <b>22 pages</b> instead of 177: 5 pages of the index (4 down the tree, one level more in this larger index, and a second leaf, because the 50 entries go on there), and 17 pages of the table, because the 50 messages lie on 17 different pages.</p>
+<p>Those 17 pages are what is left of the problem. 17 pages × 8,192 bytes = 139,264 bytes, for 3,177 bytes of text. The other messages on these pages belong to other people's chats. An index says <i>where</i> the messages are. It does not move them.</p>
+<p>To get rid of the 17, the messages must lie together. PostgreSQL offers three ways, and we tried each:</p>
+<ol>
+<li><b>Sort the table.</b> <code>CLUSTER messages USING by_chat_time;</code> writes the whole table again in the order of the index. While it runs, nobody can read or write the table; here that took about 10 seconds.</li>
+<li><b>Put a copy into the index.</b> <code>CREATE INDEX by_chat_all ON messages (chat_id, sent_at, id) INCLUDE (sender, body);</code> stores the text beside each entry. The table is not needed at all.</li>
+<li><b>One row for each chat.</b> A second table has one row per chat, and all of its messages stand in one <code>JSONB</code> value (lesson 3), as a list.</li>
+</ol>
+<div class="tw"><table class="ns-t"><thead><tr><th>latest 50 of "Fresh bread"</th><th class="n">pages read</th><th>what you pay</th></tr></thead><tbody>
+<tr><td>index on chat, time, id</td><td class="n">22</td><td>an index of 405.5 MB, beside a table of 1.29 GB</td></tr>
+<tr><td>the same, table sorted by CLUSTER</td><td class="n">7</td><td>the lock, and the order does not last (below)</td></tr>
+<tr><td>index with INCLUDE</td><td class="n">5</td><td>an index of 1.23 GB, almost a second table; long texts are refused (below)</td></tr>
+<tr><td>one JSONB list per chat</td><td class="n">10</td><td>each new message writes the whole list again (below)</td></tr>
+</tbody></table></div>
+<p>Remember <b>177 to 22</b>, with one ordinary index. The other three are special cases, and there is much less to win. The same as squares, one for each page:</p>
+<ol class="sx" id="ns-sx-pages">
+<li><b>Index on chat_id.</b> 4 index pages, then all 173 table pages of the chat.</li>
+<li><b>Index on chat, time, id.</b> 5 index pages, then 17 table pages for the latest 50.</li>
+<li><b>Table sorted by CLUSTER.</b> The same 5 index pages, and only 2 table pages.</li>
+<li><b>After 20,000 new messages.</b> The newest 50 are scattered again: 54 pages.</li>
+<li><b>Index with INCLUDE.</b> 5 index pages, no table page.</li>
+<li><b>One JSONB list.</b> 10 pages, for the whole chat.</li>
+</ol>
+<p>All three get rid of most of the 22 pages, and none is free:</p>
+<ul>
+<li><b>CLUSTER sorts once.</b> We then added 20,000 new messages, 50 of them in this chat. The latest 50 were now the new ones, and the question read <b>54 pages</b>: 4 of the index (this time the 50 entries stand in one leaf) and 50 of the table. That is worse than the 17 table pages before, because we spread the new messages evenly, every 400th for this chat, so each lies on a page of its own. You would have to sort again and again.</li>
+<li><b>INCLUDE has a limit.</b> An entry of a B-tree must be small enough that three of them fit on a page. We took English prose as the message: 4,500 characters were stored, and with 5,000 the server refused the message: <code>index row size 2880 exceeds btree version 4 maximum 2704 for index "by_chat_all"</code>. (The text is compressed first, so the limit in characters varies.) An AI model writes such answers often, so for message texts this way is out.</li>
+<li><b>The JSONB list is one value.</b> It is too long for one page, so PostgreSQL keeps it in pieces beside the table: that is why one row costs 10 pages. And one new message as a row wrote 247 bytes to the log. The same message added to the list of 587 wrote about 28,460 bytes, because PostgreSQL stores the changed list as a new value. </li>
+</ul>
+<p>Two words for what we did:</p>
+<p class="ns-def"><b>Clustering</b>: storing rows that are read together next to each other. <b>Denormalising</b>: storing a fact a second time, or inside another one, so that a question finds everything in one place. (Lesson 3: a copy that somebody must keep right.)</p>
+<p>This is the whole trick behind the stores of the next three sections. They keep together what one question needs, from the first write on.</p>
+<details class="ns-why"><summary>Why 5 pages of the index, and is this chat a fair example?</summary><p>The index has four levels: 1 root, 2 pages, 236 pages and 49,262 leaves. The walk down is 4 pages, and the 50 entries go on into one more leaf: 5. The same 4 + 1 gives the 5 pages with INCLUDE. After CLUSTER the 50 messages fill 2 table pages: 5 + 2 = 7. For the JSONB row it is 3 index pages, 1 table page and 6 for the value: it is compressed to 25,790 bytes and cut into pieces on 4 pages of a side table, which has an index of its own (2 pages).</p><p>Of our 1 million chats, 15,756 have more than 50 messages. Count for each of them the table pages of its latest 50: the smallest number is 2, the largest 27, the middle one 17. "Fresh bread" is the second longest chat, and its 17 is that middle value. The data is generated, so 17 is a fact about our data. That messages of one chat are spread is general: they are stored in the order in which everybody writes.</p></details>
+<div class="ns-chk"><b>Check yourself.</b> Your table has the index on chat, time and id. A chat of only 24 messages is opened. Roughly how many table pages are read, at most?<details><summary>Answer</summary><p>At most 24, one for each message. We measured 13 pages in all for chat 500025, which has 24 messages: 4 or 5 of the index, and the rest table pages that hold two or more of its messages.</p></details></div>
+<div class="ns-recap"><div class="k">So far</div><p>An index finds the messages, a layout moves them together. PostgreSQL can do a good part of it. Next: stores that begin with the layout.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card s3stick" id="ns-fig-pages">
+<div class="ns-ttl">One question, pages read in six layouts</div>
+<div class="ns-fig" id="ns-pages"></div>
+<div class="an-ctl" id="ns-ctl-pages"></div>
+<p class="ns-cap">One square is one page of 8 KB. PostgreSQL 18.7, 10 million messages, the chat "Fresh bread". Without any index there would be 158,069 squares.</p>
+</div></div></div></div>
+
+<section id="ns-same">
+<h3>The same data in every store</h3>
+<p>Three other databases now get the same question. Each gets <b>every tenth chat</b>, "Fresh bread" among them: 100,000 chats, 96,965 of them with messages, 1,005,496 in all. All four databases gave back the same 50 messages in the same order.</p>
+<p>On this smaller set PostgreSQL has it easier too: with a tenth of the chats, more of the messages on a page are ours, and the index on chat, time and id reads <b>10 pages</b>, not 22.</p>
+<p>Each counts its work in its own unit: PostgreSQL counts pages, Cassandra rows, Redis commands. A row is not a page, so this is not a race. And the times? With everything in memory, PostgreSQL's 158,069 pages took about 300 ms, the 177 pages 0.1 ms and the 22 pages 0.01 ms (rough, inside the server). Nobody would notice the last two. The pages matter when they must come from the disk, or when thousands of people ask at once.</p>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="ns-doc">
+<h2><span class="num">3</span>The document store: MongoDB</h2>
+<p>In MongoDB, chat 1 can be one thing, with its title and its messages inside:</p>
+<pre class="ns-code">@@FILE chat_doc.py@@</pre>
+<pre class="ns-code ns-out">@@OUT chat_doc@@</pre>
+<p><code>insert_one</code> stores the chat with three messages. <code>$push</code> adds message 6 to the end of the list. <code>find_one</code> looks the chat up by its <code>_id</code>, and <code>$slice: -2</code> says "only the last 2 of the list".</p>
+<p class="ns-def"><b>Document store</b>: a database whose unit is the <b>document</b>, a JSON-like object with an id. Documents of one kind stand in a <b>collection</b>, and two documents in it may have different fields.</p>
+<p>In the program, <code>lesson16</code> is the database and <code>chats</code> the collection. MongoDB creates both at the first insert.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card s3stick">
+<div class="ns-ttl">One document for each chat: all 4 messages come together</div>
+<div class="ns-fig" id="ns-l3"></div>
+<p class="ns-cap">The eight messages as four documents. For the latest 2 of chat 1, document 1 is read as a whole, with messages 1 and 2, which are not needed.</p>
+</div></div></div></div>
+
+<section id="ns-grow">
+<h3>The real chat, both ways</h3>
+<p>No join and no sort: the chat <i>is</i> the answer. Does it help with "Fresh bread"? We stored the 1,005,496 messages twice: once with one document for each message (and an index on chat and time), once with one document for each chat. MongoDB ran as products run it, as a <b>replica set</b>: a group of servers that keep copies of the same data. Ours was a group of one, for every MongoDB number in this lesson.</p>
+<p>MongoDB reads its file in pieces, as PostgreSQL reads pages. A piece holds as many documents as fit. It is packed in the file (at most 32 KB) and usually about 120 KB when unpacked in memory. A larger document gets a piece of its own. We restarted the server before each question, so that nothing was in its memory:</p>
+<div class="tw"><table class="ns-t"><thead><tr><th>MongoDB 8.0.40, latest 50 of "Fresh bread"</th><th class="n">documents used</th><th class="n">pieces with these documents</th><th class="n">read, unpacked (rounded)</th></tr></thead><tbody>
+<tr><td>one document for each message</td><td class="n">50</td><td class="n">4</td><td class="n">440,000 bytes</td></tr>
+<tr><td>one document for each chat</td><td class="n">1</td><td class="n">1</td><td class="n">110,000 bytes</td></tr>
+</tbody></table></div>
+<p>The 50 small documents were stored on different days, among other people's messages, so they lie in 4 pieces. The whole chat (83,379 bytes) lies in one. Together beats scattered. (For two of ten long chats it was 1 against 1.)</p>
+<h3>What speaks against one growing document</h3>
+<p>Chats grow. We made a document of 7,044 messages, our chat twelve times (about 1 MB).</p>
+<ol>
+<li><b>Reading grows.</b> For the latest 50, MongoDB now read about 1,010,000 bytes, because it reads a document as a whole. (50 separate documents: 440,000 in our chat.)</li>
+<li><b>Writing grows.</b> For one new message, the log gets only the change, 541 bytes. But at the next checkpoint (lesson 7) the whole piece is written again: 278,528 bytes, packed, for this document.</li>
+<li><b>There is a wall.</b> A document may have at most 16,777,216 bytes (16 MiB). We reached it: <code>Resulting document after update is larger than 16777216</code>. A message of "Fresh bread" takes about 142 bytes (83,379 ÷ 587), and in a very long list 3 more, because its position is stored too: 16,777,216 ÷ 145 = about 116,000 messages. An agent that stores its tools' output there can get so far.</li>
+</ol>
+<details class="ns-why"><summary>What does one new message write, for chats of different length?</summary>
+<div class="tw"><table class="ns-t"><thead><tr><th>one message is added</th><th class="n">size of the document</th><th class="n">written to the collection's file at the checkpoint, packed</th></tr></thead><tbody>
+<tr><td>as a document of its own ("And brown rice?")</td><td class="n">99 bytes</td><td class="n">49,152 bytes</td></tr>
+<tr><td>to a chat of 6 messages</td><td class="n">860 bytes</td><td class="n">49,152 bytes</td></tr>
+<tr><td>to our chat of 587</td><td class="n">83,379 bytes</td><td class="n">49,152 bytes</td></tr>
+<tr><td>to the chat of 7,044</td><td class="n">1,007,483 bytes</td><td class="n">278,528 bytes</td></tr>
+</tbody></table></div>
+<p>A piece is written whole in any case, so up to our chat the length makes no difference. The 49,152 bytes are more than one piece of 32 KB, because four small pages of 4 KB are written with it: those that lead to the piece, and the file's lists of used and free space. (Measured shortly after a restart.) The new message is a short one: the latest 50, as documents of their own, have 150 bytes on average. Messages between two checkpoints share the cost: 100 of them, added to the long chat before one checkpoint, wrote about 283,000 bytes. And two programs that change the same document have to do it one after the other; two separate messages do not meet.</p>
+</details>
+<h3>The middle way: buckets</h3>
+<p>Begin a new document after every 100 messages: messages 1 to 100 of the chat in bucket 0, 101 to 200 in bucket 1, and so on. MongoDB calls this the <b>bucket pattern</b>. It does not do it for you. Your program keeps the number of messages in the chat's own document. When it adds number 101, it finds that bucket 0 is full and inserts bucket 1.</p>
+<p>For the latest 50, read the newest bucket, and the one before it if the newest holds fewer than 50. "Fresh bread" has 87 in its newest: one piece, about 120,000 bytes. However long the chat becomes, it is one or two.</p>
+</section>
+
+<section id="ns-embed">
+<h3>Embed or reference?</h3>
+<p>To <b>embed</b> is to put a thing inside the document that uses it, like the messages above. To <b>reference</b> is to keep it as a document of its own, with the id of the other one in it. That looks like a foreign key, but MongoDB does not check that the other document exists. Three questions decide:</p>
+<div class="tw"><table class="ns-t"><thead><tr><th></th><th>read together?</th><th>limited in number?</th><th>changed together?</th><th>so</th></tr></thead><tbody>
+<tr><td>a chat and its settings (model, temperature)</td><td>yes</td><td>yes</td><td>yes</td><td><b>embed</b></td></tr>
+<tr><td>a message and the tools that it called</td><td>yes</td><td>yes, if you cap the output</td><td>yes</td><td><b>embed</b></td></tr>
+<tr><td>a chat and its messages</td><td>only the last ones</td><td>no</td><td>no, one is added at a time</td><td><b>reference</b>, or buckets</td></tr>
+<tr><td>a chat and its owner's name</td><td>yes</td><td>yes</td><td>no: a new name would have to reach every chat</td><td><b>reference</b></td></tr>
+</tbody></table></div>
+<p><b>Read together, limited in number, changed together: embed.</b> If one of the three is missing, begin with a reference. It may read more, as our 4 pieces show, but it cannot grow without limit.</p>
+<details class="ns-why"><summary>Why MongoDB then, and not a JSONB column?</summary>
+<p>For one server there is often no strong reason. MongoDB has two: a small change inside a large document costs little log (541 bytes here, 28,460 for PostgreSQL's list), and it can spread a collection over many machines by itself. Section 7 shows the idea.</p>
+</details>
+<div class="ns-recap"><div class="k">So far</div><p>A document is right for things that are used as a whole. A chat that grows for ever is not such a thing. Next: a store that keeps a chat together and can still read only its end.</p></div>
 </section>

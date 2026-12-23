@@ -9,7 +9,7 @@
     const X=v=>x0+v/mx*(x1-x0),Y=v=>y1-v/my*(y1-y0);let s='';
     [0,2,4,6,8,10].forEach(v=>{s+='<line x1="'+x0+'" x2="'+x1+'" y1="'+Y(v)+'" y2="'+Y(v)+'" stroke="var(--line)"/>'+T(x0-5,Y(v)+4,v+' ms',{a:'end',fs:10.5,fill:'var(--mute)'})});
     [0,25000,50000,75000,100000].forEach(v=>{s+=T(X(v),y1+15,v?(v/1000)+'k':'1',{a:v===100000?'end':v?'middle':'start',fs:10.5,fill:'var(--mute)'})});
-    s+=T((x0+x1)/2,h-6,"player's rank (1 = best)",{a:'middle',fs:11,fill:'var(--mute)'});
+    s+=T((x0+x1)/2,h-6,"players above (0 = the best)",{a:'middle',fs:11,fill:'var(--mute)'});
     s+='<polyline fill="none" stroke="var(--c1)" stroke-width="2.2" points="'+pts.map(p=>X(p[0]).toFixed(1)+','+Y(p[1]).toFixed(1)).join(' ')+'"/>';
     pts.forEach((p,i)=>{s+='<circle cx="'+X(p[0]).toFixed(1)+'" cy="'+Y(p[1]).toFixed(1)+'" r="4" fill="var(--c1)"/>';
       if(i>0)s+=T(X(p[0])-6,Y(p[1])-8,p[2]+' pages, '+p[1].toFixed(2)+' ms',{a:'end',fs:11,fill:'var(--c1)',w:600})});

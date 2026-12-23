@@ -1,5 +1,19 @@
 # Source of the page
 
+`bash build.sh` writes `../index.html`. **Everything below the first section describes the page before 2026-12-23**; its "Reading" is the Advanced tab now, and `20_read_*` there is `30_tab_adv_*` here.
+
+## Rebuilt as lesson 16 (2026-12-23)
+- **Reading** is new: `20_read_a.html` (opening, 1), `b` (2, 3), `c` (4, 5), `d` (6 to 8, real system, summary, interview). Ids start with `ns-`. Plan: `lesson_plan.md`; words in order: `terms.json`.
+- **Runs**: `lesson16/measure_{pg,mongo,cass,redis,hand,tokens}.py` write `lesson16/l16.json`; ports, versions and the installation are in `common16.py`. PostgreSQL has all 10 million messages, the others every tenth chat (1,005,496 messages); `measure_pg.py` first, the others compare their 50 ids with it. `pick_chat.py` chose chat 216497: its latest 50 lie on 17 pages, the median (the longest chat is an exception with 2). About 6 minutes in all.
+- **Printed programs**: `chat_doc.py`, `list.redis`, `messages_by_chat.cql`, `messages_by_user.cql`; `build_data.py` puts them and their recorded answers into the page and writes `56_js_ns_data.js`.
+- **Figures**: `57_js_ns_figs.js`: the eight messages in each layout, the real chat's pages, the tokens, and two steppers (pages in six layouts; killed between two writes).
+- **Advanced**: the whole former Reading, ids and figures kept, sections numbered A1 to A8. Its scripts sit between `22_js_adv_on.js` and `55_js_adv_off.js`. Corrected: the DynamoDB scan stopped at 1,000 items because our script said so; three engines, not four, agree on the graph counts; `rank` in `inputs/rank.json` counts the players above, so the rank is one more; the level ONE is that of cqlsh and the protocol; the two jsonb log figures come from the position of the whole server's log (the 8,497 bytes for a row in `inputs/doc.json` are not quoted for the same reason); Neo4j's pointers belong to its record format.
+- **Checks**: `lesson16/check_numbers.py`, `lesson16/check_lesson.mjs`; for Advanced `check_ui.mjs`, `recompute.py`, `check_stages.mjs`.
+
+After the first review the document store, the Redis settings, the logged batch and the machines section were rewritten, and `lesson16/measure_more.py` (parts mongo, redis, pg, cass; key `more` in `l16.json`) was added: MongoDB as a replica set of one (reads after a restart, pieces counted without the inner pages of the tree; bytes that reach the collection's file at a checkpoint, counted with strace; at the end the log of a single server, for A5), writes a second for each flush setting, long texts in an INCLUDE index, a partition read from two places, the later time wins; `why`: what stands behind six numbers of the text (index levels, Redis's bytes, the writes of one checkpoint, short and average messages, chats without messages).
+
+## Before 2026-12-23
+
 `sh build.sh` writes `../index.html` from `parts/` (HTML parts in name order, each JS part in its own `<script>`, the tab wiring last; `{{text|url}}` links expand, `n:<id>` to Notion). `python3 build_data.py` regenerates `parts/22_js_data.js` from `inputs/*.json`.
 
 ## Parts (rebuilt 2026-10-24)
@@ -86,3 +100,6 @@ The core grew by about six minutes, all of it step lists: Fig. 1's seven steps (
 
 ## Ledger, 2026-11-06
 411 units: core 325, depth 57, volatile 8, fat 21; `python3 html_utils/ledger.py check` problems 0. Unit 411's key now sits in section 7's intro sentence; unit 370's key follows the Further reading tab's quoted time for Analytics (47 minutes; that line was already changed in the working tree before this pass).
+
+## Review as lesson 16 of the databases course (2026-12-23)
+Rebuilt in place as "NoSQL: start from the question" (it was "NoSQL in practice: key-value, document, wide-column, time-series, graph"; folder, Notion id and section ids unchanged; the old Reading is A1 to A8 in the Advanced tab). Raw reports in `review/`. Round one: the central claim compared the sizes of documents, not the bytes read; it was measured again. Round two: the numbers came from two different MongoDB set-ups; now all come from a replica set of one machine, and copies on several machines are explained before the tools that need them. Round three left two small parts at 3; they were rewritten and read once more by a new newcomer (`coldread_v4`), and the expert checked the changes (`expert_polish`).

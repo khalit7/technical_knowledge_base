@@ -1,5 +1,6 @@
 <section id="rd-s4">
-<h2>4. Key-value at any scale: DynamoDB and single-table design</h2>
+<h2><span class="num">A4</span>Key-value at any scale: DynamoDB and single-table design</h2>
+<p class="was">This was section 4 of the page "NoSQL in practice". It extends "The key-value store" of the lesson.</p>
 <p>Suppose the chat product needs a store that grows without limit, survives the loss of a data centre, has no servers, upgrades or vacuum to manage, and every request already knows its key. That is what Amazon <dfn id="g-ddb">DynamoDB</dfn> sells: a managed, partitioned key-value and document store, billed per request or per reserved capacity.</p>
 <h3>The model</h3>
 <ul class="tight">
@@ -11,7 +12,7 @@
 </ul>
 <div class="s3sp"><div class="s3L">
 <h3>Single-table design on the chat product</h3>
-<p>With no joins, a screen that needs a user, their chats and a chat's messages would take several requests if each kind of item had its own table. <dfn id="g-singletable">Single-table design</dfn> puts every kind of item in one table, with generic key strings (<code>PK</code>, <code>SK</code>) holding a type prefix and an id, chosen so that the items one screen needs share a partition key and come back in one Query, sorted ({{Alex DeBrie, The What, Why, and When of Single-Table Design, 2020-02-05|https://www.alexdebrie.com/posts/dynamodb-single-table/}}). From the access patterns of section 1:</p>
+<p>With no joins, a screen that needs a user, their chats and a chat's messages would take several requests if each kind of item had its own table. <dfn id="g-singletable">Single-table design</dfn> puts every kind of item in one table, with generic key strings (<code>PK</code>, <code>SK</code>) holding a type prefix and an id, chosen so that the items one screen needs share a partition key and come back in one Query, sorted ({{Alex DeBrie, The What, Why, and When of Single-Table Design, 2020-02-05|https://www.alexdebrie.com/posts/dynamodb-single-table/}}). From the access patterns of A1:</p>
 <ol class="tight">
 <li><b>Open a chat:</b> messages get <code>PK = CHAT#&lt;chatId&gt;</code>, <code>SK = MSG#&lt;createdAt&gt;#&lt;messageId&gt;</code> (an ISO timestamp sorts correctly as a string; the id breaks ties). Query <code>PK = CHAT#7</code>, <code>SK begins_with MSG#</code>, descending, limit 50.</li>
 <li><b>Usage per day:</b> <code>PK = USER#&lt;userId&gt;</code>, <code>SK = USAGE#&lt;day&gt;</code>, updated with an atomic <code>ADD</code>; Query <code>SK begins_with USAGE#2025-09</code>. The profile (<code>SK = PROFILE</code>) shares the partition, so one Query can fetch both.</li>
@@ -20,7 +21,7 @@
 <li><b>Admin, every message of one model on one day:</b> no key serves it without a partition that takes a quarter of all writes; it goes to an analytics copy (DynamoDB exports a table to S3 in full or incrementally, every 15 minutes to 24 hours, {{AWS quotas|https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/ServiceQuotas.html}}).</li>
 </ol>
 <p>Try it: start from <i>Relational habit</i> (one kind of item per table, keyed by its own id) and predict how many questions become scans; then switch to <i>Single-table design</i>. Change only the message key to <code>MSG#{messageId}</code> and watch "latest 50 messages" collapse into a scan.</p>
-<p>Every planned question is one request that reads only the items it returns. The wrong ways show what a missing key costs: a <code>Scan</code> with a filter for chat 7 read 1,000 items in its first page and returned none of them (the filter runs <i>after</i> the read, and you pay for every item read), and answering the admin question by scanning read all 54,775 items in 9 pages of 1 MB for 1,111.5 read units. At a billion items the same scan reads a billion items.</p>
+<p>Every planned question is one request that reads only the items it returns. The wrong ways show what a missing key costs: a <code>Scan</code> with a filter for chat 7 looked at 1,000 items and returned none of them (the filter runs <i>after</i> the read, and you pay for every item read; the 1,000 is the limit that our script had set, a page without it holds up to 1 MB, about 6,000 of these items), and answering the admin question by scanning read all 54,775 items in 9 pages of 1 MB for 1,111.5 read units. At a billion items the same scan reads a billion items.</p>
 </div>
 <div class="s3R"><div class="s3side">
 <style>
@@ -80,7 +81,7 @@
 <div class="s3sp"><div class="s3L">
 <h3>Hot partitions: the limit is per key, not per table</h3>
 <p>All of one chat's messages share a partition key, so one very busy group chat can take at most 1,000 one-KB writes a second. DynamoDB keeps up to 300 seconds of unused capacity for bursts, and <b>adaptive capacity</b> moves busy items onto partitions of their own, "provided that traffic does not exceed ... the partition maximum capacity" ({{AWS, burst and adaptive capacity|https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/burst-adaptive-capacity.html}}). Past that the fix is <dfn id="g-writeshard">write sharding</dfn>: spread one hot key over <code>CHAT#7#0</code> to <code>CHAT#7#9</code> and have readers query all ten and merge. Move the write rate past 1,000, then add shards:</p>
-<p>Two billing modes: <b>on-demand</b> per request (simplest, right for spiky or unknown traffic) and <b>provisioned</b> reserved units per hour with auto scaling (cheaper for steady, predictable traffic); dated prices are in the calculator note above and the table in <a href="#rd-depth">Depth</a>. Discord hit the same per-key wall in Cassandra with its busiest channels (section 6).</p>
+<p>Two billing modes: <b>on-demand</b> per request (simplest, right for spiky or unknown traffic) and <b>provisioned</b> reserved units per hour with auto scaling (cheaper for steady, predictable traffic); dated prices are in the calculator note above and the table in <a href="#rd-depth">Depth</a>. Discord hit the same per-key wall in Cassandra with its busiest channels (A6).</p>
 </div>
 <div class="s3R"><div class="s3side">
 <div class="card" id="rd-hot-card"><h4 class="vt">One busy chat crosses the 1,000 writes a second ceiling; shards divide the load and multiply the reads</h4>
