@@ -219,6 +219,8 @@ Most pages need two or three of these, not ten. Every type below still has to pa
 
 **Long replays.** **More than about 12 frames: an episode walked state by state, hundreds of pulls or episodes) are never one step per frame** (2026-11-06). Either (a) the motion is the point: group it into at most about 8 explained stretches, one `ol.sx` item per stretch, each stretch playing its frames during its step, with the normal autoplay rules (the four-learner stage on Model-free prediction and control); or (b) the outcome of a run the reader drives is the point (seeds, a learning rate, a 500-episode curve): it is a widget, with no autoplay and no step list, opening on an informative frame and explained by the paragraph on its left. A live per-frame caption may sit under either, but is never the only explanation.
 
+**For an algorithm's loop: the data table that fills.** The loop's stages as a strip on top, and under it the method's own data as a table, one row per item, whose columns fill in as the steps go, grouped by when they are computed (stored while playing, computed once, recomputed every step). Every number is real, from a script whose code is the code shown on the page. Built for PPO on the policy gradients page (`src/parts/42_js_l5_ppo.js`, `src/ppo_walk.py`, 2026-12-23); a flowchart of the stages alone was rejected, because it names them without showing what is stored or computed.
+
 ## 16. Real image
 
 **What it is.** A photo or a source's own figure: a GPU die, an HBM stack, a rack, a paper's architecture figure that people cite, a real dashboard or log.

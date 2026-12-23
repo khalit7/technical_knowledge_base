@@ -47,6 +47,8 @@ Animations and 3D stages (Khalid, 2026-11-06): scroll each into view and confirm
 
 A page check script takes its shots folder as an argument, creates it (`fs.mkdirSync(dir, {recursive: true})`) and has no default inside the repo or `/tmp`.
 
+A page opened from disk inside the repository logs `Fetch API cannot load file:///.../kb_index.json`: that is the AI buddy looking for its search index, not the page; ignore those lines and no others (confirm by loading the committed version in the same folder). On a long page give the script one viewport per process and run the three side by side (`check_page.mjs dark390 | light920 | light1400` on the policy gradients page), without a time limit that cuts them off: a run that did not print its total does not count.
+
 ## 3. Data and prose numbers
 - A script proves the page embeds exactly the recorded data: parse the built `index.html`'s data globals and compare them with `src/<tab>/out/*.json` (or the recompute script's output), field by field.
 - Every number written in prose that comes from data or a run is checked against that data by the same script (the generative and data-curation agents caught stale prose numbers this way after reruns).

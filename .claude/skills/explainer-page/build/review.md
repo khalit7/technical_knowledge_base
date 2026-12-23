@@ -19,7 +19,7 @@ Zero problems before step 2. It caught, on the old Model-free page, "With α = 0
 > Read the lesson below in order. For each section (each heading):
 > 1. LOST AT: quote the first sentence where a reader with only the knowledge above would have to stop, look something up or guess; say what is missing. "None" if nothing. Say whether it is in the main line or in an aside.
 > 2. UNEXPLAINED: every term, symbol, number or figure element used in this section that the page has not explained by that point (quote each).
-> 3. EXPLAIN BACK: in three to five sentences, explain what this section taught, using only what the page said. Do not add anything the page did not say.
+> 3. EXPLAIN BACK: in three to five sentences, explain what this section taught, using only what the page said. Do not add anything the page did not say. If the section teaches a quantity, write how it is calculated before how it changes; if it teaches an algorithm, write its loop as numbered steps, naming what is stored for each item, when each number is computed and what is discarded. Say which of these you could not write from the page.
 > 4. QUESTIONS: two or three questions a curious learner would want answered at this point that the page leaves open: "why is it done this way?", "is X the same as Y I saw earlier?", "what happens if ...?", "is the problem solved once we have this?", "does this still hold in the LLM case?". Quote the sentence that raises each. A claim stated without its reason raises a question even if every word in it is defined (a reason given in an aside counts as given).
 > 5. MISCONCEPTION: the most likely wrong idea a newcomer would form here.
 > 6. FOLLOW: 1 to 5 (5: a newcomer follows every step of the main line).
