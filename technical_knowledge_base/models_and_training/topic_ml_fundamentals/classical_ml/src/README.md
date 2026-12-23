@@ -12,7 +12,7 @@ Page prefix `tb` for the lesson, `rd-` and `stg-` for the older parts in Advance
 - **Why**: the page was a reference for ten methods. The course needs one lesson that starts where lesson 1's line got stuck and answers one question: how does a program find good questions by itself?
 - **Order**: a tree by hand (1), how it finds its question (2), why one is not enough (3), two repairs (4 forest, 5 and 6 boosting), settings (7), trees against networks (8), which clues count (9).
 - **Moved whole to Advanced**: the tree on tumours (A1), bagging and boosting on crash data (A2), XGBoost, LightGBM and CatBoost (A3), searches (A4), benchmarks (A5), SVM (A6), the methods side by side (A7), mistakes (A10). A11: how the lesson's numbers were made.
-- **Given to lesson 6** (`without_labels`, when it went live, 2026-12-22): nearest neighbours, clustering, anomaly detection, PCA with t-SNE and UMAP (A9 to A12 until then), with their scripts (old `38_js_sc_pca`, `44`, `45`, `46`, `48`), engine functions, data and checks. Compared unit by unit first: lesson 6 has all of it, in places corrected. Here A9 is a pointer that keeps the old ids (`#rd-knn`, `#stg-pc` and so on); the engine keeps kNN for the lab. Old A13 and A14 are now A10 and A11. `inputs/faithful.csv` is no longer used here.
+- **Given to lesson 6** (`without_labels`, when it went live, 2026-12-22): nearest neighbours, clustering, anomaly detection, PCA with t-SNE and UMAP (A9 to A12 until then), with their scripts (old `38_js_sc_pca`, `44`, `45`, `46`, `48`), engine functions, data and checks. Compared unit by unit first: lesson 6 has all of it, in places corrected. Here A9 is a pointer that keeps the old ids (`#rd-knn`, `#stg-pc` and so on); the engine keeps kNN for the lab. Old A13 and A14 are now A10 and A11.
 - **Given to lesson 1**: linear regression, logistic regression and naive Bayes; A8 is a pointer.
 - **Corrected**: the out-of-bag share (36.8%), scikit-learn's default for regression forests, what the hinge loss estimates, "more trees never hurt" (on average), the wording of Probst and others, `SVC(probability=True)` (deprecated since 1.9), KMeans `n_init`, the start of t-SNE.
 - **Words and letters**: "clue" for feature, "question" for split, "right" for accuracy, "rounds" for boosted trees; q, y, p and z as in lessons 1 and 2, no other letter in the main line.
@@ -96,7 +96,7 @@ Not rebuilt, linked instead: the parent's comparison-level summary (Reading, "Be
 | `datasets.json` (`data/prep.py`) | five 2-D classification sets (four synthetic, labelled; Wisconsin breast cancer, two features, real), mcycle, Old Faithful, UCI Wine, three clustering sets |
 | `svm_digits_surface.json` (`data/svm_surface.py`, about 22 min on 2 cores) | 5-fold CV accuracy of an RBF SVC on sklearn digits over 41 x 37 (C, gamma) |
 | `tabarena/*.csv` | TabArena v0.1.9.4 leaderboards (models, imputation off) and BeyondArena by size, downloaded 3 October 2026 from huggingface.co/spaces/TabArena/leaderboard |
-| `mcycle.csv`, `faithful.csv` | Rdatasets mirrors |
+| `mcycle.csv` | Rdatasets mirror |
 | `recompute.json` | outputs of `recompute.py` |
 
 `data/mk_data.py` packs them into `parts/31_js_data.js` (`window.CD`). Python: `uv run --with scikit-learn`.

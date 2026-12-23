@@ -20,7 +20,6 @@ The page is now lesson 4 of the ML fundamentals course and closes its Part 1. `l
 - **Ledger**: 307 units: core 230, depth 38, fat 37, owned 2; 38 of them new.
 - **Corrected in the old text**: seven, not nine, tokens in the cross-entropy figure; why a MAPE-trained model under-forecasts (the 1/y weights, not the 100% ceiling); "every loss in this figure" in the hero's caption; PyTorch 2.16. `real_tokens.py` and `real_logits.py` were run again on 2.16: the stored values differ in the last digit at most, so `inputs/` was kept.
 - **Letters**: the lesson writes q for the model's probability; Advanced keeps p and says so at its top.
-- **Not used any more**: `rtime.py` (the header's times are written by hand from the audit).
 - **Sources read for the lesson**: Lukasik et al. 2020, Tables 2 and 7; Northcutt et al., Confident Learning (arXiv 1911.00068); Szegedy et al. 2015, section 7 and Table 3; Fast R-CNN on smooth L1; Vaswani et al. 2017 on label smoothing.
 
 ### Review rounds (2026-12-22; the reports are in `review/`)
