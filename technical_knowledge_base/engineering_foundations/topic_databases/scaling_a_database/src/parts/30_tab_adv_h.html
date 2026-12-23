@@ -1,6 +1,7 @@
 <section id="rd-s10">
-<h2>10. Sharding Postgres in practice: by hand, Citus, or a proxy</h2>
-<p>Postgres has no built-in sharding. Teams get it in one of four ways, and the choice decides how much of sections 6 to 9 you write yourself.</p>
+<h2><span class="num">A10</span>Sharding Postgres in practice: by hand, Citus, or a proxy</h2>
+<p class="was">This was section 10 of the page before the rebuild. Products that split PostgreSQL or MySQL for you.</p>
+<p>Postgres has no built-in sharding. Teams get it in one of four ways, and the choice decides how much of A6 to A9 you write yourself.</p>
 <div class="vs">
 <div><h4>In the application</h4><p>The application computes the shard from the key and holds one connection pool per shard. Notion (480 logical shards, workspace id), Instagram (user id) and, with a SQL-parsing proxy of its own called DBProxy, Figma. Full control, and nothing new to operate; but you write the router, the scatter-gather, the resharding tooling and the cross-shard rules, and every engineer must know them.</p>
 <pre class="sql"><span class="k">def</span> shard_for(user_id):
@@ -14,8 +15,9 @@
 </section>
 <div class="s3sp"><div class="s3R"><div id="stg-rg"></div></div><div class="s3L">
 <section id="rd-s11">
-<h2>11. Distributed SQL: a database that shards itself</h2>
-<p>Sections 6 to 10 left a lot of machinery to the team: the router, resharding, cross-shard transactions, failover of every shard. A family of databases does all of it inside the database and still speaks SQL with real transactions: Google Spanner (2012 paper), CockroachDB, YugabyteDB, TiDB, and Amazon Aurora DSQL.</p>
+<h2><span class="num">A11</span>Distributed SQL: a database that shards itself</h2>
+<p class="was">This was section 11 of the page before the rebuild. Databases that split and copy themselves.</p>
+<p>A6 to A10 left a lot of machinery to the team: the router, resharding, cross-shard transactions, failover of every shard. A family of databases does all of it inside the database and still speaks SQL with real transactions: Google Spanner (2012 paper), CockroachDB, YugabyteDB, TiDB, and Amazon Aurora DSQL.</p>
 <h3>The idea, in three parts</h3>
 <ol>
 <li><b>Ranges.</b> All rows, sorted by primary key, are cut into contiguous pieces: CockroachDB calls them <dfn>ranges</dfn> (split when they pass 512 MiB by default), TiDB regions (256 MiB since v8.4), YugabyteDB tablets, Spanner splits. The database splits and moves them by size and load, so resharding is automatic.</li>
@@ -23,7 +25,7 @@
 <li><b>Distributed transactions.</b> A transaction touching several ranges is committed atomically by the database, with serializable isolation by default in CockroachDB and Spanner (the root's {{Database atlas|n:3cd5c17b0d0d815d8841ec845f5f3324}} lists each system's isolation and Jepsen history).</li>
 </ol>
 <h3>Measured: CockroachDB, three nodes, then two, then one</h3>
-<p>CockroachDB v26.3.0, three nodes on this laptop, a table of 200,000 messages split into four ranges, each range replicated to all three nodes; one replica per range, the <dfn>leaseholder</dfn>, serves its reads and proposes its writes. A client kept inserting through node 1 while nodes were killed with <code>kill -9</code> (no warning, like a power cut).</p>
+<p>CockroachDB v26.3.0, three nodes on this laptop, a table of 200,000 messages split into four ranges. <b>What this run does not show:</b> the list of ranges that was taken before the latency test had two copies of one range and only one copy of each of the other three. All had three copies at the end of the run; their state during the latency test was not recorded. So its insert latency is no evidence for the price of a majority. That a write waits for a majority is the documentation's statement (<a href="https://docs.cockroachlabs.com/docs/stable/architecture/replication-layer" target="_blank" rel="noopener noreferrer">replication layer</a>). One replica per range, the <dfn>leaseholder</dfn>, serves its reads and proposes its writes. A client kept inserting through node 1 while nodes were killed with <code>kill -9</code> (no warning, like a power cut).</p>
 <p class="sxh">Fig. 6: four ranges on three nodes through the measured kill sequence; a range takes writes while a majority of its copies is alive</p>
 <ol class="sx" id="sx-rg">
 <li><b>Four ranges, three copies each.</b> The 200,000 messages sit in four ranges (88 to 91, from <code>SHOW RANGES</code> at the end of the run), each with a copy on every node. Every lease sat on node 1, the node the client was connected to.</li>
@@ -88,14 +90,15 @@
 <tr><td><b>CockroachDB</b></td><td>ranges (512 MiB), Raft, leaseholders</td><td>PostgreSQL wire protocol and much of its SQL</td><td>Serializable by default. Licence terms (dated table) throttle an unlicensed multi-node cluster after 7 days, which is why this page's demo was short.</td></tr>
 <tr><td><b>YugabyteDB</b></td><td>tablets, Raft per tablet; hash sharding of the first key column by default</td><td>Reuses PostgreSQL's query layer (YSQL)</td><td>Apache 2.0 core.</td></tr>
 <tr><td><b>TiDB</b></td><td>regions (256 MiB), Raft, a placement driver (PD) that balances them</td><td>MySQL</td><td>Snapshot isolation, no serializable (root's Database atlas).</td></tr>
-<tr><td><b>Aurora DSQL</b></td><td>AWS-internal; optimistic concurrency (no locks, conflicts fail at commit with SQLSTATE 40001 and must be retried)</td><td>PostgreSQL 16, partly</td><td>Fixed at repeatable read; a transaction may change at most 3,000 rows; no triggers, temporary tables or PL/pgSQL (full limits in the dated table).</td></tr>
+<tr><td><b>Aurora DSQL</b></td><td>AWS-internal; optimistic concurrency (no locks, conflicts fail at commit with SQLSTATE 40001 and must be retried)</td><td>PostgreSQL 16, partly</td><td>Fixed at repeatable read; a transaction may change at most 3,000 rows; no temporary tables; triggers, PL/pgSQL and foreign keys are supported by now (read on 23 December 2026; limits in the dated table).</td></tr>
 </tbody></table></div>
-<div class="cost"><div class="t">What you give up</div><p><b>Latency:</b> every write pays a consensus round trip: a median insert took <span class="m" data-k="crP50"></span> ms on this three-node loopback cluster against <span class="m" data-k="pgP50"></span> ms on plain Postgres with macOS's default flush and <span class="m" data-k="pgFlush"></span> ms with a real SSD flush per commit, as CockroachDB does, and tens of milliseconds across regions. <b>Compatibility:</b> "Postgres-compatible" means the wire protocol and much of the SQL, not every extension, isolation level or planner behaviour. <b>Hotspots</b> still exist: a sequential key sends all inserts to the last range. <b>Retries:</b> serializable and optimistic systems abort conflicting transactions, so the application must retry. <b>Cost and skills:</b> more nodes per byte, a new system to learn, and for some, licence terms. <b>Worth it when</b> you need writes beyond one machine, or must survive a zone or region without a failover runbook, and you would otherwise build sections 6 to 10 yourself.</p></div>
+<div class="cost"><div class="t">What you give up</div><p><b>Latency:</b> every write to a range with three copies waits for a majority. How long that is, this page has not measured: a median insert took <span class="m" data-k="crP50"></span> ms on this three-node loopback cluster against <span class="m" data-k="pgP50"></span> ms on plain Postgres with macOS's default flush and <span class="m" data-k="pgFlush"></span> ms with a real SSD flush per commit, as CockroachDB does, but shortly before, three of the four ranges had only one copy (above). Across regions the round trip alone is tens of milliseconds. <b>Compatibility:</b> "Postgres-compatible" means the wire protocol and much of the SQL, not every extension, isolation level or planner behaviour. <b>Hotspots</b> still exist: a sequential key sends all inserts to the last range. <b>Retries:</b> serializable and optimistic systems abort conflicting transactions, so the application must retry. <b>Cost and skills:</b> more nodes per byte, a new system to learn, and for some, licence terms. <b>Worth it when</b> you need writes beyond one machine, or must survive a zone or region without a failover runbook, and you would otherwise build A6 to A10 yourself.</p></div>
 </section>
 
 <div class="s3sp"><div class="s3L">
 <section id="rd-s12">
-<h2>12. Multi-region: putting data near users, and where the law says</h2>
+<h2><span class="num">A12</span>Multi-region: putting data near users, and where the law says</h2>
+<p class="was">This was section 12 of the page before the rebuild. Servers on several continents.</p>
 <p>Users in Singapore pay about 218 ms per round trip to a database in Virginia. Three patterns, from simplest:</p>
 <div class="vs">
 <div><h4>One primary, replicas everywhere</h4><p>Reads are local, writes cross the world. OpenAI's "nearly 50 read replicas across multiple geographic regions" with one primary is this pattern. Simple; writes from far away are slow, and failover to another region risks the split brain GitHub hit in 2018 ({{Case files: gh-2018-10|n:43e5c17b0d0d81069f9ee581466a1cbc}}).</p></div>

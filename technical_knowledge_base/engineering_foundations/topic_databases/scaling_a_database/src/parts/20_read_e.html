@@ -1,40 +1,62 @@
 <div class="s3sp"><div class="s3L">
-<section id="rd-s5">
-<h2>5. Functional splits: different tables on different databases</h2>
-<p>The single primary takes every write: messages, credits, billing events, audit logs, rate-limit counters. They have nothing to do with each other except that they share a machine, and the busiest one slows all the others.</p>
-<p>A <dfn>functional split</dfn> (Figma calls it <dfn>vertical partitioning</dfn>) moves whole groups of tables to their own database server: messages to one, billing to another. Each group keeps full SQL and transactions inside itself, and each server now carries only its share of writes. For the chat product: users, chats and messages stay together (they are read together), billing moves out, rate-limit counters move to Redis. Splitting along service boundaries ("a database per service") is the same move, and the same test decides it: split a group of tables off when it has its own owner and its own load, and no frequent transaction or join crosses the line.</p>
+<section id="sl-key">
+<h2><span class="num">5</span>The shard key: the door that locks</h2>
+<p class="sl-def"><b>Shard key</b>: the column whose value decides on which server a row is stored.</p>
+<p>It could also be the chat or the month. I took the 10 million messages, split them over four servers by each of the three, and counted. (The rules: <code>user_id % 4</code>, <code>chat_id % 4</code>, and for the months a running number % 4, so that each month goes to the next server.) How many messages does the fullest server store? And how many of the 192,828 messages of the last full week (22 to 28 February 2026) had to be written by the busiest one? A fair share is 25%.</p>
+<div class="tw"><table class="sl-t"><thead><tr><th>shard key</th><th class="n">fullest server stores</th><th class="n">busiest server writes</th><th class="n">one user's chat list asks</th><th class="n">one chat asks</th></tr></thead><tbody>
+<tr class="on"><td>user</td><td class="n">25.5%</td><td class="n">26.0%</td><td class="n">1 server</td><td class="n">1 server</td></tr>
+<tr><td>chat</td><td class="n">25.1%</td><td class="n">25.5%</td><td class="n">4 servers</td><td class="n">1 server</td></tr>
+<tr><td>month</td><td class="n">25.2%</td><td class="n">100%</td><td class="n">4 servers</td><td class="n">4 servers</td></tr>
+</tbody></table></div>
+<p class="small">"One chat asks 1 server" for the key user holds when the program knows whose chat it is. In a chat product it does: the user is logged in.</p>
+<p>Read it from below:</p>
+<ul>
+<li><b>Month</b> stores evenly and is useless all the same. All new messages belong to the current month, so one server writes everything and three have nothing to do. A server that gets far more than its share is called a <b>hot shard</b>. The month is a good rule for partitions, where you want new and old apart, not for servers. You can use both rules: shards by user, and on each shard partitions by month.</li>
+<li><b>Chat</b> spreads both well. But the most frequent page of the product, the list of a user's chats, must ask everybody.</li>
+<li><b>User</b> spreads well too, and both frequent questions go to one server. So here it is the user.</li>
+</ul>
+<p>The method: take your most frequent questions, find the column that is in nearly all of them, and check that no single value of it is too large.</p>
+<p><b>The largest value.</b> User 778 has written and received 99,541 of the 10 million messages: 1%. On 100 servers a fair share would be 100,000 messages, and this one user would fill it alone: all rows with one key value are on one server. Products for companies have this problem early. There the key is mostly the customer, and one customer can be larger than a thousand others. The way out is a list of exceptions: this customer gets a server of its own.</p>
+<p><b>Why "the door that locks"?</b> Suppose you began with the user and now want the chat as key. Of the 10 million messages, 7,495,553 would have to move to another server: 75%. (With four servers, one row in four is in the right place by chance.) And moving is the smaller part. Every question in the program was written for the old key, and has to be written again.</p>
+<details class="sl-chk"><summary>Check yourself: a product for companies. Every page shows data of one company. Ten servers, 2,000 companies, and the largest has 30% of all rows. Which key?</summary><p>The company: it is in every question, and what belongs together stays together. But a fair share is 10%, and the server with the largest company has at least 30%: a hot shard. So plan the exception from the start: a list says which company is on which server, and the largest has its own.</p></details>
 </section>
-</div><div class="s3R"><div class="s3side">
-<div class="card" id="fsCard"><h4 class="vt">A functional split divides the writes between servers, and cuts every transaction that crossed the line</h4>
-<div class="seg" id="fsM"><button data-m="before" class="on">Before: one primary</button><button data-m="after">After: split by function</button></div>
-<div class="rd-svg" id="fsSvg"></div>
-<p class="small mute" id="fsCap"></p>
-</div>
-</div></div></div>
-<section id="rd-s5-cost">
-<div class="stories">
-<div class="story"><h4>GitHub, 2019 to 2021</h4><p>GitHub grouped its tables into "schema domains", added linters that fail the build when a query or transaction crosses a domain, then moved domains to their own MySQL clusters, 130 tables in one move. The main cluster had served 950,000 queries per second in 2019 (900,000 on replicas); after the splits the same tables served 1.2 million per second with half the load per host (<a href="https://github.blog/engineering/infrastructure/partitioning-githubs-relational-databases-scale/" target="_blank" rel="noopener noreferrer">GitHub, 27 Sep 2021</a>).</p></div>
-<div class="story"><h4>Figma, 2020 to 2022</h4><p>After scaling up, Figma moved groups of tables to separate databases, growing from 2 to 50 tables moved by October 2022, each move costing about 30 seconds of partial impact (about 2% of requests) (<a href="https://www.figma.com/blog/how-figma-scaled-to-multiple-databases/" target="_blank" rel="noopener noreferrer">Figma, 4 Apr 2023</a>). It bought them time; their largest tables still outgrew one machine.</p></div>
-</div>
-<div class="cost"><div class="t">What it costs</div><p>Every JOIN and every transaction that crossed the split is gone. In the chat product, "deduct a credit and save the reply" was one transaction (the root's section 3); with billing on another server it becomes two writes that can half-fail, so it needs the outbox pattern or a saga ({{Streams and events|n:43e5c17b0d0d81a98a3febbb84097498}}). That is why GitHub built linters before moving anything: first stop new code from crossing the line, then move. <b>Enough when</b> no single group of tables is too big or too busy for one server. <b>Not enough when</b> one table (here, messages) is.</p></div>
-</section>
+</div><div class="s3R"><div class="s3side"><div class="card s3stick">
+<div class="sl-ttl">Who writes the messages of one week?</div>
+<div class="sl-fig" id="sl-keys"></div>
+<p class="sl-cap">The 192,828 messages of 22 to 28 February 2026, on four servers, for three shard keys. Dashed line: a fair share, 25%. The data is generated; how even your own is, you must count.</p>
+</div></div></div></div>
 
-<div class="s3sp"><div class="s3R"><div id="stg-fan"></div></div><div class="s3L">
-<section id="rd-s6">
-<h2>6. Sharding: split one table's rows across servers</h2>
-<p>The messages table alone writes more than the largest machine can absorb, or is larger than it can hold. No rung below splits a single table across machines.</p>
-<p><dfn>Sharding</dfn> (horizontal partitioning across servers) gives each server a slice of the rows. Each slice is a <dfn>shard</dfn>; the column that decides a row's shard is the <dfn>shard key</dfn> (Citus calls it the distribution column). Something must know which shard holds which key: the <dfn>router</dfn>, which can be application code, a proxy or the database itself. Each shard is a normal Postgres server, usually with its own replicas. The theory (range against hash, consistent hashing, hot keys) is on {{Partitions, clocks and consensus|n:43e5c17b0d0d810ba58cc239ba6e5361}} (sections 1 and 2; hot keys in Advanced A8); this page does it for real on the chat data.</p>
-<p>The rule that decides everything: <b>a query that names the shard key goes to one shard; a query that does not must ask every shard</b> and combine the answers (<dfn>scatter-gather</dfn>, or fan-out). Fig. 3 runs two of the chat product's queries against one big Postgres and against the same data sharded by user with Citus (3 workers, 32 shards), both measured on this laptop.</p>
-<p class="pred"><b>Predict:</b> after sharding, does the single-user chat list get faster or slower? And the search across everyone?</p>
-<p class="sxh">Fig. 3: before and after sharding by user: the query with the key touches one shard, the one without it touches all 32</p>
-<ol class="sx" id="sx-fan">
-<li><b>One server: a user's chat list.</b> <code>SELECT id, title FROM chats WHERE user_id = 4242 ORDER BY created_at DESC LIMIT 20</code> goes to the one Postgres that holds everything; the index on <code>chats(user_id)</code> finds the user's chats in a few pages. Median over 250 random users, measured: <b>0.10 ms</b>.</li>
-<li><b>One server: search everyone's messages.</b> <code>content LIKE '%c0ffee%'</code> can use no index, so Postgres scans all 10,000,000 messages with 2 parallel workers plus the leader process (its default). 16 matches; median of 5 warm runs: <b>1,502 ms</b>.</li>
-<li><b>The same data, sharded by user.</b> Citus spreads each table over 32 shards on 3 workers (11, 11 and 10 shards, about 300,000 messages each; the box heights are the real counts), and the application now sends its SQL to the coordinator, which routes it.</li>
-<li><b>With the key: one shard, and slower.</b> <code>WHERE user_id = 4242</code> names the distribution column, so hash(4242) picks one shard on worker 1 (Citus plan: Task Count: 1). Median <b>0.46 ms</b> against 0.10 ms: the extra hop through the coordinator. With a real network each hop adds a round trip, typically a few hundred microseconds inside one data centre.</li>
-<li><b>Without the key: all 32 shards.</b> The search says nothing about <code>user_id</code>, so any shard might hold a match (Task Count: 32). Every shard scans its slice and returns its top 50; the coordinator merges them into the final 16. <b>375 ms</b> against 1,502 ms, faster only because 32 scans ran on more of the laptop's 10 cores at once.</li>
-<li><b>The total work did not shrink, it was spread out.</b> Keyed queries each occupy one shard, so many of them spread over the cluster; every scatter query occupies every shard. On a busy cluster, scatter queries are what stop a sharded system from scaling.</li>
-</ol>
-<div class="co warn"><div class="t">The common misunderstanding</div>Sharding does not make single queries faster. It makes the <i>system</i> able to hold more data and take more writes, by adding servers. Single-shard queries pay an extra hop; scatter queries pay every shard. A shard key is good when almost every frequent query is single-shard.</div>
+<section id="sl-cross">
+<h2><span class="num">6</span>Work across shards: what one server did for you</h2>
+<p class="sl-def"><b>Work across shards</b>: everything that needs rows from more than one server. No single server can do it or check it, so your program must.</p>
+<p>Three things that were free until now:</p>
+<h3>A join</h3>
+<p>Users, chats and messages of one person are on one server, so they can be joined there as before. The table <code>models</code> has three rows, and every chat needs it. It has no user. So each server simply gets a full copy. For rows of users on different servers there is no join in SQL any more: your program fetches both sides and puts them together.</p>
+<h3>A unique value</h3>
+<p>Each email may exist only once: <code>UNIQUE (email)</code>, on each of the four servers. I registered <code>ada@example.com</code> three times, as users 1001, 1002 and 1005:</p>
+<div class="tw"><table class="sl-t"><thead><tr><th>new user</th><th class="n">id % 4: server</th><th>what the server said</th></tr></thead><tbody>
+<tr><td>1001</td><td class="n">1</td><td>saved</td></tr>
+<tr class="on"><td>1002</td><td class="n">2</td><td>saved: the same email a second time</td></tr>
+<tr><td>1005</td><td class="n">1</td><td><code>duplicate key value violates unique constraint</code></td></tr>
+</tbody></table></div>
+<p>As in section 3, an index only sees its own rows. Nobody looks over all four.</p>
+<p>The repair is one more table, <code>emails</code>, with the email and its user, split by the <i>email</i>. An email is a text, so first a <b>hash function</b> turns it into a number: any text into a large number, and the same text always into the same number. That number % 4 is the server. For <code>ada@example.com</code> it was server 1 (with the hash function MD5). There a second claim was refused.</p>
+<p>So registering now writes on two servers. Claim the email first, then create the user. If the program dies between the two, there is a claim without a user, which does no harm and can be cleaned up.</p>
+<h3>A transaction</h3>
+<p>Karim (user 2) gives Lucia (user 3) 20 credits. With one server this was one transaction. For this I go back to the two servers of section 4 with the eight messages (<code>user_id % 2</code>): he is on server 0 and she is on server 1. These are two transactions on two servers. I committed the first, and stopped server 1 hard before the second:</p>
+<div class="tw"><table class="sl-t"><thead><tr><th></th><th class="n">Karim, server 0</th><th class="n">Lucia, server 1</th><th class="n">all four users</th></tr></thead><tbody>
+<tr><td>before</td><td class="n">90</td><td class="n">240</td><td class="n">980</td></tr>
+<tr class="on"><td>server 0 has committed "minus 20"; server 1 died before "plus 20", and is up again</td><td class="n">70</td><td class="n">240</td><td class="n">960</td></tr>
+</tbody></table></div>
+<p>20 credits are gone. Each server did what it was told, and nobody watches over both.</p>
+<p><b>The best repair is not to need it.</b> With the user as key, a charge, the message and the credits of one person are on one server: still one ordinary transaction.</p>
+<p><b>For the rest there is the outbox</b> of {{lesson 9|n:3ef5c17b0d0d8155aa64ddeb09da144e}}. In the same transaction in which Karim loses 20, a row is written on his server: "gift 1: 20 credits for Lucia, not delivered". A small program delivers it, and tries again until it has worked. It may deliver twice. So Lucia's server writes down the number of the gift in the same transaction in which she gets her 20, and refuses a number that it already has. I ran it, with server 1 dead at first:</p>
+<div class="tw"><table class="sl-t"><thead><tr><th></th><th class="n">Karim</th><th class="n">Lucia</th><th class="n">all four users</th></tr></thead><tbody>
+<tr><td>the first try has failed: the gift waits in the outbox</td><td class="n">70</td><td class="n">240</td><td class="n">960, and 20 on the way</td></tr>
+<tr><td>server 1 is back, the gift is delivered</td><td class="n">70</td><td class="n">260</td><td class="n">980</td></tr>
+<tr><td>the same gift is delivered again by mistake</td><td class="n">70</td><td class="n">260</td><td class="n">980</td></tr>
+</tbody></table></div>
+<p>There is also a way to commit on several servers together, <b>two-phase commit</b>; it holds locks while the servers wait for each other, also when the one in charge has died ({{lesson 9|n:3ef5c17b0d0d8155aa64ddeb09da144e}}, Advanced tab, A11).</p>
+<details class="sl-chk"><summary>Check yourself: every server counts its new message ids 1, 2, 3 ... by itself. What goes wrong?</summary><p>Two servers give out the same id. It hurts when a chat moves to another server. So make ids that are unique without asking anybody, such as random UUIDs, or give each server its own range.</p></details>
+<div class="sl-recap"><div class="k">So far</div><p>Within one key value everything is as before. Across key values it is your program's work. And if four servers become too few?</p></div>
 </section>
-</div></div>

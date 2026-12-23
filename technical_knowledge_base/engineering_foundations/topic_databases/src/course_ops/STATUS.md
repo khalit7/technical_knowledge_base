@@ -20,9 +20,9 @@ Works in the worktree ~/tech_knowledge_base_topic2 (branch topic2). Another sess
 | Lesson 10 | PUBLISHED 2026-12-23 (34 min + 6) | id 43f5c17b0d0d81ea8622e240fdb78ac6; next: wiring of l10/wiring.txt (lesson 9 loses A5, A6, A7, A10; lesson 4 its HOT part) |
 | Lesson 11 | PUBLISHED 2026-12-23 (33 min + 6), "Running Postgres"; part 3 has its lessons 9 to 11 | p11.txt, brief_l11.txt; PgBouncer 1.26.2 in ~/kb_data/db/pgbouncer |
 | Lesson 12 | PUBLISHED 2026-12-23 (34 min + 4), "Caching" | l12/wiring.txt; rebuild in folder caching |
-| Lesson 13 | small repair of two parts after the targeted read | p13.txt, brief_l13.txt; folder scaling_a_database |
+| Lesson 13 | PUBLISHED 2026-12-23 (34 min + 6), "Scaling a database" | p13.txt, brief_l13.txt; folder scaling_a_database |
 | Lesson 14 | PUBLISHED 2026-12-23 (31 min + 6), "Analytics: column stores" | p14.txt; folder analytics_columnar_and_lakehouse |
-| Lesson 15 | corrections after round 1 (one list sent) | takes the lakehouse parts out of lesson 14's Advanced |
+| Lesson 15 | review round 2 | takes the lakehouse parts out of lesson 14's Advanced |
 | Lesson 16 | PUBLISHED 2026-12-23 (31 min + 6), "NoSQL: start from the question" | p16.txt; folder nosql_in_practice |
 | Lesson 17 | PUBLISHED 2026-12-23 (29 min + 4), "Search in a database: words and vectors" | p17.txt; folder search_and_vector_databases; the retrieval course owns BM25 and the vector index algorithms |
-| Lesson 18 | corrections after round 1 (one list sent) | the map, choosing table, atlas |
+| Lesson 18 | review round 2 | the map, choosing table, atlas |

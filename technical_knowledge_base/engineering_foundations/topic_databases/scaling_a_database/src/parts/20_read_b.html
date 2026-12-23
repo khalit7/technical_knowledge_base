@@ -1,51 +1,66 @@
-
-<section id="rd-s1">
-<h2>1. What runs out first on one server</h2>
-<p>"The database is slow" is not a diagnosis. A database server is a machine with a few separate resources, and each one runs out in its own way, with its own fix. Picking a fix before knowing which resource ran out is the most expensive mistake in this whole subject: teams shard a database whose real problem was one query without an index.</p>
-<div class="tw"><table><caption class="small mute" style="caption-side:top;text-align:left;padding-bottom:4px"><b style="color:var(--ink)">Each resource fails with its own symptom, and each has its own first fix</b></caption>
-<thead><tr><th>Resource</th><th>What uses it</th><th>How you notice</th><th>First fix</th></tr></thead>
-<tbody>
-<tr><td><b>CPU</b></td><td>Running queries: scanning rows, sorting, joining, computing aggregates.</td><td>CPU near 100%; every query slower at the same time.</td><td>Find the few queries using most of it (<code>pg_stat_statements</code>) and fix them (section 2).</td></tr>
-<tr><td><b>Memory</b> (the <dfn>working set</dfn>: the data that is read often)</td><td>Postgres keeps recently used 8 KB pages in its own cache (<code>shared_buffers</code>) and the operating system caches more.</td><td>Reads start going to disk: the cache hit ratio drops and the same query is suddenly much slower. Measured here: the dashboard query scanning all 10 million messages took <b>2,766 ms</b> the first time (pages on disk) and <b>about 373 ms</b> once they were in memory.</td><td>More memory (a bigger machine), or make the hot data smaller (indexes, partitions, archiving old rows).</td></tr>
-<tr><td><b>Disk input/output</b> (<dfn>IOPS</dfn>: reads and writes per second the disk allows)</td><td>Reading pages not in memory; writing the log and the tables.</td><td>High disk wait times; on a cloud volume, hitting the provisioned IOPS limit. Figma's highest-write tables were heading past the largest IOPS Amazon RDS supports ({{Case files: figma-2024|n:43e5c17b0d0d81069f9ee581466a1cbc}}).</td><td>Faster or provisioned storage, fewer writes (batching), or split the data.</td></tr>
-<tr><td><b>Connections</b></td><td>Every client connection is a separate Postgres process with its own memory.</td><td>"too many clients already" errors; memory pressure from thousands of idle connections.</td><td>A connection pooler (section 2).</td></tr>
-<tr><td><b>Write rate</b></td><td>All writes go to one server and one ordered log (the write-ahead log, WAL: every change is written there first so it survives a crash).</td><td>Commits queue up; replicas fall behind because they replay the log in one process.</td><td>Batch writes, move write-heavy data elsewhere (section 5); in the end, sharding (section 6).</td></tr>
-<tr><td><b>Size and operations</b></td><td>The table on disk.</td><td>Backups and restores take hours, a schema change on a billion-row table is risky, vacuum (Postgres's cleanup of dead row versions) cannot keep up. Notion's engineers found that even "simple catalog-only migrations became unsafe and uncertain" on their monolith ({{Case files: notion-2021|n:43e5c17b0d0d81069f9ee581466a1cbc}}).</td><td>Partitioning (section 4), archiving, then sharding.</td></tr>
-</tbody></table></div>
-<p>The root page measured how much one laptop does: about 2,133 small write transactions per second with each commit truly flushed to the SSD, and about 65,000 indexed reads per second ({{Database atlas|n:3cd5c17b0d0d815d8841ec845f5f3324}} tab of the root, claim "pg_tps"). A large cloud server does several times that. Most products never outgrow one well-run Postgres server plus replicas; the ones that do usually outgrow it on writes or size, not reads.</p>
-<div class="co"><div class="t">Measure before you climb</div>Four numbers tell you where you are: CPU use, cache hit ratio (<code>blks_hit / (blks_hit + blks_read)</code> in <code>pg_stat_database</code>), disk IOPS against the volume's limit, and write-ahead log bytes per second (<code>pg_stat_wal</code>). Watch their trend, not one value: the useful question is "at this growth rate, which one hits its ceiling first, and when?". {{Running Postgres in production|n:3ef5c17b0d0d8149a0c9d3e2083ed0de}} (section 9, Monitoring) sets these up; {{Load testing and capacity|n:3ef5c17b0d0d81458291d55d7443700c}} turns them into a forecast.</div>
-</section>
-
-<section id="rd-s2">
-<h2>2. The cheap rungs: fix the queries, buy a bigger box, pool, cache</h2>
-<p>The chat product's database CPU sits at 80% at the evening peak and the p99 latency of opening a chat has doubled in a month. The tempting conclusion is "Postgres does not scale". The professional's first move is to ask which queries use the machine, because the four rungs in this section are each about ten times cheaper than the ones after it and they keep working after you shard, so none of them is wasted.</p>
-<h3>Rung 1: fix the queries and the indexes</h3>
-<p>A handful of queries usually use most of the database. <code>pg_stat_statements</code> (a standard extension that sums time per query shape) lists them; <code>EXPLAIN (ANALYZE, BUFFERS)</code> shows why each is slow; an index, a rewritten query or a fixed statistic usually makes it ten to a thousand times cheaper. On this page's data, adding one index on <code>created_at</code> took the dashboard query from about 373 ms to about 23 ms (section 4). OpenAI found that "an extremely costly query that joined 12 tables" was behind several of its worst incidents, and moved such joins into the application (<a href="https://openai.com/index/scaling-postgresql/" target="_blank" rel="noopener noreferrer">OpenAI, 22 Jan 2026</a>).</p>
-<p><b>Enough when</b> the load is dominated by a few fixable queries. <b>Not enough when</b> every query is already cheap and there are simply too many of them. The method is {{The query planner|n:3ef5c17b0d0d817f9e15f445b079e9c8}}; the root's {{Query plans tab|n:3cd5c17b0d0d815d8841ec845f5f3324}} runs real plans on this data.</p>
-<h3>Rung 2: a bigger machine (vertical scaling)</h3>
-<p><dfn>Vertical scaling</dfn> (scaling up) means moving the same database to a machine with more CPU, memory and faster disks. Nothing in the application changes; on a managed service it is a setting and a failover of seconds to minutes. It is the most underrated rung, because the largest machines are very large:</p>
-<p>The largest Amazon RDS for PostgreSQL machine, db.r8g.48xlarge, has 192 vCPU and 1,536 GiB of memory for $22.944 an hour in one zone (about $16,750 a month), twice that with a Multi-AZ standby; storage tops out at 64 TiB and 256,000 IOPS. The rows, the most-memory machine and the sources are in the one dated table in <a href="#rd-dated">Depth</a>.</p>
-<p><b>What it costs:</b> price roughly doubles with each size step while the ceiling is fixed; a bigger box takes longer to back up, restore and fail over; and one machine is still one failure domain. Figma's first move was exactly this, from an r5.12xlarge to an r5.24xlarge, before it started splitting tables off (<a href="https://www.figma.com/blog/how-figma-scaled-to-multiple-databases/" target="_blank" rel="noopener noreferrer">Figma, 4 Apr 2023</a>). <b>Enough when</b> growth is steady and you are below about half of the largest box. <b>Not enough when</b> you are already near the top size, or a forecast says you will be within a year: start the next rung while you still have headroom, because the later rungs take months.</p>
-</section>
 <div class="s3sp"><div class="s3L">
-<section id="rd-s2-pool">
-<h3>Rung 3: connection pooling, because connections are a wall of their own</h3>
-<p>Each Postgres connection is a separate operating-system process, and <code>max_connections</code> defaults to 100 (3 kept for superusers). Connections grow with the application, not with the work: every pod or worker holds its own pool, so adding app servers to carry more traffic eventually hits this wall even when the database's CPU is idle, and each read replica you add is one more pool per pod. A <dfn>connection pooler</dfn> such as PgBouncer sits in between and lends a few real connections to many clients. OpenAI reports average connection time dropping from 50 ms to 5 ms with PgBouncer (<a href="https://openai.com/index/scaling-postgresql/" target="_blank" rel="noopener noreferrer">OpenAI, 2026</a>).</p>
-<div class="pred"><b>Predict:</b> the chat product runs 20 pods with SQLAlchemy's default pool (5 connections plus 10 overflow each). How many pods fit under the default limit before a traffic spike is refused? Then drag.</div>
-<p class="small mute">Arithmetic from {{Running Postgres in production|n:3ef5c17b0d0d8149a0c9d3e2083ed0de}} (section 7), which measures what one backend costs, the refused connection (<code>FATAL: remaining connection slots are reserved</code>), pooling modes, the two ways transaction pooling bites, and timeouts: link, not repeated here. The pool of 20 is <span class="ill">illustrative</span>; the wiki's starting point for active connections is about (2 x CPU cores) + disks.</p>
-<p><b>Enough when</b> the symptom is connection count. It does nothing for slow queries.</p>
+<section id="sl-rep">
+<h2><span class="num">2</span>The read replica: a copy that answers questions</h2>
+<p class="sl-def"><b>Read replica</b>: another server that holds all the data too, repeats every change of the first one, and answers questions.</p>
+<p>The first server is called the <b>primary</b>. It is the only one that accepts writes. PostgreSQL calls the copy a <b>standby</b>, and so does this lesson. How does the standby learn about changes? The primary writes each change into its log first (lesson 7). It sends this log on, and the standby repeats it, change by change ({{lesson 11|n:3ef5c17b0d0d8149a0c9d3e2083ed0de}}).</p>
+<p>Now the sum. With two standbys there are three servers that can answer:</p>
+<div class="sl-calc">28,000 reads ÷ 3 servers = 9,333 reads per second for each<br>that is 47% of the limit of 20,000</div>
+<p>And if a standby breaks? Then the other two servers get 14,000 each: 70%. But the primary also does all the writes, 28% of its write limit, on the same machine. Each limit was measured alone, so together they may fill the primary. So take a third standby. Then each server gets 7,000 reads, and 9,333 when one is lost. Now the first complaint is cured.</p>
+<p><b>Does it work?</b> I started three real servers with the course's 100,000 messages, a primary and two standbys. (All on one computer.) Then:</p>
+<ol>
+<li>A program asked 3,000 times for the messages of a chat, and took the servers in turn.</li>
+<li>It wrote 1,000 new messages. All of them went to the primary, because a standby refuses: <code>cannot execute INSERT in a read-only transaction</code>.</li>
+<li>I counted on each server.</li>
+</ol>
+<div class="tw"><table class="sl-t"><thead><tr><th></th><th class="n">primary</th><th class="n">standby 1</th><th class="n">standby 2</th></tr></thead><tbody>
+<tr><td>questions answered</td><td class="n">1,000</td><td class="n">1,000</td><td class="n">1,000</td></tr>
+<tr><td>new rows in <code>messages</code></td><td class="n">1,000</td><td class="n">1,000</td><td class="n">1,000</td></tr>
+<tr><td>size of <code>messages</code>, MB</td><td class="n">13.0</td><td class="n">13.0</td><td class="n">13.0</td></tr>
+</tbody></table></div>
+<p>The questions were <b>shared</b>, the writes were <b>repeated</b>, and each server holds all the data. So a standby helps with reads, not with writes or room.</p>
+<p>Who picks the server? The program, or a proxy that can tell reads from writes. (PgBouncer, a common pooler, cannot.)</p>
+<h3>The message that is not there yet</h3>
+<p>A standby repeats a change a little <i>after</i> the primary has made it. Emma writes "And red rice?" and the primary saves it. Her page loads the chat again, and this question goes to standby 1. The figure shows my run. To make the gap visible, I told standby 1 to stop repeating for a while:</p>
+<ol class="sx" id="sl-sx-rep">
+<li><b>Before.</b> Chat 1 has 4 messages, on all three servers.</li>
+<li><b>Emma writes.</b> The primary saves message 9 and answers "done". The log is now longer. Its end is a number, the <b>position</b>: how many bytes of log there have been so far.</li>
+<li><b>The log travels.</b> Both standbys have received it. Standby 2 has repeated it. Standby 1 has it on its disk, but has not repeated it yet.</li>
+<li><b>Emma's page asks standby 1.</b> It answers with 4 messages. Her own message is missing. The other two would say 5.</li>
+<li><b>Standby 1 catches up.</b> It repeats the rest of the log, and now all three say 5.</li>
+</ol>
+<p>Nothing is lost here. The answer in step 4 is only old: a <b>stale read</b>.</p>
+<p>On the primary, <code>pg_stat_replication</code> has a line for each standby, with two positions that are easily confused. In step 4 it said for standby 1:</p>
+<div class="tw"><table class="sl-t"><thead><tr><th>column</th><th>it means</th><th class="n">behind the primary</th><th>it tells you</th></tr></thead><tbody>
+<tr><td style="white-space:nowrap"><code>flush_lsn</code></td><td>received, and safe on the standby's disk</td><td class="n">0 bytes</td><td>what would be lost if the primary broke now</td></tr>
+<tr class="on"><td style="white-space:nowrap"><code>replay_lsn</code></td><td>repeated: questions see it</td><td class="n">9,112 bytes</td><td>how old the answers are</td></tr>
+</tbody></table></div>
+<p class="small">LSN, log sequence number, is PostgreSQL's name for a position. Emma's row takes only 103 of the 9,112 bytes. Nearly all the rest are whole pages, written at the first change after a checkpoint (lesson 7).</p>
 </section>
-</div><div class="s3R"><div class="s3side">
-<div class="card" id="cnCard"><h4 class="vt">Connections grow with app pods, not with queries; a pooler holds the server side flat</h4>
-<div class="ctl"><label>App pods: <b id="cnPv">20</b><input type="range" id="cnP" min="1" max="100" value="20" aria-label="Number of app pods"></label></div>
-<div class="seg" id="cnM"><button data-m="direct" class="on">Direct: one server process per client connection</button><button data-m="pool">Through PgBouncer (pool of 20 per database)</button></div>
-<div class="bars" id="cnBars"></div>
-<p class="small mute" id="cnNote"></p>
-</div>
-</div></div></div>
-<section id="rd-s2-cache">
-<h3>Rung 4: caching</h3>
-<p>A <dfn>cache</dfn> keeps the answer to a frequent read (the chat list, a user's profile) in memory, usually Redis, so the database is not asked again. It removes reads, often most of them, and adds the problem of stale data and of every cache entry expiring at once (a <dfn>stampede</dfn>, which OpenAI handles with "cache locking"). Strategy, invalidation and stampedes live on {{Caching|n:3cd5c17b0d0d817ebd6ccadd4750c23a}} and {{Load testing and capacity|n:3ef5c17b0d0d81458291d55d7443700c}}. <b>Enough when</b> the load is repeated reads of the same keys. Useless for writes and for reads that are all different.</p>
-<div class="deepnote"><b>Pro habit:</b> OpenAI ran ChatGPT on "a single primary Azure PostgreSQL flexible server instance" with "nearly 50 read replicas", at load that "has grown by more than 10x" in a year, by staying on these rungs plus read replicas, rate limiting, and moving only new or write-heavy, shardable workloads to other systems (section 13). The lesson is not "never shard"; it is "do not shard what the cheap rungs can still carry".</div>
-</section>
+</div><div class="s3R"><div class="s3side"><div class="card s3stick" id="sl-fig-rep">
+<div class="sl-ttl">One message, three servers</div>
+<div class="sl-fig" id="sl-dr-rep"></div>
+<div class="an-ctl" id="sl-ctl-rep"></div>
+<p class="sl-cap">Each box is a server. The bar is its log: filled means repeated, striped means received but not repeated. The number is what it answers when asked how many messages chat 1 has.</p>
+</div></div></div></div>
 
+<section id="sl-own">
+<h3>The repair: let the reader bring the position</h3>
+<p>The simple repair: for some seconds after a user has written, ask the primary. But how many seconds?</p>
+<p>The exact repair uses the position. After a write, the program asks the primary for the end of its log and keeps this position with the user's login. Before it reads from a standby, it asks: have you repeated the log up to here? Two functions tell the positions:</p>
+<ul>
+<li><code>pg_current_wal_insert_lsn()</code>, on the primary: where its log ends now.</li>
+<li><code>pg_last_wal_replay_lsn()</code>, on a standby: up to where it has repeated the log.</li>
+</ul>
+<pre class="sl-code">@@FILE read_own.py@@</pre>
+<p><code>write</code> changes something on the primary and returns the position. <code>read</code> with this position asks the standby again and again, for at most 0.05 seconds, whether it has come that far. (<code>::pg_lsn</code> says that the text is a position.) If yes, the standby answers. If not, the question goes to the primary. (The ports 55413 and 55423 are my primary and my standby 1.)</p>
+<div class="tw"><table class="sl-t"><thead><tr><th>1,000 times write, then read at once; three rounds</th><th class="n">own message missing</th></tr></thead><tbody>
+<tr><td>read from the standby</td><td class="n">1,000, 1,000, 1,000</td></tr>
+<tr class="on"><td>read with the position</td><td class="n">0, 0, 0</td></tr>
+</tbody></table></div>
+<p>That is the worst case, because the program asked at once. A pause helps: in our run, after 5 ms only a few of 300 messages were missing, after 20 ms none. In a real product the way through the browser is such a pause: it happens less often. Of the 3,000 questions with a position, the standby answered 2,998 in time and the primary the other 2.</p>
+<p>The position protects the person who wrote. Everybody else may still get an old answer.</p>
+<details class="sl-why"><summary>Why "insert" in pg_current_wal_insert_lsn?</summary><p>It is the end of the whole log, with the part that is still only in memory. The similar <code>pg_current_wal_lsn()</code> is the end of what has been written out. With <code>synchronous_commit = off</code> the primary says "done" before that (lesson 7). Then the shorter position missed 299 of 300 own messages, and the code above none.</p></details>
+<p class="small">PostgreSQL 19 (released on 19 November 2026) can do the waiting itself: <code>WAIT FOR LSN '...'</code>, sent to the standby before the question ({{docs|https://www.postgresql.org/docs/19/sql-wait.html}}). More about old answers: {{Replication and consistency|n:3c65c17b0d0d8115bc45c31d915b4d33}}.</p>
+<details class="sl-chk"><summary>Check yourself: could you let every write wait until both standbys have repeated it?</summary><p>Yes, there is a setting for it, <code>synchronous_commit = remote_apply</code>, together with a list of the standbys to wait for. Then no reader there misses a message. But every write now takes as long as the slower standby, and if one that you wait for is down, writes wait.</p></details>
+<div class="sl-recap"><div class="k">So far</div><p>Copies share the reads and repeat the writes. A copy can be a little old, so whoever has just written brings a position. Room is still short, and the nightly DELETE still hurts. Next: both.</p></div>
+</section>

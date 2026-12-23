@@ -1,40 +1,50 @@
-<section id="rd-s7">
-<h2>7. Choosing the shard key for the chat product</h2>
-<h3>The method</h3>
-<p>List the frequent queries and writes, with their rates. For each candidate key, ask two questions: <b>which of them become single-shard</b>, and <b>does the load spread evenly</b>, both in stored data and in today's writes. Then check the biggest single key: no shard can be smaller than the busiest key it holds. The candidates for the chat product, counted on the real 10 million messages (8 shards):</p>
-<div class="tw"><table><caption class="small mute" style="caption-side:top;text-align:left;padding-bottom:4px"><b style="color:var(--ink)">Five keys on the real data, 8 shards: only hashing the user is even and keeps a user's requests on one shard</b></caption>
-<thead><tr><th>Shard key</th><th>Single-shard</th><th>Must scatter</th><th class="num">Biggest shard, stored</th><th class="num">Biggest shard, last week's writes</th></tr></thead>
-<tbody id="skTable"></tbody></table></div>
-<p class="small mute">Counted from the data (<code>src/measure/labdata.py</code>): "stored" is the share of all 10M messages on the fullest of 8 shards (even would be 12.5%); "last week" is the share of the 208,001 messages written in the data's final 7 days. Hash shards use the page's hash function; range by user splits user ids 1 to 100,000 into 8 equal ranges; time puts consecutive months on consecutive shards; country hashes each country code to a shard.</p>
-</section>
 <div class="s3sp"><div class="s3L">
-<section id="rd-s7-keys">
-<div class="vs">
-<div><h4>By user (hash): the usual answer</h4><p>Everything a user does (open a chat, list chats, send a message, delete my account) names the user, so it is single-shard, and the user's chats and messages live together, so joins between them stay on one server. Load is even: the busiest user here has 7,586 messages, 0.076% of the total. Scatters: anything across users (admin search, global dashboards) and login by email, which does not know the user id yet (section 8).</p></div>
-<div><h4>By chat (hash)</h4><p>Even too, and "open a chat" is single-shard, but a user's chat list touches every shard holding one of their chats, and deleting a user scatters. Better only if chats are shared between many users (Discord partitions messages by channel for this reason: <a href="https://discord.com/blog/how-discord-stores-billions-of-messages" target="_blank" rel="noopener noreferrer">Discord, 2017</a>).</p></div>
-<div><h4>By tenant (workspace, team, shop)</h4><p>For a business product the tenant is the natural key: Notion shards by workspace, Slack sharded by workspace before Vitess, Shopify by shop (section 13). Everything inside a tenant stays together, and one tenant can be moved or isolated. The risk is the giant tenant: one customer bigger than a shard. The chat product's consumers are each their own tenant, which is why "by user" wins here; the closest coarse key in this data is country, and the US alone is 22% of all messages.</p></div>
-<div><h4>By time, or by a range of ids: the trap</h4><p>Range by user id puts the oldest, most active users on shard 1 (27% of messages on 8 shards). Range by time puts every new write on the newest shard: 100% of last week's writes on one server while seven sit idle. Spanner warns about exactly this: monotonically increasing keys create a write hotspot (<a href="https://docs.cloud.google.com/spanner/docs/schema-and-data-model" target="_blank" rel="noopener noreferrer">Spanner docs</a>).</p></div>
-</div>
-
-
-<h3>Hot shards and hot keys</h3>
-<p>A <dfn>hot shard</dfn> gets far more than its share of load. Two causes: a bad key (range or time, above), fixed by a better key; and a <dfn>hot key</dfn>, one key so busy that even alone it overloads its shard (a celebrity, a giant tenant, one viral channel). Hashing cannot split a single key. Fixes, from cheapest: cache its reads; coalesce identical concurrent requests (Discord: {{Case files: discord-2023|n:43e5c17b0d0d81069f9ee581466a1cbc}}); give the giant tenant its own shard; or split the key with a suffix (<code>tenant:42#0</code> to <code>#7</code>) and pay a small scatter for its reads.</p>
+<section id="sl-move">
+<h2><span class="num">7</span>Logical shards: many small groups, so that few rows move</h2>
+<p class="sl-def"><b>Logical shard</b>: one of many small groups into which the key is split once and for all. A short list says which server holds which group.</p>
+<p>The four servers are full, and a fifth is added. The rule was <code>user_id % 4</code>. Now it would be <code>user_id % 5</code>. Who stays where he is? Try users 1 to 20:</p>
+<div class="sl-calc">users 1, 2, 3: remainder 1, 2, 3 by both rules: they stay<br>user 4: remainder 0 before, 4 now: moves<br>user 5: remainder 1 before, 0 now: moves<br>...<br>user 20: remainder 0 by both rules: stays</div>
+<p>Only users 1, 2, 3 and 20 stay: 4 of 20. The other 16 move, 80%, most of them from one old server to another.</p>
+<p>The mistake is that the number of servers is in the rule. So take it out. Split the users into 48 groups, <code>user_id % 48</code>, and never change that. Then keep a list: which server has which group. In the program of section 4 it replaces the rule:</p>
+<pre class="sl-code">@@FILE groups.py@@</pre>
+<p>When a fifth server comes, only the list changes, for example <code>server_of_group[47] = 4</code>:</p>
+<div class="sl-calc">48 groups ÷ 5 servers = 9.6, so three servers keep 10 and two have 9<br>the new server gets 9 groups; the other 39 stay where they are</div>
+<p>I counted both ways on the 10 million messages:</p>
+<div class="tw"><table class="sl-t"><thead><tr><th>from 4 to 5 servers</th><th class="n">messages that move</th><th class="n">share</th></tr></thead><tbody>
+<tr><td><code>user_id % 4</code> becomes <code>user_id % 5</code></td><td class="n">8,001,876</td><td class="n">80%</td></tr>
+<tr class="on"><td>48 groups, 9 of them move</td><td class="n">1,849,063</td><td class="n">18.5%</td></tr>
+</tbody></table></div>
+<p>Then I did the second one with the four real servers and their 100,000 messages: nine groups went to a fifth server, 17,621 messages (17.6%: other users than in the 10 million). Afterwards all 1,000 chat lists, each asked at the server that the list named, were the same as before.</p>
+<p>Nobody was writing during my move. In a real one people do. Then the groups are copied while the work goes on, and later changes are sent after. All copies of the program must use the same list. So it is in a small table that they read, and for the last moment writes to the moving group pause, until every copy has the new list. The {{Advanced tab|#t-adv}} (A9) shows a move while people write.</p>
+<p>How many groups? More than you will ever have servers, and a number that divides well: 48 goes evenly on 2, 3, 4, 6, 8, 12, 16, 24 or 48. But not 10,000: often each group is a set of tables of its own, and every change of a table must be made once for each.</p>
+<details class="sl-chk"><summary>Check yourself: 48 groups, and four servers become six. How many groups move?</summary><p>Each server ends with 48 ÷ 6 = 8 groups. The two new ones get 8 each, so 16 of 48 move: a third. Each old server gives 4 of its 12.</p></details>
 </section>
-</div><div class="s3R"><div class="s3side">
-<div class="card" id="rd-lab"><h4 class="vt">Shard-key lab: choose a key and a shard count, and see which shard runs hot and which requests fan out</h4>
-<p class="small">Load per shard counted on the same 10,000,000 messages for every key and every shard count from 2 to 16; which requests become single-shard follows from the key.</p>
-<div class="try"><b>Try:</b> "By user id range" at 8 shards (the oldest users are the busiest), then "By month" with "last week's writes" (one shard takes everything), then "By user (hash)" with the giant-tenant slider at 10%.</div>
-<div class="ctl">
-<label>Shard key <select id="lbKey"><option value="user_hash">By user (hash)</option><option value="chat_hash">By chat (hash)</option><option value="country">By country (coarse, tenant-like)</option><option value="user_range">By user id range</option><option value="month_range">By month (time range)</option></select></label>
-<label>Shards: <b id="lbNv">8</b><input type="range" id="lbN" min="2" max="16" value="8" aria-label="Number of shards"></label>
-<label>Load <select id="lbMet"><option value="0">Stored messages (size)</option><option value="1">Last week's writes (traffic now)</option></select></label>
-<label>Giant tenant (illustrative): <b id="lbGv">0%</b><input type="range" id="lbG" min="0" max="30" value="0" aria-label="Share of load from one giant tenant"></label>
-</div>
-<div class="shbars" id="lbBars"></div><div class="shlab" id="lbLab"></div>
-<div class="out" id="lbOut"></div>
-<div class="why" id="lbWhy"></div>
-<h3>Which requests stay on one shard</h3>
-<div class="pat" id="lbPat"></div>
-<p class="small mute">"One shard": the request carries the key, so the router sends it to one server. "Every shard": it must fan out to all N. "One shard, hot": single-shard but every such request hits the same shard. The giant tenant is not in the data: it adds one key with the chosen share of all load to show that no key choice can spread a single key.</p>
-</div>
-</div></div></div>
+</div><div class="s3R"><div class="s3side"><div class="card s3stick" id="sl-fig-move">
+<div class="sl-ttl">A fifth server: which groups move?</div>
+<div class="seg" id="sl-move-seg"><button data-m="four">4 servers</button><button data-m="five" class="on">5 servers, 48 groups</button><button data-m="mod">5 servers, new remainder</button></div>
+<div class="sl-fig" id="sl-dr-move"></div>
+<p class="sl-cap">Each small square is one group of users (user_id % 48); each column is a server. Orange: had to move. In the third view the rule is user_id % 5, drawn for users 1 to 48, one square each.</p>
+</div></div></div></div>
+
+<section id="sl-which">
+<h2>Which step, and when?</h2>
+<div class="tw"><table class="sl-t"><thead><tr><th>what you see</th><th>the number that tells you</th><th>the step</th><th>it does not help with</th></tr></thead><tbody>
+<tr><td>some pages are slow</td><td>one query has most of the time (<code>pg_stat_statements</code>, lesson 6)</td><td>repair the query, then a cache</td><td>a load that is too large everywhere</td></tr>
+<tr><td>everything is slow in the busy hour, and most of it is reading</td><td>reads per second on one server at about 70% of the limit or more in your load test; with several servers, count as if one were missing</td><td>a larger machine, then read replicas</td><td>writes, room</td></tr>
+<tr><td>the disk fills up with old rows</td><td>GB per day × (days you must keep + one month, because a month goes as a whole)</td><td>a larger disk now; partitions by time and DROP, so that it does not fill again</td><td>more writes per second</td></tr>
+<tr><td>writing is slow at certain times</td><td>which job runs then?</td><td>repair the job: DROP instead of DELETE</td><td>too many new rows</td></tr>
+<tr class="on"><td>too many new rows, or too much data that must be kept</td><td>writes above half of the limit all through the busy hour, or needed TB near the largest disk</td><td>fewer commits and indexes, a larger machine; only then sharding</td><td>questions across the key</td></tr>
+</tbody></table></div>
+<p><b>When writes reach the limit,</b> go in this order. First ask which job runs then (section 1). Then make writes cheaper: many rows in one transaction, so fewer commits (lesson 7), and no index that nobody uses, because each INSERT pays for it (lesson 4). Then take a larger machine. Measure again each time: the 5,000 belong to this machine and this way of writing. Only then split the rows.</p>
+<p><b>How far do real products get without the last step?</b> Two dated reports:</p>
+<ul>
+<li><b>OpenAI, January 2026.</b> ChatGPT's main PostgreSQL has a single primary for all writes, and nearly 50 read replicas. The team wrote that sharding the existing programs would be very complex. Heavy writing that is easy to split went to other, sharded systems ({{source|https://openai.com/index/scaling-postgresql/}}).</li>
+<li><b>Notion, 2021 and 2023.</b> VACUUM no longer kept up with the largest tables: they changed faster than one server could clean them (lesson 10), so the changes had to be shared out. Notion split them by workspace (its customer) into 480 logical shards on 32 databases, 15 on each. Two years later some servers were above 90% processor load. The 480 groups went to 96 machines, 5 on each, and the rule stayed. The team wrote that it should have begun earlier ({{2021|https://www.notion.com/blog/sharding-postgres-at-notion}}, {{2023|https://www.notion.com/blog/the-great-re-shard}}).</li>
+</ul>
+<p>My rule of thumb: add a standby when a server would have to take about 70% of its reads, with several servers counted as if one were missing (section 2); the rest is the reserve. Begin to plan shards at about half of the writes, because the move takes months.</p>
+<p><b>Must you build it yourself?</b> No. Citus is an extension that splits PostgreSQL tables over servers. Aurora, Amazon's PostgreSQL, has replicas without copies of the data, but in its usual form one writer like yours. Spanner and CockroachDB split the data by themselves. The key stays your choice ({{Advanced tab|#t-adv}}, A10, A11).</p>
+<div class="sl-ml"><div class="k">In a real system: an AI product</div>
+<p><b>The log of model calls</b> (who asked, which model, how many tokens, how long it took) often grows faster than any other table. Make it partitions by month from the first day. For the file before the DROP there is a better format than text, made for large counts: <b>Parquet</b> ({{lesson 14|n:3ef5c17b0d0d8157814ec5dd8a0d4fb5}}).</p>
+<p><b>Embeddings</b>, the lists of numbers for search by meaning ({{lesson 17|n:3ef5c17b0d0d815eb4caef9b4cd4d732}}), can take more room than their texts: 1,536 numbers of 4 bytes are 6,144 bytes each. Count them in section 1.</p>
+<p><b>Evaluation runs</b> read a lot at once. Send them to a standby of their own, so that they do not disturb the users. (If a long question there stands in the way of the log, for example of a DROP, the standby stops the question after 30 seconds; that is a setting.)</p></div>
+</section>

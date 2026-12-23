@@ -1,0 +1,61 @@
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="rd-ryw-card"><h4 class="vt">Fig. 2 · read-your-writes, three routes</h4>
+<div class="rd-svg" id="rd-ryw"></div>
+<div class="an-ctl" id="rd-ryw-ctl"></div>
+</div></div></div><div class="s3L">
+<section id="rd-s3">
+<h2><span class="num">A3</span>Read replicas in practice</h2>
+<p class="was">This was section 3 of the page before the rebuild. It extends "The read replica": who sends a query where, and three routes compared.</p>
+<p>The queries are fixed, the box is big, but reads (opening chats, listing chats, search) are 90% of the traffic and still growing. Reads do not change data, so any exact copy of the database could answer them.</p>
+<p>A <dfn>read replica</dfn> (a standby, a follower) is a second Postgres server that receives the primary's write-ahead log as it is written and replays it, so it holds the same data a moment later. Postgres calls a replica that answers queries a <dfn>hot standby</dfn>; its data is "eventually consistent with the primary" (<a href="https://www.postgresql.org/docs/18/hot-standby.html" target="_blank" rel="noopener noreferrer">PostgreSQL docs, Hot standby</a>). How replication works, synchronous against asynchronous, and the anomalies of reading behind the primary (measured on a real Postgres replica: 1,993 of 2,000 immediate reads missed the write) are on {{Replication and consistency|n:3c65c17b0d0d8115bc45c31d915b4d33}} (sections 1 to 4; those runs in Advanced A2); setting one up, replication slots and failover are on {{Running Postgres|n:3ef5c17b0d0d8149a0c9d3e2083ed0de}}. This section is what the application does with replicas.</p>
+<h3>Routing: who decides which server a query goes to</h3>
+<p>The database does not route for you. Three places can:</p>
+<div>
+<div><h4>The application (most common)</h4><p>Two connection pools, "primary" and "replica". Writes, and reads that must be current, use the primary; everything else uses a replica. Frameworks have it built in: <a href="https://guides.rubyonrails.org/active_record_multiple_databases.html" target="_blank" rel="noopener noreferrer">Rails multiple databases</a> (with automatic switching back to the primary after a write), <a href="https://docs.djangoproject.com/en/stable/topics/db/multi-db/" target="_blank" rel="noopener noreferrer">Django database routers</a>.</p></div>
+</div>
+<details class="dep"><summary>Routing in the driver, a proxy or the cloud <span>(depth)</span></summary><div class="vs">
+<div><h4>The driver</h4><p>libpq (the C client library under most Postgres drivers) accepts several hosts and a role: <code>target_session_attrs</code> is one of any, read-write, read-only, primary, standby or prefer-standby, and since PostgreSQL 16 <code>load_balance_hosts=random</code> spreads connections across them (<a href="https://www.postgresql.org/docs/18/libpq-connect.html" target="_blank" rel="noopener noreferrer">libpq docs</a>). It picks a server per connection, not per query.</p></div>
+<div><h4>A proxy or the cloud</h4><p>A managed reader endpoint (Aurora) or a proxy that sends queries to replicas (Pgpool-II, PgDog). Convenient, but a proxy that guesses "SELECT means read" will send a SELECT that must see the user's last write to a replica.</p></div>
+</div></details>
+<pre class="sql"><span class="c"># the pattern every team ends up writing (Python, psycopg pools)</span>
+<span class="k">def</span> db_for_read(user):
+    <span class="c"># read-your-writes: this user wrote recently, so the replica may not have it yet</span>
+    <span class="k">if</span> now() - user.last_write_at &lt; STICKY_SECONDS: <span class="k">return</span> primary_pool
+    replica = pick(r <span class="k">for</span> r <span class="k">in</span> replicas <span class="k">if</span> r.lag_seconds &lt; MAX_LAG)   <span class="c"># skip lagging replicas</span>
+    <span class="k">return</span> replica <span class="k">or</span> primary_pool</pre>
+<h3>Read-your-writes in the application</h3>
+<p class="pred"><b>Predict:</b> a user sends a message and the chat reloads straight away from a replica. On Replication and consistency's real Postgres replica, how many of 2,000 such immediate reads saw the write? It plays the naive route first.</p>
+<p class="sxh">Fig. 2: the same reload under three routes; the replica is behind the write, so only a route that knows it shows the message</p>
+<div class="seg" id="rwM"><button data-m="naive" class="on">Any replica (naive)</button><button data-m="sticky">Sticky primary</button><button data-m="lsn">Wait for the write's log position</button></div>
+<ol class="sx" id="sx-ryw-naive">
+<li><b>The user sends a message.</b> The write goes through the router to the primary, which commits it at log position 0/3000060.</li>
+<li><b>The log streams to the replica.</b> The replica has replayed up to 0/3000020: a fraction of a millisecond behind, which is normal.</li>
+<li><b>The chat reloads from any replica.</b> The router sees a read and picks a replica. Nothing tells it that this user just wrote.</li>
+<li><b>The message is missing.</b> The replica answers from 0/3000020, before the write. To the user the message looks lost.</li>
+<li><b>How often, measured.</b> On Replication and consistency's real Postgres replica, 1,993 of 2,000 immediate reads missed the write. Lag is short, but a reload is shorter.</li>
+</ol>
+<ol class="sx" id="sx-ryw-sticky" hidden>
+<li><b>The user sends a message.</b> The primary commits it at 0/3000060; the app records <code>last_write_at</code> for this user.</li>
+<li><b>The log streams to the replica.</b> The replica is at 0/3000020, behind the write.</li>
+<li><b>The chat reloads: this user wrote recently.</b> <code>now() - last_write_at</code> is under <code>STICKY_SECONDS</code>, so the router sends this user's reads to the primary.</li>
+<li><b>The message is there.</b> The primary has every write, so the reload shows it.</li>
+<li><b>What it costs.</b> Every recent writer reads from the primary for a few seconds: simple, but it spends the primary capacity replicas were meant to save.</li>
+</ol>
+<ol class="sx" id="sx-ryw-lsn" hidden>
+<li><b>The user sends a message.</b> The primary commits at 0/3000060; the app keeps that position, from <code>pg_current_wal_insert_lsn()</code>.</li>
+<li><b>The log streams to the replica.</b> The replica is at 0/3000020, behind the write.</li>
+<li><b>The chat reloads: is the replica past the write?</b> The router compares <code>pg_last_wal_replay_lsn()</code> on the replica (0/3000020) with the user's 0/3000060: not yet, so the read waits (or tries another replica, or the primary).</li>
+<li><b>The replica catches up, the read runs.</b> Replay passes 0/3000080, beyond the write, and the read runs on the replica with the message in it.</li>
+<li><b>What it costs.</b> A short wait: median 0.105 ms on loopback, measured on Replication and consistency. PostgreSQL 19 adds <code>WAIT FOR LSN</code> for exactly this.</li>
+</ol>
+<p class="small mute">Log positions are <span class="ill">illustrative</span>; the 1,993 of 2,000 misses and the 0.105 ms wait are measured on {{Replication and consistency|n:3c65c17b0d0d8115bc45c31d915b4d33}} (Advanced A2).</p>
+<p>Two fixes are standard, the second and third modes of Fig. 2. <b>Sticky primary:</b> after a user writes, send that user's reads to the primary for a few seconds (simple; costs primary capacity). <b>Wait for position:</b> remember the log position of the user's last commit (<code>pg_current_wal_insert_lsn()</code>) and read from a replica only once <code>pg_last_wal_replay_lsn()</code> there has passed it (<a href="https://www.postgresql.org/docs/18/functions-admin.html" target="_blank" rel="noopener noreferrer">docs</a>). PostgreSQL 19 (released on 19 November 2026) adds a <code>WAIT FOR LSN</code> command (it must come before anything that takes a snapshot or, on a standby, a lock: {{its page|https://www.postgresql.org/docs/19/sql-wait.html}}) for the second pattern (<a href="https://www.postgresql.org/docs/19/release-19.html" target="_blank" rel="noopener noreferrer">release notes</a>); version 18 has nothing built in. The measured cost of the wait (median 0.105 ms on loopback) is on Replication and consistency.</p>
+</section>
+</div></div>
+<section id="rd-s3-lag">
+<h3>Lag: monitor it, and route around it</h3>
+<p>On the primary, <code>pg_stat_replication</code> shows <code>write_lag</code>, <code>flush_lag</code> and <code>replay_lag</code> per replica (<a href="https://www.postgresql.org/docs/18/monitoring-stats.html" target="_blank" rel="noopener noreferrer">docs</a>); alert on replay lag, and have the router stop sending reads to a replica past a threshold. Lag is normally milliseconds (AWS says Aurora replica lag is "usually much less than 100 milliseconds"), but a write spike makes it minutes: OpenAI's PGConf.dev 2025 talk lists an incident with replica lag above 10 minutes after a write spike drove the primary past 90% CPU (<a href="https://www.pgevents.ca/events/pgconfdev2025/schedule/session/433/" target="_blank" rel="noopener noreferrer">slides</a>). A replica also replays every write, in one process, so a primary that writes too fast for one replay process leaves every replica behind.</p>
+<p><b>A correctness surprise:</b> reads on replicas can also violate snapshot isolation (Jepsen's <dfn>Long Fork</dfn>, 29 April 2025), so a read that combines several rows to make a decision (a balance check, an invariant across rows) belongs on the primary.</p>
+<details class="dep"><summary>Long Fork on replicas: what Jepsen found, and why <span>(depth)</span></summary>
+<p>Jepsen tested Amazon RDS for PostgreSQL 17.4 Multi-AZ clusters and found that reads on replicas can violate snapshot isolation with a <dfn>Long Fork</dfn>: two transactions update two different rows; one reader sees the first update and not the second, another sees the second and not the first, so the two readers disagree about which happened first. The cause: the primary makes commits visible in one order (the order transactions release a lock on its list of running transactions), replicas in another (the order of the log) (<a href="https://jepsen.io/analyses/amazon-rds-for-postgresql-17.4" target="_blank" rel="noopener noreferrer">Jepsen</a>). AWS replied that it is not RDS-specific and reproduces on self-managed Postgres with replicas; the proposed fix (commit sequence numbers) is not in the PostgreSQL 19 release notes (checked at Release Candidate 1) (<a href="https://aws.amazon.com/blogs/database/understanding-transaction-visibility-in-postgresql-clusters-with-read-replicas/" target="_blank" rel="noopener noreferrer">AWS, 2 May 2025</a>).</p></details>
+<div class="cost"><div class="t">What replicas cost, and when they are enough</div><p>Each replica is a full copy (same storage, same instance price), replays all writes, and gives stale reads the application must reason about. RDS allows 15 replicas per primary (cascading limits in the dated table in <a href="#rd-dated">Depth</a>). <b>Enough when</b> reads are the bottleneck and writes fit one primary, which is the situation of most products, OpenAI included. <b>Never enough for writes:</b> adding a replica adds write work, it never removes any.</p></div>
+</section>

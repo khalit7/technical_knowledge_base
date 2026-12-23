@@ -42,7 +42,7 @@
     const L=S.crdb.lat;
     document.getElementById('crNums').innerHTML=RD.stat('Inserts/s, 3 nodes',f(seg(1,ev[0]),0),'average before any kill')+RD.stat('Inserts/s, 2 of 3 alive',f(seg(ev[0]+1,ev[1]),0),'average after node 3 died')+
       RD.stat('Longest zero-write gap, 1 node killed',gap(ev[0],ev[1])+' s','')+RD.stat('Inserts/s, 1 of 3 alive',f(seg(ev[1]+1,ev[2]),1),'no majority')+
-      RD.stat('Insert latency, CockroachDB',f(L.crdb.p50,1)+' ms','median; p99 '+f(L.crdb.p99,1)+' ms')+RD.stat('Same insert, one Postgres',f(L.postgres.p50,2)+' ms',L.postgres_flush?'with a real SSD flush: '+f(L.postgres_flush.p50,1)+' ms':'');
+      RD.stat('Insert latency, CockroachDB (copies per range not recorded)',f(L.crdb.p50,1)+' ms','median; p99 '+f(L.crdb.p99,1)+' ms')+RD.stat('Same insert, one Postgres',f(L.postgres.p50,2)+' ms',L.postgres_flush?'with a real SSD flush: '+f(L.postgres_flush.p50,1)+' ms':'');
     const rg=document.getElementById('crRanges');if(rg)rg.textContent=S.crdb.ranges;
     document.getElementById('crNote').textContent=S.crdb.version+'. Each bar is one second; height = successful inserts that second. Errors seen: '+S.crdb.errors.map(e=>e.split(':')[0]).filter((v,i,a)=>a.indexOf(v)===i).join(', ')+'. CockroachDB, written in Go, forces every flush to the SSD on macOS; Postgres here by default does not (macOS fsync), so the fair comparison is the "real SSD flush" figure.'}
 })();

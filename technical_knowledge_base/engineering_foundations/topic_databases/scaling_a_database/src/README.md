@@ -1,5 +1,22 @@
 # Scaling a database: source
 
+## Rebuilt as lesson 13 of the databases course (2026-12-23)
+The plan is `lesson_plan.md`; the course's world is `../../src/world/`.
+
+- **Measurements**: `python -B lesson13/measure.py [copies limits months night way back waybig pages15 newserver keys shards]` with the course's engines (PostgreSQL 18.7 through `dbw.py`, ports 55413 and 55423 to 55426; `L13_PORT` and `L13_FOLDER` change them) writes `lesson13/l13.json` in about 5 minutes. It copies `pg_big` twice, one after the other (months, night), stops its servers by process id and deletes its folder. `read_own.py`, `shards.py`, `by_month.sql`, `drop_month.sql` and `groups.py` are the files shown on the page, and the runs use them.
+- **Invented**: the product of section 1 (40 million messages a day, 20,000 reads and 5,000 writes per second, 10 TB), said so in the text.
+- **Found while measuring**: DROP after DETACH still takes ACCESS EXCLUSIVE on `chats` (foreign key); a DETACH CONCURRENTLY stopped by `lock_timeout` leaves the partition pending until FINALIZE.
+- **Round 1 of the review** (2026-12-23): the nightly job deletes row by row (one large DELETE hardly disturbed a writer); the safe log position; the queue behind each lock; how the table moves to partitions (`newserver` runs it with a row filter and REPLICA IDENTITY on `(id, sent_at)`).
+- **Round 2** (2026-12-23): the way to partitions is the old table attached as one partition (`way` runs a planned switch and `to_months.sql` beside four writers); logical replication is the other way (Advanced A4). CREATE INDEX CONCURRENTLY runs without the lock limit, because a limit leaves an invalid index.
+- **Round 3** (2026-12-23): `to_months.sql` locks `chats` before `messages` (no deadlock with a program that saves a chat and its message in one transaction; `way` has two such writers, `waybig` times it on 10 million rows).
+- **Round 4** (2026-12-23): `back` runs the four dated messages of section 3 and every way back the page names (switch back, ROLLBACK, undo after COMMIT, the file).
+- **Build**: `bash build.sh`. `lesson13/build_data.py` writes `parts/50_js_sl_data.js` and fills `@@FILE name@@` and `@@T@@` (`lesson13/time.txt`).
+- **Figures**: `parts/51_js_sl_figs.js` (ids and classes `sl-`): the ladder, the three limits, two steppers (log positions; eight messages on two servers), 15 partitions, the week by key, 48 groups.
+- **Advanced**: the old Reading, `30_tab_adv_a` to `_i`, ids kept, between the shims `22_js_adv_on.js` and `49_js_adv_off.js`. Corrected: the CockroachDB insert latency is no longer read as the price of a majority; PostgreSQL 19's WAIT FOR LSN; the Citus licence date; Aurora DSQL's triggers and foreign keys; what DROP of a partition removes and locks.
+- **Checks**: `lesson13/check_numbers.py`, `node lesson13/check_lesson.mjs [folder]`, `terms.json`, `ledger.json`; for the Advanced tab `check_stages.mjs`, `check_ui.mjs` and `recompute.py`, which now open that tab.
+
+The sections below describe the page before the rebuild.
+
 `sh build.sh` assembles `../index.html` from `parts/` (same build as the sibling pages; `{{text|n:id}}` and `{{text|#t-tab}}` links).
 Tabs: Reading (`20_read_a` to `20_read_i`), Further reading (`39_tab_more.html`).
 HTML also includes `02_split.html` (the split layout and stage CSS, skill template) after `01_head.html`.
@@ -74,3 +91,6 @@ The core grew by about five minutes, all of it step lists: two of the three read
 ## 2026-11-19: 3D stages judged against "When 3D earns its place"
 - Fig. 2 (read-your-writes, three routes): 3D stage `stg-ryw` redrawn flat as `rd-ryw-card` (`42_js_ryw.js`, RD.anim, same 5 steps and three lists): app, router, primary above replica, each log a row of records (the user's write purple), arrows per step, the cost line at the end. Why: four parties and the messages between them; depth carried nothing.
 - `src/check_stages.mjs` still names the removed stage ids; the converted figures are checked by `html_utils/checkpage.sh` and `verify_layout.mjs` until it is updated.
+
+## Review as lesson 13 of the databases course (2026-12-23)
+Rebuilt in place as "Scaling a database" (it was "Scaling a database: read replicas, sharding Postgres, distributed SQL"; folder, Notion id and section ids unchanged; the old Reading is in the Advanced tab). Raw reports in `review/`. The largest finding: moving a live table to partitions by logical replication, as first written, failed when it was tried. It was replaced by three steps, tested with programs that kept writing. The expert then found that the transaction could deadlock with a program that starts a chat and saves its message; it now takes its locks in the program's order. The last changes were read by a new newcomer (`coldread_v4`, `coldread_v5`) and checked by the expert (`expert_polish`, `expert_polish2`: two printed ways back forgot the CHECK).

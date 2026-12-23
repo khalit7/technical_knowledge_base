@@ -54,3 +54,14 @@ Status as of 2026-10-24: the hero (`27_js_rd_hero.js`), read-your-writes (`29_js
 | Multi-region as a 3D globe or three region plinths | 3D | section 12 | | rejected: three routes on a flat map read at a glance; depth would add nothing |
 
 2026-11-19: Fig. 2 (read-your-writes, three routes): 3D stage `stg-ryw` redrawn flat as `rd-ryw-card` (`42_js_ryw.js`, RD.anim, same 5 steps and three lists): app, router, primary above replica, each log a row of records (the user's write purple), arrows per step, the cost line at the end. Why: four parties and the messages between them; depth carried nothing.
+
+## Lesson 13 (2026-12-23)
+
+| Idea | Score | Placement | Data | Status |
+|---|---|---|---|---|
+| Three servers and their logs, one message received and not repeated | 5/5/4 | section 2 | forced run | built, stepper |
+| 15 partitions, which ones a question opens | 5/5/5 | section 3 | recorded pages | built, four views |
+| Eight messages on two servers, which one is asked | 5/5/4 | section 4 | the small tables | built, stepper |
+| One week's writes per shard key | 5/5/5 | section 5 | counted | built |
+| 48 groups on 4 and 5 servers against a new remainder | 5/5/5 | section 7 | counted | built, three views |
+| Karim's gift as a stepper | 3/5/3 | section 6 | recorded | not built, a table says it |

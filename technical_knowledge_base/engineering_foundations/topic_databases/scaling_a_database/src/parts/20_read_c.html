@@ -1,60 +1,98 @@
-<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="rd-ryw-card"><h4 class="vt">Fig. 2 · read-your-writes, three routes</h4>
-<div class="rd-svg" id="rd-ryw"></div>
-<div class="an-ctl" id="rd-ryw-ctl"></div>
-</div></div></div><div class="s3L">
-<section id="rd-s3">
-<h2>3. Read replicas in practice</h2>
-<p>The queries are fixed, the box is big, but reads (opening chats, listing chats, search) are 90% of the traffic and still growing. Reads do not change data, so any exact copy of the database could answer them.</p>
-<p>A <dfn>read replica</dfn> (a standby, a follower) is a second Postgres server that receives the primary's write-ahead log as it is written and replays it, so it holds the same data a moment later. Postgres calls a replica that answers queries a <dfn>hot standby</dfn>; its data is "eventually consistent with the primary" (<a href="https://www.postgresql.org/docs/current/hot-standby.html" target="_blank" rel="noopener noreferrer">PostgreSQL docs, Hot standby</a>). How replication works, synchronous against asynchronous, and the anomalies of reading behind the primary (measured on a real Postgres replica: 1,993 of 2,000 immediate reads missed the write) are on {{Replication and consistency|n:3c65c17b0d0d8115bc45c31d915b4d33}} (sections 1 to 4; those runs in Advanced A2); setting one up, replication slots and failover are on {{Running Postgres in production|n:3ef5c17b0d0d8149a0c9d3e2083ed0de}} (sections 3 and 4). This section is what the application does with replicas.</p>
-<h3>Routing: who decides which server a query goes to</h3>
-<p>The database does not route for you. Three places can:</p>
-<div>
-<div><h4>The application (most common)</h4><p>Two connection pools, "primary" and "replica". Writes, and reads that must be current, use the primary; everything else uses a replica. Frameworks have it built in: <a href="https://guides.rubyonrails.org/active_record_multiple_databases.html" target="_blank" rel="noopener noreferrer">Rails multiple databases</a> (with automatic switching back to the primary after a write), <a href="https://docs.djangoproject.com/en/stable/topics/db/multi-db/" target="_blank" rel="noopener noreferrer">Django database routers</a>.</p></div>
-</div>
-<details class="dep"><summary>Routing in the driver, a proxy or the cloud <span>(depth)</span></summary><div class="vs">
-<div><h4>The driver</h4><p>libpq (the C client library under most Postgres drivers) accepts several hosts and a role: <code>target_session_attrs</code> is one of any, read-write, read-only, primary, standby or prefer-standby, and since PostgreSQL 16 <code>load_balance_hosts=random</code> spreads connections across them (<a href="https://www.postgresql.org/docs/current/libpq-connect.html" target="_blank" rel="noopener noreferrer">libpq docs</a>). It picks a server per connection, not per query.</p></div>
-<div><h4>A proxy or the cloud</h4><p>A managed reader endpoint (Aurora) or a proxy that sends queries to replicas (Pgpool-II, PgDog). Convenient, but a proxy that guesses "SELECT means read" will send a SELECT that must see the user's last write to a replica.</p></div>
-</div></details>
-<pre class="sql"><span class="c"># the pattern every team ends up writing (Python, psycopg pools)</span>
-<span class="k">def</span> db_for_read(user):
-    <span class="c"># read-your-writes: this user wrote recently, so the replica may not have it yet</span>
-    <span class="k">if</span> now() - user.last_write_at &lt; STICKY_SECONDS: <span class="k">return</span> primary_pool
-    replica = pick(r <span class="k">for</span> r <span class="k">in</span> replicas <span class="k">if</span> r.lag_seconds &lt; MAX_LAG)   <span class="c"># skip lagging replicas</span>
-    <span class="k">return</span> replica <span class="k">or</span> primary_pool</pre>
-<h3>Read-your-writes in the application</h3>
-<p class="pred"><b>Predict:</b> a user sends a message and the chat reloads straight away from a replica. On Replication and consistency's real Postgres replica, how many of 2,000 such immediate reads saw the write? It plays the naive route first.</p>
-<p class="sxh">Fig. 2: the same reload under three routes; the replica is behind the write, so only a route that knows it shows the message</p>
-<div class="seg" id="rwM"><button data-m="naive" class="on">Any replica (naive)</button><button data-m="sticky">Sticky primary</button><button data-m="lsn">Wait for the write's log position</button></div>
-<ol class="sx" id="sx-ryw-naive">
-<li><b>The user sends a message.</b> The write goes through the router to the primary, which commits it at log position 0/3000060.</li>
-<li><b>The log streams to the replica.</b> The replica has replayed up to 0/3000020: a fraction of a millisecond behind, which is normal.</li>
-<li><b>The chat reloads from any replica.</b> The router sees a read and picks a replica. Nothing tells it that this user just wrote.</li>
-<li><b>The message is missing.</b> The replica answers from 0/3000020, before the write. To the user the message looks lost.</li>
-<li><b>How often, measured.</b> On Replication and consistency's real Postgres replica, 1,993 of 2,000 immediate reads missed the write. Lag is short, but a reload is shorter.</li>
-</ol>
-<ol class="sx" id="sx-ryw-sticky" hidden>
-<li><b>The user sends a message.</b> The primary commits it at 0/3000060; the app records <code>last_write_at</code> for this user.</li>
-<li><b>The log streams to the replica.</b> The replica is at 0/3000020, behind the write.</li>
-<li><b>The chat reloads: this user wrote recently.</b> <code>now() - last_write_at</code> is under <code>STICKY_SECONDS</code>, so the router sends this user's reads to the primary.</li>
-<li><b>The message is there.</b> The primary has every write, so the reload shows it.</li>
-<li><b>What it costs.</b> Every recent writer reads from the primary for a few seconds: simple, but it spends the primary capacity replicas were meant to save.</li>
-</ol>
-<ol class="sx" id="sx-ryw-lsn" hidden>
-<li><b>The user sends a message.</b> The primary commits at 0/3000060; the app keeps that position, from <code>pg_current_wal_insert_lsn()</code>.</li>
-<li><b>The log streams to the replica.</b> The replica is at 0/3000020, behind the write.</li>
-<li><b>The chat reloads: is the replica past the write?</b> The router compares <code>pg_last_wal_replay_lsn()</code> on the replica (0/3000020) with the user's 0/3000060: not yet, so the read waits (or tries another replica, or the primary).</li>
-<li><b>The replica catches up, the read runs.</b> Replay passes 0/3000080, beyond the write, and the read runs on the replica with the message in it.</li>
-<li><b>What it costs.</b> A short wait: median 0.105 ms on loopback, measured on Replication and consistency. PostgreSQL 19 adds <code>WAIT FOR LSN</code> for exactly this.</li>
-</ol>
-<p class="small mute">Log positions are <span class="ill">illustrative</span>; the 1,993 of 2,000 misses and the 0.105 ms wait are measured on {{Replication and consistency|n:3c65c17b0d0d8115bc45c31d915b4d33}} (Advanced A2).</p>
-<p>Two fixes are standard, the second and third modes of Fig. 2. <b>Sticky primary:</b> after a user writes, send that user's reads to the primary for a few seconds (simple; costs primary capacity). <b>Wait for position:</b> remember the log position of the user's last commit (<code>pg_current_wal_insert_lsn()</code>) and read from a replica only once <code>pg_last_wal_replay_lsn()</code> there has passed it (<a href="https://www.postgresql.org/docs/current/functions-admin.html" target="_blank" rel="noopener noreferrer">docs</a>). PostgreSQL 19 (Release Candidate 1 on 15 October 2026, general availability targeted for 19 November) adds a <code>WAIT FOR LSN</code> command for the second pattern (<a href="https://www.postgresql.org/docs/19/release-19.html" target="_blank" rel="noopener noreferrer">release notes</a>); version 18 has nothing built in. The measured cost of the wait (median 0.105 ms on loopback) is on Replication and consistency.</p>
+<div class="s3sp"><div class="s3L">
+<section id="sl-part">
+<h2><span class="num">3</span>Partitioning: one table in pieces, on one server</h2>
+<p class="sl-def"><b>Partitioning</b>: one table is stored as several smaller tables, its <b>partitions</b>, on the same server. A rule on a column says which row goes where.</p>
+<p>Take the eight messages of the small tables: 1 to 4 were sent on 2 March, 5 to 8 on 3 March. With one partition for each day there are two small tables, with four rows each. You still ask the big one: "How many tokens on 3 March?" The server sees that only the second partition can have such rows, and reads four rows instead of eight.</p>
+<p>For the 10 million messages of the course I used one partition for each month. It starts like this:</p>
+<pre class="sl-code">@@FILE by_month.sql@@</pre>
+<p><code>PARTITION BY RANGE (sent_at)</code> is the rule: ranges of time. The start of a range belongs to it, the end does not. The data goes from March 2025 to May 2026, so there are 15 partitions. A row for which there is no partition is refused, so a small job must create the next months in time. (<code>INTEGER</code> is enough for the course's 10 million ids. At 40 million a day it ends after 54 days, at 2,147,483,647: a product takes <code>BIGINT</code>.)</p>
+<p>I counted the pages that the same questions read in the one large table and in the table by month:</p>
+<div class="tw"><table class="sl-t"><thead><tr><th>question</th><th class="n">one table</th><th class="n">by month</th><th class="n">partitions opened</th></tr></thead><tbody>
+<tr><td>tokens in January 2026, no index on <code>sent_at</code></td><td class="n">158,069</td><td class="n">13,351</td><td class="n">1</td></tr>
+<tr><td>the same, one table with an index on <code>sent_at</code></td><td class="n">15,614</td><td class="n">not run</td><td class="n"></td></tr>
+<tr class="on"><td>chat 500,025 (24 messages)</td><td class="n">12</td><td class="n">49</td><td class="n">15</td></tr>
+<tr><td>chat 500,025, with its two months in the condition</td><td class="n">12</td><td class="n">14</td><td class="n">2</td></tr>
+</tbody></table></div>
+<ul>
+<li>For the month alone, an ordinary index does nearly as well: 15,614 pages. But only because the rows lie in the order of time. With the same rows in random order, the index led to every page: 159,732.</li>
+<li><b>A question without the month gets worse.</b> The server does not know the month of chat 500,025, so it looks into all 15 partitions. Each has its own index: 3 pages from the root to the leaf in each of the 12 full months (36), and 5 pages for the three nearly empty months together. With 8 pages of rows that makes 49. One table needs 3 and 9.</li>
+</ul>
+<p>So why do it? To throw old rows away.</p>
 </section>
-</div></div>
-<section id="rd-s3-lag">
-<h3>Lag: monitor it, and route around it</h3>
-<p>On the primary, <code>pg_stat_replication</code> shows <code>write_lag</code>, <code>flush_lag</code> and <code>replay_lag</code> per replica (<a href="https://www.postgresql.org/docs/current/monitoring-stats.html" target="_blank" rel="noopener noreferrer">docs</a>); alert on replay lag, and have the router stop sending reads to a replica past a threshold. Lag is normally milliseconds (AWS says Aurora replica lag is "usually much less than 100 milliseconds"), but a write spike makes it minutes: OpenAI's PGConf.dev 2025 talk lists an incident with replica lag above 10 minutes after a write spike drove the primary past 90% CPU (<a href="https://www.pgevents.ca/events/pgconfdev2025/schedule/session/433/" target="_blank" rel="noopener noreferrer">slides</a>). A replica also replays every write, in one process, so a primary that writes too fast for one replay process leaves every replica behind.</p>
-<p><b>A correctness surprise:</b> reads on replicas can also violate snapshot isolation (Jepsen's <dfn>Long Fork</dfn>, 29 April 2025), so a read that combines several rows to make a decision (a balance check, an invariant across rows) belongs on the primary.</p>
-<details class="dep"><summary>Long Fork on replicas: what Jepsen found, and why <span>(depth)</span></summary>
-<p>Jepsen tested Amazon RDS for PostgreSQL 17.4 Multi-AZ clusters and found that reads on replicas can violate snapshot isolation with a <dfn>Long Fork</dfn>: two transactions update two different rows; one reader sees the first update and not the second, another sees the second and not the first, so the two readers disagree about which happened first. The cause: the primary makes commits visible in one order (the order transactions release a lock on its list of running transactions), replicas in another (the order of the log) (<a href="https://jepsen.io/analyses/amazon-rds-for-postgresql-17.4" target="_blank" rel="noopener noreferrer">Jepsen</a>). AWS replied that it is not RDS-specific and reproduces on self-managed Postgres with replicas; the proposed fix (commit sequence numbers) is not in the PostgreSQL 19 release notes (checked at Release Candidate 1) (<a href="https://aws.amazon.com/blogs/database/understanding-transaction-visibility-in-postgresql-clusters-with-read-replicas/" target="_blank" rel="noopener noreferrer">AWS, 2 May 2025</a>).</p></details>
-<div class="cost"><div class="t">What replicas cost, and when they are enough</div><p>Each replica is a full copy (same storage, same instance price), replays all writes, and gives stale reads the application must reason about. RDS allows 15 replicas per primary (cascading limits in the dated table in <a href="#rd-dated">Depth</a>). <b>Enough when</b> reads are the bottleneck and writes fit one primary, which is the situation of most products, OpenAI included. <b>Never enough for writes:</b> adding a replica adds write work, it never removes any.</p></div>
+</div><div class="s3R"><div class="s3side"><div class="card s3stick" id="sl-fig-part">
+<div class="sl-ttl">Which partitions does the question open?</div>
+<div class="seg" id="sl-part-seg"><button data-m="month" class="on">One month</button><button data-m="chat">One chat</button><button data-m="both">Chat and months</button><button data-m="drop">Drop a month</button></div>
+<div class="sl-fig" id="sl-dr-part"></div>
+<p class="sl-cap">The 15 partitions of the 10 million messages. The length of a bar is the size of the partition, in pages. Blue: opened. The last three months are nearly empty because the data ends there.</p>
+</div></div></div></div>
+
+<section id="sl-drop">
+<h3>Throwing away a month: DELETE against DROP</h3>
+<p>March 2025 is too old. I removed its 777,563 messages in both ways:</p>
+<div class="tw"><table class="sl-t"><thead><tr><th></th><th class="n">log written</th><th class="n">files before</th><th class="n">files after</th></tr></thead><tbody>
+<tr><td>one table: DELETE, then VACUUM</td><td class="n">171 MB</td><td class="n">1,611 MB</td><td class="n">1,611 MB</td></tr>
+<tr class="on"><td>by month: take the partition out, write it to a file, DROP it</td><td class="n">0.1 MB</td><td class="n">1,736 MB</td><td class="n">1,601 MB</td></tr>
+</tbody></table></div>
+<p class="small">Files: with the indexes. By month they start larger: the primary key has two columns.</p>
+<p>A DELETE marks each row, and each mark goes into the log (144 MB). VACUUM then clears the places (27 MB more), but the file keeps its size (lesson 10). (The usual repair of such a job is batches, some hundred rows with each DELETE: short waits, and the job is over sooner. One large DELETE does not help those who wait: beside it, a new message took as long as beside the single ones.) DROP removes the files: 135 MB are free at once.</p>
+<ul>
+<li><b>Writing.</b> One script a month replaces 80 million deletes a night.</li>
+<li><b>Room.</b> Dropped months give their room back. The product needs 150 days, and up to 31 more because a month goes as a whole: 181 × 40 GB = 7.2 TB, 72% of the old 10 TB disk. So <b>partitions keep the disk from filling again; they do not empty it today</b>.</li>
+</ul>
+<h3>What it costs: the key</h3>
+<p><b>The primary key must contain the column of the rule.</b> I tried it with <code>id</code> alone, on a trial table <code>x</code>:</p>
+<pre class="sl-code sl-out">ERROR:  unique constraint on partitioned table must include all partitioning columns
+DETAIL:  PRIMARY KEY constraint on table "x" lacks column "sent_at" which is part of the partition key.</pre>
+<p>The reason: each partition has its own index, and an index can only see that a number is unique among its own rows. So the key is <code>(id, sent_at)</code>. Two things follow:</p>
+<ul>
+<li><b>Nobody checks the id alone any more.</b> A message 1 of March and a message 1 of May may both exist. So the ids must be unique by the way you make them: one counter for the whole table, or UUIDs (lesson 3). And a message that is sent twice ({{lesson 2|n:43f5c17b0d0d81459c1be7dd9b464d7e}}) is refused only if it has the same id <i>and</i> the same time. With a new time it was saved twice. So the program sets the time once, at the first try. The key still finds a message by its id, but looks into every partition: 42 pages instead of 4 in my 15 months.</li>
+<li><b><code>reply_to</code> cannot reference the id.</b> <code>id</code> alone is not unique. So <code>reply_to</code> is a plain number, and nobody checks that the message exists.</li>
+</ul>
+<h3>How does the existing table get there?</h3>
+<p>The old table becomes <i>one</i> partition, and new months stand beside it. Today is 18 May. The nightly job is stopped. Follow four messages through three steps:</p>
+<div class="tw"><table class="sl-t"><thead><tr><th>message of</th><th>after step 1</th><th>after step 2, seen on 3 June</th><th>after step 3, 28 October</th></tr></thead><tbody>
+<tr><td>3 January</td><td><code>messages</code></td><td><code>messages_old</code></td><td>only in a file</td></tr>
+<tr><td>20 May</td><td><code>messages</code></td><td><code>messages_old</code></td><td>only in a file</td></tr>
+<tr><td>30 May</td><td>not written yet</td><td><code>messages_old</code></td><td>only in a file</td></tr>
+<tr class="on"><td>2 June</td><td>not written yet</td><td><code>messages_2026_06</code></td><td><code>messages_2026_06</code></td></tr>
+</tbody></table></div>
+<p><b>Step 1: room.</b> The larger disk cures the full disk <i>now</i>. Set up a standby with one, and switch to it on purpose: stop the old primary, let the standby repeat the rest of the log, make it the primary ({{lesson 11|n:3ef5c17b0d0d8149a0c9d3e2083ed0de}}). The other standbys get larger disks too.</p>
+<p><b>Step 2: the table becomes a partition.</b> No row moves; the table gets a new name and a new parent. First the preparation, then one short transaction (yellow):</p>
+<div class="tw"><table class="sl-t"><thead><tr><th>the command</th><th>what it is for</th><th>lock and time</th></tr></thead><tbody>
+<tr><td>unique index on <code>(id, sent_at)</code></td><td>the new key needs it</td><td>reads 9.6 TB, hours; nobody waits</td></tr>
+<tr><td>add a CHECK: rows are older than 1 June</td><td>holds for new rows from now on</td><td>an instant, but it needs the lock on the table</td></tr>
+<tr><td>VALIDATE the CHECK</td><td>proves it for the old rows, so ATTACH need not read them</td><td>reads 9.6 TB, hours; nobody waits</td></tr>
+<tr class="on"><td>drop the old key, take the new index as key</td><td>a partition must have the key of the whole table</td><td rowspan="4">locks <code>messages</code>, and new chats: 26 milliseconds with my 10 million rows</td></tr>
+<tr class="on"><td>rename the table to <code>messages_old</code>, create a new <code>messages</code></td><td>the program keeps the name it knows</td></tr>
+<tr class="on"><td>make <code>messages_old</code> its partition (ATTACH)</td><td>for all days before 1 June</td></tr>
+<tr class="on"><td>create the partition for June</td><td>new rows need a place</td></tr>
+</tbody></table></div>
+<p>The two short locks wait for each open transaction, and everybody waits behind them (lesson 3). So they get <code>lock_timeout</code>: give up after 2 seconds, and try again later.</p>
+<p><b>The date</b> is the border between the old partition and the new months. If the transaction has not succeeded by 1 June, the CHECK refuses every new message. So choose a date with room for the preparation and some days of new tries. If it comes near all the same, add a CHECK with a later date, validate it, and drop the first one; ATTACH and the first new month take the later date too. If it has come, drop the CHECK: people can write at once, and you begin again with a new date.</p>
+<p><b>Step 3: the old partition goes as a whole,</b> when its youngest row, of 31 May, is 150 days old. Until then the disk must hold the 14 days before the date too:</p>
+<div class="sl-calc">9.6 TB + (14 + 150) days × 40 GB = 16.2 TB<br>the new index: 9.6 billion rows × 32 bytes = 0.3 TB, together 16.5 TB</div>
+<p>What does a program meet that writes at that moment, and how do you go back? I ran the steps, and each way back, with the 100,000 messages:</p>
+<div class="tw"><table class="sl-t"><thead><tr><th></th><th>a program that writes</th><th>the way back</th></tr></thead><tbody>
+<tr><td>step 1</td><td>is refused while there is no primary: 0.5 seconds, a large server needs longer. It sends the message again, with the same id and time.</td><td>start the old server as a standby of the new one, and switch again</td></tr>
+<tr><td>step 2, before COMMIT</td><td>waits, at most about 2 seconds</td><td>ROLLBACK, and the table is as before the transaction. If you give up for good, drop the CHECK too: it would refuse every message from 1 June.</td></tr>
+<tr><td>step 2, after COMMIT</td><td>notices nothing</td><td>one transaction: take <code>messages_old</code> out, drop its CHECK, copy the rows of June into it, drop the new table, give the old one its name again. Quick only while June is small. The key stays <code>(id, sent_at)</code>.</td></tr>
+<tr class="on"><td>step 3, after the DROP</td><td>waits as in "the locks" below</td><td><b>only from a file or a backup.</b> So write the file first, and check it.</td></tr>
+</tbody></table></div>
+<p>While four connections wrote, 189 tries were refused, all in step 1. Of 5,883 new messages none was lost.</p>
+<details class="sl-why"><summary>The statements of step 2</summary><pre class="sl-code">@@FILE to_months.sql@@</pre><p>A real table has more that belongs into the transaction, above all the rights (GRANT): {{Advanced tab|#t-adv}}, A4.</p></details>
+<p>The other way is <b>logical replication</b>: the old server sends rows instead of pages, and a new server takes only the last 150 days. It needs no larger disk, but more work (A4).</p>
+<h3>What it costs: the locks</h3>
+<p>Dropping a month can stop everybody: the lock queue of lesson 3. Even a transaction that only reads holds a small lock until it ends, and a DROP must wait for it. I left such a transaction open:</p>
+<div class="tw"><table class="sl-t"><thead><tr><th>the command</th><th>it locks</th><th>who waits behind it</th><th>when to use it</th></tr></thead><tbody>
+<tr><td>DROP of the month at once</td><td>the whole table, <code>messages_by_month</code></td><td>everybody who reads or saves a message</td><td>when nobody works</td></tr>
+<tr class="on"><td><code>DETACH PARTITION ... CONCURRENTLY</code>: the month leaves the table</td><td>nothing that reading or saving messages needs</td><td>nobody in this run</td><td>first</td></tr>
+<tr class="on"><td>DROP of the month after that</td><td>the month, and <code>chats</code></td><td>everybody who reads or starts a chat, or saves a message</td><td>second, with a time limit</td></tr>
+</tbody></table></div>
+<p>CONCURRENTLY works in two short steps. It notes that the month is leaving, so new questions skip it. Then it waits, without a lock in anybody's way, for the transactions that may still read it, and cuts the month off. Why is <code>chats</code> locked in the third row? The month has a foreign key to it. For that, PostgreSQL keeps a check on <code>chats</code> (no chat with messages may go), and the DROP must take it away. Saving a message waits too: it looks up its chat.</p>
+<p>So the script does the second, then the third:</p>
+<pre class="sl-code">@@FILE drop_month.sql@@</pre>
+<p>It runs in <code>psql</code>. The first line stops the script at the first error. So without a finished DETACH and a complete file (<code>\copy</code>, 777,563 lines) nothing is dropped. If a step gives up, try again later, but <b>repeat only the step that failed</b>, not the whole script.</p>
+<details class="sl-why"><summary>How do you repeat a step, and when does CONCURRENTLY refuse?</summary><p>If the DROP gave up, send only the DROP again. If the DETACH gave up, the partition is half out: the parent no longer counts its rows, and a second <code>DETACH ... CONCURRENTLY</code> is refused with <code>already pending detach</code>. <code>ALTER TABLE messages_by_month DETACH PARTITION messages_2025_03 FINALIZE</code> finishes it; then come <code>\copy</code> and DROP. CONCURRENTLY is also refused inside a transaction, and when the table has a DEFAULT partition. And behind an open transaction that has <i>written</i> a chat, new chats wait.</p></details>
+<details class="sl-chk"><summary>Check yourself: chat 500,025 took 49 pages instead of 12. Why not make partitions by chat_id instead?</summary><p>Then the old messages are spread over all partitions, and none can be dropped: you are back at DELETE. You partition by the column that decides what you throw away.</p></details>
+<div class="sl-recap"><div class="k">So far</div><p>The three complaints are answered. Reads: standbys. Room: a larger disk now, and partitions so that it does not fill again. The slow nights: DROP instead of DELETE. <b>None of the three needed sharding.</b> Who does?</p></div>
 </section>
