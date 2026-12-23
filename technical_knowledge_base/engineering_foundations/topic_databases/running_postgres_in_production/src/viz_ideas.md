@@ -1,4 +1,9 @@
-# Visualisation ideas: Running Postgres in production (2026-10-04)
+# Visuals of Running Postgres
+
+## Lesson 11 (2026-12-23)
+Built: rows on both servers before and after the DELETE; one time line with primary, standby, archive and third server; primary and standby through a failover into split brain; the pool as ten slots with those who wait; 1,000 clients on 20 connections; four brackets over one transaction. Not built: 3D (depth would carry nothing), a live box (the browser's SQLite has no log to replay), a video.
+
+## The page of October 2026 (its figures are in the Advanced tab)
 
 The question the page keeps returning to: **when something goes wrong at 3 a.m., what do you look at, what does it mean, and what would have prevented it?** So the visuals are real operations on real servers, replayed, not diagrams of ideal systems.
 

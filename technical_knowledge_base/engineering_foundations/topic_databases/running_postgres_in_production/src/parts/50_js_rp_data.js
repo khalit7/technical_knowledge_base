@@ -1,0 +1,2 @@
+// written by lesson11/build_data.py from lesson11/l11.json (recorded on PostgreSQL 18.7 and PgBouncer 1.26.2); do not edit by hand
+window.RPD={"pitr":{"bk":-25,"n":[100000,100300,75895,75935,100003]},"pool":[{"t":2,"held":6,"wait":0,"done":0,"ask":0},{"t":4,"held":10,"wait":2,"done":0,"ask":0},{"t":10,"held":10,"wait":10,"done":10,"ask":0},{"t":10,"held":0,"wait":0,"done":15,"ask":15}],"bn":{"cl_active":305,"cl_waiting":695,"sv_active":20}};

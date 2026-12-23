@@ -1,91 +1,96 @@
 <div class="s3sp"><div class="s3L">
-<section id="rd-s5">
-<h2>5. Vacuum and autovacuum: the cleaning crew</h2>
-<p>Postgres never overwrites a row in place: an <code>UPDATE</code> writes a new version and marks the old one replaced, a <code>DELETE</code> only marks the row, and old versions stay while any running transaction might still see them (MVCC, on {{Transactions and isolation|n:3ef5c17b0d0d8155aa64ddeb09da144e}}). Once no transaction can see a version it is a <dfn>dead tuple</dfn> (tuple is Postgres's word for a row version). <dfn>VACUUM</dfn> removes dead tuples and their index entries and marks the space reusable; it also records which pages are all-visible (so index-only scans can skip the table) and freezes old rows (section 6). <dfn>Autovacuum</dfn> is the background launcher that runs VACUUM and ANALYZE on each table when enough has changed.</p>
-<h3>When autovacuum runs</h3>
-<p>A table is vacuumed when its dead tuples exceed <code>autovacuum_vacuum_threshold + autovacuum_vacuum_scale_factor &times; rows</code>, by default 50 + 20% of the table ({{vacuum settings|https://www.postgresql.org/docs/18/runtime-config-vacuum.html}}). The launcher checks every <code>autovacuum_naptime</code> (1 minute) with up to <code>autovacuum_max_workers</code> (3) workers, each slowed by a cost limit (<code>autovacuum_vacuum_cost_delay</code> 2 ms per 200 cost units) so it does not swamp the disk. PostgreSQL 18 added <code>autovacuum_vacuum_max_threshold</code> (default 100 million), so a huge table no longer waits for a fifth of itself to die: at the default 0.2, a billion-row table would otherwise collect 200 million dead rows first. Predict that number for a billion rows at 0.01, then drag.</p>
-
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card" id="rd-thr-card"><h4 class="vt">On a big table the default 20% is enormous: per-table scale factors exist for this</h4>
-<div class="ctl"><label>Rows in the table: <b id="rd-thr-nv"></b><input type="range" id="rd-thr-n" min="3" max="10" step="0.1" value="7"></label>
-<label>Scale factor: <b id="rd-thr-sv"></b><input type="range" id="rd-thr-s" min="0" max="4" step="1" value="4"></label></div>
-<div class="out" id="rd-thr-out"></div>
-<p class="small mute">Dead tuples before autovacuum starts = 50 + scale factor &times; rows, capped at 100,000,000 in PostgreSQL 18. Updates per second to reach it in an hour = threshold / 3,600.</p></div></div></div></div>
-<div class="s3sp"><div class="s3R"><div id="stg-vac"></div></div><div class="s3L"><section id="rd-s5w">
-<h3>Watching it on a churned table</h3>
-<p>The test table is <code>chat_state</code>: one row per chat (100,000 rows) with an unread count and the time of the last message, updated whenever a chat gets a message, the hottest kind of table a chat product has. pgbench updates random rows at a steady 1,500 per second; the launcher checks every 5 s instead of every minute so a cycle fits on screen; everything else is default. Fig. 5 draws the table's pages through the same four phases, with the run's numbers:</p>
-
-<ol class="sx" id="sx-vac">
-<li><b>A table is 8 KB pages of row versions.</b> <code>chat_state</code>'s 100,000 rows fill 879 pages (autovacuum's own log says so). The <dfn>visibility map</dfn> keeps one bit per page, set while every row on it is visible to everyone; vacuum and index-only scans skip those pages.</li>
-<li><b>HOT updates mostly clean up after themselves.</b> When an update changes no indexed column and the page has room, Postgres writes a <dfn>heap-only tuple</dfn> (HOT): the new version goes on the same page, no index is touched, and the next visitor to a full page prunes dead versions on the spot. In the run, 93% of the first 58,564 updates were HOT and dead tuples never passed 4,757, with no VACUUM at all.</li>
-<li><b>One index on the updated column: every update is a full one.</b> An index on <code>last_message_at</code> (for "chats by recent activity") makes each update write its new version wherever there is room plus a new index entry, and leave a dead version behind: about 1,500 a second. Before indexing a hot table, compare <code>n_tup_hot_upd</code> with <code>n_tup_upd</code>; free space in each page (<code>fillfactor = 90</code>) makes HOT more likely.</li>
-<li><b>Autovacuum is a sawtooth.</b> Dead tuples rise to the trigger (50 + 0.2 &times; 100,000 = 20,050) and autovacuum removes them and their index entries, marks the space reusable and sets the visibility bits again. New versions reuse the space, so the table grows a little, then holds: five runs in 80 s, a healthy steady state.</li>
-<li><b>One forgotten transaction stops all cleanup.</b> A session that ran one <code>SELECT</code> inside a transaction and never committed keeps its snapshot, so no row version newer than it can be removed, in any table. Autovacuum keeps running and removes nothing; its log says <code>tuples: 0 removed, 182379 remain, 82363 are dead but not yet removable</code> with a <code>removable cutoff</code> that does not move, and the table grows to 1,552 pages.</li>
-<li><b>End the session; one VACUUM.</b> <code>pg_terminate_backend(pid)</code> ends it; a manual VACUUM then removed 89,743 dead versions in a fraction of a second. 1,615 pages remain: the space is free inside the file, which keeps its size. Set <code>idle_in_transaction_session_timeout</code> (section 7). A replication slot with an old <code>xmin</code>, a replica with <code>hot_standby_feedback = on</code> running a long query, or an abandoned prepared transaction (section 6) pin the snapshot the same way.</li>
-</ol>
-<p class="small mute">Pages, row versions and visibility bits drawn one box for many; the page counts, dead-tuple counts and log lines are from the run (<span class="meas">measured</span>).</p>
-
-
-</section></div></div>
-<div class="s3sp"><div class="s3L"><section id="rd-s5m">
-<h3>The same run, as measured</h3>
-<p>Every point of the chart is a real sample of <code>pg_stat_user_tables</code>, once a second, and the four shaded bands are the phases of Fig. 5: HOT (dead tuples stay in the low thousands), the index (the sawtooth, five autovacuum runs), the open transaction (nine more autovacuum runs remove nothing; dead tuples and size climb in a straight line to 86,930), and the manual VACUUM after the session ends.</p>
-<details class="dp"><summary>Real run: the forgotten transaction, autovacuum's log, then a manual VACUUM <span class="mute">(measured output)</span></summary><div class="b"><div class="tr" data-run="vacuum" data-steps="phase_b_activity,phase_b_autovac,manual_vacuum" data-title="pg_stat_activity, the autovacuum log line, VACUUM after the session ends"></div></div></details>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card" id="rd-vac-card"><h4 class="vt">HOT barely needs vacuum, autovacuum saws, one open transaction stops all cleanup</h4>
-<div class="rd-svg" id="rd-vac"></div>
-<div class="leg"><span style="--sw:var(--bad)">dead tuples (n_dead_tup)</span><span style="--sw:var(--acc)">table size, MB (right axis)</span><span style="--sw:var(--c3)">autovacuum ran</span></div>
-<p class="small mute">One sample a second of <code>chat_state</code> under 1,500 updates a second; the dots mark each autovacuum run. <span class="meas">measured</span></p></div></div></div></div>
-<div class="s3sp"><div class="s3L"><section id="rd-s5f">
-<h3>VACUUM against VACUUM FULL</h3>
-<p>Plain VACUUM makes space <em>reusable</em> but almost never returns it to the operating system: the file keeps its size. <code>VACUUM FULL</code> rewrites the table into a new compact file and rebuilds its indexes, which does return space, under an <code>ACCESS EXCLUSIVE</code> lock for the whole rewrite: nothing can even read the table.</p>
-
-<p>On this 200 MB table the lock lasted under two seconds (a reader with <code>lock_timeout</code> gave up while it ran); on a 500 GB table it would be hours of a table nobody can read. Online, you reclaim space with <dfn>pg_repack</dfn> or <dfn>pg_squeeze</dfn>, which build a copy in the background, replay the changes made meanwhile and take the exclusive lock only for a brief swap (both are extensions missing from the pgserver build, so not measured here). Often you need neither: if the table will grow back, reusable space is fine.</p>
-<details class="dp"><summary>Real run: a reader tries the table during VACUUM FULL; and the tool versions <span class="mute">(measured output, dated)</span></summary><div class="b">
-<div class="tr" data-run="vacuum" data-steps="full_lock" data-title="A reader with lock_timeout during VACUUM FULL"></div>
-<p class="small">Latest when read: {{reorg/pg_repack|https://github.com/reorg/pg_repack/tags}} tag ver_1.5.3; {{cybertec-postgresql/pg_squeeze|https://github.com/cybertec-postgresql/pg_squeeze/releases}} REL1_9_4 (2026-07-29).</p></div></details>
-<details class="dp"><summary>Tuning autovacuum: what teams actually change <span class="mute">(reference configuration)</span></summary><div class="b">
-<pre class="code">-- a big, hot table: vacuum after 1% has changed, not 20%, and let it work faster
-ALTER TABLE messages SET (autovacuum_vacuum_scale_factor = 0.01, autovacuum_vacuum_threshold = 1000,
-                          autovacuum_analyze_scale_factor = 0.02);
-ALTER TABLE chat_state SET (fillfactor = 90);          -- room on each page for HOT updates
-
--- postgresql.conf: more and faster workers on a machine with fast disks
-autovacuum_max_workers = 6               -- PostgreSQL 18: changeable without restart, up to autovacuum_worker_slots (16)
-autovacuum_vacuum_cost_limit = 2000      -- default -1 uses vacuum_cost_limit (200), shared by all workers
-maintenance_work_mem = '1GB'             -- memory for remembering dead tuples during one pass
-log_autovacuum_min_duration = '10s'      -- log every slow autovacuum: your best diagnostic
-
--- the query to watch
-SELECT relname, n_live_tup, n_dead_tup, last_autovacuum, autovacuum_count
-FROM pg_stat_user_tables ORDER BY n_dead_tup DESC LIMIT 10;</pre>
-<p class="small mute">Values are <span class="ill">illustrative</span> starting points, not measured optima; parameters and defaults from the {{PostgreSQL 18 vacuum settings|https://www.postgresql.org/docs/18/runtime-config-vacuum.html}}.</p></div></details>
-<p>Never turn autovacuum off for a table to "save IO": it is also what prevents section 6.</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card"><h4 class="vt">VACUUM frees space inside the file; only a rewrite shrinks it</h4><div class="bars" id="rd-full"></div><p class="small mute" id="rd-full-cap"></p></div></div></div></div>
-
-
-<div class="s3sp"><div class="s3R"><div id="stg-xid"></div></div><div class="s3L">
-<section id="rd-s6">
-<h2>6. Transaction ID wraparound: the outage that stops all writes</h2>
-<p>Every transaction that writes gets a <dfn>transaction ID</dfn> (XID), a 32-bit counter, and every row version records the XID that created it. Visibility asks "was this row created by a transaction older than mine?", and with 32 bits that comparison is done modulo 2<sup>32</sup>: each XID sees about 2.1 billion (2<sup>31</sup>) IDs as the past and the rest as the future. A row whose creator fell more than 2<sup>31</sup> behind would suddenly look like it came from the future and vanish. So VACUUM <dfn>freezes</dfn> old rows, marking them older than every transaction, and each table remembers its oldest unfrozen XID (<code>relfrozenxid</code>; the database's minimum is <code>datfrozenxid</code>) ({{routine vacuuming|https://www.postgresql.org/docs/18/routine-vacuuming.html}}). Fig. 6 draws the counter as the circle it is, and walks the run from a healthy age to the refusal and back:</p>
-<ol class="sx" id="sx-xid">
-<li><b>2<sup>32</sup> IDs on a circle.</b> Every writing transaction takes the next XID, and comparisons wrap: from the current XID, the 2<sup>31</sup> IDs behind it are the past and the 2<sup>31</sup> ahead are the future.</li>
-<li><b>Freezing keeps the past short.</b> VACUUM freezes old rows as it goes, so only the arc from the oldest unfrozen XID (<code>datfrozenxid</code>) to now matters: its length is the <dfn>age</dfn>. A healthy database saws between 0 and 200 million.</li>
-<li><b>200 million: aggressive autovacuum.</b> Past <code>autovacuum_freeze_max_age</code> every table this old gets an anti-wraparound vacuum that scans every unfrozen page, even with autovacuum switched off. If the age keeps rising here, something is holding the oldest XID.</li>
-<li><b>Something holds the oldest XID.</b> A forgotten prepared transaction (<code>refund-42</code> in the run), an open transaction or a slot's <code>xmin</code> stops freezing at its XID, so the age grows with every transaction: this page's alerts fire at 500 million (warn) and 1 billion (page); at 1.6 billion (<code>vacuum_failsafe_age</code>) vacuum drops its cost limits and skips index cleanup. Still silent in the log: only your alert has fired.</li>
-<li><b>40 million left: warnings.</b> Every command logs <code>WARNING: database "template0" must be vacuumed within 3000299 transactions</code> (the run was started just short of the limit, so the first warning already shows about 3 million).</li>
-<li><b>3 million left: writes refused.</b> 308 more inserts succeeded, then <code>ERROR: database is not accepting commands to avoid wraparound data loss</code>, while reads still worked. The holder query found <code>refund-42</code>, a prepared transaction 2,144,483,647 XIDs old.</li>
-<li><b>The fix: remove the holder, then VACUUM.</b> <code>ROLLBACK PREPARED</code> and a normal <code>VACUUM (FREEZE)</code> brought every database back to an age under 300 in 0.36 s; the oldest unfrozen XID jumps to now.</li>
-</ol>
-<p class="small mute">Thresholds from the PostgreSQL 18 documentation: aggressive freezing autovacuum at 200 million (<code>autovacuum_freeze_max_age</code>), even with autovacuum switched off; the failsafe at 1.6 billion (<code>vacuum_failsafe_age</code>) drops the cost limits and skips index cleanup; warnings at 40 million before the wraparound point; refusal of new XIDs at 3 million before it. The 500 million and 1 billion alert lines are this page's suggestion. The circle is to scale: 2<sup>31</sup> = 2,147,483,648 is half of it, so the last 40 million are under 2% of the half-turn, which is why the figure moves in close for steps 5 and 6.</p>
-
-<p>Freezing can only advance up to the oldest transaction anything still needs, so the causes are those of section 5: a transaction left open, an abandoned <dfn>prepared transaction</dfn> (from two-phase commit; it survives restarts until someone commits or rolls it back by name), a replication slot holding an old <code>xmin</code>, or autovacuum too slow for a write-heavy database. Two billion transactions take weeks even on a busy server, so for this page a throwaway server's counter was moved forward with <code>pg_resetwal -x</code>, just short of the refusal point, after leaving behind a forgotten prepared transaction; from then on every line in steps 5 to 7 is real.</p>
-<div class="corr"><div class="t">Stale advice in the error itself</div>PostgreSQL 16's refusal message still says <code>Stop the postmaster and vacuum that database in single-user mode</code>. The current documentation says single-user mode should be avoided whenever possible and a normal <code>VACUUM</code> works, which is what fixed it above on this tiny database ({{routine vacuuming, PostgreSQL 18|https://www.postgresql.org/docs/18/routine-vacuuming.html}}). Remove what holds the XID back first; a VACUUM before that freezes nothing.</div>
-<details class="dp"><summary>Real run: a wraparound emergency, from warning to fix <span class="mute">(measured output)</span></summary><div class="b"><div class="tr" data-run="wraparound" data-steps="prepared,resetwal,warning,refused,reads_ok,ages,holders,autovac_log,fix,writes_back" data-title="Prepared transaction, pg_resetwal, warning, refusal, the holder, the fix"></div></div></details>
-<p>It happens to real companies (Sentry 2015, Mandrill 2019, Notion before it sharded; below), and on a big database the fix can take many hours of vacuuming, all of it with writes refused.</p>
-<details class="dp"><summary>Three wraparound outages <span class="mute">(cases)</span></summary><div class="b"><p class="small">It happens. Sentry was down for most of a US working day on 20 July 2015 when Postgres stopped accepting writes to prevent wraparound ({{Sentry, 2015-07-23|https://blog.sentry.io/transaction-id-wraparound-in-postgres/}}); Mailchimp's Mandrill was down from 4 to 5 February 2019 when one shard hit the limit ({{Mailchimp|https://mailchimp.com/what-we-learned-from-the-recent-mandrill-outage/}}); Notion called wraparound "an existential threat to the product" in the post explaining why it sharded ({{Notion, 2021-10-06|https://www.notion.com/blog/sharding-postgres-at-notion}}).</p></div></details>
-<div class="co key"><div class="t">The alert that prevents it</div>Graph <code>SELECT datname, age(datfrozenxid) FROM pg_database</code> and the top tables by <code>age(relfrozenxid)</code>. Warn when any database passes about 500 million (a quarter of the way) and page at about 1 billion; a healthy database saws between 0 and 200 million as anti-wraparound vacuums finish. Alert separately on prepared transactions older than a few minutes and on inactive replication slots.</div>
+<section id="rp-lim">
+<h2><span class="num">7</span>The time limits: the server ends what was forgotten</h2>
+<p class="rp-def"><b>Time limit</b> (timeout): how long the server lets something last before it ends it by itself.</p>
+<p>Lessons 9 and 10 left one thing open. A program begins a transaction, changes Karim's row, and then hangs. Its lock stays, others wait for it, and old row versions pile up. Without a limit this lasts until somebody comes and ends the session by hand, with <code>SELECT pg_terminate_backend(pid);</code> (its transaction is rolled back). Four limits do it for you. All are off when you install PostgreSQL. An administrator switches them on for a <b>role</b>, which is PostgreSQL's word for a user:</p>
+<pre class="rp-code">@@FILE limits.sql@@</pre>
+<p>Each answers only <code>ALTER ROLE</code>. The figure shows what each of them measures. A limit starts anew for each wait, each statement and each pause; only the fourth counts everything together.</p>
 </section>
-</div></div>
+</div><div class="s3R"><div class="s3side"><div class="card s3stick">
+<div class="rp-ttl">One transaction, and what each limit measures</div>
+<div class="rp-fig" id="rp-lf"></div>
+<p class="rp-cap">Drawn, not measured.</p>
+</div></div></div></div>
 
+<section id="rp-lim2">
+<h3>What happens when a limit is reached</h3>
+<p>We broke each of them on purpose:</p>
+<div class="tw"><table class="rp-t rp-names"><thead><tr><th>limit</th><th>what may not last longer</th><th>message and code</th><th>afterwards</th></tr></thead><tbody>
+<tr><td><code>lock_timeout</code>, 2 s</td><td>one wait for a lock</td><td>canceling statement due to lock timeout (55P03)</td><td>the statement has failed; <b>the connection still works</b></td></tr>
+<tr><td><code>statement_timeout</code>, 5 s</td><td>one statement, its waiting included</td><td>canceling statement due to statement timeout (57014)</td><td>the same</td></tr>
+<tr><td><code>idle_in_transaction_session_timeout</code>, 10 s</td><td>one pause inside a transaction</td><td>terminating connection due to idle-in-transaction timeout (25P03)</td><td>rolled back, and <b>the connection is closed</b></td></tr>
+<tr><td><code>transaction_timeout</code>, 30 s</td><td>the whole transaction</td><td>terminating connection due to transaction timeout (25P04)</td><td>the same</td></tr>
+</tbody></table></div>
+<p>The third one ends the forgotten transaction. Our test program changed Karim's balance from 90 to 40 and then slept. After 9 s it was still there, "idle in transaction". After 12 s its session was gone, the lock was free, and the balance was 90 again.</p>
+<p><code>statement_timeout</code> would not have ended it: no statement was running.</p>
+<p>The fourth is for a transaction that is never idle long enough: ours sent a statement of 3 s again and again. Nine were answered, and at 30 s it was over.</p>
+<h3>For the role, not for the whole server</h3>
+<p><code>ALTER ROLE app SET ...</code> sets the limits for the application's user. You could also write them into <code>postgresql.conf</code>. The manual advises against it for the first, second and fourth, because they would hold for everybody: building a large index may take an hour and is not forgotten.</p>
+<ul>
+<li>They hold for <b>new</b> connections. A connection that was open before still said 0. So restart the program, or its pool. Behind PgBouncer they work too, because it logs in as <code>app</code>; its open connections keep the old values for up to an hour, or until you send <code>RECONNECT</code> in its own admin console.</li>
+<li>The role can change them: <code>SET statement_timeout = 0</code> worked. They protect from mistakes, not from an attacker.</li>
+</ul>
+<p><b>Which numbers?</b> Ours are examples. Go from small to large: a wait for a lock is shorter than a statement, a statement shorter than the transaction.</p>
+<h3>What the program must do</h3>
+<div class="tw"><table class="rp-t"><thead><tr><th>code</th><th>do</th></tr></thead><tbody>
+<tr><td>55P03, 57014</td><td>ROLLBACK, give the connection back. Then try the transaction again from the start, a few times at most. If a statement is always too slow, repair the statement.</td></tr>
+<tr><td>25P03, 25P04</td><td>The connection is dead. Throw it away, take a new one, run the whole transaction again. Then look in the code for the pause.</td></tr>
+</tbody></table></div>
+<p>The model's answer is already in your program: repeat only the transaction that writes it.</p>
+<details class="rp-why"><summary>Why must the whole transaction run again?</summary><p>Because everything it had done was rolled back, also the statements that had been answered. Only one case is not clear: the connection breaks while you wait for the answer to COMMIT. Then the change may be saved. {{Lesson 2|n:43f5c17b0d0d81459c1be7dd9b464d7e}} shows the repair: give each charge an id, so that it counts once, however often it arrives.</p></details>
+<div class="rp-chk"><b>Check yourself.</b> With these four limits, somebody runs <code>keeps_it</code> of section 5 with a model that needs 12 s. What happens?
+<details><summary>Solution</summary><p>After 10 s of silence the server closes the connection (25P03). The model's answer arrives at 12 s, the program sends its INSERT and gets the error. The answer is lost, unless the program takes a new connection. With <code>gives_it_back</code> there is no open transaction during the call, so no limit is hit.</p></details></div>
+<div class="rp-recap"><div class="k">So far</div><p>Four limits end what was forgotten, and the program must be ready for them. Next: how do you see trouble before the users do?</p></div>
+</section>
+
+<section id="rp-watch">
+<h2>What to watch</h2>
+<p>Six things, asked every minute. "Normal" is our healthy primary with an archive, a standby and a pool of 10. The alarm numbers are ours, to begin with; change them for your own server.</p>
+<div class="tw"><table class="rp-t rp-names"><thead><tr><th>what</th><th>normal</th><th>alarm</th><th>look first at</th></tr></thead><tbody>
+<tr><td>log files that could not be copied (section 1)</td><td>0</td><td>the count grows</td><td>the server's messages: the error of <code>archive_command</code></td></tr>
+<tr><td>time since the last copy</td><td>under 2 minutes while people write</td><td>5 minutes, while people write</td><td>space in the archive</td></tr>
+<tr><td>standbys, and bytes not received (section 4)</td><td>1, and some thousands</td><td><b>0 standbys</b>, or 16 MB (one log file)</td><td>the network, then the standby's load</td></tr>
+<tr><td>connections (section 5)</td><td>12 of 100 (the pool's 10, <code>psql</code>, our test program)</td><td>80</td><td>their <code>state</code>: idle in transaction?</td></tr>
+<tr><td>the oldest open transaction (section 7)</td><td>none, or seconds</td><td>1 minute for <code>app</code>; a dump or an index build may take longer</td><td>which program it is</td></tr>
+<tr><td>sessions that wait for a lock</td><td>0</td><td>some, for a minute</td><td><code>pg_blocking_pids</code> ({{lesson 10|n:43f5c17b0d0d81ea8622e240fdb78ac6}}; behind an ALTER TABLE: {{lesson 3|n:43f5c17b0d0d81d6bdbeffc38487a3a8}}, section 8)</td></tr>
+</tbody></table></div>
+<details class="rp-why"><summary>The query, with two more numbers</summary><p><b>Log on the disk:</b> @@V log_mb@@ MB here, about 1 GB on a busy server (<code>max_wal_size</code>, lesson 7). Several GB are an alarm: the archive fails, or a replication slot (a bookmark that makes the server keep log for one standby, however long it is away) belongs to a standby that is gone. <b>Age:</b> the next heading; our alarm is 500 million.</p><pre class="rp-code">@@FILE watch.sql@@</pre>
+<pre class="rp-code rp-out">@@OUT watch@@</pre>
+<p>(<code>cardinality</code> is here the length of a list.) It needs the administrator, or a role with the right <code>pg_monitor</code>; <code>app</code> gets "permission denied". Without a standby <code>not_received</code> is empty, not 0, and with two it shows only the worse one: so count the standbys too. <code>oldest_transaction</code> misses prepared transactions (<code>pg_prepared_xacts</code>).</p></details>
+<p>Add two numbers from outside PostgreSQL: the free space on the disk, and the date of the last restore that worked.</p>
+</section>
+<div class="s3sp"><div class="s3L"><section id="rp-xid">
+<h3>Transaction numbers run in a circle</h3>
+<p>Every row carries the number of the transaction that wrote it ({{lesson 10|n:43f5c17b0d0d81ea8622e240fdb78ac6}}). After the last number, counting starts again. Take a clock with only 12: the 6 numbers before now count as past, the others as future. Our oldest row was written at 10.</p>
+<ul>
+<li><b>Now is 3.</b> From 10 to 3 are 5 steps (11, 12, 1, 2, 3): the row has the <b>age 5</b>. You see it.</li>
+<li><b>Now is 4.</b> Age 6, the last safe one.</li>
+<li><b>Now is 5.</b> Age 7. The row lies in the future: <b>it would vanish.</b></li>
+</ul>
+<p>VACUUM prevents that. It <b>freezes</b> old rows: it takes them off the clock, and they are past for everybody. Only the oldest row that is <b>not frozen</b> counts.</p>
+<p>The real clock has about 4 billion numbers, and the last safe age is about 2 billion. Long before, at 200 million, the server starts a VACUUM by itself. (At 100 writing transactions per second that is 23 days.) Well above that, something blocks it, for example a forgotten transaction: VACUUM may not freeze rows newer than the border of lesson 10.</p>
+<p>When only 3 million numbers are left before the oldest row that is not frozen would lie in the future, the server refuses every new transaction that writes. Reading still works: end what blocks it, then run VACUUM ({{Advanced tab|#t-adv}}, A6).</p>
+</section></div><div class="s3R"><div class="s3side"><div class="card s3stick">
+<div class="rp-ttl">The same row, two moments later</div>
+<div class="rp-fig" id="rp-ck"></div>
+<p class="rp-cap">A clock with 12 transaction numbers.</p>
+</div></div></div></div>
+
+
+<section id="rp-real">
+<h2>In a real system</h2>
+<div class="rp-ml"><div class="k">A model call in the middle</div>
+<p>In AI products the model call inside a transaction is a very common way to run out of connections. The cause may be hidden: some web frameworks open a transaction at the start of a request and commit at its end. Then every model call sits inside one.</p></div>
+<div class="rp-ml"><div class="k">What a managed service (RDS, Cloud SQL, Neon, Supabase) does, and what stays yours</div>
+<div class="tw"><table class="rp-t"><thead><tr><th>usually theirs</th><th>still yours</th></tr></thead><tbody>
+<tr><td>base backups, the archive, restoring to a moment by a button</td><td>noticing the wrong DELETE, choosing the moment, copying the rows back; <b>trying a restore</b></td></tr>
+<tr><td>a standby and the failover (often an option that costs extra)</td><td>programs that connect again and repeat their transaction</td></tr>
+<tr><td>small updates of PostgreSQL</td><td>the time limits, the size of the pools, forgotten transactions, slow queries</td></tr>
+</tbody></table></div>
+<p>Check two things on the day you start: how many days back you can restore, and whether the backups survive when somebody deletes the database in the console.</p></div>
+<div class="rp-ml"><div class="k">An AI agent that may write SQL</div>
+<p>An agent makes the mistake of 14:02 faster than a person. Give it a role of its own that can do only what it needs, with short time limits:</p>
+<pre class="rp-code">@@FILE agent.sql@@</pre>
+<p><code>LOGIN</code> lets the role connect, and <code>GRANT</code> gives it one right on some tables. We tried it. Reading works. The DELETE of the puzzle: <code>permission denied for table messages</code>. <code>DROP TABLE messages</code>: <code>must be owner of table messages</code>. An agent that must change more should do it on a restored copy first, and a person looks at the count: 24,405 instead of 337 is easy to see. If all this fails, the practised restore saves you.</p>
+<p>The time limits stop mistakes only: the agent can switch them off with <code>SET</code>. The barrier is the rights that it does not have. And with SELECT on these tables it can read every user's messages; limiting that is called row level security.</p></div>
+</section>

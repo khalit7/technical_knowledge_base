@@ -28,7 +28,7 @@
       S('Look','Is something holding back cleanup?','vacuum','phase_b_activity','A session idle in transaction for a minute, with a backend_xmin: no row version newer than that can be removed, in any table.'),
       S('Look','Autovacuum is running, but removing nothing','vacuum','phase_b_autovac','"dead but not yet removable" and a removable cutoff stuck at the old xmin. Autovacuum is not broken; it is blocked.'),
       S('Fix','End the old session, then VACUUM','vacuum','manual_vacuum','After pg_terminate_backend on the old session, VACUUM removes the backlog in milliseconds. The file stays big; the space is now reusable.'),
-      S('Fix','Only if the space must be returned: not VACUUM FULL on a live table','vacuum','full_lock','VACUUM FULL takes an exclusive lock for the whole rewrite; readers fail or wait. Use pg_repack or pg_squeeze online instead.')],
+      S('Fix','Only if the space must be returned: not VACUUM FULL on a live table','vacuum','full_lock','VACUUM FULL takes an exclusive lock for the whole rewrite; readers fail or wait. Use pg_repack or pg_squeeze online instead, or REPACK (CONCURRENTLY) in PostgreSQL 19.')],
      prevent:'idle_in_transaction_session_timeout; alert on transactions older than a few minutes; per-table autovacuum settings for hot tables; watch HOT update ratios before adding indexes.'},
     {id:'wrap',title:'Wraparound warning',sub:'"must be vacuumed within N transactions"',sec:'rd-s6',page:'LOG: WARNING: database "template0" must be vacuumed within 3,000,299 transactions.',
      steps:[
@@ -78,7 +78,7 @@
     let h;
     if(si<cur.steps.length){const s=cur.steps[si];
       h='<h3>'+esc(s.k)+': '+esc(s.t)+'</h3><div class="tr"><div class="h"><b>Real output</b><span class="meas">measured</span></div><pre class="term">'+s.step.split(',').map(x=>TR.body(s.run,x)).join('\n\n')+'</pre></div><p class="try"><b>What to notice.</b> '+esc(s.read)+'</p>';}
-    else h='<h3>Prevent it</h3><p>'+esc(cur.prevent)+'</p><p class="small">The mechanism is explained in the Reading tab, <a href="#'+cur.sec+'" data-sec="'+cur.sec+'">section '+cur.sec.replace('rd-s','')+'</a>.</p>';
+    else h='<h3>Prevent it</h3><p>'+esc(cur.prevent)+'</p><p class="small">The mechanism is explained in the Advanced tab, <a href="#'+cur.sec+'" data-sec="'+cur.sec+'">A'+cur.sec.replace('rd-s','')+'</a>'+(/s[56]$/.test(cur.sec)?', and from the beginning in lesson 10, Row versions, locks and vacuum':'')+'.</p>';
     document.getElementById('lab-body').innerHTML=h;
     document.getElementById('lab-pos').textContent='step '+(si+1)+' of '+n;
     document.getElementById('lab-prev').disabled=si===0;document.getElementById('lab-next').disabled=si===n-1;
@@ -88,7 +88,7 @@
   document.getElementById('lab-prev').addEventListener('click',()=>{si=Math.max(0,si-1);draw()});
   document.getElementById('lab-next').addEventListener('click',()=>{si=Math.min(cur.steps.length,si+1);draw()});
   document.getElementById('lab-body').addEventListener('click',e=>{const a=e.target.closest('a[data-sec]');if(!a)return;e.preventDefault();
-    document.querySelector('#tabs button[data-t="t-read"]').click();setTimeout(()=>{const s=document.getElementById(a.dataset.sec);s&&s.scrollIntoView()},50)});
+    document.querySelector('#tabs button[data-t="t-adv"]').click();setTimeout(()=>{const s=document.getElementById(a.dataset.sec);s&&s.scrollIntoView()},50)});
   window.LAB={INC,pick(id){cur=INC.find(x=>x.id===id);si=0;draw()}};
   draw();
 })();

@@ -18,11 +18,11 @@ Works in the worktree ~/tech_knowledge_base_topic2 (branch topic2). Another sess
 | Lesson 8 | PUBLISHED 2026-12-23 (31 min + 7), "LSM-trees"; part 2 complete | brief_l8.txt; new folder lsm_trees; Notion 43f5c17b0d0d81ccac97cc5c3afb42f1 |
 | Lesson 9 | PUBLISHED 2026-12-23 (33 min + 4), "Transactions and isolation" | folder transactions_and_concurrency; its deadlocks, vacuum and MVCC details move to lesson 10 later |
 | Lesson 10 | PUBLISHED 2026-12-23 (34 min + 6) | id 43f5c17b0d0d81ea8622e240fdb78ac6; next: wiring of l10/wiring.txt (lesson 9 loses A5, A6, A7, A10; lesson 4 its HOT part) |
-| Lesson 11 | round 4 read; one part at 3 (the circle): polish.txt, then expert check and a targeted read, then publish | p11.txt, brief_l11.txt; PgBouncer 1.26.2 in ~/kb_data/db/pgbouncer |
+| Lesson 11 | PUBLISHED 2026-12-23 (33 min + 6), "Running Postgres"; part 3 has its lessons 9 to 11 | p11.txt, brief_l11.txt; PgBouncer 1.26.2 in ~/kb_data/db/pgbouncer |
 | Lesson 12 | PUBLISHED 2026-12-23 (34 min + 4), "Caching" | l12/wiring.txt; rebuild in folder caching |
-| Lesson 13 | round 1 read (two parts at 3); expert running; fix_r1.txt written | p13.txt, brief_l13.txt; folder scaling_a_database |
-| Lesson 14 | corrections after round 2 | p14.txt; folder analytics_columnar_and_lakehouse |
+| Lesson 13 | corrections after round 1 (12 errors found by the expert) | p13.txt, brief_l13.txt; folder scaling_a_database |
+| Lesson 14 | corrected after round 2; last check of the changes and a targeted read | p14.txt; folder analytics_columnar_and_lakehouse |
 | Lesson 15 | first draft being written | takes the lakehouse parts out of lesson 14's Advanced |
-| Lesson 16 | round 1 read; expert running; fix_r1.txt written | p16.txt; folder nosql_in_practice |
+| Lesson 16 | corrections after round 1 (section 3: sizes are not bytes read) | p16.txt; folder nosql_in_practice |
 | Lesson 17 | round 1 read: sections 7 and 8 at 3; expert checking; fix_r1.txt written | p17.txt; folder search_and_vector_databases; the retrieval course owns BM25 and the vector index algorithms |
 | Lesson 18 | not started; read last | the map, choosing table, atlas |

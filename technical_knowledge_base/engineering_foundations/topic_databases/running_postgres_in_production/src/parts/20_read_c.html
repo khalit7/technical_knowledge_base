@@ -1,87 +1,88 @@
-<div class="s3sp"><div class="s3R"><div id="stg-rep"></div></div><div class="s3L">
-<section id="rd-s3">
-<h2>3. Replication: a live copy on another machine</h2>
-<p>A backup gets the data back after hours. A <dfn>replica</dfn> (or <dfn>standby</dfn>) is a second server kept within milliseconds of the <dfn>primary</dfn>, so it can take over in seconds and serve read-only queries meanwhile. In <dfn>streaming replication</dfn> a <dfn>WAL sender</dfn> process on the primary streams WAL records over an ordinary connection to a <dfn>WAL receiver</dfn> on the replica, which writes them, flushes them and replays them into its table files exactly as crash recovery would ({{high availability docs|https://www.postgresql.org/docs/18/warm-standby.html}}). The replica starts as a base backup; <code>pg_basebackup -R</code> also writes the connection settings and a <code>standby.signal</code> file that keeps it a replica.</p>
-
-<ol class="sx" id="sx-rep">
-<li><b>Commit on the primary.</b> The backend's WAL record is flushed to the primary's own <code>pg_wal/</code>. With asynchronous replication (the default) the client is told "committed" now.</li>
-<li><b>Streamed and written: write_lag ends.</b> The WAL sender sends the record over an ordinary connection and the replica's WAL receiver writes it: the network part (0.000247 s in the run below).</li>
-<li><b>Flushed: flush_lag ends.</b> The receiver flushes it to the replica's disk, so it survives a replica crash (0.000248 s).</li>
-<li><b>Replayed: replay_lag ends.</b> The startup process applies it to the replica's table files exactly as crash recovery would; only now does a query on the replica see the row. Normally this is about 1 ms (median 1.27 ms with 8 writers, measured).</li>
-<li><b>Replay stalls, WAL piles up.</b> Pause replay (or run a long replica query that conflicts with it): records still arrive and are flushed in milliseconds, but wait unapplied. 9.5 s into the pause: <code>replay_lag 00:00:09.355926</code> and 79 MB not yet replayed.</li>
+<div class="s3sp"><div class="s3L">
+<section id="rp-pool">
+<h2><span class="num">5</span>The connection pool: ten connections, thirty requests</h2>
+<p class="rp-def"><b>Connection pool</b>: a fixed number of open connections that the requests of a program take in turns.</p>
+<p><b>Why connections are few.</b> For every connection the server starts a process of its own, a running program with its own memory. We opened 40 connections, and the server went from @@V proc0@@ processes to @@V proc40@@. So there is a limit, <code>max_connections</code>, normally 100. (More needs a restart, and does not cure a program that holds connections for nothing.) Three of the 100 are kept free for the administrator. Our program connects as the user <code>app</code>. Its 98th connection got this:</p>
+<pre class="rp-code rp-out" style="white-space:pre-wrap">FATAL: @@OUT refused@@</pre>
+<p>Opening one also costs time, so a program opens a few and keeps them. A request takes one, works, and gives it back. If none is free, it waits.</p>
+<p><b>A pool of 10, and a model.</b> 3 requests come in per second. Each reads the chat from the database, asks the model, which needs 5 seconds, and writes the answer. The first version of our program holds its connection the whole time:</p>
+<div class="rp-calc">3 requests per second × 5 seconds each = 15 at the same time</div>
+<p>15 are needed and there are 10. (This multiplication is called <b>Little's law</b>: arrivals per second times seconds each one stays.) We sent 30 requests in 10 seconds. The figure shows the program as it was in some of the seconds:</p>
+<ol class="sx" id="rp-sx-pl">
+<li><b>Second 2:</b> 6 connections are taken, and nobody waits.</li>
+<li><b>Second 4:</b> all 10 are taken. The next requests wait for a connection.</li>
+<li><b>Just before second 10:</b> 10 requests have an answer, 10 hold a connection, 10 wait.</li>
+<li><b>The second version, second 10.</b> It gives the connection back before it asks the model. The same requests, and nobody waits.</li>
 </ol>
-<p>The primary reports each replica's progress in <code>pg_stat_replication</code> ({{monitoring docs|https://www.postgresql.org/docs/18/monitoring-stats.html}}): <code>write_lag</code> (received and written, not yet flushed), <code>flush_lag</code> (on the replica's disk, survives a replica crash), <code>replay_lag</code> (applied, visible to queries there). They separate the network, the replica's disk, and its single replay process.</p>
-<details class="dp"><summary>Real run: a replica of the chat database <span class="mute">(measured output)</span></summary><div class="b"><div class="tr" data-run="replication" data-steps="basebackup,stat_rep,is_replica" data-title="pg_basebackup -R, pg_stat_replication, pg_is_in_recovery"></div></div></details>
-</section></div></div>
-<div class="s3sp"><div class="s3L"><section id="rd-s3l">
-<h3>Replication lag, measured</h3>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card s3stick" id="rp-fig-pl">
+<div class="rp-ttl">The pool fills while the model thinks</div>
+<div class="rp-fig" id="rp-dr-pl"></div>
+<div class="an-ctl" id="rp-ctl-pl"></div>
+<p class="rp-cap">Looked at once per second. "Asking the model" without a connection is counted from the requests that had started and were not answered.</p>
+</div></div></div></div>
 
-<p>The chart is the whole run behind Fig. 3, sampled every 250 ms. Pausing replay (<code>pg_wal_replay_pause()</code>) stands in for the most common real cause: a long query on the replica that needs rows the replay is about to remove. Replay waits up to <code>max_standby_streaming_delay</code> (30 s) and then cancels the query; <code>hot_standby_feedback = on</code> instead tells the primary not to remove those rows, which moves the bloat to the primary (section 5). Lag also comes from a replica on smaller hardware, a saturated network, or a write burst such as a big <code>UPDATE</code> or an index build. What lag means for the application (which reads may go to a replica, read-your-writes, Jepsen's Long Fork) is {{Scaling a database|n:3ef5c17b0d0d81f0aaceee1e21b972be}}, section 3.</p>
-<details class="dp"><summary>Real run: pg_stat_replication while replay is paused <span class="mute">(measured output)</span></summary><div class="b"><div class="tr" data-run="replication" data-steps="stat_rep_lag" data-title="The three lags, 9.5 s into the pause"></div></div></details>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card" id="rd-lag-card"><h4 class="vt">When replay stalls, only replay_lag climbs: one second per second</h4>
-<div class="seg" id="rd-lag-mode"><button data-m="load" class="on">8 writers, normal replay</button><button data-m="pause">Replay paused for 10 s</button></div>
-<div class="rd-svg" id="rd-lag"></div>
-<div class="leg"><span style="--sw:var(--c1)">write_lag</span><span style="--sw:var(--c3)">flush_lag</span><span style="--sw:var(--bad)">replay_lag</span><span style="--sw:var(--c5)">MB not yet replayed (right axis)</span></div>
-<p class="small mute" id="rd-lag-cap"></p></div></div></div></div>
-<div class="s3sp"><div class="s3L"><section id="rd-s3s">
-<h3>Replication slots, and why they fill disks</h3>
-<p>If a replica disconnects, the primary may recycle WAL the replica still needs. A <dfn>replication slot</dfn> prevents that: a bookmark on the primary that keeps all WAL from its position until the consumer confirms it. The other side of the promise: <b>if the replica never comes back, the primary keeps WAL until its disk is full and it stops.</b> Measured with the replica stopped and ordinary updates running, the slot held 1091 MB (<code>wal_status extended</code>) and <code>pg_wal/</code> reached 1120 MB:</p>
-
-<p>Since PostgreSQL 13 <code>max_slot_wal_keep_size</code> caps what a slot may hold (default <code>-1</code>, unlimited: {{replication settings|https://www.postgresql.org/docs/18/runtime-config-replication.html}}); past it the slot is marked <code>lost</code> and the replica must be rebuilt from a fresh base backup (here 2.3 s for 774 MB on one laptop; hours for terabytes over a network). Since PostgreSQL 18 <code>idle_replication_slot_timeout</code> can also invalidate slots inactive too long. <code>wal_status</code> says how close you are: <code>reserved</code> (within <code>max_wal_size</code>), <code>extended</code> (beyond it, still kept), <code>unreserved</code> (removed at the next checkpoint), <code>lost</code> ({{pg_replication_slots|https://www.postgresql.org/docs/18/view-pg-replication-slots.html}}).</p>
-<div class="co warn"><div class="t">Rule</div>Set <code>max_slot_wal_keep_size</code> to what your disk can afford, alert on slots where <code>active</code> is false or retained WAL exceeds a few GB, and drop slots for replicas that are gone. A slot that carries an <code>xmin</code> (logical slots always do) also holds back vacuum and freezing (sections 5 and 6).</div>
-<details class="dp"><summary>Real run: the slot keeps WAL, then a cap releases it <span class="mute">(measured output)</span></summary><div class="b"><div class="tr" data-run="replication" data-steps="slot_grow,slot_lost,replica_cannot_resume" data-title="pg_replication_slots before and after the cap"></div></div></details>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card"><h4 class="vt">A stopped replica's slot grows pg_wal/ without limit; a cap releases it</h4><div class="rd-svg" id="rd-slot"></div>
-<p class="small mute">Size of the primary's <code>pg_wal/</code> after each step (after a checkpoint), colour by the slot's <code>wal_status</code>. <span class="meas">measured</span></p></div></div></div></div>
-<div class="s3sp"><div class="s3L"><section id="rd-s3y">
-<h3>Synchronous replication: no lost commits, at a price</h3>
-<p>By default replication is <dfn>asynchronous</dfn>: the primary confirms a commit once its own WAL is flushed, and the replica gets it a moment later; if the primary dies in that moment, failover loses those commits. With <code>synchronous_standby_names</code> set, a commit waits for a named standby, and <code>synchronous_commit</code> picks how far: <code>remote_write</code> (written there), <code>on</code> (flushed there), <code>remote_apply</code> (replayed, so a read there sees it) ({{WAL settings|https://www.postgresql.org/docs/18/runtime-config-wal.html}}). <code>local</code> and <code>off</code> skip the standby; <code>off</code> does not even wait for the primary's own disk, so a crash can lose the last fraction of a second of commits (it never corrupts the database).</p>
-
-<p>With <code>on</code> throughput fell from 27,568 to 11,562 inserts per second, mostly the extra round trip per commit; across availability zones (about 1 ms apart) or regions (tens of ms) the cost grows with distance. The sharp edge: <b>if the only synchronous standby goes away, every commit on the primary waits forever</b>. In the run, the insert sat in <code>wait_event SyncRep</code>; cancelling it printed <code>The transaction has already committed locally, but might not have been replicated to the standby</code>, so cancelling does not undo the commit. The usual production setting is therefore <code>synchronous_standby_names = 'ANY 1 (replica_a, replica_b)'</code>: wait for any one of two (quorum commit), so losing one does not stop writes. Patroni can also drop synchronous mode when no standby is healthy, trading a small data-loss window for availability.</p>
-<details class="dp"><summary>Real run: the synchronous standby stops <span class="mute">(measured output)</span></summary><div class="b"><div class="tr" data-run="replication" data-steps="sync_down" data-title="A commit waiting on SyncRep, then cancelled"></div></div></details>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card"><h4 class="vt">Waiting for a standby more than halves commit throughput, even on one machine</h4><div class="bars" id="rd-sync"></div>
-<p class="small mute">Single-row inserts per second, 8 clients, 10 s each, both servers on one laptop (loopback "network"). <span class="meas">measured</span> macOS fsync does not force the drive's cache, so every rate is higher than on a server with honest flushes; read the ratios.</p></div></div></div></div>
-<section id="rd-s3g">
-<h3>Logical replication: copying rows, not files</h3>
-<p>Streaming replication copies the cluster byte for byte, so the replica runs the same major version and cannot be written to. <dfn>Logical replication</dfn> decodes the WAL into row changes and applies them on a subscriber, a normal writable database that may run a different major version and hold only some tables: a <code>PUBLICATION</code> on the source, a <code>SUBSCRIPTION</code> on the target, <code>wal_level = logical</code>. It is used for major upgrades with seconds of downtime (section 10), moving to another host or cloud, feeding tables to analytics, and change data capture into Kafka with Debezium, which reads a logical slot ({{Streams and events|n:43e5c17b0d0d81a98a3febbb84097498}}). Its limits ({{restrictions|https://www.postgresql.org/docs/18/logical-replication-restrictions.html}}): schema changes (DDL), sequence values and large objects are not replicated, and every replicated table needs a primary key or replica identity for updates and deletes.</p>
+<section id="rp-pool2">
+<h3>The server has nothing to do</h3>
+<p>In second 7 we asked the server what the connections of <code>app</code> are doing:</p>
+<pre class="rp-code">@@FILE states.sql@@</pre>
+<pre class="rp-code rp-out">@@OUT states@@</pre>
+<p><b>Idle in transaction</b>: a transaction is open, and the server waits for the next command. Why is one open? The first SELECT opened it: the Python library does that by itself, and it stays open until <code>commit</code>. All ten wait for the model. A larger machine would not help.</p>
+<p><b>The repair</b> is the shape from lesson 9: read, commit, ask the model, write in a second transaction. (The chat may change during the 5 seconds. If that matters, check it when you write, lesson 9.) Here are both versions:</p>
+<pre class="rp-code">@@POOL@@</pre>
+<div class="tw"><table class="rp-t"><thead><tr><th>30 requests, a model of 5 s</th><th class="n">connections in use, at most</th><th class="n">slowest request</th></tr></thead><tbody>
+<tr><td><code>keeps_it</code></td><td class="n">10</td><td class="n">@@V slow_keep@@ s</td></tr>
+<tr><td><code>gives_it_back</code></td><td class="n">@@V top_give@@</td><td class="n">@@V slow_give@@ s</td></tr>
+</tbody></table></div>
+<p>Why @@V slow_keep@@ s? Request 21 comes after 20 / 3 = 6.7 s. Its connection serves request 1 until second 5, request 11 until 10, and request 21 until 15: 15 − 6.7 = 8.3.</p>
+<p>A request of the second version needs a connection for about @@V conn_ms@@ ms in all. So 3 × @@V conn_s@@ s ≈ @@V conn_n@@. (Two at most: one request writes just when another reads.)</p>
+<p>And 30 requests are a mild test. The pool of 10 finishes 10 requests in 5 seconds, so 2 per second, while 3 come in. So the queue would grow without end.</p>
+<p>(Our pool is a plain queue, and it loses a connection when the code raises an error. A real one, from psycopg or SQLAlchemy, takes it back, replaces broken connections and limits the waiting.)</p>
+<h3>How large should a pool be?</h3>
+<p>Small. The server can only work on as many queries at the same time as it has processor cores and disks for. More connections only make the queries wait inside the server instead of in front of it.</p>
+<p><b>A number to start with:</b> about twice the processor cores of the database server, for all copies of the program together ({{PostgreSQL wiki|https://wiki.postgresql.org/wiki/Number_Of_Database_Connections}}). 8 cores: 16 connections, so 4 copies get 4 each. This counts connections that work; hundreds may be open and idle. Then measure: if requests wait for a connection while the server has free cores, take a few more.</p>
+<p>And stay under the limit, with all copies counted:</p>
+<div class="rp-calc">12 copies × 10 connections = 120, and app can have 97</div>
+<div class="rp-chk"><b>Check yourself.</b> The product grows to 12 requests per second, still with 5 s of model time. How many connections would <code>keeps_it</code> need? And how many different copies of the program could you run with 10 each?
+<details><summary>Solution</summary><p>12 × 5 = 60 at the same time. Copies: 97 / 10 = 9, with 7 left over. Nine copies have 90 connections, enough for the 60, but a model that slows down to 8 s would need 96. <code>gives_it_back</code> needs less than one on average.</p></details></div>
+<div class="rp-recap"><div class="k">So far</div><p>Hold a connection only while the database works for you. Next: what if there are simply very many programs?</p></div>
 </section>
 
-<div class="s3sp"><div class="s3R"><div class="card s3stick" id="rd-fo-card"><h4 class="vt">Without a fence both sides take writes; with a leader lock only one can</h4>
-<div class="rd-svg" id="rd-fo"></div>
-<div class="an-ctl" id="rd-fo-ctl"></div>
-</div></div><div class="s3L">
-<section id="rd-s4">
-<h2>4. Failover: when the primary dies</h2>
-<p><dfn>Failover</dfn> is making a replica the new primary and pointing the application at it. Postgres does one step, <dfn>promotion</dfn>: the replica stops replaying, starts a new timeline and accepts writes (<code>pg_ctl promote</code>, 0.12 s here). The hard parts are around it: deciding the primary is really dead and not just cut off from the monitor, making sure it can no longer accept writes, moving the connections, and bringing the old primary back. Get the first two wrong and you have <dfn>split brain</dfn>: two servers that both accept writes. Watch both ways on the same partition (the toggle swaps them):</p>
-<div class="seg" id="rd-fo-mode"><button data-m="hand" class="on">Promote by hand, no fence</button><button data-m="patroni">Leader lock and fencing (Patroni)</button></div>
-<ol class="sx" id="sx-fo-hand">
-<li><b>Normal.</b> The primary takes every write and streams WAL to the replica.</li>
-<li><b>A partition.</b> The monitor and the replica lose the primary. It is not dead: some clients still reach it and keep writing.</li>
-<li><b>Promote the replica by hand.</b> <code>pg_ctl promote</code>: <code>server promoted</code> in 0.12 s, on a new timeline. Nobody stopped the old primary.</li>
-<li><b>Split brain.</b> Both accept writes. In the run, row 2150968 is <code>written to the OLD primary</code> on one side and <code>written to the NEW primary</code> on the other.</li>
-<li><b>Repair: pg_rewind.</b> The old primary is rewound to the point the histories diverged (<code>0/B1000060</code>), copying 211 MB of 908 MB, and rejoins as a replica. Its write is gone: a data loss for whoever made it.</li>
-</ol>
-<ol class="sx" id="sx-fo-patroni" hidden>
-<li><b>Normal, with a leader lock.</b> The primary holds the leader lock in the consensus store (etcd) and renews it before its time to live runs out. Only the lock holder may be primary.</li>
-<li><b>A partition.</b> The same partition: the primary can no longer reach etcd to renew the lock.</li>
-<li><b>The lock expires: the old primary fences itself.</b> It demotes itself and stops taking writes (a watchdog resets it if it hangs). Its clients get errors, not a second history.</li>
-<li><b>The replica takes the lock, then promotes.</b> Applications follow the new primary through DNS, a pooler or <code>target_session_attrs=read-write</code>. One history; only commits not yet replicated (asynchronous mode) can be lost.</li>
-<li><b>The old primary rejoins.</b> <code>pg_rewind</code> as before, but it has nothing of its own to discard.</li>
-</ol>
-<p class="small mute">The promotion, the two conflicting rows and the pg_rewind numbers are from the real run (the split brain was staged by promoting the replica while the old primary kept running); the leader-lock frames follow {{Patroni's documentation|https://patroni.readthedocs.io/}}, not run here.</p>
+<div class="s3sp"><div class="s3L">
+<section id="rp-bnc">
+<h2><span class="num">6</span>The pooler: 1,000 clients, 20 connections</h2>
+<p class="rp-def"><b>Pooler</b>: a small server between the programs and the database that lets many clients share few connections.</p>
+<p>A pool lives inside one program. With 100 copies of the program, each has its own pool, and together they are too many. Then the pool moves out, into a server of its own. For PostgreSQL the usual one is <b>PgBouncer</b>. The programs connect to it as if it were the database.</p>
+<p><b>Why can it hold 1,000 connections, and PostgreSQL should not?</b> For PgBouncer a waiting client is an entry in a list, about 2 kB, all in one process. For PostgreSQL every connection is a process of its own, with a megabyte or more. And if many of them work at once, they fight for the same cores and locks.</p>
+<p>These are its settings in our run (<code>trust</code> lets everybody in without a password: only for a test on your own machine):</p>
+<pre class="rp-code">@@FILE pgbouncer.ini@@</pre>
+<p><code>pool_mode = transaction</code> is the important line: <b>a client has a server connection (one from PgBouncer to the database) only from BEGIN to COMMIT.</b> Afterwards the next client gets it. A statement without BEGIN is a transaction of its own. <code>default_pool_size</code> is 20 connections for each pair of database and user.</p>
+<p>We connected 1,000 clients and counted the processes for <code>app</code> on the database server:</p>
+<div class="tw"><table class="rp-t"><thead><tr><th>1,000 clients are connected, and ...</th><th class="n">connections at the database</th></tr></thead><tbody>
+<tr><td>nobody asks anything</td><td class="n">@@V bnc_idle@@</td></tr>
+<tr><td>all ask at the same moment, 20 ms each</td><td class="n">20</td></tr>
+</tbody></table></div>
+<p>(PgBouncer had opened the one by itself when the first client came.) All 1,000 got their answer. The last one had to wait for the others:</p>
+<div class="rp-calc">1,000 × 20 ms / 20 connections = 1,000 ms, 50 rounds of 20 ms (measured: @@V bnc_ms@@ ms)</div>
+<p><b>What it cannot do:</b> the program <code>keeps_it</code> of section 5 has its transaction open during the model call. So it also keeps its server connection, with or without a pooler. Repair the program first.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card s3stick">
+<div class="rp-ttl">All 1,000 clients ask at once</div>
+<div class="rp-fig" id="rp-bf"></div>
+<p class="rp-cap">Each small square is a client. At the moment of the picture 20 transactions are running, as many as there are connections.</p>
+</div></div></div></div>
 
-<p>In the run, row id 2150968 held <code>written to the OLD primary</code> on one server and <code>written to the NEW primary</code> on the other; neither is right, and merging is manual, row by row. (GitHub's 2018 outage began this way; below.) <b>Fencing</b> prevents it: before promoting, make sure the old primary cannot accept writes, by stopping it, cutting its network or powering it off through the cloud API (the old name is STONITH, "shoot the other node in the head"). The old primary is then repaired with <code>pg_rewind</code>, which copies back only the blocks changed since the histories diverged (211 MB of 908 MB here) and discards the old side's writes: correct for the database, a data loss for whoever wrote them, which is why fencing comes first.</p>
-<details class="dp"><summary>Real run: promotion, split brain, pg_rewind; and GitHub 2018 <span class="mute">(measured output, case)</span></summary><div class="b">
-<p class="small">GitHub's 21 October 2018 outage began this way: a 43-second network partition triggered an automated cross-site failover, writes landed on both sides, and reconciling them kept the site degraded for 24 hours and 11 minutes ({{GitHub post-incident analysis|https://github.blog/news-insights/company-news/oct21-post-incident-analysis/}}; MySQL, same lesson).</p>
-<p class="small"><code>pg_rewind</code> needs <code>wal_log_hints = on</code> or data checksums, and the old primary's WAL back to the last common checkpoint; the first attempt for this page failed until <code>wal_keep_size</code> kept it.</p>
-<div class="tr" data-run="replication" data-steps="promote" data-title="Promotion"></div>
-<div class="tr" data-run="replication" data-steps="split_brain" data-title="Split brain"></div>
-<div class="tr" data-run="replication" data-steps="rewind,rejoined" data-title="pg_rewind turns the old primary into a replica of the new one"></div></div></details>
-</section></div></div>
-<section id="rd-s4p">
-<h3>Patroni and managed failover</h3>
-<p><dfn>Patroni</dfn> ({{patroni/patroni|https://github.com/patroni/patroni}}) runs beside each Postgres server and keeps a <em>leader lock</em> with a time to live in a consensus store (etcd, Consul, ZooKeeper or Kubernetes). Only the holder may be primary: a primary that cannot renew the lock demotes itself, and a replica promotes only after acquiring it, so "who is primary" is answered once by the store, the problem Raft solves ({{Partitions, clocks and consensus|n:43e5c17b0d0d810ba58cc239ba6e5361}}). A hardware or software watchdog can reset a primary that hangs. On Kubernetes, {{CloudNativePG|https://github.com/cloudnative-pg/cloudnative-pg/releases}} plays the same role. Applications find the current primary through a DNS name, a load balancer, a pooler, or a multi-host connection string with <code>target_session_attrs=read-write</code>. Managed services run the equivalent: Amazon Aurora says a failover typically restores service in under 60 seconds and often under 30 ({{Aurora high availability|https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Concepts.AuroraHighAvailability.html}}). Two things stay yours: the application must reconnect and retry, because connections to the dead primary fail mid-transaction ({{Failure and defences|n:3ef5c17b0d0d8152b8dececf34196174}}), and with asynchronous replication the last commits before the failure may be lost. Jepsen also found that RDS Multi-AZ clusters for PostgreSQL 13.15 to 17.4 could show replica reads that violate snapshot isolation (Long Fork), because of how stock replicas decide which transactions are visible ({{Jepsen, 2025-04-29|https://jepsen.io/analyses/amazon-rds-for-postgresql-17.4}}): read from the primary when correctness matters.</p>
-<p class="small mute">Versions when read: Patroni v4.1.5 (2026-08-12), CloudNativePG v1.30.1 (2026-09-23).</p>
+<section id="rp-bnc2">
+<h3>What breaks: a setting that belongs to somebody else now</h3>
+<p>In transaction mode two transactions of one client can run on two different server connections. What you leave behind on a connection, the next client may find. An example with two clients, A and B, and a pool of one connection, so that the order is certain. <code>statement_timeout</code> is a time limit for one statement; 0 means no limit.</p>
+<div class="tw"><table class="rp-t"><thead><tr><th>who</th><th>sends</th><th>result</th></tr></thead><tbody>
+<tr><td>B</td><td><code>SHOW statement_timeout;</code></td><td>0</td></tr>
+<tr><td>A</td><td><code>SET statement_timeout = '3s';</code> and commits</td><td>SET</td></tr>
+<tr class="on"><td>B</td><td><code>SHOW statement_timeout;</code></td><td><b>3s</b></td></tr>
+<tr><td>B</td><td>a statement that needs 4 s</td><td>ERROR: canceling statement due to statement timeout</td></tr>
+</tbody></table></div>
+<p><b>The repair:</b> <code>SET LOCAL</code> instead of <code>SET</code>. It holds until the end of the transaction. We ran the same steps with it: B saw 0, and its 4 seconds went through.</p>
+<p>The pool inside your own program has the same leak: there too the next request gets the connection with your <code>SET</code> on it. (We tried it: it saw 3s.)</p>
+<p>The same holds for everything else that stays on a connection after COMMIT, such as a temporary table, <code>LISTEN</code> (a session asks to be told about events) or a session's advisory lock (a lock with a number that a program chooses). The {{Advanced tab|#t-adv}}, A7, has the list.</p>
+<div class="rp-recap"><div class="k">So far</div><p>A pooler shares connections between transactions. Next: transactions that somebody has forgotten.</p></div>
 </section>

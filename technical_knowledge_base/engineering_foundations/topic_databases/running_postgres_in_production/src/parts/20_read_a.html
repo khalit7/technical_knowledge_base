@@ -1,96 +1,148 @@
-<style>
-#t-read details.dp{border:1px solid var(--line);border-radius:8px;margin:10px 0;background:var(--bg)}
-#t-read details.dp>summary{cursor:pointer;padding:7px 12px;font-size:14px;font-weight:600}
-#t-read details.dp>summary .mute{font-weight:400}
-#t-read details.dp>.b{padding:0 12px 10px;min-width:0}
-#t-read details.dp>.b .tr{margin:6px 0}
-#t-read .core{font-size:16.5px;line-height:1.5;border-left:4px solid var(--acc);padding:4px 0 4px 12px;margin:10px 0}
-#t-read .hero{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:10px 0}
-#t-read .hero h4,#t-read .card h4{margin:0 0 2px;font-size:14.5px}
-#t-read .hl{background:var(--hl);border-radius:3px;padding:0 2px}
-#t-read dl.terms{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;font-size:13.5px;margin:8px 0}
-#t-read dl.terms dt{font-weight:600}#t-read dl.terms dd{margin:0}
-#t-read .vt{font-weight:600;font-size:14px;margin:0 0 2px}
-#t-read code{overflow-wrap:anywhere}
-@media (max-width:520px){#t-read dl.terms{grid-template-columns:minmax(0,1fr)}#t-read dl.terms dd{margin:0 0 4px}}
-</style>
-<nav class="nav" id="rd-nav">
-<a href="#rd-s0">The idea</a><a href="#rd-s1">1 Server and memory</a><a href="#rd-s2">2 Backups</a><a href="#rd-s3">3 Replication</a><a href="#rd-s4">4 Failover</a><a href="#rd-s5">5 Vacuum</a><a href="#rd-s6">6 Wraparound</a><a href="#rd-s7">7 Connections</a><a href="#rd-s8">8 Schema changes</a><a href="#rd-s9">9 Monitoring</a><a href="#rd-s10">10 Upgrades</a><a href="#rd-s11">11 Security</a><a href="#rd-s12">12 Managed</a>
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="rp-nav">
+<a href="#rp-start">Start</a><a href="#rp-bak">1 The backup</a><a href="#rp-pitr">2 Back to 14:01:59</a><a href="#rp-stand">3 The standby</a><a href="#rp-fail">4 Failover</a><a href="#rp-pool">5 The pool</a><a href="#rp-bnc">6 The pooler</a><a href="#rp-lim">7 Time limits</a><a href="#rp-watch">What to watch</a><a href="#rp-real">In a real system</a><a href="#rp-end">Summary</a><a href="#rp-part">Part 3, closed</a><a href="#rp-int">Interview</a>
 </nav>
-<div class="s3sp"><div class="s3R"><div id="stg-hero"></div></div><div class="s3L">
-<section id="rd-s0">
-<h2>The idea in one screen</h2>
-<p class="core">A Postgres server is one process per connection writing every change first to the <span class="hl">write-ahead log (WAL)</span> and leaving old row versions behind. Running it in production is three jobs: <b>ship the WAL somewhere safe</b> (backups, replicas, failover), <b>clean up what it leaves behind</b> (vacuum, freezing), and <b>never let anything pin either in place</b>: an open transaction, an abandoned replication slot, a flood of connections.</p>
-<p class="sxh">Fig. 1, step by step: one server, and the orange pins that page you</p>
-<ol class="sx" id="sx-hero">
-<li><b>One process per connection.</b> The postmaster starts a backend process for every client that connects, and it serves only that client until it disconnects. That is why connections are expensive and poolers exist (sections 1 and 7).</li>
-<li><b>Every change goes to the WAL first.</b> A backend changes 8 KB pages in shared buffers and appends a record of the change to the WAL in <code>pg_wal/</code>. A checkpoint later writes the pages to the table files, and only then is the old WAL recycled (section 1).</li>
-<li><b>Ship the WAL.</b> The WAL is a complete history of every change: archived next to a base backup it is point-in-time recovery (section 2); streamed to another server it is a replica that can take over (sections 3 and 4).</li>
-<li><b>Clean up what it leaves.</b> An update or delete leaves the old row version behind in the table files. VACUUM reclaims the dead versions and freezes old rows so the 32-bit transaction counter can wrap safely (sections 5 and 6).</li>
-<li><b>The two pins.</b> An open transaction stops vacuum and ages transaction IDs; an inactive replication slot keeps WAL until the disk is full. These two, plus a flood of connections, are what pages you.</li>
-<li><b>What a fresh install lacks.</b> No archive, no replica, no pooler and no alerts: a fresh install has none of the blue additions, and adding them is most of this page (sections 2, 3, 7 and 9).</li>
+
+<div class="s3sp"><div class="s3L">
+<section id="rp-start">
+<h2>The second server has deleted them too</h2>
+<p><b>Where we are.</b> People talk to an AI model in a chat product. What they write is in the table <code>messages</code>. (Ours is a small copy with 100,300 rows.) Lessons 7 to 10 asked what one server promises. This lesson asks what happens when that is not enough: a wrong command, a dead machine, too many programs at once.</p>
+<p><b>The puzzle.</b> The product is careful. It has a second server, a <b>standby</b>, that repeats every change of the first within a fraction of a second. Then user 591 asks for their chats from before June 2025 to be deleted. At 14:02 a colleague types this into the live database:</p>
+<pre class="rp-code">@@FILE wrong.sql@@</pre>
+<pre class="rp-code rp-out">DELETE 24405</pre>
+<p class="small">(A date without a time zone means midnight in the server's zone, here two hours behind UTC. In another zone the count is a little different.)</p>
+<p>User 591 had 337 such messages. The condition <code>AND user_id = 591</code> is missing, so the old messages of 786 users are gone. It is committed, because a DELETE typed like this commits by itself (lesson 9). The habit that prevents it: <b>BEGIN, the DELETE, look at the count, then COMMIT or ROLLBACK.</b></p>
+<p><b>Can the second server give them back?</b></p>
+<p>Are the old row versions of lesson 10 not still in the table? For a moment, yes. But no SQL command shows them after the COMMIT, and the next SELECT may already clear them away: a page tidies itself up when it is visited ({{lesson 10|n:43f5c17b0d0d81ea8622e240fdb78ac6}}). (In a test all of them were gone after one <code>SELECT count(*)</code>.) Do not plan on it.</p>
+<p><b>At the end you can</b> bring rows back after a wrong change, say what a second server protects you from and what not, keep a slow model call from using up all connections, and make the server end a forgotten transaction by itself.</p>
+<nav class="rp-core" aria-label="This lesson's core ideas"><b>This lesson's 7 core ideas:</b>
+<ol><li><a href="#rp-bak">The backup</a></li><li><a href="#rp-pitr">Point-in-time recovery</a></li><li><a href="#rp-stand">The standby</a></li><li><a href="#rp-fail">Failover</a></li><li><a href="#rp-pool">The connection pool</a></li><li><a href="#rp-bnc">The pooler</a></li><li><a href="#rp-lim">The time limits</a></li></ol></nav>
+<p class="small">You need: the log and COMMIT ({{lesson 7|n:43f5c17b0d0d81f78d2ae4e3593ad6d3}}), transactions ({{lesson 9|n:3ef5c17b0d0d8155aa64ddeb09da144e}}), and who waits for whom (lesson 10, {{Row versions, locks and vacuum|n:43f5c17b0d0d81ea8622e240fdb78ac6}}). "Check yourself" and "Why?" boxes are optional.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rp-ttl">Rows in messages, one second before the DELETE and one second after</div>
+<div class="rp-fig" id="rp-puz"></div>
+<p class="rp-cap">Counted on both servers. We looked once, @@V after_s@@ s after the DELETE was sent. How quick the standby really is, section 3 measures.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="rp-bak">
+<h2><span class="num">1</span>The backup: old files and the log since then</h2>
+<p class="rp-def"><b>Backup</b>: a copy of the server's files from some moment, together with the log (the server's own record of every change, lesson 7) written since that moment. It is kept on another machine.</p>
+<p>Lesson 7 showed that the server writes every change into its log before it changes the tables. After a crash it reads the log again and repeats the changes. A backup uses the same mechanism, only with older files:</p>
+<div class="rp-calc">files from 14:00 + log from 14:00 to 14:30<br>= the database as it was at 14:30</div>
+<p>So you copy the files once a day or once a week (more often means less log to repeat), and keep the log all the time. That takes two things.</p>
+<p><b>Keep the log.</b> The server throws old log files away when it does not need them any more. These three lines in <code>postgresql.conf</code>, its file of settings, tell it to copy each one away first:</p>
+<pre class="rp-code">@@FILE archive.conf@@</pre>
+<ul>
+<li>The log is cut into files of 16 MB. When one is full, the server runs <code>archive_command</code>. It puts the file's path in place of <code>%p</code> and its name in place of <code>%f</code>. Here: if the file is not there yet, copy it. (Never overwrite: it could be the log of another server.) If the copy fails, the server keeps the file and tries again, so its own disk fills up.</li>
+<li>On a quiet day 16 MB take hours. So <code>archive_timeout</code> closes a file after one minute, full or not. Each one still takes 16 MB, so real archives compress them.</li>
+</ul>
+<p>The folder with these copies is called the <b>archive</b>.</p>
+<p><b>Copy the files.</b> This copy is called a <b>base backup</b>. <code>pg_basebackup</code> comes with PostgreSQL and copies all files of a running server. <b>People can go on writing.</b></p>
+<pre class="rp-code">@@FILE backup.sh@@</pre>
+<pre class="rp-code rp-out">@@OUT backup@@</pre>
+<p>The server is reached at port 55411 (<code>-p</code>; a port is the number of one program on a machine), as the user <code>postgres</code>, the administrator (<code>-U</code>). <code>-D</code> is the folder for the copy, <code style="white-space:nowrap">-c fast</code> means begin with a checkpoint at once (lesson 7), <code>-P</code> shows the progress.</p>
+<p>Our database is tiny, so this took @@V backup_s@@ s. We ran it at @@V backup_at@@. At that moment there were 100,000 messages.</p>
+<p><b>How can the copy be right if people write meanwhile?</b> It is not a photograph of one moment: some pages are from the start of the copy, some from its end. That is allowed, because the log since the start of the copy goes with it. The server first repeats that log over the pages; each page carries the position of its last change (lesson 7), so the server knows which changes it still lacks. After that, every page is as it was when the copy ended.</p>
+<p>Two things follow. A base backup without its log is worthless. And you can only go to moments <b>after the end</b> of the copy.</p>
+<p>The whole story of sections 1 and 2 in one picture:</p>
+<ol class="sx" id="rp-sx-tl">
+<li><b>The backup.</b> A copy of the files, and from now on every log file goes to the archive.</li>
+<li><b>People write.</b> 300 new messages. The standby repeats each one.</li>
+<li><b>14:02:00, the DELETE.</b> It is a change like any other. The standby repeats it.</li>
+<li><b>A third server starts from the backup.</b> It reads the archived log and stops at 14:01:59. It has all rows.</li>
+<li><b>The lost rows are copied back</b> into the live server. Section 2 does steps 4 and 5 by hand.</li>
 </ol>
-<p class="small mute">One server, drawn, not to scale; drag to turn it.</p>
-<p><b>You need:</b> what MVCC row versions and snapshots are ({{Transactions and isolation|n:3ef5c17b0d0d8155aa64ddeb09da144e}}) and what the WAL and checkpoints do inside the engine ({{The write-ahead log|n:43f5c17b0d0d81f78d2ae4e3593ad6d3}}). Slow queries and EXPLAIN are {{Query planning and performance|n:3ef5c17b0d0d817f9e15f445b079e9c8}}; read replicas for load and sharding are {{Scaling a database|n:3ef5c17b0d0d81f0aaceee1e21b972be}}; migrations as schema design are {{Data modelling|n:43f5c17b0d0d81d6bdbeffc38487a3a8}} (sections 8 and 9, and A11 in its Advanced tab); replication theory is {{Replication and consistency|n:3c65c17b0d0d8115bc45c31d915b4d33}} and consensus is {{Partitions, clocks and consensus|n:43e5c17b0d0d810ba58cc239ba6e5361}}.</p>
-<dl class="terms">
-<dt>Backend</dt><dd>the operating-system process the postmaster starts for each client connection.</dd>
-<dt>WAL, LSN</dt><dd>the write-ahead log, stored as 16 MB segment files in <code>pg_wal/</code>; an LSN (log sequence number, like <code>0/2209DC60</code>) is a position in it.</dd>
-<dt>Checkpoint</dt><dd>the moment every changed page is on disk, after which older WAL can be recycled.</dd>
-<dt>RPO, RTO</dt><dd>how much data you may lose, and how long you may be down.</dd>
-<dt>PITR</dt><dd>point-in-time recovery: a base backup plus archived WAL, replayed to any chosen moment.</dd>
-<dt>Replication slot</dt><dd>a bookmark on the primary that keeps WAL until one consumer confirms it.</dd>
-<dt>Dead tuple</dt><dd>a row version no transaction can see any more; VACUUM reclaims it.</dd>
-<dt>XID, freezing</dt><dd>the 32-bit transaction ID; freezing marks old rows so the counter can wrap safely.</dd>
-<dt>Transaction pooling</dt><dd>a pooler lends a server connection for one transaction at a time.</dd>
-</dl>
 </section>
-</div></div>
+</div><div class="s3R"><div class="s3side"><div class="card s3stick" id="rp-fig-tl">
+<div class="rp-ttl">One log, and three servers that use it</div>
+<div class="rp-fig" id="rp-dr-tl"></div>
+<div class="an-ctl" id="rp-ctl-tl"></div>
+<p class="rp-cap">Times and counts from our run. The third server was started after 14:02; it is drawn at the times whose changes it repeats. The log files are drawn as one per minute.</p>
+</div></div></div></div>
 
-<section id="rd-s0t">
-<h3>What pages you, and the first thing to look at</h3>
-<div class="tw"><table>
-<thead><tr><th>Failure</th><th>How it shows</th><th>First thing to look at</th><th>What prevents it</th></tr></thead>
-<tbody>
-<tr><td><b>Disk full</b></td><td><code>could not extend file</code>, <code>No space left on device</code>; at 100% Postgres shuts down (it cannot write WAL)</td><td><code>pg_replication_slots</code>, size of <code>pg_wal/</code>, <code>pg_stat_archiver</code>, biggest tables</td><td>Slot cap, archive alert, disk alert at 80% (sections 3, 5)</td></tr>
-<tr><td><b>Data deleted by a person or a bug</b></td><td>Users report missing data</td><td>When exactly? (application logs, <code>pg_waldump</code>)</td><td>Point-in-time recovery, least privilege (2, 11)</td></tr>
-<tr><td><b>Lost instance</b></td><td>Connections refused; host or disk gone</td><td>Is a replica healthy, how far behind?</td><td>Replica, automated failover, fencing (4)</td></tr>
-<tr><td><b>Replication lag</b></td><td>Stale replica reads; a failover would lose data</td><td><code>pg_stat_replication</code>: <code>write_lag</code>, <code>flush_lag</code>, <code>replay_lag</code></td><td>Lag alert, replica sized like the primary (3)</td></tr>
-<tr><td><b>Bloat</b></td><td>Tables far bigger than their data</td><td><code>n_dead_tup</code>, sessions with an old <code>backend_xmin</code></td><td>Autovacuum tuned per hot table, idle-transaction timeout (5)</td></tr>
-<tr><td><b>Transaction ID wraparound</b></td><td>Warnings, then <code>database is not accepting commands</code></td><td><code>age(datfrozenxid)</code>, what holds the oldest XID</td><td>Alert at a quarter of the limit (6)</td></tr>
-<tr><td><b>Connection exhaustion</b></td><td><code>too many clients already</code>, <code>remaining connection slots are reserved</code></td><td><code>pg_stat_activity</code> by <code>state</code> and application</td><td>A pooler, small app pools, timeouts (7)</td></tr>
-<tr><td><b>A migration hangs every query</b></td><td>Every query on one table waits</td><td><code>pg_blocking_pids()</code>, <code>wait_event</code></td><td><code>lock_timeout</code> and retry (8)</td></tr>
-<tr><td><b>Runaway query</b></td><td>CPU or IO at 100%</td><td><code>pg_stat_activity</code> by <code>query_start</code></td><td><code>statement_timeout</code> per role (9)</td></tr>
+<section id="rp-bak2">
+<h3>Two questions for every backup</h3>
+<p><b>How much can we lose?</b> If the machine burns, the log files in the archive survive. The one that was still being written does not. With a limit of one minute, that is about the last minute of changes.</p>
+<p><b>How long until we work again?</b> The files must be copied back and the log repeated. Say the database has 2 TB and the copy runs at 200 MB per second:</p>
+<div class="rp-calc">2,000,000 MB / 200 MB per second = 10,000 s, almost 3 hours</div>
+<p>Then the log since the backup comes on top. The first number is called <b>RPO</b> (recovery point objective: how much you accept to lose), the second <b>RTO</b> (recovery time objective: how long you accept to be down). Ask for both first.</p>
+<h3>pg_dump is something else</h3>
+<div class="tw"><table class="rp-t"><thead><tr><th></th><th>pg_basebackup and the log</th><th>pg_dump</th></tr></thead><tbody>
+<tr><td>what it copies</td><td>the files of the whole server</td><td>one database, as SQL commands that build it again</td></tr>
+<tr><td>which moments you can go back to</td><td><b>any moment</b> after the end of the backup</td><td>only the moment when the dump began</td></tr>
+<tr><td>good for</td><td>a wrong change, a dead machine</td><td>copying one table, moving to a new major version (from 17 to 18)</td></tr>
 </tbody></table></div>
-<p>Only one row is the hardware failure people imagine; the rest are slow accumulations (dead rows, retained WAL, transaction age, connections) or human mistakes, and every accumulation shows days ahead in one number you can alert on (section 9). The {{Incident lab|#t-lab}} walks each one with real output.</p>
-<div class="co key"><div class="t">The five rules that prevent most database outages</div>
-<ol style="margin:4px 0">
-<li><b>Backups are continuous and restores are tested</b>: a base backup plus archived WAL, restored on a schedule by a machine, with the restore time written down (section 2).</li>
-<li><b>A replica is not a backup</b>: it copies your mistakes within milliseconds (sections 2 and 3).</li>
-<li><b>Every replication slot has a cap and an alert</b> (<code>max_slot_wal_keep_size</code>), or one dead replica fills the primary's disk (section 3).</li>
-<li><b>Every session has timeouts</b> (<code>statement_timeout</code>, <code>idle_in_transaction_session_timeout</code>), so one forgotten transaction cannot block vacuum and pile up locks (sections 5, 7, 8).</li>
-<li><b>Applications connect through a pooler</b> and <code>max_connections</code> stays in the hundreds, not thousands (section 7).</li>
-</ol></div>
-<details class="dp"><summary>How the evidence on this page was made <span class="mute">(provenance)</span></summary><div class="b">
-<p class="small">Every command output is real. Numbers marked <span class="meas">measured</span> were measured for this page on a laptop (Apple M1 Pro, 16 GB, macOS) with PostgreSQL 16.2 from the <a href="https://pypi.org/project/pgserver/" target="_blank" rel="noopener noreferrer">pgserver</a> wheel, PostgreSQL 17.11 from conda-forge and PgBouncer 1.24.1 built from source; every run takes under 20 minutes and its script is in this page's <code>src/lab/</code>. <span class="ill">illustrative</span> marks anything made up to show a shape. A laptop is not a server: absolute timings are small, so read them as orders of magnitude and look at the ratios. The data is the root's chat product at one tenth of its size: 10,000 <code>users</code>, 100,000 <code>chats</code>, 1,000,000 <code>messages</code> (about 220 MB on disk), made by the same generator with the same seeds. Being <b>on call</b> means you are the person paged when it breaks, and you are expected to stop the bleeding within minutes; the page is organised around what pages you.</p></div></details>
+<details class="rp-why"><summary>Why can the log not be added to a dump?</summary><p>The log speaks about places: "on page 7 of this file, write these bytes". A database built from a dump has its rows on other pages, so the record would hit the wrong place. The log only fits the files it was written for. (A dump of one database also leaves out the roles; <code>pg_dumpall --globals-only</code> writes those.)</p></details>
+<div class="rp-chk"><b>Check yourself.</b> The base backup is made on Sunday. On Thursday a colleague deletes the archived log files of Monday "to make room". Which moments can you still go back to?
+<details><summary>Solution</summary><p>From Sunday's backup only up to the gap: some moment on Monday. The log must be repeated without a hole, so Tuesday to Thursday are out of reach.</p></details></div>
+<div class="rp-recap"><div class="k">So far</div><p>Old files and the log since then give any moment in between. Next: we do it.</p></div>
 </section>
 
-<section id="rd-s1">
-<h2>1. The server: processes, memory, WAL and checkpoints</h2>
-<p><b>One process per connection.</b> The <dfn>postmaster</dfn> is the parent process; for every client that connects it starts a new operating-system process, a backend, which serves that one connection until it closes ({{how connections are established|https://www.postgresql.org/docs/18/connect-estab.html}}). Background processes do the housekeeping: the checkpointer, the WAL writer, the autovacuum launcher and its workers, and WAL senders if you replicate. This one design decision is why connections are expensive and poolers exist (section 7). Everything served by one postmaster from one data directory (often <code>/var/lib/postgresql/18/main</code>, holding every table and index as files, <code>postgresql.conf</code>, <code>pg_hba.conf</code> and the log) is a <dfn>cluster</dfn> in Postgres's words: one server, possibly many databases, not a cluster of machines.</p>
+<div class="s3sp"><div class="s3L">
+<section id="rp-pitr">
+<h2><span class="num">2</span>Point-in-time recovery: back to 14:01:59</h2>
+<p class="rp-def"><b>Point-in-time recovery</b>: start from a backup, repeat the log, and stop at a chosen moment.</p>
+<p><b>Recovery does not undo the DELETE.</b> It goes forwards, from an old copy, and stops early: one second before the DELETE.</p>
+<div class="rp-calc">backup @@V backup_at@@ → the log → <b>stop 14:01:59</b> | DELETE 14:02:00</div>
+<p>It is just after 14:02. The live server has 75,895 messages, and people go on writing: 40 more have come in. We leave it alone and build a <b>third server</b> beside it.</p>
+<p><b>Step 1: is the DELETE's log in the archive?</b> The new server needs it, although it must not carry out the DELETE. It must know that the moment has been reached, and in the log it looks at the time where a transaction ends (COMMIT or ROLLBACK). So it needs one that ended later than 14:01:59. If the log ends earlier, it gives up (we tried):</p>
+<pre class="rp-code rp-out" style="white-space:pre-wrap">FATAL: @@OUT fatal@@</pre>
+<p>The DELETE is in the log file that is being written now. <code>SELECT pg_switch_wal();</code> closes this file, so that it is copied at once. Then we asked what is in the archive:</p>
+<pre class="rp-code">SELECT archived_count, failed_count, last_archived_wal
+FROM pg_stat_archiver;</pre>
+<pre class="rp-code rp-out">@@OUT archiver@@</pre>
+<p>No failure. The last file copied, number 8, is the one we closed after the DELETE.</p>
+<details class="rp-why"><summary>How do you look into a log file?</summary><p>With <code>pg_waldump</code>, which comes with PostgreSQL. We asked file 8 for its COMMITs:</p><pre class="rp-code">pg_waldump --rmgr=Transaction -p /backup/log 000000010000000000000008</pre><p>The line of the DELETE's transaction, shortened:</p><pre class="rp-code rp-out" style="white-space:pre-wrap">@@OUT waldump@@</pre><p>16:02 in UTC is 14:02 on our server. This also finds the exact second when nobody noted it.</p><p><b>The name:</b> <code>00000001</code> is the history (section 2 ends with a second one), the rest is the place in the log, in hexadecimal digits. <b>Nine files</b> were copied: log files 2 to 8, and a small note from each of our two <code>pg_basebackup</code> runs (standby and backup).</p></details>
+<p><b>Step 2: copy the backup.</b> The backup itself stays as it is, for a second try. (The new server must have the same major version of PostgreSQL, here 18.)</p>
+<pre class="rp-code">@@FILE restore_1.sh@@</pre>
+<p><b>Step 3: say where to stop.</b> We add five lines at the end of <code>/restored/postgresql.conf</code>. The file is a copy of the live server's settings; what comes later in it wins.</p>
+<div class="tw"><table class="rp-t"><thead><tr><th>line</th><th>meaning</th></tr></thead><tbody>
+<tr><td><code>@@SET port@@</code></td><td>its own number, beside the live server</td></tr>
+<tr><td><code>@@SET archive_mode@@</code></td><td>it must not write into our archive</td></tr>
+<tr><td><code>@@SET restore_command@@</code></td><td>how to fetch a log file from the archive</td></tr>
+<tr><td><code>@@SET recovery_target_time@@</code></td><td><b>the moment to stop.</b> @@V off@@ is our server's time zone; write it, so nobody has to guess</td></tr>
+<tr><td><code>@@SET recovery_target_action@@</code></td><td>stop there and let me look (<code>promote</code>: start work at once; <code>shutdown</code>: switch off)</td></tr>
+</tbody></table></div>
+<p>And one empty file. <b>It makes the server fetch the log and obey the target:</b></p>
+<pre class="rp-code">touch /restored/recovery.signal</pre>
+<p><b>Step 4: start it.</b></p>
+<pre class="rp-code">@@FILE restore_3.sh@@</pre>
+<p>Three lines of its messages tell the story (a line <code>cannot stat ... 00000002.history</code> is harmless):</p>
+<pre class="rp-code rp-out" style="white-space:pre-wrap">@@OUT log@@</pre>
+<p>It stopped before the COMMIT of the DELETE. Without a COMMIT in the log a change does not count (lesson 7), so for this server the DELETE never happened. From the copy of the files to this point it took @@V restore_s@@ s. (A script ran our steps, so it was still 14:02:02.)</p>
+<p><b>Step 5: count.</b> A paused server can be read. On port 55432:</p>
+<pre class="rp-code">SELECT count(*) FROM messages;</pre>
+<pre class="rp-code rp-out"> count
+--------
+ 100300</pre>
+<p>All of them. We compared every row with a copy taken before the DELETE: equal.</p>
 </section>
-<div class="s3sp"><div class="s3L"><section id="rd-s1m">
-<h3>Memory: one shared cache, and memory per operation</h3>
-<p>Two kinds of memory matter ({{resource settings|https://www.postgresql.org/docs/18/runtime-config-resource.html}}). <code>shared_buffers</code> is the cache of 8 KB table and index pages shared by every backend: 128 MB by default, about 25% of RAM on a dedicated server is the documented starting point (the operating system's file cache holds much of the rest). <code>work_mem</code> (default 4 MB) is the budget of <b>each sort or hash operation in each running query</b>, and a hash may use <code>hash_mem_multiplier</code> (2.0) times more; past it the operation spills to temporary files. So the server-wide setting multiplies: a query with one sort and one hash join can take three times <code>work_mem</code>, in every active backend at once. Predict: with 100 active connections, what server-wide <code>work_mem</code> takes this 64 GB host past its RAM? Then drag.</p>
+</div><div class="s3R"><div class="s3side"><div class="card s3stick">
+<div class="rp-ttl">What we build: a third server that stops at 14:01:59</div>
+<div class="rp-fig" id="rp-tl2"></div>
+<p class="rp-cap">The drawing of section 1, as it is after step 5 on the left. The live server and the standby go on working all the time.</p>
+</div></div></div></div>
 
-<p>The usual answer is a modest server default and a larger <code>work_mem</code> set per role or per session for reports and batch jobs (<code>ALTER ROLE reports SET work_mem = '256MB'</code>; <span class="ill">illustrative</span>); how a spill changes a plan, and the <code>temp_files</code> it leaves, is on {{Query planning and performance|n:3ef5c17b0d0d817f9e15f445b079e9c8}}. Two more settings round out the memory picture: <code>maintenance_work_mem</code> (default 64 MB) is what VACUUM and <code>CREATE INDEX</code> use, once per autovacuum worker, and <code>effective_cache_size</code> allocates nothing at all: it only tells the planner how much data is likely cached.</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card" id="rd-mem-card"><h4 class="vt">work_mem is per operation, per backend: the server-wide value multiplies</h4>
-<div class="ctl"><label>work_mem: <b id="rd-mem-wv"></b><input type="range" id="rd-mem-w" min="0" max="6" step="1" value="1" aria-label="work_mem"></label></div>
-<div class="seg" id="rd-mem-mode"><button data-m="direct" class="on">100 active connections, direct</button><button data-m="pool">20 server connections behind a pooler</button></div>
-<div class="rd-svg" id="rd-mem"></div>
-<div class="out" id="rd-mem-out"></div>
-<p class="small mute">Worst case = shared_buffers + active backends &times; (one sort + one hash &times; 2.0) &times; work_mem, from the documented per-operation rule. The 64 GB host, shared_buffers at 25% and the query shape are <span class="ill">illustrative</span>; real queries rarely all peak at once, which is why this is the ceiling, not the expectation. Measured here: one backend kept <span data-v="connections.x.memory.sort" data-d="1"></span> MB after a single 64 MB sort, until it exited.</p></div></div></div></div>
-<section id="rd-s1w">
-<h3>WAL and checkpoints: why <code>pg_wal/</code> grows</h3>
-<p>Before any change touches a table file, a record describing it is appended to the WAL and flushed; after a crash, Postgres replays the WAL to redo what the table files missed. A <dfn>checkpoint</dfn> writes every changed page in memory to the table files; it starts every <code>checkpoint_timeout</code> (5 minutes) or after <code>max_wal_size</code> (1 GB) of WAL, whichever comes first ({{WAL settings|https://www.postgresql.org/docs/18/runtime-config-wal.html}}), and after it the WAL before that point is no longer needed for crash recovery, so its segments are recycled. On a healthy server <code>pg_wal/</code> therefore stays near <code>max_wal_size</code>. For operations, the point is: <b>the WAL is a complete history of every change, so shipping it elsewhere gives you both backups (section 2) and replicas (section 3)</b>, and anything that still needs old WAL (a failing archive command, a replica that is behind, a slot) stops the recycling, which is the mechanism behind most disk-full pages. Why the first change to a page after a checkpoint writes the whole page, and what longer checkpoint intervals cost in recovery time, is on {{Pages and B-tree indexes|n:3cd5c17b0d0d8102bc1fd11b22606e1a}}.</p>
+<section id="rp-pitr2">
+<h3>Step 6: put the rows back</h3>
+<p>Should the new server replace the live one? No: it does not have the 40 messages written after 14:02. So we take only the lost rows, without those of user 591, who wanted them deleted:</p>
+<pre class="rp-code">@@FILE copy_back.sh@@</pre>
+<pre class="rp-code rp-out">@@OUT copy_back@@</pre>
+<p><code>psql</code> is PostgreSQL's program for the command line; <code>-c</code> gives it one command. <code>COPY ... TO STDOUT</code> writes rows out as text, <code>COPY ... FROM STDIN</code> reads them in. The first command asks the restored server (55432) and writes the rows into a file. The second reads the file into the table of the live server (55411). That works because the chats themselves were not deleted, and no new message has taken an old id. Now the sum:</p>
+<div class="tw"><table class="rp-t"><thead><tr><th>on the live server</th><th class="n">change</th><th class="n">messages</th></tr></thead><tbody>
+<tr><td>before the DELETE</td><td class="n"></td><td class="n">100,300</td></tr>
+<tr><td>the wrong DELETE</td><td class="n">− 24,405</td><td class="n">75,895</td></tr>
+<tr><td>written afterwards</td><td class="n">+ 40</td><td class="n">75,935</td></tr>
+<tr><td>copied back: 24,405 − 337 of user 591</td><td class="n">+ 24,068</td><td class="n">100,003</td></tr>
+</tbody></table></div>
+<p>The standby has 100,003 too: copying back is also a change that it repeats.</p>
+<details class="rp-why"><summary>What if you forget recovery.signal, or the exact second?</summary><p><b>Without recovery.signal</b> we started the same folder once more. No error: a normal server came up, with <b>100,000</b> messages, the state of the backup. It had ignored the target. So count before you believe a restore.</p><p><b>Without the exact second</b> take a moment that is surely early, look, and then set a later target and restart. This works forwards only: to go back, start again from step 2.</p></details>
+<details class="rp-why"><summary>And if the live server is gone for good?</summary><p>Then the new server takes its place. <code>SELECT pg_wal_replay_resume();</code> ends the pause, and it becomes a normal server that accepts writes. From then on it writes its own history: the names of its log files begin with 00000002 instead of 00000001. PostgreSQL calls this a new <b>timeline</b>, and it keeps the two histories apart in the archive.</p></details>
+<h3>Practise it</h3>
+<p>A backup fails quietly. The archive disk is full, or somebody moved the folder: no user notices. <b>Only a restore shows that it works.</b> So let a program do steps 2 to 5 every week, on a machine that is thrown away afterwards: restore, count the rows, note how long it took.</p>
+<p class="rp-slogan">A backup you have not restored is a hope.</p>
+<p>Our <code>cp</code> into a folder on the same machine is only for learning. Real servers use a tool such as pgBackRest, or the cloud provider's backup: they copy to another place, check the copy, and throw away what is too old ({{Advanced tab|#t-adv}}, A2).</p>
+<div class="rp-recap"><div class="k">So far</div><p>A wrong change is undone from the backup and the log, beside the live server. Next: what the standby is good for.</p></div>
 </section>

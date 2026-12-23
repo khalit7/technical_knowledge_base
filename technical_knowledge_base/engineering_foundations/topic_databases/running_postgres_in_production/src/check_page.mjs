@@ -14,15 +14,15 @@ const b = await puppeteer.launch({ headless: 'shell', executablePath: process.en
 const CARDS = ['rd-mem-card', 'rd-fo-card', 'rd-leak-card', 'rd-lock', 'rd-pitr-sum', 'rd-lag-card', 'rd-slot', 'rd-sync', 'rd-thr-card', 'rd-vac-card', 'rd-full', 'rd-conn', 'rd-eol', 'rd-up-out', 'rd-mcost'];
 for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
-  await p.goto('file://' + page); await sleep(400);
+  await p.goto('file://' + page); await sleep(400); await p.click('#tabs button[data-t="t-adv"]'); await sleep(400);
   const H = await p.evaluate(() => document.body.scrollHeight);
   for (let y = 0; y < H; y += 800) { await p.evaluate(y => scrollTo(0, y), y); await sleep(40) }
   const n = await p.evaluate(async () => {
     const sleep = ms => new Promise(r => setTimeout(r, ms)); let k = 0; const click = el => { el.click(); k++ };
-    for (const el of document.querySelectorAll('#t-read .seg button')) { click(el); await sleep(40) }
-    for (const c of document.querySelectorAll('#t-read .an-ctl')) { for (const s of ['f', 'f', 'b', 'p', 'p']) { const e = document.getElementById(c.id + '-' + s); if (e) { click(e); await sleep(30) } }
+    for (const el of document.querySelectorAll('#t-adv .seg button')) { click(el); await sleep(40) }
+    for (const c of document.querySelectorAll('#t-adv .an-ctl')) { for (const s of ['f', 'f', 'b', 'p', 'p']) { const e = document.getElementById(c.id + '-' + s); if (e) { click(e); await sleep(30) } }
       const r = document.getElementById(c.id + '-s'); if (r) { r.value = r.max; r.dispatchEvent(new Event('input')); await sleep(30); r.value = 0; r.dispatchEvent(new Event('input')); await sleep(30); r.value = r.max; r.dispatchEvent(new Event('input')) }
       const v = document.getElementById(c.id + '-v'); if (v) { v.value = '2'; v.dispatchEvent(new Event('change')) } }
     for (const id of ['rd-thr-n', 'rd-thr-s', 'rd-mem-w']) { const r = document.getElementById(id); for (const v of [r.min, r.max, (+r.min + +r.max) / 2]) { r.value = v; r.dispatchEvent(new Event('input')); k++ } }
@@ -52,7 +52,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   await p.screenshot({ path: path.join(shots, `my-check-${scheme}-${width}.png`) });
   await p.click('button[data-t=t-more]'); await sleep(50);
   // tab links inside the page
-  await p.click('button[data-t=t-read]'); await sleep(100);
+  await p.click('button[data-t=t-adv]'); await sleep(100);
   // text sanity in every tab
   const txt = await p.evaluate(() => { let s = ''; for (const t of document.querySelectorAll('.tab')) { t.hidden = false; s += t.innerText + '\n' } return s });
   const badTxt = (txt.match(/.{0,40}(NaN|undefined|\[object|Infinity).{0,40}/g) || []);

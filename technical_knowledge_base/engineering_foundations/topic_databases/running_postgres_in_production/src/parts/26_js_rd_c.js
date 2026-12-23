@@ -12,7 +12,7 @@
     const el=document.getElementById('rd-eol');if(!el)return;const W=Math.min(820,RD.width(el)),l=34,r=10,H=RPG_EOL.length*24+30;
     const y0=2020.5,y1=2031,X=d=>{const a=new Date(d+'T00:00:00Z');const y=a.getUTCFullYear()+(a-Date.UTC(a.getUTCFullYear(),0,1))/31557600000;return l+(W-l-r)*(y-y0)/(y1-y0)};
     let s='';for(let y=2021;y<=2031;y+=2)s+='<line x1="'+X(y+'-01-01')+'" x2="'+X(y+'-01-01')+'" y1="0" y2="'+(H-18)+'" stroke="var(--line)"/>'+t(X(y+'-01-01'),H-4,String(y),{a:'middle',fs:9.5,fill:'var(--mute)'});
-    const today='2026-10-04';
+    const today='2026-12-23';
     RPG_EOL.forEach((v,k)=>{const y=4+k*24,a=X(v[1]),b=X(v[2]),past=v[2]<today,soon=!past&&v[2]<'2027-01-01';
       s+=t(0,y+13,'PG '+v[0],{fs:11,w:600})+'<rect x="'+a+'" y="'+y+'" width="'+(b-a)+'" height="16" rx="3" fill="'+(past?'var(--dim)':soon?'var(--bad)':'var(--acc)')+'" opacity=".85"/>'+
         t(Math.min(b+4,W-r),y+12,'',{fs:9.5});
