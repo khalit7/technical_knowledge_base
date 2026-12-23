@@ -107,3 +107,5 @@ The old Reading tab whole, as A1 to A14 (Dr. GRPO, DAPO, CISPO, GSPO in A7; engi
 
 ## Terms and symbols (where defined)
 token MDP, prefix, episode = answer, γ (1); log π(y | x) (1); SFT, reference π_ref (1); reward model, r_φ, Bradley-Terry, σ (2); DPO (2, aside); RLHF, β, KL penalty, KL divergence, critic V_ψ, GAE, λ, ratio ρ_t, clip ε (3); GRPO, group, K, mean, std, advantage Â, RLOO, uniform group (4); RLVR, verifier (5); R1-Zero, R1, pass@1, AIME, cold start, rejection sampling, distillation (6); reward hacking, proxy (7).
+
+Changed 2026-12-23: section 1 calculates J before its gradient; section 3 has a second part, one RLHF iteration step by step; section 4 says what GRPO stores. Still 7 core ideas.

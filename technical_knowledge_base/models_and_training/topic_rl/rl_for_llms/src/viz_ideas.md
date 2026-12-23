@@ -59,3 +59,5 @@ Data principle: real where possible. 160 responses sampled for this page from Qw
 | `l8-f7` R1-Zero and R1 pipelines | static diagram | a recipe is a sequence of stages |
 | `l8-f8` reward hacking: lenient reward against true success | chart | the gap between two curves is the idea |
 | `l8-gpi` generalised policy iteration | static | the course's recurring picture, placed for this lesson |
+
+Added 2026-12-23: `l8-f9`, one RLHF iteration (stage strip plus a table filling by columns: written, stored, computed once, every step), the pattern of lesson 5's `pg-f8`. Rejected: a fifth network diagram (`l8-f3a` has the structure) and a second table for GRPO (a comparison table in the text is enough).

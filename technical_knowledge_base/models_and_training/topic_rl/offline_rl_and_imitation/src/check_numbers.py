@@ -1,6 +1,6 @@
 """Check that the numbers the Reading tab quotes match src/l7_numbers.json (written by l7_numbers.py from the course's world).
 Run from anywhere: python3 check_numbers.py. Exit 1 on a mismatch. Each check: a value from the json, how the prose writes it."""
-import json, re, sys
+import json, math, re, sys
 from html.parser import HTMLParser
 from pathlib import Path
 here = Path(__file__).parent
@@ -21,6 +21,10 @@ def f(v, d=2):
     s = f'{v:,.{d}f}' if d else f'{round(v):,}'
     return s.replace('-', '−')
 L2, BC, DG = N['log2'], N['bc'], N['dagger']['rounds']
+Q3 = N['cql_review']['a3_Q']
+soft = lambda q: [math.exp(x) / sum(math.exp(y) for y in q) for x in q]
+SH = soft(Q3); PEN = [-0.1 * math.log(x) for x in SH]                             # CQL's penalty at a3 for each possible logged move
+CP = N['cql_pass_a3']; V1 = CP['logged'][0]      # one real pass at a3: its first logged right, and right's total rise and fall
 checks = [
  ('expert return', f(N['expert']['V_start'], 0)),
  ('log 1 pairs', f(N['log1']['pairs'], 0) + ' of them'),
@@ -41,6 +45,15 @@ checks = [
  ('DAgger final cells', f"{DG[-1]['cells_labelled']} cells are labelled"),
  ('labelled clone extra moves', ': ' + f(BC['all_cells_labelled']['moves'] - 9) + ' extra moves per walk, and ' + f(BC['all_cells_labelled']['falls'], 3) + ' falls per walk at 99 each (' + f(99 * BC['all_cells_labelled']['falls'])),
  ('CQL a3 shares by hand', 'shares are ' + ', '.join(str(round(x * 100)) + '%' for x in N['cql_review']['a3_softmax_share'][:3]) + ' and ' + str(round(N['cql_review']['a3_softmax_share'][3] * 100)) + '%'),
+ ('CQL penalty, up logged', '0.1 × −log 0.457 = ' + f(PEN[0], 3) if round(SH[0], 3) == 0.457 else 'SHARE CHANGED'),
+ ('CQL penalty, right logged', '0.1 × −log 0.335 = ' + f(PEN[3], 3) if round(SH[3], 3) == 0.335 else 'SHARE CHANGED'),
+ ('CQL visit: before', 'up {}, down {}, left {} and right {}'.format(*(f(x) for x in V1['before']))),
+ ('CQL visit: target', 'target is −1 − ' + f(-1 - V1['target']) + ' = ' + f(V1['target'])),
+ ('CQL visit: Q-learning update', 'from ' + f(V1['before'][3]) + ' to ' + f(V1['after_q'])),
+ ('CQL visit: shares', 'shares are ' + ', '.join(f'{x * 100:.0f}%' for x in V1['share'][:3]) + f" and {V1['share'][3] * 100:.0f}%, and the penalty is 0.1 × −log {V1['share'][3]:.3f} = {V1['penalty']:.3f}"),
+ ('CQL visit: pushes', 'up by {:.3f}, down by {:.3f}, left by {:.3f}, right by {:.3f}'.format(*(0.05 * x for x in V1['share'])) + f". The logged move, right, is also pulled up by 0.05, so its net change is +{0.05 * (1 - V1['share'][3]):.3f}. The penalty falls to {V1['penalty_after']:.3f}"),
+ ('CQL pass: rise and fall', f"raise it by {CP['rise']:.2f}, and the small pushes of the other {CP['visits'] - len(CP['logged'])} lower it by {-CP['fall']:.2f}"),
+ ('BC loss of a clone that knows nothing', '= ' + f(-math.log(1 / 4)) + ', and so does'), ('BC loss at 0.9', '= ' + f(-math.log(.9), 3)),
  ('CQL a3 target', 'target −7.63' if abs(-1 + max(N['cql']['runs']['0.1']['Q']['b3']) + 7.63) < 0.005 else 'TARGET CHANGED'),
  ('edge moves from five walks', 'from five different walks' if L2['walks_with_edge_moves'] == 5 else 'WALKS CHANGED'),
  ('DAgger round 2', f(DG[1]['V_start'])),

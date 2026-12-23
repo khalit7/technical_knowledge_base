@@ -336,6 +336,22 @@ out['cql_review'] = {
     'a3_log_share': [r6(c / sum(cnt[C('a3')])) for c in cnt[C('a3')]],
     'b3_Q': [r6(q) for q in Q01[C('b3')]],
 }
+
+
+# ---- 2026-12-23: one more pass of CQL (alpha 0.1) after the 3,000, followed at a3: each logged right, and right's total rise and fall over the pass ----
+def cql_pass(Q, s0, a0, al=0.1, alpha=0.5):
+    Q = [list(q) for q in Q]; n = 0; rise = fall = 0.0; seen = []
+    for (s, a, rw, nx, done) in trans:
+        before = list(Q[s0]); tgt = rw + (0 if done else max(Q[nx])); Q[s][a] += alpha * (tgt - Q[s][a]); mid = list(Q[s0])
+        sh = lambda q: [math.exp(x - max(q)) / sum(math.exp(y - max(q)) for y in q) for x in q]
+        p = sh(Q[s])
+        for b in range(4): Q[s][b] -= alpha * al * (p[b] - (b == a))
+        if s != s0: continue
+        n += 1; d = Q[s0][a0] - before[a0]; rise += max(d, 0); fall += min(d, 0)
+        if a == a0: seen.append({'visit': n, 'before': [r6(x) for x in before], 'target': r6(tgt), 'after_q': r6(mid[a0]), 'share': [r6(x) for x in p],
+                                 'penalty': r6(-al * math.log(p[a0])), 'after': [r6(x) for x in Q[s0]], 'penalty_after': r6(-al * math.log(sh(Q[s0])[a0]))})
+    return {'visits': n, 'rise': r6(rise), 'fall': r6(fall), 'logged': seen}
+out['cql_pass_a3'] = cql_pass(Q01, C('a3'), R)
 out['iql_tau05_V_a4'] = IQL[0.5][1][START]
 out['constrained_a3_b3'] = {'a3': [r6(q) for q in Qc[C('a3')]], 'b3': [r6(q) for q in Qc[C('b3')]]}
 with open(os.path.join(HERE, 'l7_numbers.json'), 'w') as f:

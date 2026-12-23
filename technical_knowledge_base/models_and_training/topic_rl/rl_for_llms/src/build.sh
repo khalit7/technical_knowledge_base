@@ -4,7 +4,8 @@ R=$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null) && [ -x "$R/
 # HTML: 01_head, 02_css, 02_split (the split layout, skill template), 10_header, the Reading tab (20_read_*.html: lesson 8 of the RL course), then the
 # other tabs in byte order (31_tab_adv_*: Advanced, the page's former Reading tab; 35_tab_roll: Real rollouts; 39_tab_more: Further reading).
 # JS: the course's world (../../src/world: world.js, world_draw.js), then every *.js in parts/ in byte order, each in its own <script>, 99_js_tabs.js last.
-# The lesson's data part (parts/40_js_l8_0data.js) is written by make_l8_data.py from l8_numbers.json (l8_numbers.py); grpo_step.out (grpo_step.py) is pasted into section 4.
+# The lesson's data part (parts/40_js_l8_0data.js) is written by make_l8_data.py from l8_numbers.json (l8_numbers.py); grpo_step.out (grpo_step.py) is pasted into section 4;
+# rlhf_walk.json (rlhf_walk.py, needs torch) feeds the same data part, and the marked lines of rlhf_walk.py are pasted into section 3.
 # Links are written {{text|url}} (url may be n:<notion id>, #t-<tab> for a link to a tab, or #t-<tab>/<element id> for a section in it).
 cd "$(dirname "$0")"
 { cat parts/01_head.html parts/02_css.html parts/02_split.html parts/10_header.html $(LC_ALL=C ls parts/20_read_*.html)
@@ -23,6 +24,10 @@ python3 - <<'PY'
 import html
 s=open('../index.html').read()
 s=s.replace('GRPO_STEP_OUT',html.escape(open('grpo_step.out').read().rstrip('\n'),quote=False))
+c=open('rlhf_walk.py').read()   # section 3's code block is the code the script runs, between its two marks
+c=c.split("# ---- the page's code\n")[1].split("# ---- end of the page's code")[0].rstrip('\n')
+c='\n'.join(l for l in c.split('\n') if 'track.append' not in l)
+s=s.replace('RLHF_CODE',html.escape(c,quote=False))
 open('../index.html','w').write(s)
 PY
 if grep -q '{{' ../index.html; then echo "unexpanded link"; grep -o '{{[^}]*}}' ../index.html | head; fi

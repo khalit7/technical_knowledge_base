@@ -2,7 +2,7 @@
 // and this lesson's engine (parts/22_js_l6_engine.js, the same file the page runs).
 // Writes lesson_numbers.json and parts/21_js_l6_0data.js (the curves the charts draw, averaged over 100 runs).
 // Run from src/: node lesson_numbers.mjs        (--check: recompute and compare with the files, write nothing)
-// Seeds: model walks rng(hs(6, 3, run)); Dyna's real moves rng(hs(6, 1, run)) and planning draws rng(hs(6, 2, run)); MCTS rng(hs(6, 4, run)).
+// Seeds: model walks rng(hs(6, 3, run)); Dyna's real moves rng(hs(6, 1, run)) and planning draws rng(hs(6, 2, run)); MCTS rng(hs(6, 4, run)); the self-played game: floor rng(hs(6, 5, 0)), searches rng(hs(6, 6, k)).
 import fs from 'node:fs'; import vm from 'node:vm'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 vm.runInThisContext(fs.readFileSync(path.join(HERE, '../../src/world/world.js'), 'utf8'));
@@ -60,6 +60,13 @@ out.search = sr;
   const rate = sims => { const cnt = [0, 0, 0, 0]; let nodes = 0; for (let s = 0; s < 200; s++) { const x = E.mcts(g, ix('c1'), sims, h, { c: 2, r: R.rng(R.hs(6, 4, s)) }); nodes += x.nodes; const N = x.root.A.map(e => e.N); cnt[N.indexOf(Math.max(...N))]++ } return { mostVisited: cnt, meanNodes: Math.round(nodes / 200) } };
   out.mcts = { c: 2, sims: 200, run0: { at4: at(4), at5: at(5), at10: at(10), at50: at(50), at200: at(200), first: sims, tree: E.treeData(m.root, 1) }, rate200: rate(200), rate2000: rate(2000) };
   const N = out.mcts.run0.at200.N, tot = N.reduce((a, b) => a + b, 0); out.mcts.run0.pi = N.map(x => r4(x / tot)); }
+
+// ---- 5. one self-played game on the room, as AlphaZero would store it: section 4's search (200 simulations, a fresh tree) picks every move, the most
+// visited is played, the slippery floor moves the agent; each position keeps (position, visit shares pi, z = minus the moves still taken to d4) ----
+{ const floor = R.rng(R.hs(6, 5, 0)), rows = []; let s = ix('c1');
+  for (let k = 0; ; k++) { const N = E.mcts(g, s, 200, h, { c: 2, r: R.rng(k === 0 ? R.hs(6, 4, 0) : R.hs(6, 6, k)) }).root.A.map(e => e.N), a = N.indexOf(Math.max(...N)), x = R.step(g, s, a, floor);
+    rows.push({ s: nm(s), pi: N.map(n => r4(n / 200)), a: A[a], to: nm(x.s) }); s = x.s; if (x.done) break }
+  rows.forEach((r, i) => { r.z = i - rows.length }); out.selfplay = rows; }
 
 // ---- 6. model error: plan in a model learned from 3 walks (run 0), and over 100 models ----
 { const { M } = E.modelFromWalks(g, 3, R.rng(R.hs(6, 3, 0))), P = E.planInModel(E.learnedGrid(g, M), 1), Vr = R.evalExact(g, P.piT, 1);

@@ -50,3 +50,5 @@ The whole old Reading tab, renumbered A1 to A14 with "Extends" lines: Figure 8.1
 
 ## Terms and symbols (where each is shown, named, defined)
 Earlier lessons, re-defined in a clause at first use: state s, action a, reward, return, gamma, policy, V, Q, V*, Q*, model P and R, planning, value iteration, greedy, epsilon-greedy, Q-learning, alpha, TD target, UCB and c, episode, optimistic start, GPI, max overestimation. New: model-based and model-free, learned model, P-hat and R-hat, simulated experience, planning update, Dyna-Q, n, background planning, decision-time planning, forward search, search tree, leaf, guess h, depth, MCTS, simulation, selection, expansion, evaluation, backup, node, rollout, prior, PUCT, self-play, AlphaZero, visit counts as the policy target, value target z, model error, model exploitation, compounding error, total variation, test-time search, best-of-N, verifier, reward hacking. All in `src/terms.json`.
+
+Changed 2026-12-23: section 5 shows one self-played game as it is stored. Core ideas unchanged.

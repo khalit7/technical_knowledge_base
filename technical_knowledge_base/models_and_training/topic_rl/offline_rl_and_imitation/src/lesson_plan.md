@@ -38,3 +38,5 @@ The whole old Reading tab (A1 to A14): the setting with Levine's definition and 
 
 ## Terms and symbols (where defined)
 log, dataset 𝒟 (1); behaviour policy b (1); demonstration, expert (1); imitation learning (1); offline, online, off-policy (1); state s, action a in formulas (1); cell names (1); behaviour cloning, clone (2); π_θ(a | s), θ (2); cross-entropy (2); SFT (2 box); error rate ε (3); distribution shift, compounding error (3); T (3 aside); DAgger, round (4); exposure bias, on-policy distillation (4 box); return, value, Q(s, a), α, γ, max (5, re-defined); stitching (5); extrapolation error, untried move (6); bootstrapping (6); policy constraint (7); pessimism, CQL, α_CQL (8); IQL, expectile τ, V(s), advantage (8); DPO, preference pair, reference model, PPO (8 box).
+
+Changed 2026-12-23: section 8 calculates CQL's penalty before the update that lowers it and follows one real visit; section 2 gives the cloning loss a number. Core ideas unchanged.

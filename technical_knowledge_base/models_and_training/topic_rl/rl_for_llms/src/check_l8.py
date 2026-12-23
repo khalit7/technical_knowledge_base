@@ -129,5 +129,31 @@ for gg in ex['groups']:
                 sn += 1; sw += 1 if gg['rm'][i] > gg['rm'][j] else 0.5 if gg['rm'][i] == gg['rm'][j] else 0
 want('same-prompt pairs', f"{round(100 * sw / sn)}%, {sw:g} of {sn}")
 
+# sections 1 and 3 (2026-12-23): J, its nudges and slopes, and the RLHF iteration, recomputed here in plain NumPy from the stored start
+import numpy as np
+w = json.load(open('rlhf_walk.json')); q = w['J']
+want('J by length', '0.000146 each: 0.0029 together', *(f"{q['wins'][k][0]:,}" for k in ('8', '9', '10')), *(hu(float(q['wins'][k][1]), 4) for k in ('8', '9', '10')))
+want('J nudges', f"rises to {q['nudged_half']['R']:.4f}", f"falls to {q['nudged_half']['END']:.4f}", f"from 0.30 to {.3 * math.exp(.5) / (.7 + .3 * math.exp(.5)):.2f}")
+want('J slopes', f"+{q['grad'][3]:.4f} for R and for D, {q['grad'][0]:.4f} for U and for L, {q['grad'][4]:.4f} for END", f"succeeds {100 * q['after_first'][3]:.2f}% of the time")
+if max(abs(x - y) for x, y in zip(q['grad'], q['fd'])) > 1e-7: bad += 1; print('the slopes differ from finite differences')
+tk = np.array([['U', 'D', 'L', 'R', 'END'].index(x) for x in w['tok']]); ro = np.array(w['row']); z = np.array(w['z0']); v = np.array(w['v0']); n = len(tk); ends = {w['n1'] - 1, n - 1}
+sm = lambda z: np.exp(z - z.max(1, keepdims=True)) / np.exp(z - z.max(1, keepdims=True)).sum(1, keepdims=True)
+lo = np.log(sm(z)[ro, tk]); rw = np.array(w['score']) - 0.1 * (lo - np.log(np.array([.1, .3, .1, .3, .2])[tk]))
+tg = np.array([rw[m:next(e for e in sorted(ends) if e >= m) + 1].sum() for m in range(n)]); ad = tg - v[ro]
+rat = []
+for _ in range(5):
+    P = sm(z); rh = P[ro, tk] / np.exp(lo); rat.append(rh); gz = np.zeros_like(z); gv = np.zeros_like(v)
+    for m in range(n):
+        if not ((ad[m] > 0 and rh[m] > 1.2) or (ad[m] < 0 and rh[m] < .8)): gz[ro[m]] += ad[m] * rh[m] * (np.eye(5)[tk[m]] - P[ro[m]]) / n
+        gv[ro[m]] += (tg[m] - v[ro[m]]) / n
+    if _ < 4: z = z + 5.0 * gz; v = v + 2.0 * gv
+for lab, x, y in (('rewards', rw, w['rew']), ('advantages', ad, w['adv']), ('targets', tg, w['target']), ('critic', v, w['V1']), *((f'ratios after {i}', rat[i], w['ratio'][i]) for i in range(5))):
+    if np.abs(x - np.array(y)).max() > 1.01e-4: bad += 1; print('walk differs from the NumPy recomputation:', lab)
+want('walk prose', f"= {rw[0]:.2f}. Row 8", f"= +{rw[7]:.2f}. Row 12 is a small bonus, +{rw[11]:.2f}", f"{tg[0]:.2f} - {w['v0'][0]:.2f} = +{ad[0]:.2f}", f"{tg[8]:.2f} - {w['v0'][0]:.2f} = {ad[8]:.2f}",
+     f"share one ratio, {rat[4][0]:.2f}", f"from {w['v0'][0]:.2f} to {v[0]:.2f}, on the way to its two targets there, {tg[0]:.2f} and {tg[8]:.2f}",
+     f"{100 * w['success'][1]:.1f}% of the time instead of {100 * w['success'][0]:.1f}%", f"from {w['objective'][0]:.3f} to {w['objective'][1]:.3f}")
+if [i + 1 for i, c in enumerate(w['flat'][4]) if c] != [6, 7, 12, 13]: bad += 1; print('the flat rows changed')
+want('one full GRPO step', f"from {d['toy_success']:.4f} to {d['one_step_success_after']:.4f}", f"all {sum(d['group']['lengths'])} tokens")
+
 print('check_l8:', 'ok' if not bad else f'{bad} problems')
 sys.exit(1 if bad else 0)
