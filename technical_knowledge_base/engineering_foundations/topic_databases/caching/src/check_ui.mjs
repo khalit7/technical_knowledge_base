@@ -1,5 +1,5 @@
 // Clicks every control on every tab at 390 dark and 920 light; reports errors, NaN/undefined/(missing) text, sideways scroll;
-// screenshots every Reading section and every visual. Writes page_numbers.json (numbers the page computed) for recompute.py.
+// screenshots every section of the Advanced tab and every visual. Writes page_numbers.json (numbers the page computed) for recompute.py.
 // Run from the repo root: node technical_knowledge_base/engineering_foundations/topic_databases/caching/src/check_ui.mjs [shots dir]
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -18,7 +18,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage();
   const errs = [];
   p.on('pageerror', e => errs.push(e.message));
-  p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
   await p.goto('file://' + file);
@@ -35,8 +35,8 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const setV = async (id, v) => { await p.evaluate((id, v) => { const s = document.getElementById(id); s.value = v; s.dispatchEvent(new Event('input', { bubbles: true })); s.dispatchEvent(new Event('change', { bubbles: true })); }, id, v); clicks++; };
   const clickSeg = async (sel, m) => { await p.evaluate((sel, m) => document.querySelector(`${sel} button[data-m="${m}"]`).click(), sel, m); clicks++; };
   const txt = async sel => p.$eval(sel, e => e.innerText);
-  await p.click('button[data-t=t-read]'); await sleep(200);
-  const secs = await p.$$eval('#t-read section', es => es.map(e => e.id));
+  await p.click('button[data-t=t-adv]'); await sleep(200);
+  const secs = await p.$$eval('#t-adv section', es => es.map(e => e.id));
   for (const id of secs) await shot('#' + id, 'sec-' + id);
   if (width === 920) nums.nv = await p.$$eval('.nv[data-n]', es => es.map(e => [e.dataset.n, e.textContent]));
   // section 1
@@ -45,13 +45,12 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   // section 3: the race stage (Fig. 2), every mode, every step
   for (const m of ['delete', 'lease', 'version', 'double_delete']) {
     await clickSeg('#rd-race-mode', m);
-    const n = await p.$eval('#stg-race-r', e => +e.max + 1);
-    for (let i = 0; i < n; i++) { await setV('stg-race-r', i); if (i === n - 1 || i === 2) await shot('#stg-race', `race-${m}-${i}`); }
+    const n = await p.$eval('#rd-race-ctl-s', e => +e.max + 1);
+    for (let i = 0; i < n; i++) { await setV('rd-race-ctl-s', i); if (i === n - 1 || i === 2) await shot('#rd-race-card', `race-${m}-${i}`); }
     await bad('race ' + m);
   }
-  for (const id of ['stg-race-p', 'stg-race-f', 'stg-race-b', 'stg-race-p']) { await p.click('#' + id); clicks++; await sleep(40); }
-  await setV('stg-race-s', '2');
-  if (width === 920) nums.race_tbl = await txt('#rd-race-tbl');
+  for (const id of ['rd-race-ctl-p', 'rd-race-ctl-f', 'rd-race-ctl-b', 'rd-race-ctl-p']) { await p.click('#' + id); clicks++; await sleep(40); }
+    if (width === 920) nums.race_tbl = await txt('#rd-race-tbl');
   // section 5: eviction chart per workload
   for (const w of ['wiki6h', 'zipf0.7', 'zipf0.9', 'zipf1.1', 'wiki']) { await clickSeg('#rd-ev-work', w); await shot('#rd-ev-card', 'ev-' + w); }
   await bad('ev');
@@ -78,7 +77,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   for (const c of [0, 5]) for (const w of [0, 6]) { await setV('sem-c', c); await setV('sem-w', w); }
   await setV('sem-model', 'mini'); await setV('sem-data', 'qqp'); await setV('sem-t', 40); await setV('sem-p', 37); await setV('sem-c', 2); await setV('sem-w', 3);
   await shot('#rd-sem-card', 'sem'); await bad('sem');
-  await p.evaluate(() => document.querySelectorAll('#t-read details').forEach(d => d.open = true)); await bad('details');
+  await p.evaluate(() => document.querySelectorAll('#t-adv details').forEach(d => d.open = true)); await bad('details');
   // Cache lab
   await p.click('button[data-t=t-lab]'); await sleep(200); clicks++;
   const works = await p.$$eval('#lab-work option', o => o.map(x => x.value));

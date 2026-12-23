@@ -74,13 +74,13 @@ def mulberry32(a):
         t = (t ^ ((t + (((t ^ (t >> 7)) * (t | 61)) & 0xffffffff)) & 0xffffffff)) & 0xffffffff
         return ((t ^ (t >> 14)) & 0xffffffff) / 4294967296
     return f
-def stampede(mode, rate=200, rec=0.3, horizon=2.0, seed=5, beta=1.0):
-    rnd = mulberry32(seed); exp_at, pending, db, t, waits, stale = 1.0, None, 0, 0.0, [], 0
+def stampede(mode, rate=200, rec=0.3, horizon=3.0, seed=9, beta=1.0):
+    rnd = mulberry32(seed); exp_at, pending, db, t, waits, stale = 2.0, None, 0, 0.0, [], 0
     while t < horizon:
         if pending is not None and pending <= t: exp_at = pending + 10.0; pending = None
         if mode == 'xfetch' and t < exp_at:
             u = 1 - rnd()
-            if pending is None and t - rec * beta * math.log(u) >= exp_at: db += 1; pending = t + rec; waits.append(rec)
+            if t - rec * beta * math.log(u) >= exp_at: db += 1; pending = t + rec if pending is None else min(pending, t + rec); waits.append(rec)   # every reader decides alone
             else: waits.append(0.0)
         elif t < exp_at: waits.append(0.0)
         elif mode == 'coalesce':
@@ -94,7 +94,7 @@ def stampede(mode, rate=200, rec=0.3, horizon=2.0, seed=5, beta=1.0):
             if pending is None or t + rec < pending: pending = t + rec
         t = math.floor((t + 1 / rate) * 1e9 + 0.5) / 1e9
     return db, max(waits), stale
-for m, want in (('none', 60), ('coalesce', 1), ('swr', 1), ('xfetch', 1)):
+for m, want in (('none', 60), ('coalesce', 1), ('swr', 1), ('xfetch', 3)):
     db, w, st = stampede(m)
     ok('stampede %s: queries (expected %d)' % (m, want), int(re.search(r'Database queries\s+([0-9]+)', P['st_' + m]).group(1)), db)
     assert db == want, (m, db)

@@ -1,4 +1,4 @@
-// ---- Section 6: hit-rate arithmetic, one slider: database load (1 - h) x lambda against its capacity, and mean latency ----
+// ---- A6: hit-rate arithmetic, one slider: database load (1 - h) x lambda against its capacity, and mean latency ----
 (function(){
   const box=document.getElementById('rd-hit-svg'),sl=document.getElementById('rd-hit-h');if(!box||!sl)return;
   const LAM=1000,CAP=600,TC=CA.pg.costs.redis_get.median_ms,TD=CA.pg.costs.usage_aggregate.median_ms;

@@ -1,6 +1,6 @@
 // ---- Scene, Fig. 1 (top): every copy one chat request can hit, as two towers, outermost on top (renderer v2) ----
 // Web lane: browser, CDN edge, in-process dict, Redis, Postgres buffers, OS page cache, then the SSD that holds the source of truth.
-// LLM lane: semantic cache, provider prompt cache, GPU KV cache, then the model. Hit times from window.CA (measured here) or the ladder's sources (section 2).
+// LLM lane: semantic cache, provider prompt cache, GPU KV cache, then the model. Hit times from window.CA (measured here) or the ladder's sources (A2).
 // A request falls down a tower until a copy holds the answer; flows show it going down and the answer coming back up.
 (function(){
   if(!document.getElementById('stg-hero')||!window.CA)return;const {at,off,lerp,mix}=S3;

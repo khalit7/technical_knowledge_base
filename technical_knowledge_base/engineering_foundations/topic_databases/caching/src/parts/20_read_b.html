@@ -1,65 +1,156 @@
-<nav class="nav" id="rd-nav">
-<a href="#rd-one">The idea</a><a href="#rd-s1">1 Skew</a><a href="#rd-s2">2 Layers</a><a href="#rd-s3">3 Patterns, invalidation</a><a href="#rd-s4">4 Consistency</a><a href="#rd-s5">5 Redis eviction</a><a href="#rd-s6">6 What a hit is worth</a><a href="#rd-s7">7 Stampedes</a><a href="#rd-s8">8 Postgres</a><a href="#rd-s9">9 HTTP, CDNs</a><a href="#rd-s10">10 KV cache</a><a href="#rd-s11">11 Prompt caching</a><a href="#rd-s12">12 Semantic</a><a href="#rd-pro">Choosing</a><a href="#rd-mist">Mistakes</a>
-</nav>
-<div class="s3sp"><div class="s3R"><div id="stg-hero"></div></div><div class="s3L">
-<section id="rd-one">
-<h2 style="margin-top:14px">The idea in one screen</h2>
-<p class="core">A <dfn id="g-cache">cache</dfn> is a second, faster copy of data, and it pays because traffic is skewed: a copy of the popular few absorbs most reads. Everything hard follows from it being a copy: it can go <span class="hl">stale</span> (invalidation), it cannot hold everything (eviction), its misses still cost (weigh each hit by the miss it avoids), and one kind, the semantic cache, can hand back a <b>wrong</b> answer.</p>
-<p class="sxh">Fig. 1: one chat request passes up to nine copies; the further out, the bigger the saving and the harder to invalidate</p>
-<ol class="sx" id="sx-hero">
-<li><b>Seven copies, outermost on top.</b> The chat product of {{Topic: databases|n:3cd5c17b0d0d815d8841ec845f5f3324}} keeps its data in a browser, a CDN edge, an in-process dict, Redis, Postgres's buffers and the OS page cache, in front of the SSD that holds the <dfn id="g-sor">source of truth</dfn>. Hit times beside each are from the ladder in section 2 (measured on the laptop or sourced there).</li>
-<li><b>A miss falls through.</b> A request asks each copy in turn, outermost first, and the source of truth (Postgres, then the SSD) answers only when every copy misses; the answer comes back up and leaves copies on the way.</li>
-<li><b>A hit stops early.</b> Found in Redis after <span class="nv" data-n="pg.costs.redis_get.median_ms" data-f="x3"></span> ms, nothing below it is touched. The further up the hit, the more it saves.</li>
-<li><b>Who keeps each copy correct.</b> The top four are yours to invalidate (sections 3, 4, 7 and 9), with fewer tools the further out: nobody can purge a browser. Postgres and the kernel keep the two below correct for you. Sections 3 and 4 are about the copies you must invalidate yourself, 5 about what a full one throws away, 6 about what each hit is worth.</li>
-<li><b>The LLM lane: the same idea three times.</b> A semantic cache, the provider's prompt cache and the GPU's KV cache sit in front of the model; a miss runs the full prefill.</li>
-<li><b>Only one of them can be wrong.</b> The web copies are exact; the LLM lane's prompt and KV caches are exact too, and only the semantic cache (section 12) answers a question with another question's answer.</li>
-</ol>
-<p><b>You need:</b> the database map and where a read goes ({{Topic: databases|n:3cd5c17b0d0d815d8841ec845f5f3324}}), SQL and a primary key ({{SQL: filter, join, group|n:3ef5c17b0d0d813980dcd474e19f6c3f}}), what a commit is ({{Transactions and isolation|n:3ef5c17b0d0d8155aa64ddeb09da144e}}). <b>Running example:</b> the root's chat product, its 10-million-message Postgres database, a Redis in front of it and an LLM behind it. <span class="meas">measured</span>: recorded for this page on a laptop (Apple M1 Pro, 16 GB) on 5 October 2026; a laptop has no network between client and server, so its timings are best cases, while hit ratios and counts carry over to production. <span class="ill">illustrative</span>: an input made up to show a shape.</p>
-<dl class="terms">
-<dt><dfn id="g-hit">Hit</dfn>, <dfn id="g-miss">miss</dfn></dt><dd>a request the cache answers; one it cannot, which goes to the source and usually leaves a copy behind.</dd>
-<dt><dfn id="g-hr">Hit ratio</dfn></dt><dd>hits divided by all requests.</dd>
-<dt><dfn id="g-ttl">TTL</dfn> (time to live)</dt><dd>an expiry time after which the cache drops an entry by itself.</dd>
-<dt><dfn id="g-aside">Cache-aside</dfn></dt><dd>the app reads the cache, fills it from the database on a miss, and deletes the key after a write (section 3).</dd>
-<dt><dfn id="g-inval">Invalidation</dfn></dt><dd>retiring a cached copy that is no longer true.</dd>
-<dt><dfn id="g-evict">Eviction policy</dfn></dt><dd>the rule for choosing what to drop when the cache is full (LRU, LFU, ...).</dd>
-<dt><dfn id="g-stampede">Stampede</dfn></dt><dd>many requests missing the same hot key at once and all rebuilding it (section 7).</dd>
-<dt><dfn id="g-lease">Lease</dfn></dt><dd>a token the cache hands out with a miss, permitting one fill; a delete revokes it (section 3).</dd>
-</dl>
-</section>
-</div></div>
-<section id="rd-one-b">
-<details class="dp"><summary>Every section in one table, with what was measured <span class="mute">(reference)</span></summary><div class="b"><div class="tw"><table>
-<tr><th>Question</th><th>Short answer (measured or sourced on this page)</th><th>Section</th></tr>
-<tr><td>Why does a small cache catch so much?</td><td>Traffic is skewed: in one real hour of English Wikipedia, the top 1% of pages got <span class="nv" data-n="skew.share_top.1%" data-f="pct"></span> of views and <span class="nv" data-n="skew.once_share" data-f="pct"></span> of pages were viewed exactly once</td><td><a href="#rd-s1">1</a></td></tr>
-<tr><td>Where do caches live?</td><td>At every layer, from a CPU's L1 (about 1 ns) to a browser (0 ms, but you cannot purge it). The further out, the bigger the saving and the harder to invalidate</td><td><a href="#rd-s2">2</a></td></tr>
-<tr><td>Is "delete the key on write" enough?</td><td>No. Two real clients racing left a stale value in <span class="nv" data-n="race.strategies.delete.stale_share" data-f="pct"></span> of forced-overlap trials; Facebook's leases and versioned keys left <b>0</b></td><td><a href="#rd-s3">3</a></td></tr>
-<tr><td>How stale can a reader be?</td><td>Name every window: the TTL, a delete before the commit, a fill from a lagging replica, a lost invalidation. Each has a known fix</td><td><a href="#rd-s4">4</a></td></tr>
-<tr><td>Which Redis eviction policy?</td><td><code>allkeys-lru</code> or <code>allkeys-lfu</code>; set it, because the shipped default is <code>noeviction</code>. On real traffic LFU beat LRU by <span class="nv" data-n="ev_note.lfu_gain_50k" data-f="raw"></span> points at a 50,000-key cache; the new LRM policies act like FIFO for a cache</td><td><a href="#rd-s5">5</a></td></tr>
-<tr><td>Is a 95% hit ratio good?</td><td>Not by itself: weight each hit by what the miss would have cost. Here a miss costs <span class="nv" data-n="pg.costs.pk_lookup.median_ms" data-f="x3"></span> ms or <span class="nv" data-n="pg.costs.usage_aggregate.median_ms" data-f="x1"></span> ms depending on the query</td><td><a href="#rd-s6">6</a></td></tr>
-<tr><td>What happens when a hot key expires?</td><td>Every request in the rebuild window rebuilds it: 60 database queries for one key in the model of section 7, 1 with coalescing, a lease or XFetch</td><td><a href="#rd-s7">7</a></td></tr>
-<tr><td>Does the database cache for me?</td><td>Its pages, yes (the buffer pool); query results, no. A materialised view answered a usage query <span class="nv" data-n="pg_note.mv_speedup" data-f="raw"></span>&times; faster, at the price of being stale until the next refresh</td><td><a href="#rd-s8">8</a></td></tr>
-<tr><td>What do the LLM caches save?</td><td>The KV cache makes generation possible; provider prompt caching bills reused input at a fraction (0.1&times; on most models) and pays from the first reuse; a semantic cache is the only cache that can return a wrong answer</td><td><a href="#rd-s10">10</a> to <a href="#rd-s12">12</a></td></tr>
-</table></div>
-<p class="small mute">What other pages own and this one links: the buffer pool and the operating system's page cache ({{Pages and B-tree indexes|n:3cd5c17b0d0d8102bc1fd11b22606e1a}} (Advanced tab, A2)), Redis persistence and the writes lost in a failover ({{NoSQL in practice, Redis|n:3ef5c17b0d0d81ec8456c41e4e8f5f6b}}), HTTP header semantics ({{HTTP|n:3c65c17b0d0d811bb035fa3f158b0889}}), KV-cache internals (the inference topic, section 10), provider caching rules and bills (section 11), the cache in queueing and capacity terms ({{Load testing and capacity|n:3ef5c17b0d0d81458291d55d7443700c}}).</p></div></details>
+<section id="cx-inv">
+<h2><span class="num">4</span>Invalidation: the original changed, and the copy does not know</h2>
+<p class="cx-def"><b>Invalidation</b>: getting rid of a copy because the original has changed.</p>
+<p>A copy that no longer matches the original is called <b>stale</b>. When Emma's title changes in PostgreSQL, nobody tells Redis. The code that makes the change has to do it, and that is the line <code>cache.delete(...)</code> in <code>rename</code>. It looks harmless. But two things about it matter: <b>when</b> it runs, and that it <b>deletes</b>.</p>
+<p class="small">One change can touch several answers: a title is also in the search results, for example. Then all their keys must be deleted. Keep the names of the keys in one place in your code, next to the change.</p>
 </section>
 
 <div class="s3sp"><div class="s3L">
-<section id="rd-s1">
-<h2>1. Why caches work: a few things get most of the requests</h2>
-<p>A cache only helps if requests <b>repeat</b>. <dfn id="g-locality">Locality</dfn> is the name for that: <b>temporal</b> (used now, likely used again soon: a user's open conversation is re-read on every message) and <b>spatial</b> (stored together, used together: why hardware fetches 64-byte lines and Postgres 8 KB pages). Application caches live on the first kind plus <dfn id="g-skew">skew</dfn>: a small set of items far more popular than the rest. The chat product has no public access log, so this page uses the largest public one: one hour of English Wikipedia (15 September 2026, 12:00 to 13:00 UTC, desktop and mobile summed by title), <span class="nv" data-n="skew.views" data-f="int"></span> views of <span class="nv" data-n="skew.pages" data-f="int"></span> distinct pages ({{Wikimedia pageviews|https://dumps.wikimedia.org/other/pageviews/2026/2026-09/}}) <span class="meas">measured</span>.</p>
-
-<p>The top 0.1% of pages (about <span class="nv" data-n="skew.n_top01" data-f="int"></span>) got <span class="nv" data-n="skew.s01" data-f="pct"></span> of views, the top 1% <span class="nv" data-n="skew.share_top.1%" data-f="pct"></span>, the top 10% <span class="nv" data-n="skew.share_top.10%" data-f="pct"></span>. And <span class="nv" data-n="skew.once" data-f="int"></span> pages (<span class="nv" data-n="skew.once_share" data-f="pct"></span>) were viewed exactly once: no cache helps with those, because the first request for anything is a miss (a <dfn id="g-compulsory">compulsory miss</dfn>).</p>
-<p>On log scales, views against rank fall near a straight line: views &asymp; C / rank<sup>&alpha;</sup>, a <dfn id="g-zipf">Zipf distribution</dfn>. Fitted on ranks 10 to 100,000, this hour gives &alpha; = <span class="nv" data-n="skew.zipf_alpha_fit" data-f="x2"></span>; the larger &alpha;, the more the top dominates (at &alpha; = 1 the first item is twice as popular as the second and ten times the tenth). Web caches have been measured near this shape for decades: Breslau et al. found &alpha; "ranging from 0.64 to 0.83" across the web proxy traces they studied ({{INFOCOM 1999|https://pages.cs.wisc.edu/~cao/papers/zipf-implications.html}}), which is why the {{Cache lab|#t-lab}} offers Zipf workloads at &alpha; 0.7, 0.9 and 1.1 beside the real trace.</p>
-<p><b>Popularity drifts, slowly.</b> Over six consecutive hours (06:00 to 12:00 UTC), <span class="nv" data-n="skew6.overlap_mean" data-f="pct"></span> of each hour's 10,000 most viewed pages stayed in the next hour's top 10,000 <span class="meas">measured</span>. That drift separates eviction policies: pure frequency counting keeps yesterday's news; pure recency forgets steady favourites (measured in section 5). For the chat product: each user's own conversation list is hot only while that user is active, so a TTL of minutes fits it; shared things (the model list, feature flags, a popular shared prompt) are hot forever and need invalidation instead.</p>
-<details class="dp"><summary>How the request trace was built from hourly counts <span class="mute">(provenance)</span></summary><div class="b"><p>The hourly file has no timestamps inside the hour, so the 2,000,000-request replay used in section 5 draws requests without replacement from the hour's views in random order. That keeps the skew exactly and removes any ordering inside the hour; the six-hour trace keeps the hour-to-hour drift. Both are real popularity, not a synthetic distribution.</p></div></details>
+<section id="cx-when">
+<h3>When: after COMMIT, not before</h3>
+<p>Suppose the rename is a transaction, and somebody puts the delete inside it, before COMMIT. Request 1 renames the chat. Request 2 loads the list at the same time, for example on Emma's phone. We gave the steps to the two servers in this order:</p>
+<ol class="sx" id="cx-sx-before">
+<li><b>Request 1 begins</b> its transaction. Redis holds a copy of the list, and it is right.</li>
+<li><b>Request 1 writes the new title.</b> It has not committed, so for everybody else "Cooking rice" still counts.</li>
+<li><b>Request 1 deletes the copy.</b></li>
+<li><b>Request 2 looks in Redis:</b> a miss.</li>
+<li><b>Request 2 asks PostgreSQL</b> and gets "Cooking rice". That is correct at this moment.</li>
+<li><b>Request 2 stores its answer in Redis.</b></li>
+<li><b>Request 1 commits.</b> From now on "Brown rice" counts, and Redis holds "Cooking rice".</li>
+</ol>
+<p>The delete came too early. It cleared the place while the old title was still the valid one, so request 2 brought the old title back. A request that asks PostgreSQL after COMMIT reads the new title. So <b>commit first, then delete</b>.</p>
 </section>
-</div><div class="s3R"><div class="s3side">
-<div class="card" id="rd-skew-card">
-<h4 style="margin:0 0 6px">One per cent of the pages got a third of the views</h4>
-<div class="seg" id="rd-skew-mode"><button data-m="lorenz" class="on">Share of views against share of pages</button><button data-m="rank">Views by popularity rank (log scales)</button></div>
-<div class="rd-svg" id="rd-skew-svg"></div>
-<div class="an-cnt" id="rd-skew-cnt"></div>
-<p class="small mute">Pages sorted from most to least viewed. A cache that could hold exactly the most popular pages, under requests drawn independently from these counts, would hit on the share of views those pages get: that is the first view. Computed in <code>measure/m_skew.py</code>.</p>
-</div>
-</div></div></div>
+</div><div class="s3R"><div class="s3side"><div class="card" id="cx-fig-before">
+<div class="cx-ttl">Deleted before COMMIT: the old title returns</div>
+<div class="cx-fig" id="cx-tl-before"></div>
+<div class="an-ctl" id="cx-ctl-before"></div>
+<p class="cx-cap">Time runs downwards. Four columns: the two requests on the outside, the two servers between them. Each arrow is one command, sent to the server where it ends. On top: the title of chat 1 that each server holds after this step.</p>
+</div></div></div></div>
 
+<section id="cx-del">
+<h3>Delete the copy, do not overwrite it</h3>
+<p>Why delete, when the app could store the new list at once? The next request would then be a hit. Try it with two renames at the same time, from two open tabs. Each request changes the title, reads the new list and writes it to Redis:</p>
+<div class="tw"><table class="cx-t"><thead><tr><th class="n">step</th><th>who does what</th><th>PostgreSQL holds</th><th>Redis holds</th></tr></thead><tbody>
+<tr><td class="n">1</td><td>request 1 commits "Brown rice" and reads the list</td><td>Brown rice</td><td>nothing</td></tr>
+<tr><td class="n">2</td><td>request 2 commits "Rice, but brown" and reads the list</td><td>Rice, but brown</td><td>nothing</td></tr>
+<tr><td class="n">3</td><td>request 2 stores its list</td><td>Rice, but brown</td><td>Rice, but brown</td></tr>
+<tr class="on"><td class="n">4</td><td>request 1 stores its list, a little late</td><td>Rice, but brown</td><td><b>Brown rice</b></td></tr>
+</tbody></table></div>
+<p>The two changes reached PostgreSQL in one order and Redis in the other. Nothing keeps the two orders the same. With DEL the order does not matter: two deletes, in any order, leave nothing behind, and the next request asks the database.</p>
+</section>
+
+<section id="cx-count4">
+<h3>How often does it happen?</h3>
+<p>So far we forced the bad order. Now two requests start together, and nobody holds them in an order. We tried three ways to treat the copy, each with two kinds of pairs: two renames, and a rename with a load. The test database has 992 users with chats, and each of them got one trial. At the start Redis holds no copy of the user's list. To see bad orders in a short test, we put small random waits before each request and between its two steps. Then we counted the copies that did not match the database:</p>
+<div class="tw"><table class="cx-t"><thead><tr><th>what a rename does to the copy</th><th class="n">two renames together</th><th class="n">a rename and a load together</th></tr></thead><tbody>
+<tr><td>deletes it before COMMIT</td><td class="n">0 of 992</td><td class="n">828 of 992</td></tr>
+<tr><td>overwrites it after COMMIT</td><td class="n">160 of 992</td><td class="n">183 of 992</td></tr>
+<tr class="on"><td>deletes it after COMMIT, the right way</td><td class="n">0 of 992</td><td class="n"><b>162 of 992</b></td></tr>
+</tbody></table></div>
+<p>The first way goes wrong with a load, most of the time. The second goes wrong with both kinds of pairs. The third goes wrong only with a load, but that is enough, and it is what Emma's app does. <b>The right way is not enough:</b> section 5 shows how it goes wrong.</p>
+<p class="small">Two renames that only delete give 0, because nobody stores anything. How large the other numbers are depends on our waits, and 183 against 162 is chance: when we ran it again, both were 182. So do not carry them to your product. Without the waits, the last two lines had 0 everywhere: a quiet test can miss these mistakes.</p>
+<div class="cx-recap"><div class="k">So far</div><p>Commit first, then delete, and do not overwrite. <b>Next:</b> why does the right way still leave wrong copies?</p></div>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="cx-stale">
+<h2><span class="num">5</span>The stale set: how the deleted copy came back</h2>
+<p class="cx-def"><b>Stale set</b>: a slow request stores an old answer in the cache after the copy was deleted.</p>
+<p>("Set" is the command SET.) First, <b>why was there no copy?</b> Emma has just started the chat "A poem" on her laptop. That change deleted the copy of her list, as it should: Redis answered 1. So the next request for the list must ask PostgreSQL. It comes from her phone, which refreshes the list by itself.</p>
+<p>Here is what follows, step by step. Request 1 loads the list for her phone. Request 2 is the rename, on her laptop:</p>
+<ol class="sx" id="cx-sx-stale">
+<li><b>Request 1 looks in Redis:</b> a miss, because of the new chat.</li>
+<li><b>Request 1 asks PostgreSQL</b> and gets "Cooking rice". Then it is slow: the program on our server that handles request 1 is busy with something else. It holds the answer in its hand.</li>
+<li><b>Request 2 writes "Brown rice"</b>, and it is committed.</li>
+<li><b>Request 2 deletes the copy.</b> Redis answers 0: there was nothing to delete.</li>
+<li><b>Request 1 goes on and stores what it has in its hand:</b> "Cooking rice".</li>
+<li><b>We wait for one minute.</b> Nothing changes.</li>
+<li><b>Emma opens the list:</b> a hit, with the old title.</li>
+</ol>
+<p><b>The puzzle is solved.</b> The copy did not come back. The first delete, for the new chat, removed a real copy. The second, for the rename, found nothing: the next copy was still on its way. A delete can only remove what is there. We asked Redis how long this copy will live (the command is <code>TTL chats:1</code>, for "time to live"). It answered −1, which means: no end is set.</p>
+<p>You have seen this shape before. In lesson 9 a request read 90, computed, and wrote over a newer value. Here it is the same: read, wait, write something old. PostgreSQL does not stop it: a plain SELECT takes no lock that would make the rename wait. The request could take one (<code>SELECT ... FOR UPDATE</code>, lesson 9) and hold it until Redis has answered, but then a rename that comes in the meantime would wait for Redis too.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="cx-fig-stale">
+<div class="cx-ttl">The delete comes before the copy that it should remove</div>
+<div class="cx-fig" id="cx-tl-stale"></div>
+<div class="an-ctl" id="cx-ctl-stale"></div>
+<p class="cx-cap">Drawn as in section 4. The thick line beside request 1: the time in which it holds an answer that it has not stored yet. The last arrow is Emma on her laptop again, on the connection of request 2.</p>
+</div></div></div></div>
+
+<section id="cx-ttl">
+<h3>Repair 1: an end date for every copy</h3>
+<p>Give each copy a <b>time to live</b>, or <b>TTL</b>: a number of seconds after which Redis removes it by itself. In the program of section 2 it is one more argument:</p>
+<pre class="cx-code">cache.set(key, json.dumps(rows), ex=300)     <span class="c"># this copy ends after 300 seconds</span></pre>
+<p>The same bad order can still happen. But now the old title is gone five minutes after it was stored, and does not stay for ever. We checked it with a short life of 5 seconds: the old title was there right after the bad step, and after 5.1 seconds the copy was gone.</p>
+<p>How long should it be? <b>The TTL is the age that you accept.</b> A short one means more misses, a long one means old answers for longer. An example: a user has the app open, and it asks for her list once a minute.</p>
+<ul>
+<li>With 300 seconds, a copy sees about 5 requests, and the first of them is the miss: one in 5. And a mistake lasts five minutes at most.</li>
+<li>With 3,600 seconds, about one in 60 is a miss, but a mistake can last an hour.</li>
+</ul>
+<p>We take 300: four of five requests are saved already, and for chat titles five minutes are acceptable: an old title annoys, but nothing is lost. (The time counts from the store, and a hit does not start it again. If a request held its answer for some seconds before it stored it, the copy is older by these seconds.)</p>
+<p>The TTL also catches mistakes that you have not thought of. If the program dies between COMMIT and the delete, or if a colleague changes a title by hand, no delete is ever sent. So give every copy a TTL, whatever else you do.</p>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="cx-lease">
+<h3>Repair 2: a ticket, so that an old answer is refused</h3>
+<p>Can we refuse the late answer? Redis would have to know that something was deleted in the meantime. So let there be something to delete. After a miss, the request leaves a <b>ticket</b> at the key: a text that only it knows. Later it may store its answer only if its own ticket is still there.</p>
+<ol class="sx" id="cx-sx-ticket">
+<li><b>Request 1 looks in Redis:</b> a miss.</li>
+<li><b>Request 1 leaves ticket A</b> at the key.</li>
+<li><b>Request 1 asks PostgreSQL,</b> gets "Cooking rice", and is slow.</li>
+<li><b>Request 2 writes "Brown rice"</b>, and it is committed.</li>
+<li><b>Request 2 deletes the key,</b> as before. This time Redis answers 1: the ticket is gone.</li>
+<li><b>Request 1 wants to store "Cooking rice", if ticket A is still there.</b> It is not, so Redis refuses. Redis compares and stores in <i>one</i> step: no delete can slip in between.</li>
+<li><b>The next request misses,</b> as it should.</li>
+<li><b>It leaves ticket B.</b></li>
+<li><b>It reads "Brown rice".</b></li>
+<li><b>Ticket B is still there,</b> so Redis stores the new list.</li>
+</ol>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="cx-fig-ticket">
+<div class="cx-ttl">The delete takes the ticket away, and the old answer is refused</div>
+<div class="cx-fig" id="cx-tl-ticket"></div>
+<div class="an-ctl" id="cx-ctl-ticket"></div>
+<p class="cx-cap">The same requests as in the figure before. Steps 7 to 10 are the next time that somebody opens the list; to save a column we let request 2's connection do it.</p>
+</div></div></div></div>
+
+<section id="cx-lease-prog">
+<p>This idea is called a <b>lease</b>. Facebook described it in 2013 for the same problem. In Redis it takes two options of SET that you have not seen: <code>NX</code> stores only if the key is empty, and <code>IFEQ</code> stores only if the value there now is equal to the one you name. This is what Redis answered in our run:</p>
+<div class="tw"><table class="cx-t"><thead><tr><th>step</th><th>command</th><th>Redis answers</th></tr></thead><tbody>
+<tr><td>2</td><td><code>SET chats:1 "ticket A" NX EX 10</code></td><td><code>OK</code>, the key was empty</td></tr>
+<tr><td>5</td><td><code>DEL chats:1</code></td><td><code>1</code>, the ticket is removed</td></tr>
+<tr><td>6</td><td><code>SET chats:1 '...' IFEQ "ticket A" EX 300</code></td><td><code>(nil)</code>, nothing was stored</td></tr>
+</tbody></table></div>
+<p>(<code>EX</code> is the time to live in seconds.) Put this function in place of <code>chat_list</code> in section 2. <code>rename</code> stays as it is:</p>
+<pre class="cx-code">@@FILE chat_list_ticket.py@@</pre>
+<p>A request that finds somebody else's ticket asks the database for itself, and its store is refused. That costs a query and stores nothing. What if the query takes longer than the ticket lives? Then the ticket is gone, and the answer is not stored. The user still gets it, and the next request tries again. The ticket ends after 10 seconds, so a program that dies does not leave it behind for long.</p>
+<p><b>Why this is safe.</b> The comparison and the store are one command, and Redis does one command at a time. If Python compared and then stored, the delete could come between the two, and we would be back at the start. Three conditions remain:</p>
+<ul>
+<li><b>Leave the ticket first, then read.</b> In the other order a rename could fall in between: the ticket would stay, and the old list would be stored.</li>
+<li><b>The read must see the newest commits.</b> Otherwise it can bring an old title although no rename comes in between. An ordinary SELECT sees them.</li>
+<li><b>The rename still commits first, then deletes.</b> If it deleted first, a load could leave its ticket, read the old title and store it, all before the COMMIT.</li>
+</ul>
+<details class="cx-why"><summary>Which reads do not see the newest commits?</summary><p>A REPEATABLE READ transaction that ran its first query earlier (lesson 9). And a second database server that is a little behind (lesson 13): ask the one that takes the changes.</p></details>
+<p class="small"><code>ifeq=</code> is <code>IFEQ</code> in this Python client, which prints a warning that the argument is still experimental. <code>IFEQ</code> needs Redis 8.4 or newer, or Valkey 8.1 (a program that began as a copy of Redis; we ran only Redis). For older ones, A3 in the {{Advanced|#t-adv}} tab has a small script that does the same.</p>
+</section>
+
+<section id="cx-count5">
+<h3>Counted</h3>
+<p>The trials of section 4 again: a rename and a load start together, no copy at the start, the same waits. The first line is the one that you know.</p>
+<div class="tw"><table class="cx-t"><thead><tr><th>what the app does</th><th class="n">wrong copies right after the trial</th><th>and later</th></tr></thead><tbody>
+<tr><td>delete after COMMIT, no TTL (Emma's app)</td><td class="n">162 of 992</td><td>they stay</td></tr>
+<tr><td>the same, with a TTL (here 2 seconds)</td><td class="n">167 of 992</td><td>none left 2.5 seconds after the last trial</td></tr>
+<tr class="on"><td>delete after COMMIT, with tickets</td><td class="n">0 of 992</td><td>296 late answers were refused</td></tr>
+</tbody></table></div>
+<p>The counts depend on our waits here too. 162 and 167 are the same thing measured twice: a TTL does not make the mistake rarer, it ends it. The ticket prevents it. (More answers were refused than would have been wrong: if a request reads the <i>new</i> title and the delete comes just after, its ticket is gone too. That only costs a miss.)</p>
+<p><b>Why was the early delete of section 4 so much worse (828)?</b> A wrong copy needs a read before the COMMIT (step 2 before step 3 of Emma's story) and a store after the delete (step 5 after step 4). The two orders side by side:</p>
+<ul>
+<li><b>Commit first:</b> read, COMMIT, delete, store. Both must fall between the read and the store, so only a slow load does it.</li>
+<li><b>Delete first:</b> delete, read, store, COMMIT. A quick load fits in between.</li>
+</ul>
+<p>Without our waits, Emma's app made no wrong copy in 992 trials. The mistake needs a slow moment between reading and storing. A product with millions of requests has such moments every day.</p>
+<p><b>Which repair do you need?</b> The TTL always. For chat titles it is enough, as we said: five minutes annoy, but nothing is lost. Add the ticket when an old answer for the length of a TTL would hurt. Say Karim has just paid for the pro plan, and the app goes on calling him a free user.</p>
+<p class="small">Another way to refuse an old answer is a version number in the key, <code>chats:1:v7</code>, which every rename raises. The current number lives in a counter in Redis, or in a column of the user's row, if the request reads that row anyway. A slow request read the number at its start, so it stores under the old one, where nobody looks. It left 0 wrong copies too. A3 in the {{Advanced|#t-adv}} tab has the code, and shows why deleting twice does not close the hole: a request can be slower than the second delete.</p>
+<div class="cx-recap"><div class="k">So far</div><p>A TTL ends every mistake after a while; a ticket prevents this one, if the list is read fresh, after the ticket. <b>Next:</b> even a correct cache is a little behind. When is that all right?</p></div>
+</section>

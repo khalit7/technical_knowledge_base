@@ -1,4 +1,4 @@
-// ---- Section 3: the results table of the measured stale-set race (two clients, Postgres 16.2, Redis 8.8, 400 trials per strategy) ----
+// ---- A3: the results table of the measured stale-set race (two clients, Postgres 16.2, Redis 8.8, 400 trials per strategy) ----
 // The step-by-step replay of one trial is the 3D stage Fig. 2 (36_js_sc_race.js).
 (function(){
   const RC=CA.race;if(!document.getElementById('rd-race-tbl'))return;

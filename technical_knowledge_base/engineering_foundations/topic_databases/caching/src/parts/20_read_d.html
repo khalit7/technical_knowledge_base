@@ -1,125 +1,88 @@
-<div class="s3sp"><div class="s3L">
-<section id="rd-s3">
-<h2>3. Patterns and invalidation: who fills the copy, and who retires it</h2>
-<h3 id="rd-pat">The patterns: who reads and writes the cache</h3>
-<p>Five patterns differ only in who talks to whom on a read and on a write. Pick one: <b>solid</b> arrows happen inside the request, <b>dashed</b> ones later; the numbers are the order.</p>
-
-<p class="small mute">"There are only two hard things in computer science: cache invalidation and naming things" is attributed to Phil Karlton ({{Martin Fowler's note|https://martinfowler.com/bliki/TwoHardThings.html}}: the attribution is by word of mouth).</p>
-<details class="dp"><summary>The five patterns side by side <span class="mute">(reference)</span></summary><div class="b"><div class="tw"><table>
-<tr><th>Pattern</th><th>On a read</th><th>On a write</th><th>Trade-off</th></tr>
-<tr><td><b>Cache-aside</b> (lazy loading)</td><td>App checks the cache; on a miss it reads the database and fills the cache</td><td>App writes the database, then deletes the cache entry</td><td>The default. Simple, caches only what is read; the first read after a change is slow</td></tr>
-<tr><td><b>Read-through</b></td><td>The cache library loads missing entries from a function you give it</td><td>As cache-aside</td><td>Same behaviour, less app code; the loader is one place to add coalescing (section 7)</td></tr>
-<tr><td><b>Write-through</b></td><td>As cache-aside</td><td>Write cache and database together, synchronously</td><td>Reads after writes are fresh; every write pays twice, and you cache data nobody may read</td></tr>
-<tr><td><b>Write-behind</b> (write-back)</td><td>From the cache</td><td>Write the cache now, flush to the database later in batches</td><td>Fast writes, absorbs bursts; a cache crash loses acknowledged writes. Rarely right for user data</td></tr>
-<tr><td><b>Write-around</b></td><td>As cache-aside</td><td>Write the database only; let the entry expire</td><td>For data written often and read rarely</td></tr>
-</table></div>
-<p>Cache-aside for "load a conversation", with redis-py:</p>
-<pre class="sql">def get_chat(chat_id):
-    key = f"chat:{chat_id}:v1"            <span class="c"># version the key so a format change cannot read old entries</span>
-    hit = r.get(key)
-    if hit is not None:
-        return json.loads(hit)
-    chat = db_load_chat(chat_id)          <span class="c"># the slow path: a Postgres query</span>
-    r.set(key, json.dumps(chat), ex=300)  <span class="c"># TTL 300 s bounds how stale it can ever be</span>
-    return chat
-
-def rename_chat(chat_id, title):
-    db_rename_chat(chat_id, title)        <span class="c"># 1. write the source of truth (commit)</span>
-    r.delete(f"chat:{chat_id}:v1")        <span class="c"># 2. then delete, never update, the cached copy</span></pre></div></details>
-
+<section id="cx-worth">
+<h2>When is a copy worth it?</h2>
+<p>We have taken a lot of trouble for Emma's chat list. Was it worth it? Here is what three answers cost on the big database, with and without the copy:</p>
+<div class="tw"><table class="cx-t"><thead><tr><th>the answer</th><th class="n">pages PostgreSQL visits</th><th class="n">time in PostgreSQL (rough)</th><th class="n">time of a GET (rough)</th></tr></thead><tbody>
+<tr><td>a list of six chats, <b>no index</b> on <code>user_id</code></td><td class="n">8,129</td><td class="n">22 ms</td><td class="n">0.01 ms</td></tr>
+<tr class="on"><td>the same list, with an index on (<code>user_id</code>, <code>started_at</code>)</td><td class="n">9</td><td class="n">0.02 ms</td><td class="n">0.01 ms</td></tr>
+<tr><td>tokens used by user 778, with the indexes that it needs</td><td class="n">74,104</td><td class="n">90 ms</td><td class="n">0.01 ms</td></tr>
+</tbody></table></div>
+<p>(Everything ran on one computer and from memory. Over a network, both a query and a GET take longer, by about the same: the time on the way.)</p>
+<p>The first line looks like a case for a cache. The second shows that it was a case for an index. <b>A cache would have hidden the slow query</b>, and on the day the cache is emptied, every list would read 8,129 pages again. With the index, the copy saves next to nothing for one request. So for Emma's list alone, no. It pays only when there are so many requests that the server cannot keep up with them. The third line is different: the query already has its indexes and is still dear, many people may look at the same number, and it may be a minute old.</p>
+<p>So the order is:</p>
+<ol>
+<li><b>First the query and its index.</b> No copy, no trouble with copies.</li>
+<li><b>Then ask three questions.</b> Is the answer dear? Is the same answer wanted often? May it be a little old? Three times yes: cache it.</li>
+<li><b>Then test the empty cache.</b> The product must be <i>correct</i> with nothing in Redis, because everything there may disappear. And it must <i>survive</i> that: in section 3, an empty cache meant 20 times as many queries. Three things help: limit how many queries run at once, use single flight, and store the most wanted answers before you let the users in.</li>
+</ol>
+<p>If something is lost when Redis is emptied, it was not a cache. It was your only copy.</p>
 </section>
-</div><div class="s3R"><div class="s3side">
-<div class="fig" id="rd-pat-card">
-<h4>Cache-aside is the default because the app, not the cache, decides what to fill and when to retire</h4>
-<div class="seg" id="rd-pat-mode"><button data-m="aside" class="on">Cache-aside</button><button data-m="through">Read-through</button><button data-m="wthrough">Write-through</button><button data-m="behind">Write-behind</button><button data-m="around">Write-around</button></div>
-<div class="rd-svg" id="rd-pat-svg"></div>
-<div class="an-cap" id="rd-pat-cap"></div>
+
+<section id="cx-real">
+<h2>In a real system</h2>
+<div class="cx-ml"><div class="k">Semantic caching: a cache that can give the wrong answer</div>
+<p>An answer of a language model is dear, so people want to cache it. But two users hardly ever type exactly the same question, so the key almost never matches. A <b>semantic cache</b> therefore compares by meaning. A small model turns each question into a list of numbers, and a score says how close two lists are (1 is the same). If the score is above a limit that you set, the stored answer of the other question is returned.</p>
+<div class="tw"><table class="cx-t"><thead><tr><th>stored question</th><th>new question</th><th class="n">score</th><th>same answer?</th></tr></thead><tbody>
+<tr><td>Can I cancel my order?</td><td>Can I cancel my order after it has shipped?</td><td class="n">0.917</td><td><b>no</b></td></tr>
+<tr><td>Flights from New York to Paris</td><td>Flights from Paris to New York</td><td class="n">0.997</td><td><b>no</b></td></tr>
+<tr><td>What is your refund policy?</td><td>How do refunds work?</td><td class="n">0.735</td><td>yes</td></tr>
+</tbody></table></div>
+<p>The two wrong pairs score higher than the right one. No limit can separate them. On 40,430 pairs of real questions from Quora, a limit of 0.90 found 42% of the pairs that people had marked as the same question. It also accepted 6% of the pairs that they had marked as different, and each of those would be a wrong answer. (That is 6% of the <i>different</i> pairs, not of the hits. How many of your hits are wrong depends also on how often your users really repeat a question.)</p>
+<p>A copy can be wrong in two ways. The other caches of this lesson can give you an <i>old</i> answer to <i>your</i> question. This one can give you the answer to <i>another</i> question, and no TTL ends that. Use it rarely: for questions like those of a help page, where a wrong answer does little harm. Keep one per customer: a stored answer can contain what only that customer may see. And check it as you would check a model: take a sample of its hits, and count how many got the answer to another question. A12 in the {{Advanced|#t-adv}} tab has the whole measurement.</p></div>
+<div class="cx-ml"><div class="k">Four caches that you already use</div>
+<ul>
+<li><b>PostgreSQL's own memory</b> keeps copies of pages (the shared buffers of {{lesson 4|n:3cd5c17b0d0d8102bc1fd11b22606e1a}}). It keeps them correct by itself, but it does not keep answers: the same query is computed again.</li>
+<li><b>The browser</b> keeps responses of your server for as long as the server allows ({{HTTP|n:3c65c17b0d0d811bb035fa3f158b0889}}). You cannot reach in and delete.</li>
+<li><b>The KV cache</b> of a language model keeps the work already done for the tokens so far ({{Topic: inference-and-serving|n:3c65c17b0d0d81c08b3bc95ff45c7b13}}).</li>
+<li><b>Prompt caching</b> reuses that work when two requests begin with the same text; providers charge less for it ({{Context engineering|n:3f15c17b0d0d811292cee46514370431}}). Neither of the last two changes what the model answers.</li>
+</ul></div>
+</section>
+
+<section id="cx-end">
+<h2>Summary for later</h2>
+<p><b>The puzzle, answered.</b> <i>How can a deleted copy come back?</i> It had not been stored yet. The new chat had emptied the place. Her phone then read the old title before the rename, and stored it after the rename's delete. With no TTL it stays.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<div class="tw"><table class="cx-t"><tbody>
+<tr><td><b>1 The cache</b></td><td>Copies of answers in a quicker place. Redis: a dict that runs as its own program. It helps because a few keys get many of the requests.</td></tr>
+<tr><td><b>2 Cache-aside</b></td><td>Look in the cache; after a miss ask the database and store the answer.</td></tr>
+<tr><td><b>3 Hit rate</b></td><td>The database sees requests × (1 − hit rate): from 90% to 95% halves its work. The slow requests stay slow.</td></tr>
+<tr><td><b>4 Invalidation</b></td><td>Commit first, then delete. Delete, do not overwrite: two writers may arrive in the wrong order.</td></tr>
+<tr><td><b>5 The stale set</b></td><td>Read, wait, store something old. A TTL ends it; a ticket, or lease, refuses it. Wrong copies: 162 of 992 without a TTL, and they stay; 167 with one, and later none; 0 with a ticket. (162 and 167 depend on our waits.)</td></tr>
+<tr><td><b>6 How old may it be?</b></td><td>The TTL is the age that you accept. Show credits from a cache if you like; never charge from it.</td></tr>
+<tr><td><b>7 Eviction</b></td><td>LRU throws out what was used longest ago, LFU what was used least. Set <code>maxmemory</code> and <code>allkeys-lru</code>.</td></tr>
+<tr><td><b>8 The stampede</b></td><td>200 requests, 200 queries. Single flight: one asks, the others wait. A random part in the TTL spreads the ends of many copies.</td></tr>
+</tbody></table></div>
+<p class="cx-slogan">A cache is a copy that can be wrong.</p>
+<p><b>What do you do when?</b></p>
+<div class="tw"><table class="cx-t"><thead><tr><th>what you see</th><th>what to do</th><th>section</th></tr></thead><tbody>
+<tr><td>one slow query</td><td>its index first; no cache</td><td>When is a copy worth it?</td></tr>
+<tr><td>a dear answer, wanted often, that may be a minute old</td><td>cache-aside with a TTL, and delete after COMMIT</td><td>2, 4, 5</td></tr>
+<tr><td>an old value for a whole TTL would hurt</td><td>add the ticket</td><td>5</td></tr>
+<tr><td>money, or who may open a chat</td><td>ask the database</td><td>6</td></tr>
+<tr><td>many equal queries at the same moment</td><td>single flight</td><td>8</td></tr>
+<tr><td>Redis answers with an error when it stores</td><td>look at <code>maxmemory-policy</code></td><td>7</td></tr>
+</tbody></table></div>
+<details class="cx-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="cx-t"><tbody>
+<tr><td>key, value</td><td>the name of an entry in Redis, and the text stored under it</td></tr>
+<tr><td>hit, miss</td><td>the copy was there; it was not</td></tr>
+<tr><td>stale</td><td>a copy that no longer matches the original</td></tr>
+<tr><td>TTL</td><td>time to live: the seconds after which Redis removes a copy by itself</td></tr>
+<tr><td>ticket, lease</td><td>a text left at an empty key; only its owner may store, and only while it is still there</td></tr>
+<tr><td>LRU, LFU</td><td>throw out the least recently, or the least frequently, used copy</td></tr>
+<tr><td>single flight</td><td>equal questions at the same time are asked once</td></tr>
+<tr><td>semantic cache</td><td>a cache whose key is the meaning of a question</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> A cache takes repeated questions away from the server. It does not help with new data that must be written, or with questions that are all different. When one server is still not enough, you need more of them. That is lesson 13, {{Scaling a database|n:3ef5c17b0d0d81f0aaceee1e21b972be}}.</p>
+</section>
+
+<section id="cx-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="cx-qa"><summary>How do you keep a cache and a database in step?</summary><p>Not completely: a copy is always a little behind, so I first ask how old it may be. The app changes the database, commits, and then deletes the cached copy. Every copy has a TTL, which bounds all the cases where the delete is missing or comes too early. If a slow reader could store an old value after the delete, and that would hurt, I add a lease: a reader leaves a ticket after a miss, the delete removes it, and a store without a valid ticket is refused. Decisions about money go to the database.</p></details>
+<details class="cx-qa"><summary>Delete or update the cached value, and when?</summary><p>Delete, after the commit. Before the commit, a reader can miss, read the old row and store it again. Updating goes wrong with two writers: they may reach the database in one order and the cache in the other, and the older value stays. Two deletes give the same result in any order.</p></details>
+<details class="cx-qa"><summary>What is a cache stampede and how do you stop it?</summary><p>A popular entry ends, and all requests that want it miss together and send the same query. In our test 200 requests sent 200 queries. Single flight inside each program lets one ask and the others wait; the query runs on its own, so that it goes on when the first caller gives up. Across programs, a lease in Redis (the ticket) does the same: one gets it and asks, the others wait and look again. If many entries end together, add a random part to the TTL.</p></details>
+<details class="cx-qa"><summary>LRU or LFU?</summary><p>LRU throws out what was used longest ago, LFU what was used least often. LFU is better when some keys are steady favourites and a scan reads many others once; LRU adapts faster when the favourites change, because old counts do not protect old favourites. I would start with <code>allkeys-lru</code> and compare hit rates on my own traffic. More important than the choice: Redis's default throws out nothing, and refuses to store when it is full.</p></details>
+<details class="cx-qa"><summary>When would you not add a cache?</summary><p>When the query is slow only because an index is missing; when each answer is wanted once; when it may not be old, as for payments; and when the query is already about as cheap as asking the cache. A cache adds a second place that can be wrong and a second server that can fail. The app then needs a short time limit and must ask the database, and the database must survive that.</p></details>
+<p class="cx-src">Runs: PostgreSQL 18.7 and Redis 8.12.2 on one computer; programs and records are in the page's <code>src/lesson12/</code>. Section 4 and 5: forced orders, then 992 free trials for each way (one recorded set; in another set the counts of wrong copies differed by up to 91 of 992, the zeros were zeros). Section 1: 4,878,048 messages of people in the generated database; Wikipedia: 15 September 2026, 12:00 to 13:00 UTC, {{Wikimedia pageviews|https://dumps.wikimedia.org/other/pageviews/2026/2026-09/}}. The lease: {{Nishtala et al., Scaling Memcache at Facebook, 2013|https://www.usenix.org/system/files/conference/nsdi13/nsdi13-final170_update.pdf}}. NX, IFEQ, EX: {{Redis, SET|https://redis.io/docs/latest/commands/set/}} and {{Valkey, SET|https://valkey.io/commands/set/}}. Policies and the default: {{Redis, Key eviction|https://redis.io/docs/latest/develop/reference/eviction/}}. Tasks and shield: {{Python, asyncio|https://docs.python.org/3/library/asyncio-task.html#shielding-from-cancellation}}. Semantic scores: our run of October 2026 with the model all-MiniLM-L6-v2 on the Quora Question Pairs.</p>
+</section>
 </div>
-</div></div></div>
-<section id="rd-s3-inv">
-<h3>Why invalidation is hard</h3>
-<p>Ada renames her chat "Trip plan" to "Trip plan v2". Postgres holds the new title; the cache still holds the old one. A cache makes a second copy of a fact, and two copies of a fact is a small distributed system. Five questions must each have an answer, and every caching bug is one left unanswered: <b>what</b> invalidates this entry, <b>who</b> knows it must happen, <b>how</b> the message gets there, <b>what if</b> it is lost or reordered, and <b>how would you notice</b>.</p>
-<div class="tw"><table>
-<tr><th>Method</th><th>How it works</th><th>What it costs</th><th>When not to use it</th></tr>
-<tr><td><b>TTL</b></td><td>Every entry expires a fixed time after it was written (<code>SET key value EX 300</code>)</td><td>Stale for up to the whole TTL even right after a change; a miss at expiry even if nothing changed</td><td>Alone, for anything a user just changed and expects to see (read-your-writes)</td></tr>
-<tr><td><b>Explicit delete</b></td><td>The code that writes Postgres deletes the cache key right after the commit</td><td>The writer must know every key derived from the row; a forgotten path (an admin script, a migration) fails silently; races (below)</td><td>When many caches in many services derive from one row: use events</td></tr>
-<tr><td><b>Event-driven</b></td><td>Postgres's change stream (logical replication, read by a tool such as Debezium) or an outbox table feeds a consumer that deletes affected keys</td><td>A pipeline to run; at-least-once delivery and lag of its own; still needs a TTL</td><td>Small systems with one writer path: explicit delete is simpler</td></tr>
-<tr><td><b>Versioned keys</b></td><td>The key contains a version (<code>chat:42:v7</code>); a write bumps it, so readers stop asking for the old key, which ages out</td><td>One extra lookup for the current version; old entries use memory until evicted</td><td>When the version itself cannot be read cheaply and reliably</td></tr>
-</table></div>
-<p>Whatever the method, keep a TTL underneath: it is the only mechanism that also repairs the bugs of the others. Facebook runs the event-driven kind at the largest scale on record: daemons called mcsqueal read the committed SQL on every database, extract the cache deletes embedded in it and broadcast them to every cache cluster in the region; "only 4% of all deletes issued result in the actual invalidation of cached data" ({{Nishtala et al., Scaling Memcache at Facebook, NSDI 2013|https://www.usenix.org/system/files/conference/nsdi13/nsdi13-final170_update.pdf}}). The outbox and change data capture are taught on {{Streams and events|n:43e5c17b0d0d81a98a3febbb84097498}}.</p>
-<p><b>Delete, do not update.</b> Putting the new value into the cache on a write works with one writer and breaks with two: they can commit in one order and reach the cache in the other, leaving the older value cached until the TTL. Two real writers renaming the same chat, each setting the cache after its commit with a small random delay, left the cache disagreeing with Postgres in <span class="nv" data-n="race.strategies.set_on_write.stale_share" data-f="pct"></span> of <span class="nv" data-n="race.trials" data-f="int"></span> trials <span class="meas">measured</span>. A delete is idempotent and order-free, which is why Facebook's write path deletes ("We choose to delete cached data instead of updating it because deletes are idempotent", same paper).</p>
-</section>
-<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="rd-race-card">
-<div class="small mute" style="margin-bottom:4px">Fig. 2 · a measured race, step by step <span class="meas">measured</span></div>
-<div id="rd-race-svg"></div>
-<div class="an-ctl" id="rd-race-ctl"></div>
-<p class="small mute" style="margin:6px 0 0">One row per recorded event, in order (rows evenly spaced; the times on the left are as recorded). Orange is the old title, green the new; the gold bar is the reader's pause.</p>
-</div></div></div><div class="s3L">
-<section id="rd-race">
-<h3 id="rd-race-h">The race that delete alone does not close</h3>
-<p>The window: a slow reader fills a value it read <b>before</b> the writer's commit, <b>after</b> the writer's delete, and the old title stays cached for the whole TTL: a <dfn id="g-staleset">stale set</dfn>, in Facebook's words. Predict before it plays: which of the four strategies can still lose? Fig. 2 replays real trials (two Python clients, the local Postgres 16.2 and Redis 8.8, timestamps as recorded); the same trial number has the same delays under every strategy.</p>
-<p class="sxh">Fig. 2: a delete cannot revoke a fill already on its way; a lease or a version can</p>
-<div class="seg" id="rd-race-mode"><button data-m="delete" class="on">Delete on write</button><button data-m="lease">With a lease</button><button data-m="version">Versioned keys</button><button data-m="double_delete">Delayed double delete</button></div>
-<div class="small mute" id="rd-race-trial">Trial 5 of 400: reader pause 5.87 ms, writer start 2.40 ms, timestamps as recorded by the two clients.</div>
-<ol class="sx" id="sx-race-delete">
-<li><b>0.21 ms &middot; Reader misses.</b> It asks Redis for chat 42's title; the key is empty, so it must go to Postgres.</li>
-<li><b>0.33 ms &middot; Reader reads the OLD title.</b> Postgres returns "Trip plan": the writer has not committed yet. Then the reader is delayed 5.87 ms (a garbage-collection pause, a busy CPU, a slow hop).</li>
-<li><b>3.78 ms &middot; Writer commits "Trip plan v2".</b> From this instant any cached "Trip plan" is wrong.</li>
-<li><b>3.94 ms &middot; Writer deletes the key.</b> After its commit, as cache-aside says. But the key is already empty: this delete removes nothing, and the slow reader still holds the old value.</li>
-<li><b>8.52 ms &middot; Reader fills the OLD title: a stale set.</b> The slow reader wakes and writes the value it read before the commit. Redis says "Trip plan" while Postgres says "Trip plan v2", and will for the whole 300-second TTL.</li>
-</ol>
-<ol class="sx" id="sx-race-lease" hidden>
-<li><b>0.48 ms &middot; Reader misses.</b> The key is empty.</li>
-<li><b>0.99 ms &middot; Reader takes a lease.</b> Redis hands it token #1: only the holder of this token may fill the key, and only while it is still valid.</li>
-<li><b>1.29 ms &middot; Reader reads the OLD title.</b> Still "Trip plan"; then the same 5.87 ms delay.</li>
-<li><b>4.40 ms &middot; Writer commits "Trip plan v2".</b> Any cached "Trip plan" is now wrong.</li>
-<li><b>4.71 ms &middot; Writer deletes the key and the lease.</b> One DEL removes both. The slow reader's token is now void.</li>
-<li><b>8.01 ms &middot; Fill refused.</b> The Lua script finds the reader's lease gone and refuses the write. The key stays empty; the next reader misses and reads the new title from Postgres.</li>
-</ol>
-<ol class="sx" id="sx-race-version" hidden>
-<li><b>0.32 ms &middot; Reader misses on the current version.</b> It first reads the version counter (v0) and asks for that version's key: empty, so it goes to Postgres.</li>
-<li><b>0.44 ms &middot; Reader reads the OLD title.</b> Then the same 5.87 ms delay.</li>
-<li><b>3.95 ms &middot; Writer commits "Trip plan v2".</b> Any cached "Trip plan" is now wrong.</li>
-<li><b>4.09 ms &middot; Writer bumps the version.</b> After its commit the writer increments the counter. Every reader from now on asks for v1's key, which is empty, so it reads the new title from Postgres.</li>
-<li><b>9.41 ms &middot; Reader fills an old version.</b> The slow reader writes "Trip plan" under v0's key. Nobody asks for that key any more: harmless, and it ages out with its TTL.</li>
-</ol>
-<ol class="sx" id="sx-race-double_delete" hidden>
-<li><b>0.21 ms &middot; Reader misses.</b> This is a different trial (the first one double delete lost): the reader will pause 93.64 ms.</li>
-<li><b>0.33 ms &middot; Reader reads the OLD title.</b> Then the long pause begins.</li>
-<li><b>10.46 ms &middot; Writer commits "Trip plan v2".</b> Any cached "Trip plan" is now wrong.</li>
-<li><b>10.66 ms &middot; Writer deletes the key.</b> The key is empty; nothing is removed.</li>
-<li><b>69.21 ms &middot; Writer deletes again, 50 ms later.</b> The second delete would remove a stale value filled in the last 50 ms. This reader is slower than that: it has not filled yet.</li>
-<li><b>94.70 ms &middot; Reader fills the OLD title anyway.</b> Two deletes, still a stale set for the whole TTL: any reader slower than the delay wins.</li>
-</ol>
-
-<p><b>Over <span class="nv" data-n="race.trials" data-f="int"></span> trials per strategy</b>, with timings forced to overlap (the reader pauses 0 to 10 ms in 90% of trials and 10 to 100 ms in 10%; the writer starts 0 to 10 ms in) <span class="meas">measured</span>: delete on write left <span class="nv" data-n="race.strategies.delete.stale" data-f="int"></span> stale, a lease and versioned keys <b>0</b>.</p>
-<div class="tw"><table id="rd-race-tbl"></table></div>
-<p class="small mute">The stale shares are a property of these forced timings, not a production rate: in production the window is rare per request, but a busy key gets millions of requests, and one stale set leaves a wrong value for the whole TTL. The point is the zeros.</p>
-<p><b>A <a href="#g-lease">lease</a></b> is Facebook's fix: "The lease is a 64-bit token bound to the specific key the client originally requested. The client provides the lease token when setting the value in the cache... Verification can fail if memcached has invalidated the lease token due to receiving a delete request for that item." The writer's delete revokes the slow reader's lease, so its old value is refused. The same token tames stampedes (section 7). Redis has no built-in lease, but a few lines emulate it. <b>Costs:</b> a second key per miss and a script call; a client that dies holding a lease blocks fills of that key until the lease expires (10 seconds here, as in the paper). <b>When not to:</b> keys never written while being read (static configuration), or whose staleness for one TTL is harmless.</p>
-<p><b>Versioned keys</b> need no new primitive: the writer commits, then bumps the version (after the commit, never before, so any reader that sees the new version also reads the new row); a slow reader can only fill an old version nobody reads any more. Or take the version from the database row the caller already holds (an <code>updated_at</code> column), as HTTP ETags do (section 9).</p>
-<p><b>Delayed double delete</b>, the folk fix, deletes after the commit and again a little later (here 50 ms), hoping the slow reader has filled by then. It narrows the window but cannot close it: any reader slower than the delay still wins, as <span class="nv" data-n="race.strategies.double_delete.stale" data-f="int"></span> of <span class="nv" data-n="race.trials" data-f="int"></span> trials showed <span class="meas">measured</span>. Cheap, better than nothing, not a guarantee.</p>
-<details class="dp"><summary>The lease and versioned-key code the measurement ran (redis-py, Lua), and the version-counter trap <span class="mute">(depth)</span></summary><div class="b">
-<p>One trap the measurement does not show: if the version counter itself is evicted, readers fall back to version 0 and may find an ancient entry. Give version keys no TTL under a <code>volatile-*</code> policy, or take the version from the database row the caller already holds (an <code>updated_at</code> column), which is how many HTTP caches use ETags (section 9).</p>
-<pre class="sql"><span class="c"># reader, on a miss: take the lease (fails if another client holds it)</span>
-tok = str(r.incr("lease:ctr"))
-if not r.set("lease:" + key, tok, nx=True, px=10_000):
-    time.sleep(0.005); retry()                  <span class="c"># someone else is filling: wait and read again</span>
-value = db.execute("SELECT title FROM chats WHERE id = %s", (42,)).fetchone()[0]
-<span class="c"># fill only while our lease is still valid (one atomic Lua script)</span>
-FILL = r.register_script("""
-  if redis.call('GET', KEYS[2]) == ARGV[1] then
-    redis.call('SET', KEYS[1], ARGV[2], 'EX', 300); redis.call('DEL', KEYS[2]); return 1
-  end
-  return 0""")
-FILL(keys=[key, "lease:" + key], args=[tok, value])
-<span class="c"># writer: commit first, then delete the value AND the lease in one command</span>
-db.execute("UPDATE chats SET title = %s WHERE id = 42", (new,))      <span class="c"># autocommit</span>
-r.delete(key, "lease:" + key)</pre>
-<pre class="sql"><span class="c"># versioned keys. writer: commit, then bump the version (after the commit, never before)</span>
-db.execute("UPDATE chats SET title = %s WHERE id = 42", (new,))
-r.incr("ver:chat:42")
-<span class="c"># reader: ask for the current version's key; a slow reader can only fill an old version nobody reads any more</span>
-v = r.get("ver:chat:42") or b"0"
-key = f"chat:42:v{v.decode()}"</pre></div></details>
-</section>
-</div></div>

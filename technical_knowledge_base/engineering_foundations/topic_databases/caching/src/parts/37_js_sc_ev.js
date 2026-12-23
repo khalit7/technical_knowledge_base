@@ -1,4 +1,4 @@
-// ---- Scene, Fig. 3 (section 5): LRU against LFU on the same 17 requests, a cache of four keys each (renderer v2) ----
+// ---- Scene, Fig. 3 (A5): LRU against LFU on the same 17 requests, a cache of four keys each (renderer v2) ----
 // Illustrative request sequence over three of the real hour's most viewed pages (CA.skew.top: Main_Page, Special:Search, Wikipedia:Featured_pictures)
 // and four pages read once (55% of that hour's pages were). Front row LRU, ordered by last use (left newest; the rightmost is the next victim);
 // back row LFU, box height = uses, ordered by uses (ties: older use leaves first). Each step plays one stretch of requests; hits counted per row.

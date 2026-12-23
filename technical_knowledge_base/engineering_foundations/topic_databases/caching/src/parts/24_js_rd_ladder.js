@@ -1,4 +1,4 @@
-// ---- Section 2: the cache layers on one log-scale ladder, with what a hit avoids ----
+// ---- A2: the cache layers on one log-scale ladder, with what a hit avoids ----
 (function(){
   const box=document.getElementById('rd-lad-svg'),tbl=document.getElementById('rd-lad-tbl');if(!box)return;
   const L=CA.layers,P=CA.pg;

@@ -1,31 +1,146 @@
-<div class="s3sp"><div class="s3L">
-<section id="rd-s2">
-<h2>2. The layers: from the CPU to the browser</h2>
-<p>Read the ladder top to bottom as "where could this answer already be?". Each step down is roughly ten to a hundred times slower than the one above, which is the whole argument for caching.</p>
-
-<details class="dp"><summary>The ladder as a table: what each layer holds, who invalidates it, and the source of each time <span class="mute">(reference)</span></summary><div class="b"><div class="tw"><table id="rd-lad-tbl"></table></div></div></details>
-<p>Four things change as you move outward:</p>
-<ul>
-<li><b>Who invalidates.</b> Hardware keeps CPU caches correct (a coherence protocol called MESI makes cores agree on each 64-byte line); the kernel keeps the page cache correct; Postgres keeps its buffer pool correct (it is the only copy writers change). From the application cache outward, <b>you</b> invalidate, with fewer tools the further out: you can delete a Redis key, ask a CDN to purge (a request that must reach every edge city), but you cannot reach into a browser at all.</li>
-<li><b>Who shares it.</b> A browser cache is one user's; a CDN is everyone's, so a personalised response cached at the edge leaks to other users unless it is marked private (section 9).</li>
-<li><b>What a miss costs.</b> An L1 miss costs nanoseconds; a CDN miss crosses an ocean. A layer's value is what it saves per hit times how often it hits (section 6).</li>
-<li><b>How many copies</b>: the local against distributed choice, next.</li>
-</ul>
-<h3 id="rd-local">Local against distributed</h3>
-<div class="vs">
-<div><h4>In-process (local)</h4><p>A dict, <code>functools.lru_cache</code>, <code>cachetools.TTLCache</code>, Caffeine in Java. A hit costs <span class="nv" data-n="layers.dict_ns" data-f="x1"></span> ns in Python here <span class="meas">measured</span>: no network, no serialisation. But it exists once per process: 8 servers with 4 workers each hold 32 independent copies, each warming, missing and going stale on its own, and 32 places to invalidate.</p></div>
-<div><h4>Shared (distributed)</h4><p>Redis, Valkey, Memcached: one hop away (<span class="nv" data-n="pg.costs.redis_get.median_ms" data-f="x3"></span> ms on loopback here, plus a network round trip of about 0.5 ms inside a cloud region), one copy for every server, one place to delete. It is a service to run, and a slow cache must degrade into misses, not stall requests (client timeouts of tens of milliseconds).</p></div>
-</div>
-<p>The usual design is both: a shared cache for everything worth caching, and an in-process cache in front of it only for a few very hot keys (feature flags, the model list) with a TTL of seconds, which bounds how long the 32 copies can disagree and spares the Redis shard that owns a hot key.</p>
-<p><b>Before adding Redis in front of Postgres</b>, check that the working set fits in the database server's RAM: two caches you do not configure, the operating system's <a href="#g-pagecache">page cache</a> and Postgres's <a href="#g-bufpool">buffer pool</a>, already hold hot pages, and a database whose hot pages stay in memory answers a primary-key lookup in well under a millisecond.</p>
-<details class="dp"><summary>The page cache and the buffer pool, measured <span class="mute">(depth)</span></summary><div class="b"><p>The <dfn id="g-pagecache">page cache</dfn> is the operating system keeping recently read file blocks in otherwise free RAM: an 8 KiB read of a cached block took <span class="nv" data-n="layers.pagecache_us" data-f="x2"></span> microseconds here, against about 100 microseconds from an NVMe SSD. The <dfn id="g-bufpool">buffer pool</dfn> (Postgres's <code>shared_buffers</code>) is the database's own page cache, on top of the operating system's, so a page can be cached twice ("double buffering"). Both are taught with measurements on {{Pages and B-tree indexes|n:3cd5c17b0d0d8102bc1fd11b22606e1a}} (Advanced tab, A2); this page measures only the buffer pool across a restart (section 8).</p></div></details>
-
+<section id="cx-old">
+<h2><span class="num">6</span>How old may it be? Every moment in which a reader sees an old value</h2>
+<p class="cx-def"><b>How old may it be?</b> The question to ask for each piece of data before you cache it. If the answer is "not at all", do not decide from a cache.</p>
+<p>These are the moments in which an app with cache-aside can show an old title:</p>
+<div class="tw"><table class="cx-t"><thead><tr><th>the moment</th><th>how long the old value can be seen</th><th>what shortens it</th></tr></thead><tbody>
+<tr><td>between COMMIT and the delete</td><td>as long as one command takes, usually far below a second</td><td>nothing; it belongs to every copy</td></tr>
+<tr><td>the delete came before COMMIT</td><td>until the TTL ends</td><td>commit first</td></tr>
+<tr><td>a stale set</td><td>until the TTL ends</td><td>tickets</td></tr>
+<tr><td>the program died between COMMIT and the delete, or Redis could not be reached and the delete failed</td><td>until the TTL ends</td><td>only the TTL</td></tr>
+<tr><td>somebody changed the row without knowing about the cache: another program, a colleague with an SQL window</td><td>until the TTL ends</td><td>let one piece of code make all changes</td></tr>
+</tbody></table></div>
+<p>So the TTL is the number that you can promise: counted from the moment a copy is stored, it is gone after so many seconds. Without a TTL, four of the five lines say "for ever".</p>
+<p>Now ask for your data whether that is acceptable:</p>
+<div class="tw"><table class="cx-t"><thead><tr><th>data</th><th>from a cache?</th><th>why</th></tr></thead><tbody>
+<tr><td>chat titles, the list of models</td><td>yes</td><td>an old title for five minutes annoys, but nothing is lost; the TTL is enough</td></tr>
+<tr><td>"tokens used this month" on a settings screen</td><td>yes</td><td>nobody decides anything from it within seconds</td></tr>
+<tr><td>the credits <i>shown</i> on the screen</td><td>yes, with a short TTL</td><td>it is only a display</td></tr>
+<tr><td>the plan <i>shown</i> on the screen, free or pro</td><td>yes, with a ticket</td><td>somebody who has just paid should not see "free" for five more minutes</td></tr>
+<tr><td>what the plan allows; who may open a shared chat</td><td>no</td><td>it decides something: a person who was removed could go on reading until the TTL ends</td></tr>
+<tr class="on"><td>the credits that <i>decide</i> whether a request may run</td><td>no</td><td>see below</td></tr>
+</tbody></table></div>
+<h3>Never decide a payment from a cache</h3>
+<p>Karim has 90 credits, and a copy of this number is in Redis. We let two requests charge him, one after the other:</p>
+<div class="tw"><table class="cx-t"><thead><tr><th>step</th><th class="n">balance in PostgreSQL</th><th class="n">copy in Redis</th></tr></thead><tbody>
+<tr><td>before</td><td class="n">90</td><td class="n">90</td></tr>
+<tr><td>request 1 takes 50 credits; the copy has not been deleted yet</td><td class="n">40</td><td class="n">90</td></tr>
+<tr class="on"><td>request 2 reads 90 from Redis, computes 90 − 30 and writes 60</td><td class="n"><b>60</b></td><td class="n">90</td></tr>
+</tbody></table></div>
+<p>Right would be 90 − 50 − 30 = 10. This is the lost update of lesson 9, with the same 60. It needed only a copy that had not been deleted yet. The repair is also the one from lesson 9. Let the database compute and check in one statement:</p>
+<pre class="cx-code">UPDATE credits SET balance = balance - 30
+WHERE user_id = 2 AND balance &gt;= 30;</pre>
+<p>In our run it found the 40, and 10 were left. It never looks at the copy.</p>
+<div class="cx-recap"><div class="k">So far</div><p>Say for each piece of data how old it may be, and write that number down as its TTL. <b>Next:</b> the copies pile up. What happens when the memory is full?</p></div>
 </section>
-</div><div class="s3R"><div class="s3side">
-<div class="card" id="rd-lad-card">
-<h4 style="margin:0 0 6px">Every layer is a cache for the slower thing below it</h4>
-<div class="rd-svg" id="rd-lad-svg"></div>
-<p class="small mute">Log scale: each grid line is ten times the one before; grey rows are what a hit avoids. Sources per bar in the table below; <span class="meas">measured</span> bars were timed for this page or for the first version of the system design course's {{Numbers to know|n:43e5c17b0d0d81069f9ee581466a1cbc}}, on the same laptop.</p>
-</div>
-</div></div></div>
 
+<div class="s3sp"><div class="s3L">
+<section id="cx-evict">
+<h2><span class="num">7</span>Eviction: the memory is full, who has to go?</h2>
+<p class="cx-def"><b>Eviction</b>: the cache throws out a copy to make room for a new one. That is allowed, because the original is in the database.</p>
+<p>The usual rule is <b>LRU</b>, <i>least recently used</i>: throw out the copy that nobody has asked for the longest. Here is a cache with room for three lists. Six requests come in:</p>
+<ol class="sx" id="cx-sx-lru">
+<li><b>Emma:</b> a miss. Her list is stored.</li>
+<li><b>Karim:</b> a miss, stored.</li>
+<li><b>Lucia:</b> a miss, stored. The cache is full.</li>
+<li><b>Emma:</b> a hit. She moves to the front; the one at the other end is the next to go.</li>
+<li><b>Oskar:</b> a miss, and there is no room. Karim was used the longest ago, so Karim goes.</li>
+<li><b>Karim:</b> a miss again. Now Lucia goes.</li>
+</ol>
+<p>One hit in six requests. Look at the last two steps: the rule threw out Karim just before he came back. LRU guesses that what was used lately will be used again. A guess can be wrong. (Real Redis does not keep the exact order. It looks at a few copies, 5 by default, and throws out the one among them that was used longest ago. An exact order would cost memory for each copy and work at each read.)</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="cx-fig-lru">
+<div class="cx-ttl">The one used longest ago has to go</div>
+<div class="cx-fig" id="cx-dr-lru"></div>
+<div class="an-ctl" id="cx-ctl-lru"></div>
+<p class="cx-cap">Three places. Left: used last. Right: used longest ago, the next to go.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="cx-lfu">
+<h3>The other rule: count the uses</h3>
+<p><b>LFU</b>, <i>least frequently used</i>, throws out the copy with the fewest uses. It is better when a few favourites are asked for again and again, and something comes along that reads many lists once, such as a nightly report. LRU then throws out the favourites. Here is such a row of 17 requests, for a cache with four places:</p>
+<p class="cx-calc">A B A C B A A C B &nbsp; s1 s2 s3 s4 &nbsp; A B C A</p>
+<p>A, B and C are the favourites, and s1 to s4 are lists that the report reads once. The figure plays all 17 requests: LRU has 7 hits, LFU has 10. (With LFU, s2 throws out s1, because s1 has one use and the favourites have two or more. If two copies have equally few uses, a second rule must decide, for example the older use goes. In this row it never happens.)</p>
+<p>That is one row of requests that we chose. When the favourites change, LRU is quicker to follow, because old counts do not hold it back. (Redis lets the counts of LFU fade with time, so it follows too, but later.) Neither rule wins everywhere. We start with LRU, which the Redis manual suggests when you have no reason for another.</p>
+<h3>One setting that you must not forget</h3>
+<p>By default Redis has no limit, and it throws out nothing. The limit and the rule for throwing out are settings in its file <code>redis.conf</code>; a rented Redis has them on its settings page. We gave one a limit of about 10 MB (<code>maxmemory</code>) and stored 100,000 small copies:</p>
+<div class="tw"><table class="cx-t"><thead><tr><th><code>maxmemory-policy</code></th><th class="n">accepted</th><th class="n">refused with an error</th><th class="n">thrown out</th></tr></thead><tbody>
+<tr><td><code>noeviction</code>, the default</td><td class="n">52,496</td><td class="n">47,504</td><td class="n">0</td></tr>
+<tr class="on"><td><code>allkeys-lru</code></td><td class="n">100,000</td><td class="n">0</td><td class="n">49,510</td></tr>
+</tbody></table></div>
+<p>With the default, a full cache refuses to store. With <code>allkeys-lru</code> it accepts everything, and about half was thrown out again. (How much memory do you need? Often less than you think: the lists of all 99,492 users who have chats, 20 chats at most in each, took 32 MB of Redis's memory.)</p>
+<p>So for a cache, set both: a limit, and <code>allkeys-lru</code>. "Allkeys" means that any copy may be thrown out; there are also rules that look only at copies with a TTL. A ticket can be thrown out too. That is safe: the answer is then simply not stored. But a version number (section 5) is not a copy, so do not keep it in such a Redis. If it is thrown out, the counting begins again, and an old list that is still stored under a small number is found again. The whole menu is in A5 of the {{Advanced|#t-adv}} tab.</p>
+<div class="cx-recap"><div class="k">So far</div><p>A copy can disappear at any time: deleted, too old, or thrown out. <b>Next:</b> what if it is a copy that everybody wants?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cx-ttl">Four one-time lists push out LRU's favourites</div>
+<div class="cx-fig" id="cx-dr-lfu"></div>
+<p class="cx-cap">17 requests from top to bottom, for a cache with four places. A, B and C are favourites; s1 to s4 are asked for once. Green: a hit.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="cx-stamp">
+<h2><span class="num">8</span>The stampede: everybody asks at once</h2>
+<p class="cx-def"><b>Stampede</b>: a popular copy ends, and all requests that want it miss at the same time and ask the database the same question.</p>
+<p>Take an answer that is dear: how many tokens has user 778 used, by model? He is the heaviest user of our big database, with 10,099 chats. PostgreSQL visits 74,104 pages for this and needs about 0.1 seconds (rough). One such query is no problem.</p>
+<p>Now the copy has just ended, and 200 requests want it at the same moment. The first one misses and asks the database. But the answer needs 0.1 seconds, and until then Redis is empty. So the other 199 miss too, and they all ask:</p>
+<div class="tw"><table class="cx-t"><thead><tr><th>200 requests, one missing copy</th><th class="n">queries that reached PostgreSQL</th><th class="n">pages visited</th><th class="n">last answer after (rough)</th></tr></thead><tbody>
+<tr><td>no protection</td><td class="n">200</td><td class="n">14.8 million</td><td class="n">2.2 s</td></tr>
+<tr class="on"><td>one asks, the others wait</td><td class="n">1</td><td class="n">74 thousand</td><td class="n">0.12 s</td></tr>
+</tbody></table></div>
+<p>(Five runs each, with the same counts every time. Why 2.2 seconds? The program had 20 connections, so the 200 queries went in ten rounds of 20. And 20 at the same time slow each other down: each took about 0.2 seconds instead of 0.1.)</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cx-ttl">200 requests: 200 queries, or one</div>
+<div class="cx-fig" id="cx-stfig"></div>
+<p class="cx-cap">Each square is a request. Orange: it asked the database. Grey: it waited for the answer of another request.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="cx-flight">
+<h3>Single flight: one asks, the others wait</h3>
+<p>The second line of the table is called <b>single flight</b>. The first request that misses makes a note in the memory of the program, under the key: "this question is running". Every later request that finds the note does not ask. It waits for the same answer.</p>
+<p>When the answer comes, all who wait get it, and the note is removed. So the notes are not a second cache: they hold only the questions that are running now. The answer itself goes into Redis, as in section 2.</p>
+<p>One case needs care. What if request 1 gives up, because its user closes the app? The others still wait. So the question must not belong to request 1: it runs on its own, and it goes on.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cx-ttl">Request 1 gives up, and the question goes on</div>
+<div class="cx-fig" id="cx-flfig"></div>
+<p class="cx-cap">The question runs once, on its own. The requests only wait for its answer.</p>
+</div></div></div></div>
+
+<section id="cx-flight-prog">
+<p>Step by step, for three requests that want the tokens of user 778 (key <code>used:778</code>):</p>
+<div class="tw"><table class="cx-t"><thead><tr><th>step</th><th>what happens</th><th>noted as running</th><th>in Redis</th><th class="n">queries so far</th></tr></thead><tbody>
+<tr><td>1</td><td>Request 1 misses in Redis and finds no note. It makes the note, and the question goes to PostgreSQL.</td><td><code>used:778</code></td><td>nothing</td><td class="n">1</td></tr>
+<tr><td>2</td><td>Request 2 misses too, but it finds the note. It waits.</td><td><code>used:778</code></td><td>nothing</td><td class="n">1</td></tr>
+<tr><td>3</td><td>Request 3 does the same.</td><td><code>used:778</code></td><td>nothing</td><td class="n">1</td></tr>
+<tr class="on"><td>4</td><td>Request 1 gives up. The question goes on for the others.</td><td><code>used:778</code></td><td>nothing</td><td class="n">1</td></tr>
+<tr><td>5</td><td>The answer comes. It is stored in Redis, requests 2 and 3 get it, and the note is removed.</td><td>nothing</td><td>the answer</td><td class="n">1</td></tr>
+<tr><td>6</td><td>The next request finds the answer in Redis: a hit.</td><td>nothing</td><td>the answer</td><td class="n">1</td></tr>
+</tbody></table></div>
+<p><b>Measured</b> with 200 requests at once: 1 query instead of 200, and the last answer after 0.12 seconds instead of 2.2.</p>
+<p><b>And if your app runs as several programs?</b> Each program has its own notes. Four programs sent 4 queries, and 4 instead of 200 is usually good enough. If not, a ticket in Redis brings it to 1. The program that gets the ticket asks. Unlike in section 5, a request that finds the ticket of another does not ask: it waits a moment and looks in Redis again. If the one that asks dies, its ticket ends by itself, and another one takes over (code in A7 of the {{Advanced|#t-adv}} tab).</p>
+<details class="cx-why"><summary>The same in Python (asyncio)</summary>
+<p>Every request calls <code>used</code>. After a miss, <code>flight.get</code> either starts <code>load</code> or waits for the one that is running. <code>load</code> asks PostgreSQL and stores the answer. (<code>db</code> and <code>cache</code> are asyncio connections, not the ones of section 2.)</p>
+<pre class="cx-code">@@FILE use_flight.py@@</pre>
+<p>The class <code>SingleFlight</code> stands above this code in the file. It needs four facts about asyncio:</p>
+<ul>
+<li><b>A task</b> is a piece of work that runs on its own. Several requests can wait for the same one. This is our running question.</li>
+<li><b><code>await</code></b> means: wait here, and let others run. They get their turn <i>only</i> there. Between the <code>if</code> below and the line that stores the task there is no <code>await</code>, so two requests cannot both find the note missing.</li>
+<li><b>Cancelling</b> stops a request that waits, and asyncio then also cancels what it waits for. (Some web frameworks cancel when the user leaves, others only if you ask for it.)</li>
+<li><b><code>shield</code></b> prevents the second part: only the waiting of this one request ends. Without it, in our test with five requests, all five ended with an error when the first was cancelled.</li>
+</ul>
+<pre class="cx-code">@@FILE single_flight.py@@</pre>
+<p><code>running</code> holds the notes. <code>create_task</code> starts the question, and <code>finally</code> removes the note when it ends, with an answer or with an error.</p>
+<p><b>Threads</b> need a lock around the <code>if</code> and the line that stores the task (code in A7).</p>
+<p><b>Three rare cases.</b> If the query fails, all who wait get the same error, and the next request asks again. If it fails when nobody waits any more, asyncio writes the error into the log. If somebody changes the data while the question runs, a request that comes after the change can still get the old answer; a ticket would keep that answer out of Redis.</p>
+</details>
+</section>
+
+<section id="cx-spread">
+<h3>Do not let many copies end together</h3>
+<p>There is a second kind of stampede: not one popular copy, but many ordinary ones that end in the same second. It happens when you start the app with an empty cache and fill it all at once. We stored 1,000 copies with a TTL of 300 seconds, and all 1,000 ended in the same second. Then we added a random part, <code>ex=300 + random.randint(0, 60)</code>. The ends were spread over a minute, and the busiest second had 26.</p>
+<div class="cx-chk"><b>Check yourself.</b> Why does the random part not help when one very popular copy ends?<details><summary>Answer</summary><p>It moves the end of that copy, but whenever it comes, all requests of that moment miss together. The random part is for many keys, single flight is for one.</p></details></div>
+<p class="small">A third way renews a popular copy a little before it ends. Most requests then never wait, but it does not promise a single query: A7 in the {{Advanced|#t-adv}} tab.</p>
+</section>

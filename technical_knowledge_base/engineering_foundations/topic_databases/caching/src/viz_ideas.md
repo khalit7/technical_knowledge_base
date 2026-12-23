@@ -1,5 +1,11 @@
 # Visualisation ideas: Caching
 
+## Lesson 12 (2026-12-23), all 2D
+- Two requests and two servers as four columns, one arrow per recorded command, with what each server holds on top: used for the delete before COMMIT, the stale set and the ticket, so the reader learns the drawing once. The time in which a request holds an unsaved answer is a thick bar.
+- LRU by hand in three boxes (stepper). 17 requests as a table of rows, LRU beside LFU, because the two walks must be compared line by line.
+- Static: the two answers of the puzzle, who asks for lists, a hit and a miss as trips, misses at five hit rates, 200 squares for the stampede.
+- Not made: a slider for the TTL (the text says it in one line) and a 3D stage (depth carries nothing here).
+
 The question the page keeps returning to: which copy is a reader seeing, and what did keeping it cost or save? Scored 1 to 5 on teaching value (T), faithfulness to real data (F), cost (C, 5 = cheap). Built ones first.
 
 | Idea | T | F | C | Placement | Data | Notes |

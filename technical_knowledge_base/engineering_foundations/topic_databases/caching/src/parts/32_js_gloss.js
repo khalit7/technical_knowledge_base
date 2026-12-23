@@ -32,6 +32,6 @@
   const missing=G.filter(g=>!document.getElementById(g[0])).map(g=>g[0]);
   if(missing.length&&window.__jsErr)window.__jsErr('glossary terms without a definition: '+missing.join(', '));
   // a link to a term or section inside a closed details block opens that block first
-  document.getElementById('t-read').addEventListener('click',e=>{const a=e.target.closest('a[href^="#"]');if(!a)return;
+  document.getElementById('t-adv').addEventListener('click',e=>{const a=e.target.closest('a[href^="#"]');if(!a)return;
     const t=document.getElementById(a.getAttribute('href').slice(1));if(!t)return;for(let d=t.closest('details');d;d=d.parentElement.closest('details'))d.open=true});
 })();

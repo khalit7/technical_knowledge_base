@@ -1,4 +1,4 @@
-// ---- Sections 5 and 6: Redis eviction measured, exact simulations, cost-weighted hit ratio ----
+// ---- A5 and A6: Redis eviction measured, exact simulations, cost-weighted hit ratio ----
 // Shared helpers (window.CAEV) are also used by the Cache lab tab.
 window.CAEV=(function(){
   const C=CA.ev.cols,ix=k=>C.indexOf(k);
@@ -59,7 +59,7 @@ window.CAEV=(function(){
   const v0=X.runs.find(r=>r.policy==='volatile-lru'&&r.ttl===0),v1=X.runs.find(r=>r.policy==='volatile-lru'&&r.ttl===3600);
   if(v0&&v1)f.push('<b>volatile-lru with no TTLs is noeviction:</b> '+v0.set_errors.toLocaleString('en-US')+' failed SETs and '+v0.evicted+' evictions at 50k keys; the same run with a TTL on every key evicted '+v1.evicted.toLocaleString('en-US')+' keys and failed '+v1.set_errors+' SETs, but held only '+v1.keys_held.toLocaleString('en-US')+' keys in the same memory: a TTL costs memory per key (Redis docs).');
   document.getElementById('rd-ev-find').innerHTML=f.map(x=>'<li>'+x+'</li>').join('');
-  // section 6: cost-weighted table on the real hour
+  // A6: cost-weighted table on the real hour
   const tb=document.getElementById('rd-cw-tbl');
   if(tb&&X.sims.length){const c1=CA.sim.costs_ms.cheap,c2=CA.sim.costs_ms.expensive;
     const rows=[['Redis allkeys-lru',c=>X.get('wiki','allkeys-lru',c),'measured'],['Redis allkeys-lfu',c=>X.get('wiki','allkeys-lfu',c),'measured'],['Exact LRU',c=>X.sim('wiki','lru',c),'simulated'],['GreedyDual (knows each miss\'s cost)',c=>X.sim('wiki','greedydual',c),'simulated'],['OPT (ignores cost)',c=>X.sim('wiki','opt',c),'simulated']];

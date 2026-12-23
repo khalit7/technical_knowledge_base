@@ -1,4 +1,4 @@
-// ---- Fig. 2 (section 3): the stale-set race replayed from real measured trials (CA.race: two Python clients, Postgres 16.2, Redis 8.8), flat (2026-11-19).
+// ---- Fig. 2 (A3): the stale-set race replayed from real measured trials (CA.race: two Python clients, Postgres 16.2, Redis 8.8), flat (2026-11-19).
 // Was a 3D stage of four boxes; a sequence diagram reads the same parties and messages faster: Reader, Redis, Postgres and Writer as columns,
 // one row per recorded event (its timestamp on the left), the message as an arrow coloured by what moves (the old title orange, the new one green),
 // the reader's pause as a bar on its lifeline, what each store holds under its name. The same trial under delete on write, a lease and versioned keys;

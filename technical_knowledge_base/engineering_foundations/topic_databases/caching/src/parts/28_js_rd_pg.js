@@ -1,4 +1,4 @@
-// ---- Section 8: Postgres-side caching, measured (materialised view, Memoize, pg_prewarm) ----
+// ---- A8: Postgres-side caching, measured (materialised view, Memoize, pg_prewarm) ----
 (function(){
   const P=CA.pg;if(!P)return;
   const n=document.getElementById('rd-mv-nums');

@@ -1,4 +1,4 @@
-// ---- Section 3: the five caching patterns as one diagram (app, cache, database); a toggle redraws the read path (above) and the write path (below) ----
+// ---- A3: the five caching patterns as one diagram (app, cache, database); a toggle redraws the read path (above) and the write path (below) ----
 (function(){
   const box=document.getElementById('rd-pat-svg'),cap=document.getElementById('rd-pat-cap');if(!box)return;
   // arrow: [from, to, number, label, dashed]; A app, C cache, D database
@@ -6,11 +6,11 @@
   const ASIDE_W=[['A','D',1,'UPDATE, commit'],['A','C',2,'DELETE the key']];
   const P={
     aside:{r:ASIDE_R,w:ASIDE_W,t:'Cache-aside (lazy loading)',
-      c:'<b>Read:</b> 1 the app asks the cache; on a miss 2 it reads Postgres and 3 fills the cache with a TTL. <b>Write:</b> 1 commit to Postgres, 2 then delete the key (never update it: section 3 shows why). Caches only what is read; the first read after a change is slow. The default.'},
+      c:'<b>Read:</b> 1 the app asks the cache; on a miss 2 it reads Postgres and 3 fills the cache with a TTL. <b>Write:</b> 1 commit to Postgres, 2 then delete the key (never update it: A3 shows why). Caches only what is read; the first read after a change is slow. The default.'},
     through:{r:[['A','C',1,'get'],['C','D',2,'loader'],['C','A',3,'value']],w:ASIDE_W,t:'Read-through',
-      c:'<b>Read:</b> 1 the app asks the cache library, which 2 calls a loader you gave it on a miss and 3 returns the value. <b>Write:</b> as cache-aside. Same behaviour with less app code, and the loader is the one place to add coalescing (section 7).'},
+      c:'<b>Read:</b> 1 the app asks the cache library, which 2 calls a loader you gave it on a miss and 3 returns the value. <b>Write:</b> as cache-aside. Same behaviour with less app code, and the loader is the one place to add coalescing (A7).'},
     wthrough:{r:ASIDE_R,w:[['A','C',1,'SET new value'],['C','D',2,'write, same request']],t:'Write-through',
-      c:'<b>Write:</b> 1 the new value goes to the cache and 2 to the database in the same request. Reads after writes are fresh; every write pays twice, you cache data nobody may read, and a cache set before a commit that fails caches a value that never existed (section 4).'},
+      c:'<b>Write:</b> 1 the new value goes to the cache and 2 to the database in the same request. Reads after writes are fresh; every write pays twice, you cache data nobody may read, and a cache set before a commit that fails caches a value that never existed (A4).'},
     behind:{r:[['A','C',1,'GET: always the cache']],w:[['A','C',1,'SET: acknowledged'],['C','D',2,'flush later, in batches',1]],t:'Write-behind (write-back)',
       c:'<b>Write:</b> 1 the cache acknowledges the write and 2 flushes to the database later, in batches (dashed: outside the request). Fast writes that absorb bursts; a cache crash loses acknowledged writes, and anything reading Postgres directly sees old data. Rarely right for user data; fine for counters you can rebuild.'},
     around:{r:ASIDE_R,w:[['A','D',1,'UPDATE, commit'],['C','C',0,'entry ages out at its TTL',1]],t:'Write-around',

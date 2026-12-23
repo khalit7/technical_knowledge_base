@@ -1,4 +1,4 @@
-// ---- Section 1: popularity skew of one real hour of Wikipedia traffic (share curve and rank-frequency on log scales) ----
+// ---- A1: popularity skew of one real hour of Wikipedia traffic (share curve and rank-frequency on log scales) ----
 (function(){
   const S=CA.skew,box=document.getElementById('rd-skew-svg'),cnt=document.getElementById('rd-skew-cnt');if(!box)return;
   let mode='lorenz';

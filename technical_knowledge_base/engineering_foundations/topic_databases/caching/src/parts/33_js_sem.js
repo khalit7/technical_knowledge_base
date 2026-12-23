@@ -1,4 +1,4 @@
-// ---- Section 12 (moved from the Threshold lab tab on 2026-10-24): measured true-hit and false-hit curves, combined with a traffic mix and costs ----
+// ---- A12 (moved from the Threshold lab tab on 2026-10-24): measured true-hit and false-hit curves, combined with a traffic mix and costs ----
 (function(){
   const SM=CA.sem,$=id=>document.getElementById(id);if(!SM||!$('sem-model'))return;
   const CALL=[0.0001,0.001,0.01,0.03,0.1,0.3],WRONG=[0,0.01,0.1,0.5,1,5,20];

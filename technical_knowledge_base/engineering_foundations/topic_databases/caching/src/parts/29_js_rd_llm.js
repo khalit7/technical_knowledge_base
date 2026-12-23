@@ -1,4 +1,4 @@
-// ---- Sections 11 and 12: provider prompt-caching prices and break-even, semantic-cache curves (the KV cache calculator moved out on 2026-10-19: Topic: inference-and-serving owns it) ----
+// ---- A11 and A12: provider prompt-caching prices and break-even, semantic-cache curves (the KV cache calculator moved out on 2026-10-19: Topic: inference-and-serving owns it) ----
 (function(){
   const a=(t,u)=>'<a href="'+u+'" target="_blank" rel="noopener noreferrer">'+t+'</a>';
   const KV=CA.kv,PR=CA.prices;
