@@ -1,4 +1,4 @@
-// The 2026-11-06 rollout checks: every 3D stage and every 2D animation plays by itself once scrolled into view, steps to its last step,
+// The 2026-11-06 rollout checks: every 3D stage plays by itself once scrolled into view, steps to its last step,
 // has one step-list item per step, never moves under reduced motion; no errors, NaN, undefined or sideways scroll; split layout at 1400 px.
 // usage (from the repo root or src/): node src/check_stages.mjs [shots dir]   (needs html_utils' node_modules)
 import { createRequire } from 'node:module';
@@ -6,12 +6,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(path.resolve(here, '../../../../../html_utils/package.json'));
-// (Query planning and performance: adapted from Caching; three stages and the workflow animation; the scenes' numbers are checked against the recorded plans and the step lists)
+// (Query planning and performance: adapted from Caching; three stages; the scenes' numbers are checked against the recorded plans and the step lists)
 const puppeteer = require('puppeteer');
 const file = 'file://' + path.resolve(here, '../index.html'), shots = process.argv[2] || path.resolve(here, '../.shots');
 const STAGES = ['stg-hero', 'stg-scan', 'stg-plan'];
 // [card, controls, {mode: step list}, mode buttons, data attribute]
-const ANIMS = [['rd-wf-card', 'rd-wf-ctl', { flow: 'sx-wf-flow', hunch: 'sx-wf-hunch' }, 'rd-wf-mode', 'm']];
+const ANIMS = [];   // the workflow animation moved to lesson 6 (Fixing a slow query)
 const MODES = {};
 const WIDGETS = [];
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -50,7 +50,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   }
   await p.click('#tabs button[data-t="t-adv"]'); await wait(300);
   // flows stop off screen: draws do not rise while every stage is out of view
-  await p.evaluate(() => window.scrollTo(0, document.getElementById('rd-pro').getBoundingClientRect().top + scrollY)); await wait(800);
+  await p.evaluate(() => window.scrollTo(0, document.getElementById('rd-deep').getBoundingClientRect().top + scrollY)); await wait(800);
   const d0 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0)); await wait(1200);
   const d1 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0));
   if (d1.some((v, i) => v !== d0[i])) problems.push(`${tag}: a stage redrew while off screen (${d0} -> ${d1})`);
@@ -87,18 +87,16 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
       await audit(`${card} ${m}`);
     }
   }
-  { const r = await p.evaluate(() => { const out = [], C = window.CHK; if (!C || !C.hero || !C.plan || !C.scan || !C.wf) return ['no CHK'];
+  { const r = await p.evaluate(() => { const out = [], C = window.CHK; if (!C || !C.hero || !C.plan || !C.scan) return ['no CHK'];
       const H = C.hero, eq = (n, a, b) => { if (a !== b) out.push(n + ' ' + a + ' expected ' + b) };
       eq('hero est', H.est, 100); eq('hero act', H.act, 1); eq('hero removed', H.removed, 999999); eq('hero pages', H.hit, 12053); eq('hero ms', H.ms, 91.604); eq('fix ms', H.ms2, 0.078); eq('fix pages', H.pages2, 7);
       const B = C.plan.before, A = C.plan.after; eq('seq est', B.seq.est, 158); eq('seq act', B.seq.act, 2294); eq('nl est', B.nl.est, 1580); eq('nl act', B.nl.act, 22364); eq('ios loops', B.ios.loops, 2294); eq('after seq est', A.seq.est, 1335); eq('after seq act', A.seq.act, 1147); eq('before ms', B.ms, 14.364); eq('after ms', A.ms, 10.566);
       const U = C.scan.U, M = C.scan.M; eq('seq pages', U.seq.pages, 1280); eq('index pages', U.index.pages, 19460); eq('bitmap pages', U.bitmap.pages, 375); eq('msg index pages', M.index.pages, 25294); eq('msg seq pages', M.seq.pages, 192356);
-      // the step lists quote the scenes' and the workflow's numbers
+      // the step lists quote the scenes' numbers
       const txt = id => document.getElementById(id).textContent, has = (id, s) => { if (!txt(id).includes(s)) out.push(id + ' lacks ' + s) };
       [['sx-hero', '100'], ['sx-hero', '3,780'], ['sx-hero', '37,801'], ['sx-hero', '999,999'], ['sx-hero', '12,053'], ['sx-hero', '91.6 ms'], ['sx-hero', '0.078 ms'],
        ['sx-plan', 'rows=158'], ['sx-plan', '2,294'], ['sx-plan', '22,364'], ['sx-plan', '14.364 ms'], ['sx-plan', '1,335'], ['sx-plan', '1,147'], ['sx-plan', '10.566 ms'],
-       ['sx-scan', '2,780'], ['sx-scan', '5,733'], ['sx-scan', '2,003'], ['sx-scan', '19,460'], ['sx-scan', '25,294'], ['sx-scan', '192,356'],
-       ['sx-wf-flow', C.wf.tpsB.toLocaleString('en-GB')], ['sx-wf-flow', C.wf.tpsA.toLocaleString('en-GB')], ['sx-wf-flow', C.wf.pct + '%'], ['sx-wf-flow', C.wf.pctA + '%'], ['sx-wf-hunch', C.wf.hunchTps + ' transactions'], ['sx-wf-hunch', C.wf.gain + '%']].forEach(([i, s]) => has(i, s));
-      if (C.wf.flow !== 9 || C.wf.hunch !== 4) out.push('workflow steps ' + JSON.stringify(C.wf));
+       ['sx-scan', '2,780'], ['sx-scan', '5,733'], ['sx-scan', '2,003'], ['sx-scan', '19,460'], ['sx-scan', '25,294'], ['sx-scan', '192,356']].forEach(([i, s]) => has(i, s));
       return out });
     r.forEach(x => problems.push(`${tag}: ${x}`)); }
   await audit('end');

@@ -1,6 +1,6 @@
 """Write parts/32_js_data.js: the chat data (from the root's src/sql/data.json, compacted the same way as the root's
 playground so its loader parts/31_js_sql_c_run.js can be reused), the Advanced tab's examples with their recorded PostgreSQL
-and Python-SQLite results, the exercises with their expected results and old numbers, and the N+1 measurement.
+and Python-SQLite results, and the exercises with their expected results and old numbers.
 Run: python3 gen_js.py   (plain Python 3; after the scripts in pg/ and ex/check.py)"""
 import os, sys, json, datetime
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -44,16 +44,9 @@ XE = J('ex_expected.json')['expected']
 NO = dict(zip([x['id'] for x in X], [*range(1, 13), 25]))   # the numbers in the older page's set of 28; the others are lesson 2's
 xs = [dict(x, no=NO[x['id']], exp=XE[x['id']]) for x in X]
 
-N = J('n1.json'); NR = J('n1_repeat.json')
-for RR in (N, NR):
-    for r in RR['runs']:
-        for w in r['ways'].values(): w.pop('second_sql', None)
-N['repeat'] = [{'path': r['path'], 'n': r['n'], 'ms': {k: v['median_ms'] for k, v in r['ways'].items()}} for r in NR['runs']]
-
 out = {'schema': open(os.path.join(ROOT_SQL, 'schema_sqlite.sql')).read(), 'cols': D['cols'], 'users': D['users'], 'chats': D['chats'], 'msgs': msgs,
        'credits': D['credits'], 'pool': pool, 'parent_sql': PARENT,
-       'exmeta': {'date': E['date'], 'postgres': E['postgres'], 'python_sqlite': E['python_sqlite']}, 'ex': ex, 'xs': xs,
-       'n1': N}
+       'exmeta': {'date': E['date'], 'postgres': E['postgres'], 'python_sqlite': E['python_sqlite']}, 'ex': ex, 'xs': xs}
 s = json.dumps(out, separators=(',', ':'), ensure_ascii=False)
 assert '\u2014' not in s and '{{' not in s and '</' not in s.replace('<\\/', ''), 'forbidden text in data'
 p = os.path.join(HERE, 'parts', '32_js_data.js')

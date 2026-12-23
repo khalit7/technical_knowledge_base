@@ -6,7 +6,7 @@ import os, sys, json, re
 HERE = os.path.dirname(os.path.abspath(__file__)); INP = os.path.join(HERE, 'inputs')
 J = lambda n: json.load(open(os.path.join(INP, n)))
 D = json.load(open(os.path.join(HERE, '..', '..', 'src', 'sql', 'data.json')))
-E = J('examples.json')['runs']; N1 = J('n1.json'); N1b = J('n1_repeat.json')
+E = J('examples.json')['runs']
 ok = []
 def check(name, cond): ok.append((name, bool(cond))); print(('PASS ' if cond else 'FAIL ') + name)
 rows = lambda k, eng='pg': [r for r in E[k][eng] if 'cols' in r]
@@ -23,12 +23,6 @@ check('two of the five team-plan users have no country', len(team) == 5 and sum(
 check('j_notin_null: NOT IN returns 0, NOT EXISTS more (both engines)', val('j_notin_null', 0) == 0 < val('j_notin_null', 1) and val('j_notin_null', 0, 'sqlite_py') == 0)
 fw, fr = rows('j_fanout')[0]['rows'], rows('j_fanout')[1]['rows']
 check('j_fanout: the single join overcounts chats', any(a[1] > b[1] for a, b in zip(fw, fr)) and [a[2] for a in fw] == [b[2] for b in fr])
-
-# ---- N+1 ----
-for R_ in (N1, N1b):
-    for r in R_['runs']:
-        w = r['ways']
-        check(f"n1 {r['path']} N={r['n']}: queries 1+N, 2, 1, 1 and lazy slowest", w['lazy']['queries'] == r['n'] + 1 and w['selectinload']['queries'] == 2 and w['joinedload']['queries'] == 1 and w['one_sql']['queries'] == 1 and w['lazy']['median_ms'] == max(v['median_ms'] for v in w.values()))
 
 # ---- the 3D scenes of 2026-11-06 (Fig. 1 to 3): the numbers they draw and their step lists quote, from the root's data ----
 PLANS = {u[0]: u[3] for u in D['users']}

@@ -1,5 +1,8 @@
 # Source of SQL: filter, join, group (formerly SQL and data modelling)
 
+## A12 left for lesson 6 (2026-12-23)
+The N+1 measurement, its bars (`45_js_n1.js`), `inputs/n1.json`, `inputs/n1_repeat.json`, `pg/measure_n1.py` and `pg/delay_proxy.py` are now in `fixing_a_slow_query` (Advanced A3, `src/inputs/`, `src/lab/`), compared byte for byte before they went. `rd-s12` stays as one sentence with the link. `recompute.py` has 11 checks; Advanced is 15 min and 5 closed. Where the sections below name these files, look there.
+
 ## A4 to A11 left for lessons 2 and 3 (2026-12-23)
 Each part was compared with its copy before it went: A4, A5, A6, the injection and generated-SQL half of A12 and exercises 13 to 24 and 26 to 28 are in `sql_windows_and_writes`; A7 to A11 and "ALTER TABLE, measured" (measured again on 18.7, so the 16.2 times here are superseded) are in `data_modelling`. What stays: the hero, A1 to A3, A12's N+1 query problem (until lesson 6, "Fixing a slow query", is published), exercises 1 to 12 and 25 with their old numbers, a checklist of the mistakes neither lesson lists, and the further reading that lesson 3 does not have (Codd, RFC 9562, row security, Kleppmann, strong_migrations, Squawk, Alembic).
 - The section `rd-s4` says which question is answered where and carries the old anchors `rd-s4` to `rd-s11`. No element may be called `t-alter`: the tab script opens any element that the reader's saved tab names.

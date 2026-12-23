@@ -33,7 +33,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
     for (const el of document.querySelectorAll('.rq .rq-reset')) { click(el) }
     for (const el of document.querySelectorAll('details')) el.open = true;
     return k });
-  say(n >= 30, `${scheme} ${width}: clicked ${n} Advanced controls`);
+  say(n >= 25, `${scheme} ${width}: clicked ${n} Advanced controls`);
   await sleep(800);
   // boxes: every runnable box shows a live result and the expected agreement
   const boxes = await p.evaluate(() => [...document.querySelectorAll('.rq[data-ex]')].map(e => ({ id: e.dataset.ex, live: !!e.querySelector('.rq-l .rq-lab') && e.querySelector('.rq-l .rq-lab').textContent.includes('live'), cmp: (e.querySelector('.rq-cmp') || {}).textContent || '' })));

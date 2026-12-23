@@ -2,7 +2,7 @@
 R=$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null) && [ -x "$R/.venv/bin/python3" ] && PATH="$R/.venv/bin:$PATH"; export LC_ALL=en_US.UTF-8   # pin repo Python (3.12) and locale (glob order): page hashes depend on both
 # Assemble ../index.html from parts/ (lesson 1 of the databases course: SQL: filter, join, group).
 # HTML: 01_head, 02_split (the split layout CSS, skill template), 03_sq_css (the lesson's classes), 10_header (title and tab bar), 20_read_*.html (the
-# lesson, Reading tab), then 3x_tab_*.html in file-name order: 30_tab_adv_a to d (Advanced: A1 to A3 and A12 of the page's first version), exercises, Further reading.
+# lesson, Reading tab), then 3x_tab_*.html in file-name order: 30_tab_adv_a to d (Advanced: A1 to A3 of the page's first version), exercises, Further reading.
 # lesson/expand.py fills the lesson's queries, PostgreSQL's recorded answers and small tables from lesson/pg.json (made by lesson/queries.py).
 # JS: first the root page's in-page database engine, reused rather than copied (../../src/parts/31_js_sql_a_engine.js: sql.js 1.14.2
 # with its WebAssembly inlined; parts/31_js_run.js is this page's copy of the root's loader and runner), then every *.js in parts/ in file-name

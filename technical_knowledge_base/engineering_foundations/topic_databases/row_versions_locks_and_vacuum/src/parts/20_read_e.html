@@ -1,0 +1,49 @@
+<section id="rv-end">
+<h2>Summary for later</h2>
+<p><b>The puzzle, answered.</b> <i>Where is the 90?</i> On the page, beside the 40: an UPDATE writes a new version and leaves the old one. <i>What is in the 89 pages?</i> 20,000 old versions of one row, kept because one open transaction still had an old snapshot. The 90th page that was read is the index.</p>
+<p><b>This lesson's 6 core ideas:</b></p>
+<div class="tw"><table class="rv-t"><tbody>
+<tr><td><b>1 The row version</b></td><td>One state of a row, with "made by" (<code>xmin</code>) and "ended by" (<code>xmax</code>). UPDATE: a new version, and a mark on the old one that also says where the next one is: the chain. DELETE: only the mark.</td></tr>
+<tr><td><b>2 Visibility</b></td><td>Had the maker committed, for my snapshot? Had the ender? Yes and no: you see it. Readers do not wait for writers. This is MVCC.</td></tr>
+<tr><td><b>3 The row lock</b></td><td>The mark of an open transaction. A second writer of the same row waits until that transaction has finished. <code>pg_blocking_pids</code> says for whom.</td></tr>
+<tr><td><b>4 The deadlock</b></td><td>A circle of waits. After 1 s of waiting one gets 40P01. Lock in the same order, the smaller id first, and try again.</td></tr>
+<tr><td><b>5 VACUUM</b></td><td>Removes dead versions and frees their place inside the file: 1,581 pages stayed 1,581. Autovacuum starts when more than 50 + 0.2 × rows dead versions wait. After HOT updates (no new index entry) the page can clear itself.</td></tr>
+<tr><td><b>6 The old snapshot</b></td><td>VACUUM compares with one number, the border: the oldest snapshot in use, or the oldest open transaction that has written or locked a row. What was ended after it stays: 89 pages instead of 1, and the file keeps them afterwards too.</td></tr>
+</tbody></table></div>
+<p class="rv-slogan">Do not overwrite: write a new version, clean up later.</p>
+<p><b>What to do when ...</b></p>
+<div class="tw"><table class="rv-t"><thead><tr><th>you see</th><th>look at</th><th>do</th></tr></thead><tbody>
+<tr><td>a statement hangs</td><td><code>pg_blocking_pids</code>, then the state of the session it names</td><td>repair the program that holds the lock: shorter transactions</td></tr>
+<tr><td>error 40P01</td><td>the order in which your code locks rows</td><td>smaller id first; and the retry loop</td></tr>
+<tr><td>a table grows, its rows do not</td><td><code>n_dead_tup</code>, then the query "who holds the border?"</td><td>end that transaction, in its program or with <code>pg_terminate_backend(pid)</code>, which rolls it back; then VACUUM frees the place, and the file keeps its size</td></tr>
+<tr><td>many dead versions, and nobody holds them</td><td><code>last_autovacuum</code></td><td>a smaller share for this table: <code>ALTER TABLE ... SET (autovacuum_vacuum_scale_factor = 0.01)</code></td></tr>
+<tr><td>the file is far too large, and its free room will not be needed again</td><td>its pages against its rows</td><td>pg_repack, or REPACK in 19. VACUUM FULL only when nobody needs the table: it locks everything</td></tr>
+</tbody></table></div>
+<details class="rv-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="rv-t"><tbody>
+<tr><td>transaction number (xid)</td><td>the number that a transaction gets when it writes for the first time</td></tr>
+<tr><td>xmin, xmax, ctid</td><td>hidden columns: made by, ended (or only locked) by, place</td></tr>
+<tr><td>MVCC</td><td>several versions of a row, and a snapshot that picks one</td></tr>
+<tr><td>dead version (dead tuple)</td><td>a version that was ended or rolled back and waits to be removed</td></tr>
+<tr><td>chain of versions</td><td>each old version holds the place of the next one</td></tr>
+<tr><td>visibility map</td><td>for each page: can everybody see all versions on it?</td></tr>
+<tr><td>HOT update</td><td>no indexed column changed, and the new version fits on the same page: no new index entry</td></tr>
+<tr><td>autovacuum</td><td>the server's own cleaner</td></tr>
+<tr><td>deadlock_timeout</td><td>how long a session waits before it looks for a circle: 1 s</td></tr>
+<tr><td>bloat</td><td>the usual word for the empty and dead space in a table that has swollen</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> Forgotten transactions need a time limit. Connections are few, and a server needs a copy for the day when its disk breaks. That is lesson 11, Running Postgres.</p>
+</section>
+
+<section id="rv-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="rv-qa"><summary>What is MVCC?</summary><p>Multi-version concurrency control. An UPDATE does not overwrite a row, it writes a new version and marks the old one with the number of the transaction that ended it. A snapshot notes which transaction numbers were still open at one moment, and the first number not yet given out. These are undecided for it; of all others the server knows how they finished. A statement sees a version if its maker had committed in the snapshot and its ender had not. So a reader gets a consistent state without a row lock. The price is old versions that somebody must clear away: VACUUM.</p></details>
+<details class="rv-qa"><summary>Do readers block writers?</summary><p>In PostgreSQL a plain SELECT and an UPDATE of the same row do not wait for each other: the reader takes the old version. Two writers of the same row do: the second waits until the first transaction has finished, not only its statement. <code>SELECT ... FOR UPDATE</code> counts as a writer here. The exception is a lock on the whole table, as some forms of ALTER TABLE or VACUUM FULL take it: then even a SELECT waits.</p></details>
+<details class="rv-qa"><summary>How does a deadlock arise, and what do you do?</summary><p>Two transactions lock the same rows in opposite orders: one holds Karim and wants Lucia, the other holds Lucia and wants Karim. A session that has waited for one second looks for such a circle, and if it finds one, its transaction is stopped with 40P01. The cure is one order for all code, for example the smaller id first, with a <code>SELECT ... ORDER BY id FOR UPDATE</code> before any change. And run the whole transaction again after 40P01, because the order is easy to break.</p></details>
+<details class="rv-qa"><summary>Why does a table grow although the number of rows stays the same?</summary><p>Each update leaves a dead version. Normally the page itself or autovacuum clears them away and the place is used again. The table grows when that does not keep up: an old snapshot or an open writer holds the versions, or autovacuum starts too late for a large and busy table. I look at <code>n_dead_tup</code> and <code>last_autovacuum</code>, then at the oldest <code>backend_xmin</code> and <code>backend_xid</code> in <code>pg_stat_activity</code>.</p></details>
+<details class="rv-qa"><summary>What does VACUUM do, and what does it not do?</summary><p>It removes dead versions, the index entries that lead only to dead versions, and the line pointers, all but the one that a remaining index entry names. It makes the place reusable and updates the visibility map, which lets an index-only scan skip the table. It runs beside normal work. It usually does not make the file smaller; only when enough pages at the end are empty, it cuts them off. It cannot remove what an old snapshot may still need. VACUUM FULL writes the table anew and small, but locks out everybody, readers too, until it is done.</p></details>
+<details class="rv-qa"><summary>Why is a transaction left open dangerous?</summary><p>For three reasons. It keeps its locks, so others wait: on rows that it changed or locked, and an ALTER TABLE even behind a transaction that has only read. It keeps a connection. And if it has a snapshot in use (REPEATABLE READ, a query that runs) or has changed or locked a row, VACUUM can remove nothing that was ended since, in any table of the database, so tables swell. The reason: VACUUM uses one border for all tables, the smallest number that is undecided for anybody. What a later transaction ended stays, even if that one has committed. A READ COMMITTED transaction that has only read and is idle does not hold VACUUM back.</p></details>
+<p class="rv-src">All runs: PostgreSQL 18.7 on the course's small tables, December 2026; the scripts and the records are in the page's <code>src/lesson10/</code>. Autovacuum was off except where the text says so. The runs with thousands of updates did not wait for the disk at each commit (<code>synchronous_commit = off</code>); that changes no count. The rules: {{MVCC, introduction|https://www.postgresql.org/docs/18/mvcc-intro.html}}, {{Explicit Locking|https://www.postgresql.org/docs/18/explicit-locking.html}}, {{Routine Vacuuming|https://www.postgresql.org/docs/18/routine-vacuuming.html}} with its {{settings|https://www.postgresql.org/docs/18/runtime-config-vacuum.html}}, {{Heap-Only Tuples|https://www.postgresql.org/docs/18/storage-hot.html}}, {{pageinspect|https://www.postgresql.org/docs/18/pageinspect.html}}; REPACK: {{PostgreSQL 19|https://www.postgresql.org/docs/19/sql-repack.html}}.</p>
+</section>
+</div>

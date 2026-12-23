@@ -1,0 +1,96 @@
+<div class="s3sp"><div class="s3L">
+<section id="rv-lock">
+<h2><span class="num">3</span>The row lock: a writer waits for a writer</h2>
+<p class="rv-def"><b>Row lock</b>: the claim of a transaction on one row. Until that transaction has finished, no other one can change the row.</p>
+<p>We start again from the beginning: Karim has 90 credits. Two requests charge him at the same time, 50 and 30. Both compute inside the UPDATE, as lesson 9 recommends.</p>
+<ol class="sx" id="rv-sx-lock">
+<li><b>Request 1 charges 50.</b> It ends the version with 90 and makes one with 40. No COMMIT yet.</li>
+<li><b>Request 2 wants to charge 30, and waits.</b> It finds the 90, which already has an ender: 801. That transaction is still open. Will the 40 count or not? Nobody knows yet, so request 2 waits until transaction 801 has <i>finished</i>.</li>
+<li><b>Request 1 commits.</b> Now request 2 goes along the chain, from the 90 to the 40, and changes that one: 40 − 30 = 10.</li>
+<li><b>Request 2 commits.</b> 10 credits are left, and that is right.</li>
+</ol>
+<p>So where is the lock? <b>In the version itself.</b> The mark "ended by 801" is the lock, as long as 801 is open. In its memory the server keeps no list of locked rows, only one entry for each open transaction that has written. Whoever waits, waits for that entry. So one transaction may lock a million rows, and the memory does not fill up.</p>
+<p>What if request 1 rolls back in step 3? Then the mark means nothing (section 2), and the 90 counts again. Request 2 goes on with it.</p>
+<p><code>SELECT ... FOR UPDATE</code> locks a row without changing it. It writes its number into the same place, with a note that says "only locked". So a number in <code>xmax</code> does not always mean that the version was ended. It stops writers, not readers: a plain SELECT still does not wait.</p>
+<details class="rv-why"><summary>Is it exactly the lock of an UPDATE?</summary><p>No, it stops one thing more, and that matters when another row refers to this one. An UPDATE that changes no key says "I change this row". FOR UPDATE says "I may even delete it". An INSERT of a chat for Karim takes a weak lock on his row in <code>users</code>, "this user must not disappear". It goes together with the first lock and not with the second: while an UPDATE of his city was open, the insert was done at once; while his row was held with FOR UPDATE, it waited. Nothing refers to the rows of <code>credits</code>, so there FOR UPDATE is fine.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="rv-fig-lock">
+<div class="rv-ttl">Request 2 waits until a transaction has finished, not a statement</div>
+<div class="rv-fig" id="rv-dr-lock"></div>
+<div class="an-ctl" id="rv-ctl-lock"></div>
+<p class="rv-cap">Recorded on PostgreSQL 18.7. The striped part is the wait.</p>
+</div></div></div></div>
+
+<section id="rv-lock2">
+<h3>After the wait: three ways to go on</h3>
+<p>What request 2 does when it wakes up depends on how request 1 finished, and on its own level:</p>
+<div class="tw"><table class="rv-t"><thead><tr><th>request 1</th><th>level of request 2</th><th>request 2</th></tr></thead><tbody>
+<tr><td>rolls back</td><td>either of the two</td><td>changes the 90: 90 − 30 = 60</td></tr>
+<tr><td>commits</td><td>READ COMMITTED</td><td>goes along the chain to the newest version, the 40: 40 − 30 = 10</td></tr>
+<tr><td>commits</td><td>REPEATABLE READ</td><td>error 40001</td></tr>
+</tbody></table></div>
+<p>The second line is an exception to section 2. For the snapshot of this statement 801 is undecided, so by the rule it would not see the 40. It uses the 40 all the same: a change must be made to the newest version, or the first charge would be lost. The UPDATE checks its WHERE again there. With <code>AND balance >= 60</code> and a charge of 60, request 2 found the 90, waited, looked at the 40 and answered <code>UPDATE 0</code>: no row changed.</p>
+<p>The last line is the refusal of lesson 9, and now you can see its reason on the page. For the snapshot of request 2, 801 is undecided for good, so it sees the 90. But only the newest version may be changed, and since 801 has committed, that is the 40, which request 2 cannot see. There is no version that it can see <i>and</i> change.</p>
+<h3>Who does not wait</h3>
+<p>We repeated the run and let a third session work while request 2 was waiting:</p>
+<div class="tw"><table class="rv-t"><thead><tr><th>the third session sends, while Karim's row is locked</th><th>answer</th></tr></thead><tbody>
+<tr><td><code>SELECT</code> of Karim's balance</td><td>90, at once</td></tr>
+<tr><td><code>UPDATE</code> of Lucia's balance: another row of the same table</td><td>done at once</td></tr>
+<tr><td><code>INSERT</code> of a new chat for Karim</td><td>done at once</td></tr>
+<tr class="on"><td><code>UPDATE</code> of Karim's balance (this was request 2)</td><td>waits for request 1</td></tr>
+</tbody></table></div>
+<p>Only the last one needs the same row, and to change it. (A whole table can be locked too, by a command such as <code>ALTER TABLE</code>. Then even a SELECT waits: {{lesson 3|n:43f5c17b0d0d81d6bdbeffc38487a3a8}}, section 8.)</p>
+<h3>Who waits for whom?</h3>
+<p>A request hangs, and you want to know why. Ask from another session. The table <code>pg_stat_activity</code> has one row for each session (its <code>pid</code> is the number of the server process that serves it), and the function <code>pg_blocking_pids</code> says for whom a session waits:</p>
+<pre class="rv-code">@@FILE who_waits.sql@@</pre>
+<pre class="rv-code rv-out">@@OUT who waits@@</pre>
+<p>Read it from the bottom. Request 2 is waiting for a <code>Lock</code> of the kind <code>transactionid</code>. It does not wait for the row: it waits for the one entry of transaction 801 in the server's memory, a lock on the number, which 801 holds until it has finished. The last column names the session: that of request 1. (<code>{}</code> means: it waits for nobody.) And request 1? <code>idle in transaction</code>: it has a transaction open and does nothing. The server waits for the <i>program</i> to send the next statement (<code>ClientRead</code>). So the thing to repair is usually the program that holds the lock, not the statement that hangs. (The readable names come from <code>application_name</code>, a setting of the connection: set it in your own services.)</p>
+<p><b>If you do not want to wait:</b> <code>FOR UPDATE NOWAIT</code> gives an error at once (55P03), and <code>FOR UPDATE SKIP LOCKED</code> leaves out the locked rows. To wait, but not for ever: after <code>SET lock_timeout = '2s'</code> a statement gives up after 2 seconds, also with 55P03 (more in lesson 11). With SKIP LOCKED several workers can share one table of jobs: {{Slow work: queues and workers|n:3ef5c17b0d0d81aebf91df927f215b6e}} builds that.</p>
+<div class="rv-chk"><b>Check yourself.</b> Request 1 charges Karim, then asks a model for an answer, which takes 8 seconds, then commits. How long does another charge for Karim wait? And a page that shows his balance?<details><summary>Answer</summary><p>The charge waits up to 8 seconds: the lock lasts until the COMMIT, not until the end of the UPDATE. The page does not wait. It shows the old balance.</p></details></div>
+<div class="rv-recap"><div class="k">So far</div><p>Writers of the same row pass one after the other. Next: what if each of two requests waits for the other?</p></div>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="rv-dead">
+<h2><span class="num">4</span>The deadlock: each waits for the other</h2>
+<p class="rv-def"><b>Deadlock</b>: transactions wait for each other in a circle, so that none of them can go on.</p>
+<p>Again from the beginning: Karim has 90, Lucia 240. The product lets users send credits to each other. Karim sends Lucia 20. At the same moment Lucia sends Karim 35. Each payment is a transaction with two UPDATEs: first take, then give.</p>
+<ol class="sx" id="rv-sx-dl">
+<li><b>Request 1 takes 20 from Karim.</b> It holds Karim's row.</li>
+<li><b>Request 2 takes 35 from Lucia.</b> It holds Lucia's row.</li>
+<li><b>Request 1 wants to give Lucia 20.</b> Her row is locked, so it waits for request 2.</li>
+<li><b>Request 2 wants to give Karim 35.</b> His row is locked, so it waits for request 1. Now the circle is closed. Waiting does not help any more.</li>
+<li><b>The server stops one of them.</b> In this run request 1 gets error <b>40P01</b>, deadlock detected. Its changes are gone, and its locks too.</li>
+<li><b>Request 2 goes on and commits.</b> Request 1 has to send its whole transaction again.</li>
+</ol>
+<p>After the second try of request 1 all is right. Karim: 90 − 20 + 35 = 105. Lucia: 240 + 20 − 35 = 225.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card s3stick" id="rv-fig-dl">
+<div class="rv-ttl">Two payments in opposite directions close a circle</div>
+<div class="rv-fig" id="rv-dr-dl"></div>
+<div class="an-ctl" id="rv-ctl-dl"></div>
+<p class="rv-cap">Solid line: holds the row. Dashed arrow: waits for the row. In this run the server looked for a circle after 0.2 s, not after the usual second.</p>
+</div></div></div></div>
+
+<section id="rv-dead2">
+<h3>Who is stopped, and when?</h3>
+<p>Looking for circles costs work, and most waits are over by themselves. So a waiting session looks only once, after it has waited for one second. (The setting is called <code>deadlock_timeout</code>.) If it finds a circle, it gives up itself, with 40P01. If not, it goes on waiting: the second is not a limit on waiting. Once is enough: a circle is closed by the last one that begins to wait. When that one looks, a second later, the circle is there. We ran the two payments with this default, three times each way:</p>
+<ol>
+<li>Both requests take from their first row.</li>
+<li>Request 1 asks for its second row and begins to wait.</li>
+<li>0.1 s or 1.5 s later request 2 asks for its second row, and the circle is closed.</li>
+</ol>
+<div class="tw"><table class="rv-t"><thead><tr><th>request 2 closes the circle</th><th>who gets 40P01</th><th class="n">it had waited</th></tr></thead><tbody>
+<tr><td>0.1 s after request 1 began to wait</td><td>request 1</td><td class="n">1.0 s</td></tr>
+<tr><td>1.5 s after request 1 began to wait</td><td>request 2</td><td class="n">1.0 s</td></tr>
+</tbody></table></div>
+<p>In the second case request 1 had looked after one second, and there was no circle yet. So it depends on the timing. Do not build on who loses: both must be able to try again.</p>
+<h3>The cure: lock in the same order</h3>
+<p>Take both locks first, before any change, the smaller <code>user_id</code> first:</p>
+<pre class="rv-code">@@FILE transfer.sql@@</pre>
+<p>Lucia's payment uses the same first statement. Karim is user 2 and Lucia user 3, so both payments begin with Karim's row. We ran it: request 2 waited at its first statement, holding nothing that request 1 needed. Request 1 committed, then request 2 went on. No error, and again 105 and 225.</p>
+<details class="rv-why"><summary>Would the two UPDATEs alone do, without the SELECT?</summary><p>Yes, if the one for the smaller id comes first and nothing before them locks a row (we ran it). With the SELECT the order stands in one statement, whoever pays whom.</p></details>
+<p><b>Why does this help?</b> Lucia's row has the larger number, so whoever holds it took Karim's row before. He cannot be waiting for Karim's row any more. But a circle needs exactly that: one who holds Karim and waits for Lucia, and one who holds Lucia and waits for Karim.</p>
+<p>The order helps only if every piece of code keeps it. And one UPDATE that changes many rows locks them one by one, in the order in which it meets them, so a nightly job can meet your payments too. So keep the retry loop of lesson 9: 40P01 is one of its two codes.</p>
+<div class="rv-recap"><div class="k">So far</div><p>Same order against deadlocks, a second try for the rest. Now back to what the updates leave behind.</p></div>
+</section>

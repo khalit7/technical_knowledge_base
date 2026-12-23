@@ -49,10 +49,10 @@ ok('export, sort', round(554.592 - 478.334) == 76 and round(1e6 / S['distinct va
 for k, a, b in (('nested loop', '4.0 s', '1.4 s'), ('hash join', '1.2 s', '1.0 s')): ok('time ' + k, all(f"{st.median(x[s]['ms'] for x in D['cold'][k]) / 1000:.1f} s" == t for s, t in (('cold', a), ('warm', b))), a, b)
 ok('export', 126363 + 211033 == X['count']['pages'] and 104398 + 179701 == 284099 and round(284099 / 337396 * 100) == 84 and round(.009 * 41883) == 377 and round(40568 * 1024 / 1e6, 1) == 41.5, '337,396', '284,099', '416,067', '41.5 MB', n(A['export']['count']['pages']))
 ok('evals', round(V['no statistics']['all'] / 200) == V['no statistics']['one run of the table'] == 2700, '539,914', '2,700', '150,025', '604,778', '12,907'); ok('delete', V['inside: rows left'] == 600000 and V['after ROLLBACK'] == 750000, '600,000', '750,000')
-for t in ('do not use a parallel plan', '2<sup>9</sup> = 512', 'That 100 is a floor', '4,000,000 / 13,815 = 290', 'but not a crash', 'any other update writes to every index', 'extended statistics (below) are not kept', 'execution 11', 'off by default in 19', 'pg_plan_advice', '71.0 ms', '0.056 ms', '1.42 ms against 0.22 ms', 'much the same in most', '400 settings', 'This was section 9', 'Disabled: true'):
+for t in ('2<sup>9</sup> = 512', 'That 100 is a floor', '4,000,000 / 13,815 = 290', 'extended statistics (below) are not kept', '0.056 ms', '1.42 ms against 0.22 ms', 'much the same in most', 'Disabled: true'):
     if t not in ADV: bad += 1; print('ADVANCED, missing:', t)
 if 'postgresql.org/docs/current' in P: bad += 1; print('a link to /docs/current/')
-if any('This was section %d.' % i not in ADV for i in range(1, 12)): bad += 1; print('section numbers')
+if any('This was section %d.' % i not in ADV for i in range(1, 7)): bad += 1; print('section numbers')
 # the lab's answers: every number of three digits or more stands in that exercise's recorded output, or is worked out here
 LAB = open(H + '/../parts/52_js_lab.js').read(); KNOWN = {'stale': {999000, 1000, 901000}, 'limit': {969, 442768}, 'generic': {100000, 167375}, 'par': {2491039, 7473118}, 'subplan': {50000}, 'spill': {540, 342, 256}, 'lossy': {158757}}
 for m in re.finditer(r"\{id:'(\w+)',nm:(.*?)(?=\n \{id:|\nlet cur)", LAB, re.S):

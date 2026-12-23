@@ -2,6 +2,12 @@
 
 Child page #4 of Topic: databases. Built 2026-10-04. `bash build.sh` writes `../index.html`.
 
+## A7 to A11 left for lesson 6 (2026-12-23)
+Sections A7 to A11 and "What professionals set up" are in the Advanced tab of `fixing_a_slow_query` (A1, A2, A4 to A7), with their figures, `inputs/app.json`, `inputs/pagination.json` and `lab/app.py`; every part was compared before it went. `30_tab_adv_f.html` has the pointers under the old ids (`rd-s7` to `rd-s11`, `rd-pro`), the N+1 numbers that other pages cite, the connections block with `rd-pool` (`rd-conn`, until lesson 11 is out) and "Learned optimizers".
+- Still used here: `inputs/workload.json` (the two plans of Fig. 1), `inputs/generic.json` (the last row of the misestimate figure), `inputs/engine.json` (timing, GEQO), with their scripts.
+- `24_js_rd_wf.js` is gone; `check_stages.mjs` drives the three stages. Advanced: 28 min and 9 closed (was 48 and 11).
+- Where the sections below name these parts, look in lesson 6.
+
 ## Rebuilt as lesson 5 of the databases course (2026-12-23)
 The page is now "The query planner". Plan: `lesson_plan.md`; terms and their first definitions: `terms.json`.
 - **Reading** (new, ids `qp-*`): `20_read_a` (start, 1 query plan, 2 cost, 3 statistics), `b` (4 independence, 5 nested loop, 6 hash join, 7 merge join), `c` (the puzzle solved, 8 reading EXPLAIN ANALYZE, real system, summary, interview). CSS `03_qp_css.html`; figures `51_js_qp_figs.js` on `50_js_qp_data.js` (generated).

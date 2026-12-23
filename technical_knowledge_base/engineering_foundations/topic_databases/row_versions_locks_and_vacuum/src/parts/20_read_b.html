@@ -1,0 +1,60 @@
+<div class="s3sp"><div class="s3L">
+<section id="rv-vis">
+<h2><span class="num">2</span>Visibility: two questions for each version</h2>
+<p class="rv-def"><b>Visibility</b>: the rule by which a statement finds the one version of a row that belongs to its snapshot.</p>
+<p>Lesson 9 said that a snapshot is the data as it was committed at one moment. The server does not copy the data for that. It notes two things: <b>which numbers are still open, and which is the first number not yet given out.</b> Take a snapshot after 801 had committed, while 802 is open:</p>
+<div class="rv-calc">open: 802<br>not yet given out: 803 and all later ones</div>
+<p>These numbers are <b>undecided</b> for this snapshot: it treats them as not committed. That does not change later, even when they commit. All other numbers have finished, and the small record of section 1 says how.</p>
+<p>Transactions need not finish in order. Say 900 is still open and 901 has committed already:</p>
+<div class="rv-calc">open: 900<br>not yet given out: 902 and all later ones</div>
+<p>Here 900 is undecided, and <b>901 counts</b>: we ran it, and a new reader saw what 901 had written.</p>
+<details class="rv-why"><summary>What does a snapshot look like in the server?</summary><p><code>SELECT pg_current_snapshot()</code> prints it as three parts. The second case gave <code>900:902:900</code>: the smallest undecided number, the number from which on all are undecided, and the open ones between the two. The first case gave <code>802:802:</code>. Nothing after 802 had finished, so the server simply treats everything from 802 on as undecided, which includes the open 802.</p></details>
+<p>With its snapshot the server asks every version two questions:</p>
+<ol>
+<li><b>Had its maker committed, for my snapshot?</b> If not, the version does not exist for you.</li>
+<li><b>Had its ender committed, for my snapshot?</b> If yes, the version is over for you.</li>
+</ol>
+<p>You see a version if the answers are <b>yes</b> and <b>no</b>. Here are the four cases, for the first snapshot (802 open):</p>
+<div class="tw"><table class="rv-t"><thead><tr><th>version</th><th>made by: committed?</th><th>ended by: committed?</th><th>seen?</th></tr></thead><tbody>
+<tr><td>Emma, 500</td><td>800: yes</td><td>nobody: no</td><td><b>yes</b></td></tr>
+<tr><td>Karim, 90</td><td>800: yes</td><td>801: yes</td><td>no, it is over</td></tr>
+<tr class="on"><td>Karim, 40</td><td>801: yes</td><td>802: no, undecided</td><td><b>yes</b></td></tr>
+<tr><td>Karim, 10</td><td>802: no, undecided</td><td>nobody: no</td><td>no, it does not exist yet</td></tr>
+</tbody></table></div>
+<p>One row for Emma, one for Karim. The marks fit together: the same number ends one version and makes the next. So either the old one counts or the new one.</p>
+<p>Now three readers on the same page. Each of them opened a REPEATABLE READ transaction, so each keeps its snapshot. After that we added one more charge, of 10 credits, as transaction 803, and rolled it back:</p>
+<ol class="sx" id="rv-sx-vis">
+<li><b>Reader A</b> took its snapshot at the start. For it, 801 and all later numbers are undecided. It sees 90.</li>
+<li><b>Reader B</b> came after the first charge: 802 and later are undecided. It sees 40.</li>
+<li><b>Reader C</b> came after the second: 803 and later are undecided. It sees 10.</li>
+<li><b>Somebody who asks now.</b> 803 is not undecided any more: it was rolled back, so it has not committed. The version with 0 does not exist, and the 10 was never ended. This reader sees 10 too.</li>
+</ol>
+<p>We asked A, B and C again at the end, at the same moment. They answered 90, 40 and 10.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card s3stick" id="rv-fig-vis">
+<div class="rv-ttl">One page, four versions of Karim's row, and every reader finds one</div>
+<div class="rv-fig" id="rv-dr-vis"></div>
+<div class="an-ctl" id="rv-ctl-vis"></div>
+<p class="rv-cap">The versions are the same in every step. Only the snapshot is different.</p>
+</div></div></div></div>
+
+<section id="rv-vis2">
+<h3>The puzzle, first half</h3>
+<p>Request 2 read while transaction 801 was open. For the 90 its answers are yes (800) and no (801 has not committed). It takes the 90 from the page and is done. It does not have to ask request 1 for anything, so there is nothing to wait for. And request 1 wrote its 40 into free space, so it had no reason to wait for a reader. <b>Readers do not wait for writers, and writers do not wait for readers.</b></p>
+<p>For request 1 itself there is one addition: your own changes count for you, committed or not. So it sees 40.</p>
+<p>This way of working, with several versions and a snapshot that picks one, is called <b>MVCC</b>, multi-version concurrency control. (Concurrency is several things at the same time.) </p>
+<h3>The two levels of lesson 9, once more</h3>
+<p>Now the levels are easy to say: READ COMMITTED takes a new snapshot for every statement, REPEATABLE READ takes one at the first statement and keeps it. Take a transaction that reads Karim's balance twice, once before the first charge commits and once after:</p>
+<div class="tw"><table class="rv-t"><thead><tr><th>level</th><th>undecided at the first SELECT</th><th>sees</th><th>undecided at the second SELECT</th><th>sees</th></tr></thead><tbody>
+<tr><td>READ COMMITTED</td><td>801 and later</td><td>90</td><td>802 and later</td><td>40</td></tr>
+<tr><td>REPEATABLE READ</td><td>801 and later</td><td>90</td><td>801 and later (the first snapshot)</td><td>90</td></tr>
+</tbody></table></div>
+<p>The page is the same for both. That is why REPEATABLE READ costs a reader no more than READ COMMITTED: it only keeps its snapshot longer. (Section 6 shows who pays when it is kept very long. SERIALIZABLE must also remember what was read: {{Advanced tab|#t-adv}}, A8.)</p>
+<h3>A rollback has nothing to undo</h3>
+<p>When 803 was rolled back, the server did not remove the version with 0, and it did not clear the mark on the 10. It noted "803: rolled back", and from then on both mean nothing. So a rollback is fast, however much was written. The same holds after a crash ({{lesson 7|n:43f5c17b0d0d81f78d2ae4e3593ad6d3}}): a transaction without a note of its COMMIT counts as not committed, so nobody sees what it left on the pages. But the rubbish stays there; section 5 comes back to it. Only a mark is reused: the next change of the row writes its own number over the mark that a rolled-back one left.</p>
+<div class="rv-chk"><b>Exercise.</b> These are the four versions of Lucia's row. Transactions 807 and 808 have committed, 809 was rolled back, 810 is still open. What does a new reader see?
+<div class="tw"><table class="rv-t"><thead><tr><th class="n">balance</th><th class="n">made by</th><th class="n">ended by</th></tr></thead><tbody>
+<tr><td class="n">240</td><td class="n">807</td><td class="n">808</td></tr><tr><td class="n">205</td><td class="n">808</td><td class="n">810</td></tr><tr><td class="n">5</td><td class="n">809</td><td class="n">nobody</td></tr><tr><td class="n">225</td><td class="n">810</td><td class="n">nobody</td></tr></tbody></table></div>
+<details><summary>Solution</summary><p><b>205.</b> 240: maker yes, ender 808 yes, so it is over. <b>205: maker 808 yes, ender 810 no, so it is seen.</b> 5: its maker 809 was rolled back, so it does not exist. 225: its maker 810 has not committed yet.</p><p>What happened: Lucia paid 35 (808). A payment of 200 was rolled back (809). A gift of 20 is under way (810). The mark of the 205 first said 809; 810 has written over it.</p></details></div>
+<div class="rv-recap"><div class="k">So far</div><p>A reader finds its version with two questions and waits for nobody. Next: two <i>writers</i>.</p></div>
+</section>

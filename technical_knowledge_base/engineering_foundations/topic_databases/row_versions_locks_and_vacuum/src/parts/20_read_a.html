@@ -1,0 +1,57 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="rv-nav">
+<a href="#rv-start">Start</a><a href="#rv-ver">1 The row version</a><a href="#rv-vis">2 Visibility</a><a href="#rv-lock">3 The row lock</a><a href="#rv-dead">4 The deadlock</a><a href="#rv-vac">5 VACUUM</a><a href="#rv-old">6 The old snapshot</a><a href="#rv-real">In a real system</a><a href="#rv-end">Summary</a><a href="#rv-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="rv-start">
+<h2>Already 40, and still 90</h2>
+<p><b>Where we are.</b> People talk to an AI model in a chat product and pay with credits. What a user has left is one row in the table <code>credits</code>. Karim is user 2, and his <code>balance</code> is 90. {{Lesson 9|n:3ef5c17b0d0d8155aa64ddeb09da144e}} showed what goes wrong when two requests meet in this row, and how a snapshot keeps a report right. This lesson opens the table and looks at how the server does it.</p>
+<p><b>The puzzle, first half.</b> Request 1 charges Karim 50 credits. It has sent its UPDATE and not yet its COMMIT, so 40 is written. At this moment request 2 reads his balance. It gets 90, at once. Nobody waits. <b>If 40 is written, where is the 90?</b></p>
+<p><b>Second half.</b> The table <code>credits</code> has four rows, and they fill a small part of one page (a page is a block of 8,192 bytes). Then Karim got one credit as a gift, 20,000 times, and each time his row was updated. (Something else was going on at the same time; without it the table would have stayed at one page.) It is still four rows. But the table now has 89 pages. And to read his one row the server reads 90 pages: all 89, and one page of the index. Lesson 4 said that an index finds a row in a few pages. <b>What is in the 89?</b></p>
+<p>Both halves have the same answer.</p>
+<p><b>At the end you can</b> say which version of a row a statement sees, find out who waits for whom, keep two requests from blocking each other for good, and find the open transaction that makes a table swell.</p>
+<nav class="rv-core" aria-label="This lesson's core ideas"><b>This lesson's 6 core ideas:</b>
+<ol><li><a href="#rv-ver">The row version</a></li><li><a href="#rv-vis">Visibility</a></li><li><a href="#rv-lock">The row lock</a></li><li><a href="#rv-dead">The deadlock</a></li><li><a href="#rv-vac">VACUUM</a></li><li><a href="#rv-old">The old snapshot</a></li></ol></nav>
+<p class="small">You need lesson 9: transaction, COMMIT and ROLLBACK, snapshot, the levels READ COMMITTED and REPEATABLE READ. From lesson 4 you need the page, its line pointers, and the index entry that leads to one. "Check yourself" and "Why?" boxes are optional.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rv-ttl">Four rows, before and after 20,000 changes of one of them</div>
+<div class="rv-fig" id="rv-puz"></div>
+<p class="rv-cap">Each square is one page of the table <code>credits</code>. Section 6 says how we got there.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="rv-ver">
+<h2><span class="num">1</span>The row version: an UPDATE does not overwrite</h2>
+<p class="rv-def"><b>Row version</b>: one state of a row, stored with two numbers: which transaction made it, and which transaction ended it.</p>
+<p>Look at the real page. PostgreSQL comes with an extension, <code>pageinspect</code>, that prints what lies on a page of a table. The figure draws its output for the four rows of <code>credits</code>, step by step:</p>
+<ol class="sx" id="rv-sx-pg">
+<li><b>Four rows, four versions.</b> One transaction put them there. Its number is 800. (The server gives a number to every transaction that writes, counting up.) So each version says "made by 800". Nobody has ended them.</li>
+<li><b>Request 1 charges 50</b>, as transaction 801. The balance 90 stays as it is. A second version of Karim's row is written into the free space: balance 40, made by 801. The old one gets two notes: ended by 801, and where the next version is: line pointer 5 (the arrow). The line pointers, at the top of the figure, say where on the page each version starts. There is no COMMIT yet, so it is still open whether these marks will count (section 2).</li>
+<li><b>Request 1 commits.</b> Compare with step 2: the versions and their marks are the same. That 801 has committed is noted somewhere else: in a small separate record with two bits for each transaction. The server looks there when it needs to know ({{Advanced tab|#t-adv}}, A1).</li>
+<li><b>One more charge, 30 credits,</b> as transaction 802. The same again: a third version with 10, made by 802, and the 40 is now ended by 802 and points to the 10, at line pointer 6.</li>
+</ol>
+<p>So the versions of one row hang together: 90 → 40 → 10. This is the <b>chain of versions</b>. Whoever stands at an old version can go along the chain to the newest one.</p>
+<p>An UPDATE writes a new version and marks the old one. A DELETE writes nothing new: it only marks. An INSERT writes a version that nobody has ended.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card s3stick" id="rv-fig-pg">
+<div class="rv-ttl">The page of the table credits: the old versions stay</div>
+<div class="rv-fig" id="rv-dr-pg"></div>
+<div class="an-ctl" id="rv-ctl-pg"></div>
+<p class="rv-cap">Top: the page's line pointers, one for each version. Bottom: the versions; new ones are added above the others. Arrow: from an old version to the next one. The free space is drawn much smaller than it is.</p>
+</div></div></div></div>
+
+<section id="rv-ver2">
+<h3>See it yourself</h3>
+<p>The two numbers are hidden columns of every table. PostgreSQL calls them <code>xmin</code> (made by) and <code>xmax</code> (ended by; 0 means nobody). A third hidden column, <code>ctid</code>, is the version's own place: page and line pointer. (A query like this one does not show the arrow.) You get the columns when you ask for them by name:</p>
+<pre class="rv-code">@@FILE hidden.sql@@</pre>
+<p>In step 2, before the COMMIT, the reader and request 1 sent this same query:</p>
+<div class="tw"><table class="rv-t"><thead><tr><th>who asks</th><th>ctid</th><th class="n">xmin (made by)</th><th class="n">xmax (ended by)</th><th class="n">balance</th></tr></thead><tbody>
+<tr><td>request 2, the reader</td><td>(0,2)</td><td class="n">800</td><td class="n">801</td><td class="n">90</td></tr>
+<tr><td>request 1, which made the change</td><td>(0,5)</td><td class="n">801</td><td class="n">0</td><td class="n">40</td></tr>
+</tbody></table></div>
+<p>Each of them sees one row for Karim, and it is not the same one.</p>
+<details class="rv-why"><summary>Why write a whole new version for one changed number?</summary><p>Because the old one may still be needed, and a version is stored in one piece. Here it is 32 bytes. For a wide row it is more: an UPDATE of one small column copies the whole row, except long texts that are stored outside it and did not change. Other systems do it the other way round: MySQL's InnoDB (the 8.4 manual) changes the row in place and keeps the old values in a separate log (the {{Advanced|#t-adv}} tab compares them).</p></details>
+<div class="rv-recap"><div class="k">So far</div><p>90 and 40 lie side by side on the page. Next: who decides which one you get?</p></div>
+</section>

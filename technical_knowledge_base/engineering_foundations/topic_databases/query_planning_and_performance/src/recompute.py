@@ -5,7 +5,7 @@ import json, os, re, subprocess, sys, random, html
 H = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, H)
 from costfm import selectivity, costs
 I = lambda f: json.load(open(os.path.join(H, 'inputs', f)))
-cm, st, en, ge, wl, ap, lp = I('cost_model.json'), I('stats.json'), I('engine.json'), I('generic.json'), I('workload.json'), I('app.json'), I('lab_plans.json')
+cm, st, en, ge, wl, lp = I('cost_model.json'), I('stats.json'), I('engine.json'), I('generic.json'), I('workload.json'), I('lab_plans.json')
 page = html.unescape(re.sub(r'<[^>]+>', ' ', open(os.path.join(H, '..', 'index.html')).read()))
 page = re.sub(r'\s+', ' ', page)
 fails = 0
@@ -60,35 +60,17 @@ show('GB estimate = freq x 100,000', round(fr * 1e5), f(round(fr * 1e5)))
 x = st['ext']['none']['and']; show('London estimate and truth', (x['est'], x['act']), f'estimated {x["est"]}, really {f(x["act"])}')
 show('GEQO planning at 16 tables', (en['geqo']['rows'][-1]['dp']['plan_ms'], en['geqo']['rows'][-1]['geqo']['plan_ms']), '1,645 ms')
 t = en['timing']; ov = 100 * (t['analyze_timing_on_ms'] / t['plain_ms'] - 1); show('timing overhead %', round(ov), f'{round(ov)}%')
-b = wl['before']; a = wl['after']; srch = [r for r in b['top'] if 'title LIKE' in r['query']][0]
-show('search share of DB time', srch['pct'], f"{srch['pct']}%"); show('throughput before', round(b['tps']), f(b['tps'])); show('throughput after', round(a['tps']), f(a['tps']))
 ex_b = float(re.search(r'Execution Time: ([0-9.]+)', wl['explain_before']).group(1)); ex_a = float(re.search(r'Execution Time: ([0-9.]+)', wl['explain_after']).group(1))
-show('search speedup in EXPLAIN', round(ex_b / ex_a), 'about 1,170 times')
-show('index size MB', round(wl['index_bytes'] / 1e6, 1), f"{wl['index_bytes'] / 1e6:.1f} MB")
-n1 = ap['nplus1']; show('N+1 ratio', round(n1['nplus1']['median_ms'] / n1['joined']['median_ms'], 1), f"{n1['nplus1']['median_ms'] / n1['joined']['median_ms']:.1f} times")
-bt = ap['batch']['ms']; show('COPY against row by row', round(bt['autocommit_each'] / bt['copy']), f"{round(bt['autocommit_each'] / bt['copy'])} times")
-sp = en['spill']; r4 = {k: [r for r in sp[k]['rows'] if r['work_mem'] == '4MB'][0]['ms'] / min(r['ms'] for r in sp[k]['rows']) for k in ['sort', 'hashjoin', 'hashagg']}
-show('spill penalty at 4MB (sort, hash join, hash agg)', {k: round(v, 2) for k, v in r4.items()}, '1.1 to 1.7 times')
-pr = en['parallel']['rows']; bp = min(pr, key=lambda r: r['ms']); show('parallel speedup', round(pr[0]['ms'] / bp['ms'], 1), f"{pr[0]['ms'] / bp['ms']:.1f} times")
-au = ge['auto']; show('generic: custom then generic for the enterprise', (au[5]['ms'], au[6]['ms']), f(au[6]['ms']))
-show('generic slowdown', round(au[6]['ms'] / au[5]['ms'], 1), f"{au[6]['ms'] / au[5]['ms']:.1f} times")
-avg = (5 * au[0]['cost'] + au[5]['cost']) / 6; show('average custom cost after call 6', round(avg), f(avg))
 show('generic estimate off by', round(ge['rows_org1'] / 290), f(ge['rows_org1'] / 290))
-fc = ge['force_custom']; hi = ge['hint']; ratio = (sum(r['ms'] for r in hi[:5]) / 5) / (sum(r['ms'] for r in fc[:5]) / 5)
-show('pinned plan slowdown for small organisations', round(ratio), 'about 180 times')
 cb = lp['corr_before']['text']; show('lab join estimate', '1580 / 22364', 'rows=1580' if 'rows=1580' in cb else 'IMPOSSIBLE')
 show('lab lossy pages', 'exact=873 lossy=37598', None if 'lossy=37598' in lp['lossy']['text'] else 'IMPOSSIBLE')
-# 4. measurements copied from the pages that recorded them (import_inputs.py): joins, pagination, connections
+# 4. measurements copied from the pages that recorded them (import_inputs.py): joins, connections
 jn = I('joins.json')['cases']
 for k in ['small', 'small_forced', 'large', 'large_forced', 'sorted', 'sorted_forced']:
     show('join ' + k + ' pages', jn[k]['pages'], f(jn[k]['pages']))
 show('nested loop chosen ms', jn['small']['median_ms'], '0.227 ms'); show('hash forced ms', round(jn['small_forced']['median_ms']), '383 ms')
 show('hash chosen ms', round(jn['large']['median_ms'], 1), '95.4 ms'); show('nested loop forced ms', round(jn['large_forced']['median_ms']), '352 ms')
 show('merge chosen ms', round(jn['sorted']['median_ms'], 2), '1.53 ms'); show('merge forced ms', round(jn['sorted_forced']['median_ms'], 2), '2.18 ms')
-pgn = {r['depth']: r for r in I('pagination.json')['rows_by_depth']}
-show('offset at 500k', pgn[500000]['offset_ms'], 'OFFSET 98.1 ms and 17,544 pages'); show('keyset at 500k', pgn[500000]['keyset_ms'], 'keyset 0.032 ms and 4 pages')
-ks = [r['keyset_ms'] for r in pgn.values()]; show('keyset range', (min(ks), max(ks)), f'between {min(ks)} and {max(ks)} ms')
-show('offset per row (derived)', round(pgn[500000]['offset_ms'] / 500000 * 1000, 2), 'about 0.2 microseconds a row')
 pl = {(r['path'], r['reconnect']): r['tps'] for r in I('pooling.json')['pgbench']}
 show('pgbench direct', (pl[('direct', False)], pl[('direct', True)]), f"{f(pl[('direct', False)])} against {f(pl[('direct', True)])}")
 show('pgbench bouncer', (pl[('PgBouncer', False)], pl[('PgBouncer', True)]), f"{f(pl[('PgBouncer', False)])} against {f(pl[('PgBouncer', True)])}")

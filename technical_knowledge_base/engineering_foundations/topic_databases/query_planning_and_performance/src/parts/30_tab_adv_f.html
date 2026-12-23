@@ -1,46 +1,41 @@
 <section id="rd-s7">
-<h2>A7. The slow-query workflow: find, explain, fix, verify</h2>
-<p class="was">This was section 7. The routine for a slow query is taught in lesson 6.</p>
-<p>"The app is slow" is not a query. Do not start by staring at the query you suspect: ask the database which statements consume its time, explain the top one, change one thing, and measure again under the same load. Four steps, each with a standard tool.</p>
-<h3>Find: pg_stat_statements</h3>
-<p><dfn id="g-pss">pg_stat_statements</dfn>, an extension shipped with Postgres and loaded at server start, keeps running totals for every distinct statement ({{pg_stat_statements|https://www.postgresql.org/docs/18/pgstatstatements.html}}). It normalises them, so <code>WHERE chat_id = 42</code> and <code>= 77</code> become one entry, <code>WHERE chat_id = $1</code>, with calls, total and mean time, rows and pages, for up to 5,000 statements by default. Ask it <b>which statements use the most total time</b>, because that is what the server spends and what users wait behind:</p>
-<pre class="sql">SELECT calls, round(total_exec_time) AS total_ms, round(mean_exec_time::numeric, 2) AS mean_ms,
-       round((100 * total_exec_time / sum(total_exec_time) OVER ())::numeric, 1) AS pct, query
-FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 10;</pre>
-<p>A query that takes 2 ms but runs 50,000 times an hour costs more than a 30-second report run once a day. Sorting by mean time answers a different question: what users of one page feel.</p>
-<h3>Explain: get a real plan with real values</h3>
-<p>pg_stat_statements has only <code>$1</code>; a plan needs a real value. <code>log_min_duration_statement</code> logs the text and duration of any statement slower than a threshold ({{logging settings|https://www.postgresql.org/docs/18/runtime-config-logging.html}}), and the <dfn id="g-autoexplain">auto_explain</dfn> extension logs its plan too ({{auto_explain|https://www.postgresql.org/docs/18/auto-explain.html}}). With both at 20 ms during the replay below, the log held <span class="meas">measured</span>:</p>
-<pre class="pl" id="rd-loglines"></pre>
-<p>The logged plan is the one that actually ran when it was slow, which matters for problems that come and go (A10). The price: with <code>auto_explain.log_analyze</code> on, every statement is timed per node whether or not it is logged, which the documentation warns "can have an extremely negative impact on performance"; turn <code>log_timing</code> off (as here) and sample with <code>auto_explain.sample_rate</code>.</p>
-<h3>Fix one thing, then verify under the same load</h3>
-<p>Change one thing (A8), <code>SELECT pg_stat_statements_reset();</code>, replay the same load, compare. Load catches what one EXPLAIN cannot: a new index slows every write, and removing the top query moves the bottleneck to the next.</p>
-<div class="s3sp"><div class="s3R"><div class="fig" id="rd-wf-card"><h4>Sorting by total time finds the query nobody complained about</h4>
-<div class="seg" id="rd-wf-mode"><button data-m="flow" class="on">The workflow: sort by total time</button><button data-m="hunch">The hunch: fix the slow report someone noticed</button></div>
-<div class="wf" id="rd-wf-strip"><div>1 Find</div><div>2 Explain</div><div>3 Fix</div><div>4 Verify</div></div>
-<div class="an-cnt" id="rd-wf-cnt"></div>
-<div class="an-ctl" id="rd-wf-ctl"></div>
-<div id="rd-wf-panel" style="min-height:180px"></div>
-</div></div><div class="s3L">
-<h3>The whole routine on one workload</h3>
-<p>The replay: <code>pgbench</code>, Postgres's benchmarking tool, runs six of the chat product's queries with random parameters from 4 concurrent clients, 1,000 transactions each, weighted like a day of traffic (opening a chat 40, the sidebar 25, login 20, title search 8, usage totals 6, the weekly report 1). Fig. 4 follows it through the four steps; the toggle runs the same replay through the method it replaces, fixing the query someone complained about. Predict first: which of the six uses the most database time?</p>
-<ol class="sx" id="sx-wf-flow">
-<li><b>The replay.</b> pgbench runs the six queries from 4 clients, 1,000 transactions each, with random parameters: 285 transactions a second, 14.0 ms average latency. Something is slow; nobody knows what.</li>
-<li><b>Find: rank statements by total time.</b> pg_stat_statements after the replay, sorted by <code>total_exec_time</code>: one statement, the title search, used 78.6% of all database time.</li>
-<li><b>Find: why total time, not the slowest call.</b> The search ran 331 times at 112.9 ms: 37,380 ms of the 47,575 ms total. Opening a chat ran 4.7 times more often but cost 28 times less per call.</li>
-<li><b>Explain: get a real value from the log.</b> pg_stat_statements shows <code>LIKE $1 || $2 || $3</code>, with no values; <code>log_min_duration_statement</code> (20 ms here) logged real calls, such as the one in the panel, which took 367.7 ms under load.</li>
-<li><b>Explain: EXPLAIN (ANALYZE, BUFFERS).</b> Estimated rows=100, actual rows=1, and 999,999 rows removed by the filter: the planner walked the primary key expecting to find 10 matches early. The Limit trap (Fig. 1).</li>
-<li><b>Fix: one index.</b> <code>CREATE INDEX chats_title ON chats (title)</code>, built in 1.4 s, 31.6 MB. With the C collation a B-tree serves <code>LIKE 'prefix%'</code> as a range.</li>
-<li><b>Fix: the new plan.</b> An Index Cond turns the prefix into a range on <code>title</code>, 7 pages instead of 12,053: 0.078 ms for the same search.</li>
-<li><b>Verify: same replay, statistics reset.</b> Throughput 285 to 1,181 transactions a second (4.1 times), average latency 14.0 to 3.39 ms. The search fell to 0.7% of database time.</li>
-<li><b>And again.</b> The top of the list is now opening a chat (32.2%), a 2 ms query run 1,554 times. The routine repeats until the top entry is something you accept.</li>
-</ol>
-<ol class="sx" id="sx-wf-hunch" hidden>
-<li><b>The replay.</b> The same replay: 285 transactions a second.</li>
-<li><b>A colleague: "the weekly report is slow".</b> It is: 32.0 ms per call, 73 ms at worst, against 4 ms for opening a chat. The team starts tuning it.</li>
-<li><b>Even a perfect fix buys little.</b> The report is 2.4% of database time. Making it free would raise throughput by at most 2.5%, to about 292 transactions a second (derived, assuming the clients wait only on the database).</li>
-<li><b>The real cost was elsewhere.</b> The title search, which nobody complained about because each call is a fraction of a keystroke, is still 78.6% of the time. Step 2 of the workflow finds it in one query.</li>
-</ol>
-<p class="small mute">Measured with pg_stat_statements, auto_explain and pgbench from the same PostgreSQL 16.2 build (all three compiled from the 16.2 source for this page, since the Python wheel used for the database ships without them). Times on a shared laptop vary; the other queries' means moved between the two replays, and not all of them down. The weekly report went <b>up</b>, from 32.0 to 71.0 ms: four clients now finish many more transactions a second, so the report shares the CPU and the memory with more work. One replay each, so take the direction, not the size. The hunch's "at most 2.5%" is derived: the report's share of database time (2.4%) is the most that making it free could remove, which raises throughput by 1 / (1 &minus; 0.024) &minus; 1.</p>
-</div></div>
-<div class="fix"><div class="t">Why this query was slow, and the two fixes</div>The search <code>WHERE title LIKE 'Chat 123456%' ORDER BY id LIMIT 10</code> fell into the <b>Limit trap</b>: estimating 100 matching titles, the planner walked the primary key in id order to stop after 10 (cost 3,780 against sorting all matches). With one match, every search read the whole table through the index: 12,053 pages, 91.6 ms in EXPLAIN, 112.9 ms on average under load. An index on <code>title</code> turns <code>LIKE 'prefix%'</code> into a range scan (this database uses the C collation; otherwise create it with <code>text_pattern_ops</code>, {{Operator Classes|https://www.postgresql.org/docs/18/indexes-opclass.html}}): 0.078 ms, about 1,170 times faster, for 31.6 MB and slower inserts into <code>chats</code>. Without an index, ordering by <code>title</code> removes the temptation to walk the primary key: a parallel scan and a sort of the one match, 33 ms instead of 84 ms <span class="meas">measured</span>, still a full scan per keystroke. A substring <code>LIKE '%123456%'</code> cannot use a B-tree at all; it needs a trigram index ({{pg_trgm|https://www.postgresql.org/docs/18/pgtrgm.html}}, on {{Search and vector databases|n:3ef5c17b0d0d815eb4caef9b4cd4d732}}).</div>
+<h2>A7 to A11. Now with lesson 6</h2>
+<p>Sections 7 to 11 of the older page are in the Advanced tab of lesson 6, {{Fixing a slow query|n:43f5c17b0d0d81cf901ecac2353f4905}}. Its Reading teaches the routine from zero.</p>
+<ul>
+<li><b>A7, the slow-query workflow</b> (find, explain, fix, verify; <code>pg_stat_statements</code>, <code>auto_explain</code>): A1 there.</li>
+<li id="rd-s8"><b>A8, the fixes in the order to try them</b> (index, rewrite, keyset pages, statistics, batching): A2 there. It also has the <b>N+1</b> measurement: a page built with 21 queries against one query, 1.42 ms against 0.22 ms, where the cheapest round trip (<code>SELECT 1</code>) takes 0.056 ms. N+1 with an ORM is A3 there. Connections and pools are still here, below.</li>
+<li id="rd-s9"><b>A9, the settings that matter</b> (<code>work_mem</code> and spills, <code>random_page_cost</code>, parallel workers, JIT): A4 there.</li>
+<li id="rd-s10"><b>A10, prepared statements</b> (custom and generic plans): A5 there.</li>
+<li id="rd-s11"><b>A11, plan regressions and pinning a plan</b> (<code>pg_hint_plan</code>): A6 there.</li>
+<li id="rd-pro"><b>What professionals set up before anything is slow:</b> A7 there.</li>
+</ul>
+</section>
+
+<section id="rd-conn">
+<div class="s3sp"><div class="s3L">
+<h2>Connections: a pool, not more connections</h2>
+<p class="was">This was the last part of section 8, "The fixes".</p>
+<p>Each Postgres connection is an operating-system process, so opening one costs a process start and authentication. Measured on {{Running Postgres in production|n:3ef5c17b0d0d8149a0c9d3e2083ed0de}} with pgbench, 8 clients running <code>SELECT 1</code>.</p>
+<p>The second question is how many connections should be <i>active</i> at once. Beyond roughly the core count, more concurrent queries add contention for CPU, locks and the buffer pool, not throughput: latency rises while throughput stays flat. The PostgreSQL wiki's starting point is about (2 &times; CPU cores) + number of disks active connections ({{Number Of Database Connections|https://wiki.postgresql.org/wiki/Number_Of_Database_Connections}}; a point to measure from, not a law); Andres Freund found the cost of many connections was CPU, every snapshot scanning the list of connections, which PostgreSQL 14 made much cheaper ({{Analyzing the limits of connection scalability in Postgres|https://techcommunity.microsoft.com/blog/adforpostgresql/analyzing-the-limits-of-connection-scalability-in-postgres/1757266}}). So: a small pool per application process behind a pooler in transaction mode, with excess requests waiting in the pool's queue (on the same page, 1,000 clients through PgBouncer reached Postgres as 20 server connections). Pool sizing with Little's law is on {{Load testing and capacity|n:3ef5c17b0d0d81458291d55d7443700c}}; PgBouncer's modes and how transaction pooling breaks session state, on Running Postgres in production.</p>
+</div><div class="s3R"><div class="s3side"><div class="fig"><h4>A new connection per transaction costs 53 times the throughput; a pooler recovers part of it</h4>
+<div id="rd-pool"></div>
+<p class="small mute">PostgreSQL 16.2 and PgBouncer 1.24.1 on the same Apple M1 Pro, 2026-10-05; "new connection each time" is <code>pgbench -C</code>: connect, one query, disconnect, which is what an application without a pool, or a serverless function, does. Direct: 87,487 against 1,660 transactions a second; through PgBouncer: 32,093 against 9,337 (the extra hop costs on persistent connections, and saves the process start on new ones).</p></div></div></div></div>
+</section>
+
+<section id="rd-deep">
+<h2>Learned optimizers</h2>
+<details class="dp"><summary>Where research is (October 2026): Neo, Bao, Balsa and QORL, with a correction <span class="mute">(depth; none of it ships in PostgreSQL)</span></summary><div class="b">
+<p>A4's estimation errors are the motivation: a model trained on executed queries could correct the planner from experience instead of from a statistical model of the data. The main steps, dated:</p>
+<div class="tw"><table>
+<thead><tr><th>Year</th><th>System</th><th>Idea</th><th>Reported result</th></tr></thead>
+<tbody>
+<tr><td>2015</td><td>Join Order Benchmark ({{Leis et al., PVLDB|https://www.vldb.org/pvldb/vol9/p204-leis.pdf}})</td><td>113 hand-written queries over real IMDb data to expose estimation errors</td><td>The benchmark that Neo, Bao, Balsa and QORL all evaluate on, in its original or an extended form</td></tr>
+<tr><td>2019</td><td>Neo ({{Marcus et al., VLDB 2019|https://arxiv.org/abs/1904.03711}})</td><td>A deep network builds whole plans, bootstrapped from PostgreSQL's planner and learning from each execution</td><td>"similar performance to state-of-the-art commercial optimizers, and in some cases even surpass them"</td></tr>
+<tr><td>2021</td><td>Bao ({{Marcus et al., SIGMOD 2021|https://arxiv.org/abs/2004.03814}})</td><td>Keep the planner; learn which set of hints (switching off join or scan methods) to give it for each query, with Thompson sampling</td><td>Learns "an order of magnitude faster than previous approaches" and improves tail latency</td></tr>
+<tr><td>2022</td><td>Balsa ({{Yang et al., SIGMOD 2022|https://arxiv.org/abs/2201.01441}})</td><td>Reinforcement learning without copying an expert: a simple simulator first, then safe learning on real executions</td><td>Matches expert optimizers on JOB after two hours of learning, up to 2.8 times faster workload runtime after a few more</td></tr>
+<tr><td>2026</td><td>QORL ({{Bansal, 2026-09-16|https://rohanbansal.com/qorl}})</td><td>A 4-billion-parameter language model (a Qwen 3.8 4B distillation) writes pg_hint_plan hints, trained by distillation then reinforcement learning on 13,646 Cardinality Estimation Benchmark queries, tested on JOB's 113 (no shared join shapes)</td><td>See below</td></tr>
+</tbody></table></div>
+<div class="corr"><div class="t">QORL, corrected</div>The old page credited the model with "a 1.81x geometric mean speedup and a 44.7% latency reduction ... with zero regressions". The write-up's results table separates three ways of picking a plan. The <b>model's own choice</b>, per run: 1.40 times geometric-mean speedup over Postgres, with 119 wins and 7 regressions (more than 5% slower) over 339 runs (113 queries, three runs each). <b>Best candidate within a run</b>, picked by a single feedback timing (the fastest, if at least 1.05 times the default, else the default) and then scored on separate paired timings: 1.44 times, 1 regression. <b>The same rule across all three runs</b> (up to 15 candidate plans per query, each executed): 1.81 times, 0 regressions over the 113 queries; "81% faster" and "44.7% lower latency" are that one measurement (summed medians 31.756 s against 57.398 s). The model's own choice is itself noisy: three repeated searches with the same weights gave 1.33 to 1.47 times, wider than most checkpoint-to-checkpoint differences in the write-up. Untrained, the model produced no usable plan for 99 of the 113. Cost: about $1,200 ($800 of GPU rental, $400 of API fees). The 1.81 needs measured feedback on each candidate, which only makes sense for a heavy query that runs again and again; and JOB served as the validation set during development, so it is not a pristine held-out test. The baseline is Postgres at its default <code>random_page_cost</code> of 4.0 on data held in memory, while one of the model's favourite hints set it to 1.1, the change that the settings section of {{lesson 6|n:43f5c17b0d0d81cf901ecac2353f4905}} (A4 there) suggests for cached data; how much of the gain one configuration line would give was not measured ({{our article page|n:4255c17b0d0d81ba9793c5617250e2b9}}). Note the method too: queries were warmed until page hits and reads were stable within 2% before timing, the cold-against-warm trap of the parent's case 8.</div>
+<p><b>In production today:</b> none of these ships in PostgreSQL, and the practical lesson from Bao and QORL is that steering an existing planner with hints is far easier to deploy than replacing it. For an application team the takeaway is the reverse direction: everything a learned optimizer learns is a correction to row estimates, and A3 here and the fixes of {{lesson 6|n:43f5c17b0d0d81cf901ecac2353f4905}} (A2 there) are how a person makes the same corrections today.</p>
+</div></details>
 </section>

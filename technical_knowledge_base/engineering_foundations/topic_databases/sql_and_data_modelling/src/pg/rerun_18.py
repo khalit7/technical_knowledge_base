@@ -1,6 +1,5 @@
 """The Advanced tab's examples (run_examples.py) once more, on the course's PostgreSQL 18.7. Writes ../inputs/examples.json and prints every result that changed.
-Run: python rerun_18.py <an empty folder for the server> (needs psycopg and the course's dbw.py; port 55401; the server is removed at the end).
-The timed measurement (N+1) is not rerun: it stays PostgreSQL 16.2."""
+Run: python rerun_18.py <an empty folder for the server> (needs psycopg and the course's dbw.py; port 55401; the server is removed at the end)."""
 import datetime, json, os, sqlite3, sys, types
 H = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [H, H + '/..', H + '/../../../src/world']
 sys.modules['pgserver'] = types.SimpleNamespace(__file__=H)   # pgc.py wants the old server's wheel; only its helpers are used here

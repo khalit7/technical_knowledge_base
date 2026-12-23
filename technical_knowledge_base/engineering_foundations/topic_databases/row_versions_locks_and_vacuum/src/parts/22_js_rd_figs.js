@@ -1,0 +1,87 @@
+// ---- Reading tab: static figures drawn at the measured width (SSI pivot, snapshot visibility, outbox, long transaction; the hero, lock queue and deadlock became 3D stages on 2026-11-06) ----
+// Values are the recorded ones (src/inputs/*.json, via TXD) or labels; nothing moves until the reader acts.
+window.TXF=(function(){
+  const esc=RD.esc;
+  const T=(x,y,s,o)=>{o=o||{};return '<text x="'+x.toFixed(1)+'" y="'+y.toFixed(1)+'"'+(o.a?' text-anchor="'+o.a+'"':'')+' font-size="'+(o.fs||11.5)+'"'+(o.fill?' fill="'+o.fill+'"':'')+(o.w?' font-weight="'+o.w+'"':'')+(o.mono?' font-family="ui-monospace,Menlo,Consolas,monospace"':'')+'>'+esc(s)+'</text>'};
+  const R=(x,y,w,h,o)=>{o=o||{};return '<rect x="'+x.toFixed(1)+'" y="'+y.toFixed(1)+'" width="'+Math.max(0,w).toFixed(1)+'" height="'+h.toFixed(1)+'" rx="'+(o.rx===undefined?5:o.rx)+'" fill="'+(o.fill||'var(--soft)')+'" stroke="'+(o.stroke||'var(--line)')+'" stroke-width="'+(o.sw||1)+'"'+(o.dash?' stroke-dasharray="4 3"':'')+'/>'};
+  let mk=0;
+  // an arrow from (x1,y1) to (x2,y2); optional curve offset c (perpendicular bulge)
+  function A(x1,y1,x2,y2,o){o=o||{};const id='txm'+(++mk),col=o.col||'var(--mute)';
+    let d;if(o.c){const mx=(x1+x2)/2,my=(y1+y2)/2,dx=x2-x1,dy=y2-y1,L=Math.hypot(dx,dy)||1;d='M'+x1+' '+y1+' Q'+(mx-dy/L*o.c).toFixed(1)+' '+(my+dx/L*o.c).toFixed(1)+' '+x2+' '+y2}
+    else d='M'+x1+' '+y1+' L'+x2+' '+y2;
+    return '<defs><marker id="'+id+'" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="'+col+'"/></marker></defs>'+
+      '<path d="'+d+'" fill="none" stroke="'+col+'" stroke-width="'+(o.sw||1.5)+'"'+(o.dash?' stroke-dasharray="5 4"':'')+' marker-end="url(#'+id+')"/>'};
+  const svg=(w,h,body,label)=>'<svg viewBox="0 0 '+w+' '+h+'" width="'+w+'" height="'+h+'" role="img" aria-label="'+esc(label||'')+'">'+body+'</svg>';
+  // horizontal bars, label on its own line above each bar (wraps nothing, fits any width)
+  // groups: [{title, rows:[{label, v, col, txt, hl}]}], opts {max}
+  function hbars(el,groups,opts){opts=opts||{};const w=RD.width(el);const vw=58;
+    const gmax=opts.max||Math.max(1e-9,...groups.flatMap(g=>g.rows.map(r=>r.v)));
+    let y=4,b='';
+    groups.forEach(g=>{const mx=opts.perGroup?Math.max(1e-9,...g.rows.map(r=>r.v)):gmax;if(g.title){b+=T(0,y+12,g.title,{w:600,fill:'var(--mute)',fs:11.5});y+=20}
+      const wide=w>=640,lw=wide?Math.min(w*0.45,12+6.4*Math.max(...g.rows.map(r=>r.label.length))):0;
+      g.rows.forEach(r=>{b+=T(0,y+12,r.label,{fs:11.5,w:r.hl?600:400});if(!wide)y+=16;else y+=2;
+        const tw=w-vw-4-lw,bw=Math.max(2,tw*r.v/mx);b+=R(lw,y,tw,12,{fill:'var(--soft)',stroke:'none',rx:3})+R(lw,y,bw,12,{fill:r.col,stroke:'none',rx:3})+T(w,y+10.5,r.txt,{a:'end',fs:11.5,w:600});y+=wide?18:20});
+      y+=4});
+    el.innerHTML=svg(w,y,b,opts.label);
+  }
+  return {T,R,A,svg,hbars};
+})();
+// ---- section 4: SSI's dangerous structure on the read-only anomaly ----
+(function(){
+  const el=document.getElementById('tx-ssi');if(!el)return;
+  function draw(){const w=Math.max(280,RD.width(el)),{T,R,A,svg}=TXF;
+    const nw=Math.min(140,(w-80)/3),nh=44,y=18,gapx=(w-3*nw)/2;
+    const xs=[0,nw+gapx,2*(nw+gapx)];
+    const N=w<470?[['C report','read-only'],['A purchase','pivot'],['B close','batch 1']]:[['C','report (read-only)'],['A','purchase: pivot'],['B','close batch 1']];
+    let b='';
+    N.forEach(([k,s],i)=>{const pv=i===1;b+=R(xs[i],y,nw,nh,pv?{fill:'var(--acc2)',stroke:'var(--acc)',sw:2}:{})+T(xs[i]+nw/2,y+18,k,{a:'middle',w:600,fs:12.5})+T(xs[i]+nw/2,y+34,s,{a:'middle',fs:11.5,fill:pv?'var(--acc)':'var(--mute)',w:pv?600:400})});
+    b+=A(xs[0]+nw,y+nh/2,xs[1]-2,y+nh/2,{col:'var(--bad)',sw:2})+T((xs[0]+nw+xs[1])/2,y+nh/2-6,'rw',{a:'middle',fill:'var(--bad)',w:600});
+    b+=A(xs[1]+nw,y+nh/2,xs[2]-2,y+nh/2,{col:'var(--bad)',sw:2})+T((xs[1]+nw+xs[2])/2,y+nh/2-6,'rw',{a:'middle',fill:'var(--bad)',w:600});
+    b+=A(xs[2]+nw/2,y+nh+2,xs[0]+nw/2,y+nh+2,{c:-34,col:'var(--mute)'})+T(w/2,y+nh+40,'wr: C saw B’s close',{a:'middle',fill:'var(--mute)'});
+    b+=T(w/2,y+nh+58,'C before A before B before C: a cycle, so Postgres aborts the pivot A (40001)',{a:'middle',fs:11.5,w:600,fill:'var(--ink)'});
+    el.innerHTML=svg(w,y+nh+66,b,'Dependency cycle C to A to B to C with A as the pivot');
+    // the last line is too long at phone width: shorten it
+    if(w<470){el.innerHTML=svg(w,y+nh+66,b.replace('C before A before B before C: a cycle, so Postgres aborts the pivot A (40001)','A cycle: Postgres aborts the pivot A (40001)'),'Dependency cycle C to A to B to C with A as the pivot')}
+  }
+  draw();RD.onRender(draw);RD.onResize(draw);
+})();
+// ---- section 5: which versions B's snapshot sees (serializable run of TXD.mvcc) ----
+(function(){
+  const el=document.getElementById('tx-snap');if(!el)return;
+  const run=TXD.mvcc.runs.serializable,st=run.steps;
+  const snap=(st[3].f.find(z=>z.snap)||{}).snap||'744:744:';const sx=+snap.split(':')[0],sX=+snap.split(':')[1];
+  const page=st[5].page;
+  function draw(){const w=Math.max(280,RD.width(el)),{T,R,A,svg}=TXF;
+    const lo=sx-3,hi=sx+3,ax0=10,ax1=w-10,X=v=>ax0+(v-lo+0.5)*(ax1-ax0)/(hi-lo+1);
+    let b='';const ay=34;
+    b+=R(ax0,ay-14,X(sX)-ax0-((ax1-ax0)/(hi-lo+1))/2,28,{fill:'var(--open2)',stroke:'none',rx:4});
+    b+=R(X(sX)-((ax1-ax0)/(hi-lo+1))/2,ay-14,ax1-X(sX)+((ax1-ax0)/(hi-lo+1))/2,28,{fill:'var(--soft)',stroke:'var(--line)',dash:1,rx:4});
+    for(let v=lo;v<=hi;v++)b+=T(X(v),ay+5,String(v),{a:'middle',fs:11.5,w:v===sX?600:400});
+    const short=w<520;
+    b+=T(ax0+2,ay-19,short?'finished before the snapshot':'finished before B’s snapshot (visible if committed)',{fs:11,fill:'var(--good)',w:600});
+    b+=T(ax1-2,ay-19,short?'not finished: invisible':'not finished yet: invisible to B',{a:'end',fs:11,fill:'var(--mute)',w:600});
+    // the two versions
+    const vs=page.map(t=>({bal:t.balance,xmin:t.xmin,xmax:t.xmax}));
+    const cols=short?1:2,bw=short?w-20:(w-30)/2,bh=62;let y0=ay+34;
+    vs.forEach((v,i)=>{const cx=short?10:10+i*(bw+10),cy=short?y0+i*(bh+10):y0;
+      const vis=v.xmin<sx&&!(v.xmax&&v.xmax<sx);
+      b+=R(cx,cy,bw,bh,vis?{fill:'var(--bg)',stroke:'var(--good)',sw:2}:{fill:'var(--bg)',stroke:'var(--line)',dash:1});
+      b+=T(cx+8,cy+16,'balance '+v.bal,{w:600,fs:12.5});
+      b+=T(cx+bw-8,cy+16,vis?'B sees it':'hidden from B',{a:'end',w:600,fs:11.5,fill:vis?'var(--good)':'var(--mute)'});
+      b+=T(cx+8,cy+34,'xmin '+v.xmin+(v.xmin<sx?': creator in the past, committed':': creator in B’s future'),{fs:11.5});
+      b+=T(cx+8,cy+51,'xmax '+(v.xmax||0)+(v.xmax?(v.xmax<sx?': deleter in the past':': deleter in B’s future, still alive'):': never replaced'),{fs:11.5});
+      if(!short)b+=A(cx+40,cy-2,X(v.xmin),ay+10,{sw:1,col:'var(--mute)',dash:1});
+    });
+    const h=short?y0+vs.length*(bh+10):y0+bh+6;
+    el.innerHTML=svg(w,h,b,'Snapshot '+snap+' on the transaction id axis and the two row versions');
+  }
+  draw();RD.onRender(draw);RD.onResize(draw);
+})();
+// ---- section 10: what one idle transaction did to the table (TXD.extras.long_tx) ----
+(function(){
+  const el=document.getElementById('tx-long');if(!el)return;const L=TXD.extras.long_tx,f=n=>Number(n).toLocaleString('en-US');
+  const draw=()=>TXF.hbars(el,[
+    {title:'Table size after 20,000 updates (8 KB pages)',rows:[{label:'nothing held open',v:L.control.size/8192,col:'var(--good)',txt:f(L.control.size/8192)},{label:'one idle transaction open',v:L.size_held/8192,col:'var(--bad)',txt:f(Math.round(L.size_held/8192)),hl:1}]},
+    {title:'Reading Ines’s one row, median µs',rows:[{label:'nothing held open',v:L.control.lat_us,col:'var(--good)',txt:String(Math.round(L.control.lat_us))},{label:'one idle transaction open',v:L.lat_held_us,col:'var(--bad)',txt:String(Math.round(L.lat_held_us)),hl:1},{label:'after it ended and VACUUM ran',v:L.lat_after_us,col:'var(--c1)',txt:String(Math.round(L.lat_after_us))}]}],{perGroup:1,label:'Table pages and read latency with and without an idle transaction'});
+  draw();RD.onRender(draw);RD.onResize(draw);
+})();

@@ -1,0 +1,212 @@
+<div class="s3sp"><div class="s3L">
+<section id="rv-vac">
+<h2><span class="num">5</span>VACUUM: clearing away what nobody needs</h2>
+<p class="rv-def"><b>VACUUM</b>: the command that removes row versions which no transaction can see any more, so that their place can be used again.</p>
+<h3>a) VACUUM: the place is used again</h3>
+<p>Take the page of section 2 again. Three of Karim's four versions are <b>dead</b>: they were ended, or their maker was rolled back, and they wait to be removed. Readers A, B and C have finished, so nobody can see these three any more, and VACUUM may take them.</p>
+<ol class="sx" id="rv-sx-vac">
+<li><b>Before.</b> 90 and 40 were ended. The 0 was rolled back. Only the 10 counts, at line pointer 6. (Its mark, 803, and its arrow to the 0 mean nothing: 803 was rolled back.)</li>
+<li><b>VACUUM.</b> It reports: 3 removed, 4 remain. The four are the versions that count, one for each user. They were pushed together, and the free space is in one piece again.</li>
+<li><b>The next change,</b> a gift of 5 credits, uses the place: line pointer 5 is taken again, for the version with 15.</li>
+</ol>
+<p>Why is line pointer 2 still there in step 2? The index entry for user 2 says "page 0, line pointer 2" (lesson 4). A line pointer can do two things: say where a version starts, or lead on to another line pointer. The 90 is removed. Its line pointer 2 stays, because the index entry says "line pointer 2"; it now leads on to pointer 6, the 10. Pointer 5 (the 40) is freed: no index entry names it.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card s3stick" id="rv-fig-vac">
+<div class="rv-ttl">VACUUM removes the dead versions, and the next change reuses the place</div>
+<div class="rv-fig" id="rv-dr-vac"></div>
+<div class="an-ctl" id="rv-ctl-vac"></div>
+<p class="rv-cap">Grey and crossed out: a dead version. Arrow: from an old version to the next one.</p>
+</div></div></div></div>
+
+<section id="rv-vac2">
+<p><b>The file does not become smaller.</b> We took a larger table, a copy of <code>messages</code> with 100,000 rows. We</p>
+<ol>
+<li>deleted half of them, the 50,000 oldest,</li>
+<li>ran VACUUM, or left it out,</li>
+<li>added 50,000 messages again.</li>
+</ol>
+<div class="tw"><table class="rv-t"><thead><tr><th>pages of the table</th><th class="n">at the start</th><th class="n">after the DELETE</th><th class="n">after VACUUM</th><th class="n">after adding 50,000</th></tr></thead><tbody>
+<tr class="on"><td>with VACUUM</td><td class="n">1,581</td><td class="n">1,581</td><td class="n">1,581</td><td class="n">1,581</td></tr>
+<tr><td>without</td><td class="n">1,581</td><td class="n">1,581</td><td class="n">not run</td><td class="n">2,371</td></tr>
+</tbody></table></div>
+<p>VACUUM removed 50,000 versions, and the file kept its size. What you gain is <b>room inside the file</b>: the new messages went there. Without VACUUM they needed 790 new pages.</p>
+<p>There is one exception: empty pages at the very <i>end</i> of the file. VACUUM can cut them off, when it finds that worth the trouble: with the last 50 of the 1,581 pages emptied, the file went down to 1,531. For this step it needs the table for itself for a moment.</p>
+<p>VACUUM does two more jobs on the way. It removes index entries that have only dead versions behind them. And it keeps the <b>visibility map</b> up to date, a small file that notes for each page whether everybody can see all versions on it. For such a page an index-only scan (lesson 4) does not have to look into the table. Reading and writing go on while VACUUM works.</p>
+
+<h3>b) When does it come? Autovacuum</h3>
+<p>You rarely type VACUUM. The server has a cleaner, <b>autovacuum</b>, that looks at every table about once a minute. It counts the dead versions that are waiting in the table. When there are more than <b>50 + 0.2 × rows</b> of them, it runs VACUUM.</p>
+<div class="tw"><table class="rv-t"><thead><tr><th>table</th><th class="n">rows</th><th class="n">50 + 0.2 × rows</th></tr></thead><tbody>
+<tr><td>credits, the small one</td><td class="n">4</td><td class="n">50 + 0.8 = 50.8</td></tr>
+<tr><td>a test table</td><td class="n">1,000</td><td class="n">50 + 200 = 250</td></tr>
+<tr><td>messages, the big one</td><td class="n">10,000,000</td><td class="n">50 + 2,000,000 = 2,000,050</td></tr>
+</tbody></table></div>
+<p>We tried it with the test table: 250 changed rows did not start it, one more did, three times out of three. (We let it look every second.)</p>
+<p>A fifth is a good share for small tables and a late one for large ones: two million dead versions are a lot to carry. So give a large table a smaller share, here a hundredth:</p>
+<pre class="rv-code">@@FILE smaller_share.sql@@</pre>
+<p>Now it starts above 50 + 100,000 = 100,050.</p>
+<p><b>In one sentence:</b> autovacuum comes when enough dead versions are waiting, and for a large table you make "enough" smaller.</p>
+
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="rv-hotm">
+<h3>c) Which updates need no VACUUM? HOT</h3>
+<p>We updated Karim's row 20,000 times with autovacuum off and without a single VACUUM, and the table still had <b>one page</b>. Why?</p>
+<ol>
+<li><b>An index entry is a place.</b> The entry for user 2 says "page 0, line pointer 2", no more. It does not hold the balance.</li>
+<li><b>So this update needs no new entry.</b> It changes <code>balance</code>, and no index uses that column. The old entry still leads to pointer 2, and from there the chain leads to the newest version.</li>
+<li><b>This is done only when the new version fits on the same page.</b> Then a reader who comes from the index finds all versions on one page. And the page can be cleaned alone, without a look at any other page or at the index.</li>
+<li><b>So the page clears itself.</b> When less than about a tenth of it is free, the next statement that comes to it removes the versions that nobody can see. It is the same as in a): the 90 is removed, line pointer 2 stays and leads on to pointer 6, and pointer 5 is freed.</li>
+<li><b>Even a plain SELECT does this.</b> One read a page with 226 versions, and after it there were 4. So a SELECT may change a page, but nobody sees another result.</li>
+</ol>
+<p>An update as in steps 2 and 3 (no indexed column changes, and the new version fits on the same page) is called a <b>HOT update</b> (heap-only tuple: a row version that stands only in the heap, the table's file, and has no index entry of its own). You can keep some room free on each page for such updates: <code>fillfactor</code>, {{Advanced tab|#t-adv}}, A4.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rv-ttl">One index entry leads to the whole chain, as long as it stays on one page</div>
+<div class="rv-fig" id="rv-hotfig"></div>
+<p class="rv-cap">Left: entries of the index. Right: pages of the table. Crossed out: dead.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="rv-hote">
+<h3>When does the index get a new entry?</h3>
+<p><b>Case 1: the page is full.</b> We kept a reader's snapshot open, so page 0 could not clear itself, and updated Karim's row until there was no room left. The next version went to page 1, and the index got a second entry for user 2: page 1, line pointer 1.</p>
+<p>Why is the old entry not enough? The last version on page 0 does say where the next one is, although that is another page. A writer that has waited follows this note (section 3). But a reader that comes from the index follows the chain only inside the page. Why?</p>
+<ol>
+<li>The note stands in the old version, which will be cleared away.</li>
+<li>Inside one page the server can put a line pointer in its place that leads on, as pointer 2 leads to pointer 6.</li>
+<li>To another page it cannot: a line pointer names only a place on its own page. The way would be lost.</li>
+</ol>
+<p>So the version on page 1 gets its own entry <b>in every index</b>, the primary key's too: each of them knew only the place on page 0. On page 1 the chain then goes on without new entries. So a chain over 89 pages has 89 entries.</p>
+<p><b>Case 2: an indexed column changes.</b> Say a table has two indexes, one on the user and one on a number of tokens, and the tokens go from 500 to 516. The entry filed under 500 must not lead to a row with 516, so the new version gets an entry under 516. The index on the user gets a new entry too, even if the version is on the same page. Its old entry names the same line pointer as the entry under 500, and a line pointer does not know from which index a reader came: it leads on for all of them or for none.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rv-ttl">Page 0 is full: the next version needs a second entry</div>
+<div class="rv-fig" id="rv-newfig"></div>
+<p class="rv-cap">The places are from the run, three times the same. Dashed: the note in the old version.</p>
+</div></div></div></div>
+
+<section id="rv-hotn">
+<p>In case 2 every update adds entries, and the line pointers that they lead to stay until VACUUM comes. "In a real system" below measures it.</p>
+<p><b>In one sentence:</b> an update that changes no indexed column and stays on its page leaves little work for VACUUM.</p>
+<div class="rv-recap"><div class="k">So far</div><p>Dead versions are cleared away on the page itself or by VACUUM. The place is used again; the file does not shrink. So the four rows on 89 pages are still a riddle: what stopped the cleaning?</p></div>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="rv-old">
+<h2><span class="num">6</span>The old snapshot: one open transaction stops the cleaning</h2>
+<p class="rv-def"><b>Old snapshot</b>: a snapshot that was taken long ago and is still in use. As long as it is, VACUUM keeps every version that was ended after it, in every table of the database. An open transaction that has written or locked a row has the same effect; the reason comes below.</p>
+<p>This is how we made the 89 pages:</p>
+<ol>
+<li>Another program opens a REPEATABLE READ transaction, reads the table <code>models</code> once, and then does nothing.</li>
+<li>Karim's row is updated 20,000 times, one credit each time. After every 2,000 updates we run VACUUM.</li>
+<li>The program finishes its transaction. Then 20,000 more updates, again with VACUUM.</li>
+</ol>
+<p>We did the same without that program. The figure shows both. No VACUUM gave an error, and the last one of step 2 reported:</p>
+<pre class="rv-code rv-out" style="white-space:pre-wrap">@@OUT log line@@</pre>
+<p>20,000 versions are dead, and none of them could be removed. The reason is the snapshot of step 1. At REPEATABLE READ that program may read <code>credits</code> in its next statement, and then it has to see 90. We let it: after 20,000 updates it read 90.</p>
+<p>When the transaction had finished, the next VACUUM removed all 20,000. The table kept its 89 pages, as in section 5, but it did not grow any more.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rv-ttl">The same updates, with and without one forgotten transaction</div>
+<div class="rv-fig" id="rv-grow"></div>
+<p class="rv-cap">Size of the table credits after each 1,000 updates of one row; VACUUM after every 2,000.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="rv-border">
+<h3>The border: VACUUM compares with one number</h3>
+<p>Only one of the 20,000 versions is the 90. Why keep the others? Because VACUUM does not ask who needs a version. It works with one number for the whole database, the <b>border</b>: the smallest number that is undecided for anybody (section 2). If a version was ended below the border, it goes. If not, it stays. (A version whose maker was rolled back, like the 0 in section 5, goes at once.)</p>
+<p><b>With a snapshot.</b> When it was taken, nothing was open, and 900 was the first number not yet given out. So the border stands at 900. The version that 850 ended goes; those that 901 and 902 ended stay.</p>
+<p><b>With an open writer.</b> Now nobody holds a snapshot, but transaction 900 has changed a row and is still open. It is undecided for everybody, so the border stands at 900 again, although 901 and 902 have committed.</p>
+<p>In this second case the server keeps more than it must. 901 has committed, so every new snapshot sees what 901 wrote, and nobody needs the version that it ended. That version stays only because the server compares with <i>one</i> number. That is cheap, and it never removes too much.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rv-ttl">Three versions, ended by 850, 901 and 902: which may go?</div>
+<div class="rv-fig" id="rv-border-fig"></div>
+<p class="rv-cap">Both cases were run three times: VACUUM removed one version and kept two. (The numbers are rounded for the text; the real ones had the same distances.)</p>
+</div></div></div></div>
+
+<section id="rv-old2">
+<h3>The puzzle, second half</h3>
+<p>What is in the 89 pages? 20,000 old versions of Karim's row, and one of them says 90. It is the same answer as in the first half: <b>the old version is kept because somebody may still have to see it.</b> In the first half that is why nobody waits. In the second half it is the price. A table that has swollen like this is said to have <b>bloat</b>.</p>
+<p>And why did the server read all of them for one row? About 226 versions fill a page, so 20,000 need 89 pages. Each new page brought a new entry (case 1 in section 5c), so the index had 89 entries for user 2. An entry does not say whether its version counts. So the server follows all of them: 1 page of the index + 89 of the table = 90.</p>
+<p>It does not stop when it has found the version that counts, although <code>user_id</code> is the key. An index may hold several entries for one key, and this lookup asks for all. The old program's 90 lies on the first page, and its read took 90 pages too.</p>
+<p>After the cleaning the index had one entry for Karim again. Reading his row took <b>2 pages instead of 90</b>, one of the index and one of the table, although the file still has 89.</p>
+<h3>Which open transactions do this?</h3>
+<p>Not every one. For each case we</p>
+<ol>
+<li>started with a fresh table of four rows and opened the transaction in another session,</li>
+<li>updated Karim's row 5,000 times,</li>
+<li>ran VACUUM while the other transaction was still open, and read its report.</li>
+</ol>
+<p>Three runs of each case agreed:</p>
+<div class="tw"><table class="rv-t"><thead><tr><th>what the other session holds open</th><th class="n">removed</th><th class="n">not removable</th><th class="n">pages</th></tr></thead><tbody>
+<tr><td>nothing</td><td class="n">199</td><td class="n">0</td><td class="n">1</td></tr>
+<tr><td>READ COMMITTED: read once, now idle</td><td class="n">199</td><td class="n">0</td><td class="n">1</td></tr>
+<tr class="on"><td>REPEATABLE READ: read once, now idle</td><td class="n">0</td><td class="n">5,000</td><td class="n">23</td></tr>
+<tr class="on"><td>READ COMMITTED: a query that is still running</td><td class="n">0</td><td class="n">5,000</td><td class="n">23</td></tr>
+<tr class="on"><td>READ COMMITTED: changed a row of another table, now idle</td><td class="n">0</td><td class="n">5,000</td><td class="n">23</td></tr>
+</tbody></table></div>
+<p>(199, not 5,000: the page clears itself each time it is nearly full, and 199 had come together since the last time.)</p>
+<p><b>READ COMMITTED, idle: nothing is held.</b> At this level the snapshot belongs to the statement. The statement is over, so there is no snapshot left (unless a cursor is still open: a query whose rows the program fetches in portions).</p>
+<p><b>REPEATABLE READ, or a query that is still running:</b> a snapshot is in use, and the border stands there.</p>
+<p><b>A transaction that has written:</b> the open writer of the figure. It never touched <code>credits</code>, but there is one border for all tables. A lock counts like a write, because it needs a number too: with <code>SELECT ... FOR UPDATE</code> on one row of <code>users</code>, then idle, it was again 0 of 5,000, three times.</p>
+<p>And the idle READ COMMITTED transaction that has only read? It is harmless to VACUUM, but not to others: it keeps its connection, and a weak lock on the table that it read. Every plain SELECT takes one. It collides only with commands that need the table for themselves: our <code>ALTER TABLE</code> waited until the transaction had finished.</p>
+<div class="rv-chk"><b>Check yourself.</b> A report runs for two hours at READ COMMITTED, one single SELECT over <code>messages</code>. Can it make the table <code>credits</code> grow?<details><summary>Answer</summary><p>Yes. A running query holds its snapshot until it is done. For two hours no version that is ended in this time can be removed, in any table of this database, <code>credits</code> included.</p></details></div>
+<div class="rv-recap"><div class="k">So far</div><p>VACUUM removes what nobody can see, and one border decides what that is: the oldest snapshot in use, or the oldest open transaction that has written or locked a row.</p></div>
+</section>
+
+<section id="rv-real">
+<h2>In a real system</h2>
+<div class="rv-ml"><div class="k">One counter that every message updates</div>
+<p>You want to show each user how many tokens he has used. The obvious way is a table <code>token_usage</code> with one row per user, and with every message <code>UPDATE token_usage SET tokens = tokens + 16 WHERE user_id = 2</code>. For each case we</p>
+<ol>
+<li>made the table new, with four users,</li>
+<li>if the table below says "held": opened a REPEATABLE READ transaction in another session and left it open,</li>
+<li>counted 10,000 messages of one user, without a VACUUM on the way,</li>
+<li>counted the pages, and let VACUUM report the dead versions.</li>
+</ol>
+<div class="tw"><table class="rv-t"><thead><tr><th>10,000 messages, 160,000 tokens</th><th class="n">pages of the table</th><th class="n">dead versions</th><th class="n">pages read to get the number</th></tr></thead><tbody>
+<tr><td>a counter row, nothing held</td><td class="n">1</td><td class="n">57</td><td class="n">1</td></tr>
+<tr><td>a counter row, held</td><td class="n">55</td><td class="n">10,000</td><td class="n">56</td></tr>
+</tbody></table></div>
+<p>With nothing held, the page clears itself; the 57 are what had come together since the last time. With an old snapshot every message leaves a dead version behind, and to read the number the server goes through all 55 pages and one of the index. (A table of one page is read directly, without the index: 1.) And all messages of one user wait for the same row lock (section 3).</p>
+<p><b>Two ways out.</b> Collect in your program and write once per 100 messages, or once per minute; with the old snapshot held, 10,000 messages then left 100 dead versions, on one page. If the program dies, you lose the last few. Or do not update at all: <b>insert</b> one row per message and add them up when you need the sum. The rows took 55 pages too, but they are rows that you keep, not waste, and two inserts do not wait for the same row lock.</p>
+<details class="rv-why"><summary>Why does this table have 55 pages, and section 6 had 89 for twice as many versions?</summary><p>The versions of this table are larger: 185 fill a page, so 10,000 need 55 pages. Those of <code>credits</code> are smaller, 226 to a page, so 20,000 needed 89.</p></details>
+<details class="rv-why"><summary>And with an index on the counter ("who used most?")?</summary><p>Then the updates are not HOT any more (section 5c), and that costs pages even with nothing held. We ran the 10,000 messages again with an index on <code>tokens</code>: 35 pages for the table, another 30 for the index, @@IXD@@ dead versions, and 2 pages read to get the number.</p><p><b>35.</b> The page can still clear away the content of a dead version. But the index has its own entry for every version. So the version's line pointer (4 bytes) must stay, marked as dead, until VACUUM comes. (The index can drop entries of dead versions earlier, but not the line pointers.) @@DP@@ line pointers were dead (with the 109 versions that makes 10,000). A page of a table may have 291 pointers at most, a fixed limit, so they need 35 pages.</p><p><b>30.</b> 28 pages hold the 10,000 entries of the index, one page above them leads to them, and one describes the index.</p><p><b>2 read.</b> We ask by <code>user_id</code>, so the server uses the index of the primary key. When a lookup finds an entry whose version nobody can see any more, it marks the entry, and later lookups skip it. So one page of the index and one of the table are left. With an old snapshot no entry may be marked, and that is why it was 56.</p></details></div>
+
+<div class="rv-ml"><div class="k">A queue table, and an evaluation run</div>
+<p>In a table of jobs (section 3) every job is inserted, updated and deleted. So it makes dead versions all day, and needs a VACUUM that can remove them.</p>
+<p>What stops it is often an evaluation script that opens a transaction, reads 500 questions, and then asks a model 500 times before it commits. psycopg, the Python library of lesson 9, opens such a transaction by itself unless you set <code>autocommit=True</code>. If it has written one result or locked one row, or runs at REPEATABLE READ, it holds back the cleaning in every table of the database for as long as the model answers. Read, commit, ask the model, then write in a new short transaction.</p></div>
+
+<div class="rv-ml"><div class="k">A table swells: how do you find the reason?</div>
+<p>Two steps, shown on a server with autovacuum on.</p>
+<p><b>Step 1: which table, and does autovacuum come?</b></p>
+<pre class="rv-code">@@FILE dead.sql@@</pre>
+<pre class="rv-code rv-out">@@OUT dead.sql@@</pre>
+<ul>
+<li><code>relname</code> is the table: <code>credits</code>.</li>
+<li><code>n_dead_tup</code>: 5,000 dead versions are waiting there, for four rows.</li>
+<li><code>last_autovacuum</code>: autovacuum was there less than a second ago. (On this test server it looks every second.)</li>
+</ul>
+<p>So it comes. But does it achieve anything? Send the query again after a while. Here autovacuum came three more times in 3 seconds, and 5,000 stayed. <b>It comes and can remove nothing: something holds the border back.</b> (If it does not come at all, the table needs a smaller share: section 5b.)</p>
+<p><b>Step 2: who holds the border?</b> The table <code>pg_stat_activity</code> of section 3 knows it:</p>
+<pre class="rv-code">@@FILE oldest.sql@@</pre>
+<pre class="rv-code rv-out">@@OUT oldest.sql@@</pre>
+<ul>
+<li><code>backend_xmin</code> is the smallest number that is undecided for the session's snapshot. <code>eval_run</code> stands at @@XMIN@@.</li>
+<li><code>backend_xid</code> is the session's own number, if it has written or locked a row. <code>checkout</code> is an open writer with number @@XID@@.</li>
+</ul>
+<p>The border is the smallest number in these two columns: @@XMIN@@. (Leave out a session that is running VACUUM. The query sorts by time, so look at the numbers, not only at the top.) <b>It is <code>eval_run</code></b>, with a REPEATABLE READ transaction. The 5,000 versions were ended by this number or later ones, so they stay. A third program, <code>notebook</code>, had a transaction open too, at READ COMMITTED and idle. It is not in the list, and rightly so. (If a transaction that has just begun shows a very old number, or if the list is empty: {{Advanced tab|#t-adv}}, A7.)</p>
+<p><b>How long is too long?</b> Autovacuum looks about once a minute, so what is open for a few seconds costs almost nothing. What is open for minutes is worth a look: a long report, or forgotten.</p>
+<p>End the program that holds the border. If you cannot reach it, <code>SELECT pg_terminate_backend(pid)</code> closes its connection: <b>its open transaction is rolled back</b>, so look first what it is. We did that here, and autovacuum removed all 5,000 at its next visit. Lesson 11 sets a time limit, so that the server closes forgotten transactions itself.</p></div>
+
+<div class="rv-ml"><div class="k">The table is already huge</div>
+<p>Often you need to do nothing: the free room is used again. If the table was meant to be small, write it anew:</p>
+<ul>
+<li><code>VACUUM FULL credits</code> took our table from 89 pages to 1. <b>It locks the whole table until it is done: nobody can read or write it, not even with a plain SELECT.</b> It also needs disk space for a second copy. For a large table in use, that is an outage.</li>
+<li><b>pg_repack</b>, an extension, builds the new copy while the table is in use and locks it only for short moments.</li>
+<li>PostgreSQL 19 (November 2026) has this built in: <code>REPACK (CONCURRENTLY)</code>. The table stays in use, and is locked only for a short step at the end. It needs a primary key, or a unique index that you have named to stand in for it. And its manual warns: to a transaction whose snapshot is older than the rebuild <b>the table looks empty</b>, because for that snapshot all rows of the new copy were made too late. This can happen only if it had not read the table before. (Who has read the table holds the weak lock of section 6, and the exchange waits for it.) We have not run either of the last two here.</li>
+</ul></div>
+</section>
