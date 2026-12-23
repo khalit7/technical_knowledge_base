@@ -1,0 +1,78 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="lt-nav">
+<a href="#lt-start">Start</a><a href="#lt-scat">1 Scattered writes</a><a href="#lt-mem">2 The memtable</a><a href="#lt-sst">3 The SSTable</a><a href="#lt-get">4 Newest first</a><a href="#lt-bloom">5 The Bloom filter</a><a href="#lt-comp">6 Compaction</a><a href="#lt-tomb">7 The tombstone</a><a href="#lt-amp">8 Amplification</a><a href="#lt-real">In a real system</a><a href="#lt-end">Summary</a><a href="#lt-part">Part 2 complete</a><a href="#lt-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="lt-start">
+<h2>1,000 new events, and no old page touched</h2>
+<p><b>Where we are.</b> Lesson 7 ended with a debt. A change goes into the log first, and the commit is answered. But the changed pages still have to be written to their files later, each to its own place. For most products that is fine. This lesson asks what to do when a product <b>mostly writes</b>.</p>
+<p class="small">This lesson is marked <b>wider</b>: useful, and good to have for an interview, but no core lesson after it needs it. You can go straight to {{lesson 9|n:3ef5c17b0d0d8155aa64ddeb09da144e}} and come back.</p>
+<p><b>The puzzle.</b> For every answer of the model, our chat product stores a small <b>event</b>: which user, how many tokens, when. The app gives each event a random id, a UUID of 16 bytes, so that an event sent twice is not counted twice. We gave the same events to two <b>engines</b> (the engine is the part of a database that stores the data and finds it again):</p>
+<ul>
+<li><b>PostgreSQL</b>, with a table <code>usage_events</code> whose primary key is that id.</li>
+<li><b>RocksDB</b>, a library that keeps pairs of a key and a value in files, sorted by the key. Here the key is the id, and the value is the rest of the event. It has no SQL.</li>
+</ul>
+<ol>
+<li>Store 1,000,000 events in each. In both, the ids are now kept in sorted order: in PostgreSQL's index, in RocksDB's files.</li>
+<li>Write everything to disk, so that nothing old is waiting.</li>
+<li>Store the next 1,000 events, and count what happens to the million that is already there.</li>
+</ol>
+<div class="tw"><table class="lt-t"><thead><tr><th>engine</th><th>what the next 1,000 events did to the stored data</th></tr></thead><tbody>
+<tr><td>PostgreSQL</td><td><b>916 pages</b> of the table and its index changed</td></tr>
+<tr class="on"><td>RocksDB</td><td>of its 24 files <b>none</b> was changed or replaced, and nothing was read from them</td></tr>
+</tbody></table></div>
+<p>An event is 16 + 4 + 4 + 8 = 32 bytes, so 1,000 of them are 32,000 bytes. The 916 pages of 8,192 bytes are 7.5 million, and PostgreSQL also wrote 5.7 million bytes of log, mostly copies of those pages (lesson 7). RocksDB added 35,012 bytes to a log (the events, and a few bytes around each), and that was all it wrote. Yet it can find each of the new events by its id at once. (Most of its work comes later; section 8 counts it.)</p>
+<p>One difference makes this easier for RocksDB. PostgreSQL first looks whether the id exists, and refuses a second event with the same id. RocksDB does not look: a second event with the same id simply takes the place of the first. An event sent twice is still stored once, but nobody is told, and two different events with one id would become one. Section 8 comes back to what the look would cost.</p>
+<p> <b>How can sorted data be written without touching the sorted data?</b></p>
+<p><b>At the end you can</b> explain how such an engine writes, reads and deletes, say what it saves and who pays for it later, and decide when your product needs one.</p>
+<p>The idea has a name: the <b>LSM-tree</b>, short for log-structured merge-tree. <b>Log-structured:</b> new data is only ever added, as in a log. <b>Merge:</b> sorted pieces are later merged into larger ones. <b>Tree:</b> in the paper of 1996 that gave the name, each piece was a tree; today it is usually a sorted file. RocksDB is an LSM-tree.</p>
+<nav class="lt-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#lt-scat">Scattered writes</a></li><li><a href="#lt-mem">The memtable</a></li><li><a href="#lt-sst">The SSTable and the flush</a></li><li><a href="#lt-get">Newest first</a></li><li><a href="#lt-bloom">The Bloom filter</a></li><li><a href="#lt-comp">Compaction</a></li><li><a href="#lt-tomb">The tombstone</a></li><li><a href="#lt-amp">Write, read and space amplification</a></li></ol></nav>
+<p class="small">You need the page and the B-tree ({{lesson 4|n:3cd5c17b0d0d8102bc1fd11b22606e1a}}) and the write-ahead log (lesson 7); both come back in a sentence. "Check yourself" and "Why?" boxes are optional. 1 kB is 1,000 bytes and 1 MB is 1,000,000.</p>
+<details class="lt-why"><summary>How exactly was this counted?</summary><p>Five groups of 1,000 events went into each engine, each group as one transaction or one batch, and both engines waited for the disk. The table shows the middle one: PostgreSQL changed 910 to 932 pages, counted after a checkpoint. For RocksDB we compared the list of its files before and after. The drawing does not show PostgreSQL's log.</p><p>We also repeated the 1,000 in RocksDB at 60 different moments. In 58 it was the same. In 2 the memory was full at that moment and a new file was written (section 3).</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="lt-ttl">The same 1,000 events: 916 pages, or one piece of log</div>
+<div class="lt-fig" id="lt-puz"></div>
+<p class="lt-cap">Above: each square is one page of 8,192 bytes that PostgreSQL changed. Below, to the same scale: the 35,012 bytes that RocksDB added to its log. Most of RocksDB's work comes later (section 8).</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="lt-scat">
+<h2><span class="num">1</span>Scattered writes: what does a B-tree do with random keys?</h2>
+<p class="lt-def"><b>Scattered writes</b>: changes that belong to many different places of the stored data, so that a few bytes on each of many pages change.</p>
+<p>Three sentences from lesson 4. A B-tree index keeps its keys sorted, in leaf pages of 8 KB. A new key must go into the one leaf where it belongs. Keys that arrive in order share a few leaves at the end; random keys go everywhere.</p>
+<p>Here the index has 4,796 leaves. The 1,000 random ids changed 907 pages of it, nearly one page for each id. The other 9 pages are the table, where new rows stand together. (Not 1,000, because now and then two of the new ids belong on the same leaf.) With ids in order, the same 1,000 events changed only 14 pages. Section 8 comes back to that way out.</p>
+<p>In memory this is quick. The bill comes with the checkpoint, which has to write all changed pages back:</p>
+<p class="lt-calc">916 pages × 8,192 bytes = 7,503,872 bytes<br>7,503,872 ÷ 32,000 = about 234 times the size of the events</p>
+<p>Can we wait longer, so that each page collects more changes before it is written? Yes, as long as the index fits into the server's memory. Ours has 39 MB, and we gave the server 32 MB. Then a changed page has to be written and leave memory to make room for the next one, often with a single new key on it.</p>
+<p>So the trouble is a rule that we never questioned: <b>a new key goes to its sorted place at once.</b> The LSM-tree gives up the words "at once".</p>
+<div class="lt-recap"><div class="k">So far</div><p>Keeping one sorted structure on the disk up to date means changing it in hundreds of places. <b>Next:</b> where can a new event go instead, so that it is safe and can be found?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="lt-ttl">Where 1,000 new ids belong in the sorted index</div>
+<div class="lt-fig" id="lt-scf"></div>
+<p class="lt-cap">The band is the whole index, from the smallest id to the largest; each line is one of our 1,000 new ids at its place. Below: the same, if the ids arrive in order.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card s3stick" id="lt-fig-a">
+<div class="lt-ttl">A new event goes to the end of the log and into memory</div>
+<div class="lt-fig" id="lt-dr-a"></div>
+<div class="an-ctl" id="lt-ctl-a"></div>
+<p class="lt-cap">Top: memory, which a crash empties. Bottom: the disk. "52: 6" means the event with id 52, 6 tokens. Dashed: still empty.</p>
+</div></div></div><div class="s3L">
+<section id="lt-mem">
+<h2><span class="num">2</span>The memtable: where does a new event go?</h2>
+<p class="lt-def"><b>Memtable</b>: a sorted table in memory that takes all new writes. What it holds is also in a log on the disk. (Not a table of a database: a sorted list of keys and values in the program's memory.)</p>
+<p>We follow a tiny case through the rest of the lesson. Ids have two digits instead of 16 bytes, and the value is only the number of tokens. The memtable is full when it holds <b>three</b> ids. (In our RocksDB it held about 31,000 events.)</p>
+<ol class="sx" id="lt-sx-a">
+<li><b>Before.</b> Memory is empty, the log is empty, and there is no file.</li>
+<li><b>Event 52 arrives, 6 tokens.</b> It is added at the end of the log. Then it goes into the memtable. Now it is safe and can be found.</li>
+<li><b>Event 17 arrives, 18 tokens.</b> In the log it stands behind 52, because the log keeps the order of arrival. In the memtable it stands before 52, because the memtable is sorted by id.</li>
+</ol>
+<p>The log is the one of lesson 7: written at its end only, and there for one purpose. If the program dies, the memtable is gone, and the next start builds it again from the log. We tried it: 20,000 events answered, all of them in the memtable only; the program killed; after the restart all 20,000 were found. (Whether a write waits until the log is safely on the disk is a setting, as in lesson 7. Here it waited.)</p>
+<p><b>One difference from PostgreSQL matters.</b> There, memory holds copies of the pages in the files, and a changed copy has to go back to its page. A memtable is not a copy of anything on the disk. It holds only what is new.</p>
+<div class="lt-recap"><div class="k">So far</div><p>One write to the end of a log, one insert in memory. Nothing old was read or changed. <b>Next:</b> memory is small. What happens at the third id?</p></div>
+</section>
+</div></div>

@@ -1,0 +1,144 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="lt-amp">
+<h2><span class="num">8</span>Write, read and space amplification: what does it cost?</h2>
+<p class="lt-def"><b>Amplification</b>: how many times more an engine does than you asked for. <b>Write</b> amplification: bytes written to the disk, divided by the bytes of your data. <b>Read</b> amplification: blocks or pages looked into for one question. <b>Space</b> amplification: bytes on the disk, divided by the bytes of the data that counts.</p>
+<p>Our small case shows two of them. Nine events were written to the log, nine to the files, and six by the merge: 24 entries for 9 events, so 24 ÷ 9 = 2.7 times. And before the merge, nine entries lay on the disk for six ids: 9 ÷ 6 = 1.5.</p>
+<h3>The idea, before we measure</h3>
+<p><b>A B-tree writes whole pages of 8,192 bytes. So one event costs 8,192 divided by the number of new events that the page has collected</b> before it is written. <b>An LSM-tree writes an event to the log, into a file, and again each time it is merged.</b></p>
+<p class="lt-calc">B-tree, pages only:<br>2 new events on a page: 8,192 ÷ 2 = 4,096 bytes for each<br>100 new events on a page: 8,192 ÷ 100 = 82 bytes<br>LSM-tree, merges only:<br>44 bytes, written again six times: 6 × 44 = 264 bytes</p>
+<p>Six is what we measured below. The log comes on top: 162 to 205 bytes for each event in PostgreSQL's rows of the next table, 35 in RocksDB, and there the flush too.</p>
+<h3>The bill for a million events</h3>
+<p>Both engines hold a million events and get the next million. At the end everything is written out: a checkpoint in PostgreSQL, a last flush and all due merges in RocksDB. Bytes written for each new event of 32 bytes, in three settings. (RocksDB's memory holds the two memtables and blocks that were read; with 128 MB both are four times as large.)</p>
+<div class="tw"><table class="lt-t"><thead><tr><th>the second million events</th><th class="n">new events per page</th><th class="n">PostgreSQL: log + pages</th><th class="n">RocksDB: log + flush + merges</th></tr></thead><tbody>
+<tr class="on"><td>random ids, 32 MB</td><td class="n">2.2</td><td class="n">205 + 3,727<br>= about 3,930</td><td class="n">35 + 44 + 266<br>= 345</td></tr>
+<tr><td>random ids, 128 MB</td><td class="n">58</td><td class="n">205 + 141<br>= 346</td><td class="n">35 + 43 + 204<br>= 282</td></tr>
+<tr><td>ids in order, 32 MB</td><td class="n">89</td><td class="n">162 + 92<br>= 254</td><td class="n">35 + 43 + 0<br>= 78</td></tr>
+</tbody></table></div>
+<p><b>The first row</b> has the setting of the puzzle: divided by the 32 bytes of the event, PostgreSQL wrote <b>123 times</b> as much and RocksDB <b>10.8 times</b>. 266 ÷ 44 is about 6: for each new event the merges wrote about six entries, the event itself and old ones that were in the way.</p>
+<p><b>Why did the puzzle show more,</b> about 13,200 bytes for each event? There a checkpoint had just run, so nearly every event also put a copy of a whole page into the log, 5,700 bytes for each. A page is copied only at its first change after a checkpoint, so over a million events those copies are shared. And a page had collected only about one new event, here two.</p>
+<p><b>That is the rest of the puzzle.</b> The old data is not left alone for ever. Merges rewrite it later, in bulk.</p>
+<h3>What makes a page collect more?</h3>
+<ul>
+<li><b>More memory.</b> With 128 MB the whole index fits, and a page can stay in memory until the checkpoint. RocksDB gains a little: fewer, larger files are merged less often.</li>
+<li><b>Ids in the order of time.</b> The new keys share the last leaves. RocksDB gains too: a new file lies behind all the old ones, so it moves down without being rewritten.</li>
+</ul>
+<p><b>RocksDB writes less in every row.</b> But in the second and third rows it saves only 64 and 176 bytes for each event, and that is seldom worth a second store. Writing costs a B-tree much <b>when a page collects only few new keys before it is written: random keys, an index larger than memory, or frequent checkpoints</b>.</p>
+<details class="lt-why"><summary>More checkpoints, and was it fair?</summary>
+<p><b>Four checkpoints instead of one,</b> with random ids and 128 MB: a page collects 24.9 new events, and PostgreSQL writes 334 + 329 = 663 bytes for each event instead of 346. Each checkpoint writes all changed pages, and the first change of a page after it puts a copy of the page into the log (lesson 7). You can make checkpoints rarer (<code>max_wal_size</code>, <code>checkpoint_timeout</code>), but then the start after a crash takes longer, because more of the log has to be repeated.</p>
+<p><b>Fair?</b> RocksDB did not look whether an id exists. With that look before each write it wrote the same bytes, and the looks cost only about one block for every 28 events, 0.036 for each, as in section 5.</p>
+<p><b>43 or 44 bytes?</b> A file stores only the part of a key that differs from the key before.</p></details>
+<h3>When does it hurt?</h3>
+<p>When the bytes your product writes come near what its disk can take. Look at that first. (An SSD also wears out: it can be written only a limited number of times.)</p>
+<h3>Reading and space</h3>
+<p><b>One event by its id is cheap in both:</b> a few pages in PostgreSQL, about one block in RocksDB, thanks to the filters.</p>
+<p><b>Short ranges are where the LSM-tree can be weak.</b> Take a search that needs only the index, such as "the next ten ids from here on". The B-tree reads 3 pages. RocksDB has to look into every place, and no filter helps. A calm store with three places read 3 blocks, as many as the B-tree. In another store we let 17 files pile up in level 0 above one merged level, as after a burst of writes: 18 blocks.</p>
+<p><b>Space.</b> PostgreSQL needs more than twice as much as RocksDB here. It keeps the rows in a table and the ids once more in the index.</p>
+<h3>No design wins all three</h3>
+<p>No design that we know has the least writing, reading and space at the same time. Merge more often, and reads and space get better, but you write more. Merge less, and it is the reverse. A B-tree puts all its work into the write, so that each key has one place.</p>
+<p class="lt-slogan">Write now, sort later.</p>
+<div class="lt-chk"><b>Check yourself.</b> Somebody says: "An LSM-tree is good because it avoids random writes, so each event is written only once." What is right and what is wrong?<details><summary>Answer</summary><p>Right: no write goes to a scattered place; logs, flushes and merges all write front to back. Wrong: once. In our run it wrote about 11 bytes for each byte: log, flush and merges.</p></details></div>
+<p class="small">More on how we counted: Advanced, A6.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="lt-ttl">Bytes written for each new event of 32 bytes</div>
+<div class="lt-fig" id="lt-bil"></div>
+<p class="lt-cap">The three settings of the table. Orange: PostgreSQL. Blue: RocksDB.</p>
+</div></div></div></div>
+
+<section id="lt-real">
+<h2>In a real system</h2>
+<div class="lt-ml"><div class="k">Who uses which?</div>
+<p><b>B-trees:</b> PostgreSQL, SQLite, and MySQL with its usual engine InnoDB. <b>LSM-trees:</b> Cassandra (lesson 16), and RocksDB, which sits as a part inside other systems, for example TiKV, the storage under the database TiDB. <b>A relative:</b> ClickHouse, a database for analytics, writes each insert as a new sorted part and merges the parts in the background.</p></div>
+<div class="lt-ml"><div class="k">When the disk cannot keep up</div>
+<p>Events can come faster than the disk takes the writing. We allowed RocksDB only 25 MB per second for flushes and merges together, as on a slow disk, and sent 3 million events as fast as it would take them.</p>
+<p>While one memtable is flushed, the second takes the writes (section 3). But the merges need the disk too. So the second is full before the first is written, and new writes wait. This is a <b>write stall</b>. Nothing is lost; the writes are only answered later. We measured:</p>
+<div class="tw"><table class="lt-t"><thead><tr><th>size of a memtable</th><th class="n">seconds for 3 million events, measured</th></tr></thead><tbody>
+<tr><td>2 MB, as in the whole lesson</td><td class="n">14.6</td></tr>
+<tr><td>8 MB</td><td class="n">11.0</td></tr>
+<tr class="on"><td>32 MB</td><td class="n">7.1</td></tr>
+</tbody></table></div>
+<p><b>A larger memtable helps</b>, because fewer, larger files are merged less often. It costs memory and a longer start after a crash, because more of the log has to be read. And the debt stays: in all three runs merges were still owed at the end, and if the events never pause, the disk has to take those too.</p>
+<details class="lt-why"><summary>Do the bytes explain the time?</summary><p>Yes. In section 8 flush and merges wrote 44 + 266 = 310 bytes for each event, with all merges done. In the run with 2 MB we counted only 122: 43 by flushes and 79 by merges, because most merges were still owed.</p>
+<p class="lt-calc">3 million events × 122 bytes = 366 MB<br>366 MB ÷ 25 MB per second = 14.6 seconds</p></details>
+<p>The reads pay as well. At the end of a run with 2 MB, 17 files were waiting in level 0, although a merge should start at four: the merges cannot keep up. So a get for an absent id had 17 + 2 = 19 places to ask, with the two levels below. The filters save nearly all of these reads, but a short range has to read them all. RocksDB has a second brake, beside the full memtable: by default it slows writes from 20 files in level 0 on, and stops them at 36.</p>
+<p><b>Watch</b> the time that writes wait, the number of files in level 0 and the bytes waiting for compaction. If the disk is the limit, more merging at the same time does not help. A faster disk does, or fewer bytes for each event: a larger memtable, tiered compaction, ids in order.</p></div>
+<div class="lt-ml"><div class="k">For our chat product</div>
+<p>PostgreSQL stays. Give the events ids in the order of time, and each costs 254 written bytes instead of about 3,930. RocksDB would write 78, but so small a difference does not pay for a second store. Such an id is a UUID of version 7, which begins with the time. (Two servers may mix the order within a millisecond. That does no harm: the ids still belong to the same last leaves.) <b>The app makes it once, before the first try, and sends the same id again if it has to repeat.</b> If the INSERT itself called <code>uuidv7()</code>, PostgreSQL's function that makes such an id, a repeated event would get a new id and count twice. The events then stay beside users and credits, with SQL and transactions.</p>
+<p>A separate store begins to pay when all of this is true:</p>
+<ul>
+<li>events are most of what you write;</li>
+<li>their indexes no longer fit into memory, even with ids in order;</li>
+<li>the disk is really the limit;</li>
+<li>you nearly always read them by key.</li>
+</ul>
+<p>If you mostly add them up, look at column stores first (lesson 14).</p></div>
+</section>
+
+<section id="lt-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> explain how an LSM-tree writes, reads and deletes, put numbers on what it saves and costs, and say when a B-tree is the better choice.</p>
+<p><b>The puzzle, answered.</b> <i>How can sorted data be written without touching the sorted data?</i> By starting a new sorted file each time. The 1,000 events went to the end of the log and into memory. Later they become a file, and later still that file is merged with older ones, thousands of events at a time. The work is put off and done in bulk; it is not avoided.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<div class="tw"><table class="lt-t"><tbody>
+<tr><td><b>1 Scattered writes</b></td><td>1,000 random ids change 907 pages of a B-tree index, and each has to be written back.</td></tr>
+<tr><td><b>2 The memtable</b></td><td>New entries go to the end of the log and into a sorted table in memory. It holds only what is new.</td></tr>
+<tr><td><b>3 The SSTable and the flush</b></td><td>A full memtable becomes one sorted file, written front to back and never changed.</td></tr>
+<tr><td><b>4 Newest first</b></td><td>Ask memory, then the files from new to old; the first hit counts. A key that is not there costs a question to every file.</td></tr>
+<tr><td><b>5 The Bloom filter</b></td><td>A few bits per key in memory: "certainly not here" or "maybe". With 10 bits, about 1 false alarm in 100. No help for ranges.</td></tr>
+<tr><td><b>6 Compaction</b></td><td>Merge files, keep the newest value of each key. Levels, each about ten times the one above; the value nearer to memory is the newer. Tiered: less writing, more places to ask, more space.</td></tr>
+<tr><td><b>7 The tombstone</b></td><td>A delete writes a marker. It goes away when it has met all older values. Many tombstones make the search for the first live key slow.</td></tr>
+<tr><td><b>8 Amplification</b></td><td>Written, read, stored, each divided by what you asked for. A B-tree writes much when a page collects few new keys before it is written: random ids, too little memory, frequent checkpoints. For each new event of 32 bytes PostgreSQL wrote about 3,930 bytes and RocksDB 345; with ids in the order of time 254 and 78.</td></tr>
+</tbody></table></div>
+<p class="lt-slogan">Write now, sort later.</p>
+<p><b>B-tree or LSM-tree?</b></p>
+<div class="tw"><table class="lt-t"><thead><tr><th>what you see</th><th>what to choose</th><th>section</th></tr></thead><tbody>
+<tr><td>rows read and changed by key, ranges, joins, transactions</td><td>B-tree, so PostgreSQL</td><td>4, 8</td></tr>
+<tr><td>the indexes fit into memory, and checkpoints are rare</td><td>B-tree: the difference is small</td><td>8</td></tr>
+<tr><td>many inserts with random ids</td><td>first ids in the order of time, made by the app: an LSM-tree still writes less, but little is left to save</td><td>1, 8</td></tr>
+<tr><td>mostly writes, scattered keys that you cannot choose, indexes much larger than memory, reads by key, and a disk near its limit</td><td>LSM-tree</td><td>8</td></tr>
+<tr><td>a queue, or mostly deletes</td><td>not an LSM-tree; a small table in PostgreSQL, where VACUUM clears deleted rows away ({{lesson 10|n:43f5c17b0d0d81ea8622e240fdb78ac6}}), or a system made for queues</td><td>7</td></tr>
+</tbody></table></div>
+<details class="lt-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="lt-t"><tbody>
+<tr><td>block</td><td>the piece in which RocksDB reads a file, about 4 kB</td></tr>
+<tr><td>flush</td><td>here: the memtable is written out as a file. In lesson 7: write and wait for the disk</td></tr>
+<tr><td>level 0</td><td>the files as they came out of memory; each may hold any key</td></tr>
+<tr><td>write stall</td><td>the engine slows or stops writes because the disk or the merging is behind</td></tr>
+</tbody></table></div></details>
+</section>
+
+<section id="lt-part">
+<h2>Part 2 is complete: inside one database</h2>
+<p>The question of this part was: how does it find one row among millions, and survive a crash? Five lessons answered it.</p>
+<ul>
+<li><b>Lesson 4, finding a row:</b> data lies in pages, and an index leads to the right ones. Read a few pages, not all of them.</li>
+<li><b>Lesson 5, guessing:</b> the planner puts a price on each possible plan and takes the cheapest. When its guess of the number of rows is wrong, the choice can be wrong.</li>
+<li><b>Lesson 6, repairing:</b> find the query with the largest total first, explain it, change one thing, measure again.</li>
+<li><b>Lesson 7, surviving:</b> the change is in the log before it is in the table's file.</li>
+<li><b>Lesson 8, writing much:</b> sort later, in bulk; and first check whether you need it.</li>
+</ul>
+<div class="lt-chk"><b>One problem for the whole part (optional).</b> The table <code>usage_events</code> (id, user_id, tokens, used_at) gets 1,000 events a second, each in a transaction of its own. The id is a random UUID and the primary key; there is no other index. Two complaints arrive: the screen "my tokens today" is slow, and the disk is busy all day. A colleague proposes to move the events to Cassandra. Losing the last second of events in a crash would be acceptable. What do you do, in which order?<details><summary>Show one answer</summary>
+<ol>
+<li><b>Look before you change</b> (lesson 6). Which query has the largest total? Probably the screen: it finds one user's events of today, and without an index it reads the whole table.</li>
+<li><b>Give it an index</b> on <code>(user_id, used_at)</code>, the column with = first, then the range (lesson 4). Create it with <code>CREATE INDEX CONCURRENTLY</code>: this takes longer, but the inserts can go on in the meantime.</li>
+<li><b>Check the plan</b> (lesson 5): is the index used, and is the estimated number of rows near the real one?</li>
+<li><b>The disk, first cause: scattered ids.</b> Let the app make a version 7 UUID for each new event, once, before the first try, so that a repeated event is still refused. Then the primary key grows at its end only (lessons 4 and 8). The new index stays partly scattered, because of <code>user_id</code>: that is its price.</li>
+<li><b>Second cause: 1,000 commits a second.</b> Send events in groups, one transaction for each group. Or, since the last second may be lost, use <code>synchronous_commit = off</code> for these inserts only: a crash can then lose the last fraction of a second (lesson 7).</li>
+<li><b>Measure again.</b> Cassandra would take the writes easily, but you would run a second database and give up SQL joins with users and credits. Come back to it if the disk is still the limit after this.</li>
+</ol></details></div>
+<p><b>What is still missing.</b> So far, one request at a time was enough to explain everything. In a real product many arrive together, and some want to change the same row. That is Part 3, and it begins with {{lesson 9, Transactions and isolation|n:3ef5c17b0d0d8155aa64ddeb09da144e}}.</p>
+</section>
+
+<section id="lt-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="lt-qa"><summary>B-tree or LSM-tree: when which?</summary><p>A B-tree changes one sorted structure in place: reads by key and by range are cheap, and scattered writes are expensive when a page collects few new keys before it is written. An LSM-tree collects writes in memory, writes sorted files and merges them later: scattered writes are cheap, ranges have to look into several files, and the disk has to merge later. So: B-tree for general work, LSM-tree for very many writes with scattered keys, indexes larger than memory, reads by key, and a disk near its limit. First I would try ordered ids.</p></details>
+<details class="lt-qa"><summary>Why are deletes writes?</summary><p>Because the files are never changed. The value may stand in any older file, so the engine writes a tombstone, a newer entry that says "deleted". Reads find it first and stop. Compaction later removes the value, and then the tombstone. Until then the store is larger, and scans step over tombstones.</p></details>
+<details class="lt-qa"><summary>What does a Bloom filter do, and what can it not do?</summary><p>It answers "is this key in the set?" from a few bits per key, with "certainly not" or "maybe". So a read can skip files that do not have the key. It never misses a stored key, but has false alarms, about 1 in 100 with 10 bits per key. It cannot confirm a key, list keys or answer ranges.</p></details>
+<details class="lt-qa"><summary>What is write amplification?</summary><p>Bytes written to the disk divided by bytes of data that the application wrote. In an LSM-tree: the log, the flush, and every rewrite by compaction. In a B-tree: whole pages, and the log. It depends on the workload: with random ids and an index larger than memory we measured 123 times in PostgreSQL and 10.8 in RocksDB, with ids in order 7.9 and 2.4. It matters when the disk is near its limit, and because an SSD can be written only a limited number of times.</p></details>
+<details class="lt-qa"><summary>What is compaction, and what goes wrong when it falls behind?</summary><p>Merging sorted files into new ones, keeping the newest value of each key. If writes come faster than merges, files pile up in level 0. Reads ask more files. Flushes share the disk with merges, so the second memtable can be full before the first is written; then writes wait (a write stall). If the disk is the limit, more merging at the same time does not help; a faster disk does, or fewer bytes for each event: a larger memtable, tiered compaction.</p></details>
+<details class="lt-qa"><summary>Leveled or tiered compaction?</summary><p>Leveled keeps each level sorted as a whole: few places to ask, little wasted space, more rewriting. Tiered lets pieces pile up and merges them together: less rewriting, more places to ask and more space. Leveled for reads and overwrites, tiered for heavy writing.</p></details>
+<p class="lt-src">Everything measured here ran on PostgreSQL 18.7 and RocksDB 11.14 on Linux, in December 2026, on generated events; the programs and their output are in <code>src/lesson8/</code> beside this lesson. Levels and their sizes: {{RocksDB wiki, Leveled Compaction|https://github.com/facebook/rocksdb/wiki/Leveled-Compaction}}; tiered: {{Universal Compaction|https://github.com/facebook/rocksdb/wiki/Universal-Compaction}}; the three amplifications: {{Tuning Guide|https://github.com/facebook/rocksdb/wiki/RocksDB-Tuning-Guide}}; {{Write Stalls|https://github.com/facebook/rocksdb/wiki/Write-Stalls}}; when an old file is deleted: {{live SST files|https://github.com/facebook/rocksdb/wiki/How-we-keep-track-of-live-SST-files}}; default limits: {{options.h|https://github.com/facebook/rocksdb/blob/main/include/rocksdb/options.h}} and {{advanced_options.h|https://github.com/facebook/rocksdb/blob/main/include/rocksdb/advanced_options.h}}; which files go down together, and the lower limit of a level: {{version_set.cc|https://github.com/facebook/rocksdb/blob/main/db/version_set.cc}}; the 6 bits for each key: {{bloom_impl.h|https://github.com/facebook/rocksdb/blob/main/util/bloom_impl.h}}; Cassandra: {{Storage Engine|https://cassandra.apache.org/doc/latest/cassandra/architecture/storage-engine.html}}; InnoDB: {{MySQL 8.4 manual|https://dev.mysql.com/doc/refman/8.4/en/innodb-physical-structure.html}}; TiKV: {{RocksDB in TiKV|https://tikv.org/deep-dive/key-value-engine/rocksdb/}}; ClickHouse: {{MergeTree|https://clickhouse.com/docs/engines/table-engines/mergetree-family/mergetree}}; counters: {{PostgreSQL 18, Cumulative Statistics|https://www.postgresql.org/docs/18/monitoring-stats.html}}.</p>
+</section>
+</div>

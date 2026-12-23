@@ -1,0 +1,106 @@
+
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card s3stick" id="lt-fig-d">
+<div class="lt-ttl">Three files become one, and the old values are left out</div>
+<div class="lt-fig" id="lt-dr-d"></div>
+<div class="an-ctl" id="lt-ctl-d"></div>
+<p class="lt-cap">Orange: the entries that are compared now, the next one of each file. Struck out: an older value of the same id. Below: the new file as it grows.</p>
+</div>
+</div></div><div class="s3L">
+<section id="lt-comp">
+<h2><span class="num">6</span>Compaction: who tidies up?</h2>
+<p class="lt-def"><b>Compaction</b>: in the background, the engine merges several files into new ones, keeps only the newest value of each key, and then deletes the old files.</p>
+<p>All files are sorted, so merging is easy: look only at the next entry of each file, and always take the smallest id.</p>
+<ol class="sx" id="lt-sx-d">
+<li><b>The first entries.</b> File 3 begins with 52, file 2 with 17, file 1 with 17. The smallest id is 17, and it is there twice. The newer file wins: write 17 with 20 tokens. The 18 is dropped.</li>
+<li><b>Go on.</b> Files 2 and 1 move to their next entries: 35 and 52. The smallest is 35: write it, 12 tokens.</li>
+<li><b>Now 52,</b> in files 3 and 1. File 3 is newer: write 9, drop 6. In the same way 64 becomes 15, and the 14 is dropped.</li>
+<li><b>The rest.</b> 80 and 91 are copied. The new file, file 4, holds six ids, each once. Only when it is complete does it take the place of the three old ones in the list of files; then they are deleted.</li>
+</ol>
+<p>Nine entries were read and six written. From now on a get asks one file instead of three. The old files were still not changed, and they are deleted only when no read uses them any more; and a crash in the middle of the merge would have lost nothing.</p>
+<p>For this the engine needs only the next entries of each file in memory, not all the data.</p>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="lt-lvl">
+<h3>Levels: not everything at once</h3>
+<p>In our example <b>all</b> files were merged. With a thousand files that would mean writing the whole store again and again. So the merged data is cut into many files, kept in <b>levels</b>, and a merge rewrites only those that it needs:</p>
+<ul>
+<li><b>Level 0</b> takes the files as they come out of memory. Each may hold any id, so a read asks all of them.</li>
+<li><b>The levels below</b> are sorted as a whole. Their files share out the ids, like the volumes of an encyclopedia, so a read asks one file per level.</li>
+</ul>
+<p><b>One small example, from start to end.</b></p>
+<ol>
+<li><b>The start.</b> Our six merged events lie in level 1, in two files. File a covers the ids from 17 to 52: 17 with 20 tokens, 35 with 12, 52 with 9. File b covers 64 to 91. Now a new file arrives in level 0: 21 with 7 tokens, 40 with 3, and 52 with 10, because its count was corrected once more, from 9 to 10. (This file happens to cover a narrow range; with random ids most files of level 0 do not.)</li>
+<li><b>Before the merge.</b> A get for 52 asks level 0 first, finds 10 and stops. It does not reach the 9 in level 1.</li>
+<li><b>The merge.</b> The new file has ids from 21 to 52. That meets file a, so the two are merged. It does not meet file b.</li>
+<li><b>After.</b> Level 1 holds 17, 21, 35, 40 and 52 with 10 tokens, and the 9 is gone. File b is the same file as before.</li>
+</ol>
+<p><b>The rule for reading stays true.</b> Of two values for one id, the one nearer to memory is the newer, because values only move down. So "newest first" now means: memory, level 0 from new to old, level 1, level 2 and so on.</p>
+<p><b>In a real store:</b></p>
+<ul>
+<li><b>When does a file go down?</b> Each level has a limit: for level 0 a number of files, four in our store; for the levels below a number of bytes. When a level reaches its limit, files go down to the next.</li>
+<li><b>Why levels?</b> The limits grow, usually ten times from level to level. So a few levels hold very much, and a get has to look into few files.</li>
+<li><b>The price.</b> A file that goes down is merged with the files below that hold the same range of ids. The level below holds ten times as much, spread over the same ids, so these are up to about ten files. All of them are written again.</li>
+<li><b>Level 0 is different.</b> With random ids its files cover nearly the whole range and meet every file of level 1. The gain comes further down.</li>
+</ul>
+<p>A <b>place to ask</b> is one file of level 0, or one whole level below it. Our store with 5 million events had 113 files: 2 in level 0, and the others in three levels below. So a get has at most 2 + 1 + 1 + 1 = 5 places to ask.</p>
+<details class="lt-why"><summary>Three questions for the careful reader</summary><p><b>Could an older value stay behind in level 0?</b> No. When a file of level 0 goes down, the other files of level 0 that share its range go with it.</p><p><b>Why 4.4 blocks in section 5, and not five?</b> That store had five places to ask too, but an id can fall into the gap between two files of a level.</p><p><b>Does RocksDB call these levels 0, 1 and 2?</b> No, here 0, 4, 5 and 6. RocksDB has seven levels, 0 to 6. Since version 8.4 it fills the last one first, so in a small store those in the middle stay empty. We made the memtable (2 MB instead of 64) and the levels small.</p></details>
+<h3>The other way: wait longer</h3>
+<p>What we described is <b>leveled</b> compaction, RocksDB's default. The other common way is <b>tiered</b>: let sorted files of similar size pile up, and merge them only when enough of them lie there.</p>
+<p><b>An example.</b> Six files of the same size come out of memory, one after the other. Both ways wait until three files lie in level 0. (Our RocksDB waited for four; three keeps the example small.)</p>
+<ul>
+<li><b>The first three files.</b> Both ways merge them into one sorted piece: 3 files written.</li>
+<li><b>The next three.</b> Leveled merges them with all of level 1, because random ids meet every file there: 3 + 3 = 6 files written, and one sorted piece is left. Tiered merges only the three new ones: 3 files written, and two pieces are left.</li>
+</ul>
+<p>So the merges of leveled wrote 9 files and those of tiered 6. The gap grows, because each later merge of leveled carries all of level 1 along. The price of tiered: more pieces to ask, the newer ones first, and an old value stays on the disk until its piece is merged.</p>
+<p><b>Measured.</b> We stored 2 million events in RocksDB and then 2 million corrected counts, in both ways:</p>
+<div class="tw"><table class="lt-t"><thead><tr><th></th><th class="n">bytes written for each correction</th><th class="n">most places to ask</th><th class="n">most space, against one sorted piece</th></tr></thead><tbody>
+<tr><td>leveled</td><td class="n">326</td><td class="n">6</td><td class="n">1.2 times</td></tr>
+<tr><td>tiered</td><td class="n">180</td><td class="n">10</td><td class="n">1.7 times</td></tr>
+</tbody></table></div>
+<p>The bytes are log, flush and merges together. The 6 places are three files in level 0 (the fourth starts a merge) and three levels. The 10 are only the limit that we set for tiered.</p>
+<p class="small">Places and space while no merge was running; more in Advanced, A6.</p>
+<div class="lt-recap"><div class="k">So far</div><p>Merging drops old values and keeps the number of places to ask small. The price is that events are written again and again. <b>Next:</b> how do you remove an event from files that never change?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card"><div class="lt-ttl">A merge between two levels touches only the files with the same ids</div>
+<div class="lt-fig" id="lt-two"></div>
+<p class="lt-cap">Our example. Orange: read and written again. File b stays as it is, because none of the three new ids lies in its range.</p></div>
+<div class="card" style="margin-top:14px"><div class="lt-ttl">Each level may hold ten times as much as the one above</div>
+<div class="lt-fig" id="lt-lev"></div>
+<p class="lt-cap">A drawing of the rule, not a measurement. Each box is a file; the numbers say which ids it may hold. Orange: one file, and the ten files below it that hold the same ids.</p></div></div></div></div>
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card s3stick" id="lt-fig-e">
+<div class="lt-ttl">A delete adds an entry; the merge removes both</div>
+<div class="lt-fig" id="lt-dr-e"></div>
+<div class="an-ctl" id="lt-ctl-e"></div>
+<p class="lt-cap">File 4 is the merged file of section 6. "35: deleted" is what the delete writes.</p>
+</div></div></div><div class="s3L">
+<section id="lt-tomb">
+<h2><span class="num">7</span>The tombstone: how do you delete from a file that never changes?</h2>
+<p class="lt-def"><b>Tombstone</b>: an entry that says "this key is deleted". A delete does not remove anything; it writes a tombstone, which is newer than the value.</p>
+<p>Event 35 was a test and has to go. It stands in file 4, the merged one with six ids (we leave the levels out again), and that file cannot be changed.</p>
+<ol class="sx" id="lt-sx-e">
+<li><b>Delete 35.</b> A tombstone for 35 goes into the log and into the memtable, like any other write.</li>
+<li><b>Get 35.</b> Memory is asked first. It has an entry for 35, and that entry says "deleted". The read stops there and answers: not there. The 12 in the file below is never reached.</li>
+<li><b>Later.</b> The memtable was flushed, and the tombstone is in a file. (A real memtable would first fill up with other entries; we leave them out.) The event itself is still on the disk, below it.</li>
+<li><b>The merge.</b> The two files are merged. The tombstone wins against the older value. Is an older 35 left in some other file? The engine looks at its list of files, which has the smallest and the largest id of each. No file below covers 35, so the tombstone is not needed any more either. Both are gone: five ids.</li>
+</ol>
+<p><b>The tempting wrong idea:</b> for a delete, simply take 35 out of the memtable and write nothing. Then the next get would go on to the older file, find 12 tokens there, and the event would be back.</p>
+<p>So a delete first makes the store <b>larger</b>. Space comes back only with the merge, and the tombstone must stay until it has met every older value of its key.</p>
+<h3>Where it hurts: a queue</h3>
+<p>Suppose you use such a store as a queue: jobs with rising numbers, and each finished job is deleted. A worker asks: which is the oldest job that is still there? We put jobs into RocksDB, deleted all but the last ten, and asked:</p>
+<div class="tw"><table class="lt-t"><thead><tr><th class="n">deleted jobs before the first waiting one</th><th class="n">tombstones the read steps over</th><th class="n">blocks read</th><th class="n">blocks read after a compaction</th></tr></thead><tbody>
+<tr><td class="n">1,000</td><td class="n">1,000</td><td class="n">9</td><td class="n">1</td></tr>
+<tr><td class="n">10,000</td><td class="n">10,000</td><td class="n">83</td><td class="n">1</td></tr>
+<tr class="on"><td class="n">100,000</td><td class="n">100,000</td><td class="n">825</td><td class="n">1</td></tr>
+</tbody></table></div>
+<p>Ten jobs are waiting, and to find the first one the engine walks over everything that was ever finished since the last merge. The filters do not help, because the worker does not know a key to ask for. After the compaction it is one block. If deletes come faster than merges, searches like this one, without a known key, get slower and slower. A get by key does not: it still stops at its first hit.</p>
+<details class="lt-why"><summary>The whole toy engine in Python</summary><p>The code of section 3 with reading, deleting and merging added. Save it as <code>mini_lsm.py</code>:</p>
+<pre class="lt-code">@@FILE mini_lsm.py@@</pre>
+<p>And the case of this lesson, in a second file beside it:</p>
+<pre class="lt-code">@@FILE try_it.py@@</pre>
+<pre class="lt-code lt-out">@@OUT try@@</pre>
+<p>Three simplifications: the log and the files are lists in memory, a file is asked by making a dict of it, and <code>compact</code> merges by filling a dict.</p></details>
+<div class="lt-recap"><div class="k">So far</div><p>The engine is complete: memtable and log, files, filters, compaction, tombstones. <b>Next:</b> we saved 916 pages at the beginning. What did we pay for it in the end?</p></div>
+</section>
+</div></div>

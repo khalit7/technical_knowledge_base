@@ -15,14 +15,14 @@ Works in the worktree ~/tech_knowledge_base_topic2 (branch topic2). Another sess
 | Lesson 5 | PUBLISHED 2026-12-23 (31 min + 6), "The query planner" | folder query_planning_and_performance; old A7 to A11 leave when lesson 6 is out (l6/wiring.txt) |
 | Lesson 6 | PUBLISHED 2026-12-23 (32 min + 6) | id 43f5c17b0d0d81cf901ecac2353f4905; next: the wiring of l6/wiring.txt (lesson 1 loses N+1, lesson 5 its old A7 to A11) |
 | Lesson 7 | PUBLISHED 2026-12-23 (32 min + 6) | id 43f5c17b0d0d81f78d2ae4e3593ad6d3 |
-| Lesson 8 | six rounds done; three parts at 3: polish.txt, then expert check and a targeted read, then publish | brief_l8.txt; new folder lsm_trees; Notion 43f5c17b0d0d81ccac97cc5c3afb42f1 |
+| Lesson 8 | PUBLISHED 2026-12-23 (31 min + 7), "LSM-trees"; part 2 complete | brief_l8.txt; new folder lsm_trees; Notion 43f5c17b0d0d81ccac97cc5c3afb42f1 |
 | Lesson 9 | PUBLISHED 2026-12-23 (33 min + 4), "Transactions and isolation" | folder transactions_and_concurrency; its deadlocks, vacuum and MVCC details move to lesson 10 later |
 | Lesson 10 | PUBLISHED 2026-12-23 (34 min + 6) | id 43f5c17b0d0d81ea8622e240fdb78ac6; next: wiring of l10/wiring.txt (lesson 9 loses A5, A6, A7, A10; lesson 4 its HOT part) |
 | Lesson 11 | round 4 read; one part at 3 (the circle): polish.txt, then expert check and a targeted read, then publish | p11.txt, brief_l11.txt; PgBouncer 1.26.2 in ~/kb_data/db/pgbouncer |
 | Lesson 12 | PUBLISHED 2026-12-23 (34 min + 4), "Caching" | l12/wiring.txt; rebuild in folder caching |
-| Lesson 13 | review round 1 (31 + 6), reader running, expert not started | p13.txt, brief_l13.txt; folder scaling_a_database |
-| Lesson 14 | round 2 read (one part at 3); expert running; fix_r2.txt written | p14.txt; folder analytics_columnar_and_lakehouse |
-| Lesson 15 | brief written (brief_l15.txt); starts when lesson 14 is past round 2 | takes the lakehouse parts out of lesson 14's Advanced |
+| Lesson 13 | round 1 read (two parts at 3); expert running; fix_r1.txt written | p13.txt, brief_l13.txt; folder scaling_a_database |
+| Lesson 14 | corrections after round 2 | p14.txt; folder analytics_columnar_and_lakehouse |
+| Lesson 15 | first draft being written | takes the lakehouse parts out of lesson 14's Advanced |
 | Lesson 16 | round 1 read; expert running; fix_r1.txt written | p16.txt; folder nosql_in_practice |
 | Lesson 17 | round 1 read: sections 7 and 8 at 3; expert checking; fix_r1.txt written | p17.txt; folder search_and_vector_databases; the retrieval course owns BM25 and the vector index algorithms |
 | Lesson 18 | not started; read last | the map, choosing table, atlas |

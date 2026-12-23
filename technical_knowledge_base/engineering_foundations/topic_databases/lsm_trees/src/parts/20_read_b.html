@@ -1,0 +1,92 @@
+
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card s3stick" id="lt-fig-b">
+<div class="lt-ttl">A full memtable becomes a file that is never changed again</div>
+<div class="lt-fig" id="lt-dr-b"></div>
+<div class="an-ctl" id="lt-ctl-b"></div>
+<p class="lt-cap">The same drawing goes on. Blue: a file on the disk. The newest file stands on top.</p>
+</div></div></div><div class="s3L">
+<section id="lt-sst">
+<h2><span class="num">3</span>The SSTable and the flush: what happens when memory is full?</h2>
+<p class="lt-def"><b>SSTable</b> (sorted string table): a file of keys with their values, sorted by key, that is written once and never changed. Writing the full memtable into such a file is the <b>flush</b> of the memtable.</p>
+<ol class="sx" id="lt-sx-b">
+<li><b>Full.</b> Event 80 arrives, 5 tokens. It is the third id, so the memtable is full.</li>
+<li><b>The flush.</b> The three events are written into file 1, from the smallest id to the largest: 17, 52, 80. Only when the file is complete is it entered in the engine's list of files. From then on the log of these events is not needed any more, and the memtable is empty again.</li>
+<li><b>Three events later.</b> 35 with 12 tokens, 64 with 14, and 17 again, now with 20: the provider of the model has sent a corrected count. They become file 2. File 1 still says 18 for event 17. Nobody has looked.</li>
+<li><b>And three more.</b> 91 with 4 tokens, and corrected counts for 52 (now 9) and 64 (now 15). They become file 3.</li>
+</ol>
+<p>Two things make this cheap. The file is written in one go, from front to back, so nothing has to be looked up in it first. And it is new, so no old file is opened.</p>
+<p><b>And events that arrive during the flush?</b> The engine keeps a second memtable for them, empty at first and with a log of its own; our drawing leaves it out. A get asks both, the newer one first. In our RocksDB each holds <b>2 MB</b>. If the second is full before the disk has taken the first, there is no room left, and new writes have to wait. "In a real system" shows it.</p>
+<p>(The word flush has two uses. In lesson 7 it meant: write, and wait until the disk has it. Here it means: write the memtable out as a file.)</p>
+<p><b>Inside a file.</b> A real file is cut into blocks, in RocksDB of about 4 kB. At its end stands a small list with the last key of each block, and this list is kept in memory. To look for a key, the engine finds the right block in the list and reads that one block. So <b>asking a file costs one block</b>, however large the file is.</p>
+<p>In a file of our RocksDB an event takes <b>44 bytes</b> instead of 32: with every entry the engine stores a number that says how new it is, and the file also holds its list of blocks.</p>
+<details class="lt-why"><summary>And in memory and in the log?</summary><p>Our memtable was full after about 31,000 events, so an event took about 64 bytes there: a structure that stays sorted needs pointers beside each entry. In the log an event took 35 bytes.</p></details>
+<p>In Python, writing is this:</p>
+<pre class="lt-code">@@PART write@@</pre>
+<p>A <code>dict</code> is not sorted, so our toy sorts when it writes the file. Real engines keep the memtable sorted all the time, so that they can also answer "all ids from 20 to 40" from it.</p>
+<div class="lt-chk"><b>Check yourself.</b> The program is killed right after file 2 was written. Which events does the next start need from the log?<details><summary>Answer</summary><p>None. All six are in the files, and the memtable was empty. Only what is in memory needs the log. And if the program had been killed in the middle of writing file 2? Then half a file lies there that is in no list. The next start ignores it, reads the three events from the log, and nothing is lost.</p></details></div>
+<div class="lt-recap"><div class="k">So far</div><p>Every write goes to a new place, in order. That is how sorted data is written without touching sorted data: <b>there is not one sorted file, there are several.</b> The price is easy to see: event 17 now stands in two files with two values. <b>Next:</b> which one counts?</p></div>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card s3stick" id="lt-fig-c">
+<div class="lt-ttl">A read asks memory, then the files from new to old</div>
+<div class="lt-fig" id="lt-dr-c"></div>
+<div class="an-ctl" id="lt-ctl-c"></div>
+<p class="lt-cap">Orange: the part that is asked now. Green: the id was found there.</p>
+</div></div></div><div class="s3L">
+<section id="lt-get">
+<h2><span class="num">4</span>Newest first: which value counts?</h2>
+<p class="lt-def"><b>Newest first</b>: a read asks the memtable, then the files from the newest to the oldest, and stops at the first place that has the key. (Reading one key is called a <b>get</b>.)</p>
+<p>Files are never changed, so an older file can only hold older values. The first hit is the newest value. Here are two reads: one id that exists, and one that does not.</p>
+<ol class="sx" id="lt-sx-c">
+<li><b>Get 17: memory.</b> The memtable is empty. Go on.</li>
+<li><b>File 3.</b> It holds 52, 64 and 91. No 17. Go on.</li>
+<li><b>File 2.</b> There it is: 20 tokens. Stop. File 1 has an older value, 18, and is not even asked.</li>
+<li><b>Get 58.</b> No event has this id. Memory: no. File 3: no. File 2: no. File 1: no. Only now is it certain that there is no 58.</li>
+</ol>
+<div class="tw"><table class="lt-t"><thead><tr><th>get</th><th>memory</th><th>file 3</th><th>file 2</th><th>file 1</th><th>answer</th><th class="n">files asked</th></tr></thead><tbody>
+<tr><td>91</td><td>no</td><td>4</td><td class="mute">not asked</td><td class="mute">not asked</td><td>4 tokens</td><td class="n">1</td></tr>
+<tr><td>17</td><td>no</td><td>no</td><td>20</td><td class="mute">not asked</td><td>20 tokens</td><td class="n">2</td></tr>
+<tr class="on"><td>58</td><td>no</td><td>no</td><td>no</td><td>no</td><td>not there</td><td class="n">3</td></tr>
+</tbody></table></div>
+<p>A B-tree has one place for each key: one walk, and it knows. Here the most expensive question is the one with the answer "not there", because <b>every file has to be asked</b>. That question is common: "Did I store this event already?" PostgreSQL asks it for every new key. RocksDB does not, so an app that has to know must ask it with a get. The answer is nearly always no, and section 5 makes it cheap.</p>
+<p>A search for a <b>range</b>, such as all ids from 30 to 60, has to ask every file too: a first hit does not end it, because each file may hold ids in that range.</p>
+<p><b>The tempting wrong idea</b> is that the engine must look at all files and compare the values. It need not: the order of the files already says which one is newer.</p>
+<div class="lt-chk"><b>Check yourself.</b> Somebody wants all events with ids from 30 to 60. What is the answer?<details><summary>Answer</summary><p>35 with 12 tokens and 52 with 9. File 1 also has a 52, with 6 tokens, but file 3 is newer.</p></details></div>
+<div class="lt-recap"><div class="k">So far</div><p>The order of the files settles which value counts. But each file asked costs a block from the disk, and an absent key costs one in every file. <b>Next:</b> can a file say "not here" without being read?</p></div>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="lt-bloom">
+<h2><span class="num">5</span>The Bloom filter: can a file say "not here" without being read?</h2>
+<p class="lt-def"><b>Bloom filter</b>: a small row of bits, kept in memory for each file, that answers "is this key in the file?" with "certainly not" or with "maybe".</p>
+<p>We build one for file 1, with 10 bits, all 0 at first. For each key we choose two of the bits and set them to 1. The rule for choosing can be simple as long as it is always the same. (Real filters use a <b>hash</b>: a fixed calculation that turns any key into a number that looks random.) We take the last digit of the id, and the last digit of the sum of its digits:</p>
+<div class="tw"><table class="lt-t"><thead><tr><th>id in file 1</th><th>last digit</th><th>sum of the digits</th><th>bits set to 1</th></tr></thead><tbody>
+<tr><td>17</td><td>7</td><td>1 + 7 = 8</td><td>7 and 8</td></tr>
+<tr><td>52</td><td>2</td><td>5 + 2 = 7</td><td>2 and 7</td></tr>
+<tr><td>80</td><td>0</td><td>8 + 0 = 8</td><td>0 and 8</td></tr>
+</tbody></table></div>
+<p>So bits 0, 2, 7 and 8 are 1. Bits 7 and 8 were each set twice; a bit does not remember that. Now we ask for ids that were never stored:</p>
+<ul>
+<li><b>58:</b> last digit 8, sum 13, so its bits are 8 and 3. Bit 8 is 1, but bit 3 is 0. If 58 were in the file, bit 3 would be 1. So: <b>certainly not here</b>, and the file is not read.</li>
+<li><b>48:</b> last digit 8, sum 12, so its bits are 8 and 2. Both are 1. So: <b>maybe</b>. The file is read, and 48 is not in it. Its two bits were set by other ids: 8 by 17 and 80, and 2 by 52. This is a <b>false alarm</b>.</li>
+</ul>
+<p>A false alarm costs one block, but never a wrong answer, because after "maybe" the file itself is asked. And "certainly not" is always right: a stored key has set all its bits, and no bit ever goes back to 0.</p>
+<p>The other files have filters too: each new file gets its own, which is also stored in the file. For 58 all three say no, so instead of three files none is read.</p>
+<p><b>With real ids.</b> Five million events in RocksDB, and 20,000 questions for ids that are not there. A filter gets a number of bits for each key it holds, and with 10 of them it sets 6 bits for a key instead of our 2. (Our small filter had 10 bits for the whole file, these have 10 for each key.) Without a filter an absent id costs only 4.4 blocks, because the engine merges files in the meantime (section 6):</p>
+<div class="tw"><table class="lt-t"><thead><tr><th>bits for each key</th><th class="n">false alarms among 100 questions to a filter</th><th class="n">blocks read for each absent id</th><th class="n">size of all filters</th></tr></thead><tbody>
+<tr><td>no filter</td><td class="n"></td><td class="n">@@F0@@</td><td class="n">0</td></tr>
+<tr><td>5</td><td class="n">@@A5@@</td><td class="n">@@F5@@</td><td class="n">3.1 MB</td></tr>
+<tr class="on"><td>10</td><td class="n">@@A10@@</td><td class="n">@@F10@@</td><td class="n">6.3 MB</td></tr>
+<tr><td>16</td><td class="n">@@A16@@</td><td class="n">@@F16@@</td><td class="n">10.0 MB</td></tr>
+</tbody></table></div>
+<p>With 10 bits per key, an absent id reads almost nothing. The price is memory: 5,000,000 × 10 bits ÷ 8 = 6.25 MB, the 6.3 MB of the table, for 160 MB of events.</p>
+<p><b>What it cannot do.</b> It cannot say yes. It cannot list its keys. And it cannot help with "all ids from 30 to 60": you would have to ask it for every possible id in between. Why 6 bits, and not more: Advanced, A3.</p>
+<div class="lt-recap"><div class="k">So far</div><p>For single keys, the filters make many files nearly as good as one. But the files keep coming, one for every 31,000 events, and old values stay in them. <b>Next:</b> who tidies up?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="lt-ttl">Ten bits for the three ids of file 1</div>
+<div class="lt-fig" id="lt-blo"></div>
+<p class="lt-cap">Top: each stored id sets two bits. Bottom: two questions. 58 finds a 0 and is certainly not in the file. 48 finds two bits that other ids have set, so the file is read in vain.</p>
+</div></div></div></div>
