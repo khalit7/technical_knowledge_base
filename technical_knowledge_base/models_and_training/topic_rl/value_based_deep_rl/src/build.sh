@@ -40,6 +40,8 @@ for l in full:
             t = t.split('#')[0].rstrip()
         plain.append(('    ' if t.startswith(('qn =', 'y =')) else '') + t)
 s = s.replace('CODE_PLAIN', '\n'.join(plain))
+walk = open('dqn_walk.py').read().split("# ---- the page's code\n")[1].split("# ---- end of the page's code")[0]
+s = s.replace('CODE_DQN', html.escape('\n'.join(l for l in walk.rstrip().split('\n') if not l.rstrip().endswith('#!')), quote=False))   # dqn_walk.py's loop, without its recording lines
 for key, name in (('CODE_NET', 'the network'), ('CODE_UPDATE', 'one update')):
     s = s.replace(key, cut(name))
 # the run numbers in the text (@@KEY@@) are written by make_data.py into fills.json, from the script's output

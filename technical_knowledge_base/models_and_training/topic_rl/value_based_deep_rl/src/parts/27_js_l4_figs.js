@@ -144,9 +144,22 @@ function loopSVG(w,k){const narrow=w<520,H=narrow?330:270,bw=narrow?(w-30)/2:Mat
     b+='<rect x="'+x.toFixed(1)+'" y="'+y.toFixed(1)+'" width="'+bw.toFixed(1)+'" height="'+bh+'" rx="8" fill="'+(act?'var(--acc2)':'var(--card)')+'" stroke="'+(act?'var(--acc)':'var(--line)')+'" stroke-width="'+(act?2.4:1.2)+'"'+(act?'':' opacity=".55"')+'/>';
     b+=T(x+bw/2,y+19,lab[n][0],{a:'middle',fs:12.5,w:700})+T(x+bw/2,y+36,lab[n][1],{a:'middle',fs:11.5,fill:'var(--mute)'})}
   return svg(w,H,b,"DQN's training loop")}
-(function(){const el=$('l4-f6');if(!el)return;const cap=$('l4-f6c');
-  const caps=['The four parts of DQN on the big room.','Act: ε-greedy on θ at the agent\'s cell.','Store: the move joins 𝒟.','Sample: 32 moves at random.','Label: r + γ max of θ⁻ at s′.','Step: one Adam step on θ only.','Copy: θ⁻ ← θ every 1,000 updates.'];
-  const an=RD.anim({card:'l4-f6k',ctl:'l4-f6n',n:7,ms:4600,list:'sx-f6',label:'Step',draw:i=>{el.innerHTML=loopSVG(W(el),i);cap.textContent=caps[i]}});
+(function(){const el=$('l4-f6'),tb=$('l4-f6t');if(!el||!tb)return;const cap=$('l4-f6c'),w=L.walk,mi=s=>String(s).replace('-','−'),f=(v,k)=>mi((+v).toFixed(k)),sg=(v,k)=>(+(+v).toFixed(k)>0?'+':'')+f(v,k);
+  const st=document.createElement('style');st.textContent='#l4-f6t table{border-collapse:separate;border-spacing:0;width:100%;font-size:12.5px;font-variant-numeric:tabular-nums;margin:8px 0 0}'+
+    '#l4-f6t th,#l4-f6t td{padding:4px 5px;text-align:right;border:0;border-bottom:1px solid var(--line);white-space:nowrap}#l4-f6t th{font-weight:600;font-size:12px;background:none}'+
+    '#l4-f6t .g th{text-align:center;color:var(--mute);font-size:11.5px;font-weight:500}#l4-f6t .l{text-align:left}#l4-f6t .b{border-left:2px solid var(--line)}#l4-f6t .off{opacity:.3}#l4-f6t .c{color:var(--mute)}'+
+    '#l4-f6t td.now,#l4-f6t th.now{background:color-mix(in srgb,var(--acc) 11%,transparent)}';document.head.appendChild(st);
+  const ROWS=[1,2,3,6,13,15,19,25];
+  //      loopSVG's step, column groups filled (1 the stored row, 2 label, 3 prediction, 4 after the step), group new at this step
+  const S=[{k:0,f:0,n:0},{k:1,f:0,n:0},{k:2,f:0,n:0},{k:3,f:1,n:1},{k:4,f:2,n:2},{k:5,f:3,n:3},{k:5,f:4,n:4},{k:6,f:4,n:0}];
+  const caps=['The four parts of DQN; the table will hold the sampled rows','Act: in j20, θ rates down highest; it bumps into the edge','Store: (j20, down, −1, j20, done 0) overwrites the oldest row','Sample: 32 rows at random, eight shown; "ago" counts moves since the row was stored','Label: r + the largest of θ⁻\'s four outputs at s′','Loss: the mean of the 32 squares = '+f(w.loss,4),'One Adam step on θ; the last column is the prediction after it','Copy: θ⁻ ← θ; the labels and predictions are thrown away'];
+  function table(i){const s=S[i],c=(g,v,cls)=>'<td class="'+(cls||'')+(s.n===g?' now':'')+'">'+(s.f>=g?v:'<span style="visibility:hidden" aria-hidden="true">'+v+'</span>')+'</td>',h=(g,v,cls)=>'<th class="'+(cls||'')+(s.f<g?' off':'')+(s.n===g?' now':'')+'">'+v+'</th>';
+    let t='<table><tr class="g"><th></th>'+h(1,'a stored row, drawn from 𝒟').replace('<th','<th colspan="6"')+h(2,'label, from θ⁻','b').replace('<th','<th colspan="2"')+h(3,'prediction, from θ','b').replace('<th','<th colspan="3"')+h(4,'after','b')+'</tr>'+
+      '<tr><th class="l"></th>'+h(1,'ago')+h(1,'<i>s</i>','l')+h(1,'<i>a</i>','l')+h(1,'<i>r</i>')+h(1,'<i>s′</i>','l')+h(1,'done')+h(2,'max','b')+h(2,'<i>y</i>')+h(3,'q̂','b')+h(3,'<i>y</i> − q̂')+h(3,'square')+h(4,'q̂','b')+'</tr>';
+    for(const n of ROWS){const j=n-1;t+='<tr><td class="l c">'+n+'</td>'+c(1,w.age[j].toLocaleString('en-US'),'c')+c(1,w.s[j],'l')+c(1,w.a[j],'l')+c(1,f(w.r[j],0))+c(1,w.s2[j],'l')+c(1,w.done[j])+c(2,f(w.max[j],2),'b')+c(2,'<b>'+f(w.y[j],2)+'</b>')+
+      c(3,f(w.q[j],2),'b')+c(3,sg(w.err[j],2))+c(3,f(w.sq[j],3))+c(4,f(w.q1[j],2),'b')+'</tr>'}
+    tb.innerHTML=t+'</table>'}
+  const an=RD.anim({card:'l4-f6k',ctl:'l4-f6n',n:8,ms:8000,list:'sx-f6',label:'Step',draw:i=>{el.innerHTML=loopSVG(W(el),S[i].k);table(i);cap.textContent=caps[i]}});
   RD.onResize(()=>an.redraw())})();
 
 // ---- Fig 6b: the ablation on the big room (chart with a metric toggle) ----

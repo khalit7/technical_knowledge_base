@@ -22,7 +22,7 @@ D = {'cells': B['room']['cells_names'], 'Vstar': B['room']['V_star'], 'walls': B
      'sup': {k: B['supervised'][k] for k in ('seen', 'unseen', 'rms_seen', 'rms_unseen', 'rms_unseen_wall', 'rms_unseen_open', 'n_unseen_wall', 'seen_cells', 'V_net')},
      'chase': B['chase'], 'chase_frozen': B['chase_frozen'],
      'batch_naive': B.get('batch_naive'), 'batch_dqn': B.get('batch_dqn'),
-     'runs': runs, 'config': B['config'], 'toy': L}   # the maps' snapshots and the probes stay in big_room_out.json
+     'walk': json.load(open(os.path.join(HERE, 'dqn_walk.json'))), 'runs': runs, 'config': B['config'], 'toy': L}   # the maps' snapshots and the probes stay in big_room_out.json
 
 
 
@@ -122,6 +122,7 @@ for c in ('a1', 'e5', 'g5', 'j10'):
 F['VS_J10'] = num(VS['j10'], 0)
 C0, C10, CF10 = B['chase'][0], B['chase'][10], B['chase_frozen'][10]
 F['C_Q0'] = num(C0['Q']); F['C_Y0'] = num(C0['y']); F['C_Q10'] = num(C10['Q']); F['C_Y10'] = num(C10['y']); F['CF_Q10'] = num(CF10['Q'])
+F['W_PLAIN'] = '%.4f' % D['walk']['loss_plain']
 F['P20S'] = '20,500'; F['P40S'] = '40,500'
 json.dump(F, open(os.path.join(HERE, 'fills.json'), 'w'), indent=1, ensure_ascii=False)
 out = os.path.join(HERE, 'parts', '26_js_l4_data.js')

@@ -93,3 +93,5 @@ big room, (x, y) §1 opening and §1; function approximation, q̂, θ, weights �
 semi-gradient §2; minibatch §2 (known from PyTorch); bootstrapping, off-policy, deadly triad §3; w (the toy's weight) §3;
 replay buffer 𝒟 §4; target network θ⁻, C §5; DQN §6; overestimation §7; Double DQN §7; α, γ, ε, Q, V*, Q* re-defined
 at first use (from lessons 0 to 3).
+
+Changed 2026-12-23: section 2 calculates the loss before its gradient; section 6 follows one real turn of the loop; section 7 gives Double DQN's label on a real row. Core ideas unchanged.

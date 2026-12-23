@@ -57,3 +57,4 @@ All from `big_room_dqn.py` or `lesson_numbers.py`; the VB figures above now sit 
 | L4-8 | Generalised policy iteration with this lesson's evaluation and improvement | static | Summary | built |
 | idea | Snapshots of max Q over the room during training (naive against DQN): the data are in `big_room_out.json` (`snaps`) | grids | 3 or 6 | not built: the curves already carry the point |
 
+Added 2026-12-23: `l4-f6` keeps its loop diagram and gains a table of eight sampled rows that fills by column groups (stored row, label, prediction, after the step), the pattern of lesson 5's `pg-f8`. Rejected: a second figure for the iteration (it would repeat the loop's list).
