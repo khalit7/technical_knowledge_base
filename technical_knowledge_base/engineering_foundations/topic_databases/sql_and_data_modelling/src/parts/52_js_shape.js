@@ -1,4 +1,4 @@
-// ---- Reading, section 8: common modelling shapes as small schema diagrams (static, one shape at a time) ----
+// ---- Advanced, A8: common modelling shapes as small schema diagrams (static, one shape at a time) ----
 (function(){
   const el=document.getElementById('rd-shape');if(!el)return;
   const S={
@@ -8,7 +8,7 @@
          L:[[1,0,2,0],[1,1,0,0]],
          cap:'The join table holds one row per pair, and the pair is its primary key, so a user cannot be a member of a chat twice. role and joined_at describe the membership, not the user or the chat, so they live here.'},
     adj:{T:[{n:'categories',hi:1,c:[['id','PK'],['parent_id','FK'],['name','']],note:'parent_id NULL at the root'}],L:[[0,1,0,0]],
-         cap:'An adjacency list: each row points at its parent. Inserting a node or moving a subtree is a one-row write; reading a subtree or the path to the root is a recursive CTE (section 5). The chat data’s messages.parent_id is this shape.'},
+         cap:'An adjacency list: each row points at its parent. Inserting a node or moving a subtree is a one-row write; reading a subtree or the path to the root is a recursive CTE (A5). The chat data’s messages.parent_id is this shape.'},
     path:{T:[{n:'categories',hi:1,c:[['id','PK'],['path','INDEX'],['name','']],note:"path '1/7/12': the ids from the root down; subtree: path LIKE '1/7/%'"}],L:[],
          cap:'A materialised path: each row stores its ancestors’ ids. A subtree is one prefix match on an indexed column, and depth is the number of separators; moving a subtree rewrites the path of every row under it.'},
     closure:{T:[{n:'categories',c:[['id','PK'],['name','']]},

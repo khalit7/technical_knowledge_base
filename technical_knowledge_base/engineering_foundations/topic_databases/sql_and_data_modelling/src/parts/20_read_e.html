@@ -1,29 +1,76 @@
-<section id="rd-s7">
-<h2>7. Entities, relationships and keys</h2>
-<p>Start from the nouns the product must remember, each with its own identity and lifecycle (a user, a chat, a message): each becomes a table, an <b>entity</b>, and its facts become columns, <b>attributes</b>. The verbs between them become <b>relationships</b>, and the kind decides where the key goes (all three are in the hero figure and the shapes of section 8):</p>
-<div class="fam">
-<div style="--sc:var(--c1)"><h4>One to many</h4><p>A user has many chats; a chat has one user. The foreign key goes on the "many" side: <code>chats.user_id</code>. Most relationships.</p></div>
-<div style="--sc:var(--c2)"><h4>Many to many</h4><p>Shared chats: a chat has many members, a user many shared chats. Neither table can hold the other's key, so a <b>join table</b> holds pairs, <code>chat_members(chat_id, user_id, role)</code> with the pair as its primary key, and is the natural place for facts about the membership itself (the role, when it started).</p></div>
-<div style="--sc:var(--c3)"><h4>One to one</h4><p>A user has one credits balance: <code>credits.user_id</code> is both primary key and foreign key. Split one-to-one only for a reason: a different write rate (a balance changes on every message, a profile rarely), optional data, or tighter access control.</p></div>
-</div>
-<h3>Natural or surrogate key</h3>
-<p>A <b>natural key</b> is a real-world value that already identifies the row (an email address); a <b>surrogate key</b> is an id the database invents, with no meaning. Natural keys age badly: people change emails, case and whitespace make two spellings of one address, and a key copied into every foreign key must change everywhere when it changes. <b>The production default: a surrogate primary key, plus a UNIQUE constraint on the natural key</b> so duplicates are still refused. Join tables are the exception: the pair is the right primary key.</p>
-<div class="s3sp"><div class="s3L">
-<h3>bigint, UUID v4 or UUID v7</h3>
-<ul>
-<li><b>bigint identity</b> (<code>bigint GENERATED ALWAYS AS IDENTITY</code>, the SQL-standard spelling Postgres has supported since version 10; the older <code>serial</code> is on the wiki's {{Don't Do This|https://wiki.postgresql.org/wiki/Don't_Do_This#Don.27t_use_serial}} list): 8 bytes, sequential, compact. Use bigint, not <code>integer</code>: a 4-byte integer runs out at 2,147,483,647, and changing a key's type later rewrites the table and every index ({{ALTER TABLE, measured|#t-alter}}).</li>
-<li><b>UUID version 4</b>: 16 bytes, 122 bits of them random. Any machine can generate one without asking the database (clients create ids offline, ids from separate databases never collide, nobody can guess the next one), but each new key lands at a random place in the index.</li>
-<li><b>UUID version 7</b> ({{RFC 9562, May 2024|https://www.rfc-editor.org/rfc/rfc9562.html#name-uuid-version-7}}): the Unix time in milliseconds in the first 48 bits, random bits after. Generated anywhere like v4, but new keys sort after old ones like bigint; it reveals when a row was created. PostgreSQL 18 (released {{2025-09-25|https://www.postgresql.org/docs/18/release-18.html}}) has a built-in <code>uuidv7()</code>; on 16 and 17 generate it in the application or with a small function (the measurement below used one).</li>
-</ul>
-<p>Why order matters is a B-tree mechanism: sequential keys append to the last leaf page, random keys split pages all over the index, leave them about 69% full and write more whole pages to the WAL (the write-ahead log, the record of every change written before the data, which replicas and backups also consume). {{Storage engines and indexes|n:3cd5c17b0d0d8102bc1fd11b22606e1a}} owns it: section 5 draws and measures it, and its B-tree and LSM lab lets you insert ascending against random keys. What it means for choosing a key, measured here:</p>
-</div><div class="s3R"><div class="s3side"><div class="card" id="rd-keys-card">
-<h4 class="vt">Random UUID v4 keys cost a bigger index and more WAL than v7 for the same rows <span class="meas">measured</span></h4>
-<p class="small">PostgreSQL 16.2 on a laptop, default settings (128 MB of shared buffers). Keys generated first into a temporary table (generation timed apart: <code>gen_random_uuid</code> took 12.9 s per 1M here, more than the insert), then inserted in generation order with one <code>INSERT ... SELECT</code> into a table of the key plus two integers. 1M figures are medians of 3 runs, 10M single runs.</p>
-<div class="seg" id="rd-keys-n"><button data-m="1000000" class="on">1M rows</button><button data-m="10000000">10M rows</button></div>
-<div class="seg" id="rd-keys-m"><button data-m="seconds" class="on">insert time</button><button data-m="index_bytes">primary-key index size</button><button data-m="wal_bytes">WAL written</button></div>
-<div class="bars" id="rd-keys-bars"></div>
-<p class="small" id="rd-keys-note"></p>
-</div></div></div></div>
-<details class="dp"><summary>Reading the measurement: two effects are mixed in it <span class="mute">(depth)</span></summary><div class="b"><p>A UUID is twice as wide as a bigint, so its index is bigger whatever the order. Random order adds half-empty pages after splits and writes scattered over the whole index, which stops fitting in memory as the table grows, and a larger WAL, because after each checkpoint the first change to a page writes the whole 8 KB page ({{full_page_writes|https://www.postgresql.org/docs/current/runtime-config-wal.html#GUC-FULL-PAGE-WRITES}}). Version 7 removes the second cost and keeps the first.</p></div></details>
-<p><b>The choice:</b> bigint identity for internal keys; UUID v7 when ids must be generated outside the database or merged across databases; UUID v4 only when unguessable, time-free ids matter more than write cost. If a public id must not reveal volume or creation time, keep a bigint primary key and add a separate random public id with a UNIQUE index.</p>
+<section id="sq-try">
+<h2>Exercise: three questions of the product</h2>
+<p>Everything you need is in sections 1 to 8. Write each query yourself before you open the solution. The columns: <code>users(id, user_name)</code>, <code>chats(id, user_id, model_id, title)</code>, <code>messages(id, chat_id, sender, tokens)</code>, <code>models(id, model_name, credits_per_token)</code>.</p>
+<ol>
+<li><b>Tokens per user</b>, most first. Users without messages may be missing.</li>
+<li><b>Chats without a message.</b></li>
+<li><b>Credits spent per user</b>, most first. A message costs its tokens times the <code>credits_per_token</code> of its chat's model (a SUM over a product, as in section 6).</li>
+</ol>
+<div id="sq-lab"></div>
+<details class="sq-why"><summary>Solution 1: tokens per user</summary>
+<!--sql:x_tokens-->
+<p>Two joins lead from the message to its user, and there is one row per message, so the sum is safe. Karim's 12 leaves out message 8, whose count is not known yet.</p></details>
+<details class="sq-why"><summary>Solution 2: chats without a message</summary>
+<!--sql:x_empty-->
+<p>The pattern of section 5: keep every chat, then ask which ones found no partner.</p></details>
+<details class="sq-why"><summary>Solution 3: credits spent per user</summary>
+<!--sql:x_spend-->
+<p>Emma used two models: 46 tokens at 5 credits and 5 tokens at 20 credits, 230 + 100 = 330. Lucia: 14 × 2 = 28. Karim: 12 × 2 = 24. The price is a fact about the model, and it is repeated here for each message. That is right this time, because each message has to be multiplied by it. Message 8 is not charged yet: its tokens are NULL, so the product is NULL, and SUM skips it. (Real prices differ for text read and text written.)</p></details>
+<p>More practice: the {{Exercises lab|#t-ex}} checks your answers on a larger, older copy of the data. Exercises 1 to 12 and 25 fit this lesson; the others need lesson 2.</p>
 </section>
+
+<section id="sq-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> filter, sort, join and add up the tables of a product, and you know the places where a query without an error gives a wrong answer.</p>
+<p><b>The puzzle, answered.</b> <i>Where did message 8 go?</i> Its token count is NULL, not known yet. "Is it 18?" and "is it not 18?" are both unknown for it, and WHERE keeps only what is true. <code>OR tokens IS NULL</code> brings it back.</p>
+<p><b>This lesson's 9 core ideas:</b></p>
+<div class="tw"><table class="sq-t"><tbody>
+<tr><td><b>1 SELECT and WHERE</b></td><td>WHERE asks one row at a time and keeps rows; SELECT picks columns. <code>tokens &gt; 10</code> keeps 4 messages of 8.</td></tr>
+<tr><td><b>2 ORDER BY and LIMIT</b></td><td>A table has no order. Rewriting message 1 with the same value moved it from first to last. LIMIT needs ORDER BY, and equal values need a second column.</td></tr>
+<tr><td><b>3 NULL</b></td><td>No value here. A comparison with it is unknown, and unknown rows are not kept: 4 + 3 = 7 of 8. Test with IS NULL.</td></tr>
+<tr><td><b>4 Join</b></td><td>Every pair, then the pairs that match: 5 of 20. A row appears once for each partner.</td></tr>
+<tr><td><b>5 Left join</b></td><td>Every left row at least once, with NULL if it has no partner: 6 rows, Oskar included. Conditions about partners go in ON.</td></tr>
+<tr><td><b>6 Aggregates</b></td><td>COUNT(*) counts rows (8), COUNT(tokens) known values (7). AVG divides by the known ones: 77 ÷ 7 = 11.</td></tr>
+<tr><td><b>7 GROUP BY and HAVING</b></td><td>One row per group. WHERE removes rows before (chat 1: 36), HAVING removes groups after (chat 1: 46).</td></tr>
+<tr><td><b>8 Fan-out</b></td><td>A join repeats rows, and a sum counts them again: 1,420 instead of 980. Ask "one row per what?", group first, then join.</td></tr>
+<tr><td><b>9 Order of evaluation</b></td><td>FROM and JOIN, WHERE, GROUP BY, HAVING, SELECT, ORDER BY, LIMIT. A name made in SELECT is not known in WHERE.</td></tr>
+</tbody></table></div>
+<p class="sq-slogan">Say what you want, not how to get it.</p>
+<p><b>What do you want, so what do you write?</b></p>
+<div class="tw"><table class="sq-t"><thead><tr><th>you want</th><th>write</th><th>section</th></tr></thead><tbody>
+<tr><td>the latest few</td><td><code>ORDER BY sent_at DESC, id DESC LIMIT 3</code></td><td>2</td></tr>
+<tr><td>the rows without a value</td><td><code>IS NULL</code>, never <code>= NULL</code></td><td>3</td></tr>
+<tr><td>only things that have a partner</td><td><code>JOIN</code></td><td>4</td></tr>
+<tr><td>all things, with their partners if any</td><td><code>LEFT JOIN</code></td><td>5</td></tr>
+<tr><td>things without a partner</td><td><code>LEFT JOIN ... WHERE other.id IS NULL</code>, or NOT EXISTS</td><td>5</td></tr>
+<tr><td>a number for each user, zeros included</td><td><code>LEFT JOIN</code>, <code>GROUP BY</code>, <code>COUNT(other.id)</code></td><td>7</td></tr>
+<tr><td>a sum beside a table with several rows per user</td><td>group that table to one row per user first, then join</td><td>8</td></tr>
+</tbody></table></div>
+<details class="sq-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="sq-t"><tbody>
+<tr><td>SQL, query, clause</td><td>the language; one question in it; one part of a query, such as WHERE</td></tr>
+<tr><td>unknown</td><td>the third result of a condition, next to true and false</td></tr>
+<tr><td>primary key, foreign key</td><td>the column declared to identify a row; a column whose values, when not NULL, must exist as a key in a table, usually another one</td></tr>
+<tr><td>inner join, left join</td><td>only matching pairs; the same, and every left row without a match</td></tr>
+<tr><td>aggregate function</td><td>COUNT, SUM, AVG, MIN, MAX: one value from many rows</td></tr>
+<tr><td>COALESCE(a, b)</td><td>a, or b if a is NULL</td></tr>
+<tr><td>COUNT(DISTINCT a)</td><td>how many different values, NULL not counted</td></tr>
+<tr><td>EXISTS (query)</td><td>true if the query in brackets finds at least one row</td></tr>
+<tr><td>AS</td><td>gives a column of the answer, a table or a query in brackets a name</td></tr>
+<tr><td>parameter</td><td>a value sent separately from the text of the query</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> GROUP BY gives one row per chat, and the messages are gone. What if you want every message <i>and</i> the total so far beside it? And until now we only asked. What happens when an app writes, and a request is sent twice by mistake? That is lesson 2, SQL: windows, steps and safe writes.</p>
+</section>
+
+<section id="sq-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="sq-qa"><summary>What is the difference between WHERE and HAVING?</summary><p>WHERE removes rows before they are grouped, so it cannot use an aggregate. HAVING removes groups afterwards, so it can. If a condition does not need an aggregate, put it in WHERE: it says what you mean, and fewer rows have to be grouped.</p></details>
+<details class="sq-qa"><summary>Inner join or left join: when do you use which?</summary><p>Inner join when a row without a partner has no place in the answer. Left join when every row of the first table must appear, for example all users with their number of chats, zeros included. Then watch the WHERE: a condition on the second table there throws the rows with NULL out again.</p></details>
+<details class="sq-qa"><summary>COUNT(*) against COUNT(column)?</summary><p>COUNT(*) counts rows. COUNT(column) counts the rows in which that column is not NULL. After a left join they differ: a user without chats has one row, so COUNT(*) says 1 and COUNT(chats.id) says 0.</p></details>
+<details class="sq-qa"><summary>A NOT IN query suddenly returns no rows. What happened?</summary><p>The list contains a NULL. "x is not in the list" needs x &lt;&gt; NULL to be true, and that is unknown, so the condition is never true. Use NOT EXISTS, or remove the NULLs from the list. It is "sudden" because one new row with an empty cell is enough.</p></details>
+<details class="sq-qa"><summary>After you added a join, rows appear twice. What do you do?</summary><p><code>SELECT DISTINCT</code> removes repeated rows from an answer, but do not reach for it first: it hides the cause, and a sum computed in the same query stays wrong. Ask what one row of the result stands for, and which table has several partners. If you only need to know <i>whether</i> a partner exists, use EXISTS. If you need a number from that table, group it to one row per key first, then join.</p></details>
+<details class="sq-qa"><summary>Why can you use a column's new name in ORDER BY but not in WHERE?</summary><p>Because of the order of evaluation: WHERE takes effect before SELECT makes the name, ORDER BY after it. Repeat the expression in WHERE, or put the query in brackets and filter outside.</p></details>
+<details class="sq-qa"><summary>A screen shows results 1 to 20 and then 21 to 40, and one item is in both. What could be wrong with the query?</summary><p>The order is not unique, or missing. Rows with equal values may come in a different order each time, so a row can move from the first twenty to the next between two requests. Add a unique column at the end of the ORDER BY, such as the id. One cause remains: if the second request says "skip 20 rows" (<code>OFFSET 20</code>) and a new row has arrived at the top in between, everything has moved down by one. Asking for the next 20 after the last row I have seen (its values in all the ORDER BY columns) avoids that.</p></details>
+</section>
+</div>

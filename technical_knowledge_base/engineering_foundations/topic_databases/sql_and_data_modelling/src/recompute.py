@@ -32,7 +32,7 @@ un = rows('u_nothing')
 check('u_nothing: first insert returns a row, the second none, one stored', un[0]['n'] == 1 and un[1]['n'] == 0 and un[2]['rows'][0][0] == 1)
 d = rows('t_dst')[0]['rows'][0]
 check('t_dst: +1 day and +24 hours differ by an hour', str(d[0]) != str(d[1]))
-check('m_enum: DROP VALUE does not exist', any('syntax error' in e for e in errs('m_enum')))
+check('m_enum: DROP VALUE does not exist', any('not implemented' in e for e in errs('m_enum')))
 rl = rows('m_rls')
 check('m_rls: owner sees 3 rows, tenant 2 sees its 1, the cross-tenant insert is refused', rl[0]['rows'][0][0] == 3 and rl[1]['n'] == 1 and any('row-level security' in e for e in errs('m_rls')))
 check('m_partial: the second pinned chat is refused', len(errs('m_partial')) == 1 and len(errs('m_partial', 'sqlite_py')) == 1)

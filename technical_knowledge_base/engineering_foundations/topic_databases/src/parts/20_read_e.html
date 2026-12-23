@@ -1,23 +1,28 @@
-
-<section id="rd-s7">
-<h2>7. Choosing: five questions, and two doors that only open one way</h2>
-<p>Every vendor's benchmark shows its product winning, and a database is one of the hardest things to change later. So the choice needs a method, applied when a measured limit forces you off the default. Five questions, in this order:</p>
-<div class="qa">
-<div><b>1. What are the access patterns?</b>Which queries run, how often, how fast they must be. Almost any data fits almost any model; each store is fast only at certain queries (a key-value store only if you always know the key).</div>
-<div><b>2. Which rules must hold across rows?</b>If two things must change together (charge a credit and save a reply), you want real transactions inside one store. This rules out most alternatives for business data.</div>
-<div><b>3. How much writing, and how uneven?</b>This page's laptop, flushing every commit for real, ran 2,133 small write transactions a second with 32 clients <span class="meas">measured</span>, and a server SSD flushes far faster; hundreds of thousands a second across regions do not fit one server. Plan for the peak and the busiest single key.</div>
-<div><b>4. How much do you know about future questions?</b>If you cannot list tomorrow's queries, a normalised relational schema answers new ones for free; only queries known and frozen justify a store designed around them.</div>
-<div><b>5. What can your team run at 3 a.m.?</b>Backups that have been restored, failover, upgrades, someone on call who understands it ({{Running Postgres in production|n:3ef5c17b0d0d8149a0c9d3e2083ed0de}}).</div>
-</div>
-<p>Applied to the chat product, the answers explain the fleet in the opening picture:</p>
-<div class="tw"><table>
-<tr><th>Data</th><th>Access pattern</th><th>Rules across rows</th><th>Store</th></tr>
-<tr><td>Users, chats, messages, credits</td><td>By user and chat; new questions every month</td><td>Yes: credits and replies change together</td><td>Postgres (the source of truth)</td></tr>
-<tr><td>Chat list, rate-limit counters</td><td>Same key read constantly; a little staleness is fine</td><td>No</td><td>Redis, as a cache built from Postgres</td></tr>
-<tr><td>Tokens per model per day</td><td>Scans of two columns over everything</td><td>No; minutes behind is fine</td><td>Column store, copied from Postgres</td></tr>
-<tr><td>Search history by meaning</td><td>Nearest neighbours of an embedding</td><td>Must respect who may see which chat</td><td>pgvector inside Postgres first (section 8)</td></tr>
-</table></div>
-<p><b>The two doors that only open one way.</b> Almost every choice can be undone with a migration; two cannot without rewriting every row. When data is split across machines (<dfn id="g-shard">sharding</dfn>), the <b>shard key</b> decides where each row lives: shard by user and "all of one user's chats" is fast while "all chats about a topic, across users" asks every machine. In a wide-column store the <b>partition key</b> plays the same role. Choose either from the queries you will run most and check no single key will be too busy. One more decision is cheapest at schema time: how long each kind of data is kept and how it is deleted (a user's right to erasure, where data may live, audit retention); a store with no practical way to delete one user's rows is one you will migrate off.</p>
-<p class="small">A rule of thumb, kept as advice (<span class="ill">opinion, not a sourced claim</span>): start with Postgres + S3 (object storage for files and Parquet) + Redis, add a column store when analytics queries hurt, add Kafka when more than two systems need the same events. Each addition is a row of the map with its price; Replication and consistency keeps the same rule.</p>
-<div class="deepnote"><b>Go deeper:</b> choosing a shard key on the chat data, and why changing it is a one-way door, is {{Scaling a database|n:3ef5c17b0d0d81f0aaceee1e21b972be}} (sections 7 and 9); sharding in general is {{Partitions, clocks and consensus|n:43e5c17b0d0d810ba58cc239ba6e5361}} (sections 1 and 2); worked designs that make these choices end to end are {{System design case studies|n:3ef5c17b0d0d81c3b211d75127ef5ded}}.</div>
+<div class="s3sp"><div class="s3L">
+<section id="l0-lost">
+<h2><span class="num">4</span>Lost update: what happens when two people write at once?</h2>
+<p class="l0-def"><b>A lost update:</b> two programs read the same old data, each makes its own change, and the second to write wipes out the change of the first.</p>
+<p>Emma and Karim both press Send. Each click starts a <b>request</b>: one piece of work for the product. Here each request runs <code>add_message.py</code> on the file of eight messages.</p>
+<ol class="sx" id="sx-l0-w">
+<li><b>Emma's request reads the file.</b> It holds a list of 8 messages.</li>
+<li><b>Karim's request reads the file.</b> Nothing has been written yet, so it also gets 8.</li>
+<li><b>Emma's request writes.</b> Its 8 and her "Thank you!": the file has 9 messages. Emma sees her message as sent.</li>
+<li><b>Karim's request writes.</b> It knows nothing of Emma's message. It writes the 8 that it read and his own: 9 messages again, and the ninth is Karim's. Emma's is gone.</li>
+</ol>
+<p>Eight messages and two new ones should make 10. The file has 9.</p>
+<p><b>Nobody is told.</b> Both programs ended normally and reported success. A crash is noticed; this is found when a user asks where her message went.</p>
+<details class="l0-why"><summary>How often does this happen in real life?</summary><p>We forced this order. In real life it needs a second request between the reading and the writing of the first. That gap grows with the file: adding one message to a million took about 2.5 seconds here (a rough time).</p></details>
+<p><b>The repair by hand.</b> A <b>lock</b> is a mark that only one program can hold at a time; whoever comes second waits. Every request takes the lock before it reads and gives it back after it has written. We ran the two again: Karim's request waited, then read 9 messages and wrote 10.</p>
+<p><b>What it costs.</b> Everybody waits for everybody, although Emma and Karim write in different chats. And the lock does not close the file: it stops only programs that ask for it. One that forgets writes anyway. And without section 3's repair, one that only reads can meet a half-written file.</p>
+<details class="l0-why"><summary>The lock in code</summary>
+<pre class="l0-code">@@add_with_lock_shown.py@@</pre>
+<p><code>fcntl.flock</code> asks Linux or macOS for the lock. If the program is killed, the system gives the lock back.</p></details>
+<div class="l0-recap"><div class="k">So far</div><p>Two requests that read, change and write can lose a message without any error; a lock makes them take turns. <b>Next:</b> put the three repairs side by side.</p></div><p class="l0-src">Both runs: src/lesson0/l0_runs.py. Two separate programs, held at the point between reading and writing.</p>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="l0-wc">
+<div class="l0-ttl">Two requests, two successes, one message lost</div>
+<div class="l0-fig" id="l0-wf"></div>
+<div class="an-ctl" id="l0-wk"></div>
+<p class="l0-now" id="l0-wn"></p>
+<p class="l0-cap">Time runs downwards. Left Emma's request, right Karim's.</p>
+</div></div></div></div>

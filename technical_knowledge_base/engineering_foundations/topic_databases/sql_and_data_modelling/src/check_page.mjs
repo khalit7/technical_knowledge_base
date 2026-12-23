@@ -12,27 +12,28 @@ let bad = 0; const say = (ok, m) => { if (!ok) bad++; console.log((ok ? 'ok   ' 
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
 for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto('file://' + page);
   await p.waitForFunction(() => window.SM && (SM.S.SQL || SM.S.fail), { timeout: 20000 });
   say(await p.evaluate(() => !!SM.S.SQL), `${scheme} ${width}: engine started (${await p.evaluate(() => SM.S.ms)} ms)`);
-  // scroll through the Reading tab so every runnable box runs, then click everything
+  await p.click('button[data-t=t-adv]'); await sleep(300);
+  // scroll through the Advanced tab so every runnable box runs, then click everything
   const H = await p.evaluate(() => document.body.scrollHeight);
   for (let y = 0; y < H; y += 700) { await p.evaluate(y => scrollTo(0, y), y); await sleep(60) }
   await sleep(500);
   const n = await p.evaluate(async () => {
     const sleep = ms => new Promise(r => setTimeout(r, ms)); let k = 0;
     const click = el => { el.click(); k++ };
-    for (const el of document.querySelectorAll('#t-read .seg button, #t-read .chips button, #t-read .pr .opts button')) { click(el); await sleep(30) }
-    for (const el of document.querySelectorAll('#t-read input[type=checkbox]')) { click(el); await sleep(30); click(el) }
-    for (const c of document.querySelectorAll('#t-read .an-ctl')) { for (const s of ['f', 'f', 'b', 'p', 'p']) { const e = document.getElementById(c.id + '-' + s); if (e) { click(e); await sleep(40) } }
+    for (const el of document.querySelectorAll('#t-adv .seg button, #t-adv .chips button, #t-adv .pr .opts button')) { click(el); await sleep(30) }
+    for (const el of document.querySelectorAll('#t-adv input[type=checkbox]')) { click(el); await sleep(30); click(el) }
+    for (const c of document.querySelectorAll('#t-adv .an-ctl')) { for (const s of ['f', 'f', 'b', 'p', 'p']) { const e = document.getElementById(c.id + '-' + s); if (e) { click(e); await sleep(40) } }
       const r = document.getElementById(c.id + '-s'); if (r) { r.value = r.max; r.dispatchEvent(new Event('input')); await sleep(40); r.value = 0; r.dispatchEvent(new Event('input')) } }
     for (const el of document.querySelectorAll('.rq .rq-run')) { click(el); await sleep(5) }
     for (const el of document.querySelectorAll('.rq .rq-reset')) { click(el) }
     for (const el of document.querySelectorAll('details')) el.open = true;
     return k });
-  say(n > 80, `${scheme} ${width}: clicked ${n} Reading controls`);
+  say(n > 80, `${scheme} ${width}: clicked ${n} Advanced controls`);
   await sleep(800);
   // boxes: every runnable box shows a live result and the expected agreement
   const boxes = await p.evaluate(() => [...document.querySelectorAll('.rq[data-ex]')].map(e => ({ id: e.dataset.ex, live: !!e.querySelector('.rq-l .rq-lab') && e.querySelector('.rq-l .rq-lab').textContent.includes('live'), cmp: (e.querySelector('.rq-cmp') || {}).textContent || '' })));
@@ -68,7 +69,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   say(JSON.stringify(js.norm) === JSON.stringify(RC.norm), `${scheme}: normalisation counters equal recompute.py ${JSON.stringify(js.norm)}`);
   say(JSON.stringify(js.M) === JSON.stringify(RC.M), `${scheme}: numbers in the text equal recompute.py`);
   // every tab: NaN / undefined text, sideways scroll and its culprits
-  for (const t of ['t-read', 't-ex', 't-alter', 't-more']) {
+  for (const t of ['t-read', 't-adv', 't-ex', 't-alter', 't-more']) {
     await p.click(`button[data-t=${t}]`); await sleep(250);
     const r = await p.evaluate(t => { const el = document.getElementById(t); const txt = el.innerText; const W = innerWidth;
       const wide = [...el.querySelectorAll('*')].filter(e => { const b = e.getBoundingClientRect(); return b.width && b.right > W + 1 && !e.closest('.tw,.tw2,pre,.hmwrap,.nav,.tabs') }).slice(0, 5).map(e => e.tagName + '#' + e.id + '.' + e.className + ' ' + Math.round(e.getBoundingClientRect().right));

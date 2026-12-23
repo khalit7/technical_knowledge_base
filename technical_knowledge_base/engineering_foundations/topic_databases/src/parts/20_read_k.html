@@ -1,0 +1,53 @@
+<section id="l0-tx">
+<h2><span class="num">10</span>Transaction: what about the crash and the two writers?</h2>
+<p class="l0-def"><b>A transaction</b> is a group of changes that counts as one: all of them happen or none. <b>BEGIN</b> starts it and <b>COMMIT</b> ends it. When the server has answered COMMIT, the changes count and will be kept.</p>
+<p>This is what Emma's request sends. In Python the library sends the first line for you. <code>INSERT INTO</code> names the table and its columns, <code>VALUES</code> gives one value for each, and <code>now()</code> is the current time. The <code>id</code> is left out, because we told the server to number new messages itself.</p>
+<pre class="l0-code" id="l0-begin">BEGIN;
+INSERT INTO messages (chat_id, sender, body, sent_at)
+VALUES (1, 'user', 'Thank you!', now());
+COMMIT;</pre>
+<p><b>The crash again.</b> This time we kill the server.</p>
+<ol class="l0-path">
+<li>To our eight messages Emma's request adds hers and commits. The server answers COMMIT.</li>
+<li>Karim's request adds his "Thank you!" but has not committed yet.</li>
+<li>We kill the server, start it again and count.</li>
+</ol>
+<p>There are <b>9 messages</b>: the old eight and Emma's. Karim's is not there, and nothing is broken. The server noticed the crash by itself: <i>database system was not properly shut down; automatic recovery in progress</i>. (It knows what was finished because it writes a log: lesson 7.) Nobody had told Karim's program "done", so it has to send the message again.</p>
+<p><b>The two writers again,</b> in the order of section 4: both see 8 messages, each adds one, both commit. Now there are <b>10</b>. Each added a row of its own and wrote back nothing old. And nobody had to wait.</p>
+<details class="l0-why"><summary>The three failures, side by side</summary><div class="tw"><table class="l0-t">
+<tr><th>What we did</th><th>chats.json</th><th>PostgreSQL 18.7</th></tr>
+<tr><td>Looked for one chat</td><td>read all 1,000,000 messages</td><td>12 of 158,069 pages (10 million messages, with an index)</td></tr>
+<tr><td>Killed it while one message was being added</td><td>0 of 8 messages left</td><td>the 8 old ones and Emma's, which was committed</td></tr>
+<tr><td>Two writers at once</td><td>9 of 10 messages, no error</td><td>10 of 10</td></tr>
+</table></div></details>
+<details class="l0-why"><summary>Where do the numbers 9 and 10 come from?</summary><p>Our program chose the next number itself: the length of the list plus one. In the database we left that to the server, which never gives two committed rows the same number. We also tried it the old way, with both requests choosing 9. The second one had to wait until the first had committed, and then got an error: <i>duplicate key value violates unique constraint "messages_pkey"</i>. The primary key allowed only one row 9. No message disappeared in silence: the second program was told.</p></details>
+<div class="l0-recap"><div class="k">So far</div><p>An unfinished change is not there after a crash, a committed one is, and two requests that each add a row keep both. <b>Next:</b> two requests that change the same row.</p></div><p class="l0-src">src/lesson0/l0_runs.py, part "small": three runs each, always with the same result. A killed server is not a power cut (section 3); lesson 7 treats both.</p>
+</section>
+<div class="s3sp"><div class="s3L">
+<section id="l0-credits">
+<h2><span class="num">11</span>Lost update, again: what if both change the same row?</h2>
+<p>A user pays for answers with <b>credits</b>. Karim has 90 left. Two of his requests run at once, each in its own transaction. Request 1 costs 50 and request 2 costs 30, so 90 − 50 − 30 = 10 should be left. This is his row in the table <code>credits</code>:</p>
+<div class="tw"><table class="l0-t">
+<tr><th>user_id</th><th>balance</th></tr>
+<tr><td>2</td><td>90</td></tr>
+</table></div>
+<p><b>Why this case is different.</b> Two new messages are two rows, so nobody waits. Karim's credits are one row, and both requests change it. When a transaction changes a row, the database holds a lock on it until the transaction has ended: a lock like section 4's, but for this one row only, and taken when the row is changed, not when it is read. So the second must wait until the first has ended. Then it still writes the number that it worked out <i>before</i> it waited.</p>
+<ol class="l0-path">
+<li>Both requests read the balance: 90.</li>
+<li>Request 1 works out 90 − 50 = 40 in Python and writes it with <code>UPDATE credits SET balance = 40 WHERE user_id = 2</code>, which changes a value in his row.</li>
+<li>Request 2 works out 90 − 30 = 60, asks to write it, and waits.</li>
+<li>Request 1 commits. Request 2 writes its 60 over the 40, and commits.</li>
+</ol>
+<p><b>60 are left, not 10.</b> The 50 credits were never paid, and nobody was told. With PostgreSQL's usual settings, a transaction alone does not prevent this.</p>
+<p><b>The repair is one line.</b> Let the database subtract from the value that is there now:</p>
+<pre class="l0-code" id="l0-minus">UPDATE credits SET balance = balance - 30
+WHERE user_id = 2;</pre>
+<p>With both requests written this way, the second waits again, and <b>10</b> are left. In the first version, Python had read the balance before the wait: 90. Now the database itself reads it after the wait, and finds 40. (The subtraction alone does not stop a balance from going below zero; a rule on the column does: lesson 3.)</p>
+<p>Lesson 9 teaches this and the other repairs: lock the row before you read it, or ask for a stricter transaction and try again.</p>
+<div class="l0-recap"><div class="k">So far</div><p>Adding a row was safe; writing back a value from an old reading was not. That answers the puzzle. <b>Next:</b> the same from your own Python.</p></div><p class="l0-src">60: src/world/numbers.json, "lost update, READ COMMITTED" (the usual setting). 10: src/lesson0/l0_runs.py, part "small".</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l0-ttl">Two transactions, two commits, 50 credits not paid</div>
+<div class="l0-fig" id="l0-cf">@@STATIC:credits@@</div>
+<p class="l0-cap">PostgreSQL 18.7 with its usual settings. Both requests have begun a transaction before step 1.</p>
+</div></div></div></div>

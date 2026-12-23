@@ -1,40 +1,75 @@
-<section id="rd-s2">
-<div class="s3sp"><div class="s3R"><div id="stg-join"></div></div><div class="s3L">
-<h2>2. Joins: every pair, filtered</h2>
-<p>A <b>join</b> pairs every row of a left table with every row of a right table and keeps the pairs for which the <code>ON</code> condition is <i>true</i>. Read it that way and every kind of join follows. It is not a set intersection, which is why Venn-diagram pictures mislead: a left row appears once per matching right row, so zero, one or many times ({{Lukas Eder, "Say NO to Venn diagrams when explaining JOINs", jOOQ blog, 2016|https://blog.jooq.org/say-no-to-venn-diagrams-when-explaining-joins/}}). So draw the pairs: in Fig. 2 every cell is one pair of a user and a market, <b style="color:var(--good)">raised</b> where <code>ON m.code = u.country</code> is true, flat where false, <b style="color:var(--c5)">U</b> where it is unknown because a NULL is involved. Predict each join's rows before its step.</p>
-<ol class="sx" id="sx-join">
-<li><b>CROSS keeps every pair.</b> No condition: 5 &times; 3 = 15 rows. On the chat data, 50 users and 200 chats make 10,000. Useful on purpose for a grid of every combination (report empty combinations as zero); a forgotten join condition does the same by accident.</li>
-<li><b>INNER keeps the true cells.</b> 3 rows. Chen (IN is not a market) and Dara (no country) vanish; US appears twice because two users match it. A user with no chats disappears; a user with seven chats appears seven times.</li>
-<li><b>LEFT also keeps unmatched left rows.</b> Every user, with NULLs for the market columns where no market matches: 5 rows ("every user, with their chats if any").</li>
-<li><b>RIGHT is the mirror image.</b> Every market: Germany has no users and comes back with NULL user columns; Chen and Dara are gone again. 4 rows. Usually rewritten as a LEFT with the tables swapped.</li>
-<li><b>FULL keeps both sides.</b> The unmatched users and the unmatched market: 6 rows, the join for reconciling two lists. SQLite gained RIGHT and FULL only in {{version 3.39.0, 2022-06-25|https://www.sqlite.org/releaselog/3_39_0.html}}.</li>
-<li><b>Semi join (EXISTS) keeps a row, once.</b> <code>EXISTS</code> or <code>IN (subquery)</code> keeps a user once if any cell in the row is true, however many match: 3 rows. Writing it as a plain JOIN repeats rows, the classic source of "why do I have duplicates?" and of a <code>DISTINCT</code> added to hide it: 42 joined rows against 27 users in the box below.</li>
-<li><b>Anti join (NOT EXISTS) keeps rows with no match.</b> Chen and Dara, 2 rows (also written as a LEFT JOIN keeping rows where the right key IS NULL). NOT EXISTS asks "is there a matching row?", so a NULL anywhere does not change its answer.</li>
-<li><b>NOT IN looks like the anti join, but is not.</b> Dara is missing: her country is NULL, and <code>NULL NOT IN (...)</code> is unknown, not true. 1 row.</li>
-<li><b>Add one NULL market and NOT IN returns nothing.</b> Every comparison against the NULL code is unknown, so no row can pass: 0 rows. NOT EXISTS still returns Chen and Dara.</li>
-</ol>
-<pre class="code" id="rd-join-sql"></pre>
-<div id="rd-join-out"></div>
-</div></div>
-<div class="rq" data-ex="j_semi" data-title="JOIN repeats rows; EXISTS does not"></div>
-<details class="dp"><summary>Three more runnable joins: FULL, CROSS for empty combinations, a self join, anti join three ways <span class="mute">(examples)</span></summary><div class="b">
-<div class="rq" data-ex="j_full" data-title="FULL OUTER JOIN: reconcile two lists"></div>
-<div class="rq" data-ex="j_cross" data-title="CROSS JOIN to report empty combinations as zero"></div>
-<p>A <b>self join</b> joins a table to itself under two names; with <code>parent_id</code>, each assistant reply sits next to the prompt it answers.</p>
-<div class="rq" data-ex="j_self" data-title="A self join: replies next to their prompts" data-cap="6"></div>
-<div class="rq" data-ex="j_anti" data-title="Users with no chats, three ways"></div>
-</div></details>
-<h3>Three joins that run and return the wrong answer</h3>
-<p><b>A LEFT JOIN filtered in WHERE becomes an inner join.</b> A condition on the right table in <code>WHERE</code> throws away the NULL rows LEFT JOIN kept, because <code>NULL = 'reasoning'</code> is unknown, not true: 27 users instead of 50. Conditions that should only limit what is matched belong in <code>ON</code>.</p>
-<div class="rq" data-ex="j_left_trap" data-title="Same LEFT JOIN, filter in WHERE against filter in ON"></div>
-<div class="pr" id="rd-pr-notin"></div>
-<div class="rq" data-ex="j_notin_null" data-title="The NOT IN trap, on real data"></div>
-<p><b>NOT IN with a NULL returns nothing.</b> <code>x NOT IN (a, b, NULL)</code> means <code>x &lt;&gt; a AND x &lt;&gt; b AND x &lt;&gt; NULL</code>; the last term is unknown for every x, so by the AND table the whole condition is never true (the last step of Fig. 2). Two of the five team-plan users have no country, so the subquery holds a NULL: 0 rows against NOT EXISTS's 31. NOT EXISTS asks a different question ("is there a matching row?") and is not affected. The Postgres project's advice is blunt, {{"Don't use NOT IN"|https://wiki.postgresql.org/wiki/Don't_Do_This#Don.27t_use_NOT_IN}} (PostgreSQL wiki), and it also tends to plan badly on large subqueries. Use NOT EXISTS.</p>
 <div class="s3sp"><div class="s3L">
-<p><b>Fan-out doubles your totals.</b> Join a parent to a child and a grandchild (or to two child tables) and aggregate, and each parent and child row is repeated once per grandchild row before the aggregate runs. Nothing errors. The rule: <b>aggregate each child table on its own, then join the results</b> (CTEs make this readable, section 5). <code>COUNT(DISTINCT c.id)</code> fixes a count but not a sum.</p>
-</div><div class="s3R"><div class="s3side"><div class="card" id="rd-fan-card"><h4 class="vt">Fan-out: joining down two levels repeats each chat once per message</h4>
-<div class="rd-svg" id="rd-fan"></div>
-<p class="small mute" id="rd-fan-cap"></p></div></div></div></div>
-<div class="rq" data-ex="j_fanout" data-title="Counting chats through messages: wrong, then right"></div>
-<div class="co"><div class="t">What a join costs, and the index this page owns</div>How the database finds matching pairs (a loop, a hash table, or two sorted inputs) is on {{Query planning and performance|n:3ef5c17b0d0d817f9e15f445b079e9c8}}. One modelling consequence belongs here: <b>Postgres indexes primary keys and UNIQUE columns automatically, but not foreign key columns</b>; the {{documentation on foreign keys|https://www.postgresql.org/docs/current/ddl-constraints.html#DDL-CONSTRAINTS-FK}} recommends indexing the referencing column yourself, because joins and deletes of the parent need it.</div>
+<section id="sq-null">
+<h2><span class="num">3</span>NULL: what if nobody knows the value?</h2>
+<p class="sq-def"><b>NULL</b> marks a cell without a value: it is not known, or there is none. It is not 0, and it is not an empty text.</p>
+<p>Message 8 is a reply of the model that has just arrived. Its token count comes a moment later, from the company that runs the model. Until then the cell <code>tokens</code> of message 8 holds NULL.</p>
+<p>Now ask message 8 the question of section 1: do you have more than 10 tokens? Nobody can say. Do you have 10 or fewer? Nobody can say that either. So a condition in SQL has three possible results: true, false and <b>unknown</b>. A comparison with NULL is unknown. And <b>WHERE keeps a row only if the condition is true</b>.</p>
+<div class="tw"><table class="sq-t"><thead><tr><th>condition</th><th>message 2 (18 tokens)</th><th>message 1 (6 tokens)</th><th>message 8 (NULL)</th><th class="n">rows kept, of 8</th></tr></thead><tbody>
+<tr><td><code>tokens &gt; 10</code></td><td class="ok">true</td><td>false</td><td class="un">unknown</td><td class="n">4</td></tr>
+<tr><td><code>tokens &lt;= 10</code></td><td>false</td><td class="ok">true</td><td class="un">unknown</td><td class="n">3</td></tr>
+<tr><td><code>tokens = 18</code></td><td class="ok">true</td><td>false</td><td class="un">unknown</td><td class="n">2</td></tr>
+<tr><td><code>tokens &lt;&gt; 18</code></td><td>false</td><td class="ok">true</td><td class="un">unknown</td><td class="n">5</td></tr>
+</tbody></table></div>
+<p>"More than 10" and "10 or fewer" look as if they cover everything. They return 4 + 3 = 7 of the eight rows, and <code>tokens &gt; 10 OR tokens &lt;= 10</code> in one query returns 7 too. <b>That is the puzzle of the opening.</b> The owner's second question was sent as <code>WHERE tokens &lt;&gt; 18</code>. Is an unknown number different from 18? Unknown. So message 8 was left out, just as it was for <code>= 18</code>.</p>
+<h3>How to find it</h3>
+<p>The first attempt is usually <code>WHERE tokens = NULL</code>. It returns no rows at all: this is a comparison with NULL as well, so it is unknown for every row. SQL has a separate test, which asks whether the cell is empty. Its result is always true or false:</p>
+<!--sql:isnull-->
+<p>The opposite test is <code>IS NOT NULL</code>: <code>WHERE tokens IS NOT NULL</code> returns the other seven messages.</p>
+<p>So the owner's question, asked in full, is "not 18, or not known yet":</p>
+<!--sql:fixed18-->
+<p>Six rows, message 8 among them. For message 8 the first half is unknown and the second half is true. "Unknown OR true" is true, because it would be true whichever way the unknown half turned out. That is the rule for combining: <b>try each unknown part as true, then as false. If the result is the same both times, that is the result. If not, it is unknown.</b></p>
+<p>(For SQL each comparison is unknown on its own. It does not notice that "more than 10 or not more than 10" would hold for any number.)</p>
+<p><b>NULL is not Python's None.</b> In Python <code>None == None</code> is True. In SQL <code>NULL = NULL</code> is unknown: two values that nobody knows may differ. Calculating gives no value either: <code>tokens * 2</code> is 24 for message 7 and NULL for message 8. Where a cell must never be empty, the table can forbid it with <code>NOT NULL</code> (lesson 3).</p>
+<p><b>The tempting wrong idea</b> is that NOT returns the rest. <code>WHERE NOT (tokens = 18)</code> loses message 8 too: the opposite of unknown is unknown.</p>
+<details class="sq-why"><summary>Why does a list with one NULL in it return nothing? (NOT IN)</summary>
+<p>Which messages has nobody replied to? The column <code>reply_to</code> holds the id of the message that a message answers. <code>IN</code> tests whether a value is in a list, and the list may come from another query in brackets:</p>
+<!--sql:notin-->
+<p>No rows, although five messages have no reply. The list is NULL, 1, NULL, 1, NULL, 4, NULL, 7: messages that open a chat reply to nothing. Take message 2. "Not in the list" means 2 &lt;&gt; 1 and 2 &lt;&gt; 4 and 2 &lt;&gt; 7 (all true) and 2 &lt;&gt; NULL (unknown). True AND unknown is unknown, so message 2 is left out. Message 1 is in the list, so for it the condition is false. No row can ever get "true".</p>
+<p>The repair asks a question that is always true or false: does a reply exist? Think of it as asked again for each message (section 5 shows it on an easier case). <code>AS m</code> and <code>AS r</code> give the table two short names, one for the message and one for its possible reply:</p>
+<!--sql:notexists-->
+<p>Use NOT EXISTS for "the ones that are not in the other table".</p></details>
+<details class="sq-why"><summary>Two more things about NULL: a shorter repair, and sorting</summary>
+<p><code>tokens IS DISTINCT FROM 18</code> means "different, and an empty cell counts as different". It returns the same six rows as the repair above.</p>
+<p>In a sort, PostgreSQL treats NULL as larger than every value. So <code>ORDER BY tokens DESC</code> puts message 8 at the top, before the 18s: that is the surprise promised in section 2. SQLite treats NULL as smaller, so there message 8 comes last. Write <code>ORDER BY tokens DESC NULLS LAST</code>, and both agree.</p></details>
+<div class="sq-recap"><div class="k">So far</div><p>A condition can be unknown, and WHERE keeps only what is true. An empty cell drops out of both halves of a question, without an error. <b>Next:</b> a question whose answer lies in two tables.</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="sq-c3">
+<div class="sq-ttl">Eight messages, three trays: only the first one is kept</div>
+<div class="seg" id="sq-s3" role="group" aria-label="Condition"><button data-m="gt" class="on">&gt; 10</button><button data-m="le">&lt;= 10</button><button data-m="eq">= 18</button><button data-m="ne">&lt;&gt; 18</button><button data-m="en">= NULL</button><button data-m="is">IS NULL</button></div>
+<div class="sq-fig" id="sq-f3"></div>
+<p class="sq-cap">Each square is a message with its token count. Pick a condition: message 8 stays in the tray "unknown" for every comparison, and <code>= NULL</code> sends all eight there. Only <code>IS NULL</code> moves it to "true".</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="sq-c4">
+<div class="sq-ttl">A join: every pair, then the pairs that match</div>
+<div class="sq-fig" id="sq-f4"></div>
+<div class="an-ctl" id="sq-k4"></div>
+</div></div></div><div class="s3L">
+<section id="sq-join">
+<h2><span class="num">4</span>Join: how do you ask two tables at once?</h2>
+<p class="sq-def">A <b>join</b> pairs the rows of two tables and keeps the pairs that meet a condition.</p>
+<p>Who started which chat? The titles are in <code>chats</code> and the names are in <code>users</code>. A chat carries only a number, <code>user_id</code>. Two kinds of key make that number useful:</p>
+<ul>
+<li>The <b>primary key</b> of a table is the column (or columns) declared to identify a row; a table has at most one. The database then makes sure that its value is different in every row and never NULL. For users it is <code>id</code>, so the number 1 names exactly one user, Emma.</li>
+<li>A <b>foreign key</b> is a column whose values, when not NULL, must exist as a key in a table, usually another one. <code>chats.user_id</code> is one, so every chat points at a user who exists. (<code>messages.reply_to</code> is one too, and it points into its own table.)</li>
+</ul>
+<!--sql:join-->
+<p><code>users.id</code> means "the column id of the table users"; both tables have an <code>id</code>, so the name alone would not be clear. The condition after <code>ON</code> says which rows belong together. A foreign key does not join anything by itself: you always write the condition. It is usually "foreign key = key", but any condition is allowed.</p>
+<ol class="sx" id="sx-4">
+<li><b>Two tables.</b> The four users stand at the side, the five chats along the top. The number in brackets is the user's <code>id</code>, or the chat's <code>user_id</code>.</li>
+<li><b>Every pair.</b> Each user with each chat: 4 × 5 = 20 pairs, one cell each.</li>
+<li><b>ON asks each pair.</b> Emma has id 1 and "Cooking rice" has user_id 1: true. Karim has id 2: false. Of the 20 pairs, 5 are true.</li>
+<li><b>Each true pair becomes one row</b> of the answer, with the columns of both tables. SELECT shows two of them.</li>
+</ol>
+<p>This is what a join <i>means</i>. The database finds the five pairs without really writing down all twenty (lesson 5).</p>
+<p><b>Read the grid both ways.</b> Every column has exactly one true cell: a chat has one user, and that user exists. So the answer has one row per chat. Read across, each line is a user, and the count differs: Emma has two true cells, Karim two, Lucia one, Oskar none. So Emma is in the answer twice and Oskar is not in it at all. Both facts cause mistakes, and sections 5 and 8 are about them.</p>
+<h3>Three tables</h3>
+<p>The result of a join is a table, so it can be joined again. A message knows its chat, and the chat knows its user. Who is behind the long messages?</p>
+<!--sql:join3-->
+<p>Follow message 7: <code>chat_id</code> 4 leads to the chat "Money back", whose <code>user_id</code> 2 leads to Karim.</p>
+<p>In other people's queries you will see short names, <code>FROM users u JOIN chats c ON c.user_id = u.id</code>. It is the same query.</p>
+<p><b>The tempting wrong idea</b> is that a join is the overlap of two circles, in which each row is either in or out. A row appears once <i>for each partner</i>: never, once, or many times.</p>
+<div class="sq-chk"><b>Check yourself.</b> The table <code>credits</code> has one row per user: a <code>user_id</code> and a balance. How many rows does <code>users JOIN credits ON credits.user_id = users.id</code> have? And what happens if you try to store a chat for user 9, who does not exist?<details><summary>Show the answer</summary><p>Four: each user has exactly one partner. The chat is refused, because the foreign key is checked at every write: <code>insert or update on table "chats" violates foreign key constraint "chats_user_id_fkey"</code>.</p></details></div>
+<div class="sq-recap"><div class="k">So far</div><p>A join keeps the pairs that match, and gives one row for each. <b>Next:</b> what if Oskar should be in the list?</p></div>
+</section>
+</div></div>

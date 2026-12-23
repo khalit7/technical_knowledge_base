@@ -1,4 +1,4 @@
-// ---- Reading tab, section 1: the four chat tables; click a row to follow its keys ----
+// ---- Advanced tab, section A1: the four chat tables; click a row to follow its keys ----
 (function(){
   const el=document.getElementById('rd-schema'),cap=document.getElementById('rd-schema-cap');if(!el)return;
   const D=RDD,names=['users','chats','messages','credits'];

@@ -1,8 +1,8 @@
-// ---- Reading, section 12: where each check on generated SQL sits (static diagram) ----
+// ---- Advanced, A12: where each check on generated SQL sits (static diagram) ----
 (function(){
   const el=document.getElementById('rd-chk');if(!el)return;
   const B=[{t:'ORM or LLM writes the SQL',d:'',c:'var(--c4)'},
-    {t:'Reviews: can miss',d:'log it (echo=True); count queries per request; read for the traps of sections 1 to 4; compare the rows with a result you already know',c:'var(--c5)'},
+    {t:'Reviews: can miss',d:'log it (echo=True); count queries per request; read for the traps of A1 to A4; compare the rows with a result you already know',c:'var(--c5)'},
     {t:'Boundaries: always hold',d:'read-only role, never the owner; row-level security; statement_timeout; a row limit; the production engine’s dialect',c:'var(--good)'},
     {t:'Database',d:'',c:'var(--c1)'}];
   function draw(){

@@ -1,0 +1,30 @@
+"""Do the numbers quoted in the lesson's text agree with PostgreSQL's recorded answers? python3 check_numbers.py (exit 1 if not)."""
+import json, os, re, glob
+H = os.path.dirname(os.path.abspath(__file__)); Q = json.load(open(H + '/pg.json'))['q']
+T = re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', '', ''.join(open(f).read() for f in sorted(glob.glob(H + '/../parts/20_read_*.html'))))).replace('&lt;', '<').replace('&gt;', '>')
+R = lambda k: Q[k]['pg'][-1]['rows']; ids = lambda k: [r[0] for r in R(k)]; bad = []
+def ok(c, m): bad.append(m) if not c else None
+def say(s, c=True): ok(c and s in T, s)
+say('Messages 2 and 4.', ids('eq18') == [2, 4]); say('Messages 1, 3, 5, 6 and 7.', ids('ne18') == ids('not18') == [1, 3, 5, 6, 7])
+say('Four rows stay: 2, 4, 5 and 7', ids('w10') == [2, 4, 5, 7]); say('Messages 1 and 6.', ids('check4') == [1, 6])
+say('4 + 3 = 7 of the eight rows', len(R('w10')) == 4 and len(R('le10')) == 3); say('Six rows, message 8 among them', ids('fixed18') == ids('distinct18') == [1, 3, 5, 6, 7, 8]); ok(R('eqnull') == [], '= NULL')
+say('No rows, although five messages have no reply', R('notin') == [] and len(R('notexists')) == 5); ok(ids('nullsort')[0] == 8, 'NULL first'); ok(ids('nulls_last')[:2] == [2, 4], 'NULLS LAST')
+say('it is message 2', ids('ties') == [2]); say('Message 1 now comes last', ids('after') == [2, 3, 4, 5, 6, 7, 8, 1] and ids('before') == list(range(1, 9)))
+say('4 × 5 = 20 pairs', len(R('cross')) == 20 or R('cross') == [[20]]); say('Of the 20 pairs, 5 are true', len(R('join')) == 5); say('Six rows: the five pairs', len(R('left')) == 6); say('Four: each user has exactly one partner', R('users_credits') == [[4]])
+ok(ids('nochat') == ['Oskar'] and len(R('left_on')) == 4 and len(R('left_where')) == 2, 'ON and WHERE')
+ok([float(x) for x in R('agg')[0]] == [8, 7, 77, 11] and float(R('avg0')[0][0]) == 9.625, 'aggregates'); say('6 + 18 + 5 + 18 + 14 + 4 + 12 = 77', 6 + 18 + 5 + 18 + 14 + 4 + 12 == 77); say('93 ÷ 8 = 11.625', (77 + 16) / 8 == 11.625)
+ok(R('group') == [[1, 4, 46], [2, 1, 5], [3, 1, 14], [4, 2, 12]] and R('having')[0][1] == 46 and R('where_first')[0][1] == 36, 'groups')
+ok(R('right')[0][0] == 980 and R('wrong') == [[1420, 5]] and R('repair') == [[980, 5]] and R('wrong_left') == [[1570, 5]], 'fan-out'); say('980 + 500 + 90 − 150 = 1,420', 980 + 500 + 90 - 150 == 1420); say('Five rows, but three users', R('notice') == [[5, 3]])
+say('Emma 6 + 5 + 4 = 15, Karim 12, Lucia 14', sorted(R('whole_group')) == [['Emma', 15], ['Karim', 12], ['Lucia', 14]]); ok(R('whole') == [['Lucia', 14]] and R('whole_nohaving') == [['Karim', 12]] and len(R('whole_from')) == 8, 'whole'); say('returns messages 2, 4 and 5', ids('alias_fixed') == [2, 4, 5])
+for k in ('fk', 'ungrouped', 'agg_where'): say(Q[k]['pg'][-1]['error'])
+ok([[a, int(b)] for a, b in R('x_spend')] == [['Emma', 330], ['Lucia', 28], ['Karim', 24]] and R('x_tokens') == [['Emma', 51], ['Lucia', 14], ['Karim', 12]] and ids('x_empty') == [5], 'exercise'); say('230 + 100 = 330', 46 * 5 + 5 * 20 == 330)
+say('returns messages 1, 2, 4, 5 and 6', ids('prec') == [1, 2, 4, 5, 6]); say('returns 2, 4 and 5', ids('prec_br') == [2, 4, 5]); say('in one query returns 7 too', len(R('or_all')) == 7)
+ok(R('null_null') == [[None, None]] and R('times2') == [[7, 24], [8, None]], 'NULL in calculations'); say('the price of all messages: 154', R('sum_calc') == [[154]]); ok(ids('nochat_ne') == ['Oskar'], 'NOT EXISTS')
+ok(R('karim_models') == [['mini', 'Money back'], ['standard', 'New chat'], ['large', None]] and ids('karim_where') == ['mini', 'standard'], 'Karim')
+ok(R('sum_distinct') == [[980]] and R('distinct_equal') == [[740]] and Q['distinct_equal']['pg'][1]['rows'] == [[1240]], 'DISTINCT'); ok(R('repair_rows') == [[1, 500, 2], [2, 90, 2], [3, 240, 1], [4, 150, None]], 'repair rows')
+say('5 × 500 = 2,500', R('both_wrong')[0][1:] == [2500, 51]); ok(R('both') == [[1, 500, 51], [2, 90, 12], [3, 240, 14], [4, 150, None]], 'balance and tokens')
+for k in ('dq', 'order_expr', 'having_name'): ok('does not exist' in Q[k]['pg'][-1].get('error', ''), k)
+say('returns the other seven messages', ids('notnull') == [1, 2, 3, 4, 5, 6, 7]); ok(R('sum_none') == [[0, None]], 'sum over no rows')
+ok(R('zero_count') == [['Emma', 2], ['Karim', 2], ['Lucia', 1], ['Oskar', 0]] and R('count_left')[3] == ['Oskar', 1, 0] and R('chat5_zero') == [[1, 4], [2, 1], [3, 1], [4, 2], [5, 0]], 'zeros')
+ok('error' not in Q['group_name']['pg'][-1], 'group by name')
+print('problems', len(bad)); [print(' -', b) for b in bad]; raise SystemExit(bool(bad))

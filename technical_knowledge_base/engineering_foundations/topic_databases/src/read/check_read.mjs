@@ -27,10 +27,10 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.evaluateOnNewDocument(() => { try { localStorage.clear() } catch (e) {} });
   await p.goto('file://' + page);
-  await p.click('button[data-t=t-read]');
+  await p.click('button[data-t=t-adv]');
   await sleep(300);
   const run = { scheme, width, cards: {} };
-  const cards = await p.$$eval('#t-read .an-ctl[id]', es => es.map(e => e.id.replace(/-ctl$/, '')));
+  const cards = await p.$$eval('#t-adv .an-ctl[id]', es => es.map(e => e.id.replace(/-ctl$/, '')));
   for (const c of cards) {
     const modes = await p.$$eval('#' + c + '-mode button', es => es.map(e => e.dataset.m)).catch(() => []);
     for (const m of (modes.length ? modes : [null])) {
@@ -60,13 +60,13 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   await (await p.$('#rd-schema')).screenshot({ path: `${shots}/schema-${scheme}-${width}.png` });
   run.sql = await p.evaluate(() => window.RD_SQL_RESULT);
   // whole-tab text, widths
-  const t = await p.$eval('#t-read', e => e.innerText);
+  const t = await p.$eval('#t-adv', e => e.innerText);
   if (bad(t)) probs.push('reading text: ' + t.match(/.{0,40}(NaN|undefined|Infinity|\[object).{0,40}/)?.[0]);
   run.sideways = await p.evaluate(() => document.scrollingElement.scrollWidth > innerWidth + 1);
-  run.wide = await p.$$eval('#t-read *', es => es.filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > innerWidth + 1 && !e.closest('.tw,.tbls,pre,.hmwrap,.nav') }).map(e => e.tagName + '#' + e.id + '.' + e.className).slice(0, 8));
+  run.wide = await p.$$eval('#t-adv *', es => es.filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > innerWidth + 1 && !e.closest('.tw,.tbls,pre,.hmwrap,.nav') }).map(e => e.tagName + '#' + e.id + '.' + e.className).slice(0, 8));
   await p.screenshot({ path: `${shots}/one-${scheme}-${width}.png`, clip: await p.$eval('#rd-one', e => { const r = e.getBoundingClientRect(); return { x: 0, y: r.top + scrollY, width: innerWidth, height: Math.min(1800, r.height) } }) });
   // nav links and tab links inside the reading tab
-  const tabLinks = await p.$$eval('#t-read a[data-tab]', es => es.map(e => e.dataset.tab));
+  const tabLinks = await p.$$eval('#t-adv a[data-tab]', es => es.map(e => e.dataset.tab));
   run.tabLinks = [...new Set(tabLinks)];
   // further reading
   await p.click('button[data-t=t-more]'); await sleep(200);

@@ -1,0 +1,41 @@
+<section id="rd-s2">
+<div class="s3sp"><div class="s3R"><div id="stg-join"></div></div><div class="s3L">
+<h2>A2. Joins: every pair, filtered</h2>
+<p class="small mute">This was section 2 of "SQL and data modelling". Extends sections 4, 5 and 8 of the lesson: RIGHT, FULL, CROSS, semi, anti and self joins.</p>
+<p>A <b>join</b> pairs every row of a left table with every row of a right table and keeps the pairs for which the <code>ON</code> condition is <i>true</i>. Read it that way and every kind of join follows. It is not a set intersection, which is why Venn-diagram pictures mislead: a left row appears once per matching right row, so zero, one or many times ({{Lukas Eder, "Say NO to Venn diagrams when explaining JOINs", jOOQ blog, 2016|https://blog.jooq.org/say-no-to-venn-diagrams-when-explaining-joins/}}). So draw the pairs: in Fig. 2 every cell is one pair of a user and a market, <b style="color:var(--good)">raised</b> where <code>ON m.code = u.country</code> is true, flat where false, <b style="color:var(--c5)">U</b> where it is unknown because a NULL is involved. Predict each join's rows before its step.</p>
+<ol class="sx" id="sx-join">
+<li><b>CROSS keeps every pair.</b> No condition: 5 &times; 3 = 15 rows. On the chat data, 50 users and 200 chats make 10,000. Useful on purpose for a grid of every combination (report empty combinations as zero); a forgotten join condition does the same by accident.</li>
+<li><b>INNER keeps the true cells.</b> 3 rows. Chen (IN is not a market) and Dara (no country) vanish; US appears twice because two users match it. A user with no chats disappears; a user with seven chats appears seven times.</li>
+<li><b>LEFT also keeps unmatched left rows.</b> Every user, with NULLs for the market columns where no market matches: 5 rows ("every user, with their chats if any").</li>
+<li><b>RIGHT is the mirror image.</b> Every market: Germany has no users and comes back with NULL user columns; Chen and Dara are gone again. 4 rows. Usually rewritten as a LEFT with the tables swapped.</li>
+<li><b>FULL keeps both sides.</b> The unmatched users and the unmatched market: 6 rows, the join for reconciling two lists. SQLite gained RIGHT and FULL only in {{version 3.39.0, 2022-06-25|https://www.sqlite.org/releaselog/3_39_0.html}}.</li>
+<li><b>Semi join (EXISTS) keeps a row, once.</b> <code>EXISTS</code> or <code>IN (subquery)</code> keeps a user once if any cell in the row is true, however many match: 3 rows. Writing it as a plain JOIN repeats rows, the classic source of "why do I have duplicates?" and of a <code>DISTINCT</code> added to hide it: 42 joined rows against 27 users in the box below.</li>
+<li><b>Anti join (NOT EXISTS) keeps rows with no match.</b> Chen and Dara, 2 rows (also written as a LEFT JOIN keeping rows where the right key IS NULL). NOT EXISTS asks "is there a matching row?", so a NULL anywhere does not change its answer.</li>
+<li><b>NOT IN looks like the anti join, but is not.</b> Dara is missing: her country is NULL, and <code>NULL NOT IN (...)</code> is unknown, not true. 1 row.</li>
+<li><b>Add one NULL market and NOT IN returns nothing.</b> Every comparison against the NULL code is unknown, so no row can pass: 0 rows. NOT EXISTS still returns Chen and Dara.</li>
+</ol>
+<pre class="code" id="rd-join-sql"></pre>
+<div id="rd-join-out"></div>
+</div></div>
+<div class="rq" data-ex="j_semi" data-title="JOIN repeats rows; EXISTS does not"></div>
+<details class="dp"><summary>Three more runnable joins: FULL, CROSS for empty combinations, a self join, anti join three ways <span class="mute">(examples)</span></summary><div class="b">
+<div class="rq" data-ex="j_full" data-title="FULL OUTER JOIN: reconcile two lists"></div>
+<div class="rq" data-ex="j_cross" data-title="CROSS JOIN to report empty combinations as zero"></div>
+<p>A <b>self join</b> joins a table to itself under two names; with <code>parent_id</code>, each assistant reply sits next to the prompt it answers.</p>
+<div class="rq" data-ex="j_self" data-title="A self join: replies next to their prompts" data-cap="6"></div>
+<div class="rq" data-ex="j_anti" data-title="Users with no chats, three ways"></div>
+</div></details>
+<h3>Three joins that run and return the wrong answer</h3>
+<p><b>A LEFT JOIN filtered in WHERE becomes an inner join.</b> A condition on the right table in <code>WHERE</code> throws away the NULL rows LEFT JOIN kept, because <code>NULL = 'reasoning'</code> is unknown, not true: 27 users instead of 50. Conditions that should only limit what is matched belong in <code>ON</code>.</p>
+<div class="rq" data-ex="j_left_trap" data-title="Same LEFT JOIN, filter in WHERE against filter in ON"></div>
+<div class="pr" id="rd-pr-notin"></div>
+<div class="rq" data-ex="j_notin_null" data-title="The NOT IN trap, on real data"></div>
+<p><b>NOT IN with a NULL returns nothing.</b> <code>x NOT IN (a, b, NULL)</code> means <code>x &lt;&gt; a AND x &lt;&gt; b AND x &lt;&gt; NULL</code>; the last term is unknown for every x, so by the AND table the whole condition is never true (the last step of Fig. 2). Two of the five team-plan users have no country, so the subquery holds a NULL: 0 rows against NOT EXISTS's 31. NOT EXISTS asks a different question ("is there a matching row?") and is not affected. The Postgres project's advice is blunt, {{"Don't use NOT IN"|https://wiki.postgresql.org/wiki/Don't_Do_This#Don.27t_use_NOT_IN}} (PostgreSQL wiki), and it also tends to run slowly on large subqueries ({{PostgreSQL 19|https://www.postgresql.org/docs/19/release-19.html}}, November 2026, can treat it like NOT EXISTS when it can prove that no NULL is possible; the trap itself stays). Use NOT EXISTS.</p>
+<div class="s3sp"><div class="s3L">
+<p><b>Fan-out doubles your totals.</b> Join a parent to a child and a grandchild (or to two child tables) and aggregate, and each parent and child row is repeated once per grandchild row before the aggregate runs. Nothing errors. The rule: <b>aggregate each child table on its own, then join the results</b> (CTEs make this readable, A5). <code>COUNT(DISTINCT c.id)</code> fixes a count but not a sum.</p>
+</div><div class="s3R"><div class="s3side"><div class="card" id="rd-fan-card"><h4 class="vt">Fan-out: joining down two levels repeats each chat once per message</h4>
+<div class="rd-svg" id="rd-fan"></div>
+<p class="small mute" id="rd-fan-cap"></p></div></div></div></div>
+<div class="rq" data-ex="j_fanout" data-title="Counting chats through messages: wrong, then right"></div>
+<div class="co"><div class="t">What a join costs, and the index this page owns</div>How the database finds matching pairs (a loop, a hash table, or two sorted inputs) is on {{Query planning and performance|n:3ef5c17b0d0d817f9e15f445b079e9c8}}. One modelling consequence belongs here: <b>Postgres indexes primary keys and UNIQUE columns automatically, but not foreign key columns</b>; the {{documentation on foreign keys|https://www.postgresql.org/docs/18/ddl-constraints.html#DDL-CONSTRAINTS-FK}} recommends indexing the referencing column yourself, because joins and deletes of the parent need it.</div>
+</section>

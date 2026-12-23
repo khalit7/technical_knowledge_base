@@ -1,73 +1,92 @@
-<section id="rd-s3">
-<div class="s3sp"><div class="s3R"><div id="stg-grp"></div></div><div class="s3L">
-<h2>3. Grouping: many rows become one per group</h2>
-<p><b>GROUP BY</b> collapses all rows sharing the grouping values into one row, and <b>aggregate functions</b> (<code>COUNT</code>, <code>SUM</code>, <code>AVG</code>, <code>MIN</code>, <code>MAX</code>) summarise each group. Every column in the SELECT list must then be grouped or aggregated; SQLite's leniency here (it picks an arbitrary row) is a lesson in the root's playground. A <b>window function</b> (section 4) computes the same aggregate but keeps every row. Same 16 rows, both ways, at one scale, so a stack is literally its sum:</p>
-<ol class="sx" id="sx-grp">
-<li><b>Sixteen rows.</b> The real messages of chat 11, 8 from the user and 8 from the assistant, each bar as tall as its tokens.</li>
-<li><b>GROUP BY role splits them.</b> The user rows go to one group, the assistant rows to the other (<code>PARTITION BY role</code> splits a window the same way).</li>
-<li><b>Each group folds into one row.</b> <code>SELECT role, COUNT(*), SUM(tokens) FROM messages WHERE chat_id = 11 GROUP BY role</code>: user 8 rows and 477 tokens, assistant 8 rows and 3,826. 16 rows in, 2 rows out; the ids are gone, so a column such as id can no longer be selected unless it is grouped or aggregated.</li>
-<li><b>A window keeps every row.</b> <code>SUM(tokens) OVER (PARTITION BY role)</code> writes its partition's total on each row: 477 on every user row, 3,826 on every assistant row. 16 rows in, 16 rows out.</li>
-<li><b>ORDER BY inside OVER: a running total.</b> <code>OVER (PARTITION BY role ORDER BY id)</code> sums from the partition's first row to the current one: the user rows read 103, 204, 223 ... 477. Which rows the sum sees is the frame, section 4.</li>
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="sq-c5">
+<div class="sq-ttl">What happens to a user without a match</div>
+<div class="sq-fig" id="sq-f5"></div>
+<div class="an-ctl" id="sq-k5"></div>
+</div></div></div><div class="s3L">
+<section id="sq-left">
+<h2><span class="num">5</span>Left join: how do you keep the ones without a match?</h2>
+<p class="sq-def">A <b>left join</b> also keeps every row of the left table that has no partner. The columns of the other table are then NULL.</p>
+<p>The owner wants a list of all users with their chats. The join of section 4 forgets Oskar, who has not started one. "Left" is the table written before the word JOIN, here <code>users</code>:</p>
+<!--sql:left-->
+<p>Six rows: the five pairs, and one row for Oskar with NULL as the title. The plain JOIN of section 4 is also called an <b>inner join</b>.</p>
+<p>That NULL answers another question: who has <i>no</i> chat? The primary key <code>chats.id</code> is never NULL in a real chat. If it is NULL here, there was no partner:</p>
+<!--sql:nochat-->
+<p><b>The same question, asked directly.</b> For each user: does a chat with this <code>user_id</code> exist? If not, keep the user.</p>
+<!--sql:nochat_ne-->
+<p>Think of the query in brackets as asked again for every user, with that user's <code>users.id</code>. (That is what it means; PostgreSQL may do the work in one pass over both tables, lesson 5.) <code>NOT EXISTS</code> is true if it finds no row. What it selects does not matter, only whether there is a row, so people write <code>SELECT 1</code>.</p>
+<h3>ON or WHERE?</h3>
+<p>Now the owner wants every user with the chats that ran on the cheap model <code>mini</code> (<code>model_id</code> 1), and users without such a chat should stay in the list. Where does the new condition go?</p>
+<div class="sq-two"><div><div class="sq-pt">In ON: four rows</div><!--sql:left_on--><div class="sq-fig" id="sq-f5a"></div></div><div><div class="sq-pt">In WHERE: two rows</div><!--sql:left_where--><div class="sq-fig" id="sq-f5b"></div></div></div>
+<p>Under each query: Emma and Oskar, and what happens to their pairs. (The other three chats belong to other users.) In ON, the condition decides what <i>counts as a pair</i>; Emma has none left, so she gets the row with NULL. In WHERE, her two pairs were made first and are thrown out afterwards, and nothing brings her back. All users, step by step, in the grid:</p>
+<ol class="sx" id="sx-5">
+<li><b>Inner join.</b> Five true pairs, five rows. Oskar has no true cell, so he is gone.</li>
+<li><b>Left join.</b> Whoever has no true cell gets one row with NULL: Oskar. Six rows.</li>
+<li><b>The condition in ON.</b> It takes part in the matching. Only two pairs are still true, so Emma and Oskar have none, and both get their row with NULL. Four rows, every user there.</li>
+<li><b>The condition in WHERE.</b> It comes after the matching, and asks the six rows of step 2. Three chats ran on other models (Emma's two and Karim's "New chat"): false. Oskar's <code>model_id</code> is NULL, and NULL = 1 is unknown (section 3). Two rows are left.</li>
 </ol>
-</div></div>
-<p><b>Several counts in one pass.</b> "Per model: messages, replies, reply tokens, distinct users" is conditional aggregation. The standard spelling is <code>FILTER (WHERE ...)</code>, supported by Postgres and SQLite ({{modern-sql.com's support table|https://modern-sql.com/feature/filter}}); without it, write <code>SUM(CASE WHEN ... THEN 1 ELSE 0 END)</code>. One scan replaces four queries:</p>
-<div class="rq" data-ex="a_filter" data-title="Conditional aggregation with FILTER"></div>
-<p><b>The NULL cells of aggregation:</b> <code>COUNT(column)</code> skips NULLs, so after a LEFT JOIN count the right table's key, not <code>*</code>, or every empty group counts as 1; <code>SUM</code> over zero rows is NULL, not 0 (wrap it in <code>COALESCE(SUM(x), 0)</code>); and an average of averages is wrong when groups differ in size (average the raw rows, or weight by count).</p>
-<details class="dp"><summary>Subtotals with ROLLUP, CUBE and GROUPING SETS, and the AVG type difference <span class="mute">(depth)</span></summary><div class="b">
-<p><code>GROUP BY ROLLUP (plan, model)</code> returns the per-plan-and-model rows, a subtotal row per plan (model shown as NULL) and a grand total (both NULL). <code>CUBE</code> and <code>GROUPING SETS</code> generalise it. SQLite has none of them, so this box is Postgres only. <code>AVG</code> of an integer column is a numeric with many digits in Postgres and a float in SQLite: round explicitly when you compare.</p>
-<div class="rq" data-ex="a_rollup" data-title="Subtotals with ROLLUP" data-cap="14"></div>
-</div></details>
+<p>In WHERE, the condition threw out the very rows that the left join had kept. <b>A condition about which partners count belongs in ON. A condition about which rows of the result stay belongs in WHERE.</b></p>
+<p>Read the NULL with care: here it means "no chat <i>on this model</i>". Emma has two chats, on other models.</p>
+<div class="sq-chk"><b>Check yourself.</b> List all three models with the titles of Karim's chats (<code>user_id</code> 2) on them. A model that Karim has not used should stay in the list. Where does <code>chats.user_id = 2</code> go?<details><summary>Show the answer</summary>
+<!--sql:karim_models-->
+<p>Into ON: it says which partners count. In WHERE, the model <code>large</code> would be lost. Its only chat is Emma's, so its row is thrown out.</p></details></div>
+<div class="sq-recap"><div class="k">So far</div><p>Inner join: only pairs. Left join: every left row at least once. <b>Next:</b> from lists to numbers.</p></div>
 </section>
+</div></div>
 
-<section id="rd-s4">
-<div class="s3sp"><div class="s3R"><div id="stg-win"></div></div><div class="s3L">
-<h2>4. Window functions: a value per row from its neighbours</h2>
-<p>Many questions need every row <i>and</i> something about its neighbours: rank each user by tokens, the time since the previous message, a running total, the latest message per chat (before window functions, slow self joins or correlated subqueries). A window function's <code>OVER (...)</code> has three parts: <code>PARTITION BY</code> splits rows into independent groups (all rows if absent); <code>ORDER BY</code> orders rows inside each partition (ranking and LAG/LEAD need it); the <b>frame</b> says which rows around the current one an aggregate sees (<code>ROWS BETWEEN 2 PRECEDING AND CURRENT ROW</code>: this row and the two before). <b>With an ORDER BY and no frame, the default is <code>RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW</code></b>: from the start of the partition to the current row <i>and every row tied with it</i> ({{SQLite window functions|https://www.sqlite.org/windowfunctions.html}}; Postgres {{documents the same default|https://www.postgresql.org/docs/current/sql-expressions.html#SYNTAX-WINDOW-FUNCTIONS}}).</p>
-<ol class="sx" id="sx-win">
-<li><b>The rows, in window order.</b> The 16 messages of chat 11 ordered by id (back row): one partition here. Each function below is computed for every row in turn; the glass box is the frame it sees for the current row, the front row its results.</li>
-<li><b>SUM(tokens) OVER (ORDER BY id).</b> The default frame runs from the first row to the current one, so the sum is a running total: 103, 548, 649 ... 4,303.</li>
-<li><b>AVG over ROWS BETWEEN 2 PRECEDING AND CURRENT ROW.</b> A three-row frame slides along: 103.0, 274.0, 216.3 ... 261.0. Near the start the frame is shorter, which is why the first values are noisier.</li>
-<li><b>LAG(tokens) reads the previous row.</b> The first row has none, so it gets NULL. Subtracting timestamps the same way gives the gap between messages.</li>
-<li><b>RANK() OVER (ORDER BY tokens DESC).</b> No frame: the rank counts the rows that sort before this one (lit), plus one. The 889-token reply ranks 1, the 16-token message 16; ties would share a rank and leave a gap.</li>
-<li><b>LAST_VALUE(tokens) with the default frame.</b> The frame ends at the current row, so the "last value" is always the current row's own tokens: the front row copies the back row. Almost never what was meant.</li>
-<li><b>LAST_VALUE over the whole partition.</b> <code>ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING</code>: every row sees the chat's last message, 338 tokens.</li>
-</ol>
-</div></div>
-<p><b>Two frame traps.</b> <code>LAST_VALUE</code> with the default frame returns the <i>current</i> row's value, because the frame ends at the current row; ask for the whole partition. And the default frame is RANGE, so rows tied on the ORDER BY value enter together: two chats opened on the same day get the same running count. Say <code>ROWS</code> when you mean rows.</p>
-<div class="rq" data-ex="w_range" data-title="RANGE (the default) against ROWS on tied days"></div>
-<p><b>Rankings.</b> <code>ROW_NUMBER()</code> numbers 1, 2, 3 even through ties (add a tie-breaker to its ORDER BY, or two runs can number tied rows differently); <code>RANK()</code> gives ties one number and leaves a gap (1, 1, 3); <code>DENSE_RANK()</code> leaves none (1, 1, 2). <b>Top N per group</b>, the most common production use: number the rows per partition in a subquery and keep <code>rn &lt;= N</code> outside (a window result cannot be filtered in the same SELECT's WHERE, section 1). Postgres also has <code>DISTINCT ON (user_id) ... ORDER BY user_id, ...</code> for N = 1.</p>
-<div class="rq" data-ex="w_topn" data-title="Top 2 chats per user"></div>
-<details class="dp"><summary>More runnable windows: ranks on ties, LAG for gaps, running totals, LAST_VALUE <span class="mute">(examples)</span></summary><div class="b">
-<div class="rq" data-ex="w_rank" data-title="ROW_NUMBER, RANK and DENSE_RANK on tied counts" data-cap="10"></div>
-<p><code>LAG(x)</code> and <code>LEAD(x)</code> read a column from the row before or after. Time arithmetic is a dialect difference: Postgres subtracts timestamps into an interval; SQLite has no time type, so this box uses <code>julianday</code> there.</p>
-<div class="rq" data-ex="w_lag" data-title="Seconds between messages with LAG"></div>
-<div class="rq" data-ex="w_running" data-title="Running total and a 3-row moving average" data-cap="6"></div>
-<div class="rq" data-ex="w_last" data-title="LAST_VALUE: the default frame surprises"></div>
-</div></details>
+<div class="s3sp"><div class="s3L">
+<section id="sq-agg">
+<h2><span class="num">6</span>Aggregates: how do many rows become one number?</h2>
+<p class="sq-def">An <b>aggregate function</b> makes one value out of many rows. The common ones are <b>COUNT</b>, <b>SUM</b>, <b>AVG</b> (the average), <b>MIN</b> and <b>MAX</b>.</p>
+<p>How many messages are there, how many tokens, and how long is a message on average? <code>AS</code> gives a column of the answer its name:</p>
+<!--sql:agg-->
+<p>Check it by hand, because the first two numbers should surprise you.</p>
+<ul>
+<li><code>COUNT(*)</code> counts <b>rows</b>: 8.</li>
+<li><code>COUNT(tokens)</code> counts rows in which <code>tokens</code> is <b>not NULL</b>: 7. Message 8 is skipped.</li>
+<li><code>SUM(tokens)</code> adds the seven known values: 6 + 18 + 5 + 18 + 14 + 4 + 12 = 77.</li>
+<li><code>AVG(tokens)</code> is 77 ÷ 7 = 11. It divides by the 7 known values, not by the 8 rows.</li>
+</ul>
+<p>So 5 + NULL is NULL (section 3), but SUM leaves the NULL out and goes on. An aggregate can also add up a calculation. If each token costs 2 credits, <code>SUM(tokens * 2)</code> is the price of all messages: 154. Inside it may stand a product of two columns too, such as amount × price.</p>
+<p>Some people "repair" the NULL first. <code>COALESCE(tokens, 0)</code> returns the token count, or 0 if it is NULL:</p>
+<!--sql:avg0-->
+<p>That is 77 ÷ 8. Which one did the owner want? He asked how long a message is. The 0 claims that message 8 is empty, which is false: it is a sentence whose length we do not know yet. So 11 is the honest answer, with a note that it rests on 7 of 8 messages. When the missing count arrives, it is 16, and the average becomes 93 ÷ 8 = 11.625. The 11 was closer.</p>
+<p>In other places 0 is right. Chat 5 has no messages, and the sum over no rows is NULL: nothing was added, so there is no number to report. (COUNT gives 0 there.) On a bill that must be a 0: write <code>COALESCE(SUM(tokens), 0)</code>. <b>Ask what the NULL means: "not known" is not 0, "none" is.</b></p>
+<div class="sq-recap"><div class="k">So far</div><p>One number for the whole table. COUNT(*) counts rows; COUNT(tokens), SUM, AVG, MIN and MAX skip NULL. <b>Next:</b> one number for each chat.</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sq-ttl">COUNT(*) sees eight rows, the others see seven numbers</div>
+<div class="sq-fig" id="sq-f6"></div>
+<p class="sq-cap">The column <code>tokens</code> of the eight messages. The sum is 77 in both averages. They differ in what they divide by: 7 known values, or 8 rows with an invented 0.</p>
+</div></div></div></div>
 
-<section id="rd-s5">
-<h2>5. CTEs and recursive queries</h2>
-<p>A <b>common table expression</b>, <code>WITH name AS (SELECT ...)</code>, names a step of a query so later steps use it like a table (the fan-out fix in section 2 used two). <b>It usually costs nothing:</b> since PostgreSQL 12, a CTE that is referenced once, is not recursive and has no side effects is inlined into the main query and optimised with it; <code>MATERIALIZED</code> forces it to be computed once on its own, <code>NOT MATERIALIZED</code> forces inlining ({{PostgreSQL 12 release notes|https://www.postgresql.org/docs/release/12.0/}}; {{WITH queries|https://www.postgresql.org/docs/current/queries-with.html}}). Advice that "CTEs are an optimisation fence" describes Postgres 11 and earlier.</p>
-<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="rd-rec-card"><h4 class="vt">Each iteration joins only the rows the last one added, and stops when it adds none</h4>
-<pre class="code" id="rd-rec-sql"></pre>
-<div class="an-ctl" id="rd-rec-ctl"></div>
-<div class="rd-svg" id="rd-rec"></div>
-<div class="an-cnt" id="rd-rec-cnt"></div></div></div></div><div class="s3L">
-<p><b>Recursion.</b> <code>WITH RECURSIVE</code> is an anchor query, <code>UNION ALL</code>, and a step that joins the CTE's previous rows to find the next ones, repeated until a step adds no rows. It is how SQL walks a tree or graph of unknown depth: a reply thread, an org chart, a bill of materials, a category tree.</p>
-<ol class="sx" id="sx-rec">
-<li><b>The anchor runs once.</b> Message 1682, the last of chat 11, enters the result and becomes the working table (outlined).</li>
-<li><b>Iteration 1 joins only the working table.</b> <code>m.id = up.parent_id</code> with 1682 as the only row finds its parent, 1681: one row, which replaces the working table. Earlier rows are never joined again.</li>
-<li><b>Iterations 2 to 14, one parent each.</b> 1680 back to 1667 (1666 and 1668 belong to other chats); each iteration adds exactly the row the last one pointed at.</li>
-<li><b>Iteration 15 reaches the first message.</b> 1665 enters the result at depth 15; its <code>parent_id</code> is NULL.</li>
-<li><b>Iteration 16 adds nothing, so it stops.</b> The join is on <code>m.id = NULL</code>, never true (section 1): 16 rows in all. A cycle in <code>parent_id</code> would never reach this step, hence the depth limit or CYCLE clause below.</li>
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="sq-c7">
+<div class="sq-ttl">Eight rows, four groups, three rows left</div>
+<div class="sq-fig" id="sq-f7"></div>
+<div class="an-ctl" id="sq-k7"></div>
+</div></div></div><div class="s3L">
+<section id="sq-group">
+<h2><span class="num">7</span>GROUP BY and HAVING: one number for each what?</h2>
+<p class="sq-def"><b>GROUP BY</b> puts rows with the same value into one group and returns one row for each group. <b>HAVING</b> is the condition that a group must meet to stay.</p>
+<p>How many messages and tokens does each chat have?</p>
+<!--sql:group-->
+<ol class="sx" id="sx-7">
+<li><b>Eight rows</b>, each with its <code>chat_id</code> and its tokens.</li>
+<li><b>GROUP BY chat_id.</b> Rows with the same chat go together: groups of 4, 1, 1 and 2 rows. Chat 5 has no messages, so there is no row to put into a group, and it is missing from the answer.</li>
+<li><b>One row for each group.</b> The aggregates now work inside the group. Chat 1: 6 + 18 + 18 + 4 = 46. The others: 5, 14 and 12.</li>
+<li><b>HAVING SUM(tokens) &gt; 10.</b> Chat 2 has 5 tokens in all, so its group goes. Three rows stay.</li>
 </ol>
-</div></div>
-<div class="rq" data-ex="c_up" data-title="Walk a thread upwards through parent_id"></div>
-<p>A second use: generating rows no table holds, such as every day in a range, so days with no messages show as zero instead of vanishing from a chart (Postgres has <code>generate_series</code>; in SQLite a recursive CTE does it).</p>
-<div class="co warn"><div class="t">When recursion goes wrong</div>A recursive query on a cycle (a message that is its own ancestor through bad data) never ends: guard with a depth limit (<code>WHERE depth &lt; 100</code>) or, in Postgres 14 and later, the <code>CYCLE</code> clause. Trees read far more than written are often stored differently (section 8); traversals many hops deep across large graphs are the graph section of {{NoSQL in practice|n:3ef5c17b0d0d81ec8456c41e4e8f5f6b}}.</div>
-<details class="dp"><summary>Two more recursive examples: an org chart with depth and path, filling empty days <span class="mute">(examples)</span></summary><div class="b">
-<div class="rq" data-ex="c_tree" data-title="An org chart, depth and path"></div>
-<div class="rq" data-ex="c_days" data-title="Fill the empty days" data-cap="10"></div>
-</div></details>
+<p>One row of the answer deserves a second look. Chat 4 has two messages, but its 12 tokens come from one of them: message 8 is still NULL (section 6).</p>
+<p><b>What may stand in SELECT now?</b> A group becomes a single row, so only things with one value per group: the column you grouped by, or an aggregate. Ask for the text as well, <code>SELECT chat_id, body, SUM(tokens) ... GROUP BY chat_id</code>, and chat 1 would have four texts for one cell. PostgreSQL refuses: <code>column "messages.body" must appear in the GROUP BY clause or be used in an aggregate function</code>. (A <b>clause</b> is one part of a query, such as WHERE or GROUP BY.) SQLite picks one of the four texts and says nothing, which is worse.</p>
+<p><b>Groups with a zero.</b> How many chats does each user have? Oskar should appear, with 0:</p>
+<!--sql:zero_count-->
+<p>It groups by two columns, so rows go together when both are equal. The <code>id</code> tells two people of the same name apart. The name is there because it is shown, by the rule just above (PostgreSQL has an exception: the closed box below). And it counts <code>chats.id</code>, not <code>*</code>: the left join keeps one row for Oskar, and <code>COUNT(*)</code> would count that row and say 1. His <code>chats.id</code> is NULL, so <code>COUNT(chats.id)</code> says 0.</p>
+<h3>WHERE or HAVING?</h3>
+<div class="sq-two"><div><div class="sq-pt">HAVING: chats with more than 10 tokens</div><!--sql:having--></div><div><div class="sq-pt">WHERE: only messages with more than 10 tokens</div><!--sql:where_first--></div></div>
+<p>The same three chats, but chat 1 has 46 on one side and 36 on the other. WHERE works before the grouping. It removed the short messages 1 and 6, and what was left to add was 18 + 18 = 36. HAVING works after the grouping and removes whole groups; the numbers of the others stay as they were. <b>WHERE is about rows, HAVING is about groups.</b></p>
+<div class="sq-chk"><b>Check yourself.</b> Show the number of messages of every chat, and chat 5, which has none, with a 0.<details><summary>Show the answer</summary>
+<!--sql:chat5_zero-->
+<p>Start from <code>chats</code>, so that chat 5 has a row to keep, and count a column of <code>messages</code>. One column is enough in GROUP BY here, because only the id is shown.</p></details></div>
+<details class="sq-why"><summary>Does the name really have to be in GROUP BY?</summary><p>Not in PostgreSQL. Once you group by the primary key of a table, it lets you show the table's other columns as well, because one id has only one name. Naming both works in every database.</p></details>
+<div class="sq-recap"><div class="k">So far</div><p>One row per group, WHERE before, HAVING after. <b>Next:</b> joins and sums together, where correct-looking queries give wrong money.</p></div>
 </section>
+</div></div>

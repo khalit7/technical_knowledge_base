@@ -1,18 +1,77 @@
-<section id="rd-s6">
 <div class="s3sp"><div class="s3L">
-<h2>6. Writes: upserts, idempotency, MERGE, set operations</h2>
-<p><b>Upsert: insert, or update if the key exists.</b> Count each user's tokens per day. Code that reads the row, then inserts it if missing or updates it if present, races (a race condition: two operations interleaving so that the result depends on timing): two requests at once both read "missing" and both insert, so one fails on the primary key or, without a key, you get two rows. Let the database do both in one atomic statement: <code>INSERT ... ON CONFLICT (key) DO UPDATE SET ...</code>, where <code>excluded</code> names the row you tried to insert. It needs a UNIQUE constraint or primary key to detect the conflict. Postgres has had it since 9.5; SQLite copied the syntax in {{3.24.0, 2018-06-04|https://www.sqlite.org/lang_upsert.html}}; MySQL spells it <code>INSERT ... ON DUPLICATE KEY UPDATE</code>. (Races in general, and isolation levels, are {{Transactions and concurrency|n:3ef5c17b0d0d8155aa64ddeb09da144e}}.)</p>
-</div><div class="s3R"><div class="s3side"><div class="card" id="rd-ups-card"><h4 class="vt">Two requests at once: read-then-write loses one, one ON CONFLICT statement counts both</h4>
-<div class="seg" id="rd-ups-mode"><button data-m="naive" class="on">read, then insert or update</button><button data-m="upsert">INSERT ... ON CONFLICT DO UPDATE</button></div>
-<div class="rd-svg" id="rd-ups"></div>
-<p class="small mute" id="rd-ups-cap"></p></div></div></div></div>
-<div class="rq" data-ex="u_upsert" data-title="A daily usage counter, by upsert"></div>
-<p><b>Idempotency.</b> <code>ON CONFLICT DO NOTHING</code> plus <code>RETURNING</code> (which returns the inserted rows) makes a handler <b>idempotent</b>: safe to run twice with the same input, as a retried request or a webhook delivered twice will be. {{Building a backend API|n:3c65c17b0d0d8190ade6c34e8f653e79}} builds idempotency keys on exactly this.</p>
-<div class="rq" data-ex="u_nothing" data-title="Idempotent insert: the second delivery is a no-op"></div>
-<p><b>MERGE</b> (SQL standard; Postgres since {{version 15|https://www.postgresql.org/docs/15/release-15.html}}) states several cases in one statement: update when matched, insert when not, optionally delete; it reads well for syncing a table from a batch. But unlike ON CONFLICT, a Postgres MERGE with both INSERT and UPDATE branches {{"does not guarantee that either INSERT or UPDATE will occur"|https://www.postgresql.org/docs/current/transaction-iso.html#XACT-READ-COMMITTED}} when another transaction is changing the same rows, so two concurrent MERGEs inserting the same new key can fail with a unique violation; the {{MERGE page|https://www.postgresql.org/docs/current/sql-merge.html}} points to INSERT ... ON CONFLICT for that case. <b>MERGE for batch syncs, ON CONFLICT for concurrent single-row upserts.</b></p>
-<details class="dp"><summary>MERGE, runnable; set operations (UNION, UNION ALL, INTERSECT, EXCEPT) <span class="mute">(examples)</span></summary><div class="b">
-<div class="rq" data-ex="u_merge" data-title="MERGE: top up credits, inserting where missing"></div>
-<p><b>Set operations</b> combine two queries with the same columns. <code>UNION</code> stacks them and removes duplicates; <code>UNION ALL</code> keeps everything and is cheaper (no de-duplication step), so use it unless duplicates are genuinely wrong. <code>INTERSECT</code> keeps rows in both; <code>EXCEPT</code> rows in the first but not the second. All compare whole rows and, unlike <code>=</code>, treat two NULLs as equal. Postgres requires an alias on a subquery in FROM; SQLite does not.</p>
-<div class="rq" data-ex="s_sets" data-title="INTERSECT, EXCEPT, UNION against UNION ALL"></div>
-</div></details>
+<section id="sq-fan">
+<h2><span class="num">8</span>Fan-out: why did the join double the money?</h2>
+<p class="sq-def"><b>Fan-out</b>: a join repeats a row once for each of its partners. A sum over the result then counts the same value several times.</p>
+<p>A user pays with <b>credits</b>, the money of the product. The table <code>credits</code> has one row per user, and <code>balance</code> is what this user has left. A dashboard should show two numbers: the credits that all users have left, and the number of chats. The balances are 500, 90, 240 and 150, so the first number is 980. There are 5 chats. Somebody writes one query for both:</p>
+<!--sql:wrong-->
+<p>The number of chats is right. The credits are not, and there is no error. Look at the rows before they are added up:</p>
+<!--sql:rows-->
+<p>Emma (user 1) has two chats, so her 500 is there twice. Karim's 90 (user 2) is there twice too. Oskar (user 4) has no chat, so his 150 is missing. In one line: 980 + 500 + 90 − 150 = 1,420.</p>
+<p><b>The reason.</b> A balance is a fact about a <i>user</i>. After the join there is one row per <i>chat</i>. Adding a fact about users over rows of chats counts it once per chat. (That is also why the number of chats is right: one row per chat, each counted once.) Before every SUM, ask: <b>one row per what?</b></p>
+<h3>How to notice it</h3>
+<p>Count before you add. <code>COUNT(DISTINCT ...)</code> counts different values:</p>
+<!--sql:notice-->
+<p>Five rows, but three users: somebody is in there more than once. And there are four users with a balance, so somebody is missing.</p>
+<p><b>Two repairs that do not work.</b> A LEFT JOIN brings Oskar back, but the doubled rows stay: 1,570. With <code>SUM(DISTINCT credits.balance)</code> on top, the answer is 980, and that is luck. DISTINCT adds each different <i>value</i> once, and here all four balances differ. Give Lucia 500 credits, as many as Emma has:</p>
+<!--sql:distinct_equal-->
+<p>The right total is 1,240. The query says 740, because the second 500 looks like a repeat.</p>
+<h3>The repair</h3>
+<p><b>The simplest one is two queries</b>: one sum over credits, one count over chats. For two numbers on a dashboard that is good code. You need one query when the two facts must stand side by side for each user, or when the total is part of a larger query. Then: <b>group first, then join</b>.</p>
+<p><b>Step 1.</b> Bring the chats down to one row per user:</p>
+<!--sql:per_user-->
+<p><b>Step 2.</b> Join that answer to the balances. The answer of a query is a table (section 1), so a query in brackets may stand where a table stands. <code>AS per_user</code> gives it a name:</p>
+<!--sql:repair_rows-->
+<p>One row per user, and every balance is there once. Oskar has no row in <code>per_user</code>; the left join keeps him, with NULL.</p>
+<p><b>Step 3.</b> Now the sum is safe. Only the first line changes, and the ORDER BY goes:</p>
+<!--sql:repair-->
+<p>Why <code>SUM(chat_count)</code>, where the first query had COUNT? The chats are counted already: 2, 2 and 1. What is left is to add them up. Counting now would count users.</p>
+<div class="sq-chk"><b>Check yourself.</b> Each user's balance and the tokens of their chats, in one query. Somebody joins credits, chats and messages, groups by user and writes <code>SUM(credits.balance)</code>. What does it show for Emma, and how do you repair it?<details><summary>Show the answer</summary>
+<p>2,500. After the join there is one row per message, Emma's chats have five, and 5 × 500 = 2,500. Group the tokens to one row per user first, then join:</p>
+<!--sql:both-->
+<p>Oskar's NULL means "none" here, so <code>COALESCE(per_user.token_sum, 0)</code> is right for a screen.</p></details></div>
+<div class="sq-ml"><div class="k">In a real system</div><p>A revenue dashboard joins invoices to payments. An invoice that was paid in two parts is now two rows, and its amount counts twice. The number looks plausible, so nobody asks for months. The same happens when an AI product joins documents to their text chunks and adds up document sizes. Compare every new total once with a number from another source.</p></div>
+<div class="sq-recap"><div class="k">So far</div><p>A join changes what one row stands for. Know it before you add. <b>Next:</b> one picture for all the rules so far.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sq-ttl">The same credits, drawn to scale</div>
+<div class="sq-fig" id="sq-f8"></div>
+<p class="sq-cap">Each block is one row, as wide as its balance. Hatched blocks are repeats. Top: the table credits, 980. Middle: joined with chats, 1,420, with Emma's and Karim's repeats and without Oskar. Bottom: chats grouped first, then joined, 980 again.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="sq-c9">
+<div class="sq-ttl">Written first, evaluated fifth: SELECT</div>
+<div class="sq-fig" id="sq-f9"></div>
+<div class="an-ctl" id="sq-k9"></div>
+</div></div></div><div class="s3L">
+<section id="sq-eval">
+<h2><span class="num">9</span>The order of evaluation: what happens when?</h2>
+<p class="sq-def">The <b>order of evaluation</b> is the order in which the parts of a query take effect: FROM and JOIN, WHERE, GROUP BY, HAVING, SELECT, ORDER BY, LIMIT. It is not the order in which they are written.</p>
+<p>One query with everything in it. Among the users who have typed more than 12 tokens themselves, who has typed the least?</p>
+<!--sql:whole-->
+<ol class="sx" id="sx-9">
+<li><b>FROM and JOIN: 8 rows.</b> Every message with its chat and its user.</li>
+<li><b>WHERE sender = 'user': 5 rows.</b> The three replies of the model go.</li>
+<li><b>GROUP BY user: 3 groups.</b> Emma 6 + 5 + 4 = 15, Karim 12, Lucia 14.</li>
+<li><b>HAVING SUM &gt; 12: 2 groups.</b> Karim's group goes.</li>
+<li><b>SELECT: 2 rows.</b> Only now are the columns made, and the name <code>total</code> begins to exist.</li>
+<li><b>ORDER BY total: 2 rows, sorted.</b> Lucia 14, Emma 15.</li>
+<li><b>LIMIT 1: 1 row.</b> Lucia. Without the HAVING it would be Karim, with 12.</li>
+</ol>
+<p>Most rules of this lesson follow from this list. A condition in WHERE comes after the left join, so it can throw out what the join kept. WHERE cannot use <code>SUM</code>, because there are no groups yet. HAVING can. And it explains an error that everybody meets. Suppose each token cost 2 credits:</p>
+<!--sql:alias-->
+<p>The column is right there, one line above. But WHERE is step 2, and SELECT gives the name <code>cost</code> in step 5. So WHERE must repeat the calculation: <code>WHERE tokens * 2 &gt; 25</code> returns messages 2, 4 and 5. ORDER BY is step 6 and may use the name, as long as it stands alone: <code>ORDER BY cost</code> works, <code>ORDER BY cost / 2</code> is refused, because PostgreSQL knows the new name only alone, not inside a calculation.</p>
+<details class="sq-why"><summary>Why does GROUP BY accept a name from SELECT, if SELECT comes later?</summary><p>It is a convenience. In <code>SELECT sender AS who, COUNT(*) FROM messages GROUP BY who</code> PostgreSQL puts the expression behind <code>who</code> into the GROUP BY for you. HAVING gets no such help: <code>HAVING total &gt; 10</code> is refused with <code>column "total" does not exist</code>. (The page's SQLite accepts that one as well.)</p></details>
+<p>Run the refused query in the page's own database, and it works: SQLite is more lenient here. So a test that runs on SQLite can pass while the same query fails on PostgreSQL. Test on the database that you use.</p>
+<p><b>The tempting wrong idea</b> is that the database really works through these steps. They define which answer is right. PostgreSQL may take any way that leads to the same answer, for example drop the replies of the model before it joins anything. You say what you want, not how to get it.</p>
+<div class="sq-chk"><b>Check yourself.</b> Move the condition: <code>WHERE messages.sender = 'user' AND SUM(messages.tokens) &gt; 12</code>, without HAVING. What happens?<details><summary>Show the answer</summary><p>An error: <code>aggregate functions are not allowed in WHERE</code>. WHERE looks at one row at a time, in step 2, and the sum belongs to a group, which exists from step 3.</p></details></div>
+<p class="sq-src">Sources for sections 1 to 9: the PostgreSQL 18 documentation, {{SELECT|https://www.postgresql.org/docs/18/sql-select.html}} (order of processing, order of rows, names of columns, grouped columns), {{comparison|https://www.postgresql.org/docs/18/functions-comparison.html}} (NULL), {{aggregate functions|https://www.postgresql.org/docs/18/functions-aggregate.html}} and {{subqueries|https://www.postgresql.org/docs/18/functions-subquery.html}} (NOT IN). All answers: <code>src/lesson/queries.py</code> on PostgreSQL 18.7.</p>
+</section>
+</div></div>
+
+<section id="sq-py">
+<h2>From Python: the same query in your app</h2>
+<p>An app sends the same text through a library that speaks to PostgreSQL, here <code>psycopg</code>, and gets the rows back. The messages of one chat:</p>
+<!--py-->
+<p>The program is given the <b>address</b> of the database: the user, the machine, the port, the name of the database. <code>fetchall()</code> returns a list with one tuple per row, and NULL arrives as Python's <code>None</code>.</p>
+<p>The <code>%s</code> is not Python's string formatting. It holds a place, and the value travels to the server separately, as a <b>parameter</b>. Never paste a user's input into the text of a query with an f-string. Lesson 2 shows the attack that this invites.</p>
 </section>

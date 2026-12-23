@@ -3,10 +3,10 @@
   const tb=document.getElementById('al-table');if(!tb)return;
   const A=window.SM_DATA.alter,esc=RD.esc;
   const SAFE={add_null:'Safe as is, with lock_timeout.',add_const:'Safe since PostgreSQL 11, with lock_timeout.',
-    add_volatile:'Add the column nullable with no default, backfill in batches, then SET DEFAULT for new rows.',
+    add_volatile:'Add the column nullable with no default, SET DEFAULT for new rows, then backfill the old ones in batches.',
     add_generated:'Rewrites. On a big table add a plain column kept by a trigger and backfilled in batches; PostgreSQL 18’s virtual generated columns (the default there) compute on read and need no rewrite.',
     drop_col:'Instant (space is reclaimed later); deploy code that no longer reads the column first.',
-    rename_col:'Instant, but breaks the running code: expand and contract instead (Reading, section 11).',
+    rename_col:'Instant, but breaks the running code: expand and contract instead (Advanced, A11).',
     set_default:'Safe: affects only rows inserted later.',
     type_bigint:'Rewrite plus index rebuild. Add a bigint column, write both, backfill in batches, switch, drop the old one.',
     type_widen:'Safe: widening a varchar needs no rewrite.',

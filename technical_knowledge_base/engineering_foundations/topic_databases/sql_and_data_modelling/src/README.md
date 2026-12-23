@@ -1,4 +1,16 @@
-# Source of SQL and data modelling
+# Source of SQL: filter, join, group (formerly SQL and data modelling)
+
+## Rebuilt as lesson 1 of the databases course (2026-12-23)
+The plan is `lesson_plan.md`. The Reading tab is new (`parts/20_read_a` to `e`); the former Reading is the Advanced tab (`parts/30_tab_adv_a` to `i`), whole, its sections 1 to 12 numbered A1 to A12, every id kept. In what follows below this section, "Reading" means that tab.
+
+- **Queries**: `lesson/queries.py` runs every query of the lesson on PostgreSQL 18.7 (the course's `dbw.py`, port 55401; it deletes its server; the argument is an empty folder) and writes `lesson/pg.json`; `lesson/from_python.py` is the psycopg example. Run it with the course's Python environment.
+- **Build**: `lesson/expand.py` turns `<!--sql:ID-->`, `<!--table:NAME:columns-->` and `<!--py-->` in the parts into the query, the recorded answer and the button of the live box, and writes `window.SQQ`.
+- **Figures**: `parts/23_js_sq_figs.js` (sq-f0 to sq-f9), from the course's small tables. `28_js_adv_on.js` and `63_js_adv_off.js` register the older figures on the Advanced tab.
+- **Checks**: `lesson/check_numbers.py` (numbers in the text against `pg.json`), `check_lesson.mjs` (steppers, trays, all 36 live boxes; two differ from PostgreSQL, as the text says), `check_page.mjs` and `check_stages.mjs` (now on the Advanced tab and the labs), `terms.json` (21 terms).
+- **Length** (`audit_pages.mjs`, 230 words a minute): Reading 48 min core and 24 closed before; 30 and 8 now (25 and 6 before review). Advanced holds the former 48 and 24.
+- **Ledger**: 534 units, 0 problems: the 523 of the former page (its Reading units are now depth, in Advanced) and 11 for the lesson.
+- **Corrected in Advanced** (checked on 18.7, `ADV` in `queries.py`): a subquery in FROM needs no alias since 16; columns fixed by the grouped key; foreign keys may be NOT ENFORCED; a CHECK passes on NULL; DO NOTHING RETURNING returns no row; a unique index is enough for ON CONFLICT; UNION stops a cycle; BCNF wording and price; set the default before the backfill; the drop step cannot be undone; generated columns are virtual by default in 18. PostgreSQL links point to `/docs/18/`. The 38 examples were run again on 18.7 (`pg/rerun_18.py`); three results changed (the GIN plan, two error texts). The timed measurements stay as they were, PostgreSQL 16.2.
+- **Review round 1** (2026-12-23): the repair of section 8 in three steps with its rows, SUM(DISTINCT) seen to fail, NOT EXISTS taught in section 5, the pairs of Emma and Oskar under the ON and WHERE queries, NULL against None, keys defined precisely, two more optional checks.
 
 Child of Topic: databases. `sh build.sh` writes `../index.html`. The page reuses the root's in-page engine (`../../src/parts/31_js_sql_a_engine.js`, sql.js 1.14.2 with its WebAssembly inlined) and the root's chat dataset (`../../src/sql/data.json`), adding one column, `messages.parent_id`.
 
@@ -83,3 +95,6 @@ The core grew by six minutes, all of it step lists: five lists carry what the ol
 - Fig. 5 (normalisation): 3D stage `stg-norm` redrawn flat as `rd-norm-card` (`61_js_norm.js`, RD.anim, same 7 steps): user 7's 59 message rows as slabs grouped by chat with a name cap each, then the normalised users, chats and messages below (faint until step 5), the six users without chats. Why: tables are flat; the lesson is the count of rows a rename writes.
 - Fig. 6 (expand and contract): 3D stage `stg-ec` redrawn flat as `rd-ec-card` (`62_js_ec.js`, RD.anim, same 7 steps): the running code versions above, title and name as two columns of cells, writes and reads as purple and teal arrows, the backfill in three batches. Why: two columns and the code; depth carried nothing.
 - `src/check_stages.mjs` still names the removed stage ids; the converted figures are checked by `html_utils/checkpage.sh` and `verify_layout.mjs` until it is updated.
+
+## Review as lesson 1 of the databases course (2026-12-23)
+Two rounds, raw reports in `review/`; the last round scored every section 4 or 5 and the final polish was checked by the expert. The page is now called "SQL: filter, join, group"; the folder and the Notion id are unchanged. Until lessons 2 and 3 publish, the Advanced tab still holds their old material (A4 to A11).

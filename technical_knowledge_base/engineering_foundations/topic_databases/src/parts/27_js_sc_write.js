@@ -10,7 +10,7 @@
   // buffer pool pages: 3 rows x 5; Ben's credits page and a messages index page
   const PG=[];for(let r=0;r<3;r++)for(let c=0;c<5;c++)PG.push([-1.6+c*.8,LY.buf,-.75+r*.7]);
   const BENP=PG[6],IDXP=PG[12],FILE=[.8,0,-.6];
-  // which part each step is about: 0 app, 1 sql, 2 lock, 3 plan, 4 buf, 5 wal, 6 rep, 7 cache, 8 copies, 9 cleanup, 10 shards
+  // which part each step is about: 0 app, 1 sql, 2 plan, 3 lock, 4 buf, 5 wal, 6 rep, 7 cache, 8 copies, 9 cleanup, 10 shards
   function draw(R,k,e){const P=R.P,narrow=R.W<520;R.grid(-6.5,6,-5,3,.5);
     const A=(on)=>on?1:.22,act=(...ks)=>ks.includes(k),pgA=k===10?.06:1;
     // labels only for the parts the current view frames (a label outside the view would be clamped to the canvas edge)
@@ -26,7 +26,7 @@
     // ---- Postgres: four glass layers over the disk ----
     const plate=(y,c,on,nm,key)=>{R.glass([X0,y,Z0],[X1-X0,0,0],[0,0,Z1-Z0],{c,a:(on?.95:.28)*pgA,nu:5,nv:3,th:.03});
       R.label([X0,y,(Z0+Z1)/2],nm,{al:'right',dx:-8,mono:true,fs:12,b:on,c:on?c:P.mute,a:(on?1:.55)*zv('pg')*pgA,grp:'pg'})};
-    plate(LY.sql,P.c2,act(1),'SQL, constraints');plate(LY.lock,P.c5,act(2),'locks, MVCC');plate(LY.plan,P.c6,act(3),'planner');plate(LY.buf,P.c1,act(4,9),'buffer pool (RAM)');
+    plate(LY.sql,P.c2,act(1),'SQL, constraints');plate(LY.lock,P.c5,act(3),'locks, MVCC');plate(LY.plan,P.c6,act(2),'planner');plate(LY.buf,P.c1,act(4,9),'buffer pool (RAM)');
     R.label([0,LY.sql+.1,Z0],'Postgres',{fs:13,b:1,c:P.c1,dy:-14,a:act(1,2,3,4,5,9)?1:0});
     // the disk: write-ahead log in front, table and index files behind
     const nW=k<5?7:8;for(let i=0;i<nW;i++){const nu=i===7,a=nu?(k===5?e:1)*A(act(5,6,8)):A(act(5,6,8,9))*.9;
@@ -39,12 +39,12 @@
     if(k===1){R.flowArc([PL,.6,-.05],[-.9,LY.sql+.05,.2],.6,{c:P.c2,a:e,r:.07});
       R.box([-.9,LY.sql+.03,.2],[.9,.14,.5],{fill:mix(P.paper,P.c2,.5),a:e});R.box([1.1,LY.sql+.03,-.3],[.9,.14,.5],{fill:mix(P.paper,P.c2,.5),a:at(k,e,1)});
       R.label([-.9,LY.sql+.17,.2],'UPDATE credits',{mono:true,fs:12,b:1,dy:16,a:e});R.label([1.1,LY.sql+.17,-.3],'INSERT messages',{mono:true,fs:12,b:1,dy:-14,a:e,wide:1})}
-    // step 3: Ben's credits row locked; a second tab waits at the edge
-    if(k===2){const rp=[.2,LY.lock+.03,0];R.box(rp,[1,.18,.55],{fill:mix(P.paper,P.c5,.45)});R.box([rp[0],rp[1]+.18,rp[2]],[.28,.2,.22],{fill:P.c5,a:e});
+    // step 4: Ben's credits row locked; a second tab waits at the edge
+    if(k===3){const rp=[.2,LY.lock+.03,0];R.box(rp,[1,.18,.55],{fill:mix(P.paper,P.c5,.45)});R.box([rp[0],rp[1]+.18,rp[2]],[.28,.2,.22],{fill:P.c5,a:e});
       R.label([rp[0],rp[1]+.4,rp[2]],"Ben's credits row, locked",{fs:12,b:1,c:P.c5,dy:-12});
       R.flowArc([PL,.6,-.05],[-1.1,LY.lock+.2,.75],.5,{c:P.bad,a:e,r:.06,n:6});R.glow([-1.1,LY.lock+.2,.75],.35,{c:P.bad,a:e});R.label([-1.1,LY.lock+.2,.75],'second tab waits',{fs:12,c:P.bad,a:e,dy:20,wide:1})}
-    // step 4: the planner picks the index on user_id over reading the whole table
-    if(k===3){const y=LY.plan+.03,t=[[-.3,0],[-.75,.5],[.15,.5]];t.forEach(([x,dz],i)=>R.box([x,y,-.5+dz],[.36,.14,.3],{fill:mix(P.paper,P.c6,i?.35:.6),a:e}));
+    // step 3: the planner picks the index on user_id over reading the whole table
+    if(k===2){const y=LY.plan+.03,t=[[-.3,0],[-.75,.5],[.15,.5]];t.forEach(([x,dz],i)=>R.box([x,y,-.5+dz],[.36,.14,.3],{fill:mix(P.paper,P.c6,i?.35:.6),a:e}));
       R.line([[-.3,y+.07,-.5],[-.75,y+.07,0]],{c:P.c6,w:1.5,a:e});R.line([[-.3,y+.07,-.5],[.15,y+.07,0]],{c:P.c6,w:1.5,a:e});
       R.label([-.3,y+.14,-.5],'index on user_id',{fs:12,b:1,c:P.c6,dy:-12,a:e});
       R.box([1.3,y,.6],[1.3,.1,.35],{fill:mix(P.paper,P.line,.4),a:.35*e});R.label([1.3,y+.1,.6],'whole table: not chosen',{fs:12,c:P.mute,a:e,dy:-12,wide:1})}

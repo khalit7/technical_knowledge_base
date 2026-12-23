@@ -1,0 +1,23 @@
+
+<section id="rd-s7">
+<h2>A7. Choosing: five questions, and two doors that only open one way</h2>
+<p>Every vendor's benchmark shows its product winning, and a database is one of the hardest things to change later. So the choice needs a method, applied when a measured limit forces you off the default. Five questions, in this order:</p>
+<div class="qa">
+<div><b>1. What are the access patterns?</b>Which queries run, how often, how fast they must be. Almost any data fits almost any model; each store is fast only at certain queries (a key-value store only if you always know the key).</div>
+<div><b>2. Which rules must hold across rows?</b>If two things must change together (charge a credit and save a reply), you want real transactions inside one store. This rules out most alternatives for business data.</div>
+<div><b>3. How much writing, and how uneven?</b>This page's laptop, flushing every commit for real, ran 2,133 small write transactions a second with 32 clients <span class="meas">measured</span>, and a server SSD flushes far faster; hundreds of thousands a second across regions do not fit one server. Plan for the peak and the busiest single key.</div>
+<div><b>4. How much do you know about future questions?</b>If you cannot list tomorrow's queries, a normalised relational schema answers new ones for free; only queries known and frozen justify a store designed around them.</div>
+<div><b>5. What can your team run at 3 a.m.?</b>Backups that have been restored, failover, upgrades, someone on call who understands it ({{Running Postgres in production|n:3ef5c17b0d0d8149a0c9d3e2083ed0de}}).</div>
+</div>
+<p>Applied to the chat product, the answers explain the fleet in the opening picture:</p>
+<div class="tw"><table>
+<tr><th>Data</th><th>Access pattern</th><th>Rules across rows</th><th>Store</th></tr>
+<tr><td>Users, chats, messages, credits</td><td>By user and chat; new questions every month</td><td>Yes: credits and replies change together</td><td>Postgres (the source of truth)</td></tr>
+<tr><td>Chat list, rate-limit counters</td><td>Same key read constantly; a little staleness is fine</td><td>No</td><td>Redis, as a cache built from Postgres</td></tr>
+<tr><td>Tokens per model per day</td><td>Scans of two columns over everything</td><td>No; minutes behind is fine</td><td>Column store, copied from Postgres</td></tr>
+<tr><td>Search history by meaning</td><td>Nearest neighbours of an embedding</td><td>Must respect who may see which chat</td><td>pgvector inside Postgres first (section A8)</td></tr>
+</table></div>
+<p><b>The two doors that only open one way.</b> Almost every choice can be undone with a migration; two cannot without rewriting every row. When data is split across machines (<dfn id="g-shard">sharding</dfn>), the <b>shard key</b> decides where each row lives: shard by user and "all of one user's chats" is fast while "all chats about a topic, across users" asks every machine. In a wide-column store the <b>partition key</b> plays the same role. Choose either from the queries you will run most and check no single key will be too busy. One more decision is cheapest at schema time: how long each kind of data is kept and how it is deleted (a user's right to erasure, where data may live, audit retention); a store with no practical way to delete one user's rows is one you will migrate off.</p>
+<p class="small">A rule of thumb, kept as advice (<span class="ill">opinion, not a sourced claim</span>): start with Postgres + S3 (object storage for files and Parquet) + Redis, add a column store when analytics queries hurt, add Kafka when more than two systems need the same events. Each addition is a row of the map with its price; Replication and consistency keeps the same rule.</p>
+<div class="deepnote"><b>Go deeper:</b> choosing a shard key on the chat data, and why changing it is a one-way door, is {{Scaling a database|n:3ef5c17b0d0d81f0aaceee1e21b972be}} (sections 7 and 9); sharding in general is {{Partitions, clocks and consensus|n:43e5c17b0d0d810ba58cc239ba6e5361}} (sections 1 and 2); worked designs that make these choices end to end are {{System design case studies|n:3ef5c17b0d0d81c3b211d75127ef5ded}}.</div>
+</section>

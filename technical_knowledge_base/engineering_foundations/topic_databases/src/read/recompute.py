@@ -6,7 +6,7 @@ import json, os, re
 H = os.path.dirname(os.path.abspath(__file__))
 P = os.path.join(H, '..', 'parts')
 m = json.load(open(os.path.join(H, 'inputs', 'read_measure.json')))
-read = ''.join(open(os.path.join(P, f)).read() for f in sorted(os.listdir(P)) if f.startswith('20_read'))
+read = ''.join(open(os.path.join(P, f)).read() for f in sorted(os.listdir(P)) if f.startswith('30_tab_adv'))
 js = open(os.path.join(P, '22_js_rd_data.js')).read()
 ok = fail = 0
 def check(name, cond, info=''):
@@ -39,7 +39,7 @@ check('158 GB at a billion', round(m['agg_row']['bytes'] * 1000 / 1e9) == 158 an
 check('19,251 pages', m['agg_row']['pages'] == 19251 and '19,251 pages' in read)
 check('70 ms', round(m['agg_row']['ms']) == 70 and '70 ms' in read)
 check('19,349 / 28 ms', m['lookup_seq']['pages'] == 19349 and round(m['lookup_seq']['ms']) == 28 and '19,349 pages and took 28 ms' in read)
-check('19,235 pages 157 MB', m['heap_pages'] == 19235 and '19,235 pages (157 MB)' in read)
+check('19,235 pages 158 MB', round(m['heap_pages'] * 8192 / 1e6) == 158 and '19,235 pages (158 MB)' in read)
 check('14,435 / 4,914', '14,435' in read and '4,914' in read and m['lookup_seq']['hit'] == 14435)
 check('section 5 chart caption: content 83.5 MB, 22.4 MB', f"{m['parquet_cols']['content']['uncompressed'] / 1e6:.1f}" == '83.5' and f"{m['parquet_cols']['content']['compressed'] / 1e6:.1f}" == '22.4' and '83.5 MB before compression, 22.4 MB in Parquet' in read)
 check('section 5 chart: content is the largest column', max(m['parquet_cols'], key=lambda c: m['parquet_cols'][c]['uncompressed']) == 'content')

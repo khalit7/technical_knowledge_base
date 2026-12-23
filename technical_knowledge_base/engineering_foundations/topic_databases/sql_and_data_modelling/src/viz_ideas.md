@@ -1,5 +1,20 @@
 # SQL and data modelling: visualisation ideas (built and rejected)
 
+## The lesson (2026-12-23)
+| Section | Built | Why this form |
+|---|---|---|
+| Opening | two rows of eight squares, message 8 in neither | the puzzle as a picture |
+| 1 | the table, rows picked, then columns (3 steps) | the order of work is the point |
+| 2 | ids before and after a rewrite (static) | one comparison |
+| 3 | three trays with a choice of six conditions | the reader moves message 8 |
+| 4, 5 | the grid of pairs, then the same grid with a NULL column (4 steps each) | one picture for inner, left, ON and WHERE |
+| 6 | the column as COUNT(*), COUNT(tokens) and AVG see it (static) | what is skipped |
+| 7 | squares into groups into rows, HAVING strikes one (4 steps) | the change is the point |
+| 8 | the credits to scale, repeats hatched (static) | 980 against 1,420 |
+| 9 | seven steps with their row counts, and where each is written | the order against the text |
+
+Rejected: Venn diagrams for joins (they hide that a row can appear many times); a 3D stage (depth carries nothing here; the Advanced tab keeps its four).
+
 Question the page keeps returning to: "will this query, schema or schema change give the right answer, and keep giving it while the product changes and traffic flows?" The reader is new to SQL in depth, so most visuals are real queries he can run and change.
 
 ## Built (score: computable / reproduces / shows what prose cannot / corrects a misconception / measures the central question)

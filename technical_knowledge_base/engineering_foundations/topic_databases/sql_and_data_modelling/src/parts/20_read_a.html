@@ -1,86 +1,96 @@
 <div class="tab" id="t-read" role="tabpanel">
-<style>
-#t-read .core{font-size:16.5px;line-height:1.5;border-left:4px solid var(--acc);padding:4px 0 4px 12px;margin:10px 0}
-#t-read .hero{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:10px 0}
-#t-read .hero h4,#t-read .card h4.vt{margin:0 0 2px;font-size:14.5px}
-#t-read .terms{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;font-size:13.5px;margin:6px 0}
-#t-read .terms dt{font-weight:600}#t-read .terms dd{margin:0}
-@media (max-width:520px){#t-read .terms{grid-template-columns:minmax(0,1fr)}#t-read .terms dd{margin:0 0 4px}}
-#t-read .hl{color:var(--acc);font-weight:600}
-#t-read details.dp{border:1px solid var(--line);border-radius:8px;margin:10px 0;background:var(--bg)}
-#t-read details.dp>summary{cursor:pointer;padding:7px 12px;font-size:14px;font-weight:600}
-#t-read details.dp>summary .mute{font-weight:400}
-#t-read details.dp>.b{padding:0 12px 10px}
-#t-read .tv{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:10px;margin:6px 0}
-#t-read table.tvl{border-collapse:collapse;font-size:12.5px;width:100%}
-#t-read table.tvl th,#t-read table.tvl td{border:1px solid var(--line);padding:3px 6px;text-align:center}
-#t-read table.tvl td.T{color:var(--good);font-weight:600}#t-read table.tvl td.F{color:var(--bad);font-weight:600}#t-read table.tvl td.U{color:var(--c5);font-weight:600;background:var(--soft)}
-#t-read .rq-pgd{margin:4px 0}
-#t-read .rq .rq-o.rq-one{grid-template-columns:minmax(0,1fr)}
-#t-read .sm-con{display:grid;gap:6px}
-#t-read .sm-con-r{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:2px 12px;border:1px solid var(--line);border-left:3px solid var(--bad);border-radius:6px;padding:6px 10px;background:var(--soft)}
-#t-read .sm-con-r code.w{grid-row:span 2;font-size:12px;overflow-wrap:anywhere;align-self:center;justify-self:start;display:block;text-align:left;background:none;padding:0}
-#t-read .sm-con-r .k{font-size:13px}#t-read .sm-con-r .e{font-size:12px;color:var(--bad);overflow-wrap:anywhere}
-@media (max-width:560px){#t-read .sm-con-r{grid-template-columns:minmax(0,1fr)}#t-read .sm-con-r code.w{grid-row:auto}}
-</style>
 <nav class="nav" id="rd-nav">
-<a href="#rd-one">The idea</a><a href="#rd-s1">1 Evaluation order, NULL</a><a href="#rd-s2">2 Joins</a><a href="#rd-s3">3 Grouping</a><a href="#rd-s4">4 Windows</a><a href="#rd-s5">5 CTEs, recursion</a><a href="#rd-s6">6 Writes</a><a href="#rd-s7">7 Entities, keys</a><a href="#rd-s8">8 Common shapes</a><a href="#rd-s9">9 Normalisation</a><a href="#rd-s10">10 Constraints, types</a><a href="#rd-s11">11 Migrations</a><a href="#rd-s12">12 ORM and LLM SQL</a><a href="#rd-s13">Depth</a>
+<a href="#sq-start">Start</a><a href="#sq-where">1 SELECT, WHERE</a><a href="#sq-order">2 ORDER BY, LIMIT</a><a href="#sq-null">3 NULL</a><a href="#sq-join">4 Join</a><a href="#sq-left">5 Left join</a><a href="#sq-agg">6 Aggregates</a><a href="#sq-group">7 GROUP BY, HAVING</a><a href="#sq-fan">8 Fan-out</a><a href="#sq-eval">9 Order of evaluation</a><a href="#sq-py">From Python</a><a href="#sq-try">Exercise</a><a href="#sq-end">Summary</a><a href="#sq-int">Interview</a>
 </nav>
 
-<section id="rd-one">
-<div class="s3sp"><div class="s3R"><div id="stg-hero"></div></div><div class="s3L">
-<h2>The idea in one screen</h2>
-<p class="core"><b>A query is a pipeline over tables (pair rows, keep the true ones, group, compute, order), and most SQL bugs are queries that run and return <span class="hl">plausible wrong numbers</span>; a schema is the rules every write must pass, so put each fact in one place, every rule in a constraint, and change the schema only in small, backward-compatible steps.</b></p>
-<p>Fig. 1 runs one real query over the page's data, then one write:</p>
-<pre class="code">SELECT u.plan, COUNT(*) AS chats
-FROM users u JOIN chats c ON c.user_id = u.id
-WHERE c.model = 'mini'
-GROUP BY u.plan ORDER BY chats DESC;</pre>
-<ol class="sx" id="sx-hero">
-<li><b>FROM: every pair.</b> 50 users down one edge, 200 chats along the other: logically a join starts from all 10,000 pairs, one cell each of the glass plate.</li>
-<li><b>ON keeps the true pairs.</b> <code>c.user_id = u.id</code> is true for exactly one user per chat: 200 dots, a staircase because both edges are sorted by user. The six users with no chat have no dot, so an inner join drops them (section 2).</li>
-<li><b>WHERE keeps 90.</b> Only the pairs where <code>c.model = 'mini'</code> is true pass (section 1): 90 of the 200; the other 110 vanish.</li>
-<li><b>GROUP BY folds, ORDER BY sorts.</b> Each plan's pairs collapse into one row with its count: free 47, pro 37, team 6, sorted by the count. Three rows out (section 3).</li>
-<li><b>A write meets the rules.</b> The foreign key on <code>chats.user_id</code> looks the user up on every insert: a chat for user 7 goes in; one for user 999 is refused, <code>violates foreign key constraint "chats_user_id_fkey"</code> (section 10).</li>
-</ol>
-</div></div>
 <div class="s3sp"><div class="s3L">
-<p><b>You need:</b> the first six clauses (SELECT, FROM, WHERE, GROUP BY, ORDER BY, LIMIT) on this data, taught in the {{root page|n:3cd5c17b0d0d815d8841ec845f5f3324}} (Reading section 2 and its SQL playground). How the database runs a query is {{Query planning and performance|n:3ef5c17b0d0d817f9e15f445b079e9c8}}; transactions and isolation are {{Transactions and concurrency|n:3ef5c17b0d0d8155aa64ddeb09da144e}}; how rows and indexes sit on disk is {{Storage engines and indexes|n:3cd5c17b0d0d8102bc1fd11b22606e1a}}; analytics engines are {{Analytics: columnar engines, DuckDB and the lakehouse|n:3ef5c17b0d0d8157814ec5dd8a0d4fb5}}. This page is what the query means and what the schema promises.</p>
-<dl class="terms">
-<dt>Three-valued logic</dt><dd>a comparison with NULL is neither true nor false but unknown; WHERE keeps only true.</dd>
-<dt>Semi, anti join</dt><dd>keep a row if some (semi) or no (anti) matching row exists, without repeating it per match.</dd>
-<dt>Fan-out</dt><dd>a join that repeats a row once per matching child, inflating counts and sums.</dd>
-<dt>Window function</dt><dd>a value computed for each row from related rows (its window), without collapsing them.</dd>
-<dt>CTE</dt><dd>a named step of a query, <code>WITH name AS (...)</code>; recursive when it refers to itself.</dd>
-<dt>Upsert</dt><dd>insert, or update if the key exists, in one atomic statement.</dd>
-<dt>Functional dependency</dt><dd>A &rarr; B: knowing column A fixes column B.</dd>
-<dt>Expand and contract</dt><dd>a breaking schema change split into backward-compatible steps.</dd>
-</dl>
-<p><b>Every grey box with a Run button is a real database:</b> SQLite ({{the most widely deployed|https://www.sqlite.org/mostdeployed.html}} database engine, by its authors' count) compiled to WebAssembly inside this page, the root playground's engine, with the same query's result on a real PostgreSQL server (Postgres: the free relational database the root recommends as the default) recorded offline. Where the two agree the Postgres result is folded away; where they disagree both show, and those differences are where real teams get bitten. Numbers marked <span class="meas">measured</span> were measured for this page on a laptop (Apple M1 Pro, PostgreSQL 16.2 from the {{pgserver|https://pypi.org/project/pgserver/}} wheel); <span class="ill">illustrative</span> marks anything made up to show a shape. Two tabs sit beside this one: {{Exercises lab|#t-ex}} (28 graded exercises on this data, checked by the page's own database) and {{ALTER TABLE, measured|#t-alter}} (21 schema changes with the lock each took on a 2,000,000-row table).</p>
-</div>
-<div class="s3R"><div class="s3side"><div class="card" id="rd-schema-card"><h4 class="vt">The whole page happens on these four tables: joins follow the arrows, rules sit on the columns</h4>
-<div class="rd-svg" id="rd-schema"></div>
-<p class="small mute">The root's chat data: 50 <code>users</code>, 200 <code>chats</code>, 2,000 <code>messages</code>, one <code>credits</code> balance per user. <b style="color:var(--acc)">PK</b> is a primary key (a column whose value names exactly one row), <b style="color:var(--c2)">FK</b> a foreign key (a column holding another table's primary key). This page adds one column, <code>messages.parent_id</code> (the previous message in its chat; empty for the first), the arrow back into <code>messages</code> that makes a thread a tree.</p></div></div></div></div>
+<section id="sq-start">
+<h2>Two questions, seven messages. There are eight.</h2>
+<p><b>Where we are.</b> In {{lesson 0|n:3cd5c17b0d0d815d8841ec845f5f3324}} the data of a small chat product moved out of one file and into a <b>database</b>. A database keeps facts in <b>tables</b>: one table for each kind of thing, one <b>row</b> for each thing, one <b>column</b> for each fact about it. A <b>query</b> is a question that you send to it. Lesson 0 said that any question can be asked later. This lesson shows how to ask.</p>
+<p><b>The problem.</b> People talk to an AI model in this product. It has stored eight messages so far. The length of a message is counted in <b>tokens</b>, the pieces of text a model reads and writes; the customers pay by them. The owner asks two questions, and the database answers both without an error:</p>
+<ul>
+<li>Which messages are 18 tokens long? <b>Messages 2 and 4.</b></li>
+<li>Which messages are <i>not</i> 18 tokens long? <b>Messages 1, 3, 5, 6 and 7.</b></li>
+</ul>
+<p>Two and five make seven. Message 8 is stored, nobody has deleted it, and it is in neither answer. Where did it go?</p>
+<p><b>At the end you can</b> write the queries behind most screens and reports of a product, and notice when an answer that looks fine is wrong.</p>
+<nav class="sq-core" aria-label="This lesson's core ideas"><b>This lesson's 9 core ideas:</b>
+<ol><li><a href="#sq-where">SELECT and WHERE</a></li><li><a href="#sq-order">ORDER BY and LIMIT</a></li><li><a href="#sq-null">NULL</a></li><li><a href="#sq-join">Join</a></li><li><a href="#sq-left">Left join</a></li><li><a href="#sq-agg">Aggregates</a></li><li><a href="#sq-group">GROUP BY and HAVING</a></li><li><a href="#sq-fan">Fan-out</a></li><li><a href="#sq-eval">The order of evaluation</a></li></ol></nav>
+<p><b>How to use this page.</b> The language of these queries is <b>SQL</b>. Every query below was run on <b>PostgreSQL</b> 18.7, the database of this course, and its answer stands under it. The button opens the same query in a small database inside this page (<b>SQLite</b>, another SQL database, which fits into a browser). Change it and break it: every run starts from fresh tables. SQL has a standard, but each database adds and allows things of its own, so in a few places the two behave differently. The text says so where you meet it. Two things are shortened in the answers: PostgreSQL prints 11.0000000000000000 where this page writes 11, and it adds the time zone, +00, to a time.</p>
+<details class="sq-why"><summary>All five tables: open this box and keep it open</summary>
+<p class="small">NULL marks a cell without a value; section 3 is about it.</p>
+<!--table:users:id,user_name,tier,city-->
+<!--table:chats:id,user_id,model_id,title-->
+<!--table:messages:id,chat_id,reply_to,sender,body,tokens-->
+<!--table:models:id,model_name,credits_per_token-->
+<!--table:credits:user_id,balance-->
+<ul class="small">
+<li><code>user_id</code>, <code>chat_id</code>, <code>model_id</code>: the <code>id</code> of a row in the table users, chats or models.</li>
+<li><code>reply_to</code>: the id of the message that this one answers; NULL for a message that opens a chat.</li>
+<li><code>sent_at</code> (not shown here): when a message arrived. The ids are in the same order.</li>
+<li><code>tier</code>: whether the user pays (pro) or not (free).</li>
+<li><code>credits_per_token</code>: what one token costs. A credit is the product's money; <code>balance</code> is what a user has left.</li>
+</ul>
+<p class="small">Also not shown: <code>email</code>, <code>country</code> and <code>joined_on</code> in users, <code>started_at</code> in chats.</p></details>
+<p class="small">You need lesson 0. "Check yourself" and "Why?" boxes are optional.</p>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sq-ttl">Eight messages, two answers, one message in neither</div>
+<div class="sq-fig" id="sq-f0"></div>
+<p class="sq-cap">One square per stored message. Top: the answer to "18 tokens long". Bottom: the answer to "not 18 tokens long". Message 8 is in neither.</p>
+</div></div></div></div>
 
-<section id="rd-s1">
-<h2>1. Written in one order, evaluated in another; NULL is unknown</h2>
-<div class="s3sp"><div class="s3L">
-<p>A SELECT is defined as a pipeline of steps, each producing a table for the next, in an order that is not the order you write it (the {{PostgreSQL SELECT reference|https://www.postgresql.org/docs/current/sql-select.html}} lists it; every SQL database follows the same logical order). The order explains most "why is this an error" moments.</p>
-</div><div class="s3R"><div class="s3side"><div class="card" id="rd-pipe-card"><h4 class="vt">A name exists only from the step that makes it: aliases from SELECT, aggregates from GROUP BY</h4>
-<div class="rd-svg" id="rd-pipe"></div>
-<p class="small mute">Read top to bottom: the evaluation order. A dot means the step can use it. Hence <b>WHERE cannot use a SELECT alias</b> (SELECT has not run) but ORDER BY can; <b>WHERE cannot use an aggregate</b> such as <code>COUNT(*)</code> (filter groups with HAVING); <b>WHERE cannot use a window function</b> (compute it in a subquery, filter outside); and <b>LIMIT without ORDER BY returns whichever rows the engine found first</b>, an order that can change when the data or the plan changes. The root animates the same pipeline on nine rows.</p></div></div></div></div>
-<div class="rq" data-ex="q_alias" data-title="An alias used in WHERE: SQLite allows it, Postgres refuses" data-why="SQLite resolves the alias as an extension; Postgres follows the standard and refuses. Code that works in a SQLite test can fail in production."></div>
-<p>SQLite accepts the alias, Postgres reports <code>column "doubled" does not exist</code>; write <code>WHERE tokens * 2 &gt; 1780</code> and both agree. <b>Test against the database you run in production:</b> SQLite's dialect is more permissive (aliases in WHERE, loose GROUP BY, foreign keys off by default, loose typing); run Postgres in a container or with pgserver in CI.</p>
-<div class="rq" data-ex="q_where_having" data-title="WHERE before grouping, HAVING after"></div>
-<div class="s3sp"><div class="s3L">
-<p><b>NULL means "unknown", not zero or empty,</b> and SQL computes with three truth values. Any comparison with NULL (<code>= NULL</code>, <code>&lt;&gt; 'US'</code> when the country is NULL) is <i>unknown</i>, and <b>WHERE, ON and HAVING keep only rows where the condition is true</b>, so unknown rows silently vanish. The tables below are the whole of the logic; every NULL trap on this page (the LEFT JOIN filtered in WHERE, NOT IN with a NULL, <code>COUNT(column)</code> skipping NULLs) is one of their cells.</p>
-</div><div class="s3R"><div class="s3side"><div class="card" id="rd-3vl"><h4 class="vt">Unknown spreads through AND and OR, and only TRUE passes a filter</h4>
-<div class="tv">
-<div><table class="tvl"><tr><th>AND</th><th>T</th><th>F</th><th>U</th></tr><tr><th>T</th><td class="T">T</td><td class="F">F</td><td class="U">U</td></tr><tr><th>F</th><td class="F">F</td><td class="F">F</td><td class="F">F</td></tr><tr><th>U</th><td class="U">U</td><td class="F">F</td><td class="U">U</td></tr></table></div>
-<div><table class="tvl"><tr><th>OR</th><th>T</th><th>F</th><th>U</th></tr><tr><th>T</th><td class="T">T</td><td class="T">T</td><td class="T">T</td></tr><tr><th>F</th><td class="T">T</td><td class="F">F</td><td class="U">U</td></tr><tr><th>U</th><td class="T">T</td><td class="U">U</td><td class="U">U</td></tr></table></div>
-<div><table class="tvl"><tr><th>x</th><th>NOT x</th><th>x = NULL</th><th>x IS NULL</th></tr><tr><td class="T">T</td><td class="F">F</td><td class="U">U</td><td class="F">F</td></tr><tr><td class="F">F</td><td class="T">T</td><td class="U">U</td><td class="F">F</td></tr><tr><td class="U">U</td><td class="U">U</td><td class="U">U</td><td class="T">T</td></tr></table></div>
-</div>
-<p class="small mute">T true, F false, U unknown. <code>IS NULL</code>, <code>IS DISTINCT FROM</code> and <code>COALESCE</code> are the operators that turn unknown into a definite answer. Aggregates skip NULLs: <code>COUNT(*)</code> counts rows, <code>COUNT(column)</code> counts non-NULL values (the root's playground has a NULL lesson, including where NULLs sort). Set operations and GROUP BY are the exceptions that treat two NULLs as equal (section 6).</p></div></div></div></div>
-<div class="co"><div class="t">The logical order is not the execution order</div>The pipeline defines what the answer must be, not how it is computed. The planner (the part of the database that chooses how to run a query) may filter before joining, use an index instead of reading everything, or stop early under a LIMIT, as long as the result is the same. How it chooses, and how to read its plan, is {{Query planning and performance|n:3ef5c17b0d0d817f9e15f445b079e9c8}} and the root's Query plans tab.</div>
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="sq-c1">
+<div class="sq-ttl">Rows first, columns after</div>
+<div class="sq-fig" id="sq-f1"></div>
+<div class="an-ctl" id="sq-k1"></div>
+</div></div></div><div class="s3L">
+<section id="sq-where">
+<h2><span class="num">1</span>SELECT and WHERE: which rows, which columns?</h2>
+<p class="sq-def"><b>SELECT</b> asks for columns of a table and gets rows back. <b>WHERE</b> gives the condition that a row must meet to be in the answer.</p>
+<p>Start with an easier question: which messages are longer than 10 tokens?</p>
+<!--sql:w10-->
+<p>It is written with SELECT first. It is easier to understand in the order in which it works:</p>
+<ol class="sx" id="sx-1">
+<li><b>FROM messages.</b> Take the table: eight rows.</li>
+<li><b>WHERE tokens &gt; 10.</b> Ask every row the question, one row at a time. Message 1 has 6 tokens: no. Message 2 has 18: yes. Four rows stay: 2, 4, 5 and 7.</li>
+<li><b>SELECT id, tokens.</b> Of the rows that are left, show these two columns.</li>
+</ol>
+<p>In pandas you would write <code>messages.loc[messages.tokens &gt; 10, ["id", "tokens"]]</code>: a filter over rows, then a list of columns. The answer is a small table again. That will be useful, because a table can be asked another question.</p>
+<p>Conditions are combined with <code>AND</code>, <code>OR</code> and <code>NOT</code>. Which long messages were written by a person?</p>
+<!--sql:and-->
+<p>Three things differ from Python. "Equal" is a single <code>=</code>. "Not equal" is <code>&lt;&gt;</code>. Text stands in single quotes, <code>'user'</code>; double quotes mean the name of a column. (With <code>"user"</code> PostgreSQL answers that this column does not exist; the page's SQLite lets it pass as text.)</p>
+<p><b>Mixing AND and OR: use brackets.</b> AND binds first, like × before +. <code>chat_id = 1 OR chat_id = 3 AND tokens &gt; 10</code> returns messages 1, 2, 4, 5 and 6: all of chat 1, and the long ones of chat 3. <code>(chat_id = 1 OR chat_id = 3) AND tokens &gt; 10</code> returns 2, 4 and 5.</p>
+<p>Look at what the query does <i>not</i> say. There is no loop, and nothing about where to start reading. You describe the rows you want, and finding them is the database's work. (Lesson 5 shows how it decides.)</p>
+<p class="sq-slogan">Say what you want, not how to get it.</p>
+<div class="sq-chk"><b>Check yourself.</b> Which rows does <code>SELECT id FROM messages WHERE chat_id = 1 AND sender = 'user';</code> return? The tables are in the box above.<details><summary>Show the answer</summary><p>Messages 1 and 6. Chat 1 holds messages 1, 2, 4 and 6; the model wrote 2 and 4.</p></details></div>
+<div class="sq-recap"><div class="k">So far</div><p>WHERE picks rows, SELECT picks columns. The rows came back sorted by id, and we never asked for that. <b>Next:</b> is that a promise?</p></div>
 </section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sq-order">
+<h2><span class="num">2</span>ORDER BY and LIMIT: in which order?</h2>
+<p class="sq-def"><b>ORDER BY</b> sorts the answer. Without it, the order of the rows is not defined. <b>LIMIT</b> keeps only the first rows of the answer.</p>
+<p>So far the rows came in the order of their ids. A short experiment shows what that is worth:</p>
+<ol>
+<li>Read the whole table: <code>SELECT id, tokens FROM messages;</code></li>
+<li>Write the token count of message 1 once more, with the value it already has.</li>
+<li>Read the whole table again, with the same query.</li>
+</ol>
+<!--sql:after:Steps 2 and 3-->
+<p>(UPDATE changes rows; lesson 2 teaches it. Careful: without its WHERE it would change <i>every</i> row of the table.)</p>
+<p>Message 1 now comes last. Not one fact is different: the same eight messages, the same numbers. PostgreSQL does not overwrite a row. It writes a new version of it in a free place (lesson 10 shows why), and it hands out rows as it finds them. Its documentation says exactly that: without ORDER BY, rows come "in whatever order the system finds fastest to produce".</p>
+<p>Run it in the page's own database and message 1 stays first, because SQLite wrote the row back into its old place. Neither of the two is wrong. Nobody asked for an order. And it does not take a write: the order can also change because PostgreSQL chooses another way to read the table.</p>
+<p><b>So a table has no order. An answer has one if you ask for it.</b> The three latest messages, for the top of a screen (<code>DESC</code> means descending: from large to small, from late to early):</p>
+<!--sql:latest-->
+<p>Without DESC the order is ascending. DESC belongs only to the column before it: <code>ORDER BY tokens DESC, id</code> sorts the tokens from large to small, and equal ones by id from small to large. LIMIT needs ORDER BY to mean anything: without an order, "the first three" are any three.</p>
+<p><b>Equal values.</b> Sort the four messages of section 1 by length and take the first: <code>WHERE tokens &gt; 10 ORDER BY tokens DESC LIMIT 1</code>. Messages 2 and 4 both have 18 tokens, so either may come back, and tomorrow the other one. A second column decides: with <code>ORDER BY tokens DESC, id</code> it is message 2. (Leave out the WHERE, and another surprise waits at the top. The next section explains it.)</p>
+<p><b>The tempting wrong idea</b> is "it came back sorted in all my tests". It did here too, until it did not.</p>
+<div class="sq-recap"><div class="k">So far</div><p>Which rows, which columns, which order. <b>Next:</b> the missing message.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sq-ttl">Same facts, same query, another order</div>
+<div class="sq-fig" id="sq-f2"></div>
+<p class="sq-cap">The ids in the order in which PostgreSQL 18.7 returned them, before and after message 1 was written again with the same value.</p>
+</div></div></div></div>

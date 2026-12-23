@@ -357,7 +357,7 @@ UPDATE accounts SET deleted_at = '2026-10-01' WHERE id = 1;    -- soft delete
 INSERT INTO accounts (id, email) VALUES (2, 'ada@example.com'); -- she signs up again: allowed
 INSERT INTO accounts (id, email) VALUES (3, 'ada@example.com'); -- a second live copy: refused
 SELECT id, email, deleted_at FROM accounts ORDER BY id;""")
-ex('m_fk', """PRAGMA foreign_keys = ON;   -- SQLite only; Postgres always enforces
+ex('m_fk', """PRAGMA foreign_keys = ON;   -- SQLite only; Postgres enforces by default
 CREATE TABLE folders (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), name TEXT NOT NULL);
 CREATE TABLE folder_chats (
   folder_id INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
@@ -371,7 +371,7 @@ INSERT INTO folder_chats SELECT 1, id FROM chats WHERE user_id = 35;
 DELETE FROM chats WHERE id = 900;   -- refused: RESTRICT, the chat is still in a folder
 DELETE FROM folders WHERE id = 1;   -- allowed: CASCADE removes the folder's links
 SELECT COUNT(*) AS links_left FROM folder_chats;""",
-   pg="""-- Postgres always enforces foreign keys
+   pg="""-- Postgres enforces foreign keys by default
 CREATE TABLE folders (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), name TEXT NOT NULL);
 CREATE TABLE folder_chats (
   folder_id INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
