@@ -6,7 +6,7 @@ HERE = os.path.dirname(os.path.abspath(__file__)); IN = os.path.join(HERE, 'inpu
 L = lambda f: json.load(open(os.path.join(IN, f)))
 P, Y, X, B = L('matrix_pg.json'), L('matrix_mysql.json'), L('extras_pg.json'), L('bench_pg.json')
 MV = L('mvcc_trace.json')
-read = ''.join(open(os.path.join(HERE, 'parts', f)).read() for f in sorted(os.listdir(os.path.join(HERE, 'parts'))) if f.startswith('20_read'))
+read = ''.join(open(os.path.join(HERE, 'parts', f)).read() for f in sorted(os.listdir(os.path.join(HERE, 'parts'))) if f.startswith('30_tab_adv'))
 ok, out = True, []
 def check(name, cond, val=None):
     global ok

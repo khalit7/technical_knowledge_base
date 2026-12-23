@@ -1,43 +1,113 @@
-<section id="rd-s4">
-<h2>4. Isolation levels: what each one lets through, measured</h2>
-<p>The SQL standard (1992) defines four levels by which of three phenomena they forbid: dirty reads, non-repeatable reads and phantoms. Those definitions miss lost update, read skew and write skew, so <b>a level's name tells you little; what matters is which anomalies a given database lets through at it.</b> Every scenario of section 3 at every level, on both databases <span class="meas">measured</span>; click any cell to open that run in the {{Isolation lab|#t-lab}}:</p>
-<div class="tw" id="rd-mx"></div>
-<p class="small mute" id="rd-mx-note">Recorded 2026-10-04 on PostgreSQL 16.2 (pgserver wheel, deadlock_timeout 1s) and MySQL 9.7.2 (InnoDB, conda-forge build; innodb_lock_wait_timeout 50 s), each run from freshly created tables. "Not seen" means the transaction read a snapshot that hid the other change; "waited for a lock" means a lock made the second transaction wait until the first finished. Scripts: src/measure/run_matrix.py and scenarios.py.</p>
-<div class="co"><div class="t">How to read it</div>
+<section id="ti-retry">
+<h2><span class="num">7</span>The retry loop: refused, so try again</h2>
+<p class="ti-def"><b>Retry loop</b>: code that runs a whole transaction again when the server has refused it although nothing is wrong with it.</p>
+<p>You know 40001. <b>40P01</b> is a <b>deadlock</b>: two transactions each wait for a row that the other has locked, and the server ends one of them (lesson 10). Both codes say the same to your program: this transaction did not happen, send it again. Four rules:</p>
+<ol>
+<li><b>Repeat the whole transaction, the reads too.</b> Sending only the UPDATE again would write the same old 60.</li>
+<li><b>Only for these two codes.</b> A charge that breaks the CHECK will most likely break it again.</li>
+<li><b>Wait a little first,</b> a random time that grows. Otherwise the same two requests may collide again.</li>
+<li><b>Set a limit,</b> then report the error. On a very busy row somebody may lose many times.</li>
+</ol>
+<p>Here is a complete program. It charges Karim 50 and 30 credits in two threads (two parts of a Python program that run side by side), with the read-compute-write code of section 3, at REPEATABLE READ. Give it the address of a database that has the small tables of this course. It changes Karim's balance.</p>
+<pre class="ti-code">@@FILE retry_charge.py@@</pre>
+<p>It prints:</p>
+<pre class="ti-code ti-out">@@OUT retry@@</pre>
+<p>Both requests read 90. The one with 50 was faster and wrote 40. The one with 30 was refused, waited, started again and read 40. Which one is faster is luck, and on your computer the 30 may come first. The balance is 10 either way; it was in each of our five runs.</p>
+<p><b>Four details that are easy to get wrong</b> (<code>%s</code> is the empty place for a value, from lesson 2):</p>
 <ul>
-<li><b>Postgres read committed (the default)</b> blocks only dirty reads. Everything else in the table got through, including the lost update.</li>
-<li><b>Postgres repeatable read is snapshot isolation</b> (<dfn id="g-si">snapshot isolation</dfn>: each transaction reads one consistent snapshot, and a write fails if the row changed since). Jepsen's 2020 analysis agrees: "PostgreSQL's 'repeatable read' isolation level is actually snapshot isolation" (<a href="https://jepsen.io/analyses/postgresql-12.3" target="_blank" rel="noopener noreferrer">Jepsen, PostgreSQL 12.3, 2020-06-12</a>). It stops the lost update with an error, but not write skew in either form, nor the read-only anomaly.</li>
-<li><b>Postgres serializable</b> stopped everything, in these runs always by aborting one transaction with SQLSTATE 40001 rather than by making anyone wait (two writes to the same row still wait for each other's row lock first). Your code must retry (section 9).</li>
-<li><b>MySQL's default, repeatable read,</b> lost the update that Postgres's repeatable read refused, and let both write skews through.</li>
-<li><b>MySQL serializable</b> works by locking instead: every plain <code>SELECT</code> becomes <code>SELECT ... FOR SHARE</code> when autocommit is off (<a href="https://dev.mysql.com/doc/refman/8.4/en/innodb-transaction-isolation-levels.html" target="_blank" rel="noopener noreferrer">MySQL 8.4, isolation levels</a>), so conflicting transactions wait for each other, and the lost update and both write skews ended in a deadlock (error 1213) that killed one transaction.</li>
-</ul></div>
-<details class="dp"><summary>Where the levels come from, and other databases <span class="mute">(history and comparison)</span></summary><div class="b">
-<p>Three years after the standard, Berenson, Bernstein, Gray and colleagues showed that its definitions are ambiguous and miss whole classes of anomaly, including lost update, read skew and write skew, and that the popular snapshot isolation fits none of the four levels (<a href="https://arxiv.org/abs/cs/0701157" target="_blank" rel="noopener noreferrer">Berenson et al., 1995</a>). Adya's 1999 thesis restated every level as which <i>cycles</i> of dependencies between transactions are allowed (<a href="https://pmg.csail.mit.edu/papers/adya-phd.pdf" target="_blank" rel="noopener noreferrer">Adya, MIT, 1999</a>), and that is how testers such as Kleppmann's Hermitage suite (2014, <a href="https://github.com/ept/hermitage" target="_blank" rel="noopener noreferrer">github.com/ept/hermitage</a>) and Jepsen describe databases today.</p>
-<p>On MySQL, Jepsen's analysis of 8.0.34 (2023-12-19) found lost updates, read skew and non-repeatable reads at repeatable read and concluded "it isn't clear what MySQL Repeatable Read actually <i>is</i>" (<a href="https://jepsen.io/analyses/mysql-8.0.34" target="_blank" rel="noopener noreferrer">Jepsen, MySQL 8.0.34</a>). Our read skew run was prevented because B only read; Hermitage records MySQL's repeatable read as preventing read skew in read-only transactions only.</p>
-<p>These results agree with Hermitage's published table for both databases. Other databases, from the same table: Oracle's default is read committed and its "serializable" is snapshot isolation, so it allows write skew; SQL Server defaults to a locking read committed; CockroachDB and FoundationDB default to serializable (<a href="https://github.com/ept/hermitage" target="_blank" rel="noopener noreferrer">Hermitage</a>; <a href="https://docs.cockroachlabs.com/docs/stable/read-committed" target="_blank" rel="noopener noreferrer">CockroachDB docs</a>).</p>
-</div></details>
+<li>The <code>try</code> stands <i>outside</i> the <code>with</code> block. At SERIALIZABLE the error may come at COMMIT, and COMMIT is sent when the block ends.</li>
+<li>The connection has <code>autocommit=True</code> (section 1). Without it, a single SELECT sent earlier has already opened a transaction. Then <code>conn.transaction()</code> sends no BEGIN: it sets a savepoint, a mark inside the open transaction. A retry then goes back only to the mark and keeps the old snapshot. We tried it: every attempt read the old 90 and was refused.</li>
+<li><code>work</code> may run more than once. So it must contain only database statements: no email, no payment, no call to the model ("In a real system" shows where they go).</li>
+<li>The loop does not cover a connection that breaks during COMMIT. Then nobody knows whether the charge counts, and sending it again may charge twice. The charge id of lesson 2 solves that.</li>
+</ul>
+<div class="ti-recap"><div class="k">So far</div><p>A refusal is part of normal work, and about ten lines handle it. Next: when do you need which level?</p></div>
 </section>
-<div class="s3sp"><div class="s3L">
-<section id="rd-s4-ssi">
-<h3>How Postgres's serializable works without locking everything</h3>
-<p>Since PostgreSQL 9.1 (2011), serializable is <dfn id="g-ssi">serializable snapshot isolation</dfn> (SSI). Transactions still read snapshots and never wait for readers; in addition, Postgres records what each one read (in "SIREAD" locks, which block nobody) and watches for <i>read-write dependencies</i>: T1 read something T2 then wrote, so T1 must come first in any serial order. One such edge is harmless; two in a row, into and out of one transaction, is the "dangerous structure" every serialization anomaly under snapshot isolation contains (Cahill, Röhm and Fekete, SIGMOD 2008), and Postgres aborts a transaction in it.</p>
 
-<p>Postgres can abort when no real anomaly would have followed (a false positive). Ports and Grittner, who built it, report that it performs "only slightly below that of snapshot isolation" and "significantly outperforms" classic two-phase locking on read-heavy workloads (<a href="https://arxiv.org/abs/1208.4179" target="_blank" rel="noopener noreferrer">Ports and Grittner, VLDB 2012</a>).</p>
-<details class="dp"><summary>Reading the error messages, read-tracking granularity and a Jepsen bug <span class="mute">(depth)</span></summary><div class="b">
-<p>The error messages in the recordings say which case fired: "could not serialize access due to <b>concurrent update</b>" is the simple first-updater-wins rule (you tried to change a row changed since your snapshot); "due to <b>read/write dependencies</b> among transactions", with "Reason code: Canceled on identification as a pivot", is SSI's dangerous structure. Reads are tracked by row, by page or by whole table, coarser when memory runs short, and "a sequential scan will always necessitate a relation-level predicate lock", so a missing index raises the failure rate (<a href="https://www.postgresql.org/docs/16/transaction-iso.html" target="_blank" rel="noopener noreferrer">Postgres 16, transaction isolation</a>).</p>
-<p>Guarantees are only as good as the code: Jepsen's 2020 analysis found a bug that let a write skew through Postgres's serializable in 9.5 to 13 under normal operation, with a fix scheduled for the 13 August 2020 minor releases (same Jepsen report).</p>
-</div></details>
+<section id="ti-level">
+<h2><span class="num">8</span>Which level when: start with the default</h2>
+<p class="ti-def"><b>Which level when</b>: stay at READ COMMITTED, and go stricter for the single transactions that need several rows to fit together.</p>
+<div class="tw"><table class="ti-t"><thead><tr><th>what the transaction does</th><th>level</th><th>what else you need</th></tr></thead><tbody>
+<tr class="on"><td>changes one row, and SQL can compute the value (credits)</td><td>READ COMMITTED</td><td>the check inside the UPDATE; read the row count</td></tr>
+<tr><td>changes one row, and Python must decide</td><td>READ COMMITTED</td><td><code>SELECT ... FOR UPDATE</code></td></tr>
+<tr><td>only reads, and several queries must fit together (report, export)</td><td>REPEATABLE READ</td><td>nothing: a transaction that only reads is not refused at this level</td></tr>
+<tr><td>keeps a rule over several rows, or over rows that do not exist yet (at most 3 chats)</td><td>SERIALIZABLE, for all that touch the rule</td><td>the retry loop. Or stay at the default and use a gate</td></tr>
+</tbody></table></div>
+<p>In SQL you choose the level for each transaction: <code>BEGIN ISOLATION LEVEL SERIALIZABLE</code>. In psycopg <code>conn.isolation_level</code> belongs to the connection: it holds for every <code>conn.transaction()</code> block from then on, not only for the next one, and not for a statement outside a block.</p>
+<p><b>Why not SERIALIZABLE everywhere?</b> You can. The price is a retry loop around every transaction, the work of remembering reads, and many refusals where many requests want the same rows.</p>
+<p><b>Do not trust the name in another database.</b> MySQL 9.7.2 has a level called REPEATABLE READ too. In our run of October 2026 it let the lost update through, without an error. The whole comparison: A4 in the {{Advanced|#t-adv}} tab, and the {{Isolation lab|#t-lab}}.</p>
 </section>
-</div><div class="s3R"><div class="s3side">
-<div class="card fig"><h4>Section 3's read-only anomaly as SSI sees it: purchase A has a read-write edge in and a read-write edge out, so A is the pivot and is aborted</h4>
-<div class="svgw" id="tx-ssi"></div>
-<p class="cap">An arrow X to Y means "X must come before Y". C (the report) did not see A's purchase, so C before A; A read "batch 1 open" before B closed it, so A before B; C saw B's close, so B before C. The three arrows form a cycle: no serial order exists. Postgres's recorded error for A was "Canceled on identification as a pivot". Write skew (the rota) is the two-transaction case: each read the row the other wrote, an edge each way.</p></div>
-</div></div></div>
-<section id="rd-s4-use">
-<div class="fix"><div class="t">Which level to use</div>
-<ul>
-<li><b>Read committed</b> (Postgres's default) is right for most single-statement work and for transactions whose every check is folded into its writes (atomic <code>UPDATE ... WHERE</code>, constraints, <code>FOR UPDATE</code> where needed).</li>
-<li><b>Repeatable read</b> for anything that reads many rows and needs them consistent: reports, exports, audits, a backup (<code>pg_dump</code> takes one snapshot for this reason).</li>
-<li><b>Serializable</b> when a business rule spans rows and you cannot or will not reason about every interleaving: quotas, rotas, inventory, double-booking. Declare read-only transactions <code>READ ONLY</code> (they then cause fewer aborts), keep the retry loop in one place, and keep the transactions short. It does not protect against transactions running at lower levels: every transaction that touches the rule must be serializable.</li>
-</ul></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ti-real">
+<h2>In a real system</h2>
+<div class="ti-ml"><div class="k">Never hold a transaction open while the model answers</div>
+<p>A model needs seconds for an answer. If the charge is in an open transaction meanwhile, Karim's row stays locked for seconds, and every other request that charges him waits. (Reading his balance goes on.) The connection is busy too, and a server has only a limited number of them (lesson 11).</p>
+<p>But the price is known only after the answer. The way out is the one hotels use with a credit card: <b>reserve, do the work, settle.</b> Your program gives the model a limit for the length of the answer (often called <code>max_tokens</code>). Let it be 20 tokens. Then the answer costs 20 × 2 = 40 credits at most, so reserve 40. Two short transactions, and between them none. (In the new table, REFERENCES says that the user must exist, a foreign key as in lesson 3; <code>DEFAULT now()</code> fills in the time when the INSERT names none.)</p>
+<pre class="ti-code">@@FILE reserve.sql@@</pre>
+<p>Karim's balance goes from 90 to 50, and then to 58: he paid 32. The answer is stored in the same transaction in which the price is settled.</p>
+<p><b>If the program dies during the call,</b> 40 credits stay reserved. A small clean-up job looks for reservations that are still open and older than the longest possible call, say 10 minutes. It takes one reservation per transaction: it sets the state to refunded, with the same test <code>state = 'open'</code>, and gives the 40 back.</p>
+<details class="ti-why"><summary>What if the job comes while the model still answers?</summary><p>The test <code>state = 'open'</code> decides. In our run the job had given the 40 back; the late settle got <code>UPDATE 0</code> and rolled back. 90 credits, and no answer stored. Without the test, 8 credits would have come on top. If Karim had already seen the answer on his screen, it was free for him. That is a choice: here the product carries the loss, not the user.</p></details></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ti-ttl">How long is Karim's row locked?</div>
+<div class="ti-fig" id="ti-hold"></div>
+<p class="ti-cap">A sketch, not a measurement. The two short transactions are drawn much wider than they are.</p>
+</div></div></div></div>
+
+<section id="ti-real2">
+<div class="ti-ml"><div class="k">What one COMMIT cannot cover: the email</div>
+<p>After the charge Karim should get an email. A transaction covers one database, and an email is outside it. Sent before COMMIT, it cannot be called back by a ROLLBACK. Sent after COMMIT, it is lost if the program dies in between.</p>
+<p>The way out is called the <b>outbox</b>: do not send the email, write it down. Its text is a row in a table, in the same transaction as the charge:</p>
+<pre class="ti-code">@@FILE outbox.sql@@</pre>
+<p>Now charge and text are both there or both not. A second program looks for rows with <code>sent_at IS NULL</code>, sends each email, and then fills in <code>sent_at</code>. If it dies between the two, it sends the same email again when it starts next time. So a message can go out twice, but it is not forgotten. Whatever receives it must bear a repeat: for an email that is annoying at worst, for a payment you need an id that counts only once (lesson 2).</p>
+<p class="small">{{Streams and events|n:43e5c17b0d0d81a98a3febbb84097498}} builds the outbox in full, and sagas: steps in several systems, each with a step that undoes it.</p></div>
+</section>
+
+<section id="ti-end">
+<h2>Summary for later</h2>
+<p><b>The puzzle, answered.</b> <i>Who gave 50 credits away?</i> Request 2. It read 90, computed 60, waited until request 1 had written 40, and wrote its 60 over it. Atomic is not isolated.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<div class="tw"><table class="ti-t"><tbody>
+<tr><td><b>1 The transaction</b></td><td>BEGIN ... COMMIT: all of the changes or none, visible to others at COMMIT. After an error everything is refused (25P02) until ROLLBACK.</td></tr>
+<tr><td><b>2 ACID</b></td><td>Atomic, consistent (the rules you declared), isolated (as far as you choose), durable (the log, lesson 7).</td></tr>
+<tr><td><b>3 The lost update</b></td><td>Both read 90, both write, and the second write wins: 60 instead of 10. The test: could any order, one after the other, have given this result?</td></tr>
+<tr><td><b>4 Three repairs</b></td><td>Compute inside the UPDATE; <code>SELECT ... FOR UPDATE</code>; or a stricter level and a second try. In this order.</td></tr>
+<tr><td><b>5 Snapshots and isolation levels</b></td><td>READ COMMITTED: a new snapshot for each statement (the report: 690). REPEATABLE READ: one for the transaction (590), and error 40001 when you write a row that was changed since.</td></tr>
+<tr><td><b>6 Write skew</b></td><td>Same facts read, different rows written: 4 chats where 3 are allowed. SERIALIZABLE also watches what was read, and refuses one.</td></tr>
+<tr><td><b>7 The retry loop</b></td><td>For 40001 and 40P01: the whole transaction again, after a random wait, with a limit.</td></tr>
+<tr><td><b>8 Which level when</b></td><td>The default first. REPEATABLE READ for reports, SERIALIZABLE for rules over several rows.</td></tr>
+</tbody></table></div>
+<p class="ti-slogan">All of it or none of it, as if you were alone.</p>
+<p><b>Which level stops what?</b> (PostgreSQL 18.7, from the runs of this lesson.) Money does not need the strictest level: for one balance, the default with repair 1 is enough if every charge uses it.</p>
+<div class="tw"><table class="ti-t"><thead><tr><th></th><th>READ COMMITTED</th><th>REPEATABLE READ</th><th>SERIALIZABLE</th></tr></thead><tbody>
+<tr><td>lost update (read, compute in Python, write)</td><td>happens; not with repair 1 or 2</td><td>refused, 40001</td><td>refused, 40001</td></tr>
+<tr><td>read skew (690 credits)</td><td>happens</td><td>one snapshot: 590</td><td>one snapshot, as REPEATABLE READ</td></tr>
+<tr><td>write skew (4 chats)</td><td>happens</td><td>happens</td><td>refused, 40001</td></tr>
+</tbody></table></div>
+<details class="ti-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="ti-t"><tbody>
+<tr><td>session</td><td>one open connection; it sends one statement after the other</td></tr>
+<tr><td>autocommit</td><td>a statement without BEGIN is a transaction of its own</td></tr>
+<tr><td>SQLSTATE</td><td>the five characters that name an error: 23514 a CHECK, 25P02 a broken transaction, 40001 refused, 40P01 deadlock</td></tr>
+<tr><td>row lock</td><td>nobody else may change the row until this transaction ends; reading goes on</td></tr>
+<tr><td>anomaly</td><td>a result that no order, one after the other, could give</td></tr>
+<tr><td>read skew</td><td>two reads of one transaction from two different moments</td></tr>
+<tr><td>savepoint</td><td>a mark inside an open transaction, to which it can go back</td></tr>
+<tr><td>outbox</td><td>a table of messages to send, written in the same transaction as the change</td></tr>
+<tr><td>gate</td><td>our word for a row that every request locks first, so that they pass one at a time</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> 190 was stored, and the report still read 90. Where was the old row, and who cleans it up? And what happens when two requests wait for each other? That is lesson 10, Row versions, locks and vacuum.</p>
+</section>
+
+<section id="ti-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="ti-qa"><summary>Explain ACID.</summary><p>Four promises of a transaction. Atomic: all of its changes or none, also when the program dies in the middle. Consistent: the rules declared in the database, such as CHECK and foreign keys, hold after each commit; rules that nobody declared are the program's job. Isolated: transactions at the same time do not disturb each other, as far as the isolation level goes. Durable: a committed change survives a crash, because it was written to the log first. Most trouble comes from the I: a transaction at the default level can still lose an update.</p></details>
+<details class="ti-qa"><summary>What is a lost update, and three ways to stop it?</summary><p>Two transactions read the same value, compute in the application and write back; the second write replaces the first. With 90 credits and charges of 50 and 30, 60 are left instead of 10. One: compute in the statement, <code>SET balance = balance - 30</code>, with the check in the WHERE. Two: read with <code>SELECT ... FOR UPDATE</code>, so that the second waits before it reads. Three: REPEATABLE READ or SERIALIZABLE, which refuse the second writer with 40001, and a retry.</p></details>
+<details class="ti-qa"><summary>READ COMMITTED against REPEATABLE READ?</summary><p>It is a question of when the snapshot is taken. READ COMMITTED takes one for each statement, so two queries of one transaction may see two different states. REPEATABLE READ takes one at the first statement after BEGIN and keeps it. When you change a row that somebody else has changed and committed since, READ COMMITTED goes on with the newest version, and REPEATABLE READ gives error 40001. This is PostgreSQL's behaviour; MySQL's REPEATABLE READ differs.</p></details>
+<details class="ti-qa"><summary>What does SERIALIZABLE add?</summary><p>REPEATABLE READ checks only the rows you write. SERIALIZABLE also remembers what you read, and refuses a transaction when reads and writes of several transactions may fit no order. That catches write skew: two requests both count 2 chats, both add one, and the limit of 3 is broken although no row was written twice. It needs a retry loop, it can refuse harmless transactions, and it protects only if every transaction that touches the rule uses it.</p></details>
+<details class="ti-qa"><summary>What do you do with error 40001?</summary><p>Run the whole transaction again, from its first read, after a short random wait, and give up after a few tries. Repeating only the last statement would use old data, and the transaction is broken anyway. Handle 40P01, a deadlock, in the same way. Nothing outside the database may happen inside the transaction, because it may run twice.</p></details>
+<details class="ti-qa"><summary>Where do you put the call to a language model: before, inside or after the transaction?</summary><p>Never inside: it takes seconds, and row locks and a connection would be held for all that time. Reserve the highest possible price in one short transaction, call the model with no transaction open, then settle the real price in a second one. Keep the reservation as a row, so that a crash in between can be found and repaired.</p></details>
+<p class="ti-src">All runs: PostgreSQL 18.7 on the course's small tables; the programs and the records are in the page's <code>src/lesson9/</code>. Each run with two sessions was played three times and gave the same record. The levels, the snapshot at the first statement, the refusal and the need to retry: {{PostgreSQL 18, Transaction Isolation|https://www.postgresql.org/docs/18/transaction-iso.html}}; which codes to retry: {{Serialization Failure Handling|https://www.postgresql.org/docs/18/mvcc-serialization-failure-handling.html}}; FOR UPDATE: {{Explicit Locking|https://www.postgresql.org/docs/18/explicit-locking.html}}; <code>conn.transaction()</code> and autocommit: {{psycopg 3, Transactions management|https://www.psycopg.org/psycopg3/docs/basic/transactions.html}}. MySQL: our own run on 9.7.2, 2026-10-04.</p>
+</section>
+</div>

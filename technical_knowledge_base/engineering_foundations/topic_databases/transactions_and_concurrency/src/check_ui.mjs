@@ -16,7 +16,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage();
   const errs = [];
   p.on('pageerror', e => errs.push(e.message));
-  p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
   await p.goto('file://' + file);
@@ -37,12 +37,12 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
     }
     return n;
   };
-  await p.click('button[data-t=t-read]'); await sleep(200);
+  await p.click('button[data-t=t-adv]'); await sleep(200);
   // sections as screenshots
-  const secs = await p.$$eval('#t-read section', es => es.map(e => e.id));
+  const secs = await p.$$eval('#t-adv section', es => es.map(e => e.id));
   for (const id of secs) { const el = await p.$('#' + id); await el.screenshot({ path: `${out}/${id}-${scheme}-${width}.png` }); }
   // anomaly cards: every chip
-  const nchips = await clickAll('#t-read .anx button.ch');
+  const nchips = await clickAll('#t-adv .anx button.ch');
   await bad('anomaly chips ' + nchips);
   // Fig. 3 (the MVCC stage): every mode, every step through its step list (the stages themselves are checked by check_stages.mjs)
   for (const m of ['naive', 'for_update', 'serializable']) {

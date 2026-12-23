@@ -1,66 +1,129 @@
-<section id="rd-s3">
-<h2>3. The anomalies: eight ways two transactions collide</h2>
-<p>An <dfn id="g-anomaly">anomaly</dfn> is an outcome that could not have happened if the transactions had run one after the other, in some order. Each card is a real recording: one column per session, one row per step; the highlighted cell is the statement issued, its result in grey under it, and a <b>dashed red border</b> means it is waiting for a lock. The chips under each recording are every isolation level on both databases: <b>red</b>, the anomaly happened; <b>green</b>, prevented (hover for how). Click a chip to see that run; the {{Isolation lab|#t-lab}} steps through any of them one statement at a time.</p>
-<details class="dp"><summary>How the recordings were made <span class="mute">(provenance)</span></summary><div class="b"><p>Two (or three) live sessions on a real database, driven step by step by a script that hands each session one statement, waits up to half a second, and if the statement has not finished records it as <b>blocked</b> (and asks Postgres what it is waiting for) before moving on. A statement that finishes later, because the other session committed or a deadlock was found, is shown in the step during which it finished. The scripts are in <code>src/measure/</code>.</p></div></details>
-<div class="card" id="an-dirty">
-<h3>1. Dirty read: reading what was never committed</h3>
-<p>Session B reads a change that session A has made but not committed, and A then rolls back. B has acted on data that never existed. Here tab A debits all 30 of Ines's credits for a long reply, the model call fails, and A rolls back; meanwhile a billing check in B reads the balance.</p>
-<div class="anx" data-k="dirty" data-def="my|read uncommitted"></div>
-<p>Postgres never shows uncommitted data, at any level: it runs <code>READ UNCOMMITTED</code> as read committed, "the only sensible way to map the standard isolation levels to PostgreSQL's multiversion concurrency control architecture" (<a href="https://www.postgresql.org/docs/16/transaction-iso.html" target="_blank" rel="noopener noreferrer">Postgres 16, transaction isolation</a>). MySQL means it: at <code>READ UNCOMMITTED</code>, B read 0 <span class="meas">measured</span>.</p>
-</div>
-<div class="card" id="an-nonrepeatable">
-<h3>2. Non-repeatable read: the same row, two values</h3>
-<p>B reads a row, A changes it and commits, B reads the row again in the same transaction and gets a different value. An invoice job that reads Ines's balance for the header and again for the footer prints two numbers.</p>
-<div class="anx" data-k="nonrepeatable" data-def="pg|read committed"></div>
-<p>At read committed every <i>statement</i> sees everything committed before it started, so the second read sees A's commit. At repeatable read the whole <i>transaction</i> reads one snapshot taken at its first statement.</p>
-</div>
-<div class="card" id="an-phantom">
-<h3>3. Phantom: rows appear in a range</h3>
-<p>The same as a non-repeatable read, but for a <i>condition</i> instead of a row: B counts Ines's messages today, A inserts one and commits, B counts again and gets one more. The new row is the phantom. The SQL standard allows phantoms at repeatable read; Postgres's repeatable read prevents them because a snapshot hides new rows too (the documentation's table says "allowed, but not in PG"); MySQL's plain reads at repeatable read also use a snapshot, so they did not see it either <span class="meas">measured</span>.</p>
-<div class="anx" data-k="phantom" data-def="pg|read committed"></div>
-</div>
-<div class="card" id="an-lost">
-<h3>4. Lost update: read, compute in the app, write back</h3>
-<p>Section 1's bug. A and B both read 30; A writes 20 and commits; B writes 25 over it. Berenson and colleagues named it P4 in "A Critique of ANSI SQL Isolation Levels" (<a href="https://arxiv.org/abs/cs/0701157" target="_blank" rel="noopener noreferrer">Berenson et al., 1995</a>), the paper that showed the SQL standard's definitions miss it.</p>
-<div class="anx" data-k="lost" data-def="pg|read committed"></div>
-<p>This is the first place the two databases disagree. At repeatable read, Postgres refused B's write: "could not serialize access due to concurrent update" (SQLSTATE 40001), because B tried to change a row that a transaction committed after B's snapshot had already changed. MySQL at repeatable read let B's write through and lost A's 10 credits <span class="meas">measured</span>: InnoDB's <code>UPDATE</code> always works on the latest committed row, not on the snapshot, and does not check that the row changed since the transaction's snapshot (its manual: the snapshot "applies to SELECT statements within a transaction, not necessarily to DML statements", <a href="https://dev.mysql.com/doc/refman/8.4/en/innodb-consistent-read.html" target="_blank" rel="noopener noreferrer">MySQL 8.4, consistent reads</a>). Two fixes work everywhere and are the chips marked <i>fix</i>: one atomic <code>UPDATE ... SET balance = balance - 10</code>, or <code>SELECT ... FOR UPDATE</code> before computing.</p>
-</div>
-<div class="card" id="an-readskew">
-<h3>5. Read skew: two rows from two different moments</h3>
-<p>A moves 10 credits from Ines (user 7) to Quinn (user 12), the transfer from the root's SQL playground lesson 10; the total is always 50. B, an audit job, reads Ines's balance before the transfer and Quinn's after it, and adds them up to 60. Every row B read was committed; the mix is from two moments. Backups, exports and reports that run for minutes at read committed are exposed to exactly this.</p>
-<div class="anx" data-k="readskew" data-def="pg|read committed"></div>
-</div>
-</section>
-<div class="s3sp"><div class="s3R"><div id="stg-skew"></div></div><div class="s3L">
-<section id="rd-s3-skew">
-<div class="card" id="an-writeskew">
-<h3>6. Write skew: two valid decisions, one broken rule</h3>
-<p>The chat product's incident rota needs at least one engineer on call. Ana and Raj are both on call and both feel ill. Each runs "if someone else is on call, take me off". This is the on-call doctors example from Kleppmann's <i>Designing Data-Intensive Applications</i>; Berenson et al. named the pattern A5B.</p>
-<p class="sxh">Fig. 2: write skew on the rota, three recorded runs</p>
-<ol class="sx" id="sx-skew">
-<li><b>The rule and the rows.</b> Ana and Raj are both on call (the green strips). The rule, at least one engineer on call, is not declared in the schema, so only the code enforces it.</li>
-<li><b>Both count 2.</b> At repeatable read, A (Ana) and B (Raj) each run <code>SELECT count(*) FROM oncall WHERE on_call</code>: both snapshots honestly show 2.</li>
-<li><b>Each signs off their own row.</b> A sets Ana off, B sets Raj off, and both commit. No row was written twice, so nothing waited and no update was lost, yet 0 engineers are on call.</li>
-<li><b>Serializable refuses B's COMMIT.</b> The same statements: Postgres records a read-write dependency each way (each read the row the other then wrote: the red arcs) and refuses B at <code>COMMIT</code> with SQLSTATE 40001. Raj stays on call.</li>
-<li><b>Or lock the rows you read.</b> At read committed with <code>SELECT engineer FROM oncall WHERE on_call FOR UPDATE</code>, A locks both rows; B's same read waits until A commits, then returns only raj, so Raj stays on call.</li>
+<div class="s3sp"><div class="s3L">
+<section id="ti-snap">
+<h2><span class="num">5</span>Snapshots and isolation levels: what may a statement see?</h2>
+<p class="ti-def"><b>Snapshot</b>: what a statement may see, namely the data as it was committed at one moment, plus the changes of its own transaction.</p>
+<p>A new example shows why the moment matters. Emma has 500 credits and gives 100 of them to Karim, who has 90. At the same time a report adds up what the two have. Before the gift the sum is 500 + 90 = 590. After it, 400 + 190 = 590. A gift moves credits; it makes none.</p>
+<p>The report needs two queries, one for Emma and one for Karim. The gift comes between them:</p>
+<ol class="sx" id="ti-sx-rc">
+<li><b>The report reads Emma's balance:</b> 500.</li>
+<li><b>The gift changes both rows</b> in one transaction, and has not committed yet.</li>
+<li><b>The gift commits.</b> Now 400 and 190 count.</li>
+<li><b>The report reads Karim's balance:</b> 190.</li>
+<li><b>The report adds: 500 + 190 = 690.</b> 100 credits too many.</li>
 </ol>
-
-<div class="anx" data-k="writeskew" data-def="pg|repeatable read"></div>
-<p>Postgres's error for B was "could not serialize access due to read/write dependencies among transactions" (SQLSTATE 40001); with <code>FOR UPDATE</code> the second engineer waits, then sees 1 <span class="meas">measured</span>. The chips below the recording are every level on both databases.</p>
-</div>
-<div class="card" id="an-quota">
-<h3>7. Write skew on a quota: the row that does not exist yet</h3>
-<p>Ines may send 3 messages a day and has sent 2. Two tabs each count today's messages, see 2, and insert one: 4 messages. The same shape as the rota, with one twist that defeats the usual fix: there is no row to lock. <code>FOR UPDATE</code> on the count would lock the two existing messages, while the conflict is over a third row that neither transaction can see yet.</p>
-<div class="anx" data-k="quota" data-def="pg|repeatable read"></div>
-<p>Three fixes, best first. <b>Materialise the conflict</b> (Kleppmann's term): keep a <code>daily_usage(user_id, day, n)</code> row and make the check and the increment one statement, <code>UPDATE daily_usage SET n = n + 1 WHERE user_id = 7 AND day = ... AND n &lt; 3</code>; zero rows changed means over quota, and two tabs now collide on one row, which read committed handles (section 1's atomic update). <b>Lock a row both must touch</b>: <code>SELECT ... FROM users WHERE id = 7 FOR UPDATE</code> first (the chip marked <i>fix</i>). <b>Use serializable</b> and retry, which caught it on Postgres <span class="meas">measured</span>. MySQL's gap locks, its answer to phantoms, protect only <i>locking</i> reads; the plain <code>SELECT count(*)</code> took none, so MySQL's repeatable read let the fourth message through too.</p>
-</div>
+<p>Each of the two numbers was right when it was read. But they belong to two different moments, before the gift and after it. This is called <b>read skew</b>.</p>
+<p>The figure's first line names the reason. <b>READ COMMITTED</b> is PostgreSQL's default, the level you get when you write only BEGIN. At this level <b>every statement takes a new snapshot</b>: it sees what was committed when it started. The second query started after the gift.</p>
+<p>(One query that adds both rows, <code>SELECT SUM(balance) ...</code>, would have been right: one statement, one snapshot.)</p>
 </section>
-</div></div>
-<section id="rd-s3-ro">
-<div class="card" id="an-readonly">
-<h3>8. A serialization anomaly with a read-only transaction</h3>
-<p>The subtlest one, found by Fekete, O'Neil and O'Neil in 2004 (<a href="https://www.cs.umb.edu/~poneil/ROAnom.pdf" target="_blank" rel="noopener noreferrer">"A Read-Only Transaction Anomaly Under Snapshot Isolation"</a>) and used on the PostgreSQL wiki as the "deposit report" (<a href="https://wiki.postgresql.org/wiki/SSI" target="_blank" rel="noopener noreferrer">PostgreSQL wiki, SSI</a>). Credit purchases are filed under the open billing batch. A, a purchase, reads "batch 1 is open". B closes batch 1 and commits. C, a report, sees batch 1 closed and totals it: 100. A then files its purchase in batch 1 and commits: batch 1 now totals 150, after a report on the closed batch said 100. Remove the report and the history is fine; the read-only transaction is what makes it impossible.</p>
-<div class="anx" data-k="readonly" data-def="pg|repeatable read"></div>
-<p>A <dfn id="g-seranomaly">serialization anomaly</dfn> is the general name for any result that no one-at-a-time order could produce; write skew is the common case. Only serializable prevents all of them: Postgres aborted the purchase A (SQLSTATE 40001), so its retry files under batch 2 <span class="meas">measured</span>.</p>
-</div>
+</div><div class="s3R"><div class="s3side"><div class="card" id="ti-fig-rc">
+<div class="ti-ttl">Two queries, two moments: 690 credits that never existed</div>
+<div class="ti-fig" id="ti-tl-rc"></div>
+<div class="an-ctl" id="ti-ctl-rc"></div>
+<p class="ti-cap">User 1 is Emma, user 2 is Karim. The sum that counts is 590 at every moment.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ti-rrs">
+<h3>One snapshot for the whole transaction</h3>
+<p>Now we can say what an isolation level sets: when snapshots are taken, and what the server refuses. At <b>REPEATABLE READ</b> the whole transaction has one snapshot. Its first statement after BEGIN takes it. The same report again:</p>
+<ol class="sx" id="ti-sx-rr">
+<li><b>The report reads Emma's balance:</b> 500. This query takes the snapshot.</li>
+<li><b>The gift changes both rows and commits.</b> Now 400 and 190 count.</li>
+<li><b>The report reads Karim's balance:</b> 90. The gift is not in its snapshot.</li>
+<li><b>The report adds: 500 + 90 = 590.</b> Right.</li>
+</ol>
+<p>This is not the latest state, but it is one state, and for a sum that is what matters.</p>
+<p>How can the server still answer 90 when 190 is already stored? It keeps the old version of a changed row as long as somebody may need it. Lesson 10 opens this up.</p>
+<div class="ti-chk"><b>Check yourself.</b> You send <code>BEGIN ISOLATION LEVEL REPEATABLE READ</code>. Before your first statement, somebody else changes a balance from 90 to 40 and commits. What does your SELECT show?<details><summary>Answer</summary><p>40. BEGIN does not take the snapshot, the first statement after it does. We tried it. Then the other session changed the 40 to 20, and the same SELECT in the same transaction still showed 40.</p></details></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="ti-fig-rr">
+<div class="ti-ttl">The report keeps the snapshot from its first statement</div>
+<div class="ti-fig" id="ti-tl-rr"></div>
+<div class="an-ctl" id="ti-ctl-rr"></div>
+<p class="ti-cap">The gift is the same. Only the report's level is different.</p>
+</div></div></div></div>
+
+<section id="ti-why3">
+<h3>Now repair 3 makes sense</h3>
+<p>In section 4, request 2 was refused at REPEATABLE READ. Its snapshot said 90. The newest committed balance was 40. It wanted to change this row. What could the server do?</p>
+<ul>
+<li>Write the 60 over the 40. That is the lost update.</li>
+<li>Go on with the new 40. Then the transaction would mix two moments, and this level promises one.</li>
+</ul>
+<p>So it refuses. The rule at REPEATABLE READ: <b>you cannot change a row that another transaction has changed and committed since your snapshot.</b> Whoever changes the row first wins. The server did not check what request 2 had <i>read</i>. It looked only at the row that request 2 wanted to <i>write</i>. Keep this in mind for section 6.</p>
+<p>READ COMMITTED solves the same conflict in the other way. An UPDATE or a <code>SELECT ... FOR UPDATE</code> that had to wait goes on with the newest version of that row, even though it was committed after the statement started. This is the exception to "a statement sees its snapshot".</p>
+<p><b>The newest version helps only if the statement computes from it.</b> Repairs 1 and 2 met the 40 and used it: 40 − 30. Request 2 in section 3 met the same 40. But it brought its own finished number, and wrote 60 over it.</p>
+<div class="tw"><table class="ti-t"><thead><tr><th></th><th>READ COMMITTED (the default)</th><th>REPEATABLE READ</th></tr></thead><tbody>
+<tr><td>a snapshot is taken</td><td>by every statement</td><td>by the first statement after BEGIN, for the whole transaction</td></tr>
+<tr><td>two queries of one transaction</td><td>may see two moments: 690</td><td>see one moment: 590</td></tr>
+<tr><td>you change a row that somebody has changed since the snapshot</td><td>go on with the newest version</td><td>error 40001</td></tr>
+</tbody></table></div>
+<p>So <code>SET balance = balance - 30</code>, repair 1, gives 40001 too when it runs at REPEATABLE READ and the row was changed after the snapshot. So does <code>SELECT ... FOR UPDATE</code>. Repairs 1 and 2 belong to the default level.</p>
+<p class="small">There is a level with an even weaker name, READ UNCOMMITTED. In PostgreSQL it behaves like READ COMMITTED: no level shows you the changes of others before they commit.</p>
+<details class="ti-why"><summary>What if request 1 rolls back instead?</summary><p>Then nothing was changed, and there is no conflict. Request 2 stops waiting, writes its 60 and commits. That is right: request 1 never happened, and 90 − 30 = 60. We ran this as well.</p></details>
+<div class="ti-recap"><div class="k">So far</div><p>READ COMMITTED: a new snapshot for each statement. REPEATABLE READ: one for the transaction, and no writing over newer rows. Next: a mistake that both let through.</p></div>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="ti-skew">
+<h2><span class="num">6</span>Write skew: two right decisions, one broken rule</h2>
+<p class="ti-def"><b>Write skew</b>: two transactions read the same facts, each decides correctly, and they write <i>different</i> rows. Together they break a rule.</p>
+<p>The product has a rule: a free user may have 3 chats at most. Karim is a free user and has 2, the chats 4 and 5. He presses "New chat" in two tabs. For each click the program counts his chats and adds one if there are fewer than 3. (A CHECK cannot hold this rule: it sees one row, not a count.) Both requests use REPEATABLE READ, the level that has just helped us:</p>
+<ol class="sx" id="ti-sx-sk">
+<li><b>Both begin.</b> Karim has 2 chats.</li>
+<li><b>Both count 2.</b> One more is allowed, so both decide to add a chat.</li>
+<li><b>Request 1 adds chat 6, request 2 adds chat 7.</b> Nobody waits, because these are two different rows.</li>
+<li><b>Both commit.</b> Karim has 4 chats.</li>
+</ol>
+<p>Use the test of section 3. Request 1 first: request 2 would count 3 and stop. Request 2 first: request 1 would count 3 and stop. No order gives 4, so this is an anomaly.</p>
+<p>Why did REPEATABLE READ not notice? It checks the rows that you <i>write</i>, and nobody wrote the same row twice. What went wrong is a <i>read</i>: when request 2 committed, its "2" was no longer true. READ COMMITTED lets this through as well.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="ti-fig-sk">
+<div class="ti-ttl">Both count 2, and both add one</div>
+<div class="ti-fig" id="ti-tl-sk"></div>
+<div class="an-ctl" id="ti-ctl-sk"></div>
+<p class="ti-cap">In <code>VALUES (6, 2, ...)</code> the 6 is the new chat's id and the 2 is Karim. The other columns are left out here.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ti-ser">
+<h3>SERIALIZABLE: as if one after the other</h3>
+<p><b>SERIALIZABLE</b> is the strictest level. It makes our test its promise: the transactions that commit give a result that they could also have given one after the other. It works like REPEATABLE READ, and <b>the server also remembers what each transaction has read.</b></p>
+<ol class="sx" id="ti-sx-se">
+<li><b>Both begin and count 2,</b> now at SERIALIZABLE. The server notes what each has read.</li>
+<li><b>Both add a chat.</b> Nobody waits.</li>
+<li><b>Request 1 commits.</b> 3 chats count.</li>
+<li><b>Request 2 wants to commit and is refused.</b> Error <b>40001</b>: could not serialize access due to read/write dependencies among transactions. The next paragraph says why.</li>
+<li><b>Request 2 tries again.</b> It counts 3 and adds nothing. Karim has 3 chats.</li>
+</ol>
+<p><b>Why refuse?</b> Try both orders again. If request 1 had come first, request 2 would have counted 3. If request 2 had come first, request 1 would have counted 3. Both counted 2, so no order fits.</p>
+<p><b>The rule behind it.</b> The server knows what each transaction has read, and an added chat changes what the other one counted. If only one of the two had changed what the other had read, that would be harmless: an order still fits, the reader first. (We ran it: both committed.) In our example the conflict goes both ways. Each changed what the other had read, no order fits, and one is refused. (With three or more transactions the pattern is wider: A4 in the {{Advanced|#t-adv}} tab.) The server does not check every case to the end, and it often notes reads coarsely, by page or by whole table. So it sometimes refuses although an order would fit.</p>
+<p>Here the refusal came at COMMIT, after every other statement had succeeded. (It can come earlier: when request 1 had committed before request 2 sent its INSERT, the INSERT was refused.) So do not tell the user "done" before the COMMIT has been answered.</p>
+<p>One code, two reasons:</p>
+<div class="tw"><table class="ti-t"><thead><tr><th>40001, "could not serialize access ..."</th><th>what was noticed</th><th>at which level</th></tr></thead><tbody>
+<tr><td>"... due to concurrent update"</td><td>the row you want to <i>write</i> has been changed since your snapshot</td><td>REPEATABLE READ and SERIALIZABLE</td></tr>
+<tr><td>"... due to read/write dependencies among transactions"</td><td>what you <i>read</i> was changed by others, in a way that may fit no order</td><td>only SERIALIZABLE</td></tr>
+</tbody></table></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="ti-fig-se">
+<div class="ti-ttl">At SERIALIZABLE the second COMMIT is refused</div>
+<div class="ti-fig" id="ti-tl-se"></div>
+<div class="an-ctl" id="ti-ctl-se"></div>
+<p class="ti-cap">Statements 9 to 11 are the second try. It counts 3 and stops.</p>
+</div></div></div></div>
+
+<section id="ti-ser2">
+<h3>First condition: everybody who touches the rule must use it</h3>
+<p>We ran request 1 at SERIALIZABLE and request 2 at REPEATABLE READ. Both committed, and Karim had 4 chats. The reason: the server watches only SERIALIZABLE transactions. It noted neither what request 2 had counted nor the chat it added, so it saw no conflict at all.</p>
+<h3>Second condition: be ready for false alarms</h3>
+<p>We let Karim and Lucia, another user, each add a chat at the same moment. These two requests cannot disturb each other, and still the second was refused. False alarm or not, the code is 40001 and the answer is a second try.</p>
+<details class="ti-why"><summary>Why was Lucia's harmless request refused?</summary><p>The table <code>chats</code> has no index on <code>user_id</code> here. To count one user's chats the server reads the whole table, so it notes "has read the whole table", and then every new chat changes what was read. With an index it notes only the pages it used, of the index and of the table. We tried that with 10,000 chats: users 100 and 900, whose entries are on different index pages, both committed. Users 100 and 101 are neighbours in the index, and the second was refused. So a missing index costs retries at this level.</p></details>
+<h3>The same rule at the default level: a gate</h3>
+<p>Can a lock help here? The two requests write different rows, and the row that causes the trouble does not exist when they count. So choose a row that exists and that both must pass: Karim's own row in <code>users</code>.</p>
+<pre class="ti-code">SELECT id FROM users WHERE id = 2 FOR UPDATE;       <span class="c">-- the gate: one at a time</span>
+SELECT COUNT(*) FROM chats WHERE user_id = 2;       <span class="c">-- then count, in a new statement</span></pre>
+<p>At READ COMMITTED request 2 waits at the gate until request 1 has committed. Then it counts, with a new snapshot: 3. It stops, and nobody needs a second try. The price: every piece of code that adds a chat must go through the gate, and the server will not remind you.</p>
+<details class="ti-why"><summary>Why does the gate fail at REPEATABLE READ?</summary><p>There the snapshot belongs to the transaction, and the first statement takes it: the one that waits at the gate. When request 2 gets through, its snapshot is still from before the wait. We ran it: request 2 waited, counted 2 all the same, and Karim had 4 chats. There was no error either, because request 1 had only locked Karim's row, not changed it.</p></details>
+<div class="ti-chk"><b>Check yourself.</b> Is the puzzle of the opening, 50 and 30 credits, a write skew?<details><summary>Answer</summary><p>No. There both requests write the same row, so it is a lost update, and REPEATABLE READ notices it. In a write skew they write different rows, and only SERIALIZABLE notices it by itself.</p></details></div>
+<div class="ti-recap"><div class="k">So far</div><p>The stricter levels protect you by refusing. Next: the code that tries again.</p></div>
 </section>

@@ -59,7 +59,7 @@ window.TXF=(function(){
     for(let v=lo;v<=hi;v++)b+=T(X(v),ay+5,String(v),{a:'middle',fs:11.5,w:v===sX?600:400});
     const short=w<520;
     b+=T(ax0+2,ay-19,short?'finished before the snapshot':'finished before B’s snapshot (visible if committed)',{fs:11,fill:'var(--good)',w:600});
-    b+=T(ax1-2,ay-19,short?'not started: invisible':'not started yet: invisible to B',{a:'end',fs:11,fill:'var(--mute)',w:600});
+    b+=T(ax1-2,ay-19,short?'not finished: invisible':'not finished yet: invisible to B',{a:'end',fs:11,fill:'var(--mute)',w:600});
     // the two versions
     const vs=page.map(t=>({bal:t.balance,xmin:t.xmin,xmax:t.xmax}));
     const cols=short?1:2,bw=short?w-20:(w-30)/2,bh=62;let y0=ay+34;

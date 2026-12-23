@@ -1,0 +1,91 @@
+<div class="s3sp"><div class="s3L">
+<section id="sw-rank">
+<h2><span class="num">2</span>RANK and ROW_NUMBER: which one is first when two are equal?</h2>
+<p class="sw-def"><b>RANK</b> gives equal rows the same place. <b>ROW_NUMBER</b> numbers the rows 1, 2, 3, and each number is used once.</p>
+<p>Here they are side by side on chat 1, the longest message first (DESC: from large to small):</p>
+<!--sql:ranks-->
+<p>Messages 2 and 4 both have 18 tokens. RANK puts both on place 1, and the next one is third. ROW_NUMBER must choose. The <code>id</code> in its ORDER BY says how: the smaller id first. Without the <code>id</code>, either of the two could get number 1, and it may change from one run to the next.</p>
+<h3>The longest message of each chat</h3>
+<p>GROUP BY with MAX(tokens) finds the 18, but loses the id of the message. So we use a place. The first attempt puts the condition into WHERE:</p>
+<!--sql:win_where-->
+<p>The reason is the order of evaluation from lesson 1: WHERE is step 2, and SELECT is step 5. A window function is worked out together with SELECT, so in WHERE the places do not exist yet. You need two queries, one inside the other. The inner one writes down the places:</p>
+<!--sql:places-->
+<p>All eight messages are there, and now <code>place</code> is an ordinary column. (NULLS LAST is explained in a moment.) The outer query keeps the rows with place 1:</p>
+<!--sql:top_rank-->
+<p>Four chats have messages, and there are <b>five</b> rows: chat 1 is there twice. The same query with ROW_NUMBER:</p>
+<!--sql:top_row-->
+<p><b>Which one is right? Ask what the question wants.</b> "Which messages are the longest?" wants both, so RANK. "Show one message of each chat as a preview" wants one row per chat, so ROW_NUMBER. The wrong choice gives no error; only the number of rows tells you.</p>
+<h3>NULLS LAST: do not let the unknown win</h3>
+<p>Leave out NULLS LAST, and chat 4 gives another answer:</p>
+<!--sql:top_nulls-->
+<p>Message 8 wins, although nobody knows its length. For sorting only, PostgreSQL treats NULL as larger than every value, so with DESC it comes first. (In a comparison it stays unknown, as in lesson 1.) SQLite sorts it as the smallest: run the query in the page and message 7 wins. With <code>NULLS LAST</code> both agree. Write it whenever you sort in descending order and the column can be empty.</p>
+<div class="sw-chk"><b>Check yourself.</b> You want the two latest messages of each chat for a list on the screen. Which function, and which condition outside?<details><summary>Show the answer</summary><p><code>ROW_NUMBER() OVER (PARTITION BY chat_id ORDER BY sent_at DESC, id DESC) AS place</code> inside, and <code>WHERE place &lt;= 2</code> outside. With RANK, two messages of the same second could make the list longer than two.</p></details></div>
+<div class="sw-recap"><div class="k">So far</div><p>Give the rows a place inside, keep what you want outside, and decide about ties. <b>Next:</b> a query inside a query is hard to read. With three of them it is hard to trust.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sw-ttl">One tie: five rows with RANK, four with ROW_NUMBER</div>
+<div class="seg" id="sw-s2"><button data-m="rank" class="on">RANK</button><button data-m="row">ROW_NUMBER</button></div>
+<div class="sw-fig" id="sw-f2"></div>
+<p class="sw-cap">Each square is a message with its tokens, the longest on the left. The number under it is its place. Filled squares have place 1 and are kept.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="sw-c3">
+<div class="sw-ttl">Three steps, and the rows that leave each one</div>
+<div class="sw-fig" id="sw-f3"></div>
+<div class="an-ctl" id="sw-k3"></div>
+</div></div></div><div class="s3L">
+<section id="sw-with">
+<h2><span class="num">3</span>WITH: how do you build a long query you can trust?</h2>
+<p class="sw-def"><b>WITH</b> gives a query a name. The queries after it can use that name like a table. Such a named step is called a <b>common table expression</b>, CTE for short.</p>
+<p>The owner asks: who used the most tokens on each day? The tokens are in messages, the names are in users, and the way there leads through chats. So we need the names beside the messages, then a sum per user and day, then a place within each day. Three steps, each with a name. Here is the first one alone:</p>
+<!--sql:step1-->
+<p>It is like the inner query of section 2, but with a name and written first: the last line uses <code>labelled</code> like a table. (<code>--</code> starts a comment. <code>date(sent_at)</code> cuts the time off; the days are in UTC.) Eight messages went in and eight came out, so the joins lost nothing and repeated nothing.</p>
+<p>The name is gone when the query ends: WITH stores no table. So the second step goes into the same query. Replace the last SELECT by a comma and this:</p>
+<!--frag:per_day-->
+<!--rows:step2-->
+<p>Emma has two days: 6 + 18 + 5 + 18 = 47 tokens on 2 March and 4 on 3 March. The third step gives each row a place within its day, and the last SELECT keeps place 1. The whole query:</p>
+<!--sql:step3-->
+<ol class="sx" id="sx-3">
+<li><b>labelled: 8 rows</b>, one per message.</li>
+<li><b>per_day: 4 rows</b>, one per user and day.</li>
+<li><b>placed: 4 rows</b>, the same ones with a place. On 3 March: Lucia 1, Karim 2, Emma 3.</li>
+<li><b>The answer: 2 rows</b>, one per day: Emma, then Lucia.</li>
+</ol>
+<h3>Then check each one</h3>
+<p>This is what the names are for. Replace the last SELECT, from <code>SELECT sent_on</code> to the end, by <code>SELECT * FROM per_day;</code>, and you see that step again. <code>message_count</code> counts the rows, <code>counted</code> the rows with a token count. Karim has two messages, one counted. Message 8 has no count yet. With its 16 tokens Karim has 12 + 16 = <b>28</b>, and he wins 3 March, not Lucia with 14.</p>
+<p>The final answer looked complete: two days, two names, no error, no NULL. Only the step in the middle shows that it is not ready.</p>
+<p class="sw-slogan">Name the steps; then check each one.</p>
+<details class="sw-why"><summary>Why not worry about the speed of the extra steps?</summary>
+<p>When a step is used once and only reads, PostgreSQL normally merges it into the query around it and plans the whole as one. A step that is used twice is normally worked out once and kept until the query ends. {{Advanced|#t-adv}}, A5, says how to choose by hand.</p></details>
+<div class="sw-recap"><div class="k">So far</div><p>Each step answers one small question and can be run alone. <b>Next:</b> what if you do not know how many steps you need?</p></div>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="sw-c4">
+<div class="sw-ttl">From message 6 upwards, one reply at a time</div>
+<div class="sw-fig" id="sw-f4"></div>
+<div class="an-ctl" id="sw-k4"></div>
+</div></div></div><div class="s3L">
+<section id="sw-rec">
+<h2><span class="num">4</span>Recursive queries: how do you follow a chain of unknown length?</h2>
+<p class="sw-def">A <b>recursive query</b> starts with some rows and repeats one step on the rows it has just found, until a step finds no row.</p>
+<p>Emma writes message 6, "And brown rice?". Before the model can answer, the program must send it the conversation so far. That is not all of chat 1. Emma had asked for a second answer to her first question, so there are two, messages 2 and 4, and message 6 goes on from message 4. The model should not see message 2.</p>
+<p>The column <code>reply_to</code> knows the way: 6 answers 4, 4 answers 1, and message 1 opens the chat. Three steps would do here, but a chat can have three hundred messages. In the query below, watch the name <code>thread</code>: inside its own definition it means <i>the rows found last</i>, after it <i>all rows found</i>.</p>
+<!--sql:up-->
+<p>Two parts, with <b>UNION ALL</b> between them, which simply puts the rows of one query under the rows of another. (UNION without ALL would also drop repeated rows.) The first part is the start, the second is the step.</p>
+<ol class="sx" id="sx-4">
+<li><b>The start.</b> Message 6. Its <code>reply_to</code> is 4.</li>
+<li><b>First repeat.</b> Which message has the id 4? Message 4, and its <code>reply_to</code> is 1.</li>
+<li><b>Second repeat.</b> Which message has the id 1? Message 1, and its <code>reply_to</code> is NULL.</li>
+<li><b>Third repeat.</b> <code>m.id = NULL</code> is not true for any row (lesson 1). No row, so it stops. All rows found together are the answer: 6, 4 and 1.</li>
+</ol>
+<p>Three messages, not the four of the chat: that is what the model has to read.</p>
+<div class="sw-ml"><div class="k">In a real system</div><p>A chat with a "try again" button is such a tree of messages. If your chats cannot branch, <code>WHERE chat_id = 1 ORDER BY id</code> is enough.</p></div>
+<div class="sw-chk"><b>Check yourself.</b> Now the other way: all messages that hang below message 1, directly or not. What changes in the second part?<details><summary>Show the answer</summary><p>The two sides of the condition. A step down looks for messages that <i>answer</i> the ones found last:</p>
+<!--sql:down-->
+<p>The first repeat finds two messages at once, 2 and 4, and the second one finds 6.</p></details></div>
+<details class="sw-why"><summary>Why could such a query run without end?</summary>
+<p>If the data had a circle, say message 1 answering message 6, each repeat would find a row again, and with UNION ALL nothing would stop it. Guard against it: count the repeats in a column of your own (start with 1, add 1 in the second part) and add <code>WHERE step &lt; 1000</code> there. PostgreSQL also has a CYCLE clause for this ({{Advanced|#t-adv}}, A5). A time limit, section 9, catches the rest.</p></details>
+<div class="sw-recap"><div class="k">So far</div><p>Window, place, named steps, repeated steps: four ways to ask more. Message 8 is still without its 16 tokens. <b>Next:</b> somebody has to write them down.</p></div>
+</section>
+</div></div>

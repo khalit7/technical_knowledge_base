@@ -1,0 +1,569 @@
+[
+ {
+  "id": "above_role_avg",
+  "level": 2,
+  "topic": "Correlated subquery",
+  "title": "Above the average for their role",
+  "prompt": "For each role, how many messages have more tokens than the average for that role? Return role and count.",
+  "hint": "Compare tokens with (SELECT AVG(tokens) FROM messages m2 WHERE m2.role = m.role), or join a per-role average.",
+  "sol": "SELECT role, COUNT(*) FROM messages m WHERE tokens > (SELECT AVG(tokens) FROM messages m2 WHERE m2.role = m.role) GROUP BY role;",
+  "ordered": false,
+  "no": 13,
+  "exp": {
+   "cols": [
+    "role",
+    "COUNT(*)"
+   ],
+   "rows": [
+    [
+     "assistant",
+     467
+    ],
+    [
+     "user",
+     520
+    ]
+   ]
+  }
+ },
+ {
+  "id": "share_by_model",
+  "level": 2,
+  "topic": "Window over a group",
+  "title": "Share of tokens by model",
+  "prompt": "Return each model and its share of all message tokens as a percentage rounded to 1 decimal.",
+  "hint": "SUM(tokens) per model divided by SUM(SUM(tokens)) OVER (), times 100.0.",
+  "sol": "SELECT c.model, ROUND(100.0 * SUM(m.tokens) / SUM(SUM(m.tokens)) OVER (), 1) FROM messages m JOIN chats c ON c.id = m.chat_id GROUP BY c.model;",
+  "ordered": false,
+  "no": 14,
+  "exp": {
+   "cols": [
+    "model",
+    "ROUND(100.0 * SUM(m.tokens) / SUM(SUM(m.tokens)) OVER (), 1)"
+   ],
+   "rows": [
+    [
+     "mini",
+     45.9
+    ],
+    [
+     "reasoning",
+     21.7
+    ],
+    [
+     "standard",
+     32.4
+    ]
+   ]
+  }
+ },
+ {
+  "id": "top3_tokens",
+  "level": 3,
+  "topic": "DENSE_RANK",
+  "title": "Top users by tokens",
+  "prompt": "Rank users by total message tokens (highest first) with DENSE_RANK and return user_id, tokens and rank for ranks 1 to 3, best first.",
+  "hint": "Aggregate per user in a subquery, rank in the outer query, filter on the rank in a further outer query (a window result cannot be used in WHERE of the same SELECT).",
+  "sol": "SELECT user_id, tokens, rk FROM (\n  SELECT c.user_id, SUM(m.tokens) AS tokens, DENSE_RANK() OVER (ORDER BY SUM(m.tokens) DESC) AS rk\n  FROM messages m JOIN chats c ON c.id = m.chat_id GROUP BY c.user_id) t\nWHERE rk <= 3 ORDER BY rk, user_id;",
+  "ordered": true,
+  "no": 15,
+  "exp": {
+   "cols": [
+    "user_id",
+    "tokens",
+    "rk"
+   ],
+   "rows": [
+    [
+     38,
+     22241,
+     1
+    ],
+    [
+     15,
+     19522,
+     2
+    ],
+    [
+     29,
+     18817,
+     3
+    ]
+   ]
+  }
+ },
+ {
+  "id": "gaps",
+  "level": 3,
+  "topic": "LAG",
+  "title": "Gaps in a conversation",
+  "prompt": "For chat 8, return each message id and the seconds since the previous message in that chat (NULL for the first), in id order.",
+  "hint": "LAG(created_at) OVER (ORDER BY id); SQLite has no interval type, so convert with julianday() or strftime('%s', ...).",
+  "sol": "SELECT id, CAST(strftime('%s', created_at) AS INTEGER) - CAST(strftime('%s', LAG(created_at) OVER (ORDER BY id)) AS INTEGER) FROM messages WHERE chat_id = 8 ORDER BY id;",
+  "ordered": true,
+  "no": 16,
+  "exp": {
+   "cols": [
+    "id",
+    "CAST(strftime('%s', created_at) AS INTEGER) - CAST(strftime('%s', LAG(created_at) OVER (ORDER BY id)) AS INTEGER)"
+   ],
+   "rows": [
+    [
+     616,
+     null
+    ],
+    [
+     619,
+     446
+    ],
+    [
+     620,
+     260
+    ],
+    [
+     622,
+     265
+    ],
+    [
+     624,
+     309
+    ],
+    [
+     626,
+     141
+    ],
+    [
+     627,
+     150
+    ],
+    [
+     630,
+     581
+    ],
+    [
+     632,
+     306
+    ],
+    [
+     633,
+     487
+    ],
+    [
+     634,
+     87
+    ],
+    [
+     635,
+     457
+    ],
+    [
+     636,
+     411
+    ],
+    [
+     637,
+     560
+    ],
+    [
+     638,
+     511
+    ],
+    [
+     639,
+     104
+    ],
+    [
+     640,
+     126
+    ]
+   ]
+  }
+ },
+ {
+  "id": "running_user",
+  "level": 3,
+  "topic": "Running total",
+  "title": "A user's running total",
+  "prompt": "For user 38, return each chat id, that chat's total tokens, and the running total of tokens over the user's chats in the order they were created (ties by id).",
+  "hint": "Aggregate per chat first, then SUM(...) OVER (ORDER BY created_at, id).",
+  "sol": "SELECT id, tokens, SUM(tokens) OVER (ORDER BY created_at, id) FROM (\n  SELECT c.id, c.created_at, SUM(m.tokens) AS tokens FROM chats c JOIN messages m ON m.chat_id = c.id\n  WHERE c.user_id = 38 GROUP BY c.id, c.created_at) t ORDER BY created_at, id;",
+  "ordered": true,
+  "no": 17,
+  "exp": {
+   "cols": [
+    "id",
+    "tokens",
+    "SUM(tokens) OVER (ORDER BY created_at, id)"
+   ],
+   "rows": [
+    [
+     94,
+     3015,
+     3015
+    ],
+    [
+     60,
+     3270,
+     6285
+    ],
+    [
+     126,
+     3308,
+     9593
+    ],
+    [
+     75,
+     1918,
+     11511
+    ],
+    [
+     197,
+     4178,
+     15689
+    ],
+    [
+     3,
+     3079,
+     18768
+    ],
+    [
+     57,
+     3473,
+     22241
+    ]
+   ]
+  }
+ },
+ {
+  "id": "best_per_model",
+  "level": 3,
+  "topic": "Top N per group",
+  "title": "The busiest chat of each model",
+  "prompt": "For each model, return the model, the chat with the most messages, and its message count (on a tie, the smaller chat id).",
+  "hint": "ROW_NUMBER() OVER (PARTITION BY model ORDER BY count DESC, id) and keep rn = 1.",
+  "sol": "SELECT model, id, n FROM (\n  SELECT c.model, c.id, COUNT(*) AS n, ROW_NUMBER() OVER (PARTITION BY c.model ORDER BY COUNT(*) DESC, c.id) AS rn\n  FROM chats c JOIN messages m ON m.chat_id = c.id GROUP BY c.model, c.id) t WHERE rn = 1;",
+  "ordered": false,
+  "no": 18,
+  "exp": {
+   "cols": [
+    "model",
+    "id",
+    "n"
+   ],
+   "rows": [
+    [
+     "mini",
+     11,
+     16
+    ],
+    [
+     "reasoning",
+     18,
+     16
+    ],
+    [
+     "standard",
+     163,
+     21
+    ]
+   ]
+  }
+ },
+ {
+  "id": "first_chat",
+  "level": 3,
+  "topic": "Top N per group",
+  "title": "Everyone's first chat",
+  "prompt": "For users 1 to 10 who have chats, return user_id and the id of their earliest chat by created_at (ties by id).",
+  "hint": "ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY created_at, id) = 1.",
+  "sol": "SELECT user_id, id FROM (\n  SELECT user_id, id, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY created_at, id) AS rn FROM chats WHERE user_id <= 10) t\nWHERE rn = 1;",
+  "ordered": false,
+  "no": 19,
+  "exp": {
+   "cols": [
+    "user_id",
+    "id"
+   ],
+   "rows": [
+    [
+     1,
+     169
+    ],
+    [
+     2,
+     136
+    ],
+    [
+     3,
+     102
+    ],
+    [
+     5,
+     4
+    ],
+    [
+     6,
+     80
+    ],
+    [
+     7,
+     149
+    ],
+    [
+     8,
+     142
+    ],
+    [
+     9,
+     21
+    ],
+    [
+     10,
+     89
+    ]
+   ]
+  }
+ },
+ {
+  "id": "depth",
+  "level": 3,
+  "topic": "Recursive CTE",
+  "title": "How deep is the thread?",
+  "prompt": "Using messages.parent_id, how many ancestors does the last message of chat 163 have? Return one number.",
+  "hint": "WITH RECURSIVE up(...) starting from that message, joining m.id = up.parent_id; count the rows minus one, or carry a depth column.",
+  "sol": "WITH RECURSIVE up(id, parent_id, d) AS (\n  SELECT id, parent_id, 0 FROM messages WHERE id = (SELECT MAX(id) FROM messages WHERE chat_id = 163)\n  UNION ALL SELECT m.id, m.parent_id, up.d + 1 FROM messages m JOIN up ON m.id = up.parent_id)\nSELECT MAX(d) FROM up;",
+  "ordered": false,
+  "no": 20,
+  "exp": {
+   "cols": [
+    "MAX(d)"
+   ],
+   "rows": [
+    [
+     20
+    ]
+   ]
+  }
+ },
+ {
+  "id": "months",
+  "level": 3,
+  "topic": "Calendar CTE",
+  "title": "Chats per month, empty months too",
+  "prompt": "Return every month from 2026-01 to 2026-09 as 'YYYY-MM' with the number of chats created in it (0 when none), in order.",
+  "hint": "Generate the months with a recursive CTE (date(m, '+1 month')), then LEFT JOIN chats on strftime('%Y-%m', created_at).",
+  "sol": "WITH RECURSIVE mo(d) AS (SELECT '2026-01-01' UNION ALL SELECT date(d, '+1 month') FROM mo WHERE d < '2026-09-01')\nSELECT strftime('%Y-%m', mo.d), COUNT(c.id) FROM mo LEFT JOIN chats c ON strftime('%Y-%m', c.created_at) = strftime('%Y-%m', mo.d)\nGROUP BY mo.d ORDER BY mo.d;",
+  "ordered": true,
+  "no": 21,
+  "exp": {
+   "cols": [
+    "strftime('%Y-%m', mo.d)",
+    "COUNT(c.id)"
+   ],
+   "rows": [
+    [
+     "2026-01",
+     5
+    ],
+    [
+     "2026-02",
+     8
+    ],
+    [
+     "2026-03",
+     23
+    ],
+    [
+     "2026-04",
+     22
+    ],
+    [
+     "2026-05",
+     37
+    ],
+    [
+     "2026-06",
+     40
+    ],
+    [
+     "2026-07",
+     39
+    ],
+    [
+     "2026-08",
+     22
+    ],
+    [
+     "2026-09",
+     4
+    ]
+   ]
+  }
+ },
+ {
+  "id": "both_plans",
+  "level": 3,
+  "topic": "INTERSECT",
+  "title": "Countries with free and team users",
+  "prompt": "Return the countries (not NULL) that have at least one 'free' user and at least one 'team' user.",
+  "hint": "SELECT country ... WHERE plan = 'free' INTERSECT SELECT country ... WHERE plan = 'team'; INTERSECT treats NULLs as equal, so filter them out.",
+  "sol": "SELECT country FROM users WHERE plan = 'free' AND country IS NOT NULL INTERSECT SELECT country FROM users WHERE plan = 'team';",
+  "ordered": false,
+  "no": 22,
+  "exp": {
+   "cols": [
+    "country"
+   ],
+   "rows": [
+    [
+     "BR"
+    ],
+    [
+     "FR"
+    ],
+    [
+     "JP"
+    ]
+   ]
+  }
+ },
+ {
+  "id": "verbose_replies",
+  "level": 3,
+  "topic": "Self join",
+  "title": "Replies ten times longer than the question",
+  "prompt": "How many assistant messages have more than 10 times the tokens of the message they reply to (their parent)?",
+  "hint": "Join messages a to messages q ON q.id = a.parent_id.",
+  "sol": "SELECT COUNT(*) FROM messages a JOIN messages q ON q.id = a.parent_id WHERE a.role = 'assistant' AND a.tokens > 10 * q.tokens;",
+  "ordered": false,
+  "no": 23,
+  "exp": {
+   "cols": [
+    "COUNT(*)"
+   ],
+   "rows": [
+    [
+     338
+    ]
+   ]
+  }
+ },
+ {
+  "id": "histogram",
+  "level": 3,
+  "topic": "CASE and buckets",
+  "title": "A histogram of reply lengths",
+  "prompt": "Bucket assistant messages by tokens into bins of 200 (0-199 is bin 0, 200-399 is 200, ...). Return bin start and count, by bin.",
+  "hint": "(tokens / 200) * 200 is integer division in SQLite when both sides are integers.",
+  "sol": "SELECT (tokens / 200) * 200 AS bin, COUNT(*) FROM messages WHERE role = 'assistant' GROUP BY bin ORDER BY bin;",
+  "ordered": true,
+  "no": 24,
+  "exp": {
+   "cols": [
+    "bin",
+    "COUNT(*)"
+   ],
+   "rows": [
+    [
+     0,
+     176
+    ],
+    [
+     200,
+     244
+    ],
+    [
+     400,
+     228
+    ],
+    [
+     600,
+     219
+    ],
+    [
+     800,
+     84
+    ]
+   ]
+  }
+ },
+ {
+  "id": "upsert_month",
+  "level": 4,
+  "topic": "Upsert",
+  "title": "A monthly usage table, by upsert",
+  "prompt": "Create usage(user_id, month, tokens) with primary key (user_id, month). Insert one row per message of user 38 using INSERT ... ON CONFLICT ... DO UPDATE to add tokens, then return the table by month.",
+  "hint": "INSERT INTO usage SELECT c.user_id, strftime('%Y-%m', m.created_at), m.tokens FROM ... WHERE true ON CONFLICT (user_id, month) DO UPDATE SET tokens = usage.tokens + excluded.tokens. In SQLite, an INSERT ... SELECT with ON CONFLICT needs a WHERE clause in the SELECT to parse.",
+  "sol": "CREATE TABLE usage (user_id INTEGER, month TEXT, tokens INTEGER, PRIMARY KEY (user_id, month));\nINSERT INTO usage SELECT c.user_id, strftime('%Y-%m', m.created_at), m.tokens FROM messages m JOIN chats c ON c.id = m.chat_id\nWHERE c.user_id = 38 ON CONFLICT (user_id, month) DO UPDATE SET tokens = usage.tokens + excluded.tokens;\nSELECT user_id, month, tokens FROM usage ORDER BY month;",
+  "ordered": true,
+  "no": 26,
+  "exp": {
+   "cols": [
+    "user_id",
+    "month",
+    "tokens"
+   ],
+   "rows": [
+    [
+     38,
+     "2026-01",
+     6285
+    ],
+    [
+     38,
+     "2026-02",
+     3308
+    ],
+    [
+     38,
+     "2026-03",
+     12648
+    ]
+   ]
+  }
+ },
+ {
+  "id": "median",
+  "level": 4,
+  "topic": "Percentiles by hand",
+  "title": "The median reply",
+  "prompt": "SQLite has no MEDIAN. Return the median tokens of assistant messages (the average of the two middle values if the count is even).",
+  "hint": "Number the rows with ROW_NUMBER() OVER (ORDER BY tokens) and COUNT(*) OVER (); keep the row(s) whose number is (n+1)/2 or (n+2)/2 with integer division, and average them.",
+  "sol": "SELECT AVG(tokens) FROM (\n  SELECT tokens, ROW_NUMBER() OVER (ORDER BY tokens) AS rn, COUNT(*) OVER () AS n FROM messages WHERE role = 'assistant') t\nWHERE rn IN ((n + 1) / 2, (n + 2) / 2);",
+  "ordered": false,
+  "no": 27,
+  "exp": {
+   "cols": [
+    "AVG(tokens)"
+   ],
+   "rows": [
+    [
+     450.0
+    ]
+   ]
+  }
+ },
+ {
+  "id": "sessions",
+  "level": 4,
+  "topic": "Gaps and islands",
+  "title": "Sessions in a long chat",
+  "prompt": "In chat 163, a gap of more than 5 minutes (300 seconds) since the previous message starts a new session (the first message starts session 1). How many sessions are there, and how many messages are in the longest one? Return both as one row.",
+  "hint": "LAG to get the gap, a 0/1 flag for 'starts a session', a running SUM of the flag as the session number, then GROUP BY session.",
+  "sol": "WITH g AS (\n  SELECT id, CAST(strftime('%s', created_at) AS INTEGER) - CAST(strftime('%s', LAG(created_at) OVER (ORDER BY id)) AS INTEGER) AS gap\n  FROM messages WHERE chat_id = 163),\ns AS (SELECT id, SUM(CASE WHEN gap IS NULL OR gap > 300 THEN 1 ELSE 0 END) OVER (ORDER BY id) AS session FROM g),\nn AS (SELECT session, COUNT(*) AS k FROM s GROUP BY session)\nSELECT COUNT(*), MAX(k) FROM n;",
+  "ordered": false,
+  "no": 28,
+  "exp": {
+   "cols": [
+    "COUNT(*)",
+    "MAX(k)"
+   ],
+   "rows": [
+    [
+     10,
+     4
+    ]
+   ]
+  }
+ }
+]

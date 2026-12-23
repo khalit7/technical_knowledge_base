@@ -1,0 +1,72 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="rd-nav">
+<a href="#sw-start">Start</a><a href="#sw-win">1 Window functions</a><a href="#sw-rank">2 RANK, ROW_NUMBER</a><a href="#sw-with">3 WITH</a><a href="#sw-rec">4 Recursive queries</a><a href="#sw-write">5 INSERT, UPDATE, DELETE</a><a href="#sw-ups">6 Upsert</a><a href="#sw-once">7 Idempotent write</a><a href="#sw-inj">8 Parameters</a><a href="#sw-check">9 Checking SQL</a><a href="#sw-try">Exercise</a><a href="#sw-end">Summary</a><a href="#sw-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="sw-start">
+<h2>The charge was sent. Did it arrive?</h2>
+<p><b>Where we are.</b> In {{lesson 1|n:3ef5c17b0d0d813980dcd474e19f6c3f}} you asked tables questions: filter, join, group, add up. Two things were missing. GROUP BY gives one row per chat, and the messages are gone. And you only read: nothing was written.</p>
+<p><b>The problem.</b> A user pays for the model's replies with <b>credits</b>, the money of our chat product. Karim has 90. A reply has just cost him 32: it is 16 <b>tokens</b> long (the pieces of text a model reads and writes), at 2 credits each. (It is message 8; the tables do not show its length yet.) The program sends this charge to the database, and then the network drops. No answer comes back, neither "done" nor "failed".</p>
+<p>So the program sends the charge again. Has Karim 58 credits now, or 26?</p>
+<p>With the charge as most people first write it, the program cannot tell. If the first one was lost on the way, the second one is needed: 90 − 32 = 58. If only the <i>answer</i> was lost, Karim has paid twice: 26. Not sending it again is no better, because then the reply may be free. And reading the balance first does not settle it: other charges may have changed it in the meantime.</p>
+<p><b>At the end you can</b> ask for totals beside the rows, build a long query from steps that you can check, write to a table so that a repeat does no harm, and test SQL that a language model wrote before you believe it.</p>
+<nav class="sw-core" aria-label="This lesson's core ideas"><b>This lesson's 9 core ideas:</b>
+<ol><li><a href="#sw-win">Window functions</a></li><li><a href="#sw-rank">RANK and ROW_NUMBER</a></li><li><a href="#sw-with">WITH</a></li><li><a href="#sw-rec">Recursive queries</a></li><li><a href="#sw-write">INSERT, UPDATE and DELETE</a></li><li><a href="#sw-ups">Upsert</a></li><li><a href="#sw-once">The idempotent write</a></li><li><a href="#sw-inj">Parameters</a></li><li><a href="#sw-check">Checking SQL you did not write</a></li></ol></nav>
+<p><b>How to use this page.</b> As in lesson 1: PostgreSQL's answer stands under each query, and the button runs it in a small SQLite database inside the page. Every run starts from fresh tables, so you can delete everything.</p>
+<details class="sw-why"><summary>All five tables, to look things up</summary>
+<p class="small">NULL marks a cell without a value. <code>reply_to</code> is the id of the message that a message answers; NULL there means that it opens the chat. The token count of message 8 has not arrived yet.</p>
+<!--table:messages:id,chat_id,reply_to,sender,body,tokens,sent_at-->
+<!--table:chats:id,user_id,model_id,title-->
+<!--table:users:id,user_name,tier,city-->
+<!--table:models:id,model_name,credits_per_token-->
+<!--table:credits:user_id,balance-->
+<p class="small">Left out here: <code>email</code>, <code>country</code> and <code>joined_on</code> in users, <code>started_at</code> in chats. <code>balance</code> is what a user has left.</p></details>
+<p class="small">You need lesson 1. Closed boxes are optional.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sw-ttl">Two different accidents look the same to the program</div>
+<div class="sw-fig" id="sw-f0"></div>
+<p class="sw-cap">Top: the charge is lost on the way there, and Karim still has 90. Bottom: the charge arrives and he has 58, but the answer is lost on the way back. The program hears nothing in both.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="sw-c1">
+<div class="sw-ttl">Each row adds up the rows before it and itself</div>
+<div class="sw-fig" id="sw-f1"></div>
+<div class="an-ctl" id="sw-k1"></div>
+</div></div></div><div class="s3L">
+<section id="sw-win">
+<h2><span class="num">1</span>Window functions: how do you get a total and keep the rows?</h2>
+<p class="sw-def">A <b>window function</b> computes a value for each row from a group of rows around it, and keeps every row. You recognise it by the word <b>OVER</b>.</p>
+<p>The product wants to show, beside each message, how long the chat is up to there, as it is stored. (What the model reads can be shorter: section 4.) First what you know, GROUP BY:</p>
+<!--sql:group1-->
+<p>The total is right, and the four messages are gone. Now the same SUM with OVER:</p>
+<!--sql:running1-->
+<p>Four rows in, four rows out. <code>OVER (ORDER BY id)</code> says: put the rows in the order of their ids, and for each one add up everything from the first row to this one.</p>
+<ol class="sx" id="sx-1">
+<li><b>The four rows of chat 1</b>, in the order of their ids. Each bar is as long as the message's tokens.</li>
+<li><b>Message 1</b> sees only itself: 6.</li>
+<li><b>Message 2</b> sees messages 1 and 2: 6 + 18 = 24.</li>
+<li><b>Message 4</b> sees three rows: 6 + 18 + 18 = 42.</li>
+<li><b>Message 6</b> sees all four: 42 + 4 = 46, the number that GROUP BY gave.</li>
+</ol>
+</section>
+</div></div>
+
+<section id="sw-win2">
+<h3>PARTITION BY: start again for each chat</h3>
+<p>Take the WHERE away, and the sum would run on from chat to chat: message 3 belongs to chat 2, and it would get 6 + 18 + 5 = 29. <b>PARTITION BY</b> divides the rows into groups, and the sum starts again in each one:</p>
+<!--sql:running_all-->
+<p>Chat 2 starts at 5, chat 3 at 14, chat 4 at 12. Message 8 has no token count yet. SUM skips NULL, as in lesson 1, so its total stays at 12.</p>
+<p>There are two ORDER BYs here, and they do different work. The one at the end only sorts the answer. The one inside OVER changes <i>what is summed</i>: with it, the rows up to this one; without it, the whole group, and each message of chat 1 gets the whole 46.</p>
+<details class="sw-why"><summary>Why can a running sum jump over a value? (equal values in ORDER BY)</summary>
+<p>Order the four messages by <code>tokens</code> instead of <code>id</code>:</p>
+<!--sql:by_tokens-->
+<p>Messages 2 and 4 both have 18 tokens, and both show 46. "Up to here" includes all rows that are equal in the order, and these two are. Add a column that decides, <code>OVER (ORDER BY tokens, id)</code>, and message 2 shows 28. The {{Advanced tab|#t-adv}}, A4, tells you more about which rows a window sees.</p></details>
+<details class="sw-why"><summary>How do you get the row before? (LAG)</summary>
+<p>Some window functions do not add up; they fetch. <code>LAG(id)</code> returns the id of the row just before this one:</p>
+<!--sql:lag-->
+<p>The first message of each chat has nobody before it, so it gets NULL. Look at message 4. The one before it is message 2, but it <i>answers</i> message 1: the user asked for a second answer to the same question. Section 4 is about that difference.</p></details>
+<div class="sw-chk"><b>Check yourself.</b> You want each message's share of its chat: its tokens divided by the chat's total. Which OVER gives you that total?<details><summary>Show the answer</summary><p><code>SUM(tokens) OVER (PARTITION BY chat_id)</code>, without an ORDER BY inside. For message 2 that is 18 of 46.</p></details></div>
+<div class="sw-recap"><div class="k">So far</div><p>GROUP BY folds rows together; OVER writes the result beside each of them. <b>Next:</b> which message is the longest in each chat, and what if there are two?</p></div>
+</section>

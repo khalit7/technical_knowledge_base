@@ -1,0 +1,123 @@
+<div class="s3sp"><div class="s3L">
+<section id="sw-check">
+<h2><span class="num">9</span>Checking SQL you did not write: when do you believe the answer?</h2>
+<p class="sw-def">SQL from a language model can run without an error and still not answer <i>your</i> question. A few cheap <b>checks</b> show you the mistakes that this course has met so far.</p>
+<p>Somebody asks an assistant: "For every user, how many credits are left and how many tokens were used? Heaviest user first." Back comes this query. (We wrote it ourselves, with mistakes that are easy to make.)</p>
+<!--sql:wrong-->
+<p>No error, sensible names, sorted as asked. (The tables are fresh again: message 8 has no count, and Karim has 90.) Six questions find its mistakes without a hint.</p>
+<ol>
+<li><b>One row per what?</b> Count the rows after each join: <code>SELECT COUNT(*) FROM users JOIN ...</code>, one join more each time.
+<div class="tw"><table class="sw-t"><thead><tr><th>tables joined so far</th><th class="n">rows</th><th>one row per</th></tr></thead><tbody>
+<tr><td>users</td><td class="n">4</td><td>user</td></tr><tr><td>and credits</td><td class="n">4</td><td>user</td></tr><tr><td>and chats</td><td class="n">5</td><td>chat</td></tr><tr><td>and messages</td><td class="n">8</td><td>message</td></tr></tbody></table></div>
+A balance is a fact about a user, and it is added up once per message. Emma has five messages: 5 × 500 = 2,500. It is the fan-out of lesson 1. The tokens are right: they are facts about messages.</li>
+<li><b>Who is missing?</b> The question said "every user". Four users exist, three are in the answer. Oskar has no chat, so the join lost him.</li>
+<li><b>Where is NULL?</b> 8 messages, 7 with a token count. Karim's 12 is not final, and the answer does not say so.</li>
+<li><b>What if two are equal?</b> Today 51, 14 and 12 all differ. Tomorrow two users may be equal, and their order would be left to chance. Add <code>users.id</code> to the ORDER BY.</li>
+<li><b>Which total do you know already?</b> The three balances add up to 2,500 + 240 + 180 = 2,920. The table credits has 980 in all. So something is wrong; questions 1 and 2 found what. (Without the repeats it would be 500 + 240 + 90 = 830, and Oskar's 150 is missing.) If you know no total, work out one user by hand: Karim has 90, not 180.</li>
+<li><b>Is it what was asked?</b> Compare each filter, each date and the meaning of each column with the question. Here "used" counts the user's own messages and the replies. Only the person who asked can say whether that was meant.</li>
+</ol>
+<details class="sw-why"><summary>One query that answers the first three questions</summary>
+<!--sql:count_rows-->
+<p>Eight rows, three of four users, seven token counts.</p></details>
+<p>The repair is the method of section 3. First a step that has one row per user, then a join that cannot repeat anything:</p>
+<!--sql:repaired-->
+<p>The step named <code>used</code> has one row per user, so each user meets at most one of them, and the balances add up to 500 + 240 + 90 + 150 = 980. Oskar is there with 0 tokens, which is true: he has written nothing.</p>
+<h3>Two limits that do not depend on your eyes</h3>
+<p>Checks can miss something, so let such SQL run under a login that can do little harm. In PostgreSQL a login is called a <b>role</b>:</p>
+<!--role:delete,slow-->
+<p><b>Read only.</b> The role was given SELECT on five tables. A DELETE that slipped into the generated SQL is refused, whatever the prompt said. Grant only the tables that the assistant may see.</p>
+<p><b>A time limit.</b> <code>statement_timeout</code> stops each statement after two seconds. (<code>pg_sleep(10)</code>, which waits ten seconds, stands for a heavy query.) So one bad query does not keep the server busy for the others. The value set here is only a default, which the role itself may change. So the program sets the limits at each connect (box below).</p>
+<p>Both limit the <i>damage</i>. They do not make an answer right. And they do not keep one user's rows from another: this role can read every balance (row-level security, lesson 3, Advanced).</p>
+<details class="sw-why"><summary>How do you set the time limit so that the SQL cannot lift it?</summary>
+<p>As report_reader we sent <code>SET statement_timeout = 0</code>, and it worked. So did <code>ALTER ROLE report_reader SET statement_timeout = 0</code>: a role may change its own defaults. After that, even a <i>new</i> connection had no limit, and <code>pg_sleep(3)</code> ran to its end.</p>
+<p>So let your program set the limits each time it connects:</p>
+<pre class="sw-code">psycopg.connect(address, autocommit=True, options=
+  "-c statement_timeout=2s"
+  " -c default_transaction_read_only=on")</pre>
+<p>With these options <code>pg_sleep(3)</code> was stopped after all, and the ALTER ROLE was refused: <code>cannot execute ALTER ROLE in a read-only transaction</code>. Open a new connection for each generated query, and let it carry one statement only. Otherwise the text could be <code>SET statement_timeout = 0; SELECT pg_sleep(3)</code>: sent with <code>conn.execute(text)</code>, it ran to its end. With <code>conn.execute(text, prepare=True)</code> the server refuses more than one: <code>cannot insert multiple commands into a prepared statement</code>. The permissions are different: the role cannot give itself more.</p>
+<p>What an agent with tools may do is the subject of {{Agent security|n:3f15c17b0d0d81ad9fb7d1dd74217335}}, and how a model is led to good SQL that of {{GraphRAG and structured retrieval|n:3f85c17b0d0d81e2bb4cdbb749e48a5a}}.</p></details>
+<p><b>The tempting wrong idea</b> is to ask the model whether its query is right. The number 980 does not depend on anybody's opinion.</p>
+<div class="sw-recap"><div class="k">So far</div><p>Six questions for the answer, two limits for the login. They serve for a colleague's SQL too.</p></div>
+<p class="sw-src">Sources for sections 1 to 9: the PostgreSQL 18 documentation, {{window functions|https://www.postgresql.org/docs/18/tutorial-window.html}}, {{sorting and NULL|https://www.postgresql.org/docs/18/queries-order.html}}, {{WITH queries|https://www.postgresql.org/docs/18/queries-with.html}}, {{RETURNING|https://www.postgresql.org/docs/18/dml-returning.html}}, {{INSERT and ON CONFLICT|https://www.postgresql.org/docs/18/sql-insert.html}}, {{the time limits|https://www.postgresql.org/docs/18/runtime-config-client.html}}, {{ALTER ROLE|https://www.postgresql.org/docs/18/sql-alterrole.html}}; {{PostgreSQL 19 release notes|https://www.postgresql.org/docs/19/release-19.html}}; psycopg, {{passing parameters|https://www.psycopg.org/psycopg3/docs/basic/params.html}}, {{transactions|https://www.psycopg.org/psycopg3/docs/basic/transactions.html}}. All answers: <code>src/lesson/queries.py</code> on PostgreSQL 18.7.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sw-ttl">Each join changes what one row stands for</div>
+<div class="sw-fig" id="sw-f9"></div>
+<p class="sw-cap">The rows after each join of the wrong query. Emma's rows are filled; each carries her full balance of 500. One row after two tables, two after chats, five after messages: 2,500. Oskar (O) drops out when chats are joined.</p>
+</div></div></div></div>
+
+<section id="sw-try">
+<h2>Exercise: two questions and a delete</h2>
+<p>Write each one yourself before you open the solution.</p>
+<ol>
+<li><b>The latest message of each chat</b>: chat_id, id and sender, one row per chat.</li>
+<li><b>Each user's share</b> of all counted tokens, in percent. Name the steps. (Hint: <code>SUM(total) OVER ()</code>, with nothing in the brackets, sees all rows.)</li>
+<li><b>Karim deletes the chat "Money back".</b> <code>DELETE FROM chats WHERE id = 4;</code> is refused. Why, and what do you write?</li>
+</ol>
+<div id="sw-lab"></div>
+<details class="sw-why"><summary>Solution 1: the latest message of each chat</summary>
+<!--sql:x_latest-->
+<p>Four rows for four chats with messages. ROW_NUMBER, because one row per chat was asked for.</p></details>
+<details class="sw-why"><summary>Solution 2: each user's share</summary>
+<!--sql:x_share-->
+<p>51 of 77 is 66.2%. The three add up to 100, apart from rounding: a total you know in advance. Write <code>100.0</code> with a point. Two whole numbers divided by each other give a whole number, and <code>51 / 77</code> is 0. Here PostgreSQL would manage without the point, because its SUM of a SUM is a decimal number already; SQLite would not.</p></details>
+<details class="sw-why"><summary>Solution 3: deleting a chat with messages</summary>
+<p>Its messages 7 and 8 point to it, and the foreign key protects them. Delete them first, all in one transaction. (Message 8 answers message 7, yet one DELETE can remove both: the rule is checked at the end of each statement, not only at COMMIT.) <b>Careful, this removes data for good:</b></p>
+<!--sql:x_delete-->
+<p>Look at the rows before you COMMIT: two messages and one chat. (Lesson 3 shows a foreign key that deletes the messages by itself.)</p></details>
+<p>More practice: the {{Exercises lab|#t-ex}} has 15 graded exercises on a larger, older copy of the data.</p>
+</section>
+
+<section id="sw-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> keep the rows beside a total, check a query step by step, write so that a repeat does no harm, and test an answer.</p>
+<p><b>The puzzle, answered.</b> <i>Has Karim 58 credits, or 26?</i> With <code>balance = balance - 32</code> it depends on which way the network failed. If the charge carries the id of its message, and that id may exist only once, he has 58 however often it is sent.</p>
+<p><b>This lesson's 9 core ideas:</b></p>
+<div class="tw"><table class="sw-t"><tbody>
+<tr><td><b>1 Window functions</b></td><td>A value for each row from the rows around it; every row stays. Chat 1 so far: 6, 24, 42, 46. PARTITION BY starts again per group.</td></tr>
+<tr><td><b>2 RANK and ROW_NUMBER</b></td><td>With a tie, RANK keeps both (5 rows), ROW_NUMBER one per chat (4 rows). Place inside, filter outside. NULLS LAST.</td></tr>
+<tr><td><b>3 WITH</b></td><td>Named steps that can each be run: 8, 4, 4, 2 rows. The step in the middle showed that Karim was counted only by half.</td></tr>
+<tr><td><b>4 Recursive queries</b></td><td>A start, then one step repeated until it finds no row: 6, 4, 1. That is what the model must read.</td></tr>
+<tr><td><b>5 INSERT, UPDATE and DELETE</b></td><td>No WHERE means all rows. Without BEGIN a statement counts at once. SELECT first, then BEGIN, write, read the number of rows, COMMIT or ROLLBACK. RETURNING shows the rows.</td></tr>
+<tr><td><b>6 Upsert</b></td><td>ON CONFLICT (key) DO UPDATE: 12, then 28. Sent once more, 44: the key does not know a repeat.</td></tr>
+<tr><td><b>7 The idempotent write</b></td><td>Twice has the same result as once. An id that may exist only once, written in the same transaction as the change, and the change only if a row came back: 58.</td></tr>
+<tr><td><b>8 Parameters</b></td><td>Values travel apart from the SQL. Pasted, <code>' OR '1'='1</code> returned all 5 chats; as a parameter, none.</td></tr>
+<tr><td><b>9 Checking SQL you did not write</b></td><td>One row per what? Who is missing? NULL? Ties? A total you know (980, not 2,920)? Is it what was asked? Then a read-only role and a time limit.</td></tr>
+</tbody></table></div>
+<p class="sw-slogan">Name the steps; then check each one.</p>
+<details class="sw-why"><summary>What do you want, so what do you write? (a table to come back to)</summary>
+<div class="tw"><table class="sw-t"><thead><tr><th>you want</th><th>write</th><th>section</th></tr></thead><tbody>
+<tr><td>a running total</td><td><code>SUM(x) OVER (PARTITION BY ... ORDER BY ...)</code></td><td>1</td></tr>
+<tr><td>the top one per group, ties included</td><td><code>RANK()</code> inside, <code>place = 1</code> outside</td><td>2</td></tr>
+<tr><td>exactly one row per group</td><td><code>ROW_NUMBER()</code> with an order that decides, <code>place = 1</code> outside</td><td>2</td></tr>
+<tr><td>a chain or a tree</td><td><code>WITH RECURSIVE</code></td><td>4</td></tr>
+<tr><td>insert, or add to what is there</td><td><code>ON CONFLICT (key) DO UPDATE</code></td><td>6</td></tr>
+<tr><td>a write that may be repeated</td><td>an id as primary key, <code>ON CONFLICT DO NOTHING</code>, and the change only if a row came back</td><td>7</td></tr>
+</tbody></table></div></details>
+<details class="sw-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="sw-t"><tbody>
+<tr><td>OVER, PARTITION BY</td><td>marks a window function; the groups in which it starts again</td></tr>
+<tr><td>common table expression (CTE)</td><td>a named step of a query, written with WITH</td></tr>
+<tr><td>UNION ALL</td><td>puts the rows of one query under those of another</td></tr>
+<tr><td>RETURNING</td><td>sends back the rows that a statement has written or deleted</td></tr>
+<tr><td>BEGIN, COMMIT, ROLLBACK</td><td>open a transaction; make its changes count; undo them</td></tr>
+<tr><td>excluded</td><td>in ON CONFLICT DO UPDATE: the row that could not be inserted</td></tr>
+<tr><td>idempotent</td><td>twice has the same result as once</td></tr>
+<tr><td>SQL injection</td><td>input that is pasted into a query and changes its meaning</td></tr>
+<tr><td>role</td><td>a login of the database, with its own permissions</td></tr>
+<tr><td>statement_timeout</td><td>the time after which PostgreSQL stops a statement</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> We used five tables, and needed two more on the way, <code>daily_usage</code> and <code>charges</code>. How do you decide which tables should exist, and how do you change them while the product is running? That is lesson 3, Data modelling.</p>
+</section>
+
+<section id="sw-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="sw-qa"><summary>How do you get the top one per group, for example each user's latest chat?</summary><p>Number the rows inside each group with <code>ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY started_at DESC, id DESC)</code>, name that step, and keep number 1 outside. It needs two levels, because a window function is not allowed in WHERE. Then say what should happen with ties and with NULL.</p></details>
+<details class="sw-qa"><summary>RANK or ROW_NUMBER?</summary><p>RANK gives equal rows the same place, so "place 1" can be several rows. ROW_NUMBER gives each row its own number, so there is exactly one. Take RANK if ties are part of the answer, ROW_NUMBER if the screen has room for one. With ROW_NUMBER, add a unique column to its ORDER BY, or the winner of a tie is left to chance.</p></details>
+<details class="sw-qa"><summary>How do you make a retry safe?</summary><p>Give the operation an id before the first attempt and reuse it. Store the id under a primary key, in the same transaction as the change: INSERT ... ON CONFLICT DO NOTHING, and make the change only if a row was inserted. A repeat then finds the id and does nothing. Checking first with a SELECT is not enough, because two attempts can check at the same moment.</p></details>
+<details class="sw-qa"><summary>How do you stop SQL injection?</summary><p>With parameters: the text of the query is fixed, and the values are sent separately, so they are only values. Not by removing quotes from the input. Names of tables and columns cannot be parameters; take them from a list in the code. And let the program log in with a role that has only the permissions it needs, so that a mistake costs less.</p></details>
+<details class="sw-qa"><summary>How would you check SQL that an LLM wrote?</summary><p>I ask what one row of the result stands for, and count the rows after each join. I look for missing groups, for NULL and for ties. I compare one total with a number from another source, and the filters, dates and meanings with the question. The query runs as a read-only role that sees only the tables it needs, with a time limit set at each connect. That limits the damage; it does not make the answer right.</p></details>
+<details class="sw-qa"><summary>An UPDATE changed far more rows than you wanted. What now, and what next time?</summary><p>If the transaction is still open: ROLLBACK. If it is committed, or there was no BEGIN, ROLLBACK cannot bring the old values back; they must come from a copy, and lesson 11 is about that. Next time: run the condition as a SELECT, open a transaction, compare the number of changed rows with what the SELECT showed, and only then COMMIT.</p></details>
+</section>
+</div>

@@ -1,0 +1,89 @@
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="sw-c7">
+<div class="sw-ttl">Sent three times, charged once</div>
+<div class="sw-fig" id="sw-f7"></div>
+<div class="an-ctl" id="sw-k7"></div>
+</div></div></div><div class="s3L">
+<section id="sw-once">
+<h2><span class="num">7</span>The idempotent write: how do you make a retry safe?</h2>
+<p class="sw-def">A write is <b>idempotent</b> if doing it twice leaves the same result as doing it once.</p>
+<p>First the charge as most people write it, sent twice:</p>
+<!--sql:pay_twice-->
+<p>Karim paid 64 for a reply that costs 32. "Take away 32" adds up with each repeat. Nothing in the statement says <i>which</i> charge it is, so the second one looks new.</p>
+<p><b>The repair: give the charge a name, and write the name down.</b> Each reply is charged once, so the id of the message can be the name. A table keeps the charges that were made, with that id as its primary key:</p>
+<!--sql:create_charges-->
+<p>(REFERENCES is the foreign key of lesson 1: the message must exist.) Now each attempt is one transaction. It first writes the charge down, and a conflict does nothing. Only if a row came back does it take the credits:</p>
+<!--sql:charge_sql-->
+<p class="sw-warn"><b>Careful: the first block, sent twice, charges twice.</b> The SQL does not decide here; whoever sends it does. (A box below: one statement that does both.)</p>
+<ol class="sx" id="sx-7">
+<li><b>Before.</b> No charge written down, 90 credits.</li>
+<li><b>First attempt.</b> The charge is written down, and 32 credits go: 58. Suppose the answer is lost now.</li>
+<li><b>Second attempt.</b> The INSERT returns <b>no rows</b>, because message 8 is in the table already. So no UPDATE: still 58.</li>
+<li><b>Third attempt.</b> The same, however often it is sent.</li>
+</ol>
+<p><b>The puzzle, solved.</b> The program still does not know what happened to its first charge. It no longer has to. It sends the charge again until an answer comes, and Karim has 58. (Boxes below: one real retry, and what if no answer comes.)</p>
+<p>Three things must be right, or the repair does not work:</p>
+<ul>
+<li><b>The name is chosen before the first attempt</b> and stays the same for all of them. A new random id for each attempt would make every attempt a new charge.</li>
+<li><b>Both writes are in one transaction.</b> Otherwise a crash between them leaves a charge written down and never taken.</li>
+<li><b>The database guards the name</b>, through the primary key. A SELECT before the INSERT is not enough: two attempts can look at the same moment, and both find nothing.</li>
+</ul>
+<p><b>The tempting wrong idea</b> is to send the result, <code>SET balance = 58</code>. It can be repeated, but if Karim buys 100 credits in between, the second one wipes them out. It is the lost update of lesson 0: a finished number, worked out from an old reading.</p>
+<h3>The same in a program</h3>
+<p><b>psycopg</b> is the library that sends SQL to PostgreSQL. <code>autocommit=True</code> is the rule of section 5: each statement counts at once, unless it stands inside <code>conn.transaction()</code>. That sends BEGIN, then COMMIT at the end, or ROLLBACK if an error came up. Each <code>%s</code> is an empty place for a value (section 8), and <code>fetchone()</code> gives the first row, or None.</p>
+<!--py:retry-->
+<p><code>return False</code> leaves the block without an error, so COMMIT is sent, with nothing written. If the UPDATE did not change exactly one row (section 5's habit), the error undoes the charge as well. (It needs the table <code>charges</code>, and the database's address as its argument.)</p>
+<p><b>Keep <code>autocommit=True</code>, and call <code>charge()</code> outside any other transaction.</b> Without it, the library has already opened a transaction at the first query, even a SELECT. Then <code>conn.transaction()</code> is only a part of that one, and its end is not a COMMIT. A later <code>conn.close()</code> undoes the charge (leaving the <code>with psycopg.connect(...)</code> block normally would commit it).</p>
+<details class="sw-why"><summary>One real retry: the answer is lost, the program tries again</summary>
+<p>We put a small relay between the program and PostgreSQL. It passed everything on, until the server answered the first COMMIT. That answer it threw away, and it cut the connection. So the charge had been made (58 credits, one row in <code>charges</code>), and the program did not know. This is the program:</p>
+<!--py:reconnect-->
+<p>The cut arrives as an <code>OperationalError</code>. That class also covers other failures, such as a wrong password, so the program prints the error. Then it waits a little, connects again and calls <code>charge()</code> with the same message id. It gets False: the charge was there already. The <code>else</code> belongs to the <code>for</code>: it runs only if no attempt reached <code>break</code>. With a wrong database name the program printed the cause five times and ended with exit code 1. A reply that stays without a charge is found by the query in the box "What if no answer comes?".</p></details>
+<details class="sw-why"><summary>What goes wrong without autocommit=True?</summary>
+<p>We tried it: first <code>SELECT 1</code>, which opened a transaction, then <code>charge()</code>. Inside the open transaction, <code>conn.transaction()</code> only set a mark (a savepoint), and <code>charge()</code> returned True. Then we called <code>conn.close()</code>. That undid the open transaction: Karim still had 90, and <code>charges</code> was empty. With the same two calls inside <code>with psycopg.connect(...)</code>, he had 58, because the end of that block sends COMMIT if no error came up. So the mistake may stay hidden for a while. The charge is also undone when <code>charge()</code> is called inside a transaction that fails later.</p></details>
+<details class="sw-why"><summary>Why one transaction? A charge that fails halfway</summary>
+<p>Suppose the charge is 200, more than Karim has. The rule in the table credits, that a balance is not below 0, refuses the UPDATE. By then the INSERT into charges has run:</p>
+<!--sql:too_much-->
+<p>After the ROLLBACK there are 0 charges in the table: both writes are undone, not only the one that failed. The charge can be tried again when Karim has bought credits. Without the transaction it would stand in the table as paid.</p></details>
+<details class="sw-why"><summary>Why does it also work when two attempts arrive at the same moment?</summary>
+<p>We tried it with two open sessions. The first one inserted the charge and had not committed yet. The second one sent the same INSERT, and PostgreSQL made it wait. When the first one committed, the second went on and got no row back. When we ended the first one with ROLLBACK instead, the second one inserted its row. This is PostgreSQL's normal setting, called READ COMMITTED; under a stricter one the second can get an error and must try again. Lesson 9 is about requests that meet.</p></details>
+<details class="sw-why"><summary>What if no answer comes, or the program dies?</summary>
+<p><b>The retry waits.</b> If the network breaks between INSERT and COMMIT, the server may not notice for a long time. The first transaction stays open, and the retry waits for it, as above. Nothing is charged twice, but no answer comes either. The setting <code>idle_in_transaction_session_timeout</code> (off by default) ends a connection that is silent for too long inside a transaction. We set it to 4 seconds: the server ended the first connection, and the waiting retry inserted its row. The keepalive settings, with which the server asks whether the other side is still there, help as well.</p>
+<p><b>The program dies.</b> An open transaction is undone, but somebody must still try again. Because the charge carries the message's id, you can find the replies without one, here those since 3 March:</p>
+<!--sql:uncharged-->
+<p>It is the LEFT JOIN with IS NULL of lesson 1. Run it regularly and charge what it finds, once its tokens are known; if one of them was just being charged, the repeat does no harm.</p></details>
+<details class="sw-why"><summary>The same charge as a single statement (PostgreSQL)</summary>
+<p>A step of WITH may write, and the next step may use what it returns. If the INSERT returns no row, the UPDATE finds nothing to do:</p>
+<!--sql:one_statement-->
+<p>Sent three times, it answers <code>UPDATE 1</code>, <code>UPDATE 0</code>, <code>UPDATE 0</code>, and the balance is 58.</p>
+<p>If the caller needs the old answer back and not only "done already", store the answer beside the id. (PostgreSQL 19, from November 2026, can return the row that was there: ON CONFLICT DO SELECT.)</p></details>
+<div class="sw-ml"><div class="k">In a real system</div><p>A payment service may tell your program about the same payment twice; the id that it sends with it is your key. How ids travel between services is taught in system design: {{Slow work, section 4|n:3ef5c17b0d0d81aebf91df927f215b6e}}.</p></div>
+<div class="sw-chk"><b>Check yourself.</b> Make the usage counter of section 6 safe as well: the same 16 tokens must not count twice. What do you need?<details><summary>Show the answer</summary><p>A name for each message that was counted, for example a table <code>counted_messages</code> with <code>message_id</code> as its primary key. In one transaction: insert the id with ON CONFLICT DO NOTHING, and run the upsert only if a row came back.</p></details></div>
+<div class="sw-recap"><div class="k">So far</div><p>A change gets an id that may exist only once, and both are written together. <b>Next:</b> in the Python code, the values went in through <code>%s</code>. Why so carefully?</p></div>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sw-inj">
+<h2><span class="num">8</span>Parameters: how do you keep a user's text out of your SQL?</h2>
+<p class="sw-def">A <b>parameter</b> is a value that travels to the database separately from the text of the query. Without it, a user's input can change the query itself: <b>SQL injection</b>.</p>
+<p>Karim searches his chats by title. The program knows that he is user 2, and puts what he types between the quotes. For <code>Money back</code> it sends:</p>
+<!--sql:inj_ok-->
+<p>Then somebody types <code>' OR '1'='1</code> into the same field. The program puts that between the quotes too:</p>
+<!--sql:inj_bad-->
+<p>All five chats, those of Emma and Lucia too. The first quote that was typed closed the text, and what came after it became SQL. AND binds before OR, so the condition now reads: "his chat with an empty title, <i>or</i> '1' equals '1'". The second half is true for every row.</p>
+<p>The same thing happens without bad intent. The title <code>Karim's trip</code> contains a quote, and the query ends in a syntax error.</p>
+<h3>The repair</h3>
+<p>Do not search the input for bad characters. Send it separately. Here are both ways in Python, with the same three inputs:</p>
+<!--py:inject-->
+<p>With a parameter, PostgreSQL receives the query with an empty place in it, and beside it the value. By then it is settled what the query means. Whatever the value contains, it is only compared with titles. So the trick finds nothing, and the apostrophe does no harm.</p>
+<p>In psycopg the place is written <code>%s</code>, without quotes around it, and the values come as a second argument. It looks like Python's own formatting, and that is the danger: an f-string, or <code>%</code> instead of the comma, pastes the value into the text.</p>
+<p><b>What a parameter cannot be</b> is the name of a table or a column, or the word DESC: the meaning of the query is settled before the value arrives. <code>ORDER BY %s</code> even runs, but it does not sort by the column. If a user may choose the column to sort by, compare the choice with a list in your code, and use the entry from the list.</p>
+<div class="sw-ml"><div class="k">In an AI product</div><p>When a model calls a tool of yours, such as <code>search_chats(title)</code>, the title is text from outside, like a form field: the model may have read it in a document in which somebody planted text for it. Pass it as a parameter, and take the user's id from the login, not from the model.</p></div>
+<div class="sw-recap"><div class="k">So far</div><p>The query is yours, the values are theirs, and they travel apart. <b>Next:</b> what if the whole query comes from a model?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sw-ttl">The same input, once pasted, once as a parameter</div>
+<p class="sw-cap" style="margin:0 0 8px">Pick an input or type one. Both queries run live in the page.</p>
+<div class="seg" id="sw-s8"><button data-m="Money back" class="on">Money back</button><button data-m="' OR '1'='1">' OR '1'='1</button><button data-m="Karim's trip">Karim's trip</button></div>
+<label class="small">Title to search for: <input id="sw-in8" type="text" value="Money back" spellcheck="false" autocapitalize="off" autocomplete="off"></label>
+<div class="sw-fig" id="sw-f8" aria-live="polite"></div>
+</div></div></div></div>

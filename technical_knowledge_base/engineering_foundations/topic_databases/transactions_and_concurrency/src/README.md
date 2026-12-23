@@ -1,5 +1,16 @@
 # Source of the page
 
+`bash build.sh` writes `../index.html`. **Everything below the first section describes the page before 2026-12-23**; its "Reading" is the Advanced tab now, and `20_read_*` there is `30_tab_adv_*` here.
+
+## Rebuilt as lesson 9 (2026-12-23)
+- **Round 1 of review (2026-12-23)**: the refusal reasoned out by both orders; the two conditions under their own headings; autocommit explained in section 1; reservations with `created_at`, the clean-up job and the outbox (`lesson9/reserve.sql`, `lesson9/outbox.sql`), all run; A4 and A9 corrected. The Jepsen, VLDB, MySQL and GoCardless quotations were compared with their sources again (MySQL's manual in Oracle's own copy).
+- **Reading** is new: `20_read_a.html` (opening, 1, 2), `20_read_b` (3, 4), `20_read_c` (5, 6), `20_read_d` (7, 8, real system, summary, interview). Ids start with `ti-`. Plan and time: `lesson_plan.md`; words in order: `terms.json`.
+- **Runs**: `lesson9/measure.py` (PostgreSQL 18.7 through the course's `src/world`; 10 s) writes `lesson9/l9.json`. Each run with two sessions is played three times with the same record, and once more with a third session that asks after each step what is committed. The page prints `lesson9/retry_charge.py` and `lesson9/reserve.sql` as they ran.
+- **Figures**: `51_js_ti_figs.js` draws nine steppers from `50_js_ti_data.js` (written by `lesson9/build_data.py`; do not edit) with the world's `DBW.timeline`, and two static bars. `03_ti_css.html` is lesson 4's stylesheet with this page's prefix.
+- **Advanced**: the whole former Reading, ids and figures kept, sections numbered A1 to A11, each with a line saying what it was and which lesson owns it. Its scripts sit between `22_js_adv_on.js` and `28_js_adv_off.js`, so they draw with that tab. Text corrected against the PostgreSQL 18 manual: what an open read-only transaction holds back; "completed" for "started" in the snapshot's meaning; `xmax` of a lock; HOT and BRIN; space at the end of a file; FOR KEY SHARE; the missing `import psycopg`; retrying a unique violation; PostgreSQL 19's `REPACK (CONCURRENTLY)` and `log_lock_waits`.
+- **Checks**: `lesson9/check_numbers.py` (text against the runs), `lesson9/check_lesson.mjs` (steppers, three widths, reduced motion), `check_ui.mjs` and `check_stages.mjs` (Advanced and the lab), `recompute.py` (Advanced against `inputs/`).
+- **Ledger**: 449 units; 45 former fat units (common mistakes, glossary) have a place again in the lesson or Advanced.
+
 `sh build.sh` writes `../index.html` from `parts/` (HTML parts in name order, each JS part in its own `<script>`, the tab wiring last; `{{text|url}}` links expand, `n:<id>` to Notion).
 
 ## Parts
@@ -93,3 +104,6 @@ The core grew by about five minutes, all of it step lists: Fig. 3's captions wer
 
 ## Ledger, 2026-11-06
 449 units: core 347, depth 37, fat 65; `python3 html_utils/ledger.py check` problems 0. Seven keys re-pointed to the reworded write-skew card and the Fig. 3 introduction (units 117, 118, 120 to 123, 194).
+
+## Review as lesson 9 of the databases course (2026-12-23)
+Two rounds, raw reports in `review/`; the last round scored every section 4 or 5, and the final polish was checked by the expert (one sentence corrected after it). The page was called "Transactions and concurrency"; the folder and the Notion id are unchanged.

@@ -1,4 +1,16 @@
-# Visualisation ideas: Transactions and concurrency
+# Visual ideas
+
+## Lesson 9 (2026-12-23)
+| Idea | Visual | Why |
+|---|---|---|
+| Puzzle | two bars of 90 credits to scale | the missing 50 is a length |
+| Transaction | stepper: request 1's view beside everyone else's | the point is who sees what, and when |
+| Lost update, three repairs, read skew, write skew | recorded two-column timelines, one component | the order of statements is the concept, and the same picture makes the repairs comparable |
+| Model call | sketch of two lock times | a length again |
+
+No 3D: only time and two sessions matter. Not drawn: ACID (a table), the retry loop (its real output says it).
+
+## Visualisation ideas: Transactions and concurrency
 
 What the text needs to be understood: (1) what an interleaving is and how one goes wrong; (2) that the same interleaving behaves differently by level and by database; (3) where row versions and snapshots live, so MVCC is not magic; (4) what locks do to waiting; (5) what correctness costs under load.
 

@@ -1,0 +1,58 @@
+<div class="s3sp"><div class="s3L">
+<section id="sw-write">
+<h2><span class="num">5</span>INSERT, UPDATE and DELETE: how do you write without breaking anything?</h2>
+<p class="sw-def"><b>INSERT</b> adds rows, <b>UPDATE</b> changes cells of rows that are there, <b>DELETE</b> removes rows.</p>
+<p>Oskar starts his first chat:</p>
+<!--sql:insert-->
+<p>The columns in brackets, then one value for each. The answer counts the rows written; the 0 before the count has no meaning today.</p>
+<p>The company that runs the model reports the length of message 8 at last, 16 tokens:</p>
+<!--sql:update-->
+<p>WHERE works as in a SELECT: it picks the rows, and SET says what to write into them. <b>RETURNING</b> sends back the rows as they are after the change, so you need no second query to see what you did. DELETE has the same shape. <b>Careful, it removes rows for good:</b></p>
+<!--sql:delete-->
+<p>Deleting message 1 would be refused: messages 2 and 4 answer it, and their <code>reply_to</code> must not point to nothing. (The foreign key.)</p>
+<h3>The forgotten WHERE</h3>
+<p>What if the last line of the UPDATE is missing? <b>Careful, this overwrites the whole table:</b></p>
+<!--sql:forgot-->
+<p>Eight rows changed, not one. Every message now has 16 tokens, and the total is 8 × 16 = 128 instead of 77 + 16 = 93. SQL sees nothing wrong: without a WHERE, the statement means "all rows", as it does in a SELECT. The old numbers are gone.</p>
+<h3>Look first, then write inside a transaction</h3>
+<p>Two habits protect you. <b>First, look:</b> write the condition as a SELECT and read the rows. If <code>SELECT id, tokens FROM messages WHERE id = 8</code> shows the one row you mean, turn it into an UPDATE with the same WHERE.</p>
+<p><b>Second, leave yourself a way back.</b> A <b>transaction</b> makes several statements count as one (lesson 0). <code>BEGIN</code> opens it. <code>COMMIT</code> makes the changes count, and <code>ROLLBACK</code> undoes them:</p>
+<!--sql:txn-->
+<p>The line <code>UPDATE 8</code> is the alarm. You expected 1, so you write ROLLBACK, and the total is 77 again. (Each box starts from fresh tables, so the 16 from above is not in it.) Had it been 1, you would write COMMIT.</p>
+<p><b>Without BEGIN, each statement is a transaction of its own and counts at once.</b> ROLLBACK can undo only what came after a BEGIN; typed after the mistake, it changes nothing.</p>
+<p>Do not go to lunch between the two. Until you decide, your own session sees the new values and the others still read the old ones (lesson 9), and whoever wants to change one of these rows has to wait (lesson 10).</p>
+<p><b>And the owner's question?</b> With the 16 written down, the query of section 3 names Emma, 47, for 2 March and <b>Karim, 28</b>, for 3 March.</p>
+<div class="sw-chk"><b>Check yourself.</b> Somebody wants to clean up and writes <code>UPDATE messages SET tokens = 0 WHERE tokens = NULL;</code>. What does the database answer?<details><summary>Show the answer</summary><p><code>UPDATE 0</code>. A comparison with NULL is unknown, so WHERE keeps no row. It should be <code>IS NULL</code>. (And 0 would be a false statement about message 8: it is not empty, only not counted.) The number of changed rows gives the mistake away.</p></details></div>
+<div class="sw-recap"><div class="k">So far</div><p>Look, BEGIN, write, read the number of rows, then COMMIT or ROLLBACK. <b>Next:</b> writing a number that may or may not be there already.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sw-ttl">The WHERE decides how many rows you hit</div>
+<div class="sw-fig" id="sw-f5"></div>
+<p class="sw-cap">The column <code>tokens</code> of the eight messages after two UPDATEs. Filled: written. Top: with <code>WHERE id = 8</code>, one row; the sum becomes 77 + 16 = 93. Bottom: without WHERE, eight rows and a sum of 128.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="sw-c6">
+<div class="sw-ttl">The same statement, three times: insert, add, add again</div>
+<div class="sw-fig" id="sw-f6"></div>
+<div class="an-ctl" id="sw-k6"></div>
+</div></div></div><div class="s3L">
+<section id="sw-ups">
+<h2><span class="num">6</span>Upsert: insert, or update if it is there already?</h2>
+<p class="sw-def">An <b>upsert</b> inserts a row, and if a row with the same key is there already, it updates that one instead.</p>
+<p>The product keeps a small table with one row per user and day, and adds to it after each message, so that no screen has to add up all messages:</p>
+<!--sql:create_usage-->
+<p>CREATE TABLE names the columns and their types; NOT NULL forbids an empty cell (more in lesson 3). The <b>primary key</b> is the value that may exist only once, and here it consists of two columns: one row per user <i>and</i> day.</p>
+<p>Karim's first message of the day has 12 tokens. An UPDATE alone answers <code>UPDATE 0</code>: there is no row to add to. An INSERT works, until the second message comes:</p>
+<!--sql:usage_twice-->
+<p>(An INSERT without column names takes them in the table's order; naming them is safer.) A <b>constraint</b> is a rule that the database enforces. This one is called <code>daily_usage_pkey</code>, <i>pkey</i> for primary key: Karim's 3 March is taken. So the first message of the day needs an INSERT and all others need an UPDATE. One statement can be both:</p>
+<!--sql:upsert-->
+<p>INSERT the row. <b>ON CONFLICT</b> names the key: if a row with this user and this day exists, do something else. <b>DO UPDATE SET</b> says what. Two values meet there: <code>daily_usage.tokens</code> is the one in the table, 12, and <code>excluded.tokens</code> is the one that could not be inserted, 16. The sum is 28. (PostgreSQL answers <code>INSERT 0 1</code> whether it inserted or updated.)</p>
+<ol class="sx" id="sx-6">
+<li><b>12 tokens arrive.</b> No row for Karim on 3 March, so INSERT: 12.</li>
+<li><b>16 tokens arrive.</b> The key exists, so UPDATE: 12 + 16 = 28. Correct.</li>
+<li><b>The same 16 arrive again</b>, because a program was not sure. The key exists, so UPDATE: 28 + 16 = <b>44</b>. Wrong, and no error.</li>
+</ol>
+<p>The key says "this user, this day". It cannot say "this message", so the database has no way to notice a repeat. An upsert that <i>sets</i> a value can be repeated, for example <code>SET tokens = excluded.tokens</code> with the day's total, 28 (as long as an older total cannot arrive late). One that <i>adds</i> cannot.</p>
+<div class="sw-recap"><div class="k">So far</div><p>An upsert needs a key to notice the row that is there. The key decides what counts as "the same". <b>Next:</b> give the charge a key of its own.</p></div>
+</section>
+</div></div>

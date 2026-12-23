@@ -1,44 +1,129 @@
-<section id="rd-s1">
-<h2>1. Why transactions: two requests, one balance</h2>
-<p>Ines (user 7, the same user as in the root's SQL playground) has 30 prepaid credits and the chat open in two tabs. Tab A asks for a long answer costing 10 credits; a second later tab B asks for a short one costing 5. The server's "charge a message" code is reasonable on its own:</p>
-<pre class="py">balance = db.execute("SELECT balance FROM credits WHERE user_id = 7")   # 30
-if balance &gt;= cost:
-    reply = call_model(prompt)                                          # seconds
-    db.execute("INSERT INTO messages ...")
-    db.execute("UPDATE credits SET balance = %s WHERE user_id = 7", (balance - cost,))</pre>
-<p>Run twice at once, both copies read 30 before either writes: A writes 30 - 10 = 20, B writes 30 - 5 = 25, and the last write wins. Ines paid 5 credits for 15 credits of answers; nothing failed and nothing was logged. This is the <dfn id="g-lostupdate">lost update</dfn> (the hero's first panel), reproduced on a real Postgres and a real MySQL: final balance <b>25</b> instead of 15 <span class="meas">measured</span>. Each anomaly on this page is one unlucky interleaving of two <dfn id="g-session">sessions</dfn>.</p>
-<p>A <dfn id="g-tx">transaction</dfn> groups statements into one unit: <code>BEGIN</code> opens it, <code>COMMIT</code> makes all its changes permanent and visible to others at the same instant, <code>ROLLBACK</code> throws them away. Outside <code>BEGIN</code>, each statement is its own transaction (<dfn id="g-autocommit">autocommit</dfn>). It makes two separate promises, and beginners expect only the first:</p>
-<div class="two">
-<div><h4>All or nothing (atomicity)</h4>If anything fails half-way, none of the changes survive. This is about <b>failures</b>, and every relational database gives it in full.</div>
-<div><h4>As if alone (isolation)</h4>Concurrent transactions should not see each other's half-done work or trample each other's decisions. How much of it you get depends on the <dfn id="g-isolation">isolation level</dfn>. Wrapping Ines's code in <code>BEGIN</code> and <code>COMMIT</code> at Postgres's default level still loses the update: atomicity is not isolation.</div>
-</div>
-<p><b>When a statement fails inside a transaction</b> (a constraint refuses it, a deadlock is detected), Postgres marks the whole transaction failed: every later statement gets <code>ERROR 25P02: current transaction is aborted, commands ignored until end of transaction block</code>, and <code>COMMIT</code> is answered with <code>ROLLBACK</code> (<a href="https://www.postgresql.org/docs/16/errcodes-appendix.html" target="_blank" rel="noopener noreferrer">Postgres 16 error codes</a>; the {{Isolation lab|#t-lab}} shows a failed transaction's COMMIT answered with ROLLBACK). SQLite undoes only the failed statement and lets you commit the rest, which is how the root's SQL playground lesson 10 ends up with a +50 credit and no debit ({{Topic: databases, SQL playground tab|n:3cd5c17b0d0d815d8841ec845f5f3324}}). The rule that works everywhere: on any error, roll back and decide whether to retry the whole transaction.</p>
-<p>With psycopg 3 (the current Postgres driver for Python), <code>with conn.transaction():</code> issues <code>BEGIN</code>, then <code>COMMIT</code>, or <code>ROLLBACK</code> if an exception escapes. One trap: by default "even a simple SELECT will start a transaction", which stays open until you commit, holding back clean-up (<a href="https://www.psycopg.org/psycopg3/docs/basic/transactions.html" target="_blank" rel="noopener noreferrer">psycopg 3 docs, transactions</a>; section 10 measures the cost).</p>
-</section>
-<section id="rd-s2">
-<h2>2. ACID, one letter at a time, and what each costs</h2>
-<p>The four guarantees are known as <dfn id="g-acid">ACID</dfn>, a name from Haerder and Reuter's 1983 survey (<a href="https://dl.acm.org/doi/10.1145/289.291" target="_blank" rel="noopener noreferrer">ACM Computing Surveys</a>). A and D are solved problems with a price tag, C is mostly your job, and I is the rest of this page.</p>
-<p><b>A, atomicity, is cheap to undo in Postgres.</b> Postgres never overwrites a row in place: an <code>UPDATE</code> writes a new <i>version</i> stamped with the writer's transaction number and leaves the old one (section 5 shows them). Whether a version counts depends only on whether its transaction committed, recorded in a small commit log (<code>pg_xact</code>). So <code>ROLLBACK</code> just marks the transaction aborted; its versions become invisible at once, and the price is dead versions that <code>VACUUM</code> must clean up later (sections 5 and 10). MySQL's InnoDB updates in place and keeps old values in an <i>undo log</i>, so rolling back a huge transaction takes about as long as making it (section 5 compares the two designs).</p>
-<p><b>C, consistency, is mostly yours.</b> The database guarantees the rules you <i>declared</i>: <code>NOT NULL</code>, <code>UNIQUE</code>, foreign keys, <code>CHECK (balance &gt;= 0)</code> hold after every commit, whichever code path wrote the row. Rules you did not declare ("at least one engineer on call", "at most 3 messages a day") are only as safe as your code and your isolation level: section 3 breaks both with every statement succeeding. Declare every rule you can.</p>
-<details class="dp"><summary>Constraints checked at commit: DEFERRABLE <span class="mute">(depth)</span></summary><div class="b"><p>A constraint can be checked at commit instead of after each statement with <code>DEFERRABLE INITIALLY DEFERRED</code> (unique, primary key, foreign key and exclusion constraints; not <code>CHECK</code> or <code>NOT NULL</code>), which lets two rows briefly swap values inside one transaction (<a href="https://www.postgresql.org/docs/16/sql-createtable.html" target="_blank" rel="noopener noreferrer">Postgres 16, CREATE TABLE</a>).</p></div></details>
-</section>
 <div class="s3sp"><div class="s3L">
-<section id="rd-s2-d">
-<p><b>D, durability, is the price of one disk flush.</b> Postgres writes every change to its <dfn id="g-wal">write-ahead log</dfn> (WAL: an append-only file of changes, written before the data pages) and at <code>COMMIT</code> waits until the operating system confirms the log reached the disk. That wait is a <dfn id="g-fsync">flush</dfn> (the <code>fsync</code> family of system calls), and for small transactions it is the whole cost of durability. One client committing one small <code>INSERT</code> per transaction, 5 seconds per setting <span class="meas">measured</span>:</p>
-
-<p>The Mac's default flush (<code>open_datasync</code>) is fast because macOS's ordinary flush does not force the drive to empty its own volatile cache; Postgres's documentation says "on macOS, write caching can be prevented by setting <code>wal_sync_method</code> to <code>fsync_writethrough</code>" (<a href="https://www.postgresql.org/docs/16/wal-reliability.html" target="_blank" rel="noopener noreferrer">Postgres 16, reliability and the WAL</a>). With it the true cost appears: tens of times slower. <code>synchronous_commit = off</code> returns before the flush, so it buys about 1.5 times more commits with the Mac's default flush and about 86 times with the drive cache really flushed. Many concurrent commits share one flush (group commit), so many clients do far better than one client's figure suggests.</p>
-<details class="dp"><summary>On a Linux server <span class="mute">(depth)</span></summary><div class="b"><p>The default is <code>fdatasync</code> and honesty depends on the drive; datacentre SSDs with power-loss protection make honest flushes cheap.</p></div></details>
-<div class="co warn"><div class="t">Correction to the old storage page</div>The former "Storage engines, indexes, and the physics of a query" page said <code>synchronous_commit = off</code> "buys enormous throughput". Measured here, that holds only when an honest flush is slow (about 86 times with the drive cache flushed); with a fast or cached flush the gain was about 1.5 times (one client in both cases).</div>
-<div class="fix"><div class="t">What professionals do with this</div>
-<ul>
-<li><b>Never turn <code>fsync</code> off</b> on a database you cannot rebuild: "this can result in unrecoverable data corruption in the event of a power failure or system crash" (<a href="https://www.postgresql.org/docs/16/runtime-config-wal.html" target="_blank" rel="noopener noreferrer">Postgres 16, WAL settings</a>). If commits are too slow, batch more work per transaction and rely on group commit.</li>
-<li><b><code>synchronous_commit = off</code> is safe in a different way:</b> a crash can lose the last moments of commits (at most three times <code>wal_writer_delay</code>, 200 ms by default, so about 0.6 s), but "the database state will be just the same as if those transactions had been aborted cleanly" (same page). Set it per transaction for writes you could afford to lose (a typing indicator, an analytics event) with <code>SET LOCAL synchronous_commit = off</code>; keep it on for credits and messages.</li>
-<li><b>Durability across machines</b> (waiting for a replica, <code>synchronous_commit = remote_apply</code>) is a replication question: {{Running Postgres in production|n:3ef5c17b0d0d8149a0c9d3e2083ed0de}} and {{Replication and consistency|n:3c65c17b0d0d8115bc45c31d915b4d33}}.</li>
-</ul></div>
+<section id="ti-lost">
+<h2><span class="num">3</span>The lost update: who gave 50 credits away?</h2>
+<p class="ti-def"><b>Lost update</b>: two transactions read the same value, each computes a new one, and both write. The second write replaces the first, and nobody is told.</p>
+<p>The code of each request looks reasonable. Request 1 reads the balance, computes the new one in Python and writes it back:</p>
+<pre class="ti-code">SELECT balance FROM credits WHERE user_id = 2;        <span class="c">-- 90</span>
+UPDATE credits SET balance = 40 WHERE user_id = 2;    <span class="c">-- 90 - 50</span></pre>
+<p>Request 2 does the same with 30. One at a time, this code is right. Now let them overlap:</p>
+<ol class="sx" id="ti-sx-lost">
+<li><b>Both begin.</b> Each request opens its transaction. Karim has 90 credits.</li>
+<li><b>Request 1 reads 90.</b> It computes 90 − 50 = 40.</li>
+<li><b>Request 2 reads 90 too.</b> Nothing has been written yet. It computes 90 − 30 = 60.</li>
+<li><b>Request 1 writes 40.</b> It has not committed, so for everybody else 90 still counts.</li>
+<li><b>Request 2 wants to write 60, and waits.</b> A row that a transaction has changed stays <b>locked</b> until that transaction ends: nobody else may change it.</li>
+<li><b>Request 1 commits.</b> 40 counts. The lock is free, so request 2 goes on. It writes its 60 over the 40.</li>
+<li><b>Request 2 commits.</b> 60 credits are left.</li>
+</ol>
+<p><b>So who gave the 50 credits away?</b> Request 2, without knowing it. Its 60 was computed from a balance of 90. When it was written, the balance was 40. The server did what it was told: <code>SET balance = 60</code> does not say "take 30 away", it says "make it 60".</p>
+<p>The wait did not help. Request 2 waited with its finished number in its hand.</p>
 </section>
-</div><div class="s3R"><div class="s3side">
-<div class="card fig"><h4>A durable commit costs one honest flush: 0.125 ms when the drive cache absorbs it, 6.842 ms when it does not</h4>
-<div class="svgw" id="rd-dur"></div>
-<p class="cap mute" id="rd-dur-note">Commits per second: 7,983 with the default flush, 12,312 with synchronous_commit off; 146 with fsync_writethrough, 12,633 with it off. Measured 2026-10-04, PostgreSQL 16.2, Apple M1 Pro internal SSD, macOS; one client sending one INSERT per transaction over TCP loopback. A durable commit with the drive cache flushed took 6.842 ms, 55 times the default's 0.125 ms. Script: src/measure/extras.py.</p></div>
-</div></div></div>
+</div><div class="s3R"><div class="s3side"><div class="card" id="ti-fig-lost">
+<div class="ti-ttl">Both read 90, and the second write wins</div>
+<div class="ti-fig" id="ti-tl-lost"></div>
+<div class="an-ctl" id="ti-ctl-lost"></div>
+<p class="ti-cap">Time runs downwards, and the numbers on the left count the statements. READ COMMITTED in statements 1 and 2 is the default level, which section 5 explains. Hatched: the session waits. On top: the balance that everybody else would read at this moment.</p>
+</div></div></div></div>
 
+<section id="ti-order">
+<h3>The test: would any order have given this?</h3>
+<p>What would be a good result for two requests at the same time? The one they would give <b>one after the other</b>, in some order. Work out both orders:</p>
+<div class="tw"><table class="ti-t"><thead><tr><th>order</th><th>balance</th></tr></thead><tbody>
+<tr><td>request 1, then request 2</td><td>90 → 40 → 10</td></tr>
+<tr><td>request 2, then request 1</td><td>90 → 60 → 10</td></tr>
+<tr class="on"><td>what happened</td><td>60</td></tr>
+</tbody></table></div>
+<p>No order ends at 60. A result that no order could give is called an <b>anomaly</b>. We will use this test again in section 6.</p>
+<p>This mistake hides well. The second request must read between the first one's read and its COMMIT. Alone on your laptop that hardly ever happens. With many users it does, and the longer the gap, the more often.</p>
+<div class="ti-chk"><b>Check yourself.</b> The table has the rule <code>CHECK (balance &gt;= 0)</code>. Why did it not catch the lost update?<details><summary>Answer</summary><p>60 is an allowed balance. The rule looks at the value that is written, and this value is fine. What is wrong is how it came about, and the server does not know that.</p></details></div>
+<div class="ti-recap"><div class="k">So far</div><p>Between reading and writing, the number in Python's hand grew old. Next: three ways to close that gap.</p></div>
+</section>
+
+<section id="ti-rep">
+<h2><span class="num">4</span>Three repairs: compute there, lock first, or try again</h2>
+<p class="ti-def"><b>Three repairs</b> for a lost update: let the server compute the new value, lock the row before you read it, or ask for stricter protection, which refuses the second writer.</p>
+<p>One of them is enough. We ran each on the same two requests, with 50 and 30 credits, and each time 10 were left.</p>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="ti-r1">
+<h3>Repair 1: compute inside the UPDATE</h3>
+<p>Do not carry the number to Python and back. Tell the server what to do with it:</p>
+<pre class="ti-code">UPDATE credits SET balance = balance - 50 WHERE user_id = 2;</pre>
+<ol class="sx" id="ti-sx-r1">
+<li><b>Both begin.</b> 90 credits.</li>
+<li><b>Request 1 takes 50 away,</b> in one statement. The row is now locked.</li>
+<li><b>Request 2 wants to take 30 away, and waits.</b></li>
+<li><b>Request 1 commits.</b> 40 counts. Request 2 goes on: it looks at the row again, finds 40, and computes 40 − 30.</li>
+<li><b>Request 2 commits.</b> 10 credits are left.</li>
+</ol>
+<p>Request 2 waited as before. But this time it did not wait with a finished number. It waited with an instruction, and the server carried it out on the newest balance.</p>
+<p><b>Is there enough money?</b> That question belongs into the same statement. Let request 2 cost 60 instead of 30:</p>
+<pre class="ti-code">UPDATE credits SET balance = balance - 60
+WHERE user_id = 2 AND balance &gt;= 60;</pre>
+<p>It waits, looks again and finds 40. The condition is now false, so the server answers <code>UPDATE 0</code>: no row was changed, and 40 credits are left. This is not an error. Your program has to read the number (in psycopg: <code>rowcount</code>) and say "not enough credits". It must also send ROLLBACK. If it sends COMMIT all the same, the rest of the transaction counts. We tried it: the INSERT of the answer (section 1) stood in the same transaction, before this UPDATE, and the answer was stored, unpaid.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="ti-fig-r1">
+<div class="ti-ttl">Request 2 subtracts from the newest balance</div>
+<div class="ti-fig" id="ti-tl-r1"></div>
+<div class="an-ctl" id="ti-ctl-r1"></div>
+<p class="ti-cap">No SELECT, and no number that leaves the server.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ti-r2">
+<h3>Repair 2: lock first, then read</h3>
+<p>Sometimes Python must decide between the read and the write, for example because the price depends on other data. Then read the row with <code>FOR UPDATE</code>. This SELECT locks the row as if you had already changed it:</p>
+<pre class="ti-code">SELECT balance FROM credits WHERE user_id = 2 FOR UPDATE;</pre>
+<ol class="sx" id="ti-sx-r2">
+<li><b>Both begin.</b> 90 credits.</li>
+<li><b>Request 1 reads 90 and locks the row.</b></li>
+<li><b>Request 2 asks for the same row, and waits.</b> It has no number yet, so it cannot compute with an old one.</li>
+<li><b>Request 1 writes 90 − 50 = 40.</b></li>
+<li><b>Request 1 commits.</b> Request 2 gets its answer only now: 40, not 90.</li>
+<li><b>Request 2 writes 40 − 30 = 10.</b></li>
+<li><b>Request 2 commits.</b> 10 credits are left.</li>
+</ol>
+<p>Two things to remember. Request 2 waits for the whole rest of request 1's transaction, so keep it short. And a plain SELECT does not ask for the lock: it reads 90 and does not wait. The repair works only if every program that computes a new balance reads it this way.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="ti-fig-r2">
+<div class="ti-ttl">Request 2 waits before it reads, not after</div>
+<div class="ti-fig" id="ti-tl-r2"></div>
+<div class="an-ctl" id="ti-ctl-r2"></div>
+<p class="ti-cap">Compare with section 3: there request 2 waited at its UPDATE, when its number was already old.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ti-r3">
+<h3>Repair 3: a stricter level, and a second try</h3>
+<p>The third repair keeps the code of section 3 as it is: read, compute in Python, write. Only the first line is different: it sets an <b>isolation level</b>, a setting of a transaction that says how much it is protected from the others. This one is stricter than the default (section 5 says what it does):</p>
+<pre class="ti-code">BEGIN ISOLATION LEVEL REPEATABLE READ;</pre>
+<ol class="sx" id="ti-sx-r3">
+<li><b>Both begin,</b> at the stricter level.</li>
+<li><b>Both read 90.</b> They compute 40 and 60.</li>
+<li><b>Request 1 writes 40.</b></li>
+<li><b>Request 2 wants to write 60, and waits.</b></li>
+<li><b>Request 1 commits, and request 2 is refused.</b> Error <b>40001</b>: could not serialize access due to concurrent update.</li>
+<li><b>Request 2 ends its broken transaction with ROLLBACK.</b> 40 credits are left. Nothing is lost, but request 2 has not charged its 30 yet.</li>
+<li><b>Request 2 starts again from the beginning.</b> It reads the balance again: 40.</li>
+<li><b>It writes 40 − 30 = 10 and commits.</b></li>
+</ol>
+<p>"Could not serialize" means: the server could not make this look like one request after the other. The row had been changed since request 2 began to read. So the refusal is only half of the repair. The other half is your program, which must try again (section 7).</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="ti-fig-r3">
+<div class="ti-ttl">Refused once, right the second time</div>
+<div class="ti-fig" id="ti-tl-r3"></div>
+<div class="an-ctl" id="ti-ctl-r3"></div>
+<p class="ti-cap">The same statements as in section 3, at another level. Statements 9 to 12 are the second try.</p>
+</div></div></div></div>
+
+<section id="ti-first">
+<h3>Which one first?</h3>
+<div class="tw"><table class="ti-t"><thead><tr><th>repair</th><th>what happens to request 2</th><th>take it when</th></tr></thead><tbody>
+<tr class="on"><td>1. compute inside the UPDATE</td><td>waits, then uses the newest value</td><td>SQL can compute the new value: credits, counters, stock</td></tr>
+<tr><td>2. <code>FOR UPDATE</code></td><td>waits before it reads</td><td>Python must decide between the read and the write</td></tr>
+<tr><td>3. stricter level</td><td>is refused, and does its work twice</td><td>what you read and what you write must fit together over several rows. REPEATABLE READ is not always enough for that (section 6)</td></tr>
+</tbody></table></div>
+<p>Begin with the first: one statement, no second try, and a short lock if the UPDATE stands near the end of its transaction. (A fourth repair, a version number in the row, suits a person who edits for minutes: A8 in the {{Advanced|#t-adv}} tab.)</p>
+<div class="ti-recap"><div class="k">So far</div><p>The puzzle is repaired. Open: what exactly does a level set, and how did the server know that request 2's number was old?</p></div>
+</section>

@@ -48,7 +48,7 @@ window.TX=(function(){
 })();
 // ---- Reading tab: one recording per anomaly card, with every level as a chip ----
 (function(){
-  document.querySelectorAll('#t-read .anx').forEach(box=>{
+  document.querySelectorAll('#t-adv .anx').forEach(box=>{
     const k=box.dataset.k;let [eng,lev]=box.dataset.def.split('|');let fix=null;
     const tr=document.createElement('div'),chips=document.createElement('div'),cap=document.createElement('p');cap.className='small';
     box.appendChild(chips);box.appendChild(tr);box.appendChild(cap);
@@ -66,7 +66,7 @@ window.TX=(function(){
     draw();
   });
 })();
-// ---- Reading tab, section 4: the measured matrix ----
+// ---- Reading tab, A4: the measured matrix ----
 (function(){
   const box=document.getElementById('rd-mx');if(!box)return;
   let h='<table class="mx"><tr><th>Database and level</th>'+TX.ORDER.map(k=>'<th>'+TX.SHORT[k]+'</th>').join('')+'</tr>';
