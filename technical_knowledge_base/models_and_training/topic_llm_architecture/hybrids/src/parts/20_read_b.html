@@ -1,0 +1,37 @@
+
+<div class="s3sp"><div class="s3R"><div class="card s3stick" id="l10-stack-card">
+<p class="l10-ttl">Only the attention layers keep a cache</p>
+<div class="l10-fig" id="l10-stackfig"></div>
+<div class="an-ctl" id="l10-stack-ctl"></div>
+</div></div><div class="s3L">
+<section id="l10-stack">
+<h2><span class="num">1</span>The hybrid model: which layers keep a cache?</h2>
+<div class="l10-def">A <b>hybrid model</b> is a stack of blocks in which some blocks mix tokens with attention and the others with a fixed-size layer (lesson 9), everything else in the block (the feed-forward layer, the norms) staying the same. The two kinds are <b>interleaved</b>: placed in a pattern through the depth, such as three fixed-size layers, then one attention layer, again and again. The <b>ratio</b> counts the fixed-size layers kept for each attention layer: 3:1 in that pattern.</div>
+<p><b>The mixing layer.</b> In a classic block (lesson 0), attention is the only part that moves anything between tokens; call the part in that place the block's <b>mixing layer</b>. In a hybrid it is attention in some blocks, a fixed-size layer in others.</p>
+<p><b>By hand, on the guest.</b> A head is one of several attentions that run side by side in a layer. Each of the guest's 24 attention layers runs 14 of them, which share 2 key-value heads (lesson 6), so it keeps, for every token, a key and a value for each of the 2, 64 numbers each, at 2 bytes a number:</p>
+<p class="l10-eq">2 (key and value) × 2 key-value heads × 64 numbers × 2 bytes = 512 bytes per token, per attention layer</p>
+<p>All 24 layers: 24 × 512 = 12,288 bytes per token, lesson 6's 12 KiB. Now redraw the guest on paper as a hybrid. With one attention layer in four, blocks 4, 8, 12, 16, 20 and 24 keep attention and the other 18 hold lesson 9's fixed-size memory instead (illustrative: the guest has no such layer). As lesson 9 sizes it, that is one S of 64 × 64 numbers (head width by head width) and one z of 64, per key-value head (a fixed-size layer keeps one memory per key-value head, as attention keeps one cache per key-value head), 2 bytes each: 2 × (64 × 64 + 64) × 2 = 16,640 bytes per layer, whatever the length. With one in eight, blocks 8, 16 and 24 keep attention. The figure grows the text:</p>
+<ol class="sx" id="sx-stack">
+<li><b>The setup.</b> Three stacks of 24 blocks: the guest as built (all attention, orange), one attention layer in four, one in eight (blue: fixed-size). Bars: memory for one conversation.</li>
+<li><b>1,024 tokens.</b> Each attention layer keeps 512 × 1,024 bytes = 0.5 MiB. As built: 12 MiB. One in four: 6 layers, 3 MiB of cache, plus 18 × 16,640 bytes = 0.29 MiB of fixed memory. One in eight: 1.5 MiB of cache plus 21 × 16,640 bytes = 0.33 MiB.</li>
+<li><b>32,768 tokens, the guest's longest text.</b> As built: 384 MiB. One in four: 96 MiB of cache, plus the same 0.29 MiB. One in eight: 48 MiB plus 0.33 MiB.</li>
+<li><b>131,072 tokens</b> (past the guest's length; only the sum). As built: 1,536 MiB. One in four: 384 MiB, as much as the whole guest at 32,768. One in eight: 192 MiB.</li>
+<li><b>What the fixed memory costs.</b> In the one-in-four stack, the 18 fixed-size layers hold 0.29 MiB from the first token on; the 6 attention layers' cache reaches that size at about 98 tokens (one in eight: 228), and past it the cache is the larger part.</li>
+</ol>
+<p>Only the attention layers keep a cache, so the cache keeps only the share of mixing layers that are attention: one layer in four, a quarter of the cache. The fixed-size layers add a memory that does not grow, small beside the cache past a few hundred tokens. Writing one token reads every cached byte and every state from memory, and that reading sets its speed, so once the cache is the larger part, the bytes read per token fall to about the same share (the inference course's {{The KV cache as memory|n:3c65c17b0d0d819db53bd2c48909e5b2}} shows why memory per conversation matters).</p>
+<p class="l10-slogan">A hybrid's cache is its attention layers' cache.</p>
+<p><b>The formula.</b> With n<sub>attn</sub> attention layers and n<sub>fixed</sub> fixed-size layers, h<sub>kv</sub> key-value heads of d<sub>h</sub> numbers each, b bytes a number, T tokens in the text and s bytes in one fixed-size layer's memory:</p>
+<p class="l10-eq">cache = n<sub>attn</sub> × 2 × h<sub>kv</sub> × d<sub>h</sub> × b × T, &nbsp; fixed = n<sub>fixed</sub> × s</p>
+<pre class="l10-code">def memory(n_attn, n_fixed, T, h_kv=2, d_h=64, b=2, s=16_640):
+    cache = n_attn * 2 * h_kv * d_h * b * T    <span class="c"># grows with the text</span>
+    fixed = n_fixed * s                        <span class="c"># does not</span>
+    return cache, fixed
+
+memory(6, 18, 32_768)    <span class="c"># (100663296, 299520): 96 MiB of cache and 0.29 MiB fixed</span></pre>
+<p><b>The tempting wrong idea</b> is that a hybrid has a memory of fixed size. Its cache still grows with the text, only more slowly. A hybrid buys a constant factor, four or eight, not a memory that stops growing; only a stack with no attention layer reading the whole text stops (section 5 meets one).</p>
+<div class="l10-chk"><span class="k">Optional check</span><p>Keep attention in 2 of the guest's 24 layers (one in twelve). How much cache at 32,768 tokens?</p><details><summary>Answer</summary><p>2 × 512 × 32,768 bytes = 32 MiB: a twelfth of 384 MiB. The 22 fixed-size layers add 22 × 16,640 bytes, about 0.35 MiB.</p></details></div>
+<div class="l10-box"><span class="k">In an LLM</span> Qwen3-Next-80B-A3B (80B learned numbers, about 3B used per token; 2025) has 48 blocks; every fourth one is attention, 12 in all, with 2 key-value heads of 256 numbers. Its cache is 24 KiB per token; with attention in all 48 blocks it would be 96 KiB. At 1,048,576 tokens (2<sup>20</sup>): 24 GiB (1,024 MiB each) against 96 GiB.</div>
+<div class="l10-recap"><span class="k">So far</span> A hybrid keeps attention in a few blocks and a fixed-size layer in the rest. Only the attention layers keep a cache, so the cache keeps only their share, but still grows with the text. Next: does a model lose anything when only a few of its blocks can look back?</div>
+<details class="l10-srcd"><summary>Sources, and how it was computed</summary><p class="l10-src">The guest's sizes from its configuration file (lesson 9: 24 layers, 2 key-value heads of 64); the fixed-size memory is lesson 9's illustrative one (one 64 × 64 S and 64-number z per key-value head, 2 per layer, 2 bytes): the guest has no such layer, this is arithmetic only. Qwen3-Next-80B-A3B from its config.json on Hugging Face (48 layers, full_attention_interval 4, 2 key heads, head width 256). Script and output: src/lesson10/cache_math.py, out/cache_math.json.</p></details>
+</section>
+</div></div>
