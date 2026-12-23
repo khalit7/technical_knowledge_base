@@ -1,4 +1,4 @@
-# Beyond attention: SSMs, Mamba, linear attention, RWKV and hybrids
+# Fixed-size memory: models that read a text without looking back
 
 Notion: https://app.notion.com/p/3fd5c17b0d0d8142bc9ecac1fc366966
 Site: https://khalit7.github.io/technical_knowledge_base/models_and_training/topic_llm_architecture/beyond_attention/

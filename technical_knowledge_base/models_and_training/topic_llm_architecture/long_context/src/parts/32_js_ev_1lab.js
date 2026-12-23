@@ -8,7 +8,7 @@
   window.EV_NAME=NAME;
   const ser=(p,f)=>E.series.find(r=>r.pol===p&&Math.abs(r.f-f)<1e-9);
   const pc=v=>Math.round(100*v)+'%';
-  LC.onResize($('t-read'),()=>chart());
+  LC.onResize($('t-adv'),()=>chart());
   // quality vs memory
   let met='pk';
   const COL={recent:'--c3',sink_recent:'--c5',random:'--mute',h2o:'--c2',snapkv:'--acc',snapkv_doc:'--c6',local_global:'--c4',q_tok:'--ink',q_kivi:'--c4'};
@@ -38,7 +38,7 @@
       new:'New-story loss: what a perplexity benchmark sees. Every policy that keeps the first tokens stays within a few percent of the full cache even at 6% of it; only the windows without sinks (recent) and 2-bit per-token rounding move it. A perplexity check would pass caches that fail both other tasks.'};
     $('ev-qtext').textContent=TXT[met];
   }
-  LC.seg($('ev-met'),m=>{met=m;chart()});LC.onTab('t-read',chart);chart();
+  LC.seg($('ev-met'),m=>{met=m;chart()});LC.onTab('t-adv',chart);chart();
   // survival table
   const pols=['recent','sink_recent','random','h2o','snapkv','snapkv_doc','local_global'];
   let h='<thead><tr><th>Policy</th>'+['50%','25%','12.5%','6.25%'].map(x=>'<th class="num">'+x+': heads kept / correct</th>').join('')+'</tr></thead><tbody>';

@@ -53,3 +53,11 @@ histograms (would need a rerun for data the ratio strip already shows).
 | Fig. 4 the position wall: one row of loss columns per run, trained-length plates | Reading s7 | 3D stage, 6 steps | EFD.past (past.json) |
 Kept 2D (in splits): attention share of FLOPs (log axis), key/value outlier strip, quality against memory (log axis, three metrics), Gemma 3 layer strip (one slider), distance histogram (slider), pass-key grid (a heatmap), the design stepper (RD.anim with a step list), the calculator.
 Removed: the 2D hero chart, the per-design entry squares (Attention variants Fig. 1 draws them), the 2D eviction map stepper and the 2D position-wall line chart (both replaced by stages). Considered and rejected: the pass-key grid as 3D columns (a heatmap reads best flat); effective context accepted against used as 3D (the grid already shows it).
+
+## Lesson 7 (2026-12-22)
+Reading figures, one beside each core idea: loss by place (wren three runs, the guest's 12 windows); work per token against
+prompt length (weights flat, attention rising) with a table of share and cache; each rule's slowdown per pair (section 3:
+interpolation, NTK-aware; section 4 adds YaRN); loss by place under each rule; training at length against the control, and
+the guest under four rules; the window's cells for 12 tokens (78 against 42) and wren with a window; needles by length;
+switching retrieval heads off beside random draws. All static: nothing here changes over time that an animation would show.
+Idea not built: a slider for s that redraws the per-pair chart (the three fixed rules already show the contrast).

@@ -34,7 +34,7 @@ window.PES = (function () {
     R.line([c, tip], { c: col, w: o.w || 2.6, a, dz: -.003 }); R.ball(tip, o.br || r * .09, { c: col, a, top: o.top }); R.ball(c, r * .05, { c: P.ink, a });
   }
   // the inverse frequencies of a preset under a method (plain, pi, ntk, dyn, yarn, llama3, longrope), and the state of each pair at a distance:
-  // 0 the whole circle was seen in training, 1 inside the trained wedge, 2 an angle no training example produced (judged modulo one turn, as section 6 says)
+  // 0 the whole circle was seen in training, 1 inside the trained wedge, 2 an angle no training example produced (judged modulo one turn, as section A6 says)
   const inv = (P, m, s, len) => m === 'plain' ? ROPE.baseInv(P.base, P.dim) : ROPE.method(P, m, s == null ? P.s : s, len);
   function states(P, iv, dist) { const seen = ROPE.seenArc(P); return iv.map((f, i) => seen[i] >= TAU - 1e-9 ? 0 : ((dist * f) % TAU) > seen[i] * (1 + 1e-9) ? 2 : 1); }
   // a bank of dials for one config: eight pairs picked evenly from fastest to slowest as large dials, and every pair as a cell of a strip in front

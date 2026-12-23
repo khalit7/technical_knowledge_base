@@ -83,5 +83,5 @@
     $('pe-ybP').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;ybCur=b.dataset.k;[...$('pe-ybP').children].forEach(x=>x.classList.toggle('on',x===b));drawYb()})}
   const all=()=>{drawCen();drawRuns();drawYb()};
   {const d=$('pe-yb')&&$('pe-yb').closest('details');if(d)d.addEventListener('toggle',()=>{if(d.open)drawYb()})}
-  RD.onRender(all);RD.onResize(all);all();
+  RD.onRender(all,'t-adv');RD.onResize(all,'t-adv');all();
 })();

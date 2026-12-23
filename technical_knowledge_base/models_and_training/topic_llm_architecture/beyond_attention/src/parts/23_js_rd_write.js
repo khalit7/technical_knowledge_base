@@ -68,5 +68,5 @@
   const an=RD.anim({card:'rd-wr',ctl:'rd-wr-ctl',n:WR.length,draw,ms:1300,label:'Write',auto:false});
   RD.seg($('rd-wr-mode'),m=>{rule=m;sim=simulate(dk,rule);an.reset(WR.length)});
   RD.seg($('rd-wr-dk'),m=>{dk=+m;sim=simulate(dk,rule);an.reset(WR.length)});
-  RD.onResize(()=>an.redraw());
+  RD.onResize(()=>an.redraw(),'t-adv');
 })();

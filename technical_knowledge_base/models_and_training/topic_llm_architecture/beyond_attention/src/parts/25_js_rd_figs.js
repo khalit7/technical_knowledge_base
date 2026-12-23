@@ -59,5 +59,5 @@
     s+=RD.t(x0+7*c,y2+c+28,'restore 8, recompute 9 and 10',{fs:11,fill:'var(--c4)'});
     el.innerHTML=RD.svg(W,y2+c+36,s,'Rolling back to token 10: the cache drops entries, the recurrent layer restores a snapshot and recomputes')}
   function all(){lin();gran();snap()}
-  RD.onRender(all);RD.onResize(all);all();
+  RD.onRender(all,'t-adv');RD.onResize(all,'t-adv');all();
 })();

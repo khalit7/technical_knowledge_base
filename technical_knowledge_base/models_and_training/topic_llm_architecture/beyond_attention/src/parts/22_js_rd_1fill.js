@@ -39,13 +39,13 @@
     B.runs.forEach(rr=>{const pts=rr.curve.filter(p=>p[0]>=200).map(p=>x(p[0]).toFixed(1)+','+y(p[1]).toFixed(1)).join(' ');
       s+='<polyline points="'+pts+'" fill="none" stroke="'+COL[rr.run]+'" stroke-width="1.8"'+(/_s1$/.test(rr.run)?' stroke-dasharray="4 3"':'')+'/>'});
     el.innerHTML=RD.svg(W,H,s,'training loss against step for each run')+'<div class="leg">'+B.runs.map(rr=>'<span style="--sw:'+COL[rr.run]+'">'+RD.esc(rr.run)+'</span>').join('')+'</div><p class="small mute">Training loss against training step (0 to 1,500), mean of each 50-step window, from step 200 (dashed: seed 1). The y axis is clipped at 3.4.</p>'}
-  RD.onRender(curves);RD.onResize(curves);curves();
+  RD.onRender(curves,'t-adv');RD.onResize(curves,'t-adv');curves();
 
   // predict widgets
-  document.querySelectorAll('#t-read .pr').forEach(pr=>{const ans=pr.querySelector('.ans');
+  document.querySelectorAll('#t-adv .pr').forEach(pr=>{const ans=pr.querySelector('.ans');
     pr.querySelectorAll('.opts button').forEach(bt=>bt.addEventListener('click',()=>{
       pr.querySelectorAll('.opts button').forEach(x=>x.classList.toggle(x.dataset.ok==='1'?'right':'wrong',x===bt||x.dataset.ok==='1'));
       ans.hidden=false}))});
   // charts inside closed blocks are drawn at a guessed width: redraw when a block opens
-  document.querySelectorAll('#t-read details').forEach(d=>d.addEventListener('toggle',()=>{if(d.open)dispatchEvent(new Event('resize'))}));
+  document.querySelectorAll('#t-adv details').forEach(d=>d.addEventListener('toggle',()=>{if(d.open)dispatchEvent(new Event('resize'))}));
 })();

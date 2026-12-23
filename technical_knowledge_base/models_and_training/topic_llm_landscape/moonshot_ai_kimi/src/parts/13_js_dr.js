@@ -51,7 +51,7 @@
     }
     $('drState').innerHTML='<div class="tw"><table><tr><th>Token</th><th>State <i>S</i> (columns are key channels)</th><th>Read <i>S</i><b>q</b>, <b>q</b> = <b>k</b></th></tr>'+rows+'</table></div>';
     $('drRead').innerHTML='<p class="small"><b>Rule.</b> '+({lin:'Linear attention: add <b>vk</b><sup>⊤</sup>.',delta:'Delta rule: <i>S</i>(I − β<b>kk</b><sup>⊤</sup>) + β<b>vk</b><sup>⊤</sup>, no decay.',gdn:'Gated DeltaNet: one scalar <i>α</i> per head per token multiplies the whole state before the erase.',kda:'KDA: Diag(<b>α</b>) gives every key channel its own rate before the erase.'}[R])+'</p><p class="small">'+note+'</p>';
-    $('drNote').innerHTML='Numbers computed with the rule shown, in Beyond attention\'s layout (state <i>d<sub>v</sub></i> × <i>d<sub>k</sub></i>). Defaults reproduce the page\'s two worked examples by construction.';
+    $('drNote').innerHTML='Numbers computed with the rule shown, in Fixed-size memory\'s layout (state <i>d<sub>v</sub></i> × <i>d<sub>k</sub></i>). Defaults reproduce the page\'s two worked examples by construction.';
   }
   segBind('drP',m=>{P=m;if(m==='keep'&&R==='delta'){}run()});
   segBind('drR',m=>{R=m;controls();run()});

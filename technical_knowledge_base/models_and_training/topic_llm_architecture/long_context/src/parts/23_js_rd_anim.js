@@ -1,7 +1,7 @@
 // Reading tab: predict-then-reveal handlers, and the section 9 design stepper (RD.anim, its steps explained in the list sx-dz) 
 // (numbers from src/wall/out/examples.json via window.LCF: the Memory wall's own code on Llama 3.1 8B at 131,072 tokens).
 (function(){
-  document.querySelectorAll('#t-read .pr').forEach(pr=>pr.querySelectorAll('.opts button').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('#t-adv .pr').forEach(pr=>pr.querySelectorAll('.opts button').forEach(b=>b.addEventListener('click',()=>{
     pr.classList.add('done');pr.querySelectorAll('.opts button').forEach(x=>x.classList.add(x.dataset.ok?'right':'wrong'))})));
   if(!window.LCF||!document.getElementById('lc-dz')||LCF.w_l8_cfg_fit===undefined)return;
   const F=LCF,CAP=80*0.92,W8=16.06;
@@ -19,5 +19,5 @@
     document.getElementById('lc-dz-cnt').innerHTML=RD.stat('Cache per request',seq+' GB','128K tokens')+RD.stat('Requests that fit',fit+(fit>=32?' (goal met)':' of 32'),'each blue block is one')+RD.stat('Attention share of prefill',F['w_'+k+'_attn']+'%','FLOPs of one 128K prompt');
   }
   const an=RD.anim({card:'lc-dz',ctl:'lc-dz-ctl',n:S.length,draw,list:'sx-dz',label:'Design step'});
-  RD.onResize(()=>an.redraw());
+  RD.onResize(()=>an.redraw(),'t-adv');
 })();

@@ -29,7 +29,7 @@
         RD.stat('Softmax gates',gs.map(v=>f(v,3)).join(', '),'ratio '+f(gs[0]/gs[1],2)+' : 1')+RD.stat('Sigmoid gates',gg.map(v=>f(v,3)).join(', '),'ratio '+f(gg[0]/gg[1],2)+' : 1')+
         RD.stat('Top expert score, '+(E+extra)+' experts','p '+f(p[top[0]],3)+' / &sigma; '+f(sg[top[0]],3),extra?'softmax diluted, sigmoid unchanged':'add experts to dilute the softmax')}
     $('mx-rc-t').addEventListener('change',e=>{st.t=+e.target.value;draw()});$('mx-rc-l').addEventListener('change',e=>{st.l=+e.target.value;draw()});
-    $('mx-rc-x').addEventListener('input',e=>{st.x=+e.target.value;draw()});RD.onRender(draw);RD.onResize(draw);draw();
+    $('mx-rc-x').addEventListener('input',e=>{st.x=+e.target.value;draw()});RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');draw();
   }
   // 3. loads after training, per layer, for the balancing schemes -------------------------------------------------
   if($('mx-bal')){
@@ -44,7 +44,7 @@
         s+=tx(x0+E*bw/2,H-pb+14,(nar?'L':'layer ')+(j+1),{a:'middle',fs:10.5,fill:'var(--mute)'})+tx(x0+E*bw/2,H-pb+27,(nar?'':'MaxVio ')+f(r.heldout.maxvio[j],2),{a:'middle',fs:10,fill:'var(--mute)'})});
       el.innerHTML=svg(W,H,s,'Expert load per layer');
       $('mx-bal-cap').innerHTML='<b>'+esc(r.label)+'</b>: held-out loss '+f(r.heldout.loss,3)+', MaxVio averaged over layers '+f(r.heldout.maxvio.reduce((a,b)=>a+b,0)/L,2)+' (perfect balance 0; with top 2 the ceiling is 3, one expert in every token\'s pair).'}
-    RD.onRender(draw);RD.onResize(draw);draw();
+    RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');draw();
     const det=$('mx-bal').closest('details');if(det)det.addEventListener('toggle',()=>{if(det.open)draw()})}
   }
   // 4. capacity sweep at inference -------------------------------------------------------------------------------
@@ -55,7 +55,7 @@
     function draw(){const se=keys.map(k=>({name:D.runs[k].short,color:RC[k],dots:true,pts:CF.map((c,i)=>[i,D.runs[k].iv.cf[c][met]])}));
       M.lines($('mx-cf-svg'),se,{x0:0,x1:6,xt:[0,1,2,3,4,5,6],xf:i=>CF[i]==='None'?(M.width($('mx-cf-svg'))<520?'none':'dropless'):CF[i],xl:'capacity factor at inference',yd:met==='loss'?2:2,y0:met==='drop'?0:undefined,label:'Loss against capacity factor'});
       const m=D.runs.moe8.iv.cf;$('mx-cf-cap').innerHTML='moe8top2: dropless '+f(m.None.loss,3)+'; CF 1.25 '+f(m['1.25'].loss,3)+' ('+pct(m['1.25'].drop)+' of assignments dropped); CF 1.0 '+f(m['1.0'].loss,3)+' ('+pct(m['1.0'].drop)+'); CF 0.5 '+f(m['0.5'].loss,3)+' ('+pct(m['0.5'].drop)+').'}
-    RD.onRender(draw);RD.onResize(draw);draw()}
+    RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');draw()}
   }
   // 5. dense vs MoE curves and table --------------------------------------------------------------------------------
   if($('mx-cmp')){
@@ -65,7 +65,7 @@
     let h='<table><thead><tr><th>run</th><th class="num">held-out loss</th><th class="num">MaxVio (mean over layers)</th><th class="num">total params</th><th class="num">active</th><th class="num">tokens/s (rough)</th></tr></thead><tbody>';
     keys.forEach(k=>{const r=D.runs[k],mv=r.heldout&&r.heldout.maxvio;h+='<tr><td>'+esc(r.label)+'</td><td class="num">'+f(r.heldout?r.heldout.loss:r.log.final,3)+'</td><td class="num">'+(mv?f(mv.reduce((a,b)=>a+b,0)/mv.length,2):'&minus;')+'</td><td class="num">'+f(r.log.params.total,0)+'</td><td class="num">'+f(r.log.params.active,0)+'</td><td class="num">'+f(r.log.tok_s,0)+'</td></tr>'});
     $('mx-cmp-tbl').innerHTML=h+'</tbody></table><p class="small mute">Held-out loss: 20 fixed validation batches (163,840 tokens), recomputed on CPU from the final checkpoint; the training log\'s own final value agrees to the third decimal.</p>';
-    RD.onRender(draw);RD.onResize(draw);draw();
+    RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');draw();
   }
   // 6. real configs ------------------------------------------------------------------------------------------------
   if($('mx-cfg')){

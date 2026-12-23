@@ -1,4 +1,4 @@
-// ---- Reading section 4: the two kinds of partial RoPE as wavelength ticks (Qwen3-Next against Gemma 4's global layers), from recompute.json ----
+// ---- Advanced section A4: the two kinds of partial RoPE as wavelength ticks (Qwen3-Next against Gemma 4's global layers), from recompute.json ----
 (function(){
   const $=id=>document.getElementById(id);if(!$('pe-ptSvg')||!window.PE_DATA)return;
   const RD=window.RD,T=window.PE_DATA.R.partial_two_ways,TAU=2*Math.PI;
@@ -24,5 +24,5 @@
     g+=RD.t(X(ctx)+3,ay+24,'128K window',{fill:'var(--bad)'});
     g+=RD.t(ml,ay+24,'wavelength, tokens (log)',{fill:'var(--mute)'});
     el.innerHTML=RD.svg(W,ay+30,g,'Wavelengths of the rotated pairs under two kinds of partial RoPE')}
-  RD.onRender(draw);RD.onResize(draw);draw();
+  RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');draw();
 })();

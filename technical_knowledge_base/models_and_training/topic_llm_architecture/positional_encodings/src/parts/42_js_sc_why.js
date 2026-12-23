@@ -1,4 +1,4 @@
-// ---- Scene (section 1, Fig. 2): five tiny GPTs, one per position scheme (src/probe/probe.py -> PE_DATA.probe). Rows are the schemes, columns the
+// ---- Scene (section A1, Fig. 2): five tiny GPTs, one per position scheme (src/probe/probe.py -> PE_DATA.probe). Rows are the schemes, columns the
 // embedding and blocks 1 to 6. Steps 1 to 3: the permutation test (relative change of token 255's residual stream when the first 255 tokens are
 // shuffled); steps 4 and 5: the same columns become the R^2 of a linear probe for absolute position. ----
 (function () {

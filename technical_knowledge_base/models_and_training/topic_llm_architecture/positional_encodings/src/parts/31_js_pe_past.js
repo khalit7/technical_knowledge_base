@@ -1,4 +1,4 @@
-// ---- Reading section 8 (moved from the old Past the trained length tab on 2026-10-23). The running sequence at growing offsets, plain RoPE (before) against a chosen method (after), all measured ----
+// ---- Advanced section A8 (moved from the old Past the trained length tab on 2026-10-23). The running sequence at growing offsets, plain RoPE (before) against a chosen method (after), all measured ----
 (function(){
   const $=id=>document.getElementById(id);if(!$('pe-pa')||!window.PE_DATA||!window.PE)return;
   const {D,fmt,f2,css,esc,pend}=window.PE,RD=window.RD,RO=window.ROPE;
@@ -47,7 +47,7 @@
       set('a'+i,sa&&sa.mean!=null?f2(sa.mean,2):'?');set('b'+i,sb&&sb.mean!=null?f2(sb.mean,2):'cannot read it ('+(sb&&sb.error?'IndexError':'not run')+')');
       let un=0;plainInv.forEach((f,j)=>{if(seen[j]<2*Math.PI-1e-9&&((d*f)%(2*Math.PI))>seen[j]*(1+1e-9))un++});set('u'+i,un)})}
   $('pe-paM').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.c=+b.dataset.i;[...$('pe-paM').children].forEach(x=>{x.classList.toggle('on',x===b);x.setAttribute('aria-pressed',x===b)});fillList();anim.reset(OFF.length)});
-  $('pe-paNote').innerHTML='Offsets '+OFF.map(fmt).join(', ')+'; the text in front of Roxy is the validation stories that follow it (from token '+fmt(PA.filler_from_val_token||0)+' of val.bin). Loss per cell is the mean of 8 next-token losses (the last cell repeats the final token, 255 targets in all). Dials: each pair judged on its angle modulo one turn at the largest distance in the window, as in section 6. Greedy decoding, 40 new tokens, KV cache on.';
+  $('pe-paNote').innerHTML='Offsets '+OFF.map(fmt).join(', ')+'; the text in front of Roxy is the validation stories that follow it (from token '+fmt(PA.filler_from_val_token||0)+' of val.bin). Loss per cell is the mean of 8 next-token losses (the last cell repeats the final token, 255 targets in all). Dials: each pair judged on its angle modulo one turn at the largest distance in the window, as in section A6. Greedy decoding, 40 new tokens, KV cache on.';
   // per-position curves over 2,048 tokens
   const CV=[['at_mha','plain','RoPE, no scaling','--c1',''],['at_mha','linear x8','RoPE + PI ×8','--c1','2 2'],['at_mha','ntk x8','RoPE + NTK ×8','--c6','4 2'],['at_mha','yarn x8','RoPE + YaRN ×8','--c5',''],
     ['pe_alibi','plain','ALiBi','--c3',''],['pe_nope','plain','NoPE','--mute',''],['pe_sinusoidal_x16','plain','Sinusoidal (embeddings × 16)','--c2',''],['ref_baseline_s1500','plain','Learned (to 255 only)','--c4',''],
@@ -65,7 +65,7 @@
     $('pe-pcLeg').innerHTML=CV.map((c,i)=>get(c[0],c[1])?'<label class="pe-chk"><input type="checkbox" data-i="'+i+'"'+(on[i]?' checked':'')+'> <i style="background:'+css(c[3])+'"></i>'+c[2]+'</label>':'').join('');
     const tb=$('pe-pcT').querySelector('tbody'),NM={ref_baseline_s1500:'Learned',pe_learned_s1:'Learned (seed 1)',pe_sinusoidal:'Sinusoidal (as trained, swamped)',pe_sinusoidal_x16:'Sinusoidal, embeddings × 16',pe_alibi:'ALiBi',pe_nope:'NoPE',at_mha:'RoPE',pe_rope_s1:'RoPE (seed 1)',lc_pi_ft:'RoPE, fine-tuned (long_context sibling)',lc_plain_ft:'RoPE, fine-tuned (long_context sibling)'};
     tb.innerHTML=runs.map(r=>'<tr><td>'+esc(NM[r.model]||r.model)+'</td><td>'+esc(r.scaling)+'</td>'+['0-255','256-511','512-1023','1024-2047'].map(k=>'<td class="num">'+(r[k]!=null?f2(r[k],3):k==='0-255'?'':'<span class="small">'+esc(r.error?'IndexError':'')+'</span>')+'</td>').join('')+'</tr>').join('');
-    $('pe-pcCap').innerHTML='24 windows of '+fmt(L)+' validation tokens (seed 1234), mean loss per '+bin+'-token bin; learned positions stop at 255 by design ('+esc((get('ref_baseline_s1500','plain')||{}).error||'')+'). Rows marked "mistake" are the misconfigurations of section 11.'}
+    $('pe-pcCap').innerHTML='24 windows of '+fmt(L)+' validation tokens (seed 1234), mean loss per '+bin+'-token bin; learned positions stop at 255 by design ('+esc((get('ref_baseline_s1500','plain')||{}).error||'')+'). Rows marked "mistake" are the misconfigurations of section A11.'}
   $('pe-pcLeg').addEventListener('change',e=>{const i=e.target.dataset.i;if(i!=null){on[i]=e.target.checked?1:0;drawPc()}});
   // drill 4 and the fine-tune box
   const far=['at_mha','pe_alibi','pe_nope','pe_sinusoidal_x16'].map(m=>{const r=get(m,'plain');return r?r['1024-2047']:null});
@@ -77,7 +77,7 @@
     ft.innerHTML=ft.innerHTML.replace(/\{\{([^|{}]+)\|n:([0-9a-f]+)\}\}/g,'<a href="https://app.notion.com/p/$2" target="_blank" rel="noopener noreferrer">$1</a>')}
   const pc=$('pe-paCode');if(pc&&D.past_code){const L=D.past_code.text.split('\n');pc.innerHTML=L.map((l,i)=>'<span class="ln">'+String(D.past_code.first+i).padStart(4)+'</span>  '+esc(l)).join('\n')}
   const all=()=>{start();drawPc()};
-  RD.onRender(all);
+  RD.onRender(all,'t-adv');
   addEventListener('resize',()=>{if($('pe-pa').offsetParent){if(anim)anim.redraw();drawPc()}});
   start();drawPc();
 })();

@@ -1,4 +1,4 @@
-// ---- Scenes (sections 6 and 7, Figs. 5 and 6): one real config's RoPE pairs as a bank of dials (PES.bank), frequencies from its config.json via
+// ---- Scenes (sections A6 and A7, Figs. 5 and 6): one real config's RoPE pairs as a bank of dials (PES.bank), frequencies from its config.json via
 // PE_DATA.presets and the ports of Hugging Face's functions (ROPE). Fig. 5 walks plain RoPE through eight distances, from a quarter of the trained
 // length L to the config's own target s x L; Fig. 6 holds the distance at s x L and swaps the frequencies for each extension method in turn.
 // The chips pick the config; the numbers in each step list are filled from the same computation (data-pp spans; static text is Llama 3.1 8B). ----

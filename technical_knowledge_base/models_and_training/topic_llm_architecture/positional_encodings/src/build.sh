@@ -14,6 +14,8 @@ R=$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null) && [ -x "$R/
 cd "$(dirname "$0")" || exit 1
 # This page: parts/22_js_pe_0data.js is written by export_data.py from recorded outputs (it runs recompute.py first).
 python3 export_data.py || exit 1
+# Lesson 5 (the Reading tab): lesson5/make_l5_data.py writes parts/26_js_l5_data.js and lesson5/out/prose.json from lesson5/out/.
+python3 lesson5/make_l5_data.py > /dev/null || exit 1
 P=parts
 reads=$(ls $P/20_read_*.html 2>/dev/null | LC_ALL=C sort)
 tabs=$(ls $P/3*_tab_*.html 2>/dev/null | LC_ALL=C sort)
@@ -33,6 +35,22 @@ s/\{\{([^|{}]+)\|([^{}]+)\}\}/my($t,$u)=($1,$2);if($u=~m{^#(t-[\w-]+)$}){"<a hre
 ' > ../index.html
 # LaTeX pages only: convert \( \) and \[ \] to MathML at build time (fails loudly on a bad formula).
 # R=$(git rev-parse --show-toplevel); node "$R/html_utils/tex2mathml.mjs" < ../index.html > ../index.tmp && mv ../index.tmp ../index.html
+python3 - <<'PY' || exit 1
+import json,re
+s=open('../index.html').read();P=json.load(open('lesson5/out/prose.json'))
+miss=sorted(set(k for k in re.findall(r'@@(\w+)@@',s) if k not in P))
+if miss: raise SystemExit('no recorded number for '+', '.join(miss))
+s=re.sub(r'@@(\w+)@@',lambda m:P[m.group(1)],s)
+def words(a,b):
+    r=re.sub(r'<script.*?</script>|<style.*?</style>|<svg.*?</svg>','',s[s.index(a):s.index(b)],flags=re.S)
+    det=' '.join(re.findall(r'<details.*?</details>',r,flags=re.S));r=re.sub(r'<details.*?</details>',' ',r,flags=re.S)
+    return len(re.sub(r'<[^>]+>',' ',r).split()),len(re.sub(r'<[^>]+>',' ',det).split())
+w,dw=words('id="t-read"','id="t-adv"');aw,adw=words('id="t-adv"','id="t-spec"')
+s=s.replace('RT_READ',str(round(w/230))).replace('RT_CLOSED',str(round(dw/230))).replace('RT_ADV',str(round((aw+adw)/230)))
+open('../index.html','w').write(s)
+print('reading words',w,round(w/230),'closed',dw,round(dw/230),'| advanced words',aw,adw,round((aw+adw)/230))
+PY
+if grep -q '@@' ../index.html; then echo "UNFILLED NUMBER"; fi
 if grep -q '{{' ../index.html; then echo "unexpanded link"; grep -o '{{[^}]*}}' ../index.html | head; fi
 ED=$(printf '\342\200\224')  # the em-dash character, written as bytes so this file contains none
 if grep -q "$ED" ../index.html; then echo "EM DASH FOUND"; grep -n -o ".\{30\}$ED.\{30\}" ../index.html | head; fi

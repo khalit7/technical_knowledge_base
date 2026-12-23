@@ -1,10 +1,10 @@
-// ---- Scene (section 3, Fig. 4): RoPE from zero. Steps 1 and 2: the worked example (one pair, theta = 0.5, q = k = (1, 0), positions 3 and 5, then
+// ---- Scene (section A3, Fig. 4): RoPE from zero. Steps 1 and 2: the worked example (one pair, theta = 0.5, q = k = (1, 0), positions 3 and 5, then
 // 10 and 12). Steps 3 to 6: a query and a key of the tiny GPT's head shape (32 numbers, 16 pairs, base 10,000; the numbers themselves are seeded
 // random, illustrative) as 16 dials, each pair's two hands turned by position x its frequency, and under each dial that pair's share of q . k. ----
 (function () {
   if (!document.getElementById('stg-rope') || !window.PES) return;
   const { mix, lerp } = S3, { tw, la, lab, dial, hand, arcPts, f2, TAU } = PES;
-  // illustrative q and k: seeded Gaussians (mulberry32 + Box-Muller, as the chart in section 2)
+  // illustrative q and k: seeded Gaussians (mulberry32 + Box-Muller, as the chart in section A2)
   function rng(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 } }
   const gauss = r => { const u = Math.max(1e-12, r()), v = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v) };
   const P0 = PE_DATA.presets.tiny, n = P0.dim / 2, TH = ROPE.baseInv(P0.base, P0.dim);

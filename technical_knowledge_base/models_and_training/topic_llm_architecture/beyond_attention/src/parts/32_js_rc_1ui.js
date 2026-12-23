@@ -4,7 +4,7 @@
 (function(){
   const $=id=>document.getElementById(id);
   if(!window.BA||!window.BAD||!$('rc-rs'))return;
-  const TAB='t-read',pct=x=>Math.round(100*x)+'%';
+  const TAB='t-adv',pct=x=>Math.round(100*x)+'%';
   const pend=el=>{if(el)el.innerHTML='<p class="unc">pending run (src/scripts/run_pending.sh)</p>'};
   // 1. running sequence strip
   const P=BAD.rs_pieces,RT=BAD.rs_tokens||{};

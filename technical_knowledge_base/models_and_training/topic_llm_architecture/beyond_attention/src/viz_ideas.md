@@ -53,3 +53,13 @@ absent elsewhere 0-2, animatable 0-1; minus build cost).
 | The tiny GPT runs as rows of six layers, memory at 256 tokens, signed loss bars against attention (held-out, running sequence, the repeated name) | Reading s9, Fig. 7 `stg-runs` | built |
 | Hidden attention maps, running-sequence strip | Reading s4, s9 | kept 2D (heatmap, token strip), now widgets (layer chips, model chips), no autoplay |
 | Hero grid, decay granularity, rollback, State vs KV cache tab | s0, s6, s10, t-mem | kept 2D: a taxonomy table, a two-panel comparison of rates (illustrative) and a 16-token strip read best flat; the tab is a reader-driven calculator |
+
+## Lesson 9 (2026-12-22), Reading tab
+- Opening: the guest's KV cache against a fixed-size memory by length (line chart; chosen: the problem is a growth curve).
+- Section 1: stepper, the toy's two-number state word by word, and two texts that end in the same state (a stepper: the point is the sequence of updates).
+- Section 2: stepper, the same answer two ways (weights, then running sums S and z).
+- Section 3: bar pairs, each word's share of the weight under a fixed decay and under a gate (static; the comparison is the point).
+- Section 4: the masked table beside the loop's S and z (static before/after style).
+- Section 5: wren's held-out loss per kind (dots per seed) and each kind's difference from attention on new and seen targets (dot plot; the sign flip is the finding).
+- Section 6: Pythia-160M against Mamba-130M, share of a repeated text copied by length (log x), random and stories, with each text as a dot.
+- Not built: an animated scan of a state space model through a long text (the stepper on the toy carries the same idea); a heat map of the trained gates per layer (numbers in the text were enough).

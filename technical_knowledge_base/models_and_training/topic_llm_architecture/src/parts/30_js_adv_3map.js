@@ -83,7 +83,7 @@
       R.flowArc([XK,Y0+.2,-KD/2],[(XK+XV)/2,.7,-1.2],.25,{c:P.k,a:sa*.9,r:.05,n:5});R.flowArc([XV,Y0+.2,-KD/2],[(XK+XV)/2,.6,-1.4],.3,{c:P.v,a:sa*.9,r:.05,n:5});
       R.flowArc([(XK+XV)/2,.8,-1.5],[XQ,Y0+.4,-QD/4],.3,{c:SC,a:sa*.9,r:.05,n:5})}
     lab(R,[(XK+XV)/2,.95,-1.5],ph?'a fixed state, the same size at any length':'a fixed state: the same size at any length (size illustrative)',{...mono,b:1,c:SC,dy:-14,a:L([4])});
-    lab(R,[XQ,Y0+PH,0],'→ Beyond attention',{...mono,b:1,c:P.acc,dy:-40,a:L([4])});
+    lab(R,[XQ,Y0+PH,0],'→ Fixed-size memory',{...mono,b:1,c:P.acc,dy:-40,a:L([4])});
     // 6. the FFN to scale; MoE cuts it into experts and a router runs a few per token (8 and 2, illustrative)
     const af=fo([5]),gap=tw(st,e,s=>s===5?1:0),dim=tw(st,e,s=>s===5?.25:1);
     [XG,XU,XD].forEach(x=>{if(gap<.01){plate(R,x,FD,{c:P.c3,a:af,nu:16});return}

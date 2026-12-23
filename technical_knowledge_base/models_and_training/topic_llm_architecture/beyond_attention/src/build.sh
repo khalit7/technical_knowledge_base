@@ -13,6 +13,9 @@ R=$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null) && [ -x "$R/
 #   Plain <a> tags pass through untouched.
 # Never put a literal backslash-n through echo here; keep such snippets in part files and cat them.
 cd "$(dirname "$0")" || exit 1
+# Lesson 9 (2026-12-22): the Reading tab is the lesson (20_read_a to _e); the older Reading tab is the Advanced tab (30_tab_adv_a to _z).
+# lesson9/make_l9_data.py writes parts/26_js_l9_data.js and lesson9/out/prose.json from lesson9/out/; @@key@@ in the parts is filled from prose.json.
+python3 lesson9/make_l9_data.py || exit 1
 P=parts
 reads=$(ls $P/20_read_*.html 2>/dev/null | LC_ALL=C sort)
 tabs=$(ls $P/3*_tab_*.html 2>/dev/null | LC_ALL=C sort)
@@ -33,6 +36,13 @@ s/\{\{([^|{}]+)\|([^{}]+)\}\}/my($t,$u)=($1,$2);if($u=~m{^#(t-[\w-]+)$}){"<a hre
 ' > ../index.html
 # LaTeX pages only: convert \( \) and \[ \] to MathML at build time (fails loudly on a bad formula).
 # R=$(git rev-parse --show-toplevel); node "$R/html_utils/tex2mathml.mjs" < ../index.html > ../index.tmp && mv ../index.tmp ../index.html
+python3 - <<'PY' || exit 1
+import json,re
+s=open('../index.html').read();P=json.load(open('lesson9/out/prose.json'))
+miss=sorted(set(k for k in re.findall(r'@@(\w+)@@',s) if k not in P))
+if miss: print('UNFILLED NUMBER (no recorded value): '+', '.join(miss))
+open('../index.html','w').write(re.sub(r'@@(\w+)@@',lambda m:P.get(m.group(1),m.group(0)),s))
+PY
 if grep -q '{{' ../index.html; then echo "unexpanded link"; grep -o '{{[^}]*}}' ../index.html | head; fi
 ED=$(printf '\342\200\224')  # the em-dash character, written as bytes so this file contains none
 if grep -q "$ED" ../index.html; then echo "EM DASH FOUND"; grep -n -o ".\{30\}$ED.\{30\}" ../index.html | head; fi

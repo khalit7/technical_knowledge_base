@@ -50,5 +50,5 @@
     $('ef-hm').innerHTML=h+'</tbody>';
     $('ef-mtext').textContent='SmolLM2-135M, '+((window.LCF&&LCF.map_text)||'')+' * marks lengths past max_position_embeddings.';
   }
-  LC.onTab('t-read',()=>{dist();map()});LC.onResize($('t-read'),()=>{dist()});dist();map();
+  LC.onTab('t-adv',()=>{dist();map()});LC.onResize($('t-adv'),()=>{dist()});dist();map();
 })();

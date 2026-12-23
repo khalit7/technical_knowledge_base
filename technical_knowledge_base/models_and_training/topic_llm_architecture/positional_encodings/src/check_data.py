@@ -40,7 +40,7 @@ has('tiny fast pairs', 'pairs 0 to %d go round at least once' % (full - 1))
 has('tiny split', '%d fast and %d slow' % (full, 16 - full))
 has('tiny pair 15 wavelength', '{:,}'.format(round(2 * math.pi / inv[15])))
 has('tiny pair 15 degrees', '%.1f degrees' % (256 * inv[15] * 180 / math.pi))
-has('census count header', '%d real configs' % len(cen))
+has('census count (lesson section 5)', 'of %d model configurations' % len(cen))
 p = rc['presets']
 has('tiny ntk base', '{:,}'.format(p['tiny']['ntk_base']))
 has('llama31 bands', '%d kept, %d blended, %d divided' % (rc['llama31_bands']['kept'], rc['llama31_bands']['smoothed'], rc['llama31_bands']['divided']))

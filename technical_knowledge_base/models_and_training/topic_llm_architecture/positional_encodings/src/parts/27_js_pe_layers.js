@@ -14,7 +14,7 @@
     else if(m==='kimik3'){const f=new Set(Ly.kimik3.full);for(let i=1;i<=Ly.kimik3.n;i++)a.push(f.has(i)?'ng':'li')}
     return a}
   const COL={rl:'var(--c1)',rg:'var(--c6)',ng:'var(--c2)',gb:'var(--c4)',li:'var(--dim)'};
-  // the figure in section 4: one row per model, strips drawn at the measured width
+  // the figure in section A4: one row per model, strips drawn at the measured width
   const FIG=[['gemma3','Gemma 3 27B','5 local (1,024 window, base 10,000) : 1 global (base 1,000,000, PI ×8)'],
     ['gptoss','gpt-oss-120b','alternating 128-token windows and full attention, all RoPE (YaRN ×32)'],
     ['llama4','Llama 4 Scout','3 RoPE layers in 8,192-token chunks : 1 NoPE layer with a query temperature'],
@@ -31,5 +31,5 @@
     let g='<svg viewBox="0 0 '+(n*w)+' 14" width="'+(n*w)+'" height="14" role="img" aria-label="'+n+' layers">';
     k.forEach((t,i)=>{g+='<rect x="'+(i*w)+'" y="'+(t==='rl'?4:0)+'" width="'+(w-1)+'" height="'+(t==='rl'?10:14)+'" fill="'+COL[t]+'"/>'});
     el.innerHTML=g+'</svg><span class="small mute"> '+n+' layers</span>'})}
-  window.RD.onRender(draw);window.RD.onRender(fig);window.RD.onResize(fig);draw();fig();
+  window.RD.onRender(draw,'t-adv');window.RD.onRender(fig,'t-adv');window.RD.onResize(fig,'t-adv');draw();fig();
 })();

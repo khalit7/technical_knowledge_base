@@ -3,7 +3,7 @@
 (function(){
   const $=id=>document.getElementById(id);
   if(!window.BA||!window.BAD||!BAD.inside||!$('si-map-card'))return;
-  const I=BAD.inside,TAB='t-read',N=I.ntok,P=BAD.rs_pieces||[];
+  const I=BAD.inside,TAB='t-adv',N=I.ntok,P=BAD.rs_pieces||[];
   const tokLab=t=>{const s=(I.tokens[t]||'').replace(/\n/g,'↵');return s===''?'EOT':s};
   // 1. half-lives
   function hl(){const el=$('si-hl'),W=Math.min(820,RD.width(el)),l=56,r=30,rowH=26,t=8,H=t+rowH*I.layers.length+30;

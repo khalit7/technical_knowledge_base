@@ -1,4 +1,4 @@
-# Positional Encodings
+# Position: how a model knows word order
 
 Notion: https://app.notion.com/p/3c65c17b0d0d81a5b7c9e578fcdfac00
 Site: https://khalit7.github.io/technical_knowledge_base/models_and_training/topic_llm_architecture/positional_encodings/

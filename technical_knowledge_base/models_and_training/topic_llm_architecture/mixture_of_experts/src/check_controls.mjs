@@ -11,17 +11,17 @@ let bad = 0;
 try {
   for (const [scheme, width, rm] of [['dark', 390, 'no-preference'], ['light', 920, 'no-preference'], ['light', 920, 'reduce']]) {
     const p = await b.newPage(); const errs = [];
-    p.on('pageerror', e => errs.push('pageerror ' + e.message)); p.on('console', m => m.type() === 'error' && errs.push('console ' + m.text()));
+    p.on('pageerror', e => errs.push('pageerror ' + e.message)); p.on('console', m => m.type() === 'error' && !/Fetch API cannot load file:/.test(m.text()) && errs.push('console ' + m.text()));   // the buddy's search index is not served from file:
     await p.setViewport({ width, height: 900 });
     await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: rm }]);
     await p.goto('file://' + page, { waitUntil: 'load' });
-    const tabs = await p.$$eval('button[data-t]', bs => bs.map(x => x.dataset.t));
+    const tabs = await p.$$eval('#tabs button[data-t]', bs => bs.map(x => x.dataset.t));   // the page's tabs only: the buddy's toolbar also has data-t buttons
     for (const t of tabs) {
-      await p.click(`button[data-t=${t}]`); await new Promise(r => setTimeout(r, 250));
+      await p.$eval(`button[data-t=${t}]`, b => b.click()); await new Promise(r => setTimeout(r, 250));
       if (rm === 'reduce') continue;
       // autoplay (2026-11-06 rule): every 2D animation plays by itself once scrolled into view
-      if (t === 't-read' && scheme === 'light') {
-        const ids = await p.$$eval('#t-read .an-ctl:not(.stg-bar)', cs => cs.map(c => c.id));
+      if (t === 't-adv' && scheme === 'light') {
+        const ids = await p.$$eval('#t-adv .an-ctl:not(.stg-bar)', cs => cs.map(c => c.id));
         for (const id of ids) { await p.$eval('#' + id, el => el.scrollIntoView({ block: 'center' })); await new Promise(r => setTimeout(r, 2500));
           const lab = await p.$eval('#' + id + '-p', b => b.getAttribute('aria-label')); if (lab !== 'Pause') errs.push('did not play when in view: ' + id); }
       }
@@ -46,8 +46,8 @@ try {
       await p.screenshot({ path: path.join(shots, `ctl_${t}_${scheme}_${width}.png`), fullPage: true });
     }
     if (rm === 'reduce') {
-      await p.click('button[data-t=t-read]'); await p.$eval('#mx-twin', el => el.scrollIntoView({ block: 'center' })); await new Promise(r => setTimeout(r, 2500));
-      const playing = await p.$$eval('#t-read .an-ctl .an-play', bs => bs.filter(b => /Pause/.test(b.textContent)).map(b => b.id));
+      await p.$eval('button[data-t=t-adv]', b => b.click()); await p.$eval('#mx-twin', el => el.scrollIntoView({ block: 'center' })); await new Promise(r => setTimeout(r, 2500));
+      const playing = await p.$$eval('#t-adv .an-ctl .an-play', bs => bs.filter(b => /Pause/.test(b.textContent)).map(b => b.id));
       if (playing.length) errs.push('reduced motion: autoplay ' + playing.join(', '));
     }
     const box = await p.$eval('#jsErr', d => d.hidden ? '' : d.textContent); if (box) errs.push('jsErr ' + box);

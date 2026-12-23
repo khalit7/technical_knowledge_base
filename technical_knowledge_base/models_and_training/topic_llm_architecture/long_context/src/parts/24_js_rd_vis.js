@@ -42,5 +42,5 @@
   }
   function all(){flops();kch();lg()}
   $('lc-lg-r').addEventListener('input',lg);
-  RD.onRender(all);RD.onResize(all);all();
+  RD.onRender(all,'t-adv');RD.onResize(all,'t-adv');all();
 })();

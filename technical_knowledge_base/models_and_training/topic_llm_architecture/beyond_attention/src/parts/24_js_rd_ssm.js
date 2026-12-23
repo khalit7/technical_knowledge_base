@@ -21,7 +21,7 @@
     chart.innerHTML=RD.svg(W,H,b,'Numbers held by one layer against context: attention grows, the recurrent state is flat')+
       '<div class="leg"><span style="--sw:var(--c4)">attention layer (KV cache)</span><span style="--sw:var(--c1)">recurrent layer (fixed state)</span></div>';
   }
-  RD.onRender(drawChart);RD.onResize(drawChart);
+  RD.onRender(drawChart,'t-adv');RD.onResize(drawChart,'t-adv');
   document.addEventListener('toggle',e=>{if(e.target.contains&&e.target.contains(chart))drawChart()},true);
   drawChart();
 })();

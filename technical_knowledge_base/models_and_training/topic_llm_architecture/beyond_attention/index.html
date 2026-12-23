@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Beyond attention: SSMs, Mamba, linear attention, RWKV and hybrids</title>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fixed-size memory: models that read a text without looking back</title>
 <style>
 :root{--bg:#fff;--ink:#2f3437;--mute:#787774;--line:#e9e9e7;--soft:#f7f6f3;--acc:#2f6fb5;--acc2:#dbe7f5;--good:#3f7f56;--bad:#c2703a;--dim:#d3d3d0;--hl:#fff3c4;--open:#1a7f37;--open2:#dcefe0;--closed:#8250df;--closed2:#ece3fb;--c1:#2f6fb5;--c2:#c2703a;--c3:#3f7f56;--c4:#8a5cb8;--c5:#b8983a;--c6:#3a9aa8}
 @media (prefers-color-scheme:dark){:root{--bg:#191919;--ink:#e6e5e3;--mute:#9b9a97;--line:#2f2f2f;--soft:#222;--acc:#6ea8e6;--acc2:#233a52;--good:#5fae7b;--bad:#e8915c;--dim:#3a3a3a;--hl:#4a4020;--open:#4fbf6a;--open2:#1d3324;--closed:#b48ce0;--closed2:#2e2440;--c1:#6ea8e6;--c2:#e8915c;--c3:#5fae7b;--c4:#b48ce0;--c5:#d9bb5f;--c6:#5fc3d1;color-scheme:dark}}
@@ -196,91 +196,381 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 }
 @media (max-width:520px){.stg{top:50px;height:min(52vh,400px);min-height:270px;border-radius:12px}.stg-bar{gap:4px;padding:5px 6px 6px}.stg .stg-bar button{padding:4px 9px}.stg .stg-bar select{padding:3px 4px}.stg-hint{display:none}ol.sx>li{padding:7px 10px 7px 36px}ol.sx>li::before{left:7px}}
 </style>
-<h1>Beyond attention: SSMs, Mamba, linear attention, RWKV and hybrids</h1>
-<div class="sub">Sequence mixers that keep a fixed-size state instead of a growing KV cache, derived from attention itself: linear attention as a recurrence, decay and the delta rule, S4 to Mamba to Mamba-2's duality, RWKV, Gated DeltaNet and Kimi Delta Attention, and the hybrids that ship in 2026. Measured on the topic's tiny GPT, Pythia-160M against Mamba-130M and trained toys on an Apple M1 Pro; state and cache from real configs; published results kept apart. A child of Topic: llm-architecture. Data as of October 2026. <span id="rd-time">Reading: 37 min, plus 20 in closed details.</span></div>
+<h1>Fixed-size memory: models that read a text without looking back</h1>
+<div class="sub">Lesson 9 of the LLM architecture course, taught from zero: a memory that does not grow, worked by hand on a model of two numbers per word; linear attention as a running sum; what a decay and a gate add, and Mamba in those terms; why such a layer trains like attention and writes like a recurrence; small models trained with it in place of attention, and what a real one cannot copy. Data as of December 2026. <span id="rd-time">Reading: 25 min, plus 5 in closed asides; Advanced tab 38 min, plus 20.</span></div>
 <div class="tabs" role="tablist" id="tabs">
-<button role="tab" data-t="t-read" aria-selected="true">Reading</button><button role="tab" data-t="t-mem" aria-selected="false">State vs KV cache</button><button role="tab" data-t="t-more" aria-selected="false">Further reading</button>
+<button role="tab" data-t="t-read" aria-selected="true">Reading</button><button role="tab" data-t="t-adv" aria-selected="false">Advanced</button><button role="tab" data-t="t-mem" aria-selected="false">State vs KV cache</button><button role="tab" data-t="t-more" aria-selected="false">Further reading</button>
 </div>
 <div class="tab" id="t-read" role="tabpanel">
 <style>
+#t-read h2 .num{color:var(--mute);font-weight:500;margin-right:6px}
 #t-read .an-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:8px 0}
 #t-read .an-ctl input[type=range]{flex:1 1 120px;width:auto;min-width:0}
 #t-read .an-ctl select{padding:3px 6px}#t-read .an-play{min-width:6.4em}
-#t-read .an-cap{min-height:5.2em;border-left:3px solid var(--acc);padding:2px 0 2px 10px;margin:8px 0;font-size:13.5px}
-#t-read .an-cnt{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:6px;margin:6px 0}
-#t-read .meas{font-size:11.5px;color:var(--good);font-weight:600}
-#t-read .vend{font-size:11.5px;color:var(--c4);font-weight:600}
-#t-read .indep{font-size:11.5px;color:var(--c6);font-weight:600}
-#t-read .der{font-size:11.5px;color:var(--c5);font-weight:600}
-#t-read .unc{font-size:11.5px;color:var(--bad);font-weight:600}
-#t-read .nrh{font-size:11.5px;color:var(--mute);font-weight:600}
-#t-read dfn{font-style:normal;font-weight:600;border-bottom:1px dotted var(--mute)}
-#t-read .pr{border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:12px 0;background:var(--soft)}
-#t-read .pr .q{font-weight:600;font-size:14px;color:var(--ink)}
-#t-read .pr .opts{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
-#t-read .pr .opts button{font-size:13px;text-align:left;white-space:normal}
-#t-read .pr .opts button.right{border-color:var(--good);color:var(--good);font-weight:600}
-#t-read .pr .opts button.wrong{border-color:var(--bad);color:var(--bad)}
-#t-read .pr .ans{font-size:13.5px;border-left:3px solid var(--good);padding:2px 0 2px 10px}
-#t-read details.qa{border:1px solid var(--line);border-radius:8px;margin:6px 0}
-#t-read details.qa summary{cursor:pointer;padding:6px 12px;font-size:14px}
-#t-read details.qa>div{padding:0 12px 8px;font-size:13.5px}
-#t-read .tw table{min-width:560px}#t-read .tw table.nar{min-width:0}
-#t-read code{overflow-wrap:anywhere;word-break:break-word}
-#t-read pre{background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:8px 10px;font-size:12px;line-height:1.45;overflow-x:auto;margin:6px 0}
-#t-read .an-cap p,#t-read .ans,#t-read .mist .b,#t-read details.qa>div,#t-read td{overflow-wrap:anywhere}
-#t-read .rd-svg{width:100%;overflow:hidden;margin:6px 0}
-#t-read .rd-svg svg text{font-size:11px;fill:var(--ink)}
-#t-read .leg{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--mute);margin:4px 0}
-#t-read .leg span:before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px;background:var(--sw)}
-#t-read .av-row{display:flex;flex-wrap:wrap;gap:2px;margin:6px 0;align-items:flex-end;min-height:64px}
-#t-read .av-row i{display:block;flex:1 1 0;min-width:0;background:var(--c1);border-radius:1px 1px 0 0}
-#t-read .av-row i.sk{background:var(--bad)}
-#t-read .small{font-size:12.5px}
-
-#t-read .ba-st{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;align-items:start}
-@media (max-width:620px){#t-read .ba-st{grid-template-columns:minmax(0,1fr)}}
-#t-read .ba-hm{width:100%}
-#t-read #rd-runs td:nth-child(2){white-space:nowrap}#t-read #rd-hyb{min-width:780px}#t-read #rd-runs{min-width:820px}#t-read #rd-hyb td:first-child,#t-read #rd-runs td:first-child{min-width:10em}
-#t-read .ba-v{font-variant-numeric:tabular-nums;font-weight:600}
-#t-read .ba-wr{display:flex;flex-wrap:wrap;gap:3px;margin:6px 0}
-#t-read .ba-wr span{font-size:12px;border:1px solid var(--line);border-radius:5px;padding:1px 6px;background:var(--bg)}
-#t-read .ba-wr span.cur{border-color:var(--acc);color:var(--acc);font-weight:600}
-#t-read .ba-wr span.done{background:var(--soft)}
-#t-read .ba-wr span.dup{text-decoration:underline}
-#t-read .hero{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:10px 0}
-#t-read .hero h4,#t-read .card h4{margin:0 0 2px;font-size:14.5px}
-#t-read .core{font-size:16.5px;line-height:1.5;border-left:4px solid var(--acc);padding:4px 0 4px 12px;margin:10px 0}
-#t-read .hl{color:var(--acc);font-weight:600}
-#t-read .terms{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;font-size:13.5px;margin:6px 0}
-#t-read .terms dt{font-weight:600}#t-read .terms dd{margin:0}
-@media (max-width:520px){#t-read .terms{grid-template-columns:minmax(0,1fr)}#t-read .terms dd{margin:0 0 4px}}
-#t-read details.dp{border:1px solid var(--line);border-radius:8px;margin:10px 0;background:var(--bg)}
-#t-read details.dp>summary{cursor:pointer;padding:7px 12px;font-size:14px;font-weight:600}
-#t-read details.dp>summary .mute{font-weight:400}
-#t-read details.dp>.b{padding:0 12px 10px}
-#t-read .bh-g{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1fr) minmax(0,1fr);gap:4px;font-size:12.5px;line-height:1.35;margin:8px 0}
-#t-read .bh-g>div{border:1px solid var(--line);border-radius:6px;padding:5px 7px;background:var(--bg);min-width:0;overflow-wrap:anywhere}
-#t-read .bh-g>.h{border:0;background:none;font-weight:600;color:var(--mute);padding:2px 4px}
-#t-read .bh-g>.r{border:0;background:var(--soft);font-weight:600}
-#t-read .bh-g>.ship{border:2px solid var(--acc)}
-#t-read .bh-g>.att{grid-column:1/-1;border-style:dashed;color:var(--mute)}
-#t-read .bh-g b{color:var(--ink)}#t-read .bh-g .sh{display:block;color:var(--acc);font-size:11.5px;font-weight:600}
-#t-read .mm-bar{display:flex;height:22px;border-radius:4px;overflow:hidden;background:var(--soft);margin:3px 0}
-#t-read .mm-bar span{display:block;height:100%}
-#t-read .mm-row{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr) 7.5em;gap:8px;align-items:center;font-size:12.5px;margin:4px 0}
-#t-read .mm-row .v{text-align:right;font-variant-numeric:tabular-nums}
-#t-read .mm-row .nm{overflow-wrap:anywhere;line-height:1.2}
-#t-read select{max-width:100%}
-#t-read .si-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
-@media (max-width:620px){#t-read .si-two{grid-template-columns:minmax(0,1fr)}}
-#t-read .rc-tok{display:flex;flex-wrap:wrap;gap:1px;font:12px/1.5 ui-monospace,Menlo,monospace;margin:6px 0}
-#t-read .rc-tok span{padding:0 1px;border-radius:2px;white-space:pre}
-#t-read .rc-tok span.nm{outline:1px solid var(--ink)}
-#t-read table.rc-g td.v{text-align:center;font-variant-numeric:tabular-nums;font-weight:600}
-#t-read pre.wrap{white-space:pre-wrap;overflow-wrap:anywhere}
+#t-read .l9-fig{min-height:120px;min-width:0}
+#t-read .l9-ttl{font-weight:600;font-size:14.5px;margin:0 0 6px}
+#t-read .l9-cap{font-size:13.5px;color:var(--mute);margin:8px 0 2px}
+#t-read .l9-cap b{color:var(--ink)}
+#t-read .l9-chk{border:1px dashed var(--acc);border-radius:10px;padding:10px 14px;margin:16px 0;max-width:46em;font-size:14.5px}
+#t-read .l9-chk>.k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--acc);font-weight:600}
+#t-read details.l9-why{border:1px dashed var(--line);border-radius:10px;padding:6px 14px;margin:12px 0;max-width:46em;font-size:14.5px}
+#t-read .l9-chk details{margin-top:6px}#t-read .l9-chk summary,#t-read details.l9-why>summary{cursor:pointer;color:var(--acc);font-weight:600;font-size:13.5px}
+#t-read .l9-def{background:var(--soft);border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:0 10px 10px 0;padding:8px 14px;margin:6px 0 14px;max-width:46em;font-size:15px}
+#t-read .l9-recap{border-left:4px solid var(--good);background:var(--soft);border-radius:0 10px 10px 0;padding:8px 14px;margin:16px 0;max-width:46em;font-size:14.5px}
+#t-read .l9-recap>.k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--good);font-weight:700}
+#t-read .l9-slogan{font-family:var(--serif,Georgia,serif);font-size:18px;font-style:italic;margin:14px 0;padding:4px 0 4px 14px;border-left:3px solid var(--acc);max-width:40em}
+#t-read pre.l9-code{background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px;overflow-x:auto;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:8px 0;max-width:46em}
+#t-read pre.l9-code .c{color:var(--mute)}
+#t-read .l9-eq{font-family:"Cambria Math","STIX Two Math",Cambria,Georgia,serif;font-size:16.5px;overflow-x:auto;padding:4px 0;margin:8px 0}
+#t-read table.l9-t{font-size:13.5px;max-width:52em}#t-read table.l9-t td,#t-read table.l9-t th{padding:5px 8px;vertical-align:top}
+#t-read table.l9-t td:first-child{font-weight:600}
+#t-read ul.l9-course{list-style:none;padding-left:0;max-width:52em}#t-read ul.l9-course li{margin:7px 0}
+#t-read ul.l9-course .rt{color:var(--mute);font-size:13px;white-space:nowrap}
+#t-read ul.l9-course .st{font-size:11.5px;border:1px solid var(--line);border-radius:99px;padding:0 7px;color:var(--mute);white-space:nowrap}
+#t-read .l9-src{font-size:12.5px;color:var(--mute);margin:10px 0 0;max-width:52em}
+#t-read details.l9-srcd{border:none;padding:0;margin:8px 0}#t-read details.l9-srcd>summary{color:var(--mute);font-weight:500;font-size:12.5px}
+#t-read .rd-fwd .rd-new{animation:l9In .5s cubic-bezier(.2,.7,.2,1) both}
+#t-read .rd-fade{animation:l9Fade .35s ease-out both}
+@keyframes l9In{from{opacity:0}to{opacity:1}}
+@keyframes l9Fade{from{opacity:.2}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){#t-read .rd-fwd .rd-new,#t-read .rd-fade{animation:none}}
+#t-read .l9-figsvg{display:block;max-width:100%;margin:0 auto}
+#t-read pre.l9-code .k{color:var(--c4);font-weight:600}#t-read pre.l9-code .u{color:var(--acc);font-weight:600}
+#t-read .l9-mode{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 8px}#t-read .l9-mode button{font-size:12.5px;padding:3px 10px;border:1px solid var(--line);border-radius:6px;background:var(--soft);color:var(--ink)}
+#t-read .l9-mode button.on{background:var(--acc2);border-color:var(--acc);font-weight:600}
+#t-read pre.l9-code{white-space:pre-wrap;overflow-wrap:anywhere}
+#t-read .l9-core{border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin:12px 0;max-width:46em;font-size:14.5px}#t-read .l9-core ol{margin:4px 0;padding-left:1.4em}
+#t-read .l9-fig{min-height:120px}
+#t-read table.l9-t td.n,#t-read table.l9-t th.n{text-align:right;font-variant-numeric:tabular-nums}
+#t-read table.l9-t td:first-child.n{font-weight:400}
+#t-read .l9-box{border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin:12px 0;max-width:46em;font-size:14.5px;background:var(--card)}
+#t-read .l9-box>.k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--c4);font-weight:700}
+#t-read .qq{color:var(--c1);font-weight:600}#t-read .kk{color:var(--c4);font-weight:600}#t-read .vv{color:var(--c3);font-weight:600}
+#t-read .l9-can{border-left:4px solid var(--c4);background:var(--soft);border-radius:0 10px 10px 0;padding:8px 14px;margin:16px 0;max-width:46em;font-size:14.5px}
+#t-read .l9-mat{display:inline-block;font-variant-numeric:tabular-nums;border-left:2px solid var(--mute);border-right:2px solid var(--mute);border-radius:4px;padding:0 5px;margin:0 2px;line-height:1.25;vertical-align:middle;text-align:center}
 </style>
-<nav class="nav" id="rd-nav"><a href="#s0">The idea</a><a href="#s1">Recurrence</a><a href="#s2">Linear attention</a><a href="#s3">Forget or overwrite</a><a href="#s4">S4 to Mamba-2</a><a href="#s5">RWKV</a><a href="#s6">Gated DeltaNet, KDA</a><a href="#s7">Hybrids</a><a href="#s8">Recall</a><a href="#s9">Measured here</a><a href="#s10">Serving</a><a href="#s11">Depth</a></nav>
+<nav class="nav" id="rd-nav">
+<a href="#l9-start">Start</a><a href="#l9-state">1 Recurrent state</a><a href="#l9-lin">2 Linear attention</a><a href="#l9-gate">3 Decay and gates</a><a href="#l9-forms">4 Two forms</a><a href="#l9-wren">5 In a small model</a><a href="#l9-trained">6 Once trained</a><a href="#l9-end">Summary</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="l9-start">
+<h2>Lesson 9: can a model read with a memory that does not grow?</h2>
+<p class="lead"><b>Where we are.</b> Attention (lesson 2) lets every token, a piece of text, read every token before it. From each token's vector (its list of numbers, lesson 0), a layer, one step of the model's stack, makes three: a <b>query</b>, what it looks for; a <b>key</b>, what it offers; and a <b>value</b>, what it hands over. A token scores every earlier key against its query, softmax (lesson 0) turns the scores into weights that add up to 1, and the token brings back the weighted average of the values.</p>
+<p>To do that while it writes, one token at a time, a model keeps the key and the value of every earlier token, in every layer, so that it does not compute them again: the <b>KV cache</b> (the inference course's <a href="https://app.notion.com/p/43c5c17b0d0d814783d4fede93e19fc0" target="_blank" rel="noopener noreferrer">Generating text</a> builds it). Lessons 6 and 7 make each kept entry smaller and let a token read fewer of them. They still keep something for every token so far.</p>
+<p><b>The problem this lesson is about.</b> Our guest, <b>Qwen2.5-0.5B</b>, is a model of 494 million learned numbers (robin, the course's small storyteller, has 27.4 million) with 24 layers. A head is one of several attentions that run side by side in a layer. The guest has 14 heads for queries, and each group of 7 shares one key and one value, so it keeps keys and values for only 2 <b>key-value heads</b> per layer (grouped-query attention, lesson 6), 64 numbers each, at 2 bytes a number. So for every token it keeps:</p>
+<p class="l9-eq">24 layers × 2 (key and value) × 2 key-value heads × 64 numbers × 2 bytes = 12,288 bytes per token</p>
+<p>At its longest text, 32,768 tokens, that is 402,653,184 bytes, 384 MiB, for one conversation. And each new token reads all of it, so every word written costs more reading than the one before. Could a model keep a memory of a fixed size instead, updated once per token, and read only that? And what would it lose?</p>
+<p><b>At the end</b> you can work out a layer with a fixed-size memory by hand, in two ways, and write it in PyTorch; say what changes when the memory may forget, on a fixed clock or by each token's choice; explain why such a layer trains on a whole text at once yet writes one token at a time; and say what it cannot do, with the measurement and how far to trust it.</p>
+<nav class="l9-core" aria-label="This lesson's core ideas"><b>This lesson's 6 core ideas:</b>
+<ol><li><a href="#l9-state">The recurrent state</a></li><li><a href="#l9-lin">Linear attention</a></li><li><a href="#l9-gate">Decay and gates</a></li><li><a href="#l9-forms">The parallel form and the recurrent form</a></li><li><a href="#l9-wren">A fixed-size layer in a small model</a></li><li><a href="#l9-trained">What a fixed-size memory does once trained</a></li></ol></nav>
+<p class="small"><b>You need</b> lesson 0, <a href="https://app.notion.com/p/3fd5c17b0d0d8172b490dc9f9ac281df" target="_blank" rel="noopener noreferrer">One sentence through a whole model</a>, and its toy (a model of three words with two numbers each, small enough to work on paper); lesson 2, <a href="https://app.notion.com/p/3fd5c17b0d0d8174980ddde4a20c7b3c" target="_blank" rel="noopener noreferrer">Attention</a>, for queries, keys and values and the causal mask, which hides every later token from a token; and the KV cache from the inference course, in one sentence: it stores each earlier token's keys and values so they are not computed again. Bird names such as robin are model sizes, not symbols. In formulas, t is a token's place in the text; every other letter is defined where it first appears.</p>
+</section>
+</div>
+<div class="s3R"><div class="s3side"><div class="card" id="l9-grow-card">
+<p class="l9-ttl">The cache grows with the text; a fixed-size memory does not</p>
+<div class="l9-fig" id="l9-grow"></div>
+<p class="l9-cap">The guest's KV cache for one conversation (orange), 12,288 bytes per token, against a fixed-size memory of the kind this lesson builds, put in each of its 24 layers (blue): one 64 × 64 table plus 64 more numbers for each of its 2 key-value heads, 0.38 MiB at any length. The two are equal at about 33 tokens; at 32,768 tokens the cache is 384 MiB, a thousand times more. Illustrative: the guest has no such layer; the sizes are computed from its configuration file.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="card s3stick" id="l9-rnn-card">
+<p class="l9-ttl">Two numbers, updated once per word</p>
+<div class="l9-fig" id="l9-rnn"></div>
+<div class="an-ctl" id="l9-rnn-ctl"></div>
+</div></div><div class="s3L">
+<section id="l9-state">
+<h2><span class="num">1</span>The recurrent state: a memory that does not grow</h2>
+<div class="l9-def">A <b>recurrent state</b> is a fixed set of numbers that a layer carries from token to token. At each token it computes a new state from the old one and the token's vector, and a later token can read only the state, never the tokens themselves.</div>
+<p><b>By hand.</b> Take lesson 0's toy: three words, each a row of two numbers, "dog" (0, 2), "bone" (2, 0) and "the" (1, 0), read in the order "dog bone the". Keep a state of two numbers, start it at (0, 0), and at each word halve the state and add the word's row. The figure works it out:</p>
+<ol class="sx" id="sx-l9-rnn">
+<li><b>The setup.</b> Three words in a row, and a state of two numbers, (0, 0), that will be the only thing the last word can read.</li>
+<li><b>"dog".</b> 0.5 × (0, 0) + (0, 2) = (0, 2).</li>
+<li><b>"bone".</b> 0.5 × (0, 2) + (2, 0) = (2, 1).</li>
+<li><b>"the".</b> 0.5 × (2, 1) + (1, 0) = (2, 0.5).</li>
+<li><b>Read it.</b> The layer hands what it reads from its state (in this toy, the state itself) to the stream for the next layer; here we score it against each row directly, as lesson 0's output layer would: "bone" 2 × 2 + 0.5 × 0 = 4, "the" 2, "dog" 1. "bone" leads.</li>
+<li><b>What it lost.</b> The text "bone" alone ends at (2, 0). The text "bone the the" ends at 0.5 × (2, 0) + (1, 0) = (2, 0), the same state. Nothing that reads it can tell the two texts apart.</li>
+</ol>
+<p>However long the text, this state is two numbers. Attention, in the same place, would keep every word's key and value, and its memory would grow by one entry per word. This state runs across tokens, inside one layer; lesson 4's residual stream runs across layers, for one token. A state is a summary of everything read so far; a summary of a long text in a few numbers must leave things out, and the update rule decides which.</p>
+<p class="l9-slogan">A state is a summary, and a summary forgets.</p>
+<p><b>The formula.</b> With s<sub>t</sub> the state after the token at place t, x<sub>t</sub> that token's vector, and a the <b>forget factor</b>, a number between 0 and 1 (0.5 here):</p>
+<p class="l9-eq">s<sub>t</sub> = a s<sub>t−1</sub> + x<sub>t</sub></p>
+<pre class="l9-code">x = torch.tensor([[0., 2.], [2., 0.], [1., 0.]])   <span class="c"># dog, bone, the</span>
+s = torch.zeros(2)
+for x_t in x:
+    s = 0.5 * s + x_t                               <span class="c"># (0, 2), then (2, 1), then (2, 0.5)</span></pre>
+<p><b>The tempting wrong idea</b> is that a big enough state remembers everything. A state of a fixed size holds a fixed number of numbers, each stored in a fixed number of bits, so past some length of text it must drop something. Section 6 measures where real models start dropping.</p>
+<details class="l9-why"><summary>Why did language models stop using recurrent states before attention?</summary>
+<p>Recurrent networks (RNNs, and LSTMs, a gated kind) used an update like s<sub>t</sub> = tanh(W s<sub>t−1</sub> + U x<sub>t</sub>): the old state goes through a matrix and a squashing function. Each state needs the one before it finished, so training had to walk the 256 places of a training text one after another, while attention computes all 256 at once. Gradients sent back through hundreds of such steps also tended to shrink to nothing. The layers of this lesson keep the state but change the update, so that training no longer has to walk (section 4). The ML fundamentals course's <a href="https://app.notion.com/p/3c65c17b0d0d818da4ded61ace6847ce" target="_blank" rel="noopener noreferrer">Sequence models: the pre-transformer lineage</a> tells that history.</p></details>
+<div class="l9-recap"><span class="k">So far</span> A recurrent state is a few numbers carried from token to token; it does not grow, and it forgets. Next: the reading token has no say in what it gets. Can a state be built from attention's queries, keys and values, so that each token still asks its own question?</div>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3R"><div class="card s3stick" id="l9-lin-card">
+<p class="l9-ttl">The same answer two ways</p>
+<div class="l9-fig" id="l9-lin-fig"></div>
+<div class="an-ctl" id="l9-lin-ctl"></div>
+</div></div><div class="s3L">
+<section id="l9-lin">
+<h2><span class="num">2</span>Linear attention: attention without the softmax, as a running sum</h2>
+<div class="l9-def"><b>Linear attention</b> is attention whose score for a pair of tokens is a dot product of the query and the key, each passed through a fixed function φ (below), instead of softmax's exponential; its cost then grows linearly with the length, hence the name. With that score, each token's weighted average can be computed from two running sums that never grow.</div>
+<p><b>By hand.</b> We use lesson 0's plain attention on the toy: each word's query, key and value are all its own row (lesson 2 gives each its own learned table; here they are the same, to keep the sums small). The last word, "the", asks:</p>
+<ol class="sx" id="sx-l9-lin">
+<li><b>The setup.</b> "the" asks with its query (1, 0). Its score with each word is query · key: "dog" 0, "bone" 2, "the" 1.</li>
+<li><b>With softmax</b> (lesson 0): the exponentials, divided by their sum, give the weights 0.090, 0.665, 0.245, and the weighted average of the values is (1.575, 0.18).</li>
+<li><b>Without softmax:</b> divide the scores themselves by their sum, 3: the weights are 0, 2/3 and 1/3, and the weighted average is 2/3 × (2, 0) + 1/3 × (1, 0) = (1.667, 0).</li>
+<li><b>The same, as running sums.</b> Keep a 2 × 2 table S and a pair z. At each word, add its value times its key (a 2 × 2 table, written v k<sup>T</sup>) to S, and its key to z. After "dog": S = [0 0; 0 4], z = (0, 2).</li>
+<li><b>After "bone"</b>: S = [4 0; 0 4], z = (2, 2). <b>After "the"</b>: S = [5 0; 0 4], z = (3, 2).</li>
+<li><b>Read with the query.</b> S times (1, 0) is (5, 0); z · (1, 0) is 3. Divide: (5, 0) / 3 = (1.667, 0), the same answer as step 3. S and z hold 6 numbers, at any length.</li>
+</ol>
+<p><b>Why the running sums agree with step 3.</b> S times the query adds up each value times its key · query, which is each value times its score. z · query adds up the scores. Dividing one by the other is the weighted average of step 3. The only change is the order of the sums: instead of scoring every stored key against each new query, the keys and values are summed first, and each query reads the sum.</p>
+<p class="l9-slogan">Drop the exponential, and attention's average becomes a running sum.</p>
+<p><b>The formula.</b> For the token at place t with query q<sub>t</sub>, key k<sub>t</sub> and value v<sub>t</sub> (lesson 2), and φ a fixed function applied to each number of a query or key:</p>
+<p class="l9-eq">S<sub>t</sub> = S<sub>t−1</sub> + v<sub>t</sub> φ(k<sub>t</sub>)<sup>T</sup>,&nbsp;&nbsp; z<sub>t</sub> = z<sub>t−1</sub> + φ(k<sub>t</sub>),&nbsp;&nbsp; out<sub>t</sub> = S<sub>t</sub> φ(q<sub>t</sub>) / (z<sub>t</sub> · φ(q<sub>t</sub>))</p>
+<p>The usual φ is x + 1 for positive x and e<sup>x</sup> for negative x, written elu(x) + 1: always above 0, so every score is positive, as softmax's are. Keys pass through φ before they are added into S and z, as queries do before they read. Nothing in S and z records order, so without a forget factor such a layer gets order mostly from position rows (section 5) and, weakly, from which tokens each prefix holds. The toy skips φ to keep the numbers small; a real layer applies it, which changes the answer. The head width (lesson 2), d<sub>h</sub>, is how many numbers one head's query, key and value each hold; S then holds d<sub>h</sub> × d<sub>h</sub> numbers and z holds d<sub>h</sub>, per head. In PyTorch, on the toy:</p>
+<pre class="l9-code">S, z = torch.zeros(2, 2), torch.zeros(2)
+for x_t in x:                       <span class="c"># query = key = value = the row</span>
+    S = S + torch.outer(x_t, x_t)   <span class="c"># v k^T</span>
+    z = z + x_t                     <span class="c"># k</span>
+q = x[-1]
+out = (S @ q) / (z @ q)             <span class="c"># (1.667, 0)</span></pre>
+<p><b>The tempting wrong idea</b> is that linear attention is a cheap copy of softmax attention that gives the same answers. It is a different score: in the toy "dog" gets 0 instead of 0.090, and the answer moves from (1.575, 0.18) to (1.667, 0). A model trained with it learns tables that suit it; section 5 measures what that costs.</p>
+<details class="l9-why"><summary>Why can softmax attention not be turned into running sums too?</summary>
+<p>The running sum works because the score φ(q) · φ(k) splits into a part from the query and a part from the key, each a fixed number of numbers, so the keys can be summed before any query arrives. Softmax's score, e<sup>(q · k)</sup>, does not split that way with any fixed number of numbers (written as a sum of powers of q · k it has infinitely many terms, each needing its own part from the query and from the key), so each new query has to be scored against every stored key, and every key has to be stored. And φ is kept above 0 because scores that could be negative could add up to 0, and the division would blow up.</p></details>
+<div class="l9-box"><span class="k">In an LLM</span> Given this memory, the guest would keep one S and z per key-value head (S and z come from keys and values, so the query heads sharing them read one S): 24 layers × 2 key-value heads × (64 × 64 + 64) numbers at 2 bytes, 0.38 MiB at any length, which its cache passes after about 33 tokens. The guest has no such layer.</div>
+<div class="l9-recap"><span class="k">So far</span> Drop softmax's exponential, and attention can be computed from a running sum of values times keys, S, and of keys, z: a memory of fixed size that each token reads with its own query. Next: S adds every word forever, the first with the same weight as the last. Can it forget?</div>
+<details class="l9-srcd"><summary>Sources</summary><p class="l9-src">Linear attention as a running sum: Katharopoulos et al. 2020, "Transformers are RNNs" (arXiv 2006.16236), with φ(x) = elu(x) + 1. The toy's numbers: src/lesson9/toy.py. The guest's sizes: src/lesson9/guest_cache.py, from its configuration file.</p></details>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l9-gate">
+<h2><span class="num">3</span>Decay and gates: choosing what to forget</h2>
+<div class="l9-def">A <b>decay</b> multiplies the memory by a fixed forget factor a, below 1, before each token writes, so older tokens count less. A <b>gate</b> computes that factor from each token's vector, a<sub>t</sub>, so every token chooses how much of the past to keep. Mamba, a family of models built on such layers (2023 and 2024), calls this input-dependent choice <b>selection</b>.</div>
+<p><b>By hand: a decay.</b> Redo section 2's running sums with a = 0.5: halve S and z, then add. After "dog": S = [0 0; 0 4], z = (0, 2). After "bone": S = [4 0; 0 2], z = (2, 1). After "the": S = [3 0; 0 1], z = (2, 0.5). Read with (1, 0): (3, 0) / 2 = (1.5, 0). In weights: "bone" scored 2 and was halved once, "the" scored 1 and was not, so they share the weight evenly, 0.5 each, where section 2 gave 2/3 and 1/3.</p>
+<p><b>A longer text.</b> Now "dog bone" followed by six "the", and the last "the" reads (the figure). With a fixed a = 0.5, by the end the score of "bone" has been halved six times, 2 × 0.5<sup>6</sup> = 0.031, the same as the oldest "the"; "bone" gets 1.6% of the weight, and the answer is (1.016, 0), almost only "the". Now give the model a gate: a word "the", which brings no news, keeps the memory as it is (a = 1), and any other word halves it (a = 0.5). Then nothing after "bone" shrinks it: "bone" keeps its score 2 against 1 for each "the", 2 of 8, 25% of the weight, and the answer is (1.25, 0).</p>
+<p>A fixed decay forgets on a clock: news and filler fade at the same speed. A gate lets filler pass without erasing anything, and lets a token that starts something new, such as the start of a new story, clear the memory.</p>
+<p class="l9-slogan">A decay forgets on a clock; a gate forgets on purpose.</p>
+<p><b>The formula.</b> The running sums of section 2, with a forget factor a<sub>t</sub> between 0 and 1 for the token at place t:</p>
+<p class="l9-eq">S<sub>t</sub> = a<sub>t</sub> S<sub>t−1</sub> + v<sub>t</sub> φ(k<sub>t</sub>)<sup>T</sup>,&nbsp;&nbsp; z<sub>t</sub> = a<sub>t</sub> z<sub>t−1</sub> + φ(k<sub>t</sub>)</p>
+<p>With a decay, a<sub>t</sub> is one fixed number per head (RetNet, a model with one fixed forget factor per head, uses 1 − 2<sup>(−5−h)</sup> for head h, counting from 0: 0.969 for the first head, closer to 1 for each next one). With a gate, the factor comes from the token. Write softplus(u) = ln(1 + e<sup>u</sup>), which is above 0 for any u; then a<sub>t</sub> = e<sup>−softplus(w · x<sub>t</sub> + b)</sup>, where x<sub>t</sub> is the token's vector and w and b are learned, one set per head, so a<sub>t</sub> lies between 0 and 1. In code, for one head:</p>
+<pre class="l9-code"><span class="c"># one forget factor per token, from its vector; k already passed through φ</span>
+a = torch.exp(-F.softplus(x @ w + b))
+for t in range(T):
+    S = a[t] * S + torch.outer(v[t], k[t])
+    z = a[t] * z + k[t]</pre>
+<p><b>Mamba, in these terms.</b> Mamba writes its layer in the language of <b>state space models</b>, recurrences from signal processing, but its layer is a gated update like the one above, with no z or φ (Mamba letter by letter in the aside).</p>
+<details class="l9-why"><summary>Mamba letter by letter, and its own equation</summary>
+<div class="tw"><table class="l9-t"><tr><th>This lesson</th><th>Mamba (Mamba-130M is a first-generation Mamba)</th></tr>
+<tr><td>forget factor a<sub>t</sub></td><td>e<sup>(Δ<sub>t</sub> × A)</sup>: A a learned negative number for each channel and each state number; Δ<sub>t</sub>, the step, a number above 0 computed from the token for each channel, says how far the memory moves on at this token; a larger step forgets more</td></tr>
+<tr><td>key k<sub>t</sub></td><td>B<sub>t</sub>, 16 numbers, from the token</td></tr>
+<tr><td>query q<sub>t</sub></td><td>C<sub>t</sub>, 16 numbers, from the token</td></tr>
+<tr><td>value v<sub>t</sub></td><td>one channel of the widened input: the layer first turns the model's 768 numbers into 1,536 (the widened input), and each of those, a channel, is one value</td></tr>
+<tr><td>the write</td><td>scaled by Δ<sub>t</sub>, so one number per channel sets both how much to forget and how much to write</td></tr>
+<tr><td>S, z, φ</td><td>a 1,536 × 16 sum like S per layer; no z and no φ: it never divides, so its scores need not stay positive (B<sub>t</sub> may be negative)</td></tr>
+<tr><td>(nothing)</td><td>a short causal convolution before the update, mixing every token with the 3 before it, and an output gate after it</td></tr></table></div>
+<p>In its own letters, for one channel x<sub>t</sub>: h<sub>t</sub> = e<sup>(Δ<sub>t</sub> × A)</sup> h<sub>t−1</sub> + Δ<sub>t</sub> B<sub>t</sub> x<sub>t</sub>, read as y<sub>t</sub> = C<sub>t</sub> · h<sub>t</sub> (the write term in the simplified form its code uses). So the first Mamba has a different forget factor for each number of the state; Mamba-2 uses one per head, as here. The <a href="https://app.notion.com/p/3c65c17b0d0d8179984fc3a1fee4c36a" target="_blank" rel="noopener noreferrer">Mamba paper page</a> explains the rest.</p></details>
+<p><b>What a trained gate chose.</b> In wren, a smaller relative of robin from the same course (5.9 million learned numbers), trained with gated layers in place of attention (section 5; three runs), the start token that begins each new story chose an average forget factor of 0.30, against a median of 0.97 to 0.98 for other tokens (1 forgets nothing). About half the heads keep nearly everything, and many layers forget hard at a story's start. With nobody telling it, it learned to clear most of its memory at a new story.</p>
+<details class="l9-why"><summary>The trained gates in more detail</summary><p>Start token, runs: 0.29, 0.35, 0.27; every other token averages 0.86 (over heads and layers, on 500 held-out windows, stretches of 256 tokens read at once). At the start token the layers' own averages run from 0.08 to 0.57. On 100 of those windows (src/lesson9/gate_dist.py), 58% to 60% of the factors are above 0.95 and about 10% below 0.5, and 21 to 24 of wren's 48 heads (6 layers × 8) average above 0.95. Next lowest, in all three runs: the end of a quoted sentence (around 0.7).</p></details>
+<p><b>The tempting wrong idea</b> is that a gate works like an attention weight. An attention weight is chosen for each pair of tokens. A forget factor is one number per token and head, and it shrinks the whole memory at once: it cannot keep the third word and drop the fifth.</p>
+<details class="l9-why"><summary>Can a layer erase one thing and keep the rest?</summary>
+<p>Partly, with the <b>delta rule</b>: before writing a value under a key, subtract what the memory already returns for that key, so the new value replaces the old one instead of piling on top. DeltaNet, Gated DeltaNet and Kimi Delta Attention do this, and several 2026 models use them. The Advanced tab, section 3, works it on twelve writes, and sections 5 and 6 cover RWKV, Gated DeltaNet and Kimi Delta Attention.</p></details>
+<div class="l9-recap"><span class="k">So far</span> A forget factor shrinks the memory before each write: fixed (a decay), or chosen by each token (a gate, Mamba's selection). Next: the loop over tokens looks like the old recurrent networks that were slow to train. Is it?</div>
+<details class="l9-srcd"><summary>Sources</summary><p class="l9-src">Fixed decay per head: Sun et al. 2023, RetNet (arXiv 2307.08621). Gated forget factor: Yang et al. 2023, gated linear attention (arXiv 2312.06635). Mamba: Gu and Dao 2023 (arXiv 2312.00752), its equations 2 and 4 and Algorithm 2. Mamba-2: Dao and Gu 2024 (arXiv 2405.21060). The toy: src/lesson9/toy.py; the trained gates: src/lesson9/wren_probe.py.</p></details>
+</section>
+</div>
+<div class="s3R"><div class="s3side"><div class="card" id="l9-dec-card">
+<p class="l9-ttl">"bone" fades on a clock, but survives a gate</p>
+<div class="l9-fig" id="l9-dec"></div>
+<p class="l9-cap">The text "dog bone the the the the the the"; the bars are each word's share of the weight when the last "the" reads the memory. Top: a fixed forget factor of 0.5 at every word; "bone" gets 1.6%, the newest "the" 50%. Bottom: a gate that keeps everything (1) at "the" and halves (0.5) at any other word; "bone" gets 25%, each "the" 12.5%. "dog" gets 0 in both: its score against "the" is 0.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l9-forms">
+<h2><span class="num">4</span>The parallel form and the recurrent form</h2>
+<div class="l9-def">The same layer can be computed two ways. The <b>recurrent form</b> walks the tokens one by one and keeps only the memory. The <b>parallel form</b> computes every token's output at once, as a table of weights with zeros above the diagonal, like attention's masked score matrix.</div>
+<p><b>By hand.</b> Let all three words of the toy ask at once, with the decay 0.5 of section 3. First each word's query · key with itself and every earlier word (later words are masked, as in lesson 2). Then multiply each score by 0.5 once for each word that came after the key's word, up to the asking word:</p>
+<table class="l9-t"><tr><th>Asking ↓ / key →</th><th class="n">dog</th><th class="n">bone</th><th class="n">the</th></tr>
+<tr><td>dog</td><td class="n">4</td><td class="n">masked</td><td class="n">masked</td></tr>
+<tr><td>bone</td><td class="n">0 × 0.5 = 0</td><td class="n">4</td><td class="n">masked</td></tr>
+<tr><td>the</td><td class="n">0 × 0.25 = 0</td><td class="n">2 × 0.5 = 1</td><td class="n">1</td></tr></table>
+<p>Divide each row by its sum and average the values: "the" gets 0.5 × (2, 0) + 0.5 × (1, 0) = (1.5, 0), exactly what section 3's loop gave.</p>
+<p><b>Why it works.</b> The update only multiplies the memory by a number and adds. Unroll the loop, and the memory after token t is a sum over every earlier token j of its value times its key, times every forget factor from j + 1 to t. So token t gives token j the weight φ(q<sub>t</sub>) · φ(k<sub>j</sub>) times the product of the factors in between: a T × T table for a text of T tokens. A gate that depends on the token does not break this: once the tokens are known, the product between two tokens is still one fixed number per pair. The old recurrent networks (RNNs) pass the state through tanh, a squashing function, at each step, which does not unroll this way.</p>
+<p>So training computes the table for a whole window at once, on the GPU, as attention does; it is still a T × T table in this form, so it is not cheaper to train than attention, only as parallel. Mamba-2's form, below, grows linearly: it cuts the window into chunks, stretches of fixed length, a fixed-size table each, and carries the state between them. Generating uses the loop and keeps only S and z, so each new token costs the same work and memory however long the text is. In our trained gated wren (section 5), the two forms give the same scores for every token of a held-out window, up to rounding (a logit is the raw score the output layer gives a word; the largest difference in any of them is 0.00004), and generate the same 40 tokens.</p>
+<p class="l9-slogan">Train it like attention, run it like a recurrence.</p>
+<p><b>The formula and the code.</b> For tokens i and j, with i asking:</p>
+<p class="l9-eq">A<sub>ij</sub> = φ(q<sub>i</sub>) · φ(k<sub>j</sub>) × a<sub>j+1</sub> a<sub>j+2</sub> ⋯ a<sub>i</sub> for j ≤ i, and 0 for j &gt; i;&nbsp;&nbsp; out<sub>i</sub> = Σ<sub>j</sub> A<sub>ij</sub> v<sub>j</sub> / Σ<sub>j</sub> A<sub>ij</sub></p>
+<pre class="l9-code"><span class="c"># log_a: ln a_t for every token; causal: True where j &lt;= i (lesson 2's mask)</span>
+cs = log_a.cumsum(-1)        <span class="c"># running sum of ln a_t</span>
+<span class="c"># ln of a_(j+1) ... a_i is cs_i - cs_j; above the diagonal: 0, as lesson 2's mask</span>
+L = torch.exp((cs[:, None] - cs[None, :]).masked_fill(~causal, float("-inf")))
+A = (q @ k.T) * L            <span class="c"># q, k already passed through phi</span>
+out = (A @ v) / A.sum(-1, keepdim=True)</pre>
+<p><b>Mamba-2's name for this.</b> Mamba-2 calls the equivalence <b>state space duality</b>: with one forget factor per head, its state space model and a masked attention-like table compute the same thing. Its fast version cuts a window into chunks, uses the table inside each chunk and carries the state from chunk to chunk, so training costs a table per chunk, not the whole T × T table, and no step-by-step loop: this chunked form is what grows linearly with the length of the window.</p>
+<p><b>The tempting wrong idea</b> is that a layer with a recurrent state must be trained one token at a time. That holds only when the update is not linear in the state (only scaled and added to, a different sense of "linear" from linear attention's), as with tanh.</p>
+<details class="l9-why"><summary>How much faster is the table?</summary><p>One forward pass over 64 windows of 256 tokens took 0.013 s in the parallel form and 0.36 s in the loop, about 28 times longer, on one graphics card: the loop does 256 small steps one after another where the table does one large one.</p></details>
+<details class="l9-why"><summary>Why work with logarithms of the forget factors?</summary>
+<p>The product a<sub>j+1</sub> ⋯ a<sub>i</sub> over a long stretch of a window can be far smaller than the smallest number a GPU number format holds, and computing it for every pair separately would take T × T × T multiplications. In 32-bit numbers, as here, taking logs turns every such product into one subtraction of two running sums, cs<sub>i</sub> − cs<sub>j</sub>, and its exponential is computed once per pair. In 16-bit numbers that subtraction loses precision over long texts; the Advanced tab (section 11) shows the safer segment sum real code uses.</p></details>
+<div class="l9-recap"><span class="k">So far</span> Because the update only scales and adds, the layer has a parallel form for training, a masked table like attention's, and a recurrent form for generating, with a memory of fixed size. Next: put it in a model. Does a small model learn as well with it?</div>
+<details class="l9-srcd"><summary>Sources</summary><p class="l9-src">The parallel and recurrent forms of linear attention: Katharopoulos et al. 2020; with decay: RetNet (Sun et al. 2023), which also gives a chunked form. State space duality and the chunked algorithm: Dao and Gu 2024, Mamba-2 (arXiv 2405.21060). Both forms of our layer: src/lesson9/fixed_mixers.py; the comparison on the trained model: src/lesson9/wren_probe.py, one RTX 5090, 32-bit numbers, best of 3 timings.</p></details>
+</section>
+</div>
+<div class="s3R"><div class="s3side"><div class="card" id="l9-par-card">
+<p class="l9-ttl">One table for training, one loop for writing: the same numbers</p>
+<div class="l9-fig" id="l9-par"></div>
+<p class="l9-cap">Left, the parallel form on the toy: each cell is a word's score (query · key) times 0.5 for each later word up to the asking word; grey cells are masked. Right, the recurrent form: S and z after each word, the only memory kept. Both give "the" the answer (1.5, 0).</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l9-wren">
+<h2><span class="num">5</span>A fixed-size layer in a small model: does it learn as well?</h2>
+<div class="l9-def">The test: take a small model, put the layer of sections 2 and 3 in place of every attention layer, train it the same way, and compare the two on stories neither has seen.</div>
+<p><b>The models.</b> wren, robin's smaller relative (width 256, 6 layers, heads of width 32), as lesson 2 trained it: 50 million tokens of children's stories, the same recipe, three runs of each kind with different random seeds (the seed fixes the starting numbers and the order of the data). Four kinds: attention as built; <b>linear</b>, section 2's layer with no forgetting; <b>decay</b>, with RetNet's fixed forget factor per head; and <b>gate</b>, with a forget factor chosen by each token. Each fixed-size layer keeps attention's four tables (query, key, value, and the output table that mixes the heads back), applies φ and divides by z; every kind keeps the same learned position rows (lesson 5). That is 5,852,416 learned numbers for attention, linear and decay; the gate's w and b make 5,864,752. Held-out loss is the average −ln of the probability given to the true next token, on 4.9 million tokens of held-out stories (lower is better).</p>
+<p><b>What it showed.</b> Attention: held-out loss 1.840 (three runs, 1.839 to 1.842). Linear: 1.926, worse by 0.086. Decay: 1.929, no better: without a gate, the layer learned worse. RetNet's factors give half-lives (the tokens until a write has shrunk to half) of 22 to 2,800 tokens, so most heads keep much of a 256-token window: this tests that schedule, not decay in general. Gate: 1.816 (1.815 to 1.816), better than attention by 0.024, several times the spread between seeds. Every kind keeps the same learned position rows, so the layer is what changes; two unmeasured side differences, which could be as large as the gate's lead, and lesson 5's better RoPE result are in the aside below. So against attention with the same position rows, a running sum alone costs wren a lot, and a gate wins it back, and more.</p>
+<p><b>Where the difference is.</b> On the first 2,000 held-out windows, we split the targets in two: <em>seen</em>, those where the current token followed by the target already appeared as a pair earlier in the same window of 256 tokens, so a model could copy the answer from there (16.4% of all targets); and <em>new</em>, all the others. On these windows the overall losses are 1.865 for attention and 1.840 for the gate, higher than on all the held-out stories. On new targets the gated wren is better than attention (loss 2.033 against 2.067, −0.034). On seen targets it is worse (0.854 against 0.828, +0.026; runs 0.849 to 0.863 against 0.826 to 0.832, so the gap is larger than the spread). Attention wins where looking back pays. Why the gate reads new tokens better was not tested (a guess: its bias toward recent tokens).</p>
+<p class="l9-slogan">Here, at 256 tokens and with the same position rows, a gate was worth more than looking back.</p>
+<p><b>The tempting wrong idea</b> is that a lower average loss settles which layer is better. The average is mostly tokens that a summary of the story predicts well; copying exactly is a small share of a children's story, and a larger one of code, documents and long conversations. Section 6 tests a real model on it.</p>
+<details class="l9-why"><summary>What else differs between the kinds, and RoPE</summary><p>Position rows stay in every kind, so that only the layer changes; the linear kind has no decay, so its position rows are its only sense of order. Two side differences were not measured and could be as large as the gate's lead: the fixed-size layers compute in 32-bit numbers, attention in 16-bit, and the gate adds learned numbers. With RoPE (lesson 5, <a href="https://app.notion.com/p/3c65c17b0d0d81a5b7c9e578fcdfac00" target="_blank" rel="noopener noreferrer">Position</a>) attention wren reached 1.795, ahead of every kind here; a gate with RoPE was not tried.</p></details>
+<details class="l9-why"><summary>How large is each wren's memory?</summary><p>Attention wren keeps 3,072 numbers per token; the gated wren keeps 50,688 in all, at any length (6 layers × 8 heads × (32 × 32 for S + 32 for z)), which the cache passes after 17 tokens.</p></details>
+<details class="l9-why"><summary>Can wren copy a random text?</summary><p>No kind of wren can, attention included. Given a random text of 16 to 127 tokens followed by the same text again, none predicts more than 0.3% of the second copy. A model this small, trained only on children's stories, never learned to copy text it cannot make sense of, so section 6 tests larger models.</p></details>
+<details class="l9-why"><summary>What about a full Mamba-2-style layer?</summary><p>We also trained wren with the Mamba-2-style layer already in the course's model code (tiny_gpt.py) (its own projections and a short convolution, so 6,732,256 learned numbers, 15% more). It reached 1.802 (1.800 to 1.804), the best of all, with the same pattern sharper: better than attention on new targets by 0.060, worse on seen ones by 0.065. With 15% more learned numbers it is not a like-for-like comparison, so read it as "the same direction", not as a ranking.</p></details>
+<div class="l9-recap"><span class="k">So far</span> In wren, with texts of 256 tokens, the gated fixed-size layer learned as well as attention or better; without a gate it learned worse. Next: what does a trained model with a fixed-size memory lose, at the lengths where real models work?</div>
+<details class="l9-srcd"><summary>Sources, and how it was measured</summary><p class="l9-src">Runs: src/lesson9/train_wren9.py (a copy of lesson 2's train_wren.py with the layer swapped; layers in fixed_mixers.py, computed in 32-bit numbers, while attention runs in 16-bit bf16 as in lesson 2 (an attention run in 32-bit was not done, so how much this matters is not measured); the gate's b starts at the decay's values), 50 million tokens per run (3,051 steps of 64 windows of 256 tokens), AdamW, peak learning rate 0.003, cosine schedule, seeds 0, 1 and 2, one RTX 5090: about 27 s a run with attention, 73 s without a gate, 96 s with one (our layers are plain PyTorch, not fast kernels). Held-out loss on all 4,883,712 validation tokens. The split, the copy test and the memory counts: src/lesson9/wren_probe.py on the first 2,000 held-out windows (512,000 targets). Outputs: src/lesson9/out/runs/ and out/wren_probe.json.</p></details>
+</section>
+</div>
+<div class="s3R"><div class="s3side"><div class="card" id="l9-wren-card">
+<p class="l9-ttl">With a gate, the fixed-size layer beats attention on average, and loses on repeated text</p>
+<div class="l9-fig" id="l9-wren-fig"></div>
+<p class="l9-cap">Top: held-out loss of each kind, three runs as dots; attention in orange. Bottom: each kind's loss minus attention's, on new targets and on seen ones (left of 0: better than attention). The gate: −0.034 on new targets, +0.026 on seen ones.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l9-trained">
+<h2><span class="num">6</span>What a fixed-size memory does once trained: it reads well and copies badly</h2>
+<div class="l9-def"><b>The claim.</b> A memory of fixed size cannot copy a long text word for word; attention, which keeps every token, can look back and copy it.</div>
+<p><b>Two real models.</b> Pythia-160M uses attention (162 million learned numbers). Mamba-130M uses only Mamba layers, no attention (129 million). Their makers trained both on the same 300 billion tokens of text, the Pile, with the same tokenizer, which makes them the closest public pair at this size. Pythia's cache grows by 18,432 numbers for every token (12 layers × a key and a value × 768). In section 2's terms, at each token all 1,536 channels of a Mamba layer write under that token's one 16-number key, but each channel fades its numbers at its own rates. That is 589,824 numbers in its 24 layers whatever the length, as many as Pythia's cache holds after 32 tokens.</p>
+<p><b>The test.</b> A text of random tokens, then the same text again. On the second copy, every next token can be read off the first; we count how often each model's most likely next token is the right one. Twenty texts at each length.</p>
+<p><b>What it showed.</b> Pythia predicts 82% of the second copy at 32 tokens and between 80% and 89% at every length from 32 to 1,024. Mamba starts level, 87% at 32 tokens, then falls: 74% at 64, 46% at 128, 20% at 256, 8% at 512 and 2% at 1,024. On ordinary text, children's stories repeated in the same way, the gap is smaller but the same way round: at 1,024 tokens Pythia predicts 94% of the second copy and Mamba 70% (at 64 tokens, 97% and 98%). Yet on the first copy of those stories, which neither has seen, Mamba predicts slightly more (52% against 48% at 1,024 tokens): it is the better reader of a new story and the worse copier of an old one.</p>
+<div class="l9-box"><span class="k">In an LLM</span> Attention looks back exactly; a fixed memory does not. That is why most of the 2025 and 2026 models that use these layers keep a few attention layers among them: the fixed-size layers carry most of the reading, cheaply, and the few attention layers look back when something must be found or copied exactly. Lesson 10, Hybrids, takes that design apart.</div>
+<p>Why so early? Not for lack of room (the aside counts the bits). The read is the likelier limit: reading S = Σ v k<sup>T</sup> with a query q returns Σ v (k · q). On the toy, keys have 2 numbers and "bone" (2, 0) and "the" (1, 0) point the same way, so the query (1, 0) asking for "bone" gets 2 × (2, 0) + 1 × (1, 0) = (5, 0): "the"'s value comes back too. At most 16 keys of 16 numbers can be fully perpendicular; past that, reads blend the same way. This explains why reads blend; it does not bound the layer, whose channels fade at different rates. Why failure starts near 64 tokens was not traced. More in Advanced section 3 (its "about the key's length" is a rule of thumb).</p>
+<details class="l9-why"><summary>Is the state simply too small?</summary><p>No. Even storing just one bit in each of its 589,824 numbers, the least any number can hold, it would fit about 38,000 random tokens: each token drawn from the 49,000 ids 1,000 to 49,999 carries log<sub>2</sub> 49,000, about 15.6 bits. Mamba also keeps 110,592 numbers for a short convolution (the Mamba aside in section 3), which hold only the last 3 inputs.</p></details>
+<p class="l9-slogan">A fixed memory reads well and copies badly.</p>
+<div class="l9-chk"><span class="k">Optional check</span><p>Section 3 said a gate lets a model keep what matters. Would finding <em>one</em> earlier item, rather than copying all of them, rescue Mamba on long texts?</p>
+<details><summary>Answer</summary><p>Not on random text. We hid one key of 3 random tokens, followed by a token B, in the first half of a random text, then ended with the key again: does the model now predict B? At 64 tokens Mamba found it in 15 of 20 texts and Pythia in 13 of 20; at 256 tokens Mamba in 3 of 20, Pythia in 11 of 20; at 1,024 tokens Mamba in 0 of 20, Pythia in 3 of 20. Pythia fades too at the longest lengths, but later. Published work finds fixed-size models doing better at finding than at copying on tasks they were trained for (see the next paragraph); random text, with nothing to summarise, is the hardest case.</p></details></div>
+<p><b>How far to trust it.</b> This is two models of one size, from 2023, on synthetic text; published work agrees on copying and limits how far it reaches (aside).</p>
+<details class="l9-why"><summary>What published work says</summary><p>For: Jelassi et al. prove the bound and find trained models failing far earlier; Arora et al. trace most of attention-free models' loss gap to repeated tokens. Limiting it: Park et al. find Mamba matching attention on learning from examples; the Mamba paper shows a small finding task solved far beyond its training length. Lesson 10 asks how far newer layers close the gap.</p></details>
+<details class="l9-why"><summary>Newer layers that erase before they write</summary><p>Layers using the delta rule (Advanced section 3) erase what a key already returns before writing, and were built partly to find stored items better. How far they close the copying gap is for lesson 10.</p></details>
+
+<details class="l9-why"><summary>Why count exact predictions instead of the loss?</summary>
+<p>On random tokens a model is often very sure and very wrong, so a few misses dominate the average loss. Pythia's loss on the first copy of a random text is about 25 per token, far above the 10.8 of an even guess over its 50,000-odd tokens, and on the second copy it is still 7.73 at 256 tokens although it predicts 89% of the tokens. The share predicted exactly says plainly what was copied. The losses are in the output file.</p></details>
+<div class="l9-recap"><span class="k">So far</span> In a real pair of models trained alike, the one with a fixed-size memory reads new text as well, and copies an earlier text worse and worse as it grows past about 64 tokens; finding one item fared no better on random text. Next: the summary.</div>
+<details class="l9-srcd"><summary>Sources, and how it was measured</summary><p class="l9-src">Pythia-160M (EleutherAI/pythia-160m, revision 50f5173) and Mamba-130M (state-spaces/mamba-130m-hf, revision 1e76775), both from Hugging Face, transformers 5.27.1 (Mamba through its plain PyTorch path), 32-bit numbers, one RTX 5090. Random tokens drawn uniformly from ids 1,000 to 49,999 of their shared tokenizer, 20 texts per length, the same texts for both models; the second copy counted from its second token. Stories: TinyStories validation (the course's data), decoded and cut by their tokenizer. Script and output: src/lesson9/copy_probe.py, out/copy_pythia.json, out/copy_mamba.json. Papers: Jelassi et al. 2024, "Repeat After Me" (arXiv 2402.01032); Arora et al. 2023, Zoology (arXiv 2312.04927); Park et al. 2024, "Can Mamba learn how to learn?" (arXiv 2402.04248); Gu and Dao 2023, Mamba (arXiv 2312.00752), its induction-heads test.</p></details>
+</section>
+</div>
+<div class="s3R"><div class="s3side"><div class="card" id="l9-copy-card">
+<p class="l9-ttl">Attention copies at every length; the fixed memory falls steadily from 64 tokens</p>
+<div class="l9-fig" id="l9-copy"></div>
+<p class="l9-cap">Share of the second copy predicted exactly, by length of the text before it was repeated. Solid: random tokens. Pythia-160M (orange): 82%, 88%, 89%, 89%, 89%, 80% at 32 to 1,024 tokens. Mamba-130M (blue): 87%, 74%, 46%, 20%, 8%, 2%. Dashed: children's stories, at 64, 256 and 1,024 tokens: Pythia 97%, 97%, 94%; Mamba 98%, 89%, 70%. Dots: the 20 random texts at each length.</p>
+</div></div></div></div>
+
+<section id="l9-end">
+<h2>Summary for later</h2>
+<p><b>Can a model read with a memory that does not grow, and what does it lose?</b> Yes. A layer can carry a fixed-size memory from token to token instead of keeping every key and value: drop softmax's exponential, and attention's weighted average becomes two running sums, S of values times keys and z of keys, which each token reads with its own query. A forget factor lets it forget, fixed per head (a decay) or chosen by each token (a gate, Mamba's selection). Because the update only scales and adds, the same layer trains on a whole window at once, as a masked table like attention's, and writes one token at a time with a memory of fixed size. In wren, at 256 tokens, the gated layer beat attention with the same position rows on average and on tokens that could not be copied from earlier in the text, and lost on seen targets. What it loses is looking back: a real fixed-memory model copies a text word for word worse and worse as the text grows past about 64 tokens.</p>
+<div class="tw"><table class="l9-t"><tr><th>Core idea</th><th>In one line</th><th>In the toy or the runs</th></tr>
+<tr><td>The recurrent state</td><td>A fixed set of numbers carried from token to token; later tokens read only it.</td><td>s = 0.5 s + x: (0, 2), (2, 1), (2, 0.5); "bone" and "bone the the" both give (2, 0)</td></tr>
+<tr><td>Linear attention</td><td>Scores φ(q) · φ(k) instead of e<sup>(q · k)</sup>, so the average is S φ(q) / (z · φ(q)) from running sums.</td><td>(1.667, 0), from 6 numbers; softmax gave (1.575, 0.18)</td></tr>
+<tr><td>Decay and gates</td><td>Multiply S and z by a forget factor before each write: fixed (decay) or from the token (gate, selection).</td><td>"bone" after six "the": 1.6% of the weight with a fixed 0.5, 25% with a gate</td></tr>
+<tr><td>The parallel form and the recurrent form</td><td>The same layer as a masked T × T table (training) or a loop keeping S and z (writing); Mamba-2's state space duality.</td><td>row "the": 0, 1, 1 → (1.5, 0), as the loop gave</td></tr>
+<tr><td>A fixed-size layer in a small model</td><td>Put in place of attention in wren and trained the same way: without forgetting it loses, with a gate it beats attention with the same position rows, and attention keeps its lead on repeated text.</td><td>held-out loss: attention 1.840, linear 1.926, decay 1.929, gate 1.816; gate on seen targets +0.026</td></tr>
+<tr><td>What a fixed-size memory does once trained</td><td>It reads new text as well as attention and copies old text worse.</td><td>random text repeated, 256 tokens: Pythia 89%, Mamba 20%</td></tr>
+</table></div>
+<p class="small"><b>Other words from this lesson.</b> The forget factor is the number from 0 to 1 that the memory is multiplied by before a token writes (1 keeps everything); φ (elu(x) + 1) keeps scores positive; a state space model is the signal-processing name for this kind of recurrence, which Mamba uses; RetNet is a model with a fixed decay per head; the delta rule erases what a key returned before writing (Advanced).</p>
+<p><b>You can now</b> work out a recurrent state and linear attention by hand, both as a weighted average and as running sums; write the layer in PyTorch, with a decay or a gate, in its parallel and its recurrent form; say how Mamba's layer relates to a gated running sum; size a fixed memory against a KV cache; and say what such a layer cannot do, with the measurement and its limits.</p>
+<h3>What is still open</h3>
+<p>Attention looks back exactly but keeps everything; a fixed-size memory keeps little and reads cheaply, but forgets the exact words. Most models built in 2025 and 2026 with these layers keep both: many fixed-size layers and a few attention layers. How many of each, where in the stack, and what each kind ends up doing, is lesson 10, Hybrids: a few attention layers among fixed-size ones.</p>
+</section>
+
+</div>
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<style>
+#t-adv .an-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:8px 0}
+#t-adv .an-ctl input[type=range]{flex:1 1 120px;width:auto;min-width:0}
+#t-adv .an-ctl select{padding:3px 6px}#t-adv .an-play{min-width:6.4em}
+#t-adv .an-cap{min-height:5.2em;border-left:3px solid var(--acc);padding:2px 0 2px 10px;margin:8px 0;font-size:13.5px}
+#t-adv .an-cnt{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:6px;margin:6px 0}
+#t-adv .meas{font-size:11.5px;color:var(--good);font-weight:600}
+#t-adv .vend{font-size:11.5px;color:var(--c4);font-weight:600}
+#t-adv .indep{font-size:11.5px;color:var(--c6);font-weight:600}
+#t-adv .der{font-size:11.5px;color:var(--c5);font-weight:600}
+#t-adv .unc{font-size:11.5px;color:var(--bad);font-weight:600}
+#t-adv .nrh{font-size:11.5px;color:var(--mute);font-weight:600}
+#t-adv dfn{font-style:normal;font-weight:600;border-bottom:1px dotted var(--mute)}
+#t-adv .pr{border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:12px 0;background:var(--soft)}
+#t-adv .pr .q{font-weight:600;font-size:14px;color:var(--ink)}
+#t-adv .pr .opts{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+#t-adv .pr .opts button{font-size:13px;text-align:left;white-space:normal}
+#t-adv .pr .opts button.right{border-color:var(--good);color:var(--good);font-weight:600}
+#t-adv .pr .opts button.wrong{border-color:var(--bad);color:var(--bad)}
+#t-adv .pr .ans{font-size:13.5px;border-left:3px solid var(--good);padding:2px 0 2px 10px}
+#t-adv details.qa{border:1px solid var(--line);border-radius:8px;margin:6px 0}
+#t-adv details.qa summary{cursor:pointer;padding:6px 12px;font-size:14px}
+#t-adv details.qa>div{padding:0 12px 8px;font-size:13.5px}
+#t-adv .tw table{min-width:560px}#t-adv .tw table.nar{min-width:0}
+#t-adv code{overflow-wrap:anywhere;word-break:break-word}
+#t-adv pre{background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:8px 10px;font-size:12px;line-height:1.45;overflow-x:auto;margin:6px 0}
+#t-adv .an-cap p,#t-adv .ans,#t-adv .mist .b,#t-adv details.qa>div,#t-adv td{overflow-wrap:anywhere}
+#t-adv .rd-svg{width:100%;overflow:hidden;margin:6px 0}
+#t-adv .rd-svg svg text{font-size:11px;fill:var(--ink)}
+#t-adv .leg{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--mute);margin:4px 0}
+#t-adv .leg span:before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px;background:var(--sw)}
+#t-adv .av-row{display:flex;flex-wrap:wrap;gap:2px;margin:6px 0;align-items:flex-end;min-height:64px}
+#t-adv .av-row i{display:block;flex:1 1 0;min-width:0;background:var(--c1);border-radius:1px 1px 0 0}
+#t-adv .av-row i.sk{background:var(--bad)}
+#t-adv .small{font-size:12.5px}
+
+#t-adv .ba-st{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;align-items:start}
+@media (max-width:620px){#t-adv .ba-st{grid-template-columns:minmax(0,1fr)}}
+#t-adv .ba-hm{width:100%}
+#t-adv #rd-runs td:nth-child(2){white-space:nowrap}#t-adv #rd-hyb{min-width:780px}#t-adv #rd-runs{min-width:820px}#t-adv #rd-hyb td:first-child,#t-adv #rd-runs td:first-child{min-width:10em}
+#t-adv .ba-v{font-variant-numeric:tabular-nums;font-weight:600}
+#t-adv .ba-wr{display:flex;flex-wrap:wrap;gap:3px;margin:6px 0}
+#t-adv .ba-wr span{font-size:12px;border:1px solid var(--line);border-radius:5px;padding:1px 6px;background:var(--bg)}
+#t-adv .ba-wr span.cur{border-color:var(--acc);color:var(--acc);font-weight:600}
+#t-adv .ba-wr span.done{background:var(--soft)}
+#t-adv .ba-wr span.dup{text-decoration:underline}
+#t-adv .hero{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:10px 0}
+#t-adv .hero h4,#t-adv .card h4{margin:0 0 2px;font-size:14.5px}
+#t-adv .core{font-size:16.5px;line-height:1.5;border-left:4px solid var(--acc);padding:4px 0 4px 12px;margin:10px 0}
+#t-adv .hl{color:var(--acc);font-weight:600}
+#t-adv .terms{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;font-size:13.5px;margin:6px 0}
+#t-adv .terms dt{font-weight:600}#t-adv .terms dd{margin:0}
+@media (max-width:520px){#t-adv .terms{grid-template-columns:minmax(0,1fr)}#t-adv .terms dd{margin:0 0 4px}}
+#t-adv details.dp{border:1px solid var(--line);border-radius:8px;margin:10px 0;background:var(--bg)}
+#t-adv details.dp>summary{cursor:pointer;padding:7px 12px;font-size:14px;font-weight:600}
+#t-adv details.dp>summary .mute{font-weight:400}
+#t-adv details.dp>.b{padding:0 12px 10px}
+#t-adv .bh-g{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1fr) minmax(0,1fr);gap:4px;font-size:12.5px;line-height:1.35;margin:8px 0}
+#t-adv .bh-g>div{border:1px solid var(--line);border-radius:6px;padding:5px 7px;background:var(--bg);min-width:0;overflow-wrap:anywhere}
+#t-adv .bh-g>.h{border:0;background:none;font-weight:600;color:var(--mute);padding:2px 4px}
+#t-adv .bh-g>.r{border:0;background:var(--soft);font-weight:600}
+#t-adv .bh-g>.ship{border:2px solid var(--acc)}
+#t-adv .bh-g>.att{grid-column:1/-1;border-style:dashed;color:var(--mute)}
+#t-adv .bh-g b{color:var(--ink)}#t-adv .bh-g .sh{display:block;color:var(--acc);font-size:11.5px;font-weight:600}
+#t-adv .mm-bar{display:flex;height:22px;border-radius:4px;overflow:hidden;background:var(--soft);margin:3px 0}
+#t-adv .mm-bar span{display:block;height:100%}
+#t-adv .mm-row{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr) 7.5em;gap:8px;align-items:center;font-size:12.5px;margin:4px 0}
+#t-adv .mm-row .v{text-align:right;font-variant-numeric:tabular-nums}
+#t-adv .mm-row .nm{overflow-wrap:anywhere;line-height:1.2}
+#t-adv select{max-width:100%}
+#t-adv .si-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+@media (max-width:620px){#t-adv .si-two{grid-template-columns:minmax(0,1fr)}}
+#t-adv .rc-tok{display:flex;flex-wrap:wrap;gap:1px;font:12px/1.5 ui-monospace,Menlo,monospace;margin:6px 0}
+#t-adv .rc-tok span{padding:0 1px;border-radius:2px;white-space:pre}
+#t-adv .rc-tok span.nm{outline:1px solid var(--ink)}
+#t-adv table.rc-g td.v{text-align:center;font-variant-numeric:tabular-nums;font-weight:600}
+#t-adv pre.wrap{white-space:pre-wrap;overflow-wrap:anywhere}
+</style>
+<nav class="nav" id="adv-nav"><a href="#s0">The idea</a><a href="#s1">Recurrence</a><a href="#s2">Linear attention</a><a href="#s3">Forget or overwrite</a><a href="#s4">S4 to Mamba-2</a><a href="#s5">RWKV</a><a href="#s6">Gated DeltaNet, KDA</a><a href="#s7">Hybrids</a><a href="#s8">Recall</a><a href="#s9">Measured here</a><a href="#s10">Serving</a><a href="#s11">Depth</a></nav>
+<div class="adv-intro" style="border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin:12px 0;max-width:52em;font-size:14.5px;background:var(--soft)"><b>Advanced: the older page, whole.</b> This tab is the page as it was before the course (written in October 2026 for readers who already knew the basics; its model lists and run numbers are from then, measured on an Apple M1 Pro). It assumes more than lesson 9 teaches. Each section here extends the lesson as follows: sections 1 and 2 go with the lesson's sections 1 and 2 (the recurrent state, linear attention); 3, 4, 5 and 6 with its section 3 (decay and gates: the delta rule, S4 and Mamba in detail, RWKV, Gated DeltaNet and Kimi Delta Attention); 4's duality with its section 4; 8 with its section 6 (copying and recall); 9 with its section 5 (small models trained with each layer); 7 and 10 (hybrids, serving) belong to lesson 10, Hybrids, which will teach them from zero.<br><span class="small">The older page's title and summary line, kept: <i>Beyond attention: SSMs, Mamba, linear attention, RWKV and hybrids</i>. Sequence mixers that keep a fixed-size state instead of a growing KV cache, derived from attention itself: linear attention as a recurrence, decay and the delta rule, S4 to Mamba to Mamba-2's duality, RWKV, Gated DeltaNet and Kimi Delta Attention, and the hybrids that ship in 2026. Measured on the topic's tiny GPT, Pythia-160M against Mamba-130M and trained toys on an Apple M1 Pro; state and cache from real configs; published results kept apart. A child of Topic: llm-architecture. Data as of October 2026.</span></div>
 
 <div class="s3sp"><div class="s3L">
 <section id="s0"><h2 style="margin-top:14px">The idea in one screen</h2>
@@ -512,7 +802,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 <li><b>IBM Granite 4.0-H</b>: "Mamba-2 layers and conventional transformer blocks sequentially in a 9:1 ratio" (36 to 4), "over 70% reduction in RAM needed to handle long inputs and multiple concurrent batches". <span class="vend">vendor</span></li>
 <li><b>Parallel instead of interleaved.</b> Falcon-H1 (TII, <a href="https://arxiv.org/abs/2507.22448" target="_blank" rel="noopener noreferrer">2025</a>) runs attention and Mamba-2 side by side in every layer and concatenates their channels, SSM : attention : MLP channels "roughly following 2:1:5"; "Having more attention channels significantly degrades the performance". Hymba (NVIDIA) also fuses "attention and SSMs in parallel" heads. Every Falcon-H1 layer therefore has both a cache and a state (the table's 72 + 72). <span class="vend">authors</span></li>
 </ul>
-<p>The quotes on positions: Jamba, "positional embeddings or mechanisms like RoPE are not necessary, and so we do not use any explicit positional information" (adding RoPE changed nothing measurable, their Table 8); Nemotron-H, "We do not use any position embeddings". In transformers 5.20.1, <code>modeling_jamba.py</code> and <code>modeling_nemotron_h.py</code> each define <code>apply_rotary_pos_emb</code> and never call it (a pattern search in <code>src/code/quotes.py</code>: 1 definition, 0 calls; the <a href="https://app.notion.com/p/3c65c17b0d0d81a5b7c9e578fcdfac00" target="_blank" rel="noopener noreferrer">Positional Encodings</a> child found the same), so a config's <code>rope_theta</code> there is dead.</p>
+<p>The quotes on positions: Jamba, "positional embeddings or mechanisms like RoPE are not necessary, and so we do not use any explicit positional information" (adding RoPE changed nothing measurable, their Table 8); Nemotron-H, "We do not use any position embeddings". In transformers 5.20.1, <code>modeling_jamba.py</code> and <code>modeling_nemotron_h.py</code> each define <code>apply_rotary_pos_emb</code> and never call it (a pattern search in <code>src/code/quotes.py</code>: 1 definition, 0 calls; <a href="https://app.notion.com/p/3c65c17b0d0d81a5b7c9e578fcdfac00" target="_blank" rel="noopener noreferrer">Position: how a model knows word order</a> found the same), so a config's <code>rope_theta</code> there is dead.</p>
 </div></details>
 </section>
 </div></div>
@@ -523,10 +813,10 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 <details class="dp"><summary>MQAR, BASED and the copying proof <span class="mute">(depth)</span></summary><div class="b">Zoology's <dfn>multi-query associative recall</dfn> (MQAR) task lists key-value pairs and then asks for several keys; the state-dimension quote above is from it. <a href="https://arxiv.org/abs/2402.18668" target="_blank" rel="noopener noreferrer">BASED (Arora et al. 2024)</a> turns it into a trade-off curve: "a key tradeoff between a model's state size and recall ability". Mamba-2's own MQAR experiment: going "from N=16 to N=64 and N=256 consistently improves performance". Jelassi et al. prove a two-layer transformer can copy strings of exponential length while a fixed-state model "fails to solve the copy task, unless its latent state grows linearly with the sequence length"; the paper prints the phone-book curves, not the numbers. <span class="vend">authors</span></div></details>
 <div class="pr" id="rd-p2"><div class="q">Predict: Pythia-160M and Mamba-130M are asked to repeat a list of random words. Mamba's state is 24 layers &times; 1,536 channels &times; 16 = 589,824 numbers; Pythia's KV cache holds 18,432 numbers per token. At about what list length should Mamba start to fall behind?</div>
 <div class="opts"><button data-ok="0">never: it has a bigger memory than Pythia for the first 32 tokens</button><button data-ok="1">somewhere past a few dozen words, getting worse with length</button><button data-ok="0">at once, even 8 words</button></div>
-<div class="ans" hidden>Mamba keeps up for short lists and falls behind as the list outgrows what its state can hold (Fig. 6). The break is gradual, not at the 32-token point where the two memories are equal in size: a state is not a list of slots, and a trained model compresses.</div></div>
+<div class="ans" hidden>Mamba keeps up for short lists and falls behind steadily as the list grows (Fig. 6), long before its state is full in bits. The break is gradual, not at the 32-token point where the two memories are equal in size: a state is not a list of slots, and a trained model compresses.</div></div>
 <p>Fig. 6 measures it on the closest public same-data pair: Pythia-160M (attention) and Mamba-130M (no attention), both trained by their authors on the Pile (300B tokens) with the GPT-NeoX tokenizer, asked to repeat lists of random one-token words and to look numbers up in a phone book. <span class="meas">measured on Apple M1 Pro (CPU)</span></p>
 <ol class="sx" id="sx-recall">
-<li><b>Two memories, equal at 32 tokens.</b> Pythia's cache grows by 18,432 numbers per token (2 &times; 12 layers &times; 768); Mamba's state is 589,824 numbers whatever the length (24 layers &times; 1,536 channels &times; 16). A 32-word list fills one state's worth of cache, and both copy it: 93% and 85% of the second copy's tokens.</li>
+<li><b>Two memories, equal at 32 tokens.</b> Pythia's cache grows by 18,432 numbers per token (2 &times; 12 layers &times; 768); Mamba's state is 589,824 numbers whatever the length (24 layers &times; 1,536 channels &times; 16; its short convolution keeps 110,592 more). A 32-word list fills one state's worth of cache, and both copy it: 93% and 85% of the second copy's tokens.</li>
 <li><b>256 words: the cache is 8 states.</b> Pythia keeps every word and still copies 90%; Mamba, with the same state as before, copies 29%.</li>
 <li><b>1,000 words: 31 states.</b> Pythia 86%, Mamba 7%: the state cannot hold the list, so most of it is gone by the time it must be repeated.</li>
 <li><b>A 40-entry phone book.</b> About 374 tokens of prompt, 12 states of cache: Pythia finds 35% of the numbers, Mamba 5%. Both small models lose the phone book as it grows, but Mamba collapses first.</li>
@@ -710,7 +1000,6 @@ state size: 272 numbers, whatever T is; a KV cache here holds 2048 numbers
 torch.float32   T=2048: subtract cumsums, max error 3.680e-06; segment sum, max error 5.794e-08
 torch.bfloat16  T=2048: subtract cumsums, max error 2.195e-01; segment sum, max error 1.721e-03</pre>
 </div></details>
-</section>
 </div>
 <div class="tab" id="t-mem" role="tabpanel" hidden>
 <style>
@@ -773,11 +1062,20 @@ torch.bfloat16  T=2048: subtract cumsums, max error 2.195e-01; segment sum, max 
 </style>
 <h2 style="margin-top:14px">Further reading</h2>
 <p class="small">Links checked 2026-10-19. Times are rough reading times. "maker" marks a source written by the people who built the method; "third-party" everything else.</p>
+<h3>For lesson 9</h3>
+<ul>
+<li><a href="https://arxiv.org/abs/2006.16236" target="_blank" rel="noopener noreferrer">Katharopoulos et al. 2020, Transformers are RNNs</a>: section 3 turns attention without softmax into a running sum, the lesson's section 2. <span class="tm">30 min</span></li>
+<li><a href="https://arxiv.org/abs/2312.00752" target="_blank" rel="noopener noreferrer">Gu and Dao 2023, Mamba</a>, sections 2 and 3 (selection), and our <a href="https://app.notion.com/p/3c65c17b0d0d8179984fc3a1fee4c36a" target="_blank" rel="noopener noreferrer">Mamba paper page</a>, which works the scan and the copying toys. <span class="tm">45 min</span></li>
+<li><a href="https://arxiv.org/abs/2405.21060" target="_blank" rel="noopener noreferrer">Dao and Gu 2024, Transformers are SSMs (Mamba-2)</a>: state space duality, the lesson's section 4. <span class="tm">60 min</span></li>
+<li><a href="https://arxiv.org/abs/2307.08621" target="_blank" rel="noopener noreferrer">Sun et al. 2023, RetNet</a> (a fixed decay per head) and <a href="https://arxiv.org/abs/2312.06635" target="_blank" rel="noopener noreferrer">Yang et al. 2023, gated linear attention</a> (a gate per token). <span class="tm">30 min each</span></li>
+<li><a href="https://arxiv.org/abs/2402.01032" target="_blank" rel="noopener noreferrer">Jelassi et al. 2024, Repeat After Me</a>, <a href="https://arxiv.org/abs/2312.04927" target="_blank" rel="noopener noreferrer">Arora et al. 2023, Zoology</a> and, against, <a href="https://arxiv.org/abs/2402.04248" target="_blank" rel="noopener noreferrer">Park et al. 2024, Can Mamba learn how to learn?</a>: the evidence behind section 6. <span class="tm">30 min each</span></li>
+<li><a href="https://app.notion.com/p/43c5c17b0d0d814783d4fede93e19fc0" target="_blank" rel="noopener noreferrer">Generating text: prefill, decode and the KV cache</a> (inference course, lesson 1): the cache this lesson replaces.</li>
+</ul>
 <h3>This page's parent, siblings and paper page</h3>
 <ul>
 <li><a href="https://app.notion.com/p/3fd5c17b0d0d8172b490dc9f9ac281df" target="_blank" rel="noopener noreferrer">Topic: llm-architecture</a>: lesson 0 of the course, one sentence followed through a whole small model; then <a href="https://app.notion.com/p/3fd5c17b0d0d8172b490dc9f9ac281df#rd-s4" target="_blank" rel="noopener noreferrer">the Advanced tab's section 4</a>, the four levers on the cache (this page is lever 4), the <b>Config calculator</b> whose code this page's State vs KV cache tab runs, and the <b>Architecture map</b> (where the hybrids sit in the lineage). <span class="tm">18 min, plus 4 in closed asides</span></li>
 <li><a href="https://app.notion.com/p/3c65c17b0d0d8179984fc3a1fee4c36a" target="_blank" rel="noopener noreferrer">Mamba: Linear-Time Sequence Modeling with Selective State Spaces (paper page)</a>: the selective scan, Blelloch's scan animated, Selective Copying and induction toys you can run, the paper's tables rebuilt, and hybrid layer stacks.</li>
-<li><a href="https://app.notion.com/p/3fd5c17b0d0d8120859ecc2d0236e846" target="_blank" rel="noopener noreferrer">Attention variants</a>: MHA, GQA, MLA and windows: the attention layers that hybrids keep. <a href="https://app.notion.com/p/3fd5c17b0d0d81059ee1ce20c0326dc5" target="_blank" rel="noopener noreferrer">Long context</a>: whole-model cache sizing (its KV-cache calculator), the memory wall and effective-context evaluation. <a href="https://app.notion.com/p/3c65c17b0d0d81a5b7c9e578fcdfac00" target="_blank" rel="noopener noreferrer">Positional Encodings</a>: NoPE and partial RoPE. <a href="https://app.notion.com/p/3fd5c17b0d0d81fda06bf955af7c2b58" target="_blank" rel="noopener noreferrer">Mixture of experts</a>: the MoE half of every 2026 hybrid. <a href="https://app.notion.com/p/3c65c17b0d0d81be8a07f2562fa2030a" target="_blank" rel="noopener noreferrer">LLM Architecture Gallery</a>: per-layer strips including Gated DeltaNet and KDA rungs on its attention ladder. <a href="https://app.notion.com/p/3fd5c17b0d0d8174980ddde4a20c7b3c" target="_blank" rel="noopener noreferrer">Attention: what a word looks for and what it brings back</a>, <a href="https://app.notion.com/p/3fd5c17b0d0d8163b50dc5e9d9240e89" target="_blank" rel="noopener noreferrer">Normalisation, residuals and stability</a>, <a href="https://app.notion.com/p/3fd5c17b0d0d8105b616c17c1439f766" target="_blank" rel="noopener noreferrer">Families and objectives</a>, <a href="https://app.notion.com/p/3c65c17b0d0d817187bcd94a1b0f15ea" target="_blank" rel="noopener noreferrer">Tokens: how text is cut before a model sees it</a>.</li>
+<li><a href="https://app.notion.com/p/3fd5c17b0d0d8120859ecc2d0236e846" target="_blank" rel="noopener noreferrer">Attention variants</a>: MHA, GQA, MLA and windows: the attention layers that hybrids keep. <a href="https://app.notion.com/p/3fd5c17b0d0d81059ee1ce20c0326dc5" target="_blank" rel="noopener noreferrer">Long context</a>: whole-model cache sizing (its KV-cache calculator), the memory wall and effective-context evaluation. <a href="https://app.notion.com/p/3c65c17b0d0d81a5b7c9e578fcdfac00" target="_blank" rel="noopener noreferrer">Position: how a model knows word order</a>: NoPE and partial RoPE. <a href="https://app.notion.com/p/3fd5c17b0d0d81fda06bf955af7c2b58" target="_blank" rel="noopener noreferrer">Mixture of experts</a>: the MoE half of every 2026 hybrid. <a href="https://app.notion.com/p/3c65c17b0d0d81be8a07f2562fa2030a" target="_blank" rel="noopener noreferrer">LLM Architecture Gallery</a>: per-layer strips including Gated DeltaNet and KDA rungs on its attention ladder. <a href="https://app.notion.com/p/3fd5c17b0d0d8174980ddde4a20c7b3c" target="_blank" rel="noopener noreferrer">Attention: what a word looks for and what it brings back</a>, <a href="https://app.notion.com/p/3fd5c17b0d0d8163b50dc5e9d9240e89" target="_blank" rel="noopener noreferrer">The residual stream and norms: why layers add, and what keeps each layer's input in check</a>, <a href="https://app.notion.com/p/3fd5c17b0d0d8105b616c17c1439f766" target="_blank" rel="noopener noreferrer">Families and objectives</a>, <a href="https://app.notion.com/p/3c65c17b0d0d817187bcd94a1b0f15ea" target="_blank" rel="noopener noreferrer">Tokens: how text is cut before a model sees it</a>.</li>
 </ul>
 <h3>Neighbouring pages</h3>
 <ul>
@@ -1091,7 +1389,9 @@ window.RD=(function(){
   const RM=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
   const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const stat=(k,v,d)=>'<div class="stat"><div class="k">'+k+'</div><div class="v">'+v+'</div><div class="d">'+(d||'')+'</div></div>';
-  const onRender=f=>{(window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER['t-read']=window.TAB_RENDER['t-read']||[]).push(f)};
+  // on this page RD serves two tabs: the Reading tab (the lesson) and the Advanced tab (the old map); tab defaults to t-read
+  const onRender=(f,tab)=>{tab=tab||'t-read';(window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER[tab]=window.TAB_RENDER[tab]||[]).push(f)};
+  const tabOf=el=>{const t=el&&el.closest&&el.closest('.tab');return t?t.id:'t-read'};
   // o: {card, ctl (element id), n (number of steps), draw(i), ms (time on each step, default 3600 so its caption can be read), label, list (id of the ol.sx step list on the left), auto (false: a widget, never autoplays), start (the step it opens on)}
   function anim(o){
     const card=document.getElementById(o.card),ctl=document.getElementById(o.ctl);
@@ -1128,7 +1428,7 @@ window.RD=(function(){
       if(st.vis)auto();kick()},{threshold:[0,.25,.5,.75]}).observe(card)}else st.vis=true;
     bindList(o.list);
     document.addEventListener('visibilitychange',kick);
-    onRender(()=>{show();kick()});
+    onRender(()=>{show();kick()},tabOf(card));
     show();
     return {
       // restart from step 0 with a new step count (used when a mode toggle changes the sequence)
@@ -1146,18 +1446,19 @@ window.RD=(function(){
   // tab links inside HTML written by a script (99_js_tabs.js only binds the links present at load)
   function tabLinks(el){el.addEventListener('click',e=>{const a=e.target.closest('a[data-tab]');if(!a)return;e.preventDefault();
     const b=document.querySelector('#tabs button[data-t="'+a.dataset.tab+'"]');if(b){b.click();document.getElementById('tabs').scrollIntoView({block:'start'})}})}
-  return {RM,esc,stat,anim,onRender,width,tabLinks};
+  return {RM,esc,stat,anim,onRender,tabOf,width,tabLinks};
 })();
-RD.onResize=f=>{let t=0;addEventListener('resize',()=>{const r=document.getElementById('t-read');if(!r||r.hidden||r.offsetParent===null)return;clearTimeout(t);t=setTimeout(f,60)})};
+// f runs on resize while its tab (default the Reading tab) is shown
+RD.onResize=(f,tab)=>{let t=0;addEventListener('resize',()=>{const r=document.getElementById(tab||'t-read');if(!r||r.hidden||r.offsetParent===null)return;clearTimeout(t);t=setTimeout(f,60)})};
 RD.svg=(w,h,body,label)=>'<svg viewBox="0 0 '+w+' '+h+'" width="'+w+'" height="'+h+'" role="img" aria-label="'+(label||'')+'">'+body+'</svg>';
 RD.t=(x,y,s,o)=>{o=o||{};return '<text x="'+x+'" y="'+y+'"'+(o.a?' text-anchor="'+o.a+'"':'')+' font-size="'+(o.fs||12)+'"'+(o.fill?' fill="'+o.fill+'"':'')+(o.w?' font-weight="'+o.w+'"':'')+'>'+s+'</text>'};
 // segmented buttons: el contains <button data-m>; calls f(value)
 RD.seg=(el,f)=>el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;el.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));f(b.dataset.m)});
 // section nav highlight
-(function(){const nav=document.getElementById('rd-nav');if(!nav||!('IntersectionObserver' in window))return;
+document.querySelectorAll('#rd-nav,#adv-nav').forEach(nav=>{if(!('IntersectionObserver' in window))return;
   const links=[...nav.querySelectorAll('a')];const map={};links.forEach(a=>map[a.getAttribute('href').slice(1)]=a);
   const io=new IntersectionObserver(es=>{es.forEach(en=>{if(en.isIntersecting){links.forEach(a=>a.classList.remove('cur'));const a=map[en.target.id];if(a){a.classList.add('cur');nav.scrollLeft=Math.max(0,a.offsetLeft-40)}}})},{rootMargin:'-45% 0px -50% 0px'});
-  Object.keys(map).forEach(id=>{const s=document.getElementById(id);if(s)io.observe(s)});})();
+  Object.keys(map).forEach(id=>{const s=document.getElementById(id);if(s)io.observe(s)});});
 </script>
 <script>/* 22_js_rd_0data.js */
 // written by src/make_page_data.py from src/*/out; do not edit by hand
@@ -1205,15 +1506,15 @@ window.BAD={"date":"2026-10-19","runs":[{"run":"at_mha","label":"attention, RoPE
     B.runs.forEach(rr=>{const pts=rr.curve.filter(p=>p[0]>=200).map(p=>x(p[0]).toFixed(1)+','+y(p[1]).toFixed(1)).join(' ');
       s+='<polyline points="'+pts+'" fill="none" stroke="'+COL[rr.run]+'" stroke-width="1.8"'+(/_s1$/.test(rr.run)?' stroke-dasharray="4 3"':'')+'/>'});
     el.innerHTML=RD.svg(W,H,s,'training loss against step for each run')+'<div class="leg">'+B.runs.map(rr=>'<span style="--sw:'+COL[rr.run]+'">'+RD.esc(rr.run)+'</span>').join('')+'</div><p class="small mute">Training loss against training step (0 to 1,500), mean of each 50-step window, from step 200 (dashed: seed 1). The y axis is clipped at 3.4.</p>'}
-  RD.onRender(curves);RD.onResize(curves);curves();
+  RD.onRender(curves,'t-adv');RD.onResize(curves,'t-adv');curves();
 
   // predict widgets
-  document.querySelectorAll('#t-read .pr').forEach(pr=>{const ans=pr.querySelector('.ans');
+  document.querySelectorAll('#t-adv .pr').forEach(pr=>{const ans=pr.querySelector('.ans');
     pr.querySelectorAll('.opts button').forEach(bt=>bt.addEventListener('click',()=>{
       pr.querySelectorAll('.opts button').forEach(x=>x.classList.toggle(x.dataset.ok==='1'?'right':'wrong',x===bt||x.dataset.ok==='1'));
       ans.hidden=false}))});
   // charts inside closed blocks are drawn at a guessed width: redraw when a block opens
-  document.querySelectorAll('#t-read details').forEach(d=>d.addEventListener('toggle',()=>{if(d.open)dispatchEvent(new Event('resize'))}));
+  document.querySelectorAll('#t-adv details').forEach(d=>d.addEventListener('toggle',()=>{if(d.open)dispatchEvent(new Event('resize'))}));
 })();
 </script>
 <script>/* 23_js_rd_write.js */
@@ -1287,7 +1588,7 @@ window.BAD={"date":"2026-10-19","runs":[{"run":"at_mha","label":"attention, RoPE
   const an=RD.anim({card:'rd-wr',ctl:'rd-wr-ctl',n:WR.length,draw,ms:1300,label:'Write',auto:false});
   RD.seg($('rd-wr-mode'),m=>{rule=m;sim=simulate(dk,rule);an.reset(WR.length)});
   RD.seg($('rd-wr-dk'),m=>{dk=+m;sim=simulate(dk,rule);an.reset(WR.length)});
-  RD.onResize(()=>an.redraw());
+  RD.onResize(()=>an.redraw(),'t-adv');
 })();
 </script>
 <script>/* 24_js_rd_ssm.js */
@@ -1314,7 +1615,7 @@ window.BAD={"date":"2026-10-19","runs":[{"run":"at_mha","label":"attention, RoPE
     chart.innerHTML=RD.svg(W,H,b,'Numbers held by one layer against context: attention grows, the recurrent state is flat')+
       '<div class="leg"><span style="--sw:var(--c4)">attention layer (KV cache)</span><span style="--sw:var(--c1)">recurrent layer (fixed state)</span></div>';
   }
-  RD.onRender(drawChart);RD.onResize(drawChart);
+  RD.onRender(drawChart,'t-adv');RD.onResize(drawChart,'t-adv');
   document.addEventListener('toggle',e=>{if(e.target.contains&&e.target.contains(chart))drawChart()},true);
   drawChart();
 })();
@@ -1381,7 +1682,7 @@ window.BAD={"date":"2026-10-19","runs":[{"run":"at_mha","label":"attention, RoPE
     s+=RD.t(x0+7*c,y2+c+28,'restore 8, recompute 9 and 10',{fs:11,fill:'var(--c4)'});
     el.innerHTML=RD.svg(W,y2+c+36,s,'Rolling back to token 10: the cache drops entries, the recurrent layer restores a snapshot and recomputes')}
   function all(){lin();gran();snap()}
-  RD.onRender(all);RD.onResize(all);all();
+  RD.onRender(all,'t-adv');RD.onResize(all,'t-adv');all();
 })();
 </script>
 <script>/* 25_js_s3.js */
@@ -1573,6 +1874,123 @@ window.BAD={"date":"2026-10-19","runs":[{"run":"at_mha","label":"attention, RoPE
     off:(k,e,s)=>k>s?0:k===s?1-e:1};
 })(window);
 </script>
+<script>/* 26_js_l9_data.js */
+// written by src/lesson9/make_l9_data.py from src/lesson9/out/; do not edit by hand
+window.L9D={"toy":{"rnn_states":[[0.0,2.0],[2.0,1.0],[2.0,0.5]],"rnn_scores":{"dog":1.0,"bone":4.0,"the":2.0},"rnn_same":{"bone":[2.0,0.0],"bone_the_the":[2.0,0.0]},"soft_w":[0.09003056585788727,0.6652408838272095,0.2447284460067749],"soft_out":[1.5752102136611938,0.18006113171577454],"lin_scores":[0.0,2.0,1.0],"lin_w":[0.0,0.6666666865348816,0.3333333432674408],"lin_out":[1.6666667461395264,0.0],"lin_running":[{"S":[[0.0,0.0],[0.0,4.0]],"z":[0.0,2.0]},{"S":[[4.0,0.0],[0.0,4.0]],"z":[2.0,2.0]},{"S":[[5.0,0.0],[0.0,4.0]],"z":[3.0,2.0]}],"lin_read":{"Sq":[5.0,0.0],"zq":3.0,"out":[1.6666666269302368,0.0]},"dec_running":[{"S":[[0.0,0.0],[0.0,4.0]],"z":[0.0,2.0]},{"S":[[4.0,0.0],[0.0,2.0]],"z":[2.0,1.0]},{"S":[[3.0,0.0],[0.0,1.0]],"z":[2.0,0.5]}],"dec_read":{"Sq":[3.0,0.0],"zq":2.0,"out":[1.5,0.0]},"dec_w":[0.0,1.0,1.0],"long_words":["dog","bone","the","the","the","the","the","the"],"long_fixed":{"factor_bone":0.015625,"share_bone":0.015625,"out":[1.015625,0.0],"weights":[0.0,0.015625,0.015625,0.03125,0.0625,0.125,0.25,0.5]},"long_gate":{"factor_bone":1.0,"share_bone":0.25,"out":[1.25,0.0],"weights":[0.0,0.25,0.125,0.125,0.125,0.125,0.125,0.125]},"par_scores":[[4.0,0.0,0.0],[0.0,4.0,2.0],[0.0,2.0,1.0]],"par_A":[[4.0,0.0,0.0],[0.0,4.0,0.0],[0.0,1.0,1.0]],"par_out":[[0.0,2.0],[2.0,0.0],[1.5,0.0]]},"guest":{"revision":"7ae557604adf67be50417f59c2c2f167def9a775","layers":24,"kv_heads":2,"heads":14,"head_dim":64,"width":896,"max_position":32768,"dtype":"bfloat16","cache_bytes_per_token":12288,"ctx":32768,"cache_bytes_ctx":402653184,"cache_mib_ctx":384.0,"state_bytes":399360,"state_heads":2,"state_mib":0.380859375,"equal_at_tokens":32.5},"wren":{"kinds":[{"id":"attn","label":"attention","heldout":[1.8415,1.8408,1.8388],"mean":1.8404,"lo":1.8388,"hi":1.8415,"params":5852416,"train_s":[26.6,26.6,26.6],"bone":[0.6876,0.6132,0.8304],"fish":[0.3601,0.3977,0.7767],"new":2.0674,"seen":0.8283,"share_seen":0.1636,"new_each":[2.0697,2.0668,2.0657],"seen_each":[0.8256,0.8322,0.827],"copy":[{"L":16,"acc":[0.0,0.0,0.0],"second":[12.266,12.23,11.44]},{"L":32,"acc":[0.0,0.002,0.002],"second":[12.225,12.019,11.639]},{"L":64,"acc":[0.001,0.002,0.003],"second":[11.94,11.721,11.437]},{"L":127,"acc":[0.001,0.001,0.001],"second":[11.773,11.538,11.594]}]},{"id":"linear","label":"linear","heldout":[1.9231,1.9257,1.9281],"mean":1.9256,"lo":1.9231,"hi":1.9281,"params":5852416,"train_s":[72.9,73.0,73.0],"bone":[0.7445,0.8153,0.8303],"fish":[0.2922,0.7101,0.1398],"new":2.1481,"seen":0.9441,"share_seen":0.1636,"new_each":[2.1452,2.1491,2.1499],"seen_each":[0.9395,0.9444,0.9485],"copy":[{"L":16,"acc":[0.0,0.0,0.0],"second":[12.333,11.807,11.857]},{"L":32,"acc":[0.0,0.0,0.0],"second":[12.5,11.898,11.855]},{"L":64,"acc":[0.001,0.001,0.001],"second":[12.37,11.772,11.717]},{"L":127,"acc":[0.0,0.0,0.0],"second":[12.289,11.762,11.757]}]},{"id":"decay","label":"decay","heldout":[1.9284,1.9271,1.9308],"mean":1.9288,"lo":1.9271,"hi":1.9308,"params":5852416,"train_s":[73.0,73.0,72.9],"bone":[0.5719,0.6614,0.7671],"fish":[0.4815,0.5256,0.4249],"new":2.1537,"seen":0.9397,"share_seen":0.1636,"new_each":[2.1534,2.1527,2.1551],"seen_each":[0.9399,0.9363,0.9428],"copy":[{"L":16,"acc":[0.0,0.0,0.0],"second":[12.407,12.127,11.857]},{"L":32,"acc":[0.0,0.0,0.0],"second":[12.341,12.221,12.027]},{"L":64,"acc":[0.002,0.001,0.001],"second":[12.258,12.103,11.851]},{"L":127,"acc":[0.0,0.0,0.0],"second":[12.151,12.152,11.702]}]},{"id":"gate","label":"gate","heldout":[1.8163,1.8159,1.8152],"mean":1.8158,"lo":1.8152,"hi":1.8163,"params":5864752,"train_s":[96.0,96.2,96.2],"bone":[0.7695,0.8903,0.7367],"fish":[0.3158,0.2436,0.3991],"new":2.0331,"seen":0.8542,"share_seen":0.1636,"new_each":[2.035,2.0317,2.0327],"seen_each":[0.8507,0.8627,0.8491],"copy":[{"L":16,"acc":[0.0,0.0,0.0],"second":[12.405,11.914,11.846]},{"L":32,"acc":[0.0,0.0,0.002],"second":[12.326,12.295,12.232]},{"L":64,"acc":[0.002,0.001,0.001],"second":[12.187,12.22,12.019]},{"L":127,"acc":[0.0,0.0,0.0],"second":[12.113,12.137,12.151]}]},{"id":"ssm","label":"Mamba-2-style","heldout":[1.7995,1.8017,1.8038],"mean":1.8017,"lo":1.7995,"hi":1.8038,"params":6732256,"train_s":[170.4,170.4,170.5],"bone":[0.7422,0.6448,0.9435],"fish":[0.8254,0.8231,0.8493],"new":2.0073,"seen":0.8928,"share_seen":0.1636,"new_each":[2.0048,2.0084,2.0087],"seen_each":[0.89,0.8903,0.8982],"copy":[{"L":16,"acc":[0.0,0.0,0.0],"second":[12.878,12.764,12.592]},{"L":32,"acc":[0.0,0.0,0.0],"second":[12.66,12.606,12.657]},{"L":64,"acc":[0.001,0.001,0.001],"second":[12.516,12.338,12.445]},{"L":127,"acc":[0.0,0.0,0.0],"second":[12.469,12.233,12.449]}]}]},"gates":[{"at_start":0.294,"elsewhere":0.866,"n_start":629,"per_layer_start":[0.498,0.568,0.144,0.228,0.101,0.223],"per_layer_else":[0.85,0.828,0.923,0.893,0.87,0.829],"lowest":[["",0.294,629],[".\"",0.691,424],["?\"",0.724,224],["!\"",0.731,306],["Suddenly",0.749,58],[" upon",0.755,488],[".",0.76,8768],["!",0.766,416]],"highest":[[" new",0.935,139],["e",0.936,69],[" much",0.938,113],[" long",0.939,71],[" c",0.955,61],["\u00e2",0.958,87],["l",0.961,60],["c",0.968,55]],"the":[[" the",0.922,4129],[".",0.76,8768]]},{"at_start":0.346,"elsewhere":0.857,"n_start":629,"per_layer_start":[0.571,0.441,0.483,0.196,0.078,0.31],"per_layer_else":[0.843,0.851,0.89,0.834,0.839,0.886],"lowest":[["",0.346,629],[".\"",0.653,424],["!\"",0.688,306],["?\"",0.692,224],[".",0.699,8768],["Once",0.707,517],["!",0.72,416],[" time",0.727,645]],"highest":[[" B",0.939,53],[" little",0.94,595],[" small",0.943,63],["o",0.944,58],["\u00e2",0.958,87],[" c",0.958,61],["l",0.965,60],["c",0.972,55]],"the":[[" the",0.938,4129],[".",0.699,8768]]},{"at_start":0.271,"elsewhere":0.867,"n_start":629,"per_layer_start":[0.397,0.276,0.533,0.199,0.125,0.094],"per_layer_else":[0.855,0.881,0.862,0.861,0.889,0.852],"lowest":[["",0.271,629],[".\"",0.666,424],["!\"",0.704,306],["?\"",0.708,224],[".",0.743,8768],["!",0.751,416],["Once",0.757,517],[",\"",0.77,191]],"highest":[[" the",0.941,4129],[" small",0.943,63],["e",0.945,69],["\u00e2",0.948,87],[" c",0.952,61],[" little",0.952,595],["l",0.966,60],["c",0.975,55]],"the":[[" the",0.941,4129],[".",0.743,8768]]}],"copy":{"copy_lengths":[32,64,128,256,512,1024],"find_lengths":[64,256,1024,2000],"models":[{"name":"EleutherAI/pythia-160m","revision":"50f5173d932e8e61f858120bcb800b97af589f46","params":162322944,"memory":{"kind":"cache","per_token_numbers":18432,"layers":12,"width":768},"copy":[{"L":32,"first_acc":0.0,"first":27.136,"second":8.254,"acc":0.821,"second_each":[1.83,11.994,2.506,1.353,54.254,2.387,8.28,1.481,2.012,9.892,2.128,15.11,2.258,1.764,5.216,4.434,2.459,2.788,27.684,5.24],"acc_each":[0.903,0.806,0.774,0.871,0.774,0.774,0.839,0.903,0.903,0.839,0.71,0.935,0.806,0.839,0.548,0.806,0.839,0.806,0.871,0.871]},{"L":64,"first_acc":0.0,"first":27.037,"second":8.66,"acc":0.879,"second_each":[2.801,1.599,1.424,21.846,4.605,27.284,15.32,2.78,2.684,1.144,2.06,15.836,16.921,1.128,30.679,5.581,1.637,15.606,1.183,1.073],"acc_each":[0.905,0.905,0.905,0.714,0.873,0.873,0.841,0.889,0.905,0.889,0.905,0.857,0.905,0.889,0.937,0.857,0.857,0.81,0.937,0.937]},{"L":128,"first_acc":0.0,"first":26.094,"second":8.103,"acc":0.889,"second_each":[16.397,19.305,1.318,15.959,2.713,12.02,3.6,14.062,7.398,9.702,15.398,4.273,3.793,1.448,3.437,16.169,1.334,1.004,1.119,11.612],"acc_each":[0.906,0.866,0.89,0.882,0.882,0.85,0.866,0.921,0.913,0.906,0.929,0.882,0.827,0.843,0.89,0.906,0.913,0.89,0.937,0.882]},{"L":256,"first_acc":0.0,"first":25.525,"second":7.73,"acc":0.887,"second_each":[7.627,7.595,6.15,10.33,7.41,14.681,6.236,4.796,12.899,14.689,6.687,7.118,8.581,9.023,8.594,2.979,5.965,5.392,4.54,3.314],"acc_each":[0.886,0.878,0.89,0.871,0.843,0.906,0.898,0.906,0.91,0.863,0.827,0.91,0.906,0.855,0.91,0.882,0.882,0.906,0.894,0.918]},{"L":512,"first_acc":0.0,"first":23.516,"second":6.357,"acc":0.889,"second_each":[3.717,10.247,6.502,4.298,6.73,6.02,4.659,11.63,6.113,3.176,7.041,3.965,7.347,6.805,9.24,6.904,3.968,6.076,3.825,8.877],"acc_each":[0.883,0.888,0.886,0.894,0.906,0.924,0.894,0.865,0.9,0.9,0.879,0.871,0.861,0.898,0.885,0.867,0.912,0.886,0.91,0.869]},{"L":1024,"first_acc":0.0,"first":24.91,"second":9.784,"acc":0.8,"second_each":[12.94,10.368,11.523,8.493,10.41,10.115,8.04,11.789,13.4,7.296,6.951,7.625,9.539,6.841,9.23,7.942,12.091,12.15,12.289,6.646],"acc_each":[0.736,0.749,0.778,0.814,0.801,0.813,0.807,0.783,0.804,0.792,0.835,0.832,0.82,0.822,0.871,0.835,0.782,0.746,0.77,0.819]}],"find":[{"L":64,"acc":0.65,"p":0.142,"hit_each":[0,0,1,1,1,1,1,1,0,1,0,1,0,1,1,0,0,1,1,1],"p_each":[0.015,0.015,0.069,0.013,0.173,0.259,0.026,0.041,0.0,0.858,0.012,0.529,0.004,0.041,0.025,0.306,0.037,0.11,0.084,0.224]},{"L":256,"acc":0.55,"p":0.082,"hit_each":[1,1,0,1,0,1,1,0,1,0,1,0,1,1,0,0,1,0,1,0],"p_each":[0.037,0.092,0.037,0.024,0.003,0.012,0.354,0.0,0.699,0.001,0.053,0.02,0.109,0.031,0.022,0.07,0.043,0.0,0.024,0.0]},{"L":1024,"acc":0.15,"p":0.015,"hit_each":[1,1,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0],"p_each":[0.008,0.085,0.0,0.0,0.0,0.001,0.0,0.008,0.152,0.002,0.0,0.025,0.026,0.0,0.0,0.001,0.0,0.0,0.0,0.0]},{"L":2000,"acc":0.05,"p":0.002,"hit_each":[0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"p_each":[0.0,0.0,0.0,0.03,0.0,0.001,0.001,0.001,0.0,0.0,0.0,0.0,0.0,0.001,0.0,0.0,0.0,0.0,0.0,0.001]}],"story":[{"L":64,"first_acc":0.439,"first":2.773,"second":0.182,"acc":0.969,"second_each":[0.409,0.147,0.207,0.147,0.197,0.146,0.234,0.209,0.076,0.107,0.119,0.107,0.115,0.093,0.216,0.305,0.29,0.207,0.08,0.217],"acc_each":[0.921,0.968,0.968,0.984,0.984,0.984,0.984,0.952,0.984,0.968,0.984,0.984,0.984,0.984,0.952,0.968,0.937,0.952,0.984,0.952]},{"L":256,"first_acc":0.469,"first":2.517,"second":0.139,"acc":0.971,"second_each":[0.112,0.121,0.114,0.138,0.074,0.162,0.322,0.147,0.108,0.058,0.12,0.1,0.1,0.162,0.195,0.114,0.224,0.197,0.068,0.144],"acc_each":[0.984,0.965,0.98,0.976,0.98,0.961,0.937,0.969,0.984,0.984,0.98,0.98,0.984,0.969,0.949,0.969,0.953,0.953,0.988,0.976]},{"L":1024,"first_acc":0.481,"first":2.317,"second":0.266,"acc":0.935,"second_each":[0.291,0.221,0.293,0.235,0.237,0.236,0.484,0.276,0.297,0.187,0.264,0.26,0.243,0.282,0.265,0.243,0.338,0.28,0.185,0.196],"acc_each":[0.929,0.954,0.91,0.939,0.942,0.937,0.879,0.937,0.937,0.958,0.932,0.94,0.944,0.925,0.936,0.935,0.917,0.941,0.96,0.951]}],"seconds":2.2,"label":"Pythia-160M"},{"name":"state-spaces/mamba-130m-hf","revision":"1e76775f628fbf1350fbe4dbb3d971ba64af25a1","params":129135360,"memory":{"kind":"state","state_numbers":700416,"layers":24,"inner":1536,"state_size":16,"conv":4},"copy":[{"L":32,"first_acc":0.0,"first":13.688,"second":1.092,"acc":0.873,"second_each":[0.888,1.106,0.993,0.514,1.553,0.845,0.938,0.754,0.957,1.089,2.373,0.704,0.995,1.165,1.615,0.562,0.991,1.377,1.481,0.945],"acc_each":[0.968,0.871,0.839,0.968,0.806,0.871,0.935,0.968,0.903,0.903,0.645,0.903,0.839,0.839,0.774,0.935,0.935,0.774,0.903,0.871]},{"L":64,"first_acc":0.0,"first":13.26,"second":1.654,"acc":0.744,"second_each":[2.529,1.238,1.258,2.263,2.589,1.843,1.631,1.557,1.234,1.388,2.269,1.752,1.772,1.515,1.755,1.228,1.544,1.729,0.605,1.379],"acc_each":[0.698,0.762,0.825,0.714,0.619,0.73,0.73,0.683,0.794,0.746,0.683,0.825,0.698,0.698,0.746,0.825,0.714,0.683,0.921,0.778]},{"L":128,"first_acc":0.0,"first":12.858,"second":3.643,"acc":0.459,"second_each":[4.928,3.866,4.216,3.888,3.031,3.18,3.068,4.618,3.587,3.888,3.197,2.917,3.791,3.804,3.274,3.677,3.565,3.65,3.038,3.668],"acc_each":[0.339,0.409,0.465,0.441,0.575,0.543,0.472,0.394,0.449,0.402,0.535,0.528,0.449,0.394,0.472,0.433,0.449,0.433,0.504,0.488]},{"L":256,"first_acc":0.0,"first":12.74,"second":6.911,"acc":0.196,"second_each":[7.735,6.533,6.641,7.582,7.122,6.56,7.311,6.368,6.387,7.21,7.218,6.738,7.04,7.438,6.009,7.306,6.794,7.071,6.759,6.392],"acc_each":[0.165,0.22,0.2,0.165,0.18,0.192,0.188,0.247,0.227,0.188,0.18,0.224,0.196,0.18,0.22,0.192,0.204,0.153,0.212,0.188]},{"L":512,"first_acc":0.0,"first":12.572,"second":9.039,"acc":0.081,"second_each":[8.907,9.139,8.932,9.104,9.113,8.754,8.947,9.227,9.246,9.268,9.054,9.281,8.731,8.858,9.409,8.808,8.709,9.405,9.072,8.827],"acc_each":[0.088,0.067,0.088,0.067,0.09,0.09,0.1,0.065,0.074,0.07,0.07,0.07,0.092,0.088,0.059,0.104,0.112,0.061,0.063,0.1]},{"L":1024,"first_acc":0.0,"first":12.441,"second":10.542,"acc":0.024,"second_each":[10.537,10.608,10.483,10.484,10.497,10.57,10.665,10.464,10.577,10.626,10.581,10.509,10.586,10.425,10.537,10.667,10.6,10.622,10.304,10.499],"acc_each":[0.025,0.021,0.028,0.022,0.026,0.021,0.02,0.025,0.024,0.028,0.023,0.024,0.025,0.022,0.023,0.016,0.028,0.026,0.028,0.028]}],"find":[{"L":64,"acc":0.75,"p":0.344,"hit_each":[1,1,1,0,1,1,1,1,0,1,0,1,1,1,0,0,1,1,1,1],"p_each":[0.419,0.234,0.098,0.005,0.385,0.855,0.803,0.317,0.0,0.982,0.001,0.887,0.746,0.022,0.001,0.023,0.807,0.181,0.076,0.034]},{"L":256,"acc":0.15,"p":0.096,"hit_each":[0,1,0,0,0,0,0,0,0,0,0,0,1,0,1,0,0,0,0,0],"p_each":[0.0,0.192,0.0,0.0,0.0,0.004,0.002,0.0,0.0,0.0,0.0,0.001,0.89,0.001,0.824,0.0,0.001,0.0,0.0,0.0]},{"L":1024,"acc":0.0,"p":0.0,"hit_each":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"p_each":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.003,0.0,0.0]},{"L":2000,"acc":0.0,"p":0.0,"hit_each":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"p_each":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]}],"story":[{"L":64,"first_acc":0.49,"first":2.402,"second":0.147,"acc":0.976,"second_each":[0.461,0.195,0.057,0.084,0.013,0.077,0.222,0.182,0.097,0.168,0.029,0.114,0.072,0.092,0.022,0.463,0.16,0.135,0.072,0.217],"acc_each":[0.921,0.952,1.0,0.984,1.0,1.0,0.937,0.968,0.984,0.984,1.0,0.984,1.0,1.0,1.0,0.937,0.984,0.937,1.0,0.952]},{"L":256,"first_acc":0.496,"first":2.232,"second":0.373,"acc":0.889,"second_each":[0.621,0.52,0.394,0.31,0.204,0.385,0.567,0.295,0.254,0.325,0.338,0.267,0.365,0.235,0.327,0.565,0.398,0.473,0.291,0.326],"acc_each":[0.82,0.867,0.875,0.91,0.945,0.871,0.843,0.918,0.918,0.902,0.886,0.906,0.89,0.929,0.918,0.867,0.882,0.851,0.898,0.886]},{"L":1024,"first_acc":0.515,"first":2.059,"second":1.079,"acc":0.699,"second_each":[1.292,1.064,1.1,0.943,0.846,0.919,1.561,0.83,0.911,0.826,0.976,0.966,1.172,1.209,1.351,1.1,1.136,1.367,1.001,1.0],"acc_each":[0.644,0.73,0.684,0.72,0.758,0.735,0.573,0.75,0.739,0.772,0.738,0.724,0.661,0.659,0.64,0.694,0.69,0.624,0.729,0.721]}],"seconds":100.9,"label":"Mamba-130M"}]}};
+</script>
+<script>/* 27_js_l9_figs.js */
+// ---- Lesson 9 (Reading tab): the figures. Data: window.L9D (26_js_l9_data.js, written by src/lesson9/make_l9_data.py). ----
+(function(){
+const D=window.L9D;if(!D||!window.RD)return;
+const el=id=>document.getElementById(id),esc=RD.esc,r1=x=>Math.round(x*10)/10;
+const W=e=>Math.max(260,Math.min(720,Math.floor((e&&e.clientWidth)||RD.width(e))));
+const T=(x,y,s,o)=>{o=o||{};return '<text x="'+r1(x)+'" y="'+r1(y)+'" font-size="'+(o.fs||12)+'" fill="'+(o.fill||'var(--ink)')+'"'+(o.a?' text-anchor="'+o.a+'"':'')+(o.w?' font-weight="'+o.w+'"':'')+(o.cls?' class="'+o.cls+'"':'')+'>'+esc(s)+'</text>'};
+const R=(x,y,w,h,c,o)=>{o=o||{};return '<rect x="'+r1(x)+'" y="'+r1(y)+'" width="'+r1(Math.max(0,w))+'" height="'+r1(Math.max(0,h))+'" rx="'+(o.rx==null?3:o.rx)+'" fill="'+c+'"'+(o.op!=null?' opacity="'+o.op+'"':'')+(o.st?' stroke="'+o.st+'" stroke-width="'+(o.sw||1)+'"':'')+(o.d?' stroke-dasharray="'+o.d+'"':'')+(o.cls?' class="'+o.cls+'"':'')+'/>'};
+const L=(x1,y1,x2,y2,c,o)=>{o=o||{};return '<line x1="'+r1(x1)+'" y1="'+r1(y1)+'" x2="'+r1(x2)+'" y2="'+r1(y2)+'" stroke="'+(c||'var(--line)')+'" stroke-width="'+(o.sw||1)+'"'+(o.d?' stroke-dasharray="'+o.d+'"':'')+(o.cls?' class="'+o.cls+'"':'')+'/>'};
+const P=(pts,c,o)=>{o=o||{};return '<polyline fill="none" stroke="'+c+'" stroke-width="'+(o.sw||2)+'"'+(o.d?' stroke-dasharray="'+o.d+'"':'')+' points="'+pts.map(p=>r1(p[0])+','+r1(p[1])).join(' ')+'"/>'};
+const C=(x,y,r,c,o)=>{o=o||{};return '<circle cx="'+r1(x)+'" cy="'+r1(y)+'" r="'+r+'" fill="'+c+'"'+(o.op!=null?' opacity="'+o.op+'"':'')+(o.st?' stroke="'+o.st+'"':'')+'/>'};
+const put=(f,w,h,b,l)=>{f.innerHTML=RD.svg(r1(w),r1(h),b,esc(l)).replace('<svg ','<svg class="l9-figsvg" ')};
+const fx=(v,d)=>{const s=(+v).toFixed(d==null?3:d);return s.replace(/\.?0+$/,'')||'0'};
+const vec=v=>'('+v.map(x=>fx(x,3)).join(', ')+')';
+const mat=m=>'['+m.map(r=>r.map(x=>fx(x,3)).join(' ')).join('; ')+']';
+const ST='var(--c1)',CA='var(--c2)',GD='var(--good)',MU='var(--mute)';
+const WORDS=['dog','bone','the'],ROWS=[[0,2],[2,0],[1,0]],TY=D.toy;
+const NEW=(on)=>on?'rd-new':'';
+
+// 0. the guest's cache against a fixed-size memory, log-log
+function grow(){const f=el('l9-grow');if(!f)return;const g=D.guest,w=W(f),h=Math.round(Math.min(300,w*0.62)),ml=52,mr=12,mt=24,mb=36;
+  const x0=Math.log10(16),x1=Math.log10(32768),y0=Math.log10(0.05),y1=Math.log10(1000);
+  const X=t=>ml+(Math.log10(t)-x0)/(x1-x0)*(w-ml-mr),Y=m=>mt+(1-(Math.log10(m)-y0)/(y1-y0))*(h-mt-mb);let b='';
+  [0.1,1,10,100,1000].forEach(v=>{b+=L(ml,Y(v),w-mr,Y(v),'var(--line)',{d:'2 3'})+T(ml-5,Y(v)+4,v>=1?String(v):String(v),{fs:11,a:'end',fill:MU})});
+  [16,256,4096,32768].forEach(t=>{b+=T(X(t),h-mb+15,t.toLocaleString('en-US'),{fs:11,a:t===32768?'end':t===16?'start':'middle',fill:MU})});
+  b+=T(ml+(w-ml-mr)/2,h-4,'tokens in the conversation',{fs:11.5,a:'middle',fill:MU});b+=T(4,13,'MiB',{fs:11.5,fill:MU});
+  const mib=t=>g.cache_bytes_per_token*t/1048576;const pts=[];for(let e=x0;e<=x1+1e-9;e+=0.05)pts.push([X(10**e),Y(mib(10**e))]);
+  b+=P(pts,CA,{sw:2.5})+P([[X(16),Y(g.state_mib)],[X(32768),Y(g.state_mib)]],ST,{sw:2.5});
+  const xe=X(g.equal_at_tokens),ye=Y(g.state_mib);b+=C(xe,ye,4,'var(--ink)')+T(xe+6,ye+16,'equal at about '+Math.round(g.equal_at_tokens)+' tokens',{fs:11.5});
+  b+=C(X(32768),Y(mib(32768)),4,CA)+T(X(32768)-6,Y(mib(32768))+28,'384 MiB',{fs:12,a:'end',w:700,fill:CA});
+  b+=T(X(40),Y(mib(40))+20,'KV cache, grows',{fs:12,w:600,fill:CA});b+=T(X(32768)-4,ye-7,'fixed memory, '+g.state_mib.toFixed(2)+' MiB',{fs:12,a:'end',w:600,fill:ST});
+  put(f,w,h,b,'The guest\'s KV cache grows with the number of tokens; a fixed-size memory stays at '+g.state_mib.toFixed(2)+' MiB')}
+
+// 1. a state of two numbers (stepper)
+function rnn(i){const f=el('l9-rnn');if(!f)return;const w=W(f),nw=w<470,cw=(w-16)/3,top=8;let b='';
+  WORDS.forEach((wd,k)=>{const x=8+k*cw,on=i>=k+1,cur=i===k+1;b+=R(x+3,top,cw-6,40,cur?'var(--acc2)':'var(--soft)',{st:cur?'var(--acc)':'var(--line)',rx:7})+T(x+cw/2,top+17,wd,{fs:13.5,a:'middle',w:700})+T(x+cw/2,top+33,'('+ROWS[k].join(', ')+')',{fs:12,a:'middle',fill:MU});
+    const sy=top+58;if(on){const s=TY.rnn_states[k];b+=L(x+cw/2,top+42,x+cw/2,sy-2,ST,{sw:1.5});b+=R(x+10,sy,cw-20,30,'none',{st:ST,rx:6,cls:NEW(cur)})+T(x+cw/2,sy+20,'state '+vec(s),{fs:nw?11.5:12.5,a:'middle',w:600,fill:ST,cls:NEW(cur)})}
+    else b+=R(x+10,sy,cw-20,30,'none',{st:'var(--line)',d:'3 3',rx:6})});
+  let y=top+110;
+  if(i===0)b+=T(8,y+8,'state starts at (0, 0); each word: halve it, add the row',{fs:12,fill:MU});
+  if(i>=1&&i<=3)b+=T(8,y+8,'new state = 0.5 × old state + the word\'s row',{fs:12,fill:MU});
+  if(i>=4){const sc=TY.rnn_scores,mx=4,bw=w-150;b+=T(8,y+8,'(2, 0.5) scored against each row',{fs:12,fill:MU,cls:NEW(i===4)});
+    ['bone','the','dog'].forEach((wd,k)=>{const yy=y+18+k*22;b+=T(60,yy+13,wd,{fs:12.5,a:'end',w:wd==='bone'?700:400})+R(66,yy+2,bw*sc[wd]/mx,15,wd==='bone'?ST:MU,{op:wd==='bone'?.85:.45,cls:NEW(i===4)})+T(70+bw*sc[wd]/mx,yy+14,String(sc[wd]),{fs:12})})}
+  if(i>=5){const yy=y+92,s1=TY.rnn_same.bone,s2=TY.rnn_same.bone_the_the;b+=T(8,yy+12,'"bone"  →  '+vec(s1),{fs:12.5,w:600,cls:'rd-new'})+T(8,yy+32,'"bone the the"  →  '+vec(s2),{fs:12.5,w:600,cls:'rd-new'})+T(8,yy+52,'same state: the reader cannot tell them apart',{fs:12,fill:'var(--bad)',w:600,cls:'rd-new'})}
+  put(f,w,top+110+(i>=5?150:i>=4?92:20),b,'A state of two numbers worked by hand, step '+(i+1))}
+const a1=el('l9-rnn-card')?RD.anim({card:'l9-rnn-card',ctl:'l9-rnn-ctl',n:6,ms:4400,label:'Step',list:'sx-l9-rnn',draw:rnn}):null;
+
+// 2. linear attention two ways (stepper)
+function lin(i){const f=el('l9-lin-fig');if(!f)return;const w=W(f),nw=w<470;let b='',y=8;
+  const bars=(y,lab,ws,col,cur)=>{let s=T(8,y+12,lab,{fs:12,fill:MU,cls:NEW(cur)});const bw=w-150;WORDS.forEach((wd,k)=>{const yy=y+18+k*20;s+=T(52,yy+12,wd,{fs:12,a:'end'})+R(58,yy+2,Math.max(1,bw*ws[k]),13,col,{op:.8,cls:NEW(cur)})+T(62+bw*ws[k],yy+13,fx(ws[k],3),{fs:12,cls:NEW(cur)})});return s};
+  b+=T(8,y+12,'"the" asks with (1, 0); scores: dog 0, bone 2, the 1',{fs:12.5,w:600});y+=24;
+  if(i>=1){b+=bars(y,'softmax weights → '+vec(TY.soft_out.map(v=>+v.toFixed(3))),TY.soft_w,MU,i===1);y+=84}
+  if(i>=2){b+=bars(y,'scores ÷ their sum → (1.667, 0)',TY.lin_w,ST,i===2);y+=84}
+  if(i>=3){const k=Math.min(2,i-3+(i>=4?1:0)),seq=TY.lin_running,shown=i===3?[0]:[0,1,2];b+=T(8,y+12,'running sums (add v kᵀ to S, k to z)',{fs:12,fill:MU});
+    const cw=(w-16)/3;shown.forEach(j=>{const x=8+j*cw,cur=(i===3&&j===0)||(i===4&&j>0);b+=R(x+3,y+20,cw-6,54,'var(--soft)',{st:j===2&&i>=5?ST:'var(--line)',rx:6,cls:NEW(cur)})+T(x+cw/2,y+36,'after '+WORDS[j],{fs:11.5,a:'middle',fill:MU,cls:NEW(cur)})+T(x+cw/2,y+52,'S '+mat(seq[j].S),{fs:nw?11:12,a:'middle',w:600,cls:NEW(cur)})+T(x+cw/2,y+68,'z '+vec(seq[j].z),{fs:nw?11:12,a:'middle',cls:NEW(cur)})});
+    if(i===3)[1,2].forEach(j=>{b+=R(8+j*cw+3,y+20,cw-6,54,'none',{st:'var(--line)',d:'3 3',rx:6})});y+=84}
+  if(i>=5){const r=TY.lin_read;b+=T(8,y+12,'S × (1, 0) = '+vec(r.Sq)+';  z · (1, 0) = '+fx(r.zq),{fs:12.5,cls:'rd-new'})+T(8,y+32,'answer (5, 0) / 3 = (1.667, 0): the same, from 6 numbers',{fs:12.5,w:700,fill:ST,cls:'rd-new'});y+=40}
+  put(f,w,Math.max(y+6,120),b,'Linear attention worked two ways, step '+(i+1))}
+const a2=el('l9-lin-card')?RD.anim({card:'l9-lin-card',ctl:'l9-lin-ctl',n:6,ms:4600,label:'Step',list:'sx-l9-lin',draw:lin}):null;
+
+// 3. fixed decay against a gate: each word's share of the weight
+function dec(){const f=el('l9-dec');if(!f)return;const w=W(f),nw=w<470,ws=TY.long_words,n=ws.length,cw=(w-16)/n,bh=90;let b='';
+  [['fixed forget factor 0.5',TY.long_fixed,MU],['gate: 1 at "the", 0.5 elsewhere',TY.long_gate,ST]].forEach((r,ri)=>{const y0=8+ri*(bh+56);b+=T(8,y0+12,r[0],{fs:12.5,w:700,fill:r[2]});
+    r[1].weights.forEach((v,k)=>{const x=8+k*cw,hh=bh*v/0.5,hot=ws[k]==='bone';b+=R(x+cw*0.18,y0+20+bh-hh,cw*0.64,Math.max(hh,v>0?1:0),hot?'var(--c2)':r[2],{op:hot?.95:.6})+T(x+cw/2,y0+16+bh-hh,v>0?(+(v*100).toFixed(1)).toString()+'%':'0',{fs:nw?10.5:11.5,a:'middle',w:hot?700:400})+T(x+cw/2,y0+bh+36,ws[k],{fs:nw?11:12,a:'middle',w:hot?700:400})})});
+  put(f,w,8+2*(bh+56),b,'Each word\'s share of the weight at the last "the": fixed decay against a gate')}
+
+// 4. the two forms on the toy
+function par(){const f=el('l9-par');if(!f)return;const w=W(f),nw=w<500,A=TY.par_A,sc=TY.par_scores;let b='';
+  const tw=nw?w-16:Math.min(300,(w-24)*0.55),cs=(tw-58)/3,top=24;b+=T(8,14,'parallel form: the whole table at once',{fs:12,fill:MU});
+  WORDS.forEach((wd,j)=>{b+=T(58+j*cs+cs/2,top+12,wd,{fs:12,a:'middle',fill:MU})});
+  WORDS.forEach((wd,i)=>{const y=top+18+i*34;b+=T(52,y+21,wd,{fs:12,a:'end',fill:MU});WORDS.forEach((_,j)=>{const x=58+j*cs;
+    if(j>i){b+=R(x+2,y+2,cs-4,30,'var(--soft)',{op:.9})+T(x+cs/2,y+21,'masked',{fs:11,a:'middle',fill:MU})}
+    else{const k=i-j,txt=k?fx(sc[i][j])+' × '+fx(0.5**k,2)+' = '+fx(A[i][j]):fx(A[i][j]);b+=R(x+2,y+2,cs-4,30,'none',{st:i===2?ST:'var(--line)',rx:4})+T(x+cs/2,y+21,txt,{fs:nw?11:(k?11:12.5),a:'middle',w:i===2?700:400})}})});
+  const yb=top+18+3*34+6;b+=T(8,yb+14,'row "the": (0 × dog + 1 × bone + 1 × the) ÷ 2 = (1.5, 0)',{fs:12,w:600,fill:ST});
+  const x2=nw?8:tw+24,y2=nw?yb+36:24;b+=T(x2,y2-10,'recurrent form: S and z only',{fs:12,fill:MU});
+  TY.dec_running.forEach((s,k)=>{const y=y2+k*44;b+=R(x2,y,(nw?w-16:w-x2-8),38,'var(--soft)',{st:k===2?ST:'var(--line)',rx:6})+T(x2+8,y+16,'after '+WORDS[k],{fs:11.5,fill:MU})+T(x2+8,y+31,'S '+mat(s.S)+'  z '+vec(s.z),{fs:nw?11.5:12,w:600})});
+  const ye=y2+3*44;b+=T(x2,ye+14,'(3, 0) ÷ 2 = (1.5, 0)',{fs:12,w:600,fill:ST});
+  put(f,w,Math.max(yb+24,ye+22),b,'The parallel form and the recurrent form give the same answer on the toy')}
+
+// 5. wren: held-out loss of each kind, three runs each, and the split by seen pairs
+function wren(){const f=el('l9-wren-fig');if(!f||!D.wren)return;const w=W(f),K=D.wren.kinds,ml=nw2(w)?78:96,mr=14;let b='';
+  const all=K.flatMap(k=>k.heldout),lo=Math.floor((Math.min(...all)-0.03)*20)/20,hi=Math.ceil((Math.max(...all)+0.03)*20)/20;const X=v=>ml+(v-lo)/(hi-lo)*(w-ml-mr);
+  b+=T(8,14,nw2(w)?'held-out loss (lower is better)':'held-out loss per token (lower is better); dots: three runs',{fs:12,fill:MU});
+  for(let v=lo;v<=hi+1e-9;v+=0.05){b+=L(X(v),22,X(v),22+K.length*26,'var(--line)',{d:'2 3'})+T(X(v),34+K.length*26,v.toFixed(2),{fs:11,a:'middle',fill:MU})}
+  K.forEach((k,i)=>{const y=30+i*26;b+=T(ml-6,y+5,(nw2(w)?k.label.replace('-style',''):k.label),{fs:12,a:'end',w:k.id==='attn'?700:400});k.heldout.forEach(v=>{b+=C(X(v),y,4.5,k.id==='attn'?CA:ST,{op:.85})})});
+  let y=52+K.length*26;b+=T(8,y+8,nw2(w)?'minus attention (left of 0: better)':'each kind minus attention, on new and on seen targets (left of 0: better)',{fs:12,fill:MU});
+  const O=K.filter(k=>k.id!=='attn'&&k.new_each),A=K.find(k=>k.id==='attn');const dv=[];O.forEach(k=>{k.new_each.forEach(v=>dv.push(v-A.new));k.seen_each.forEach(v=>dv.push(v-A.seen))});
+  const m=Math.max(0.05,...dv.map(Math.abs))*1.15,Z=v=>ml+(v+m)/(2*m)*(w-ml-mr);
+  b+=L(Z(0),y+16,Z(0),y+22+O.length*34,'var(--ink)',{sw:1.2});[-0.1,-0.05,0.05,0.1].filter(v=>Math.abs(v)<m).forEach(v=>{b+=L(Z(v),y+16,Z(v),y+22+O.length*34,'var(--line)',{d:'2 3'})+T(Z(v),y+36+O.length*34,(v>0?'+':'−')+Math.abs(v).toFixed(2),{fs:11,a:'middle',fill:MU})});
+  O.forEach((k,i)=>{const yy=y+28+i*34;b+=T(ml-6,yy+8,(nw2(w)?k.label.replace('-style',''):k.label),{fs:12,a:'end'});
+    k.new_each.forEach(v=>{b+=C(Z(v-A.new),yy,4,MU,{op:.8})});k.seen_each.forEach(v=>{b+=C(Z(v-A.seen),yy+12,4,ST,{op:.9})})});
+  b+=C(ml+4,y+46+O.length*34,4,MU)+T(ml+12,y+50+O.length*34,'new targets',{fs:11.5})+C(ml+110,y+46+O.length*34,4,ST)+T(ml+118,y+50+O.length*34,'seen targets',{fs:11.5});
+  put(f,w,y+60+O.length*34,b,'Held-out loss of wren with attention and with fixed-size layers, and the difference on new and seen targets');return;
+  put(f,w,y+24+K.length*38,b,'Held-out loss of wren with attention and with fixed-size layers')}
+const nw2=w=>w<470;
+
+// 6. Pythia against Mamba: copying a repeated random text
+function copy(){const f=el('l9-copy');if(!f||!D.copy)return;const w=W(f),h=Math.round(Math.min(280,w*0.6)),ml=44,mr=14,mt=24,mb=40,M=D.copy.models,Ls=D.copy.copy_lengths;let b='';
+  const X=L=>ml+(Math.log2(L)-Math.log2(Ls[0]))/(Math.log2(Ls[Ls.length-1])-Math.log2(Ls[0]))*(w-ml-mr),Y=a=>mt+(1-a)*(h-mt-mb);
+  [0,0.25,0.5,0.75,1].forEach(v=>{b+=L(ml,Y(v),w-mr,Y(v),'var(--line)',{d:'2 3'})+T(ml-5,Y(v)+4,(v*100)+'%',{fs:11,a:'end',fill:MU})});
+  Ls.forEach(Lx=>{b+=T(X(Lx),h-mb+15,String(Lx),{fs:11,a:'middle',fill:MU})});b+=T(ml+(w-ml-mr)/2,h-6,'length of the random text, in tokens (it is then repeated)',{fs:11.5,a:'middle',fill:MU});
+  b+=T(8,14,'share of the second copy predicted exactly; dots: 20 texts each',{fs:12,fill:MU});
+  M.forEach((m,mi)=>{const col=mi?ST:CA;m.copy.forEach(c=>{c.acc_each.forEach(a=>{b+=C(X(c.L)+(mi?3:-3),Y(a),2.2,col,{op:.35})})});
+    b+=P(m.copy.map(c=>[X(c.L),Y(c.acc)]),col,{sw:2.5});m.copy.forEach(c=>{b+=C(X(c.L),Y(c.acc),3.5,col)});
+    if(m.story)b+=P(m.story.map(c=>[X(c.L),Y(c.acc)]),col,{sw:2,d:'5 4'});
+    const lc=m.copy.find(c=>c.L===256)||m.copy[m.copy.length-1];b+=mi?T(X(lc.L)+8,Y(lc.acc)-6,m.label+', random',{fs:12,w:700,fill:col}):T(X(lc.L)-8,Y(lc.acc)+20,m.label+', random',{fs:12,a:'end',w:700,fill:col});
+    if(m.story){const ls=m.story[m.story.length-1];b+=T(X(ls.L)-4,Y(ls.acc)+(mi?16:-8),'stories',{fs:11.5,a:'end',fill:col})}});
+  put(f,w,h,b,'Pythia-160M and Mamba-130M copying a repeated random text')}
+
+function all(){grow();dec();par();wren();copy();if(a1)a1.redraw();if(a2)a2.redraw()}
+RD.onRender(all);RD.onResize(all);all();
+})();
+</script>
 <script>/* 30_js_ba_core.js */
 // ---- Shared helpers for the page's data visuals (window.BA): tab hooks, line = a small line chart, byte and token formats, base64 decode.
 // (Its own step controller, BA.anim, was removed on 2026-11-09: the three visuals that used it became widgets the reader drives.) ----
@@ -1692,7 +2110,7 @@ window.MM=(function(){
 (function(){
   const $=id=>document.getElementById(id);
   if(!window.BA||!window.BAD||!$('rc-rs'))return;
-  const TAB='t-read',pct=x=>Math.round(100*x)+'%';
+  const TAB='t-adv',pct=x=>Math.round(100*x)+'%';
   const pend=el=>{if(el)el.innerHTML='<p class="unc">pending run (src/scripts/run_pending.sh)</p>'};
   // 1. running sequence strip
   const P=BAD.rs_pieces,RT=BAD.rs_tokens||{};
@@ -1743,7 +2161,7 @@ window.MM=(function(){
 (function(){
   const $=id=>document.getElementById(id);
   if(!window.BA||!window.BAD||!BAD.inside||!$('si-map-card'))return;
-  const I=BAD.inside,TAB='t-read',N=I.ntok,P=BAD.rs_pieces||[];
+  const I=BAD.inside,TAB='t-adv',N=I.ntok,P=BAD.rs_pieces||[];
   const tokLab=t=>{const s=(I.tokens[t]||'').replace(/\n/g,'↵');return s===''?'EOT':s};
   // 1. half-lives
   function hl(){const el=$('si-hl'),W=Math.min(820,RD.width(el)),l=56,r=30,rowH=26,t=8,H=t+rowH*I.layers.length+30;
@@ -2271,7 +2689,13 @@ window.BAS = (function () {
   let start='t-read';try{const v=localStorage.getItem('ba-tab');if(v&&document.getElementById(v))start=v}catch(e){}
   // a link may name a tab in the URL (page/#t-kv): open it
   try{const h=decodeURIComponent(location.hash.slice(1));if(h.startsWith('t-')&&document.getElementById(h))start=h}catch(e){}
+  // a link may name an element inside a tab (page/#rd-s7, an old anchor now on the Advanced tab): open its tab, then scroll to it
+  let target=null;
+  const inTab=()=>{try{const h=decodeURIComponent(location.hash.slice(1));const el=h&&!h.startsWith('t-')&&document.getElementById(h);const t=el&&el.closest('.tab');return t?[t.id,el]:null}catch(e){return null}};
+  {const r=inTab();if(r){start=r[0];target=r[1]}}
   show(start,false);
+  if(target)setTimeout(()=>target.scrollIntoView({block:'start'}),60);
+  addEventListener('hashchange',()=>{const r=inTab();if(r){show(r[0],false);setTimeout(()=>r[1].scrollIntoView({block:'start'}),60)}});
 })();
 </script>
 </body></html>

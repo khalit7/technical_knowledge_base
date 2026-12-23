@@ -71,5 +71,5 @@
   $('pe-scOff').addEventListener('input',e=>{S.off=+e.target.value;$('pe-scOffV').textContent=S.off.toLocaleString('en-US');draw()});
   $('pe-scHead').addEventListener('input',e=>{S.head=+e.target.value;$('pe-scHeadV').textContent=S.head;draw()});
   $('pe-scBase').addEventListener('change',e=>{S.base=+e.target.value;draw()});
-  window.RD.onRender(draw);addEventListener('resize',()=>{if($('pe-sc').offsetParent)draw()});draw();
+  window.RD.onRender(draw,'t-adv');addEventListener('resize',()=>{if($('pe-sc').offsetParent)draw()});draw();
 })();

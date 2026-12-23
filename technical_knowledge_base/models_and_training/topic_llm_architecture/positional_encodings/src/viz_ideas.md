@@ -50,3 +50,6 @@ Scoring as in visuals/choosing.md (0 to 2 each; "reproduces" and "computable" co
 - Moved inline: the Past tab's offsets animation and per-position curves (section 8), the Spectrum tab's per-pair chart (section 7).
 - Moved to closed blocks: YaRN bands chart (it repeats the spectrum chart's YaRN line per pair; kept for its turn counts and the gpt-oss reproduction).
 - Removed: the measured extension table (its rows are in section 8's table).
+
+## Lesson 5 (2026-12-22)
+Built (Reading): the pair of sentences' top-5 guesses, no mask against mask (S1); the probe error by block, four models (S1); two clock hands for positions 1 to 12 (S2); RoPE on one dial, a 5-step stepper (S3); ALiBi on the toy, scores before and after, both orders (S4); five schemes' loss dots and loss by position to 1,024 (S5); robin's place-row similarity by distance, the guest's share by pair, and head kinds with pairs removed (S6). All 2D. Kept in Advanced: every older figure and 3D stage. Rejected: a 3D bank of dials for RoPE (depth carries nothing; the older Fig. 4 stays in Advanced); a heat map of robin's place-row similarity (the distance curve says the same with fewer marks).

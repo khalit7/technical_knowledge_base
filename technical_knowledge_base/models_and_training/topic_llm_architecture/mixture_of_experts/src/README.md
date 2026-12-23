@@ -97,3 +97,88 @@ The added words are the 40 step-list items that explain the seven stages and the
 
 ### Knowledge ledger (2026-11-09; `python3 html_utils/ledger.py check`: problems 0)
 394 units: core 251, depth 90, fat 53. Seven core units added for the stages (keys in their step lists); units 154, 200, 293, 294 and 295 re-keyed where their sentences moved into step lists; the Further reading units 328, 338, 339, 340, 342, 346 and 349 re-keyed on their descriptions, never the minutes; notes on 200, 295, 377 and 378 record where each figure now sits.
+
+## Rebuilt as lesson 8 (2026-12-16 course), 2026-12-22
+The page is now lesson 8 of the LLM architecture course (`lesson.md` brief, course plan in the lead's `review_work/decisions.md`). Title "Mixture of experts: many feed-forward layers, a few used per token". It builds on lesson 3 (The feed-forward layer: an expert is one of those layers) and does not re-teach it.
+
+**Tabs.** Reading `t-read` (the lesson: parts `20_read_a` to `20_read_f`, JS `22_js_l8_data.js` written by `lesson8/make_l8_data.py`, `23_js_l8.js`); Advanced `t-adv` (the older page, whole: the former `20_read_*` moved with `mv` to `30_tab_adv_*`, `#t-read` links rewritten to `#t-adv`, headings and in-page links renumbered A0 to A10, nav `adv-nav`, ids kept); Dense vs MoE calculator `t-calc`; Further reading `t-more` (a "For this lesson" group added; the Reading entry now describes the lesson, a new Advanced entry the older page). `21_js_rd_common.js` is the two-tab version from the_transformer_from_zero; `24_js_mx_read.js` and `26_js_rd_load.js` render on `t-adv`. `build.sh` runs `lesson8/make_l8_data.py`, fills `@@key@@` numbers from `lesson8/out/prose.json` (a missing key stops the build) and writes the reading times into the header.
+
+**Runs** (`lesson8/`, card 0 under the bench lock as arch-l8, `gpu0.sh`, `runs.sh` holds A to H):
+- `train_wren.py` (copy of lesson 2's): wren as built, wide (4,096 hidden units), MoE 8 experts of 512 top 2 with the balancing loss (α 0.01), without balancing, with bias balancing (step 0.001), fine-grained (16 of 256, top 4), fine-grained with 1 shared (top 3 + 1); three seeds each on 50 M tokens; wren as built, wide and MoE again on 150 M tokens. Results in `out/runs/`; weights in the lead's data folder `l8/`.
+- `robin_cost.py`: robin's work per token by part (FlopCounterMode, 256-token window). `toy.py`, `moe_code.py`: the router on lesson 0's toy, and the page's PyTorch code checked against the course model's MoE.
+- `olmoe_route.py` (card 0, 5 s) and `olmoe_topics.py` (CPU): OLMoE-1B-7B-0924 (revision 6d84c48) on 2,000 AG News test articles; pair agreement of first-choice experts for four kinds of pair (control: different token, different topic), a word-balanced version, and topic experts with a shuffled-article control. The model and data were downloaded under the lead's data folder `l8/`; AG News's licence is listed as unknown on its card, so no article text is quoted.
+
+**What the runs showed.** MoE wren 1.780 against wren as built 1.840 (same work per token) and wide wren 1.781 (same total): a tie within seed spread at 50 M tokens ; on 150 M tokens: wren as built 1.666, MoE 1.609, wide 1.574, so the wide one leads by 0.035, more than the seed spread of 0.006. No balancing: collapse set by step 500 (busiest expert up to 49%, 24 of 144 expert slots under 1%), loss 1.794 against 1.780. Bias balancing 1.784: no difference from the loss beyond the spread. Fine-grained 1.767: better than 8 experts by more than the spread. Shared expert 1.760: no gain over fine-grained beyond the spread. OLMoE: the first choice follows the token far more than the topic; in later blocks a few experts take 75% or more of their tokens from one topic (none in the shuffled control); the X1 claim "experts are not topic experts" holds only as "mostly not", and the page says so.
+
+**Reading time** (230 words a minute, from `build.sh`): before, the Reading tab was 36 min plus 21 in closed details (`html_utils/audit_pages.mjs`, 2026-12-22, before the rebuild). After: Reading 26 min plus 6 in closed asides (6,012 and 1,315 words); Advanced (the older page) 33 min plus 18 (7,521 and 4,101 words).
+
+**Knowledge ledger** (`python3 html_utils/ledger.py check`: problems 0): 398 units, core 252, depth 92, fat 54. Every old unit kept: the older page is whole in the Advanced tab. Re-keyed: 2 and 3 (the old subtitle's measurement note, now in the Advanced tab's opening), 324 (Further reading's Reading entry, now the Advanced entry); 6 (the old section menu) labelled fat (navigation). Lesson units are not added to the ledger.
+
+**Where each old section now lives**
+| Old section (now in Advanced) | In the lesson | Later home |
+|---|---|---|
+| A0 The idea in one screen | sections 1 and 2 | |
+| A1 Total and active | section 5 | |
+| A2 The router | section 2 | |
+| A3 Collapse and the two ways to balance | sections 3 and 4 | |
+| A4 Capacity factors and dropped tokens | not taught (modern MoE training is dropless) | the course's synthesis page, one paragraph; serving drops in the inference course |
+| A5 Fine-grained and shared experts | section 4 | |
+| A6 Dense against MoE, measured | section 5 (re-measured on wren) | |
+| A7 Expert parallelism and the all-to-all | one clause and a link in section 5 | inference course, More than one GPU; training course, Model parallelism |
+| A8 What an MoE costs to serve | the memory paragraph of section 5 | inference course |
+| A9 What real configs choose | section 5's table (5 models) | the synthesis page (the full table) |
+| A10 Design questions | | the synthesis page |
+
+**Checks** (2026-12-22): `checkpage.sh` fail=0, emdash 0, errbox 1, buddy 1, clipped 0; `term_order.py` 0 problems; `ledger.py check` 0 problems (unit 333 re-keyed for lesson 4's new title); `check_lesson.mjs` problems 0; `verify_layout.mjs`: no problem on the Reading or Advanced tab (it flags the calculator tab's visuals outside a split, unchanged by this rebuild, and the buddy's search index, which file:// cannot fetch); `check_stages.mjs` and `check_controls.mjs`: see the final report (the 390 px run of `check_stages` crashed its headless renderer, so `--no390` skips it).
+
+**Other notes.** `check_stages.mjs` and `check_controls.mjs` now open the Advanced tab first; `check_lesson.mjs` (new) checks the Reading tab (figures drawn, the router stepper plays in view, one list item per step, nothing moves under reduced motion, no NaN, splits). `terms.json` with `html_utils/term_order.py`: 33 terms, 0 problems. `lesson_plan.md` is the plan as written before drafting; its claim for section 6 ("experts follow the token, not the topic") was narrowed by the measurement.
+
+### Review round 1 (2026-12-22)
+Cold read 5/4/4/3/3/4/3; checker and expert (review_work/l8, expert scripts in review_work/expert_l8). Every item checked against our own outputs before applying; all held.
+- Section 3: load defined once as a share of the router's choices (even 1/E, 50% the most with k = 2), used in the summary too; collapse "by step 50 of 3,050, early in warm-up" (new keys `busy50_*`), the step-0 unevenness is the random router (identical with and without balancing, `step0_same`); "almost none (under 0.1%)" with exact zeros (2 in the block shown, 10 of 144, key `exact0_*`); the caption's busiest is the shown run's 48%; L_balance = 1 is "its value at even loads", the lowest only when the probabilities follow the loads; the by-hand case uses k = 1 and says so; Eigen et al. 2013 credited.
+- Section 6: a table of the four pair rates (blocks 1, 6, 16, range); the strongest block (6) and its expert 40 first, with the chosen-8 figures (`olmoe_topics.py` now records `biggest` per block and chosen-8 rates); the router reads the vector, not the id; the expert-59 words-alone baseline explained in the sources; Wang et al. "hidden-state similarity".
+- Smaller: wren's width 256; GELU in wren, ReLU in the toy; N = batch and time flattened; the shared expert's setup and weight 1; section 4's title; weight tying in a clause; whose limit is work and whose is memory; the MoE result used the balancing loss; DeepSeekMoE "at 2 billion"; Advanced A0's bias result reconciled; OLMoE's unnormalised gate weights.
+- Main line 6,012 to 5,962 words; closed 1,315 to 1,518.
+
+### Review round 2 (2026-12-22)
+Cold read 5/5/4/4/3/4/4; checker and expert v2. All items verified (Advanced A3's softmax bias run 2.265 and the aux seed-1 rerun 2.254 confirmed in the page data); all applied.
+- Section 3: why f follows P (the top k of the same scores), why 1 is the lowest when P = f (new aside: E Σ f² with Σ f = 1), balance is a batch average; one threshold (under 1%) in text and caption; step 50 of 3,051.
+- Section 4: bias "by a fixed rule, outside the gradient", it still changes which tokens each expert trains on; per-sequence safeguard set up; shared-expert run keeps the work equal; the bias comparison with Advanced A3 (matched softmax pair) moved to the sources aside.
+- Section 5: who is limited by what, in three sentences; Mixtral 8x7B is 47 B; "benchmark scores".
+- Section 2: the pick has no gradient (Switch's softmax over all E, in the aside); the toy router rows are a toy choice; "dog" (0, 4) from lesson 3's toy; the router figure now follows section 2's text in the page order.
+- Opening: "1B" is the active count; "wakes" defined; why units cannot simply be skipped.
+- Section 6: the control above 1/64 explained; expert 40's first-choice share against its load (4.3% of all 8 choices; `olmoe_topics.py` records it); not a lookup by token id; "hidden-state similarity" defined; the caption says strongest in block 6 and blocks 14 to 16; "What others found" moved into a closed aside.
+- Main line 5,962 to 5,947 words; closed 1,518 to 1,947.
+
+### Review round 3 (2026-12-22)
+Cold read 4/5/5/4/4/4/4; checker and expert v3. All items verified (the logged balancing loss at the end of the moe_aux runs, 0.998 to 1.001, from `rows`; the per-block controls; expert 26 holds 21% of block 6's first choices); all applied.
+- Section 3: the loss is at least 1 when P = f, can dip just below 1 otherwise (the aside gives the 0.92 example); wren's ends at 0.998 to 1.001 (keys `auxend_*`); "three lines", summed over the 6 blocks times 0.01.
+- Opening: finding the idle units costs half the layer's work and skipping the rest saves little on a GPU; 1.3 billion active; Qwen2.5-0.5B named as the usual guest; robin's 61% against lesson 3's two thirds.
+- Section 5: work defined as arithmetic, apart from reading weights; who is limited by what, training kept; the wrong-idea paragraph shortened to avoid repeating it.
+- Section 6: why a 4.3% load is balanced (loads over all 8 choices, batch averages); expert 26, not 40, is the 21% one; controls 2.3% to 4.4% except 6.0% and 6.5% in blocks 6 and 7 (keys `ctl_*`); why the word-balanced range is lower.
+- Sections 1 and 4: "dense" defined at first use; DeepSeek-V3's per-sequence safeguard says against what.
+- Main line 5,947 to 5,997 words (+50); closed 1,947 to 2,021.
+
+**Review round 4** (2026-12-22; cold read, checker and expert v4; every item verified against `lesson8/out/` before applying):
+- Sources aside of section 6: the word-balanced rates are lower than the pair-weighted ones only in the first blocks (block 2 across topics 22.4% against 52.8%) and higher in most later ones (within a topic in 11 of 16 blocks, across in 8 of 16; `olmoe_topics.json`, `balanced` against `pairs`); the clause now says so.
+- Section 5: "So which is better?" names three costs on the MoE wren: arithmetic per token (active 5.9 M), weights read per step (a lone token reads 2 experts per block; a large batch nearly all 8, 2,097,152 numbers per block, as many as the wide wren, for a quarter of the arithmetic), weights held (total 15.3 M); "memory" now means only the card's memory, with holding and reading named. Differences between variants are now taken from the means as shown (`cmpv` and `gap_none` in `make_l8_data.py`), so 1.609 - 1.574 = 0.035 on the page; the other differences are unchanged. Removed as repeats: the "15.3-million model in memory" sentence, DeepSeekMoE's result from the "In larger models" box (it stays in the 150 M verdict), the note on which models have dense blocks (moved to the sources).
+- Section 3: the balancing loss pushes each P_i down in proportion to f_i, and the quiet experts rise because the P values add up to 1; the check's answer compares 2 with 4 (P = f = (1, 0, 0, 0)), not with 2.8; "Why it happens" is marked as the usual explanation, not tested here.
+- Opening and section 1: why finding the awake units is half the work (the first of two equal matrices); "hidden units per feed-forward layer" kept apart from the token width ("each token a list of 256 numbers"). Section 2: dog's (0, 4) given here. Section 4: which spread goes with which runs; the bias verdict says "the larger of those spreads".
+- Section 6: why chance agreement is above 1/64; expert 40 in three short sentences (first choices 15%, load 4.3% against 1.6%, top-8 90% against 16%), with its 90% of first choices from Sports and the balancing reason in the sources; switching it off not tested (the sources say what a fair test would be); "the same token on different topics" next to 22% to 53%; blocks 14 to 16 named in the main line, as in the caption (blocks 6 and 14 to 16 have the largest gap between the two blue lines, 6.3 to 9.6 points against at most 4.9 elsewhere; corrected in round 5: their ratio of same-topic to control agreement is not uniformly the largest, block 15's is 1.44).
+- Main line 5,997 to 6,029 words (+32); closed 2,021 to 2,110. Checks: `checkpage.sh` fail=0, emdash 0; `term_order.py` 0 problems; `ledger.py check` 0 problems (398 units); `check_lesson.mjs` problems 0.
+- Not changed here (other pages): Further reading entries on six other pages still quote this lesson's old time ("36 min, plus 21"); it is now 26 min plus 9.
+
+**Review round 5** (2026-12-22; cold read, checker and expert v5; each item verified):
+- Section 5: a new paragraph, "Reading against arithmetic": one weight read serves every token in the batch, so one token at a time is limited by reading weights and a large batch by arithmetic; it also answers the opening's "skipping the rest saves little" (across a batch other tokens wake other units, and scattered skipping is hard to make fast). "So which is better?" applies it to the MoE wren ("a quarter of its feed-forward arithmetic": 524,288 against 2,097,152 per block; the whole model is about 38%). The expert's error fixed: one user on a small card is limited by memory to hold the weights; the MoE reads fewer weights per token. The token table's double use is one clause. The wrong-idea paragraph and the "What it buys" opening shortened.
+- Section 6: expert 40's load is 4.3%, about 2.7 times an even 1.6% (key `olm_load_x`, from `olmoe_topics.json`: 0.0426 × 64 = 2.73), and balancing keeps loads within a range, not exactly even; no "only" or "still balanced". The closing line is one claim (experts sort mostly by token; a few line up with a subject, most do not); the outside studies stay in their aside.
+- Summary table: total collapse with P = f gives 4, not 2.8.
+- Section 2: the gradient reaches row i of W_r through g_i and the other kept gate. Section 3: why experts sit on several chips in a clause; "Why both f and P" in short sentences. Section 4: one rule stated once (a difference counts only if larger than both kinds' spreads), the verdicts in `make_l8_data.py` say "both spreads (up to ...)"; the "(within ...)" shorthand removed; the shared expert's baseline (16 experts without it, 1.767) is in its verdict.
+- Main line 6,029 to 6,064 words (+35); closed 2,110 unchanged. Checks: `checkpage.sh` fail=0, emdash 0; `term_order.py` 0; `ledger.py check` 0 (398 units); `check_lesson.mjs` 0.
+
+**Final polish** (2026-12-22; cold read, checker and expert v6, no errors; each item verified):
+- Section 5: "Reading against arithmetic" rebuilt around one table (feed-forward weights read and multiply-adds per block, for 1 token and 256, for wren as built, MoE and wide; keys `rt_*` in `make_l8_data.py`, from the runs' parameter counts: 524,288, 2,097,152, and ×256), then what is held (total) and what is read (active for one token, nearly all for a large batch), and one verdict each for one user on a small card and for a large batch. Why skipping sleeping units saves little (in a batch; for one token it can save reads, but scattered skipping is hard to make fast) is a closed aside, pointed to from the opening. Moved out of the main line: the "In larger models" box (now a closed aside) and the note on model names (now in the sources).
+- Section 3: wren's balancing loss is the average over its 6 blocks (the code adds them up); P's softmax is over all E, the gates' over the kept scores.
+- Section 2: only the kept experts' rows of W_r get a gradient, through their gates; the pointer names the aside on gate weights.
+- Section 6: the sources aside's 90% is named as a share of first choices, apart from the main line's top-8 measure; the control's clause says balancing keeps loads within a range.
+- Section 1: "token width 256"; "sparse" is not lesson 7's sparse attention. Section 4: the fine-grained and shared runs used the balancing loss.
+- Main line 6,064 to 6,050 words (-14); closed 2,110 to 2,296. Checks: `ledger.py check` 0, `term_order.py` 0, `checkpage.sh` fail=0, emdash 0; `check_lesson.mjs` 0.

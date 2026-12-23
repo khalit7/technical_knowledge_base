@@ -18,7 +18,7 @@
     el.innerHTML=svg(W,H,s,'Expert share heat map')}
   M.seg($('ld-hrun'),RUNS.map(k=>[k,D.runs[k].short]),hr,m=>{hr=m;heat()});
   M.seg($('ld-hlay'),Array.from({length:6},(_,i)=>[String(i),'layer '+(i+1)]),'0',m=>{hl=+m;heat()});
-  RD.onRender(heat);RD.onResize(heat);
+  RD.onRender(heat,'t-adv');RD.onResize(heat,'t-adv');
   // lines
   let met='maxvio';
   function lines(){const se=RUNS.filter(k=>met!=='aux'||D.runs[k].log.config.balance==='aux').filter(k=>met!=='dropped'||k==='cap1').map(k=>{const ld=D.runs[k].log.load;
@@ -27,7 +27,7 @@
     M.lines($('ld-lines'),se,{xt:[0,250,500,750,1000,1250,1500],xl:'training step',yd:met==='maxvio'?1:3,y0:0,label:'Imbalance over training'});
     $('ld-lines-cap').innerHTML=met==='maxvio'?'MaxVio per logged step (one training batch of 8,192 tokens), averaged over layers.':met==='aux'?'The auxiliary loss before its coefficient (the tiny GPT\'s per-layer Switch loss summed over the 6 layers: 6 at perfect balance).':'Fraction of assignments dropped per training step at capacity factor 1.0, averaged over layers.'}
   M.seg($('ld-met'),[['maxvio','MaxVio'],['aux','auxiliary loss'],['dropped','dropped (CF 1.0 run)']],met,m=>{met=m;lines()});
-  RD.onRender(lines);RD.onResize(lines);
+  RD.onRender(lines,'t-adv');RD.onResize(lines,'t-adv');
   // heat map and curves sit in a closed block: draw at the real width when it opens
   const det=$('ld-hm').closest('details');if(det)det.addEventListener('toggle',()=>{if(det.open){heat();lines()}});
 })();

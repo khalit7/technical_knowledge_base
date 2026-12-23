@@ -1,4 +1,4 @@
-// ---- Reading section 7 (the chart, moved from the old Stretch the spectrum tab on 2026-10-23) and the Every config tab (tables). Per-pair slowdown (theta / theta') for every extension method on real configs ----
+// ---- Advanced section A7 (the chart, moved from the old Stretch the spectrum tab on 2026-10-23) and the Every config tab (tables). Per-pair slowdown (theta / theta') for every extension method on real configs ----
 (function(){
   const $=id=>document.getElementById(id);if(!$('pe-sp')||!window.PE_DATA)return;
   const D=window.PE_DATA,RO=window.ROPE,RD=window.RD;

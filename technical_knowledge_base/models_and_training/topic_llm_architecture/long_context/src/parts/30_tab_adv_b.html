@@ -1,0 +1,78 @@
+<nav class="nav" id="adv-nav">
+<a href="#lc-s0">The idea</a><a href="#lc-s1">A1 One token's cost</a><a href="#lc-s2">A2 Slow, not only big</a><a href="#lc-s3">A3 Smaller entries</a><a href="#lc-s4">A4 Fewer entries</a><a href="#lc-s5">A5 Local and global</a><a href="#lc-s6">A6 Long prompts</a><a href="#lc-s7">A7 Past the length</a><a href="#lc-s8">A8 Effective context</a><a href="#lc-s9">A9 Design</a><a href="#lc-more">Depth</a>
+</nav>
+<div class="s3sp"><div class="s3R"><div id="stg-hero"></div></div><div class="s3L">
+<section id="lc-s0">
+<div class="core"><b class="k">The idea in one sentence</b>Every token a transformer has read leaves a key and a value in every attention layer, so the <span class="hot">KV cache</span> grows in a straight line with the context at a rate the architecture fixes; long context is the craft of lowering that rate (or the number of tokens kept), and then proving the model still uses what it kept.</div>
+<p class="small"><b>Fig. 1: One 128K-token request to Llama 3.1 8B holds as much memory as the whole model.</b> The cache of one sequence as a block that grows along the context axis (left to right, 0 to 131,072 tokens), its cross-section the entry one token leaves in all 32 layers; the weights are drawn behind it at the same cross-section, and the glass column on the right is one 80 GB GPU, to scale. <span class="der">derived</span> from config.json with the {{KV-cache calculator|#t-kv}}'s engine, which does this for 48 models.</p>
+<ol class="sx" id="sx-hero">
+<li><b>One token, one slice.</b> Llama 3.1 8B has 32 layers, each with 8 KV heads of 128 numbers (its 32 query heads share them). One token therefore stores 2 (K and V) &times; 32 &times; 8 &times; 128 = 65,536 numbers, 2 &times; 32 &times; 8 &times; 128 &times; 2 = 131,072 bytes in bf16: <b>128 KiB per token</b>. How that entry is laid out by layer and head, and why decode reads all of it, is Fig. 2 of {{Attention variants|n:3fd5c17b0d0d8120859ecc2d0236e846}}.</li>
+<li><b>A straight line in the context.</b> Every new token appends the same slice and nothing already cached changes, so the block grows linearly: 1 GiB at 8,192 tokens, 4 GiB (4.29 GB) at 32,768. The GPU column fills from the bottom: weights first, then the cache.</li>
+<li><b>At 131,072 tokens, as big as the model.</b> At its advertised 131,072 tokens one sequence holds 16 GiB (17.18 GB), as much as its 16.06 GB of bf16 weights: drawn at the cache's cross-section, the weights are the length of 122,532 tokens, and the cache passes them. Llama 3.1 70B (80 layers, same heads) needs 320 KiB per token, 40 GiB per 128K sequence.</li>
+<li><b>Three requests fill the GPU.</b> With 92% of 80 GB usable (vLLM's default), one 80 GB GPU holds three such sequences after the weights, thirteen at 32K; a fourth 128K request does not fit (dashed).</li>
+<li><b>MHA would fill it alone.</b> The same model with one KV head per query head (MHA, as Llama 2 was built) stores 4 times the slice, 512 KiB per token, grows four times as fast and runs out of the GPU at 109,748 tokens, before 110K: one request, nothing else.</li>
+</ol>
+</section>
+</div></div>
+<section id="lc-s0b">
+<p class="small"><b>You need</b>: attention and why a KV cache exists ({{Attention: what a word looks for and what it brings back|n:3fd5c17b0d0d8174980ddde4a20c7b3c}} for attention, {{section A9 of its Advanced tab|n:3fd5c17b0d0d8174980ddde4a20c7b3c#tz-s9}} for the recompute-against-keep stepper; {{Attention variants|n:3fd5c17b0d0d8120859ecc2d0236e846}} for how GQA, MQA, MLA and sparse attention work, and for their cache entries drawn per token). The calculator tab is a tool, not a read.</p>
+<div class="terms">
+<div><dfn>KV cache</dfn>: the keys and values of every earlier token, per layer, kept so decoding does not recompute them.</div>
+<div><dfn>Prefill / decode</dfn>: reading the prompt in one pass / generating one token at a time against the cache.</div>
+<div><dfn>Local (sliding-window) layer</dfn>: attends to the last W tokens only, so its cache stops at W entries; a <dfn>global</dfn> layer keeps all.</div>
+<div><dfn>Eviction</dfn>: dropping cached entries by a score; <dfn>attention sink</dfn>: the first tokens, which soak up attention and must be kept.</div>
+<div><dfn>Position wall</dfn>: the loss rising past the trained length, where RoPE angles were never seen.</div>
+<div><dfn>Effective context</dfn>: the longest input at which the model still does a given task well; measured, never read from a config.</div>
+</div>
+<div class="rd-card">
+<h4>Every lever on a long context: what it shrinks and what it costs</h4>
+<div class="tw"><table class="rd-cmp">
+<thead><tr><th>Lever</th><th>Shrinks</th><th>Quality cost (evidence on this page)</th><th>Needs training?</th><th>Section</th></tr></thead>
+<tbody>
+<tr><td data-h="Lever">Fewer KV heads (GQA, MQA)</td><td data-h="Shrinks">cache, decode reads</td><td data-h="Quality cost">small when trained (GQA paper)</td><td data-h="Needs training?">yes (or uptraining)</td><td data-h="Section"><a href="#lc-s3">3</a></td></tr>
+<tr><td data-h="Lever">Latent cache (MLA)</td><td data-h="Shrinks">cache, decode reads</td><td data-h="Quality cost">none: DeepSeek-V2's ablation has MLA above MHA (its Table 9)</td><td data-h="Needs training?">yes</td><td data-h="Section"><a href="#lc-s3">3</a></td></tr>
+<tr><td data-h="Lever">Quantised cache (fp8, int4)</td><td data-h="Shrinks">cache, decode reads</td><td data-h="Quality cost">int8 none, int4 small, int2 large (measured)</td><td data-h="Needs training?">no</td><td data-h="Section"><a href="#lc-s3">3</a></td></tr>
+<tr><td data-h="Lever">Eviction (StreamingLLM, H2O, SnapKV)</td><td data-h="Shrinks">cache (not the prefill peak)</td><td data-h="Quality cost">invisible in perplexity, large on retrieval and copying unless the question is known (measured)</td><td data-h="Needs training?">no</td><td data-h="Section"><a href="#lc-s4">4</a></td></tr>
+<tr><td data-h="Lever">Local and global layers</td><td data-h="Shrinks">cache and prefill FLOPs</td><td data-h="Quality cost">small when trained (Gemma reports); large when imposed on a trained model (measured)</td><td data-h="Needs training?">yes</td><td data-h="Section"><a href="#lc-s5">5</a></td></tr>
+<tr><td data-h="Lever">FlashAttention, chunked prefill, context parallelism</td><td data-h="Shrinks">prefill memory, stalls, memory per GPU</td><td data-h="Quality cost">none (exact)</td><td data-h="Needs training?">no</td><td data-h="Section"><a href="#lc-s6">6</a></td></tr>
+<tr><td data-h="Lever">RoPE scaling plus training at length</td><td data-h="Shrinks">the position wall</td><td data-h="Quality cost">scaling alone helps partly and costs short-range quality (measured)</td><td data-h="Needs training?">yes, for good results</td><td data-h="Section"><a href="#lc-s7">7</a></td></tr>
+<tr><td data-h="Lever">Recurrent or sparse mixers</td><td data-h="Shrinks">cache to a constant, prefill FLOPs</td><td data-h="Quality cost">weaker exact recall (owned by Fixed-size memory)</td><td data-h="Needs training?">yes</td><td data-h="Section"><a href="#lc-s5">5</a></td></tr>
+</tbody></table></div>
+</div>
+</section>
+
+<section id="lc-s1">
+<h2>A1. What one token costs</h2>
+<p>Fig. 1 walks one model through the arithmetic; the rule for any model sums the entry each layer keeps per token (its size by design is drawn per token in Fig. 1 of {{Attention variants|n:3fd5c17b0d0d8120859ecc2d0236e846}}: MHA, GQA-8 and MQA at Llama 3.1 8B's shape, MLA's 512-number latent plus 64-number RoPE key at DeepSeek-V3's, DSA's added 128-number indexer key; a sliding-window layer stores the same entry as its full twin but only for the last W tokens; a recurrent layer stores nothing per token and keeps a fixed state instead):</p>
+<div class="fm"><div class="eq">cache of one sequence = &Sigma;<sub>layers</sub> entry<sub>&ell;</sub> &times; bytes &times; min(T, W<sub>&ell;</sub>) &nbsp;+&nbsp; &Sigma;<sub>recurrent layers</sub> state<sub>&ell;</sub></div>
+<dl><dt>entry</dt><dd>2 &times; KV heads &times; head dim for MHA, GQA and MQA (count <code>num_key_value_heads</code>, never <code>num_attention_heads</code>); <code>kv_lora_rank + qk_rope_head_dim</code> for MLA (576 in DeepSeek-V3, Kimi K2, Mistral Large 3; 320 in Mistral Small 4), plus the indexer key for DSA</dd>
+<dt>bytes</dt><dd>2 in bf16, 1 in fp8, about 0.56 in int4 with per-group scales</dd>
+<dt>W</dt><dd>the window of a local layer (no cap for a global one); T is the context</dd>
+<dt>passes</dt><dd>a looped model runs its stack several times per token, and each pass sees different hidden states, so "layers" means layers &times; passes: Nanbeige4.2-3B's 22 blocks run twice keep 176 KiB per token, twice the 88 KiB of one pass (22.0 GiB at 128K), the same as an unlooped 44-block model; looping saves weights, not cache, and sharing one cache across passes halved it but cost Nanbeige quality ({{GPT-6 Astra and looped transformers|n:4255c17b0d0d8184806ec432efac7550}})</dd>
+<dt>state</dt><dd>a recurrent layer's fixed memory, the same at 1K and 1M tokens (Qwen3-Next's 36 DeltaNet layers hold 36 &times; 32 &times; 128 &times; 128 numbers: 36 MiB at 16 bits, 72 MiB in FP32, 75 MiB with the small convolution state the root counts)</dd></dl></div>
+<p><b>Across real models</b> the per-token rate spans two orders of magnitude, and the design, not the parameter count, sets it. One sequence at 131,072 tokens, bf16, windows credited <span class="der">derived</span>:</p>
+<div class="tw"><table class="small">
+<thead><tr><th>Model</th><th>Design</th><th class="num">Per token</th><th class="num">At 131,072</th></tr></thead>
+<tbody>
+<tr><td>Llama 2 7B</td><td>MHA, 32 KV heads</td><td class="num">512 KiB</td><td class="num">64 GiB</td></tr>
+<tr><td>Llama 3.1 8B / 70B</td><td>GQA, 8 KV heads</td><td class="num">128 / 320 KiB</td><td class="num">16 / 40 GiB</td></tr>
+<tr><td>Gemma 3 27B</td><td>5 local (W 1,024) : 1 global</td><td class="num">496 KiB if all global</td><td class="num">10.41 GiB (62.00 if all global)</td></tr>
+<tr><td>gpt-oss-120b</td><td>1 local (W 128) : 1 global</td><td class="num">72 KiB</td><td class="num">4.50 GiB (9.00)</td></tr>
+<tr><td>DeepSeek-V3, Kimi K2</td><td>MLA, 61 layers</td><td class="num">68.6 KiB</td><td class="num">8.58 GiB</td></tr>
+<tr><td>DeepSeek-V3.2</td><td>MLA + DSA indexer keys</td><td class="num">83.9 KiB</td><td class="num">10.48 GiB</td></tr>
+<tr><td>Qwen3-Next-80B-A3B</td><td>12 attention of 48 layers</td><td class="num">24 KiB</td><td class="num">3.07 GiB incl. state</td></tr>
+<tr><td>DeepSeek-V4-Pro</td><td>compressed sparse attention, FP8/FP4</td><td class="num">4,939.5 bytes</td><td class="num">0.61 GiB</td></tr>
+</tbody></table></div>
+<p class="small">All 49 presets, with sources and twelve published figures recomputed, are in the {{KV-cache calculator|#t-kv}}. A mixture-of-experts model moves the weight bar, not the cache: Qwen3-235B-A22B (94 layers, 4 KV heads) keeps 188 KiB per token, 47 GiB at 262,144 tokens, less than the dense Qwen3-32B's 64 GiB.</p>
+<div class="co warn"><div class="t">The mistake worth one line: sizing with query heads</div>
+<p>With <code>num_attention_heads</code> Llama 3.1 70B comes out at <span data-lc="w_l70_mha_tok">2,560</span> KiB per token instead of <span data-lc="w_l70_cfg_tok">320</span> KiB, eight times too much (<span data-lc="w_l70_mha_fit">1</span> sequence at 128K on eight 80 GB GPUs instead of <span data-lc="w_l70_cfg_fit">10</span>). For MLA, the same slip gives 3.81 MiB per token for DeepSeek-V3 instead of 68.6 KiB.</p></div>
+<p><b>How to check.</b> Read <code>num_hidden_layers</code>, <code>num_key_value_heads</code>, <code>head_dim</code> from <code>config.json</code>, then the fields that change the sum: <code>sliding_window</code> with <code>layer_types</code> or <code>sliding_window_pattern</code>, MLA's <code>kv_lora_rank</code>, an indexer's head dim, linear-attention layers. vLLM prints the cache it allocated at start-up, and its metric <code>vllm:kv_cache_usage_perc</code> shows how full it is ({{Batching, KV cache and scheduling|n:3c65c17b0d0d819db53bd2c48909e5b2}}).</p>
+<details class="dp"><summary>Why two pages can give two cache sizes for the same model (accounting conventions)</summary><div>
+<ul>
+<li><b>Windows credited or not.</b> The "card" convention ({{Raschka's gallery|https://sebastianraschka.com/llm-architecture-gallery/kv-cache-calculations/}}: "the logical cache added by one token for one sequence") counts every layer at full cost, so Gemma 3 27B is 496 KiB per token; what one 128K request actually holds, windows credited, is 10.41 GiB, not 62 GiB.</li>
+<li><b>DSA indexer keys counted or not.</b> DeepSeek-V3.2 is 68.6 KiB per token for its MLA latents alone and 83.9 KiB with its 128-number indexer keys in bf16; in its released FP8 decode layout the DeepSeek page reports 48,068 bytes per token (FlashMLA). GLM-5 likewise: 87.75 KiB of latents, 107.3 KiB with indexer keys.</li>
+<li><b>Published mixed layouts.</b> DeepSeek-V4 stores FP8 entries with bf16 RoPE dimensions and an FP4 indexer: 4,939.5 bytes per token for V4-Pro on the DeepSeek page, against about 9.7 KiB if everything were bf16 (the attention-variants convention).</li>
+<li><b>Recurrent state dtype.</b> FP32 here and in the root calculator (Qwen3.5 and 3.8 configs say <code>mamba_ssm_dtype: float32</code>); 16-bit on the Qwen, GLM and Memory technology pages, which halves every state figure. How serving engines store it varies.</li>
+<li><b>"1M".</b> 1,048,576 tokens here and on Attention variants; 1,000,000 on the DeepSeek page. Ratios do not change; absolute figures differ by 4.9%.</li>
+<li><b>Units.</b> KiB and GiB are powers of 2; GB is 10<sup>9</sup> bytes: 16 GiB is 17.18 GB.</li>
+</ul></div></details>

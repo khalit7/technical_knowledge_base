@@ -62,3 +62,14 @@ Removed: the Router and Expert load tabs (content moved as above).
 | Softmax against sigmoid widget, CF sweep chart, dense-vs-MoE chart and table, experts-touched slider | s2, s4, s6, s8, each a split with the card on the right | 2D | a widget, line charts, a table and a one-variable grid read best flat |
 | Calculator: decode reads and the m-way split | Dense vs MoE calculator, splits | 2D | reader-driven tools; the other two calculator sections have no prose and stay full width |
 Rejected: a 3D version of the experts-touched slider (a 256-square grid whose only variable is B reads best flat); a 3D held-out heat map (a heat map).
+
+## Lesson 8 (2026-12-22): the Reading tab's visuals
+| Visual | Section | Kind | Why this kind |
+|---|---|---|---|
+| Three ways to build wren, to scale (`l8-scale`) | 1 | static diagram | stored against run per token is a comparison of areas; nothing changes over time |
+| The router on the toy (`l8-rt`, 7 steps, `sx-l8-rt`) | 2 | stepper (RD.anim, plays once in view) | the order is the point: scores, keep 2, softmax of the kept, run, add; each step carries the toy's numbers |
+| Loads per expert per block, without and with balancing (`l8-load`) | 3 | static before/after heat strips | the end state is the lesson; the timing (set by step 500) is in the text |
+| Three ways to cut 4,096 hidden units (`l8-cut`) | 4 | static diagram | areas to scale; what is lit is what one token runs |
+| Held-out loss of every wren variant, three runs each (`l8-cmp`) | 5 | dot-and-bar chart | seed spread must be visible next to the differences |
+| OLMoE pair agreement by block (`l8-ol`) | 6 | line chart, four lines | the parting of the two same-token lines in later blocks is the finding |
+Rejected: a 3D stage for the router (the toy is 2D vectors; depth adds nothing); an animation of collapse over training (the before/after carries it, and the Advanced tab keeps the replay); real images (none shows a mechanism).

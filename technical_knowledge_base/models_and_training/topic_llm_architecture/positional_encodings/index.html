@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Positional Encodings</title>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Position: how a model knows word order</title>
 <style>
 :root{--bg:#fff;--ink:#2f3437;--mute:#787774;--line:#e9e9e7;--soft:#f7f6f3;--acc:#2f6fb5;--acc2:#dbe7f5;--good:#3f7f56;--bad:#c2703a;--dim:#d3d3d0;--hl:#fff3c4;--open:#1a7f37;--open2:#dcefe0;--closed:#8250df;--closed2:#ece3fb;--c1:#2f6fb5;--c2:#c2703a;--c3:#3f7f56;--c4:#8a5cb8;--c5:#b8983a;--c6:#3a9aa8}
 @media (prefers-color-scheme:dark){:root{--bg:#191919;--ink:#e6e5e3;--mute:#9b9a97;--line:#2f2f2f;--soft:#222;--acc:#6ea8e6;--acc2:#233a52;--good:#5fae7b;--bad:#e8915c;--dim:#3a3a3a;--hl:#4a4020;--open:#4fbf6a;--open2:#1d3324;--closed:#b48ce0;--closed2:#2e2440;--c1:#6ea8e6;--c2:#e8915c;--c3:#5fae7b;--c4:#b48ce0;--c5:#d9bb5f;--c6:#5fc3d1;color-scheme:dark}}
@@ -196,23 +196,270 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 }
 @media (max-width:520px){.stg{top:50px;height:min(52vh,400px);min-height:270px;border-radius:12px}.stg-bar{gap:4px;padding:5px 6px 6px}.stg .stg-bar button{padding:4px 9px}.stg .stg-bar select{padding:3px 4px}.stg-hint{display:none}ol.sx>li{padding:7px 10px 7px 36px}ol.sx>li::before{left:7px}}
 </style>
-<h1>Positional Encodings</h1>
-<div class="sub">How a transformer knows where each token is: learned and sinusoidal tables, relative biases (T5, ALiBi), RoPE as a rotation, its base and variants read from 74 real configs (partial, decoupled, NoPE layers), what breaks past the trained length, and the scalings that stretch it (PI, NTK, YaRN, Llama 3, LongRoPE). Five schemes trained here on the topic's tiny GPT and run past their length (Apple M1 Pro). A child of <a href="https://app.notion.com/p/3fd5c17b0d0d8172b490dc9f9ac281df" target="_blank" rel="noopener noreferrer">Topic: llm-architecture</a>. Data as of October 2026. <span id="rd-time">Reading: 40 min, plus 21 in closed details.</span></div>
+<h1>Position: how a model knows word order</h1>
+<div class="sub">Lesson 5 of the LLM architecture course, taught from zero: why attention cannot see order by itself and what the causal mask gives back, then the four answers worked by hand on a model of two numbers per word (a learned row per position, sinusoids, RoPE's rotation, ALiBi's distance penalty), five ways trained on a small model and run past their trained length, and what a trained model does with RoPE's fast and slow pairs. Data as of December 2026. <span id="rd-time">Reading: 26 min, plus 10 in closed asides; Advanced tab 48 min.</span></div>
 <div class="tabs" role="tablist" id="tabs">
-<button role="tab" data-t="t-read" aria-selected="true">Reading</button><button role="tab" data-t="t-spec" aria-selected="false">Every config</button><button role="tab" data-t="t-more" aria-selected="false">Further reading</button>
+<button role="tab" data-t="t-read" aria-selected="true">Reading</button><button role="tab" data-t="t-adv" aria-selected="false">Advanced</button><button role="tab" data-t="t-spec" aria-selected="false">Every config</button><button role="tab" data-t="t-more" aria-selected="false">Further reading</button>
 </div>
 <div class="tab" id="t-read" role="tabpanel">
 <style>
-#t-read .pe-nl,#t-past .pe-nl,#t-spec .pe-nl{display:inline-block;font-style:normal;font-size:11px;line-height:1.35;font-weight:600;border-radius:4px;padding:0 4px;margin:0 2px;border:1px solid currentColor;vertical-align:1px;white-space:nowrap}
+#t-read h2 .num{color:var(--mute);font-weight:500;margin-right:6px}
+#t-read .an-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:8px 0}
+#t-read .an-ctl input[type=range]{flex:1 1 120px;width:auto;min-width:0}
+#t-read .an-ctl select{padding:3px 6px}#t-read .an-play{min-width:6.4em}
+#t-read .l5-fig{min-height:120px;min-width:0}
+#t-read .l5-ttl{font-weight:600;font-size:14.5px;margin:0 0 6px}
+#t-read .l5-cap{font-size:13.5px;color:var(--mute);margin:8px 0 2px}
+#t-read .l5-cap b{color:var(--ink)}
+#t-read .l5-chk{border:1px dashed var(--acc);border-radius:10px;padding:10px 14px;margin:16px 0;max-width:46em;font-size:14.5px}
+#t-read .l5-chk>.k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--acc);font-weight:600}
+#t-read details.l5-why{border:1px dashed var(--line);border-radius:10px;padding:6px 14px;margin:12px 0;max-width:46em;font-size:14.5px}
+#t-read .l5-chk details{margin-top:6px}#t-read .l5-chk summary,#t-read details.l5-why>summary{cursor:pointer;color:var(--acc);font-weight:600;font-size:13.5px}
+#t-read .l5-def{background:var(--soft);border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:0 10px 10px 0;padding:8px 14px;margin:6px 0 14px;max-width:46em;font-size:15px}
+#t-read .l5-recap{border-left:4px solid var(--good);background:var(--soft);border-radius:0 10px 10px 0;padding:8px 14px;margin:16px 0;max-width:46em;font-size:14.5px}
+#t-read .l5-recap>.k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--good);font-weight:700}
+#t-read .l5-slogan{font-family:var(--serif,Georgia,serif);font-size:18px;font-style:italic;margin:14px 0;padding:4px 0 4px 14px;border-left:3px solid var(--acc);max-width:40em}
+#t-read pre.l5-code{background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px;overflow-x:auto;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:8px 0;max-width:46em}
+#t-read pre.l5-code .c{color:var(--mute)}
+#t-read .l5-eq{font-family:"Cambria Math","STIX Two Math",Cambria,Georgia,serif;font-size:16.5px;overflow-x:auto;padding:4px 0;margin:8px 0}
+#t-read table.l5-t{font-size:13.5px;max-width:52em}#t-read table.l5-t td,#t-read table.l5-t th{padding:5px 8px;vertical-align:top}
+#t-read table.l5-t td:first-child{font-weight:600}
+#t-read ul.l5-course{list-style:none;padding-left:0;max-width:52em}#t-read ul.l5-course li{margin:7px 0}
+#t-read ul.l5-course .rt{color:var(--mute);font-size:13px;white-space:nowrap}
+#t-read ul.l5-course .st{font-size:11.5px;border:1px solid var(--line);border-radius:99px;padding:0 7px;color:var(--mute);white-space:nowrap}
+#t-read .l5-src{font-size:12.5px;color:var(--mute);margin:10px 0 0;max-width:52em}
+#t-read details.l5-srcd{border:none;padding:0;margin:8px 0}#t-read details.l5-srcd>summary{color:var(--mute);font-weight:500;font-size:12.5px}
+#t-read .rd-fwd .rd-new{animation:l5In .5s cubic-bezier(.2,.7,.2,1) both}
+#t-read .rd-fade{animation:l5Fade .35s ease-out both}
+@keyframes l5In{from{opacity:0}to{opacity:1}}
+@keyframes l5Fade{from{opacity:.2}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){#t-read .rd-fwd .rd-new,#t-read .rd-fade{animation:none}}
+#t-read .l5-figsvg{display:block;max-width:100%;margin:0 auto}
+#t-read pre.l5-code .k{color:var(--c4);font-weight:600}#t-read pre.l5-code .u{color:var(--acc);font-weight:600}
+#t-read .l5-mode{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 8px}#t-read .l5-mode button{font-size:12.5px;padding:3px 10px;border:1px solid var(--line);border-radius:6px;background:var(--soft);color:var(--ink)}
+#t-read .l5-mode button.on{background:var(--acc2);border-color:var(--acc);font-weight:600}
+#t-read pre.l5-code{white-space:pre-wrap;overflow-wrap:anywhere}
+#t-read .l5-core{border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin:12px 0;max-width:46em;font-size:14.5px}#t-read .l5-core ol{margin:4px 0;padding-left:1.4em}
+#t-read .l5-fig{min-height:120px}
+#t-read table.l5-t td.n,#t-read table.l5-t th.n{text-align:right;font-variant-numeric:tabular-nums}
+#t-read table.l5-t td:first-child.n{font-weight:400}
+#t-read .l5-box{border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin:12px 0;max-width:46em;font-size:14.5px;background:var(--card)}
+#t-read .l5-box>.k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--c4);font-weight:700}
+#t-read .qq{color:var(--c1);font-weight:600}#t-read .kk{color:var(--c4);font-weight:600}#t-read .vv{color:var(--c3);font-weight:600}
+#t-read .l5-can{border-left:4px solid var(--c4);background:var(--soft);border-radius:0 10px 10px 0;padding:8px 14px;margin:16px 0;max-width:46em;font-size:14.5px}
+</style>
+<nav class="nav" id="rd-nav">
+<a href="#l5-start">Start</a><a href="#l5-perm">1 Permutation invariance</a><a href="#l5-abs">2 Absolute positions</a><a href="#l5-rope">3 RoPE</a><a href="#l5-alibi">4 ALiBi</a><a href="#l5-choose">5 Choosing</a><a href="#l5-trained">6 Once trained</a><a href="#l5-end">Summary</a>
+</nav>
+
+<section id="l5-start">
+<h2>Lesson 5: how does a model know word order?</h2>
+<p class="lead">Lesson 4 ended with a gap. The residual stream (the running sum each token, a piece of text, carries through the blocks as a vector, a list of numbers) holds which word a token is and everything the layers add about it. In the model this course takes apart, where the token stands enters only once, at the start, as a row for its place added to its input. And attention, the only part that moves anything between tokens, compares queries with keys and has no sense of order of its own.</p>
+<p><b>Who is who.</b> Robin is the small model this course takes apart (27.4 million learned numbers, trained on simple children's stories); it learned its place rows (one learned row of numbers per place in the text, added to each token's input). Wren is its smaller relative from the same course (5.9 million), which we train again with one part changed. The guest, Qwen2.5-0.5B (494 million learned numbers, trained on far more varied text; we use its chat version), adds nothing to the stream for where a token stands; it marks order inside attention instead.</p>
+<p><b>The problem this lesson is about.</b> "Once, Tim threw the bone." and "Once, the bone threw Tim." are the same seven tokens (lesson 1 cuts them as "Once", ",", " Tim", " threw", " the", " bone", ".") in another order. We trained wren with no place rows, three times, with lesson 2's causal mask as usual; then we ran it with the mask switched off, so every token reads every other token, before and after it. In each run it makes the same guess after both sentences: in the first run, "He" 0.287 and "The" 0.244 after either one, and all its next-token scores (4,160: lesson 1's 4,096 tokens, 3 reserved chat tokens, and unused rows to round the table up) equal to the fifth decimal. (With the mask on, as section 1 shows, it does tell them apart.) How does a model know word order?</p>
+<p>A token's <b>position</b> is its place in the text; this lesson counts from 1 (code counts from 0). Robin and wren train on windows cut from one long stream of stories, so nothing marks the first token in training; only our pair test puts a start token first, so there "Once" is at position 2 and "." at position 8.</p>
+<p><b>At the end</b> you can say why attention cannot see order and what the causal mask gives back, work out each way of adding position by hand, write RoPE (the rotation most models use) in PyTorch, and say what trained models do with position.</p>
+<nav class="l5-core" aria-label="This lesson's core ideas"><b>This lesson's 6 core ideas:</b>
+<ol><li><a href="#l5-perm">Permutation invariance</a></li><li><a href="#l5-abs">Absolute position embeddings</a></li><li><a href="#l5-rope">Rotary position embedding (RoPE)</a></li><li><a href="#l5-alibi">ALiBi</a></li><li><a href="#l5-choose">Choosing a scheme</a></li><li><a href="#l5-trained">What position does once trained</a></li></ol></nav>
+<p class="small"><b>You need</b> lessons 0 to 4: <a href="https://app.notion.com/p/3fd5c17b0d0d8172b490dc9f9ac281df" target="_blank" rel="noopener noreferrer">One sentence through a whole model</a> and its toy model, <a href="https://app.notion.com/p/3c65c17b0d0d817187bcd94a1b0f15ea" target="_blank" rel="noopener noreferrer">Tokens: how text is cut before a model sees it</a>, <a href="https://app.notion.com/p/3fd5c17b0d0d8174980ddde4a20c7b3c" target="_blank" rel="noopener noreferrer">Attention: what a word looks for and what it brings back</a> (its head, one of several attentions that run side by side, worked by hand, is used again here), the feed-forward layer, and <a href="https://app.notion.com/p/3fd5c17b0d0d8163b50dc5e9d9240e89" target="_blank" rel="noopener noreferrer">The residual stream and norms</a>. From the Math course: the dot product, and that it equals the two lengths times the cosine of the angle between the vectors (<a href="https://app.notion.com/p/43e5c17b0d0d81fda44addf0b5dee0b2" target="_blank" rel="noopener noreferrer">Vectors</a>); softmax (<a href="https://app.notion.com/p/43e5c17b0d0d81319bf8c4dcb308ff6f" target="_blank" rel="noopener noreferrer">Functions, exponentials and logs</a>). Angles are in radians: a full turn is 2π, about 6.28, and 1 radian is about 57 degrees.</p>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="l5-perm">
+<h2><span class="num">1</span>Permutation invariance: why attention cannot see order</h2>
+<div class="l5-def"><b>Permutation invariance</b>: a result does not change when its inputs are shuffled. A weighted average is permutation-invariant: it does not care in which order the averaged things come. Attention with no position signal and no mask is built from such averages, so shuffling the tokens only shuffles its results.</div>
+<p><b>By hand, on lesson 2's head.</b> Lesson 0's toy has three words, each a row of two numbers: "dog" (0, 2), "bone" (2, 0) and "the" (1, 0). Lesson 2's head makes one-number queries, keys and values from them with three small tables: query 2 × the first number, key the first number minus the second, value the first number. In "dog bone the" the last "the" asks with query 2; the keys are −2, 2 and 1, so the scores (query times key) are −4, 4 and 2, softmax gives weights 0.0003, 0.881 and 0.119, and "the" brings back the weighted average of the values 0, 2 and 1: <b>1.880</b>.</p>
+<p>Now swap "dog" and "bone": "bone dog the". Each key comes with its word, so "bone" still scores 4 and "dog" −4. The weights are the same three numbers in another order, and "the" brings back 1.880 again. A sum does not care in which order its terms come.</p>
+<p><b>Every token, with nothing hidden.</b> Let every word read every word, later ones included. The table gives what each brings back:</p>
+<div class="tw"><table class="l5-t">
+<tr><th>Order</th><th class="n">"dog" brings back</th><th class="n">"bone"</th><th class="n">"the"</th></tr>
+<tr><td>dog bone the</td><td class="n">1.000</td><td class="n">1.982</td><td class="n">1.880</td></tr>
+<tr><td>bone dog the</td><td class="n">1.000</td><td class="n">1.982</td><td class="n">1.880</td></tr>
+</table></div>
+<p>Each word gets what it got before; only the places moved, in this layer and every later one. So the last token's guess cannot change, which is what wren showed in the opening (its scores differed by at most 0.000005, rounding in the computer's arithmetic).</p>
+<p><b>The mask breaks the tie.</b> With the causal mask (lesson 2: every score for a later token set to minus infinity, so each token reads only itself and the tokens before it), the middle word changes. In "dog bone the", "dog" reads only itself and brings back its own value, 0. In "bone dog the", "dog" reads "bone" and itself; its query is 0, so both scores are 0, each gets weight 0.5, and it brings back 0.5 × 2 + 0.5 × 0 = <b>1.0</b>. Same word, a different result, because of what came before it. The last "the" still brings back 1.880 in both orders, but a second layer that reads "dog"'s new vector sees a difference.</p>
+<p><b>It can even count.</b> A head with query 0 gives each of the t tokens it sees weight 1/t; if its value table gives 1 to a token that is always first and 0 to every other token, it brings back 1/t, which says where the token stands (the aside). Nothing marks the first token in robin's and wren's training, so this shows only how a mask could count.</p>
+<p>A model with no position signal at all, only the causal mask, is said to use <b>NoPE</b> (no position encoding). Run with its mask, wren with NoPE tells the two sentences apart: "It" first after "Tim threw the bone." (0.414), "He" first after "the bone threw Tim." (0.383), in the first run. So it learns order. Explicit positions still help a little. Its loss (how surprised the model is by the true next token on unseen stories, in nats; lower is better) is <b>1.889</b>, against <b>1.840</b> with learned place rows (three runs each, differing by at most 0.015 and 0.003).</p>
+<p><b>Is the position really in there?</b> A <b>linear probe</b> is a linear regression trained to read one quantity out of a model's vectors; if it reads it well, the quantity is there in a plain form. (Our probe's texts have no start token, so it is not reading the 1/t count.) We fitted one after each block of wren to read each token's position, 1 to 256, from its vector in the residual stream. The 256-token texts start at random places in held-out stories, so the words say nothing about position. We score it by how far off it is: the mean distance, in positions, between its guess and the true position. Always guessing the middle is off by 64. The figure shows the results:</p>
+<ul>
+<li>NoPE with its mask: off by <b>8.0</b> after block 3, worse again after the last.</li>
+<li>The same weights without the mask: no better than guessing, after every block.</li>
+<li>Learned place rows: off by 2.9 right after the rows are added, worse through the blocks overall.</li>
+</ul>
+<p>Why it gets harder to read later we did not study; perhaps later blocks write other things that crowd it out.</p>
+<p class="l5-slogan">Without the mask, attention sees a bag of tokens. The mask gives it a direction; position gives it a ruler.</p>
+<p>The tempting wrong idea is that positions are therefore unnecessary. They still lowered wren's loss, and a model that reads in both directions (an encoder, lesson 11) has no mask and sees a bag.</p>
+<div class="l5-chk"><span class="k">Optional check</span><p>Even with the mask, the last "the" brings back 1.880 in both orders. Why can the mask not help the last token directly?</p><details><summary>Answer</summary><p>The last token may read every token, so the mask hides nothing from it, and its weighted average does not care about order. The mask helps through the earlier tokens, whose results differ, and which later layers read.</p></details></div>
+<div class="l5-recap"><span class="k">So far</span> Without positions or the mask, attention cannot tell orders apart. The mask lets earlier tokens see different things, so a model can learn order (NoPE); a probe finds wren's position to within about 8 places. <b>Next:</b> tell each token its position directly. The oldest way is a row for each position.</div>
+<details class="l5-why"><summary>How the mask alone can count positions</summary><p>Picture a head whose query is 0, like "dog"'s just now: it gives every token it can see the same weight. At position t it sees t tokens, so each gets 1/t. If a token that is always first has value 1 and every other value is 0, the head brings back 1/t: 1, 0.5, 0.333, 0.25 and so on, a number that says where the token stands. Whether wren does exactly this we did not trace; it shows that the mask alone leaves room for position.</p></details>
+<details class="l5-why"><summary>Why "invariant" for one token and "equivariant" for the layer?</summary><p>Strictly, a whole attention layer without positions or mask is permutation-equivariant: shuffle the inputs, and the outputs come out shuffled the same way. One token's own result, a weighted average over all the tokens, is permutation-invariant: shuffling the others does not change it. The feed-forward layer works on each token alone, so it is equivariant too, and so is the whole stack.</p></details>
+<details class="l5-srcd"><summary>Sources, and how it was measured</summary><p class="l5-src">Wren: width 256, 6 blocks, 8 heads of 32; 5,852,416 learned numbers with learned place rows, 5,786,880 without them. Each run: 50 million training tokens of children's stories, the training course's recipe (AdamW, peak learning rate 0.003, cosine schedule), seeds 0, 1 and 2, about 27 seconds a run on one RTX 5090. Loss: all 4,883,712 held-out story tokens. Pair test: the start token, then the sentence; the mask removed at inference by setting its additive bias (minus infinity on later tokens) to 0 everywhere; "gave" pair ("Once, Tim gave the dog a bone." against "Once, the dog gave Tim a bone.") also identical to within 0.000007. Probe: ridge regression from the stream after the input and after each block, fitted on 96 pieces of 256 tokens, scored on 48 others; NoPE with the mask: 7.8 to 8.2 over three runs at its best block, 38 after the last; learned rows 20 after the last; learned rows through the blocks: 2.9, 4.8, 4.2, 4.7, 5.6, 9.3, 19.9; position 1 is whatever token a text starts on; why learned rows read only to within 2.9 positions, not 0, we did not study; untrained NoPE wren with the mask reaches at best 56, a faint trace that a study of untrained causal models also found (Chi et al. 2023, arXiv 2305.13571). At 1.3 billion learned numbers, NoPE also trailed slightly: perplexity (e to the power of the loss) 13.10 against 13.05 for learned positions (Haviv et al. 2022, arXiv 2203.16634). Scripts: <code>src/lesson5/train_wren.py</code>, <code>analyze.py</code> (pair and probe), <code>toy.py</code> (the toy); outputs in <code>src/lesson5/out/</code>.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card"><p class="l5-ttl">Same tokens, other order: without the mask, the same guess</p><div class="l5-fig" id="l5-pair"></div><p class="l5-cap">The five likeliest next tokens after each sentence, wren with no place rows (first run). Left, every token reads every token: the two lists are identical. Right, the mask kept: the lists differ.</p></div>
+<div class="card"><p class="l5-ttl">A probe finds the position, only when the mask is there</p><div class="l5-fig" id="l5-probe"></div><p class="l5-cap">How far off a linear probe's guess of each token's position is, after the input (0) and after each of wren's 6 blocks, mean of three runs. Dashed grey: always guessing the middle (64).</p><details class="l5-srcd"><summary>Data</summary><div class="tw" id="l5-probe-t"><table class="l5-t"><tr><th>Model</th><th class="n">0</th><th class="n">1</th><th class="n">2</th><th class="n">3</th><th class="n">4</th><th class="n">5</th><th class="n">6</th></tr><tr><td>NoPE + mask</td><td class="n">64.3</td><td class="n">55.5</td><td class="n">9.4</td><td class="n">8.0</td><td class="n">8.6</td><td class="n">10.4</td><td class="n">37.9</td></tr><tr><td>no mask</td><td class="n">64.3</td><td class="n">64.4</td><td class="n">64.3</td><td class="n">64.4</td><td class="n">64.4</td><td class="n">64.4</td><td class="n">64.4</td></tr><tr><td>learned</td><td class="n">2.9</td><td class="n">4.8</td><td class="n">4.2</td><td class="n">4.7</td><td class="n">5.6</td><td class="n">9.3</td><td class="n">19.9</td></tr><tr><td>untrained</td><td class="n">64.2</td><td class="n">63.8</td><td class="n">62.6</td><td class="n">59.9</td><td class="n">59.1</td><td class="n">58.7</td><td class="n">56.2</td></tr></table></div></details></div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l5-abs">
+<h2><span class="num">2</span>Absolute position embeddings: a row for each position</h2>
+<div class="l5-def">An <b>absolute position embedding</b> is a vector for each position, added to the token's row before the first block. It is either learned, like the token rows (a <b>learned position embedding</b>, robin's place rows), or fixed waves of sines and cosines (a <b>sinusoidal encoding</b>).</div>
+<p><b>By hand.</b> Give the toy one place row per position: position 1 gets (1, 0), positions 2 and 3 get (0, 0). Each word's input is now its row plus the row of its position, and lesson 2's head runs as before.</p>
+<div class="tw"><table class="l5-t">
+<tr><th>Order</th><th>Inputs (row + place row)</th><th>Keys</th><th>Values</th><th>Scores of "the"</th><th class="n">"the" brings back</th></tr>
+<tr><td>dog bone the</td><td>(1, 2), (2, 0), (1, 0)</td><td>−1, 2, 1</td><td>1, 2, 1</td><td>−2, 4, 2</td><td class="n">1.879</td></tr>
+<tr><td>bone dog the</td><td>(3, 0), (0, 2), (1, 0)</td><td>3, −2, 1</td><td>3, 0, 1</td><td>6, −4, 2</td><td class="n">2.964</td></tr>
+</table></div>
+<p>In the first order the weights are 0.002, 0.879 and 0.119; in the second 0.982, 0.000 and 0.018. The last "the" now brings back different things, so the two orders are different texts to the model.</p>
+<p>Look at the values: "bone" at position 1 hands over 3 instead of 2. The tempting wrong idea is that a position row only steers attention; it is added to the token's vector, so position and content travel together through every layer.</p>
+<p><b>Robin's table.</b> Robin has 256 learned place rows of 512 numbers, trained with everything else on texts of at most 256 tokens. There is no row for position 257, so robin cannot read a 257th token at all: asked for a text of 1,024, our code stops with "learned positions stop at 256; got position 1023" (the last position it was asked for, counted from 0: position 1,024 here). Section 6 shows what robin's rows learned.</p>
+<p><b>Sinusoids instead of a table.</b> The original transformer used fixed waves, which exist for every position (though section 5 shows they fail on texts longer than any seen in training, whose place rows the layers never met). With rows of two numbers it is simple: position p gets (sin p, cos p), a point on a circle turned 1 radian further at each position. Position 1 is (0.841, 0.540), position 2 is (0.909, −0.416). After about 6.28 positions (one full turn) the point comes back near where it started: position 7, (0.657, 0.754), is close to position 1. One speed cannot tell far positions apart.</p>
+<p>The fix is many pairs of numbers, each turning at its own speed, like the hands of a clock (the figure): a fast hand tells neighbours apart, a slow hand tells far positions apart, and together they name a position over a long range. In the original transformer, pair i (the sin and the cos of one angle) of a vector d numbers wide turns 10,000<sup>−2i/d</sup> radians per position, 10,000 to the power −2i/d: 1 radian for pair 0, slower and slower for the next ones. Section 3 uses the same speeds. Trained three times with sinusoids, wren reached <b>1.825</b> (learned rows: 1.840; why fixed waves did better here we did not study).</p>
+<p class="l5-slogan">An absolute position embedding tells each token where it stands, and mixes that into what it carries.</p>
+<p><b>What is still wrong.</b> Two things. A learned table ends at the longest text seen in training. And a score depends on where each token stands, not only on how far apart they are, while for language the distance is usually what matters: "the bone" means the same at positions 2 and 3 as at 102 and 103. The score of two word-plus-place vectors splits into four terms: word with word, word with place, place with word, place with place. Three have a place in them (the middle two a word times a place), so the model must learn to discount where tokens stand wherever that does not matter. RoPE, next, drops those three terms and puts the distance in by a turn.</p>
+<details class="l5-why"><summary>The four terms written out, and sinusoids</summary><p>With W<sub>q</sub> and W<sub>k</sub> lesson 2's query and key tables, x and y the two token rows and p<sub>m</sub>, p<sub>n</sub> their place rows, the score (x + p<sub>m</sub>)W<sub>q</sub> · (y + p<sub>n</sub>)W<sub>k</sub> = xW<sub>q</sub> · yW<sub>k</sub> + xW<sub>q</sub> · p<sub>n</sub>W<sub>k</sub> + p<sub>m</sub>W<sub>q</sub> · yW<sub>k</sub> + p<sub>m</sub>W<sub>q</sub> · p<sub>n</sub>W<sub>k</sub>. With sinusoids, the place rows' own dot product depends only on n − m: each pair gives sin(ms) sin(ns) + cos(ms) cos(ns) = cos((n − m)s), with s the pair's speed. But W<sub>q</sub> and W<sub>k</sub> mix the pairs, so the place-with-place term depends on n − m only partly.</p></details>
+<div class="l5-recap"><span class="k">So far</span> A row per position makes the orders differ (1.879 against 2.964 in the toy). Learned rows end at the longest text seen in training; sinusoids use many speeds. Both add position into the vector, so scores depend on both places. <b>Next:</b> can position enter only the scores, and only as a distance?</div>
+<details class="l5-srcd"><summary>Sources, and how it was measured</summary><p class="l5-src">Sinusoidal encoding and its speeds: Vaswani et al. 2017, section 3.5 (arXiv 1706.03762); they also multiply the token rows by the square root of the width (section 3.4), which our sinusoidal wren does (token rows × 16). Without it, waves of size about 11 drown token rows of size about 0.3, and the older version of this page measured that mistake (Advanced, section A5). Robin's table: its configuration (learned positions, 256 rows). Toy numbers: <code>src/lesson5/toy.py</code>.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card"><p class="l5-ttl">Two hands name a position: the fast one tells neighbours apart, the slow one far positions</p><div class="l5-fig" id="l5-clock"></div><p class="l5-cap">Sinusoidal place rows drawn as clock hands, positions 1 to 12. Each hand is one pair of numbers, (sin, cos) of position × its speed: the fast hand turns 1 radian per position, and at position 7 it is almost where it was at position 1; the slow hand turns 0.1 radian and has gone less than a fifth of a turn by position 12. Together no two positions look alike.</p></div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l5-rope">
+<h2><span class="num">3</span>Rotary position embedding (RoPE): turn the queries and the keys</h2>
+<div class="l5-def"><b>Rotary position embedding (RoPE)</b> turns every query and every key, pair of numbers by pair of numbers, by an angle proportional to its token's position, just before the scores. The score of two tokens then depends on their contents and on the distance between them, not on where they stand. Values are not turned, and nothing is added to the stream.</div>
+<p><b>Turning a pair.</b> A pair of numbers (x, y) is a point on a flat sheet. Turning it about the origin by an angle a gives (x cos a − y sin a, x sin a + y cos a): the same distance from the origin, pointing a new way.</p>
+<p><b>By hand.</b> Take a head of width 2, one pair, whose query and key tables just copy the row: "the" asks with q = (1, 0), "bone" offers k = (2, 0). Unturned, their score is the dot product, 1 × 2 + 0 × 0 = 2. With RoPE every token is turned by 0.5 radian per position. The figure on the right works it out step by step:</p>
+<ol class="sx" id="sx-l5-rope">
+<li><b>The setup.</b> One dial. The blue arrow is the query of "the", (1, 0); the purple arrow is the key of "bone", (2, 0). Unturned, both point the same way and the score is 2.</li>
+<li><b>"bone" at position 2, "the" at position 3.</b> The key turns 2 × 0.5 = 1.0 radian to (1.081, 1.683); the query turns 3 × 0.5 = 1.5 to (0.071, 0.997). Score: 0.071 × 1.081 + 0.997 × 1.683 = <b>1.755</b>.</li>
+<li><b>Both moved to positions 9 and 10.</b> The arrows point elsewhere, (−0.422, −1.955) and (0.284, −0.959), but the angle between them is still 0.5. Score: <b>1.755</b>.</li>
+<li><b>Positions 102 and 103.</b> Still 0.5 apart, still <b>1.755</b>.</li>
+<li><b>"bone" two back: positions 1 and 3.</b> Now the arrows are 1.0 radian apart, and the score falls to <b>1.081</b>.</li>
+</ol>
+<p><b>Why only the distance counts.</b> A dot product is the two lengths times the cosine of the angle between the vectors (Math, Vectors). Turning never changes a length, and turning the query by 3 × 0.5 and the key by 2 × 0.5 adds (3 − 2) × 0.5 to the angle they already had (here 0: both started pointing the same way), wherever the pair stands. So the score is 1 × 2 × cos 0.5 = 1.755 at distance 1 and 2 × cos 1.0 = 1.081 at distance 2. How far back the key stands from the query is its <b>relative position</b>; RoPE puts only that into the score.</p>
+<p><b>Many pairs, many speeds.</b> A real head has many pairs: a head of d<sub>h</sub> numbers (its head width) has d<sub>h</sub>/2 of them, and each turns at its own speed, its <b>frequency</b>, the clock hands of section 2 again. Pair i turns θ<sub>i</sub> = base<sup>−2i/d<sub>h</sub></sup> radians per position, where the <b>base</b> is a fixed number: 10,000 in the original. Wren's heads have 16 pairs: pair 0 turns 1 radian per position, pair 15 needs 35,333 positions for one turn. One rule, tied to the <b>trained length</b> (the longest text a model saw in training; 256 for wren), sorts pairs. <b>Fast pairs</b> make a full turn within it, so every angle has been seen; they make the score change quickly with distance. <b>Middle pairs</b> make no full turn, yet reach about 1 radian or more by 4 times the trained length: past it they reach large unseen arcs. The <b>slowest pairs</b> stay well under 1 radian even there: their unseen arcs are small, and they compare contents almost as if unturned. In wren: pairs 0 to 6 fast, 7 to 12 middle, 13 to 15 slowest.</p>
+<p><b>The formula.</b> Split a query q at position m and a key k at position n into pairs q<sub>i</sub> and k<sub>i</sub>, turn pair i by m θ<sub>i</sub> and n θ<sub>i</sub>, and add up the pairs' dot products. Writing R(a) for turning by a:</p>
+<div class="l5-eq">score(m, n) = Σ<sub>i</sub> R(m θ<sub>i</sub>) q<sub>i</sub> · R(n θ<sub>i</sub>) k<sub>i</sub> = Σ<sub>i</sub> q<sub>i</sub> · R((n − m) θ<sub>i</sub>) k<sub>i</sub></div>
+<p>The right-hand side holds only n − m, a signed distance. In each pair, the angle between the turned vectors is the angle their contents already gave them plus (n − m) times the speed, so contents still count. In the toy, one pair with θ = 0.5, q = (1, 0), k = (2, 0), m = 3, n = 2: q · R(−0.5) k = 2 cos 0.5 = 1.755. In code, in Llama's layout (also the guest's and wren's), pair i is number i of the head with number i + d<sub>h</sub>/2 (in a head of 32: 0 with 16, 1 with 17, and so on). Any fixed pairing works, because the query and key tables are trained with it:</p>
+<pre class="l5-code">def rope(x, pos, base=10000.0):                    <span class="c"># x: (B, H, T, d_h), pos: (T,) positions</span>
+    d = x.shape[-1]
+    theta = base ** (-torch.arange(0, d, 2) / d)    <span class="c"># (d_h/2,) each pair's speed</span>
+    ang = pos[:, None] * theta[None, :]             <span class="c"># (T, d_h/2) each pair's angle at each position</span>
+    cos, sin = ang.cos().repeat(1, 2), ang.sin().repeat(1, 2)
+    x1, x2 = x[..., :d // 2], x[..., d // 2:]       <span class="c"># pair i is (x1[i], x2[i])</span>
+    return x * cos + torch.cat([-x2, x1], -1) * sin <span class="c"># (x cos a − y sin a, x sin a + y cos a)</span>
+
+q, k = rope(q, pos), rope(k, pos)                   <span class="c"># then attention as in lesson 2 (still ÷ √d_h); v is left alone</span></pre>
+<p class="l5-slogan">RoPE turns queries and keys by their positions, so the place part of a score feels only the distance (the contents still count).</p>
+<p>The tempting wrong idea is that RoPE adds a position vector, like section 2. Nothing is added: lengths and values are untouched, since position enters the match and values carry content (the stream can still pick up position through the mask, section 1).</p>
+<div class="l5-chk"><span class="k">Optional check</span><p>Turning a pair cannot change its length. Why, in one sentence?</p><details><summary>Answer</summary><p>Turning moves the point around a circle centred on the origin, and every point of that circle is the same distance from the origin. (Numerically: (x cos a − y sin a)² + (x sin a + y cos a)² = x² + y², because cos² a + sin² a = 1.)</p></details></div>
+<div class="l5-recap"><span class="k">So far</span> RoPE turns each pair of a query and a key by position times the pair's speed, so the score depends on contents and distance only (1.755 at distance 1 anywhere, 1.081 at 2). Values and the stream are untouched. <b>Next:</b> a simpler way to put distance into the score: subtract it.</div>
+<details class="l5-why"><summary>In larger models: heads, bases and stretches</summary><p>Llama 3.1 8B uses heads of 128 numbers (64 pairs), base 500,000, and a stretch on top (its config's <code>rope_scaling</code>: type llama3, factor 8 from 8,192 trained tokens) that slows its slow pairs further, so they no longer follow base<sup>−2i/d<sub>h</sub></sup>; the guest uses base 1,000,000 with 32 pairs per head. A larger base makes the slow pairs slower. Why bases grew, and how RoPE is stretched to longer texts, is lesson 7, Long context.</p></details>
+<details class="l5-why"><summary>Why does turning both leave only n − m? (the algebra)</summary><p>R(a) is the 2 × 2 table [[cos a, −sin a], [sin a, cos a]]. Its transpose turns back: R(a)<sup>T</sup> = R(−a), and turning by a then by b is turning by a + b. So R(mθ)q · R(nθ)k = q<sup>T</sup> R(mθ)<sup>T</sup> R(nθ) k = q<sup>T</sup> R((n − m)θ) k. Each pair gives one such term, and the score adds them.</p></details>
+<details class="l5-srcd"><summary>Sources, and how it was measured</summary><p class="l5-src">The hand example skips lesson 2's ÷ √d<sub>h</sub> (its head width is 2); the code keeps it. Our <code>rope()</code> checked: on wren's trained RoPE model it gives the same queries and keys as wren's own code to within 0.000004, and moving a whole text 100 positions later changes its attention weights by at most 0.000002 (rounding). RoPE: Su et al. 2021, RoFormer (arXiv 2104.09864), which takes the speeds from the sinusoidal encoding. Pair layout: Hugging Face transformers' <code>rotate_half</code>, which wren's <code>tiny_gpt.py</code> follows; the original paper pairs neighbouring numbers instead, a different layout with the same idea (Advanced, A3). Llama 3.1 8B and the guest: their published config.json files (<code>rope_theta</code> 500,000 and 1,000,000). Check of the code against wren: <code>src/lesson5/rope_check.py</code>.</p></details>
+</section>
+</div><div class="s3R"><div class="card s3stick" id="l5-rope-card"><p class="l5-ttl">Turn both, and only the angle between them counts</p><div class="l5-fig" id="l5-rope-fig"></div><div class="an-ctl" id="l5-rope-ctl"></div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l5-alibi">
+<h2><span class="num">4</span>ALiBi: a penalty for distance</h2>
+<div class="l5-def"><b>ALiBi</b> (attention with linear biases) adds nothing to the vectors and turns nothing. It subtracts from every score the distance to the key times a fixed number for each head, the head's <b>slope</b>, so tokens farther back get less weight.</div>
+<p><b>By hand.</b> Lesson 2's head again, on "dog bone the", seen from the last "the". Its scores are −4 for "dog", 4 for "bone" and 2 for itself; the distances back are 2, 1 and 0. With slope 1, subtract 1 × the distance: −6, 3 and 2. Softmax gives 0.0001, 0.731 and 0.269, and "the" brings back 0.731 × 2 + 0.269 × 1 = <b>1.731</b> (1.880 without the penalty).</p>
+<p>Swap the order: "bone dog the". Now "bone" is 2 back, so its score is 4 − 2 = 2; "dog" is 1 back, −4 − 1 = −5; "the" keeps 2. The weights are 0.500, 0.0005 and 0.500, and "the" brings back <b>1.499</b>. The order changes the answer, only through the distances.</p>
+<p><b>Steep and gentle heads.</b> Each head gets its own slope, fixed before training. Wren's 8 ALiBi heads use 1/2, 1/4, 1/8 and so on to 1/256. For a token 100 positions back, the steepest head subtracts 50 from its score, which leaves it a weight near 0; the gentlest subtracts only 0.39. So some heads read only the last few tokens and others read far back.</p>
+<p>The tempting wrong idea is that ALiBi forbids far tokens. It only makes them pay, and in a gentle head little. Trained three times, wren with ALiBi reached <b>1.800</b>.</p>
+<p class="l5-slogan">ALiBi: the farther back, the quieter.</p>
+<div class="l5-recap"><span class="k">So far</span> ALiBi subtracts slope × distance from each score: 1.731 in one order of the toy, 1.499 in the other. <b>Next:</b> four ways and NoPE. Which works best, and why do most models use RoPE?</div>
+<details class="l5-srcd"><summary>Sources, and how it was measured</summary><p class="l5-src">ALiBi and its slopes (2<sup>−8/H</sup>, 2<sup>−16/H</sup>, ... for H heads): Press et al. 2022, "Train short, test long" (arXiv 2108.12409). Toy: <code>src/lesson5/toy.py</code>. Wren: <code>train_wren.py alibi</code>, three seeds.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card"><p class="l5-ttl">The penalty turns order into a different answer</p><div class="l5-fig" id="l5-alibi-fig"></div><p class="l5-cap">Scores of the last "the" in the toy before (grey) and after (orange) subtracting slope 1 × distance, for both orders, with the weights after softmax. "bone" one back keeps most of the weight; two back it shares it with "the".</p></div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l5-choose">
+<h2><span class="num">5</span>Choosing a scheme: what each costs, and why RoPE won</h2>
+<p>We trained wren five ways, three times each, all else the same: learned place rows, NoPE, sinusoids, RoPE and ALiBi. The figure and table give the held-out loss and what happens past the trained length (256 for wren and robin). For that we cut the held-out stories into texts of 1,024 tokens and measured the loss at each position. The column for 129 to 256 sits below the held-out loss because it leaves out the first tokens, which have little to read (positions 1 to 32 score 2.3 to 2.4); learned rows were not measured: the code refuses a 1,024-token text before any loss.</p>
+<div class="tw"><table class="l5-t">
+<tr><th>Scheme</th><th class="n">Held-out loss (3 runs)</th><th class="n">Runs differ by</th><th class="n">Positions 129 to 256</th><th class="n">257 to 512</th><th class="n">513 to 1,024</th><th class="n">Learned numbers for position</th></tr>
+<tr><td>Learned rows</td><td class="n">1.840</td><td class="n">0.003</td><td class="n">not measured</td><td class="n" colspan="2">cannot run past 256</td><td class="n">65,536 (256 rows of wren's width, 256)</td></tr>
+<tr><td>NoPE</td><td class="n">1.889</td><td class="n">0.015</td><td class="n">1.82</td><td class="n">2.73</td><td class="n">5.72</td><td class="n">0</td></tr>
+<tr><td>Sinusoids</td><td class="n">1.825</td><td class="n">0.001</td><td class="n">1.76</td><td class="n">4.43</td><td class="n">4.91</td><td class="n">0</td></tr>
+<tr><td>RoPE</td><td class="n">1.795</td><td class="n">0.006</td><td class="n">1.73</td><td class="n">2.64</td><td class="n">3.90</td><td class="n">0</td></tr>
+<tr><td>ALiBi</td><td class="n">1.800</td><td class="n">0.003</td><td class="n">1.73</td><td class="n">1.73</td><td class="n">1.72</td><td class="n">0</td></tr>
+</table></div>
+<p><b>Within the trained length</b>, RoPE and ALiBi are best: RoPE is lower on every seed (1.795 against 1.800), but by less than RoPE's spread between runs, so three runs cannot settle it. RoPE beats learned rows by 0.045. NoPE is last.</p>
+<p><b>Past the trained length</b>, only ALiBi holds: its loss stays at 1.72. RoPE rises from 1.73 to 3.90, sinusoids to 4.91, NoPE to 5.72, and learned rows cannot run at all. ALiBi's penalty, a straight line, is defined at every distance. A flat loss does not show that ALiBi reads far back: the test hardly asks for it, because our stories are about 230 tokens long, and ALiBi's steep heads do not look far anyway. Lesson 7 asks it.</p>
+<p><b>Why RoPE breaks, when its score depends only on contents and distance.</b> The distances are new: in training no key was more than 255 back. Wren's pairs, in radians:</p>
+<div class="tw"><table class="l5-t"><tr><th>Pair</th><th>Kind</th><th class="n">Largest angle in training (255 back)</th><th class="n">Angle 1,023 back (one turn: 6.28)</th></tr><tr><td>0</td><td>fast</td><td class="n">255</td><td class="n">1,023</td></tr><tr><td>6</td><td>fast</td><td class="n">8.1</td><td class="n">32.4</td></tr><tr><td>7</td><td>middle</td><td class="n">4.5</td><td class="n">18.2</td></tr><tr><td>8</td><td>middle</td><td class="n">2.6</td><td class="n">10.2</td></tr><tr><td>9</td><td>middle</td><td class="n">1.4</td><td class="n">5.8</td></tr><tr><td>10</td><td>middle</td><td class="n">0.81</td><td class="n">3.2</td></tr><tr><td>12</td><td>middle</td><td class="n">0.26</td><td class="n">1.0</td></tr><tr><td>13</td><td>slowest</td><td class="n">0.14</td><td class="n">0.58</td></tr><tr><td>15</td><td>slowest</td><td class="n">0.05</td><td class="n">0.18</td></tr></table></div>
+<p>By section 3's rule, pairs 0 to 6 are fast, 7 to 12 middle (7 and 8 make a full turn or more by 1,023, pair 9 nearly one) and 13 to 15 slowest (pair 13 reaches 0.58). An angle is a place on a circle, so a pair that went round once has seen every angle on its own; what a long distance makes new is a place a slower pair never reached (large for middle pairs, small for the slowest) and, across pairs, a combination of angles that never occurred together. For those, the trained queries and keys give scores nobody trained. NoPE may break because it counts (1/t, section 1) to values never met.</p>
+<p><b>Robin and the guest.</b> Robin uses learned rows. The guest uses RoPE, base 1,000,000, on every block, for texts up to 32,768 tokens (its config.json), like 61 of 74 model configurations in this knowledge base; 3 use learned rows, 2 ALiBi, 6 mix attention with layers that read tokens in order and give attention no position signal (such layers are <a href="https://app.notion.com/p/3fd5c17b0d0d8142bc9ecac1fc366966" target="_blank" rel="noopener noreferrer">lesson 9</a>; the mix is lesson 10), and 2 have no attention.</p>
+<p><b>Why RoPE won.</b> The usual reasons, some checked here:</p>
+<ul>
+<li><b>Distance in the score, nothing added to the vector.</b> As with ALiBi; the stream keeps all its room for content.</li>
+<li><b>Nothing learned, nothing that ends.</b> Any position's angles can be computed; there is no table to run out (though, as just seen, a model must have met the angles in training).</li>
+<li><b>Quality.</b> In our runs RoPE is among the two best. Why it won over ALiBi, best past the trained length, is not settled; known: equal quality, tools for stretching it to longer texts, and Llama's choice, which many models followed.</li>
+</ul>
+<p><b>What RoPE costs.</b> It breaks past the trained length, so models that need long texts stretch it: <a href="https://app.notion.com/p/3fd5c17b0d0d81059ee1ce20c0326dc5" target="_blank" rel="noopener noreferrer">lesson 7, Long context</a>. It costs some compute at every step (a wren run took 33 seconds against 27 with no position signal). And it complicates one way of saving memory when writing text, which <a href="https://app.notion.com/p/3fd5c17b0d0d8120859ecc2d0236e846" target="_blank" rel="noopener noreferrer">lesson 6, Cheaper attention</a>, explains (the aside).</p>
+<div class="l5-chk"><span class="k">Optional check</span><p>Learned rows beat NoPE by 0.049, and RoPE beats learned rows by 0.045. Before reading on: which of the two differences would you trust more, and why?</p><details><summary>Answer</summary><p>RoPE against learned rows: 0.045 is 8 to 17 times the spread of either kind's runs (from the unrounded spreads). Learned rows against NoPE: 0.049 is only about 3 times NoPE's spread (0.015), because NoPE's runs differ more. Both are likely real, the first more surely. A difference smaller than the spread, like RoPE against ALiBi, says nothing. Both hold for wren on short stories; at another size the gaps may differ.</p></details></div>
+<div class="l5-recap"><span class="k">So far</span> On wren, RoPE and ALiBi do best, NoPE worst; past 256 only ALiBi stays flat. Most models use RoPE, which breaks there because its middle pairs meet new angles. <b>Next:</b> what does a trained model do with its positions?</div>
+<details class="l5-why"><summary>Do the slowest pairs meet new angles too?</summary><p>Yes, but small ones: pair 15 goes from 0.05 radian in training to 0.18 at 1,023 back, 4.0 times its trained range, still a small fraction of a turn. Whether such small unseen angles hurt we did not test; the middle pairs, whose new angles are large, are the likelier cause.</p></details>
+<details class="l5-why"><summary>How RoPE complicates saving memory</summary><p>A model writing text keeps every past token's keys and values so that it need not recompute them: the KV cache (<a href="https://app.notion.com/p/43c5c17b0d0d814783d4fede93e19fc0" target="_blank" rel="noopener noreferrer">Generating text: prefill, decode and the KV cache</a>). MLA saves memory by storing one compressed vector per token and rebuilding the keys from it; a turn that depends on the key's position would sit between the stored vector and the key rebuilt from it, so the rebuilding could no longer be folded into the query once for every position. MLA therefore keeps a separate small key for RoPE (<a href="https://app.notion.com/p/3fd5c17b0d0d8120859ecc2d0236e846" target="_blank" rel="noopener noreferrer">lesson 6, Cheaper attention</a>).</p></details>
+<details class="l5-why"><summary>Was speed a reason? No: ALiBi's slower runs here are our code's</summary><p>ALiBi's runs took 56 seconds against 33 for RoPE. Our code sends ALiBi down the plain path instead of PyTorch's fused attention call (one routine that does the whole of attention in a single pass on the GPU), which accepts an added bias like ALiBi's; FlashAttention-2 supports ALiBi directly.</p></details>
+<details class="l5-srcd"><summary>Sources, and how it was measured</summary><p class="l5-src">Every cell of the table is the mean of three runs. The held-out loss is on texts of 256 tokens; the last three columns are on the texts of 1,024, positions counted from the start of each text. Wren: <code>src/lesson5/train_wren.py</code>, five ways, seeds 0 to 2, 50 million tokens each; held-out loss on all 4,883,712 held-out tokens in texts of 256. NoPE's three runs at 513 to 1,024: 4.82 to 7.32. Past the trained length: 200 texts of 1,024 held-out tokens from random starts, loss at each position (<code>analyze.py</code>); positions 1 to 128 are left out of the in-range column because the first tokens of a text have little to read and score worse in every model. The 1,024-token texts also start at random places and cross story boundaries, while the held-out loss uses aligned 256-token windows. Run times are rough (one RTX 5090 shared with other work; unfused rotation in our code; ALiBi on the plain path because <code>tiny_gpt.py</code> sends it there). Kazemnejad et al. 2023 (Advanced, A11) found NoPE generalised best on small synthetic tasks, with models of about 107 million weights, larger than wren, so size does not explain the difference; in their 1.3-billion-weight runs on code trained at 1,024 tokens (Appendix F), NoPE and ALiBi held up to about 1,800 tokens (1.8 times), ALiBi more stably beyond, and RoPE's perplexity exploded in all cases. Our NoPE at positions 257 to 512 (2.73) is slightly worse than RoPE (2.64), unlike theirs. Census: learned rows in GPT-2, GPT-2 XL and BERT; ALiBi in BLOOM and MPT-7B; the mixed designs are Jamba, Granite 4.0-H, Kimi K3, Kimi Linear, Nemotron-H and Nemotron 3 Super; no attention: two Mamba models; RoPE bases 10,000 in 18, 1,000,000 in 18, 500,000 in 10 (<code>theta</code> of each row). Census of 74 configurations: <code>src/census/out/census.json</code> (Advanced, A4). Robin: its checkpoint's configuration; the guest: Qwen2.5-0.5B-Instruct's config.json (<code>rope_theta</code> 1,000,000, <code>max_position_embeddings</code> 32,768).</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card"><p class="l5-ttl">Within 256 tokens RoPE and ALiBi lead; past it, only ALiBi holds</p><div class="l5-fig" id="l5-loss"></div><p class="l5-cap">Top: held-out loss of the five ways, each dot one run, the bar their mean. Bottom: loss by position on texts of 1,024 tokens, mean of three runs per way, in steps of 32 positions; the dashed line is the trained length, 256. Numbers in the table.</p></div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l5-trained">
+<h2><span class="num">6</span>What position does once trained: neighbours, and fast and slow pairs</h2>
+<p><b>Robin's rows: near positions look alike.</b> Compare rows by cosine similarity (1 for the same direction, 0 for unrelated, negative when they lean apart; Math, Vectors). Neighbouring rows score <b>0.68</b> on average, but the likeness is short: by 5 apart it has fallen to a level near 0.15 that holds to about 70 apart, then turns slightly negative far apart (as low as -0.30). Robin learned nearness by itself, but much narrower than sinusoids of the same width give by design (top figure). One row stands out: position 1, whatever token opens the window (the one with nothing before it), is 2.25 in size against a typical 0.65; we did not test why, nor whether it is lesson 4's attention sink.</p>
+<p><b>The guest's pairs: slow pairs are big.</b> The guest's heads have 32 pairs each, base 1,000,000: the fastest turns 1 radian per position, the slowest 0.0015 radian in 1,000. A pair adds to a score at most its query part's length times the key part's length, so as its size we take that product, summed over 24 held-out stories (the sources give the details). The 8 slowest pairs by speed (24 to 31) hold <b>0.70</b> of the total, the 8 fastest 0.06 (middle figure). By section 3's rule (trained length 32,768, the guest's limit; Qwen2.5 was pretrained mostly at 4,096 and reached 32,768 only in a final stage, arXiv 2412.15115; with 4,096, pairs 0 to 15 would be fast and 16 to 22 middle), pairs 0 to 19 are fast, 20 to 27 middle, 28 to 31 slowest, so 24 to 27 of those 8 are middle. Why they are large, we did not test.</p>
+<p><b>Do fast and slow pairs do different jobs?</b> Take two kinds of head the guest has. A <b>previous-token head</b> puts most of its weight on the token just before the asking one: 6 of the guest's heads put more than half there. A copying head (lesson 2) looks at the token after an earlier copy of the current token; we use the 12 that lesson 2 found on 80 random tokens fed twice. A score is a sum over the 32 pairs, so we can leave some pairs out of one head's scores and nothing else. The bottom figure gives the weight on the right token, averaged over the heads of each kind:</p>
+<div class="tw"><table class="l5-t">
+<tr><th>Head</th><th class="n">All pairs</th><th class="n">Without the 8 fastest</th><th class="n">Without the 8 slowest</th><th class="n">Without 8 random (median of 10)</th></tr>
+<tr><td>Previous-token (6): weight on the token before</td><td class="n">0.68</td><td class="n">0.02</td><td class="n">0.68</td><td class="n">0.43</td></tr>
+<tr><td>Copying (12): weight on the token after the copy</td><td class="n">0.81</td><td class="n">0.81</td><td class="n">0.07</td><td class="n">0.46</td></tr>
+</table></div>
+<p>The two kinds rely on opposite ends: previous-token heads fall from 0.68 to <b>0.02</b> without the fast pairs and do not notice the slow ones go; copying heads fall from 0.81 to <b>0.07</b> without the slow pairs. 8 random pairs out leave about half (0.43, 0.46). No random set was as large as the slowest 8 (they held 0.11 to 0.48 of the size), so whether copying heads fail only because the slow pairs are large we did not test.</p>
+<p><b>Why it makes sense.</b> "The token just before" is a distance, and only pairs that turn a lot between neighbours can single it out. A copying head looks at the token after an earlier copy of the current token; that token's key most likely says "the token before me was ...", written there by an earlier previous-token head (lesson 2's two-head circuit: one head copies each token's previous token into it, a later head matches on that; not traced here). So the match is on content, wherever it stands (79 positions back on this test). Slow pairs barely turn (pair 24, the fastest of the 8 slowest: 0.0025 radian over 80 positions), so through them the score is almost the plain content dot product.</p>
+<p><b>How far to trust this.</b> One model, 18 heads, and a copy always 79 back, which cannot fully separate content from a fixed distance. A study of Gemma 7B found the same split, but argues that over long enough texts even slow pairs turn enough to disturb a content match. Past the trained length the middle pairs meet new angles (section 5): lesson 7 starts there.</p>
+<p class="l5-slogan">In the guest's two kinds of head: fast pairs say where; slow pairs say what.</p>
+<div class="l5-recap"><span class="k">So far</span> Robin's rows: near positions alike, over a short range. In the guest, the slow RoPE pairs are the large ones; previous-token heads need the fast pairs, copying heads the slow ones (one model, 18 heads).</div>
+<details class="l5-why"><summary>How much of the gap do the pairs give, and what if you remove pairs everywhere at once?</summary><p>What makes the right token stand out is the gap between its score and the others' average. Split by pair: in previous-token heads the 8 fastest pairs give 0.83 of it; in copying heads the 8 slowest give 0.75.</p><p>With the 8 fastest pairs taken out of every head of every block, the guest's loss on the 24 stories goes from 1.707 to 5.97; without the 8 slowest, to 5.09; without 8 middle pairs, to 2.81; without 8 random pairs (ten draws), between 2.37 and 6.05. On the copy test, the loss on the second copy goes from 0.27 to 15.05 without the fastest pairs and 13.46 without the slowest. Almost every choice breaks the model, so this test says that the pairs matter, not which does what. Removing pairs from one head at a time, as in the main text, does.</p></details>
+<details class="l5-srcd"><summary>Sources, and how it was measured</summary><p class="l5-src">Robin: robin-base's 256 place rows, cosine similarity averaged over all pairs of rows at each distance (<code>src/lesson5/robin_rows.py</code>); sinusoids: rows of width 512 by Vaswani et al.'s formula, whose similarity depends only on the distance (<code>make_l5_data.py</code>). Pair sizes: a pair's part of one score is at most the asking token's query part length times the other token's key part length; as a stand-in we measure each token's own query part length times its own key part length, summed over every head, block and token. Guest: Qwen2.5-0.5B-Instruct, float32, one RTX 5090. Pair sizes from the query and key tables' outputs before turning (turning does not change a pair's size), over 24 held-out children's stories (<code>guest.py</code>). Per-head study (<code>guest2.py</code>): the guest's previous-token heads sit in blocks 0, 1, 2, 8 and 15, its copying heads in 9, 11, 16 and 23, so most copying heads come after one; queries and keys turned here as the model does, weights recomputed and checked against the model's own to within 6e-07; previous-token heads: average weight above 0.5 on the token before, asking tokens from the 9th on, over the 24 stories; copying heads: lesson 2's 12 best, on 16 texts of 80 random tokens repeated; "without" pairs: their parts of that head's scores left out; random: 10 draws of 8 pairs; the gap: the right token's score minus the average of the others, split by pair, negative parts set to 0. Gemma 7B: Barbero et al. 2024, "Round and round we go! What makes Rotary Positional Encodings useful?" (arXiv 2410.06205).</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card"><p class="l5-ttl">Robin learned that near positions are alike, over a much shorter range than sinusoids</p><div class="l5-fig" id="l5-robin"></div><p class="l5-cap">Cosine similarity of two place rows against their distance apart, averaged over every pair of rows at that distance. Robin (solid): 0.68 at 1, 0.14 at 10, 0.02 at 100. Sinusoids of the same width, 512 (dashed): 0.97, 0.68 and 0.44.</p></div>
+<div class="card"><p class="l5-ttl">In the guest, the slow pairs are the big ones</p><div class="l5-fig" id="l5-gshare"></div><p class="l5-cap">Each of the guest's 32 pairs' share of query size × key size, summed over every head, block and token of 24 stories; pair 0 turns fastest. The 8 slowest hold 0.70.</p></div>
+<div class="card"><p class="l5-ttl">Previous-token heads need the fast pairs, copying heads the slow ones</p><div class="l5-fig" id="l5-heads"></div><p class="l5-cap">Weight on the right token, averaged over each kind of head, with all pairs and with 8 pairs left out of that head's scores; for random pairs the bar is the median of 10 draws. The numbers are in the table on the left.</p></div></div></div></div>
+
+<section id="l5-end">
+<h2>Summary for later</h2>
+<p><b>How does a model know word order?</b> Attention itself does not: without positions and without the mask, shuffling the tokens only shuffles the results. The causal mask lets a model learn order anyway (NoPE), and explicit positions help a little more. Absolute embeddings add a row per position to the input, learned or sinusoidal. RoPE turns each pair of a query and a key by position times the pair's speed, so a score depends only on contents and distance; ALiBi subtracts slope × distance from each score. Most models use RoPE, and stretch it for texts longer than they were trained on, where its middle pairs meet new angles.</p>
+<p><b>What does a trained model do with position?</b> Robin's learned rows came out with near positions alike, over a short range. In the guest, fast RoPE pairs serve heads that look by distance, and slow pairs, which barely turn, serve heads that look by content (one model, 18 heads, a copy test at one distance).</p>
+<div class="tw"><table class="l5-t">
+<tr><th>Core idea</th><th>In one line</th><th>In the toy or the runs</th></tr>
+<tr><td>Permutation invariance</td><td>Without positions or the mask, shuffling the tokens shuffles the results and changes nothing else; the mask gives order back in part (NoPE).</td><td>"the" brings back 1.880 in either order</td></tr>
+<tr><td>Absolute position embeddings</td><td>A row per position added to the input: learned (a table that ends) or sinusoids (many speeds).</td><td>1.879 against 2.964</td></tr>
+<tr><td>Rotary position embedding (RoPE)</td><td>Turn each pair of q and k by position × θ<sub>i</sub>; the score depends on the contents and the distance only; values untouched.</td><td>1.755 at positions 3 and 2, and at 103 and 102</td></tr>
+<tr><td>ALiBi</td><td>Subtract slope × distance from each score.</td><td>1.731 against 1.499</td></tr>
+<tr><td>Choosing a scheme</td><td>RoPE: distance in the score, nothing learned; breaks past the trained length (middle pairs meet new angles) unless stretched.</td><td>wren: RoPE 1.795, learned 1.840, NoPE 1.889</td></tr>
+<tr><td>What position does once trained</td><td>Learned rows: near positions alike, short range. RoPE in the guest: fast pairs say where, slow pairs say what (one model, 18 heads).</td><td>previous-token heads 0.68 to 0.02 without the fast pairs; copying heads 0.81 to 0.07 without the slow</td></tr>
+</table></div>
+<details class="l5-why"><summary>Other words from this lesson</summary><p>A token's position is its place in the text, counted from 1; NoPE is no position signal, only the mask; a linear probe is a linear regression that reads a quantity out of a model's vectors; relative position is how far back a key stands from the query; a pair's frequency is how fast it turns, and the base sets the speeds; fast, middle and slowest pairs are sorted by section 3's rule; a slope is an ALiBi head's penalty per position of distance; the trained length is the longest text seen in training; a previous-token head looks at the token just before.</p></details>
+<p><b>You can now</b> answer the opening question, work each scheme by hand, write RoPE in PyTorch, say which scheme robin and the guest use, and say what fast, middle and slowest pairs do.</p>
+<h3>What is still open</h3>
+<p>A model writing text keeps every past token's keys and values in every block, a lot of memory with many heads. <a href="https://app.notion.com/p/3fd5c17b0d0d8120859ecc2d0236e846" target="_blank" rel="noopener noreferrer">Lesson 6, Cheaper attention</a>, shares them between heads (GQA) or squeezes them (MLA), and shows why MLA keeps a separate small key for RoPE.</p>
+</section>
+</div>
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<style>
+#t-adv .pe-nl,#t-past .pe-nl,#t-spec .pe-nl{display:inline-block;font-style:normal;font-size:11px;line-height:1.35;font-weight:600;border-radius:4px;padding:0 4px;margin:0 2px;border:1px solid currentColor;vertical-align:1px;white-space:nowrap}
 .pe-nl.m{color:var(--good)}.pe-nl.v{color:var(--c4)}.pe-nl.d{color:var(--c5)}.pe-nl.i{color:var(--c3)}.pe-nl.u{color:var(--bad)}.pe-nl.n{color:var(--mute)}
-#t-read .co.pe-corr{border-left-color:var(--bad)}#t-read .co.pe-corr .t{color:var(--bad)}
-#t-read .an-ctl,#t-past .an-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:8px 0}
-#t-read .an-ctl input[type=range],#t-past .an-ctl input[type=range]{flex:1 1 120px;width:auto;min-width:0}
-#t-read .an-ctl select,#t-past .an-ctl select{padding:3px 6px}#t-read .an-play,#t-past .an-play{min-width:6.4em}
-#t-read .an-cap,#t-past .an-cap{min-height:6.6em;border-left:3px solid var(--acc);padding:2px 0 2px 10px;margin:8px 0}
-#t-read .an-cap .t,#t-past .an-cap .t{font-weight:600;font-size:14px}#t-read .an-cap p,#t-past .an-cap p{margin:2px 0;font-size:13.5px}
-#t-read .an-cnt,#t-past .an-cnt,.pe-out{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:6px;margin:6px 0}
-#t-read .an-cnt .stat .v,#t-past .an-cnt .stat .v,.pe-out .stat .v{font-size:15.5px}
+#t-adv .co.pe-corr{border-left-color:var(--bad)}#t-adv .co.pe-corr .t{color:var(--bad)}
+#t-adv .an-ctl,#t-past .an-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:8px 0}
+#t-adv .an-ctl input[type=range],#t-past .an-ctl input[type=range]{flex:1 1 120px;width:auto;min-width:0}
+#t-adv .an-ctl select,#t-past .an-ctl select{padding:3px 6px}#t-adv .an-play,#t-past .an-play{min-width:6.4em}
+#t-adv .an-cap,#t-past .an-cap{min-height:6.6em;border-left:3px solid var(--acc);padding:2px 0 2px 10px;margin:8px 0}
+#t-adv .an-cap .t,#t-past .an-cap .t{font-weight:600;font-size:14px}#t-adv .an-cap p,#t-past .an-cap p{margin:2px 0;font-size:13.5px}
+#t-adv .an-cnt,#t-past .an-cnt,.pe-out{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:6px;margin:6px 0}
+#t-adv .an-cnt .stat .v,#t-past .an-cnt .stat .v,.pe-out .stat .v{font-size:15.5px}
 .pe-modes{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}
 .pe-modes button{font-size:12.5px;padding:3px 9px;border-radius:99px}.pe-modes button:disabled{opacity:.4;cursor:not-allowed}
 .pe-modes button.on{background:var(--acc2);border-color:var(--acc);font-weight:600}
@@ -239,37 +486,39 @@ table.pe-wide{min-width:760px}
 .pe-pr .opts button.wrong{border-color:var(--bad);color:var(--bad)}
 .pe-pr .ans{font-size:13.5px;border-left:3px solid var(--good);padding:2px 0 2px 10px}
 .pe-pr .skip{font-size:12px}
-#t-read dfn{font-style:normal;font-weight:600;border-bottom:1px dotted var(--mute)}
+#t-adv dfn{font-style:normal;font-weight:600;border-bottom:1px dotted var(--mute)}
 .pe-txt{font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;background:var(--soft);border-radius:6px;padding:6px 9px;margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}
 .pe-iq summary{font-weight:600}
 #pe-runsT{min-width:900px}#pe-runsT td:last-child{min-width:320px}#pe-pcT td:first-child{min-width:150px}
-#t-read p code,#t-read li code,#t-read td code,#t-read .co code,#t-read .b code,#t-past p code,#t-spec p code,#t-spec td code{overflow-wrap:anywhere;word-break:break-word}
-#t-read .core{font-size:16.5px;line-height:1.5;border-left:4px solid var(--acc);padding:4px 0 4px 12px;margin:10px 0}
-#t-read .terms{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;font-size:13.5px;margin:6px 0}
-#t-read .terms dt{font-weight:600}#t-read .terms dd{margin:0}
-@media (max-width:520px){#t-read .terms{grid-template-columns:minmax(0,1fr)}#t-read .terms dd{margin:0 0 4px}}
-#t-read .hl{color:var(--acc);font-weight:600}
-#t-read .hero{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:10px 0}
-#t-read .hero h4,#t-read .card h4{margin:0 0 4px;font-size:14.5px}
-#t-read details.dp{border:1px solid var(--line);border-radius:8px;margin:10px 0;background:var(--bg)}
-#t-read details.dp>summary{cursor:pointer;padding:7px 12px;font-size:14px;font-weight:600}
-#t-read details.dp>summary .mute{font-weight:400}
-#t-read details.dp>.b{padding:0 12px 10px}
-#t-read .pe-pa-txt{font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;background:var(--soft);border-radius:6px;padding:6px 9px;margin:4px 0 2px;white-space:pre-wrap;overflow-wrap:anywhere;min-height:3.2em}
-#t-read .pe-pa-txt .p{color:var(--mute)}
-#t-read .pe-pa-row{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;margin:4px 0}
-#t-read .pe-pa-k{font-size:12.5px;color:var(--mute)}
-#t-read .pe-ls{display:grid;grid-template-columns:9.5em minmax(0,1fr);gap:4px 10px;align-items:center;font-size:13px;margin:6px 0}
-#t-read .pe-ls .nm{font-weight:600}#t-read .pe-ls .nt{grid-column:2;font-size:12px;color:var(--mute);margin:-3px 0 4px}
-@media (max-width:520px){#t-read .pe-ls{grid-template-columns:minmax(0,1fr)}#t-read .pe-ls .nt{grid-column:1}}
+#t-adv p code,#t-adv li code,#t-adv td code,#t-adv .co code,#t-adv .b code,#t-past p code,#t-spec p code,#t-spec td code{overflow-wrap:anywhere;word-break:break-word}
+#t-adv .core{font-size:16.5px;line-height:1.5;border-left:4px solid var(--acc);padding:4px 0 4px 12px;margin:10px 0}
+#t-adv .terms{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;font-size:13.5px;margin:6px 0}
+#t-adv .terms dt{font-weight:600}#t-adv .terms dd{margin:0}
+@media (max-width:520px){#t-adv .terms{grid-template-columns:minmax(0,1fr)}#t-adv .terms dd{margin:0 0 4px}}
+#t-adv .hl{color:var(--acc);font-weight:600}
+#t-adv .hero{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:10px 0}
+#t-adv .hero h4,#t-adv .card h4{margin:0 0 4px;font-size:14.5px}
+#t-adv details.dp{border:1px solid var(--line);border-radius:8px;margin:10px 0;background:var(--bg)}
+#t-adv details.dp>summary{cursor:pointer;padding:7px 12px;font-size:14px;font-weight:600}
+#t-adv details.dp>summary .mute{font-weight:400}
+#t-adv details.dp>.b{padding:0 12px 10px}
+#t-adv .pe-pa-txt{font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;background:var(--soft);border-radius:6px;padding:6px 9px;margin:4px 0 2px;white-space:pre-wrap;overflow-wrap:anywhere;min-height:3.2em}
+#t-adv .pe-pa-txt .p{color:var(--mute)}
+#t-adv .pe-pa-row{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;margin:4px 0}
+#t-adv .pe-pa-k{font-size:12.5px;color:var(--mute)}
+#t-adv .pe-ls{display:grid;grid-template-columns:9.5em minmax(0,1fr);gap:4px 10px;align-items:center;font-size:13px;margin:6px 0}
+#t-adv .pe-ls .nm{font-weight:600}#t-adv .pe-ls .nt{grid-column:2;font-size:12px;color:var(--mute);margin:-3px 0 4px}
+@media (max-width:520px){#t-adv .pe-ls{grid-template-columns:minmax(0,1fr)}#t-adv .pe-ls .nt{grid-column:1}}
 </style>
-<nav class="nav" id="rd-nav">
-<a href="#pe-over">The idea</a><a href="#pe-why">Why positions</a><a href="#pe-abs">Four answers</a><a href="#pe-rope">RoPE</a><a href="#pe-base">Base and variants</a><a href="#pe-meas">Measured here</a><a href="#pe-break">Past the length</a><a href="#pe-ext">Stretching RoPE</a><a href="#pe-buy">What each buys</a><a href="#pe-recipe">Recipes</a><a href="#pe-beyond">Beyond RoPE</a><a href="#pe-depth">Depth</a>
+<nav class="nav" id="adv-nav">
+<a href="#pe-over">A0 The idea</a><a href="#pe-why">A1 Why positions</a><a href="#pe-abs">A2 Four answers</a><a href="#pe-rope">A3 RoPE</a><a href="#pe-base">A4 Base and variants</a><a href="#pe-meas">A5 Measured here</a><a href="#pe-break">A6 Past the length</a><a href="#pe-ext">A7 Stretching RoPE</a><a href="#pe-buy">A8 What each buys</a><a href="#pe-recipe">A9 Recipes</a><a href="#pe-beyond">A10 Beyond RoPE</a><a href="#pe-depth">A11 Depth</a>
 </nav>
+<div class="deepnote" id="adv-intro"><b>Advanced: the older page on position, whole.</b> Written for a reader who already knows the basics, it goes further than the lesson in the Reading tab: A1 extends lesson section 1 (a permutation test and a probe on the topic's tiny GPT); A2 and A3 extend sections 2 to 4 (six schemes on one query, T5's buckets, RoPE's pairing layouts); A4 reads the base and the variants from 74 configs (partial, decoupled and multimodal RoPE, layers with no positions); A5 is section 5's comparison on an older tiny GPT; A6 to A9 are what breaks past the trained length and the ways to stretch RoPE, which lesson 7, Long context, teaches from zero; A10 newer schemes; A11 mistakes and design questions. Its tiny GPT is an earlier model of the topic (Apple M1 Pro runs), so its numbers differ from the lesson's wren.</div>
+
 
 <div class="s3sp"><div class="s3R"><div id="stg-hero"></div></div><div class="s3L">
 <section id="pe-over">
-<h2 style="margin-top:14px">The idea in one screen</h2>
+<h2 style="margin-top:14px">A0. The idea in one screen</h2>
 <p class="core">Attention is blind to order, so position has to be put in. Nearly every open model does it with <b>RoPE</b>: each pair of query and key dimensions is turned by position × its own frequency, so a score depends only on the distance between two tokens. Its <span class="hl">slow pairs</span>, whose period is longer than the trained length, are what break past that length, and every context-extension method (PI, NTK, YaRN, Llama 3) is a rule for slowing them down.</p>
 <p class="sxh">Fig. 1, step by step: RoPE is a bank of clocks</p>
 <ol class="sx" id="sx-hero">
@@ -277,7 +526,7 @@ table.pe-wide{min-width:760px}
 <li><b>Training covers 256 tokens.</b> Shaded is every angle a pair reached in training: pairs 0 to 6 turn at least once within 256 tokens (full disc, blue), so they have seen every angle; pairs 7 to 15 only cover a wedge (green), pair 15 just 2.6 degrees.</li>
 <li><b>Distance 300, just past the trained 256.</b> All nine slow pairs point outside their wedges (orange), at angles no training example produced, while the fast pairs point at angles they have seen many times. The scores those slow pairs feed are untested.</li>
 <li><b>YaRN ×8 slows the slow dials.</b> The tiny GPT's own scaling divides the frequency of pairs 7 to 15 by 8 (÷ above each dial), ramps pairs 1 to 6 between ÷1.14 and ÷4 and keeps pair 0: at distance 300 every hand is back inside the angles it learned.</li>
-<li><b>And at 2,048, eight times the trained length,</b> every hand is still inside. That is all a context-extension method does; section 8 measures what it buys on real text.</li>
+<li><b>And at 2,048, eight times the trained length,</b> every hand is still inside. That is all a context-extension method does; section A8 measures what it buys on real text.</li>
 </ol>
 <p><b>You need:</b> what attention computes (scores <b>q</b> · <b>k</b>, a softmax, a weighted sum of values) and what a KV cache holds: <a href="https://app.notion.com/p/3fd5c17b0d0d8174980ddde4a20c7b3c" target="_blank" rel="noopener noreferrer">Attention: what a word looks for and what it brings back</a> (the cache in <a href="https://app.notion.com/p/3fd5c17b0d0d8174980ddde4a20c7b3c#tz-s9" target="_blank" rel="noopener noreferrer">section A9 of its Advanced tab</a>) or the root <a href="https://app.notion.com/p/3fd5c17b0d0d8172b490dc9f9ac281df" target="_blank" rel="noopener noreferrer">Topic: llm-architecture</a>. This page owns position schemes and RoPE scaling; MLA's decoupled RoPE key is taught on <a href="https://app.notion.com/p/3fd5c17b0d0d8120859ecc2d0236e846" target="_blank" rel="noopener noreferrer">Attention variants</a>, KV memory and effective context on <a href="https://app.notion.com/p/3fd5c17b0d0d81059ee1ce20c0326dc5" target="_blank" rel="noopener noreferrer">Long context</a>, the RoPE paper itself on <a href="https://app.notion.com/p/3c65c17b0d0d81cfa5e9f54459720098" target="_blank" rel="noopener noreferrer">RoFormer</a>.</p>
 <dl class="terms">
@@ -301,11 +550,11 @@ table.pe-wide{min-width:760px}
 <tr data-s="rope"><td>RoPE</td><td>Rotates each pair of query and key dimensions by position × frequency, in every layer</td><td>No</td><td>Slow pairs meet unseen angles; fixed by RoPE scaling</td><td class="num" data-c="v"></td><td class="num" data-c="far"></td><td><b data-pe-census="rope"></b> of the <b data-pe-census="all"></b> configs</td></tr>
 <tr data-s="nope"><td>NoPE</td><td>Nothing; the causal mask is the only order signal</td><td>No</td><td>No angles to break, but attention past the trained length is still untrained</td><td class="num" data-c="v"></td><td class="num" data-c="far"></td><td>Some layers of Llama 4, SmolLM3, Command A; all attention layers of Nemotron-H, Granite 4.0-H, Kimi Linear and K3</td></tr>
 </tbody></table></div>
-<p class="small mute">Measured columns: the topic's tiny GPT (6 layers, 256 wide, 1,500 steps on 12.3M TinyStories tokens at context 256, seed 0, equal budgets, only the position scheme changed), Apple M1 Pro, 2026-10-18 (section 5). A gap of a few hundredths is within seed noise. The last column counts the configs read by this page's census (src/census/census.py); "RoPE" includes partial and decoupled RoPE.</p></div></details>
+<p class="small mute">Measured columns: the topic's tiny GPT (6 layers, 256 wide, 1,500 steps on 12.3M TinyStories tokens at context 256, seed 0, equal budgets, only the position scheme changed), Apple M1 Pro, 2026-10-18 (section A5). A gap of a few hundredths is within seed noise. The last column counts the configs read by this page's census (src/census/census.py); "RoPE" includes partial and decoupled RoPE.</p></div></details>
 
 <div class="s3sp"><div class="s3R"><div id="stg-why"></div></div><div class="s3L">
 <section id="pe-why">
-<h2>1. Why attention needs positions at all</h2>
+<h2>A1. Why attention needs positions at all</h2>
 <p>A head scores the token at <i>i</i> against every key <i>j</i> with <i>s<sub>ij</sub></i> = <b>q</b><sub><i>i</i></sub> · <b>k</b><sub><i>j</i></sub> / √<i>d</i>, and <b>q</b>, <b>k</b>, <b>v</b> are linear maps of each token's vector, which says nothing about where the token is. Shuffle the inputs and the outputs shuffle the same way: attention is <dfn>permutation-equivariant</dfn>, so "Roxy climbed the hill" and "the hill climbed Roxy" are the same bag of vectors. <b>The causal mask leaks some order</b>: one layer still sees a set (shuffle tokens 0 to <i>i</i> − 1 and token <i>i</i>'s output is unchanged), but each earlier token saw a different prefix, so from the second layer on the stack can count. A decoder with no positions (NoPE) can learn order; a bidirectional encoder cannot.</p>
 <p><b>How a mask becomes a count, in the smallest case.</b> Let one value feature be 1 on the first token and 0 elsewhere, and let a head attend uniformly to everything the mask allows: at position 2 it averages three values and outputs 1/3, at position 3 it outputs 1/4. The output is one over the prefix length, which a later layer can read as a position (Kazemnejad et al.'s construction, made concrete in <a href="https://app.notion.com/p/4255c17b0d0d81008cccd22f086c348a" target="_blank" rel="noopener noreferrer">Raschka's walkthrough</a>). The probe below measures what this predicts.</p>
 <p><b>Where the model keeps position.</b> Fit a linear probe (ridge regression) from the residual stream after each block to the absolute position 0 to 255, on windows the probe never saw: R<sup>2</sup> = 1 means position is written in plainly, 0 that a linear readout cannot find it.</p>
@@ -325,7 +574,7 @@ table.pe-wide{min-width:760px}
 </div></div>
 <div class="s3sp"><div class="s3R"><div id="stg-abs"></div></div><div class="s3L">
 <section id="pe-abs">
-<h2>2. Four answers: add a vector, bias the score, rotate, or nothing</h2>
+<h2>A2. Four answers: add a vector, bias the score, rotate, or nothing</h2>
 <p>An <b>absolute</b> scheme adds a position vector <b>p</b><sub><i>m</i></sub> to the token's embedding once, <b>x</b><sub><i>m</i></sub> = <b>e</b>(token<sub><i>m</i></sub>) + <b>p</b><sub><i>m</i></sub>, and position must survive in the residual stream. A <b>relative bias</b> adds a number that depends on the distance to every attention score, in every layer. <b>RoPE</b> rotates queries and keys so the dot product itself depends on the distance. <b>NoPE</b> adds nothing.</p>
 <p class="sxh">Fig. 3, step by step: one pair of tokens, four lanes</p>
 <ol class="sx" id="sx-abs">
@@ -391,7 +640,7 @@ table.pe-wide{min-width:760px}
 
 <div class="s3sp"><div class="s3R"><div id="stg-rope"></div></div><div class="s3L">
 <section id="pe-rope">
-<h2>3. RoPE from zero: position as a rotation</h2>
+<h2>A3. RoPE from zero: position as a rotation</h2>
 <p>We want a score that depends on how far apart two tokens are and not where the pair sits, with no parameters, without touching the values, and with keys that can still be computed once and cached. Rotary position embedding (<a href="https://app.notion.com/p/3c65c17b0d0d81cfa5e9f54459720098" target="_blank" rel="noopener noreferrer">RoFormer</a>, Su et al. 2021) gets all four by <b>rotating</b> each query and key instead of adding a vector.</p>
 <p class="sxh">Fig. 4, step by step: one pair, then a whole head</p>
 <ol class="sx" id="sx-rope">
@@ -408,7 +657,7 @@ table.pe-wide{min-width:760px}
 </section>
 </div></div>
 <section id="pe-rope-b">
-<p><b>A whole head is a bank of clocks.</b> Split each query and key of a head (dimension <i>d</i>) into <i>d</i>/2 pairs and give pair <i>i</i> its own speed. In the tiny GPT (head 32, base 10,000) there are 16 pairs: pair 0 turns once every 6.3 tokens, pair 6 once every 199, pair 7 once every 353 and pair 15 once every 35,333. Within the 256-token training window pairs 0 to 6 go round at least once, so the model has seen every angle they can take; pairs 7 to 15 only covered a wedge, pair 15 just 2.6 degrees. Fast pairs resolve neighbouring tokens, slow pairs measure long distances, and that split, 7 fast and 9 slow, is Fig. 1 at the top and the whole story of section 6. At Llama 3's shape (<i>d</i> = 128, base 500,000) the spectrum runs from pair 0 at 1 radian per token (a turn every 6.3 tokens) to pair 63 at 2.46 × 10<sup>−6</sup> radians per token (a turn every 2.56 million tokens).</p>
+<p><b>A whole head is a bank of clocks.</b> Split each query and key of a head (dimension <i>d</i>) into <i>d</i>/2 pairs and give pair <i>i</i> its own speed. In the tiny GPT (head 32, base 10,000) there are 16 pairs: pair 0 turns once every 6.3 tokens, pair 6 once every 199, pair 7 once every 353 and pair 15 once every 35,333. Within the 256-token training window pairs 0 to 6 go round at least once, so the model has seen every angle they can take; pairs 7 to 15 only covered a wedge, pair 15 just 2.6 degrees. Fast pairs resolve neighbouring tokens, slow pairs measure long distances, and that split, 7 fast and 9 slow, is Fig. 1 at the top and the whole story of section A6. At Llama 3's shape (<i>d</i> = 128, base 500,000) the spectrum runs from pair 0 at 1 radian per token (a turn every 6.3 tokens) to pair 63 at 2.46 × 10<sup>−6</sup> radians per token (a turn every 2.56 million tokens).</p>
 <div class="fm"><div class="eq">θ<sub><i>i</i></sub> = base<sup>−2<i>i</i>/<i>d</i></sup>, &nbsp; λ<sub><i>i</i></sub> = 2π / θ<sub><i>i</i></sub> = 2π · base<sup>2<i>i</i>/<i>d</i></sup> tokens, &nbsp; ⟨<i>R<sub>m</sub></i><b>q</b>, <i>R<sub>n</sub></i><b>k</b>⟩ = ⟨<b>q</b>, <i>R</i><sub><i>n</i>−<i>m</i></sub><b>k</b>⟩</div>
 <dl><dt>R<sub>m</sub></dt><dd>the block-diagonal rotation for position <i>m</i>: pair <i>i</i> turned by <i>m</i>θ<sub><i>i</i></sub></dd><dt>base</dt><dd>10,000 in the paper and the tiny GPT; 500,000 in Llama 3; 1,000,000 in Qwen3; up to 10<sup>11</sup> in the configs read below</dd></dl></div>
 <div class="pe-pr" id="pe-dr2"><div class="q">Predict: Llama 3.1 8B has 64 pairs, base 500,000, and was pretrained at 8,192 tokens. How many of its pairs completed at least one full turn within 8,192 tokens?</div>
@@ -431,8 +680,8 @@ table.pe-wide{min-width:760px}
 </section>
 <div class="s3sp"><div class="s3L">
 <section id="pe-base">
-<h2>4. The base and the variants, read from the configs</h2>
-<p>A larger base slows every pair except pair 0, so more pairs stay informative across a long window. Xiong et al. found Llama 2's base of 10,000 decayed attention too strongly beyond 4,000 to 6,000 tokens and proposed "increasing the 'base frequency b' of RoPE from 10,000 to 500,000", called adjusted base frequency, ABF (<a href="https://arxiv.org/abs/2309.16039" target="_blank" rel="noopener noreferrer">Xiong et al. §4.1</a>); Llama 3 pretrains with 500,000 (<a href="https://app.notion.com/p/3c65c17b0d0d81aca58ccb9d720b474e" target="_blank" rel="noopener noreferrer">Llama 3 page</a>), and Qwen3 raises 10,000 to 1,000,000 for its long-context stage (<a href="https://app.notion.com/p/3c65c17b0d0d81a19006e6b096a6e14b" target="_blank" rel="noopener noreferrer">Qwen3 page</a>). This is a pretraining choice, not the NTK-aware scaling of section 7, although both change the base.</p>
+<h2>A4. The base and the variants, read from the configs</h2>
+<p>A larger base slows every pair except pair 0, so more pairs stay informative across a long window. Xiong et al. found Llama 2's base of 10,000 decayed attention too strongly beyond 4,000 to 6,000 tokens and proposed "increasing the 'base frequency b' of RoPE from 10,000 to 500,000", called adjusted base frequency, ABF (<a href="https://arxiv.org/abs/2309.16039" target="_blank" rel="noopener noreferrer">Xiong et al. §4.1</a>); Llama 3 pretrains with 500,000 (<a href="https://app.notion.com/p/3c65c17b0d0d81aca58ccb9d720b474e" target="_blank" rel="noopener noreferrer">Llama 3 page</a>), and Qwen3 raises 10,000 to 1,000,000 for its long-context stage (<a href="https://app.notion.com/p/3c65c17b0d0d81a19006e6b096a6e14b" target="_blank" rel="noopener noreferrer">Qwen3 page</a>). This is a pretraining choice, not the NTK-aware scaling of section A7, although both change the base.</p>
 <p><b>Read a config's position line in 30 seconds.</b> (1) Is there RoPE at all: <code>rope_theta</code> or <code>rope_parameters</code>, but check the modeling code of hybrids, where the field can be present and unused. (2) How many dimensions rotate: <code>head_dim</code> × <code>partial_rotary_factor</code>, or <code>qk_rope_head_dim</code> for MLA, or <code>rotary_dim</code>. (3) Which layers: <code>layer_types</code>, <code>no_rope_layers</code>, <code>no_rope_layer_interval</code>, per-layer-type <code>rope_parameters</code>. (4) Scaling: <code>rope_scaling</code> or <code>rope_parameters.rope_type</code> with its factor and <code>original_max_position_embeddings</code>, the length the model was actually pretrained at; <code>max_position_embeddings</code> is a ceiling, not the trained length (Qwen3's configs say 40,960 for a 32,768-token native window; MiniMax-M1's says 10,240,000).</p>
 <div class="co"><div class="t">transformers 5 renamed the field</div>From transformers 5, configs are standardised to <code>rope_parameters</code>, a dict holding <code>rope_type</code>, <code>rope_theta</code>, <code>factor</code> and the rest (nested per layer type for Gemma 4); old <code>rope_theta</code> and <code>rope_scaling</code> fields are still read and moved into it (<code>RotaryEmbeddingConfigMixin.standardize_rope_params</code> in transformers <span data-pe-ver></span> modeling_rope_utils.py). Code that reads <code>config.rope_scaling</code> directly gets the old field or nothing.</div>
 </section></div><div class="s3R"><div class="s3side">
@@ -483,7 +732,7 @@ table.pe-wide{min-width:760px}
 <tr><td>SmolLM3-3B<br><span class="pe-lstrip" data-m="smollm3"></span></td><td>RoPE removed "from every 4th layer"; all layers attend fully</td><td><code>no_rope_layer_interval 4</code>, <code>rope_theta 5000000</code></td><td><a href="https://huggingface.co/blog/smollm3" target="_blank" rel="noopener noreferrer">blog</a>, <a href="https://huggingface.co/HuggingFaceTB/SmolLM3-3B/blob/main/config.json" target="_blank" rel="noopener noreferrer">config</a></td></tr>
 <tr><td>Mistral Large 3 (MLA)</td><td>A 64-dimension decoupled RoPE key, YaRN ×36 from 8,192 with its temperature switched off, plus a Llama 4 style query scale 1 + 0.1 ln(1 + ⌊<i>p</i>/8192⌋), 1.358 at its last position 294,911 (the formula as transformers <span data-pe-ver></span> applies the same field for Ministral 3, <span data-pe-file="llama4_scaling"></span>)</td><td><code>qk_rope_head_dim 64</code>, <code>yarn</code>: <code>factor 36</code>, <code>apply_scale false</code>; <code>llama_4_scaling</code>: <code>beta 0.1</code></td><td><a href="https://huggingface.co/mistralai/Mistral-Large-3-675B-Instruct-2512/blob/main/config.json" target="_blank" rel="noopener noreferrer">params (config.json)</a></td></tr>
 <tr><td>Kimi K3<br><span class="pe-lstrip" data-m="kimik3"></span></td><td>No RoPE in any layer: 24 MLA layers run with <code>mla_use_nope</code>, and the 69 Kimi Delta Attention (linear) layers order tokens by their recurrence</td><td><code>mla_use_nope true</code>, <code>linear_attn_config.full_attn_layers</code> (24 of 93)</td><td><a href="https://huggingface.co/moonshotai/Kimi-K3/blob/main/config.json" target="_blank" rel="noopener noreferrer">config</a></td></tr>
-<tr><td>Nemotron-H, Nemotron 3 Super, Granite 4.0-H, Jamba</td><td>No positions in the few attention layers; the Mamba layers carry order. Nemotron 3 Super's config still carries <code>rope_theta 10000</code>, but transformers <span data-pe-ver></span>'s modeling_nemotron_h.py defines <code>apply_rotary_pos_emb</code> and never calls it (Jamba's file the same); Granite says so directly.</td><td>Nemotron: <code>rope_theta 10000</code> (unused); Granite: <code>position_embedding_type "nope"</code></td><td><a href="https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16/blob/main/config.json" target="_blank" rel="noopener noreferrer">Nemotron 3 Super config</a>, <a href="https://huggingface.co/ibm-granite/granite-4.0-h-small/blob/main/config.json" target="_blank" rel="noopener noreferrer">Granite config</a>; detail on <a href="https://app.notion.com/p/3fd5c17b0d0d8142bc9ecac1fc366966" target="_blank" rel="noopener noreferrer">Beyond attention</a></td></tr>
+<tr><td>Nemotron-H, Nemotron 3 Super, Granite 4.0-H, Jamba</td><td>No positions in the few attention layers; the Mamba layers carry order. Nemotron 3 Super's config still carries <code>rope_theta 10000</code>, but transformers <span data-pe-ver></span>'s modeling_nemotron_h.py defines <code>apply_rotary_pos_emb</code> and never calls it (Jamba's file the same); Granite says so directly.</td><td>Nemotron: <code>rope_theta 10000</code> (unused); Granite: <code>position_embedding_type "nope"</code></td><td><a href="https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16/blob/main/config.json" target="_blank" rel="noopener noreferrer">Nemotron 3 Super config</a>, <a href="https://huggingface.co/ibm-granite/granite-4.0-h-small/blob/main/config.json" target="_blank" rel="noopener noreferrer">Granite config</a>; detail on <a href="https://app.notion.com/p/3fd5c17b0d0d8142bc9ecac1fc366966" target="_blank" rel="noopener noreferrer">Fixed-size memory</a></td></tr>
 </tbody></table></div>
 </div></details>
 <details class="dp"><summary>The trend in one curated gallery, as of 9 November 2026 <span class="mute">(dated reading)</span></summary><div class="b">
@@ -492,10 +741,10 @@ table.pe-wide{min-width:760px}
 </section>
 <div class="s3sp"><div class="s3L">
 <section id="pe-meas">
-<h2>5. Measured here: five schemes on the tiny GPT, equal budgets</h2>
+<h2>A5. Measured here: five schemes on the tiny GPT, equal budgets</h2>
 <p>The topic's tiny GPT trained five times changing only <code>pos</code>: learned, sinusoidal, ALiBi, NoPE and RoPE (base 10,000), same seed and batches, plus the sinusoidal model with its token embeddings × 16 and a second seed for RoPE and learned.</p>
 <p data-pe-txt="runs_read"></p>
-<p>At 12.3M tokens and 5.8M parameters this ordering is weak evidence about large models. What transfers is what each scheme does once the input is longer than anything it saw, which depends on its arithmetic and not on scale: sections 6 to 8.</p>
+<p>At 12.3M tokens and 5.8M parameters this ordering is weak evidence about large models. What transfers is what each scheme does once the input is longer than anything it saw, which depends on its arithmetic and not on scale: sections A6 to A8.</p>
 </section>
 </div><div class="s3R"><div class="s3side">
 <div class="card" id="pe-runs">
@@ -510,10 +759,10 @@ table.pe-wide{min-width:760px}
 
 <div class="s3sp"><div class="s3R"><div id="stg-past"></div></div><div class="s3L">
 <section id="pe-break">
-<h2>6. What breaks past the trained length</h2>
+<h2>A6. What breaks past the trained length</h2>
 <p>A model trained on length <i>L</i> has seen relative distances below <i>L</i> only, so pair <i>i</i> has seen angles from 0 to <i>L</i>θ<sub><i>i</i></sub>. A <b>fast pair</b> (wavelength shorter than <i>L</i>) has gone round, often many times, and every angle it meets later is familiar. A <span class="hl">slow pair</span> (wavelength longer than <i>L</i>) has only covered a wedge; the first distance beyond <i>L</i> pushes it to angles no training example produced, and the scores it feeds are untested. Position Interpolation's authors describe the result as "catastrophically high attention scores that completely ruin the self-attention mechanism" (<a href="https://arxiv.org/abs/2306.15595" target="_blank" rel="noopener noreferrer">Chen et al. 2023</a>); ALiBi's authors measured rotary models gaining for only 100 to 200 tokens past their training length (<a href="https://arxiv.org/abs/2108.12409" target="_blank" rel="noopener noreferrer">Press et al. §2</a>). Relative does not mean unbounded.</p>
 <div class="co pe-corr"><div class="t">Correction to the old page</div>It said RoPE fails past <i>L</i> "because high-frequency dims see unseen rotation angles". It is the other way round: the low-frequency pairs, whose wavelength exceeds <i>L</i>, are pushed into unseen angles, which is why YaRN leaves high frequencies alone and interpolates the low ones fully (<a href="https://arxiv.org/abs/2309.00071" target="_blank" rel="noopener noreferrer">YaRN §3.2</a>). High frequencies matter for the opposite reason: squeezing them (as Position Interpolation does) blurs neighbouring tokens. On the tiny GPT the slow pairs are pairs 7 to 15, wavelengths 353 to 35,333 tokens.</div>
-<p>Fig. 5 runs one config through growing distances, first inside <i>L</i>, then out to the config's own target <i>s</i> × <i>L</i>, with plain RoPE (the method being replaced); Fig. 6 in section 7 holds that distance and applies each extension. Each dial is one pair: shaded is every angle it reached in training, the hand its angle now, orange outside the wedge; under it, its wavelength and its angle now against the largest one training produced. The strip in front shows all pairs, fastest on the left.</p>
+<p>Fig. 5 runs one config through growing distances, first inside <i>L</i>, then out to the config's own target <i>s</i> × <i>L</i>, with plain RoPE (the method being replaced); Fig. 6 in section A7 holds that distance and applies each extension. Each dial is one pair: shaded is every angle it reached in training, the hand its angle now, orange outside the wedge; under it, its wavelength and its angle now against the largest one training produced. The strip in front shows all pairs, fastest on the left.</p>
 <div class="s3chips" id="pe-pastC" role="group" aria-label="Config for Fig. 5"></div>
 <p class="sxh">Fig. 5, step by step: plain RoPE from inside L to s × L</p>
 <ol class="sx" id="sx-past">
@@ -524,7 +773,7 @@ table.pe-wide{min-width:760px}
 <li><b><span data-pp="d4">18,820</span> tokens:</b> <span data-pp="u4">25</span> pairs out of range. A slow pair whose angle has wrapped round into its wedge again counts as seen, so the count can dip.</li>
 <li><b><span data-pp="d5">28,526</span> tokens:</b> <span data-pp="u5">25</span> out of range.</li>
 <li><b><span data-pp="d6">43,238</span> tokens:</b> <span data-pp="u6">24</span> out of range.</li>
-<li><b>The config's own target, <i>s</i> × <i>L</i> = <span data-pp="sL">65,536</span>.</b> <span data-pp="u7">24</span> pairs at unseen angles, every slow pair turned about <span data-pp="s">8</span> times its trained angle: these are the pairs every method of section 7 slows down.</li>
+<li><b>The config's own target, <i>s</i> × <i>L</i> = <span data-pp="sL">65,536</span>.</b> <span data-pp="u7">24</span> pairs at unseen angles, every slow pair turned about <span data-pp="s">8</span> times its trained angle: these are the pairs every method of section A7 slows down.</li>
 </ol>
 <p class="small mute">Frequencies from each config.json and the ports of Hugging Face's modeling_rope_utils.py, which agree with transformers <span data-pe-ver></span>'s own functions to <span data-pe-txt="hferr"></span> on every preset (src/code/hf_check.py; Dynamic NTK as the YaRN paper defines it). Eight steps: a quarter of <i>L</i>, half, the edge, then five steps growing geometrically to <i>s</i> × <i>L</i>; the static numbers in the steps are Llama 3.1 8B's, and the chips redo them for another config. Each pair is judged alone, on its angle modulo one turn: a slow pair whose angle has wrapped back into its wedge has seen that angle, but never together with the other pairs' angles at this distance, so the counts are a lower bound on what is new to the model, and they do not say how often an angle was trained.</p>
 </section>
@@ -532,13 +781,13 @@ table.pe-wide{min-width:760px}
 
 <div class="s3sp"><div class="s3R"><div id="stg-ext"></div></div><div class="s3L">
 <section id="pe-ext">
-<h2>7. Stretching RoPE: the context-extension methods</h2>
+<h2>A7. Stretching RoPE: the context-extension methods</h2>
 <p>Every method rewrites the frequencies θ<sub><i>i</i></sub> (equivalently, the positions they multiply) of a model that already uses RoPE, then usually fine-tunes briefly at the new length, with <i>s</i> = <i>L</i><sub>new</sub> / <i>L</i>:</p>
 <ul>
 <li><b>Position Interpolation (PI)</b>, Meta, June 2023: divide every position by <i>s</i>, so all angles stay inside the trained range. LLaMA 7B to 65B reached 32,768 tokens "within 1000 steps" of fine-tuning, with "minor degradation" on the original 2,048-token window, regressions of up to 2% on standard benchmarks (<a href="https://arxiv.org/abs/2306.15595" target="_blank" rel="noopener noreferrer">Chen et al.</a>). The cost: the fast pairs are slowed by <i>s</i> too, so neighbouring tokens look <i>s</i> times closer. Gemma 3 uses it: pretraining at 32K, then "a scaling factor of 8" on the global layers for 128K (<a href="https://arxiv.org/abs/2503.19786" target="_blank" rel="noopener noreferrer">Gemma 3 §5.3</a>); Hugging Face's type is <code>linear</code>.</li>
 <li><b>NTK-aware</b>, bloc97, June 2023: <b>raise the base</b> instead, <i>b</i>′ = <i>b</i> · <i>s</i><sup><i>d</i>/(<i>d</i>−2)</sup> (<a href="https://arxiv.org/abs/2309.00071" target="_blank" rel="noopener noreferrer">YaRN Eq. 16</a>), "scaling high frequencies less and low frequencies more": pair 0 is untouched and the slowest pair is slowed by exactly <i>s</i>. For the tiny GPT (<i>d</i> = 32) at <i>s</i> = 8, <i>b</i>′ = 91,896 (recompute.py). Good with no fine-tuning, but some pairs end slightly past their trained angles. <b>Dynamic NTK</b> (emozilla) sets <i>s</i> = max(1, <i>l</i>′/<i>L</i>) from the current length <i>l</i>′ at every step, so short inputs run unchanged.</li>
 <li><b>YaRN</b>, Peng et al., August 2023: keep pairs that turn more than β times within <i>L</i> (32 for Llama), divide by <i>s</i> those that turn less than α times (1), ramp between, and sharpen the logits with a temperature (formula below). It needed "10x less tokens and 2.5x less training steps than previous methods": Llama 2 7B and 13B were fine-tuned 400 steps at <i>s</i> = 16 (64K) and 200 more at <i>s</i> = 32, which then extrapolated to 128K (<a href="https://arxiv.org/abs/2309.00071" target="_blank" rel="noopener noreferrer">Peng et al.</a>). DeepSeek-V2, V3 and V4, Qwen3, gpt-oss, Olmo 3, Kimi K2 and Mistral Large 3 ship it in their configs, and SmolLM3 at inference.</li>
-<li><b>Llama 3 scaling</b> (the <code>llama3</code> rope type, July 2024): the same idea with boundaries set by wavelength. Pairs with a wavelength under <i>L</i>/4 = 2,048 tokens are kept, those over <i>L</i> = 8,192 are divided by 8, and a smooth blend covers those between: 29 kept, 6 blended, 29 divided in Llama 3.1 8B (recompute.py, from its <a href="https://huggingface.co/unsloth/Llama-3.1-8B-Instruct/blob/main/config.json" target="_blank" rel="noopener noreferrer">config</a> and <span data-pe-file="llama3"></span>). The Llama 3 paper does not describe this scaling; it describes the long-context stage (section 9).</li>
+<li><b>Llama 3 scaling</b> (the <code>llama3</code> rope type, July 2024): the same idea with boundaries set by wavelength. Pairs with a wavelength under <i>L</i>/4 = 2,048 tokens are kept, those over <i>L</i> = 8,192 are divided by 8, and a smooth blend covers those between: 29 kept, 6 blended, 29 divided in Llama 3.1 8B (recompute.py, from its <a href="https://huggingface.co/unsloth/Llama-3.1-8B-Instruct/blob/main/config.json" target="_blank" rel="noopener noreferrer">config</a> and <span data-pe-file="llama3"></span>). The Llama 3 paper does not describe this scaling; it describes the long-context stage (section A9).</li>
 <li><b>LongRoPE</b>, Microsoft, February 2024: one rescaling factor per pair, found by evolutionary search, extending "to an impressive 2048k tokens, with up to only 1k fine-tuning steps at within 256k training lengths" on LLaMA2 and Mistral (<a href="https://arxiv.org/abs/2402.13753" target="_blank" rel="noopener noreferrer">Ding et al.</a>). Phi-3-mini's 128K version uses it.</li>
 </ul>
 <div class="s3chips" id="pe-extC" role="group" aria-label="Config for Fig. 6"></div>
@@ -587,7 +836,7 @@ table.pe-wide{min-width:760px}
 <li><b>NTK-aware, worked.</b> For base 10,000, <i>d</i> = 128 and <i>s</i> = 4, <i>b</i>′ = 40,890. The original posts: <a href="https://www.reddit.com/r/LocalLLaMA/comments/14lz7j5/ntkaware_scaled_rope_allows_llama_models_to_have/" target="_blank" rel="noopener noreferrer">NTK-aware</a>, <a href="https://www.reddit.com/r/LocalLLaMA/comments/14mrgpr/dynamically_scaled_rope_further_increases/" target="_blank" rel="noopener noreferrer">dynamic</a> (Dynamic NTK as defined in <a href="https://arxiv.org/abs/2309.00071" target="_blank" rel="noopener noreferrer">YaRN §3.3</a>). Hugging Face's <code>dynamic</code> type uses a slightly different base, <i>b</i> · ((<i>s</i> <i>l</i>′/<i>L</i>) − (<i>s</i> − 1))<sup><i>d</i>/(<i>d</i>−2)</sup> (<span data-pe-file="dynamic"></span>).</li>
 <li><b>Phi-3's LongRoPE factors</b> (<a href="https://arxiv.org/abs/2404.14219" target="_blank" rel="noopener noreferrer">Phi-3 report §2</a>): 48 "long" factors from 1.07 to 64.76 and 48 "short" ones (1.10 to 3.05).</li>
 <li><b>LongRoPE in Hugging Face</b> picks the long factors only when the sequence is longer than the original 4,096 (<span data-pe-file="longrope"></span>); Phi-3 calls it "a long context version via LongRope". <b>LongRoPE2</b> (February 2025) blames the remaining failures on "insufficient training in higher RoPE dimensions", searches the factors with a "needle-driven" perplexity, and adds "mixed context window training" that keeps the original RoPE for short sequences; it extends LLaMA3-8B to a 128K effective length "while retaining over 98.5% of short-context performance, using only 10B tokens", 80 times fewer than Meta's own extension (<a href="https://arxiv.org/abs/2502.20082" target="_blank" rel="noopener noreferrer">Shang et al.</a>). LongRoPE also searches progressively, then readjusts at 8K to recover short-context quality.</li>
-<li><b>Log-length logit scalings, side by side.</b> With a reference length <i>L</i> and context <i>M</i>: Su (2021) multiplies every logit by log <i>M</i> / log <i>L</i>; the original Qwen's LogN applies the same factor only past <i>L</i>; <a href="https://arxiv.org/abs/2501.19399" target="_blank" rel="noopener noreferrer">Scalable-Softmax</a> learns the factor on log <i>M</i>; Llama 4's NoPE layers scale the query by 1 + 0.1 ln(⌊(<i>p</i>+1)/8192⌋ + 1) (section 4's table); and <a href="https://arxiv.org/abs/2501.15383" target="_blank" rel="noopener noreferrer">Qwen2.5-1M</a> (§5.1) applies YaRN's (0.1 ln <i>s</i> + 1)<sup>2</sup> with <i>s</i> defined as the inference length over the training length, so the factor follows the actual context instead of a fixed config value. In Alex Wang's simulation of random keys (sharpness 8 at <i>L</i> = 1,024, key size 64), plain softmax's interference reaches the signal near 1.2 million keys, while Su's and LogN's rules hold it at about 0.004 of the signal at 2 million and YaRN's at 5.9 × 10<sup>−5</sup> (recomputed from his released data on <a href="https://app.notion.com/p/4255c17b0d0d81988000c1782b7c61bf" target="_blank" rel="noopener noreferrer">our article page</a>).</li>
+<li><b>Log-length logit scalings, side by side.</b> With a reference length <i>L</i> and context <i>M</i>: Su (2021) multiplies every logit by log <i>M</i> / log <i>L</i>; the original Qwen's LogN applies the same factor only past <i>L</i>; <a href="https://arxiv.org/abs/2501.19399" target="_blank" rel="noopener noreferrer">Scalable-Softmax</a> learns the factor on log <i>M</i>; Llama 4's NoPE layers scale the query by 1 + 0.1 ln(⌊(<i>p</i>+1)/8192⌋ + 1) (section A4's table); and <a href="https://arxiv.org/abs/2501.15383" target="_blank" rel="noopener noreferrer">Qwen2.5-1M</a> (§5.1) applies YaRN's (0.1 ln <i>s</i> + 1)<sup>2</sup> with <i>s</i> defined as the inference length over the training length, so the factor follows the actual context instead of a fixed config value. In Alex Wang's simulation of random keys (sharpness 8 at <i>L</i> = 1,024, key size 64), plain softmax's interference reaches the signal near 1.2 million keys, while Su's and LogN's rules hold it at about 0.004 of the signal at 2 million and YaRN's at 5.9 × 10<sup>−5</sup> (recomputed from his released data on <a href="https://app.notion.com/p/4255c17b0d0d81988000c1782b7c61bf" target="_blank" rel="noopener noreferrer">our article page</a>).</li>
 <li><b>DeepSeek's temperature.</b> DeepSeek-V2 used 0.0707 instead of 0.1 (√<i>t</i> = 0.0707 ln <i>s</i> + 1, chosen "aiming at minimizing the perplexity", <a href="https://arxiv.org/abs/2405.04434" target="_blank" rel="noopener noreferrer">DeepSeek-V2 report</a>; its config's <code>mscale 0.707</code> gives 1.590); V3 returned to 0.1 (<a href="https://arxiv.org/abs/2412.19437" target="_blank" rel="noopener noreferrer">V3 §4.3</a>).</li>
 </ul>
 <p>Hugging Face's YaRN, verbatim (transformers <span data-pe-ver></span>, the lines that build the frequencies):</p>
@@ -596,8 +845,8 @@ table.pe-wide{min-width:760px}
 </section>
 <div class="s3sp"><div class="s3L">
 <section id="pe-buy">
-<h2>8. What each method buys, measured on the tiny GPT</h2>
-<p>The RoPE tiny GPT, scaling applied at inference only, no fine-tuning, read on 24 windows of 2,048 tokens: 4 to 8 times past its training length at the end. The other schemes are the section 5 models, unchanged.</p>
+<h2>A8. What each method buys, measured on the tiny GPT</h2>
+<p>The RoPE tiny GPT, scaling applied at inference only, no fine-tuning, read on 24 windows of 2,048 tokens: 4 to 8 times past its training length at the end. The other schemes are the section A5 models, unchanged.</p>
 <div class="pe-pr" id="pe-dr4"><div class="q">Predict before reading on: with no scaling and no fine-tuning, which scheme has the lowest loss at 1,024 to 2,047 tokens, 4 to 8 times its training length?</div>
 <div class="opts"><button data-a="0">RoPE</button><button data-a="1">ALiBi</button><button data-a="2">NoPE</button><button data-a="3">Sinusoidal</button></div>
 <div class="ans" hidden></div><a href="#pe-dr4-end" class="skip">skip</a><span id="pe-dr4-end"></span></div>
@@ -654,8 +903,8 @@ table.pe-wide{min-width:760px}
 </section>
 
 <section id="pe-recipe">
-<h2>9. Recipes in production</h2>
-<p>No current model trains its whole run at its final window. The pattern: pretrain short with a base chosen for the long target, extend in a short continued-pretraining stage on long documents with the positions rescaled, and check that short-context quality recovers. Llama 3.1 went from 8K to 128K in six stages over about 800B tokens; DeepSeek-V3 needed 1,000 steps at 32K and 1,000 at 128K; Gemma 3 rescaled "at the end of pre-training". The training side is on <a href="https://app.notion.com/p/3c65c17b0d0d819ea5d6c59471e66875" target="_blank" rel="noopener noreferrer">Data mixing, curricula and continued-pretraining ratios</a> (sections 5 to 7, which hold the former CPT page) and <a href="https://app.notion.com/p/3c65c17b0d0d814f82cffd0d5c0dd5ba" target="_blank" rel="noopener noreferrer">Pretraining a real model: data, recipe and evaluation</a>; whether a model then uses its window is the <a href="https://app.notion.com/p/3fd5c17b0d0d81059ee1ce20c0326dc5" target="_blank" rel="noopener noreferrer">Long context</a> sibling's subject.</p>
+<h2>A9. Recipes in production</h2>
+<p>No current model trains its whole run at its final window. The pattern: pretrain short with a base chosen for the long target, extend in a short continued-pretraining stage on long documents with the positions rescaled, and check that short-context quality recovers. Llama 3.1 went from 8K to 128K in six stages over about 800B tokens; DeepSeek-V3 needed 1,000 steps at 32K and 1,000 at 128K; Gemma 3 rescaled "at the end of pre-training". The training side is on <a href="https://app.notion.com/p/3c65c17b0d0d819ea5d6c59471e66875" target="_blank" rel="noopener noreferrer">Data mixing, curricula and continued-pretraining ratios</a> (sections A5 to A7, which hold the former CPT page) and <a href="https://app.notion.com/p/3c65c17b0d0d814f82cffd0d5c0dd5ba" target="_blank" rel="noopener noreferrer">Pretraining a real model: data, recipe and evaluation</a>; whether a model then uses its window is the <a href="https://app.notion.com/p/3fd5c17b0d0d81059ee1ce20c0326dc5" target="_blank" rel="noopener noreferrer">Long context</a> sibling's subject.</p>
 <div class="co warn"><div class="t">Static scaling costs short inputs: measured</div>Qwen's card: the open-source frameworks "implement static YaRN, which means the scaling factor remains constant regardless of input length, potentially impacting performance on shorter texts", so it advises adding <code>rope_scaling</code> "only when processing long contexts is required", and setting the factor to the need (2.0 for 65,536 tokens) (<a href="https://huggingface.co/Qwen/Qwen3-8B#processing-long-texts" target="_blank" rel="noopener noreferrer">Qwen3-8B card</a>). Its hosted endpoint uses dynamic YaRN instead. On the tiny GPT: <span data-pe-txt="static_cost"></span></div>
 <details class="dp"><summary>Eight models' pretraining length, extension stage and position settings <span class="mute">(reference)</span></summary><div class="b">
 <div class="tw"><table class="pe-wide">
@@ -674,8 +923,8 @@ table.pe-wide{min-width:760px}
 </section>
 
 <section id="pe-beyond">
-<h2>10. Beyond RoPE</h2>
-<p><b>NoPE</b> learns order from the causal mask (section 1: the probe finds position in its middle blocks). Kazemnejad et al. found NoPE "outperforms other explicit positional encoding methods" on their length-generalisation tasks and showed it "can represent both absolute and relative PEs, but when trained with SGD, it mostly resembles T5's relative PE attention patterns" (<a href="https://arxiv.org/abs/2305.19466" target="_blank" rel="noopener noreferrer">NeurIPS 2023</a>). At scale, NoPE alone "lags behind" RoPE on standard benchmarks, although in needle tests it put the most attention on the needle (<a href="https://arxiv.org/abs/2501.18795" target="_blank" rel="noopener noreferrer">Yang et al. 2025</a>). Hence the hybrids in section 4: Cohere's RNoPE-SWA (RoPE in sliding-window layers, NoPE in one full-attention layer of four) reached 256K with "almost no loss" on needle tests and trains "nearly 2x faster at 128k", shipped in Command A; Llama 4 adds a position-dependent temperature on its NoPE layers ("inference time temperature scaling", from <a href="https://arxiv.org/abs/2501.19399" target="_blank" rel="noopener noreferrer">Scalable-Softmax</a>); SmolLM3 found that removing RoPE from every 4th layer "improves long context performance without affecting short context capabilities". In 2026 hybrids (Kimi K3, Nemotron 3 Super, Granite 4.0-H) the attention layers carry no positions at all, because the recurrent layers between them already see tokens in order. What a long context costs to serve (windows, KV compression, sparse attention) is on <a href="https://app.notion.com/p/3fd5c17b0d0d81059ee1ce20c0326dc5" target="_blank" rel="noopener noreferrer">Long context</a> and <a href="https://app.notion.com/p/3fd5c17b0d0d8120859ecc2d0236e846" target="_blank" rel="noopener noreferrer">Attention variants</a>, the benchmarks on <a href="https://app.notion.com/p/3ef5c17b0d0d810bb4dfc98919c9be8a" target="_blank" rel="noopener noreferrer">Long-context and multimodal benchmarks</a>.</p>
+<h2>A10. Beyond RoPE</h2>
+<p><b>NoPE</b> learns order from the causal mask (section A1: the probe finds position in its middle blocks). Kazemnejad et al. found NoPE "outperforms other explicit positional encoding methods" on their length-generalisation tasks and showed it "can represent both absolute and relative PEs, but when trained with SGD, it mostly resembles T5's relative PE attention patterns" (<a href="https://arxiv.org/abs/2305.19466" target="_blank" rel="noopener noreferrer">NeurIPS 2023</a>). At scale, NoPE alone "lags behind" RoPE on standard benchmarks, although in needle tests it put the most attention on the needle (<a href="https://arxiv.org/abs/2501.18795" target="_blank" rel="noopener noreferrer">Yang et al. 2025</a>). Hence the hybrids in section A4: Cohere's RNoPE-SWA (RoPE in sliding-window layers, NoPE in one full-attention layer of four) reached 256K with "almost no loss" on needle tests and trains "nearly 2x faster at 128k", shipped in Command A; Llama 4 adds a position-dependent temperature on its NoPE layers ("inference time temperature scaling", from <a href="https://arxiv.org/abs/2501.19399" target="_blank" rel="noopener noreferrer">Scalable-Softmax</a>); SmolLM3 found that removing RoPE from every 4th layer "improves long context performance without affecting short context capabilities". In 2026 hybrids (Kimi K3, Nemotron 3 Super, Granite 4.0-H) the attention layers carry no positions at all, because the recurrent layers between them already see tokens in order. What a long context costs to serve (windows, KV compression, sparse attention) is on <a href="https://app.notion.com/p/3fd5c17b0d0d81059ee1ce20c0326dc5" target="_blank" rel="noopener noreferrer">Long context</a> and <a href="https://app.notion.com/p/3fd5c17b0d0d8120859ecc2d0236e846" target="_blank" rel="noopener noreferrer">Attention variants</a>, the benchmarks on <a href="https://app.notion.com/p/3ef5c17b0d0d810bb4dfc98919c9be8a" target="_blank" rel="noopener noreferrer">Long-context and multimodal benchmarks</a>.</p>
 <details class="dp"><summary>CoPE, FoPE, HoPE and wavelet positions: research not yet used at scale <span class="mute">(depth)</span></summary><div class="b">
 <ul>
 <li><b>CoPE</b> (Contextual Position Encoding, Meta, 2024). Positions are counted, not indexed: each key gets a gate <i>g</i><sub><i>ij</i></sub> = σ(<i>q</i><sub><i>i</i></sub>·<i>k</i><sub><i>j</i></sub>), the position of key <i>j</i> from query <i>i</i> is the sum of the gates between them, and fractional positions interpolate between learned integer embeddings (§4). A head can therefore measure "the i-th sentence" or "the i-th verb" instead of tokens. It solves the selective copy, counting and Flip-Flop tasks where standard encodings fail and improves perplexity on language modelling and code (<a href="https://arxiv.org/abs/2405.18719" target="_blank" rel="noopener noreferrer">Golovneva et al.</a>). Not run here: it needs a trained model and a counting task to mean anything.</li>
@@ -685,9 +934,9 @@ table.pe-wide{min-width:760px}
 </section>
 
 <section id="pe-depth">
-<h2>11. Depth: common mistakes and design questions</h2>
-<p class="small mute">All closed; the measured mistakes run on the tiny GPT. The pairing-layout and sinusoid-scale mistakes are in sections 3 and 2.</p>
-<details class="mist"><summary>Running a learned-position model past its table</summary><div class="b">It fails loudly, which is the good case (the IndexError in section 2). The fix is a scheme without a table, or retraining the table at the new length; there is nothing to stretch.</div></details>
+<h2>A11. Depth: common mistakes and design questions</h2>
+<p class="small mute">All closed; the measured mistakes run on the tiny GPT. The pairing-layout and sinusoid-scale mistakes are in sections A3 and A2.</p>
+<details class="mist"><summary>Running a learned-position model past its table</summary><div class="b">It fails loudly, which is the good case (the IndexError in section A2). The fix is a scheme without a table, or retraining the table at the new length; there is nothing to stretch.</div></details>
 <details class="mist"><summary>Copying another model's <code>rope_theta</code> into a checkpoint's config</summary><div class="b" data-pe-txt="theta"></div></details>
 <details class="mist"><summary>Setting <code>original_max_position_embeddings</code> to the new length</summary><div class="b" data-pe-txt="orig"></div></details>
 <details class="mist"><summary>Turning on YaRN for every request</summary><div class="b" data-pe-txt="static"></div></details>
@@ -698,12 +947,12 @@ table.pe-wide{min-width:760px}
 <details class="mist"><summary>"NoPE layers are worse at retrieval"</summary><div class="b">The old version of this page said so. In Yang et al.'s needle tests the NoPE variant put the most attention on the needle; its weakness was on standard benchmarks, which is why it is used in one layer of four rather than everywhere.</div></details>
 <details class="mist pe-iq"><summary>Design: you must ship a 128K model, have budget to pretrain at 8K, and must not lose short-context quality. What position recipe?</summary><div class="b">RoPE with a base chosen for the long target at pretraining (ABF: 500,000 or more at 8K), optionally NoPE or a fast-pair-only RoPE in a few global layers; then a continued-pretraining stage on long documents at increasing lengths with YaRN or Llama 3 scaling (a few billion to hundreds of billions of tokens), mixed with short data; ship the scaling in the config, prefer dynamic scaling at inference so short prompts run unscaled, and verify with needle and multi-hop long-context evaluations plus the short-context suite at every stage.</div></details>
 <details class="mist pe-iq"><summary>Design: an agent must handle 1M-token contexts on a hybrid. Where do positions go?</summary><div class="b">Let the linear or SSM layers carry order (they are recurrent), keep the few full-attention layers position-free or fast-pairs-only so nothing goes out of range at 1M (Kimi K3, Nemotron 3 Super, Gemma 4's global layers), and spend the remaining effort on what long context really costs: KV memory and effective use, owned by the <a href="https://app.notion.com/p/3fd5c17b0d0d81059ee1ce20c0326dc5" target="_blank" rel="noopener noreferrer">Long context</a> page.</div></details>
-<details class="mist pe-iq"><summary>Design: how would you check that RoPE scaling is configured correctly on a checkpoint you were handed?</summary><div class="b">Print the resolved rope parameters (transformers 5 standardises them into <code>config.rope_parameters</code>), compare <code>original_max_position_embeddings</code> with the paper's pretraining length, compute the inverse frequencies with the library's function and with your own, and measure loss per position band on long held-out documents with and without the scaling: a correct setup costs a little below the original length and saves a lot beyond it (section 8).</div></details>
+<details class="mist pe-iq"><summary>Design: how would you check that RoPE scaling is configured correctly on a checkpoint you were handed?</summary><div class="b">Print the resolved rope parameters (transformers 5 standardises them into <code>config.rope_parameters</code>), compare <code>original_max_position_embeddings</code> with the paper's pretraining length, compute the inverse frequencies with the library's function and with your own, and measure loss per position band on long held-out documents with and without the scaling: a correct setup costs a little below the original length and saves a lot beyond it (section A8).</div></details>
 </section>
 </div>
 <div class="tab" id="t-spec" role="tabpanel" hidden>
 <h2>Every config</h2>
-<div class="deepnote">The reference tables behind the Reading tab: twelve configs with their scaling worked out per pair (Reading section 7 draws any one of them), and the position fields of every config this topic holds (Reading section 4 plots their bases).</div>
+<div class="deepnote">The reference tables behind the Reading tab: twelve configs with their scaling worked out per pair (Advanced section A7 draws any one of them), and the position fields of every config this topic holds (Advanced section A4 plots their bases).</div>
 <h3>Twelve configs with a scaling, side by side</h3>
 <p>Each row is the config's own method at its own factor. "Kept / blended / ×<i>s</i>" counts pairs at ÷1, in between, and at ÷<i>s</i>; "Logit ×" is the attention temperature the method applies (YaRN (0.1 ln <i>s</i> + 1)<sup>2</sup>; LongRoPE 1 + ln <i>s</i> / ln <i>L</i>, the square of Hugging Face's <code>attention_factor</code>); the last column compares <i>s</i> × <i>L</i> with the config's <code>max_position_embeddings</code>.</p>
 <div class="tw"><table class="pe-wide">
@@ -716,13 +965,13 @@ table.pe-wide{min-width:760px}
 <tr data-k="oss"><td>gpt-oss-120b</td><td class="num" data-c="base"></td><td class="num" data-c="dim"></td><td class="num" data-c="L"></td><td><code>yarn</code>: factor 32, beta_fast 32, beta_slow 1, truncate false</td><td class="num" data-c="bands"></td><td class="num" data-c="temp"></td><td class="num" data-c="cov"></td><td><a href="https://huggingface.co/openai/gpt-oss-120b/blob/main/config.json" target="_blank" rel="noopener noreferrer">config</a></td></tr>
 <tr data-k="phi3"><td>Phi-3-mini-128k</td><td class="num" data-c="base"></td><td class="num" data-c="dim"></td><td class="num" data-c="L"></td><td><code>longrope</code>: 48 long and 48 short factors</td><td class="num" data-c="bands"></td><td class="num" data-c="temp"></td><td class="num" data-c="cov"></td><td><a href="https://huggingface.co/microsoft/Phi-3-mini-128k-instruct/blob/main/config.json" target="_blank" rel="noopener noreferrer">config</a></td></tr>
 <tr data-k="gemma3"><td>Gemma 3 27B</td><td class="num" data-c="base"></td><td class="num" data-c="dim"></td><td class="num" data-c="L"></td><td><code>linear</code> (PI): factor 8 on global layers; pretrained at 32K</td><td class="num" data-c="bands"></td><td class="num" data-c="temp"></td><td class="num" data-c="cov"></td><td><a href="https://huggingface.co/unsloth/gemma-3-27b-it/blob/main/config.json" target="_blank" rel="noopener noreferrer">config</a> (mirror), <a href="https://arxiv.org/abs/2503.19786" target="_blank" rel="noopener noreferrer">report §5.3</a></td></tr>
-<tr data-k="tiny"><td>Tiny GPT (this topic)</td><td class="num" data-c="base"></td><td class="num" data-c="dim"></td><td class="num" data-c="L"></td><td><code>yarn</code>: factor 8 to reach the 2,048-token evaluation, orig 256 (set at inference; measured in Reading section 8)</td><td class="num" data-c="bands"></td><td class="num" data-c="temp"></td><td class="num" data-c="cov"></td><td>root src/data/tiny_gpt.py</td></tr>
+<tr data-k="tiny"><td>Tiny GPT (this topic)</td><td class="num" data-c="base"></td><td class="num" data-c="dim"></td><td class="num" data-c="L"></td><td><code>yarn</code>: factor 8 to reach the 2,048-token evaluation, orig 256 (set at inference; measured in Advanced section A8)</td><td class="num" data-c="bands"></td><td class="num" data-c="temp"></td><td class="num" data-c="cov"></td><td>root src/data/tiny_gpt.py</td></tr>
 <tr data-k="dsv4"><td>DeepSeek-V4-Pro</td><td class="num" data-c="base"></td><td class="num" data-c="dim"></td><td class="num" data-c="L"></td><td><code>yarn</code>: factor 16, original 65,536, beta_fast 32, beta_slow 1; decoupled key only</td><td class="num" data-c="bands"></td><td class="num" data-c="temp"></td><td class="num" data-c="cov"></td><td><a href="https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro/blob/main/config.json" target="_blank" rel="noopener noreferrer">config</a></td></tr>
 <tr data-k="olmo3"><td>Olmo 3 32B</td><td class="num" data-c="base"></td><td class="num" data-c="dim"></td><td class="num" data-c="L"></td><td><code>yarn</code>: factor 8, original 8,192</td><td class="num" data-c="bands"></td><td class="num" data-c="temp"></td><td class="num" data-c="cov"></td><td><a href="https://huggingface.co/allenai/Olmo-3-32B-Think/blob/main/config.json" target="_blank" rel="noopener noreferrer">config</a></td></tr>
 <tr data-k="mistral3"><td>Mistral Large 3</td><td class="num" data-c="base"></td><td class="num" data-c="dim"></td><td class="num" data-c="L"></td><td><code>yarn</code>: factor 36, original 8,192, beta 32, alpha 1, <code>apply_scale false</code>; decoupled key only</td><td class="num" data-c="bands"></td><td class="num" data-c="temp"></td><td class="num" data-c="cov"></td><td><a href="https://huggingface.co/mistralai/Mistral-Large-3-675B-Instruct-2512/blob/main/config.json" target="_blank" rel="noopener noreferrer">config</a></td></tr>
 <tr data-k="kimik2"><td>Kimi K2</td><td class="num" data-c="base"></td><td class="num" data-c="dim"></td><td class="num" data-c="L"></td><td><code>yarn</code>: factor 32, original 4,096, beta_fast 1, beta_slow 1; decoupled key only</td><td class="num" data-c="bands"></td><td class="num" data-c="temp"></td><td class="num" data-c="cov"></td><td><a href="https://huggingface.co/moonshotai/Kimi-K2-Base/blob/main/config.json" target="_blank" rel="noopener noreferrer">config</a></td></tr>
 </tbody></table></div>
-<p class="small mute"><b>Defaults reproduce:</b> gpt-oss-120b's 9 kept, 9 on the ramp and 14 interpolated pairs, and its logit factor of about 1.347 squared, are the <a href="https://app.notion.com/p/3c65c17b0d0d81be8a07f2562fa2030a" target="_blank" rel="noopener noreferrer">Architecture Gallery</a>'s figures, recomputed here independently from the config with the ramp ported from Hugging Face's code. DeepSeek-V3's 40 × 4,096 = 163,840 and Phi-3's 32 × 4,096 = 131,072 equal their configs' <code>max_position_embeddings</code> (independently); Qwen3's 4 × 32,768 = 131,072 is the card's 131,072 by construction. Llama 3.1's 65,536 is half its 131,072 window (see Reading, section 11); DeepSeek-V4-Pro's 16 × 65,536 = 1,048,576 and Mistral Large 3's 36 × 8,192 = 294,912 equal theirs. Mistral Large 3's logit factor is shown as 1 because its config switches the YaRN temperature off. Every port agrees with transformers 5.20.1's own functions (src/code/hf_check.py). Gemma 3's trained length of 32K is from its report, not its config. Mirrors are used where the official repository is gated, and the values were checked against the papers where they state them.</p>
+<p class="small mute"><b>Defaults reproduce:</b> gpt-oss-120b's 9 kept, 9 on the ramp and 14 interpolated pairs, and its logit factor of about 1.347 squared, are the <a href="https://app.notion.com/p/3c65c17b0d0d81be8a07f2562fa2030a" target="_blank" rel="noopener noreferrer">Architecture Gallery</a>'s figures, recomputed here independently from the config with the ramp ported from Hugging Face's code. DeepSeek-V3's 40 × 4,096 = 163,840 and Phi-3's 32 × 4,096 = 131,072 equal their configs' <code>max_position_embeddings</code> (independently); Qwen3's 4 × 32,768 = 131,072 is the card's 131,072 by construction. Llama 3.1's 65,536 is half its 131,072 window (see Advanced, section A11); DeepSeek-V4-Pro's 16 × 65,536 = 1,048,576 and Mistral Large 3's 36 × 8,192 = 294,912 equal theirs. Mistral Large 3's logit factor is shown as 1 because its config switches the YaRN temperature off. Every port agrees with transformers 5.20.1's own functions (src/code/hf_check.py). Gemma 3's trained length of 32K is from its report, not its config. Mirrors are used where the official repository is gated, and the values were checked against the papers where they state them.</p>
 
 <h3>Every config's position fields</h3>
 <p>The census behind Reading's base chart: what carries position in every config this topic holds, field by field (src/census/census.py). "Rotated dims" is the number of dimensions RoPE turns per head (head × partial factor, or the decoupled key); "longest wavelength" is the slowest pair's, in tokens.</p>
@@ -736,7 +985,8 @@ table.pe-wide{min-width:760px}
 <p>Links open in a new tab; checked 2026-10-18. Times are estimates (knowledge base pages: their Reading tab at 230 words a minute, as their headers state). "Maker" means written by the people who built the method; "third-party" means not.</p>
 <h3>On this page</h3>
 <div class="grid">
-<div class="sp"><div class="n"><a href="#" data-tab="t-read">Reading</a></div><p>Why positions, the four answers (absolute, relative bias, rotation, nothing), RoPE derived, bases and variants read from 74 configs, five schemes trained here, what breaks past the trained length (animated on real configs), the scalings drawn per pair and measured on the tiny GPT (the running story moved past 256), recipes, and closed blocks for depth, mistakes and design questions.</p></div>
+<div class="sp"><div class="n"><a href="#" data-tab="t-read">Reading</a></div><p>Lesson 5: why attention cannot see order and what the causal mask gives back, then learned rows, sinusoids, RoPE and ALiBi worked by hand, five schemes trained on wren and run past 256 tokens, and what robin's rows and the guest's RoPE pairs do once trained.</p></div>
+<div class="sp"><div class="n"><a href="#" data-tab="t-adv">Advanced</a></div><p>The older page, whole: six schemes on one query, RoPE's layouts, bases and variants read from 74 configs, what breaks past the trained length and every way to stretch RoPE, recipes, newer schemes, mistakes and design questions.</p></div>
 <div class="sp"><div class="n"><a href="#" data-tab="t-spec">Every config</a></div><p>Twelve configs with their scaling worked out per pair, and the census of every config's position fields.</p></div>
 </div>
 <h3>The parent and the siblings</h3>
@@ -745,7 +995,7 @@ table.pe-wide{min-width:760px}
 <div class="sp"><div class="n"><a href="https://app.notion.com/p/3fd5c17b0d0d81059ee1ce20c0326dc5" target="_blank" rel="noopener noreferrer">Long context</a></div><p>The memory and compute side: KV growth and compression, local and global attention, effective context. Its past-length measurements use the same windows as this page.</p></div>
 <div class="sp"><div class="n"><a href="https://app.notion.com/p/3fd5c17b0d0d8120859ecc2d0236e846" target="_blank" rel="noopener noreferrer">Attention variants</a></div><p>What each token stores: MHA, GQA, MLA (and why its RoPE key is decoupled), sliding windows, sparse attention, sinks.</p></div>
 <div class="sp"><div class="n"><a href="https://app.notion.com/p/3fd5c17b0d0d8174980ddde4a20c7b3c" target="_blank" rel="noopener noreferrer">Attention: what a word looks for and what it brings back</a></div><p>Attention from zero; its Advanced tab builds the whole block from an empty file, including the ablation that removes positions (section A11).</p></div>
-<div class="sp"><div class="n"><a href="https://app.notion.com/p/3fd5c17b0d0d8142bc9ecac1fc366966" target="_blank" rel="noopener noreferrer">Beyond attention</a></div><p>SSMs, linear attention and hybrids, the models whose attention layers carry no positions.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3fd5c17b0d0d8142bc9ecac1fc366966" target="_blank" rel="noopener noreferrer">Fixed-size memory</a></div><p>SSMs, linear attention and hybrids, the models whose attention layers carry no positions.</p></div>
 <div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d81be8a07f2562fa2030a" target="_blank" rel="noopener noreferrer">LLM Architecture Gallery</a></div><p>Reading a model card and the per-layer strips of 2026 open models, position included.</p></div>
 <div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d817187bcd94a1b0f15ea" target="_blank" rel="noopener noreferrer">Tokens: how text is cut before a model sees it</a></div><p>What a position counts: one token, not one word or one character.</p></div>
 </div>
@@ -785,7 +1035,9 @@ window.RD=(function(){
   const RM=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
   const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const stat=(k,v,d)=>'<div class="stat"><div class="k">'+k+'</div><div class="v">'+v+'</div><div class="d">'+(d||'')+'</div></div>';
-  const onRender=f=>{(window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER['t-read']=window.TAB_RENDER['t-read']||[]).push(f)};
+  // on this page RD serves two tabs: the Reading tab (the lesson) and the Advanced tab (the old map); tab defaults to t-read
+  const onRender=(f,tab)=>{tab=tab||'t-read';(window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER[tab]=window.TAB_RENDER[tab]||[]).push(f)};
+  const tabOf=el=>{const t=el&&el.closest&&el.closest('.tab');return t?t.id:'t-read'};
   // o: {card, ctl (element id), n (number of steps), draw(i), ms (time on each step, default 3600 so its caption can be read), label, list (id of the ol.sx step list on the left), auto (false: a widget, never autoplays), start (the step it opens on)}
   function anim(o){
     const card=document.getElementById(o.card),ctl=document.getElementById(o.ctl);
@@ -822,7 +1074,7 @@ window.RD=(function(){
       if(st.vis)auto();kick()},{threshold:[0,.25,.5,.75]}).observe(card)}else st.vis=true;
     bindList(o.list);
     document.addEventListener('visibilitychange',kick);
-    onRender(()=>{show();kick()});
+    onRender(()=>{show();kick()},tabOf(card));
     show();
     return {
       // restart from step 0 with a new step count (used when a mode toggle changes the sequence)
@@ -840,18 +1092,19 @@ window.RD=(function(){
   // tab links inside HTML written by a script (99_js_tabs.js only binds the links present at load)
   function tabLinks(el){el.addEventListener('click',e=>{const a=e.target.closest('a[data-tab]');if(!a)return;e.preventDefault();
     const b=document.querySelector('#tabs button[data-t="'+a.dataset.tab+'"]');if(b){b.click();document.getElementById('tabs').scrollIntoView({block:'start'})}})}
-  return {RM,esc,stat,anim,onRender,width,tabLinks};
+  return {RM,esc,stat,anim,onRender,tabOf,width,tabLinks};
 })();
-RD.onResize=f=>{let t=0;addEventListener('resize',()=>{const r=document.getElementById('t-read');if(!r||r.hidden||r.offsetParent===null)return;clearTimeout(t);t=setTimeout(f,60)})};
+// f runs on resize while its tab (default the Reading tab) is shown
+RD.onResize=(f,tab)=>{let t=0;addEventListener('resize',()=>{const r=document.getElementById(tab||'t-read');if(!r||r.hidden||r.offsetParent===null)return;clearTimeout(t);t=setTimeout(f,60)})};
 RD.svg=(w,h,body,label)=>'<svg viewBox="0 0 '+w+' '+h+'" width="'+w+'" height="'+h+'" role="img" aria-label="'+(label||'')+'">'+body+'</svg>';
 RD.t=(x,y,s,o)=>{o=o||{};return '<text x="'+x+'" y="'+y+'"'+(o.a?' text-anchor="'+o.a+'"':'')+' font-size="'+(o.fs||12)+'"'+(o.fill?' fill="'+o.fill+'"':'')+(o.w?' font-weight="'+o.w+'"':'')+'>'+s+'</text>'};
 // segmented buttons: el contains <button data-m>; calls f(value)
 RD.seg=(el,f)=>el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;el.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));f(b.dataset.m)});
 // section nav highlight
-(function(){const nav=document.getElementById('rd-nav');if(!nav||!('IntersectionObserver' in window))return;
+document.querySelectorAll('#rd-nav,#adv-nav').forEach(nav=>{if(!('IntersectionObserver' in window))return;
   const links=[...nav.querySelectorAll('a')];const map={};links.forEach(a=>map[a.getAttribute('href').slice(1)]=a);
   const io=new IntersectionObserver(es=>{es.forEach(en=>{if(en.isIntersecting){links.forEach(a=>a.classList.remove('cur'));const a=map[en.target.id];if(a){a.classList.add('cur');nav.scrollLeft=Math.max(0,a.offsetLeft-40)}}})},{rootMargin:'-45% 0px -50% 0px'});
-  Object.keys(map).forEach(id=>{const s=document.getElementById(id);if(s)io.observe(s)});})();
+  Object.keys(map).forEach(id=>{const s=document.getElementById(id);if(s)io.observe(s)});});
 </script>
 <script>/* 22_js_pe_0data.js */
 // ---- Data: written by src/export_data.py from recorded outputs (configs, runs, evaluations, code excerpts). Do not edit. ----
@@ -939,7 +1192,7 @@ window.PE=(function(){
   const T={
     sinus_far:()=>sinu?'the sinusoidal model (trained with its token embeddings × 16, the fix in the closed block below) has a held-out loss of '+band(sinu,'0-255')+' on positions 0 to 255, '+band(sinu,'256-511')+' on 256 to 511 and '+band(sinu,'1024-2047')+' on 1,024 to 2,047 (RoPE without scaling: '+band(rope,'0-255')+', '+band(rope,'256-511')+', '+band(rope,'1024-2047')+').':pend,
     sinus_scale:()=>{const a=run('pe_sinusoidal'),b=run('pe_sinusoidal_x16');return a&&b?'Measured: the tiny GPT\'s token embeddings start at standard deviation 0.02 (norm about 0.32 for 256 dimensions) while the sinusoids have amplitude 1 (norm √128 ≈ 11.3), so at initialisation position outweighs content by 35 times. Trained that way, with every other setting equal, the sinusoidal model sat on the unigram plateau (held-out loss near 6.0, the loss of ignoring context) for about 300 steps and ended at '+f2(a.val_100,3)+'. Multiplying the token embeddings by √<i>d</i><sub>model</sub> = 16 before adding the sinusoids, as Vaswani et al. do (§3.4: "we multiply those weights by √d<sub>model</sub>"), gives '+f2(b.val_100,3)+', level with the learned table. The root\'s tiny_gpt.py adds them unscaled; this page\'s run with the scale is src/train/train_scaled.py.':pend},
-    alibi:()=>alib?'the ALiBi tiny GPT\'s held-out loss is '+band(alib,'0-255')+' on positions 0 to 255, '+band(alib,'512-1023')+' on 512 to 1,023 and '+band(alib,'1024-2047')+' on 1,024 to 2,047, four to eight times past its training length: flat, against '+band(rope,'1024-2047')+' for plain RoPE and '+band(nope,'1024-2047')+' for NoPE (<a href="#pe-buy">section 8</a>). The penalty is a straight line in distance, so nothing goes out of range, and a head that has learned to look a few dozen tokens back keeps doing so.':pend,
+    alibi:()=>alib?'the ALiBi tiny GPT\'s held-out loss is '+band(alib,'0-255')+' on positions 0 to 255, '+band(alib,'512-1023')+' on 512 to 1,023 and '+band(alib,'1024-2047')+' on 1,024 to 2,047, four to eight times past its training length: flat, against '+band(rope,'1024-2047')+' for plain RoPE and '+band(nope,'1024-2047')+' for NoPE (<a href="#pe-buy">section A8</a>). The penalty is a straight line in distance, so nothing goes out of range, and a head that has learned to look a few dozen tokens back keeps doing so.':pend,
     rope_speed:()=>rr&&lr?fmt(rr.tok_s)+' tokens per second against '+fmt(lr.tok_s)+' for the learned table (median over each run; '+fmt(rr.seconds)+' s against '+fmt(lr.seconds)+' s for 1,500 steps)':pend,
     gemma4:()=>{const g=D.R.partial_two_ways.gemma4;return 'Five local layers (1,024-token window, base 10,000, full RoPE on 256-dimension heads) per global layer ('+g.n_global+' of '+g.n_layers+'). The global layers have 512-dimension heads and "proportional" RoPE: only '+g.rotated+' of their '+g.pairs+' pairs rotate, with wavelengths from '+f2(g.wl_min,1)+' to '+f2(g.wl_max,0)+' tokens; the other '+(g.pairs-g.rotated)+' pairs carry no position at all.'},
     partial2:()=>{const g=D.R.partial_two_ways.gemma4,qn=D.R.partial_two_ways.qwen3next;return 'Read from the configs: Qwen3-Next rotates '+qn.rotated+' of '+qn.pairs+' pairs with wavelengths from '+f2(qn.wl_min,1)+' to '+fmt(qn.wl_max)+' tokens, the full long-range spectrum squeezed into a quarter of the head; Gemma 4\'s global layers rotate '+g.rotated+' of '+g.pairs+' pairs whose longest wavelength is '+f2(g.wl_max,0)+' tokens, so beyond a few hundred tokens those layers are effectively NoPE and nothing in them can go out of range at any length (calculation from the configs and transformers '+D.code.ver+'\'s functions, '+file('proportional')+').'},
@@ -955,7 +1208,7 @@ window.PE=(function(){
     runs_read:()=>{const v=s=>{const r=(D.runs||[]).find(x=>x.scheme===s&&x.seed===0&&!x.pending);return r&&r.val_100!=null?f2(r.val_100,3):null};
       const v1=n=>{const r=run(n);return r&&r.val_100!=null?f2(r.val_100,3):null};
       if(!v('alibi')||!v('nope')||!v('sinusoidal'))return 'Held-out loss (100 windows): RoPE '+v('rope')+', learned '+v('learned')+'. '+pend+' for ALiBi, NoPE and sinusoidal.';
-      return 'Inside the trained length, held-out loss on 100 fixed windows: RoPE '+v('rope')+', ALiBi '+v('alibi')+', sinusoidal with embeddings × 16 '+v('sinusoidal x16')+', learned '+v('learned')+', NoPE '+v('nope')+', and sinusoidal as the root\'s code adds it '+v('sinusoidal')+' (the scale mistake in the closed block of section 2). The two relative schemes lead, NoPE trails by about 0.2. The second seeds: RoPE '+(v1('pe_rope_s1')||pend)+', learned '+(v1('pe_learned_s1')||pend)+', so differences smaller than the seed spread are not findings.'}
+      return 'Inside the trained length, held-out loss on 100 fixed windows: RoPE '+v('rope')+', ALiBi '+v('alibi')+', sinusoidal with embeddings × 16 '+v('sinusoidal x16')+', learned '+v('learned')+', NoPE '+v('nope')+', and sinusoidal as the root\'s code adds it '+v('sinusoidal')+' (the scale mistake in the closed block of section A2). The two relative schemes lead, NoPE trails by about 0.2. The second seeds: RoPE '+(v1('pe_rope_s1')||pend)+', learned '+(v1('pe_learned_s1')||pend)+', so differences smaller than the seed spread are not findings.'}
   };
   q('[data-pe-txt]').forEach(el=>{const f=T[el.dataset.peTxt];el.innerHTML=f?f():'?'});
   q('[data-pe-ref]').forEach(el=>{el.textContent=lines(el.dataset.peRef)});
@@ -1062,7 +1315,7 @@ window.PE=(function(){
   $('pe-scOff').addEventListener('input',e=>{S.off=+e.target.value;$('pe-scOffV').textContent=S.off.toLocaleString('en-US');draw()});
   $('pe-scHead').addEventListener('input',e=>{S.head=+e.target.value;$('pe-scHeadV').textContent=S.head;draw()});
   $('pe-scBase').addEventListener('change',e=>{S.base=+e.target.value;draw()});
-  window.RD.onRender(draw);addEventListener('resize',()=>{if($('pe-sc').offsetParent)draw()});draw();
+  window.RD.onRender(draw,'t-adv');addEventListener('resize',()=>{if($('pe-sc').offsetParent)draw()});draw();
 })();
 </script>
 <script>/* 25_js_s3.js */
@@ -1254,6 +1507,134 @@ window.PE=(function(){
     off:(k,e,s)=>k>s?0:k===s?1-e:1};
 })(window);
 </script>
+<script>/* 26_js_l5_data.js */
+// written by src/lesson5/make_l5_data.py from src/lesson5/out/; do not edit by hand
+window.L5D={"loss":{"learned":[1.8415,1.8408,1.8388],"nope":[1.8885,1.8973,1.882],"sin":[1.8256,1.8245,1.8251],"rope":[1.7917,1.7976,1.796],"alibi":[1.8014,1.7983,1.7998]},"pair":{"texts":["Once, Tim threw the bone.","Once, the bone threw Tim."],"runs":{"nope_nomask_s0":[[[" He",0.2875],[" The",0.244],[" It",0.1669],[" Tim",0.0635],[" His",0.0475]],[[" He",0.2875],[" The",0.244],[" It",0.1669],[" Tim",0.0635],[" His",0.0475]]],"nope_nomask_s1":[[[" He",0.5413],[" Tim",0.1536],[" The",0.0765],[" It",0.0509],[" His",0.049]],[[" He",0.5413],[" Tim",0.1536],[" The",0.0765],[" It",0.0509],[" His",0.049]]],"nope_nomask_s2":[[[" He",0.4203],[" Tim",0.3065],[" The",0.1208],[" It",0.0482],[" His",0.0149]],[[" He",0.4203],[" Tim",0.3065],[" The",0.1208],[" It",0.0482],[" His",0.0149]]],"nope_mask_s0":[[[" It",0.4145],[" He",0.3401],[" The",0.1389],[" His",0.0254],[" One",0.0106]],[[" He",0.3825],[" Tim",0.2932],[" It",0.0921],[" The",0.0779],[" One",0.0329]]],"nope_mask_s1":[[[" He",0.6387],[" It",0.18],[" The",0.0798],[" His",0.023],[" Tim",0.0092]],[[" He",0.4564],[" Tim",0.3295],[" It",0.0622],[" The",0.0557],[" One",0.0109]]],"nope_mask_s2":[[[" It",0.4094],[" He",0.3444],[" The",0.1659],[" His",0.0177],[" But",0.0076]],[[" Tim",0.5486],[" He",0.2528],[" It",0.1114],[" The",0.041],[" One",0.0044]]],"learned_nomask_s0":[[[" He",0.3871],[" The",0.2091],[" It",0.1703],[" Tim",0.0443],[" They",0.034]],[[" He",0.399],[" The",0.2174],[" It",0.159],[" Tim",0.0386],[" His",0.0317]]],"learned_nomask_s1":[[[" He",0.2625],[" It",0.2391],[" Tim",0.1511],[" The",0.0985],[" His",0.0527]],[[" He",0.2855],[" It",0.2063],[" Tim",0.1257],[" The",0.1059],[" His",0.0549]]],"learned_nomask_s2":[[[" Tim",0.4265],[" He",0.2098],[" The",0.0949],[" It",0.0685],[" This",0.0255]],[[" Tim",0.3406],[" He",0.292],[" The",0.1021],[" It",0.0517],[" Sam",0.024]]],"learned_mask_s0":[[[" He",0.5284],[" It",0.2569],[" The",0.1432],[" His",0.0163],[" \"",0.0064]],[[" Tim",0.3903],[" He",0.3729],[" It",0.1041],[" The",0.0411],[" One",0.0184]]],"learned_mask_s1":[[[" It",0.4468],[" He",0.3052],[" The",0.0827],[" His",0.0375],[" This",0.0276]],[[" Tim",0.3443],[" It",0.2404],[" He",0.217],[" The",0.0802],[" This",0.0276]]],"learned_mask_s2":[[[" He",0.451],[" The",0.1913],[" It",0.189],[" This",0.0371],[" Tim",0.033]],[[" Tim",0.8767],[" He",0.039],[" It",0.0243],[" This",0.0193],[" The",0.011]]]}},"probe":{"nope_mask":[64.35,55.45,9.4,8.01,8.63,10.44,37.87],"nope_nomask":[64.35,64.37,64.35,64.36,64.38,64.4,64.38],"learned_mask":[2.93,4.79,4.21,4.71,5.6,9.33,19.92],"nope_untrained_mask":[64.21,63.79,62.65,59.87,59.09,58.73,56.22]},"probe_r2":{"nope_mask":[-0.017,0.216,0.972,0.981,0.978,0.968,0.595],"nope_nomask":[-0.017,-0.018,-0.017,-0.018,-0.018,-0.018,-0.018],"learned_mask":[0.997,0.993,0.995,0.993,0.99,0.974,0.879],"nope_untrained_mask":[-0.011,-0.007,0.014,0.078,0.083,0.083,0.158]},"probe_chance":64.0,"past":{"nope":[2.395,1.97,1.852,1.873,1.825,1.772,1.851,1.84,1.84,1.903,2.035,2.291,2.781,3.297,3.665,4.051,4.419,4.663,4.958,5.169,5.37,5.516,5.712,5.824,5.921,6.047,6.144,6.199,6.279,6.354,6.412,6.513],"sin":[2.328,1.898,1.783,1.807,1.763,1.711,1.786,1.774,3.525,4.168,4.353,4.522,4.641,4.674,4.745,4.838,4.881,4.831,4.858,4.869,4.878,4.893,4.887,4.871,4.89,4.94,4.931,4.962,4.966,4.961,4.99,5.015],"rope":[2.309,1.867,1.752,1.776,1.736,1.676,1.752,1.741,1.73,1.82,2.275,2.576,2.877,3.129,3.282,3.424,3.492,3.62,3.735,3.819,3.883,3.949,4.015,4.006,4.006,4.041,4.013,3.906,3.957,3.977,3.96,4.067],"alibi":[2.327,1.874,1.756,1.778,1.738,1.686,1.765,1.745,1.723,1.75,1.755,1.691,1.737,1.771,1.703,1.724,1.752,1.711,1.688,1.742,1.697,1.701,1.728,1.722,1.734,1.72,1.73,1.688,1.714,1.744,1.709,1.791]},"robin_cos":[0.6764,0.5344,0.3818,0.2993,0.1893,0.1522,0.1499,0.1596,0.1492,0.1414,0.1221,0.1536,0.1573,0.1371,0.1398,0.13,0.1333,0.1085,0.1108,0.129,0.1203,0.1065,0.1407,0.1774,0.179,0.1661,0.1844,0.1699,0.1573,0.168,0.1666,0.1536,0.1632,0.1329,0.1194,0.1313,0.1554,0.1543,0.1633,0.1887,0.1889,0.2019,0.1915,0.1621,0.138,0.1242,0.1308,0.1197,0.1202,0.1588,0.1411,0.163,0.1467,0.1435,0.145,0.161,0.1759,0.1304,0.147,0.185,0.1612,0.1516,0.1739,0.1984,0.2048,0.1616,0.1516,0.1278,0.1435,0.0961,0.0884,0.0967,0.1235,0.1291,0.0993,0.0689,0.0754,0.0565,0.0578,0.0922,0.1308,0.0927,0.0832,0.1071,0.1146,0.127,0.1212,0.0992,0.1031,0.0995,0.0612,0.0829,0.1522,0.1591,0.106,0.0831,0.0834,0.0665,0.0113,0.0182,0.0288,0.0756,0.0421,0.0401,0.0788,0.1211,0.1666,0.1297,0.1184,0.1128,0.0898,0.0445,0.0144,0.0248,-0.009,0.0184,0.0623,0.0359,0.0443,0.055,0.0851,0.0938,0.0757,0.0895,0.0729,0.1081,0.0727,0.0417,0.0479,0.0813,0.0939,0.0937,0.1187,0.1227,0.0285,0.0068,-0.0264,-0.0668,-0.1233,-0.1053,-0.0888,-0.1171,-0.1145,-0.0949,-0.0747,-0.0693,-0.0204,-0.0169,0.0269,0.0313,0.0151,-0.0211,0.0174,0.0663,0.0108,0.0309,0.0564,0.0632,0.0236,0.0044,-0.0142,-0.066,-0.0914,-0.0963,-0.0778,-0.0679,0.0059,-0.0066,-0.0121,-0.0766,-0.0639,-0.1234,-0.1092,-0.1008,-0.0609,-0.0239,-0.0559,-0.0888,-0.087,-0.0921,-0.0774,-0.0634,-0.079,-0.0951,-0.1274,-0.0499,-0.0425,-0.0334,-0.0557,-0.0294,-0.0322,-0.0716,-0.1404,-0.1184,-0.0875,-0.1199,-0.1357,-0.1546,-0.1255,-0.0784,-0.1294,-0.211,-0.1879,-0.1828,-0.1311,-0.092,-0.0286,-0.033,-0.0558,-0.0784,-0.101,-0.1215,-0.1365,-0.1221,-0.1203,-0.1606,-0.1278,-0.0641,-0.0202,-0.0686,-0.1484,-0.2025,-0.2043,-0.2725,-0.2627,-0.2486,-0.2238,-0.1066,-0.153,-0.1433,-0.0996,-0.1008,-0.1111,-0.1241,-0.134,-0.1293,-0.2499,-0.1841,-0.213,-0.1856,-0.1237,-0.045,-0.0048,-0.1269,-0.201,-0.2024,-0.2054,-0.2972,-0.2848,-0.1816,-0.0987,-0.1568,-0.1433,-0.1627,-0.1231],"sin_cos":[0.9731,0.9052,0.8271,0.7683,0.7406,0.7353,0.7338,0.7225,0.701,0.6789,0.6654,0.6619,0.6615,0.6565,0.6448,0.631,0.6214,0.6183,0.6181,0.6155,0.608,0.598,0.5903,0.5872,0.5871,0.5857,0.5805,0.5728,0.5662,0.5632,0.563,0.5623,0.5586,0.5524,0.5465,0.5435,0.5432,0.5429,0.5403,0.5353,0.53,0.5269,0.5264,0.5264,0.5247,0.5205,0.5157,0.5126,0.5119,0.5121,0.5109,0.5075,0.5031,0.4999,0.499,0.4993,0.4987,0.4959,0.4919,0.4887,0.4876,0.4879,0.4876,0.4854,0.4817,0.4785,0.4772,0.4775,0.4775,0.4758,0.4725,0.4693,0.4678,0.4679,0.4682,0.467,0.4641,0.4609,0.4591,0.4591,0.4596,0.4588,0.4562,0.4531,0.4511,0.451,0.4516,0.4512,0.449,0.4459,0.4437,0.4433,0.4441,0.4441,0.4422,0.4392,0.4367,0.4362,0.437,0.4373,0.4358,0.4329,0.4303,0.4294,0.4302,0.4309,0.4298,0.4271,0.4242,0.4231,0.4238,0.4248,0.4242,0.4216,0.4186,0.4171,0.4177,0.419,0.4188,0.4165,0.4132,0.4113,0.4118,0.4133,0.4137,0.4117,0.4083,0.4059,0.406,0.4079,0.4089,0.4072,0.4037,0.4007,0.4005,0.4025,0.4042,0.4031,0.3995,0.3958,0.395,0.3971,0.3996,0.3993,0.3957,0.3913,0.3895,0.3916,0.395,0.3959,0.3926,0.3872,0.3842,0.3858,0.3902,0.3927,0.3901,0.3839,0.379,0.3795,0.3847,0.3894,0.3886,0.3818,0.3745,0.3727,0.3779,0.3854,0.3877,0.3817,0.3716,0.3659,0.3694,0.3791,0.3863,0.3836,0.3721,0.3609,0.3594,0.3692,0.3818,0.386,0.3769,0.361,0.3511,0.3555,0.3708,0.3843,0.384,0.3689,0.3505,0.3432,0.353,0.3721,0.385,0.3807,0.3619,0.3426,0.3374,0.3499,0.3702,0.3825,0.3775,0.3587,0.3398,0.3339,0.3442,0.3624,0.3753,0.3744,0.3609,0.344,0.3342,0.3364,0.3482,0.3617,0.369,0.3662,0.3549,0.3409,0.3316,0.3319,0.342,0.3564,0.3666,0.366,0.354,0.3368,0.3245,0.3243,0.3364,0.3532,0.3645,0.3637,0.3515,0.3351,0.3233,0.3216,0.3297,0.3425,0.3536,0.358,0.3541,0.3434,0.3301,0.32,0.3176,0.3248,0.3385,0.3519,0.3578,0.3524,0.3383,0.3224,0.3128],"g_share":[0.0079,0.0058,0.0068,0.0079,0.0065,0.0086,0.0098,0.01,0.0095,0.0094,0.0108,0.0109,0.0118,0.0124,0.0133,0.0115,0.0113,0.0114,0.0184,0.0235,0.0156,0.0233,0.0222,0.0226,0.0463,0.0522,0.0747,0.0881,0.0733,0.0834,0.1332,0.1477],"g2":{"prev":{"8.7":{"m":{"fast8":0.831,"mid16":0.163,"slow8":0.005},"all":0.848,"nf":0.0,"ns":0.769,"rmed":0.617,"rr":[0.189,0.774]},"1.9":{"m":{"fast8":0.803,"mid16":0.194,"slow8":0.002},"all":0.7,"nf":0.036,"ns":0.723,"rmed":0.543,"rr":[0.415,0.722]},"15.2":{"m":{"fast8":0.843,"mid16":0.156,"slow8":0.001},"all":0.664,"nf":0.0,"ns":0.802,"rmed":0.153,"rr":[0.005,0.783]},"0.13":{"m":{"fast8":0.846,"mid16":0.15,"slow8":0.005},"all":0.657,"nf":0.029,"ns":0.627,"rmed":0.428,"rr":[0.237,0.603]},"0.11":{"m":{"fast8":0.834,"mid16":0.162,"slow8":0.004},"all":0.639,"nf":0.033,"ns":0.652,"rmed":0.384,"rr":[0.22,0.579]},"2.0":{"m":{"fast8":0.837,"mid16":0.163,"slow8":0.0},"all":0.546,"nf":0.038,"ns":0.478,"rmed":0.429,"rr":[0.292,0.473]}},"copy":{"16.3":{"m":{"fast8":0.005,"mid16":0.274,"slow8":0.721},"all":0.987,"nf":0.987,"ns":0.157,"rmed":0.659,"rr":[0.099,0.768]},"16.2":{"m":{"fast8":0.01,"mid16":0.193,"slow8":0.797},"all":0.949,"nf":0.947,"ns":0.068,"rmed":0.443,"rr":[0.195,0.697]},"11.12":{"m":{"fast8":0.006,"mid16":0.119,"slow8":0.875},"all":0.947,"nf":0.951,"ns":0.023,"rmed":0.559,"rr":[0.104,0.805]},"9.13":{"m":{"fast8":0.005,"mid16":0.133,"slow8":0.862},"all":0.943,"nf":0.95,"ns":0.035,"rmed":0.645,"rr":[0.306,0.766]},"16.12":{"m":{"fast8":0.008,"mid16":0.295,"slow8":0.697},"all":0.918,"nf":0.916,"ns":0.094,"rmed":0.483,"rr":[0.086,0.582]},"16.7":{"m":{"fast8":0.006,"mid16":0.35,"slow8":0.643},"all":0.881,"nf":0.882,"ns":0.086,"rmed":0.426,"rr":[0.09,0.539]},"11.9":{"m":{"fast8":0.005,"mid16":0.058,"slow8":0.937},"all":0.79,"nf":0.785,"ns":0.022,"rmed":0.493,"rr":[0.046,0.814]},"9.8":{"m":{"fast8":0.003,"mid16":0.082,"slow8":0.915},"all":0.756,"nf":0.759,"ns":0.047,"rmed":0.51,"rr":[0.016,0.872]},"16.9":{"m":{"fast8":0.009,"mid16":0.252,"slow8":0.739},"all":0.74,"nf":0.737,"ns":0.083,"rmed":0.457,"rr":[0.01,0.654]},"16.6":{"m":{"fast8":0.012,"mid16":0.339,"slow8":0.649},"all":0.66,"nf":0.677,"ns":0.085,"rmed":0.267,"rr":[0.014,0.488]},"23.12":{"m":{"fast8":0.013,"mid16":0.278,"slow8":0.709},"all":0.571,"nf":0.561,"ns":0.061,"rmed":0.33,"rr":[0.216,0.44]},"23.2":{"m":{"fast8":0.011,"mid16":0.517,"slow8":0.472},"all":0.536,"nf":0.55,"ns":0.139,"rmed":0.27,"rr":[0.185,0.351]}}},"toy":{"dbt_nomask":{"order":["dog","bone","the"],"back":[1.0,1.982,1.8802],"w":[[0.3333,0.3333,0.3333],[0.0,0.982,0.018],[0.0003,0.8805,0.1192]]},"dbt_mask":{"order":["dog","bone","the"],"back":[0.0,2.0,1.8802],"w":[[1.0,0.0,0.0],[0.0,1.0,0.0],[0.0003,0.8805,0.1192]]},"bdt_nomask":{"order":["bone","dog","the"],"back":[1.982,1.0,1.8802],"w":[[0.982,0.0,0.018],[0.3333,0.3333,0.3333],[0.8805,0.0003,0.1192]]},"bdt_mask":{"order":["bone","dog","the"],"back":[2.0,1.0,1.8802],"w":[[1.0,0.0,0.0],[0.5,0.5,0.0],[0.8805,0.0003,0.1192]]},"count":[1.0,0.5,0.3333,0.25,0.2,0.1667,0.1429,0.125],"learned_dbt":{"rows":[[1.0,2.0],[2.0,0.0],[1.0,0.0]],"k":[-1.0,2.0,1.0],"v":[1.0,2.0,1.0],"scores":[-2.0,4.0,2.0],"w":[0.0022,0.8789,0.1189],"back":1.8789},"learned_bdt":{"rows":[[3.0,0.0],[0.0,2.0],[1.0,0.0]],"k":[3.0,-2.0,1.0],"v":[3.0,0.0,1.0],"scores":[6.0,-4.0,2.0],"w":[0.982,0.0,0.018],"back":2.9639},"sin_rows":[[0.8415,0.5403],[0.9093,-0.4161],[0.1411,-0.99],[-0.7568,-0.6536],[-0.9589,0.2837],[-0.2794,0.9602],[0.657,0.7539]],"sin_wrap":6.2832,"rope":{"3_2":{"q":[0.0707,0.9975],"k":[1.0806,1.6829],"score":1.7552,"angle_q":1.5,"angle_k":1.0},"10_9":{"q":[0.2837,-0.9589],"k":[-0.4216,-1.9551],"score":1.7552,"angle_q":5.0,"angle_k":4.5},"3_1":{"q":[0.0707,0.9975],"k":[1.7552,0.9589],"score":1.0806,"angle_q":1.5,"angle_k":0.5},"103_102":{"q":[0.33,0.944],"k":[1.4843,1.3405],"score":1.7552,"angle_q":51.5,"angle_k":51.0},"plain":2.0,"cos_half":1.7552,"cos_one":1.0806},"freq_10000":{"fast":1.0,"second":0.7499,"slow":0.0001333521432163324,"wavelength_fast":6.2832,"wavelength_slow":47117,"turn_256":13,"slow_deg_1000":7.6405,"slow_deg_32768":250.3644},"freq_1000000":{"fast":1.0,"second":0.6494,"slow":1.539926526059492e-06,"wavelength_fast":6.2832,"wavelength_slow":4080185,"turn_256":9,"slow_deg_1000":0.0882,"slow_deg_32768":2.8912},"wren_rope":{"pairs":16,"turn_256":7,"slow_deg_256":2.6083,"wavelength_slow":35333},"alibi_dbt":{"scores":[-6.0,3.0,2.0],"w":[0.0001,0.731,0.2689],"back":1.7309},"alibi_bdt":{"scores":[2.0,-5.0,2.0],"w":[0.4998,0.0005,0.4998],"back":1.4993},"alibi_slopes8":[0.5,0.25,0.125,0.0625,0.03125,0.015625,0.0078125,0.00390625]}};
+</script>
+<script>/* 26_js_l5_figs.js */
+// ---- Lesson 5 (Reading tab): the figures. Data: window.L5D (26_js_l5_data.js, written by src/lesson5/make_l5_data.py). ----
+(function(){
+const D=window.L5D;if(!D||!window.RD)return;
+const el=id=>document.getElementById(id),esc=RD.esc,r1=x=>Math.round(x*10)/10;
+const W=e=>Math.max(260,Math.min(720,Math.floor((e&&e.clientWidth)||RD.width(e))));
+const T=(x,y,s,o)=>{o=o||{};return '<text x="'+r1(x)+'" y="'+r1(y)+'" font-size="'+(o.fs||12)+'" fill="'+(o.fill||'var(--ink)')+'"'+(o.a?' text-anchor="'+o.a+'"':'')+(o.w?' font-weight="'+o.w+'"':'')+(o.cls?' class="'+o.cls+'"':'')+'>'+esc(String(s))+'</text>'};
+const R=(x,y,w,h,c,o)=>{o=o||{};return '<rect x="'+r1(x)+'" y="'+r1(y)+'" width="'+r1(Math.max(0,w))+'" height="'+r1(Math.max(0,h))+'" rx="'+(o.rx==null?3:o.rx)+'" fill="'+c+'"'+(o.op!=null?' opacity="'+o.op+'"':'')+(o.st?' stroke="'+o.st+'" stroke-width="'+(o.sw||1)+'"':'')+(o.d?' stroke-dasharray="'+o.d+'"':'')+(o.cls?' class="'+o.cls+'"':'')+'/>'};
+const L=(x1,y1,x2,y2,c,o)=>{o=o||{};return '<line x1="'+r1(x1)+'" y1="'+r1(y1)+'" x2="'+r1(x2)+'" y2="'+r1(y2)+'" stroke="'+(c||'var(--line)')+'" stroke-width="'+(o.sw||1)+'"'+(o.d?' stroke-dasharray="'+o.d+'"':'')+(o.arr?' marker-end="url(#'+o.arr+')"':'')+(o.cls?' class="'+o.cls+'"':'')+'/>'};
+const PL=(pts,c,o)=>{o=o||{};return '<polyline fill="none" stroke="'+c+'" stroke-width="'+(o.sw||2)+'"'+(o.d?' stroke-dasharray="'+o.d+'"':'')+' points="'+pts.map(p=>r1(p[0])+','+r1(p[1])).join(' ')+'"/>'};
+const mk=(id,c)=>'<marker id="'+id+'" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L8,4L0,8z" fill="'+c+'"/></marker>';
+const DEF='<defs>'+mk('l5aq','var(--c1)')+mk('l5ak','var(--c4)')+mk('l5am','var(--mute)')+'</defs>';
+const put=(f,w,h,b,l)=>{f.innerHTML=RD.svg(r1(w),r1(h),DEF+b,esc(l)).replace('<svg ','<svg class="l5-figsvg" ')};
+const pc=v=>(v*100).toFixed(v<.1?1:0)+'%',tr=s=>String(s).trim()||String(s);
+const QC='var(--c1)',KC='var(--c4)',AC='var(--c2)';
+// a line chart helper: series [{name,pts:[[x,y]],c,d}], axes
+function chart(f,o){const w=W(f),nw=w<470,h=o.h||(nw?220:250),ml=nw?34:40,mr=nw?64:84,mt=14,mb=34,pw=w-ml-mr,ph=h-mt-mb;
+  const X=x=>ml+(x-o.x0)/(o.x1-o.x0)*pw,Y=y=>mt+ph-(y-o.y0)/(o.y1-o.y0)*ph;let b='';
+  o.yt.forEach(t=>{b+=L(ml,Y(t),ml+pw,Y(t),'var(--line)')+T(ml-4,Y(t)+4,t,{fs:11,a:'end',fill:'var(--mute)'})});
+  o.xt.forEach(t=>{b+=T(X(t),mt+ph+15,t,{fs:11,a:'middle',fill:'var(--mute)'})});
+  b+=T(ml+pw/2,h-4,o.xl,{fs:11.5,a:'middle',fill:'var(--mute)'});
+  (o.vl||[]).forEach(v=>{b+=L(X(v.x),mt,X(v.x),mt+ph,'var(--mute)',{d:'4 3'})+T(X(v.x)+4,mt+10,v.t,{fs:11,fill:'var(--mute)'})});
+  (o.hl||[]).forEach(v=>{b+=L(ml,Y(v.y),ml+pw,Y(v.y),'var(--mute)',{d:'4 3'})+T(ml+pw*.42,Y(v.y)-5,v.t,{fs:11,fill:'var(--mute)'})});
+  const ends=[];o.series.forEach(s=>{const p=s.pts.map(q=>[X(q[0]),Y(Math.min(o.y1,q[1]))]);b+=PL(p,s.c,{d:s.d,sw:2.2});s.pts.forEach((q,i)=>{if(s.dots)b+='<circle cx="'+r1(p[i][0])+'" cy="'+r1(p[i][1])+'" r="2.6" fill="'+s.c+'"/>'});ends.push({y:p[p.length-1][1],x:p[p.length-1][0],s})});
+  ends.sort((a,c)=>a.y-c.y);let last=-99;ends.forEach(e=>{const y=Math.max(e.y+4,last+13);last=y;b+=T(e.x+5,y,e.s.name,{fs:11.5,fill:e.s.c,w:600})});
+  put(f,w,h,b,o.label)}
+
+// 1a. the pair: five likeliest next tokens, NoPE without and with the mask, first run
+function pair(){const f=el('l5-pair');if(!f)return;const w=W(f),nw=w<470,P=D.pair.runs,cols=[['nope_nomask_s0','no mask'],['nope_mask_s0','mask kept']],rows=[[0,'"… Tim threw the bone."'],[1,'"… the bone threw Tim."']];
+  const gx=nw?6:12,cw=(w-gx)/2,rh=19,bh=5*rh+28;let b='';const mx=Math.max(...cols.map(c=>Math.max(...P[c[0]][0].concat(P[c[0]][1]).map(t=>t[1]))));
+  cols.forEach((c,ci)=>{const x=ci*(cw+gx);b+=T(x+2,14,'wren, no place rows, '+c[1],{fs:nw?11.5:12.5,w:700,fill:ci?AC:'var(--mute)'});
+    rows.forEach((r,ri)=>{const y=24+ri*(bh+8);b+=T(x+2,y+12,r[1],{fs:11,fill:'var(--mute)'});const lw=nw?40:50;
+      P[c[0]][r[0]].forEach((t,k)=>{const yy=y+18+k*rh,bw=(cw-lw-48)*t[1]/mx;b+=T(x+lw-4,yy+12,tr(t[0]),{fs:nw?11:12,a:'end'});b+=R(x+lw,yy+2,Math.max(1.5,bw),rh-6,ci?AC:'var(--mute)',{op:ci?.85:.5});b+=T(x+lw+bw+4,yy+12,pc(t[1]),{fs:11})})})});
+  put(f,w,24+2*(bh+8),b,'The five likeliest next tokens after two sentences with the same tokens in a different order')}
+
+// 1b. the probe: error in positions by block
+const PN={nope_mask:['NoPE + mask','var(--c2)'],nope_nomask:['no mask','var(--mute)'],learned_mask:['learned','var(--c1)'],nope_untrained_mask:['untrained','var(--c5)']};
+function probe(){const f=el('l5-probe');if(!f)return;
+  chart(f,{x0:0,x1:6,y0:0,y1:70,xt:[0,1,2,3,4,5,6],yt:[0,20,40,60],xl:'after block (0: the input)',label:'Probe error in positions by block',hl:[{y:D.probe_chance,t:'blind guessing'}],
+    series:Object.keys(PN).map(k=>({name:PN[k][0],c:PN[k][1],dots:1,d:k==='nope_untrained_mask'?'5 3':null,pts:D.probe[k].map((v,i)=>[i,v])}))});
+  // the probe table is written into the page by build.sh
+}
+
+// 2. clock hands: sinusoidal rows at two speeds, positions 1 to 12
+function clock(){const f=el('l5-clock');if(!f)return;const w=W(f),nw=w<470,n=12,cols=nw?4:6,cw=w/cols,rr=Math.min(cw*.36,40),rh=2*rr+34;let b='';
+  for(let p=1;p<=n;p++){const cx=((p-1)%cols+.5)*cw,cy=Math.floor((p-1)/cols)*rh+rr+8;
+    b+='<circle cx="'+r1(cx)+'" cy="'+r1(cy)+'" r="'+r1(rr)+'" fill="var(--soft)" stroke="var(--line)"/>';
+    [[1,AC,rr*.92,2.6],[.1,QC,rr*.62,3.4]].forEach(([s,c,len,sw])=>{const a=p*s;b+=L(cx,cy,cx+len*Math.sin(a),cy-len*Math.cos(a),c,{sw})});
+    b+=T(cx,cy+rr+15,'position '+p,{fs:11,a:'middle',fill:'var(--mute)'})}
+  const y=Math.ceil(n/cols)*rh+8;b+=L(8,y,26,y,AC,{sw:2.6})+T(30,y+4,'fast: 1 radian per position',{fs:11.5})+L(nw?8:w/2,y+(nw?18:0),(nw?26:w/2+18),y+(nw?18:0),QC,{sw:3.4})+T((nw?30:w/2+22),y+4+(nw?18:0),'slow: 0.1 radian',{fs:11.5});
+  put(f,w,y+(nw?28:12),b,'Two clock hands for positions 1 to 12')}
+
+// 3. RoPE on one dial (stepper, 5 steps)
+const RS=[null,[3,2],[10,9],[103,102],[3,1]];
+function rope(i){const f=el('l5-rope-fig');if(!f)return;const w=W(f),nw=w<470,h=nw?250:290,cx=nw?w*.36:w*.34,cy=h/2+4,rr=Math.min(h*.36,cx-20);let b='';
+  b+='<circle cx="'+r1(cx)+'" cy="'+r1(cy)+'" r="'+r1(rr)+'" fill="var(--soft)" stroke="var(--line)"/>'+L(cx-rr,cy,cx+rr,cy,'var(--line)')+L(cx,cy-rr,cx,cy+rr,'var(--line)');
+  const st=RS[i],aq=st?st[0]*.5:0,ak=st?st[1]*.5:0,sc=st?2*Math.cos((st[0]-st[1])*.5):2;
+  const P=(a,len)=>[cx+len*Math.cos(a),cy-len*Math.sin(a)];
+  const k=P(ak,rr*.95),q=P(aq,rr*.5);
+  if(st){const a0=Math.min(aq,ak),a1=Math.max(aq,ak),ra=rr*.3;const p0=P(a0,ra),p1=P(a1,ra);b+='<path d="M'+r1(p0[0])+','+r1(p0[1])+' A'+r1(ra)+','+r1(ra)+' 0 0 0 '+r1(p1[0])+','+r1(p1[1])+'" fill="none" stroke="var(--mute)" stroke-width="1.5" class="rd-new"/>'}
+  b+=L(cx,cy,k[0],k[1],KC,{sw:3,arr:'l5ak',cls:'rd-new'})+L(cx,cy,q[0],q[1],QC,{sw:3,arr:'l5aq',cls:'rd-new'});
+  const tx=nw?cx+rr+10:cx+rr+20,fs=nw?11.5:12.5;let y=cy-rr+10;const line=(s,o)=>{b+=T(tx,y,s,Object.assign({fs},o||{}));y+=fs+7};
+  line(st?'"bone" at '+st[1]+', "the" at '+st[0]:'unturned',{w:700});
+  line('key: turned '+ak.toFixed(1),{fill:KC,w:600});line('query: turned '+aq.toFixed(1),{fill:QC,w:600});
+  line('between: '+(aq-ak).toFixed(1)+' radian');y+=6;line('score '+sc.toFixed(3),{w:700,fs:fs+2,fill:AC});
+  if(st)line('= 2 × cos '+(aq-ak).toFixed(1),{fill:'var(--mute)'});
+  put(f,w,h,b,'RoPE on one pair, step '+(i+1))}
+const ra=el('l5-rope-card')?RD.anim({card:'l5-rope-card',ctl:'l5-rope-ctl',n:5,ms:4400,label:'Step',list:'sx-l5-rope',draw:rope}):null;
+
+// 4. ALiBi on the toy: scores before and after, both orders
+function alibi(){const f=el('l5-alibi-fig');if(!f)return;const t=D.toy,w=W(f),nw=w<470;let b='';
+  const sets=[['dog bone the',['dog','bone','the'],[-4,4,2],t.alibi_dbt],['bone dog the',['bone','dog','the'],[4,-4,2],t.alibi_bdt]];
+  const gh=nw?150:160,cw=(w-20)/3,Y0=v=>v;let y0=4;
+  sets.forEach(s=>{b+=T(4,y0+13,'"'+s[0]+'": the last "the" asks; brings back '+s[3].back.toFixed(3),{fs:nw?11.5:12.5,w:700});const base=y0+22+(gh-60)/2+6,sc=(gh-70)/16;
+    b+=L(6,base,w-6,base,'var(--line)');
+    s[1].forEach((wd,k)=>{const x=10+k*cw,bw=Math.min(28,cw/4),before=s[2][k],after=s[3].scores[k];
+      b+=R(x+cw/2-bw-2,before>0?base-before*sc:base,bw,Math.abs(before)*sc,'var(--mute)',{op:.45});
+      b+=R(x+cw/2+2,after>0?base-after*sc:base,bw,Math.abs(after)*sc,AC,{op:.85});
+      b+=T(x+cw/2-bw/2-2,(before>0?base-before*sc-4:base+Math.abs(before)*sc+12),before,{fs:11,a:'middle',fill:'var(--mute)'});
+      b+=T(x+cw/2+bw/2+2,(after>0?base-after*sc-4:base+Math.abs(after)*sc+12),after,{fs:11,a:'middle',fill:AC,w:600});
+      b+=T(x+cw/2,y0+gh+4,wd+' ('+(2-k)+' back): '+(s[3].w[k]<.001?s[3].w[k].toFixed(4):s[3].w[k].toFixed(3)),{fs:nw?10.5:11.5,a:'middle'})});
+    y0+=gh+16});
+  put(f,w,y0,b,'ALiBi on the toy: scores before and after the penalty')}
+
+// 5. the five schemes: loss dots, and loss by position past 256
+const SC={learned:['learned','var(--c1)'],nope:['NoPE','var(--mute)'],sin:['sinusoids','var(--c5)'],rope:['RoPE','var(--c2)'],alibi:['ALiBi','var(--c3)']};
+function loss(){const f=el('l5-loss');if(!f)return;const w=W(f),nw=w<470;
+  const top=document.createElement('div'),bot=document.createElement('div');f.innerHTML='';f.appendChild(top);f.appendChild(bot);
+  const ks=Object.keys(SC),x0=1.78,x1=1.91,ml=nw?70:84,mr=16,pw=w-ml-mr,X=v=>ml+(v-x0)/(x1-x0)*pw;let b='';
+  [1.8,1.85,1.9].forEach(t=>{b+=L(X(t),6,X(t),ks.length*26+8,'var(--line)')+T(X(t),ks.length*26+22,t.toFixed(2),{fs:11,a:'middle',fill:'var(--mute)'})});
+  ks.forEach((k,i)=>{const y=18+i*26,v=D.loss[k],m=v.reduce((a,c)=>a+c,0)/v.length;b+=T(ml-8,y+4,SC[k][0],{fs:12,a:'end',w:600,fill:SC[k][1]});
+    b+=L(X(m),y-8,X(m),y+8,SC[k][1],{sw:3});v.forEach(x=>{b+='<circle cx="'+r1(X(x))+'" cy="'+y+'" r="3.6" fill="'+SC[k][1]+'" opacity=".75"/>'})});
+  b+=T(ml+pw/2,ks.length*26+38,'held-out loss, texts of 256 (lower is better)',{fs:11.5,a:'middle',fill:'var(--mute)'});
+  top.innerHTML=RD.svg(w,ks.length*26+44,b,'Held-out loss of five schemes, three runs each').replace('<svg ','<svg class="l5-figsvg" ');
+  chart(bot,{x0:0,x1:1024,y0:1.5,y1:6,xt:[0,256,512,768,1024],yt:[2,3,4,5,6],xl:'position in a text of 1,024 tokens',label:'Loss by position past the trained length',vl:[{x:256,t:'trained length'}],
+    series:['nope','sin','rope','alibi'].map(k=>({name:SC[k][0],c:SC[k][1],pts:D.past[k].map((v,i)=>[i*32+16,v])}))})}
+
+// 6a. robin's rows: similarity by distance
+function robin(){const f=el('l5-robin');if(!f)return;const c=D.robin_cos;
+  chart(f,{x0:0,x1:255,y0:-.4,y1:1,xt:[1,50,100,150,200],yt:[-.4,-.2,0,.2,.4,.6,.8,1],xl:'distance between two positions',label:"Robin's place rows and sinusoids: similarity by distance",h:220,
+    series:[{name:'sinusoids',c:'var(--c5)',d:'5 4',pts:D.sin_cos.map((v,i)=>[i+1,v])},{name:'robin',c:'var(--c1)',pts:c.map((v,i)=>[i+1,v])}]})}
+
+// 6b. guest: share by pair
+function gshare(){const f=el('l5-gshare');if(!f)return;const w=W(f),nw=w<470,s=D.g_share,mx=Math.max(...s),ml=30,pw=w-ml-8,h=170,ph=120,bw=pw/s.length;let b='';
+  [0,.05,.1,.15].forEach(t=>{const y=10+ph-t/mx*ph*.95;if(t<=mx)b+=L(ml,y,w-8,y,'var(--line)')+T(ml-4,y+4,t?t.toFixed(2):'0',{fs:11,a:'end',fill:'var(--mute)'})});
+  s.forEach((v,i)=>{const bh=v/mx*ph*.95,c=i<8?QC:i>=24?AC:'var(--mute)';b+=R(ml+i*bw+1,10+ph-bh,bw-2,bh,c,{rx:1,op:.85})});
+  [0,8,16,24,31].forEach(i=>{b+=T(ml+i*bw+bw/2,10+ph+14,i,{fs:11,a:'middle',fill:'var(--mute)'})});
+  b+=T(ml,h-6,'pair (0: fastest, 31: slowest)',{fs:11.5,fill:'var(--mute)'});b+=T(ml+pw*.55,24,'8 slowest: '+(s.slice(24).reduce((a,c)=>a+c,0)).toFixed(2),{fs:11.5,a:'end',fill:AC,w:600});
+  put(f,w,h,b,"Each of the guest's pairs' share of query size times key size")}
+
+// 6c. head kinds under removal
+function heads(){const f=el('l5-heads');if(!f)return;const w=W(f),nw=w<470,G=D.g2;let b='';
+  const avg=(d,k)=>{const v=Object.values(d).map(x=>x[k]);return v.reduce((a,c)=>a+c,0)/v.length};
+  const kinds=[['previous-token heads',G.prev],['copying heads',G.copy]],bars=[['all','all pairs','var(--ink)'],['nf','without fastest 8',QC],['ns','without slowest 8',AC],['rmed','without 8 random','var(--mute)']];
+  const lw=nw?118:140,pw=w-lw-46,rh=17;let y=4;
+  kinds.forEach(([name,d])=>{b+=T(4,y+13,name+' ('+Object.keys(d).length+')',{fs:12.5,w:700});y+=20;
+    bars.forEach(([k,lab,c])=>{const v=avg(d,k);b+=T(lw-6,y+12,lab,{fs:11.5,a:'end'})+R(lw,y+2,pw*v,rh-5,c,{op:.8})+T(lw+pw*v+4,y+12,v.toFixed(2),{fs:11.5});y+=rh});y+=10});
+  b+=T(lw,y+6,'weight on the right token, 0 to 1',{fs:11.5,fill:'var(--mute)'});
+  put(f,w,y+12,b,'Weight on the right token with pairs removed, by kind of head')}
+
+function all(){pair();probe();clock();alibi();loss();robin();gshare();heads();if(ra)ra.redraw&&ra.redraw()}
+RD.onRender(all);RD.onResize(all);all();
+})();
+</script>
 <script>/* 27_js_pe_layers.js */
 // ---- Reading: layer patterns drawn from each config.json (no_rope_layers, sliding_window_pattern, layer_types) ----
 (function(){
@@ -1271,7 +1652,7 @@ window.PE=(function(){
     else if(m==='kimik3'){const f=new Set(Ly.kimik3.full);for(let i=1;i<=Ly.kimik3.n;i++)a.push(f.has(i)?'ng':'li')}
     return a}
   const COL={rl:'var(--c1)',rg:'var(--c6)',ng:'var(--c2)',gb:'var(--c4)',li:'var(--dim)'};
-  // the figure in section 4: one row per model, strips drawn at the measured width
+  // the figure in section A4: one row per model, strips drawn at the measured width
   const FIG=[['gemma3','Gemma 3 27B','5 local (1,024 window, base 10,000) : 1 global (base 1,000,000, PI ×8)'],
     ['gptoss','gpt-oss-120b','alternating 128-token windows and full attention, all RoPE (YaRN ×32)'],
     ['llama4','Llama 4 Scout','3 RoPE layers in 8,192-token chunks : 1 NoPE layer with a query temperature'],
@@ -1288,7 +1669,7 @@ window.PE=(function(){
     let g='<svg viewBox="0 0 '+(n*w)+' 14" width="'+(n*w)+'" height="14" role="img" aria-label="'+n+' layers">';
     k.forEach((t,i)=>{g+='<rect x="'+(i*w)+'" y="'+(t==='rl'?4:0)+'" width="'+(w-1)+'" height="'+(t==='rl'?10:14)+'" fill="'+COL[t]+'"/>'});
     el.innerHTML=g+'</svg><span class="small mute"> '+n+' layers</span>'})}
-  window.RD.onRender(draw);window.RD.onRender(fig);window.RD.onResize(fig);draw();fig();
+  window.RD.onRender(draw,'t-adv');window.RD.onRender(fig,'t-adv');window.RD.onResize(fig,'t-adv');draw();fig();
 })();
 </script>
 <script>/* 28_js_pe_charts.js */
@@ -1377,11 +1758,11 @@ window.PE=(function(){
     $('pe-ybP').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;ybCur=b.dataset.k;[...$('pe-ybP').children].forEach(x=>x.classList.toggle('on',x===b));drawYb()})}
   const all=()=>{drawCen();drawRuns();drawYb()};
   {const d=$('pe-yb')&&$('pe-yb').closest('details');if(d)d.addEventListener('toggle',()=>{if(d.open)drawYb()})}
-  RD.onRender(all);RD.onResize(all);all();
+  RD.onRender(all,'t-adv');RD.onResize(all,'t-adv');all();
 })();
 </script>
 <script>/* 29_js_pe_partial.js */
-// ---- Reading section 4: the two kinds of partial RoPE as wavelength ticks (Qwen3-Next against Gemma 4's global layers), from recompute.json ----
+// ---- Advanced section A4: the two kinds of partial RoPE as wavelength ticks (Qwen3-Next against Gemma 4's global layers), from recompute.json ----
 (function(){
   const $=id=>document.getElementById(id);if(!$('pe-ptSvg')||!window.PE_DATA)return;
   const RD=window.RD,T=window.PE_DATA.R.partial_two_ways,TAU=2*Math.PI;
@@ -1407,11 +1788,11 @@ window.PE=(function(){
     g+=RD.t(X(ctx)+3,ay+24,'128K window',{fill:'var(--bad)'});
     g+=RD.t(ml,ay+24,'wavelength, tokens (log)',{fill:'var(--mute)'});
     el.innerHTML=RD.svg(W,ay+30,g,'Wavelengths of the rotated pairs under two kinds of partial RoPE')}
-  RD.onRender(draw);RD.onResize(draw);draw();
+  RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');draw();
 })();
 </script>
 <script>/* 31_js_pe_past.js */
-// ---- Reading section 8 (moved from the old Past the trained length tab on 2026-10-23). The running sequence at growing offsets, plain RoPE (before) against a chosen method (after), all measured ----
+// ---- Advanced section A8 (moved from the old Past the trained length tab on 2026-10-23). The running sequence at growing offsets, plain RoPE (before) against a chosen method (after), all measured ----
 (function(){
   const $=id=>document.getElementById(id);if(!$('pe-pa')||!window.PE_DATA||!window.PE)return;
   const {D,fmt,f2,css,esc,pend}=window.PE,RD=window.RD,RO=window.ROPE;
@@ -1460,7 +1841,7 @@ window.PE=(function(){
       set('a'+i,sa&&sa.mean!=null?f2(sa.mean,2):'?');set('b'+i,sb&&sb.mean!=null?f2(sb.mean,2):'cannot read it ('+(sb&&sb.error?'IndexError':'not run')+')');
       let un=0;plainInv.forEach((f,j)=>{if(seen[j]<2*Math.PI-1e-9&&((d*f)%(2*Math.PI))>seen[j]*(1+1e-9))un++});set('u'+i,un)})}
   $('pe-paM').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.c=+b.dataset.i;[...$('pe-paM').children].forEach(x=>{x.classList.toggle('on',x===b);x.setAttribute('aria-pressed',x===b)});fillList();anim.reset(OFF.length)});
-  $('pe-paNote').innerHTML='Offsets '+OFF.map(fmt).join(', ')+'; the text in front of Roxy is the validation stories that follow it (from token '+fmt(PA.filler_from_val_token||0)+' of val.bin). Loss per cell is the mean of 8 next-token losses (the last cell repeats the final token, 255 targets in all). Dials: each pair judged on its angle modulo one turn at the largest distance in the window, as in section 6. Greedy decoding, 40 new tokens, KV cache on.';
+  $('pe-paNote').innerHTML='Offsets '+OFF.map(fmt).join(', ')+'; the text in front of Roxy is the validation stories that follow it (from token '+fmt(PA.filler_from_val_token||0)+' of val.bin). Loss per cell is the mean of 8 next-token losses (the last cell repeats the final token, 255 targets in all). Dials: each pair judged on its angle modulo one turn at the largest distance in the window, as in section A6. Greedy decoding, 40 new tokens, KV cache on.';
   // per-position curves over 2,048 tokens
   const CV=[['at_mha','plain','RoPE, no scaling','--c1',''],['at_mha','linear x8','RoPE + PI ×8','--c1','2 2'],['at_mha','ntk x8','RoPE + NTK ×8','--c6','4 2'],['at_mha','yarn x8','RoPE + YaRN ×8','--c5',''],
     ['pe_alibi','plain','ALiBi','--c3',''],['pe_nope','plain','NoPE','--mute',''],['pe_sinusoidal_x16','plain','Sinusoidal (embeddings × 16)','--c2',''],['ref_baseline_s1500','plain','Learned (to 255 only)','--c4',''],
@@ -1478,7 +1859,7 @@ window.PE=(function(){
     $('pe-pcLeg').innerHTML=CV.map((c,i)=>get(c[0],c[1])?'<label class="pe-chk"><input type="checkbox" data-i="'+i+'"'+(on[i]?' checked':'')+'> <i style="background:'+css(c[3])+'"></i>'+c[2]+'</label>':'').join('');
     const tb=$('pe-pcT').querySelector('tbody'),NM={ref_baseline_s1500:'Learned',pe_learned_s1:'Learned (seed 1)',pe_sinusoidal:'Sinusoidal (as trained, swamped)',pe_sinusoidal_x16:'Sinusoidal, embeddings × 16',pe_alibi:'ALiBi',pe_nope:'NoPE',at_mha:'RoPE',pe_rope_s1:'RoPE (seed 1)',lc_pi_ft:'RoPE, fine-tuned (long_context sibling)',lc_plain_ft:'RoPE, fine-tuned (long_context sibling)'};
     tb.innerHTML=runs.map(r=>'<tr><td>'+esc(NM[r.model]||r.model)+'</td><td>'+esc(r.scaling)+'</td>'+['0-255','256-511','512-1023','1024-2047'].map(k=>'<td class="num">'+(r[k]!=null?f2(r[k],3):k==='0-255'?'':'<span class="small">'+esc(r.error?'IndexError':'')+'</span>')+'</td>').join('')+'</tr>').join('');
-    $('pe-pcCap').innerHTML='24 windows of '+fmt(L)+' validation tokens (seed 1234), mean loss per '+bin+'-token bin; learned positions stop at 255 by design ('+esc((get('ref_baseline_s1500','plain')||{}).error||'')+'). Rows marked "mistake" are the misconfigurations of section 11.'}
+    $('pe-pcCap').innerHTML='24 windows of '+fmt(L)+' validation tokens (seed 1234), mean loss per '+bin+'-token bin; learned positions stop at 255 by design ('+esc((get('ref_baseline_s1500','plain')||{}).error||'')+'). Rows marked "mistake" are the misconfigurations of section A11.'}
   $('pe-pcLeg').addEventListener('change',e=>{const i=e.target.dataset.i;if(i!=null){on[i]=e.target.checked?1:0;drawPc()}});
   // drill 4 and the fine-tune box
   const far=['at_mha','pe_alibi','pe_nope','pe_sinusoidal_x16'].map(m=>{const r=get(m,'plain');return r?r['1024-2047']:null});
@@ -1490,13 +1871,13 @@ window.PE=(function(){
     ft.innerHTML=ft.innerHTML.replace(/\{\{([^|{}]+)\|n:([0-9a-f]+)\}\}/g,'<a href="https://app.notion.com/p/$2" target="_blank" rel="noopener noreferrer">$1</a>')}
   const pc=$('pe-paCode');if(pc&&D.past_code){const L=D.past_code.text.split('\n');pc.innerHTML=L.map((l,i)=>'<span class="ln">'+String(D.past_code.first+i).padStart(4)+'</span>  '+esc(l)).join('\n')}
   const all=()=>{start();drawPc()};
-  RD.onRender(all);
+  RD.onRender(all,'t-adv');
   addEventListener('resize',()=>{if($('pe-pa').offsetParent){if(anim)anim.redraw();drawPc()}});
   start();drawPc();
 })();
 </script>
 <script>/* 32_js_pe_spec.js */
-// ---- Reading section 7 (the chart, moved from the old Stretch the spectrum tab on 2026-10-23) and the Every config tab (tables). Per-pair slowdown (theta / theta') for every extension method on real configs ----
+// ---- Advanced section A7 (the chart, moved from the old Stretch the spectrum tab on 2026-10-23) and the Every config tab (tables). Per-pair slowdown (theta / theta') for every extension method on real configs ----
 (function(){
   const $=id=>document.getElementById(id);if(!$('pe-sp')||!window.PE_DATA)return;
   const D=window.PE_DATA,RO=window.ROPE,RD=window.RD;
@@ -1605,7 +1986,7 @@ window.PES = (function () {
     R.line([c, tip], { c: col, w: o.w || 2.6, a, dz: -.003 }); R.ball(tip, o.br || r * .09, { c: col, a, top: o.top }); R.ball(c, r * .05, { c: P.ink, a });
   }
   // the inverse frequencies of a preset under a method (plain, pi, ntk, dyn, yarn, llama3, longrope), and the state of each pair at a distance:
-  // 0 the whole circle was seen in training, 1 inside the trained wedge, 2 an angle no training example produced (judged modulo one turn, as section 6 says)
+  // 0 the whole circle was seen in training, 1 inside the trained wedge, 2 an angle no training example produced (judged modulo one turn, as section A6 says)
   const inv = (P, m, s, len) => m === 'plain' ? ROPE.baseInv(P.base, P.dim) : ROPE.method(P, m, s == null ? P.s : s, len);
   function states(P, iv, dist) { const seen = ROPE.seenArc(P); return iv.map((f, i) => seen[i] >= TAU - 1e-9 ? 0 : ((dist * f) % TAU) > seen[i] * (1 + 1e-9) ? 2 : 1); }
   // a bank of dials for one config: eight pairs picked evenly from fastest to slowest as large dials, and every pair as a cell of a strip in front
@@ -1688,7 +2069,7 @@ window.PES = (function () {
 })();
 </script>
 <script>/* 42_js_sc_why.js */
-// ---- Scene (section 1, Fig. 2): five tiny GPTs, one per position scheme (src/probe/probe.py -> PE_DATA.probe). Rows are the schemes, columns the
+// ---- Scene (section A1, Fig. 2): five tiny GPTs, one per position scheme (src/probe/probe.py -> PE_DATA.probe). Rows are the schemes, columns the
 // embedding and blocks 1 to 6. Steps 1 to 3: the permutation test (relative change of token 255's residual stream when the first 255 tokens are
 // shuffled); steps 4 and 5: the same columns become the R^2 of a linear probe for absolute position. ----
 (function () {
@@ -1729,7 +2110,7 @@ window.PES = (function () {
 })();
 </script>
 <script>/* 43_js_sc_abs.js */
-// ---- Scene (section 2, Fig. 3): four answers on the same query-key pair. One illustrative token (a seeded 64-dimension content vector, the chart
+// ---- Scene (section A2, Fig. 3): four answers on the same query-key pair. One illustrative token (a seeded 64-dimension content vector, the chart
 // below uses the same one) sits at a key position and again 4 tokens later as the query; each lane is one way of putting position in, and the bar
 // is the score: the content part (the same in every lane) plus what position adds, computed exactly by window.PESC (25_js_pe_score.js):
 // sinusoids added to the input, ALiBi head 1 (slope 1/2), RoPE base 10,000, NoPE. The last step moves both tokens 256 places along. ----
@@ -1780,13 +2161,13 @@ window.PES = (function () {
 })();
 </script>
 <script>/* 44_js_sc_rope.js */
-// ---- Scene (section 3, Fig. 4): RoPE from zero. Steps 1 and 2: the worked example (one pair, theta = 0.5, q = k = (1, 0), positions 3 and 5, then
+// ---- Scene (section A3, Fig. 4): RoPE from zero. Steps 1 and 2: the worked example (one pair, theta = 0.5, q = k = (1, 0), positions 3 and 5, then
 // 10 and 12). Steps 3 to 6: a query and a key of the tiny GPT's head shape (32 numbers, 16 pairs, base 10,000; the numbers themselves are seeded
 // random, illustrative) as 16 dials, each pair's two hands turned by position x its frequency, and under each dial that pair's share of q . k. ----
 (function () {
   if (!document.getElementById('stg-rope') || !window.PES) return;
   const { mix, lerp } = S3, { tw, la, lab, dial, hand, arcPts, f2, TAU } = PES;
-  // illustrative q and k: seeded Gaussians (mulberry32 + Box-Muller, as the chart in section 2)
+  // illustrative q and k: seeded Gaussians (mulberry32 + Box-Muller, as the chart in section A2)
   function rng(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 } }
   const gauss = r => { const u = Math.max(1e-12, r()), v = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v) };
   const P0 = PE_DATA.presets.tiny, n = P0.dim / 2, TH = ROPE.baseInv(P0.base, P0.dim);
@@ -1845,7 +2226,7 @@ window.PES = (function () {
 })();
 </script>
 <script>/* 45_js_sc_past.js */
-// ---- Scenes (sections 6 and 7, Figs. 5 and 6): one real config's RoPE pairs as a bank of dials (PES.bank), frequencies from its config.json via
+// ---- Scenes (sections A6 and A7, Figs. 5 and 6): one real config's RoPE pairs as a bank of dials (PES.bank), frequencies from its config.json via
 // PE_DATA.presets and the ports of Hugging Face's functions (ROPE). Fig. 5 walks plain RoPE through eight distances, from a quarter of the trained
 // length L to the config's own target s x L; Fig. 6 holds the distance at s x L and swaps the frequencies for each extension method in turn.
 // The chips pick the config; the numbers in each step list are filled from the same computation (data-pp spans; static text is Llama 3.1 8B). ----
@@ -1929,7 +2310,13 @@ window.PES = (function () {
   let start='t-read';try{const v=localStorage.getItem('pe-tab');if(v&&document.getElementById(v))start=v}catch(e){}
   // a link may name a tab in the URL (page/#t-kv): open it
   try{const h=decodeURIComponent(location.hash.slice(1));if(h.startsWith('t-')&&document.getElementById(h))start=h}catch(e){}
+  // a link may name an element inside a tab (page/#rd-s7, an old anchor now on the Advanced tab): open its tab, then scroll to it
+  let target=null;
+  const inTab=()=>{try{const h=decodeURIComponent(location.hash.slice(1));const el=h&&!h.startsWith('t-')&&document.getElementById(h);const t=el&&el.closest('.tab');return t?[t.id,el]:null}catch(e){return null}};
+  {const r=inTab();if(r){start=r[0];target=r[1]}}
   show(start,false);
+  if(target)setTimeout(()=>target.scrollIntoView({block:'start'}),60);
+  addEventListener('hashchange',()=>{const r=inTab();if(r){show(r[0],false);setTimeout(()=>r[1].scrollIntoView({block:'start'}),60)}});
 })();
 </script>
 </body></html>

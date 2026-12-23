@@ -1,4 +1,4 @@
-// ---- Scene (section 2, Fig. 3): four answers on the same query-key pair. One illustrative token (a seeded 64-dimension content vector, the chart
+// ---- Scene (section A2, Fig. 3): four answers on the same query-key pair. One illustrative token (a seeded 64-dimension content vector, the chart
 // below uses the same one) sits at a key position and again 4 tokens later as the query; each lane is one way of putting position in, and the bar
 // is the score: the content part (the same in every lane) plus what position adds, computed exactly by window.PESC (25_js_pe_score.js):
 // sinusoids added to the input, ALiBi head 1 (slope 1/2), RoPE base 10,000, NoPE. The last step moves both tokens 256 places along. ----
