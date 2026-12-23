@@ -1,4 +1,5 @@
-// The 2026-11-06 rollout checks (Topic: evaluation-and-llm-judges): the Fig. 1 stage (stg-layers) and the Fig. 2 attribution animation
+// Since 2026-12-22 the Reading tab is lesson 0 (its seven figures drawn, the example buttons, five splits) and the old Reading tab,
+// with Fig. 1 and Fig. 2, is the Advanced tab (t-adv). The 2026-11-06 rollout checks (Topic: evaluation-and-llm-judges): the Fig. 1 stage (stg-layers) and the Fig. 2 attribution animation
 // (rd-att-card) play by themselves once scrolled into view, step to their last step, have one step-list item per step (the animation for
 // every benchmark), stop on a reader control and never move under reduced motion; the stage's flows stop off screen; splits are two columns
 // at 1400 px in Reading; no errors, NaN, undefined or sideways scroll in any tab at 1400 light, 920 light and 390 dark.
@@ -20,7 +21,7 @@ const tab = async (p, t) => { await p.click(`#tabs button[data-t="${t}"]`); awai
 const bad = /.{0,30}\b(NaN|Infinity)\b.{0,30}|.{0,30}\bundefined\b.{0,30}/g;
 for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()) });  // the AI buddy's index cannot load from file:// (site only)
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(400);
   const tag = `${scheme} ${width}`;
@@ -29,7 +30,12 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
       return { bad: (c.innerText || c.textContent).match(new RegExp(src, 'g')) || [], side: document.documentElement.scrollWidth > innerWidth, box: (b => b && !b.hidden ? b.textContent : '')(document.getElementById('jsErr')) } }, t, bad.source);
     if (r.bad.length) problems.push(`${tag} ${where}: ${r.bad.join(' | ')}`); if (r.side) problems.push(`${tag} ${where}: sideways scroll`); if (r.box) problems.push(`${tag} ${where}: error box ${r.box}`);
   };
-  if (width === 1400) { const c = await p.$$eval('#t-read .s3sp', xs => xs.map(x => getComputedStyle(x).display)); if (c.length !== 3 || c.some(d => d !== 'grid')) problems.push(`${tag}: reading splits not two columns (${c})`) }
+  if (width === 1400) { const c = await p.$$eval('#t-read .s3sp', xs => xs.map(x => getComputedStyle(x).display)); if (c.length !== 5 || c.some(d => d !== 'grid')) problems.push(`${tag}: reading splits not two columns (${c})`) }
+  for (const f of ['ev-anat', 'ev-chain', 'ev-three', 'ev-validf', 'ev-ex', 'ev-relf', 'ev-gh']) { const h = await p.$eval('#' + f, e => e.innerHTML.length); if (h < 200) problems.push(`${tag}: figure ${f} empty`) }
+  for (const m of ['ffail', 'fpass']) { await p.click(`#ev-exc button[data-m="${m}"]`); await wait(100); const t = await p.$eval('#ev-ex', e => e.textContent); if (!/Word rule/.test(t)) problems.push(`${tag}: example ${m} not drawn`) }
+  await p.$$eval('#t-read details', ds => ds.forEach(d => d.open = true)); await audit('reading', 't-read');
+  if (width !== 920) await (await p.$('#t-read')).screenshot({ path: `${shots}/x-read-${scheme}-${width}.png` });
+  await tab(p, 't-adv');
   // ---- the stage: autoplay on view ----
   const id = 'stg-layers';
   await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(2600);
@@ -73,7 +79,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   }
   await p.select('#rd-att-b', 'all'); await wait(150); await p.$eval('#sx-att>li:nth-child(3)', e => e.click()); await wait(300);
   if (shoot) await (await p.evaluateHandle(() => document.getElementById('rd-att-card').closest('.s3sp'))).screenshot({ path: `${shots}/x-rd-att-${scheme}-${width}.png` });
-  await p.$$eval('#t-read details', ds => ds.forEach(d => d.open = true)); await audit('reading', 't-read');
+  await p.$$eval('#t-adv details', ds => ds.forEach(d => d.open = true)); await audit('advanced', 't-adv');
   // the atlas has no animation: nothing to autoplay; audit its text
   await tab(p, 't-judges'); await audit('t-judges', 't-judges');
   await tab(p, 't-more'); await audit('t-more', 't-more');
@@ -83,7 +89,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
 { // reduced motion: nothing moves by itself
   const p = await b.newPage(); await p.setViewport({ width: 1400, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file);
-  await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(300);
+  await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(300); await tab(p, 't-adv');
   await p.$eval('#stg-layers', e => e.scrollIntoView({ block: 'center' })); await wait(1500);
   const r = await p.$eval('#stg-layers', e => [+e.dataset.frames || 0, +e.dataset.draws || 0, e.querySelector('.stg-st').textContent]);
   await wait(1000); const d = await p.$eval('#stg-layers', e => +e.dataset.draws || 0);

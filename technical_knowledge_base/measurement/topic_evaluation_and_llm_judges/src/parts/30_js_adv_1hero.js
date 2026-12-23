@@ -77,5 +77,5 @@
     }
     host.innerHTML=RD.svg(W,H,s,'An eval reading: items go through a harness to the model or system; its output is graded against gold labels; the score has an error bar and feeds a decision. Model, grader and gold labels are outlined as the three parts that can move a score.');
   }
-  draw();RD.onRender(draw);RD.onResize(draw);
+  draw();RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');
 })();

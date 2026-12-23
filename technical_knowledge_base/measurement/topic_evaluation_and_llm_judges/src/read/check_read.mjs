@@ -14,13 +14,13 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   const pg = await browser.newPage();
   await pg.setViewport({ width: w, height: 900 });
   await pg.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
-  const errs = []; pg.on('pageerror', e => errs.push(String(e))); pg.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  const errs = []; pg.on('pageerror', e => errs.push(String(e))); pg.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()) });
   await pg.evaluateOnNewDocument(() => { try { localStorage.clear() } catch (e) { } });
   await pg.goto('file://' + path.join(page_dir, 'index.html'));
-  await pg.click('#tabs button[data-t="t-read"]');
+  await pg.click('#tabs button[data-t="t-adv"]');
   const scan = async (label) => {
     const r = await pg.evaluate(() => {
-      const t = document.getElementById('t-read').innerText + document.getElementById('t-more').innerText;
+      const t = document.getElementById('t-adv').innerText + document.getElementById('t-more').innerText;
       return { bad: /NaN|undefined|Infinity/.test(t) ? t.match(/.{0,40}(NaN|undefined|Infinity).{0,40}/)[0] : null,
         sx: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
         err: (document.getElementById('jsErr') || {}).hidden === false };
@@ -64,15 +64,15 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   await (await pg.$('#rd-hero-card')).screenshot({ path: path.join(shots, `hero_${w}.png`) });
   await (await pg.$('#rd-ci-card')).screenshot({ path: path.join(shots, `ci_${w}.png`) });
   // nav links and tab links inside reading
-  const nav = await pg.$$eval('#rd-nav a', a => a.map(x => x.getAttribute('href')));
-  for (const h of nav) { await pg.click(`#rd-nav a[href="${h}"]`); await scan('nav ' + h) }
-  const tl = await pg.$$eval('#t-read a[data-tab]', a => [...new Set(a.map(x => x.dataset.tab))]);
-  for (const t of tl) { await pg.click('#tabs button[data-t="t-read"]'); await pg.$eval(`#t-read a[data-tab="${t}"]`, e => e.click()); const vis = await pg.$eval('#' + t, e => !e.hidden); if (!vis) problems.push('tab link ' + t); actions++ }
+  const nav = await pg.$$eval('#adv-nav a', a => a.map(x => x.getAttribute('href')));
+  for (const h of nav) { await pg.click(`#adv-nav a[href="${h}"]`); await scan('nav ' + h) }
+  const tl = await pg.$$eval('#t-adv a[data-tab]', a => [...new Set(a.map(x => x.dataset.tab))]);
+  for (const t of tl) { await pg.click('#tabs button[data-t="t-adv"]'); await pg.$eval(`#t-adv a[data-tab="${t}"]`, e => e.click()); const vis = await pg.$eval('#' + t, e => !e.hidden); if (!vis) problems.push('tab link ' + t); actions++ }
   await pg.click('#tabs button[data-t="t-more"]'); await scan('more');
-  const ext = await pg.$$eval('#t-read a[href^="http"], #t-more a[href^="http"]', a => a.filter(x => x.target !== '_blank' || !/noopener/.test(x.rel)).length);
+  const ext = await pg.$$eval('#t-adv a[href^="http"], #t-more a[href^="http"]', a => a.filter(x => x.target !== '_blank' || !/noopener/.test(x.rel)).length);
   if (ext) problems.push(`${ext} external links without target/rel`);
   await pg.screenshot({ path: path.join(shots, `more_${w}.png`), fullPage: true });
-  await pg.click('#tabs button[data-t="t-read"]');
+  await pg.click('#tabs button[data-t="t-adv"]');
   await pg.screenshot({ path: path.join(shots, `read_${w}.png`), fullPage: true });
   errs.forEach(e => problems.push(`${w} ${scheme}: ${e}`));
   await pg.close();

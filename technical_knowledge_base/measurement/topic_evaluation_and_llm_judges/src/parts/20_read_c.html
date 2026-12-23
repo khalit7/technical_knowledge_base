@@ -1,15 +1,32 @@
 
-<section id="rd-stat">
-<h2>4. Statistics in brief: how noisy is a reading?</h2>
-<p>An eval score is a mean over a sample of items, so it has a standard error like any other measurement, and most reported "regressions" are smaller than it. Take a golden set of 200 pass/fail items, a champion passing 70% and a challenger scoring 68%. The standard error of one score is √(0.7 × 0.3 / 200) = 3.2 points; the difference of two independent scores has √2 times that, 4.6 points, so the 95% interval on the 2-point drop runs from about −11 to +7. The drop is noise.</p>
-<div class="tw" id="rd-ci-card"><table class="stbl" id="rd-ci">
-<caption class="small" style="caption-side:top;text-align:left;padding:0 0 4px"><b>Pairing halves the interval, and still cannot see 2 points on 200 items.</b> Champion 70%, challenger 68%, 200 pass/fail items.</caption>
-<thead><tr><th>Comparison</th><th>Standard error of the difference</th><th>95% interval on the 2-point drop</th><th>Items needed to see 2 points</th></tr></thead>
-<tbody>
-<tr><td>Unpaired: two independent scores</td><td class="n" data-k="seU">4.6 pts</td><td class="n" data-k="ciU">−2 ± 9.0 pts</td><td class="n" data-k="nU">8,242 per model</td></tr>
-<tr><td>Paired, 10% of items disagree</td><td class="n" data-k="seP">2.2 pts</td><td class="n" data-k="ciP">−2 ± 4.4 pts</td><td class="n" data-k="nP">1,955</td></tr>
+<div class="s3sp"><div class="s3L">
+<section id="ev-grader">
+<h2><span class="num">2</span>The grader: who decides that an answer is good?</h2>
+<div class="ev-def">The <b>grader</b> is whatever turns one output into a grade. There are three kinds: a <b>rule</b> (a program), a <b>judge</b> (a language model asked to grade) and a <b>person</b>.</div>
+<p><b>One answer, three graders.</b> Take robin-grpo's first answer to "Words: marry, mustache, glad", which section 1's figure followed (the figure "The same answer, three graders" shows it whole). It opens <i>"Once upon a time, there was a man named Tom. Tom was a very glad man."</i> Later Tom tells a girl <i>"I marry you, thinking you look very good"</i>.</p>
+<p><b>The rule</b> finds "marry" (as "married"), "mustache" and "glad", and passes it. That is all it reads: the same three words in any order, inside any nonsense, would pass too.</p>
+<p><b>Claude as a judge.</b> We sent Claude the three words, the answer and a short instruction: a good answer uses all three words, in any form, with a sensible meaning, and reads well as a story. Claude replies with four fields: <code>uses_words</code>, <code>reads_well</code>, <code>good</code> (true only if both are) and a one-sentence <code>reason</code>. For this answer: the words are used, it does not read well, so it is not good: <i>"the story is incoherent, with broken lines like 'I marry you, thinking you look very good'"</i>.</p>
+<p>This judge sees one answer at a time and grades it on its own, which is called <b>pointwise</b> judging. (Lesson 6 compares it with showing two answers and asking which is better.)</p>
+<p>Note that the judge's instruction counts irregular forms ("ran" for "run"); the rule does not.</p>
+<details class="ev-why"><summary>The judge's exact instruction, and how it was called</summary>
+<p>The instruction (the request's words and the answer are filled in):</p>
+<pre class="ev-code">The model was asked for a short story that uses these three words: "marry", "mustache", "glad".
+
+A good answer is a story that does both of these:
+1. It uses all three words. Any form of a word counts (for example "ran" or "running" for "run"), as long as the word is used with a sensible meaning.
+2. It reads well: sentences a reader would accept as written in simple English, and a story that makes sense from start to end. Simple language and small slips are fine. Broken grammar, a word forced in where it makes no sense, the same phrases repeated again and again, or a story that loses its thread are not.
+
+The answer:
+&lt;answer&gt;
+... (the answer) ...
+&lt;/answer&gt;
+
+Reply with JSON: "uses_words" (true if all three words are used, by point 1), "reads_well" (true or false, by point 2), "good" (true only if both are true), "reason" (one short sentence).</pre>
+<p>A system message (an instruction the model reads before the request) says: <i>"You grade answers written by a small language model that was trained on simple children's stories. Grade carefully and reply only in the JSON format you are given."</i> Each answer is one call to <code>claude -p</code>, the command-line client of Claude Code in print mode, which sends one request and prints the reply; here with the model <code>claude-sonnet-5-6</code>, no tools, and a JSON schema that fixes the four fields. The command runs from an empty folder, so the client reads no other files. Every reply is saved in <code>src/lesson0/judge_cache.jsonl</code>, keyed by a hash of the model, the instruction and the answer, so building the page never calls Claude.</p><p>Two choices to know about. The instruction was drafted on five answers, all of which this page shows (gold stories 60 and 180, robin-grpo's answer to request 0, and the GRPO run without its brake, after 400 training steps, on requests 0 and 5; all five are also among the 240 answers graded in section 3); it was not changed after the 240 answers of section 3 were graded. And point 2 names "the same phrases repeated again and again", which is exactly what section 5's run learnt to do, so the judge was told to look for that failure. Does that tilt the comparison? Yes, on purpose: the run already existed and two of its answers were in view while drafting. Repetition is part of not reading well, so naming it spells out what the request asks for rather than being unfair; a judge told nothing about it might pass more of those answers.</p></details>
+<p><b>A person</b> reads everything: the words, the grammar, whether the story holds together. For this lesson the person is you: the check below gives four answers to grade.</p>
+<div class="tw"><table class="ev-t"><thead><tr><th>Grader</th><th>What it reads</th><th>Cost here</th><th>What it can get wrong</th></tr></thead><tbody>
+<tr><td>Word rule</td><td>the three words, nothing else</td><td>free, instant</td><td>irregular forms; anything about reading well</td></tr>
+<tr><td>Claude as judge</td><td>the whole answer, against the instruction</td><td>one call per answer: 2.6 seconds each (median)</td><td>it is a model: it makes mistakes, and its idea of "reads well" is its own</td></tr>
+<tr><td>A person</td><td>everything</td><td>minutes per answer</td><td>slow and costly; people disagree with one another (lesson 5)</td></tr>
 </tbody></table></div>
-<p class="small mute">Derived: standard error √(p(1 − p)/n) at p = 0.70, n = 200; difference of two independent scores √2 times that; paired difference √((d − Δ²)/n) for a fraction d of items where the two models disagree, here d = 10% (an illustrative assumption: measure yours). 95% intervals are ±1.96 standard errors. Items needed to detect 2 points at 95% confidence with 80% power: (1.96 + 0.84)² × variance / 0.02².</p>
-<p>Three habits buy most of the sensitivity back without buying more labels: <b>pair the comparison</b> (score both systems on the same items and test the per-item differences, McNemar's test for pass/fail: only the items where they disagree carry information); <b>resample when decoding is random</b> (K = 3 to 5 samples per item separate item noise from sampling noise); and <b>count your tests</b> (items built from one template are not independent, so use clustered standard errors; gating 20 slices at p &lt; 0.05 trips one by chance about two times in three, 1 − 0.95²⁰ = 64%). The rule that follows: state each gate's <b>minimum detectable effect</b> next to its threshold. On these assumptions a 200-item gate detects a drop of about 6 points paired (13 unpaired), not 2, and that is fine as long as nobody reads it as more.</p>
-<div class="deepnote"><b>Go deeper:</b> the error bar drawn on a real run (1,311 RACE-H questions, re-drawn), {{Eval statistics, Fig. 1|n:3ef5c17b0d0d8187a7b4e5b4ec4a546d#rd-se}}; why pairing works, the same kind of comparison paired item by item, and which test to use, {{Eval statistics, section 4 and Fig. 2|n:3ef5c17b0d0d8187a7b4e5b4ec4a546d#rd-pair}}; power and the minimum detectable effect, with a calculator, {{Eval statistics, section 7|n:3ef5c17b0d0d8187a7b4e5b4ec4a546d#rd-power}}; the per-slice gate on one real model swap, {{Production eval engineering, section 3|n:3c65c17b0d0d81b39ad9e96193d21adc#rd-gate}}.</div>
-</section>
+<p class="ev-slogan">Each grader reads a different part of the answer.</p>
