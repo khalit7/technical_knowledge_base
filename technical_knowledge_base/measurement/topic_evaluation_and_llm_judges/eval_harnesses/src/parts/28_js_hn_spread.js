@@ -77,5 +77,5 @@ function init(){
     caseRender();}
   chart();slope();
 }
-RD.onRender(init);RD.onResize(()=>{chart();slope()});
+RD.onRender(init,'t-adv');RD.onResize(()=>{chart();slope()},'t-adv');
 })();

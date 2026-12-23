@@ -19,5 +19,5 @@ function scale(){
   g+=RD.t(L+bw/2,top+R.items.length*rh+30,narrow?'tokens per problem; top lm-eval, bottom Inspect':'tokens per GSM8K problem (prompt, then output); top bar lm-eval, bottom bar Inspect',{a:'middle',fill:'var(--mute)'});
   el.innerHTML=RD.svg(W,top+R.items.length*rh+36,g,'Prompt and output tokens per GSM8K problem in the two runs');
 }
-RD.onRender(scale);RD.onResize(scale);
+RD.onRender(scale,'t-adv');RD.onResize(scale,'t-adv');
 })();

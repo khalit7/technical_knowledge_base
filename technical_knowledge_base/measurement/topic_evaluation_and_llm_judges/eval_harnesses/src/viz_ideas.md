@@ -34,3 +34,14 @@ Rejected: a cost slider with prices (volatile; the formula and token counts are 
 
 ## 2026-11-19 3D step polish
 - 2026-11-19, Fig. 4 (stg-ext, `29d_js_sc_ext.js`): the cube field was small in its card with empty space above, the rule names thin, and step 6's close-up readings stacked on the bars. The camera is higher (phi 1.12) so the seven rows separate, the bounds end at the totals column (its labels sit in a right margin) and the card is shallower (aspect .36), so the field fills it; the rule being introduced is named in bold; the totals header sits above the totals column; the close-up looks down more steeply, fades the other columns further, and its seven readings are a label group pushed apart with leaders. All readings and totals stay.
+
+## Lesson 2 (2026-12-23 rebuild): the Reading tab's visuals
+Chosen by what each concept is; the Advanced tab keeps the four figures above unchanged.
+- Opening (`#eh-hero`): static bar chart, two groups (request formats; reading rules) on robin-dpo, each bar labelled with its paired difference. The point is size against lesson 1's error bar, so bars, not an animation.
+- 1 Prompt template (`#eh-tok-*`): token strips from the world's `world_draw.js` (LTWD.tokenStrip) for request 0 in the three formats: the change is in the tokens robin reads, so show the tokens.
+- 2 Chat template: the same request with and without its chat tokens (token strips), then the guest's prompt in plain text and in its chat template with the start of each reply highlighted.
+- 3 Extraction rule (`#eh-rules`): two real robin-dpo answers as sample cards (LTWD.sampleCard) with each rule's verdict per word.
+- 4 Log-likelihood (`#eh-ll`): one MMLU item read three ways, bars per option (letter probabilities, summed log-probabilities, per character); the picked option marked.
+- 5 MCF and cloze (`#eh-mcf`), 6 Format sensitivity (`#eh-fmt`): base against Instruct accuracy bars with 95% intervals and the chance line.
+- Closing (`#eh-close`): three paired differences with intervals: GRPO's gain by two rules, and the rule's own effect.
+Considered and dropped: a 3D stage (no depth to show), an animated parser (the verdicts are the point, and they are static).

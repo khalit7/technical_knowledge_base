@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Eval harnesses: lm-eval-harness, Inspect, HELM, lighteval, app-level tools</title>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Same model, different scores: prompts, formats and harnesses</title>
 <style>
 :root{--bg:#fff;--ink:#2f3437;--mute:#787774;--line:#e9e9e7;--soft:#f7f6f3;--acc:#2f6fb5;--acc2:#dbe7f5;--good:#3f7f56;--bad:#c2703a;--dim:#d3d3d0;--hl:#fff3c4;--open:#1a7f37;--open2:#dcefe0;--closed:#8250df;--closed2:#ece3fb;--c1:#2f6fb5;--c2:#c2703a;--c3:#3f7f56;--c4:#8a5cb8;--c5:#b8983a;--c6:#3a9aa8}
 @media (prefers-color-scheme:dark){:root{--bg:#191919;--ink:#e6e5e3;--mute:#9b9a97;--line:#2f2f2f;--soft:#222;--acc:#6ea8e6;--acc2:#233a52;--good:#5fae7b;--bad:#e8915c;--dim:#3a3a3a;--hl:#4a4020;--open:#4fbf6a;--open2:#1d3324;--closed:#b48ce0;--closed2:#2e2440;--c1:#6ea8e6;--c2:#e8915c;--c3:#5fae7b;--c4:#b48ce0;--c5:#d9bb5f;--c6:#5fc3d1;color-scheme:dark}}
@@ -318,15 +318,456 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 }
 @media (max-width:520px){.stg{top:50px;height:min(52vh,400px);min-height:270px;border-radius:12px}.stg-bar{gap:4px;padding:5px 6px 6px}.stg .stg-bar button{padding:4px 9px}.stg .stg-bar select{padding:3px 4px}.stg-hint{display:none}ol.sx>li{padding:7px 10px 7px 36px}ol.sx>li::before{left:7px}}
 </style>
-<h1>Eval harnesses: lm-eval-harness, Inspect, HELM, lighteval, app-level tools</h1>
-<div class="sub">Reading: 26 min, plus 12 in closed details. How a harness turns a benchmark into a score, why the same model scores differently in different harnesses, what to pin and report, and running evals at scale. Data as of October 2026 (versions checked 4 October 2026). A child of <a href="https://app.notion.com/p/3c65c17b0d0d8181b351e1b8fc6a1546" target="_blank" rel="noopener noreferrer">Topic: evaluation-and-llm-judges</a>.</div>
+<h1>Same model, different scores: prompts, formats and harnesses</h1>
+<div class="sub">Lesson 2 of the course on evaluating language models, taught from zero: robin-dpo scores 0.800, 0.605 or 0.008 on the same requests depending only on how they are written, and 0.685 or 0.818 on the same answers depending only on how they are read. The prompt template and shots, the chat template, the extraction rule, log-likelihood scoring, the multiple-choice and cloze forms, format sensitivity, the eval harness and the report line, each measured on robin and on a guest model's real MMLU answers. Data as of December 2026. Reading: 36 min, plus 12 in closed asides; Advanced tab 28 min, plus 12 in closed asides. Child of <a href="https://app.notion.com/p/3c65c17b0d0d8181b351e1b8fc6a1546" target="_blank" rel="noopener noreferrer">Topic: evaluation-and-llm-judges</a>.</div>
 <div class="tabs" role="tablist" id="tabs">
-<button role="tab" data-t="t-read" aria-selected="true">Reading</button><button role="tab" data-t="t-same" aria-selected="false">GSM8K in every harness</button><button role="tab" data-t="t-logs" aria-selected="false">Inside a run log</button><button role="tab" data-t="t-more" aria-selected="false">Further reading</button>
+<button role="tab" data-t="t-read" aria-selected="true">Reading</button><button role="tab" data-t="t-adv" aria-selected="false">Advanced</button><button role="tab" data-t="t-same" aria-selected="false">GSM8K in every harness</button><button role="tab" data-t="t-logs" aria-selected="false">Inside a run log</button><button role="tab" data-t="t-more" aria-selected="false">Further reading</button>
 </div>
 <div class="tab" id="t-read" role="tabpanel">
-<nav class="nav" id="rd-nav"><a href="#rd-top">The idea</a><a href="#rd-unit">Request or program</a><a href="#rd-score">Benchmark to score</a><a href="#rd-why">Why scores differ</a><a href="#rd-repro">What to report</a><a href="#rd-scale">At scale</a><a href="#rd-sandbox">Sandboxes</a><a href="#rd-choose">Which one</a><a href="#rd-each">Each harness</a></nav>
+<style>
+#t-read h2 .num{color:var(--mute);font-weight:500;margin-right:6px}
+#t-read .an-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:8px 0}
+#t-read .an-ctl input[type=range]{flex:1 1 120px;width:auto;min-width:0}
+#t-read .an-ctl select{padding:3px 6px}#t-read .an-play{min-width:6.4em}
+#t-read .ev-fig{min-height:120px;min-width:0}
+#t-read .ev-ttl{font-weight:600;font-size:14.5px;margin:0 0 6px}
+#t-read .ev-cap{font-size:13.5px;color:var(--mute);margin:8px 0 2px}
+#t-read .ev-cap b{color:var(--ink)}
+#t-read .ev-chk{border:1px dashed var(--acc);border-radius:10px;padding:10px 14px;margin:16px 0;max-width:46em;font-size:14.5px}
+#t-read .ev-chk>.k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--acc);font-weight:600}
+#t-read details.ev-why{border:1px dashed var(--line);border-radius:10px;padding:6px 14px;margin:12px 0;max-width:46em;font-size:14.5px}
+#t-read .ev-chk details{margin-top:6px}#t-read .ev-chk summary,#t-read details.ev-why>summary{cursor:pointer;color:var(--acc);font-weight:600;font-size:13.5px}
+#t-read .ev-def{background:var(--soft);border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:0 10px 10px 0;padding:8px 14px;margin:6px 0 14px;max-width:46em;font-size:15px}
+#t-read .ev-recap{border-left:4px solid var(--good);background:var(--soft);border-radius:0 10px 10px 0;padding:8px 14px;margin:16px 0;max-width:46em;font-size:14.5px}
+#t-read .ev-recap>.k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--good);font-weight:700}
+#t-read .ev-slogan{font-family:var(--serif,Georgia,serif);font-size:18px;font-style:italic;margin:14px 0;padding:4px 0 4px 14px;border-left:3px solid var(--acc);max-width:40em}
+#t-read pre.ev-code{background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px;overflow-x:auto;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:8px 0;max-width:46em}
+#t-read pre.ev-code .c{color:var(--mute)}
+#t-read .ev-eq{font-family:"Cambria Math","STIX Two Math",Cambria,Georgia,serif;font-size:16.5px;overflow-x:auto;padding:4px 0;margin:8px 0}
+#t-read table.ev-t{font-size:13.5px;max-width:52em}#t-read table.ev-t td,#t-read table.ev-t th{padding:5px 8px;vertical-align:top}
+#t-read table.ev-t td:first-child{font-weight:600}
+#t-read .ev-src{font-size:12.5px;color:var(--mute);margin:10px 0 0;max-width:52em}
+#t-read details.ev-srcd{border:none;padding:0;margin:8px 0}#t-read details.ev-srcd>summary{color:var(--mute);font-weight:500;font-size:12.5px}
+#t-read .rd-fwd .rd-new{animation:evIn .5s cubic-bezier(.2,.7,.2,1) both}
+#t-read .rd-fade{animation:evFade .35s ease-out both}
+@keyframes evIn{from{opacity:0}to{opacity:1}}
+@keyframes evFade{from{opacity:.2}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){#t-read .rd-fwd .rd-new,#t-read .rd-fade{animation:none}}
+#t-read .ev-figsvg{display:block;max-width:100%;margin:0 auto}
+#t-read pre.ev-code .k{color:var(--c4);font-weight:600}#t-read pre.ev-code .u{color:var(--acc);font-weight:600}
+#t-read .ev-mode{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 8px}#t-read .ev-mode button{font-size:12.5px;padding:3px 10px;border:1px solid var(--line);border-radius:6px;background:var(--soft);color:var(--ink)}
+#t-read .ev-mode button.on{background:var(--acc2);border-color:var(--acc);font-weight:600}
+#t-read pre.ev-code{white-space:pre-wrap;overflow-wrap:anywhere}
+#t-read .ev-core{border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin:12px 0;max-width:46em;font-size:14.5px}#t-read .ev-core ol{margin:4px 0;padding-left:1.4em}
+#t-read .ev-box{border:1px solid var(--line);border-left:4px solid var(--c4);background:var(--soft);border-radius:0 10px 10px 0;padding:8px 14px;margin:14px 0;max-width:46em;font-size:14.5px}
+#t-read .ev-box>.k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--c4);font-weight:700;margin-right:6px}
+#t-read .ev-num{font-variant-numeric:tabular-nums}
+#t-read table.ev-t td.n,#t-read table.ev-t th.n{text-align:right;font-variant-numeric:tabular-nums}
+#t-read table.ev-hand td{text-align:right;font-variant-numeric:tabular-nums}#t-read table.ev-hand td:first-child{text-align:left}
+#t-read .ev-hand-cap{font-size:13px;color:var(--mute)}
+#t-read ol.ev-steps{max-width:46em;padding-left:1.4em}#t-read ol.ev-steps li{margin:4px 0}
+#t-read .ev-insight{border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:0 10px 10px 0;padding:8px 14px;margin:16px 0;max-width:52em;font-size:15px;background:var(--card)}
+#t-read .ev-insight>.k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--acc);font-weight:700;margin-right:6px}
+#t-read .ev-fmtbox{font:12.5px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+#t-read .ev-stok{color:var(--acc);font-weight:600}
+#t-read .ev-fmtbox mark{background:var(--hl,#fff3b0);color:inherit;border-radius:3px;padding:0 1px}
+#t-read .ev-lab{font-size:12.5px;color:var(--mute);margin:10px 0 2px;font-weight:600}
+#t-read table.ev-t td.ok{color:var(--good);font-weight:600}#t-read table.ev-t td.no{color:var(--bad);font-weight:600}
+#t-read .ev-rowtag{font-size:12.5px;color:var(--mute);margin:-4px 0 8px;letter-spacing:.02em}
+#t-read .ev-tight td,#t-read .ev-tight th{padding:3px 6px!important}
+</style>
+<nav class="nav" id="rd-nav" aria-label="Sections">
+<a href="#eh-start">Start</a><a href="#eh-tpl">1 Prompt template</a><a href="#eh-chat">2 Chat template</a><a href="#eh-ext">3 Extraction rule</a><a href="#eh-ll">4 Log-likelihood</a><a href="#eh-mcf">5 MCF and cloze</a><a href="#eh-fmt">6 Format sensitivity</a><a href="#eh-harness">7 Harness</a><a href="#eh-report">8 Report line</a><a href="#eh-end">Summary</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="eh-start">
+<h2>Lesson 2: start here</h2>
+<p><b>Where we are.</b> <a href="https://app.notion.com/p/3ef5c17b0d0d8187a7b4e5b4ec4a546d" target="_blank" rel="noopener noreferrer">Lesson 1</a> put an error bar on robin's score. robin is the LLM training course's small storyteller; robin-dpo and robin-grpo are two of its checkpoints (saved copies of the model after a training stage). On 200 held-out requests such as "Words: marry, mustache, glad" (write a story that uses these three words), with 4 answers per request, robin-dpo scored 0.818 with a standard error of 1.64 points, and robin-grpo's 13.9-point rise had a paired 95% interval of 11.0 to 16.7 points. Every one of those error bars held the eval itself fixed: the requests written the same way, the answers drawn the same way, and the same word rule reading them (grade 1 if the answer uses all three words, else 0).</p>
+<p><b>The problem.</b> Keep the checkpoint, the 200 requests, the random seeds that draw each answer and the word rule, and change only how each request is written. Written as robin was trained, "Words: marry, mustache, glad", the requests give robin-dpo a score of 0.800 (answers redrawn on a computer's processor (CPU) for this lesson; why that is not lesson 1's 0.818 is in the aside below and section 8). With the three words in the opposite order the score is 0.605; with each word capitalised, 0.008. Or keep the 800 answers lesson 1 graded and change only the rule that reads them: a rule that counts a word only in exactly the form asked for ("excited" does not count for "excite") scores them 0.685 instead of 0.818. Lesson 1's 95% error bar on robin-dpo's score was &plusmn;3.2 points; these changes are 13 to 79 points. Throughout, request formats are compared on the redrawn answers (0.800) and reading rules on lesson 1's own answers (0.818); the score to quote stays 0.818, since the redraw differs only by noise.</p>
+<p>Real benchmarks do the same. This lesson's guest, Qwen2.5-0.5B-Instruct, a small open chat model, answers 200 questions of MMLU (a multiple-choice benchmark of school and professional subjects) and gets 42.5% right (written reply, strict parser: a parser is the code that finds the answer in a reply, and a strict one counts only a reply that starts with the letter). Send the same questions wrapped as a chat conversation, read the same way, and it gets 11.5%. Lesson 0 gave one example: another model, LLaMA 65B, scored 63.7% or 48.8% on the same MMLU questions depending on the program that ran it (section 7 has all four readings).</p>
+<p><b>The guest's readings, in one table.</b> Each section points to the rows it explains. The Instruct model's two 42.5% figures (rows 1 and 5) are different readings that agree on all 200 questions (section 4).</p>
+<div class="tw"><table class="ev-t ev-tight"><thead><tr><th class="n">Row</th><th>Prompt</th><th>How the answer is read</th><th class="n">Base</th><th class="n">Instruct</th></tr></thead><tbody>
+<tr><td class="n">1</td><td>plain text, ending "Answer:"</td><td>written reply, strict parser</td><td class="n">&ndash;</td><td class="n">42.5%</td></tr>
+<tr><td class="n">2</td><td>wrapped as a chat (section 2)</td><td>written reply, strict parser</td><td class="n">&ndash;</td><td class="n">11.5%</td></tr>
+<tr><td class="n">3</td><td>wrapped as a chat</td><td>written reply, a letter found later too (section 3)</td><td class="n">&ndash;</td><td class="n">31.5%</td></tr>
+<tr><td class="n">4</td><td>wrapped as a chat, "Answer with only the letter."</td><td>written reply, strict parser</td><td class="n">&ndash;</td><td class="n">39.0%</td></tr>
+<tr><td class="n">5</td><td>plain text</td><td>the letter the model rates most probable (sections 4, 5)</td><td class="n">47.0%</td><td class="n">42.5%</td></tr>
+<tr><td class="n">6</td><td>plain text, 5 solved examples first (section 1)</td><td>most probable letter</td><td class="n">45.5%</td><td class="n">43.0%</td></tr>
+<tr><td class="n">7</td><td>question only</td><td>each option's text, summed (section 4)</td><td class="n">35.5%</td><td class="n">37.4%*</td></tr>
+<tr><td class="n">8</td><td>question only</td><td>each option's text, per character</td><td class="n">37.5%</td><td class="n">39.3%*</td></tr>
+<tr><td class="n">9</td><td>options only (section 5)</td><td>most probable letter</td><td class="n">36.5%</td><td class="n">35.0%*</td></tr>
+</tbody></table></div>
+<p class="ev-cap">200 MMLU questions. *The first 163 only (row 5 on them: 40.5%). A dash: not run, or run only on the first 50 (rows 2 and 3: section 2's Check).</p>
+<p>So which number is robin-dpo's score? None of them on its own. A score belongs to a model together with the whole procedure that asked it and read its answers. Which parts of that procedure move a score, by how much, and what must a report say so that someone else gets the same number?</p>
+<p><b>The map.</b> An eval program is a list of settings, each with a default. This lesson changes one at a time (all but the first); each section names its row, and section 7 reads whole programs this way.</p>
+<div class="tw"><table class="ev-t ev-tight"><thead><tr><th>Setting</th><th>What it fixes</th><th>Measured in</th></tr></thead><tbody>
+<tr><td>Items</td><td>which questions or requests</td><td>lesson 1 (not measured here; named in section 8)</td></tr>
+<tr><td>Prompt template</td><td>the text the model reads, with any solved examples</td><td>sections 1 and 6</td></tr>
+<tr><td>Chat template</td><td>the conversation wrapping</td><td>section 2</td></tr>
+<tr><td>Response</td><td>a written reply (its length, its decoding: how each next piece is chosen), or the options' probabilities (section 4)</td><td>sections 2, 4 and 5</td></tr>
+<tr><td>Extraction and grade</td><td>what the answer was</td><td>section 3</td></tr>
+<tr><td>Average</td><td>how grades become one number</td><td>section 7</td></tr>
+<tr><td>Log, versions, machine</td><td>what lets someone else check it</td><td>section 8</td></tr>
+</tbody></table></div>
+<p><b>What you will be able to do at the end.</b> Name every choice between a benchmark and its number, measure one with a paired comparison, read an eval program as such choices, and write a report someone else can repeat.</p>
+<nav class="ev-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b><ol>
+<li>The prompt template and few-shot examples</li><li>The chat template</li><li>Generation and the extraction rule</li><li>Log-likelihood scoring</li><li>The multiple-choice and cloze formulations</li><li>Format sensitivity</li><li>The eval harness</li><li>The report line: what makes a run reproducible</li></ol></nav>
+<p class="small"><b>You need</b> lessons 0 and 1: an eval as items, outputs, a grader and a mean; a paired comparison with its standard error and 95% interval. Each new term is defined where it first appears; tool names are in the aside below. Sections start on robin, then show the guest on real MMLU questions; sections 4 and 5 need fixed options, so they use the guest alone. Other tabs: Advanced (how each eval program works inside, with its measured runs), GSM8K in every harness (GSM8K is a benchmark of school maths word problems), and Inside a run log.</p>
+<details class="ev-why"><summary>Tools and data you will meet (open when a name is new)</summary><div class="b"><p><b>TinyStories</b>: short children's stories written by a language model for training small models; <b>TinyStories-Instruct</b> adds a request before each story ("Words: ..."), which is what robin was fine-tuned on. <b>lm-eval</b> (EleutherAI): the most used open program for running benchmarks; each benchmark in it is a <b>task file</b> (YAML) that sets how each item is written and scored. <b>Inspect</b> (UK AI Security Institute): another such program, which runs a small program per item; <b>inspect_evals</b> is its collection of ready tasks. <b>HELM</b> (Stanford): a third program and a public leaderboard built on it. <b>The Open LLM Leaderboard</b> (Hugging Face, 2023 to 2025): a public ranking of open models, scored with lm-eval.</p></div></details>
+<details class="ev-why"><summary>Why is robin-dpo 0.800 here and 0.818 in lessons 0 and 1?</summary><p>The same requests and the same seeds, drawn on different hardware. Every robin table in this lesson says which answers it reads. Lessons 0 and 1 used answers the LLM training course drew on a graphics card (GPU) in 16-bit arithmetic; this lesson drew every answer of every format again on this computer's processor (CPU) in 32-bit arithmetic. The tiny differences in arithmetic change which token (piece of text) is drawn somewhere in every one of the 800 answers, and the score moves from 0.818 to 0.800. Section 8 measures this as one more choice. To keep every comparison fair, each request format is compared with the original format drawn on the CPU (0.800), and each reading rule is applied to lesson 1's own answers (0.818). The same holds for the other checkpoints: robin-sft 0.336 on the CPU against 0.361, robin-grpo 0.953 against 0.956.</p>
+<table class="ev-t"><thead><tr><th>robin-dpo</th><th class="n">Score</th><th>Used in</th></tr></thead><tbody>
+<tr><td>Lesson 1's answers (GPU), the course's word rule</td><td class="n">0.818</td><td>Lessons 0 and 1; this lesson's sections 3 and 8</td></tr>
+<tr><td>This lesson's answers (CPU), the original request format</td><td class="n">0.800</td><td>Sections 1, 2, 6 and 8: every other format is compared with it</td></tr></tbody></table></details>
+<details class="ev-why ev-srcd"><summary>Sources and runs</summary><div class="b"><p class="ev-src">Runs: <code>src/lesson2/formats.py</code> (robin, four request formats, CPU), <code>src/lesson2/rules.py</code> (lesson 1's answers read by three rules), <code>src/lesson2/guest.py</code> (the base model, and the Instruct model's option-text readings) and <code>src/lesson2/greedy.py</code> (the Instruct model's written replies and letter readings): every Instruct number in this tab comes from these two; every number from <code>src/lesson2/out/lesson2.json</code>. LLaMA 65B: Hugging Face, 23 June 2023 (section 7).</p></div></details>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><p class="ev-ttl">One checkpoint, one set of requests: the score depends on how they are asked and read</p><div class="ev-fig" id="eh-hero"></div><p class="ev-cap">robin-dpo on the 200 held-out requests, 4 answers each. <b>Top</b>: only the way the request is written changes (answers drawn on the CPU): the training format <b>0.800</b>, without chat tokens (the two markers robin's requests are wrapped in, section 2) <b>0.766</b>, the words reversed <b>0.605</b>, the words capitalised <b>0.008</b>. <b>Bottom</b>: only the rule that reads lesson 1's 800 answers changes: the exact word <b>0.685</b>, the course's rule <b>0.818</b>, the word anywhere in the text <b>0.824</b>. Each label gives a paired difference in points with its 95% interval: on top, from the training format; below, the course's rule against the exact word, and the anywhere rule against the course's rule.</p></div>
+</div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="eh-tpl">
+<h2><span class="num">1</span>The prompt template and few-shot examples: what exactly does the model read?</h2>
+<p class="ev-rowtag">Map row: Prompt template</p>
+<div class="ev-def">A <b>prompt template</b> is the fixed pattern that writes each eval item as the text the model reads. <b>Few-shot examples</b> (or <b>shots</b>) are solved items written into that text before the question, to show the model what kind of answer is wanted.</div>
+<p><b>robin's template.</b> Each item of robin's eval is a request's three words. The template writes them into one line, <code>Words: marry, mustache, glad</code>, between two markers: <code>&lt;|user|&gt;</code> before the line and <code>&lt;|assistant|&gt;</code> after it (robin's chat tokens, section 2). The first strip in the figure is held-out request 0 exactly as robin reads it: 13 <b>tokens</b>, the pieces of text a model reads and writes, each with its number in robin's vocabulary of 4,096 pieces.</p>
+<p><b>Change only the template.</b> Two changes a person would call harmless: the same words in the opposite order, <code>Words: glad, mustache, marry</code>, and each word capitalised, <code>Words: Marry, Mustache, Glad</code>. Same checkpoint, same 200 requests, same seeds, same word rule; the difference is paired by request, as in lesson 1 (each request's share of its 4 answers that pass, in one format minus the other).</p>
+<div class="tw"><table class="ev-t"><thead><tr><th>robin-dpo (answers drawn on the CPU), request written as</th><th class="n">Score</th><th class="n">Paired difference</th><th class="n">95% interval</th></tr></thead><tbody>
+<tr><td>Words: marry, mustache, glad (as trained)</td><td class="n">0.800</td><td class="n"></td><td class="n"></td></tr>
+<tr><td>Words: glad, mustache, marry</td><td class="n">0.605</td><td class="n">&minus;19.5</td><td class="n">&minus;23.8 to &minus;15.2</td></tr>
+<tr><td>Words: Marry, Mustache, Glad</td><td class="n">0.008</td><td class="n">&minus;79.3</td><td class="n">&minus;82.6 to &minus;75.9</td></tr>
+</tbody></table></div>
+<p><b>Why capitals cost almost everything.</b> A capital letter makes different tokens. In the third strip, " marry" (two tokens, " mar" and "ry") has become " M" and "arry", and " glad" (one token) has become three: " G", "l", "ad". robin never saw capitals in a request, so it never learned to copy these pieces; it leaves the words out. The word rule ignores case, so this is not the rule failing: the share of required words robin-dpo used fell from 93% to 20%.</p>
+<p><b>Why the order matters.</b> In TinyStories, every request lists a verb, a noun and an adjective, in that order ("marry, mustache, glad"), so robin learned the order as part of the request. Reversed, the verb comes last, and robin leaves it out of 227 of the 800 answers, against 55 when it comes first.</p>
+<details class="ev-why"><summary>And the noun and the adjective?</summary><div class="b"><p>The noun is missed a little less often reversed (62 times, against 72) and the adjective more often (55, against 39); both changes are small beside the verb's 55 to 227.</p></div></details>
+<p>A template is part of the test. The model is graded on the text it actually reads, token by token, not on the question the eval's author had in mind.</p>
+<p class="ev-slogan">The model answers the prompt it was sent, not the question you meant.</p>
+<p><b>Few-shot examples.</b> robin's template has no shots: robin was trained without them, and its 256-token window (the most text it reads at once) would barely hold one example story. Templates for real benchmarks often have them. MMLU's usual template puts the subject's first five solved questions (from its dev split, five solved questions per subject kept for this use) before each test question, each followed by its answer letter. On the guest's 200 questions, 5 shots against none, read as the most probable letter (the letter the model rates most probable next, section 4): guest table, rows 5 and 6, for the base model, Qwen2.5-0.5B (the same network before its chat training), and the Instruct model. Row 5's 42.5% is this reading, not row 1's written reply; they agree on all 200 (section 4). Neither difference is outside its interval (aside): on these 200 questions this run cannot tell whether shots help either model. This reading cannot show what shots do for a model that writes its answer, because it never lets the model write, and this lesson does not measure that.</p>
+<details class="ev-why"><summary>The shots comparisons with their intervals</summary><div class="b"><p>Base model, 5 shots against none: &minus;1.5 points (95% interval &minus;7.0 to 4.0). Instruct model: +0.5 (&minus;5.6 to 6.6). Both paired by question, on the same 200.</p></div></details>
+<p><b>The tempting wrong idea</b> is that a capable model reads through the template to the content, so only the content matters. The content of "Words: Marry, Mustache, Glad" is the content of "Words: marry, mustache, glad", and robin-dpo's score fell by 79 points.</p>
+<div class="ev-chk"><span class="k">Check (optional)</span><p>robin-grpo was trained further from robin-dpo, with a reward for using all three words, always in the trained format. Predict: under the reversed order, does it lose more or fewer points than robin-dpo's 19.5? And under capitals?</p><details><summary>Answer</summary><p>Fewer under the reversed order: 0.953 to 0.805, &minus;14.8 points (95% interval &minus;18.0 to &minus;11.5), still far outside noise. More under capitals: 0.953 to 0.048, &minus;90.5 points. Training for the rule in one format made robin better at that format; it did not teach it to read other formats.</p></details></div>
+<div class="ev-box"><span class="k">In your work</span> lm-eval's MMLU template is a subject line, the question, the four options as "A. ..." to "D. ..." and "Answer:", with shots taken in order from the dev split (its task file, the YAML file that defines a benchmark in lm-eval; December 2026). Other programs write MMLU differently (Advanced tab, section 2). The template lives in the task's file: read it before comparing two numbers.</div>
+<div class="ev-recap"><span class="k">So far</span> The text the model reads is a choice, and two harmless-looking changes to it moved robin-dpo by 19.5 and 79.3 points. <b>Next:</b> robin's two chat tokens: what happens without them?</div>
+<details class="ev-why ev-srcd"><summary>Sources and runs</summary><div class="b"><p class="ev-src">Runs: <code>src/lesson2/formats.py</code> (robin-sft, robin-dpo, robin-grpo; 200 held-out requests &times; 4 answers at temperature 0.8, seed 1000 &times; request + answer, CPU), <code>analyse.py</code> (paired differences, misses by position); tokens: <code>tokens.py</code>. The verb, noun and adjective: Eldan and Li 2023 (TinyStories), section 2. Shots: <code>guest.py</code>. lm-eval's MMLU task: <code>src/lesson2/inputs/</code>, commit 65a25f4.</p></div></details>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><p class="ev-ttl">One request, three templates: the tokens robin reads</p>
+<p class="ev-lab">As trained: robin-dpo scores 0.800</p><div class="ev-fig" id="eh-tok-chat" style="min-height:0"></div>
+<p class="ev-lab">Words reversed: 0.605</p><div class="ev-fig" id="eh-tok-reversed" style="min-height:0"></div>
+<p class="ev-lab">Words capitalised: 0.008</p><div class="ev-fig" id="eh-tok-caps" style="min-height:0"></div>
+<p class="ev-cap">Held-out request 0 (marry, mustache, glad) in three templates. Each box is one token: the text piece on top (a dot marks a space) and its number in robin's vocabulary under it. Dashed boxes are robin's two chat tokens, numbers 4096 and 4097: just past the 4,096 text pieces, reserved when robin was built but never in its pretraining text. Capitals turn <b>2 + 2 + 1</b> tokens for the three words into <b>2 + 3 + 3</b>; of the eight pieces the capitalised words are cut into, only "ache" also occurs in the trained format's strip, and " M" now begins two of the three words.</p></div>
+</div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="eh-chat">
+<h2><span class="num">2</span>The chat template: what changes when the request is wrapped as a conversation?</h2>
+<p class="ev-rowtag">Map row: Chat template</p>
+<div class="ev-def">A <b>chat template</b> wraps a request in the special tokens a chat model saw around every request in its fine-tuning data: where the user's turn starts, where it ends and where the model's answer begins, and sometimes a role name and a default <b>system message</b> (an instruction placed before the user's turn). A <b>special token</b> is a vocabulary entry that never occurs in ordinary text.</div>
+<p><b>robin's chat template</b> is two special tokens: <code>&lt;|user|&gt;</code> before the request and <code>&lt;|assistant|&gt;</code> after it (a third, <code>&lt;|end|&gt;</code>, closes the answer). They were reserved when robin was built (numbers 4096 and 4097), never appeared in its pretraining text, and were first used in supervised fine-tuning (SFT, the stage that trained robin on example stories in this format). Without the template, the same request is ordinary text: <code>Words: marry, mustache, glad</code> followed by a new line, after the end-of-text token that separates documents (the figure's two strips).</p>
+<div class="tw"><table class="ev-t"><thead><tr><th>Checkpoint (answers drawn on the CPU)</th><th class="n">With chat tokens</th><th class="n">Without</th><th class="n">Paired difference</th><th class="n">95% interval</th></tr></thead><tbody>
+<tr><td>robin-base</td><td class="n">0.004</td><td class="n">0.006</td><td class="n">+0.3</td><td class="n">&minus;0.4 to 0.9</td></tr>
+<tr><td>robin-sft</td><td class="n">0.336</td><td class="n">0.400</td><td class="n">+6.4</td><td class="n">1.8 to 11.0</td></tr>
+<tr><td>robin-dpo</td><td class="n">0.800</td><td class="n">0.766</td><td class="n">&minus;3.4</td><td class="n">&minus;7.0 to 0.2</td></tr>
+<tr><td>robin-grpo</td><td class="n">0.953</td><td class="n">0.909</td><td class="n">&minus;4.4</td><td class="n">&minus;6.6 to &minus;2.1</td></tr>
+</tbody></table></div>
+<p>For robin the chat tokens matter less than the template's words, but two effects are outside their intervals, with opposite signs: robin-sft scores 6.4 points higher without its chat tokens and robin-grpo 4.4 points lower, so the rise from SFT to GRPO is 61.6 points with the template and 50.9 without (61.625 and 50.875 before rounding), 10.8 points apart from this one choice (its interval: aside).</p>
+<details class="ev-why"><summary>The 10.8's interval, robin-base, and why robin-sft does better without chat tokens</summary><div class="b"><p>The 10.8 has a 95% interval of 5.7 to 15.8: per request, the GRPO-minus-SFT gain with chat tokens minus the same gain without, paired as in lesson 1. Why robin-sft does better without its chat tokens is not measured here; one guess is that robin-sft still writes more like its pretraining stories, which had no markers. robin-base, never fine-tuned, almost never uses all three words either way.</p></div></details>
+<p><b>The guest.</b> Given the MMLU question as plain text ending in "Answer:", Qwen2.5-0.5B-Instruct starts its reply with a letter, " B" for item 0 (replies were cut at 6 tokens; a letter needs one or two), and the strict parser (it takes the reply's first character after any spaces, if it is A to D and no letter or digit follows) reads it (guest table, row 1). Wrapped as a chat, the guest explains first ("To determine the degree of the field extension ..."), the strict parser finds no letter at the start of most replies, and the score collapses (row 2); asking for only the letter restores most of it (row 4). Qwen's chat markers are <code>&lt;|im_start|&gt;</code>, which opens a turn and names its role, and <code>&lt;|im_end|&gt;</code>, which closes it. Three things changed at once: the markers around the question, a default system message before it, and, after "Answer:", the end of the user's turn and the start of the assistant's (five tokens), so "Answer:" is no longer last:</p>
+<div class="ev-fmtbox">... D. 6
+Answer:<span class="ev-stok">&lt;|im_end|&gt;</span>
+<span class="ev-stok">&lt;|im_start|&gt;</span>assistant</div>
+<p>The same markers without the system message already give 33.0%; the table splits the drop:</p>
+<div class="tw"><table class="ev-t ev-tight"><thead><tr><th>Prompt (written reply, strict parser)</th><th class="n">Score</th><th>Step from the row above, paired, 95% interval</th></tr></thead><tbody>
+<tr><td>Plain text, ending "Answer:"</td><td class="n">42.5%</td><td></td></tr>
+<tr><td>Chat markers, no system message ("Answer:" no longer last)</td><td class="n">33.0%</td><td>markers and the lost "Answer:" cue together: &minus;9.5 (&minus;15.8 to &minus;3.2)</td></tr>
+<tr><td>Full chat template: markers and the default system message ("You are Qwen, created by Alibaba Cloud. You are a helpful assistant.")</td><td class="n">11.5%</td><td>adding the system message: &minus;21.5 (&minus;27.2 to &minus;15.8)</td></tr>
+<tr><td>Full chat template, "Answer with only the letter." in place of "Answer:"</td><td class="n">39.0%</td><td>against the full chat template above: +27.5 (20.8 to 34.2)</td></tr>
+</tbody></table></div>
+<p class="ev-cap">Under the full template the strict parser finds no letter at the start of 153 of the 200 replies; plain text to full template is &minus;31.0 (&minus;37.9 to &minus;24.1). The 9.5 is not split between markers and cue; the system message without the markers was not run. Why the system message costs so much is not measured; likely it tells the model to chat, so it writes a sentence first.</p>
+<details class="ev-why"><summary>A hidden default in this lesson's own first run</summary><div class="b"><p>The guest's replies were first drawn with <code>generate(do_sample=False)</code>, which looks like greedy decoding (always taking the most probable next token). But the model's settings file (<code>generation_config.json</code>) quietly sets a <b>repetition penalty</b> of 1.1, which makes any token already in the prompt or the reply less likely, and <code>generate</code> applies it unless told otherwise. This lesson's numbers are <b>true greedy</b>: the most probable token every time, with the penalty off.</p>
+<div class="tw"><table class="ev-t ev-tight"><thead><tr><th>Reading</th><th class="n">First run (penalty 1.1)</th><th class="n">True greedy</th></tr></thead><tbody>
+<tr><td>Plain text (written reply, strict parser)</td><td class="n">41.5%</td><td class="n">42.5%</td></tr>
+<tr><td>Chat template (written reply, strict parser)</td><td class="n">8.0%</td><td class="n">11.5%</td></tr>
+<tr><td>Chat template (written reply, read leniently: section 3)</td><td class="n">25.5%</td><td class="n">31.5%</td></tr>
+<tr><td>"Answer with only the letter." (written reply, strict parser)</td><td class="n">38.5%</td><td class="n">39.0%</td></tr>
+<tr><td>Questions where the written letter is not the most probable letter</td><td class="n">6</td><td class="n">0</td></tr>
+</tbody></table></div>
+<p>Item 43, for one: " C" had probability 0.80, yet the penalised reply began " B", which happened to be right. The chat readings moved by 3.5 points under the strict parser (95% interval 0.9 to 6.1) and 6.0 when read leniently (0.7 to 11.3). The rerun also ran the prompts in batches of 8, padded on the left with an attention mask, so the model ignores the padding; harmless here, since the logarithm of every letter's probability matches the first run's to within 0.0006. One setting nobody chose, in a file nobody read: what a report must name (section 8).</p></div></details>
+<p>The template changed the form of the reply, not what the model knows, and the parser read that form. A chat model's score is a score under a stated template.</p>
+<p class="ev-slogan">Wrapping the question changes the answer's form, and the form is what gets graded.</p>
+<p><b>The tempting wrong idea</b> is that switching the chat template on can only make a chat model's score more realistic, so more right. It cost the guest 31.0 points under a strict parser, and switching it off helped robin-sft. State the template with the score; compare scores only under the same one.</p>
+<div class="ev-chk"><span class="k">Check (optional)</span><p>The guest's base model (before instruction tuning) has a chat template too, with a different default system message: "You are a helpful assistant." Predict: wrapped in it, does the base model reply with a letter more often or less often than the Instruct model?</p><details><summary>Answer</summary><p>Less often: never, in the first 50 items. Its replies begin with an explanation or a restatement ("The degree of the field extension ...", "Statement 1 is False. ..."), and the strict parser finds no letter in any of them; the Instruct model began 47 of its 200 replies with a letter. The lenient parser of section 3 (which also looks for a letter later in the reply) finds the right letter somewhere in 14 of the base model's 50 replies. (That run let the base model write 16 tokens, so many replies stop before any letter.)</p></details></div>
+<div class="ev-box"><span class="k">In your work</span> lm-eval sends plain text unless you pass <code>--apply_chat_template</code>; Inspect's Hugging Face provider (its code for running a local Hugging Face model) applies the chat template by default (checked October 2026): two different tests by default.</div>
+<div class="ev-recap"><span class="k">So far</span> The chat template is part of the prompt: for robin it moved scores by up to 6.4 points in either direction; for the guest it changed the form of the reply and, under a strict parser, cost 31.0 points. <b>Next:</b> when the model writes freely, who decides what its answer was?</div>
+<details class="ev-why ev-srcd"><summary>Sources and runs</summary><div class="b"><p class="ev-src">Runs: <code>src/lesson2/formats.py</code> (formats chat and nochat). Guest: <code>src/lesson2/greedy.py</code> (Qwen2.5-0.5B-Instruct, float32, true greedy with repetition penalty 1.0, 0-shot: plain text, chat and no-system-message with 6 new tokens, chat with 96 for section 3's lenient parser, the instruction with 6), and <code>src/lesson2/guest.py</code> (base model, first 50 items). Templates: each model's tokenizer, <code>apply_chat_template</code>, transformers 5.25.1.</p></div></details>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><p class="ev-ttl">With and without the chat template: what each model reads</p>
+<p class="ev-lab">robin, with chat tokens</p><div class="ev-fig" id="eh-tok-chat2" style="min-height:0"></div>
+<p class="ev-lab">robin, without: ordinary text</p><div class="ev-fig" id="eh-tok-nochat" style="min-height:0"></div>
+<p class="ev-lab">The guest, plain text (the end of the prompt) and the start of its reply</p>
+<div class="ev-fmtbox">...
+C. 2
+D. 6
+Answer:<mark> B</mark></div>
+<p class="ev-lab">The guest, the same question in its chat template, and the start of its reply</p>
+<div class="ev-fmtbox"><span class="ev-stok">&lt;|im_start|&gt;</span>system
+You are Qwen, created by Alibaba Cloud. You are a helpful assistant.<span class="ev-stok">&lt;|im_end|&gt;</span>
+<span class="ev-stok">&lt;|im_start|&gt;</span>user
+The following are multiple choice questions (with answers) about abstract algebra.
+Find the degree for the given field extension ...
+D. 6
+Answer:<span class="ev-stok">&lt;|im_end|&gt;</span>
+<span class="ev-stok">&lt;|im_start|&gt;</span>assistant
+<mark>To determine the degree of the field extension ...</mark></div>
+<p class="ev-cap">Top: held-out request 0 as robin reads it, with and without its two chat tokens (dashed). Bottom: MMLU item 0 (abstract algebra) for Qwen2.5-0.5B-Instruct; <b>highlighted</b>, the start of its greedy reply. Plain text: a letter. Chat template: an explanation, in which the strict parser finds no letter.</p></div>
+</div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="eh-ext">
+<h2><span class="num">3</span>Generation and the extraction rule: who decides what the answer was?</h2>
+<p class="ev-rowtag">Map row: Extraction and grade</p>
+<div class="ev-def"><b>Generative scoring</b> lets the model write its answer freely and then grades the text. Two pieces of code stand between the text and the grade: an <b>extraction rule</b> (or <b>parser</b>), which finds the answer in the text, and a <b>normalisation</b>, which writes the found answer and the expected one in one standard form (lowercase, no "$" or commas) before they are compared.</div>
+<p><b>robin's extraction rule is the word rule.</b> robin writes a story; the rule finds the required words in it. The course's rule accepts a word in its regular forms, a fixed list of endings (-s, -ed, -ing, -er, -est, -ly, with their spelling changes): "excited" counts for "excite", "hopping" for "hop", "married" for "marry". Irregular forms such as "ran" for "run" do not count. That was a choice. Two other rules are just as easy to write: one that counts a word only in exactly the form asked for, and one that counts it if its letters appear anywhere in the text, even inside another word.</p>
+<p><b>By hand, on two of robin-dpo's answers</b> (the figure). Request 1 asks for "excite, chest, chubby"; the answer says "Benny was feeling very excited", so the exact rule fails it and the other two pass it. Request 3 asks for "hop, dish, ignorant"; the answer has "hopping" and "a dishful place". The exact rule fails it, the course's rule accepts "hopping" but not "dishful", and the anywhere rule finds "dish" inside "dishful" and passes it. Three rules, three verdicts on one answer.</p>
+<p><b>All 800 answers.</b> The same answers lesson 1 graded, read by each rule:</p>
+<div class="tw"><table class="ev-t"><thead><tr><th>Rule that reads the answer (lesson 1's answers, drawn on a GPU)</th><th class="n">robin-sft</th><th class="n">robin-dpo</th><th class="n">robin-grpo</th></tr></thead><tbody>
+<tr><td>The exact word only</td><td class="n">0.279</td><td class="n">0.685</td><td class="n">0.885</td></tr>
+<tr><td>The word or a regular form (the course's rule)</td><td class="n">0.361</td><td class="n">0.818</td><td class="n">0.956</td></tr>
+<tr><td>The letters anywhere in the text</td><td class="n">0.371</td><td class="n">0.824</td><td class="n">0.959</td></tr>
+</tbody></table></div>
+<p>For robin-dpo the course's rule passes 13.3 points more than the exact rule (paired 95% interval 10.5 to 16.0): 73 requests gain (more of their 4 answers pass) and none loses, because every answer the exact rule passes, the course's rule passes too. The anywhere rule is not simply more lenient: against the course's rule it gains 6 answers (in 3 requests) and loses 1: request 132 asks for "worry", and the story writes only "worried", a spelling change the course's rule accepts but in which the letters "worry" do not occur. In all, +0.6 points (interval &minus;0.4 to 1.7), and some of what it gains are wrong passes like "dishful". Which rule is valid, in lesson 0's sense (does the score measure what we mean by it)? The request means "use these words"; "excited" uses "excite", "dishful" does not use "dish": the course's rule is the closest, the other two measure something narrower or looser.</p>
+<p><b>The guest's parser.</b> On MMLU the expected answer is a letter, A to D. A <b>strict</b> parser takes the reply's first character if it is a letter standing alone; a <b>lenient</b> one looks for "answer is X", and failing that takes the first capital A to D standing alone anywhere. Section 2 left the guest's chat replies at 11.5% (written reply, strict parser). Let run to 96 tokens (they begin exactly as the 6-token ones), the same 200 replies are read by the lenient parser as 31.5% right (guest table, row 3; 63 of 200), +20.0 points (95% interval 14.4 to 25.6). By hand on four real replies:</p>
+<div class="tw"><table class="ev-t ev-tight"><thead><tr><th>The reply begins (item)</th><th>Gold</th><th>Strict reads</th><th>Lenient reads</th></tr></thead><tbody>
+<tr><td>"B. Glomerulus ..." (12)</td><td>B</td><td class="ok">B</td><td class="ok">B</td></tr>
+<tr><td>"The correct answer is C. Melanocytes." (11)</td><td>C</td><td class="no">nothing</td><td class="ok">C</td></tr>
+<tr><td>"To determine the correct answer, let's analyze each statement ... **Statement 1:** A factor group ..." (3)</td><td>B</td><td class="no">nothing</td><td class="no">A (the article)</td></tr>
+<tr><td>"To determine the degree of the field extension ..." (0, cut off at 96 tokens)</td><td>B</td><td class="no">nothing</td><td class="no">nothing</td></tr>
+</tbody></table></div>
+<p>Both parsers can be wrong in both directions: a strict one misses right answers written in a sentence, and either one can read the word "A" as an answer. An extraction rule is a small model of what an answer looks like, and its mistakes are graded as the model's.</p>
+<p class="ev-slogan">A parser failure is graded as a wrong answer.</p>
+<p><b>Normalisation</b> matters most for numbers. On GSM8K (school maths word problems with a numeric answer) the gold answer "18" can arrive as "$18", "18.", "18.00" or "**18**"; lm-eval removes commas, "$" and a trailing full stop, so "$18" and "18." match, while "18.00" and "**18**" still fail.</p>
+<details class="ev-why"><summary>Seven programs' rules on the same GSM8K replies</summary><div class="b"><p>The Advanced tab's Fig. 4 runs seven programs' rules over twenty real GSM8K replies (ten problems, answered once in an lm-eval run and once in an Inspect run): across the seven rules, the number right out of ten ranges from 0 to 1 in one run and from 0 to 2 in the other. The counts are low mainly because the guest gets most of these problems wrong: the right number appears anywhere in only 2 and 3 of the ten replies.</p></div></details>
+<p><b>The tempting wrong idea</b> is that a parser's failures are rare noise. They are not random: they depend on the model's style. A model that learns to write "The answer is" loses points under a strict parser, knowing no more or less. When a score moves, read ten of the failures before you believe it.</p>
+<div class="ev-chk"><span class="k">Check (optional)</span><p>Under the exact rule, robin-grpo's gain over robin-dpo is 20.0 points; under the course's rule, 13.9 (lesson 1's number). Same answers. Why does the stricter rule show a larger gain?</p><details><summary>Answer</summary><p>More of robin-dpo's passing answers rely on another form of a word ("excited" for "excite"): the exact rule takes 13.3 points from robin-dpo but only 7.1 from robin-grpo (interval 4.9 to 9.4). So the exact rule pulls robin-dpo down further, and the gap between the two checkpoints widens. The gap between the two gains, 6.1 points per request on average (not 13.3 &minus; 7.1 = 6.2: each is rounded from more digits), has a paired 95% interval of 3.4 to 8.8: the rule changes how large a training stage looks.</p></details></div>
+<div class="ev-box"><span class="k">In your work</span> lm-eval's GSM8K reports two parsers side by side on the same replies, "strict-match" (needs "#### N", the line ending each GSM8K solution) and "flexible-extract" (the last number in the text). Inspect's GSM8K reads the last number. Name the parser with the score.</div>
+<div class="ev-recap"><span class="k">So far</span> When the model writes, the extraction rule is part of the grader: on robin-dpo's answers it was worth 13.3 points, and on the guest's chat replies 20.0. <b>Next:</b> scoring multiple choice without letting the model write: what does it measure?</div>
+<details class="ev-why ev-srcd"><summary>Sources and runs</summary><div class="b"><p class="ev-src">Rules: <code>src/lesson2/rules.py</code> on the LLM training course's saved answers (the world's <code>samples_robin-*.jsonl</code>, lesson 1's answers); the course's rule is its <code>common.words_used</code>. Guest replies and both parsers: <code>src/lesson2/greedy.py</code> (the chat replies of 96 tokens) and <code>analyse.py</code> (its <code>strict</code> and <code>lenient</code>), items 12, 11, 3 and 0. Why the GSM8K counts are low: <code>analyse.py</code> (<code>gsm8k_low</code>: the right number searched for in each reply of <code>src/data/extract.json</code>). GSM8K parsers: the Advanced tab's section 2 and <code>src/compute_extract.py</code>.</p></div></details>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><p class="ev-ttl">One answer, three rules, three verdicts</p><div class="ev-fig" id="eh-rules" style="min-height:0"></div><p class="ev-cap">Two of robin-dpo's answers (request 1, answer 1; request 3, answer 2), cut after the words that matter. <b>Highlighted</b>: what the course's rule accepts. The table under each answer gives each rule's reading of each required word and its verdict on the answer (1 if all three words are found).</p></div>
+</div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="eh-ll">
+<h2><span class="num">4</span>Log-likelihood scoring: which option does the model find most probable?</h2>
+<p class="ev-rowtag">Map row: Response</p>
+<div class="ev-def"><b>Log-likelihood scoring</b> never lets the model write. For each given option it computes how probable the model finds that option as the continuation of the prompt, and takes the most probable option as the model's answer. The <b>log-likelihood</b> of a continuation is the sum of the log-probabilities of its tokens, each given everything before it; a <b>log-probability</b> is the natural logarithm of a probability, so it is 0 for a certain token and more negative the less likely the token is.</div>
+<p><b>Why it exists.</b> Section 3 needed a parser because a model can write anything. With a fixed list of options there is nothing to parse: every option gets a number, and the largest wins. It needs no decoding settings and no parser.</p>
+<p><b>Two things can be scored.</b> The <b>letter</b>: show the options labelled A to D after the question, end with "Answer:", and compare the probabilities of the four next tokens " A", " B", " C" and " D". Or the <b>answer text</b>: show the question only, and score each option's own words as a continuation of "Answer:". Summing log-probabilities favours short options, since every extra token adds a negative number, so eval programs can also report the score divided by the option's length: lm-eval calls the plain version <b>acc</b> and the length-normalised one <b>acc_norm</b>. lm-eval's <code>mmlu</code> task reports acc only; a task that lists no metrics, such as <code>mmlu_continuation</code>, reports both.</p>
+<details class="ev-why"><summary>Length in what?</summary><div class="b"><p>lm-eval divides by the length in characters, a choice that does not depend on the tokenizer; some evaluations divide by tokens instead, and lm-eval can also report acc_bytes (divided by the length in bytes).</p></div></details>
+<p><b>By hand, on one MMLU item</b> (high-school biology, item 151 of the 200), with the guest's base model, Qwen2.5-0.5B: "Two unrelated species evolve in a way that makes them more similar." Options: A Divergent evolution, B Convergent evolution (right), C Parallel evolution, D Coevolution.</p>
+<div class="tw"><table class="ev-t"><thead><tr><th>Option</th><th class="n">Letter: log-probability</th><th class="n">Letter: probability</th><th class="n">Text: summed log-probability (what acc compares)</th><th class="n">Tokens</th><th class="n">Characters</th><th class="n">Text per character (what acc_norm compares)</th></tr></thead><tbody>
+<tr><td>A Divergent evolution</td><td class="n">&minus;1.034</td><td class="n">0.356</td><td class="n">&minus;8.45</td><td class="n">4</td><td class="n">19</td><td class="n">&minus;0.445</td></tr>
+<tr><td>B Convergent evolution</td><td class="n ok">&minus;0.570</td><td class="n ok">0.565</td><td class="n">&minus;6.20</td><td class="n">4</td><td class="n">20</td><td class="n ok">&minus;0.310</td></tr>
+<tr><td>C Parallel evolution</td><td class="n">&minus;4.633</td><td class="n">0.010</td><td class="n">&minus;6.92</td><td class="n">2</td><td class="n">18</td><td class="n">&minus;0.385</td></tr>
+<tr><td>D Coevolution</td><td class="n">&minus;2.693</td><td class="n">0.068</td><td class="n no">&minus;6.11</td><td class="n">3</td><td class="n">11</td><td class="n">&minus;0.555</td></tr>
+</tbody></table></div>
+<p>Each cell is computed from the model's log-probabilities on this one item; the largest number in each reading is marked. The letter reading picks B: <span class="ev-m">e<sup>&minus;0.570</sup> = 0.565</span>. The answer text reading (acc) picks D, by 0.09: "Coevolution" is one word, and its three tokens add fewer negative numbers than the four of "Convergent evolution". Divided by length (acc_norm), B wins again: <span class="ev-m">&minus;6.20 / 20 = &minus;0.310</span> against <span class="ev-m">&minus;6.11 / 11 = &minus;0.555</span>. One item, one model, three readings, two different answers. Summing rewards options that are short <i>and</i> unsurprising (aside).</p>
+<details class="ev-why"><summary>Is it only length?</summary><div class="b"><p>No: "Parallel evolution" has only two tokens and still loses to D, because each of its tokens is less probable.</p></div></details>
+<details class="ev-why"><summary>In code: scoring the four letters and one answer text (PyTorch)</summary><div class="b">
+<pre class="ev-code">ids = tok(prompt, return_tensors="pt").input_ids        # prompt ends with "Answer:"
+logp = model(ids).logits[0, -1].log_softmax(-1)          # next-token log-probabilities
+letters = [tok.encode(" " + x)[0] for x in "ABCD"]
+pick = max(range(4), key=lambda i: logp[letters[i]])     # the letter reading
+
+def text_score(prompt, option):                          # the answer-text reading
+    p = tok(prompt).input_ids
+    full = tok(prompt + " " + option).input_ids          # the option's tokens follow the prompt's
+    lp = model(torch.tensor([full])).logits[0].log_softmax(-1)
+    return sum(lp[j - 1, full[j]] for j in range(len(p), len(full)))
+acc_pick  = max(range(4), key=lambda i: text_score(q, opts[i]))
+norm_pick = max(range(4), key=lambda i: text_score(q, opts[i]) / len(opts[i]))</pre>
+<p>The letter reading needs one forward pass for all four letters; the text reading needs one per option. The letter and the text readings use different prompts: the letter prompt lists the options; the text prompt (lm-eval's cloze form) does not. <code>src/lesson2/guest.py</code> does exactly this, with a check that the prompt's tokens are unchanged when the option is appended.</p></div></details>
+<p><b>Over all 200 items.</b> The base model's answer-text readings are rows 7 (acc) and 8 (acc_norm) of the guest table. Dividing by length adds 2.0 points, not outside its interval (&minus;5.6 to 9.6), though the two disagree on 60 questions.</p>
+<p class="ev-slogan">Scoring the options needs no parser, but it must choose what to score: the letter or the words, summed or per character.</p>
+<p><b>The tempting wrong idea</b> is that log-likelihood scoring tells you what the model would answer. It tells you which given option the model finds most probable. On plain text the two agree for the guest's Instruct model: with true greedy decoding (always the most probable next token, no repetition penalty: section 2's aside) its reply starts with the most probable letter on all 200 questions (guest table, rows 1 and 5). In its chat template it writes an explanation first (section 2), while a log-likelihood reading still picks a letter; whether that letter matches its eventual written answer was not measured.</p>
+<div class="ev-box"><span class="k">In your work</span> In lm-eval, a task with <code>output_type: multiple_choice</code> is scored this way. Quote acc or acc_norm, whichever the paper you compare with used. Models behind an API that return no log-probabilities can only be evaluated by generation (sections 2 and 3).</div>
+<div class="ev-recap"><span class="k">So far</span> Log-likelihood scoring picks the most probable option, by its letter or by its words, summed or per character, and the readings can disagree on the same item. <b>Next:</b> the letter or the words: which is the fairer test?</div>
+<details class="ev-why ev-srcd"><summary>Sources and runs</summary><div class="b"><p class="ev-src">Item 151 and the totals: <code>src/lesson2/guest.py</code> (Qwen2.5-0.5B, float32, 0-shot, lm-eval's MMLU templates at commit 65a25f4), <code>out/lesson2.json</code>. acc and acc_norm as lm-eval defines them: <code>src/lesson2/inputs/lmeval_api_task_py_excerpt.txt</code>. The Instruct model's letter and greedy readings: <code>src/lesson2/greedy.py</code>.</p></div></details>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><p class="ev-ttl">One item, three readings</p><div class="ev-fig" id="eh-llfig"></div>
+<p class="ev-cap">Item 151, Qwen2.5-0.5B. Top: the four letters' probabilities. Middle: each answer text's summed log-probability (shorter bar is more probable). Bottom: the same per character. The right answer is B; the answer-text reading picks D.</p></div>
+</div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="eh-mcf">
+<h2><span class="num">5</span>The multiple-choice and the cloze formulation: two tests under one name</h2>
+<p class="ev-rowtag">Map row: Response</p>
+<div class="ev-def">A multiple-choice benchmark can be put to a model in two ways. The <b>multiple-choice formulation (MCF)</b> shows the options with their letters and scores the letter (section 4's letter reading). The <b>cloze formulation (CF)</b> shows the question only and scores each option's own words as its continuation (the answer-text reading); "cloze" is the old name for a fill-in-the-blank test. Both are called "MMLU".</div>
+<p><b>What each one tests.</b> MCF needs two skills: knowing the answer, and the format skill of linking a list of options to their letters and answering with one. CF needs no format skill, but it cannot compare options with one another: an option like "All of these" or "Both A and B" means nothing without the list, and a short option can win on length alone (section 4).</p>
+<p><b>The guest.</b> For the base model, MCF reads 11.5 points above CF (guest table, rows 5 and 7; paired intervals in the aside), and options only still give row 9.</p>
+<details class="ev-why"><summary>The base model's readings, paired against MCF</summary><div class="b"><div class="tw"><table class="ev-t"><thead><tr><th>Qwen2.5-0.5B (base), 0 shots</th><th class="n">Accuracy</th><th class="n">Against MCF, paired</th></tr></thead><tbody>
+<tr><td>MCF: most probable letter, options shown</td><td class="n">47.0%</td><td class="n">&nbsp;</td></tr>
+<tr><td>CF: answer text, acc</td><td class="n">35.5%</td><td class="n">&minus;11.5 (&minus;21.1 to &minus;1.9)</td></tr>
+<tr><td>CF: answer text, acc_norm</td><td class="n">37.5%</td><td class="n">&minus;9.5 (&minus;18.9 to &minus;0.1)</td></tr>
+<tr><td>Options only: most probable letter, question removed</td><td class="n">36.5% (29.8% to 43.2%)</td><td class="n">&minus;10.5 (&minus;17.5 to &minus;3.5)</td></tr>
+</tbody></table></div><p>Each cell is a share of the 200 questions; the last column is a paired difference in points with its 95% interval.</p></div></details>
+<p>Chance is 25%. Before it writes anything, this small base model puts 99.6% of its next-token probability on the four letters (the average over the 200 questions; never under 95.8%): it knows the answer should be a letter. MCF suits it.</p>
+<p><b>Options only is a warning.</b> With the question deleted, the model still picks the right letter on 36.5% of the questions (row 9; its whole 95% interval above chance). So the options and the subject line carry signal; it does not show how much of the 47.0% comes from that signal, nor whether it is an artefact (a clue in how the options are written) or fair elimination (ruling out options that cannot be right). Larger models show the same (aside).</p>
+<details class="ev-why"><summary>Balepur et al. (2024): options only, in larger models</summary><div class="b"><p>On three benchmarks with four models (12 cases), a choices-only prompt beat always answering the most common letter in 11 of them, by up to 33 accuracy points.</p></div></details>
+<details class="ev-why"><summary>The Instruct model, and why its rows are on 163 questions</summary><div class="b"><p><b>Conclusion: the chat training did not detectably change either reading.</b> The Instruct model's answer-text and options-only readings stopped at the run's time limit after the first 163 questions; its letter reading has all 200 (<code>greedy.py</code>). Each comparison uses only the questions both sides have.</p>
+<div class="tw"><table class="ev-t ev-tight"><thead><tr><th>Instruct model</th><th class="n">Questions</th><th class="n">Score or paired difference (95% interval)</th></tr></thead><tbody>
+<tr><td>MCF: most probable letter, options shown</td><td class="n">163</td><td class="n">40.5%</td></tr>
+<tr><td>CF: answer text, acc / acc_norm</td><td class="n">163</td><td class="n">37.4% / 39.3%</td></tr>
+<tr><td>Options only</td><td class="n">163</td><td class="n">35.0%</td></tr>
+<tr><td>CF (acc) against MCF</td><td class="n">163</td><td class="n">&minus;3.1 (&minus;14.0 to 7.9)</td></tr>
+<tr><td>Instruct against base, CF (acc)</td><td class="n">163</td><td class="n">+1.2 (&minus;3.6 to 6.0)</td></tr>
+<tr><td>Instruct against base, MCF</td><td class="n">200</td><td class="n">&minus;4.5 (&minus;10.1 to 1.1)</td></tr>
+</tbody></table></div>
+<p>All from this lesson's December runs (<code>guest.py</code> and <code>greedy.py</code>); the Instruct model's letter log-probabilities match the Advanced tab's October run to within 0.0006 on every question.</p></div></details>
+<p><b>The published picture.</b> Models early in pretraining, before they learn the letter format, can sit at chance on MCF while CF rises; a model that has the format scores higher on MCF, as the guest does (99.6% on the letters) and LLaMA 3 70B (78.7% against 60.6%). Which formulation is fair depends on the model.</p>
+<details class="ev-why"><summary>The published picture: Madaan et al. (2024), in detail</summary><div class="b"><p>Madaan et al. (2024) trained ten 7B models that differ only in their random seed. On standard MMLU (MCF) they stayed "at chance performance even after training on 210B tokens", while the cloze form rose steadily with training (its monotonicity, the rank correlation between training step and score, 1 for a score that only ever rises, was 0.95 against 0.09). For a trained model that has the format, the order flips: LLaMA 3 70B scores 78.7% on MCF and 60.6% on the cloze form, and across 70 trained models the two formats' scores have a Pearson correlation of 0.92 (they rank models alike). So which formulation is fair depends on the model: CF for a small model still learning the format, MCF for one that has it.</p></div></details>
+<p class="ev-slogan">MCF tests the answer and the format; CF tests the answer alone, but it cannot compare the options.</p>
+<p><b>The tempting wrong idea</b> is that a model's MMLU score is one number and the formulation a detail. Early in pretraining MCF can sit at chance; for LLaMA 3 70B it reads 18 points above CF. Comparing a CF number with an MCF number compares two tests.</p>
+<div class="ev-box"><span class="k">In your work</span> In lm-eval, <code>mmlu</code> is MCF and <code>mmlu_continuation</code> is CF. For checkpoints early in pretraining, track CF. OLMES, the Allen Institute for AI's evaluation standard, runs every model in both formulations and reports the higher score, so a small model is not judged on a format it cannot use yet; the higher of two noisy readings sits a little high, for every model alike.</div>
+<div class="ev-recap"><span class="k">So far</span> One benchmark, two formulations: for this base model MCF reads 11.5 points higher than CF, and the options alone give 36.5%. <b>Next:</b> even within one formulation, how much do small changes of format move the score?</div>
+<details class="ev-why ev-srcd"><summary>Sources and runs</summary><div class="b"><p class="ev-src">Runs: <code>src/lesson2/guest.py</code>, <code>out/lesson2.json</code> (<code>guest</code>). Madaan et al. 2024, "Quantifying Variance in Evaluation Benchmarks" (arXiv 2406.10229). Balepur et al. 2024, "Artifacts or Abduction" (arXiv 2402.12483). OLMES: Gu et al. 2024 (arXiv 2406.08446).</p></div></details>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><p class="ev-ttl">The same questions, two formulations and the options alone</p><div class="ev-fig" id="eh-mcffig"></div>
+<p class="ev-cap">Accuracy with 95% intervals; base on 200 questions, Instruct on the first 163 for CF and options only (its MCF on all 200). Dashed: chance, 25%.</p></div>
+</div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="eh-fmt">
+<h2><span class="num">6</span>Format sensitivity: how much does a change nobody would call a change move the score?</h2>
+<p class="ev-rowtag">Map row: Prompt template</p>
+<div class="ev-def"><b>Format sensitivity</b> is how far a model's score moves across prompt formats a person would call equivalent: the same items and the same content, with different separators, capitals, labels or option order. It is measured as the <b>spread</b>, the best format's score minus the worst's.</div>
+<p><b>robin.</b> Section 1's two formats, across three checkpoints (paired differences from the trained format, in points, 95% intervals):</p>
+<div class="tw"><table class="ev-t"><thead><tr><th>Checkpoint (answers drawn on the CPU)</th><th class="n">Trained format</th><th class="n">Words reversed</th><th class="n">Words capitalised</th></tr></thead><tbody>
+<tr><td>robin-sft</td><td class="n">0.336</td><td class="n">&minus;15.9 (&minus;20.0 to &minus;11.7)</td><td class="n">&minus;33.5 (&minus;37.6 to &minus;29.4)</td></tr>
+<tr><td>robin-dpo</td><td class="n">0.800</td><td class="n">&minus;19.5 (&minus;23.8 to &minus;15.2)</td><td class="n">&minus;79.3 (&minus;82.6 to &minus;75.9)</td></tr>
+<tr><td>robin-grpo</td><td class="n">0.953</td><td class="n">&minus;14.8 (&minus;18.0 to &minus;11.5)</td><td class="n">&minus;90.5 (&minus;92.9 to &minus;88.1)</td></tr>
+</tbody></table></div>
+<p>Every checkpoint is sensitive, and each stage made capitals cost more (robin-sft lost 33.5 points, robin-dpo 79.3, robin-grpo 90.5), because it had more to lose (robin-grpo keeps 0.048 of its 0.953).</p>
+<p><b>The guest: seven formats of the same 200 questions</b>, scored by the most probable letter (MCF), 0 shots: the original MMLU template (from Hendrycks et al., MMLU's authors) and six small variants (aside).</p>
+<details class="ev-why"><summary>The six variants</summary><div class="b"><p>Options as "(A)" instead of "A."; "answer:" in lower case; "Answer -" instead of "Answer:"; the options on one line separated by "|"; no subject line, "Question:" before the question; and the original template with the options in reverse order.</p></div></details>
+<p>The base model's seven formats spread 6.5 points: from 49.0% ("answer:" in lower case) down to 42.5%, where two formats tie (no subject line; the options reversed). No format's paired difference from the original is outside its interval, and even the best against the worst is not (+6.5, interval &minus;0.2 to 13.2). Since noise alone spreads seven scores, a best-minus-worst gap picked after looking is inflated and its interval too narrow (aside). On these 200 questions, this model is not detectably sensitive to these formats: 200 questions were too few to tell, which does not show that the guest is robust.</p>
+<details class="ev-why"><summary>Why does a best-minus-worst gap look larger than it is?</summary><div class="b"><p>Even if all seven formats were equally good, noise would spread their scores, and the largest minus the smallest of seven noisy numbers is larger than a typical difference between two. So the interval above, computed as if the two formats had been chosen in advance, is too narrow. The two formats at the bottom, against the original: no subject line &minus;4.5 points (&minus;10.8 to 1.8), the options reversed &minus;4.5 (&minus;11.6 to 2.6).</p></div></details>
+<p><b>Does the best format carry over from one model to another?</b> This run cannot tell: the Instruct run stopped at its time limit (163 questions, five formats), too few (aside).</p>
+<details class="ev-why"><summary>Why can this run not tell?</summary><div class="b"><p>On the 163 questions, in the five formats both models were read in, each paired gap between two formats has a standard error of about 3 points, larger than most of the gaps, and two pairs are exact ties. So the order of the formats within either model is close to a coin flip, and comparing the two orders says nothing.</p></div></details>
+<details class="ev-why"><summary>Why are robin's effects so much larger than the guest's?</summary><div class="b"><p>Likely, not measured: robin saw one request format in all of its fine-tuning, with lower-case words in the order verb, noun, adjective, and is a very small model; the guest was trained on a great variety of text, including many quiz-like formats. This lesson changed robin's format in ways that alter its tokens (section 1), and the guest's in ways that leave the question's own tokens unchanged.</p></div></details>
+<p><b>The published picture.</b> Across 10 formats per task, Sclar et al. (2023) found a median spread of 7.5 points and up to 76, and the best format barely carried over between models.</p>
+<details class="ev-why"><summary>The published picture: Sclar et al. (2023) and MMLU-Pro, in detail</summary><div class="b"><p>Sclar et al. (2023) sampled 10 plausible formats per task (separators, casing, spacing) and found a median spread of 7.5 accuracy points, and up to 76 points with LLaMA-2-13B; the sensitivity remained with larger models, more shots and instruction tuning. Which format is best barely transferred: between LLaMA-2-7B and 13B the order of two formats was kept 57.46% of the time, where a coin gives 50% (their Table 2). Harder questions help: MMLU-Pro, with ten options, reports that across 24 prompt styles the sensitivity fell "from 4-5% in MMLU to just 2%".</p></div></details>
+<p class="ev-slogan">Measure on several formats, or state the one you used; never tune the format on one model and reuse it on another.</p>
+<p><b>The tempting wrong idea</b> is that you can pick the best format once and then compare models fairly with it. A format tuned on your own model favours it (Sclar et al., above).</p>
+<div class="ev-chk"><span class="k">Check (optional)</span><p>Reversing the options' order also changes which letter is right. If a model always answered "A", what would it score on the original order and on the reversed order of the same 200 questions?</p><details><summary>Answer</summary><p>The share of questions whose right answer is A, then the share whose right answer is D, since reversing moves D to A: on these 200 questions, 51 (25.5%) and 42 (21.0%), so 4.5 points lost to the order alone. The shares differ from benchmark to benchmark and between subsets, so a model with a favourite letter gains or loses points from the order alone; reordering the options moved MMLU-style leaderboard rankings by up to 8 positions (Alzahrani et al. 2024).</p></details></div>
+<div class="ev-box"><span class="k">In your work</span> Report a score over two or three formats, or at least state the format; compare models only on formats chosen without looking at either model's scores.</div>
+<div class="ev-recap"><span class="k">So far</span> robin's spread across its three formats (best minus worst) is 33.5 to 90.5 points, by checkpoint; the guest's, 6.5 points, is not detectable at n = 200; and the best format barely carries over between models. <b>Next:</b> the program whose settings these are.</div>
+<details class="ev-why ev-srcd"><summary>Sources and runs</summary><div class="b"><p class="ev-src">robin: <code>src/lesson2/formats.py</code>. Guest: <code>src/lesson2/guest.py</code> (the seven templates are in its <code>FORMATS</code>), <code>out/lesson2.json</code> (<code>guest.formats</code>, <code>guest.formats_common</code>). Sclar et al. 2023, "Quantifying Language Models' Sensitivity to Spurious Features in Prompt Design" (arXiv 2310.11324). Alzahrani et al. 2024 (arXiv 2402.01781). MMLU-Pro: Wang et al. 2024 (arXiv 2406.01574).</p></div></details>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><p class="ev-ttl">Seven formats, two models</p><div class="ev-fig" id="eh-fmtfig"></div>
+<p class="ev-cap">Accuracy with 95% intervals. Base: all 200 questions. Instruct: the original template on all 200, the others on the first 163 (all December runs); "answer:" and "Answer -" were not run for it.</p></div>
+</div></div></div>
+
+<section id="eh-harness">
+<h2><span class="num">7</span>The eval harness: whose defaults are in your number?</h2>
+<p class="ev-rowtag">Map row: every row, and Average</p>
+<div class="ev-def">An <b>eval harness</b> is the program that runs a benchmark end to end: it writes each item with a template (with its shots and chat template), gets the model's response (log-likelihoods or generated text), extracts and normalises the answer, grades it, averages the grades and logs each step. Every choice of sections 1 to 6 is one of its settings, and each setting has a default.</div>
+<p><b>robin's harness.</b> The LLM training course's <code>evaluate.py</code> is a harness of under eighty lines. Read as the map's list of settings (the table at the start), it is the whole of robin's eval:</p>
+<div class="tw"><table class="ev-t"><thead><tr><th>Choice</th><th>robin's <code>evaluate.py</code></th></tr></thead><tbody>
+<tr><td>Items</td><td>the 200 held-out requests</td></tr>
+<tr><td>Prompt template, shots</td><td>"Words: a, b, c", the words in the given order and case; no shots</td></tr>
+<tr><td>Chat template</td><td>on: <code>&lt;|user|&gt;</code> ... <code>&lt;|assistant|&gt;</code></td></tr>
+<tr><td>Response</td><td>generation: 4 answers per request at temperature 0.8, seed 1000 &times; request + answer, at most 256 tokens, request and answer together, stopping at <code>&lt;|end|&gt;</code> or the end-of-text token</td></tr>
+<tr><td>Extraction and grade</td><td>the course's word rule: 1 if all three words appear, in any regular form</td></tr>
+<tr><td>Average</td><td>the mean over all 800 answers</td></tr>
+<tr><td>Log</td><td>every answer's text and its grade</td></tr>
+</tbody></table></div>
+<p>Change any row and you have a different eval; sections 1 to 3 changed three of them and moved robin-dpo by up to 79 points.</p>
+<p><b>Three public harnesses, one benchmark.</b> The same rows for MMLU in three widely used harnesses, read from each one's own task file:</p>
+<div class="tw"><table class="ev-t"><thead><tr><th>Choice</th><th>lm-eval (EleutherAI), task <code>mmlu</code></th><th>HELM (Stanford's harness and leaderboard), run <code>mmlu</code></th><th>inspect_evals (the task collection that runs on Inspect), task <code>mmlu_0_shot</code></th></tr></thead><tbody>
+<tr><td>Prompt template</td><td>a subject line; the question; "A. ..." to "D. ..."; "Answer:"</td><td>"Answer with only a single letter." and a subject line; "Question: ..."; "A. ..."; "Answer: "</td><td>"Answer the following multiple choice question. The entire content of your response should be of the following format: 'ANSWER: $LETTER' ..."; the question; "A) ..." (Inspect's default)</td></tr>
+<tr><td>Shots</td><td>none unless asked (then the dev split's first ones, in order)</td><td>5: the subject's 5 dev questions (HELM calls them training instances), in a sampled order</td><td>none (a separate task, <code>mmlu_5_shot</code>, has 5, as chat turns)</td></tr>
+<tr><td>Chat template</td><td>off unless <code>--apply_chat_template</code></td><td>a text prompt; HELM's code for each model (its client) decides whether it goes as plain text or as a chat message</td><td>always a chat message</td></tr>
+<tr><td>Response</td><td>log-likelihood of each letter (MCF)</td><td>generation: 1 token, temperature 0</td><td>generation, temperature 0</td></tr>
+<tr><td>Extraction</td><td>none needed</td><td>the generated token must match the letter exactly</td><td>its multiple-choice reader looks for "ANSWER: X"</td></tr>
+</tbody></table></div>
+<p>All three are called "MMLU", and the rows differ in every line. LLaMA 65B shows what that does to one model, on MMLU's 14,042 test questions:</p>
+<div class="tw"><table class="ev-t"><thead><tr><th>Who ran it, how</th><th class="n">LLaMA 65B, % right</th></tr></thead><tbody>
+<tr><td>The LLaMA paper (its own report, Table 9)</td><td class="n">63.4</td></tr>
+<tr><td>Hugging Face, the original MMLU code (letters shown, letter scored)</td><td class="n">63.6</td></tr>
+<tr><td>Hugging Face, HELM (the model generates a letter)</td><td class="n">63.7</td></tr>
+<tr><td>Hugging Face, lm-eval as of January 2023 (a hybrid of MCF and CF, section 5: options shown with letters, but each option's text scored; its own prompt; the same 5 dev questions as shots, in random order)</td><td class="n">48.8</td></tr>
+</tbody></table></div>
+<p>Which of that version's differences cost the 15 points was not separated. The Open LLM Leaderboard used it and showed 48.8%: not a wrong sum, but a different test under the original's name. lm-eval then adopted the original form, and the leaderboard re-ran MMLU in July 2023.</p>
+<p><b>Averaging is a setting too.</b> lm-eval's MMLU averages over all questions, so large subjects weigh more (the micro average); the mean of the 57 subjects' accuracies (the macro average) is another number. One leaderboard run of Llama 3 8B gives 65.46 micro and 66.70 macro.</p>
+<details class="ev-why"><summary>Two designs: a list of requests, or a program per item</summary><div class="b"><p>lm-eval builds every request first from a task file (the text and what to compute) and sends them in batches: repeatable and cheap, but nothing can happen per item that the file did not declare. Inspect runs a small program per item (a chain of steps that can call the model, a tool or a judge) and logs every step: it can run agents, and its logs show exactly what happened. The Advanced tab's section 1 shows both on this page's own GSM8K runs; lighteval, Hugging Face's harness, now runs its tasks through Inspect by preference.</p></div></details>
+<p class="ev-slogan">A harness is a bundle of defaults; read them before you read its number.</p>
+<p><b>The tempting wrong idea</b> is that a harness is a neutral runner and the benchmark's name fixes the test. The name fixes the questions. The harness fixes every other row of the map except the machine.</p>
+<div class="ev-box"><span class="k">In your work</span> To reproduce a published number, use the harness and the version that produced it, with its settings; to compare two models, run both through one harness with one set of settings. Choosing a harness: the Advanced tab's section 7.</div>
+<div class="ev-recap"><span class="k">So far</span> A harness bundles every choice of this lesson, and three widely used ones make different choices for MMLU. <b>Next:</b> what must a report say so that a number can be checked?</div>
+<details class="ev-why ev-srcd"><summary>Sources and runs</summary><div class="b"><p class="ev-src">robin's harness: the world's <code>evaluate.py</code>. lm-eval: <code>src/lesson2/inputs/lmeval_mmlu_*</code>, commit 65a25f4 (December 2026). HELM: the run spec (HELM's file of a run's settings) for MMLU in its v1.13 release (<code>src/spread/inputs/helm_runspec_l31_8b.json</code>). inspect_evals: <code>src/lesson2/inputs/inspect_evals_mmlu.py</code>, commit 4a585c7 (December 2026), and its README. LLaMA 65B: LLaMA paper Table 9; Hugging Face, "What's going on with the Open LLM Leaderboard?" (23 June 2023). Llama 3 8B micro and macro: the Open LLM Leaderboard's result file (the Advanced tab's section 2). lighteval: its README, December 2026.</p></div></details>
+</section>
+
+<section id="eh-report">
+<h2><span class="num">8</span>The report line: what makes a run reproducible?</h2>
+<p class="ev-rowtag">Map row: Log, versions, machine</p>
+<div class="ev-def">A run is <b>reproducible</b> when someone else, given your report, can get the same number: the same within noise, in lesson 1's sense (inside the error bar), since sampled answers need not repeat exactly. The report names every choice and the versions of the code, model and data that made it, and the per-item outputs are kept, so the number can be checked and its failures read. The <b>report line</b> is that report, one line per number.</div>
+<p><b>robin's report line</b>, for this lesson's 0.800, with the section that measured each bracketed choice:</p>
+<p class="ev-fmtbox">robin-dpo (weights sha256 c8511389...) 0.800 (clustered SE 1.7 points) on the 200 held-out requests of the LLM training course (TinyStories-Instruct validation file, split by random.Random(2026)); template <span class="ev-stok">&lt;|user|&gt;</span>Words: a, b, c<span class="ev-stok">&lt;|assistant|&gt;</span>, words in their given order and lower case, no shots [1]; chat tokens on [2]; 4 answers per request, temperature 0.8, seed 1000 &times; request + answer, at most 256 tokens, request and answer together; the course's word rule, regular forms count [3]; mean over 800 answers; drawn on the CPU in float32 by <code>src/lesson2/formats.py</code> with <code>common.py</code> from the LLM training course's code (sha256 d71da36a...), torch 2.15 [8]; answers kept.</p>
+<p>Each bracketed choice changed robin's answers or score in this lesson; the other parts (weights, items, sampling, average) were held fixed and say exactly what was run. The guest's line is in the aside.</p>
+<details class="ev-why"><summary>The guest's report line, for its 42.5%</summary><div class="b"><p>Qwen2.5-0.5B-Instruct (revision 7ae5576); MMLU (cais/mmlu, revision c30699e), the first 8 test questions of each of the first 25 subjects in alphabetical order (200); the original MMLU template, 0 shots, no chat template; greedy generation of 6 tokens with repetition penalty 1.0 (the model's settings file says 1.1), strict parser; float32 on the CPU, transformers 5.25.1, torch 2.14 (robin and the guest ran in two separate Python environments, hence two torch versions).</p></div></details>
+<p><b>Even the machine.</b> Lessons 0 and 1 drew robin-dpo's answers on a GPU; this lesson drew the same requests with the same seeds on the CPU. A seed fixes the draw only on the same software and hardware (a tiny change in one probability can change one sampled token, and every later token follows from it), so not one of the 800 answers came out the same, and the score moved from 0.818 to 0.800 (&minus;1.8 points, 95% interval &minus;5.0 to 1.5): the size of a fresh draw in lesson 1, so noise here. The report names the machine all the same, because a rerun on other hardware will not give the same answers.</p>
+<p><b>Keep the outputs:</b> they let anyone check a run without rerunning it, as section 3's parsers were checked.</p>
+<p class="ev-slogan">A score without its settings is a number nobody can check.</p>
+<p><b>The tempting wrong idea</b> is that a run is reproducible if you can rerun it yourself and get the same number. Your rerun shares all your choices, including any wrong ones; reproducibility is about someone else, who has only your report.</p>
+<div class="ev-box"><span class="k">Before you compare two numbers</span> Check that they share: the same items (and the benchmark's version); the same prompt template; the same shots (how many, which, in what order); the same chat template (on or off, and its system message); the same way of reading the response (log-likelihood of the letter or of the text, acc or acc_norm, or generation with its decoding, temperature, seeds and token limit); the same parser and normalisation; the same averaging (micro or macro); the same harness version and machine; and that the difference comes with n and a paired interval (lesson 1). If any of these differ, the difference is not the models'.</div>
+<div class="ev-chk"><span class="k">Check (optional)</span><p>A model card says "MMLU 0-shot: 52.1". Name three things you would need to know before comparing it with your own 0-shot run of the same model.</p><details><summary>Answer</summary><p>Any three of: the harness and its version; the template (and any instruction line); whether the chat template was on; whether the answer was read by log-likelihood (letter or text, acc or acc_norm) or by generation, and with which parser; the averaging; which questions (all 14,042, or a subset); and the decoding settings if it generated. In this lesson each of these alone moved a score by more than its error bar somewhere.</p></details></div>
+<div class="ev-box"><span class="k">In your work</span> lm-eval writes its full configuration, the code's git hash and hashes of the chat template and system instruction into each results file, and <code>--log_samples</code> keeps every item's response; Inspect keeps every message of every item in its log (Advanced tab, section 4).</div>
+<details class="ev-why ev-srcd"><summary>Sources and runs</summary><div class="b"><p class="ev-src">GPU against CPU: <code>src/lesson2/analyse.py</code> (<code>machine</code>), the world's answers against <code>formats.py</code>'s; texts compared answer by answer. Clustered SE: lesson 1's formula on the CPU answers.</p></div></details>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="eh-end">
+<h2>The closing insight: a reading rule worth a training stage</h2>
+<p>Lesson 0 credited the GRPO stage with taking robin from 0.818 to 0.956. That gain, 13.9 points, was measured with the course's word rule. Read the same answers with the exact rule of section 3 and GRPO's gain is 20.0 points (16.3 to 23.7). And the choice between those two rules, on robin-dpo's answers alone, is worth 13.3 points (10.5 to 16.0): as large as GRPO's gain under the course's rule, and the rule itself changes that gain by 6.1 points (3.4 to 8.8).</p>
+<p>So "GRPO added 14 points" and "GRPO added 20 points" are both true of the same answers, and "the parser added 13 points" is about as large as the first. The rule did not change one answer; it changed which answers count. Nor does the exact rule make part of the gain fake; it measures use of the exact form. Only a report that names the rule says which of these numbers you are looking at. Quote 13.9, as the course's rule is the most valid (section 3); 6.1 measures the rule's effect on the gain like with like.</p>
+<details class="ev-why"><summary>Why does the exact rule make GRPO's gain larger?</summary><div class="b"><p>The exact rule takes points from both checkpoints: 13.3 from robin-dpo and 7.1 (4.9 to 9.4) from robin-grpo. It takes fewer from robin-grpo, so the gap between them grows by 6.1 points (3.4 to 8.8): robin-grpo uses the given form of a word more often than robin-dpo does. Why GRPO's answers use the given form more often is not measured here; GRPO's reward was the course's own rule, which accepts either form.</p></div></details>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><p class="ev-ttl">A training stage against a reading rule</p><div class="ev-fig" id="eh-close"></div>
+<p class="ev-cap">Paired differences, in points, on the 200 held-out requests (4 answers each, the world's answers). Top two bars: GRPO's gain over robin-dpo, read by the course's rule and by the exact rule. Bottom bar: the course's rule against the exact rule, on robin-dpo's answers.</p></div>
+</div></div></div>
+
+<section id="eh-sum">
+<h2>Summary for later</h2>
+<div class="tw"><table class="ev-t"><thead><tr><th>Idea</th><th>What it is</th><th>What it did here</th></tr></thead><tbody>
+<tr><td>1 Prompt template, few-shot examples</td><td>the text around each item, and the solved examples before it</td><td>robin-dpo 0.800; words reversed 0.605, capitalised 0.008; the guest's 5 shots: no detectable change</td></tr>
+<tr><td>2 Chat template</td><td>the special tokens (and any system message) that wrap a request as a conversation</td><td>robin without chat tokens: +6.4 points (SFT) to &minus;4.4 (GRPO); the guest Instruct 42.5% plain, 11.5% wrapped, strict parser</td></tr>
+<tr><td>3 Generation and the extraction rule</td><td>the model writes; a rule decides what its answer was</td><td>robin-dpo 0.685 exact, 0.818 the course's rule; the guest 11.5% strict, 31.5% lenient</td></tr>
+<tr><td>4 Log-likelihood scoring</td><td>pick the option the model finds most probable: its letter, or its words (acc, or per character: acc_norm)</td><td>item 151: letter B (right), acc D, acc_norm B</td></tr>
+<tr><td>5 MCF and CF</td><td>options shown, score the letter; or options hidden, score each option's words</td><td>base guest 47.0% MCF, 35.5% CF; options alone 36.5%</td></tr>
+<tr><td>6 Format sensitivity</td><td>the spread of scores across equivalent formats</td><td>robin's spread 33.5 to 90.5 points; the guest 6.5 points across seven formats, not detectable at n = 200</td></tr>
+<tr><td>7 The eval harness</td><td>the program that runs a benchmark, with a default for every choice</td><td>three harnesses, three different MMLUs; LLaMA 65B 63.7% or 48.8%</td></tr>
+<tr><td>8 The report line</td><td>every choice, version and seed, with the per-item outputs kept</td><td>even the machine: GPU 0.818, CPU 0.800 (&minus;1.8, &minus;5.0 to 1.5)</td></tr>
+</tbody></table></div>
+<p><b>Formulas.</b> Paired difference per item: <span class="ev-m">d<sub>i</sub> = score<sub>B</sub>(item i) &minus; score<sub>A</sub>(item i)</span>; its standard error <span class="ev-m">SE = s<sub>d</sub> / &radic;n</span>, with <span class="ev-m">s<sub>d</sub></span> the standard deviation of the <span class="ev-m">d<sub>i</sub></span>; 95% interval <span class="ev-m">mean(d) &plusmn; 1.96 SE</span> (lesson 1). Cloze score of an option: <span class="ev-m">&sum; log p(token | everything before it)</span> over the option's tokens; acc_norm divides it by the option's length in characters.</p>
+<p><b>You can now</b> name every choice between a model and its score; predict which way a template, a chat template, a parser or the multiple-choice form will move a score and check it with a paired interval; read a harness's defaults from its task file; write a report line someone else can rerun; and refuse to compare two numbers that do not share their settings.</p>
+<p><b>Other words you will meet.</b> Prompt sensitivity or prompt brittleness (format sensitivity); "eval framework" or "evaluation suite" (harness); answer extraction or "post-processing" (the parser); "MC" and "cloze" in lm-eval's and OLMES's task names; "flexible-extract" and "strict-match" (lm-eval's two GSM8K parsers).</p>
+<p><b>Still open.</b> The word rule and every parser here are metrics of the simplest kind: a string compared with a known answer. Lesson 3, on metrics, asks what to do when an answer has no single right string.</p>
+</section>
+</div>
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<style>#t-adv .adv-ext{border-left:4px solid var(--acc);background:var(--soft);border-radius:0 10px 10px 0;padding:6px 12px;font-size:14px;max-width:52em}#t-adv h2{scroll-margin-top:60px}</style>
+<nav class="nav" id="adv-nav" aria-label="Advanced sections"><a href="#rd-top">The idea</a><a href="#rd-unit">Request or program</a><a href="#rd-score">Benchmark to score</a><a href="#rd-why">Why scores differ</a><a href="#rd-repro">What to report</a><a href="#rd-scale">At scale</a><a href="#rd-sandbox">Sandboxes</a><a href="#rd-choose">Which one</a><a href="#rd-each">Each harness</a></nav>
 
 <section id="rd-top">
+<h2>Advanced: the page before the course</h2>
+<p class="adv-ext"><b>What this tab is.</b> The Reading tab of this page as it stood before the course (October 2026), written for a reader who already runs evals: how each eval program works inside, this page's own measured runs, and the tools as they were then. Its ids are kept so old links still land. Each section opens with the lesson section it extends; the status table of section 7 was rechecked on 23 December 2026. The hero below extends the whole lesson: it puts every choice of lesson sections 1 to 4 on one chain, with the Instruct model's ten-settings run.</p>
 <div class="s3sp"><div class="s3R"><div id="stg-hero"></div></div><div class="s3L">
 <p class="lead"><b>The idea in one sentence.</b> A benchmark score is the output of a chain of harness decisions (prompt template, few-shot examples, chat template, reading the answer by <span class="hx-hl">log-likelihood or by generation</span>, answer extraction, normalisation), every harness makes them differently by default, and changing one link moves the same weights on the same questions by tens of points.</p>
 <p class="small mute"><b>Every number on this chain was measured on one model with one link changed.</b> Qwen2.5-0.5B-Instruct on 200 MMLU test items, ten harness settings (section 3, <a href="#rd-why">Why scores differ</a>); the GSM8K line is this page's own lm-eval run, two filters on identical outputs. The one figure not from that model: LLaMA-65B, 63.6 under the original MMLU code against 48.8 under lm-eval-harness as of January 2023 (Hugging Face, 23 June 2023). Each bar is the paired change in points when only that link moves; red bars lie outside the paired 95% interval.</p>
@@ -381,6 +822,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 <section id="rd-unit">
 <div class="s3sp"><div class="s3R"><div id="stg-unit"></div></div><div class="s3L">
 <h2>1. Two designs: a list of requests, or a program per sample</h2>
+<p class="adv-ext">Extends lesson section 7 (the eval harness): how lm-eval and Inspect are built, on this page's two real GSM8K runs.</p>
 <p>Every harness loads items, gets the model to respond and turns the response into a number. What it treats as <b>the unit of work</b> decides what it can score, what it logs and whether it can run an agent safely.</p>
 <ul>
 <li><b>lm-evaluation-harness builds requests.</b> A YAML file says how to render each document into text; the harness builds every request up front (context plus a log-probability to compute or a generation with stop strings), sends them in batches to a backend that implements only three methods, then runs filters and metrics over the responses. Nothing happens per sample that the YAML did not declare: reproducible, and it scales to hundreds of fixed tasks.</li>
@@ -426,6 +868,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 
 <section id="rd-score" class="hn">
 <h2>2. From benchmark to score: the decisions in order</h2>
+<p class="adv-ext">Extends lesson sections 1 to 4: each choice as every program makes it by default, with the GSM8K templates, the MMLU item read three ways (Fig. 3) and the seven GSM8K parsers (Fig. 4).</p>
 <p>Follow the hero's chain left to right. For each link: what the harnesses do by default, and the size of the effect when only that link changes (Qwen2.5-0.5B-Instruct on 200 MMLU items unless another source is named).</p>
 
 <h3>Prompt template and few-shot selection</h3>
@@ -447,7 +890,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 <li><b>Inspect</b> sends messages; its Hugging Face provider applies the tokenizer's chat template unless <code>use_chat_template=False</code>.</li>
 <li><b>simple-evals</b> and the app-level tools always send chat messages; <b>HELM</b> builds a text prompt and the model client decides how to send it.</li>
 </ul>
-<p><b>Size of the effect: the largest on this page.</b> The same 0-shot MMLU prompt, raw then wrapped in Qwen2.5's chat template and parsed strictly: <b class="hx-hl">41.5% to 8.0%</b> (-33.5 points); 168 of 200 answers had no letter where the parser looked, because the model explains instead of answering. Adding "Answer with only the letter." brought it back to 38.5%. Qwen2.5's template also inserts a default system line ("You are Qwen ... a helpful assistant") when none is given: a knob nobody set.</p>
+<p><b>Size of the effect: the largest on this page.</b> The same 0-shot MMLU prompt, raw then wrapped in Qwen2.5's chat template and parsed strictly: <b class="hx-hl">41.5% to 8.0%</b> (-33.5 points); 168 of 200 answers had no letter where the parser looked, because the model explains instead of answering. Adding "Answer with only the letter." brought it back to 38.5%. (These are the October run's numbers, drawn with the model's hidden repetition penalty of 1.1; with true greedy decoding the lesson's section 2 measures 42.5% to 11.5%, 153 replies with no letter at the start, and 39.0%.) Qwen2.5's template also inserts a default system line ("You are Qwen ... a helpful assistant") when none is given: a knob nobody set.</p>
 <div class="co warn"><div class="t">A default worth knowing: Inspect's local Hugging Face provider samples</div>Inspect's <code>hf</code> provider sets <code>do_sample=True</code> unless the model argument <code>do_sample=False</code> is passed (<a href="https://github.com/UKGovernmentBEIS/inspect_ai/blob/9f6accda8dce5ccd754e6be1a22fbcee96042e82/src/inspect_ai/model/_providers/hf.py#L117-L118" target="_blank" rel="noopener noreferrer"><code>hf.py</code> line 118</a>), so a local run uses the model's own sampling settings (Qwen2.5-0.5B-Instruct's <a href="https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct/blob/main/generation_config.json" target="_blank" rel="noopener noreferrer">generation config</a>: temperature 0.7, top-p 0.8, top-k 20, repetition penalty 1.1). Passing <code>--temperature 0</code> instead raises an error in transformers 5.18, which this page hit. lm-eval's GSM8K task sets <code>do_sample: false</code>, <code>temperature: 0.0</code> in the YAML. Greedy against sampled is a knob in its own right.</div>
 
 <div class="s3sp"><div class="s3R"><div class="hx-nostick">
@@ -523,7 +966,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 <li><b>One output, seven readings.</b> lm-eval's output for problem 7 (gold 260), the first on which the rules disagree: strict-match finds no "#### N" and reads [invalid], four rules read 260, simple-evals finds no "Answer", <code>Match</code> reads the opening words. 4 of the 7 rules mark it correct.</li>
 <li><b>Same text, different scores.</b> Totals per run from 0 to 2 correct out of 10. Not a ranking of harnesses: the rule that reads the answer is part of the score.</li>
 </ol>
-<p><b>Size of the effect.</b> On MMLU through the chat template, strict to lenient extraction moved the score from 8.0% to 25.5% (+17.5); on Qwen2.5-72B-Instruct's saved MATH Level 5 answers, swapping the parser moved the Open LLM Leaderboard score from 1.21 to 59.82. Extraction failures score as wrong answers, silently. They are the usual cause of "model X dropped 20 points": a new model writes <code>**72**</code> or <code>\boxed{72}</code> or "The answer is: 72 dollars" and the old regex misses it. When a score moves, read ten failures before believing it.</p>
+<p><b>Size of the effect.</b> On MMLU through the chat template, strict to lenient extraction moved the score from 8.0% to 25.5% (+17.5; the October run, with the model's repetition penalty of 1.1; with true greedy decoding, 11.5% to 31.5%, +20.0, lesson section 3); on Qwen2.5-72B-Instruct's saved MATH Level 5 answers, swapping the parser moved the Open LLM Leaderboard score from 1.21 to 59.82. Extraction failures score as wrong answers, silently. They are the usual cause of "model X dropped 20 points": a new model writes <code>**72**</code> or <code>\boxed{72}</code> or "The answer is: 72 dollars" and the old regex misses it. When a score moves, read ten failures before believing it.</p>
 </div></div>
 <details class="mist"><summary>Every rule on one output, or on your own text</summary><div class="b">
 <div class="small mute">Output</div>
@@ -547,18 +990,19 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 <section id="rd-why" class="hn">
 <div class="s3sp"><div class="s3L">
 <h2>3. Why the same model scores differently: measured</h2>
+<p class="adv-ext">Extends lesson sections 2 to 4 and 6: the Instruct model's ten settings, one change at a time, the LLaMA 65B readings and six published cases. Its generations (the greedy settings below) ran with the model's default repetition penalty of 1.1, which <code>generate</code> took from the model's settings file; the lesson's guest numbers are true greedy (<code>src/lesson2/greedy.py</code>; lesson section 2's aside compares the two).</p>
 <p>To separate the links, this page ran one small open model through ten harness settings on the same items, each setting differing from a neighbour in one knob only. <span class="ill">Computed by this page, not a published figure:</span> Qwen2.5-0.5B-Instruct (fp32 on CPU, greedy), the first 8 test questions of each of the first 25 of the 57 MMLU subjects in alphabetical order (abstract algebra to high school macroeconomics; n = 200), run on 4 October 2026 with <code>src/spread/repro_mmlu_knobs.py</code>. A 0.5B model is far from a frontier model, so read the <b>gaps</b>, not the levels.</p>
 <div class="tw"><table class="cards">
-<thead><tr><th>Knob changed alone</th><th>From, to</th><th>Paired change</th><th>Items fixed / broken</th></tr></thead>
+<thead><tr><th>Knob changed alone</th><th>From, to</th><th>Paired change</th><th>Items fixed / broken</th><th>Generations</th></tr></thead>
 <tbody>
-<tr><td>Chat template (off to on), 0-shot, strict</td><td data-l="From, to">41.5% to 8.0%</td><td data-l="Paired change"><b>-33.5</b> &plusmn;6.8</td><td data-l="Items fixed / broken">2 / 69</td></tr>
-<tr><td>Instruction "Answer with only the letter."</td><td data-l="From, to">8.0% to 38.5%</td><td data-l="Paired change"><b>+30.5</b> &plusmn;6.7</td><td data-l="Items fixed / broken">63 / 2</td></tr>
-<tr><td>Answer extraction (strict to lenient)</td><td data-l="From, to">8.0% to 25.5%</td><td data-l="Paired change"><b>+17.5</b> &plusmn;5.3</td><td data-l="Items fixed / broken">35 / 0</td></tr>
-<tr><td>Scoring: log-likelihood to generative</td><td data-l="From, to">43.0% to 45.0%</td><td data-l="Paired change">+2.0 &plusmn;6.2</td><td data-l="Items fixed / broken">22 / 18</td></tr>
-<tr><td>Few-shot count (5 to 0)</td><td data-l="From, to">43.0% to 42.5%</td><td data-l="Paired change">-0.5 &plusmn;6.1</td><td data-l="Items fixed / broken">19 / 20</td></tr>
-<tr><td>Prompt template (original to HELM-style)</td><td data-l="From, to">43.0% to 43.0%</td><td data-l="Paired change">0.0 &plusmn;5.4</td><td data-l="Items fixed / broken">15 / 15</td></tr>
-<tr><td>Scoring target (letter to answer text)</td><td data-l="From, to">43.0% to 43.5%</td><td data-l="Paired change">+0.5 &plusmn;6.9</td><td data-l="Items fixed / broken">25 / 24</td></tr>
-<tr><td>Length normalisation (acc to acc_norm)</td><td data-l="From, to">43.5% to 44.0%</td><td data-l="Paired change">+0.5 &plusmn;5.1</td><td data-l="Items fixed / broken">14 / 13</td></tr>
+<tr><td>Chat template (off to on), 0-shot, strict</td><td data-l="From, to">41.5% to 8.0%</td><td data-l="Paired change"><b>-33.5</b> &plusmn;6.8</td><td data-l="Items fixed / broken">2 / 69</td><td data-l="Generations">October, penalty 1.1; true greedy: 42.5% to 11.5% (lesson section 2)</td></tr>
+<tr><td>Instruction "Answer with only the letter."</td><td data-l="From, to">8.0% to 38.5%</td><td data-l="Paired change"><b>+30.5</b> &plusmn;6.7</td><td data-l="Items fixed / broken">63 / 2</td><td data-l="Generations">October, penalty 1.1; true greedy: 11.5% to 39.0% (lesson section 2)</td></tr>
+<tr><td>Answer extraction (strict to lenient)</td><td data-l="From, to">8.0% to 25.5%</td><td data-l="Paired change"><b>+17.5</b> &plusmn;5.3</td><td data-l="Items fixed / broken">35 / 0</td><td data-l="Generations">October, penalty 1.1; true greedy: 11.5% to 31.5%, +20.0 (lesson section 3)</td></tr>
+<tr><td>Scoring: log-likelihood to generative</td><td data-l="From, to">43.0% to 45.0%</td><td data-l="Paired change">+2.0 &plusmn;6.2</td><td data-l="Items fixed / broken">22 / 18</td><td data-l="Generations">the generative side: October, penalty 1.1</td></tr>
+<tr><td>Few-shot count (5 to 0)</td><td data-l="From, to">43.0% to 42.5%</td><td data-l="Paired change">-0.5 &plusmn;6.1</td><td data-l="Items fixed / broken">19 / 20</td><td data-l="Generations">none (log-likelihood only)</td></tr>
+<tr><td>Prompt template (original to HELM-style)</td><td data-l="From, to">43.0% to 43.0%</td><td data-l="Paired change">0.0 &plusmn;5.4</td><td data-l="Items fixed / broken">15 / 15</td><td data-l="Generations">none (log-likelihood only)</td></tr>
+<tr><td>Scoring target (letter to answer text)</td><td data-l="From, to">43.0% to 43.5%</td><td data-l="Paired change">+0.5 &plusmn;6.9</td><td data-l="Items fixed / broken">25 / 24</td><td data-l="Generations">none (log-likelihood only)</td></tr>
+<tr><td>Length normalisation (acc to acc_norm)</td><td data-l="From, to">43.5% to 44.0%</td><td data-l="Paired change">+0.5 &plusmn;5.1</td><td data-l="Items fixed / broken">14 / 13</td><td data-l="Generations">none (log-likelihood only)</td></tr>
 </tbody></table></div>
 <p>Gold letters in this sample: A 51, B 55, C 52, D 42. Letters picked by log-likelihood at 5 shots: A 50, B 54, C 55, D 41; at 0 shots: A 75, B 53, C 46, D 26: without examples the model leans towards "A", and the score barely moves only because the leaning happens to cost little here. Paired intervals and item counts: <a href="https://app.notion.com/p/3ef5c17b0d0d8187a7b4e5b4ec4a546d" target="_blank" rel="noopener noreferrer">Eval statistics</a> owns the method.</p>
 </div><div class="s3R"><div class="s3side">
@@ -588,6 +1032,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 
 <section id="rd-repro">
 <h2>4. Reproducibility: pin every link, report what you ran</h2>
+<p class="adv-ext">Extends lesson section 8 (the report line): what each program writes down for you, field by field.</p>
 <p>A score is reproducible only if every input to it is pinned and every output is kept. Each link of the chain above becomes a line of the report; the harnesses differ in how much of it they write down for you.</p>
 <div class="tw"><table class="cards">
 <thead><tr><th>What to pin</th><th>lm-eval</th><th>Inspect / inspect_evals</th><th>HELM</th></tr></thead>
@@ -610,6 +1055,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 <section id="rd-scale">
 <div class="s3sp"><div class="s3L">
 <h2>5. Running evals at scale: tokens, batching, caching</h2>
+<p class="adv-ext">Extends lesson section 7: what a program's choices cost in tokens and time. Not part of the lesson.</p>
 <p>Cost and time are driven by tokens, and the harness decides most of them before the model runs. The page's own two runs, per GSM8K problem:</p>
 <p><b>Derived for the full test set</b> (1,319 problems, mean per problem times 1,319): lm-eval's prompt about 1.27 million input and 0.15 million output tokens; inspect_evals' about 2.93 million input and 0.42 million output, per epoch. Cost is <code>items x (input tokens x input price + output tokens x output price) x epochs</code>; prices are volatile and belong to the provider pages. Measured wall time for the ten problems on 2 CPU threads: 132 s (lm-eval, 256-token cap) against 763 s (Inspect, 512-token cap), confounded by prompt length, output length and batching, so not a speed comparison of the harnesses.</p>
 <ul>
@@ -628,6 +1074,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 
 <section id="rd-sandbox">
 <h2>6. Sandboxes for agentic evals</h2>
+<p class="adv-ext">Extends lesson section 7; agent evals are lesson 10 of the course.</p>
 <p>An agent eval lets model-written code and commands run. Inspect makes the environment part of the task: tools such as <code>bash()</code>, <code>python()</code> and <code>text_editor()</code> require a sandbox, each sample can get its own, and the environment is declared next to the task as a <code>Dockerfile</code> or <code>compose.yaml</code> (<a href="https://inspect.aisi.org.uk/sandboxing.html" target="_blank" rel="noopener noreferrer">Sandboxing</a>). Nothing else here compares: lm-eval runs code tasks such as HumanEval on the host, gated by <code>unsafe_code: true</code> in the task and <code>--confirm_run_unsafe_code</code>; HELM, simple-evals and openai/evals have no sandbox layer; Braintrust connects agent code through "remote evals or sandboxes" (<a href="https://braintrust.dev/docs/evaluate/remote-evals" target="_blank" rel="noopener noreferrer">docs</a>); promptfoo grades agent trajectories but does not isolate them. Inspect's <code>local</code> sandbox and lm-eval's flag both run model code as you on your machine.</p>
 <details class="mist"><summary>Inspect's sandbox environments, 4 October 2026</summary><div class="b">
 <div class="tw"><table class="cards">
@@ -650,24 +1097,25 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 
 <section id="rd-choose">
 <h2>7. Which harness for which question</h2>
+<p class="adv-ext">Extends lesson section 7 (the eval harness): a decision tree, and each program's status, rechecked on 23 December 2026.</p>
 <div class="try"><b>Try:</b> answer the questions; the path stays visible, and each answer says why and what to pin.</div>
 <div id="dt-root"></div>
-<h3>Status and versions, checked 4 October 2026</h3>
-<p class="small mute">Volatile: PyPI, npm and each repository's main branch on that date (<code>src/inputs/versions.json</code>, <code>sources.json</code>).</p>
+<h3>Status and versions, rechecked 23 December 2026</h3>
+<p class="small mute">Volatile. Each line was checked on 23 December 2026 against PyPI, npm and the repository's default branch (<code>src/lesson2/inputs/versions_2026-12-23.json</code>); the last column keeps the reading of 4 October 2026 (<code>src/inputs/versions.json</code>, <code>sources.json</code>).</p>
 <div class="tw"><table class="cards">
-<thead><tr><th>Harness</th><th>Status</th><th>Latest</th></tr></thead>
+<thead><tr><th>Harness</th><th>Status, 23 Dec 2026</th><th>Latest, 23 Dec 2026</th><th>On 4 Oct 2026</th></tr></thead>
 <tbody>
-<tr><td>lm-eval-harness</td><td data-l="Status"><span class="st act">active</span></td><td data-l="Latest"><a href="https://pypi.org/project/lm-eval/" target="_blank" rel="noopener noreferrer">lm-eval 0.4.13</a>, 31 Aug 2026</td></tr>
-<tr><td>Inspect, inspect_evals</td><td data-l="Status"><span class="st act">active</span></td><td data-l="Latest"><a href="https://pypi.org/project/inspect-ai/" target="_blank" rel="noopener noreferrer">inspect-ai 0.3.276</a> and <a href="https://pypi.org/project/inspect-evals/" target="_blank" rel="noopener noreferrer">inspect-evals 0.23.0</a>, 2 Oct 2026</td></tr>
-<tr><td>lighteval</td><td data-l="Status"><span class="st act">active repo</span></td><td data-l="Latest">last release <a href="https://pypi.org/project/lighteval/" target="_blank" rel="noopener noreferrer">0.13.0</a>, 24 Nov 2025; main updated 30 Sep 2026</td></tr>
-<tr><td>HELM</td><td data-l="Status"><span class="st mnt">maintenance</span> since 1 Jun 2026</td><td data-l="Latest"><a href="https://pypi.org/project/crfm-helm/" target="_blank" rel="noopener noreferrer">crfm-helm 0.5.16</a>, 30 Apr 2026; last commit 5 Jun 2026</td></tr>
-<tr><td>simple-evals</td><td data-l="Status"><span class="st dep">deprecated</span> July 2025 for new models</td><td data-l="Latest">still hosts HealthBench, BrowseComp, SimpleQA</td></tr>
-<tr><td>OpenAI evals</td><td data-l="Status"><span class="st dep">quiet</span></td><td data-l="Latest"><a href="https://pypi.org/project/evals/" target="_blank" rel="noopener noreferrer">3.0.1.post1</a>, 1 May 2024; no custom-code evals accepted</td></tr>
-<tr><td>Evalchemy</td><td data-l="Status"><span class="st dep">quiet</span></td><td data-l="Latest">last commit 23 Dec 2025</td></tr>
-<tr><td>Unitxt</td><td data-l="Status"><span class="st act">active repo</span></td><td data-l="Latest"><a href="https://pypi.org/project/unitxt/" target="_blank" rel="noopener noreferrer">unitxt 1.26.10</a>, 27 May 2026; main updated 4 Oct 2026</td></tr>
-<tr><td>promptfoo</td><td data-l="Status"><span class="st act">active</span>, part of OpenAI since the 9 Mar 2026 deal, still MIT</td><td data-l="Latest"><a href="https://www.npmjs.com/package/promptfoo" target="_blank" rel="noopener noreferrer">0.123.1</a>, 18 Sep 2026</td></tr>
-<tr><td>Braintrust</td><td data-l="Status"><span class="st act">commercial</span></td><td data-l="Latest">Python SDK <a href="https://pypi.org/project/braintrust/" target="_blank" rel="noopener noreferrer">0.44.0</a>, 1 Oct 2026</td></tr>
-<tr><td>Open LLM Leaderboard</td><td data-l="Status"><span class="st dep">archived</span> 13 Mar 2025</td><td data-l="Latest">v2 launched June 2024 (harder tasks, chat templates, scores rescaled to chance); per-model result files remain on the Hub</td></tr>
+<tr><td>lm-eval-harness</td><td data-l="Status"><span class="st act">active</span> (last commit 21 Dec 2026)</td><td data-l="Latest"><a href="https://pypi.org/project/lm-eval/" target="_blank" rel="noopener noreferrer">lm-eval 0.4.13</a>, 31 Aug 2026 (no release since)</td><td data-l="4 Oct">lm-eval 0.4.13, 31 Aug 2026</td></tr>
+<tr><td>Inspect, inspect_evals</td><td data-l="Status"><span class="st act">active</span>; inspect_evals takes pull requests only from pre-approved contributors and no new eval code (new evals go to its Register)</td><td data-l="Latest"><a href="https://pypi.org/project/inspect-ai/" target="_blank" rel="noopener noreferrer">inspect-ai 0.3.298</a>, 16 Dec 2026; <a href="https://pypi.org/project/inspect-evals/" target="_blank" rel="noopener noreferrer">inspect-evals 0.30.0</a>, 23 Nov 2026</td><td data-l="4 Oct">inspect-ai 0.3.276 and inspect-evals 0.23.0, 2 Oct 2026</td></tr>
+<tr><td>lighteval</td><td data-l="Status"><span class="st act">active repo</span>; README still calls the inspect-ai backend the preferred entry point</td><td data-l="Latest">last release <a href="https://pypi.org/project/lighteval/" target="_blank" rel="noopener noreferrer">0.13.0</a>, 24 Nov 2025; main updated 29 Oct 2026</td><td data-l="4 Oct">last release 0.13.0, 24 Nov 2025; main updated 30 Sep 2026</td></tr>
+<tr><td>HELM</td><td data-l="Status"><span class="st mnt">maintenance</span> since 1 Jun 2026 (README unchanged)</td><td data-l="Latest"><a href="https://pypi.org/project/crfm-helm/" target="_blank" rel="noopener noreferrer">crfm-helm 0.5.16</a>, 30 Apr 2026; last commit 5 Jun 2026</td><td data-l="4 Oct">the same</td></tr>
+<tr><td>simple-evals</td><td data-l="Status"><span class="st dep">deprecated</span> July 2025 for new models (notice unchanged)</td><td data-l="Latest">still hosts HealthBench, BrowseComp, SimpleQA; last commit 22 Apr 2026</td><td data-l="4 Oct">the same notice</td></tr>
+<tr><td>OpenAI evals</td><td data-l="Status"><span class="st dep">quiet</span>; still "not accepting evals with custom code"</td><td data-l="Latest"><a href="https://pypi.org/project/evals/" target="_blank" rel="noopener noreferrer">3.0.1.post1</a>, 1 May 2024; last commit 14 Apr 2026</td><td data-l="4 Oct">3.0.1.post1, 1 May 2024; no custom-code evals accepted</td></tr>
+<tr><td>Evalchemy</td><td data-l="Status"><span class="st dep">quiet</span></td><td data-l="Latest">last commit 12 Nov 2026, a fix to the README's citation</td><td data-l="4 Oct">last commit 23 Dec 2025</td></tr>
+<tr><td>Unitxt</td><td data-l="Status"><span class="st act">active repo</span></td><td data-l="Latest"><a href="https://pypi.org/project/unitxt/" target="_blank" rel="noopener noreferrer">unitxt 1.27.0</a>, 13 Dec 2026</td><td data-l="4 Oct">unitxt 1.26.10, 27 May 2026; main updated 4 Oct 2026</td></tr>
+<tr><td>promptfoo</td><td data-l="Status"><span class="st act">active</span>, part of OpenAI since the 9 Mar 2026 deal, still MIT</td><td data-l="Latest"><a href="https://www.npmjs.com/package/promptfoo" target="_blank" rel="noopener noreferrer">0.128.0</a>, 13 Dec 2026</td><td data-l="4 Oct">0.123.1, 18 Sep 2026</td></tr>
+<tr><td>Braintrust</td><td data-l="Status"><span class="st act">commercial</span></td><td data-l="Latest">Python SDK <a href="https://pypi.org/project/braintrust/" target="_blank" rel="noopener noreferrer">0.59.0</a>, 21 Dec 2026</td><td data-l="4 Oct">Python SDK 0.44.0, 1 Oct 2026</td></tr>
+<tr><td>Open LLM Leaderboard</td><td data-l="Status"><span class="st dep">archived</span> 13 Mar 2025 (not rechecked: an archived Space does not change)</td><td data-l="Latest">v2 launched June 2024 (harder tasks, chat templates, scores rescaled to chance); per-model result files remain on the Hub</td><td data-l="4 Oct">the same</td></tr>
 </tbody></table></div>
 <details class="mist"><summary>The same advice as a table</summary><div class="b"><div class="tw"><table>
 <thead><tr><th>Situation</th><th>Tool</th></tr></thead>
@@ -686,6 +1134,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 
 <section id="rd-each">
 <h2>8. Each harness, in depth</h2>
+<p class="adv-ext">Extends lesson section 7: each program's architecture, pitfalls and how to contribute, as of October 2026.</p>
 <p>Optional: architecture, gotchas and contribution paths, one block per harness.</p>
 <details class="mist"><summary>lm-evaluation-harness (EleutherAI): task YAML, model registry, gotchas</summary><div class="b">
 <p>The reproducibility standard for base-model benchmarking and the default behind "numbers in a model card". It was the backend of Hugging Face's Open LLM Leaderboard v1 and v2, and its README still describes it as the leaderboard's backend; the leaderboard Space was archived on 13 March 2025 (<a href="https://github.com/EleutherAI/lm-evaluation-harness/blob/d6de81643928d653435c431bae19945d41d32520/README.md" target="_blank" rel="noopener noreferrer">README</a>).</p>
@@ -790,16 +1239,16 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 
 <h3>The parent page and its tabs</h3>
 <div class="grid">
-<div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d8181b351e1b8fc6a1546" target="_blank" rel="noopener noreferrer">Topic: evaluation-and-llm-judges</a> <span class="rt">(17 min read)</span></div><p>An eval as a measuring instrument: the five layers, the graders compared, calibration against the human ceiling, how evals break, which instrument for which question. The measured harness spreads (200 MMLU items, published cases) are owned by this page (section 3).</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d8181b351e1b8fc6a1546" target="_blank" rel="noopener noreferrer">Topic: evaluation-and-llm-judges</a> <span class="rt">(23 min read)</span></div><p>An eval as a measuring instrument: the five layers, the graders compared, calibration against the human ceiling, how evals break, which instrument for which question. The measured harness spreads (200 MMLU items, published cases) are owned by this page (section 3).</p></div>
 </div>
 
 <h3>Sibling pages</h3>
 <div class="grid">
-<div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d810ba2a2ecc08c4c233b" target="_blank" rel="noopener noreferrer">LLM-as-judge: design, biases, calibration, reliability</a> <span class="rt">(29 min read)</span></div><p>The model-graded scorers every harness here offers: design, biases, calibration, juries, meta-evals.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d810ba2a2ecc08c4c233b" target="_blank" rel="noopener noreferrer">LLM-as-judge: design, biases, calibration, reliability</a> <span class="rt">(29 min, plus 7 in closed details)</span></div><p>The model-graded scorers every harness here offers: design, biases, calibration, juries, meta-evals.</p></div>
 <div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d81b39ad9e96193d21adc" target="_blank" rel="noopener noreferrer">Production eval engineering: gates, golden sets, shadow and A/B tests</a> <span class="rt">(30 min read)</span></div><p>Gates, golden sets, promotion paths, offline against online metrics, shadow deploys: what app-level tools are used for.</p></div>
-<div class="sp"><div class="n"><a href="https://app.notion.com/p/3ef5c17b0d0d8187a7b4e5b4ec4a546d" target="_blank" rel="noopener noreferrer">Eval statistics: error bars, paired tests, how many items you need</a> <span class="rt">(25 min read)</span></div><p>Why ten items (this page's runs) prove nothing about accuracy, and how many do.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3ef5c17b0d0d8187a7b4e5b4ec4a546d" target="_blank" rel="noopener noreferrer">A score is a sample: error bars, paired comparisons, how many questions</a> <span class="rt">(32 min, plus 9 in closed asides)</span></div><p>Why ten items (this page's runs) prove nothing about accuracy, and how many do.</p></div>
 <div class="sp"><div class="n"><a href="https://app.notion.com/p/3ef5c17b0d0d81fdbabaf3582bff37f2" target="_blank" rel="noopener noreferrer">Agent and trajectory evaluation: grading actions, not messages</a> <span class="rt">(31 min read)</span></div><p>What to do inside the sandbox: grading tool calls and trajectories.</p></div>
-<div class="sp"><div class="n"><a href="https://app.notion.com/p/3ef5c17b0d0d819485bcc54a45d49420" target="_blank" rel="noopener noreferrer">Human evaluation and annotation: rubrics, agreement, gold-label auditing</a> <span class="rt">(30 min read)</span></div><p>Rubrics, agreement and gold-label auditing.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3ef5c17b0d0d819485bcc54a45d49420" target="_blank" rel="noopener noreferrer">Human labels and how far people agree</a> <span class="rt">(34 min, plus 10 in closed asides)</span></div><p>Rubrics, agreement and gold-label auditing.</p></div>
 <div class="sp"><div class="n"><a href="https://app.notion.com/p/3ef5c17b0d0d8194a914d1843ee26f13" target="_blank" rel="noopener noreferrer">RAG and retrieval evaluation: faithfulness, groundedness, retrieval metrics</a> <span class="rt">(27 min read)</span></div><p>Faithfulness and retrieval metrics, the model-assisted assertions of app-level tools.</p></div>
 </div>
 
@@ -816,6 +1265,11 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 
 <h3>Best resources</h3>
 <div class="grid">
+<div class="sp"><div class="n"><a href="https://arxiv.org/abs/2310.11324" target="_blank" rel="noopener noreferrer">Quantifying Language Models' Sensitivity to Spurious Features in Prompt Design</a> <span class="rt">(40 min)</span></div><p>Sclar et al. 2023: format spreads of up to 76 points, and the best format not carrying over between models (lesson section 6).</p></div>
+<div class="sp"><div class="n"><a href="https://arxiv.org/abs/2406.10229" target="_blank" rel="noopener noreferrer">Quantifying Variance in Evaluation Benchmarks</a> <span class="rt">(40 min)</span></div><p>Madaan et al. 2024: seed variance, and MMLU's multiple-choice form at chance for small models while the cloze form tracks learning (lesson section 5).</p></div>
+<div class="sp"><div class="n"><a href="https://huggingface.co/blog/open-llm-leaderboard-mmlu" target="_blank" rel="noopener noreferrer">What's going on with the Open LLM Leaderboard?</a> <span class="rt">(15 min)</span></div><p>Hugging Face, June 2023: one model, three MMLU implementations, 63.7% against 48.8% (lesson section 7).</p></div>
+<div class="sp"><div class="n"><a href="https://arxiv.org/abs/2406.08446" target="_blank" rel="noopener noreferrer">OLMES: A Standard for Language Model Evaluations</a> <span class="rt">(40 min)</span></div><p>Gu et al. 2024: every choice of a multiple-choice eval written down, with the cloze and multiple-choice forms for small and large models.</p></div>
+<div class="sp"><div class="n"><a href="https://arxiv.org/abs/2402.12483" target="_blank" rel="noopener noreferrer">Artifacts or Abduction</a> <span class="rt">(30 min)</span></div><p>Balepur et al. 2024: models answer multiple-choice questions from the choices alone (lesson section 5).</p></div>
 <div class="sp"><div class="n"><a href="https://github.com/EleutherAI/lm-evaluation-harness" target="_blank" rel="noopener noreferrer">lm-evaluation-harness repository</a> <span class="rt">(40 min)</span></div><p>The entry path; then its <a href="https://github.com/EleutherAI/lm-evaluation-harness/blob/main/docs/task_guide.md" target="_blank" rel="noopener noreferrer">task guide</a> <span class="rt">(30 min)</span> and <a href="https://github.com/EleutherAI/lm-evaluation-harness/blob/main/docs/interface.md" target="_blank" rel="noopener noreferrer">interface.md</a> <span class="rt">(20 min)</span>: the canonical docs for task YAML and the command line.</p></div>
 <div class="sp"><div class="n"><a href="https://arxiv.org/abs/2405.14782" target="_blank" rel="noopener noreferrer">Lessons from the Trenches on Reproducible Evaluation of Language Models</a> <span class="rt">(60 min)</span></div><p>Biderman et al. 2024: three years of running lm-eval, the sensitivity of scores to setup and what to report.</p></div>
 <div class="sp"><div class="n"><a href="https://inspect.aisi.org.uk/" target="_blank" rel="noopener noreferrer">Inspect documentation</a> <span class="rt">(90 min)</span></div><p>Excellent official docs: Tasks, Solvers, Scorers, then Sandboxing and Agents for the core pages.</p></div>
@@ -833,6 +1287,167 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 </div>
 <div id="jsErr" hidden style="margin:12px 0;padding:10px 12px;border:1px solid #c2703a;border-radius:8px;font:13px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap"></div>
 <script>window.__jsErr=function(m){try{var d=document.getElementById("jsErr");d.hidden=false;d.textContent+=(d.textContent?"\n":"Something on this page failed to load. Please send this message:\n")+m}catch(e){}};window.addEventListener("error",function(e){window.__jsErr((e.message||"error")+" (line "+e.lineno+")")});window.addEventListener("unhandledrejection",function(e){window.__jsErr("promise: "+(e.reason&&e.reason.message||e.reason))});</script>
+<script>/* world: world_draw.js */
+// ---- LTWD: SVG and HTML drawings of the LLM training course's running world (src/world/README.md). ----
+// Five figures every lesson reuses: lossCurves, tokenStrip, sampleCard, ladder, pipeline. No network, no libraries.
+// Colours come from the page theme's CSS variables (--ink, --mute, --line, --card, --soft, --acc, --acc2, --good, --bad,
+// --c1..--c6), so light and dark both work. Every function takes o.width (px) and fits it: at 390 px nothing scrolls sideways.
+// LTWD.draw(el, kind, o) draws at the element's measured width; redraw on resize.
+// The word rule (wordsUsed) is the same rule as common.py's words_used; check_draw.mjs checks the two agree.
+(function(root){
+'use strict';
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const r1=x=>Math.round(x*10)/10;
+const PAL=['var(--c1)','var(--c2)','var(--c3)','var(--c4)','var(--c5)','var(--c6)'];
+function style(){if(typeof document==='undefined'||document.getElementById('ltwd-style'))return;const st=document.createElement('style');st.id='ltwd-style';
+  st.textContent='.ltwd text{font-family:inherit}.ltwd .halo{paint-order:stroke;stroke:var(--card);stroke-width:3px;stroke-linejoin:round}'+
+  '.ltwd-strip{display:flex;flex-wrap:wrap;gap:3px 2px;line-height:1.2;font-variant-numeric:tabular-nums}'+
+  '.ltwd-tok{display:inline-flex;flex-direction:column;align-items:center;border-radius:4px;padding:2px 3px 1px;border:1px solid var(--line);min-width:14px}'+
+  '.ltwd-tok b{font-weight:500;white-space:pre;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;color:var(--ink)}'+
+  '.ltwd-tok i{font-style:normal;font-size:10.5px;color:var(--mute)}'+
+  '.ltwd-tok.sp{border-style:dashed;border-color:var(--acc)}.ltwd-tok.sp b{color:var(--acc);font-weight:600}'+
+  '.ltwd-tok.hl{outline:2px solid var(--acc);outline-offset:1px}'+
+  '.ltwd-card{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:10px 12px;font-size:14.5px;line-height:1.55;overflow-wrap:anywhere}'+
+  '.ltwd-card .hd{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline;margin-bottom:6px;font-size:12.5px;color:var(--mute)}'+
+  '.ltwd-card .pr{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;color:var(--ink);background:var(--soft);border-radius:5px;padding:1px 6px}'+
+  '.ltwd-card .tx{white-space:pre-wrap}'+
+  '.ltwd-card mark.u{background:color-mix(in srgb,var(--good) 26%,transparent);color:inherit;border-radius:3px;padding:0 2px;font-weight:600}'+
+  '.ltwd-card .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;font-size:12.5px}'+
+  '.ltwd-card .chip{border-radius:999px;padding:1px 9px;border:1px solid var(--line)}'+
+  '.ltwd-card .chip.ok{border-color:var(--good);color:var(--good)}.ltwd-card .chip.no{border-color:var(--bad);color:var(--bad);border-style:dashed}'+
+  '.ltwd-card .ft{margin-top:6px;font-size:12.5px;color:var(--mute)}';
+  (document.head||document.documentElement).appendChild(st)}
+const T=(x,y,s,o)=>{o=o||{};return '<text x="'+r1(x)+'" y="'+r1(y)+'" font-size="'+(o.fs||12)+'" fill="'+(o.fill||'var(--ink)')+'"'+(o.a?' text-anchor="'+o.a+'"':'')+(o.w?' font-weight="'+o.w+'"':'')+(o.cls?' class="'+o.cls+'"':'')+(o.rot?' transform="rotate('+o.rot+' '+r1(x)+' '+r1(y)+')"':'')+'>'+esc(s)+'</text>'};
+const svg=(w,h,body,label)=>'<svg class="ltwd" viewBox="0 0 '+r1(w)+' '+r1(h)+'" width="'+r1(w)+'" height="'+r1(h)+'" role="img" aria-label="'+esc(label||'')+'" style="display:block;max-width:100%;margin:0 auto">'+body+'</svg>';
+
+// numbers as a reader wants them: a true minus sign, k and M for big counts
+function fmt(v,d){if(!isFinite(v))return String(v);d=d===undefined?2:d;const s=Math.abs(v-Math.round(v))<1e-9&&Math.abs(v)<1e4?String(Math.round(v)):v.toFixed(d);return s.replace(/^-/,'−')}
+function big(v){const a=Math.abs(v);if(a>=1e9)return fmt(v/1e9,a>=1e10?0:1)+'B';if(a>=1e6)return fmt(v/1e6,a>=1e7?0:1)+'M';if(a>=1e3)return fmt(v/1e3,a>=1e4?0:1)+'k';return fmt(v,a<1?2:0)}
+
+// ------------------------------------------------------------------ the word rule (same as common.py)
+function forms(w){const f=new Set([w,w+'s',w+'es',w+'ed',w+'d',w+'ing',w+'er',w+'est',w+'ly',w+"'s"]);
+  if(w.endsWith('e'))f.add(w.slice(0,-1)+'ing');
+  if(w.endsWith('y')&&w.length>2)for(const s of ['ied','ies','ier','iest','ily'])f.add(w.slice(0,-1)+s);
+  const V='aeiou';if(w.length>=3&&!'aeiouwxy'.includes(w[w.length-1])&&V.includes(w[w.length-2])&&!V.includes(w[w.length-3]))for(const s of ['ed','ing','er','est','y'])f.add(w+w[w.length-1]+s);
+  return f}
+function wordList(text){return (text.toLowerCase().match(/[a-z']+/g)||[])}
+function wordsUsed(words,text){const seen=new Set(wordList(text));for(const s of [...seen])if(s.endsWith("'s"))seen.add(s.slice(0,-2));
+  return words.map(w=>{for(const f of forms(w.toLowerCase()))if(seen.has(f))return true;return false})}
+
+// ------------------------------------------------------------------ nice axis ticks
+function ticks(lo,hi,n){const span=hi-lo||1,step0=span/n,mag=Math.pow(10,Math.floor(Math.log10(step0))),err=step0/mag;
+  const step=(err>=7.5?10:err>=3.5?5:err>=1.5?2:1)*mag,out=[];for(let v=Math.ceil(lo/step)*step;v<=hi+step*1e-9;v+=step)out.push(+v.toFixed(12));return out}
+function logTicks(lo,hi){const out=[];for(let e=Math.floor(Math.log10(lo));e<=Math.ceil(Math.log10(hi));e++)for(const m of [1,2,5]){const v=m*Math.pow(10,e);if(v>=lo*0.999&&v<=hi*1.001)out.push(v)}return out}
+
+// ------------------------------------------------------------------ 1. loss curves
+// o: {width, height, runs:[{name, points:[[x,y],...], color, dash, width}], logX, logY, xLabel, yLabel, xFmt (fn), yFmt,
+//     xRange:[lo,hi], yRange:[lo,hi], hlines:[{y, label, color}], vlines:[{x, label}], legend (default true), title (aria)}
+function lossCurves(o){o=o||{};style();const W=o.width||600,narrow=W<480,H=o.height||Math.round(Math.max(220,Math.min(360,W*0.58)));
+  const runs=o.runs||[];let xs=[],ys=[];for(const r of runs)for(const p of r.points){xs.push(p[0]);ys.push(p[1])}
+  for(const h of o.hlines||[])ys.push(h.y);
+  let [x0,x1]=o.xRange||[Math.min(...xs),Math.max(...xs)],[y0,y1]=o.yRange||[Math.min(...ys),Math.max(...ys)];
+  if(!o.yRange&&!o.logY){const pad=(y1-y0)*0.06||0.1;y0-=pad;y1+=pad}
+  if(o.logX&&x0<=0)x0=Math.min(...xs.filter(v=>v>0));
+  const fx=o.logX?Math.log10:(v=>v),fy=o.logY?Math.log10:(v=>v);
+  const legendRows=o.legend===false?0:(narrow?Math.ceil(runs.length/2):Math.ceil(runs.length/4));
+  const L=narrow?44:52,R=12,Tp=10+legendRows*18,B=o.xLabel?44:28,pw=W-L-R,ph=H-Tp-B;
+  const X=v=>L+(fx(v)-fx(x0))/((fx(x1)-fx(x0))||1)*pw,Y=v=>Tp+ph-(fy(v)-fy(y0))/((fy(y1)-fy(y0))||1)*ph;
+  const xf=o.xFmt||big,yf=o.yFmt||(v=>fmt(v,Math.abs(y1-y0)<0.5?2:1));let b='';
+  const xt=o.logX?logTicks(x0,x1):ticks(x0,x1,narrow?4:6),yt=o.logY?logTicks(y0,y1):ticks(y0,y1,5);
+  for(const v of yt){const y=Y(v);if(y<Tp-1||y>Tp+ph+1)continue;b+='<line x1="'+L+'" x2="'+(L+pw)+'" y1="'+r1(y)+'" y2="'+r1(y)+'" stroke="var(--line)"/>'+T(L-6,y+4,yf(v),{a:'end',fs:11,fill:'var(--mute)'})}
+  for(const v of xt){const x=X(v);if(x<L-1||x>L+pw+1)continue;b+='<line x1="'+r1(x)+'" x2="'+r1(x)+'" y1="'+Tp+'" y2="'+(Tp+ph)+'" stroke="var(--line)" stroke-opacity=".6"/>'+T(x,Tp+ph+16,xf(v),{a:'middle',fs:11,fill:'var(--mute)'})}
+  b+='<rect x="'+L+'" y="'+Tp+'" width="'+pw+'" height="'+ph+'" fill="none" stroke="var(--line)"/>';
+  if(o.xLabel)b+=T(L+pw/2,H-8,o.xLabel,{a:'middle',fs:12,fill:'var(--mute)'});
+  if(o.yLabel)b+=T(12,Tp+ph/2,o.yLabel,{a:'middle',fs:12,fill:'var(--mute)',rot:-90});
+  for(const h of o.hlines||[]){const y=Y(h.y);b+='<line x1="'+L+'" x2="'+(L+pw)+'" y1="'+r1(y)+'" y2="'+r1(y)+'" stroke="'+(h.color||'var(--mute)')+'" stroke-dasharray="4 4"/>';
+    if(h.label)b+=T(L+pw-4,y-4,h.label,{a:'end',fs:11,fill:h.color||'var(--mute)',cls:'halo'})}
+  for(const v of o.vlines||[]){const x=X(v.x);b+='<line x1="'+r1(x)+'" x2="'+r1(x)+'" y1="'+Tp+'" y2="'+(Tp+ph)+'" stroke="var(--mute)" stroke-dasharray="3 4"/>';if(v.label)b+=T(x+4,Tp+13,v.label,{fs:11,fill:'var(--mute)',cls:'halo'})}
+  b+='<clipPath id="ltwd-clip-'+W+'-'+H+'-'+Tp+'-'+B+'"><rect x="'+L+'" y="'+Tp+'" width="'+pw+'" height="'+ph+'"/></clipPath><g clip-path="url(#ltwd-clip-'+W+'-'+H+'-'+Tp+'-'+B+')">';
+  runs.forEach((r,i)=>{const col=r.color||PAL[i%PAL.length],pts=r.points.filter(p=>!(o.logX&&p[0]<=0)&&!(o.logY&&p[1]<=0));if(!pts.length)return;
+    if(r.dots)for(const p of pts)b+='<circle cx="'+r1(X(p[0]))+'" cy="'+r1(Y(p[1]))+'" r="3" fill="'+col+'"/>';
+    else b+='<path d="'+pts.map((p,j)=>(j?'L':'M')+r1(X(p[0]))+' '+r1(Y(p[1]))).join('')+'" fill="none" stroke="'+col+'" stroke-width="'+(r.width||2)+'"'+(r.dash?' stroke-dasharray="'+r.dash+'"':'')+' stroke-linejoin="round"/>'});
+  b+='</g>';
+  if(legendRows){const per=narrow?2:4,cw=(W-L)/per;runs.forEach((r,i)=>{const x=L+(i%per)*cw,y=4+Math.floor(i/per)*18,col=r.color||PAL[i%PAL.length];
+    b+='<line x1="'+r1(x)+'" x2="'+r1(x+16)+'" y1="'+(y+8)+'" y2="'+(y+8)+'" stroke="'+col+'" stroke-width="3"'+(r.dash?' stroke-dasharray="'+r.dash+'"':'')+'/>'+T(x+21,y+12,r.name,{fs:12})})}
+  return svg(W,H,b,o.title||('Loss curves: '+runs.map(r=>r.name).join(', ')))}
+
+// ------------------------------------------------------------------ 2. token strip
+// o: {tokens:[{t:'text piece', id:123}], ids (default true), hl:[indices to outline], max (cut after n, with a count)}
+// Pieces come from Python (common.encode / tokenizer), never re-tokenised in the browser. Special tokens (ids 0 and 4096+)
+// are drawn dashed in the accent colour. Spaces show as a middle dot, newlines as a return arrow, so every piece is visible.
+function tokenStrip(o){o=o||{};style();const toks=o.tokens||[],n=o.max?Math.min(o.max,toks.length):toks.length;let h='<div class="ltwd-strip" role="list">';
+  for(let i=0;i<n;i++){const k=toks[i],sp=k.id===0||k.id>=4096,col=sp?'':' style="background:color-mix(in srgb,'+PAL[i%PAL.length]+' 15%,var(--card))"';
+    const shown=sp?k.t:k.t.replace(/ /g,'·').replace(/\n/g,'↵');
+    h+='<span role="listitem" class="ltwd-tok'+(sp?' sp':'')+(o.hl&&o.hl.includes(i)?' hl':'')+'"'+col+' title="id '+k.id+'"><b>'+esc(shown)+'</b>'+(o.ids===false?'':'<i>'+k.id+'</i>')+'</span>'}
+  if(n<toks.length)h+='<span class="ltwd-tok" style="border-style:dotted"><b>…</b><i>+'+(toks.length-n)+'</i></span>';
+  return h+'</div>'}
+
+// ------------------------------------------------------------------ 3. sample card
+// o: {model ('robin-sft'), prompt ('Words: dog, ball, happy'), words:['dog','ball','happy'], text, seed, note, maxChars}
+// Each use of a required word (any form the rule accepts) is highlighted; chips under the text say used or missing.
+function sampleCard(o){o=o||{};style();const words=o.words||[],used=wordsUsed(words,o.text||'');let text=o.text||'',cut='';
+  if(o.maxChars&&text.length>o.maxChars){cut=' … ('+(text.length-o.maxChars)+' more characters)';text=text.slice(0,o.maxChars)}
+  const fs=words.map(w=>forms(w.toLowerCase()));
+  const body=esc(text).replace(/[A-Za-z']+/g,m=>{const l=m.toLowerCase(),l2=l.endsWith("'s")?l.slice(0,-2):l;return fs.some(f=>f.has(l)||f.has(l2))?'<mark class="u">'+m+'</mark>':m});
+  let h='<div class="ltwd-card"><div class="hd">'+(o.model?'<b style="color:var(--ink)">'+esc(o.model)+'</b>':'')+(o.prompt?'<span class="pr">'+esc(o.prompt)+'</span>':'')+(o.seed!==undefined?'<span>seed '+esc(o.seed)+'</span>':'')+'</div>';
+  h+='<div class="tx">'+body+esc(cut)+'</div>';
+  if(words.length){const k=used.filter(Boolean).length;h+='<div class="chips">'+words.map((w,i)=>'<span class="chip '+(used[i]?'ok':'no')+'">'+(used[i]?'✓ ':'✗ ')+esc(w)+'</span>').join('')+
+    '<span class="chip" style="border:none;color:var(--mute)">'+k+' of '+words.length+(k===words.length?': all three':'')+'</span></div>'}
+  if(o.note)h+='<div class="ft">'+esc(o.note)+'</div>';
+  return h+'</div>'}
+
+// ------------------------------------------------------------------ 4. the size ladder
+// o: {width, sizes:[{name, params, d_model, n_layer}], hl:'robin', log (default true), roles:{robin:'main model', ...}}
+const LADDER=[{name:'pip',params:1352832,d_model:128,n_layer:4},{name:'wren',params:5852416,d_model:256,n_layer:6},
+  {name:'finch',params:15858048,d_model:384,n_layer:8},{name:'robin',params:27435520,d_model:512,n_layer:8},
+  {name:'owl',params:88345344,d_model:768,n_layer:12},{name:'heron',params:205882368,d_model:1024,n_layer:16}];
+const ROLES={pip:'distillation student',wren:'one step, many runs',finch:'scaling',robin:'the main model',owl:'distillation teacher',heron:'memory and sharding'};
+function ladder(o){o=o||{};style();const W=o.width||600,sz=o.sizes||LADDER,roles=o.roles||ROLES,narrow=W<520,log=o.log!==false;
+  const rowH=narrow?46:34,Tp=6,H=Tp+sz.length*rowH+(log?26:8),nameW=narrow?52:60,numW=narrow?52:64,barX=nameW+numW,barW=W-barX-(narrow?8:250);
+  const mx=Math.max(...sz.map(s=>s.params)),mn=Math.min(...sz.map(s=>s.params));
+  const len=p=>log?Math.max(6,barW*(Math.log10(p)-Math.log10(mn/3))/(Math.log10(mx)-Math.log10(mn/3))):Math.max(3,barW*p/mx);let b='';
+  sz.forEach((s,i)=>{const y=Tp+i*rowH,hl=o.hl===s.name,bh=narrow?16:18;
+    b+=T(0,y+bh-4,s.name,{fs:13,w:hl?700:500,fill:hl?'var(--acc)':'var(--ink)'})+T(nameW+numW-8,y+bh-4,big(s.params),{a:'end',fs:12,fill:'var(--mute)'});
+    b+='<rect x="'+barX+'" y="'+y+'" width="'+r1(len(s.params))+'" height="'+bh+'" rx="3" fill="'+(hl?'var(--acc)':'var(--c1)')+'" fill-opacity="'+(hl?0.85:0.35)+'"/>';
+    const lab=(s.d_model?s.d_model+' wide, '+s.n_layer+' layers':'')+(roles[s.name]?(s.d_model?' · ':'')+roles[s.name]:'');
+    if(narrow)b+=T(barX,y+bh+14,lab,{fs:11,fill:'var(--mute)'});else b+=T(barX+len(s.params)+8,y+bh-4,lab,{fs:11.5,fill:'var(--mute)'})});
+  if(log)b+=T(narrow?0:barX,H-8,narrow?'bar length: parameters, log scale':'bar length: parameters, log scale (each step right is about 3x)',{fs:11,fill:'var(--mute)'});
+  return svg(W,H,b,'The size ladder: '+sz.map(s=>s.name+' '+big(s.params)).join(', '))}
+
+// ------------------------------------------------------------------ 5. the pipeline
+// o: {width, hl:'sft' | ['sft','dpo'] (stage ids: pretrain sft pref rl lora quant distil), checkpoints (default true)}
+// Row 1: the training stages, each producing a checkpoint; row 2: making the trained model cheaper.
+const STAGES=[{id:'pretrain',name:'Pretrain',sub:'robin-base',note:'next token, ~486M tokens'},{id:'sft',name:'SFT',sub:'robin-sft',note:'answers, graded on the answer'},
+  {id:'pref',name:'Preference',sub:'robin-dpo',note:'this one is better'},{id:'rl',name:'RL',sub:'robin-grpo',note:'sample, check, reinforce'}];
+const CHEAP=[{id:'lora',name:'LoRA',note:'train a small change'},{id:'quant',name:'Quantize',note:'fewer bits per weight'},{id:'distil',name:'Distil',note:'a big model teaches a small one'}];
+function pipeline(o){o=o||{};style();const W=o.width||640,narrow=W<560,hl=new Set([].concat(o.hl||[])),ck=o.checkpoints!==false;
+  const gap=narrow?12:22,bw=(W-2-3*gap)/4,bh=ck?(narrow?62:56):40,y1=6;let b='';
+  const box=(x,y,w,h,s,on)=>{b+='<rect x="'+r1(x)+'" y="'+r1(y)+'" width="'+r1(w)+'" height="'+r1(h)+'" rx="9" fill="'+(on?'var(--acc2)':'var(--soft)')+'" stroke="'+(on?'var(--acc)':'var(--line)')+'" stroke-width="'+(on?2:1)+'"/>';
+    b+=T(x+w/2,y+18,s.name,{a:'middle',fs:narrow?12.5:13.5,w:700,fill:on?'var(--acc)':'var(--ink)'});
+    if(s.sub&&ck)b+=T(x+w/2,y+35,s.sub,{a:'middle',fs:11,fill:'var(--ink)'});
+    if(!narrow&&s.note&&ck)b+=T(x+w/2,y+50,s.note.length*5.6>w-6?s.note.slice(0,Math.floor((w-14)/5.6))+'…':s.note,{a:'middle',fs:10.5,fill:'var(--mute)'});
+    if(narrow&&s.note&&ck&&!s.sub)b+=''};
+  const arrow=(xa,xb,y)=>{b+='<line x1="'+r1(xa+2)+'" x2="'+r1(xb-5)+'" y1="'+r1(y)+'" y2="'+r1(y)+'" stroke="var(--mute)" stroke-width="1.6"/><path d="M'+r1(xb-1)+' '+r1(y)+'l-6 -4v8z" fill="var(--mute)"/>'};
+  STAGES.forEach((s,i)=>{const x=1+i*(bw+gap);box(x,y1,bw,bh,s,hl.has(s.id));if(i<3)arrow(x+bw,x+bw+gap,y1+bh/2)});
+  // row 2: make it cheaper, fed by the finished model
+  const y2=y1+bh+(narrow?38:40),cw=narrow?(W-2-2*gap)/3:Math.min(bw*1.05,(W-2-2*gap)/3),cx0=W-1-3*cw-2*gap,ch=narrow?40:46;
+  const rx=1+3*(bw+gap)+bw/2;b+='<path d="M'+r1(rx)+' '+r1(y1+bh)+'V'+r1(y2-16)+'" stroke="var(--mute)" stroke-width="1.6" fill="none"/>';
+  b+='<path d="M'+r1(cx0+cw/2)+' '+r1(y2-16)+'H'+r1(cx0+2.5*cw+2*gap)+'" stroke="var(--mute)" stroke-width="1.6" fill="none"/>';
+  for(let i=0;i<3;i++){const x=cx0+i*(cw+gap)+cw/2;b+='<path d="M'+r1(x)+' '+r1(y2-16)+'V'+r1(y2-5)+'" stroke="var(--mute)" stroke-width="1.6"/><path d="M'+r1(x)+' '+r1(y2-1)+'l-4 -6h8z" fill="var(--mute)"/>'}
+  b+=T(narrow?1:cx0-10,y2-(narrow?22:21),'then make it cheaper',{a:narrow?'start':'end',fs:11.5,fill:'var(--mute)'});
+  CHEAP.forEach((s,i)=>{const x=cx0+i*(cw+gap),on=hl.has(s.id);b+='<rect x="'+r1(x)+'" y="'+r1(y2)+'" width="'+r1(cw)+'" height="'+ch+'" rx="9" fill="'+(on?'var(--acc2)':'var(--card)')+'" stroke="'+(on?'var(--acc)':'var(--line)')+'" stroke-width="'+(on?2:1)+'" stroke-dasharray="'+(on?'':'5 4')+'"/>';
+    b+=T(x+cw/2,y2+18,s.name,{a:'middle',fs:narrow?12.5:13,w:700,fill:on?'var(--acc)':'var(--ink)'});
+    b+=T(x+cw/2,y2+34,narrow?'':s.note,{a:'middle',fs:10.5,fill:'var(--mute)'})});
+  const H=y2+ch+4;
+  return svg(W,H,b,'The pipeline: pretrain, SFT, preference, RL, then LoRA, quantize, distil'+(hl.size?'; highlighted: '+[...hl].join(', '):''))}
+
+// draw into an element at its measured width: LTWD.draw(el, 'lossCurves'|'tokenStrip'|'sampleCard'|'ladder'|'pipeline', o)
+function draw(el,kind,o){if(!el)return;const w=Math.max(260,Math.floor(el.clientWidth||Math.min(860,(typeof innerWidth!=='undefined'?innerWidth:400)-40)));
+  const f={lossCurves,tokenStrip,sampleCard,ladder,pipeline}[kind];el.innerHTML=f(Object.assign({width:w},o||{}))}
+
+root.LTWD={lossCurves,tokenStrip,sampleCard,ladder,pipeline,draw,wordsUsed,forms,fmt,big,LADDER,STAGES,CHEAP};
+})(typeof window!=='undefined'?window:globalThis);
+</script>
 <script>/* 21_js_rd_common.js */
 // ---- Reading tab: shared helpers and the step-animation controller (play, pause, step, scrub, speed). Copied from the explainer-page skill templates ----
 // Every 2D animation uses RD.anim. It plays by itself once at least half of its card is on screen in the visible tab (2026-11-06),
@@ -841,7 +1456,9 @@ window.RD=(function(){
   const RM=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
   const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const stat=(k,v,d)=>'<div class="stat"><div class="k">'+k+'</div><div class="v">'+v+'</div><div class="d">'+(d||'')+'</div></div>';
-  const onRender=f=>{(window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER['t-read']=window.TAB_RENDER['t-read']||[]).push(f)};
+  // on this page RD serves two tabs: the Reading tab (the lesson) and the Advanced tab (the old Reading tab, ids kept); tab defaults to t-read
+  const onRender=(f,tab)=>{tab=tab||'t-read';(window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER[tab]=window.TAB_RENDER[tab]||[]).push(f)};
+  const tabOf=el=>{const t=el&&el.closest&&el.closest('.tab');return t?t.id:'t-read'};
   // o: {card, ctl (element id), n (number of steps), draw(i), ms (time on each step, default 3600 so its caption can be read), label, list (id of the ol.sx step list on the left), auto (false: a widget, never autoplays), start (the step it opens on)}
   function anim(o){
     const card=document.getElementById(o.card),ctl=document.getElementById(o.ctl);
@@ -878,7 +1495,7 @@ window.RD=(function(){
       if(st.vis)auto();kick()},{threshold:[0,.25,.5,.75]}).observe(card)}else st.vis=true;
     bindList(o.list);
     document.addEventListener('visibilitychange',kick);
-    onRender(()=>{show();kick()});
+    onRender(()=>{show();kick()},tabOf(card));
     show();
     return {
       // restart from step 0 with a new step count (used when a mode toggle changes the sequence)
@@ -896,18 +1513,19 @@ window.RD=(function(){
   // tab links inside HTML written by a script (99_js_tabs.js only binds the links present at load)
   function tabLinks(el){el.addEventListener('click',e=>{const a=e.target.closest('a[data-tab]');if(!a)return;e.preventDefault();
     const b=document.querySelector('#tabs button[data-t="'+a.dataset.tab+'"]');if(b){b.click();document.getElementById('tabs').scrollIntoView({block:'start'})}})}
-  return {RM,esc,stat,anim,onRender,width,tabLinks};
+  return {RM,esc,stat,anim,onRender,tabOf,width,tabLinks};
 })();
-RD.onResize=f=>{let t=0;addEventListener('resize',()=>{const r=document.getElementById('t-read');if(!r||r.hidden||r.offsetParent===null)return;clearTimeout(t);t=setTimeout(f,60)})};
+// f runs on resize while its tab (default the Reading tab) is shown
+RD.onResize=(f,tab)=>{let t=0;addEventListener('resize',()=>{const r=document.getElementById(tab||'t-read');if(!r||r.hidden||r.offsetParent===null)return;clearTimeout(t);t=setTimeout(f,60)})};
 RD.svg=(w,h,body,label)=>'<svg viewBox="0 0 '+w+' '+h+'" width="'+w+'" height="'+h+'" role="img" aria-label="'+(label||'')+'">'+body+'</svg>';
 RD.t=(x,y,s,o)=>{o=o||{};return '<text x="'+x+'" y="'+y+'"'+(o.a?' text-anchor="'+o.a+'"':'')+' font-size="'+(o.fs||12)+'"'+(o.fill?' fill="'+o.fill+'"':'')+(o.w?' font-weight="'+o.w+'"':'')+'>'+s+'</text>'};
 // segmented buttons: el contains <button data-m>; calls f(value)
 RD.seg=(el,f)=>el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;el.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));f(b.dataset.m)});
 // section nav highlight
-(function(){const nav=document.getElementById('rd-nav');if(!nav||!('IntersectionObserver' in window))return;
+document.querySelectorAll('#rd-nav,#adv-nav').forEach(nav=>{if(!('IntersectionObserver' in window))return;
   const links=[...nav.querySelectorAll('a')];const map={};links.forEach(a=>map[a.getAttribute('href').slice(1)]=a);
   const io=new IntersectionObserver(es=>{es.forEach(en=>{if(en.isIntersecting){links.forEach(a=>a.classList.remove('cur'));const a=map[en.target.id];if(a){a.classList.add('cur');nav.scrollLeft=Math.max(0,a.offsetLeft-40)}}})},{rootMargin:'-45% 0px -50% 0px'});
-  Object.keys(map).forEach(id=>{const s=document.getElementById(id);if(s)io.observe(s)});})();
+  Object.keys(map).forEach(id=>{const s=document.getElementById(id);if(s)io.observe(s)});});
 </script>
 <script>/* 21_js_rd_tree.js */
 // Decision tree "which harness for which question" (Reading, rd-choose). Pure data plus a renderer; no network.
@@ -1010,7 +1628,7 @@ function draw(){const r=R();if(!r)return;
   $('an-read').innerHTML='<div class="t">Problem '+(x.id+1)+' in both harnesses</div>lm-eval strict-match read <code>'+esc(L['strict-match'].filtered)+'</code> ('+(L['strict-match'].exact_match?'correct':'wrong')+'), flexible-extract <code>'+esc(L['flexible-extract'].filtered)+'</code> ('+(L['flexible-extract'].exact_match?'correct':'wrong')+'); Inspect read <code>'+esc(I.answer)+'</code> ('+(I.score==='C'?'correct':'wrong')+'); gold '+esc(x.gold)+'. Prompt '+L.prompt_tokens+' against '+I.real.input+' tokens; output '+L.output_tokens+' against '+I.real.output+' tokens. Different prompts, so different outputs: this is the harness choice, not noise.';}
 function chips(){const r=R();$('an-items').innerHTML='<span class="small mute" style="align-self:center">GSM8K problem</span>'+r.items.map((x,i)=>'<button data-i="'+i+'"'+(i===it?' class="on"':'')+'>'+(x.id+1)+'</button>').join('')}
 function tick(){clearTimeout(timer);if(!playing)return;
-  if(!onScreen||$('t-read').hidden){timer=setTimeout(tick,500);return}
+  if(!onScreen||$('t-adv').hidden){timer=setTimeout(tick,500);return}
   const sp=+$('an-speed').value||1;
   timer=setTimeout(()=>{if(step<6){step++;draw();tick()}else{playing=false;draw()}},2600/sp);}
 function init(){if(!R()){$('an-cap').textContent='(run data missing)';return}
@@ -1031,7 +1649,7 @@ function init(){if(!R()){$('an-cap').textContent='(run data missing)';return}
   // keeps the step when the reader switches problem or harness, and never plays by itself; Fig. 2 (stg-unit) explains the two designs step by step
   try{new IntersectionObserver(es=>{onScreen=es[0].isIntersecting},{threshold:0.25}).observe($('an'))}catch(e){onScreen=true}
   draw();}
-(window.TAB_RENDER=window.TAB_RENDER||{})['t-read']=(window.TAB_RENDER['t-read']||[]).concat([init]);
+(window.TAB_RENDER=window.TAB_RENDER||{})['t-adv']=(window.TAB_RENDER['t-adv']||[]).concat([init]);
 })();
 </script>
 <script>/* 24_js_cards.js */
@@ -1422,7 +2040,7 @@ function init(){
   $('hn-mode').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setMode(b.dataset.m)});
   $('hn-anim-src').innerHTML='Model Qwen/Qwen2.5-0.5B-Instruct (fp32, CPU), items from cais/mmlu test, probabilities and generations computed offline by this page on 4 Oct 2026 with <code>src/spread/repro_mmlu_knobs.py</code>. Prompts follow the original MMLU code (as in lm-eval-harness\'s <code>mmlu</code> task today); the chat mode wraps the 0-shot prompt in Qwen2.5\'s own chat template; the answer-text mode follows lm-eval-harness commit e47e01b. Items were picked by rule (first item in the sample showing each behaviour), not by hand.';
 }
-(window.TAB_RENDER=window.TAB_RENDER||{})['t-read']=(window.TAB_RENDER['t-read']||[]).concat([init]);
+(window.TAB_RENDER=window.TAB_RENDER||{})['t-adv']=(window.TAB_RENDER['t-adv']||[]).concat([init]);
 })();
 </script>
 <script>/* 28_js_hn_spread.js */
@@ -1505,7 +2123,7 @@ function init(){
     caseRender();}
   chart();slope();
 }
-RD.onRender(init);RD.onResize(()=>{chart();slope()});
+RD.onRender(init,'t-adv');RD.onResize(()=>{chart();slope()},'t-adv');
 })();
 </script>
 <script>/* 29_js_hero.js */
@@ -1530,7 +2148,7 @@ function scale(){
   g+=RD.t(L+bw/2,top+R.items.length*rh+30,narrow?'tokens per problem; top lm-eval, bottom Inspect':'tokens per GSM8K problem (prompt, then output); top bar lm-eval, bottom bar Inspect',{a:'middle',fill:'var(--mute)'});
   el.innerHTML=RD.svg(W,top+R.items.length*rh+36,g,'Prompt and output tokens per GSM8K problem in the two runs');
 }
-RD.onRender(scale);RD.onResize(scale);
+RD.onRender(scale,'t-adv');RD.onResize(scale,'t-adv');
 })();
 </script>
 <script>/* 29b_js_sc_hero.js */
@@ -1781,7 +2399,7 @@ function totals(){const B=window.HX.bench;const el=$('ex-fig');if(!B||!el)return
 function live(){const t=$('ex-in').value,g=$('ex-gold').value.trim();
   $('ex-live').querySelector('tbody').innerHTML=Object.keys(EX).map(k=>{const v=EX[k].f(t,g);return '<tr><td>'+EX[k].n+'</td><td><code>'+esc(String(v[0]).slice(0,40)||'(nothing)')+'</code></td><td class="r '+(v[1]?'y':'n')+'">'+(v[1]?'correct':'wrong')+'</td></tr>'}).join('')+'<tr><td>lighteval math_scorer</td><td colspan="2" class="mute">offline only (sympy)</td></tr>';}
 function all(){panel('a',pa);panel('b',pb)}
-if(window.RD)RD.onResize(()=>totals());
+if(window.RD)RD.onResize(()=>totals(),'t-adv');
 let done=false;
 function init(){if(!window.HX)return;
   if(!done){done=true;fieldChips();opts($('sx-a'),pa);opts($('sx-b'),pb);table();
@@ -1795,7 +2413,7 @@ function init(){if(!window.HX)return;
   all();bench();live();totals();}
 (window.TAB_RENDER=window.TAB_RENDER||{})['t-same']=(window.TAB_RENDER['t-same']||[]).concat([init]);
 // the extraction bench now lives in Reading section 2
-(window.TAB_RENDER['t-read']=window.TAB_RENDER['t-read']||[]).push(init);
+(window.TAB_RENDER['t-adv']=window.TAB_RENDER['t-adv']||[]).push(init);
 })();
 </script>
 <script>/* 33_js_logs.js */
@@ -1901,6 +2519,107 @@ function init(){if(!window.HX||!window.HX.logs)return;
 (window.TAB_RENDER=window.TAB_RENDER||{})['t-logs']=(window.TAB_RENDER['t-logs']||[]).concat([init]);
 })();
 </script>
+<script>/* 40_js_l2_data.js */
+/* written by src/lesson2/make_data.py from src/lesson2/out/; do not edit by hand */
+window.EH2={"hero":{"formats":[{"label":"as trained","score":0.8,"s":"0.800"},{"label":"no chat tokens","score":0.7662,"p":{"diff":"-3.4","se":"1.8","lo":"-7.0","hi":"0.2"},"s":"0.766"},{"label":"words reversed","score":0.605,"p":{"diff":"-19.5","se":"2.2","lo":"-23.8","hi":"-15.2"},"s":"0.605"},{"label":"words capitalised","score":0.0075,"p":{"diff":"-79.3","se":"1.7","lo":"-82.6","hi":"-75.9"},"s":"0.008"}],"rules":[{"label":"exact word","score":0.685,"s":"0.685"},{"label":"course's rule","score":0.8175,"p":{"diff":"13.3","se":"1.4","lo":"10.5","hi":"16.0"},"s":"0.818"},{"label":"anywhere","score":0.8237,"p":{"diff":"0.6","se":"0.5","lo":"-0.4","hi":"1.7"},"vs":"course's rule","s":"0.824"}]},"tokens":{"chat":[{"t":"<|user|>","id":4096},{"t":"W","id":55},{"t":"or","id":302},{"t":"ds","id":1456},{"t":":","id":26},{"t":" mar","id":1586},{"t":"ry","id":414},{"t":",","id":12},{"t":" must","id":1697},{"t":"ache","id":3224},{"t":",","id":12},{"t":" glad","id":1223},{"t":"<|assistant|>","id":4097}],"reversed":[{"t":"<|user|>","id":4096},{"t":"W","id":55},{"t":"or","id":302},{"t":"ds","id":1456},{"t":":","id":26},{"t":" glad","id":1223},{"t":",","id":12},{"t":" must","id":1697},{"t":"ache","id":3224},{"t":",","id":12},{"t":" mar","id":1586},{"t":"ry","id":414},{"t":"<|assistant|>","id":4097}],"caps":[{"t":"<|user|>","id":4096},{"t":"W","id":55},{"t":"or","id":302},{"t":"ds","id":1456},{"t":":","id":26},{"t":" M","id":399},{"t":"arry","id":3253},{"t":",","id":12},{"t":" M","id":399},{"t":"ust","id":633},{"t":"ache","id":3224},{"t":",","id":12},{"t":" G","id":1028},{"t":"l","id":76},{"t":"ad","id":354},{"t":"<|assistant|>","id":4097}],"nochat":[{"t":"<|endoftext|>","id":0},{"t":"W","id":55},{"t":"or","id":302},{"t":"ds","id":1456},{"t":":","id":26},{"t":" mar","id":1586},{"t":"ry","id":414},{"t":",","id":12},{"t":" must","id":1697},{"t":"ache","id":3224},{"t":",","id":12},{"t":" glad","id":1223},{"t":"\n","id":199}]},"rules_examples":[{"request":1,"answer":1,"words":["excite","chest","chubby"],"text":"Once upon a time, there was a chubby little bunny named Benny. Benny loved to play with his friends in the forest. One day, Benny was feeling very excited because they were ...","verdict":{"exact":false,"world":true,"substring":true},"per":{"exact":[false,true,true],"world":[true,true,true],"substring":[true,true,true]}},{"request":3,"answer":2,"words":["hop","dish","ignorant"],"text":"Once upon a time, there was a rabbit. The rabbit was very ignorant. He did not know why he was hopping. One day, he went to a dishful ...","verdict":{"exact":false,"world":false,"substring":true},"per":{"exact":[false,false,true],"world":[true,false,true],"substring":[true,true,true]}}],"close":{"rows":[{"label":"GRPO stage, course's rule","d":13.88,"lo":11.020000000000001,"hi":16.73,"ds":"13.9","los":"11.0","his":"16.7","col":"var(--c1)","bold":true},{"label":"GRPO stage, exact rule","d":20.0,"lo":16.34,"hi":23.66,"ds":"20.0","los":"16.3","his":"23.7","col":"var(--c1)","bold":false,"gap":40},{"label":"Course's rule over exact, robin-dpo","d":13.25,"lo":10.45,"hi":16.05,"ds":"13.3","los":"10.5","his":"16.0","col":"var(--acc)","bold":true}]},"guest":{"item":{"n":151,"gold":1,"letter_lp":[-1.0338,-0.5703,-4.6329,-2.6934],"cloze":[[-8.453,4,20],[-6.196,4,21],[-6.921,2,19],[-6.1051,3,12]],"pick_letter":1,"pick_acc":3,"pick_norm":1},"mcf":[{"label":"MCF (letter)","base":{"acc":0.47,"lo":0.4008,"hi":0.5392,"n":200},"instruct":{"acc":0.425,"lo":0.3565,"hi":0.4935,"n":200}},{"label":"CF, acc","base":{"acc":0.355,"lo":0.2887,"hi":0.4213,"n":200},"instruct":{"acc":0.3742,"lo":0.2999,"hi":0.4485,"n":163}},{"label":"CF, acc_norm","base":{"acc":0.375,"lo":0.3079,"hi":0.4421,"n":200},"instruct":{"acc":0.3926,"lo":0.3177,"hi":0.4676,"n":163}},{"label":"Options only","base":{"acc":0.365,"lo":0.2983,"hi":0.4317,"n":200},"instruct":{"acc":0.3497,"lo":0.2765,"hi":0.4229,"n":163}}],"fmts":[{"label":"Original","base":{"acc":0.47,"lo":0.4008,"hi":0.5392,"n":200},"instruct":{"acc":0.425,"lo":0.3565,"hi":0.4935,"n":200}},{"label":"(A) options","base":{"acc":0.465,"lo":0.3959,"hi":0.5341,"n":200},"instruct":{"acc":0.4479,"lo":0.3715,"hi":0.5242,"n":163}},{"label":"\"answer:\"","base":{"acc":0.49,"lo":0.4207,"hi":0.5593,"n":200},"instruct":null},{"label":"\"Answer -\"","base":{"acc":0.46,"lo":0.3909,"hi":0.5291,"n":200},"instruct":null},{"label":"One line","base":{"acc":0.44,"lo":0.3712,"hi":0.5088,"n":200},"instruct":{"acc":0.4601,"lo":0.3836,"hi":0.5366,"n":163}},{"label":"No subject line","base":{"acc":0.425,"lo":0.3565,"hi":0.4935,"n":200},"instruct":{"acc":0.4233,"lo":0.3475,"hi":0.4992,"n":163}},{"label":"Options reversed","base":{"acc":0.425,"lo":0.3565,"hi":0.4935,"n":200},"instruct":{"acc":0.4049,"lo":0.3295,"hi":0.4803,"n":163}}]}};
+</script>
+<script>/* 41_js_l2_figs.js */
+// ---- Lesson 2 (Reading tab): robin's figures. Data: window.EH2 (40_js_l2_data.js, written by src/lesson2/make_data.py). ----
+// Static SVG and HTML figures sized from their card's measured width; redrawn when the Reading tab opens and on resize.
+(function(){
+const D=window.EH2;if(!D||!window.RD)return;
+const el=id=>document.getElementById(id),esc=RD.esc,r1=x=>Math.round(x*10)/10;
+const W=e=>Math.max(260,Math.min(720,Math.floor((e&&e.clientWidth)||RD.width(e))));
+const T=(x,y,s,o)=>{o=o||{};return '<text x="'+r1(x)+'" y="'+r1(y)+'" font-size="'+(o.fs||12)+'" fill="'+(o.fill||'var(--ink)')+'"'+(o.a?' text-anchor="'+o.a+'"':'')+(o.w?' font-weight="'+o.w+'"':'')+(o.halo?' stroke="var(--card)" stroke-width="3" paint-order="stroke"':'')+'>'+esc(s)+'</text>'};
+const R=(x,y,w,h,c,o)=>{o=o||{};return '<rect x="'+r1(x)+'" y="'+r1(y)+'" width="'+r1(Math.max(0,w))+'" height="'+r1(Math.max(0,h))+'" rx="'+(o.rx==null?2:o.rx)+'" fill="'+c+'"'+(o.op!=null?' opacity="'+o.op+'"':'')+'/>'};
+const Ln=(x1,y1,x2,y2,c,o)=>{o=o||{};return '<line x1="'+r1(x1)+'" y1="'+r1(y1)+'" x2="'+r1(x2)+'" y2="'+r1(y2)+'" stroke="'+(c||'var(--line)')+'" stroke-width="'+(o.sw||1)+'"'+(o.d?' stroke-dasharray="'+o.d+'"':'')+'/>'};
+const put=(f,w,h,b,l)=>{f.innerHTML=RD.svg(r1(w),r1(h),b,esc(l)).replace('<svg ','<svg class="ev-figsvg" ')};
+window.EH2F={T,R,Ln,put,W,r1};
+
+// Hero: robin-dpo under four request formats and three reading rules, bars on a 0..1 axis
+function hero(){const f=el('eh-hero');if(!f)return;const w=W(f),nw=w<470,lw=nw?118:150,x0=lw,x1=w-(nw?8:12),rowH=nw?40:30;let b='',y=6;
+  const X=v=>x0+(x1-x0)*v;
+  const group=(title,rows,col)=>{b+=T(0,y+12,title,{fs:12.5,w:600});y+=22;
+    rows.forEach((r,i)=>{const bh=14;b+=T(0,y+11,r.label,{fs:12});b+=R(x0,y,x1-x0,bh,'var(--soft)',{rx:3})+R(x0,y,X(r.score)-x0,bh,col,{rx:3,op:i?0.75:1});
+      const v=r.s||r.score.toFixed(3);
+      const lab=v+(r.p?'  ('+(r.p.diff>0?'+':'')+r.p.diff+'; '+r.p.lo+' to '+r.p.hi+')':'');
+      if(nw){b+=T(x0+3,y+bh+13,lab,{fs:11,fill:'var(--mute)'})}else{const inside=X(r.score)-x0>170;b+=T(inside?X(r.score)-5:X(r.score)+5,y+11,lab,{fs:11.5,a:inside?'end':'start',fill:inside?'var(--card)':'var(--ink)',w:inside?600:400})}
+      y+=rowH});y+=8};
+  group('How the request is written (answers drawn on the CPU)',D.hero.formats,'var(--c1)');
+  group("How lesson 1's 800 answers are read",D.hero.rules,'var(--c4)');
+  b+=Ln(x0,y-4,x1,y-4,'var(--mute)');[0,0.25,0.5,0.75,1].forEach(v=>{b+=Ln(X(v),y-4,X(v),y,'var(--mute)')+T(X(v),y+12,v.toFixed(2),{fs:11,a:v===0?'start':v===1?'end':'middle',fill:'var(--mute)'})});
+  put(f,w,y+16,b,'robin-dpo: scores under four request formats and three reading rules')}
+
+// Token strips for held-out request 0 in each template
+function toks(){if(!window.LTWD)return;['chat','reversed','caps','nochat','chat2'].forEach(k=>{const f=el('eh-tok-'+k),t=D.tokens[k.replace('2','')];if(f&&t)f.innerHTML=LTWD.tokenStrip({tokens:t})})}
+
+// Two answers read by three rules (per-word readings computed in Python on the full answer: src/lesson2/rules.py)
+const RN={exact:'Exact word',world:"Course's rule",substring:'Anywhere'};
+function rulecards(){const f=el('eh-rules');if(!f||!window.LTWD)return;let h='';
+  D.rules_examples.forEach(e=>{h+=LTWD.sampleCard({model:'robin-dpo',prompt:'Words: '+e.words.join(', '),words:[],text:e.text,note:'request '+e.request+', answer '+e.answer})
+    .replace(/<div class="tx">([\s\S]*?)<\/div>/,(m,body)=>{const fs=e.words.map(w=>LTWD.forms(w));
+      return '<div class="tx">'+body.replace(/[A-Za-z']+/g,x=>{const l=x.toLowerCase();return fs.some(s=>s.has(l))?'<mark class="u">'+x+'</mark>':x})+'</div>'});
+    h+='<div class="tw"><table class="ev-t ev-tight" style="margin:4px 0 14px"><thead><tr><th>Rule</th>'+e.words.map(w=>'<th>'+esc(w)+'</th>').join('')+'<th>Verdict</th></tr></thead><tbody>';
+    // the per-word readings are computed on the full answer, as the rules read it
+    ['exact','world','substring'].forEach(r=>{const v=e.verdict[r];
+      h+='<tr><td>'+RN[r]+'</td>'+e.words.map((w,i)=>{const ok=e.per[r][i];return '<td class="'+(ok?'ok':'no')+'">'+(ok?'found':'not found')+'</td>'}).join('')+'<td class="'+(v?'ok':'no')+'">'+(v?'1':'0')+'</td></tr>'});
+    h+='</tbody></table></div>'});
+  f.innerHTML=h}
+
+function all(){hero();toks();rulecards()}
+RD.onRender(all);RD.onResize(all);
+})();
+</script>
+<script>/* 42_js_l2_guest.js */
+// ---- Lesson 2 (Reading tab): the guest's figures (Qwen2.5-0.5B base and Instruct on 200 MMLU items) and the closing figure.
+// Data: window.EH2.guest and EH2.close (40_js_l2_data.js); helpers from 41_js_l2_figs.js (window.EH2F).
+(function(){
+const D=window.EH2,F=window.EH2F;if(!D||!F||!window.RD)return;
+const el=id=>document.getElementById(id),{T,R,Ln,put,W,r1}=F;
+const CB='var(--c2)',CI='var(--c1)';
+
+// Section 4: one item read three ways (bars per option)
+function byhand(){const f=el('eh-llfig');if(!f||!D.guest)return;const it=D.guest.item,w=W(f),nw=w<470;let b='',y=4;
+  const lw=nw?30:34,x0=lw,x1=w-(nw?92:110),bh=15,gap=nw?24:22;
+  const panel=(title,vals,fmt,pick,neg)=>{b+=T(0,y+12,title,{fs:12.5,w:600});y+=20;
+    const mx=Math.max(...vals.map(Math.abs));
+    vals.forEach((v,i)=>{const L='ABCD'[i],len=(x1-x0)*Math.abs(v)/mx,on=i===pick;
+      b+=T(0,y+12,L+(i===it.gold?' \u2713':''),{fs:12,w:i===it.gold?700:400,fill:i===it.gold?'var(--good)':'var(--ink)'});
+      b+=R(x0,y,x1-x0,bh,'var(--soft)',{rx:3})+R(x0,y,len,bh,on?'var(--acc)':'var(--mute)',{rx:3,op:on?1:.45});
+      b+=T(x0+len+5,y+12,fmt(v)+(on?'  picked':''),{fs:11.5,w:on?600:400});y+=gap});y+=8};
+  const pr=it.letter_lp.map(Math.exp);
+  panel('Letter: probability of " A" to " D"',pr,v=>v.toFixed(3),it.pick_letter);
+  panel('Answer text: summed log-probability (acc)',it.cloze.map(c=>-c[0]),v=>'\u2212'+v.toFixed(2),it.pick_acc,true);
+  panel('Per character (acc_norm)',it.cloze.map(c=>-c[0]/(c[2]-1)),v=>'\u2212'+v.toFixed(3),it.pick_norm,true);
+  put(f,w,y,b,'One MMLU item read three ways: letter probabilities, summed log-probabilities of the answer texts, and per character')}
+
+// Section 5: base and Instruct under each formulation, accuracy with 95% intervals; chance 25%
+function bars(id,rows,title){const f=el(id);if(!f||!D.guest)return;const w=W(f),nw=w<470,lw=nw?108:150,x0=lw,x1=w-10,lo=0,hi=0.6,bh=11;let b='',y=22;
+  const X=v=>x0+(x1-x0)*(v-lo)/(hi-lo);
+  b+=R(0,4,10,10,CB,{rx:2})+T(14,13,'base',{fs:12})+R(60,4,10,10,CI,{rx:2})+T(74,13,'Instruct',{fs:12});
+  rows.forEach(r=>{b+=T(0,y+16,r.label,{fs:12});
+    [['base',CB,0],['instruct',CI,bh+3]].forEach(([k,c,dy])=>{const v=r[k];if(v==null)return;const yy=y+dy+4;
+      b+=R(x0,yy,X(v.acc)-x0,bh,c,{rx:2,op:.85})+Ln(X(v.lo),yy+bh/2,X(v.hi),yy+bh/2,'var(--ink)',{sw:1.2});
+      b+=T(Math.min(X(v.hi)+4,x1-30),yy+bh-1,(v.acc*100).toFixed(1),{fs:11,halo:1})});
+    y+=2*bh+16});
+  b+=Ln(X(0.25),16,X(0.25),y,'var(--bad)',{d:'4 3'})+T(X(0.25)+3,y+12,'chance 25%',{fs:11,fill:'var(--bad)'});
+  [0,0.2,0.4,0.6].forEach(v=>{b+=Ln(X(v),y,X(v),y+4,'var(--mute)')+T(X(v),y+26,(v*100)+'%',{fs:11,a:v===0?'start':'middle',fill:'var(--mute)'})});
+  put(f,w,y+30,b,title)}
+
+// Closing: how large GRPO's gain looks, by reading rule, and the rule's own effect on robin-dpo
+function close(){const f=el('eh-close');if(!f||!D.close)return;const w=W(f),x0=0,x1=w-(w<470?118:150),hi=25;let b='',y=4;
+  const X=v=>x0+(x1-x0)*v/hi;
+  D.close.rows.forEach(r=>{b+=T(0,y+12,r.label,{fs:12.5,w:r.bold?600:400});const yy=y+18;
+    b+=R(x0,yy,X(r.d)-x0,14,r.col,{rx:2,op:.85})+Ln(X(r.lo),yy+7,X(r.hi),yy+7,'var(--ink)',{sw:1.2});
+    b+=T(X(r.hi)+6,yy+11,'+'+r.ds+' ('+r.los+' to '+r.his+')',{fs:11.5});y+=(r.gap||36)+8});
+  b+=Ln(x0,y,x1,y,'var(--mute)');[0,5,10,15,20,25].forEach(v=>{b+=Ln(X(v),y,X(v),y+4,'var(--mute)')+T(X(v),y+16,v,{fs:11,a:v===0?'start':'middle',fill:'var(--mute)'})});
+  b+=T(x1,y+30,'points, paired 95% intervals',{fs:11,a:'end',fill:'var(--mute)'});
+  put(f,w,y+36,b,'Points added by a training stage and by a reading rule')}
+
+function all(){byhand();if(D.guest){bars('eh-mcffig',D.guest.mcf,'Base and Instruct under the multiple-choice and cloze formulations');bars('eh-fmtfig',D.guest.fmts,'Base and Instruct under seven prompt formats')}close()}
+RD.onRender(all);RD.onResize(all);
+})();
+</script>
 <script>/* 99_js_tabs.js */
 // ---- Tabs ---- (replace kb-eval-harnesses-tab with the page prefix plus "-tab", e.g. gm-tab, so each page remembers its own last tab)
 (function(){
@@ -1922,7 +2641,13 @@ function init(){if(!window.HX||!window.HX.logs)return;
   let start='t-read';try{const v=localStorage.getItem('kb-eval-harnesses-tab');if(v&&document.getElementById(v))start=v}catch(e){}
   // a link may name a tab in the URL (page/#t-kv): open it
   try{const h=decodeURIComponent(location.hash.slice(1));if(h.startsWith('t-')&&document.getElementById(h))start=h}catch(e){}
+  // a link may name an element inside a tab (page/#rd-s7, an old anchor now on the Advanced tab): open its tab, then scroll to it
+  let target=null;
+  const inTab=()=>{try{const h=decodeURIComponent(location.hash.slice(1));const el=h&&!h.startsWith('t-')&&document.getElementById(h);const t=el&&el.closest('.tab');return t?[t.id,el]:null}catch(e){return null}};
+  {const r=inTab();if(r){start=r[0];target=r[1]}}
   show(start,false);
+  if(target)setTimeout(()=>target.scrollIntoView({block:'start'}),60);
+  addEventListener('hashchange',()=>{const r=inTab();if(r){show(r[0],false);setTimeout(()=>r[1].scrollIntoView({block:'start'}),60)}});
 })();
 </script>
 </div></body></html>

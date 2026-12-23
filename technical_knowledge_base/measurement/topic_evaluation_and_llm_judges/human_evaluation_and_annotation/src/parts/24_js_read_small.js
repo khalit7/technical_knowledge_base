@@ -6,7 +6,7 @@ const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim
 // HelpSteer2, Table 1 (quadratic weighted Cohen's kappa): initial collection, after improvements, post-processing
 const T1={Helpfulness:[.465,.706,.791],Correctness:[.472,.715,.793],Coherence:[.169,.387,.428],Complexity:[.293,.416,.427],Verbosity:[.342,.536,.548]};
 function hs2(){const h=$('rd-hs2bars');if(!h)return;const c=[css('--dim'),css('--c1'),css('--c3')];
-  h.innerHTML='<div class="leg"><span><i style="background:'+c[0]+'"></i>initial</span><span><i style="background:'+c[1]+'"></i>after guideline fixes</span><span><i style="background:'+c[2]+'"></i>after filtering</span></div>'+
+  h.innerHTML='<div class="leg"><span><i style="background:'+c[0]+'"></i>initial</span><span><i style="background:'+c[1]+'"></i>after improvements (three causes)</span><span><i style="background:'+c[2]+'"></i>after the 2-point filter</span></div>'+
   Object.keys(T1).map(k=>T1[k].map((v,i)=>'<div class="row"><div class="nm">'+(i===0?k:'')+'</div><div class="track"><div class="fill" style="width:'+(100*v).toFixed(1)+'%;background:'+c[i]+'"></div></div><div class="val">'+v.toFixed(3)+'</div></div>').join('')).join('')}
 // budget calculator
 const PRE=[

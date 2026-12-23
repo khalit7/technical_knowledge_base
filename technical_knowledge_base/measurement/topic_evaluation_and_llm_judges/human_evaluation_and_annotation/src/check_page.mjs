@@ -17,7 +17,7 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   await page.setViewport({ width: w, height: 900 });
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   const errs = [];
-  page.on('pageerror', e => errs.push(e.message)); page.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  page.on('pageerror', e => errs.push(e.message)); page.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()) });  // the AI buddy's site index cannot load from file://
   await page.goto(file, { waitUntil: 'load' });
   await page.evaluate(() => { try { localStorage.clear() } catch (e) {} });
   const tabs = await page.$$eval('#tabs button', bs => bs.map(b => b.dataset.t));
@@ -40,8 +40,8 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
     await page.screenshot({ path: `${shots}/own_${w}_${t}.png`, fullPage: true });
   }
   // the 3D stages (Figs. 1 and 4): every step in every mode (check_stages.mjs checks motion, step lists and their numbers)
-  await page.click('#tabs button[data-t="t-read"]');
-  for (const [id, seg] of [['stg-agr', '#agr-mode'], ['stg-find', '#fd-mode']]) {
+  for (const [id, seg, tb] of [['stg-agr', '#agr-mode', 't-read'], ['stg-find', '#fd-mode', 't-adv']]) {  // 2026-12-23: Fig. 1 in the lesson, Fig. 4 in Advanced
+    await page.click(`#tabs button[data-t="${tb}"]`); await new Promise(r => setTimeout(r, 200));
     const modes = await page.$$eval(seg + ' button', bs => bs.map(b => b.dataset.m));
     for (const md of modes) {
       const n = await page.evaluate((id, seg, md) => { document.querySelector(seg + ` button[data-m="${md}"]`).click(); return +document.getElementById(id + '-r').max + 1 }, id, seg, md);

@@ -27,7 +27,7 @@
     ao:r.alpha_ordinal!=null?f3(r.alpha_ordinal):null,ai:r.alpha_interval!=null?f3(r.alpha_interval):null,ac1:f3(r.ac1),Do:f3(r.Do_nom),De:f3(r.De_nom),shares:r.shares.map(pc)}));
   // the result bars right of the meter: [name, value, colour key, first step]
   function results(P,r){const out=[['κ',r.kappa_fleiss,P.good,3],['α',r.alpha_nominal,P.c4,4]];
-    if(mode===0)out.push(['α ord',r.alpha_ordinal,P.c4,5],['AC1',r.ac1,P.c6,5]);
+    if(mode===0)out.push(['α ord',r.alpha_ordinal,P.c4,5]);
     if(mode===2)out.push(['α int',r.alpha_interval,P.c4,5],['AC1',r.ac1,P.c6,5]);return out}
   function draw(R,k,e){const P=R.P,r=ST[mode],U=units(),fr=FR[mode],nl=LAB[mode].length;R.grid(-5.8,5.4,-3.2,3.2,.5);
     // 1. the field of stacks (fades out fully while the coincidence matrix replaces it)
@@ -82,5 +82,5 @@
     view:k=>k===0?{cam:[-.12,.82],bounds:[[-5.9,0,-2.8],[-.2,.7,3.0]]}:k===1?{cam:[-.18,.66],bounds:[[-5.9,0,-2.8],[3.4,2.5,2.9]]}:k===2?{cam:[-.2,.5],bounds:[[-2.6,0,-1.6],[3.7,2.5,1.6]]}:k===3?{cam:[-.22,.42],bounds:[[-.3,0,-.8],[4.4,2.5,.9]]}:k>=4?(innerWidth<520?{cam:[-.6,.85],bounds:[[-4.8,0,-2.2],[6.1,2.5,2.4]]}:{cam:[-.12,.72],bounds:[[-4.8,0,-2.2],[6.1,2.5,2.4]]}):full});
   const seg=document.getElementById('agr-mode');
   seg.querySelectorAll('button').forEach(b=>b.onclick=()=>{mode=+b.dataset.m;seg.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));
-    [0,1,2].forEach(m=>{document.getElementById('sx-agr-'+m).hidden=m!==mode});st.list('sx-agr-'+mode)});
+    [0,1,2].forEach(m=>{const l=document.getElementById('sx-agr-'+m);if(l)l.hidden=m!==mode});st.list('sx-agr-'+mode)});
 })();

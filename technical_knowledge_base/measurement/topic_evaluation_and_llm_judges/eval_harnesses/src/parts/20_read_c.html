@@ -1,120 +1,65 @@
 
-<section id="rd-score" class="hn">
-<h2>2. From benchmark to score: the decisions in order</h2>
-<p>Follow the hero's chain left to right. For each link: what the harnesses do by default, and the size of the effect when only that link changes (Qwen2.5-0.5B-Instruct on 200 MMLU items unless another source is named).</p>
-
-<h3>Prompt template and few-shot selection</h3>
-<div class="tw"><table class="cards">
-<thead><tr><th>Harness</th><th>Shots by default</th><th>How they are chosen</th></tr></thead>
-<tbody>
-<tr><td>lm-eval <code>gsm8k</code></td><td data-l="Shots by default">5, raw text, each ending "#### N"</td><td data-l="How they are chosen">Sampled from the train split with seed 1234 (defaults "0,1234,1234,1234" for Python, NumPy, torch and few-shot): <b>a different five for every problem</b>, measured: the ten contexts start with ten different questions and run 2,181 to 3,328 characters</td></tr>
-<tr><td>lm-eval <code>mmlu</code></td><td data-l="Shots by default">0 unless <code>--num_fewshot</code></td><td data-l="How they are chosen">The first n dev examples, in order, as the original MMLU code</td></tr>
-<tr><td>inspect_evals <code>gsm8k</code></td><td data-l="Shots by default">10, in one system message</td><td data-l="How they are chosen">Random train examples with a fixed seed: <b>the same system message for every problem</b> (measured, all ten identical)</td></tr>
-<tr><td>HELM <code>gsm</code></td><td data-l="Shots by default">5, "Q: ... A:"</td><td data-l="How they are chosen">Sampled train instances, answers' "####" replaced by "The answer is"</td></tr>
-<tr><td>simple-evals</td><td data-l="Shots by default">0, chain of thought</td><td data-l="How they are chosen">None: few-shot and role-play prompts are "carryovers from evaluating base models"</td></tr>
+<div class="s3sp"><div class="s3L">
+<section id="eh-chat">
+<h2><span class="num">2</span>The chat template: what changes when the request is wrapped as a conversation?</h2>
+<p class="ev-rowtag">Map row: Chat template</p>
+<div class="ev-def">A <b>chat template</b> wraps a request in the special tokens a chat model saw around every request in its fine-tuning data: where the user's turn starts, where it ends and where the model's answer begins, and sometimes a role name and a default <b>system message</b> (an instruction placed before the user's turn). A <b>special token</b> is a vocabulary entry that never occurs in ordinary text.</div>
+<p><b>robin's chat template</b> is two special tokens: <code>&lt;|user|&gt;</code> before the request and <code>&lt;|assistant|&gt;</code> after it (a third, <code>&lt;|end|&gt;</code>, closes the answer). They were reserved when robin was built (numbers 4096 and 4097), never appeared in its pretraining text, and were first used in supervised fine-tuning (SFT, the stage that trained robin on example stories in this format). Without the template, the same request is ordinary text: <code>Words: marry, mustache, glad</code> followed by a new line, after the end-of-text token that separates documents (the figure's two strips).</p>
+<div class="tw"><table class="ev-t"><thead><tr><th>Checkpoint (answers drawn on the CPU)</th><th class="n">With chat tokens</th><th class="n">Without</th><th class="n">Paired difference</th><th class="n">95% interval</th></tr></thead><tbody>
+<tr><td>robin-base</td><td class="n">0.004</td><td class="n">0.006</td><td class="n">+0.3</td><td class="n">&minus;0.4 to 0.9</td></tr>
+<tr><td>robin-sft</td><td class="n">0.336</td><td class="n">0.400</td><td class="n">+6.4</td><td class="n">1.8 to 11.0</td></tr>
+<tr><td>robin-dpo</td><td class="n">0.800</td><td class="n">0.766</td><td class="n">&minus;3.4</td><td class="n">&minus;7.0 to 0.2</td></tr>
+<tr><td>robin-grpo</td><td class="n">0.953</td><td class="n">0.909</td><td class="n">&minus;4.4</td><td class="n">&minus;6.6 to &minus;2.1</td></tr>
 </tbody></table></div>
-<p><b>Size of the effect.</b> On the 0.5B model, 5 shots to 0 moved MMLU by -0.5 points and the original prompt to a HELM-style prompt by 0.0: both inside the paired interval, so no detectable effect on this model. It is not zero everywhere: inspect_evals' MMLU README reports Claude Sonnet 4.5 at 36.0 with 0 shots and 54.5 with 5. Shots teach the answer <b>format</b>; whether that matters depends on whether the model already follows the format.</p>
-
-<h3>Chat template</h3>
-<p>Instruction-tuned models were trained on their own chat format; sending them raw text is a different test, and each harness has a different default:</p>
-<ul>
-<li><b>lm-eval</b> sends raw text unless asked. <code>--apply_chat_template</code> wraps prompts in the tokenizer's template, <code>--fewshot_as_multiturn</code> (on by default with it) turns the shots into alternating turns, and <code>--system_instruction</code> adds a system prompt ({{interface.md|https://github.com/EleutherAI/lm-evaluation-harness/blob/d6de81643928d653435c431bae19945d41d32520/docs/interface.md#L75-L120}}). The results file records a hash of the chat template and of the system instruction.</li>
-<li><b>Inspect</b> sends messages; its Hugging Face provider applies the tokenizer's chat template unless <code>use_chat_template=False</code>.</li>
-<li><b>simple-evals</b> and the app-level tools always send chat messages; <b>HELM</b> builds a text prompt and the model client decides how to send it.</li>
-</ul>
-<p><b>Size of the effect: the largest on this page.</b> The same 0-shot MMLU prompt, raw then wrapped in Qwen2.5's chat template and parsed strictly: <b class="hx-hl">41.5% to 8.0%</b> (-33.5 points); 168 of 200 answers had no letter where the parser looked, because the model explains instead of answering. Adding "Answer with only the letter." brought it back to 38.5%. Qwen2.5's template also inserts a default system line ("You are Qwen ... a helpful assistant") when none is given: a knob nobody set.</p>
-<div class="co warn"><div class="t">A default worth knowing: Inspect's local Hugging Face provider samples</div>Inspect's <code>hf</code> provider sets <code>do_sample=True</code> unless the model argument <code>do_sample=False</code> is passed ({{<code>hf.py</code> line 118|https://github.com/UKGovernmentBEIS/inspect_ai/blob/9f6accda8dce5ccd754e6be1a22fbcee96042e82/src/inspect_ai/model/_providers/hf.py#L117-L118}}), so a local run uses the model's own sampling settings (Qwen2.5-0.5B-Instruct's {{generation config|https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct/blob/main/generation_config.json}}: temperature 0.7, top-p 0.8, top-k 20, repetition penalty 1.1). Passing <code>--temperature 0</code> instead raises an error in transformers 5.18, which this page hit. lm-eval's GSM8K task sets <code>do_sample: false</code>, <code>temperature: 0.0</code> in the YAML. Greedy against sampled is a knob in its own right.</div>
-
-<div class="s3sp"><div class="s3R"><div class="hx-nostick">
-<div class="an-wrap" id="hn-s-anim">
-<div class="t" style="font-weight:600;margin-bottom:4px">Fig. 3 · One MMLU item, read three ways: the same weights give a right, a wrong and an invalid answer</div>
-<div class="try" id="hn-try"><b>Predict:</b> on the chat-template mode, will the strict parser find a letter? Then step through each mode.</div>
-<div class="seg" id="hn-mode"><button data-m="ll" class="on">Loglikelihood of letters</button><button data-m="gen">Chat: generate, then extract</button><button data-m="txt">Answer text (lm-eval, Jan 2023)</button></div>
-<div class="chips" id="hn-items"></div>
-<div class="hn-ctrl an-ctl" id="hn-ctl"></div>
-<div class="hn-two">
-<div><div class="small mute">What the harness sends</div><div class="hn-q" id="hn-prompt"></div></div>
-<div><div class="small mute" id="hn-dist-h">Next-token probabilities after "Answer:"</div><div class="hn-dist" id="hn-dist"></div>
-<div class="small mute" id="hn-gen-h" style="margin-top:6px">Model output</div><div class="hn-gen" id="hn-gen"></div></div>
-</div>
-<div class="hn-cap" id="hn-cap" aria-live="polite"></div>
-<div class="out" id="hn-count"></div>
-<p class="small mute" id="hn-anim-src"></p>
-</div>
-</div></div><div class="s3L">
-<h3>Read the answer: log-likelihood or generation</h3>
-<p>lm-eval-harness has four request types ({{<code>lm_eval/api/instance.py</code>|https://github.com/EleutherAI/lm-evaluation-harness/blob/d6de81643928d653435c431bae19945d41d32520/lm_eval/api/instance.py#L5-L7}}) and a backend implements three methods to run them all ({{model guide|https://github.com/EleutherAI/lm-evaluation-harness/blob/main/docs/model_guide.md}}):</p>
-<ul>
-<li><code>loglikelihood(context, continuation)</code>: the log-probability of a given continuation and whether it is the greedy one. A <code>multiple_choice</code> task asks it once per option and picks the largest. Deterministic, cheap, works on base models, can never produce an invalid answer; it measures how the model <b>ranks</b> given options, never whether it can <b>produce</b> one, and it needs prompt log-probabilities, which most chat APIs do not return.</li>
-<li><code>loglikelihood_rolling(text)</code>: the log-probability of a whole text, for perplexity and bits-per-byte.</li>
-<li><code>generate_until(context, until=[...])</code>: generate until a stop string, then filter. What chat and reasoning models need; every extraction rule becomes part of the score.</li>
-</ul>
-<p>The other harnesses lean generative: HELM has both adapters; Inspect, simple-evals, promptfoo and Braintrust score generated text. Inspect added <code>perplexity()</code> and <code>target_perplexity()</code> in 0.3.212 (24 April 2026; {{changelog|https://github.com/UKGovernmentBEIS/inspect_ai/blob/main/CHANGELOG.md}}), described by its docs as the counterpart of lm-eval's <code>loglikelihood</code> pattern; it needs prompt log-probabilities, which only its vLLM and SageMaker providers supply ({{Inspect: Perplexity|https://inspect.aisi.org.uk/perplexity.html}}).</p>
-<p class="sxh">Fig. 3, step by step (the list follows the mode chosen above the figure)</p>
-<ol class="sx" id="sxl-hn-ll">
-<li><b>One prompt, one forward pass.</b> The instruction line, five solved dev examples in order (none with the 0-shot toggle), this question, then "Answer:".</li>
-<li><b>Every token gets a probability.</b> The model returns one for each of Qwen2.5's 151,665 tokens; the five most likely are shown.</li>
-<li><b>Keep the four letters.</b> Only " A" to " D" count, renormalised to the four, so an invalid answer is impossible and the rest of the vocabulary is ignored.</li>
-<li><b>The largest wins.</b> The letter with the highest probability is the answer, compared with the gold letter.</li>
-</ol>
-<ol class="sx" id="sxl-hn-gen" hidden>
-<li><b>Chat template, no examples.</b> A chat evaluation wraps the same 0-shot question in the model's chat template; Qwen2.5's also inserts a default system line ("You are Qwen ... a helpful assistant") when none is given.</li>
-<li><b>The model writes.</b> Greedily, up to 96 tokens. An instruct model tends to explain before (or instead of) answering.</li>
-<li><b>Strict parser.</b> Strip spaces and take the first character if it is a letter A to D standing alone. If it finds nothing, the item is scored wrong whatever the model knew.</li>
-<li><b>Lenient parser.</b> "answer is X", otherwise the first standalone capital A to D anywhere in the text, which can be the article "A".</li>
-<li><b>Three verdicts.</b> The gold letter against the strict parser, the lenient parser and the log-likelihood pick on the raw 0-shot prompt: same weights, same question.</li>
-</ol>
-<ol class="sx" id="sxl-hn-txt" hidden>
-<li><b>lm-eval-harness, January 2023.</b> Commit e47e01b: "Question:" and "Choices:" labels, no subject line, and five examples drawn at random whose answers are written out as text, not as letters.</li>
-<li><b>One forward pass per option.</b> The sum of log-probabilities of " " + answer text, token by token. Letters are never scored; longer answers collect more negative terms.</li>
-<li><b>acc.</b> The highest sum wins.</li>
-<li><b>acc_norm.</b> Each sum divided by the answer's length in characters; the winner can change.</li>
-<li><b>Gold.</b> acc and acc_norm against the gold letter. The leaderboard showed acc for MMLU.</li>
-</ol>
-<p><b>Size of the effect.</b> On the raw prompt this model behaves: the four letters hold 99.9% of the next-token probability, greedy decoding's first token is the log-likelihood pick on 200 of 200 items, and log-likelihood to generative moved the score by +2.0 points. The gap opens only through the chat template and the parser. Hugging Face's Open LLM Leaderboard v2, run on lm-eval, mixed both: four of its six tasks (BBH, GPQA, MMLU-Pro, MuSR) are <code>multiple_choice</code> and two (IFEval, MATH Level 5) <code>generate_until</code> ({{<code>tasks/leaderboard</code>|https://github.com/EleutherAI/lm-evaluation-harness/tree/d6de81643928d653435c431bae19945d41d32520/lm_eval/tasks/leaderboard}}). Scores under the two formats are different measurements even when the benchmark has the same name: never compare across them.</p>
-</div></div>
-<div class="co"><div class="t">Length normalisation, exactly</div>For <code>multiple_choice</code> tasks lm-eval reports <code>acc</code> (argmax of the summed log-probabilities), <code>acc_norm</code> (argmax of the sum divided by the option's length <b>in characters</b>) and, when asked, <code>acc_bytes</code> (divided by its UTF-8 byte length) and <code>acc_mutual_info</code> ({{<code>task.py</code> lines 1494 to 1560|https://github.com/EleutherAI/lm-evaluation-harness/blob/d6de81643928d653435c431bae19945d41d32520/lm_eval/api/task.py#L1494-L1560}}). <b>Correction:</b> the old version of this page called <code>acc_norm</code> byte-length normalised; it is character-length, the same for ASCII options and different for most other scripts. On the 200 items, acc to acc_norm moved +0.5 points; scoring the answer <b>text</b> instead of the <b>letter</b> moved this model +0.5 and LLaMA-65B -14.8.</div>
-
-<h3>Extraction: the code that finds the answer</h3>
-<p>A generative score is only as good as the code that finds the answer in the text. On GSM8K each harness uses a different rule (the files themselves: tab {{GSM8K in every harness|#t-same}}):</p>
-<div class="tw"><table class="cards">
-<thead><tr><th>Harness</th><th>Rule for the GSM8K answer</th></tr></thead>
-<tbody>
-<tr><td>lm-eval <code>gsm8k</code></td><td data-l="Rule">Two filters side by side: <code>strict-match</code> needs <code>#### &lt;number&gt;</code> (the format the 5 shots teach); <code>flexible-extract</code> takes the last number-like string. Then <code>exact_match</code> after removing commas, <code>$</code> and a trailing period</td></tr>
-<tr><td>inspect_evals <code>gsm8k</code></td><td data-l="Rule">The prompt asks for <code>ANSWER: $ANSWER</code>, but <code>match(numeric=True)</code> ignores that line: it takes the <b>last number</b> in the output and compares numerically at 5 significant digits (<code>.5g</code>): for the 18 of 1,319 test answers above 99,999, a prediction of 114,201 matches a gold of 114,200</td></tr>
-<tr><td>lighteval <code>gsm8k</code></td><td data-l="Rule">Parses expressions and LaTeX (a boxed answer first) from output and gold, then compares the parsed values</td></tr>
-<tr><td>HELM <code>gsm</code></td><td data-l="Rule"><code>final_number_exact_match</code>: the last match of <code>-?[\d,]+(?:.\d+)?</code>. The dot is unescaped, so it matches any character: "3 4" is read as one number</td></tr>
-<tr><td>simple-evals MGSM (English)</td><td data-l="Rule">Text after the last "Answer", then the last number in it (the code comment says "the first number"; the code returns the last). The match is case-sensitive, so an "ANSWER:" line, the format inspect_evals asks for, is never found</td></tr>
-<tr><td>OpenAI evals <code>Match</code></td><td data-l="Rule">The output must <b>start with</b> the ideal answer, which a chain-of-thought answer never does</td></tr>
+<p>For robin the chat tokens matter less than the template's words, but two effects are outside their intervals, with opposite signs: robin-sft scores 6.4 points higher without its chat tokens and robin-grpo 4.4 points lower, so the rise from SFT to GRPO is 61.6 points with the template and 50.9 without (61.625 and 50.875 before rounding), 10.8 points apart from this one choice (its interval: aside).</p>
+<details class="ev-why"><summary>The 10.8's interval, robin-base, and why robin-sft does better without chat tokens</summary><div class="b"><p>The 10.8 has a 95% interval of 5.7 to 15.8: per request, the GRPO-minus-SFT gain with chat tokens minus the same gain without, paired as in lesson 1. Why robin-sft does better without its chat tokens is not measured here; one guess is that robin-sft still writes more like its pretraining stories, which had no markers. robin-base, never fine-tuned, almost never uses all three words either way.</p></div></details>
+<p><b>The guest.</b> Given the MMLU question as plain text ending in "Answer:", Qwen2.5-0.5B-Instruct starts its reply with a letter, " B" for item 0 (replies were cut at 6 tokens; a letter needs one or two), and the strict parser (it takes the reply's first character after any spaces, if it is A to D and no letter or digit follows) reads it (guest table, row 1). Wrapped as a chat, the guest explains first ("To determine the degree of the field extension ..."), the strict parser finds no letter at the start of most replies, and the score collapses (row 2); asking for only the letter restores most of it (row 4). Qwen's chat markers are <code>&lt;|im_start|&gt;</code>, which opens a turn and names its role, and <code>&lt;|im_end|&gt;</code>, which closes it. Three things changed at once: the markers around the question, a default system message before it, and, after "Answer:", the end of the user's turn and the start of the assistant's (five tokens), so "Answer:" is no longer last:</p>
+<div class="ev-fmtbox">... D. 6
+Answer:<span class="ev-stok">&lt;|im_end|&gt;</span>
+<span class="ev-stok">&lt;|im_start|&gt;</span>assistant</div>
+<p>The same markers without the system message already give 33.0%; the table splits the drop:</p>
+<div class="tw"><table class="ev-t ev-tight"><thead><tr><th>Prompt (written reply, strict parser)</th><th class="n">Score</th><th>Step from the row above, paired, 95% interval</th></tr></thead><tbody>
+<tr><td>Plain text, ending "Answer:"</td><td class="n">42.5%</td><td></td></tr>
+<tr><td>Chat markers, no system message ("Answer:" no longer last)</td><td class="n">33.0%</td><td>markers and the lost "Answer:" cue together: &minus;9.5 (&minus;15.8 to &minus;3.2)</td></tr>
+<tr><td>Full chat template: markers and the default system message ("You are Qwen, created by Alibaba Cloud. You are a helpful assistant.")</td><td class="n">11.5%</td><td>adding the system message: &minus;21.5 (&minus;27.2 to &minus;15.8)</td></tr>
+<tr><td>Full chat template, "Answer with only the letter." in place of "Answer:"</td><td class="n">39.0%</td><td>against the full chat template above: +27.5 (20.8 to 34.2)</td></tr>
 </tbody></table></div>
-<div class="s3sp"><div class="s3R"><div id="stg-ext"></div></div><div class="s3L">
-<p class="small mute"><b>Seven rules, identical text, verdicts from 0 to 2 correct out of 10.</b> Fig. 4: Twenty real outputs (this page's two GSM8K runs), each scored by every harness's rule: the harness's own code where it installs (lm-eval, Inspect, lighteval), a verbatim copy where it does not (HELM, simple-evals, openai/evals), <code>src/compute_extract.py</code>. lm-eval's logged result on its own outputs: strict-match 0 of 10, flexible-extract 1 of 10. Not a ranking: the point is that the same text gets different verdicts.</p>
-<ol class="sx" id="sxl-ext">
-<li><b>Twenty real outputs.</b> This page's two GSM8K runs: ten lm-eval outputs (5-shot raw text) in front, ten Inspect outputs (chat, 10 shots) behind; slab height is the output's length.</li>
-<li><b>lm-eval strict-match.</b> It needs "#### N": it finds one in 7 of the lm-eval outputs, none of them right, and in none of the Inspect outputs, which were asked for "ANSWER:". 0 correct.</li>
-<li><b>Last number in the text.</b> lm-eval flexible-extract, Inspect's <code>match(numeric=True)</code> and HELM's final number read almost every output and agree on the verdicts: 1 correct of the lm-eval outputs and 2 of Inspect's.</li>
-<li><b>lighteval's parser.</b> It parses expressions from output and gold, then compares values: the same 1 and 2.</li>
-<li><b>simple-evals and openai/evals.</b> The MGSM rule needs a case-sensitive "Answer": it finds one in 2 Inspect outputs, both wrong. <code>Match</code> needs the output to start with the answer: 0 of 20.</li>
-<li><b>One output, seven readings.</b> lm-eval's output for problem 7 (gold 260), the first on which the rules disagree: strict-match finds no "#### N" and reads [invalid], four rules read 260, simple-evals finds no "Answer", <code>Match</code> reads the opening words. 4 of the 7 rules mark it correct.</li>
-<li><b>Same text, different scores.</b> Totals per run from 0 to 2 correct out of 10. Not a ranking of harnesses: the rule that reads the answer is part of the score.</li>
-</ol>
-<p><b>Size of the effect.</b> On MMLU through the chat template, strict to lenient extraction moved the score from 8.0% to 25.5% (+17.5); on Qwen2.5-72B-Instruct's saved MATH Level 5 answers, swapping the parser moved the Open LLM Leaderboard score from 1.21 to 59.82. Extraction failures score as wrong answers, silently. They are the usual cause of "model X dropped 20 points": a new model writes <code>**72**</code> or <code>\boxed{72}</code> or "The answer is: 72 dollars" and the old regex misses it. When a score moves, read ten failures before believing it.</p>
-</div></div>
-<details class="mist"><summary>Every rule on one output, or on your own text</summary><div class="b">
-<div class="small mute">Output</div>
-<div class="sx-pick" id="ex-pick"></div>
-<div class="sx-grid">
-<div><div class="sx-h" id="ex-h"></div><div class="ex-out" id="ex-out"></div></div>
-<div><table class="ex-tbl" id="ex-tbl"><thead><tr><th>Rule</th><th>Reads</th><th>Verdict</th></tr></thead><tbody></tbody></table></div>
-</div>
-<p class="small">Type a model answer and a gold number; six of the seven rules run live (lighteval's parser uses sympy and runs only offline). The JavaScript copies are checked against the harnesses' own code on all twenty outputs by <code>src/recompute.py</code>.</p>
-<div class="ctl"><label>Model output<textarea id="ex-in" rows="4" style="width:100%;font:12.5px ui-monospace,Menlo,monospace;background:var(--soft);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:6px">She makes 9 * 2 = $18 every day.
-#### 18</textarea></label><label>Gold answer<input id="ex-gold" value="18" style="width:100%"></label></div>
-<table class="ex-tbl" id="ex-live"><thead><tr><th>Rule</th><th>Reads</th><th>Verdict</th></tr></thead><tbody></tbody></table>
-</div></details>
-
-
-
-<h3>Normalisation and averaging</h3>
-<p>The last link: one number from many. Llama 3 8B's MMLU on the Open LLM Leaderboard is 66.70 as the mean of the 57 subject accuracies (macro) and 65.46 weighted by questions (micro), same run. Leaderboard v2 rescales so that chance is 0: Llama 3.1 8B Instruct's MMLU-Pro is 37.98 raw and 31.09 displayed. Name the averaging and any rescaling next to the number.</p>
+<p class="ev-cap">Under the full template the strict parser finds no letter at the start of 153 of the 200 replies; plain text to full template is &minus;31.0 (&minus;37.9 to &minus;24.1). The 9.5 is not split between markers and cue; the system message without the markers was not run. Why the system message costs so much is not measured; likely it tells the model to chat, so it writes a sentence first.</p>
+<details class="ev-why"><summary>A hidden default in this lesson's own first run</summary><div class="b"><p>The guest's replies were first drawn with <code>generate(do_sample=False)</code>, which looks like greedy decoding (always taking the most probable next token). But the model's settings file (<code>generation_config.json</code>) quietly sets a <b>repetition penalty</b> of 1.1, which makes any token already in the prompt or the reply less likely, and <code>generate</code> applies it unless told otherwise. This lesson's numbers are <b>true greedy</b>: the most probable token every time, with the penalty off.</p>
+<div class="tw"><table class="ev-t ev-tight"><thead><tr><th>Reading</th><th class="n">First run (penalty 1.1)</th><th class="n">True greedy</th></tr></thead><tbody>
+<tr><td>Plain text (written reply, strict parser)</td><td class="n">41.5%</td><td class="n">42.5%</td></tr>
+<tr><td>Chat template (written reply, strict parser)</td><td class="n">8.0%</td><td class="n">11.5%</td></tr>
+<tr><td>Chat template (written reply, read leniently: section 3)</td><td class="n">25.5%</td><td class="n">31.5%</td></tr>
+<tr><td>"Answer with only the letter." (written reply, strict parser)</td><td class="n">38.5%</td><td class="n">39.0%</td></tr>
+<tr><td>Questions where the written letter is not the most probable letter</td><td class="n">6</td><td class="n">0</td></tr>
+</tbody></table></div>
+<p>Item 43, for one: " C" had probability 0.80, yet the penalised reply began " B", which happened to be right. The chat readings moved by 3.5 points under the strict parser (95% interval 0.9 to 6.1) and 6.0 when read leniently (0.7 to 11.3). The rerun also ran the prompts in batches of 8, padded on the left with an attention mask, so the model ignores the padding; harmless here, since the logarithm of every letter's probability matches the first run's to within 0.0006. One setting nobody chose, in a file nobody read: what a report must name (section 8).</p></div></details>
+<p>The template changed the form of the reply, not what the model knows, and the parser read that form. A chat model's score is a score under a stated template.</p>
+<p class="ev-slogan">Wrapping the question changes the answer's form, and the form is what gets graded.</p>
+<p><b>The tempting wrong idea</b> is that switching the chat template on can only make a chat model's score more realistic, so more right. It cost the guest 31.0 points under a strict parser, and switching it off helped robin-sft. State the template with the score; compare scores only under the same one.</p>
+<div class="ev-chk"><span class="k">Check (optional)</span><p>The guest's base model (before instruction tuning) has a chat template too, with a different default system message: "You are a helpful assistant." Predict: wrapped in it, does the base model reply with a letter more often or less often than the Instruct model?</p><details><summary>Answer</summary><p>Less often: never, in the first 50 items. Its replies begin with an explanation or a restatement ("The degree of the field extension ...", "Statement 1 is False. ..."), and the strict parser finds no letter in any of them; the Instruct model began 47 of its 200 replies with a letter. The lenient parser of section 3 (which also looks for a letter later in the reply) finds the right letter somewhere in 14 of the base model's 50 replies. (That run let the base model write 16 tokens, so many replies stop before any letter.)</p></details></div>
+<div class="ev-box"><span class="k">In your work</span> lm-eval sends plain text unless you pass <code>--apply_chat_template</code>; Inspect's Hugging Face provider (its code for running a local Hugging Face model) applies the chat template by default (checked October 2026): two different tests by default.</div>
+<div class="ev-recap"><span class="k">So far</span> The chat template is part of the prompt: for robin it moved scores by up to 6.4 points in either direction; for the guest it changed the form of the reply and, under a strict parser, cost 31.0 points. <b>Next:</b> when the model writes freely, who decides what its answer was?</div>
+<details class="ev-why ev-srcd"><summary>Sources and runs</summary><div class="b"><p class="ev-src">Runs: <code>src/lesson2/formats.py</code> (formats chat and nochat). Guest: <code>src/lesson2/greedy.py</code> (Qwen2.5-0.5B-Instruct, float32, true greedy with repetition penalty 1.0, 0-shot: plain text, chat and no-system-message with 6 new tokens, chat with 96 for section 3's lenient parser, the instruction with 6), and <code>src/lesson2/guest.py</code> (base model, first 50 items). Templates: each model's tokenizer, <code>apply_chat_template</code>, transformers 5.25.1.</p></div></details>
 </section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><p class="ev-ttl">With and without the chat template: what each model reads</p>
+<p class="ev-lab">robin, with chat tokens</p><div class="ev-fig" id="eh-tok-chat2" style="min-height:0"></div>
+<p class="ev-lab">robin, without: ordinary text</p><div class="ev-fig" id="eh-tok-nochat" style="min-height:0"></div>
+<p class="ev-lab">The guest, plain text (the end of the prompt) and the start of its reply</p>
+<div class="ev-fmtbox">...
+C. 2
+D. 6
+Answer:<mark> B</mark></div>
+<p class="ev-lab">The guest, the same question in its chat template, and the start of its reply</p>
+<div class="ev-fmtbox"><span class="ev-stok">&lt;|im_start|&gt;</span>system
+You are Qwen, created by Alibaba Cloud. You are a helpful assistant.<span class="ev-stok">&lt;|im_end|&gt;</span>
+<span class="ev-stok">&lt;|im_start|&gt;</span>user
+The following are multiple choice questions (with answers) about abstract algebra.
+Find the degree for the given field extension ...
+D. 6
+Answer:<span class="ev-stok">&lt;|im_end|&gt;</span>
+<span class="ev-stok">&lt;|im_start|&gt;</span>assistant
+<mark>To determine the degree of the field extension ...</mark></div>
+<p class="ev-cap">Top: held-out request 0 as robin reads it, with and without its two chat tokens (dashed). Bottom: MMLU item 0 (abstract algebra) for Qwen2.5-0.5B-Instruct; <b>highlighted</b>, the start of its greedy reply. Plain text: a letter. Chat template: an explanation, in which the strict parser finds no letter.</p></div>
+</div></div></div>

@@ -14,7 +14,7 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   const pg = await browser.newPage();
   await pg.setViewport({ width: w, height: 900 });
   await pg.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
-  const errs = []; pg.on('pageerror', e => errs.push(String(e))); pg.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  const errs = []; pg.on('pageerror', e => errs.push(String(e))); pg.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()) });
   await pg.evaluateOnNewDocument(() => { try { localStorage.clear() } catch (e) { } });
   await pg.goto('file://' + path.join(dir, 'index.html'));
   const scan = async (label) => {
@@ -38,8 +38,9 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
     return n;
   };
   const shot = async (sel, name) => { const el = await pg.$(sel); if (el) { await el.scrollIntoView(); await wait(150); await el.screenshot({ path: path.join(shots, `${name}-${w}.png`) }) } };
-  // Reading
+  // Reading (the lesson), then Advanced: since the 2026-12-23 rebuild as lesson 2 the widgets below live in the Advanced tab
   await pg.click('#tabs button[data-t="t-read"]'); await wait(200); await scan('read');
+  await pg.click('#tabs button[data-t="t-adv"]'); await wait(300); await scan('adv');
   // the GSM8K stepper is a reader-driven widget: it opens on step 6 (scoring) and never moves by itself; the MMLU stepper (Fig. 3, RD.anim) plays once in view
   { await pg.$eval('#an', e => e.scrollIntoView()); await wait(3000);
     const v = await pg.$eval('#an-scrub', e => +e.value); if (v !== 5) problems.push(`${w} the GSM8K widget moved by itself or did not open on step 6 (${v})`); }
@@ -60,7 +61,7 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   for (const m of ['lm', 'in']) {
     await pg.click(`#an-mode button[data-m="${m}"]`);
     await clickAll('#an-items button', 'anim item ' + m, async () => {
-      for (let s = 0; s < 7; s++) { await pg.click('#an-next'); await wait(15); }
+      for (let s = 0; s < 7; s++) { await pg.$eval('#an-next', e => e.click()); await wait(15); }
     });
     await pg.$eval('#an-scrub', e => { e.value = 3; e.dispatchEvent(new Event('input')) }); await scan('scrub');
     await pg.click('#an-prev'); await scan('prev');

@@ -52,7 +52,7 @@ function draw(){const r=R();if(!r)return;
   $('an-read').innerHTML='<div class="t">Problem '+(x.id+1)+' in both harnesses</div>lm-eval strict-match read <code>'+esc(L['strict-match'].filtered)+'</code> ('+(L['strict-match'].exact_match?'correct':'wrong')+'), flexible-extract <code>'+esc(L['flexible-extract'].filtered)+'</code> ('+(L['flexible-extract'].exact_match?'correct':'wrong')+'); Inspect read <code>'+esc(I.answer)+'</code> ('+(I.score==='C'?'correct':'wrong')+'); gold '+esc(x.gold)+'. Prompt '+L.prompt_tokens+' against '+I.real.input+' tokens; output '+L.output_tokens+' against '+I.real.output+' tokens. Different prompts, so different outputs: this is the harness choice, not noise.';}
 function chips(){const r=R();$('an-items').innerHTML='<span class="small mute" style="align-self:center">GSM8K problem</span>'+r.items.map((x,i)=>'<button data-i="'+i+'"'+(i===it?' class="on"':'')+'>'+(x.id+1)+'</button>').join('')}
 function tick(){clearTimeout(timer);if(!playing)return;
-  if(!onScreen||$('t-read').hidden){timer=setTimeout(tick,500);return}
+  if(!onScreen||$('t-adv').hidden){timer=setTimeout(tick,500);return}
   const sp=+$('an-speed').value||1;
   timer=setTimeout(()=>{if(step<6){step++;draw();tick()}else{playing=false;draw()}},2600/sp);}
 function init(){if(!R()){$('an-cap').textContent='(run data missing)';return}
@@ -73,5 +73,5 @@ function init(){if(!R()){$('an-cap').textContent='(run data missing)';return}
   // keeps the step when the reader switches problem or harness, and never plays by itself; Fig. 2 (stg-unit) explains the two designs step by step
   try{new IntersectionObserver(es=>{onScreen=es[0].isIntersecting},{threshold:0.25}).observe($('an'))}catch(e){onScreen=true}
   draw();}
-(window.TAB_RENDER=window.TAB_RENDER||{})['t-read']=(window.TAB_RENDER['t-read']||[]).concat([init]);
+(window.TAB_RENDER=window.TAB_RENDER||{})['t-adv']=(window.TAB_RENDER['t-adv']||[]).concat([init]);
 })();

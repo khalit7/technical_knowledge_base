@@ -62,7 +62,7 @@ function totals(){const B=window.HX.bench;const el=$('ex-fig');if(!B||!el)return
 function live(){const t=$('ex-in').value,g=$('ex-gold').value.trim();
   $('ex-live').querySelector('tbody').innerHTML=Object.keys(EX).map(k=>{const v=EX[k].f(t,g);return '<tr><td>'+EX[k].n+'</td><td><code>'+esc(String(v[0]).slice(0,40)||'(nothing)')+'</code></td><td class="r '+(v[1]?'y':'n')+'">'+(v[1]?'correct':'wrong')+'</td></tr>'}).join('')+'<tr><td>lighteval math_scorer</td><td colspan="2" class="mute">offline only (sympy)</td></tr>';}
 function all(){panel('a',pa);panel('b',pb)}
-if(window.RD)RD.onResize(()=>totals());
+if(window.RD)RD.onResize(()=>totals(),'t-adv');
 let done=false;
 function init(){if(!window.HX)return;
   if(!done){done=true;fieldChips();opts($('sx-a'),pa);opts($('sx-b'),pb);table();
@@ -76,5 +76,5 @@ function init(){if(!window.HX)return;
   all();bench();live();totals();}
 (window.TAB_RENDER=window.TAB_RENDER||{})['t-same']=(window.TAB_RENDER['t-same']||[]).concat([init]);
 // the extraction bench now lives in Reading section 2
-(window.TAB_RENDER['t-read']=window.TAB_RENDER['t-read']||[]).push(init);
+(window.TAB_RENDER['t-adv']=window.TAB_RENDER['t-adv']||[]).push(init);
 })();

@@ -45,3 +45,18 @@ What the methodology lacked: guidance for data whose "truth" is itself a human l
 
 ## 2026-11-19 visual pass (3D step fixes)
 - Fig. 4 (`34_js_sc_find.js`), step 4 (people decide): the field of 100 columns was busy at 1400 px, flawed and sound hard to tell apart. The camera now looks nearly straight down at that step (phi 1.25, so columns stop hiding each other) and the sound questions recede further (alpha .12), leaving the orange and gold flawed columns and the queue. Step count and list text unchanged.
+
+## Lesson 5 rebuild (2026-12-23): the Reading tab's visuals, one per core idea
+| Section | Visual | Kind | Why this form |
+|---|---|---|---|
+| 1 The human label | the robin pair, shared opening greyed, rule verdicts (`hl-pair`) | real output | the item the lesson wants labelled; a sentence cannot show two stories side by side |
+| 2 Pairwise and rubric | the two task forms and a robin rubric with lesson 0's answers as anchors | static HTML | structure, read once |
+| 3 Percent agreement | three real vote patterns with pairs drawn as matching or not (`hl-pairs`) | static diagram | the counting rule is the content |
+| 4 Cohen's kappa | the fixed pair's 2 by 2 and 3 by 3 tables with margins | table | the by-hand worked example reads off it |
+| 5 Fleiss and alpha | Fig. 1, the existing 3D stage (H1), MT-Bench modes only; AC1 bar removed, HelpSteer2 mode moved to text in Advanced (section 6 teaches it) | 3D stage, kept | verified visual; depth stacks votes per comparison |
+| 6 Prevalence paradox | new kappa-against-share widget with its 2 by 2 table (`hl-prevw`, replaces H6 without AC1); HelpSteer2 coherence shares (`hl-hsc`) | slider widget, bars | how a result depends on one parameter |
+| 7 Interval | bootstrap intervals, pooled against fixed pair (`hl-ci-fig`) | dot and whisker | the width difference is the point |
+| 8 Soft labels | MT-Bench splits on comparisons with 3+ votes (`hl-split`); ChaosNLI bars (corrected data) | bars | real distributions |
+| 9 Gold items and pilots | HelpSteer2 Table 1 bars (H5, moved) | bars | published effect of a pilot loop |
+| Planning box | budget calculator (H7, moved) | widget | the box's arithmetic |
+Rejected: a "ceiling" bar chart putting MT-Bench pair agreement beside Thakur et al.'s agreement-with-majority (different measures on one axis); a per-rater dot plot (42 experts; the text's range, median and one interval say it; a plot would invite reading noise as rank).

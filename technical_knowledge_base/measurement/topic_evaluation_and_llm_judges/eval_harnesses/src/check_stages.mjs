@@ -1,4 +1,4 @@
-// The 2026-11-06 rollout checks for Eval harnesses: every 3D stage (Fig. 1 the chain of decisions, Fig. 2 the two designs, Fig. 4 the extraction rules)
+// The 2026-11-06 rollout checks for Eval harnesses (since the 2026-12-23 rebuild as lesson 2, on the Advanced tab): every 3D stage (Fig. 1 the chain of decisions, Fig. 2 the two designs, Fig. 4 the extraction rules)
 // and the 2D step animation Fig. 3 (one MMLU item read three ways, RD.anim) play by themselves once scrolled into view; each stage steps to its last
 // step with one step-list item per step, stops redrawing off screen and never moves under reduced motion; the GSM8K stepper (a reader-driven widget)
 // opens on its scoring step and never plays by itself; no errors, NaN, undefined or sideways scroll; the splits are two columns at 1400 px and one
@@ -19,16 +19,17 @@ const problems = [];
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
 for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()) });   // the buddy's search index cannot load from file://
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(400);
+  await p.click('#tabs button[data-t="t-adv"]'); await wait(400);   // since lesson 2 (2026-12-23) the stages live in the Advanced tab
   const tag = `${scheme} ${width}`;
   const audit = async where => {
-    const r = await p.evaluate(() => { const c = document.getElementById('t-read').cloneNode(true); c.querySelectorAll('pre,code').forEach(x => x.remove());
+    const r = await p.evaluate(() => { const c = document.getElementById('t-adv').cloneNode(true); c.querySelectorAll('pre,code').forEach(x => x.remove());
       return { bad: (c.innerText.match(/.{0,30}\b(NaN|undefined|Infinity)\b.{0,30}/g) || []), side: document.documentElement.scrollWidth > innerWidth, box: (b => b && !b.hidden ? b.textContent : '')(document.getElementById('jsErr')) } });
     if (r.bad.length) problems.push(`${tag} ${where}: ${r.bad.join(' | ')}`); if (r.side) problems.push(`${tag} ${where}: sideways scroll`); if (r.box) problems.push(`${tag} ${where}: error box ${r.box}`);
   };
-  const cols = await p.$$eval('#t-read .s3sp', xs => xs.map(x => getComputedStyle(x).display));
+  const cols = await p.$$eval('#t-adv .s3sp', xs => xs.map(x => getComputedStyle(x).display));
   if (width === 1400 && (cols.length < 9 || cols.some(c => c !== 'grid'))) problems.push(`${tag}: a split is not two columns (${cols})`);
   if (width < 1100 && cols.some(c => c === 'grid')) problems.push(`${tag}: a split is two columns below 1100 px`);
   // the GSM8K stepper is a widget: it opens on step 6 of 7 (scoring) and never plays by itself

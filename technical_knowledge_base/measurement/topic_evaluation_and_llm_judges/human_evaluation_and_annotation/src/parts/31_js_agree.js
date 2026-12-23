@@ -29,9 +29,9 @@ function render(){
     if(r.shares[4]>.5)read+=' Over half the labels are a 4, so chance agreement is high and every chance-corrected statistic except AC1 is pulled down (prevalence).'}
   $('la-read').innerHTML=read;
   $('la-pub').innerHTML=mt?'Published: Zheng et al., Table 5, expert against expert: '+(ds==='t1'?'63% (721 pairs) with ties, 81% (479) without':'67% (707) with ties, 82% (474) without')+'. Reproduced exactly above. Kappa and alpha are not in the paper; computed here.':
-    'Published: HelpSteer2, Table 1, quadratic weighted Cohen\'s kappa for '+ds+': '+PUB[ds].map(x=>x.toFixed(3)).join(', then ')+' (initial, after guideline fixes, after filtering). Not reproduced: the paper computed kappa over pairs of named raters who shared items, on its final 21,362 responses; the release has no rater identities, so this lab uses alpha, which needs none.';
+    'Published: HelpSteer2, Table 1, quadratic weighted Cohen\'s kappa for '+ds+': '+PUB[ds].map(x=>x.toFixed(3)).join(', then ')+' (initial, after improvements, after post-processing). Not reproduced: the paper does not say exactly how its Cohen\'s kappa was computed across about 1,000 raters, and its first two stages predate the final 21,362 responses; the release has no rater identities, so this lab uses alpha, which needs none.';
 }
 $('la-ds').onchange=()=>{render()};
 $('la-opt').querySelectorAll('button').forEach(b=>b.onclick=()=>{opt=+b.dataset.v;render()});
-(window.TAB_RENDER=window.TAB_RENDER||{})['t-read']=(window.TAB_RENDER['t-read']||[]).concat([render]);
+(window.TAB_RENDER=window.TAB_RENDER||{})['t-adv']=(window.TAB_RENDER['t-adv']||[]).concat([render]);
 })();

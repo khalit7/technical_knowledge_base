@@ -19,7 +19,7 @@ const ST=[
   ['1 Rubric','#rd-task',['wrong','noisy'],['helpfulness kappa','0.465 to 0.706']],
   ['2 Raters','#rd-who',['noisy','biased'],['crowd vs expert 72.8 to 83.1%','expert vs expert 79.4 to 89.8%']],
   ['3 Agreement','#rd-agr',['noisy'],['raw 63.0%','alpha 0.436']],
-  ['4 Disagreement','#rd-dis',['noisy'],['5-vote majority wrong','on 10 to 31%']],
+  ['4 Disagreement','#rd-dis',['noisy'],['original label lost the','100-vote majority: 11 to 32%']],
   ['5 Gold slice','#rd-gold',['noisy','biased'],['2 PhDs agree 140 of 196','a third adjudicates']],
   ['6 Audit','#rd-audit',['biased'],['Virology: top 20 suspects','are 20 real errors']]];
 function hero(){const el=$('rd-hero');if(!el)return;const w=W(el);
@@ -59,12 +59,12 @@ function pools(){const el=$('rd-pools');if(!el)return;const w=W(el),narrow=w<560
   el.innerHTML=svg(w,H,b,'Rater agreement by pairing')}
 
 // ---- ChaosNLI
-const CH=[['SNLI (contested items)',20],['MNLI-matched (contested items)',31],['αNLI',10]];
+const CH=[['SNLI, 1,514 contested items',25.0],['MNLI-matched, 1,599 contested items',31.8],['αNLI, 1,532 items (original: one label)',10.6]];
 function chaos(){const el=$('rd-chaos');if(!el)return;const w=W(el),x0=2,x1=w-46,rh=40,top=4,X=v=>x0+v/35*(x1-x0);let b='';
   CH.forEach((r,i)=>{const y=top+i*rh;b+=T(x0,y+12,r[0],{fs:11.5});
-    b+='<rect x="'+x0+'" y="'+(y+18)+'" width="'+(x1-x0)+'" height="14" rx="3" fill="var(--soft)"/><rect x="'+x0+'" y="'+(y+18)+'" width="'+(X(r[1])-x0)+'" height="14" rx="3" fill="var(--c2)"/>'+T(X(r[1])+6,y+30,r[1]+'%',{fs:12,w:600})});
-  b+=T(x0,top+CH.length*rh+12,'share of items whose original majority label lost the 100-vote majority',{fs:11,fill:'var(--mute)'});
-  if(w<470){b=b.replace('share of items whose original majority label lost the 100-vote majority','share where the 5-vote majority lost')}
+    b+='<rect x="'+x0+'" y="'+(y+18)+'" width="'+(x1-x0)+'" height="14" rx="3" fill="var(--soft)"/><rect x="'+x0+'" y="'+(y+18)+'" width="'+(X(r[1])-x0)+'" height="14" rx="3" fill="var(--c2)"/>'+T(X(r[1])+6,y+30,r[1].toFixed(1)+'%',{fs:12,w:600})});
+  b+=T(x0,top+CH.length*rh+12,'share of items whose original label lost the 100-vote majority',{fs:11,fill:'var(--mute)'});
+  if(w<470){b=b.replace('share of items whose original label lost the 100-vote majority','share where the original label lost')}
   el.innerHTML=svg(w,top+CH.length*rh+18,b,'ChaosNLI majority flips')}
 
 // ---- prevalence: kappa and AC1 against the share of pass labels, raw agreement fixed at 90%
@@ -123,6 +123,6 @@ function inet(){const el=$('rd-inet');if(!el||!window.HE||!HE.nc)return;const w=
 function all(){hero();pools();chaos();par();routine();inet()}
 all();
 const sl=$('rd-par-s');if(sl)sl.addEventListener('input',par);
-(window.TAB_RENDER=window.TAB_RENDER||{})['t-read']=(window.TAB_RENDER['t-read']||[]).concat([all]);
-let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>{const r=$('t-read');if(r&&!r.hidden)all()},120)});
+['t-read','t-adv'].forEach(t=>{(window.TAB_RENDER=window.TAB_RENDER||{})[t]=(window.TAB_RENDER[t]||[]).concat([all])});
+let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>{if(['t-read','t-adv'].some(t=>{const r=$(t);return r&&!r.hidden}))all()},120)});
 })();

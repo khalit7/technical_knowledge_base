@@ -108,5 +108,5 @@ function init(){
   $('hn-mode').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setMode(b.dataset.m)});
   $('hn-anim-src').innerHTML='Model Qwen/Qwen2.5-0.5B-Instruct (fp32, CPU), items from cais/mmlu test, probabilities and generations computed offline by this page on 4 Oct 2026 with <code>src/spread/repro_mmlu_knobs.py</code>. Prompts follow the original MMLU code (as in lm-eval-harness\'s <code>mmlu</code> task today); the chat mode wraps the 0-shot prompt in Qwen2.5\'s own chat template; the answer-text mode follows lm-eval-harness commit e47e01b. Items were picked by rule (first item in the sample showing each behaviour), not by hand.';
 }
-(window.TAB_RENDER=window.TAB_RENDER||{})['t-read']=(window.TAB_RENDER['t-read']||[]).concat([init]);
+(window.TAB_RENDER=window.TAB_RENDER||{})['t-adv']=(window.TAB_RENDER['t-adv']||[]).concat([init]);
 })();
