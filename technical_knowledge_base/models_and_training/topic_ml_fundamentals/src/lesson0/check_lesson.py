@@ -5,7 +5,7 @@ import html, json, math, re, subprocess, sys
 from pathlib import Path
 here = Path(__file__).resolve().parent; src = here.parent; bad = 0
 page = (src.parent / 'index.html').read_text()
-t = page[page.index('<div class="tab" id="t-read"'):page.index('<div class="tab" id="t-adv"')]
+t = page[page.index('<div class="tab" id="t-read"'):page.index('<div class="tab" id="t-more"')]
 for pid, f in (('l0-pt', 'torch_loop.py'), ('l0-pto', 'torch_loop.out'), ('l0-sk', 'sklearn_same.py'), ('l0-sko', 'sklearn_same.out')):
     got = html.unescape(re.search(rf'<pre[^>]*id="{pid}">(.*?)</pre>', t, re.S).group(1))
     if got.strip() != (here / f).read_text().strip(): print('page differs from', f); bad += 1

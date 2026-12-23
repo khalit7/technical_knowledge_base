@@ -19,7 +19,9 @@
   // a link may name a tab in the URL (page/#t-more): open it
   try{const h=decodeURIComponent(location.hash.slice(1));const t=h&&document.getElementById(h);
     // or any element inside a tab (page/#l0-course): open that tab and go there
-    // (the ids of the page before the course, rd-..., are on the Advanced tab: a deep link to one opens it there)
+    // ids that left this page on 2026-12-22 open on the lesson that has them now
+    if(!t&&/^(t-debug|t-lab|dg-|lb-)/.test(h)){location.replace('debugging_training/#'+h);return}
+    if(!t&&/^(t-adv|t-defaults|rd-|df-|stg-)/.test(h)){location.replace('the_map_of_ml/#'+h);return}
     if(t){const p=t.closest('.tab');if(p){start=p.id;if(p!==t)to=t}}}catch(e){}
   show(start,false);if(to)to.scrollIntoView({block:'start'});
 })();

@@ -2,21 +2,19 @@ Source of the interactive HTML on the Notion page "Topic: ml-fundamentals".
 
 Build: `sh build.sh` writes `../index.html` from `parts/`.
 
-Shape (agreed with Khalid 2026-10-03): the Reading tab follows one training step (data and init, forward, loss, backward, update, regularise, measure), each component at the moment it acts, then the four threads that cut across the bands. Tabs: Training lab (component swap, trained live), Defaults across models (what landmark models used), When training goes wrong (symptom to cause to fix; the child page "Debugging training" is folded in here and in the Reading tab), Further reading. Nine child pages stay.
-
-Part ownership (parallel build): `20_read*` and `39_tab_more*` Reading and Further reading; `32_*` lab and `34_*` debugger moved to lesson 11 (`../debugging_training/src/`) on 2026-12-22; `33_*` defaults (ids `df-`). CSS scoped under each tab id. Data and scripts per tab in `data/` and a subfolder named after the tab.
+Tabs since 2026-12-22: Reading (lesson 0) and Further reading. The page before the course (Advanced, ids `rd-*`) and Defaults across models (`df-*`) moved whole to lesson 15, `../the_map_of_ml/src/` (with `read/`, `defaults/`, `data/`, and what `check_read.mjs` and `check_stages.mjs` tested); Training lab and When training goes wrong to lesson 11, `../debugging_training/src/`. `parts/99_js_tabs.js` forwards their old addresses. The dated sections further down describe those tabs as they were built here: read them with the lesson that has the tab now.
 
 ## Rebuilt as lesson 0 (2026-12-22 course)
 The page is now the root and lesson 0 of the ML fundamentals course (plan: `course.md`; world: `world/README.md`; this lesson's plan: `lesson_plan.md`). Where older sections below say "Reading tab", read "Advanced tab".
 
 - **Reading tab**: new, from zero, anchors `l0-*`. Eight marked messages and a ninth; example, feature and label; model and prediction; loss; training (one update by hand, then 20,000); the same in PyTorch and scikit-learn; memorising and generalising; held-out data on the simulated inbox; the kinds of learning; the four parts; summary, interview questions, course map (`l0-course`), the nine earlier pages in a closed list (`l0-old`).
-- **Advanced tab** (`t-adv`): the former Reading tab, whole, with its ids (`rd-*`), as `parts/30_tab_adv_a..c.html`. An address such as `#rd-s5` opens it there. The other four tabs keep their names, ids and content.
+- **Advanced tab**: the former Reading tab, whole; in lesson 15 since 2026-12-22.
 - **Reading times**: before 28 min plus 1 closed; now 25 plus 4 after review round 1. The former Reading is now part of the other tabs (69 min in all).
 - **Ledger**: 398 units: core 289, depth 4, fat 33, owned 72; problems 0. Keys changed for the reworded sentences only.
 - **Corrected in the old text**: L2 with momentum (coupled L2 passes through the momentum too, step 6 and thread 4); AdamW as the default of most, not all, LLMs (Muon since 2025); "sees most data about once" qualified; feed-forward ratios in Defaults (2.57x to 5.4x); reading times on the cards of Further reading and of the Advanced tab.
 - **Review round 1**: section 2 shows the three-number model as a line (new figure `l0-gf`, its own split); section 4 has a fourth step (the row no line gets right) and a table of costs; section 7 says how a label is drawn before the table; section 8 is two tables. Advanced: letters, Xavier for tanh only, Shampoo's AlgoPerf result, random search and warmup softened.
 - **Generated parts**: `lesson0/make_static.mjs` (run by `build.sh`) writes `11_strip`, `20_read_b_cards`, `20_read_d_ninth`, `20_read_v_map`. When a lesson publishes, add its id to LINKS and its time to TIMES there and take its old page out of `20_read_w_old.html`. `lesson0/l0_numbers.py` writes `lesson0/l0.json` and `22_js_l0_data.js`.
-- **Checks**: `lesson0/check_lesson.py` (tables, code, output, every decimal), `lesson0/check_figs.mjs` (the figures), `../../../../html_utils/term_order.py`; the older checks (`check_read.mjs`, `check_stages.mjs`, `read/`, `defaults/`; the lab and debug checks went to lesson 11) now open the Advanced tab and ignore the buddy's failed fetch of its index from a local file.
+- **Checks**: `lesson0/check_lesson.py` (tables, code, output, every decimal), `lesson0/check_figs.mjs` (the figures), `../../../../html_utils/term_order.py`.
 
 **Review (2026-12-22)**, two rounds; raw reports in `review/2026-12-22_*`.
 
