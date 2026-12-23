@@ -1,9 +1,10 @@
 <div class="s3sp"><div class="s3R"><div id="stg-filt"></div></div><div class="s3L">
 <section id="rd-s10">
-<h2>10. Filtered search in pgvector</h2>
+<h2>A10. Filtered search in pgvector</h2>
+<p class="was">This was section 10 of the page "Search and vector databases". It extends section 7, "The filter", with times on 522,931 questions.</p>
 <p>Real queries carry conditions: "nearest questions <b>from this workspace</b>". An ANN index orders by distance only and knows nothing of <code>tenant_id</code>. The general strategies (post-filter, pre-filter, filter-aware graphs such as ACORN) and where each breaks are {{Vector indexes from the inside|n:3f85c17b0d0d81f29707c130b2ebcfb1}}'s section 9; in pgvector they come down to three choices:</p>
 <ul class="tight">
-<li><b>Post-filter</b> (the default before 0.8.0, and with iterative scans off): the index returns its <code>ef_search</code> candidates, then <code>WHERE</code> drops the rest. If the condition keeps 1% of rows, the 40 candidates of a default scan hold on average 0.4 matching rows ({{pgvector README, Filtering|https://github.com/pgvector/pgvector#filtering}}).</li>
+<li><b>Post-filter</b> (the only way before 0.8.0, still the default in every 0.8 release, and since 1.0.0 only with iterative scans switched off): the index returns its <code>ef_search</code> candidates, then <code>WHERE</code> drops the rest. If the condition keeps 1% of rows, the 40 candidates of a default scan hold on average 0.4 matching rows ({{pgvector README, Filtering|https://github.com/pgvector/pgvector#filtering}}).</li>
 <li><b>Pre-filter</b>: a B-tree finds the matching rows, then exact distances over just those; exact and fast when the filter is selective, a scan of most of the table when it is not.</li>
 <li><b>Filter during the search</b>: pgvector 0.8.0 (2024-10-30) added <dfn id="g-iter">iterative index scans</dfn>: <code>hnsw.iterative_scan = strict_order</code> or <code>relaxed_order</code> resumes the scan until enough rows pass, up to <code>hnsw.max_scan_tuples</code> (20,000 by default).</li>
 </ul>
@@ -19,7 +20,7 @@
 </div></div>
 <div class="s3sp"><div class="s3L">
 <section id="rd-s10b">
-<div class="co"><div class="t">What to do in pgvector</div><ul class="tight"><li>Turn on iterative scans for any filtered vector query: <code>SET hnsw.iterative_scan = relaxed_order;</code> (wrap in a materialised CTE and re-sort if exact order matters, as the README shows).</li><li>Keep a B-tree on the filter column, but do not trust the planner to use it: with both indexes present and iterative scans off, it chose HNSW for the 1% filter on every query and returned @@plan_rows@@ rows on average (<code>EXPLAIN ANALYZE</code>: <i>Rows Removed by Filter: 41</i>, <i>rows=0</i>) <span class="meas">measured</span>. The planner does not know the index scan stops at ef_search candidates. Check the plan, and force the pre-filter with a materialised CTE when you know the filter is selective.</li><li>For a few large tenants, a <b>partial index</b> per tenant (<code>CREATE INDEX ... WHERE tenant_id = 7</code>); for many, <b>list partitioning</b> by tenant so each partition has its own small index. The README notes that a shared index lets one tenant's vectors affect another's recall and speed.</li></ul></div>
+<div class="co"><div class="t">What to do in pgvector</div><ul class="tight"><li>Before pgvector 1.0.0, turn on iterative scans for any filtered vector query: <code>SET hnsw.iterative_scan = relaxed_order;</code>. Since 1.0.0 (2026-12-08) <code>strict_order</code> is on for HNSW without asking, and <code>relaxed_order</code> remains a choice (wrap in a materialised CTE and re-sort if exact order matters, as the README shows).</li><li>Keep a B-tree on the filter column, but do not trust the planner to use it: with both indexes present and iterative scans off, it chose HNSW for the 1% filter on every query and returned @@plan_rows@@ rows on average (<code>EXPLAIN ANALYZE</code>: <i>Rows Removed by Filter: 41</i>, <i>rows=0</i>) <span class="meas">measured</span>. The planner does not know the index scan stops at ef_search candidates. Check the plan, and force the pre-filter with a materialised CTE when you know the filter is selective.</li><li>For a few large tenants, a <b>partial index</b> per tenant (<code>CREATE INDEX ... WHERE tenant_id = 7</code>); for many, <b>list partitioning</b> by tenant so each partition has its own small index. The README notes that a shared index lets one tenant's vectors affect another's recall and speed.</li></ul></div>
 </section>
 </div>
 <div class="s3R"><div class="s3side"><figure class="fig"><p class="ft">Post-filtering a 1% filter returns almost nothing; iterative scans and pre-filtering fix it at different prices</p>
@@ -32,9 +33,32 @@
 </details>
 </section>
 
+<section id="rd-s10d">
+<h3>Other ways: an index for one owner, a part for each owner</h3>
+<p>This continues section 7 with its 100,000 passages and three users: Lucia has 100, Emma 1,000, Karim 10,000. The averages over 500 questions, with the right ones among the ten:</p>
+<div class="tw"><table class="sw-t"><thead><tr><th>pages, and right ones of 10</th><th class="n">Lucia</th><th class="n">Emma</th><th class="n">Karim</th></tr></thead><tbody>
+<tr><td>stop after 40</td><td class="n">1,134; 0.05</td><td class="n">1,134; 0.38</td><td class="n">1,134; 3.9</td></tr>
+<tr><td>go on searching</td><td class="n">31,956; 7.8</td><td class="n">14,406; 8.9</td><td class="n">2,814; 8.0</td></tr>
+<tr><td>first the owner</td><td class="n">102; 10</td><td class="n">987; 10</td><td class="n">8,623; 10</td></tr>
+<tr><td>a part for each owner</td><td class="n">102; 10</td><td class="n">256; 10</td><td class="n">914; 9.6</td></tr>
+</tbody></table></div>
+<p><b>Why does Karim get fewer right ones than Emma?</b> By default (<code>strict_order</code>) a passage that turns up late, nearer than one already handed over, is thrown away. <code>SET hnsw.iterative_scan = relaxed_order;</code> hands it over too, slightly out of order. Then Karim gets 9.0 right ones and Emma 9.7, for no more pages. Emma's search also goes on for longer and catches more of what it first missed. Lucia's searches ran into a limit; they then hand over what they have seen.</p>
+<p><b>Why not one index on both columns?</b> {{Pages and B-tree indexes|n:3cd5c17b0d0d8102bc1fd11b22606e1a}} had one for "this user, newest first". With <code>(user_id, embedding vector_cosine_ops)</code> the server says <code>ERROR:  @@OUT steps|two columns@@</code>. There the second column had one order, the same for every query. "Near" has none: it depends on the question. Two other ways come close, if a few users are large:</p>
+<ul>
+<li>A <b>partial index</b> holds only the rows of one WHERE, so make one for each large user: <code>CREATE INDEX ... USING hnsw (embedding vector_cosine_ops) WHERE user_id = 2</code>. For Karim: 9.6 right ones, 914 pages. The server uses it only when it sees the value 2 while it plans; a plan made once for any value of <code>$1</code> cannot.</li>
+<li><b>Partitions</b> cut the table itself into parts by <code>user_id</code>, and the server opens only the part it needs. We made a part for Karim, one for Emma and one for the rest, each with a small vector index and an index on <code>user_id</code>. Only Karim's search used the vector index, so only his is approximate. Emma's read her whole part, and Lucia's found her 100 rows in the part "rest" through the index on <code>user_id</code>; both then compared exactly.</li>
+</ul>
+<p><b>Who chooses the way?</b> If both indexes exist, the planner compares its prices. For Lucia and Karim it took the cheaper way. For Emma it took the vector index: 14,406 pages instead of 987. It expects far too few pages for each passage that the index looks at, because the walk jumps about: on average 937 passages took 14,406 pages, about 15 each. You can force the order with a named step that the server must finish first:</p>
+<pre class="sw-code">WITH mine AS MATERIALIZED (
+  SELECT id, embedding FROM passages WHERE user_id = 1
+)
+SELECT id FROM mine ORDER BY embedding &lt;=&gt; $1 LIMIT 10;</pre>
+</section>
+
 <div class="s3sp"><div class="s3L">
 <section id="rd-s11">
-<h2>11. Hybrid search inside one database</h2>
+<h2>A11. Hybrid search inside one database</h2>
+<p class="was">This was section 11 of the page "Search and vector databases". It extends section 8, "Hybrid search", with measured quality.</p>
 <p>BM25 misses paraphrases ("stock" for "share"); vectors miss exact identifiers and rare names. The two scores cannot be added (a BM25 of 12.3 and a cosine of 0.81 are on unrelated scales), so the usual merge is <dfn id="g-rrf">reciprocal rank fusion (RRF)</dfn> ({{Cormack, Clarke and Buettcher, SIGIR 2009|http://cormack.uwaterloo.ca/cormacksigir09-rrf.pdf}}): each document scores &Sigma; 1 / (k + rank) over the lists it appears in, with k = 60. Why that works, what it throws away and the score-fusion family it competes with are {{The retrieval pipeline|n:3c65c17b0d0d819899fde889e1e8b782}}'s (section 4). This section measures it in Postgres, on 1,000 Quora test questions and all 300 SciFact claims over 5,183 scientific abstracts (the set the evaluation page uses), top 100 from each retriever. <b>Predict</b>: does fusion beat the better single retriever on both?</p>
 </section>
 </div>
@@ -42,7 +66,7 @@
 <div class="rd-svg" id="svHyb"></div>
 <figcaption>nDCG@10 <span class="meas">measured</span>. On Quora vectors beat BM25 (@@vec_q@@ against @@bm25_q@@) and fusion landed between them (@@hyb_q@@); on SciFact BM25 beat vectors (@@s_bm25@@ against @@s_vec@@) and fusion beat both (@@s_hyb@@). Requiring every word left @@q_and_empty@@% of Quora questions with no lexical match at all. Measure on your own labelled set before adopting hybrid.</figcaption></figure></div></div></div>
 <section id="rd-s11b">
-<p><b>The SQL you would deploy</b> is one statement (the pattern of {{pgvector-python's RRF example|https://github.com/pgvector/pgvector-python/blob/master/examples/hybrid_search/rrf.py}}). Its lexical half ranks by <code>ts_rank</code>, so it inherits section 4's weakness; it scored @@q_rrf_sql@@ on Quora at @@rrf_sql_p50@@ ms median <span class="meas">measured</span>:</p>
+<p><b>The SQL you would deploy</b> is one statement (the pattern of {{pgvector-python's RRF example|https://github.com/pgvector/pgvector-python/blob/master/examples/hybrid_search/rrf.py}}). Its lexical half ranks by <code>ts_rank</code>, so it inherits A4's weakness; it scored @@q_rrf_sql@@ on Quora at @@rrf_sql_p50@@ ms median <span class="meas">measured</span>:</p>
 <pre class="sql"><span class="k">WITH</span> lex <span class="k">AS</span> (
   <span class="k">SELECT</span> id, row_number() <span class="k">OVER</span> (<span class="k">ORDER BY</span> ts_rank(tsv, query) <span class="k">DESC</span>) <span class="k">AS</span> r
   <span class="k">FROM</span> q, websearch_to_tsquery('english', $1) query

@@ -1,49 +1,110 @@
-<div class="s3sp"><div class="s3L"><section id="rd-s2">
-<h2>2. From text to terms</h2>
-<p>Before text can be indexed it is cut into the units a search compares: <dfn id="g-analysis">analysis</dfn> (Lucene's word; Postgres says a parser plus dictionaries). It runs twice, when a document is stored and when a query arrives, and if the two runs differ nothing matches. The figure beside this text puts the running question through PostgreSQL 18.6's English configuration, read from its <code>ts_debug</code> output <span class="meas">measured</span>.</p>
-
-<p>Postgres stores the result as a <dfn id="g-tsvector">tsvector</dfn>, sorted lexemes with word positions, and turns a query into a <dfn id="g-tsquery">tsquery</dfn> by the same rules, with <code>&amp;</code> (and), <code>|</code> (or), <code>!</code> (not) and <code>&lt;-&gt;</code> (followed by): <code>plainto_tsquery('english', 'how do I invest in the share market')</code> gives <code class="fx" id="tsPlain"></code>, every remaining word required.</p>
-<div class="co warn"><div class="t">The language setting is a silent default</div>Postgres picks the configuration from <code>default_text_search_config</code>, which initdb sets from the server's locale; the built-in fallback is <code>simple</code>, which lower-cases but neither stems nor drops stop words ({{PostgreSQL docs, 12.1 and 19.11|https://www.postgresql.org/docs/18/textsearch-intro.html}}). Name the configuration in both index and query (<code>to_tsvector('english', body)</code>): an index built under one configuration is not used by a query written under another.</div>
-<details class="depth"><summary>Tokens, normalising, lemmatisation, and a full ts_debug table</summary>
-<p><dfn id="g-token">Tokens</dfn> are usually words and numbers, with punctuation-aware pieces (an email address, a hyphenated word, a URL); normalising lower-cases and often strips accents. <dfn id="g-lemma">Lemmatisation</dfn> instead looks words up in a dictionary to return the real base form ("better" to "good"); it is slower and language-specific ({{Manning, Raghavan and Schuetze, section 2.2.4|https://nlp.stanford.edu/IR-book/html/htmledition/stemming-and-lemmatization-1.html}}). A stored question with a hyphenated name, as <code>ts_debug</code> prints it: the hyphenated word is kept whole and as its parts.</p>
-<div class="tw" id="tsDebug"></div>
-<p>Stored as <code class="fx" id="tsVec"></code>.</p>
-</details>
-</section></div>
-<div class="s3R"><div class="s3side"><figure class="fig card"><p class="ft">Seven words become three lexemes: stop words vanish, endings are cut</p>
-<div class="rd-svg" id="svAnal"></div>
-<figcaption><dfn id="g-stop">Stop words</dfn> ("how", "do", "i", "in") appear in almost every text and are dropped: Postgres's <code>english.stop</code> list has 127. A <dfn id="g-stem">stemmer</dfn> cuts endings by rule so "investing" and "invests" become one <dfn id="g-lexeme">lexeme</dfn>, <code>invest</code> (the classic is {{Porter (1980)|https://tartarus.org/martin/PorterStemmer/}}, now its successor Snowball); it can produce non-words ("stori" for "story").</figcaption></figure></div></div></div>
-
-<div class="s3sp"><div class="s3R"><div id="stg-inv"></div></div><div class="s3L">
-<section id="rd-s3">
-<h2>3. The inverted index, built step by step</h2>
-<p>An <dfn id="g-inv">inverted index</dfn> is the index at the back of a book: a <b>dictionary</b> of every term and, for each, a <dfn id="g-postings">postings list</dfn>, the sorted ids of the documents that contain it, usually with how often (term frequency) and where (positions). "Inverted" because a document maps to its words and the index maps each word back. The figure builds one for six real questions (rows are lexemes, columns are questions, a block's height is the term frequency), answers the running query, then runs the same query without an index.</p>
-<ol class="sx" id="sx-inv">
-<li><b>Six stored questions, an empty index.</b> The questions stand at the back; the index in front will map every word to the list of questions that contain it, its postings list. On the whole table that dictionary held @@lexemes@@ distinct lexemes.</li>
-<li><b>Add question 1.</b> Postgres turns the text into lexemes (lower case, stop words such as "how", "do", "i", "in", "the" dropped, endings stemmed). Each lexeme gets this question's number appended to its postings list, with the word positions (for phrase queries): "step" occurs twice, so its block is twice as tall.</li>
-<li><b>Add questions 2 to 6.</b> Each question appends one entry per lexeme. "market" is in five questions, the Kohinoor question adds six lexemes no other question has; the postings lists stay sorted by question number.</li>
-<li><b>The query is tokenised the same way.</b> "How do I start investing in shares?" becomes the lexemes <code>invest</code>, <code>share</code> and <code>start</code>. The same tokeniser must run at index time and at query time, or nothing matches.</li>
-<li><b>Look up three postings lists, never the texts.</b> Each query lexeme is one lookup in the sorted dictionary; its postings list names the matching questions directly (questions 1 to 5). Question 6 is in no list and is never read.</li>
-<li><b>Rank the matches.</b> A question can match one lexeme or several. Ranking (BM25, next section, with k<sub>1</sub> 1.2 and b 0.75) orders them: questions 2 and 4 at 1.54, then 1 at 1.15, 5 at 0.87, 3 at 0.77.</li>
-<li><b>No index: <code>LIKE '%invest%'</code>.</b> Without an inverted index the database must read every stored text and look for the substring, character by character. A substring test also knows nothing about words: "invest" matches "investing" only because it is a prefix; "shares" would not match "share".</li>
-</ol>
-<p class="small mute">Lexemes and positions printed by Postgres <code>to_tsvector('english', ...)</code> for six real Quora questions <span class="meas">measured</span>; the last step but one ranks with the BM25 formula of section 4.</p>
-<details class="depth"><summary>The same index as text: lexeme, then postings (question:positions)</summary>
-<div class="tw nomin" id="invTab"></div>
-</details>
-</section>
-</div></div>
 <div class="s3sp"><div class="s3L">
-<section id="rd-s3b">
-<p><b>Predict, then look:</b> on the whole table, how much faster is the GIN lookup for "diamond" than a scan with <code>ILIKE '%diamond%'</code>: ten times, a hundred, a thousand?</p>
-
-<p>Postgres keeps postings in a <dfn id="g-gin">GIN</dfn> (generalized inverted) index, "the preferred text search index type" ({{PostgreSQL docs, 12.9|https://www.postgresql.org/docs/18/textsearch-indexes.html}}). On the 522,931 rows, the stored <code>tsvector</code> column took @@add_tsv_s@@ s and @@tsv_mb@@ MB to add, and the GIN index @@gin_s@@ s and @@gin_mb@@ MB for @@lexemes@@ distinct lexemes <span class="meas">measured</span>. The cost moves to writes: every insert adds an entry to the postings list of each of its words, which GIN softens with a pending list merged later ({{Pages and B-tree indexes|n:3cd5c17b0d0d8102bc1fd11b22606e1a}} owns GIN's pending list and fastupdate).</p>
-<details class="depth"><summary>How engines store postings: gaps, skip data, GIN's posting trees, GiST, and why Lucene looks like an LSM-tree</summary>
-<p>Ids in a postings list are sorted, so engines store the gaps between them (5, 9, 12 becomes 5, 4, 3) in as few bits as each gap needs; common words compress best. Lucene adds skip data so an AND query can jump through a long list instead of reading it all ({{Lucene postings format|https://lucene.apache.org/core/10_5_0/core/org/apache/lucene/codecs/lucene104/package-summary.html}}). Postgres's GIN is a B-tree over the terms whose leaf entries hold the posting list, or a pointer to a posting tree when the list is long. GiST can also index a <code>tsvector</code>, but it stores a fixed-size signature per document, so it is lossy and every hit must be rechecked.</p>
-<p>Lucene never edits an index file in place: new documents go to a new small segment, deletes are marks, and segments are merged in the background, the write pattern of the LSM-trees taught on {{Pages and B-tree indexes|n:3cd5c17b0d0d8102bc1fd11b22606e1a}}. Section 6 steps through it.</p>
-</details>
+<section id="sw-rank">
+<h2><span class="num">4</span>The order of the hits: ts_rank and BM25</h2>
+<p class="sw-def"><b>Ranking</b> gives each hit a number, so that the best can come first.</p>
+<p>Nobody reads 9,985 messages. PostgreSQL's own number is <code>ts_rank</code>. A customer writes about money and an error; we search for either word:</p>
+<pre class="sw-code">SELECT id, round(ts_rank(to_tsvector('english', body), query)::numeric, 4) AS rank, body
+FROM inbox, to_tsquery('english', 'money | error') AS query
+WHERE to_tsvector('english', body) &#64;&#64; query ORDER BY rank DESC, id;</pre>
+<pre class="sw-code sw-out">@@OUT steps|rank@@</pre>
+<p class="small">A function may stand in <code>FROM</code>: its result, here the question, is used like a table with one row. And <code>::numeric</code> changes the type of a value (a <b>cast</b>), so that <code>round</code> can cut it to 4 places.</p>
+<p>The number itself means nothing; only the order counts. Here all four are equal. Yet "error" is in three of our six messages and "money" in only one, so a hit on "money" tells us more. <code>ts_rank</code> cannot know that. It looks only at the <b>one row</b> in front of it: how often do the words stand there?</p>
+<p>The usual ranking of search engines, <b>BM25</b>, also asks how rare a word is in <b>all</b> texts, and how long this text is. It would put message 7 first. The {{retrieval course|n:43f5c17b0d0d819a83bcc67675331238}} works it out by hand. PostgreSQL 18 has no BM25 built in; there are extensions for it (Advanced, {{A4 and A6|#t-adv}}). In section 8 we measure how much this matters.</p>
+<h3>Typing errors</h3>
+<p>"refudn" finds nothing, because no message has that word. The extension <code>pg_trgm</code>, which comes with PostgreSQL, compares pieces of three letters instead ("trigrams"; it adds spaces at the ends):</p>
+<pre class="sw-code">CREATE EXTENSION pg_trgm;
+SELECT show_trgm('refund') AS refund, show_trgm('refudn') AS refudn,
+       similarity('refund', 'refudn');</pre>
+<pre class="sw-code sw-out">@@OUT small|trgm@@</pre>
+<p>Each word has 7 pieces. They share 4: two at the beginning with spaces, <code>efu</code> and <code>ref</code>. Together there are 7 + 7 - 4 = 10 different ones, and 4 ÷ 10 = 0.4. Very different words share none and get 0. Compare the typed word with a <b>list of the words</b> in your texts, not with whole messages, take the most similar one, and offer "Did you mean refund?".</p>
+<details class="sw-why"><summary>Can pg_trgm also make ILIKE '%refund%' fast?</summary><p>Yes: a GIN index over the three-letter pieces (<code>USING gin (body gin_trgm_ops)</code>) brought the first query of this lesson from 158,069 pages to 9,737. But it is large, 85,758 pages against 12,090 for the word index, and "money back" stays unfound.</p></details>
 </section>
-</div>
-<div class="s3R"><div class="s3side"><figure class="fig card"><p class="ft">The index reads a few postings; the scan reads all 522,931 texts (about a thousand times slower)</p>
-<div class="rd-svg" id="svLike"></div>
-<figcaption>Counting questions that mention "diamond" <span class="meas">measured</span>. The answers differ by one row because a substring is not a word: <code>ILIKE</code> (@@like_rows@@ rows) also matched "TheDiamondMinecart", a channel name the tokeniser keeps as one word; full-text (@@fts_rows@@) matches "diamonds" too, by stemming. A trigram index (section 5) is how to make arbitrary <code>LIKE '%...%'</code> fast when you truly need substrings.</figcaption></figure></div></div></div>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sw-ttl">What ts_rank does not see</div>
+<div class="sw-fig" id="sw-rankf"></div>
+<p class="sw-cap">Each square is one of the six messages; full: it has the word. "money" is the rarer one, so it says more. The number that <code>ts_rank</code> gives to a hit is the same for both.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sw-mean">
+<h2><span class="num">5</span>Search by meaning: near vectors, similar texts</h2>
+<p class="sw-def">An <b>embedding</b> is a list of numbers that a model makes from a text, so that texts with similar meaning get lists that lie near each other.</p>
+<p>The second fault is still there. Support could add "money back" to the search, but 5,154 more messages say "The money is on its way back to you" and contain neither phrase. With words you find only what you thought of.</p>
+<p>So we let a model compare the meaning. We use a small open one, all-MiniLM-L6-v2. It makes 384 numbers from a text. (It reads about the first 200 words, 256 tokens, and ignores the rest. Longer texts are split into passages first.) It runs on a laptop without a GPU. How it learns is in {{Embedding models|n:3c65c17b0d0d81508f99e1fa78c2bb41}}. The database does not make the numbers: <b>your program calls the model, and the database keeps the result.</b> So when a text is edited, your program must make its vector again; the database will not notice.</p>
+<p>The type for it comes with the extension <b>pgvector</b>, which is not part of PostgreSQL itself; look whether your managed database offers it:</p>
+<pre class="sw-code">CREATE EXTENSION vector;
+ALTER TABLE inbox ADD COLUMN embedding vector(384);</pre>
+<p>The program fills the column and then asks for the three messages nearest to "refund":</p>
+<pre class="sw-code">@@FILE search.py@@</pre>
+<pre class="sw-code sw-out">@@OUT search.py|out@@</pre>
+<p>The new part is <code>ORDER BY embedding &lt;=&gt; ... LIMIT 3</code>. The operator <code>&lt;=&gt;</code> is the <b>cosine distance</b>: 0 when two lists point in the same direction, 1 at a right angle, 2 when they are opposite. So the query says: order by distance, take the first three.</p>
+<p>"Can I get my money back?" is second, with 0.404, although it has no word of the search. The drawing shows all six: the question about Welsh is far away, at 0.978. The second fault is repaired too.</p>
+<h3>Where words win</h3>
+<p>Now search for <code>error E4012</code>; choose it in the drawing. The nearest message is 11, "What does error <b>E4021</b> mean?", with 0.143; the right ones follow, 9 with 0.276 and 10 with 0.436. So the first hit is the wrong error. For the model the two codes look almost alike; they are about the same thing. The search by words finds exactly the two messages with E4012.</p>
+<p>A good first guess: <b>words for exact names and codes, meaning for questions in somebody's own words.</b> Test it on your own texts. {{The retrieval pipeline|n:3c65c17b0d0d819899fde889e1e8b782}} measured questions with identifiers in them where the vectors of another model won, 0.707 against 0.666 (a score up to 1 for the order of the hits).</p>
+<div class="sw-chk"><b>Check yourself.</b> <code>ORDER BY embedding &lt;=&gt; ... LIMIT 3</code> for "refund" gives three messages. How many does it give for "What is the weather?"<details><summary>Answer</summary><p>Also three. Something is always nearest. A search by meaning has no "nothing found"; the distance is the only sign that the hits are bad. From which distance on? No number fits every model and every text: look at searches of your own.</p></details></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sw-ttl">Found by meaning</div>
+<div class="seg" id="sw-m-seg"><button data-m="refund" class="on">refund</button><button data-m="error E4012">error E4012</button></div>
+<div class="sw-fig" id="sw-six-m"></div>
+<p class="sw-cap">The same six messages. The bar is the distance to the search text: a short bar means a similar meaning. Marked: the nearest three.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sw-vec">
+<h2><span class="num">6</span>The vector index: fewer pages, but it may miss some</h2>
+<p class="sw-def">A <b>vector index</b> finds near vectors without comparing all of them. It is <b>approximate</b>: it may miss some of the true nearest.</p>
+<p>For this we need real texts. The table <code>passages</code> has 100,000: first paragraphs of Wikipedia articles, saved by our users as notes. The questions come from a public test set.</p>
+<pre class="sw-code">CREATE TABLE passages (
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, body TEXT NOT NULL,
+  embedding vector(384) STORAGE MAIN NOT NULL);
+<span class="c">-- MAIN: keep it in the row</span></pre>
+<details class="sw-why"><summary>What does STORAGE MAIN do?</summary><p>PostgreSQL likes to move long values out of a row into a side table. For many rows that would be the vector, and a search through all rows then visited 70,396 pages. <code>STORAGE MAIN</code> asks it to keep the vector in the row: 25,024 pages.</p></details>
+<p>Without an index the server computes the distance to every one of the 100,000 vectors. It visits all 25,024 pages of the table. The answer is exact.</p>
+<pre class="sw-code">CREATE INDEX CONCURRENTLY passages_embedding
+ON passages USING hnsw (embedding vector_cosine_ops);
+<span class="c">-- vector_cosine_ops: for &lt;=&gt;, the cosine distance</span></pre>
+<p><b>HNSW</b> is the usual kind of vector index: a net (a graph) in which each vector is linked to some near ones. Here the index takes 25,001 pages and the table 25,024, because each holds all the vectors.</p>
+<h3>One walk through a small net</h3>
+<p>The drawing has 8 vectors as points, A to H, and the question. We want the nearest 3. The search keeps a <b>candidate list</b>: the nearest vectors found so far, here at most 3. It always <b>opens</b> the nearest one that is not opened yet: it compares the question with the vectors linked to it. It begins at a fixed vector, here A.</p>
+<div class="tw"><table class="sw-t"><thead><tr><th>open</th><th>new, with distance</th><th>the list after it</th></tr></thead><tbody>
+<tr><td>start</td><td>A 3.8</td><td>A</td></tr>
+<tr><td>A</td><td>B 2.7, C 2.9</td><td>B, C, A</td></tr>
+<tr><td>B</td><td>D 2.0, E 2.8</td><td>D, B, E (C and A drop out)</td></tr>
+<tr><td>D</td><td>F 1.8</td><td>F, D, B</td></tr>
+<tr><td>F</td><td>G 2.3</td><td>F, D, G</td></tr>
+<tr><td>G</td><td>nothing new</td><td>F, D, G: all opened, stop</td></tr>
+</tbody></table></div>
+<p>The answer is F, D, G. But the nearest of all is H, at 1.4. Only C has a link to H, and C dropped out before it was opened. <b>A near vector is missed when none of the vectors that were opened links to it.</b></p>
+<p>The real net is the same, only larger: up to 32 links for each vector and a list of 40. How it is built is in {{Vector indexes from the inside|n:3f85c17b0d0d81f29707c130b2ebcfb1}}. So a list of 40 does not mean 40 comparisons. On average 949 vectors are compared, and each is a visit to its page. 43 of them are opened, and that is one more visit each, now to read the links. With 92 visits to get near the question first (through small extra nets above this one) and 11 for the start and the ten rows, that makes 949 + 43 + 92 + 11 = 1,095 pages.</p>
+<h3>What "may miss some" means, for one question</h3>
+<p>"How long is the tidal estuary in which Branford is a shoreline town?" We asked for the ten nearest passages twice, once by comparing all and once through the index:</p>
+<div class="tw"><table class="sw-t"><thead><tr><th></th><th>ids of the ten</th><th class="n">pages</th></tr></thead><tbody>
+<tr><td>exact</td><td>79499, <b>40018</b>, 49583, 20126, 43368, 82565, 51644, 87822, 16894, 70367</td><td class="n">25,024</td></tr>
+<tr><td>index</td><td>79499, 49583, 20126, 43368, 82565, 51644, 87822, 16894, 70367, 95464</td><td class="n">1,229</td></tr>
+</tbody></table></div>
+<p>The index missed 40018, the second nearest, and gave 95464 in its place. It found 9 of the true ten. That share is called <b>ANN recall@10</b> (ANN: approximate nearest neighbours): here 9 ÷ 10 = 0.9.</p>
+<h3>You choose how careful it is</h3>
+<p>The setting <code>hnsw.ef_search</code> is the length of the candidate list, 40 by default. A longer list opens more vectors: more pages, fewer misses. The average over 500 questions:</p>
+<div class="tw"><table class="sw-t"><thead><tr><th><code>hnsw.ef_search</code></th><th class="n">pages for one search</th><th class="n">ANN recall@10</th></tr></thead><tbody>
+<tr><td>10</td><td class="n">about 470</td><td class="n">0.68</td></tr>
+<tr class="on"><td>40, the default</td><td class="n">about 1,100</td><td class="n">0.89</td></tr>
+<tr><td>100</td><td class="n">about 2,200</td><td class="n">0.96</td></tr>
+<tr><td>200</td><td class="n">about 3,800</td><td class="n">0.98</td></tr>
+<tr><td>400</td><td class="n">about 6,500</td><td class="n">0.99</td></tr>
+<tr><td>no index, exact</td><td class="n">25,024</td><td class="n">1</td></tr>
+</tbody></table></div>
+<p>With the default we visit about 4% of the pages and miss about one of ten. The numbers belong to our texts and this model: measure your own by comparing with the exact answer.</p>
+<p class="small"><code>SET hnsw.ef_search = 100;</code> holds for the current connection. If your <code>LIMIT</code> is larger than the list, pgvector goes on searching since version 1.0; before, you got at most 40 rows.</p>
+<div class="sw-recap"><div class="k">So far</div><p>A search by meaning orders by distance. Exact, it reads everything; a vector index reads far less and may miss some. <b>Next:</b> a search only in Emma's own passages.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sw-ttl">Eight vectors, their links, and the walk</div>
+<div class="sw-fig" id="sw-walkf"></div>
+<p class="sw-cap">The cross is the question. The numbers show the order in which vectors were opened. Marked: the three found. H, nearer than all of them, was never seen.</p>
+</div><div class="card">
+<div class="sw-ttl">What a more careful search costs</div>
+<div class="sw-fig" id="sw-recf"></div>
+<p class="sw-cap">Each point is one setting: the length of the candidate list. To the right more pages, upwards fewer misses. The first steps up are cheap, the last ones expensive.</p>
+</div></div></div></div>

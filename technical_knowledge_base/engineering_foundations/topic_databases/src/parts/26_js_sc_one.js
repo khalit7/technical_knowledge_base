@@ -45,7 +45,7 @@
       [.2,2].forEach(x=>{R.quad([[x-.75,.002,-3.75],[x+.75,.002,-3.75],[x+.75,.002,-2.65],[x-.75,.002,-2.65]],{fill:false,ec:P.c5,dash:[5,4],lw:1.3,a:o});R.box([x,0,-3.2],[1.3,.9,1],{fill:mix(P.paper,P.c5,.15),a:o*.25,shadow:false})});
       R.label([1.1,.9,-3.2],narrow?'Scaling':'more machines: Scaling a database',{fs:12,b:1,c:P.c5,a:o,dy:-14});
       lab([PX,0,.75],'SQL · Transactions · Storage engines',P.c1,16);lab([PX,0,.75],'Query planning · Running Postgres',P.c1,32);
-      lab([AX,.5,-2.3],'Caching · NoSQL in practice',P.c4,-30);lab([RX,0,-1.1],'Search and vector databases',P.c6,16);lab([RX,0,1.95],'Analytics',P.c3,16)}
+      lab([AX,.5,-2.3],'Caching · NoSQL',P.c4,-30);lab([RX,0,-1.1],'Search in a database',P.c6,16);lab([RX,0,1.95],'Analytics',P.c3,16)}
   }
   const full={cam:[.42,.62],bounds:[[-4.4,0,-3.8],[4.4,1.7,2.4]]};
   S3.stage({id:'stg-one',list:'sx-one',fig:'Fig. 1 · one product, three moments',cam:full.cam,bounds:full.bounds,aspect:.6,dur:1500,hold:4800,draw,

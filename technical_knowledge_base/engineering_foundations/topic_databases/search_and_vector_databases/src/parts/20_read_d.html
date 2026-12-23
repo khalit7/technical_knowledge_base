@@ -1,38 +1,69 @@
-<div class="s3sp"><div class="s3R"><div id="stg-es"></div></div><div class="s3L">
-<section id="rd-s6">
-<h2>6. Search engines: freshness, segments and reindexing</h2>
-<p>Most large search deployments use a separate <b>search engine</b> built on Apache Lucene, a Java library of inverted indexes, BM25 and, since 9.0 (2021-12-07), HNSW vector search. <b>Elasticsearch</b> and its fork <b>OpenSearch</b> wrap it in a distributed JSON server. What surprises people coming from Postgres is the write path: a write is durable at once but searchable only later. The figure steps one document through a shard.</p>
-<ol class="sx" id="sx-es">
-<li><b>An empty shard.</b> Three places matter: an in-memory buffer, the translog on disk, and immutable segments, each a small complete inverted index. Only segments are searched.</li>
-<li><b>Index d1: buffered and logged.</b> The document is analysed into the buffer and appended to the translog, which is fsynced before the write is acknowledged (<code>index.translog.durability: request</code>), the same idea as Postgres's write-ahead log. It is durable now, but no search can find it.</li>
-<li><b>More writes, still invisible.</b> d2 and d3 arrive. A search sent now returns none of the three: they are not in any segment yet.</li>
-<li><b>Refresh (every 1 s by default): a new segment.</b> The buffer is written as a new immutable segment, S1, and opened for search. This is near real-time: a write appears about a second after it was acknowledged. Refresh runs only on shards searched in the last 30 seconds.</li>
-<li><b>Update d2: a delete mark plus a new document.</b> Segments are never edited. A delete only marks the document as dead in a per-segment bitset; an update is a delete plus a new document, so the old d2 is marked in S1 and the new version goes to the buffer. Until a merge, deleted documents still count in the idf statistics, so scores drift a little.</li>
-<li><b>Next refresh: a second segment.</b> A search reads every segment and merges the results: now S1 and S2. Many small segments mean many lookups per query.</li>
-<li><b>Background merge drops the dead document.</b> The merge policy (Lucene's default is the TieredMergePolicy) combines small segments into a bigger one, S3, and only now removes the deleted d2. The LSM-tree write pattern: write new files, merge later.</li>
-<li><b>Flush: a Lucene commit, the translog trimmed.</b> A flush fsyncs the segments in a Lucene commit, and the translog, no longer needed for recovery, starts again empty. After a crash, the shard replays only the translog written since the last commit.</li>
-</ol>
-<p class="small mute">The clock in the figure is <span class="ill">illustrative</span>; the defaults are Elastic's: {{index.refresh_interval|https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules}}, {{near real-time search|https://www.elastic.co/docs/manage-data/data-store/near-real-time-search}}, {{translog|https://www.elastic.co/docs/reference/elasticsearch/index-settings/translog}}.</p>
+<section id="sw-real">
+<h2>In a real system</h2>
+<div class="sw-ml"><div class="k">Search in one's own chats</div>
+<p>This is section 7. Most users have few messages, so "first the owner, then the exact distance" is right for nearly all of them. And <b>the filter is a matter of security before it is one of speed.</b> A forgotten <code>WHERE user_id = ...</code> gives no error; it shows one customer the text of another. Write it in one function that every search goes through, and test with two users that neither finds the other's rows.</p></div>
+<div class="sw-ml"><div class="k">Passages for an answer (RAG)</div>
+<p>RAG is short for retrieval-augmented generation: an assistant that answers from your documents first searches for passages and then puts them into the prompt. If the search returns nothing, or the wrong error code, the model may answer all the same, and it will sound right. So log how many rows each search returned, and look at the zeros. The whole path is {{the retrieval course|n:3c65c17b0d0d81b89145c37dfe8a3b0b}}.</p></div>
+<div class="sw-ml"><div class="k">Duplicates in evaluation data</div>
+<p>You suspect that a set of test questions asks many things twice. With one row and one vector for each question, ask for the nearest other one. We ran it on our passages, for the first 100 (leave out <code>a.id &lt;= 100</code> for all):</p>
+<pre class="sw-code">SELECT a.id, near.id AS other_id, near.distance
+FROM passages AS a
+CROSS JOIN LATERAL (
+  SELECT b.id, a.embedding &lt;=&gt; b.embedding AS distance
+  FROM passages AS b WHERE b.id &lt;&gt; a.id
+  ORDER BY a.embedding &lt;=&gt; b.embedding LIMIT 1
+) AS near
+WHERE a.id &lt;= 100
+ORDER BY near.distance LIMIT 20;</pre>
+<p><code>CROSS JOIN LATERAL</code> runs the inner query once for each row of <code>a</code> and puts its result beside that row. The nearest pair, at 0.113, were "Aliabad, Kaleybar" and "Aliabad, Naqadeh": two villages, not a duplicate. Very near is not the same. Read the pairs from the top and decide where they stop being the same. A miss matters here, so set <code>hnsw.ef_search</code> high or search exactly.</p></div>
 </section>
-</div></div>
-<section id="rd-s6b">
-<p>Three consequences follow. A write acknowledged now may not appear in a search for about a second: <b>near real-time</b>, where Postgres full-text is consistent with the last commit. An index is split into a fixed number of primary <b>shards</b> at creation (changing it needs the split or shrink APIs, {{docs|https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-indices-split}}), each copied to replicas that refresh independently, so two identical searches can briefly disagree: reads are <b>eventually consistent</b>. And <b>reindexing is routine</b>: an existing field's type or analyser cannot change in place, so you create a new index, copy every document with the Reindex API, and switch an alias ({{docs|https://www.elastic.co/docs/manage-data/data-store/mapping/update-mappings-examples}}; section 13 draws it).</p>
-<div class="co warn"><div class="t">Not a system of record</div>Elasticsearch has no multi-document transactions, and Jepsen's tests (2014 and 2015) lost acknowledged documents under network partitions; the advice that followed was to keep a separate primary database (the parent's {{Database atlas|n:3cd5c17b0d0d815d8841ec845f5f3324}} tab lists those findings). The normal design: Postgres holds the truth, changes flow to the engine by an outbox or change data capture ({{Streams and events|n:43e5c17b0d0d81a98a3febbb84097498}}), and the search index can always be rebuilt from Postgres.</div>
-<div class="tw"><table>
-<thead><tr><th>Choose</th><th>When</th><th>What you give up</th></tr></thead>
-<tbody>
-<tr><td><b>Postgres full-text</b> (tsvector, GIN)</td><td>Search over data already in Postgres, modest volume, filters and joins with business rows, results consistent with the last commit</td><td>BM25 (only ts_rank), typo tolerance beyond pg_trgm, facets at scale, depth of language analysis</td></tr>
-<tr><td><b>Elasticsearch / OpenSearch</b></td><td>Large volumes, logs, facets and aggregations, many languages, relevance tuning, horizontal scale</td><td>A second system to run and feed; about one second of staleness; reindexing on every mapping change</td></tr>
-<tr><td><b>Typesense / Meilisearch</b></td><td>Product or help-centre search-as-you-type that fits on one machine</td><td>Scale beyond one node's memory (Typesense); log analytics</td></tr>
-<tr><td><b>ParadeDB pg_search</b></td><td>BM25 quality while staying in Postgres</td><td>A young extension (0.x, AGPL); a heavier index to maintain on writes</td></tr>
+
+<section id="sw-end">
+<h2>Summary for later</h2>
+<p><b>The puzzle, answered.</b> <i>How can a database find a text without reading them all?</i> With an index that is sorted by the words inside the texts: 9,707 pages instead of 158,069. <i>And one that uses other words?</i> By comparing meaning: "Can I get my money back?" is the second nearest of six messages to "refund".</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<div class="tw"><table class="sw-t"><tbody>
+<tr><td><b>1 Why the B-tree does not help</b></td><td>It sorts texts by their first letters. A word in the middle has no place in that order.</td></tr>
+<tr><td><b>2 Full-text search</b></td><td><code>to_tsvector</code> makes a list of stems, <code>to_tsquery</code> shortens the question by the same rules, <code>&#64;&#64;</code> compares.</td></tr>
+<tr><td><b>3 The GIN index</b></td><td>For each word the list of its rows. Cheap to search; each new row brings one entry for each of its words, about 7 here.</td></tr>
+<tr><td><b>4 The order of the hits</b></td><td><code>ts_rank</code> looks at one row. BM25 also knows which words are rare, and PostgreSQL 18 does not have it built in.</td></tr>
+<tr><td><b>5 Search by meaning</b></td><td><code>ORDER BY embedding &lt;=&gt; $1 LIMIT 10</code>. Finds other words for the same thing; confuses E4012 with E4021.</td></tr>
+<tr><td><b>6 The vector index</b></td><td>Approximate. With the default, about 1,100 pages instead of 25,024 and an ANN recall@10 of 0.89.</td></tr>
+<tr><td><b>7 The filter</b></td><td>40 near ones, 1 in 100 is Emma's: 0.4 rows expected. Go on searching, or first the owner and then exactly. Compare the pages of both.</td></tr>
+<tr><td><b>8 Hybrid search</b></td><td>Add 1 ÷ (60 + place) from both lists. With any word wanted, 75% and 66% became 82% on our questions; BM25 alone reached 85%.</td></tr>
 </tbody></table></div>
-<details class="depth"><summary>The lighter engines and pg_search by design; licences (dated)</summary>
-<ul class="tight">
-<li><b>Typesense</b> (C++, GPL-3.0) "stores the entire search index in-memory" with a raw copy on disk ({{docs|https://typesense.org/docs/guide/system-requirements.html}}); no sharding, so one node's RAM caps the data. Built for search-as-you-type with typo tolerance out of the box.</li>
-<li><b>Meilisearch</b> (Rust, storage in LMDB, {{docs|https://www.meilisearch.com/docs/learn/engine/storage}}): licence "MIT AND BUSL-1.1", the enterprise parts (sharding first, v1.19, August 2025) source-available ({{LICENSE|https://github.com/meilisearch/meilisearch/blob/main/LICENSE}}). Typo-tolerant instant search; hybrid search stable since v1.13 (2025-02-17).</li>
-<li><b>ParadeDB pg_search</b>: a Postgres extension (not a fork) adding a real BM25 index, built on Tantivy, a Rust library modelled on Lucene; AGPL-3.0, Postgres 15 to 18 ({{GitHub|https://github.com/paradedb/paradedb}}). The way to get BM25 without a second system; check its maturity against your write load.</li>
-<li><b>Licences</b>: Elastic moved Elasticsearch from Apache 2.0 to SSPL and the Elastic License in January 2021; AWS forked 7.10.2 as OpenSearch (Apache 2.0, announced 2021-04-12); Elastic added AGPL as a third option on 2024-08-29 ({{Elastic blog|https://www.elastic.co/blog/elasticsearch-is-open-source-again}}).</li>
-</ul>
-<p>Versions are in the one dated table of section 12.</p>
-</details>
+<p class="sw-slogan">Words for what it says, vectors for what it means, and WHERE for who may see it.</p>
+<p><b>Which search, which index?</b></p>
+<div class="tw"><table class="sw-t"><thead><tr><th>the question</th><th>search</th><th>index</th></tr></thead><tbody>
+<tr><td>a name, a code, a word</td><td>full-text search</td><td>GIN on <code>to_tsvector(...)</code></td></tr>
+<tr><td>a part of a word, a typing error</td><td><code>ILIKE</code>, <code>similarity</code></td><td>GIN with <code>pg_trgm</code></td></tr>
+<tr><td>a question in own words</td><td>by meaning, or both merged</td><td>HNSW, and GIN for the words</td></tr>
+<tr><td>the same, in few rows of one user</td><td>by meaning, exact</td><td>B-tree on <code>user_id</code></td></tr>
+<tr><td>the same, in many rows of one user</td><td>by meaning, and go on searching</td><td>HNSW</td></tr>
+</tbody></table></div>
+<details class="sw-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="sw-t"><tbody>
+<tr><td>stem, stop word</td><td>the shortened form of a word; a word too common to be kept</td></tr>
+<tr><td><code>tsvector</code>, <code>tsquery</code></td><td>the list of a text's stems with their places; a question over stems</td></tr>
+<tr><td>GIN</td><td>PostgreSQL's inverted index: from each word to its rows</td></tr>
+<tr><td>pending list</td><td>new entries of a GIN index, not sorted in yet</td></tr>
+<tr><td>cosine distance, <code>&lt;=&gt;</code></td><td>0 for the same direction, larger for different ones</td></tr>
+<tr><td>entry</td><td>one word with one row in a GIN index</td></tr>
+<tr><td>HNSW, <code>hnsw.ef_search</code></td><td>the net of near vectors; the length of the candidate list</td></tr>
+<tr><td>ANN recall@10</td><td>the share of the true ten nearest that the index found</td></tr>
+<tr><td>iterative scan</td><td>the index goes on until enough rows have passed the filter</td></tr>
+<tr><td>RRF</td><td>merging lists by adding 1 ÷ (60 + place)</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> You now know how one database finds rows by value, by word and by meaning. The last lesson, "Databases: the map", puts the many others side by side.</p>
 </section>
+
+<section id="sw-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="sw-qa"><summary>How do you search text in PostgreSQL?</summary><p>Not with <code>LIKE '%word%'</code>: a B-tree cannot help, so it reads the whole table. Use full-text search: <code>to_tsvector('english', body)</code> with a GIN index on that same expression, the user's input through <code>websearch_to_tsquery</code>, compared with <code>&#64;&#64;</code>. Order by <code>ts_rank</code>, which does not know which words are rare. For typing errors, <code>pg_trgm</code>; for other words with the same meaning, embeddings.</p></details>
+<details class="sw-qa"><summary>Why does a vector search with a filter return too few rows?</summary><p>The index hands over a fixed number of near rows, 40 by default, and the WHERE is applied afterwards. If the user owns 1% of the rows, about 0.4 of 40 remain. pgvector before 1.0 stopped there unless you switched on the iterative scan; 1.0 goes on by default, up to a limit, which costs more pages and still misses some. For a user with few rows, read them through an ordinary index and compare exactly.</p></details>
+<details class="sw-qa"><summary>pgvector or a dedicated vector database?</summary><p>I start with pgvector if the data is in PostgreSQL already: text, vector and rights change in one transaction, one backup, one WHERE. I would leave for a measured reason: memory, writes, or clearly better quality elsewhere on our own questions. The price is a second copy to keep in step.</p></details>
+<details class="sw-qa"><summary>What is hybrid search, and how do you merge two rankings?</summary><p>One search by words, one by meaning. Their scores have different scales, so I merge by place: each hit gets 1 ÷ (60 + place) from each list, and I add (reciprocal rank fusion). For whole questions the word half must accept any word, not want all. Then I measure on our questions whether merging beats each half. It repairs a weak word search; in the lesson's test it added nothing to a good one, BM25.</p></details>
+<p class="sw-src">Measured on PostgreSQL 18.7 with pgvector 1.0.0, 128 MB of shared buffers, one process per query. The 100,000 passages come from the HotpotQA collection of the BEIR benchmark (Wikipedia, CC BY-SA 4.0); vectors by all-MiniLM-L6-v2 (384 numbers, Apache 2.0). Scripts and recorded output: the page's <code>src/lesson17/</code>. Full-text search: {{PostgreSQL 18, chapter 12|https://www.postgresql.org/docs/18/textsearch.html}}, its ranking {{in 12.3.3|https://www.postgresql.org/docs/18/textsearch-controls.html#TEXTSEARCH-RANKING}}; {{GIN|https://www.postgresql.org/docs/18/gin.html}} and its pending list; {{pg_trgm|https://www.postgresql.org/docs/18/pgtrgm.html}}; vector types, indexes and filtering: {{the pgvector README|https://github.com/pgvector/pgvector}}; reciprocal rank fusion: {{Cormack, Clarke and Buettcher, 2009|https://dl.acm.org/doi/10.1145/1571941.1572114}}.</p>
+</section>
+</div>

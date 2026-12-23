@@ -58,7 +58,7 @@ f['hnsw10_rec'] = f"{c16[10]['recall10']:.3f}"; f['hnsw640_rec'] = f"{c16[640]['
 f['ef_growth'] = f"{c16[640]['p50_ms'] / c16[10]['p50_ms']:.0f}"
 f['speedup'] = f"{ex['p50_ms'] / c16[40]['p50_ms']:.0f}"
 f['hnsw_mb'] = MB(h16['bytes']); f['hnsw_build'] = f"{h16['build_s']:.0f}"; f['hnsw_bpv'] = f'{bpv:,.0f}'; f['link_bytes'] = f'{link:,.0f}'
-f['mem10m'] = f"{1e7 * (6152 + link) / 1e9:.0f}"; f['mem100m'] = f"{1e8 * (6152 + link) / 1e9:.0f}"
+f['mem10m'] = f"{1e7 * 8192 / 1e9:.0f}"; f['mem100m'] = f"{1e8 * 8192 / 1e9:.0f}"
 f['m8_build'] = f"{h8['build_s']:.0f}"; f['m8_640'] = f"{c8[640]['recall10']:.3f}"; f['m8_10_p50'] = f"{c8[10]['p50_ms']:.2f}"; f['m8_10_rec'] = f"{c8[10]['recall10']:.2f}"
 f['m32_build'] = f"{h32['build_s']:.0f}"; f['m32_40'] = f"{c32[40]['recall10']:.3f}"
 f['ivf1_rec'] = f"{ci[1]['recall10']:.3f}"; f['ivf23_rec'] = f"{ci[23]['recall10']:.3f}"; f['ivf23_p50'] = f"{ci[23]['p50_ms']:.1f}"

@@ -1,41 +1,122 @@
-<div class="s3sp"><div class="s3R"><div id="stg-bm"></div></div><div class="s3L">
-<section id="rd-s4">
-<h2>4. Ranking with BM25</h2>
-<p>The index finds the matches; it does not order them. Three intuitions, each fixing the flaw of the one before: <b>term frequency</b> (a text using the word more is more about it, but "the" would win and ten mentions are not ten times better); <b>inverse document frequency</b> (a word in few documents tells more: "start" in 1 of 6 questions beats "invest" in 3 of 6; tf times idf is TF-IDF); and <b>saturation with length normalisation</b> (repeats level off, and a long text that mentions a word once counts less than a short one). <dfn id="g-bm25">BM25</dfn> puts all three in one formula and is the default ranking in Lucene, Elasticsearch (since 5.0, {{docs|https://www.elastic.co/docs/reference/elasticsearch/index-settings/similarity}}) and OpenSearch. The figure draws the part of BM25 that depends on a document: how it grows with repeats and shrinks with length.</p>
-<ol class="sx" id="sx-bm">
-<li><b>Term frequency alone.</b> Columns are term frequency (1 to 8 mentions), rows are document length against the average. Raw tf grows in a straight line: a text that says "share" 8 times scores 8 times as much as one that says it once, whatever its length.</li>
-<li><b>Saturation (k<sub>1</sub> = 1.2).</b> tf&middot;(k<sub>1</sub>+1) / (tf + k<sub>1</sub>) levels off under a ceiling of k<sub>1</sub> + 1 = 2.2: 8 mentions are worth about 1.9 times one. A small k<sub>1</sub> saturates almost at once; k<sub>1</sub> = 0 ignores tf entirely.</li>
-<li><b>Length normalisation (b = 0.75).</b> k<sub>1</sub> is scaled by (1 &minus; b + b&middot;|D| / avgdl), so for the same 2 mentions a text a quarter of the average length scores 1.74 and one three times the average 0.88. b = 0 ignores length; b = 1 normalises fully.</li>
-<li><b>The six questions on the surface.</b> Every match here has tf 1, so only length moves them: Q5 (2 lexemes, 0.5&times; the average of 4) gets 1.26, Q4 at the average 1.00, Q2 and Q3 1.11, the long Q1 (1.5&times;) 0.83. idf then multiplies: "start" (in one question) 1.54, "invest" and "share" (in three) 0.69.</li>
-</ol>
-</section>
-</div></div>
 <div class="s3sp"><div class="s3L">
-<section id="rd-s4b">
-<p>The whole formula, with the six questions worked in the card beside it (move k<sub>1</sub> and b):</p>
-<div class="fm"><div class="eq">score(D, Q) = &Sigma;<sub>t in Q</sub> idf(t) &middot; tf(t,D)&middot;(k<sub>1</sub>+1) / ( tf(t,D) + k<sub>1</sub>&middot;(1 &minus; b + b&middot;|D| / avgdl) )</div>
-<div class="eq" style="font-size:16px">idf(t) = ln( 1 + (N &minus; n(t) + 0.5) / (n(t) + 0.5) )</div>
-<dl><dt>tf(t,D)</dt><dd>times term t occurs in document D</dd><dt>|D|, avgdl</dt><dd>D's length in terms, and the collection's average</dd><dt>N, n(t)</dt><dd>documents in all, and how many contain t</dd><dt>k<sub>1</sub></dt><dd>how fast repeats saturate (Lucene default 1.2); 0 ignores tf</dd><dt>b</dt><dd>how much length matters (default 0.75); 0 ignores length, 1 fully normalises</dd></dl></div>
-<div class="corr"><div class="t">Postgres's ts_rank is not BM25</div>Postgres ships <code>ts_rank</code> (term frequency, optionally weighted by document part) and <code>ts_rank_cd</code> (cover density: how close the matched terms sit), and "the ranking functions do not use any global information" ({{PostgreSQL docs, 12.3.3|https://www.postgresql.org/docs/18/textsearch-controls.html}}): no idf, so "market" counts as much as "kohinoor". On 1,000 Quora test questions, ranking the OR-matches by <code>ts_rank</code> scored nDCG@10 <b>@@q_fts_or@@</b>; BM25 over exactly the same Postgres lexemes scored <b>@@q_bm25@@</b> <span class="meas">measured</span>. Same tokens, same matches, different order. For real BM25 inside Postgres use an extension (ParadeDB's pg_search, section 6) or compute it yourself. <b>nDCG@10</b> is 1 when the labelled relevant results fill the top in the ideal order, discounted further down.</div>
-<p class="small mute">The BM25 knobs swept on real data, and why the tokeniser matters more than k<sub>1</sub> and b, are on {{The retrieval pipeline|n:3c65c17b0d0d819899fde889e1e8b782}} (its section 2); this page keeps BM25 as Postgres and Lucene configure it.</p>
-<details class="depth"><summary>Provenance, and Lucene's small departures from the textbook formula</summary>
-<p>BM25 ("Best Match 25") comes from the Okapi system at City University London, first run at {{TREC-3 in 1994|https://trec.nist.gov/pubs/trec3/papers/city.ps.gz}}; theory in {{Robertson and Zaragoza 2009|https://doi.org/10.1561/1500000019}}. Lucene's {{BM25Similarity|https://github.com/apache/lucene/blob/main/lucene/core/src/java/org/apache/lucene/search/similarities/BM25Similarity.java}} uses this idf and these defaults. Since Lucene 8.0 it drops the (k<sub>1</sub>+1) factor from the numerator, which multiplies every score by the same constant and so "doesn't affect ordering" ({{CHANGES.txt, LUCENE-8563|https://github.com/apache/lucene/blob/main/lucene/CHANGES.txt}}); this page keeps the textbook form. Lucene also stores each document's length in one byte, so its lengths are slightly rounded.</p>
-</details>
+<section id="sw-filter">
+<h2><span class="num">7</span>The filter: ten were asked for, none came</h2>
+<p class="sw-def"><b>The filter problem</b>: a vector index knows what is near, not whose it is. If the WHERE is applied to the few near rows that the index hands over, little or nothing may be left.</p>
+<p>Emma searches her own notes. She has 1,000 of the 100,000 passages, given to her at random. (We could not use real owners.) The same question about the estuary, with one line more:</p>
+<pre class="sw-code">SET hnsw.iterative_scan = off;
+SELECT id FROM passages
+WHERE user_id = 1
+ORDER BY embedding &lt;=&gt; $1 LIMIT 10;</pre>
+<p class="small"><code>$1</code> stands for the vector of the question, which the program sends along.</p>
+<p>The first line switches off a help that step 4 below explains; before pgvector 1.0 it was off by default. Only the vector index exists. The plan (<code>EXPLAIN ANALYZE</code>, prices and estimates left out) says:</p>
+<pre class="sw-code sw-out">@@PLAN example|64|off|plan@@</pre>
+<p><code>rows=0.00</code>: Emma, with 1,000 notes, gets an empty page. No error.</p>
+<div class="sxh">What happened, and what helps</div>
+<ol class="sx" id="sx-filter">
+<li><b>The index hands over 40.</b> It walks its net and gives the 40 vectors of its candidate list, the nearest first. It has no idea who owns them.</li>
+<li><b>The filter tests each one.</b> <code>Rows Removed by Filter: 40</code>. Emma has 1 passage in 100, so of 40 you expect 40 × 0.01 = 0.4 to be hers. Here it is 0.</li>
+<li><b>The index is finished, and so is the query.</b> Emma's nearest notes are number 257, 485 and 631 in the order of all 100,000. Nobody looked that far. The 1,259 pages are 30 more than in section 6: to see the owner, the server fetches all 40 rows and not only ten.</li>
+<li><b>Way out 1: go on searching.</b> The index is asked for the next ones, and the next, until ten rows have passed or a limit is reached (20,000 passages, or the memory allowed for one search). This is the <b>iterative scan</b>. pgvector has it since version 0.8 and does it by default since 1.0 (<code>hnsw.iterative_scan = strict_order</code>). Emma gets ten rows, and all ten are right. It looked at 909 passages, threw away 899, and visited 12,930 pages. (Her tenth is number 972: some in between, not hers, never came.)</li>
+<li><b>Way out 2: first the owner, then the distance.</b> With an ordinary index, <code>CREATE INDEX passages_user ON passages (user_id);</code>, the server can read Emma's 1,000 passages and compare them all. Ten rows, all ten right, because this is an exact search. 987 pages.</li>
+</ol>
+<h3>Three users, 500 questions</h3>
+<p>For Emma the second way is far cheaper. For everybody? Lucia has 100 passages, Emma 1,000, Karim 10,000. The average pages of one search:</p>
+<div class="tw"><table class="sw-t"><thead><tr><th>pages visited</th><th class="n">Lucia, 100</th><th class="n">Emma, 1,000</th><th class="n">Karim, 10,000</th></tr></thead><tbody>
+<tr><td>go on searching</td><td class="n">31,956</td><td class="n">14,406</td><td class="n"><b>2,814</b></td></tr>
+<tr><td>first the owner</td><td class="n"><b>102</b></td><td class="n"><b>987</b></td><td class="n">8,623</td></tr>
+</tbody></table></div>
+<p>The fewer rows a user has, the longer the index has to go on until ten of them turn up. Lucia's 31,956 are more than the whole table, 25,024 pages: we count visits, as in {{lesson 5|n:3ef5c17b0d0d817f9e15f445b079e9c8}}, and a page visited twice counts twice. And her walks were cut short: in all 150 searches that we checked, a limit stopped them. Then the index hands over what it has already seen; in 4 of 500 searches that gave fewer than ten rows. Karim's rows turn up soon, and reading all 10,000 is the expensive way.</p>
+<p>Going on stays approximate: it found about 8 or 9 of a user's true ten. "First the owner" is exact.</p>
+<p>So the rule is: <b>few rows pass the filter, then owner first; many rows pass, then the vector index, and let it go on.</b> Where "many" begins depends on your data. Run both ways with <code>EXPLAIN (ANALYZE)</code>, once for a typical user and once for your largest, and compare the pages. The query is the same for both: with both indexes there, <b>the planner chooses by its prices, and it may choose the dearer way</b>, as it did for Emma. How to force one is in Advanced, {{A10|#t-adv}}, with two more ways for large users.</p>
+<p>Notice why the word index of section 3 never had this trouble. It hands over <i>all</i> rows with the word; a vector index only the <i>nearest few</i>. (Our owners are random; real ones will give other numbers.)</p>
+<div class="sw-chk"><b>Check yourself.</b> A user has 2,000 of 1 million passages. The vector index hands over 40 and stops. How many of them do you expect to be the user's?<details><summary>Answer</summary><p>2,000 ÷ 1,000,000 = 0.002, and 40 × 0.002 = 0.08. So most searches come back empty.</p></details></div>
 </section>
-</div>
-<div class="s3R"><div class="s3side"><div class="card" id="bmCard">
-<p><b>BM25 on the six questions.</b> Query <i>"How do I start investing in shares?"</i>, lexemes from Postgres. Predict before you drag: with b at 0, does the long "step by step guide" question rise or fall?</p>
-<div class="calc"><label>k<sub>1</sub> = <b id="bmK1v"></b><input type="range" id="bmK1" min="0" max="3" step="0.1" value="1.2"></label><label>b = <b id="bmBv"></b><input type="range" id="bmB" min="0" max="1" step="0.05" value="0.75"></label><div><button id="bmReset">Lucene defaults</button></div></div>
-<div class="tbls"><div id="bmIdf"></div></div>
-<div class="tw nomin" id="bmTab"></div>
-<div class="rd-svg" id="bmSat"></div><p class="small mute" id="bmSatCap"></p>
-<p class="small mute">At b = 0 the long question rises, because its length no longer counts against it; at k<sub>1</sub> = 0 every match of a term scores just its idf. "start" (in one question) carries the largest idf, which is why "How can I get started in stock market?" ranks high on one word.</p>
+</div><div class="s3R"><div class="s3side"><div class="card" id="sw-f-card">
+<div class="sw-ttl">The 1,000 passages nearest to the question</div>
+<div class="sw-fig" id="sw-filtf"></div>
+<div class="an-ctl" id="sw-f-ctl"></div>
+<p class="sw-cap">One square is one passage; the nearest is at the top left, 40 in each row. The ten strong squares are Emma's: she has only these among the nearest 1,000.</p>
 </div></div></div></div>
 
-<section id="rd-s5">
-<h2>5. Phrases, prefixes and typos</h2>
-<p><b>Phrases</b> work because postings keep positions: <code>phraseto_tsquery('english', 'share market')</code> becomes <code class="fx" id="tsPhrase"></code> ("share" immediately followed by "market") and matched <b>@@phrase_hits@@</b> questions, against <b>@@and_hits@@</b> that merely contain both words <span class="meas">measured</span>. <code>websearch_to_tsquery</code> takes what users type: <code>"share market" -india or stocks</code> becomes <code class="fx" id="tsWeb"></code>. <b>Prefixes</b>: <code>to_tsquery('english', 'invest:*')</code> matches every lexeme starting with <code>invest</code>, Postgres's search-as-you-type, supported by GIN.</p>
-<p><b>Typos</b> are not fixed by stemming: "kohinor diamnd" matched <b>@@typo_fts_hits@@</b> questions through full-text <span class="meas">measured</span>. Postgres's {{pg_trgm|https://www.postgresql.org/docs/18/pgtrgm.html}} cuts words into overlapping three-letter pieces and counts the shared ones (<code>show_trgm('kohinor')</code> is <code class="fx" id="tsTrgm"></code>); with a GIN trigram index (@@trgm_s@@ s to build, @@trgm_mb@@ MB) the misspelt query found these in @@trgm_ms@@ ms <span class="meas">measured</span>:</p>
-<div class="tw nomin" id="trgmTab"></div>
-<p class="small mute">Word similarity: the share of trigrams in the best-matching stretch of the question; this run kept results at 0.5 or more (the default threshold for <code>&lt;%</code> is 0.6, {{docs|https://www.postgresql.org/docs/18/pgtrgm.html}}). A common production pattern: try full-text first, fall back to trigrams when it returns nothing. Search engines use <b>edit distance</b> instead (Levenshtein: single-letter insertions, deletions or substitutions): Lucene's fuzzy queries allow up to 2 edits ({{FuzzyQuery: maxEdits is capped at MAXIMUM_SUPPORTED_DISTANCE, 2|https://lucene.apache.org/core/10_5_0/core/org/apache/lucene/search/FuzzyQuery.html}}); Meilisearch allows 1 typo in words of 5 or more letters and 2 from 9 letters by default ({{Meilisearch docs|https://www.meilisearch.com/docs/learn/relevancy/typo_tolerance_settings}}).</p>
+<div class="s3sp"><div class="s3L">
+<section id="sw-hybrid">
+<h2><span class="num">8</span>Hybrid search: merge two lists by their places</h2>
+<p class="sw-def"><b>Hybrid search</b> runs both searches, by words and by meaning, and merges the two lists into one.</p>
+<p>"error E4012" once more. By words we get messages 9 and 10, the right ones. By meaning every message gets a place: 11, 9, 10, 7, 5, 8. You cannot add the numbers: a <code>ts_rank</code> is better when larger, a distance when smaller, and their scales have nothing to do with each other.</p>
+<p>So use only the <b>places</b>. A hit in place 1 gets 1 ÷ (60 + 1), in place 2 it gets 1 ÷ (60 + 2), and so on. Add up what a message gets from both lists. The best three:</p>
+<div class="tw"><table class="sw-t"><thead><tr><th>message</th><th class="n">place by words</th><th class="n">place by meaning</th><th class="n">sum</th></tr></thead><tbody>
+<tr class="on"><td>9, "... shows error E4012."</td><td class="n">1</td><td class="n">2</td><td class="n">1/61 + 1/62 = 0.0325</td></tr>
+<tr><td>10, "Refunds for error E4012 ..."</td><td class="n">2</td><td class="n">3</td><td class="n">1/62 + 1/63 = 0.0320</td></tr>
+<tr><td>11, "What does error E4021 mean?"</td><td class="n">not found</td><td class="n">1</td><td class="n">1/61 = 0.0164</td></tr>
+</tbody></table></div>
+<p>The wrong code falls from the first place to the third. This is <b>reciprocal rank fusion</b> (RRF): "reciprocal" because of the 1 ÷. (Messages 9 and 10 have the same <code>ts_rank</code>; we let the smaller id go first.)</p>
+<details class="sw-why"><summary>Why 60?</summary><p>It makes the places near the top almost equal: 1/61 = 0.0164 and 1/63 = 0.0159. So being in both lists counts more than leading one. The number comes from the paper that proposed the method.</p></details>
+<h3>The same in SQL, in three steps</h3>
+<p><code>$1</code> is the search text, <code>$2</code> its vector. <b>Step 1, by words.</b> <code>ROW_NUMBER() OVER (ORDER BY ...)</code> from {{lesson 2|n:43f5c17b0d0d81459c1be7dd9b464d7e}} numbers the rows in this order:</p>
+<pre class="sw-code">@@STEP 1@@</pre>
+<pre class="sw-code sw-out">@@OUT steps|words@@</pre>
+<p><b>Step 2, by meaning.</b> First the nearest 50, then the numbering, because the vector index helps only a plain <code>ORDER BY ... LIMIT</code>. (50 and not 10, so that a message in place 30 here can still win through its place by words.)</p>
+<pre class="sw-code">@@STEP 2@@</pre>
+<pre class="sw-code sw-out">@@OUT steps|meaning@@</pre>
+<p><b>Step 3, join the two small tables</b> and add. These are the two columns of places from the hand calculation. A <code>FULL JOIN</code> also keeps a message that is in only one of them, and <code>COALESCE(..., 0)</code> gives it 0 for the missing place.</p>
+<pre class="sw-code">@@STEP 3@@</pre>
+<details class="sw-why"><summary>The whole statement, to copy</summary><p>Steps 1 and 2 stand in front as named steps.</p>
+<pre class="sw-code">@@FILE hybrid.sql@@</pre></details>
+<pre class="sw-code sw-out">@@OUT steps|all@@</pre>
+<p>The first three are our table. (<code>1.0</code>, because dividing two whole numbers would give 0.)</p>
+<p><b>For one user, switch on the two comment lines in the whole statement; <code>$3</code> is the user.</b> Step 2 is then the search of section 7, with the same trouble and the same ways out.</p>
+<p class="small">From Python: <code>psycopg.RawCursor(db).execute(sql, [text, vector])</code>, and with the two lines on, <code>[text, vector, user_id]</code>. It must be this cursor, because the ordinary cursor writes <code>%s</code> and not <code>$1</code>.</p>
+<h3>All words, or any word?</h3>
+<p>The statement is finished. Two things are left to find out: which words <code>$1</code> should ask for, and whether merging beats each search alone.</p>
+<p><code>websearch_to_tsquery</code> wants <b>all</b> words of <code>$1</code>. That suits "error E4012", but hardly any text contains every word of a whole question. So for questions the program puts <code>or</code> between the words:</p>
+<pre class="sw-code">@@FILE any_word.py@@</pre>
+<p>Not for codes: "error or E4012" puts the wrong code, message 11, in second place.</p>
+<ol>
+<li>We took the 1,456 test questions with a paragraph marked as useful among our 100,000.</li>
+<li>We ran the statement above on <code>passages</code>, once with the question as typed and once through <code>any_word</code>, and each half alone.</li>
+<li>We counted for how many questions a marked paragraph was among the first ten.</li>
+</ol>
+<div class="tw"><table class="sw-t"><thead><tr><th>method</th><th class="n">questions</th><th class="n">share</th></tr></thead><tbody>
+<tr><td>meaning alone</td><td class="n">962</td><td class="n">66%</td></tr>
+<tr><td>merged, all words</td><td class="n">982</td><td class="n">67%</td></tr>
+<tr><td>words alone, any word, <code>ts_rank</code></td><td class="n">1,092</td><td class="n">75%</td></tr>
+<tr class="on"><td>merged, any word</td><td class="n">1,188</td><td class="n">82%</td></tr>
+<tr><td>BM25 merged with meaning</td><td class="n">1,229</td><td class="n">84%</td></tr>
+<tr><td>words alone, BM25</td><td class="n">1,239</td><td class="n">85%</td></tr>
+</tbody></table></div>
+<p class="small">Every "meaning" and "merged" here goes through the vector index. Building that index draws random numbers. Built again, these rows move by up to about 15 questions, one point; the order of the methods stayed the same. (Comparing all vectors instead: meaning alone 1,063, merged with any word 1,215.)</p>
+<p>With all words wanted, the words half was empty for 1,309 questions, so there was almost nothing to merge. With any word, the same statement is here better than each half.</p>
+<p><b>But BM25 alone was better than our merged statement</b>: 1,239 questions against 1,188, 3.5 points. (Computed in Python; PostgreSQL does not have it built in.) And BM25 merged with meaning was about equal to BM25 alone: it won 38 questions and lost 48, and so small a difference may be chance. So merging repaired a weak word search and added nothing to a good one. It is worth its second search when each half finds answers that the other misses, and neither is much weaker, because both lists count the same. <b>Count it on your own questions: words alone, meaning alone, both.</b></p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sw-ttl">Found by both</div>
+<div class="seg" id="sw-h-seg"><button data-m="refund">refund</button><button data-m="error E4012" class="on">error E4012</button></div>
+<div class="sw-fig" id="sw-six-h"></div>
+<p class="sw-cap">Left the place by words, then the place by meaning, then the sum. The best three are marked.</p>
+</div></div></div></div>
+
+<section id="sw-free">
+<h2>What one database gives you for nothing, and what it costs</h2>
+<p>Text, owner and vector stood in one table each time, and such a table can have both indexes. Request 1 deletes message 10 while request 2 searches for "error E4012" with the statement of section 8. Its first three rows:</p>
+<div class="tw"><table class="sw-t"><thead><tr><th>what happens</th><th>request 2, first three</th></tr></thead><tbody>
+<tr><td>before</td><td>9, 10, 11</td></tr>
+<tr><td>request 1: <code>BEGIN; DELETE FROM inbox WHERE id = 10;</code></td><td>9, 10, 11</td></tr>
+<tr class="on"><td>request 1: <code>COMMIT;</code></td><td>9, 11, 7</td></tr>
+</tbody></table></div>
+<p>Until the COMMIT the message is there, in both halves; after it, in neither. (Number 7 moved up into the third row.) Text, vector and owner change in one {{transaction|n:3ef5c17b0d0d8155aa64ddeb09da144e}}. A search that begins after the COMMIT cannot find the deleted message. There is also one backup. With a second system, you copy every change over, and until then the two disagree.</p>
+<h3>What it costs</h3>
+<ul>
+<li><b>Memory.</b> A vector of 384 numbers takes 4 bytes for each number and 8 for a note of its length, 4 × 384 + 8 = 1,544 bytes, and in the index about 280 bytes for its links come on top. So 4 fit on a page of 8,192 bytes. Our 100,000 passages need 25,001 pages, 205 MB. For 10 million it would be 100 times that, about 20 GB; with a model that makes 1,536 numbers only one fits on a page, so 10 million × 8,192 bytes, about 82 GB. The search jumps about in this index, so it should fit into memory.</li>
+<li><b>Building and writing.</b> A build must find the neighbours of every vector. Ours took 10 seconds with enough memory for the whole net (<code>maintenance_work_mem</code>), and 33 seconds with the default, 64 MB. And each new row is a search too: inserting 1,000 new passages into 99,000 visited 7,211 pages without the vector index and about 2.6 million with it, 2,600 for each: a walk with a longer list (64, the setting <code>ef_construction</code>) finds its neighbours, and then their links must change too. It wrote 3 MB of log without, and 111 MB with it.</li>
+<li><b>A new model means new vectors.</b> We asked with the vectors of another model, also 384 numbers long: no error, but on average about half of one was right (0.55 of 10). So add a second column, let the program write both, fill the old rows, build the new index with <code>CONCURRENTLY</code>, compare on fixed questions, move the searches over, then drop the old column.</li>
+</ul>
+<details class="sw-why"><summary>Can the vectors be made smaller?</summary><p>Yes. <code>halfvec</code> stores each number in 2 bytes instead of 4, and some models allow you to cut the list short. Advanced, {{A9|#t-adv}}, measures what is lost.</p></details>
+<h3>Do you need a separate search system?</h3>
+<p>Start with the database that you have. Three things that you can measure are reasons to look further:</p>
+<ol>
+<li><b>The vector index does not fit into memory</b> that you can pay for.</li>
+<li><b>Too many writes.</b> New vectors take more than the server can give beside its other work.</li>
+<li><b>The quality is not enough.</b> On your own questions, BM25 or another function that you cannot get in your PostgreSQL finds clearly more.</li>
+</ol>
+<p>Then a search engine or a vector store earns its place. A dated table of products is in Advanced, {{A12|#t-adv}}.</p>
 </section>

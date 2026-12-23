@@ -39,14 +39,14 @@
   RD.onRender(draw);RD.onRender(mem);RD.onResize(draw);
   // ---- memory calculator ----
   const h16=A.hnsw['m16_efc64'],link=h16.bytes/A.rows-(4*A.dims+8);
-  document.getElementById('memLinkNote').textContent='m 16 used '+(h16.bytes/A.rows).toFixed(0)+' bytes per vector at 384 dimensions, of which 1,544 is the vector, leaving about '+link.toFixed(0)+' bytes of links, tuple headers and page slack; the estimate assumes that part stays the same at other sizes.';
+  document.getElementById('memLinkNote').textContent='m 16 used '+(h16.bytes/A.rows).toFixed(0)+' bytes per vector at 384 dimensions, of which 1,544 is the vector, leaving about '+link.toFixed(0)+' bytes of links, tuple headers and page slack; the estimate counts whole pages: as many vectors as fit beside their links, about 280 bytes each.';
   const N=document.getElementById('memN'),D=document.getElementById('memD'),Ty=document.getElementById('memT');
   const nOf=v=>Math.round(Math.pow(10,5+v*0.1)/1000)*1000;
   const gb=b=>b>=1e12?(b/1e12).toFixed(2)+' TB':b>=1e9?(b/1e9).toFixed(1)+' GB':(b/1e6).toFixed(0)+' MB';
   function mem(){const n=nOf(+N.value),d=+D.value,t=Ty.value;document.getElementById('memNv').textContent=n.toLocaleString('en-US');
-    const tab=n*(4*d+8),iv=t==='f32'?4*d+8:t==='f16'?2*d+8:Math.ceil(d/8)+8,idx=n*(iv+link);
+    const tab=n*(4*d+8),iv=t==='f32'?4*d+8:t==='f16'?2*d+8:Math.ceil(d/8)+8,fit=Math.floor(8160/(iv+280)),per=fit?8192/fit:16384,idx=n*per;   // whole pages: 280 bytes of header, 32 links and two pointers beside each vector; one that does not fit beside its links puts them on another page
     const lim=t==='f32'?2000:t==='f16'?4000:64000;
-    document.getElementById('memOut').innerHTML=RD.stat('Table (float32 vectors)',gb(tab),n.toLocaleString('en-US')+' &times; '+(4*d+8)+' bytes')+RD.stat('HNSW index (estimate)',gb(idx),n.toLocaleString('en-US')+' &times; ('+iv+' + '+link.toFixed(0)+') bytes')+RD.stat('Both',gb(tab+idx),'before other columns and indexes')+
+    document.getElementById('memOut').innerHTML=RD.stat('Table (float32 vectors)',gb(tab),n.toLocaleString('en-US')+' &times; '+(4*d+8)+' bytes')+RD.stat('HNSW index (estimate)',gb(idx),n.toLocaleString('en-US')+' &times; '+Math.round(per).toLocaleString('en-US')+' bytes: '+(fit?fit+' on a page of 8 KB':'two pages each'))+RD.stat('Both',gb(tab+idx),'before other columns and indexes')+
       RD.stat('pgvector HNSW limit',d<=lim?'within':'exceeds '+lim,'dimensions for this type');
     document.getElementById('memNote').textContent=(d>lim?'pgvector cannot build an HNSW index on '+d+'-dimension '+(t==='f32'?'vector':'halfvec')+' columns; use halfvec (up to 4,000), binary quantisation, or a shortened (Matryoshka) prefix. ':'')+'For HNSW to be fast the index should fit in memory: compare the index figure with the RAM you can give Postgres (shared_buffers plus the operating system cache).'}
   [N,D,Ty].forEach(e=>e.addEventListener('input',mem));

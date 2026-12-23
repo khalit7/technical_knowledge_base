@@ -2,7 +2,7 @@
 // where each vector store keeps its data, and the zero-downtime rebuild. Numbers come from SV.facts and SV.* (build_data.py).
 // The hero and the write-path stepper became 3D stages on 2026-11-06 (31_js_sc_hero.js, 34_js_sc_es.js). ----
 (function(){
-  if(!window.SV||!SV.facts||!document.getElementById('t-read'))return;
+  if(!window.SV||!SV.facts||!document.getElementById('t-adv'))return;
   const F=SV.facts,$=id=>document.getElementById(id);
   const draws=[];const reg=f=>{draws.push(f)};
 
@@ -24,7 +24,7 @@
   reg(function likebars(){const el=$('svLike');if(!el)return;FG.hbars(el,[
     {label:'ILIKE \'%diamond%\', sequential scan, one process ('+F.like_rows+' rows)',v:+F.like_ms,txt:F.like_ms+' ms',col:'var(--bad)'},
     {label:'the same, parallel sequential scan, 3 processes',v:+F.like_par_ms,txt:F.like_par_ms+' ms',col:'var(--bad)'},
-    {label:'the same, pg_trgm trigram GIN index (section 5)',v:+F.like_trgm_ms,txt:F.like_trgm_ms+' ms',col:'var(--c3)'},
+    {label:'the same, pg_trgm trigram GIN index (A5)',v:+F.like_trgm_ms,txt:F.like_trgm_ms+' ms',col:'var(--c3)'},
     {label:'full-text: tsv @@ to_tsquery(\'diamond\'), GIN index ('+F.fts_rows+' rows)',v:+F.fts_ms,txt:F.fts_ms+' ms',col:'var(--c1)',bold:true}],
     {log:true,min:0.1,max:1000,ticks:[0.1,1,10,100,1000],unit:' ms',axis:'median of 5 runs, log scale',label:'LIKE scan against GIN indexes'})});
 

@@ -28,6 +28,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
     if (bad(t)) probs.push(tag + ': bad text ' + (t.match(/.{0,40}(NaN|undefined|Infinity|\[object|@@[a-z0-9_]+@@).{0,40}/) || [''])[0]);
     const sw = await p.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1); if (sw) probs.push(tag + ': sideways scroll') };
   await scan('read initial');
+  await p.evaluate(() => document.querySelector('#tabs button[data-t="t-adv"]').click()); await sleep(200); await scan('advanced initial');   // the old Reading tab is the Advanced tab since 2026-12-23
   // the four 3D stages (hero, inverted index, BM25, write path) are checked by check_stages.mjs: they play when scrolled into view (2026-11-06)
   // sliders
   for (const [id, vals] of [['bmK1', [0, 0.5, 3, 1.2]], ['bmB', [0, 1, 0.75]]]) {

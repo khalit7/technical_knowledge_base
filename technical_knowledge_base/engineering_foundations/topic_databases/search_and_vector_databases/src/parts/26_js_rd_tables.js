@@ -42,6 +42,6 @@
     'g-tsvector':'Postgres type holding a document\'s sorted lexemes with positions','g-tsquery':'Postgres type holding a search condition over lexemes with &, |, ! and <->',
     'g-inv':'an index from each term to the list of documents containing it','g-postings':'for one term, the sorted list of documents (with frequencies and positions) that contain it',
     'g-gin':'Postgres\'s generalized inverted index, the preferred index for tsvector, arrays and jsonb','g-rrf':'merging ranked lists by summing 1 / (k + rank) over the lists, k = 60 by default'};
-  const gl=[...document.querySelectorAll('#t-read dfn[id^="g-"]')].map(d=>[d.textContent,d.id,G[d.id]||'']).sort((a,b)=>a[0].localeCompare(b[0]));
+  const gl=[...document.querySelectorAll('#t-adv dfn[id^="g-"]')].map(d=>[d.textContent,d.id,G[d.id]||'']).sort((a,b)=>a[0].localeCompare(b[0]));
   set('glossList',gl.map(g=>'<div><b><a href="#'+g[1]+'">'+esc(g[0])+'</a></b>: '+esc(g[2])+'</div>').join(''));
 })();

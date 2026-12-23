@@ -45,3 +45,8 @@ What the methodology lacked: guidance for toys whose algorithm is real but whose
 | 17 | Lucene write path in 3D: buffer tray, translog strip, segments, delete marks, merge, flush | built (`34_js_sc_es.js`), replaces the 2D stepper |
 | 18 | Filtered pgvector query: 1,000 nearest candidates in scan order, 40 a row; post-filter, iterative scan, B-tree pre-filter, the 10% case, the planner | built (`35_js_sc_filt.js`); tenant positions illustrative, numbers measured; the 2D bars stay beside "What to do" |
 | 19 | Storage tiers (RAM, SSD, object storage) as stacked floors per store | not built: a static comparison of five products reads well as the 2D grid; candidate for a later pass |
+
+## Lesson 17 (2026-12-23)
+- One drawing used three times: the same six messages found by words (stems under each), by meaning (a bar for the distance), by both (two places and the sum). Two searches to choose from, so that E4012 against E4021 can be seen.
+- The filter as steps on a grid of the 1,000 nearest passages, 40 in a row: the first row is what the index hands over; Emma's ten stand at their true places (257 to 972).
+- 2D everywhere: every drawing is a list, a grid or two axes; depth would carry nothing.
