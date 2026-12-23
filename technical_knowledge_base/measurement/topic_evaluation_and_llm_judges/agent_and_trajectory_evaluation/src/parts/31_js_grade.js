@@ -26,7 +26,7 @@ function card(k){const [m,t,tr]=k.split('/');const r=R.find(x=>x.model===m&&x.ta
   h+='<div class="small">Message-judge assertions met: '+r.nl_met+' of '+r.nl_n+' · gold actions matched: '+r.ac_ok+' of '+r.ac_n+' (writes '+r.acw_ok+' of '+r.acw_n+') · gold writes '+r.gold_w+', agent writes '+r.agent_w+', unexpected writes '+r.w_extra+' · tool calls '+r.calls+' · turns '+r.turns+' · agent cost $'+r.agent_cost.toFixed(3)+' · '+Math.round(r.dur_s)+' s</div>';
   if(D.cases[k])h+='<p><button id="gr-go">Step through this trial in Reading</button></p>';
   $('gr-detail').innerHTML=h;$('gr-detail').hidden=false;
-  const go=$('gr-go');if(go)go.onclick=()=>{const b=document.querySelector('#tabs button[data-t="t-read"]');b.click();window.ATJ_ANIM&&window.ATJ_ANIM.set(k,0);document.getElementById('rd-anim').scrollIntoView({block:'start'})}}
+  const go=$('gr-go');if(go)go.onclick=()=>{const b=document.querySelector('#tabs button[data-t="t-adv"]');b.click();window.ATJ_ANIM&&window.ATJ_ANIM.set(k,0);document.getElementById('rd-anim').scrollIntoView({block:'start'})}}
 ['gr-a','gr-b','gr-m','gr-t'].forEach(id=>$(id).onchange=()=>{cell=null;$('gr-detail').hidden=true;draw()});
 $('gr-m22').onclick=e=>{const b=e.target.closest('button');if(!b)return;cell=b.dataset.c;draw()};
 $('gr-list').onclick=e=>{const b=e.target.closest('button');if(b&&b.dataset.k)card(b.dataset.k)};

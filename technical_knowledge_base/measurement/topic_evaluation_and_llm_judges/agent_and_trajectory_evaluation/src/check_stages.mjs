@@ -18,10 +18,12 @@ const problems = [];
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
 for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/Fetch API cannot load file:/.test(m.text())) errs.push(m.text()) }); // the buddy's search index cannot load from file://
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(400);
   const tag = `${scheme} ${width}`;
+  // lesson 10: the stages and the trial stepper live in Reading (Fig. 1) and Advanced; open the tab that holds an element first
+  const show = async id => { await p.evaluate(id => { const t = document.getElementById(id).closest('.tab'); if (t && t.hidden) document.querySelector(`[data-t="${t.id}"]`).click() }, id); await wait(300) };
   const audit = async where => {
     const r = await p.evaluate(() => { const c = document.getElementById('t-read').cloneNode(true); c.querySelectorAll('pre,code').forEach(x => x.remove());
       return { bad: (c.innerText.match(/.{0,30}\b(NaN|undefined|Infinity)\b.{0,30}/g) || []), side: document.documentElement.scrollWidth > innerWidth, box: (b => b && !b.hidden ? b.textContent : '')(document.getElementById('jsErr')) } });
@@ -31,21 +33,22 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   if (width === 1400 && (cols.length < 10 || cols.some(c => c !== 'grid'))) problems.push(`${tag}: a split is not two columns (${cols})`);
   if (width < 1100 && cols.some(c => c === 'grid')) problems.push(`${tag}: a split is two columns below 1100 px`);
   // the trial stepper is a widget: it opens on its last step and never plays by itself
-  { await p.$eval('#an', e => e.scrollIntoView({ block: 'center' })); await wait(2200);
+  { await show('an'); await p.$eval('#an', e => e.scrollIntoView({ block: 'center' })); await wait(2200);
     const r = await p.evaluate(() => [document.getElementById('an-scrub').value, document.getElementById('an-scrub').max, document.getElementById('an-play').textContent]);
     if (r[0] !== r[1] || r[2] !== 'Replay') problems.push(`${tag}: the trial stepper moved by itself or did not open on its last step (${r})`); }
   for (const [id] of STAGES) {
-    await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(2400);
+    await show(id); await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(2400);
     if (!((await p.$eval('#' + id, e => +e.dataset.frames || 0)) > 0)) problems.push(`${tag}: ${id} did not play when scrolled into view`);
     if (!/Pause/.test(await p.$eval(`#${id}-p`, e => e.textContent))) problems.push(`${tag}: ${id} is not playing after it came into view`);
     if (width === 1400 || width === 390) { await wait(300); await (await p.$('#' + id)).screenshot({ path: `${shots}/x-${id}-autoplay-tween-${scheme}-${width}.png` }) }
   }
   // flows stop off screen
-  await p.evaluate(() => window.scrollTo(0, document.getElementById('rd-check').getBoundingClientRect().top + scrollY)); await wait(800);
+  await show('rd-check'); await p.evaluate(() => window.scrollTo(0, document.getElementById('rd-check').getBoundingClientRect().top + scrollY)); await wait(800);
   const d0 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0)); await wait(1200);
   const d1 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0));
   if (d1.some((v, i) => v !== d0[i])) problems.push(`${tag}: a stage redrew while off screen (${d0} -> ${d1})`);
   for (const [id, lid] of STAGES) {
+    await show(id);
     await p.$eval(`#${id}-b`, e => e.click());
     await p.evaluate(id => { const e = document.getElementById(id + '-r'); e.value = 0; e.dispatchEvent(new Event('input')) }, id);
     const n = await p.$eval(`#${id}-r`, e => +e.max + 1), lis = await p.$eval('#' + lid, e => e.children.length);
@@ -85,18 +88,19 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
       return out });
     r.forEach(x => problems.push(`${tag}: ${x}`));
   }
-  await audit('end');
+  await show('ag-end'); await audit('end');
   if (errs.length) problems.push(`${tag}: errors ${errs.join(' | ')}`);
   console.log(tag, 'done'); await p.close();
 }
 { // reduced motion: nothing moves by itself
   const p = await b.newPage(); await p.setViewport({ width: 1400, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file);
-  for (const [id] of STAGES) { await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(1500);
+  const show = async id => { await p.evaluate(id => { const t = document.getElementById(id).closest('.tab'); if (t && t.hidden) document.querySelector(`[data-t="${t.id}"]`).click() }, id); await wait(300) };
+  for (const [id] of STAGES) { await show(id); await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(1500);
     const r = await p.$eval('#' + id, e => [+e.dataset.frames || 0, e.querySelector('.stg-st').textContent]); if (r[0] > 0 || !/^step 1 of/.test(r[1])) problems.push(`reduced motion: ${id} moved by itself (${r})`) }
   const d0 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0)); await wait(1200); const d1 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0));
   if (d1.some((v, i) => v !== d0[i])) problems.push(`reduced motion: flows kept redrawing (${d0} -> ${d1})`);
-  const an = await p.evaluate(() => document.getElementById('an-play').textContent); if (an !== 'Replay') problems.push('reduced motion: the trial stepper moved');
+  await show('an'); const an = await p.evaluate(() => document.getElementById('an-play').textContent); if (an !== 'Replay') problems.push('reduced motion: the trial stepper moved');
   await p.close();
 }
 await b.close();

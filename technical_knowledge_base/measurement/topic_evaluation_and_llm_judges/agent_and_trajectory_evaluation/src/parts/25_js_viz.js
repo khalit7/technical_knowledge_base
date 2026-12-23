@@ -118,5 +118,5 @@ reg(function(){const el=$('aj-cost-svg');if(!el)return;const mx=Math.max(O.gpt52
   hbars(el,rows,1,{lw:130,vw:56,label:'Cost and tool calls per trial, passing against failing'});
   el.insertAdjacentHTML('beforeend','<div class="leg"><span><i style="background:var(--c1)"></i>passing trials</span><span><i style="background:var(--c2)"></i>failing trials</span></div>')});
 
-all();RD.onRender(all);RD.onResize(all);
+all();RD.onRender(all,'t-adv');RD.onResize(all,'t-adv');
 })();

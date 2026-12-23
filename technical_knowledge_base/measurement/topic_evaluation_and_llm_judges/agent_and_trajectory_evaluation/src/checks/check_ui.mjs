@@ -15,7 +15,7 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   const pg = await browser.newPage();
   await pg.setViewport({ width: w, height: 900 });
   await pg.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
-  const errs = []; pg.on('pageerror', e => errs.push(String(e))); pg.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  const errs = []; pg.on('pageerror', e => errs.push(String(e))); pg.on('console', m => { if (m.type() === 'error' && !/Fetch API cannot load file:/.test(m.text())) errs.push(m.text()) });
   await pg.evaluateOnNewDocument(() => { try { localStorage.clear() } catch (e) { } });
   await pg.goto('file://' + path.join(dir, 'index.html'));
   const scan = async (label) => {
@@ -40,6 +40,10 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
     console.log('compared', n, 'matcher verdicts and', Object.keys(REF.gpt52).length * 2 + 10, 'computed values');
   }
   await scan('load');
+  // lesson 10 (2026-12-23): the original page is the Advanced tab; Reading holds Fig. 1 and the kite figures
+  const show = async id => { await pg.evaluate(id => { const t = document.getElementById(id).closest('.tab'); if (t && t.hidden) document.querySelector('[data-t="' + t.id + '"]').click() }, id); await wait(250) };
+  for (const id of ['l10-null', 'l10-t17', 'l10-path', 'l10-pk', 'l10-strip', 'l10-swe', 'l10-cost']) { await show(id); const e = await pg.$('#' + id); if (!e || !(await pg.$eval('#' + id, x => x.innerHTML.length))) problems.push(w + ': ' + id + ' empty'); else await e.screenshot({ path: path.join(shots, id + '_' + w + '.png') }) }
+  await show('an');
   { // the trial stepper is a reader-driven widget (rule 3b of the 2026-11-06 rollout): it opens on its last step and never plays by itself
     await pg.$eval('#an', e => e.scrollIntoView({ block: 'center' }));
     const a = await pg.evaluate(() => [document.getElementById('an-scrub').value, document.getElementById('an-scrub').max, document.getElementById('an-play').textContent]); await wait(2500);
@@ -63,8 +67,8 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   await pg.click('#an-back'); await pg.click('#an-play'); await wait(1200); await pg.click('#an-play'); await scan('anim play');
   await pg.$eval('#an-scrub', e => { e.value = 3; e.dispatchEvent(new Event('input')) }); await scan('anim scrub');
   // task strip
-  const tasks = await pg.$$('#taskStrip button'); for (const b of tasks.slice(0, 50)) { await b.click(); actions++ } await scan('task strip');
-  for (const id of ['stg-hero', 'aj-null-svg', 'aj-m22-svg', 'aj-ladder-svg', 'aj-judge-svg', 'aj-passk-svg', 'taskStrip', 'aj-tax-svg', 'aj-env-svg', 'aj-cost-svg']) { const e = await pg.$('#' + id); await e.screenshot({ path: path.join(shots, `${id}_${w}.png`) }) }
+  await show('taskStrip'); const tasks = await pg.$$('#taskStrip button'); for (const b of tasks.slice(0, 50)) { await b.click(); actions++ } await scan('task strip');
+  for (const id of ['stg-hero', 'aj-null-svg', 'aj-m22-svg', 'aj-ladder-svg', 'aj-judge-svg', 'aj-passk-svg', 'taskStrip', 'aj-tax-svg', 'aj-env-svg', 'aj-cost-svg']) { await show(id); const e = await pg.$('#' + id); await e.screenshot({ path: path.join(shots, `${id}_${w}.png`) }) }
   // grade tab
   await pg.click('#tabs button[data-t="t-grade"]'); await scan('grade');
   await pg.screenshot({ path: path.join(shots, `grade_${w}.png`), fullPage: true });
@@ -82,18 +86,18 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   await pg.select('#gr-a', 'state'); await pg.select('#gr-b', 'msg'); await pg.click('#gr-m22 button[data-c="01"]');
   const cs = await pg.$('#gr-list .tlist button.cs'); if (cs) { await cs.click(); const go = await pg.$('#gr-go'); if (go) { await go.click(); await scan('jump to anim') } else problems.push('no jump button'); } else problems.push('no case trial in state 0 / msg 1 cell');
   // path-matcher grid (inside a closed block in Reading since 2026-10-24): open every details block first
-  await pg.click('#tabs button[data-t="t-read"]'); await pg.evaluate(() => document.querySelectorAll('#t-read details').forEach(d => d.open = true)); await scan('details open');
+  await pg.click('#tabs button[data-t="t-adv"]'); await pg.evaluate(() => document.querySelectorAll('#t-adv details, #t-read details').forEach(d => d.open = true)); await scan('details open');
   for (const m of ['gpt52', 'opus45']) for (const wr of ['0', '1']) for (const s of ['agree', 'pass']) {
     await pg.select('#mt-m', m); await pg.select('#mt-w', wr); await pg.select('#mt-s', s);
     const nc = (await pg.$$('#mt-grid td[data-m]')).length; for (let q = 0; q < nc; q++) { const c = (await pg.$$('#mt-grid td[data-m]'))[q]; await c.click(); actions++ }
     await scan(`match ${m} ${wr} ${s}`);
   }
-  { const e = await pg.$('#aj-match'); await e.screenshot({ path: path.join(shots, `match_${w}.png`) }) }
+  { await show('aj-match'); const e = await pg.$('#aj-match'); await e.screenshot({ path: path.join(shots, `match_${w}.png`) }) }
   await pg.click('#tabs button[data-t="t-more"]'); await scan('more');
   await pg.screenshot({ path: path.join(shots, `more_${w}.png`), fullPage: true });
   // internal links
   await pg.click('#tabs button[data-t="t-read"]');
-  const nl = (await pg.$$('#t-read a[data-tab]')).length; for (let q = 0; q < nl; q++) { const l = (await pg.$$('#t-read a[data-tab]'))[q]; await l.click(); await scan('data-tab link'); await pg.click('#tabs button[data-t="t-read"]') }
+  for (const T of ['t-read', 't-adv']) { await pg.click('#tabs button[data-t="' + T + '"]'); const nl = (await pg.$$('#' + T + ' a[data-tab]')).length; for (let q = 0; q < nl; q++) { const l = (await pg.$$('#' + T + ' a[data-tab]'))[q]; await l.click(); await scan('data-tab link'); await pg.click('#tabs button[data-t="' + T + '"]') } }
   if (errs.length) problems.push(`${w}: errors ${errs.join(' | ')}`);
   await pg.close();
 }

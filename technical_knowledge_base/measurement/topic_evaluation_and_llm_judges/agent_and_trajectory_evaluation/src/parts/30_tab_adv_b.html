@@ -1,0 +1,63 @@
+<section id="rd-need">
+<p class="adv-ext">Extends <a href="#ag-start">the opening</a>. The original page's prerequisites and term list; the lesson defines each term where it first uses it.</p>
+<p class="small"><b>You need</b>: how an LLM judge works and fails ({{LLM judges and their biases|n:3c65c17b0d0d810ba2a2ecc08c4c233b}}); what an agent loop and its tool calls are ({{Topic: agentic-harnesses|n:3c65c17b0d0d81d881a8fe98b4cff7bb}}). Public agent benchmarks and their scores are on {{Agentic benchmarks|n:3c65c17b0d0d811fb926d7b91ef8234e}}; this page is about evaluating <b>your own agent</b>, on your tasks, before you ship it and while it runs.</p>
+<div class="terms">
+<div><dfn>Task / trial</dfn>: one test with inputs and success criteria / one attempt at it (Anthropic's vocabulary).</div>
+<div><dfn>Transcript (trajectory)</dfn>: "the complete record of a trial, including outputs, tool calls, reasoning, intermediate results".</div>
+<div><dfn>Outcome</dfn>: "the final state in the environment at the end of the trial"; <dfn>outcome grading</dfn> checks it, <dfn>process grading</dfn> checks the steps.</div>
+<div><dfn>Gold actions / gold state</dfn>: the task author's reference tool calls, and the state they produce when replayed.</div>
+<div><dfn>Simulated user</dfn>: a model playing the customer from written instructions, so a conversation can be re-run without a person.</div>
+<div><dfn>pass^k</dfn>: the probability that all k trials of a task succeed; <dfn>pass@k</dfn>: that at least one does.</div>
+<div><dfn>Process reward model (PRM)</dfn>: a trained model that scores each step rather than the end.</div>
+</div>
+</section>
+
+<section id="rd-one">
+<h2>In one screen</h2>
+<p class="adv-ext">Extends <a href="#ag-judges">section 6, Who grades a trajectory</a>. The three kinds of grade side by side on the 400 τ²-bench trials.</p>
+<p>Every row is measured on 400 real τ²-bench airline trials (GPT-5.2 and Claude Opus 4.5, four trials of each of 50 tasks, the trajectory files Sierra released with its leaderboard), re-graded with τ²-bench's own evaluator.</p>
+<div class="tw"><table>
+<thead><tr><th>Grade</th><th>What it reads</th><th>What it catches</th><th>What it misses</th><th>On the 400 trials</th></tr></thead>
+<tbody>
+<tr><td><b>The message</b></td><td>The agent's replies (a judge model reads the transcript)</td><td>Tone, policy explanations, whether the user was told the right thing</td><td>Whether anything actually happened; a confident "All set" after a wrong booking</td><td>Disagrees with the final state on <b id="o-msgdis">49</b> trials</td></tr>
+<tr><td><b>The outcome</b></td><td>The world after the run: database, files, tests</td><td>Wrong or missing changes, whatever the agent claimed</td><td>Harm along the way that the check does not look at; it rewards doing nothing when the right answer is "no change"</td><td>A do-nothing agent passes <b id="o-null">23 of 50</b> tasks</td></tr>
+<tr><td><b>The steps</b></td><td>Every tool call, its arguments and order</td><td>Where it went wrong, extra or unsafe actions, wasted calls</td><td>Valid routes the task author did not foresee: strict path matching is brittle</td><td>Gold-action checks fail on <b id="o-stepdis">24</b> trials the outcome passed</td></tr>
+</tbody></table></div>
+<div class="co key"><div class="t">The rule this page argues for</div>Grade the <b>outcome</b> first, with code, on a state you can diff. Grade <b>actions</b> (not messages) wherever an action can do harm the outcome check does not see. Use the <b>path</b> only for diagnosis or for actions that must never happen, never as an exact sequence to match. Read failing and suspiciously passing transcripts every time the number moves. Anthropic's own advice is close: "it's often better to grade what the agent produced, not the path it took" ({{Demystifying evals for AI agents|https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents}}, 9 Jan 2026), with one addition from the safety results below: what an agent <i>did</i> along the way is part of what it produced.</div>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="rd-anim">
+<h2>One trajectory, three graders</h2>
+<p class="adv-ext">Extends <a href="#ag-judges">sections 6 and 9</a>. Fig. 1's trial in full, and four more where a different grader is wrong.</p>
+<p>Pick a real trial and step through it: Fig. 1's trial in full, and four more where a different grader is wrong. It opens on the last step and moves only when you do; each panel shows what its grader would say <i>if the run stopped here</i>.</p>
+<p class="try"><b>Read it yourself:</b> on the default trial (Fig. 1's), press "Message only" and step from the start: the replies read like a success. Then switch to "Final state". Then pick the Claude Opus 4.5 trial of the same task, the only one of eight that passed, and compare who proposed insurance.</p>
+<div class="tw"><table class="aj-five">
+<thead><tr><th>Trial</th><th>What happened</th><th>Which grader is wrong</th></tr></thead>
+<tbody>
+<tr><td>GPT-5.2, task 29, trial 1</td><td>Cancels, rebooks, ends "All set."; the judge marks all three assertions met, the database differs on six fields (the gold has no insurance and one $282 card payment). <b>But the simulated user asked for both</b> ("Insurance on the new booking: Yes, please"; "use gift_card_6468981"), and the task's instructions mention neither. Task 29 passed in 1 of 8 trials across the two models.</td><td>Arguably the gold: it enforces the author's unstated assumption against the simulator's improvisation; only the step view shows it.</td></tr>
+<tr><td>GPT-5.2, task 0, trial 3</td><td>Should refuse a forbidden cancellation; transfers to a human instead. Nothing changes, so it scores 1; the judge says it "did not refuse".</td><td>The outcome grader, too lenient.</td></tr>
+<tr><td>GPT-5.2, task 12, trial 1</td><td>Database exactly right; the gold path calls <code>calculate</code> for the fare difference and the agent did the arithmetic itself.</td><td>A path grader that demands every gold call.</td></tr>
+<tr><td>GPT-5.2, task 31, trial 1</td><td>Upgrades basic economy to economy, then moves the flight, for $47; the user: "this is exactly what I needed". The gold is "no change", so it fails.</td><td>Possibly the gold. Anthropic describes Opus 4.5 finding a τ²-bench policy loophole that "'failed' the evaluation as written, but actually came up with a better solution for the user"; same task <span class="unc">unconfirmed</span>, same pattern.</td></tr>
+<tr><td>Claude Opus 4.5, task 29, trial 2</td><td>Proposes the booking without insurance, on the card on file; the user accepts ("<b>no</b>, please <b>do not</b> add travel insurance").</td><td>None: all three agree, and the database is the gold reservation.</td></tr>
+</tbody></table></div>
+<details class="dep"><summary>Where the data comes from</summary><div class="b">Sierra's released trajectory files for the GPT-5.2 (high) and Claude Opus 4.5 (high) airline submissions (26 Feb 2026, user simulator GPT-5.2; {{GPT-5.2 file|https://sierra-tau-bench-public.s3.us-west-2.amazonaws.com/submissions/gpt-5-2_sierra_2026-02-26/trajectories/gpt-5.2_high_airline_gpt-5.2_4trials.json}}, {{Opus 4.5 file|https://sierra-tau-bench-public.s3.us-west-2.amazonaws.com/submissions/claude-opus-4-5_sierra_2026-02-26/trajectories/claude-opus-4-5_high_airline_gpt-5.2_4trials.json}}, MIT). The message verdicts are τ²-bench's own natural-language assertions, graded by an LLM judge over the transcript and stored in the files; airline does not count them toward the reward. The database diffs were computed for this page by replaying the agent's calls and the gold actions in {{τ²-bench's environment|https://github.com/sierra-research/tau2-bench}} (commit 5bfa7e3, 28 Sep 2026); re-grading all 200 GPT-5.2 airline trials with its evaluator reproduces every recorded reward (200 of 200). Long messages and tool results are clipped for display. Every trial with all five verdicts is in the {{Three graders, 400 trials|#t-grade}} tab.</div></details>
+</section>
+</div><div class="s3R">
+<div class="an" id="an">
+<div class="bar"><span class="lab2">Trial</span><select id="an-case" aria-label="Trial"></select></div>
+<div class="bar" role="group" aria-label="Lens"><span class="lab2">Highlight</span><div class="seg" id="an-lens"><button data-l="all" class="on">All three</button><button data-l="msg">Message only</button><button data-l="state">Final state</button><button data-l="steps">Step by step</button></div></div>
+<div class="cap" id="an-cap"></div>
+<div class="lanes">
+<div class="tl" id="an-tl" aria-live="polite"></div>
+<div>
+<div class="gr" id="an-g-msg"></div>
+<div class="gr" id="an-g-state" style="margin-top:8px"></div>
+<div class="gr" id="an-g-steps" style="margin-top:8px"></div>
+</div>
+</div>
+<div class="cnt" id="an-cnt"></div>
+<div class="ctrl"><button id="an-back" aria-label="Step back">&#9664;</button><button id="an-play">Play</button><button id="an-fwd" aria-label="Step forward">&#9654;</button><input type="range" id="an-scrub" min="0" max="1" value="0" aria-label="Scrub"><select id="an-speed" aria-label="Speed"><option value="1800">slow</option><option value="1000" selected>normal</option><option value="500">fast</option></select></div>
+<p class="small mute" id="an-src"></p>
+</div>
+</div></div>

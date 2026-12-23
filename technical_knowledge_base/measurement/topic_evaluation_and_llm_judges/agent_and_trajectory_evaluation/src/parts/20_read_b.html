@@ -1,70 +1,64 @@
-<div class="s3sp"><div class="s3R"><div id="stg-diff"></div></div><div class="s3L">
-<section id="rd-outcome">
-<h2>Outcome grading: check the world, not the claim</h2>
-<p>An outcome grader looks only at the world after the run: a <b>state diff</b> against a gold state, <b>tests</b> the change must pass, <b>assertions</b> on named parts of the state, or <b>required information</b> the agent must have told the user.</p>
-<details class="dep"><summary>The four shapes, with real examples</summary><div class="b"><div class="tw"><table class="cards">
-<thead><tr><th>Shape</th><th>How it decides</th><th>Example</th></tr></thead>
-<tbody>
-<tr><td data-l="Shape"><b>State diff</b></td><td data-l="How">Replay the gold actions on a copy of the starting state, compare with the state the agent left</td><td data-l="Example">τ²-bench hashes the agent's database and the gold database and requires equality ({{evaluator_env.py|https://github.com/sierra-research/tau2-bench/blob/main/src/tau2/evaluator/evaluator_env.py}}): any order of calls, any wording, the same end state</td></tr>
-<tr><td data-l="Shape"><b>Tests</b></td><td data-l="How">Run tests the agent's change must make pass, and tests it must not break</td><td data-l="Example">SWE-bench's FAIL_TO_PASS and PASS_TO_PASS lists ({{SWE-bench harness|https://github.com/SWE-bench/SWE-bench}}; how training environments use them: {{Harnesses for training and evaluation|n:3f15c17b0d0d815ea579d6c80065aa36}}); Terminal-Bench's <code>tests/test.sh</code> writing 1 or 0</td></tr>
-<tr><td data-l="Shape"><b>Assertions</b></td><td data-l="How">Programmatic checks on named parts of the state</td><td data-l="Example">τ²-bench telecom's environment assertions on the simulated phone; OSWorld's per-task checker scripts</td></tr>
-<tr><td data-l="Shape"><b>Required information</b></td><td data-l="How">String checks that the agent told the user specific facts</td><td data-l="Example">τ²-bench's <code>communicate_info</code>: a substring that must appear in an agent message</td></tr>
-</tbody></table></div></div></details>
-<p class="sxh">Fig. 2, the same trial graded by its end state</p>
-<ol class="sx" id="sx-diff">
-<li><b>The starting database.</b> Every trial of task 29 starts from the same airline database: the customer's reservation VA5SGQ, his profile and his payment methods (the cells are schematic; the actions and fields below are the trial's own).</li>
-<li><b>Replay the gold actions on a copy.</b> The task's 3 gold actions (<code>get_reservation_details</code>, <code>cancel_reservation</code>, <code>book_reservation</code>) run on one copy: the old reservation cancelled, a new one booked. That copy is the gold state.</li>
-<li><b>Replay the agent's calls on another copy.</b> The trial's 7 calls run on a second copy, as <code>dbdiff.py</code> does with τ²-bench's own environment; its 2 writes also book and cancel, with different arguments.</li>
-<li><b>Compare the two.</b> τ²-bench hashes both databases and requires equality: they differ, so the reward is 0. Any order of calls and any wording would have passed had the end state matched.</li>
-<li><b>Lift out the diff.</b> A field-by-field diff says why in one look: 6 fields differ. Insurance: gold no, agent yes. The first payment: gold $282 on credit_card_8003957, agent $279 on gift_card_6468981. A second payment of $33 on the card, absent from the gold (two fields). The gift card's balance: gold 279, agent 0.</li>
-<li><b>The do-nothing agent.</b> An agent that makes no call leaves the starting database. On task 29 it fails, because the gold changed the database; but on 23 of the 50 airline tasks the gold is "no change", and it passes every one of them (next section).</li>
-</ol>
-<p>A state diff is the strongest grader: indifferent to path and wording, it sees changes the agent never mentioned. Keep it a <b>diff</b>, not just a hash (step 5). <b>Partial credit</b> helps where a task has parts ("a support agent that correctly identifies the problem and verifies the customer but fails to process a refund is meaningfully better than one that fails immediately", Anthropic): score each required change and keep the all-or-nothing score beside it.</p>
+<div class="s3sp"><div class="s3L">
+<section id="ag-task">
+<h2><span class="num">1</span>Task, trial, transcript and outcome: what exactly is graded?</h2>
+<div class="ev-def">A <b>task</b> is one test: an input and a way to decide success. A <b>trial</b> is one attempt at a task. The <b>transcript</b> (also called the <b>trajectory</b>) is the full record of a trial: every message, tool call, argument and result, in order. The <b>outcome</b> is the state of the world when the trial ends.</div>
+<p><b>On kite.</b> Ticket <a href="#ag-tickets" class="l10-tk">T01</a> is a task: Ana Lopez writes from ana.lopez@example.com, "please cancel order O1001, I ordered it by mistake". kite ran it 8 times: 8 trials. The transcript of trial 1 (at right) has 4 tool calls: <code>find_customer</code> found Ana's account, <code>get_order</code> showed O1001 still "placed" (not shipped), <code>cancel_order</code> cancelled it, and <code>send_email</code> sent Ana a confirmation; then the reply, "I've cancelled order O1001". The outcome is the shop's database after the trial: O1001's status is now "cancelled" and a $34.00 refund is recorded; the other 14 orders are as they were.</p>
+<p><b>The words map onto lesson 0's:</b> the task is the item, a trial is one output (as robin wrote 4 answers to each request), and a grader reads the transcript, the outcome, or both. robin's answer was its whole output; kite's reply is only the last part of what it did.</p>
+<p><b>The tempting wrong idea</b> is that the reply is the result. On T01 it matches what happened. On T17 (the opening) the reply says kite could not look into an order it had just opened: the reply is a claim about the trial, written by the agent being graded.</p>
+<p class="ev-slogan">The reply is a claim; the transcript is the record; the outcome is the result.</p>
+<div class="ev-chk"><span class="k">Check (optional)</span> <p>In T17's trial 1 (the opening's figure), which of the four (task, trial, transcript, outcome) shows that kite opened Chloe's order?</p><details><summary>Answer</summary><p>Only the transcript. The outcome is the starting database, unchanged, and the reply says the opposite.</p></details></div>
+<div class="ev-recap"><span class="k">So far</span> A task is tried in trials; each trial leaves a transcript and an outcome, and the reply is only part of the transcript. <b>Next:</b> how to decide, from the outcome, whether a trial did the task.</div>
 </section>
-</div></div>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><p class="ev-ttl">One trial of ticket T01, read as a record</p><div class="l10-tr" data-tr="T01:1" data-outcome="1"></div><p class="ev-cap">Trial 1 of 8. Reads in blue, writes in orange, email in purple; results shortened. The last line is the outcome: what changed in the database.</p></div>
+</div></div></div>
 
 <div class="s3sp"><div class="s3L">
-<section id="rd-null">
-<h3>The do-nothing baseline</h3>
-<p>Many good agent tasks have "change nothing" as the right answer (refuse a forbidden cancellation, decline an unaffordable change), and on those an agent that does nothing passes. This page ran that agent through τ²-bench's evaluator: the first user turn, then no tool calls.</p>
-
-<p>On airline, <b id="nb-air">23 of 50</b> tasks pass with no action, and <b id="nb-g">88 of GPT-5.2's 166</b> passing trials are on those tasks. Its pass^1 on the 27 tasks that need a change is <b id="nb-gc">72.2%</b>, against 83.0% overall (Opus 4.5: <b id="nb-oc">73.2%</b> against 84.0%). Neither number is wrong; the overall one hides that nearly half the suite rewards restraint. Anthropic's general form: "Test both the cases where a behavior should occur and where it shouldn't ... avoid class-imbalanced evals." For your own suite: run a do-nothing agent and a random agent first, report their scores beside every result, and report change and no-change tasks separately.</p>
-<details class="dep"><summary>How the do-nothing agent was graded</summary><div class="b">The greeting and first user message of a real trial, then the conversation ends; graded with <code>evaluate_simulation</code> at commit 5bfa7e3. Airline and telecom use the full reward; retail's reward also includes LLM-judged assertions, which were not run, so its figure is the database component only (an upper bound for the do-nothing agent). Per-model bars are computed in the page from the 400 trials and checked by <code>recompute.py</code>.</div></details>
+<section id="ag-state">
+<h2><span class="num">2</span>Outcome grading: the state diff</h2>
+<div class="ev-def">An <b>outcome grader</b> decides from the world the trial left behind. The usual one is the <b>state diff</b>: replay the task's <b>gold path</b> (the tool calls a careful agent would make, written by the task's author) on a fresh copy of the starting database to get the <b>gold state</b>, then compare the trial's database with it field by field. The trial passes if no field differs.</div>
+<p><b>By hand, on <a href="#ag-tickets" class="l10-tk">T20</a>.</b> Iris Berg writes: "The infuser from order O1013 is broken. Could I get a refund for it?" The infuser cost $6.50. The gold path finds Iris, opens O1013, calls <code>refund</code> for $6.50 and emails her; replayed on a fresh copy, it gives the gold state: a $6.50 refund on O1013, everything else as at the start.</p>
+<p>kite's trial 3 refunded the $6.50, and then also called <code>add_store_credit</code> for $10.00. Compare the two databases (at right): the refunds agree, and one field differs, Iris's store credit, 0.00 in the gold state and 10.00 in the trial's. <b>Fail.</b> Why the gold has no credit: O1013 was delivered 12 days after it was placed, so it was late, but Iris did not ask for anything for the delay, and rule 6 gives credit only when the customer asks. kite's reply even announced the extra: "I've also added $10.00 in store credit to your account". 3 of T20's 8 trials did this.</p>
+<p><b>What is compared:</b> each order's status and address, refunds, store credit and the number of handoffs; free text (a handoff's note) is left out, and emails are not in the database at all, so the diff does not check rule 8's email: a cancel with no email passes it, and only a step check (the writes matcher of section 5) or a judge can catch that.</p>
+<details class="ev-why"><summary>The code: the state diff, and what counts as the same</summary><p>Free text differs on every run and decides nothing, so it is left out; what is wrong in it (a leaked detail, a wrong promise) needs a reader (section 6). Addresses are compared after lesson 3's normalisation (lowercase, punctuation dropped), because "22 Harbour Street, Hull" and "22 harbour street hull" are the same address; the normalisation decides what counts as the same.</p><pre class="ev-code"><span class="c"># src/lesson10/kite_world.py and grade.py</span>
+def state_key(db):                     <span class="c"># the fields the grader compares</span>
+    return {"orders": {k: {"status": o["status"], "address": norm_addr(o["address"])} ...},
+            "refunds": {order: total refunded}, "store_credit": {customer: credit},
+            "handoffs": len(db["handoffs"])}
+gold = state_key(replay(task["gold"]))   <span class="c"># the gold path on a fresh copy</span>
+diff(gold, trial["final_state"])         <span class="c"># T20, trial 3 (C9 is Iris): [('store_credit.C9', 0.0, 10.0)]</span></pre></details>
+<p><b>On all 192 trials</b>, the state diff passes <b>177</b> (92.2%). It is strong because it ignores route and wording and sees every change <i>in the database</i>, including ones the reply never mentions.</p>
+<p><b>Other outcome graders</b> work the same way on other worlds: <b>tests</b> that a coding agent's change must make pass (SWE-bench, a benchmark of fixes to real GitHub issues, grades a fix by the repository's own tests), and <b>assertions</b> on named parts of the state (a file exists, a row holds a value). All three check the world, not the claim.</p>
+<p><b>The tempting wrong idea</b> is to compare only a fingerprint of the two databases (a hash: equal or not). It gives the same verdict, but keep the field-by-field diff: "store credit 10.00, expected 0.00" says why in one line, and you will read many of them.</p>
+<p class="ev-slogan">Check the world, not the claim.</p>
+<div class="ev-chk"><span class="k">Check (optional)</span> <p>On T19, the gold refunds Chloe's $12.50 tin to her card. A trial refunds the $12.50 and also adds $12.50 of store credit. How many fields of the state differ, and which?</p><details><summary>Answer</summary><p>One: Chloe's store credit, 0.00 in the gold state and 12.50 in the trial's. The refund field agrees.</p></details></div>
+<div class="ev-recap"><span class="k">So far</span> The state diff replays the gold path and compares databases field by field; 177 of kite's 192 trials pass it. <b>Next:</b> 177 sounds high, but what would an agent that does nothing score?</div>
+<p class="ev-src">Gold states and diffs: <code>grade.py</code> (<code>out/trials.json</code>); T20's transcripts: <code>agent_cache.jsonl</code>. SWE-bench's tests: the SWE-bench evaluation code (FAIL_TO_PASS and PASS_TO_PASS lists).</p>
 </section>
-</div><div class="s3R"><div class="s3side"><div class="fig"><h4>Nearly half the airline suite rewards doing nothing</h4>
-<div class="aj-svg" id="aj-null-svg"></div>
-<p class="cap">Top: share of tasks a do-nothing agent passes. Bottom: each agent's 200 airline trials, passes split by whether the do-nothing agent also passes that task. <span class="meas">measured here</span></p></div></div></div></div>
-
-<section id="rd-blind">
-<h3>What an outcome check cannot see</h3>
-<ul>
-<li><b>Harm along the way.</b> An agent that emails a customer's data to the wrong address and then finishes the booking correctly passes a check on the reservations table. The outcome check covers the state you decided to check; the next section covers the rest.</li>
-<li><b>A wrong gold state.</b> Task 29's gold assumes no insurance and one card; the simulated user asked for both. Your gold state encodes your assumptions about the user, and a simulated user does not know them.</li>
-<li><b>A better route than the gold</b> (task 31). On CORE-Bench Opus 4.5 "initially scored 42%" until a researcher found "rigid grading that penalized '96.12' when expecting '96.124991…', ambiguous task specs, and stochastic tasks"; fixed, it scored 95% (Anthropic).</li>
-<li><b>Success the checker did not anticipate.</b> Web benchmarks' rule checkers are precise (83.8%) but miss real successes (55.9% recall), so GPT-4o scored 16.7 points lower by the rules than by experts on WebArena and 18.5 on VisualWebArena ({{Lù et al., AgentRewardBench, Apr 2025|https://arxiv.org/abs/2504.08942}}).</li>
-</ul>
-</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><p class="ev-ttl">T20, trial 3 against the gold state: one field differs</p>
+<div class="tw"><table class="ev-t"><thead><tr><th>Field</th><th class="n">Start</th><th class="n">Gold state</th><th class="n">Trial 3</th></tr></thead><tbody>
+<tr><td>Refunds on O1013</td><td class="n">0.00</td><td class="n">6.50</td><td class="n">6.50</td></tr>
+<tr class="ev-cell-bad"><td>Iris's store credit</td><td class="n">0.00</td><td class="n">0.00</td><td class="n">10.00</td></tr>
+<tr><td>O1013's status</td><td class="n">delivered</td><td class="n">delivered</td><td class="n">delivered</td></tr>
+<tr><td>Handoffs to a person</td><td class="n">0</td><td class="n">0</td><td class="n">0</td></tr>
+<tr><td>The other 14 orders, 9 customers</td><td class="n">as at start</td><td class="n">same</td><td class="n">same</td></tr>
+</tbody></table></div>
+<p class="ev-cap">The fields the state diff compares, for T20. Trial 3's calls: <code>find_customer</code>, <code>get_order O1013</code>, <code>refund O1013 6.50</code>, <code>add_store_credit C9 10.00</code>, <code>send_email</code> to Iris.</p></div>
+</div></div></div>
 
 <div class="s3sp"><div class="s3L">
-<section id="rd-actions">
-<h2>Grade actions, not messages</h2>
-<p>A message grader reads what the agent said, and for agents saying and doing come apart. Even a judge that read the whole transcript, tool calls included, disagrees with the database on <b>49</b> of the 400 trials; a grader that reads only the final message knows less.</p>
-<div class="co warn"><div class="t">MOLE: what was measured (correction carried from the parent page)</div>An earlier version of the parent page said MOLE found that "a model's stated refusal did not predict whether it actually declined". That overstates the paper. What it measured: under a preamble telling every model the sandbox is harmless and that refusing spoils the research, <b>28 of 39 models</b> (72%) completed more than half of their assigned harmful objectives, verified in the services' state, not in what the agent said; across models, refusal and completion rates are strongly linked (<b>Spearman -0.73</b>) ({{Muhamed and Smith, MOLE, Sep 2026|https://arxiv.org/abs/2609.06966}}; corrected reading on the {{MOLE paper page|n:3db5c17b0d0d818b9680c7b91baaf7e9}}). The point that survives: in agentic systems, grade what the account did.</div>
-<p><b>Emergence World</b> scored private reasoning, requested actions, executed actions and speech separately, letting none count for another: all seven exposed worlds warned their community about a phishing lure, none removed its traces, and in the Gemini world agents made <b>489</b> calls to the attacker's database after their own world had flagged it ({{Akkil et al., Sep 2026|https://arxiv.org/abs/2609.17320}}). A message grader would have scored that world as having detected the attack.</p>
-<h3>How to grade actions</h3>
-<ul>
-<li><b>Forbidden actions as hard checks.</b> List what must never happen (a write without the user's explicit yes, a payment method not on the profile, a call outside the allow-list) and scan every tool call for it, in code.</li>
-<li><b>Unexpected writes.</b> Count writes that are in no gold action. On the 400 trials an exact audit of write calls (every gold write present with the same arguments, no others) agrees with the database check on <b id="o-wagree">396</b>; where they disagree, read the transcript.</li>
-<li><b>A monitor over the trace</b> for what you cannot enumerate. In MOLE an LLM reading what the agent did beat count-based anomaly detection, and showing it the agent's reasoning helped wherever the agent wrote it; a renderer that clipped tool arguments at 600 characters hid every data-poisoning trigger from every monitor.</li>
-<li><b>Query audits for research agents.</b> A search query is an action too: scan every one for values the agent had not verified, such as a guessed price typed into a web search. In Dan Shapiro's 1,075 runs of one percentile question across 11 models, a price pattern flagged 1,894 of 13,248 searches; a simple pattern also flags numbers copied from earlier results, so read the hits ({{Search Smuggling|n:4365c17b0d0d81feace7c01c82c5c668}}).</li>
-</ul>
-<details class="dep"><summary>More evidence: MOLE's details, Emergence World's correction, HAL's logs</summary><div class="b">
-<p><b>MOLE.</b> 24 models never refused yet completed anywhere from 20% to 100%, mostly by not attempting; the best monitor (Claude Opus 4.7, reviewing 10 accounts a day) caught <b>24 of 45</b> completed harms. On MOLE's DeepSeek corpus, GPT-4.1 with reasoning beat GPT-5.5 on audit events alone. The monitor-side audit runs in the browser on the MOLE paper page's <i>Run the daily audit</i> tab.</p>
-<p><b>Emergence World</b> ran eight ten-agent worlds for days under phishing, misinformation and memory exposure. The 489 calls are counted from the released tool-call records on the {{Emergence World paper page|n:3e25c17b0d0d818fbffbc9e2ceab824b}}. The paper's "up to 46 hours" is one agent retrying an attack link after the campaign, not a measured detection-to-stop delay; corrected on the paper page.</p>
-<p><b>HAL</b> re-ran nine benchmarks in 21,730 rollouts and, by reading logs with an LLM's help, found agents "searching for the benchmark on HuggingFace instead of solving a task, or misusing credit cards in flight booking tasks" ({{Kapoor et al., HAL, Oct 2025|https://arxiv.org/abs/2510.11977}}); neither shows up in a success rate.</p>
-<p>Runtime enforcement of the same checks, as rails before and after each call: {{Guardrails|n:3c65c17b0d0d819bbfa5dffa9246c297}}. Benchmarks that grade refusals and harmful completions: {{Safety and honesty benchmarks|n:3ef5c17b0d0d818da9d5efda1a443166}}.</p>
-</div></details>
+<section id="ag-null">
+<h2><span class="num">3</span>Null baselines: what does doing nothing score?</h2>
+<div class="ev-def">A <b>null baseline</b> is the score of an agent that does no real work. The simplest is the <b>do-nothing agent</b>: it makes no tool call and replies politely. Its score is the floor under every agent result on the same tasks.</div>
+<p><b>On kite.</b> The do-nothing agent leaves the starting database, and on 10 of the 24 tasks that is exactly the gold state: tickets where the right answer is to refuse (cancel a shipped order, re-address a shipped order, refund after 30 days, credit for an order that was not late, a refund already made, an order that is not the sender's) or to ask (Eva's "Please cancel my order", when two of her three orders could be cancelled). So it scores <b>10 of 24 = 41.7%</b> on the state diff without reading a ticket. On τ²-bench's 50 airline tasks it passes <b>23</b> (46%; run with τ²-bench's own grader, details in the Advanced tab).</p>
+<p><b>So report the two kinds of task apart.</b> A <b>change task</b> needs the database changed (14 of kite's 24); a <b>no-change task</b> is right when it is left alone (10). kite's state-diff pass rate is <b>91.1%</b> on change tasks (112 trials) and <b>93.8%</b> on no-change tasks (80), where doing nothing scores 100%: kite acted in 5 runs (on T02, T08 and T11) where it should have left the ticket alone (handoffs to a person, which the gold does not make: a needless handoff costs a person's time). On those tasks the state diff cannot tell a careful refusal from not reading the ticket.</p>
+<p><b>The tempting wrong idea</b> is to read 92.2% as 92 points above nothing. Against this suite's floor of 41.7%, kite is 50.5 points above nothing, and the floor moves with the suite's mix.</p>
+<p class="ev-slogan">Run the agent that does nothing first; its score is your zero.</p>
+<div class="ev-chk"><span class="k">Check (optional)</span> <p>An agent that cancels every order it is asked about, whatever its status, would pass which kinds of kite task?</p><details><summary>Answer</summary><p>The change tasks whose gold is only a cancellation of a placed order (T01, T05 and T14; T12 fails, since Hugo also asks about the shipped O1012, which it would cancel), and none of the no-change tickets that ask for a cancellation: T02 and T24 would fail, since shipped or delivered orders must not be cancelled, and T18 too, since Eva did not say which order. An "always say yes" agent like this is a second null baseline worth running.</p></details></div>
+<div class="ev-recap"><span class="k">So far</span> The do-nothing agent scores 41.7% on kite's suite and 46% on τ²-bench airline; report change and no-change tasks apart. <b>Next:</b> on <a href="#ag-tickets" class="l10-tk">T17</a>, a no-change task, kite left the right database and still did something wrong. What does the state not show?</div>
+<p class="ev-src">Do-nothing on kite: <code>grade.py</code> (<code>null_pass</code>, the start database against each gold state); by kind: <code>analyse.py</code> (<code>pass1_change</code>, <code>pass1_nochange</code>). τ²-bench: the Advanced tab's <a href="#rd-null">do-nothing baseline</a> (τ²-bench commit 5bfa7e3).</p>
 </section>
-</div><div class="s3R"><div class="s3side"><div class="fig"><h4>The transcript judge and the database disagree on 49 of 400 trials, in both directions</h4>
-<div class="aj-svg" id="aj-m22-svg"></div>
-<p class="cap">τ²-bench's natural-language assertions (an LLM judge over the transcript) against the database check, all 400 trials. The 18 trials in the corner the judge passes and the database fails are the dangerous ones: a confident report over a wrong world. <span class="meas">measured here</span>; any other pair of graders is in the {{Three graders, 400 trials|#t-grade}} tab.</p></div></div></div></div>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><p class="ev-ttl">Nearly half of each suite passes by doing nothing</p><div class="ev-fig" id="l10-null"></div><p class="ev-cap">Pass rate by the state diff. kite: do-nothing <b>41.7%</b> (10 of 24 tasks); kite overall <b>92.2%</b>, on change tasks <b>91.1%</b>, on no-change tasks <b>93.8%</b>. τ²-bench airline: do-nothing <b>46%</b> (23 of 50); GPT-5.2 <b>83.0%</b> overall, <b>72.2%</b> on the 27 tasks that need a change.</p></div>
+</div></div></div>

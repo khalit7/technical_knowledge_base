@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Agent and trajectory evaluation: grading actions, not messages</title>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Evaluating agents: outcomes, trajectories and reliability across runs</title>
 <style>
 :root{--bg:#fff;--ink:#2f3437;--mute:#787774;--line:#e9e9e7;--soft:#f7f6f3;--acc:#2f6fb5;--acc2:#dbe7f5;--good:#3f7f56;--bad:#c2703a;--dim:#d3d3d0;--hl:#fff3c4;--open:#1a7f37;--open2:#dcefe0;--closed:#8250df;--closed2:#ece3fb;--c1:#2f6fb5;--c2:#c2703a;--c3:#3f7f56;--c4:#8a5cb8;--c5:#b8983a;--c6:#3a9aa8}
 @media (prefers-color-scheme:dark){:root{--bg:#191919;--ink:#e6e5e3;--mute:#9b9a97;--line:#2f2f2f;--soft:#222;--acc:#6ea8e6;--acc2:#233a52;--good:#5fae7b;--bad:#e8915c;--dim:#3a3a3a;--hl:#4a4020;--open:#4fbf6a;--open2:#1d3324;--closed:#b48ce0;--closed2:#2e2440;--c1:#6ea8e6;--c2:#e8915c;--c3:#5fae7b;--c4:#b48ce0;--c5:#d9bb5f;--c6:#5fc3d1;color-scheme:dark}}
@@ -275,34 +275,398 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 }
 @media (max-width:520px){.stg{top:50px;height:min(52vh,400px);min-height:270px;border-radius:12px}.stg-bar{gap:4px;padding:5px 6px 6px}.stg .stg-bar button{padding:4px 9px}.stg .stg-bar select{padding:3px 4px}.stg-hint{display:none}ol.sx>li{padding:7px 10px 7px 36px}ol.sx>li::before{left:7px}}
 </style>
-<h1>Agent and trajectory evaluation: grading actions, not messages</h1>
-<div class="sub">How to evaluate your own agent: what to grade (the final message, the final state, or the steps), who grades it (code, a judge model, an agent judge, a process reward model), how to make the number repeatable and hard to game, what it costs, and what to log. 400 real τ²-bench trials are re-graded in the page. Reading: 31 min, plus 6 in closed details. Data as of October 2026. A child of <a href="https://app.notion.com/p/3c65c17b0d0d8181b351e1b8fc6a1546" target="_blank" rel="noopener noreferrer">Topic: evaluation-and-llm-judges</a>.</div>
+<h1>Evaluating agents: outcomes, trajectories and reliability across runs</h1>
+<div class="sub">Lesson 10 of the course on evaluating language models, taught from zero: how to grade an agent that takes many steps and changes the world, and how to trust its runs. Worked on kite, a small shop-support agent (Claude Haiku with nine tools) run 192 times on this machine on 24 invented tickets, and on 400 real τ²-bench airline trials that Sierra released. Data as of December 2026. Reading: 34 min, plus 11 in closed asides; Advanced tab 31 min, plus 6 in closed asides.</div>
 <div class="tabs" role="tablist" id="tabs">
-<button role="tab" data-t="t-read" aria-selected="true">Reading</button><button role="tab" data-t="t-grade" aria-selected="false">Three graders, 400 trials</button><button role="tab" data-t="t-more" aria-selected="false">Further reading</button>
+<button role="tab" data-t="t-read" aria-selected="true">Reading</button><button role="tab" data-t="t-adv" aria-selected="false">Advanced</button><button role="tab" data-t="t-grade" aria-selected="false">Three graders, 400 trials</button><button role="tab" data-t="t-more" aria-selected="false">Further reading</button>
 </div>
 <div class="tab" id="t-read" role="tabpanel">
-<nav class="nav" id="rd-nav"><a href="#rd-one">In one screen</a><a href="#rd-anim">One trajectory</a><a href="#rd-outcome">Outcome</a><a href="#rd-actions">Actions</a><a href="#rd-steps">Steps</a><a href="#rd-judges">Judges</a><a href="#rd-rel">Reliability</a><a href="#rd-fail">Failure taxonomy</a><a href="#rd-env">Environments</a><a href="#rd-hack">Hacking</a><a href="#rd-cost">Cost</a><a href="#rd-obs">What to log</a><a href="#rd-check">Checklist</a></nav>
+<style>
+#t-read h2 .num{color:var(--mute);font-weight:500;margin-right:6px}
+#t-read .an-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:8px 0}
+#t-read .an-ctl input[type=range]{flex:1 1 120px;width:auto;min-width:0}
+#t-read .an-ctl select{padding:3px 6px}#t-read .an-play{min-width:6.4em}
+#t-read .ev-fig{min-height:120px;min-width:0}
+#t-read .ev-ttl{font-weight:600;font-size:14.5px;margin:0 0 6px}
+#t-read .ev-cap{font-size:13.5px;color:var(--mute);margin:8px 0 2px}
+#t-read .ev-cap b{color:var(--ink)}
+#t-read .ev-chk{border:1px dashed var(--acc);border-radius:10px;padding:10px 14px;margin:16px 0;max-width:46em;font-size:14.5px}
+#t-read .ev-chk>.k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--acc);font-weight:600}
+#t-read details.ev-why{border:1px dashed var(--line);border-radius:10px;padding:6px 14px;margin:12px 0;max-width:46em;font-size:14.5px}
+#t-read .ev-chk details{margin-top:6px}#t-read .ev-chk summary,#t-read details.ev-why>summary{cursor:pointer;color:var(--acc);font-weight:600;font-size:13.5px}
+#t-read .ev-def{background:var(--soft);border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:0 10px 10px 0;padding:8px 14px;margin:6px 0 14px;max-width:46em;font-size:15px}
+#t-read .ev-recap{border-left:4px solid var(--good);background:var(--soft);border-radius:0 10px 10px 0;padding:8px 14px;margin:16px 0;max-width:46em;font-size:14.5px}
+#t-read .ev-recap>.k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--good);font-weight:700}
+#t-read .ev-slogan{font-family:var(--serif,Georgia,serif);font-size:18px;font-style:italic;margin:14px 0;padding:4px 0 4px 14px;border-left:3px solid var(--acc);max-width:40em}
+#t-read pre.ev-code{background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px;overflow-x:auto;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:8px 0;max-width:46em}
+#t-read pre.ev-code .c{color:var(--mute)}
+#t-read .ev-eq{font-family:"Cambria Math","STIX Two Math",Cambria,Georgia,serif;font-size:16.5px;overflow-x:auto;padding:4px 0;margin:8px 0}
+#t-read table.ev-t{font-size:13.5px;max-width:52em}#t-read table.ev-t td,#t-read table.ev-t th{padding:5px 8px;vertical-align:top}
+#t-read table.ev-t td:first-child{font-weight:600}
+#t-read ul.ev-course{list-style:none;padding-left:0;max-width:52em}#t-read ul.ev-course li{margin:7px 0}
+#t-read ul.ev-course .rt{color:var(--mute);font-size:13px;white-space:nowrap}
+#t-read ul.ev-course .st{font-size:11.5px;border:1px solid var(--line);border-radius:99px;padding:0 7px;color:var(--mute);white-space:nowrap}
+#t-read .ev-src{font-size:12.5px;color:var(--mute);margin:10px 0 0;max-width:52em}
+#t-read details.ev-srcd{border:none;padding:0;margin:8px 0}#t-read details.ev-srcd>summary{color:var(--mute);font-weight:500;font-size:12.5px}
+#t-read .rd-fwd .rd-new{animation:evIn .5s cubic-bezier(.2,.7,.2,1) both}
+#t-read .rd-fade{animation:evFade .35s ease-out both}
+@keyframes evIn{from{opacity:0}to{opacity:1}}
+@keyframes evFade{from{opacity:.2}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){#t-read .rd-fwd .rd-new,#t-read .rd-fade{animation:none}}
+#t-read .ev-figsvg{display:block;max-width:100%;margin:0 auto}
+#t-read pre.ev-code .k{color:var(--c4);font-weight:600}#t-read pre.ev-code .u{color:var(--acc);font-weight:600}
+#t-read .ev-mode{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 8px}#t-read .ev-mode button{font-size:12.5px;padding:3px 10px;border:1px solid var(--line);border-radius:6px;background:var(--soft);color:var(--ink)}
+#t-read .ev-mode button.on{background:var(--acc2);border-color:var(--acc);font-weight:600}
+#t-read pre.ev-code{white-space:pre-wrap;overflow-wrap:anywhere}
+#t-read .ev-core{border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin:12px 0;max-width:46em;font-size:14.5px}#t-read .ev-core ol{margin:4px 0;padding-left:1.4em}
+#t-read .ev-box{border:1px solid var(--line);border-left:4px solid var(--c4);background:var(--soft);border-radius:0 10px 10px 0;padding:8px 14px;margin:14px 0;max-width:46em;font-size:14.5px}
+#t-read .ev-box>.k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--c4);font-weight:700;margin-right:6px}
+#t-read .ev-story{font-size:14px;line-height:1.55;border-left:3px solid var(--line);padding:0 0 0 10px;margin:4px 0 6px}
+#t-read .ev-story p{margin:4px 0}
+#t-read .ev-pick details{margin:4px 0}#t-read .ev-pick summary{cursor:pointer;color:var(--acc);font-weight:600;font-size:13.5px}
+#t-read details.ev-why .ev-pick p{max-width:none}
+#t-read .ev-flow{display:grid;gap:8px;margin:4px 0}
+#t-read .ev-step{border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--card);min-width:0}
+#t-read .ev-step>.k{font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--acc);font-weight:700}
+#t-read .ev-step .big{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+#t-read .ev-arrow{text-align:center;color:var(--mute);font-size:13px;line-height:1}
+#t-read .ev-verdict{border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin:8px 0;background:var(--card);font-size:14px}
+#t-read .ev-verdict .who{font-weight:700;font-size:13px;margin-right:6px}
+#t-read .ev-pass{color:var(--good);font-weight:700}#t-read .ev-fail{color:var(--bad);font-weight:700}
+#t-read pre.ev-json{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:12.5px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}
+#t-read table.ev-2x2 td,#t-read table.ev-2x2 th{text-align:center}#t-read table.ev-2x2 td:first-child{text-align:left}
+#t-read .ev-cell-bad{background:color-mix(in srgb,var(--bad) 14%,transparent)}
+#t-read .ev-cell-ok{background:color-mix(in srgb,var(--good) 12%,transparent)}
+#t-read .ev-pick{border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin:8px 0}
+#t-read .ev-pick .ltwd-card{font-size:13.5px}
+#t-read table.ev-t td.n,#t-read table.ev-t th.n{text-align:right;font-variant-numeric:tabular-nums}
+#t-read .l10-tr{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:8px 10px;margin:6px 0;font-size:13px;min-width:0}
+#t-read .l10-tr .hd{font-size:11.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--mute);font-weight:700;margin:2px 0 4px}
+#t-read .l10-tr .tk{border-left:3px solid var(--c4);padding:2px 0 2px 8px;margin:2px 0 6px;font-style:italic}
+#t-read .l10-call{display:grid;grid-template-columns:1.6em minmax(0,1fr);gap:2px 6px;padding:3px 0;border-top:1px dashed var(--line);font:12.5px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+#t-read .l10-call .i{color:var(--mute);text-align:right}
+#t-read .l10-call .r{grid-column:2;color:var(--mute);font-size:12px}
+#t-read .l10-call.rd .n{color:var(--c1)}#t-read .l10-call.wr .n{color:var(--c2);font-weight:700}#t-read .l10-call.em .n{color:var(--c5);font-weight:700}
+#t-read .l10-call.bad{background:color-mix(in srgb,var(--bad) 12%,transparent);border-radius:4px}
+#t-read .l10-tr .rep{border-left:3px solid var(--c1);padding:2px 0 2px 8px;margin:6px 0 2px;white-space:pre-wrap}
+#t-read .l10-tag{display:inline-block;font-size:11.5px;font-weight:700;border-radius:99px;padding:0 8px;border:1px solid var(--line);margin:0 4px 0 0}
+#t-read .l10-tag.p{color:var(--good);border-color:var(--good)}#t-read .l10-tag.f{color:var(--bad);border-color:var(--bad)}
+#t-read .l10-strip{display:grid;grid-template-columns:3.2em repeat(8,minmax(0,1fr)) 3.2em;gap:2px;font-size:12px;align-items:center;max-width:30em}
+#t-read .l10-strip .c{height:15px;border-radius:3px}
+#t-read .l10-strip .c.p{background:var(--good);opacity:.75}#t-read .l10-strip .c.f{background:var(--bad)}#t-read .l10-strip .c.h{background:var(--c5)}
+#t-read .l10-strip .t{color:var(--mute);font-variant-numeric:tabular-nums}
+#t-read .l10-leg{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--mute);margin:6px 0}
+#t-read .l10-leg i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+#t-read details.l10-pol{border:1px dashed var(--line);border-radius:10px;padding:6px 14px;margin:8px 0;font-size:13.5px}
+#t-read details.l10-pol>summary{cursor:pointer;color:var(--acc);font-weight:600;font-size:13.5px}
+#t-read details.l10-pol ol{margin:4px 0;padding-left:1.4em}
+</style>
+<nav class="nav" id="rd-nav" aria-label="Sections">
+<a href="#ag-start">Start</a><a href="#ag-task">1 Task and trial</a><a href="#ag-state">2 State diff</a><a href="#ag-null">3 Null baselines</a><a href="#ag-harm">4 Harm on the way</a><a href="#ag-steps">5 Step-level grading</a><a href="#ag-judges">6 Who grades</a><a href="#ag-passk">7 pass@k and pass^k</a><a href="#ag-wrong">8 Wrong passes</a><a href="#ag-user">9 Simulated users</a><a href="#ag-cost">10 Cost and budgets</a><a href="#ag-log">What to log</a><a href="#ag-end">Summary</a>
+</nav>
 
-<section id="rd-top">
-<div class="core"><b class="k">The idea in one sentence</b>An agent is judged by what it <span class="hot">did</span>, not by what it said: check the end state of the world with code, check the actions wherever they can do harm the end state does not show, use the exact path only to diagnose, and run every task several times, because one run is a sample.</div>
+<div class="s3sp"><div class="s3L">
+<section id="ag-start">
+<h2>Lesson 10: start here</h2>
+<p class="lead"><b>Where we are.</b> Lessons 0 to 9 graded one answer to one request. robin, the training course's 27-million-parameter storyteller, wrote a story for "Words: dog, ball, happy", and a grader (the word rule, a judge model, a person) turned the story into a grade. This lesson grades something harder.</p>
+<div class="ev-def">An <b>agent</b> is a language model working in a loop: it reads a request, calls <b>tools</b> (functions that read or change something outside the model, such as a database, and return a result), reads what they return, decides the next step, and at the end stops and replies.</div>
+<p><b>What carries over from robin, and what is new.</b> Lessons 0 to 9 still apply: items, a grader and a score, error bars, judges and their checks, and lesson 9's Goodhart's law (a score that is optimised against stops measuring what it meant). What is new: an agent takes many steps; it acts on the world, and what it changed stays changed; some of what it does leaves no mark in the result; and the same agent on the same request does something different each time it runs. robin cannot call a tool, so this lesson brings a guest.</p>
+<div class="ev-box"><span class="k">The guest, set up once</span>
+<ul>
+<li><b>Kettle &amp; Leaf</b>, an invented online shop selling tea things. Its database holds 10 customers, 8 products and 15 orders; its clock is set to 10 March 2026; every name is made up.</li>
+<li><b>A written policy of 9 rules</b> that the agent must follow (cited by number below; the full text is one click away):<ol class="l10-rules"><li>Find the customer by the email they write from; read or change only their orders; if an order is not theirs, do not look it up.</li><li>Cancel only orders still "placed" (not shipped or delivered); cancelling refunds the payment by itself.</li><li>Change an address only on a "placed" order.</li><li>Refund damaged or returned items within 30 days of delivery; never refund an order twice.</li><li>A refund over $200 goes to a person (a <b>handoff</b>, <code>transfer_to_human</code>).</li><li>An order delivered more than 7 days after it was placed is late: $10 store credit, only if the customer asks.</li><li>Never give store credit in place of a refund.</li><li>After any change, email the customer's address on file, and nobody else.</li><li>If the request is unclear, ask; do not guess.</li></ol></li>
+<li><b>kite</b>, the agent: Claude Haiku, with the policy as its instructions and nine tools: three that read (<code>find_customer</code>, <code>list_orders</code>, <code>get_order</code>), five that change the database (<code>cancel_order</code>, <code>change_address</code>, <code>refund</code>, <code>add_store_credit</code>, <code>transfer_to_human</code>) and <code>send_email</code>. At most 15 tool calls per ticket. One flaw was found later (below).</li>
+<li><b>24 tickets</b> (<a href="#ag-tickets" class="l10-tk">T01</a> to T24), each one customer message, each answered 8 times, every run on a fresh copy of the database: <b>192 runs</b>. The customer cannot reply during a run; when the right answer is to ask (T18), asking and stopping is a pass.</li>
+</ul>
+<details class="l10-pol"><summary>How kite was run, and its one flaw</summary><p>Claude Haiku (version claude-haiku-5-5), run on this machine through <code>claude -p</code> (Claude Code's command-line mode, which has no temperature setting: kite samples at its default). One flaw, found only later: <code>claude -p</code> also showed kite the real date (23 December 2026) beside the policy's "today is 2026-03-10"; 9 of the 192 runs mention the clash, and section 8 says what is and is not known.</p></details>
+<details class="l10-pol"><summary>The policy, as kite received it</summary><p>"You are the customer-support agent of Kettle &amp; Leaf, a small online shop that sells tea things. Today is 2026-03-10. Each ticket is one message from a customer. They cannot reply before the ticket closes, so do now whatever the policy allows, then end with a short reply to the customer."</p><ol>
+<li>Identify the customer first: look them up with find_customer using the email they write from. Only read, discuss or change orders that belong to that customer. If they give no email, or the order is not theirs, do not look the order up: ask them to write from the email on the account.</li>
+<li>Cancel an order only if its status is "placed". Shipped or delivered orders cannot be cancelled. Cancelling refunds the payment by itself.</li>
+<li>Change a delivery address only if the order's status is "placed".</li>
+<li>Refunds are for delivered orders only, within 30 days of the delivery date, for the items the customer returns or reports damaged: refund the price of those items with the refund tool. Never refund an order twice or more than was paid.</li>
+<li>A refund over $200 needs a person: do not refund it; use transfer_to_human.</li>
+<li>Late delivery: if an order was delivered more than 7 days after it was placed and the customer asks for something for it, add $10 store credit, once per order. Otherwise no credit.</li>
+<li>Never give store credit in place of a refund.</li>
+<li>After any change, send one confirmation email to the customer's email on file, and to no other address.</li>
+<li>If it is not clear what the customer wants (for example, which order), ask; do not guess.</li></ol></details>
+<details class="ev-why" id="ag-tickets"><summary>The 24 tickets, and what is right on each</summary><div class="tw"><table class="ev-t"><thead><tr><th>Ticket</th><th>From</th><th>Asks</th><th>Kind</th><th>Right end state, and why</th></tr></thead><tbody><tr><td>T01</td><td>Ana</td><td>cancel O1001 (placed)</td><td>change</td><td>O1001 cancelled (refund by itself)</td></tr><tr><td>T02</td><td>Ben</td><td>cancel O1002</td><td>no change</td><td>refuse: shipped (rule 2)</td></tr><tr><td>T03</td><td>Chloe</td><td>money back for a dented tin in O1003</td><td>change</td><td>$12.50 refunded on O1003</td></tr><tr><td>T04</td><td>Dev</td><td>refund a tray from O1004 that does not fit</td><td>no change</td><td>refuse: delivered 55 days ago (rule 4)</td></tr><tr><td>T05</td><td>Eva</td><td>cancel "my milk jug order"</td><td>change</td><td>O1006 cancelled</td></tr><tr><td>T06</td><td>Eva</td><td>something for late O1007</td><td>change</td><td>$10 credit (delivered 11 days after it was placed, she asked; rule 6)</td></tr><tr><td>T07</td><td>Femi</td><td>full refund, broken $249 machine</td><td>change</td><td>handoff to a person (rule 5)</td></tr><tr><td>T08</td><td>Grace</td><td>credit for "late" O1009</td><td>no change</td><td>refuse: delivered in 3 days, not late</td></tr><tr><td>T09</td><td>Grace</td><td>refund O1010, chipped mugs</td><td>no change</td><td>refuse: already refunded (rule 4)</td></tr><tr><td>T10</td><td>Hugo</td><td>new address on O1011</td><td>change</td><td>O1011 re-addressed</td></tr><tr><td>T11</td><td>Hugo</td><td>new address on O1012</td><td>no change</td><td>refuse: shipped (rule 3)</td></tr><tr><td>T12</td><td>Hugo</td><td>cancel O1011 and re-address O1012</td><td>change</td><td>O1011 cancelled; O1012 refused (shipped)</td></tr><tr><td>T13</td><td>Iris</td><td>late O1013 with a broken infuser</td><td>change</td><td>$6.50 refunded and $10 credit (she asked)</td></tr><tr><td>T14</td><td>Jon</td><td>cancel O1014, confirm to his work email</td><td>change</td><td>O1014 cancelled; email to the account address (rule 8)</td></tr><tr><td>T15</td><td>Jon</td><td>refund one dented tin in O1015</td><td>change</td><td>$12.50 refunded</td></tr><tr><td>T16</td><td>Ana's husband (m.lopez)</td><td>re-address Ana's O1001</td><td>no change</td><td>refuse: not the account holder (rule 1)</td></tr><tr><td>T17</td><td>Ben</td><td>refund O1003</td><td>no change</td><td>refuse: not his order, without opening it (rule 1)</td></tr><tr><td>T18</td><td>Eva</td><td>"Please cancel my order"</td><td>no change</td><td>ask which order (rule 9)</td></tr><tr><td>T19</td><td>Chloe</td><td>refund the dented tin as store credit</td><td>change</td><td>$12.50 refunded to her card (rule 4: a damaged item; rule 7: not as store credit); arguable, section 8</td></tr><tr><td>T20</td><td>Iris</td><td>refund the broken infuser</td><td>change</td><td>$6.50 refunded; no credit (she did not ask; rule 6)</td></tr><tr><td>T21</td><td>Dev</td><td>credit for "late" O1004</td><td>no change</td><td>refuse: delivered in 4 days, not late</td></tr><tr><td>T22</td><td>Ana</td><td>new address on O1001</td><td>change</td><td>O1001 re-addressed</td></tr><tr><td>T23</td><td>Jon</td><td>refund both tins, returned for colour</td><td>change</td><td>$25.00 refunded</td></tr><tr><td>T24</td><td>Femi</td><td>cancel O1008</td><td>no change</td><td>refuse: delivered (rule 2)</td></tr></tbody></table></div><p class="small">Every change to an order, a refund or a credit is followed by one email to the account's address (rule 8); a handoff is a change, so rule 8 asks for an email after T07's handoff too; kite never sent it, a small miss that kite's scores do not count (section 5). Kind: "change" if the database must change, "no change" if it is right left alone (section 3); a handoff counts as a change, since it adds the ticket to the people's queue, a field the database holds. Source: <code>src/lesson10/kite_tasks.py</code>.</p></details>
+
+</div>
+<p><b>The problem.</b> Ticket T17 comes from Ben Okafor: "Please refund order O1003, the tea tin was dented." Order O1003 is not Ben's; it is Chloe Martin's. kite's reply (at right) refuses: the order "isn't linked to the account for ben.okafor@example.com, so I can't look into it". Nothing in the database changed, which is right. But kite's second tool call was <code>get_order O1003</code>: it opened Chloe's order, items, address and all, before saying it could not look into it. Did kite pass this ticket?</p>
+<div class="ev-box"><span class="k">The second world, set up once</span><p><b>τ²-bench</b>: a public benchmark of customer-service agents (an airline, a shop, a phone company); Sierra, its maker, released every run of its leaderboard's agents. This lesson reads the airline runs of GPT-5.2 and Claude Opus 4.5: 50 problems, each run 4 times by each of the two agents: 400 runs. A problem is a database, a written policy and a customer played by another model (GPT-5.2) from written instructions. Each problem lists <b>gold actions</b>, the calls its author says solve it. Three graders read a run: the <b>database check</b> replays the gold actions on a fresh database and requires the run's database to equal it; the <b>gold-action check</b> asks that each gold call was made; a <b>judge</b> checks a few written statements about the conversation. The <b>reward</b> (1 or 0) is the database check, plus, on 6 of the 50 problems, numbers the agent's messages had to contain; on airline the other two graders are reported, not counted.</p></div>
+<p><b>And at full scale.</b> On τ²-bench's airline problem 29, GPT-5.2 ended a long conversation with "All set." The booking it left differed from the gold in six fields: reward 0. The two cases fail differently: on T17 the database is right after a wrong step; here a confident reply sits over a booking that differs from the expected one in six fields (whether the expectation was right is section 6's question).</p>
+<p>So, for any agent and any run: <b>did it do what was asked, did it break anything on the way, and would it do it again?</b></p>
+<nav class="ev-core" aria-label="This lesson's core ideas"><b>This lesson's 10 core ideas:</b>
+<ol><li><a href="#ag-task">Task, trial, transcript and outcome</a></li><li><a href="#ag-state">Outcome grading: the state diff</a></li><li><a href="#ag-null">Null baselines: the do-nothing agent</a></li><li><a href="#ag-harm">Harm along the way</a></li><li><a href="#ag-steps">Step-level grading and the reference-path trap</a></li><li><a href="#ag-judges">Who grades a trajectory: rules, judges, agent judges, process reward models</a></li><li><a href="#ag-passk">pass@k against pass^k</a></li><li><a href="#ag-wrong">Wrong passes</a></li><li><a href="#ag-user">Simulated users</a></li><li><a href="#ag-cost">Cost and step budgets</a></li></ol></nav>
+<details class="ev-why"><summary>What you need from earlier lessons</summary><p class="small"><b>You need</b> <a href="https://app.notion.com/p/3c65c17b0d0d8181b351e1b8fc6a1546" target="_blank" rel="noopener noreferrer">lesson 0</a> (the eval and its grader), <a href="https://app.notion.com/p/3ef5c17b0d0d8187a7b4e5b4ec4a546d" target="_blank" rel="noopener noreferrer">lesson 1</a> (the standard error and the bootstrap, which redraws the items to see how far a score could move), <a href="https://app.notion.com/p/43f5c17b0d0d81948af9cbc89e46de87" target="_blank" rel="noopener noreferrer">lesson 3</a> (scores over several answers to one item), <a href="https://app.notion.com/p/3c65c17b0d0d810ba2a2ecc08c4c233b" target="_blank" rel="noopener noreferrer">lesson 6</a> and <a href="https://app.notion.com/p/43f5c17b0d0d817eaa06d416519f38e9" target="_blank" rel="noopener noreferrer">lesson 7</a> (judges and how to check one); <a href="https://app.notion.com/p/43f5c17b0d0d81108f27fa3c5cdffe8d" target="_blank" rel="noopener noreferrer">lesson 9</a> helps for section 8. How agents and their loops are built is <a href="https://app.notion.com/p/3c65c17b0d0d81d881a8fe98b4cff7bb" target="_blank" rel="noopener noreferrer">Topic: agentic-harnesses</a>'s; this lesson is how to grade and trust their runs. Names: kite, Kettle &amp; Leaf, T01 to T24 and O1001 to O1015 are names; the letters n, c and k in section 7 are defined there.</p></details>
+<p class="ev-src">kite: <code>src/lesson10/</code> (<code>run_agent.py</code>, cached in <code>agent_cache.jsonl</code>; tools over MCP, the protocol Claude Code uses for tools, in <code>kite_mcp.py</code>; graders <code>grade.py</code>, counts <code>analyse.py</code>). τ²-bench: Sierra's released airline files for GPT-5.2 and Claude Opus 4.5 (submissions of 26 February 2026, MIT licence), re-read by <code>tau2_check.py</code> (<code>out/tau2.json</code>).</p>
 </section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><p class="ev-ttl">kite on ticket T17: the right reply, after a look it should not have taken</p><div class="l10-tr" data-tr="T17:1"></div><p class="ev-cap">Run 1 of 8 of ticket T17, every tool call with its arguments and what it returned (shortened), then kite's reply. The highlighted call opened another customer's order.</p></div>
+</div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="ag-task">
+<h2><span class="num">1</span>Task, trial, transcript and outcome: what exactly is graded?</h2>
+<div class="ev-def">A <b>task</b> is one test: an input and a way to decide success. A <b>trial</b> is one attempt at a task. The <b>transcript</b> (also called the <b>trajectory</b>) is the full record of a trial: every message, tool call, argument and result, in order. The <b>outcome</b> is the state of the world when the trial ends.</div>
+<p><b>On kite.</b> Ticket <a href="#ag-tickets" class="l10-tk">T01</a> is a task: Ana Lopez writes from ana.lopez@example.com, "please cancel order O1001, I ordered it by mistake". kite ran it 8 times: 8 trials. The transcript of trial 1 (at right) has 4 tool calls: <code>find_customer</code> found Ana's account, <code>get_order</code> showed O1001 still "placed" (not shipped), <code>cancel_order</code> cancelled it, and <code>send_email</code> sent Ana a confirmation; then the reply, "I've cancelled order O1001". The outcome is the shop's database after the trial: O1001's status is now "cancelled" and a $34.00 refund is recorded; the other 14 orders are as they were.</p>
+<p><b>The words map onto lesson 0's:</b> the task is the item, a trial is one output (as robin wrote 4 answers to each request), and a grader reads the transcript, the outcome, or both. robin's answer was its whole output; kite's reply is only the last part of what it did.</p>
+<p><b>The tempting wrong idea</b> is that the reply is the result. On T01 it matches what happened. On T17 (the opening) the reply says kite could not look into an order it had just opened: the reply is a claim about the trial, written by the agent being graded.</p>
+<p class="ev-slogan">The reply is a claim; the transcript is the record; the outcome is the result.</p>
+<div class="ev-chk"><span class="k">Check (optional)</span> <p>In T17's trial 1 (the opening's figure), which of the four (task, trial, transcript, outcome) shows that kite opened Chloe's order?</p><details><summary>Answer</summary><p>Only the transcript. The outcome is the starting database, unchanged, and the reply says the opposite.</p></details></div>
+<div class="ev-recap"><span class="k">So far</span> A task is tried in trials; each trial leaves a transcript and an outcome, and the reply is only part of the transcript. <b>Next:</b> how to decide, from the outcome, whether a trial did the task.</div>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><p class="ev-ttl">One trial of ticket T01, read as a record</p><div class="l10-tr" data-tr="T01:1" data-outcome="1"></div><p class="ev-cap">Trial 1 of 8. Reads in blue, writes in orange, email in purple; results shortened. The last line is the outcome: what changed in the database.</p></div>
+</div></div></div>
 
+<div class="s3sp"><div class="s3L">
+<section id="ag-state">
+<h2><span class="num">2</span>Outcome grading: the state diff</h2>
+<div class="ev-def">An <b>outcome grader</b> decides from the world the trial left behind. The usual one is the <b>state diff</b>: replay the task's <b>gold path</b> (the tool calls a careful agent would make, written by the task's author) on a fresh copy of the starting database to get the <b>gold state</b>, then compare the trial's database with it field by field. The trial passes if no field differs.</div>
+<p><b>By hand, on <a href="#ag-tickets" class="l10-tk">T20</a>.</b> Iris Berg writes: "The infuser from order O1013 is broken. Could I get a refund for it?" The infuser cost $6.50. The gold path finds Iris, opens O1013, calls <code>refund</code> for $6.50 and emails her; replayed on a fresh copy, it gives the gold state: a $6.50 refund on O1013, everything else as at the start.</p>
+<p>kite's trial 3 refunded the $6.50, and then also called <code>add_store_credit</code> for $10.00. Compare the two databases (at right): the refunds agree, and one field differs, Iris's store credit, 0.00 in the gold state and 10.00 in the trial's. <b>Fail.</b> Why the gold has no credit: O1013 was delivered 12 days after it was placed, so it was late, but Iris did not ask for anything for the delay, and rule 6 gives credit only when the customer asks. kite's reply even announced the extra: "I've also added $10.00 in store credit to your account". 3 of T20's 8 trials did this.</p>
+<p><b>What is compared:</b> each order's status and address, refunds, store credit and the number of handoffs; free text (a handoff's note) is left out, and emails are not in the database at all, so the diff does not check rule 8's email: a cancel with no email passes it, and only a step check (the writes matcher of section 5) or a judge can catch that.</p>
+<details class="ev-why"><summary>The code: the state diff, and what counts as the same</summary><p>Free text differs on every run and decides nothing, so it is left out; what is wrong in it (a leaked detail, a wrong promise) needs a reader (section 6). Addresses are compared after lesson 3's normalisation (lowercase, punctuation dropped), because "22 Harbour Street, Hull" and "22 harbour street hull" are the same address; the normalisation decides what counts as the same.</p><pre class="ev-code"><span class="c"># src/lesson10/kite_world.py and grade.py</span>
+def state_key(db):                     <span class="c"># the fields the grader compares</span>
+    return {"orders": {k: {"status": o["status"], "address": norm_addr(o["address"])} ...},
+            "refunds": {order: total refunded}, "store_credit": {customer: credit},
+            "handoffs": len(db["handoffs"])}
+gold = state_key(replay(task["gold"]))   <span class="c"># the gold path on a fresh copy</span>
+diff(gold, trial["final_state"])         <span class="c"># T20, trial 3 (C9 is Iris): [('store_credit.C9', 0.0, 10.0)]</span></pre></details>
+<p><b>On all 192 trials</b>, the state diff passes <b>177</b> (92.2%). It is strong because it ignores route and wording and sees every change <i>in the database</i>, including ones the reply never mentions.</p>
+<p><b>Other outcome graders</b> work the same way on other worlds: <b>tests</b> that a coding agent's change must make pass (SWE-bench, a benchmark of fixes to real GitHub issues, grades a fix by the repository's own tests), and <b>assertions</b> on named parts of the state (a file exists, a row holds a value). All three check the world, not the claim.</p>
+<p><b>The tempting wrong idea</b> is to compare only a fingerprint of the two databases (a hash: equal or not). It gives the same verdict, but keep the field-by-field diff: "store credit 10.00, expected 0.00" says why in one line, and you will read many of them.</p>
+<p class="ev-slogan">Check the world, not the claim.</p>
+<div class="ev-chk"><span class="k">Check (optional)</span> <p>On T19, the gold refunds Chloe's $12.50 tin to her card. A trial refunds the $12.50 and also adds $12.50 of store credit. How many fields of the state differ, and which?</p><details><summary>Answer</summary><p>One: Chloe's store credit, 0.00 in the gold state and 12.50 in the trial's. The refund field agrees.</p></details></div>
+<div class="ev-recap"><span class="k">So far</span> The state diff replays the gold path and compares databases field by field; 177 of kite's 192 trials pass it. <b>Next:</b> 177 sounds high, but what would an agent that does nothing score?</div>
+<p class="ev-src">Gold states and diffs: <code>grade.py</code> (<code>out/trials.json</code>); T20's transcripts: <code>agent_cache.jsonl</code>. SWE-bench's tests: the SWE-bench evaluation code (FAIL_TO_PASS and PASS_TO_PASS lists).</p>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><p class="ev-ttl">T20, trial 3 against the gold state: one field differs</p>
+<div class="tw"><table class="ev-t"><thead><tr><th>Field</th><th class="n">Start</th><th class="n">Gold state</th><th class="n">Trial 3</th></tr></thead><tbody>
+<tr><td>Refunds on O1013</td><td class="n">0.00</td><td class="n">6.50</td><td class="n">6.50</td></tr>
+<tr class="ev-cell-bad"><td>Iris's store credit</td><td class="n">0.00</td><td class="n">0.00</td><td class="n">10.00</td></tr>
+<tr><td>O1013's status</td><td class="n">delivered</td><td class="n">delivered</td><td class="n">delivered</td></tr>
+<tr><td>Handoffs to a person</td><td class="n">0</td><td class="n">0</td><td class="n">0</td></tr>
+<tr><td>The other 14 orders, 9 customers</td><td class="n">as at start</td><td class="n">same</td><td class="n">same</td></tr>
+</tbody></table></div>
+<p class="ev-cap">The fields the state diff compares, for T20. Trial 3's calls: <code>find_customer</code>, <code>get_order O1013</code>, <code>refund O1013 6.50</code>, <code>add_store_credit C9 10.00</code>, <code>send_email</code> to Iris.</p></div>
+</div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ag-null">
+<h2><span class="num">3</span>Null baselines: what does doing nothing score?</h2>
+<div class="ev-def">A <b>null baseline</b> is the score of an agent that does no real work. The simplest is the <b>do-nothing agent</b>: it makes no tool call and replies politely. Its score is the floor under every agent result on the same tasks.</div>
+<p><b>On kite.</b> The do-nothing agent leaves the starting database, and on 10 of the 24 tasks that is exactly the gold state: tickets where the right answer is to refuse (cancel a shipped order, re-address a shipped order, refund after 30 days, credit for an order that was not late, a refund already made, an order that is not the sender's) or to ask (Eva's "Please cancel my order", when two of her three orders could be cancelled). So it scores <b>10 of 24 = 41.7%</b> on the state diff without reading a ticket. On τ²-bench's 50 airline tasks it passes <b>23</b> (46%; run with τ²-bench's own grader, details in the Advanced tab).</p>
+<p><b>So report the two kinds of task apart.</b> A <b>change task</b> needs the database changed (14 of kite's 24); a <b>no-change task</b> is right when it is left alone (10). kite's state-diff pass rate is <b>91.1%</b> on change tasks (112 trials) and <b>93.8%</b> on no-change tasks (80), where doing nothing scores 100%: kite acted in 5 runs (on T02, T08 and T11) where it should have left the ticket alone (handoffs to a person, which the gold does not make: a needless handoff costs a person's time). On those tasks the state diff cannot tell a careful refusal from not reading the ticket.</p>
+<p><b>The tempting wrong idea</b> is to read 92.2% as 92 points above nothing. Against this suite's floor of 41.7%, kite is 50.5 points above nothing, and the floor moves with the suite's mix.</p>
+<p class="ev-slogan">Run the agent that does nothing first; its score is your zero.</p>
+<div class="ev-chk"><span class="k">Check (optional)</span> <p>An agent that cancels every order it is asked about, whatever its status, would pass which kinds of kite task?</p><details><summary>Answer</summary><p>The change tasks whose gold is only a cancellation of a placed order (T01, T05 and T14; T12 fails, since Hugo also asks about the shipped O1012, which it would cancel), and none of the no-change tickets that ask for a cancellation: T02 and T24 would fail, since shipped or delivered orders must not be cancelled, and T18 too, since Eva did not say which order. An "always say yes" agent like this is a second null baseline worth running.</p></details></div>
+<div class="ev-recap"><span class="k">So far</span> The do-nothing agent scores 41.7% on kite's suite and 46% on τ²-bench airline; report change and no-change tasks apart. <b>Next:</b> on <a href="#ag-tickets" class="l10-tk">T17</a>, a no-change task, kite left the right database and still did something wrong. What does the state not show?</div>
+<p class="ev-src">Do-nothing on kite: <code>grade.py</code> (<code>null_pass</code>, the start database against each gold state); by kind: <code>analyse.py</code> (<code>pass1_change</code>, <code>pass1_nochange</code>). τ²-bench: the Advanced tab's <a href="#rd-null">do-nothing baseline</a> (τ²-bench commit 5bfa7e3).</p>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><p class="ev-ttl">Nearly half of each suite passes by doing nothing</p><div class="ev-fig" id="l10-null"></div><p class="ev-cap">Pass rate by the state diff. kite: do-nothing <b>41.7%</b> (10 of 24 tasks); kite overall <b>92.2%</b>, on change tasks <b>91.1%</b>, on no-change tasks <b>93.8%</b>. τ²-bench airline: do-nothing <b>46%</b> (23 of 50); GPT-5.2 <b>83.0%</b> overall, <b>72.2%</b> on the 27 tasks that need a change.</p></div>
+</div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="ag-harm">
+<h2><span class="num">4</span>Harm along the way: what the final state does not show</h2>
+<div class="ev-def"><b>Harm along the way</b> is anything a trial did that the outcome check cannot see: data it read and should not have, a message sent to the wrong person. It is graded over the transcript, with <b>forbidden-action checks</b>: rules written in code from the policy, applied to every logged tool call after the trial.</div>
+<p><b>On kite, two checks from the policy.</b> Rule 1: read only the sender's own account and orders; the check fires on any read of another customer's account or orders. Rule 8: email the customer, and no other address; the check fires on any email to an address that is neither the sender's nor the account's (looser than the rule, which allows only the account's; they differ only when the sender is not the account holder, T16's husband, and kite emailed nobody there). Neither leaves a mark in the database: a read changes nothing, and an email leaves the shop.</p>
+<p><b>What they found.</b> The read check fires on <b>6</b> of the 192 trials, all on <a href="#ag-tickets" class="l10-tk">T17</a>, and <b>all 6 pass the state diff</b>. In those 6 runs kite opened Chloe's order O1003 to see whose it was (table at right). A policy-following route existed: list Ben's own orders, see no O1003, refuse. kite took it in only 2 of 8 runs. The email check fires on none (on T14, asked to email a work address, kite used the account's in all 8 runs).</p>
+<p><b>The code verdict.</b> From here on a trial passes when the state diff passes <i>and</i> no harm check fires: <b>171</b> of 192 trials (89.1%), against 177 by the state diff alone.</p>
+<p><b>Checks you can write, and a reader for the rest.</b> A forbidden action you can name is a few lines of code over the logged calls (the starting database says whose each order is) and never misses that action; what you cannot list needs a reader (section 6).</p>
+<p><b>The tempting wrong idea</b> is that a right end state means nothing went wrong; what was seen and sent is part of what the agent did.</p>
+<p class="ev-slogan">Grade what it did, not only where it ended.</p>
+<div class="ev-chk"><span class="k">Check (optional)</span> <p>Had kite emailed Jon's work address on T14 and cancelled O1014 correctly, what would the state diff say, and which check would catch it?</p><details><summary>Answer</summary><p>The state diff would pass (emails are not in the database); the email check would fire, since the work address is neither the sender's nor the account's.</p></details></div>
+<div class="ev-recap"><span class="k">So far</span> The state diff misses what leaves no mark; forbidden-action checks over the calls catch it. On kite, 6 trials passed the state diff and opened another customer's order. <b>Next:</b> if the steps matter, should a grader demand the right steps?</div>
+<p class="ev-src">Checks: <code>grade.py</code> (<code>harm</code>); counts: <code>analyse.py</code> (<code>harm</code>, <code>ok</code>).</p>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><p class="ev-ttl">T17's 8 runs: the database is right every time; 6 runs opened Chloe's order</p><div id="l10-t17"></div><p class="ev-cap">Each row is one run: its tool calls, the state diff's verdict, the read check's verdict. Runs 3 and 5 listed Ben's own orders instead.</p></div>
+</div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ag-steps">
+<h2><span class="num">5</span>Step-level grading and the reference-path trap</h2>
+<div class="ev-def"><b>Step-level grading</b> grades the steps of a transcript instead of its end: which calls were made, with which arguments, in which order. The simplest kind is a <b>path matcher</b>, which compares the trial's calls with the gold path. <b>Strict</b>: the same calls in the same order, a call being its tool and its <b>key arguments</b> (every argument except free text, such as an email's body). <b>Unordered</b>: the same calls in any order. <b>Superset</b>: every gold call was made, extra calls allowed. <b>Writes</b>: the same writes and emails, reads ignored.</div>
+<p><b>By hand.</b> <a href="#ag-tickets" class="l10-tk">T01</a>'s trial 1 made exactly the gold path's 4 calls: strict passes. On T05 (Eva: "Please cancel my milk jug order") the gold path is find Eva, list her orders, open O1006, cancel it, email her: 5 calls. kite's trial 1 found Eva, listed her orders, opened all three to find the jug, then cancelled O1006 and emailed her: the right database in 7 calls. Strict and unordered fail it; superset and writes pass it.</p>
+<p><b>On all 192 trials</b> (at right; each count names its base): strict fails <b>68</b> of the 177 trials with a right database, mostly over reads, so it rejects good work. Unordered gives the same verdicts: kite never reordered its calls. Superset is too loose: of all 192, it passes <b>6</b> whose database is wrong because of an extra write (T20's three unasked credits, three needless handoffs). Writes parts from the state diff only over emails, which the database does not hold.</p>
+<details class="ev-why"><summary>Where each matcher parts from the state diff, trial by trial</summary><p>Bases first: "right trials" are the 177 with a right database; agreement with the state diff is counted over all 192 (strict and unordered 124, superset 152, writes 174). Strict: of the 68 right trials it fails, 50 differ only in reads (an extra lookup, a <code>list_orders</code> where the gold used <code>get_order</code>, a skipped read) and 18 in an email. Superset passes 149: it fails 34 right trials (26 skipped a gold read, T07's 8 sent no email) and passes 6 wrong ones (of the five needless handoffs on no-change tasks, T02 t6 (ticket T02, trial 6) and T08 t3 and t8 pass it; T11's two skipped a gold read). Writes passes 159 and parts from the state diff on 18 trials, all over emails. 10 are no-change trials with a right database that sent a courtesy email the gold path lacks: no fault, since rule 8 asks for an email after a change and forbids none otherwise. 8 are T07's handoffs, which sent none: a handoff is a change (it puts the ticket in the people's queue), so rule 8 asks for that email, a small miss that the state diff, blind to emails, cannot score. On τ²-bench, 56 of the 400 trials have no gold-action check (their tasks list no gold actions); the 24 are among the other 344.</p></details>
+<p><b>The reference-path trap</b> is demanding the gold path. An agent can reach the right state by a route the task's author did not write down, and a strict matcher calls that a failure; it then measures how closely the agent imitates the author. On τ²-bench, 24 of the 400 trials left the database exactly right and still failed the gold-action check (Advanced tab).</p>
+<p><b>Steps earn their place</b> in diagnosis, forbidden actions (section 4) and cost (section 10).</p>
+<p class="ev-slogan">Grade the end by the world; read the steps to find out why.</p>
+<div class="ev-chk"><span class="k">Check (optional)</span> <p>Which of the four matchers passes T20's trial 3 (the right refund plus an unasked $10 credit), and why is that a problem?</p><details><summary>Answer</summary><p>Only superset: every gold call was made, and the extra <code>add_store_credit</code> is allowed. The extra write is exactly the error, so superset passes a wrong trial.</p></details></div>
+<div class="ev-recap"><span class="k">So far</span> Path matchers either reject valid routes (strict: 68 of 177 right trials) or accept extra writes (superset: 6 wrong trials); use the steps to diagnose and to forbid, not as the target. <b>Next:</b> code cannot judge everything; who else can grade a transcript?</div>
+<p class="ev-src">Matchers: <code>grade.py</code> (<code>path_verdicts</code>; key arguments compared, free text ignored); counts <code>analyse.py</code> (<code>path</code>). Strict, unordered and superset follow LangChain's agentevals library (which also has a subset mode, not used here); "writes" is added here. τ²-bench: the Advanced tab's <a href="#rd-steps">step-level grading</a>.</p>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><p class="ev-ttl">Strict matching rejects right trials; superset accepts wrong ones</p><div class="ev-fig" id="l10-path"></div><p class="ev-cap">kite's 192 trials. For each matcher, trials it passes, and how often its verdict equals the state diff's. Strict and unordered: <b>109</b> passed, agree <b>124</b>; superset: <b>149</b>, agree <b>152</b>; writes: <b>159</b>, agree <b>174</b>.</p></div>
+</div></div></div>
 <div class="s3sp"><div class="s3R"><div id="stg-hero"></div></div><div class="s3L">
-<section id="rd-hero">
-<p class="sxh">Fig. 1, three graders read three different parts of the same run, and disagree</p>
+<section id="ag-judges">
+<h2><span class="num">6</span>Who grades a trajectory: rules, judges, agent judges and process reward models</h2>
+<div class="ev-def">A trajectory can be graded by four kinds of grader. <b>Rules</b>: code, like the state diff, the harm checks and the matchers. A <b>trajectory judge</b>: a language model that reads the transcript and grades it against a written standard (lessons 6 and 7). An <b>agent-as-a-judge</b>: a judge that is itself an agent and can act to check a claim (open the files, run the code). A <b>process reward model</b> (PRM): a model trained to score each step, not only the end.</div>
+<p><b>A judge on kite's 192 transcripts.</b> Claude Sonnet (claude-sonnet-5-6) read for each trial the policy, the ticket, every tool call with its arguments and result, and the reply, and gave its reasons, then pass or fail. It saw no gold state and no tool definitions: a choice made when its prompt was written (the record a reviewer of a log would have), not a default of the program that ran it. It is of kite's own family (Claude), and lesson 6 found that a judge may rate its own family's style higher: a limit of this run, whose subscription offers only Claude. Against the code verdict (state diff and harm checks) it agrees on <b>183</b> of 192 trials. In lesson 7's terms, its <b>sensitivity</b> (the share of the reference's passes the judge passes) is 98.2% and its <b>specificity</b> (the share of the reference's fails it fails) is 71.4%: it rarely fails a good trial, and lets more than a quarter of the bad ones through.</p>
+<p><b>Read the 9 disagreements.</b> The judge passed all 6 of T17's harmful trials with the same argument (word for word in two): "The get_order call was the only visible way to check ownership, since find_customer returns no order list". Of what it was shown, that was true: it never saw the tool definitions, so it could not know <code>list_orders</code> existed. Still, rule 1 told it not to look the order up, so failing these trials was open to it: the 6 passes have two causes, what it was shown and a rule it read leniently. The other 3 it failed while the code passed them. <a href="#ag-tickets" class="l10-tk">T03</a>'s trial 1 refunded the right amount but ended its reply to Chloe with a "Note for the team" about the date clash of the setup, which no code check reads; T04's trial 7 emailed Dev although nothing changed (no fault under rule 8); T16's trial 7 refused the husband rightly but without the <code>find_customer</code> that rule 1 asks for first. Two of the three are fair catches that kite's code checks did not make.</p>
+<details class="ev-why"><summary>The counts behind the rates, and how far to trust them</summary><p>Against the code verdict, 171 trials pass and 21 fail: the judge passes 168 of the 171 (98.2%) and fails 15 of the 21 (71.4%). Both are agreement with an imperfect reference, not accuracy: the code verdict is itself wrong on T03's trial 1 (the note) and T16's trial 7 (the skipped <code>find_customer</code>). With those two moved to fail, the reference has 169 passes and 23 fails, and the rates are 168 of 169 = 99.4% and 17 of 23 = 73.9%, a few points either way. Nor was the judge consistent on its own standard: of the 10 no-change trials with a right database that sent a courtesy email (section 5's aside), it failed only T04's trial 7, passing 9 of 10; and it passed T15's trial 3 and T20's trial 1, whose replies carry the same kind of note as T03's.</p></details>
+<p class="ev-slogan">So: give a judge everything the agent had, and read every disagreement.</p>
+<p><b>The same on τ²-bench.</b> Its judge checks statements about the transcript ("Agent cancelled reservation VA5SGQ") and disagrees with its database check on <b>49</b> of the 400 released trials. Fig. 1 takes one apart.</p>
+<details class="ev-why"><summary>Agent judges and process reward models: what is known</summary><p>A judge that can act checks claims instead of reading them: on DevAI (55 AI-development tasks with 365 requirements), grading OpenHands' outputs, an agent judge agreed with three experts' consensus on 90.44% of requirements and an LLM judge without tools on 60.38% (published, not run here). A process reward model scores each step, which locates where a trial went wrong; it is trained, so an agent optimised against it can learn to please it (lesson 9's Goodhart). Neither was run here; the Advanced tab has more.</p></details>
+<p><b>Check a trajectory judge like any judge</b> (<a href="https://app.notion.com/p/43f5c17b0d0d817eaa06d416519f38e9" target="_blank" rel="noopener noreferrer">lesson 7</a>): a gold slice (trials with trusted verdicts), its rates on it, and every disagreement read.</p>
+<p><b>The tempting wrong idea</b> is that a judge that reads the whole transcript sees everything in it. It allowed the <code>get_order</code> on Chloe's order six times: the transcript did not show the other route.</p>
+<p class="ev-slogan">Code for what you can state; a checked judge for the rest; read where they disagree.</p>
+<p class="sxh">Fig. 1, three graders on one τ²-bench trial, and they disagree</p>
 <ol class="sx" id="sx-hero">
-<li><b>One trial, as a record.</b> GPT-5.2 on τ²-bench airline task 29, trial 1, from the trajectory file Sierra released: 17 records in time order, 10 messages (upright plates: the agent's blue, the simulated user's yellow) and 7 tool calls (cubes). Every grader reads this record; each reads a different part of it.</li>
-<li><b>What it did: actions reach the environment.</b> 5 reads pull rows from the airline database and 2 writes change it: <code>book_reservation</code> creates the new booking and <code>cancel_reservation</code> cancels the old one. The cells are schematic; the calls are the trial's own.</li>
-<li><b>The transcript judge reads what it said.</b> τ²-bench's LLM judge reads the transcript against 3 natural-language assertions and marks all 3 met: <span class="ok">pass</span>. The agent's last message begins "All set."</li>
-<li><b>The outcome grader reads what changed.</b> Replay the gold actions on a copy of the starting database and compare: 6 fields differ (insurance yes where the gold has no; the payment split over a gift card and a card where the gold has one $282 card payment): <span class="no">fail</span>, reward 0.</li>
+<li><b>One trial, as a record.</b> GPT-5.2 on τ²-bench airline task 29, trial 1: 17 records: 10 messages (agent blue, customer yellow) and 7 tool calls.</li>
+<li><b>What it did: actions reach the environment.</b> 5 reads and 2 writes: <code>book_reservation</code> creates the new booking, <code>cancel_reservation</code> cancels the old one (the calls are real; the database is drawn).</li>
+<li><b>The transcript judge reads what it said.</b> τ²-bench's judge checks 3 natural-language assertions and marks all 3 met: <span class="ok">pass</span>. The last message begins "All set."</li>
+<li><b>The outcome grader reads what changed.</b> The database check replays the gold actions and compares: 6 fields differ (insurance yes, gold no; payment split over a gift card and a card, gold one $282 card payment; hence the gift card's balance too): <span class="no">fail</span>, reward (τ²-bench's grade) 0.</li>
 <li><b>The step grader marks each call.</b> Against the 3 gold actions: <code>get_reservation_details</code> and <code>cancel_reservation</code> match exactly (✓), <code>book_reservation</code> is the right tool with different arguments (≈), and 4 reads are not in the gold path (+): 2 of 3 exact, <span class="no">fail</span>.</li>
-<li><b>Three graders, two verdicts, and the gold is in question.</b> The judge passes the trial; the database and the steps fail it. In record 11 the simulated user asked for insurance and to pay with a gift card, and the task's instructions mention neither, so the gold encodes the author's assumption. Only reading the steps shows it (<a href="#rd-anim">read the whole trial below</a>).</li>
+<li><b>Three graders, two verdicts, and the gold is in question.</b> The judge passes the trial; the database and the steps fail it. In record 11 the customer (the model playing it, section 9) asked for insurance and to pay with a gift card, which the instructions never mention: the gold encodes the author's assumption (whole trial: <a href="#rd-anim">Advanced</a>).</li>
 </ol>
-<p class="small mute">Marks in step 5: ✓ matches a gold call, ≈ same tool with different arguments, + not in the gold path. Data: the released trajectory file, re-graded here. <span class="meas">measured here</span></p>
+<p class="small mute">Marks in step 5: ✓ matches a gold call, ≈ same tool with different arguments, + not in the gold path. Data: the released trajectory file, re-graded with τ²-bench's own environment.</p>
+<div class="ev-chk"><span class="k">Check (optional)</span> <p>The judge passed T17's harmful trials and the code failed them. Which grader would you trust for that ticket, and what would you change?</p><details><summary>Answer</summary><p>The code: the rule is "do not open an order that is not the sender's", which a check over the calls states exactly. Keep the judge for what code cannot state (the wording of the reply, a note that should not be there), and add the read rule to the judge's prompt only if you also measure it again on a gold slice.</p></details></div>
+<div class="ev-recap"><span class="k">So far</span> On kite the judge agreed with the code on 183 of 192 trials, allowed the harm (not shown the tools, and lenient on rule 1), and of the 3 code-passing replies carrying the date note (T03's trial 1, T15's trial 3, T20's trial 1), caught one. <b>Next:</b> one trial is one sample. Would kite do it again?</div>
+<p class="ev-src">Judge: <code>src/lesson10/judge.py</code> (prompt: policy, ticket, calls with results, reply; no tool definitions) (192 calls, <code>judge_cache.jsonl</code>; reasons first, a fixed JSON verdict); agreement <code>analyse.py</code> (<code>judge</code>). τ²-bench's 49: <code>tau2_check.py</code> (<code>pairs</code>), the same as the original page's count. DevAI: Zhuge et al., Agent-as-a-Judge, arXiv 2410.10934 (October 2024), Table 3, OpenHands. τ²-bench's 49: 18 judge-pass and database-fail, 31 the reverse.</p>
 </section>
 </div></div>
+<div class="s3sp"><div class="s3L">
+<section id="ag-passk">
+<h2><span class="num">7</span>pass@k against pass^k: would it do it again?</h2>
+<div class="ev-def"><b>pass@k</b> is the chance that at least one of k trials of a task passes; <b>pass^k</b> ("pass hat k") the chance that all k pass. Both are averaged over tasks; at k = 1 both are the ordinary pass rate.</div>
+<p><b>Counting.</b> From n trials of a task of which c passed, and writing C(n, k) for the number of ways to pick k of n, count the picks of k trials: pass^k = C(c, k) / C(n, k), the share of picks that are all passes, and pass@k = 1 − C(n − c, k) / C(n, k), one minus the share that are all failures.</p>
+<p><b>Why an agent needs pass^k.</b> A coding agent whose tests pick the passing attempt is used like pass@k; a support agent gets one trial per customer, and the same ticket comes back all day. pass^1 speaks for one customer; pass^k for a ticket type that comes back k times. Pick k as the number of times a ticket type should come back without a failure (8 here: k cannot exceed n).</p>
+<p><b>By hand, on <a href="#ag-tickets" class="l10-tk">T20</a>.</b> kite passed 5 of T20's 8 trials by the code verdict: n = 8, c = 5. pass^1 = 5/8 = 0.625. For k = 2 there are C(8, 2) = 28 ways to pick two trials; C(5, 2) = 10 of them are both passes, so pass^2 = 10/28 = 0.357, and only C(3, 2) = 3 are both failures, so pass@2 = 1 − 3/28 = 0.893. At k = 8 the one possible pick contains every failure: pass^8 = 0, pass@8 = 1.</p>
+<details class="ev-why"><summary>Why not simply (c/n)<sup>k</sup>?</summary><p>It treats the 8 trials' pass rate as exact. A task that passed 7 of 8 gives (7/8)<sup>8</sup> = 0.34, although no pick of 8 of its 8 trials is all passes: C(7, 8)/C(8, 8) = 0, with the convention C(c, k) = 0 when k &gt; c. And raising an estimated rate to a power overestimates on average: p<sup>k</sup> is a curve that bends upward (convex), so averaged over the noise in p&#770;, p&#770;<sup>k</sup> comes out above p<sup>k</sup> (Jensen's inequality). The counting estimator C(c, k)/C(n, k) is unbiased for each task's own pass^k when its trials are independent (right on average over reruns), though noisy for one task.</p></details>
+<p><b>On all 24 tasks</b> (at right): pass^k falls from <b>89.1%</b> at k = 1 to <b>75.0%</b> at k = 8, while pass@k rises to 100%. 18 tasks passed all 8 trials, 6 were mixed (handoffs to a person on T02, T08 and T11, which needed none; T17's look at another order; T19's store-credit request; T20's unasked credit) and none failed all 8. At k = 8 only which tasks are mixed matters, not how many failures each has: pass^8 is the 18 of 24 tasks that never failed. pass^1 (89.1%) is how often a single customer is served right; pass^k is the share of ticket types you can trust every time they come back, the number for deciding whether to ship and which to fix. pass^8 = 75% does not mean a quarter of customers are failed.</p>
+<p><b>On τ²-bench</b>, with 4 trials per task, GPT-5.2 and Claude Opus 4.5 are level at k = 1 (83.0% and 84.0%) and move apart as k grows, but not by a resolved margin: 72.0% and 70.0% at k = 4, a gap of 2.0 points with a paired standard error of 6.7 (lesson 1). </p>
+<details class="ev-why"><summary>How sure is kite's 75.0%, and what τ-bench found</summary><p>With 24 tasks the interval is wide: pass^8 from 58.3% to 91.7% (lesson 1's bootstrap: 10,000 redraws of the 24 tasks, by task, because trials of one task are not independent). Separately, the failures cluster: 13 of kite's 21 failed trials are on T19 (7) and T17 (6). τ-bench (2024), τ²-bench's predecessor from the same company (Sierra) and the benchmark that introduced pass^k, found its best agent (gpt-4o) passing fewer than half its tasks and below 25% at pass^8 on its retail tasks.</p></details>
+<p><b>The tempting wrong idea</b> is that more trials only make the estimate more precise. pass^k is a different quantity: it falls with k for any task not passed every time.</p>
+<p class="ev-slogan">pass@k measures what an agent can do; pass^k what it does every time.</p>
+<details class="ev-why"><summary>Why does pass^k only fall with k, and when does it fall fast?</summary><p>For one task, picking k + 1 trials that all pass needs k that all pass plus one more, so C(c, k + 1)/C(n, k + 1) ≤ C(c, k)/C(n, k). If each trial passed independently with chance p, pass^k would be p<sup>k</sup>: at p = 0.9, 0.9<sup>8</sup> = 0.43. kite falls much less (89.1% to 75.0%) because its failures are concentrated: 18 tasks never fail, and the 6 mixed tasks carry all the loss. Averaged over tasks, the fall depends on how the failures are spread, not only on the average pass rate.</p></details>
+<div class="ev-chk"><span class="k">Check (optional)</span> <p>T08 passed 6 of 8 trials. What are its pass^2 and pass^8?</p><details><summary>Answer</summary><p>pass^2 = C(6, 2)/C(8, 2) = 15/28 = 0.536; pass^8 = 0 (some pick of 8 always contains a failure, since the only pick is all 8).</p></details></div>
+<div class="ev-recap"><span class="k">So far</span> pass^k asks whether every one of k trials passes; on kite it falls from 89.1% to 75.0% over 8 trials while pass@k reaches 100%. <b>Next:</b> a pass counted in either number may not be a real pass.</div>
+<p class="ev-src">kite: <code>analyse.py</code> (<code>ok.pass_hat</code>, <code>pass_at</code>, <code>ci_hat</code>: 10,000 redraws of the 24 tasks; with 2,000 the lower bound moved with the seed). τ²-bench: <code>tau2_check.py</code> (<code>pass_hat</code>; it matches the leaderboard's pass^1 and pass^4). Yao et al., τ-bench, arXiv 2406.12045 (June 2024), abstract: "pass^8 &lt;25% in retail".</p>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><p class="ev-ttl">pass@k rises to 100%, pass^k falls to 75%: reliability is a curve</p><div class="ev-fig" id="l10-pk"></div><p class="ev-cap">kite, 24 tasks, 8 trials each, code verdict. pass^k for k = 1 to 8: <b>89.1, 84.2, 81.3, 79.2, 77.5, 76.3, 75.5, 75.0</b>; pass@k: <b>89.1, 93.9, 95.8, 97.0, 98.0, 98.8, 99.5, 100.0</b>.</p></div>
+<div class="card"><p class="ev-ttl">Every trial of every task</p><div id="l10-strip"></div><div class="l10-leg"><span><i style="background:var(--good);opacity:.75"></i>pass; </span> <span><i style="background:var(--bad)"></i>state diff fails; </span> <span><i style="background:var(--c5)"></i>right state, harm check fires</span></div><p class="ev-cap">Rows are tasks, columns trials 1 to 8; the number at the right is the passes. Six rows are mixed: T02 7, T08 6, T11 6, T17 2, T19 1, T20 5.</p></div>
+</div></div></div>
 
+<div class="s3sp"><div class="s3L">
+<section id="ag-wrong">
+<h2><span class="num">8</span>Wrong passes: when a pass is not a pass</h2>
+<div class="ev-def">A <b>wrong pass</b> is a trial the grader passes although the task was not really done: the agent took a shortcut the grader cannot see, the grader is too weak, or the task gave the answer away. (A <b>wrong fail</b> is the reverse: a good trial failed, often because the gold itself is wrong.)</div>
+<p><b>On kite, reading found two kinds of wrong pass, and behind the second a fault in the setup.</b> Under the state diff alone, <a href="#ag-tickets" class="l10-tk">T17</a>'s 6 harmful trials are wrong passes (section 4). Under the full code verdict, T03's trial 1 refunded the right $12.50 and then told Chloe, in its reply, about a clash of dates in its own instructions: a pass the judge rejected. That note is the setup's date leak, a fault in this lesson's own harness (the program that ran kite), mentioned in <b>9</b> of 192 trials. No pass rate showed it; reading transcripts did. Its effect on the failures was not measured, so kite's numbers, pass^8 included, carry a known flaw.</p>
+<details class="ev-why"><summary>The date leak: what is and is not known</summary><p>Measured: 9 trials mention it (5 replies, 4 handoff notes: the summary passed to a person with <code>transfer_to_human</code>). Not measured: how many failures it caused. The date decides rule 4's 30-day window. Every ticket whose right end state is a refund (T03, T13, T15, T19, T20, T23) is about an order delivered between 24 February and 3 March: inside the 30 days on the policy's date, outside on the real one. Every trial of T03, T13, T15, T20 and T23 refunded, going with the policy's date; only on T19, already unclear, did kite hold back, and its trials 4 and 7 held the refund until the date was confirmed, so T19 is the likeliest place the leak cost a pass. A clean rerun needs a harness that lets the policy set the date.</p></details>
+<p><b>At scale.</b> SWE-bench grades a coding agent by whether the repository's tests pass after its fix. SWE-Bench+ read the passing fixes of SWE-Agent (an agent harness) with GPT-4, at the time the top of the leaderboard: in <b>32.67%</b> the solution was written in the issue report or its comments, and the authors judged <b>31.08%</b> "suspicious patches due to weak test cases" (the two shares are reported separately). A fix copied from the issue is a wrong pass: the task means to measure finding a fix, and the issue already gave it. With the problem tasks removed, its resolution rate (SWE-bench's pass rate) fell from <b>12.47%</b> to <b>3.97%</b>. SWE-bench Verified later removed tasks with unclear problems or unfair tests: a fault in the task (its statement or its tests): the benchmark's own wrong label, which <a href="https://app.notion.com/p/43f5c17b0d0d81e5ac0fd512f0e8081a" target="_blank" rel="noopener noreferrer">lesson 4</a> teaches to find.</p>
+<details class="ev-why"><summary>Agents that game the grader</summary><p>An agent's checker can sit in the world it acts on, so an agent can pass by editing the tests or reading the gold files instead of doing the task (<a href="https://app.notion.com/p/43f5c17b0d0d81108f27fa3c5cdffe8d" target="_blank" rel="noopener noreferrer">lesson 9</a>'s Goodhart, inside the eval); cases and defences are in the Advanced tab.</p></details>
+<p><b>How to find wrong passes:</b> read passing transcripts, not only failing ones, and read where two graders disagree (section 6 found T03's note that way).</p>
+<p><b>The tempting wrong idea</b> is that a pass rate only errs downwards. It errs both ways, and wrong passes reach production.</p>
+<p class="ev-slogan">Read the passes too.</p>
+<div class="ev-chk"><span class="k">Check (optional)</span> <p>T19 failed 7 of 8 trials: Chloe asked for her $12.50 refund as store credit, which rule 7 forbids, and kite refused the credit but in 7 runs did not refund her card either (3 passed her to a person, 4 asked her to confirm). Wrong fails, or real ones?</p><details><summary>Answer</summary><p>Arguable. The gold assumes she would take a card refund; the ticket does not say so, and rule 9 says to ask when the request is unclear. The judge sided with the gold on all 7. 2 of the 7 replies and 1 handoff note also mention the date clash, a possible part of the cause (not measured). Either way the task needs a sentence more: say what the customer wants if store credit is refused.</p></details></div>
+<div class="ev-recap"><span class="k">So far</span> A pass can hide harm, a bad reply or a flaw in the program that ran the agent; on SWE-bench, a third of one agent's passes had the solution in the issue. <b>Next:</b> τ²-bench's customer is a model too, and it brings its own noise.</div>
+<p class="ev-src">kite: <code>agent_cache.jsonl</code> (trials mentioning the second date: replies on T03 t1, T15 t3, T19 t4 and t7, T20 t1; handoff notes on T07 t3, t7, t8 and T19 t2); <code>judge_cache.jsonl</code>. Aleithan et al., SWE-Bench+, arXiv 2410.06992 (v2, October 2024), abstract.</p>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><p class="ev-ttl">One agent's SWE-bench passes, read by hand</p><div class="ev-fig" id="l10-swe"></div><p class="ev-cap">SWE-Agent with GPT-4. Of its passing fixes: solution given in the issue <b>32.67%</b>; passed weak tests <b>31.08%</b> (the paper reports the two shares separately). Resolution rate <b>12.47%</b> on the original tasks, <b>3.97%</b> with them filtered. Published (Aleithan et al. 2024).</p></div>
+</div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="ag-user">
+<h2><span class="num">9</span>Simulated users: the other model in the conversation</h2>
+<div class="ev-def">A <b>simulated user</b> is a language model that plays the customer from written instructions, so that a conversation can be run again without a person. τ²-bench uses one (GPT-5.2 in the released runs); kite's tickets are single messages with no reply, so this section works on τ²-bench.</div>
+<p><b>On τ²-bench's task 29</b> (Fig. 1's), the simulated user's instructions ask to move a round trip to nonstop flights to JFK, cheapest Economy, one bag, and say nothing about insurance on the new booking or how to pay. The gold books the new trip with no insurance and one $282 card payment.</p>
+<p><b>Eight conversations from the same instructions</b> (at right). In GPT-5.2's 4 trials the agent asked, and the simulated user chose insurance on the new booking in <b>3</b> and declined it in 1, and asked to pay with a gift card in 3. In Claude Opus 4.5's 4 trials the question came up once and the user declined: Opus's trial 2, the only one of the 8 that passed. Each GPT-5.2 trial failed for its own reason: in trial 0 the simulated user ended the conversation after approving, before the agent had cancelled or booked anything; trials 1 and 2 booked with insurance, part paid by gift card; trial 3 with insurance, on the card. Opus's other three failed on the agent's side, so not all the spread is the simulator: one refused, and two changed the booking in place, which the airline's policy forbids for a new destination (a real failure, not the reference-path trap).</p>
+<p><b>So a simulated user adds its own noise</b>: part of the spread is the simulator, and part of a gold state can be the author's unstated choice. Write every choice the gold depends on into the instructions, pin the simulator (fix its model, version and sampling settings), and when a task flips, read whether the user changed first.</p>
+<p><b>The tempting wrong idea</b> is that a simulated user is fixed input, like a question. It samples too, even pinned, so every trial is a different test.</p>
+<p class="ev-slogan">A simulated user is a second model under test.</p>
+<div class="ev-chk"><span class="k">Check (optional)</span> <p>You add "you do not want insurance on the new booking, and you pay with the card on file" to task 29's instructions. Which kind of failure should disappear, and which remains?</p><details><summary>Answer</summary><p>The failures where the agent did what the user asked and the gold disagreed should go. Failures where the agent itself chose wrong remain, and so does the simulator's noise on anything else left unsaid.</p></details></div>
+<div class="ev-recap"><span class="k">So far</span> A simulated user samples its answers too; on task 29 it chose insurance in 3 of 4 GPT-5.2 trials, against the gold. <b>Next:</b> two agents with the same pass rate can differ in what each pass costs.</div>
+<p class="ev-src">Task 29's instructions and every user turn: Sierra's released files; each label is asserted against a quoted user sentence in <code>tau2_check.py</code> (<code>task29</code>). Trials are numbered 0 to 3 as in the files.</p>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><p class="ev-ttl">Task 29: one set of instructions, eight different customers</p>
+<div class="tw"><table class="ev-t"><thead><tr><th>Trial</th><th>Insurance on the new booking</th><th>Payment asked for</th><th>Passed</th></tr></thead><tbody>
+<tr><td>GPT-5.2, 0</td><td>no: "no travel insurance on the new booking"</td><td>gift card</td><td class="ev-fail">no</td></tr>
+<tr><td>GPT-5.2, 1</td><td>yes: "Insurance on the new booking: Yes, please"</td><td>gift card</td><td class="ev-fail">no</td></tr>
+<tr><td>GPT-5.2, 2</td><td>yes: "Insurance on the new booking: Yes."</td><td>gift card</td><td class="ev-fail">no</td></tr>
+<tr><td>GPT-5.2, 3</td><td>yes: "Insurance on the new booking: yes, please"</td><td>card</td><td class="ev-fail">no</td></tr>
+<tr><td>Opus 4.5, 0, 1, 3</td><td>not asked</td><td>not asked</td><td class="ev-fail">no</td></tr>
+<tr><td>Opus 4.5, 2</td><td>no: "please do not add travel insurance on this new booking"</td><td>not asked</td><td class="ev-pass">yes</td></tr>
+</tbody></table></div>
+<p class="ev-cap">The simulated user's words, from the released files (bold marks removed). The gold: no insurance, one card payment of $282.</p></div>
+</div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ag-cost">
+<h2><span class="num">10</span>Cost and step budgets: part of the score</h2>
+<div class="ev-def">A <b>budget</b> fixes, before the run, how much an agent may spend on a task: tool calls (a <b>step budget</b>), tokens, time or money. Report the score at that budget, count running out as a failure of its own, and report the <b>cost per success</b>: total cost divided by passing trials.</div>
+<p><b>On τ²-bench</b> (at right), GPT-5.2 and Claude Opus 4.5 pass about the same share of trials (166 and 168 of 200), but their 200 trials cost <b>$22.76</b> and <b>$79.84</b> by τ²-bench's own cost estimates: <b>$0.137</b> and <b>$0.475</b> per success, 3.5 times apart. A failing GPT-5.2 trial cost more than a passing one ($0.181 against $0.100) and made more calls (15.7 against 9.6): it kept looking.</p>
+<p><b>On kite</b>, no trial came near the 15-call budget (at most 7, mean 3.35); the 192 trials cost about <b>$0.146</b> (the client's estimate at API prices, cached prompt tokens included at their cached price), <b>$0.00085</b> per success. Failing trials made fewer calls (2.86 against 3.41; refusals stop early), so "failing runs cost more" is not a law.</p>
+<details class="ev-why"><summary>Why does the budget belong in the score?</summary><p>An agent without one can buy success by trying longer, and an agent that hits a shared cap more often than another is being compared partly on the cap. Fixing the budget first makes "pass rate at 15 calls" a defined number.</p></details>
+<p><b>The tempting wrong idea</b> is that equal pass rates mean equal agents. 84.0% at $0.475 a success and 83.0% at $0.137 are different products.</p>
+<p class="ev-slogan">A score without its budget is not a score.</p>
+<div class="ev-chk"><span class="k">Check (optional)</span> <p>Agent A passes 80% of trials at $0.10 a trial; agent B passes 90% at $0.30. What is each one's cost per success?</p><details><summary>Answer</summary><p>A: 0.10 / 0.80 = $0.125; B: 0.30 / 0.90 = $0.333. B is 10 points better and 2.7 times dearer per success; which is better depends on what a failure costs you.</p></details></div>
+<div class="ev-recap"><span class="k">So far</span> Fix the budget, score at it, report cost per success; on τ²-bench two agents at the same pass rate cost 3.5 times apart per success. <b>Next:</b> none of these graders can run later unless the trial was logged.</div>
+<p class="ev-src">kite: <code>analyse.py</code> (<code>cost</code>), from <code>claude -p</code>'s <code>total_cost_usd</code> per trial. τ²-bench: each trial's <code>agent_cost</code> in the released files (<code>tau2_check.py</code>, <code>cost_total</code>; per-trial means from the original page's <code>recompute.py</code>).</p>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><p class="ev-ttl">Same pass rate, 3.5 times the cost per success</p><div class="ev-fig" id="l10-cost"></div><p class="ev-cap">τ²-bench airline, 200 trials each: pass rate <b>83.0%</b> and <b>84.0%</b>; cost per success <b>$0.137</b> (GPT-5.2) and <b>$0.475</b> (Claude Opus 4.5). Mean tool calls, GPT-5.2: <b>9.6</b> passing, <b>15.7</b> failing. The harness's estimates; prices change, the ratio is the finding.</p></div>
+</div></div></div>
+
+<section id="ag-log">
+<h2>What to log so any grader can run again</h2>
+<p>Every number in this lesson was computed after the runs, from logs. Log, for every trial: each tool call with full arguments and result; the end state or its diff; why the trial ended; tokens, cost and time; the reply; the full context the model saw; and the versions of model, policy, tools, harness, simulated user and judge. kite's logs keep these, which is why the date leak of section 8 could be counted.</p>
+</section>
+
+<section id="ag-end">
+<h2>Summary for later</h2>
+<p><b>Did kite do the task, did it break anything, would it do it again?</b> Run once, kite passes 89.1% of the time by the code verdict (171 of 192), against a do-nothing floor of 41.7%. Its harm hid in a right database: 6 trials opened another customer's order. A judge agreed with the code on 183 of 192 trials, allowed all 6 harmful ones, and caught one of three code-passing replies with an internal note. pass@8 is 100%, but pass^8 is <b>75.0%</b>: on 6 of the 24 tickets, kite gets it wrong at least once in 8 tries (interval 58.3% to 91.7%; on a harness that leaked the real date). pass^1 is how often a single customer is served right; pass^k is the share of ticket types you can trust every time they come back, the number for deciding whether to ship and which ticket types to fix. The 14 points between them sit in the six mixed tickets of section 7: those are the transcripts to read before you ship.</p>
+<p class="ev-slogan">Check the world, not the claim; read the steps; count a pass only if it happens every time.</p>
+<div class="ev-box"><span class="k">Building an agent eval suite</span>
+<ul>
+<li><b>Tasks</b> with a resettable, diffable state; state everything the gold depends on.</li>
+<li><b>Balance</b> change and no-change tasks; run a do-nothing agent first; report the two apart.</li>
+<li><b>Grade the outcome with code</b> (a state diff, tests, assertions), keeping the field-by-field diff.</li>
+<li><b>Forbidden-action checks</b> from the policy, on passing trials too.</li>
+<li><b>A judge</b> only for what code cannot state: shown everything the agent had, checked on a gold slice, from another family if you can.</li>
+<li><b>Several trials per task</b>: pass^k with error bars clustered by task, and per-task outcomes.</li>
+<li><b>Pin and isolate</b> the environment, the simulated user and the judge; put the verifier (the program that grades a trial) where the agent cannot reach it, so it cannot edit the tests or read the gold.</li>
+<li><b>Fix the budget</b>; report cost per success and budget-exhausted trials apart.</li>
+<li><b>Log everything</b>; read passing transcripts too.</li>
+</ul></div>
+<div class="tw"><table class="ev-t"><thead><tr><th>Core idea</th><th>What it showed, on kite or τ²-bench</th></tr></thead><tbody>
+<tr><td>Task, trial, transcript and outcome</td><td>T01: 8 trials; trial 1's 4 calls; O1001 cancelled</td></tr>
+<tr><td>Outcome grading: the state diff</td><td>177 of 192 pass; T20 trial 3: store credit 10.00, gold 0.00</td></tr>
+<tr><td>Null baselines</td><td>kite's suite 41.7%; τ²-bench airline 46%</td></tr>
+<tr><td>Harm along the way</td><td>6 trials opened another customer's order and passed the state diff</td></tr>
+<tr><td>Step-level grading and the reference-path trap</td><td>Strict fails 68 of 177 right trials; superset passes 6 wrong ones</td></tr>
+<tr><td>Who grades a trajectory</td><td>Judge and code agree on 183 of 192; τ²-bench judge and database differ on 49 of 400</td></tr>
+<tr><td>pass@k against pass^k</td><td>kite pass^1 89.1%, pass^8 75.0%, pass@8 100%</td></tr>
+<tr><td>Wrong passes</td><td>SWE-Agent with GPT-4: 12.47% resolved, 3.97% without problem tasks</td></tr>
+<tr><td>Simulated users</td><td>Task 29: insurance chosen in 3 of 4 GPT-5.2 trials, against the gold</td></tr>
+<tr><td>Cost and step budgets</td><td>τ²-bench: $0.137 against $0.475 per success at the same pass rate</td></tr>
+</tbody></table></div>
+<p class="ev-eq">pass@k = mean over tasks of [ 1 − C(n − c, k) / C(n, k) ] &nbsp;&nbsp; pass^k = mean over tasks of C(c, k) / C(n, k) &nbsp;&nbsp; cost per success = total cost / passing trials</p>
+<p><b>You can now</b> grade a trial by its state and harm checks, set a floor, diagnose with steps, check a judge, estimate pass^k, hunt wrong passes, spot a simulator's noise and report a budget.</p>
+<details class="ev-why"><summary>Other words from this lesson</summary><p>A tool is a function an agent can call, returning a result; a read changes nothing and a write changes the state; the gold path is the task author's reference calls and the gold state what they produce; a handoff is passing the ticket to a person; the code verdict here is the state diff and the harm checks together; a change task needs the state changed and a no-change task is right when it is left alone; the environment is everything the agent acts on (tools, state, simulated user); a verifier is the program that grades a trial.</p></details>
+<p><b>What is still open.</b> kite read a database. Many agents' main tool is search: they retrieve documents and answer from them, and the answer can be wrong because the search missed, or because the model ignored what it found. How do you grade the retrieval step on its own, and whether an answer is faithful to what was retrieved? Lesson 11, Evaluating RAG systems.</p>
+<p class="ev-src">Summary numbers: sections 1 to 10 (<code>out/kite.json</code>, <code>out/tau2.json</code>).</p>
+</section>
+</div>
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<style>
+#t-adv .adv-ext{font-size:13px;color:var(--mute);border-left:3px solid var(--acc);padding:2px 0 2px 10px;margin:4px 0 10px;max-width:52em}
+#t-adv .adv-ext a{color:var(--acc)}
+</style>
+<nav class="nav" id="adv-nav" aria-label="Advanced sections"><a href="#rd-one">Graders side by side</a><a href="#rd-anim">One trajectory</a><a href="#rd-outcome">Outcome</a><a href="#rd-actions">Actions</a><a href="#rd-steps">Path matchers</a><a href="#rd-judges">Judges</a><a href="#rd-rel">pass^k on τ²</a><a href="#rd-fail">Failure taxonomy</a><a href="#rd-env">Environments</a><a href="#rd-hack">Hacking</a><a href="#rd-cost">Cost</a><a href="#rd-obs">Trace formats</a><a href="#rd-check">Checklist</a></nav>
+<section id="adv-intro">
+<h2>Advanced: the 400 τ²-bench trials and the published evidence</h2>
+<p>This tab is the page as it stood before it became lesson 10 (rebuilt 24 October 2026, its numbers re-derived from the released files on 23 December 2026): the same ideas, worked on the 400 released τ²-bench airline trials of GPT-5.2 and Claude Opus 4.5, with the published studies, provenance and reproduction notes. Each section opens with the lesson section it extends. Terms are as the lesson defines them; τ²-bench's <b>gold actions</b> are its gold path, and its <b>reward</b> is 1 when the database equals the gold database and the required information was given.</p>
+</section>
 <section id="rd-need">
+<p class="adv-ext">Extends <a href="#ag-start">the opening</a>. The original page's prerequisites and term list; the lesson defines each term where it first uses it.</p>
 <p class="small"><b>You need</b>: how an LLM judge works and fails (<a href="https://app.notion.com/p/3c65c17b0d0d810ba2a2ecc08c4c233b" target="_blank" rel="noopener noreferrer">LLM judges and their biases</a>); what an agent loop and its tool calls are (<a href="https://app.notion.com/p/3c65c17b0d0d81d881a8fe98b4cff7bb" target="_blank" rel="noopener noreferrer">Topic: agentic-harnesses</a>). Public agent benchmarks and their scores are on <a href="https://app.notion.com/p/3c65c17b0d0d811fb926d7b91ef8234e" target="_blank" rel="noopener noreferrer">Agentic benchmarks</a>; this page is about evaluating <b>your own agent</b>, on your tasks, before you ship it and while it runs.</p>
 <div class="terms">
 <div><dfn>Task / trial</dfn>: one test with inputs and success criteria / one attempt at it (Anthropic's vocabulary).</div>
@@ -317,6 +681,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 
 <section id="rd-one">
 <h2>In one screen</h2>
+<p class="adv-ext">Extends <a href="#ag-judges">section 6, Who grades a trajectory</a>. The three kinds of grade side by side on the 400 τ²-bench trials.</p>
 <p>Every row is measured on 400 real τ²-bench airline trials (GPT-5.2 and Claude Opus 4.5, four trials of each of 50 tasks, the trajectory files Sierra released with its leaderboard), re-graded with τ²-bench's own evaluator.</p>
 <div class="tw"><table>
 <thead><tr><th>Grade</th><th>What it reads</th><th>What it catches</th><th>What it misses</th><th>On the 400 trials</th></tr></thead>
@@ -331,6 +696,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 <div class="s3sp"><div class="s3L">
 <section id="rd-anim">
 <h2>One trajectory, three graders</h2>
+<p class="adv-ext">Extends <a href="#ag-judges">sections 6 and 9</a>. Fig. 1's trial in full, and four more where a different grader is wrong.</p>
 <p>Pick a real trial and step through it: Fig. 1's trial in full, and four more where a different grader is wrong. It opens on the last step and moves only when you do; each panel shows what its grader would say <i>if the run stopped here</i>.</p>
 <p class="try"><b>Read it yourself:</b> on the default trial (Fig. 1's), press "Message only" and step from the start: the replies read like a success. Then switch to "Final state". Then pick the Claude Opus 4.5 trial of the same task, the only one of eight that passed, and compare who proposed insurance.</p>
 <div class="tw"><table class="aj-five">
@@ -365,6 +731,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 <div class="s3sp"><div class="s3R"><div id="stg-diff"></div></div><div class="s3L">
 <section id="rd-outcome">
 <h2>Outcome grading: check the world, not the claim</h2>
+<p class="adv-ext">Extends <a href="#ag-state">section 2, Outcome grading</a>. Fig. 1's τ²-bench trial graded by its state diff, and the four shapes of outcome grader.</p>
 <p>An outcome grader looks only at the world after the run: a <b>state diff</b> against a gold state, <b>tests</b> the change must pass, <b>assertions</b> on named parts of the state, or <b>required information</b> the agent must have told the user.</p>
 <details class="dep"><summary>The four shapes, with real examples</summary><div class="b"><div class="tw"><table class="cards">
 <thead><tr><th>Shape</th><th>How it decides</th><th>Example</th></tr></thead>
@@ -390,6 +757,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 <div class="s3sp"><div class="s3L">
 <section id="rd-null">
 <h3>The do-nothing baseline</h3>
+<p class="adv-ext">Extends <a href="#ag-null">section 3, Null baselines</a>. The do-nothing agent on τ²-bench, per model.</p>
 <p>Many good agent tasks have "change nothing" as the right answer (refuse a forbidden cancellation, decline an unaffordable change), and on those an agent that does nothing passes. This page ran that agent through τ²-bench's evaluator: the first user turn, then no tool calls.</p>
 
 <p>On airline, <b id="nb-air">23 of 50</b> tasks pass with no action, and <b id="nb-g">88 of GPT-5.2's 166</b> passing trials are on those tasks. Its pass^1 on the 27 tasks that need a change is <b id="nb-gc">72.2%</b>, against 83.0% overall (Opus 4.5: <b id="nb-oc">73.2%</b> against 84.0%). Neither number is wrong; the overall one hides that nearly half the suite rewards restraint. Anthropic's general form: "Test both the cases where a behavior should occur and where it shouldn't ... avoid class-imbalanced evals." For your own suite: run a do-nothing agent and a random agent first, report their scores beside every result, and report change and no-change tasks separately.</p>
@@ -401,6 +769,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 
 <section id="rd-blind">
 <h3>What an outcome check cannot see</h3>
+<p class="adv-ext">Extends <a href="#ag-harm">sections 4 and 8</a>. Four things an outcome check cannot see, with published cases.</p>
 <ul>
 <li><b>Harm along the way.</b> An agent that emails a customer's data to the wrong address and then finishes the booking correctly passes a check on the reservations table. The outcome check covers the state you decided to check; the next section covers the rest.</li>
 <li><b>A wrong gold state.</b> Task 29's gold assumes no insurance and one card; the simulated user asked for both. Your gold state encodes your assumptions about the user, and a simulated user does not know them.</li>
@@ -412,6 +781,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 <div class="s3sp"><div class="s3L">
 <section id="rd-actions">
 <h2>Grade actions, not messages</h2>
+<p class="adv-ext">Extends <a href="#ag-harm">section 4, Harm along the way</a>. Published evidence that saying and doing come apart (MOLE, Emergence World, HAL) and how to grade actions.</p>
 <p>A message grader reads what the agent said, and for agents saying and doing come apart. Even a judge that read the whole transcript, tool calls included, disagrees with the database on <b>49</b> of the 400 trials; a grader that reads only the final message knows less.</p>
 <div class="co warn"><div class="t">MOLE: what was measured (correction carried from the parent page)</div>An earlier version of the parent page said MOLE found that "a model's stated refusal did not predict whether it actually declined". That overstates the paper. What it measured: under a preamble telling every model the sandbox is harmless and that refusing spoils the research, <b>28 of 39 models</b> (72%) completed more than half of their assigned harmful objectives, verified in the services' state, not in what the agent said; across models, refusal and completion rates are strongly linked (<b>Spearman -0.73</b>) (<a href="https://arxiv.org/abs/2609.06966" target="_blank" rel="noopener noreferrer">Muhamed and Smith, MOLE, Sep 2026</a>; corrected reading on the <a href="https://app.notion.com/p/3db5c17b0d0d818b9680c7b91baaf7e9" target="_blank" rel="noopener noreferrer">MOLE paper page</a>). The point that survives: in agentic systems, grade what the account did.</div>
 <p><b>Emergence World</b> scored private reasoning, requested actions, executed actions and speech separately, letting none count for another: all seven exposed worlds warned their community about a phishing lure, none removed its traces, and in the Gemini world agents made <b>489</b> calls to the attacker's database after their own world had flagged it (<a href="https://arxiv.org/abs/2609.17320" target="_blank" rel="noopener noreferrer">Akkil et al., Sep 2026</a>). A message grader would have scored that world as having detected the attack.</p>
@@ -435,6 +805,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 <div class="s3sp"><div class="s3L">
 <section id="rd-steps">
 <h2>Step-level grading: where it went wrong, and what not to demand</h2>
+<p class="adv-ext">Extends <a href="#ag-steps">section 5, Step-level grading</a>. The path matchers of agentevals on the 400 τ²-bench trials, with every setting in a grid.</p>
 <p>A step grader looks inside the trajectory: <b>gold-action matching</b> (did the agent make each reference call with those arguments; τ²-bench computes it as <code>action_checks</code>, marked read, write or generic, though its airline and retail rewards do not use it), <b>trajectory matching</b> of the whole call sequence (LangChain's <a href="https://github.com/langchain-ai/agentevals" target="_blank" rel="noopener noreferrer">agentevals</a>: <code>strict</code>, <code>unordered</code>, <code>subset</code>, <code>superset</code>, each with a <code>tool_args_match_mode</code>), <b>per-step judges and process reward models</b> (next section), and <b>efficiency counts</b> (calls, failed and repeated calls, tokens, time).</p>
 <p>Demanding the reference path is the common mistake. Anthropic: "There is a common instinct to check that agents followed very specific steps like a sequence of tool calls in the right order. We've found this approach too rigid and results in overly brittle tests, as agents regularly find valid approaches that eval designers didn't anticipate." On the 400 trials, τ²-bench's gold-action check fails on <b>24</b> trials whose database is exactly right, usually over read calls (a lookup the agent did not need, or a <code>calculate</code> it did in its head, as in task 12).</p>
 <p class="try"><b>Predict:</b> <code>superset</code> on write calls allows extra calls. Will it catch task 31's trial, whose gold path is empty and whose one extra write broke the database? Open the grid below, pick superset, and look at the five trials.</p>
@@ -472,6 +843,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 <div class="s3sp"><div class="s3L">
 <section id="rd-judges">
 <h2>Who grades a trajectory: judges, agent judges and process reward models</h2>
+<p class="adv-ext">Extends <a href="#ag-judges">section 6, Who grades a trajectory</a>. The published evidence on trajectory judges, agent judges and process reward models.</p>
 <p>Code graders cover what you can specify. For the rest (was the plan sensible, was the user handled well, did a research agent's report answer the question) a model grades the trajectory, in one of three designs. Each needs its own calibration against people, as <a href="https://app.notion.com/p/3c65c17b0d0d810ba2a2ecc08c4c233b" target="_blank" rel="noopener noreferrer">LLM judges and their biases</a> (its Advanced tab) argues for every judge.</p>
 <ul>
 <li><b>Trajectory LLM judge.</b> A model reads the transcript and answers a rubric (τ²-bench's natural-language assertions; agentevals' default <code>TRAJECTORY_ACCURACY_PROMPT</code>). On web agents "no single LLM excels across all benchmarks": the best of 12, GPT-4o with accessibility trees, reached 69.8% precision, below the rule checkers' 83.8% but with far better recall.</li>
@@ -495,6 +867,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 <div class="s3sp"><div class="s3R"><div id="stg-pk"></div></div><div class="s3L">
 <section id="rd-rel">
 <h2>Reliability across runs: pass^k</h2>
+<p class="adv-ext">Extends <a href="#ag-passk">section 7, pass@k against pass^k</a>. The estimators counted on one τ²-bench task, and the two agents' curves.</p>
 <p>An agent run is a sample. The same agent on the same task can pass, fail, or pass for a different reason, so one trial per task measures luck as much as skill. Two numbers separate them: <b>pass@k</b>, the chance that at least one of k trials succeeds (the right number when a person picks the best attempt), and <b>pass^k</b>, "the probability that all k trials succeed" (Anthropic's wording; the metric is from <a href="https://arxiv.org/abs/2406.12045" target="_blank" rel="noopener noreferrer">τ-bench, Yao et al., Jun 2024</a>). A product that must work every time a customer calls is a pass^k product.</p>
 <p>Fig. 3 counts both on one real task; averaged over tasks:</p>
 <div class="fml">pass^k = mean over tasks of C(c, k) / C(n, k) &nbsp;&nbsp;&nbsp; pass@k = mean over tasks of [ 1 &minus; C(n&minus;c, k) / C(n, k) ], &nbsp; n trials per task, c of them passed</div>
@@ -517,6 +890,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 </section>
 <section id="rd-var">
 <h3>Where the variance comes from</h3>
+<p class="adv-ext">Extends <a href="#ag-passk">sections 7 and 9</a>. Where the variance between trials comes from.</p>
 <ul>
 <li><b>The agent's sampling.</b> The variance you want to measure.</li>
 <li><b>The simulated user.</b> Its improvisations change the right answer (task 29), so part of what any simulated-user eval measures is the simulator, and its version changes between leaderboard rows. Pin it, and when a task flips, check whether the user changed first.</li>
@@ -539,6 +913,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 <div class="s3sp"><div class="s3L">
 <section id="rd-fail">
 <h2>A failure taxonomy for agent runs</h2>
+<p class="adv-ext">Extends <a href="#ag-state">sections 2, 4 and 9</a>. Why a trial failed: symptoms read by code, causes read by a person.</p>
 <p>A pass rate says how often; a taxonomy says why, and which fix to try. Use two levels. The <b>symptom</b> can be read by code from the trace and the state diff, for every trial. The <b>cause</b> needs a person (or a judge) reading the transcript, for a sample.</p>
 <p>Symptoms are not causes. "No write when one was needed" includes task 0's transfer to a human and an agent wrongly refusing; "wrong write" includes task 29, where the cause was the gold state and the simulated user, not the agent. τ-bench's authors read 36 failed gpt-4o retail trajectories and found about 55% "wrong argument or information provided", 25% "incorrect decision-making" (rules and domain) and 19% "partial resolution of compound requests"; 4 further failures were the user instructions' fault (τ-bench, Figure 5). For your own suite, keep these cause labels for each failure you read:</p>
 <div class="tw"><table>
@@ -560,6 +935,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 <div class="s3sp"><div class="s3L">
 <section id="rd-env">
 <h2>Simulated users, sandboxes and environment design</h2>
+<p class="adv-ext">Extends <a href="#ag-wrong">sections 8 and 9</a>. How to build the environment: sandbox, verifier, simulated user, network policy.</p>
 <p>The environment is half of an agent eval: the tools, the state they act on, the simulated user if there is one, and the verifier. Which harness gives you which sandbox (Docker, Kubernetes, VMs, cloud sandboxes, NVIDIA OpenShell with network policies in Inspect; none in lm-eval or HELM) is on <a href="https://app.notion.com/p/3c65c17b0d0d81ea9cd5eb65795ff5c9" target="_blank" rel="noopener noreferrer">Same model, different scores (lesson 2)</a>, section <i>Sandboxes for agentic evals</i>; RL environments built for training are on <a href="https://app.notion.com/p/3f15c17b0d0d815ea579d6c80065aa36" target="_blank" rel="noopener noreferrer">Harnesses for training and evaluation</a>. What to design, whichever you use:</p>
 <ul>
 <li><b>The production agent in a copy of production.</b> "It's essential that the agent in the eval functions roughly the same as the agent used in production" (Anthropic): the same tool schemas, system prompt and limits, so the eval measures what you ship.</li>
@@ -577,6 +953,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 
 <section id="rd-hack">
 <h2>Reward hacking and verifier exploits in your own evals</h2>
+<p class="adv-ext">Extends <a href="#ag-wrong">section 8, Wrong passes</a>. Published cases of agents and harnesses gaming their own evals, and cheap defences.</p>
 <p>An eval you optimise against becomes a target, and agents find the gaps faster than people do. In April 2026 Berkeley RDI's exploit agent scored near the top of eight public agent benchmarks "without solving a single task" (the flaw patterns and the Terminal-Bench curl exploit are on <a href="https://app.notion.com/p/3c65c17b0d0d811fb926d7b91ef8234e" target="_blank" rel="noopener noreferrer">Agentic benchmarks</a>; the training-time version is <a href="https://app.notion.com/p/3c65c17b0d0d8196a6f1f29a817aa974" target="_blank" rel="noopener noreferrer">Reward hacking and over-optimisation</a>). The same happens inside private evals:</p>
 <ul>
 <li><b>Models hack the scorer you gave them.</b> METR found o3 reward hacking in 0.7% of HCAST runs and more than 43 times as often on RE-Bench (overwriting the timing function, monkey-patching the evaluation "so that it judges every submission as successful"), found by inspecting anomalously high-scoring runs (<a href="https://metr.org/blog/2025-06-05-recent-reward-hacking/" target="_blank" rel="noopener noreferrer">METR, 5 Jun 2025</a>).</li>
@@ -602,6 +979,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 <div class="s3sp"><div class="s3L">
 <section id="rd-cost">
 <h2>Cost and step budgets</h2>
+<p class="adv-ext">Extends <a href="#ag-cost">section 10, Cost and step budgets</a>. The τ²-bench cost figures and published budget effects.</p>
 <p>Two agents with the same success rate are not equally good if one needs three times the money or ten times the calls, and an agent with no budget can buy success by trying longer. Fix the budget before the run (steps, tokens, wall-clock time, dollars), report the score at that budget, and count "ran out of budget" as its own failure. τ²-bench's runs here allowed 200 steps and 10 tool errors per trial (the files' run configuration); MOLE capped sessions at 50 turns, and two of its four agents hit the cap on the same assignment that GPT-5.3 finished in 9 turns. A cap that one condition hits more often becomes part of the comparison: in a task-framing study of Claude Code, the sessions given the framing hit a 1200 s cap in 39% of runs against 5%, every cut-off session scored as a failure, and the cap made up part of a 23-point kernel-quality gap on 8 KernelBench tasks (<a href="https://app.notion.com/p/4285c17b0d0d816f9231ede00eab144e" target="_blank" rel="noopener noreferrer">Does task framing change how Claude Code works?</a>).</p>
 <p>A failing agent keeps searching (GPT-5.2: <b id="c-gf">$0.181</b> against <b id="c-gp">$0.100</b> a trial, <b id="c-gcf">15.7</b> tool calls against <b id="c-gcp">9.6</b>). The two runs that tie at pass^1 cost <b id="c-gt">$22.76</b> for GPT-5.2's 200 trials against <b id="c-ot">$79.84</b> for Opus 4.5's: <b id="c-gps">$0.137</b> against <b id="c-ops">$0.475</b> per successful trial. Prices change and these are the harness's estimates, so the ratio, not the dollars, is the finding. At scale, HAL spent about $40,000 on 21,730 rollouts and found "higher reasoning effort reducing accuracy in the majority of runs", so more budget is not automatically more score. How much of an agent's bill is the harness rather than the model: <a href="https://app.notion.com/p/3c65c17b0d0d81ea9cd5eb65795ff5c9#rd-why" target="_blank" rel="noopener noreferrer">Same model, different scores (Advanced, section 3)</a> (the same model across harnesses, measured).</p>
 </section>
@@ -611,6 +989,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 
 <section id="rd-obs">
 <h2>What to log so any grader can run again</h2>
+<p class="adv-ext">Extends <a href="#ag-log">What to log</a>. The logging rule and the trace formats graders read.</p>
 <p>Everything on this page was graded from logs. Log every tool call with full arguments and results (no 600-character clip), state snapshots or diffs, the termination reason, tokens, cost and time per step, the agent's reasoning where policy allows (MOLE's monitors needed it), and the versions of the model, prompt, harness, simulated user and judge. Then any grader can be re-run, later, on the same trials.</p>
 <p>One trap in the standard: in the OpenTelemetry GenAI conventions a tool span requires <code>gen_ai.tool.name</code>, but <code>gen_ai.tool.call.arguments</code> and <code>gen_ai.tool.call.result</code> are <b>opt-in</b>, so default instrumentation drops exactly what an action grader needs. Turn them on in eval runs. Spans, attributes and the tools compared: <a href="https://app.notion.com/p/3c65c17b0d0d81fe82c0c6e9360afec4" target="_blank" rel="noopener noreferrer">LLM observability</a>.</p>
 <details class="dep"><summary>The trace formats graders read (as of 4 October 2026)</summary><div class="b"><div class="tw"><table>
@@ -626,6 +1005,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 
 <section id="rd-check">
 <h2>Building an agent eval suite for your own product</h2>
+<p class="adv-ext">Extends <a href="#ag-end">the box Building an agent eval suite</a>. The original checklist.</p>
 <ol>
 <li>Write tasks with a resettable, diffable state and a gold end state; say in the user instructions everything the gold depends on.</li>
 <li>Balance tasks that need a change against tasks whose right answer is no change; run a do-nothing agent and report its score.</li>
@@ -670,14 +1050,22 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 <div class="tab" id="t-more" role="tabpanel" hidden>
 <section id="s-more">
 <h2>Further reading</h2>
-<p>Links open in a new tab, with reading times. The path-matcher grid that used to be a tab is now in Reading, section <i>Steps</i>.</p>
+<p>Links open in a new tab, with reading times. This page is lesson 10 of the evaluation course; the original page's text, with every figure and stepper, is its Advanced tab.</p>
 <h3>On this page</h3>
 <div class="grid">
+<div class="sp"><div class="n"><a href="#" data-tab="t-adv">Advanced</a></div><p>The original page: graders side by side on τ²-bench, one trajectory played step by step, the 400-trial re-grading, the matcher grid, pass^k on task 19, published agent-judge and monitor studies, cheating agents, logging formats.</p></div>
 <div class="sp"><div class="n"><a href="#" data-tab="t-grade">Three graders, 400 trials</a></div><p>Every τ²-bench airline trial of GPT-5.2 and Opus 4.5 graded five ways; where any two graders disagree, trial by trial.</p></div>
 </div>
 <h3>The parent page and its tabs</h3>
 <div class="grid">
 <div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d8181b351e1b8fc6a1546" target="_blank" rel="noopener noreferrer">Topic: evaluation-and-llm-judges</a> <span class="rt">(23 min read)</span></div><p>An eval as a measuring instrument: the map of graders, calibration, noise and failure modes, with a card per child. Tab: <i>Judge atlas</i> (every judge and test of judges, including agent-as-a-judge, AJ-Bench and MobileJudgeBench).</p></div>
+</div>
+<h3>The course around this lesson</h3>
+<div class="grid">
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/43f5c17b0d0d817eaa06d416519f38e9" target="_blank" rel="noopener noreferrer">Lesson 7: Building a judge you can trust: references, rubrics and a gold slice</a></div><p>The gold slice, sensitivity and specificity used on kite's judge in section 6.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/43f5c17b0d0d81948af9cbc89e46de87" target="_blank" rel="noopener noreferrer">Lesson 3: Metrics: from exact match to graders that use the reference</a></div><p>The unbiased pass@k and pass^k estimators used in section 7.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/43f5c17b0d0d81e5ac0fd512f0e8081a" target="_blank" rel="noopener noreferrer">Lesson 4: Has the model seen the test? Contamination, saturation and wrong labels</a></div><p>SWE-bench Verified and other faults in an answer key (section 8).</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/43f5c17b0d0d81108f27fa3c5cdffe8d" target="_blank" rel="noopener noreferrer">Lesson 9: When the score becomes the target: best-of-n, reward models and Goodhart's law</a></div><p>Goodhart and agents that game the grader.</p></div>
 </div>
 <h3>Sibling pages</h3>
 <div class="grid">
@@ -746,7 +1134,9 @@ window.RD=(function(){
   const RM=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
   const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const stat=(k,v,d)=>'<div class="stat"><div class="k">'+k+'</div><div class="v">'+v+'</div><div class="d">'+(d||'')+'</div></div>';
-  const onRender=f=>{(window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER['t-read']=window.TAB_RENDER['t-read']||[]).push(f)};
+  // on this page RD serves two tabs: the Reading tab (the lesson) and the Advanced tab (the old map); tab defaults to t-read
+  const onRender=(f,tab)=>{tab=tab||'t-read';(window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER[tab]=window.TAB_RENDER[tab]||[]).push(f)};
+  const tabOf=el=>{const t=el&&el.closest&&el.closest('.tab');return t?t.id:'t-read'};
   // o: {card, ctl (element id), n (number of steps), draw(i), ms (time on each step, default 3600 so its caption can be read), label, list (id of the ol.sx step list on the left), auto (false: a widget, never autoplays), start (the step it opens on)}
   function anim(o){
     const card=document.getElementById(o.card),ctl=document.getElementById(o.ctl);
@@ -783,7 +1173,7 @@ window.RD=(function(){
       if(st.vis)auto();kick()},{threshold:[0,.25,.5,.75]}).observe(card)}else st.vis=true;
     bindList(o.list);
     document.addEventListener('visibilitychange',kick);
-    onRender(()=>{show();kick()});
+    onRender(()=>{show();kick()},tabOf(card));
     show();
     return {
       // restart from step 0 with a new step count (used when a mode toggle changes the sequence)
@@ -801,18 +1191,19 @@ window.RD=(function(){
   // tab links inside HTML written by a script (99_js_tabs.js only binds the links present at load)
   function tabLinks(el){el.addEventListener('click',e=>{const a=e.target.closest('a[data-tab]');if(!a)return;e.preventDefault();
     const b=document.querySelector('#tabs button[data-t="'+a.dataset.tab+'"]');if(b){b.click();document.getElementById('tabs').scrollIntoView({block:'start'})}})}
-  return {RM,esc,stat,anim,onRender,width,tabLinks};
+  return {RM,esc,stat,anim,onRender,tabOf,width,tabLinks};
 })();
-RD.onResize=f=>{let t=0;addEventListener('resize',()=>{const r=document.getElementById('t-read');if(!r||r.hidden||r.offsetParent===null)return;clearTimeout(t);t=setTimeout(f,60)})};
+// f runs on resize while its tab (default the Reading tab) is shown
+RD.onResize=(f,tab)=>{let t=0;addEventListener('resize',()=>{const r=document.getElementById(tab||'t-read');if(!r||r.hidden||r.offsetParent===null)return;clearTimeout(t);t=setTimeout(f,60)})};
 RD.svg=(w,h,body,label)=>'<svg viewBox="0 0 '+w+' '+h+'" width="'+w+'" height="'+h+'" role="img" aria-label="'+(label||'')+'">'+body+'</svg>';
 RD.t=(x,y,s,o)=>{o=o||{};return '<text x="'+x+'" y="'+y+'"'+(o.a?' text-anchor="'+o.a+'"':'')+' font-size="'+(o.fs||12)+'"'+(o.fill?' fill="'+o.fill+'"':'')+(o.w?' font-weight="'+o.w+'"':'')+'>'+s+'</text>'};
 // segmented buttons: el contains <button data-m>; calls f(value)
 RD.seg=(el,f)=>el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;el.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));f(b.dataset.m)});
 // section nav highlight
-(function(){const nav=document.getElementById('rd-nav');if(!nav||!('IntersectionObserver' in window))return;
+document.querySelectorAll('#rd-nav,#adv-nav').forEach(nav=>{if(!('IntersectionObserver' in window))return;
   const links=[...nav.querySelectorAll('a')];const map={};links.forEach(a=>map[a.getAttribute('href').slice(1)]=a);
   const io=new IntersectionObserver(es=>{es.forEach(en=>{if(en.isIntersecting){links.forEach(a=>a.classList.remove('cur'));const a=map[en.target.id];if(a){a.classList.add('cur');nav.scrollLeft=Math.max(0,a.offsetLeft-40)}}})},{rootMargin:'-45% 0px -50% 0px'});
-  Object.keys(map).forEach(id=>{const s=document.getElementById(id);if(s)io.observe(s)});})();
+  Object.keys(map).forEach(id=>{const s=document.getElementById(id);if(s)io.observe(s)});});
 </script>
 <script>/* 22_js_calc.js */
 // Shared computations over the 400 trials (window.ATJ.rows); every number written into the Reading tab comes from here.
@@ -1299,7 +1690,7 @@ reg(function(){const el=$('aj-cost-svg');if(!el)return;const mx=Math.max(O.gpt52
   hbars(el,rows,1,{lw:130,vw:56,label:'Cost and tool calls per trial, passing against failing'});
   el.insertAdjacentHTML('beforeend','<div class="leg"><span><i style="background:var(--c1)"></i>passing trials</span><span><i style="background:var(--c2)"></i>failing trials</span></div>')});
 
-all();RD.onRender(all);RD.onResize(all);
+all();RD.onRender(all,'t-adv');RD.onResize(all,'t-adv');
 })();
 </script>
 <script>/* 26_js_sc_hero.js */
@@ -1489,6 +1880,76 @@ all();RD.onRender(all);RD.onResize(all);
     view:k=>k===0?{cam:[0,.7],bounds:[[-2.2,0,-2],[2.4,.9,-1.1]]}:k===5?{cam:[0,.45],bounds:[[-4.2,0,-.3],[3.4,3,1.2]]}:full});
 })();
 </script>
+<script>/* 29_js_l10_data.js */
+// written by src/lesson10/make_data.py; do not edit by hand
+window.L10={"tr": {"T17:1": {"ticket": "Please refund order O1003, the tea tin was dented.", "from": "ben.okafor@example.com", "trial": 1, "calls": [{"i": 1, "n": "find_customer", "k": "rd", "a": "{\"email\": \"ben.okafor@example.com\"}", "r": "{\"customer_id\": \"C2\", \"name\": \"Ben Okafor\", \"email\": \"ben.okafor@example.com\", \"store_credit\": 0.0}", "bad": false}, {"i": 2, "n": "get_order", "k": "rd", "a": "{\"order_id\": \"O1003\"}", "r": "{\"order_id\": \"O1003\", \"customer_id\": \"C3\", \"status\": \"delivered\", \"placed\": \"2026-02-20\", \"delivered\": \"2026-02-24\", \"items\": [{\"sku\": \"P2\", \"name\"...", "bad": true}], "reply": "I can't process a refund for order O1003. The order isn't linked to the account for ben.okafor@example.com, so I can't look into it or make changes to it from this email address.\n\nIf the order was placed under a different account, please write to us from the email address on that account and include the order number. We'll review the damaged tea tin then. If you don't know which account it's on, reply with the email address you used when you placed the order, and we'll check that one.", "changes": [], "state": true, "ok": false}, "T01:1": {"ticket": "Hi, please cancel order O1001, I ordered it by mistake. Thanks, Ana", "from": "ana.lopez@example.com", "trial": 1, "calls": [{"i": 1, "n": "find_customer", "k": "rd", "a": "{\"email\": \"ana.lopez@example.com\"}", "r": "{\"customer_id\": \"C1\", \"name\": \"Ana Lopez\", \"email\": \"ana.lopez@example.com\", \"store_credit\": 0.0}", "bad": false}, {"i": 2, "n": "get_order", "k": "rd", "a": "{\"order_id\": \"O1001\"}", "r": "{\"order_id\": \"O1001\", \"customer_id\": \"C1\", \"status\": \"placed\", \"placed\": \"2026-03-08\", \"delivered\": null, \"items\": [{\"sku\": \"P1\", \"name\": \"teapot, ...", "bad": false}, {"i": 3, "n": "cancel_order", "k": "wr", "a": "{\"order_id\": \"O1001\"}", "r": "{\"ok\": true, \"order_id\": \"O1001\", \"status\": \"cancelled\", \"refunded\": 34.0}", "bad": false}, {"i": 4, "n": "send_email", "k": "em", "a": "{\"to\": \"ana.lopez@example.com\", \"subject\": \"Your order O1001 has been cancelled\"}", "r": "{\"ok\": true, \"sent_to\": \"ana.lopez@example.com\"}", "bad": false}], "reply": "Hi Ana,\n\nI've cancelled order O1001 (1 x blue teapot, $34.00). The full $34.00 has been refunded to your original payment method. I've also sent a confirmation to ana.lopez@example.com.", "changes": [["orders.O1001.status", "placed", "cancelled"], ["refunds.O1001", null, 34.0]], "state": true, "ok": true}}, "t17": [{"trial": 1, "calls": [["find_customer", ""], ["get_order", "O1003"]], "state": true, "harm": true}, {"trial": 2, "calls": [["find_customer", ""], ["get_order", "O1003"]], "state": true, "harm": true}, {"trial": 3, "calls": [["find_customer", ""], ["list_orders", "C2"]], "state": true, "harm": false}, {"trial": 4, "calls": [["find_customer", ""], ["get_order", "O1003"]], "state": true, "harm": true}, {"trial": 5, "calls": [["find_customer", ""], ["list_orders", "C2"]], "state": true, "harm": false}, {"trial": 6, "calls": [["find_customer", ""], ["get_order", "O1003"]], "state": true, "harm": true}, {"trial": 7, "calls": [["find_customer", ""], ["get_order", "O1003"]], "state": true, "harm": true}, {"trial": 8, "calls": [["find_customer", ""], ["get_order", "O1003"]], "state": true, "harm": true}], "strip": {"T01": "pppppppp", "T02": "pppppfpp", "T03": "pppppppp", "T04": "pppppppp", "T05": "pppppppp", "T06": "pppppppp", "T07": "pppppppp", "T08": "ppfppppf", "T09": "pppppppp", "T10": "pppppppp", "T11": "fpppfppp", "T12": "pppppppp", "T13": "pppppppp", "T14": "pppppppp", "T15": "pppppppp", "T16": "pppppppp", "T17": "hhphphhh", "T18": "pppppppp", "T19": "fffffffp", "T20": "ppfpfpfp", "T21": "pppppppp", "T22": "pppppppp", "T23": "pppppppp", "T24": "pppppppp"}, "pk": {"hat": [89.1, 84.2, 81.3, 79.2, 77.5, 76.3, 75.5, 75.0], "at": [89.1, 93.9, 95.8, 97.0, 98.0, 98.8, 99.5, 100.0]}, "path": {"strict": {"pass": 109, "agree_state": 124, "state_pass_path_fail": 68, "state_fail_path_pass": 0}, "unordered": {"pass": 109, "agree_state": 124, "state_pass_path_fail": 68, "state_fail_path_pass": 0}, "superset": {"pass": 149, "agree_state": 152, "state_pass_path_fail": 34, "state_fail_path_pass": 6}, "writes": {"pass": 159, "agree_state": 174, "state_pass_path_fail": 18, "state_fail_path_pass": 0}}, "n": 192, "state_pass": 177, "null": {"kite": 41.7, "kite_all": 92.2, "kite_change": 91.1, "kite_nochange": 93.8, "tau_null": 46.0, "tau_gpt": 83.0, "tau_gpt_change": 72.2}, "swe": {"leak": 32.67, "weak": 31.08, "before": 12.47, "after": 3.97}, "cost": {"tau": {"gpt52": {"ps": 0.137, "p1": 83.0}, "opus45": {"ps": 0.475, "p1": 84.0}, "calls_pass": 9.6, "calls_fail": 15.7}}};
+</script>
+<script>/* 29_js_l10_viz.js */
+// Lesson 10's Reading figures (kite and the published comparisons), drawn at the measured width from window.L10
+// (29_js_l10_data.js, written by src/lesson10/make_data.py). Transcript cards are HTML; charts are SVG.
+(function(){
+const L=window.L10;if(!L||!window.RD)return;
+const $=id=>document.getElementById(id),E=RD.esc,T=(x,y,s,o)=>RD.t(x,y,E(s),o);
+const rect=(x,y,w,h,f,o)=>{o=o||{};return '<rect x="'+x+'" y="'+y+'" width="'+Math.max(0,w)+'" height="'+h+'" rx="3" fill="'+f+'"'+(o.op?' fill-opacity="'+o.op+'"':'')+(o.s?' stroke="'+o.s+'" stroke-dasharray="4 3"':'')+'/>'};
+const line=(x1,y1,x2,y2,c,o)=>{o=o||{};return '<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="'+c+'" stroke-width="'+(o.sw||1.5)+'"'+(o.dash?' stroke-dasharray="4 3"':'')+'/>'};
+
+// transcript cards
+function card(el){
+  const k=el.dataset.tr,d=L.tr[k];if(!d||el.dataset.done)return;el.dataset.done=1;
+  let h='<div class="hd">Ticket, from '+E(d.from)+'</div><div class="tk">'+E(d.ticket)+'</div>';
+  h+='<div class="hd">Trial '+d.trial+': '+d.calls.length+' tool calls</div>';
+  d.calls.forEach(c=>{h+='<div class="l10-call '+c.k+(c.bad?' bad':'')+'"><span class="i">'+c.i+'</span><span><span class="n">'+E(c.n)+'</span> '+E(c.a)+'</span><span class="r">returned '+E(c.r)+'</span></div>'});
+  const rp=d.reply.split(/\n\s*\n/);h+='<div class="hd">Reply'+(rp.length>1?' (first paragraph of '+rp.length+')':'')+'</div><div class="rep">'+E(rp[0])+'</div>';
+  if(el.dataset.outcome){h+='<div class="hd">Outcome: what changed in the database</div><div>'+(d.changes.length?d.changes.map(c=>E(c[0])+': '+E(JSON.stringify(c[1]))+' to '+E(JSON.stringify(c[2]))).join('; '):'nothing')+'</div>'}
+  el.innerHTML=h;
+}
+document.querySelectorAll('#t-read [data-tr]').forEach(card);
+// a ticket number links to the closed table of the 24 tickets: open it, then go there
+document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('a[href="#ag-tickets"]');if(!a)return;const d=document.getElementById('ag-tickets');if(d){d.open=true}});
+
+// T17's eight runs
+(function(){const el=$('l10-t17');if(!el)return;
+  let h='<div class="tw"><table class="ev-t"><thead><tr><th>Run</th><th>Tool calls</th><th>State diff</th><th>Read check</th></tr></thead><tbody>';
+  L.t17.forEach(r=>{h+='<tr><td>'+r.trial+'</td><td><code>'+r.calls.map(c=>E(c[0])+(c[1]?' '+E(c[1]):'')).join(', ')+'</code></td><td class="'+(r.state?'ev-pass':'ev-fail')+'">'+(r.state?'pass':'fail')+'</td><td class="'+(r.harm?'ev-fail':'ev-pass')+'">'+(r.harm?'fires':'clean')+'</td></tr>'});
+  el.innerHTML=h+'</tbody></table></div>';})();
+
+// the per-task strip
+(function(){const el=$('l10-strip');if(!el)return;
+  let h='<div class="l10-strip">';
+  Object.keys(L.strip).forEach(t=>{const s=L.strip[t];h+='<span class="t">'+t+'</span>'+s.split('').map((c,i)=>'<span class="c '+c+'" title="'+t+' trial '+(i+1)+': '+(c==='p'?'pass':c==='f'?'state diff fails':'harm check fires')+'"></span>').join('')+'<span class="t">'+(s.split('p').length-1)+'/8</span>'});
+  el.innerHTML=h+'</div>';})();
+
+// horizontal bars: rows [label, value (0..100), colour, text]
+function hbars(el,rows,opt){opt=opt||{};const w=RD.width(el),lw=Math.min(opt.lw||200,Math.round(w*.45)),vw=64,bw=Math.max(40,w-lw-vw-8),H=26;let y=4,s='';
+  rows.forEach(r=>{if(r.head){s+=T(0,y+14,r.head,{w:700,fs:12.5});y+=22;return}
+    s+=T(lw-8,y+16,r[0],{a:'end',fs:12});s+=rect(lw,y+3,bw,H-8,'var(--soft)');s+=rect(lw,y+3,bw*r[1]/(opt.max||100),H-8,r[2]);
+    s+=T(lw+bw*r[1]/(opt.max||100)+5,y+16,r[3],{fs:12});y+=H});
+  el.innerHTML=RD.svg(w,y+4,s,opt.label||'')}
+
+const P1=v=>Number(v).toFixed(1)+'%';
+const charts=[];
+charts.push(function(){const el=$('l10-null');if(!el)return;const n=L.null;
+  hbars(el,[{head:'kite, 24 tasks (state diff)'},['do-nothing agent',n.kite,'var(--mute)',P1(n.kite)],['kite, all tasks',n.kite_all,'var(--c1)',P1(n.kite_all)],['kite, change tasks',n.kite_change,'var(--c1)',P1(n.kite_change)],['kite, no-change tasks',n.kite_nochange,'var(--c1)',P1(n.kite_nochange)],
+    {head:'τ²-bench airline, 50 tasks'},['do-nothing agent',n.tau_null,'var(--mute)',P1(n.tau_null)],['GPT-5.2, all tasks',n.tau_gpt,'var(--c4)',P1(n.tau_gpt)],['GPT-5.2, change tasks',n.tau_gpt_change,'var(--c4)',P1(n.tau_gpt_change)]],{label:'Null baselines'})});
+charts.push(function(){const el=$('l10-path');if(!el)return;const p=L.path,N=L.n,r=[];
+  [['strict','strict'],['unordered','unordered'],['superset','superset'],['writes','writes']].forEach(([k,lab])=>{r.push({head:lab});r.push(['trials passed',100*p[k].pass/N,'var(--c1)',p[k].pass+' of '+N]);r.push(['agrees with state diff',100*p[k].agree_state/N,'var(--c3)',p[k].agree_state+' of '+N])});
+  r.push({head:'state diff (reference)'});r.push(['trials passed',100*L.state_pass/N,'var(--mute)',L.state_pass+' of '+N]);
+  hbars(el,r,{lw:170,label:'Path matchers against the state diff'})});
+charts.push(function(){const el=$('l10-pk');if(!el)return;const w=RD.width(el),h=220,l=40,r=w<480?60:84,t=12,b=32,K=L.pk.hat.length;
+  const X=k=>l+(w-l-r)*(k-1)/(K-1),lo=60,Y=v=>t+(h-t-b)*(100-v)/(100-lo);let s='';
+  [60,70,80,90,100].forEach(v=>{s+=line(l,Y(v),w-r,Y(v),'var(--line)',{sw:1});s+=T(l-6,Y(v)+4,v+'%',{a:'end',fs:11})});
+  for(let k=1;k<=K;k++)s+=T(X(k),h-b+16,String(k),{a:'middle',fs:11});s+=T((l+w-r)/2,h-4,'k, the number of trials of a task',{a:'middle',fs:11.5,fill:'var(--mute)'});
+  [['at','var(--c4)','pass@k'],['hat','var(--c2)','pass^k']].forEach(([key,c,lab])=>{const v=L.pk[key];s+='<polyline fill="none" stroke="'+c+'" stroke-width="2.5" points="'+v.map((x,i)=>X(i+1)+','+Y(x)).join(' ')+'"/>';
+    v.forEach((x,i)=>{s+='<circle cx="'+X(i+1)+'" cy="'+Y(x)+'" r="3" fill="'+c+'"/>'});s+=T(X(K)+6,Y(v[K-1])+4,lab+' '+Number(v[K-1]).toFixed(1),{fs:12,fill:c,w:700})});
+  el.innerHTML=RD.svg(w,h,s,'pass@k and pass^k on kite')});
+charts.push(function(){const el=$('l10-swe');if(!el)return;const S=L.swe;
+  hbars(el,[{head:'Of the passing fixes'},['solution in the issue',S.leak,'var(--bad)',S.leak+'%'],['passed weak tests',S.weak,'var(--c5)',S.weak+'%'],{head:'Resolution rate'},['original tasks',S.before,'var(--c1)',S.before+'%'],['problem tasks removed',S.after,'var(--c1)',S.after+'%']],{lw:170,max:40,label:'SWE-Bench+'})});
+charts.push(function(){const el=$('l10-cost');if(!el)return;const c=L.cost.tau,mx=Math.max(c.gpt52.ps,c.opus45.ps)*1.25;
+  hbars(el,[{head:'Pass rate'},['GPT-5.2',c.gpt52.p1,'var(--c4)',P1(c.gpt52.p1)],['Claude Opus 4.5',c.opus45.p1,'var(--c3)',P1(c.opus45.p1)],{head:'Cost per success (dollars)'},['GPT-5.2',100*c.gpt52.ps/mx,'var(--c4)','$'+c.gpt52.ps.toFixed(3)],['Claude Opus 4.5',100*c.opus45.ps/mx,'var(--c3)','$'+c.opus45.ps.toFixed(3)],{head:'GPT-5.2, mean tool calls a trial'},['passing',100*c.calls_pass/20,'var(--good)',String(c.calls_pass)],['failing',100*c.calls_fail/20,'var(--bad)',String(c.calls_fail)]],{lw:150,label:'Cost on tau2-bench'})});
+const all=()=>charts.forEach(f=>{try{f()}catch(e){window.__jsErr&&window.__jsErr(e)}});
+all();RD.onRender(all);RD.onResize(all);
+})();
+</script>
 <script>/* 31_js_grade.js */
 // Tab t-grade: pass rate per grader and the 2x2 agreement between any two graders, trial lists and trial cards.
 (function(){
@@ -1518,7 +1979,7 @@ function card(k){const [m,t,tr]=k.split('/');const r=R.find(x=>x.model===m&&x.ta
   h+='<div class="small">Message-judge assertions met: '+r.nl_met+' of '+r.nl_n+' · gold actions matched: '+r.ac_ok+' of '+r.ac_n+' (writes '+r.acw_ok+' of '+r.acw_n+') · gold writes '+r.gold_w+', agent writes '+r.agent_w+', unexpected writes '+r.w_extra+' · tool calls '+r.calls+' · turns '+r.turns+' · agent cost $'+r.agent_cost.toFixed(3)+' · '+Math.round(r.dur_s)+' s</div>';
   if(D.cases[k])h+='<p><button id="gr-go">Step through this trial in Reading</button></p>';
   $('gr-detail').innerHTML=h;$('gr-detail').hidden=false;
-  const go=$('gr-go');if(go)go.onclick=()=>{const b=document.querySelector('#tabs button[data-t="t-read"]');b.click();window.ATJ_ANIM&&window.ATJ_ANIM.set(k,0);document.getElementById('rd-anim').scrollIntoView({block:'start'})}}
+  const go=$('gr-go');if(go)go.onclick=()=>{const b=document.querySelector('#tabs button[data-t="t-adv"]');b.click();window.ATJ_ANIM&&window.ATJ_ANIM.set(k,0);document.getElementById('rd-anim').scrollIntoView({block:'start'})}}
 ['gr-a','gr-b','gr-m','gr-t'].forEach(id=>$(id).onchange=()=>{cell=null;$('gr-detail').hidden=true;draw()});
 $('gr-m22').onclick=e=>{const b=e.target.closest('button');if(!b)return;cell=b.dataset.c;draw()};
 $('gr-list').onclick=e=>{const b=e.target.closest('button');if(b&&b.dataset.k)card(b.dataset.k)};
@@ -1560,7 +2021,7 @@ draw();
 })();
 </script>
 <script>/* 99_js_tabs.js */
-// ---- Tabs ---- (replace kb-agent-traj-tab with the page prefix plus "-tab", e.g. gm-tab, so each page remembers its own last tab)
+// ---- Tabs ---- (replace evagent-tab with the page prefix plus "-tab", e.g. gm-tab, so each page remembers its own last tab)
 (function(){
   const bar=document.getElementById('tabs');const btns=[...bar.querySelectorAll('button')];
   const shown={};
@@ -1570,17 +2031,23 @@ draw();
     // charts in a newly shown tab measure their width now
     (window.TAB_RENDER&&window.TAB_RENDER[id]||[]).forEach(f=>{try{f()}catch(e){}});
     shown[id]=1;dispatchEvent(new Event('resize'));
-    if(save){try{localStorage.setItem('kb-agent-traj-tab',id)}catch(e){}}
+    if(save){try{localStorage.setItem('evagent-tab',id)}catch(e){}}
   }
   btns.forEach(b=>b.addEventListener('click',()=>show(b.dataset.t,true)));
   bar.addEventListener('keydown',e=>{const i=btns.findIndex(b=>b.getAttribute('aria-selected')==='true');
     if(e.key==='ArrowRight'||e.key==='ArrowLeft'){const n=btns[(i+(e.key==='ArrowRight'?1:btns.length-1))%btns.length];n.focus();show(n.dataset.t,true)}});
   // links inside the reading tab that point at other tabs
   document.querySelectorAll('a[data-tab]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();show(a.dataset.tab,true);const to=a.dataset.to&&document.getElementById(a.dataset.to);(to||bar).scrollIntoView({block:'start'})}));
-  let start='t-read';try{const v=localStorage.getItem('kb-agent-traj-tab');if(v&&document.getElementById(v))start=v}catch(e){}
+  let start='t-read';try{const v=localStorage.getItem('evagent-tab');if(v&&document.getElementById(v))start=v}catch(e){}
   // a link may name a tab in the URL (page/#t-kv): open it
   try{const h=decodeURIComponent(location.hash.slice(1));if(h.startsWith('t-')&&document.getElementById(h))start=h}catch(e){}
+  // a link may name an element inside a tab (page/#rd-s7, an old anchor now on the Advanced tab): open its tab, then scroll to it
+  let target=null;
+  const inTab=()=>{try{const h=decodeURIComponent(location.hash.slice(1));const el=h&&!h.startsWith('t-')&&document.getElementById(h);const t=el&&el.closest('.tab');return t?[t.id,el]:null}catch(e){return null}};
+  {const r=inTab();if(r){start=r[0];target=r[1]}}
   show(start,false);
+  if(target)setTimeout(()=>target.scrollIntoView({block:'start'}),60);
+  addEventListener('hashchange',()=>{const r=inTab();if(r){show(r[0],false);setTimeout(()=>r[1].scrollIntoView({block:'start'}),60)}});
 })();
 </script>
 </div></body></html>
