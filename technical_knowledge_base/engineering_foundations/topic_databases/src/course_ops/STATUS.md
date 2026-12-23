@@ -21,7 +21,7 @@ Works in the worktree ~/tech_knowledge_base_topic2 (branch topic2). Another sess
 | Lesson 11 | PUBLISHED 2026-12-23 (33 min + 6), "Running Postgres"; part 3 has its lessons 9 to 11 | p11.txt, brief_l11.txt; PgBouncer 1.26.2 in ~/kb_data/db/pgbouncer |
 | Lesson 12 | PUBLISHED 2026-12-23 (34 min + 4), "Caching" | l12/wiring.txt; rebuild in folder caching |
 | Lesson 13 | corrected after round 2; round 3 being read | p13.txt, brief_l13.txt; folder scaling_a_database |
-| Lesson 14 | passed; publishing waits for the clean-up of the shared pages | p14.txt; folder analytics_columnar_and_lakehouse |
+| Lesson 14 | PUBLISHED 2026-12-23 (31 min + 6), "Analytics: column stores" | p14.txt; folder analytics_columnar_and_lakehouse |
 | Lesson 15 | first draft read (three parts at 3); expert checking; fix_r1.txt written | takes the lakehouse parts out of lesson 14's Advanced |
 | Lesson 16 | round 3: expert says yes after two wordings; newcomer reading | p16.txt; folder nosql_in_practice |
 | Lesson 17 | corrected after round 1; round 2 being read | p17.txt; folder search_and_vector_databases; the retrieval course owns BM25 and the vector index algorithms |

@@ -1,7 +1,8 @@
 
 <div class="s3sp"><div class="s3R"><div id="stg-ch"></div></div><div class="s3L">
 <section id="s-ch">
-<h2>7. ClickHouse: a column store server for fresh events</h2>
+<h2>A7. ClickHouse: a column store server for fresh events</h2>
+<p class="was">This was section 7. ClickHouse, a column store that runs as a server, is not part of the lesson.</p>
 <p><b>The problem it solves.</b> DuckDB on Parquet is ideal for files that change once a night. A product dashboard wants something else: events arriving every second (messages, token counts, latencies), queried by many people at once, answered in well under a second, over billions of rows. That needs a server that ingests continuously and stays columnar. ClickHouse is the most widely used open-source one (Apache 2.0).</p>
 <p>The figures below come from ClickHouse itself, embedded in Python through chDB 3.7.2, which bundles ClickHouse 25.8 (a year behind the current release; the MergeTree behaviour shown is long-standing). The 10 million messages were inserted in 10 batches into</p>
 <pre class="fm" style="font-size:12.5px;white-space:pre;overflow-x:auto">CREATE TABLE chat.messages (id UInt64, chat_id UInt64, role LowCardinality(String),
@@ -9,7 +10,7 @@
 ENGINE = MergeTree ORDER BY (chat_id, created_at)</pre>
 <ul>
 <li><b>Every insert writes a part.</b> A <b>part</b> is an immutable folder of column files, sorted by the table's <code>ORDER BY</code>, written in one go and never modified. After 10 inserts, <code>system.parts</code> listed 10 parts of 1,000,000 rows and 47.6 MiB each. Merges were paused for this step so the parts could be seen.</li>
-<li><b>Background merges combine parts</b>, like an LSM-tree's compaction ({{Pages and B-tree indexes|n:3cd5c17b0d0d8102bc1fd11b22606e1a}}): read sorted parts, write one bigger sorted part, drop the old ones. <code>OPTIMIZE TABLE ... FINAL</code> forced it: one part, <code>all_1_10_2</code> (blocks 1 to 10, merge level 2), 10,000,000 rows, 476 MiB, in 3.9 s.</li>
+<li><b>Background merges combine parts</b>, like an LSM-tree's compaction ({{LSM-trees|n:43f5c17b0d0d81ccac97cc5c3afb42f1}}): read sorted parts, write one bigger sorted part, drop the old ones. <code>OPTIMIZE TABLE ... FINAL</code> forced it: one part, <code>all_1_10_2</code> (blocks 1 to 10, merge level 2), 10,000,000 rows, 476 MiB, in 3.9 s.</li>
 <li><b>ORDER BY is the primary index, and it is sparse.</b> Within a part, rows are cut into <b>granules</b> of 8,192 rows (<code>index_granularity</code>, default 8192) and the index stores the key of the first row of each granule, not of every row ({{sparse primary indexes|https://clickhouse.com/docs/guides/best-practices/sparse-primary-indexes}}).</li>
 </ul>
 <ol class="sx" id="sx-ch">
@@ -21,7 +22,7 @@ ENGINE = MergeTree ORDER BY (chat_id, created_at)</pre>
 </ol>
 <p class="small mute">The numbers are from <code>EXPLAIN indexes = 1</code> on the merged part; a seam is drawn every 32 granules.</p>
 
-<p>The order chosen for the table decides which questions are cheap; a second order needs a <i>projection</i> or a second table. That is section 3's rule again, made explicit in the schema. <b>Sorting also compresses:</b> with the default LZ4 codec, <code>chat_id</code> (sorted first) shrank from 80 MB to 8.0 MB on disk, while <code>id</code>, unsorted in this order, only halved (80 to 40 MB) and <code>created_at</code> did not shrink at all.</p>
+<p>The order chosen for the table decides which questions are cheap; a second order needs a <i>projection</i> or a second table. That is section A3's rule again, made explicit in the schema. <b>Sorting also compresses:</b> with the default LZ4 codec, <code>chat_id</code> (sorted first) shrank from 80 MB to 8.0 MB on disk, while <code>id</code>, unsorted in this order, only halved (80 to 40 MB) and <code>created_at</code> did not shrink at all.</p>
 </section></div></div>
 <section id="s-ch-b">
 <p><b>Materialised views as insert triggers.</b> An <b>incremental materialised view</b> in ClickHouse runs its query on every inserted block and writes the result into a target table ({{docs|https://clickhouse.com/docs/materialized-view/incremental-materialized-view}}). Here a view kept tokens per model per day in a SummingMergeTree table: after the 10 inserts it held 1,408 partial rows, to be summed by later merges; summed at query time, 1 March 2026 came to 28,800 messages and 9,134,325 tokens, the same as every other engine on this page. Dashboards read the small table, not the 10 million rows. <b>Refreshable</b> materialised views instead re-run a full query on a schedule.</p>

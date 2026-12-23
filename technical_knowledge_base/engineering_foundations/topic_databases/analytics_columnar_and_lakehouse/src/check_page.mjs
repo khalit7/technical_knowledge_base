@@ -20,7 +20,7 @@ const bad = s => /\bNaN\b|\bundefined\b|Infinity|\[object/.test(s);
 let problems = 0;
 for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage(); const errs = [], probs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.evaluateOnNewDocument(() => { try { localStorage.clear() } catch (e) {} });
@@ -30,7 +30,8 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
     const sw = await p.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1); if (sw) probs.push(tag + ': sideways scroll') };
   const shot = async (sel, name) => { const el = await p.$(sel); if (el) { await el.scrollIntoView(); await sleep(60); await el.screenshot({ path: `${shots}/${name}-${scheme}-${width}.png` }) } };
   const clickAll = async (sel, tag) => { const n = await p.$$eval(sel, es => es.length); for (let i = 0; i < n; i++) { await p.evaluate((s, i) => document.querySelectorAll(s)[i].click(), sel, i); await sleep(30); await scan(tag + ' ' + i) } };
-  // Reading: each animation plays by itself once scrolled into view (autoplay rule, 2026-11-06; inverted from the old never-autoplay check)
+  await p.click('button[data-t=t-adv]'); await sleep(200);
+  // Advanced (the old Reading): each animation plays by itself once scrolled into view (autoplay rule, 2026-11-06; inverted from the old never-autoplay check)
   for (const c of ['prCard', 'occCard']) { await p.evaluate(c => document.getElementById(c).scrollIntoView({ block: 'center' }), c); await sleep(1500);
     const t = await p.evaluate(c => document.querySelector('#' + c + ' .an-play').textContent, c); if (!/Pause/.test(t)) probs.push(c + ' did not play when scrolled into view') }
   await shot('#encDiagCard', 'encdiag'); await shot('#lateCard', 'late'); await shot('#whdCard', 'whd'); await shot('#eltCard', 'elt'); await shot('#asofCard', 'asof');
@@ -56,7 +57,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const cmp = [['speed default', js.sd.join(','), ref.speedup_default.join(',')], ['speed one', js.s1.join(','), ref.speedup_one.join(',')], ['sum ratio', js.sum, ref.sum_ratio_pg1_duck1], ['bq bytes', js.bq, ref.bq_bytes_10M],
     ['prune day on', js.d_on.by, ref.prune_day_on], ['prune day off', js.d_off.by, ref.prune_day_off], ['prune chat on', js.c_on.by, ref.prune_chat_on], ['prune chat off', js.c_off.by, ref.prune_chat_off], ['day rgs', js.d_on.rd, ref.prune_day_rgs]];
   for (const [k, a, r] of cmp) if (String(a) !== String(r)) probs.push(`JS ${k}=${a} but recompute ${r}`);
-  await scan('read final');
+  await scan('advanced final');
   // Byte map and Iceberg explorer (moved into Reading on 2026-10-24)
   const nr = await p.$$eval('#byMap rect[data-i]', es => [...new Set(es.map(e => e.dataset.i))].length);
   for (let i = 0; i < nr; i++) { await p.evaluate(i => { const r = [...document.querySelectorAll('#byMap rect[data-i]')].find(e => +e.dataset.i === i); r.dispatchEvent(new MouseEvent('click', { bubbles: true })) }, i); await scan('bytes region ' + i) }

@@ -1,16 +1,119 @@
+<div class="s3sp"><div class="s3L">
+<section id="cs-enc">
+<h2><span class="num">3</span>Compression by column: neighbours look alike</h2>
+<p class="cs-def"><b>Encoding</b>: writing the values of a column in a shorter form that uses what they have in common.</p>
+<p>In a row, neighbours have nothing in common: a number, then a word, then a time. In a column all neighbours are of one kind, and often they repeat. Look at <code>sender</code> in the eight messages:</p>
+<p class="cs-calc">user, assistant, user, assistant, user, user, user, assistant</p>
+<p>Written plainly, letters and 4 bytes for the length, <code>user</code> takes 8 bytes and <code>assistant</code> 13: 5 × 8 + 3 × 13 = 79 bytes. But there are only two different words.</p>
+<h3>Dictionary encoding</h3>
+<p>Write each different word once, in a small dictionary, and give it a number: <code>user</code> is 0, <code>assistant</code> is 1. Then write the numbers instead of the words:</p>
+<p class="cs-calc">dictionary: 0 = user, 1 = assistant &nbsp; (8 + 13 = 21 bytes)<br>column: 0 1 0 1 0 0 0 1 &nbsp; (8 values of 1 bit each = 1 byte)</p>
+<p>22 bytes instead of 79. With two words one bit per value is enough. For 10 million messages the bits need 10,000,000 ÷ 8 = 1,250,000 bytes. In the real file the column <code>sender</code> takes 1,301,723 bytes; as plain words it was 105.6 MB.</p>
+<p>Why a little more than the bits? The file is cut into 82 blocks of rows (section 4), and <b>each block has its own dictionary</b> and small headers.</p>
+<h3>Run-length encoding</h3>
+<p>Now sort the eight messages by sender. The column becomes <code>1 1 1 0 0 0 0 0</code>. Equal values stand together, and such a <b>run</b> can be written as the value and how often it comes: "1, three times; 0, five times". Two pairs, however long the runs are.</p>
+<p>We wrote the 10 million messages once more, sorted by sender. The column <code>sender</code> went from 1,301,723 bytes to 5,388. The order of the rows decides how well a column can be packed. But you can only sort by one thing first; section 4 shows what that does to a question about one day.</p>
+<h3>Then a general compressor</h3>
+<p>At the end each piece goes through a compressor like the one behind a zip file (here <b>zstd</b>), which finds repeated stretches of bytes without knowing what they mean. These are the real sizes in our file, in MB. Every number is rounded by itself, so a column of them can miss its total by 0.1:</p>
+<div class="tw"><table class="cs-t"><thead><tr><th>column</th><th class="n">plain</th><th class="n">after encoding</th><th class="n">after the compressor</th><th class="n">smaller by</th></tr></thead><tbody>
+<tr class="on"><td><code>sender</code></td><td class="n">105.6</td><td class="n">1.3</td><td class="n">1.3</td><td class="n">81 times</td></tr>
+<tr><td><code>body</code> (the text)</td><td class="n">685.5</td><td class="n">685.5</td><td class="n">65.6</td><td class="n">10.5 times *</td></tr>
+<tr class="on"><td><code>tokens</code></td><td class="n">40.0</td><td class="n">14.5</td><td class="n">13.4</td><td class="n">3.0 times</td></tr>
+<tr><td><code>sent_at</code></td><td class="n">80.0</td><td class="n">80.0</td><td class="n">26.9</td><td class="n">3.0 times</td></tr>
+<tr><td><code>chat_id</code></td><td class="n">40.0</td><td class="n">22.7</td><td class="n">21.0</td><td class="n">1.9 times</td></tr>
+<tr><td><code>id</code></td><td class="n">40.0</td><td class="n">40.0</td><td class="n">27.3</td><td class="n">1.5 times</td></tr>
+<tr><td><code>reply_to</code></td><td class="n">36.1</td><td class="n">37.4</td><td class="n">25.9</td><td class="n">1.4 times</td></tr>
+<tr><td>all seven</td><td class="n">1,027.2</td><td class="n">881.4</td><td class="n">181.3</td><td class="n">5.7 times</td></tr>
+</tbody></table></div>
+<p>* Do not expect this from your own texts. Ours were put together from a small stock of sentences: 10 million messages, only 79,287 different texts. For a common collection of mixed test files the makers of zstd report about 2.9 times.</p>
+<p>What to notice:</p>
+<ul>
+<li><b>Few different values: a dictionary.</b> <code>sender</code> nearly vanishes, and the compressor finds nothing left. <code>tokens</code> has about 1,400 different values in each block, so a code takes 11 bits instead of 32.</li>
+<li><b>Very many different values: no dictionary.</b> The codes get long, and the dictionary itself becomes almost as large as the column. So DuckDB stops at 24,576 different values in a block. A full block has about 38,000 different texts in <code>body</code>, and <code>id</code> is different in every row: both are written plainly.</li>
+<li><b>Missing values.</b> A NULL takes no space, but the file notes for every row whether it has a value. In <code>reply_to</code> these notes, about one bit for each row, come on top of the plain values: 36.1 MB become 37.4.</li>
+</ul>
+<details class="cs-why"><summary>Why 11 bits?</summary><p>A full block has 1,367 to 1,423 different token counts. 10 bits can tell 2<sup>10</sup> = 1,024 values apart, which is too few; 11 bits can tell 2<sup>11</sup> = 2,048. So 10,000,000 × 11 bits ÷ 8 = 13.75 MB. The dictionaries (0.46 MB), the marks for NULL and small headers come on top: 14.5 MB.</p></details>
+<details class="cs-why"><summary>Could DuckDB have written body and id smaller?</summary><p><b><code>body</code>:</b> yes, but not for free. The limit is an option of the statement that writes the file (<code>DICTIONARY_SIZE_LIMIT</code>). We raised it. Then <code>body</code> gets its dictionaries and takes 43.7 MB instead of 65.6, because its texts are long and repeat. But the limit holds for all columns. Now columns with little to repeat get dictionaries too, and the whole file grows from 184 to 271 MB.</p><p><b><code>id</code>:</b> yes. An encoding for rising numbers stores only the differences, here always 1. DuckDB used it when we asked for the newer version of the file format, with another option of the same statement (<code>PARQUET_VERSION v2</code>): <code>id</code> went from 27.3 MB to 4,170 bytes and <code>sent_at</code> from 26.9 to 8.4 MB. <code>reply_to</code> lost 4.6 MB, but <code>body</code> gained 7.1. The file went from 184 to 141 MB. Check first that your other programs can read it.</p></details>
+<div class="cs-chk"><b>Check yourself.</b> Could PostgreSQL use a dictionary in the same way, inside its pages?<details><summary>Answer</summary><p>It would gain less. In a row, the value next to a <code>sender</code> is a text, not another sender. So there are no codes side by side to pack into bits, and no runs. (PostgreSQL does compress single long values, each one alone.)</p></details></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cs-ttl">The sender column by hand: 79 bytes, 22 bytes, two runs</div>
+<div class="cs-fig" id="cs-dict"></div>
+<p class="cs-cap">Top: the words of the eight messages, 79 bytes. Middle: a dictionary of 21 bytes and one bit for each message, 22 bytes together. Bottom: the messages sorted by sender, so equal codes stand together and two pairs are enough: 1, three times; 0, five times.</p>
+</div><div class="card">
+<div class="cs-ttl">What is left of each column, in percent of its plain size</div>
+<div class="cs-fig" id="cs-colf"></div>
+<p class="cs-cap">Open bar: after encoding. Full bar: after the compressor. Sender keeps 1.2%, body 9.6%, tokens 33.5%, sent_at 33.6%, chat_id 52.4%, id 68.4%, reply_to 71.6%.</p>
+</div></div></div></div>
 
-<div class="s3sp"><div class="s3L"><section id="s-olap">
-<h2>1. Two kinds of work: OLTP and OLAP</h2>
-<p><b>OLTP</b> (online transaction processing) is what the app does: many small requests, each reading or writing a few whole rows (open chat 424242, save one message), each expected in milliseconds, with transactions keeping concurrent writers correct. <b>OLAP</b> (online analytical processing) is what analysts, dashboards, billing and ML pipelines do: few, large queries that read a few columns of millions or billions of rows and aggregate them, where seconds are fine and rows are rarely changed after they are written.</p>
-<p>The chat product's analytics questions are the five queries measured below: tokens per model (the parent page's case 6), messages per day in March, tokens by country and plan (a join of messages, chats and users), the top 10 users by tokens in the last 30 days, and distinct active chats per model per month.</p>
+<div class="s3sp"><div class="s3L">
+<section id="cs-solved">
+<h2>The puzzle solved: where did the rest go?</h2>
+<p>Now the bytes can be counted from 1.29 GB down to 15 MB:</p>
+<div class="tw"><table class="cs-t"><thead><tr><th>step</th><th class="n">MB</th></tr></thead><tbody>
+<tr><td>the whole table in PostgreSQL</td><td class="n">1,294.9</td></tr>
+<tr><td>not read: the other five columns, and what PostgreSQL keeps beside the values (mostly a header for each row)</td><td class="n">− 1,149.3</td></tr>
+<tr><td>left: the plain values of <code>sender</code> and <code>tokens</code>, 105.6 + 40.0</td><td class="n">145.6</td></tr>
+<tr><td>saved by encoding and compression</td><td class="n">− 130.9</td></tr>
+<tr><td>left: the two columns as they lie in the file, 1.3 + 13.4</td><td class="n">14.7</td></tr>
+<tr><td>also read: the end of the file, where its table of contents is (section 6)</td><td class="n">+ 0.3</td></tr>
+<tr class="on"><td>read by DuckDB</td><td class="n">15.0</td></tr>
+</tbody></table></div>
+<p>Reading only two columns made it about 9 times less, and compression made that about 10 times less again. 9 × 10 = 90, close to the 87 of the opening.</p>
+<p>And the time? With one process each, everything already in memory: PostgreSQL about 0.8 s, DuckDB about 0.04 s (rough), with the work of unpacking the columns. That is about 20 times, not 87. Bytes are not time. Nobody waited for a disk here, so PostgreSQL's 0.8 s are almost all computing. Section 5 returns to that.</p>
+<p class="cs-slogan">Read only the columns you need.</p>
+<details class="cs-why"><summary>How were the bytes counted, and is it fair?</summary>
+<p>DuckDB can log every read from a file, with its position and length; section 6 shows the lines of Python. We compared the sum with the operating system's own count.</p>
+<p>The 14,960,275 bytes are from one thread (one worker inside the program): 20 runs, 20 times the same. With 3 or 32 threads most runs read exactly as much. Now and then DuckDB takes two pieces in one longer read, with what lies between them: up to 31 MB. (Over a network it does this often: section 6.)</p>
+<p>"In memory" for PostgreSQL means that the operating system still held the pages. Times with more processes and threads are in section 7.</p></details>
+<div class="cs-recap"><div class="k">So far</div><p>Two kinds of questions; a column store fits the one that takes few columns of all rows. Values of one column look alike, so they pack well. But the question about all messages still reads both columns from end to end. <b>Next:</b> what if the question is only about one day?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cs-ttl">From 1,294.9 MB to 14.7 MB</div>
+<div class="cs-fig" id="cs-down"></div>
+<p class="cs-cap">Three bars on one scale: the table in PostgreSQL, the plain values of the two columns, and the same two columns encoded and compressed.</p>
+</div></div></div></div>
 
-<details class="dp"><summary>How the engines were measured <span class="mute">(depth)</span></summary><div class="b"><p>Same rows in each engine (100,000 users, 1M chats, 10M messages, from the root's generator), every answer checked identical. PostgreSQL 16.2 with its two base indexes and 7 GB of shared buffers warmed so the tables sat in memory; SQLite 3.47.1 with a 2.5 GB page cache; DuckDB 1.5.6 in its own file. Default parallelism (Postgres 2 workers per query, DuckDB 10 threads), and one thread each. Median of 3 warm runs (SQLite 2), on a shared laptop (<code>src/measure/engines.py</code>, 2026-10-04).</p></div></details>
-<p>Sections 2 to 4 explain where each factor comes from. None of this says Postgres or SQLite are slow databases: ask each to fetch one chat's messages by key and the ranking reverses, which is why the app stays on Postgres.</p>
-<div class="co"><div class="t">Why not just run analytics on the app's Postgres?</div>Up to a few million rows, do: a read replica, a few summary tables refreshed by a job, maybe a BRIN index on time (see {{Pages and B-tree indexes|n:3cd5c17b0d0d8102bc1fd11b22606e1a}}). Past that, every analytic query reads every page of the table (each of the queries above kept Postgres busy for 0.5 to 10 seconds), competes with the app for disk, memory and CPU, and holds back vacuum while it runs ({{Running Postgres in production|n:3ef5c17b0d0d8149a0c9d3e2083ed0de}}). That is the moment to make a second copy in a column format.</div>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card" id="engCard"><h4 class="vt">The column engine answers in milliseconds what the row engines answer in seconds, and the gap survives taking parallelism away</h4>
-<div class="seg" id="engMode"><button data-m="def" class="on">Default parallelism</button><button data-m="one">One thread each</button></div>
-<div id="engBars"></div>
-<div class="small mute" id="engNote"></div>
-<p class="small mute">Same rows in each engine, every answer checked identical; median of warm runs on one laptop. DuckDB was 45 to 339 times faster than PostgreSQL at default parallelism, 28 to 148 times with one thread each <span class="meas">measured</span>.</p>
+<div class="s3sp"><div class="s3L">
+<section id="cs-skip">
+<h2><span class="num">4</span>Skipping blocks: the smallest and the largest value</h2>
+<p class="cs-def"><b>Skipping blocks</b>: keep the smallest and the largest value of every column for each block of rows, and do not open a block that cannot hold a match.</p>
+<p>"How many tokens on 3 March?" In the eight messages, cut the rows into two blocks of four and note the first and the last time in each:</p>
+<div class="tw"><table class="cs-t"><thead><tr><th>block</th><th>messages</th><th>smallest <code>sent_at</code></th><th>largest <code>sent_at</code></th><th>3 March possible?</th></tr></thead><tbody>
+<tr><td>first</td><td>1, 2, 3, 4</td><td>2 March, 09:00</td><td>2 March, 09:07</td><td>no: skip it</td></tr>
+<tr class="on"><td>second</td><td>5, 6, 7, 8</td><td>3 March, 08:30</td><td>3 March, 10:21</td><td>yes: read it</td></tr>
+</tbody></table></div>
+<p>Two values decide about a whole block, without looking inside. Only the second is read: 14 + 4 + 12 = 30 tokens (and message 8, not counted yet).</p>
+<h3>In the real file</h3>
+<p>Our file is cut the same way, after every 122,880 messages. Such a block is called a <b>row group</b>. That gives 81 full ones and a last one with 46,720 messages: 82 in all. Inside each row group the values lie column by column, as in section 2. For each column of each row group the file keeps the smallest and the largest value, its <b>min/max statistics</b> (also called a <b>zone map</b>).</p>
+<p>Now a real question: the tokens of one day, 1 September 2025.</p>
+<pre class="cs-code">SELECT count(*), sum(tokens) FROM 'messages.parquet'
+WHERE sent_at >= '2025-09-01' AND sent_at < '2025-09-02';</pre>
+<p>Row group 40 (the file counts them from 0) goes from 29 August, 16:22 to 3 September, 03:22. All others end before 1 September or begin after it. So DuckDB opens one of 82, and reads two columns there, <code>sent_at</code> and <code>tokens</code>. It finds 27,221 messages with 4,893,447 tokens.</p>
+<p>The statistics do not find these messages. They only rule out the other 81 blocks. Inside row group 40 DuckDB goes through the times of all 122,880 rows to find the 27,221.</p>
+<h3>It works only if the rows are in order</h3>
+<p>Our messages were written in the order in which they were sent, so every row group covers a few days. We wrote the same rows into a second file in random order, with the same settings, and asked again:</p>
+<div class="tw"><table class="cs-t"><thead><tr><th>the same 10 million messages</th><th class="n">row groups opened</th><th class="n">bytes read</th><th class="n">size of the file</th></tr></thead><tbody>
+<tr class="on"><td>in order of time</td><td class="n">1 of 82</td><td class="n">757,048</td><td class="n">184 MB</td></tr>
+<tr><td>shuffled</td><td class="n">82 of 82</td><td class="n">76,815,949</td><td class="n">240 MB</td></tr>
+</tbody></table></div>
+<p>In the shuffled file every row group holds messages from the first weeks and from the last, so every one could contain 1 September. The statistics are still there and still true. They just exclude nothing. (The file is also larger, because neighbours no longer look alike. <code>sent_at</code> grew most, from 26.9 to 63.2 MB; <code>chat_id</code> grew by 10.4 MB, <code>id</code> by 6.5 and <code>reply_to</code> by 5.7. Small lookup tables for single values shrank by 2.7.)</p>
+<p>And section 3's file sorted by sender? There the messages of each sender are still in order of time. So one day opens 3 row groups instead of 1: one for each sender, and the one in the middle where both meet. That is 1.9 MB instead of 0.8.</p>
+<p>But the file is smaller, 161 MB. Most of that is <code>body</code>, 65.6 to 45.7 MB. The 5.1 million messages of the assistant have only 404 different texts. Now they fill row groups of their own, and there a dictionary pays. The verdict: this order helps questions about one sender (all tokens of the users: 5.5 MB instead of 15.0) and hurts questions about one day.</p>
+<p>So <b>the order is chosen when the file is written</b>, and it should fit the question that is asked most. For messages, logs and events that is usually time, and they arrive in that order anyway.</p>
+<h3>The condition must fit too</h3>
+<p>Two other ways to ask for the same day, both with the same answer:</p>
+<ul>
+<li><code>sent_at::date = '2025-09-01'</code> (<code>::</code> turns the time into a date) read the same 757,048 bytes, because DuckDB rewrites it into the two comparisons above. Do not count on that elsewhere. PostgreSQL does not rewrite it: even with an index on <code>sent_at</code> it read the whole table, as lesson 4 warned.</li>
+<li><code>strftime(sent_at, '%Y-%m-%d') = '2025-09-01'</code> turns the time into a text. DuckDB does not rewrite that, and it cannot check the text against the smallest and largest time. So it had to read the times of all 82 row groups, 26.9 MB. With the tokens of five row groups, four more than needed (0.8), and the end of the file (0.3) that is 28 MB instead of 0.8.</li>
+</ul>
+<p class="small">A day that crosses the border between two row groups opens both: 80 of the 365 days from 1 March 2025.</p>
+<div class="cs-chk"><b>Check yourself.</b> In the file ordered by time, how many row groups does <code>WHERE sender = 'assistant'</code> open?<details><summary>Answer</summary><p>All 82. Every row group holds messages of both senders, so its smallest value is <code>assistant</code> and its largest is <code>user</code>. A min/max helps only for columns that rise or fall with the order of the rows.</p></details></div>
+<details class="cs-why"><summary>Why not simply an index?</summary><p>An index says for each value where its rows are, and that takes room: the primary key of <code>messages</code> has 27,422 pages, 225 MB, more than our whole file. The statistics are two values per column and row group. For a question over thousands of rows that is enough. PostgreSQL has the same idea as an index type called BRIN ({{lesson 4|n:3cd5c17b0d0d8102bc1fd11b22606e1a}}, Advanced).</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cs-ttl">82 row groups: which can hold 1 September?</div>
+<div class="seg" id="cs-oseg"><button data-m="time" class="on">In order of time</button><button data-m="mix">Shuffled</button></div>
+<div class="cs-fig" id="cs-rng"></div>
+<p class="cs-cap">One line for each row group, from its smallest to its largest <code>sent_at</code>. The upright line is 1 September 2025. Coloured: opened. In order of time that is 1 of 82, shuffled 82 of 82. (The last line at the bottom is long because few messages follow after 1 March 2026.)</p>
 </div></div></div></div>

@@ -1,4 +1,21 @@
-# Source: Analytics: columnar engines, DuckDB and the lakehouse
+# Source: Analytics: column stores (lesson 14)
+
+## Rebuilt as lesson 14 (2026-12-23, databases course)
+Former title: "Analytics: columnar engines, DuckDB and the lakehouse". The sections below this one describe the page before the rebuild, which is now the Advanced tab.
+- **Why:** the old Reading (46 minutes, 12 topics) explained twelve systems to somebody who knew the words. The lesson follows one puzzle, seven core ideas, eight messages by hand and then the same thing in the 10 million. Plan: `lesson_plan.md`.
+- **Reading time:** 46 min plus 9 before, 31 min plus 6 in closed asides after (`html_utils/audit_pages.mjs`). The brief planned about 30; nothing in the plan was left out.
+- **Runs:** `lesson14/measure.py` (about 65 s, PostgreSQL 18.7 and DuckDB 2.0.1 on the course's world) writes `lesson14/l14.json`. The page quotes that run; a new run moves the times. `lesson14/code_*.py` are the programs printed on the page, `lesson14/build_data.py` fills in their output and writes `parts/50_js_cs_data.js`; the minutes stand in `lesson14/time.txt`.
+- **Parts:** `03_cs_css`, `10_header`, `20_read_a` to `20_read_c` (the lesson, prefix `cs-`), `51_js_cs_figs.js` (its figures). The old Reading is `30_tab_adv_*`, its scripts run between `21z_js_adv_on.js` and `49_js_adv_off.js`.
+- **Moved to Advanced:** everything, as A1 to A12 in the old order with all ids (`s-ml` and `s-ml-b` are linked from other pages). A8, A9, A10 and A12 are lesson 15's subject and stay until it is built.
+- **Corrected in Advanced:** ClickHouse keeps the first key of each 8,192 rows, not min/max; current versions of DuckDB, ClickHouse and Delta beside the measured ones; change data capture belongs to Streams and events. The Advanced and lab tabs say that their data are the earlier generator's (534 MB, `role` and `content`).
+- `lesson14/condition.py` (one day asked in three ways) was run after `measure.py` and adds to the same file.
+- `lesson14/round1.py` (measured after the first review: files with other settings, bytes of log per change, the summary table, the cast in PostgreSQL) adds "round 1".
+- `lesson14/orders.py` (why the file sorted by sender is smaller and the shuffled one larger) adds "orders".
+- `lesson14/http_ranges.py`, run on 2026-12-23, adds "http": DuckDB 2.0.1 with its official signed httpfs extension (f71cfdb4bf, repository `core`), against a range server on 127.0.0.1. One day: 2 requests, 757,048 bytes, 3 of 3 runs. The puzzle: 87 to 142 requests and 33.0 to 77.3 MB in 10 runs with one thread, 99 requests and 67.6 MB in 5 of 5 runs with four; with `parquet_prefetch_column_gap = 0`, 165 requests and 14,960,275 bytes, 3 of 3. The reviewer saw 60 to 77 MB. The extension and the server were removed afterwards.
+- **Ledger:** 458 units: core 381, depth 25, volatile 21, fat 31, problems 0. The labels are those of the old page, whose text is whole in Advanced; 10 keys follow renamed lines, and one breadcrumb became fat.
+- **Checks:** `python3 src/lesson14/check_numbers.py`, `node src/test_page.mjs [folder]` (the lesson), `node src/check_page.mjs` and `node src/check_stages.mjs [folder]` (Advanced and lab), `python3 html_utils/term_order.py <page>`.
+
+# The page before lesson 14
 
 `sh build.sh` writes `../index.html` from `parts/` (same scheme as the root and siblings: 01_head, 10_header, 20_read_*.html, 3x_tab_*.html, every *.js in its own script, 99_js_tabs.js last). `python3 build_data.py` turns `inputs/*.json` into `parts/22_js_data.js`; `python3 recompute.py` writes `recompute_out.json`; `node src/check_page.mjs` (from the repo root) clicks every control at 390 dark and 920 light and compares the page's numbers with recompute_out.json.
 
@@ -81,3 +98,6 @@ The core grew by about four minutes, all of it step lists: Fig. 1's five steps c
 ## 2026-11-19: 3D stages judged against "When 3D earns its place"
 - Fig. 4 (Iceberg and Delta, commit by commit): 3D stage `stg-ice` redrawn flat as `an-ice-card` (`33_js_ice.js`, RD.anim, same 9 Iceberg and 5 Delta steps, same lists and toggle): one row per kind of file, one column per commit, the catalog pointer, tree lines to the live files, sizes of the files each step wrote, time travel along snapshot 1. Why: the lanes in depth were rows; depth carried nothing, and a grid of rows by commits reads the tree faster.
 - `src/check_stages.mjs` still names the removed stage ids; the converted figures are checked by `html_utils/checkpage.sh` and `verify_layout.mjs` until it is updated.
+
+## Review as lesson 14 of the databases course (2026-12-23)
+Rebuilt in place as "Analytics: column stores" (it was "Analytics: columnar engines, DuckDB and the lakehouse"; folder, Notion id and section ids unchanged; the old Reading is A1 to A12 in the Advanced tab). Raw reports in `review/`. After round two one part, "Which one, when?", stood at 3; it was rewritten as one try after another, and a new newcomer read it with the parts around it once more (4 and 5: `coldread_v3`). The expert ran the nightly export with the server stopped and found that it replaced a good file with an empty one: corrected. A last polish was checked by the expert (`expert_polish2`).

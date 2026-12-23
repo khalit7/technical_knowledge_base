@@ -48,3 +48,15 @@ What the methodology lacked here: a rule for "measured on a shared machine". Tim
 - Considered and not built: a row-store against column-store stage for section 2 (the root page owns rows against columns; the hero already shows column chunks); a 3D commit race (illustrative versions, the stepper says it all); 3D warehouse storage and compute (a block diagram, no depth to show); towers for the vectorised timings (1.1 s against 7.9 ms needs a log axis, kept as bars).
 
 2026-11-19: Fig. 4 (Iceberg and Delta, commit by commit): 3D stage `stg-ice` redrawn flat as `an-ice-card` (`33_js_ice.js`, RD.anim, same 9 Iceberg and 5 Delta steps, same lists and toggle): one row per kind of file, one column per commit, the catalog pointer, tree lines to the live files, sizes of the files each step wrote, time travel along snapshot 1. Why: the lanes in depth were rows; depth carried nothing, and a grid of rows by commits reads the tree faster.
+
+## Lesson 14 (2026-12-23)
+| # | Idea | Placement | Status |
+|---|---|---|---|
+| L1 | Eight messages, 56 values, two questions: which values are touched | 1 | built |
+| L2 | The same 56 values in a file by rows and by columns, six steps, with the price of one row back and one new row | 2 | built |
+| L3 | The sender column by hand: words, dictionary and bits, runs; percent left of each real column | 3 | built |
+| L4 | Three bars on one scale from 1,294.9 to 14.7 MB | puzzle | built |
+| L5 | Ranges of `sent_at` in 82 row groups, in order of time and shuffled | 4 | built |
+| L6 | Eight calls of one value against two of four | 5 | built |
+| L7 | File map, 82 by 7 pieces, four questions | 6 | built |
+| L8 | A 3D stage of the file | - | rejected: depth carries nothing here; the old one stays in Advanced |

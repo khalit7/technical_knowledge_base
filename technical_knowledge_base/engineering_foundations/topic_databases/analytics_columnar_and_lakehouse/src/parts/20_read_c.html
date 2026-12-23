@@ -1,43 +1,226 @@
-
-<div class="s3sp"><div class="s3L"><section id="s-col">
-<h2>2. Inside a column store: chunks, encodings, compression</h2>
-<p><b>The problem.</b> A table of 10 million messages is about 1.5 GB in Postgres. An analytics question usually needs two or three of its seven columns, and it needs every row of them. A layout that keeps each row's values together forces the reader through all seven columns to get two.</p>
-<p><b>The idea.</b> Cut the table into blocks of rows (a <b>row group</b>: in DuckDB's own storage and in the Parquet files it writes, 122,880 rows by default ({{DuckDB Parquet docs|https://duckdb.org/docs/stable/data/parquet/overview}})). Inside each block, store each column on its own, one after another: a <b>column chunk</b> (the bands of the hero figure). A query that names <code>model</code> and <code>tokens</code> reads those two chunks from every block and never touches <code>content</code>: that is the root page's 87 times fewer bytes at 10 million rows ({{Query plans|n:3cd5c17b0d0d815d8841ec845f5f3324}} tab, case 6).</p>
-<p>The second win comes free: one column's values are all the same type and usually look alike (two roles, four model names, timestamps three seconds apart), so they fit in far fewer bits. Two layers do it, and they are worth keeping apart. <b>Encoding</b> rewrites values into a smaller form the engine can still read directly, often without decoding everything first; it knows the type. <b>Compression</b> (a <b>codec</b> such as Snappy, LZ4 or Zstandard) then squeezes the encoded bytes as an opaque blob, the way a zip file does, and must be undone before the bytes are used.</p>
-<p>The four encodings on real values (the figure), each removing one kind of redundancy:</p>
-<ol class="small">
-<li><b>Dictionary, then bit-packing</b> (<code>role</code>, real bytes from the 23,047-byte file of section 5): each distinct string once in a <i>dictionary page</i>, then a code per row, packed into as few bits as the largest code needs: <code>user, assistant</code> repeated is the byte <code>aa</code> (binary 10101010, read from the lowest bit up). Useless when nearly every value is distinct (an id): writers fall back to plain when the dictionary grows too big (pyarrow's default limit is 1 MB per column chunk, {{pyarrow docs|https://arrow.apache.org/docs/python/generated/pyarrow.parquet.ParquetWriter.html}}).</li>
-<li><b>Run-length (RLE)</b> (<code>model</code>, table sorted by model): long runs of one value become (value, repeat count) pairs, a handful per page. Nothing is gained when values alternate; Parquet mixes RLE runs and bit-packed runs in one stream, the <i>RLE/bit-packing hybrid</i> ({{Parquet encodings|https://parquet.apache.org/docs/file-format/data-pages/encodings/}}).</li>
-<li><b>Delta</b> (<code>id</code>): the first value, then the differences minus each block's smallest difference, bit-packed (DELTA_BINARY_PACKED): ids that grow by exactly 1 need 0 bits each, 500 ids in 80 bytes, page header included. Differences of a random column are as big as the values.</li>
-<li><b>Codec only</b> (<code>content</code>): free text has no structure an encoding can use, so only the codec helps.</li>
-</ol>
-<details class="dp"><summary>Byte stream split, and the codecs Parquet allows <span class="mute">(depth)</span></summary><div class="b">
-<p><b>Byte stream split</b> targets numbers whose bytes are noisy at the bottom but similar at the top (floats, measurements): write all first bytes, then all second bytes, and so on, so the codec sees long similar streams. It saves nothing on its own; it only helps the codec that follows.</p>
-<p><b>Codecs:</b> Snappy and LZ4 are fast and modest; Zstandard (zstd) compresses harder for a little more CPU, with levels; gzip and Brotli are slower still. Parquet lists UNCOMPRESSED, SNAPPY, GZIP, LZO, BROTLI, LZ4 (framing deprecated), ZSTD and LZ4_RAW ({{parquet-format|https://github.com/apache/parquet-format/blob/master/Compression.md}}).</p>
-</div></details>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card" id="encDiagCard"><h4 class="vt">Each encoding removes one kind of redundancy; the codec only squeezes what is left</h4>
-<div class="rd-svg" id="encDiag"></div>
-
-</div></div></div></div>
-<div class="s3sp"><div class="s3L"><section id="s-col-m">
-<h3>Measured on the chat data</h3>
-<p>Every column of the 10 million messages, written on its own by pyarrow 25.0.1 with each encoding and each codec; the bar is the column chunk's size from the file's footer (<code>src/measure/encodings.py</code>, run 2026-10-04). Predict before you click <code>role</code>: will sorting the table shrink it by 2 times, 10 times or 70 times?</p>
-
+<div class="s3sp"><div class="s3L">
+<section id="cs-vec">
+<h2><span class="num">5</span>Vectorised execution: many values at a time</h2>
+<p class="cs-def"><b>Vectorised execution</b>: the steps of a plan hand each other a pack of many values of one column, instead of one row at a time.</p>
+<p>The bytes are in memory now, and 10 million numbers have to be added up. You know from PyTorch that <i>how</i> you ask matters: <code>for x in t: s += x</code> is far slower than <code>t.sum()</code>, although both add the same numbers. The loop goes back to Python for every single number.</p>
+<p>A database has the same choice. Take the <code>tokens</code> of the eight messages: 6, 18, 5, 18, 14, 4, 12 and NULL.</p>
 <ul>
-<li><b><code>id</code> and <code>created_at</code>:</b> 80 MB plain, 0.22 and 0.34 MB with delta encoding (367 and 236 times smaller), before any codec. Consecutive ids differ by 1 and timestamps by 3 seconds, so every delta fits in a couple of bits. Dictionary is the wrong tool here: it gave up and stored 82.7 MB.</li>
-<li><b><code>role</code>:</b> 105 MB of plain strings; a dictionary of two words plus 1 bit per row is 1.29 MB (10 million bits is 1.25 MB). Roles alternate user, assistant, so runs never form. Sort the table by role and the same dictionary encoding gives 17.5 KB, about 73 times smaller: the bits become a handful of RLE runs.</li>
-<li><b><code>model</code>:</b> four values, so 2 bits each: 2.54 MB with a dictionary, and Snappy or zstd on top gain nothing, because bit-packed random codes look like noise to a codec.</li>
-<li><b><code>content</code>:</b> 835 MB plain, 389 MB with Snappy, 223 MB with zstd. <span class="ill">Caveat:</span> the generator's text is a repeated hexadecimal hash, which compresses unusually well; real chat text should be measured on your own data.</li>
+<li><b>One row at a time.</b> The adding step asks the reading step for the next row, gets one, adds 6. It asks again, gets one, adds 18. <b>8 calls.</b></li>
+<li><b>In packs of four.</b> It asks once and gets 6, 18, 5, 18: together 47. It asks again and gets 14, 4, 12, NULL: together 30. 47 + 30 = 77. <b>2 calls.</b></li>
 </ul>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card" id="encCard"><h4 class="vt">The right encoding shrinks a column hundreds of times; the sort order decides how far</h4>
-<div class="chips" id="encCols"></div>
-<div class="seg" id="encOrder"><button data-m="time" class="on">Stored in time order</button><button data-m="sorted">Table sorted by model, role</button></div>
-<div id="encBars" class="bars"></div>
-<div id="encNote" class="small mute"></div>
-</div></div></div></div>
-<section id="s-col-r">
-<div class="co key"><div class="t">The rule that falls out</div>Let the writer pick encodings (every mainstream writer tries dictionary first and falls back), choose the codec on purpose (Snappy is the default in DuckDB and in {{Spark|https://spark.apache.org/docs/latest/sql-data-sources-parquet.html}}, zstd is the usual choice for data kept a long time), and control the one thing that changes the numbers most: <b>sort order</b>. The same 10 million roles are 1.29 MB or 17.5 KB depending only on how rows were ordered when written.</div>
-<p><b>What it costs.</b> Encoded, compressed columns are cheap to scan and expensive to change: updating one message means decoding and rewriting whole chunks, which is why column stores append in bulk, mark deletions on the side, and merge later (sections 7 and 9). Rebuilding a whole row touches one chunk per column. And CPU is spent on every read to undo the codec; with fast disks and a heavy codec, scans can become CPU-bound.</p>
+<p>PostgreSQL works in the first way: every time a step is called, it hands up one more row. The <code>rows=</code> that EXPLAIN ANALYZE printed beside each step ({{lesson 5|n:3ef5c17b0d0d817f9e15f445b079e9c8}}) counts them: one call for each row handed up. DuckDB works in the second way. Its pack is called a <b>vector</b> and holds up to 2,048 values. (It has nothing to do with the vectors of embeddings.)</p>
+<div class="tw"><table class="cs-t"><thead><tr><th>adding up the tokens of 10 million messages</th><th class="n">values per call</th><th class="n">calls</th></tr></thead><tbody>
+<tr><td>one row at a time</td><td class="n">1</td><td class="n">10,000,000</td></tr>
+<tr class="on"><td>in vectors</td><td class="n">up to 2,048</td><td class="n">4,883</td></tr>
+</tbody></table></div>
+<p>We counted the 4,883 with a small function of our own that DuckDB ran on <code>tokens</code>. The arithmetic agrees: 10,000,000 ÷ 2,048 = 4,882.8.</p>
+<p>What a call costs, you can try in Python with the same numbers: one by one 260 ms, in slices of 2,048 with NumPy 4.3 ms (rough). That is 60 times, but most of it is Python's own cost; a call inside PostgreSQL costs much less. There is a second gain. Equal kinds of values lie side by side, so the processor can load many at once and add several with one instruction ({{What a processor does|n:43a5c17b0d0d817e96c9fc10a12fd4d1}}).</p>
+<p>This is a large part of the answer to "0.8 s against 0.04 s", but not all of it. PostgreSQL also has to find each value inside its row, and to check whether the query may see this row ({{lesson 10|n:43f5c17b0d0d81ea8622e240fdb78ac6}}).</p>
+<div class="cs-chk"><b>Check yourself.</b> Why not hand over all 10 million values in one call?<details><summary>Answer</summary><p>Then every step would keep its whole result in memory before the next one starts, far more than fits into the processor's own small, fast memory. 2,048 is a middle way.</p></details></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cs-ttl">Eight values, 8 calls or 2</div>
+<div class="cs-fig" id="cs-vecf"></div>
+<p class="cs-cap">Each arrow is one call from the adding step (right) to the reading step (left). Top: one value for each call. Bottom: four values for each call. DuckDB hands over up to 2,048.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="cs-pq">
+<h2><span class="num">6</span>Parquet: a file with columns</h2>
+<p class="cs-def"><b>Parquet</b>: an open file format that stores a table column by column, with its own table of contents at the end.</p>
+<p>Everything so far sits in one ordinary file, <code>messages.parquet</code>. Parquet is only the format, a way to arrange the bytes. DuckDB is one of many programs that read and write it; pandas is another. The file is built from four parts:</p>
+<ul>
+<li>The rows are cut into <b>row groups</b>: 82 here.</li>
+<li>In each row group every column has one piece, a <b>column chunk</b>: 82 × 7 = 574 pieces, each encoded and compressed on its own.</li>
+<li>After the last piece comes the <b>footer</b>, the table of contents. It lists the columns, and for every piece where it starts, how long it is, and usually its smallest and largest value.</li>
+<li>The last 8 bytes say how long the footer is, and end with the letters <code>PAR1</code>.</li>
+</ul>
+<p>So a reader begins at the end. Here is that in Python, with the library <code>pyarrow</code> for the footer itself. The columns in the file, counted from 0: <code>id</code> 0, <code>chat_id</code> 1, <code>reply_to</code> 2, <code>sender</code> 3, <code>body</code> 4, <code>tokens</code> 5, <code>sent_at</code> 6. A piece begins with its dictionary, so <code>dictionary_page_offset</code> is the place where the piece begins.</p>
+<pre class="cs-code">@@SRC footer@@</pre>
+<pre class="cs-code cs-out">@@OUT code|footer@@</pre>
+<p>The footer has 77,754 bytes. The third line is one piece: the tokens of row group 40 start at byte 90,822,981 and are 165,326 bytes long. (A "page" in Parquet is a part of a column chunk, not PostgreSQL's page of 8,192 bytes.) The last line is the range that section 4 used.</p>
+<h3>Footer first, then only the pieces needed</h3>
+<p>Let DuckDB tell us what it reads for the question about 1 September:</p>
+<pre class="cs-code">@@SRC log@@</pre>
+<pre class="cs-code cs-out">@@OUT code|log@@</pre>
+<p>Two reads. (<code>pos</code> is the position in the file.) Go through them:</p>
+<ol>
+<li><b>262,144 bytes at the end of the file.</b> DuckDB does not know yet how long the footer is, so it takes a generous piece. The footer is inside.</li>
+<li><b>494,904 bytes at position 90,822,981</b>, exactly where the footer says that the tokens of row group 40 start. The times lie right behind them, so one read gets both: 165,326 + 329,578 = 494,904.</li>
+</ol>
+<p>Together 757,048 bytes, the number from section 4. The same way, four questions to the same file:</p>
+<div class="tw"><table class="cs-t"><thead><tr><th>question</th><th class="n">pieces, of 574</th><th class="n">bytes read</th></tr></thead><tbody>
+<tr><td>tokens per sender, all messages</td><td class="n">164</td><td class="n">14,960,275</td></tr>
+<tr class="on"><td>tokens of 1 September</td><td class="n">2</td><td class="n">757,048</td></tr>
+<tr><td>one message by its id, all columns</td><td class="n">7</td><td class="n">2,483,347</td></tr>
+<tr><td>everything: <code>SELECT *</code></td><td class="n">574</td><td class="n">181,602,656</td></tr>
+</tbody></table></div>
+<p>Even <code>SELECT *</code> leaves 2.6 MB of the file unread. Almost all of that is small extra tables for looking up single values, which these questions do not use.</p>
+<p>A reader needs only one ability: "give me these bytes from this position". A web server or cloud storage can do that as well as a disk. So DuckDB can ask a question of a Parquet file on another computer without fetching the whole file.</p>
+<p>How much travels then? We put the file behind a small web server. For 1 September it was the same two pieces, 757,048 bytes. For tokens per sender it was 33 to 77 MB, not 15. The reason: over a network every request costs time. So DuckDB may ask for <code>sender</code> and <code>tokens</code> of a row group in one longer request, and <code>body</code>, which lies between them, comes along. </p>
+<details class="cs-why"><summary>Can that be switched off?</summary><p>Yes: <code>SET parquet_prefetch_column_gap = 0</code> tells DuckDB to join only pieces that touch each other. Then the same question took 165 requests and exactly 14,960,275 bytes. Without the setting it was 87 to 142 requests in 15 runs. On the local file a gap of 1,000,000 bytes gave 83 reads and 80.5 MB. Which is faster depends on the network; we did not measure it.</p></details>
+<details class="cs-why"><summary>Why is the footer at the end and not at the start?</summary><p>Because of the writer. It writes one row group after the other, and knows where each piece begins and how long it became only after compressing it. With the list at the end it can write the file in one go and never has to come back.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cs-ttl">The file as a map: 82 row groups, 7 columns</div>
+<div class="seg" id="cs-mseg"><button data-m="sum">Tokens per sender</button><button data-m="day" class="on">1 September</button><button data-m="id">One message</button><button data-m="all">Everything</button></div>
+<div class="cs-fig" id="cs-map"></div>
+<p class="cs-cap" id="cs-map-cap">1 September: two pieces of row group 40, 757,048 bytes with the end of the file.</p>
+<p class="cs-cap">Each cell is one piece (not drawn to its size). In the file, all seven pieces of row group 0 come first, then those of row group 1, and the footer last.</p>
+</div></div></div></div>
+
+<section id="cs-duck">
+<h2><span class="num">7</span>DuckDB: analytics as a library</h2>
+<p class="cs-def"><b>DuckDB</b>: a column store that runs inside your program, as a library. No server, no users to set up: <code>pip install duckdb</code>.</p>
+<p>SQLite does the same for rows. DuckDB brings together the ideas of this lesson: it reads columns, skips row groups and works in vectors. The course's messages were generated once and loaded into both databases, and DuckDB then wrote its table into a file, in the order of <code>id</code>. (How rows get from PostgreSQL into Parquet comes in the next section.)</p>
+<pre class="cs-code">COPY messages TO 'messages.parquet' (FORMAT parquet, COMPRESSION zstd);</pre>
+<p>That gives a file of the same size as ours, to within 3,000 bytes: 184 MB.</p>
+<p>And a file name can stand where SQL expects a table. The puzzle, complete:</p>
+<pre class="cs-code">@@SRC puzzle@@</pre>
+<pre class="cs-code cs-out">@@OUT code|puzzle@@</pre>
+<p class="small">(<code>varchar</code> is a text, <code>int64</code> and <code>int128</code> are whole numbers with room for large values.)</p>
+<p>It also reads a pandas table that your program holds, by the name of the variable:</p>
+<pre class="cs-code">@@SRC pandas@@</pre>
+<pre class="cs-code cs-out">@@OUT code|pandas@@</pre>
+<p>DuckDB can also keep its tables in a database file of its own. Then one program at a time may write directly to it; several may read if none writes. And it does not load everything first: data larger than memory is worked through in parts, with files on disk for what does not fit. <span class="small">(<code>::BIGINT</code> above turns the sum into an ordinary 64-bit integer.)</span></p>
+<h3>The real question: tokens per model</h3>
+<p>Whoever pays for the models wants the tokens per model. The model stands in <code>chats</code>, its name in <code>models</code>, so this needs two joins. The SQL is what you know; each file is one table:</p>
+<pre class="cs-code">@@SRC models@@</pre>
+<pre class="cs-code cs-out">@@OUT code|models@@</pre>
+<p>PostgreSQL gives the same three rows. For them it visits 166,199 pages: 158,069 of <code>messages</code>, 8,129 of <code>chats</code> and 1 of <code>models</code>, 1.36 GB in all (without the 32,887 pages that its joins put aside on disk). DuckDB reads about 38 MB of the three files. The times (rough, everything already in memory):</p>
+<div class="tw"><table class="cs-t"><thead><tr><th></th><th class="n">one process or thread</th><th class="n">three</th><th class="n">32 threads, DuckDB's choice here</th></tr></thead><tbody>
+<tr><td>tokens per sender: PostgreSQL</td><td class="n">0.80 s</td><td class="n">0.28 s</td><td class="n">not tried</td></tr>
+<tr class="on"><td>tokens per sender: DuckDB</td><td class="n">0.04 s</td><td class="n">0.02 s</td><td class="n">0.01 s</td></tr>
+<tr><td>tokens per model: PostgreSQL</td><td class="n">2.2 s</td><td class="n">0.75 s</td><td class="n">not tried</td></tr>
+<tr class="on"><td>tokens per model: DuckDB</td><td class="n">0.12 s</td><td class="n">0.06 s</td><td class="n">0.05 s</td></tr>
+</tbody></table></div>
+<p>DuckDB uses all processor threads unless you say otherwise, so a comparison must say how many. With the same number on both sides it was roughly 12 to 20 times faster here.</p>
+</section>
+
+<section id="cs-which">
+<h2>Row store or column store: which one, when?</h2>
+<p>If the column store reads so little, why not keep the whole product in it? Ask it the app's kind of question: read one message by its id, then change one number in it.</p>
+<div class="tw"><table class="cs-t"><thead><tr><th></th><th class="n">PostgreSQL</th><th class="n">a Parquet file</th></tr></thead><tbody>
+<tr><td>read message 5,000,000, all columns</td><td class="n">4 pages: 32,768 bytes</td><td class="n">2,483,347 bytes</td></tr>
+<tr><td>change its <code>tokens</code> from 45 to 46</td><td class="n">under 200 bytes of log, or about 16,000</td><td class="n">a new file: 184,248,346 bytes</td></tr>
+</tbody></table></div>
+<p><b>Reading one row.</b> PostgreSQL walks through the index on <code>id</code> (3 pages) and fetches one page of the table. In the Parquet file the smallest and largest <code>id</code> point to row group 40. But the message is somewhere inside it, and its seven values lie in seven pieces. DuckDB read all seven, for 122,880 messages, and kept one: 76 times the bytes of PostgreSQL.</p>
+<p><b>Changing one row.</b> Before PostgreSQL changes a page on disk, it writes the change into a <b>log</b>, a file that only grows at its end, so that a crash loses nothing. For one changed number that is a short note, under 200 bytes, if its pages were changed recently. If not, two whole pages go into the log, about 16,000 bytes. The pages themselves reach the disk later. A Parquet file is not made to be changed: other pieces lie right behind the one that would grow. So you write a new file. (That is the file. A database that stores columns, such as DuckDB with a database file of its own, can change rows too, but at a price: one row lies in many places, among packed values. Such systems write whole pieces again, or mark the old row as deleted and clean up later. Lesson 15 shows how a folder of Parquet files does it.)</p>
+<details class="cs-why"><summary>Why 200 bytes one time and 16,000 another?</summary><p>From time to time PostgreSQL writes all changed pages to disk. The first change to a page after that puts the whole page into the log, later changes only a note. We changed 5,000 messages picked at random. Among the newest 100,000: 176 bytes for the middle change. Over the whole table nearly every change was the first on its pages, usually one page of the table and one of the index on <code>id</code>: 15,928 bytes.</p></details>
+<p>So the usual answer is both: <b>PostgreSQL runs the product, and a column store gets a copy for questions over everything.</b></p>
+<h3>Do you need a copy at all?</h3>
+<p>PostgreSQL answered our total in 0.8 s. For a report once a day that is fine. A copy is for questions that are many, large and changing. It is one more thing to run, and its numbers can be out of date. If the same question comes often, or a report slows the product down, something cheaper may do. So try three things first, one after the other.</p>
+<h3>First: an index for the question</h3>
+<ul>
+<li><b>What it is.</b> A <b>covering index</b> holds every column that a question needs, so the table itself is not visited (an index-only scan, {{lesson 4|n:3cd5c17b0d0d8102bc1fd11b22606e1a}}). For the tokens of one day: <code>(sent_at) INCLUDE (tokens)</code>. (<code>INCLUDE</code> adds a column that the index only carries along; you cannot search by it.)</li>
+<li><b>What the question then reads.</b> 108 pages, 0.9 MB: about as little as DuckDB from its file (0.8 MB). The total per sender needs a second index, <code>(sender) INCLUDE (tokens)</code>, and that one helps little: all its 10 million entries must be read, 38,329 pages.</li>
+<li><b>Its price.</b> 315 MB for the first index, 316 MB for the second, and work for every new message.</li>
+</ul>
+<h3>Second: a summary table</h3>
+<ul>
+<li><b>What it is.</b> A table of totals that were worked out before, here one row for each day and sender. PostgreSQL can keep the query with it; then it is called a <b>materialized view</b>.</li>
+<li><b>What the question then reads.</b> 8 pages with 856 rows. But it answers only what it was made for.</li>
+<li><b>Its price.</b> Somebody must renew it. <code>REFRESH</code> runs the query again and reads all of <code>messages</code>: once a night, not once for every question. The totals are those of last night.</li>
+</ul>
+<pre class="cs-code">-- PostgreSQL lets GROUP BY use the name "day" from the SELECT list
+CREATE MATERIALIZED VIEW daily_tokens AS
+SELECT sent_at::date AS day, sender,
+       count(*) AS message_count, sum(tokens) AS token_sum
+FROM messages GROUP BY day, sender;
+
+-- the puzzle's two totals
+SELECT sender, sum(token_sum) FROM daily_tokens GROUP BY sender;
+
+-- every night; nobody can read the view meanwhile
+REFRESH MATERIALIZED VIEW daily_tokens;
+
+-- or, so that it can be read meanwhile: once a unique index,
+-- then every night the second line instead of the one above
+CREATE UNIQUE INDEX ON daily_tokens (day, sender);
+REFRESH MATERIALIZED VIEW CONCURRENTLY daily_tokens;</pre>
+<h3>Third: a second server for reading</h3>
+<ul>
+<li><b>What it is.</b> A <b>read replica</b> is a second server that follows the first one's log and answers only reads. It is the same log that protects against a crash: whoever repeats it gets the same tables.</li>
+<li><b>What the question then reads.</b> As much as before, 158,069 pages, but in another place. The report is not faster; the product is free of it.</li>
+<li><b>Its price.</b> A second server, a little behind the first.</li>
+</ul>
+<p>The three side by side, in pages read, and below them the copy, in bytes:</p>
+<div class="tw"><table class="cs-t"><thead><tr><th></th><th class="n">tokens of 1 September</th><th class="n">tokens per sender, all messages</th></tr></thead><tbody>
+<tr><td>nothing</td><td class="n">158,069</td><td class="n">158,069</td></tr>
+<tr><td>covering index, one for each question</td><td class="n">108</td><td class="n">38,329 *</td></tr>
+<tr><td>summary table</td><td class="n">8</td><td class="n">8</td></tr>
+<tr><td>read replica</td><td class="n">158,069, there</td><td class="n">158,069, there</td></tr>
+<tr class="on"><td>a copy as a Parquet file</td><td class="n">757,048 bytes (as much as 92 pages)</td><td class="n">14,960,275 bytes (as much as 1,826 pages)</td></tr>
+</tbody></table></div>
+<p class="small">* Only after a change of a setting. The planner counts each page of an index as a page after a jump, at price 4 ({{lesson 4|n:3cd5c17b0d0d8102bc1fd11b22606e1a}}). So the index looked too dear, and it read the table. We set that price to 1.1 (Advanced, A1).</p>
+<details class="cs-why"><summary>Can PostgreSQL always leave the table alone?</summary><p>No. An index does not say whether your query may see a row; the table does. A housekeeping job, <code>VACUUM</code>, notes the pages where every query may see every row. For a page that changed since then, PostgreSQL opens the table too ({{lesson 10|n:43f5c17b0d0d81ea8622e240fdb78ac6}}).</p></details>
+<p>For the question about one day, a BRIN index belongs on the list too, because our rows lie in order of time. It is section 4's idea inside PostgreSQL: the smallest and largest value for each stretch of 128 pages. It is tiny, but the pages it cannot rule out are read whole ({{lesson 4|n:3cd5c17b0d0d8102bc1fd11b22606e1a}}, Advanced; not measured on this table).</p>
+<p>If your questions change from day to day, none of the three is enough. An index and a summary table are made for one question that you know before. A replica takes any question, but reads all 158,069 pages each time. The copy takes any question and reads only the columns that it needs.</p>
+<h3>How the copy gets across</h3>
+<p>The simplest way is an export every night: yesterday's messages out of PostgreSQL as text, then into Parquet.</p>
+<pre class="cs-code"># psql runs one statement (-c) in the database chat (-d); TO STDOUT prints
+# the rows as text, HEADER adds a first line with the column names
+psql -d chat -c "COPY (SELECT * FROM messages
+  WHERE sent_at >= '2025-09-01' AND sent_at < '2025-09-02' ORDER BY id)
+  TO STDOUT (FORMAT csv, HEADER)" > day.csv &amp;&amp;
+
+# only if psql succeeded (&amp;&amp;): a short Python program, up to the line END
+python - &lt;&lt;'END'
+import duckdb
+duckdb.sql("""COPY (FROM 'day.csv') TO 'messages_2025-09-01.parquet'
+              (FORMAT parquet, COMPRESSION zstd, USE_TMP_FILE true)""")
+END</pre>
+<p>For 1 September: 27,221 messages, 3,320,024 bytes as text, 435,774 as Parquet. One file for each day keeps the order of time by itself. If the job runs twice, it replaces the file, and nothing is counted double. With <code>USE_TMP_FILE true</code> DuckDB writes the new file under another name and renames it when it is complete, so nobody reads half a file. And the <code>&amp;&amp;</code> stops the job if psql failed; without it, an empty file would replace a good one. And <code>FROM 'messages_*.parquet'</code> reads all days as one table.</p>
+<p>Two warnings. Without an index on <code>sent_at</code> the export itself reads the whole table, so run it at a quiet hour or on a replica. And a row that changes later is wrong in the copy: message 8 of our small table gets its token count after it was stored. Either export the last few days again each night, or send every change across as it happens. That is called <b>change data capture</b> ({{Streams and events|n:43e5c17b0d0d81a98a3febbb84097498}}).</p>
+</section>
+
+<section id="cs-real">
+<h2>In a real system</h2>
+<div class="cs-ml"><div class="k">The log of model calls</div>
+<p>Every call to a language model leaves a line: time, user, model, tokens in and out, seconds, price. Nobody changes these lines, and the questions are totals: cost per model and day, tokens per customer. That is the classic case for a column store. Parquet files by day and DuckDB go a long way. When many people ask at once about events that are seconds old, teams run a column store as a server, such as ClickHouse (Advanced, A7).</p></div>
+<div class="cs-ml"><div class="k">Evaluation results and training data</div>
+<p>Write the results of an evaluation as Parquet, one row for each example and run, and ask from the notebook with DuckDB: which examples did the new model lose? Training sets are mostly passed around as Parquet too; how to cut them for many machines is in {{Storage and loading at scale|n:3f95c17b0d0d81398782efcb29d950d4}}.</p></div>
+<div class="cs-ml"><div class="k">SELECT * throws the gain away</div>
+<p><code>duckdb.sql("SELECT * FROM 'messages.parquet'").df()</code>, and then grouping in pandas, reads all 574 pieces: 181,602,656 bytes. The two columns by name need 14,960,275, 12 times less. Some cloud databases charge by the bytes a query reads. Name the columns.</p></div>
+<div class="cs-ml"><div class="k">Features from the future</div>
+<p>Tables for training a model are often built from exactly such files: past chats, joined with what is known about their users. Take the user's plan of today, and the model learns from something that nobody knew when the chat began. The repair is to keep the history of the plan and join the value that was valid then. That is a <b>point-in-time join</b>: for each chat it takes the last plan that the user had chosen before the chat began. Three rows by hand and a measured run are in <a href="#" data-tab="t-adv" data-to="s-ml">Advanced, A11</a>.</p></div>
+</section>
+
+<section id="cs-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> say which bytes a question needs, look inside a Parquet file, choose the order of its rows, and decide between a row store and a column store.</p>
+<p><b>The puzzle, answered.</b> <i>Where did the rest go?</i> 1,149.3 of the 1,294.9 MB are other columns and row headers: not read. The two columns, plainly 145.6 MB, are packed into 14.7. With the end of the file: 15.0 MB.</p>
+<p><b>This lesson's 7 core ideas:</b></p>
+<div class="tw"><table class="cs-t"><tbody>
+<tr><td><b>1 OLTP and OLAP</b></td><td>Few whole rows, or few columns of very many rows. In the small table 28 values or 16, of 56.</td></tr>
+<tr><td><b>2 The column store</b></td><td>The values of one column lie together. A total reads two pieces; one whole row lies in seven places.</td></tr>
+<tr><td><b>3 Compression by column</b></td><td>Neighbours look alike: a dictionary, runs, then a general compressor. <code>sender</code> 105.6 to 1.3 MB, <code>tokens</code> 40.0 to 13.4.</td></tr>
+<tr><td><b>4 Skipping blocks</b></td><td>Smallest and largest value for each row group. One day opens 1 of 82 row groups, if the rows are in order of time; all 82 if they are shuffled.</td></tr>
+<tr><td><b>5 Vectorised execution</b></td><td>Up to 2,048 values for each call: 4,883 calls instead of 10,000,000.</td></tr>
+<tr><td><b>6 Parquet</b></td><td>Row groups, column chunks, footer. Read the footer first, then only the pieces needed.</td></tr>
+<tr><td><b>7 DuckDB</b></td><td>A column store as a library. A file name or a pandas table stands where SQL expects a table.</td></tr>
+</tbody></table></div>
+<p class="cs-slogan">Read only the columns you need.</p>
+<p><b>Which one, when?</b></p>
+<div class="tw"><table class="cs-t"><thead><tr><th>what you have</th><th>what to take</th></tr></thead><tbody>
+<tr><td>requests of the app: read, write and change single rows</td><td>PostgreSQL</td></tr>
+<tr><td>one question about few rows, such as one day</td><td>a covering index in PostgreSQL; or Parquet in order of time, if you have the file anyway (0.9 and 0.8 MB read here)</td></tr>
+<tr><td>one total that is asked again and again</td><td>a summary table in PostgreSQL</td></tr>
+<tr><td>reports that slow the product down, and neither of these fits</td><td>a read replica: the same work, on another server</td></tr>
+<tr><td>many different questions over all rows; files; a notebook</td><td>a copy in columns: Parquet and DuckDB</td></tr>
+</tbody></table></div>
+<p><b>What is still missing.</b> One Parquet file is easy. A year of them is a folder with hundreds of files. What if a job dies after half of them? How do you delete one user's messages? The next lesson, Warehouses and the lakehouse, makes a folder of files behave like a table.</p>
+</section>
+
+<section id="cs-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="cs-qa"><summary>Row store or column store: when which?</summary><p>A row store keeps a row's values together: good for reading and changing single rows, which is what an app does. A column store keeps a column's values together: good for totals over few columns of very many rows. It loses on single rows, which lie in as many places as there are columns. Often the product runs on a row store and gives a copy to a column store.</p></details>
+<details class="cs-qa"><summary>Why do columns compress better?</summary><p>Neighbours are of one kind and often equal or close. A column with few different values becomes a dictionary and a few bits per row; sorted, a few runs. A general compressor comes after that. In a row the neighbours have little in common. The order of the rows decides how well it works.</p></details>
+<details class="cs-qa"><summary>What is in a Parquet file, and why can an engine (the program that reads it) skip parts of it?</summary><p>Row groups; in each one column chunk per column; at the end a footer with the place, the length and the smallest and largest value of every chunk. The program that reads it takes the footer first. It skips the columns that the query does not name, and the row groups whose range cannot match the condition. The second works only if the rows are ordered by that column, or nearly.</p></details>
+<details class="cs-qa"><summary>Your dashboard slows down the product's database: what do you do?</summary><p>First find its statements and how many pages they read. If a question needs few rows, a covering index may be enough; if it is always the same total, a summary table. A read replica takes any question off the product's server, but reads as much as before each time: enough if the questions are few. If they are many, large and changing, change the shape: copy to Parquet and ask DuckDB. How old the numbers may be decides between export and change data capture.</p></details>
+<details class="cs-qa"><summary>What is vectorised execution?</summary><p>The steps of a plan pass on packs of values of one column, about 2,000 at a time, instead of one row at a time. The cost of a call is spread over the pack, and the loop inside is one that processors do very fast.</p></details>
+<details class="cs-qa"><summary>A query over Parquet reads the whole file although it asks for one day. Why?</summary><p>Look at three things. Does it name its columns, or is it <code>SELECT *</code>? Are the rows in order of the time column, so that the row groups have separate ranges? And is the condition a plain comparison with the stored column? A date turned into a text first cannot be compared with the min/max: 28 MB instead of 0.8 in our file.</p></details>
+<p class="cs-src">Measured on PostgreSQL 18.7 (one process for each query unless the text says otherwise, 128 MB of shared buffers), DuckDB 2.0.1, pyarrow 26.0.1 and Python 3.12, on the course's generated tables; <code>messages.parquet</code> was written by DuckDB with zstd. Scripts and output: the page's <code>src/lesson14/</code>. Times are medians of 3 to 7 runs on a shared computer. Rows handed up one by one: {{PostgreSQL 18, Executor|https://www.postgresql.org/docs/18/executor.html}}. Index-only scans and INCLUDE: {{PostgreSQL 18|https://www.postgresql.org/docs/18/indexes-index-only-scans.html}}. One writing program, and data larger than memory: {{DuckDB 2.0, Concurrency|https://duckdb.org/docs/2.0/connect/concurrency.html}} and {{Tuning workloads|https://duckdb.org/docs/2.0/guides/performance/how_to_tune_workloads.html}}. The limit of a dictionary, and the renamed file: {{DuckDB 2.0, COPY|https://duckdb.org/docs/2.0/sql/statements/copy.html}}. The size of a vector: {{DuckDB 2.0, Execution Format|https://duckdb.org/docs/2.0/internals/vector.html}}. The layout of the file: {{Parquet, File Format|https://parquet.apache.org/docs/file-format/}}. Reading parts over HTTP: {{DuckDB 2.0, HTTP(S) Support|https://duckdb.org/docs/2.0/core_extensions/httpfs/https.html}} (our runs: <code>src/lesson14/http_ranges.py</code>, against a server on the same computer). The 2.9 times of zstd: {{its README|https://github.com/facebook/zstd}}, fastest normal level.</p>
+</section>
+</div>
