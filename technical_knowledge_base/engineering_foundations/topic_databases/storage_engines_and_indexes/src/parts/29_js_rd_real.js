@@ -1,4 +1,4 @@
-// ---- Reading sections 1 and 5 (moved from the old Inside real pages tab): heap page 0, an update, the B-tree path (all data from SE.m1, printed by pageinspect) ----
+// ---- Reading A1 and A5 (moved from the old Inside real pages tab): heap page 0, an update, the B-tree path (all data from SE.m1, printed by pageinspect) ----
 (function(){
   const $=id=>document.getElementById(id);if(!$('pg-strip'))return;const M=SE.m1,esc=RD.esc;
   // t_infomask and t_infomask2 bits (src/include/access/htup_details.h)
@@ -42,7 +42,7 @@
   function itemsOf(id){if(id===meta.root)return M.bt_root_items;if(id===path[1].blkno)return M.bt_internal_all||[];if(id===path[path.length-1].blkno)return M.bt_leaf_all||M.bt_leaf_items_42000;return []}
   function pathOut(){let h='';const p=pages.find(x=>String(x.id)===String(cur));
     if(cur==='meta')h='<p>The metapage (page 0) records where the root is (page '+meta.root+'), the tree level of the root ('+meta.level+', so '+(meta.level+1)+' levels), and a "fast root" used after many deletions. <code>allequalimage = '+meta.allequalimage+'</code> means deduplication is safe for this index.</p>';
-    else if(cur==='heap')h='<p>The leaf entry for chat 42000 holds 6 ctids, and each points into a different table page: '+esc(M.chat_42000_ctids)+'. Six more page reads; a covering index (Reading section 10) or a table clustered by chat (section 8) would avoid most of them.</p>';
+    else if(cur==='heap')h='<p>The leaf entry for chat 42000 holds 6 ctids, and each points into a different table page: '+esc(M.chat_42000_ctids)+'. Six more page reads; a covering index (A10) or a table clustered by chat (A8) would avoid most of them.</p>';
     else{const its=itemsOf(cur),st=p.st,hk=it=>st.btpo_next!==0&&it.itemoffset===1,hlIdx=hlOf(cur);
       const show=its.length>40?its.filter((it,i)=>i<5||Math.abs(i-hlIdx)<=4||i>=its.length-3):its;
       h='<p>'+p.t+' '+cur+': '+st.live_items+' entries, average entry '+st.avg_item_size+' bytes, '+st.free_size+' bytes free, left neighbour '+st.btpo_prev+', right neighbour '+st.btpo_next+'. '+(st.type==='l'?'Each entry is a key and the ctid of its row, or (after deduplication) a key and a list of ctids.':'Each entry is a separator key and the page number of a child; the first downlink has no key ("minus infinity").')+(st.btpo_next!==0?' Entry 1 is the page\'s high key.':'')+(its.length>40?' Showing the first 5, the ones around the path, and the last 3 of '+its.length+'.':'')+'</p>';

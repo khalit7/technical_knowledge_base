@@ -1,6 +1,6 @@
 // Click every control on every tab at 390 px dark and 920 px light; report page errors, NaN/undefined/Infinity in visible text,
 // (the 3D stages and autoplay: check_stages.mjs)
-// sideways page scroll; step every Reading animation in every mode to its end; compare the page's numbers with recompute_out.json.
+// sideways page scroll; step every animation of Reading and Advanced in every mode to its end; compare the page's numbers with recompute_out.json.
 // Screenshots in ../.shots/check/. Run from the repo root:
 //   node technical_knowledge_base/engineering_foundations/topic_databases/storage_engines_and_indexes/src/check_page.mjs
 import { createRequire } from 'node:module';
@@ -20,17 +20,23 @@ const bad = s => /\bNaN\b|\bundefined\b|Infinity|\[object/.test(s);
 let problems = 0;
 for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage(); const errs = [], probs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()) });
+  const scan0 = async tag => { const t = await p.evaluate(() => document.getElementById('t-read').innerText + [...document.querySelectorAll('#t-read svg')].map(x => x.outerHTML).join('')); if (bad(t)) probs.push(tag + ': bad text'); if (await p.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1)) probs.push(tag + ': sideways scroll') };
   await p.setViewport({ width, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.evaluateOnNewDocument(() => { try { localStorage.clear() } catch (e) {} });
   await p.goto('file://' + page); await sleep(300);
+  // the lesson (since 2026-12-23): its walk through the B-tree, both orders of the two-column figure, all asides; then the Advanced tab, which holds the earlier Reading
+  await p.evaluate(() => document.getElementById('pi-bt').scrollIntoView({ block: 'center' })); for (let i = 0; i < 4; i++) { await p.click('#pi-btk-f'); await scan0('walk ' + i) }
+  for (const m of ['bad', 'good']) { await p.evaluate(m => document.querySelector(`#pi-twm button[data-m=${m}]`).click(), m); await scan0('two columns ' + m) }
+  const figs = await p.$$eval('#t-read .pi-fig', es => es.filter(e => !e.querySelector('svg')).map(e => e.id)); if (figs.length) probs.push('empty figures: ' + figs);
+  await p.click('button[data-t=t-adv]'); await sleep(300);
   const scan = async tag => { const t = await p.evaluate(() => { const v = [...document.querySelectorAll('.tab')].find(x => !x.hidden); return v ? v.innerText : '' });
     if (bad(t)) probs.push(tag + ': bad text ' + (t.match(/.{0,40}(NaN|undefined|Infinity|\[object).{0,40}/) || [''])[0]);
     const sw = await p.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1); if (sw) probs.push(tag + ': sideways scroll') };
   // Motion (since 2026-11-06 animations and stages play by themselves once in view, and never under reduced motion) is checked by check_stages.mjs.
     // Reading: animations
-  const cards = await p.$$eval('#t-read .an-ctl[id$="-ctl"]', es => es.map(e => e.id.replace(/-ctl$/, '')));
+  const cards = await p.$$eval('#t-adv .an-ctl[id$="-ctl"]', es => es.map(e => e.id.replace(/-ctl$/, '')));
   for (const c of cards) {
     const modes = await p.$$eval('#' + c + '-mode button', es => es.map(e => e.dataset.m)).catch(() => []);
     for (const m of (modes.length ? modes : [null])) {
@@ -64,15 +70,15 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   for (const [id, v] of [['lb-cap', '4'], ['lb-cap', '16'], ['lb-ck', '20'], ['lb-ck', '500'], ['lb-mem', '4'], ['lb-mem', '16'], ['lb-T', '2'], ['lb-T', '10']]) { await p.select('#' + id, v); await p.click('#lb-i1000'); await scan('lab ' + id + v) }
   await p.click('#lb-reset'); await p.click('#lb-wl button[data-m=rnd]'); await p.click('#lb-i1000');
   await p.screenshot({ path: `${shots}/lab-${scheme}-${width}.png`, fullPage: true });
-  // Real pages, now inline in Reading (sections 1 and 5), and the static figures' toggles
-  await p.click('button[data-t=t-read]'); await sleep(200);
+  // Real pages, now inline in Advanced (A1 and A5), and the static figures' toggles
+  await p.click('button[data-t=t-adv]'); await sleep(200);
   for (const i of [0, 10, 30, 51]) { await p.evaluate(i => document.querySelectorAll('#pg-slots tr[data-lp]')[i].click(), i); await scan('page slot ' + i) }
   await p.evaluate(() => document.querySelectorAll('#pg-strip [data-lp]')[5].click()); await scan('page strip');
   for (const m of ['hot', 'full']) { await p.evaluate(m => document.querySelector(`#pg-upd button[data-m=${m}]`).click(), m); await scan('page upd ' + m) }
   const nb = await p.$$eval('#pg-chain button', es => es.length);
   for (let i = 0; i < nb; i++) { await p.evaluate(i => document.querySelectorAll('#pg-chain button')[i].click(), i); await scan('page chain ' + i) }
   for (const m of ['bad', 'good']) { await p.evaluate(m => document.querySelector(`#rd-cmp-mode button[data-m=${m}]`).click(), m); await scan('composite ' + m) }
-  await p.evaluate(() => document.querySelectorAll('#t-read details').forEach(d => d.open = true)); await sleep(150); await scan('read, all details open');
+  await p.evaluate(() => document.querySelectorAll(':is(#t-read,#t-adv) details').forEach(d => d.open = true)); await sleep(150); await scan('read, all details open');
   await p.click('button[data-t=t-more]'); await sleep(100); await scan('more');
   const links = await p.$$eval('#t-more a[href^=http]', es => es.filter(a => a.target !== '_blank').length); if (links) probs.push(links + ' links without target');
   console.log(scheme, width, 'errors', JSON.stringify(errs), 'problems', probs.length); probs.slice(0, 15).forEach(x => console.log('  ' + x));

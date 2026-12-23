@@ -1,6 +1,25 @@
 # Storage engines and indexes: source
 
-`sh build.sh` writes `../index.html` from `parts/` (same scheme as the root Topic: databases: `01_head`, `10_header`, `20_read_*.html` for the Reading tab, `3x_tab_*.html` one per tab, every `*.js` in its own `<script>`, `99_js_tabs.js` last). Links are written `{{text|url}}` (`n:<notion id>` or `#t-<tab>`).
+`bash build.sh` writes `../index.html` from `parts/` (same scheme as the root Topic: databases: `01_head`, `10_header`, `20_read_*.html` for the Reading tab, `3x_tab_*.html` one per tab, every `*.js` in its own `<script>`, `99_js_tabs.js` last). Links are written `{{text|url}}` (`n:<notion id>` or `#t-<tab>`).
+
+## Rebuilt as lesson 4 of the databases course (2026-12-23)
+The page is now "Pages and B-tree indexes". Plan: `lesson_plan.md`; terms and their first definitions: `terms.json`.
+- **Reading** (new, ids `pi-*`): `20_read_a` (start, 1 page, 2 sequential scan), `b` (3 index, 4 B-tree, 5 fetching the rows), `c` (6 too many pages, 7 sargable conditions, 8 two columns), `d` (9 cost, real system, summary, interview). CSS `03_pi_css.html`; figures `51_js_pi_figs.js` on `50_js_pi_data.js` (generated).
+- **Advanced** (`30_tab_adv_a` to `g`): the whole earlier Reading, sections 1 to 12 now A1 to A12, every id kept, CSS moved from `#t-read` to `#t-adv`. Its scripts sit between `22_js_adv_on.js` and `49_js_adv_off.js`, which move what they register from the Reading tab to the Advanced one. Facts brought up to 18.7 and 19: the ring of a scan, HOT and BRIN, `pg_stat_checkpointer`, versions, UNIQUE and WITHOUT OVERLAPS; measurements on 16.2 and 18.6 keep their label.
+- **Data**: `lesson4/measure.py` (its own server on port 55404, from the world's big template; about six minutes; parts can be rerun one by one) writes `lesson4/l4.json`; `lesson4/build_data.py` (run by `build.sh`) writes the figures' data and puts the recorded plans into the text; `lesson4/check_numbers.py` compares the text with the measurements.
+- **Checks**: `check_page.mjs` and `check_stages.mjs` cover both tabs; `recompute.py` reads the Advanced parts.
+- **Length** (audit, 230 words a minute): Reading 42.4 + 14.4 min before, 32 + 7 now; Advanced 44 + 14; lab 2; Further reading 4.
+- **Ledger**: 423 units, core 323, depth 72, fat 28 (11 more: the old menu, tab bar and quoted reading times); keys that named "section N" follow the new numbers.
+- **Departures**: the page drawn in section 1 is 78,044, which holds the chat's first two messages, not page 0. No 3D stage in Reading (each idea is flat; the stages stay in Advanced). No live SQL box: SQLite does not report pages read.
+
+- **After the first review (2026-12-23)**: section 8 uses the world's own next messages instead of random keys (random is now one sentence, the worst case); the log moved to Advanced A3; section 6 explains one page first (Fig. `pi-shf`), then the bitmap scan, then the switch and the settings behind it; the covering index is a closed aside.
+- **After the second review**: section 6 split in two (`pi-no`, `pi-sarg`), so there are 9 core ideas; the server's price list comes before the table of the switch, the prices themselves in a closed aside; section 9 keeps to one batch, the medians are in Advanced A3.
+- **After the third review**: in section 6 the memory limit of the map comes first, then one worked price example; the arithmetic of the imagined halving list is an aside in section 3.
+- **After the fourth review**: section 6 computes both prices in front of the reader (rounded; PostgreSQL's own output in the aside), one idea at a time; `measure.py` part `root` holds the runs on the root page and on `text_pattern_ops`.
+- **After the fifth review**: section 6 carries one message, an index saves pages and the more pages the rows lie on the less it saves; pages saved in the table, one clear price in the main line, the prices where the plans meet in an aside. Section 9 keeps the lines a reader can explain; `measure.py insert` now also records on which leaves the new entries of a batch went (`where`).
+- **Final polish**: section 6 says that a marked page costs between 4 and 1 and shows PostgreSQL's printed prices for the four conditions; section 9 takes the table's 46 pages apart; section 4 checks the 344 signposts on a small built index.
+
+The sections below describe the page before this rebuild; "Reading" there is Advanced here.
 
 ## Parts (rebuilt 2026-10-24 to the teaching contract; page prefix `se`, storage key `se-tab`)
 - Reading: `20_read_a` (styles, nav, the idea in one screen: core sentence, Fig. 1 and its step list, you need, new terms, summary table; section 1 pages), `20_read_b` (2 buffer pool, 3 WAL, 4 crash recovery), `20_read_c` (5 B-trees), `20_read_d` (6 LSM-trees, 7 RUM measured), `20_read_e` (8 heap or clustered, 9 index types, 10 index shapes), `20_read_f` (11 write cost, 12 column stores), `20_read_g` (closed depth: production settings, mistakes, numbers, glossary). CSS: `02_split.html` (template). JS: `21_js_rd_common.js` (template: plays when in view), `22_js_data.js` (generated, `window.SE`), `23_js_rd_page.js` (WAL and commit bars), `25_js_rd_tables.js` (fan-out and bloom calculators, measured tables, glossary), `28_js_rd_figs.js` (crash recovery stepper, RUM triangle, heap against clustered, composite index order), `29_js_rd_real.js` (page 0 strip and slots in a closed block, the HOT before/after, the B-tree entries), `30_js_s3.js` (the template renderer `25_js_s3.js`, v2, copied unchanged and renamed to sort after the 2D parts), scenes `31_js_sc_hero.js` to `36_js_sc_lsm.js` (2026-11-06, below).
@@ -73,3 +92,6 @@ The core grew by about three and a half minutes, all of it step lists: the clock
 
 ## Ledger, 2026-11-06
 423 units: core 334, depth 72, fat 17; `python3 html_utils/ledger.py check` problems 0. Four keys re-pointed to the step lists (units 77, 158, 164) and the entries block's summary (166); unit 202 (the retired illustrative insert animation) and unit 367 (a sibling's quoted reading time) relabelled fat.
+
+## Review as lesson 4 of the databases course (2026-12-23)
+Six rounds of a newcomer reading and an expert check (`src/review/`). In round six every section scored 4 or 5 except section 6, "Too many pages", which scored 3: the main line gave the price of a page after a jump (4) and not that marked pages cost less, down to 1. The rule, the printed prices and one sentence on `tokens < 21` were added after it; the expert checked every changed passage against PostgreSQL 18.7 and its source and found no error, and a new newcomer who read up to section 6 scored it 4 and explained both choices from the page's own rules (`coldread_v7`).

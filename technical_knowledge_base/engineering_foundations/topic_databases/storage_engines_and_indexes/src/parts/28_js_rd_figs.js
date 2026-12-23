@@ -5,7 +5,7 @@
   const line=(x1,y1,x2,y2,c,w,mk)=>'<line x1="'+x1.toFixed(1)+'" y1="'+y1.toFixed(1)+'" x2="'+x2.toFixed(1)+'" y2="'+y2.toFixed(1)+'" stroke="'+(c||L)+'" stroke-width="'+(w||1)+'"'+(mk?' marker-end="url(#'+mk+')"':'')+'/>';
   const mark=(id,c)=>'<marker id="'+id+'" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="'+c+'"/></marker>';
 
-  // ---- 1. Crash recovery stepper (section 4): the WAL from the redo point to the end, the replay cursor, the printed log ----
+  // ---- 1. Crash recovery stepper (A4): the WAL from the redo point to the end, the replay cursor, the printed log ----
   if($('rd-crash-card')){
     const C=SE.m1.crash,lines=C.log.filter(l=>!/listening on|starting PostgreSQL/.test(l)).map(l=>l.replace(/^LOG:\s+/,''));
     const redo=(lines.find(l=>/redo starts at/.test(l))||'').replace(/.*redo starts at /,''),end=(lines.find(l=>/invalid record length at/.test(l))||'').replace(/.*invalid record length at ([0-9A-F/]+).*/,'$1');
@@ -31,7 +31,7 @@
     RD.onResize(()=>A1.redraw());
   }
 
-  // ---- 2. RUM triangle (section 7): qualitative placement from this page's measurements ----
+  // ---- 2. RUM triangle (A7): qualitative placement from this page's measurements ----
   const P=[['B-tree',.62,.08,.30,'3 pages a read'],['+ covering index',.82,.03,.15,''],['LSM, leveled',.22,.42,.36,'1.10x space'],['LSM, tiered',.12,.70,.18,'1.71x space'],['BRIN',.10,.18,.72,'73.7 kB for 10M rows'],['no index',.02,.49,.49,'reads every page']];
   function rum(){const el=$('rd-rum-svg');if(!el)return;const W=RD.width(el),w=Math.min(W,470),H=Math.round(w*0.78)+30,ox=(W-w)/2;
     const R=[ox+w/2,26],U=[ox+44,H-28],Mm=[ox+w-44,H-28];let b='';
@@ -43,7 +43,7 @@
     el.innerHTML=RD.svg(W,H,b,'RUM triangle: corners are reads cheap, updates cheap and space small; designs placed by which overheads they bound')}
   if($('rd-rum-svg')){rum();RD.onRender(rum);RD.onResize(rum)}
 
-  // ---- 3. Heap against clustered (section 8) ----
+  // ---- 3. Heap against clustered (A8) ----
   function clu(){const el=$('rd-clu-svg');if(!el)return;const W=RD.width(el),stack=W<600,pw=stack?W:(W-24)/2,ph=236,H=stack?2*ph+16:ph;
     let b='<defs>'+mark('rd-cl-a',A)+mark('rd-cl-m',M)+'</defs>';
     const tri=(cx,y,w,h,lab,hot,ex)=>'<path d="M'+cx+' '+y+' L'+(cx-w/2)+' '+(y+h)+' L'+(cx+w/2)+' '+(y+h)+' Z" fill="'+S+'" stroke="'+(hot?A:L)+'" stroke-width="'+(hot?2:1)+'"/>'+(ex?T(ex,y+h+14,lab,{a:'end',fs:11,w:600}):T(cx,y+h-8,lab,{a:'middle',fs:11,w:600}));
@@ -67,7 +67,7 @@
     el.innerHTML=RD.svg(W,H,b,'Postgres heap with separate indexes pointing at row addresses, against InnoDB where the primary-key B-tree holds the rows and secondary indexes store the primary key')}
   if($('rd-clu-svg')){clu();RD.onRender(clu);RD.onResize(clu)}
 
-  // ---- 4. Composite index order (section 10): 24 entries, query chat 42000 after 10:00 ----
+  // ---- 4. Composite index order (A10): 24 entries, query chat 42000 after 10:00 ----
   const CH=[41998,41999,42000,42001],TM=['08:00','09:00','10:00','11:00','12:00','13:00'];let cmode='good';
   function cmp(){const el=$('rd-cmp-svg');if(!el)return;const W=RD.width(el),per=W<520?6:12,rows=24/per,cw=(W-4)/per,chh=36,H=rows*(chh+6)+30;
     const E=[];CH.forEach(c=>TM.forEach(t=>E.push({c,t})));

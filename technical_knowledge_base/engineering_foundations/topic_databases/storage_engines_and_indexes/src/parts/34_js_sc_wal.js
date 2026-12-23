@@ -1,4 +1,4 @@
-// ---- Scene, Fig. 4 (section 3): one insert through the write-ahead log, renderer v2 ----
+// ---- Scene, Fig. 4 (A3): one insert through the write-ahead log, renderer v2 ----
 // The records, their sizes and the pages they name are the measured ones (SE.m2.one_insert, pg_walinspect on PostgreSQL 16.2: page images off
 // for steps 2 to 5, on for step 6, the catalog's Heap2 housekeeping records left out); the commit time is the pgbench run (SE.m2.commit).
 // Positions of pages in the buffer pool and in the files are drawn to explain.

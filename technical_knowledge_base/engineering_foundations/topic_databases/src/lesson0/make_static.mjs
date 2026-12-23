@@ -5,9 +5,8 @@
 import fs from 'node:fs'; import path from 'node:path'; import vm from 'node:vm'; import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url)), src = path.join(here, '..'), read = f => fs.readFileSync(path.join(src, f), 'utf8');
 for (const f of ['world/small_data.js', 'world/world_draw.js']) vm.runInThisContext(read(f));
-const D = globalThis.DBW, LINKS = { 1: '3ef5c17b0d0d813980dcd474e19f6c3f', 2: '43f5c17b0d0d81459c1be7dd9b464d7e', 9: '3ef5c17b0d0d8155aa64ddeb09da144e' }, TIMES = { 0: 'this page, __T0__', 1: '30 min', 2: '33 min', 9: '33 min' };
-const EARLIER = [   // [title on the page, Notion id]
-  ['Storage engines and indexes', '3cd5c17b0d0d8102bc1fd11b22606e1a'], ['Query planning and performance', '3ef5c17b0d0d817f9e15f445b079e9c8'],
+const D = globalThis.DBW, LINKS = { 1: '3ef5c17b0d0d813980dcd474e19f6c3f', 2: '43f5c17b0d0d81459c1be7dd9b464d7e', 9: '3ef5c17b0d0d8155aa64ddeb09da144e', 4: '3cd5c17b0d0d8102bc1fd11b22606e1a' }, TIMES = { 0: 'this page, __T0__', 1: '30 min', 2: '33 min', 9: '33 min', 4: '32 min' };
+const EARLIER = [   // [title on the page, Notion id] ['Query planning and performance', '3ef5c17b0d0d817f9e15f445b079e9c8'],
   ['Running Postgres in production', '3ef5c17b0d0d8149a0c9d3e2083ed0de'], ['Scaling a database', '3ef5c17b0d0d81f0aaceee1e21b972be'], ['Caching', '3cd5c17b0d0d817ebd6ccadd4750c23a'],
   ['Analytics: columnar engines and the lakehouse', '3ef5c17b0d0d8157814ec5dd8a0d4fb5'], ['NoSQL in practice', '3ef5c17b0d0d81ec8456c41e4e8f5f6b'], ['Search and vector databases', '3ef5c17b0d0d815eb4caef9b4cd4d732']];
 const head = read('parts/10_header.html'), t0 = (head.match(/Reading: (\d+) min/) || [])[1];

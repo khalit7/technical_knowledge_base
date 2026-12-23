@@ -32,3 +32,7 @@ Built: hero (one insert through both engines, static); crash recovery stepper; R
 
 ## 2026-11-06 pass (split layout, 3D renderer v2)
 Built: six 3D stages (Fig. 1 hero, Fig. 2 page to scale, Fig. 3 clock sweep with the real usage counts and ring, Fig. 4 one insert through the WAL, Fig. 5 the real chat_id B-tree, Fig. 6 the LSM-tree on the RocksDB run); see `README.md`. Retired: the 2D hero, clock stepper, insert animation (B-tree against LSM, four keys per page), page strip in the core (kept in a closed block) and B-tree path drawing. Kept 2D: crash recovery stepper, bars, calculators, RUM triangle, heap against clustered, composite order. Rejected: crash recovery in 3D (a log is a line; the 2D strip with the printed log beside it reads better); heap against clustered in 3D (two small trees; depth adds nothing); a 3D RUM triangle (qualitative placement, no data to give it height). No real image: the page is about mechanisms, and no openly licensed photo or figure teaches more than the stages.
+
+## 2026-12-23, lesson 4
+Built, all 2D: page 78,044 to scale; the table's pages, all or nine (`DBW.pages`); eight messages and their index; the walk through the real tree (stepper); 24 messages on 24, 9 or 2 pages; pages against share of rows kept; both orders of a two-column index (toggle); pages changed by 1,000 inserts.
+Rejected: a 3D tree in Reading (depth says nothing here; Fig. 5 stays in Advanced); a drawing of a page split (a two-line table says it); a live SQL box (no page counts).

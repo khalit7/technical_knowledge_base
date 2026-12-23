@@ -1,4 +1,4 @@
-// ---- Scene, Fig. 5 (section 5): the real chat_id B-tree and a lookup of chat 42000, then a split and the fill that key order leaves (renderer v2) ----
+// ---- Scene, Fig. 5 (A5): the real chat_id B-tree and a lookup of chat 42000, then a split and the fill that key order leaves (renderer v2) ----
 // Steps 1 to 5 are pageinspect on PostgreSQL 16.2 (SE.m1: bt_meta, bt_root_items, bt_path_42000, chat_42000_ctids, pgstatindex): the root's
 // separators and downlinks, the entry counts on the path, the 1,130 leaf pages (one tile stands for about 28) and the six table pages, placed
 // by page number in a grid of 140 pages a row. Step 6 is an illustrative split. Step 7 is the measured million-key primary key (SE.m3.splits).

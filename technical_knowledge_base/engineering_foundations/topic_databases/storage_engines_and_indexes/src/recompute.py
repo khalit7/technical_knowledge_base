@@ -5,7 +5,7 @@ import json, math, os, re, glob
 H = os.path.dirname(os.path.abspath(__file__))
 L = lambda n: json.load(open(os.path.join(H, 'inputs', n)))
 m1, m2, m3, m4, m5 = L('m1_pages.json'), L('m2_wal.json'), L('m3_indexes.json'), L('m4_pg18.json'), L('m5_lsm.json')
-prose = ' '.join(open(f).read() for f in sorted(glob.glob(os.path.join(H, 'parts', '20_read_*.html'))))
+prose = ' '.join(open(f).read() for f in sorted(glob.glob(os.path.join(H, 'parts', '30_tab_adv_*.html'))))
 out, bad = {}, []
 def check(name, value, text=None):
     out[name] = value

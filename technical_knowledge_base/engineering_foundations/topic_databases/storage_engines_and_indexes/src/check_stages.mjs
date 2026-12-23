@@ -19,19 +19,22 @@ const b = await puppeteer.launch({ headless: 'shell' });
 const problems = [];
 for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(400);
+  // the lesson's walk (Reading), then the six stages and the crash stepper, which moved to Advanced on 2026-12-23
+  await p.$eval('#pi-bt', e => e.scrollIntoView({ block: 'center' })); await wait(1500); if (!/Pause/.test(await p.$eval('#pi-btk-p', e => e.textContent))) problems.push(`${scheme} ${width}: the walk did not play when scrolled into view`);
+  await p.click('#tabs button[data-t="t-adv"]'); await wait(300);
   const tag = `${scheme} ${width}`;
   const audit = async where => {
-    const r = await p.evaluate(() => ({ bad: (document.getElementById('t-read').innerText.match(/.{0,30}\b(NaN|undefined|Infinity)\b.{0,30}/g) || []), side: document.documentElement.scrollWidth > innerWidth, box: (b => b && !b.hidden ? b.textContent : '')(document.getElementById('jsErr')) }));
+    const r = await p.evaluate(() => ({ bad: ((document.getElementById('t-read').innerText + document.getElementById('t-adv').innerText).match(/.{0,30}\b(NaN|undefined|Infinity)\b.{0,30}/g) || []), side: document.documentElement.scrollWidth > innerWidth, box: (b => b && !b.hidden ? b.textContent : '')(document.getElementById('jsErr')) }));
     if (r.bad.length) problems.push(`${tag} ${where}: ${r.bad.join(' | ')}`); if (r.side) problems.push(`${tag} ${where}: sideways scroll`); if (r.box) problems.push(`${tag} ${where}: error box ${r.box}`);
   };
   if (width === 1400) { // two columns where a section has a visual
     const cols = await p.$$eval('.s3sp', xs => xs.map(x => getComputedStyle(x).display));
     if (cols.some(c => c !== 'grid')) problems.push(`${tag}: a split is not two columns`);
   }
-  if (width === 1400) { await p.click('#tabs button[data-t="t-lab"]'); await new Promise(r => setTimeout(r, 300)); const c = await p.$$eval('#t-lab .s3sp', xs => xs.map(x => getComputedStyle(x).display)); if (!c.length || c.some(d => d !== 'grid')) problems.push(`${tag}: lab split not two columns`); await p.screenshot({ path: `${shots}/x-tab-t-lab-${scheme}-${width}.png` }); await p.click('#tabs button[data-t="t-read"]'); await new Promise(r => setTimeout(r, 300)); }
+  if (width === 1400) { await p.click('#tabs button[data-t="t-lab"]'); await new Promise(r => setTimeout(r, 300)); const c = await p.$$eval('#t-lab .s3sp', xs => xs.map(x => getComputedStyle(x).display)); if (!c.length || c.some(d => d !== 'grid')) problems.push(`${tag}: lab split not two columns`); await p.screenshot({ path: `${shots}/x-tab-t-lab-${scheme}-${width}.png` }); await p.click('#tabs button[data-t="t-adv"]'); await new Promise(r => setTimeout(r, 300)); }
   // autoplay on view
   for (const id of STAGES) {
     await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(2200);
@@ -49,7 +52,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     if (width === 1400) { const c = await p.$$eval(`#${tab} .s3sp`, xs => xs.map(x => getComputedStyle(x).display)); if (c.some(d => d !== 'grid')) problems.push(`${tag}: ${tab} split not two columns`); }
     await p.screenshot({ path: `${shots}/x-tab-${tab}-${scheme}-${width}.png` });
   }
-  await p.click('#tabs button[data-t="t-read"]'); await wait(300);
+  await p.click('#tabs button[data-t="t-adv"]'); await wait(300);
   // flows stop off screen: draws do not rise while every stage is out of view
   await p.evaluate(() => window.scrollTo(0, document.getElementById('rd-s12').getBoundingClientRect().top + scrollY)); await wait(800);
   const d0 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0)); await wait(1200);
@@ -94,7 +97,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
 }
 { // reduced motion: nothing moves by itself
   const p = await b.newPage(); await p.setViewport({ width: 1400, height: 900 });
-  await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file);
+  await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file); await p.click('#tabs button[data-t="t-adv"]'); await wait(300);
   for (const id of STAGES) { await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(1500);
     const r = await p.$eval('#' + id, e => [+e.dataset.frames || 0, e.querySelector('.stg-st').textContent]); if (r[0] > 0 || r[1] !== 'step 1 of ' + r[1].split(' of ')[1]) problems.push(`reduced motion: ${id} moved by itself (${r})`) }
   for (const [card, ctl] of ANIMS) { await p.$eval('#' + card, e => e.scrollIntoView({ block: 'center' })); await wait(1500);

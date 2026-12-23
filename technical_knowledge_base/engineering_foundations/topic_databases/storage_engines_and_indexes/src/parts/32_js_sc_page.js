@@ -1,4 +1,4 @@
-// ---- Scene, Fig. 2 (section 1): page 0 of messages to scale, from pageinspect (SE.m1.page0_header, page0_items), renderer v2 ----
+// ---- Scene, Fig. 2 (A1): page 0 of messages to scale, from pageinspect (SE.m1.page0_header, page0_items), renderer v2 ----
 // The 8,192 bytes are drawn as 8 rows of 1,024 (row 0 at the back): the header and line pointers grow forward from byte 0,
 // the tuples backward from byte 8,192, and the free space is what is left between lower and upper. Every offset and length is the measured one.
 (function(){

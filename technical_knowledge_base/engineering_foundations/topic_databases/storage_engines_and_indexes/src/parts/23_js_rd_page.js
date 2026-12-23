@@ -1,4 +1,4 @@
-// ---- Reading section 3: WAL bars and commit bars (from SE, the measured data); BARS and FMT are shared helpers ----
+// ---- Reading A3: WAL bars and commit bars (from SE, the measured data); BARS and FMT are shared helpers ----
 window.BARS=function(el,rows,o){o=o||{};const mx=o.max||Math.max(...rows.map(r=>r.v));
   el.innerHTML=(o.title?'<div class="small" style="font-weight:600;margin:4px 0">'+o.title+'</div>':'')+rows.map(r=>'<div class="row'+(r.hl?' hl':'')+'"><span class="nm" title="'+RD.esc(r.n)+'">'+r.n+'</span><span class="track"><span class="fill" style="width:'+Math.max(0.6,100*r.v/mx).toFixed(2)+'%;background:'+(r.c||'var(--acc)')+'"></span></span><span class="val">'+r.l+'</span></div>').join('')};
 window.FMT={

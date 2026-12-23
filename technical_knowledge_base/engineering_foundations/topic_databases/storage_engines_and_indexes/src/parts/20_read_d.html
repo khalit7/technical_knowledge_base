@@ -1,56 +1,109 @@
-<div class="s3sp"><div class="s3R"><div id="stg-lsm"></div></div><div class="s3L">
-<section id="rd-s6">
-<h2>6. LSM-trees: write first, sort later</h2>
-<p>Suppose the chat product logs every token-usage event, hundreds of thousands a second, keyed by a random request id. A B-tree turns each into a random leaf read and write plus a page image after each checkpoint, while flash and disks are far faster at long sequential writes. The <dfn id="g-lsm">LSM-tree</dfn> (log-structured merge-tree, {{O'Neil, Cheng, Gawlick and O'Neil, Acta Informatica, 1996|https://doi.org/10.1007/s002360050048}}; memtable and SSTable are names from Google's {{Bigtable paper, OSDI 2006|https://research.google/pubs/bigtable-a-distributed-storage-system-for-structured-data/}}) maintains an index with sequential writes only:</p>
-<p class="sxh">Fig. 6: the LSM-tree's write path, then the measured RocksDB run</p>
-<ol class="sx" id="sx-lsm">
-<li><b>Log it, then the memtable.</b> Append the change to a write-ahead log, exactly as Postgres does, so a crash loses nothing; then insert it into a sorted structure in memory (RocksDB uses a skip list). Nothing on disk is read or changed.</li>
-<li><b>Flush.</b> When the memtable is full (64 MB by default in RocksDB, 8 MB in the run below) it is written in one sequential pass as an immutable sorted file, an <dfn id="g-sst">SSTable</dfn> (sorted string table): key-value blocks, an index of the blocks, and a bloom filter. A new memtable takes over.</li>
-<li><b>Compact.</b> Background threads merge-sort files together, keeping only the newest version of each key and dropping deleted ones, so the number of files stays bounded. Here level 0 reaches 4 files and is merged into the level below, whose overlapping files are rewritten.</li>
-<li><b>The levels, measured.</b> After loading 4,000,000 keys into RocksDB (section 7 has the setup): 5 files in L5 and 63 in L6, each level about 10 times the one above; levels 1 to 4 stayed empty at this size (dynamic level sizes, the default since RocksDB 8.4). One box is one file.</li>
-<li><b>The bill.</b> The application wrote 476 MB; RocksDB wrote 476 MB of log, 512 MB of flushes and 1,890 MB of compaction: a write amplification of 5.05, or 6.05 with the log. The 4,000,000 overwrites that followed: 6.21.</li>
-<li><b>Read.</b> Look in the memtable, then in the files from newest to oldest, stopping at the first hit; per-file bloom filters and block indexes avoid most disk reads. A lookup of an absent key read 0.01 data blocks with the filters and 4.43 without.</li>
-<li><b>Tiered instead.</b> Universal (tiered) compaction on the same workload left its files in levels 0, 1, 4 and 6 (1, 12, 23 and 60 files) and held 1.71x the space, against 1.10x for leveled; the next subsection compares the two.</li>
-</ol>
-</section></div></div>
-<section id="rd-s6c">
-<h3>Compaction is the real design choice</h3>
-<p>Files on disk are grouped in <b>levels</b>: level 0 holds freshly flushed files, which may overlap in key range; deeper levels are larger. How files move down is the <b>compaction strategy</b>:</p>
-<div class="two">
-<div><h4>Leveled (RocksDB's default)</h4><p class="small">Each level from 1 down is one sorted run, split into files with no overlap, each level about 10 times the one above (RocksDB: level 0 compacts at 4 files, level 1 is 256 MB, multiplier 10, {{options.h|https://github.com/facebook/rocksdb/blob/main/include/rocksdb/options.h}}). A file pushed down is merged with the overlapping files there, rewriting them. <b>Few runs to search, little wasted space, many rewrites:</b> RocksDB's tuning guide works an example to a write amplification of "approximately 1 + 2 + 10 + 10 + 10 = 33" ({{tuning guide|https://github.com/facebook/rocksdb/wiki/RocksDB-Tuning-Guide}}). Cassandra calls it LCS.</p></div>
-<div><h4>Tiered (RocksDB "universal", Cassandra STCS)</h4><p class="small">Runs of similar size accumulate; when there are enough, they merge into one bigger run ("waits for several sorted runs with similar size and merge them together", {{universal compaction|https://github.com/facebook/rocksdb/wiki/Universal-Compaction}}). <b>Each key is rewritten fewer times, but a read may search many runs and old versions take space until merged.</b> Size-tiered is still Cassandra's default (cassandra.yaml); Cassandra 5.0 added a Unified Compaction Strategy that can behave like either ({{Cassandra compaction|https://cassandra.apache.org/doc/latest/cassandra/managing/operating/compaction/index.html}}).</p></div>
+<div class="s3sp"><div class="s3L">
+<section id="pi-cost">
+<h2><span class="num">9</span>What an index costs</h2>
+<p class="pi-def"><b>The cost of an index</b>: its own pages on disk and in memory, and more work for every row you write: each new row needs an entry in one leaf of every index. Rows whose keys stand together share leaves.</p>
+<p>If indexes are this good, why not put one on every column?</p>
+<p><b>Size.</b> With five indexes on <code>messages</code>, their files have 27,422 pages for <code>id</code>, 11,138 for <code>chat_id</code>, 25,460 for <code>reply_to</code>, 26,483 for <code>sent_at</code> and 8,514 for <code>tokens</code>. Together 99,017 pages, beside a table of 158,069. All of them compete for the same memory.</p>
+<p><b>Every insert.</b> A new message goes into one page of the table. But an index must stay sorted, so its new entry has to go to the right leaf of <i>each</i> index. One message with five indexes changes 1 table page and 5 leaves, 6 pages in all. (Now and then one or two more: the table has small maps of its own, such as where there is free space.)</p>
+<p><b>And 1,000 messages?</b> If every entry went to a page of its own, 6,000. How many it really is depends on how many of them share a page. We measured it:</p>
+<ol><li>Copy the first 5 million messages into a new table, with the five indexes.</li><li>Insert the next 1,000 messages of our product, just as they arrived: many chats go on at the same time, and a reply usually follows a few messages after its question.</li><li>Count the pages that changed. Repeat with the next 1,000, five times in all.</li></ol>
+<p>The middle one of the five (585 to 637 pages), taken apart:</p>
+<div class="tw"><table class="pi-t"><thead><tr><th>part</th><th>where the 1,000 new entries go</th><th class="n">pages changed</th></tr></thead><tbody>
+<tr><td>the table</td><td>15 new pages at the end, 28 older ones that still had room, 3 pages of its small maps</td><td class="n">46</td></tr>
+<tr><td>index on <code>id</code></td><td>always the largest key: 3 leaves at the end, the full leaf before them, and 1 inner page for the new signposts</td><td class="n">5</td></tr>
+<tr><td>on <code>chat_id</code></td><td>167 different chats; those that started at about the same time have neighbouring ids and share leaves</td><td class="n">58</td></tr>
+<tr class="on"><td>on <code>tokens</code></td><td>402 different values, all over the index; some values on more than one leaf</td><td class="n">422</td></tr>
+<tr><td>the other two</td><td><code>sent_at</code> 5, like <code>id</code>; <code>reply_to</code> 62, like <code>chat_id</code></td><td class="n">67</td></tr>
+<tr><td><b>together</b></td><td>46 + 5 + 58 + 422 + 67</td><td class="n"><b>598</b></td></tr>
+</tbody></table></div>
+<details class="pi-why"><summary>Why 28 older pages, 5 for <code>id</code> and 62 for <code>reply_to</code>?</summary><p><b>The 28 older pages of the table.</b> One is the page that was the last until now; it took 52 rows. The other 27 took one row each. A page often ends with a small gap, as in section 1, where the next row did not fit; a shorter one does.</p><p><b><code>id</code>, 5 pages.</b> 1,000 entries fill about 3 leaves of 366. The leaf that was the last until now filled up and passed its end on to a new leaf. And the inner page above gets the new signposts.</p><p><b><code>reply_to</code>, 62 pages.</b> The new entries are in three groups. 66 messages answer an older message: 54 leaves, spread over the index. 832 answer another message of the same 1,000: 4 leaves, side by side. 102 open a chat and answer nothing; rows without a value are in the index too, all together at its end: 3 leaves. One leaf belongs to two groups, so these are 60 different leaves. One more leaf and one inner page changed without getting a new entry of a message: 62.</p><p>A second round, after 8 million messages, gave 574 to 633 pages for all parts together. All steps from 0 to 5 indexes are in Advanced, A3.</p></details>
+<p><b>What we see.</b> Of the 598 pages, 46 are the table and 552 the five indexes: with the indexes, 13 times as many pages change. And the indexes do not cost the same. <b>An index whose new keys arrive in order, or close together, is cheap to feed; one whose keys are scattered is not.</b> The smallest index of the five, on <code>tokens</code>, costs the most.</p>
+<p><b>The worst case</b> is a key in no order at all. When we put each of 1,000 messages into a chat picked at random, the index on <code>chat_id</code> alone changed about 920 leaves instead of 58: nearly one per row. We meet such keys again below, as UUIDs.</p>
+<p class="small">Each change is also written to a second file, the log, so that it survives a crash. That is lesson 7.</p>
+<p>An UPDATE can be as expensive: in PostgreSQL it writes a new version of the row. If the new version lands on another page, every index needs a new entry with the new address, even if you changed a column that no index has. If it fits on the same page, the indexes can stay as they are: they still point to the old line, and the page itself leads on from there to the new version. (Unless you change a column that has an index. Lesson 10 shows all this.)</p>
+<h3>Foreign keys are not indexed for you</h3>
+<p>A foreign key is the rule "every <code>messages.chat_id</code> must exist in <code>chats</code>" (lesson 3). It is checked in two directions:</p>
+<ul>
+<li><b>You insert a message.</b> Does its chat exist? The server looks it up in the index on <code>chats.id</code>, the primary key. Fast.</li>
+<li><b>You delete a chat.</b> Does any message still point to it? Now it has to search <code>messages</code> by <code>chat_id</code>. PostgreSQL does not create an index for that, and does not warn you.</li>
+</ul>
+<p>We deleted one chat that had no messages. Without the index on <code>chat_id</code>, that read all 158,069 pages of <code>messages</code>. With it, 3 pages: the walk, which finds no such chat. (The first such delete of a session reads 2 more, the front page of each index of the table, to make the plan.) If deleting is mysteriously slow, look here first.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="pi-ttl">1,000 new messages, five indexes: 598 pages change</div>
+<div class="pi-fig" id="pi-cof"></div>
+<p class="pi-cap">One bar for each line of the table in the text. Blue: the new keys arrive in order. Orange: they go to many leaves. Grey: the table, and the two indexes on sent_at and reply_to together.</p>
+</div></div></div></div>
+
+<section id="pi-real">
+<h2>In a real system</h2>
+<div class="pi-ml"><div class="k">The first three indexes of a chat product</div>
+<p>Primary keys have an index already. Then look at the screens that everybody opens, and give each its index:</p>
+<pre class="pi-code">CREATE INDEX ON messages (chat_id, sent_at);     <span class="c">-- open a chat, messages in order</span>
+CREATE INDEX ON chats (user_id, started_at);     <span class="c">-- start screen: my latest chats</span>
+CREATE UNIQUE INDEX ON users (lower(email));     <span class="c">-- log in, and no address twice</span></pre>
+<p>(UNIQUE makes the index refuse a second row with the same key.) The first also serves the foreign key from messages to chats, the second the one from chats to users. And the opening's index on <code>(chat_id)</code> alone can go: by section 8's rule, <code>(chat_id, sent_at)</code> does its work too. The foreign key on <code>reply_to</code> needs an index as soon as you delete messages, also with a whole chat: for each deleted message the server looks for other messages that answer it, so it searches <code>messages</code> itself. Without the index, deleting the 3 messages of one chat read about 474,200 pages, three full scans. Everything else can wait until a real query is slow (lesson 6). On a table in use, add <code>CONCURRENTLY</code>, or writes wait until the index is built.</p></div>
+<div class="pi-ml"><div class="k">Random ids or ordered ids?</div>
+<p>Many systems use a <b>UUID</b> as the primary key: an id of 16 bytes that a program can make by itself, without asking the database for the next number. Version 4 is random: the worst case of section 9. Version 7 begins with the time, so new ones are larger than old ones (nearly always, if several computers make them). That is section 9's difference, and also the split of section 4: random keys split leaves in the middle and leave room in both halves, keys in order fill one leaf after the other. We inserted 1 million rows with each, then 1,000 more:</p>
+<div class="tw"><table class="pi-t"><thead><tr><th>primary key</th><th class="n">leaves for 1 million rows</th><th class="n">how full they are</th><th class="n">pages changed by the next 1,000</th></tr></thead><tbody>
+<tr><td>UUID v4, random</td><td class="n">4,880</td><td class="n">71%</td><td class="n">about 920</td></tr>
+<tr class="on"><td>UUID v7, ordered by time</td><td class="n">3,832</td><td class="n">90%</td><td class="n">about 14</td></tr>
+</tbody></table></div>
+<p>If you need UUIDs, take version 7 (<code>uuidv7()</code>, new in PostgreSQL 18), unless the time of creation must stay secret: it can be read from the id. If one database gives out the ids, a <code>BIGINT</code> that counts up is better still: in order as well, and 8 bytes instead of 16. Page counts here include the few pages of the small table itself.</p></div>
+</section>
+
+<section id="pi-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> say how many pages a lookup takes before you run it, choose columns and their order for an index, and name its price.</p>
+<p><b>The puzzle, answered.</b> <i>What did the line build?</i> A B-tree: a second file, sorted by <code>chat_id</code>, with a root, 40 inner pages and 11,096 leaves. <i>Why 12?</i> Three pages for the walk from the root to the leaf that lists the 24 places, and nine table pages, because the 24 messages lie on nine pages.</p>
+<p><b>This lesson's 9 core ideas:</b></p>
+<div class="tw"><table class="pi-t"><tbody>
+<tr><td><b>1 The page</b></td><td>8 KB, read and written whole. About 63 messages each: 10 million rows are 158,069 pages. A row's address is (page, line).</td></tr>
+<tr><td><b>2 The sequential scan</b></td><td>Every page, every row. Right when you need most of the table. In EXPLAIN, pages read = hit + read.</td></tr>
+<tr><td><b>3 The index</b></td><td>A second, sorted structure from key to places. Halving it would take up to 24 looks, on about 15 pages.</td></tr>
+<tr><td><b>4 The B-tree</b></td><td>Root, inner pages, leaves; hundreds of ways per page. 3 pages for 10 million rows, 5 for 10 billion.</td></tr>
+<tr><td><b>5 Fetching the rows</b></td><td>Plus every table page that holds one of them: 9 here, 24 in random order, 2 if sorted by chat.</td></tr>
+<tr><td><b>6 Too many pages</b></td><td>An index saves pages: 98,682 for 0.74% of the rows, 6,524 for 4.7%, none for 16%. What counts is on how many pages the rows lie; there is no fixed percentage.</td></tr>
+<tr><td><b>7 Sargable conditions</b></td><td>The rows must stand together in the sorted list. Not so with a function or a type change around the column, or <code>%</code> at the front.</td></tr>
+<tr><td><b>8 An index on two columns</b></td><td>First the columns with =, then the sort or the range. 13 pages instead of 5,792 for the latest 20 chats.</td></tr>
+<tr><td><b>9 What an index costs</b></td><td>Its size, and an entry in one leaf of every index for each new row. Keys that stand together share leaves; scattered keys change many: 422 for <code>tokens</code> against 5 for <code>id</code>, for 1,000 messages. Foreign keys get no index by themselves.</td></tr>
+</tbody></table></div>
+<p class="pi-slogan">Read a few pages, not all of them.</p>
+<p><b>Should this column get an index?</b></p>
+<div class="tw"><table class="pi-t"><thead><tr><th>what you see</th><th>what to do</th><th>section</th></tr></thead><tbody>
+<tr><td>a common query picks few rows by this column</td><td>index it</td><td>3 to 5</td></tr>
+<tr><td>= on one column, sort or range on another</td><td>one index on both, the = column first</td><td>8</td></tr>
+<tr><td>a foreign key, and you delete rows that it points to</td><td>index the column that points</td><td>9</td></tr>
+<tr><td>the condition keeps rows on nearly all pages, or the table is tiny</td><td>no index: it saves nothing, and costs on every insert</td><td>2, 6</td></tr>
+<tr><td>the column stands inside a function</td><td>rewrite the condition; or index the result, if the function always gives the same one</td><td>7</td></tr>
+<tr><td>no query you know of uses it</td><td>no index; it slows every insert</td><td>9</td></tr>
+</tbody></table></div>
+<details class="pi-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="pi-t"><tbody>
+<tr><td>page</td><td>8 KB; settings and plans also say block or buffer</td></tr>
+<tr><td>line pointer</td><td>4 bytes at the front of a page that say where a row starts</td></tr>
+<tr><td>place (page, line)</td><td>a row's address; PostgreSQL calls it ctid</td></tr>
+<tr><td>shared buffers</td><td>the server's own memory for copies of pages</td></tr>
+<tr><td>hit, read</td><td>page found in the shared buffers; page asked from the operating system</td></tr>
+<tr><td>root, inner page, leaf</td><td>the levels of a B-tree, from the top down</td></tr>
+<tr><td>clustering</td><td>how closely rows with equal or neighbouring keys lie together in the table</td></tr>
+<tr><td>sargable</td><td>a condition whose rows stand together in the index, so the server can look them up</td></tr>
+<tr><td>composite index</td><td>an index on several columns, sorted by the first, then the second</td></tr>
+<tr><td>covering index, index-only scan</td><td>an index that holds all columns a query needs; reading without the table</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> At 15.8% of the rows the server used the index, at 16.7% it did not. It decided this <i>before</i> it read a single row. How does it know how many rows a condition will keep, and what if it is wrong? That is lesson 5, The query planner. And how a change survives when the power goes, the write-ahead log, is lesson 7.</p>
+</section>
+
+<section id="pi-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="pi-qa"><summary>Why is a B-tree wide and shallow?</summary><p>Because the expensive step is reading a page, not comparing keys. Each page of the tree has 8 KB and holds hundreds of keys, so each page read divides what is left by hundreds. Ten million rows need 3 levels, ten billion about 5. Halving would need up to 24 steps for ten million, most of them on a new page.</p></details>
+<details class="pi-qa"><summary>Does column order matter in a composite index?</summary><p>Yes. The index is sorted by the first column, and by the second only among equal first values. (user_id, started_at) gives one user's chats in time order from one short piece of the index; (started_at, user_id) gives everybody's newest chats. Equality columns first, then the sort or range column. PostgreSQL 18 can sometimes skip a first column with few different values.</p></details>
+<details class="pi-qa"><summary>Why did the database ignore my index?</summary><p>Check the condition first: a function around the column, a value of another type, for which the column has to be converted, <code>%</code> at the front of LIKE, or only the second column of a composite index. Then count: if the rows lie on nearly all of the table's pages, or the table is small, the index has nothing to save. Last, the server may be wrong about how many rows match (lesson 5).</p></details>
+<details class="pi-qa"><summary>Why not index every column?</summary><p>Every insert has to add an entry to every index, each in that index's own file. In our run, 1,000 inserts changed 46 pages of the table and 552 of its five indexes; most of that came from one index with scattered keys. Indexes also take disk and memory. Index what real queries search and sort by.</p></details>
+<details class="pi-qa"><summary>A query returns 24 rows through an index. How many pages does it read?</summary><p>The height of the tree, plus one page for each different table page that holds one of the rows. With 3 levels: between 4 (all on one page) and 27 (each on its own). If the index holds all columns needed, almost nothing after the walk. (A key with very many rows needs more than one leaf.)</p></details>
+<details class="pi-qa"><summary>UUID v4 or v7 as a primary key?</summary><p>v7, unless ids must not reveal when they were made. v4 is random, so each insert lands on another leaf: more pages to change, leaves only about 70% full. v7 begins with the time, so inserts go to the end. A <code>BIGINT</code> that counts up is smaller still, if one database gives out the ids.</p></details>
+<details class="pi-qa"><summary>Deleting a customer takes minutes, although it is one row found by primary key. Why?</summary><p>Probably a foreign key without an index. For every table that points to the customer, the database must check that no row still does; without an index on the pointing column, that is a full scan of each such table. Create the index, <code>CONCURRENTLY</code>.</p></details>
+<p class="pi-src">Everything measured here ran on PostgreSQL 18.7 with 128 MB of shared buffers on the course's generated tables; the script and its output are in the page's <code>src/lesson4/</code>. How a page is laid out: {{PostgreSQL 18, Database Page Layout|https://www.postgresql.org/docs/18/storage-page-layout.html}}; indexes and column order: {{Multicolumn Indexes|https://www.postgresql.org/docs/18/indexes-multicolumn.html}}; locks while building: {{CREATE INDEX|https://www.postgresql.org/docs/18/sql-createindex.html}}; foreign keys: {{Constraints|https://www.postgresql.org/docs/18/ddl-constraints.html#DDL-CONSTRAINTS-FK}}.</p>
+</section>
 </div>
-<details class="dp"><summary>The textbook costs of leveling and tiering <span class="mute">(formulas)</span></summary><div class="b"><p>With size ratio T between levels, L levels and B entries per page, Luo and Carey give the textbook costs: writing an entry costs O(T&#183;L/B) I/O under leveling and O(L/B) under tiering; a point lookup without bloom filters searches O(L) runs under leveling and O(T&#183;L) under tiering ({{LSM survey, VLDB Journal 2020|https://arxiv.org/abs/1812.07527}}, section 2.3). Section 7 measures both on RocksDB.</p></div></details>
-</section>
-<div class="s3sp"><div class="s3L"><section id="rd-s6b">
-<h3>Bloom filters: skipping files that cannot hold the key</h3>
-<p>A <dfn id="g-bloom">bloom filter</dfn> is a bit array plus k hash functions. Adding a key sets k bits; asking "is x here?" checks x's k bits: any 0 is a certain <b>no</b>; all 1 is <b>maybe</b> (other keys may have set them). With m bits for n keys the false-positive rate is about</p>
-<div class="fm"><div class="eq">p &#8776; (1 &#8722; e<sup>&#8722;k n / m</sup>)<sup>k</sup>, best at k = (m/n) ln 2</div></div>
-<p>At 10 bits per key the best k is 6.9; with k = 7, p = 0.82% <span class="ill">derived</span> (RocksDB's wiki: "9.9 bits per key (1% false positive rate)", {{RocksDB bloom filter|https://github.com/facebook/rocksdb/wiki/RocksDB-Bloom-Filter}}). A lookup for a key that does not exist then costs under 0.01 file reads per level instead of one. Bloom filters cannot help a range scan ("all keys between a and b" must visit every run), the LSM-tree's weak spot.</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card"><h4 class="vt">Each extra bit per key cuts false positives by about 38% (p &#8776; 0.62 to the power of the bits per key, at the best k), for 125 kB more memory per million keys</h4><div class="calc"><label>Bits per key: <b id="rd-bf-bv"></b><input type="range" id="rd-bf-b" min="2" max="20" step="1" value="10"></label></div><div class="out" id="rd-bf-out"></div></div></div></div></div>
-<section id="rd-s6t">
-<h3>Deletes are writes: tombstones</h3>
-<p>Files are immutable, so a delete writes a <dfn id="g-tomb">tombstone</dfn>, a marker saying "this key is gone". The old value stays on disk until a compaction carrying the tombstone reaches its level, and until then every read of that range steps over the tombstones. RocksDB's <code>DeleteRange</code> writes one range tombstone for a whole key range ({{DeleteRange|https://github.com/facebook/rocksdb/wiki/DeleteRange}}). That is why using a Cassandra table as a queue (insert, read, delete, repeat) is a classic failure: the live rows are few, the tombstones many, and reads slow down before compaction catches up.</p>
-<details class="dp"><summary>Cassandra's tombstone settings <span class="mute">(depth)</span></summary><div class="b"><p>Cassandra keeps tombstones for <code>gc_grace_seconds</code>, 864,000 (10 days) by default, so a replica that was down can still learn about the delete ({{CREATE TABLE|https://cassandra.apache.org/doc/latest/cassandra/reference/cql-commands/create-table.html}}); it warns when a query reads 1,000 tombstones and aborts at 100,000 (cassandra.yaml). {{NoSQL in practice|n:3ef5c17b0d0d81ec8456c41e4e8f5f6b}} covers Cassandra in use.</p></div></details>
-<div class="cost"><div class="t">What an LSM-tree costs</div>Compaction rewrites data many times (section 7) and competes with queries for disk and CPU; reads may search several runs and range scans cannot use bloom filters; old versions and tombstones take space until merged. The characteristic failure: compaction falls behind a write burst, level 0 piles up, reads slow, and the engine throttles or stops writes ({{RocksDB write stalls|https://github.com/facebook/rocksdb/wiki/Write-Stalls}}); alert on pending compaction bytes, not just disk space. Its home is ingest-heavy key-value and time-series streams (Cassandra, ScyllaDB, RocksDB inside many systems; the root's {{Database atlas|n:3cd5c17b0d0d815d8841ec845f5f3324}} tab lists the products), not read-mostly data with range queries or small data.</div>
-</section>
-<div class="s3sp"><div class="s3L"><section id="rd-s7">
-<h2>7. The RUM trade-off, measured</h2>
-<p>Every way of storing and indexing data pays three overheads: extra <b>R</b>eads beyond the data asked for, extra <b>U</b>pdate work beyond the bytes changed, and extra <b>M</b>emory or space beyond the data itself. The <dfn id="g-rum">RUM conjecture</dfn>: "designing access methods that set an upper bound for two of the RUM overheads, leads to a hard lower bound for the third overhead which cannot be further reduced" ({{Athanassoulis et al., EDBT 2016|https://openproceedings.org/2016/conf/edbt/paper-12.pdf}}). They are measured as amplification factors: <dfn id="g-wamp">write amplification</dfn>, bytes written to storage per byte the application wrote (log, pages, compaction rewrites); <b>read amplification</b>, pages or files read per lookup; <b>space amplification</b>, bytes on disk per byte of live data.</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card"><h4 class="vt">Each design sits near the corner it optimises and pays on the far side</h4>
-<div class="rd-svg" id="rd-rum-svg"></div>
-<p class="small mute">Placement is qualitative, from this page's measurements: a B-tree bounds reads (3 pages) and space and pays on updates (up to 307x for scattered updates after a checkpoint); leveled LSM bounds space (1.10x) and pays rewrites; tiered LSM rewrites less at scale but needed 1.71x the space and searches more runs; BRIN is tiny (73.7 kB for 10M rows) and reads whole 128-page ranges. An index pays space and update cost to cut reads; compression pays CPU to cut space.</p></div></div></div></div>
-<section id="rd-s7m">
-<h3>Measured on two real engines</h3>
-<p><b>RocksDB</b> through the rocksdict Python binding, statistics on <span class="meas">measured</span>: 4,000,000 unique random 16-byte keys with 100-byte values (464 MB of data), then 4,000,000 overwrites of random existing keys; memtable 8 MB, level 1 32 MB, ratio 10, no compression, bloom filters 10 bits per key; 100,000 lookups of present and of absent keys.</p>
-<div class="tw"><table id="rd-rocks"></table></div>
-<p class="small mute">Leveled compaction wrote 5.0x on load and 6.2x on overwrite (flushes plus compaction over the bytes the application wrote; the write-ahead log adds 1 more) and kept 1.10x space; universal (tiered) wrote about as much at this size but held 1.71x. Bloom filters at work: an absent-key lookup read 0.01 data blocks on average with them and 4.43 without; the measured false-positive rate was 0.97% per filter checked (formula: 0.82%).</p>
-<details class="dp"><summary>How the RocksDB factors were computed <span class="mute">(method)</span></summary><div class="b"><p>Space amplification is SST bytes on disk after the overwrites divided by the SST bytes of the same unique keys fully compacted (the leveled run after loading); RocksDB's own live-data estimate was unreliable under universal compaction. Write amplification counts memtable flushes plus compaction writes divided by the bytes the application wrote.</p></div></details>
-<p><b>Postgres</b> on the 1M-message table <span class="meas">measured</span>: write amplification depends on where the writes land far more than on the engine.</p>
-<div class="tw"><table id="rd-pgamp"></table></div>
-<p class="small mute">Logical bytes are the rows without their 24-byte headers (128 bytes per message on average, from pgstattuple). Append: WAL plus the table and index files (251 MB + 158 MB + 22.5 MB), 3.4x. Updates: WAL (19.3 MB) plus the 2,448 pages the checkpoint will write back, counted as one write each (the number of page images, a lower bound), 307x. Read amplification for a point lookup is the tree height (3 here) plus one table page per row; the table's space amplification is about 1.23x (headers, alignment, free space).</p>
-<div class="corr"><div class="t">Correction to the old page</div>The old page gave B-tree write amplification as "easily 10x to 40x", LSM leveled as "roughly 10x to 30x", and space amplification as 1.3x (B-tree), 1.1x (leveled) and "up to 2x or more" (tiered), without sources. One number misleads: Postgres measured about 3.4 times for appends and about 300 times for scattered updates after a checkpoint; leveled RocksDB about 5 to 6 times, growing with the levels the data spans (half a gigabyte sits in two levels here; RocksDB's worked example reaches 33). Tiered wrote about as much at this size but needed 1.7 times the space against 1.1; its write saving appears as data spans more levels (Luo and Carey: L against T times L). Quote amplification with its workload.</div>
-<div class="cost"><div class="t">How to use this</div>Name the corner you give up: a ledger read and updated by key wants bounded reads (B-tree); an event firehose wants cheap writes (LSM, or an append-only Postgres table with BRIN); a cold archive wants little space (columnar, compressed, section 12). Then measure write amplification on your workload: on flash it sets how fast drives wear out and how much I/O compaction or checkpoints take from queries.</div>
-</section>

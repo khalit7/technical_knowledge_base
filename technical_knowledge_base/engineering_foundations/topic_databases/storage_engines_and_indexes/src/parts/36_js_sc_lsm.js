@@ -1,4 +1,4 @@
-// ---- Scene, Fig. 6 (section 6): an LSM-tree's memtable, flushes, compaction and levels, on the measured RocksDB run (renderer v2) ----
+// ---- Scene, Fig. 6 (A6): an LSM-tree's memtable, flushes, compaction and levels, on the measured RocksDB run (renderer v2) ----
 // SE.m5: 4,000,000 random 16-byte keys with 100-byte values, then 4,000,000 overwrites; memtable 8 MB, level 0 compacts at 4 files,
 // level multiplier 10, bloom filters 10 bits per key. Steps 1 to 3 are the mechanism (file counts illustrative); steps 4 to 7 draw the run's own
 // files per level, bytes written and blocks read. One box is one SST file (8 MB target size).

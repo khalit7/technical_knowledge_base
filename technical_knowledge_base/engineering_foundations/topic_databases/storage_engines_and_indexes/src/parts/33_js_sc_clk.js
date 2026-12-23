@@ -1,4 +1,4 @@
-// ---- Scene, Fig. 3 (section 2): the clock sweep on eight buffers, then the real pool's usage counts and the ring of a big scan (renderer v2) ----
+// ---- Scene, Fig. 3 (A2): the clock sweep on eight buffers, then the real pool's usage counts and the ring of a big scan (renderer v2) ----
 // Steps 1 to 5: an illustrative list of 22 page requests under the real rule (usage count +1 per access, capped at 5; the hand takes one point
 // from each buffer it passes and evicts the first at 0), grouped into five stretches that each play their requests in turn.
 // Steps 6 and 7: measured on the real server (SE.m1.usage_counts from pg_buffercache; SE.m1.ring, a full scan with a 128 MB pool).
@@ -49,7 +49,7 @@
       for(let i=0;i<32;i++){const an=i*2*Math.PI/32,p=[1.15*Math.cos(an),.02,1.15*Math.sin(an)];R.box(p,[.2,.14,.2],{fill:mix(P.paper,P.c2,.55),a,shadow:false,lw:.5})}
       R.box([-5.2,0,0],[.9,.5,2.6],{fill:mix(P.paper,P.line,.4),a});R.label([-5.2,.5,-1.3],'messages: '+g.read.toLocaleString('en-US')+' pages',{fs:12.5,b:1,a,dy:-12});
       R.flow([[-4.7,.3,0],[-1.15,.2,0]],{c:P.c2,a,r:.08,speed:2.4,n:10});R.flowArc([-1.15,.2,0],[1.15,.2,0],.5,{c:P.c2,a,r:.06,speed:2.4,n:6});
-      R.label([0,.3,0],'ring of 32 buffers (256 kB)',{fs:13,b:1,c:P.c2,a,dy:-44});
+      R.label([0,.3,0],'ring of 32 buffers (256 kB, on 16.2)',{fs:13,b:1,c:P.c2,a,dy:-44});
       R.label([0,.3,0],g.cached_after+' pages cached after the scan',{fs:12.5,c:P.c2,a,dy:44})}
   }
   S3.stage({id:'stg-clk',list:'sx-clk',fig:'Fig. 3 · the clock sweep',cam:[.25,.82],bounds:[[-4.6,0,-3.4],[5.3,.8,4]],aspect:.66,dur:4200,hold:3600,draw,
