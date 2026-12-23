@@ -2237,7 +2237,9 @@ Output format, always: in the notebook first <at>the letter of the spot you choo
       } catch(e) { give(null) }
     });
   }
-  const tx = async (m, f, name) => { const d = await openDb(); if (!d) return null; return new Promise(res => { try { const t = d.transaction(name, m), s = t.objectStore(name); const r = f(s); t.oncomplete = () => res(r && r.result); t.onerror = () => res(null); if (t.commit) t.commit() } catch(e) { res(null) } }) };
+  // a read gives its row when the read itself succeeds, a write once it is safely in the store. Only a write is committed early: Chrome
+  // (seen in 145) ends a read committed early before a large row (about 130 KB of notes) has arrived, so the wait for it never ended
+  const tx = async (m, f, name) => { const d = await openDb(); if (!d) return null; return new Promise(res => { try { const t = d.transaction(name, m), r = f(t.objectStore(name)); t.onerror = t.onabort = () => res(null); if (m === 'readonly') r.onsuccess = () => res(r.result); else { t.oncomplete = () => res(true); if (t.commit) t.commit() } } catch(e) { res(null) } }) };
   const save = e => { e.id = newId(); entries.push(e); if (entries.length > KEEP) entries.splice(0, entries.length - KEEP); saveBook() };   // a notebook exchange, kept so the next notebook questions carry the last KEEP
 
   // ---- ink: a stroke is {p:[[x, y, pressure]...], c:colour (null: the ink colour of the page or theme), w:width, h:highlighter}; on a

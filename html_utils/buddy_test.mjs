@@ -5,7 +5,7 @@
 // queued, streamed as the API streams it, or as one JSON message when the request does not ask for a stream; every request is kept so
 // a check can read it), api.github.com is an in-memory notes repo behind the contents API as the buddy uses it, the handwriting font's
 // stylesheet is empty, and any other outside request is aborted and fails the visit. The key and the token are made-up test values.
-// Ten visits, each in a fresh browser context (its own storage, fake Claude and fake repo), so they do not depend on each other:
+// Visits, each in a fresh browser context (its own storage, fake Claude and fake repo), so they do not depend on each other:
 //   first visit  1  no key and no token: the toolbar loads (and nothing else), its Claude and sync buttons say Claude key and Sync key;
 //                   a pen stroke is a note (nothing opens, nothing is sent, no Send button); Claude key opens Settings with the cursor
 //                   in the key field and saving it goes back to the page; a key the API refuses turns the button into Fix Claude key
@@ -43,6 +43,7 @@
 //                   over in the store, and is there with the mark made meanwhile at the next visit
 //   newer store  14 a store at version 4, one above this buddy's, made before the page loads: the page says to reload at start-up
 //                   and at a save, and leaves the store as it is
+//   large store  20 a page whose saved records are large (about 400 KB: Chrome hands such a row over late) starts, shows its mark and syncs
 // A notice about the store (11, 12, 14) must also be whole: not cut off, and inside the screen.
 // Every visit also fails on a script error, a console error, or a request to Claude that no check asked for.
 // Prints one line per check and one summary per engine; exits 1 when a check failed.
@@ -907,6 +908,21 @@ async function newerStore({ context }) {
   });
 }
 
+async function largeStore({ context }) {
+  const page = await openPage(context);
+  await check('20 a page with about 400 KB of saved records starts after a reload: its mark is shown and it syncs', async () => {
+    await ready(page); await stroke(page, (await paragraphs(page, 1))[0]); await saved(page, 'the mark', R => live(R, 'mark').length === 1);
+    await page.evaluate(id => new Promise((res, rej) => { const r = indexedDB.open('kbDiary'); r.onerror = () => rej(r.error);
+      r.onsuccess = () => { const d = r.result, t = d.transaction('recs', 'readwrite'), st = t.objectStore('recs'), q = st.get(id);
+        q.onsuccess = () => { const row = q.result, big = Array.from({ length: 40000 }, () => Math.random().toString(36).slice(2, 12)).join(' ');
+          row.recs.big1 = { k: 'entry', id: 'big1', t: 1, kind: 'note', typed: 'A question', reply: big, u: 1 }; st.put(row) };
+        t.oncomplete = () => { d.close(); res() }; t.onerror = t.onabort = () => rej(t.error) } }), PAGE_ID);
+    await page.reload(); await page.waitForSelector('#kbBuddy .kd-pg', { state: 'attached', timeout: 8000 });
+    await until('the mark on the page', async () => await strokes(page) === 1);
+    await page.waitForSelector('#kbBar [data-b=sync][data-s=ok]', { state: 'attached', timeout: 8000 });
+  });
+}
+
 // a fake of the browser's speech recognition: each one made is kept in window.__recs; say() hands it what was heard so far, as the browser does
 const FAKE_SPEECH = () => {
   window.__recs = [];
@@ -971,6 +987,7 @@ for (const engine of only ? [only] : Object.keys(ENGINES)) {
   await visit(browser, 'held store', WITH_KEY, heldStore);
   await visit(browser, 'failed open', WITH_KEY, failedOpen);
   await visit(browser, 'newer store', WITH_KEY, newerStore);
+  await visit(browser, 'large store', { ...WITH_KEY, 'kbBuddy.ghToken': TOKEN }, largeStore);
   await browser.close();
   console.log(`${engine}: ${ok} ok, ${failed} failed, ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   bad += failed;
