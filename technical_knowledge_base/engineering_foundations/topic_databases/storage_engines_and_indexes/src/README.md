@@ -99,3 +99,6 @@ The core grew by about three and a half minutes, all of it step lists: the clock
 
 ## Review as lesson 4 of the databases course (2026-12-23)
 Six rounds of a newcomer reading and an expert check (`src/review/`). In round six every section scored 4 or 5 except section 6, "Too many pages", which scored 3: the main line gave the price of a page after a jump (4) and not that marked pages cost less, down to 1. The rule, the printed prices and one sentence on `tokens < 21` were added after it; the expert checked every changed passage against PostgreSQL 18.7 and its source and found no error, and a new newcomer who read up to section 6 scored it 4 and explained both choices from the page's own rules (`coldread_v7`).
+
+## Parts that moved out (2026-12-23)
+The HOT part of A1 is A4 of `row_versions_locks_and_vacuum`; A6 and A7 (LSM-trees, RUM) are A1 to A5 of `lsm_trees`. Here a line with links is left of each, the old ids as empty anchors, and under A7 the few run details that lesson 8 does not list (files per level after the overwrites, blocks per key that exists, bytes written by Postgres). Gone from `parts/`: `36_js_sc_lsm.js`, the RUM figure of `28_js_rd_figs.js`, the bloom calculator and the RocksDB and Postgres tables of `25_js_rd_tables.js`, the update figure of `29_js_rd_real.js`. The B-tree and LSM lab stays. Ledger: 66 more units owned by the new homes.

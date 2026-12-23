@@ -107,3 +107,6 @@ The core grew by about five minutes, all of it step lists: Fig. 3's captions wer
 
 ## Review as lesson 9 of the databases course (2026-12-23)
 Two rounds, raw reports in `review/`; the last round scored every section 4 or 5, and the final polish was checked by the expert (one sentence corrected after it). The page was called "Transactions and concurrency"; the folder and the Notion id are unchanged.
+
+## Parts that moved out (2026-12-23)
+Advanced A5, A6, A7 and A10 (MVCC, locks, deadlocks, long transactions) are now A1, A2, A3 and A7 of `row_versions_locks_and_vacuum`, with their scripts and stages; here each is a heading, a line and a link, and the old ids stay as empty anchors. Gone from `parts/`: `27d_js_sc_mvcc.js`, `27e_js_sc_lq.js`, `27f_js_sc_dl.js`, the snapshot and long-transaction figures of `22_js_rd_figs.js`, the lock recordings and tiles of `25_js_rd_meas.js`. `22_js_data.js` keeps the recordings: the Isolation lab and Fig. 1 use them. `check_ui.mjs` and `check_stages.mjs` no longer look for those stages. Ledger: 95 units owned by the new homes.

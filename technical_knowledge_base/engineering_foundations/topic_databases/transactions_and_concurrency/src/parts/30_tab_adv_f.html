@@ -1,72 +1,8 @@
 <section id="rd-s6">
-<h2><span class="num">A6</span>Locks: making the other transaction wait</h2>
-<p class="was">This was section 6. Locks are taught in {{lesson 10|n:43f5c17b0d0d81ea8622e240fdb78ac6}}; FOR UPDATE is also a repair of this lesson.</p>
-<p>A <dfn id="g-lock">lock</dfn> is a claim a transaction holds on something (a row, a table, a number) that makes conflicting claims wait until it commits or rolls back. MVCC removed locks from plain reads; writes and explicit locking reads still take them, in two families: row locks and table locks (<a href="https://www.postgresql.org/docs/18/explicit-locking.html" target="_blank" rel="noopener noreferrer">Postgres 18, explicit locking</a>).</p>
-<h3>Row locks</h3>
-<p>Every <code>UPDATE</code> and <code>DELETE</code> locks the rows it changes until the end of the transaction; that is why, in A3, the second atomic <code>UPDATE</code> of Ines's balance waited for the first. You can take the same lock on a read:</p>
-<div class="tw"><table>
-<tr><th>Clause</th><th>What it does</th><th>Use it for</th></tr>
-<tr><td><code>SELECT ... FOR UPDATE</code></td><td>Exclusive row lock: blocks other <code>FOR UPDATE</code>, <code>UPDATE</code>, <code>DELETE</code> on those rows (plain reads still pass)</td><td>Read-then-write on the rows you read (the lost update fix)</td></tr>
-<tr><td><code>... NOWAIT</code></td><td>Fail at once with SQLSTATE 55P03 instead of waiting</td><td>Interactive actions where waiting is worse than "try again"</td></tr>
-<tr><td><code>... SKIP LOCKED</code></td><td>Silently skip rows another transaction has locked</td><td>Many workers taking jobs from one queue table</td></tr>
-</table></div>
-<details class="dp"><summary>The weaker row-lock modes <span class="mute">(reference)</span></summary><div class="b"><div class="tw"><table><tr><th>Clause</th><th>What it does</th><th>Use it for</th></tr><tr><td><code>FOR NO KEY UPDATE</code></td><td>Weaker: does not block <code>FOR KEY SHARE</code>, which foreign-key checks take. A plain <code>UPDATE</code> that changes no key column takes this one</td><td>Mostly automatic</td></tr>
-<tr><td><code>FOR SHARE</code></td><td>Shared: others may also share-lock, nobody may change or delete the row</td><td>"This row must not change until I commit"</td></tr>
-<tr><td><code>FOR KEY SHARE</code></td><td>Shared and weaker: blocks a delete and an update that changes a key column, but not other updates</td><td>What a foreign-key check takes on the parent row, so inserting a message does not block an update of its chat</td></tr>
-</table></div></div></details>
-<p>The job queue is the classic use. The chat product keeps a <code>jobs</code> table (summarise a chat, index an uploaded file); several workers each run <code>SELECT id FROM jobs WHERE status = 'queued' ORDER BY id LIMIT 1 FOR UPDATE</code>. Recorded on Postgres with two workers <span class="meas">measured</span>:</p>
-<div class="seg" id="rd-jobs-mode"><button data-m="jobs_plain" class="on">FOR UPDATE</button><button data-m="jobs_skip">FOR UPDATE SKIP LOCKED</button><button data-m="jobs_nowait">FOR UPDATE NOWAIT</button></div>
-<div id="rd-jobs"></div>
-<p class="small mute" id="rd-jobs-note">Recorded 2026-10-04 on PostgreSQL 16.2. Durations of waits are set by the script's pace (it waits about 2 s per step while something is blocked), not by the database.</p>
-<p>With plain <code>FOR UPDATE</code> worker B waited for A's whole job, then got job 2: the workers run one at a time. With <code>SKIP LOCKED</code> B took job 2 at once. The documentation's warning is the reason it is for queues only: "skipping locked rows provides an inconsistent view of the data, so this is not suitable for general purpose work" (<a href="https://www.postgresql.org/docs/18/sql-select.html#SQL-FOR-UPDATE-SHARE" target="_blank" rel="noopener noreferrer">Postgres 18, the locking clause</a>). Job queues for Python built this way, their retries and dead letters are on {{Slow work: queues and workers|n:3ef5c17b0d0d81aebf91df927f215b6e}}.</p>
+<h2><span class="num">A6</span>Locks: now in lesson 10</h2>
+<p>This was section 6: row locks, the job queue with <code>SKIP LOCKED</code>, table locks and the lock queue, and advisory locks. All of it is in lesson 10's Advanced tab, {{A2, Locks|n:43f5c17b0d0d81ea8622e240fdb78ac6#rd-s6}}. The recordings can still be played here, in the {{lab|#t-lab}}.<span id="rd-s6-lq"></span><span id="rd-s6-adv"></span><span id="g-lock"></span></p>
 </section>
-<div class="s3sp"><div class="s3R"><div id="stg-lq"></div></div><div class="s3L">
-<section id="rd-s6-lq">
-<h3>Table locks and the lock queue</h3>
-<p>Every statement also takes a lock on each table it touches, in one of eight modes. Ordinary reads and writes take weak modes that never conflict with each other. Many <code>ALTER TABLE</code> forms, <code>DROP</code>, <code>TRUNCATE</code> and <code>VACUUM FULL</code> take <code>ACCESS EXCLUSIVE</code> (PostgreSQL 19, released on 2026-11-19, adds <code>REPACK (CONCURRENTLY)</code>, which rebuilds a table and holds this lock only for a short final step), and "only an ACCESS EXCLUSIVE lock blocks a SELECT" (same explicit-locking page). The trap is the <i>queue</i>: a lock request that must wait queues, and every later request that conflicts with it queues behind it, even if it would not have conflicted with the holder. Recorded with three sessions <span class="meas">measured</span>; the recording itself is below the steps.</p>
-<p class="sxh">Fig. 4: the lock queue on one table, two recordings</p>
-<ol class="sx" id="sx-lq">
-<li><b>A holds a weak lock and stays open.</b> An analytics query, <code>SELECT count(*) FROM messages</code>, left in an open transaction: it holds ACCESS SHARE on the table until it commits.</li>
-<li><b>The migration queues.</b> B's <code>ALTER TABLE messages ADD COLUMN flagged boolean</code> needs ACCESS EXCLUSIVE, which conflicts with every mode, so it waits for A.</li>
-<li><b>An ordinary read queues behind the migration.</b> C's <code>SELECT count(*) FROM messages WHERE user_id = 7</code> needs only ACCESS SHARE, which conflicts only with ACCESS EXCLUSIVE and so with nothing A holds; but a conflicting request is already waiting, so C waits behind B.</li>
-<li><b>A commits; the queue drains in order.</b> B is granted and the ALTER runs, then C is granted and returns 2.</li>
-<li><b>With <code>lock_timeout = 200ms</code> the migration gives up instead.</b> B waits 203 ms, fails with SQLSTATE 55P03 and leaves the queue, and C is granted at once.</li>
-</ol>
-
-<div class="seg" id="rd-lq-mode"><button data-m="lock_queue" class="on">Migration with no timeout</button><button data-m="lock_queue_timeout">Migration with lock_timeout = 200ms</button></div>
-<div id="rd-lq"></div>
-<p>In production, C is every request of your API. This is how GoCardless had about 15 seconds of API downtime from a migration that should have been instant: "Set <code>lock_timeout</code> in your migration scripts to a pause your app can tolerate. It's better to abort a deploy than take your application down" (<a href="https://gocardless.com/blog/zero-downtime-postgres-migrations-the-hard-parts/" target="_blank" rel="noopener noreferrer">GoCardless engineering blog, Chris Sinjakli</a>). In the second recording the migration gave up with SQLSTATE 55P03. Running migrations safely is on {{Data modelling|n:43f5c17b0d0d81d6bdbeffc38487a3a8}}.</p>
-</section>
-</div></div>
-<section id="rd-s6-adv">
-<h3>Advisory locks: a lock on a number</h3>
-<p>When the thing to protect is not a row ("only one summariser per user at a time"), Postgres lets you lock any 64-bit number whose meaning only your application knows: <code>pg_advisory_xact_lock(7)</code> waits for and holds the lock until the transaction ends, <code>pg_try_advisory_lock(7)</code> returns false at once if someone holds it. Session-level advisory locks survive <code>ROLLBACK</code> and must be released explicitly. Recorded: A's try returned true, B's returned false until A released it <span class="meas">measured</span>. A common production use is making sure only one instance of a scheduled job or migration runs.</p>
-<div class="cost"><div class="t">What locks cost</div>Waiting. Every lock turns a conflict into latency for someone, and the lock is held until <code>COMMIT</code>, not until the statement ends: whatever your code does between the locking statement and the commit (a model call, a network request) is time everyone else waits. And two transactions can each wait for the other, which is the next section.</div>
-</section>
-<div class="s3sp"><div class="s3R"><div id="stg-dl"></div></div><div class="s3L">
 <section id="rd-s7">
-<h2><span class="num">A7</span>Deadlocks: waiting for each other forever</h2>
-<p class="was">This was section 7. Deadlocks are taught in {{lesson 10|n:43f5c17b0d0d81ea8622e240fdb78ac6}}.</p>
-<p>A <dfn id="g-deadlock">deadlock</dfn> is a cycle of waits: A holds a lock B needs while waiting for a lock B holds. Neither can move. It needs nothing unusual, just two transactions touching the same rows in opposite orders: A transfers 5 credits from Ines (7) to Quinn (12), B transfers 3 from Quinn to Ines, at the same time <span class="meas">measured</span>:</p>
-<p class="sxh">Fig. 5: a deadlock, then the same transfers in one lock order</p>
-<ol class="sx" id="sx-dl">
-<li><b>Each transfer takes its first row.</b> A runs <code>UPDATE credits SET balance = balance - 5 WHERE user_id = 7</code> and holds row 7's lock (blue); B runs <code>... balance - 3 WHERE user_id = 12</code> and holds row 12's (purple).</li>
-<li><b>A needs row 12: it waits for B.</b> A's second update, <code>... balance + 5 WHERE user_id = 12</code>, waits on B's transaction.</li>
-<li><b>B needs row 7: it waits for A. A cycle.</b> A locked Ines's row (7) and waits for Quinn's (12); B locked 12 and waits for 7. Each holds what the other needs, so neither can move.</li>
-<li><b>Postgres breaks the cycle.</b> B was killed after 1.0 s with SQLSTATE 40P01, its lock on row 12 released; A's update went through and A committed. Rows 7 and 12 end at 25 and 25: only A's transfer happened, and B must retry.</li>
-<li><b>Same order: lowest id first.</b> Both transfers start with <code>SELECT user_id FROM credits WHERE user_id IN (7, 12) ORDER BY user_id FOR UPDATE</code>. A locks 7, then 12; B asks for 7 first and simply waits, holding nothing, so B waits for A on row 7 and never holds 12 while A needs it: no cycle.</li>
-<li><b>A commits; B runs.</b> B gets both rows, and both transfers complete: 28 and 22.</li>
-</ol>
-
-<div class="seg" id="rd-dl-mode"><button data-m="deadlock" class="on">Opposite order</button><button data-m="deadlock_ordered">Same order (lowest id first)</button></div>
-<div id="rd-dl"></div>
-<p>Postgres checks for a cycle only after a lock wait has lasted <code>deadlock_timeout</code> (1 second by default), because the check is expensive and most waits end on their own. It then aborts one transaction with SQLSTATE 40P01 and a detail that names both processes; which one is chosen "is difficult to predict and should not be relied upon" (<a href="https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-DEADLOCKS" target="_blank" rel="noopener noreferrer">Postgres 18, deadlocks</a>). In the recording B was killed after 1.0 s and A's update went through. MySQL detects deadlocks immediately by default (<code>innodb_deadlock_detect</code>) and returns error 1213, as in its serializable runs in A4.</p>
-<div class="fix"><div class="t">How professionals avoid them</div>
-<ul>
-<li><b>Take locks in one global order.</b> The documentation: "the best defense against deadlocks is generally to avoid them by being certain that all applications using a database acquire locks on multiple objects in a consistent order". The second recording locks both credit rows lowest id first with one <code>SELECT ... ORDER BY user_id FOR UPDATE</code>: B simply waits, and both transfers complete.</li>
-<li><b>Keep transactions short,</b> so the window for a cycle is small.</li>
-<li><b>Retry on 40P01</b> like a serialization failure: a deadlock victim's transaction did nothing, so running it again is safe if the work is idempotent (A9).</li>
-<li><b>Watch for them:</b> <code>log_lock_waits = on</code> (the default from PostgreSQL 19) logs every wait longer than <code>deadlock_timeout</code>, and <code>pg_stat_database.deadlocks</code> counts them.</li>
-</ul></div>
+<h2><span class="num">A7</span>Deadlocks: now in lesson 10</h2>
+<p>This was section 7: the cycle of two transfers, how the server finds it, and how to avoid it. It is in lesson 10's Advanced tab, {{A3, Deadlocks|n:43f5c17b0d0d81ea8622e240fdb78ac6#rd-s7}}. Both recordings can be played in the {{lab|#t-lab}}.<span id="g-deadlock"></span></p>
 </section>
-</div></div>

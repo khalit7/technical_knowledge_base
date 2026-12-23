@@ -10,3 +10,6 @@ Lesson 10 of the databases course (new page, 2026-12-23). The plan is `lesson_pl
 
 ## Review as lesson 10 of the databases course (2026-12-23)
 Six rounds, each with a new newcomer model and one expert who read PostgreSQL's source and repeated runs on a server of its own; the reports are in `review/`. The hard places were the border of VACUUM (rounds 2 to 4; one of the lead's own instructions had been wrong) and section 5c, HOT (3 in rounds 4 to 6): the reader could repeat the rule but not its reason. After round 6 the part "When does the index get a new entry?" was written anew, checked by the expert against README.HOT, and read once more by a new newcomer.
+
+## After the older copies left (2026-12-23)
+Lessons 4, 9 and 11 now hold only a line and a link where they repeated this material, so A1 to A7 here are its only home. Added here because only lesson 11 had it: PostgreSQL 19 vacuums with parallel workers and takes the most urgent tables first, and `REPACK` replaces `VACUUM FULL`. The time limits of A7 are one line with a link to lesson 11, section 7.

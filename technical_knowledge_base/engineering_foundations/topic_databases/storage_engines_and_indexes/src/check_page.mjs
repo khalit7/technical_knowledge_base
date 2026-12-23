@@ -53,11 +53,10 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   // calculators
   for (const v of ['3', '6', '9', '12']) { await p.evaluate(v => { const s = document.getElementById('rd-fo-n'); s.value = v; s.dispatchEvent(new Event('input')) }, v);
     for (const k of ['4', '8', '16', '37', '101']) { await p.select('#rd-fo-k', k); await scan('fanout ' + v + ' ' + k) } }
-  for (const v of ['2', '10', '20']) { await p.evaluate(v => { const s = document.getElementById('rd-bf-b'); s.value = v; s.dispatchEvent(new Event('input')) }, v); await scan('bloom ' + v) }
   await p.evaluate(() => { const s = document.getElementById('rd-fo-n'); s.value = 9; s.dispatchEvent(new Event('input')); document.getElementById('rd-fo-k').value = '8'; document.getElementById('rd-fo-k').dispatchEvent(new Event('change')) });
   // compare with recompute
-  const js = await p.evaluate(() => ({ leaf: FANOUT(8, 1e6).leaf, lv6: FANOUT(8, 1e6).levels, lv9: FANOUT(8, 1e9).levels, fp: +(100 * LAB.bloomFP(10)).toFixed(2), app: +PGAMP.append.toFixed(1), upd: Math.round(PGAMP.update) }));
-  const cmp = [['leaf', ref.bigint_leaf], ['lv9', ref.levels_1e9], ['fp', ref.bloom_fp_pct], ['app', ref.pg_append_amp], ['upd', ref.pg_update_amp]];
+  const js = await p.evaluate(() => ({ leaf: FANOUT(8, 1e6).leaf, lv6: FANOUT(8, 1e6).levels, lv9: FANOUT(8, 1e9).levels, fp: +(100 * LAB.bloomFP(10)).toFixed(2) }));
+  const cmp = [['leaf', ref.bigint_leaf], ['lv9', ref.levels_1e9], ['fp', ref.bloom_fp_pct]];
   for (const [k, v] of cmp) if (js[k] !== v) probs.push(`JS ${k}=${js[k]} but recompute ${v}`);
   await scan('read final'); await p.screenshot({ path: `${shots}/read-${scheme}-${width}.png`, fullPage: true });
   // Lab
@@ -74,7 +73,6 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   await p.click('button[data-t=t-adv]'); await sleep(200);
   for (const i of [0, 10, 30, 51]) { await p.evaluate(i => document.querySelectorAll('#pg-slots tr[data-lp]')[i].click(), i); await scan('page slot ' + i) }
   await p.evaluate(() => document.querySelectorAll('#pg-strip [data-lp]')[5].click()); await scan('page strip');
-  for (const m of ['hot', 'full']) { await p.evaluate(m => document.querySelector(`#pg-upd button[data-m=${m}]`).click(), m); await scan('page upd ' + m) }
   const nb = await p.$$eval('#pg-chain button', es => es.length);
   for (let i = 0; i < nb; i++) { await p.evaluate(i => document.querySelectorAll('#pg-chain button')[i].click(), i); await scan('page chain ' + i) }
   for (const m of ['bad', 'good']) { await p.evaluate(m => document.querySelector(`#rd-cmp-mode button[data-m=${m}]`).click(), m); await scan('composite ' + m) }

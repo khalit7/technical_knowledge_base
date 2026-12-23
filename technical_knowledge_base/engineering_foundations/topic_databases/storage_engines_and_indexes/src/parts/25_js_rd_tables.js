@@ -1,4 +1,4 @@
-// ---- Reading: calculators (fan-out, bloom filter) and the measured tables (from SE) ----
+// ---- Reading: calculator (fan-out) and the measured tables (from SE) ----
 (function(){
   const $=id=>document.getElementById(id),F=FMT,mb=v=>(v/1048576).toFixed(v<1048576*10?1:0)+' MB',pct=v=>v.toFixed(0)+'%';
   const tbl=(id,head,rows)=>{const e=$(id);if(e)e.innerHTML='<thead><tr>'+head.map(h=>'<th'+(h[1]?' class="num"':'')+'>'+h[0]+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr'+(r.hl?' class="hl"':'')+'>'+r.c.map((c,i)=>'<td'+(head[i][1]?' class="num"':'')+'>'+c+'</td>').join('')+'</tr>').join('')+'</tbody>'};
@@ -13,10 +13,6 @@
     const m=SE.m3.depth.find(d=>d.key==='bigint'&&d.rows===1e6);
     if($('rd-fo-note'))$('rd-fo-note').innerHTML='Defaults reproduce the measurement independently: for bigint the formula gives '+FANOUT(8,1e6).leaf+' keys per leaf and '+FANOUT(8,1e6).levels+' levels at 1M rows; Postgres reported '+m.leaf_items_first+' keys on the first leaf and '+m.levels+' levels. Text keys are counted as 1 length byte plus the characters (short-string header); real indexes on text also depend on collation and compression.'}
   if($('rd-fo-n')){$('rd-fo-n').addEventListener('input',fo);$('rd-fo-k').addEventListener('change',fo);fo()}
-  // ---- bloom calculator
-  function bf(){const b=+$('rd-bf-b').value,k=Math.max(1,Math.round(b*Math.LN2)),p=LAB.bloomFP(b);$('rd-bf-bv').textContent=b;
-    $('rd-bf-out').innerHTML=RD.stat('Hash functions k',k,'= round(bits x ln 2)')+RD.stat('False positives',(100*p).toFixed(p<0.001?3:2)+'%')+RD.stat('Memory per 1M keys',F.b(b*1e6/8))+RD.stat('Wasted file reads per 100 misses',(100*p).toFixed(2))}
-  if($('rd-bf-b')){$('rd-bf-b').addEventListener('input',bf);bf()}
   // ---- B-tree depth table
   const D=SE.m3.depth.filter(d=>d.key==='bigint').sort((a,b)=>a.rows-b.rows);
   tbl('rd-depth',[['Rows',1],['Levels',1],['Root entries',1],['Leaf pages',1],['Internal pages',1],['Index size',1],['Formula: levels',1]],
@@ -40,22 +36,6 @@
   const k16=SE.m4.skip_16,k18=SE.m4.skip_18,leaf=x=>x.nodes.find(n=>/Scan/.test(n.node));
   if($('rd-skip')){const a=leaf(k16.default),b=leaf(k18.default),f=leaf(k16.forced_index);
     $('rd-skip').innerHTML='Postgres 16 chose an '+a.node+' reading '+F.n(k16.default.nodes[0].buffers)+' pages ('+k16.default.ms.toFixed(1)+' ms); forced onto the index it read '+F.n(k16.forced_index.nodes[0].buffers)+' pages ('+k16.forced_index.ms.toFixed(1)+' ms), the whole index. Postgres 18 used an '+b.node+' with '+b.index_searches+' index searches, '+F.n(k18.default.nodes[0].buffers)+' pages, '+k18.default.ms.toFixed(2)+' ms.'}
-  // ---- RocksDB
-  const R5=SE.m5,lv=R5.runs.find(r=>r.style==='leveled'&&r.bloom),un=R5.runs.find(r=>r.style==='universal'),nb=R5.runs.find(r=>!r.bloom);
-  if($('rd-rocks-setup'))$('rd-rocks-setup').innerHTML=F.n(R5.N)+' unique random 16-byte keys with 100-byte values ('+F.b(R5.N*116)+' of data), then '+F.n(R5.N)+' overwrites of random existing keys; memtable '+R5.config.write_buffer_size+', level 1 '+R5.config.max_bytes_for_level_base+', ratio 10, no compression, bloom filters 10 bits per key; '+F.n(lv.reads[0].n)+' lookups of present and of absent keys.';
-  const ph=(r,i)=>r.phases[i];
-  tbl('rd-rocks',[['RocksDB',0],['Write amp, load',1],['Write amp, overwrite',1],['Space amp after overwrite',1],['Files per level (L0 to L6)',0],['Blocks read per absent-key lookup',1],['Per present key',1]],
-    [lv,un,nb].map(r=>({c:[r.style+(r.bloom?'':', no bloom filters'),ph(r,0).write_amp.toFixed(1)+'x',ph(r,1).write_amp.toFixed(1)+'x',(ph(r,1).sst_bytes/lv.phases[0].sst_bytes).toFixed(2)+'x',ph(r,1).files_per_level.join(' '),r.reads[1].data_blocks_per_get.toFixed(2),r.reads[0].data_blocks_per_get.toFixed(2)]})));
-  note('rd-rocks-note','Write amplification here counts memtable flushes plus compaction writes divided by the bytes the application wrote; the write-ahead log adds 1 more. Space amplification is SST bytes on disk after the overwrites divided by the SST bytes of the same unique keys fully compacted (the leveled run after loading); RocksDB\'s own live-data estimate was unreliable under universal compaction. Absent-key lookups show the bloom filters at work: with them, a lookup for a missing key read '+lv.reads[1].data_blocks_per_get.toFixed(2)+' data blocks on average; without them, '+nb.reads[1].data_blocks_per_get.toFixed(2)+'. Measured false-positive rate on the leveled run: '+(100*lv.reads[1].bloom_full_positive/(lv.reads[1].bloom_full_positive+lv.reads[1].bloom_useful)).toFixed(2)+'% per filter checked (formula: 0.82%).');
-  // ---- Postgres amplification
-  const W=SE.m3.write_cost.find(w=>w.indexes===1),m1=SE.m1,logical=m1.pgstattuple[0].tuple_len-24*m1.pgstattuple[0].tuple_count;
-  const ru=SE.m2.random_updates.runs.find(r=>r.full_page_writes==='on'&&r.wal_compression==='off'),pages=ru.fpi_records_first;
-  const rowB=logical/m1.pgstattuple[0].tuple_count;
-  window.PGAMP={append:(W.median_wal+W.sizes.heap+W.sizes.t_pkey)/logical,update:(ru.first_bytes+pages*8192)/(1000*rowB),logical,rowB,pages};
-  tbl('rd-pgamp',[['Workload',0],['Logical bytes',1],['Written (WAL + pages)',1],['Write amp',1]],[
-    {c:['Append 1M messages, primary key only',F.b(logical),F.b(W.median_wal+W.sizes.heap+W.sizes.t_pkey),PGAMP.append.toFixed(1)+'x']},
-    {c:['1,000 random-row updates just after a checkpoint (2 indexes)',F.b(1000*rowB),F.b(ru.first_bytes+pages*8192),PGAMP.update.toFixed(0)+'x'],hl:1}]);
-  note('rd-pgamp-note','Logical bytes are the rows without their 24-byte headers ('+F.n(rowB)+' bytes per message on average, from pgstattuple). Append: WAL plus the table and index files ('+F.b(W.median_wal)+' + '+F.b(W.sizes.heap)+' + '+F.b(W.sizes.t_pkey)+'). Updates: WAL ('+F.b(ru.first_bytes)+') plus the '+F.n(pages)+' pages the checkpoint will write back, counted as one write each (the number of page images, a lower bound). Read amplification for a point lookup is the tree height (3 here, A5) plus one table page per row; space amplification of the table is about '+(m1.sizes[0].heap/logical).toFixed(2)+'x (headers, alignment, free space).');
   // ---- BRIN, hash, partial, covering
   const B=SE.m3.brin;
   if(B){

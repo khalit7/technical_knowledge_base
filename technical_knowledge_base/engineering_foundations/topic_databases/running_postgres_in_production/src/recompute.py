@@ -12,12 +12,16 @@ def check(ok, msg):
 def inhtml(s, why):
     check(s in html, f'prose says "{s}" ({why})')
 
+html10 = ''.join(open(f).read() for f in sorted(glob.glob(os.path.join(HERE, '..', '..', 'row_versions_locks_and_vacuum', 'src', 'parts', '30_tab_adv_*.html'))))
+def in10(s, why):  # vacuum and wraparound moved to lesson 10 on 2026-12-23
+    check(s in html10, f'lesson 10 says "{s}" ({why})')
+
 out = {}
 # autovacuum trigger: 50 + sf x rows, PostgreSQL 18 caps at 100,000,000
 thr = lambda rows, sf: {'raw': 50 + sf * rows, 'pg18': min(50 + sf * rows, 1e8)}
 out['thr_1e9_02'], out['thr_1e7_001'], out['thr_1e5_02'] = thr(1e9, 0.2), thr(1e7, 0.01), thr(1e5, 0.2)
-check(out['thr_1e5_02']['raw'] == 20050, 'chat_state trigger 50 + 0.2 x 100,000 = 20,050'); inhtml('20,050', 'trigger')
-check(out['thr_1e9_02']['raw'] == 200_000_050, 'a billion rows at 0.2: 200 million dead tuples'); inhtml('200 million dead rows', 'section 5')
+check(out['thr_1e5_02']['raw'] == 20050, 'chat_state trigger 50 + 0.2 x 100,000 = 20,050'); in10('20,050', 'trigger')
+check(out['thr_1e9_02']['raw'] == 200_000_050, 'a billion rows at 0.2: 200 million dead tuples'); in10('200 million dead rows', 'section 5')
 # managed: one 2 vCPU / 8 GiB node, 730 h, compute only
 out['cost'] = {'rds': 0.168 * 730, 'rds_maz': 0.337 * 730, 'csql': (2 * 0.0413 + 8 * 0.007) * 730, 'csql_ha': 2 * (2 * 0.0413 + 8 * 0.007) * 730, 'alloy': (2 * 0.06608 + 8 * 0.0112) * 730}
 print('     monthly:', {k: round(v, 2) for k, v in out['cost'].items()})
@@ -47,7 +51,7 @@ check(rs['rebuild']['secs'] < 3 and '774 MB' in rs['rebuild']['out'], f"rebuild 
 # wraparound
 w = J('wraparound'); ws = {s['step']: s for s in w['steps']}
 check(w['steps'][1]['target'] - w['steps'][1]['oldest'] == 2**31 - 3_000_000 - 300, 'pg_resetwal target = oldest + 2^31 - 3,000,000 - 300')
-check(ws['fix']['secs'] < 1, f"fix took {ws['fix']['secs']} s"); inhtml(f"{ws['fix']['secs']} s", 'fix time')
+check(ws['fix']['secs'] < 1, f"fix took {ws['fix']['secs']} s"); in10(f"{ws['fix']['secs']} s", 'fix time')
 # vacuum
 v = J('vacuum'); S = v['series']
 A = [x for x in S if x[7] == 'A']; Bp = [x for x in S if x[7] == 'B']; hot = [x for x in S if x[7] == 'hot']

@@ -4,18 +4,18 @@
   const $=id=>document.getElementById(id),esc=TX.esc;
   const RM=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
   const LOCKS={
-    deadlock:['Deadlock: two transfers in opposite order','A moves 5 credits from Ines (7) to Quinn (12) while B moves 3 from Quinn to Ines. Each locks its first row, then waits for the other\'s. Postgres waits deadlock_timeout (1 s), finds the cycle and kills one (SQLSTATE 40P01). Advanced tab, A7.'],
-    deadlock_ordered:['Deadlock avoided: both lock lowest id first','The same two transfers, but each first locks both rows in id order with one SELECT ... ORDER BY user_id FOR UPDATE. B waits for A instead of forming a cycle; both complete. A7.'],
-    lock_queue:['Lock queue: a migration behind a long read','A holds an open transaction after a read of messages; B\'s ALTER TABLE needs ACCESS EXCLUSIVE and waits; C\'s ordinary read then waits behind B. A6.'],
-    lock_queue_timeout:['Lock queue avoided with lock_timeout','The same, with SET lock_timeout = \'200ms\' before the ALTER TABLE: the migration gives up (55P03) and C is never blocked. A6.'],
-    jobs_plain:['Job queue with FOR UPDATE','Two workers claim the next queued job. The second waits for the first worker\'s whole transaction. A6.'],
-    jobs_skip:['Job queue with FOR UPDATE SKIP LOCKED','The second worker skips the locked job and takes the next one at once. A6.'],
-    jobs_nowait:['Job queue with FOR UPDATE NOWAIT','The second worker gets an error (55P03) instead of waiting. A6.'],
-    optimistic:['Optimistic update with a version column','No transaction is held open: each write checks the version it read. B\'s first write changes 0 rows, so B re-reads and retries. A8.'],
-    advisory:['Advisory lock on a number','pg_try_advisory_lock(7) as "only one summariser per user": B is refused until A unlocks. A6.']};
+    deadlock:['Deadlock: two transfers in opposite order','A moves 5 credits from Ines (7) to Quinn (12) while B moves 3 from Quinn to Ines. Each locks its first row, then waits for the other\'s. Postgres waits deadlock_timeout (1 s), finds the cycle and kills one (SQLSTATE 40P01). Lesson 10, Advanced tab, A3.'],
+    deadlock_ordered:['Deadlock avoided: both lock lowest id first','The same two transfers, but each first locks both rows in id order with one SELECT ... ORDER BY user_id FOR UPDATE. B waits for A instead of forming a cycle; both complete. Lesson 10, A3.'],
+    lock_queue:['Lock queue: a migration behind a long read','A holds an open transaction after a read of messages; B\'s ALTER TABLE needs ACCESS EXCLUSIVE and waits; C\'s ordinary read then waits behind B. Lesson 10, A2.'],
+    lock_queue_timeout:['Lock queue avoided with lock_timeout','The same, with SET lock_timeout = \'200ms\' before the ALTER TABLE: the migration gives up (55P03) and C is never blocked. Lesson 10, A2.'],
+    jobs_plain:['Job queue with FOR UPDATE','Two workers claim the next queued job. The second waits for the first worker\'s whole transaction. Lesson 10, A2.'],
+    jobs_skip:['Job queue with FOR UPDATE SKIP LOCKED','The second worker skips the locked job and takes the next one at once. Lesson 10, A2.'],
+    jobs_nowait:['Job queue with FOR UPDATE NOWAIT','The second worker gets an error (55P03) instead of waiting. Lesson 10, A2.'],
+    optimistic:['Optimistic update with a version column','No transaction is held open: each write checks the version it read. B\'s first write changes 0 rows, so B re-reads and retries. Advanced tab, A8.'],
+    advisory:['Advisory lock on a number','pg_try_advisory_lock(7) as "only one summariser per user": B is refused until A unlocks. Lesson 10, A2.']};
   const sc=$('lab-sc');
   sc.innerHTML='<optgroup label="Anomalies (A3)">'+TX.ORDER.map(k=>'<option value="'+k+'">'+esc(TXD.scenarios[k].title)+'</option>').join('')+'</optgroup>'+
-    '<optgroup label="Locks (A6 to A8, Postgres)">'+Object.keys(LOCKS).map(k=>'<option value="x:'+k+'">'+esc(LOCKS[k][0])+'</option>').join('')+'</optgroup>';
+    '<optgroup label="Locks (Postgres)">'+Object.keys(LOCKS).map(k=>'<option value="x:'+k+'">'+esc(LOCKS[k][0])+'</option>').join('')+'</optgroup>';
   const S={k:'lost',eng:'pg',lev:'read committed',fix:null,i:0,play:false,timer:0};
   function cur(){
     if(S.k.startsWith('x:')){const t=TXD.extras.traces[S.k.slice(2)];return {tr:t.tr,occ:null,why:'',how:[]}}

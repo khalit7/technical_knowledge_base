@@ -28,8 +28,7 @@ d['geqo'] = en['geqo']['rows']; d['geqo_seeds'] = en['geqo']['seeds']
 d['generic'] = {'rows_org1': ge['rows_org1']}  # the misestimate figure's last row; the rest of this run is on lesson 6's page
 d['workload'] = {k: wl[k] for k in ['explain_before', 'explain_after']}  # the two plans of Fig. 1; the replayed workload is on lesson 6's page
 d['lab'] = {k: v for k, v in lp.items()}
-for k in ['joins', 'pooling']:
-    d[k] = I(k + '.json')  # copied from the pages that recorded them by import_inputs.py
+d['joins'] = I('joins.json')  # copied from the page that recorded them by import_inputs.py
 d['meta'] = {'version': cm['version'].split(' on ')[0], 'date': '2026-10-04'}
 js = 'window.QPD=' + json.dumps(d, separators=(',', ':')) + ';\n'
 js = js.replace('\u2014', '-')

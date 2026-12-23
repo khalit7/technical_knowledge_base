@@ -9,10 +9,10 @@ const require = createRequire(path.resolve(here, '../../../../../html_utils/pack
 // (Transactions and concurrency: adapted from Scaling a database; five stages, no 2D animations (the Isolation lab is a widget the reader steps); the step lists' numbers are checked against window.TXD)
 const puppeteer = require('puppeteer');
 const file = 'file://' + path.resolve(here, '../index.html'), shots = process.argv[2] || path.resolve(here, '../.shots');
-const STAGES = ['stg-hero', 'stg-skew', 'stg-mv', 'stg-lq', 'stg-dl'];
+const STAGES = ['stg-hero', 'stg-skew']; // the MVCC, lock-queue and deadlock stages moved to lesson 10 on 2026-12-23
 // [card, controls, {mode: step list}, mode buttons, data attribute]
 const ANIMS = [];
-const MODES = { 'stg-mv': ['rd-mv-mode', 'm', ['naive', 'for_update', 'serializable']] };
+const MODES = {};
 const WIDGETS = [];
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const b = await puppeteer.launch({ headless: 'shell' });
@@ -102,19 +102,6 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
       if (!/^0 engineers/.test(E['writeskew|repeatable read'].why) || !/^1 engineers/.test(E['writeskew|serializable'].why) || !/^1 engineers/.test(E['writeskew|read committed|for_update'].why)) out.push('skew outcomes');
       const sc = fin(E['writeskew|serializable'].tr).find(z => z.err); if (!sc || sc.i !== 7 || !/40001/.test(sc.t)) out.push('skew: serializable error not at COMMIT');
       need('sx-skew', ['count(*)', '40001', 'returns only raj'.replace('returns ', '')]);
-      // Fig. 3: snapshots, xids and errors of the three runs
-      const snaps = m => fin(M[m].steps).filter(z => z.snap).map(z => z.snap), xids = m => fin(M[m].steps).filter(z => z.xid).map(z => z.xid);
-      need('sx-mv-naive', [M.naive.steps[0].page[0].xmin, ...new Set(snaps('naive')), ...new Set(xids('naive')), 'says 25']);
-      need('sx-mv-for_update', [M.for_update.steps[0].page[0].xmin, M.for_update.steps[1].page[0].xmax, ...new Set(xids('for_update')), 'Final balance 15']);
-      const se = fin(M.serializable.steps).find(z => z.err);
-      need('sx-mv-serializable', [M.serializable.steps[0].page[0].xmin, ...new Set(snaps('serializable')), ...new Set(xids('serializable')), se.err, 'Final balance 15']);
-      // Fig. 4: lock queue
-      const to = fin(X.lock_queue_timeout.tr).find(z => z.err);
-      need('sx-lq', [to.ms + ' ms', '55P03', 'returns 2'.replace('returns ', 'returns ')]);
-      if (fin(X.lock_queue.tr).find(z => z.i === 3).t !== 'returns 2') out.push('lq: C did not return 2');
-      // Fig. 5: deadlock
-      const dl = fin(X.deadlock.tr).find(z => z.err);
-      need('sx-dl', [(dl.ms / 1000).toFixed(1) + ' s', '40P01', X.deadlock.final.balances[0][1] + ' and ' + X.deadlock.final.balances[1][1], X.deadlock_ordered.final.balances[0][1] + ' and ' + X.deadlock_ordered.final.balances[1][1]]);
       return out });
     r.forEach(x => problems.push(`${tag}: ${x}`)); }
   await audit('end');

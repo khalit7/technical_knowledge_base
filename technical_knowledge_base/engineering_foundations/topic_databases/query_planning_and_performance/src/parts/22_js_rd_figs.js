@@ -1,4 +1,4 @@
-// ---- Reading tab: SVG helpers drawn at the measured width (window.QPG). Adapted from the Transactions and concurrency page's TXF. ----
+// ---- Reading tab: SVG helpers drawn at the measured width (window.QPG). Adapted from the Transactions and isolation page's TXF. ----
 window.QPG=(function(){
   const esc=RD.esc;
   const T=(x,y,s,o)=>{o=o||{};return '<text x="'+(+x).toFixed(1)+'" y="'+(+y).toFixed(1)+'"'+(o.a?' text-anchor="'+o.a+'"':'')+' font-size="'+(o.fs||11.5)+'"'+(o.fill?' fill="'+o.fill+'"':'')+(o.w?' font-weight="'+o.w+'"':'')+(o.mono?' font-family="ui-monospace,Menlo,Consolas,monospace"':'')+'>'+esc(s)+'</text>'};

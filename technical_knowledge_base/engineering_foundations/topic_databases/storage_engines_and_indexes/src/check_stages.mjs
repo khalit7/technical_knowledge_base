@@ -9,7 +9,7 @@ const require = createRequire(path.resolve(here, '../../../../../html_utils/pack
 // (Storage engines and indexes; adapted from Running Postgres in production; no reader-driven replay widgets)
 const puppeteer = require('puppeteer');
 const file = 'file://' + path.resolve(here, '../index.html'), shots = process.argv[2] || path.resolve(here, '../.shots');
-const STAGES = ['stg-hero', 'stg-page', 'stg-clk', 'stg-bt', 'stg-lsm'];
+const STAGES = ['stg-hero', 'stg-page', 'stg-clk', 'stg-bt'];
 // [card, controls, {mode: step list}, mode buttons, data attribute]
 const ANIMS = [];
 const MODES = {};

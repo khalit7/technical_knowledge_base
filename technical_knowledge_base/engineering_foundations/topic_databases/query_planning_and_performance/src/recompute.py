@@ -64,17 +64,13 @@ ex_b = float(re.search(r'Execution Time: ([0-9.]+)', wl['explain_before']).group
 show('generic estimate off by', round(ge['rows_org1'] / 290), f(ge['rows_org1'] / 290))
 cb = lp['corr_before']['text']; show('lab join estimate', '1580 / 22364', 'rows=1580' if 'rows=1580' in cb else 'IMPOSSIBLE')
 show('lab lossy pages', 'exact=873 lossy=37598', None if 'lossy=37598' in lp['lossy']['text'] else 'IMPOSSIBLE')
-# 4. measurements copied from the pages that recorded them (import_inputs.py): joins, connections
+# 4. measurements copied from the pages that recorded them (import_inputs.py): joins
 jn = I('joins.json')['cases']
 for k in ['small', 'small_forced', 'large', 'large_forced', 'sorted', 'sorted_forced']:
     show('join ' + k + ' pages', jn[k]['pages'], f(jn[k]['pages']))
 show('nested loop chosen ms', jn['small']['median_ms'], '0.227 ms'); show('hash forced ms', round(jn['small_forced']['median_ms']), '383 ms')
 show('hash chosen ms', round(jn['large']['median_ms'], 1), '95.4 ms'); show('nested loop forced ms', round(jn['large_forced']['median_ms']), '352 ms')
 show('merge chosen ms', round(jn['sorted']['median_ms'], 2), '1.53 ms'); show('merge forced ms', round(jn['sorted_forced']['median_ms'], 2), '2.18 ms')
-pl = {(r['path'], r['reconnect']): r['tps'] for r in I('pooling.json')['pgbench']}
-show('pgbench direct', (pl[('direct', False)], pl[('direct', True)]), f"{f(pl[('direct', False)])} against {f(pl[('direct', True)])}")
-show('pgbench bouncer', (pl[('PgBouncer', False)], pl[('PgBouncer', True)]), f"{f(pl[('PgBouncer', False)])} against {f(pl[('PgBouncer', True)])}")
-show('reconnect penalty', round(pl[('direct', False)] / pl[('direct', True)]), f"costs {round(pl[('direct', False)] / pl[('direct', True)])} times")
 st2 = st['ext']['none']['and']; show('independence ratio', round(st2['act'] / st2['est'], 1), 'estimated 165, actual 2,294')
 print('\nall checks passed' if not fails else f'\n{fails} check(s) failed')
 sys.exit(1 if fails else 0)

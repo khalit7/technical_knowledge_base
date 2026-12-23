@@ -14,6 +14,10 @@ prose7 = ' '.join(open(f).read() for f in sorted(glob.glob(os.path.join(H, '..',
 def check7(name, value, text=None):
     out[name] = value
     if text is not None and text not in prose7: bad.append(f'{name}: lesson 7 lacks "{text}" (value {value})')
+prose8 = ' '.join(open(f).read() for f in sorted(glob.glob(os.path.join(H, '..', '..', 'lsm_trees', 'src', 'parts', '30_tab_adv_*.html'))))
+def check8(name, value, text=None):
+    out[name] = value
+    if text is not None and text not in prose8: bad.append(f'{name}: lesson 8 lacks "{text}" (value {value})')
 # fan-out (section 5)
 ENTRY = lambda k: math.ceil((8 + k) / 8) * 8 + 4
 U = 8192 - 24 - 16; per = U // ENTRY(8); leaf = round(U * 0.9 / ENTRY(8)); inner = round(U * 0.7 / ENTRY(8))
@@ -26,7 +30,7 @@ check('levels_1e9', levels(10**9, inner, leaf)); assert out['levels_1e9'] == 4
 check('measured_leaf_items', d[10**6]['leaf_items_first']); assert d[10**6]['leaf_items_first'] == leaf
 # bloom
 b = 10; k = round(b * math.log(2)); p = (1 - math.exp(-k / b)) ** k
-check('bloom_k', k); check('bloom_fp_pct', round(100 * p, 2), 'p = 0.82%')
+check('bloom_k', k); check8('bloom_fp_pct', round(100 * p, 2), 'p = 0.82%')
 # pages (section 1)
 h = m1['page0_header'][0]
 check('page0_lp', (h['lower'] - 24) // 4, '52 line pointers'); check('page0_free', h['upper'] - h['lower'], 'Free, 88 bytes'); check('page0_tuples', h['special'] - h['upper'], '7,872 bytes')
@@ -53,8 +57,8 @@ check('wc_content_MB', round(w[6]['sizes']['t_content'] / 1e6), f"{round(w[6]['s
 check('tps_min', min(tps), '12,600'); check('tps_max', max(tps), '23,500')
 # amplification (section 7)
 pst = m1['pgstattuple'][0]; logical = pst['tuple_len'] - 24 * pst['tuple_count']
-check('pg_append_amp', round((w[1]['median_wal'] + w[1]['sizes']['heap'] + w[1]['sizes']['t_pkey']) / logical, 1), 'about 3.4 times for appends')
-check('pg_update_amp', round((on['first_bytes'] + on['fpi_records_first'] * 8192) / (1000 * logical / pst['tuple_count'])), 'about 300 times')
+check8('pg_append_amp', round((w[1]['median_wal'] + w[1]['sizes']['heap'] + w[1]['sizes']['t_pkey']) / logical, 1), 'about 3.4 times for appends')
+check8('pg_update_amp', round((on['first_bytes'] + on['fpi_records_first'] * 8192) / (1000 * logical / pst['tuple_count'])), 'about 300 times')
 # RocksDB
 for r in m5['runs']:
     check(f"rocks_{r['style']}_{r['bloom']}_wa", [ph['write_amp'] for ph in r['phases']])
@@ -81,19 +85,21 @@ check('partial_size', fb(K['partial_long']), fb(K['partial_long'])); check('cove
 check('cover_pages', [K['q_plain']['hit'], K['q_covering']['hit']], f"touched {K['q_plain']['hit']} pages with the plain index and {K['q_covering']['hit']}")
 dd = m3['dedup']; check('dedup', [fb(dd['on']), fb(dd['off'])], f"{fb(dd['on'])} with deduplication and {fb(dd['off'])} without")
 r = {(x['style'], x['bloom']): x for x in m5['runs']}; lv = r[('leveled', True)]; un = r[('universal', True)]; nb = r[('leveled', False)]
-check('rocks_lv_wa', [f"{ph['write_amp']:.1f}x" for ph in lv['phases']], f"wrote {lv['phases'][0]['write_amp']:.1f}x on load and {lv['phases'][1]['write_amp']:.1f}x on overwrite")
+check8('rocks_lv_wa', [f"{ph['write_amp']:.1f}x" for ph in lv['phases']], f"wrote {lv['phases'][0]['write_amp']:.1f}x on load and {lv['phases'][1]['write_amp']:.1f}x on overwrite")
 base = lv['phases'][0]['sst_bytes']
-check('rocks_space', [round(lv['phases'][1]['sst_bytes'] / base, 2), round(un['phases'][1]['sst_bytes'] / base, 2)], f"held {un['phases'][1]['sst_bytes'] / base:.2f}x")
-check('rocks_absent', [round(lv['reads'][1]['data_blocks_per_get'], 2), round(nb['reads'][1]['data_blocks_per_get'], 2)], f"read {lv['reads'][1]['data_blocks_per_get']:.2f} data blocks on average with them and {nb['reads'][1]['data_blocks_per_get']:.2f} without")
-rr = lv['reads'][1]; check('rocks_fp', round(100 * rr['bloom_full_positive'] / (rr['bloom_full_positive'] + rr['bloom_useful']), 2), f"{100 * rr['bloom_full_positive'] / (rr['bloom_full_positive'] + rr['bloom_useful']):.2f}% per filter checked")
+check8('rocks_space', [round(lv['phases'][1]['sst_bytes'] / base, 2), round(un['phases'][1]['sst_bytes'] / base, 2)], f"held {un['phases'][1]['sst_bytes'] / base:.2f}x")
+check8('rocks_absent', [round(lv['reads'][1]['data_blocks_per_get'], 2), round(nb['reads'][1]['data_blocks_per_get'], 2)], f"read {lv['reads'][1]['data_blocks_per_get']:.2f} data blocks on average with filters and {nb['reads'][1]['data_blocks_per_get']:.2f} without")
+rr = lv['reads'][1]; check8('rocks_fp', round(100 * rr['bloom_full_positive'] / (rr['bloom_full_positive'] + rr['bloom_useful']), 2), f"{100 * rr['bloom_full_positive'] / (rr['bloom_full_positive'] + rr['bloom_useful']):.2f}% per filter checked")
 check('wc_wal', [fb(w[0]['median_wal']), fb(w[6]['median_wal'])], f"WAL grew from {fb(w[0]['median_wal'])} with no index to {fb(w[6]['median_wal'])} with six")
 # the step lists of the 3D figures (2026-11-06)
 ld = lv['phases'][0]; MBr = lambda v: f"{round(v / 1e6):,} MB"
-check('fig7_bytes', [MBr(ld['user_bytes']), MBr(ld['flush_bytes']), MBr(ld['compact_write_bytes'])], f"The application wrote {MBr(ld['user_bytes'])}; RocksDB wrote {MBr(ld['wal_bytes'])} of log, {MBr(ld['flush_bytes'])} of flushes and {MBr(ld['compact_write_bytes'])} of compaction")
+check8('fig7_bytes', [MBr(ld['user_bytes']), MBr(ld['flush_bytes']), MBr(ld['compact_write_bytes'])], f"The application wrote {MBr(ld['user_bytes'])}; RocksDB wrote {MBr(ld['wal_bytes'])} of log, {MBr(ld['flush_bytes'])} of flushes and {MBr(ld['compact_write_bytes'])} of compaction")
 assert abs((ld['flush_bytes'] + ld['compact_write_bytes']) / ld['user_bytes'] - ld['write_amp']) < 0.01
-check('fig7_wa', [ld['write_amp'], ld['write_amp_with_wal'], lv['phases'][1]['write_amp']], f"write amplification of {ld['write_amp']}, or {ld['write_amp_with_wal']} with the log. The 4,000,000 overwrites that followed: {lv['phases'][1]['write_amp']}")
-check('fig7_files', ld['files_per_level'][5:], f"{ld['files_per_level'][5]} files in L5 and {ld['files_per_level'][6]} in L6")
-uf = un['phases'][1]['files_per_level']; check('fig7_universal', [x for x in uf if x], f"({', '.join(str(x) for x in uf if x)[:-4]} and {[x for x in uf if x][-1]} files)")
+check8('fig7_wa', [ld['write_amp'], ld['write_amp_with_wal'], lv['phases'][1]['write_amp']], f"write amplification of {ld['write_amp']}, or {ld['write_amp_with_wal']} with the log. The 4,000,000 overwrites that followed: {lv['phases'][1]['write_amp']}")
+check8('fig7_files', ld['files_per_level'][5:], f"{ld['files_per_level'][5]} files in level 5 and {ld['files_per_level'][6]} in level 6")
+uf = un['phases'][1]['files_per_level']; check('fig7_universal', [x for x in uf if x], '<td>' + ' '.join(map(str, uf)) + '</td>')
+for x in (lv, un, nb): check('left_' + x['style'] + str(x['bloom']), x['phases'][1]['files_per_level'], f"<td>{' '.join(map(str, x['phases'][1]['files_per_level']))}</td><td class=\"num\">{x['reads'][0]['data_blocks_per_get']:.2f}</td>")
+check('left_pg', [w[1]['median_wal'] + w[1]['sizes']['heap'] + w[1]['sizes']['t_pkey'], logical], f"wrote {fb(w[1]['median_wal'] + w[1]['sizes']['heap'] + w[1]['sizes']['t_pkey'])} for {fb(logical)} of rows")
 own = lambda x: [r['len'] for r in x if r['rm'] != 'Heap2']
 on = own(m2['one_insert']['on']['first']); off = own(m2['one_insert']['off']['first'])
 check('fig4_fpi', on, f"logged {sum(on):,} bytes, {round(sum(on) / sum(off))} times as much"); check7('fpi_parts', on, ' + '.join(f"{v:,}" for v in on) + f' = {sum(on):,}')

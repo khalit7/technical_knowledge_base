@@ -1,4 +1,4 @@
-// ---- Reading tab: static figures drawn at the measured width (SSI pivot, snapshot visibility, outbox, long transaction; the hero, lock queue and deadlock became 3D stages on 2026-11-06) ----
+// ---- Reading tab: static figures drawn at the measured width (SSI pivot, outbox; the snapshot, lock queue, deadlock and long-transaction figures moved to lesson 10 on 2026-12-23) ----
 // Values are the recorded ones (src/inputs/*.json, via TXD) or labels; nothing moves until the reader acts.
 window.TXF=(function(){
   const esc=RD.esc;
@@ -45,38 +45,6 @@ window.TXF=(function(){
   }
   draw();RD.onRender(draw);RD.onResize(draw);
 })();
-// ---- section 5: which versions B's snapshot sees (serializable run of TXD.mvcc) ----
-(function(){
-  const el=document.getElementById('tx-snap');if(!el)return;
-  const run=TXD.mvcc.runs.serializable,st=run.steps;
-  const snap=(st[3].f.find(z=>z.snap)||{}).snap||'744:744:';const sx=+snap.split(':')[0],sX=+snap.split(':')[1];
-  const page=st[5].page;
-  function draw(){const w=Math.max(280,RD.width(el)),{T,R,A,svg}=TXF;
-    const lo=sx-3,hi=sx+3,ax0=10,ax1=w-10,X=v=>ax0+(v-lo+0.5)*(ax1-ax0)/(hi-lo+1);
-    let b='';const ay=34;
-    b+=R(ax0,ay-14,X(sX)-ax0-((ax1-ax0)/(hi-lo+1))/2,28,{fill:'var(--open2)',stroke:'none',rx:4});
-    b+=R(X(sX)-((ax1-ax0)/(hi-lo+1))/2,ay-14,ax1-X(sX)+((ax1-ax0)/(hi-lo+1))/2,28,{fill:'var(--soft)',stroke:'var(--line)',dash:1,rx:4});
-    for(let v=lo;v<=hi;v++)b+=T(X(v),ay+5,String(v),{a:'middle',fs:11.5,w:v===sX?600:400});
-    const short=w<520;
-    b+=T(ax0+2,ay-19,short?'finished before the snapshot':'finished before B’s snapshot (visible if committed)',{fs:11,fill:'var(--good)',w:600});
-    b+=T(ax1-2,ay-19,short?'not finished: invisible':'not finished yet: invisible to B',{a:'end',fs:11,fill:'var(--mute)',w:600});
-    // the two versions
-    const vs=page.map(t=>({bal:t.balance,xmin:t.xmin,xmax:t.xmax}));
-    const cols=short?1:2,bw=short?w-20:(w-30)/2,bh=62;let y0=ay+34;
-    vs.forEach((v,i)=>{const cx=short?10:10+i*(bw+10),cy=short?y0+i*(bh+10):y0;
-      const vis=v.xmin<sx&&!(v.xmax&&v.xmax<sx);
-      b+=R(cx,cy,bw,bh,vis?{fill:'var(--bg)',stroke:'var(--good)',sw:2}:{fill:'var(--bg)',stroke:'var(--line)',dash:1});
-      b+=T(cx+8,cy+16,'balance '+v.bal,{w:600,fs:12.5});
-      b+=T(cx+bw-8,cy+16,vis?'B sees it':'hidden from B',{a:'end',w:600,fs:11.5,fill:vis?'var(--good)':'var(--mute)'});
-      b+=T(cx+8,cy+34,'xmin '+v.xmin+(v.xmin<sx?': creator in the past, committed':': creator in B’s future'),{fs:11.5});
-      b+=T(cx+8,cy+51,'xmax '+(v.xmax||0)+(v.xmax?(v.xmax<sx?': deleter in the past':': deleter in B’s future, still alive'):': never replaced'),{fs:11.5});
-      if(!short)b+=A(cx+40,cy-2,X(v.xmin),ay+10,{sw:1,col:'var(--mute)',dash:1});
-    });
-    const h=short?y0+vs.length*(bh+10):y0+bh+6;
-    el.innerHTML=svg(w,h,b,'Snapshot '+snap+' on the transaction id axis and the two row versions');
-  }
-  draw();RD.onRender(draw);RD.onResize(draw);
-})();
 // ---- section 11: the transactional outbox ----
 (function(){
   const el=document.getElementById('tx-outbox');if(!el)return;
@@ -92,13 +60,5 @@ window.TXF=(function(){
         ls.forEach((l,j)=>b+=T(8,y+34+j*15,l,{fs:11.5,mono:i<2}));if(i)b+=A(w/2,y-g+1,w/2,y-1,{col:'var(--mute)'});y+=bh+g});
       el.innerHTML=svg(w,y-g+4,b,'Outbox: one transaction, a relay, a queue')}
   }
-  draw();RD.onRender(draw);RD.onResize(draw);
-})();
-// ---- section 10: what one idle transaction did to the table (TXD.extras.long_tx) ----
-(function(){
-  const el=document.getElementById('tx-long');if(!el)return;const L=TXD.extras.long_tx,f=n=>Number(n).toLocaleString('en-US');
-  const draw=()=>TXF.hbars(el,[
-    {title:'Table size after 20,000 updates (8 KB pages)',rows:[{label:'nothing held open',v:L.control.size/8192,col:'var(--good)',txt:f(L.control.size/8192)},{label:'one idle transaction open',v:L.size_held/8192,col:'var(--bad)',txt:f(Math.round(L.size_held/8192)),hl:1}]},
-    {title:'Reading Ines’s one row, median µs',rows:[{label:'nothing held open',v:L.control.lat_us,col:'var(--good)',txt:String(Math.round(L.control.lat_us))},{label:'one idle transaction open',v:L.lat_held_us,col:'var(--bad)',txt:String(Math.round(L.lat_held_us)),hl:1},{label:'after it ended and VACUUM ran',v:L.lat_after_us,col:'var(--c1)',txt:String(Math.round(L.lat_after_us))}]}],{perGroup:1,label:'Table pages and read latency with and without an idle transaction'});
   draw();RD.onRender(draw);RD.onResize(draw);
 })();

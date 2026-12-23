@@ -44,17 +44,8 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   // anomaly cards: every chip
   const nchips = await clickAll('#t-adv .anx button.ch');
   await bad('anomaly chips ' + nchips);
-  // Fig. 3 (the MVCC stage): every mode, every step through its step list (the stages themselves are checked by check_stages.mjs)
-  for (const m of ['naive', 'for_update', 'serializable']) {
-    await p.evaluate(m => document.querySelector(`#rd-mv-mode button[data-m=${m}]`).click(), m); clicks++;
-    const n = await p.$eval(`#sx-mv-${m}`, e => e.children.length);
-    for (let i = 0; i < n; i++) { await p.evaluate((m, i) => document.getElementById(`sx-mv-${m}`).children[i].click(), m, i); clicks++; }
-    const st = await p.$eval('#stg-mv .stg-st', e => e.textContent);
-    if (st !== `step ${n} of ${n}`) { problems++; console.log('PROBLEM mvcc', m, st); }
-    await bad('mvcc ' + m);
-  }
   // segmented controls of the measured visuals
-  for (const seg of ['#rd-jobs-mode', '#rd-lq-mode', '#rd-dl-mode', '#rd-bench-pool', '#rd-bench-met']) {
+  for (const seg of ['#rd-bench-pool', '#rd-bench-met']) {
     await clickAll(seg + ' button', async i => { if (seg === '#rd-bench-met') { const el = await p.$('#rd-bench'); await el.screenshot({ path: `${out}/bench-${i}-${scheme}-${width}.png` }); } });
     await bad('seg ' + seg);
   }

@@ -1,6 +1,6 @@
 // ---- Scene, Fig. 1 (top): one insert through a B-tree engine (left) and an LSM engine (right), renderer v2 ----
 // Schematic: page, file and key counts are drawn to explain, not measured. The B-tree side changes three pages (the table page and two
-// index leaves), as the recorded insert under A3, A4 did; the measured costs are in A5 and A7.
+// index leaves), as the recorded insert under A3, A4 did; the measured costs are in A5 and lesson 8.
 (function(){
   if(!document.getElementById('stg-hero'))return;const {at,off,lerp,mix}=S3;
   const BX=-3.3,LX=3.3,YR=1.55,ZW=2.15,ZR=-1.3;

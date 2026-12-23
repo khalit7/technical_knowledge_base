@@ -1,4 +1,4 @@
-// ---- Reading A1 and A5 (moved from the old Inside real pages tab): heap page 0, an update, the B-tree path (all data from SE.m1, printed by pageinspect) ----
+// ---- Reading A1 and A5 (moved from the old Inside real pages tab): heap page 0, the B-tree path (all data from SE.m1, printed by pageinspect) ----
 (function(){
   const $=id=>document.getElementById(id);if(!$('pg-strip'))return;const M=SE.m1,esc=RD.esc;
   // t_infomask and t_infomask2 bits (src/include/access/htup_details.h)
@@ -26,14 +26,6 @@
   function pick(lp){sel=lp;strip();det();table()}
   $('pg-strip').addEventListener('click',e=>{const s=e.target.closest('[data-lp]');if(s)pick(+s.dataset.lp)});
   $('pg-slots').addEventListener('click',e=>{const s=e.target.closest('tr[data-lp]');if(s)pick(+s.dataset.lp)});
-  // update
-  function upd(m){let h;
-    if(m==='full'){const o=M.after_update_page.find(x=>x.t_xmax!=='0');
-      h='<p>Message 60 sits in slot '+o.lp+' of page 1, which is full. <code>UPDATE messages SET tokens = tokens + 1 WHERE id = 60</code>:</p><dl class="kv"><dt>Old version</dt><dd>ctid (1,'+o.lp+'), xmax set to '+esc(o.t_xmax)+' (the updating transaction), t_ctid now points to '+esc(o.t_ctid)+'</dd><dt>New version</dt><dd>'+esc(M.update_new_ctid)+': the last page of the table, because page 1 had no room</dd><dt>Indexes</dt><dd>Every index (primary key and chat_id) gets a new entry pointing to '+esc(M.update_new_ctid)+'. Statistics: n_tup_hot_upd = '+M.hot_stats.find(x=>x.relname==='messages').n_tup_hot_upd+'</dd></dl>'}
-    else{const o=M.hot_page.find(x=>x.hot_updated),n=M.hot_page.find(x=>x.heap_only);
-      h='<p>A copy of the first 2,000 messages, created <code>WITH (fillfactor = 90)</code>, so every page keeps about 800 bytes free. The same kind of update on message 10:</p><dl class="kv"><dt>Old version</dt><dd>ctid (0,'+o.lp+'), xmax '+esc(o.t_xmax)+', t_ctid '+esc(o.t_ctid)+', infomask2 '+o.t_infomask2+': '+im2(o.t_infomask2)+'</dd><dt>New version</dt><dd>ctid (0,'+n.lp+') on the same page, infomask2 '+n.t_infomask2+': '+im2(n.t_infomask2)+'</dd><dt>Indexes</dt><dd>Untouched: an index lookup still finds (0,'+o.lp+') and follows the chain inside the page. Statistics: n_tup_hot_upd = '+M.hot_stats.find(x=>x.relname==='m_ff').n_tup_hot_upd+'</dd></dl>'}
-    $('pg-upd-out').innerHTML=h}
-  RD.seg($('pg-upd'),upd);
   // B-tree path
   const meta=M.bt_meta[0],path=M.bt_path_42000;
   const pages=[{id:'meta',t:'Metapage',s:'page 0',n:'root '+meta.root+', level '+meta.level}].concat(path.map(p=>({id:p.blkno,t:p.type==='r'?'Root':p.type==='i'?'Internal page':'Leaf page',s:'page '+p.blkno,n:p.live_items+' entries, '+p.free_size+' bytes free',st:p})),[{id:'heap',t:'Table pages',s:'6 pages',n:M.chat_42000_ctids}]);
@@ -69,5 +61,5 @@
     ct.forEach(c=>{const pg=+c.slice(1,-1),x=x0+bw*pg/NP;b+='<rect x="'+(x-1.5).toFixed(1)+'" y="'+(y+3)+'" width="3" height="16" fill="var(--acc)"/>'});
     el.innerHTML=RD.svg(W,y+30,b,'The path to chat 42000: the root, internal and leaf pages with one tick per entry, then the six table pages among all table pages')}
   $('pg-chain').addEventListener('click',e=>{const b=e.target.closest('button[data-p]');if(!b)return;cur=isNaN(+b.dataset.p)?b.dataset.p:+b.dataset.p;chain();pathOut();pathSvg()});
-  pick(1);upd('full');chain();pathOut();pathSvg();RD.onRender(pathSvg);RD.onResize(pathSvg);
+  pick(1);chain();pathOut();pathSvg();RD.onRender(pathSvg);RD.onResize(pathSvg);
 })();

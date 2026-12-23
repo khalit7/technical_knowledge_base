@@ -42,12 +42,12 @@
       S('Look','What is running, and for how long?','monitor','runaway_find','Order active sessions by query_start: the oldest active query is the usual suspect (here an inequality join doing billions of comparisons).'),
       S('Fix','Cancel it','monitor','runaway_cancel','pg_cancel_backend keeps the connection; pg_terminate_backend ends the session. Then find who sent it (usename, application_name, client_addr).'),
       S('Fix','Make the database do it next time','monitor','statement_timeout','A per-role statement_timeout cancels any query from that role after 2 s.')],
-     prevent:'statement_timeout per role; pg_stat_statements to find heavy queries before they page you (Query planning and performance page); separate roles for batch jobs.'},
+     prevent:'statement_timeout per role; pg_stat_statements to find heavy queries before they page you (lesson 6, Fixing a slow query); separate roles for batch jobs.'},
     {id:'lock',title:'Every query on one table hangs',sub:'right after a deploy',sec:'rd-s8',page:'ALERT: requests touching users time out; the deploy just ran a migration.',
      steps:[
       S('Look','Who is blocking whom?','monitor','lock_queue','pg_blocking_pids shows a chain: an idle transaction blocks the ALTER TABLE, and the ALTER blocks every plain SELECT queued behind it.'),
       S('Fix','Break the chain','monitor','lock_queue','Cancel the migration (pg_cancel_backend on the ALTER) to release the readers at once, or end the idle transaction so the ALTER can finish. Then rerun the migration with lock_timeout and retries.')],
-     prevent:'lock_timeout on the migration role; idle-in-transaction timeout; migrations designed to take weak locks (SQL and data modelling page, ALTER TABLE, measured).'},
+     prevent:'lock_timeout on the migration role; idle-in-transaction timeout; migrations designed to take weak locks (lesson 3, Data modelling, its tab "ALTER TABLE, measured").'},
     {id:'delete',title:'Messages vanished',sub:'a bad DELETE in production',sec:'rd-s2',page:'SUPPORT: several users report that all their messages are gone.',
      steps:[
       S('Look','Confirm, and stop the bleeding','pitr','bad_delete,after','The table is empty except for rows written after the mistake. Stop the job that ran it; do not restart anything yet.'),
@@ -78,7 +78,7 @@
     let h;
     if(si<cur.steps.length){const s=cur.steps[si];
       h='<h3>'+esc(s.k)+': '+esc(s.t)+'</h3><div class="tr"><div class="h"><b>Real output</b><span class="meas">measured</span></div><pre class="term">'+s.step.split(',').map(x=>TR.body(s.run,x)).join('\n\n')+'</pre></div><p class="try"><b>What to notice.</b> '+esc(s.read)+'</p>';}
-    else h='<h3>Prevent it</h3><p>'+esc(cur.prevent)+'</p><p class="small">The mechanism is explained in the Advanced tab, <a href="#'+cur.sec+'" data-sec="'+cur.sec+'">A'+cur.sec.replace('rd-s','')+'</a>'+(/s[56]$/.test(cur.sec)?', and from the beginning in lesson 10, Row versions, locks and vacuum':'')+'.</p>';
+    else h='<h3>Prevent it</h3><p>'+esc(cur.prevent)+'</p><p class="small">The mechanism is explained in the Advanced tab, <a href="#'+cur.sec+'" data-sec="'+cur.sec+'">A'+cur.sec.replace('rd-s','')+'</a>'+(/s[56]$/.test(cur.sec)?', which leads to lesson 10, Row versions, locks and vacuum':'')+'.</p>';
     document.getElementById('lab-body').innerHTML=h;
     document.getElementById('lab-pos').textContent='step '+(si+1)+' of '+n;
     document.getElementById('lab-prev').disabled=si===0;document.getElementById('lab-next').disabled=si===n-1;

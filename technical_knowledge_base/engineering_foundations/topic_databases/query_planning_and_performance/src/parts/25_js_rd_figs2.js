@@ -19,9 +19,4 @@ RD.onRender(joins);RD.onResize(joins);joins();
     el.innerHTML=(nar?'<p class="small mute">'+(i===6?'After the fix. ':'Before the fix. ')+'Cost and time columns hidden and row counts on their own line to fit the column; the full output is in exercise 3 of the Plan reading lab.</p>':'<p class="small mute">'+(i===6?'After the fix.':'Before the fix.')+'</p>')+'<pre class="pl">'+st.p.map((l,k)=>'<span class="'+(on.has(k)?'on':st.on.length?'dim':'')+'">'+E(nar?compact(l):l)+'</span>').join('\n')+'</pre>'};
   window.QPWALK=draw;draw(0);RD.onRender(()=>draw(cur));RD.onResize(()=>draw(cur));
 })();
-// connections: pgbench with persistent connections and a new connection per transaction
-function pool(){const el=$('rd-pool');if(!el)return;const p=Q.pooling.pgbench,g=(path,re)=>p.find(r=>r.path===path&&r.reconnect===re).tps;
-  G.hbars(el,[{rows:[{label:'Direct, persistent connections',v:g('direct',false),txt:f(g('direct',false)),col:'var(--good)'},{label:'Direct, new connection each time',v:g('direct',true),txt:f(g('direct',true)),col:'var(--bad)',hl:1},
-   {label:'PgBouncer, persistent connections',v:g('PgBouncer',false),txt:f(g('PgBouncer',false)),col:'var(--c1)'},{label:'PgBouncer, new connection each time',v:g('PgBouncer',true),txt:f(g('PgBouncer',true)),col:'var(--c4)'}]}],{vw:56,label:'transactions per second'})}
-RD.onRender(pool);RD.onResize(pool);pool();
 })();
