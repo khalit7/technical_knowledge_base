@@ -24,10 +24,10 @@ window.EXLAB=(function(){
     return '<div class="tw2"><table class="rt"><tr>'+r.cols.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr>'+r.rows.slice(0,cap).map(row=>'<tr>'+row.map(SM.cell).join('')+'</tr>').join('')+'</table></div><p class="small mute">'+(r.rows.length>cap?'first '+cap+' of ':'')+r.rows.length+' row'+(r.rows.length===1?'':'s')+'</p>'}
   function expected(x){if(SM.S.SQL){const r=lastRows(runAll(x.sol));if(r)return {cols:r.cols,rows:r.rows}}return x.exp}
   // ---- UI ----
-  function list(){const h=X.map((x,i)=>(lv&&x.level!==lv)?'':'<button role="tab" data-i="'+i+'" class="'+(solved[x.id]?'ok ':'')+(i===cur?'cur':'')+'" title="'+esc(x.title)+'" aria-selected="'+(i===cur)+'">'+(i+1)+(solved[x.id]?' &#10003;':'')+'</button>').join('');
+  function list(){const h=X.map((x,i)=>(lv&&x.level!==lv)?'':'<button role="tab" data-i="'+i+'" class="'+(solved[x.id]?'ok ':'')+(i===cur?'cur':'')+'" title="'+esc(x.title)+'" aria-selected="'+(i===cur)+'">'+x.no+(solved[x.id]?' &#10003;':'')+'</button>').join('');
     $('ex-list').innerHTML=h;const n=X.filter(x=>solved[x.id]).length;$('ex-count').textContent=n+' of '+X.length+' solved';$('ex-meter').style.width=(100*n/X.length)+'%'}
   function show(i){if(cur!==i)drafts[X[cur].id]=$('ex-ed').value;cur=i;const x=X[i];
-    $('ex-kick').innerHTML='Exercise '+(i+1)+' of '+X.length+' <span class="lv l'+x.level+'">'+x.level+' '+LV[x.level]+'</span> '+esc(x.topic)+(x.ordered?' <span class="small">(order checked)</span>':'');
+    $('ex-kick').innerHTML='Exercise '+x.no+' <span class="lv l'+x.level+'">'+x.level+' '+LV[x.level]+'</span> '+esc(x.topic)+(x.ordered?' <span class="small">(order checked)</span>':'');
     $('ex-title').textContent=x.title;$('ex-prompt').textContent=x.prompt;
     $('ex-ed').value=drafts[x.id]!==undefined?drafts[x.id]:'-- your query\nSELECT ';
     $('ex-hint').hidden=true;$('ex-hint').textContent=x.hint;$('ex-verdict').innerHTML='';$('ex-mine').innerHTML='';

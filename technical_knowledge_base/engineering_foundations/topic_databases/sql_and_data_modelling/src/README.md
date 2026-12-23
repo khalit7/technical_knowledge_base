@@ -1,5 +1,12 @@
 # Source of SQL: filter, join, group (formerly SQL and data modelling)
 
+## A4 to A11 left for lessons 2 and 3 (2026-12-23)
+Each part was compared with its copy before it went: A4, A5, A6, the injection and generated-SQL half of A12 and exercises 13 to 24 and 26 to 28 are in `sql_windows_and_writes`; A7 to A11 and "ALTER TABLE, measured" (measured again on 18.7, so the 16.2 times here are superseded) are in `data_modelling`. What stays: the hero, A1 to A3, A12's N+1 query problem (until lesson 6, "Fixing a slow query", is published), exercises 1 to 12 and 25 with their old numbers, a checklist of the mistakes neither lesson lists, and the further reading that lesson 3 does not have (Codd, RFC 9562, row security, Kleppmann, strong_migrations, Squawk, Alembic).
+- The section `rd-s4` says which question is answered where and carries the old anchors `rd-s4` to `rd-s11`. No element may be called `t-alter`: the tab script opens any element that the reader's saved tab names.
+- Files now: `parts/30_tab_adv_a` to `d`, 12 examples in `examples.py`, `pg/` holds `run_examples.py`, `rerun_18.py`, `measure_n1.py`, `delay_proxy.py`, `pgc.py`. `recompute.py` has 23 checks; `check_stages.mjs` drives the three stages that stay.
+- Length: Advanced 18 min and 5 closed (was 48 and 24). Ledger: units that left are `owned:` by the page that has them.
+- The sections below describe the page before this and name files that are now in the other two folders.
+
 ## Rebuilt as lesson 1 of the databases course (2026-12-23)
 The plan is `lesson_plan.md`. The Reading tab is new (`parts/20_read_a` to `e`); the former Reading is the Advanced tab (`parts/30_tab_adv_a` to `i`), whole, its sections 1 to 12 numbered A1 to A12, every id kept. In what follows below this section, "Reading" means that tab.
 
@@ -97,4 +104,4 @@ The core grew by six minutes, all of it step lists: five lists carry what the ol
 - `src/check_stages.mjs` still names the removed stage ids; the converted figures are checked by `html_utils/checkpage.sh` and `verify_layout.mjs` until it is updated.
 
 ## Review as lesson 1 of the databases course (2026-12-23)
-Two rounds, raw reports in `review/`; the last round scored every section 4 or 5 and the final polish was checked by the expert. The page is now called "SQL: filter, join, group"; the folder and the Notion id are unchanged. Until lessons 2 and 3 publish, the Advanced tab still holds their old material (A4 to A11).
+Two rounds, raw reports in `review/`; the last round scored every section 4 or 5 and the final polish was checked by the expert. The page is now called "SQL: filter, join, group"; the folder and the Notion id are unchanged. 

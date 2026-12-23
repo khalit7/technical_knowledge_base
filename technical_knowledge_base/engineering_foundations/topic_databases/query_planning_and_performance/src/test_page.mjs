@@ -11,9 +11,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 let bad = 0;
 for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
-  await p.goto('file://' + page); await sleep(400); await p.$eval('button[data-t=t-read]', e => e.click()); await sleep(200);
+  await p.goto('file://' + page); await sleep(400); await p.$eval('button[data-t=t-adv]', e => e.click()); await sleep(200);
   const check = async tag => {
     const r = await p.evaluate(() => { const t = [...document.querySelectorAll('.tab')].filter(x => !x.hidden).map(x => x.innerText).join(' ');
       return { nan: /\bNaN\b/.test(t), und: /\bundefined\b/.test(t), side: document.documentElement.scrollWidth > innerWidth, box: !document.getElementById('jsErr').hidden } });
@@ -61,6 +61,14 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
     if (i === 0 || i === 2) await (await p.$('#t-lab')).screenshot({ path: `${out}/lab-${i}-${scheme}-${width}.png` });
     const ok = await p.$$eval('.lb-plan div.ans', x => x.length); if (!ok) { bad++; console.log('NO ANSWER LINE in exercise', i) } }
   await p.$eval('button[data-t=t-more]', e => e.click()); await check('more');
+  // lesson 5's Reading: the four steppers play by themselves, have one list item per step and reach the last one; both plans of the puzzle are drawn
+  await p.$eval('button[data-t=t-read]', e => e.click()); await sleep(200);
+  for (const [k, list] of [['nl', 'nl'], ['hj', 'hj'], ['mj', 'mj'], ['ex', 'ex']]) {
+    await p.$eval(`#qp-${k}-card`, e => e.scrollIntoView({ block: 'center' })); await sleep(900);
+    const t = await p.$eval(`#qp-${k}-ctl-p`, e => e.textContent); if (!/Pause/.test(t)) { bad++; console.log('NO AUTOPLAY qp-' + k, t) }
+    const n = await p.$eval(`#qp-${k}-ctl-s`, e => +e.max + 1), m = await p.$eval('#sx-' + list, e => e.children.length); if (n !== m) { bad++; console.log('STEPS', k, n, m) }
+    await p.$eval(`#qp-${k}-ctl-b`, e => e.click()); for (let i = 0; i < n; i++) { await p.$eval(`#qp-${k}-ctl-f`, e => e.click()); await sleep(60); await check(k + i); await (await p.$(`#qp-${k}-card`)).screenshot({ path: `${out}/qp-${k}-${Math.min(i + 1, n - 1)}-${scheme}-${width}.png` }) } }
+  for (const m of ['before', 'after']) { await p.$eval(`#qp-two-seg button[data-m=${m}]`, e => e.click()); await sleep(80); await check(m); await (await p.$('#qp-tree2')).screenshot({ path: `${out}/qp-tree-${m}-${scheme}-${width}.png` }) }
   if (errs.length) { bad++; console.log('ERRORS', scheme, width, errs) }
   await p.close() }
 console.log(bad ? 'FAILURES ' + bad : 'all controls OK');

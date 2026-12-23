@@ -9,9 +9,9 @@ const require = createRequire(path.resolve(here, '../../../../../html_utils/pack
 // (Storage engines and indexes; adapted from Running Postgres in production; no reader-driven replay widgets)
 const puppeteer = require('puppeteer');
 const file = 'file://' + path.resolve(here, '../index.html'), shots = process.argv[2] || path.resolve(here, '../.shots');
-const STAGES = ['stg-hero', 'stg-page', 'stg-clk', 'stg-wal', 'stg-bt', 'stg-lsm'];
+const STAGES = ['stg-hero', 'stg-page', 'stg-clk', 'stg-bt', 'stg-lsm'];
 // [card, controls, {mode: step list}, mode buttons, data attribute]
-const ANIMS = [['rd-crash-card', 'rd-crash-ctl', { one: 'rd-crash-steps' }, null, null]];
+const ANIMS = [];
 const MODES = {};
 const WIDGETS = [];
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -22,7 +22,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(400);
-  // the lesson's walk (Reading), then the six stages and the crash stepper, which moved to Advanced on 2026-12-23
+  // the lesson's walk (Reading), then the five stages of Advanced (the log and the crash stepper left for lesson 7 on 2026-12-23)
   await p.$eval('#pi-bt', e => e.scrollIntoView({ block: 'center' })); await wait(1500); if (!/Pause/.test(await p.$eval('#pi-btk-p', e => e.textContent))) problems.push(`${scheme} ${width}: the walk did not play when scrolled into view`);
   await p.click('#tabs button[data-t="t-adv"]'); await wait(300);
   const tag = `${scheme} ${width}`;

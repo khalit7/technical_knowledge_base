@@ -1,56 +1,184 @@
-<section id="rd-s3">
-<h2>3. Statistics: what the planner knows about your data</h2>
-<p>Every row estimate starts from <dfn>statistics</dfn> that <code>ANALYZE</code> computes and stores in the catalogue (the <code>pg_stats</code> view; {{Statistics Used by the Planner|https://www.postgresql.org/docs/current/planner-stats.html}}). It reads a random sample of <b>300 &times; the statistics target</b> rows, and the target defaults to 100, so about 30,000 rows however big the table is ({{analyze.c|https://github.com/postgres/postgres/blob/REL_16_2/src/backend/commands/analyze.c}}; {{default_statistics_target|https://www.postgresql.org/docs/current/runtime-config-query.html#GUC-DEFAULT-STATISTICS-TARGET}}). For each column it keeps:</p>
-<div class="tw"><table>
-<thead><tr><th>Field in <code>pg_stats</code></th><th>Meaning</th><th>A real value from this database</th></tr></thead>
-<tbody>
-<tr><td><code>null_frac</code></td><td>Share of rows that are NULL</td><td>0 for every column here</td></tr>
-<tr><td><code>n_distinct</code></td><td>Number of distinct values; a negative number is a fraction of the rows (-1 means every row differs)</td><td><code>users.country</code>: 20; <code>users.email</code>: -1</td></tr>
-<tr><td><code>most_common_vals</code>, <code>most_common_freqs</code></td><td>The most common values (MCV list), up to the target's count, with the share of rows each has</td><td><code>users.plan</code>: free 0.8495, pro 0.1410, team 0.0095 (true: 0.8482, 0.1415, 0.0103)</td></tr>
-<tr><td><code>histogram_bounds</code></td><td>Boundaries that split the remaining values into buckets holding equal numbers of rows</td><td><code>messages.tokens</code>: 101 bounds after 100 common values</td></tr>
-<tr><td><code>correlation</code></td><td>How closely physical row order follows the column's order (section 2)</td><td><code>messages.created_at</code>: 1.00; <code>chats.user_id</code>: -0.003</td></tr>
-</tbody></table></div>
 <div class="s3sp"><div class="s3L">
-<h3>How the numbers become an estimate</h3>
-<p>For <code>WHERE country = 'GB'</code> the planner finds GB in the MCV list with frequency 0.0699: 0.0699 &times; 100,000 = <b>6,987</b> estimated; the truth is 6,883 <span class="meas">measured</span>. A value not in the list gets an equal share of what the list leaves: (1 &minus; sum of MCV frequencies) / (distinct values &minus; number of MCVs). A range such as <code>tokens &lt; 200</code> counts the histogram buckets below 200 and assumes values spread evenly inside the bucket where 200 falls ({{Row Estimation Examples|https://www.postgresql.org/docs/current/row-estimation-examples.html}}; the calculator in section 2 reproduces this for a range on <code>id</code>). With nothing to go on, such as a function applied to a column, the planner falls back to fixed guesses: 0.5% of the rows for an equality, a third for an inequality ({{selfuncs.h|https://github.com/postgres/postgres/blob/REL_16_2/src/include/utils/selfuncs.h}}).</p>
-</div><div class="s3R"><div class="s3side"><div class="fig" id="rd-mcv-card"><h4>The sample gets common values right, and buckets crowd where values are dense</h4>
-<div class="seg" id="rd-mcv-seg"><button data-m="country" class="on">users.country: MCV list against the truth</button><button data-m="hist">messages.tokens: histogram buckets</button></div>
-<div id="rd-mcv"></div>
-<p class="small mute" id="rd-mcv-cap"></p>
+<section id="qp-solved">
+<h2>The puzzle solved: two plans for one question</h2>
+<h3>What the plan did</h3>
+<p>This is the plan with 2,441,049 page visits, shortened: without prices, widths and the smaller lines. Read it from the deepest step up:</p>
+<pre class="qp-code qp-out">@@SHORT before|plan@@</pre>
+<ol>
+<li><b>From cities to users.</b> A scan of <code>users</code>. The planner expected 14,387 users, and 36,034 came: the mistake from section 4.</li>
+<li><b>From users to chats.</b> A hash join: the users go into a dict, and all <code>chats</code> are read once. A user has 10 chats on average, so the planner expected 143,870 chats. 358,315 came. The mistake was handed up.</li>
+<li><b>From chats to messages.</b> A nested loop: for each chat, one walk through the index on <code>messages</code>. Then the tokens are added up.</li>
+</ol>
+<p>Nearly all pages are in the last step. A walk visits 3 pages of the index and then about 4 of the table, and there were 358,315 walks (<code>loops=358315</code>). (<code>rows=17</code> is wrong too. And 143,870 × 17 is not the 734,919 above it: for the size of a whole join the planner uses another number, about 5 per chat. The last box explains it, and why it does not decide the choice.)</p>
+<p>PostgreSQL does not change the plan while it runs, and it does not remember the mistake for next time. From here on we round to thousands: 144,000 chats expected, 358,000 in truth.</p>
+<h3>The choice: two ways for the last step</h3>
+<p>The first two steps are the same in both plans of our puzzle. For the last step, from chats to messages, the planner compared two ways:</p>
+<div class="tw"><table class="qp-t"><thead><tr><th></th><th>A: one walk per chat</th><th>B: one pass over messages</th></tr></thead><tbody>
+<tr><td><b>how</b></td><td>for each chat found, walk through the index on <code>messages</code></td><td>put the chats found into a dict, then read all of <code>messages</code> once and look up each message</td></tr>
+<tr><td><b>join</b></td><td>a nested loop; the plan above</td><td>a second hash join, above the one that joins users and chats</td></tr>
+<tr><td><b>work</b></td><td>grows with every chat</td><td>nearly the same for few chats or many</td></tr>
+</tbody></table></div>
+<div class="qp-chk"><b>Guess first.</b> Which way is better for 10 chats? And for all 1,000,000?<details><summary>Answer</summary><p>For 10 chats A: ten short walks, and not 158,069 pages. For all chats B: it reads each page once, while A would make a million walks.</p></details></div>
+<h3>The prices</h3>
+<p>Here are both prices for the whole query, rounded to thousands:</p>
+<div class="tw"><table class="qp-t"><thead><tr><th>the planner expects</th><th class="n">A: one walk per chat</th><th class="n">B: one pass over messages</th></tr></thead><tbody>
+<tr><td>before the repair: 144,000 chats</td><td class="n"><b>305,000, cheaper</b></td><td class="n">337,000</td></tr>
+<tr><td>after the repair: 365,000 chats</td><td class="n">736,000</td><td class="n"><b>397,000, cheaper</b></td></tr>
+</tbody></table></div>
+<p>Both ways first pay about 24,000 for finding the chats, before and after the repair. Then:</p>
+<ul>
+<li><b>A pays 1.95 for each chat.</b> A single walk cost 9 in section 2. Here there are very many, and the planner expects most pages to be still in memory from an earlier chat.</li>
+<li><b>B pays 283,000 for reading all messages</b>, whatever we ask, and 30,000 for the dict.</li>
+</ul>
+<p class="qp-calc">A: 24,000 + 144,000 × 1.95 = 305,000<br>B: 24,000 + 283,000 + 30,000 = 337,000</p>
+<p>With 365,000 chats, A pays 365,000 × 1.95, and comes to 736,000. For B the dict costs 47,000, and a spill of 43,000 is new: 24,000 + 283,000 + 47,000 + 43,000 = 397,000.</p>
+<p>The drawing shows both prices for every number of chats. They cross near 183,000. (B jumps once, a little above 150,000 chats: from there on the dict no longer fits into its 8 MB.) <b>The 144,000 that the planner expected stand left of the crossing; the truth, 358,000, stands right of it.</b> So it took A, and B was the cheaper way.</p>
+<h3>What the server really did</h3>
+<div class="tw"><table class="qp-t"><thead><tr><th></th><th class="n">before: A</th><th class="n">after: B</th></tr></thead><tbody>
+<tr><td>pages visited</td><td class="n">2,441,049</td><td class="n">167,375</td></tr>
+<tr><td>temporary pages, written and read again</td><td class="n">0</td><td class="n">13,906</td></tr>
+<tr><td>time, cold (nothing in memory at the start)</td><td class="n">4.0 s</td><td class="n">1.2 s</td></tr>
+<tr><td>time, warm (run again at once)</td><td class="n">1.4 s</td><td class="n">1.0 s</td></tr>
+</tbody></table></div>
+<p>After the repair, each page of the three tables was read once. <b>Pages are not time:</b> even in the cold run, 2.2 of A's 2.4 million visits found their page in the server's memory, left there by an earlier chat. <b>And a price made for more work is higher:</b> the better plan costs 397,000 and the old one 305,000, because the old price was worked out for too few chats.</p>
+<details class="qp-why"><summary>The exact sums of both ways</summary>
+<p>"Printed" is a price from PostgreSQL. The others are our sums from its price list.</p>
+<div class="tw"><table class="qp-t"><thead><tr><th>A: one walk per chat</th><th class="n">143,870 chats</th><th class="n">364,500 chats</th></tr></thead><tbody>
+<tr><td>find the chats (printed)</td><td class="n">23,611</td><td class="n">23,887</td></tr>
+<tr><td>the chats × 1.9546</td><td class="n">281,208</td><td class="n">712,452</td></tr>
+<tr class="on"><td>price (the first is printed)</td><td class="n">304,819</td><td class="n">736,339</td></tr>
+</tbody></table></div>
+<p>The 1.9546: 0.677 for pages, 1.095 for work on index entries and rows in memory, 0.170 for handling the 17 messages, and 0.013 for adding up (rounded). The pages are so cheap because the planner shares them: it counts one walk for each of the 1,000,000 chats in the table, and expects to fetch each page of <code>messages</code> and of the index only once. (158,069 + 11,138) × 4 ÷ 1,000,000 = 0.677.</p>
+<div class="tw"><table class="qp-t"><thead><tr><th>B: one pass over messages</th><th class="n">143,870 chats</th><th class="n">364,500 chats</th></tr></thead><tbody>
+<tr><td>find the chats (printed)</td><td class="n">23,611</td><td class="n">23,887</td></tr>
+<tr><td>read all messages once, test the sender (printed)</td><td class="n">283,074</td><td class="n">283,074</td></tr>
+<tr><td>the dict: put the chats in, look up each message, add up what is found</td><td class="n">30,141</td><td class="n">46,986</td></tr>
+<tr><td>spill: 21,378 temporary pages expected, written and read</td><td class="n">0</td><td class="n">42,756</td></tr>
+<tr class="on"><td>price (printed)</td><td class="n">336,826</td><td class="n">396,703</td></tr>
+</tbody></table></div>
+<p>Why do the ways cross at 183,000 chats here, and in section 6 between 100 and 1,000 users? Mostly because a walk there cost about 60 per user: the chats of a user are scattered, and there are few walks to share the pages. And the one pass there was over <code>chats</code>, 8,129 pages, and not over 158,069.</p></details>
+<details class="qp-why"><summary>And a merge join for the last step?</summary><p>Before the repair it was dearer than both, 479,172.</p></details>
+<details class="qp-why"><summary>Did B win only because of the wrong 17? And do right numbers always give the fewest pages?</summary>
+<p><b>No, not here.</b> The plan expects 17 messages for each chat, and 5.11 came. For <i>one walk</i> the planner uses the 33 of section 3, half of them by the assistant; for the size of a <i>whole join</i> it divides all messages by all chats, 10 each. The 33 is wrong because ANALYZE guessed too few different chats, and it makes every walk look too expensive. So we told the server the true number of different chats, and asked again:</p>
+<pre class="qp-code">ALTER TABLE messages ALTER COLUMN chat_id SET (n_distinct = 970426);
+ANALYZE messages;</pre>
+<p>(We also set the number of different users in <code>chats</code>, 99,492.) A then costs about 525,000 (our sum), B 396,360. B stays cheaper.</p>
+<p><b>And no, not always.</b> Right numbers give the lowest <i>price</i>. Ask for New York alone, and for the tokens of both senders. With both numbers repaired the planner takes A, 366,059 against 432,635, and visits 1,605,436 pages instead of 167,375. On our computer A then took 0.9 s and B 1.0 s when run again at once, but 3.4 s and 1.2 s cold.</p></details>
+<p>The planner compared the two ways by its rules. What tipped the choice was the number of chats, and that was wrong. <b>A wrong number of rows makes the choice a matter of luck.</b></p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="qp-ttl">The same query, two plans</div>
+<div class="seg" id="qp-two-seg"><button data-m="before" class="on">Before, A: 2,441,049 pages</button><button data-m="after">After, B: 167,375 pages</button></div>
+<div class="qp-fig" id="qp-tree2"></div>
+<p class="qp-cap">Open bar: rows expected. Full bar: rows that came, both per loop. The two bars of a box share one scale. On the right, the pages that this step visits itself. Compare from the bottom up: before, the bars differ already where the users are read; after, they agree in every box.</p>
+</div><div class="card">
+<div class="qp-ttl">Two prices, by the number of chats expected</div>
+<p class="qp-cap" style="margin:0 0 8px"><b style="color:var(--c2)">A: one walk per chat.</b> <b style="color:var(--c1)">B: one pass over messages.</b></p>
+<div class="qp-fig" id="qp-linef"></div>
+<p class="qp-cap">A pays for every chat, so its line is steep. B is nearly flat, with one step: a little above 150,000 chats the dict no longer fits into 8 MB, and the price of the spill arrives at once. (B is drawn through its prices for 22 numbers of chats.)</p>
 </div></div></div></div>
-<h3>Distinct counts are the hardest number to sample</h3>
-<p>A sample cannot count distinct values without guessing how many it missed, and Postgres's estimator guesses low for skewed columns: <code>chats.user_id</code> is stored as <b>75,971</b> distinct users when there are <b>99,945</b>, and <code>messages.chat_id</code> as 872,528 when there are 999,951 <span class="meas">measured</span>. Distinct counts drive join estimates (section 4), and Leis and colleagues saw "severe underestimates for large tables" of exactly this statistic (PVLDB 2015, section 3.4). Raise the target per column where it matters, not globally: <code>ALTER TABLE chats ALTER COLUMN user_id SET STATISTICS 1000;</code> then <code>ANALYZE chats;</code>. The cost is ANALYZE time and a slightly slower planner (longer lists to search).</p>
-<details class="dp"><summary>Measured: what raising the statistics target changes <span class="mute">(table)</span></summary><div class="b">
-<div class="tw"><table>
-<thead><tr><th class="num">Target</th><th class="num">Rows sampled</th><th class="num">ANALYZE time</th><th class="num">n_distinct stored</th><th class="num">MCVs kept</th><th class="num">Estimate, busiest user (truth 751)</th><th class="num">Estimate, a typical user (truth 9)</th></tr></thead>
-<tbody id="rd-target"></tbody></table></div>
-<p class="small mute">Measured on a copy of <code>chats</code> (1,000,000 rows), one ANALYZE per target. Sampling is random, so a second run gives slightly different values; at 10,000 the sample is the whole table and the numbers are exact.</p></div></details>
-<h3>Statistics go stale</h3>
-<p>Autovacuum re-analyzes a table after <code>autovacuum_analyze_threshold</code> + <code>autovacuum_analyze_scale_factor</code> &times; rows have changed, 50 rows plus 10% by default ({{autovacuum settings|https://www.postgresql.org/docs/current/runtime-config-autovacuum.html}}): for a 10-million-row table, a million changes. A bulk load between two analyses is the classic trap, measured on a small table:</p>
-<div class="two">
-<div><h4>Before the load</h4><p class="small">1,000 rows, user 7 owns 1% of them. ANALYZE. Estimate for <code>WHERE user_id = 7</code>: <b>10</b>, truth 10.</p></div>
-<div><h4>After loading 999,000 rows, mostly user 7's</h4><p class="small">No ANALYZE yet. The planner sees from the file size that the table grew and scales up, but still believes user 7 owns 1%: estimate <b>9,100</b>, truth <b>899,110</b> <span class="meas">measured</span>; it picks a Bitmap Heap Scan.</p></div>
-<div><h4>After ANALYZE</h4><p class="small">Estimate <b>901,100</b>, and a Seq Scan. Both plans took 47 to 49 ms here (the table was in memory); the wrong estimate becomes expensive when a join is sized for 9,100 rows.</p></div>
-</div>
-<p>So run <code>ANALYZE</code> right after a bulk load or a large delete, and lower the scale factor for big tables that change steadily (<code>ALTER TABLE messages SET (autovacuum_analyze_scale_factor = 0.01)</code>). Since PostgreSQL 18, <code>pg_upgrade</code> keeps statistics across a major upgrade; before it, a freshly upgraded database planned blind until analyzed ({{PostgreSQL 18 release notes|https://www.postgresql.org/docs/release/18.0/}}). Vacuum itself belongs to {{Running Postgres in production|n:3ef5c17b0d0d8149a0c9d3e2083ed0de}}.</p>
-<h3>Extended statistics: facts about pairs of columns</h3>
-<p>Per-column statistics cannot know that every London user is in Great Britain. <code>CREATE STATISTICS</code> adds an object over several columns, of three kinds ({{CREATE STATISTICS|https://www.postgresql.org/docs/current/sql-createstatistics.html}}; {{Multivariate statistics examples|https://www.postgresql.org/docs/current/multivariate-statistics-examples.html}}): <b>dependencies</b> (how strongly one column determines another; here <code>{"city => country": 1.000}</code>), <b>ndistinct</b> (how many distinct combinations exist; here 60, not 20 &times; 60 = 1,200) and <b>mcv</b> (the most common combinations with their frequencies). Each fixes a different query; on a copy of <code>users</code>, estimated rows against the truth <span class="meas">measured</span>:</p>
-<div class="tw"><table class="err" id="rd-ext"></table></div>
-<p class="small mute">Green: within a factor of 1.5 of the truth. Dependencies know only that city implies country, not which pairs exist, so they make the impossible "GB and Paris" look common (1,813 estimated; for such incompatible conditions "the correct estimate would be zero rows, but that possibility is not considered", says the documentation). Only the MCV kind knows the pair never occurs. The parent's {{Query plans|n:3cd5c17b0d0d815d8841ec845f5f3324}} tab (case 5) shows the same fix changing a join on 10 million messages. Nothing detects related columns automatically: someone must create the object.</p>
+
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="qp-ex-card">
+<div class="qp-ttl">One real plan, five questions</div>
+<div class="qp-fig" id="qp-exf"></div>
+<div class="an-ctl" id="qp-ex-ctl"></div>
+</div></div></div><div class="s3L">
+<section id="qp-explain">
+<h2><span class="num">8</span>Reading EXPLAIN ANALYZE: five questions</h2>
+<p class="qp-def"><b>Reading a plan</b> means asking the same five questions, in the same order, instead of reading every word.</p>
+<p>A new query: export all messages of the users in Berlin, in order of time. The statistics are the old ones again, without the repair.</p>
+<pre class="qp-code">EXPLAIN (ANALYZE, SUMMARY OFF)
+@@OUT export|sql@@;</pre>
+<p>The plan is in the drawing, now with times; a few lines are left out, and the second bracket of each step has a line of its own. Some words first. <code>Bitmap Heap Scan</code> with a <code>Bitmap Index Scan</code> under it is one index lookup in two parts: first note all the places, then read those pages of the table once each ("heap" is the table). Its <code>rows=20</code> is the guess for one walk, and too high for the same reason as the 33 of section 3: ANALYZE found too few different users in <code>chats</code>. In a line <code>Buffers</code>, <code>hit</code> counts the pages found in the server's memory, and <code>read</code> those it had to ask the operating system for; a page visit is one or the other, so we add them. And <code>temp</code> counts pages of temporary files. Step through the questions:</p>
+<div class="sxh">Five questions</div>
+<ol class="sx" id="sx-ex">
+<li><b>Where are the pages?</b> The top step, <code>Sort</code>, counts everything. It says <code>Buffers: shared hit=126363 read=211033</code>, together 337,396. Follow the big numbers down. The index scan on <code>messages</code> says <code>hit=104398 read=179701</code>, together 284,099, which is 84%. That is where the work is.</li>
+<li><b>Where do estimate and truth first differ?</b> Start at the bottom. The scan of <code>users</code> expected 221 rows and got 3,632: 16 times more. The steps above only inherit the mistake: at the top, 22,101 expected (221 users × 10 chats × 10 messages; for a whole join the planner uses the average of 10, not the 20 and 33 of one walk), 416,067 came.</li>
+<li><b>What was thrown away?</b> The scan of <code>users</code> says <code>Rows Removed by Filter: 96368</code>. It tested 100,000 users to keep 3,632. Here that is cheap, 1,177 pages. On a large table, a large number here may mean that an index is missing.</li>
+<li><b>How many loops?</b> Rows and time are <b>per loop</b> (<code>Buffers</code> are not: they are the total over all loops). The step on <code>messages</code> shows only 0.009 ms, but it ran 41,883 times, once for each chat found: 0.009 × 41,883 = about 377 ms, most of the 555 ms that the whole query took (the second time in the top line). And 9.93 rows × 41,883 = about 416,000.</li>
+<li><b>Did something spill?</b> Yes: the top step, <code>Sort</code>, says <code>Sort Method: external merge  Disk: 40568kB</code>. "External merge" is a sort that uses temporary files, because the rows did not fit into <code>work_mem</code> (4 MB); it has nothing to do with a merge join. The files took about 41.5 MB (a kB here is 1,024 bytes). In the next line, <code>temp read=5071 written=5084</code> are their pages. A sort that fits says <code>quicksort  Memory</code> instead.</li>
+</ol>
+<p>So in one minute you know: the work is in fetching messages, chat by chat; the number of users was guessed 16 times too low; and the sort spilled.</p>
+<p><b>Did the wrong guess do harm?</b> The plan alone cannot tell you. So we repaired the statistics and ran it again. The join of users and chats, before a nested loop, became a hash join, and the pages went from 337,396 to 293,405. But the walk per chat stayed: 41,883 chats stand far left of the crossing. (Each query has its own; here it is a little above 200,000.) A wrong estimate is a suspect, not yet a culprit.</p>
+<p><b>What was the matter, then?</b> Nothing is broken in this plan: the export is simply large, 416,067 rows. Most of the 555 ms go into fetching them, and the whole sort with its spill takes only about 76 ms (554.592 at its end, 478.334 at the end of the step below it). How to go on from there is lesson 6.</p>
+<p>Two details that confuse people:</p>
+<ul>
+<li>The time of a step, <code>actual time=0.025..478.334</code>, is until its first row and until its last, in milliseconds. It includes the steps below it, like cost and pages.</li>
+<li><code>rows=9.93</code> can be a fraction because it is an average over the loops. Before PostgreSQL 18 it was rounded: you would have read 10. And before 18 you had to ask for the pages: <code>EXPLAIN (ANALYZE, BUFFERS)</code>.</li>
+</ul>
+<p>The {{plan reading lab|#t-lab}} has eight more plans to practise on.</p>
+</section>
+</div></div>
+
+<section id="qp-real">
+<h2>In a real system</h2>
+<div class="qp-ml"><div class="k">You load a table and query it at once</div>
+<p>Your evaluation job writes its results into a new table, <code>eval_results</code>: 750,000 rows, five runs of 150,000 answers each. The next line of the script asks for one run, only the chats with model 2:</p>
+<pre class="qp-code">@@OUT evals|sql@@;</pre>
+<p>Nobody has sampled the new table yet. The planner knows only the size of the file, 4,778 pages. From the types of the columns it guesses that 113 rows fit on a page, so 4,778 × 113 = 539,914 rows. (In truth 157 fit.) And for a column that it knows nothing about it assumes 200 different values, a number fixed in the server: 539,914 ÷ 200 = 2,700 rows for run 3. There are 150,000.</p>
+<div class="tw"><table class="qp-t"><thead><tr><th></th><th class="n">rows of run 3, expected</th><th>join</th><th class="n">pages visited</th></tr></thead><tbody>
+<tr><td>right after loading</td><td class="n">2,700</td><td>nested loop, 150,000 walks</td><td class="n">604,778</td></tr>
+<tr class="on"><td>after <code>ANALYZE eval_results;</code></td><td class="n">150,025</td><td>hash join</td><td class="n">12,907</td></tr>
+</tbody></table></div>
+<p>The 604,778 are the 4,778 pages of the new table, and 4 for each of the 150,000 walks: 3 of the index on <code>chats (id)</code> and 1 of the table. PostgreSQL has a helper, autovacuum, that runs ANALYZE by itself when enough rows have changed (by default 50 plus 10% of the table). It also fills what you ordered with <code>CREATE STATISTICS</code>. But it looks only about once a minute, and your script is faster. (For this test we had switched it off.) So <b>after loading many rows, run <code>ANALYZE</code> yourself.</b> The same happens to a table that has grown a lot since its last sample.</p></div>
+<div class="qp-ml"><div class="k">You did not write the SQL</div>
+<p>A library that turns Python objects into SQL (an ORM, such as SQLAlchemy), or a language model, gives you a query that returns the right rows. It does not tell you how many pages it visits. <code>EXPLAIN</code> does, and without ANALYZE it does not even run the query. Make it a habit for every generated query on a large table: look for a <code>Seq Scan</code> on a big table, and for large numbers of rows where you expect few. Such a scan is a reason to look, not a fault: the better plan of our puzzle has one.</p></div>
+<div class="qp-ml"><div class="k">EXPLAIN ANALYZE really runs the statement</div>
+<p>Also a DELETE. If you want the plan and not the damage, put it into a transaction and take it back:</p>
+<pre class="qp-code">BEGIN;
+EXPLAIN (ANALYZE) DELETE FROM eval_results WHERE run_id = 3;   <span class="c">-- deletes 150,000 rows</span>
+ROLLBACK;                                                      <span class="c">-- and takes it back</span></pre>
+<p>We tried it: 600,000 rows between the two lines, 750,000 after ROLLBACK. Do not do this lightly on a system in use. Until the ROLLBACK, others who want to change these rows have to wait. What BEGIN and ROLLBACK promise is {{lesson 9, Transactions and isolation|n:3ef5c17b0d0d8155aa64ddeb09da144e}}.</p></div>
 </section>
 
-<section id="rd-s4">
-<h2>4. Why estimates go wrong</h2>
-<div class="s3sp"><div class="s3L">
-<p>Every misestimate on this page comes from one of four places. In each, the planner did the arithmetic right on an assumption the data broke.</p>
-<ol>
-<li><b>Independence.</b> Conditions on two columns are multiplied as if unrelated. GB is 7% of users and London about 2.3% of all users, so the planner computes 0.07 &times; 0.023 &times; 100,000, about 160 rows, when every London user is British and the truth is 2,294. Fix: extended statistics (section 3), or, when the columns are really one fact, one column.</li>
-<li><b>Joins.</b> Errors multiply up the tree, and Postgres keeps no statistics about join results. For an equality join it estimates rows(A) &times; rows(B) / max(distinct values on each side), assuming every value on the smaller side finds partners. A 10 times error at the bottom of a three-join plan can be 1,000 times at the top. Leis and colleagues built the Join Order Benchmark (113 queries over 21 tables of real IMDb data) to measure this in five systems: "all estimators routinely produce large errors", misestimates "by a factor of 1000 or more" were routine, and the systematic tendency is to underestimate ({{PVLDB 2015|https://www.vldb.org/pvldb/vol9/p204-leis.pdf}}). Underestimates are the dangerous direction: an overestimate wastes a little memory, an underestimate picks an algorithm meant for small inputs, usually a nested loop that blows up.</li>
-<li><b>Expressions, patterns and functions.</b> <code>WHERE lower(email) = ...</code> or <code>WHERE created_at::date = ...</code> have no statistics, so the planner uses its fixed guesses. <code>LIKE 'Chat 123456%'</code> is estimated from the histogram plus a guess for the rest of the pattern: 100 rows against 1 real, the overestimate that makes section 7's search slow. An index on the expression gives the planner statistics as well as a fast path; <code>CREATE STATISTICS</code> on a single expression (PostgreSQL 14 and later) collects the statistics without maintaining an index. Sargability, the rule that an index helps only when the column is left bare, is the parent's Query plans case 3.</li>
-<li><b>Unknown parameters.</b> A plan made before the value is known must guess: a generic plan for <code>WHERE org_id = $1</code> uses the average share of a non-common value, 290 rows, which for the one organisation owning half the table is wrong by 6,897 times. Section 10 measures what follows.</li>
-</ol>
-</div><div class="s3R"><div class="s3side"><div class="fig" id="rd-err-card"><h4>Five estimates from this database: the gap between the dot the planner believed and the dot that happened</h4>
-<div id="rd-err"></div>
-<p class="small mute">Rows on a log scale. Independence: users in GB and London, estimated 165, actual 2,294. Pattern: titles <code>LIKE 'Chat 123456%'</code>, 100 against 1. Stale statistics: after a bulk load, 9,100 against 899,110. Join: London users joined to their chats (the Plan reading lab), 1,580 against 22,364. Unknown parameter: the generic plan for the enterprise organisation, 290 against 2,000,231, off by a factor of 6,897.</p></div></div></div></div>
-<div class="co key"><div class="t">The habit that finds all four</div>Run <code>EXPLAIN (ANALYZE, BUFFERS)</code>, walk the plan from the bottom and compare <code>rows=</code> (estimated) with <code>actual rows=</code> &times; <code>loops</code> at each node. The lowest node where they differ by more than about 10 times is where the plan went wrong; everything above it was planned for the wrong input. Section 6 steps through a real plan this way.</div>
+<section id="qp-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> read a plan from the deepest step up, find the step where the estimate broke, and explain the choice of a join.</p>
+<p><b>The puzzle, answered.</b> <i>What did the server not know?</i> That everybody in New York and Los Angeles is in the United States. It multiplied the shares, expected 14,387 users instead of 36,034, and so 143,870 chats instead of 358,315. For so few chats, one walk per chat looked cheaper than one pass over all messages. With statistics about the two columns together it expected 36,450 users and chose the one pass, a hash join: each table once, 167,375 pages, and 13,906 temporary ones.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<div class="tw"><table class="qp-t"><tbody>
+<tr><td><b>1 The query plan</b></td><td>A tree of steps that hand rows up. Read it from the deepest step. Two brackets: estimated, then actual.</td></tr>
+<tr><td><b>2 Cost</b></td><td>A price from pages and rows: 1,177 + 1,000 + 250 = 2,427 for one scan of <code>users</code>. The cheapest whole plan wins. A price is not a time.</td></tr>
+<tr><td><b>3 Statistics</b></td><td>From a sample of 30,000 rows: common values with their shares, the number of different values, a histogram. Berlin: 3,633 estimated, 3,632 true.</td></tr>
+<tr><td><b>4 The independence assumption</b></td><td>Two shares are multiplied. Wrong when one column decides the other: 221 for 3,632. Repair: CREATE STATISTICS, then ANALYZE.</td></tr>
+<tr><td><b>5 Nested loop join</b></td><td>For each outer row, look up its partners. Work grows with the outer rows.</td></tr>
+<tr><td><b>6 Hash join</b></td><td>One table into a dict, the other read once. In our test about the same pages for 1 user as for 10,000. A dict that does not fit spills.</td></tr>
+<tr><td><b>7 Merge join</b></td><td>Two sorted inputs side by side. No dict, and the result is sorted.</td></tr>
+<tr><td><b>8 Reading EXPLAIN ANALYZE</b></td><td>Pages, first wrong estimate, rows thrown away, loops, spills. Rows and time are per loop.</td></tr>
+</tbody></table></div>
+<p class="qp-slogan">It guesses how many rows, then takes the cheapest way.</p>
+<p><b>Which join fits?</b></p>
+<div class="tw"><table class="qp-t"><thead><tr><th>what you have</th><th>join</th><th>what goes wrong</th></tr></thead><tbody>
+<tr><td>few outer rows, and an index on the inner table</td><td>nested loop</td><td>there are many more outer rows than expected</td></tr>
+<tr><td>many rows, joined with =, and one side fits into memory</td><td>hash join</td><td>the dict does not fit: it spills</td></tr>
+<tr><td>two large inputs that already come sorted</td><td>merge join</td><td>they are not sorted: sorting has to be paid first</td></tr>
+</tbody></table></div>
+<p>The server chooses the join. Your part is the indexes and the statistics.</p>
+<details class="qp-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="qp-t"><tbody>
+<tr><td>planner</td><td>the part of the server that chooses the plan; also called the optimizer</td></tr>
+<tr><td>estimated rows, actual rows</td><td>the guess before the run; the count during it, per loop</td></tr>
+<tr><td>loops</td><td>how often a step ran</td></tr>
+<tr><td>ANALYZE</td><td>the command that takes the sample. <code>EXPLAIN (ANALYZE)</code> is something else: it runs the query</td></tr>
+<tr><td>selectivity</td><td>the usual word for the share of rows that a condition keeps</td></tr>
+<tr><td>cardinality</td><td>the usual word for a number of rows</td></tr>
+<tr><td>histogram</td><td>cuts through a sorted column with equally many rows between them</td></tr>
+<tr><td>extended statistics</td><td>statistics about several columns together</td></tr>
+<tr><td>outer, inner</td><td>in a nested loop: the side gone through once; the side asked again for each row</td></tr>
+<tr><td>work_mem, spill</td><td>memory that one sort or dict may use; what happens when it is not enough: temporary files</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> You can now say what a plan does and where it went wrong. In real life it begins earlier: somebody says "the app is slow", and you do not even know which query. Lesson 6, Fixing a slow query, goes from there to the repair, and measures again.</p>
 </section>
+
+<section id="qp-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="qp-qa"><summary>How does the database choose a plan?</summary><p>It lists possible plans: ways to read each table, orders and methods to join them. For each it estimates the number of rows at every step, from statistics that were made from a sample. From rows and pages it works out a cost, and it takes the plan with the lowest total (with a LIMIT, only the part up to the last row needed counts). It does not try the plans out. So the choice is as good as the estimates.</p></details>
+<details class="qp-qa"><summary>Why did it ignore my index?</summary><p>First, maybe it was right: if the condition keeps rows on most pages, a scan is cheaper, and a condition with a function around the column needs an index on that function ({{lesson 4|n:3cd5c17b0d0d8102bc1fd11b22606e1a}}). Second, it may be wrong about the rows. Run <code>EXPLAIN (ANALYZE)</code> and compare estimated with actual rows at that step. If they are far apart, look at the statistics: a freshly loaded table without ANALYZE, or two conditions that belong together. Third, the prices: with the default, a jump costs four times a page read in order, which may not fit your disk.</p></details>
+<details class="qp-qa"><summary>Nested loop, hash or merge join: when?</summary><p>Nested loop: few outer rows and an index on the inner table; it starts at once and touches only what it needs. Hash join: many rows, joined with =; both tables are read once, no index needed, but the dict should fit into memory. Merge join: both inputs large and already sorted, for example from indexes. In our tables the nested loop won for 100 users and lost for 1,000.</p></details>
+<details class="qp-qa"><summary>Estimated 200 rows, got 4,000: what do you do?</summary><p>Find the deepest step where the two part; the steps above only inherit it. Then ask why. Old or missing statistics: ANALYZE. Two conditions on columns that belong together, such as city and country: CREATE STATISTICS on both, then ANALYZE. Then run it again and see if the plan changed. If it did not, this estimate was not what decided the plan. If it did, look at pages and time: right estimates give the lowest price, usually but not always the quickest plan.</p></details>
+<details class="qp-qa"><summary>After a fix, the plan's cost doubled. Did you make it worse?</summary><p>Not necessarily. The cost is a price for the rows that the planner expects. If it now expects the right, larger number, the price goes up, although the plan is better. Compare pages and time before and after, not the two costs.</p></details>
+<details class="qp-qa"><summary>What is the difference between EXPLAIN and EXPLAIN ANALYZE?</summary><p>EXPLAIN shows the plan with estimates and does not run the query. EXPLAIN ANALYZE runs it and adds actual rows, loops, times and pages. So for INSERT, UPDATE and DELETE it really changes the data: put it between BEGIN and ROLLBACK, and mind the locks.</p></details>
+<p class="qp-src">Everything measured here ran on PostgreSQL 18.7 with 128 MB of shared buffers, one process per query and the default prices, on the course's generated tables; the script and its output are in the page's <code>src/lesson5/</code>. Reading plans: {{PostgreSQL 18, Using EXPLAIN|https://www.postgresql.org/docs/18/using-explain.html}}; what ANALYZE stores: {{Statistics Used by the Planner|https://www.postgresql.org/docs/18/planner-stats.html}}; estimates by hand: {{Row Estimation Examples|https://www.postgresql.org/docs/18/row-estimation-examples.html}}; the joins: {{Planner/Optimizer|https://www.postgresql.org/docs/18/planner-optimizer.html}}; when ANALYZE runs by itself: {{Automatic Vacuuming|https://www.postgresql.org/docs/18/runtime-config-autovacuum.html}}.</p>
+</section>
+</div>

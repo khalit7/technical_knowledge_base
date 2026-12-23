@@ -1,6 +1,21 @@
-# Source: Query planning and performance
+# Source: The query planner
 
-Child page #4 of Topic: databases. Built 2026-10-04. `sh build.sh` writes `../index.html`.
+Child page #4 of Topic: databases. Built 2026-10-04. `bash build.sh` writes `../index.html`.
+
+## Rebuilt as lesson 5 of the databases course (2026-12-23)
+The page is now "The query planner". Plan: `lesson_plan.md`; terms and their first definitions: `terms.json`.
+- **Reading** (new, ids `qp-*`): `20_read_a` (start, 1 query plan, 2 cost, 3 statistics), `b` (4 independence, 5 nested loop, 6 hash join, 7 merge join), `c` (the puzzle solved, 8 reading EXPLAIN ANALYZE, real system, summary, interview). CSS `03_qp_css.html`; figures `51_js_qp_figs.js` on `50_js_qp_data.js` (generated).
+- **Advanced** (`30_tab_adv_a` to `z`): the whole earlier Reading, sections 1 to 11 now A1 to A11, every id kept, CSS moved from `#t-read` to `#t-adv`; its scripts sit between `21z_js_adv_on.js` and `49_js_adv_off.js`. Corrected: counters after a restart, the 100-row floor of LIKE, the generic plan's 290 rows, join orders, HOT updates, what can run in parallel, pg_upgrade and extended statistics, version 19 (JIT, plan advice, NOT IN), the weekly report after the fix; documentation links pinned to `/docs/18/`. Measurements on 16.2 keep their label. A7 to A10 are for lesson 6.
+- **Plan reading lab**: `32_tab_lab.html`, `52_js_lab.js`, its eight plans rerun on 18.7 (`lesson5/lab.py`). The scene of A6 keeps the 16.2 record (`QPD.lab`).
+- **Data**: `lesson5/measure.py` (its own server on port 55405, a fresh copy of the world's big template, about two minutes, copy deleted at the end) writes `lesson5/l5.json`; `lesson5/build_data.py` (run by `build.sh`) writes the figures' data and puts the recorded plans into the text; `lesson5/check_numbers.py` works the numbers out again and greps for the corrections.
+- **Which statistics**: "before" is the template's; "after" puts the shares of the world's recorded run back (`pg_restore_attribute_stats`), so 3,547 and 24,247 repeat. The share of Los Angeles (12,203) is not in the world's run; it comes from a sample that `measure.py` drew, pinned so that 36,450 users and the price 396,703.35 repeat. Our own ANALYZE is stored beside it.
+- **The hash join's price curve** (`curve`): 23 points, nearly flat with one step between 150,250 and 154,130 chats, where the planner begins to price a spill; the figure draws the 22 points up to 366,260.
+- **The puzzle's control** (`right`): with the statistics on (city, country) and the true numbers of different chats and users set by hand, the planner still takes the hash join (396,360 against 524,910). The first draft's puzzle (New York alone, both senders) failed this test: it goes back to the nested loop (366,059 against 432,635); an aside says so. Users and chats alone failed another: after the repair fewer pages, but slower in memory.
+- **Checks**: `test_page.mjs` covers all tabs; `check_stages.mjs` the Advanced tab.
+- **Length** (audit, 230 words a minute): Reading 31 + 6 min; Advanced 48 + 11; lab 2; Further reading 4.
+- **Departures**: no 3D stage in Reading (each idea is flat). The puzzle needs two statements (CREATE STATISTICS and ANALYZE), not one.
+
+The sections below describe the page before this rebuild; "Reading" there is Advanced here.
 
 ## Layout (rebuilt 2026-10-24 to the teaching contract)
 - `parts/`: 01_head (shared CSS, from the root), 10_header (title, subtitle with the measured reading time, tabs: Reading, Plan reading lab, Further reading), `20_read_a` (styles, nav, the idea in one screen: core sentence, hero, you need, new terms, closed one-screen table; section 1) to `20_read_i` (sections 10, 11, in production, the closed learned-optimizers block), `20_read_z` (closes the tab).
@@ -68,3 +83,6 @@ The core grew by about five minutes, all of it step lists: Fig. 1's five steps c
 
 ## Ledger, 2026-11-06
 421 units: core 371, depth 31, fat 19; `python3 html_utils/ledger.py check` problems 0. Four keys re-pointed (the hunch's share, now "2.4%" stated with the 2.5% gain; the hero's numbers now in Fig. 1's steps; the Further reading card for Analytics, whose quoted minutes change); two units added (Fig. 2's walk of the three paths; the one matching chat).
+
+## Review as lesson 5 of the databases course (2026-12-23)
+Six rounds, each with a new newcomer model and one expert who ran the statements on a server of its own; the reports are in `review/`. "The puzzle solved" stood at 3 in rounds 2 to 6 and section 8 at 3 in round 6, the first round in which the reader was given the plan that a script draws there (its actual rows had also been cut off at the right edge of the drawing). After a last repair (every sum comes out from the numbers shown; the plan's words explained before it) the expert found nothing to change, and another new reader, asked about these two parts only, worked out every sum, explained the argument rightly and gave both a 4 (closed asides of the puzzle: 3).

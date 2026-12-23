@@ -1,35 +1,9 @@
-// ---- Reading: static and stepped figures (crash recovery stepper, RUM triangle, heap against clustered, composite index order) ----
+// ---- Reading: static and stepped figures (RUM triangle, heap against clustered, composite index order) ----
 (function(){
   const $=id=>document.getElementById(id),T=RD.t,A='var(--acc)',L='var(--line)',M='var(--mute)',S='var(--soft)';
   const rect=(x,y,w,h,o)=>{o=o||{};return '<rect x="'+(+x).toFixed(1)+'" y="'+(+y).toFixed(1)+'" width="'+Math.max(1,w).toFixed(1)+'" height="'+(+h).toFixed(1)+'" rx="'+(o.rx==null?4:o.rx)+'" fill="'+(o.fill||S)+'" stroke="'+(o.stroke||L)+'" stroke-width="'+(o.sw||1)+'"'+(o.dash?' stroke-dasharray="4 3"':'')+'/>'};
   const line=(x1,y1,x2,y2,c,w,mk)=>'<line x1="'+x1.toFixed(1)+'" y1="'+y1.toFixed(1)+'" x2="'+x2.toFixed(1)+'" y2="'+y2.toFixed(1)+'" stroke="'+(c||L)+'" stroke-width="'+(w||1)+'"'+(mk?' marker-end="url(#'+mk+')"':'')+'/>';
   const mark=(id,c)=>'<marker id="'+id+'" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="'+c+'"/></marker>';
-
-  // ---- 1. Crash recovery stepper (A4): the WAL from the redo point to the end, the replay cursor, the printed log ----
-  if($('rd-crash-card')){
-    const C=SE.m1.crash,lines=C.log.filter(l=>!/listening on|starting PostgreSQL/.test(l)).map(l=>l.replace(/^LOG:\s+/,''));
-    const redo=(lines.find(l=>/redo starts at/.test(l))||'').replace(/.*redo starts at /,''),end=(lines.find(l=>/invalid record length at/.test(l))||'').replace(/.*invalid record length at ([0-9A-F/]+).*/,'$1');
-    const HL=[/interrupted|not properly shut down/,/redo starts/,/redo starts|redo done/,/invalid record|redo done/,/checkpoint starting|checkpoint complete|ready to accept/];
-    const N=40,fpi=i=>(i*7)%5!==0; // illustrative mix: most records here carried page images
-    function draw(k){const el=$('rd-crash-svg'),W=RD.width(el),H=150,x0=8,x1=W-8,bw=x1-x0;let b='<defs>'+mark('rd-cr-a',A)+'</defs>';
-      b+=T(x0,16,k===0?'pg_control: "in production", not shut down cleanly':'WAL, '+FMTK(C.wal_bytes)+' after the checkpoint',{fs:11.5,w:600,fill:k===0?'var(--bad)':'var(--ink)'});
-      const y=40,h=26,cur=k<=0?-1:k===1?0:k===2?Math.round(N*0.55):N;
-      for(let i=0;i<N;i++){const x=x0+bw*i/N,w=bw/N-1.5,done=i<cur;b+=rect(x,y,w,h,{rx:1,fill:done?(fpi(i)?'var(--c2)':'var(--c3)'):'var(--bg)',stroke:done?'none':L})}
-      if(k>=3)b+=rect(x1-4,y-4,4,h+8,{rx:0,fill:'var(--bad)',stroke:'none'});
-      if(cur>=0&&k<4){const cx=x0+bw*Math.min(cur,N)/N;b+=line(cx,y-14,cx,y-2,A,2.4,'rd-cr-a')}
-      b+=T(x0,y+h+16,'redo starts '+redo,{fs:11,fill:k===1?A:M,w:k===1?600:400});
-      b+=T(x1,y+h+16,'end '+end,{a:'end',fs:11,fill:k===3?'var(--bad)':M,w:k===3?600:400});
-      // data files row
-      const py=y+h+34,np=Math.max(8,Math.min(30,Math.floor(bw/22))),rebuilt=k<2?0:k===2?Math.round(np*0.55):np;
-      b+=T(x0,py+11,'data files',{fs:11,fill:M,w:600});
-      for(let i=0;i<np;i++){const px=x0+70+i*((bw-70)/np);b+=rect(px,py,(bw-70)/np-3,14,{rx:2,fill:i<rebuilt?(k===4?'var(--good)':A):'var(--bg)'})}
-      b+=T(x0,py+34,k===4?'end-of-recovery checkpoint wrote 1,015 pages; open for connections':k>=2?'pages rebuilt in the buffer pool from page images and deltas':'pages on disk may be stale or torn',{fs:11,fill:k===4?'var(--good)':M});
-      el.innerHTML=RD.svg(W,H,b,'The WAL from the redo point to the end of the log, with the replay cursor and the data pages being rebuilt');
-      $('rd-crashlog').innerHTML=lines.map(l=>{const e=RD.esc(l);return HL[k].test(l)?'<span class="on">'+e+'</span>':e}).join('\n')}
-    const FMTK=v=>FMT.n(Math.round(v/1024))+' kB';
-    const A1=RD.anim({card:'rd-crash-card',ctl:'rd-crash-ctl',n:5,draw,ms:4200,label:'Recovery step',list:'rd-crash-steps'});
-    RD.onResize(()=>A1.redraw());
-  }
 
   // ---- 2. RUM triangle (A7): qualitative placement from this page's measurements ----
   const P=[['B-tree',.62,.08,.30,'3 pages a read'],['+ covering index',.82,.03,.15,''],['LSM, leveled',.22,.42,.36,'1.10x space'],['LSM, tiered',.12,.70,.18,'1.71x space'],['BRIN',.10,.18,.72,'73.7 kB for 10M rows'],['no index',.02,.49,.49,'reads every page']];

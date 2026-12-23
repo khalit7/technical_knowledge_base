@@ -6,12 +6,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(path.resolve(here, '../../../../../html_utils/package.json'));
-// (SQL and data modelling: adapted from Query planning and performance; six stages and two 2D animations; the scenes' numbers are checked against the page's data and the step lists)
+// (SQL and data modelling: adapted from Query planning and performance; three stages since lessons 2 and 3 took A4 to A11; the scenes' numbers are checked against the page's data and the step lists)
 const puppeteer = require('puppeteer');
 const file = 'file://' + path.resolve(here, '../index.html'), shots = process.argv[2] || path.resolve(here, '../.shots');
-const STAGES = ['stg-hero', 'stg-join', 'stg-grp', 'stg-win'];
+const STAGES = ['stg-hero', 'stg-join', 'stg-grp'];
 // [card, controls, {mode: step list}, mode buttons, data attribute]
-const ANIMS = [['rd-rec-card', 'rd-rec-ctl', { walk: 'sx-rec' }, null, null], ['rd-q-card', 'rd-q-ctl', { long: 'sx-q-long', timeout: 'sx-q-timeout', quick: 'sx-q-quick' }, 'rd-q-mode', 'm']];
+const ANIMS = [];
 const MODES = {};
 const WIDGETS = [];
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -87,22 +87,16 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
       await audit(`${card} ${m}`);
     }
   }
-  { const r = await p.evaluate(() => { const out = [], C = window.CHK; if (!C || !C.hero || !C.join || !C.grp || !C.norm || !C.ec || !C.rec || !C.queue) return ['no CHK'];
+  { const r = await p.evaluate(() => { const out = [], C = window.CHK; if (!C || !C.hero || !C.join || !C.grp) return ['no CHK'];
       const eq = (n, a, b) => { if (JSON.stringify(a) !== JSON.stringify(b)) out.push(n + ' ' + JSON.stringify(a) + ' expected ' + JSON.stringify(b)) };
       const H = C.hero; eq('hero users', H.users, 50); eq('hero chats', H.chats, 200); eq('hero pairs', H.pairs, 10000); eq('hero on', H.on, 200); eq('hero kept', H.kept, 90); eq('hero groups', H.groups, [['free', 47], ['pro', 37], ['team', 6]]);
       eq('join counts', C.join.count, [15, 3, 5, 4, 6, 3, 2, 1, 0]); eq('anti with a NULL market', C.join.anti_null, 2);
       eq('group sums', C.grp.groups, [{ role: 'user', n: 8, sum: 477 }, { role: 'assistant', n: 8, sum: 3826 }]); eq('user running', C.grp.run[0], [103, 204, 223, 239, 283, 310, 400, 477]);
-      eq('norm', [C.norm.N, C.norm.K, C.norm.BUG, C.norm.chats, C.norm.lonely], [59, 5, 22, 7, 6]); eq('ec steps', C.ec.steps, 7);
-      eq('rec', [C.rec.n, C.rec.ids[0], C.rec.ids[1], C.rec.ids[2], C.rec.ids[14], C.rec.ids[15], C.rec.stretches], [16, 1682, 1681, 1680, 1667, 1665, 5]); eq('queue stretches', C.queue, { long: 4, timeout: 5, quick: 3 });
-      eq('window sum', [RD_WIN.vals.sum[0], RD_WIN.vals.sum[1], RD_WIN.vals.sum[2], RD_WIN.vals.sum[15]], [103, 548, 649, 4303]); eq('window avg3', [RD_WIN.vals.avg3[1], RD_WIN.vals.avg3[2], RD_WIN.vals.avg3[15]], [274, 216.3, 261]);
       // the step lists quote the scenes' and the animations' numbers
       const txt = id => document.getElementById(id).textContent, has = (id, s) => { if (!txt(id).includes(s)) out.push(id + ' lacks ' + s) };
       [['sx-hero', '10,000'], ['sx-hero', '200 dots'], ['sx-hero', 'keeps 90'], ['sx-hero', '110'], ['sx-hero', 'free 47, pro 37, team 6'], ['sx-hero', 'user 999'],
        ['sx-join', '15 rows'], ['sx-join', '3 rows'], ['sx-join', '5 rows'], ['sx-join', '4 rows'], ['sx-join', '6 rows'], ['sx-join', '2 rows'], ['sx-join', '1 row'], ['sx-join', '0 rows'],
-       ['sx-grp', '477'], ['sx-grp', '3,826'], ['sx-grp', '103, 204, 223'], ['sx-win', '103, 548, 649'], ['sx-win', '4,303'], ['sx-win', '274.0, 216.3'], ['sx-win', '261.0'], ['sx-win', '338'],
-       ['sx-norm', '59'], ['sx-norm', '54'], ['sx-norm', 'chat 22'], ['sx-norm', 'Six of the 50'], ['sx-rec', '1682'], ['sx-rec', '1681'], ['sx-rec', '1667'], ['sx-rec', '1665'], ['sx-rec', '16 rows'],
-       ['sx-q-long', '3.26 s'], ['sx-q-timeout', '0.27 s'], ['sx-q-timeout', '0.26 s']].forEach(([i, s]) => has(i, s));
-      const Q = SM_DATA.queue.scenarios; eq('queue max long', Q.long.summary.max_read_wait.toFixed(2), '3.26'); eq('queue max timeout', Q.timeout.summary.max_read_wait.toFixed(2), '0.27');
+       ['sx-grp', '477'], ['sx-grp', '3,826'], ['sx-grp', '103, 204, 223']].forEach(([i, s]) => has(i, s));
       return out });
     r.forEach(x => problems.push(`${tag}: ${x}`)); }
   await audit('end');

@@ -1,100 +1,147 @@
+<div class="s3sp"><div class="s3L">
+<section id="qp-ind">
+<h2><span class="num">4</span>The independence assumption: where the guess breaks</h2>
+<p class="qp-def"><b>Independence assumption</b>: with two conditions, the planner multiplies their shares, as if one had nothing to do with the other.</p>
+<p>Ask for users with <code>city = 'Berlin' AND country = 'Germany'</code>. The planner has a share for each column. It has nothing about the two together, so it multiplies:</p>
+<p class="qp-calc">0.036333 (Berlin) × 0.060733 (Germany) × 100,000 = 221 rows</p>
+<p>The truth is 3,632. The estimate is 16 times too low. What went wrong?</p>
+<p>Read the multiplication as a sentence: "3.6% of the users live in Berlin, and <i>of those</i>, 6% live in Germany." But of the users in Berlin, all live in Germany. The second condition removes nobody, and the planner thinks it removes 94%. Multiplying is right only if the two columns are <b>independent</b>: knowing one tells you nothing about the other.</p>
+<p>For our puzzle, the planner first adds the shares of the two cities, which is right: nobody lives in both. Then it multiplies with the United States, which is wrong:</p>
+<p class="qp-calc">0.239267 (New York) + 0.119833 (Los Angeles) = 0.3591<br>0.3591 × 0.400633 (United States) × 100,000 = 14,387 rows; true: 36,034</p>
+<p>The drawing shows it as an area. <b>This is what the server did not know: that everybody in these two cities is in the United States.</b></p>
+<h3>The repair: statistics about two columns</h3>
+<pre class="qp-code">CREATE STATISTICS users_place (dependencies) ON city, country FROM users;
+ANALYZE users;</pre>
+<p>These are the two statements of the opening. The first one only places an order: look at these two columns together (<code>dependencies</code> is the kind that notes "this column decides that one"). The second takes a new sample and fills it in. Neither blocks reading or writing. (ANALYZE alone does not help: we tried it, and the estimate for Berlin and Germany was 224, no better than before.) PostgreSQL calls these <b>extended statistics</b>.</p>
+<p>In the sample the server now checks: do rows with the same city also have the same country? They all do. So it notes "the city decides the country", and from then on it uses only the share of the city:</p>
+<div class="tw"><table class="qp-t"><thead><tr><th>users with</th><th class="n">estimated before</th><th class="n">after</th><th class="n">true</th></tr></thead><tbody>
+<tr><td>Berlin and Germany</td><td class="n">221</td><td class="n">3,547</td><td class="n">3,632</td></tr>
+<tr class="on"><td>New York or Los Angeles, and United States</td><td class="n">14,387</td><td class="n">36,450</td><td class="n">36,034</td></tr>
+<tr><td>Paris and Germany</td><td class="n">173</td><td class="n">3,077</td><td class="n">0</td></tr>
+</tbody></table></div>
+<p class="small">3,547 and not 3,633, because ANALYZE drew a new sample: this time 1,064 of the 30,000 were in Berlin. Run it yourself and you get slightly different numbers again.</p>
+<p><b>What still fails.</b> Look at the last line. Nobody lives in Paris and in Germany, and the estimate got worse. "The city decides the country" lets the planner ignore the country, also when it does not fit the city. If your queries ask for such pairs, order the other kind: a list of the most common <i>pairs</i>, like the list of section 3 (mcv is short for most common values).</p>
+<pre class="qp-code">CREATE STATISTICS users_pairs (mcv) ON city, country FROM users;
+ANALYZE users;</pre>
+<p>On a copy of the table it estimated 1 row for Paris and Germany, and 3,590 for Berlin and Germany. If you name no kind, you get all of them.</p>
+<p>"The city decides the country" also helps only with <code>=</code> and <code>IN</code>, and only with values written in the query, not with another column, as in <code>WHERE users.city = offices.city</code>. Write <code>city LIKE 'New Yor%'</code>, and the planner multiplies as before. We tried it with a new sample: 0.237667 × 0.3985 × 100,000 = 9,471 expected, 23,958 true. The note says which country belongs to one exact city, and a pattern is not one city.</p>
+<div class="qp-chk"><b>Check yourself.</b> A table of model calls has the columns <code>provider</code> and <code>model</code>. 20% of the calls go to provider A, and its model A1 has 10% of all calls. What does the planner expect for provider A and model A1, and what is true?<details><summary>Answer</summary><p>It expects 0.20 × 0.10 = 2% of the calls. True is 10%, because every call to A1 goes to provider A. Five times too low.</p></details></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="qp-ttl">New York and Los Angeles in the United States, as areas</div>
+<div class="qp-fig" id="qp-area1"></div>
+<div class="qp-fig" id="qp-area2"></div>
+<p class="qp-cap">Each square is all 100,000 users, and its left part the 40% in the United States. Orange: the users in New York or Los Angeles. Top: the planner spreads them over all countries, and only the dark corner, 14.4%, counts. Bottom: they are all in the United States, so 36% count.</p>
+</div></div></div></div>
 
-<div class="s3sp"><div class="s3R"><div id="stg-scan"></div></div><div class="s3L">
-<section id="rd-s2">
-<h2>2. How the planner prices a plan</h2>
-<p>A <dfn>cost</dfn> is a number in arbitrary units, not milliseconds: reading one 8 KB page as part of a sequential run costs <b>1.0</b> (<code>seq_page_cost</code>), a page reached by jumping to it <b>4.0</b> (<code>random_page_cost</code>), handling a row 0.01, an index entry 0.005, evaluating one operator such as <code>&lt;=</code> 0.0025 ({{Planner cost constants|https://www.postgresql.org/docs/current/runtime-config-query.html#RUNTIME-CONFIG-QUERY-CONSTANTS}}). Random is only 4 times sequential, when on a spinning disk it is closer to 100, because the default assumes most random reads come from memory: random access "is normally much more expensive than four times sequential access", says the documentation (section 9 comes back to this).</p>
-<details class="dp"><summary>Every cost constant and its default <span class="mute">(reference)</span></summary><div class="b"><div class="tw"><table>
-<thead><tr><th>Setting</th><th class="num">Default</th><th>What it prices</th></tr></thead>
-<tbody>
-<tr><td><code>seq_page_cost</code></td><td class="num">1.0</td><td>One page read as part of a sequential run</td></tr>
-<tr><td><code>random_page_cost</code></td><td class="num">4.0</td><td>One page read by jumping to it (an index lookup)</td></tr>
-<tr><td><code>cpu_tuple_cost</code></td><td class="num">0.01</td><td>Handling one row</td></tr>
-<tr><td><code>cpu_index_tuple_cost</code></td><td class="num">0.005</td><td>Handling one index entry</td></tr>
-<tr><td><code>cpu_operator_cost</code></td><td class="num">0.0025</td><td>Evaluating one operator, such as <code>=</code> or <code>&lt;=</code>, once</td></tr>
-<tr><td><code>parallel_setup_cost</code>, <code>parallel_tuple_cost</code></td><td class="num">1000, 0.1</td><td>Starting parallel workers; passing one row from a worker to the leader</td></tr>
-<tr><td><code>effective_cache_size</code></td><td class="num">4 GB</td><td>Not a cost: how much of the data the planner may assume is cached, used when pricing repeated index reads</td></tr>
-</tbody></table></div></div></details>
-<h3>A sequential scan, priced by hand</h3>
-<p><code>SELECT * FROM users WHERE id BETWEEN 5001 AND 25000</code>. The catalogue (<code>pg_class</code>) says <code>users</code> occupies <b>1,280 pages</b> and holds <b>100,000 rows</b>. A sequential scan reads every page and checks two comparisons (<code>&gt;=</code> and <code>&lt;=</code>) on every row:</p>
-<div class="fm"><div class="eq">cost = 1,280 &times; 1.0 + 100,000 &times; (0.01 + 2 &times; 0.0025) = 1,280 + 1,500 = 2,780</div></div>
-<p>EXPLAIN prints exactly <code>Seq Scan on users (cost=0.00..2780.00 ...)</code>: startup cost 0, total cost 2,780. Startup cost matters when a Limit only wants the first few rows; the hero's slow search turns on exactly that.</p>
-<h3>An index scan: pages depend on physical order</h3>
-<p>An index scan pays for the index pages and entries it reads, then one table page fetch per matching row, unless consecutive matches sit on the same page. How often they do depends on the column's <dfn>correlation</dfn>, measured by <code>ANALYZE</code>: <code>messages.id</code> has 1.00 (messages were inserted in id order), <code>users.id</code> -0.03 (no useful order) <span class="meas">measured</span>. The planner estimates heap pages two ways and interpolates by correlation squared: with no correlation, the Mackert and Lohman approximation of how many distinct pages <i>N</i> random fetches touch in a table of <i>T</i> pages, about 2<i>TN</i>/(2<i>T</i>+<i>N</i>) when the table fits in cache, each at <code>random_page_cost</code>; with perfect correlation, the matching fraction of the table read nearly sequentially ({{costsize.c, cost_index|https://github.com/postgres/postgres/blob/REL_16_2/src/backend/optimizer/path/costsize.c}}). A <b>bitmap scan</b> sits between the two: it sorts the matching row addresses by page and visits each page once, priced between random and sequential by how much of the table it touches.</p>
-<p>Fig. 2 runs the three paths on the same range, <code>id BETWEEN 5001 AND 25000</code> on <code>users</code>, with the costs EXPLAIN printed and the pages and times measured (each path forced in turn).</p>
-<ol class="sx" id="sx-scan">
-<li><b>The table and its index.</b> <code>users</code>: 100,000 rows in 1,280 pages of 8 KB (each tile in the figure is 4 pages). Its primary-key index <code>users_pkey</code> is a root page over 276 leaf pages, ids in order. The query wants 20,000 rows.</li>
-<li><b>Seq Scan: every page once, in order.</b> 1,280 sequential pages at 1.0 plus 100,000 rows checked: cost 2,780. Measured: 1,280 pages, 5.4 ms, whatever the range.</li>
-<li><b>Index Scan: descend, then jump for every row.</b> From the root to the leaves that hold the range (about a fifth of the 276), then one table fetch per matching row. With correlation -0.03 the planner expected consecutive ids on scattered pages; in fact these rows sit on 315 pages in long runs (where they sit, and where each jump lands, is drawn for illustration), so the scan fetches the same pages again and again: 19,460 page visits, cost 5,733, 3.4 ms.</li>
-<li><b>Bitmap Heap Scan: collect, sort by page, read each page once.</b> The index hands over 20,000 row addresses; a bitmap sorts them by page; each of the 315 pages is read once in physical order. 375 pages with the index's, cost 2,003, 2.4 ms: the cheapest by both measures, and the planner's choice.</li>
-<li><b>Correlation 1.00: the index scan wins.</b> <code>messages</code> was inserted in id order, so 1,000,000 of its 10,000,000 rows by id sit together, one tenth of the table read as one run: the index scan touched 25,294 pages in 137 ms against 192,356 pages and 659 ms for the Seq Scan.</li>
+<div class="s3sp"><div class="s3R"><div class="s3side s3stick"><div class="card" id="qp-nl-card">
+<div class="qp-ttl">Nested loop: every user meets every chat</div>
+<div class="qp-fig" id="qp-nlf"></div>
+<div class="an-ctl" id="qp-nl-ctl"></div>
+</div></div></div><div class="s3L">
+<section id="qp-nl">
+<h2><span class="num">5</span>Nested loop join: a loop in a loop</h2>
+<p class="qp-def"><b>Nested loop join</b>: for each row of one table, look for its partners in the other.</p>
+<p>Why does a wrong number of users lead to so many more pages? Because of how the server joins. It knows three ways. Sections 5, 6 and 7 show one each, and "The puzzle solved" then answers the question. We go through each on the small tables from lesson 1: 4 users and 5 chats.</p>
+<pre class="qp-code">SELECT user_name, title FROM users JOIN chats ON chats.user_id = users.id;</pre>
+<p>The first way is what you would write in Python without thinking. Here are both tables as lists, and the loop:</p>
+<pre class="qp-code">users = [{"id": 1, "user_name": "Emma"}, {"id": 2, "user_name": "Karim"},
+         {"id": 3, "user_name": "Lucia"}, {"id": 4, "user_name": "Oskar"}]
+chats = [{"user_id": 1, "title": "Cooking rice"}, {"user_id": 1, "title": "A poem"},
+         {"user_id": 3, "title": "Welsh greetings"}, {"user_id": 2, "title": "Money back"},
+         {"user_id": 2, "title": "New chat"}]
+
+for user in users:                       <span class="c"># the outer table</span>
+    for chat in chats:                   <span class="c"># the inner table</span>
+        if chat["user_id"] == user["id"]:
+            print(user["user_name"], chat["title"])</pre>
+<div class="sxh">Step by step</div>
+<ol class="sx" id="sx-nl">
+<li><b>Emma</b> (user 1). Compare her with all 5 chats. Two match: Cooking rice, A poem.</li>
+<li><b>Karim</b> (user 2). All 5 chats again. Two match: Money back, New chat.</li>
+<li><b>Lucia</b> (user 3). All 5 again. One matches: Welsh greetings.</li>
+<li><b>Oskar</b> (user 4). All 5 again, and no match. 4 × 5 = 20 comparisons in all, for 5 results.</li>
 </ol>
+<p>With 100,000 users and a million chats this would be 100 billion comparisons. But with an index on <code>chats (user_id)</code> the inner loop disappears: for each user, one walk through the index goes straight to that user's chats. Here, 4 walks instead of 20 comparisons.</p>
+<p><b>The outer table</b> is gone through once. <b>The inner side</b> is asked again for every outer row; in a plan, that is what <code>loops</code> counts. (Of the two steps under a <code>Nested Loop</code>, the first printed is the outer one. The server chooses it; the order in your SQL does not matter here.) So the work grows with the number of outer rows, and a nested loop is cheap <b>when there are few outer rows and an index on the inner table</b>.</p>
 </section>
 </div></div>
-<div class="s3sp"><div class="s3L">
-<section id="rd-s2b">
-<h3>The calculator: where the winner changes</h3>
-<p>The figure shows one size; the calculator beside this prices all three paths at any size with the formulas Postgres uses, so the crossovers become visible. Predict first: on <code>users</code>, at how many rows does the bitmap scan stop beating the sequential scan, and does the plain index scan ever win? Then switch to <code>messages</code>, whose rows sit in id order.</p>
-<p>What the three paths cost and took at the two default sizes:</p>
-<div class="tw"><table>
-<thead><tr><th>Query</th><th>Path</th><th class="num">Planner cost</th><th class="num">Pages touched</th><th class="num">Time</th></tr></thead>
-<tbody>
-<tr><td rowspan="3">20,000 <code>users</code> by id (correlation -0.03)</td><td>Seq Scan</td><td class="num">2,780</td><td class="num">1,280</td><td class="num">5.4 ms</td></tr>
-<tr><td>Index Scan</td><td class="num">5,733</td><td class="num">19,460</td><td class="num">3.4 ms</td></tr>
-<tr><td><b>Bitmap Heap Scan</b> (chosen)</td><td class="num">2,003</td><td class="num">375</td><td class="num">2.4 ms</td></tr>
-<tr><td rowspan="3">1,000,000 <code>messages</code> by id (correlation 1.00)</td><td>Seq Scan</td><td class="num">342,345</td><td class="num">192,356</td><td class="num">659 ms</td></tr>
-<tr><td><b>Index Scan</b> (chosen)</td><td class="num">51,384</td><td class="num">25,294</td><td class="num">137 ms</td></tr>
-<tr><td>Bitmap Heap Scan</td><td class="num">341,127</td><td class="num">21,977</td><td class="num">139 ms</td></tr>
-</tbody></table></div>
-<p class="small mute">Measured: each path forced in turn, serial plans, warm cache, best of three. "Pages touched" counts buffer hits plus reads, so the index scan pays one visit per row fetched even when the next row is on the page it just read. These 20,000 users happen to sit on just 315 of the table's 1,280 pages (it was rewritten earlier in its life), which one correlation number cannot tell the planner, and why the bitmap touched so few. The planner's ranking matched the stopwatch in both cases, and it chose an index scan for up to 6,000,000 of the 10,000,000 messages because the rows it needs sit together.</p>
-<div class="co"><div class="t">Defaults reproduce Postgres's own costs, independently</div>The calculator's formulas, transcribed from the PostgreSQL 16.2 source (<code>cost_seqscan</code>, <code>cost_index</code>, <code>index_pages_fetched</code>, <code>cost_bitmap_heap_scan</code>, <code>genericcostestimate</code>, <code>btcostestimate</code> and the histogram code), reproduce <b>150 of 150</b> figures that EXPLAIN printed (row estimates, sequential, index and bitmap costs) across 25 ranges on the two tables, to the cent (checked in <code>src/recompute.py</code>).</div>
-<div class="wall"><div class="t">What the cost model does not know</div>Whether a page is already in memory (except through <code>effective_cache_size</code>), how fast your disk is, what else is running, and anything about the data beyond its statistics. It is deliberately crude. Leis and colleagues found on real join queries that the cost model "has much less influence on query performance than the cardinality estimates" ({{How Good Are Query Optimizers, Really?, PVLDB 2015|https://www.vldb.org/pvldb/vol9/p204-leis.pdf}}): get the row counts right and a crude cost model is enough.</div>
+
+<div class="s3sp"><div class="s3R"><div class="s3side s3stick"><div class="card" id="qp-hj-card">
+<div class="qp-ttl">Hash join: one dict, one pass</div>
+<div class="qp-fig" id="qp-hjf"></div>
+<div class="an-ctl" id="qp-hj-ctl"></div>
+</div></div></div><div class="s3L">
+<section id="qp-hash">
+<h2><span class="num">6</span>Hash join: build a dict, then read once</h2>
+<p class="qp-def"><b>Hash join</b>: put one table into a dict, with the join column as the key. Then read the other table once and look up each row.</p>
+<p>In Python, with the same two lists:</p>
+<pre class="qp-code">by_id = {user["id"]: user for user in users}    <span class="c"># build</span>
+for chat in chats:                              <span class="c"># look up</span>
+    user = by_id.get(chat["user_id"])
+    if user:
+        print(user["user_name"], chat["title"])</pre>
+<div class="sxh">Step by step</div>
+<ol class="sx" id="sx-hj">
+<li><b>Build.</b> Read the 4 users, put each into the dict under its id. (A dict in memory is also called a hash table.)</li>
+<li><b>Chats 1 and 2</b> have <code>user_id</code> 1. Two lookups, both give Emma.</li>
+<li><b>Chat 3</b>: one lookup, Lucia.</li>
+<li><b>Chats 4 and 5</b>: two lookups, Karim. Done: 4 rows put in, 5 looked up, 9 small steps instead of 20.</li>
+</ol>
+<p>Each table is read <b>once</b>. It needs no index. But it cannot skip much either: to find partners for even one user, it reads all chats.</p>
+<p>Three details:</p>
+<ul><li><b>Which table goes into the dict?</b> Usually the smaller one, by the planner's estimate, because the dict has to fit into memory. In a plan it is the side under the line <code>Hash</code>.</li>
+<li><b>Several rows with the same key?</b> The server keeps them all under that key. The Python dict above would keep only the last one; it works because a user <code>id</code> occurs once.</li>
+<li><b>Only with <code>=</code>.</b> A dict can answer "is this key here?", but not "which keys are smaller?".</li></ul>
 </section>
-</div><div class="s3R"><div class="s3side"><style>
-#cm-wrap .cm-q{font:12.5px/1.5 ui-monospace,Menlo,Consolas,monospace;background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:8px 0;overflow-wrap:anywhere}
-#cm-wrap .cm-paths{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:8px;margin:10px 0}
-#cm-wrap .cm-p{border:1px solid var(--line);border-radius:10px;padding:8px 11px;min-width:0;background:var(--bg)}
-#cm-wrap .cm-p.win{border:2px solid var(--good)}
-#cm-wrap .cm-p h4{margin:0 0 2px;font-size:14px;display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap}
-#cm-wrap .cm-p .tot{font-size:20px;font-weight:600}
-#cm-wrap .cm-p .win-tag{font-size:11px;font-weight:700;color:var(--bg);background:var(--good);border-radius:4px;padding:0 6px}
-#cm-wrap .cm-p dl{display:grid;grid-template-columns:minmax(0,1fr);gap:0;font-size:12.5px;margin:6px 0 0}
-#cm-wrap .cm-p dt{color:var(--mute);margin-top:4px}#cm-wrap .cm-p dd{margin:0;font-variant-numeric:tabular-nums;font-weight:600;overflow-wrap:anywhere}
-#cm-wrap .cm-p .fx{font-size:12px;color:var(--mute);margin-top:4px;overflow-wrap:anywhere}
-#cm-wrap .cm-ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:6px 16px;margin:8px 0}
-#cm-wrap .cm-ctl label{font-size:13px;display:block;min-width:0}#cm-wrap .cm-ctl label b{font-variant-numeric:tabular-nums}
-#cm-wrap .cm-ctl select{width:100%}
-#cm-wrap .seg{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0;border:0}#cm-wrap .seg button{font-size:12.5px;padding:4px 10px;border:1px solid var(--line);border-radius:6px;background:var(--soft);color:var(--ink);text-align:left}
-#cm-wrap .seg button.on{background:var(--acc2);border-color:var(--acc);font-weight:600}
-#cm-wrap .cm-chk{font-size:13px;border-left:3px solid var(--good);padding:2px 0 2px 10px;margin:8px 0}
-#cm-wrap .cm-meas td,#cm-wrap .cm-meas th{font-size:12.5px}
-#cm-wrap .cm-meas td.w{font-weight:700;color:var(--good)}
-#cm-wrap .kv{grid-template-columns:minmax(0,1fr) minmax(0,1.5fr)}#cm-wrap .kv dt,#cm-wrap .kv dd{overflow-wrap:anywhere}
-#cm-wrap .cm-ctl.one{grid-template-columns:minmax(0,1fr)}
-</style><div class="fig" id="cm-wrap"><h4>Three prices for one range query: the cheapest line wins, and the winner changes at a crossover</h4>
-<div class="seg" id="cm-preset"><button data-m="users" class="on">users by id: 100,000 rows, correlation -0.03</button><button data-m="messages">messages by id: 10,000,000 rows, correlation 1.00</button></div>
-<div class="cm-q" id="cm-sql"></div>
-<div class="cm-ctl one"><label>Rows wanted: <b id="cm-n-v"></b><input type="range" id="cm-n" min="0" max="1000" step="1" value="560" aria-label="Rows wanted"></label></div>
-<div class="out" id="cm-sum"></div>
-<div id="cm-chart"></div><p class="small mute" id="cm-chart-cap"></p>
-<details class="dp"><summary>Change the cost settings and the correlation <span class="mute">(try random_page_cost 1.1, or correlation 1 on users)</span></summary><div class="b">
-<div class="cm-ctl">
-<label>random_page_cost: <b id="cm-rp-v"></b><input type="range" id="cm-rp" min="1" max="10" step="0.1" value="4" aria-label="random_page_cost"></label>
-<label>seq_page_cost: <b id="cm-sp-v"></b><input type="range" id="cm-sp" min="0.1" max="2" step="0.1" value="1" aria-label="seq_page_cost"></label>
-<label>Correlation used: <b id="cm-cr-v"></b><input type="range" id="cm-cr" min="-1" max="1" step="0.01" value="0" aria-label="Correlation"></label>
-<label>cpu_tuple_cost<select id="cm-ct"><option>0.001</option><option>0.005</option><option selected>0.01</option><option>0.02</option><option>0.05</option></select></label>
-<label>cpu_operator_cost<select id="cm-co"><option>0.0005</option><option>0.001</option><option selected>0.0025</option><option>0.005</option><option>0.01</option></select></label>
-<label>effective_cache_size<select id="cm-ec"><option value="16384">128 MB</option><option value="131072">1 GB</option><option value="524288" selected>4 GB (default)</option><option value="2097152">16 GB</option></select></label>
-<label>work_mem<select id="cm-wm"><option value="64">64 kB</option><option value="1024">1 MB</option><option value="4096" selected>4 MB (default)</option><option value="65536">64 MB</option></select></label>
-</div>
-<p><button id="cm-reset">Reset to the measured defaults</button></p>
-</div></details>
-<details class="dp"><summary>The arithmetic of each path at this size</summary><div class="b"><div class="cm-paths" id="cm-paths"></div></div></details>
-<details class="dp"><summary>Measured at every size, the in-browser self-check, and the inputs <span class="mute">(reference)</span></summary><div class="b">
-<div class="cm-chk" id="cm-chk"></div>
-<div class="tw"><table class="cm-meas" id="cm-meas"></table></div>
-<p class="small mute">Each path forced in turn (<code>enable_seqscan</code>, <code>enable_indexscan</code>, <code>enable_bitmapscan</code> switched off for the others), serial plans (<code>max_parallel_workers_per_gather = 0</code>), warm cache, best of three, measured 2026-10-04 on PostgreSQL 16.2, Apple M1 Pro. Green: fastest. Pages: buffer hits plus reads at the scan node, so a page visited twice counts twice. Statistics as stored when measured (users' id correlation -0.03 although the rows sit in long runs).</p>
-<dl class="kv" id="cm-inputs"></dl>
-<p class="small mute">Simplifications, all of which also hold for the measured queries: one table, one range condition on an indexed bigint column, no NULLs, both ends of the range inside the histogram (the planner looks up the real minimum and maximum through the index when a bound falls in the first or last bucket, which this calculator does not), serial plans. Parallel plans divide CPU costs among workers and add <code>parallel_setup_cost</code> and <code>parallel_tuple_cost</code>.</p>
-</div></details>
-</div>
-</div></div></div>
+</div></div>
+<section id="qp-hash2">
+<h3>Which one is cheaper?</h3>
+<p>We joined the first few users of the big tables to their chats, once with each method, and counted pages:</p>
+<ol><li>Take the users with <code>id</code> up to 1, 10, 100, 1,000 and 10,000.</li><li>Join them to <code>chats</code> with a nested loop, then with a hash join (the other methods switched off, for example with <code>SET enable_hashjoin = off;</code>).</li><li>Switch everything on again and look what the planner chooses.</li></ol>
+<div class="tw"><table class="qp-t"><thead><tr><th class="n">outer rows (users)</th><th class="n">nested loop, pages</th><th class="n">hash join, pages</th><th>the planner took</th></tr></thead><tbody>
+<tr><td class="n">1</td><td class="n">10</td><td class="n">8,132</td><td>nested loop</td></tr>
+<tr><td class="n">10</td><td class="n">170</td><td class="n">8,132</td><td>nested loop</td></tr>
+<tr><td class="n">100</td><td class="n">1,456</td><td class="n">8,133</td><td>nested loop</td></tr>
+<tr class="on"><td class="n">1,000</td><td class="n">19,216</td><td class="n">8,145</td><td>hash join</td></tr>
+<tr><td class="n">10,000</td><td class="n">132,425</td><td class="n">8,273</td><td>hash join</td></tr>
+</tbody></table></div>
+<p>The hash join hardly changes: it reads the 8,129 pages of <code>chats</code> once, whatever we ask; the few more are pages of <code>users</code>. The nested loop grows with every user. (Not evenly: one of the first 1,000 users has 10,099 chats, about half of all chats of these 1,000 users.) Somewhere between 100 and 1,000 users the winner changes. <b>So the choice depends on the number of outer rows, and that number is an estimate.</b></p>
+<p><b>When the dict is too big.</b> A step may use only a limited amount of memory: the setting <code>work_mem</code>, 4 MB. A dict may use twice that, 8 MB (a second setting, <code>hash_mem_multiplier</code>, is 2). If the dict needs more, the server works in parts. Say, in two:</p>
+<ol><li>Look at the key of each row of the first table: even keys into part 1, odd keys into part 2.</li>
+<li>Do the same with the second table. Equal keys are now in the same part on both sides.</li>
+<li>Join part 1 with part 1. This dict is only half as big. The second parts wait in temporary files.</li>
+<li>Then join part 2 with part 2.</li></ol>
+<p>(The real rule mixes the key first, so that the parts get about equally big.) This is called a <b>spill</b>. The answer is the same; the extra files are extra work. And with or without a spill, the dict is built anew for every query and thrown away after it. It is not an index.</p>
+<div class="qp-chk"><b>Check yourself.</b> The planner expects 50 users and picks a nested loop. In truth 10,000 come. About how many pages too many does it visit?<details><summary>Answer</summary><p>Look at the last line of the table: 132,425 pages instead of 8,273, so about 124,000 too many. A guess that is too low is worse for a nested loop than for a hash join, because every extra row costs another walk.</p></details></div>
+</section>
+
+<div class="s3sp"><div class="s3R"><div class="s3side s3stick"><div class="card" id="qp-mj-card">
+<div class="qp-ttl">Merge join: two fingers that only move down</div>
+<div class="qp-fig" id="qp-mjf"></div>
+<div class="an-ctl" id="qp-mj-ctl"></div>
+</div></div></div><div class="s3L">
+<section id="qp-merge">
+<h2><span class="num">7</span>Merge join: two sorted lists</h2>
+<p class="qp-def"><b>Merge join</b>: if both tables are sorted by the join column, go through them side by side, one finger on each.</p>
+<div class="sxh">Step by step</div>
+<ol class="sx" id="sx-mj">
+<li><b>Both sorted.</b> Users by <code>id</code>, chats by <code>user_id</code>. Both fingers start at the top: 1 and 1, a match.</li>
+<li><b>Move the chat finger</b> while the number stays 1. Emma's two chats are found.</li>
+<li><b>The chat finger shows 2</b>, so the user finger moves to 2, Karim. His two chats follow.</li>
+<li><b>Then 3</b>, Lucia, one chat. The chats are finished, so nobody needs to look at Oskar. No finger ever went back.</li>
+</ol>
+<p class="small">The user finger never goes back because every <code>id</code> occurs once. If both lists repeat a value, one finger goes back to the start of that group.</p>
+</section>
+</div></div>
+<section id="qp-merge2">
+<p>Sorting first costs time. But an index is already sorted. So a merge join is good for <b>two large inputs that come in order</b>. An example, the number of messages in every chat:</p>
+<pre class="qp-code">@@OUT joins|messages per chat|sql@@;</pre>
+<p>The planner chose a merge join. It read the index on <code>chats (id)</code>, which comes with the primary key, and the index on <code>messages (chat_id)</code> side by side, both in order. (<code>title</code> may stand beside the count because <code>chats.id</code>, the primary key, decides it.) We forbade it once, and got a hash join:</p>
+<div class="tw"><table class="qp-t"><thead><tr><th>messages per chat</th><th class="n">price</th><th class="n">time, warm</th><th class="n">pages visited</th><th class="n">pages written to temporary files</th></tr></thead><tbody>
+<tr class="on"><td>merge join, then count</td><td class="n">416,177</td><td class="n">0.7 s</td><td class="n">56,004</td><td class="n">0</td></tr>
+<tr><td>hash join, then count</td><td class="n">1,187,262</td><td class="n">2.4 s</td><td class="n">53,269</td><td class="n">111,411</td></tr>
+</tbody></table></div>
+<p>(A price is not a time, but here both point the same way.) Both visit about the same number of pages. <b>The difference is the dict</b>: a million chats do not fit into the memory that a dict may use, so the second plan spills, twice: once to join, and once to count (it counts with a dict too, chat by chat). The merge join needs no dict. And its rows come out sorted by chat, so counting needs none either: when the next chat begins, the last one is complete.</p>
+<details class="qp-why"><summary>Why so few pages, when <code>messages</code> alone has 158,069?</summary><p>Counting needs only the <code>chat_id</code>, and that stands in the index. So both plans read the whole index on <code>messages (chat_id)</code> and never open that table (the index-only scan of {{lesson 4|n:3cd5c17b0d0d8102bc1fd11b22606e1a}}). In both plans 45,140 visits belong to the index on <code>messages</code>. About 11,100 of them are its own pages. The rest, about 34,000, are looks at a small file beside the table, a map that notes which table pages hold only rows that everybody may see. (Why a row can be visible to some and not to others is lesson 10.) For such a page the server need not open the table, but it has to look at the map to know. The other visits are for <code>chats</code>: 8,129 for the hash join, which reads the table in order, and 10,864 for the merge join, which goes through it by its index.</p></details>
+</section>

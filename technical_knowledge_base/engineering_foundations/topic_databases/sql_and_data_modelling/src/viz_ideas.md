@@ -15,6 +15,8 @@
 
 Rejected: Venn diagrams for joins (they hide that a row can appear many times); a 3D stage (depth carries nothing here; the Advanced tab keeps its four).
 
+(Since 2026-12-23 the visuals of the old sections 4 to 11, of injection and of generated SQL are with lessons 2 and 3; what follows is their history.)
+
 Question the page keeps returning to: "will this query, schema or schema change give the right answer, and keep giving it while the product changes and traffic flows?" The reader is new to SQL in depth, so most visuals are real queries he can run and change.
 
 ## Built (score: computable / reproduces / shows what prose cannot / corrects a misconception / measures the central question)

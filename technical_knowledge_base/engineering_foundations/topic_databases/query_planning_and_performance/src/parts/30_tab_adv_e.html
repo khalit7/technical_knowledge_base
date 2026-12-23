@@ -1,0 +1,61 @@
+<section id="rd-s6">
+<h2>A6. Reading EXPLAIN like a professional</h2>
+<p class="was">This was section 6. It extends "Reading EXPLAIN ANALYZE", field by field.</p>
+<p><code>EXPLAIN</code> shows the chosen plan without running it. <code>EXPLAIN ANALYZE</code> runs the query (so it really inserts, updates or deletes: wrap those in <code>BEGIN; ... ROLLBACK;</code>) and adds what happened ({{EXPLAIN|https://www.postgresql.org/docs/18/sql-explain.html}}; {{Using EXPLAIN|https://www.postgresql.org/docs/18/using-explain.html}}). Plain EXPLAIN shows only estimates, so it cannot show the misestimate that is usually the cause: use <code>EXPLAIN (ANALYZE, BUFFERS)</code> by default (PostgreSQL 18 turns BUFFERS on automatically with ANALYZE).</p>
+<details class="dp"><summary>Other EXPLAIN options worth knowing <span class="mute">(SETTINGS, VERBOSE, FORMAT JSON, GENERIC_PLAN, SUMMARY)</span></summary><div class="b"><p><code>SETTINGS</code> (lists settings changed from their defaults, so a plan pasted into a ticket says which <code>work_mem</code> it ran with), <code>VERBOSE</code> (output columns), <code>FORMAT JSON</code> (for {{explain.dalibo.com|https://explain.dalibo.com}} and {{explain.depesz.com|https://explain.depesz.com}}), <code>GENERIC_PLAN</code> (PostgreSQL 16+: the plan for a statement with <code>$1</code> placeholders) and <code>SUMMARY</code> (planning time).</p></div></details>
+<h3>One node, field by field</h3>
+<pre class="pl">-&gt;  Index Scan using chats_pkey on chats  (cost=0.42..37801.43 <span class="hl">rows=100</span> width=19) (actual time=11.819..91.565 <span class="hl">rows=1 loops=1</span>)
+      Filter: (title ~~ 'Chat 123456%'::text)
+      <span class="hl">Rows Removed by Filter: 999999</span>
+      Buffers: shared hit=12053</pre>
+<dl class="kv">
+<dt><code>Index Scan using chats_pkey on chats</code></dt><dd>The node type, the index it walks, the table it reads.</dd>
+<dt><code>cost=0.42..37801.43</code></dt><dd>Estimated startup and total cost, in the units of A2.</dd>
+<dt><code>rows=100</code></dt><dd>Estimated rows this node will output (per loop).</dd>
+<dt><code>width=19</code></dt><dd>Estimated average bytes per output row.</dd>
+<dt><code>actual time=11.819..91.565</code></dt><dd>Milliseconds until the first and the last row, per loop, including everything below this node.</dd>
+<dt><code>rows=1 loops=1</code></dt><dd>Actual rows per loop, and how many times the node ran. Total rows = rows &times; loops; total time is roughly time &times; loops.</dd>
+<dt><code>Filter</code>, <code>Rows Removed by Filter</code></dt><dd>A condition checked on each row after fetching it, and how many rows it threw away; a large number is wasted work. An <code>Index Cond</code> instead would mean the index did the filtering.</dd>
+<dt><code>Buffers: shared hit=12053</code></dt><dd>8 KB pages found in Postgres's buffer pool (<b>hit</b>), asked from the operating system (<b>read</b>, which may still come from its memory), modified (<b>dirtied</b>) or written out to make room (<b>written</b>); <b>temp</b> pages are sorts and hashes that spilled (A9).</dd>
+</dl>
+<p>This is the hero's node: the planner expected 100 matching titles and, walking the primary key in id order, expected to find the first 10 after about a tenth of the table (cost 3,780 at the Limit above it). There was 1 match, so it read all 1,000,000 rows. The estimate (100) against the actual (1) is the whole diagnosis.</p>
+<div class="s3sp"><div class="s3R"><div id="stg-plan"></div></div><div class="s3L">
+<h3>Reading a whole plan</h3>
+<p>Start at the bottom (the most indented lines) and go up; at each node compare estimated rows with actual rows &times; loops; the lowest big mismatch is the cause. Fig. 3 steps through a real plan from this database, the five London users with the most chats; the plan text under the steps is what EXPLAIN printed, with each step's lines marked.</p>
+<ol class="sx" id="sx-plan">
+<li><b>A real plan, as EXPLAIN prints it.</b> The most indented lines run first and pass rows up, so read it from the bottom. In the figure each node carries two bars on a log scale: glass for the rows it estimated, solid for the rows it produced (actual rows &times; loops).</li>
+<li><b>The bottom: Seq Scan on lab_users.</b> Estimated rows=158, actual rows=2,294: 14.5 times under. The planner multiplied the share of GB users by the share of London users as if the two were independent (A4). This is the lowest big mismatch, so it is the cause.</li>
+<li><b>The inner side: Index Only Scan on chats.</b> Estimated 13 rows per loop, actual 10 per loop: fine for each lookup. But loops=2,294 where the plan expected 158: a nested loop was chosen for a small outer side that was not small.</li>
+<li><b>Nested Loop: inherited, not new.</b> rows=1,580 estimated, 22,364 actual: about 158 &times; 10 against 2,294 &times; 10. The error came up from the scan below.</li>
+<li><b>HashAggregate: inherited again.</b> 158 groups expected, 2,291 found (one per London user with chats). It still fitted in memory: Batches 1.</li>
+<li><b>Sort and Limit: the answer, and the bill.</b> 5 rows, as asked, in 14.364 ms. Fast here, because 2,294 lookups are cheap; the same underestimate on a bigger table sends a nested loop into millions of lookups.</li>
+<li><b>The fix, and the plan it produces.</b> <code>CREATE STATISTICS ... (dependencies, mcv) ON country, city FROM lab_users; ANALYZE lab_users;</code> Now the scan estimates 1,335 rows per process against 1,147 actual (two processes), every bar above it matches, the planner adds a parallel worker (a Gather node), and the query takes 10.566 ms.</li>
+</ol>
+<div class="stp" id="rd-walk-card"><div id="rd-walk"></div></div>
+<p class="small mute">Real <code>EXPLAIN (ANALYZE, BUFFERS)</code> output on a copy of <code>users</code> (<code>lab_users</code>) joined to <code>chats</code>, PostgreSQL 16.2, 2026-10-04. Before the fix: Seq Scan on lab_users estimated rows=158 against actual rows=2294; the Nested Loop rows=1580 against 22364; Execution Time 14.364 ms. After <code>CREATE STATISTICS</code> on (country, city): 1,335 estimated per process against 1,147 actual, a parallel plan, 10.566 ms. The same plan is exercise 3 of the {{Plan reading lab|#t-lab}}.</p>
+</div></div>
+
+<p>Two more things to read: <b>time and pages</b> (a node's time includes its children, so subtract them, and multiply by <code>loops</code>; pages, unlike milliseconds, do not change between a cold and a warm run, the parent's Query plans case 8), and <b>waste</b>: Rows Removed by Filter in the millions, <code>Heap Fetches</code> on an Index Only Scan (the table was visited after all), <code>Sort Method: external merge</code> or <code>Batches</code> above 1 (spilled), <code>Workers Launched</code> below <code>Workers Planned</code> (no free parallel workers), and Planning Time against Execution Time (for short queries run thousands of times, planning can be most of the cost; A10).</p>
+<details class="dp"><summary>Every common node in one table <span class="mute">(reference)</span></summary><div class="b">
+<div class="tw"><table>
+<thead><tr><th>Node</th><th>What it does</th><th>Worth noticing</th></tr></thead>
+<tbody>
+<tr><td>Seq Scan / Parallel Seq Scan</td><td>Reads every page of a table</td><td>Fine for small tables or when most rows match; a Filter removing nearly everything suggests an index</td></tr>
+<tr><td>Index Scan (Backward)</td><td>Walks an index in order and fetches each matching row</td><td>Delivers rows sorted by the index, which can make a Sort unnecessary</td></tr>
+<tr><td>Index Only Scan</td><td>Answers from the index alone</td><td><code>Heap Fetches</code> counts rows it still had to check in the table, because the visibility map was out of date (VACUUM sets it)</td></tr>
+<tr><td>Bitmap Index Scan + Bitmap Heap Scan</td><td>Collects matching row locations, then reads pages in physical order</td><td><code>Heap Blocks: exact=, lossy=</code>: lossy pages (when the bitmap outgrows <code>work_mem</code>) must recheck every row; <code>Recheck Cond</code></td></tr>
+<tr><td>Nested Loop</td><td>For each outer row, runs the inner side</td><td>Inner <code>loops=</code> is the number of outer rows; great when that is small, terrible when an underestimate made it large</td></tr>
+<tr><td>Hash Join + Hash</td><td>Builds a hash table from one input, streams the other past it</td><td><code>Batches</code> above 1 means the hash table spilled to disk</td></tr>
+<tr><td>Merge Join</td><td>Zips two inputs sorted on the join key</td><td>Often fed by Sort nodes or index scans</td></tr>
+<tr><td>Memoize</td><td>Caches inner results of a nested loop by key (PostgreSQL 14+)</td><td><code>Hits</code> and <code>Misses</code> show whether the cache helped</td></tr>
+<tr><td>Sort, Incremental Sort</td><td>Orders rows; incremental sort finishes an order that is already partly there</td><td><code>Sort Method: quicksort Memory</code> (fine), <code>top-N heapsort</code> (a Limit above), <code>external merge Disk</code> (spilled)</td></tr>
+<tr><td>HashAggregate, GroupAggregate, Aggregate</td><td>GROUP BY with a hash table, over sorted input, or one group for the whole input</td><td>HashAggregate <code>Batches</code> above 1 means it spilled</td></tr>
+<tr><td>Gather, Gather Merge</td><td>Collects rows from parallel workers</td><td>Rows and times below it are per process: multiply by loops</td></tr>
+<tr><td>Limit</td><td>Stops after n rows</td><td>Makes startup cost matter; a plan chosen "because it can stop early" is fragile when matches are rarer than estimated</td></tr>
+<tr><td>Materialize, CTE Scan, SubPlan</td><td>Stores an intermediate result; a SubPlan runs once per outer row</td><td>A SubPlan with large <code>loops</code> is a correlated subquery that a join might replace</td></tr>
+<tr><td>Append, Result, ProjectSet</td><td>Concatenates inputs (UNION ALL, partitions); computes expressions</td><td>Append over partitions shows which ones were pruned</td></tr>
+</tbody></table></div></div></details>
+<h3>What measuring costs</h3>
+<p>EXPLAIN ANALYZE reads the clock twice per row per node. On this laptop a clock read costs 20.6 nanoseconds (<code>pg_test_timing</code>), and <code>SELECT count(*) FROM messages</code> took <b>432 ms</b> plainly, <b>722 ms</b> under EXPLAIN ANALYZE and 469 ms with <code>TIMING OFF</code> <span class="meas">measured</span>: per-node timing added 67% to a query pushing 10 million rows through two nodes. Row counts and buffers stay exact either way, so use <code>(ANALYZE, BUFFERS, TIMING OFF)</code> when counts are enough, and trust ratios rather than absolute times from a timed plan. The same cost applies to auto_explain (A7), which is why its <code>log_timing</code> is often switched off.</p>
+<div class="deepnote"><b>Practise:</b> the {{Plan reading lab|#t-lab}} tab has eight real plans from this database, each with a question to answer by clicking a line of the plan, and the answer with its explanation.</div>
+</section>

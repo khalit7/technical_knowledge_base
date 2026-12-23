@@ -49,3 +49,6 @@ Rejected in this pass: a throughput-against-active-connections curve (no measure
 | The workflow | Section 7 | 2D animation with two step lists | Tables and plans read best flat. |
 
 Rejected in this pass: 3D join algorithms (two measured bars per algorithm say it; a drawing of a hash table or a zipper would be illustrative only); a 3D join-order search tree (rejected before for the same reason); 3D for the curves (calculator, GEQO, pagination, parallel, spills, generic plans: numbers on log axes read best flat).
+
+## Lesson 5 (2026-12-23)
+Built: the plan as nested boxes with expected and actual rows (sections 1 and 8), what a price is made of (2), eight cities estimated and true (3), two shares as areas (4), three join steppers on the small tables (5 to 7), one plan with the lines of each question marked (9). Not built: price curves of both joins over the number of chats, with the two estimates marked (the table does it in two lines).

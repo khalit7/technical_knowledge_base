@@ -19,6 +19,6 @@
 
 **Asides**: signposts against halving in one line, terms table, answers to the checks.
 **Not here**: estimates and costs (lesson 5), what to do with a slow query (6), the log (7), LSM-trees (8), row versions and vacuum (10).
-**Advanced**: A1 to A12, the page's earlier reading, all ids kept. A3 and A4 go to lesson 7, A6, A7 and the lab to lesson 8, A12 to lesson 14 when those lessons are built.
+**Advanced**: A1 to A12, the page's earlier reading, all ids kept. A3 and A4 went to lesson 7 (2026-12-23); A6, A7 and the lab to lesson 8, A12 to lesson 14 when those lessons are built.
 **Two trees**: on id (1, 97, 27,323) and on chat_id (1, 40, 11,096): always say which.
 **Time**: Reading 32 min, 7 in asides; Advanced 44 and 14 (unchanged).

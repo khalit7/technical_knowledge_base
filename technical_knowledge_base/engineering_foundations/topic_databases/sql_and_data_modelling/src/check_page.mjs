@@ -33,7 +33,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
     for (const el of document.querySelectorAll('.rq .rq-reset')) { click(el) }
     for (const el of document.querySelectorAll('details')) el.open = true;
     return k });
-  say(n > 80, `${scheme} ${width}: clicked ${n} Advanced controls`);
+  say(n >= 30, `${scheme} ${width}: clicked ${n} Advanced controls`);
   await sleep(800);
   // boxes: every runnable box shows a live result and the expected agreement
   const boxes = await p.evaluate(() => [...document.querySelectorAll('.rq[data-ex]')].map(e => ({ id: e.dataset.ex, live: !!e.querySelector('.rq-l .rq-lab') && e.querySelector('.rq-l .rq-lab').textContent.includes('live'), cmp: (e.querySelector('.rq-cmp') || {}).textContent || '' })));
@@ -58,18 +58,11 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   say(ex.out.every(x => x[2]), `${scheme}: live expected results equal the offline Python-SQLite ones` + (ex.out.filter(x => !x[2]).length ? ' (differ: ' + ex.out.filter(x => !x[2]).map(x => x[0]) + ')' : ''));
   say(ex.wrongFails, `${scheme}: a wrong answer is graded wrong`);
   await p.screenshot({ path: path.join(shots, `my-ex-${scheme}-${width}.png`), fullPage: false });
-  // ALTER tab controls
-  await p.click('button[data-t=t-alter]'); await sleep(200);
-  await p.evaluate(async () => { for (const el of document.querySelectorAll('#al-grp button')) { el.click() } document.querySelector('#al-grp button').click();
-    const r = document.getElementById('al-rows'); for (const v of [5, 8, 10]) { r.value = v; r.dispatchEvent(new Event('input')) } const c = document.getElementById('al-only'); c.click(); c.click() });
-  await p.screenshot({ path: path.join(shots, `my-alter-${scheme}-${width}.png`), fullPage: true });
   // page JS against recompute.py
-  const js = await p.evaluate(() => ({ win: RD_WIN, norm: { N: RD_NORM.N, K: RD_NORM.K, BUG: RD_NORM.BUG }, M: SM_DATA.M }));
-  say(JSON.stringify(js.win.vals) === JSON.stringify(RC.win) && JSON.stringify(js.win.ids) === JSON.stringify(RC.win_ids), `${scheme}: window animation values equal recompute.py`);
-  say(JSON.stringify(js.norm) === JSON.stringify(RC.norm), `${scheme}: normalisation counters equal recompute.py ${JSON.stringify(js.norm)}`);
-  say(JSON.stringify(js.M) === JSON.stringify(RC.M), `${scheme}: numbers in the text equal recompute.py`);
+  const js = await p.evaluate(() => { const h = CHK.hero; return { pairs: h.pairs, on: h.on, kept: h.kept, groups: h.groups } });
+  say(JSON.stringify(js) === JSON.stringify(RC.hero), `${scheme}: the hero's counts equal recompute.py ${JSON.stringify(js)}`);
   // every tab: NaN / undefined text, sideways scroll and its culprits
-  for (const t of ['t-read', 't-adv', 't-ex', 't-alter', 't-more']) {
+  for (const t of ['t-read', 't-adv', 't-ex', 't-more']) {
     await p.click(`button[data-t=${t}]`); await sleep(250);
     const r = await p.evaluate(t => { const el = document.getElementById(t); const txt = el.innerText; const W = innerWidth;
       const wide = [...el.querySelectorAll('*')].filter(e => { const b = e.getBoundingClientRect(); return b.width && b.right > W + 1 && !e.closest('.tw,.tw2,pre,.hmwrap,.nav,.tabs') }).slice(0, 5).map(e => e.tagName + '#' + e.id + '.' + e.className + ' ' + Math.round(e.getBoundingClientRect().right));

@@ -2,13 +2,13 @@
 R=$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null) && [ -x "$R/.venv/bin/python3" ] && PATH="$R/.venv/bin:$PATH"; export LC_ALL=en_US.UTF-8   # pin repo Python (3.12) and locale (glob order): page hashes depend on both
 # Assemble ../index.html from parts/ (lesson 1 of the databases course: SQL: filter, join, group).
 # HTML: 01_head, 02_split (the split layout CSS, skill template), 03_sq_css (the lesson's classes), 10_header (title and tab bar), 20_read_*.html (the
-# lesson, Reading tab), then 3x_tab_*.html in file-name order: 30_tab_adv_a to i (Advanced: the page's first version), exercises, ALTER TABLE, Further reading.
+# lesson, Reading tab), then 3x_tab_*.html in file-name order: 30_tab_adv_a to d (Advanced: A1 to A3 and A12 of the page's first version), exercises, Further reading.
 # lesson/expand.py fills the lesson's queries, PostgreSQL's recorded answers and small tables from lesson/pg.json (made by lesson/queries.py).
 # JS: first the root page's in-page database engine, reused rather than copied (../../src/parts/31_js_sql_a_engine.js: sql.js 1.14.2
 # with its WebAssembly inlined; parts/31_js_run.js is this page's copy of the root's loader and runner), then every *.js in parts/ in file-name
 # order, each in its own <script> (before them the course's small tables and drawings, ../../src/world/small_data.js and world_draw.js, and the lesson's
-# queries, window.SQQ). 23_js_sq_figs.js draws the lesson; 28 to 63 belong to Advanced and the labs. 99_js_tabs.js (the tab wiring) last. 56_js_s3.js is the skill's 3D renderer (template 25_js_s3.js, v2,
-# unchanged), after the data and 2D figures; 57 to 62 are the six 3D scenes.
+# queries, window.SQQ). 23_js_sq_figs.js draws the lesson; 28 to 63 belong to Advanced and the exercises. 99_js_tabs.js (the tab wiring) last. 56_js_s3.js is the skill's 3D renderer (template 25_js_s3.js, v2,
+# unchanged), after the data and 2D figures; 57 to 59 are its three scenes.
 # Links may be written {{text|url}} (url may be n:<notion id>, or #t-<tab> for a link to a tab); plain <a> tags pass through.
 cd "$(dirname "$0")"
 ROOTP=../../src/parts; WD=../../src/world

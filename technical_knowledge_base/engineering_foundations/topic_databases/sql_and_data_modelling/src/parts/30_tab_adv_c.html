@@ -2,13 +2,13 @@
 <div class="s3sp"><div class="s3R"><div id="stg-grp"></div></div><div class="s3L">
 <h2>A3. Grouping: many rows become one per group</h2>
 <p class="small mute">This was section 3 of "SQL and data modelling". Extends sections 6 and 7 of the lesson: windows on the same rows, several counts in one pass, subtotals.</p>
-<p><b>GROUP BY</b> collapses all rows sharing the grouping values into one row, and <b>aggregate functions</b> (<code>COUNT</code>, <code>SUM</code>, <code>AVG</code>, <code>MIN</code>, <code>MAX</code>) summarise each group. Every column in the SELECT list must then be grouped, aggregated, or fixed by the grouped columns (any column of a table that is grouped by its primary key; {{SELECT, GROUP BY clause|https://www.postgresql.org/docs/18/sql-select.html#SQL-GROUPBY}}); SQLite's leniency here (it picks an arbitrary row) is a lesson in the root's playground. A <b>window function</b> (A4) computes the same aggregate but keeps every row. Same 16 rows, both ways, at one scale, so a stack is literally its sum:</p>
+<p><b>GROUP BY</b> collapses all rows sharing the grouping values into one row, and <b>aggregate functions</b> (<code>COUNT</code>, <code>SUM</code>, <code>AVG</code>, <code>MIN</code>, <code>MAX</code>) summarise each group. Every column in the SELECT list must then be grouped, aggregated, or fixed by the grouped columns (any column of a table that is grouped by its primary key; {{SELECT, GROUP BY clause|https://www.postgresql.org/docs/18/sql-select.html#SQL-GROUPBY}}); SQLite's leniency here (it picks an arbitrary row) is a lesson in the root's playground. A <b>window function</b> (lesson 2) computes the same aggregate but keeps every row. Same 16 rows, both ways, at one scale, so a stack is literally its sum:</p>
 <ol class="sx" id="sx-grp">
 <li><b>Sixteen rows.</b> The real messages of chat 11, 8 from the user and 8 from the assistant, each bar as tall as its tokens.</li>
 <li><b>GROUP BY role splits them.</b> The user rows go to one group, the assistant rows to the other (<code>PARTITION BY role</code> splits a window the same way).</li>
 <li><b>Each group folds into one row.</b> <code>SELECT role, COUNT(*), SUM(tokens) FROM messages WHERE chat_id = 11 GROUP BY role</code>: user 8 rows and 477 tokens, assistant 8 rows and 3,826. 16 rows in, 2 rows out; the ids are gone, so a column such as id can no longer be selected unless it is grouped or aggregated.</li>
 <li><b>A window keeps every row.</b> <code>SUM(tokens) OVER (PARTITION BY role)</code> writes its partition's total on each row: 477 on every user row, 3,826 on every assistant row. 16 rows in, 16 rows out.</li>
-<li><b>ORDER BY inside OVER: a running total.</b> <code>OVER (PARTITION BY role ORDER BY id)</code> sums from the partition's first row to the current one: the user rows read 103, 204, 223 ... 477. Which rows the sum sees is the frame, A4.</li>
+<li><b>ORDER BY inside OVER: a running total.</b> <code>OVER (PARTITION BY role ORDER BY id)</code> sums from the partition's first row to the current one: the user rows read 103, 204, 223 ... 477. Which rows the sum sees is called its frame (lesson 2).</li>
 </ol>
 </div></div>
 <p><b>Several counts in one pass.</b> "Per model: messages, replies, reply tokens, distinct users" is conditional aggregation. The standard spelling is <code>FILTER (WHERE ...)</code>, supported by Postgres and SQLite ({{modern-sql.com's support table|https://modern-sql.com/feature/filter}}); without it, write <code>SUM(CASE WHEN ... THEN 1 ELSE 0 END)</code>. One scan replaces four queries:</p>
@@ -21,56 +21,8 @@
 </section>
 
 <section id="rd-s4">
-<div class="s3sp"><div class="s3R"><div id="stg-win"></div></div><div class="s3L">
-<h2>A4. Window functions: a value per row from its neighbours</h2>
-<p class="small mute">This was section 4 of "SQL and data modelling". Belongs to lesson 2, {{SQL: windows, steps and safe writes|n:43f5c17b0d0d81459c1be7dd9b464d7e}}.</p>
-<p>Many questions need every row <i>and</i> something about its neighbours: rank each user by tokens, the time since the previous message, a running total, the latest message per chat (before window functions, slow self joins or correlated subqueries). A window function's <code>OVER (...)</code> has three parts: <code>PARTITION BY</code> splits rows into independent groups (all rows if absent); <code>ORDER BY</code> orders rows inside each partition (ranking and LAG/LEAD need it); the <b>frame</b> says which rows around the current one an aggregate sees (<code>ROWS BETWEEN 2 PRECEDING AND CURRENT ROW</code>: this row and the two before). <b>With an ORDER BY and no frame, the default is <code>RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW</code></b>: from the start of the partition to the current row <i>and every row tied with it</i> ({{SQLite window functions|https://www.sqlite.org/windowfunctions.html}}; Postgres {{documents the same default|https://www.postgresql.org/docs/18/sql-expressions.html#SYNTAX-WINDOW-FUNCTIONS}}).</p>
-<ol class="sx" id="sx-win">
-<li><b>The rows, in window order.</b> The 16 messages of chat 11 ordered by id (back row): one partition here. Each function below is computed for every row in turn; the glass box is the frame it sees for the current row, the front row its results.</li>
-<li><b>SUM(tokens) OVER (ORDER BY id).</b> The default frame runs from the first row to the current one, so the sum is a running total: 103, 548, 649 ... 4,303.</li>
-<li><b>AVG over ROWS BETWEEN 2 PRECEDING AND CURRENT ROW.</b> A three-row frame slides along: 103.0, 274.0, 216.3 ... 261.0. Near the start the frame is shorter, which is why the first values are noisier.</li>
-<li><b>LAG(tokens) reads the previous row.</b> The first row has none, so it gets NULL. Subtracting timestamps the same way gives the gap between messages.</li>
-<li><b>RANK() OVER (ORDER BY tokens DESC).</b> No frame: the rank counts the rows that sort before this one (lit), plus one. The 889-token reply ranks 1, the 16-token message 16; ties would share a rank and leave a gap.</li>
-<li><b>LAST_VALUE(tokens) with the default frame.</b> The frame ends at the current row, so the "last value" is always the current row's own tokens: the front row copies the back row. Almost never what was meant.</li>
-<li><b>LAST_VALUE over the whole partition.</b> <code>ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING</code>: every row sees the chat's last message, 338 tokens.</li>
-</ol>
-</div></div>
-<p><b>Two frame traps.</b> <code>LAST_VALUE</code> with the default frame returns the <i>current</i> row's value, because the frame ends at the current row; ask for the whole partition. And the default frame is RANGE, so rows tied on the ORDER BY value enter together: two chats opened on the same day get the same running count. Say <code>ROWS</code> when you mean rows.</p>
-<div class="rq" data-ex="w_range" data-title="RANGE (the default) against ROWS on tied days"></div>
-<p><b>Rankings.</b> <code>ROW_NUMBER()</code> numbers 1, 2, 3 even through ties (add a tie-breaker to its ORDER BY, or two runs can number tied rows differently); <code>RANK()</code> gives ties one number and leaves a gap (1, 1, 3); <code>DENSE_RANK()</code> leaves none (1, 1, 2). <b>Top N per group</b>, the most common production use: number the rows per partition in a subquery and keep <code>rn &lt;= N</code> outside (a window result cannot be filtered in the same SELECT's WHERE, A1). Postgres also has <code>DISTINCT ON (user_id) ... ORDER BY user_id, ...</code> for N = 1.</p>
-<div class="rq" data-ex="w_topn" data-title="Top 2 chats per user"></div>
-<details class="dp"><summary>More runnable windows: ranks on ties, LAG for gaps, running totals, LAST_VALUE <span class="mute">(examples)</span></summary><div class="b">
-<div class="rq" data-ex="w_rank" data-title="ROW_NUMBER, RANK and DENSE_RANK on tied counts" data-cap="10"></div>
-<p><code>LAG(x)</code> and <code>LEAD(x)</code> read a column from the row before or after. Time arithmetic is a dialect difference: Postgres subtracts timestamps into an interval; SQLite has no time type, so this box uses <code>julianday</code> there.</p>
-<div class="rq" data-ex="w_lag" data-title="Seconds between messages with LAG"></div>
-<div class="rq" data-ex="w_running" data-title="Running total and a 3-row moving average" data-cap="6"></div>
-<div class="rq" data-ex="w_last" data-title="LAST_VALUE: the default frame surprises"></div>
-</div></details>
+<h2>A4 to A11: where these questions are answered</h2>
+<p><b>With lesson 2, {{SQL: windows, steps and safe writes|n:43f5c17b0d0d81459c1be7dd9b464d7e}}, in its Advanced tab:</b> which rows does a window see, and why does LAST_VALUE return the current one (A4)? <span id="rd-s5">How does a recursive query walk a tree, and how does it stop (A5)?</span> <span id="rd-s6">What happens when two upserts arrive at the same moment, and what do MERGE and the set operations do (A6)?</span> Its Exercises lab has numbers 13 to 24 and 26 to 28.</p>
+<p><b>With lesson 3, {{Data modelling|n:43f5c17b0d0d81d6bdbeffc38487a3a8}}, in its Advanced tab:</b> <span id="rd-s7">which tables and which keys, bigint or UUID (A7)?</span> <span id="rd-s8">How do you store a tree, a soft delete, JSON or many tenants (A8)?</span> <span id="rd-s9">Which facts stand twice, and when is that right (A9)?</span> <span id="rd-s10">Which rules and types should the database enforce (A10)?</span> <span id="rd-s11">How do you change a table that is in use (A11), and which lock does each ALTER TABLE take (its tab "ALTER TABLE, measured")?</span></p>
 </section>
 
-<section id="rd-s5">
-<h2>A5. CTEs and recursive queries</h2>
-<p class="small mute">This was section 5 of "SQL and data modelling". Belongs to lesson 2, {{SQL: windows, steps and safe writes|n:43f5c17b0d0d81459c1be7dd9b464d7e}}.</p>
-<p>A <b>common table expression</b>, <code>WITH name AS (SELECT ...)</code>, names a step of a query so later steps use it like a table (the fan-out fix in A2 used two). <b>It usually costs nothing:</b> since PostgreSQL 12, a CTE that is referenced once, is not recursive and has no side effects is inlined into the main query and optimised with it; <code>MATERIALIZED</code> forces it to be computed once on its own, <code>NOT MATERIALIZED</code> forces inlining ({{PostgreSQL 12 release notes|https://www.postgresql.org/docs/release/12.0/}}; {{WITH queries|https://www.postgresql.org/docs/18/queries-with.html}}). Advice that "CTEs are an optimisation fence" describes Postgres 11 and earlier.</p>
-<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="rd-rec-card"><h4 class="vt">Each iteration joins only the rows the last one added, and stops when it adds none</h4>
-<pre class="code" id="rd-rec-sql"></pre>
-<div class="an-ctl" id="rd-rec-ctl"></div>
-<div class="rd-svg" id="rd-rec"></div>
-<div class="an-cnt" id="rd-rec-cnt"></div></div></div></div><div class="s3L">
-<p><b>Recursion.</b> <code>WITH RECURSIVE</code> is an anchor query, <code>UNION ALL</code>, and a step that joins the CTE's previous rows to find the next ones, repeated until a step adds no rows. It is how SQL walks a tree or graph of unknown depth: a reply thread, an org chart, a bill of materials, a category tree.</p>
-<ol class="sx" id="sx-rec">
-<li><b>The anchor runs once.</b> Message 1682, the last of chat 11, enters the result and becomes the working table (outlined).</li>
-<li><b>Iteration 1 joins only the working table.</b> <code>m.id = up.parent_id</code> with 1682 as the only row finds its parent, 1681: one row, which replaces the working table. Earlier rows are never joined again.</li>
-<li><b>Iterations 2 to 14, one parent each.</b> 1680 back to 1667 (1666 and 1668 belong to other chats); each iteration adds exactly the row the last one pointed at.</li>
-<li><b>Iteration 15 reaches the first message.</b> 1665 enters the result at depth 15; its <code>parent_id</code> is NULL.</li>
-<li><b>Iteration 16 adds nothing, so it stops.</b> The join is on <code>m.id = NULL</code>, never true (A1): 16 rows in all. A cycle in <code>parent_id</code> would never reach this step, hence the depth limit or CYCLE clause below.</li>
-</ol>
-</div></div>
-<div class="rq" data-ex="c_up" data-title="Walk a thread upwards through parent_id"></div>
-<p>A second use: generating rows no table holds, such as every day in a range, so days with no messages show as zero instead of vanishing from a chart (Postgres has <code>generate_series</code>; in SQLite a recursive CTE does it).</p>
-<div class="co warn"><div class="t">When recursion goes wrong</div>A recursive query on a cycle (a message that is its own ancestor through bad data) never ends with <code>UNION ALL</code> (with <code>UNION</code> it stops when a step finds no new row, unless the rows carry a depth or a path): guard with a depth limit (<code>WHERE depth &lt; 100</code>) or, in Postgres 14 and later, the <code>CYCLE</code> clause. Trees read far more than written are often stored differently (A8); traversals many hops deep across large graphs are the graph section of {{NoSQL in practice|n:3ef5c17b0d0d81ec8456c41e4e8f5f6b}}.</div>
-<details class="dp"><summary>Two more recursive examples: an org chart with depth and path, filling empty days <span class="mute">(examples)</span></summary><div class="b">
-<div class="rq" data-ex="c_tree" data-title="An org chart, depth and path"></div>
-<div class="rq" data-ex="c_days" data-title="Fill the empty days" data-cap="10"></div>
-</div></details>
-</section>

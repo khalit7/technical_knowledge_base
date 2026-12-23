@@ -2,6 +2,10 @@
 
 `bash build.sh` writes `../index.html` from `parts/` (same scheme as the root Topic: databases: `01_head`, `10_header`, `20_read_*.html` for the Reading tab, `3x_tab_*.html` one per tab, every `*.js` in its own `<script>`, `99_js_tabs.js` last). Links are written `{{text|url}}` (`n:<notion id>` or `#t-<tab>`).
 
+
+## A3 and A4 left for lesson 7 (2026-12-23)
+The old sections 3 (the write-ahead log) and 4 (crash recovery) were compared with `../../write_ahead_log`, which has them in its Reading tab and its A1 to A4. What stays under "A3, A4": a pointer, one clause each for WAL, LSN, checkpoint and full-page image (later sections use them), the lesson's own table of 1,000 inserts with 0 to 5 indexes (`pi-logtab`), and in a closed box what lesson 7 does not print: the pages the recorded insert changed, its repeat on 18.7 (44-byte hint record, 25,936 bytes with images) and the server's messages after the kill (redo starts at 0/111CFEA0). Fig. 4 and the crash stepper are gone; the other figures keep their numbers. The raw recordings stay in `inputs/`; `build_data.py` leaves out what no figure reads, and `recompute.py` checks the moved numbers against lesson 7's text (`check7`). The sections below describe the page before this.
+
 ## Rebuilt as lesson 4 of the databases course (2026-12-23)
 The page is now "Pages and B-tree indexes". Plan: `lesson_plan.md`; terms and their first definitions: `terms.json`.
 - **Reading** (new, ids `pi-*`): `20_read_a` (start, 1 page, 2 sequential scan), `b` (3 index, 4 B-tree, 5 fetching the rows), `c` (6 too many pages, 7 sargable conditions, 8 two columns), `d` (9 cost, real system, summary, interview). CSS `03_pi_css.html`; figures `51_js_pi_figs.js` on `50_js_pi_data.js` (generated).
