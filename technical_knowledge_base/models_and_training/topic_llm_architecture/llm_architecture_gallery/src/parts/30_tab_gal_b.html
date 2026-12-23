@@ -1,0 +1,82 @@
+
+<section id="ag-s2">
+<h2>2. Reading a model card in thirty seconds</h2>
+<p>Five questions, in this order; each answer predicts something different.</p>
+<ol>
+<li><b>Total and active parameters.</b> Total is the weight memory; active is what runs per token, so latency and price. Their ratio is the MoE sparsity. They are routinely conflated, and an encoder-decoder can have two active counts (DeepSeek V4.1-Flash: 8B during prefill, 16B during decode, gallery).</li>
+<li><b>Attention type and layer mix.</b> Full attention, windows, linear layers or trained sparse attention, and in what proportion: how cost grows with context, which matters more than the advertised context length.</li>
+<li><b>KV cache per token, times context, times concurrent requests,</b> with the windows credited: whether long context fits, in GiB.</li>
+<li><b>Experts: routed, active, shared.</b> How much expert parallelism serving needs, and how much skewed traffic will hurt.</li>
+<li><b>Licence, and whether base weights shipped.</b> Base weights decide whether you can post-train at all.</li>
+</ol>
+<div class="grid">
+<div class="card"><h4>gpt-oss-120b (August 2025)</h4>
+<ol class="small" style="padding-left:18px">
+<li>117B total, 5.1B active (OpenAI's {{model card|https://huggingface.co/openai/gpt-oss-120b}}, vendor): 4.4% runs per token, so it decodes like a 5B model and needs memory for 117B.</li>
+<li>36 layers alternating a 128-token sliding window and full attention, one to one: cost grows with context through 18 of 36 layers.</li>
+<li>8 KV heads of 64: 72 KiB per token on the card, 36 KiB per token effective at 131,072 tokens; one full-context request holds 4.5 GiB, so 16 such requests need 72 GiB of cache.</li>
+<li>128 routed experts, 4 active, no shared expert in the config.</li>
+<li>Apache 2.0; the card does not say whether a base checkpoint shipped.</li>
+</ol></div>
+<div class="card"><h4>Kimi K3 (July 2026)</h4>
+<ol class="small" style="padding-left:18px">
+<li>2.8T total, 104B active (gallery line from Moonshot's card, vendor): 3.7% runs per token.</li>
+<li>93 layers: 69 Kimi Delta Attention layers (linear, fixed state) and 24 MLA layers that carry no positional encoding (<code>mla_use_nope</code>).</li>
+<li>Only the 24 MLA layers grow a cache: 24 × (512 + 64) × 2 = 27 KiB per token, 3.4 GiB at 131,072 tokens; the 69 linear layers add a fixed state of 1,572,864 numbers each, 414 MiB per sequence in FP32 (matrix state only).</li>
+<li>896 routed experts, 16 active, 2 shared; the first layer dense.</li>
+<li>"Kimi K3 License" (gallery); read it before planning to serve or post-train.</li>
+</ol></div>
+</div>
+<div class="ag-pr" data-ok="b"><div class="q">Predict: Gemma 3 27B's card says 496 KiB per token, and its context is 128K. What does one 131,072-token request actually hold in bf16?</div>
+<div class="opts"><button data-k="a">62 GiB</button><button data-k="b">About 10.4 GiB</button><button data-k="c">About 31 GiB</button></div>
+<p class="small"><a href="#" class="skip">Skip: show the answer</a></p>
+<div class="ans" hidden>About 10.4 GiB. 52 of its 62 layers are 1,024-token sliding windows, so they stop growing at 1,024 tokens (52 × 8 KiB × 1,024 = 416 MiB); only the 10 global layers grow: 10 × 8 KiB × 131,072 = 10 GiB. The card's 496 KiB times 131,072 is 62 GiB, six times too much. The {{KV-cache calculator on Long context|n:3fd5c17b0d0d81059ee1ce20c0326dc5#t-kv}} shows the difference at any context.</div></div>
+</section>
+
+<section id="ag-s3">
+<h2>3. Reading the config: the fields behind each strip</h2>
+<p>The card is a summary; <code>config.json</code> is what the loading code reads, so when they disagree the config wins for that checkpoint. Each strip comes from a handful of fields, and every lab spells them differently. {{Decode a config|#t-dec}} shows, for any of the 105 models, exactly which fields were read and what each set.</p>
+<div class="tw"><table>
+<thead><tr><th>To know</th><th>Read</th><th>Watch for</th></tr></thead>
+<tbody>
+<tr><td>Layers and width</td><td><code>num_hidden_layers</code>, <code>hidden_size</code></td><td><code>n_layer</code> (GPT-2), <code>num_layers</code> (LongCat), <code>n_layers</code> and <code>dim</code> (Mistral's <code>params.json</code>)</td></tr>
+<tr><td>Cache per attention layer</td><td><code>num_key_value_heads</code> × <code>head_dim</code>, or <code>kv_lora_rank</code> + <code>qk_rope_head_dim</code> for MLA</td><td>KV heads under another name (<code>num_attention_groups</code> in Step); <code>head_dim</code> that is not <code>hidden_size / num_attention_heads</code> (Gemma, Qwen3)</td></tr>
+<tr><td>Which layers do what</td><td><code>layer_types</code></td><td>Eleven other spellings in this set: <code>hybrid_override_pattern</code> (Nemotron), <code>layers_block_type</code>, <code>attn_type_list</code> (MiniMax), <code>linear_attn_config.full_attn_layers</code> (Kimi, counted from 1), <code>hybrid_layer_pattern</code> (MiMo), <code>gqa_layers</code>, <code>local_layer_ids</code>, <code>sliding_window_pattern</code> (an integer, or the string <code>"interleave"</code> in Motif), <code>full_attention_interval</code>, <code>no_rope_layers</code> (Llama 4), <code>compress_ratios</code> (DeepSeek V4)</td></tr>
+<tr><td>Window</td><td><code>sliding_window</code></td><td><code>sliding_window_size</code>, <code>attention_chunk_size</code> (Llama 4 chunks), a window set but switched off by <code>use_sliding_window: false</code></td></tr>
+<tr><td>Experts</td><td><code>n_routed_experts</code>, <code>num_experts_per_tok</code>, <code>n_shared_experts</code>, <code>first_k_dense_replace</code></td><td><code>num_local_experts</code>, <code>moe_topk</code>, <code>moe_layer_freq</code> (a list), <code>mlp_only_layers</code>, <code>interleave_moe_layer_step</code></td></tr>
+<tr><td>Position</td><td><code>rope_theta</code>, <code>rope_scaling</code></td><td>Nested per layer type in <code>rope_parameters</code> (Gemma 4); per-layer lists of bases and rotary fractions (Step); <code>partial_rotary_factor</code></td></tr>
+<tr><td>Context</td><td>the model card</td><td><code>max_position_embeddings</code> is a limit in the code, not the trained context (MiniMax-M1's is 10,240,000; Qwen3's 40,960 against a 32,768 native context, per the root page)</td></tr>
+</tbody></table></div>
+<p class="small mute">The two classic misreadings, deriving <code>head_dim</code> from <code>hidden_size</code> and reading <code>max_position_embeddings</code> as trained context, are worked in {{section 11 of the root's Advanced tab|n:3fd5c17b0d0d8172b490dc9f9ac281df#rd-s11}} ({{One sentence through a whole model|n:3fd5c17b0d0d8172b490dc9f9ac281df}}).</p>
+<p><b>Traps met building this page</b>, each real:</p>
+<ul class="tight">
+<li><b>The config is not where you think.</b> Multimodal checkpoints nest the language model under <code>text_config</code> (Gemma 4, Qwen3.5, Kimi K3); DeepSeek V4.1-Flash stores its <code>text_config</code> as a Python-repr string, V4-Pro its <code>compress_ratios</code> as a string holding a list; Mistral Large 3 ships <code>params.json</code> with its own key names.</li>
+<li><b>A saved file that is not a config.</b> A gated repo answers an anonymous download with an error body, and a script that does not check saves it as <code>config.json</code>. This page's earlier build had nine such files (eight from gated repos, one "Entry not found"), among them <code>unsloth__Meta-Llama-3-8B.json</code> containing only <code>Invalid username or password.</code>; those models were silently skipped. Parse every download and fail loudly; Llama 3 8B now comes from the public mirror <code>unsloth/llama-3-8b</code>.</li>
+<li><b>The list includes layers that are not in the stack.</b> Step 3.5 Flash's <code>layer_types</code> has 48 entries for 45 decoder layers: the last three are its multi-token-prediction layers.</li>
+<li><b>The config alone is not enough.</b> Gemma 4 E2B's config says <code>head_dim</code> 256, but transformers gives its global layers <code>global_head_dim</code> 512 and lets its last 20 layers reuse earlier caches; Motif 3 has <code>kv_lora_rank</code> like MLA, but its released code caches the expanded keys and values. Both are settled only by the modeling code (section 1).</li>
+</ul>
+<details class="dp"><summary>The decoder's mixer branch, and the report line it wrote for Gemma 3 27B <span class="mute">(code)</span></summary><div class="b">
+<p class="small">The start of the mixer branch of <code>src/gen_data.py</code> (the same branches as the root map's <code>build_map.py</code>):</p>
+<div class="ag-code">    if t.get('hybrid_override_pattern'):
+        p = t['hybrid_override_pattern']
+        mix = ''.join({'M': 'L', '*': 'G', 'E': 'F', '-': 'F'}[c] for c in p)
+    ...
+    elif lt:
+        m = {'full_attention': 'G', 'attention': 'G', 'sliding_attention': 'S', 'linear_attention': 'L', ...}
+        mix = ''.join(m.get(x, '?') for x in lt[:L])
+    elif t.get('sliding_window_pattern'):
+        n = t['sliding_window_pattern']
+        mix = ''.join('G' if (i + 1) % n == 0 else 'S' for i in range(L))
+<span class="c"># src/out/report.txt</span>
+match    Gemma 3 27B                          calc    496.00 KiB  idx       -  gallery 496 KiB      kvw   85248.0  mix SSSSSGSSSSSGSSSSSGSSSSSGSSSSSGSSSSSGSSSSSGSSSSSGSSSSSGSSSSSGSS ffn dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd pos RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR</div>
+</div></details>
+</section>
+
+<div class="s3sp"><div class="s3L"><section id="ag-s4">
+<h2>4. The per-layer strips</h2>
+<p>A card's "52 sliding-window + 10 global" hides where those layers sit, and placement matters: Gemma 3 puts a global layer after every five windowed ones, so information never travels more than five layers before it can reach the whole context. The strips draw each layer in order, left (next to the embedding) to right (next to the output head), every model stretched to the same width; Fig. 1 drew five of these stacks as towers, and each strip flattens one to a row.</p>
+<p><b>How to read one.</b> Blue (full attention), green (MLA) and purple (trained sparse) cells grow a cache with every token; teal (windowed) cells stop at W and yellow (linear) cells keep a fixed state. Orange cells in the middle bar are expert layers, so a grey first cell is the dense prefix DeepSeek-style models keep. A black cell (white in dark mode) in the bottom bar is a layer with no positional encoding: Llama 4 Maverick's every fourth layer, SmolLM3's every fourth, Kimi K3's attention layers. {{Compare architectures|#t-cmp}} has the strips of every model, sortable and filterable.</p>
+<p><b>Seven colours, seven answers to one question:</b> what must this token leave behind in this layer so later tokens can use it? A key and value for every query head (MHA), one per group (GQA) or one for all (MQA), a latent every head rebuilds from (MLA), the same entries for the last W tokens only (window), all entries kept but only the top k read (trained sparse), or a fixed-size state (Gated DeltaNet, KDA, Mamba-2). How each works is on {{Sharing keys and values: GQA and MLA|n:3fd5c17b0d0d8120859ecc2d0236e846}} and {{Fixed-size memory|n:3fd5c17b0d0d8142bc9ecac1fc366966}}; this page's question is which answer each released model chose, and in what mixture.</p>
+</section></div>
+<div class="s3R"><div class="s3side"><div class="card" id="ag-sm"><h4>Fig. 5 · Twelve stacks side by side: the cache grows only in the blue, green and purple cells</h4><div class="ag-leg" id="ag-leg4"></div><div class="ag-sm" id="ag-smb"></div>
+<p class="small mute">Three bars per model: mixer, FFN, position; on the right the KV cache per token in bf16, card convention. Click a name to open it in {{Decode a config|#t-dec}}. The last row is wren, the course's small model (6 layers of multi-head attention with learned positions, 6,144 bytes per token).</p></div></div></div></div>

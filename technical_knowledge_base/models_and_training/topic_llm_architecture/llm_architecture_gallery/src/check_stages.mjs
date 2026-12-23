@@ -27,16 +27,17 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(400);
+  await p.click('#tabs button[data-t="t-gal"]'); await wait(400);  // the survey's stages live on Models compared since 2026-12-23
   const tag = `${scheme} ${width}`, shoot = width === 1400 || width === 390;
-  const audit = async (where, tab = 't-read') => {
+  const audit = async (where, tab = 't-gal') => {
     const r = await p.evaluate(tab => { const c = document.getElementById(tab).cloneNode(true); c.querySelectorAll('pre,code').forEach(x => x.remove());
       return { bad: (c.innerText.match(/.{0,30}\b(NaN|undefined|Infinity)\b.{0,30}/g) || []), side: document.documentElement.scrollWidth > innerWidth, box: (b => b && !b.hidden ? b.textContent : '')(document.getElementById('jsErr')) } }, tab);
     if (r.bad.length) problems.push(`${tag} ${where}: ${r.bad.join(' | ')}`); if (r.side) problems.push(`${tag} ${where}: sideways scroll`); if (r.box) problems.push(`${tag} ${where}: error box ${r.box}`);
   };
-  const cols = await p.$$eval('#t-read .s3sp', xs => xs.map(x => getComputedStyle(x).display));
+  const cols = await p.$$eval('#t-gal .s3sp', xs => xs.map(x => getComputedStyle(x).display));
   if (width === 1400 && (!cols.length || cols.some(c => c !== 'grid'))) problems.push(`${tag}: a split is not two columns (${cols})`);
   if (width < 1100 && cols.some(c => c === 'grid')) problems.push(`${tag}: a split is two columns below 1100 px`);
-  if (width === 1400) { const over = await p.$$eval('#t-read .s3R', xs => xs.map(x => { const r = x.getBoundingClientRect(), k = x.firstElementChild && x.firstElementChild.getBoundingClientRect(); return k && (k.right > r.right + 1 || k.left < r.left - 1) ? x.innerHTML.slice(0, 40) : '' }).filter(Boolean));
+  if (width === 1400) { const over = await p.$$eval('#t-gal .s3R', xs => xs.map(x => { const r = x.getBoundingClientRect(), k = x.firstElementChild && x.firstElementChild.getBoundingClientRect(); return k && (k.right > r.right + 1 || k.left < r.left - 1) ? x.innerHTML.slice(0, 40) : '' }).filter(Boolean));
     over.forEach(o => problems.push(`${tag}: right-column content wider than its column: ${o}`)) }
   for (const id of STAGES) {
     await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(2400);
@@ -119,13 +120,13 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   const dcols = await p.$$eval('#t-dec .s3sp, #t-cmp .s3sp', xs => xs.map(x => getComputedStyle(x).display)); if (width === 1400 && dcols.some(c => c !== 'grid')) problems.push(`${tag}: a Decode or Compare split is not two columns`);
   await audit('t-dec', 't-dec');
   await p.click('#tabs button[data-t="t-cmp"]'); await wait(300); await audit('t-cmp', 't-cmp');
-  await p.click('#tabs button[data-t="t-more"]'); await wait(300); await audit('t-more', 't-more'); await p.click('#tabs button[data-t="t-read"]');
+  await p.click('#tabs button[data-t="t-more"]'); await wait(300); await audit('t-more', 't-more'); await p.click('#tabs button[data-t="t-gal"]');
   if (errs.length) problems.push(`${tag}: errors ${errs.join(' | ')}`);
   console.log(tag, 'done'); await p.close();
 }
 { // reduced motion: nothing moves by itself
   const p = await b.newPage(); await p.setViewport({ width: 1400, height: 900 });
-  await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file);
+  await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await p.click('#tabs button[data-t="t-gal"]'); await wait(400);
   for (const id of STAGES) { await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(1500);
     const r = await p.$eval('#' + id, e => [+e.dataset.frames || 0, e.querySelector('.stg-st').textContent]); if (r[0] > 0 || !/^step 1 of/.test(r[1])) problems.push(`reduced motion: ${id} moved by itself (${r})`) }
   const d0 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0)); await wait(1200); const d1 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0));

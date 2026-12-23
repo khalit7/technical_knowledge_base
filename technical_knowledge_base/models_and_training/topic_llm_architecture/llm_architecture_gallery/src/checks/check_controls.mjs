@@ -54,7 +54,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   }
   const box = await p.$eval('#jsErr', d => d.hidden ? '' : d.textContent); if (box) errs.push('jsErr: ' + box);
   if (shots) {
-    await p.click('#tabs button[data-t=t-read]'); await sleep(300);
+    await p.click('#tabs button[data-t=t-gal]'); await sleep(300);
     for (const id of ['ag-hero', 'ag-cen', 'ag-corr', 'ag-sm', 'ag-spread', 'ag-t6', 'ag-w7', 'ag-ratio', 'ag-t8', 'ag-moe', 'ag-t9']) { const el = await p.$('#' + id); if (el) { await el.scrollIntoView(); await sleep(250); await el.screenshot({ path: path.join(shots, `${id}-${scheme}-${width}.png`) }) } }
     await p.click('#tabs button[data-t=t-dec]'); await p.$eval('#dc-sel', s => { s.value = 'Kimi K3'; s.dispatchEvent(new Event('change', { bubbles: true })) }); await sleep(300);
     for (const id of ['dc-card', 'dc-out', 'dc-an']) { const el = await p.$('#' + id); if (el) { await el.scrollIntoView(); await el.screenshot({ path: path.join(shots, `${id}-${scheme}-${width}.png`) }) } }

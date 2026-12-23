@@ -1,6 +1,6 @@
 // ---- Reading tab: corrections table, small-multiple strips, delta tables ----
 (function(){
-  const G=window.AG;if(!G||!document.getElementById('t-read'))return;
+  const G=window.AG;if(!G||!document.getElementById('t-gal'))return;
   const {rows,by,$,fmt,fmtB,esc,A}=G,C=G.D.census;
   // reproduction box and corrections (section 1)
   (function(){if(!$('ag-diffs'))return;
@@ -9,7 +9,7 @@
       d.map(r=>'<tr><td><b>'+esc(r.n)+'</b><br><span class="ag-lab '+(r.kind==='conv'?'der':'unc')+'">'+(r.kind==='conv'?'convention':'correction')+'</span></td><td class="num">'+esc(r.galtxt)+'</td><td class="small">'+esc(r.galhow)+' = '+fmt(r.galbytes)+' bytes</td><td class="num">'+fmtB(r.kv)+'<br><span class="small mute">'+fmt(r.kv)+' bytes</span></td><td class="small">'+esc(r.why)+'</td></tr>').join('')+'</tbody></table></div>'})();
   // small multiples (section 4)
   (function(){const el=$('ag-smb');if(!el)return;$('ag-leg4').innerHTML=G.legend();
-    const N=['Tiny GPT (this topic\'s running example)','Llama 3.1 8B','Gemma 3 27B','GPT-OSS 120B','Llama 4 Maverick','SmolLM3 3B','Qwen3 Next 80B-A3B','DeepSeek V3.2','Nemotron 3 Super 120B-A12B','DeepSeek V4-Flash','Gemma 4 31B','Kimi K3'];
+    const N=['wren (the course\'s small model)','Llama 3.1 8B','Gemma 3 27B','GPT-OSS 120B','Llama 4 Maverick','SmolLM3 3B','Qwen3 Next 80B-A3B','DeepSeek V3.2','Nemotron 3 Super 120B-A12B','DeepSeek V4-Flash','Gemma 4 31B','Kimi K3'];
     el.innerHTML=N.filter(n=>by[n]).map(n=>{const r=by[n];return '<button class="nm" data-n="'+esc(n)+'" title="Open in Decode a config">'+esc(n.replace(' (this topic\'s running example)',''))+'</button><div>'+G.strips(r)+'</div><span class="v">'+(r.kv?fmtB(r.kv):'compressed')+'</span>'}).join('');
     el.addEventListener('click',e=>{const b=e.target.closest('button.nm');if(!b)return;if(window.AGDEC)window.AGDEC.open(b.dataset.n)})})();
   // per-layer cost table (section 6)
@@ -27,5 +27,5 @@
     const M=rows.filter(r=>r.mix&&/e/.test(r.ffn)&&r.dt>='2026'&&!r.x).sort((a,b)=>(b.tot||0)-(a.tot||0)).slice(0,14);
     el.innerHTML='<table><thead><tr><th>2026 model (largest 14)</th><th class="num">Total</th><th class="num">Active</th><th class="num">Routed experts</th><th class="num">Per token</th><th class="num">Shared</th><th class="num">Dense first layers</th></tr></thead><tbody>'+M.map(r=>{const pre=r.ffn.length-r.ffn.replace(/^d+/,'').length;
       return '<tr><td>'+esc(r.n)+'</td><td class="num">'+(r.tot>=1000?(r.tot/1000).toFixed(1)+'T':fmt(r.tot,r.tot%1?1:0)+'B')+'</td><td class="num">'+(r.act?fmt(r.act,r.act%1?1:0)+'B':'')+'</td><td class="num">'+(r.E||'')+'</td><td class="num">'+(r.k||'')+'</td><td class="num">'+(r.sh||0)+'</td><td class="num">'+pre+'</td></tr>'}).join('')+'</tbody></table><p class="small mute">Total and active: the gallery\'s line (<span class="ag-lab gal">gallery</span>, from vendor cards); experts and dense layers read from the configs.</p>'})();
-  G.drills(document.getElementById('t-read'));
+  G.drills(document.getElementById('t-gal'));
 })();

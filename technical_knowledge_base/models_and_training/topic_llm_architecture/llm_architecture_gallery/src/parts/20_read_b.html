@@ -1,82 +1,49 @@
 
-<section id="ag-s2">
-<h2>2. Reading a model card in thirty seconds</h2>
-<p>Five questions, in this order; each answer predicts something different.</p>
-<ol>
-<li><b>Total and active parameters.</b> Total is the weight memory; active is what runs per token, so latency and price. Their ratio is the MoE sparsity. They are routinely conflated, and an encoder-decoder can have two active counts (DeepSeek V4.1-Flash: 8B during prefill, 16B during decode, gallery).</li>
-<li><b>Attention type and layer mix.</b> Full attention, windows, linear layers or trained sparse attention, and in what proportion: how cost grows with context, which matters more than the advertised context length.</li>
-<li><b>KV cache per token, times context, times concurrent requests,</b> with the windows credited: whether long context fits, in GiB.</li>
-<li><b>Experts: routed, active, shared.</b> How much expert parallelism serving needs, and how much skewed traffic will hurt.</li>
-<li><b>Licence, and whether base weights shipped.</b> Base weights decide whether you can post-train at all.</li>
-</ol>
-<div class="grid">
-<div class="card"><h4>gpt-oss-120b (August 2025)</h4>
-<ol class="small" style="padding-left:18px">
-<li>117B total, 5.1B active (OpenAI's {{model card|https://huggingface.co/openai/gpt-oss-120b}}, vendor): 4.4% runs per token, so it decodes like a 5B model and needs memory for 117B.</li>
-<li>36 layers alternating a 128-token sliding window and full attention, one to one: cost grows with context through 18 of 36 layers.</li>
-<li>8 KV heads of 64: 72 KiB per token on the card, 36 KiB per token effective at 131,072 tokens; one full-context request holds 4.5 GiB, so 16 such requests need 72 GiB of cache.</li>
-<li>128 routed experts, 4 active, no shared expert in the config.</li>
-<li>Apache 2.0; the card does not say whether a base checkpoint shipped.</li>
-</ol></div>
-<div class="card"><h4>Kimi K3 (July 2026)</h4>
-<ol class="small" style="padding-left:18px">
-<li>2.8T total, 104B active (gallery line from Moonshot's card, vendor): 3.7% runs per token.</li>
-<li>93 layers: 69 Kimi Delta Attention layers (linear, fixed state) and 24 MLA layers that carry no positional encoding (<code>mla_use_nope</code>).</li>
-<li>Only the 24 MLA layers grow a cache: 24 × (512 + 64) × 2 = 27 KiB per token, 3.4 GiB at 131,072 tokens; the 69 linear layers add a fixed state of 1,572,864 numbers each, 414 MiB per sequence in FP32 (matrix state only).</li>
-<li>896 routed experts, 16 active, 2 shared; the first layer dense.</li>
-<li>"Kimi K3 License" (gallery); read it before planning to serve or post-train.</li>
-</ol></div>
-</div>
-<div class="ag-pr" data-ok="b"><div class="q">Predict: Gemma 3 27B's card says 496 KiB per token, and its context is 128K. What does one 131,072-token request actually hold in bf16?</div>
-<div class="opts"><button data-k="a">62 GiB</button><button data-k="b">About 10.4 GiB</button><button data-k="c">About 31 GiB</button></div>
-<p class="small"><a href="#" class="skip">Skip: show the answer</a></p>
-<div class="ans" hidden>About 10.4 GiB. 52 of its 62 layers are 1,024-token sliding windows, so they stop growing at 1,024 tokens (52 × 8 KiB × 1,024 = 416 MiB); only the 10 global layers grow: 10 × 8 KiB × 131,072 = 10 GiB. The card's 496 KiB times 131,072 is 62 GiB, six times too much. The {{KV-cache calculator on Long context|n:3fd5c17b0d0d81059ee1ce20c0326dc5#t-kv}} shows the difference at any context.</div></div>
-</section>
-
-<section id="ag-s3">
-<h2>3. Reading the config: the fields behind each strip</h2>
-<p>The card is a summary; <code>config.json</code> is what the loading code reads, so when they disagree the config wins for that checkpoint. Each strip comes from a handful of fields, and every lab spells them differently. {{Decode a config|#t-dec}} shows, for any of the 105 models, exactly which fields were read and what each set.</p>
-<div class="tw"><table>
-<thead><tr><th>To know</th><th>Read</th><th>Watch for</th></tr></thead>
+<section id="rc-read">
+<h2><span class="num">1</span>Reading a design: six released models side by side</h2>
+<p class="lead">Read the same lines for six models of 2024 and 2025 and the designs separate along the course's axes. Every number is from the model's own config, counted by one script and checked against its report.</p>
+<div class="tw"><table class="rc-t" id="rc-six">
+<thead><tr><th></th><th>Llama 3.1 8B</th><th>Gemma 3 27B</th><th>Qwen3 235B-A22B</th><th>DeepSeek-V3</th><th>gpt-oss-120b</th><th>Qwen3-Next 80B-A3B</th></tr></thead>
 <tbody>
-<tr><td>Layers and width</td><td><code>num_hidden_layers</code>, <code>hidden_size</code></td><td><code>n_layer</code> (GPT-2), <code>num_layers</code> (LongCat), <code>n_layers</code> and <code>dim</code> (Mistral's <code>params.json</code>)</td></tr>
-<tr><td>Cache per attention layer</td><td><code>num_key_value_heads</code> × <code>head_dim</code>, or <code>kv_lora_rank</code> + <code>qk_rope_head_dim</code> for MLA</td><td>KV heads under another name (<code>num_attention_groups</code> in Step); <code>head_dim</code> that is not <code>hidden_size / num_attention_heads</code> (Gemma, Qwen3)</td></tr>
-<tr><td>Which layers do what</td><td><code>layer_types</code></td><td>Eleven other spellings in this set: <code>hybrid_override_pattern</code> (Nemotron), <code>layers_block_type</code>, <code>attn_type_list</code> (MiniMax), <code>linear_attn_config.full_attn_layers</code> (Kimi, counted from 1), <code>hybrid_layer_pattern</code> (MiMo), <code>gqa_layers</code>, <code>local_layer_ids</code>, <code>sliding_window_pattern</code> (an integer, or the string <code>"interleave"</code> in Motif), <code>full_attention_interval</code>, <code>no_rope_layers</code> (Llama 4), <code>compress_ratios</code> (DeepSeek V4)</td></tr>
-<tr><td>Window</td><td><code>sliding_window</code></td><td><code>sliding_window_size</code>, <code>attention_chunk_size</code> (Llama 4 chunks), a window set but switched off by <code>use_sliding_window: false</code></td></tr>
-<tr><td>Experts</td><td><code>n_routed_experts</code>, <code>num_experts_per_tok</code>, <code>n_shared_experts</code>, <code>first_k_dense_replace</code></td><td><code>num_local_experts</code>, <code>moe_topk</code>, <code>moe_layer_freq</code> (a list), <code>mlp_only_layers</code>, <code>interleave_moe_layer_step</code></td></tr>
-<tr><td>Position</td><td><code>rope_theta</code>, <code>rope_scaling</code></td><td>Nested per layer type in <code>rope_parameters</code> (Gemma 4); per-layer lists of bases and rotary fractions (Step); <code>partial_rotary_factor</code></td></tr>
-<tr><td>Context</td><td>the model card</td><td><code>max_position_embeddings</code> is a limit in the code, not the trained context (MiniMax-M1's is 10,240,000; Qwen3's 40,960 against a 32,768 native context, per the root page)</td></tr>
+<tr><td>Released</td><td>July 2024</td><td>March 2025</td><td>April 2025</td><td>December 2024</td><td>August 2025</td><td>September 2025</td></tr>
+<tr class="grp"><td colspan="7">Learned numbers [[L8]]</td></tr>
+<tr><td>Stored (total)</td><td class="n">@@ll_total@@</td><td class="n">@@gm_total@@ <span class="k">text part</span></td><td class="n">@@qm_total@@</td><td class="n">@@ds_total@@</td><td class="n">@@go_total@@</td><td class="n">@@qn_total@@</td></tr>
+<tr><td>Computed with per token (active)</td><td class="n">@@ll_active@@</td><td class="n">@@gm_active@@</td><td class="n">@@qm_active@@</td><td class="n">@@ds_active@@</td><td class="n">@@go_active@@</td><td class="n">@@qn_active@@</td></tr>
+<tr><td>The report says</td><td>8B</td><td>27B</td><td>235B, 22B active</td><td>671B, 37B active</td><td>117B, 5.1B active</td><td>80B, 3B active</td></tr>
+<tr class="grp"><td colspan="7">Tokens and the stack [[L1]] [[L0]]</td></tr>
+<tr><td>Vocabulary</td><td class="n">128,256</td><td class="n">262,208</td><td class="n">151,936</td><td class="n">129,280</td><td class="n">201,088</td><td class="n">151,936</td></tr>
+<tr><td>Width &times; blocks</td><td class="n">4,096 &times; 32</td><td class="n">5,376 &times; 62</td><td class="n">4,096 &times; 94</td><td class="n">7,168 &times; 61</td><td class="n">2,880 &times; 36</td><td class="n">2,048 &times; 48</td></tr>
+<tr class="grp"><td colspan="7">What each token keeps, and for how long [[L6]] [[L7]] [[L9]] [[L10]]</td></tr>
+<tr><td>Attention</td><td>GQA: 32 query heads, 8 key-value heads of 128</td><td>GQA: 32 query, 16 key-value heads of 128</td><td>GQA: 64 query, 4 key-value heads of 128</td><td>MLA: 128 heads; keeps a latent of 512 and a position key of 64 per layer</td><td>GQA: 64 query, 8 key-value heads of 64</td><td>In 12 layers, GQA: 16 query, 2 key-value heads of 256, with an output gate (a sigmoid of the token's input multiplies each head's output; lesson 6, Advanced A6)</td></tr>
+<tr><td>Layer pattern</td><td>32 full</td><td>5 windowed (1,024 tokens) to 1 global: 52 and 10</td><td>94 full</td><td>61 full</td><td>1 windowed (128 tokens) to 1 full: 18 and 18</td><td>3 fixed-size (Gated DeltaNet: lesson 13's gated delta rule) to 1 attention: 36 and 12</td></tr>
+<tr><td>Cache per token, the listed figure</td><td class="n">@@ll_kv@@ KiB</td><td class="n">@@gm_kv@@ KiB</td><td class="n">@@qm_kv@@ KiB</td><td class="n">@@ds_kv@@ KiB</td><td class="n">@@go_kv@@ KiB</td><td class="n">@@qn_kv@@ KiB</td></tr>
+<tr><td>Held by one 131,072-token request (Qwen3: with its YaRN setting switched on)</td><td class="n">@@ll_held@@ GiB</td><td class="n">@@gm_held@@ GiB</td><td class="n">@@qm_held@@ GiB</td><td class="n">@@ds_held@@ GiB</td><td class="n">@@go_held@@ GiB</td><td class="n">@@qn_held@@ GiB<br><span class="k">+ @@qn_state@@ MiB fixed state</span></td></tr>
+<tr class="grp"><td colspan="7">Position [[L5]] [[L7]]</td></tr>
+<tr><td>RoPE base and stretch</td><td>500,000; trained at 8,192, stretched &times;8 (Llama 3's own rule: only the slow pairs are slowed; lesson 5, Advanced A7)</td><td>1,000,000 on global layers, stretched &times;8 (interpolation); 10,000 on windowed ones</td><td>1,000,000; 32,768 as trained, YaRN &times;4 offered</td><td>10,000 on a 64-number part of each head; YaRN &times;40 from 4,096</td><td>150,000; YaRN &times;32 from 4,096</td><td>10,000,000 on a quarter of each head's numbers (partial RoPE); 262,144 as released</td></tr>
+<tr class="grp"><td colspan="7">Norms [[L4]] (from the code)</td></tr>
+<tr><td>Kind and place (QK-norm: a norm on each head's queries and keys, lesson 4)</td><td>RMSNorm, pre-norm</td><td>RMSNorm before and after each layer; QK-norm</td><td>RMSNorm, pre-norm; QK-norm</td><td>RMSNorm, pre-norm; a norm on each latent</td><td>RMSNorm, pre-norm</td><td>RMSNorm, pre-norm; QK-norm</td></tr>
+<tr class="grp"><td colspan="7">Feed-forward [[L3]] [[L8]]</td></tr>
+<tr><td>Kind and width</td><td>SwiGLU, 14,336</td><td>Gated, with GELU, 21,504</td><td>128 experts of 1,536, 8 per token</td><td>256 experts of 2,048, 8 per token, plus 1 shared; first 3 blocks dense (18,432)</td><td>128 experts of 2,880, 4 per token</td><td>512 experts of 512, 10 per token, plus 1 shared</td></tr>
 </tbody></table></div>
-<p class="small mute">The two classic misreadings, deriving <code>head_dim</code> from <code>hidden_size</code> and reading <code>max_position_embeddings</code> as trained context, are worked in {{section 11 of the root's Advanced tab|n:3fd5c17b0d0d8172b490dc9f9ac281df#rd-s11}} ({{Topic: llm-architecture|n:3fd5c17b0d0d8172b490dc9f9ac281df}}).</p>
-<p><b>Traps met building this page</b>, each real:</p>
-<ul class="tight">
-<li><b>The config is not where you think.</b> Multimodal checkpoints nest the language model under <code>text_config</code> (Gemma 4, Qwen3.5, Kimi K3); DeepSeek V4.1-Flash stores its <code>text_config</code> as a Python-repr string, V4-Pro its <code>compress_ratios</code> as a string holding a list; Mistral Large 3 ships <code>params.json</code> with its own key names.</li>
-<li><b>A saved file that is not a config.</b> A gated repo answers an anonymous download with an error body, and a script that does not check saves it as <code>config.json</code>. This page's earlier build had nine such files (eight from gated repos, one "Entry not found"), among them <code>unsloth__Meta-Llama-3-8B.json</code> containing only <code>Invalid username or password.</code>; those models were silently skipped. Parse every download and fail loudly; Llama 3 8B now comes from the public mirror <code>unsloth/llama-3-8b</code>.</li>
-<li><b>The list includes layers that are not in the stack.</b> Step 3.5 Flash's <code>layer_types</code> has 48 entries for 45 decoder layers: the last three are its multi-token-prediction layers.</li>
-<li><b>The config alone is not enough.</b> Gemma 4 E2B's config says <code>head_dim</code> 256, but transformers gives its global layers <code>global_head_dim</code> 512 and lets its last 20 layers reuse earlier caches; Motif 3 has <code>kv_lora_rank</code> like MLA, but its released code caches the expanded keys and values. Both are settled only by the modeling code (section 1).</li>
+<details class="rc-why"><summary>Sources, and what "held" assumes</summary><p class="rc-src">Configs: {{Llama 3.1 8B|https://huggingface.co/unsloth/Meta-Llama-3.1-8B/raw/main/config.json}} (a public copy of Meta's gated repository), {{Gemma 3 27B|https://huggingface.co/unsloth/gemma-3-27b-it/raw/main/config.json}} (the same), {{Qwen3 235B-A22B|https://huggingface.co/Qwen/Qwen3-235B-A22B/raw/main/config.json}}, {{DeepSeek-V3|https://huggingface.co/deepseek-ai/DeepSeek-V3/raw/main/config.json}}, {{gpt-oss-120b|https://huggingface.co/openai/gpt-oss-120b/raw/main/config.json}}, {{Qwen3-Next 80B-A3B|https://huggingface.co/Qwen/Qwen3-Next-80B-A3B-Instruct/raw/main/config.json}}, all fetched again on 23 December 2026 and unchanged. Released dates: the gallery's. Report lines: Llama 3 (arXiv 2407.21783), Gemma 3 (arXiv 2503.19786), the Qwen3 and Qwen3-Next model cards, DeepSeek-V3 (arXiv 2412.19437), the gpt-oss model card. Norm placement, QK-norm and gates are read from each model's transformers code, not its config. "Held" credits the windows: a windowed layer keeps at most its window; Qwen3 at 131,072 assumes its YaRN setting is switched on. The fixed state: 36 layers &times; 32 heads &times; 128 &times; 128 numbers in fp32 (fp32: 4 bytes a number). Left out: the short convolution each Gated DeltaNet layer runs before its update, mixing each token with the 3 before it (<code>linear_conv_kernel_dim: 4</code>; the Mamba-style convolution of lesson 9, section 3), whose state is those 3 tokens' inputs.</p></details>
+<p class="rc-src">Active, here and on the whole page, counts the learned numbers one token computes with: without the embedding table (a lookup, no arithmetic) and with the output layer, as OpenAI counts gpt-oss. Counted with the table, DeepSeek-V3 and Qwen3 come to @@ds_activeemb@@ and @@qm_activeemb@@; either way rounds to the reported 37B and 22B, and neither report says which it counts.</p>
+<div class="s3sp"><div class="s3L">
+<p><b>What the table says.</b></p>
+<ul>
+<li><b>Memory and work have come apart.</b> The four models with experts store @@qm_ratio@@ (Qwen3), @@ds_ratio@@ (DeepSeek-V3), @@go_ratio@@ (gpt-oss) and @@qn_ratio@@ (Qwen3-Next) times what one token computes with. The total sets the memory to buy; the active count sets the arithmetic per token [[L8]].</li>
+<li><b>The cache is set by the attention choices, not by the size.</b> DeepSeek-V3, 84 times Llama 3.1 8B's size, holds about half its cache for a long request (MLA, [[L6]]); Gemma 3's listed figure is the largest of the six, and its windows bring a long request below Llama's (windows, [[L7]]); Qwen3-Next keeps a cache in only 12 of 48 layers (a hybrid, [[L10]]).</li>
+<li><b>Attention is a small share of the weights and almost all of the memory a request holds.</b> In the models with experts, attention holds @@qn_attshare@@ (Qwen3-Next's 12 attention layers; @@qn_mixshare@@ with its Gated DeltaNet layers) to @@qm_attshare@@ (Qwen3) of the learned numbers, and the feed-forward layers and experts @@qm_ffnshare@@ (Qwen3) to @@go_ffnshare@@ (gpt-oss); in Llama 3.1 8B, @@ll_attshare@@ and @@ll_ffnshare@@.</li>
+<li><b>All six use RoPE</b>, stretched differently; only a long-text test says how far a stretch holds [[L5]] [[L7]].</li>
+<li><b>Not in the config:</b> where the norms sit, and whether attention has a gate or a sink; read the code or the report [[L4]].</li>
 </ul>
-<details class="dp"><summary>The decoder's mixer branch, and the report line it wrote for Gemma 3 27B <span class="mute">(code)</span></summary><div class="b">
-<p class="small">The start of the mixer branch of <code>src/gen_data.py</code> (the same branches as the root map's <code>build_map.py</code>):</p>
-<div class="ag-code">    if t.get('hybrid_override_pattern'):
-        p = t['hybrid_override_pattern']
-        mix = ''.join({'M': 'L', '*': 'G', 'E': 'F', '-': 'F'}[c] for c in p)
-    ...
-    elif lt:
-        m = {'full_attention': 'G', 'attention': 'G', 'sliding_attention': 'S', 'linear_attention': 'L', ...}
-        mix = ''.join(m.get(x, '?') for x in lt[:L])
-    elif t.get('sliding_window_pattern'):
-        n = t['sliding_window_pattern']
-        mix = ''.join('G' if (i + 1) % n == 0 else 'S' for i in range(L))
-<span class="c"># src/out/report.txt</span>
-match    Gemma 3 27B                          calc    496.00 KiB  idx       -  gallery 496 KiB      kvw   85248.0  mix SSSSSGSSSSSGSSSSSGSSSSSGSSSSSGSSSSSGSSSSSGSSSSSGSSSSSGSSSSSGSS ffn dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd pos RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR</div>
-</div></details>
+<details class="rc-why"><summary>Newer config lines you will meet (lesson 13)</summary><p class="rc-src">Read them like the rest, part by part [[L13]]. <code>index_topk: 1024</code> with <code>index_n_heads: 64</code> (DeepSeek-V4-Pro): DeepSeek Sparse Attention, a cheap scorer (the lightning indexer) that picks the entries each query reads; V4 counts compressed entries, one per 4 tokens, where V3.2's 2,048 counts tokens; reading falls, keeping does not (lesson 13, section 1). <code>linear_attention</code> in the layer list (Qwen3.5: three of them, then <code>full_attention</code>, over and over): fixed-size layers of the gated delta rule in a 3-to-1 hybrid (lesson 13, section 2). <code>hc_mult: 4</code> with <code>hc_sinkhorn_iters: 20</code> (DeepSeek-V4): the residual stream kept as 4 copies, mixed by matrices held nearly doubly stochastic, mHC (lesson 13, section 3). <code>num_loops: 2</code> with <code>num_hidden_layers: 22</code> (Nanbeige4.2-3B): the blocks run twice, weights saved, not work (lesson 13, sections 5 and 6).</p></details>
+<details class="rc-why"><summary>Why do the counts and the reports not agree exactly?</summary>
+<p>The stored totals agree after rounding: the hand count and transformers' own count are equal for all six (<code>src/out/models6.json</code>, @@ll_total_exact@@ for Llama 3.1 8B), and DeepSeek-V3's 671B leaves out its 14B multi-token-prediction module, as the report says (lesson 11 teaches the module; <code>num_nextn_predict_layers: 1</code>). Active counts follow different conventions. Without the embedding table (a lookup, no arithmetic) but with the output layer (arithmetic for every token), gpt-oss comes out at exactly OpenAI's 5.13B. Gemma 3 ties the two (one matrix serves both), so its matrix stays in, as the output layer, and its active count equals its total. With it, DeepSeek-V3 is @@ds_activeemb@@ (reported 37B) and Qwen3 @@qm_activeemb@@ (reported 22B). Qwen3-Next's "3B" is the name's rounding of @@qn_active@@ (@@qn_activeemb@@ with the table). DeepSeek-V3's router also carries a balancing bias per expert, nudged by a rule rather than learned by gradient (bias balancing, lesson 8): transformers keeps it outside the learned numbers, and so does this count.</p>
+<p>The formulas, per block: attention, query, key, value and output tables (for MLA, the down- and up-projections and the norms on the latents); a feed-forward layer of three matrices of width F times D (SwiGLU); experts times that, plus a router of D numbers per expert; two norm gains of D (four in Gemma 3). Then the embedding table and, unless tied, the output layer, vocabulary times D. The cache: layers that keep one, times 2 (key and value), times key-value heads, times head width, times 2 bytes; for MLA, (latent + position key) times 2 bytes per layer. Held at T tokens: the same, with each windowed layer counting min(T, window) tokens.</p>
+</details>
+<div class="rc-recap"><span class="k">So</span>Read a config in this order: the sizes (vocabulary, width, depth); what each token keeps in each layer and for how long; experts, total and active; position and its stretch; then the code for norms, gates and sinks. Three numbers come out: memory for the weights (total), arithmetic per token (active) and memory per request (cache held at the length you serve).</div>
+</div>
+<div class="s3R"><div class="s3side"><div class="card"><p class="rc-ttl">Stored, computed with, and held for a long request: three different rankings</p><div class="rc-fig" id="rc-fig-six"></div><p class="rc-cap">Log scales. Left: learned numbers stored (grey) and computed with per token (colour). Right: cache held by one 131,072-token request in bf16, windows credited (Qwen3-Next's fixed state is the hatched sliver). The numbers are those of the table.</p></div></div></div></div>
 </section>
 
-<div class="s3sp"><div class="s3L"><section id="ag-s4">
-<h2>4. The per-layer strips</h2>
-<p>A card's "52 sliding-window + 10 global" hides where those layers sit, and placement matters: Gemma 3 puts a global layer after every five windowed ones, so information never travels more than five layers before it can reach the whole context. The strips draw each layer in order, left (next to the embedding) to right (next to the output head), every model stretched to the same width; Fig. 1 drew five of these stacks as towers, and each strip flattens one to a row.</p>
-<p><b>How to read one.</b> Blue (full attention), green (MLA) and purple (trained sparse) cells grow a cache with every token; teal (windowed) cells stop at W and yellow (linear) cells keep a fixed state. Orange cells in the middle bar are expert layers, so a grey first cell is the dense prefix DeepSeek-style models keep. A black cell (white in dark mode) in the bottom bar is a layer with no positional encoding: Llama 4 Maverick's every fourth layer, SmolLM3's every fourth, Kimi K3's attention layers. {{Compare architectures|#t-cmp}} has the strips of every model, sortable and filterable.</p>
-<p><b>Seven colours, seven answers to one question:</b> what must this token leave behind in this layer so later tokens can use it? A key and value for every query head (MHA), one per group (GQA) or one for all (MQA), a latent every head rebuilds from (MLA), the same entries for the last W tokens only (window), all entries kept but only the top k read (trained sparse), or a fixed-size state (Gated DeltaNet, KDA, Mamba-2). How each works is on {{Sharing keys and values: GQA and MLA|n:3fd5c17b0d0d8120859ecc2d0236e846}} and {{Fixed-size memory|n:3fd5c17b0d0d8142bc9ecac1fc366966}}; this page's question is which answer each released model chose, and in what mixture.</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card" id="ag-sm"><h4>Fig. 5 · Twelve stacks side by side: the cache grows only in the blue, green and purple cells</h4><div class="ag-leg" id="ag-leg4"></div><div class="ag-sm" id="ag-smb"></div>
-<p class="small mute">Three bars per model: mixer, FFN, position; on the right the KV cache per token in bf16, card convention. Click a name to open it in {{Decode a config|#t-dec}}. The tiny GPT is this topic's running example (6 layers of multi-head attention with learned positions, 6,144 bytes per token).</p></div></div></div></div>
+

@@ -157,7 +157,7 @@ claims = [
     ('160 MiB of Mamba-2 state', stB(R['Nemotron 3 Super 120B-A12B']) == 160 * MiB),
     ('57 KiB. The 12 global layers', round(R['Llama 4 Maverick']['kvw'] / KiB) == 57 and R['Llama 4 Maverick']['mix'].count('G') == 12),
     ('180 MiB / 30 KiB = 6,144 tokens', stB(R['Qwen3.5 397B']) == 180 * MiB and R['Qwen3.5 397B']['kv'] == 30 * KiB),
-    ('6,144 bytes per token', R["Tiny GPT (this topic's running example)"]['kv'] == 6144),
+    ('6,144 bytes per token', R["wren (the course's small model)"]['kv'] == 6144),
 ]
 for text, ok in claims:
     if text not in prose:

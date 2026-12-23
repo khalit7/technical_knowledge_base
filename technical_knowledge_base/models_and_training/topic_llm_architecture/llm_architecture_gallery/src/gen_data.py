@@ -44,8 +44,9 @@ EXTRA = {
                                 attention='Mostly Mamba-2 with a few GQA layers, NoPE', context_tokens='', license_name='Apache License 2.0',
                                 note='Not in the gallery; config fetched directly.'),
 }
-# the topic's running example, its config written out from src/data/configs.py (baseline preset)
-TINY = {'model_type': 'gpt2', 'n_layer': 6, 'n_embd': 256, 'n_head': 8, 'n_positions': 256, 'vocab_size': 4096, 'tie_word_embeddings': True}
+# wren, the course's small model (the training world's common.py: width 256, 6 blocks, 8 heads, context 256, 4,160 rows,
+# learned positions, tied embeddings; the same shape as the 'tiny GPT' this row showed before 2026-12-23)
+TINY = {'model_type': 'gpt2', 'n_layer': 6, 'n_embd': 256, 'n_head': 8, 'n_positions': 256, 'vocab_size': 4160, 'tie_word_embeddings': True}
 # gallery rows with no config this page can read, and why (shown on the page)
 NOCFG = {
     'Tiny Aya 3.35B': 'gated repo (CohereLabs/tiny-aya-base returns "Access to model ... is restricted"); no public mirror found',
@@ -472,7 +473,7 @@ for name, meta, repo in sorted(items, key=lambda x: (str(x[1].get('date')), x[0]
 # the running example (not a gallery row): its baseline config through the same function
 tt = Track(dict(TINY))
 tc = derive(tt, 'tiny', 'Tiny GPT')
-tiny = dict(n='Tiny GPT (this topic\'s running example)', co='trained on this Mac', dt='2026-10-18', sc='5.8M parameters', dec='Dense',
+tiny = dict(n='wren (the course\'s small model)', co='trained for the course', dt='2026-12-22', sc='5.9M parameters', dec='Dense',
             att='MHA, learned positions', status='tiny', x=True, fields={k: TINY[k] for k in tt.used if k in TINY}, **tc)
 rows.append(tiny)
 

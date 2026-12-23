@@ -3,7 +3,7 @@
 // census.json, written by src/gen_data.py) or quoted with its source in the caption; src/checks/check_data.py checks
 // the static captions against the same data.
 (function(){
-  const G=window.AG;if(!G||!document.getElementById('t-read'))return;
+  const G=window.AG;if(!G||!document.getElementById('t-gal'))return;
   const {rows,by,$,fmt,fmtB,esc}=G,C=G.D.census,KiB=1024;
   const T=(x,y,s,o)=>{o=o||{};return '<text x="'+(+x).toFixed(1)+'" y="'+(+y).toFixed(1)+'"'+(o.a?' text-anchor="'+o.a+'"':'')+' font-size="'+(o.fs||11)+'" fill="'+(o.fill||'var(--ink)')+'"'+(o.w?' font-weight="'+o.w+'"':'')+(o.extra||'')+'>'+s+'</text>'};
   const svg=(w,h,b,l)=>'<svg viewBox="0 0 '+w+' '+h+'" width="'+w+'" height="'+h+'" role="img" aria-label="'+esc(l)+'">'+b+'</svg>';
@@ -16,7 +16,7 @@
     if(n)return 'NoPE '+n+'/'+p.length;if(/P/.test(p)&&!(r.dc&&r.mt!=='Motif'))return 'partial';if(r.dc&&r.mt!=='Motif')return 'RoPE key';if(/A/.test(p))return 'learned';return 'RoPE'}
   const draws=[];const add=f=>{draws.push(f)};
   function all(){draws.forEach(f=>{try{f()}catch(e){}})}
-  G.onTab('t-read',all);let rt=0,lw=0;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>{const r=$('t-read');if(!r||r.hidden)return;const w=r.clientWidth;if(Math.abs(w-lw)>30){lw=w;all()}},90)});
+  G.onTab('t-gal',all);let rt=0,lw=0;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>{const r=$('t-gal');if(!r||r.hidden)return;const w=r.clientWidth;if(Math.abs(w-lw)>30){lw=w;all()}},90)});
 
   // ---------- hero: model by design choice ----------
   add(function(){const el=$('ag-hero');if(!el)return;

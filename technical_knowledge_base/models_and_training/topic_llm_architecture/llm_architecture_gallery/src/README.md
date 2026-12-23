@@ -1,4 +1,219 @@
-# LLM Architecture Gallery (rasbt) and the architectural deltas that matter: how the page is built
+# Reading and choosing a design (formerly LLM Architecture Gallery (rasbt) and the architectural deltas that matter): how the page is built
+
+## 2026-12-23: rebuilt as the course's last page, "Reading and choosing a design"
+Kind: **a reference** (teaching contract, "Two kinds of page"): the synthesis page of the LLM architecture course
+(`page-kinds/topic-root.md`, "The synthesis page"; the course plan's last row), read after lessons 0 to 13. It opens with the
+answer, re-teaches nothing (every part has an `[[Ln]]` badge to the lesson that teaches it) and owns the comparisons across
+lessons. Built from the lessons' published numbers and six released configs; no model was run, no GPU used.
+
+### Tabs
+Reading (`t-read`, new, prefix `rc`), Models compared (`t-gal`: the old Reading tab, whole, ids `ag-*` and `stg-*` kept),
+Decode a config (`t-dec`, unchanged), Every model in a table (`t-cmp`, unchanged; the button was "Compare architectures"),
+Further reading (`t-more`, rewritten head: this page, then the course in order with each lesson's current title and time).
+Storage key `ag-tab`; `99_js_tabs.js` is the newest template (a link to `#ag-s6` or `#stg-hero` opens Models compared and
+scrolls there, so the 40-odd links from other pages into the old sections still land); `21_js_rd_common.js` is the two-tab
+version from the_newest_designs (RD serves `t-read` and `t-gal`; both navs observed).
+
+### The Reading tab (after the final polish: 27 min, plus 16 in closed asides and answers; 6,312 + 3,624 words at 230 a minute)
+- **A whole design, read from its config** (`#rc-top`): gpt-oss-120b's config line by line (field, value, part, lesson,
+  cost), its figure (36 blocks, one block's experts, where the weights sit), how to use the page, names once, the other tabs.
+- **1 Six designs** (`#rc-read`): Llama 3.1 8B, Gemma 3 27B, Qwen3 235B-A22B, DeepSeek-V3, gpt-oss-120b, Qwen3-Next 80B-A3B
+  on every axis; a log chart of stored, active and cache held at 131,072 tokens; what the table says; a closed aside on
+  why the counts and the reports differ and the formulas.
+- **2 Which choice when** (`#rc-choose`): six cards (what each token keeps; dense or experts; fixed-size or hybrid and the
+  ratio; position and long context; norm placement; objective), each with answer, course evidence, published evidence,
+  where they disagree, costs. Full width, no figure (cards).
+- **3 What each part does once trained** (`#rc-trained`): 14 rows, one per lesson, claim, evidence, trust. No new claims.
+- **4 Misreadings across lessons** (`#rc-mis`, table `#rc-mist`) and **What to watch** (`#rc-watch`, dated; links lesson 13).
+- **5 A worked problem** (`#rc-design`): a 128K assistant on one 80 GB card, seven choices in order, a table of six cache
+  designs on Llama 3.1 8B's shape plus gpt-oss as shipped, and its figure.
+- **6 Interview questions** (`#rc-int`): 12, answers closed. **The course, in order** (`#rc-end`).
+
+### Numbers, all traced
+- `synth/read_models.py` (run with `~/kb_data/llm_training/venv/bin/python3`, CPU, seconds): counts each model's
+  parameters by hand from its config and again with transformers 5.27.1 on the meta device; equal for all six
+  (`out/models6.json`). DeepSeek-V3's `e_score_correction_bias` (bias balancing) is a buffer, not counted. Active is given
+  without the embedding table (gpt-oss's own 5.13B convention); the aside gives the other convention.
+- `synth/design128k.py`: section 5's arithmetic (`out/design128k.json`); the 10% reserve is an assumption, said on the page.
+- `synth/mk_prose.py` (run by `build.sh`): every computed number as `@@key@@` (`out/prose.json`) and the figures' data
+  (`parts/26_js_rc_data.js`). `27_js_rc_figs.js` draws the three figures.
+- `synth/check_lessons.py`: each of the 77 numbers quoted from a lesson is found in that lesson's built page and on this
+  Reading tab (problems 0).
+- `recheck/refetch.py`: every saved config fetched again on 2026-12-23 (`out/recheck.json`): 107 of 107 fetched, all
+  decoded fields unchanged (Kolibri-1's `transformers_version` string differs). The gallery's current `models.yml`
+  (commit 660cc18, export of 2026-11-11, 120 entries) was compared with the saved one (589d213, 109): it adopted this
+  page's LongCat-Flash-Lite correction (31.5 KiB, 14 layers, 28 sublayers) and added 11 models released 2026-10-13 to
+  2026-11-05; those are named in the Models compared tab's dated box and not decoded (the survey's counts stay as of
+  4 October; decoding them would change about 60 checked prose claims, a job of its own).
+- Report lines: the gpt-oss card (117B, 5.1B active) and the Qwen3-Next card (80B, 3B active, 79B non-embedding) were
+  opened 2026-12-23; the others as cited in the six-model table's sources line.
+
+### Where each old section went
+All of the old Reading tab (sections 0 to 12, its 13 closed asides, six 3D stages and seven 2D figures) is the Models
+compared tab, unchanged except: a dated box at its top (`#gal-dated`: what it is, the recheck, the gallery's newer
+entries, and the old header's facts: checked against the gallery, transformers and the Config calculator; M1 Pro, no
+model run; data as of October 2026); section 0's heading "The survey in one screen"; the LongCat correction notes the
+gallery's agreement; "the tiny GPT" row is now wren (same shape, 4,160 rows, `gen_data.py` re-run, `check_data.py`
+updated; the survey's census unchanged); links to "Topic: llm-architecture" now read "One sentence through a whole model".
+JS: `24_js_ag_rd.js` and `25_js_ag_figs.js` render into `t-gal`; `check_stages.mjs` and `checks/check_controls.mjs` open
+`t-gal` first.
+
+### Ledger (`python3 html_utils/ledger.py check`: problems 0)
+339 units: core 262, depth 29, fat 38, owned 10. The 279 old units kept their labels (their tab now `t-gal`, noted);
+60 core units added for the new Reading (section heads, the traced numbers, each chooser card, the design answer). The
+five old header units (checked against, M1 Pro, data as of October, the Further reading lines) re-keyed into the dated box
+and Further reading. No unit was marked fat in this rebuild.
+
+### Round 1 fixes (2026-12-23; reports refread_v1.md and expert_v1.md)
+- Gemma 3's active count: it ties its embedding and output layer, and the first count subtracted the one matrix, dropping its
+  output arithmetic. `read_models.py` now keeps it: 27.01B active (was 25.60B), equal to its total.
+- gpt-oss weights: only the experts' weight matrices are MXFP4; their biases stay bf16. `design128k.py` now gives
+  65,248,815,744 bytes, asserted equal to the checkpoint index's total_size: 60.77 GiB (was 60.7); still 6.3 GiB left and
+  1 request. New: the dense 8B with its block matrices in MXFP4 (5.4 GiB; 3 GQA requests, 23 with windows), to show
+  precision's share of the dense-or-experts gap; "left after the caches" column; held cells to two decimals (2.61, 4.05).
+- Text: router_aux_loss_coef as lesson 8 has it; Gemma 3 adds an after-norm, OLMo 2 moves it, and Gemma's stream is still
+  pre-norm; section 3's intro and recap say four rows are readings (L1, L8, L9, L11) with their trust cells; the L0 row as
+  lesson 0 says it; section 2 lists all six disagreements (MLA's sign, MHA-to-GQA conversion, shared expert, bias balancing,
+  multi-token prediction, the gated layer against same-position-rows attention) and ranks cache per token in one table;
+  the dense-or-experts answer covers a fixed training budget; definitions for QK-norm, output gate, learned sink, kernels;
+  group size advice replaced by the released range (2 to 16); "card figure" renamed "the listed figure" ("the card" is the
+  GPU); "forget" replaced by "see only a window"; the 1.72 labelled as inside the new trained length; Qwen3-Next's 0.4%
+  said to count its attention layers only (1.9% with Gated DeltaNet); gpt-oss's SwiGLU variant in a clause.
+- Not applied: the reference read's claim that lesson 2 had heads A and B in the toy: lesson 2's page puts them in robin
+  (block 5 head 8, block 8 head 4), so the row keeps robin and names them. The fix list's "uptraining MHA to MLA": lesson 6
+  converts MHA to GQA (and MQA); the page says GQA.
+- Length: reading 28 min (was 26), plus 6 in closed asides; the three source notes moved into closed asides to pay for the
+  additions. Ledger: four keys re-keyed to the new wording; problems 0.
+
+### Round 2 fixes (2026-12-23; reports refread_v2.md and expert_v2.md)
+- Group size: the six models range 2 to 16 query heads per key-value head; the gallery's saved configs 1 (OLMo 2 7B,
+  Olmo 3 7B, plain MHA; MLA models that list heads = key-value heads left out) to 32 (Nemotron 3 Ultra), DeepSeek V4 64
+  to 128 (checked on the configs in the Models compared data).
+- `design128k.py`: "left after them" now from unrounded numbers (windows 2.6, was 2.5); the dense 8B stored the gpt-oss
+  way (only feed-forward matrices in MXFP4; attention, norms, embedding and output layer bf16) is a table and figure row:
+  7.25 GiB, 3 GQA requests (11.8 GiB left), 22 with windows (was 5.4 GiB, 3, 23 with every block matrix in MXFP4). It
+  has its own step in section 5, with the clause that it compares bytes, not quality.
+- Section 2: each course number's lesson, section and tab, its baseline and the seed spread, in one closed aside;
+  GQA-2 named for the conversion; 16 x 4 beyond the spread, the shared expert within it (against the 16 without it);
+  the dense-or-experts answer keeps "the same tokens" and carries the 0.035 trail; one card: dense, or experts in 4 bits
+  as gpt-oss (agrees with section 5); hybrids: lesson 10's 1.790 against 1.813 as the fair comparison, one in four and one
+  in eight tie; position no longer says to read at the trained length.
+- Section 3: one aside with each row's section; L4 row as lesson 4 says it; L3's trust cell names the removals and their
+  control; L9 called a behaviour test in both places. Section 4: "More attention" holds only at some ratios; L0 badge
+  removed from the active-parameters row (lesson 0's Reading tab says nothing on it); the eleven new entries point to the
+  dated box; 83.9 KiB credited to lesson 7, Advanced A1; Q6 to lesson 7, section 6.
+- Opening: cells end with a space so extracted text does not run fields together; tie_word_embeddings explained;
+  swiglu_limit and router_aux_loss_coef lines shortened, their detail in the sources aside.
+- The report row's label says DeepSeek's and Qwen3's reported active counts include the embedding table (37.55B, 22.19B).
+- Length: Reading 28 min (6,458 words), plus 9 in closed asides; duplicated position and norm steps merged in section 5,
+  the section 2 recap and the other-tabs paragraph shortened to pay for the additions.
+
+### Round 3 fixes (2026-12-23; reports refread_v3.md and expert_v3.md)
+- Section 1's report row gives DeepSeek-V3's and Qwen3's active counts with and without the embedding table and says
+  neither report states which it counts. Section 2's aside puts DeepSeek-V2's Table 9 in lesson 6, section 6 and A3.
+- Q4: RoPE's turn sits between the query and W_UK c (lesson 6, section 6's wording). Section 5's 22 now points to the
+  windows row's layers, not the last row. Lesson 7's runs at 1,024 given with their method (lesson 7, section 4's table):
+  plain RoPE 1.72 / 1.86, YaRN s = 4 1.69 / 3.01, interpolation 1.72 / 3.42, YaRN read at s = 8 1.73 / 1.77; the new
+  wall is said of the rules only. Uptraining: one baseline (GQA-2 from the start, 1.855) named each time.
+- Hybrids, like for like: wren's hybrids and Kimi's 3:1 both beat all attention; Kimi's 15:1 is sparser than any wren
+  hybrid; wren's all-fixed-size result has no published counterpart, so section 2 now counts five disagreements.
+- New chooser table opening section 2 (MHA, GQA-8, MLA, windows, hybrid, dense, experts: held at 131K, requests on the
+  80 GB card, course and published change, verdict; GQA's 4-point MMLU cost read as a cost accepted for memory, lesson 6
+  A2; windows: no published number in the course). To hold the main line, each box's course and published lines moved
+  into a closed "The evidence" aside. Boxes are no longer called cards.
+- Section 3: experts row leads with lesson 8's 22% to 53% against 2% to 14%, then the sports exception; residual-stream
+  trust names robin and the guest; L3's evidence and trust describe wren's retraining (no random control) and the guest's
+  removal beside random units separately.
+- Definitions: the gallery at first use, models outside section 1 pointed to their lessons and the Models compared tab,
+  MMLU and perplexity in the chooser, "Fix 2" replaced; output gate cited to lesson 6, Advanced A6; precision to lesson 8,
+  Advanced A7; QK-norm stays lesson 4 (section 3 teaches it).
+- What to watch: its own nav entry, dated, four one-line items with what each could change and the lesson behind it.
+- "For example" before the plain-MHA models (Ouro 2.6B added).
+- Length: Reading 27 min (6,265 words), plus 13 in closed asides. Ledger re-keyed four units; problems 0.
+
+### Round 4 fixes (2026-12-23; reports refread_v4.md and expert_v4.md)
+- Section 2's chooser split in two, one meaning per column: what each token keeps (held per 131K request, requests per
+  80 GB card, wren against MHA trained the same way, wren against GQA at the same cache: MLA +0.030 against GQA-2,
+  published, verdict; each MHA baseline named under the table) and dense or experts (weights at shipped precision,
+  active, requests, wren at the same work and at the same storage, published).
+- Windows' published cell: Gemma 3's report, "minimal impact on perplexity" (lesson 6, A4). DeepSeekMoE's 2B result is
+  lesson 8, section 5; the 16B quote A6. Precision is lesson 8, Advanced A8 (round 3's A7 came from a helper that mixed
+  escaped and unescaped offsets; the helper is fixed and the other Advanced citations rechecked by h2: unchanged).
+- GQA's cache saving is the group size (4 times on Llama 3.1 8B; 2 to 16 across section 1), and "a quality cost
+  accepted" is labelled the page's reading. Hybrid answer says why one in two is not recommended (twice the cache of one
+  in four for a flat loss).
+- What to watch: Ling 3.1 Flash is at the sparse end of lesson 10's range (one in 8, like Jamba and MiniMax-01); loops
+  (Dory1.0 4B, from the gallery) and diffusion (from lesson 13, not the gallery) are separate items.
+- Opening: "Names, once" moved above the table and defines the listed figure, the gallery and the badges; layer_types'
+  nested parentheses removed; weights in GiB (60.8) in the experts row; numbers in the hidden_size and num_hidden_layers
+  cost cells; the SwiGLU clamps as in the aside; sinks and massive activations "appear together" (lesson 4's words);
+  router note cited to A9 and A3. Section 1: Qwen3's held figure says YaRN is on; Llama 3's rule cited to lesson 5, A7
+  (the lesson's page has it in A7, not its summary); experts' shares in ascending order; a closed aside decodes lesson 13's
+  config lines (index_topk, linear_attention, hc_mult with mHC, num_loops), each with its section.
+- Sources: DeepSeek V4's entry, "7 and 25 times fewer numbers per token in the cache", the 18-attention-layer wren, how
+  V3.2's 83.9 KiB is counted, and Q6 quoting lesson 7's words. L10 row gains its control (4 random heads, up to 1.733).
+- Section 5: training one, released models as reference points; prefill is time, left to the inference course; MLA's
+  up-projections and the hybrid's own layers not counted, said in step 4.
+- Length: the boxes' "Costs" joined the closed evidence asides; "How to use" and step 1 shortened. Reading 27 min
+  (6,324 words), plus 14 in closed asides.
+
+### Round 5 fixes (2026-12-23; reports refread_v5.md and expert_v5.md)
+- Expert error: the feed-forward share runs 97% (Qwen3, 96.6) to 98% (gpt-oss, 98.2), from `out/models6.json`
+  (the page's share counts dense blocks and shared experts too: DeepSeek-V3 98.0, Qwen3-Next 97.3).
+- Section 2: each box is now its Answer, then three visible rows tagged course (baseline named), published, and
+  "disagree or untested", with costs and longer evidence still in the closed aside; the separate "Where they disagree"
+  paragraphs are folded into the third row. The three wren baselines (1.840, 1.795, 1.813) are one sentence above the
+  first table; verdict cells are full sentences; the "against GQA at the same cache" column folded into the MLA row
+  (+0.030 is in the box). Windows: wren tested a window only in every layer, so the local and global mix rests on
+  Gemma 3's report (in the box and the verdict). Dense or experts: the answer separates the two budgets (training
+  arithmetic per token; memory to train or serve) and brings the count into the main line (16 x 4 at 1.767 against
+  8 x 2 at 1.780; released 128 to 512 experts, 4 to 10 per token). Its limit is worded "the course quotes no published
+  sweep of the count", not "no published sweep exists": lesson 8 lists DeepSeekMoE's and OLMoE's granularity
+  ablations as further reading without numbers. Table 2's published column dropped (the box row has it).
+- Hybrid answer credits Kimi Linear's sweep (5.66, 5.65, 5.70; one in sixteen 5.82) and says wren never ran one in two.
+- Opening: every cost cell names memory, arithmetic or cache, or says "no cost of its own"; MXFP4 defined at first use
+  (4 bits plus an 8-bit scale per 32 numbers); "Names, once" cut to badges and bf16, the rest (robin, wren, the guest,
+  units, the listed figure, the gallery, the card, the active-count convention) in a closed aside under the table;
+  the listed figure is also defined in its own cell.
+- Section 1: the active convention is one sentence under the table, out of the row label; the convolution state is
+  explained (Qwen3-Next's `linear_conv_kernel_dim: 4`, lesson 9, section 3); the lesson 13 aside says "lesson 13,
+  section N" and that V4's index_topk counts compressed entries, one per 4 tokens, where V3.2's 2,048 counts tokens.
+- Section 3: L3 is "no feed-forward layers and 18 attention layers (its 6 plus 12 added)", closing about a third of the
+  gap (lesson 3's words); L9 gains wren's new and seen targets (2.033 against 2.067; 0.854 against 0.828) and says
+  "as well or better"; L13's "learns its number of passes" is now "tied to the number it was trained with" with its
+  evidence (3.556 at 8 passes on the quick estimate).
+- Defined or linked: the lightning indexer in the sparse-attention misreading; GQA with 8 key-value heads (DeepSeek's
+  7B); DeepSeekMoE (lesson 8, section 4); the inference page named as the inference course's lesson on how a model
+  writes. Requests per card: section 2 says section 5 works them out, section 5 says section 2 quotes them.
+- `check_lessons.py` gains 11 quotes (88). Ledger keys 286, 289, 292, 299, 315 follow the rewording.
+- Length paid back: the leads of sections 2, 3, 4 and 6 and What to watch shortened, the gallery's group-size range moved
+  into the evidence aside, duplicated cells trimmed. Reading 27 min (6,324 words), plus 16 in closed asides.
+
+### Final polish (2026-12-23; reports refread_v6.md and expert_v6.md)
+- Section 2's tables: each wren cell carries its setup and baseline, each published cell its source model, and the
+  memory headers say Llama 3.1 8B's shape and "after its weights". The baselines sentence above the table is gone (the
+  cells carry it). Dense or experts: the released example is its own column, and the wren column reads "wren, dense",
+  "wren, experts" and "wide wren", each at 50 million tokens, with 150 million in brackets (1.666, 1.609, 1.574 from
+  lesson 8, section 5). The answer says the 16 experts are each half as wide.
+- Pointers: "lesson 8, Advanced A3", "lesson 6, Advanced A2" (2.9 times: one layer at Llama 3.1 8B's shape, 32,768
+  cached tokens, batch 4), Gemma 3's quote cited to lesson 7, Advanced A5 and lesson 10, section 5 in the table, and
+  lesson 6, Advanced A4 in the box, worded as changing the ratio and the window (the expert's point).
+- DeepSeekMoE's Table 1 (1.808 against GShard's 1.867, 2B total, 0.3B active; lesson 8, Advanced A5) is in the experts
+  aside, not the main line. The L9 row keeps "or better": it gives section 5's 2.033 against 2.067.
+- Small: "derived below" on num_hidden_layers; Kimi's 3:1 glossed in the table and Q5; Chameleon glossed; head B's 0.45
+  is robin's probability; "copied at 256 tokens"; section 3's lead counts L13 among the five rows that change no part
+  of a trained model; What to watch decodes Ling 3.1 Flash (InclusionAI, 560B, seven Kimi Delta Attention layers per
+  attention layer) and Dory1.0 4B (NVIDIA, dense 4B) from the gallery's export (`~/kb_data/llm_architecture/invc_scratch/gal/models.yml`);
+  section 4 is now "Misreadings the course corrects"; the wren-at-scale row adds L11.
+- Not applied as asked: section 5's answer does not pick the hybrid for quoting early text. Lesson 10 shows a hybrid's
+  attention layers carry its exact recall, but no lesson compares a hybrid with a windowed model on recall (both keep a
+  few full attention layers), so the answer says the retrieval tests choose between them.
+- check_lessons.py gains 5 quotes (93); ledger key 322 follows the rewording. Main line 6,324 words before, 6,312 after.
+
+### Review
+No newcomer cold read (a reference); the review is a reference read (can a reader who finished the course find, compare
+and decide) and the expert read, run by the lead.
+
 
 Child 10 of Topic: llm-architecture (Notion 3c65c17b0d0d81be8a07f2562fa2030a; root 3fd5c17b0d0d8172b490dc9f9ac281df).
 Rebuilt 2026-10-18 in place of the page built 2026-10-01/02 (moved in from Topic: llms). CPU only: configs parsed, no
