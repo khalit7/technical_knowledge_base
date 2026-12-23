@@ -19,7 +19,7 @@ try {
       await p.click(`#tabs button[data-t=${t}]`); await new Promise(r => setTimeout(r, 250));
       // 2026-11-06 rule: the objectives stepper plays by itself once in view (not under reduced motion); the two replays the reader drives
       // (MTP draft, diffusion words) never do. The 3D stages are checked by ../check_stages.mjs.
-      if (t === 't-read') {
+      if (t === 't-adv') {   // 2026-12-22: the older page is the Advanced tab
         await p.$eval('#ob-card', c => c.scrollIntoView({ block: 'center' })); await new Promise(r => setTimeout(r, 1500));
         const ob = await p.$eval('#ob-ctl-p', x => x.getAttribute('aria-label'));
         if (rm !== 'reduce' && ob !== 'Pause') errs.push(`${t}: the objectives stepper did not play in view (${rm})`);

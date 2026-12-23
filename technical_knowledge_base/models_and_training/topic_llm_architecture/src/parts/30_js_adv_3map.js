@@ -68,7 +68,7 @@
     lab(R,[XO,Y0+PH,QD/2],'Wo',{...mono,b:1,al:'left',dx:6,a:L([2]),wide:1});
     lab(R,[XK,Y0+PH+.45,0],'RoPE turns Q and K by position',{...mono,c:P.c5,b:1,dy:-6,al:'left',dx:10,a:L([2]),wide:1});
     lab(R,[(XQ+XO)/2,2.05,0],'attention: '+T.attn+' weights',{...mono,b:1,dy:10,a:L([2])});
-    lab(R,[(XQ+XO)/2,2.05,0],ph?'→ Attention variants':'→ Attention variants · Positional Encodings',{...mono,b:1,c:P.acc,dy:-12,a:L([2])});
+    lab(R,[(XQ+XO)/2,2.05,0],ph?'→ Sharing keys and values':'→ Sharing keys and values · Positional Encodings',{...mono,b:1,c:P.acc,dy:-12,a:L([2])});
     // 4. the KV cache: one brick per past token (12 drawn), growing; every decode step reads them all
     const ca=tw(st,e,s=>s===3?1:s===4?.13:s===7?.3:s>4?.22:0),nb=k===3?Math.max(1,Math.round(lerp(1,NB,Math.min(1,e*1.25)))):NB;
     if(ca>.01)for(let i=0;i<nb;i++){R.box([(XK+XV)/2,0,BZ(i)],[.5,.09,.12],{fill:mix(P.paper,P.k,.6),a:ca});R.box([(XK+XV)/2,.09,BZ(i)],[.5,.09,.12],{fill:mix(P.paper,P.v,.55),a:ca,shadow:false})}
@@ -76,7 +76,7 @@
       for(let i=0;i<nb;i+=2)R.flowArc([(XK+XV)/2,.2,BZ(i)],[XQ,Y0+.3,-QD/4],.3+.04*i,{c:P.q,a:.55*e,r:.04,n:4,speed:1.6})}
     lab(R,[(XK+XV)/2,.18,BZ(NB-1)],'one brick per past token (12 drawn)',{...mono,dy:-14,al:'left',dx:14,a:L([3]),wide:1});
     lab(R,[(XK+XV)/2,0,BZ(5)],T.kvTok+' per token'+(ph?'':' · '+T.kvCtx+' at 128K'),{...mono,b:1,c:P.k,al:'left',dx:24,dy:18,a:L([3])});
-    lab(R,[XQ,Y0+PH,0],'→ Long context · Attention variants',{...mono,b:1,c:P.acc,dy:-40,a:L([3])});
+    lab(R,[XQ,Y0+PH,0],'→ Long context · Sharing keys and values',{...mono,b:1,c:P.acc,dy:-40,a:L([3])});
     // 5. or a fixed state: the same size however long the context
     const sa=tw(st,e,s=>s===4?1:0);
     if(sa>.01){R.glass([(XK+XV)/2,.05,-1.0],[0,0,-1.0],[0,.9,0],{c:SC,a:sa,nu:6,nv:6});
@@ -112,7 +112,7 @@
     lab(R,[XW,Y0+PH,0],ph?'unembedding 4,096 × 128,256':'unembedding 4,096 × 128,256 (shortened)',{...mono,b:1,c:P.c1,dy:-12,a:L([7])});
     lab(R,[XB,0,1.15],'softmax: 128,256 probabilities (heights illustrative)',{...mono,dy:16,a:L([7]),wide:1});
     lab(R,[XX,.1,.17],'next token',{serif:true,fs:13,b:1,dy:12,a:L([7])});
-    lab(R,[XB,.95,-1.2],'→ Families and objectives',{...mono,b:1,c:P.acc,dy:-30,a:L([7])});
+    lab(R,[XB,.95,-1.2],'→ What a model predicts',{...mono,b:1,c:P.acc,dy:-30,a:L([7])});
   }
   const full={cam:[.55,.55],bounds:[[-6.7,0,-2.3],[4.6,1.7,1.9]]};
   S3.stage({id:'stg-map',list:'sx-map',fig:'Fig. 1 · the decoder in one screen, Llama 3.1 8B',cam:full.cam,bounds:full.bounds,aspect:.5,dur:1500,hold:4800,draw,

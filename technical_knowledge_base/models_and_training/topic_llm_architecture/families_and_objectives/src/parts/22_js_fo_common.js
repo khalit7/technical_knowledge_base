@@ -19,5 +19,5 @@ window.FO=(function(){
 })();
 FO.fill();FO.predict();
 // a chart inside a closed <details> has no width until it opens: redraw the Reading tab's visuals when one opens
-document.addEventListener('toggle',e=>{const d=e.target;if(!d.open||!d.closest||!d.closest('#t-read'))return;
-  ((window.TAB_RENDER||{})['t-read']||[]).forEach(f=>{try{f()}catch(err){}})},true);
+document.addEventListener('toggle',e=>{const d=e.target;if(!d.open||!d.closest||!d.closest('#t-adv'))return;
+  ((window.TAB_RENDER||{})['t-adv']||[]).forEach(f=>{try{f()}catch(err){}})},true);

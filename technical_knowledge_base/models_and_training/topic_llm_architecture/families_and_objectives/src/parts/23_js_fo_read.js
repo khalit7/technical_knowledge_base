@@ -59,7 +59,7 @@
     document.getElementById('fo-jt-cap').innerHTML=jx==='tok'?'<p>At equal tokens the MTP runs end lower. Switch the axis to training FLOPs: each MTP step costs '+FO.fmt(1+D.d.mtp_extra_flops,'2')+'x a baseline step, so the MTP curves stretch to the right.</p>':
       '<p>At equal training FLOPs the fair control is the baseline trained for 1,980 steps (green), which spends the same compute as the 1,500-step MTP run on more tokens. FLOPs are derived from the tiny GPT\'s counts (Block lab), training taken as 3x forward.</p>';
   }
-  RD.seg(jseg,m=>{jx=m;drawJ()});RD.onRender(drawJ);RD.onResize(drawJ);drawJ();
+  RD.seg(jseg,m=>{jx=m;drawJ()});RD.onRender(drawJ,'t-adv');RD.onResize(drawJ,'t-adv');drawJ();
 
   // 5. tables ---------------------------------------------------------------------------------------
   const tb=(id,rows)=>{const e=document.querySelector('#'+id+' tbody');if(e)e.innerHTML=rows.map(r=>'<tr>'+r.map((c,i)=>'<td'+(i?' class="num"':'')+'>'+c+'</td>').join('')+'</tr>').join('')};

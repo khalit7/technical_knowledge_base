@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Families and objectives: decoder-only, encoders, encoder-decoder, multi-token prediction, diffusion LMs</title>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>What a model is trained to predict: next token, masked tokens, and more than one token</title>
 <style>
 :root{--bg:#fff;--ink:#2f3437;--mute:#787774;--line:#e9e9e7;--soft:#f7f6f3;--acc:#2f6fb5;--acc2:#dbe7f5;--good:#3f7f56;--bad:#c2703a;--dim:#d3d3d0;--hl:#fff3c4;--open:#1a7f37;--open2:#dcefe0;--closed:#8250df;--closed2:#ece3fb;--c1:#2f6fb5;--c2:#c2703a;--c3:#3f7f56;--c4:#8a5cb8;--c5:#b8983a;--c6:#3a9aa8}
 @media (prefers-color-scheme:dark){:root{--bg:#191919;--ink:#e6e5e3;--mute:#9b9a97;--line:#2f2f2f;--soft:#222;--acc:#6ea8e6;--acc2:#233a52;--good:#5fae7b;--bad:#e8915c;--dim:#3a3a3a;--hl:#4a4020;--open:#4fbf6a;--open2:#1d3324;--closed:#b48ce0;--closed2:#2e2440;--c1:#6ea8e6;--c2:#e8915c;--c3:#5fae7b;--c4:#b48ce0;--c5:#d9bb5f;--c6:#5fc3d1;color-scheme:dark}}
@@ -237,50 +237,343 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 }
 @media (max-width:520px){.stg{top:50px;height:min(52vh,400px);min-height:270px;border-radius:12px}.stg-bar{gap:4px;padding:5px 6px 6px}.stg .stg-bar button{padding:4px 9px}.stg .stg-bar select{padding:3px 4px}.stg-hint{display:none}ol.sx>li{padding:7px 10px 7px 36px}ol.sx>li::before{left:7px}}
 </style>
-<h1>Families and objectives: decoder-only, encoders, encoder-decoder, multi-token prediction, diffusion LMs</h1>
-<div class="sub">One transformer stack, two dials: the attention mask and the training objective. Each mask and objective run here on the topic's tiny GPT and its TinyStories running example (Apple M1 Pro), published results kept apart. A child of Topic: llm-architecture. Data as of October 2026. <span id="fo-time">Reading: 34 min, plus 14 in closed details.</span></div>
+<h1>What a model is trained to predict: next token, masked tokens, and more than one token</h1>
+<div class="sub">Lesson 11 of the LLM architecture course, taught from zero: the same sentence turned into training targets five ways (the next token, hidden tokens, a continuation after a prefix, hidden spans written by a decoder, and the token after next), the attention mask each one needs, worked by hand on a model of two numbers per word and measured on small models trained each way three times; then why next-token prediction won for models that write, and what each objective makes a model's vectors hold. Data as of December 2026. <span class="mute">Reading: 29 min, plus 12 in closed asides; Advanced tab 31 min, plus 12 in closed details.</span></div>
 <div class="tabs" role="tablist" id="tabs">
-<button role="tab" data-t="t-read" aria-selected="true">Reading</button><button role="tab" data-t="t-more" aria-selected="false">Further reading</button>
+<button role="tab" data-t="t-read" aria-selected="true">Reading</button><button role="tab" data-t="t-adv" aria-selected="false">Advanced</button><button role="tab" data-t="t-more" aria-selected="false">Further reading</button>
 </div>
 <div class="tab" id="t-read" role="tabpanel">
+<style>
+#t-read h2 .num{color:var(--mute);font-weight:500;margin-right:6px}
+#t-read .an-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:8px 0}
+#t-read .an-ctl input[type=range]{flex:1 1 120px;width:auto;min-width:0}
+#t-read .an-ctl select{padding:3px 6px}#t-read .an-play{min-width:6.4em}
+#t-read .l11-fig{min-height:120px;min-width:0}
+#t-read .l11-ttl{font-weight:600;font-size:14.5px;margin:0 0 6px}
+#t-read .l11-cap{font-size:13.5px;color:var(--mute);margin:8px 0 2px}
+#t-read .l11-cap b{color:var(--ink)}
+#t-read .l11-chk{border:1px dashed var(--acc);border-radius:10px;padding:10px 14px;margin:16px 0;max-width:46em;font-size:14.5px}
+#t-read .l11-chk>.k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--acc);font-weight:600}
+#t-read details.l11-why{border:1px dashed var(--line);border-radius:10px;padding:6px 14px;margin:12px 0;max-width:46em;font-size:14.5px}
+#t-read .l11-chk details{margin-top:6px}#t-read .l11-chk summary,#t-read details.l11-why>summary{cursor:pointer;color:var(--acc);font-weight:600;font-size:13.5px}
+#t-read .l11-def{background:var(--soft);border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:0 10px 10px 0;padding:8px 14px;margin:6px 0 14px;max-width:46em;font-size:15px}
+#t-read .l11-recap{border-left:4px solid var(--good);background:var(--soft);border-radius:0 10px 10px 0;padding:8px 14px;margin:16px 0;max-width:46em;font-size:14.5px}
+#t-read .l11-recap>.k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--good);font-weight:700}
+#t-read .l11-slogan{font-family:var(--serif,Georgia,serif);font-size:18px;font-style:italic;margin:14px 0;padding:4px 0 4px 14px;border-left:3px solid var(--acc);max-width:40em}
+#t-read pre.l11-code{background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px;overflow-x:auto;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:8px 0;max-width:46em}
+#t-read pre.l11-code .c{color:var(--mute)}
+#t-read .l11-eq{font-family:"Cambria Math","STIX Two Math",Cambria,Georgia,serif;font-size:16.5px;overflow-x:auto;padding:4px 0;margin:8px 0}
+#t-read table.l11-t{font-size:13.5px;max-width:52em}#t-read table.l11-t td,#t-read table.l11-t th{padding:5px 8px;vertical-align:top}
+#t-read table.l11-t td:first-child{font-weight:600}
+#t-read ul.l11-course{list-style:none;padding-left:0;max-width:52em}#t-read ul.l11-course li{margin:7px 0}
+#t-read ul.l11-course .rt{color:var(--mute);font-size:13px;white-space:nowrap}
+#t-read ul.l11-course .st{font-size:11.5px;border:1px solid var(--line);border-radius:99px;padding:0 7px;color:var(--mute);white-space:nowrap}
+#t-read .l11-src{font-size:12.5px;color:var(--mute);margin:10px 0 0;max-width:52em}
+#t-read details.l11-srcd{border:none;padding:0;margin:8px 0}#t-read details.l11-srcd>summary{color:var(--mute);font-weight:500;font-size:12.5px}
+#t-read .rd-fwd .rd-new{animation:l11In .5s cubic-bezier(.2,.7,.2,1) both}
+#t-read .rd-fade{animation:l11Fade .35s ease-out both}
+@keyframes l11In{from{opacity:0}to{opacity:1}}
+@keyframes l11Fade{from{opacity:.2}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){#t-read .rd-fwd .rd-new,#t-read .rd-fade{animation:none}}
+#t-read .l11-figsvg{display:block;max-width:100%;margin:0 auto}
+#t-read pre.l11-code .k{color:var(--c4);font-weight:600}#t-read pre.l11-code .u{color:var(--acc);font-weight:600}
+#t-read .l11-mode{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 8px}#t-read .l11-mode button{font-size:12.5px;padding:3px 10px;border:1px solid var(--line);border-radius:6px;background:var(--soft);color:var(--ink)}
+#t-read .l11-mode button.on{background:var(--acc2);border-color:var(--acc);font-weight:600}
+#t-read pre.l11-code{white-space:pre-wrap;overflow-wrap:anywhere}
+#t-read .l11-core{border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin:12px 0;max-width:46em;font-size:14.5px}#t-read .l11-core ol{margin:4px 0;padding-left:1.4em}
+#t-read .l11-fig{min-height:120px}
+#t-read table.l11-t td.n,#t-read table.l11-t th.n{text-align:right;font-variant-numeric:tabular-nums}
+#t-read table.l11-t td:first-child.n{font-weight:400}
+#t-read .l11-box{border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin:12px 0;max-width:46em;font-size:14.5px;background:var(--card)}
+#t-read .l11-box>.k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--c4);font-weight:700}
+#t-read .qq{color:var(--c1);font-weight:600}#t-read .kk{color:var(--c4);font-weight:600}#t-read .vv{color:var(--c3);font-weight:600}
+#t-read .l11-can{border-left:4px solid var(--c4);background:var(--soft);border-radius:0 10px 10px 0;padding:8px 14px;margin:16px 0;max-width:46em;font-size:14.5px}
+#t-read .l11-legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--mute);margin:2px 0 6px}#t-read .l11-legend i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:5px;vertical-align:3px}
+#t-read .l11-fig svg{display:block;max-width:100%;margin:0 auto}
+</style>
+<style>
+#t-read .l11-tok{display:inline-block;font:12.5px ui-monospace,Menlo,Consolas,monospace;border:1px solid var(--line);border-radius:5px;padding:0 5px;margin:0 1px;background:var(--soft)}
+#t-read .l11-tok.m{background:var(--acc2);border-color:var(--acc);font-weight:600}
+#t-read .l11-tok.s{background:var(--closed2,var(--soft));border-color:var(--c4);font-weight:600}
+</style>
 <nav class="nav" id="rd-nav">
-<a href="#fo-s0">The idea</a><a href="#fo-s1">Masks</a><a href="#fo-s2">Objectives</a><a href="#fo-s3">The leak</a><a href="#fo-s4">Encoders</a><a href="#fo-s5">Encoder-decoder</a><a href="#fo-s6">Prefix LM, UL2</a><a href="#fo-s7">MTP</a><a href="#fo-s8">Diffusion LMs</a><a href="#fo-s9">Choosing</a><a href="#fo-s10">Depth</a>
+<a href="#l11-start">Start</a><a href="#l11-clm">1 Next-token prediction</a><a href="#l11-mlm">2 Masked language modelling</a><a href="#l11-prefix">3 The prefix LM</a><a href="#l11-xattn">4 Encoder-decoder, cross-attention</a><a href="#l11-span">5 Span corruption</a><a href="#l11-won">Which won</a><a href="#l11-mtp">6 Multi-token prediction</a><a href="#l11-probe">7 What the vectors hold</a><a href="#l11-end">Summary</a>
+</nav>
+
+<section id="l11-start">
+<h2>Lesson 11: what can a model be trained to predict?</h2>
+<p class="lead">Lessons 0 to 10 took a language model apart: tokens (pieces of text, a word or part of one), attention, the feed-forward layer, the residual stream (the running sum each token carries up the model), position, cheaper attention, long context, experts, fixed-size memories and hybrids. Every model in them was trained the same way: at each place in a text, guess the next token from the tokens before it. That choice was never questioned. This lesson questions it.</p>
+<p><b>The problem this lesson is about.</b> We trained wren, the small relative of robin used since lesson 2 (robin is the 27.4-million-parameter storyteller this course takes apart; wren has 5.9 million parameters, its learned numbers, and both learned from the same children's stories), in two ways on the same 50 million tokens, three times each. One wren learned to guess the next token. The other learned to fill in words hidden in the middle of a text, reading both sides. Hide one word in the middle of each of 2,048 stories it never saw: the second wren puts the right word first 69% of the time, the first, which can read only the words before the gap, 58%. Now ask both to continue stories, one token at a time (the second given a hiding token after the story, section 2): the first wren's first guess is right 62% of the time, the second's 37%. What a model is trained to predict is its objective, and the token it must guess at a place is that place's target. The objective decides what the model is good at. What else can it be trained to predict, how does that change the attention mask (the rule for which tokens each token may read; not the masked objective of section 2, which hides words) and the parts, and why did guessing the next token win for the models that write?</p>
+<p><b>What you will be able to do at the end.</b> Turn a sentence into the training targets of each objective and draw the attention mask each one needs; write the PyTorch of sections 1, 2, 4 and 6; say what each objective gives a learner per text and what it can do once trained; judge a claim that one objective beats another, and say what the objective changes in a model's vectors.</p>
+<nav class="l11-core" aria-label="This lesson's core ideas"><b>This lesson's 7 core ideas:</b><ol>
+<li>Next-token prediction (causal language modelling)</li>
+<li>Masked language modelling</li>
+<li>The prefix LM</li>
+<li>The encoder-decoder and cross-attention</li>
+<li>Span corruption</li>
+<li>Multi-token prediction</li>
+<li>What the objective makes the vectors hold</li>
+</ol></nav>
+<p><b>You need</b> lessons 0 to 2 of this course, above all attention and its causal mask, the rule that a token reads only itself and the tokens before it (<a href="https://app.notion.com/p/3fd5c17b0d0d8174980ddde4a20c7b3c" target="_blank" rel="noopener noreferrer">Attention: what a word looks for and what it brings back</a>), and the loss of a training step, minus the natural log of the probability the model gave the right token, from the LLM training course (<a href="https://app.notion.com/p/4385c17b0d0d817e9dfdc0b66d44be70" target="_blank" rel="noopener noreferrer">The training step: from text to one update</a>). This lesson recalls both where it uses them. The code is PyTorch.</p>
+</section>
+<div class="s3sp"><div class="s3L">
+<section id="l11-clm">
+<h2><span class="num">1</span>Next-token prediction: what is the target at each place?</h2>
+<div class="l11-def"><b>Next-token prediction</b>, also called <b>causal language modelling</b>, trains a model to guess, at every place in a text, the token that comes next, reading only the tokens up to that place. The token it must guess is that place's <b>target</b>; what a model is trained to predict, and how it is scored, is its <b>objective</b>.</div>
+<p><b>By hand, with lesson 0's toy.</b> The toy knows three words, each a row of two numbers: "the" (1, 0), "dog" (0, 2), "bone" (2, 0); its sentence is "dog bone the". Under next-token prediction that one sentence is three questions at once:</p>
+<div class="tw"><table class="l11-t"><thead><tr><th>Place</th><th>The model reads</th><th>Its target</th></tr></thead><tbody>
+<tr><td>1</td><td>dog</td><td>bone</td></tr>
+<tr><td>2</td><td>dog bone</td><td>the</td></tr>
+<tr><td>3</td><td>dog bone the</td><td>whatever came next in the training text</td></tr>
+</tbody></table></div>
+<p>All three are answered in one pass, because every token gets its own guess (lesson 0, section 5). What keeps place 1 from simply reading "bone", its own answer, is the <b>causal mask</b> of lesson 2: before softmax (which turns the scores into weights that sum to 1), every score of a token against a later token is set to minus infinity, so the later token gets attention weight exactly 0 (the exponential of minus infinity is 0). The figure on the right draws it as a <b>mask matrix</b>: one row for each token that asks, one column for each token it might read, a filled cell where reading is allowed. Here 6 of the 9 cells are filled: the lower triangle.</p>
+<p>How a guess is scored is the loss you know from training: at each place, minus the natural log of the probability the model gave its target, in nats (lower is better), averaged over the places. Wren, trained this way three times on 50 million tokens of stories, ends at a loss of 1.840 on stories it never saw. Each training text is 257 tokens long and gives 256 targets, one per place it reads: every token is a question.</p>
+<p class="l11-slogan">Every token is a target, for the tokens before it.</p>
+<div class="l11-eq">L = −(1/T) Σ<sub>i</sub> ln p(x<sub>i+1</sub> | x<sub>1</sub>, …, x<sub>i</sub>)</div>
+<p>x<sub>i</sub> is the token at place i, T the number of places, and p(x<sub>i+1</sub> | x<sub>1</sub>, …, x<sub>i</sub>) the probability the model gives the true next token after reading the first i. In PyTorch, with the causal mask inside the model's attention:</p>
+<pre class="l11-code">logits = model(x[:, :-1])                       <span class="c"># (B, T, V): a guess at every place; V tokens in the vocabulary</span>
+loss = F.cross_entropy(logits.reshape(-1, V),    <span class="c"># every place is scored</span>
+                       x[:, 1:].reshape(-1))     <span class="c"># against the token one place to the right</span></pre>
+<p><b>The tempting wrong idea</b> is that the mask only throws information away: let every token read every other, and the guesses should get better. We trained wren three more times with the same targets and no mask. Its training loss fell to 0.20 within 250 steps and ended at 0.014, far below the 1.840 that wren reaches with the mask, because the answer now sits in the input, one place to the right, and one attention head (one of the attentions that run side by side in a layer) that copies it is enough. Then we asked it to write. When a model writes, the next token does not exist yet, so it can only read the tokens before it, as under the mask: its loss on held-out stories was 11.7, worse than a model that ignores the text and gives every token the same probability (8.318, the natural log of the 4,096 text tokens; wren's table has 64 more rows, spare ids used later in this lesson): it had learned to copy a token that is now missing, and guesses confidently and wrongly.</p>
+<p class="l11-slogan">The target must be hidden from the place that predicts it.</p>
+<div class="l11-box"><span class="k">In an LLM</span><p>Every chat model you use started as a next-token predictor trained on a very large amount of text; the LLM training course's <a href="https://app.notion.com/p/3c65c17b0d0d814f82cffd0d5c0dd5ba" target="_blank" rel="noopener noreferrer">Pretraining a real model</a> runs this objective at scale. A training loss far below what the text allows, followed by nonsense when the model writes, is the signature of this leak in real code (for example, attention called without its causal flag).</p></div>
+<div class="l11-chk"><span class="k">Optional check</span><p>How many targets does next-token prediction get from a text of 1,000 tokens, and how many places can read the last token?</p><details><summary>Answer</summary><p>1,000 targets if the token after the text is known (999 inside the text), one per place. Only the last place reads the last token: every earlier place is masked from it.</p></details></div>
+<div class="l11-recap"><span class="k">So far</span> Next-token prediction makes every token a target and hides every later token from the place that predicts it. Without the mask the model learns to copy its answer and cannot write. <b>Next:</b> a word in the middle of a sentence is often best guessed from both sides. Can a model read both ways and still have something to predict?</div>
+<details class="l11-srcd"><summary>Sources, and how it was measured</summary><p class="l11-src">Wren: width 256, 6 blocks (a block is one attention layer and one feed-forward layer), 8 heads, 5,852,416 learned numbers, the course's training recipe (lesson 2: AdamW, peak learning rate 0.003, cosine schedule), 50 million tokens of TinyStories (3,051 steps of 64 texts of 257 tokens, 256 targets each), seeds 0, 1 and 2, about 30 seconds a run on one RTX 5090. Loss: all 4.9 million held-out tokens; the three runs differ by at most 0.003. The leak runs: the same, with no mask and the same next-token targets; their training loss is the loss on one batch, logged every 250 steps; their held-out loss is measured under the causal mask (11.39 to 11.96 over the three runs). The uniform loss is ln 4096 = 8.318 nats. Scripts: src/lesson11/train_wren.py, outputs in src/lesson11/out/runs/.</p></details>
+</section>
+</div><div class="s3R"><div class="card s3stick"><p class="l11-ttl">Next-token prediction on the toy: each place reads only up to itself</p><div class="l11-fig" id="l11-f1"></div><p class="l11-cap" id="l11-f1cap"></p><p class="l11-ttl" style="margin-top:14px">Without the mask, wren learns to copy and cannot write</p><div class="l11-fig" id="l11-f1b"></div><p class="l11-cap" id="l11-f1bcap"></p></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l11-mlm">
+<h2><span class="num">2</span>Masked language modelling: guess a hidden word from both sides</h2>
+<div class="l11-def"><b>Masked language modelling</b> trains a model to recover tokens hidden in its input, reading the text on both sides of each. A hidden token is replaced by a special token, <span class="l11-tok m">[MASK]</span>, and the model is scored only on the hidden places. A model trained this way, whose tokens all read each other, is called an <b>encoder</b>.</div>
+<p><b>By hand.</b> Hide "bone" in the toy's sentence: the input is <span class="l11-tok">dog</span> <span class="l11-tok m">[MASK]</span> <span class="l11-tok">the</span>, and the only target is "bone", at place 2. The answer is no longer in the input (except a 10% share explained below, which read themselves), so every token may now read every other token: all 9 cells of the mask matrix are filled (the figure on the right). Place 2 reads "dog" on its left and "the" on its right. That is the fix for the leak of section 1: take the answer out of the input, and reading both ways is safe.</p>
+<p><b>The price is targets.</b> Hide too many tokens and too little text is left to guess from, so the usual rule, from BERT (the model that made this objective famous), chooses 15% of the places in each text. A text of 256 tokens gives about 38 targets instead of 256. In our runs the masked wren saw 38.4 targets per text on average.</p>
+<p>Of the chosen places, BERT turns 80% into [MASK], 10% into a random token and leaves 10% as they are, and scores all of them; copying alone does not win: an unchanged token and a random one look alike, so the model must check each against its context. The reason: an encoder is later used on real text, where no [MASK] appears, and a task built on it, such as a classifier, reads its vectors at real tokens. Scoring places that look normal makes the vector at every real token hold a guess of what belongs there, which is what such a task reads; the random 10% keep the model from trusting every token it sees.</p>
+<p><b>Measured.</b> Wren trained this way, the masked wren (no causal mask), three times on the same 50 million tokens, with the same size and recipe as the causal wren of section 1. To compare them fairly we gave both a task each can do: in each of 2,048 held-out stories, hide one token at a place between 64 and 191, and ask for it. The masked wren reads both sides and puts the right token first 69% of the time; the causal wren reads only the left side (its next-token guess, made at the place before the gap) and gets 58%. Both sides help.</p>
+<p>Now the other task: continue a story. Give the masked wren a text with one [MASK] at its end and nothing after it, at each of 128 places in 64 held-out stories. Its first guess is right 37% of the time; the causal wren's, 62% (higher than its 58% above: these are other, easier stories). We did not test why (two likely reasons in the aside). What the masked wren learned is filling gaps, not writing.</p>
+<details class="l11-why"><summary>Why might the masked wren write so badly?</summary><p>Two likely reasons, not tested: in training a [MASK] almost always had text on its right, and here it has none; and most of the tokens around a [MASK] were real ones, while a writer must guess with nothing after it, token after token.</p></details>
+<details class="l11-why"><summary>Can the causal wren use the right side too?</summary><p>Yes, slowly. Take its 32 likeliest tokens for the gap (from the left side), put each in turn into the text, and keep the one that makes the whole text likeliest: that uses everything after the gap as well. On the first 512 of the 2,048 stories, where its left-side guess alone gets 60%, this puts the right token first 84% of the time, more than the masked wren's 69% on all 2,048, but it costs 32 passes over the text for each gap, where the masked wren needs one. (The right token was among the 32 candidates in 96% of these stories.) Reading both sides in one pass is what masked language modelling buys.</p></details>
+<p class="l11-slogan">Hide the answer, and the model may read both ways.</p>
+<div class="l11-eq">L = −(1/|M|) Σ<sub>i ∈ M</sub> ln p(x<sub>i</sub> | x̃)</div>
+<p>M is the set of chosen places, |M| how many there are, and x̃ the corrupted text the model reads (with its [MASK] and random tokens). In PyTorch, for one batch of token ids x of shape (B, T), B texts of T tokens; N_TEXT is the number of real text tokens (4,096; [MASK] is one of the spare ids above them); ids start at 1 because id 0 is the end-of-text token between stories:</p>
+<pre class="l11-code">sel = torch.rand(B, T) &lt; 0.15                    <span class="c"># the places to predict: a 15% chance each (BERT picks exactly 15%)</span>
+r = torch.rand(B, T)
+x_in = x.clone()
+x_in[sel &amp; (r &lt; 0.8)] = MASK_ID                  <span class="c"># 80%: [MASK]</span>
+rnd = sel &amp; (r &gt;= 0.8) &amp; (r &lt; 0.9)               <span class="c"># 10%: a random token; the other 10% stay</span>
+x_in[rnd] = torch.randint(1, N_TEXT, (B, T))[rnd]  <span class="c"># a random text token: not [MASK], not a spare id</span>
+logits = model(x_in, mask=None)                  <span class="c"># no causal mask: every token reads every token</span>
+loss = F.cross_entropy(logits[sel], x[sel])      <span class="c"># scored only where chosen</span></pre>
+<div class="l11-box"><span class="k">In an LLM</span><p>Encoders are still everywhere text is read and nothing is written: search, classifiers. ModernBERT (2024), a current encoder, hides 30% instead of 15%: its authors cite work finding 15% too few.</p></div>
+<div class="l11-chk"><span class="k">Optional check</span><p>Section 1's leak came from removing the causal mask. Why does removing it not leak here?</p><details><summary>Answer</summary><p>Because the target is not in the input. Under next-token prediction the target at place i is the input token at place i+1; here the target's place holds [MASK] (or a random or unchanged token, which the model cannot tell apart from a normal one).</p></details></div>
+<div class="l11-recap"><span class="k">So far</span> Next-token prediction: every token a target, left side only; it writes. Masked language modelling: both sides, about 15% of tokens as targets; it fills gaps well and writes badly. <b>Next:</b> can one stack read part of a text both ways and still write the rest?</div>
+<details class="l11-srcd"><summary>Sources, and how it was measured</summary><p class="l11-src">Masked language modelling, 15% and 80/10/10: Devlin et al. 2018, BERT (arXiv 1810.04805), section 3.1. ModernBERT: Warner et al. 2024 (arXiv 2412.13663). [MASK] is a spare row of wren's table (id 4100) that never occurs in the stories. Fill one token: 2,048 held-out texts of 256 tokens, one place each drawn once (seeded) from 64 to 191, the same for every model; numbers are the mean of three runs (masked: 69% to 69%; causal: 57% to 58%). Continue a text: 64 held-out texts, places 128 to 255, the next token when the text stops there. Rescoring: the causal wren's 32 likeliest tokens at the gap, each scored by the sum of the log-probabilities of the gap token and every token after it, first 512 texts. Scripts: src/lesson11/train_wren.py, src/lesson11/judge.py; outputs in src/lesson11/out/.</p></details>
+</section>
+</div><div class="s3R"><div class="card s3stick"><p class="l11-ttl">Masked language modelling on the toy: every token reads every token</p><div class="l11-fig" id="l11-f2"></div><p class="l11-cap" id="l11-f2cap"></p><p class="l11-ttl" style="margin-top:14px">The masked wren fills gaps; the causal wren writes</p><div class="l11-fig" id="l11-f2b"></div><p class="l11-cap" id="l11-f2bcap"></p></div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="l11-prefix">
+<h2><span class="num">3</span>The prefix LM: read the start both ways, write the rest</h2>
+<div class="l11-def">A <b>prefix LM</b> is one stack of blocks that reads the first part of a text, the <b>prefix</b>, both ways, and the rest causally, and is scored only on the rest. It is next-token prediction with the causal mask lifted inside the prefix.</div>
+<p><b>By hand.</b> Make "dog bone" the toy's prefix. "dog" and "bone" read each other, "the" reads all three, and nothing reads "the" except itself: 7 of the 9 cells are filled (the figure). The targets are the tokens after the prefix: at place 2, "bone" reads the whole prefix and is scored on "the"; at place 3, "the" is scored on whatever came next. "bone" itself cannot be a target, because "dog" reads it: inside the prefix the answer is in the input, the leak of section 1 again. So the prefix is read better and is never a question.</p>
+<p><b>Measured.</b> We trained wren as a prefix LM three times, the split point drawn at random for each text, so on average about half of each text is prefix: 129 targets per text instead of 256. Then we asked every model the same question: given the first 128 tokens of a held-out story, how surprised is it by each of the next 128? The prefix LM, reading its 128 tokens both ways, scores 1.941; the causal wren, reading them left to right, 1.785. Lower is better, so at the same 50 million tokens of text, reading the prefix both ways did not make up for having half the targets. That half the targets is the cause is likely but not measured here.</p>
+<p>Published comparisons find the opposite once models are fine-tuned on a task (aside): reading a task's input both ways helps when the input is given and only the answer is written.</p>
+<details class="l11-why"><summary>T5's comparison of the prefix LM and the causal model</summary><p>In T5's comparison (stacks of 12 blocks; the prefix LM pretrained as a prefix LM, the causal model on plain next-token prediction; both then fine-tuned, which our wrens never were), the prefix LM scored 79.68 on the GLUE benchmark of language-understanding tasks (an average score out of 100) and the causal model 73.78.</p></details>
+<p>The cost comes when it writes. A server keeps each earlier token's keys and values instead of recomputing them (the KV cache, taught in the inference course's <a href="https://app.notion.com/p/43c5c17b0d0d814783d4fede93e19fc0" target="_blank" rel="noopener noreferrer">Generating text: prefill, decode and the KV cache</a>). Inside a prefix every token reads every other, so adding a token to the prefix changes the keys and values of all the tokens already in it, from the second block up (the first block's depend only on each token and its place; later ones on what each token read): a chat cannot add a new turn to the prefix and keep its cache; it can put the turn after the prefix, where it is read one way only, as in a causal model.</p>
+<p class="l11-slogan">Both ways where the text is given; one way where it is written.</p>
+<div class="l11-chk"><span class="k">Optional check</span><p>With a prefix of 2 on a text of 5 tokens, how many of the 25 mask cells are filled?</p><details><summary>Answer</summary><p>16: the causal mask's 15 (1 + 2 + 3 + 4 + 5), plus one: the first token reading the second. Every other cell inside the prefix (the second reading the first, each token reading itself) is already in the triangle.</p></details></div>
+<div class="l11-recap"><span class="k">So far</span> One stack, three masks: causal, both ways, and both ways over a prefix. The mask and the targets go together: a token may never read its own target (BERT's unchanged 10%, section 2, are the one exception). <b>Next:</b> instead of one stack with a mixed mask, use two stacks, one that reads and one that writes. How does the writer read the reader?</div>
+<details class="l11-srcd"><summary>Sources, and how it was measured</summary><p class="l11-src">Prefix LM runs: wren as in section 1, split point drawn uniformly from 1 to 255 for each text, loss on the tokens from the split on; three seeds. The second-half test: 2,048 held-out texts of 257 tokens, the loss on tokens 128 to 256, the prefix LM given the first 128 as its prefix (three runs, 1.936 to 1.945; causal 1.784 to 1.786). T5's comparison: Raffel et al. 2019 (arXiv 1910.10683), Table 2, the rows pretrained with the LM objective (each model has P parameters, except the two-stack model of section 4, which has 2P; all at the same computation per example, M; one run each), GLUE average after fine-tuning. Pretrained instead on T5's baseline denoising objective (tokens corrupted one by one, each run of them replaced by one placeholder token; section 5), the prefix LM scored 81.82 and the causal model 74.70: a gap of about 6 to 7 points either way (5.90 and 7.12). Script: src/lesson11/judge.py.</p></details>
+</section>
+</div><div class="s3R"><div class="card s3stick"><p class="l11-ttl">A prefix of two: the prefix reads both ways, the rest causally</p><div class="l11-fig" id="l11-f3"></div><p class="l11-cap" id="l11-f3cap"></p></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l11-xattn">
+<h2><span class="num">4</span>The encoder-decoder and cross-attention: how one stack reads another</h2>
+<div class="l11-def">An <b>encoder-decoder</b> is two stacks: an encoder that reads the input both ways, and a <b>decoder</b> that writes the output causally. In each decoder block, <b>cross-attention</b> lets every output token look at the encoder's output: its queries (what a token looks for) come from the decoder's tokens, its keys and values (what is matched against a query, and what is handed back) from the encoder's vectors.</div>
+<p><b>By hand.</b> Let the toy's encoder read "dog bone" and, to keep the sums small, hand on its two vectors as they came in: "dog" (0, 2), "bone" (2, 0). The decoder is writing, and its current token is "the", (1, 0). In lesson 2 each query, key and value is made from a token's vector by its own learned table; as in lesson 0, we skip the tables, and lesson 2's division by √d<sub>h</sub>, and use the vectors as they are. Cross-attention scores the decoder's "the" against each encoder vector with a dot product:</p>
+<div class="tw"><table class="l11-t"><thead><tr><th>Encoder token</th><th>Its vector</th><th>Score against (1, 0)</th><th>Weight, after softmax</th></tr></thead><tbody>
+<tr><td>dog</td><td>(0, 2)</td><td>1×0 + 0×2 = 0</td><td>0.119</td></tr>
+<tr><td>bone</td><td>(2, 0)</td><td>1×2 + 0×0 = 2</td><td>0.881</td></tr>
+</tbody></table></div>
+<p>It brings back 0.119 × (0, 2) + 0.881 × (2, 0) = (1.762, 0.238), almost all of it from "bone", and adds that to the decoder token's stream (the running sum each token carries through the blocks, lesson 4). It is lesson 2's attention exactly; only the keys and values come from the other stack.</p>
+<p><b>The mask.</b> The input is complete before the decoder writes a single token, so every decoder token may read every encoder token: cross-attention's mask matrix is a full rectangle, decoder tokens down the side, encoder tokens across (the figure). The decoder's own self-attention, over the tokens it has written so far, keeps the causal mask.</p>
+<p><b>The block.</b> A decoder block has three layers, each adding to the stream: causal self-attention over what has been written, cross-attention to the encoder, and a feed-forward layer, which works on each token alone. The encoder runs once per input; each decoder block has its own key and value tables, applied once to the encoder's final output, its finished reading, which every decoder block reads, as in T5, and the results are reused at every step of writing.</p>
+<p class="l11-slogan">Cross-attention: the writer's queries, the reader's keys and values.</p>
+<pre class="l11-code">def cross_attention(x, enc):                     <span class="c"># x: decoder (B, Td, D); enc: encoder output (B, Te, D)</span>
+    q = W_q(x).view(B, Td, H, D // H).transpose(1, 2)
+    k = W_k(enc).view(B, Te, H, D // H).transpose(1, 2)   <span class="c"># keys and values from the encoder</span>
+    v = W_v(enc).view(B, Te, H, D // H).transpose(1, 2)
+    y = F.scaled_dot_product_attention(q, k, v)  <span class="c"># no mask: every output token reads all of the input</span>
+    return W_o(y.transpose(1, 2).reshape(B, Td, D))
+
+x = x + self_attn(norm1(x))                      <span class="c"># causal, over the output so far</span>
+x = x + cross_attention(norm2(x), enc)
+x = x + ffn(norm3(x))</pre>
+<p>Cross-attention needs no causal mask (aside).</p>
+<details class="l11-why"><summary>Does cross-attention need a causal mask?</summary><p><b>The tempting wrong idea</b> is that it does, since the decoder writes left to right. It does not: what is hidden from a decoder token is the rest of the output, and that is the self-attention's job. The input is all known.</p></details>
+<p>Our encoder-decoder wren has 3 encoder blocks and 3 decoder blocks of wren's width (six in all, like wren), 6,656,256 learned numbers (counted in the aside).</p>
+<details class="l11-why"><summary>Where its 6,656,256 learned numbers come from</summary><p>Wren's 5,852,416, plus the cross-attention layers' 3 × 4 tables of 256 × 256 (786,432), the decoder's own place rows (one learned row per place, added to each token's row, as in robin; 64 × 256 = 16,384, enough for the longest target, 52 tokens) and four more norms of 256 weights (one before each cross-attention, one on the encoder's output: 1,024).</p></details>
+<div class="l11-box"><span class="k">In an LLM</span><p>Encoder-decoders still turn speech into text (Whisper) and translate. Large models that chat are decoder-only: one causal stack, like the causal wren; "Which objective won", after section 5, says why.</p></div>
+<div class="l11-recap"><span class="k">So far</span> An encoder reads the input both ways; a decoder writes, with causal self-attention and cross-attention to the encoder, whose keys and values are computed once. <b>Next:</b> what is such a pair trained to predict, when all we have is plain text with no separate input and output?</div>
+<details class="l11-srcd"><summary>Sources, and how it was measured</summary><p class="l11-src">The toy: src/lesson11/toy.py. The encoder-decoder transformer: Vaswani et al. 2017 (arXiv 1706.03762), section 3.2.3 ("encoder-decoder attention"). Whisper: Radford et al. 2022 (arXiv 2212.04356), section 2.2. Our wren: src/lesson11/train_wren.py, class EncDec (pre-norm blocks, learned place rows, the output layer shared with the token table, as in wren).</p></details>
+</section>
+</div><div class="s3R"><div class="card s3stick"><p class="l11-ttl">Cross-attention on the toy: the decoder's "the" reads the encoder</p><div class="l11-fig" id="l11-f4"></div><p class="l11-cap" id="l11-f4cap"></p></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l11-span">
+<h2><span class="num">5</span>Span corruption: the encoder reads a text with holes, the decoder writes what was cut</h2>
+<div class="l11-def"><b>Span corruption</b> trains an encoder-decoder on plain text. Runs of neighbouring tokens, <b>spans</b>, are cut out of the input, each replaced by one placeholder token, a <b>sentinel</b>; the decoder writes each sentinel followed by the tokens it stands for. It is the objective of T5, Google's 2019 encoder-decoder. Cutting runs rather than single tokens makes the decoder's targets shorter, one sentinel per run, so training is cheaper, and T5 found it slightly better too.</div>
+<p><b>By hand.</b> Cut "bone" out of the toy's sentence. The encoder reads <span class="l11-tok">dog</span> <span class="l11-tok s">&lt;X&gt;</span> <span class="l11-tok">the</span> both ways; the decoder writes <span class="l11-tok s">&lt;X&gt;</span> <span class="l11-tok">bone</span> <span class="l11-tok s">&lt;Y&gt;</span>, a sentinel, the span, and a last sentinel to say it is done, starting from the end-of-text token. Its targets are those three tokens, each guessed from the encoder's whole output and the decoder tokens before it. With several spans, it writes each after its own sentinel.</p>
+<p>T5's rule cuts 15% of the tokens, in spans of 3 on average. Each of wren's texts of 256 tokens loses 38 tokens in 13 spans: the encoder reads 231 tokens and the decoder has 52 targets, the 38 tokens and 14 sentinels.</p>
+<p><b>Measured, and a surprise.</b> Trained three times on the same 50 million tokens, the encoder-decoder wren did not learn its task: its training loss was still 3.4 per target at the end, against 8.318 for a uniform guess (the masked wren reached 1.7 on its own targets, a rough comparison), and in its own format (sentinels in the input, the cut runs to write) it named a cut token 7% of the time. On four times the tokens, one run of three learned (48% in its own format, against 8% and 14% for the other two): its loss stayed high for about 90 million tokens, then fell, to 1.72; the other two ended at 2.97 and 3.12 (the figure).</p>
+<p>What went wrong we did not find; the aside gives a guess, nothing more. At equal tokens it also does half the computation of the six-block wren (three blocks per token). So this shows how our setup fared at wren's size, not that span corruption fails: T5 trained it well.</p>
+<details class="l11-why"><summary>Why might it learn so late?</summary><p>For scale: the masked wren's training loss ended at 1.7, a rough comparison, since 14 of the encoder-decoder's 52 targets are sentinels, guessed left to right. Tested in its own format, the holes cut as in training, the run that learned names the first cut token of a hole 48% of the time, the two that did not 8% and 14%. Not a too-high learning rate: six more runs at peaks of 0.001 and 0.0003 ended at 3.38 to 3.51. Each sentinel has its own id, so the decoder can find it by its content; but to use the words around a hole it must read their places, and this model's learned place rows tie it to where holes sat in training (asked to fill one hole, the run that learned gets 47% when the hole sits near the start, where its first hole always sat, and 12% mid-text). T5 used positions relative to each token, and about 34 billion training tokens. Slow starts are not unique to it: the masked wren's loss was still 5.4 at step 500 and 4.98 to 5.22 at step 750, then fell fast.</p></details>
+<div class="l11-recap"><span class="k">So far</span> The encoder reads a text with holes, the decoder writes what was cut; on wren it learned late or not at all. <b>Next:</b> the four objectives side by side.</div>
+<details class="l11-srcd"><summary>Sources, and how it was measured</summary><p class="l11-src">Span corruption with 15% and mean span 3 and the sentinels: Raffel et al. 2019 (arXiv 1910.10683), sections 3.1.4 and 3.2.2; our spans are drawn by T5's own rule (random_spans_noise_mask: 38 noise tokens in 13 spans alternating with 13 clean spans). Sentinels are spare rows of wren's table (ids 4101 onwards). The four-times runs: 200 million tokens, the same recipe, three seeds each for the encoder-decoder, the masked wren and the causal wren; fill one token as in section 2. The lower learning rates: peaks of 0.001 and 0.0003 instead of 0.003, three seeds each, 50 million tokens. Its own format: 512 held-out texts cut by the training rule (13 holes each), the decoder told the true tokens before each guess, as in training; scored on the first token of each hole. T5's pretraining length (2<sup>35</sup> tokens, about 34 billion) and its relative positions: Raffel et al., sections 3.1.2 and 2.1. Spans slightly better: Table 7 (mean span 3, 83.49 GLUE, against 83.28 for the baseline, corrupted tokens chosen one by one). The encoder-decoder does about half the computation per text of the six-block wren (each token passes through three blocks). Scripts: src/lesson11/train_wren.py, src/lesson11/judge.py, src/lesson11/t5_layout.py.</p></details>
+</section>
+</div><div class="s3R"><div class="card s3stick"><p class="l11-ttl">Span corruption on the toy, and the encoder-decoder wren learning late, or not at all</p><div class="l11-fig" id="l11-f5"></div><p class="l11-cap" id="l11-f5cap"></p><div class="l11-fig" id="l11-f5b"></div><p class="l11-cap" id="l11-f5bcap"></p></div></div></div>
+<section id="l11-won">
+<h2>Which objective won for writing, and why</h2>
+<p>The four objectives side by side, wren trained each way on the same 50 million tokens (means of three runs), on three tests:</p>
+<ul>
+<li><b>Loss, second half</b> (section 3): next-token loss on tokens 128 to 256 of 2,048 held-out stories; causal and prefix wrens. It is lower than section 1's 1.840 because later places have more text before them (on these stories every place averages 1.872; places 1 to 32 alone, 2.318).</li>
+<li><b>Fill</b> (section 2): one hidden token per story, at a place from 64 to 191 of the same stories; causal, masked and prefix wrens. For the prefix LM the text before the hole is its prefix, so this is also its continue test.</li>
+<li><b>Continue</b> (section 2): the next token at places 128 to 255 of 64 other, easier stories (aside); causal and masked wrens.</li>
+</ul>
+<details class="l11-why"><summary>What each model reads in each test</summary><p>Fill: one hole per story, at a place from 64 to 191 of 2,048 held-out stories. The masked wren reads both sides; the causal wren reads the text before the hole and guesses the next token; the prefix LM reads the text before the hole as its prefix, both ways, and guesses the next token, which is exactly how a prefix LM continues a text. Continue: at places 128 to 255 of 64 other stories, the text so far and nothing after; the continue test's 64 stories happen to be easier: at the fill test's places they give the causal wren 62% too, against 56% over all 2,048 (src/lesson11/story_check.py).</p></details>
+<div class="tw"><table class="l11-t"><thead><tr><th>Objective</th><th>Mask</th><th class="n">Targets per text (256 places)</th><th class="n">Next-token loss, second half</th><th class="n">Fill one hidden token</th><th class="n">Continue a text, first guess</th></tr></thead><tbody>
+<tr><td>Next-token prediction</td><td>causal</td><td class="n">256</td><td class="n">1.785</td><td class="n">58% (left side)</td><td class="n">62%</td></tr>
+<tr><td>Masked language modelling</td><td>both ways</td><td class="n">38.4</td><td class="n">not measured</td><td class="n">69%</td><td class="n">37%</td></tr>
+<tr><td>Prefix LM</td><td>both ways over the prefix</td><td class="n">129</td><td class="n">1.941</td><td class="n">53% (left side)</td><td class="n">not run separately</td></tr>
+<tr><td>Span corruption</td><td>encoder both ways, decoder causal</td><td class="n">52</td><td class="n">not measured</td><td class="n">not measured</td><td class="n">not measured</td></tr>
+</tbody></table></div>
+<p>The prefix LM is worse than the causal wren on both its tests, likely because it had half the targets (not measured). The masked wren's loss was not measured: at every place it would need all later tokens hidden, a way of reading it was never trained on. The encoder-decoder's cells were not measured: both tests put its sentinel where it never sat in training (aside).</p>
+<details class="l11-why"><summary>At four times the tokens</summary><p>The masked wren still fills better and writes worse: 81% against the causal wren's 61%, and 45% against 66%.</p></details>
+<details class="l11-why"><summary>Why the encoder-decoder's cells were not measured</summary><p>Both tests give the encoder one sentinel in the middle or at the end of up to 256 tokens. In training its input was always 231 tokens long (place rows 231 to 255 never trained) and sentinel 0 was always the first hole, near the start: T5's rule begins with a run of kept tokens, 17 tokens long on average (64 or more in 1.4% of texts). In that form the 50-million-token runs get 7% on the fill test and 6% on the continue test. With the same gaps moved to where its first hole sat in training (17 tokens of text before it, at most 231 tokens in all), the 50-million-token runs fill 7%, the 200-million-token run that learned 47%, the two that did not 8% and 10%.</p></details>
+<p>Four reasons the models that write are trained on the next token, each seen in this lesson:</p>
+<ol>
+<li><b>Every token is a target</b>: 256 per text, against about 38 for masked language modelling and 52 for span corruption.</li>
+<li><b>It writes the way it was trained</b>: one token after another, reading only the left (in training the tokens it reads are true, in writing its own guesses); the masked wren's task changes between training and use.</li>
+<li><b>One stack and a cache that never changes</b>: under the causal mask an earlier token's keys and values never change when a token is added, so a server computes them once (the prefix LM loses this inside its prefix; an encoder-decoder's decoder cache lasts only one reply: in a chat every new turn is new input, so the encoder rereads the whole conversation and every cross-attention key and value is recomputed).</li>
+<li><b>Any task can be written as a text to continue</b>: a question and its answer, a story and its summary. So one objective, with no task-specific part, covers them all.</li>
+</ol>
+<p>The published evidence agrees, with a condition (BigScience's comparison in the aside). In T5's comparison, all pretrained on its baseline denoising objective (tokens corrupted one by one, each run replaced by one sentinel; section 5's runs average 3 tokens, a close variant) and fine-tuned at the same computation per example, an encoder-decoder with twice the parameters (each token passes through only one of its two stacks) scored 83.28 on GLUE (language-understanding tasks, average score out of 100), the prefix LM 81.82 and a causal decoder 74.70 (fed input and target as one sequence); with twice the parameters, the first alone does not show that reading both ways wins. When the job is to fill in or classify a given input after fine-tuning, reading both ways wins; when the job is to write anything from a prompt, next-token prediction does.</p>
+<details class="l11-why"><summary>BigScience's comparison</summary><p>In BigScience's comparison of models of about 5 billion parameters, causal decoders were best at tasks they had never been trained on, straight after pretraining; models that read their input both ways won only after fine-tuning on many tasks.</p></details>
+<div class="l11-recap"><span class="k">So far</span> Four objectives, three masks, two shapes of model. Next-token prediction gives the most targets and writes the way it learned; the masked wren reads both ways and fills gaps better. <b>Next:</b> next-token prediction asks only one question per place. Could each place be asked about more than one token?</div>
+<details class="l11-srcd"><summary>Sources, and how it was measured</summary><p class="l11-src">Our runs: sections 1 to 5; the four-times runs: 200 million tokens, the same recipe, three seeds each. T5: Raffel et al. 2019 (arXiv 1910.10683), Table 2 (the rows pretrained on T5's baseline denoising objective, tokens corrupted one by one, each run replaced by a sentinel, section 3.1.4; the encoder-decoder has 2P parameters, the others P, all at computation M per example). Its Table 4 compares objectives on the encoder-decoder: BERT-style masking 82.96, a prefix-LM objective 80.69. BigScience: Wang et al. 2022, "What language model architecture and pretraining objective work best for zero-shot generalization?" (arXiv 2204.05832), models above 5 billion parameters trained on 170 billion tokens. Scripts: src/lesson11/judge.py, src/lesson11/t5_layout.py.</p></details>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="l11-mtp">
+<h2><span class="num">6</span>Multi-token prediction: guess the token after next as well</h2>
+<div class="l11-def"><b>Multi-token prediction</b> adds a second question at every place: besides the next token, guess the one after it. In the form used by DeepSeek-V3 (a 671-billion-parameter model, 2024), a small extra <b>module</b> (one more block) is told the true next token and predicts the token after it; the main model is unchanged and still predicts the next token.</div>
+<p><b>By hand.</b> On the toy, at place 1 the model reads "dog". The main output is scored on "bone", as before; the module is given "bone" too and is scored on "the". Each place now carries two targets, so a text gives 256 + 255 = 511 of them.</p>
+<p><b>How the module works.</b> At each place i it takes two vectors: the main model's stream after its last block, and the token-table row of the true next token. Each is normalised; the two are put side by side (512 numbers for wren), one matrix maps them back to 256, one block of the main model's design reads that (with the causal mask), and the main model's own output layer turns it into a guess for the token at place i + 2. The training loss is the main loss plus 0.3 times the module's (DeepSeek-V3's weight, which keeps the main loss first).</p>
+<div class="l11-eq">h′<sub>i</sub> = M [norm(h<sub>i</sub>) ; norm(e(x<sub>i+1</sub>))],&nbsp;&nbsp; guess for x<sub>i+2</sub> = output(block(h′<sub>i</sub>)),&nbsp;&nbsp; L = L<sub>main</sub> + 0.3 · L<sub>module</sub></div>
+<p>h<sub>i</sub> is the main stream at place i after the last block; e(x<sub>i+1</sub>) the table row of the true next token; [ ; ] puts two vectors side by side; M is a learned 256 × 512 matrix; L<sub>module</sub> is the next-token loss of section 1, one place further on.</p>
+<pre class="l11-code">h = model.stream(x[:, :-1])                      <span class="c"># (B, T, D): after the last block</span>
+z = M(torch.cat([n1(h[:, :-1]), n2(emb(x[:, 1:-1]))], -1))   <span class="c"># told the true next token</span>
+logits2 = model.output(block(z))                 <span class="c"># guesses for the token after next</span>
+loss = loss_main + 0.3 * F.cross_entropy(logits2.reshape(-1, V), x[:, 2:].reshape(-1))</pre>
+<p><b>Why it might help:</b> the module learns from the main model's last vectors, so its target pushes those vectors to hold what comes two tokens ahead, a push to plan further. <b>Measured: does the extra question help the main model?</b> Wren with the module, three times on the same 50 million tokens: the main output's loss on held-out stories is 1.837, against 1.840 without it, a difference of 0.003, smaller than the spread between runs of one kind (up to 0.006, wider than section 1's at most 0.003; with three runs, the module's runs may simply have happened to spread more). We cannot tell them apart. And the module is not free: it adds 33% to the computation of each training token (aside). Spend that on more plain next-token training instead (66.6 million tokens), and wren reaches 1.783: at equal computation, the plain model wins at this size.</p>
+<details class="l11-why"><summary>Where the 33% comes from</summary><p>Counting the multiplications per token of a forward pass, wren spends about five sixths (83%) in its six blocks and one sixth (17%) in its output layer, which scores all 4,160 rows of the vocabulary. The module adds one block (about 14% of wren's cost), the matrix M (2%) and a second pass through the output layer (17%): the output layer, not the block, is the larger part.</p></details>
+<p>That matches what Gloeckle and colleagues (Meta, 2024) found with a related design: it hurt small models and helped only large ones (aside).</p>
+<details class="l11-why"><summary>Gloeckle's parallel heads</summary><p>Gloeckle and colleagues predicted several tokens ahead with parallel heads: a shared trunk feeds several extra blocks, one transformer block each, each guessing a token further on through the shared output layer, none told the next token. At 13 billion parameters their model solved 12% more coding problems on one benchmark, relative to the same model trained on the next token alone; small models did worse.</p></details>
+<p><b>What it is used for: a draft.</b> On held-out stories, with both the main model and the module given the true tokens, the module's guess for place i + 2 equals the main model's own first choice there 79% of the time; that is agreement on true text, not an acceptance rate measured while writing. On the toy: the module, told "bone", drafts "the". The next pass reads "dog bone the" and in that one pass checks the draft and guesses the token after "the". If the check agrees, both tokens are kept; if not, only the main model's own guess.</p>
+<div class="tw"><table class="l11-t"><thead><tr><th>Pass</th><th>Reads</th><th>Main output's guesses</th><th>Module's draft</th><th>Kept</th></tr></thead><tbody>
+<tr><td>1</td><td>dog</td><td>after "dog": bone</td><td>told "bone": the</td><td>bone</td></tr>
+<tr><td>2, check agrees</td><td>dog bone the</td><td>after "bone": the (the check); after "the": yard</td><td>told "yard": the next draft</td><td>the, yard</td></tr>
+<tr><td>2, check disagrees</td><td>dog bone the</td><td>after "bone": ball (the check); after "the": dropped</td><td>told "ball": the next draft (one more step of the module alone)</td><td>ball</td></tr>
+</tbody></table></div>
+<p>At small batches a pass over two new tokens costs about what a pass over one does, since writing is limited by reading the weights (inference course). When the main model always takes its first choice, the output is exactly what it would have written alone; when it samples, a probability rule decides which drafts to keep. This is speculative decoding, taught in the inference course's <a href="https://app.notion.com/p/3f35c17b0d0d81e086fde85940ebac1c" target="_blank" rel="noopener noreferrer">Speculative decoding: several tokens per read</a>.</p>
+<p class="l11-slogan">One more question per place: a draft for the next step.</p>
+
+<div class="l11-recap"><span class="k">So far</span> Multi-token prediction asks each place about the token after next; on wren it did not help the main model, at equal tokens or at equal computation, and its guess agreed with the main model's often enough to serve as a draft. <b>Next:</b> do different objectives leave different things in the vectors?</div>
+<details class="l11-srcd"><summary>Sources, and how it was measured</summary><p class="l11-src">The module as in DeepSeek-V3: DeepSeek-AI 2024 (arXiv 2412.19437), section 2.2 (one module, D = 1; loss weight 0.3 for the first 10 trillion tokens, 0.1 after) and section 5.4.3 (acceptance "between 85% and 90%", "1.8 times TPS", TPS being tokens per second). Our module uses wren's LayerNorm where DeepSeek-V3 uses RMSNorm; it adds 918,784 learned numbers. Parallel heads: Gloeckle et al. 2024 (arXiv 2404.19737), abstract and section 3 ("worse than the baseline for small model sizes"; 12% on HumanEval and 17% on MBPP at 13B). Computation: matrix-multiply and attention operations per token, forward, from wren's shapes (src/lesson11/train_wren.py, flops_per_token); the equal-computation runs train on 50 million × 1.33 tokens. Losses on all 4.9 million held-out tokens, three runs each (module 1.833 to 1.839; plain 1.839 to 1.842; longer 1.781 to 1.786). Agreement: 512 held-out texts, every place, the module given the true next token. Scripts: src/lesson11/train_wren.py, src/lesson11/judge.py.</p></details>
+</section>
+</div><div class="s3R"><div class="card s3stick"><p class="l11-ttl">The module guesses the token after next; on wren it did not pay at equal computation</p><div class="l11-fig" id="l11-f6"></div><p class="l11-cap" id="l11-f6cap"></p><div class="l11-fig" id="l11-f6b"></div><p class="l11-cap" id="l11-f6bcap"></p></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l11-probe">
+<h2><span class="num">7</span>What the objective makes the vectors hold</h2>
+<div class="l11-def">A <b>linear probe</b> is one learned matrix, fitted on a model's vectors at one layer, that tries to read a property from them, such as which token a vector belongs to. If it succeeds on texts it was not fitted on, the property can be read from the vectors with a straight line; that does not show that the model uses it.</div>
+<p><b>The question.</b> The causal wren's last vectors must point at the next token; the masked wren's, at the token hidden in its place. What happens on the way up the stack? For the causal wren, the masked wren, and an untrained wren as a control, we took the stream after each of the 6 blocks (and before the first) on 500 held-out texts of plain text, and fitted four probes at each depth on 400 of them, asking of each token's vector: which token is this, which token comes next, which came before, and at which place does it stand? The figure shows how often each probe is right on the other 100 texts, 25,600 tokens it was not fitted on.</p>
+<p><b>What it shows.</b> Three things hold in all three runs of each model.</p>
+<ol>
+<li><b>Every vector keeps saying which token it stands for.</b> The probe names it for 98% of tokens before the first block, 93% at the causal wren's top and 95% at the masked wren's. The causal wren loses a little at every block; the masked wren loses a little at its first block, then holds. The untrained wren keeps it as well (97% at the top), so this finding is not about training: likely because each block adds to a token's row rather than replacing it (not tested).</li>
+<li><b>In the causal wren, the next token gets easier to read at every block:</b> from 20% before the first block (a token alone hints at its successor; untrained, 15%) to 42% after the last (runs differ by at most 2.2 points), while the untrained wren's slips from 15% to 13%: the climb is learned. The probe still guesses worse than wren's own output layer (58% on section 2's fill test, from the left, at other places; not tested, but it reads after the final norm and trained with all of wren on 50 million tokens), so "unreadable" here means unreadable by this probe.</li>
+<li><b>The exact place fades after the first block.</b> Before it, the probe reads where a token stands for 96% of tokens in the causal wren; after one block, 21%; at the top, 3% (masked wren: 33% after one block, 16% at the top). The untrained wren keeps it whole, 100% at every depth, so it is training that makes it unreadable by this probe. Why the trained wren drops it we did not test; it fades from what a straight line can read, not necessarily from use (the causal mask can tell a token how many tokens it can read; not tested here).</li>
+</ol>
+<details class="l11-why"><summary>What the probes do not show</summary><p>The masked wren's next- and previous-token probes score high (86% and 86% after one block), but that says little about training: reading both ways, it has both neighbours in its input. And the causal wren's previous-token line differs by up to 19 points between runs, so we read nothing from its shape. The own-token probe tops out near 98%, not 100%, because 2% of the scored tokens never occur in the fitting texts, and a probe cannot name a token it never saw; why the place probe reads 96%, not 100%, before the first block we did not test. Why the probe reads the next token worse than wren's output layer we did not test: the probe was fitted on 400 texts and scored at every place, the output layer trained with wren on 50 million tokens and scored at places 64 to 191.</p></details>
+<p>A published study agrees in part (aside).</p>
+<details class="l11-why"><summary>Voita et al. against our probes</summary><p>In Voita, Sennrich and Titov (2019), a next-token model's vectors said less about their own token at every layer, as our causal wren's do (by 4.6 points of own-token accuracy); their masked model's fell, then came back at the top, which our masked wren's did not. They measured, layer by layer, how much the vectors of models trained on different objectives say about their own token. Our masked wren's own-token score fell once, at the first block, and did not come back. Their measure, models and text differ from ours (sources), so which difference matters we do not know.</p></details>
+<p class="l11-slogan">The causal wren's stream carries the next token more readably at every block; no trained stream keeps the exact place where a straight line can read it.</p>
+<details class="l11-why"><summary>How far to trust a probe</summary><p>A probe reads what is there, not what is used; lesson 12 shows how to test use, by changing a vector and watching the output. And a probe that succeeds proves nothing learned until it is compared with the untrained control.</p></details>
+<div class="l11-chk"><span class="k">Optional check</span><p>Before looking: before the first block, the probe reads a token's place almost always, because each token's place row is added to it. In the untrained wren it still does after every block. Will it in the trained causal wren?</p><details><summary>Answer</summary><p>No: after one block, only 21% of tokens. The place row is still added before the first block, but after it the exact place can no longer be read with a straight line. The untrained wren shows that the blocks alone do not erase it; training does.</p></details></div>
+<div class="l11-recap"><span class="k">So far</span> The causal wren's stream carries the next token more readably at every block, and the exact place fades after the first block. A probe says what can be read, not what is used. <b>Next:</b> the summary.</div>
+<details class="l11-srcd"><summary>Sources, and how it was measured</summary><p class="l11-src">Probes: a single matrix plus softmax (4,160 outputs for the token questions, 256 for the place), fitted with AdamW (learning rate 0.003, 1,500 steps of 4,096 tokens) on 400 held-out texts of 256 tokens and scored on 100 others, on vectors standardised number by number; the first and last places are left out of the previous- and next-token questions. Causal wren: read causally; masked wren: read both ways, plain text, no [MASK]; untrained wren: same size, not trained, read causally. Three runs of each trained model (and three untrained seeds); the figure draws the mean and prints the spread in its caption. Published: Voita, Sennrich and Titov 2019, "The Bottom-up Evolution of Representations in the Transformer" (arXiv 1909.01380), section 4.2 and Figure 1 (Transformer-base models trained on 5.8 million sentence pairs of WMT English-German, information estimated by clustering the vectors). Script: src/lesson11/probe.py, outputs in src/lesson11/out/probe/.</p></details>
+</section>
+</div><div class="s3R"><div class="card s3stick"><p class="l11-ttl">What a straight line can read from each depth of the stream</p><div class="l11-fig" id="l11-f7"></div><p class="l11-cap" id="l11-f7cap"></p></div></div></div>
+<section id="l11-end">
+<h2>Summary for later</h2>
+<p><b>What can a model be trained to predict, and how does that change the mask and the parts?</b> The next token at every place (a causal mask, every token a target); hidden tokens, from both sides (no causal mask, about 15% of tokens as targets, an encoder); the rest of a text after a prefix read both ways (a mask lifted inside the prefix); hidden spans, written by a decoder that reads an encoder through cross-attention; and the token after next, by an extra module beside a next-token model. The rule that ties them: a target is never visible as itself at the place that predicts it, except BERT's 10% left unchanged, which read themselves so that the vectors at real tokens learn to predict too (the random 10% keep the model from trusting every input).</p>
+<p><b>Why did next-token prediction win for the models that write?</b> It gets a target from every token, it writes the way it was trained, its cache never changes, and any task can be written as a text to continue. Reading both ways fills gaps better (the masked wren 69% against 58% from the left), and wins published comparisons after fine-tuning (in T5's, an encoder-decoder with twice the parameters, at the same computation); it writes badly (37% against 62%). Multi-token prediction did not help wren's main model; at large scale it helps a little, and its guess serves as a draft for speculative decoding.</p>
+<div class="tw"><table class="l11-t"><thead><tr><th>Core idea</th><th>In one line</th><th>On the toy or the runs</th></tr></thead><tbody>
+<tr><td>Next-token prediction</td><td>At every place, guess the next token from the ones before; the causal mask hides the rest.</td><td>dog → bone, bone → the; 256 targets per text; without the mask: 11.7 when writing</td></tr>
+<tr><td>Masked language modelling</td><td>Hide about 15% of tokens behind [MASK] (80/10/10) and recover them from both sides.</td><td>dog [MASK] the → bone; 38.4 targets per text</td></tr>
+<tr><td>The prefix LM</td><td>One stack: both ways over the prefix, causal after; scored only after the prefix.</td><td>7 of 9 cells; second-half loss 1.941 against 1.785</td></tr>
+<tr><td>The encoder-decoder and cross-attention</td><td>An encoder reads both ways; each decoder block's cross-attention takes queries from the output, keys and values from the encoder.</td><td>"the" reads dog 0.119, bone 0.881, brings back (1.762, 0.238)</td></tr>
+<tr><td>Span corruption</td><td>Cut spans, leave one sentinel each; the decoder writes sentinel, span, sentinel.</td><td>dog &lt;X&gt; the → &lt;X&gt; bone &lt;Y&gt;; 52 targets per text; learned only with more tokens</td></tr>
+<tr><td>Multi-token prediction</td><td>A module told the next token guesses the one after; loss main + 0.3 × module; a draft for speculative decoding.</td><td>511 targets per text; agrees with the main model 79%</td></tr>
+<tr><td>What the objective makes the vectors hold</td><td>A linear probe reads a property from one depth's vectors, compared with an untrained control; it shows what is there, not what is used.</td><td>Causal wren: the next token readable for 20% before the first block, 42% at the top; its own token kept (93%); the exact place gone after one block (21%).</td></tr>
+</tbody></table></div>
+<details class="l11-why"><summary>Other words from this lesson</summary><p>An <b>objective</b> is what a model is trained to predict and how it is scored; a <b>target</b> is the token a place is scored on; a <b>mask matrix</b> marks which token may read which; an <b>encoder</b> reads both ways, a <b>decoder</b> writes causally; a <b>sentinel</b> stands for one cut span; a <b>draft</b> is a guessed token that the main model checks.</p></details>
+<p><b>You can now</b> turn a sentence into the targets of each objective and draw its mask; write a masked-language-modelling loss and cross-attention in PyTorch; say how many targets each objective gives per text and what each can do once trained; spot the leak (a training loss far below what the text allows); judge a claim that one objective beats another by asking at equal tokens or at equal computation, and on which task; and say what a linear probe can and cannot show.</p>
+<h3>What is still open</h3>
+<p>The probes of section 7 read what the vectors hold. Whether the model uses it, they cannot say: for that, a vector has to be changed and the output watched, beside a control, as lesson 0 hid a word and lesson 2 switched heads off. Lesson 12, Opening up a trained model, does this properly on robin and the guest. And one family of objectives is left for later: diffusion language models, which unmask many tokens per pass instead of writing one at a time, are in this page's Advanced tab (A8) and come back in lesson 13, the newest designs.</p>
+</section>
+</div>
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<nav class="nav" id="adv-nav">
+<a href="#fo-s0">A0 The map</a><a href="#fo-s1">A1 Masks</a><a href="#fo-s2">A2 Objectives</a><a href="#fo-s3">A3 The leak</a><a href="#fo-s4">A4 Encoders</a><a href="#fo-s5">A5 Encoder-decoder</a><a href="#fo-s6">A6 Prefix LM, UL2</a><a href="#fo-s7">A7 MTP</a><a href="#fo-s8">A8 Diffusion LMs</a><a href="#fo-s9">A9 Choosing</a><a href="#fo-s10">A10 Depth</a>
 </nav>
 <style>
-#t-read .core{font-size:16.5px;line-height:1.5;border-left:4px solid var(--acc);padding:4px 0 4px 12px;margin:10px 0}
-#t-read .hl{color:var(--acc);font-weight:600}
-#t-read .terms{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;font-size:13.5px;margin:6px 0}
-#t-read .terms dt{font-weight:600}#t-read .terms dd{margin:0}
-@media (max-width:520px){#t-read .terms{grid-template-columns:minmax(0,1fr)}#t-read .terms dd{margin:0 0 4px}}
-#t-read details.dp{border:1px solid var(--line);border-radius:8px;margin:10px 0;background:var(--bg)}
-#t-read details.dp>summary{cursor:pointer;padding:7px 12px;font-size:14px;font-weight:600}
-#t-read details.dp>summary .mute{font-weight:400}
-#t-read details.dp>.b{padding:0 12px 10px;min-width:0}
-#t-read .fo-hero{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,140px),1fr));gap:8px;margin:8px 0}
-#t-read .fo-hero>div{border:1px solid var(--line);border-radius:8px;padding:6px 8px;min-width:0}
-#t-read .fo-hero h5{margin:0 0 2px;font-size:13px}
-#t-read .fo-hero p{margin:2px 0 0;font-size:12px;color:var(--mute);line-height:1.35}
-#t-read .fo-hero p b{color:var(--ink);font-weight:600}
-#t-read .fo-hero svg text{font-size:11px;fill:var(--mute)}
-#t-read .mk-toks span{cursor:pointer}#t-read .mk-toks span.q{outline:2px solid var(--bad);outline-offset:1px}
-#t-read .mk-toks span.see{background:var(--acc2);border-color:var(--acc)}#t-read .mk-toks span.cross{background:var(--closed2);border-color:var(--c4)}
-#t-read .mk-toks span.no{opacity:.35}#t-read .mk-toks span.sc{box-shadow:inset 0 -3px 0 var(--good)}
-#t-read .mk-row{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:6px 0;font-size:13px}
-#t-read .mk-row label{display:flex;align-items:center;gap:6px;min-width:0;flex:1 1 220px}
-#t-read .ob-lab{font-size:12px;color:var(--mute);font-weight:600;margin:8px 0 0}
-#t-read .ob-q{display:grid;gap:10px}
-#t-read .df-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:3px;margin:8px 0;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
-#t-read .df-grid span{border:1px solid var(--line);border-radius:4px;padding:2px 3px;min-height:1.9em;white-space:pre;overflow:hidden;text-overflow:ellipsis;text-align:center;background:var(--bg)}
-#t-read .df-grid span.m{background:var(--soft);color:var(--mute)}#t-read .df-grid span.c{background:var(--acc2);border-color:var(--acc)}
-#t-read .df-grid span.n{background:var(--hl);border-color:var(--c5);font-weight:600}
-#t-read .df-prompt{font-size:13px;color:var(--mute);margin:4px 0}
-@media (max-width:520px){#t-read .df-grid{grid-template-columns:repeat(auto-fill,minmax(52px,1fr));font-size:11.5px}}
+#t-adv .core{font-size:16.5px;line-height:1.5;border-left:4px solid var(--acc);padding:4px 0 4px 12px;margin:10px 0}
+#t-adv .hl{color:var(--acc);font-weight:600}
+#t-adv .terms{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;font-size:13.5px;margin:6px 0}
+#t-adv .terms dt{font-weight:600}#t-adv .terms dd{margin:0}
+@media (max-width:520px){#t-adv .terms{grid-template-columns:minmax(0,1fr)}#t-adv .terms dd{margin:0 0 4px}}
+#t-adv details.dp{border:1px solid var(--line);border-radius:8px;margin:10px 0;background:var(--bg)}
+#t-adv details.dp>summary{cursor:pointer;padding:7px 12px;font-size:14px;font-weight:600}
+#t-adv details.dp>summary .mute{font-weight:400}
+#t-adv details.dp>.b{padding:0 12px 10px;min-width:0}
+#t-adv .fo-hero{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,140px),1fr));gap:8px;margin:8px 0}
+#t-adv .fo-hero>div{border:1px solid var(--line);border-radius:8px;padding:6px 8px;min-width:0}
+#t-adv .fo-hero h5{margin:0 0 2px;font-size:13px}
+#t-adv .fo-hero p{margin:2px 0 0;font-size:12px;color:var(--mute);line-height:1.35}
+#t-adv .fo-hero p b{color:var(--ink);font-weight:600}
+#t-adv .fo-hero svg text{font-size:11px;fill:var(--mute)}
+#t-adv .mk-toks span{cursor:pointer}#t-adv .mk-toks span.q{outline:2px solid var(--bad);outline-offset:1px}
+#t-adv .mk-toks span.see{background:var(--acc2);border-color:var(--acc)}#t-adv .mk-toks span.cross{background:var(--closed2);border-color:var(--c4)}
+#t-adv .mk-toks span.no{opacity:.35}#t-adv .mk-toks span.sc{box-shadow:inset 0 -3px 0 var(--good)}
+#t-adv .mk-row{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:6px 0;font-size:13px}
+#t-adv .mk-row label{display:flex;align-items:center;gap:6px;min-width:0;flex:1 1 220px}
+#t-adv .ob-lab{font-size:12px;color:var(--mute);font-weight:600;margin:8px 0 0}
+#t-adv .ob-q{display:grid;gap:10px}
+#t-adv .df-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:3px;margin:8px 0;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
+#t-adv .df-grid span{border:1px solid var(--line);border-radius:4px;padding:2px 3px;min-height:1.9em;white-space:pre;overflow:hidden;text-overflow:ellipsis;text-align:center;background:var(--bg)}
+#t-adv .df-grid span.m{background:var(--soft);color:var(--mute)}#t-adv .df-grid span.c{background:var(--acc2);border-color:var(--acc)}
+#t-adv .df-grid span.n{background:var(--hl);border-color:var(--c5);font-weight:600}
+#t-adv .df-prompt{font-size:13px;color:var(--mute);margin:4px 0}
+@media (max-width:520px){#t-adv .df-grid{grid-template-columns:repeat(auto-fill,minmax(52px,1fr));font-size:11.5px}}
 </style>
+<div class="adv-intro" style="border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:10px 0 16px;max-width:52em;font-size:14.5px"><b>Advanced: the older page, for after the lesson.</b> This tab is the page as it was before it became lesson 11, kept whole: written for a reader who already knows the basics, with every measurement on the older tiny GPT (the same network as wren, trained for 12.3 million tokens on an Apple laptop, one or two runs each). Sections A0 to A10; where its text says "section 2", it means A2 of this tab, and "the Reading tab" means this tab. Read the Reading tab first: it teaches next-token prediction, masked language modelling, the prefix LM, the encoder-decoder with cross-attention, span corruption and multi-token prediction from zero, on lesson 0's toy and on wren trained each way three times on a graphics card. Where the two disagree, the lesson's runs are the newer evidence. Its idea in one line: one transformer stack, two dials, the attention mask and the training objective. The older page ran each mask and objective on the topic's tiny GPT and its TinyStories running example (Apple M1 Pro), published results kept apart. Data as of October 2026. Diffusion language models (A8) are taught only here; lesson 13, the newest designs, is where the course takes them up.</div>
 
 <div class="s3sp"><div class="s3L"><section id="fo-s0">
-<h2>The idea in one screen</h2>
+<h2>A0. The idea in one screen (the older map)</h2>
 <p class="core">Every model on this page is the same stack of transformer blocks with two dials set differently: the <span class="hl">attention mask</span> (which positions each position may read) and the <span class="hl">objective</span> (which tokens it is asked to predict, from what input). The mask decides what can be cached and whether the model can generate; the objective decides how much training signal each sequence gives. Multi-token prediction and diffusion attack the decoder's one-token-per-forward loop from opposite sides.</p>
-<p><b>You need:</b> the decoder block and its causal attention (<a href="https://app.notion.com/p/3fd5c17b0d0d8174980ddde4a20c7b3c" target="_blank" rel="noopener noreferrer">Attention: what a word looks for and what it brings back</a>, the mask in section 3; the whole block in <a href="https://app.notion.com/p/3fd5c17b0d0d8174980ddde4a20c7b3c#tz-s6" target="_blank" rel="noopener noreferrer">section A6 of its Advanced tab</a>) and what a KV cache holds (<a href="https://app.notion.com/p/3fd5c17b0d0d8120859ecc2d0236e846" target="_blank" rel="noopener noreferrer">Attention variants</a>). Width, depth, the attention variant and <a href="https://app.notion.com/p/3fd5c17b0d0d81fda06bf955af7c2b58" target="_blank" rel="noopener noreferrer">mixture of experts</a> are shared by every family; recurrent mixers (<a href="https://app.notion.com/p/3fd5c17b0d0d8142bc9ecac1fc366966" target="_blank" rel="noopener noreferrer">Beyond attention</a>) have no bidirectional form. The root, <a href="https://app.notion.com/p/3fd5c17b0d0d8172b490dc9f9ac281df" target="_blank" rel="noopener noreferrer">Topic: llm-architecture</a>, puts the three families in one table in <a href="https://app.notion.com/p/3fd5c17b0d0d8172b490dc9f9ac281df#rd-s10" target="_blank" rel="noopener noreferrer">section 10 of its Advanced tab</a>; this page owns the masks, the objectives, MTP and diffusion LMs.</p>
+<p><b>You need:</b> the decoder block and its causal attention (<a href="https://app.notion.com/p/3fd5c17b0d0d8174980ddde4a20c7b3c" target="_blank" rel="noopener noreferrer">Attention: what a word looks for and what it brings back</a>, the mask in section 3; the whole block in <a href="https://app.notion.com/p/3fd5c17b0d0d8174980ddde4a20c7b3c#tz-s6" target="_blank" rel="noopener noreferrer">section A6 of its Advanced tab</a>) and what a KV cache holds (<a href="https://app.notion.com/p/3fd5c17b0d0d8120859ecc2d0236e846" target="_blank" rel="noopener noreferrer">Sharing keys and values: GQA and MLA</a>). Width, depth, the attention variant and <a href="https://app.notion.com/p/3fd5c17b0d0d81fda06bf955af7c2b58" target="_blank" rel="noopener noreferrer">mixture of experts</a> are shared by every family; recurrent mixers (<a href="https://app.notion.com/p/3fd5c17b0d0d8142bc9ecac1fc366966" target="_blank" rel="noopener noreferrer">Beyond attention</a>) have no bidirectional form. The root, <a href="https://app.notion.com/p/3fd5c17b0d0d8172b490dc9f9ac281df" target="_blank" rel="noopener noreferrer">Topic: llm-architecture</a>, puts the three families in one table in <a href="https://app.notion.com/p/3fd5c17b0d0d8172b490dc9f9ac281df#rd-s10" target="_blank" rel="noopener noreferrer">section 10 of its Advanced tab</a>; this page owns the masks, the objectives, MTP and diffusion LMs.</p>
 <dl class="terms">
 <dt>Causal, bidirectional mask</dt><dd>position i reads 0 to i; or every position reads every position.</dd>
 <dt>Cross-attention</dt><dd>a decoder layer whose keys and values come from the encoder's output.</dd>
@@ -310,7 +603,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 </section>
 <div class="s3sp"><div class="s3R"><div id="stg-mask"></div></div><div class="s3L">
 <section id="fo-s1">
-<h2>1. One block, four masks</h2>
+<h2>A1. One block, four masks</h2>
 <p>Attention scores form a T by T matrix: row i is the <dfn>query</dfn> (the position asking), column j the <dfn>key</dfn> (the position read). The mask adds minus infinity to forbidden cells before the softmax, so their weight is exactly zero. Left unmasked, a model asked to predict token i+1 while it can see token i+1 learns to copy; the mask is how one architecture serves both understanding and writing. The first 12 tokens of the running sequence under each pattern, the marked query (a ball, an <span class="ill">illustrative</span> choice) fed by every key it may read:</p>
 <p class="sxh">Fig. 2 · Which keys each query may read, and what that lets you cache</p>
 <ol class="sx" id="sx-mask">
@@ -375,7 +668,7 @@ def enable_masks():
 <p class="small">Which positions are masked or corrupted is one seeded draw (<span class="ill">illustrative</span> positions); the rules are the real ones.</p>
 </div></div><div class="s3L">
 <section id="fo-s2">
-<h2>2. The objectives: what the model is asked to predict</h2>
+<h2>A2. The objectives: what the model is asked to predict</h2>
 <p>An <dfn>objective</dfn> turns raw text into (input, target) pairs and a loss. The same 40 tokens of the running sequence under six of them; the top row is what the model reads, the bottom row what it is scored on:</p>
 <ol class="sx" id="sx-ob">
 <li><b>Causal LM.</b> Input tokens 0 to 38; the target at each position is the next token: 39 loss terms from 40 tokens, each seeing only its left.</li>
@@ -409,7 +702,7 @@ def enable_masks():
 </div></div>
 <div class="s3sp"><div class="s3R"><div id="stg-leak"></div></div><div class="s3L">
 <section id="fo-s3">
-<h2>3. Why the causal mask is not optional: the leak, measured</h2>
+<h2>A3. Why the causal mask is not optional: the leak, measured</h2>
 <p>Pair the next-token objective with a bidirectional mask and the target sits in the input, one position to the right: one attention head that reads position i+1 solves the task. We fine-tuned the reference tiny GPT for 150 steps (16 windows of 256 per step, learning rate 1e-3) with exactly this mistake (<code>src/lab/masks.py</code>):</p>
 <p class="sxh">Fig. 4 · The loss collapses below anything the data allows: the same checkpoint before and after 150 steps of leaking</p>
 <ol class="sx" id="sx-leak">
@@ -427,7 +720,7 @@ def enable_masks():
 </div></div>
 
 <div class="s3sp"><div class="s3L"><section id="fo-s4">
-<h2>4. Encoders: both sides of every token</h2>
+<h2>A4. Encoders: both sides of every token</h2>
 <p>Many jobs never generate text: embed a query and a million documents and find the nearest, label a ticket, score whether a passage answers a question. For those the best representation of each token uses the words on both sides, in one forward pass. An encoder is the same stack with a bidirectional mask, trained with MLM; a task head reads its per-token vectors: a pooled vector for classification and <a href="https://app.notion.com/p/3c65c17b0d0d81508f99e1fa78c2bb41" target="_blank" rel="noopener noreferrer">embedding models</a>, a relevance score over a concatenated query and document for a cross-encoder <a href="https://app.notion.com/p/3f85c17b0d0d813fba53fc883f8a2c8f" target="_blank" rel="noopener noreferrer">reranker</a>, per-token labels for tagging. A decoder takes the same small head, but under the causal mask only the last position has seen the whole text, so the head reads the last non-padding token's hidden state (with right padding, simply reading the last position reads a pad token instead); on one IMDb split Raschka's fine-tuned GPT-2 124M reached 91.88% against ModernBERT large's 95.07%, single runs (<a href="https://app.notion.com/p/4255c17b0d0d81f6b5caf360a89b339c" target="_blank" rel="noopener noreferrer">Raschka on text classification</a>).</p>
 <p><b>Measured: both sides win, once the model has learned to use them.</b> The masked diffusion model of section 8 is, at a fixed rate, an MLM encoder adapted from the reference tiny GPT. We hid a fixed random 15%, 50% or 90% of 16 held-out windows and asked it to recover them in one bidirectional pass; the causal reference predicted the same positions from the true left context (every real token before the blank, which the encoder is not given). Predict: at 90% hidden, which wins?</p>
 
@@ -448,7 +741,7 @@ def enable_masks():
 <p class="small">Top-1 accuracy on the hidden positions, <span class="meas">measured</span> on Apple M1 Pro (CPU), <code>src/lab/diff_eval.py</code>, after <span data-f="diff.train.steps" data-fmt="int"></span> adaptation steps.</p></div></div></div></div>
 <div class="s3sp"><div class="s3R"><div id="stg-encdec"></div></div><div class="s3L">
 <section id="fo-s5">
-<h2>5. Encoder-decoder: T5 to T5Gemma 2</h2>
+<h2>A5. Encoder-decoder: T5 to T5Gemma 2</h2>
 <p>A bidirectional encoder reads the input once; a causal decoder writes the output, and in every block a cross-attention layer lets each output position read every encoder vector (the encoder-decoder view of the mask figure in section 1). The input can be long and fully bidirectional while generation stays causal.</p>
 <p class="sxh">Fig. 5 · Read the input once, cross-attend from every decoder layer</p>
 <ol class="sx" id="sx-encdec">
@@ -467,20 +760,20 @@ def enable_masks():
 <tr><td>prefix LM (decoder-only)</td><td class="num">P</td><td class="num">M</td><td class="num">81.82</td><td class="num">68.11</td><td class="num">18.61</td></tr>
 <tr><td>language model (causal decoder)</td><td class="num">P</td><td class="num">M</td><td class="num">74.70</td><td class="num">55.02</td><td class="num">17.93</td></tr>
 </tbody></table></div>
-<p class="small">Published, T5 Table 2 (arXiv 1910.10683; values as printed in the T5 page's <code>tables.json</code>), 220M-class models, one run each; the T5 page puts the paper's run-to-run noise at a fraction of these gaps. With fine-tuning on understanding-heavy benchmarks, bidirectional reading of the input was worth about 7 to 8 GLUE points over a causal decoder in 2019.</p>
+<p class="small">Published, T5 Table 2 (arXiv 1910.10683; values as printed in the T5 page's <code>tables.json</code>), 220M-class models, one run each; the T5 page puts the paper's run-to-run noise at a fraction of these gaps. With fine-tuning on understanding-heavy benchmarks, bidirectional reading of the input was worth about 7 to 8 GLUE points over a causal decoder trained on the same denoising objective in 2019 (about 6 points when all are pretrained on next-token prediction: prefix LM 79.68, causal 73.78).</p>
 <p><b>Why decoders won anyway.</b> Wang et al. 2022 (<a href="https://arxiv.org/abs/2204.05832" target="_blank" rel="noopener noreferrer">arXiv 2204.05832</a>, models over 5B parameters on 170B tokens) found that after purely unsupervised pretraining causal decoders have the strongest zero-shot generalisation, while non-causal MLM models win only after multitask fine-tuning. A general assistant answers anything zero-shot and writes long outputs from short prompts, and one stack makes caching, batching and serving simpler.</p>
 <p><b>Where encoder-decoders still win:</b> long input, short output tied to it: translation, summarisation, speech recognition (Whisper: "We chose an encoder-decoder Transformer", <a href="https://arxiv.org/abs/2212.04356" target="_blank" rel="noopener noreferrer">Radford et al. 2022, section 2.2</a>). <b>T5Gemma and T5Gemma 2</b> (<a href="https://app.notion.com/p/3d45c17b0d0d81a9a22ffaada508db5c" target="_blank" rel="noopener noreferrer">paper page</a>) build encoder-decoders by copying a pretrained decoder's weights into both stacks and continuing with UL2 or PrefixLM: after instruction tuning the 2B-2B beats Gemma 2 2B by 7.1 points (46.1 against 39.0); the unbalanced 9B-2B decodes at about 1.05x Gemma 2 2B's latency with much higher accuracy on GSM8K; T5Gemma 2's 4B-4B scores 81.7 on RULER 32K against Gemma 3 4B's 66.8 although pretrained at 16K (57.6 against 51.7 at 128K). The paper page's verdict: the direction is believable, the sizes are single runs from models with about twice the parameters. The shape is also back at frontier scale for a serving reason rather than quality: DeepSeek-V4.1-Flash (September 2026, 552B, open) splits 40 layers into a 20-layer encoder and a 20-layer decoder to shrink the KV cache of long agent loops (<a href="https://app.notion.com/p/3c65c17b0d0d81a2ae7ec6796947a235" target="_blank" rel="noopener noreferrer">DeepSeek</a> owns how).</p>
 </section>
 </div></div>
 
 <section id="fo-s6">
-<h2>6. Prefix LM and mixtures of objectives (UL2)</h2>
-<p>A <dfn>prefix LM</dfn> is a decoder with the prefix mask of section 1: prompt read bidirectionally, continuation causally, only the continuation scored. It buys most of the encoder-decoder's gain with one stack (T5 Table 2: 81.82 against 83.28 GLUE; the causal LM 74.70). The price is at inference: the prompt's keys and values depend on the whole prompt, so a prompt cannot be extended without recomputing its cache, which breaks the multi-turn and prefix-caching tricks serving relies on (<a href="https://app.notion.com/p/3c65c17b0d0d819db53bd2c48909e5b2" target="_blank" rel="noopener noreferrer">The KV cache as memory: paging, preemption and prefix caching</a>). And it has to be trained as one: our causal checkpoint run with a 128-token prefix got worse even on the scored suffix (section 1). A fine-tuning-time variant keeps the causal model and adds a bidirectional read: <a href="https://app.notion.com/p/3ce5c17b0d0d8173af14ed0caa19d6db" target="_blank" rel="noopener noreferrer">Bitune</a> reads the prompt twice, causally and bidirectionally with an adapter each, mixes the two sets of keys and values per block with learned weights and still generates causally (+0.1 to +4.0 points over LoRA on five 2B to 8B models, for about 3 times the fine-tuning time).</p>
+<h2>A6. Prefix LM and mixtures of objectives (UL2)</h2>
+<p>A <dfn>prefix LM</dfn> is a decoder with the prefix mask of section 1: prompt read bidirectionally, continuation causally, only the continuation scored. It buys most of the encoder-decoder's gain with one stack (T5 Table 2, all three pretrained on span corruption: 81.82 against 83.28 GLUE; the causal LM 74.70; pretrained on next-token prediction instead, the prefix LM 79.68 and the causal LM 73.78). The price is at inference: the prompt's keys and values depend on the whole prompt, so a prompt cannot be extended without recomputing its cache, which breaks the multi-turn and prefix-caching tricks serving relies on (<a href="https://app.notion.com/p/3c65c17b0d0d819db53bd2c48909e5b2" target="_blank" rel="noopener noreferrer">The KV cache as memory: paging, preemption and prefix caching</a>). And it has to be trained as one: our causal checkpoint run with a 128-token prefix got worse even on the scored suffix (section 1). A fine-tuning-time variant keeps the causal model and adds a bidirectional read: <a href="https://app.notion.com/p/3ce5c17b0d0d8173af14ed0caa19d6db" target="_blank" rel="noopener noreferrer">Bitune</a> reads the prompt twice, causally and bidirectionally with an adapter each, mixes the two sets of keys and values per block with learned weights and still generates causally (+0.1 to +4.0 points over LoRA on five 2B to 8B models, for about 3 times the fine-tuning time).</p>
 <p><b>UL2</b> (<a href="https://arxiv.org/abs/2205.05131" target="_blank" rel="noopener noreferrer">Tay et al., arXiv 2205.05131</a>) mixes three denoisers in one run, each announced by a mode token: <b>R</b> (regular span corruption, mean spans 3 and 8 at 15%), <b>S</b> (sequential: one span covering the last quarter of the input, which is prefix LM), <b>X</b> (extreme: spans of 64 tokens or corruption at 50%). Its 20B model reported beating 175B GPT-3 on zero-shot SuperGLUE (<span class="vend">vendor</span>, 2022). UL2 survives as the adaptation objective of T5Gemma.</p>
 </section>
 <div class="s3sp"><div class="s3R"><div id="stg-mtp"></div></div><div class="s3L">
 <section id="fo-s7">
-<h2>7. Multi-token prediction (MTP)</h2>
+<h2>A7. Multi-token prediction (MTP)</h2>
 <p>Next-token prediction asks each position about one token, so a model can do well on local patterns without planning; and at inference the decoder makes one forward per token, each limited at small batch by reading the weights from memory, not by arithmetic (<a href="https://app.notion.com/p/3c65c17b0d0d81faad1ef390b0e54d08" target="_blank" rel="noopener noreferrer">Performance math</a>). <dfn>Multi-token prediction</dfn> adds loss terms for tokens two or more places ahead: a denser training signal, and a ready-made guess for the next forward to check.</p>
 <p class="sxh">Fig. 6 · Two ways to predict the token after next: the sequential module is told the next token</p>
 <ol class="sx" id="sx-mtp">
@@ -504,7 +797,7 @@ def enable_masks():
 <p>The baseline tiny GPT with a sequential depth-1 module beside it, λ = 0.3, at exactly the reference budget (1,500 steps of 8,192 tokens, same seed, schedule and batches; <code>src/lab/train_mtp_joint.py</code>, MPS). Predict, then switch the x-axis:</p>
 <p>At equal tokens the main model's loss ends at <span data-f="mtpj.joint.final" data-fmt="4"></span> with MTP against <span data-f="mtpj.ref.final" data-fmt="4"></span> for the reference (seed 0), and <span data-f="mtpj.joint_s1.final" data-fmt="4"></span> against <span data-f="mtpj.base_s1.final" data-fmt="4"></span> with seed 1, gaps several times the rerun spread of the seed-0 baseline (2.2744 to 2.2811). But the module adds a seventh block and a second pass through the output head, <span data-f="d.mtp_extra_flops" data-fmt="pct0"></span> more training FLOPs per step (<span class="der">derived</span> from the Block lab's FLOP counts); spent on plain next-token training instead (1,980 steps), the baseline reaches <span data-f="mtpj.base_1980.final" data-fmt="4"></span>. <b>At equal compute MTP loses at this scale</b>, in line with Gloeckle et al.'s small-model result (their parallel heads; ours is the sequential design) and with DeepSeek's evidence being single runs at large scale. What transfers: an MTP loss is cheap to add and free at inference; whether it pays must be measured at equal compute and at your scale.</p>
 </section></div>
-<div class="s3R"><div class="s3side"><div class="fo-card" id="fo-jt-card"><h4>MTP wins at equal tokens and loses at equal FLOPs: held-out loss of the main model</h4><div class="fo-svg" id="fo-jt-svg"></div><div class="fo-cap" id="fo-jt-cap"></div></div></div></div></div>
+<div class="s3R"><div class="s3side"><div class="fo-card" id="fo-jt-card"><h4>MTP wins at equal tokens and loses at equal FLOPs: held-out loss of the main model (on the older tiny GPT; on wren with three runs each, the Reading tab's section 6 found no difference at equal tokens)</h4><div class="fo-svg" id="fo-jt-svg"></div><div class="fo-cap" id="fo-jt-cap"></div></div></div></div></div>
 <div class="s3sp"><div class="s3L"><section id="fo-s7c">
 <h3>Measured: the module as a draft</h3>
 <p>Both designs trained on top of the frozen reference, 600 steps each, only the module learning (<code>src/lab/mtp_frozen.py</code>, CPU). In <dfn>self-speculative</dfn> greedy decoding each forward of the main model checks the previous draft and makes a new one, so it emits 2 tokens when the draft was right and 1 when it was wrong, and the output is identical to plain greedy decoding. One prompt, the running sequence's opening, decoded with each draft:</p>
@@ -540,7 +833,7 @@ def enable_masks():
 </div></div></div></div>
 <div class="s3sp"><div class="s3R"><div id="stg-diff"></div></div><div class="s3L">
 <section id="fo-s8">
-<h2>8. Diffusion language models</h2>
+<h2>A8. Diffusion language models</h2>
 <p>A decoder writes 48 tokens in 48 forwards, each waiting for the last. An image diffusion model starts from noise and refines the whole picture at once over a fixed number of steps (<a href="https://app.notion.com/p/3c65c17b0d0d81cf9bf0d94e57ce9164" target="_blank" rel="noopener noreferrer">Diffusion from zero</a> teaches it for pixels). A <dfn>diffusion language model</dfn> does the same for text with masking as the noise: start from a row of <code>[MASK]</code> tokens and fill in several per forward, in any order. Here is ours (the reference tiny GPT adapted into one, below) writing the same 48-token continuation of the running sequence's opening that the causal model writes token by token:</p>
 <p class="sxh">Fig. 7 · Fewer sequential forwards, more token positions processed: one continuation, two decoders</p>
 <ol class="sx" id="sx-diff">
@@ -607,7 +900,7 @@ def enable_masks():
 </div></details>
 </section>
 <section id="fo-s9">
-<h2>9. Choosing</h2>
+<h2>A9. Choosing</h2>
 <ul>
 <li><b>Generate open-ended text, follow instructions or reason:</b> a decoder-only model. If it ships MTP weights, use them as the draft; if you pretrain at billions of parameters, a depth-1 sequential MTP loss is a cheap addition (one block, λ around 0.1 to 0.3) that you can drop at inference, judged at equal compute.</li>
 <li><b>Vectors or labels for a lot of text, cheaply:</b> an encoder (ModernBERT-class, 150M to 400M), fine-tuned for the task. At equal size and data it beats a decoder used as an embedder (Ettin).</li>
@@ -618,7 +911,7 @@ def enable_masks():
 </section>
 
 <section id="fo-s10">
-<h2>Depth</h2>
+<h2>A10. Depth</h2>
 <details class="dp"><summary>In production, October 2026: which checkpoints are which, and how to tell <span class="mute">(reference)</span></summary><div class="b">
 <div class="tw"><table class="fo-cmp">
 <thead><tr><th>Family</th><th>Open examples</th><th>What the checkpoint tells you</th></tr></thead>
@@ -633,7 +926,7 @@ def enable_masks():
 
 <details class="dp"><summary>Mistakes the core does not already show <span class="mute">(depth)</span></summary><div class="b">
 <ul>
-<li><b>Judging an extra objective at equal tokens.</b> Our MTP run beat the reference by <span data-f="d.mtp_gain0" data-fmt="3"></span> nats at equal tokens; a baseline given the same training FLOPs beat the MTP run by <span data-f="d.mtp_loss_flops" data-fmt="3"></span>. An auxiliary module that adds compute must be compared at equal compute.</li>
+<li><b>Judging an extra objective at equal tokens.</b> Our MTP run beat the reference by <span data-f="d.mtp_gain0" data-fmt="3"></span> nats at equal tokens; a baseline given the same training FLOPs beat the MTP run by <span data-f="d.mtp_loss_flops" data-fmt="3"></span>. An auxiliary module that adds compute must be compared at equal compute. (The Reading tab's section 6 repeated it on wren with three runs each: at equal tokens the module made no difference beyond the runs' spread, 1.837 against 1.840.)</li>
 <li><b>Sampling with an MTP draft and accepting by equality.</b> Exact-match acceptance is correct only for greedy decoding (our runs: identical to plain greedy, <span data-f="d.spec.identical"></span>). At temperature above 0 the speculative acceptance rule (accept with probability min(1, p/q), resample the remainder) keeps the model's distribution; see <a href="https://app.notion.com/p/3f35c17b0d0d81e086fde85940ebac1c" target="_blank" rel="noopener noreferrer">Speculative decoding</a>.</li>
 <li><b>Comparing a diffusion LM's loss with a perplexity.</b> Compare generations with one judge, as section 8 does, or compute the bound for both models.</li>
 </ul></div></details>
@@ -653,12 +946,20 @@ def enable_masks():
 </div>
 <div class="tab" id="t-more" role="tabpanel" hidden>
 <h2>Further reading</h2>
-<p class="small mute">Links checked 2026-10-18. Times are rough reading times (for knowledge-base pages, the time each page states, or its Reading tab word count at 220 words a minute). "Maker" means written by the lab that built the thing; "third-party" means anyone else.</p>
+<p class="small mute">Links checked 2026-10-18; the lesson's own sources added 2026-12-22. Times are rough reading times (for knowledge-base pages, the time each page states, or its Reading tab word count at 220 words a minute). "Maker" means written by the lab that built the thing; "third-party" means anyone else.</p>
+<h3>For this lesson</h3>
+<div class="grid">
+<div class="sp"><div class="n"><a href="https://arxiv.org/abs/1810.04805" target="_blank" rel="noopener noreferrer">BERT, Devlin et al. 2018</a></div><p>Maker (Google). Masked language modelling: the 15% rule and 80/10/10 in section 3.1; the left-to-right comparison in Table 5. <span class="rt">40 min</span></p></div>
+<div class="sp"><div class="n"><a href="https://arxiv.org/abs/1910.10683" target="_blank" rel="noopener noreferrer">T5, Raffel et al. 2019</a></div><p>Maker (Google). Span corruption (section 3.1.4) and the comparison of encoder-decoders, prefix LMs and decoders (Table 2). <span class="rt">long; sections 3.1 to 3.3 about 40 min</span></p></div>
+<div class="sp"><div class="n"><a href="https://arxiv.org/abs/1909.01380" target="_blank" rel="noopener noreferrer">The Bottom-up Evolution of Representations in the Transformer, Voita, Sennrich and Titov 2019</a></div><p>Third-party study. What next-token, masked and translation objectives leave in each layer: the published counterpart of section 7. <span class="rt">35 min</span></p></div>
+<div class="sp"><div class="n"><a href="https://arxiv.org/abs/2404.19737" target="_blank" rel="noopener noreferrer">Better and Faster LLMs via Multi-token Prediction, Gloeckle et al. 2024</a> and <a href="https://arxiv.org/abs/2412.19437" target="_blank" rel="noopener noreferrer">DeepSeek-V3, section 2.2</a></div><p>Maker. The two designs of section 6: parallel heads, and the sequential module told the next token. <span class="rt">45 and 10 min</span></p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3f35c17b0d0d81e086fde85940ebac1c" target="_blank" rel="noopener noreferrer">Speculative decoding: several tokens per read</a></div><p>The inference course's lesson on drafts: how a drafted token is checked, and when it pays. <span class="rt">see the page</span></p></div>
+</div>
 <h3>In this knowledge base</h3>
 <div class="grid">
 <div class="sp"><div class="n"><a href="https://app.notion.com/p/3fd5c17b0d0d8172b490dc9f9ac281df" target="_blank" rel="noopener noreferrer">Topic: llm-architecture</a></div><p>The parent: lesson 0 of the course, one sentence followed through a whole small model. Its Advanced tab puts the families in one table (<a href="https://app.notion.com/p/3fd5c17b0d0d8172b490dc9f9ac281df#rd-s10" target="_blank" rel="noopener noreferrer">section 10</a>); the Config calculator counts MTP layers; the Block lab measures the tiny GPT's FLOPs this page reuses. <span class="rt">18 min, plus 4 in closed asides</span></p></div>
 <div class="sp"><div class="n"><a href="https://app.notion.com/p/3f35c17b0d0d81e086fde85940ebac1c" target="_blank" rel="noopener noreferrer">Speculative decoding</a></div><p>MTP as a drafter in serving: acceptance rules, EAGLE, the crossover with load, engine support. <span class="rt">29 min</span></p></div>
-<div class="sp"><div class="n"><a href="https://app.notion.com/p/3fd5c17b0d0d8120859ecc2d0236e846" target="_blank" rel="noopener noreferrer">Attention variants</a></div><p>What each token caches; why the causal mask makes caching possible. <span class="rt">38 min, plus 28 in closed details</span></p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3fd5c17b0d0d8120859ecc2d0236e846" target="_blank" rel="noopener noreferrer">Sharing keys and values: GQA and MLA</a></div><p>What each token caches; why the causal mask makes caching possible. <span class="rt">31 min, plus 9 in closed asides</span></p></div>
 <div class="sp"><div class="n"><a href="https://app.notion.com/p/3fd5c17b0d0d8174980ddde4a20c7b3c" target="_blank" rel="noopener noreferrer">Attention: what a word looks for and what it brings back</a></div><p>Causal attention from zero (the mask in section 3); the decoder block and its training loop, from an empty file, in its Advanced tab. <span class="rt">27 min, plus 5 in closed asides</span></p></div>
 <div class="sp"><div class="n"><a href="https://app.notion.com/p/3fd5c17b0d0d81059ee1ce20c0326dc5" target="_blank" rel="noopener noreferrer">Long context</a> and <a href="https://app.notion.com/p/3fd5c17b0d0d8142bc9ecac1fc366966" target="_blank" rel="noopener noreferrer">Beyond attention</a></div><p>Sibling pages: the memory side of long inputs; recurrent mixers, which have no bidirectional form. <span class="rt">Long context 22 min, plus 13 in closed details; Beyond attention 30 min, plus 17</span></p></div>
 <div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d814f82cffd0d5c0dd5ba" target="_blank" rel="noopener noreferrer">Pretraining a real model: data, recipe and evaluation</a></div><p>The causal objective at scale: data filtering, the mixture, annealing and evaluation. <span class="rt">about 45 min of Reading</span></p></div>
@@ -699,7 +1000,9 @@ window.RD=(function(){
   const RM=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
   const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const stat=(k,v,d)=>'<div class="stat"><div class="k">'+k+'</div><div class="v">'+v+'</div><div class="d">'+(d||'')+'</div></div>';
-  const onRender=f=>{(window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER['t-read']=window.TAB_RENDER['t-read']||[]).push(f)};
+  // on this page RD serves two tabs: the Reading tab (the lesson) and the Advanced tab (the old map); tab defaults to t-read
+  const onRender=(f,tab)=>{tab=tab||'t-read';(window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER[tab]=window.TAB_RENDER[tab]||[]).push(f)};
+  const tabOf=el=>{const t=el&&el.closest&&el.closest('.tab');return t?t.id:'t-read'};
   // o: {card, ctl (element id), n (number of steps), draw(i), ms (time on each step, default 3600 so its caption can be read), label, list (id of the ol.sx step list on the left), auto (false: a widget, never autoplays), start (the step it opens on)}
   function anim(o){
     const card=document.getElementById(o.card),ctl=document.getElementById(o.ctl);
@@ -736,7 +1039,7 @@ window.RD=(function(){
       if(st.vis)auto();kick()},{threshold:[0,.25,.5,.75]}).observe(card)}else st.vis=true;
     bindList(o.list);
     document.addEventListener('visibilitychange',kick);
-    onRender(()=>{show();kick()});
+    onRender(()=>{show();kick()},tabOf(card));
     show();
     return {
       // restart from step 0 with a new step count (used when a mode toggle changes the sequence)
@@ -754,18 +1057,19 @@ window.RD=(function(){
   // tab links inside HTML written by a script (99_js_tabs.js only binds the links present at load)
   function tabLinks(el){el.addEventListener('click',e=>{const a=e.target.closest('a[data-tab]');if(!a)return;e.preventDefault();
     const b=document.querySelector('#tabs button[data-t="'+a.dataset.tab+'"]');if(b){b.click();document.getElementById('tabs').scrollIntoView({block:'start'})}})}
-  return {RM,esc,stat,anim,onRender,width,tabLinks};
+  return {RM,esc,stat,anim,onRender,tabOf,width,tabLinks};
 })();
-RD.onResize=f=>{let t=0;addEventListener('resize',()=>{const r=document.getElementById('t-read');if(!r||r.hidden||r.offsetParent===null)return;clearTimeout(t);t=setTimeout(f,60)})};
+// f runs on resize while its tab (default the Reading tab) is shown
+RD.onResize=(f,tab)=>{let t=0;addEventListener('resize',()=>{const r=document.getElementById(tab||'t-read');if(!r||r.hidden||r.offsetParent===null)return;clearTimeout(t);t=setTimeout(f,60)})};
 RD.svg=(w,h,body,label)=>'<svg viewBox="0 0 '+w+' '+h+'" width="'+w+'" height="'+h+'" role="img" aria-label="'+(label||'')+'">'+body+'</svg>';
 RD.t=(x,y,s,o)=>{o=o||{};return '<text x="'+x+'" y="'+y+'"'+(o.a?' text-anchor="'+o.a+'"':'')+' font-size="'+(o.fs||12)+'"'+(o.fill?' fill="'+o.fill+'"':'')+(o.w?' font-weight="'+o.w+'"':'')+'>'+s+'</text>'};
 // segmented buttons: el contains <button data-m>; calls f(value)
 RD.seg=(el,f)=>el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;el.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));f(b.dataset.m)});
 // section nav highlight
-(function(){const nav=document.getElementById('rd-nav');if(!nav||!('IntersectionObserver' in window))return;
+document.querySelectorAll('#rd-nav,#adv-nav').forEach(nav=>{if(!('IntersectionObserver' in window))return;
   const links=[...nav.querySelectorAll('a')];const map={};links.forEach(a=>map[a.getAttribute('href').slice(1)]=a);
   const io=new IntersectionObserver(es=>{es.forEach(en=>{if(en.isIntersecting){links.forEach(a=>a.classList.remove('cur'));const a=map[en.target.id];if(a){a.classList.add('cur');nav.scrollLeft=Math.max(0,a.offsetLeft-40)}}})},{rootMargin:'-45% 0px -50% 0px'});
-  Object.keys(map).forEach(id=>{const s=document.getElementById(id);if(s)io.observe(s)});})();
+  Object.keys(map).forEach(id=>{const s=document.getElementById(id);if(s)io.observe(s)});});
 </script>
 <script>/* 22_js_fo_0data.js */
 // written by src/lab/make_page_data.py from src/lab/out/*.json; do not edit by hand
@@ -793,8 +1097,13 @@ window.FO=(function(){
 })();
 FO.fill();FO.predict();
 // a chart inside a closed <details> has no width until it opens: redraw the Reading tab's visuals when one opens
-document.addEventListener('toggle',e=>{const d=e.target;if(!d.open||!d.closest||!d.closest('#t-read'))return;
-  ((window.TAB_RENDER||{})['t-read']||[]).forEach(f=>{try{f()}catch(err){}})},true);
+document.addEventListener('toggle',e=>{const d=e.target;if(!d.open||!d.closest||!d.closest('#t-adv'))return;
+  ((window.TAB_RENDER||{})['t-adv']||[]).forEach(f=>{try{f()}catch(err){}})},true);
+</script>
+<script>/* 22_js_l11_data.js */
+// written by src/lesson11/make_l11_data.py from src/lesson11/out/: do not edit
+window.L11D={"toy":{"cross":{"query":"the","query_row":[1,0],"keys":["dog","bone"],"scores":[0,2],"weights":[0.119,0.881],"brings_back":[1.762,0.238]},"masks":{"causal":{"cells":6,"of":9,"matrix":[[1,0,0],[1,1,0],[1,1,1]]},"both_ways":{"cells":9,"of":9,"matrix":[[1,1,1],[1,1,1],[1,1,1]]},"prefix2":{"cells":7,"of":9,"matrix":[[1,1,0],[1,1,0],[1,1,1]]}},"targets":{"next_token":[["dog","bone"],["bone","the"]],"masked":[["[MASK] at place 2","bone"]],"span":{"encoder":["dog","<X>","the"],"decoder":["<X>","bone","<Y>"]},"prefix2":[["bone (in the prefix)","the"]],"mtp":[["dog","bone","the"]]}},"leak":{"train":[[[250,0.2081],[500,0.0235],[750,0.0181],[1000,0.0177],[1250,0.019],[1500,0.0162],[1750,0.0161],[2000,0.0168],[2250,0.0161],[2500,0.0164],[2750,0.0129],[3000,0.0155],[3051,0.0152]],[[250,0.1656],[500,0.0174],[750,0.0188],[1000,0.0163],[1250,0.0176],[1500,0.0181],[1750,0.0165],[2000,0.0151],[2250,0.0144],[2500,0.0131],[2750,0.0163],[3000,0.0179],[3051,0.0148]],[[250,0.2212],[500,0.0213],[750,0.0203],[1000,0.0209],[1250,0.0179],[1500,0.0195],[1750,0.0153],[2000,0.016],[2250,0.0161],[2500,0.0178],[2750,0.0152],[3000,0.0168],[3051,0.0124]]],"clm_train":[[[250,3.325],[500,2.7154],[750,2.5092],[1000,2.2934],[1250,2.1504],[1500,2.054],[1750,2.0064],[2000,1.9162],[2250,1.9059],[2500,1.8645],[2750,1.8658],[3000,1.9065],[3051,1.8433]],[[250,3.313],[500,2.7332],[750,2.4701],[1000,2.2814],[1250,2.1493],[1500,2.0809],[1750,2.0173],[2000,1.9193],[2250,1.9275],[2500,1.8724],[2750,1.8788],[3000,1.8334],[3051,1.8512]],[[250,3.4142],[500,2.7806],[750,2.3844],[1000,2.2891],[1250,2.2304],[1500,2.1223],[1750,1.9784],[2000,1.9432],[2250,1.9729],[2500,1.8934],[2750,1.8346],[3000,1.8572],[3051,1.873]]],"causal":[11.3892,11.9607,11.7379],"clm":[1.8415,1.8408,1.8388],"uniform":8.318,"unigram":6.005},"fill":{"clm":[0.57568359375,0.58154296875,0.56982421875],"mlm":[0.69091796875,0.69140625,0.69091796875],"resc":[0.837890625,0.841796875,0.830078125],"wclm":[0.6224365234375,0.627197265625,0.6239013671875],"wmlm":[0.363037109375,0.3740234375,0.3626708984375]},"prefix":{"prefix":[1.9448787925779358,1.942588118619697,1.9357592560524164],"clm":[1.7860636600228244,1.7845406347466994,1.7843554001445918]},"t5":{"ok":0,"rows50":[[[250,3.9626],[500,3.8428],[750,3.789],[1000,3.6632],[1250,3.6231],[1500,3.5424],[1750,3.5211],[2000,3.4542],[2250,3.4248],[2500,3.3403],[2750,3.322],[3000,3.3339],[3051,3.3269]],[[250,3.9939],[500,3.9009],[750,3.8271],[1000,3.7958],[1250,3.6809],[1500,3.6546],[1750,3.6618],[2000,3.523],[2250,3.5414],[2500,3.4465],[2750,3.527],[3000,3.4584],[3051,3.4815]],[[250,4.0917],[500,3.9562],[750,3.7659],[1000,3.6061],[1250,3.6667],[1500,3.6025],[1750,3.4856],[2000,3.5596],[2250,3.5265],[2500,3.4427],[2750,3.4385],[3000,3.5231],[3051,3.457]]],"rows200":[[[250,3.9626],[500,3.8198],[750,3.7892],[1000,3.6738],[1250,3.6495],[1500,3.5825],[1750,3.5666],[2000,3.5215],[2250,3.4932],[2500,3.4337],[2750,3.3899],[3000,3.3974],[3250,3.3702],[3500,3.3318],[3750,3.2034],[4000,3.2718],[4250,3.251],[4500,3.2537],[4750,3.1457],[5000,3.0469],[5250,2.9939],[5500,2.8299],[5750,2.7525],[6000,2.7546],[6250,2.5063],[6500,2.4174],[6750,2.4352],[7000,2.3558],[7250,2.2709],[7500,2.2323],[7750,2.2181],[8000,2.1057],[8250,2.1011],[8500,2.0453],[8750,1.9764],[9000,1.9531],[9250,1.9591],[9500,1.9576],[9750,1.8201],[10000,1.9401],[10250,1.8835],[10500,1.7777],[10750,1.8359],[11000,1.7247],[11250,1.6552],[11500,1.7611],[11750,1.7299],[12000,1.7095],[12207,1.7216]],[[250,3.9939],[500,3.9323],[750,3.8548],[1000,3.7977],[1250,3.673],[1500,3.6506],[1750,3.6647],[2000,3.549],[2250,3.5701],[2500,3.4793],[2750,3.5693],[3000,3.5239],[3250,3.4953],[3500,3.487],[3750,3.484],[4000,3.4874],[4250,3.4412],[4500,3.4376],[4750,3.3921],[5000,3.4201],[5250,3.454],[5500,3.373],[5750,3.343],[6000,3.4617],[6250,3.3935],[6500,3.3559],[6750,3.2715],[7000,3.3348],[7250,3.2279],[7500,3.2341],[7750,3.2542],[8000,3.1564],[8250,3.2011],[8500,3.1444],[8750,3.1872],[9000,3.1773],[9250,3.1565],[9500,3.0885],[9750,3.0768],[10000,3.0587],[10250,2.9818],[10500,3.0161],[10750,2.876],[11000,2.9475],[11250,2.918],[11500,2.8804],[11750,2.9427],[12000,2.8792],[12207,2.9691]],[[250,4.0917],[500,3.9712],[750,3.7835],[1000,3.6202],[1250,3.7111],[1500,3.6571],[1750,3.5283],[2000,3.6478],[2250,3.6215],[2500,3.5333],[2750,3.5451],[3000,3.6163],[3250,3.4595],[3500,3.4745],[3750,3.5135],[4000,3.4704],[4250,3.4792],[4500,3.509],[4750,3.4484],[5000,3.4788],[5250,3.4357],[5500,3.433],[5750,3.4391],[6000,3.3972],[6250,3.4808],[6500,3.4455],[6750,3.4717],[7000,3.4473],[7250,3.412],[7500,3.2851],[7750,3.3748],[8000,3.3083],[8250,3.3088],[8500,3.3048],[8750,3.3483],[9000,3.3457],[9250,3.3641],[9500,3.1815],[9750,3.2304],[10000,3.3253],[10250,3.2345],[10500,3.2035],[10750,3.2173],[11000,3.252],[11250,3.2613],[11500,3.1458],[11750,3.1423],[12000,3.1742],[12207,3.1243]]],"mlm200":[[[250,5.5401],[500,5.501],[750,5.221],[1000,3.7391],[1250,2.6846],[1500,2.4141],[1750,2.1205],[2000,2.0523],[2250,1.8908],[2500,1.865],[2750,1.8966],[3000,1.7876],[3250,1.8859],[3500,1.6095],[3750,1.6863],[4000,1.5776],[4250,1.6152],[4500,1.5297],[4750,1.4674],[5000,1.361],[5250,1.3857],[5500,1.414],[5750,1.4577],[6000,1.3496],[6250,1.284],[6500,1.1925],[6750,1.2539],[7000,1.2848],[7250,1.2831],[7500,1.2372],[7750,1.1561],[8000,1.2509],[8250,1.2435],[8500,1.2537],[8750,1.1339],[9000,1.1103],[9250,1.1304],[9500,1.0492],[9750,1.0784],[10000,1.1396],[10250,1.0735],[10500,1.0163],[10750,1.0696],[11000,0.9901],[11250,0.9812],[11500,1.0449],[11750,1.0294],[12000,0.9971],[12207,1.0404]],[[250,5.5264],[500,5.3411],[750,5.143],[1000,3.6546],[1250,2.635],[1500,2.2482],[1750,2.1819],[2000,1.9984],[2250,1.9223],[2500,1.8365],[2750,1.7212],[3000,1.6858],[3250,1.58],[3500,1.6912],[3750,1.6662],[4000,1.6029],[4250,1.572],[4500,1.5434],[4750,1.4769],[5000,1.388],[5250,1.506],[5500,1.3553],[5750,1.3811],[6000,1.3869],[6250,1.3095],[6500,1.3364],[6750,1.3206],[7000,1.3043],[7250,1.2207],[7500,1.3784],[7750,1.1763],[8000,1.1723],[8250,1.1499],[8500,1.1613],[8750,1.1366],[9000,1.2465],[9250,1.2259],[9500,1.1037],[9750,1.0587],[10000,1.1445],[10250,1.1126],[10500,0.975],[10750,0.9479],[11000,1.0402],[11250,0.9874],[11500,0.9778],[11750,1.0837],[12000,0.9314],[12207,1.0569]],[[250,5.5677],[500,5.4177],[750,5.0838],[1000,3.4388],[1250,2.7053],[1500,2.3448],[1750,2.0066],[2000,1.9402],[2250,1.7964],[2500,1.849],[2750,1.7078],[3000,1.7502],[3250,1.6547],[3500,1.7326],[3750,1.6207],[4000,1.6078],[4250,1.4724],[4500,1.5108],[4750,1.32],[5000,1.5205],[5250,1.3927],[5500,1.3399],[5750,1.3933],[6000,1.3707],[6250,1.3715],[6500,1.2839],[6750,1.3429],[7000,1.2601],[7250,1.2639],[7500,1.2702],[7750,1.2295],[8000,1.1393],[8250,1.1306],[8500,1.1946],[8750,1.1921],[9000,1.116],[9250,1.1452],[9500,1.0512],[9750,0.9959],[10000,1.0918],[10250,0.9846],[10500,1.0557],[10750,1.0772],[11000,1.0357],[11250,1.1273],[11500,0.961],[11750,0.9638],[12000,1.0365],[12207,1.0106]]]},"mtp":{"clm":[1.8415,1.8408,1.8388],"mtp":[1.8391,1.8392,1.8331],"clm_eq":[1.7864,1.783,1.7807],"agree":[0.7923866421568627,0.7913449754901961,0.7923406862745098],"factor":1.3316},"probe":{"clm":{"current":[0.9797,0.9766,0.9747333333333333,0.9696,0.9614,0.9495666666666667,0.9337333333333333],"next":[0.20303333333333334,0.2819,0.30169999999999997,0.335,0.3621666666666667,0.3925666666666667,0.4151333333333333],"previous":[0.2326,0.6078,0.6205666666666667,0.6878666666666666,0.7079666666666666,0.6890666666666666,0.6518],"position":[0.9611000000000001,0.20903333333333332,0.13453333333333334,0.08343333333333333,0.057833333333333334,0.0411,0.028366666666666665]},"clm_spread":0.1921,"mlm":{"current":[0.9796,0.9494,0.9507666666666666,0.9496666666666667,0.9497666666666666,0.9486333333333333,0.9462333333333334],"next":[0.20416666666666666,0.8596,0.8531333333333333,0.8480666666666666,0.8408333333333333,0.8350000000000001,0.8278],"previous":[0.23336666666666667,0.8635666666666667,0.8578666666666667,0.8525666666666667,0.8469666666666666,0.8415333333333334,0.8356666666666667],"position":[1.0,0.32816666666666666,0.2641,0.23023333333333332,0.19876666666666667,0.17693333333333333,0.16203333333333333]},"mlm_spread":0.015000000000000013,"random":{"current":[0.9797,0.9794666666666667,0.9783,0.9760666666666666,0.9734666666666667,0.9707,0.9678333333333333],"next":[0.14903333333333332,0.14429999999999998,0.14386666666666667,0.14183333333333334,0.13846666666666665,0.13533333333333333,0.13383333333333333],"previous":[0.1673,0.16683333333333333,0.1666,0.16523333333333334,0.16293333333333335,0.15913333333333335,0.1601],"position":[1.0,1.0,1.0,1.0,1.0,1.0,1.0]},"random_spread":0.00520000000000001}};
+window.L11P={"x_w0":"0.119","x_w1":"0.881","x_o0":"1.762","x_o1":"0.238","uniform":"8.318","steps":"3,051","clm_loss":"1.840","clm_lo":"1.839","clm_hi":"1.842","sp_clm":"at most 0.003","leak_train":"0.014","leak_train250":"0.20","leak_causal":"11.7","leak_lo":"11.39","leak_hi":"11.96","tpt_mlm":"38.4","tpt_prefix":"129","mlm_blank":"69%","mlm_blank_lo":"69%","mlm_blank_hi":"69%","clm_blank":"58%","clm_blank_lo":"57%","clm_blank_hi":"58%","prefix_blank":"53%","prefix_blank_lo":"52%","prefix_blank_hi":"53%","t5_blank":"7%","t5_blank_lo":"6%","t5_blank_hi":"7%","mlm_writer":"37%","clm_writer":"62%","t5_writer":"6%","mlmx4_blank":"81%","mlmx4_writer":"45%","clmx4_writer":"66%","clmx4_blank":"61%","k_resc":"32","clm_resc":"84%","clm_in32":"96%","clm_left512":"60%","mlm500":"5.4","mlm750":"4.98 to 5.22","mlm_flat":"750","mlm_plateau":"5.5","prefix_sh":"1.941","prefix_sh_lo":"1.936","prefix_sh_hi":"1.945","clm_sh":"1.785","clm_sh_lo":"1.784","clm_sh_hi":"1.786","p_t5":"6,656,256","t5_end":"3.4","mlm_end":"1.7","t5lr_lo":"3.38","t5lr_hi":"3.51","t5x4_ok_end":"1.72","t5x4_fail_end":"2.97 and 3.12","t5_late":"90","t5_own_ok":"48%","t5_own_fail":"8% and 14%","t5_own50":"7%","sc_first64_fill":"62%","sc_all_fill":"56%","fh_mean":"17 tokens","fh_64":"1.4%","t5_17":"7%","t5x4_ok_17":"47%","t5x4_fail_17":"8% and 10%","t5x4_ok_mid":"12%","mtp_loss":"1.837","mtp_lo":"1.833","mtp_hi":"1.839","mtp_d":"0.003","mtp_sp":"up to 0.006","mtp_factor":"1.33","mtp_pct":"33%","mtp_blk":"14%","mtp_M":"2%","mtp_head":"17%","flop_blocks":"83%","flop_head":"17%","clmeq_tok":"66.6","clmeq_loss":"1.783","clmeq_lo":"1.781","clmeq_hi":"1.786","mtp_agree":"79%","mtp_t2":"56%","mtp_main1":"58%","p_mtp":"918,784","pr_clm_current0":"98%","pr_clm_current1":"98%","pr_clm_current2":"97%","pr_clm_current3":"97%","pr_clm_current4":"96%","pr_clm_current5":"95%","pr_clm_current6":"93%","pr_clm_next0":"20%","pr_clm_next1":"28%","pr_clm_next2":"30%","pr_clm_next3":"34%","pr_clm_next4":"36%","pr_clm_next5":"39%","pr_clm_next6":"42%","pr_clm_previous0":"23%","pr_clm_previous1":"61%","pr_clm_previous2":"62%","pr_clm_previous3":"69%","pr_clm_previous4":"71%","pr_clm_previous5":"69%","pr_clm_previous6":"65%","pr_clm_position0":"96%","pr_clm_position1":"21%","pr_clm_position2":"13%","pr_clm_position3":"8%","pr_clm_position4":"6%","pr_clm_position5":"4%","pr_clm_position6":"3%","pr_mlm_current0":"98%","pr_mlm_current1":"95%","pr_mlm_current2":"95%","pr_mlm_current3":"95%","pr_mlm_current4":"95%","pr_mlm_current5":"95%","pr_mlm_current6":"95%","pr_mlm_next0":"20%","pr_mlm_next1":"86%","pr_mlm_next2":"85%","pr_mlm_next3":"85%","pr_mlm_next4":"84%","pr_mlm_next5":"84%","pr_mlm_next6":"83%","pr_mlm_previous0":"23%","pr_mlm_previous1":"86%","pr_mlm_previous2":"86%","pr_mlm_previous3":"85%","pr_mlm_previous4":"85%","pr_mlm_previous5":"84%","pr_mlm_previous6":"84%","pr_mlm_position0":"100%","pr_mlm_position1":"33%","pr_mlm_position2":"26%","pr_mlm_position3":"23%","pr_mlm_position4":"20%","pr_mlm_position5":"18%","pr_mlm_position6":"16%","pr_random_current0":"98%","pr_random_current1":"98%","pr_random_current2":"98%","pr_random_current3":"98%","pr_random_current4":"97%","pr_random_current5":"97%","pr_random_current6":"97%","pr_random_next0":"15%","pr_random_next1":"14%","pr_random_next2":"14%","pr_random_next3":"14%","pr_random_next4":"14%","pr_random_next5":"14%","pr_random_next6":"13%","pr_random_previous0":"17%","pr_random_previous1":"17%","pr_random_previous2":"17%","pr_random_previous3":"17%","pr_random_previous4":"16%","pr_random_previous5":"16%","pr_random_previous6":"16%","pr_random_position0":"100%","pr_random_position1":"100%","pr_random_position2":"100%","pr_random_position3":"100%","pr_random_position4":"100%","pr_random_position5":"100%","pr_random_position6":"100%","unseen":"2%","pr_clm_prev_sp":"19","pr_clm_next_sp":"2.2","pr_clm_curdrop":"4.6","pr_other_sp":"8.2"};
 </script>
 <script>/* 23_js_fo_read.js */
 // ---- Reading tab visuals: the hero, the leak's real output, the joint-training chart, tables (the masks, the leak and the MTP designs are 3D stages) ----
@@ -858,7 +1167,7 @@ document.addEventListener('toggle',e=>{const d=e.target;if(!d.open||!d.closest||
     document.getElementById('fo-jt-cap').innerHTML=jx==='tok'?'<p>At equal tokens the MTP runs end lower. Switch the axis to training FLOPs: each MTP step costs '+FO.fmt(1+D.d.mtp_extra_flops,'2')+'x a baseline step, so the MTP curves stretch to the right.</p>':
       '<p>At equal training FLOPs the fair control is the baseline trained for 1,980 steps (green), which spends the same compute as the 1,500-step MTP run on more tokens. FLOPs are derived from the tiny GPT\'s counts (Block lab), training taken as 3x forward.</p>';
   }
-  RD.seg(jseg,m=>{jx=m;drawJ()});RD.onRender(drawJ);RD.onResize(drawJ);drawJ();
+  RD.seg(jseg,m=>{jx=m;drawJ()});RD.onRender(drawJ,'t-adv');RD.onResize(drawJ,'t-adv');drawJ();
 
   // 5. tables ---------------------------------------------------------------------------------------
   const tb=(id,rows)=>{const e=document.querySelector('#'+id+' tbody');if(e)e.innerHTML=rows.map(r=>'<tr>'+r.map((c,i)=>'<td'+(i?' class="num"':'')+'>'+c+'</td>').join('')+'</tr>').join('')};
@@ -875,6 +1184,115 @@ document.addEventListener('toggle',e=>{const d=e.target;if(!d.open||!d.closest||
   tb('fo-mf-tab',mrows);
   const S=D.diff.summary,NM={ar_greedy:'causal model, greedy (KV cache)','ar_t0.8':'causal model, sampled T 0.8',diff_48_low:'diffusion, 48 steps',diff_24_low:'diffusion, 24 steps',diff_12_low:'diffusion, 12 steps',diff_6_low:'diffusion, 6 steps',diff_3_low:'diffusion, 3 steps',diff_48_random:'diffusion, 48 steps, random order',diff_12_random:'diffusion, 12 steps, random order'};
   tb('fo-dq-tab',Object.keys(NM).filter(k=>S[k]).map(k=>[NM[k],S[k].forwards,S[k].tokens_per_forward,S[k].judge_loss.toFixed(3),FO.fmt(S[k].distinct2,'pct0')]));
+})();
+</script>
+<script>/* 23_js_l11.js */
+// ---- Lesson 11 (Reading tab): the figures. Data: window.L11D and window.L11P (22_js_l11_data.js, written by src/lesson11/make_l11_data.py). ----
+(function(){
+const D=window.L11D,P=window.L11P;if(!D||!window.RD)return;
+const el=id=>document.getElementById(id),esc=RD.esc,r1=x=>Math.round(x*10)/10;
+const W=e=>Math.max(260,Math.min(560,Math.floor((e&&e.clientWidth)||RD.width(e))));
+const T=(x,y,s,o)=>{o=o||{};return '<text x="'+r1(x)+'" y="'+r1(y)+'" font-size="'+(o.fs||11.5)+'" fill="'+(o.fill||'var(--ink)')+'"'+(o.a?' text-anchor="'+o.a+'"':'')+(o.w?' font-weight="'+o.w+'"':'')+(o.mono?' font-family="ui-monospace,Menlo,Consolas,monospace"':'')+(o.rot?' transform="rotate('+o.rot+' '+r1(x)+' '+r1(y)+')"':'')+' stroke="var(--card,var(--bg))" stroke-width="3" paint-order="stroke" stroke-linejoin="round">'+esc(String(s))+'</text>'};
+const R=(x,y,w,h,c,o)=>{o=o||{};return '<rect x="'+r1(x)+'" y="'+r1(y)+'" width="'+r1(Math.max(0,w))+'" height="'+r1(Math.max(0,h))+'" rx="'+(o.rx==null?3:o.rx)+'" fill="'+c+'"'+(o.op!=null?' opacity="'+o.op+'"':'')+(o.st?' stroke="'+o.st+'" stroke-width="'+(o.sw||1)+'"':'')+(o.d?' stroke-dasharray="'+o.d+'"':'')+'/>'};
+const L=(x1,y1,x2,y2,c,o)=>{o=o||{};return '<line x1="'+r1(x1)+'" y1="'+r1(y1)+'" x2="'+r1(x2)+'" y2="'+r1(y2)+'" stroke="'+(c||'var(--line)')+'" stroke-width="'+(o.sw||1)+'"'+(o.d?' stroke-dasharray="'+o.d+'"':'')+(o.op!=null?' opacity="'+o.op+'"':'')+(o.arr?' marker-end="url(#l11-arr)"':'')+'/>'};
+const PL=(pts,c,o)=>{o=o||{};return '<polyline fill="none" points="'+pts.map(p=>r1(p[0])+','+r1(p[1])).join(' ')+'" stroke="'+c+'" stroke-width="'+(o.sw||1.6)+'"'+(o.d?' stroke-dasharray="'+o.d+'"':'')+(o.op!=null?' opacity="'+o.op+'"':'')+' stroke-linejoin="round"/>'};
+const DEF='<defs><marker id="l11-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--mute)"/></marker></defs>';
+const put=(f,w,h,b,l)=>{f.innerHTML=RD.svg(r1(w),r1(h),DEF+b,l)};
+const mean=a=>a.reduce((s,x)=>s+x,0)/a.length,pc=x=>Math.round(100*x)+'%',fx3=x=>x.toFixed(3);
+const C={clm:'var(--c1)',mlm:'var(--c3)',pre:'var(--c5)',t5:'var(--c4)',mtp:'var(--c6)',leak:'var(--c2)',mute:'var(--mute)',acc:'var(--acc)'};
+// a token chip
+function chip(x,y,w,h,s,kind){const fill=kind==='m'?'var(--acc2)':kind==='s'?'var(--soft)':'var(--soft)',st=kind==='m'?'var(--acc)':kind==='s'?'var(--c4)':'var(--line)';
+  return R(x,y,w,h,fill,{st,sw:kind?1.6:1,rx:5})+T(x+w/2,y+h/2+4,s,{a:'middle',fs:11.5,mono:1,w:kind?700:400})}
+// mask card: rows (tokens that ask), cols (tokens they may read), M[i][j] 1 = may read, targets per row; o.pre = prefix length (dashed box)
+function maskCard(f,o){if(!f)return;const w=W(f),n=o.cols.length,lw=64,tw=Math.min(150,w*0.3),cell=Math.min(46,(w-lw-tw-20)/n),top=40,h=top+cell*o.rows.length+34;let b='';
+  b+=T(lw+cell*n/2,13,'may read (keys)',{a:'middle',fs:10.5,fill:'var(--mute)'});
+  o.cols.forEach((c,j)=>{b+=T(lw+cell*j+cell/2,top-8,c,{a:'middle',fs:11,mono:1,w:c==='[MASK]'?700:400,fill:c==='[MASK]'?'var(--acc)':'var(--ink)'})});
+  b+=T(4,top-8,'asks',{fs:10.5,fill:'var(--mute)'});
+  o.rows.forEach((r,i)=>{const y=top+cell*i;b+=T(lw-6,y+cell/2+4,r,{a:'end',fs:11,mono:1,w:r==='[MASK]'?700:400,fill:r==='[MASK]'?'var(--acc)':'var(--ink)'});
+    o.cols.forEach((c,j)=>{const ok=o.M[i][j];b+=R(lw+cell*j+2,y+2,cell-4,cell-4,ok?'var(--acc2)':'var(--soft)',{st:ok?'var(--acc)':'var(--line)',op:ok?1:.6})});
+    const t=o.targets[i];b+=T(lw+cell*n+12,y+cell/2+4,t?'→ '+t:'not scored',{fs:11.5,w:t?700:400,fill:t?'var(--c2)':'var(--mute)'})});
+  b+=T(lw+cell*n+12,top-8,'target',{fs:10.5,fill:'var(--mute)'});
+  if(o.pre)b+=R(lw+1,top+1,cell*o.pre-2,cell*o.pre-2,'none',{st:'var(--c5)',sw:1.8,d:'5 3',rx:4});
+  const k=o.M.flat().filter(Boolean).length;b+=T(lw,h-10,k+' of '+(o.M.length*n)+' cells may read'+(o.note?'; '+o.note:''),{fs:11,fill:'var(--mute)'});
+  put(f,w,h,b,o.label)}
+// horizontal bars: items [{lab, v (mean), pts (runs), c}], o: max, fmt, unit line
+function bars(f,items,o){if(!f)return;const w=W(f),lw=Math.min(190,w*0.42),bh=22,gap=10,top=o.top||8,h=top+items.length*(bh+gap)+(o.axis?26:6);let b='';const X=v=>lw+(w-lw-54)*Math.min(v,o.max)/o.max;
+  (o.lines||[]).forEach(l=>{b+=L(X(l.v),top-4,X(l.v),h-(o.axis?22:2),'var(--mute)',{d:'4 3'})+T(X(l.v)+(l.left?-3:3),h-(o.axis?24:4),l.lab,{fs:10,fill:'var(--mute)',a:l.left?'end':'start'})});
+  items.forEach((it,i)=>{const y=top+i*(bh+gap);if(it.head){b+=T(4,y+bh/2+4,it.head,{fs:11.5,w:700,fill:'var(--mute)'});return}
+    b+=T(lw-6,y+bh/2+4,it.lab,{a:'end',fs:11.5});b+=R(lw,y,X(it.v)-lw,bh,it.c,{op:.85});
+    (it.pts||[]).forEach(p=>{b+=L(X(p),y-2,X(p),y+bh+2,'var(--ink)',{sw:1.2,op:.7})});
+    b+=T(X(Math.max(it.v,...(it.pts||[it.v])))+5,y+bh/2+4,o.fmt(it.v),{fs:11.5,w:700})});
+  put(f,w,h,b,o.label)}
+// line chart
+function axes(o){const {w,h,l,r,t,b}=o,iw=w-l-r,ih=h-t-b;const X=x=>l+(x-o.xmin)/(o.xmax-o.xmin)*iw,Y=y=>t+ih-(y-o.ymin)/(o.ymax-o.ymin)*ih;let s='';
+  (o.yt||[]).forEach(v=>{s+=L(l,Y(v),w-r,Y(v),'var(--line)')+T(l-4,Y(v)+4,o.yfmt?o.yfmt(v):v,{a:'end',fs:10.5,fill:'var(--mute)'})});
+  (o.xt||[]).forEach(v=>{s+=T(X(v),h-b+14,o.xfmt?o.xfmt(v):v,{a:'middle',fs:10.5,fill:'var(--mute)'})});
+  if(o.xl)s+=T(l+iw/2,h-2,o.xl,{a:'middle',fs:11,fill:'var(--mute)'});if(o.yl)s+=T(11,t+ih/2,o.yl,{a:'middle',fs:11,fill:'var(--mute)',rot:-90});return {X,Y,s,iw,ih}}
+
+const toyM=D.toy.masks;
+function f1(){maskCard(el('l11-f1'),{rows:['dog','bone','the'],cols:['dog','bone','the'],M:toyM.causal.matrix,targets:['bone','the','(next word)'],label:'Causal mask on the toy'});
+  el('l11-f1cap').innerHTML='Rows are the tokens that ask, columns the tokens they may read; a filled cell is allowed. Each row is scored on the token one place to its right (orange). The causal mask lets each token read itself and the tokens before it.';
+  const Lk=D.leak;bars(el('l11-f1b'),[{head:'loss while training (last batch)'},{lab:'with the mask',v:mean(Lk.clm_train.map(r=>r[r.length-1][1])),pts:Lk.clm_train.map(r=>r[r.length-1][1]),c:C.clm},{lab:'without the mask',v:mean(Lk.train.map(r=>r[r.length-1][1])),pts:Lk.train.map(r=>r[r.length-1][1]),c:C.leak},
+    {head:'loss when writing (held-out, causal)'},{lab:'with the mask',v:mean(Lk.clm),pts:Lk.clm,c:C.clm},{lab:'without the mask',v:mean(Lk.causal),pts:Lk.causal,c:C.leak}],
+    {max:12.5,fmt:v=>v<0.1?v.toFixed(3):v.toFixed(v>10?1:2),lines:[{v:Lk.uniform,lab:'same probability for every token: '+Lk.uniform,left:1}],axis:1,label:'Leak: training and writing loss, with and without the mask'});
+  el('l11-f1bcap').innerHTML='Wren, three runs each (the bars are the mean, the ticks single runs), loss in nats. Without the mask the training loss falls to '+P.leak_train+', and when it must write it scores '+P.leak_causal+', worse than the dashed line.'}
+function f2(){maskCard(el('l11-f2'),{rows:['dog','[MASK]','the'],cols:['dog','[MASK]','the'],M:toyM.both_ways.matrix,targets:['','bone',''],label:'No mask: every token reads every token'});
+  el('l11-f2cap').innerHTML='"bone" is hidden behind [MASK]; every token may read every token, and only the hidden place is scored. Its target is not in the input, so reading both ways does not leak.';
+  const F=D.fill;bars(el('l11-f2b'),[{head:'fill one hidden token (first guess right)'},{lab:'causal, left side',v:mean(F.clm),pts:F.clm,c:C.clm},{lab:'masked, both sides',v:mean(F.mlm),pts:F.mlm,c:C.mlm},{lab:'causal, 32 passes',v:mean(F.resc),pts:F.resc,c:C.clm},
+    {head:'continue a text (first guess right)'},{lab:'causal',v:mean(F.wclm),pts:F.wclm,c:C.clm},{lab:'masked, [MASK] at the end',v:mean(F.wmlm),pts:F.wmlm,c:C.mlm}],{max:1,fmt:pc,label:'Fill a gap against continue a text'});
+  el('l11-f2bcap').innerHTML='Share of first guesses that are right on held-out stories; three runs of each wren (ticks), the bar their mean. "32 passes": the causal wren rescoring its 32 likeliest tokens with the text on both sides (the aside on the left; first 512 stories).'}
+function f3(){const f=el('l11-f3');maskCard(f,{rows:['dog','bone','the'],cols:['dog','bone','the'],M:toyM.prefix2.matrix,targets:['','the','(next word)'],pre:2,note:'prefix dashed',label:'Prefix mask'});
+  const g=document.createElement('div');g.id='l11-f3b';f.appendChild(g);const Q=D.prefix;
+  bars(g,[{head:'loss on the second half (lower is better)'},{lab:'causal wren',v:mean(Q.clm),pts:Q.clm,c:C.clm},{lab:'prefix LM, prefix of 128',v:mean(Q.prefix),pts:Q.prefix,c:C.pre}],{max:2.1,fmt:fx3,label:'Second-half loss'});
+  el('l11-f3cap').innerHTML='Top: "dog bone" is the prefix (dashed): both read each other; "the" reads all three. Only the tokens after the prefix are scored. Bottom: next-token loss on tokens 128 to 256 of 2,048 held-out stories, three runs each.'}
+function f4(){const f=el('l11-f4');if(!f)return;const w=W(f),h=300,cw=Math.min(84,w/5);let b='';const X=D.toy.cross;
+  // encoder
+  b+=R(8,10,w-16,92,'none',{st:'var(--line)',d:'4 3',rx:8})+T(16,28,'encoder: reads "dog bone" both ways',{fs:11,fill:'var(--mute)'});
+  const ex=[w*0.3,w*0.7],ey=48;b+=chip(ex[0]-cw/2,ey,cw,26,'dog')+chip(ex[1]-cw/2,ey,cw,26,'bone');
+  b+=T(ex[0],ey+42,'(0, 2)',{a:'middle',fs:11,mono:1})+T(ex[1],ey+42,'(2, 0)',{a:'middle',fs:11,mono:1});
+  // decoder
+  const dy=196;b+=R(8,170,w-16,120,'none',{st:'var(--line)',d:'4 3',rx:8})+T(16,286,'decoder: writing, current token "the" (1, 0)',{fs:11,fill:'var(--mute)'});
+  b+=chip(w/2-cw/2,dy,cw,26,'the','m');
+  X.weights.forEach((wt,i)=>{b+=L(w/2,dy,ex[i],ey+48,'var(--acc)',{sw:1+6*wt,op:.8});const mx=(w/2+ex[i])/2,my=(dy+ey+48)/2;
+    b+=T(mx+(i?16:-16),my,'score '+X.scores[i]+', weight '+wt.toFixed(3),{a:i?'start':'end',fs:11,w:700,fill:'var(--acc)'})});
+  b+=T(w/2,dy+48,'brings back ('+X.brings_back[0].toFixed(3)+', '+X.brings_back[1].toFixed(3)+')',{a:'middle',fs:12,w:700});
+  b+=T(w/2,dy+66,'added to the decoder token\'s stream',{a:'middle',fs:11,fill:'var(--mute)'});
+  put(f,w,h,b,'Cross-attention by hand on the toy');
+  el('l11-f4cap').innerHTML='The decoder token\'s query (1, 0) is scored against the encoder\'s two vectors: 0 for "dog", 2 for "bone"; softmax gives '+P.x_w0+' and '+P.x_w1+' (line thickness). Every decoder token may read every encoder token: cross-attention has no mask. The encoder\'s vectors are computed once, and every decoder block reads them.'}
+function f5(){const f=el('l11-f5');if(!f)return;const w=W(f),h=118,cw=Math.min(70,(w-90)/3.4);let b='';
+  b+=T(4,30,'encoder reads',{fs:11,fill:'var(--mute)'});['dog','<X>','the'].forEach((t,i)=>{b+=chip(92+i*(cw+6),12,cw,26,t,t==='<X>'?'s':'')});
+  b+=T(4,82,'decoder writes',{fs:11,fill:'var(--mute)'});['<X>','bone','<Y>'].forEach((t,i)=>{b+=chip(92+i*(cw+6),64,cw,26,t,t[0]==='<'?'s':'');b+=T(92+i*(cw+6)+cw/2,108,'target',{a:'middle',fs:10,fill:'var(--c2)'})});
+  put(f,w,h,b,'Span corruption on the toy');
+  el('l11-f5cap').innerHTML='"bone" is cut and replaced by the sentinel &lt;X&gt;. The decoder writes the sentinel, the cut tokens, and a last sentinel &lt;Y&gt;; all three are targets.';
+  const g=el('l11-f5b'),w2=W(g),h2=210,A=axes({w:w2,h:h2,l:36,r:10,t:12,b:32,xmin:0,xmax:200,ymin:1,ymax:4.2,yt:[1,1.5,2,2.5,3,3.5,4],xt:[0,50,100,150,200],xl:'training tokens (millions)',yl:'training loss'});let s=A.s;
+  const tok=st=>st*64*256/1e6;
+  D.t5.rows200.forEach(rs=>{s+=PL(rs.map(([st,l])=>[A.X(tok(st)),A.Y(Math.min(l,4.2))]),C.t5,{sw:1.2,op:.8})});
+  D.t5.mlm200.forEach(rs=>{s+=PL(rs.map(([st,l])=>[A.X(tok(st)),A.Y(Math.min(l,4.2))]),C.mlm,{sw:1.2,op:.7})});
+  s+=L(A.X(50),12,A.X(50),h2-32,'var(--mute)',{d:'4 3'})+T(A.X(50)+4,24,'50 million: the shorter runs end here',{fs:10.5,fill:'var(--mute)'});
+  s+=T(A.X(150),A.Y(2.35),'encoder-decoder',{a:'middle',fs:11.5,w:700,fill:C.t5})+T(A.X(70),A.Y(1.2),'masked wren',{a:'middle',fs:11.5,w:700,fill:C.mlm});
+  put(g,w2,h2,s,'Training loss of the encoder-decoder and the masked wren over 200 million tokens');
+  el('l11-f5bcap').innerHTML='Training loss on each batch, every 250 steps, of the 200-million-token runs (three each). The encoder-decoder\'s loss counts its 52 targets per text, sentinels included; the masked wren\'s, its hidden tokens. One encoder-decoder run of three falls, after about '+P.t5_late+' million tokens, to '+P.t5x4_ok_end+'; the other two end at '+P.t5x4_fail_end+'.'}
+function f6(){const f=el('l11-f6');if(!f)return;const w=W(f),h=120,cw=Math.min(70,(w-30)/4);let b='';const x0=12;
+  ['dog','bone','the'].forEach((t,i)=>{b+=chip(x0+i*(cw+16),70,cw,26,t,i===0?'m':'')});
+  const cx=x0+cw/2,x1=x0+(cw+16)+cw/2,x2=x0+2*(cw+16)+cw/2,arc=(xa,xb,hgt,c)=>'<path d="M'+r1(xa)+',68 Q'+r1((xa+xb)/2)+','+r1(68-hgt)+' '+r1(xb)+',68" fill="none" stroke="'+c+'" stroke-width="1.8" marker-end="url(#l11-arr)"/>';
+  b+=arc(cx+6,x1,34,'var(--c1)')+arc(cx-6,x2,96,'var(--c6)');
+  b+=T((cx+x1)/2,46,'main: next',{a:'middle',fs:11,w:700,fill:'var(--c1)'})+T((cx+x2)/2,12,'module: after next',{a:'middle',fs:11,w:700,fill:'var(--c6)'});
+  b+=T(x0,114,'at place 1 ("dog"), two targets: "bone" and "the"',{fs:11,fill:'var(--mute)'});
+  put(f,w,h,b,'Multi-token prediction on the toy');
+  el('l11-f6cap').innerHTML='The main output is scored on the next token; the module, told "bone", on the token after it.';
+  const M=D.mtp;bars(el('l11-f6b'),[{head:'held-out loss of the main output (lower is better)'},{lab:'plain, 50M tokens',v:mean(M.clm),pts:M.clm,c:C.clm},{lab:'with the module, 50M',v:mean(M.mtp),pts:M.mtp,c:C.mtp},{lab:'plain, same computation',v:mean(M.clm_eq),pts:M.clm_eq,c:C.clm}],
+    {max:1.9,fmt:fx3,label:'Main-output loss with and without the module'});
+  el('l11-f6bcap').innerHTML='Three runs each (ticks). The module did not change the main loss beyond the runs\' spread; given the module\'s '+P.mtp_pct+' extra computation as more tokens instead, the plain wren reaches '+P.clmeq_loss+'. The module\'s guess agrees with the main model\'s next choice '+P.mtp_agree+' of the time.'}
+function f7(){const f=el('l11-f7');if(!f)return;const Pr=D.probe;if(!Pr||!Pr.clm){f.innerHTML='<p class="small mute">(probe runs pending)</p>';return}
+  const w=W(f),pw=w<420?w:(w-10)/2,ph=158,keys=[['current','which token is this?'],['next','which token comes next?'],['previous','which came before?'],['position','at which place?']];let html='';
+  const one=(k,t)=>{const A=axes({w:pw,h:ph,l:34,r:8,t:28,b:28,xmin:0,xmax:6,ymin:0,ymax:1,yt:[0,.5,1],yfmt:v=>Math.round(v*100)+'%',xt:[0,1,2,3,4,5,6],xl:'after block'});let s=A.s+T(4,13,t,{fs:11.5,w:700});
+    [['random','var(--mute)','5 3'],['clm',C.clm,''],['mlm',C.mlm,'']].forEach(([v,c,d])=>{if(!Pr[v])return;s+=PL(Pr[v][k].map((y,i)=>[A.X(i),A.Y(y)]),c,{sw:v==='random'?1.3:2,d})});
+    return RD.svg(r1(pw),ph,s,'Probe accuracy by depth: '+t)};
+  keys.forEach(([k,t])=>{html+='<div style="display:inline-block;width:'+r1(pw)+'px;vertical-align:top">'+one(k,t)+'</div>'});
+  f.innerHTML='<div class="l11-legend"><span><i style="background:'+C.clm+'"></i>causal wren</span><span><i style="background:'+C.mlm+'"></i>masked wren</span><span><i style="background:var(--mute)"></i>untrained wren (dashed)</span></div>'+html;
+  el('l11-f7cap').innerHTML='Share of 25,600 held-out tokens for which a linear probe, fitted at that depth, names the right answer; 0 is before the first block (the token\'s row plus its place row). Mean of three runs of each model. Across runs the lines differ by at most '+P.pr_other_sp+' points, except the causal wren\'s previous-token line, which differs by up to '+P.pr_clm_prev_sp+' points: its shape is not read.'}
+const all=()=>{f1();f2();f3();f4();f5();f6();f7()};
+RD.onRender(all);RD.onResize(all);all();
 })();
 </script>
 <script>/* 25_js_s3.js */
@@ -1070,7 +1488,7 @@ document.addEventListener('toggle',e=>{const d=e.target;if(!d.open||!d.closest||
 // ---- Reading section 1, closed block: the 24-token mask explorer and the recorded output of masks.py ----
 (function(){
   if(!window.FOD||!document.getElementById('mk-card'))return;
-  const D=FOD,esc=FO.esc,t=RD.t,TAB='t-read';
+  const D=FOD,esc=FO.esc,t=RD.t,TAB='t-adv';
   const P=D.obj.pieces.slice(0,24).map(s=>s.replace(/\n/g,'↵'));const n=P.length;
   let mode='causal',q=10,split=8;
   function can(qq,k){if(mode==='causal')return k<=qq?1:0;if(mode==='bidir')return 1;if(mode==='prefix')return (k<=qq||k<split)?1:0;
@@ -1147,7 +1565,7 @@ document.addEventListener('toggle',e=>{const d=e.target;if(!d.open||!d.closest||
 // ---- Reading section 7 (moved from the old MTP lab tab): self-speculative decoding replay, per-prompt table, acceptance calculator, training curves ----
 (function(){
   if(!window.FOD||!document.getElementById('mt-card'))return;
-  const D=FOD.mtpf,esc=FO.esc,t=RD.t,TAB='t-read',r7=D.spec[6];
+  const D=FOD.mtpf,esc=FO.esc,t=RD.t,TAB='t-adv',r7=D.spec[6];
   let kind='sequential';
   const ev=()=>r7[kind].events;
   function draw(i){
@@ -1197,14 +1615,14 @@ document.addEventListener('toggle',e=>{const d=e.target;if(!d.open||!d.closest||
     el.innerHTML=RD.svg(W,H,b,'module training curves')+'<div class="fo-leg"><span style="--sw:var(--c2)">sequential, last '+C.sequential[C.sequential.length-1][1].toFixed(2)+'</span><span style="--sw:var(--c4)">parallel, last '+C.parallel[C.parallel.length-1][1].toFixed(2)+'</span></div>';
   }
   FO.reg(TAB,()=>{calc();curves()});
-  RD.onResize(()=>{calc();curves()});
+  RD.onResize(()=>{calc();curves()},'t-adv');
 })();
 </script>
 <script>/* 34_js_df.js */
 // ---- Reading sections 4 and 8 (moved from the old Diffusion lab tab): AR against diffusion on one prompt, quality against steps, fill-in, adaptation curve ----
 (function(){
   if(!window.FOD||!document.getElementById('df-card'))return;
-  const D=FOD.diff,esc=FO.esc,t=RD.t,TAB='t-read',G=48,Pn=D.prompt_tokens;
+  const D=FOD.diff,esc=FO.esc,t=RD.t,TAB='t-adv',G=48,Pn=D.prompt_tokens;
   const clean=s=>s.replace(/\n/g,'↵');
   document.getElementById('df-prompt').textContent='Prompt ('+Pn+' tokens with <|endoftext|>): '+D.trace_prompt;
   let mode='12';
@@ -1257,7 +1675,7 @@ document.addEventListener('toggle',e=>{const d=e.target;if(!d.open||!d.closest||
     el.innerHTML=RD.svg(W,H,b,'adaptation curve')+'<div class="fo-leg"><span style="--sw:var(--c2)">held-out bound: '+E[0][1].toFixed(2)+' at step 0, '+E[E.length-1][1].toFixed(2)+' at step '+mx+'</span></div>';
   }
   FO.reg(TAB,()=>{quality();fill();curve()});
-  RD.onResize(()=>{quality();fill();curve()});
+  RD.onResize(()=>{quality();fill();curve()},'t-adv');
 })();
 </script>
 <script>/* 40_js_sc0kit.js */
@@ -1580,7 +1998,13 @@ window.FOS = (function () {
   let start='t-read';try{const v=localStorage.getItem('fo-tab');if(v&&document.getElementById(v))start=v}catch(e){}
   // a link may name a tab in the URL (page/#t-kv): open it
   try{const h=decodeURIComponent(location.hash.slice(1));if(h.startsWith('t-')&&document.getElementById(h))start=h}catch(e){}
+  // a link may name an element inside a tab (page/#rd-s7, an old anchor now on the Advanced tab): open its tab, then scroll to it
+  let target=null;
+  const inTab=()=>{try{const h=decodeURIComponent(location.hash.slice(1));const el=h&&!h.startsWith('t-')&&document.getElementById(h);const t=el&&el.closest('.tab');return t?[t.id,el]:null}catch(e){return null}};
+  {const r=inTab();if(r){start=r[0];target=r[1]}}
   show(start,false);
+  if(target)setTimeout(()=>target.scrollIntoView({block:'start'}),60);
+  addEventListener('hashchange',()=>{const r=inTab();if(r){show(r[0],false);setTimeout(()=>r[1].scrollIntoView({block:'start'}),60)}});
 })();
 </script>
 </body></html>

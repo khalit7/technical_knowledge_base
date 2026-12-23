@@ -1,7 +1,7 @@
 // ---- Reading section 1, closed block: the 24-token mask explorer and the recorded output of masks.py ----
 (function(){
   if(!window.FOD||!document.getElementById('mk-card'))return;
-  const D=FOD,esc=FO.esc,t=RD.t,TAB='t-read';
+  const D=FOD,esc=FO.esc,t=RD.t,TAB='t-adv';
   const P=D.obj.pieces.slice(0,24).map(s=>s.replace(/\n/g,'↵'));const n=P.length;
   let mode='causal',q=10,split=8;
   function can(qq,k){if(mode==='causal')return k<=qq?1:0;if(mode==='bidir')return 1;if(mode==='prefix')return (k<=qq||k<split)?1:0;

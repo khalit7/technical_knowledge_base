@@ -1,0 +1,99 @@
+<div class="s3sp"><div class="s3R"><div id="stg-mask"></div></div><div class="s3L">
+<section id="fo-s1">
+<h2>A1. One block, four masks</h2>
+<p>Attention scores form a T by T matrix: row i is the <dfn>query</dfn> (the position asking), column j the <dfn>key</dfn> (the position read). The mask adds minus infinity to forbidden cells before the softmax, so their weight is exactly zero. Left unmasked, a model asked to predict token i+1 while it can see token i+1 learns to copy; the mask is how one architecture serves both understanding and writing. The first 12 tokens of the running sequence under each pattern, the marked query (a ball, an <span class="ill">illustrative</span> choice) fed by every key it may read:</p>
+<p class="sxh">Fig. 2 · Which keys each query may read, and what that lets you cache</p>
+<ol class="sx" id="sx-mask">
+<li><b>Causal (decoder-only).</b> Query i reads keys 0 to i: 78 of the 144 cells stand. The marked query, " forest" at position 9, draws on the ten keys up to itself. Every position trains at once, and a past key never changes when a token arrives, so it is computed once and cached.</li>
+<li><b>Bidirectional (encoder).</b> All 144 cells stand: query " a" at position 2 now reads the nine keys after it too. Each token gets both sides, but a new token changes every row, so there is nothing to cache and nothing to generate with.</li>
+<li><b>Prefix LM, prefix of 5.</b> The first 5 tokens (the prompt, inside the dashed line) read each other both ways: 88 of 144 cells. Query " a" reads up to position 4; later tokens are causal but read the whole prompt. Only the continuation is scored.</li>
+<li><b>Encoder-decoder, as one fused matrix.</b> Rows 0 to 5 are the encoder over the input, bidirectional. Rows 6 to 11 are the decoder: causal over its own tokens (blue) and reading every encoder token through cross-attention (purple), as " forest" does here. T5Gemma 2 fuses the decoder's two attentions into one mask of this shape.</li>
+<li><b>Same weights, swapped mask, measured.</b> The reference tiny GPT, trained causally, under three masks at inference (first and last 128 positions of each window). Bidirectional: <span data-f="masks.swap.causal.held_out" data-fmt="3"></span> becomes <span data-f="masks.swap.bidir.held_out" data-fmt="3"></span> overall. Prefix 128: the last 128 positions stay causal, yet rise from <span data-f="masks.swap.causal.held_out_last128" data-fmt="3"></span> to <span data-f="masks.swap.prefix128.held_out_last128" data-fmt="3"></span>. Seeing more makes a causal model worse.</li>
+</ol>
+<p><b>The mask is free and decides the cache.</b> Same FLOPs, same parameters. A causal model's past keys and values never change when a token arrives, so they are computed once and kept: the KV cache. Under a bidirectional mask every new token changes every earlier position's output, so an encoder or a diffusion LM recomputes the whole sequence every pass. An encoder-decoder's decoder caches its own causal KV plus the cross-attention keys and values of the encoder output, computed once per input; T5Gemma 2 fuses the decoder's self- and cross-attention into one attention with one mask.</p>
+<p><b>A mask is a training-time contract.</b> Step 5 is the test: we took the reference tiny GPT, trained causally, and changed only the mask at inference (<code>src/lab/masks.py</code>, the topic's 20 fixed held-out batches of 32 windows, 640 windows of 256 tokens; <b>correction</b>: the 2026-10-18 page said "20 windows", checked against the script). Predict before it plays: with a bidirectional mask the model can see the very token it must predict. Does its loss go down?</p>
+<p class="small"><span class="meas">measured</span> on Apple M1 Pro (CPU, 4 threads), 2026-10-18; the causal row reproduces the topic's reference 2.278 (measured there on MPS). The loss rises by <span data-f="d.swap_bidir_gap" data-fmt="2"></span> nats: the model never learned to use the future, and the extra keys disturb representations learned under the causal contract. With a 128-token prefix even the causal suffix degrades, because it reads keys computed under a mask the model never saw. What transfers: the direction (a mask is learned, not a switch); the size of the gap does not.</p>
+<details class="dp"><summary>The masks in code, the full table, and a 24-token explorer <span class="mute">(depth)</span></summary><div class="b">
+<ul>
+<li><dfn>Causal</dfn> in transformers 5.20.1 is literally <code>kv_idx &lt;= q_idx</code> (<code>masking_utils.py</code> line <span data-f="code.causal_mask_function.line"></span>); <code>bidirectional_mask_function</code> returns <code>q_idx &gt;= 0</code>, always true (line <span data-f="code.bidirectional_mask_function.line"></span>). ModernBERT sets <code>self.is_causal = False</code> (<code>modeling_modernbert.py</code> line <span data-f="code.modernbert_is_causal.line"></span>).</li>
+<li>T5Gemma 2's fused mask: <code>modeling_t5gemma2.py</code> line <span data-f="code.t5gemma2_fused.line"></span>, "Fused causal and encoder mask".</li>
+</ul>
+<div class="tw"><table class="fo-narrow">
+<thead><tr><th>mask at inference</th><th class="num">held-out loss</th><th class="num">first 128 positions</th><th class="num">last 128 positions</th><th class="num">running sequence</th></tr></thead>
+<tbody>
+<tr><td>causal (as trained)</td><td class="num" data-f="masks.swap.causal.held_out" data-fmt="4"></td><td class="num" data-f="masks.swap.causal.held_out_first128" data-fmt="4"></td><td class="num" data-f="masks.swap.causal.held_out_last128" data-fmt="4"></td><td class="num" data-f="masks.swap.causal.running_seq" data-fmt="4"></td></tr>
+<tr><td>bidirectional</td><td class="num" data-f="masks.swap.bidir.held_out" data-fmt="4"></td><td class="num" data-f="masks.swap.bidir.held_out_first128" data-fmt="4"></td><td class="num" data-f="masks.swap.bidir.held_out_last128" data-fmt="4"></td><td class="num" data-f="masks.swap.bidir.running_seq" data-fmt="4"></td></tr>
+<tr><td>prefix LM, prefix 128</td><td class="num" data-f="masks.swap.prefix128.held_out" data-fmt="4"></td><td class="num" data-f="masks.swap.prefix128.held_out_first128" data-fmt="4"></td><td class="num" data-f="masks.swap.prefix128.held_out_last128" data-fmt="4"></td><td class="num" data-f="masks.swap.prefix128.running_seq" data-fmt="4"></td></tr>
+</tbody></table></div>
+<p>Click any token to make it the query: highlighted tokens are the keys it may read; the green underline marks the positions the family's objective scores (BERT's 15% sample for the bidirectional case); the slider moves the prefix or encoder boundary.</p>
+<div class="fo-card" id="mk-card">
+<div class="fo-seg" id="mk-seg"><button data-m="causal" class="on">causal</button><button data-m="bidir">bidirectional</button><button data-m="prefix">prefix LM</button><button data-m="encdec">encoder-decoder</button></div>
+<div class="mk-row"><label id="mk-plab">split after token <b id="mk-pv">8</b> <input type="range" id="mk-p" min="1" max="23" value="8" aria-label="prefix or encoder length"></label></div>
+<div class="fo-toks mk-toks" id="mk-toks"></div>
+<div class="fo-leg"><span style="--sw:var(--acc2)">readable (self-attention)</span><span style="--sw:var(--closed2)">readable through cross-attention</span><span style="--sw:var(--good)">scored by the objective (underline)</span></div>
+<div class="fo-cap" id="mk-cap"></div>
+<div class="fo-cnt" id="mk-cnt"></div>
+</div>
+<p>The code that ran. The topic's tiny GPT builds an additive mask in <code>attn_bias</code> (root <code>src/data/tiny_gpt.py</code>); this page swaps in a version with a mode switch without editing the shared file (<code>src/lab/fo_common.py</code>):</p>
+<pre class="fo-code">MASK = {"mode": "causal", "prefix": 0}
+
+def attn_bias(cfg, layer_idx, q_pos, k_pos, device, slopes=None):
+    diff = q_pos[:, None] - k_pos[None, :]
+    if MASK["mode"] == "causal":
+        keep = diff &gt;= 0
+    elif MASK["mode"] == "bidir":
+        keep = torch.ones_like(diff, dtype=torch.bool)
+    elif MASK["mode"] == "prefix":
+        keep = (diff &gt;= 0) | (k_pos[None, :] &lt; MASK["prefix"])
+    return torch.zeros(keep.shape, device=device).masked_fill(~keep, float("-inf"))[None]
+
+def enable_masks():
+    tiny_gpt.attn_bias = attn_bias
+    tiny_gpt.is_local = lambda cfg, li: True   # forces the explicit softmax path (SDPA would apply is_causal)</pre>
+<pre class="fo-code fo-out" id="mk-out"></pre>
+<p class="fo-codecap">Output of <code>masks.py</code> (scrubbed of timings), Apple M1 Pro, CPU, torch 2.14.1. The <code>is_local</code> override matters: the tiny GPT's fast path calls <code>F.scaled_dot_product_attention(..., is_causal=True)</code> and would ignore any custom mask.</p>
+</div></details>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3R"><div class="fo-card" id="ob-card"><h4>Fig. 3 · One text, six objectives: what goes in, what is scored, what each scored token can see</h4>
+<div class="ob-lab">model input</div><div class="fo-toks" id="ob-in"></div>
+<div class="ob-lab">scored targets</div><div class="fo-toks" id="ob-out"></div>
+<div id="ob-ctl"></div>
+<div class="fo-leg"><span style="--sw:var(--dim)">[MASK] or sentinel</span><span style="--sw:var(--acc2)">scored target</span><span style="--sw:var(--hl)">second target (MTP)</span><span style="--sw:var(--open2)">prefix, read both ways</span></div>
+<div class="fo-cnt" id="ob-cnt"></div>
+<p class="small">Which positions are masked or corrupted is one seeded draw (<span class="ill">illustrative</span> positions); the rules are the real ones.</p>
+</div></div><div class="s3L">
+<section id="fo-s2">
+<h2>A2. The objectives: what the model is asked to predict</h2>
+<p>An <dfn>objective</dfn> turns raw text into (input, target) pairs and a loss. The same 40 tokens of the running sequence under six of them; the top row is what the model reads, the bottom row what it is scored on:</p>
+<ol class="sx" id="sx-ob">
+<li><b>Causal LM.</b> Input tokens 0 to 38; the target at each position is the next token: 39 loss terms from 40 tokens, each seeing only its left.</li>
+<li><b>Masked LM (BERT).</b> 15% of 40 = 6 positions chosen; in this draw 5 became <code>[MASK]</code> and 1 stayed unchanged (green), none a random token (struck through when it happens). All 6 are scored, each from both sides.</li>
+<li><b>Span corruption (T5).</b> round(0.15 x 40) = 6 corrupted tokens in 2 spans, each replaced by one sentinel (<code>&lt;X0&gt;</code> stands for <code>&lt;extra_id_0&gt;</code>): input 37 tokens, target 9 (the sentinels, the hidden tokens and a closing sentinel). The encoder reads the input both ways, the decoder writes the target.</li>
+<li><b>Prefix LM.</b> The first 16 tokens are the prefix, read both ways and not scored (dashed); the 24 continuation targets are scored causally.</li>
+<li><b>CLM + MTP.</b> Each position is scored twice: the main head on token i+1 (blue) and the MTP module on token i+2 (yellow), the module also given the real token i+1: 39 + 38 = 77 loss terms.</li>
+<li><b>Masked diffusion, t = 0.5.</b> One rate for the whole sequence: 20 of 40 tokens masked in this draw, each scored and weighted by 1/t = 2. The next sequence draws a new t, from nearly clean to nearly all masked.</li>
+</ol>
+<ul>
+<li><b>Causal LM (CLM).</b> Target: the text shifted left by one; a 256-token window gives 255 loss terms (the topic's trainer reads 257 tokens and scores all 256). It won because every token of every document is a training example, any task can be written as a prompt, and the model generates with the same forward it was trained with; {{Pretraining a real model: data, recipe and evaluation|n:3c65c17b0d0d814f82cffd0d5c0dd5ba}} runs it at scale. The costs: a strict left-to-right loop at inference and no right-hand context for the token being predicted.</li>
+<li><b>Masked LM (MLM).</b> BERT ({{BERT paper page|n:3c65c17b0d0d81e5ad9bd09cbf18ad7c}}) picks 15% of positions; of those, 80% become <code>[MASK]</code>, 10% a random token, 10% stay unchanged, because <code>[MASK]</code> never appears at fine-tuning and a model that only sees <code>[MASK]</code> at scored positions learns nothing useful about real tokens there. transformers 5.20.1 keeps these defaults in <code>DataCollatorForLanguageModeling</code>: <code>mlm_probability = 0.15</code>, <code>mask_replace_prob = 0.8</code>, <code>random_replace_prob = 0.1</code> (<code>data/data_collator.py</code> lines <span data-f="code.collator_defaults.line"></span>). The cost is signal: about 38 loss terms per 256-token window against CLM's 255. ELECTRA ({{Clark et al. 2020|https://arxiv.org/abs/2003.10555}}, ICLR 2020) answered with replaced-token detection, where "the task is defined over all input tokens rather than just the small subset that was masked out"; ModernBERT raised the masking rate to 30%.</li>
+<li><b>Span corruption (T5).</b> Contiguous spans are replaced by one <dfn>sentinel</dfn> each (<code>&lt;extra_id_0&gt;</code>, ...); the target is each sentinel followed by the tokens it replaced. T5's default corrupts 15% in spans of mean length 3 ({{T5 paper page|n:3d45c17b0d0d81ec8ebfec02e953a7fd}}, whose Reading runs T5's own masking code on text you type). Per 512 input tokens the target is <span data-f="obj.t5_512.targets"></span> tokens (<span data-f="obj.t5_512.noise"></span> corrupted, <span data-f="obj.t5_512.spans"></span> sentinels, one end token), so the decoder, the expensive autoregressive half, works on about a fifth of the text.</li>
+<li><b>Prefix LM, MTP and masked diffusion</b> have their own sections (6, 7, 8). Masked diffusion is MLM with the rate drawn at random between 0 and 1 per sequence and each term weighted by one over it: at rate 0.15 it is exactly BERT's objective, and the random rate is what makes it a generator.</li>
+</ul>
+<div class="tw"><table class="fo-narrow" id="ob-tab"><caption class="small mute" style="caption-side:top;text-align:left">Per 256-token window, every objective. Count is not quality: an MLM term sees both sides.</caption><thead><tr><th>objective</th><th class="num">input tokens</th><th class="num">loss terms</th><th>each scored token sees</th><th>generates?</th></tr></thead><tbody></tbody></table></div>
+<p class="small"><span class="der">derived</span>: MLM 15% of 256; T5's lengths from its <code>random_spans_helper</code> arithmetic (round(0.15 L) noise tokens, round(noise / 3) spans, one sentinel per span, one end token); prefix LM with a 128 prefix; MTP one extra depth; diffusion at the mean rate 0.5.</p>
+<details class="dp"><summary>Predict, then reveal: seven questions on the objectives <span class="mute">(optional)</span></summary><div class="b ob-q">
+<div class="pr" data-right="2"><div class="q">For one 256-token window, which objective produces the most loss terms?</div>
+<div class="opts"><button>MLM at 15%</button><button>T5 span corruption</button><button>CLM with one MTP depth</button><button>Masked diffusion</button></div>
+<p class="small"><a href="#" class="skip">Skip, show the answer</a></p>
+<div class="ans" hidden>CLM with one MTP depth: 255 next-token terms plus 254 second-token terms, about 509. CLM alone gives 255; MLM about 38; span corruption <span data-f="obj.t5_256.targets"></span> target tokens for 256 inputs; masked diffusion t times 256 on average, 128 at the mean rate 0.5.</div></div>
+<div class="pr" data-right="1"><div class="q">BERT masks 15% of 512 tokens. How many tokens actually show [MASK] in the input?</div><div class="opts"><button>77</button><button>About 61</button><button>About 15</button></div><p class="small"><a href="#" class="skip">Skip</a></p><div class="ans" hidden>About 61: 77 positions are selected (round(0.15 x 512)), and 80% of them become [MASK]; about 8 become random tokens and 8 stay unchanged. All 77 are scored.</div></div>
+<div class="pr" data-right="2"><div class="q">T5 span corruption on 512 tokens: how long is the target?</div><div class="opts"><button>512</button><button>77</button><button>104</button></div><p class="small"><a href="#" class="skip">Skip</a></p><div class="ans" hidden><span data-f="obj.t5_512.targets"></span>: <span data-f="obj.t5_512.noise"></span> corrupted tokens, <span data-f="obj.t5_512.spans"></span> sentinels in front of them, one end token. The input shrinks to <span data-f="obj.t5_512.input"></span>.</div></div>
+<div class="pr" data-right="0"><div class="q">A causal model is trained on 256-token windows. Is it trained to predict token 1 from token 0 alone?</div><div class="opts"><button>Yes, every window includes that short-context case</button><button>No, only full-context predictions are trained</button></div><p class="small"><a href="#" class="skip">Skip</a></p><div class="ans" hidden>Yes: every position is a separate prediction with its own context length, from 1 to 256 tokens, all computed in one forward thanks to the causal mask. That is why the loss is higher in the first half of a window (<span data-f="masks.swap.causal.held_out_first128" data-fmt="3"></span>) than in the second (<span data-f="masks.swap.causal.held_out_last128" data-fmt="3"></span>), measured on the reference model.</div></div>
+<div class="pr" data-right="1"><div class="q">Masked diffusion at rate t = 0.9 against BERT at 0.15: which gets more loss terms, and which is easier per term?</div><div class="opts"><button>BERT more terms, BERT harder</button><button>Diffusion more terms (about 230 of 256), and its terms are harder</button><button>Same terms, same difficulty</button></div><p class="small"><a href="#" class="skip">Skip</a></p><div class="ans" hidden>About 230 terms against 38, each predicted from almost no context, so much harder; the 1/t weight then scales the sum down. Measured on our adapted model: top-1 on masked positions <span data-f="diff.fill_in.r15.diffusion_top1" data-fmt="pct"></span> at 15% hidden, <span data-f="diff.fill_in.r90.diffusion_top1" data-fmt="pct"></span> at 90% (section 4).</div></div>
+<div class="pr" data-right="2"><div class="q">DeepSeek-V3 trains one MTP depth with λ = 0.3. At inference, what happens to the module?</div><div class="opts"><button>It must run, or the main model's outputs change</button><button>It replaces the main head</button><button>It can be dropped, or kept as a draft for speculative decoding</button></div><p class="small"><a href="#" class="skip">Skip</a></p><div class="ans" hidden>Dropped or kept as a draft: "we can directly discard the MTP modules and the main model can function independently and normally" (DeepSeek-V3 section 2.2). transformers 5.20.1 drops it on load.</div></div>
+<div class="pr" data-right="0"><div class="q">Which objective lets a decoder answer a prompt it reads bidirectionally, without a second stack?</div><div class="opts"><button>Prefix LM</button><button>Span corruption</button><button>MTP</button></div><p class="small"><a href="#" class="skip">Skip</a></p><div class="ans" hidden>Prefix LM; T5 Table 2 puts it at 81.82 GLUE against the encoder-decoder's 83.28 and the causal LM's 74.70. The price is that the prompt's cache depends on the whole prompt, so it cannot grow token by token.</div></div>
+</div></details>
+</section>
+</div></div>
