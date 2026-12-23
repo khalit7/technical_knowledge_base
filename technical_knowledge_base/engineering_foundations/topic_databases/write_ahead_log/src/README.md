@@ -1,0 +1,14 @@
+# Source of The write-ahead log
+
+Lesson 7 of the databases course (new page, 2026-12-23). The plan is `lesson_plan.md`; the course's world is `../../src/world/`.
+
+- **Measurements**: `python -B lesson7/measure.py [names]` with the course's engines (PostgreSQL 18.7, through `dbw.py`, port 55407, a copy of the data that it removes itself) makes the runs puzzle, not_kept, charge, rule, yourself, one_flush, checkpoints, image, group, asynchronous, load, scattered, unfinished, pile, charge_real, groups, kinds, flushes_big, recovery_time, checkpoint_start, waiting and load_ways, and writes `lesson7/l7.json`. Times and rates are rough; counts and bytes repeat. The charge runs with `full_page_writes = off` (so that recovery compares positions) and without lesson 2's foreign keys (charge_real has them: five pages, 408 bytes); the page says both.
+- **From the expert's review runs** (18.7, 2026-12-23; not in `measure.py`): 12 kills with reused log files (8 stopped at zeros, 4 at an old page position), the table of 3 million rows (186 and 277 MB of log), the damaged byte in row 500's record (499 rows), and the first commit after a rest that wakes the WAL writer (325 of 1,000 kept).
+- **Build**: `bash build.sh` writes `../index.html`. `lesson7/build_data.py` writes `parts/50_js_wl_data.js` and fills `@@FILE name@@`, `@@OUT yourself@@`, `@@OUT messages@@` and `@@T@@` (`lesson7/time.txt`) into the text.
+- **Figures**: `parts/51_js_wl_figs.js`: one drawing of memory above and disk below for the three animations (sections 2, 3, 4), and six still figures.
+- **Advanced**: sections 3 and 4 of the older page "Storage engines and indexes" (still in lesson 4's Advanced tab when this was written), one table of "Transactions and concurrency" and part of "Running Postgres in production". Its older numbers are PostgreSQL 16.2 on a Mac and say so. The redo and end positions there follow the recorded run (0/111CFEA0, 0/119D8C88).
+- **Colours in the figures**: orange = changed in memory, not yet in the file; blue = on the disk; grey = old or lost.
+- **Checks**: `lesson7/check_numbers.py` (text against `l7.json`), `node lesson7/check_lesson.mjs [folder]` (animations, figures, overlaps, reduced motion), `terms.json` (term_order.py), `ledger.json` (ledger.py; ids are those of lesson 4's ledger).
+
+## Review as lesson 7 of the databases course (2026-12-23)
+Two rounds of a newcomer reading and an expert check (`src/review/`). Every section scored 4 or 5 in both. The expert found errors in conclusions, not in the mechanism: the loss under asynchronous commit (the first runs had all been killed at the same point), its gain with many clients, what stops recovery in a reused log file, a damaged record in the middle of the log. All corrected and run again; the final polish was checked by the expert.

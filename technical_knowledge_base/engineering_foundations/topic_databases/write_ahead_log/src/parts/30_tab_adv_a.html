@@ -1,0 +1,64 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<style>
+#t-adv .meas{font-size:11.5px;color:var(--good);font-weight:600}
+#t-adv .was{font-size:13px;color:var(--mute);border-left:3px solid var(--line);padding:1px 0 1px 10px;margin:4px 0 10px;max-width:52em}
+#t-adv table{font-size:13.5px}#t-adv .num{text-align:right;white-space:nowrap}#t-adv tr.hl td{background:var(--hl)}
+#t-adv .co2{border:1px solid var(--line);border-left:4px solid var(--c5);border-radius:8px;padding:8px 14px;margin:12px 0;max-width:52em}#t-adv .co2 .t{font-weight:600;font-size:14px}
+#t-adv section>p,#t-adv section>ul,#t-adv section>ol{max-width:52em}
+</style>
+<h2>Advanced</h2>
+<p>A reference to come back to, not a second lesson. It holds what older versions of this course said about the log and is not needed on the first reading, with the measurements repeated on PostgreSQL 18.7 where that was possible. "The laptop" means the older runs: PostgreSQL 16.2 on an Apple M1 Pro, on 2026-10-04, on one million messages. Do not mix their numbers with the lesson's.</p>
+<nav class="nav" id="wl-anav">
+<a href="#wl-a1">A1 Records of one insert</a><a href="#wl-a2">A2 Page images</a><a href="#wl-a3">A3 The flush</a><a href="#wl-a4">A4 A recovery, line by line</a><a href="#wl-a5">A5 Checkpoints in operation</a><a href="#wl-a6">A6 Other readers of the log</a><a href="#wl-a7">A7 When fsync fails</a>
+</nav>
+
+<section id="wl-a1">
+<h2><span class="num">A1</span>The records of one inserted message</h2>
+<p class="was">Extends section 2. This was section 3 of "Storage engines and indexes".</p>
+<p>A message goes into a table with two indexes, and the foreign key to its chat is checked. Two inserts, one after the other, right after a checkpoint, on 18.7 with page images on <span class="meas">measured</span>:</p>
+<div class="tw"><table><thead><tr><th>record</th><th>what it says</th><th class="num">first insert</th><th class="num">second insert</th></tr></thead><tbody>
+<tr><td>Heap INSERT</td><td>put the row into its page of messages</td><td class="num">14,775</td><td class="num">103</td></tr>
+<tr><td>Btree INSERT_LEAF</td><td>add the id to a leaf of the primary key</td><td class="num">1,773</td><td class="num">64</td></tr>
+<tr><td>Btree INSERT_LEAF</td><td>add the chat to a leaf of the index on chat_id</td><td class="num">7,565</td><td class="num">64</td></tr>
+<tr><td>XLOG FPI_FOR_HINT</td><td>an image of the chats page, before a note about a finished transaction is made in it</td><td class="num">8,225</td><td class="num">none</td></tr>
+<tr><td>Heap LOCK</td><td>keep the chat from being deleted until this transaction ends</td><td class="num">54</td><td class="num">54</td></tr>
+<tr><td>Transaction COMMIT</td><td>it counts</td><td class="num">34</td><td class="num">34</td></tr>
+<tr class="hl"><td>together</td><td></td><td class="num">32,426</td><td class="num">319</td></tr>
+</tbody></table></div>
+<p>The table had just been vacuumed. That is why the first record is so large: it carries <b>two</b> images, of the table's page and of a page of the visibility map (the small file that says which pages need no check; the insert has to clear its mark). FPI_FOR_HINT exists because data checksums are on, the default since 18: a page that changes in any bit needs a fresh checksum, so even such a note, normally not logged, must first save the page. On 16.2, without checksums, the same kind of insert logged 135 + 64 + 66 + 34 = 299 bytes with images off, and 8,202 + 1,873 + 7,529 + 34 = 17,638 right after a checkpoint <span class="meas">measured on the laptop</span>. There the third record was an INSERT_POST: the index keeps equal keys in one entry with a list of places, and the new place was added to that list.</p>
+<p>Lengths are those of the records themselves. In the file each one is filled up to a multiple of 8. A record names the part of the server that knows how to repeat it (Heap for tables, Btree, Transaction and so on), the page, and just enough bytes to do so ({{WAL internals|https://www.postgresql.org/docs/18/wal-internals.html}}; read with {{pg_walinspect|https://www.postgresql.org/docs/18/pgwalinspect.html}}).</p>
+</section>
+
+<section id="wl-a2">
+<h2><span class="num">A2</span>Page images: scattered writes, compression, and other ways out</h2>
+<p class="was">Extends section 6. This was the middle of section 3 of "Storage engines and indexes".</p>
+<p>1,000 random messages out of the lesson's 10 million, changed in one statement right after a checkpoint, and then the same 1,000 again; 1,933 pages of the table and its index were touched <span class="meas">measured, 18.7</span>:</p>
+<div class="tw"><table><thead><tr><th>setting</th><th class="num">log, right after a checkpoint</th><th class="num">log, the same rows again</th></tr></thead><tbody>
+<tr><td><code>full_page_writes = off</code> (for comparison only)</td><td class="num">0.30 MB</td><td class="num">0.35 MB</td></tr>
+<tr class="hl"><td>the defaults</td><td class="num">15.3 MB</td><td class="num">0.45 MB</td></tr>
+<tr><td><code>wal_compression = pglz</code></td><td class="num">7.2 MB</td><td class="num">0.40 MB</td></tr>
+<tr><td><code>wal_compression = lz4</code></td><td class="num">7.8 MB</td><td class="num">0.40 MB</td></tr>
+<tr><td><code>wal_compression = zstd</code></td><td class="num">5.1 MB</td><td class="num">0.38 MB</td></tr>
+</tbody></table></div>
+<p>So the images cost 50 times the log of the changes themselves. (The laptop's run gave the same factor: 19.3 MB against 0.39, 0.50 when repeated, 6.2 with pglz, for 1,000 updates on 977 different table pages.) <b>The pattern of your writes matters more than any setting:</b> inserts in key order land on few pages and pay for few images; writes scattered over many pages pay for one image per page and checkpoint. lz4 and zstd exist since version 15, and compression costs some processor time.</p>
+<p>InnoDB, the engine of MySQL, solves the same problem differently: it writes each page twice, first into a {{doublewrite buffer|https://dev.mysql.com/doc/refman/8.4/en/innodb-doublewrite-buffer.html}}.</p>
+<div class="co2"><div class="t">Do not turn full_page_writes off</div><p>The documentation warns that this "might lead to either unrecoverable data corruption, or silent data corruption, after a system failure" ({{full_page_writes|https://www.postgresql.org/docs/18/runtime-config-wal.html#GUC-FULL-PAGE-WRITES}}). It is safe only on storage that prevents partial page writes, for example ZFS. Use compression and rarer checkpoints instead.</p></div>
+</section>
+
+<section id="wl-a3">
+<h2><span class="num">A3</span>What a flush costs, and who waits for it</h2>
+<p class="was">Extends sections 3, 7 and 8. From section 3 of "Storage engines and indexes" and section 2 of "Transactions and concurrency".</p>
+<p><code>write()</code> only copies bytes into the memory of the operating system (its page cache). <code>fsync()</code>, or its relative <code>fdatasync()</code>, PostgreSQL's default on Linux ({{wal_sync_method|https://www.postgresql.org/docs/18/runtime-config-wal.html#GUC-WAL-SYNC-METHOD}}), waits until the device says that they are stored. Whether that is honest depends on the device: a drive with a volatile cache of its own may say so too early. On macOS the ordinary flush does not empty the drive's cache; <code>fsync_writethrough</code> does.</p>
+<div class="tw"><table><thead><tr><th>the laptop, 16.2: commits per second</th><th class="num">with the flush</th><th class="num">synchronous_commit = off</th></tr></thead><tbody>
+<tr><td>one client, drive cache really emptied (one insert per transaction)</td><td class="num">146</td><td class="num">12,633</td></tr>
+<tr><td>one client, the Mac's default flush (<code>open_datasync</code>)</td><td class="num">7,983</td><td class="num">12,312</td></tr>
+<tr><td>one client, updates with pgbench, really emptied</td><td class="num">165 (6.0 ms each)</td><td class="num">7,504</td></tr>
+<tr><td>32 clients, the same</td><td class="num">2,603</td><td class="num">71,439</td></tr>
+</tbody></table></div>
+<p>With pgbench's own test the numbers were 148 and 2,133, and one small transaction took 6.3 ms with a real flush against 0.42 without. So "asynchronous commit brings an enormous speed-up" is true only where an honest flush is slow: about 86 times here, about 1.5 times with the fast flush.</p>
+<div class="co2"><div class="t">How long is a flush?</div><p>It depends on the hardware, by a factor of a thousand: about 1.6 to 12 microseconds on an SSD that is protected against power loss (its cache counts as stable storage), 0.9 to 3 milliseconds on an SSD for consumers, about 0.7 milliseconds on block storage in a cloud network (the {{Numbers to know|n:43e5c17b0d0d81069f9ee581466a1cbc}} tab of the system design course). A sentence such as "the disk is 10,000 times slower than memory" says little.</p></div>
+<p><b>Group commit</b> needs no setting. "One fsync of the WAL file may suffice to commit many transactions" ({{WAL introduction|https://www.postgresql.org/docs/18/wal-intro.html}}). <code>commit_delay</code> lets the flush wait some microseconds for more company; it is 0 by default.</p>
+<p><b>All 12 group commit runs of section 7</b> (each 3 seconds, commits / flushes): 1 client 1,363 / 1,363, 1,419 / 1,419, 1,367 / 1,367; 4 clients 3,271 / 1,638, 3,291 / 1,647, 3,133 / 1,567; 16 clients 9,871 / 1,242, 11,068 / 1,393, 13,050 / 1,645; 32 clients 27,432 / 1,741, 27,664 / 1,757, 26,764 / 1,701. For the two groups that take turns we looked at a run of 16 clients with 12,195 commits. Answers less than 0.4 ms apart form a burst: 1,542 bursts, 7.9 commits in each. A burst shares 0.02% of its clients with the next one, and 99.4% with the next but one.</p>
+<p><b>synchronous_commit has more values than on and off.</b> <code>local</code>, <code>remote_write</code> and <code>remote_apply</code> say how long a commit waits for other servers that hold a copy ({{synchronous_commit|https://www.postgresql.org/docs/18/runtime-config-wal.html#GUC-SYNCHRONOUS-COMMIT}}); {{Running Postgres in production|n:3ef5c17b0d0d8149a0c9d3e2083ed0de}} and {{Replication and consistency|n:3c65c17b0d0d8115bc45c31d915b4d33}} own that. With off, a crash may lose at most three times <code>wal_writer_delay</code> (200 ms), but it "does not create any risk of database inconsistency": the state is "just the same as if those transactions had been aborted cleanly". A shutdown in immediate mode counts as a crash. The lesson's ten kills, after 21,000 to 30,000 transactions, lost 3,909, 4,228, 5,714, 5,450, 1,296, 4,581, 1,984, 1,088, 5,929 and 657. The log not yet written at the kill was 110,576 to 998,840 bytes; not yet flushed, 126,960 to 1,007,032: that is what a power cut would take. (Five more kills after exactly 30,000 lost only 413 to 656 each: the same work reaches the same place in the pile. Do not measure with one number of transactions only.) The settings are <code>wal_writer_delay</code> and <code>wal_writer_flush_after</code> (1 MB).</p>
+<p>If commits are too slow, put more work into one transaction and rely on group commit. Turning <code>synchronous_commit</code> off for the whole server gives up the last moments of every table, money included.</p>
+</section>

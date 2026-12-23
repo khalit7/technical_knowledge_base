@@ -1,0 +1,92 @@
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card s3stick" id="wl-fig-b">
+<div class="wl-ttl">COMMIT waits for the log, not for the pages</div>
+<div class="wl-fig" id="wl-dr-b"></div>
+<div class="an-ctl" id="wl-ctl-b"></div>
+<p class="wl-cap">The same drawing goes on. Blue: on the disk, so a crash cannot take it away.</p>
+</div></div></div><div class="s3L">
+<section id="wl-commit">
+<h2><span class="num">3</span>Commit: when may the server say "done"?</h2>
+<p class="wl-def"><b>Commit</b>: COMMIT is a record in the log like any other. The server answers when the log, up to and including this record, is on the disk.</p>
+<ol class="sx" id="wl-sx-b">
+<li><b>COMMIT arrives.</b> The server adds the fourth record, from 208 to 248. Everything is still in memory.</li>
+<li><b>Write and wait.</b> The server writes the log to its file, and waits until the disk has it.</li>
+<li><b>The answer.</b> Only now does the program hear COMMIT. The three pages in the files are still the old ones: there, Karim has 90 credits.</li>
+</ol>
+<p><b>What is a flush?</b> When a program writes to a file, the operating system first keeps the bytes in its own memory and puts them on the disk a little later. For a promise that is too weak: a power cut would take them. So the server makes a second call, named <b>fsync</b>, which returns only when the disk has reported the bytes as stored. Writing and then waiting like this is a <b>flush</b>. ({{Storage and file systems|n:3f05c17b0d0d8141be7acc1313570cbf}} owns the details.)</p>
+<p>We asked the server after every statement. Until the UPDATE, its log on the disk ended before our position 0; after COMMIT, at 248.</p>
+<p><b>One record decides over the whole transaction.</b> If the COMMIT record is on the disk, all changes of the transaction count. If not, none does. "All or none" hangs on 40 bytes, not on three pages in three files.</p>
+<p><b>And COMMIT waits for one flush, for one row or for a thousand.</b> We changed the balances of 1, 100 and 1,000 users, each time in one transaction. Each change is a record of 72 bytes, as above:</p>
+<div class="tw"><table class="wl-t"><thead><tr><th class="n">rows changed</th><th class="n">pages changed</th><th class="n">their bytes</th><th class="n">bytes of log</th><th class="n">flushes</th></tr></thead><tbody>
+<tr><td class="n">1</td><td class="n">1</td><td class="n">8,192</td><td class="n">112</td><td class="n">1</td></tr>
+<tr><td class="n">100</td><td class="n">2</td><td class="n">16,384</td><td class="n">7,264</td><td class="n">1</td></tr>
+<tr><td class="n">1,000</td><td class="n">15</td><td class="n">122,880</td><td class="n">72,232</td><td class="n">1</td></tr>
+</tbody></table></div>
+<p>Check the second row: 100 × 72 + 40 = 7,240. The other 24 bytes are a small heading: the log file has one at the start of every 8,192 bytes.</p>
+<p>A very large transaction causes a few flushes on the way, because the log is written out while it still runs. With 100,000 messages in one transaction we counted 5 to 8 flushes. (That was 46 to 61 MB of log, far more than 72 bytes each: nearly every new row had to go to another page, which takes three records, and copies of pages came on top, section 6.)</p>
+<p>The first program of the puzzle did the opposite: 1,000 transactions, and the server counted 1,000 flushes.</p>
+<p><b>That matters in your code.</b> A flush takes roughly 2 milliseconds on our computer; on yours it may be much less or more. A program that sends one small transaction after the other spends most of its time waiting for flushes. If 1,000 rows can be sent together, put them into one transaction.</p>
+<p><b>And if the server dies after the flush, but before the answer?</b> Then the change counts, and your program does not know it. It will try again. That is why lesson 2 made the charge idempotent: doing it twice has the same result as once.</p>
+<div class="wl-chk"><b>Check yourself.</b> A job stores 10,000 lines, each in its own transaction, at 2 ms per flush. How long does it wait for the disk? And with 100 lines per transaction?<details><summary>Answer</summary><p>10,000 × 2 ms = 20 seconds. With 100 lines per transaction there are 100 commits: 100 × 2 ms = 0.2 seconds. The price: if the job is killed, the unfinished group of up to 100 lines has to be sent again.</p></details></div>
+<div class="wl-recap"><div class="k">So far</div><p>"Done" means: the log is on the disk up to the COMMIT record. The pages may follow at any time. <b>Next:</b> now the server is killed. How do the pages get their rows back?</p></div>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card s3stick" id="wl-fig-c">
+<div class="wl-ttl">The server is killed, and the log brings the pages up to date</div>
+<div class="wl-fig" id="wl-dr-c"></div>
+<div class="an-ctl" id="wl-ctl-c"></div>
+<p class="wl-cap">One page, credits, had been written back before the kill. The positions are the real ones, read from the files while the server was dead.</p>
+</div></div></div><div class="s3L">
+<section id="wl-rec">
+<h2><span class="num">4</span>Recovery: what happens at the next start?</h2>
+<p class="wl-def"><b>Recovery</b>: after a crash the server reads its log from a known place to the end, and makes again every change that a page lacks.</p>
+<p>Recovery needs a test for "lacks". Making a change twice would be wrong: the same row would stand in the table twice. This is what the positions are for:</p>
+<ul>
+<li>the page's position is <b>smaller</b> than the place where the record ends: the change is missing, so make it;</li>
+<li>otherwise the page already has it: go on.</li>
+</ul>
+<p>The pages of zeros in the puzzle carry the server's own zero, the birth of its log, not the zero that we chose for Karim's charge. Every record ends behind that, so every change was missing.</p>
+<p><b>By hand.</b> We ran Karim's charge again. After the COMMIT we made the server write one of the three pages back, the page of <code>credits</code>. Then we killed it and read the files. (−488 and −424 come from the charge before this one, reply 5: there the records of these two pages ended.)</p>
+<div class="tw"><table class="wl-t"><thead><tr><th>page</th><th class="n">position in the file</th><th class="n">its record ends at</th><th>so</th></tr></thead><tbody>
+<tr><td>charges</td><td class="n">−488</td><td class="n">72</td><td>−488 is smaller: put the row in</td></tr>
+<tr><td>index on charges</td><td class="n">−424</td><td class="n">136</td><td>−424 is smaller: put the key in</td></tr>
+<tr class="on"><td>credits</td><td class="n">208</td><td class="n">208</td><td>not smaller: skip, 58 is already there</td></tr>
+</tbody></table></div>
+<ol class="sx" id="wl-sx-c">
+<li><b>Killed.</b> The memory is empty. On the disk: the log up to 248, two old pages and one new one.</li>
+<li><b>The first record.</b> The server reads the page of charges from its file and finds −488. It puts the row in; the page now says 72.</li>
+<li><b>The second record.</b> The same with the index: the key 8 goes in, and the page says 136.</li>
+<li><b>The third record.</b> The page of credits says 208. Nothing to do.</li>
+<li><b>The fourth record is the COMMIT.</b> The transaction counts. Behind it the log ends, and the server opens for users: 58 credits, and the charge is there.</li>
+</ol>
+<p class="small">For this run we had switched one setting off, <code>full_page_writes</code>, so that the comparison can be seen. Section 6 says what it does and why you leave it on.</p>
+<h3>What the server prints</h3>
+<p>Now the killed server of the puzzle. When we started it, it wrote these messages (shortened). "Redo" is the word for making the changes again:</p>
+<pre class="wl-code wl-out">@@OUT messages@@</pre>
+<p>The third line looks like damage, but it is a normal end. Every record carries its length (24 bytes at least; here stood 0) and a <b>checksum</b>, a number computed from its bytes. The server reads on until it meets a place where no good record follows. The end can also be reported in other words, for example "invalid magic number". The fourth line names the place where the last good record begins, 40 bytes before the end: a COMMIT.</p>
+<p>The server cannot tell whether the log really ended there or whether a record in the middle is damaged. It stops in both cases.</p>
+<p>From <code>1C2A478</code> to <code>1C549C0</code> are 173,384 bytes. In them: 1,500 records that insert a row, 1,000 COMMIT records, and a handful of others.</p>
+<h3>The puzzle, solved</h3>
+<p><b>Where were the 1,000 rows?</b> In the log. Each answer was given only after the row's record and its COMMIT were on the disk. Recovery filled the 9 empty pages from it.</p>
+<p><b>How did the server know that the other 500 must not count?</b> They were in the log too: 1,000 + 500 = 1,500 records. A flush takes everything that stands before it, whoever wrote it. So recovery put these rows into the pages as well: we looked, and the 9 pages now hold 1,500 rows. But PostgreSQL gives every transaction a number, and writes it into each row that the transaction makes. For the second program's number the log has no COMMIT. So nobody gets to see its 500 rows.</p>
+<p><b>The tempting wrong idea</b> is that recovery takes unfinished changes back. PostgreSQL does not: it only goes forward, and leaves such rows where they are, invisible. (Some other databases, MySQL's InnoDB for example, do have such a step.)</p>
+<h3>The unfinished charge: where is the 90?</h3>
+<p>That is easy to believe for new rows. But Karim's charge <i>changes</i> a balance. We ran it once more, and killed the server at the worst moment:</p>
+<ol>
+<li>BEGIN, INSERT, UPDATE. The transaction now sees 58. It does not send COMMIT.</li>
+<li>We made the server write all its changed pages to their files. The rule of section 2 allows it: it wrote the log first.</li>
+<li>We killed the server and read the page of <code>credits</code> from its file.</li>
+</ol>
+<div class="tw"><table class="wl-t"><thead><tr><th>Karim's rows in the file</th><th class="n">written by transaction</th><th>did it commit?</th></tr></thead><tbody>
+<tr class="on"><td>balance 90</td><td class="n">753</td><td>yes, long ago</td></tr>
+<tr><td>balance 58</td><td class="n">804</td><td>no</td></tr>
+</tbody></table></div>
+<p><b>The 90 was never overwritten.</b> An UPDATE in PostgreSQL writes a new row and leaves the old one in the page. The 58 belongs to transaction 804, which has no COMMIT, so it does not count, and the row before it does. (The server keeps a list of the numbers that committed, in the folder <code>pg_xact</code>, so it need not search old log for them. The log protects this list too: recovery fills it in again from the COMMIT records.) After the restart, <code>SELECT balance</code> answered <b>90</b>, and the charge for reply 8 was not there.</p>
+<p>That is why recovery only has to go forward. Lesson 10 shows how the server chooses between the two rows, and who clears the useless one away.</p>
+<h3>What this test cannot show</h3>
+<p>We killed a program. A power cut also empties the operating system's memory. We repeated the puzzle with <code>fsync = off</code>, where the server does not wait for the disk, and again all 1,000 rows were there. <b>That is no proof that the setting is safe:</b> the operating system lived on and still had the bytes. For a power cut the documentation warns of damage that cannot be repaired. Leave <code>fsync</code> on.</p>
+<p>Recovery also does not help when the disk itself is lost, or after a wrong DELETE. The log repeats that DELETE faithfully. For those you need a copy elsewhere (lesson 11).</p>
+<div class="wl-chk"><b>Check yourself.</b> The server crashes again in the middle of a recovery. Is that a problem?<details><summary>Answer</summary><p>No. The next start begins at the same place in the log and comes to the same result. A page that was written back in the meantime carries its position, so no change is made twice.</p></details></div>
+<div class="wl-recap"><div class="k">So far</div><p>Log on the disk, then pages from the log: the promise is kept. But the log grows with every change, and nobody wants to read it from the birth of the server. <b>Next:</b> where does recovery begin?</p></div>
+</section>
+</div></div>

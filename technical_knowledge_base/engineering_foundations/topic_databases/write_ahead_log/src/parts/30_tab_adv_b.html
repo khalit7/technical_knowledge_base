@@ -1,0 +1,38 @@
+<section id="wl-a4">
+<h2><span class="num">A4</span>A recovery, line by line</h2>
+<p class="was">Extends section 4. This was section 4 of "Storage engines and indexes", a crash on the laptop (16.2).</p>
+<p>After a checkpoint we inserted 1,000 messages in one transaction, killed the server with <code>kill -9</code> and started it again. The rows went into gaps on many old pages, so they made 8.4 MB of log, mostly page images <span class="meas">measured on the laptop</span>.</p>
+<ol>
+<li><b>Notice the crash.</b> The server reads its control file, <code>pg_control</code>, sees that it was not stopped cleanly, and finds the last checkpoint record. It prints "database system was interrupted" and "automatic recovery in progress".</li>
+<li><b>Go to the redo point.</b> The checkpoint record names it: "redo starts at 0/111CFEA0". (The checkpoint's own record stood at 0/111CFF50, a little behind it.) The documentation: it "performs the REDO operation by scanning forward from the WAL location indicated in the checkpoint record" ({{WAL internals|https://www.postgresql.org/docs/18/wal-internals.html}}).</li>
+<li><b>Repeat each record.</b> A record with a page image replaces the page, which also heals a torn one. Any other record is applied only if the page's position is smaller than the end of the record; else the change is there already. That makes a recovery safe to repeat ({{xlogutils.c|https://github.com/postgres/postgres/blob/REL_18_STABLE/src/backend/access/transam/xlogutils.c}}).</li>
+<li><b>Find the end.</b> Each record carries a checksum (CRC-32C). The first that is missing or wrong marks the end: "invalid record length at 0/119D8C88: expected at least 24, got 0", 8,227 kB (of 1,024 bytes) behind the redo point. Transactions whose COMMIT was not reached never become visible.</li>
+<li><b>Checkpoint and open.</b> A checkpoint at the end wrote the 1,015 pages that the recovery had rebuilt, and the server accepted connections. All 1,000 rows were there; the restart took 0.22 seconds.</li>
+</ol>
+<p>The time of a recovery grows with the log since the last checkpoint: with a <code>max_wal_size</code> of tens of GB on a server that writes a lot it means minutes. Recovery protects committed transactions against a crash, not against a lost disk or a wrong DELETE; that takes backups and replicas.</p>
+<p><b>The lesson's own runs, exactly.</b> The three checkpoint runs of section 5: 18,189,712, 60,437,936 and 141,138,288 bytes of log, of these images 14,904,728, 56,779,304 and 136,766,220; to read after the kill 18,198,208, 14,919,784 and 6,690,984 bytes; pages written by the checkpoint after the recovery 1,903, 1,757 and 807. Without page images: 3,235,288, 3,460,720 and 3,892,952 bytes of log, and 3,235,600, 796,000 and 178,560 to read. In none of them did the reading itself take more than a few hundredths of a second (rough): all of it was in memory. Longer logs: 169,595,280 bytes in 0.36 seconds, 621,950,688 in 1.33.</p>
+</section>
+
+<section id="wl-a5">
+<h2><span class="num">A5</span>Checkpoints in operation, and why pg_wal grows</h2>
+<p class="was">Extends section 5. From section 1 of "Running Postgres in production".</p>
+<ul>
+<li>A checkpoint starts every <code>checkpoint_timeout</code> (5 minutes) or when so much log has come that <code>max_wal_size</code> (1 GB) would be exceeded before the checkpoint is finished, whichever comes first. The server divides: 1,073,741,824 bytes ÷ (1 + 0.9) is 565 MB, and rounds down to 33 whole files, 554 MB. It counts in files, so the exact distance varies a little: ours began after 546. Its writes are spread over 90% of the interval (<code>checkpoint_completion_target</code> 0.9; {{WAL settings|https://www.postgresql.org/docs/18/runtime-config-wal.html}}).</li>
+<li>Once it is finished, files of the log that lie completely before its <b>redo point</b> are no longer needed for crash recovery and are recycled. So <code>pg_wal</code> stays near <code>max_wal_size</code> on a healthy server. That is a soft limit.</li>
+<li>Anything that still needs old log stops the recycling: a failing archive command, a replica that is behind, a replication slot. This is the mechanism behind most "disk full" alarms of a database.</li>
+<li>Common practice on servers that write a lot: raise both settings (several GB, 15 to 30 minutes), so that checkpoints come from the clock and not from the amount of log. Compare <code>num_timed</code> with <code>num_requested</code> in <code>pg_stat_checkpointer</code> (since 17). If they come less than 30 seconds apart, the server says so in its messages (<code>checkpoint_warning</code>).</li>
+</ul>
+</section>
+
+<section id="wl-a6">
+<h2><span class="num">A6</span>Other readers of the same log</h2>
+<p class="was">Extends "In a real system". From section 3 of "Storage engines and indexes".</p>
+<p>The log is used far beyond crashes. Shipped to another server, it keeps a replica current. Read up to a chosen moment, it brings a backup to that moment (point-in-time recovery). Decoded by another program, it becomes a stream of changes (change data capture, as Debezium does). Redo log, journal, binlog, commit log and oplog are the same idea in other products, though not each of them does all of these jobs. {{Running Postgres in production|n:3ef5c17b0d0d8149a0c9d3e2083ed0de}} owns backups and replication; {{Streams and events|n:43e5c17b0d0d81a98a3febbb84097498}} owns change data capture.</p>
+</section>
+
+<section id="wl-a7">
+<h2><span class="num">A7</span>When fsync fails</h2>
+<p class="was">Extends section 3. From section 3 of "Storage engines and indexes".</p>
+<p>In 2018 PostgreSQL's developers found that on Linux a failed fsync could drop the changed pages from the system's memory and report success at the next call. So "try the fsync again" could silently lose data ({{LWN, "PostgreSQL's fsync() surprise", 2018-04-18|https://lwn.net/Articles/752063/}}; the side of the kernel is in {{Storage and file systems|n:3f05c17b0d0d8141be7acc1313570cbf}}). Since the minor releases of February 2019 (11.2 and the older branches), PostgreSQL stops with a PANIC when the flush of a table's file fails, and recovers from the log at the next start. The setting <code>data_sync_retry</code> (off by default) controls it ({{error handling|https://www.postgresql.org/docs/18/runtime-config-error-handling.html#GUC-DATA-SYNC-RETRY}}, {{11.2 notes|https://www.postgresql.org/docs/release/11.2/}}).</p>
+</section>
+</div>

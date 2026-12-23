@@ -1,0 +1,113 @@
+<div class="s3sp"><div class="s3L">
+<section id="wl-async">
+<h2><span class="num">8</span>Asynchronous commit: what if you do not wait?</h2>
+<p class="wl-def"><b>Asynchronous commit</b>: the server answers COMMIT at once, and the log goes to the disk a moment later. The setting is <code>synchronous_commit = off</code>.</p>
+<p>The answer now comes before the flush. A process of the server, the WAL writer, brings the log to the disk in the background: every 200 milliseconds, and sooner when 1 MB of log has piled up. What is lost if the server dies in between? We tried it. Each transaction added one row to each of two tables, 169 bytes of log in all: 64 + 64 for the rows, 40 for the COMMIT, and on average not quite 1 for the headings of the log file and a few other records. The server was killed right after the last answer:</p>
+<div class="tw"><table class="wl-t"><thead><tr><th class="n">transactions answered</th><th class="n">runs</th><th class="n">lost</th><th>which ones</th></tr></thead><tbody>
+<tr><td class="n">1,000 (in 0.02 s)</td><td class="n">3</td><td class="n">1,000 each time</td><td>all: nothing of the log had been written yet</td></tr>
+<tr><td class="n">21,000 to 30,000 (in about 0.5 s)</td><td class="n">10</td><td class="n">657 to 5,929</td><td>always the last ones</td></tr>
+</tbody></table></div>
+<p>So the promise "answered means kept" is gone. How much you lose depends on the moment, that is, on how much log has piled up since the WAL writer came last. You can calculate it:</p>
+<ul>
+<li>1,000 transactions × 169 bytes = 169,000 bytes, in 0.02 seconds. Neither 1 MB nor 200 milliseconds: in our three runs the WAL writer had not come yet, and all were lost. (After a long rest the first commit wakes it at once: then a part is kept.)</li>
+<li>With many more, it comes whenever 1 MB is full (this setting counts 1,048,576 bytes): 1,048,576 ÷ 169 is about 6,200 transactions. So a kill finds between nearly none and about 6,200 of them waiting. We killed the server after 21,000, 22,000 and so on up to 30,000, and the losses lie in that range.</li>
+<li>In a calm hour the 200 milliseconds decide. The documentation gives the limit: three times that, so about the last 0.6 seconds.</li>
+</ul>
+<details class="wl-why"><summary>Why three times, and not once?</summary><p>The documentation says: because in busy times the WAL writer prefers to write whole pages of the log. So the last, half-full page may have to wait for a later round.</p></details>
+<p><b>A power cut can take more</b> than our kill: also the log that was already given to the operating system, but not yet flushed. At the same moment, a power cut would have taken at least as much as we lost.</p>
+<p><b>Two other promises still hold</b>, and we checked them in all 13 runs:</p>
+<ul>
+<li><b>Never half a transaction.</b> Both tables kept exactly the same transactions. The COMMIT record still decides for the whole of it.</li>
+<li><b>Never a gap.</b> If number 20,000 is there, so are all before it. The log is written in order, so only its end can be missing.</li>
+</ul>
+<p>Other users see such a change at once, although it may still be lost. If one of them builds on it, his change stands later in the log, so if the first is lost, his is lost too. It never survives alone.</p>
+<h3>When is that a good trade?</h3>
+<p>You can choose for each transaction:</p>
+<pre class="wl-code">CREATE TABLE usage_events (
+  user_id INTEGER, tokens INTEGER, used_at TIMESTAMPTZ);
+
+BEGIN;
+SET LOCAL synchronous_commit = off;   <span class="c">-- only for this transaction</span>
+INSERT INTO usage_events VALUES (2, 16, now());
+COMMIT;</pre>
+<div class="tw"><table class="wl-t"><thead><tr><th>in a chat product</th><th>wait for the disk?</th><th>why</th></tr></thead><tbody>
+<tr><td>a line for the statistics: user 2, 16 tokens, now</td><td>need not</td><td>if half a second of them is missing after a crash, a chart is a little wrong</td></tr>
+<tr><td>credits, payments</td><td>yes</td><td>the user was told that it was done, and the outside world has acted on it</td></tr>
+<tr><td>the messages themselves</td><td>yes</td><td>Karim has seen the answer; it must not disappear</td></tr>
+</tbody></table></div>
+<p>Both kinds can be mixed. We sent 1,000 transactions without waiting and then one normal one, and killed the server: nothing was lost, in three of three runs. The flush of the last one had taken everything before it along.</p>
+<p><b>Do not mix it up with <code>fsync = off</code>.</b> Asynchronous commit still writes the log before the pages, so you lose the last moments and nothing else. With <code>fsync = off</code> nobody makes sure of any order on the disk, and a power cut can leave files that no recovery can repair.</p>
+<div class="wl-chk"><b>Check yourself.</b> With many clients, does asynchronous commit bring as much as with one?<details><summary>Answer</summary><p>The factor is smaller, the gain is still large. We measured it, three runs each (rough, on their own, so compare them only with each other): one client went from about 700 to 60,000 commits per second, 85 times as many. 32 clients went from about 11,000 to 670,000, 61 times as many, although their flushes are shared. So the question is not whether it helps. It is whether you need that many commits, and whether you can afford to lose the last ones.</p></details></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="wl-ttl">Answered, but not on the disk: the end of the log is lost</div>
+<div class="wl-fig" id="wl-asy"></div>
+<p class="wl-cap">The end of the ten runs: the last 7,000 answered transactions of each. Blue: kept. Grey: answered and lost. The line marks 1 MB of log.</p>
+</div></div></div></div>
+
+<section id="wl-real">
+<h2>In a real system</h2>
+<div class="wl-ml"><div class="k">The disk is full of pg_wal</div>
+<p>The log lies in the folder <code>pg_wal</code>, and after a checkpoint its old files are used again. If the folder grows and grows, somebody still needs the old files: a copy of the log to another place (an archive) that fails, or another server that has fallen behind and for which the log is kept. Repair that reader. <b>Never delete files in <code>pg_wal</code> by hand</b>: without them the server may not start after a crash. When the disk is full, the server stops; what was committed is safe. Make the disk larger, or remove something that is not the database's. Lesson 11 shows how to find the reader.</p></div>
+<div class="wl-ml"><div class="k">A big load writes more log than table</div>
+<p>We filled an empty table that had two indexes with 100,000 messages, by <code>INSERT ... SELECT</code>. The table became 12.9 MB and its indexes 3.7 MB. The log: 29.3 MB. The reason: each row made three records, one for the table and one for each index, and each record carries its own note of transaction, page and place. For a small index entry that note is longer than the entry. (Changing 100,000 messages in section 3 cost more still, because there old pages were copied.) The remedy: load with <code>COPY</code>, which writes many rows into one record (24.6 MB of log), and make the indexes afterwards (13.9 MB of log for both steps). If your cloud provider shows a graph named "transaction log" or "WAL", this is what it shows, and a night job that loads a million rows appears there as a mountain.</p></div>
+<div class="wl-ml"><div class="k">The same log feeds copies and backups</div>
+<p>The log is a complete list of changes, in order. A second server that reads it stays equal to the first. An old copy of the files plus the log since then gives the database as it was at any minute you choose, for example one minute before a wrong DELETE. Both are in lesson 11.</p></div>
+<div class="wl-ml"><div class="k">What comes back empty after a crash</div>
+<p>Tables created with <code>UNLOGGED</code> write no log. They are faster to fill, and after a crash they are empty: ours went from 100 rows to 0. Use them only for what you can make again. The server's statistics about itself start from zero too, also those of <code>pg_stat_statements</code>, the list of the queries that ran. A normal restart keeps both.</p></div>
+</section>
+
+<section id="wl-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> say what survives a crash and why, read the messages of a recovery, explain the price of a checkpoint, and choose which commits may skip the wait.</p>
+<p><b>The puzzle, answered.</b> <i>Where were the 1,000 rows?</i> In the log. Each answer had waited until the row's record and its COMMIT were on the disk; the pages were only in memory. <i>How did the server know that the 500 must not count?</i> Their records were in the log too, but no COMMIT of their transaction. They stand in the pages, and nobody sees them.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<div class="tw"><table class="wl-t"><tbody>
+<tr><td><b>1 The dirty page</b></td><td>Changed in memory, old in the file. Writing pages at COMMIT would mean 24,576 bytes in three places for 16 new ones.</td></tr>
+<tr><td><b>2 The write-ahead log</b></td><td>One record for each change of a page: 248 bytes for the whole charge. Every page carries the position of its last record, and may go to its file only after the log up to there.</td></tr>
+<tr><td><b>3 Commit</b></td><td>A record too. The answer comes when the log is on the disk up to it. COMMIT waits for one flush, for 1 row or 1,000.</td></tr>
+<tr><td><b>4 Recovery</b></td><td>Read the log forwards and make what the page lacks: −488 is smaller than 72, so do it; 208 is not smaller than 208, so skip. Nothing has to be taken back: an UPDATE leaves the old row, and it counts as long as the new one has no COMMIT.</td></tr>
+<tr><td><b>5 The checkpoint</b></td><td>All dirty pages to their files, then the log before its beginning is not needed. Rare: less writing, more log to read after a crash.</td></tr>
+<tr><td><b>6 The full-page image</b></td><td>The first change of a page after a checkpoint puts the whole page into the log, because half of it may be written: 7,160 bytes, then 112.</td></tr>
+<tr><td><b>7 Group commit</b></td><td>One flush for all who wait: 32 clients, about 16 commits per flush.</td></tr>
+<tr><td><b>8 Asynchronous commit</b></td><td>Answered before the flush. A crash takes the last moments (in our runs up to 5,929 transactions, about 1 MB of log), never half a transaction, never a gap.</td></tr>
+</tbody></table></div>
+<p class="wl-slogan">Write down the change before you make it.</p>
+<p><b>Commits are too slow. What do you do?</b></p>
+<div class="tw"><table class="wl-t"><thead><tr><th>what you see</th><th>what to do</th><th>section</th></tr></thead><tbody>
+<tr><td>one program, thousands of small transactions</td><td>put what belongs together into one transaction</td><td>3</td></tr>
+<tr><td>many clients at once</td><td>no setting needed: they already share flushes. Still too slow: the next line</td><td>7</td></tr>
+<tr><td>rows that you can afford to lose</td><td><code>SET LOCAL synchronous_commit = off</code></td><td>8</td></tr>
+<tr><td>much more log than data, checkpoints all the time</td><td>a larger <code>max_wal_size</code>; the recovery will take longer</td><td>5, 6</td></tr>
+<tr><td>somebody proposes <code>fsync = off</code> or <code>full_page_writes = off</code></td><td>no, unless you can build the whole database again</td><td>4, 6</td></tr>
+</tbody></table></div>
+<details class="wl-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="wl-t"><tbody>
+<tr><td>shared buffers</td><td>the server's own memory for copies of pages</td></tr>
+<tr><td>WAL</td><td>write-ahead log; other databases say redo log, journal or commit log</td></tr>
+<tr><td>record</td><td>the description of one change in the log</td></tr>
+<tr><td>position, LSN</td><td>how many bytes of log came before; only grows</td></tr>
+<tr><td>flush, fsync</td><td>write, and wait until the disk has it; the call that waits</td></tr>
+<tr><td>redo, redo point</td><td>making a change again; the position where a recovery begins</td></tr>
+<tr><td>checkpoint_timeout, max_wal_size</td><td>5 minutes; 1 GB, the size below which the server tries to keep the log. Both decide when a checkpoint begins</td></tr>
+<tr><td>torn page</td><td>a page of which only a part was written</td></tr>
+<tr><td>WAL writer</td><td>the process that brings the log to the disk in the background</td></tr>
+<tr><td>unlogged table</td><td>a table without log; empty after a crash</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> The pages have to be written sooner or later, each to its own place. A product that writes nearly all the time can go further: write only in order, and sort afterwards. That is lesson 8, LSM-trees, for those who want to look wider. The main path goes on with lesson 9, Transactions and isolation: one transaction is now all or nothing, but what happens when two meet in the same row?</p>
+</section>
+
+<section id="wl-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="wl-qa"><summary>How does a database survive a crash?</summary><p>It keeps a write-ahead log. Every change of a page is first described in the log, and COMMIT is answered only when the log is on the disk up to the COMMIT record. The changed pages may still be in memory. After a crash the server reads the log from the last checkpoint and makes again what the pages lack; the position stored in each page tells it. Transactions without a COMMIT record do not count.</p></details>
+<details class="wl-qa"><summary>Why is writing twice faster than writing once?</summary><p>Because the commit waits only for the first writing, which is small and in one piece: 248 bytes for a charge that changed three pages, 24,576 bytes in three files. The second writing, the pages, happens later, without anybody waiting, and a page that was changed many times is written once. Transactions that commit together even share the flush.</p></details>
+<details class="wl-qa"><summary>What does a checkpoint do?</summary><p>It writes all pages that were dirty when it began, and notes the position in the log where it began. Recovery starts there, and older log can be used again. Frequent checkpoints shorten the recovery, but pages are written more often, and in PostgreSQL the first change of each page after a checkpoint puts a copy of the whole page into the log. After a crash in the middle of a checkpoint, the one before it counts.</p></details>
+<details class="wl-qa"><summary>What do you risk with synchronous_commit = off?</summary><p>The last moments before a crash: up to about 0.6 seconds of commits that were answered, with the default settings. No damage, no half transactions, no gaps. Good for statistics that you can afford to lose, wrong for money. It is not <code>fsync = off</code>, which can destroy the database in a power cut.</p></details>
+<details class="wl-qa"><summary>The server says "invalid record length" after a crash. Is the database damaged?</summary><p>Most likely not. Recovery reads the log until no good record follows, and this message reports the place. It is one normal ending of several; "invalid magic number" is another. But a damaged record in the middle also just ends the recovery. We damaged one byte in the record of row 500 of 1,000: the server reported a wrong checksum, opened normally, and showed 499 rows. A half-written end can give the same message, so the server cannot tell. If something that was answered is missing, stop using this copy and restore a backup. Going on makes it worse: the numbers of the lost transactions are given out again, and lost rows can then reappear.</p></details>
+<details class="wl-qa"><summary>A page with an uncommitted UPDATE has reached the file, and the server crashes. Is the old value lost?</summary><p>Not in PostgreSQL. The UPDATE wrote a new row and left the old one in the page. The new one carries the number of a transaction without a COMMIT, so it does not count, and the old one does. Databases that overwrite the old value, such as MySQL's InnoDB, keep it elsewhere and take the change back at the next start.</p></details>
+<details class="wl-qa"><summary>Why does PostgreSQL write whole pages into its log?</summary><p>Because a power cut can leave a page half new and half old. A small record cannot repair that. So the first change of a page after each checkpoint logs a copy of the page, and recovery begins from the copy.</p></details>
+<details class="wl-qa"><summary>pg_wal has grown to 300 GB. What do you check?</summary><p>Who still needs the old log: an archive that fails, another server that is behind, a replication slot (a bookmark for a reader of the log) that nobody uses any more. Then whether checkpoints finish. Never delete the files by hand.</p></details>
+<p class="wl-src">Everything measured here ran on PostgreSQL 18.7 on Linux, in December 2026, on the course's generated tables; the script and its output are in <code>src/lesson7/</code> beside this lesson. The charge was run without the foreign keys of lesson 2's table, and in sections 2 to 5 page copies were off, except for the puzzle and the 100,000 messages. The log, commits and recovery: {{PostgreSQL 18, Reliability and the Write-Ahead Log|https://www.postgresql.org/docs/18/wal.html}}; torn pages: {{Reliability|https://www.postgresql.org/docs/18/wal-reliability.html}}; checkpoints: {{WAL Configuration|https://www.postgresql.org/docs/18/wal-configuration.html}}; the 0.6 seconds: {{Asynchronous Commit|https://www.postgresql.org/docs/18/wal-async-commit.html}}; settings: {{Write Ahead Log|https://www.postgresql.org/docs/18/runtime-config-wal.html}}; the 1 MB of the WAL writer, the test for the first change and the start of a checkpoint: {{xlog.c|https://github.com/postgres/postgres/blob/REL_18_STABLE/src/backend/access/transam/xlog.c}}; how a record is checked: {{xlogreader.c|https://github.com/postgres/postgres/blob/REL_18_STABLE/src/backend/access/transam/xlogreader.c}}; a full disk: {{Continuous Archiving|https://www.postgresql.org/docs/18/continuous-archiving.html}}; the comparison of positions: {{xlogutils.c|https://github.com/postgres/postgres/blob/REL_18_STABLE/src/backend/access/transam/xlogutils.c}}; unlogged tables: {{CREATE TABLE|https://www.postgresql.org/docs/18/sql-createtable.html}}.</p>
+</section>
+</div>

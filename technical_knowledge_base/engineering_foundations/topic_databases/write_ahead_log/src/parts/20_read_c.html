@@ -1,0 +1,93 @@
+<div class="s3sp"><div class="s3L">
+<section id="wl-ckpt">
+<h2><span class="num">5</span>The checkpoint: where does recovery begin?</h2>
+<p class="wl-def"><b>Checkpoint</b>: the server writes all dirty pages back to their files, and notes in the log from which position a recovery would have to begin.</p>
+<p>If every page is in its file, the old part of the log has nothing more to give. That is the idea. But users go on changing pages while the server writes, so it does it in this order:</p>
+<ol>
+<li>It remembers the position that the log has right now. This is the <b>redo point</b>.</li>
+<li>It writes every page that is dirty at this moment to its file. That may take minutes, and nobody has to wait for it.</li>
+<li>It waits until the disk has these files.</li>
+<li>It adds a checkpoint record to the log, with the redo point in it, and notes in a small file of its own, <code>pg_control</code>, where this record is.</li>
+</ol>
+<p>After a crash the server looks up the last finished checkpoint and reads the log from its redo point. That was the line <code>redo starts at</code>. It begins where the checkpoint <i>began</i>, not where it ended, because a page may have been changed after it was written in step 2. The log before the redo point is no longer needed for a recovery, so its files are used again for new log.</p>
+<p><b>And a crash in the middle of a checkpoint?</b> Then step 4 has not happened, and the checkpoint before it is still the last finished one. Its log is kept until the new one is finished.</p>
+<details class="wl-why"><summary>Why does recovery not read on into the old records of a reused file?</summary><p>The log file is written in pieces of 8,192 bytes, and each piece begins with its own position. Behind the last record the piece is filled with zeros, and the next piece still carries its old position. At one of the two the server stops. We saw both in kills with reused files. Usually it is the zeros; the old position appears only when the log ends exactly at the end of a piece.</p></details>
+<p><b>How often?</b> By default every 5 minutes (<code>checkpoint_timeout</code>), and sooner if a lot is written. For that there is <code>max_wal_size</code>, by default 1 GB: the size below which the server tries to keep the log. It has to begin well before that, because log is also written during the checkpoint. Ours began one after 546 MB. The pages are written spread over most of the time until the next checkpoint, so that the disk is not flooded. A normal stop of the server makes a checkpoint too; that is why a normal start has nothing to recover.</p>
+<h3>Rare or often?</h3>
+<p>We measured the trade, with the same setting switched off as in section 4. (Section 6 switches it on.)</p>
+<ol>
+<li>Start with a checkpoint, on a table of 100,000 messages.</li>
+<li>Change 20,000 messages picked at random, in 200 transactions of 100.</li>
+<li>Make 0, 3 or 19 checkpoints on the way, evenly spread.</li>
+<li>Kill the server at the end of the work, just before the next checkpoint would come: the worst moment.</li>
+<li>Start it, and read in its messages how much log it went through.</li>
+</ol>
+<div class="tw"><table class="wl-t"><thead><tr><th>checkpoints on the way</th><th class="n">pages they wrote</th><th class="n">log to read after the kill</th></tr></thead><tbody>
+<tr><td>none</td><td class="n">0</td><td class="n">3.2 MB</td></tr>
+<tr><td>3</td><td class="n">5,362</td><td class="n">0.8 MB</td></tr>
+<tr><td>19</td><td class="n">16,271</td><td class="n">0.2 MB</td></tr>
+</tbody></table></div>
+<p>The last column: 3 checkpoints cut the work into 4 parts, and only the last has to be read again. (20,000 × 72 + 200 × 40 would be 1.4 MB, not 3.2. The server also logged that it cleared old rows away to make room, 1.1 MB, and about one change in eight had to go to another page, which takes more records.) The price is in the middle column. In the first run about 1,900 pages were dirty at the end, and they were written once, after the restart. With 19 checkpoints there were 16,271 page writes for the same changes: a page that is changed again after each checkpoint is written again at each. In all three runs every change was there afterwards.</p>
+<p><b>Rare checkpoints: less writing, longer recovery. Frequent ones: the reverse.</b> And the kill just <i>after</i> a checkpoint? We tried it: 208 bytes to read.</p>
+<p><b>How long is "longer"?</b> In these small runs the reading took a few hundredths of a second. With more log behind the last checkpoint: 170 MB took 0.4 seconds, and 622 MB took 1.3 (rough). Here all files were in the operating system's memory; from a slow disk, expect longer (not measured).</p>
+<div class="wl-chk"><b>Check yourself.</b> Your server took a very long time to start after a crash. Which setting do you look at, and what will it cost to change it?<details><summary>Answer</summary><p><code>max_wal_size</code> and <code>checkpoint_timeout</code>. If they are large, a lot of log can lie behind the last checkpoint. Smaller values shorten the recovery and make the server write more all day long.</p></details></div>
+<div class="wl-recap"><div class="k">So far</div><p>The log has a known place to begin, and old log can go. One hole is left: we trusted the position on the page. <b>Next:</b> what if the page itself is broken?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="wl-ttl">Only the log since the last checkpoint is read again</div>
+<div class="wl-fig" id="wl-ck"></div>
+<p class="wl-cap">Three runs of the same 20,000 changes, from left to right. Lines: checkpoints. Blue: the changes whose log is read after the kill; the older ones are safe in the files. Megabytes without the copies of section 6.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="wl-fpi">
+<h2><span class="num">6</span>The full-page image: what if only half a page was written?</h2>
+<p class="wl-def"><b>Full-page image</b>: a copy of a whole page in the log, put there at the first change of this page after a checkpoint.</p>
+<p>PostgreSQL writes pages of 8,192 bytes. Many disks promise only that a smaller piece, 512 or 4,096 bytes, arrives whole. If the power fails in the middle of a page, its front half may be new and its back half old. This is a <b>torn page</b>.</p>
+<p>The recovery of section 4 cannot repair it. The position stands at the front of the page, so it may be new and say "208, all done", while the rows at the back are still the old ones. And a record such as "Karim's row now says 58" is no help for a page whose other rows are a mixture.</p>
+<p><b>The way out:</b> at the first change of a page after a checkpoint, the server puts the whole page into the log. Recovery then does not look at the page in the file at all. It lays the copy down. For every later record of this page, the comparison of section 4 decides as before. Why is the <i>first</i> change after a checkpoint enough? Because recovery never begins earlier than the beginning of the last checkpoint: for whatever old page it needs, a copy comes first. (A page that is new, as in the puzzle, needs no copy: it is built from its first record on.)</p>
+<p><b>How does the server know that a change is the first?</b> It compares two numbers that it has: the position on the page and the redo point. If the page's position is not larger than the redo point, the page has not been changed since.</p>
+<details class="wl-why"><summary>Can the copy in the log be torn as well?</summary><p>Yes, if the power fails while the log is being written. But then its checksum is wrong, so the log ends before it. The flush had not finished, so no COMMIT behind it was answered. And the page itself was not written yet, because the log comes first.</p></details>
+<p>Here is one page of <code>credits</code>, changed five times after a checkpoint, always the same balance:</p>
+<div class="tw"><table class="wl-t"><thead><tr><th>change</th><th class="n">record of the change</th><th class="n">COMMIT</th><th class="n">bytes of log</th></tr></thead><tbody>
+<tr class="on"><td>first</td><td class="n">7,120</td><td class="n">40</td><td class="n">7,160</td></tr>
+<tr><td>second to fifth, each</td><td class="n">72</td><td class="n">40</td><td class="n">112</td></tr>
+</tbody></table></div>
+<p>(7,120 and not 8,192, because the server leaves out the free space in the middle of the page.)</p>
+<p><b>This is the second price of a checkpoint.</b> After each one, all pages count as "not changed yet" again, and the next change of each copies the page. Here are section 5's three runs again, the same 20,000 changes, now with the copies, as the server does it by default:</p>
+<div class="tw"><table class="wl-t"><thead><tr><th>checkpoints on the way</th><th class="n">log written in all</th><th class="n">share of copies</th><th class="n">log to read after the kill</th></tr></thead><tbody>
+<tr><td>none</td><td class="n">18.2 MB</td><td class="n">82%</td><td class="n">18.2 MB</td></tr>
+<tr><td>3</td><td class="n">60.4 MB</td><td class="n">94%</td><td class="n">14.9 MB</td></tr>
+<tr><td>19</td><td class="n">141.1 MB</td><td class="n">97%</td><td class="n">6.7 MB</td></tr>
+</tbody></table></div>
+<p>More checkpoints now mean much more log: 141 MB instead of 18. And they shorten the recovery less than in section 5. The last quarter of the changes needs 14.9 MB, not a quarter of 18.2, because its 5,000 changes touch nearly every page of this small table once more. (In a table of 3 million rows a page is seldom hit twice: there 20,000 changes made 186 MB of log without a checkpoint on the way, and 277 MB with 19.)</p>
+<p>The setting is called <code>full_page_writes</code>, and it is on by default. <b>Leave it on</b>: without it, nothing can repair a torn page. At best the server notices the damage when it reads the page the next time: pages can carry a checksum too, by default since version 18. (We could not show you a torn page: that takes a power cut or a crash of the operating system. This part is from PostgreSQL's documentation.)</p>
+<div class="wl-recap"><div class="k">So far</div><p>The promise now holds for half-written pages too, at the price of a larger log. <b>Next:</b> back to the 2 milliseconds that every commit waits. With 30 users at once, do they queue?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="wl-ttl">The position says "new", the rows behind it are old</div>
+<div class="wl-fig" id="wl-torn"></div>
+<p class="wl-cap">A drawing, not a measurement: one page of 8,192 bytes as 16 pieces of 512. Blue: pieces with the new content, on the disk. Grey: old ones.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="wl-group">
+<h2><span class="num">7</span>Group commit: do 32 users need 32 flushes?</h2>
+<p class="wl-def"><b>Group commit</b>: transactions that commit at about the same time share one flush.</p>
+<p>A flush takes everything that stands in the log before it, whoever wrote it. We saw that with the 500 rows. So if three programs have put their COMMIT records into the log, one flush makes all three safe.</p>
+<p>We let 1, 4, 16 and 32 clients (programs with a connection of their own) change random balances for 3 seconds. Each sends its next transaction as soon as the last one was answered. The server counted commits, also per second (commits/s), and flushes. Each row is the middle one of three runs:</p>
+<div class="tw"><table class="wl-t"><thead><tr><th class="n">clients at once</th><th class="n">commits per flush</th><th class="n">commits/s (rough)</th></tr></thead><tbody>
+<tr><td class="n">1</td><td class="n">1.0</td><td class="n">about 460</td></tr>
+<tr><td class="n">4</td><td class="n">2.0</td><td class="n">about 1,100</td></tr>
+<tr><td class="n">16</td><td class="n">7.9</td><td class="n">about 3,700</td></tr>
+<tr><td class="n">32</td><td class="n">15.7</td><td class="n">about 9,200</td></tr>
+</tbody></table></div>
+<p>The disk did not become faster: it was about 400 to 600 flushes per second in every row. Each flush carried more.</p>
+<p><b>Why about half of the clients?</b> While one flush is running, the next COMMIT records pile up in memory. They have just missed it, so they go together with the next one. Meanwhile the clients of the first flush get their answers and send new work, which waits for the flush after that. So the clients fall into two groups that take turns. (We checked it with 16 clients: a group had almost no client in common with the group after it, and 99% in common with the one after that.)</p>
+<p>No setting is needed; this happens by itself. And if you measure a database with one client only, you see its slowest side.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="wl-ttl">Four clients, two groups, one flush after the other</div>
+<div class="wl-fig" id="wl-grp"></div>
+<p class="wl-cap">A drawing of the mechanism, time from left to right. Hatched: the client waits. Clients C and D come while flush 1 is running, and share flush 2.</p>
+</div></div></div></div>

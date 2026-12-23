@@ -1,0 +1,1094 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>The write-ahead log</title>
+<style>
+:root{--bg:#fff;--ink:#2f3437;--mute:#787774;--line:#e9e9e7;--soft:#f7f6f3;--acc:#2f6fb5;--acc2:#dbe7f5;--good:#3f7f56;--bad:#c2703a;--dim:#d3d3d0;--hl:#fff3c4;--open:#1a7f37;--open2:#dcefe0;--closed:#8250df;--closed2:#ece3fb;--c1:#2f6fb5;--c2:#c2703a;--c3:#3f7f56;--c4:#8a5cb8;--c5:#b8983a;--c6:#3a9aa8}
+@media (prefers-color-scheme:dark){:root{--bg:#191919;--ink:#e6e5e3;--mute:#9b9a97;--line:#2f2f2f;--soft:#222;--acc:#6ea8e6;--acc2:#233a52;--good:#5fae7b;--bad:#e8915c;--dim:#3a3a3a;--hl:#4a4020;--open:#4fbf6a;--open2:#1d3324;--closed:#b48ce0;--closed2:#2e2440;--c1:#6ea8e6;--c2:#e8915c;--c3:#5fae7b;--c4:#b48ce0;--c5:#d9bb5f;--c6:#5fc3d1;color-scheme:dark}}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;font-variant-numeric:tabular-nums}
+.w{max-width:920px;margin:0 auto;padding:18px 16px 40px}
+h1{font-size:23px;line-height:1.25;margin:0;letter-spacing:-.01em}.sub{color:var(--mute);font-size:13px;margin:3px 0 12px}
+h2{font-size:19px;margin:34px 0 6px;line-height:1.3}h3{font-size:15px;margin:18px 0 6px}
+p{margin:8px 0}code,.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.88em}
+b,strong{font-weight:600}.mute{color:var(--mute)}.small{font-size:12.5px}
+ul,ol{margin:6px 0;padding-left:22px}li{margin:3px 0}
+button,select,input{font:inherit;color:inherit;background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:4px 10px}
+button{cursor:pointer}button:hover{border-color:var(--mute)}button.on{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+input[type=range]{padding:0;border:0;background:none;accent-color:var(--acc);width:100%}
+input[type=checkbox]{accent-color:var(--acc)}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;padding:6px 0;margin:0 0 6px}
+.nav::-webkit-scrollbar{display:none}
+.nav a{font-size:12.5px;text-decoration:none;color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:99px;padding:2px 10px;white-space:nowrap}
+.nav a.cur{border-color:var(--acc);color:var(--acc)}
+section{scroll-margin-top:48px}
+.lead{font-size:16px}
+.try{font-size:13px;color:var(--mute);border-left:3px solid var(--acc);padding:2px 0 2px 10px;margin:8px 0 10px}
+.try b{color:var(--ink)}
+.card{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:12px 0;min-width:0}
+.co{border-left:3px solid var(--acc);background:var(--soft);padding:9px 12px;border-radius:0 6px 6px 0;margin:12px 0}
+.co.warn{border-left-color:var(--bad)}.co.key{border-left-color:var(--good)}
+.co .t{font-weight:600;font-size:13px;margin-bottom:2px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:10px;margin:10px 0}
+.grid>div{min-width:0}
+.sp{border:1px solid var(--line);border-radius:8px;padding:9px 12px;background:var(--bg)}
+.sp .n{font-size:11.5px;color:var(--mute);font-weight:600;letter-spacing:.02em;text-transform:uppercase}
+.sp p{margin:3px 0 0;font-size:13.5px}.sp a{color:var(--acc);text-decoration:none}.sp a:hover{text-decoration:underline}.sp .n a{text-transform:none;font-size:13.5px;letter-spacing:0}.sp .rt{color:var(--mute);font-size:12.5px}#s-more h3{font-size:14px;margin:14px 0 4px}
+.bets{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px}
+.bet{border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--soft)}
+.bet h4{margin:0 0 4px;font-size:14.5px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.chips button{font-size:12.5px;padding:2px 10px;border-radius:99px}
+.band{margin:12px 0 4px;font-size:12px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.03em}
+.labs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr));gap:6px}
+.lab{text-align:left;border-radius:8px;padding:6px 9px;border:1px solid var(--line);background:var(--bg);line-height:1.3;min-width:0}
+.lab .nm{font-weight:600;font-size:13.5px;display:block}.lab .fl{font-size:12px;color:var(--mute);display:block;overflow-wrap:anywhere}
+.lab.o{border-left:4px solid var(--open)}.lab.c{border-left:4px solid var(--closed)}
+.lab.sel{outline:2px solid var(--acc);outline-offset:1px}.lab.dim{opacity:.28}
+.detail{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:10px;background:var(--soft)}
+.detail h3{margin:0 0 2px}.tag{display:inline-block;font-size:11.5px;border-radius:99px;padding:0 8px;margin:2px 4px 2px 0;border:1px solid var(--line);background:var(--bg)}
+.tag.o{color:var(--open);border-color:var(--open)}.tag.c{color:var(--closed);border-color:var(--closed)}
+.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;font-size:13.5px;margin:6px 0}
+.kv dt{color:var(--mute)}.kv dd{margin:0}
+.tw{overflow-x:auto;max-width:100%;margin:8px 0}
+table{border-collapse:collapse;font-size:13px;width:100%}
+th{text-align:left;color:var(--mute);font-weight:500;border-bottom:1px solid var(--line);padding:5px 6px;vertical-align:bottom}
+td{padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+td.num,th.num{text-align:right;white-space:nowrap}
+.fm{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:10px 0;overflow-x:auto}
+.fm .eq{font-family:"Cambria Math","STIX Two Math",Cambria,Georgia,serif;font-size:18px;text-align:center;white-space:nowrap;padding:4px 0 6px}
+.fm dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;margin:4px 0 0;font-size:13px}
+.fm dt{font-family:"Cambria Math",Cambria,Georgia,serif;font-style:italic;text-align:right}.fm dd{margin:0}
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:8px 16px;margin:8px 0}
+.ctl label{font-size:13px;display:block;min-width:0}.ctl label b{font-variant-numeric:tabular-nums}
+.out{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:8px;margin:10px 0}
+.stat{border:1px solid var(--line);border-radius:8px;padding:7px 10px;background:var(--bg);min-width:0}
+.stat .k{font-size:12px;color:var(--mute)}.stat .v{font-size:19px;font-weight:600;line-height:1.25;overflow-wrap:anywhere}.stat .d{font-size:12px;color:var(--mute)}
+svg{display:block;max-width:100%;height:auto}
+svg text{font-family:ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}svg text:not([fill]){fill:var(--ink)}
+.ill{font-size:11.5px;color:var(--bad);font-weight:600}
+.bars .row{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,1fr) 5.2em;gap:8px;align-items:center;font-size:12.5px;margin:3px 0}
+.bars .row .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bars .track{height:14px;background:var(--soft);border-radius:3px;position:relative;overflow:hidden}
+.bars .fill{position:absolute;left:0;top:0;bottom:0;border-radius:3px}
+.bars .val{text-align:right;font-variant-numeric:tabular-nums}
+.bars .row.hl .nm{font-weight:600}
+.mist{border:1px solid var(--line);border-radius:8px;margin:6px 0;overflow:hidden}
+.mist summary{cursor:pointer;padding:7px 12px;font-size:14px;list-style:none}
+.mist summary::-webkit-details-marker{display:none}
+.mist summary:before{content:"+";display:inline-block;width:1.2em;color:var(--acc);font-weight:600}
+.mist[open] summary:before{content:"\2212"}
+.mist .b{padding:0 12px 9px 30px;font-size:13.5px}
+.split{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 10px;align-items:center;margin:8px 0;font-size:13px}.sb{display:flex;height:24px;border-radius:4px;overflow:hidden}.sb span{display:flex;align-items:center;padding:0 6px;color:var(--bg);font-size:12.5px;white-space:nowrap;overflow:hidden}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:14px 0 4px;overflow-x:auto;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
+.tabs button{font:inherit;font-size:14px;background:none;border:0;border-bottom:2px solid transparent;color:var(--mute);padding:7px 11px;cursor:pointer;white-space:nowrap;margin-bottom:-1px}
+.tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--acc);font-weight:600}
+.tabs button:hover{color:var(--ink)}
+.tabs{flex-wrap:wrap}.tabsep{align-self:center;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--mute);border-left:1px solid var(--line);padding:0 4px 0 10px;margin-left:6px}
+.tabs button.deep{font-style:italic}
+.deepnote{border:1px dashed var(--line);border-radius:8px;padding:8px 12px;margin:10px 0;font-size:13px;color:var(--mute)}.deepnote b{color:var(--ink)}
+.tab[hidden]{display:none}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden;margin:6px 0}.seg button{font:inherit;font-size:13px;background:var(--bg);color:var(--mute);border:0;padding:5px 11px;cursor:pointer}.seg button.on{background:var(--acc2);color:var(--ink);font-weight:600}
+.hmwrap{overflow-x:auto;margin:8px 0;border:1px solid var(--line);border-radius:8px}
+table.hm{border-collapse:collapse;font-size:12.5px;min-width:720px;width:100%}
+table.hm th,table.hm td{border-bottom:1px solid var(--line);padding:5px 6px;text-align:center}
+table.hm thead th{font-weight:600;vertical-align:bottom;background:var(--soft)}table.hm thead th small,table.hm th.mh small{display:block;font-weight:400;color:var(--mute);font-size:11px}
+table.hm th.mh{text-align:left;position:sticky;left:0;background:var(--bg);z-index:1;min-width:9.5em}table.hm thead th.mh{background:var(--soft)}
+table.hm td.v{cursor:pointer;font-variant-numeric:tabular-nums;font-weight:600}table.hm td.v.on{outline:2px solid var(--ink);outline-offset:-2px}
+table.hm td.na{color:var(--dim)}table.hm sup{font-size:9px;margin-left:1px}
+.hmleg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--mute)}
+.q{color:var(--mute);font-size:12.5px}.mute{color:var(--mute)}ul.tight{margin:4px 0;padding-left:20px}ul.tight li{margin:3px 0;font-size:14px}
+.chk{font-size:13px;margin:0 10px 0 4px;white-space:nowrap}.plot{margin:8px 0;overflow:hidden}.small{font-size:13px}.hmleg span{display:inline-flex;align-items:center}.hmleg svg{display:inline-block;margin-right:4px}
+.foot{margin-top:30px;font-size:12.5px;color:var(--mute);border-top:1px solid var(--line);padding-top:10px}
+#ovBars .row{grid-template-columns:minmax(0,12em) minmax(0,1fr) 6.6em;margin:5px 0}#ovBars .row .nm{white-space:normal;line-height:1.2}#ovBars .ml{display:block;font-size:11.5px;color:var(--mute)}
+#ovBars .track{height:12px}
+#pcBars .row{grid-template-columns:minmax(0,11em) minmax(0,1fr) 5.2em}a{color:var(--acc)}a:visited{color:var(--acc)}#s-over .bets{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+@media (max-width:520px){#ovBars .row{grid-template-columns:minmax(0,9em) minmax(0,1fr) 6.2em}h1{font-size:21px}.fm .eq{font-size:15px}.bars .row{grid-template-columns:minmax(0,8.6em) minmax(0,1fr) 4.4em;font-size:12px}.bars .row .nm{white-space:normal;line-height:1.2}}
+</style><style id="kb-look">
+/* Reading-site look (2026-10-29), from html_utils/apply_look.py; the template's 01_head.html carries the same */
+:root{--bg:#f4f5f7;--card:#fff;--soft:#f0f2f5;--line:#e1e4e9;--ink:#1d2733;--mute:#5f6b7a;--acc:#2a62a8;--acc2:#dde8f6;
+--shadow:0 1px 2px rgba(20,35,60,.06),0 8px 24px rgba(20,35,60,.07);--serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif}
+@media (prefers-color-scheme:dark){:root{--bg:#121519;--card:#1a1e24;--soft:#20252c;--line:#2c323b;--ink:#e6e9ee;--mute:#9aa4b2;--acc:#7aaee8;--acc2:#1f334b;
+--shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.3)}}
+body{background:var(--bg);font-size:16px;line-height:1.65}
+.w{max-width:980px;padding:28px 20px 56px}
+h1{font-family:var(--serif);font-size:clamp(28px,4.2vw,40px);line-height:1.12;letter-spacing:-.005em;font-weight:700}
+.sub{font-size:15px;line-height:1.55;max-width:46em;margin:12px 0 18px}
+h2{font-family:var(--serif);font-size:clamp(23px,3vw,29px);line-height:1.2;margin-top:56px;margin-bottom:12px;font-weight:700}
+h3{font-size:16px}sub,sup{line-height:0}
+section>p,section>ul,section>ol{max-width:46em}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:18px 20px;margin:20px 0}
+.card .card{box-shadow:none;margin:12px 0}.card h4{font-size:15.5px;line-height:1.35}
+.co{background:var(--acc2);border-left-width:4px;border-radius:0 12px 12px 0;padding:12px 16px;margin:18px 0}
+.co.warn{background:color-mix(in srgb,var(--bad) 12%,var(--bg))}.co.key{background:color-mix(in srgb,var(--good) 12%,var(--bg))}
+button,select{background:var(--card);border-radius:8px}button:hover{border-color:var(--acc)}
+.an-ctl button,.an-ctl select{border-radius:999px;padding:5px 14px}
+.an-play{background:var(--acc);border-color:var(--acc);color:var(--bg);font-weight:600}
+.seg{border-radius:20px;background:var(--soft);padding:3px;gap:2px;border-color:var(--line);flex-wrap:wrap;max-width:100%}
+.seg button{border-radius:999px;background:transparent;padding:5px 13px}
+.seg button.on{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(20,35,60,.15)}
+.tabs button{font-size:15px;padding:9px 14px;border-radius:0;background:none}
+.nav{background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);padding:8px 0;gap:6px}
+.nav a{font-size:13px;padding:4px 12px;background:var(--card)}
+.nav a.cur{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+.stat{background:var(--soft);border-color:transparent;border-radius:10px;padding:10px 12px}.stat .v{font-size:21px}
+.an-cap:is(*,#kb){background:var(--soft);border-left-width:4px;border-radius:0 10px 10px 0;padding:10px 14px}
+details.dp{background:var(--card);border-radius:12px}
+.pr,.dr,.detail,.bet,.fm{background:var(--card);border-radius:12px}
+@media (max-width:520px){body{font-size:15px}h1{font-size:26px}h2{margin-top:44px}.w{padding:20px 14px 40px}.card{padding:14px;border-radius:12px}.seg button{padding:5px 10px}
+code{overflow-wrap:anywhere}math[display=block]{display:block math;max-width:100%;overflow-x:auto;overflow-y:hidden}}
+/* eased steps: RD.anim adds rd-fwd to the card when the step moves forward; marks drawn with class rd-new ease in, rd-gone fade out, and the caption fades in */
+.rd-fwd .rd-new{animation:rdIn .5s cubic-bezier(.2,.7,.2,1) both;transform-box:fill-box;transform-origin:center}
+.rd-fwd .rd-gone{animation:rdGone .6s ease-out both}
+.rd-fade{animation:rdFade .35s ease-out both}
+@keyframes rdIn{from{opacity:0;transform:translateY(-8px) scale(.85)}}
+@keyframes rdGone{from{opacity:.25}}
+@keyframes rdFade{from{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.rd-fwd .rd-new,.rd-fwd .rd-gone,.rd-fade{animation:none}}
+</style><!--/kb-look--><script id="kb-buddy">
+// ---- AI buddy loader: the small script every page carries (apply_buddy.py writes it as the marked kb-buddy block in the head part) ----
+// It loads the buddy (html_utils/kb_buddy.js, one shared file) on every page once the page has loaded. The buddy's toolbar is all it adds:
+// without a Claude key or a GitHub token, the toolbar's Claude and sync buttons say so and open the field to add it.
+// Where it is: on the site, build_site.py writes data-src (the site root's kb_buddy.js, with a version stamp); opened from the repo,
+// the path to html_utils/kb_buddy.js is worked out from the folder technical_knowledge_base in the page's own address.
+// No literal closing-head or opening-body tag may appear in this file: build_site.py inserts its bar at the first of each.
+(function(){
+  if (window.__kbBuddyLoader) return; window.__kbBuddyLoader = 1;
+  // keep WebGL drawing buffers readable, so the buddy can capture a 3D view between frames; this must run before the page's own scripts
+  try { var gc = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function(t, o){ if (/webgl/i.test(String(t))) o = Object.assign({}, o, {preserveDrawingBuffer:true}); return gc.call(this, t, o) } } catch(e) {}
+  var me = document.currentScript, src = me && me.getAttribute('data-src');
+  if (!src) { var h = location.href.split('#')[0], i = h.lastIndexOf('/technical_knowledge_base/'); src = i < 0 ? null : h.slice(0, i + 1) + 'html_utils/kb_buddy.js' }
+  function load(){ if (!src) return; var tag = document.createElement('script'); tag.src = src; tag.async = true; document.head.appendChild(tag) }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', load); else load();
+})();
+</script><!--/kb-buddy-->
+</head><body><div class="w">
+<style id="kb-split">
+/* The split layout (standing rule, 2026-11-06): a section with a visual is two columns, the explanation on the left and the visual on the right,
+   sticky while its section is read; a section without a visual is full width. Below 1100 px the visual sits at the top of its section
+   (a stage stays under the section nav while its steps are read; a figure card scrolls with the text). Classes are prefixed s3 to avoid page classes. */
+.s3sp{position:relative;margin-top:8px}
+.s3R{display:contents}
+.stg{position:sticky;top:50px;z-index:3;height:min(44vh,330px);min-height:250px;margin:6px 0 16px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);display:flex;flex-direction:column;overflow:hidden}
+.stg-top{display:flex;justify-content:space-between;gap:10px;padding:8px 12px 0;font:11.5px/1.3 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.stg-top span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.stg-top span:last-child{white-space:nowrap}
+.stg-cv{position:relative;flex:1;min-height:0}
+.stg canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:pan-y;cursor:grab}.stg canvas.dr{cursor:grabbing}
+.stg-rv{position:absolute;right:8px;top:4px;font-size:12px;padding:2px 10px;border-radius:999px}
+.stg-hint{position:absolute;right:10px;bottom:4px;font:11px ui-monospace,Menlo,monospace;color:var(--mute);pointer-events:none;letter-spacing:.04em}
+.stg-bar{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;padding:6px 10px 8px;border-top:1px solid var(--line);margin:0}
+.stg .stg-bar.an-ctl{flex-wrap:nowrap!important}.stg .stg-bar button{padding:4px 11px;font-size:13px;white-space:nowrap}.stg .stg-bar input.stg-r{flex:1 1 40px!important;min-width:30px!important;width:auto}.stg .stg-bar select{font-size:12.5px;padding:3px 6px}
+/* the step list: the explanation of the animation, one item per step; the current step is marked, a click jumps to it */
+ol.sx{list-style:none;counter-reset:sx;padding:0;margin:12px 0 18px;max-width:46em}
+ol.sx>li{counter-increment:sx;position:relative;padding:8px 12px 8px 40px;margin:0 0 4px;border-radius:10px;border-left:3px solid transparent;cursor:pointer;color:var(--mute);transition:background .25s,color .25s,border-color .25s}
+ol.sx>li::before{content:counter(sx);position:absolute;left:10px;top:9px;width:21px;height:21px;border-radius:50%;border:1px solid var(--line);background:var(--card);font:600 12px/19px ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;text-align:center;color:var(--mute)}
+ol.sx>li b{color:var(--ink)}
+ol.sx>li.done{color:var(--ink)}ol.sx>li.done::before{background:var(--soft)}
+ol.sx>li.on{background:var(--card);color:var(--ink);border-left-color:var(--acc);box-shadow:var(--shadow)}ol.sx>li.on::before{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+ol.sx>li:hover{background:var(--soft)}ol.sx>li.on:hover{background:var(--card)}
+ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.sxh{font-size:12px;color:var(--mute);letter-spacing:.06em;text-transform:uppercase;margin:16px 0 0}
+.s3chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 4px}.s3chips button{border-radius:999px;padding:3px 12px;font-size:13.5px}
+.s3chips button.on{background:var(--c2);border-color:var(--c2);color:var(--bg)}
+.s3q{color:var(--c2);font-weight:600}.s3k{color:var(--c6);font-weight:600}.s3v{color:var(--c4);font-weight:600}
+/* a compact 2D animation card (about 320 px tall or less on a phone) that should stay in view while its step list is read: put it first in .s3R with class s3stick */
+@media (max-width:1099px){.s3stick{position:sticky;top:50px;z-index:3}}
+.s3side .card{margin-top:6px}
+@media (min-width:1100px){
+  .w:has(.tab:not([hidden]) .s3sp){max-width:1380px}
+  /* text outside a split keeps a readable line length on the widened page (2026-11-06) */
+  .w:has(.tab:not([hidden]) .s3sp) .tab :is(p,ul,ol,dl,blockquote):not(.s3sp *):not(.card *):not(td *):not(th *):not(li *):not(.stat *){max-width:52em}
+  .s3sp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);column-gap:40px;align-items:stretch}
+  .s3L{grid-column:1;grid-row:1;min-width:0}
+  .s3R{display:block;grid-column:2;grid-row:1;min-width:0}
+  .stg{top:58px;height:min(calc(100vh - 80px),660px);margin:20px 0 0}
+  .s3side{position:sticky;top:58px;margin-top:20px}
+  .s3L section>h2:first-child{margin-top:44px}
+}
+@media (max-width:520px){.stg{top:50px;height:min(52vh,400px);min-height:270px;border-radius:12px}.stg-bar{gap:4px;padding:5px 6px 6px}.stg .stg-bar button{padding:4px 9px}.stg .stg-bar select{padding:3px 4px}.stg-hint{display:none}ol.sx>li{padding:7px 10px 7px 36px}ol.sx>li::before{left:7px}}
+</style>
+<style id="wl-css">
+/* this lesson's own classes, copied from the ML fundamentals lessons (ev- there) */
+.wl-place{margin:6px 0 0;font-weight:600;color:var(--c1);font-size:15px}
+.w h2 .num{color:var(--mute);font-weight:500;margin-right:6px}
+.wl-def{background:var(--soft);border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:0 10px 10px 0;padding:8px 14px;margin:6px 0 14px;max-width:46em}
+nav.wl-core{margin:10px 0 14px;max-width:46em}nav.wl-core ol{margin:4px 0 0;padding-left:1.6em}nav.wl-core a{color:inherit}
+.wl-chk{border:1px dashed var(--acc);border-radius:10px;padding:8px 14px;margin:14px 0;max-width:46em;font-size:15px}
+.wl-why{border:1px dashed var(--line);border-radius:10px;padding:6px 14px;margin:12px 0;max-width:46em;font-size:15px}
+.wl-chk summary,.wl-why>summary,.wl-qa summary{cursor:pointer;color:var(--acc);font-weight:600;font-size:14px}
+.wl-chk details{margin-top:6px}
+.wl-ml{border:1px solid var(--c4);border-left-width:4px;border-radius:0 12px 12px 0;padding:8px 16px;margin:16px 0;background:var(--card);max-width:46em}
+.wl-ml>.k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--c4);font-weight:700}.wl-ml p{margin:4px 0}
+.wl-recap{border-left:4px solid var(--good);background:var(--soft);border-radius:0 10px 10px 0;padding:8px 14px;margin:16px 0;max-width:46em}
+.wl-recap>.k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--good);font-weight:700}.wl-recap p{margin:4px 0}
+.wl-slogan{font-family:var(--serif);font-size:19px;font-style:italic;margin:14px 0;padding:4px 0 4px 14px;border-left:3px solid var(--acc);max-width:40em}
+pre.wl-code{background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px;overflow-x:auto;font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:10px 0;max-width:64em}
+pre.wl-code .c{color:var(--mute)}pre.wl-out{border-left:4px solid var(--good)}
+.wl-src{font-size:12.5px;color:var(--mute);margin:10px 0 0;max-width:52em}
+table.wl-t{font-size:14px;max-width:52em;margin:10px 0}table.wl-t td,table.wl-t th{padding:6px 9px}table.wl-t .n{text-align:right;white-space:nowrap}table.wl-t tr.on td{background:var(--hl)}
+.s3sp .wl-t{max-width:100%}
+.wl-ttl{font-weight:600;font-size:15px;line-height:1.35;margin:0 0 8px}.wl-cap{font-size:13.5px;line-height:1.5;color:var(--mute);margin:10px 0 0}.wl-fig{min-width:0}.wl-fig+.wl-fig{margin-top:12px}.wl-cap+.wl-fig{margin-top:18px}
+.an-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:10px 0 0}.an-ctl input[type=range]{flex:1 1 110px;width:auto;min-width:0}.an-ctl select{padding:3px 6px}.an-play{min-width:6.4em}
+.wl-big{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px;margin:0 0 10px}.wl-big>div{background:var(--soft);border-radius:10px;padding:8px 12px;min-width:0}
+.wl-big .k{font-size:12.5px;color:var(--mute)}.wl-big .v{font-size:23px;font-weight:650;line-height:1.3;overflow-wrap:anywhere}
+.rd-fwd .rd-new{animation:wlIn .5s cubic-bezier(.2,.7,.2,1) both}@keyframes wlIn{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.rd-fwd .rd-new{animation:none}}
+@media (max-width:520px){table.wl-t{font-size:13px}table.wl-t td,table.wl-t th{padding:5px 6px}}
+.wl-qa{border-bottom:1px solid var(--line);padding:8px 0;max-width:52em}.wl-qa summary{font-size:15px;color:var(--ink)}
+.wl-t code,li code,p code{overflow-wrap:anywhere}
+.wl-calc{font-size:17px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14.5px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin:10px 0;max-width:46em;line-height:1.7}
+#t-read .seg{margin:0 0 10px}
+@container (max-width:859px){.dbw-s li:not(.on) .nm{font-size:0}}   /* the shared strip hides these names on a narrow page; without this clipcheck counts them as cut off */
+.hl text{paint-order:stroke;stroke:var(--card);stroke-width:4px;stroke-linejoin:round}
+</style><h1>The write-ahead log</h1>
+<p class="wl-place" id="wl-place">Part 2, Inside one database: lesson 7 of 18</p>
+<div class="sub">1,000 commits were answered, then the server was killed. At that moment the table's file held none of the 1,000 rows. After the restart all of them were there. Where they were, what COMMIT really waits for, what a crash costs at the next start, and which promise you give up when you switch the waiting off. Measured on PostgreSQL 18.7. <span id="rd-time">Reading: 32 min, plus 6 in closed asides; the Advanced tab (10 min) is a reference to come back to.</span></div>
+<div id="wl-strip"></div>
+<div class="tabs" role="tablist" id="tabs">
+<button role="tab" data-t="t-read" aria-selected="true">Reading</button><button role="tab" data-t="t-adv" aria-selected="false">Advanced</button><button role="tab" data-t="t-more" aria-selected="false">Further reading</button>
+</div>
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="wl-nav">
+<a href="#wl-start">Start</a><a href="#wl-dirty">1 The dirty page</a><a href="#wl-log">2 The write-ahead log</a><a href="#wl-commit">3 Commit</a><a href="#wl-rec">4 Recovery</a><a href="#wl-ckpt">5 The checkpoint</a><a href="#wl-fpi">6 The full-page image</a><a href="#wl-group">7 Group commit</a><a href="#wl-async">8 Asynchronous commit</a><a href="#wl-real">In a real system</a><a href="#wl-end">Summary</a><a href="#wl-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="wl-start">
+<h2>1,000 answers, and nothing in the file</h2>
+<p><b>Where we are.</b> The lessons before this one were about finding rows. This one is about keeping them. Lesson 0 made a promise and left it open: when a database has told you "done", the change stays, also after a crash. "Done" is its answer to <code>COMMIT</code>, the word that ends a <b>transaction</b>, a group of changes that count as one.</p>
+<p><b>The puzzle.</b> We tested the promise on PostgreSQL 18.7:</p>
+<ol>
+<li>We made a new, empty table called <code>notes</code>.</li>
+<li>One program added 1,000 rows, one after the other. Each was a transaction of its own, and the program sent the next one only after the server had answered. It got 1,000 answers.</li>
+<li>A second program had opened a transaction before that and added 500 rows. It never sent COMMIT.</li>
+<li>Then we killed the server. All its processes ended at once, with no time to tidy up.</li>
+<li>While it was dead, we opened the table's file with a small program of our own and looked for the rows.</li>
+<li>We started the server again and counted.</li>
+</ol>
+<div class="tw"><table class="wl-t"><thead><tr><th>where we counted</th><th class="n">rows of the first program<br>(committed)</th><th class="n">rows of the second<br>(never committed)</th></tr></thead><tbody>
+<tr><td>in the table's file, server dead</td><td class="n">0</td><td class="n">0</td></tr>
+<tr class="on"><td>with SELECT, after the restart</td><td class="n">1,000</td><td class="n">0</td></tr>
+</tbody></table></div>
+<p>The file was not missing. It had 9 pages (a <b>page</b> is a block of 8,192 bytes, the piece in which PostgreSQL reads and writes a table), and every byte in them was zero. So the server had said "done" 1,000 times while the table's file held nothing. <b>Where were the 1,000 rows? And how did the server know that the other 500 must not count?</b></p>
+<p><b>At the end you can</b> say what survives a crash and why, read what a server prints when it recovers, explain what decides how long that takes, and choose when a program may stop waiting for the <b>disk</b>, the storage that keeps its content without power.</p>
+<nav class="wl-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#wl-dirty">The dirty page</a></li><li><a href="#wl-log">The write-ahead log</a></li><li><a href="#wl-commit">Commit</a></li><li><a href="#wl-rec">Recovery</a></li><li><a href="#wl-ckpt">The checkpoint</a></li><li><a href="#wl-fpi">The full-page image</a></li><li><a href="#wl-group">Group commit</a></li><li><a href="#wl-async">Asynchronous commit</a></li></ol></nav>
+<p class="small">You need the transaction (<a href="https://app.notion.com/p/3cd5c17b0d0d815d8841ec845f5f3324" target="_blank" rel="noopener noreferrer">lesson 0</a>) and the page and the server's memory (<a href="https://app.notion.com/p/3cd5c17b0d0d8102bc1fd11b22606e1a" target="_blank" rel="noopener noreferrer">lesson 4</a>); both come back in a sentence. "Check yourself" and "Why?" boxes are optional. 1 kB is 1,000 bytes here and 1 MB is 1,000,000.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="wl-ttl">The server is dead: 1,000 rows were promised, the file has none</div>
+<div class="wl-fig" id="wl-puz"></div>
+<p class="wl-cap">Bottom: the table's file, page by page, as we read it while the server was dead. When a table needs room, the server first makes the file longer with pages of zeros. The rows went into copies of these pages in its memory.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="wl-dirty">
+<h2><span class="num">1</span>The dirty page: why is the file allowed to be old?</h2>
+<p class="wl-def"><b>Dirty page</b>: a page that was changed in the server's memory and has not been written back to its file yet.</p>
+<p>Dirty does not mean damaged, only newer than the file. A change makes its page dirty at once, committed or not.</p>
+<p>Lesson 4 showed where the server works: not in the files, but on copies of their pages in its own memory, the <b>shared buffers</b>. Reading brings a page into this memory. Changing it happens there too.</p>
+<p>We follow one change through the whole lesson: the charge from lesson 2. The model has answered Karim with 16 tokens, at 2 credits each. So 32 credits must be taken from his 90. The table <code>charges</code> keeps one row for each reply that was paid: the id of the message, the user, the amount.</p>
+<pre class="wl-code">BEGIN;
+INSERT INTO charges VALUES (8, 2, 32);   <span class="c">-- reply 8, Karim, 32 credits</span>
+UPDATE credits SET balance = balance - 32   <span class="c">-- 90 becomes 58</span>
+  WHERE user_id = 2;
+COMMIT;</pre>
+<p>These statements change <b>three pages</b>: a page of <code>charges</code> gets the new row, a page of that table's primary key index gets the key 8, and a page of <code>credits</code> gets the new balance. In memory this takes no time worth talking about.</p>
+<p class="small">We made the charge a little simpler than in lesson 2: our <code>charges</code> has no foreign keys. With them, two more pages change, those of the message and of the user, because their rows are locked for the moment, and in PostgreSQL that mark stands in the row itself (lesson 10).</p>
+<p>Now COMMIT arrives. The simplest plan would be: write the three pages to their files, then answer. Two things are wrong with it.</p>
+<p><b>It costs a lot.</b> What is new? The numbers 8, 2, 32 and 58, of 4 bytes each: 16 bytes. What would be written?</p>
+<p class="wl-calc">3 pages × 8,192 bytes = 24,576 bytes<br>24,576 ÷ 16 = 1,536 times as much as what is new</p>
+<p>And the three pages belong to three different files, so they are three separate writes in three places. A disk prefers one long piece to many scattered ones.</p>
+<p><b>It is not safe either.</b> If the server is killed after the second write, the charge stands in the table, and Karim still has 90 credits: half a transaction.</p>
+<p>So PostgreSQL does not do this. At COMMIT the three pages stay in memory, dirty. They are written back later, in the background. Until then <b>the file is old, and it is allowed to be</b>. This explains the first half of the puzzle: the 9 pages with the 1,000 rows existed only in memory.</p>
+<p><b>The tempting wrong idea</b> is "the table's file is the database, so what is not in it is not saved". Right after a commit the file is usually behind.</p>
+<div class="wl-chk"><b>Check yourself.</b> 1,000 requests, one after the other, each change the same balance and commit. How often is its page written if every commit writes it? How often if the server waits until the end?<details><summary>Answer</summary><p>1,000 times, and once. A page that is changed again and again only has to be written in its last state. That is a second reason to wait.</p></details></div>
+<div class="wl-recap"><div class="k">So far</div><p>Changes are made in memory, and the files are behind. But a kill empties the memory. So before the server says "done", something else must be on the disk. <b>Next:</b> what?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="wl-ttl">16 new bytes, spread over three pages</div>
+<div class="wl-fig" id="wl-three"></div>
+<p class="wl-cap">The three pages that the charge changes, each in its own file. The orange marks are the new numbers, drawn wider than to scale; at true scale you could not see them. (The key 8 stands in two places, in the table and in its index.)</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card s3stick" id="wl-fig-a">
+<div class="wl-ttl">A change is made in memory, and its description is added</div>
+<div class="wl-fig" id="wl-dr-a"></div>
+<div class="an-ctl" id="wl-ctl-a"></div>
+<p class="wl-cap">Top: the server's memory, which a crash empties. Bottom: the disk. Orange: changed in memory, not yet in the file. The small number in each page is explained in the text.</p>
+</div></div></div><div class="s3L">
+<section id="wl-log">
+<h2><span class="num">2</span>The write-ahead log: what is written instead?</h2>
+<p class="wl-def"><b>Write-ahead log</b>: a file to which the server adds a short description of every change, one behind the other. A changed page may go back to its file only when its description is safely in the log. Short: the log, or <b>WAL</b>.</p>
+<p><b>The log has two parts.</b> Its newest end is collected in the server's memory. From there it is written to the log's file on the disk, always in order. "The log is on the disk up to X" means: the disk has stored everything before the place X. (Section 3 shows why writing to the file is not enough.) What lies between the two ends would be lost in a crash. The figure shows both parts, and the rest of this lesson is about the distance between them.</p>
+<p>One such description is called a <b>record</b>. PostgreSQL can show its log, so here are the four records of Karim's charge:</p>
+<div class="tw"><table class="wl-t"><thead><tr><th>record, PostgreSQL's name</th><th>what it says</th><th class="n">from</th><th class="n">to</th><th class="n">bytes</th></tr></thead><tbody>
+<tr><td><code>INSERT</code></td><td>in page 0 of charges: put this row, (8, 2, 32)</td><td class="n">0</td><td class="n">72</td><td class="n">72</td></tr>
+<tr><td><code>INSERT_LEAF</code></td><td>in page 1 of the index on charges: put this key, 8</td><td class="n">72</td><td class="n">136</td><td class="n">64</td></tr>
+<tr><td><code>HOT_UPDATE</code></td><td>in page 0 of credits: Karim's row now says 58</td><td class="n">136</td><td class="n">208</td><td class="n">72</td></tr>
+<tr><td><code>COMMIT</code></td><td>this transaction counts</td><td class="n">208</td><td class="n">248</td><td class="n">40</td></tr>
+<tr class="on"><td>together</td><td></td><td class="n"></td><td class="n"></td><td class="n">248</td></tr>
+</tbody></table></div>
+<p>248 bytes instead of 24,576: about 99 times less. It is more than the 16 new bytes, because each record also says which transaction made the change, which page it belongs to and where in that page.</p>
+<p>This is the cheap case. Lesson 2's own table, with its foreign keys, needs 408 bytes. And now and then a change costs much more, because the server adds a copy of the page; we had switched that off here (section 6).</p>
+<p>(<code>HOT_UPDATE</code> is an UPDATE that found room on the same page: an UPDATE writes a new row and leaves the old one, as section 4 will show.)</p>
+<p>And it is one piece. The log is only ever added to at its end, so three changes in three files become one write in one place.</p>
+<p><b>When is a record made?</b> At the moment its page is changed, not at COMMIT. We looked after each statement: the INSERT had made the log 136 bytes longer, the UPDATE brought it to 208, and COMMIT to 248. So the log also holds the changes of transactions that never commit. If one ends with ROLLBACK, its records stay in the log, and nobody ever sees its rows.</p>
+<ol class="sx" id="wl-sx-a">
+<li><b>Before.</b> The three pages are in memory, the same as in their files. We count the bytes of the log from here: 0.</li>
+<li><b>INSERT.</b> Two pages change in memory, the table's and its index's. Two records are added to the log, 72 and 64 bytes. The log, too, is still in memory.</li>
+<li><b>UPDATE.</b> The page of credits changes: 58. One more record, 72 bytes. On the disk nothing has happened yet.</li>
+</ol>
+<h3>The position in the log</h3>
+<p>The columns "from" and "to" are positions: how many bytes of log came before. PostgreSQL calls such a position an <b>LSN</b> (log sequence number). It counts from the birth of the server, only ever grows, and is printed in hexadecimal (base 16). Our charge really began at <code>0/1C46ED0</code>, and its first record ended at <code>0/1C46F18</code>, which is 72 bytes further. (Before the slash stands the upper half of a long number; it goes up by one every 4.3 GB.) To keep the numbers short, we call the beginning 0. What was logged earlier then has a negative position.</p>
+<p><b>Every page remembers a position too</b>: in its first bytes it notes where the record of its last change ended. After our charge the page of <code>charges</code> says 72, the page of the index 136, and the page of <code>credits</code> 208.</p>
+<h3>The rule that gives the log its name</h3>
+<p><b>A changed page may be written to its file only when the log is on the disk at least up to the position that the page carries.</b> For the page of <code>credits</code>: only when the log is on the disk up to 208.</p>
+<p>Why this order? Suppose the page went first, and the server were killed right after it. The file would say that Karim has 58 credits. The row in <code>charges</code> would be nowhere, and nothing on the disk would say that it is missing. With the log first, nothing can stand in a file that the log does not know.</p>
+<p>The rule does not ask for the COMMIT. So the page with 58 may reach its file while the transaction is still open. What happens to Karim's 90 credits if the server is killed then? Section 4 tries it.</p>
+<details class="wl-why"><summary>Can one see the server follow this rule?</summary><p>Yes. We made a change whose record was not on the disk yet (section 8 shows how that is possible): the log on the disk ended 72 bytes before the position on the page. Then we told the server to push exactly this page out of its memory, with a function made for tests (<code>pg_buffercache_evict</code>). Afterwards the page was in its file, and the log on the disk reached past the page's position. The server had written the log first.</p></details>
+<p class="wl-slogan">Write down the change before you make it.</p>
+<p>"Make it" means: in the table's file. In memory, page and record are made together.</p>
+<details class="wl-why"><summary>Read the log yourself</summary><p>On a PostgreSQL of your own, as its administrator, in the terminal program <code>psql</code>. <code>\gset</code> keeps the answer of a query in a variable, here <code>start</code>. <b>This changes a balance</b>, so use a test database.</p>
+<pre class="wl-code">CREATE EXTENSION pg_walinspect;
+SELECT pg_current_wal_insert_lsn() AS start \gset
+UPDATE credits SET balance = balance - 32 WHERE user_id = 2;
+SELECT resource_manager, record_type, record_length, end_lsn
+FROM pg_get_wal_records_info(:'start', pg_current_wal_insert_lsn());</pre>
+<pre class="wl-code wl-out">CREATE EXTENSION
+UPDATE 1
+ resource_manager | record_type | record_length |  end_lsn  
+------------------+-------------+---------------+-----------
+ Heap             | HOT_UPDATE  |            71 | 0/1C48408
+ Transaction      | COMMIT      |            34 | 0/1C48430
+(2 rows)</pre>
+<p>71 and 34 are the lengths of the records themselves. Each one is filled up so that the next begins at a multiple of 8: 72 and 40, as in the table above. The first change of a page can be much longer (section 6 says when), and if other sessions are at work, their records stand in between. The log itself lies in the folder <code>pg_wal</code>, in files of 16,777,216 bytes each.</p></details>
+</section>
+</div></div>
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card s3stick" id="wl-fig-b">
+<div class="wl-ttl">COMMIT waits for the log, not for the pages</div>
+<div class="wl-fig" id="wl-dr-b"></div>
+<div class="an-ctl" id="wl-ctl-b"></div>
+<p class="wl-cap">The same drawing goes on. Blue: on the disk, so a crash cannot take it away.</p>
+</div></div></div><div class="s3L">
+<section id="wl-commit">
+<h2><span class="num">3</span>Commit: when may the server say "done"?</h2>
+<p class="wl-def"><b>Commit</b>: COMMIT is a record in the log like any other. The server answers when the log, up to and including this record, is on the disk.</p>
+<ol class="sx" id="wl-sx-b">
+<li><b>COMMIT arrives.</b> The server adds the fourth record, from 208 to 248. Everything is still in memory.</li>
+<li><b>Write and wait.</b> The server writes the log to its file, and waits until the disk has it.</li>
+<li><b>The answer.</b> Only now does the program hear COMMIT. The three pages in the files are still the old ones: there, Karim has 90 credits.</li>
+</ol>
+<p><b>What is a flush?</b> When a program writes to a file, the operating system first keeps the bytes in its own memory and puts them on the disk a little later. For a promise that is too weak: a power cut would take them. So the server makes a second call, named <b>fsync</b>, which returns only when the disk has reported the bytes as stored. Writing and then waiting like this is a <b>flush</b>. (<a href="https://app.notion.com/p/3f05c17b0d0d8141be7acc1313570cbf" target="_blank" rel="noopener noreferrer">Storage and file systems</a> owns the details.)</p>
+<p>We asked the server after every statement. Until the UPDATE, its log on the disk ended before our position 0; after COMMIT, at 248.</p>
+<p><b>One record decides over the whole transaction.</b> If the COMMIT record is on the disk, all changes of the transaction count. If not, none does. "All or none" hangs on 40 bytes, not on three pages in three files.</p>
+<p><b>And COMMIT waits for one flush, for one row or for a thousand.</b> We changed the balances of 1, 100 and 1,000 users, each time in one transaction. Each change is a record of 72 bytes, as above:</p>
+<div class="tw"><table class="wl-t"><thead><tr><th class="n">rows changed</th><th class="n">pages changed</th><th class="n">their bytes</th><th class="n">bytes of log</th><th class="n">flushes</th></tr></thead><tbody>
+<tr><td class="n">1</td><td class="n">1</td><td class="n">8,192</td><td class="n">112</td><td class="n">1</td></tr>
+<tr><td class="n">100</td><td class="n">2</td><td class="n">16,384</td><td class="n">7,264</td><td class="n">1</td></tr>
+<tr><td class="n">1,000</td><td class="n">15</td><td class="n">122,880</td><td class="n">72,232</td><td class="n">1</td></tr>
+</tbody></table></div>
+<p>Check the second row: 100 × 72 + 40 = 7,240. The other 24 bytes are a small heading: the log file has one at the start of every 8,192 bytes.</p>
+<p>A very large transaction causes a few flushes on the way, because the log is written out while it still runs. With 100,000 messages in one transaction we counted 5 to 8 flushes. (That was 46 to 61 MB of log, far more than 72 bytes each: nearly every new row had to go to another page, which takes three records, and copies of pages came on top, section 6.)</p>
+<p>The first program of the puzzle did the opposite: 1,000 transactions, and the server counted 1,000 flushes.</p>
+<p><b>That matters in your code.</b> A flush takes roughly 2 milliseconds on our computer; on yours it may be much less or more. A program that sends one small transaction after the other spends most of its time waiting for flushes. If 1,000 rows can be sent together, put them into one transaction.</p>
+<p><b>And if the server dies after the flush, but before the answer?</b> Then the change counts, and your program does not know it. It will try again. That is why lesson 2 made the charge idempotent: doing it twice has the same result as once.</p>
+<div class="wl-chk"><b>Check yourself.</b> A job stores 10,000 lines, each in its own transaction, at 2 ms per flush. How long does it wait for the disk? And with 100 lines per transaction?<details><summary>Answer</summary><p>10,000 × 2 ms = 20 seconds. With 100 lines per transaction there are 100 commits: 100 × 2 ms = 0.2 seconds. The price: if the job is killed, the unfinished group of up to 100 lines has to be sent again.</p></details></div>
+<div class="wl-recap"><div class="k">So far</div><p>"Done" means: the log is on the disk up to the COMMIT record. The pages may follow at any time. <b>Next:</b> now the server is killed. How do the pages get their rows back?</p></div>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card s3stick" id="wl-fig-c">
+<div class="wl-ttl">The server is killed, and the log brings the pages up to date</div>
+<div class="wl-fig" id="wl-dr-c"></div>
+<div class="an-ctl" id="wl-ctl-c"></div>
+<p class="wl-cap">One page, credits, had been written back before the kill. The positions are the real ones, read from the files while the server was dead.</p>
+</div></div></div><div class="s3L">
+<section id="wl-rec">
+<h2><span class="num">4</span>Recovery: what happens at the next start?</h2>
+<p class="wl-def"><b>Recovery</b>: after a crash the server reads its log from a known place to the end, and makes again every change that a page lacks.</p>
+<p>Recovery needs a test for "lacks". Making a change twice would be wrong: the same row would stand in the table twice. This is what the positions are for:</p>
+<ul>
+<li>the page's position is <b>smaller</b> than the place where the record ends: the change is missing, so make it;</li>
+<li>otherwise the page already has it: go on.</li>
+</ul>
+<p>The pages of zeros in the puzzle carry the server's own zero, the birth of its log, not the zero that we chose for Karim's charge. Every record ends behind that, so every change was missing.</p>
+<p><b>By hand.</b> We ran Karim's charge again. After the COMMIT we made the server write one of the three pages back, the page of <code>credits</code>. Then we killed it and read the files. (−488 and −424 come from the charge before this one, reply 5: there the records of these two pages ended.)</p>
+<div class="tw"><table class="wl-t"><thead><tr><th>page</th><th class="n">position in the file</th><th class="n">its record ends at</th><th>so</th></tr></thead><tbody>
+<tr><td>charges</td><td class="n">−488</td><td class="n">72</td><td>−488 is smaller: put the row in</td></tr>
+<tr><td>index on charges</td><td class="n">−424</td><td class="n">136</td><td>−424 is smaller: put the key in</td></tr>
+<tr class="on"><td>credits</td><td class="n">208</td><td class="n">208</td><td>not smaller: skip, 58 is already there</td></tr>
+</tbody></table></div>
+<ol class="sx" id="wl-sx-c">
+<li><b>Killed.</b> The memory is empty. On the disk: the log up to 248, two old pages and one new one.</li>
+<li><b>The first record.</b> The server reads the page of charges from its file and finds −488. It puts the row in; the page now says 72.</li>
+<li><b>The second record.</b> The same with the index: the key 8 goes in, and the page says 136.</li>
+<li><b>The third record.</b> The page of credits says 208. Nothing to do.</li>
+<li><b>The fourth record is the COMMIT.</b> The transaction counts. Behind it the log ends, and the server opens for users: 58 credits, and the charge is there.</li>
+</ol>
+<p class="small">For this run we had switched one setting off, <code>full_page_writes</code>, so that the comparison can be seen. Section 6 says what it does and why you leave it on.</p>
+<h3>What the server prints</h3>
+<p>Now the killed server of the puzzle. When we started it, it wrote these messages (shortened). "Redo" is the word for making the changes again:</p>
+<pre class="wl-code wl-out">database system was not properly shut down; automatic recovery in progress
+redo starts at 0/1C2A478
+invalid record length at 0/1C549C0: expected at least 24, got 0
+redo done at 0/1C54998
+database system is ready to accept connections</pre>
+<p>The third line looks like damage, but it is a normal end. Every record carries its length (24 bytes at least; here stood 0) and a <b>checksum</b>, a number computed from its bytes. The server reads on until it meets a place where no good record follows. The end can also be reported in other words, for example "invalid magic number". The fourth line names the place where the last good record begins, 40 bytes before the end: a COMMIT.</p>
+<p>The server cannot tell whether the log really ended there or whether a record in the middle is damaged. It stops in both cases.</p>
+<p>From <code>1C2A478</code> to <code>1C549C0</code> are 173,384 bytes. In them: 1,500 records that insert a row, 1,000 COMMIT records, and a handful of others.</p>
+<h3>The puzzle, solved</h3>
+<p><b>Where were the 1,000 rows?</b> In the log. Each answer was given only after the row's record and its COMMIT were on the disk. Recovery filled the 9 empty pages from it.</p>
+<p><b>How did the server know that the other 500 must not count?</b> They were in the log too: 1,000 + 500 = 1,500 records. A flush takes everything that stands before it, whoever wrote it. So recovery put these rows into the pages as well: we looked, and the 9 pages now hold 1,500 rows. But PostgreSQL gives every transaction a number, and writes it into each row that the transaction makes. For the second program's number the log has no COMMIT. So nobody gets to see its 500 rows.</p>
+<p><b>The tempting wrong idea</b> is that recovery takes unfinished changes back. PostgreSQL does not: it only goes forward, and leaves such rows where they are, invisible. (Some other databases, MySQL's InnoDB for example, do have such a step.)</p>
+<h3>The unfinished charge: where is the 90?</h3>
+<p>That is easy to believe for new rows. But Karim's charge <i>changes</i> a balance. We ran it once more, and killed the server at the worst moment:</p>
+<ol>
+<li>BEGIN, INSERT, UPDATE. The transaction now sees 58. It does not send COMMIT.</li>
+<li>We made the server write all its changed pages to their files. The rule of section 2 allows it: it wrote the log first.</li>
+<li>We killed the server and read the page of <code>credits</code> from its file.</li>
+</ol>
+<div class="tw"><table class="wl-t"><thead><tr><th>Karim's rows in the file</th><th class="n">written by transaction</th><th>did it commit?</th></tr></thead><tbody>
+<tr class="on"><td>balance 90</td><td class="n">753</td><td>yes, long ago</td></tr>
+<tr><td>balance 58</td><td class="n">804</td><td>no</td></tr>
+</tbody></table></div>
+<p><b>The 90 was never overwritten.</b> An UPDATE in PostgreSQL writes a new row and leaves the old one in the page. The 58 belongs to transaction 804, which has no COMMIT, so it does not count, and the row before it does. (The server keeps a list of the numbers that committed, in the folder <code>pg_xact</code>, so it need not search old log for them. The log protects this list too: recovery fills it in again from the COMMIT records.) After the restart, <code>SELECT balance</code> answered <b>90</b>, and the charge for reply 8 was not there.</p>
+<p>That is why recovery only has to go forward. Lesson 10 shows how the server chooses between the two rows, and who clears the useless one away.</p>
+<h3>What this test cannot show</h3>
+<p>We killed a program. A power cut also empties the operating system's memory. We repeated the puzzle with <code>fsync = off</code>, where the server does not wait for the disk, and again all 1,000 rows were there. <b>That is no proof that the setting is safe:</b> the operating system lived on and still had the bytes. For a power cut the documentation warns of damage that cannot be repaired. Leave <code>fsync</code> on.</p>
+<p>Recovery also does not help when the disk itself is lost, or after a wrong DELETE. The log repeats that DELETE faithfully. For those you need a copy elsewhere (lesson 11).</p>
+<div class="wl-chk"><b>Check yourself.</b> The server crashes again in the middle of a recovery. Is that a problem?<details><summary>Answer</summary><p>No. The next start begins at the same place in the log and comes to the same result. A page that was written back in the meantime carries its position, so no change is made twice.</p></details></div>
+<div class="wl-recap"><div class="k">So far</div><p>Log on the disk, then pages from the log: the promise is kept. But the log grows with every change, and nobody wants to read it from the birth of the server. <b>Next:</b> where does recovery begin?</p></div>
+</section>
+</div></div>
+<div class="s3sp"><div class="s3L">
+<section id="wl-ckpt">
+<h2><span class="num">5</span>The checkpoint: where does recovery begin?</h2>
+<p class="wl-def"><b>Checkpoint</b>: the server writes all dirty pages back to their files, and notes in the log from which position a recovery would have to begin.</p>
+<p>If every page is in its file, the old part of the log has nothing more to give. That is the idea. But users go on changing pages while the server writes, so it does it in this order:</p>
+<ol>
+<li>It remembers the position that the log has right now. This is the <b>redo point</b>.</li>
+<li>It writes every page that is dirty at this moment to its file. That may take minutes, and nobody has to wait for it.</li>
+<li>It waits until the disk has these files.</li>
+<li>It adds a checkpoint record to the log, with the redo point in it, and notes in a small file of its own, <code>pg_control</code>, where this record is.</li>
+</ol>
+<p>After a crash the server looks up the last finished checkpoint and reads the log from its redo point. That was the line <code>redo starts at</code>. It begins where the checkpoint <i>began</i>, not where it ended, because a page may have been changed after it was written in step 2. The log before the redo point is no longer needed for a recovery, so its files are used again for new log.</p>
+<p><b>And a crash in the middle of a checkpoint?</b> Then step 4 has not happened, and the checkpoint before it is still the last finished one. Its log is kept until the new one is finished.</p>
+<details class="wl-why"><summary>Why does recovery not read on into the old records of a reused file?</summary><p>The log file is written in pieces of 8,192 bytes, and each piece begins with its own position. Behind the last record the piece is filled with zeros, and the next piece still carries its old position. At one of the two the server stops. We saw both in kills with reused files. Usually it is the zeros; the old position appears only when the log ends exactly at the end of a piece.</p></details>
+<p><b>How often?</b> By default every 5 minutes (<code>checkpoint_timeout</code>), and sooner if a lot is written. For that there is <code>max_wal_size</code>, by default 1 GB: the size below which the server tries to keep the log. It has to begin well before that, because log is also written during the checkpoint. Ours began one after 546 MB. The pages are written spread over most of the time until the next checkpoint, so that the disk is not flooded. A normal stop of the server makes a checkpoint too; that is why a normal start has nothing to recover.</p>
+<h3>Rare or often?</h3>
+<p>We measured the trade, with the same setting switched off as in section 4. (Section 6 switches it on.)</p>
+<ol>
+<li>Start with a checkpoint, on a table of 100,000 messages.</li>
+<li>Change 20,000 messages picked at random, in 200 transactions of 100.</li>
+<li>Make 0, 3 or 19 checkpoints on the way, evenly spread.</li>
+<li>Kill the server at the end of the work, just before the next checkpoint would come: the worst moment.</li>
+<li>Start it, and read in its messages how much log it went through.</li>
+</ol>
+<div class="tw"><table class="wl-t"><thead><tr><th>checkpoints on the way</th><th class="n">pages they wrote</th><th class="n">log to read after the kill</th></tr></thead><tbody>
+<tr><td>none</td><td class="n">0</td><td class="n">3.2 MB</td></tr>
+<tr><td>3</td><td class="n">5,362</td><td class="n">0.8 MB</td></tr>
+<tr><td>19</td><td class="n">16,271</td><td class="n">0.2 MB</td></tr>
+</tbody></table></div>
+<p>The last column: 3 checkpoints cut the work into 4 parts, and only the last has to be read again. (20,000 × 72 + 200 × 40 would be 1.4 MB, not 3.2. The server also logged that it cleared old rows away to make room, 1.1 MB, and about one change in eight had to go to another page, which takes more records.) The price is in the middle column. In the first run about 1,900 pages were dirty at the end, and they were written once, after the restart. With 19 checkpoints there were 16,271 page writes for the same changes: a page that is changed again after each checkpoint is written again at each. In all three runs every change was there afterwards.</p>
+<p><b>Rare checkpoints: less writing, longer recovery. Frequent ones: the reverse.</b> And the kill just <i>after</i> a checkpoint? We tried it: 208 bytes to read.</p>
+<p><b>How long is "longer"?</b> In these small runs the reading took a few hundredths of a second. With more log behind the last checkpoint: 170 MB took 0.4 seconds, and 622 MB took 1.3 (rough). Here all files were in the operating system's memory; from a slow disk, expect longer (not measured).</p>
+<div class="wl-chk"><b>Check yourself.</b> Your server took a very long time to start after a crash. Which setting do you look at, and what will it cost to change it?<details><summary>Answer</summary><p><code>max_wal_size</code> and <code>checkpoint_timeout</code>. If they are large, a lot of log can lie behind the last checkpoint. Smaller values shorten the recovery and make the server write more all day long.</p></details></div>
+<div class="wl-recap"><div class="k">So far</div><p>The log has a known place to begin, and old log can go. One hole is left: we trusted the position on the page. <b>Next:</b> what if the page itself is broken?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="wl-ttl">Only the log since the last checkpoint is read again</div>
+<div class="wl-fig" id="wl-ck"></div>
+<p class="wl-cap">Three runs of the same 20,000 changes, from left to right. Lines: checkpoints. Blue: the changes whose log is read after the kill; the older ones are safe in the files. Megabytes without the copies of section 6.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="wl-fpi">
+<h2><span class="num">6</span>The full-page image: what if only half a page was written?</h2>
+<p class="wl-def"><b>Full-page image</b>: a copy of a whole page in the log, put there at the first change of this page after a checkpoint.</p>
+<p>PostgreSQL writes pages of 8,192 bytes. Many disks promise only that a smaller piece, 512 or 4,096 bytes, arrives whole. If the power fails in the middle of a page, its front half may be new and its back half old. This is a <b>torn page</b>.</p>
+<p>The recovery of section 4 cannot repair it. The position stands at the front of the page, so it may be new and say "208, all done", while the rows at the back are still the old ones. And a record such as "Karim's row now says 58" is no help for a page whose other rows are a mixture.</p>
+<p><b>The way out:</b> at the first change of a page after a checkpoint, the server puts the whole page into the log. Recovery then does not look at the page in the file at all. It lays the copy down. For every later record of this page, the comparison of section 4 decides as before. Why is the <i>first</i> change after a checkpoint enough? Because recovery never begins earlier than the beginning of the last checkpoint: for whatever old page it needs, a copy comes first. (A page that is new, as in the puzzle, needs no copy: it is built from its first record on.)</p>
+<p><b>How does the server know that a change is the first?</b> It compares two numbers that it has: the position on the page and the redo point. If the page's position is not larger than the redo point, the page has not been changed since.</p>
+<details class="wl-why"><summary>Can the copy in the log be torn as well?</summary><p>Yes, if the power fails while the log is being written. But then its checksum is wrong, so the log ends before it. The flush had not finished, so no COMMIT behind it was answered. And the page itself was not written yet, because the log comes first.</p></details>
+<p>Here is one page of <code>credits</code>, changed five times after a checkpoint, always the same balance:</p>
+<div class="tw"><table class="wl-t"><thead><tr><th>change</th><th class="n">record of the change</th><th class="n">COMMIT</th><th class="n">bytes of log</th></tr></thead><tbody>
+<tr class="on"><td>first</td><td class="n">7,120</td><td class="n">40</td><td class="n">7,160</td></tr>
+<tr><td>second to fifth, each</td><td class="n">72</td><td class="n">40</td><td class="n">112</td></tr>
+</tbody></table></div>
+<p>(7,120 and not 8,192, because the server leaves out the free space in the middle of the page.)</p>
+<p><b>This is the second price of a checkpoint.</b> After each one, all pages count as "not changed yet" again, and the next change of each copies the page. Here are section 5's three runs again, the same 20,000 changes, now with the copies, as the server does it by default:</p>
+<div class="tw"><table class="wl-t"><thead><tr><th>checkpoints on the way</th><th class="n">log written in all</th><th class="n">share of copies</th><th class="n">log to read after the kill</th></tr></thead><tbody>
+<tr><td>none</td><td class="n">18.2 MB</td><td class="n">82%</td><td class="n">18.2 MB</td></tr>
+<tr><td>3</td><td class="n">60.4 MB</td><td class="n">94%</td><td class="n">14.9 MB</td></tr>
+<tr><td>19</td><td class="n">141.1 MB</td><td class="n">97%</td><td class="n">6.7 MB</td></tr>
+</tbody></table></div>
+<p>More checkpoints now mean much more log: 141 MB instead of 18. And they shorten the recovery less than in section 5. The last quarter of the changes needs 14.9 MB, not a quarter of 18.2, because its 5,000 changes touch nearly every page of this small table once more. (In a table of 3 million rows a page is seldom hit twice: there 20,000 changes made 186 MB of log without a checkpoint on the way, and 277 MB with 19.)</p>
+<p>The setting is called <code>full_page_writes</code>, and it is on by default. <b>Leave it on</b>: without it, nothing can repair a torn page. At best the server notices the damage when it reads the page the next time: pages can carry a checksum too, by default since version 18. (We could not show you a torn page: that takes a power cut or a crash of the operating system. This part is from PostgreSQL's documentation.)</p>
+<div class="wl-recap"><div class="k">So far</div><p>The promise now holds for half-written pages too, at the price of a larger log. <b>Next:</b> back to the 2 milliseconds that every commit waits. With 30 users at once, do they queue?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="wl-ttl">The position says "new", the rows behind it are old</div>
+<div class="wl-fig" id="wl-torn"></div>
+<p class="wl-cap">A drawing, not a measurement: one page of 8,192 bytes as 16 pieces of 512. Blue: pieces with the new content, on the disk. Grey: old ones.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="wl-group">
+<h2><span class="num">7</span>Group commit: do 32 users need 32 flushes?</h2>
+<p class="wl-def"><b>Group commit</b>: transactions that commit at about the same time share one flush.</p>
+<p>A flush takes everything that stands in the log before it, whoever wrote it. We saw that with the 500 rows. So if three programs have put their COMMIT records into the log, one flush makes all three safe.</p>
+<p>We let 1, 4, 16 and 32 clients (programs with a connection of their own) change random balances for 3 seconds. Each sends its next transaction as soon as the last one was answered. The server counted commits, also per second (commits/s), and flushes. Each row is the middle one of three runs:</p>
+<div class="tw"><table class="wl-t"><thead><tr><th class="n">clients at once</th><th class="n">commits per flush</th><th class="n">commits/s (rough)</th></tr></thead><tbody>
+<tr><td class="n">1</td><td class="n">1.0</td><td class="n">about 460</td></tr>
+<tr><td class="n">4</td><td class="n">2.0</td><td class="n">about 1,100</td></tr>
+<tr><td class="n">16</td><td class="n">7.9</td><td class="n">about 3,700</td></tr>
+<tr><td class="n">32</td><td class="n">15.7</td><td class="n">about 9,200</td></tr>
+</tbody></table></div>
+<p>The disk did not become faster: it was about 400 to 600 flushes per second in every row. Each flush carried more.</p>
+<p><b>Why about half of the clients?</b> While one flush is running, the next COMMIT records pile up in memory. They have just missed it, so they go together with the next one. Meanwhile the clients of the first flush get their answers and send new work, which waits for the flush after that. So the clients fall into two groups that take turns. (We checked it with 16 clients: a group had almost no client in common with the group after it, and 99% in common with the one after that.)</p>
+<p>No setting is needed; this happens by itself. And if you measure a database with one client only, you see its slowest side.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="wl-ttl">Four clients, two groups, one flush after the other</div>
+<div class="wl-fig" id="wl-grp"></div>
+<p class="wl-cap">A drawing of the mechanism, time from left to right. Hatched: the client waits. Clients C and D come while flush 1 is running, and share flush 2.</p>
+</div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="wl-async">
+<h2><span class="num">8</span>Asynchronous commit: what if you do not wait?</h2>
+<p class="wl-def"><b>Asynchronous commit</b>: the server answers COMMIT at once, and the log goes to the disk a moment later. The setting is <code>synchronous_commit = off</code>.</p>
+<p>The answer now comes before the flush. A process of the server, the WAL writer, brings the log to the disk in the background: every 200 milliseconds, and sooner when 1 MB of log has piled up. What is lost if the server dies in between? We tried it. Each transaction added one row to each of two tables, 169 bytes of log in all: 64 + 64 for the rows, 40 for the COMMIT, and on average not quite 1 for the headings of the log file and a few other records. The server was killed right after the last answer:</p>
+<div class="tw"><table class="wl-t"><thead><tr><th class="n">transactions answered</th><th class="n">runs</th><th class="n">lost</th><th>which ones</th></tr></thead><tbody>
+<tr><td class="n">1,000 (in 0.02 s)</td><td class="n">3</td><td class="n">1,000 each time</td><td>all: nothing of the log had been written yet</td></tr>
+<tr><td class="n">21,000 to 30,000 (in about 0.5 s)</td><td class="n">10</td><td class="n">657 to 5,929</td><td>always the last ones</td></tr>
+</tbody></table></div>
+<p>So the promise "answered means kept" is gone. How much you lose depends on the moment, that is, on how much log has piled up since the WAL writer came last. You can calculate it:</p>
+<ul>
+<li>1,000 transactions × 169 bytes = 169,000 bytes, in 0.02 seconds. Neither 1 MB nor 200 milliseconds: in our three runs the WAL writer had not come yet, and all were lost. (After a long rest the first commit wakes it at once: then a part is kept.)</li>
+<li>With many more, it comes whenever 1 MB is full (this setting counts 1,048,576 bytes): 1,048,576 ÷ 169 is about 6,200 transactions. So a kill finds between nearly none and about 6,200 of them waiting. We killed the server after 21,000, 22,000 and so on up to 30,000, and the losses lie in that range.</li>
+<li>In a calm hour the 200 milliseconds decide. The documentation gives the limit: three times that, so about the last 0.6 seconds.</li>
+</ul>
+<details class="wl-why"><summary>Why three times, and not once?</summary><p>The documentation says: because in busy times the WAL writer prefers to write whole pages of the log. So the last, half-full page may have to wait for a later round.</p></details>
+<p><b>A power cut can take more</b> than our kill: also the log that was already given to the operating system, but not yet flushed. At the same moment, a power cut would have taken at least as much as we lost.</p>
+<p><b>Two other promises still hold</b>, and we checked them in all 13 runs:</p>
+<ul>
+<li><b>Never half a transaction.</b> Both tables kept exactly the same transactions. The COMMIT record still decides for the whole of it.</li>
+<li><b>Never a gap.</b> If number 20,000 is there, so are all before it. The log is written in order, so only its end can be missing.</li>
+</ul>
+<p>Other users see such a change at once, although it may still be lost. If one of them builds on it, his change stands later in the log, so if the first is lost, his is lost too. It never survives alone.</p>
+<h3>When is that a good trade?</h3>
+<p>You can choose for each transaction:</p>
+<pre class="wl-code">CREATE TABLE usage_events (
+  user_id INTEGER, tokens INTEGER, used_at TIMESTAMPTZ);
+
+BEGIN;
+SET LOCAL synchronous_commit = off;   <span class="c">-- only for this transaction</span>
+INSERT INTO usage_events VALUES (2, 16, now());
+COMMIT;</pre>
+<div class="tw"><table class="wl-t"><thead><tr><th>in a chat product</th><th>wait for the disk?</th><th>why</th></tr></thead><tbody>
+<tr><td>a line for the statistics: user 2, 16 tokens, now</td><td>need not</td><td>if half a second of them is missing after a crash, a chart is a little wrong</td></tr>
+<tr><td>credits, payments</td><td>yes</td><td>the user was told that it was done, and the outside world has acted on it</td></tr>
+<tr><td>the messages themselves</td><td>yes</td><td>Karim has seen the answer; it must not disappear</td></tr>
+</tbody></table></div>
+<p>Both kinds can be mixed. We sent 1,000 transactions without waiting and then one normal one, and killed the server: nothing was lost, in three of three runs. The flush of the last one had taken everything before it along.</p>
+<p><b>Do not mix it up with <code>fsync = off</code>.</b> Asynchronous commit still writes the log before the pages, so you lose the last moments and nothing else. With <code>fsync = off</code> nobody makes sure of any order on the disk, and a power cut can leave files that no recovery can repair.</p>
+<div class="wl-chk"><b>Check yourself.</b> With many clients, does asynchronous commit bring as much as with one?<details><summary>Answer</summary><p>The factor is smaller, the gain is still large. We measured it, three runs each (rough, on their own, so compare them only with each other): one client went from about 700 to 60,000 commits per second, 85 times as many. 32 clients went from about 11,000 to 670,000, 61 times as many, although their flushes are shared. So the question is not whether it helps. It is whether you need that many commits, and whether you can afford to lose the last ones.</p></details></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="wl-ttl">Answered, but not on the disk: the end of the log is lost</div>
+<div class="wl-fig" id="wl-asy"></div>
+<p class="wl-cap">The end of the ten runs: the last 7,000 answered transactions of each. Blue: kept. Grey: answered and lost. The line marks 1 MB of log.</p>
+</div></div></div></div>
+
+<section id="wl-real">
+<h2>In a real system</h2>
+<div class="wl-ml"><div class="k">The disk is full of pg_wal</div>
+<p>The log lies in the folder <code>pg_wal</code>, and after a checkpoint its old files are used again. If the folder grows and grows, somebody still needs the old files: a copy of the log to another place (an archive) that fails, or another server that has fallen behind and for which the log is kept. Repair that reader. <b>Never delete files in <code>pg_wal</code> by hand</b>: without them the server may not start after a crash. When the disk is full, the server stops; what was committed is safe. Make the disk larger, or remove something that is not the database's. Lesson 11 shows how to find the reader.</p></div>
+<div class="wl-ml"><div class="k">A big load writes more log than table</div>
+<p>We filled an empty table that had two indexes with 100,000 messages, by <code>INSERT ... SELECT</code>. The table became 12.9 MB and its indexes 3.7 MB. The log: 29.3 MB. The reason: each row made three records, one for the table and one for each index, and each record carries its own note of transaction, page and place. For a small index entry that note is longer than the entry. (Changing 100,000 messages in section 3 cost more still, because there old pages were copied.) The remedy: load with <code>COPY</code>, which writes many rows into one record (24.6 MB of log), and make the indexes afterwards (13.9 MB of log for both steps). If your cloud provider shows a graph named "transaction log" or "WAL", this is what it shows, and a night job that loads a million rows appears there as a mountain.</p></div>
+<div class="wl-ml"><div class="k">The same log feeds copies and backups</div>
+<p>The log is a complete list of changes, in order. A second server that reads it stays equal to the first. An old copy of the files plus the log since then gives the database as it was at any minute you choose, for example one minute before a wrong DELETE. Both are in lesson 11.</p></div>
+<div class="wl-ml"><div class="k">What comes back empty after a crash</div>
+<p>Tables created with <code>UNLOGGED</code> write no log. They are faster to fill, and after a crash they are empty: ours went from 100 rows to 0. Use them only for what you can make again. The server's statistics about itself start from zero too, also those of <code>pg_stat_statements</code>, the list of the queries that ran. A normal restart keeps both.</p></div>
+</section>
+
+<section id="wl-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> say what survives a crash and why, read the messages of a recovery, explain the price of a checkpoint, and choose which commits may skip the wait.</p>
+<p><b>The puzzle, answered.</b> <i>Where were the 1,000 rows?</i> In the log. Each answer had waited until the row's record and its COMMIT were on the disk; the pages were only in memory. <i>How did the server know that the 500 must not count?</i> Their records were in the log too, but no COMMIT of their transaction. They stand in the pages, and nobody sees them.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<div class="tw"><table class="wl-t"><tbody>
+<tr><td><b>1 The dirty page</b></td><td>Changed in memory, old in the file. Writing pages at COMMIT would mean 24,576 bytes in three places for 16 new ones.</td></tr>
+<tr><td><b>2 The write-ahead log</b></td><td>One record for each change of a page: 248 bytes for the whole charge. Every page carries the position of its last record, and may go to its file only after the log up to there.</td></tr>
+<tr><td><b>3 Commit</b></td><td>A record too. The answer comes when the log is on the disk up to it. COMMIT waits for one flush, for 1 row or 1,000.</td></tr>
+<tr><td><b>4 Recovery</b></td><td>Read the log forwards and make what the page lacks: −488 is smaller than 72, so do it; 208 is not smaller than 208, so skip. Nothing has to be taken back: an UPDATE leaves the old row, and it counts as long as the new one has no COMMIT.</td></tr>
+<tr><td><b>5 The checkpoint</b></td><td>All dirty pages to their files, then the log before its beginning is not needed. Rare: less writing, more log to read after a crash.</td></tr>
+<tr><td><b>6 The full-page image</b></td><td>The first change of a page after a checkpoint puts the whole page into the log, because half of it may be written: 7,160 bytes, then 112.</td></tr>
+<tr><td><b>7 Group commit</b></td><td>One flush for all who wait: 32 clients, about 16 commits per flush.</td></tr>
+<tr><td><b>8 Asynchronous commit</b></td><td>Answered before the flush. A crash takes the last moments (in our runs up to 5,929 transactions, about 1 MB of log), never half a transaction, never a gap.</td></tr>
+</tbody></table></div>
+<p class="wl-slogan">Write down the change before you make it.</p>
+<p><b>Commits are too slow. What do you do?</b></p>
+<div class="tw"><table class="wl-t"><thead><tr><th>what you see</th><th>what to do</th><th>section</th></tr></thead><tbody>
+<tr><td>one program, thousands of small transactions</td><td>put what belongs together into one transaction</td><td>3</td></tr>
+<tr><td>many clients at once</td><td>no setting needed: they already share flushes. Still too slow: the next line</td><td>7</td></tr>
+<tr><td>rows that you can afford to lose</td><td><code>SET LOCAL synchronous_commit = off</code></td><td>8</td></tr>
+<tr><td>much more log than data, checkpoints all the time</td><td>a larger <code>max_wal_size</code>; the recovery will take longer</td><td>5, 6</td></tr>
+<tr><td>somebody proposes <code>fsync = off</code> or <code>full_page_writes = off</code></td><td>no, unless you can build the whole database again</td><td>4, 6</td></tr>
+</tbody></table></div>
+<details class="wl-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="wl-t"><tbody>
+<tr><td>shared buffers</td><td>the server's own memory for copies of pages</td></tr>
+<tr><td>WAL</td><td>write-ahead log; other databases say redo log, journal or commit log</td></tr>
+<tr><td>record</td><td>the description of one change in the log</td></tr>
+<tr><td>position, LSN</td><td>how many bytes of log came before; only grows</td></tr>
+<tr><td>flush, fsync</td><td>write, and wait until the disk has it; the call that waits</td></tr>
+<tr><td>redo, redo point</td><td>making a change again; the position where a recovery begins</td></tr>
+<tr><td>checkpoint_timeout, max_wal_size</td><td>5 minutes; 1 GB, the size below which the server tries to keep the log. Both decide when a checkpoint begins</td></tr>
+<tr><td>torn page</td><td>a page of which only a part was written</td></tr>
+<tr><td>WAL writer</td><td>the process that brings the log to the disk in the background</td></tr>
+<tr><td>unlogged table</td><td>a table without log; empty after a crash</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> The pages have to be written sooner or later, each to its own place. A product that writes nearly all the time can go further: write only in order, and sort afterwards. That is lesson 8, LSM-trees, for those who want to look wider. The main path goes on with lesson 9, Transactions and isolation: one transaction is now all or nothing, but what happens when two meet in the same row?</p>
+</section>
+
+<section id="wl-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="wl-qa"><summary>How does a database survive a crash?</summary><p>It keeps a write-ahead log. Every change of a page is first described in the log, and COMMIT is answered only when the log is on the disk up to the COMMIT record. The changed pages may still be in memory. After a crash the server reads the log from the last checkpoint and makes again what the pages lack; the position stored in each page tells it. Transactions without a COMMIT record do not count.</p></details>
+<details class="wl-qa"><summary>Why is writing twice faster than writing once?</summary><p>Because the commit waits only for the first writing, which is small and in one piece: 248 bytes for a charge that changed three pages, 24,576 bytes in three files. The second writing, the pages, happens later, without anybody waiting, and a page that was changed many times is written once. Transactions that commit together even share the flush.</p></details>
+<details class="wl-qa"><summary>What does a checkpoint do?</summary><p>It writes all pages that were dirty when it began, and notes the position in the log where it began. Recovery starts there, and older log can be used again. Frequent checkpoints shorten the recovery, but pages are written more often, and in PostgreSQL the first change of each page after a checkpoint puts a copy of the whole page into the log. After a crash in the middle of a checkpoint, the one before it counts.</p></details>
+<details class="wl-qa"><summary>What do you risk with synchronous_commit = off?</summary><p>The last moments before a crash: up to about 0.6 seconds of commits that were answered, with the default settings. No damage, no half transactions, no gaps. Good for statistics that you can afford to lose, wrong for money. It is not <code>fsync = off</code>, which can destroy the database in a power cut.</p></details>
+<details class="wl-qa"><summary>The server says "invalid record length" after a crash. Is the database damaged?</summary><p>Most likely not. Recovery reads the log until no good record follows, and this message reports the place. It is one normal ending of several; "invalid magic number" is another. But a damaged record in the middle also just ends the recovery. We damaged one byte in the record of row 500 of 1,000: the server reported a wrong checksum, opened normally, and showed 499 rows. A half-written end can give the same message, so the server cannot tell. If something that was answered is missing, stop using this copy and restore a backup. Going on makes it worse: the numbers of the lost transactions are given out again, and lost rows can then reappear.</p></details>
+<details class="wl-qa"><summary>A page with an uncommitted UPDATE has reached the file, and the server crashes. Is the old value lost?</summary><p>Not in PostgreSQL. The UPDATE wrote a new row and left the old one in the page. The new one carries the number of a transaction without a COMMIT, so it does not count, and the old one does. Databases that overwrite the old value, such as MySQL's InnoDB, keep it elsewhere and take the change back at the next start.</p></details>
+<details class="wl-qa"><summary>Why does PostgreSQL write whole pages into its log?</summary><p>Because a power cut can leave a page half new and half old. A small record cannot repair that. So the first change of a page after each checkpoint logs a copy of the page, and recovery begins from the copy.</p></details>
+<details class="wl-qa"><summary>pg_wal has grown to 300 GB. What do you check?</summary><p>Who still needs the old log: an archive that fails, another server that is behind, a replication slot (a bookmark for a reader of the log) that nobody uses any more. Then whether checkpoints finish. Never delete the files by hand.</p></details>
+<p class="wl-src">Everything measured here ran on PostgreSQL 18.7 on Linux, in December 2026, on the course's generated tables; the script and its output are in <code>src/lesson7/</code> beside this lesson. The charge was run without the foreign keys of lesson 2's table, and in sections 2 to 5 page copies were off, except for the puzzle and the 100,000 messages. The log, commits and recovery: <a href="https://www.postgresql.org/docs/18/wal.html" target="_blank" rel="noopener noreferrer">PostgreSQL 18, Reliability and the Write-Ahead Log</a>; torn pages: <a href="https://www.postgresql.org/docs/18/wal-reliability.html" target="_blank" rel="noopener noreferrer">Reliability</a>; checkpoints: <a href="https://www.postgresql.org/docs/18/wal-configuration.html" target="_blank" rel="noopener noreferrer">WAL Configuration</a>; the 0.6 seconds: <a href="https://www.postgresql.org/docs/18/wal-async-commit.html" target="_blank" rel="noopener noreferrer">Asynchronous Commit</a>; settings: <a href="https://www.postgresql.org/docs/18/runtime-config-wal.html" target="_blank" rel="noopener noreferrer">Write Ahead Log</a>; the 1 MB of the WAL writer, the test for the first change and the start of a checkpoint: <a href="https://github.com/postgres/postgres/blob/REL_18_STABLE/src/backend/access/transam/xlog.c" target="_blank" rel="noopener noreferrer">xlog.c</a>; how a record is checked: <a href="https://github.com/postgres/postgres/blob/REL_18_STABLE/src/backend/access/transam/xlogreader.c" target="_blank" rel="noopener noreferrer">xlogreader.c</a>; a full disk: <a href="https://www.postgresql.org/docs/18/continuous-archiving.html" target="_blank" rel="noopener noreferrer">Continuous Archiving</a>; the comparison of positions: <a href="https://github.com/postgres/postgres/blob/REL_18_STABLE/src/backend/access/transam/xlogutils.c" target="_blank" rel="noopener noreferrer">xlogutils.c</a>; unlogged tables: <a href="https://www.postgresql.org/docs/18/sql-createtable.html" target="_blank" rel="noopener noreferrer">CREATE TABLE</a>.</p>
+</section>
+</div>
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<style>
+#t-adv .meas{font-size:11.5px;color:var(--good);font-weight:600}
+#t-adv .was{font-size:13px;color:var(--mute);border-left:3px solid var(--line);padding:1px 0 1px 10px;margin:4px 0 10px;max-width:52em}
+#t-adv table{font-size:13.5px}#t-adv .num{text-align:right;white-space:nowrap}#t-adv tr.hl td{background:var(--hl)}
+#t-adv .co2{border:1px solid var(--line);border-left:4px solid var(--c5);border-radius:8px;padding:8px 14px;margin:12px 0;max-width:52em}#t-adv .co2 .t{font-weight:600;font-size:14px}
+#t-adv section>p,#t-adv section>ul,#t-adv section>ol{max-width:52em}
+</style>
+<h2>Advanced</h2>
+<p>A reference to come back to, not a second lesson. It holds what older versions of this course said about the log and is not needed on the first reading, with the measurements repeated on PostgreSQL 18.7 where that was possible. "The laptop" means the older runs: PostgreSQL 16.2 on an Apple M1 Pro, on 2026-10-04, on one million messages. Do not mix their numbers with the lesson's.</p>
+<nav class="nav" id="wl-anav">
+<a href="#wl-a1">A1 Records of one insert</a><a href="#wl-a2">A2 Page images</a><a href="#wl-a3">A3 The flush</a><a href="#wl-a4">A4 A recovery, line by line</a><a href="#wl-a5">A5 Checkpoints in operation</a><a href="#wl-a6">A6 Other readers of the log</a><a href="#wl-a7">A7 When fsync fails</a>
+</nav>
+
+<section id="wl-a1">
+<h2><span class="num">A1</span>The records of one inserted message</h2>
+<p class="was">Extends section 2. This was section 3 of "Storage engines and indexes".</p>
+<p>A message goes into a table with two indexes, and the foreign key to its chat is checked. Two inserts, one after the other, right after a checkpoint, on 18.7 with page images on <span class="meas">measured</span>:</p>
+<div class="tw"><table><thead><tr><th>record</th><th>what it says</th><th class="num">first insert</th><th class="num">second insert</th></tr></thead><tbody>
+<tr><td>Heap INSERT</td><td>put the row into its page of messages</td><td class="num">14,775</td><td class="num">103</td></tr>
+<tr><td>Btree INSERT_LEAF</td><td>add the id to a leaf of the primary key</td><td class="num">1,773</td><td class="num">64</td></tr>
+<tr><td>Btree INSERT_LEAF</td><td>add the chat to a leaf of the index on chat_id</td><td class="num">7,565</td><td class="num">64</td></tr>
+<tr><td>XLOG FPI_FOR_HINT</td><td>an image of the chats page, before a note about a finished transaction is made in it</td><td class="num">8,225</td><td class="num">none</td></tr>
+<tr><td>Heap LOCK</td><td>keep the chat from being deleted until this transaction ends</td><td class="num">54</td><td class="num">54</td></tr>
+<tr><td>Transaction COMMIT</td><td>it counts</td><td class="num">34</td><td class="num">34</td></tr>
+<tr class="hl"><td>together</td><td></td><td class="num">32,426</td><td class="num">319</td></tr>
+</tbody></table></div>
+<p>The table had just been vacuumed. That is why the first record is so large: it carries <b>two</b> images, of the table's page and of a page of the visibility map (the small file that says which pages need no check; the insert has to clear its mark). FPI_FOR_HINT exists because data checksums are on, the default since 18: a page that changes in any bit needs a fresh checksum, so even such a note, normally not logged, must first save the page. On 16.2, without checksums, the same kind of insert logged 135 + 64 + 66 + 34 = 299 bytes with images off, and 8,202 + 1,873 + 7,529 + 34 = 17,638 right after a checkpoint <span class="meas">measured on the laptop</span>. There the third record was an INSERT_POST: the index keeps equal keys in one entry with a list of places, and the new place was added to that list.</p>
+<p>Lengths are those of the records themselves. In the file each one is filled up to a multiple of 8. A record names the part of the server that knows how to repeat it (Heap for tables, Btree, Transaction and so on), the page, and just enough bytes to do so (<a href="https://www.postgresql.org/docs/18/wal-internals.html" target="_blank" rel="noopener noreferrer">WAL internals</a>; read with <a href="https://www.postgresql.org/docs/18/pgwalinspect.html" target="_blank" rel="noopener noreferrer">pg_walinspect</a>).</p>
+</section>
+
+<section id="wl-a2">
+<h2><span class="num">A2</span>Page images: scattered writes, compression, and other ways out</h2>
+<p class="was">Extends section 6. This was the middle of section 3 of "Storage engines and indexes".</p>
+<p>1,000 random messages out of the lesson's 10 million, changed in one statement right after a checkpoint, and then the same 1,000 again; 1,933 pages of the table and its index were touched <span class="meas">measured, 18.7</span>:</p>
+<div class="tw"><table><thead><tr><th>setting</th><th class="num">log, right after a checkpoint</th><th class="num">log, the same rows again</th></tr></thead><tbody>
+<tr><td><code>full_page_writes = off</code> (for comparison only)</td><td class="num">0.30 MB</td><td class="num">0.35 MB</td></tr>
+<tr class="hl"><td>the defaults</td><td class="num">15.3 MB</td><td class="num">0.45 MB</td></tr>
+<tr><td><code>wal_compression = pglz</code></td><td class="num">7.2 MB</td><td class="num">0.40 MB</td></tr>
+<tr><td><code>wal_compression = lz4</code></td><td class="num">7.8 MB</td><td class="num">0.40 MB</td></tr>
+<tr><td><code>wal_compression = zstd</code></td><td class="num">5.1 MB</td><td class="num">0.38 MB</td></tr>
+</tbody></table></div>
+<p>So the images cost 50 times the log of the changes themselves. (The laptop's run gave the same factor: 19.3 MB against 0.39, 0.50 when repeated, 6.2 with pglz, for 1,000 updates on 977 different table pages.) <b>The pattern of your writes matters more than any setting:</b> inserts in key order land on few pages and pay for few images; writes scattered over many pages pay for one image per page and checkpoint. lz4 and zstd exist since version 15, and compression costs some processor time.</p>
+<p>InnoDB, the engine of MySQL, solves the same problem differently: it writes each page twice, first into a <a href="https://dev.mysql.com/doc/refman/8.4/en/innodb-doublewrite-buffer.html" target="_blank" rel="noopener noreferrer">doublewrite buffer</a>.</p>
+<div class="co2"><div class="t">Do not turn full_page_writes off</div><p>The documentation warns that this "might lead to either unrecoverable data corruption, or silent data corruption, after a system failure" (<a href="https://www.postgresql.org/docs/18/runtime-config-wal.html#GUC-FULL-PAGE-WRITES" target="_blank" rel="noopener noreferrer">full_page_writes</a>). It is safe only on storage that prevents partial page writes, for example ZFS. Use compression and rarer checkpoints instead.</p></div>
+</section>
+
+<section id="wl-a3">
+<h2><span class="num">A3</span>What a flush costs, and who waits for it</h2>
+<p class="was">Extends sections 3, 7 and 8. From section 3 of "Storage engines and indexes" and section 2 of "Transactions and concurrency".</p>
+<p><code>write()</code> only copies bytes into the memory of the operating system (its page cache). <code>fsync()</code>, or its relative <code>fdatasync()</code>, PostgreSQL's default on Linux (<a href="https://www.postgresql.org/docs/18/runtime-config-wal.html#GUC-WAL-SYNC-METHOD" target="_blank" rel="noopener noreferrer">wal_sync_method</a>), waits until the device says that they are stored. Whether that is honest depends on the device: a drive with a volatile cache of its own may say so too early. On macOS the ordinary flush does not empty the drive's cache; <code>fsync_writethrough</code> does.</p>
+<div class="tw"><table><thead><tr><th>the laptop, 16.2: commits per second</th><th class="num">with the flush</th><th class="num">synchronous_commit = off</th></tr></thead><tbody>
+<tr><td>one client, drive cache really emptied (one insert per transaction)</td><td class="num">146</td><td class="num">12,633</td></tr>
+<tr><td>one client, the Mac's default flush (<code>open_datasync</code>)</td><td class="num">7,983</td><td class="num">12,312</td></tr>
+<tr><td>one client, updates with pgbench, really emptied</td><td class="num">165 (6.0 ms each)</td><td class="num">7,504</td></tr>
+<tr><td>32 clients, the same</td><td class="num">2,603</td><td class="num">71,439</td></tr>
+</tbody></table></div>
+<p>With pgbench's own test the numbers were 148 and 2,133, and one small transaction took 6.3 ms with a real flush against 0.42 without. So "asynchronous commit brings an enormous speed-up" is true only where an honest flush is slow: about 86 times here, about 1.5 times with the fast flush.</p>
+<div class="co2"><div class="t">How long is a flush?</div><p>It depends on the hardware, by a factor of a thousand: about 1.6 to 12 microseconds on an SSD that is protected against power loss (its cache counts as stable storage), 0.9 to 3 milliseconds on an SSD for consumers, about 0.7 milliseconds on block storage in a cloud network (the <a href="https://app.notion.com/p/43e5c17b0d0d81069f9ee581466a1cbc" target="_blank" rel="noopener noreferrer">Numbers to know</a> tab of the system design course). A sentence such as "the disk is 10,000 times slower than memory" says little.</p></div>
+<p><b>Group commit</b> needs no setting. "One fsync of the WAL file may suffice to commit many transactions" (<a href="https://www.postgresql.org/docs/18/wal-intro.html" target="_blank" rel="noopener noreferrer">WAL introduction</a>). <code>commit_delay</code> lets the flush wait some microseconds for more company; it is 0 by default.</p>
+<p><b>All 12 group commit runs of section 7</b> (each 3 seconds, commits / flushes): 1 client 1,363 / 1,363, 1,419 / 1,419, 1,367 / 1,367; 4 clients 3,271 / 1,638, 3,291 / 1,647, 3,133 / 1,567; 16 clients 9,871 / 1,242, 11,068 / 1,393, 13,050 / 1,645; 32 clients 27,432 / 1,741, 27,664 / 1,757, 26,764 / 1,701. For the two groups that take turns we looked at a run of 16 clients with 12,195 commits. Answers less than 0.4 ms apart form a burst: 1,542 bursts, 7.9 commits in each. A burst shares 0.02% of its clients with the next one, and 99.4% with the next but one.</p>
+<p><b>synchronous_commit has more values than on and off.</b> <code>local</code>, <code>remote_write</code> and <code>remote_apply</code> say how long a commit waits for other servers that hold a copy (<a href="https://www.postgresql.org/docs/18/runtime-config-wal.html#GUC-SYNCHRONOUS-COMMIT" target="_blank" rel="noopener noreferrer">synchronous_commit</a>); <a href="https://app.notion.com/p/3ef5c17b0d0d8149a0c9d3e2083ed0de" target="_blank" rel="noopener noreferrer">Running Postgres in production</a> and <a href="https://app.notion.com/p/3c65c17b0d0d8115bc45c31d915b4d33" target="_blank" rel="noopener noreferrer">Replication and consistency</a> own that. With off, a crash may lose at most three times <code>wal_writer_delay</code> (200 ms), but it "does not create any risk of database inconsistency": the state is "just the same as if those transactions had been aborted cleanly". A shutdown in immediate mode counts as a crash. The lesson's ten kills, after 21,000 to 30,000 transactions, lost 3,909, 4,228, 5,714, 5,450, 1,296, 4,581, 1,984, 1,088, 5,929 and 657. The log not yet written at the kill was 110,576 to 998,840 bytes; not yet flushed, 126,960 to 1,007,032: that is what a power cut would take. (Five more kills after exactly 30,000 lost only 413 to 656 each: the same work reaches the same place in the pile. Do not measure with one number of transactions only.) The settings are <code>wal_writer_delay</code> and <code>wal_writer_flush_after</code> (1 MB).</p>
+<p>If commits are too slow, put more work into one transaction and rely on group commit. Turning <code>synchronous_commit</code> off for the whole server gives up the last moments of every table, money included.</p>
+</section>
+<section id="wl-a4">
+<h2><span class="num">A4</span>A recovery, line by line</h2>
+<p class="was">Extends section 4. This was section 4 of "Storage engines and indexes", a crash on the laptop (16.2).</p>
+<p>After a checkpoint we inserted 1,000 messages in one transaction, killed the server with <code>kill -9</code> and started it again. The rows went into gaps on many old pages, so they made 8.4 MB of log, mostly page images <span class="meas">measured on the laptop</span>.</p>
+<ol>
+<li><b>Notice the crash.</b> The server reads its control file, <code>pg_control</code>, sees that it was not stopped cleanly, and finds the last checkpoint record. It prints "database system was interrupted" and "automatic recovery in progress".</li>
+<li><b>Go to the redo point.</b> The checkpoint record names it: "redo starts at 0/111CFEA0". (The checkpoint's own record stood at 0/111CFF50, a little behind it.) The documentation: it "performs the REDO operation by scanning forward from the WAL location indicated in the checkpoint record" (<a href="https://www.postgresql.org/docs/18/wal-internals.html" target="_blank" rel="noopener noreferrer">WAL internals</a>).</li>
+<li><b>Repeat each record.</b> A record with a page image replaces the page, which also heals a torn one. Any other record is applied only if the page's position is smaller than the end of the record; else the change is there already. That makes a recovery safe to repeat (<a href="https://github.com/postgres/postgres/blob/REL_18_STABLE/src/backend/access/transam/xlogutils.c" target="_blank" rel="noopener noreferrer">xlogutils.c</a>).</li>
+<li><b>Find the end.</b> Each record carries a checksum (CRC-32C). The first that is missing or wrong marks the end: "invalid record length at 0/119D8C88: expected at least 24, got 0", 8,227 kB (of 1,024 bytes) behind the redo point. Transactions whose COMMIT was not reached never become visible.</li>
+<li><b>Checkpoint and open.</b> A checkpoint at the end wrote the 1,015 pages that the recovery had rebuilt, and the server accepted connections. All 1,000 rows were there; the restart took 0.22 seconds.</li>
+</ol>
+<p>The time of a recovery grows with the log since the last checkpoint: with a <code>max_wal_size</code> of tens of GB on a server that writes a lot it means minutes. Recovery protects committed transactions against a crash, not against a lost disk or a wrong DELETE; that takes backups and replicas.</p>
+<p><b>The lesson's own runs, exactly.</b> The three checkpoint runs of section 5: 18,189,712, 60,437,936 and 141,138,288 bytes of log, of these images 14,904,728, 56,779,304 and 136,766,220; to read after the kill 18,198,208, 14,919,784 and 6,690,984 bytes; pages written by the checkpoint after the recovery 1,903, 1,757 and 807. Without page images: 3,235,288, 3,460,720 and 3,892,952 bytes of log, and 3,235,600, 796,000 and 178,560 to read. In none of them did the reading itself take more than a few hundredths of a second (rough): all of it was in memory. Longer logs: 169,595,280 bytes in 0.36 seconds, 621,950,688 in 1.33.</p>
+</section>
+
+<section id="wl-a5">
+<h2><span class="num">A5</span>Checkpoints in operation, and why pg_wal grows</h2>
+<p class="was">Extends section 5. From section 1 of "Running Postgres in production".</p>
+<ul>
+<li>A checkpoint starts every <code>checkpoint_timeout</code> (5 minutes) or when so much log has come that <code>max_wal_size</code> (1 GB) would be exceeded before the checkpoint is finished, whichever comes first. The server divides: 1,073,741,824 bytes ÷ (1 + 0.9) is 565 MB, and rounds down to 33 whole files, 554 MB. It counts in files, so the exact distance varies a little: ours began after 546. Its writes are spread over 90% of the interval (<code>checkpoint_completion_target</code> 0.9; <a href="https://www.postgresql.org/docs/18/runtime-config-wal.html" target="_blank" rel="noopener noreferrer">WAL settings</a>).</li>
+<li>Once it is finished, files of the log that lie completely before its <b>redo point</b> are no longer needed for crash recovery and are recycled. So <code>pg_wal</code> stays near <code>max_wal_size</code> on a healthy server. That is a soft limit.</li>
+<li>Anything that still needs old log stops the recycling: a failing archive command, a replica that is behind, a replication slot. This is the mechanism behind most "disk full" alarms of a database.</li>
+<li>Common practice on servers that write a lot: raise both settings (several GB, 15 to 30 minutes), so that checkpoints come from the clock and not from the amount of log. Compare <code>num_timed</code> with <code>num_requested</code> in <code>pg_stat_checkpointer</code> (since 17). If they come less than 30 seconds apart, the server says so in its messages (<code>checkpoint_warning</code>).</li>
+</ul>
+</section>
+
+<section id="wl-a6">
+<h2><span class="num">A6</span>Other readers of the same log</h2>
+<p class="was">Extends "In a real system". From section 3 of "Storage engines and indexes".</p>
+<p>The log is used far beyond crashes. Shipped to another server, it keeps a replica current. Read up to a chosen moment, it brings a backup to that moment (point-in-time recovery). Decoded by another program, it becomes a stream of changes (change data capture, as Debezium does). Redo log, journal, binlog, commit log and oplog are the same idea in other products, though not each of them does all of these jobs. <a href="https://app.notion.com/p/3ef5c17b0d0d8149a0c9d3e2083ed0de" target="_blank" rel="noopener noreferrer">Running Postgres in production</a> owns backups and replication; <a href="https://app.notion.com/p/43e5c17b0d0d81a98a3febbb84097498" target="_blank" rel="noopener noreferrer">Streams and events</a> owns change data capture.</p>
+</section>
+
+<section id="wl-a7">
+<h2><span class="num">A7</span>When fsync fails</h2>
+<p class="was">Extends section 3. From section 3 of "Storage engines and indexes".</p>
+<p>In 2018 PostgreSQL's developers found that on Linux a failed fsync could drop the changed pages from the system's memory and report success at the next call. So "try the fsync again" could silently lose data (<a href="https://lwn.net/Articles/752063/" target="_blank" rel="noopener noreferrer">LWN, "PostgreSQL's fsync() surprise", 2018-04-18</a>; the side of the kernel is in <a href="https://app.notion.com/p/3f05c17b0d0d8141be7acc1313570cbf" target="_blank" rel="noopener noreferrer">Storage and file systems</a>). Since the minor releases of February 2019 (11.2 and the older branches), PostgreSQL stops with a PANIC when the flush of a table's file fails, and recovers from the log at the next start. The setting <code>data_sync_retry</code> (off by default) controls it (<a href="https://www.postgresql.org/docs/18/runtime-config-error-handling.html#GUC-DATA-SYNC-RETRY" target="_blank" rel="noopener noreferrer">error handling</a>, <a href="https://www.postgresql.org/docs/release/11.2/" target="_blank" rel="noopener noreferrer">11.2 notes</a>).</p>
+</section>
+</div>
+<div class="tab" id="t-more" role="tabpanel" hidden>
+<section id="s-more">
+<h2 style="margin-top:14px">Further reading</h2>
+<h3>For this lesson, start here</h3>
+<div class="grid">
+<div class="sp"><div class="n"><a href="https://www.postgresql.org/docs/18/wal.html" target="_blank" rel="noopener noreferrer">PostgreSQL 18 docs: Reliability and the Write-Ahead Log</a></div><p>The official chapter, short and in plain English: what a disk promises, why the log comes first, asynchronous commit, checkpoints. The primary source of every section here. <span class="rt">About 30 min.</span></p></div>
+<div class="sp"><div class="n"><a href="https://www.interdb.jp/pg/pgsql09.html" target="_blank" rel="noopener noreferrer">The Internals of PostgreSQL, chapter 9: Write Ahead Logging</a></div><p>Hironobu Suzuki, free. The same story with drawings of the page, the record and the recovery; the next step after this lesson.</p></div>
+<div class="sp"><div class="n"><a href="https://15445.courses.cs.cmu.edu/" target="_blank" rel="noopener noreferrer">CMU 15-445/645 Database Systems</a></div><p>The two lectures on logging and on recovery teach the general theory (ARIES), including the undo step that PostgreSQL does without.</p></div>
+</div>
+<h3>The course</h3>
+<div class="grid">
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3cd5c17b0d0d815d8841ec845f5f3324" target="_blank" rel="noopener noreferrer">Topic: databases</a></div><p>Lesson 0 and the map of the course: why a file breaks, and the atomic write by hand.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3cd5c17b0d0d8102bc1fd11b22606e1a" target="_blank" rel="noopener noreferrer">Pages and B-tree indexes</a></div><p>Lesson 4: the page and the shared buffers, on which this lesson stands.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3ef5c17b0d0d8155aa64ddeb09da144e" target="_blank" rel="noopener noreferrer">Transactions and isolation</a></div><p>Lesson 9: what happens when two transactions meet.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3ef5c17b0d0d8149a0c9d3e2083ed0de" target="_blank" rel="noopener noreferrer">Running Postgres in production</a></div><p>Backups, replicas and what else reads the log.</p></div>
+</div>
+<h3>Related topics</h3>
+<div class="grid">
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3f05c17b0d0d8141be7acc1313570cbf" target="_blank" rel="noopener noreferrer">Storage and file systems</a></div><p>What write() and fsync() promise, the page cache, and the journal of a file system: the same idea one level down.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/43e5c17b0d0d81a98a3febbb84097498" target="_blank" rel="noopener noreferrer">Streams and events</a></div><p>Reading a database's log as a stream of changes.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/43e5c17b0d0d81069f9ee581466a1cbc" target="_blank" rel="noopener noreferrer">Systems: the map and the numbers</a></div><p>Its Numbers to know tab has the time of a flush on different disks.</p></div>
+</div>
+<h3>Going deeper</h3>
+<div class="grid">
+<div class="sp"><div class="n"><a href="https://www.databass.dev/" target="_blank" rel="noopener noreferrer">Database Internals</a></div><p>Alex Petrov, O'Reilly 2019. The chapter on transaction processing and recovery: buffers, logs, steal and force.</p></div>
+<div class="sp"><div class="n"><a href="https://dataintensive.net/" target="_blank" rel="noopener noreferrer">Designing Data-Intensive Applications, 2nd ed.</a></div><p>Kleppmann and Riccomini, O'Reilly, March 2026. The log as the thread that ties storage, replication and streams together.</p></div>
+<div class="sp"><div class="n"><a href="https://www.postgresql.org/docs/18/pgwalinspect.html" target="_blank" rel="noopener noreferrer">pg_walinspect</a> and <a href="https://www.postgresql.org/docs/18/pgwaldump.html" target="_blank" rel="noopener noreferrer">pg_waldump</a></div><p>The two tools that show a log: from inside the server with SQL, and from the files.</p></div>
+</div>
+<h3>How this lesson was made</h3>
+<p class="small">PostgreSQL 18.7 on Linux, December 2026, on the course's generated tables; <code>src/lesson7/measure.py</code> makes every run and <code>l7.json</code> holds the output. The numbers of "the laptop" in Advanced come from older versions of the course. <code>src/ledger.json</code> says where each of their facts stands now.</p>
+</section>
+</div>
+<div id="jsErr" hidden style="margin:12px 0;padding:10px 12px;border:1px solid #c2703a;border-radius:8px;font:13px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap"></div>
+<script>window.__jsErr=function(m){try{var d=document.getElementById("jsErr");d.hidden=false;d.textContent+=(d.textContent?"\n":"Something on this page failed to load. Please send this message:\n")+m}catch(e){}};window.addEventListener("error",function(e){if(/ResizeObserver loop/.test(e.message||""))return;window.__jsErr((e.message||"error")+" (line "+e.lineno+")")});window.addEventListener("unhandledrejection",function(e){window.__jsErr("promise: "+(e.reason&&e.reason.message||e.reason))});</script>
+<script>/* world: small_data.js */
+// written by by_hand.py; do not edit
+(typeof window!=="undefined"?window:globalThis).DBW_SMALL={"sql":"CREATE TABLE users (\n  id         INTEGER PRIMARY KEY,\n  user_name  TEXT NOT NULL,\n  email      TEXT NOT NULL,\n  tier       TEXT NOT NULL,                      -- free or pro\n  city       TEXT NOT NULL,\n  country    TEXT NOT NULL,\n  joined_on  DATE NOT NULL\n);\nCREATE TABLE models (\n  id                INTEGER PRIMARY KEY,\n  model_name        TEXT NOT NULL,\n  credits_per_token INTEGER NOT NULL\n);\nCREATE TABLE chats (\n  id         INTEGER PRIMARY KEY,\n  user_id    INTEGER NOT NULL REFERENCES users(id),\n  model_id   INTEGER NOT NULL REFERENCES models(id),\n  title      TEXT NOT NULL,\n  started_at TIMESTAMPTZ NOT NULL\n);\nCREATE TABLE messages (\n  id         INTEGER PRIMARY KEY,\n  chat_id    INTEGER NOT NULL REFERENCES chats(id),\n  reply_to   INTEGER REFERENCES messages(id),    -- NULL: it opens the chat\n  sender     TEXT NOT NULL,                      -- user or assistant\n  body       TEXT NOT NULL,\n  tokens     INTEGER,                            -- NULL: not counted yet\n  sent_at    TIMESTAMPTZ NOT NULL\n);\nCREATE TABLE credits (\n  user_id INTEGER PRIMARY KEY REFERENCES users(id),\n  balance INTEGER NOT NULL CHECK (balance >= 0)\n);\n\nINSERT INTO users VALUES\n  (1, 'Emma', 'emma@example.com', 'pro', 'Berlin', 'Germany', '2026-01-12'),\n  (2, 'Karim', 'karim@example.com', 'free', 'Paris', 'France', '2026-01-30'),\n  (3, 'Lucia', 'lucia@example.com', 'pro', 'Madrid', 'Spain', '2026-02-14'),\n  (4, 'Oskar', 'oskar@example.com', 'free', 'Berlin', 'Germany', '2026-02-27');\nINSERT INTO models VALUES\n  (1, 'mini', 2),\n  (2, 'standard', 5),\n  (3, 'large', 20);\nINSERT INTO chats VALUES\n  (1, 1, 2, 'Cooking rice', '2026-03-02 09:00:00'),\n  (2, 1, 3, 'A poem', '2026-03-02 09:05:00'),\n  (3, 3, 1, 'Welsh greetings', '2026-03-03 08:30:00'),\n  (4, 2, 1, 'Money back', '2026-03-03 10:20:00'),\n  (5, 2, 2, 'New chat', '2026-03-03 10:30:00');\nINSERT INTO messages VALUES\n  (1, 1, NULL, 'user', 'How do I cook rice?', 6, '2026-03-02 09:00:00'),\n  (2, 1, 1, 'assistant', 'Rinse it, add two cups of water, simmer for 15 minutes.', 18, '2026-03-02 09:01:00'),\n  (3, 2, NULL, 'user', 'Write a poem about rain.', 5, '2026-03-02 09:05:00'),\n  (4, 1, 1, 'assistant', 'Use twice as much water as rice and keep the lid on.', 18, '2026-03-02 09:07:00'),\n  (5, 3, NULL, 'user', 'How do I say good morning and good night in Welsh?', 14, '2026-03-03 08:30:00'),\n  (6, 1, 4, 'user', 'And brown rice?', 4, '2026-03-03 10:15:00'),\n  (7, 4, NULL, 'user', 'Can I get my money back?', 12, '2026-03-03 10:20:00'),\n  (8, 4, 7, 'assistant', 'Yes. A refund takes about five days.', NULL, '2026-03-03 10:21:00');\nINSERT INTO credits VALUES\n  (1, 500),\n  (2, 90),\n  (3, 240),\n  (4, 150);\n","tables":{"users":{"columns":["id","user_name","email","tier","city","country","joined_on"],"rows":[[1,"Emma","emma@example.com","pro","Berlin","Germany","2026-01-12"],[2,"Karim","karim@example.com","free","Paris","France","2026-01-30"],[3,"Lucia","lucia@example.com","pro","Madrid","Spain","2026-02-14"],[4,"Oskar","oskar@example.com","free","Berlin","Germany","2026-02-27"]]},"models":{"columns":["id","model_name","credits_per_token"],"rows":[[1,"mini",2],[2,"standard",5],[3,"large",20]]},"chats":{"columns":["id","user_id","model_id","title","started_at"],"rows":[[1,1,2,"Cooking rice","2026-03-02 09:00:00"],[2,1,3,"A poem","2026-03-02 09:05:00"],[3,3,1,"Welsh greetings","2026-03-03 08:30:00"],[4,2,1,"Money back","2026-03-03 10:20:00"],[5,2,2,"New chat","2026-03-03 10:30:00"]]},"messages":{"columns":["id","chat_id","reply_to","sender","body","tokens","sent_at"],"rows":[[1,1,null,"user","How do I cook rice?",6,"2026-03-02 09:00:00"],[2,1,1,"assistant","Rinse it, add two cups of water, simmer for 15 minutes.",18,"2026-03-02 09:01:00"],[3,2,null,"user","Write a poem about rain.",5,"2026-03-02 09:05:00"],[4,1,1,"assistant","Use twice as much water as rice and keep the lid on.",18,"2026-03-02 09:07:00"],[5,3,null,"user","How do I say good morning and good night in Welsh?",14,"2026-03-03 08:30:00"],[6,1,4,"user","And brown rice?",4,"2026-03-03 10:15:00"],[7,4,null,"user","Can I get my money back?",12,"2026-03-03 10:20:00"],[8,4,7,"assistant","Yes. A refund takes about five days.",null,"2026-03-03 10:21:00"]]},"credits":{"columns":["user_id","balance"],"rows":[[1,500],[2,90],[3,240],[4,150]]},"everything":{"columns":["message_id","sender","body","tokens","title","user_name","city","country","model_name","credits_per_token"],"rows":[[1,"user","How do I cook rice?",6,"Cooking rice","Emma","Berlin","Germany","standard",5],[2,"assistant","Rinse it, add two cups of water, simmer for 15 minutes.",18,"Cooking rice","Emma","Berlin","Germany","standard",5],[3,"user","Write a poem about rain.",5,"A poem","Emma","Berlin","Germany","large",20],[4,"assistant","Use twice as much water as rice and keep the lid on.",18,"Cooking rice","Emma","Berlin","Germany","standard",5],[5,"user","How do I say good morning and good night in Welsh?",14,"Welsh greetings","Lucia","Madrid","Spain","mini",2],[6,"user","And brown rice?",4,"Cooking rice","Emma","Berlin","Germany","standard",5],[7,"user","Can I get my money back?",12,"Money back","Karim","Paris","France","mini",2],[8,"assistant","Yes. A refund takes about five days.",null,"Money back","Karim","Paris","France","mini",2]]}}};
+</script>
+<script>/* world: world_draw.js */
+// ---- DBW: the shared drawings of the databases course (src/world/README.md). No libraries. ----
+// Every function returns a string of HTML or SVG; DBW.draw(el, kind, o) draws at the element's measured width. DBW.sqlBox(el, o) is the live SQL box.
+// Only the page template's CSS variables are used. The five parts are --c1 to --c5 and always carry their number.
+// Colours: read or chosen --c1, waiting --c5, wrong or refused --bad, right --good. Data comes from small_data.js (DBW_SMALL, written by by_hand.py).
+// strip and courseMap are the ML fundamentals course's (topic_ml_fundamentals/src/world/world_draw.js), for five parts.
+(function(root){
+'use strict';
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])),r1=x=>Math.round(x*10)/10,arr=v=>v===undefined||v===null?[]:Array.isArray(v)?v:[v],num=n=>Number(n).toLocaleString('en-US');
+const COURSE={
+ parts:[
+  {n:1,name:'Asking and shaping',question:'How do you store facts so that any question can be asked later?',after:'design the tables of a product, ask them hard questions, and check SQL that a language model wrote',lessons:[0, 1, 2, 3]},
+  {n:2,name:'Inside one database',question:'How does it find one row among millions, and survive a crash?',after:'read a query plan, make a slow query fast, and say what survives a crash',lessons:[4, 5, 6, 7, 8]},
+  {n:3,name:'Many users at once',question:'What happens when requests meet, and who keeps it running?',after:'keep two requests from spending the same money, and run PostgreSQL without fear',lessons:[9, 10, 11]},
+  {n:4,name:'More load, more machines',question:'What do you do when one server is not enough?',after:'say when a cache, a replica, a partition or a shard is worth its price',lessons:[12, 13]},
+  {n:5,name:'Other shapes of data',question:'What if rows in a table are the wrong shape?',after:'pick between rows, columns, files, documents and a search index, and say why',lessons:[14, 15, 16, 17]}],
+ lessons:[
+  {n:0,title:'Topic: databases',question:'Why not just keep it in a file?',slogan:'A file keeps bytes; a database keeps promises.'},
+  {n:1,title:'SQL: filter, join, group',question:'How do you ask a table a question?',slogan:'Say what you want, not how to get it.'},
+  {n:2,title:'SQL: windows, steps and safe writes',question:'How do you ask harder questions, and check SQL that an LLM wrote?',slogan:'Name the steps; then check each one.'},
+  {n:3,title:'Data modelling',question:'Which tables should exist, and how do you change them later?',slogan:'One fact, one place.'},
+  {n:4,title:'Pages and B-tree indexes',question:'How do you find one row among 10 million?',slogan:'Read a few pages, not all of them.'},
+  {n:5,title:'The query planner',question:'How does the database choose a way to run your query?',slogan:'It guesses how many rows, then takes the cheapest way.'},
+  {n:6,title:'Fixing a slow query',question:'It is slow: what do you do first?',slogan:'Find it, explain it, change one thing, measure again.'},
+  {n:7,title:'The write-ahead log',question:'What survives when the power goes?',slogan:'Write down the change before you make it.'},
+  {n:8,title:'LSM-trees',question:'What if you mostly write?',slogan:'Write now, sort later.',wider:true},
+  {n:9,title:'Transactions and isolation',question:'What goes wrong when two requests meet?',slogan:'All of it or none of it, as if you were alone.'},
+  {n:10,title:'Row versions, locks and vacuum',question:'How does the database keep them apart?',slogan:'Do not overwrite: write a new version, clean up later.'},
+  {n:11,title:'Running Postgres',question:'What must you know before you are on call?',slogan:'A backup you have not restored is a hope.'},
+  {n:12,title:'Caching',question:'When is a copy worth it, and when is it wrong?',slogan:'A cache is a copy that can be wrong.'},
+  {n:13,title:'Scaling a database',question:'One server is full: what next?',slogan:'Climb one step at a time; the shard key is the door that locks.'},
+  {n:14,title:'Analytics: column stores',question:'Why is DuckDB so much faster at totals?',slogan:'Read only the columns you need.'},
+  {n:15,title:'Warehouses and the lakehouse',question:'How does a folder of files behave like a table?',slogan:'Files that never change, and a list that does.',wider:true},
+  {n:16,title:'NoSQL',question:'When is Postgres the wrong choice?',slogan:'Start from the questions, then choose the layout.'},
+  {n:17,title:'Search by words and by meaning',question:'How do full-text and vector search work inside a database?',slogan:'Index the words, index the meaning, merge the lists.'},
+  {n:18,title:'Databases: the map',question:'Which database for this problem?',slogan:'',last:true}]};
+const LAST=18,partOf=l=>COURSE.parts.find(p=>p.lessons.includes(l)),place=l=>{const p=partOf(l);return p?'Part '+p.n+', '+p.name+': lesson '+l+' of '+LAST:'Lesson '+l+' of '+LAST+', read last'};
+
+const small=()=>root.DBW_SMALL||{sql:'',tables:{}};
+function style(){if(typeof document==='undefined'||document.getElementById('dbw-style'))return;const st=document.createElement('style');st.id='dbw-style';st.textContent=
+  '.dbw-sw{container-type:inline-size;margin:10px 0}.dbw-s{display:flex;gap:3px;list-style:none;margin:0;padding:0;font-size:12.5px;line-height:1.3}.dbw-s li{display:flex;align-items:center;justify-content:center;gap:6px;min-width:0;margin:0;padding:5px 7px;border-radius:7px;background:var(--soft);color:var(--mute);border-bottom:3px solid var(--pc);white-space:nowrap;flex:1 1 auto}'+
+  '.dbw-s a{color:inherit;text-decoration:none;display:contents}.dbw-s li.on{background:color-mix(in srgb,var(--pc) 18%,var(--card));color:var(--ink);font-weight:600}.dbw-s .n{font-weight:700}@container (max-width:859px){.dbw-s li:not(.on) .nm{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.dbw-s li.on{flex-grow:3}}'+
+  '.dbw-map{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:12px;margin:14px 0}.dbw-map .pt{border:1px solid var(--line);border-top:4px solid var(--pc);border-radius:10px;background:var(--card);padding:12px 14px;min-width:0}.dbw-map .pt.on{box-shadow:0 0 0 2px var(--pc)}'+
+  '.dbw-map h3,.dbw-map h4{display:flex;align-items:center;gap:8px;margin:0;font-size:16px;line-height:1.3}.dbw-no{display:inline-grid;place-items:center;flex:none;width:22px;height:22px;border-radius:50%;background:var(--pc);color:var(--card);font-size:12.5px;font-weight:700}'+
+  '.dbw-map p{margin:5px 0 0;font-size:13.5px;line-height:1.45}.dbw-map .af{color:var(--mute)}.dbw-map ol{list-style:none;margin:8px 0 0;padding:0}.dbw-map li{display:grid;grid-template-columns:20px minmax(0,1fr);gap:0 6px;margin:0;padding:6px 0;border-top:1px solid var(--line);font-size:13.5px;line-height:1.4}'+
+  '.dbw-map li>b{color:var(--mute);font-weight:600;text-align:right}.dbw-map li a{color:var(--acc);font-weight:600;text-decoration:none}.dbw-map li .q{color:var(--mute);display:block}.dbw-map .w{font-size:12px;border:1px solid var(--line);border-radius:99px;padding:0 7px;color:var(--mute);white-space:nowrap}.dbw-map li.cur{background:color-mix(in srgb,var(--pc) 12%,var(--card))}'+
+  '.dbw-t{margin:10px 0;min-width:0}.dbw-t .nm{font-size:13px;font-weight:700;margin:0 0 4px}.dbw-t .nm span{font-weight:400;color:var(--mute)}.dbw-t table{border-collapse:collapse;width:100%;margin:0;font-size:13px;line-height:1.35}.dbw-t th,.dbw-t td{border:1px solid var(--line);padding:4px 7px;text-align:left;vertical-align:top;overflow-wrap:break-word}.dbw-t th{background:var(--soft);font-weight:600;font-size:12.5px}'+
+  '.dbw-t .r{text-align:right}.dbw-t .null{color:var(--mute);font-style:italic}.dbw-t .lit>td,.dbw-t .rec.lit{background:color-mix(in srgb,var(--c1) 16%,var(--card))}.dbw-t .dim{opacity:.62}.dbw-t .gone>td,.dbw-t .rec.gone{text-decoration:line-through;color:var(--mute)}.dbw-t td.bad,.dbw-t .fld.bad{background:color-mix(in srgb,var(--bad) 24%,var(--card));font-weight:600}.dbw-t td.good,.dbw-t .fld.good{background:color-mix(in srgb,var(--good) 22%,var(--card));font-weight:600}'+
+  '.dbw-t .rec{border:1px solid var(--line);border-radius:8px;padding:6px 9px;margin:0 0 6px;font-size:13px;line-height:1.45;display:flex;flex-wrap:wrap;gap:1px 12px}.dbw-t .fld{min-width:0;overflow-wrap:anywhere;border-radius:4px}.dbw-t .fld i{font-style:normal;color:var(--mute);font-size:12px}.dbw-t .cap2{font-size:12.5px;color:var(--mute);margin:4px 0 0}'+
+  '.dbw-tl{display:grid;grid-template-columns:24px minmax(0,1fr) minmax(0,1fr);gap:4px 6px;margin:10px 0;font-size:13px;line-height:1.4}.dbw-tl .hd{font-weight:700;font-size:13px;padding:2px 8px;border-bottom:3px solid var(--sc)}.dbw-tl .no{color:var(--mute);font-weight:700;font-size:12.5px;text-align:right;padding-top:5px}.dbw-tl .st{border:1px solid var(--line);border-left:4px solid var(--sc);border-radius:8px;background:var(--card);padding:5px 8px;min-width:0;display:flex;flex-direction:column;gap:3px}'+
+  '.dbw-tl code{display:block;font-size:12px;line-height:1.4;white-space:pre-wrap;overflow-wrap:break-word;background:none;padding:0;border:0;color:var(--ink)}.dbw-tl .an{color:var(--mute);font-size:12.5px}.dbw-tl .an b{color:var(--ink)}.dbw-tl .er{color:var(--ink);font-size:12.5px;border-left:3px solid var(--bad);padding-left:6px}.dbw-tl .wt{flex:1 1 auto;min-height:26px;display:flex;align-items:center;justify-content:center;text-align:center;font-weight:600;font-size:12.5px;border-radius:5px;padding:2px 5px;background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--c5) 26%,var(--card)) 0 7px,color-mix(in srgb,var(--c5) 12%,var(--card)) 7px 14px)}.dbw-tl .off{visibility:hidden}'+
+  '.dbw-q{border:1px solid var(--line);border-radius:12px;background:var(--card);padding:10px 12px;margin:12px 0;min-width:0}.dbw-q textarea{display:block;width:100%;box-sizing:border-box;resize:vertical;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:8px 10px;white-space:pre-wrap}.dbw-q .bt{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}.dbw-q button{font:600 13px/1.2 inherit;font-family:inherit;color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:7px 13px;cursor:pointer}.dbw-q button.go{background:var(--acc2);border-color:var(--acc)}.dbw-q button:disabled{opacity:.55;cursor:default}'+
+  '.dbw-q .say{font-size:12.5px;color:var(--mute);line-height:1.45}.dbw-q .res{margin:8px 0 0}.dbw-q .eng{font-size:12.5px;font-weight:700;margin:8px 0 0}.dbw-q .er{border-left:3px solid var(--bad);padding:3px 8px;font-size:13px;margin:6px 0}.dbw-q .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:4px 16px}.dbw-q .ok{color:var(--ink);font-size:12.5px;border-left:3px solid var(--good);padding-left:8px}.dbw-q .no{color:var(--ink);font-size:12.5px;border-left:3px solid var(--c5);padding-left:8px}';
+  (document.head||document.documentElement).appendChild(st)}
+const tw=(s,fs)=>{let w=0;for(const c of String(s))w+=/[il.,'|! ]/.test(c)?.3:/[mwMW]/.test(c)?.86:/[A-Z0-9−+=_]/.test(c)?.62:.54;return w*(fs||12)};   // estimated text width
+const T=(x,y,s,o)=>{o=o||{};return '<text x="'+r1(x)+'" y="'+r1(y)+'" font-size="'+(o.fs||12)+'" fill="'+(o.fill||'var(--ink)')+'"'+(o.a?' text-anchor="'+o.a+'"':'')+(o.w?' font-weight="'+o.w+'"':'')+'>'+esc(s)+'</text>'};
+const svg=(w,h,b,label)=>'<svg class="dbw" viewBox="0 0 '+r1(w)+' '+r1(h)+'" width="'+r1(w)+'" height="'+r1(h)+'" role="img" aria-label="'+esc(label||'')+'" style="display:block;max-width:100%;margin:0 auto">'+b+'</svg>';
+
+// ---- the five parts on one line. o: {lesson | part, href: n => address of a part's first lesson}. On a narrow page the other parts keep only their number.
+function strip(o){style();o=o||{};const on=o.part||(o.lesson!==undefined&&partOf(o.lesson)?partOf(o.lesson).n:0);
+  return '<div class="dbw-sw"><ol class="dbw-s" aria-label="The five parts of the course">'+COURSE.parts.map(p=>{const i='<span class="n">'+p.n+'</span><span class="nm">'+esc(p.name)+'</span>',h=o.href&&o.href(p.n);
+    return '<li style="--pc:var(--c'+p.n+')"'+(p.n===on?' class="on" aria-current="true"':'')+' title="Part '+p.n+': '+esc(p.name)+'">'+(h?'<a href="'+esc(h)+'">'+i+'</a>':i)+'</li>'}).join('')+'</ol></div>'}
+// ---- the course map grouped by part: five cards and "Read last". o: {href: n => address, time: n => '25 min', lesson (the current one), part}
+function courseMap(o){style();o=o||{};const les=n=>{const l=COURSE.lessons[n],h=o.href&&o.href(n),t=o.time&&o.time(n);
+    return '<li'+(o.lesson===n?' class="cur"':'')+'><b>'+n+'</b><span>'+(h?'<a href="'+esc(h)+'">'+esc(l.title)+'</a>':'<strong>'+esc(l.title)+'</strong>')+(l.wider?' <span class="w">wider</span>':'')+(t?' <span class="w">'+esc(t)+'</span>':'')+'<span class="q">'+esc(l.question)+'</span></span></li>'};
+  return '<div class="dbw-map">'+COURSE.parts.map(p=>'<div class="pt'+(o.part===p.n?' on':'')+'" style="--pc:var(--c'+p.n+')"><h4><span class="dbw-no">'+p.n+'</span>'+esc(p.name)+'</h4><p>'+esc(p.question)+'</p><p class="af">After it you can '+esc(p.after)+'.</p><ol>'+p.lessons.map(les).join('')+'</ol></div>').join('')+
+    '<div class="pt" style="--pc:var(--mute)"><h4>Read last</h4><p>The whole course on one page, for coming back to.</p><ol>'+les(18)+'</ol></div></div>'}
+
+// ---- a table with marked rows and cells. o: {name (one of the small tables, or any title), columns, rows (default: that small table), cols: [names] to show only these (the drawing says which are left out),
+//      ids: [first-column values] to show only these rows, lit, dim, gone: [first-column values], bad, good: [[first-column value, column name]..], note, width}
+// Too narrow for the columns: every row becomes a block of "column value" pairs; nothing is dropped.
+function table(o){style();o=o||{};const s=small().tables[o.name]||{},C=o.columns||s.columns||[],R=(o.rows||s.rows||[]).filter(r=>!o.ids||o.ids.includes(r[0])),K=o.cols||C,ix=K.map(c=>{const i=C.indexOf(c);if(i<0)throw new Error('no column '+c);return i}),left=C.filter(c=>!K.includes(c)),has=(l,r)=>arr(l).includes(r[0]),mark=(l,r,c)=>(l||[]).some(q=>q[0]===r[0]&&q[1]===c);
+  const val=v=>v===null||v===undefined?'<span class="null">NULL</span>':esc(typeof v==='number'&&!Number.isInteger(v)?+v.toFixed(6):v),cls=r=>['lit','dim','gone'].filter(k=>has(o[k],r)).join(' '),cc=(r,c)=>mark(o.bad,r,c)?'bad':mark(o.good,r,c)?'good':'',numeric=i=>R.some(r=>typeof r[i]==='number')&&R.every(r=>r[i]===null||typeof r[i]==='number');
+  // the least width of a column: its longest word, but a long text wants at least 130 px
+  const least=ix.map((i,k)=>{const t=R.map(r=>String(r[i]===null?'NULL':r[i])),word=Math.max(tw(K[k],12.5)*1.06,...t.map(v=>Math.max(...v.split(/\s+/).map(w=>tw(w,13)*1.06))));return Math.max(word,Math.max(...t.map(v=>v.length),0)>30?130:0)+16}),fits=least.reduce((a,b)=>a+b,0)<=(o.width||360);
+  const head='<div class="nm">'+esc(o.title||o.name||'')+(left.length?' <span>(not shown: '+left.map(esc).join(', ')+')</span>':'')+'</div>',foot=o.note?'<div class="cap2">'+esc(o.note)+'</div>':'';
+  if(fits||!R.length)return '<div class="dbw-t">'+(o.name||o.title?head:'')+'<table'+(least.reduce((a,b)=>a+b,0)*1.6<(o.width||360)?' style="width:auto"':'')+'><thead><tr>'+K.map((c,k)=>'<th'+(numeric(ix[k])?' class="r"':'')+'>'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+R.map(r=>'<tr class="'+cls(r)+'">'+ix.map((i,k)=>'<td class="'+[numeric(i)?'r':'',cc(r,K[k])].filter(Boolean).join(' ')+'">'+val(r[i])+'</td>').join('')+'</tr>').join('')+'</tbody></table>'+foot+'</div>';
+  return '<div class="dbw-t">'+(o.name||o.title?head:'')+R.map(r=>'<div class="rec '+cls(r)+'">'+ix.map((i,k)=>'<span class="fld '+cc(r,K[k])+'"><i>'+esc(K[k])+'</i> '+val(r[i])+'</span>').join('')+'</div>').join('')+foot+'</div>'}
+
+// ---- a table's pages as squares, the ones read filled in. o: {total, read: [page numbers from 0] or 'all', width, max (squares at most, default 400), label, unit: 'page'}
+// With more pages than squares one square stands for many pages, and the line under it says so: a square is filled when at least one of its pages was read.
+function pages(o){style();o=o||{};const W=o.width||360,N=o.total||60,max=Math.min(o.max||400,N),per=Math.ceil(N/max),n=Math.ceil(N/per),all=o.read==='all',set=new Set(all?[]:(o.read||[]).map(p=>Math.floor(p/per))),count=all?N:new Set(o.read||[]).size,c=n<=60?22:n<=150?16:11,g=n<=60?4:2,cols=Math.min(n,Math.floor((W-4)/(c+g))),lines=Math.ceil(n/cols),y0=o.label?22:4;
+  let b=o.label?T(2,14,o.label,{fs:13,w:700}):'';for(let i=0;i<n;i++){const x=2+(i%cols)*(c+g),y=y0+Math.floor(i/cols)*(c+g),on=all||set.has(i);b+='<rect x="'+x+'" y="'+y+'" width="'+c+'" height="'+c+'" rx="'+(c>12?3:1.5)+'" fill="'+(on?'var(--c1)':'var(--soft)')+'" stroke="'+(on?'var(--c1)':'var(--dim)')+'"/>'}
+  const u=o.unit||'page',say=[num(count)+' of '+num(N)+' '+u+'s read'+(all?', all of them':'')];if(per>1)say.push('one square = '+num(per)+' '+u+'s'+(all?'':', filled if one of them was read'));let y=y0+lines*(c+g)+13;const one=say.join('; ');if(tw(one,12)<W-4)b+=T(2,y,one,{fill:'var(--mute)'});else say.forEach((s,i)=>{b+=T(2,y+i*16,s,{fill:'var(--mute)'});if(i)y+=16});
+  return svg(W,y+6,b,o.aria||(o.label?o.label+': ':'')+one)}
+
+// ---- two sessions, steps from top to bottom, one column each. o: {steps: a record of sessions.py (numbers.json, sessions.<name>.steps), names: {first: 'Request 1: 50 credits', ..}, upTo: show only the steps up to this one (a stepper), lit: step}
+function timeline(o){style();o=o||{};const S=o.steps||[],who=[...new Set(S.map(s=>s.session))].slice(0,2),up=o.upTo||S.length,col=['var(--c1)','var(--c4)'];
+  const ans=s=>s.error?'<div class="er">Error '+esc(s.code)+': '+esc(s.error)+'</div>':s.rows?'<div class="an">sees <b>'+esc(s.rows.length===1&&s.rows[0].length===1?(s.rows[0][0]===null?'NULL':s.rows[0][0]):s.rows.length?s.rows.map(r=>r.map(v=>v===null?'NULL':v).join(', ')).join('; '):'no rows')+'</b></div>':'<div class="an">'+esc(s.status||'')+'</div>';
+  let h='<div class="dbw-tl" role="group" aria-label="'+esc(o.label||'Two sessions, step by step')+'">'+'<div></div>'+who.map((w,i)=>'<div class="hd" style="--sc:'+col[i]+'">'+esc((o.names||{})[w]||w)+'</div>').join('');
+  for(const s of S){const i=who.indexOf(s.session),end=s['waits for']?(s['goes on at step']||S.length):s.step,off=s.step>up,done=end<=up;h+='<div class="no'+(off?' off':'')+'" style="grid-row:'+(s.step+1)+';grid-column:1">'+s.step+'</div>'+
+    '<div class="st'+(off?' off':'')+'" style="--sc:'+col[i]+';grid-column:'+(i+2)+';grid-row:'+(s.step+1)+' / '+(end+2)+(o.lit===s.step?';box-shadow:0 0 0 2px '+col[i]:'')+'"><code>'+esc(s.sql)+'</code>'+(s['waits for']?'<div class="wt">waits for '+esc(s['waits for'].map(w=>(o.names||{})[w]||w).join(' and '))+'</div>':'')+'<div class="'+(done?'':'off')+'">'+ans(s)+'</div></div>'}
+  return h+'</div>'}
+
+// ---- the live SQL box: SQLite in the page, a fresh copy of the small tables for every run. o: {sql, pg: the record of dbw.py's record() for the same sql, setup: SQL run first, rows: lines of the editor, auto: true runs it at once}
+// The engine is ../parts/31_js_sql_a_engine.js (sql.js, SQLite as WebAssembly) and starts at the first run. Without it the box shows PostgreSQL's recorded answer.
+let engine=null;
+function start(){return engine||(engine=new Promise((res,rej)=>{if(typeof root.initSqlJs!=='function'||!root.SQ_WASM_B64)return rej(new Error('the SQL engine is not on this page'));const b=atob(root.SQ_WASM_B64),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);
+  root.initSqlJs({wasmBinary:u}).then(SQL=>{const db=new SQL.Database();db.exec(small().sql);const bytes=db.export(),v=db.exec('SELECT sqlite_version()')[0].values[0][0];db.close();res({SQL,bytes,version:v})}).catch(rej)}))}
+// one statement at a time, like a terminal: [{sql, cols, rows, n} or {sql, changes} or {sql, error}] (after parts/31_js_sql_c_run.js)
+function runSql(db,text,cap){const out=[];let rest=text,guard=0;while(rest&&rest.trim()&&guard++<200){let it,failed=false;try{it=db.iterateStatements(rest)}catch(e){out.push({sql:rest.trim(),error:e.message});break}
+  while(true){let st;try{const n=it.next();if(n.done)break;st=n.value}catch(e){const m=it.getRemainingSQL?it.getRemainingSQL():rest,k=m.indexOf(';');out.push({sql:(k<0?m:m.slice(0,k+1)).trim(),error:e.message});rest=k<0?'':m.slice(k+1);failed=true;break}
+    const r={sql:st.getSQL().trim()};try{const c=st.getColumnNames();if(c.length){let n=0;const rows=[];while(st.step()){if(n<(cap||200))rows.push(st.get());n++}Object.assign(r,{cols:c,rows,n})}else{st.step();r.changes=/^\s*(insert|update|delete|replace)/i.test(r.sql.replace(/^(\s*--[^\n]*\n)+/,''))?db.getRowsModified():null}}catch(e){r.error=e.message}try{st.free()}catch(e){}out.push(r)}
+  if(!failed)rest=''}return out}
+const eq=(a,b)=>typeof a==='number'&&typeof b==='number'?Math.abs(a-b)<1e-9:a===b,sameResult=(a,b)=>!!a.error===!!b.error&&(a.error||!!a.cols===!!b.cols&&(!a.cols||a.n===b.n&&a.rows.every((r,i)=>r.every((v,j)=>eq(v,b.rows[i][j])))));
+async function runFresh(sql,setup){const E=await start(),db=new E.SQL.Database(E.bytes);try{db.exec('PRAGMA foreign_keys = ON');if(setup)db.exec(setup);return runSql(db,sql)}finally{db.close()}}
+function sqlBox(el,o){style();o=o||{};const sql=o.sql||'SELECT * FROM messages;',lines=o.rows||sql.split('\n').length+1;el.innerHTML='<div class="dbw-q"><textarea rows="'+lines+'" spellcheck="false" autocapitalize="off" autocorrect="off" aria-label="SQL"></textarea><div class="bt"><button class="go" type="button">Run</button><button class="rs" type="button">Reset</button><span class="say">SQLite, running in your browser. Every run starts from fresh tables.</span></div><div class="res" aria-live="polite"></div></div>';
+  const $=s=>el.querySelector(s),ta=$('textarea'),out=$('.res');ta.value=sql;const fit=()=>{ta.style.height='auto';if(ta.scrollHeight)ta.style.height=ta.scrollHeight+4+'px'};fit();
+  const width=()=>Math.max(200,out.clientWidth),show=(L,w)=>L.map(r=>r.error?'<div class="er">Error: '+esc(r.error)+'</div>':r.cols?table({columns:r.cols,rows:r.rows,width:w})+'<div class="say">'+num(r.n)+(r.n===1?' row':' rows')+(r.n>r.rows.length?', the first '+r.rows.length+' shown':'')+'</div>':r.changes===null||r.changes===undefined?(r.status?'<div class="say">'+esc(r.status)+'</div>':''):'<div class="say">'+num(r.changes)+(r.changes===1?' row':' rows')+' changed</div>').join('');
+  const go=async()=>{fit();const text=ta.value,pg=text.trim()===sql.trim()&&o.pg;let live;$('.go').disabled=true;try{live=await runFresh(text,o.setup)}catch(e){out.innerHTML='<div class="er">The live box could not start: '+esc(e.message)+'.</div>'+(pg?'<div class="eng">PostgreSQL 18.7, recorded</div>'+show(pg,width()):'');$('.go').disabled=false;return}
+    const ok=pg&&live.length===pg.length&&live.every((r,i)=>sameResult(r,pg[i]));out.innerHTML=!pg?show(live,width()):ok?show(live,width())+'<div class="ok">PostgreSQL 18.7 gave the same.</div>':(()=>{const w=width()>=616?width()/2-8:width();return '<div class="no">SQLite and PostgreSQL differ here.</div><div class="two"><div><div class="eng">SQLite, live</div>'+show(live,w)+'</div><div><div class="eng">PostgreSQL 18.7, recorded</div>'+show(pg,w)+'</div></div>'})();$('.go').disabled=false};
+  $('.go').onclick=go;$('.rs').onclick=()=>{ta.value=sql;fit();out.innerHTML=''};ta.oninput=fit;ta.onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();go()}};el.runSql=go;return o.auto?go():undefined}
+
+const KIND={strip,courseMap,table,pages,timeline};
+const draw=(el,kind,o)=>{o=Object.assign({},o);if(!o.width){let e=el;while(e&&!e.clientWidth)e=e.parentElement;const cs=e&&typeof getComputedStyle!=='undefined'?getComputedStyle(e):null;o.width=e?Math.floor(e.clientWidth-(cs?parseFloat(cs.paddingLeft)+parseFloat(cs.paddingRight):0)):360}el.innerHTML=KIND[kind](o);return el};
+root.DBW=Object.assign({COURSE,partOf,place,style,draw,svg,text:T,textWidth:tw,num,small,start,runSql,runFresh,sqlBox},KIND);
+})(typeof window!=='undefined'?window:globalThis);
+</script>
+<script>/* 21_js_rd_common.js */
+// ---- Reading tab: shared helpers and the step-animation controller (play, pause, step, scrub, speed). Copied from the explainer-page skill templates ----
+// Every 2D animation uses RD.anim. It plays by itself once at least half of its card is on screen in the visible tab (2026-11-06),
+// pauses off screen and resumes on return, stops for good when the reader takes a control or it reaches its last step, and never moves by itself under reduced motion.
+window.RD=(function(){
+  const RM=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const stat=(k,v,d)=>'<div class="stat"><div class="k">'+k+'</div><div class="v">'+v+'</div><div class="d">'+(d||'')+'</div></div>';
+  const onRender=f=>{(window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER['t-read']=window.TAB_RENDER['t-read']||[]).push(f)};
+  // o: {card, ctl (element id), n (number of steps), draw(i), ms (time on each step, default 3600 so its caption can be read), label, list (id of the ol.sx step list on the left), auto (false: a widget, never autoplays), start (the step it opens on)}
+  function anim(o){
+    const card=document.getElementById(o.card),ctl=document.getElementById(o.ctl);
+    const st={i:o.start||0,n:o.n,play:false,timer:0,vis:false,started:false,spd:1,user:false,ended:false};
+    const pid=o.ctl+'-';
+    ctl.innerHTML='<button id="'+pid+'b" aria-label="Previous step" title="Previous step">&#9664;&#9664;</button>'+
+      '<button id="'+pid+'p" class="an-play" aria-label="Play">&#9654; Play</button>'+
+      '<button id="'+pid+'f" aria-label="Next step" title="Next step">&#9654;&#9654;</button>'+
+      '<input type="range" id="'+pid+'s" min="0" max="'+(st.n-1)+'" value="0" step="1" aria-label="'+(o.label||'Step')+'">'+
+      '<label class="small">Speed <select id="'+pid+'v"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label>';
+    const $=s=>document.getElementById(pid+s);
+    // fwd: the step moved forward by one, so marks drawn with class rd-new ease in (CSS) and the caption fades in
+    // the step list on the left: one item per step, the current one marked, a click jumps to it (and stops autoplay)
+    function bindList(id){const L=id&&document.getElementById(id);st.lis=L?[...L.children]:[];
+      st.lis.forEach((li,i)=>{li.tabIndex=0;li.setAttribute('role','button');const j=()=>{st.user=true;setPlay(false);st.i=i;show()};li.onclick=j;li.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();j()}}})}
+    function show(fwd){const sc=$('s');sc.max=st.n-1;sc.value=st.i;(st.lis||[]).forEach((li,i)=>{li.classList.toggle('on',i===st.i);li.classList.toggle('done',i<st.i);if(i===st.i)li.setAttribute('aria-current','step');else li.removeAttribute('aria-current')});card.classList.toggle('rd-fwd',!!fwd);o.draw(st.i);
+      if(fwd&&!RM)card.querySelectorAll('.an-cap').forEach(c=>{c.classList.remove('rd-fade');void c.offsetWidth;c.classList.add('rd-fade')})}
+    const live=()=>st.vis&&!document.hidden&&card.offsetParent!==null;
+    function tick(){st.timer=0;if(!st.play||!live())return;
+      if(st.i>=st.n-1){st.ended=true;setPlay(false);return}st.i++;show(true);if(st.i>=st.n-1){st.ended=true;setPlay(false);return}
+      st.timer=setTimeout(tick,(o.ms||3600)/st.spd)}
+    function kick(){if(st.play&&live()&&!st.timer)st.timer=setTimeout(tick,(o.ms||3600)/st.spd);else if(!live()&&st.timer){clearTimeout(st.timer);st.timer=0}}
+    function setPlay(p){st.play=p;$('p').innerHTML=p?'&#10073;&#10073; Pause':'&#9654; Play';$('p').setAttribute('aria-label',p?'Pause':'Play');
+      if(!p&&st.timer){clearTimeout(st.timer);st.timer=0}if(p&&st.i>=st.n-1){st.i=0;show()}kick()}
+    $('p').addEventListener('click',()=>{st.user=true;setPlay(!st.play)});
+    $('f').addEventListener('click',()=>{st.user=true;setPlay(false);const m=st.i<st.n-1;st.i=Math.min(st.n-1,st.i+1);show(m)});
+    $('b').addEventListener('click',()=>{st.user=true;setPlay(false);st.i=Math.max(0,st.i-1);show()});
+    $('s').addEventListener('input',e=>{st.user=true;setPlay(false);st.i=+e.target.value;show()});
+    $('v').addEventListener('change',e=>{st.spd=+e.target.value});
+    // autoplay on view: once at least half the card is visible, unless the reader has taken a control or it has finished
+    // o.auto===false makes it a widget the reader drives (the long-replay rule, case b): it never plays by itself
+    function auto(){if(o.auto!==false&&!RM&&!st.user&&!st.ended&&!st.play&&live())setPlay(true)}
+    if('IntersectionObserver' in window){new IntersectionObserver(es=>{const e=es[es.length-1];st.vis=e.isIntersecting&&(e.intersectionRatio>=.5||e.intersectionRect.height>=innerHeight*.5);
+      if(st.vis)auto();kick()},{threshold:[0,.25,.5,.75]}).observe(card)}else st.vis=true;
+    bindList(o.list);
+    document.addEventListener('visibilitychange',kick);
+    onRender(()=>{show();kick()});
+    show();
+    return {
+      // restart from step 0 with a new step count (used when a mode toggle changes the sequence)
+      // a mode toggle: restart from step 0 with a new step count (and optionally a new step list) and replay, the one exception to "stops for good"
+      reset(n,list){setPlay(false);st.n=n;st.i=0;st.ended=false;st.user=false;if(list)bindList(list);show();auto()},
+      // jump to a step; pass byCode=true when page code (not the reader) moves it, so autoplay is not switched off
+      go(i,byCode){if(!byCode)st.user=true;setPlay(false);st.i=Math.max(0,Math.min(st.n-1,i));show()},
+      redraw(){card.classList.remove('rd-fwd');o.draw(st.i)},
+      play(){if(!RM)setPlay(true)},
+      get i(){return st.i}, get n(){return st.n}
+    };
+  }
+  // width available inside an element (falls back when the tab is hidden)
+  const width=el=>{const w=el&&el.clientWidth;return w&&w>40?w:Math.max(280,Math.min(860,(document.documentElement.clientWidth||900)-60))};
+  // tab links inside HTML written by a script (99_js_tabs.js only binds the links present at load)
+  function tabLinks(el){el.addEventListener('click',e=>{const a=e.target.closest('a[data-tab]');if(!a)return;e.preventDefault();
+    const b=document.querySelector('#tabs button[data-t="'+a.dataset.tab+'"]');if(b){b.click();document.getElementById('tabs').scrollIntoView({block:'start'})}})}
+  return {RM,esc,stat,anim,onRender,width,tabLinks};
+})();
+RD.onResize=f=>{let t=0;addEventListener('resize',()=>{const r=document.getElementById('t-read');if(!r||r.hidden||r.offsetParent===null)return;clearTimeout(t);t=setTimeout(f,60)})};
+RD.svg=(w,h,body,label)=>'<svg viewBox="0 0 '+w+' '+h+'" width="'+w+'" height="'+h+'" role="img" aria-label="'+(label||'')+'">'+body+'</svg>';
+RD.t=(x,y,s,o)=>{o=o||{};return '<text x="'+x+'" y="'+y+'"'+(o.a?' text-anchor="'+o.a+'"':'')+' font-size="'+(o.fs||12)+'"'+(o.fill?' fill="'+o.fill+'"':'')+(o.w?' font-weight="'+o.w+'"':'')+'>'+s+'</text>'};
+// segmented buttons: el contains <button data-m>; calls f(value)
+RD.seg=(el,f)=>el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;el.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));f(b.dataset.m)});
+// section nav highlight
+(function(){const nav=document.getElementById('wl-anav');if(!nav||!('IntersectionObserver' in window))return;
+  const links=[...nav.querySelectorAll('a')];const map={};links.forEach(a=>map[a.getAttribute('href').slice(1)]=a);
+  const io=new IntersectionObserver(es=>{es.forEach(en=>{if(en.isIntersecting){links.forEach(a=>a.classList.remove('cur'));const a=map[en.target.id];if(a){a.classList.add('cur');nav.scrollLeft=Math.max(0,a.offsetLeft-40)}}})},{rootMargin:'-45% 0px -50% 0px'});
+  Object.keys(map).forEach(id=>{const s=document.getElementById(id);if(s)io.observe(s)});})();
+</script>
+<script>/* 50_js_wl_data.js */
+// written by lesson7/build_data.py from lesson7/l7.json (recorded on PostgreSQL 18.7); do not edit by hand
+window.WLD={"records":[[0,72],[72,136],[136,208],[208,248]],"old":[-488,-424,-352],"dead":[-488,-424,208],"now":[72,136,208],"pile":[[21000,3909],[22000,4228],[23000,5714],[24000,5450],[25000,1296],[26000,4581],[27000,1984],[28000,1088],[29000,5929],[30000,657]],"replay":[3.2,0.8,0.2]};
+</script>
+<script>/* 51_js_wl_figs.js */
+// The figures of lesson 7, 2D, from 50_js_wl_data.js (WLD, measured) and the course's shared drawings (DBW).
+(function(){
+  if(!window.DBW||!window.RD||!window.WLD)return;const $=id=>document.getElementById(id),T=DBW.text,D=window.WLD,B='var(--c1)',O='var(--c2)',M='var(--mute)',S='var(--soft)',L='var(--line)',G='var(--good)',X='var(--bad)',C='var(--card)',r1=x=>Math.round(x*10)/10;
+  $('wl-strip').innerHTML=DBW.strip({lesson:7});$('wl-place').textContent=DBW.place(7);
+  const mix=(c,p)=>'color-mix(in srgb,'+c+' '+p+'%,var(--card))';
+  const rect=(x,y,w,h,f,s,o)=>{o=o||{};return '<rect x="'+r1(x)+'" y="'+r1(y)+'" width="'+r1(Math.max(0,w))+'" height="'+r1(h)+'" rx="'+(o.rx===undefined?5:o.rx)+'" fill="'+f+'" stroke="'+(s||'none')+'" stroke-width="'+(o.sw||1)+'"'+(o.d?' stroke-dasharray="4 4"':'')+(o.c?' class="'+o.c+'"':'')+'/>'};
+  const line=(x1,y1,x2,y2,c,w,d)=>'<line x1="'+r1(x1)+'" y1="'+r1(y1)+'" x2="'+r1(x2)+'" y2="'+r1(y2)+'" stroke="'+c+'" stroke-width="'+(w||1)+'"'+(d?' stroke-dasharray="5 4"':'')+'/>';
+  const arrow=(x,y1,y2,c)=>{const s=y2>y1?1:-1;return '<g class="rd-new">'+line(x,y1,x,y2-6*s,c,2.5)+'<path d="M'+(x-6)+' '+(y2-8*s)+' L'+(x+6)+' '+(y2-8*s)+' L'+x+' '+y2+' Z" fill="'+c+'"/></g>'};
+  const stat=[],fig=(id,f)=>{const el=$(id);if(el)stat.push(()=>{el.innerHTML=f(RD.width(el))})};
+  const neg=n=>String(n).replace('-','−');
+
+  // ---- the lesson's drawing: memory above, disk below. s: {dead, mem:[1 = changed], mpos, dsk:[1 = new], dpos, ml: records in the memory's log, dl: records in the log on the disk, lit: page, rec: record, up: page read, down: 'log', say, ans}
+  const N=['charges','its index','credits'],OLD=['replies 2, 5','keys 2, 5','Karim: 90'],NEW=['replies 2, 5, 8','keys 2, 5, 8','Karim: 58'],R=['INSERT','index','UPDATE','COMMIT'],END=D.records.map(r=>r[1]);
+  function scene(W,s){const g=8,p=8,bw=(W-2*p-2*g)/3,bh=62,fs=W<400?11.5:12.5;let b='';const zone=(y,h,t,dead)=>rect(.5,y+.5,W-1,h,dead?S:mix('var(--c1)',4),L,{rx:10,d:dead})+T(p+2,y+17,t,{fs:12.5,w:700});
+    const box=(i,y,nw,pos,dirty,lit,skip)=>{const x=p+i*(bw+g),f=dirty?mix(O,26):nw?mix(B,20):C,st=lit?(skip?M:O):dirty?O:nw?B:'var(--dim)';return rect(x,y,bw,bh,f,st,{sw:lit?2.5:1.2})+T(x+bw/2,y+16,N[i],{a:'middle',fs,w:600})+T(x+bw/2,y+33,(nw?NEW:OLD)[i],{a:'middle',fs})+T(x+bw/2,y+51,(W<400?'at ':'position ')+neg(pos),{a:'middle',fs:11.5,fill:M})};
+    const strip=(y,n,c,lit,t)=>{const x0=p,w=W-2*p,k=w/END[3];let q=T(p+2,y-6,t,{fs:12,fill:M})+rect(x0,y,w,26,C,L,{d:1});for(let i=0;i<n;i++){const a=x0+D.records[i][0]*k,e=x0+END[i]*k;q+=rect(a+1,y+1,e-a-2,24,lit===i?mix(c,45):mix(c,24),lit===i?(c===O?O:'var(--ink)'):c,{rx:4,sw:lit===i?2.5:1,c:lit===i?'rd-new':''})+T((a+e)/2,y+17,R[i],{a:'middle',fs:W<400?11:12,w:600})+T(e-(i===3?1:0),y+39,END[i],{a:i===3?'end':'middle',fs:11,fill:M})}return q};
+    const mh=166,dy=mh+22,dh=166,H=dy+dh+30;
+    b+=zone(0,mh,"The server's memory",s.dead);
+    if(s.dead)b+=T(W/2,mh/2+8,'empty: the server was killed',{a:'middle',fs:13,fill:M});
+    else{for(let i=0;i<3;i++)if(!s.loaded||s.loaded>i)b+=box(i,26,s.mem[i],s.mpos[i],s.mem[i]&&!s.dsk[i],s.lit===i,s.skip);else b+=rect(p+i*(bw+g),26,bw,bh,'none',L,{d:1})+T(p+i*(bw+g)+bw/2,26+bh/2+4,'not read yet',{a:'middle',fs:11.5,fill:M});
+      if(!s.loaded)b+=strip(114,s.ml,O,s.rec,'log, still in memory');}
+    b+=zone(dy,dh,'The disk');if(s.up!==undefined)b+=arrow(p+s.up*(bw+g)+bw*[.72,.35,.3][s.up],dy+94,26+bh+4,M);if(s.note)b+=rect(p,106,DBW.textWidth(s.note,12.5)*1.08+14,26,C,L,{rx:6})+T(p+7,123,s.note,{fs:12.5,w:600});b+=strip(dy+44,s.dl,B,s.read,'log file');for(let i=0;i<3;i++)b+=box(i,dy+96,s.dsk[i],s.dpos[i],false,false);
+    if(s.down)b+=arrow(W/2,mh-6,dy+22,B);
+    if(s.say)b+=rect(.5,dy+dh+6,W-1,24,mix(s.ok?G:M,16),s.ok?G:L,{rx:7,c:'rd-new'})+T(W/2,dy+dh+22,s.say,{a:'middle',fs:W<400?11.5:12.5,w:600});
+    return DBW.svg(W,H,b,"The server's memory above and the disk below: three pages and the log in both. "+(s.say||''))}
+  const o=D.old,n=D.now,z=[0,0,0],base={mem:z,dsk:z,mpos:o,dpos:o,ml:0,dl:0};
+  const A=[{...base,say:'nothing has changed yet'},{...base,mem:[1,1,0],mpos:[n[0],n[1],o[2]],ml:2,rec:1,say:'two pages changed, two records made'},{...base,mem:[1,1,1],mpos:n,ml:3,rec:2,say:'three pages, three records, nothing on the disk'}];
+  const Bs=[{...base,mem:[1,1,1],mpos:n,ml:4,rec:3,say:'the program waits for its answer'},{...base,mem:[1,1,1],mpos:n,ml:4,dl:4,down:1,say:'248 bytes to the disk, and wait'},{...base,mem:[1,1,1],mpos:n,ml:4,dl:4,ok:1,say:'the server answers: COMMIT'}];
+  const af={...base,dsk:[0,0,1],dpos:D.dead,dl:4,ml:0};
+  const Cs=[{...af,dead:1,say:'what the disk holds after the kill'},{...af,mem:[1,0,1],mpos:[n[0],o[1],n[2]],loaded:1,lit:0,up:0,read:0,note:'−488 is smaller than 72: make the change',say:'record 1 of 4'},{...af,mem:[1,1,1],mpos:n,loaded:2,lit:1,up:1,read:1,note:'−424 is smaller than 136: make the change',say:'record 2 of 4'},{...af,mem:[1,1,1],mpos:n,loaded:3,lit:2,skip:1,up:2,read:2,note:'208 is not smaller than 208: skip',say:'record 3 of 4'},{...af,mem:[1,1,1],mpos:n,loaded:3,read:3,note:'COMMIT is in the log: the transaction counts',ok:1,say:'the end of the log: open for users'}];
+  const play=(k,L2,label)=>{if(!$('wl-fig-'+k))return;const el=$('wl-dr-'+k),a=RD.anim({card:'wl-fig-'+k,ctl:'wl-ctl-'+k,n:L2.length,draw:i=>{el.innerHTML=scene(RD.width(el),L2[i])},ms:4600,label,list:'wl-sx-'+k});RD.onResize(()=>a.redraw())};
+  play('a',A,'Step of the change');play('b',Bs,'Step of the commit');play('c',Cs,'Step of the recovery');
+
+  // ---- the puzzle: 1,000 answers above, nine pages of zeros below
+  fig('wl-puz',W=>{const c=Math.min(54,(W-8*6-4)/9),w=9*c+8*6;let b=T(2,16,'The program holds',{fs:12.5,fill:M})+rect(.5,24.5,W-1,46,mix(G,16),G,{rx:9})+T(W/2,53,'1,000 answers: COMMIT',{a:'middle',fs:17,w:700});
+    b+=T(2,100,"The table's file holds",{fs:12.5,fill:M});for(let i=0;i<9;i++){const x=1+i*(c+6);b+=rect(x,108,c,c*1.25,S,'var(--dim)',{rx:4});for(let k=0;k<3;k++)b+=T(x+c/2,108+c*1.25*(.32+k*.25),c>40?'0 0 0':'0 0',{a:'middle',fs:11.5,fill:M})}
+    return DBW.svg(W,108+c*1.25+30,b+T(1+w/2,108+c*1.25+20,'9 pages, 73,728 bytes, every one of them zero',{a:'middle',fs:12.5}),'1,000 commits were answered; the table file has 9 pages of zeros')});
+  // ---- three pages in three files
+  fig('wl-three',W=>{const F=[['charges',[[.86,'8, 2, 32']]],['index on charges',[[.62,'8']]],['credits',[[.74,'58']]]],h=34;let b='';F.forEach(([t,m],i)=>{const y=i*78;b+=T(1,y+14,'one page of '+t,{fs:12.5,w:600})+T(W-1,y+14,'8,192 bytes',{a:'end',fs:12,fill:M})+rect(.5,y+22,W-1,h,S,'var(--dim)',{rx:4});
+      m.forEach(([p,s])=>{const w=DBW.textWidth(s,12)+12;b+=rect(p*W-w/2,y+24,w,h-4,mix(O,45),O,{rx:3})+T(p*W,y+22+h/2+4,s,{a:'middle',fs:12,w:700})})});return DBW.svg(W,3*78+18,b+T(1,3*78+8,'to write: 24,576 bytes; new: 16 bytes',{fs:12.5,w:600}),'Three pages of 8,192 bytes in three files; only 16 bytes are new')});
+  // ---- checkpoints on the way
+  fig('wl-ck',W=>{const r=[[0,'no checkpoint on the way'],[3,'3 checkpoints'],[19,'19 checkpoints']];let b='';r.forEach(([k,t],i)=>{const y=i*76,w=W-14,s=w/(k+1);b+=T(1,y+14,t,{fs:12.5,w:600})+T(W-1,y+14,'to read: '+D.replay[i].toFixed(1)+' MB',{a:'end',fs:12.5,w:600,fill:'var(--ink)'})+rect(1,y+22,w,26,S,L,{rx:0})+rect(1+k*s,y+22,s,26,mix(B,55),B,{rx:0});
+      for(let j=0;j<=k;j++)b+=line(1+j*s,y+18,1+j*s,y+52,'var(--ink)',j?1.6:2.4);b+=line(w+2,y+25,w+12,y+45,'var(--ink)',3)+line(w+12,y+25,w+2,y+45,'var(--ink)',3)});
+    return DBW.svg(W,3*76+12,b+T(1,3*76+2,'start of the work',{fs:12,fill:M})+T(W-1,3*76+2,'killed',{a:'end',fs:12,w:600}),'Three runs with 0, 3 and 19 checkpoints on the way; after the kill only the log since the last checkpoint is read')});
+  // ---- a torn page
+  fig('wl-torn',W=>{const c=(W-2)/8,h=34;let b='';const pg=(y,t,k)=>{b+=T(1,y+14,t,{fs:12.5,w:600});for(let i=0;i<16;i++){const nw=i<k;b+=rect(1+(i%8)*c,y+22+Math.floor(i/8)*(h+3),c-3,h,nw?mix(B,30):S,nw?B:'var(--dim)',{rx:3})+T(1+(i%8)*c+(c-3)/2,y+22+Math.floor(i/8)*(h+3)+h/2+4,i===0?(nw?'208':'−352'):nw?'new':'old',{a:'middle',fs:i===0?12:11.5,w:i===0?700:400})}};
+    pg(0,'in the file, before',0);pg(112,'the power fails after 6 of 16 pieces',6);pg(224,'after recovery, from the copy in the log',16);return DBW.svg(W,330,b,'A page of 16 pieces: all old; then six new and ten old, with the position in the first piece saying 208; then all new after recovery from the full-page image')});
+  // ---- group commit
+  fig('wl-grp',W=>{const x0=62,w=W-x0-4,f=w/4.4,rows=[['A',0],['B',0],['C',1],['D',1]],y=i=>46+i*40;let b=T(1,20,'flush',{fs:12.5,w:600});
+    for(let k=0;k<4;k++)b+=rect(x0+k*f+2,4,f-4,24,mix(B,28),B,{rx:5})+T(x0+k*f+f/2,20,(W>420?'flush ':'')+(k+1),{a:'middle',fs:12,w:600});
+    b+='<defs><pattern id="wl-hat" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="7" height="7" fill="'+mix('var(--c5)',14)+'"/><rect width="3" height="7" fill="'+mix('var(--c5)',38)+'"/></pattern></defs>';
+    rows.forEach(([n1,g],i)=>{b+=T(1,y(i)+17,'client '+n1,{fs:12.5,w:600});for(let k=g;k<4;k+=2){const st=x0+k*f-(k?f*.72:0),en=x0+(k+1)*f;b+=rect(st+2,y(i),en-st-4,24,'url(#wl-hat)','var(--c5)',{rx:4})+'<circle cx="'+r1(en+2)+'" cy="'+(y(i)+12)+'" r="6" fill="'+G+'"/>'}});
+    const yb=y(4)+6;b+='<circle cx="8" cy="'+(yb+4)+'" r="6" fill="'+G+'"/>'+T(20,yb+8,'answered; the client sends its next transaction at once',{fs:12});return DBW.svg(W,yb+18,b,'Clients A and B share flushes 1 and 3, clients C and D share flushes 2 and 4')});
+  // ---- the lost end of the log, ten runs
+  fig('wl-asy',W=>{const x0=56,w=W-x0-1,z=7000,h=24;let b=T(1,14,'killed after',{fs:12.5,w:600})+T(W-1,14,'the last answer',{a:'end',fs:12.5,w:600});const lx=x0+w*(1-1048576/169/z);
+    D.pile.forEach(([n,l],i)=>{const y=24+i*30,k=w*(1-l/z);b+=T(1,y+17,n.toLocaleString('en-GB'),{fs:12.5})+rect(x0,y,k,h,mix(B,40),B,{rx:0})+rect(x0+k,y,w-k,h,mix(M,30),M,{rx:0})+T(w-k<70?x0+k-6:x0+k+(w-k)/2,y+16.5,l.toLocaleString('en-GB')+' lost',{a:w-k<70?'end':'middle',fs:12,w:600})});
+    const H=24+300;b+=line(lx,20,lx,H+2,'var(--ink)',1.6,1)+T(lx,H+17,'1 MB of log before the end',{fs:12,fill:M});
+    return DBW.svg(W,H+24,b,'Ten runs, killed after 21,000 to 30,000 transactions: '+D.pile.map(r=>r[1]).join(', ')+' lost, always the last ones')});
+
+  const all=()=>stat.forEach(f=>f());all();RD.onRender(all);RD.onResize(all);
+})();
+</script>
+<script>/* 99_js_tabs.js */
+// ---- Tabs ---- (storage key wl-tab: this page remembers its own last tab)
+(function(){
+  const bar=document.getElementById('tabs');const btns=[...bar.querySelectorAll('button')];
+  const shown={};
+  function show(id,save){
+    btns.forEach(b=>b.setAttribute('aria-selected',b.dataset.t===id?'true':'false'));
+    document.querySelectorAll('.tab').forEach(t=>{t.hidden=t.id!==id});
+    // charts in a newly shown tab measure their width now
+    (window.TAB_RENDER&&window.TAB_RENDER[id]||[]).forEach(f=>{try{f()}catch(e){}});
+    shown[id]=1;dispatchEvent(new Event('resize'));
+    if(save){try{localStorage.setItem('wl-tab',id)}catch(e){}}
+  }
+  btns.forEach(b=>b.addEventListener('click',()=>show(b.dataset.t,true)));
+  bar.addEventListener('keydown',e=>{const i=btns.findIndex(b=>b.getAttribute('aria-selected')==='true');
+    if(e.key==='ArrowRight'||e.key==='ArrowLeft'){const n=btns[(i+(e.key==='ArrowRight'?1:btns.length-1))%btns.length];n.focus();show(n.dataset.t,true)}});
+  // links inside the reading tab that point at other tabs
+  document.querySelectorAll('a[data-tab]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();show(a.dataset.tab,true);const to=a.dataset.to&&document.getElementById(a.dataset.to);(to||bar).scrollIntoView({block:'start'})}));
+  let to=null,start='t-read';try{const v=localStorage.getItem('wl-tab');if(v&&document.getElementById(v))start=v}catch(e){}
+  // a link may name a tab in the URL (page/#t-kv): open it
+  try{const h=decodeURIComponent(location.hash.slice(1));const t=h&&document.getElementById(h);
+    // or any element inside a tab (page/#rd-eq): open that tab and go there
+    if(t){const p=t.closest('.tab');if(p){start=p.id;if(p!==t)to=t}}}catch(e){}
+  show(start,false);if(to)to.scrollIntoView({block:'start'});
+})();
+</script>
+</div></body></html>

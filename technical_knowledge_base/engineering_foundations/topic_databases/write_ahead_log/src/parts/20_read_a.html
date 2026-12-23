@@ -1,0 +1,108 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="wl-nav">
+<a href="#wl-start">Start</a><a href="#wl-dirty">1 The dirty page</a><a href="#wl-log">2 The write-ahead log</a><a href="#wl-commit">3 Commit</a><a href="#wl-rec">4 Recovery</a><a href="#wl-ckpt">5 The checkpoint</a><a href="#wl-fpi">6 The full-page image</a><a href="#wl-group">7 Group commit</a><a href="#wl-async">8 Asynchronous commit</a><a href="#wl-real">In a real system</a><a href="#wl-end">Summary</a><a href="#wl-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="wl-start">
+<h2>1,000 answers, and nothing in the file</h2>
+<p><b>Where we are.</b> The lessons before this one were about finding rows. This one is about keeping them. Lesson 0 made a promise and left it open: when a database has told you "done", the change stays, also after a crash. "Done" is its answer to <code>COMMIT</code>, the word that ends a <b>transaction</b>, a group of changes that count as one.</p>
+<p><b>The puzzle.</b> We tested the promise on PostgreSQL 18.7:</p>
+<ol>
+<li>We made a new, empty table called <code>notes</code>.</li>
+<li>One program added 1,000 rows, one after the other. Each was a transaction of its own, and the program sent the next one only after the server had answered. It got 1,000 answers.</li>
+<li>A second program had opened a transaction before that and added 500 rows. It never sent COMMIT.</li>
+<li>Then we killed the server. All its processes ended at once, with no time to tidy up.</li>
+<li>While it was dead, we opened the table's file with a small program of our own and looked for the rows.</li>
+<li>We started the server again and counted.</li>
+</ol>
+<div class="tw"><table class="wl-t"><thead><tr><th>where we counted</th><th class="n">rows of the first program<br>(committed)</th><th class="n">rows of the second<br>(never committed)</th></tr></thead><tbody>
+<tr><td>in the table's file, server dead</td><td class="n">0</td><td class="n">0</td></tr>
+<tr class="on"><td>with SELECT, after the restart</td><td class="n">1,000</td><td class="n">0</td></tr>
+</tbody></table></div>
+<p>The file was not missing. It had 9 pages (a <b>page</b> is a block of 8,192 bytes, the piece in which PostgreSQL reads and writes a table), and every byte in them was zero. So the server had said "done" 1,000 times while the table's file held nothing. <b>Where were the 1,000 rows? And how did the server know that the other 500 must not count?</b></p>
+<p><b>At the end you can</b> say what survives a crash and why, read what a server prints when it recovers, explain what decides how long that takes, and choose when a program may stop waiting for the <b>disk</b>, the storage that keeps its content without power.</p>
+<nav class="wl-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#wl-dirty">The dirty page</a></li><li><a href="#wl-log">The write-ahead log</a></li><li><a href="#wl-commit">Commit</a></li><li><a href="#wl-rec">Recovery</a></li><li><a href="#wl-ckpt">The checkpoint</a></li><li><a href="#wl-fpi">The full-page image</a></li><li><a href="#wl-group">Group commit</a></li><li><a href="#wl-async">Asynchronous commit</a></li></ol></nav>
+<p class="small">You need the transaction ({{lesson 0|n:3cd5c17b0d0d815d8841ec845f5f3324}}) and the page and the server's memory ({{lesson 4|n:3cd5c17b0d0d8102bc1fd11b22606e1a}}); both come back in a sentence. "Check yourself" and "Why?" boxes are optional. 1 kB is 1,000 bytes here and 1 MB is 1,000,000.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="wl-ttl">The server is dead: 1,000 rows were promised, the file has none</div>
+<div class="wl-fig" id="wl-puz"></div>
+<p class="wl-cap">Bottom: the table's file, page by page, as we read it while the server was dead. When a table needs room, the server first makes the file longer with pages of zeros. The rows went into copies of these pages in its memory.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="wl-dirty">
+<h2><span class="num">1</span>The dirty page: why is the file allowed to be old?</h2>
+<p class="wl-def"><b>Dirty page</b>: a page that was changed in the server's memory and has not been written back to its file yet.</p>
+<p>Dirty does not mean damaged, only newer than the file. A change makes its page dirty at once, committed or not.</p>
+<p>Lesson 4 showed where the server works: not in the files, but on copies of their pages in its own memory, the <b>shared buffers</b>. Reading brings a page into this memory. Changing it happens there too.</p>
+<p>We follow one change through the whole lesson: the charge from lesson 2. The model has answered Karim with 16 tokens, at 2 credits each. So 32 credits must be taken from his 90. The table <code>charges</code> keeps one row for each reply that was paid: the id of the message, the user, the amount.</p>
+<pre class="wl-code">BEGIN;
+INSERT INTO charges VALUES (8, 2, 32);   <span class="c">-- reply 8, Karim, 32 credits</span>
+UPDATE credits SET balance = balance - 32   <span class="c">-- 90 becomes 58</span>
+  WHERE user_id = 2;
+COMMIT;</pre>
+<p>These statements change <b>three pages</b>: a page of <code>charges</code> gets the new row, a page of that table's primary key index gets the key 8, and a page of <code>credits</code> gets the new balance. In memory this takes no time worth talking about.</p>
+<p class="small">We made the charge a little simpler than in lesson 2: our <code>charges</code> has no foreign keys. With them, two more pages change, those of the message and of the user, because their rows are locked for the moment, and in PostgreSQL that mark stands in the row itself (lesson 10).</p>
+<p>Now COMMIT arrives. The simplest plan would be: write the three pages to their files, then answer. Two things are wrong with it.</p>
+<p><b>It costs a lot.</b> What is new? The numbers 8, 2, 32 and 58, of 4 bytes each: 16 bytes. What would be written?</p>
+<p class="wl-calc">3 pages × 8,192 bytes = 24,576 bytes<br>24,576 ÷ 16 = 1,536 times as much as what is new</p>
+<p>And the three pages belong to three different files, so they are three separate writes in three places. A disk prefers one long piece to many scattered ones.</p>
+<p><b>It is not safe either.</b> If the server is killed after the second write, the charge stands in the table, and Karim still has 90 credits: half a transaction.</p>
+<p>So PostgreSQL does not do this. At COMMIT the three pages stay in memory, dirty. They are written back later, in the background. Until then <b>the file is old, and it is allowed to be</b>. This explains the first half of the puzzle: the 9 pages with the 1,000 rows existed only in memory.</p>
+<p><b>The tempting wrong idea</b> is "the table's file is the database, so what is not in it is not saved". Right after a commit the file is usually behind.</p>
+<div class="wl-chk"><b>Check yourself.</b> 1,000 requests, one after the other, each change the same balance and commit. How often is its page written if every commit writes it? How often if the server waits until the end?<details><summary>Answer</summary><p>1,000 times, and once. A page that is changed again and again only has to be written in its last state. That is a second reason to wait.</p></details></div>
+<div class="wl-recap"><div class="k">So far</div><p>Changes are made in memory, and the files are behind. But a kill empties the memory. So before the server says "done", something else must be on the disk. <b>Next:</b> what?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="wl-ttl">16 new bytes, spread over three pages</div>
+<div class="wl-fig" id="wl-three"></div>
+<p class="wl-cap">The three pages that the charge changes, each in its own file. The orange marks are the new numbers, drawn wider than to scale; at true scale you could not see them. (The key 8 stands in two places, in the table and in its index.)</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card s3stick" id="wl-fig-a">
+<div class="wl-ttl">A change is made in memory, and its description is added</div>
+<div class="wl-fig" id="wl-dr-a"></div>
+<div class="an-ctl" id="wl-ctl-a"></div>
+<p class="wl-cap">Top: the server's memory, which a crash empties. Bottom: the disk. Orange: changed in memory, not yet in the file. The small number in each page is explained in the text.</p>
+</div></div></div><div class="s3L">
+<section id="wl-log">
+<h2><span class="num">2</span>The write-ahead log: what is written instead?</h2>
+<p class="wl-def"><b>Write-ahead log</b>: a file to which the server adds a short description of every change, one behind the other. A changed page may go back to its file only when its description is safely in the log. Short: the log, or <b>WAL</b>.</p>
+<p><b>The log has two parts.</b> Its newest end is collected in the server's memory. From there it is written to the log's file on the disk, always in order. "The log is on the disk up to X" means: the disk has stored everything before the place X. (Section 3 shows why writing to the file is not enough.) What lies between the two ends would be lost in a crash. The figure shows both parts, and the rest of this lesson is about the distance between them.</p>
+<p>One such description is called a <b>record</b>. PostgreSQL can show its log, so here are the four records of Karim's charge:</p>
+<div class="tw"><table class="wl-t"><thead><tr><th>record, PostgreSQL's name</th><th>what it says</th><th class="n">from</th><th class="n">to</th><th class="n">bytes</th></tr></thead><tbody>
+<tr><td><code>INSERT</code></td><td>in page 0 of charges: put this row, (8, 2, 32)</td><td class="n">0</td><td class="n">72</td><td class="n">72</td></tr>
+<tr><td><code>INSERT_LEAF</code></td><td>in page 1 of the index on charges: put this key, 8</td><td class="n">72</td><td class="n">136</td><td class="n">64</td></tr>
+<tr><td><code>HOT_UPDATE</code></td><td>in page 0 of credits: Karim's row now says 58</td><td class="n">136</td><td class="n">208</td><td class="n">72</td></tr>
+<tr><td><code>COMMIT</code></td><td>this transaction counts</td><td class="n">208</td><td class="n">248</td><td class="n">40</td></tr>
+<tr class="on"><td>together</td><td></td><td class="n"></td><td class="n"></td><td class="n">248</td></tr>
+</tbody></table></div>
+<p>248 bytes instead of 24,576: about 99 times less. It is more than the 16 new bytes, because each record also says which transaction made the change, which page it belongs to and where in that page.</p>
+<p>This is the cheap case. Lesson 2's own table, with its foreign keys, needs 408 bytes. And now and then a change costs much more, because the server adds a copy of the page; we had switched that off here (section 6).</p>
+<p>(<code>HOT_UPDATE</code> is an UPDATE that found room on the same page: an UPDATE writes a new row and leaves the old one, as section 4 will show.)</p>
+<p>And it is one piece. The log is only ever added to at its end, so three changes in three files become one write in one place.</p>
+<p><b>When is a record made?</b> At the moment its page is changed, not at COMMIT. We looked after each statement: the INSERT had made the log 136 bytes longer, the UPDATE brought it to 208, and COMMIT to 248. So the log also holds the changes of transactions that never commit. If one ends with ROLLBACK, its records stay in the log, and nobody ever sees its rows.</p>
+<ol class="sx" id="wl-sx-a">
+<li><b>Before.</b> The three pages are in memory, the same as in their files. We count the bytes of the log from here: 0.</li>
+<li><b>INSERT.</b> Two pages change in memory, the table's and its index's. Two records are added to the log, 72 and 64 bytes. The log, too, is still in memory.</li>
+<li><b>UPDATE.</b> The page of credits changes: 58. One more record, 72 bytes. On the disk nothing has happened yet.</li>
+</ol>
+<h3>The position in the log</h3>
+<p>The columns "from" and "to" are positions: how many bytes of log came before. PostgreSQL calls such a position an <b>LSN</b> (log sequence number). It counts from the birth of the server, only ever grows, and is printed in hexadecimal (base 16). Our charge really began at <code>0/1C46ED0</code>, and its first record ended at <code>0/1C46F18</code>, which is 72 bytes further. (Before the slash stands the upper half of a long number; it goes up by one every 4.3 GB.) To keep the numbers short, we call the beginning 0. What was logged earlier then has a negative position.</p>
+<p><b>Every page remembers a position too</b>: in its first bytes it notes where the record of its last change ended. After our charge the page of <code>charges</code> says 72, the page of the index 136, and the page of <code>credits</code> 208.</p>
+<h3>The rule that gives the log its name</h3>
+<p><b>A changed page may be written to its file only when the log is on the disk at least up to the position that the page carries.</b> For the page of <code>credits</code>: only when the log is on the disk up to 208.</p>
+<p>Why this order? Suppose the page went first, and the server were killed right after it. The file would say that Karim has 58 credits. The row in <code>charges</code> would be nowhere, and nothing on the disk would say that it is missing. With the log first, nothing can stand in a file that the log does not know.</p>
+<p>The rule does not ask for the COMMIT. So the page with 58 may reach its file while the transaction is still open. What happens to Karim's 90 credits if the server is killed then? Section 4 tries it.</p>
+<details class="wl-why"><summary>Can one see the server follow this rule?</summary><p>Yes. We made a change whose record was not on the disk yet (section 8 shows how that is possible): the log on the disk ended 72 bytes before the position on the page. Then we told the server to push exactly this page out of its memory, with a function made for tests (<code>pg_buffercache_evict</code>). Afterwards the page was in its file, and the log on the disk reached past the page's position. The server had written the log first.</p></details>
+<p class="wl-slogan">Write down the change before you make it.</p>
+<p>"Make it" means: in the table's file. In memory, page and record are made together.</p>
+<details class="wl-why"><summary>Read the log yourself</summary><p>On a PostgreSQL of your own, as its administrator, in the terminal program <code>psql</code>. <code>\gset</code> keeps the answer of a query in a variable, here <code>start</code>. <b>This changes a balance</b>, so use a test database.</p>
+<pre class="wl-code">@@FILE read_the_log.sql@@</pre>
+<pre class="wl-code wl-out">@@OUT yourself@@</pre>
+<p>71 and 34 are the lengths of the records themselves. Each one is filled up so that the next begins at a multiple of 8: 72 and 40, as in the table above. The first change of a page can be much longer (section 6 says when), and if other sessions are at work, their records stand in between. The log itself lies in the folder <code>pg_wal</code>, in files of 16,777,216 bytes each.</p></details>
+</section>
+</div></div>
