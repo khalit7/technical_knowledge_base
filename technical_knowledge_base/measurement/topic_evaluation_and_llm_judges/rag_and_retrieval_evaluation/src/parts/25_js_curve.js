@@ -25,5 +25,5 @@ window.RCURVE=function(ds,si){const Q=RDATA.beir[ds].Q,out=new Array(100).fill(0
     document.getElementById('rc-cap').innerHTML='<b>'+RDATA.beir[ds].name+'</b>: '+SY.map((s,i)=>s[1]+' recall@10 '+cur[i][9].toFixed(3)+', recall@100 '+cur[i][99].toFixed(3)).join('; ')+'.';
   }
   RD.seg(document.getElementById('rc-set'),m=>{ds=m;draw()});
-  RD.onRender(draw);RD.onResize(draw);draw();
+  RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');draw();
 })();

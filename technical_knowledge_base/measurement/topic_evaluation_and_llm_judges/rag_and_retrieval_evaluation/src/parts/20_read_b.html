@@ -1,50 +1,72 @@
-<div class="s3sp"><div class="s3R"><div id="stg-rank"></div></div><div class="s3L">
-<section id="rd-ret">
-<h2>The retrieval half: what changes when the reader is a generator</h2>
-<p>The metrics are the ranked-list metrics of information retrieval (precision@k, recall@k, MRR, MAP and nDCG with its two gain definitions, worked on one list in section 6 of {{Evaluation metrics|n:3c65c17b0d0d81a29acef722e842a29b}}), computed per query and averaged; TREC's <code>trec_eval</code> and its Python binding <code>pytrec_eval</code> are the reference implementations, and BEIR and MTEB use them. What RAG changes is where to read them. We ran five retrievers over three BEIR test sets (<a href="https://arxiv.org/abs/2104.08663" target="_blank" rel="noopener noreferrer">Thakur et al., NeurIPS 2021 Datasets and Benchmarks</a>): SciFact (5,183 abstracts, 300 scientific claims), NFCorpus (3,633 medical documents, 323 queries, graded labels 1 and 2) and FiQA-2018 (57,638 financial forum posts, 648 questions).</p>
-<p>Fig. 2 reads the metrics on one query's real ranked lists, from our runs on NFCorpus (graded labels, many per query):</p>
-<ol class="sx" id="sx-rank">
-<li><b>One query, the top 100 as a field.</b> NFCorpus query "grapes" has <span data-rr="nlab">196</span> labelled passages. BM25's top 100 is folded into rows of ten, rank 1 at the front left; the <span data-rr="b100">15</span> labelled passages among them stand up.</li>
-<li><b>The prompt's cut, k = 10.</b> <span data-rr="b10">9</span> of the first ten are labelled: precision@10 = <span data-rr="bp10">0.9</span> and hit@10 = 1, yet recall@10 = 9/196 = <span data-rr="br10">0.046</span>. With 196 labels, recall@10 cannot exceed 10/196 (<span data-rr="rmax">0.051</span>): when a query has many labels, hit rate and recall tell different stories.</li>
-<li><b>nDCG@10 discounts each hit by its rank.</b> A hit's gain is divided by log<sub>2</sub>(rank + 1): rank 1 keeps all of it, rank 10 keeps 0.29. Summed, DCG@10 = <span data-rr="bdcg">4.113</span>; the ideal list (ten labelled passages on top) scores <span data-rr="idcg">4.544</span>, so nDCG@10 = <span data-rr="bndcg">0.905</span>.</li>
-<li><b>The reranker's depth, k = 100.</b> All ten rows: 15 of 196, recall@100 = <span data-rr="br100">0.077</span>. The <span data-rr="bdeep">6</span> labelled passages below rank 10 are what a reranker reading this list could still lift into the prompt; nothing else can get there.</li>
-<li><b>The dense run on the same query.</b> MiniLM's top 100: only <span data-rr="d10">2</span> labelled passages in its first ten, but <span data-rr="d100">22</span> in the hundred (recall@100 <span data-rr="dr100">0.112</span>; nDCG@10 <span data-rr="dndcg">0.130</span>).</li>
-<li><b>Read both depths.</b> At the prompt BM25 wins, 9 against 2; at the reranker's depth the dense run wins, 22 against 15 (the RRF hybrid keeps <span data-rr="h10">9</span> and reaches <span data-rr="h100">24</span>). Recall read at one depth hides either a ranking miss or a retrieval miss.</li>
-</ol>
-</section>
-</div></div>
 <div class="s3sp"><div class="s3L">
-<section id="rd-ret-b">
-<h3>Over all queries, at both depths</h3>
-<div class="pr"><b>Predict:</b> on FiQA, where forum questions paraphrase the posts, how much recall@100 does a 22M-parameter dense model add over BM25: about 2 points, 10, or 17? Pick FiQA below.</div>
-<ul class="tight">
-<li><b>Measure recall twice</b>, at the prompt's k and at the reranker's depth (often 50 to 150), or a retrieval miss and a ranking miss look the same.</li>
-<li><b>Recall@k has no value for an unanswerable question</b> (no relevant passage to divide by): leave those out of the average and score abstention on them instead.</li>
-<li><b>hit@k</b> (success@k, and "recall@k" in some papers) matches recall@k only when each query has one relevant passage; the naming is defined on {{Evaluation metrics|n:3c65c17b0d0d81a29acef722e842a29b}}, A6, so check which one a paper means before comparing.</li>
-<li><b>precision@k is capped by the labels</b>: with one relevant passage per query, precision@10 cannot exceed 0.1; raising k can only raise recall and usually lowers precision.</li>
-<li><b>nDCG@10</b> is the standard for comparing rerankers and BEIR's and MTEB's headline number; MRR fits single-answer lookups. Say the gain: linear (gain = grade) in <code>trec_eval</code>, BEIR and MTEB, exponential (2<sup>grade</sup> &minus; 1) in some learning-to-rank libraries; they differ on graded labels.</li>
-<li><b>ANN recall is not retrieval recall.</b> ANN recall measures an approximate index against exact search over the same embeddings; retrieval recall measures the system against human labels. A perfect index cannot fix an embedding model that puts the right passage far from the query ({{Vector indexes|n:3f85c17b0d0d81f29707c130b2ebcfb1}} owns ANN recall).</li>
-</ul>
+<section id="rg-halves">
+<h2><span class="num">1</span>The two halves: retrieval and generation</h2>
+<div class="ev-def">The <b>retrieval half</b> of a RAG system is finding: did the passages that hold the evidence reach the prompt? The <b>generation half</b> is using: given what reached the prompt, did the answer use it correctly? To <b>split</b> a wrong answer between the halves, ask one question first: was a marked abstract in the prompt?</div>
+<p><b>On wren's two wrong answers.</b> Claim 540's two marked abstracts were BM25's 7th and 56th: neither reached the prompt, so the retrieval half failed, and "Unable to answer" was a fair reply. Claim 1270's marked abstract was BM25's first, passage 1, and the answer quotes it: the generator read "ten times higher in female prisoners" and called it support for the reverse, so the generation half failed. Same grade, opposite fixes.</p>
+<p><b>On all 188 answerable claims</b> (right; the question does not apply to the 112 without enough information): a marked abstract reached the prompt for <b>167</b>, and wren got <b>118</b> of those right and <b>49</b> wrong. For the other <b>21</b>, it got 7 right and 14 wrong. In all, 125 of 188 right and 63 wrong, and <b>49 of the 63 wrong answers had the evidence in front of the generator</b>: 78% of the errors are the generation half's.</p>
+<p><b>What do the marked abstracts alone give?</b> Give wren its marked abstracts and nothing else, the <b>oracle context</b> (possible only because the labels say which abstracts to give): it gets <b>133</b> of 188 right against BM25's 125, +4.3 points with a paired bootstrap interval (section 10) of −1.1 to +9.6: <b>not established</b> (the interval includes zero). 46 of the 63 wrong answers stay wrong even with the evidence alone. It is not a ceiling either (aside).</p>
+<p><b>The formula.</b> Write r for the share of claims whose evidence reached the prompt and g for the share the generator got right among those. Then the share right with the evidence is r × g, and the end-to-end accuracy A adds the few right without it, counted over the n claims scored (here n = 188):</p>
+<p class="ev-eq">A = r × g + (right without the evidence) / n</p>
+<p>On wren: r = 167/188 = 0.888, g = 118/167 = 0.707, and A = 125/188 = 0.665. r points at the retriever, g at the generator and its prompt. A system with a <b>reranker</b> (a second model that re-orders the retriever's top K before the top k reach the prompt) adds a third factor (aside).</p>
+<details class="ev-why"><summary>The oracle run in detail, and why it is not a ceiling</summary><p>Paired, 17 of BM25's wrong answers were fixed and 9 of its right ones broken. The run used generate.py's prompt, whose wording always says "the following three passages"; 166 of the 188 answerable claims have exactly one marked abstract, so their oracle prompt held that one abstract under the promise of three. Of the 9 broken, 8 are such claims and 6 became "Unable to answer"; why they broke is not measured.</p><p>Not a ceiling: Other passages and their order change answers (section 3), and ten BM25 passages got 141 right, with more context and other abstracts that may hold evidence. A better retriever can beat the marked abstracts alone.</p></details>
+<details class="ev-why"><summary>The arithmetic, and the formula with a reranker</summary><p>r × g = 0.628, which is 118/188; the 7 right without the evidence add 7/188 = 0.037, giving 125/188. With a reranker reading the top K (say 100), {{Topic: rag-and-retrieval|n:3c65c17b0d0d81b89145c37dfe8a3b0b}} writes it A = r<sub>K</sub> × p<sub>k|K</sub> × g, with r<sub>K</sub> the share whose evidence is in the top K and p<sub>k|K</sub> the share of those the reranker keeps in the top k, and leaves out the small lucky term.</p></details>
+<details class="ev-why"><summary>Counting only the marked abstracts that hold evidence</summary><p>For 13 answerable claims one marked abstract holds no evidence. If "evidence in the prompt" counts only abstracts that do, two claims (385 and 728) move from "in" to "out", one right and one wrong: 117 right and 48 wrong with the evidence, 8 and 15 without. In the position run of section 3, the abstract placed is one without evidence for 6 claims. No conclusion changes (analyse.py, round1).</p></details>
+<details class="ev-why"><summary>The code: the split</summary><pre class="ev-code"><span class="c"># src/lesson11/analyse.py (abridged); marked[q] = the claim's marked abstracts</span>
+inp   = {q: any(d in marked[q] for d in top3[q]) for q in answerable}  <span class="c"># evidence in the prompt?</span>
+right = {q: first_word(answer[q]) == verdict[q] for q in answerable}
+r = mean(inp[q] for q in answerable)                    <span class="c"># 167/188 = 0.888</span>
+g = mean(right[q] for q in answerable if inp[q])        <span class="c"># 118/167 = 0.707</span>
+lucky = sum(right[q] and not inp[q] for q in answerable) <span class="c"># 7</span></pre></details>
+<p><b>The tempting wrong idea</b> is that a wrong RAG answer needs a better retriever. On wren, 49 of 63 wrong answers had the evidence; and blaming the model for a claim like 540, where the evidence never arrived, is the opposite mistake. Only the split tells them apart.</p>
+<p class="ev-slogan">Before fixing anything, ask: was the evidence in the prompt?</p>
+<div class="ev-chk"><span class="k">Check (optional)</span> <p>Claim 54, "AMP-activated protein kinase (AMPK) activation increases inflammation-related fibrosis in the lungs", is contradicted. BM25 ranked its marked abstract 5th, and wren answered "Contradicted". Which of the four groups in the figure is it in, and did the retrieval half do its job?</p><details><summary>Answer</summary><p>Right without the evidence, one of the 7. The retrieval half failed (rank 5 is below the cut of 3); the answer is right anyway. Section 4 shows what the judge finds it based on.</p></details></div>
+<div class="ev-recap"><span class="k">So far</span> One bit per wrong answer, evidence in the prompt or not, splits wren's errors: 14 retrieval, 49 generation; the marked abstracts alone fixed 17 and broke 9, so 46 of the 63 stay wrong even then. <b>Next:</b> that bit looked only at the top 3. How do we score the whole ranked list a retriever returns?</div>
 </section>
 </div><div class="s3R"><div class="s3side">
-<div class="fig" id="rc-card"><h4>Recall keeps rising past the prompt's k: read it at the prompt and at the reranker's depth</h4>
-<div class="seg" id="rc-set"><button data-m="scifact" class="on">SciFact</button><button data-m="nfcorpus">NFCorpus</button><button data-m="fiqa">FiQA-2018</button></div>
-<div class="rd-svg" id="rc-svg"></div>
-<p class="cap" id="rc-cap"></p>
-<p class="cap">Recall@k for k = 1 to 100 against the released qrels, computed in your browser from the stored ranks of every labelled passage; <span class="meas">measured</span> on our runs (<code>src/beir_run.py</code>, <code>src/paired.py</code>). FiQA: BM25 recall@100 0.538, dense 0.706, hybrid 0.711, so the dense model adds about 17 points. On SciFact a reranker reading BM25's top 100 has 12.5 more points of recall to work with (0.800 to 0.925) than the prompt ever sees, and none beyond 0.925.</p></div>
+<div class="card"><p class="ev-ttl">78% of wren's errors had the evidence in the prompt</p>
+<div class="ev-fig" id="wr-split"></div>
+<p class="ev-cap">Each square is one of the 188 answerable claims, under BM25's top 3. Columns: a marked abstract in the prompt (167) or not (21); filled squares are right answers. <b>118</b> right and <b>49</b> wrong with the evidence; <b>7</b> right and <b>14</b> wrong without. The bar below: the marked abstracts alone (the oracle context), 133 of 188 right.</p></div>
 </div></div></div>
-<section id="rd-real">
-<h3>Five retrievers on three sets, scored and reproduced</h3>
-<p>BM25 (two parameter sets and the <code>rank_bm25</code> package), a small dense model and their RRF hybrid, scored against the qrels:</p>
-<details class="dp"><summary>The five systems, exactly</summary><div><p>The systems: BM25 reimplemented the way Anserini's "flat" regression runs it (title and text as one field, Lucene's English stopwords, Porter stemming, k1 = 0.9, b = 0.4), the same BM25 with k1 = 1.2 and b = 0.75, the <code>rank_bm25</code> package as installed, a small dense retriever (all-MiniLM-L6-v2, 22M parameters, cosine), and a hybrid fusing BM25 and dense with reciprocal rank fusion (k = 60). All runs took under 15 minutes on a laptop CPU, two threads. Code: <code>src/beir_run.py</code>.</p></div></details>
-<div class="tw"><table id="rd-real-tab"></table></div>
-<p class="small mute" id="rd-real-note"></p>
-<div class="co key"><div class="t">Defaults reproduce published numbers, independently</div><span id="rd-real-repro"></span> The dense run matches MTEB's published all-MiniLM-L6-v2 results to the fourth decimal on all three sets; our BM25 lands within 0.004 of <a href="https://github.com/castorini/anserini/tree/master/docs/reproduce/from-document-collection" target="_blank" rel="noopener noreferrer">Anserini's flat regressions</a> (a Python reimplementation, not Lucene's exact analyzer). The BEIR paper's own BM25 (0.665, 0.325, 0.236) indexed title and text as separate fields, a slightly different system.</div>
-<ul class="tight" id="rd-real-list">
-<li><b>The winner depends on the corpus.</b> BM25 edges the dense model on SciFact (nDCG@10 0.676 against 0.645), where claims reuse the abstracts' terms, and loses badly on FiQA (0.239 against 0.369), where questions paraphrase. Test on your corpus (and the SciFact gap is within noise, as <a href="#rd-cmp">Comparing two systems</a> shows).</li>
-<li><b>Fusion wins everywhere here.</b> The RRF hybrid is best on all three sets (0.719, 0.356, 0.373) and lifts SciFact recall@100 from 0.925 to 0.962: the two retrievers miss different passages.</li>
-<li><b>"BM25" is not one system.</b> <code>rank_bm25</code> as installed (no stemming, no stopwords, k1 = 1.5, b = 0.75) scores 0.652 on SciFact and 0.217 on FiQA, against 0.676 and 0.239 for the Lucene-style run; moving k1 and b alone takes FiQA from 0.239 to 0.253. Quote the implementation and parameters with the score.</li>
-<li><b>Recall and hit rate tell different stories when labels are many.</b> NFCorpus has 38 labelled passages per query on average, so BM25's recall@10 is 0.152 while 68% of queries have at least one relevant passage in the top 10 (hit@10 0.684); precision@10 can never approach 1 on SciFact (1.1 labels per query).</li>
+
+<div class="s3sp"><div class="s3L">
+<section id="rg-rank">
+<h2><span class="num">2</span>Ranked-list metrics: hit@k, recall@k, precision@k, MRR and nDCG</h2>
+<div class="ev-def">A <b>ranked-list metric</b> scores one ranked list against the marks, counting only its top k (the <b>cutoff</b>). <b>hit@k</b>: 1 if at least one marked abstract is in the top k, else 0. <b>recall@k</b>: the share of the marked abstracts that are in the top k. <b>precision@k</b>: the share of the top k that is marked. The <b>reciprocal rank</b>: 1 divided by the rank of the first marked abstract (0 if none is in the top 10); its mean over claims is <b>MRR</b> (MRR@10 here, counting the top 10). <b>nDCG@k</b>: a score from 0 to 1 that rewards marked abstracts more the higher they sit. Each is computed per claim, then averaged over claims.</div>
+<p><b>By hand, on claim 540</b> (right): two marked abstracts, at BM25's ranks 7 and 56 and the hybrid's 3 and 50.</p>
+<ul>
+<li><b>hit@3</b>: BM25 0 (nothing marked in the top 3), the hybrid 1. hit@10: both 1.</li>
+<li><b>recall@3</b>: BM25 0/2 = 0, the hybrid 1/2. recall@10: both 1/2. recall@100: both 2/2 = 1.</li>
+<li><b>precision@3</b>: BM25 0/3, the hybrid 1/3. precision@10: both 1/10.</li>
+<li><b>reciprocal rank</b>: BM25 1/7 = 0.143, the hybrid 1/3 = 0.333.</li>
+<li><b>nDCG@10</b>: each marked abstract in the top 10 earns 1/log<sub>2</sub>(rank + 1) (the log makes each rank down count a little less, smoothly; base 2 is convention and does not change nDCG): rank 1 earns 1, rank 3 earns 0.5, rank 7 earns 0.333. Their sum is the <b>DCG</b> (discounted cumulative gain): BM25 0.333, the hybrid 0.5. Divide by the best DCG this claim allows, both marked abstracts at ranks 1 and 2: 1 + 0.631 = 1.631. nDCG@10: BM25 0.333/1.631 = <b>0.204</b>, the hybrid 0.5/1.631 = <b>0.307</b>.</li>
 </ul>
-<p class="small">The {{Score a real retrieval run|#t-run}} tab recomputes every metric at any cutoff and opens single queries where the lexical and dense runs disagree.</p>
+<p><b>Over all 300 claims</b>, as BEIR scores them, each with one marked abstract or more; for the 112 without enough information that means finding a cited abstract that holds no evidence:</p>
+<div class="tw"><table class="ev-t">
+<thead><tr><th>300 claims</th><th class="n">hit@3</th><th class="n">recall@3</th><th class="n">precision@3</th><th class="n">MRR@10</th><th class="n">nDCG@10</th><th class="n">recall@100</th></tr></thead>
+<tbody>
+<tr><td>BM25 (wren)</td><td class="n">0.727</td><td class="n">0.704</td><td class="n">0.251</td><td class="n">0.642</td><td class="n">0.676</td><td class="n">0.925</td></tr>
+<tr><td>dense (MiniLM)</td><td class="n">0.683</td><td class="n">0.660</td><td class="n">0.238</td><td class="n">0.605</td><td class="n">0.645</td><td class="n">0.925</td></tr>
+<tr><td>hybrid</td><td class="n">0.733</td><td class="n">0.711</td><td class="n">0.257</td><td class="n">0.681</td><td class="n">0.719</td><td class="n">0.962</td></tr>
+</tbody></table></div>
+<p>On all 300 the hybrid leads on every column. On the 188 answerable claims, where the marks are evidence, it leads on every column but hit@3: nDCG@10 BM25 0.825, hybrid 0.858; hit@3 BM25 0.888 (section 1's r), hybrid 0.883. Whether a lead is real, and reaches wren's answers, is section 10's question.</p>
+<p class="ev-eq">recall@k = (marked in the top k) / (marked)     precision@k = (marked in the top k) / k     nDCG@k = Σ<sub>marked, rank ≤ k</sub> 1/log<sub>2</sub>(rank + 1) ÷ (the same sum with every marked abstract at the top)</p>
+<details class="ev-why"><summary>The code, and graded marks</summary><pre class="ev-code"><span class="c"># src/lesson11/analyse.py, one claim (marks are 0 or 1 here)</span>
+g = [1 if d in marked else 0 for d in ranked]         <span class="c"># claim 540, BM25: 1 at ranks 7 and 56</span>
+hit, rec, prec = float(any(g[:k])), sum(g[:k]) / len(marked), sum(g[:k]) / k
+first = next((i + 1 for i, x in enumerate(g) if x), None); rr = 1 / first if first and first &lt;= 10 else 0
+dcg  = sum(x / log2(i + 2) for i, x in enumerate(g[:10]))          <span class="c"># 0.333</span>
+idcg = sum(1 / log2(i + 2) for i in range(min(len(marked), 10)))  <span class="c"># 1.631</span>
+ndcg = dcg / idcg                                                   <span class="c"># 0.204</span></pre>
+<p>Some sets grade their marks (2 for highly relevant, 1 for partly); nDCG then gives each mark its grade instead of 1, and libraries differ on whether the grade enters as itself or as 2<sup>grade</sup> − 1. SciFact's marks are all 1, so the two agree here. These are the same definitions as trec_eval, the reference implementation; the Advanced tab reproduces published BM25 and MiniLM numbers with them.</p></details>
+<p><b>The tempting wrong idea</b> is that hit@k and recall@k are the same. They agree only with one marked abstract per claim (claim 540: hit@10 1, recall@10 1/2), and some papers call hit@k "recall@k": check before comparing. And precision@3 is low partly because of the labels (aside).</p>
+<details class="ev-why"><summary>Why is precision@3 so low?</summary><p>Precision@3 cannot exceed 1/3 for a claim with one marked abstract; with SciFact's mix (277 claims with one, 23 with more) the best possible average is 0.369, so the low 0.251 is partly the labels, not only the retriever.</p></details>
+<p class="ev-slogan">Each metric asks a different question of the same list: anything found, how much found, how much noise, how high.</p>
+<div class="ev-chk"><span class="k">Check (optional)</span> <p>A claim with one marked abstract, ranked 2nd. What are hit@3, recall@3, precision@3, the reciprocal rank and nDCG@10?</p><details><summary>Answer</summary><p>1, 1, 1/3, 1/2, and 1/log<sub>2</sub>(3) = 0.631 (the best possible DCG is 1, the abstract at rank 1).</p></details></div>
+<div class="ev-recap"><span class="k">So far</span> Five metrics score a ranked list at a cutoff k; the hybrid leads BM25 on all of them over 300 claims. <b>Next:</b> wren's generator reads only the top 3, in order. Which cutoff matters, and does the order inside the prompt matter?</div>
+<p class="ev-src">The metric definitions: {{Evaluation metrics|n:3c65c17b0d0d81a29acef722e842a29b}} (ML fundamentals lesson 3) owns them, with a one-list calculator. Runs: retrieve.py; BM25 and MiniLM match the Advanced tab's earlier runs to the fourth decimal.</p>
 </section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><p class="ev-ttl">Claim 540: the same two abstracts, found at different depths</p>
+<div class="ev-fig" id="wr-rank"></div>
+<p class="ev-cap">The top 10 of each retriever for claim 540, rank 1 at the top; marked abstracts in the accent colour; the dashed line is the prompt's cut, k = 3. The second marked abstract sits far below (BM25 56th, the hybrid 50th). Marked: "Synaptic glutamate release by ventromedial hypothalamic neurons is part of the neurocircuitry that prevents hypoglycemia" (BM25 7th, the hybrid 3rd) and "Topographic mapping of VMH → arcuate nucleus microcircuits and their reorganization by fasting".</p></div>
+</div></div></div>

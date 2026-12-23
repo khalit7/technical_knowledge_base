@@ -28,3 +28,6 @@ Scored 1 to 5 on teaching value (T), real data (D), not already on a sibling or 
 ## Methodology gaps noticed
 - No rule yet for mixing two datasets in one animation: here the case selector keeps each case on one dataset and says so.
 - Human readings (end-to-end correctness of six answers; verdicts on two generated answers) are stated in the captions and src/README.md rather than hidden in code.
+
+## Lesson 11 (2026-12-23): the Reading tab's figures
+Each beside its core idea, 2D, every number also in the caption: the opening card (claims 540 and 1270, toggle); the 188-claim unit chart of the split with the oracle bar; claim 540's two top-10 lists with the k = 3 cut and the five metrics; depth lines (k = 1, 3, 5, 10) and position bars; claim 1270's statements card; the faithful-by-right tiles; context precision on claim 540 and the judge-against-marks table; judge and NLI against RAGTruth's spans; the BM25-to-hybrid forest plot. Rejected: a 3D stage (no depth information), an animation of the split (the change over time is not the point).

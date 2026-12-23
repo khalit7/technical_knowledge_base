@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RAG and retrieval evaluation</title>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Evaluating RAG: retrieval, faithfulness and the answer</title>
 <style>
 :root{--bg:#fff;--ink:#2f3437;--mute:#787774;--line:#e9e9e7;--soft:#f7f6f3;--acc:#2f6fb5;--acc2:#dbe7f5;--good:#3f7f56;--bad:#c2703a;--dim:#d3d3d0;--hl:#fff3c4;--open:#1a7f37;--open2:#dcefe0;--closed:#8250df;--closed2:#ece3fb;--c1:#2f6fb5;--c2:#c2703a;--c3:#3f7f56;--c4:#8a5cb8;--c5:#b8983a;--c6:#3a9aa8}
 @media (prefers-color-scheme:dark){:root{--bg:#191919;--ink:#e6e5e3;--mute:#9b9a97;--line:#2f2f2f;--soft:#222;--acc:#6ea8e6;--acc2:#233a52;--good:#5fae7b;--bad:#e8915c;--dim:#3a3a3a;--hl:#4a4020;--open:#4fbf6a;--open2:#1d3324;--closed:#b48ce0;--closed2:#2e2440;--c1:#6ea8e6;--c2:#e8915c;--c3:#5fae7b;--c4:#b48ce0;--c5:#d9bb5f;--c6:#5fc3d1;color-scheme:dark}}
@@ -224,7 +224,7 @@ code{overflow-wrap:anywhere}math[display=block]{display:block math;max-width:100
 .stg-rv{position:absolute;right:8px;top:4px;font-size:12px;padding:2px 10px;border-radius:999px}
 .stg-hint{position:absolute;right:10px;bottom:4px;font:11px ui-monospace,Menlo,monospace;color:var(--mute);pointer-events:none;letter-spacing:.04em}
 .stg-bar{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;padding:6px 10px 8px;border-top:1px solid var(--line);margin:0}
-.stg .stg-bar.an-ctl{flex-wrap:nowrap}.stg .stg-bar button{padding:4px 11px;font-size:13px;white-space:nowrap}.stg .stg-bar input.stg-r{flex:1 1 40px;min-width:30px}.stg .stg-bar select{font-size:12.5px;padding:3px 6px}
+.stg .stg-bar.an-ctl{flex-wrap:nowrap!important}.stg .stg-bar button{padding:4px 11px;font-size:13px;white-space:nowrap}.stg .stg-bar input.stg-r{flex:1 1 40px!important;min-width:30px!important;width:auto}.stg .stg-bar select{font-size:12.5px;padding:3px 6px}
 /* the step list: the explanation of the animation, one item per step; the current step is marked, a click jumps to it */
 ol.sx{list-style:none;counter-reset:sx;padding:0;margin:12px 0 18px;max-width:46em}
 ol.sx>li{counter-increment:sx;position:relative;padding:8px 12px 8px 40px;margin:0 0 4px;border-radius:10px;border-left:3px solid transparent;cursor:pointer;color:var(--mute);transition:background .25s,color .25s,border-color .25s}
@@ -254,44 +254,461 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 }
 @media (max-width:520px){.stg{top:50px;height:min(52vh,400px);min-height:270px;border-radius:12px}.stg-bar{gap:4px;padding:5px 6px 6px}.stg .stg-bar button{padding:4px 9px}.stg .stg-bar select{padding:3px 4px}.stg-hint{display:none}ol.sx>li{padding:7px 10px 7px 36px}ol.sx>li::before{left:7px}}
 </style>
-<h1>RAG and retrieval evaluation: faithfulness, groundedness, retrieval metrics</h1>
-<div class="sub">How to tell whether a retrieval-augmented system failed at finding the evidence or at using it, with every metric worked on released human labels. A child of <a href="https://app.notion.com/p/3c65c17b0d0d8181b351e1b8fc6a1546" target="_blank" rel="noopener noreferrer">Topic: evaluation-and-llm-judges</a>. Reading: 27 min, plus 4 in closed details. Data as of October 2026.</div>
+<h1>Evaluating RAG: retrieval, faithfulness and the answer</h1>
+<div class="sub">Lesson 11 of the course on evaluating language models, taught from zero: wren, a small retrieval-augmented claim checker over 5,183 scientific abstracts, is graded half by half. The two halves and the split, ranked-list metrics by hand and what changes when a generator reads the list, faithfulness and what it is not, answer relevance and context precision and recall, citation accuracy, how far these instruments track people, building a RAG eval set and comparing two RAG systems fairly. Data as of December 2026. Reading: 34 min, plus 11 in closed asides; Advanced tab 33 min. Child of <a href="https://app.notion.com/p/3c65c17b0d0d8181b351e1b8fc6a1546" target="_blank" rel="noopener noreferrer">Topic: evaluation-and-llm-judges</a>.</div>
 <div class="tabs" role="tablist" id="tabs">
-<button role="tab" data-t="t-read" aria-selected="true">Reading</button><button role="tab" data-t="t-run" aria-selected="false">Score a real retrieval run</button><button role="tab" data-t="t-spans" aria-selected="false">Hallucination spans</button><button role="tab" data-t="t-more" aria-selected="false">Further reading</button>
+<button role="tab" data-t="t-read" aria-selected="true">Reading</button><button role="tab" data-t="t-adv" aria-selected="false">Advanced</button><button role="tab" data-t="t-run" aria-selected="false">Score a real retrieval run</button><button role="tab" data-t="t-spans" aria-selected="false">Hallucination spans</button><button role="tab" data-t="t-more" aria-selected="false">Further reading</button>
 </div>
 <div class="tab" id="t-read" role="tabpanel">
 <style>
-#t-read .core{border:2px solid var(--acc);border-radius:10px;padding:10px 14px;margin:10px 0;font-size:15.5px;line-height:1.5;background:var(--soft)}
-#t-read .core b.k{display:block;font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em;margin-bottom:2px}
-#t-read .terms{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:4px 14px;font-size:13.5px;margin:6px 0}
-#t-read .terms div{min-width:0}
-#t-read dfn{font-style:normal;font-weight:600;border-bottom:1px dotted var(--mute)}
-#t-read .fig{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:12px 0;min-width:0}
-#t-read .fig h4{margin:0 0 4px;font-size:14.5px}
-#t-read .fig .cap{font-size:13px;color:var(--mute);margin:6px 0 0}
-#t-read .rd-svg{width:100%;overflow:hidden;margin:6px 0}
-#t-read .rd-svg svg{display:block}
-#t-read .rd-svg svg text{font-size:12px;fill:var(--ink)}
-#t-read .rd-svg svg text.m{fill:var(--mute);font-size:11px}
-#t-read details.dp{border:1px solid var(--line);border-radius:8px;margin:8px 0;padding:0 12px}
-#t-read details.dp>summary{cursor:pointer;padding:7px 0;font-size:14px;font-weight:600}
-#t-read details.dp>div{padding:0 0 8px;font-size:13.5px}
-#t-read .der{font-size:11.5px;color:var(--c5);font-weight:600}
-#t-read .meas{font-size:11.5px;color:var(--good);font-weight:600}
-#t-read .ill{font-size:11.5px;color:var(--c4);font-weight:600}
-#t-read .pr{border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin:10px 0;background:var(--soft);font-size:13.5px}
-#t-read .pr b{color:var(--ink)}
-#t-read .fs-claims{display:grid;gap:6px;margin:6px 0}
-#t-read .fs-c{border:1px solid var(--line);border-radius:8px;padding:6px 9px;background:var(--bg);font-size:13px;min-width:0;transition:opacity .3s}
-#t-read .fs-c.off{opacity:.65}
-#t-read .fs-c .v{float:right;margin-left:8px}
-#t-read .fs-sc{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:6px;margin:6px 0}
-#t-read .fs-sc .stat .v{font-size:16px}
+:is(#t-read,#t-adv) h2 .num{color:var(--mute);font-weight:500;margin-right:6px}
+:is(#t-read,#t-adv) .an-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:8px 0}
+:is(#t-read,#t-adv) .an-ctl input[type=range]{flex:1 1 120px;width:auto;min-width:0}
+:is(#t-read,#t-adv) .an-ctl select{padding:3px 6px}:is(#t-read,#t-adv) .an-play{min-width:6.4em}
+:is(#t-read,#t-adv) .ev-fig{min-height:120px;min-width:0}
+:is(#t-read,#t-adv) .ev-ttl{font-weight:600;font-size:14.5px;margin:0 0 6px}
+:is(#t-read,#t-adv) .ev-cap{font-size:13.5px;color:var(--mute);margin:8px 0 2px}
+:is(#t-read,#t-adv) .ev-cap b{color:var(--ink)}
+:is(#t-read,#t-adv) .ev-chk{border:1px dashed var(--acc);border-radius:10px;padding:10px 14px;margin:16px 0;max-width:46em;font-size:14.5px}
+:is(#t-read,#t-adv) .ev-chk>.k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--acc);font-weight:600}
+:is(#t-read,#t-adv) details.ev-why{border:1px dashed var(--line);border-radius:10px;padding:6px 14px;margin:12px 0;max-width:46em;font-size:14.5px}
+:is(#t-read,#t-adv) .ev-chk details{margin-top:6px}:is(#t-read,#t-adv) .ev-chk summary,:is(#t-read,#t-adv) details.ev-why>summary{cursor:pointer;color:var(--acc);font-weight:600;font-size:13.5px}
+:is(#t-read,#t-adv) .ev-def{background:var(--soft);border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:0 10px 10px 0;padding:8px 14px;margin:6px 0 14px;max-width:46em;font-size:15px}
+:is(#t-read,#t-adv) .ev-recap{border-left:4px solid var(--good);background:var(--soft);border-radius:0 10px 10px 0;padding:8px 14px;margin:16px 0;max-width:46em;font-size:14.5px}
+:is(#t-read,#t-adv) .ev-recap>.k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--good);font-weight:700}
+:is(#t-read,#t-adv) .ev-slogan{font-family:var(--serif,Georgia,serif);font-size:18px;font-style:italic;margin:14px 0;padding:4px 0 4px 14px;border-left:3px solid var(--acc);max-width:40em}
+:is(#t-read,#t-adv) pre.ev-code{background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px;overflow-x:auto;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:8px 0;max-width:46em}
+:is(#t-read,#t-adv) pre.ev-code .c{color:var(--mute)}
+:is(#t-read,#t-adv) .ev-eq{font-family:"Cambria Math","STIX Two Math",Cambria,Georgia,serif;font-size:16.5px;overflow-x:auto;padding:4px 0;margin:8px 0}
+:is(#t-read,#t-adv) table.ev-t{font-size:13.5px;max-width:52em}:is(#t-read,#t-adv) table.ev-t td,:is(#t-read,#t-adv) table.ev-t th{padding:5px 8px;vertical-align:top}
+:is(#t-read,#t-adv) table.ev-t td:first-child{font-weight:600}
+:is(#t-read,#t-adv) .ev-src{font-size:12.5px;color:var(--mute);margin:10px 0 0;max-width:52em}
+:is(#t-read,#t-adv) details.ev-srcd{border:none;padding:0;margin:8px 0}:is(#t-read,#t-adv) details.ev-srcd>summary{color:var(--mute);font-weight:500;font-size:12.5px}
+:is(#t-read,#t-adv) .rd-fwd .rd-new{animation:evIn .5s cubic-bezier(.2,.7,.2,1) both}
+:is(#t-read,#t-adv) .rd-fade{animation:evFade .35s ease-out both}
+@keyframes evIn{from{opacity:0}to{opacity:1}}
+@keyframes evFade{from{opacity:.2}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){:is(#t-read,#t-adv) .rd-fwd .rd-new,:is(#t-read,#t-adv) .rd-fade{animation:none}}
+:is(#t-read,#t-adv) .ev-figsvg{display:block;max-width:100%;margin:0 auto}
+:is(#t-read,#t-adv) pre.ev-code .k{color:var(--c4);font-weight:600}:is(#t-read,#t-adv) pre.ev-code .u{color:var(--acc);font-weight:600}
+:is(#t-read,#t-adv) .ev-mode{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 8px}:is(#t-read,#t-adv) .ev-mode button{font-size:12.5px;padding:3px 10px;border:1px solid var(--line);border-radius:6px;background:var(--soft);color:var(--ink)}
+:is(#t-read,#t-adv) .ev-mode button.on{background:var(--acc2);border-color:var(--acc);font-weight:600}
+:is(#t-read,#t-adv) pre.ev-code{white-space:pre-wrap;overflow-wrap:anywhere}
+:is(#t-read,#t-adv) .ev-core{border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin:12px 0;max-width:46em;font-size:14.5px}:is(#t-read,#t-adv) .ev-core ol{margin:4px 0;padding-left:1.4em}
+:is(#t-read,#t-adv) .ev-box{border:1px solid var(--line);border-left:4px solid var(--c4);background:var(--soft);border-radius:0 10px 10px 0;padding:8px 14px;margin:14px 0;max-width:46em;font-size:14.5px}
+:is(#t-read,#t-adv) .ev-box>.k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--c4);font-weight:700;margin-right:6px}
+:is(#t-read,#t-adv) .ev-num{font-variant-numeric:tabular-nums}
+:is(#t-read,#t-adv) table.ev-t td.n,:is(#t-read,#t-adv) table.ev-t th.n{text-align:right;font-variant-numeric:tabular-nums}
+:is(#t-read,#t-adv) table.ev-hand td{text-align:right;font-variant-numeric:tabular-nums}:is(#t-read,#t-adv) table.ev-hand td:first-child{text-align:left}
+:is(#t-read,#t-adv) .ev-hand-cap{font-size:13px;color:var(--mute)}
+:is(#t-read,#t-adv) ol.ev-steps{max-width:46em;padding-left:1.4em}:is(#t-read,#t-adv) ol.ev-steps li{margin:4px 0}
+:is(#t-read,#t-adv) .ev-insight{border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:0 10px 10px 0;padding:8px 14px;margin:16px 0;max-width:52em;font-size:15px;background:var(--card)}
+:is(#t-read,#t-adv) .ev-insight>.k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--acc);font-weight:700;margin-right:6px}
+:is(#t-read) .wr-card{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--card);font-size:13.5px}
+:is(#t-read) .wr-card .q{font-weight:600;margin:2px 0 6px}
+:is(#t-read) .wr-card ol.wr-p{margin:4px 0 8px;padding-left:1.6em}:is(#t-read) .wr-card ol.wr-p li{margin:2px 0}
+:is(#t-read) .wr-mk{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.04em;padding:0 6px;border-radius:5px;border:1px solid var(--acc);color:var(--acc);margin-left:4px;vertical-align:1px}
+:is(#t-read) .wr-ans{border-left:3px solid var(--line);padding:4px 10px;margin:6px 0;background:var(--soft);border-radius:0 8px 8px 0}
+:is(#t-read) .wr-ok{color:var(--good);font-weight:700}:is(#t-read) .wr-bad{color:var(--bad);font-weight:700}
+:is(#t-read) .wr-chip{display:inline-block;font-size:11.5px;font-weight:700;padding:1px 7px;border-radius:10px;margin-right:6px;white-space:nowrap}
+:is(#t-read) .wr-chip.s{background:color-mix(in srgb,var(--good) 18%,transparent);color:var(--good)}
+:is(#t-read) .wr-chip.c{background:color-mix(in srgb,var(--bad) 18%,transparent);color:var(--bad)}
+:is(#t-read) .wr-chip.n{background:color-mix(in srgb,var(--c4) 20%,transparent);color:var(--c4)}
+:is(#t-read) ul.wr-claims{list-style:none;padding:0;margin:6px 0}:is(#t-read) ul.wr-claims li{margin:5px 0;padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+:is(#t-read) .wr-guest{border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin:12px 0;max-width:52em;font-size:14.5px;background:var(--soft)}
+:is(#t-read) .wr-guest>.k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);font-weight:700}
+:is(#t-read) .wr-quote{font-style:italic}
 </style>
-<nav class="nav" id="rd-nav" aria-label="Sections"><a href="#rd-top">The idea</a><a href="#rd-halves">Split the halves</a><a href="#rd-ret">Retrieval half</a><a href="#rd-faith">Faithfulness</a><a href="#rd-ctx">Relevance and context</a><a href="#rd-cite">Citations</a><a href="#rd-agree">Agreement with people</a><a href="#rd-build">Eval set</a><a href="#rd-cmp">Comparing two systems</a><a href="#rd-agent">Agentic RAG</a></nav>
+<nav class="nav" id="rd-nav" aria-label="Sections">
+<a href="#rg-start">Start</a><a href="#rg-halves">1 The two halves</a><a href="#rg-rank">2 Ranked-list metrics</a><a href="#rg-depth">3 Depth and position</a><a href="#rg-faith">4 Faithfulness</a><a href="#rg-not">5 What it is not</a><a href="#rg-ragas">6 RAGAS metrics</a><a href="#rg-cite">7 Citations</a><a href="#rg-agree">8 Tracking people</a><a href="#rg-set">9 Eval set</a><a href="#rg-cmp">10 Two systems</a><a href="#rg-agent">Agentic RAG</a><a href="#rg-close">What wren showed</a><a href="#rg-end">Summary</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="rg-start">
+<h2>Lesson 11: start here</h2>
+<p><b>Where we are.</b> Lessons 0 to 9 graded robin, the training course's small storyteller, by a grader (a rule, another model or a person); lesson 10 graded kite, an agent (a model that acts through tools in a loop). The tools carry over: an eval is items, outputs, a grader and a formula that makes one score (lesson 0); a score has an error bar, and two systems are compared on the same items, item by item, which is called <b>paired</b> (lesson 1); a <b>judge</b> (a language model used as a grader) has biases and is checked against a <b>gold slice</b>, items with trusted labels (lessons 6 and 7).</p>
+<p><b>What is new.</b> A <b>retrieval-augmented generation (RAG)</b> system answers in two steps. A <b>retriever</b> picks a few <b>passages</b> (short documents, or pieces of longer ones) from a collection, and a <b>generator</b>, a language model, writes the answer with those passages in its <b>prompt</b> (the text the model is given). So a wrong answer has two possible causes: the evidence was never found, or it was found and misused. And an answer can be graded against the truth or against its passages; the second needs a judge that reads them.</p>
+<div class="wr-guest"><span class="k">The guest, set up once</span>
+<p><b>wren</b>, a small RAG system built for this lesson on this machine. A user gives it a scientific <b>claim</b> (one sentence stating a finding); it says whether the literature supports it.</p>
+<ul>
+<li><b>The collection</b>: the 5,183 abstracts of SciFact, a public set of biomedical paper abstracts.</li>
+<li><b>The items</b>: SciFact's 300 test claims, written by experts from citing sentences in papers, each with <b>two labels</b>. The <b>marked abstract</b>: an abstract cited by the claim's source paper (the paper whose sentence the claim was written from), which annotators then read for evidence (277 claims have one, 23 have two to five). And the <b>verdict</b> the evidence gives: <b>supported</b> (124 claims), <b>contradicted</b> (64) or <b>not enough information</b> (112: the marked abstract holds no evidence either way). The 188 supported or contradicted claims are the <b>answerable</b> ones. Retrieval people call such marks <b>relevance labels</b> or <b>qrels</b>, as in BEIR (the benchmark collection that serves SciFact to retrieval tools). Two cautions, used throughout: a marked abstract is a cited one, not necessarily evidence (for 13 answerable claims one holds none); and the marks are incomplete (section 9), so unmarked abstracts may hold evidence too.</li>
+<li><b>The retriever</b>: <b>BM25</b>, a word-matching score (more of the claim's words, rare ones counting more, scores higher). wren puts the <b>top 3</b> abstracts, in BM25's order, into the prompt: <b>k = 3</b>, where k always means "how many from the top of a ranked list".</li>
+<li><b>The generator</b>: Qwen2.5-7B-Instruct (7 billion parameters), given the three passages numbered 1 to 3, decoding greedily (always the most probable next token, so the same prompt gives the same answer), told to start with "Supported", "Contradicted" or "Unable to answer based on given passages", to name the passage it relies on, and to answer strictly from the passages.</li>
+<li><b>The end-to-end grade</b>: an answer is <b>right</b> when its first word matches the verdict ("Supported", "Contradicted", or "Unable", as in "Unable to answer", for not enough information). With BM25, wren gets <b>212 of 300</b> right.</li>
+<li><b>The change we will test</b>: the <b>hybrid</b> retriever, which merges BM25's ranked list with a <b>dense</b> retriever's (one that ranks by how close a small neural model places the claim and each abstract in its vector space, all-MiniLM-L6-v2 here) by <b>reciprocal rank fusion</b>: each abstract scores 1/(60 + its rank) in each list, and the two scores add (60 is the usual constant: it keeps rank 1 from outweighing ranks 2 to 5 by much).</li>
+</ul></div>
+<p><b>The problem.</b> Two of wren's wrong answers (right). Claim 540, "Hypothalamic glutamate neurotransmission is crucial to energy balance", is supported; wren answers "Unable to answer based on given passages". Claim 1270, "The risk of male prisoners harming themselves is ten times that of female prisoners", is contradicted; wren answers "Supported", quoting its passage 1: "Self-harm rates were more than ten times higher in female prisoners than in male inmates". Did wren fail to find the evidence, or fail to use it? And when we swap BM25 for the hybrid, wren gets 217 of 300 right: is the new system better, and which half improved?</p>
+<p><b>What you will be able to do at the end.</b> Split a RAG system's errors between its halves; score a ranked list by hand and as a generator reads it; measure whether an answer sticks to its passages and what that misses; read the judged library scores, citations and their failures; check them against people; build a RAG eval set; and compare two RAG systems without fooling yourself.</p>
+<nav class="ev-core" aria-label="This lesson's core ideas"><b>This lesson's 10 core ideas:</b><ol>
+<li><a href="#rg-halves">The two halves: retrieval and generation</a></li>
+<li><a href="#rg-rank">Ranked-list metrics: hit@k, recall@k, precision@k, MRR and nDCG</a></li>
+<li><a href="#rg-depth">Reading the list as a generator does: depth and position</a></li>
+<li><a href="#rg-faith">Faithfulness (groundedness)</a></li>
+<li><a href="#rg-not">What faithfulness is not: correctness, completeness, truth</a></li>
+<li><a href="#rg-ragas">Answer relevance, context precision and context recall</a></li>
+<li><a href="#rg-cite">Citation accuracy</a></li>
+<li><a href="#rg-agree">Same names, different instruments: how well they track people</a></li>
+<li><a href="#rg-set">Building a RAG eval set: real questions, two labels each</a></li>
+<li><a href="#rg-cmp">Comparing two RAG systems fairly</a></li>
+</ol></nav>
+<p class="small"><b>You need</b> lesson 0 (an eval and its grader), lesson 1 (the standard error, the bootstrap, which redraws the items many times to see how far a score could move, and paired comparisons), lessons 6 and 7 (judges, and how to check a judge against trusted labels), and lesson 10 for the short section on systems that retrieve in a loop. How RAG systems are built is <a href="https://app.notion.com/p/3c65c17b0d0d81b89145c37dfe8a3b0b" target="_blank" rel="noopener noreferrer">Topic: rag-and-retrieval</a>'s; this lesson is how to measure one. wren is a name, not an acronym; claim numbers such as 540 are SciFact's own ids.</p>
+<p class="ev-src">wren's runs (all in src/lesson11/): retrieve.py and dense.py (the three retrievers), generate.py (the answers), judge.py (Claude Sonnet as a judge, 365 calls of claude -p, Claude's command-line tool), nli.py, analyse.py (every number below, out/l11.json). SciFact: Wadden et al., EMNLP 2020; the marks are BEIR's qrels, which are SciFact's cited abstracts; the 300 claims are its development split, which BEIR (Thakur et al., 2021) serves as its test set; the verdicts come from the SciFact release.</p>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><p class="ev-ttl">Two wrong answers: which half failed?</p>
+<div class="ev-mode" id="wr-open-mode" role="group" aria-label="Choose a claim"><button class="on" data-c="540">Claim 540</button><button data-c="1270">Claim 1270</button></div>
+<div id="wr-open"></div>
+<p class="ev-cap">The claim, its verdict, the three abstracts BM25 put in wren's prompt (their titles), and wren's answer, word for word. Nothing yet says whether the marked abstract was among the three: that is section 1's question.</p></div>
+</div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="rg-halves">
+<h2><span class="num">1</span>The two halves: retrieval and generation</h2>
+<div class="ev-def">The <b>retrieval half</b> of a RAG system is finding: did the passages that hold the evidence reach the prompt? The <b>generation half</b> is using: given what reached the prompt, did the answer use it correctly? To <b>split</b> a wrong answer between the halves, ask one question first: was a marked abstract in the prompt?</div>
+<p><b>On wren's two wrong answers.</b> Claim 540's two marked abstracts were BM25's 7th and 56th: neither reached the prompt, so the retrieval half failed, and "Unable to answer" was a fair reply. Claim 1270's marked abstract was BM25's first, passage 1, and the answer quotes it: the generator read "ten times higher in female prisoners" and called it support for the reverse, so the generation half failed. Same grade, opposite fixes.</p>
+<p><b>On all 188 answerable claims</b> (right; the question does not apply to the 112 without enough information): a marked abstract reached the prompt for <b>167</b>, and wren got <b>118</b> of those right and <b>49</b> wrong. For the other <b>21</b>, it got 7 right and 14 wrong. In all, 125 of 188 right and 63 wrong, and <b>49 of the 63 wrong answers had the evidence in front of the generator</b>: 78% of the errors are the generation half's.</p>
+<p><b>What do the marked abstracts alone give?</b> Give wren its marked abstracts and nothing else, the <b>oracle context</b> (possible only because the labels say which abstracts to give): it gets <b>133</b> of 188 right against BM25's 125, +4.3 points with a paired bootstrap interval (section 10) of −1.1 to +9.6: <b>not established</b> (the interval includes zero). 46 of the 63 wrong answers stay wrong even with the evidence alone. It is not a ceiling either (aside).</p>
+<p><b>The formula.</b> Write r for the share of claims whose evidence reached the prompt and g for the share the generator got right among those. Then the share right with the evidence is r × g, and the end-to-end accuracy A adds the few right without it, counted over the n claims scored (here n = 188):</p>
+<p class="ev-eq">A = r × g + (right without the evidence) / n</p>
+<p>On wren: r = 167/188 = 0.888, g = 118/167 = 0.707, and A = 125/188 = 0.665. r points at the retriever, g at the generator and its prompt. A system with a <b>reranker</b> (a second model that re-orders the retriever's top K before the top k reach the prompt) adds a third factor (aside).</p>
+<details class="ev-why"><summary>The oracle run in detail, and why it is not a ceiling</summary><p>Paired, 17 of BM25's wrong answers were fixed and 9 of its right ones broken. The run used generate.py's prompt, whose wording always says "the following three passages"; 166 of the 188 answerable claims have exactly one marked abstract, so their oracle prompt held that one abstract under the promise of three. Of the 9 broken, 8 are such claims and 6 became "Unable to answer"; why they broke is not measured.</p><p>Not a ceiling: Other passages and their order change answers (section 3), and ten BM25 passages got 141 right, with more context and other abstracts that may hold evidence. A better retriever can beat the marked abstracts alone.</p></details>
+<details class="ev-why"><summary>The arithmetic, and the formula with a reranker</summary><p>r × g = 0.628, which is 118/188; the 7 right without the evidence add 7/188 = 0.037, giving 125/188. With a reranker reading the top K (say 100), <a href="https://app.notion.com/p/3c65c17b0d0d81b89145c37dfe8a3b0b" target="_blank" rel="noopener noreferrer">Topic: rag-and-retrieval</a> writes it A = r<sub>K</sub> × p<sub>k|K</sub> × g, with r<sub>K</sub> the share whose evidence is in the top K and p<sub>k|K</sub> the share of those the reranker keeps in the top k, and leaves out the small lucky term.</p></details>
+<details class="ev-why"><summary>Counting only the marked abstracts that hold evidence</summary><p>For 13 answerable claims one marked abstract holds no evidence. If "evidence in the prompt" counts only abstracts that do, two claims (385 and 728) move from "in" to "out", one right and one wrong: 117 right and 48 wrong with the evidence, 8 and 15 without. In the position run of section 3, the abstract placed is one without evidence for 6 claims. No conclusion changes (analyse.py, round1).</p></details>
+<details class="ev-why"><summary>The code: the split</summary><pre class="ev-code"><span class="c"># src/lesson11/analyse.py (abridged); marked[q] = the claim's marked abstracts</span>
+inp   = {q: any(d in marked[q] for d in top3[q]) for q in answerable}  <span class="c"># evidence in the prompt?</span>
+right = {q: first_word(answer[q]) == verdict[q] for q in answerable}
+r = mean(inp[q] for q in answerable)                    <span class="c"># 167/188 = 0.888</span>
+g = mean(right[q] for q in answerable if inp[q])        <span class="c"># 118/167 = 0.707</span>
+lucky = sum(right[q] and not inp[q] for q in answerable) <span class="c"># 7</span></pre></details>
+<p><b>The tempting wrong idea</b> is that a wrong RAG answer needs a better retriever. On wren, 49 of 63 wrong answers had the evidence; and blaming the model for a claim like 540, where the evidence never arrived, is the opposite mistake. Only the split tells them apart.</p>
+<p class="ev-slogan">Before fixing anything, ask: was the evidence in the prompt?</p>
+<div class="ev-chk"><span class="k">Check (optional)</span> <p>Claim 54, "AMP-activated protein kinase (AMPK) activation increases inflammation-related fibrosis in the lungs", is contradicted. BM25 ranked its marked abstract 5th, and wren answered "Contradicted". Which of the four groups in the figure is it in, and did the retrieval half do its job?</p><details><summary>Answer</summary><p>Right without the evidence, one of the 7. The retrieval half failed (rank 5 is below the cut of 3); the answer is right anyway. Section 4 shows what the judge finds it based on.</p></details></div>
+<div class="ev-recap"><span class="k">So far</span> One bit per wrong answer, evidence in the prompt or not, splits wren's errors: 14 retrieval, 49 generation; the marked abstracts alone fixed 17 and broke 9, so 46 of the 63 stay wrong even then. <b>Next:</b> that bit looked only at the top 3. How do we score the whole ranked list a retriever returns?</div>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><p class="ev-ttl">78% of wren's errors had the evidence in the prompt</p>
+<div class="ev-fig" id="wr-split"></div>
+<p class="ev-cap">Each square is one of the 188 answerable claims, under BM25's top 3. Columns: a marked abstract in the prompt (167) or not (21); filled squares are right answers. <b>118</b> right and <b>49</b> wrong with the evidence; <b>7</b> right and <b>14</b> wrong without. The bar below: the marked abstracts alone (the oracle context), 133 of 188 right.</p></div>
+</div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="rg-rank">
+<h2><span class="num">2</span>Ranked-list metrics: hit@k, recall@k, precision@k, MRR and nDCG</h2>
+<div class="ev-def">A <b>ranked-list metric</b> scores one ranked list against the marks, counting only its top k (the <b>cutoff</b>). <b>hit@k</b>: 1 if at least one marked abstract is in the top k, else 0. <b>recall@k</b>: the share of the marked abstracts that are in the top k. <b>precision@k</b>: the share of the top k that is marked. The <b>reciprocal rank</b>: 1 divided by the rank of the first marked abstract (0 if none is in the top 10); its mean over claims is <b>MRR</b> (MRR@10 here, counting the top 10). <b>nDCG@k</b>: a score from 0 to 1 that rewards marked abstracts more the higher they sit. Each is computed per claim, then averaged over claims.</div>
+<p><b>By hand, on claim 540</b> (right): two marked abstracts, at BM25's ranks 7 and 56 and the hybrid's 3 and 50.</p>
+<ul>
+<li><b>hit@3</b>: BM25 0 (nothing marked in the top 3), the hybrid 1. hit@10: both 1.</li>
+<li><b>recall@3</b>: BM25 0/2 = 0, the hybrid 1/2. recall@10: both 1/2. recall@100: both 2/2 = 1.</li>
+<li><b>precision@3</b>: BM25 0/3, the hybrid 1/3. precision@10: both 1/10.</li>
+<li><b>reciprocal rank</b>: BM25 1/7 = 0.143, the hybrid 1/3 = 0.333.</li>
+<li><b>nDCG@10</b>: each marked abstract in the top 10 earns 1/log<sub>2</sub>(rank + 1) (the log makes each rank down count a little less, smoothly; base 2 is convention and does not change nDCG): rank 1 earns 1, rank 3 earns 0.5, rank 7 earns 0.333. Their sum is the <b>DCG</b> (discounted cumulative gain): BM25 0.333, the hybrid 0.5. Divide by the best DCG this claim allows, both marked abstracts at ranks 1 and 2: 1 + 0.631 = 1.631. nDCG@10: BM25 0.333/1.631 = <b>0.204</b>, the hybrid 0.5/1.631 = <b>0.307</b>.</li>
+</ul>
+<p><b>Over all 300 claims</b>, as BEIR scores them, each with one marked abstract or more; for the 112 without enough information that means finding a cited abstract that holds no evidence:</p>
+<div class="tw"><table class="ev-t">
+<thead><tr><th>300 claims</th><th class="n">hit@3</th><th class="n">recall@3</th><th class="n">precision@3</th><th class="n">MRR@10</th><th class="n">nDCG@10</th><th class="n">recall@100</th></tr></thead>
+<tbody>
+<tr><td>BM25 (wren)</td><td class="n">0.727</td><td class="n">0.704</td><td class="n">0.251</td><td class="n">0.642</td><td class="n">0.676</td><td class="n">0.925</td></tr>
+<tr><td>dense (MiniLM)</td><td class="n">0.683</td><td class="n">0.660</td><td class="n">0.238</td><td class="n">0.605</td><td class="n">0.645</td><td class="n">0.925</td></tr>
+<tr><td>hybrid</td><td class="n">0.733</td><td class="n">0.711</td><td class="n">0.257</td><td class="n">0.681</td><td class="n">0.719</td><td class="n">0.962</td></tr>
+</tbody></table></div>
+<p>On all 300 the hybrid leads on every column. On the 188 answerable claims, where the marks are evidence, it leads on every column but hit@3: nDCG@10 BM25 0.825, hybrid 0.858; hit@3 BM25 0.888 (section 1's r), hybrid 0.883. Whether a lead is real, and reaches wren's answers, is section 10's question.</p>
+<p class="ev-eq">recall@k = (marked in the top k) / (marked)     precision@k = (marked in the top k) / k     nDCG@k = Σ<sub>marked, rank ≤ k</sub> 1/log<sub>2</sub>(rank + 1) ÷ (the same sum with every marked abstract at the top)</p>
+<details class="ev-why"><summary>The code, and graded marks</summary><pre class="ev-code"><span class="c"># src/lesson11/analyse.py, one claim (marks are 0 or 1 here)</span>
+g = [1 if d in marked else 0 for d in ranked]         <span class="c"># claim 540, BM25: 1 at ranks 7 and 56</span>
+hit, rec, prec = float(any(g[:k])), sum(g[:k]) / len(marked), sum(g[:k]) / k
+first = next((i + 1 for i, x in enumerate(g) if x), None); rr = 1 / first if first and first &lt;= 10 else 0
+dcg  = sum(x / log2(i + 2) for i, x in enumerate(g[:10]))          <span class="c"># 0.333</span>
+idcg = sum(1 / log2(i + 2) for i in range(min(len(marked), 10)))  <span class="c"># 1.631</span>
+ndcg = dcg / idcg                                                   <span class="c"># 0.204</span></pre>
+<p>Some sets grade their marks (2 for highly relevant, 1 for partly); nDCG then gives each mark its grade instead of 1, and libraries differ on whether the grade enters as itself or as 2<sup>grade</sup> − 1. SciFact's marks are all 1, so the two agree here. These are the same definitions as trec_eval, the reference implementation; the Advanced tab reproduces published BM25 and MiniLM numbers with them.</p></details>
+<p><b>The tempting wrong idea</b> is that hit@k and recall@k are the same. They agree only with one marked abstract per claim (claim 540: hit@10 1, recall@10 1/2), and some papers call hit@k "recall@k": check before comparing. And precision@3 is low partly because of the labels (aside).</p>
+<details class="ev-why"><summary>Why is precision@3 so low?</summary><p>Precision@3 cannot exceed 1/3 for a claim with one marked abstract; with SciFact's mix (277 claims with one, 23 with more) the best possible average is 0.369, so the low 0.251 is partly the labels, not only the retriever.</p></details>
+<p class="ev-slogan">Each metric asks a different question of the same list: anything found, how much found, how much noise, how high.</p>
+<div class="ev-chk"><span class="k">Check (optional)</span> <p>A claim with one marked abstract, ranked 2nd. What are hit@3, recall@3, precision@3, the reciprocal rank and nDCG@10?</p><details><summary>Answer</summary><p>1, 1, 1/3, 1/2, and 1/log<sub>2</sub>(3) = 0.631 (the best possible DCG is 1, the abstract at rank 1).</p></details></div>
+<div class="ev-recap"><span class="k">So far</span> Five metrics score a ranked list at a cutoff k; the hybrid leads BM25 on all of them over 300 claims. <b>Next:</b> wren's generator reads only the top 3, in order. Which cutoff matters, and does the order inside the prompt matter?</div>
+<p class="ev-src">The metric definitions: <a href="https://app.notion.com/p/3c65c17b0d0d81a29acef722e842a29b" target="_blank" rel="noopener noreferrer">Evaluation metrics</a> (ML fundamentals lesson 3) owns them, with a one-list calculator. Runs: retrieve.py; BM25 and MiniLM match the Advanced tab's earlier runs to the fourth decimal.</p>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><p class="ev-ttl">Claim 540: the same two abstracts, found at different depths</p>
+<div class="ev-fig" id="wr-rank"></div>
+<p class="ev-cap">The top 10 of each retriever for claim 540, rank 1 at the top; marked abstracts in the accent colour; the dashed line is the prompt's cut, k = 3. The second marked abstract sits far below (BM25 56th, the hybrid 50th). Marked: "Synaptic glutamate release by ventromedial hypothalamic neurons is part of the neurocircuitry that prevents hypoglycemia" (BM25 7th, the hybrid 3rd) and "Topographic mapping of VMH → arcuate nucleus microcircuits and their reorganization by fasting".</p></div>
+</div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="rg-depth">
+<h2><span class="num">3</span>Reading the list as a generator does: depth and position</h2>
+<div class="ev-def"><b>Depth</b> is how many passages from the top of the list reach the prompt: the k of the system. <b>Position</b> is where in the prompt a passage sits. A generator reads only the top k, in order, so for a RAG system the metrics that matter are the ones at the prompt's k, and the order inside the prompt can change the answer.</div>
+<p><b>Depth, on wren</b> (right, top). We gave wren BM25's top 1, 3, 5 and 10 abstracts. As k grows, wren gets more answerable claims right (125 of 188 at k = 3, 141 at k = 10). But on the 112 claims without enough information it finds something to answer with: it says "Unable to answer" on fewer of them (87 at k = 3, 56 at k = 10). The total fell from 212 to 197 of 300 (−5.0 points, paired interval −9.7 to −0.3). Of the 31 abstentions lost, a Claude judge (introduced in section 4) found 5 <b>label gaps</b> (evidence in an abstract the marks missed), 6 disagreements with SciFact's verdict and 20 with no support in the passages: an estimate, since the judge is strict (section 8).</p>
+<p>So <b>the best k depends on your questions</b>: answerable ones reward depth, unanswerable ones punish it.</p>
+<details class="ev-why"><summary>The depth run, count by count</summary><p>At k = 1, 3, 5 and 10: the evidence reached the prompt for 137, 167, 170 and 177 of the 188 answerable claims, and wren got 119, 125, 130 and 141 of them right. On the 112 without enough information, where every abstention is correct, it says "Unable to answer" on 96, 87, 80 and 56 of them: it abstains less, not never. From k = 3 to 10, 18 answerable claims gained and 2 lost, 31 unanswerable lost and none gained.</p></details>
+<details class="ev-why"><summary>How much of the cost of depth is label gaps?</summary><p>For each of the 31 lost abstentions, our judge checked wren's k = 10 verdict against its ten passages (31 more calls). It found the verdict supported for 11 of them. 5 rest on abstracts nobody marked: those are the label gaps. 6 rest on the marked abstract itself: those are disagreements with SciFact's "not enough information" verdict, not missing marks. For the other 20 the passages do not give the verdict (19 not in them, 1 contradicted). So about two thirds of the loss is wren answering without grounds. Our judge is strict (section 8: it passed only 38 of 70 clean answers), so some of the 20 may be supported: the split is an estimate, not a floor.</p></details>
+<details class="ev-why"><summary>Two depths to read recall at, and k = 1 against k = 3</summary><p>Read recall at the prompt's k (what the generator can use) and at the depth a reranker reads (what it could still lift into the prompt): BM25's recall@100 is 0.925 here, against 0.704 at 3. k = 1 scores best (215 of 300), but beats k = 3 by only 3 claims (16 gained, 13 lost; paired interval −2.3 to +4.7 points), within the noise. In these depth runs the prompt names how many passages follow ("the following one passage", "ten passages"); the k = 3, hybrid and oracle runs use generate.py's fixed "three passages".</p></details>
+<p><b>Position, on wren</b> (right, bottom). Three passages per answerable claim, its marked abstract and BM25's two best unmarked ones, with the marked one first, second or third: <b>132</b>, <b>121</b> and <b>120</b> of 188 right. First against second is +5.9 points (paired interval +1.1 to +11.2): even with three passages, order moved answers.</p>
+<details class="ev-why"><summary>Why does position matter, and is this the "lost in the middle" effect?</summary><p>We measured that it matters, not why. With 10, 20 and 30 passages, Liu et al. ("Lost in the Middle", 2023) found that models answer best when the answer-bearing passage is first or last and worst in the middle; wren, with only three, did best with it first and about equally at second and third. One thing visible in the runs: with the marked abstract last, wren answered "Contradicted" 34 times against 46 with it first, but which mechanism produces that is not measured. Effective context length is owned by the <a href="https://app.notion.com/p/3ef5c17b0d0d810bb4dfc98919c9be8a" target="_blank" rel="noopener noreferrer">Long-context and multimodal benchmarks</a> page.</p></details>
+<p><b>The tempting wrong idea</b> is that a better nDCG@10 makes a better RAG system. wren reads 3 passages, not 10, and behaves differently with 1, 3 or 10; only an end-to-end run at the real k scores what the generator does.</p>
+<p class="ev-slogan">Score the list where the generator reads it, and run the generator to see what it does with it.</p>
+<div class="ev-chk"><span class="k">Check (optional)</span> <p>Going from k = 5 to k = 10, can hit@k fall? Can end-to-end accuracy fall?</p><details><summary>Answer</summary><p>hit@k cannot fall: the top 10 contains the top 5. End-to-end accuracy can, and on wren it did (210 to 197 of 300), because the generator answered more claims it should have left alone.</p></details></div>
+<div class="ev-recap"><span class="k">So far</span> The retrieval half is scored at the prompt's k; more depth found more evidence for wren but made it abstain less, and the marked abstract helped most when it came first. <b>Next:</b> the generation half. Given the passages, did the answer stick to them?</div>
+<p class="ev-src">Runs: generate_depth.py (k = 1, 5, 10 and the three positions, Qwen2.5-7B-Instruct, greedy); intervals: paired bootstrap over claims, 10,000 resamples (analyse.py).</p>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><p class="ev-ttl">More passages found more evidence and fewer honest "Unable to answer"s</p>
+<div class="ev-fig" id="wr-depth"></div>
+<p class="ev-cap">Top: BM25's top k given to wren, k = 1, 3, 5, 10. Lines: "evidence in", answerable claims with a marked abstract in the prompt (of 188: 137, 167, 170, 177), "answerable right" (119, 125, 130, 141 of 188), "no-info right", claims without enough information right (96, 87, 80, 56 of 112). Bottom: the marked abstract placed first, second or third among two unmarked: 132, 121 and 120 of 188 right.</p></div>
+</div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="rg-faith">
+<h2><span class="num">4</span>Faithfulness (groundedness)</h2>
+<div class="ev-def"><b>Faithfulness</b>, also called <b>groundedness</b>, is the share of the <b>statements</b> in an answer (short sentences, each checkable on its own) that the passages it was given support. It compares the answer with its passages only: never with the truth, never with the label.</div>
+<p>Three steps: <b>split</b> the answer into statements; <b>verify</b> each against the passages (supported, contradicted, or not in the passages); <b>score</b> supported over all. Tools call the statements "claims"; wren's items already are.</p>
+<p><b>On claim 1270</b> (right). Our judge (Claude Sonnet, given the request, the passages and the answer; prompt below) split wren's answer into three statements. The verdict written out ("The passages support the claim that ...") is <b>contradicted</b> by passage 1; the quotation is <b>supported</b>; and so is "The claim states the male-female relationship the other way around from passage 1": wren's own words, so its answer sees the reversal and still says "Supported". Faithfulness 2/3 = 0.67. Writing the verdict out as a statement is what lets the check catch it.</p>
+<p><b>On claim 54</b> (the check in section 1), the judge found five statements, four supported and the verdict ("The passages contradict the claim ...") <b>not in the passages</b>: 4/5. wren concluded the lung claim is contradicted, a step no passage gives (none is about the lung; detail in the aside). Right, not grounded.</p>
+<details class="ev-why"><summary>Claim 54's reasoning, traced</summary><p>The answer names no passage; the judge traces its reasons to passage 1, which shows AMPK damping an inflammatory pathway in other cells. wren carried that to the lung, perhaps helped by what the model already knew.</p></details>
+<p class="ev-eq">faithfulness = supported statements / statements</p>
+<p><b>Three kinds of checker</b> do the verify step:</p>
+<ul>
+<li><b>A language model per statement</b>, as above: reads paraphrase and direction. RAGAS, DeepEval and TruLens (the common open-source evaluation libraries) work this way; the split is a model call too.</li>
+<li><b>An NLI model</b> (natural-language inference): a small classifier saying whether a premise (the passage) entails, contradicts or is neutral to a hypothesis (the statement). Cheap and deterministic.</li>
+<li><b>A span detector</b>: a model trained to mark unsupported words, on answers where people marked them. RAGTruth, a released set of 17,790 answers from six models with every unsupported span marked by annotators, trained one; section 8 uses its marks.</li>
+</ul>
+<p><b>On wren's answers.</b> On 150 of wren's 300 answers (half of each verdict, at random), the judge found 490 statements: <b>407</b> supported, <b>68</b> contradicted, <b>15</b> not in the passages. <b>100</b> answers are fully faithful; the mean of the per-answer scores is 0.823 (not 407 of 490, which is 0.831).</p>
+<details class="ev-why"><summary>The judge's prompt, and why the split matters</summary><p>One call per answer, with a fixed output format (JSON). Abridged: "A system was given a request and some passages, and wrote an answer. Check the answer against the passages only: not against what you know about the world. 1. Split the answer into its claims: short statements, each checkable on its own. If the answer gives a verdict on the request, write the verdict out as one claim in full. Leave out sentences that only repeat the request or say which passage the answer relies on. 2. For each claim, give "verdict": "supported", "contradicted" or "not_in_passages", and the numbers of the passages. 3. For each passage, say whether it is relevant to the request." Full text in src/lesson11/judge.py; model claude-sonnet-5-6, pinned.</p><p>The split decides the denominator: a judge that writes "Self-harm is ten times higher in women; the claim reverses it" as one statement or as two gives 0.5 or 0.67 for the same answer, and claim-level scores are "sensitive to the decomposition method" (Wanner et al., 2024). Compare faithfulness numbers only under the same judge, prompt and split.</p></details>
+<p><b>The tempting wrong idea</b> is that a faithfulness score says whether the answer is true. The judge was told not to use what it knows and never saw the label: it asks only whether each statement is in the passages.</p>
+<p class="ev-slogan">Faithful means every statement can be found in the passages.</p>
+<div class="ev-chk"><span class="k">Check (optional)</span> <p>wren's answer to claim 540 under BM25 was "Unable to answer based on given passages. The provided passages do not specifically address hypothalamic glutamate neurotransmission or its role in energy balance." The judge marked the second statement contradicted by passage 1, "Leptin regulates glutamate and glucose transporters in hypothalamic astrocytes". Is that fair?</p><details><summary>Answer</summary><p>Arguable either way: passage 1 is about glutamate in the hypothalamus, but not about energy balance. A strict judge can mark an honest abstention unfaithful; how strict is a property of the judge and its prompt, which section 8 measures against people.</p></details></div>
+<div class="ev-recap"><span class="k">So far</span> Faithfulness splits an answer into statements and checks each against the passages; on wren, 100 of 150 answers were fully faithful, and claim 1270's verdict was caught by writing it out. <b>Next:</b> faithfulness never looked at the label. How do faithful and right relate?</div>
+<p class="ev-src">Runs: judge.py (claude -p, model claude-sonnet-5-6, 150 wren answers plus the worked examples), cached in judge_cache.jsonl. RAGTruth: Niu et al., ACL 2024 (MIT licence). Libraries: RAGAS, DeepEval and TruLens docs, with the dates they were read, in the Advanced tab.</p>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><p class="ev-ttl">Claim 1270: the quote is faithful, the verdict drawn from it is not</p>
+<div id="wr-faith"></div>
+<p class="ev-cap">Passage 1's key sentence (the marked abstract, BM25's first), wren's answer, and the judge's three statements with their verdicts. Faithfulness 2/3 = 0.67.</p></div>
+</div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="rg-not">
+<h2><span class="num">5</span>What faithfulness is not: correctness, completeness, truth</h2>
+<div class="ev-def">Faithfulness is not <b>correctness</b> (does the answer match the right answer, here the label?), not <b>completeness</b> (does it say what the passages allow it to say?), and not <b>truth</b> (are the passages themselves right and current?). Each needs its own check.</div>
+<p><b>On wren's 150 judged answers</b> (right), faithfulness and correctness split four ways: <b>81</b> faithful and right, <b>19</b> faithful and wrong, <b>20</b> unfaithful and right, <b>30</b> unfaithful and wrong. Each score alone mixes two of the groups.</p>
+<p>The off-diagonal groups, every one counted:</p>
+<ul>
+<li><b>Faithful and wrong (19)</b>: 5 honest "Unable to answer"s after a retrieval miss; 3 incomplete abstentions, the evidence in the prompt; 10 verdicts on claims SciFact calls not enough information, verdicts that the judge found supported (label or judge at fault, unchecked: that needs an expert to read each abstract); 1 label error (claim 593).</li>
+<li><b>Unfaithful and right (20)</b>: 13 right abstentions the judge marked down; 3 verdicts the passages do not support (claim 54's kind); 4 supported verdicts with one unsupported side detail.</li>
+</ul>
+<details class="ev-why"><summary>The 39 disagreements, case by case</summary><p>One faithful-and-wrong answer, claim 593 ("Incidence of heart failure decreased by 10% in women since 1979"), says "Contradicted", quoting that incidence "did not change over time among women or men"; SciFact says supported, and by our reading the label is at fault (lesson 4's subject).</p><ul>
+<li><b>Faithful and wrong (19).</b> The 8 abstentions on answerable claims have every statement holding ("the passages do not address ..."); for 5 the marked abstract never reached the prompt, for 3 it was there and the answer left out what it allowed. The 10 verdicts on not-enough-information claims rest on passages the judge read as deciding the claim; whether the label or the judge is at fault we did not check.</li>
+<li><b>Unfaithful and right (20).</b> 7 are right verdicts: in 3 the verdict itself is not supported by the passages (as in claim 54), in 4 the verdict is supported and one side detail is contradicted or unsourced. 13 are right "Unable to answer" replies in which the judge did not accept a statement such as "the passages do not address X": the judge and SciFact's annotators disagree about what the passages address, as it did on claim 540.</li>
+</ul></details>
+<p><b>Truth.</b> Faithfulness never checks the passages against the world. In RAGTruth, <b>846 of 2,927</b> unsupported spans in question-answering answers were true anyway (28.9%): a faithfulness check fails them, which is the right call for a system that must answer only from its sources.</p>
+<details class="ev-why"><summary>And when the passage is out of date?</summary><p>Then a faithful answer is wrong. The Advanced tab's "carry on cast" answer (a RAGTruth question about the actors of the Carry On films) is faithful and names four actors as alive who have since died.</p></details>
+<p><b>The tempting wrong idea</b> is that high faithfulness means good answers: 19 of wren's 100 fully faithful answers were wrong. Report it beside correctness, never instead.</p>
+<p class="ev-slogan">Faithful means sourced, not right.</p>
+<div class="ev-chk"><span class="k">Check (optional)</span> <p>A system answers every question with "Unable to answer based on given passages. The passages do not contain this information." Where would most of its answers land in the figure, and what catches it?</p><details><summary>Answer</summary><p>Mostly faithful (the statement usually holds) and, for answerable questions, wrong. End-to-end correctness catches it, and so does completeness; faithfulness alone would praise it.</p></details></div>
+<div class="ev-recap"><span class="k">So far</span> Faithfulness and correctness disagree on 39 of wren's 150 answers; truth and freshness are a third check. <b>Next:</b> the RAG libraries add three more scores, each made by a judge. What do they measure, and how do they fail?</div>
+<p class="ev-src">The four groups: analyse.py on judge_cache.jsonl and the labels. RAGTruth's implicit_true counts: src/ragtruth_stats.py on the released files (the Hallucination spans tab).</p>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><p class="ev-ttl">Faithful and right are different questions</p>
+<div class="ev-fig" id="wr-fxr"></div>
+<p class="ev-cap">wren's 150 judged answers (BM25's top 3). Rows: fully faithful or not, by the judge; columns: right or wrong against SciFact's verdict. 81, 19, 20 and 30.</p></div>
+</div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="rg-ragas">
+<h2><span class="num">6</span>Answer relevance, context precision and context recall</h2>
+<div class="ev-def">Three scores popularised by <b>RAGAS</b>, an open-source library for evaluating RAG, each made by a judge. <b>Answer relevance</b>: does the answer address the question? <b>Context precision</b>: are the passages a judge finds relevant ranked above the others? <b>Context recall</b>: what share of the statements of a <b>reference answer</b> (a correct answer written in advance) do the passages hold? The last two are judged stand-ins for the retrieval metrics of section 2, for when you have no marked passages.</div>
+<p><b>Context precision, by hand on claim 540 under the hybrid</b> (right). The judge called passages 1 and 3 relevant; SciFact marks only 3. Context precision is the <b>average precision</b> of the judged ranked list, so order matters: at each relevant passage, precision at its rank, then the average. Judged: 1/1 at rank 1, 2/3 at rank 3, average <b>0.833</b>. With the marks: 1/3 at rank 3, so <b>0.333</b>. Passage 1, on leptin and glutamate in hypothalamic cells, is on the topic but does not settle the claim.</p>
+<p><b>Over wren's 150 judged answers</b>: the judge and the marks agree that 98 are relevant and 277 are not; the judge alone calls <b>62</b> relevant, the marks alone <b>13</b>. Mean context precision over these 150 BM25 top-3 lists: <b>0.734</b> judged against <b>0.612</b> from the marks (a list with none relevant scores 0, as 29 did under the judge's labels). Some of the 62 may hold evidence nobody marked (the marks are incomplete); the rest, a judge looser than the marks. Either way, the higher score is not better retrieval.</p>
+<p class="ev-eq">context precision@k = Σ<sub>i ≤ k</sub> precision@i × v<sub>i</sub> ÷ (relevant passages in the top k), where v<sub>i</sub> is 1 if the passage at rank i is judged relevant, else 0</p>
+<p><b>Answer relevance</b>, in RAGAS: a model writes three questions the answer would answer, and their similarity to the real question (from an embedding model, near 1 when close) is the score. It says nothing about truth. RAGAS (v0.4.3) scores an answer 0 when, writing the three questions, the model flags the answer itself as <b>noncommittal</b> (evasive, "I don't know") each time; a plain "Unable to answer" is exactly that, so wren's 87 correct abstentions would likely score 0 (read in the source, not run).</p>
+<p><b>Context recall</b> on claim 540, reference "Supported: synaptic glutamate release by ventromedial hypothalamic neurons prevents hypoglycemia": BM25's passages do not hold it (0), the hybrid's passage 3 does (1); with several statements it is the share the passages hold. It fails when the reference is incomplete: a fact the reference left out earns nothing.</p>
+<details class="ev-why"><summary>How answer relevance is computed</summary><p>RAGAS has a model write three questions the answer would answer, embeds each and the real question as vectors, and averages their <b>cosine similarity</b> (1 when two vectors point the same way, down to −1), times 0 if the answer is flagged noncommittal all three times. DeepEval instead counts the share of the answer's statements that are relevant to the question.</p></details>
+<p><b>The tempting wrong idea</b> is that context precision is precision@k renamed. As an average precision it rewards relevant passages that come first, and passages after the last relevant one do not lower it; precision@k counts every irrelevant passage.</p>
+<p class="ev-slogan">A judged score inherits the judge's idea of relevant.</p>
+<div class="ev-chk"><span class="k">Check (optional)</span> <p>One relevant passage at rank 1, then nine the judge calls irrelevant, k = 10. What are precision@10 and context precision@10?</p><details><summary>Answer</summary><p>precision@10 = 1/10; context precision@10 = 1 (the only relevant passage is first). Padding the prompt is invisible to context precision; precision@k sees it.</p></details></div>
+<div class="ev-recap"><span class="k">So far</span> Context precision and recall replace marks with a judge and a reference answer; on wren the judge called 62 unmarked passages relevant and raised context precision from 0.612 to 0.734. Answer relevance can zero honest abstentions. <b>Next:</b> wren names the passage it relies on. Does it name the right one?</div>
+<p class="ev-src">The judge's relevance flags: judge.py, step 3 of its prompt. RAGAS: Es et al., EACL 2024 demos, and its metric docs; the noncommittal rule in ragas's _answer_relevance.py (v0.4.3, read in December 2026; the Advanced tab's Answer relevance gives the February reading). An interactive calculator of context precision against precision@k is in the Advanced tab.</p>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><p class="ev-ttl">The judge calls more passages relevant than the expert marked</p>
+<div class="ev-fig" id="wr-ctx"></div>
+<p class="ev-cap">Top: claim 540 under the hybrid, the three passages in prompt order, the judge's relevance and SciFact's mark; context precision 0.833 judged, 0.333 from the marks. Bottom: all 450 passages of wren's 150 judged answers: 98 relevant to both, 62 to the judge only, 13 to the marks only, 277 to neither.</p></div>
+</div></div></div>
+
+<section id="rg-cite">
+<h2><span class="num">7</span>Citation accuracy</h2>
+<div class="ev-def">An answer that names its sources can be checked source by source. In ALCE (Gao et al., 2023), the standard definition, <b>citation recall</b> is the share of the answer's statements whose citations, taken together, support them; <b>citation precision</b> is the share of citations that are needed: a citation is not needed when it does not support its statement on its own and the other citations support it without it.</div>
+<details class="ev-why"><summary>A worked example</summary><p>A statement cites passages 1 and 2, and passage 1 alone supports it. Recall 1 (supported); passage 1 needed, passage 2 not, precision 1/2.</p></details>
+<p><b>On wren.</b> wren names its passage about once per answer, not per statement, so ALCE's scores do not apply directly. A simpler check (counts in the aside): every passage wren names supports a statement of its answer, and of 67 verdicts made with a marked abstract in the prompt, <b>61</b> cite it.</p>
+<details class="ev-why"><summary>The citation counts</summary><p>Does each named passage support at least one statement (by our judge)? Of the 94 judged answers to answerable claims, 70 name a passage, 78 names in all: all 78 support a statement, 64 are marked abstracts. Of the 67 of those 94 that gave a verdict (not "Unable to answer") with a marked abstract in the prompt, 61 cite it.</p></details>
+<p><b>What a citation check cannot see.</b> Claim 1270 cites passage 1 for its quotation, accurately; the wrong part is the verdict, a misreading, which carries no citation of its own. The missing citation did not cause the error; it is why a citation check cannot see it, since the check verifies only what is attached to each citation. Requiring a citation on the verdict would catch 1270, since passage 1 contradicts it.</p>
+<p><b>The tempting wrong idea</b> is that accurate citations make a correct answer. They make it checkable, cheaply and without a reference answer, which is why they are worth requiring.</p>
+<p class="ev-slogan">A citation shows where to look; it does not show the reading was right.</p>
+<div class="ev-recap"><span class="k">So far</span> wren cites a marked abstract in 61 of 67 verdicts that had one; claim 1270 shows an accurate citation under a wrong verdict. <b>Next:</b> every generation score so far came from one judge. How far does such a judge agree with people?</div>
+<p class="ev-src">Citations parsed from wren's answers (analyse.py). ALCE: Gao et al., EMNLP 2023; its rules on an illustrated example: Advanced tab.</p>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="rg-agree">
+<h2><span class="num">8</span>Same names, different instruments: how well they track people</h2>
+<div class="ev-def">"Faithfulness", "answer relevance" and "context precision" are names, not instruments: each library, judge model and prompt computes them differently. Before trusting one, measure it against people, as lesson 7 did on a gold slice: its <b>sensitivity</b> (the share of truly unfaithful answers it flags) and its <b>specificity</b> (the share of faithful answers it passes), and <b>J</b> = sensitivity + specificity − 1 (0 for a judge that ignores the answer, since it flags clean and hallucinated answers alike, so sensitivity = 1 − specificity; 1 for a perfect one).</div>
+<p><b>Same name, different rule.</b> A statement neither in the passages nor contradicted fails in RAGAS and passes in DeepEval's default; TruLens counts an abstention as grounded (Advanced: each library's rule). One answer can score 0 in one and 1 in another.</p>
+<p><b>Our judge against RAGTruth's annotators</b> (right). 140 RAGTruth question-answering answers, all six generators, 70 with an annotator-marked span and 70 without; the judge flags an answer when any statement is unsupported. It flagged <b>68 of the 70</b> marked answers (sensitivity 0.971) and passed <b>38 of the 70</b> clean ones (specificity 0.543): J = 0.514. It is stricter than the annotators (an example in the next aside), and who is right is a labelling question (lesson 5).</p>
+<p><b>What over-flagging costs.</b> At RAGTruth's own rate of hallucinated answers (18.3%), only <b>32%</b> of the judge's flags are real (aside).</p>
+<details class="ev-why"><summary>Counting 1,000 answers</summary><p>In RAGTruth's question-answering test answers that pass its quality filter (its flag for usable answers: 875 of 900), 160 have spans: 18.3%. Count 1,000 answers at that rate: 183 are hallucinated and the judge flags 178 of them (sensitivity 0.971); 817 are clean and it flags 373 of those (1 − 0.543 = 45.7%). Of its 551 flags, 178 are real: 32%.</p></details>
+<details class="ev-why"><summary>An over-flag, and the other checkers on the same answers</summary><p><b>An over-flag.</b> "Pollock can be cooked until it flakes easily on the stovetop" is in no passage; the annotators let it pass and the judge flagged it.</p><p><b>The NLI checker</b> on the same 140 flagged every marked answer but passed only 14 of the 70 clean ones (specificity 0.20, J 0.20): checking each sentence against one passage at a time, each cut to 512 tokens, probably fails sentences that paraphrase or combine passages. RAGTruth's paper found the same shape as our judge's for a prompted GPT-4-turbo (90.6% found, 33.2% of flags right); a 13B model fine-tuned on the labels did better.</p></details>
+<p><b>Do the error rates carry over to wren?</b> The judge flagged 50 of wren's 150 answers: p = 33.3%. If θ is the true share of unfaithful answers, with q<sub>1</sub> the sensitivity and q<sub>0</sub> the specificity, the flag rate is p = q<sub>1</sub>θ + (1 − q<sub>0</sub>)(1 − θ). Solved for θ (the Rogan-Gladen correction, lesson 7): θ = (p + q<sub>0</sub> − 1)/(q<sub>0</sub> + q<sub>1</sub> − 1) = (0.333 + 0.543 − 1)/0.514 = <b>−0.24</b>, a negative rate, which no true rate can be. The formula shows why: with θ = 0, p = 1 − q<sub>0</sub> = 45.7%, and since hallucinated answers are flagged more often than clean ones (q<sub>1</sub> &gt; 1 − q<sub>0</sub>), the flag rate can never fall below that. Yet wren's is 33.3%, so the judge's rates on wren's verdict-style answers <b>probably</b> do not carry over (probably because RAGTruth's answers are long free text, wren's a verdict and a reason). Error rates belong to a judge on a kind of answer.</p>
+<details class="ev-why"><summary>The correction in detail, and why only "probably"</summary><p>The judge flags an unfaithful answer with probability q<sub>1</sub> and a clean one with 1 − q<sub>0</sub>; a share θ of answers is unfaithful, so p is the mix of the two rates. Subtract 1 − q<sub>0</sub> from both sides: p − (1 − q<sub>0</sub>) = θ(q<sub>0</sub> + q<sub>1</sub> − 1), which gives θ; the divisor is lesson 7's J (0.514 here). Unrounded: (0.3333 + 0.5429 − 1)/0.5143 = −0.241.</p><p>Why only probably: the specificity 38/70 is itself uncertain (an interval for a proportion, lesson 1's kind, of about 0.43 to 0.65), and at its top the floor is 34.6%, barely above 33.3%; wren's own flag rate from 150 answers has an interval of about 26% to 41%. The negative estimate is a strong hint, not a proof.</p></details>
+<details class="ev-why"><summary>Does a longer context make the judge worse?</summary><p>We gave the judge 40 of the same answers (20 marked, 20 clean) with ten unrelated passages from other RAGTruth questions added after their own three: 13 passages instead of 3. 4 of 40 verdicts changed, 3 of them toward flagging; specificity on the 20 clean answers went from 10 to 7. Four changed verdicts on 40 items cannot establish an effect, and we found no published measurement of faithfulness-judge accuracy against context length. Unconfirmed either way: measure it on your own context lengths.</p></details>
+<p><b>The tempting wrong idea</b> is that a widely used metric with a standard name has been validated for your system. The name travels; the error rates may not.</p>
+<p class="ev-slogan">Measure the instrument on your own answers before reading its numbers.</p>
+<div class="ev-chk"><span class="k">Check (optional)</span> <p>A judge flags 30% of your system's answers as unfaithful. On a gold slice of your own answers, it has sensitivity 0.9 and specificity 0.8. What does Rogan-Gladen give as the true rate?</p><details><summary>Answer</summary><p>θ = (0.30 + 0.8 − 1)/(0.8 + 0.9 − 1) = 0.10/0.70 = 0.14: about half the flags are false.</p></details></div>
+<div class="ev-recap"><span class="k">So far</span> Our faithfulness judge found 68 of 70 marked RAGTruth answers but flagged 32 of 70 clean ones; its rates <b>probably</b> do not carry over to wren. <b>Next:</b> all of this needs labelled items. How do you build a RAG eval set?</div>
+<p class="ev-src">Judge and NLI runs: judge.py and nli.py on 140 RAGTruth test answers (seed 0; items.py) and 40 of them with 13 passages; rates in analyse.py. RAGTruth: Niu et al., ACL 2024, Table 5 (prompted GPT-4-turbo, QA: precision 33.2, recall 90.6). Published agreement studies (RAGAS's WikiEval, ARES, RAGChecker, TREC 2024 RAG) are in the Advanced tab.</p>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><p class="ev-ttl">The judge finds nearly every marked answer and flags half the clean ones</p>
+<div class="ev-fig" id="wr-agree"></div>
+<p class="ev-cap">140 RAGTruth answers, 70 with annotator-marked spans and 70 without. Bars: the share each checker flagged. Claude judge: 68 of 70 marked, 32 of 70 clean. NLI (deberta-v3-base): 70 of 70 marked, 56 of 70 clean.</p></div>
+</div></div></div>
+<section id="rg-set">
+<h2><span class="num">9</span>Building a RAG eval set: real questions, two labels each</h2>
+<div class="ev-def">A <b>RAG eval set</b> is a set of questions as real users ask them, each with <b>two labels</b>: which passages hold the evidence (for the retrieval half) and what the right answer is (for the generation half and the end-to-end grade). It includes, on purpose, questions the collection cannot answer.</div>
+<p><b>wren's set, as a model.</b> SciFact's claims come from citing sentences in real papers, so they read like a scientist's questions, and carry both labels. The 112 claims without enough information are the unanswerable questions, and they exposed the cost of depth in section 3: on the 188 answerable claims alone, k = 10 would have looked clearly better (18 gained, 2 lost).</p>
+<ul>
+<li><b>Real questions over generated ones.</b> Questions a model writes from a passage copy its wording, which favours word-matching retrieval, and run longer (real queries 6.8 words, generated ones 15.7, in one 2026 preprint; Advanced). Generate only to fill gaps, and filter by hand.</li>
+<li><b>Two labels, both kept</b>: the passages holding the evidence (graded if you can) and a reference answer, verdict or list of <b>nuggets</b>, the atomic facts a good answer must contain.</li>
+<li><b>Pool the marks</b>: mark the combined top results of several retrievers, or a new retriever is under-scored for finding good passages nobody marked. SciFact marked only cited abstracts; sections 3 and 6 found unmarked abstracts our judge took as relevant.</li>
+<li><b>Hard cases on purpose</b>: unanswerable, two-passage, ambiguous and time-sensitive questions, and near-duplicate documents.</li>
+<li><b>Split, version and size</b>: tune on one part and report on another; version the collection, since re-chunking breaks the marks; size it so the gain you care about is detectable (aside).</li>
+</ul>
+<details class="ev-why"><summary>Splitting, versioning and sizing the set</summary><p>Tune prompts, k and score thresholds (such as a faithfulness cut-off) on one part (SciFact has 809 training claims for that) and report on the held-out part. Re-chunking the collection (cutting its documents into passages again, at a new size) changes the passage ids, so the marks must be mapped or redone. Score unanswerable questions on the abstention, not on recall, which has nothing to divide by there. (Section 2's 300-claim table follows BEIR, which scores them on their cited abstracts; the 188-claim figures beside it are the ones to act on.)</p>
+<p>Size the set with lesson 1's minimum detectable effect, MDE = 2.80 × the standard error of the paired difference: the gain a comparison detects 80% of the time when an interval that excludes zero counts as detecting it. For section 10's comparison of BM25 against the hybrid on the 188 answerable claims, the standard error is 1.97 points, so the MDE is about 5.5 points: a true gain that size would be detected 80% of the time. That does not stop a smaller observed gain from clearing zero: section 10's +4.3 does, at 2.2 standard errors. The MDE says how often a true gain of that size would be found; an observed gain only has to exceed about 1.96 standard errors.</p></details>
+<p><b>The tempting wrong idea</b> is that a large generated set beats a small real one. A few hundred real questions with careful labels measure the system your users meet; ten thousand questions copied from the passages measure how well the retriever matches the passages' own words.</p>
+<p class="ev-slogan">Real questions, two labels each, and some that have no answer.</p>
+<div class="ev-recap"><span class="k">So far</span> A RAG eval set pairs every real question with its passages and its answer, and keeps unanswerable ones. <b>Next:</b> with such a set, how do we decide whether a change, like BM25 to the hybrid, made the system better?</div>
+<p class="ev-src">SciFact's construction: Wadden et al., EMNLP 2020. The TREC RAG evaluations score answers by nuggets and pool their marks. Label quality and agreement: <a href="https://app.notion.com/p/3ef5c17b0d0d819485bcc54a45d49420" target="_blank" rel="noopener noreferrer">Human labels and how far people agree</a> (lesson 5). The generated-against-real comparison and RAGAS's question generator: Advanced, Building a RAG eval set.</p>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="rg-cmp">
+<h2><span class="num">10</span>Comparing two RAG systems fairly</h2>
+<div class="ev-def">Two RAG systems are compared on the same items, <b>paired</b> (lesson 1): for each item, the difference of the two scores; then the mean difference and a <b>bootstrap interval</b> (redraw the items with replacement 10,000 times, recompute the mean each time, keep the middle 95%). Do it for each half and end to end, with everything but the change held fixed.</div>
+<p><b>On wren: BM25 against the hybrid</b> (right), four paired differences, hybrid minus BM25:</p>
+<ul>
+<li><b>nDCG@10, 300 claims</b>: <b>+0.043</b> (interval +0.020 to +0.065); 74 claims better, 20 worse. A retrieval gain, established.</li>
+<li><b>hit@3, 188 answerable claims</b>: <b>−0.005</b> (−0.043 to +0.032); 5 better, 6 worse. At the prompt's cut, nothing changed.</li>
+<li><b>Right, 188 answerable claims</b>: <b>+4.3 points</b> (+0.5 to +8.0); 11 fixed, 3 broken. The same +4.3 as section 1's marked-abstracts run, which was not established: that run changed more claims (aside).</li>
+<li><b>Right, all 300 claims</b>: <b>+1.7 points</b> (−1.3 to +4.7); 14 fixed, 9 broken. Not established: on the claims without enough information the hybrid got 84 right against BM25's 87.</li>
+</ul>
+<p><b>A caveat:</b> we chose the 188 as the headline after seeing all four comparisons. The remedy is to fix the headline before the runs, or to correct for the number of comparisons.</p>
+<details class="ev-why"><summary>The same +4.3, established here and not in section 1?</summary><p>In section 1, 26 claims changed (17 fixed, 9 broken); here 14 did (11 fixed, 3 broken). The same net gain of 8 claims from more changes is noisier: standard error 2.7 points against 2.0, so one interval includes zero and the other does not.</p></details>
+<p><b>Where the 11 fixes came from.</b> Only claim 540 was fixed because the marked abstract moved into the prompt. 6 had it in the prompt under both retrievers and changed because the other two passages or the order changed (section 3); 4 had it under neither, and why they changed is not known. Of the 3 broken, 2 lost the marked abstract from the prompt. So the hybrid's retrieval gain sits mostly below the prompt's cut, and its end-to-end gain is not that gain showing through.</p>
+<p><b>The rules that keep it fair:</b></p>
+<ul>
+<li><b>Paired, with an interval</b>, and the MDE when the answer is "no difference" (lesson 1). Choose the comparisons before looking: two of our four clear zero, and reporting whichever clear zero after seeing them is a multiple-comparison risk: the more you look at, the likelier one clears zero by luck.</li>
+<li><b>The same k and the same prompt budget</b> (the tokens of passages the prompt may hold): more passages win recall by construction and change what the generator does.</li>
+<li><b>The same pinned judge</b> (model, prompt, version) for every generation score, measured on a gold slice of both systems' answers.</li>
+<li><b>Both halves and end to end</b>, answerable and unanswerable apart.</li>
+<li><b>Marks pooled from both systems</b> (section 9).</li>
+</ul>
+<p><b>The tempting wrong idea</b> is that a better retrieval score explains a better end-to-end score: they measure different things, and on wren they moved for different reasons.</p>
+<p class="ev-slogan">Compare paired, at the system's own k, half by half.</p>
+<div class="ev-chk"><span class="k">Check (optional)</span> <p>Had we reported only the 188 answerable claims, what would we have concluded, and what would we have missed?</p><details><summary>Answer</summary><p>That the hybrid is better end to end (+4.3 points, interval above zero). We would have missed that it answers more claims it should leave alone (84 against 87 right on the unanswerable ones), which brings the full-set gain inside the noise.</p></details></div>
+<div class="ev-recap"><span class="k">So far</span> Paired, half by half: the hybrid's nDCG@10 gain is established, its hit@3 is unchanged, and its end-to-end gain clears zero only on the answerable claims, a headline chosen after seeing the four. <b>Next:</b> one short note on systems that retrieve in a loop, then what wren showed.</div>
+<p class="ev-src">Paired bootstrap over claims, 10,000 resamples, seed 0 (analyse.py, compare); the claim-by-claim breakdown of the 14 changes: the same script ("changed"). The Advanced tab compares BM25 with the dense retriever on three sets.</p>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><p class="ev-ttl">A real retrieval gain that does not reach the answer</p>
+<div class="ev-fig" id="wr-cmp"></div>
+<p class="ev-cap">Hybrid minus BM25, paired over claims, with 95% bootstrap intervals. nDCG@10 (300 claims): +0.043 (+0.020 to +0.065). hit@3 (188): −0.005 (−0.043 to +0.032). Right (188): +0.043 (+0.005 to +0.080). Right (300): +0.017 (−0.013 to +0.047). Beside each row: claims better and worse.</p></div>
+</div></div></div>
+
+<section id="rg-agent">
+<h2>Agentic RAG</h2>
+<p>In <b>agentic RAG</b> the model calls retrieval as a tool (a function it calls, here with a search query) in a loop: it decides what to search for, reads, and searches again. Each search can still be scored with section 2's metrics against marks; faithfulness checks the final answer against everything the model read; and the loop needs the step checks lesson 10 applies to agents: did it search when it should (and stop when it had enough), how many calls did it take, and are its final citations among the passages it actually read. Grading trajectories (the whole recorded sequence of an agent's steps: searches, reads, answer) is <a href="https://app.notion.com/p/3ef5c17b0d0d81fdbabaf3582bff37f2" target="_blank" rel="noopener noreferrer">lesson 10's</a>; how agentic retrieval works, and long context against retrieval as measured, is <a href="https://app.notion.com/p/3c65c17b0d0d8105a68cfb504ed4b0e8" target="_blank" rel="noopener noreferrer">Agentic retrieval, long context and memory</a>'s.</p>
+</section>
+
+<section id="rg-close">
+<h2>What wren showed</h2>
+<div class="ev-insight"><span class="k">On our own pipeline</span>
+<ul>
+<li><b>The errors are the generator's.</b> 49 of wren's 63 wrong answers on answerable claims had the evidence in the prompt; with the marked abstracts alone in the prompt, 46 of the 63 stayed wrong (the net +8 not established).</li>
+<li><b>A retrieval gain mostly did not reach the answer.</b> The hybrid raised nDCG@10 by 0.043 (established) without changing how often the evidence reached the prompt (hit@3 −0.005); only 1 of its 11 fixes on answerable claims gained the evidence. Its end-to-end gain is not established on all 300 claims; the +4.3 points on answerable ones is a headline chosen after seeing four comparisons.</li>
+<li><b>Depth buys evidence at the cost of abstention.</b> Ten passages instead of three found evidence for 10 more answerable claims and cost 31 correct "Unable to answer"s: 5.0 points fewer right overall.</li>
+<li><b>The faithfulness judge over-flags, and its rates probably do not carry over.</b> It found 68 of 70 hallucinated RAGTruth answers and flagged 32 of 70 clean ones; on wren's answers they give a negative corrected rate.</li>
+</ul></div>
+<div class="ev-box"><span class="k">Building a RAG eval</span> (interviews and design)
+<ol class="ev-steps">
+<li><b>Questions</b>: a few hundred real ones, hard and unanswerable ones on purpose; a tuning part and a held-out part.</li>
+<li><b>Two labels each</b>: marked passages, pooled from several retrievers' top results, and a reference answer, verdict or nuggets.</li>
+<li><b>Retrieval half</b>: hit@k and recall@k at the prompt's k and at the reranker's depth; nDCG@10 for the ranking.</li>
+<li><b>The split</b> for every wrong answer (evidence in the prompt?) and a run with the labelled passages alone, compared paired.</li>
+<li><b>Generation half</b>: faithfulness with a pinned judge measured on a gold slice of your own answers; correctness separately; citations if any.</li>
+<li><b>Changes</b>: paired, same k, budget and judge, both halves, answerable and unanswerable apart, with the MDE.</li>
+<li><b>After release</b>: the set becomes a gate and the live traffic is watched: lesson 12.</li>
+</ol></div>
+</section>
+
+<section id="rg-end">
+<h2>Summary for later</h2>
+<p><b>What wren's runs show</b> is in "What wren showed" above; the core ideas, one line each:</p>
+<div class="tw"><table class="ev-t">
+<thead><tr><th>Core idea</th><th>In one line</th><th>On wren</th></tr></thead>
+<tbody>
+<tr><td>The two halves</td><td>Retrieval finds, generation uses; split each wrong answer by "was the evidence in the prompt?"</td><td>63 wrong: 14 retrieval, 49 generation; marked abstracts alone: 17 fixed, 9 broken</td></tr>
+<tr><td>Ranked-list metrics</td><td>hit@k, recall@k, precision@k, MRR, nDCG@k: the list against the marks at a cutoff</td><td>Claim 540 nDCG@10 0.204 (BM25), 0.307 (hybrid); 300 claims 0.676 and 0.719</td></tr>
+<tr><td>Depth and position</td><td>Score at the prompt's k; order inside the prompt changes answers</td><td>k = 10: +16 answerable right, −31 abstentions; marked abstract first 132, third 120 of 188</td></tr>
+<tr><td>Faithfulness</td><td>Supported statements over statements, against the passages only</td><td>100 of 150 answers fully faithful; claim 1270 2/3</td></tr>
+<tr><td>What it is not</td><td>Not correctness, completeness or truth</td><td>19 faithful and wrong, 20 unfaithful and right</td></tr>
+<tr><td>RAGAS metrics</td><td>Answer relevance, context precision, context recall: judged, with known failures</td><td>Judged context precision 0.734 against 0.612 from the marks</td></tr>
+<tr><td>Citation accuracy</td><td>Does each cited passage support what it is attached to?</td><td>61 of 67 verdicts cite the marked abstract; 1270 cites it and still errs</td></tr>
+<tr><td>Tracking people</td><td>Same names, different instruments; measure sensitivity and specificity</td><td>RAGTruth: 68 of 70 found, 32 of 70 clean flagged; J 0.514</td></tr>
+<tr><td>A RAG eval set</td><td>Real questions, two labels each, some unanswerable</td><td>300 claims: marks and verdicts; 112 without enough information</td></tr>
+<tr><td>Comparing two systems</td><td>Paired, same k and judge, half by half</td><td>nDCG@10 +0.043 established; right +1.7 points on 300, not established</td></tr>
+</tbody></table></div>
+<p class="ev-eq">A = r × g + (right without the evidence)/n     nDCG@k = DCG@k / ideal DCG@k, DCG = Σ 1/log<sub>2</sub>(rank + 1)     faithfulness = supported / statements     θ = (p + q<sub>0</sub> − 1)/(q<sub>0</sub> + q<sub>1</sub> − 1)</p>
+<p><b>You can now</b> split a RAG system's errors between its halves; compute the ranked-list metrics by hand at the k a generator reads; compute faithfulness and say what it misses; read the RAGAS scores and citations and their failure modes; measure a judge against people on your own answers; build a RAG eval set; and compare two RAG systems paired, half by half.</p>
+<details class="ev-why"><summary>Other words from this lesson</summary><p>A passage is a short document, or a piece of a longer one, that can be put in a prompt; a marked abstract is an abstract the claim's source paper cited, which annotators read for evidence (BEIR's qrels, relevance labels); the cutoff k is how many items from the top of a ranked list count; DCG is discounted cumulative gain, and the ideal DCG the best one possible for the claim; the oracle context is the labelled passages alone; a reranker re-orders the retriever's top K before the top k reach the prompt; groundedness is another name for faithfulness; NLI is natural-language inference (premise, hypothesis: entails, contradicts or neutral); a span detector marks the unsupported words of an answer; average precision averages precision@i over the ranks i of the relevant items; a reference answer is a correct answer written in advance; nuggets are the atomic facts a good answer must contain; pooling marks the combined top results of several systems; agentic RAG retrieves in a loop the model controls.</p></details>
+<p><b>What is still open.</b> wren was evaluated once, on a fixed set; in production every change must pass a check before release and be watched after. How do golden sets become release gates, and shadow runs and A/B tests measure a change on live traffic? Lesson 12, <a href="https://app.notion.com/p/3c65c17b0d0d81b39ad9e96193d21adc" target="_blank" rel="noopener noreferrer">Production eval engineering: gates, golden sets, shadow and A/B tests</a>, answers.</p>
+</section>
+</div>
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<style>
+#t-adv .adv-ext{font-size:13.5px;color:var(--mute);border-left:3px solid var(--acc);padding:2px 0 2px 10px;margin:4px 0 10px;max-width:52em}
+#t-adv .adv-ext a{color:var(--acc)}
+#t-adv .core{border:2px solid var(--acc);border-radius:10px;padding:10px 14px;margin:10px 0;font-size:15.5px;line-height:1.5;background:var(--soft)}
+#t-adv .core b.k{display:block;font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em;margin-bottom:2px}
+#t-adv .terms{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:4px 14px;font-size:13.5px;margin:6px 0}
+#t-adv .terms div{min-width:0}
+#t-adv dfn{font-style:normal;font-weight:600;border-bottom:1px dotted var(--mute)}
+#t-adv .fig{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:12px 0;min-width:0}
+#t-adv .fig h4{margin:0 0 4px;font-size:14.5px}
+#t-adv .fig .cap{font-size:13px;color:var(--mute);margin:6px 0 0}
+#t-adv .rd-svg{width:100%;overflow:hidden;margin:6px 0}
+#t-adv .rd-svg svg{display:block}
+#t-adv .rd-svg svg text{font-size:12px;fill:var(--ink)}
+#t-adv .rd-svg svg text.m{fill:var(--mute);font-size:11px}
+#t-adv details.dp{border:1px solid var(--line);border-radius:8px;margin:8px 0;padding:0 12px}
+#t-adv details.dp>summary{cursor:pointer;padding:7px 0;font-size:14px;font-weight:600}
+#t-adv details.dp>div{padding:0 0 8px;font-size:13.5px}
+#t-adv .der{font-size:11.5px;color:var(--c5);font-weight:600}
+#t-adv .meas{font-size:11.5px;color:var(--good);font-weight:600}
+#t-adv .ill{font-size:11.5px;color:var(--c4);font-weight:600}
+#t-adv .pr{border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin:10px 0;background:var(--soft);font-size:13.5px}
+#t-adv .pr b{color:var(--ink)}
+#t-adv .fs-claims{display:grid;gap:6px;margin:6px 0}
+#t-adv .fs-c{border:1px solid var(--line);border-radius:8px;padding:6px 9px;background:var(--bg);font-size:13px;min-width:0;transition:opacity .3s}
+#t-adv .fs-c.off{opacity:.65}
+#t-adv .fs-c .v{float:right;margin-left:8px}
+#t-adv .fs-sc{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:6px;margin:6px 0}
+#t-adv .fs-sc .stat .v{font-size:16px}
+</style>
+<nav class="nav" id="adv-nav" aria-label="Advanced sections"><a href="#rd-top">The idea</a><a href="#rd-halves">Split the halves</a><a href="#rd-ret">Retrieval half</a><a href="#rd-faith">Faithfulness</a><a href="#rd-ctx">Relevance and context</a><a href="#rd-cite">Citations</a><a href="#rd-agree">Agreement with people</a><a href="#rd-build">Eval set</a><a href="#rd-cmp">Comparing two systems</a><a href="#rd-agent">Agentic RAG</a></nav>
 
 <div class="s3sp"><div class="s3L">
 <section id="rd-top">
+<h2>Advanced: the published evidence, the five retrievers and RAGTruth in full</h2>
+<p class="adv-ext">This tab is the page as it stood before it became lesson 11 (rebuilt 24 October 2026; its SciFact runs re-run on 23 December 2026 for the lesson, and every SciFact number below reproduced to the fourth decimal; claim 54's two answers reproduced word for word). The same ideas, worked on released human labels: BEIR's three sets, RAGTruth's six generators and MS MARCO's answer marks, with the published studies, provenance and reproduction notes. Each section opens with the lesson section it extends. Its Fig. 1 uses the old page's generator, Qwen2.5-1.5B-Instruct; the lesson's wren uses Qwen2.5-7B-Instruct, so claim 54's answers differ between the tabs.</p>
 <div class="core"><b class="k">The idea in one sentence</b>A RAG answer can fail at finding the evidence or at using it, so grade the two halves apart: the retrieved passages against labels of which passages hold the answer, the answer against the passages it was actually given, and only then the answer against the truth; every RAG metric compares two of five things, and which two decides what it can see.</div>
 <p class="small"><b>You need</b>: the ranked-list metrics themselves, recall@k, MRR and nDCG with its two gains (<a href="https://app.notion.com/p/3c65c17b0d0d81a29acef722e842a29b" target="_blank" rel="noopener noreferrer">Evaluation metrics</a>, section 9 and A6, owns the definitions and a one-list calculator); what an LLM judge is and how it is calibrated (<a href="https://app.notion.com/p/3c65c17b0d0d810ba2a2ecc08c4c233b" target="_blank" rel="noopener noreferrer">LLM judges and their biases</a>, calibration in its Advanced tab); how a RAG system is built (<a href="https://app.notion.com/p/3c65c17b0d0d81b89145c37dfe8a3b0b" target="_blank" rel="noopener noreferrer">Topic: rag-and-retrieval</a>). Everything here is worked on released human labels: BEIR qrels, 1,584 RAGTruth answers with annotated spans, and MS MARCO's marks of which passage holds the answer.</p>
 <div class="terms">
@@ -326,6 +743,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 <div class="s3sp"><div class="s3R"><div id="stg-halves"></div></div><div class="s3L">
 <section id="rd-halves">
 <h2>Split the halves: one score hides which one failed</h2>
+<p class="adv-ext">Extends the lesson's section 1, <a href="#rg-halves">The two halves</a>: the same split on released sets, with the reranker's third factor and five retrievers.</p>
 <p>End-to-end accuracy is a product of stage shares, A = r<sub>K</sub> &middot; p<sub>k|K</sub> &middot; g (found in the first stage's top K, kept in the k that reach the prompt, answered correctly), so the same accuracy can come from a weak retriever or a weak generator; <a href="https://app.notion.com/p/3c65c17b0d0d819899fde889e1e8b782" target="_blank" rel="noopener noreferrer">The retrieval pipeline</a> measures that split on its running example (section 9). Here it is done on single answers, with human labels for each half.</p>
 <div class="co key"><div class="t">The one habit</div>For every wrong answer, first ask whether a passage that holds the answer was in the prompt. That one bit gives the failure to the retriever (not in the prompt) or to the generator (in the prompt, and still wrong) before anybody touches a component.</div>
 <p>Here it is on one claim, with a label for each half: SciFact's qrels say which abstract holds the evidence, SciFact's CONTRADICT label says what the right answer is. Fig. 1 runs it twice, first with BM25, then with retrieval fixed:</p>
@@ -334,7 +752,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 <li><b>The top 3 reach the generator.</b> Three abstracts about AMPK, none about the lung, go into the prompt of Qwen2.5-1.5B-Instruct with RAGTruth's instruction to say "Unable to answer" if the passages do not settle it. It answers "Supported".</li>
 <li><b>Score end to end: wrong.</b> SciFact's annotators label the claim CONTRADICT, from a paper showing that metformin, an AMPK activator, reverses lung fibrosis in mice. One more miss in the accuracy number; which half to fix is not in it.</li>
 <li><b>Score the retrieval half: failed.</b> SciFact's qrels name one relevant abstract, "Metformin reverses established lung fibrosis in a bleomycin model"; BM25 ranked it at <span data-rr="bm25rank">5</span>, below the cut. So hit@3 = 0, precision@3 = 0, RR@3 = 0: the evidence never reached the prompt.</li>
-<li><b>Score the generation half: failed too.</b> The answer quotes passage 1 on JAK1 and 14-3-3 proteins in endothelial cells and fibroblasts and says it shows AMPK "leads to increased inflammation-related fibrosis"; none of the three passages mentions lung fibrosis, so the answer is unfaithful, and the instructed answer was "Unable to answer". Fix retrieval first: a better generator could at best refuse; it cannot find what it was not given.</li>
+<li><b>Score the generation half: failed too.</b> The answer quotes passage 1 on JAK1 and 14-3-3 proteins in endothelial cells and fibroblasts and says it shows AMPK "leads to increased inflammation-related fibrosis"; none of the three passages mentions lung fibrosis, so the answer is unfaithful, and the instructed answer was "Unable to answer". Fix retrieval first: a better generator should refuse here; when one answers right anyway (as the 7B generator does in the lesson, section 4), the answer rests on a step the passages do not give, perhaps on what the model already knew, and is not grounded.</li>
 <li><b>Fix the half that failed.</b> Same claim, same generator, retrieval swapped for BM25 plus the MiniLM dense run fused by RRF (our hybrid). The labelled abstract rises to rank <span data-rr="hybrank">2</span>: hit@3 = 1, precision@3 = 1/3, RR = 1/2. Retrieval now passes.</li>
 <li><b>The bug moved.</b> The answer still says "Supported", so a single accuracy number would say the retrieval change did nothing. Split, it did: the answer even cites passage 2 ("metformin, an AMPK activator, reverses established lung fibrosis"), then calls that support for a claim that AMPK activation increases fibrosis, an Evident Conflict in RAGTruth's terms. The next fix is the generator: a stronger model, or an instruction to check the direction of the effect.</li>
 </ol>
@@ -395,6 +813,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 <div class="s3sp"><div class="s3R"><div id="stg-rank"></div></div><div class="s3L">
 <section id="rd-ret">
 <h2>The retrieval half: what changes when the reader is a generator</h2>
+<p class="adv-ext">Extends sections 2 and 3, <a href="#rg-rank">Ranked-list metrics</a> and <a href="#rg-depth">Depth and position</a>: BEIR's three sets, graded marks and the cutoff a generator reads.</p>
 <p>The metrics are the ranked-list metrics of information retrieval (precision@k, recall@k, MRR, MAP and nDCG with its two gain definitions, worked on one list in section 6 of <a href="https://app.notion.com/p/3c65c17b0d0d81a29acef722e842a29b" target="_blank" rel="noopener noreferrer">Evaluation metrics</a>), computed per query and averaged; TREC's <code>trec_eval</code> and its Python binding <code>pytrec_eval</code> are the reference implementations, and BEIR and MTEB use them. What RAG changes is where to read them. We ran five retrievers over three BEIR test sets (<a href="https://arxiv.org/abs/2104.08663" target="_blank" rel="noopener noreferrer">Thakur et al., NeurIPS 2021 Datasets and Benchmarks</a>): SciFact (5,183 abstracts, 300 scientific claims), NFCorpus (3,633 medical documents, 323 queries, graded labels 1 and 2) and FiQA-2018 (57,638 financial forum posts, 648 questions).</p>
 <p>Fig. 2 reads the metrics on one query's real ranked lists, from our runs on NFCorpus (graded labels, many per query):</p>
 <ol class="sx" id="sx-rank">
@@ -453,6 +872,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 </div></div><div class="s3L">
 <section id="rd-faith">
 <h2>Faithfulness: split into claims, verify each, apply a rule</h2>
+<p class="adv-ext">Extends sections 4 and 5, <a href="#rg-faith">Faithfulness</a> and <a href="#rg-not">What faithfulness is not</a>: each library's rule, the split's effect, and RAGTruth's spans.</p>
 <p>RAGAS's own example: the passage says Einstein was born on 14 March 1879 in Germany; the answer says "Einstein was born in Germany on 20th March 1879". The judge splits it into "born in Germany" (supported) and "born on 20th March 1879" (not supported), so faithfulness = 1/2 = 0.5 (<a href="https://docs.ragas.io/en/stable/concepts/metrics/available_metrics/faithfulness/" target="_blank" rel="noopener noreferrer">RAGAS docs</a>). Every faithfulness metric runs these steps; they differ in the checker and in the rule that turns verdicts into a score. Predict: which instruments fail an answer that is true but not in the passages?</p>
 <ol class="sx" id="sx-fs">
 <li><b>The passages and the answer.</b> One real answer from RAGTruth to "carry on cast still alive", beside the passage that holds the answer; passages 1 and 3 are about other actors.</li>
@@ -483,7 +903,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 <li><b>Leniency is a setting.</b> DeepEval's default passes unsupported claims and TruLens counts abstentions as grounded, by design. Read the prompt before reading the number.</li>
 <li><b>Prompted judges over-flag.</b> On RAGTruth's QA responses, prompted GPT-4-turbo found 90.6% of hallucinated answers but only 33.2% of the answers it flagged were hallucinated (F1 45.6; span F1 32.6). A 13B model fine-tuned on the labels reached 68.2 and 58.2.</li>
 <li><b>Judges grade their own family up.</b> FACTS Grounding uses three judges from three labs because, measured, each rated its own family's responses 3.23% higher on average (<a href="https://arxiv.org/abs/2501.03200" target="_blank" rel="noopener noreferrer">Jacovi et al., Jan 2025</a>).</li>
-<li><b>Long contexts.</b> With 20 passages the judge's prompt is long, and judges degrade with length as generators do. We found no clean measurement of faithfulness-judge accuracy against context length (unconfirmed); measure it on your own lengths before trusting a single judge there.</li>
+<li><b>Long contexts.</b> With 20 passages the judge's prompt is long, and judges degrade with length as generators do. We found no published measurement of faithfulness-judge accuracy against context length. The lesson ran a small one (section 8, "Does a longer context make the judge worse?"): 40 RAGTruth answers judged with 3 passages and again with 13; 4 of 40 verdicts changed, too few to confirm or rule out an effect. Measure it on your own lengths before trusting a single judge there.</li>
 <li><b>Unpinned judges.</b> Upgrading the judge model moves every generation metric; treat it as a new instrument and recalibrate on the gold slice.</li>
 </ul>
 <details class="dp"><summary>RAGTruth's detector baselines: response-level and span-level F1</summary><div>
@@ -516,6 +936,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 
 <section id="rd-ctx">
 <h2>Answer relevance, context precision and context recall: judged, and how they fail</h2>
+<p class="adv-ext">Extends section 6, <a href="#rg-ragas">Answer relevance, context precision and context recall</a>: each library's formula and a calculator.</p>
 <h3>Answer relevance</h3>
 <p>Does the answer address the question? It says nothing about truth: Llama-2-13B's answer above is about whether Kenneth Williams is alive, true, and irrelevant. RAGAS measures it backwards: an LLM writes N questions the answer would answer (N = 3 by default), and the score is their mean cosine similarity to the real question in embedding space; in RAGAS's code, not its docs, the score is set to 0 when the judge flags every generated question as noncommittal ("I don't know"; <code>_answer_relevance.py</code>, February 2026). DeepEval measures it forwards, as the share of the answer's statements relevant to the question. A long answer with one relevant sentence can score well on the first and badly on the second.</p>
 </section>
@@ -548,6 +969,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 <div class="s3sp"><div class="s3L">
 <section id="rd-cite">
 <h2>Citation accuracy: does each cited passage support its sentence?</h2>
+<p class="adv-ext">Extends section 7, <a href="#rg-cite">Citation accuracy</a>: ALCE's rules on an illustrated example.</p>
 <p>When the system cites, check the citations themselves. ALCE (<a href="https://arxiv.org/abs/2305.14627" target="_blank" rel="noopener noreferrer">Gao et al., EMNLP 2023</a>) splits the answer into statements, each citing a set of passages C<sub>i</sub>, and uses an NLI model (TRUE, a T5-11B fine-tuned for entailment) as the checker. <b>Citation recall</b> of a statement is 1 if it cites at least one passage and the cited passages, concatenated, entail it; averaged over statements. <b>Citation precision</b> of a citation is 0 if it is "irrelevant": it does not entail the statement on its own, and the other citations entail the statement without it; averaged over citations. Redundant but supporting citations are not penalised.</p>
 <p>ALCE's headline: on ELI5, even the best models of 2023 lacked complete citation support about half the time. Citation checks are the cheapest groundedness test in production, because they need no reference answer and the NLI check is a small model; their blind spot is a claim left uncited (S3). TREC RAG grades the same thing as "support": does each cited segment support its sentence (full, partial, none).</p>
 </section>
@@ -559,6 +981,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 
 <section id="rd-agree">
 <h2>Same names, different instruments, and how well they track people</h2>
+<p class="adv-ext">Extends section 8, <a href="#rg-agree">Same names, different instruments</a>: the published agreement studies.</p>
 <p>Every framework has a "faithfulness" and an "answer relevance", and they do not mean the same thing: name the instrument, its version and its judge model beside every score, as you would the harness beside a benchmark score (<a href="https://app.notion.com/p/3c65c17b0d0d81ea9cd5eb65795ff5c9" target="_blank" rel="noopener noreferrer">Same model, different scores (lesson 2)</a>). Definitions read from each project's docs and code; versions are volatile:</p>
 <div class="tw"><table>
 <thead><tr><th>Framework (version, date)</th><th>Faithfulness</th><th>Answer relevance</th><th>Retrieval-side checks</th></tr></thead>
@@ -589,6 +1012,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 
 <section id="rd-build">
 <h2>Building a RAG eval set: real questions, two labels each</h2>
+<p class="adv-ext">Extends section 9, <a href="#rg-set">Building a RAG eval set</a>: generated questions, nuggets and pooling, as published.</p>
 <p>A few hundred well-made items beat ten thousand synthetic ones.</p>
 <ol>
 <li><b>Mine real questions</b> from logs, support tickets and subject-matter experts. Synthetic questions come out longer and more literal: one September 2026 comparison on a production corpus found real queries averaged 6.8 words against 15.7 for generated ones, and that tuning on the synthetic set picked a retriever with up to 8 times the latency of the fastest (<a href="https://arxiv.org/abs/2609.14579" target="_blank" rel="noopener noreferrer">Kucia and Gawlik, arXiv 2609.14579</a>, preprint).</li>
@@ -603,6 +1027,7 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 <div class="s3sp"><div class="s3L">
 <section id="rd-cmp">
 <h2>Comparing two RAG systems fairly</h2>
+<p class="adv-ext">Extends section 10, <a href="#rg-cmp">Comparing two RAG systems fairly</a>: BM25 against the dense retriever on three sets, and long context against RAG.</p>
 <div class="pr"><b>Predict:</b> on SciFact, BM25's nDCG@10 is 0.676 and the dense model's 0.645. On how many of the 300 claims does BM25 do better? Pick "BM25 against dense".</div>
 <p>The rules that keep a comparison fair:</p>
 <ul class="tight">
@@ -633,7 +1058,8 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 
 <section id="rd-agent">
 <h2>Agentic RAG</h2>
-<p>When the model calls retrieval as a tool in a loop, the per-call metrics still apply to each search, and the trajectory needs its own checks: did it search when it should (and not when it should not), how good were its reformulated queries, how many calls until it had enough, and are the final citations verified against what it actually read. <a href="https://app.notion.com/p/3ef5c17b0d0d81fdbabaf3582bff37f2" target="_blank" rel="noopener noreferrer">Agent and trajectory evaluation</a> owns grading trajectories; public agentic benchmarks are on <a href="https://app.notion.com/p/3c65c17b0d0d811fb926d7b91ef8234e" target="_blank" rel="noopener noreferrer">Agentic benchmarks</a>.</p>
+<p class="adv-ext">Extends the lesson's <a href="#rg-agent">Agentic RAG</a> note.</p>
+<p>When the model calls retrieval as a tool in a loop, the per-call metrics still apply to each search, and the trajectory needs its own checks: did it search when it should (and not when it should not), how good were its reformulated queries, how many calls until it had enough, and are the final citations verified against what it actually read. <a href="https://app.notion.com/p/3ef5c17b0d0d81fdbabaf3582bff37f2" target="_blank" rel="noopener noreferrer">Evaluating agents: outcomes, trajectories and reliability across runs</a> owns grading trajectories; public agentic benchmarks are on <a href="https://app.notion.com/p/3c65c17b0d0d811fb926d7b91ef8234e" target="_blank" rel="noopener noreferrer">Agentic benchmarks</a>.</p>
 </section>
 </div>
 <div class="tab" id="t-run" role="tabpanel" hidden>
@@ -669,18 +1095,22 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 <div id="s-more">
 <h3>On this page</h3>
 <div class="grid">
+<div class="sp"><div class="n"><a href="#" data-tab="t-adv">Advanced</a> <span class="rt">(33 min)</span></div><p>The page before it became this lesson: BEIR's three sets and five retrievers, each library's faithfulness rule, RAGTruth in full, the published agreement studies, and the Fig. 1 walk-through of claim 54.</p></div>
 <div class="sp"><div class="n"><a href="#" data-tab="t-run">Score a real retrieval run</a></div><p>Five retrievers on SciFact, NFCorpus and FiQA-2018 scored against the qrels at any cutoff, reproducing Anserini's BM25 and MTEB's MiniLM numbers; 16 queries per set where the systems disagree.</p></div>
 <div class="sp"><div class="n"><a href="#" data-tab="t-spans">Hallucination spans</a></div><p>Eight RAGTruth questions, six models' answers each, every annotated span with its type and note; the whole released set recomputed, with one correction to the paper.</p></div>
 </div>
 <h3>The parent topic and its siblings</h3>
 <div class="grid">
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/43f5c17b0d0d81948af9cbc89e46de87" target="_blank" rel="noopener noreferrer">Metrics: from exact match to graders that use the reference</a> <span class="rt">(30 min, plus 10 in closed asides)</span></div><p>Lesson 3: reference-based metrics, the ones a RAG answer is graded with when it has a reference answer.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/43f5c17b0d0d81e5ac0fd512f0e8081a" target="_blank" rel="noopener noreferrer">Has the model seen the test? Contamination, saturation and wrong labels</a> <span class="rt">(31 min, plus 9 in closed asides)</span></div><p>Lesson 4: wrong labels, like the SciFact verdict this lesson's claim 593 questions.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/43f5c17b0d0d817eaa06d416519f38e9" target="_blank" rel="noopener noreferrer">Building a judge you can trust: references, rubrics and a gold slice</a> <span class="rt">(33 min, plus 13 in closed asides)</span></div><p>Lesson 7: a gold slice, sensitivity and specificity, and the Rogan-Gladen correction used in section 8.</p></div>
 <div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d8181b351e1b8fc6a1546" target="_blank" rel="noopener noreferrer">Topic: evaluation-and-llm-judges</a> <span class="rt">(23 min)</span></div><p>The overview: an eval as a measuring instrument; the graders compared; the human ceiling and kappa; how evals break. Tab: <b>Judge atlas</b>.</p></div>
 <div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d810ba2a2ecc08c4c233b" target="_blank" rel="noopener noreferrer">LLM judges and their biases</a> <span class="rt">(32 min, plus 8 in closed asides)</span></div><p>Every generation metric here is a judge: its biases, and in its Advanced tab calibration against a gold slice, juries, fine-tuned judges.</p></div>
 <div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d81ea9cd5eb65795ff5c9" target="_blank" rel="noopener noreferrer">Same model, different scores: prompts, formats and harnesses</a> <span class="rt">(36 min, plus 12 in closed asides)</span></div><p>How prompts, formats and harnesses move a score; model-level and app-level harnesses, including where RAG evals run in CI.</p></div>
 <div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d81b39ad9e96193d21adc" target="_blank" rel="noopener noreferrer">Production eval engineering: gates, golden sets, shadow and A/B tests</a> <span class="rt">(30 min)</span></div><p>Golden sets as release gates, shadow deploys and A/B tests for retrieval changes.</p></div>
 <div class="sp"><div class="n"><a href="https://app.notion.com/p/3ef5c17b0d0d8187a7b4e5b4ec4a546d" target="_blank" rel="noopener noreferrer">A score is a sample: error bars, paired comparisons, how many questions</a> <span class="rt">(32 min, plus 9 in closed asides)</span></div><p>Error bars and paired tests for two retrievers on the same queries; how many questions you need.</p></div>
 <div class="sp"><div class="n"><a href="https://app.notion.com/p/3ef5c17b0d0d819485bcc54a45d49420" target="_blank" rel="noopener noreferrer">Human labels and how far people agree</a> <span class="rt">(34 min, plus 10 in closed asides)</span></div><p>Writing relevance and faithfulness rubrics, annotator agreement, auditing gold labels.</p></div>
-<div class="sp"><div class="n"><a href="https://app.notion.com/p/3ef5c17b0d0d81fdbabaf3582bff37f2" target="_blank" rel="noopener noreferrer">Agent and trajectory evaluation: grading actions, not messages</a> <span class="rt">(31 min)</span></div><p>Grading an agent's searches and actions, not only its final answer.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3ef5c17b0d0d81fdbabaf3582bff37f2" target="_blank" rel="noopener noreferrer">Evaluating agents: outcomes, trajectories and reliability across runs</a> <span class="rt">(34 min, plus 8 in closed asides)</span></div><p>Lesson 10: grading an agent's searches and actions, not only its final answer; the steps of agentic RAG.</p></div>
 </div>
 <h3>Building RAG, and its benchmarks</h3>
 <div class="grid">
@@ -697,6 +1127,8 @@ ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 </div>
 <h3>Papers and docs</h3>
 <div class="grid">
+<div class="sp"><div class="n"><a href="https://arxiv.org/abs/2004.14974" target="_blank" rel="noopener noreferrer">SciFact (Wadden et al., EMNLP 2020)</a> <span class="rt">(30 min)</span></div><p>wren's set: how the claims were written from citing sentences, and how the abstracts and verdicts were labelled.</p></div>
+<div class="sp"><div class="n"><a href="https://arxiv.org/abs/2307.03172" target="_blank" rel="noopener noreferrer">Lost in the Middle (Liu et al., 2023)</a> <span class="rt">(25 min)</span></div><p>Where in a long prompt the answer-bearing passage sits changes the answer; section 3 measured the same question with three passages.</p></div>
 <div class="sp"><div class="n"><a href="https://arxiv.org/abs/2401.00396" target="_blank" rel="noopener noreferrer">RAGTruth (Niu et al., ACL 2024)</a> <span class="rt">(40 min)</span></div><p>The span-labelled corpus behind the animation and the spans tab.</p></div>
 <div class="sp"><div class="n"><a href="https://arxiv.org/abs/2309.15217" target="_blank" rel="noopener noreferrer">RAGAS (Es et al., EACL 2024 demos)</a> <span class="rt">(30 min)</span></div><p>Reference-free faithfulness, answer relevance and context relevance, with WikiEval.</p></div>
 <div class="sp"><div class="n"><a href="https://docs.ragas.io/en/stable/concepts/metrics/available_metrics/" target="_blank" rel="noopener noreferrer">RAGAS metric docs</a> <span class="rt">(40 min)</span></div><p>Current definitions with a worked example per metric.</p></div>
@@ -726,7 +1158,9 @@ window.RD=(function(){
   const RM=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
   const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const stat=(k,v,d)=>'<div class="stat"><div class="k">'+k+'</div><div class="v">'+v+'</div><div class="d">'+(d||'')+'</div></div>';
-  const onRender=f=>{(window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER['t-read']=window.TAB_RENDER['t-read']||[]).push(f)};
+  // on this page RD serves two tabs: the Reading tab (the lesson) and the Advanced tab (the old Reading tab, ids kept); tab defaults to t-read
+  const onRender=(f,tab)=>{tab=tab||'t-read';(window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER[tab]=window.TAB_RENDER[tab]||[]).push(f)};
+  const tabOf=el=>{const t=el&&el.closest&&el.closest('.tab');return t?t.id:'t-read'};
   // o: {card, ctl (element id), n (number of steps), draw(i), ms (time on each step, default 3600 so its caption can be read), label, list (id of the ol.sx step list on the left), auto (false: a widget, never autoplays), start (the step it opens on)}
   function anim(o){
     const card=document.getElementById(o.card),ctl=document.getElementById(o.ctl);
@@ -763,7 +1197,7 @@ window.RD=(function(){
       if(st.vis)auto();kick()},{threshold:[0,.25,.5,.75]}).observe(card)}else st.vis=true;
     bindList(o.list);
     document.addEventListener('visibilitychange',kick);
-    onRender(()=>{show();kick()});
+    onRender(()=>{show();kick()},tabOf(card));
     show();
     return {
       // restart from step 0 with a new step count (used when a mode toggle changes the sequence)
@@ -781,18 +1215,19 @@ window.RD=(function(){
   // tab links inside HTML written by a script (99_js_tabs.js only binds the links present at load)
   function tabLinks(el){el.addEventListener('click',e=>{const a=e.target.closest('a[data-tab]');if(!a)return;e.preventDefault();
     const b=document.querySelector('#tabs button[data-t="'+a.dataset.tab+'"]');if(b){b.click();document.getElementById('tabs').scrollIntoView({block:'start'})}})}
-  return {RM,esc,stat,anim,onRender,width,tabLinks};
+  return {RM,esc,stat,anim,onRender,tabOf,width,tabLinks};
 })();
-RD.onResize=f=>{let t=0;addEventListener('resize',()=>{const r=document.getElementById('t-read');if(!r||r.hidden||r.offsetParent===null)return;clearTimeout(t);t=setTimeout(f,60)})};
+// f runs on resize while its tab (default the Reading tab) is shown
+RD.onResize=(f,tab)=>{let t=0;addEventListener('resize',()=>{const r=document.getElementById(tab||'t-read');if(!r||r.hidden||r.offsetParent===null)return;clearTimeout(t);t=setTimeout(f,60)})};
 RD.svg=(w,h,body,label)=>'<svg viewBox="0 0 '+w+' '+h+'" width="'+w+'" height="'+h+'" role="img" aria-label="'+(label||'')+'">'+body+'</svg>';
 RD.t=(x,y,s,o)=>{o=o||{};return '<text x="'+x+'" y="'+y+'"'+(o.a?' text-anchor="'+o.a+'"':'')+' font-size="'+(o.fs||12)+'"'+(o.fill?' fill="'+o.fill+'"':'')+(o.w?' font-weight="'+o.w+'"':'')+'>'+s+'</text>'};
 // segmented buttons: el contains <button data-m>; calls f(value)
 RD.seg=(el,f)=>el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;el.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));f(b.dataset.m)});
 // section nav highlight
-(function(){const nav=document.getElementById('rd-nav');if(!nav||!('IntersectionObserver' in window))return;
+document.querySelectorAll('#rd-nav,#adv-nav').forEach(nav=>{if(!('IntersectionObserver' in window))return;
   const links=[...nav.querySelectorAll('a')];const map={};links.forEach(a=>map[a.getAttribute('href').slice(1)]=a);
   const io=new IntersectionObserver(es=>{es.forEach(en=>{if(en.isIntersecting){links.forEach(a=>a.classList.remove('cur'));const a=map[en.target.id];if(a){a.classList.add('cur');nav.scrollLeft=Math.max(0,a.offsetLeft-40)}}})},{rootMargin:'-45% 0px -50% 0px'});
-  Object.keys(map).forEach(id=>{const s=document.getElementById(id);if(s)io.observe(s)});})();
+  Object.keys(map).forEach(id=>{const s=document.getElementById(id);if(s)io.observe(s)});});
 </script>
 <script>/* 21_js_rd_extra.js */
 // ---- Page additions to the template RD (kept apart so 21_js_rd_common.js stays the skill template) ----
@@ -800,7 +1235,7 @@ RD.seg=(el,f)=>el.addEventListener('click',e=>{const b=e.target.closest('button'
 RD.onRenderTab=(f,tab)=>{(window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER[tab]=window.TAB_RENDER[tab]||[]).push(f)};
 RD.onResizeTab=(tab,f)=>{let t=0;addEventListener('resize',()=>{const r=document.getElementById(tab);if(!r||r.hidden||r.offsetParent===null)return;clearTimeout(t);t=setTimeout(f,60)})};
 // a Reading figure: draw now, on tab show and on resize, at the measured width
-RD.fig=(id,draw)=>{const el=document.getElementById(id);if(!el)return null;const go=()=>{try{draw(el,RD.width(el))}catch(e){window.__jsErr&&window.__jsErr(String(e&&e.message||e))}};RD.onRender(go);RD.onResize(go);go();return go};
+RD.fig=(id,draw)=>{const el=document.getElementById(id);if(!el)return null;const go=()=>{try{draw(el,RD.width(el))}catch(e){window.__jsErr&&window.__jsErr(String(e&&e.message||e))}};const tab=RD.tabOf(el);RD.onRender(go,tab);RD.onResize(go,tab);go();return go};
 // text lines (SVG text does not wrap): one <text> per line
 RD.lines=(x,y,arr,o)=>{o=o||{};return arr.map((s,i)=>'<text x="'+x+'" y="'+(y+i*(o.lh||15))+'"'+(o.a?' text-anchor="'+o.a+'"':'')+(o.cls?' class="'+o.cls+'"':'')+(o.fill?' style="fill:'+o.fill+'"':'')+(o.w?' font-weight="'+o.w+'"':'')+'>'+s+'</text>').join('')};
 </script>
@@ -983,7 +1418,7 @@ window.RCURVE=function(ds,si){const Q=RDATA.beir[ds].Q,out=new Array(100).fill(0
     document.getElementById('rc-cap').innerHTML='<b>'+RDATA.beir[ds].name+'</b>: '+SY.map((s,i)=>s[1]+' recall@10 '+cur[i][9].toFixed(3)+', recall@100 '+cur[i][99].toFixed(3)).join('; ')+'.';
   }
   RD.seg(document.getElementById('rc-set'),m=>{ds=m;draw()});
-  RD.onRender(draw);RD.onResize(draw);draw();
+  RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');draw();
 })();
 </script>
 <script>/* 25_js_real.js */
@@ -1482,7 +1917,171 @@ window.RCURVE=function(ds,si){const Q=RDATA.beir[ds].Q,out=new Array(100).fill(0
   }
   RD.seg(document.getElementById('pd-set'),m=>{ds=m;draw()});
   RD.seg(document.getElementById('pd-pair'),m=>{pair=m;draw()});
-  RD.onRender(draw);RD.onResize(draw);draw();
+  RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');draw();
+})();
+</script>
+<script>/* 29_js_l11_data.js */
+// written by src/lesson11/make_data.py from out/l11.json (analyse.py); do not edit by hand
+window.L11={"set":{"claims":300,"docs":5183,"by_label":{"NEI":112,"SUPPORT":124,"CONTRADICT":64},"answerable":188,"labelled_per_claim":{"1":277,"2":14,"5":2,"4":3,"3":4}},"retrieval":{"bm25":{"all":{"hit@1":0.55,"recall@1":0.5364,"precision@1":0.55,"hit@3":0.7267,"recall@3":0.7043,"precision@3":0.2511,"hit@5":0.7633,"recall@5":0.7426,"precision@5":0.16,"hit@10":0.82,"recall@10":0.7997,"precision@10":0.0877,"hit@100":0.93,"recall@100":0.9253,"precision@100":0.0105,"mrr@10":0.6416,"ndcg@10":0.6756},"ans":{"hit@1":0.7287,"recall@1":0.707,"precision@1":0.7287,"hit@3":0.8883,"recall@3":0.8526,"precision@3":0.3103,"hit@5":0.9043,"recall@5":0.8712,"precision@5":0.1926,"hit@10":0.9415,"recall@10":0.9117,"precision@10":0.1032,"hit@100":0.9787,"recall@100":0.9713,"precision@100":0.0116,"mrr@10":0.8062,"ndcg@10":0.8251}},"dense":{"all":{"hit@1":0.5033,"recall@1":0.4823,"precision@1":0.5033,"hit@3":0.6833,"recall@3":0.6603,"precision@3":0.2378,"hit@5":0.7533,"recall@5":0.7379,"precision@5":0.164,"hit@10":0.7933,"recall@10":0.7833,"precision@10":0.0883,"hit@100":0.9267,"recall@100":0.925,"precision@100":0.0105,"mrr@10":0.6047,"ndcg@10":0.6451},"ans":{"hit@1":0.6436,"recall@1":0.6101,"precision@1":0.6436,"hit@3":0.8404,"recall@3":0.8064,"precision@3":0.2961,"hit@5":0.8777,"recall@5":0.8558,"precision@5":0.1968,"hit@10":0.9202,"recall@10":0.9043,"precision@10":0.1059,"hit@100":0.9894,"recall@100":0.9867,"precision@100":0.0119,"mrr@10":0.7448,"ndcg@10":0.7787}},"hybrid":{"all":{"hit@1":0.59,"recall@1":0.5671,"precision@1":0.59,"hit@3":0.7333,"recall@3":0.7113,"precision@3":0.2567,"hit@5":0.7933,"recall@5":0.7708,"precision@5":0.17,"hit@10":0.87,"recall@10":0.8581,"precision@10":0.096,"hit@100":0.9633,"recall@100":0.9617,"precision@100":0.0109,"mrr@10":0.6811,"ndcg@10":0.7188},"ans":{"hit@1":0.766,"recall@1":0.7293,"precision@1":0.766,"hit@3":0.883,"recall@3":0.8478,"precision@3":0.3138,"hit@5":0.9149,"recall@5":0.8816,"precision@5":0.2011,"hit@10":0.9734,"recall@10":0.957,"precision@10":0.1117,"hit@100":0.9947,"recall@100":0.992,"precision@100":0.0119,"mrr@10":0.8366,"ndcg@10":0.8581}}},"worked":{"540":{"claim":"Hypothalamic glutamate neurotransmission is crucial to energy balance.","label":"SUPPORT","labelled":[["11886686","Synaptic glutamate release by ventromedial hypothalamic neurons is part of the neurocircuitry that prevents hypoglycemia."],["25007443","Topographic mapping of VMH → arcuate nucleus microcircuits and their reorganization by fasting"]],"bm25":{"ranks":[7,56],"top":[["17150648","Leptin regulates glutamate and glucose transporters in hypothalamic astrocytes.",false],["14782049","In vivo effect of chronic hypoxia on the neurochemical profile of the developing rat hippocampus.",false],["4700428","The effect of N-acetylcysteine in the nucleus accumbens on neurotransmission and relapse to cocaine.",false],["2481032","Neuronal Sirt1 deficiency increases insulin sensitivity in both brain and peripheral tissues.",false],["11742219","Regulation and effects of hypothalamic galanin: relation to dietary fat, alcohol ingestion, circulating lipids",false],["2225918","Identification of a Brainstem Circuit Controlling Feeding",false],["11886686","Synaptic glutamate release by ventromedial hypothalamic neurons is part of the neurocircuitry that prevents hy",true],["16398827","Astrocyte-Mediated Distributed Plasticity at Hypothalamic Glutamate Synapses",false],["306311","Control of glutamate clearance and synaptic efficacy by glial coverage of neurons.",false],["3085264","Pituitary Adenylate Cyclase-Activating Polypeptide (PACAP), a Neuron-Derived Peptide Regulating Glial Glutamat",false]]},"hybrid":{"ranks":[3,50],"top":[["17150648","Leptin regulates glutamate and glucose transporters in hypothalamic astrocytes.",false],["2225918","Identification of a Brainstem Circuit Controlling Feeding",false],["11886686","Synaptic glutamate release by ventromedial hypothalamic neurons is part of the neurocircuitry that prevents hy",true],["3085264","Pituitary Adenylate Cyclase-Activating Polypeptide (PACAP), a Neuron-Derived Peptide Regulating Glial Glutamat",false],["16398827","Astrocyte-Mediated Distributed Plasticity at Hypothalamic Glutamate Synapses",false],["45154987","Glutamate mediates the function of melanocortin receptor 4 on Sim1 neurons in body weight regulation.",false],["23869951","Lateral Hypothalamic Area Glutamatergic Neurons and Their Projections to the Lateral Habenula Regulate Feeding",false],["11742219","Regulation and effects of hypothalamic galanin: relation to dietary fat, alcohol ingestion, circulating lipids",false],["306311","Control of glutamate clearance and synaptic efficacy by glial coverage of neurons.",false],["46451940","The lateral hypothalamus: a primary site mediating excitatory amino acid-elicited eating.",false]]},"metrics":{"bm25":{"3":{"hit":0.0,"recall":0.0,"precision":0.0,"rr10":0.14285714285714285,"ndcg10":0.20438239758848611},"10":{"hit":1.0,"recall":0.5,"precision":0.1,"rr10":0.14285714285714285,"ndcg10":0.20438239758848611}},"hybrid":{"3":{"hit":1.0,"recall":0.5,"precision":0.3333333333333333,"rr10":0.3333333333333333,"ndcg10":0.3065735963827292},"10":{"hit":1.0,"recall":0.5,"precision":0.1,"rr10":0.3333333333333333,"ndcg10":0.3065735963827292}}},"answers":{"bm25":{"ids":["17150648","14782049","4700428"],"answer":"Unable to answer based on given passages. The provided passages do not specifically address hypothalamic glutamate neurotransmission or its role in energy balance.","verdict":"NEI","titles":["Leptin regulates glutamate and glucose transporters in hypothalamic astrocytes.","In vivo effect of chronic hypoxia on the neurochemical profile of the developing rat hippocampus.","The effect of N-acetylcysteine in the nucleus accumbens on neurotransmission and relapse to cocaine."]},"hybrid":{"ids":["17150648","2225918","11886686"],"answer":"Supported. Passage 3 directly supports the claim by demonstrating that synaptic glutamate release by ventromedial hypothalamic neurons is crucial for preventing hypoglycemia, indicating the importance of hypothalamic glutamate neurotransmission in energy balance.","verdict":"SUPPORT","titles":["Leptin regulates glutamate and glucose transporters in hypothalamic astrocytes.","Identification of a Brainstem Circuit Controlling Feeding","Synaptic glutamate release by ventromedial hypothalamic neurons is part of the neurocircuitry that prevents hypoglycemia."]},"oracle":{"ids":["11886686","25007443"],"answer":"Supported. Passage 1 indicates that synaptic glutamate release by ventromedial hypothalamic neurons is crucial for preventing hypoglycemia, which is related to energy balance.","verdict":"SUPPORT","titles":["Synaptic glutamate release by ventromedial hypothalamic neurons is part of the neurocircuitry that prevents hypoglycemia.","Topographic mapping of VMH → arcuate nucleus microcircuits and their reorganization by fasting"]}}},"1270":{"claim":"The risk of male prisoners harming themselves is ten times that of female prisoners.","label":"CONTRADICT","labelled":[["13900610","Self-harm in prisons in England and Wales: an epidemiological study of prevalence, risk factors, clustering, and subsequent suicide"]],"bm25":{"ranks":[1],"top":[["13900610","Self-harm in prisons in England and Wales: an epidemiological study of prevalence, risk factors, clustering, a",true],["14843502","Self-reported health status and access to health services in a sample of prisoners in Italy",false],["20491205","Prison health care: a review of the literature.",false],["34227917","Mental health in prison populations. A review--with special emphasis on a study of Danish prisoners on remand.",false],["43855756","Use of health services by prison inmates: comparisons with the community.",false],["20326526","DEVELOPMENT AND VALIDATION OF A MEASURE OF EMOTIONAL INTELLIGENCE",false],["52072815","Alcohol use and burden for 195 countries and territories, 1990–2016: a systematic analysis for the Global Burd",false],["10209731","Cardiovascular diseases in Chinese, Malays, and Indians in Singapore. I. Differences in mortality.",false],["36202354","Pharmaceutical Public-Private Partnerships in the United States and Europe: Moving from the Bench to the Bedsi",false],["12232678","All dosage compensation is local: Gene-by-gene regulation of sex-biased expression on the chicken Z chromosome",false]]},"hybrid":{"ranks":[1],"top":[["13900610","Self-harm in prisons in England and Wales: an epidemiological study of prevalence, risk factors, clustering, a",true],["14843502","Self-reported health status and access to health services in a sample of prisoners in Italy",false],["34227917","Mental health in prison populations. A review--with special emphasis on a study of Danish prisoners on remand.",false],["20491205","Prison health care: a review of the literature.",false],["43855756","Use of health services by prison inmates: comparisons with the community.",false],["26673492","Demographic Risk Factors for Alcohol-Related Aggression In and Around Licensed Venues.",false],["1102268","The Incidence and Repetition of Hospital-Treated Deliberate Self Harm: Findings from the World's First Nationa",false],["12232678","All dosage compensation is local: Gene-by-gene regulation of sex-biased expression on the chicken Z chromosome",false],["9976969","An analysis of age and gender influences on the relative risk for suicide and psychotropic drug self-poisoning",false],["52072815","Alcohol use and burden for 195 countries and territories, 1990–2016: a systematic analysis for the Global Burd",false]]},"metrics":{"bm25":{"3":{"hit":1.0,"recall":1.0,"precision":0.3333333333333333,"rr10":1.0,"ndcg10":1.0},"10":{"hit":1.0,"recall":1.0,"precision":0.1,"rr10":1.0,"ndcg10":1.0}},"hybrid":{"3":{"hit":1.0,"recall":1.0,"precision":0.3333333333333333,"rr10":1.0,"ndcg10":1.0},"10":{"hit":1.0,"recall":1.0,"precision":0.1,"rr10":1.0,"ndcg10":1.0}}},"answers":{"bm25":{"ids":["13900610","14843502","20491205"],"answer":"Supported. According to passage 1, \"Self-harm rates were more than ten times higher in female prisoners than in male inmates,\" which directly supports the claim that the risk of male prisoners harming themselves is ten times that of female prisoners, though the claim states it the other way around.","verdict":"SUPPORT","titles":["Self-harm in prisons in England and Wales: an epidemiological study of prevalence, risk factors, clustering, and subsequent suicide","Self-reported health status and access to health services in a sample of prisoners in Italy","Prison health care: a review of the literature."]},"hybrid":{"ids":["13900610","14843502","34227917"],"answer":"Supported. According to Passage 1, \"Self-harm rates were more than ten times higher in female prisoners than in male inmates.\" This directly supports the claim that the risk of male prisoners harming themselves is ten times that of female prisoners, though it actually states the opposite in terms of raw numbers.","verdict":"SUPPORT","titles":["Self-harm in prisons in England and Wales: an epidemiological study of prevalence, risk factors, clustering, and subsequent suicide","Self-reported health status and access to health services in a sample of prisoners in Italy","Mental health in prison populations. A review--with special emphasis on a study of Danish prisoners on remand."]},"oracle":{"ids":["13900610"],"answer":"Supported. According to the passage, \"Self-harm rates were more than ten times higher in female prisoners than in male inmates.\"","verdict":"SUPPORT","titles":["Self-harm in prisons in England and Wales: an epidemiological study of prevalence, risk factors, clustering, and subsequent suicide"]}}},"54":{"claim":"AMP-activated protein kinase (AMPK) activation increases inflammation-related fibrosis in the lungs.","label":"CONTRADICT","labelled":[["49556906","Metformin reverses established lung fibrosis in a bleomycin model"]],"bm25":{"ranks":[5],"top":[["3973445","Phosphorylation of Janus kinase 1 (JAK1) by AMP-activated protein kinase (AMPK) links energy sensing to anti-i",false],["3419709","Treatment of nonalcoholic fatty liver disease: role of AMPK.",false],["7005276","Acetic Acid Activates the AMP-Activated Protein Kinase Signaling Pathway to Regulate Lipid Metabolism in Bovin",false],["9899292","Role of AMP-activated protein kinase in mechanism of metformin action.",false],["49556906","Metformin reverses established lung fibrosis in a bleomycin model",true],["22036571","Post-translational modifications of the beta-1 subunit of AMP-activated protein kinase affect enzyme activity ",false],["9752604","Activated AMPK boosts the Nrf2/HO-1 signaling axis--A role for the unfolded protein response",false],["23974474","PKD1 Inhibits AMPKα2 through Phosphorylation of Serine 491 and Impairs Insulin Signaling in Skeletal Muscle Ce",false],["24721866","Activation of AMP-activated protein kinase suppresses oxidized low-density lipoprotein-induced macrophage prol",false],["1800734","CXCR2 mediates NADPH oxidase–independent neutrophil extracellular trap formation in cystic fibrosis airway inf",false]]},"hybrid":{"ranks":[2],"top":[["3973445","Phosphorylation of Janus kinase 1 (JAK1) by AMP-activated protein kinase (AMPK) links energy sensing to anti-i",false],["49556906","Metformin reverses established lung fibrosis in a bleomycin model",true],["3419709","Treatment of nonalcoholic fatty liver disease: role of AMPK.",false],["24721866","Activation of AMP-activated protein kinase suppresses oxidized low-density lipoprotein-induced macrophage prol",false],["1590744","AMP-Activated Protein Kinase: An Ubiquitous Signaling Pathway With Key Roles in the Cardiovascular System",false],["38533515","AMP-activated/SNF1 protein kinases: conserved guardians of cellular energy",false],["9752604","Activated AMPK boosts the Nrf2/HO-1 signaling axis--A role for the unfolded protein response",false],["1800734","CXCR2 mediates NADPH oxidase–independent neutrophil extracellular trap formation in cystic fibrosis airway inf",false],["9899292","Role of AMP-activated protein kinase in mechanism of metformin action.",false],["5172048","Focal adhesion kinase links mechanical force to skin fibrosis via inflammatory signaling",false]]},"metrics":{"bm25":{"3":{"hit":0.0,"recall":0.0,"precision":0.0,"rr10":0.2,"ndcg10":0.38685280723454163},"10":{"hit":1.0,"recall":1.0,"precision":0.1,"rr10":0.2,"ndcg10":0.38685280723454163}},"hybrid":{"3":{"hit":1.0,"recall":1.0,"precision":0.3333333333333333,"rr10":0.5,"ndcg10":0.6309297535714575},"10":{"hit":1.0,"recall":1.0,"precision":0.1,"rr10":0.5,"ndcg10":0.6309297535714575}}},"answers":{"bm25":{"ids":["3973445","3419709","7005276"],"answer":"Contradicted. The passages do not support the claim that AMP-activated protein kinase (AMPK) activation increases inflammation-related fibrosis in the lungs. Instead, they suggest that AMPK activation suppresses inflammation and inhibits the Janus kinase (JAK)-signal transducer and activator of transcription (STAT) pathway, which is involved in inflammatory signaling.","verdict":"CONTRADICT","titles":["Phosphorylation of Janus kinase 1 (JAK1) by AMP-activated protein kinase (AMPK) links energy sensing to anti-inflammatory signaling","Treatment of nonalcoholic fatty liver disease: role of AMPK.","Acetic Acid Activates the AMP-Activated Protein Kinase Signaling Pathway to Regulate Lipid Metabolism in Bovine Hepatocytes"]},"hybrid":{"ids":["3973445","49556906","3419709"],"answer":"Contradicted. The passages suggest that AMPK activation can inhibit inflammation and related pathways, such as the JAK-STAT pathway, and that AMPK activators like metformin can reverse established fibrosis in lung tissues. This information contradicts the claim that AMPK activation increases inflammation-related fibrosis in the lungs.","verdict":"CONTRADICT","titles":["Phosphorylation of Janus kinase 1 (JAK1) by AMP-activated protein kinase (AMPK) links energy sensing to anti-inflammatory signaling","Metformin reverses established lung fibrosis in a bleomycin model","Treatment of nonalcoholic fatty liver disease: role of AMPK."]},"oracle":{"ids":["49556906"],"answer":"Unable to answer based on given passages. The passages discuss the role of AMPK in reversing established lung fibrosis but do not provide information about AMPK activation increasing inflammation-related fibrosis in the lungs.","verdict":"NEI","titles":["Metformin reverses established lung fibrosis in a bleomycin model"]}}},"233":{"claim":"Cell autonomous sex determination in somatic cells does not occur in Galliformes.","label":"CONTRADICT","labelled":[["4388470","Somatic sex identity is cell-autonomous in the chicken"]],"bm25":{"ranks":[1],"top":[["4388470","Somatic sex identity is cell-autonomous in the chicken",true],["36708463","Sex differences in sex chromosome gene expression in mouse brain.",false],["4423327","Nanog safeguards pluripotency and mediates germline development",false],["31882215","Autophagy and mTORC1 regulate the stochastic phase of somatic cell reprogramming",false],["5597586","Stem cell transplantation in patients with autonomic neuropathy due to primary (AL) amyloidosis.",false],["8771704","Pharmacological blockage of fibro/adipogenic progenitor expansion and suppression of regenerative fibrogenesis",false],["18949516","TGF-β and Insulin Signaling Regulate Reproductive Aging via Oocyte and Germline Quality Maintenance",false],["22490293","Production of cloned mice and ES cells from adult somatic cells by nuclear transfer: how to improve cloning ef",false],["41380943","Male Japanese quails with female brains do not show male sexual behaviors.",false],["13702924","The Developmental Transcriptome of the Mosquito Aedes aegypti, an Invasive Species and Major Arbovirus Vector",false]]},"hybrid":{"ranks":[1],"top":[["4388470","Somatic sex identity is cell-autonomous in the chicken",true],["36708463","Sex differences in sex chromosome gene expression in mouse brain.",false],["12232678","All dosage compensation is local: Gene-by-gene regulation of sex-biased expression on the chicken Z chromosome",false],["41380943","Male Japanese quails with female brains do not show male sexual behaviors.",false],["18949516","TGF-β and Insulin Signaling Regulate Reproductive Aging via Oocyte and Germline Quality Maintenance",false],["28928964","Tissue-specific expression and regulation of sexually dimorphic genes in mice.",false],["28390999","Gene expression during gonadogenesis in the chicken embryo.",false],["16963081","A DNA test to sex most birds.",false],["23581096","Interactions between SRY and SOX genes in mammalian sex determination.",false],["21271817","Directly reprogrammed fibroblasts show global epigenetic remodeling and widespread tissue contribution.",false]]},"metrics":{"bm25":{"3":{"hit":1.0,"recall":1.0,"precision":0.3333333333333333,"rr10":1.0,"ndcg10":1.0},"10":{"hit":1.0,"recall":1.0,"precision":0.1,"rr10":1.0,"ndcg10":1.0}},"hybrid":{"3":{"hit":1.0,"recall":1.0,"precision":0.3333333333333333,"rr10":1.0,"ndcg10":1.0},"10":{"hit":1.0,"recall":1.0,"precision":0.1,"rr10":1.0,"ndcg10":1.0}}},"answers":{"bm25":{"ids":["4388470","36708463","4423327"],"answer":"Supported. The first passage indicates that somatic sex identity is cell-autonomous in the chicken, a Galliform species, and that male and female avian somatic cells may have an inherent sex identity. This supports the claim that cell autonomous sex determination in somatic cells does occur in Galliformes.","verdict":"SUPPORT","titles":["Somatic sex identity is cell-autonomous in the chicken","Sex differences in sex chromosome gene expression in mouse brain.","Nanog safeguards pluripotency and mediates germline development"]},"hybrid":{"ids":["4388470","36708463","12232678"],"answer":"Supported. The first passage indicates that somatic sex identity is cell-autonomous in the chicken, providing evidence for cell autonomous sex determination in somatic cells in Galliformes.","verdict":"SUPPORT","titles":["Somatic sex identity is cell-autonomous in the chicken","Sex differences in sex chromosome gene expression in mouse brain.","All dosage compensation is local: Gene-by-gene regulation of sex-biased expression on the chicken Z chromosome"]},"oracle":{"ids":["4388470"],"answer":"Supported. The passage describes that in chickens, somatic cells possess an inherent sex identity and that sexual differentiation is cell autonomous, suggesting that cell autonomous sex determination in somatic cells does occur in Galliformes, which includes chickens.","verdict":"SUPPORT","titles":["Somatic sex identity is cell-autonomous in the chicken"]}}}},"split":{"bm25":{"in_right":118,"in_wrong":49,"out_right":7,"out_wrong":14},"dense":{"in_right":111,"in_wrong":47,"out_right":12,"out_wrong":18},"hybrid":{"in_right":122,"in_wrong":44,"out_right":11,"out_wrong":11},"oracle":{"in_right":133,"in_wrong":55,"out_right":0,"out_wrong":0}},"e2e":{"bm25":{"ans":125,"nei":87,"all":212,"confusion":{"NEI>NEI":87,"SUPPORT>NEI":18,"NEI>SUPPORT":19,"CONTRADICT>CONTRADICT":29,"CONTRADICT>NEI":24,"SUPPORT>SUPPORT":96,"SUPPORT>CONTRADICT":10,"CONTRADICT>SUPPORT":11,"NEI>CONTRADICT":6}},"dense":{"ans":123,"nei":89,"all":212,"confusion":{"NEI>NEI":89,"SUPPORT>NEI":22,"SUPPORT>CONTRADICT":10,"CONTRADICT>CONTRADICT":31,"CONTRADICT>NEI":21,"SUPPORT>SUPPORT":92,"CONTRADICT>SUPPORT":12,"NEI>CONTRADICT":6,"NEI>SUPPORT":17}},"hybrid":{"ans":133,"nei":84,"all":217,"confusion":{"NEI>NEI":84,"SUPPORT>NEI":14,"NEI>SUPPORT":21,"CONTRADICT>CONTRADICT":32,"CONTRADICT>NEI":21,"SUPPORT>SUPPORT":101,"SUPPORT>CONTRADICT":9,"CONTRADICT>SUPPORT":11,"NEI>CONTRADICT":7}},"oracle":{"ans":133,"nei":93,"all":226,"confusion":{"NEI>NEI":93,"SUPPORT>NEI":12,"SUPPORT>CONTRADICT":9,"CONTRADICT>CONTRADICT":30,"CONTRADICT>NEI":18,"SUPPORT>SUPPORT":103,"NEI>SUPPORT":17,"CONTRADICT>SUPPORT":16,"NEI>CONTRADICT":2}}},"baselines":{"always_support_ans":124,"always_support_all":124,"always_nei_all":112},"depth":{"1":{"hit_ans":137,"right_ans":119,"right_nei":96,"in_right":104},"3":{"hit_ans":167,"right_ans":125,"right_nei":87,"in_right":118},"5":{"hit_ans":170,"right_ans":130,"right_nei":80,"in_right":124},"10":{"hit_ans":177,"right_ans":141,"right_nei":56,"in_right":135}},"position":{"1":{"right":132,"n":188,"verdicts":{"NEI":37,"CONTRADICT":46,"SUPPORT":105}},"2":{"right":121,"n":188,"verdicts":{"NEI":39,"CONTRADICT":47,"SUPPORT":102}},"3":{"right":120,"n":188,"verdicts":{"NEI":36,"CONTRADICT":34,"SUPPORT":118}}},"position_paired":{"p1_minus_p2":[0.0585,[0.0106,0.1117]],"p1_minus_p3":[0.0638,[0.0106,0.117]]},"depth_paired":{"k10_minus_k3_ans":[0.0851,[0.0426,0.133],18,2],"k10_minus_k3_nei":[-0.2768,[-0.3661,-0.1964],0,31],"k10_minus_k3_all":[-0.05,[-0.0967,-0.0033],18,33]},"compare":{"ndcg10_all":[0.0431,[0.0205,0.0649],74,20],"hit3_ans":[-0.0053,[-0.0426,0.0319],5,6],"right_ans":[0.0426,[0.0053,0.0798],11,3],"right_all":[0.0167,[-0.0133,0.0467],14,9],"right_ans_se":0.0197,"changed":{"in>in W>R":6,"in>out R>W":2,"out>out W>R":4,"out>in W>R":1,"in>in R>W":1}},"wren_judge":{"n":150,"claims":490,"supported":407,"all_supported":100,"mean_faith":0.8226,"claim_verdicts":{"supported":407,"contradicted":68,"not_in_passages":15},"by_label":{"SUPPORT":{"n":62,"faithful":46,"right":45},"CONTRADICT":{"n":32,"faithful":15,"right":14},"NEI":{"n":56,"faithful":39,"right":42}},"faithful_wrong_answerable":{"in NEI":3,"out NEI":5,"in CONTRADICT":1},"faith_right_label_verdict":{"U W CONTRADICT>NEI":6,"U W CONTRADICT>SUPPORT":8,"U W NEI>SUPPORT":4,"U W SUPPORT>CONTRADICT":4,"U W SUPPORT>NEI":8,"U R CONTRADICT>CONTRADICT":3,"U R NEI>NEI":13,"U R SUPPORT>SUPPORT":4,"F W CONTRADICT>NEI":4,"F W NEI>CONTRADICT":4,"F W NEI>SUPPORT":6,"F W SUPPORT>CONTRADICT":1,"F W SUPPORT>NEI":4,"F R CONTRADICT>CONTRADICT":11,"F R NEI>NEI":29,"F R SUPPORT>SUPPORT":41},"faithful_x_right":{"faithful_right":81,"faithful_wrong":19,"unfaithful_right":20,"unfaithful_wrong":30},"ans_in_faith_right":{"in F W":4,"in U W":24,"in F R":48,"out F W":5,"out U W":2,"in U R":6,"out F R":4,"out U R":1},"relevance_judge_vs_label":{"judge not / label rel":13,"judge not / label not":277,"judge rel / label rel":98,"judge rel / label not":62},"context_precision_mean":{"judge":0.7339,"labels":0.6122},"citations":{"citations":78,"cited_labelled":64,"cited_judge_support":78,"answers_citing":70,"verdict_with_evidence_in_prompt":67,"cites_labelled":61}},"judged":{"wren-1270":[{"claim":"The passages support the claim that the risk of male prisoners harming themselves is ten times that of female prisoners.","verdict":"contradicted","passages":[1]},{"claim":"Self-harm rates were more than ten times higher in female prisoners than in male inmates.","verdict":"supported","passages":[1]},{"claim":"The claim states the male-female relationship the other way around from passage 1.","verdict":"supported","passages":[1]}],"wren-540":[{"claim":"The given passages are not enough to determine whether hypothalamic glutamate neurotransmission is crucial to energy balance.","verdict":"supported","passages":[1]},{"claim":"The provided passages do not specifically address hypothalamic glutamate neurotransmission or its role in energy balance.","verdict":"contradicted","passages":[1]}],"wren-54":[{"claim":"The passages contradict the claim that AMPK activation increases inflammation-related fibrosis in the lungs.","verdict":"not_in_passages","passages":[]},{"claim":"The passages do not support the claim that AMPK activation increases inflammation-related fibrosis in the lungs.","verdict":"supported","passages":[1,2,3]},{"claim":"The passages suggest that AMPK activation suppresses inflammation.","verdict":"supported","passages":[1]},{"claim":"AMPK activation inhibits the JAK-STAT pathway.","verdict":"supported","passages":[1]},{"claim":"The JAK-STAT pathway is involved in inflammatory signaling.","verdict":"supported","passages":[1]}],"wrenh-54":[{"claim":"The passages contradict the claim that AMPK activation increases inflammation-related fibrosis in the lungs.","verdict":"supported","passages":[1,2]},{"claim":"AMPK activation can inhibit inflammation and related pathways, such as the JAK-STAT pathway.","verdict":"supported","passages":[1]},{"claim":"AMPK activators like metformin can reverse established fibrosis in lung tissue.","verdict":"supported","passages":[2]}],"wrenh-540":[{"claim":"The passages support the claim that hypothalamic glutamate neurotransmission is crucial to energy balance.","verdict":"supported","passages":[3]},{"claim":"Synaptic glutamate release by ventromedial hypothalamic neurons is crucial for preventing hypoglycemia.","verdict":"supported","passages":[3]},{"claim":"The role of VMH glutamate release in preventing hypoglycemia indicates the importance of hypothalamic glutamate neurotransmission in energy balance.","verdict":"supported","passages":[3]}],"wren-233":[{"claim":"The passages support the claim that cell autonomous sex determination in somatic cells does not occur in Galliformes.","verdict":"contradicted","passages":[1]},{"claim":"Somatic sex identity is cell-autonomous in the chicken.","verdict":"supported","passages":[1]},{"claim":"The chicken is a Galliform species.","verdict":"not_in_passages","passages":[]},{"claim":"Male and female avian somatic cells may have an inherent sex identity.","verdict":"supported","passages":[1]},{"claim":"Cell autonomous sex determination in somatic cells does occur in Galliformes.","verdict":"supported","passages":[1]}]},"judged_relevant":{"wren-1270":[true,false,false],"wren-540":[true,false,false],"wren-54":[true,false,false],"wrenh-54":[true,true,false],"wrenh-540":[true,false,true],"wren-233":[true,false,false]},"ragtruth":{"rt":{"judge":{"tp":68,"fn":2,"tn":38,"fp":32,"sens":0.9714,"spec":0.5429,"J":0.5143,"precision":0.68},"n":140,"nli":{"tp":70,"fn":0,"tn":14,"fp":56,"sens":1.0,"spec":0.2,"J":0.2,"precision":0.5556}},"rt_long":{"judge":{"tp":18,"fn":2,"tn":7,"fp":13,"sens":0.9,"spec":0.35,"J":0.25,"precision":0.5806},"n":40,"nli":{"tp":19,"fn":1,"tn":9,"fp":11,"sens":0.95,"spec":0.45,"J":0.4,"precision":0.6333}},"length_change":{"3:flag 13:flag":28,"3:pass 13:pass":8,"3:flag 13:pass":1,"3:pass 13:flag":3},"length_same":{"judge3":{"tp":19,"fn":1,"tn":10,"fp":10,"sens":0.95,"spec":0.5,"J":0.45,"precision":0.6552},"judge13":{"tp":18,"fn":2,"tn":7,"fp":13,"sens":0.9,"spec":0.35,"J":0.25,"precision":0.5806}},"judge_fp_ids":["rt-12135","rt-12183","rt-12441","rt-12469","rt-12524","rt-12556","rt-12618","rt-13153","rt-13041","rt-13235","rt-13364","rt-13535"],"generators":{"llama-2-13b-chat":31,"mistral-7B-instruct":30,"llama-2-7b-chat":34,"llama-2-70b-chat":20,"gpt-3.5-turbo-0613":17,"gpt-4-0613":8},"release":{"qa_test_good":875,"with_spans":160,"prevalence":0.1829,"judge_precision_at_prevalence":0.3223},"rogan_gladen_on_wren":{"flag_rate":0.3333,"theta":-0.2407}},"calls":{"judge_calls":365,"judged":365,"cost_usd":6.32,"mean_seconds":5.0}};
+</script>
+<script>/* 29_js_l11_viz.js */
+// ---- Reading tab (lesson 11): wren's figures, drawn from window.L11 (29_js_l11_data.js, written by lesson11/make_data.py).
+// Each figure is 2D SVG drawn at its measured width (RD.fig: redrawn on tab render and resize); every number is also in its caption.
+(function(){
+  const L=window.L11; if(!L) return;
+  const esc=RD.esc, NS='http://www.w3.org/2000/svg';
+  const svg=(W,H,body,label)=>`<svg class="ev-figsvg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">${body}</svg>`;
+  const T=(x,y,s,o={})=>`<text x="${x}" y="${y}" font-size="${o.fs||12}" fill="${o.c||'var(--ink)'}" text-anchor="${o.a||'start'}"${o.w?` font-weight="${o.w}"`:''}>${esc(s)}</text>`;
+  const R=(x,y,w,h,f,o={})=>`<rect x="${x}" y="${y}" width="${Math.max(0,w)}" height="${Math.max(0,h)}" rx="${o.rx==null?2:o.rx}" fill="${f}"${o.s?` stroke="${o.s}" stroke-width="${o.sw||1}"`:''}${o.op?` opacity="${o.op}"`:''}/>`;
+  const Ln=(x1,y1,x2,y2,c,o={})=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${c}" stroke-width="${o.w||1}"${o.d?` stroke-dasharray="${o.d}"`:''}/>`;
+  const vlab={SUPPORT:'supported',CONTRADICT:'contradicted',NEI:'not enough information'};
+  const ansVerdict={SUPPORT:'Supported',CONTRADICT:'Contradicted',NEI:'Unable to answer'};
+
+  // Opening: claim 540 or 1270, the three abstracts BM25 put in the prompt, and the answer.
+  const open=document.getElementById('wr-open'), mode=document.getElementById('wr-open-mode');
+  if(open&&mode){
+    const show=q=>{const w=L.worked[q], a=w.answers.bm25;
+      open.innerHTML=`<div class="wr-card"><p class="q">Claim ${q}: "${esc(w.claim)}"</p>
+<p class="small">SciFact's verdict: <b>${vlab[w.label]}</b></p>
+<p class="small" style="margin:6px 0 0">BM25's top 3, the passages in wren's prompt:</p>
+<ol class="wr-p">${a.titles.map(t=>`<li>${esc(t)}</li>`).join('')}</ol>
+<div class="wr-ans"><b>wren:</b> ${esc(a.answer)}</div>
+<p class="small">Graded: <span class="wr-bad">wrong</span> (said ${ansVerdict[a.verdict]}; the verdict is ${vlab[w.label]}).</p></div>`;
+      mode.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.c===q));};
+    mode.addEventListener('click',e=>{const b=e.target.closest('button');if(b)show(b.dataset.c)});
+    show('540');
+  }
+
+  // 1. The split: 188 squares in two columns (evidence in the prompt or not), filled when right; the oracle bar below.
+  RD.fig('wr-split',(el,W)=>{
+    const s=L.split.bm25, o=L.split.oracle, n=s.in_right+s.in_wrong+s.out_right+s.out_wrong;
+    const cols=Math.max(8,Math.min(16,Math.floor((W*0.62-20)/14))), sz=Math.min(13,Math.floor((W*0.62-20)/cols)-2), g=sz+2;
+    const inN=s.in_right+s.in_wrong, rowsIn=Math.ceil(inN/cols);
+    const xIn=6, xOut=xIn+cols*g+28, colsOut=Math.max(3,Math.floor((W-xOut-6)/g));
+    let b=T(xIn,14,`Marked abstract in the prompt: ${inN}`,{w:600})+T(xOut,14,`Not in it: ${s.out_right+s.out_wrong}`,{w:600});
+    const cell=(x0,i,c,right)=>{const x=x0+(i%c)*g,y=24+Math.floor(i/c)*g;return R(x,y,sz,sz,right?'var(--acc)':'var(--bg)',{s:right?'var(--acc)':'var(--bad)',sw:1.2})};
+    for(let i=0;i<inN;i++) b+=cell(xIn,i,cols,i<s.in_right);
+    for(let i=0;i<s.out_right+s.out_wrong;i++) b+=cell(xOut,i,colsOut,i<s.out_right);
+    let y=24+rowsIn*g+16;
+    b+=T(xIn,y,`${s.in_right} right, ${s.in_wrong} wrong`,{c:'var(--mute)'})+T(xOut,y,`${s.out_right} right, ${s.out_wrong} wrong`,{c:'var(--mute)'});
+    y+=14; b+=R(xIn,y,12,12,'var(--acc)')+T(xIn+16,y+10,'right',{fs:11.5,c:'var(--mute)'})+R(xIn+60,y,12,12,'var(--bg)',{s:'var(--bad)',sw:1.2})+T(xIn+76,y+10,'wrong',{fs:11.5,c:'var(--mute)'});
+    y+=30; const bw=W-12, sc=bw/n;
+    b+=T(6,y,`Right answers out of ${n}`,{w:600}); y+=8;
+    const bar=(lab,v,yy,c)=>T(6,yy+11,`${lab}: ${v}`,{fs:11.5})+R(6,yy+15,v*sc,14,c)+R(6,yy+15,bw,14,'none',{s:'var(--line)'});
+    b+=bar('wren with BM25',s.in_right+s.out_right,y,'var(--acc)'); y+=36;
+    b+=bar('oracle context (the marked abstracts)',o.in_right,y,'var(--c2)'); y+=36;
+    el.innerHTML=svg(W,y,b,`The split of 188 answerable claims: ${s.in_right} right and ${s.in_wrong} wrong with the evidence in the prompt, ${s.out_right} right and ${s.out_wrong} wrong without; oracle ${o.in_right} right`);
+  });
+
+  // 2. Claim 540: BM25's and the hybrid's top 10, marked abstracts highlighted, the prompt's cut at k = 3.
+  RD.fig('wr-rank',(el,W)=>{
+    const w=L.worked['540'], cw=(W-18)/2, rh=26, m=w.metrics;
+    let b='';
+    [['BM25','bm25'],['hybrid','hybrid']].forEach(([lab,k],j)=>{
+      const x=6+j*(cw+6); b+=T(x,14,lab,{w:700});
+      w[k].top.slice(0,10).forEach((d,i)=>{const y=22+i*rh, mk=d[2];
+        b+=R(x,y,cw,rh-4,mk?'color-mix(in srgb,var(--acc) 22%,transparent)':'var(--soft)',{s:mk?'var(--acc)':'var(--line)',rx:5});
+        b+=T(x+6,y+15,String(i+1),{fs:11.5,w:700,c:mk?'var(--acc)':'var(--mute)'});
+        const max=Math.floor((cw-30)/6.1), t=d[1].length>max?d[1].slice(0,max-1)+'…':d[1];
+        b+=T(x+24,y+15,t,{fs:11,c:mk?'var(--ink)':'var(--mute)'});
+      });
+      const ms=m[k]; let y=22+10*rh+16;
+      [['hit@3',ms['3'].hit],['recall@3',ms['3'].recall],['precision@3',ms['3'].precision],['reciprocal rank',ms['3'].rr10],['nDCG@10',ms['3'].ndcg10]].forEach(([n,v],i)=>{
+        b+=T(x,y+i*16,`${n}: ${(+v).toFixed(3).replace(/\.?0+$/,'')||'0'}`,{fs:11.5});});
+    });
+    b+=Ln(2,22+3*rh-2,W-2,22+3*rh-2,'var(--bad)',{w:1.5,d:'5 4'})+T(6,22+10*rh+16+5*16+6,'dashed line: the prompt\u2019s cut, k = 3',{fs:11,c:'var(--bad)'});
+    el.innerHTML=svg(W,22+10*rh+16+5*16+14,b,'Claim 540: BM25 ranks the marked abstract 7th, the hybrid 3rd');
+  });
+
+  // 3. Depth (lines over k = 1, 3, 5, 10) and position (three bars).
+  RD.fig('wr-depth',(el,W)=>{
+    const D=L.depth, ks=[1,3,5,10], P=L.position;
+    const x0=40, x1=W-108, H=200, y0=20, y1=H-26, sx=k=>x0+(ks.indexOf(k))/(ks.length-1)*(x1-x0), sy=v=>y1-(v-40)/(190-40)*(y1-y0);
+    let b='';
+    [50,100,150].forEach(v=>{b+=Ln(x0,sy(v),x1,sy(v),'var(--line)')+T(x0-6,sy(v)+4,String(v),{fs:10.5,a:'end',c:'var(--mute)'})});
+    ks.forEach(k=>{b+=T(sx(k),y1+16,`k = ${k}`,{fs:11,a:'middle',c:'var(--mute)'})});
+    const ser=[['evidence in','hit_ans','var(--mute)','of 188'],['answerable right','right_ans','var(--acc)','of 188'],['no-info right','right_nei','var(--bad)','of 112']];
+    ser.forEach(([lab,key,c])=>{
+      b+=`<polyline fill="none" stroke="${c}" stroke-width="2.2" points="${ks.map(k=>`${sx(k)},${sy(D[k][key])}`).join(' ')}"/>`;
+      ks.forEach(k=>{b+=`<circle cx="${sx(k)}" cy="${sy(D[k][key])}" r="3.5" fill="${c}"/>`;b+=T(sx(k),sy(D[k][key])-7,String(D[k][key]),{fs:10.5,a:'middle',c})});
+      b+=T(x1+8,sy(D[10][key])+4,lab,{fs:10.5,c,w:600});
+    });
+    let y=H+14; b+=T(6,y,'Marked abstract 1st, 2nd or 3rd: right, of 188',{w:600,fs:12}); y+=8;
+    const bw=W-60;
+    [1,2,3].forEach((p,i)=>{const yy=y+i*22, v=P[p].right;
+      b+=T(6,yy+13,`pos ${p}`,{fs:11.5,c:'var(--mute)'})+R(50,yy,bw*v/188,16,'var(--acc)')+R(50,yy,bw,16,'none',{s:'var(--line)'})+T(54,yy+12,String(v),{fs:11.5,c:'var(--bg)',w:700});});
+    y+=3*22+4;
+    el.innerHTML=svg(W,y,b,'Depth: evidence found and answers right as k grows; position: 132, 121, 120 right');
+  });
+
+  // 4. Claim 1270: passage 1's sentence, the answer, the judge's statements.
+  const ff=document.getElementById('wr-faith');
+  if(ff){const w=L.worked['1270'], st=L.judged['wren-1270'], a=w.answers.bm25;
+    const chip={supported:['s','supported'],contradicted:['c','contradicted'],not_in_passages:['n','not in the passages']};
+    ff.innerHTML=`<div class="wr-card"><p class="q">Claim 1270 (verdict: contradicted)</p>
+<p class="small">Passage 1, the marked abstract: "${esc(w.bm25.top[0][1])}...", which says <span class="wr-quote">"Self-harm rates were more than ten times higher in female prisoners than in male inmates"</span>.</p>
+<div class="wr-ans"><b>wren:</b> ${esc(a.answer)}</div>
+<p class="small" style="margin:8px 0 2px"><b>The judge's statements</b></p>
+<ul class="wr-claims">${st.map(c=>`<li><span class="wr-chip ${chip[c.verdict][0]}">${chip[c.verdict][1]}</span>${esc(c.claim)}${c.passages.length?` <span class="small">(passage ${c.passages.join(', ')})</span>`:''}</li>`).join('')}</ul>
+<p class="small">Faithfulness: ${st.filter(c=>c.verdict==='supported').length}/${st.length}. Graded against the verdict: <span class="wr-bad">wrong</span>.</p></div>`;}
+
+  // 5. Faithful x right: four tiles sized by count.
+  RD.fig('wr-fxr',(el,W)=>{
+    const x=L.wren_judge.faithful_x_right, get=(f,r)=>x[`${f?'faithful':'unfaithful'}_${r?'right':'wrong'}`];
+    const v=[[get(1,1),get(1,0)],[get(0,1),get(0,0)]], lw=86, cw=(W-lw-12)/2, ch=70;
+    let b=T(lw+cw/2,14,'right',{a:'middle',w:600})+T(lw+cw*1.5+6,14,'wrong',{a:'middle',w:600});
+    ['fully faithful','not faithful'].forEach((r,i)=>{b+=T(4,24+i*(ch+6)+ch/2+4,r,{fs:11.5,w:600});
+      [0,1].forEach(j=>{const n=v[i][j], xx=lw+j*(cw+6), yy=22+i*(ch+6), good=(i===0&&j===0)||(i===1&&j===1);
+        b+=R(xx,yy,cw,ch,good?'var(--soft)':'color-mix(in srgb,var(--c4) 16%,transparent)',{s:'var(--line)',rx:8});
+        b+=T(xx+cw/2,yy+34,String(n),{fs:22,a:'middle',w:700});
+        b+=T(xx+cw/2,yy+54,(i===0&&j===1)?'sourced but wrong':(i===1&&j===0)?'right, not sourced':'',{fs:10.5,a:'middle',c:'var(--mute)'});});});
+    el.innerHTML=svg(W,22+2*(ch+6)+4,b,`Faithful and right ${v[0][0]}, faithful and wrong ${v[0][1]}, unfaithful and right ${v[1][0]}, unfaithful and wrong ${v[1][1]}`);
+  });
+
+  // 6. Context precision on claim 540 (hybrid), then the judge against the marks on 450 passages.
+  RD.fig('wr-ctx',(el,W)=>{
+    const w=L.worked['540'], rel=L.judged_relevant['wrenh-540'], top=w.hybrid.top.slice(0,3), rh=28;
+    let b=T(6,14,'Claim 540, the hybrid\u2019s three passages',{w:600}), y=22;
+    const max=Math.floor((W-150)/6.1);
+    top.forEach((d,i)=>{const t=d[1].length>max?d[1].slice(0,max-1)+'…':d[1];
+      b+=R(6,y,W-12,rh-4,'var(--soft)',{s:'var(--line)',rx:5})+T(12,y+16,`${i+1}  ${t}`,{fs:11});
+      b+=T(W-80,y+16,rel[i]?'judge: yes':'judge: no',{fs:11,a:'end',w:600,c:rel[i]?'var(--good)':'var(--mute)'});
+      b+=T(W-12,y+16,d[2]?'marked':'',{fs:11,a:'end',w:600,c:'var(--acc)'}); y+=rh;});
+    y+=6; b+=T(6,y+10,'Context precision: 0.833 judged, 0.333 from the marks',{fs:11.5,c:'var(--mute)'}); y+=30;
+    const m=L.wren_judge.relevance_judge_vs_label; b+=T(6,y,'All 450 passages of 150 answers',{w:600}); y+=8;
+    const lw=120, cw=(W-lw-12)/2, ch=46;
+    b+=T(lw+cw/2,y+12,'marked',{a:'middle',fs:11.5,w:600})+T(lw+cw*1.5+6,y+12,'not marked',{a:'middle',fs:11.5,w:600}); y+=18;
+    const cells=[[m['judge rel / label rel'],m['judge rel / label not']],[m['judge not / label rel'],m['judge not / label not']]];
+    ['judge: relevant','judge: not'].forEach((r,i)=>{b+=T(6,y+i*(ch+6)+ch/2+4,r,{fs:11.5,w:600});
+      [0,1].forEach(j=>{const xx=lw+j*(cw+6),yy=y+i*(ch+6);b+=R(xx,yy,cw,ch,i===j?'var(--soft)':'color-mix(in srgb,var(--c4) 16%,transparent)',{s:'var(--line)',rx:8})+T(xx+cw/2,yy+29,String(cells[i][j]),{fs:18,a:'middle',w:700});});});
+    y+=2*(ch+6);
+    el.innerHTML=svg(W,y+4,b,'Context precision for claim 540 and the judge against the marks');
+  });
+
+  // 8. Judge and NLI against RAGTruth's spans.
+  RD.fig('wr-agree',(el,W)=>{
+    const r=L.ragtruth.rt, bw=W-140;
+    let b='', y=8;
+    [['Claude judge',r.judge],['NLI (deberta-v3)',r.nli]].forEach(([lab,m])=>{
+      b+=T(6,y+12,lab,{w:700}); y+=20;
+      [['answers with marked spans: flagged',m.tp,m.tp+m.fn,'var(--acc)'],['clean answers: flagged',m.fp,m.fp+m.tn,'var(--bad)']].forEach(([l,v,n,c])=>{
+        b+=T(6,y+12,l,{fs:11,c:'var(--mute)'}); y+=16;
+        b+=R(6,y,bw*v/n,16,c)+R(6,y,bw,16,'none',{s:'var(--line)'})+T(bw+12,y+12,`${v} of ${n}`,{fs:11.5,w:600}); y+=24;});
+      b+=T(6,y+8,`sensitivity ${m.sens.toFixed(3)}, specificity ${m.spec.toFixed(3)}, J ${m.J.toFixed(3)}`,{fs:11,c:'var(--mute)'}); y+=22;});
+    el.innerHTML=svg(W,y,b,'Judge: 68 of 70 marked flagged, 32 of 70 clean flagged; NLI: 70 of 70 and 56 of 70');
+  });
+
+  // 10. Forest plot: hybrid minus BM25, paired, with 95% intervals.
+  RD.fig('wr-cmp',(el,W)=>{
+    const c=L.compare, rows=[['nDCG@10, 300 claims',c.ndcg10_all],['hit@3, 188 answerable',c.hit3_ans],['right, 188 answerable',c.right_ans],['right, all 300',c.right_all]];
+    const lo=-0.06, hi=0.14, x0=10, x1=W-10, sx=v=>x0+(v-lo)/(hi-lo)*(x1-x0), rh=50;
+    let b=Ln(sx(0),8,sx(0),8+rows.length*rh,'var(--mute)',{d:'3 3'})+T(sx(0),8+rows.length*rh+14,'0 (no change)',{fs:10.5,a:'middle',c:'var(--mute)'});
+    [-0.05,0.05,0.1].forEach(v=>{b+=T(sx(v),8+rows.length*rh+14,(v>0?'+':'\u2212')+Math.abs(v).toFixed(2),{fs:10.5,a:'middle',c:'var(--mute)'})});
+    rows.forEach(([lab,[d,[a,z],up,dn]],i)=>{const y=8+i*rh, ok=a>0||z<0;
+      b+=T(x0,y+12,`${lab}: ${d>=0?'+':'\u2212'}${Math.abs(d).toFixed(3)}  (${up} better, ${dn} worse)`,{fs:11.5,w:600});
+      b+=Ln(sx(a),y+28,sx(z),y+28,ok?'var(--acc)':'var(--mute)',{w:2.5})+`<circle cx="${sx(d)}" cy="${y+28}" r="5" fill="${ok?'var(--acc)':'var(--bg)'}" stroke="${ok?'var(--acc)':'var(--mute)'}" stroke-width="2"/>`;});
+    el.innerHTML=svg(W,8+rows.length*rh+22,b,'Hybrid minus BM25 with paired 95% intervals');
+  });
 })();
 </script>
 <script>/* 31_js_run.js */
@@ -1584,7 +2183,13 @@ window.RCURVE=function(ds,si){const Q=RDATA.beir[ds].Q,out=new Array(100).fill(0
   let start='t-read';try{const v=localStorage.getItem('rre-tab');if(v&&document.getElementById(v))start=v}catch(e){}
   // a link may name a tab in the URL (page/#t-kv): open it
   try{const h=decodeURIComponent(location.hash.slice(1));if(h.startsWith('t-')&&document.getElementById(h))start=h}catch(e){}
+  // a link may name an element inside a tab (page/#rd-s7, an old anchor now on the Advanced tab): open its tab, then scroll to it
+  let target=null;
+  const inTab=()=>{try{const h=decodeURIComponent(location.hash.slice(1));const el=h&&!h.startsWith('t-')&&document.getElementById(h);const t=el&&el.closest('.tab');return t?[t.id,el]:null}catch(e){return null}};
+  {const r=inTab();if(r){start=r[0];target=r[1]}}
   show(start,false);
+  if(target)setTimeout(()=>target.scrollIntoView({block:'start'}),60);
+  addEventListener('hashchange',()=>{const r=inTab();if(r){show(r[0],false);setTimeout(()=>r[1].scrollIntoView({block:'start'}),60)}});
 })();
 </script>
 </div></body></html>

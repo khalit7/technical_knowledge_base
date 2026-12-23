@@ -25,5 +25,5 @@
   }
   RD.seg(document.getElementById('pd-set'),m=>{ds=m;draw()});
   RD.seg(document.getElementById('pd-pair'),m=>{pair=m;draw()});
-  RD.onRender(draw);RD.onResize(draw);draw();
+  RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');draw();
 })();

@@ -1,30 +1,101 @@
-
-<section id="rd-agree">
-<h2>Same names, different instruments, and how well they track people</h2>
-<p>Every framework has a "faithfulness" and an "answer relevance", and they do not mean the same thing: name the instrument, its version and its judge model beside every score, as you would the harness beside a benchmark score ({{Same model, different scores (lesson 2)|n:3c65c17b0d0d81ea9cd5eb65795ff5c9}}). Definitions read from each project's docs and code; versions are volatile:</p>
-<div class="tw"><table>
-<thead><tr><th>Framework (version, date)</th><th>Faithfulness</th><th>Answer relevance</th><th>Retrieval-side checks</th></tr></thead>
-<tbody>
-<tr><td><b>RAGAS</b> (<a href="https://arxiv.org/abs/2309.15217" target="_blank" rel="noopener noreferrer">Es et al., EACL 2024 demos</a>; ragas 0.4.3, 13 Jan 2026)</td><td>Supported claims / claims; unsupported fails. <code>FaithfulnesswithHHEM</code> uses HHEM-2.1-Open as checker.</td><td>Backwards: N = 3 generated questions, mean cosine to the real one; 0 if all noncommittal.</td><td>Context precision (average precision of judged chunks), context recall, noise sensitivity, context entities recall.</td></tr>
-<tr><td><b>DeepEval</b> (<a href="https://deepeval.com/docs/metrics-faithfulness" target="_blank" rel="noopener noreferrer">docs</a>; deepeval 4.2.8, 2 Oct 2026)</td><td>Truthful claims / claims: truthful if it "does not contradict any facts presented in the retrieval_context"; unsupported is "borderline" and passes unless <code>penalize_ambiguous_claims=True</code>.</td><td>Forwards: relevant statements / statements.</td><td>Contextual precision (same form), recall, relevancy. Default threshold 0.5.</td></tr>
-<tr><td><b>TruLens</b> RAG triad (<a href="https://www.trulens.org/getting_started/core_concepts/rag_triad/" target="_blank" rel="noopener noreferrer">docs</a>; trulens 2.14.0, 3 Sep 2026; maintained by Snowflake)</td><td>Groundedness: sentences (nltk), trivial ones dropped, each judged 0 to 3, normalised and averaged. "Abstentions will be considered as grounded."</td><td>Judge, 0 to 3.</td><td>Context relevance per chunk, 0 to 3.</td></tr>
-<tr><td><b>ARES</b> (<a href="https://arxiv.org/abs/2311.09476" target="_blank" rel="noopener noreferrer">Saad-Falcon et al., NAACL 2024</a>)</td><td>Binary judge: DeBERTa-v3-Large (304M) fine-tuned on synthetic data written by FLAN-T5 XXL.</td><td>Binary fine-tuned judge.</td><td>Context relevance, binary; all three corrected by prediction-powered inference over about 150 human labels.</td></tr>
-<tr><td><b>TREC RAG</b> (<a href="https://arxiv.org/abs/2411.09607" target="_blank" rel="noopener noreferrer">2024 track</a>; <a href="https://arxiv.org/abs/2603.09891" target="_blank" rel="noopener noreferrer">2025 overview</a>)</td><td>Support of each cited segment (full, partial, none), assessors or an LLM.</td><td>Nugget recall over "vital" and "okay" facts; "Vital Strict" primary.</td><td>Relevance judgments on the runs (nDCG@30 in 2025).</td></tr>
-</tbody></table></div>
+<section id="rg-set">
+<h2><span class="num">9</span>Building a RAG eval set: real questions, two labels each</h2>
+<div class="ev-def">A <b>RAG eval set</b> is a set of questions as real users ask them, each with <b>two labels</b>: which passages hold the evidence (for the retrieval half) and what the right answer is (for the generation half and the end-to-end grade). It includes, on purpose, questions the collection cannot answer.</div>
+<p><b>wren's set, as a model.</b> SciFact's claims come from citing sentences in real papers, so they read like a scientist's questions, and carry both labels. The 112 claims without enough information are the unanswerable questions, and they exposed the cost of depth in section 3: on the 188 answerable claims alone, k = 10 would have looked clearly better (18 gained, 2 lost).</p>
+<ul>
+<li><b>Real questions over generated ones.</b> Questions a model writes from a passage copy its wording, which favours word-matching retrieval, and run longer (real queries 6.8 words, generated ones 15.7, in one 2026 preprint; Advanced). Generate only to fill gaps, and filter by hand.</li>
+<li><b>Two labels, both kept</b>: the passages holding the evidence (graded if you can) and a reference answer, verdict or list of <b>nuggets</b>, the atomic facts a good answer must contain.</li>
+<li><b>Pool the marks</b>: mark the combined top results of several retrievers, or a new retriever is under-scored for finding good passages nobody marked. SciFact marked only cited abstracts; sections 3 and 6 found unmarked abstracts our judge took as relevant.</li>
+<li><b>Hard cases on purpose</b>: unanswerable, two-passage, ambiguous and time-sensitive questions, and near-duplicate documents.</li>
+<li><b>Split, version and size</b>: tune on one part and report on another; version the collection, since re-chunking breaks the marks; size it so the gain you care about is detectable (aside).</li>
+</ul>
+<details class="ev-why"><summary>Splitting, versioning and sizing the set</summary><p>Tune prompts, k and score thresholds (such as a faithfulness cut-off) on one part (SciFact has 809 training claims for that) and report on the held-out part. Re-chunking the collection (cutting its documents into passages again, at a new size) changes the passage ids, so the marks must be mapped or redone. Score unanswerable questions on the abstention, not on recall, which has nothing to divide by there. (Section 2's 300-claim table follows BEIR, which scores them on their cited abstracts; the 188-claim figures beside it are the ones to act on.)</p>
+<p>Size the set with lesson 1's minimum detectable effect, MDE = 2.80 × the standard error of the paired difference: the gain a comparison detects 80% of the time when an interval that excludes zero counts as detecting it. For section 10's comparison of BM25 against the hybrid on the 188 answerable claims, the standard error is 1.97 points, so the MDE is about 5.5 points: a true gain that size would be detected 80% of the time. That does not stop a smaller observed gain from clearing zero: section 10's +4.3 does, at 2.2 standard errors. The MDE says how often a true gain of that size would be found; an observed gain only has to exceed about 1.96 standard errors.</p></details>
+<p><b>The tempting wrong idea</b> is that a large generated set beats a small real one. A few hundred real questions with careful labels measure the system your users meet; ten thousand questions copied from the passages measure how well the retriever matches the passages' own words.</p>
+<p class="ev-slogan">Real questions, two labels each, and some that have no answer.</p>
+<div class="ev-recap"><span class="k">So far</span> A RAG eval set pairs every real question with its passages and its answer, and keeps unanswerable ones. <b>Next:</b> with such a set, how do we decide whether a change, like BM25 to the hybrid, made the system better?</div>
+<p class="ev-src">SciFact's construction: Wadden et al., EMNLP 2020. The TREC RAG evaluations score answers by nuggets and pool their marks. Label quality and agreement: {{Human labels and how far people agree|n:3ef5c17b0d0d819485bcc54a45d49420}} (lesson 5). The generated-against-real comparison and RAGAS's question generator: Advanced, Building a RAG eval set.</p>
 </section>
+
 <div class="s3sp"><div class="s3L">
-<section id="rd-agree-b">
-<p>Three disagreements change numbers on the same item: unsupported but uncontradicted claims (RAGAS fails them, DeepEval's default passes them: the Llama-2-13B case in the stepper above, 0 against 1; RAGTruth's annotators side with RAGAS); abstentions (TruLens counts a refusal as grounded, RAGAS has no claims to check, and an end-to-end check counts it wrong when the answer was in the passages: in RAGTruth's QA set, 36 bare refusals were made with an answer-bearing passage in context); and answer relevance run in opposite directions.</p>
-<p><b>No head-to-head of the frameworks.</b> No study we found runs RAGAS, DeepEval and TruLens on the same items and reports their agreement (unconfirmed gap as of October 2026); the nearest is a July 2026 preprint on 96 business questions (<a href="https://arxiv.org/abs/2607.07302" target="_blank" rel="noopener noreferrer">arXiv 2607.07302</a>) finding claim recall tracking humans at about 0.7 and the faithfulness metrics only weakly. Measure your own: a few hundred hand-labelled items, the metric's agreement with them, and its error rates to correct the pass rate ({{LLM judges and their biases|n:3c65c17b0d0d810ba2a2ecc08c4c233b}} (its Advanced tab)).</p>
-<details class="dp"><summary>Agreement with people, in more detail: WikiEval, ARES, TREC 2024</summary><div><ul class="tight">
-<li><b>On easy ground they look good.</b> RAGAS reported agreement with human annotators on its 50-question WikiEval set of 0.95 for faithfulness, 0.78 for answer relevance and 0.70 for context relevance, against 0.72, 0.52 and 0.63 for a direct GPT score (<a href="https://arxiv.org/abs/2309.15217" target="_blank" rel="noopener noreferrer">Table 1</a>).</li>
-<li><b>Fine-tuned judges rank systems better.</b> ARES reported Kendall's &tau; with true system rankings 0.065 higher than RAGAS for context relevance and 0.132 higher for answer relevance on KILT and SuperGLUE tasks.</li>
-<li><b>Automatic evaluation ranks systems well and individual answers poorly.</b> For TREC 2024, run-level &tau; between fully automatic and manual nugget scoring was 0.783 on the 21 topics first judged (<a href="https://arxiv.org/abs/2411.09607" target="_blank" rel="noopener noreferrer">Pradeep et al., Nov 2024</a>); on support, GPT-4o and assessors agreed exactly on 56% of judgments made from scratch, 72% after post-editing (<a href="https://arxiv.org/abs/2504.15205" target="_blank" rel="noopener noreferrer">arXiv 2504.15205</a>).</li>
-</ul></div></details>
+<section id="rg-cmp">
+<h2><span class="num">10</span>Comparing two RAG systems fairly</h2>
+<div class="ev-def">Two RAG systems are compared on the same items, <b>paired</b> (lesson 1): for each item, the difference of the two scores; then the mean difference and a <b>bootstrap interval</b> (redraw the items with replacement 10,000 times, recompute the mean each time, keep the middle 95%). Do it for each half and end to end, with everything but the change held fixed.</div>
+<p><b>On wren: BM25 against the hybrid</b> (right), four paired differences, hybrid minus BM25:</p>
+<ul>
+<li><b>nDCG@10, 300 claims</b>: <b>+0.043</b> (interval +0.020 to +0.065); 74 claims better, 20 worse. A retrieval gain, established.</li>
+<li><b>hit@3, 188 answerable claims</b>: <b>−0.005</b> (−0.043 to +0.032); 5 better, 6 worse. At the prompt's cut, nothing changed.</li>
+<li><b>Right, 188 answerable claims</b>: <b>+4.3 points</b> (+0.5 to +8.0); 11 fixed, 3 broken. The same +4.3 as section 1's marked-abstracts run, which was not established: that run changed more claims (aside).</li>
+<li><b>Right, all 300 claims</b>: <b>+1.7 points</b> (−1.3 to +4.7); 14 fixed, 9 broken. Not established: on the claims without enough information the hybrid got 84 right against BM25's 87.</li>
+</ul>
+<p><b>A caveat:</b> we chose the 188 as the headline after seeing all four comparisons. The remedy is to fix the headline before the runs, or to correct for the number of comparisons.</p>
+<details class="ev-why"><summary>The same +4.3, established here and not in section 1?</summary><p>In section 1, 26 claims changed (17 fixed, 9 broken); here 14 did (11 fixed, 3 broken). The same net gain of 8 claims from more changes is noisier: standard error 2.7 points against 2.0, so one interval includes zero and the other does not.</p></details>
+<p><b>Where the 11 fixes came from.</b> Only claim 540 was fixed because the marked abstract moved into the prompt. 6 had it in the prompt under both retrievers and changed because the other two passages or the order changed (section 3); 4 had it under neither, and why they changed is not known. Of the 3 broken, 2 lost the marked abstract from the prompt. So the hybrid's retrieval gain sits mostly below the prompt's cut, and its end-to-end gain is not that gain showing through.</p>
+<p><b>The rules that keep it fair:</b></p>
+<ul>
+<li><b>Paired, with an interval</b>, and the MDE when the answer is "no difference" (lesson 1). Choose the comparisons before looking: two of our four clear zero, and reporting whichever clear zero after seeing them is a multiple-comparison risk: the more you look at, the likelier one clears zero by luck.</li>
+<li><b>The same k and the same prompt budget</b> (the tokens of passages the prompt may hold): more passages win recall by construction and change what the generator does.</li>
+<li><b>The same pinned judge</b> (model, prompt, version) for every generation score, measured on a gold slice of both systems' answers.</li>
+<li><b>Both halves and end to end</b>, answerable and unanswerable apart.</li>
+<li><b>Marks pooled from both systems</b> (section 9).</li>
+</ul>
+<p><b>The tempting wrong idea</b> is that a better retrieval score explains a better end-to-end score: they measure different things, and on wren they moved for different reasons.</p>
+<p class="ev-slogan">Compare paired, at the system's own k, half by half.</p>
+<div class="ev-chk"><span class="k">Check (optional)</span> <p>Had we reported only the 188 answerable claims, what would we have concluded, and what would we have missed?</p><details><summary>Answer</summary><p>That the hybrid is better end to end (+4.3 points, interval above zero). We would have missed that it answers more claims it should leave alone (84 against 87 right on the unanswerable ones), which brings the full-set gain inside the noise.</p></details></div>
+<div class="ev-recap"><span class="k">So far</span> Paired, half by half: the hybrid's nDCG@10 gain is established, its hit@3 is unchanged, and its end-to-end gain clears zero only on the answerable claims, a headline chosen after seeing the four. <b>Next:</b> one short note on systems that retrieve in a loop, then what wren showed.</div>
+<p class="ev-src">Paired bootstrap over claims, 10,000 resamples, seed 0 (analyse.py, compare); the claim-by-claim breakdown of the 14 changes: the same script ("changed"). The Advanced tab compares BM25 with the dense retriever on three sets.</p>
 </section>
 </div><div class="s3R"><div class="s3side">
-<div class="fig" id="ag-fig"><h4>The best automatic metric reaches 61.93 of a 70.09 human ceiling; nugget scoring ranks systems far better than single answers</h4>
-<div class="rd-svg" id="ag-svg"></div>
-<p class="cap">First panel: Pearson correlation with 280 human pairwise judgments of overall quality: RAGChecker's claim-level metric 61.93, RAGAS answer similarity 48.31, TruLens answer relevance 35.15, ARES answer relevance 17.81 (RAGChecker, <a href="https://arxiv.org/abs/2408.08067" target="_blank" rel="noopener noreferrer">Ru et al., arXiv v2, 17 Aug 2024</a>; annotators agreed with each other 90.95% of the time). Second panel: Kendall's &tau; between automatic and human nugget scoring in TREC 2024 RAG, Vital Strict (<a href="https://arxiv.org/abs/2504.15068" target="_blank" rel="noopener noreferrer">"The Great Nugget Recall", SIGIR 2025</a>): ranking 36 topics' runs against post-edited nuggets 0.887, against fully manual nuggets 0.727; per topic about 0.5. Published figures; separate axes.</p></div>
+<div class="card"><p class="ev-ttl">A real retrieval gain that does not reach the answer</p>
+<div class="ev-fig" id="wr-cmp"></div>
+<p class="ev-cap">Hybrid minus BM25, paired over claims, with 95% bootstrap intervals. nDCG@10 (300 claims): +0.043 (+0.020 to +0.065). hit@3 (188): −0.005 (−0.043 to +0.032). Right (188): +0.043 (+0.005 to +0.080). Right (300): +0.017 (−0.013 to +0.047). Beside each row: claims better and worse.</p></div>
 </div></div></div>
 
+<section id="rg-agent">
+<h2>Agentic RAG</h2>
+<p>In <b>agentic RAG</b> the model calls retrieval as a tool (a function it calls, here with a search query) in a loop: it decides what to search for, reads, and searches again. Each search can still be scored with section 2's metrics against marks; faithfulness checks the final answer against everything the model read; and the loop needs the step checks lesson 10 applies to agents: did it search when it should (and stop when it had enough), how many calls did it take, and are its final citations among the passages it actually read. Grading trajectories (the whole recorded sequence of an agent's steps: searches, reads, answer) is {{lesson 10's|n:3ef5c17b0d0d81fdbabaf3582bff37f2}}; how agentic retrieval works, and long context against retrieval as measured, is {{Agentic retrieval, long context and memory|n:3c65c17b0d0d8105a68cfb504ed4b0e8}}'s.</p>
+</section>
+
+<section id="rg-close">
+<h2>What wren showed</h2>
+<div class="ev-insight"><span class="k">On our own pipeline</span>
+<ul>
+<li><b>The errors are the generator's.</b> 49 of wren's 63 wrong answers on answerable claims had the evidence in the prompt; with the marked abstracts alone in the prompt, 46 of the 63 stayed wrong (the net +8 not established).</li>
+<li><b>A retrieval gain mostly did not reach the answer.</b> The hybrid raised nDCG@10 by 0.043 (established) without changing how often the evidence reached the prompt (hit@3 −0.005); only 1 of its 11 fixes on answerable claims gained the evidence. Its end-to-end gain is not established on all 300 claims; the +4.3 points on answerable ones is a headline chosen after seeing four comparisons.</li>
+<li><b>Depth buys evidence at the cost of abstention.</b> Ten passages instead of three found evidence for 10 more answerable claims and cost 31 correct "Unable to answer"s: 5.0 points fewer right overall.</li>
+<li><b>The faithfulness judge over-flags, and its rates probably do not carry over.</b> It found 68 of 70 hallucinated RAGTruth answers and flagged 32 of 70 clean ones; on wren's answers they give a negative corrected rate.</li>
+</ul></div>
+<div class="ev-box"><span class="k">Building a RAG eval</span> (interviews and design)
+<ol class="ev-steps">
+<li><b>Questions</b>: a few hundred real ones, hard and unanswerable ones on purpose; a tuning part and a held-out part.</li>
+<li><b>Two labels each</b>: marked passages, pooled from several retrievers' top results, and a reference answer, verdict or nuggets.</li>
+<li><b>Retrieval half</b>: hit@k and recall@k at the prompt's k and at the reranker's depth; nDCG@10 for the ranking.</li>
+<li><b>The split</b> for every wrong answer (evidence in the prompt?) and a run with the labelled passages alone, compared paired.</li>
+<li><b>Generation half</b>: faithfulness with a pinned judge measured on a gold slice of your own answers; correctness separately; citations if any.</li>
+<li><b>Changes</b>: paired, same k, budget and judge, both halves, answerable and unanswerable apart, with the MDE.</li>
+<li><b>After release</b>: the set becomes a gate and the live traffic is watched: lesson 12.</li>
+</ol></div>
+</section>
+
+<section id="rg-end">
+<h2>Summary for later</h2>
+<p><b>What wren's runs show</b> is in "What wren showed" above; the core ideas, one line each:</p>
+<div class="tw"><table class="ev-t">
+<thead><tr><th>Core idea</th><th>In one line</th><th>On wren</th></tr></thead>
+<tbody>
+<tr><td>The two halves</td><td>Retrieval finds, generation uses; split each wrong answer by "was the evidence in the prompt?"</td><td>63 wrong: 14 retrieval, 49 generation; marked abstracts alone: 17 fixed, 9 broken</td></tr>
+<tr><td>Ranked-list metrics</td><td>hit@k, recall@k, precision@k, MRR, nDCG@k: the list against the marks at a cutoff</td><td>Claim 540 nDCG@10 0.204 (BM25), 0.307 (hybrid); 300 claims 0.676 and 0.719</td></tr>
+<tr><td>Depth and position</td><td>Score at the prompt's k; order inside the prompt changes answers</td><td>k = 10: +16 answerable right, −31 abstentions; marked abstract first 132, third 120 of 188</td></tr>
+<tr><td>Faithfulness</td><td>Supported statements over statements, against the passages only</td><td>100 of 150 answers fully faithful; claim 1270 2/3</td></tr>
+<tr><td>What it is not</td><td>Not correctness, completeness or truth</td><td>19 faithful and wrong, 20 unfaithful and right</td></tr>
+<tr><td>RAGAS metrics</td><td>Answer relevance, context precision, context recall: judged, with known failures</td><td>Judged context precision 0.734 against 0.612 from the marks</td></tr>
+<tr><td>Citation accuracy</td><td>Does each cited passage support what it is attached to?</td><td>61 of 67 verdicts cite the marked abstract; 1270 cites it and still errs</td></tr>
+<tr><td>Tracking people</td><td>Same names, different instruments; measure sensitivity and specificity</td><td>RAGTruth: 68 of 70 found, 32 of 70 clean flagged; J 0.514</td></tr>
+<tr><td>A RAG eval set</td><td>Real questions, two labels each, some unanswerable</td><td>300 claims: marks and verdicts; 112 without enough information</td></tr>
+<tr><td>Comparing two systems</td><td>Paired, same k and judge, half by half</td><td>nDCG@10 +0.043 established; right +1.7 points on 300, not established</td></tr>
+</tbody></table></div>
+<p class="ev-eq">A = r × g + (right without the evidence)/n     nDCG@k = DCG@k / ideal DCG@k, DCG = Σ 1/log<sub>2</sub>(rank + 1)     faithfulness = supported / statements     θ = (p + q<sub>0</sub> − 1)/(q<sub>0</sub> + q<sub>1</sub> − 1)</p>
+<p><b>You can now</b> split a RAG system's errors between its halves; compute the ranked-list metrics by hand at the k a generator reads; compute faithfulness and say what it misses; read the RAGAS scores and citations and their failure modes; measure a judge against people on your own answers; build a RAG eval set; and compare two RAG systems paired, half by half.</p>
+<details class="ev-why"><summary>Other words from this lesson</summary><p>A passage is a short document, or a piece of a longer one, that can be put in a prompt; a marked abstract is an abstract the claim's source paper cited, which annotators read for evidence (BEIR's qrels, relevance labels); the cutoff k is how many items from the top of a ranked list count; DCG is discounted cumulative gain, and the ideal DCG the best one possible for the claim; the oracle context is the labelled passages alone; a reranker re-orders the retriever's top K before the top k reach the prompt; groundedness is another name for faithfulness; NLI is natural-language inference (premise, hypothesis: entails, contradicts or neutral); a span detector marks the unsupported words of an answer; average precision averages precision@i over the ranks i of the relevant items; a reference answer is a correct answer written in advance; nuggets are the atomic facts a good answer must contain; pooling marks the combined top results of several systems; agentic RAG retrieves in a loop the model controls.</p></details>
+<p><b>What is still open.</b> wren was evaluated once, on a fixed set; in production every change must pass a check before release and be watched after. How do golden sets become release gates, and shadow runs and A/B tests measure a change on live traffic? Lesson 12, {{Production eval engineering: gates, golden sets, shadow and A/B tests|n:3c65c17b0d0d81b39ad9e96193d21adc}}, answers.</p>
+</section>

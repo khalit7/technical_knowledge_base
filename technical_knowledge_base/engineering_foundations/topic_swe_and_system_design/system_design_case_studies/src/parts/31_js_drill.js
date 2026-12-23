@@ -5,7 +5,7 @@
   const SIB={api:N('3c65c17b0d0d8190ade6c34e8f653e79','Building a backend API'),dsf:N('3c65c17b0d0d8115bc45c31d915b4d33','Replication and consistency'),
     q:N('3ef5c17b0d0d81aebf91df927f215b6e','Slow work: queues and workers'),rel:N('3ef5c17b0d0d8152b8dececf34196174','Failure and defences'),
     cap:N('3ef5c17b0d0d81458291d55d7443700c','Load testing and capacity'),ml:N('3c65c17b0d0d8117b057dc2586836ec8','ML system design'),
-    obs:N('3ef5c17b0d0d811e8490c54dd42c2b9b','Observability'),rag:N('3ef5c17b0d0d8194a914d1843ee26f13','RAG and retrieval evaluation')};
+    obs:N('3ef5c17b0d0d811e8490c54dd42c2b9b','Observability'),rag:N('3ef5c17b0d0d8194a914d1843ee26f13','Evaluating RAG: retrieval, faithfulness and the answer')};
   const W=(id,t)=>'<a href="#'+id+'" data-read="'+id+'">'+t+'</a>';
   // each prompt: n, q (the prompt as an interviewer says it), steps: 7 x {a: model answer, c: self-check items}
   const P=[

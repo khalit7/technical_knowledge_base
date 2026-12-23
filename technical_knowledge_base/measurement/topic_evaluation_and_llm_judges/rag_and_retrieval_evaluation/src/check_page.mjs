@@ -18,11 +18,11 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage();
   const errs = [];
   p.on('pageerror', e => errs.push(e.message));
-  p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json|kb_buddy|net::/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
   await p.goto(file, { waitUntil: 'load' });
-  await p.$eval('#tabs button[data-t="t-read"]', e => e.click());  // the page remembers the last tab
+  await p.$eval('#tabs button[data-t="t-adv"]', e => e.click());  // the page remembers the last tab
   const audit = async (where) => {
     const r = await p.evaluate(() => {
       const vis = [...document.querySelectorAll('.tab:not([hidden])')].map(x => x.innerText).join(' ');
@@ -71,7 +71,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const real = await p.$eval('#rd-real-tab', e => e.innerText);
   if (!/0\.676/.test(real) || !/0\.369/.test(real)) problems.push(`${tag} real table missing 0.676 / 0.369`);
   // closed details open
-  for (const d of await p.$$('#t-read details summary')) { await d.click(); }
+  for (const d of await p.$$('#t-adv details summary')) { await d.click(); }
   await audit('details open');
   // recall curve, faithfulness stepper, paired comparison
   for (const s of ['nfcorpus', 'fiqa', 'scifact']) await click(`#rc-set button[data-m="${s}"]`);
@@ -95,6 +95,16 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   }
   await click('#rn-set button[data-m="scifact"]');
   await p.screenshot({ path: `${shots}/run-${tag}.png`, fullPage: false });
+  // the lesson (Reading tab): every wren figure drawn, the opening card's two claims, nothing blank
+  await click('#tabs button[data-t="t-read"]');
+  for (const id of ['wr-split', 'wr-rank', 'wr-depth', 'wr-fxr', 'wr-ctx', 'wr-agree', 'wr-cmp']) {
+    const n = await p.$eval('#' + id, e => e.querySelectorAll('svg *').length); if (n < 5) problems.push(`${tag} lesson figure ${id} is empty`);
+    const el = await p.$('#' + id); await el.screenshot({ path: `${shots}/lesson-${id}-${tag}.png` }); }
+  for (const c of ['1270', '540']) { await click(`#wr-open-mode button[data-c="${c}"]`);
+    const t = await p.$eval('#wr-open', e => e.innerText); if (!t.includes('Claim ' + c)) problems.push(`${tag} opening card did not switch to ${c}`); }
+  if (!(await p.$eval('#wr-faith', e => e.innerText)).includes('2/3')) problems.push(`${tag} claim 1270 card lacks 2/3`);
+  for (const d of await p.$$('#t-read details summary')) { await d.evaluate(x => x.click()); }
+  await audit('lesson');
   // spans tab
   await click('#tabs button[data-t="t-spans"]');
   const ni = await p.$$eval('#sp-item option', o => o.length);
@@ -111,7 +121,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   await p.close();
 }
 // autoplay (2026-11-06 rule), with motion allowed: scroll each step card into view, wait, and confirm it has moved on by itself
-{ const p = await b.newPage(); await p.setViewport({ width: 920, height: 900 }); await p.goto(file, { waitUntil: 'load' }); await p.$eval('#tabs button[data-t="t-read"]', e => e.click());
+{ const p = await b.newPage(); await p.setViewport({ width: 920, height: 900 }); await p.goto(file, { waitUntil: 'load' }); await p.$eval('#tabs button[data-t="t-adv"]', e => e.click());
   for (const id of ['an', 'fs']) { await p.$eval('#' + id + '-card', e => e.scrollIntoView()); await new Promise(r => setTimeout(r, 5500));
     const v = await p.$eval('#' + id + '-ctl-s', e => +e.value); if (v < 1) problems.push(`autoplay: ${id} did not play when scrolled into view (step ${v})`); }
   await p.close(); }
