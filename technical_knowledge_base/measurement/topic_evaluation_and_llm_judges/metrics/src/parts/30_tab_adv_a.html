@@ -1,0 +1,66 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<style>
+#t-adv .ev-t td.n,#t-adv .ev-t th.n{text-align:right;font-variant-numeric:tabular-nums}
+#t-adv .ev-t td:first-child{white-space:nowrap}
+#t-adv .ev-def{background:var(--soft);border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:0 10px 10px 0;padding:8px 14px;margin:6px 0 14px;max-width:46em;font-size:15px}
+#t-adv .ev-src{font-size:12.5px;color:var(--mute);margin:10px 0 0;max-width:52em}
+</style>
+<section id="a3-intro">
+<h2 style="margin-top:14px">Advanced: the details behind lesson 3</h2>
+<p>For reference, not needed for the next lessons. Each section stands alone: every metric on every checkpoint; BLEU piece by piece; the guest in full; metrics for open text beyond overlap; metrics for structured outputs; and what the pass@k estimator does with few samples.</p>
+</section>
+
+<section id="a3-all">
+<h2>1. Every metric on every checkpoint</h2>
+<p>robin's 200 held-out requests, 4 answers each (800 per checkpoint); gold stories: one per request (200). Columns: all three, word use, all three under the strict and lenient word matches; ROUGE-1 and ROUGE-L (F1) against the request's own gold story and ROUGE-L against the next request's gold story; sentence BLEU (mean over answers, 0 to 100); pass@4 and pass^4; the loss of the request's gold story under the checkpoint (mean negative log-likelihood per answer token, in nats).</p>
+<div class="tw" id="a3-alltab"></div>
+<p class="ev-src"><code>src/lesson3/robin.py</code>, <code>robin_ll.py</code>; the table is drawn from <code>parts/22_js_m3_data.js</code>.</p>
+</section>
+
+<section id="a3-bleu">
+<h2>2. BLEU piece by piece</h2>
+<div class="ev-def"><b>BLEU</b> = BP · (p<sub>1</sub> p<sub>2</sub> p<sub>3</sub> p<sub>4</sub>)<sup>1/4</sup>, where p<sub>n</sub> is the <b>clipped n-gram precision</b> (each output n-gram counts at most as many times as it appears in the reference) and BP = min(1, e<sup>1 − r/c</sup>) is the <b>brevity penalty</b>, with c the output's length and r the reference's, in tokens.</div>
+<p>The first sentences of request 0 from section 4, scored by <code>sacrebleu</code>, whose tokeniser keeps punctuation as tokens (the comma and the full stop), so the gold sentence is 15 tokens, not 13 words:</p>
+<div class="tw" id="a3-bleutab"></div>
+<p>The geometric mean (the fourth root of the product) is zero if any p<sub>n</sub> is zero, which is common for one short sentence: sentence BLEU uses smoothing to avoid it. <b>Corpus BLEU</b> pools the n-gram counts of all outputs before taking precisions, so long outputs weigh more and one output's zero does not sink the score; on robin-sft it is 11.24 against a mean sentence BLEU of 9.73. Papers report corpus BLEU; numbers from the two are not comparable, and neither is comparable across tokenisers (the reason <code>sacrebleu</code> prints a signature naming its tokeniser and settings).</p>
+<p><b>ROUGE variants.</b> ROUGE-N is n-gram recall (the <code>rouge-score</code> package reports precision, recall and F1); ROUGE-L uses the <b>longest common subsequence</b>, the longest sequence of words found in both texts in the same order, gaps allowed; ROUGE-Lsum applies it sentence by sentence, the usual choice for summaries. Stemming ("tasted" counted as "taste") is an option and changes the numbers, like the word matches of section 1.</p>
+<p class="ev-src"><code>make_data.py</code> (<code>out/hand.json</code>, "bleu"); <code>robin.py</code> ("corpus_bleu"). Papineni et al. 2002; Post 2018 (sacreBLEU); Lin 2004.</p>
+</section>
+
+<section id="a3-guest">
+<h2>3. The guest in full</h2>
+<p>Qwen2.5-0.5B (base, five examples in the prompt) and Qwen2.5-0.5B-Instruct (chat, the question alone) on 200 questions of Natural Questions (open), greedy, at most 40 new tokens. Scores, then Instruct minus base on the same questions with the 95% interval of the paired difference:</p>
+<div class="tw" id="a3-guesttab"></div>
+<p><b>Grading the graders.</b> Each grader's verdicts against the reading, on all 400 answers (32 right, 368 wrong). "Agree" is the share of the 400 on which the grader and the reading give the same verdict:</p>
+<div class="tw" id="a3-agreetab"></div>
+<p><b>How the reading was done, and its limits.</b> All 400 answers were read, each with its question and full reference list. The rule: right if it states one of the references or an equivalent wording and asserts no wrong answer to the question; less specific than the reference (a year for a full date, a region for a place) is wrong; any listed reference counts, even where the list itself looks wrong (three such cases are noted: "The Yankees" for the 2017 AL East, "summer" for Cape Town's rain, and "at the usc stadium" for where a UCLA-USC game is played, since USC's stadium is the Coliseum, also listed); a false side claim that does not answer the question does not make an answer wrong; an answer cut off before it names one is wrong. A first pass (round 0) read only the 148 answers on which four graders disagreed and gave 32 right; reading all 400 changed one verdict (an Instruct answer naming smoke and dust but giving industrial sources for natural pollutants, now wrong: 31 right). A separate expert review, also by a model, re-read 49 verdicts (every borderline one, every one counted right and 24 routine ones) and disagreed only on "at the usc stadium", first counted wrong as not naming the venue; it now counts right under the rule: 32. The reading was done by Claude, the model that wrote this lesson, not by a person: a careful grader with a written rule, but a grader. Its verdicts, with a note on each borderline one, are in <code>src/lesson3/read_all.json</code> to be checked.</p>
+<p><b>Why the small matcher says Yes too often.</b> Among the Instruct model's 200 answers, 67 apologise or decline; the matcher with the reference said Yes to 21 of them. Our guess, not measured: a 1.5-billion-parameter instruction-tuned model asked a yes-or-no question leans towards Yes, and the reference in the prompt makes any related answer look like agreement. Chandak and colleagues' 1.7-billion-parameter matcher was a newer model (Qwen3) on maths answers, where the comparison is narrower.</p>
+<p class="ev-src"><code>guest.py</code>, <code>matcher.py</code>, <code>claude_free.py</code>, <code>score_guest.py</code> (<code>out/guest.json</code>). Answers and matcher outputs are kept outside the repository (about 0.2 MB); the scripts recreate them in about 25 minutes on 4 CPU threads.</p>
+</section>
+
+<section id="a3-open">
+<h2>4. Metrics for open text beyond overlap</h2>
+<p><b>Learned metrics.</b> COMET and MetricX, for translation, are models trained to predict people's quality ratings from the source sentence, the translation and the reference; they learn to agree with people, which overlap metrics never try to do. They inherit what their training ratings rewarded, and they are only as good on a new language or domain as the ratings behind them.</p>
+<p><b>Factuality by atomic facts.</b> FActScore splits a long answer (a biography, say) into short atomic facts and checks each against a knowledge source (Wikipedia), reporting the share supported; SAFE does the same with a search engine in place of a fixed source. They need no reference answer, only a reference corpus, and they measure precision of facts, not whether the answer covers what it should. Lesson 11 (evaluating RAG systems) uses the same idea for faithfulness to retrieved passages.</p>
+<p><b>Why not on robin.</b> robin's stories have no source to check against and no rater-trained metric for children's stories exists; what it was asked for (the three words, a readable story) is checked by the word rule and a judge.</p>
+<p class="ev-src">Rei et al. 2020 (COMET); Juraska et al. 2023 (MetricX); Min et al. 2023 (FActScore); Wei et al. 2024 (long-form factuality, SAFE). Not run here.</p>
+</section>
+
+<section id="a3-struct">
+<h2>5. Structured outputs: fields, schemas and tool calls</h2>
+<p>Many everyday tasks have structured answers: extract fields from a document, return JSON, call a tool with arguments. Their metrics are this lesson's ideas applied per field.</p>
+<ul>
+<li><b>Schema validity</b>: does the output parse, and does it match the required schema (fields present, types right)? An all-or-nothing check, reported beside the rest, since an invalid output scores 0 on everything after it. How the output is parsed is lesson 2's subject.</li>
+<li><b>Extraction F1</b>: precision and recall over (field, value) pairs, each value compared by exact match after a normalisation chosen per field (dates to one format, amounts to numbers, names lowercased). A made-up example: the reference has 3 fields, the output 4, and 2 match: precision 2/4, recall 2/3, F1 0.571.</li>
+<li><b>Tool-call correctness</b>: the function name by exact match, then the arguments field by field (or, better, by executing the call and comparing results), and over a whole task, whether the final state is right. {{Agent and trajectory evaluation|n:3ef5c17b0d0d81fdbabaf3582bff37f2}} owns tool calls and trajectories.</li>
+</ul>
+<p>The choices that matter are the ones from section 1: what counts as the same value is a per-field normalisation, and it should be written down with the score.</p>
+</section>
+
+<section id="a3-est">
+<h2>6. pass@k with few samples</h2>
+<p>The counting estimator 1 − C(n − c, k) / C(n, k) is unbiased for any n ≥ k, but with small n it is noisy: with n = k it is 0 or 1 per item. The Codex paper sampled n = 200 answers per problem to report pass@k for every k up to 100 from one set. robin has n = 4, so pass@4 per request is just "did any of the four pass". Averaged over 200 requests the noise shrinks as lesson 1 showed for any mean, which is why the robin numbers are usable; for k close to n, report the number of items as well.</p>
+<p><b>The shortcut on robin, for every k</b> (pass@k by counting, then by 1 − (1 − c/n)<sup>k</sup>):</p>
+<div class="tw" id="a3-naivetab"></div>
+<p class="ev-src"><code>robin.py</code> ("pass_at", "naive_at"). Chen et al. 2021, Section 2.1 and Appendix A.</p>
+</section>

@@ -1,0 +1,49 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="m3-em">
+<h2><span class="num">1</span>Exact match and normalisation: when are two answers the same?</h2>
+<div class="ev-def"><b>Exact match</b> gives 1 if the output equals one of the reference answers, else 0. <b>Normalisation</b> is what is done to both strings before they are compared, so that differences we do not care about (capitals, punctuation, small words) do not count.</div>
+<p><b>One guest answer.</b> Question: "bacterial cell walls are made rigid by the presence of". The reference is "Peptidoglycan". The base model answered "peptidoglycan". They differ only in the capital P, so raw exact match gives 0 to a plainly correct answer: the comparison needs rules.</p>
+<p><b>The standard rules</b> come from SQuAD, a reading-comprehension test whose scoring script most question-answering tests copy. Applied to both strings: lowercase; delete punctuation; delete the words "a", "an" and "the"; collapse runs of spaces. "peptidoglycan" now equals "peptidoglycan": 1. "Isaac Newton and Gottfried Leibniz", asked who invented calculus, against the references "Isaac Newton" and "Gottfried Leibniz": still 0 after normalisation, although it names both.</p>
+<p>On the base model's 200 answers, normalising raises exact match from 9 to 12 correct (0.045 to 0.060).</p>
+<p>Over both models' 400 answers, normalised exact match finds 12 of the 32 right ones (all 12 the base model's), never passes a wrong answer, and misses the other 20.</p>
+<div class="ev-eq">EM(output, refs) = 1 if normalize(output) = normalize(r) for some reference r, else 0</div>
+<details class="ev-why"><summary>The code: normalisation and exact match</summary><pre class="ev-code"><span class="c"># src/lesson3/metrics.py (SQuAD v1.1's normalisation)</span>
+def normalize(s):
+    s = s.lower()
+    s = "".join(ch for ch in s if ch not in string.punctuation)
+    s = re.sub(r"\b(a|an|the)\b", " ", s)
+    return " ".join(s.split())
+
+def exact(out, refs):   <span class="c"># peptidoglycan: 1</span>
+    return int(any(normalize(out) == normalize(r) for r in refs))</pre></details>
+<p><b>robin's word rule is the same idea, one word at a time.</b> It asks whether each required word appears, after a normalisation: lowercase, and a word counts in its regular forms (+s, +ed, +ing and the like). Change that normalisation and robin's score moves. Three versions, graded on the same answers, and on the gold stories as if each were one more answer to its request (as lesson 0 did for 40 of them):</p>
+<ul>
+<li><b>Strict</b>: the word exactly as given, as a whole word ("hospitals" does not count for "hospital"). Gold story 2, for "taste, hospital, loud", writes "tasted": strict fails it.</li>
+<li><b>The rule</b>: lesson 0's, with regular endings.</li>
+<li><b>Lenient</b>: the rule plus irregular forms from a table ("sang" for "sing", "held" for "hold") and hyphenated words ("ice-cream").</li>
+</ul>
+<p>The figure gives each score. Compared on the same 200 requests, robin-grpo minus the gold stories is <b>+19.5 points</b> by the strict match (interval 13.2 to 25.8), <b>+2.6</b> by the rule (−1.2 to 6.4) and <b>−2.0</b> by the lenient one (−4.4 to 0.4). Strict says robin writes the words far better than the dataset's own stories; the lenient match finds no detectable difference. robin-grpo was rewarded for the rule, and it learned to copy each word exactly as given; the gold stories bend words into whatever form the sentence needs.</p>
+<p><b>A caution about the gold stories</b>: lesson 4 (section 2) found 114 of the 200 to be near-copies of stories in robin's pretraining data. That cannot change the word rule's verdicts (it reads the stories' own words). Scores against the gold stories read the same stories for every checkpoint, but how much each checkpoint remembers them may differ (the aside below).</p>
+<details class="ev-why"><summary>What the near-copies may change</summary><p>Scores that compare robin's text with the gold stories, or ask how probable robin finds them, may be raised by memory: robin's word overlap with them (section 4) and its loss on them (section 3's aside, and the summary's last row). How near-copies were found is lesson 4's subject.</p></details>
+<p><b>The tempting wrong idea</b> is that normalisation is cosmetic, a cleanup before the real comparison. It decides what counts as the same answer, so it is part of the metric: two papers that report "exact match" with different normalisations are reporting different metrics.</p>
+<p class="ev-slogan">Normalisation decides what counts as the same answer.</p>
+<details class="ev-why"><summary>What normalisation still misses (one real case)</summary><p>The reference "10–12 years" for a dog breed's lifespan is written with an en dash; the Instruct model wrote "around 10-12 years" with a hyphen. Python's list of punctuation holds the hyphen but not the en dash, so normalisation turns the answer into "around 1012 years" and the reference into "10–12 years": no metric in this lesson that compares strings finds it, although the answer is right. Unicode dashes, curly quotes, accents ("Beyoncé"), numbers written as words ("fourteen" against "14") and units are the usual gaps; each test decides which it handles.</p></details>
+<div class="ev-chk"><span class="k">Check (optional)</span> <p>The reference is "Gottfried Leibniz" and the answer "Gottfried Wilhelm Leibniz." (with a full stop). Which of the normalisation steps help, and what does normalised exact match give?</p><details><summary>Answer</summary><p>Lowercasing and dropping punctuation remove the capitals and the full stop, but the middle name stays: "gottfried wilhelm leibniz" is not "gottfried leibniz", so 0 for a right answer. Exact match fails any correct answer that says more than the reference; the next section's metrics are built for this case.</p></details></div>
+<div class="ev-box"><span class="k">In your work</span> When two reports of the same test differ, check the normalisation before anything else: lowercasing, articles and punctuation alone moved the base model's score by a third here (9 to 12 of 200), and each harness (the software that runs a benchmark, lesson 2) ships its own.</div>
+<div class="ev-recap"><span class="k">So far</span> Exact match is strict: it never passed a wrong guest answer and missed 20 of the 32 right answers over both models; its normalisation sets what counts as "the same", and on robin moves robin-grpo from far ahead of the gold stories to level. <b>Next:</b> most of the missed answers were right answers inside a longer sentence. Can a metric give credit for those?</div>
+<p class="ev-src">Guest answers and metrics: <code>src/lesson3/guest.py</code>, <code>metrics.py</code>, <code>score_guest.py</code>; the reading: <code>read_all.json</code> (its rule, and a note on each borderline answer). robin: <code>robin.py</code> with <code>wordmatch.py</code> (an irregular table of 122 words). SQuAD: Rajpurkar et al. 2016.</p>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><p class="ev-ttl">Normalisation, step by step, on three guest answers</p>
+<div class="tw"><table class="ev-t m3-norm"><thead><tr><th></th><th>Output</th><th>Reference</th><th>EM</th></tr></thead><tbody>
+<tr><td>As written</td><td>peptidoglycan</td><td>Peptidoglycan</td><td class="n">0</td></tr>
+<tr><td>Normalised</td><td>peptidoglycan</td><td>peptidoglycan</td><td class="n">1</td></tr>
+<tr><td>As written</td><td>Isaac Newton and Gottfried Leibniz</td><td>Isaac Newton</td><td class="n">0</td></tr>
+<tr><td>Normalised</td><td>isaac newton and gottfried leibniz</td><td>isaac newton</td><td class="n">0</td></tr>
+<tr><td>As written</td><td>24 hours</td><td>about 24 hours</td><td class="n">0</td></tr>
+<tr><td>Normalised</td><td>24 hours</td><td>about 24 hours</td><td class="n">0</td></tr>
+</tbody></table></div>
+<p class="ev-cap">All three answers are right; normalised exact match credits one.</p></div>
+<div class="card"><p class="ev-ttl">One set of answers, three word matches: who is ahead flips</p><div class="ev-fig" id="m3-norm"></div><p class="ev-cap">All-three rate under each match. Gold stories (200, one per request) <b>0.690</b>, <b>0.930</b>, <b>0.985</b>; robin-grpo (800 answers) <b>0.885</b>, <b>0.956</b>, <b>0.965</b>.</p></div>
+</div></div></div>

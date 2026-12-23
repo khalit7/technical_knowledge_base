@@ -1,0 +1,5 @@
+# Metrics: from exact match to graders that use the reference
+
+Lesson 3 of the evaluation course (new page, built 2026-12-23). Not yet in `pages.json` or Notion: it needs an entry (child of Topic: evaluation-and-llm-judges, prerequisites lessons 0 and 1) and a link page before publishing.
+
+Interactive page: `index.html`, built from `src/` (`sh src/build.sh`; see `src/README.md`). What a metric is and how its choice changes what a score says: exact match and normalisation, contains and token F1, partial credit and continuous metrics (edit distance, per-digit accuracy, log-likelihood of the reference, and the "emergence is often the metric" result with its counter), overlap metrics (BLEU, ROUGE; BERTScore in an aside), reference-guided grading against reference-free judging, pass@k and pass^k. Worked on robin's saved answers and on Qwen2.5-0.5B (base and Instruct) answering 200 Natural Questions on the CPU. Tabs: Reading (the lesson), Advanced (every metric on every checkpoint, BLEU piece by piece, the guest in full, learned and factuality metrics, structured outputs, pass@k with few samples), Further reading. No child pages, databases or video.
