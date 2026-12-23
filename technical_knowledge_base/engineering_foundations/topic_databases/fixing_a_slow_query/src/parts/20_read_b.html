@@ -1,0 +1,101 @@
+<div class="s3sp"><div class="s3L">
+<section id="fq-change">
+<h2><span class="num">3</span>Change one thing: an index that has the order</h2>
+@@LOOP index|3@@
+<p>Lesson 4 has the repair: an index on two columns, first the one that is compared with <code>=</code>, then the one that sorts. Inside the entries of user 778, the chats then stand in order of their start. The server goes to the end of them, reads 20 entries backwards, and fetches their rows. The plan calls this <code>Index Scan Backward</code>. An Index Scan fetches row by row, in the order of the index: good for few rows, or when you need the order. The Bitmap Heap Scan of section 2 first collects all addresses and then visits each table page once: good for many rows.</p>
+<pre class="fq-code">CREATE INDEX CONCURRENTLY chats_user_started
+ON chats (user_id, started_at);</pre>
+<p><b>It works</b>: the plan on the right has no Sort, and visits 13 pages instead of 5,792.</p>
+<p>Why <code>CONCURRENTLY</code>? While a plain <code>CREATE INDEX</code> works, nobody can write to the table: every new chat waits. Our small table needs 0.2 seconds; a large one can take many minutes. With <code>CONCURRENTLY</code> the others go on writing. The build takes longer, here 0.3 seconds, because the server goes through the table twice: once to build the index, and once more for the rows that arrived in the meantime. It also waits until older transactions have ended.</p>
+<p>The new index also begins with <code>user_id</code>, so it can do everything the old one did. After this check we <b>drop the old index</b>. It is still one change: one index in place of another.</p>
+<pre class="fq-code">DROP INDEX CONCURRENTLY chats_user;</pre>
+<h3>If the build is interrupted</h3>
+<p>Then an <b>invalid index</b> stays behind: a half-built one. No query uses it, but new chats may already have to be written into it; that depends on how far the build came. Drop it with <code>DROP INDEX CONCURRENTLY chats_user_started;</code> and build it again.</p>
+<details class="fq-why"><summary>How do you see an invalid index?</summary><p>We stopped one build after 50 ms and then asked for the indexes of the table. <code>pg_index</code> is the server's own table of all indexes. It stores numbers instead of names, and <code>::regclass</code> translates between the two.</p>
+<pre class="fq-code">SELECT indexrelid::regclass, indisvalid FROM pg_index
+WHERE indrelid = 'chats'::regclass;</pre>
+<pre class="fq-code fq-out">@@OUT cases|after the stop@@</pre>
+<p>The <code>f</code> (false) in the last line marks it.</p>
+<p>One more trap: neither command with <code>CONCURRENTLY</code> may stand between <code>BEGIN</code> and <code>COMMIT</code>. Migration tools, the programs that run your <code>ALTER</code> and <code>CREATE</code> statements in order at a release ({{lesson 3|n:43f5c17b0d0d81d6bdbeffc38487a3a8}}), often add these two by themselves. Look up how to switch that off in yours.</p></details>
+<h3>Why only one thing?</h3>
+<p>You could also raise a setting, rewrite the query and add a second index, all in one evening. If the product is then faster, you do not know why, and you keep three changes of which perhaps two do nothing. Each index has a price: every new row has to be written into it too (lesson 4). <b>One change, one check.</b></p>
+<details class="fq-why"><summary>What does this index cost?</summary><p>It has 3,853 pages, the old one on <code>user_id</code> 1,133. The old index stores a user's id once and then a list of addresses; in the new one nearly every entry is different, because it also contains the start time. Before we dropped the old one, the query had both to choose from, and it took the new one. A new chat still has to be written into two indexes, as before: the primary key and this one.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fq-ttl">The plan of user 778 with the new index</div>
+<pre class="fq-code fq-out">@@PLAN cases|list 778, after|plan@@</pre>
+<p class="fq-cap">The Sort is gone, and only 20 rows were fetched: 13 pages, 3 in the index and 10 in the table, because some of the 20 chats share a page. (10,433 against 20 is again the Limit that stopped the step early.)</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fq-check">
+<h2><span class="num">4</span>Check it: the same work again</h2>
+@@LOOP index|4@@
+<p>For user 778 the pages went from 5,792 to 13, for user 53 they stayed at 9. That is one statement with two values. Did it help the <i>hour</i>? We set the counters to zero and ran the same 183,825 calls again:</p>
+<pre class="fq-code">SELECT pg_stat_statements_reset();</pre>
+<div class="tw"><table class="fq-t"><thead><tr><th>statement</th><th class="n">calls</th><th class="n">mean ms</th><th class="n">total ms</th><th class="n">pages</th></tr></thead><tbody>
+@@HOUR 1 index@@</tbody></table></div>
+<p>The start screen fell from 2,566,400 pages to 251,143, and from first place to third. No other statement of this hour reads more pages than before. The hour contains only reads. For writes, the number of indexes is the same as before, because the new one replaced the old one. <b>If a repair does not show up here, take it back.</b> An index that helps nobody still costs on every write.</p>
+<p>The pages fell to a tenth, the time only to about a quarter: 1,481 to 392 ms. Why? In a separate run we sent only the 400 calls of user 778: 1,024 ms before, 3 ms after. The other 19,600 calls took 362 ms before, and they still take about as long: they had next to nothing to gain (only a few large accounts among them save pages). Their time is what is left.</p>
+<h3>Which numbers can you trust?</h3>
+<p>We ran the first hour three times, without changing anything:</p>
+<div class="tw"><table class="fq-t"><thead><tr><th>start screen, before the repair</th><th class="n">run 1</th><th class="n">run 2</th><th class="n">run 3</th></tr></thead><tbody>
+<tr><td>pages</td><td class="n">2,566,400</td><td class="n">2,566,400</td><td class="n">2,566,400</td></tr>
+<tr><td>total ms</td><td class="n">1,509</td><td class="n">1,413</td><td class="n">1,481</td></tr>
+</tbody></table></div>
+<p>The pages repeat exactly. The time moves, here by 7%, because the computer also does other things. It can be more: the statement for the newest messages, before we touched it, took between 273 and 342 ms in our replays. So:</p>
+<ul>
+<li><b>Compare pages and calls first.</b></li>
+<li>Compare times only from several runs, and believe a difference only if it is much larger than the difference between two equal runs.</li>
+<li>Never call a plan slow after one timing.</li>
+</ul>
+<p>In production you cannot replay an hour. There you compare the same statement before and after, per call: here 128 pages on average before, and a tenth of that after. And before you reset the counters, save them: the reset is for everybody who uses this view.</p>
+<p><b>What did we reach?</b> For the server a lot: this statement needs a tenth of the pages and about a quarter of the time. For the users who complained, little so far: even for a large account the list took only about 1 ms before. What they wait for must be somewhere else.</p>
+<div class="fq-recap"><div class="k">So far</div><p>The loop: the list by total gives the statement, the log gives the value, the plan gives the cause, one change, the same work again. <b>Next:</b> we go round again, with the new first line.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fq-ttl">Pages of the whole hour, before and after the index</div>
+<div class="fq-fig" id="fq-hour1"></div>
+<p class="fq-cap">Each bar is one hour with the same calls. The colours are the five statements.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fq-n1">
+<h2><span class="num">5</span>N+1 queries: when every single query is fast</h2>
+@@LOOP n1|1234@@
+<p>The first line is now "the last message of one chat": 163,323 calls. We explain one of them:</p>
+<pre class="fq-code fq-out">@@PLAN cases|last|plan@@</pre>
+<p>4 pages, one row. (33 were expected for the whole chat; the Limit stopped after 1.) There is no better plan, and no index to add. The five questions find nothing, because the fault is not in the query. <b>It is in the number of calls</b>: 163,323 for 20,000 start screens, about 8 per screen. This is the Python code of the screen:</p>
+<pre class="fq-code">LATEST = """SELECT id, title, started_at FROM chats
+            WHERE user_id = %s ORDER BY started_at DESC LIMIT 20"""
+LAST = """SELECT body FROM messages
+          WHERE chat_id = %s ORDER BY sent_at DESC LIMIT 1"""
+
+chats = db.execute(LATEST, [user]).fetchall()
+for chat in chats:              <span class="c"># one more query for each chat</span>
+    last = db.execute(LAST, [chat[0]]).fetchone()</pre>
+<p class="fq-def"><b>N+1 queries</b>: one query fetches a list of N things, and then the program sends one more query for each of them.</p>
+<p>For user 778 that is 1 + 20 = 21 queries. For each one, the program sends a request to the server and waits for the answer. That is a <b>round trip</b>. Between two computers in one data centre it often takes something like 1 ms, however small the query is. So we calculate, for the network alone:</p>
+<p class="fq-calc">21 round trips × 1 ms = 21 ms<br> 1 round trip&nbsp; × 1 ms = &nbsp;1 ms</p>
+<p>The database's own work for these 21 queries is below half a millisecond. On the programmer's laptop there is no network, so nobody notices.</p>
+<h3>The repair: ask once</h3>
+<p>Let the database do the loop. A query in brackets may stand in the SELECT list; the server runs it once for each row of the result:</p>
+<pre class="fq-code">@@OUT cases|one 778|sql@@;</pre>
+<p>The inner query uses <code>chats.id</code> from the row outside. If a chat has no message yet, <code>last_message</code> is NULL. In the plan it is called <code>SubPlan</code>:</p>
+<pre class="fq-code fq-out">SubPlan 1
+  ->  Limit  (rows=1) (actual rows=1.00 loops=20)</pre>
+<p>20 loops, not 10,099. But in lesson 1, SELECT came before LIMIT? That order says what the result must be. The server may work in another order if the result is the same, and here it takes the 20 chats first.</p>
+<p>Why not a plain JOIN? It brings all messages of the 20 chats, here 136 rows, and we want one for each chat. (<code>ROW_NUMBER</code> from lesson 2 can pick the last one, but it also reads all 136 first.)</p>
+<div class="tw"><table class="fq-t"><thead><tr><th>the whole hour</th><th class="n">statements sent</th><th class="n">pages</th><th class="n">network at 1 ms, calculated</th></tr></thead><tbody>
+<tr><td>one query per chat</td><td class="n">183,825</td><td class="n">1,206,624</td><td class="n">184 s</td></tr>
+<tr class="on"><td>one statement per screen</td><td class="n">20,502</td><td class="n">1,206,624</td><td class="n">21 s</td></tr>
+</tbody></table></div>
+<p>Not one page less! The same work, but asked for in 20,502 trips instead of 183,825. Here the pages are the wrong thing to count; the calls are the right one.</p>
+<p><b>Where it comes from.</b> Often nobody wrote the loop on purpose. An ORM (the library that turns Python objects into SQL) loads <code>chat.messages</code> at the moment you touch it, and in a loop that means one query for each chat. Such libraries can also load everything at once, if you say so: in SQLAlchemy it is <code>selectinload</code>. And <b>how to find it</b>: look for a statement with very many calls and a tiny mean, and count the queries of one request.</p>
+<details class="fq-chk"><summary>Check yourself: the new statement is now first in the list, with 899,851 pages. Is something wrong with it?</summary><p>No. 899,851 pages for 20,000 screens are 45 per screen, for about 8 chats with their last messages. That is what the screen shows. <b>A list always has a first line.</b> The question is whether its work is needed, and here it is. So we go on to the second line.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fq-ttl">One start screen of user 778, network only</div>
+<div class="fq-fig" id="fq-trips"></div>
+<p class="fq-cap">Each box is one round trip of 1 ms, an assumed value. Calculated, not measured. The program cannot send the next request before the last answer has come.</p>
+</div></div></div></div>

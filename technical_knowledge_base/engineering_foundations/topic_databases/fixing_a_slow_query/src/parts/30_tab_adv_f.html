@@ -1,0 +1,57 @@
+<section id="rd-s10">
+<h2>A5. Prepared statements: one plan for every parameter</h2>
+<p class="was">This was section 10 of "Query planning and performance". One plan for every parameter.</p>
+<p>A <dfn id="g-prepared">prepared statement</dfn> is parsed once and then executed many times with different parameter values: <code>PREPARE q(int) AS SELECT ... WHERE org_id = $1;</code> then <code>EXECUTE q(42);</code> in SQL, or the same thing done invisibly by a driver over the protocol. It saves parsing and planning on every call and keeps values apart from SQL text (safe from injection). Postgres can make a <b>custom plan</b> for each call, knowing the value, or reuse one <b>generic plan</b> built without it. The rule, from the documentation: "the first five executions are done with custom plans and the average estimated cost of those plans is calculated. Then a generic plan is created and its estimated cost is compared to the average custom-plan cost", and the generic plan is used from then on if it is not much more expensive ({{PREPARE|https://www.postgresql.org/docs/18/sql-prepare.html}}).</p>
+<p>Drivers do it for you: psycopg 3 prepares a statement on the server after 5 runs on a connection (<code>prepare_threshold</code>, read from a live connection for this page; {{psycopg: prepared statements|https://www.psycopg.org/psycopg3/docs/advanced/prepare.html}}), PgJDBC at its <code>prepareThreshold</code> of 5 ({{PgJDBC|https://jdbc.postgresql.org/documentation/use/}}), and PgBouncer passes them through in transaction mode when <code>max_prepared_statements</code> is non-zero ({{PgBouncer configuration|https://www.pgbouncer.org/config.html}}). So the generic-plan switch happens in ordinary code, on the sixth call for <code>PREPARE</code> in SQL, later for a driver that first runs the statement unprepared (psycopg 3.3.9: execution 11): "fast in testing, slow in production".</p>
+<div class="s3sp"><div class="s3L">
+<h3>A regression, measured</h3>
+<p>The page adds one table to the chat product: <code>usage_events</code>, one row per model call billed to a customer organisation, 4,000,000 rows. One enterprise customer, organisation 1, owns half of them (2,000,231 rows); the other half is spread over 20,000 organisations of about 100 rows each <span class="ill">illustrative skew, real measurement</span>. The billing page runs, through a prepared statement, <code>SELECT c.model, count(*), sum(e.tokens) FROM usage_events e JOIN chats c ON c.id = e.chat_id WHERE e.org_id = $1 GROUP BY c.model</code>. Eight calls in one session: five small organisations, the enterprise twice, one small one.</p>
+<p>What happened, from the plans: calls 1 to 5 got custom plans for about 100 rows each (an index lookup and a nested loop, cost 1,765, under 1 ms). Call 6, the enterprise, still got a custom plan, a parallel hash join priced at 94,481, which took 520 ms. That expensive call pulled the average custom cost up to 17,218, and the generic plan, which assumes 290 rows for any organisation (4,000,000 rows / 13,815 distinct values in the statistics; a typical one really has about 100), cost only 3,483. So from call 7 Postgres used the generic plan: a nested loop doing 2,000,231 index lookups into <code>chats</code>, <b>4,419 ms</b> for the enterprise, 8.5 times its custom plan. The generic plan is fine for everyone else (call 8: 0.53 ms), which is exactly why it looked cheap.</p>
+</div><div class="s3R"><div class="s3side"><div class="fig" id="rd-gen-card"><h4>From call 7 Postgres reused one generic plan, and the enterprise call took 8.5 times longer</h4>
+<div class="seg" id="rd-gen-seg"><button data-m="auto" class="on">Default (plan_cache_mode = auto)</button><button data-m="force_custom">plan_cache_mode = force_custom_plan</button><button data-m="hint">Pinned with a hint</button></div>
+<div class="gseq" id="rd-gen"></div>
+<div class="gsl" id="rd-gen-lab"></div>
+<p class="small" id="rd-gen-cap"></p>
+</div></div></div></div>
+<div class="tech"><div><b>Fix 1: custom plans for this statement</b><code>SET plan_cache_mode = force_custom_plan</code> for the session or role that runs it; planning costs about a millisecond here, against seconds saved. Measured: enterprise 531 to 597 ms on every call.</div><div><b>Fix 2: do not prepare it</b>psycopg <code>prepare=False</code> on that call, or <code>prepare_threshold=None</code> on the connection.</div><div><b>Fix 3: separate the outlier</b>A separate code path or query for the few giant tenants, so one plan fits each group.</div><div><b>See it coming</b><code>EXPLAIN (GENERIC_PLAN)</code> (PostgreSQL 16+) shows the generic plan; <code>pg_prepared_statements</code> counts generic and custom plans per statement.</div></div>
+</section>
+
+<section id="rd-s11">
+<h2>A6. Plan regressions, and pinning a plan</h2>
+<p class="was">This was section 11 of "Query planning and performance". A plan that changes by itself, and how to pin one.</p>
+<p>A <dfn id="g-regression">plan regression</dfn> is a query that was fast and became slow without its SQL changing. The plan changed because one of its inputs did: new statistics after ANALYZE, data growth crossing a cost crossover (lesson 5, A2 shows how sharp they are), a setting, an index added or dropped, a parameter value (A5), or a major-version upgrade that taught the planner something new (PostgreSQL 18 added B-tree skip scan, for example).</p>
+<p><b>Detecting them</b> is A1's workflow run continuously: snapshot <code>pg_stat_statements</code> and alert when a statement's mean time jumps (same <code>queryid</code>, new timing; a rising <code>stddev_exec_time</code> means a plan that differs by parameter); keep auto_explain on with a threshold so the bad plan is in the log; before a major upgrade, compare the top statements' plans on a staging copy.</p>
+<p><b>Responding</b> follows A2's order: fix the estimate (statistics), then the query or index, and only then pin. Up to version 18, PostgreSQL ships no plan pinning, by design (19 adds <code>pg_plan_advice</code> and <code>pg_stash_advice</code> as contrib extensions): the project's stated position is that it is "not interested in implementing hints in the exact ways they are commonly implemented on other databases" ({{PostgreSQL wiki: Optimizer Hints|https://wiki.postgresql.org/wiki/OptimizerHintsDiscussion}}). The tools are outside it, chiefly the pg_hint_plan extension, which forces scan methods, join methods and join order from a comment such as <code>/*+ HashJoin(e c) SeqScan(e) */</code>:</p>
+<details class="dp"><summary>The pinning tools: pg_hint_plan, Aurora's plan management, SQL Server's Query Store, Oracle's SQL Plan Management <span class="mute">(reference)</span></summary><div class="b"><ul>
+<li><dfn id="g-hint">pg_hint_plan</dfn>, an extension that reads hints from a comment at the start of the query, such as <code>/*+ HashJoin(e c) SeqScan(e) */</code>, or from a table of hints keyed by query text, and forces scan methods, join methods and join order ({{pg_hint_plan|https://github.com/ossc-db/pg_hint_plan}}; this page built its REL16_1_6_1 release).</li>
+<li>On Amazon Aurora PostgreSQL, <code>apg_plan_mgmt</code> ("query plan management") captures plans and enforces approved ones ({{AWS documentation|https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraPostgreSQL.Optimize.html}}). Other databases build this in: SQL Server's {{Query Store|https://learn.microsoft.com/en-us/sql/relational-databases/performance/monitoring-performance-by-using-the-query-store}} can force a plan, Oracle has {{SQL Plan Management|https://docs.oracle.com/en/database/oracle/oracle-database/19/tgsql/overview-of-sql-plan-management.html}}.</li>
+</ul></div></details>
+<p>The measured warning is A5's third toggle: pinning the billing query to a hash join with a sequential scan, the right plan for the enterprise, made each small organisation's call take 105 to 124 ms instead of under 1 ms, about 180 times slower, because each now scans all 1,000,000 chats to probe a hash table of 100 rows; and the enterprise still took 1,133 ms, because the hint fixed the join method but not which side to hash, and the planner hashed the 2,000,231 usage rows instead of the 1,000,000 chats. A pinned plan is right for one range of data and parameters and stays pinned when they move. Keep pins few, written down, and reviewed after every upgrade.</p>
+</section>
+
+
+<section id="rd-pro">
+<h2>A7. What professionals set up before anything is slow</h2>
+<p>The routine only works if the evidence is already being collected when the problem appears. A common starting point for a Postgres server, each line from the documentation linked above; the thresholds are judgement calls, not standards:</p>
+<pre class="sql"># postgresql.conf (server restart needed for shared_preload_libraries)
+shared_preload_libraries = 'pg_stat_statements,auto_explain'
+pg_stat_statements.max = 10000        # default 5000; more if the app sends many distinct statements
+track_io_timing = on                  # I/O time in EXPLAIN and pg_stat_statements; check the clock cost with pg_test_timing first
+log_min_duration_statement = '500ms'  # log text and duration of slow statements
+auto_explain.log_min_duration = '1s'  # and the plan of very slow ones
+auto_explain.log_analyze = on
+auto_explain.log_buffers = on
+auto_explain.log_timing = off         # avoid the per-node clock cost (lesson 5, A6)
+auto_explain.sample_rate = 0.1        # explain one statement in ten
+log_temp_files = 0                    # log every spill to disk, with its size</pre>
+<ul>
+<li><b>Look weekly, not only during incidents:</b> the top 10 statements by total time, and what changed since last week. Many teams keep snapshots of pg_stat_statements in a table or in their monitoring system, since its counters only add up until <code>pg_stat_statements_reset()</code>. They survive a clean restart (<code>pg_stat_statements.save</code> is on by default), but not a crash.</li>
+<li><b>Set a <code>statement_timeout</code></b> per application role, so one runaway query cannot hold a connection and its locks for an hour (operational detail on {{Running Postgres in production|n:3ef5c17b0d0d8149a0c9d3e2083ed0de}}).</li>
+<li><b>Test plans on production-sized data</b>, or at least with production statistics: a plan on a 1,000-row development table says nothing about the 10-million-row one (a Seq Scan is the right plan for a small table and the wrong one for a big one).</li>
+<li><b>Tie database time to requests</b>: tracing that shows how many queries each API request made and how long each took is how N+1 patterns get noticed ({{Observability|n:3ef5c17b0d0d811e8490c54dd42c2b9b}}).</li>
+<li><b>Put the index next to the query in code review:</b> a new query on a large table comes with its EXPLAIN output, and a new index with the query that needs it.</li>
+</ul>
+</section>
+
+
+</div>

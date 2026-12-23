@@ -1,0 +1,119 @@
+<div class="s3sp"><div class="s3L">
+<section id="fq-table">
+<h2><span class="num">9</span>From symptom to repair</h2>
+<p>We went round the loop five times, once for each cause: an index without the order, N+1, a cast, OFFSET, a spill. This is the hour after each round:</p>
+<div class="tw"><table class="fq-t"><thead><tr><th>after</th><th class="n">pages</th><th class="n">statements sent</th><th class="n">work of the server</th></tr></thead><tbody>
+<tr><td>the start</td><td class="n">3,521,881</td><td class="n">183,825</td><td class="n">3.6 s</td></tr>
+<tr><td>an index with the order (3)</td><td class="n">1,206,624</td><td class="n">183,825</td><td class="n">2.6 s</td></tr>
+<tr><td>one statement per screen (5)</td><td class="n">1,206,624</td><td class="n">20,502</td><td class="n">2.7 s</td></tr>
+<tr><td>a range in the report (6)</td><td class="n">1,048,742</td><td class="n">20,502</td><td class="n">2.0 s</td></tr>
+<tr><td>keyset (7)</td><td class="n">925,703</td><td class="n">20,502</td><td class="n">1.6 s</td></tr>
+<tr class="on"><td>more memory for the export (8)</td><td class="n">925,703</td><td class="n">20,502</td><td class="n">1.5 s</td></tr>
+</tbody></table></div>
+<p>A quarter of the pages and a ninth of the round trips are left, with one new index in place of an old one. No new hardware. (The time is one run for each line, so a difference of 0.1 s is chance: 2.6 and 2.7 are the same. The pages of section 8 do not show here, because they are temporary: 12,302, then 0.)</p>
+<p><b>And the users who complained?</b> The script is not the only large account. The next one has 3,215 chats. Its list visited 2,636 pages, now 19, and its screen needs one round trip instead of 21. On our idle computer the list took only 0.95 ms before, as section 4 said, so the round trips of section 5 weigh more. We calculate: with 1 ms for a trip they were 21 ms, and from another data centre, with 20 ms for a trip, 420 ms. Whether that was the whole complaint, only these users can tell: ask them, and measure their screen.</p>
+<h3>What you see, and what to try first</h3>
+<div class="tw"><table class="fq-t"><thead><tr><th>what you see</th><th>likely cause</th><th>first repair</th><th>check</th></tr></thead><tbody>
+<tr><td>many rows go into a Sort, a Limit takes few</td><td>the index does not have the order</td><td>an index: first the <code>=</code> column, then the sort column</td><td>the Sort is gone, fewer pages</td></tr>
+<tr><td>very many calls, tiny mean, several per request</td><td>N+1</td><td>one statement for the whole list</td><td>calls</td></tr>
+<tr><td>a large <code>Rows Removed by Filter</code></td><td>a function or a cast around the column; or no index</td><td>write the condition on the bare column; then an index</td><td>pages, and the same result</td></tr>
+<tr><td>a Limit takes few of many rows, and the query has OFFSET</td><td>skipped rows are read</td><td>keyset</td><td>pages of a late screen</td></tr>
+<tr><td><code>temp</code> pages; <code>Batches</code> above 1 or <code>external merge</code></td><td>a dict or a sort does not fit into its memory</td><td>more <code>work_mem</code>, for this job only</td><td>time, not only the spill</td></tr>
+<tr><td>estimate and truth far apart, and a plan that does not fit the truth</td><td>statistics are old, or two columns belong together</td><td><code>ANALYZE</code>; then <code>CREATE STATISTICS</code> (lesson 5)</td><td>the plan changes, fewer pages</td></tr>
+<tr><td>the plan is fine, but the call takes long in the app</td><td>it waits: another request is changing the same row (a lock), or all connections to the server are in use</td><td>lesson 10 shows how to see who waits for whom; lesson 11 has the connections</td><td>the waiting time</td></tr>
+</tbody></table></div>
+<h3>In which order to try repairs</h3>
+<ol>
+<li><b>The query and its index.</b> The largest gains are here: 5,792 pages to 13, and 158,069 to 187.</li>
+<li><b>Statistics.</b> One short command, and nothing in the application changes.</li>
+<li><b>How the application asks.</b> Fewer round trips. It needs a change in the code. (If the list shows huge numbers of calls, begin here.)</li>
+<li><b>Settings.</b> They change many queries at once, also those that were fine.</li>
+<li><b>Hardware.</b> A faster computer also does the useless work faster. The bill comes every month.</li>
+</ol>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fq-ttl">Pages of the hour after each round</div>
+<div class="fq-fig" id="fq-hour"></div>
+<p class="fq-cap">What is left is almost only the start screen: 45 pages for each of 20,000 screens. The next round would ask whether the answer has to be worked out each time. That is lesson 12, Caching.</p>
+</div></div></div></div>
+
+<section id="fq-real">
+<h2>In a real system</h2>
+<div class="fq-ml"><div class="k">Switch these on before it is slow</div>
+<p>pg_stat_statements can only add up what it has seen. If you install it during the trouble, you have no "before". So on every new server, in the file <code>postgresql.conf</code>:</p>
+<pre class="fq-code"><span class="c"># needs a restart of the server</span>
+shared_preload_libraries = 'pg_stat_statements'
+<span class="c"># write slower statements to the message file</span>
+log_min_duration_statement = '500ms'</pre>
+<p>and once in the database:</p>
+<pre class="fq-code">CREATE EXTENSION pg_stat_statements;
+<span class="c">-- "app" is the user your program connects as</span>
+ALTER ROLE app SET statement_timeout = '10s';</pre>
+<p>Why both <code>shared_preload_libraries</code> and <code>CREATE EXTENSION</code>? The setting in <code>postgresql.conf</code> loads the program that counts, and this only works when the server starts. <code>CREATE EXTENSION</code> makes the view in this database, so that you can ask it.</p>
+<p>The last line ends any statement of the application that runs longer than 10 seconds, with an error. So one bad query cannot occupy the server for an hour. It holds for new connections. Give long exports their own user with a larger limit. And note that the slow-statement log contains values, so perhaps names and emails of your users: treat the file like the data. Many rented databases have pg_stat_statements ready to use; look in their documentation.</p>
+<p>Two things to know when you read the list. An ordinary role sees no SQL text of other roles (it needs the role <code>pg_read_all_stats</code>), and may not reset the counters. And one statement can stand there twice, because the type of the value counts too.</p>
+<details class="fq-why"><summary>How one statement gets two lines</summary><p>psycopg, the Python library that talks to PostgreSQL, sends a small whole number as SMALLINT and a larger one as INTEGER. For the view these are two statements. For our hour we made the program send all of them as INTEGER.</p></details></div>
+<div class="fq-ml"><div class="k">The query behind every model call</div>
+<p>In an AI product the model's answer takes seconds, so a slow query hides behind it. But each call to the model first loads the chat's history, or searches for documents. These statements run as often as the model does, so they are the start screen of this lesson: small, and called all day. Write the number of queries and their time next to each model call. Then you see an N+1 in the tool that collects the context, before the users do.</p></div>
+<div class="fq-ml"><div class="k">A language model proposes an index</div>
+<p>Give a model the statement and the plan, and it will often name the right repair. It can also propose an index like the useless one in section 6: that sounds just as good. You do not have to judge by the sound. Its proposal goes through the same loop: one change, on a copy with as much data as production, with the slow values, and then the pages before and after. A model that writes SQL for your users needs the timeout above even more, because nobody has read its queries before they run.</p></div>
+</section>
+
+<section id="fq-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> go from "it is slow" to one statement, find its cause in the plan or in the number of calls, repair it, and prove it.</p>
+<p><b>The puzzle, answered.</b> <i>Which one first?</i> The start screen. One call takes 0.07 ms on average, but there are 20,000 of them. In our hour they take 42% of the time and visit 73% of all pages. Behind the harmless mean was one account with 10,099 chats, whose 400 calls visited 90% of these pages. The report, 639 ms for one call, was third.</p>
+<p><b>This lesson's 9 core ideas:</b></p>
+<div class="tw"><table class="fq-t"><tbody>
+<tr><td><b>1 Find it: pg_stat_statements</b></td><td>Sort by the total: calls × cost of one call. The mean hides single bad calls; the slow-statement log shows their values.</td></tr>
+<tr><td><b>2 Explain it with real values</b></td><td>The same statement: 9 pages for user 53, 5,792 for user 778. Then the five questions.</td></tr>
+<tr><td><b>3 Change one thing</b></td><td>Otherwise you do not know what helped. New indexes with CONCURRENTLY; a stopped build leaves an invalid index: drop it.</td></tr>
+<tr><td><b>4 Check it with the same work</b></td><td>Pages and calls repeat, times do not. No gain: take it back.</td></tr>
+<tr><td><b>5 N+1 queries</b></td><td>One query for the list, one more for each row. Every plan is fine; the calls are the fault. Ask once: 183,825 statements became 20,502.</td></tr>
+<tr><td><b>6 A condition the index cannot use</b></td><td>A function or cast around the column. Write a range on the bare column: 158,069 pages became 187.</td></tr>
+<tr><td><b>7 OFFSET and keyset pagination</b></td><td>OFFSET reads what it skips: 497 pages for screen 500. Keyset continues behind the last row: 5.</td></tr>
+<tr><td><b>8 Spilling to disk</b></td><td>A dict or a sort that needs more than its memory uses temporary files. More work_mem for this one job: 245 ms became 151. Check the time, because it does not always help.</td></tr>
+<tr><td><b>9 From symptom to repair</b></td><td>First the query and its index, then statistics, how the application asks, settings, hardware.</td></tr>
+</tbody></table></div>
+<p class="fq-slogan">Find it, explain it, change one thing, measure again.</p>
+<h3>Exercise: a sixth statement</h3>
+<p>A colleague's evaluation script reads some chats, one by one. pg_stat_statements shows:</p>
+<div class="tw"><table class="fq-t"><thead><tr><th>query</th><th class="n">calls</th><th class="n">pages</th><th class="n">total ms</th></tr></thead><tbody>
+<tr><td><code>SELECT sender, body FROM messages WHERE chat_id = $1 ORDER BY sent_at</code></td><td class="n">14</td><td class="n">2,212,969</td><td class="n">5,697</td></tr>
+</tbody></table></div>
+<p>"Impossible," says the colleague, "there is an index on <code>messages (chat_id, sent_at)</code>, and in my SQL window the query takes no time." You take the plan of a call from the script. (<code>double precision</code> is PostgreSQL's type for numbers with a decimal point.)</p>
+<pre class="fq-code fq-out">@@PLAN exercise|before|plan@@</pre>
+<p>What is wrong, what do you change, and how do you check it? One hint: the script takes the chat ids from a table in pandas, in which one id is missing.</p>
+<details class="fq-why"><summary>Solution</summary>
+<p><b>Find.</b> 14 calls and about 158,069 pages for each (in the plan: 8,231 + 149,838): every call reads the whole table. <b>Explain.</b> The filter says <code>(chat_id)::double precision</code>: the server changes the column of every row into a number with a decimal point, because the value it got is one. (Why not change the value instead? The server chooses the comparison by the two types, before it looks at any value. A whole number and a float can only be compared as floats.) This is section 6 again, but the cast is not in the SQL text. It comes from Python: pandas turns a column of whole numbers with a missing value into floats, so the script sends 500025.0. In the SQL window the colleague typed 500025, so the index worked.</p>
+<p><b>Change one thing:</b> send <code>int(chat_id)</code>, and skip the missing one. <b>Check:</b> 12 pages instead of 158,069, and the same 24 messages. Did you also notice the N+1? With 14 calls it does no harm; with 14,000 it would be the next thing to repair.</p></details>
+<details class="fq-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="fq-t"><tbody>
+<tr><td>pg_stat_statements</td><td>the view with totals for each statement, values replaced by <code>$1</code></td></tr>
+<tr><td>slow-statement log</td><td>statements over a time limit, written to the server's message file with their values; also called slow-query log</td></tr>
+<tr><td>top-N heapsort, quicksort, external merge</td><td>a sort that keeps only the best N rows; a sort in memory; a sort with temporary files</td></tr>
+<tr><td>Bitmap Index Scan, Bitmap Heap Scan</td><td>collect the addresses from the index; then visit each table page once</td></tr>
+<tr><td>CREATE INDEX CONCURRENTLY</td><td>builds an index while others go on writing</td></tr>
+<tr><td>invalid index</td><td>what a stopped CONCURRENTLY build leaves: never used by a query, and perhaps already written to</td></tr>
+<tr><td>cast</td><td>turns a value into another type, written <code>::date</code></td></tr>
+<tr><td>round trip</td><td>one request to the server and its answer</td></tr>
+<tr><td>N+1 queries</td><td>one query for a list, then one for each of its rows</td></tr>
+<tr><td>SubPlan</td><td>an inner query in a plan; its <code>loops</code> say how often it ran</td></tr>
+<tr><td>keyset pagination</td><td>continue behind the last row seen; also called cursor or seek pagination</td></tr>
+<tr><td>work_mem, spill</td><td>the memory one sort may use, a dict twice as much; temporary files when it is not enough</td></tr>
+<tr><td>statement_timeout</td><td>ends a statement that runs too long</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> The reads are cheap now. But the product also promises that a sent message is not lost, even if the power goes in the next second. How can a server promise that, without writing every page to the disk at once? Lesson 7, {{The write-ahead log|n:43f5c17b0d0d81f78d2ae4e3593ad6d3}}.</p>
+</section>
+
+<section id="fq-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="fq-qa"><summary>A page of our app got slow: what do you do?</summary><p>First find the statement: count the queries of this request and their time, or look into pg_stat_statements and the slow-statement log. Then run EXPLAIN (ANALYZE) with the values that were slow, and ask where the pages are, where the estimate is wrong, what is thrown away, how many loops there are, and whether something spilled. Change one thing. Then measure the same request again, in pages and calls first. If it did not help, take the change back.</p></details>
+<details class="fq-qa"><summary>Which query do you optimise first?</summary><p>To relieve a busy server: the one with the largest total, calls times cost of one call. That is often a small query that runs all the time and not the slowest one. If one user complains about one screen, I take the statements of that screen instead, whatever their place in the list.</p></details>
+<details class="fq-qa"><summary>What is N+1, and how do you find it?</summary><p>One query fetches a list, and then the program sends one more for each row. Every query is fast, so no plan shows it. I find it by the number of calls: a statement with a tiny mean and a huge count, or many queries in one request. The usual source is an ORM that loads related objects when they are touched. The repair is to ask once: a subquery that runs for each row of the list, a join if I need all related rows, or the ORM's option to load them together. It saves round trips, not necessarily pages.</p></details>
+<details class="fq-qa"><summary>Why is OFFSET slow, and what do you do instead?</summary><p>The database has to produce all skipped rows and throw them away, so a screen gets more expensive the deeper it is. Keyset pagination sends the sort values of the last row seen and continues behind it, with an index on these columns. Each screen then costs about the same. The price: no jump to screen 500, and the sort needs a unique last column.</p></details>
+<details class="fq-qa"><summary>We added an index and nothing changed: why?</summary><p>Look at the plan. The condition may put a function or a cast around the column, also a hidden one when the program sends the wrong type. The columns of the index may be in the wrong order. The condition may keep so many rows that reading the whole table is cheaper. The build may have failed and left an invalid index. Or the query was never the problem, but the number of its calls. If the index helps nobody, drop it: it costs on every write.</p></details>
+<p class="fq-src">Everything measured here ran on PostgreSQL 18.7 with 128 MB of shared buffers, one process per query, on the course's generated tables; one connection sent the hour's statements one after the other. The script, the recorded output and the list of requests are in the page's <code>src/lesson6/</code>. The columns of the list: {{pg_stat_statements|https://www.postgresql.org/docs/18/pgstatstatements.html}}; what an interrupted build leaves behind: {{CREATE INDEX|https://www.postgresql.org/docs/18/sql-createindex.html#SQL-CREATEINDEX-CONCURRENTLY}}; <code>work_mem</code>, <code>hash_mem_multiplier</code> (the "twice" for a dict) and why they multiply: {{Resource Consumption|https://www.postgresql.org/docs/18/runtime-config-resource.html}}; <code>statement_timeout</code>: {{Client Connection Defaults|https://www.postgresql.org/docs/18/runtime-config-client.html}}; OFFSET computes the rows it skips: {{LIMIT and OFFSET|https://www.postgresql.org/docs/18/queries-limit.html}}.</p>
+</section>
+</div>

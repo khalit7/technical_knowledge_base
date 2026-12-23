@@ -1,0 +1,95 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="fq-nav">
+<a href="#fq-start">Start</a><a href="#fq-find">1 Find it</a><a href="#fq-explain">2 Explain it</a><a href="#fq-change">3 Change one thing</a><a href="#fq-check">4 Check it</a><a href="#fq-n1">5 N+1</a><a href="#fq-cast">6 Useless index</a><a href="#fq-offset">7 OFFSET</a><a href="#fq-spill">8 Spill</a><a href="#fq-table">9 Symptom to repair</a><a href="#fq-real">In a real system</a><a href="#fq-end">Summary</a><a href="#fq-int">Interview</a>
+</nav>
+
+<section id="fq-start">
+<h2>Slow, and nobody can say where</h2>
+<p><b>Where we are.</b> The chat product again: 100,000 users, 1 million chats, 10 million messages. In lesson 5 we had one query and read its plan. Now some users write: "The app is slow." Most of them have large accounts. Nobody can name a screen or a query.</p>
+<p>We recorded one hour of the product's work. Five statements fill it:</p>
+<div class="tw"><table class="fq-t"><thead><tr><th>statement</th><th class="n">calls in the hour</th><th class="n">one call, on average</th></tr></thead><tbody>
+<tr><td>the daily report: tokens of one day</td><td class="n">1</td><td class="n">639 ms</td></tr>
+<tr><td>the export of one month, with the titles of the chats</td><td class="n">1</td><td class="n">335 ms</td></tr>
+<tr><td>the newest messages, 50 at a time</td><td class="n">500</td><td class="n">0.55 ms</td></tr>
+<tr><td>the start screen: a user's latest 20 chats</td><td class="n">20,000</td><td class="n">0.07 ms</td></tr>
+<tr><td>the last message of one chat, shown under its title</td><td class="n">163,323</td><td class="n">0.005 ms</td></tr>
+</tbody></table></div>
+<p><b>You can repair one of them today. Which one?</b> Decide before you read on.</p>
+<p class="small">We generated the data, and we chose how often each statement runs. The hour is also small: less than 4 seconds of work for the server. A busy server shows the same kind of list with larger numbers. The server, its plans and its counts are real.</p>
+<p><b>At the end you can</b> go from "it is slow" to the statement that causes it, repair it, and prove that the repair helped.</p>
+<nav class="fq-core" aria-label="This lesson's core ideas"><b>This lesson's 9 core ideas:</b> four steps, shown on the first cause (an index without the order), then four more causes and one table.
+<ol><li><a href="#fq-find">Find it: pg_stat_statements</a></li><li><a href="#fq-explain">Explain it with real values</a></li><li><a href="#fq-change">Change one thing</a></li><li><a href="#fq-check">Check it with the same work</a></li><li><a href="#fq-n1">N+1 queries</a></li><li><a href="#fq-cast">A condition the index cannot use</a></li><li><a href="#fq-offset">OFFSET and keyset pagination</a></li><li><a href="#fq-spill">Spilling to disk</a></li><li><a href="#fq-table">From symptom to repair</a></li></ol></nav>
+<p class="small">You need pages and indexes ({{lesson 4|n:3cd5c17b0d0d8102bc1fd11b22606e1a}}) and the five questions for a plan ({{lesson 5|n:3ef5c17b0d0d817f9e15f445b079e9c8}}). The tables have their primary keys and three more indexes: <code>chats (user_id)</code>, <code>messages (chat_id, sent_at)</code> and <code>messages (sent_at, id)</code>. "Check yourself" and "Why?" boxes are optional.</p>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="fq-find">
+<h2><span class="num">1</span>Find it: which statement costs most in total?</h2>
+@@LOOP loop|1@@
+<p>The start screen runs 20,000 times, each time for some user. For the server these are 20,000 different texts: <code>WHERE user_id = 778</code>, <code>WHERE user_id = 53</code>. To add them up, we have to see that they are the same statement with another value.</p>
+<p class="fq-def"><b>pg_stat_statements</b>: an extension of PostgreSQL that replaces the values in every statement by <code>$1</code>, <code>$2</code>, and keeps running totals for each such shape: calls, time, rows, pages. (An extension is an addition to PostgreSQL that you have to switch on: see <a href="#fq-real">In a real system</a>.)</p>
+<p>You ask it with SQL, because it is a view, something you can read like a table:</p>
+<pre class="fq-code">@@OUT view|sql@@;</pre>
+<p><code>shared_blks_hit</code> counts pages found in the server's memory, <code>shared_blks_read</code> pages that had to be fetched into it. We add them, as in lessons 4 and 5. (<code>::numeric</code> turns the mean into a type that <code>round</code> can cut to three digits.) Our hour:</p>
+<div class="tw"><table class="fq-t"><thead><tr><th>statement</th><th class="n">calls</th><th class="n">mean ms</th><th class="n">total ms</th><th class="n">pages</th></tr></thead><tbody>
+@@HOUR before@@</tbody></table></div>
+<p>(The view prints the SQL text; we wrote names instead. Each number is rounded by itself, so calls × mean is only close to the total.)</p>
+<p>The report, the slowest single call, is third. <b>First is the start screen</b>, with 0.07 ms per call. It is first in both columns: 1,481 of 3,564 ms, 42% of the time, and 2,566,400 of 3,521,881 pages, 73%.</p>
+<p class="fq-calc">what a statement costs the server = calls × cost of one call</p>
+<p>So sort by the total, not by the mean. If you made the report free, the server would save 639 ms and 158,069 pages. The start screen has more than twice the time and sixteen times the pages to offer.</p>
+<p><b>Time or pages?</b> The list is sorted by time, because time is what the server spends. Pages explain much of it, though not all: the report also has to test 10 million rows. But pages are the same in every run. When the two disagree, time decides what is important, and pages help you to find out why.</p>
+<p>The top of this list is what keeps the server busy. It is not always what the users who complain feel. For them, sort by the mean, or look for single slow calls, which comes next.</p>
+<h3>What the list cannot show</h3>
+<p>The mean hides single calls. For the start screen the view also has <code>max_exec_time</code>: 6.07 ms, more than 80 times the mean. So some calls are very different from the others. Which ones? The view does not know: it threw the values away.</p>
+<p>The server can write them down. With the setting <code>log_min_duration_statement</code> it writes every statement that takes longer than a limit into its message file, with the values. Our limit was 2 ms, because our server is idle and small; in production people often begin with 500 ms or 1 s. (With 500 ms you would never see the calls below, which take 3 ms. Then lower the limit for a short time, or log only a sample: <code>log_min_duration_sample</code> sets the limit, <code>log_statement_sample_rate</code> the share.) The file then contained:</p>
+<pre class="fq-code fq-out">LOG:  duration: 3.151 ms  execute &lt;unnamed>:
+      SELECT id, title, started_at FROM chats
+      WHERE user_id = $1 ORDER BY started_at DESC LIMIT 20
+DETAIL:  Parameters: $1 = '778'</pre>
+<p>User 778. The list tells you <i>which statement</i>, the slow-statement log tells you <i>for whom</i>.</p>
+<div class="fq-chk"><b>Check yourself.</b> Users complain about one screen that takes 3 seconds, and it is opened ten times a day. Will it be at the top of this list?<details><summary>Answer</summary><p>Probably not: ten calls make 30 seconds in a day. The total tells you what keeps the server busy. What one user waits for is another question: for that, sort by the mean, or read the slow-statement log. Both are good reasons to repair something.</p></details></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fq-ttl" id="fq-bars-t">The same five statements, sorted two ways</div>
+<div class="seg" id="fq-bars-seg"><button data-m="mean" class="on">by one call</button><button data-m="total">by the total</button></div>
+<div class="fq-fig" id="fq-bars"></div>
+<p class="fq-cap">Switch to the total: the order almost turns around. The report falls from first to third, the start screen rises from fourth to first.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fq-explain">
+<h2><span class="num">2</span>Explain it: read the plan with real values</h2>
+@@LOOP index|2@@
+<p>The list gives us the statement with <code>$1</code>. For a plan we need a value. Many people take their own account. We take user 53, an ordinary one with 6 chats:</p>
+<pre class="fq-code">EXPLAIN (ANALYZE)
+SELECT id, title, started_at FROM chats
+WHERE user_id = 53 ORDER BY started_at DESC LIMIT 20;</pre>
+<p>It visits 9 pages: 3 in the index and 6 in the table, one for each chat. Nothing to repair. Now the user from the log, 778. This is our largest account, with 10,099 chats, and a script opens its start screen day and night. Its plan has four steps. First their words, from the deepest step up:</p>
+<ol>
+<li><code>Bitmap Index Scan on chats_user</code>: look up <code>user_id = 778</code> in the index and collect the addresses of all rows found. (The bitmap is this collection: a mark for each row to visit.) The line <code>Index Cond</code> below it is the condition used for this search.</li>
+<li><code>Bitmap Heap Scan on chats</code>: visit the table pages with these rows, each page once. "Heap" is PostgreSQL's word for the table itself. <code>Heap Blocks</code> is the number of these pages; <code>exact</code> means that the server noted each single row and not only its page. (<code>Recheck Cond</code> repeats the condition; you can skip it.)</li>
+<li><code>Sort</code>: put the rows in order of <code>started_at</code>. <code>top-N heapsort</code> means that it only keeps the best 20 while the others pass by.</li>
+<li><code>Limit</code>: hand up 20 rows and stop.</li>
+</ol>
+<p>And the plan. (All plans in this lesson are shortened: prices, widths and a few small lines are left out. Where a line is too long, the two brackets stand below it.)</p>
+<pre class="fq-code fq-out">@@PLAN cases|list 778, before|plan@@</pre>
+<p>Same statement, same index, 5,792 pages. <b>The value decides, so explain a statement with the values that were slow.</b> And 778 opened the start screen 400 times in our hour. (We know it because we made the hour; on a real server you count the lines of the slow-statement log, if its limit is low enough to catch these calls.)</p>
+<p class="fq-calc">400 × 5,792 = 2,316,800 pages, 90% of the statement's 2,566,400</p>
+<p>In our hour, 2% of the calls visit 90% of the pages.</p>
+<h3>The five questions of lesson 5</h3>
+<div class="tw"><table class="fq-t"><tbody>
+<tr><td>1 Where are the pages?</td><td>11 in the index, 5,781 in the table: together 5,792</td></tr>
+<tr><td>2 Where do estimate and truth first part?</td><td>they do not: 10,433 expected, 10,099 came</td></tr>
+<tr class="on"><td>3 What was thrown away?</td><td>10,079 rows: 10,099 go into the sort, 20 come out</td></tr>
+<tr><td>4 How many loops?</td><td>1 everywhere</td></tr>
+<tr><td>5 Did something spill?</td><td>no: 27 kB of memory</td></tr>
+</tbody></table></div>
+<p>One trap in question 2: the Sort says <code>rows=10433</code> and <code>actual rows=20</code>. That is no wrong estimate. 10,433 is the guess for the whole step, and the Limit stopped it after 20. <b>Below a Limit, fewer rows than expected are normal.</b> (And do not add up the pages: those of a step include the steps below it.)</p>
+<p>So the planner made no mistake. It had to do it this way: the index knows which chats belong to user 778, but not which ones are the latest. To find the latest 20, the server must fetch all 10,099.</p>
+<p><b>The sign to remember: many rows go into a Sort, and a Limit above it takes only a few.</b></p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fq-ttl">The chats of user 778 in the index</div>
+<div class="fq-fig" id="fq-order"></div>
+<p class="fq-cap">Each strip stands for the 10,099 entries of this user. Filled: entries whose rows were fetched. The second strip is the repair of section 3.</p>
+</div></div></div></div>

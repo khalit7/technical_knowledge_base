@@ -1,0 +1,130 @@
+<div class="s3sp"><div class="s3L">
+<section id="fq-cast">
+<h2><span class="num">6</span>A condition the index cannot use</h2>
+@@LOOP day|1234@@
+<p>The second line is the daily report: one call, 158,069 pages, as many as the table <code>messages</code> has. A language model wrote it, and the result is correct:</p>
+<pre class="fq-code">@@OUT cases|day|before|sql@@;</pre>
+<p>In its plan, <code>HashAggregate</code> is the grouping: a dict with one entry for each sender.</p>
+<pre class="fq-code fq-out">@@PLAN cases|day|before|plan@@</pre>
+<p>The pages: 947 + 157,122 = 158,069. The interesting line is <code>Rows Removed by Filter: 9990641</code>. The server read 10 million rows and kept 9,359. (It expected 50,002: it has no statistics about a calculated value, so it assumes 0.5% of the rows.) That is question 3, "What was thrown away?".</p>
+<p>The first idea of most people: "An index is missing." So we tried an index on <code>sent_at</code> alone. It has 26,483 pages. The query afterwards:</p>
+<div class="tw"><table class="fq-t"><thead><tr><th></th><th class="n">pages of the report</th></tr></thead><tbody>
+<tr><td>before</td><td class="n">158,069</td></tr>
+<tr><td>with one more index on <code>sent_at</code></td><td class="n">158,069</td></tr>
+</tbody></table></div>
+<p>No change, so we dropped it again. That is step 4 at work. And there was an index that starts with <code>sent_at</code> all the time! The server does not use either of them, because the condition does not ask for <code>sent_at</code>. It asks for <code>sent_at::date</code>. That is a <b>cast</b>: it turns a value into another type, here a moment into a day. The day is calculated for every row, and it is in no index (lesson 4).</p>
+<p><b>The repair is in the query.</b> Leave the column alone, and say the day as a range:</p>
+<pre class="fq-code">@@OUT cases|day|after|sql@@;</pre>
+<pre class="fq-code fq-out">@@PLAN cases|day|after|plan@@</pre>
+<p><b>187 pages instead of 158,069</b>, and the same two rows as a result. Every connection has a time zone, ours is UTC, and it says when a day begins. That holds for the range and for <code>::date</code> alike, so both ask for the same day. We compared them: a rewritten query must give the same answer, so always check it. Where the plan said <code>Filter</code>, a condition tested on every row, it now says <code>Index Cond</code>, a condition used to search in the index.</p>
+<p>The same happens with any function around the column: <code>lower(email) = ...</code>, <code>tokens + 0 &gt; 100</code>. If you cannot rewrite the condition, you can build an index on the calculated value, such as <code>ON users (lower(email))</code>; the box shows how for our day.</p>
+<details class="fq-why"><summary>An index on the day</summary><p>For <code>sent_at::date</code> PostgreSQL refuses it: "functions in index expression must be marked IMMUTABLE". The day of a moment depends on the time zone of whoever asks (lesson 4). With a fixed zone it works: an index on <code>((sent_at AT TIME ZONE 'UTC')::date)</code>, and a query that says exactly the same, visits 160 pages.</p></details>
+<div class="fq-chk"><b>Check yourself.</b> The scan expected 1,480 rows and got 9,359. Do we have to repair that too?<details><summary>Answer</summary><p>The guess is too low, but it did no harm: the server took the index anyway, and that is the good way: 187 pages against 158,069. A wrong estimate matters when it leads to a wrong plan.</p></details></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fq-ttl">Where the messages of 2 March are in the table</div>
+<div class="fq-fig" id="fq-day"></div>
+<p class="fq-cap">The rows of one day lie next to each other, because messages are stored as they arrive. The index leads straight to them; the filter had to look everywhere.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fq-offset">
+<h2><span class="num">7</span>OFFSET and keyset pagination</h2>
+@@LOOP export|1234@@
+<p>Two lines are left: the export of a month with 23,183 pages, and the newest messages with 125,521. In time they are close, so we take the one with more pages first. It is a tool that copies the newest 25,000 messages, 50 at a time. Such a piece of a long list is often called a page; we say "screen", because pages are 8 KB here. This is the request for screen 500; 499 screens of 50 rows come before it, 24,950 rows:</p>
+<pre class="fq-code">@@OUT cases|export|screens|500|offset|sql@@;</pre>
+<pre class="fq-code fq-out">@@PLAN cases|export|screens|500|offset|plan@@</pre>
+<p>The index has the right order, and there is no Sort. But look at the rows: 25,000 come out of the scan, and the Limit hands up 50. Of the 497 pages, 99 are in the index and 398 in the table. (The 10,000,420 is again the guess for the whole step, here the whole table.)</p>
+<p class="fq-def"><b>OFFSET n</b> means: produce the first n rows, throw them away, then begin. The server cannot jump to row 24,951, because an index has an order but no row numbers.</p>
+<p>So each screen costs more than the one before. Step through it on the right: 50 rows for screen 1, 100 for screen 2, 25,000 for screen 500. For all 500 screens the server reads 50 + 100 + ... + 25,000 = 6,262,500 rows, to show 25,000.</p>
+<p>Why not ask for all 25,000 at once? If your program may do that, do it: 497 pages, one trip. But this tool uses the API of our product, and that gives out 50 at a time, as it does to a user who scrolls.</p>
+<h3>The repair: remember where you stopped</h3>
+<p>The tool knows the last message of screen 499: sent on 6 March at 09:50:38, with id 9975051. So it asks for the rows after that one:</p>
+<pre class="fq-code">@@OUT cases|export|screens|500|keyset|sql@@;</pre>
+<p class="fq-def"><b>Keyset pagination</b>: instead of a screen number, send the sort values of the last row you have seen, and continue behind it. (These values are the "set of keys"; many APIs call them a cursor.)</p>
+<p>The comparison of two pairs reads like this: an earlier <code>sent_at</code>, or the same <code>sent_at</code> and a smaller <code>id</code>. The index is sorted by exactly these two columns, so the server walks down to this place and reads 50 entries. (Both must be sorted in the same direction, here newest first.)</p>
+<div class="sxh">Four screens</div>
+<ol class="sx" id="sx-off">
+<li><b>Screen 1:</b> 50 rows either way, 6 pages. (Most later screens need 5: here the 50 entries lie on two index pages, there usually on one.)</li>
+<li><b>Screen 2:</b> OFFSET reads 100 rows and 7 pages, keyset 50 rows and 5 pages. Nobody notices a difference yet.</li>
+<li><b>Screen 10:</b> 500 rows and 14 pages, against 50 rows and 5 pages.</li>
+<li><b>Screen 500:</b> 25,000 rows and 497 pages, against 50 rows and 5 pages.</li>
+</ol>
+<p>All 500 screens together: <b>125,521 pages before, 2,482 after.</b></p>
+<p>It also repairs a mistake that you do not see in a plan. We inserted one new message between screen 1 and screen 2. With OFFSET everything moved by one place, and the last message of screen 1 appeared again on screen 2. With keyset it cannot, because we continue behind a row and not behind a number.</p>
+<p><b>What you give up:</b></p>
+<ul>
+<li>There is no jump to screen 500. You can only go on from a row you know. "Load more" is fine, a row of screen numbers is not.</li>
+<li>The last sort column must be unique, here <code>id</code>. Suppose we sent only <code>sent_at</code>, and two messages have the same time. The first is the last row of a screen. The next screen asks for times strictly smaller, so the second one is never shown.</li>
+</ul>
+<p>For a list with five screens OFFSET is fine. It hurts when somebody goes deep, and that is mostly a script.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="fq-off-card">
+<div class="fq-ttl">The newest 25,000 entries of the index</div>
+<div class="fq-fig" id="fq-off"></div>
+<div class="an-ctl" id="fq-off-ctl"></div>
+<p class="fq-cap">The newest message is on the left. Orange: read and thrown away. Blue: shown.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fq-spill">
+<h2><span class="num">8</span>Spilling to disk: too little memory for one job</h2>
+@@LOOP month|1234@@
+<p>The line that is left: once in our hour, all messages of February, each with the title of its chat, for a training set.</p>
+<pre class="fq-code">@@OUT more|titles|4|sql@@;</pre>
+<p>The plan is a hash join (lesson 5): put all chats into a dict, then look up the title for each message. A dict of a million chats needs memory, and there is a limit.</p>
+<p class="fq-def"><b>A spill</b>: a sort or a dict needs more memory than it may use, so the server puts parts of it into temporary files and reads them back. The limit is the setting <code>work_mem</code>: 4 MB for a sort, and twice as much, 8 MB, for a dict.</p>
+<h3>How can a join work with half a dict?</h3>
+<p>Take 8 chats, and a dict that has room for 4. The server cuts <i>both</i> tables into two parts, and the chat's id decides the part. In our drawing: odd ids into part 1, even ids into part 2.</p>
+<ol>
+<li>The chats of part 1 go into the dict. The chats of part 2 go into a file.</li>
+<li>Now the messages come. One of chat 3 belongs to part 1: its title is in the dict, done. One of chat 8 belongs to part 2: it goes into a file too.</li>
+<li>At the end the dict is emptied and filled with part 2 from the file, and the waiting messages are read back.</li>
+</ol>
+<p>No pair is missed, because a message carries the id of its chat (<code>chat_id</code>), and that id decides the part for both. The price: everything in part 2 is written once and read once.</p>
+<h3>Why 8 parts in our query?</h3>
+<p>The dict of all million chats needs 58,456 kB. (We know it from a run in which it had enough room.) One part may have 8 MB, which is 8,192 kB:</p>
+<p class="fq-calc">58,456 / 8,192 = 7.1, so 7 parts are too few</p>
+<p>The server only takes 2, 4, 8, 16 and so on, so it makes <b>8 parts</b>. One stays in memory, seven go into files.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fq-ttl">8 chats, a dict with room for 4</div>
+<div class="fq-fig" id="fq-parts"></div>
+<p class="fq-cap">A made-up example. The numbers are chat ids. Blue: part 1, joined at once. Orange: part 2, waits in temporary files.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<div class="fq-cont">
+<h3>The 8 parts in the plan</h3>
+<p>The step <code>Hash</code> is the building of the dict, and <code>Batches</code> are the parts. These are the lines we need:</p>
+<pre class="fq-code fq-out">@@LINES more|titles|4|plan#Hash Join;hit=15714;Bitmap Heap;-> +Hash  ;Batches;Seq Scan@@</pre>
+<p>There are the 8 parts, and the fifth question, "Did something spill?", gets a yes. The word <code>temp</code> in the second line counts the pages of the files: 12,302, written once and read once. In pg_stat_statements this number is in the column <code>temp_blks_written</code>.</p>
+<p><b>The change:</b> enough memory for one part that holds everything, and only for this one job. A dict may use twice <code>work_mem</code>. Twice 32 MB is 64 MB, or 65,536 kB, and that is more than 58,456:</p>
+<pre class="fq-code">BEGIN;
+SET LOCAL work_mem = '32MB';    <span class="c">-- only here, until COMMIT</span>
+SELECT ...                      <span class="c">-- the export</span>
+COMMIT;</pre>
+<p>Now the plan says <code>Batches: 1  Memory Usage: 58456kB</code>, and the word <code>temp</code> is gone. (On your own server you do not know the size before. Take it from the plan with the spill: 8 parts × 7,310 kB = 58,480 kB, nearly the same. Add some room: the server decides from an estimate, and with 31 MB it still spilled.)</p>
+<p><b>The check.</b> We ran both, in turns, nine times each. The rows are the same.</p>
+<div class="tw"><table class="fq-t"><thead><tr><th>work_mem</th><th class="n">temporary pages written</th><th class="n">time, middle of 9 runs</th><th class="n">fastest and slowest</th></tr></thead><tbody>
+<tr><td>4 MB</td><td class="n">12,302</td><td class="n">245 ms</td><td class="n">238 to 259 ms</td></tr>
+<tr class="on"><td>32 MB</td><td class="n">0</td><td class="n">151 ms</td><td class="n">143 to 170 ms</td></tr>
+</tbody></table></div>
+<p>More than a third of the time is gone, so we keep it. (The 335 ms in the hour's list are longer, because there the program also fetched the 766,477 rows.) It is not always so: the box below has a spill whose removal made the query slower. A spill is a reason to look, and the time decides.</p>
+<p><b>Do not raise it for everybody.</b> The limit holds for each sort and each dict of each query, not for the server. If 100 connections each fill a dict of 64 MB, that is 6.4 GB. A server that runs out of memory is a much larger problem than a slow export.</p>
+<details class="fq-why"><summary>More about this spill, and one whose removal did not help</summary>
+<p><b>Is a little more memory a little better?</b> Not here. With 8, 16 and 24 MB there were 4, 2 and 2 parts, and 237, 224 and 252 ms; the differences between these three may be chance. The gain comes when one part is enough. With 128 MB it took 149 ms, so more than enough brings nothing.</p>
+<p><b>Where does the time go?</b> Of the 12,302 pages, 4,212 are chats and 8,090 are messages. Written and read, they are 24,604, more than the 23,183 pages of the tables. This took about 30 ms here; on a slow disk it is more. The rest of the gain is probably the work of packing rows into files and out again.</p>
+<p><b>The repair that we took back.</b> Another export of the month needs the same messages sorted: <code>ORDER BY chat_id, sent_at</code>. The plan says <code>external merge</code>: it sorts pieces, writes them to files, and then merges them. The middle of seven runs, for this query on this computer:</p>
+<div class="tw"><table class="fq-t"><thead><tr><th>work_mem</th><th class="n">temporary pages written</th><th class="n">middle time</th></tr></thead><tbody>
+<tr class="on"><td>4 MB</td><td class="n">19,250</td><td class="n">264 ms</td></tr>
+<tr><td>128 MB</td><td class="n">0</td><td class="n">326 ms</td></tr>
+</tbody></table></div>
+<p>The spill is gone, and the query is <b>slower</b>, so we undid it. We did not test why. Two numbers may puzzle you. The file has 76,928 kB, 9,616 pages, but twice as many are written: with 4 MB there are probably too many pieces to merge in one round (with 8 MB only 9,628 are written). And the sort needs 128 MB because rows take more room in memory than in a file: <code>quicksort  Memory: 104953kB</code>, a sort completely in memory.</p>
+<p>The index on <code>(chat_id, sent_at)</code> has this order, as in section 3. But there we wanted 20 rows, and here a whole month: 310,615 pages instead of 15,054, and with 276 ms no gain.</p></details>
+</div>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fq-ttl">The messages of February, with titles</div>
+<div class="fq-fig" id="fq-spillf"></div>
+<p class="fq-cap">Above: temporary pages written. Below: time, the middle of nine runs on our computer (AMD Ryzen 9 9950X, 60 GB of memory).</p>
+</div></div></div></div>

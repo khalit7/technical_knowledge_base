@@ -13,7 +13,7 @@ Works in the worktree ~/tech_knowledge_base_topic2 (branch topic2). Another sess
 | Lesson 3 | PUBLISHED 2026-12-23 (35 min + 13) | id 43f5c17b0d0d81d6bdbeffc38487a3a8; wiring pass next (wiring_todo.txt) |
 | Lesson 4 | PUBLISHED 2026-12-23 | six rounds, plus a reading of section 6 after the last correction |
 | Lesson 5 | PUBLISHED 2026-12-23 (31 min + 6), "The query planner" | folder query_planning_and_performance; old A7 to A11 leave when lesson 6 is out (l6/wiring.txt) |
-| Lesson 6 | polished (32 min + 6), last expert check, then publish after lesson 5 | l6/wiring.txt; Notion 43f5c17b0d0d81cf901ecac2353f4905 |
+| Lesson 6 | PUBLISHED 2026-12-23 (32 min + 6) | id 43f5c17b0d0d81cf901ecac2353f4905; next: the wiring of l6/wiring.txt (lesson 1 loses N+1, lesson 5 its old A7 to A11) |
 | Lesson 7 | PUBLISHED 2026-12-23 (32 min + 6) | id 43f5c17b0d0d81f78d2ae4e3593ad6d3 |
 | Lesson 8 | review round 1 (26 min + 7) | brief_l8.txt; new folder lsm_trees; Notion 43f5c17b0d0d81ccac97cc5c3afb42f1 |
 | Lesson 9 | PUBLISHED 2026-12-23 (33 min + 4), "Transactions and isolation" | folder transactions_and_concurrency; its deadlocks, vacuum and MVCC details move to lesson 10 later |
