@@ -16,6 +16,10 @@ Written from `../../src/course.md` (lesson 5) and the world's stage 6 (the fog) 
 6. GAE: backward recursion on section 3's episode with the exact critic and an untrained critic, λ in {0, 0.5, 0.95, 1}; check Â_2 = 11.7.
 7. PPO: on-policy cost; ratio and surrogate; ten unclipped epochs collapse (20 of 20 to −1.01); the clip case by case; ten clipped epochs fast and stable; In an LLM: the per-token KL penalty and the reward-model score at the end.
 
+## Changed 2026-12-23 (Khalid's reading: "present how J is calculated first, then the gradient"; "I didn't understand the PPO algorithm")
+- Section 2: J(θ) = Σ π(a) r̄(a) with its numbers, then three nudges of θ (0.710, 0.690, 0.700) as the gradient, then the log-derivative trick; for episodes J(θ) = Σ p(τ) G(τ) first, then the theorem.
+- Section 7, in three parts: the ratio and the clip; the PPO algorithm step by step (one iteration on a batch of seven stored moves, `ppo_walk.py`, with the rollout buffer against DQN's replay buffer and the PyTorch code); the fog experiment, now after the algorithm it runs.
+
 ## Shape
 Opening "Where we are" (last lessons, what that could not do, the question, the 7 core ideas, You need). Each section: `dl-def` box first, every figure's first step states the setup, a closed "Why ...?" aside for derivations, one "Tempting, but wrong", an optional check, "So far ... Next:", a sources line. Summary: You can now, the idea in one sentence, two slogans, formulas, methods table, the 7 core ideas, new terms, still broken (lesson 6: learning a model).
 

@@ -6,6 +6,7 @@ R=$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null) && [ -x "$R/
 # JS: the course's world (../../src/world: world.js, world_draw.js), then every *.js in parts/ in byte order, each in its own <script>, 99_js_tabs.js last.
 # Links may be written {{text|url}}: url may be n:<notion id>, #t-<tab> for another tab, or #t-<tab>/<element id> for a section in it.
 # The lesson's data part (parts/40_js_l5_0data.js) is written by src/make_data.py from src/fog_pg.json (src/fog_pg.py);
+# section 7's worked PPO iteration and its code come from src/ppo_walk.py (ppo_walk.json);
 # the PyTorch output shown in section 3 is src/reinforce_torch.out (src/reinforce_torch.py, run with a Python that has torch).
 cd "$(dirname "$0")"
 { cat parts/01_head.html parts/02_split.html parts/10_header.html $(LC_ALL=C ls parts/20_read_*.html)
@@ -23,6 +24,10 @@ python3 - <<'PY'
 import html
 s=open('../index.html').read()
 s=s.replace('REINFORCE_OUT',html.escape(open('reinforce_torch.out').read().rstrip('\n'),quote=False))
+# the PPO code shown in section 7 is the code ppo_walk.py runs
+c=open('ppo_walk.py').read().split("# ---- the page's code",1)[1].split('\n',1)[1].split('# ---- end of the page',1)[0].strip('\n').split('\n\n')
+play='\n\n'.join(c[1:-2])
+for k,v in (('PPO_CODE_0',c[0]),('PPO_CODE_1',play),('PPO_CODE_2',c[-2]),('PPO_CODE_3',c[-1].replace('; track.append(ratio.tolist()); opt.step()','; opt.step()'))): s=s.replace(k,html.escape(v,quote=False))
 open('../index.html','w').write(s)
 PY
 if grep -q '{{' ../index.html; then echo "unexpanded link"; grep -o '{{[^}]*}}' ../index.html | head; fi

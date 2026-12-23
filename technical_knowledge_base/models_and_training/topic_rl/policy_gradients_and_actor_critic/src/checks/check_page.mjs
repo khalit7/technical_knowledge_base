@@ -2,7 +2,7 @@
 // Infinity in the visible tab's text, no sideways scroll, error box hidden. Screenshots of each visual land in ../../.shots/el-*.png.
 // Motion (Khalid, 2026-11-06; replaces the no-autoplay assertion): every 3D stage and 2D animation plays by itself once scrolled into view,
 // stepping reaches its last step, its step list has one item per step, and under prefers-reduced-motion nothing moves by itself.
-// usage (from src/checks): node check_page.mjs [quick]
+// usage (from src/checks): node check_page.mjs [quick|dark390|light920|light1400]
 // Since 2026-12-16 the lesson's steppers are in Reading and the former Reading tab (stages, widgets, the short corridor) is the Advanced tab, t-adv.
 import {createRequire} from 'node:module';import path from 'node:path';import {fileURLToPath} from 'node:url';import fs from 'node:fs';
 const here=path.dirname(fileURLToPath(import.meta.url)),root=path.resolve(here,'../../../../../..');
@@ -11,7 +11,9 @@ const page=path.resolve(here,'../../index.html'),shots=path.resolve(here,'../../
 const quick=process.argv[2]==='quick';
 const b=await puppeteer.launch({headless:'shell',executablePath:process.env.CHROME_PATH||undefined});
 let fails=0,probes=0;const say=(...a)=>console.log(...a),sleep=ms=>new Promise(r=>setTimeout(r,ms));
-for(const [scheme,width] of (quick?[['dark',390]]:[['dark',390],['light',920],['light',1400]])){
+// one viewport per process, so the three can run side by side: node check_page.mjs dark390 | light920 | light1400
+const ALL=[['dark',390],['light',920],['light',1400]],only=ALL.filter(v=>v.join('')===process.argv[2]);
+for(const [scheme,width] of (quick?[ALL[0]]:only.length?only:ALL)){
   const p=await b.newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));p.on('console',m=>{if(m.type()==='error')errs.push(m.text())});
   await p.setViewport({width,height:900});await p.emulateMediaFeatures([{name:'prefers-color-scheme',value:scheme}]);
   await p.goto('file://'+page);await p.evaluate(()=>{try{localStorage.clear()}catch(e){}});await p.reload();await sleep(300);
@@ -31,7 +33,7 @@ for(const [scheme,width] of (quick?[['dark',390]]:[['dark',390],['light',920],['
   // split layout at 1400 px: every .s3sp is two columns
   if(width>=1100){probes++;const cols=await p.$$eval('#t-read .s3sp',xs=>xs.map(x=>getComputedStyle(x).display));if(!cols.length||cols.some(d=>d!=='grid')){fails++;say('FAIL split',scheme,width,cols)}}
   // the lesson's 2D steppers (Reading tab, 2026-12-16): autoplay in view, one list item per step, a click on the last item stops there; mid and last shots
-  for(const [card,ctl,list] of [['pg-f1k','pg-f1n','sx-f1'],['pg-f2k','pg-f2n','sx-f2'],['pg-f3k','pg-f3n','sx-f3'],['pg-f4k','pg-f4n','sx-f4']]){
+  for(const [card,ctl,list] of [['pg-f1k','pg-f1n','sx-f1'],['pg-f2k','pg-f2n','sx-f2'],['pg-f3k','pg-f3n','sx-f3'],['pg-f4k','pg-f4n','sx-f4'],['pg-f8k','pg-f8n','sx-f8']]){
     await p.$eval('#'+card,e=>e.scrollIntoView({block:'center'}));await sleep(1500);probes++;
     const r=await p.evaluate((ctl,list)=>({play:/Pause/.test(document.getElementById(ctl+'-p').textContent),n:+document.getElementById(ctl+'-s').max+1,li:document.getElementById(list).children.length,on:document.querySelectorAll('#'+list+' li.on').length}),ctl,list);
     if(!r.play||r.n!==r.li||r.on!==1){fails++;say('FAIL lesson anim',scheme,width,card,JSON.stringify(r))}
@@ -119,7 +121,7 @@ for(const [scheme,width] of (quick?[['dark',390]]:[['dark',390],['light',920],['
 { // reduced motion: no stage or animation moves by itself
   const p=await b.newPage();await p.setViewport({width:1400,height:900});await p.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
   await p.goto('file://'+page);await p.evaluate(()=>{try{localStorage.clear()}catch(e){}});await p.goto('file://'+page);
-  for(const [card,ctl] of [['pg-f1k','pg-f1n','sx-f1'],['pg-f2k','pg-f2n','sx-f2'],['pg-f3k','pg-f3n','sx-f3'],['pg-f4k','pg-f4n','sx-f4']].map(x=>x.slice(0,2))){await p.$eval('#'+card,e=>e.scrollIntoView({block:'center'}));await sleep(1500);probes++;
+  for(const [card,ctl] of [['pg-f1k','pg-f1n','sx-f1'],['pg-f2k','pg-f2n','sx-f2'],['pg-f3k','pg-f3n','sx-f3'],['pg-f4k','pg-f4n','sx-f4'],['pg-f8k','pg-f8n','sx-f8']].map(x=>x.slice(0,2))){await p.$eval('#'+card,e=>e.scrollIntoView({block:'center'}));await sleep(1500);probes++;
     const r=await p.evaluate(ctl=>({play:/Pause/.test(document.getElementById(ctl+'-p').textContent),i:+document.getElementById(ctl+'-s').value}),ctl);if(r.play||r.i!==0){fails++;say('FAIL reduced motion',card,JSON.stringify(r))}}
   await p.click('button[data-t=t-adv]');await sleep(300);
   for(const id of await p.$$eval('#t-adv .stg',xs=>xs.map(x=>x.id))){await p.$eval('#'+id,e=>e.scrollIntoView({block:'center'}));await sleep(1500);probes++;

@@ -2,6 +2,13 @@
 
 Child page of Topic: rl (Notion 3ee5c17b0d0d8101a262d3620e75747c), new on 2026-10-04. Build: `bash build.sh` writes `../index.html` from `parts/`.
 
+## Section 2 and section 7 reworked (2026-12-23, after Khalid read the page)
+He asked for J before its gradient and for the PPO algorithm step by step, with what is stored. What changed: `lesson_plan.md`, "Changed 2026-12-23"; visuals: `viz_ideas.md`, "Added 2026-12-23".
+- **New files:** `ppo_walk.py` (PyTorch and numpy, CPU, seconds; writes `ppo_walk.json`; `build.sh` prints its code between the two marks on the page, so the code shown is the code run) and `parts/42_js_l5_ppo.js`. The batch is seeds 25 (section 3's episode) and 79: chosen because "left in UD" is good in one and bad in the other, so a clipped row and an unclipped wrong-way row share a ratio. `fog_pg.py` and `fog_pg.json` are unchanged.
+- **Review:** one cold read (section 2: 4 of 5; ratio and clip 4; step by step 4.5; experiment 3.5) and one expert read, which reproduced every number of the walk in numpy. Fixed: the shown code lacked `theta` and `V`; "overshoots" now names the true value (−9.6); the surrogate's slope is J's up to the episode length; CleanRL marks done on the next row; the experiment's simpler critic rule and "collapsed" are said; why the target is Â + V(s); why row 2's ratio fell back; the step from G(τ) to G_t. A second cold read by another model after the fixes: lost nowhere, 5, 4, 5 and 5 of 5; its one contradiction ("without the collapse" beside 1 run in 20 collapsing) and two overstatements are fixed.
+- **Known noise:** `check_page.mjs` and `verify_layout.mjs` report `kb_index.json` fetch errors when the page is opened from disk inside the repository (the AI buddy's search index); the page before this change gives the same.
+- **Reading time:** Reading 57 min core and 6 closed (13,164 and 1,361 words), against 47 and 5 measured on the version before (its header still said 41 and 3). The 10 minutes are the PPO walk-through with its table and code (most of it) and J written out before its gradient; both are what he asked for.
+
 ## Rebuilt as lesson 5 (2026-12-16 course)
 Following `.claude/skills/explainer-page/orchestration/briefs/lesson.md` and `../../src/course.md` (lesson 5); plan in `lesson_plan.md`.
 - **Reading is now the lesson** (`parts/20_read_a..e,z.html`, figures `parts/41_js_l5_figs.js`, data `parts/40_js_l5_0data.js` written by `make_data.py` from `fog_pg.json`): opening, seven named sections (policy-based RL; the policy gradient, one-step case on lesson 1's doors; REINFORCE with its PyTorch loss; the baseline and the advantage; actor-critic; GAE; PPO, the ratio and the clip), summary. Running world: the course's fog (stage 6), inlined from `../../src/world` by `build.sh`.

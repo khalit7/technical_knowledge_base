@@ -54,6 +54,23 @@ want = [
     'averaged %s of a possible 6 after 500 episodes' % m(c['reinforce']['J']['mean'][50]),
     'gets +%s at λ = 0.95 against +%s at λ = 1' % (m(ep['gae']['0.95'][0], 1), m(ep['gae']['1'][0], 1)),
 ]
+from math import exp  # noqa: E402
+def Jd(th):
+    e = [exp(x) for x in th]; q = [x / sum(e) for x in e]
+    return sum(a * b for a, b in zip(q, dd['means'])), q
+k = json.load(open(os.path.join(H, 'ppo_walk.json')))
+q1 = Jd([0, .1, 0])[1]; q2, qq = Jd([0, 1, 0])
+want += [
+    '(%.3f, %.3f, %.3f), so J' % tuple(q1), '= %.3f. A nudge of 0.1' % Jd([0, .1, 0])[0], 'instead gives J = %.3f, a slope' % Jd([.1, 0, 0])[0],
+    'J stays at %.3f' % Jd([0, 0, .1])[0], 'the widths become %.2f, %.2f, %.2f' % tuple(qq), 'so J rises to %.2f' % q2,
+    '1/2 × (1/4)4 = 1/512',
+    'has the same ratio, %.2f, but' % k['ratio'][4][5], 'left-in-UD back from %.2f to %.2f' % (k['ratio'][4][2], k['ratio'][10][2]),
+    'Row 7, the pit, gets %s' % sg(k['adv'][6], 1), 'went from −11.4 to %s, on the way to its two targets, %s and %s' % (m(k['V'][3], 1), m(k['target'][0], 1), m(k['target'][1], 1)),
+    'under the new policy, %s, because' % m(k['Ve1_new'], 1), 'it had touched %.2f and is at %.2f' % (k['ratio'][3][1], k['ratio'][4][1]),
+    'has gone from %s to %s' % (m(k['J0'], 1), m(k['J1'], 1)), 'log 1/4 = %s' % m(k['logp'][0]),
+]
+assert [i + 1 for i in range(7) if k['flat'][4][i]] == [1, 3, 4] and k['ratio'][4][2] == k['ratio'][4][5]
+assert all(x > 5 for x in k['adv'][:4]) and k['adv'][4] < 0 and k['adv'][5] < 0
 bad = [x for x in want if x not in text]
 for x in bad:
     print('NOT ON PAGE:', x)

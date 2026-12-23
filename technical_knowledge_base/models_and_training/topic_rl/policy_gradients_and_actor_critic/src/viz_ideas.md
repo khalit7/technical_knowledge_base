@@ -54,3 +54,10 @@ What the methodology lacked: guidance for a published learning-curve figure that
 | L5-6 | GAE tables for λ = 0, 0.5, 0.95, 1 with the exact and an untrained critic | Reading §6 | `fog_pg.py` episode | built |
 | L5-7 | The clip for Â > 0 and Â < 0; PPO curves for one epoch, ten unclipped, ten clipped | Reading §7 | `fog_pg.py` ppo | built |
 | L5-8 | GPI picture: the critic evaluates, the actor improves | Reading summary | none (diagram) | built |
+
+## Added 2026-12-23
+| Visual | Where | Decision |
+|---|---|---|
+| J as an area: one block per door, width = probability, height = average reward; then the same with θ₂ raised to 1 | Reading, section 2, steps 1 and 2 of the doors figure | built: J is seen as a sum before any gradient arrow |
+| One PPO iteration: the loop's five stages above the rollout buffer, a table of seven real moves that fills column by column (stored while playing, computed once, recomputed every step) | Reading, section 7 | built (`parts/42_js_l5_ppo.js`), Khalid asked for it |
+| A flowchart of boxes only | same place | rejected: it names the stages but does not show what is stored or computed |

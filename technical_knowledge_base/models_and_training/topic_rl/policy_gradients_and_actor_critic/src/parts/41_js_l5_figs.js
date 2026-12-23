@@ -62,15 +62,26 @@ function doorsSVG(w,o){const k=3,L0=36,colW=(w-L0)/k,top=48,mid=top+86,S=Math.mi
       if(st.lab!==false)b+=T(x+(n===1?0:(j-(n-1)/2)*4),v>=0?y2-6:y2+15,(v>0?'+':'')+f2(v),{fs:11.5,w:600,fill:st.color,halo:1})})}
   if(o.note)b+=T(w/2,h-6,o.note,{fs:12,fill:'var(--mute)'});
   return svg(w,h,b,o.aria||'Door gradients')}
+// J as an area (2026-12-23): each door a block, width = its probability, height = its average reward; the areas add up to J
+function areaSVG(w,th,o){const e=th.map(Math.exp),Z=e.reduce((a,b)=>a+b),p=e.map(x=>x/Z),m=P.doors.means,J=p.reduce((a,x,i)=>a+x*m[i],0),L=34,Rm=70,Tp=14,H=170,base=Tp+H,PW=w-L-Rm,Y=v=>base-v/1.1*H;let b='',x=L;
+  for(const v of [0,.5,1])b+='<line x1="'+L+'" x2="'+(L+PW)+'" y1="'+Y(v).toFixed(1)+'" y2="'+Y(v).toFixed(1)+'" stroke="var(--line)"/>'+T(L-5,Y(v)+4,v,{a:'end',fill:'var(--mute)',fs:11});
+  p.forEach((q,i)=>{const bw=q*PW,cx=x+bw/2,y=Y(m[i]);
+    b+='<rect x="'+(x+1).toFixed(1)+'" y="'+y.toFixed(1)+'" width="'+(bw-2).toFixed(1)+'" height="'+(base-y).toFixed(1)+'" fill="'+['var(--c4)','var(--c2)','var(--c3)'][i]+'" fill-opacity=".28" stroke="'+['var(--c4)','var(--c2)','var(--c3)'][i]+'"/>';
+    b+=T(cx,base-(base-y)/2-4,f2(q)+' × '+m[i].toFixed(1),{fs:bw<76?11:12.5})+T(cx,base-(base-y)/2+13,'= '+f2(q*m[i]),{w:600,fs:bw<76?11:12.5})+T(cx,base+17,'Door '+(i+1),{w:600,fs:12});x+=bw});
+  if(o.was)b+='<line x1="'+L+'" x2="'+(L+PW)+'" y1="'+Y(o.was).toFixed(1)+'" y2="'+Y(o.was).toFixed(1)+'" stroke="var(--mute)" stroke-dasharray="2 4"/>'+T(L+PW+5,Y(o.was)+10,'was '+o.was,{a:'start',fill:'var(--mute)',fs:11});
+  b+='<line x1="'+L+'" x2="'+(L+PW)+'" y1="'+Y(J).toFixed(1)+'" y2="'+Y(J).toFixed(1)+'" stroke="var(--acc)" stroke-width="2.5" stroke-dasharray="7 4"/>'+T(L+PW+5,Y(J)+(o.was?-2:4),'J = '+(Math.round(J*100)/100),{a:'start',fill:'var(--acc)',w:700,fs:12.5});
+  b+=T(L+PW/2,base+36,'width: probability π(a) · height: average reward',{fill:'var(--mute)',fs:11.5})+T(L+PW/2,base+54,o.note,{fill:'var(--mute)',fs:12});
+  return svg(w,base+62,b,o.aria)}
 const DC=['var(--c4)','var(--c2)','var(--c3)'];
 (function(){const el=$('pg-f2');if(!el)return;const cap=$('pg-f2c');const dd=P.doors,s=dd.sample;
   const exact={vals:dd.grad,color:'var(--ink)',sw:3.5};
   const steps=[
-    w=>doorsSVG(w,{sets:[{vals:[0,0,0],color:'var(--ink)',lab:false}],note:'J = 0.7: logits 0, each door 1/3',aria:'Three doors with probability 1/3 each'}),
+    w=>areaSVG(w,[0,0,0],{note:'θ = (0, 0, 0)',aria:'J as an area: three doors of width 1/3 and heights 0.4, 1.0 and 0.7; J = 0.7'}),
+    w=>areaSVG(w,[0,1,0],{was:.7,note:'θ = (0, 1, 0)',aria:'With theta 2 raised to 1, door 2 is wider and J rises to 0.81'}),
     w=>doorsSVG(w,{sets:[exact],note:'the true gradient ∂J/∂θ',aria:'The true gradient'}),
     w=>doorsSVG(w,{sets:[{vals:dd.grad,color:'var(--mute)',sw:2,op:.6,lab:false},{vals:s.est,color:'var(--acc)'}],pick:s.door-1,note:'door 2 paid '+f2(s.reward)+': estimate = '+f2(s.reward)+' × score',aria:'One try of door 2 and its estimate'}),
     w=>doorsSVG(w,{sets:dd.expected_per_door.map((v,i)=>({vals:v,color:DC[i],sw:2,op:.7,lab:false})).concat([exact]),note:'thin: each door\'s average estimate; thick: their average',aria:'The three doors\' average estimates and their average'})];
-  const caps=['Arrows will show each logit\'s update: up = more likely','Black: the true gradient (−0.1, +0.1, 0)','Blue: one try\'s estimate (−0.31, +0.62, −0.31); grey: the true gradient','Thin, by colour: the average estimate when door 1 (purple), 2 (orange) or 3 (green) is tried; black: their average'];
+  const caps=['Areas: probability × average reward; together they make J (dashed line)','Same heights, new widths: J rises from 0.7 to 0.81','Black arrows, one per logit: the true gradient (−0.1, +0.1, 0)','Blue: one try\'s estimate (−0.31, +0.62, −0.31); grey: the true gradient','Thin, by colour: the average estimate when door 1 (purple), 2 (orange) or 3 (green) is tried; black: their average'];
   const an=RD.anim({tab:TAB,card:'pg-f2k',ctl:'pg-f2n',n:steps.length,ms:5600,list:'sx-f2',label:'Step',draw:i=>{el.innerHTML=steps[i](Math.min(W(el),520));cap.textContent=caps[i]}});
   RD.onResize(()=>an.redraw(),TAB)})();
 (function(){const el=$('pg-f4');if(!el)return;const cap=$('pg-f4c');const dd=P.doors;
