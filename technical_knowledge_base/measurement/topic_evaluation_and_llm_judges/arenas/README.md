@@ -1,0 +1,5 @@
+# Arenas: from pairwise votes to ratings
+
+Lesson 8 of the evaluation course (new page, 2026-12-23). Not yet in `pages.json` or Notion: the lead adds both when it is published.
+
+Interactive page: `index.html`, built from `src/` (`bash src/build.sh`; see `src/README.md`). How a pile of "A or B?" votes becomes a leaderboard: win rates and their dependence on who met whom, the Bradley-Terry model by hand and as a logistic regression, online Elo and its dependence on vote order, bootstrap intervals on ratings and ranks, ties, style control (a length covariate), and best-of-N private testing as a selection effect, with the Leaderboard Illusion dispute and the arena's reply. The running example is robin's checkpoints from the LLM training course as players, judged pairwise by Claude (320 battles, lesson 6's prompt) and by the word rule (22,400 votes); MT-Bench's released human and GPT-4 votes are the real arena. Tabs: Reading (the lesson), Advanced (the likelihood and separation, the sandwich, Elo as SGD and K, the rule's full board, MT-Bench people against GPT-4, Davidson's tie model, style control and best-of-N in detail, reproduction), Further reading.

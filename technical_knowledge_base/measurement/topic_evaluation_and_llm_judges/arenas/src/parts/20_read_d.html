@@ -1,0 +1,50 @@
+<div class="s3sp"><div class="s3L">
+<section id="ar-lr">
+<h2><span class="num">3</span>Fitting Bradley-Terry by logistic regression: every player at once</h2>
+<div class="ev-def"><b>Bradley-Terry as a logistic regression</b>: write each strength as s<sub>i</sub> = e<sup>&theta;<sub>i</sub></sup>. Then s<sub>i</sub> / (s<sub>i</sub> + s<sub>j</sub>) = &sigma;(&theta;<sub>i</sub> &minus; &theta;<sub>j</sub>), where &sigma;(x) = 1 / (1 + e<sup>&minus;x</sup>) is the sigmoid. Each vote becomes one row with +1 in the first player's column and &minus;1 in the second's, the vote is the label, and the &theta;s are the weights.</div>
+<p><b>Three votes as rows.</b> The first three battles of robin-sft against robin-base, columns in the order robin-base, robin-sft, robin-dpo, robin-grpo, no-brake. The label y is 1 if the first player won, 0 if the second did, and 0.5 for a tie (half a win each, as section 6 discusses).</p>
+<div class="tw"><table class="ev-t ar-mat"><thead><tr><th>Battle</th><th>base</th><th>sft</th><th>dpo</th><th>grpo</th><th>no-brake</th><th>label y</th></tr></thead><tbody>
+<tr><td>request 0: robin-sft shown first, wins</td><td>&minus;1</td><td>+1</td><td>0</td><td>0</td><td>0</td><td>1</td></tr>
+<tr><td>request 1: robin-base shown first, loses</td><td>+1</td><td>&minus;1</td><td>0</td><td>0</td><td>0</td><td>0</td></tr>
+<tr><td>request 4: robin-base shown first, loses</td><td>+1</td><td>&minus;1</td><td>0</td><td>0</td><td>0</td><td>0</td></tr>
+</tbody></table></div>
+<p>The model's prediction for a row is &sigma;(row &middot; &theta;) = &sigma;(&theta;<sub>first</sub> &minus; &theta;<sub>second</sub>). There is no intercept: an intercept would be a bonus for being shown first, and Claude's battles were shown in random order (Claude chose the first story 157 times and the second 161, with 2 ties). Training minimises the same binary cross-entropy you use for a classifier; its minimum is the maximum-likelihood fit of section 2. <code>bt.py</code> adds a tiny ridge penalty the block omits (aside below).</p>
+<pre class="ev-code"><span class="c"># votes: (first, second, y) for all 320 battles; y = 1, 0 or 0.5</span>
+import math, torch
+idx = {p: k for k, p in enumerate(players)}
+X = torch.zeros(len(votes), len(players))      <span class="c"># one row per vote, one column per player</span>
+y = torch.zeros(len(votes))
+for r, (a, b, s) in enumerate(votes):
+    X[r, idx[a]], X[r, idx[b]], y[r] = 1.0, -1.0, s
+theta = torch.zeros(len(players), requires_grad=True)   <span class="c"># no intercept</span>
+opt = torch.optim.LBFGS([theta], max_iter=500, tolerance_grad=1e-10,
+                        line_search_fn="strong_wolfe")
+def closure():
+    opt.zero_grad()
+    loss = torch.nn.functional.binary_cross_entropy_with_logits(
+        X @ theta, y, reduction="sum")
+    loss.backward()
+    return loss
+opt.step(closure)
+R = 1500 + 400 / math.log(10) * (theta - theta[idx["robin-sft"]])
+<span class="c"># {'robin-base': 459.2, 'robin-sft': 1500.0, 'robin-dpo': 1546.1,</span>
+<span class="c">#  'robin-grpo': 1469.7, 'no-brake': 1022.3}</span></pre>
+<details class="ev-why"><summary>Why LBFGS, and what does bt.py add?</summary><p>LBFGS (quasi-Newton: it uses the loss's curvature) suits five weights and a smooth loss better than Adam, which would need a learning rate and many steps. <code>bt.py</code> uses Newton's method itself, plus a tiny ridge penalty (10<sup>&minus;6</sup> on each &theta;) that the printed block omits and that matters only for a player with no wins (section 5).</p></details>
+<p><b>The rating scale in &theta;.</b> One unit of &theta; is 400 / ln 10 = 173.7 rating points, so R<sub>i</sub> = 1500 + 173.7 &times; (&theta;<sub>i</sub> &minus; &theta;<sub>robin-sft</sub>). Subtracting robin-sft's &theta; is the anchor: adding the same number to every &theta; changes no prediction, so the fit needs one fixed point.</p>
+<p><b>All 320 votes.</b> robin-dpo 1546.1, robin-sft 1500, robin-grpo 1469.7, no-brake 1022.3, robin-base 459.2. This is Claude's board; only the top two swap against the win rates. Built up in three refits:</p>
+<ol>
+<li><b>The three players alone</b> (120 battles): section 2's 1503.9 and 1425.4, robin-dpo 4 points above robin-sft.</li>
+<li><b>Add no-brake's 80 battles:</b> robin-dpo 1546.4, robin-grpo 1470.1, a 46-point gap. robin-sft lost 5 of 40 to no-brake, robin-dpo and robin-grpo none of 20. That makes robin-sft look weaker, and with robin-sft pinned (section 2) it shows as every other rating rising.</li>
+<li><b>Add robin-base's 120 battles:</b> robin-dpo moves under half a point, to 1546.1; robin-sft's 60 wins over robin-base count for almost nothing.</li>
+</ol>
+<details class="ev-why"><summary>Why fit the three alone, not all five without robin-sft's battles against no-brake?</summary><p>That refit gives the three section 2's 1503.9 and 1425.4 too, but no-brake and robin-base, with no win or tie against the three to hold them, run off to minus infinity (lowering them always makes the votes more probable), as robin-base's lower bound does in section 5.</p></details>
+<details class="ev-why"><summary>How well does the fit predict each pair?</summary><div class="tw"><table class="ev-t"><thead><tr><th>Pair (first player's share)</th><th class="n">Battles</th><th class="n">Observed</th><th class="n">Predicted</th></tr></thead><tbody><tr><td>robin-base over robin-sft</td><td class="n">60</td><td class="n">0.000</td><td class="n">0.002</td></tr><tr><td>robin-base over robin-dpo</td><td class="n">20</td><td class="n">0.000</td><td class="n">0.002</td></tr><tr><td>robin-base over robin-grpo</td><td class="n">20</td><td class="n">0.000</td><td class="n">0.003</td></tr><tr><td>robin-base over no-brake</td><td class="n">20</td><td class="n">0.050</td><td class="n">0.038</td></tr><tr><td>robin-sft over robin-dpo</td><td class="n">20</td><td class="n">0.500</td><td class="n">0.434</td></tr><tr><td>robin-sft over robin-grpo</td><td class="n">20</td><td class="n">0.600</td><td class="n">0.544</td></tr><tr><td>robin-sft over no-brake</td><td class="n">40</td><td class="n">0.875</td><td class="n">0.940</td></tr><tr><td>robin-dpo over robin-grpo</td><td class="n">80</td><td class="n">0.613</td><td class="n">0.608</td></tr><tr><td>robin-dpo over no-brake</td><td class="n">20</td><td class="n">1.000</td><td class="n">0.953</td></tr><tr><td>robin-grpo over no-brake</td><td class="n">20</td><td class="n">1.000</td><td class="n">0.929</td></tr></tbody></table></div><p>Five strengths, one pinned, predict ten pairs. The largest misses are robin-grpo against no-brake (1.000 observed, 0.929 predicted, 20 battles), robin-sft against robin-dpo (0.500 against 0.434) and robin-sft against no-brake (0.875 against 0.940, 40 battles): the fit pulls each pair towards what the other pairs say about its two players.</p></details>
+<details class="ev-why"><summary>In an LLM: the same loss trains networks that score answers, and DPO</summary><p>The same loss trains a reward model, a network that scores an answer so that preferred answers score higher: for a preferred answer y<sub>w</sub> and a rejected one y<sub>l</sub> to the same prompt, minimise &minus;log &sigma;(r(y<sub>w</sub>) &minus; r(y<sub>l</sub>)), Bradley-Terry with the network's score r in place of a fixed &theta; per player. The LLM training course's {{Preference tuning|n:3c65c17b0d0d81d5bed7e608d4061c7a}} lesson builds it; DPO, which trained robin-dpo, puts &beta; times the policy's log-probability ratio against a reference model, &beta; log(&pi;(y|x) / &pi;<sub>ref</sub>(y|x)), in place of r, so it is this loss too. Lesson 9 asks what happens when a model is trained to win those votes.</p></details>
+<details class="ev-why"><summary>In your work: the same reversal on a real set of votes</summary><p>MT-Bench released 3,355 votes by experts and the paper's authors on six 2023 chat models (80 questions, two turns each). By win rate, GPT-3.5-turbo (0.652) edges Claude-v1 (0.650); Bradley-Terry puts Claude-v1 above, 1007.5 against 1000 (GPT-3.5-turbo pinned at 1000), because GPT-3.5-turbo met the weak Alpaca-13B 318 times and Claude-v1 163.</p></details>
+<p><b>The tempting wrong idea</b> is that each pair needs its own head-to-head comparison. The fit borrows strength across pairs: robin-sft's battles with no-brake inform robin-dpo's rating through robin-sft.</p>
+<div class="ev-recap"><span class="k">So far</span> Bradley-Terry is a logistic regression with one weight per player, fitted on all votes at once; on Claude's votes it puts robin-dpo first, where the win rates put robin-sft. <b>Next:</b> many leaderboards, chess's included, do not fit all votes at once; they update ratings one vote at a time. What does that change?</div>
+<p class="ev-src">Code: <code>src/lesson8/bt_torch.py</code> (the block plus loading the votes; CPU), equal to <code>bt.py</code>'s Newton solver within 0.04 points; fit check and design rows: <code>analyse.py</code> (<code>claude_fit_check</code>, <code>claude_design_rows</code>). MT-Bench: lmsys/mt_bench_human_judgments, split "human" (CC BY 4.0, read 2026-12-23), every vote, ties as half; <code>analyse.py</code> (<code>mtbench</code>).</p>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="card"><p class="ev-ttl">The win rates crown robin-sft; the ratings crown robin-dpo</p><div class="ev-fig" id="ar-lrf"></div><p class="ev-cap"><b>Left</b>: each player's win rate over its battles. <b>Right</b>: its Bradley-Terry rating from the same 320 votes, robin-sft pinned at 1500. Lines join the same player. robin-base's 459.2 is off the scale.</p></div>
+</div></div></div>
