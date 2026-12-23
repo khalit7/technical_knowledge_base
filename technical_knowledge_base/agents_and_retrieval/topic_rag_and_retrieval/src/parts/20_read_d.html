@@ -1,39 +1,60 @@
-<div class="s3sp"><div class="s3R"><div id="stg-who"></div></div><div class="s3L">
-<section id="rd-s5">
-<h2>5. Who decides what to read</h2>
-<p>Everything above is a fixed pipeline: the engineer decided in advance to search once, with the user's words, and to pass the top k on. <dfn>Naive RAG</dfn> embeds the question, takes the top k and generates; <dfn>advanced RAG</dfn> adds the designer's rewrite, hybrid, filter and rerank stages; <dfn>agentic retrieval</dfn> lets the model decide at run time, with search as a tool it may call zero or more times with queries it writes itself (the reason-then-act loop of ReAct; "deep research" products are the same loop with a budget of minutes). Moving the decision is the axis the remaining children differ on. The first four steps are measured on 200 two-hop HotpotQA questions (F1, the bars of Fig. 2); the last three answer other questions and have their own numbers.</p>
-<p class="sxh">Fig. 2: seven places the decision can live</p>
-<ol class="sx" id="sx-who">
-<li><b>The engineer, in advance: one search, top k.</b> Pays off when the answer is in one or two passages similar to the question. Top 5: 0.402 with Qwen3-1.7B, 0.490 with Qwen3-4B. One search finds the first hop and misses the second: with bge-small at least one gold paragraph is in the top 10 for 199 questions, both for 164. {{The retrieval pipeline|n:3c65c17b0d0d819899fde889e1e8b782}}.</li>
-<li><b>The model, at every step (agent loop).</b> Pays off on multi-hop and exploratory questions, with a model that can plan its next search; it wastes tokens on lookups a single search answers. With the 4B the loop pays: 0.574 against 0.490, +0.084 (paired 95% interval 0.022 to 0.144) for about 3 times the input tokens and seconds. With the 1.7B it does not: 0.411 against 0.402 at 3.3 times the tokens. Each call re-reads everything before it, so tokens grow quadratically with the number of searches. {{Agentic retrieval, long context and memory|n:3c65c17b0d0d8105a68cfb504ed4b0e8}}, sections 1 to 3.</li>
-<li><b>A router, once, before anything runs.</b> Pays off on traffic mixing questions that need different strategies, when the expensive path really is better on some. A one-line rule sending questions with a comparison word to the agent: 0.444 against 0.402 for always the pipeline (+0.042). {{Agentic retrieval, long context and memory|n:3c65c17b0d0d8105a68cfb504ed4b0e8}}, section 5.</li>
-<li><b>Nobody: everything in the window (long context).</b> Pays off for a small corpus read once or holistically. The question's own 10 paragraphs (always both gold ones): 0.456 (1.7B), 0.576 (4B); widened to 8,000 tokens of mostly distractors, 0.320 and 0.475 (the bars). Evidence in the middle of a long prompt is used worst. {{Agentic retrieval, long context and memory|n:3c65c17b0d0d8105a68cfb504ed4b0e8}}, section 8.</li>
-<li><b>The index: structure built before the question (GraphRAG).</b> Pays off on questions about the whole corpus ("main themes") or chains of entities, when the links are real. Published: global search judged more comprehensive than vector RAG's in 72 to 83% of comparisons; indexing the first corpus took 281 minutes with GPT-4-Turbo. For lookups, hybrid search with a reranker is cheaper and at least as good. {{GraphRAG and structured retrieval|n:3f85c17b0d0d81e2bb4cdbb749e48a5a}}.</li>
-<li><b>The database: the data is already a table (text-to-SQL).</b> Pays off on counts, joins and aggregates over every row. The model writes SQL; retrieval moves to the schema: with 5 retrieved tables Qwen3-1.7B gets 56 of 100 Spider questions right, from the question alone 2. {{GraphRAG and structured retrieval|n:3f85c17b0d0d81e2bb4cdbb749e48a5a}}, section 10.</li>
-<li><b>The agent's own history (memory).</b> Pays off for agents that run for hours or across sessions. Retrieval turned inward: the corpus is the agent's own past; deciding what to write, update and expire is the hard part. {{Context engineering|n:3f15c17b0d0d811292cee46514370431}}; {{Agentic retrieval, long context and memory|n:3c65c17b0d0d8105a68cfb504ed4b0e8}}, section 9.</li>
+<div class="s3sp"><div class="s3L">
+<section id="l0-out">
+<h2><span class="num">5</span>Facts outside the weights: what if the model cannot know?</h2>
+<p class="l0-def"><b>A fact is outside the weights</b> when no training text held it: it is private, or newer than the model.</p>
+<p>SciFact comes from published papers, and wren's memory probably holds some of that science (section 3). So its scores mix what wren remembers with what it reads. To see reading alone, we need facts that no model can have. So we made some up.</p>
+<p><b>Norvane does not exist.</b> We invented this company and 20 notes of its handbook, such as "The Corvit pump moves 34 litres of water a minute at full speed." No model can have read them. Then we asked wren one question for each note, first from memory, then with the three notes that the search found.</p>
+<div class="tw"><table class="l0-t l0-num">
+<tr><th>20 questions about Norvane</th><th>right</th><th>says it does not know</th><th>states something else</th></tr>
+<tr><td>From memory</td><td>0</td><td>6</td><td>14</td></tr>
+<tr><td>With three notes</td><td>20</td><td>0</td><td>0</td></tr>
+</table></div>
+<p>Fourteen times out of twenty, wren made something up (13 plainly; once it was vague). The spare parts are "in Shanghai" (the note says Aarhus). The canteen is "on the ground floor" (the fourth).</p>
+<p><b>Then the same as claims.</b> For each note we wrote one claim that agrees with it and one that does not, 40 in all, and asked for a verdict as before. "Always Supported" gets exactly 20 of them.</p>
+<ul>
+<li>From memory, wren abstains on all 40.</li>
+<li>With the notes, it is right on 37 of 40.</li>
+</ul>
+<p><b>Why did it invent answers to the questions, and abstain on the claims?</b> The claim prompt offers "Unable to answer". The question prompt offers nothing of the kind. So we added one sentence to the question: <i>If you do not know, say "I do not know".</i> Now wren declined all 20. It knew as little as before, but this time it said so. (We did not test whether the sentence also makes wren decline things that it does know.)</p>
+<details class="l0-chk"><summary>Check yourself (optional): a score of 20 from nothing</summary>
+<p>We took the right note out of the library, so that wren got three notes about other things, and made it choose "Supported" or "Contradicted" for the 40 claims. It was right on 20. Does it know half of the handbook?</p>
+<details><summary>Show the answer</summary><p>No. It said "Contradicted" to all 40, and by design 20 claims are contradicted. Always "Contradicted" gets 20 too. Compare a score with the baseline before you believe it.</p></details></details>
+<details class="l0-why"><summary>Is this test too easy?</summary><p>For the search, yes. There are only 20 notes, and our claims and questions reuse the notes' words, so the right note was always among the three. A real library is larger, and people ask in their own words. The test shows what a passage does once it is found, and not how hard finding is.</p></details>
+<div class="l0-recap"><div class="k">So far</div><p>On facts that wren cannot have, the passage is everything: 0 against 20. <b>Next:</b> if the facts are the problem, why not train them in?</p></div>
+<p class="l0-src">Notes: src/lesson0/invented.py. Every answer: out/invented.json.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l0-ttl">One question, one invented answer, one read answer</div>
+<div class="l0-qa qu"><span class="k">The question</span>How many litres of water a minute does Norvane's Corvit pump move at full speed?</div>
+<div class="l0-qa no"><span class="k">wren, from memory</span>Norvane's Corvit pump moves <mark>250 litres</mark> of water per minute at full speed.</div>
+<div class="l0-arr">the search puts three notes into the prompt; the first is this one</div>
+<div class="l0-qa"><span class="k">Norvane handbook, pump (made up by us)</span>The Corvit pump moves <mark>34 litres</mark> of water a minute at full speed.</div>
+<div class="l0-qa ok"><span class="k">wren, with the three notes</span>The Corvit pump moves <mark>34 litres</mark> of water a minute at full speed.</div>
+<p class="l0-cap">Both answers sound equally sure.</p>
+</div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="l0-lib">
+<h2><span class="num">6</span>The library: why not train the facts into the model?</h2>
+<p class="l0-def"><b>The library</b> is the collection of texts that the search may use. With RAG, the facts live there and not in the weights.</p>
+<p>Facts change, so we changed the handbook. In each of the 20 notes we replaced one value (70 degrees became 55) and asked the same 40 claims again. The claim that says 70 was supported, and is now contradicted. The claim that says 55 was contradicted, and is now supported. We changed every note in this way, so all 40 known verdicts have turned round. (Always "Supported" still gets 20.) wren is right on 39, against 37 before.</p>
+<p>A library makes three things cheap that training does not:</p>
+<ol class="l0-path">
+<li><b>Facts that change.</b> Edit one text, and the next answer uses it. To change the weights you must train again, and test that nothing else moved.</li>
+<li><b>Private facts.</b> The text stays in your library. You can delete it, or decide who may see it. What is in the weights is there for everyone who uses the model.</li>
+<li><b>A source to check.</b> You know which passages were in the prompt, so a reader or a program can compare the answer with them.</li>
 </ol>
-<p>Why long context does not replace retrieval: every query pays for every token. With illustrative prices of $3 per million input tokens, $0.30 cached and $15 output, a 1-million-token corpus, a 500-token question and a 500-token answer, RAG with 10 chunks of 400 tokens costs $0.021; the whole corpus in the window $3.009 uncached (143 times) and $0.309 cached (15 times) <span class="der">derived</span>. Prefill alone takes seconds (Qwen3-1.7B needs 9.3 s for 7,611 prompt tokens here). Long context wins for a small corpus read once; retrieval wins on cost, latency, scale beyond the window and per-user access control, and the two compose: retrieve, then read generously. The shape transfers to frontier models (loops pay only when the model can plan searches); the absolute F1 of small local models does not. KV-cache sizing and effective context are {{Long context|n:3fd5c17b0d0d81059ee1ce20c0326dc5}}.</p>
+<p><b>Does training facts in work at all?</b> Worse than you might expect. In one study a model with 7 billion parameters answered multiple-choice questions about events newer than itself. Guessing gets about 25%. As it was, the model got 48% right, some of it perhaps by reasoning. After more training on articles about the events, it got 50%. When it could search those articles instead, 88%. (The questions were written from the same articles, which makes it easy for the search.)</p>
+<p>Training is still the right tool for <i>behaviour</i>: a format, a tone, a skill. Train how the model should work, and look up what it should know.</p>
+<details class="l0-why"><summary>Why did more training teach so few facts?</summary><p>Probably for the reason in section 1: one text moves the weights very little, and it takes many repetitions. In that study, training on ten rewritten versions of the articles did better than training on the articles alone, 59% against 50%, and still far below 88%. Doing both, training on the articles and searching them, gave 81%: less than the search alone. A second study found that facts which are new to a model are learnt more slowly than facts it already knows, and that a model which does learn them starts to make up more answers elsewhere.</p></details>
+<div class="l0-recap"><div class="k">So far</div><p>Edit a text, and the answer follows, whether the text is true or not. <b>Next:</b> what goes wrong.</p></div>
+<p class="l0-src">The changed notes: src/lesson0/runs.py, "note changed". Current events with Mistral 7B: Ovadia et al. 2023, arXiv 2312.05934, the examples it prints have four answers each, hence 25%; appendix C for the reasoning; Table 2 (0.481, 0.504, 0.588, 0.875; both: 0.810). New facts: Gekhman et al. 2024, arXiv 2405.05904.</p>
 </section>
-</div></div>
-
-<section id="rd-s6">
-<h2>6. After launch</h2>
-<p>Once users arrive the system is judged on what no notebook evaluation measures, and every fix that holds lives in the index and the search, not the prompt. One line each; {{RAG in production|n:3f85c17b0d0d81aa9ba9c0ceac9e28c1}} owns them all.</p>
-<div class="tw"><table>
-<thead><tr><th>Concern</th><th>The lesson, measured</th></tr></thead>
-<tbody>
-<tr><td><b>Freshness</b></td><td>The lag from a source change to a searchable chunk is a sum (detect, queue, parse, embed, write, visible), and the slowest term is usually not the one people tune. How documents are chunked decides what a revision costs: on ten revised arXiv papers whose revisions changed 15.0% of the words, fixed 200-word windows re-embedded 75.8% of the words, structure-aware chunks 49.2%.</td></tr>
-<tr><td><b>Model upgrades</b></td><td>The vectors of two models cannot share an index even at the same dimension: halfway through a backfill from MiniLM to bge-small, nDCG@10 falls to 0.374 to 0.379 from 0.645 and 0.713. Build the new index beside the old one, then switch.</td></tr>
-<tr><td><b>Access and tenants</b></td><td>Filter by tenant and permission inside the search (section 1), then check the engine's plans: with prepared statements PostgreSQL reused one generic HNSW plan across users and a user allowed 2.1% of the corpus got 0.96 rows of 10.</td></tr>
-<tr><td><b>Latency</b></td><td>Time the whole request, under the real sharing of hardware: embedding the query took 49 ms alone and 428 ms inside the full request, because three models share one GPU; the whole request 2,981 ms, of which 2,114 ms the generator's first token.</td></tr>
-<tr><td><b>Caches</b></td><td>A prompt (prefix) cache is safe and large (4,149 ms for the first call, 73 ms after); a semantic answer cache breaks on near-duplicates with opposite meanings: at a threshold of 0.95, 57% of hits returned the opposite claim's answer.</td></tr>
-<tr><td><b>Cost</b></td><td>$0.0012 per query at list prices for a hosted stack (1 million queries a month), generation 62% and reranking 36%: the reranker reads 30 passages where the generator reads 5.</td></tr>
-<tr><td><b>Injection</b></td><td>Retrieved text is read as text: an instruction planted in a public document was followed in 6 of 6 cases with a plain prompt. Defences are {{Agent security|n:3f15c17b0d0d81ad9fb7d1dd74217335}}'s.</td></tr>
-</tbody></table></div>
-</section>
-
-<section id="rd-s7">
-<h2>7. The tools</h2>
-<p>A retrieval system is a stack of separate choices: a parser, a framework or your own code to chunk and wire the steps, an embedding model, an ANN index inside a vector store (or a library such as FAISS), a keyword engine, a reranker and an evaluation tool. A vector store wraps an index with storage, metadata and filtering. The {{Tool map|#t-map}} is a dated atlas of each layer (owner, licence, latest release, status, the algorithm it actually runs, when to choose it), a "which store" chooser and a timeline. Its measured lesson: <b>the defaults differ more than the algorithms</b>. Given the same SciFact bge-small vectors and nothing changed, hnswlib (ef 10) returns 0.876 of the exact top 10, FAISS IVF (nprobe 1) 0.420, LanceDB's default IVF_PQ index about 0.59, Chroma 0.996 to 0.998, and Qdrant's local mode and Milvus Lite 1.000 because they never build an index; one knob each recovers nearly everything. Framework defaults bite the same way: LlamaIndex returns 2 chunks unless told otherwise, and LangChain's text splitter cuts 4,000 characters while MiniLM reads only its first 256 tokens.</p>
-<p>In one line each: pgvector when the data already lives in PostgreSQL and fits one server; Qdrant, Weaviate or Milvus as dedicated engines with in-graph filtering and built-in hybrid search; Elasticsearch or OpenSearch when BM25 is already there; FAISS as a library for experiments and exact baselines; a managed service when nobody can operate a database. For models, shortlist open ones you can measure locally (Qwen3-Embedding, bge, gte) against hosted ones (OpenAI, Gemini, Voyage, Cohere) on your own golden set; for evaluation, ranx or pytrec_eval for retrieval metrics, and RAGAS, DeepEval or TruLens for judged ones, by way of {{Evaluating RAG: retrieval, faithfulness and the answer|n:3ef5c17b0d0d8194a914d1843ee26f13}}.</p>
-</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l0-ttl">Change the note, and the verdict turns round</div>
+<div class="l0-qa qu"><span class="k">The claim, the same both times</span>The sample freezer in Norvane's room B12 is kept at minus 70 degrees Celsius.</div>
+<div class="l0-qa"><span class="k">The note, as first written</span>The sample freezer in room B12 is kept at minus <mark>70</mark> degrees Celsius.</div>
+<div class="l0-qa ok"><span class="k">wren</span><b>Supported.</b> The claim is supported by passage 1 ...</div>
+<div class="l0-arr">we edit one word of the library; the model stays the same</div>
+<div class="l0-qa"><span class="k">The note, changed</span>The sample freezer in room B12 is kept at minus <mark>55</mark> degrees Celsius.</div>
+<div class="l0-qa ok"><span class="k">wren</span><b>Contradicted.</b> Passage 1 states that the sample freezer in room B12 is kept at minus 55 degrees Celsius ...</div>
+</div></div></div></div>

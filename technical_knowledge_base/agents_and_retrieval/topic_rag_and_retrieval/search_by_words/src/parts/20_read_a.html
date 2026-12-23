@@ -1,0 +1,87 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="sw-nav">
+<a href="#sw-start">Start</a><a href="#sw-scan">1 Reading everything</a><a href="#sw-tok">2 Search tokens</a><a href="#sw-inv">3 The inverted index</a><a href="#sw-ask">4 Answering a claim</a><a href="#sw-idf">5 Rare words</a><a href="#sw-tf">6 Repeats</a><a href="#sw-len">7 Length</a><a href="#sw-bm">8 BM25</a><a href="#sw-knob">The two knobs</a><a href="#sw-lib">9 The full library</a><a href="#sw-miss">10 Where words fail</a><a href="#sw-end">Summary</a>
+</nav>
+
+<section id="sw-start">
+<h2>Which three of 5,183?</h2>
+<p><b>Where we are.</b> wren is a language model with one job: it reads a scientific claim and says whether it is supported or contradicted. Lesson 0 put passages in front of it, so that it could answer from a source and not only from memory. It did not say who finds those passages.</p>
+<p><b>The problem.</b> wren has a library of 5,183 <b>abstracts</b>, the short summaries that stand at the top of scientific papers. It reads three of them before it answers. A claim comes in:</p>
+<div id="sw-c0"><p>"The risk of male prisoners harming themselves is ten times that of female prisoners."</p></div>
+<p>One of the 5,183 abstracts is about exactly this. <b>How do you find it without reading them all?</b></p>
+<p>This lesson uses the oldest answer that still works: look for the words of the claim. We work it out first on a <b>tiny library</b>, eight passages of one sentence each, where you can check every number by hand. Then we run the same thing on all 5,183.</p>
+<p><b>At the end you can</b> build a word search engine in 20 lines of Python, say why each part of its scoring formula is there, and predict which claims it will fail on.</p>
+<nav class="sw-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#sw-tok">Search tokens</a></li><li><a href="#sw-inv">The inverted index</a></li><li><a href="#sw-ask">Answering from the index</a></li><li><a href="#sw-idf">Inverse document frequency (idf)</a></li><li><a href="#sw-tf">Term frequency saturation (k1)</a></li><li><a href="#sw-len">Length normalisation (b)</a></li><li><a href="#sw-bm">BM25</a></li><li><a href="#sw-miss">Vocabulary mismatch</a></li></ol></nav>
+<p class="small">You need: lesson 0, {{Topic: rag-and-retrieval|n:3c65c17b0d0d81b89145c37dfe8a3b0b}}. "Check yourself" and "Why?" boxes are optional. Page-long texts and single sentences are both called <b>passages</b> here: whatever the engine finds and hands over as one piece.</p>
+</section>
+
+<section id="sw-scan">
+<h2><span class="num">1</span>Reading everything, for every claim</h2>
+<p>Start with the plain way, because it works. Take the claim's words. Go through all 5,183 abstracts, and in each one count how many of those words it contains. Hand over the three with the highest counts.</p>
+<p>What does that cost? The library has 1,167,322 words. Our computer needs about 0.17 seconds to go through them for one claim (rough, plain Python). A library a thousand times larger would take almost three minutes, <i>for each claim</i>.</p>
+<p>Most of this work is wasted. The abstracts do not change, yet we cut the same words apart again for each claim. And almost all of it finds nothing: "prisoners", in one form or another, stands in 7 of the 5,183 abstracts, and to learn that we opened all the others too.</p>
+<p>So: do the work once, before the first claim arrives, and store for each word which abstracts contain it. First we have to settle a smaller question. The claim says "prisoners", a passage may say "prison". Is that the same word?</p>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="sw-tok">
+<h2><span class="num">2</span>Search tokens: what counts as a word</h2>
+<p class="sw-def"><b>Search token</b>: one piece of text that the engine treats as a word. Two texts can only meet if they contain exactly the same token.</p>
+<p>A computer compares letters. "Prisoners" and "prison" are different strings, and so are "Self" and "self". So every text first goes through a fixed cutting rule. wren's has four steps:</p>
+<ol>
+<li><b>Lower case.</b> "Self" becomes "self".</li>
+<li><b>Cut</b> at everything that is not a to z or 0 to 9. "Self-harm" becomes "self" and "harm".</li>
+<li><b>Drop stop words</b>: 33 short words such as "the", "of", "in", "is". Most of them are very common, so they say little about which text you want.</li>
+<li><b>Stem</b>: cut off endings by rule, so that different forms of a word meet. "prisoners" becomes "prison", "rates" becomes "rate". What is left is called the <b>stem</b>. It need not be a real word ("female" becomes "femal"), as long as it always comes out the same.</li>
+</ol>
+<p><b>The claim goes through the same rule as the passages.</b> Otherwise "prisoners" in the claim would never meet "prison" in the index.</p>
+<p class="small">These are not the tokens that a language model reads ({{Tokens|n:3c65c17b0d0d817187bcd94a1b0f15ea}}). In this lesson "word" means search token from here on.</p>
+<p><b>Each step also loses something.</b> These are real cases from wren's claims and library:</p>
+<div class="tw"><table class="sw-t"><thead><tr><th>step</th><th>what it loses</th></tr></thead><tbody>
+<tr><td>lower case</td><td>"AIDS" and "aids" become the same word.</td></tr>
+<tr><td>cut</td><td>"BCL-2", a gene, becomes <span class="sw-nm">bcl</span> and <span class="sw-nm">2</span>. A claim that spells it "Bcl2" gives <span class="sw-nm">bcl2</span>, and the two never meet: in the results, sorted best first, the right abstract comes 72nd. Spell the claim with "BCL-2", and it comes 2nd.</td></tr>
+<tr><td>cut, again</td><td>Greek letters are not a to z. "TGF-β" and "TGF-α", two proteins, both become <span class="sw-nm">tgf</span>. 582 of the 5,183 abstracts have letters outside a to z.</td></tr>
+<tr><td>stop words</td><td>"no" and "not" are on the list. "CHEK2 is <b>not</b> associated with breast cancer" and "CHEK2 is associated with breast cancer" become exactly the same search.</td></tr>
+<tr><td>stem, too much</td><td>"organ", "organic", "organism" and "organization" all become <span class="sw-nm">organ</span>.</td></tr>
+<tr><td>stem, too little</td><td>"environment" becomes <span class="sw-nm">environ</span>, but "environmental" becomes <span class="sw-nm">environment</span>. They do not meet. (Remember this one: it comes back in section 10.)</td></tr>
+</tbody></table></div>
+<p>No rule is perfect. If your texts are full of product numbers, gene names or error codes, look first at what your engine does to them.</p>
+<div class="sw-chk"><b>Check yourself.</b> A claim says "birth weight". A passage says "birthweight". Do they meet?<details><summary>Answer</summary><p>No. The claim gives two tokens, <span class="sw-nm">birth</span> and <span class="sw-nm">weight</span>; the passage gives one, <span class="sw-nm">birthweight</span>. No stemming rule joins words across a space. This is a real pair from the tiny library, and it will cost us the right answer in section 8.</p></details></div>
+<p class="sw-src">The stemming rule is Porter's (1980), as in the NLTK library; the stop words are the 33 of Lucene, the search library inside Elasticsearch. Ranks: <code>src/runs/measure.py</code>.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sw-ttl">One passage goes through the four steps</div>
+<div class="sw-fig" id="sw-tkf"><p>"Self-harm rates were more than ten times higher in female prisoners than in male inmates."</p></div>
+<p class="sw-cap">Blue: changed in this step. Struck out: dropped. The cut at the hyphen makes sixteen words of fifteen; fourteen tokens are left.</p>
+<div class="sw-ttl" style="margin-top:22px">What the claim and this passage share</div>
+<div class="sw-fig" id="sw-tkp"></div>
+<p class="sw-cap">Gold: words whose token is also in the claim. <b>jail</b> is only our name for this passage. "Marked for this claim" means: the claim cites the abstract that this sentence comes from.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="sw-bd">
+<div class="sw-ttl">Eight passages become one index</div>
+<div class="an-ctl" id="sw-bdk"></div>
+<div class="sw-fig" id="sw-bdf"></div>
+<p class="sw-cap">One box per word, with its list. ×3: three times in that passage; no number: once. Blue: added in this step. The words that will have more than one passage stand first; a real index is simply sorted by word.</p>
+</div></div></div><div class="s3L">
+<section id="sw-inv">
+<h2><span class="num">3</span>The inverted index: from a word to its passages</h2>
+<p class="sw-def"><b>Inverted index</b>: for every word, the list of passages that contain it, and how often it stands in each. The list of one word is its <b>postings list</b>; one line in it, such as "needs, 3 times", is an <b>entry</b>.</p>
+<p>A passage tells you which words it contains. A search asks the other way round: which passages contain this word? So we turn the list around once, and keep the result; that is why it is called inverted. The index at the back of a book does the same: you look up a word and get page numbers.</p>
+<p>Here is the whole thing, built for the tiny library. Its eight passages have names, so that we can talk about them: <span class="sw-nm">jail</span>, <span class="sw-nm">needs</span>, <span class="sw-nm">men</span>, <span class="sw-nm">newborn</span>, <span class="sw-nm">placenta</span>, <span class="sw-nm">menopause</span>, <span class="sw-nm">twins</span> and <span class="sw-nm">gut</span>. (Only the sentences go in, not the titles of their papers.)</p>
+<details class="sw-why"><summary>The eight passages, in full</summary><ul><li><span class="sw-nm">jail</span> (14 tokens): "Self-harm rates were more than ten times higher in female prisoners than in male inmates."</li><li><span class="sw-nm">needs</span> (11 tokens): "Women prisoners and older prisoners have needs which are distinct from other prisoners."</li><li><span class="sw-nm">men</span> (11 tokens): "Men had a much higher rate of completed suicide using more lethal methods."</li><li><span class="sw-nm">newborn</span> (11 tokens): "The majority of studies identified a positive link between birthweight and premenopausal, but not postmenopausal, breast cancer."</li><li><span class="sw-nm">placenta</span> (8 tokens): "Placental weight is positively associated with maternal risk of breast cancer."</li><li><span class="sw-nm">menopause</span> (11 tokens): "However, before menopause increased body weight is inversely related to breast cancer risk."</li><li><span class="sw-nm">twins</span> (14 tokens): "We conclude that genetic influences on body-mass index are substantial, whereas the childhood environment has little or no influence."</li><li><span class="sw-nm">gut</span> (16 tokens): "Environmental factors and host genetics interact to control the gut microbiota, which may have a role in the development of obesity and insulin resistance."</li></ul></details>
+<ol class="sx" id="sx-swbd">
+<li><b>The start.</b> Eight passages, and an empty index. The dashed boxes are the 77 places that will be filled.</li>
+<li><b>Take the first passage, jail.</b> Cut it by the four steps: 14 tokens.</li>
+<li><b>Write its words into the index.</b> Each word gets a list with one entry, "jail". The word "than" stands twice in the passage, so its entry says ×2. Also note the length: 14.</li>
+<li><b>The second passage, needs.</b> Its word "prison" already has a list, so that list gets a second entry. It stands three times in this passage: ×3.</li>
+<li><b>men, newborn, placenta and menopause</b> go in the same way. Now "breast" and "cancer" have three entries each.</li>
+<li><b>twins and gut.</b> Done: 96 tokens became 77 words with 92 entries. Most words, 64 of 77, stand in only one passage.</li>
+<li><b>Two more things are kept:</b> the length of each passage, and their average, which is exactly 12. Section 7 needs them.</li>
+</ol>
+<p><b>What is stored, and what is not.</b> An entry holds two things: which passage, and how often. The order of the words is gone, and so are the stop words and the endings. So the texts themselves are kept beside the index, because wren has to read them in the end.</p>
+<p><b>On wren's library</b> the same code makes an index of 26,142 words with 512,968 entries, in about a quarter of a second (rough). Half of the words, 13,044, stand in a single abstract. (There, title and abstract go in together, as one text.)</p>
+<p class="small">How a database stores such lists on disk, keeps them small and updates them is the subject of {{Search and vector databases|n:3ef5c17b0d0d815eb4caef9b4cd4d732}}.</p>
+</section>
+</div></div>

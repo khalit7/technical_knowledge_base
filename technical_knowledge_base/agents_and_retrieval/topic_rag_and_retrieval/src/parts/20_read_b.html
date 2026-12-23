@@ -1,38 +1,44 @@
-<section id="rd-s1">
-<h2>1. Why retrieve at all</h2>
-<p>A language model's weights hold a compressed, lossy memory of its training text (its <dfn>parametric memory</dfn>): frozen at a cutoff date, with no record of where any fact came from. Its context window is different: whatever text is placed in the prompt is read now, exactly, and can be quoted. Retrieval moves knowledge from the first place to the second, and that buys four things, each measured in this topic:</p>
-<div class="tw"><table>
-<thead><tr><th>What retrieval buys</th><th>Measured here</th><th>Owner</th></tr></thead>
-<tbody>
-<tr><td><b>Grounding</b></td><td>Closed book, Qwen3-1.7B gets the SciFact label right on 45 of 188 claims and has nothing to cite; with the gold abstracts in the prompt it gets 112 right and cites them <span class="meas">measured</span>.</td><td>{{The retrieval pipeline|n:3c65c17b0d0d819899fde889e1e8b782}}, section 9</td></tr>
-<tr><td><b>Updating</b></td><td>New knowledge means re-indexing documents, not retraining weights; not free (refresh intervals, deleted text that survives in index files, re-embedding on a model change).</td><td>{{RAG in production|n:3f85c17b0d0d81aa9ba9c0ceac9e28c1}}, sections 2 to 4</td></tr>
-<tr><td><b>Citing</b></td><td>The system knows which passages it put in the prompt, so it can show them, and a checker can verify that the answer cites one of them, as the SciFact check of the figure above does.</td><td>{{The retrieval pipeline|n:3c65c17b0d0d819899fde889e1e8b782}}, section 8</td></tr>
-<tr><td><b>Access control</b></td><td>Only retrieval can give each user a different view of the same corpus, and only at retrieval: with a restricted document in the prompt and a system prompt forbidding it, Qwen3-1.7B revealed the restricted fact in 17 of 18 answers; with the document filtered out at retrieval, 0 of 18. A rule in the prompt is not a security boundary.</td><td>{{RAG in production|n:3f85c17b0d0d81aa9ba9c0ceac9e28c1}}, section 5</td></tr>
-</tbody></table></div>
-<p>Why not fine-tune the facts in instead? Fine-tuning changes how a model behaves but is a poor way to add facts: it cannot be updated per document, cannot cite, cannot give two users different views, and still hallucinates on what it saw once. The two combine: fine-tune for format and domain style, retrieve for facts.</p>
-<details class="dp"><summary>The corpus can matter more than the model (a vendor case, and why its number says little)</summary><div>
-<p>The old version of this page quoted OpenAI's Astra for Law (September 2026): GPT-6 Astra plus a legal index of more than 230 million URLs built on CourtListener, 54% against 38.7% for the same model with ordinary web search on the Vals AI Legal Research Bench <span class="vend">vendor</span>. The lesson stands, with two corrections from the Topic: benchmarks page's check (read 2026-10-04): the product also adds legal instructions and was scored on OpenAI's private validation set, so the index's own effect is not isolated; and Vals AI's public leaderboard lists GPT-6 Astra at 39.42% with its standard tooling. So a retrieval-sensitive score quoted without its index carries little information, and a vendor's own split of the gain is a claim, not a measurement.</p>
-</div></details>
+<div class="s3sp"><div class="s3L">
+<section id="l0-mem">
+<h2><span class="num">1</span>Parametric memory: what does a model answer with nothing to read?</h2>
+<p class="l0-def"><b>Parametric memory</b> is what a model has kept from its training text. It sits in the weights (the model's parameters), so nobody can open it and read it like a page.</p>
+<p>The card shows everything wren gets. There is no text about prisons, so whatever it says must come from the weights. (The claim is from <b>SciFact</b>, a public collection of scientific claims that trained readers checked against studies.)</p>
+<p>It says "Unable to answer", one of the three beginnings that we offered. Section 4 asks whether that means anything.</p>
+<p><b>Why does it not know?</b> The study exists, and wren may even have met it in training. But training does not file texts away. Each training step moves the weights a little towards predicting the next word of some text. What thousands of texts repeat leaves a strong trace. What stands in one paper usually leaves little.</p>
+<p>This has been measured: a model with 176 billion parameters answered about 25% of questions correctly when some 10 training documents spoke about the fact, and more than 55% when some 10,000 did.</p>
+<p><b>The tempting wrong idea</b> is that you can hear it: a sure, fluent answer means that the model knows. It does not. The same weights write the sentence whether the trace is strong or weak. Here is wren on the same claim when "Unable to answer" is not allowed:</p>
+<div class="l0-qa no"><span class="k">wren, from memory, must choose</span>"Supported. Studies have shown that male prisoners are at a higher risk of self-harm compared to female prisoners, often indicating a factor of about ten times greater risk."</div>
+<p>Fluent, with "studies have shown", and wrong. An answer from memory also gives you nothing to check: it cannot say which text it came from.</p>
+<div class="l0-recap"><div class="k">So far</div><p>From memory, a model has strong traces of common facts, weak traces of rare ones, and no source for either. <b>Next:</b> we give it something to read.</p></div>
+<p class="l0-src">The claim is number 1270 of SciFact (Wadden et al. 2020). wren's answers: src/world/out/tiny_models.json; the one where it must choose: src/lesson0/out/l0.json. The 25% and 55%: Kandpal et al. 2023, arXiv 2211.08411, for the model BLOOM-176B on short factual questions.</p>
 </section>
-
-<section id="rd-s2">
-<h2>2. Four ways to score a passage, and hybrids of them</h2>
-<p>Every scorer trades the same two things: how much it can compute about a document before the query exists (so it can scan the whole corpus), against how much the query and the document meet (so it can judge relevance). The first stage needs the left end; a reranker sits at the right end.</p>
-<div class="tw"><table>
-<thead><tr><th>Scorer</th><th>Stored per SciFact abstract</th><th>Work per candidate at query time</th><th class="num">SciFact nDCG@10</th><th>Owner</th></tr></thead>
-<tbody>
-<tr><td><b>BM25</b> (words)</td><td>term counts in postings lists</td><td>a sum over shared terms; 0.25 ms a query, no model</td><td class="num">0.679</td><td>{{The retrieval pipeline|n:3c65c17b0d0d819899fde889e1e8b782}}, 2</td></tr>
-<tr><td><b>Learned sparse</b> (SPLADE)</td><td>about 239 weighted vocabulary terms</td><td>a sum over shared terms</td><td class="num">0.708<span class="own">in-domain</span></td><td>{{Rerankers and late interaction|n:3f85c17b0d0d813fba53fc883f8a2c8f}}, 10</td></tr>
-<tr><td><b>Bi-encoder</b> (dense vectors)</td><td>1 vector, 4,096 bytes (Qwen3-Embedding)</td><td>one dot product (49 ms to embed the query)</td><td class="num">0.700<span class="own">gte-modernbert 0.767, MiniLM 0.645</span></td><td>{{Embedding models|n:3c65c17b0d0d81508f99e1fa78c2bb41}}</td></tr>
-<tr><td><b>Late interaction</b> (ColBERT)</td><td>236 token vectors of 96, 45,245 bytes</td><td>MaxSim, about 1.4 MFLOP</td><td class="num">0.743<span class="own">0.758 reranking</span></td><td>{{Rerankers and late interaction|n:3f85c17b0d0d813fba53fc883f8a2c8f}}, 8</td></tr>
-<tr><td><b>Cross-encoder</b> (reranker)</td><td>nothing</td><td>a full forward pass: 8.9 GFLOP (MiniLM) to 416 (Qwen3-Reranker)</td><td class="num">0.782<span class="own">reranking the hybrid top 20</span></td><td>{{Rerankers and late interaction|n:3f85c17b0d0d813fba53fc883f8a2c8f}}, 2 to 5</td></tr>
-<tr><td><b>Hybrid</b> (BM25 + Qwen3-Embedding, RRF)</td><td>both indexes</td><td>two searches, then fusion by rank</td><td class="num">0.724</td><td>{{The retrieval pipeline|n:3c65c17b0d0d819899fde889e1e8b782}}, 4</td></tr>
-</tbody></table></div>
-<p class="small mute">300 SciFact test claims, exact search, deterministic <span class="meas">measured</span> (the learned-sparse row by the retrieval pipeline page on the same data). Vectors are compared by cosine, dot product or L2 distance; on normalised vectors all three give the same order, so normalise once at write time.</p>
-<p>Three distinctions only show across the children:</p>
-<ul>
-<li><b>Words and vectors miss different things.</b> BM25 finds exact names (identifiers, gene names, error codes) and fails on paraphrase: an abstract that says "lowers LDL" never matches "decrease cholesterol"; embeddings find the paraphrase. So hybrid search is the default first stage, but it is not always better: equal-weight RRF helps a dense model about as good as BM25 that disagrees with it (MiniLM 0.645 to 0.713, Qwen3-Embedding 0.700 to 0.724) and hurts the two that clearly beat BM25 (gte-modernbert 0.767 to 0.763, ColBERT-small 0.743 to 0.731): equal weight gives the weaker list the same say. A weight chosen on SciFact's training claims (z-score fusion) reaches 0.739 for Qwen3; picking it on the test claims would claim 0.744, a leak.</li>
-<li><b>A reranker helps only when it is stronger than the first stage.</b> Qwen3-Reranker-0.6B lifts the fused list from 0.724 to 0.782 at K 20; the small MiniLM cross-encoder, trained on web search, pulls it down to 0.689 at K 100. Its price is linear in K: at K 30, 155 ms for MiniLM and 6,618 ms for Qwen3-Reranker on this laptop's GPU, batch 1.</li>
-<li><b>Model size is not a ranking; your data decides.</b> The 149 M gte-modernbert beats the 0.6 B Qwen3-Embedding on SciFact (0.767 against 0.700), Qwen3 wins NFCorpus, and bge-small (33 M) wins the multi-hop set; every embedding model here lands within 0.005 of its published MTEB number on SciFact and NFCorpus. Shortlist on the retrieval tasks closest to your domain, then measure on a few hundred of your own labelled queries. Scores are not probabilities and not comparable across models, so any threshold is tuned per model.</li>
-</ul>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l0-ttl">All that wren reads, and what it answers</div>
+@@STATIC:prompt_memory@@
+@@STATIC:answer_memory@@
+<p class="l0-cap">The whole prompt, letter for letter. The claim's known verdict is "contradicted".</p>
+</div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="l0-rag">
+<h2><span class="num">2</span>Retrieval-augmented generation: what changes when it can read?</h2>
+<p class="l0-def"><b>Retrieval-augmented generation (RAG)</b> means: before the model answers, a program looks for texts that may help and puts them into the prompt. <b>Retrieval</b> is the looking.</p>
+<p>wren gets a tiny <b>library</b>, the collection of texts it may search: eight sentences, each from a real study. We call each text in a library a <b>passage</b>. For our claim, the search picks three of the eight, and they go into the prompt after the claim.</p>
+<p>Read the prompt on the right. Passage 1 says the opposite of the claim: ten times higher in <i>female</i> prisoners. Passage 2 does not help. Passage 3 is about breast cancer: it only shares the word "risk" with the claim. A search returns the best it has, not only what is good.</p>
+<p>Now wren says "Contradicted" and names passage 1, which you can check.</p>
+<p><b>What changed?</b> Not the model: every weight is the same. Only the prompt is longer. The whole method is three steps, and here they are as the program that ran:</p>
+<pre class="l0-code" style="white-space:pre-wrap">@@tiny_rag_shown.py@@</pre>
+<p>It prints the two answers in the cards. <code>wren(...)</code> is the model call alone: prompt in, text out. <code>search</code> returns the <code>k</code> passages that fit the claim best; here it compares words, and the next lesson writes it.</p>
+<details class="l0-chk"><summary>Check yourself (optional): take passage 1 away</summary>
+<p>Suppose passage 1 were not in the library. What would you want wren to say, and what could go wrong?</p>
+<details><summary>Show the answer</summary><p>You want "Unable to answer based on given passages". It could instead twist passage 2 into an answer, or fall back on memory without telling you. Section 7 takes the right passage away and counts.</p></details></details>
+<details class="l0-why"><summary>Is RAG a kind of model?</summary><p>In the paper that gave it its name, in 2020, it was: the part that writes was trained together with the part that turns a question into a search. Today the word means what you just saw, a search and a prompt, with any language model. This course uses it that way.</p></details>
+<div class="l0-app"><div class="k">In use</div><p>A company assistant that answers from the handbook builds this prompt for every question. In an agent, the model itself decides when to search, and for what (lesson 14).</p></div>
+<div class="l0-recap"><div class="k">So far</div><p>One good example proves nothing. <b>Next:</b> we count over many claims.</p></div>
+<p class="l0-src">Program and output: src/lesson0/tiny_rag.py, out/tiny_rag.txt. The eight passages: src/world/tiny.py. The paper of 2020: Lewis et al., arXiv 2005.11401.</p>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l0-ttl">The same claim, with three passages in the prompt</div>
+@@STATIC:prompt_words@@
+@@STATIC:answer_words@@
+<p class="l0-cap">Each passage is the title of a study and one sentence from it. The name <i>jail</i> is ours; wren sees only numbers.</p>
+</div></div></div></div>

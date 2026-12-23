@@ -1,24 +1,63 @@
-<section id="rd-s3">
-<h2>3. The stages, and the one lesson each taught here</h2>
-<p>A production pipeline runs in two halves. At <dfn>index time</dfn>, before any question: parse documents, cut them into chunks, attach metadata, write a keyword index and a vector index. At <dfn>query time</dfn>: rewrite the question if it needs it, search both indexes with the filters inside each search, fuse the two lists, rerank the top of the fused list, and put the best few chunks, with their ids, into the prompt. Most knobs move a result by a point or two; the table keeps the one measured lesson per stage that changes a design.</p>
-<div class="tw"><table>
-<thead><tr><th>Stage</th><th>The lesson, measured on the running example</th><th>Owner</th></tr></thead>
-<tbody>
-<tr><td><b>Parse</b></td><td>Of 107 evidence paragraphs in QASPER papers' PDFs, MinerU (flash) kept 94 intact and pdfplumber 1: the parser decides what can ever be found.</td><td>{{Document ingestion and multimodal retrieval|n:3f85c17b0d0d81279079f614f382f2e7}}</td></tr>
-<tr><td><b>Chunk</b></td><td>On QASPER's 892 questions, fixed 256-token windows keep the evidence paragraph whole for 607 (68.0%), splitting on blank lines first for 838 (93.9%). Compare chunkers at an equal token budget: at a fixed top 3, 512-token windows beat paragraph-aware chunks (61.4% of questions found against 45.3%, with BM25) only because they send three times the text; at 1,024 tokens each the order flips, 45.9% against 64.5%.</td><td>{{The retrieval pipeline|n:3c65c17b0d0d819899fde889e1e8b782}}, 1</td></tr>
-<tr><td><b>Index</b></td><td>Exact search streams about 37 GB of vectors a second on one core: 112 ms for a million vectors of 1,024 numbers, so below roughly a million it is often fast enough and always the honest baseline. Approximate indexes read less and miss a little (ANN recall@10 on SciFact: IVF 0.901 with 8 of 72 cells, HNSW 0.991, PQ at 16 bytes 0.914 after rescoring); int8 vectors with a float query keep 0.996, binary codes 0.674 alone and 0.990 after rescoring 100.</td><td>{{Vector indexes|n:3f85c17b0d0d81f29707c130b2ebcfb1}}; smaller vectors (Matryoshka, quantised embeddings) {{Embedding models|n:3c65c17b0d0d81508f99e1fa78c2bb41}}, 7</td></tr>
-<tr><td><b>Rewrite</b></td><td>HyDE (embed a generated answer passage) lifts Qwen3-Embedding from 0.700 to 0.718 on SciFact, multi-query does nothing (0.699), and each costs a generator call before retrieval can start (about 2.2 s and 0.8 s per claim with the 1.7 B model, more than the whole retrieval stage). Rewriting a chat follow-up into a standalone question is the one rewrite that always pays (on eight constructed two-turn chats it put the evidence in the top 3 for 6 to 7 of 8, against 3 to 5 for the follow-up alone).</td><td>{{The retrieval pipeline|n:3c65c17b0d0d819899fde889e1e8b782}}, 5</td></tr>
-<tr><td><b>Fuse</b></td><td>Section 2: RRF lifts models close to BM25 and hurts clearly stronger ones; tune any weight on held-out queries.</td><td>{{The retrieval pipeline|n:3c65c17b0d0d819899fde889e1e8b782}}, 4</td></tr>
-<tr><td><b>Filter</b></td><td>A filter applied after the index (a post-filter) silently returns fewer results: when a user may see 10% of SciFact, fetching 10 and filtering leaves 1.73 on average. Filter inside the search; with a graph index a restrictive filter cuts the paths the walk needs, which engines fix with iterative scans, filter-aware traversal (ACORN) or a switch to exact search.</td><td>{{The retrieval pipeline|n:3c65c17b0d0d819899fde889e1e8b782}}, 6; inside the index {{Vector indexes|n:3f85c17b0d0d81f29707c130b2ebcfb1}}, 9</td></tr>
-<tr><td><b>Rerank</b></td><td>Section 2: only a stronger model helps, and its time is linear in the depth K.</td><td>{{Rerankers and late interaction|n:3f85c17b0d0d813fba53fc883f8a2c8f}}</td></tr>
-<tr><td><b>Prompt</b></td><td>The prompt is a knob, tuned on held-out data like any other: the first SciFact prompt made Qwen3-1.7B answer "NOT ENOUGH INFO" almost always (23 of 188 right even with the gold abstracts), the one chosen on training claims 112. More context is not free for a small model: with the reranker on, g falls from 0.626 with one abstract to 0.539 with three and 0.530 with five.</td><td>{{The retrieval pipeline|n:3c65c17b0d0d819899fde889e1e8b782}}, 8</td></tr>
-</tbody></table></div>
+<div class="s3sp"><div class="s3R"><div class="card s3stick" id="l0-bc"><div class="l0-ttl">Right verdicts, out of 188 claims</div><div class="l0-fig" id="l0-bf"></div><div class="an-cap" id="l0-bn"></div><div class="an-ctl" id="l0-bk"></div></div></div><div class="s3L">
+<section id="l0-base">
+<h2><span class="num">3</span>The baseline: what does a higher count prove?</h2>
+<p class="l0-def"><b>A baseline</b> is the score of something very simple. A score means little until you know what the simple thing gets.</p>
+<p>From here on wren has its full library: 5,183 <b>abstracts</b> (the short summaries at the top of papers). Its search still takes the best three. We ask it 188 claims whose verdict is known: 124 are supported and 64 contradicted. An answer is right when its first word matches the known verdict.</p>
+<ol class="sx" id="sx-l0-b">
+<li><b>Count.</b> From memory wren is right on 106 of the 188, and with three passages on 125. That is 19 more. So has it learnt 19 facts?</li>
+<li><b>Add the baseline: 124.</b> A program that reads nothing and always says "Supported" is right on every supported claim. That is as good as wren with passages.</li>
+<li><b>Take "Unable to answer" away.</b> The baseline never declines, so make wren choose too. Now it gets 141 from memory and 150 with passages. Both are above 124, so wren's memory probably holds some of this science. The gain from passages is now 9.</li>
+<li><b>Split the total.</b> Always "Supported" gets 124 of the 124 supported claims and 0 of the 64 contradicted ones. Compared with memory, passages bring wren 13 more contradicted claims and 4 fewer supported ones.</li>
+</ol>
+<div class="tw"><table class="l0-t l0-num l0-split">
+<tr><th>Must choose: right verdicts</th><th>all 188</th><th>124 supported</th><th>64 contra&shy;dicted</th></tr>
+<tr><td>Always "Supported"</td><td>124</td><td>124</td><td>0</td></tr>
+<tr><td>wren, from memory</td><td>141</td><td>103</td><td>38</td></tr>
+<tr><td>wren, with passages</td><td>150</td><td>99</td><td>51</td></tr>
+</table></div>
+<p class="l0-slogan">One total can hide two different movements.</p>
+<p>We noticed this split by looking, and lucky patterns are found that way too. So we wrote down two questions, and asked wren 320 fresh claims. When wren must choose:</p>
+<ol><li>Does the total of right verdicts rise with passages?</li><li>Do contradicted claims gain, while supported claims do not?</li></ol>
+<p><b>How do we tell a gain from luck?</b> Put the claims in a bag. Draw one, note it, and <i>put it back</i>. Repeat this until you have drawn as many as there are claims. Some come twice, some never. This imitates having been given other claims. Work out the gain: on the drawn claims, right with passages minus right from memory. Then start again, thousands of times. The <b>range</b> holds nearly all of these gains. If zero is inside it, there may be no gain at all.</p>
+<div class="tw"><table class="l0-t l0-num l0-split">
+<tr><th>320 fresh claims</th><th>from memory</th><th>with passages</th><th>gain</th><th>range</th></tr>
+<tr><td>Total</td><td>244</td><td>254</td><td>+10</td><td>-8 to +29</td></tr>
+<tr><td>Contradicted (102)</td><td>61</td><td>82</td><td>+21</td><td>+10 to +32</td></tr>
+<tr><td>Supported (218)</td><td>183</td><td>172</td><td>-11</td><td>-25 to +3</td></tr>
+</table></div>
+<p>For the total we cannot tell. Contradicted claims gained clearly. Supported claims may have lost a few, or nothing.</p>
+<p>Why passages helped with contradicted claims more than with supported ones, this lesson does not know.</p>
+<details class="l0-why"><summary>One redraw by hand, and the ranges in detail</summary><p>Take five claims. Passages fixed two of them (+1 each), broke one (-1) and changed nothing on two (0). The gain is 1 + 1 - 1 + 0 + 0 = +1. Now draw five times. Say that one fixed claim comes twice and the broken one not at all: 1 + 1 + 1 + 0 + 0 = +3. Another redraw may give -1.</p><p>Why does this spread tell us anything? Our claims are themselves one draw from all the claims that could have been asked. If they are a fair sample, redrawing them moves the gain about as much as asking other claims would.</p><p>Each range is a 95% interval: it holds the middle 95% of 10,000 gains. Both answers to a claim stay together, and claims about the same study are drawn together, because they are not independent. In points out of 100, for the 320: total +3.1 (-2.5 to 9.0), contradicted +20.6 (10.1 to 31.4), supported -5.0 (-11.6 to 1.4). On the 188, the gain of 9 has the range 4 worse to 22 better.</p><p>When wren may say "Unable", the total of the 320 does rise, by 9.7 points (3.2 to 16.2); always "Supported" then gets 218, exactly as many as wren with passages. {{A score is a sample|n:3ef5c17b0d0d8187a7b4e5b4ec4a546d}}, a lesson of another course, builds such a range by hand.</p></details>
+<details class="l0-why"><summary>Is wren better at judging, or only readier to say "Contradicted"?</summary><p>On the 320 claims, wren said "Contradicted" 96 times from memory, and 61 of these were right (64%). With passages it said it 128 times, and 82 were right (64%). So it says it more often, and is right about as often. (We made this check after we had seen the results.)</p><p>Now suppose that it had only become readier, and had called 32 more claims contradicted at random. From memory it called 223 claims supported, and 40 of these are really contradicted. (96 and 223 make 319: one answer from memory began with neither word.) So of 32 drawn from them, about 6 would be right (32 × 40 / 223). That makes 67 right of 128, or 52%. It got 64%. So better judging is part of the change. Readiness may be part of it too.</p><p>One fair number says the same. It was planned before the run, but it was not one of the two questions. Take the share of right verdicts for supported claims and for contradicted claims, and then the middle of the two. Always "Supported" gets 50%, wren 72% from memory and 80% with passages, a gain of 7.8 points (1.6 to 14.1).</p></details>
+<details class="l0-why"><summary>Why only "probably"?</summary><p>From memory, made to choose, wren beats always "Supported" by 17 claims on the 188 and by 26 on the 320, and neither range holds zero. But many contradicted claims were made by turning a true claim round. The authors took care, yet the wording could still give something away without any knowledge of the science.</p></details>
+<details class="l0-chk"><summary>Check yourself (optional): a colleague's result</summary>
+<p>A colleague adds retrieval to a bot that answers yes or no. It goes from 60% to 72% right. What do you ask?</p>
+<details><summary>Show the answer</summary><p>What does "always yes" get on the same questions? May the bot decline to answer, and did it decline as often in both versions? How did the "yes" questions and the "no" questions move, each alone?</p></details></details>
+<div class="l0-recap"><div class="k">So far</div><p>Set a score beside a baseline, then split it. <b>Next:</b> the claims on which wren declined.</p></div>
+<p class="l0-src">The 188: src/world/numbers.json. The 320, SciFact's training claims that share no study with our test claims: src/lesson0/PLAN_training_claims.md, out/more.json.</p>
 </section>
-
-<section id="rd-s4">
-<h2>4. Where an answer gets lost, and the two recalls</h2>
-<p>A question is answered correctly for the right reason only if its evidence survives three stages in a row, so end-to-end accuracy factors into three shares, each measured apart and each with its own fix (the towers of Fig. 1 are these shares as counts):</p>
-<p class="eq">A = r<sub>K</sub> &times; p<sub>k|K</sub> &times; g = 0.989 &times; 0.957 &times; 0.539 = 0.511</p>
-<p><b>r<sub>K</sub></b>: share whose evidence is in the first stage's top K (here K = 30: 186 / 188), fixed by chunking, hybrid search, rewriting or a larger K. <b>p<sub>k|K</sub></b>: of those, share the reranker keeps in the top k that reach the prompt (k = 3: 178 / 186), fixed by a better reranker or a larger k. <b>g</b>: of those, share the generator answers correctly and cites (96 / 178), fixed by the model, the prompt and the context format. On this run the generation bucket is 82 of 92 failures: no retrieval change can buy more than 10 answers, while the oracle run (gold abstracts only, 112 of 188) shows how much a better prompt or model could. One accuracy number (96 of 188) would hide that every one of the 59 CONTRADICT claims that reached the prompt was answered wrongly: the 1.7 B model never said CONTRADICT with abstracts in front of it. To debug one bad answer, ask first "was the evidence in the prompt?", then "was it in the top K?". The method, the golden set (a few hundred real labelled questions, knobs chosen on a tuning split: here 809 training claims, 300 test claims reported once) and the citation check are {{The retrieval pipeline|n:3c65c17b0d0d819899fde889e1e8b782}} section 9.</p>
-<p><b>Two recalls, often confused.</b> <dfn>ANN recall</dfn> asks how much of the exact top 10 an index returned: it needs no labels and measures only the index. <dfn>Retrieval recall</dfn> asks how many labelled relevant documents are in the top 10: it measures the embedding model first and the index second. The index loses relevant abstracts at about the rate it loses any neighbour (IVF with 8 cells: ANN 0.901, retrieval 0.779 against 0.761 expected from 0.901 &times; 0.845) <span class="meas">measured</span>, and a perfect index cannot lift retrieval above the model's 0.845 (exact search finds a labelled abstract in the top 10 for 84.5% of claims). Tune the index on the first; judge the system on the second.</p>
+</div></div>
+<div class="s3sp"><div class="s3L">
+<section id="l0-abs">
+<h2><span class="num">4</span>Abstaining: when does "Unable to answer" mean something?</h2>
+<p class="l0-def"><b>To abstain</b> is to decline to answer. It is useful only if it happens on the right questions.</p>
+<p>First, how a claim gets its verdict. SciFact's authors took sentences from papers that cite another study, and had them rewritten as claims. Trained readers then searched the cited study's abstract for evidence, for or against. We call the abstracts they read for a claim its <b>marked</b> abstracts.</p>
+<p>For 112 more claims, they found none there. (Other studies may hold some.) A good claim checker abstains often on these 112, and rarely on the 188 with a verdict. Compare the two bars of each pair:</p>
+<p>From memory they are nearly equal, so wren's "Unable" says little about the evidence. With passages they are far apart.</p>
+<p><b>Is it the passages, or the instruction?</b> The prompt with passages also says that the response "should be strictly based on" them. We took that sentence out and asked again. (The prompt still asks about "the passages".)</p>
+<div class="tw"><table class="l0-t l0-num l0-split">
+<tr><th></th><th>"Unable" on the 188 (low is good)</th><th>"Unable" on the 112 (high is good)</th><th>right of the 188 (high is good)</th></tr>
+<tr><td>From memory</td><td>30%</td><td>36%</td><td>106</td></tr>
+<tr><td>Passages</td><td>16%</td><td>70%</td><td>135</td></tr>
+<tr><td>Passages and the instruction</td><td>22%</td><td>78%</td><td>125</td></tr>
+</table></div>
+<p>The passages separate the two groups, with or without the instruction. The instruction makes wren decline more everywhere, and costs right verdicts (lesson 13 comes back to it).</p>
+<p><b>The second thing that passages bring is a source.</b> On the 188, wren gave 146 verdicts with passages, and in 114 of these it named a marked abstract by its number. From memory it can name none.</p>
+<p class="l0-slogan">Memory gives an opinion. A passage gives something to point at, or a reason to stay silent.</p>
+<div class="l0-recap"><div class="k">So far</div><p>On published science, passages let wren catch more contradicted claims, abstain in the right places, and name a source. <b>Next:</b> here its memory still helped. What if it cannot?</p></div>
+<p class="l0-src">Counts: src/world/numbers.json, "answers"; src/lesson0/out/more.json and l0.json. How the claims were made: Wadden et al. 2020, arXiv 2004.14974, section 3. 125 to 135: range 3 to 17 more.</p>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l0-ttl">How often wren says "Unable to answer"</div>
+<div class="l0-fig" id="l0-uf"></div>
+</div></div></div></div>

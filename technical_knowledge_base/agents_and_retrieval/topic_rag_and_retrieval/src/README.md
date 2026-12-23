@@ -2,10 +2,51 @@
 
 Root of the topic (storage key `rag-tab`). Built 2026-10-13 to 2026-10-19 by a team of tab agents; closed on 2026-10-24 after its eight children were rebuilt to the teaching contract (`.claude/skills/explainer-page/teaching/teaching-contract.md`): the Reading tab was rebuilt as a map and three lab tabs were retired, editing only, no new runs.
 
+## Rebuilt as lesson 0 of the course (2026-12-23)
+The Reading tab is now lesson 0, "Why look things up?", written from zero (`lesson_plan.md`). The Reading tab of 2026-10-24 is the Advanced tab, its ids kept, its sections renamed A1 to A8, with two corrections marked in place; it stays until the course's last page takes it over, together with the Tool map.
+
+- **Parts.** `20_read_a` to `_e` (lesson 0), `22_js_l0.js` (its four figures), `30_tab_adv_*` (Advanced), `21_js_rd_common.js` and `99_js_tabs.js` (tab-aware versions, from the databases course). `build.sh` first runs `lesson0/make_static.mjs`: wren's prompts and answers drawn by the world as plain HTML, the course list from `lesson0/course.json`, and the shown part of `tiny_rag.py`.
+- **When a lesson publishes**: add `"<n>": {"id": "<Notion id>", "time": "<30 min>"}` to `published` in `lesson0/course.json` and rebuild.
+- **Runs** (Qwen2.5-7B-Instruct, one GPU, greedy; run twice with the same answers): `lesson0/invented.py` (a made-up handbook of 20 notes, two versions, 40 claims, 20 questions), `runs.py`, `tiny_rag.py`, `count.py`; outputs in `lesson0/out/`. The other counts come from `world/numbers.json`.
+- **Told on the page because the runs said so**: 106 to 125 of 188 is not 19 facts learnt (always "Supported" gets 124; forced, 141 and 150; split by verdict, contradicted claims gain and the total stays undecided); on the full library wren misreads the very study of the opening example.
+- **Length.** Reading 24 min plus 5 in closed asides (230 words a minute, `html_utils/audit_pages.mjs`); the old Reading tab was 21 plus 1. Longer because it is taught from zero and shows whole prompts and answers; inside the 20 to 30 minutes planned for a light first lesson.
+- **Ledger.** 1,177 units, 0 problems. The old tab's 303 core units are now `depth` (Advanced); the Tool map and Further reading keep 139 core; 549 owned by the older pages; 186 fat, looked through again. Waiting for a lesson: every depth unit, until the last page.
+- **Checks**: `python3 -B src/lesson0/check_lesson.py` (numbers, quotations, old addresses), `node src/lesson0/check_figs.mjs`, `node src/check_stages.mjs`, `python3 html_utils/term_order.py` with `terms.json`, and the page checks above.
+
+## Review, round 1 (2026-12-23): three reports (newcomer, checker, expert) and what was done
+**New runs** (scripts and counts in `lesson0/`; the answers themselves are outside the repository)
+- *Fresh claims for section 3.* `PLAN_training_claims.md` was written before any answer. SciFact's training claims are not all new: 184 of the 505 with a verdict share a marked abstract with a test claim, many being the test claim turned round, so the main set is the 320 others. Must choose: total 244 to 254 (+3.1 points, -2.5 to 9.0: still undecided); contradicted 61 to 82 of 102 (+20.6, 10.1 to 31.4); supported 183 to 172 of 218 (-5.0, -11.6 to 1.4). All 505: +3.8 (-1.0 to 8.5), +21.4, -5.4. The first start ran out of memory after one condition; nothing had been read, and the plan notes it.
+- *Passages or instruction* (`without_instruction.py`): "Unable" on 30 of 188 and 78 of 112 without the strict sentence, 42 and 87 with it, 57 and 40 from memory. The rest of the prompt still says "by the passages" and "based on given passages".
+- *Leave to say "I do not know"* (`runs.py`): 20 of 20 declined, 14 invented without it. Whether it also silences things wren knows was not tested, and the page says so.
+- *Claims about a limit* (`invented.py`): not only the approval claim followed from the note meant to contradict it; six claims were reworded (approval, returns, alarm, mentor, budget, travel) and everything was run again. The totals stayed at 37 and 39 of 40.
+
+**Expert, errors**: 1, 2 removed; section 3 is now the table, the split and the fresh claims. 3 the general sentence is gone. 4 the page says that a better search would not help, and that one sentence of the study was enough. 5 "a marked abstract" is the one measure in sections 4, 7 and 8; the counts by evidence (165 and 23) are in the source line. 6 all three models are meant. 7, 8 reworded. 9 above. 10 notes in Advanced A1.
+**Expert, doubtful**: memory's score on the found and missed claims is given (54% and 71%); the 21 are split into 9, 10 and 2; the vague fourteenth answer is disclosed; "just as faithfully" is gone; training plus search below search alone is said; Lewis, repeated texts and a second search are worded more exactly.
+**Newcomer and checker**: where the range comes from is in the main line; how a claim gets its marked abstracts is explained once (section 4); memory has one story (it holds some of this science: 141 against 124, and 244 against 218 on the fresh claims); how the right answers changed in section 6, with the baseline; the prompt in section 7; rates in section 8; the shown program has no string that stops inside a quotation (`check_prompts.py` proves the prompts are the world's).
+**Left open on purpose**: why three passages, passages that are too weak to return, and how many questions a test needs belong to lessons 2 and 13; reasoning before the verdict was not run here; how to mark claims in one's own product is in the linked Evaluating RAG page.
+
+## Review, round 2 (2026-12-23)
+- **Section 3** (3 of 5 in the cold read) has the order: count, baseline, must choose, split; two questions, asked as questions; the luck test as steps, with each claim put back; one table of answers; one paragraph on judging against readiness ("Contradicted" said 96 times and right 61, then 128 and 82: 64% both times, `out/more.json`; on all 505, 68% both times). The range of the 188, the may-abstain total and the reason for "probably" are in asides. The mean of the two shares stays an aside and now says what it adds.
+- **Section 4**: percentages everywhere, as in the summary. The strict sentence costs right verdicts: 125 against 135 without it (+10, range 3 to 17 with linked claims drawn together). The page says that the prompt still asks about "the passages".
+- **Section 6**: all 40 right answers turn round, by construction (`invented.py`) and counted. The guessing score is given as about 25%: Ovadia et al. do not state the number of choices, but the four current-events examples they print have four each.
+- **Sections 7 and 8**: "21" now names one group per section; the split of the broken claims is in the source line; the logic of "are the missed claims harder?" is spelt out, with the caution about few claims.
+- **Others**: SciFact in the main line of section 1; "three commercial models"; "contradicted" for "false" claims; "also on fresh claims" for "twice".
+- **Answered, not added**: how many claims it would take to tell, why three passages, a search that returns nothing (lessons 2 and 13); token probabilities as a sign of knowledge, reasons before the verdict (not run here; suggested for lesson 13); marking claims in one's own product (the linked Evaluating RAG page).
+
+## Review, round 3 (2026-12-23)
+No errors found by the expert; section 3 was still hard, so things were taken away.
+- **Section 3**: judging against readiness is one closed aside with its arithmetic (32 more at random would give 52% right, not 64%: `out/more.json`), merged with the fair number. The first table shows only "must choose"; the counts of fixed and broken claims moved to section 7's source line. The main line ends by saying that the lesson does not know why passages help more with contradicted claims.
+- **Section 4**: the instruction test is a table with two sentences. **Section 6**: the turned-round claims start from the freezer example; 48% may be partly reasoning (Ovadia, appendix C). **Section 7**: "and wren still declined". **Section 8**: one idea per paragraph, "are the missed claims harder?" in an aside, no percentage used twice, no "which model to train".
+- **Checker**: the gain of 13 and loss of 4 now say "compared with memory". Not added: why wren, with the same offer to decline, abstains on all 40 Norvane claims but on 36% of the 112 (no run explains it).
+- **Ledger**: unit 335, the old title card of Embedding models, became `fat` when lesson 3 took that page over; owned units are now 548, fat 187.
+
+## Final polish (2026-12-23)
+Round 4 passed. **Section 3**: the aside on the ranges opens with one redraw of five claims (an example made up for the arithmetic) and says why the spread tells something; the judging aside says that the check came after the results and that the fair number was planned but was not a question; one answer from memory began with neither word (96 + 223 + 1 = 320, asserted in `check_lesson.py`). **Section 4**: readers searched the marked abstracts and for 112 claims found no evidence; the table says which direction is good. **Sections 2, 6, 8, 9**: one sentence each. **Course list**: lesson 1 is linked.
+
 ## Build and check
 - `sh build.sh` writes `../index.html` from `parts/`.
 - `sh html_utils/checkpage.sh <this page>` (from the repository root): `fail=0, emdash 0, errbox 1, clipped 0`.
-- `node <this page>/src/read/check_tab.mjs <this page>/index.html <shots>`: Reading and Further reading at 390 px dark and 920 px light.
+- `node <this page>/src/read/check_tab.mjs <this page>/index.html <shots>`: Advanced and Further reading at 390 px dark and 920 px light.
 - `python3 <this page>/src/map/validate.py`: the Tool map embeds its data verbatim and its prose numbers match.
 - `python3 html_utils/ledger.py check <this page>`: problems 0.
 
