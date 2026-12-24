@@ -1,4 +1,4 @@
-// ---- Scene: Fig. 3, a real HNSW graph in layers and one search descending it (renderer v2). Data: VIX.hnsw (data/hnsw_anim.json):
+// ---- Scene: Fig. 2, a real HNSW graph in layers and one search descending it (renderer v2). Data: VIX.hnsw (data/hnsw_anim.json):
 // 240 real passages (60 per collection, Qwen3-Embedding 1,024-d) inserted by the page's line-by-line port of hnswlib 0.8.0 at M 5,
 // efConstruction 40, in three versions on the same points, order and levels (HNSW; the same layers with closest-M links; one layer).
 // Positions are the recorded t-SNE map (drawing only); every distance, link, level and search step is the port's recorded trace. ----
@@ -73,7 +73,7 @@
       return '<tr><td>'+({hnsw:'HNSW (hnswlib)',simple:'Closest-M links',flat:'One layer'}[v])+'</td><td class="num">'+S.ndis+'</td><td class="num">'+S.descent.length+'</td><td class="num">'+S.steps.length+'</td><td class="num">'+ok+' / 4</td><td class="num">'+H.modes[v].reachable+' / '+N+'</td></tr>'}).join('');
     $('vix-h-cmp').innerHTML='<table><tr><th>Graph</th><th class="num">Distances</th><th class="num">Upper-layer steps</th><th class="num">Layer-0 expansions</th><th class="num">Exact top 4 found</th><th class="num">Reachable on layer 0</th></tr>'+rows+'</table><p class="small mute">This question only, ef = 8, k = 4. Over all eight questions: exact top 4 found on average '+['hnsw','simple','flat'].map(v=>({hnsw:'HNSW',simple:'closest-M',flat:'one layer'}[v])+' '+(H.modes[v].mean_recall4*4).toFixed(2)).join(', ')+' of 4, with '+['hnsw','simple','flat'].map(v=>H.modes[v].mean_ndis.toFixed(1)).join(', ')+' distances. Eight questions on 240 points is a small sample: read it as an illustration, and the charts below for the measurement at scale.</p>'}
   const full={cam:[.42,.3],bounds:[[-4.4,0,-3.4],[4.4,2*LY+.4,3.4]]};
-  const stg=S3.stage({id:'stg-hn',list:'sx-hn',fig:'Fig. 3 · a real HNSW graph (240 passages, M 5) and one search',cam:full.cam,bounds:full.bounds,aspect:.75,dur:1500,hold:4800,draw,
+  const stg=S3.stage({id:'stg-hn',list:'sx-hn',fig:'Fig. 2 · a real HNSW graph (240 passages, M 5) and one search',cam:full.cam,bounds:full.bounds,aspect:.75,dur:1500,hold:4800,draw,
     view:k=>{const kind=plan().seq[k];if(kind==='links'){const p=pos(INS,0);return {cam:[.42,.95],bounds:[[p[0]-3.2,0,p[2]-2.4],[p[0]+3.2,.3,p[2]+2.4]]}}
       if(kind==='l0a'||kind==='l0b'||kind==='end')return {cam:[.42,.85],bounds:[[-4.2,0,-3.2],[4.2,.4,3.2]]};return full},
     margin:w=>w<520?[12,8,12,8]:[16,14,16,150],onStep:k=>{st.k=k;try{readout(k)}catch(e){}}});

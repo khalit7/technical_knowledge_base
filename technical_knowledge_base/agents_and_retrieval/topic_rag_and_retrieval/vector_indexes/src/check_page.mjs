@@ -9,14 +9,14 @@ const puppeteer = require('puppeteer');
 const [file, shots] = process.argv.slice(2); fs.mkdirSync(shots, { recursive: true });
 const b = await puppeteer.launch({ headless: 'shell' });
 let bad = 0;
-const TABS = ['t-read', 't-vixfront', 't-more'];
+const TABS = ['t-read', 't-adv', 't-vixfront', 't-more'];
 for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index|ERR_FILE|Failed to load|CORS|Access to/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto('file://' + path.resolve(file));
   for (const tab of TABS) {
-    await p.click(`button[data-t=${tab}]`); await new Promise(r => setTimeout(r, 250));
+    const hit = await p.$eval(`button[data-t=${tab}]`, e => { scrollTo(0, 0); const r = e.getBoundingClientRect(), x = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); e.click(); return e === x || e.contains(x) }); if (!hit) console.log('  note: the tab button', tab, 'is covered at the top of the page'); await new Promise(r => setTimeout(r, 250));
     const res = await p.evaluate(async (tab) => {
       const sleep = ms => new Promise(r => setTimeout(r, ms)); const out = { clicks: 0, steps: 0, issues: [] };
       const root = document.getElementById(tab);

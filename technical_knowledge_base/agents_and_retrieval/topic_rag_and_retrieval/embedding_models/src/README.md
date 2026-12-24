@@ -12,6 +12,8 @@ Round 2 (2026-12-23): the stricter range (linked) decides every verdict of secti
 
 Checks: `python3 -B check_numbers.py` (the page's numbers against out.json); `node check_lesson.mjs <shots dir>` (Reading at 390 dark, 920 and 1400 light); `node check_page.mjs ../index.html <shots dir>` and `node check_stages.mjs <shots dir>` (Advanced); `python3 -I -B check_data.py`.
 
+Section A7 (2026-12-24): smaller vectors (text, slider figure `emb-mq`, data `EMB.mq`, checks) moved to lesson 6, `../../compressed_and_filtered_indexes` (Advanced A3); A7 keeps its number, two sentences and the link. The notes below on section 7 and Matryoshka describe the page before that.
+
 ## The page before the course
 
 Build: `python3 build_data.py && sh build.sh` writes `../index.html` from `parts/`. `build_data.py` turns `data/*.json` (plus two committed outputs of the parent's Vector search lab, `../../src/vec/out/contrastive.json` and `models.json`) into `parts/22_emb_data.js` and `facts.json`; numbers in the prose are written `@@key@@` and filled from `facts.json` by `build.sh`, so prose and data cannot disagree. A result whose GPU run has not been made shows a visible "pending run" marker (listed in `facts.json` under `_pending`).
@@ -23,7 +25,7 @@ Shape: a child page of Topic: rag-and-retrieval (`.claude/skills/explainer-page/
 ## Parts
 - `01_head.html` (the root's CSS, own title), `02_split.html` (split layout, skill template), `05z_errbox.js.html`, `10_header.html` (subtitle with the measured reading time), `21_js_rd_common.js`, `27_js_s3.js` (renderer v2, the template `25_js_s3.js` unchanged) and `99_js_tabs.js` (skill templates).
 - Reading: `20_read_a.html` (styles, nav, the idea in one screen: core sentence, hero, you need, new terms; section 1), `20_read_b.html` (2 to 4), `20_read_c.html` (5, with the training view), `20_read_d.html` (6 to 9), `20_read_e.html` (10 to 12 and the closed depth block), `20_read_z.html` (footer, closes the tab).
-- JS: `22_emb_data.js` (generated, do not edit), `23_emb_lib.js` (charts, bars, intervals), `24_emb_rd.js` (code quotes, pooling table, false negatives, predict boxes), `25_emb_rd2.js` (fine-tune results, prompts, lengths, domains, MTEB, subsampling), `26_emb_rd3.js` (similarity figure, smaller-vectors slider), scenes `28a_sc_hero.js` (Fig. 1), `28b_sc_pa.js` (Fig. 2, pooling), `28c_sc_bt.js` (Fig. 3, the batch), `28d_sc_tl.js` (Fig. 4, the training view), `31_emb_tl.js` (the runs table), `32_emb_ch.js` (the chooser, section 11; was the Model chooser tab). Further reading: `39_tab_more.html`.
+- JS: `22_emb_data.js` (generated, do not edit), `23_emb_lib.js` (charts, bars, intervals), `24_emb_rd.js` (code quotes, pooling table, false negatives, predict boxes), `25_emb_rd2.js` (fine-tune results, prompts, lengths, domains, MTEB, subsampling), `26_emb_rd3.js` (similarity figure), scenes `28a_sc_hero.js` (Fig. 1), `28b_sc_pa.js` (Fig. 2, pooling), `28c_sc_bt.js` (Fig. 3, the batch), `28d_sc_tl.js` (Fig. 4, the training view), `31_emb_tl.js` (the runs table), `32_emb_ch.js` (the chooser, section 11; was the Model chooser tab). Further reading: `39_tab_more.html`.
 
 ## The 2026-10-24 rebuild: what changed and why
 - **Top**: the core sentence, a static hero (query and document through the same model separately, meeting at the cosine, each part labelled with its section), "You need", nine new terms. The seven "bets" cards were deleted as restatements of their sections (ledger: fat, each pointing to the section that keeps the number).

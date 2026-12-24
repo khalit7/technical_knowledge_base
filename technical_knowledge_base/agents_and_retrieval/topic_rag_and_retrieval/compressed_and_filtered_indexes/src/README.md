@@ -1,0 +1,18 @@
+# src: Smaller vectors, bigger collections (lesson 6)
+
+## Built as lesson 6, 2026-12-24
+Build: `bash build.sh` (runs `build_lesson.py`, writes `../index.html`). Plan: `lesson_plan.md`; terms: `terms.json`; visuals: `viz_ideas.md`; runs: `runs/PLAN.md`.
+- **Parts**: `20_read_a` (start, 1, 2), `b` (3, 4), `c` (5, 6), `d` (7, 8, 9), `e` (10, summary); ids and classes `cx-*`; CSS `03_cx_css.html` (lesson 5's, renamed); figures `51_js_cx_figs.js` from `50_js_cx_data.js`, which `build_lesson.py` writes. `runs/pq.py` is the code printed on the page and the code that was measured.
+- **Advanced**: A1 (old A4), A2 (A5), A5 (A7), A6 (A8), A7 (A9), A8 (A10), A9 (A12) are copies from `../../vector_indexes/src/parts/30_tab_adv_*`; A3 is A7 of `../../embedding_models`. Section names and cross references are changed, the rest is their text; ids are kept (`vix-*`, `emb-*`). Their numbers: `data/facts_old.json` (copied from vector_indexes `facts.json`); their figures: `22_old_data.js` (the part of both pages' data that is used), `23`, `24`, `26`, `27`, `28d`, `34`. **Redrawn**: `28b_pq2d.js`, the IVF-PQ walk, flat now (its 3D stage hid the table that it is about); same data and arithmetic. The scripts that measured them stay in `../../vector_indexes/src/scripts`.
+- **New in Advanced**: A4, rotations.
+- **Not carried over**: units about product versions and GPU builds (vector_indexes ledger 163, 173, 186, 211, 245) belong to lesson 5's A2 and A13 and stay there.
+- **Data** outside the repository: `$L6` (default `~/kb_data/rag/l6`: codes, codebooks, graph, filters); lesson 5's vectors, questions and truth in `$L5`, read only.
+- **Checks**: `node check_lesson.mjs <shots dir>` (Reading and Advanced at 1400, 920 and 390 px, and with reduced motion); `python3 html_utils/term_order.py`, `ledger.py check`.
+
+**Length.** A new page, so there is no "before". The main line measures 26 minutes (`html_utils/audit_pages.mjs`), one over the limit of the plan since the last polish, plus 4 in closed asides.
+**Round 1 of the review (2026-12-24).** Section 10 is two decisions (the filter, then the bill); the walk with the filter inside is a step list; section 5's reason for low estimates was wrong and is replaced (`runs/round2.py`); section 7 says why to walk when a scan would do. **Round 2.** Section 3 leads with its message and keeps one result for each reason (the full table and the ranges are in an aside); section 8 has one table with the same two columns for each way, and follows the 250,000 comparisons through the stop rule (`runs/trace.py`). Words: "level" for the ruler of int8, "dimension" for a position in the vector, "place" only for a rank.
+**Polish.** Where filter first and inside cost the same was measured at three sizes (`runs/crossing.py`): the count grows and the share falls. HNSW's 3,200 comparisons (lesson 5) are quoted in the opening and section 1, the flat graph's 3,000 in section 7.
+To make room, both code blocks, the run of the authors' DiskANN and the 96-byte graph went into asides or source lines.
+ It holds two subjects, small codes and filters, which share one reason: the simple index of lesson 5 took memory and permission for granted. What could go without breaking a later step (Matryoshka, fast scan, the filter by years, two links far) is in asides; rotations, residuals and ScaNN are in Advanced (about 30 minutes). If it has to be shorter, sections 7 and 8 with 9 could become a lesson each.
+
+**Ledger.** 158 units: 12 core (the lesson's own), 141 depth, 5 fat. 131 come from vector_indexes, 15 from embedding_models (`from` in each unit gives page and id): their owners' ledgers still list them, to be re-keyed when the copies there go.

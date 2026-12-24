@@ -1,0 +1,45 @@
+"""The lesson's numbers (Reading tab and Advanced A4). Run by build.sh.
+Without arguments: reads runs/out/*, writes parts/50_js_cx_data.js (the figures) and lesson_facts.json (every @@key@@ of the lesson).
+With "code": copies stdin to stdout, filling @@CODE:block@@ from runs/pq.py, @@READ@@ and @@ADV@@ from reading_time.json and every @@key@@ of lesson_facts.json and data/facts_old.json."""
+import html, json, math, os, re, sys
+H = os.path.dirname(os.path.abspath(__file__)); L = lambda p: json.load(open(f'{H}/{p}')); R = lambda p: L('runs/out/' + p)
+if sys.argv[1:] == ['code']:
+    src = open(f'{H}/runs/pq.py').read(); F = {**L('data/facts_old.json'), **L('lesson_facts.json')}; s = sys.stdin.read(); t = L('reading_time.json')
+    block = lambda m: re.sub(r'(#.*)$', r'<span class="c">\1</span>', html.escape(src.split(f'# BEGIN {m[1]}\n')[1].split(f'# END {m[1]}')[0].strip('\n'), quote=False), flags=re.M)
+    s = re.sub(r'@@CODE:(\w+)@@', block, s).replace('@@READ@@', t['read']).replace('@@ADV@@', t['adv']); sys.stdout.write(re.sub(r'@@(\w+)@@', lambda m: F.get(m[1], m[0]), s)); sys.exit()
+C, E, P, B, T, S = R('codes.json'), R('example.json'), R('pictures.json'), R('bits.json'), R('scan_times.json'), R('sheet.json'); W = [json.loads(l) for l in open(f'{H}/runs/out/walks.jsonl')]; RB = [json.loads(l) for l in open(f'{H}/runs/out/rebuilt.jsonl')]; DA = R('diskann.json')
+def at(rows, r, key):
+    """cost at recall r, read between the two neighbouring settings (log of the cost against recall), as lesson 5 does; None when no setting lies on each side"""
+    rows = sorted(rows, key=lambda x: x['recall'])
+    for a, b in zip(rows, rows[1:]):
+        if a['recall'] < r <= b['recall']: w = (r - a['recall']) / (b['recall'] - a['recall']); return math.exp(math.log(a[key]) * (1 - w) + math.log(b[key]) * w)
+def sig(x, k=2): d = k - 1 - math.floor(math.log10(abs(x))); return f'{round(x, d):,.{max(0, d)}f}'
+w = lambda s, how: [r for r in W if r.get('set') == s and r['how'] == how]; one = lambda s, how, ef: [r for r in w(s, how) if r['ef'] == ef][0]; disk = lambda m, b: [r for r in W if r['mode'] == 'disk' and r['m'] == m and r['beam'] == b]; plain = [r for r in W if r['mode'] == 'plain']
+c = lambda x: f'{round(x):,}'; r3 = lambda x: f'{x:.3f}'; pc = lambda x: f'{100 * x:.1f}%'; td = lambda *v: ''.join(f'<td class="n">{x}</td>' for x in v); F = {}
+for k in ('exact', 'int8', 'bit', 'pq24', 'pq48', 'pq96', 'pq192'): F['ms_' + k] = f"{T[k]['ms']:.1f}"
+for k in ('int8', 'bit', 'pq24', 'pq48', 'pq96', 'pq192', 'opq48', 'rabitq'):
+    F['al_' + k] = r3(C[k]['alone']); F['mk_' + k] = pc(C[k]['marked']['10']['share']); F['r100_' + k] = r3(C[k]['rescored']['100']); q = C[k]['marked']['100']; F['mk100_' + k] = pc(q['share']); q = C[k]['marked']['10']; F['ls_' + k] = f"{q['loss']:.1f}"; F['lr_' + k] = f"{q['loss95'][0]:.1f} to {q['loss95'][1]:.1f}"; q = C[k]['marked']['100']; F['ls100_' + k] = f"{q['loss']:.1f}"; F['lr100_' + k] = f"{q['loss95'][0]:.1f} to {q['loss95'][1]:.1f}".replace('-', '−')
+F['fs_ms'] = f"{T['pq96x4 fast scan']['ms']:.1f}"; F['fs_al'] = r3(T['pq96x4 fast scan']['recall alone']); F['mk_exact'] = pc(C['exact']['marked'])
+F['rs_rows'] = '\n'.join(f'<tr><td>{n:,}</td>' + td(r3(C["bit"]["rescored"][str(n)]), r3(C["pq48"]["rescored"][str(n)]), r3(C["int8"]["rescored"][str(n)])) + '</tr>' for n in (10, 20, 50, 100, 200, 1000))
+F['sz_rows'] = '\n'.join(f'<tr{" class=on" if m == 48 else ""}><td>{m} pieces of {384 // m}</td>' + td(m, r3(C[f"pq{m}"]["alone"]), r3(C[f"pq{m}"]["rescored"]["100"])) + '</tr>' for m in (24, 48, 96, 192))
+F['dk_rows'] = '\n'.join(f'<tr><td>{r["ef"]}</td>' + td(r3(r['recall']), c(r['opened']), c(r['comparisons'])) + '</tr>' for r in disk(48, 1) if r['ef'] in (40, 80, 160, 240, 400))
+F['dk95'] = c(at(disk(48, 1), .95, 'opened')); F['dk95_96'] = c(at(disk(96, 1), .95, 'opened')); F['dk_rounds'] = c(at(disk(48, 4), .95, 'rounds')); F['pl95'] = sig(at(plain, .95, 'comparisons')); us = P['read']['median']; F['read_us'] = f'{us:.0f}'; F['dk_ms'] = f"{at(disk(48, 1), .95, 'opened') * us / 1000:.0f}"
+G = lambda p, k, how, n, got: f'<tr>' + (f'<td rowspan="3"><b>{p} in 100</b></td>' if k == 0 else '') + f'<td>{how}</td>' + td(n, got) + '</tr>'
+F['fl_rows'] = '\n'.join(x for p in (1, 10, 50) for x in (G(p, 0, 'first', c(1e4 * p), '10'), G(p, 1, 'after', c(one(f'share_{p}', 'after', 100)['comparisons']), f"{10 * one(f'share_{p}', 'after', 100)['recall']:.1f}"), G(p, 2, 'inside', sig(at(w(f'share_{p}', 'inside'), .95, 'comparisons')), '9.5')))
+CR = R('crossing.json'); F.update({f'cr_{i}': sig(CR[n]['allowed']) for i, n in enumerate(('62500', '250000', '1000000'), 1)}, **{f'cs_{i}': f"{CR[n]['share']:.1f}" for i, n in enumerate(('62500', '250000', '1000000'), 1)}); TR = R('trace.json')['case']; F['tr_full'] = sig(TR['filled'], 3); F['tr_near'] = sig(TR['nearer'], 2); F['tr_all'] = sig(TR['all'], 3)
+F['no1'] = f"{100 * one('share_1', 'after', 100)['nothing']:.0f}"; F['cmp100'] = c(one('share_1', 'after', 100)['comparisons'])
+for p in (1, 10, 50): F[f'af95_{p}'] = sig(at(w(f'share_{p}', 'after'), .95, 'comparisons')); F[f'in95_{p}'] = sig(at(w(f'share_{p}', 'inside'), .95, 'comparisons'))
+F['own'] = sig(at(w('topic_own', 'inside'), .95, 'comparisons')); F['oth'] = sig(at(w('topic_other', 'inside'), .95, 'comparisons')); F['oth_none'] = f"{100 * one('topic_other', 'after', 100)['nothing']:.0f}"; F['yr_in'] = sig(at(w('year', 'inside'), .95, 'comparisons')); F['yr_ret'] = f"{one('year', 'after', 100)['returned']:.1f}"; F['yr_none'] = f"{100 * one('year', 'after', 100)['nothing']:.0f}"
+F['two_10'] = sig(at(w('share_10', 'twohop'), .95, 'comparisons')); F['two_1'] = sig(at(w('share_1', 'twohop'), .95, 'comparisons')); F['two_50'] = sig(at(w('share_50', 'twohop'), .95, 'comparisons'))
+r = [json.loads(l) for l in open(f'{H}/runs/out/walk_year7.jsonl')]; F['y7'] = sig(at(r, .95, 'comparisons')); F['two_look'] = sig(at([{**x, 'look': x['lists looked through']} for x in w('share_1', 'twohop')], .95, 'look'))
+F['del_m'] = sig(at(w('dead_50', 'inside'), .95, 'comparisons')); F['del_n'] = sig(at([r for r in RB if 'ef' in r], .95, 'distances'))
+g = B; F['bit_rows'] = '\n'.join(f'<tr><td>{nm}</td>' + td(f"{g[k]['numbers']:,}", r3(g[k]['bits']['alone']), r3(g[k]['bits, mean taken off']['alone'])) + '</tr>' for nm, k in (('MiniLM (this course)', 'minilm'), ('bge-small', 'bge'), ('Qwen3-Embedding', 'qwen3'), ('Qwen3-Embedding, first 384', 'qwen3 first 384')))
+g = lambda L, b: [x for x in DA['runs'] if x['L'] == L and x['beam'] == b][0]
+F.update(da_reads=f"{g(80, 1)['reads_4k']:.0f}", da_rec=r3(g(80, 1)['recall']), da95=c(at([x for x in DA['runs'] if x['beam'] == 1], .95, 'reads_4k')), da_ms1=f"{g(240, 1)['ms_median']:.1f}", da_ms4=f"{g(240, 4)['ms_median']:.1f}", da_r240=r3(g(240, 1)['recall']), da_n240=f"{g(240, 1)['reads_4k']:.0f}")
+json.dump(F, open(f'{H}/lesson_facts.json', 'w'), indent=1, ensure_ascii=False)
+p = E['pq']; pug = E['paragraphs'][4]; ten = set(E['ten']); q = [v for x in p['pieces'] for v in x['q']]; line = lambda how: [[x, round(v), f'{x}%: {round(v)}'] for x in (.5, 1, 2, 5, 10, 20, 50) if (v := at(w(f'share_{x}', how), .95, 'comparisons'))]
+D = dict(int8=dict(x=E['int8']['x'][0], lo=E['int8']['lo'][0], hi=E['int8']['hi'][0], code=E['int8']['code'][0]), signs=P['signs'], kmeans=P['kmeans'], pq=dict(x=[v for a in p['pieces'] for v in a['x']], q=q, code=p['code'], pick=[a['entry'] for a in p['pieces']], running=p['running']), table=E['table'], pug=dict(code=pug['code'], score=pug['score']), ten=E['ten'], rank=dict(pq48=E['rank_pq48'], bit=E['rank_bit'], int8=E['rank_int8']),
+    disk=dict(trace=[{k: v for k, v in t.items() if k in ('read', 'full', 'links', 'new', 'list')} for t in P['disk']['trace']], last=P['disk']['last'], top=[[t, t in ten] for t in P['disk']['run']['top']]), sheet=S,
+    charts=[['cx-rch', dict(x=[10, 1000, [10, 100, 1000]], y=[.3, 1, [.4, .6, .8, 1]], xlog=1, xf='n', yf='r', xl='length of the list by codes', yl='ANN recall@10 after rescoring', label='Recall after rescoring against the length of the list', series=[dict(c=col, pts=[[int(k), v, f'{nm}, {k}: {v}'] for k, v in C[key]['rescored'].items()], lab=lab) for key, nm, col, lab in (('int8', 'int8', 'var(--c3)', [1, 'int8, 384 bytes', 'start', 0, 20]), ('pq48', 'PQ', 'var(--c1)', [2, 'PQ, 48 bytes', 'start', 12, 12]), ('bit', 'bits', 'var(--c2)', [2, '1 bit, 48 bytes', 'start', 10, 16]))])],
+        ['cx-fch', dict(x=[.45, 55, [1, 10, 50]], y=[1000, 6e5, [1000, 10000, 100000, 500000]], xlog=1, ylog=1, xf='pc', yf='n', xl='share of the paragraphs that is allowed', yl='comparisons for recall 0.95', label='Comparisons against the share allowed', series=[dict(c='var(--c5)', pts=[[x, 10000 * x, f'{x}%'] for x in (.5, 1, 2, 5, 10, 20, 50)], lab=[4, 'filter first', 'end', -10, -6]), dict(c='var(--c1)', pts=line('inside'), lab=[4, 'filter inside', 'start', 4, -12])])]])
+open(f'{H}/parts/50_js_cx_data.js', 'w').write('// written by src/build_lesson.py from src/runs/out; do not edit by hand\nwindow.CXD=' + json.dumps(D, ensure_ascii=False, separators=(',', ':')) + ';\n'); print(len(F), "facts")

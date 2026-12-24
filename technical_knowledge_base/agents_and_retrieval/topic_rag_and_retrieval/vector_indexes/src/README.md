@@ -1,6 +1,37 @@
-# src: Vector indexes from the inside
+# src: Nearest vectors, fast: IVF and HNSW (lesson 5; until December 2026 "Vector indexes from the inside")
+
+## Rebuilt as lesson 5 (2026-12-16 course), 2026-12-23
+Build: `python3 build_data.py && sh build.sh` (build.sh runs `build_lesson.py`). Plan: `lesson_plan.md`; terms: `terms.json`; visuals: `viz_ideas.md`.
+- **What changed and why**: the page assumed a reader who knew the field. Reading is new and starts from lesson 3's exact comparison: nine sections, eight core ideas, each repairing the failure of the one before. The old Reading is the Advanced tab, whole, its ids kept, its sections renamed A1 to A13; Frontier stays, because Advanced leans on it.
+- **Parts**: `20_read_a` (start, 1, 2), `b` (3, 4), `c` (5, 6), `d` (7, 8), `e` (9, summary); ids and classes `vx-*`; `03_vx_css.html`; figures `51_js_vx_figs.js`; `30_tab_adv_*` is the old Reading. `99_js_tabs.js` opens the tab that holds an id named in the address.
+- **The picture** (`picture/`): `ann.py` is the code printed on the page; `find.py` searched for a set of points in which one question shows every failure (seed 4204); `make_picture.py` runs `ann.py` on it and writes `picture.json` and `parts/50_js_vx_pic.js`; `wren_run.py` runs the same code on wren's 5,183 vectors.
+- **The large set** (`large/`): `prepare.py` (1,000,000 paragraphs and the 7,405 test questions of BEIR's HotpotQA, CC BY-SA 4.0; revisions, sizes and sha256 in `out/sources.json`; MiniLM on one RTX 5090, 78 s; exact neighbours), `flat_ivf.py` (Faiss 1.16.1), `patch.py`, `graph.cpp`, `run_graphs.sh` (hnswlib 0.8.0 with a switch that turns the neighbour rule off, and one that keeps every vector on the bottom layer), `quality.py`, `question.py`. Data stay outside the repository in `$L5`. Machine: Ryzen 9 9950X, one thread for searches, four for building; other jobs were running, so times are rough; each is the median of three passes with the spread in the JSON.
+- **Costs at a given recall** are read between two settings (log of the cost against recall, `at()` in `build_lesson.py`), never at "the first setting that passes": that rule made the old page say that HNSW's work barely moves with N.
+- **Corrected in Advanced**, with a visible note each: A3 (the minimum at nlist near the square root of N belongs to a fixed number of cells, not to a fixed share) and A12 (HNSW's work against N).
+- **Checks**: `check_lesson.mjs <shots>` (Reading), `check_page.mjs`, `check_stages.mjs`, `check_data.py` (Advanced and Frontier).
+**Length.** Before: the Reading tab had 8,900 words on the main line (39 min) and 3,527 in closed boxes (15 min), 15 visuals. After: 5,612 words (24 min) and 668 in closed boxes (3 min), 11 visuals; Advanced: 9,362 words (41 min) and 3,527 closed (15 min), 15 visuals (counts by `html_utils/audit_pages.mjs`, 230 words a minute). Shorter because the lesson has one question (is there a way round comparing with everything?) and eight ideas; compression, filters, updates, disk and the calculators are not needed for it. Nothing was dropped: the old Reading is the Advanced tab, ids kept.
+
+**Ledger.** 375 units: 92 core, 218 depth, 58 fat (duplicates and navigation, each read), 7 volatile.
+
+**Round 1 of the review, 2026-12-24** (`large/extra.py`, `large/run_extra.sh`, `graph.cpp` with memory and ids; results `large/out/extra_*.json`, `graph_extra.jsonl`):
+- Section 8 walks a search through the layers in five steps, with its own stepper; section 4 says why 220 cells are opened for neighbours that sit in 6.2 (their cells' places in the order of the centres: median 4, 95% at 212).
+- IVF was trained on 64 vectors for each centre, not on Faiss's default of 256. With the default the build is as slow as HNSW's (156 s against 158 s, at a similar load), so "built in under a third of the time" is gone. All other IVF numbers stay those of the short training.
+- Memory: index file and running program are given apart (14 and 16 MB; 145 and 244 MB).
+- How much ANN recall is enough: marked paragraphs lost at 0.96 and 0.99 (cells), 0.95 and 0.99 (graph). At about the same ANN recall the graph lost more. A1's sentences are limited to SciFact.
+- Length: the main line went from 5,612 to about 5,600 words although sections 2, 4, 8 and 9 say more, because repeated numbers were cut and five long source notes are now closed boxes ("How this was measured"): 24 min, plus 5 in optional boxes.
+- The machine became busy during these runs (load 5 to 22). Counts and recalls do not depend on that; the search times in `extra_search.json` and `graph_extra.jsonl` do and are not used on the page. The page's times are those of 23 December (load 3 to 5).
+
+**Round 2, 2026-12-24.** The upper layers of the picture were built with the bottom layer's limit (2 x M); now with M, as in HNSW (`capped()` in `make_picture.py`): the walk is the same, 21 comparisons instead of 23. The text said that 1 and 4 are linked; only 4 links to 1, so the example of a long link is now 1 to 9 (37.5), the walk's first jump. Main line 5,667 words, 25 min, plus 5 in optional boxes.
+
+**Polish, 2026-12-24.** The advice "rebuilt often: IVF, 44 seconds" did not hold against our own graph with a building list of 40 (36 s, and quicker to search). What the runs carry: 1,024 cells are built in 5 s and need 2.8 ms for 0.95; that graph 36 s and 0.9 ms. IVF is now advised for very frequent rebuilding with few cells, and when the vectors do not fit in memory.
+
+**Seven sections moved to lesson 6, 2026-12-24.** The old A4, A5, A7, A8, A9, A10 and A12 were compared word by word with lesson 6's A1, A2, A5, A6, A7, A8 and A9: every number, table and warning is there, the embedded data are identical, and the 3D stage of IVF-PQ is a flat figure there with the same switches, readouts and tables. What stays is renumbered: A6 HNSW is A4, A11 memory is A5, A13 choosing is A6 (ids `vix-s6`, `vix-s11`, `vix-s13` unchanged). `src/data` and `src/scripts` stay whole, because lesson 6 names them as its source; `build_data.py` now embeds only the results and facts this page uses. Section numbers in older notes below and above are the old ones.
+
+# Before the course (October and November 2026)
 
 Build: `python3 build_data.py && sh build.sh` writes `../index.html` from `parts/`. `build_data.py` turns `data/*.json` into `parts/22_vix_data.js` (what the JavaScript reads) and `facts.json`; numbers in the prose are written `@@key@@` and filled from `facts.json` by `build.sh`, so prose and data cannot disagree. Checks: `python3 check_data.py` (embedded data equal the recorded data, every fact present, a sample of facts recomputed independently, privacy with the login name looked up by getpass, case-sensitive), `node check_page.mjs ../index.html ../.shots` (every control at 390 px dark and 920 px light; puppeteer from html_utils via createRequire), `node check_stages.mjs` (the 2026-11-06 rollout check: every stage and the filter lab play when scrolled into view, step to the end, have one step-list item per step in every mode, never move under reduced motion, stop redrawing off screen; split layout at 1400 px), and `sh html_utils/checkpage.sh <this page folder>` from the repo root.
+
+(Written for the page of that time: its Reading is now Advanced, its `20_read_*` parts are `30_tab_adv_*`.)
 
 Shape: a child page of Topic: rag-and-retrieval (method `.claude/skills/explainer-page/page-kinds/topic-child.md`), rebuilt 2026-10-24 to the teaching contract. Tabs: Reading, Frontier, Further reading. Prefix `vix` for ids, classes, data keys and Docker containers; storage key `vix-tab`.
 

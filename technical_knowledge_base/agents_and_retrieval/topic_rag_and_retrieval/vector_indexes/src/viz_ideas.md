@@ -36,3 +36,18 @@ Central question: "how does each index avoid comparing the query with every vect
 A rule for "ports used as instruments": a re-implementation of a library is acceptable evidence only when checked against the library on real data (here link-for-link and top-10 identity), and its departures listed.
 
 2026-11-19: Fig. 2 (stg-pq) step 4, one candidate: the 72 cells all but vanish (.02, probed cells .25; were .1 and .55), so the abstract, the claim, the table and the score bars are the only things at full strength instead of a card full of faded posts.
+
+## Lesson 5, December 2026 (Reading tab)
+| # | Idea | Data | Section |
+|---|---|---|---|
+| L1 | Time of exact search against the number of vectors, wren's library marked | `large/flat_ivf.py` | 1 |
+| L2 | One question's ten nearest beside the ten returned | `large/question.py` | 2 |
+| L3 | Forty points sorted into five cells, then searched (8 steps) | `picture/` | 3 |
+| L4 | Recall against time as cells are opened | `large/flat_ivf.py` | 4 |
+| L5 | The greedy walk that gets stuck (7 steps) | `picture/` | 5 |
+| L6 | The same search with a list of three, the list beside the graph (9 steps) | `picture/` | 6 |
+| L7 | One insert under the neighbour rule (8 steps); the graph with and without it (switch) | `picture/` | 7 |
+| L8 | Three layers of the same points: who stands where, then the walk through them (5 steps); the curves with and without layers | `picture/`, `large/graph.cpp` | 8 |
+| L9 | Recall against time for all three; comparisons against library size at equal recall | `large/` | 9 |
+
+Not made: the walk in three dimensions (the old stage in Advanced A6 has it; in the lesson depth would only stand for the layers), a projection of the million paragraphs (it would distort the neighbourhoods the lesson is about).

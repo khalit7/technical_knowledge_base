@@ -1,0 +1,90 @@
+<div class="s3sp"><div class="s3L">
+<section id="cx-disk">
+<h2><span class="num">7</span>A graph on disk: which vectors must be read at all?</h2>
+<p class="cx-def"><b>A graph on disk (DiskANN)</b>: small codes of all vectors stay in memory and steer the walk. On the SSD, each full vector lies next to its links, so that one read brings both.</p>
+<p>Opening a point means comparing the question with everything it links to, about 20 to 30 vectors. On disk, that would be as many reads. But to choose where to go next, an estimate is enough. So score the linked points by their codes, in memory, and read only the points that are opened.</p>
+<p>A <b>record</b> on the SSD holds the 384 numbers, the count of links and up to 32 links: 1,536 + 4 + 128 = 1,668 bytes. An SSD hands out blocks of 4,096 bytes, so a record comes in one read. The pizza question, with a list of 40. (It takes longer than most: on average such a search needs 51 reads.)</p>
+<ol class="sx" id="sx-cxdk">
+<li><b>Before the question.</b> In memory: a million codes, 48 MB, and the codebooks. On the SSD: a million records.</li>
+<li><b>Read 1.</b> This graph has no layers, so every walk starts at the same point, simply the first one stored: "Lissy Schmidt". Its record brings its full vector (cosine 0.085, far away) and 32 links.</li>
+<li><b>Look up, do not read.</b> The 32 linked paragraphs are scored from their codes with the table of section 5. They go onto the candidate list, best estimate first.</li>
+<li><b>Read 2.</b> Open the best one that is not opened yet, "Edertal". Again a full vector and links, 25 of them new.</li>
+<li><b>Read 3.</b> And again: "Am Römerholz". Each step costs one read.</li>
+<li><b>Read 10.</b> The walk goes through places whose names begin like "Vocelli": Vojščica, Vourvourou, Vourvoulos. Near in this model, but not yet pizza.</li>
+<li><b>Read 12.</b> It goes on like this. Only read 59 brings the first of the true ten.</li>
+<li><b>Read 87, the last.</b> The 40 that now stand on the list are all opened, so the walk ends. 47 others were opened before nearer ones pushed them off; their full vectors were kept. Sort all 87 by their true cosine: 7 of the true ten. <b>This is rescoring, and it cost no extra read.</b></li>
+</ol>
+<p>Over all questions:</p>
+<div class="tw"><table class="cx-t"><thead><tr><th>length of the list</th><th class="n">ANN recall@10</th><th class="n">reads</th><th class="n">scores by codes</th></tr></thead><tbody>
+@@dk_rows@@
+</tbody></table></div>
+<p>For a recall of 0.95 the search needs about @@dk95@@ reads. With full vectors only, this graph (without layers) takes @@pl95@@ comparisons for that recall, each a read: <b>twelve times as many</b>. (Codes are rough, so they need a longer list and more scores, but a score is no read.) In memory lie 48 MB instead of 1,673. For a hundred million vectors that is 5 GB instead of 167.</p>
+<p><b>Why walk, when section 6 needed only a scan and 100 reads for 0.962?</b> For a million, the scan is as good: 7 ms, and fewer reads. But it scores every code. For a hundred million that is 0.7 s on one core, while the walk's work grows far more slowly than the collection (lesson 5).</p>
+<p><b>How long does it take?</b> In DiskANN, the authors' own program, a search with a list of 240 took @@da_ms1@@ ms on the same million, and @@da_ms4@@ ms when it read four records at once.</p>
+<div class="cx-why"><details><summary>The authors' program against ours</summary><p>For a recall of 0.95 it needs about @@da95@@ reads, fewer than our 243: its links, its start point and its codes all differ from ours. With a list of 240 its recall is @@da_r240@@. An SSD can serve several reads at once, so real systems open the best four points together. The @@da_ms4@@ ms are slower than a graph in memory (0.3 ms), and quick enough for almost every use.</p></details></div>
+<div class="cx-chk"><b>Check yourself.</b> Why not store the links in memory too, since they are small?<details><summary>Answer</summary><p>They are not so small: 128 bytes for each vector, against 48 for its code. And it would save no read. An opened point has to be read anyway for its full vector, and its links come in the same block for nothing.</p></details></div>
+<div class="cx-recap"><div class="k">So far</div><p>Codes in memory decide where to go, and the SSD is read only for the points that are opened. <b>Next:</b> the second thing that lesson 5 took for granted, that everything may be returned.</p></div>
+<p class="cx-src">DiskANN: Subramanya and others, NeurIPS 2019. Reads and scores in the table are counted in our own program (<code>src/runs/walk.cpp</code>) on lesson 5's graph without layers; values for 0.95 lie between two settings. With full vectors a list of 160 is enough for a recall of 0.95; with codes it takes 240. Lesson 5's HNSW, the same kind of graph with layers, takes 3,200 comparisons. The authors' program: diskannpy 0.7.0, 47 bytes for a code, at most 32 links, no cache, medians over 1,000 questions, asked one at a time (the index is opened with four threads, because this version hangs with one); @@da_n240@@ reads in @@da_ms1@@ ms are 46 millionths of a second each, less than the 66 of section 1, and we have not found out why. The scan of a hundred million is 100 × @@ms_pq48@@ ms. With 96-byte codes our walk needs @@dk95_96@@ reads instead of @@dk95@@; <code>src/runs/diskann_check.py</code>.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="cx-dkc">
+<div class="cx-ttl">One search: what is in memory, what is read</div>
+<div class="cx-fig" id="cx-dkf"></div>
+<p class="cx-say an-cap" id="cx-dks"></p>
+<div class="an-ctl" id="cx-dkk"></div>
+<p class="cx-cap">Bold on the list: already opened. The numbers on the list are estimates from the codes; the cosine in a record is the true one.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="cx-filt">
+<h2><span class="num">8</span>Filtered search: what if only some may be returned?</h2>
+<p class="cx-def"><b>Filtered search</b>: find the k nearest <i>among the allowed</i>. A <b>filter</b> says which are allowed: only from 2010 on, only this team's documents, only German.</p>
+<p>It can stand in three places. In the picture, six of forty points are allowed, and we want the nearest three of them.</p>
+<ul>
+<li><b>Filter first.</b> Compare the question with each allowed point. Six comparisons, always right.</li>
+<li><b>Filter after.</b> Search as usual, then remove what is not allowed. The nearest three are all forbidden. <b>The search returns nothing.</b></li>
+<li><b>Filter inside.</b> Walk through the graph over all points, but return only allowed ones. 26 comparisons, and the right three.</li>
+</ul>
+<p>The walk with the filter inside keeps two lists:</p>
+<ol>
+<li><b>To open:</b> points that were compared and not opened yet, allowed or not. At first only the start point. <b>Results:</b> the best allowed points so far, at most ef (3 here).</li>
+<li>Open the nearest point on the first list: compare the question with everything it links to.</li>
+<li>Put each new point on the first list, and if it is allowed, also among the results. If these are too many, drop the farthest.</li>
+<li>Stop when the results are full, and the nearest point still to open is farther away than the worst result. Else go back to step 2.</li>
+</ol>
+<p>The walk steps on forbidden points because they are the road: without them, most links would lead nowhere.</p>
+<p><b>On the million.</b> We gave each paragraph an owner at random, and each question may see one owner. Ten are wanted. Filter after starts from 100 candidates; for filter inside we raised ef until 9.5 of the true ten came back.</p>
+<div class="tw"><table class="cx-t cx-grp"><thead><tr><th>allowed</th><th>filter</th><th class="n">comparisons</th><th class="n">of the true ten</th></tr></thead><tbody>
+@@fl_rows@@
+</tbody></table></div>
+<p>At 1 in 100, filter after returns nothing at all for @@no1@@ of 100 questions, and filter first wins. At 10 in 100, filter inside does.</p>
+<p><b>The tempting wrong idea: a filter is one more condition at the end.</b> With a long enough list, that costs about the same as filter inside. But nobody tells you how long. Filter inside knows when it has ten.</p>
+<p><b>It also matters where the allowed ones lie.</b> Now each owner gets one subject instead of random paragraphs, again about 1 in 100. If the question is about the owner's subject, the allowed ones lie all around it: @@own@@ comparisons inside, for a recall of 0.95. If it is about another subject: <b>@@oth@@</b>. Filter first needs about 10,000 in both cases.</p>
+<p><b>Why so many?</b> Follow step 4. One question asks about a county in Minnesota. The owner has only paragraphs on making things, such as "Filament winding" and "Mechanical plating". Nearly everything around the question is forbidden, so the results are far away: at the end, @@tr_near@@ paragraphs are nearer to the question than the worst of them. While such points are open, the walk may not stop. It needs @@tr_all@@ comparisons.</p>
+<p>So ask two questions:</p>
+<ul>
+<li><b>How many are allowed?</b> If few, compare with all of them, wherever they lie. With random owners the two ways cross at about 20,000 of this million, 2 in 100. In a larger collection the crossing lies at a higher count and a smaller share: measure it.</li>
+<li><b>If many, does the filter go with the subject?</b> Take real questions. Do far more of them have no allowed paragraph among their nearest hundred than chance would give (here 87 of 100, against 37)? If not, walk with the filter inside. If so, give each part its own index, or set a limit after which the search compares with all the allowed.</li>
+</ul>
+<p>Our rule is that of hnswlib, a widely used HNSW library. Others differ. pgvector, which adds vectors to PostgreSQL, stops after about 20,000 visited rows by default, and can return fewer than ten. Qdrant, a vector database, adds links between points with the same filter value, and compares with all the allowed when these are few.</p>
+<div class="cx-why"><details><summary>A real filter: paragraphs from 2010 on</summary><p>We took the first year that a paragraph names. 70,142 of the million name one from 2010 on, 7 in 100. Filter after, with 100 candidates, returned @@yr_ret@@ on average, and nothing for @@yr_none@@ of 100 questions. Filter inside needed @@yr_in@@ comparisons for a recall of 0.95, about twice the @@y7@@ of a random filter that allows as many. Years are not spread at random: a question about a painter of 1600 has few neighbours from 2010.</p></details></div>
+<div class="cx-why"><details><summary>Can the walk skip the forbidden points after all?</summary><p>Yes, if it looks two links far. When a linked point is not allowed, look at <i>its</i> links and take the allowed ones. Its vector is never compared. In our run this needed @@two_10@@ comparisons at 10 in 100 instead of @@in95_10@@, and @@two_1@@ at 1 in 100 instead of @@in95_1@@. But it also had to look through the link lists of the forbidden points, about @@two_look@@ of them at 1 in 100, each a jump in memory. At 50 in 100 it was worse in comparisons too (@@two_50@@ against @@in95_50@@). And where no allowed point lies within two links of the start, it finds no way in: with owners by subject, 16 of 100 questions about the own subject got nothing, and 29 of 100 about another one. ACORN (2024) is built on this idea, on a graph with more links; {{Advanced, A7|#t-adv}} has it measured.</p></details></div>
+<div class="cx-recap"><div class="k">So far</div><p>First when few are allowed; inside when many are, unless the filter goes with the subject; after hardly ever: even with half allowed it was not cheaper at the same recall. <b>Next:</b> one filter is always there, and nobody writes it down.</p></div>
+<p class="cx-src"><code>src/runs/filters.py</code>, <code>src/runs/walk.cpp</code>; the filter inside follows hnswlib 0.8.0. pgvector's README and changelog (1.0.0, 8 December 2026: this way of scanning is now on by default for HNSW; <code>hnsw.max_scan_tuples</code> 20,000, approximate) and Qdrant's documentation on its filterable index, both read on 24 December 2026. pgvector also stops when a memory limit is reached (<code>work_mem</code> times <code>hnsw.scan_mem_multiplier</code>). The crossing: <code>src/runs/crossing.py</code>; graphs on 62,500, 250,000 and 1,000,000 paragraphs cross at about @@cr_1@@, @@cr_2@@ and @@cr_3@@ allowed (@@cs_1@@, @@cs_2@@ and @@cs_3@@ in 100), so four times the vectors double the count and halve the share. With half allowed, filter after takes @@af95_50@@ comparisons for a recall of 0.95, filter inside @@in95_50@@. The 250,000: <code>src/runs/trace.py</code>; in the Minnesota case (ef 40) the results are full after @@tr_full@@ comparisons; over all 1,000 questions the results are full after 36,800 comparisons on average, 46,500 paragraphs are nearer than the worst of them at the end, and 45,900 were opened. Owners by subject: 100 k-means cells, 3,000 to 20,000 paragraphs each.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="cx-ftc">
+<div class="cx-ttl">Three places for a filter, forty points</div>
+<div class="cx-fig" id="cx-ftf"></div>
+<p class="cx-say an-cap" id="cx-fts"></p>
+<div class="an-ctl" id="cx-ftk"></div>
+<p class="cx-cap">Gold: allowed. Dark blue, or a thick blue edge: opened. Pale blue: compared. Green ring: returned. Dashed ring: found, then removed. The six were chosen to show this, and it is typical: of 20,000 random choices of six, filter after returns nothing in 61 of 100, and filter inside was always right.</p>
+<div class="cx-ttl" style="margin-top:20px">A million paragraphs: where the two ways cross</div>
+<div class="cx-fig" id="cx-fch"></div>
+<p class="cx-cap">Both axes are stretched. Owners at random. Lower is better.</p>
+</div></div></div></div>
+
+<section id="cx-del">
+<h2><span class="num">9</span>What happens to a deleted vector?</h2>
+<p>A point cannot simply be taken out of a graph, because walks go through it. So most systems only put a note on it, a <b>tombstone</b>. From then on it works like a filter: the walk may step on the point, but never returns it.</p>
+<p>The point still takes memory and work. With half of the million deleted, a recall of 0.95 took @@del_m@@ comparisons; in a graph built again from the rest, @@del_n@@. So tombstones are cheap for a while, and from time to time the index has to be cleaned or built again. More in lesson 19, <b>Keeping it right</b>.</p>
+<p class="cx-src"><code>src/runs/deletes.sh</code>. PostgreSQL does the cleaning with VACUUM: {{Search in a database: words and vectors|n:3ef5c17b0d0d815eb4caef9b4cd4d732}}.</p>
+</section>

@@ -1,0 +1,63 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="cx-nav">
+<a href="#cx-start">Start</a><a href="#cx-bill">1 The memory bill</a><a href="#cx-int8">2 One byte</a><a href="#cx-bit">3 One bit</a><a href="#cx-pq">4 Product quantisation</a><a href="#cx-table">5 The lookup table</a><a href="#cx-res">6 Rescoring</a><a href="#cx-disk">7 On disk</a><a href="#cx-filt">8 Filters</a><a href="#cx-del">9 Deletes</a><a href="#cx-which">10 Which one, when</a><a href="#cx-end">Summary</a>
+</nav>
+
+<section id="cx-start">
+<h2>What if the vectors do not fit, and what if only some may be returned?</h2>
+<p><b>Where we are.</b> A model turns each passage into a vector of 384 numbers, and the nearest vectors to a question belong to the passages closest in meaning. In lesson 5 we walked along the links of a graph and found 95 of 100 of the truly nearest among a million vectors, with about 3,200 comparisons for a question.</p>
+<p><b>The problem.</b> That search took two things for granted. Every vector had to lie in memory. And every passage was allowed as an answer. In real collections both often fail: there are a hundred million passages, and this user may only see the ones of their own team. <b>How do we search vectors that do not fit into memory, and how do we search only some of them?</b></p>
+<p><b>At the end you can</b> work out a collection's memory, shrink a vector by hand in three ways, say what each loses and what a second look repairs, and choose how to search when only some passages may be returned.</p>
+<nav class="cx-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#cx-bill">The memory bill</a></li><li><a href="#cx-int8">Scalar quantisation (int8)</a></li><li><a href="#cx-bit">Binary quantisation</a></li><li><a href="#cx-pq">Product quantisation (PQ)</a></li><li><a href="#cx-table">The lookup table</a></li><li><a href="#cx-res">Rescoring</a></li><li><a href="#cx-disk">A graph on disk (DiskANN)</a></li><li><a href="#cx-filt">Filtered search</a></li></ol></nav>
+<p><b>You need</b> lesson 5, {{Nearest vectors, fast|n:3f85c17b0d0d81f29707c130b2ebcfb1}}, and four words from it. <b>Comparison</b>: one cosine between the question and a stored vector. <b>ANN recall@10</b>: of the ten truly nearest vectors, the share that the search returned. <b>Open</b> a point of the graph: score everything it links to. <b>Candidate list</b>: the best points found so far, at most ef of them; the search always opens the best one that is not opened yet.</p>
+<p>As in lesson 5, we work on 1,000,000 paragraphs of Wikipedia with 1,000 questions, because wren's 5,183 abstracts take 8 MB and need none of this.</p>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="cx-bill">
+<h2><span class="num">1</span>The memory bill: how much does a collection need?</h2>
+<p class="cx-def"><b>Memory bill</b>: number of vectors × numbers in each × bytes for each number.</p>
+<p>A number usually takes 4 bytes. (This format is called <b>float32</b>: 32 bits, and 8 bits are a byte.) For our million paragraphs:</p>
+<p class="cx-calc">1,000,000 × 384 × 4 bytes = 1,536 MB</p>
+<p>For a hundred million it is 154 GB, and the links of the graph (up to 32 for each vector, 4 bytes each, and some counters: 137 bytes) add 14 GB. A common server has 64 GB.</p>
+<p><b>Why not leave the vectors on disk?</b> Because the walk jumps. Each comparison needs a vector from another place. We timed one small read from a random place on this machine's SSD: <b>@@read_us@@ millionths of a second</b>. In that time, a search in memory makes about 700 comparisons. With a read for each of the 3,200 comparisons (recall 0.95), one question would take 0.2 seconds instead of 0.0003.</p>
+<p>There are two ways out, and we will need both. <b>Make each vector smaller</b> (sections 2 to 6). <b>Put the vectors on disk, and read only a few of them</b> (section 7).</p>
+<div class="cx-why"><details><summary>A third way: fewer numbers</summary><p>Some models are trained so that the first part of the vector works alone: keep the first 256 of 1,024 numbers, bring the length back to 1, and search with those. This is called Matryoshka training, after the dolls. It has to be done by the model's makers; with other models, the same cut loses more of the true ten. A model compared at every length: {{Advanced, A3|#t-adv}}.</p></details></div>
+<div class="cx-recap"><div class="k">So far</div><p>The bill is count × numbers × bytes. <b>Next:</b> do we need 4 bytes for each?</p></div>
+<p class="cx-src">The read: 4,096 bytes from a random place in a file of 1.5 GB, past the operating system's cache, one at a time; median of 2,000 (in five passes the median lay between 65 and 67). NVMe SSD, Ryzen 9 9950X. <code>src/runs/pictures.py</code>. The 700: lesson 5's search on this machine, 0.099 ms for 1,048 comparisons.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cx-ttl">What fits into 64 GB?</div>
+<div class="seg" id="cx-billn"><button data-m="1e6">1 million</button><button data-m="1e7">10 million</button><button data-m="1e8" class="on">100 million</button><button data-m="1e9">1 billion</button></div>
+<div class="seg" id="cx-billd"><button data-m="384" class="on">384 numbers</button><button data-m="1024">1,024</button><button data-m="3072">3,072</button></div>
+<div class="cx-fig" id="cx-billf"></div>
+<p class="cx-say" id="cx-bills"></p>
+<p class="cx-cap">Choose the number of vectors and the numbers in each. The bars are drawn against the first one.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="cx-int8">
+<h2><span class="num">2</span>Scalar quantisation: what if each number gets one byte?</h2>
+<p class="cx-def"><b>Scalar quantisation (int8)</b>: draw 256 levels, evenly spaced, from the smallest to the largest value of its dimension. Store the number of the nearest level: one byte.</p>
+<p><b>Quantisation</b> means replacing an exact value by the nearest one from a short list. A <b>dimension</b> is a position in the vector: the first numbers of all vectors are dimension 1, the second numbers dimension 2, and so on.</p>
+<p><b>One real vector.</b> The paragraph "Noble Roman's is a pizza company based in Indianapolis, Indiana." Its first number is −0.07596. In 100,000 stored paragraphs, the first number lies between −0.20866 and 0.22591. Between 256 levels there are 255 gaps, here 0.0017042 each. Then</p>
+<p class="cx-calc">level = (−0.07596 + 0.20866) / 0.0017042 = 77.9, so 78<br>read back = −0.20866 + 78 × 0.0017042 = −0.07573</p>
+<p>We store the byte 78. The number that comes back is wrong by 0.0002. Inside the range, it is never wrong by more than half a gap. A value outside gets the level at the end: that happens in 7 of 1,000 vectors here, and the worst one is wrong by 43 gaps.</p>
+<div class="tw"><table class="cx-t"><thead><tr><th>number</th><th class="n">before</th><th class="n">stored</th><th class="n">read back</th></tr></thead><tbody>
+<tr><td>1st</td><td class="n">−0.0760</td><td class="n">78</td><td class="n">−0.0757</td></tr>
+<tr><td>2nd</td><td class="n">0.0223</td><td class="n">120</td><td class="n">0.0221</td></tr>
+<tr><td>3rd</td><td class="n">−0.0230</td><td class="n">120</td><td class="n">−0.0235</td></tr>
+</tbody></table></div>
+<p>The second and the third number share a byte and mean different values, because each dimension has its own range. The ranges are stored once.</p>
+<p><b>What does it do to a comparison?</b> Lesson 5's question was "Vocelli Pizza and Noble Roman's serve which kind of food?" Its cosine with this paragraph is 0.6537, and 0.6536 after bytes: most of the small errors cancel.</p>
+<p><b>What does it do to the search?</b> We compared all 1,000 questions, in full, with all million vectors in bytes. That takes @@ms_int8@@ ms a question instead of @@ms_exact@@. ANN recall@10 is <b>@@al_int8@@</b>.</p>
+<p><b>The tempting wrong idea: a quarter of the bytes must cost some quality.</b> The paragraphs that answer the questions (the <b>marked</b> ones, as in lesson 5) were found as often as before: @@mk_int8@@ of them, against @@mk_exact@@ with exact search. But check the ranges: count how many of your vectors have a number outside. In a published test this same model, MiniLM, kept only 91% of its nDCG@10, possibly because the ranges came from a poor sample.</p>
+<div class="cx-recap"><div class="k">So far</div><p>One byte for each number: a quarter of the memory, almost the same ten. A good first step. <b>Next:</b> can we go down to the last bit?</p></div>
+<p class="cx-src">Ranges from 100,000 stored paragraphs, no questions; 6,694 of the million vectors have a number outside. The published test: Hugging Face, see section 3 (90.79%, nDCG@10). Two of the 384 numbers are 0 in every vector of this model. <code>src/runs/codes.py</code>, <code>src/runs/example.py</code>, <code>src/runs/round2.py</code>.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cx-ttl">The first number of "Noble Roman's" on its ruler of 256 levels</div>
+<div class="cx-fig" id="cx-i8f"></div>
+<p class="cx-cap">Above: the whole range of the first number. Below: the levels around 78, enlarged. Purple: the true value.</p>
+</div></div></div></div>

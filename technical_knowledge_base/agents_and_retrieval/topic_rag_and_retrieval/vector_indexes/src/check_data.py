@@ -1,6 +1,6 @@
 """Checks that the page embeds exactly the recorded data and that the numbers in the prose match it.
 usage: python3 check_data.py   (after build_data.py and build.sh)
-1. parts/22_vix_data.js parsed back equals data/results.json, data/hnsw_anim.json and data/ivfpq_anim.json.
+1. parts/22_vix_data.js parsed back equals data/results.json, data/hnsw_anim.json (results: the parts this page uses).
 2. index.html carries that data line verbatim, and no @@key@@ is left unfilled.
 3. Every fact in facts.json appears in index.html, and a set of facts is recomputed here by separate code."""
 import getpass
@@ -24,10 +24,10 @@ def ok(c, msg):
     bad += not c
 
 
-ok(emb["r"] == D("results.json"), "embedded results equal data/results.json")
+full = D("results.json")
+ok(set(emb["r"]) == {"ivf", "hnsw", "port_check", "variants", "bench"} and all(emb["r"][k] == full[k] for k in emb["r"]), "embedded results equal their part of data/results.json")
 h = dict(emb["hnsw"]); h.pop("check", None)
 ok(h == D("hnsw_anim.json"), "embedded HNSW lab data equal data/hnsw_anim.json")
-ok(emb["pq"] == D("ivfpq_anim.json"), "embedded IVF-PQ lab data equal data/ivfpq_anim.json")
 ok(emb["f"] == F, "embedded facts equal facts.json")
 ok(line in html, "index.html carries 22_vix_data.js verbatim")
 ok("@@" not in html.replace(line, ""), "no unfilled @@key@@ in index.html")
@@ -38,13 +38,9 @@ ok(not missing, "every fact value appears in the page text (%d facts)" % len(F) 
 # independent recomputation of a sample of facts
 R = D("results.json")
 q = {r["name"]: r["recall10"] for r in R["quant"]["scifact"]["rows"]}
-ok(F["pq16_rec"] == "%.3f" % q["PQ m=16"], "PQ m=16 recall")
 ok(F["rabitq_rs_rec"] == "%.3f" % q["RaBitQ + rescore x10"], "RaBitQ rescored recall")
 c = R["ivf"]["cell_rank_of_true_neighbours"]
 ok(F["ivf_rank1_pct"] == str(round(100 * c["hist"]["1"] / c["total"])), "share of true neighbours in the nearest cell")
-own = {(r["strategy"], r["setting"]): r for r in R["filter"]["qasper"]["own"]}
-ok(F["post_own_rec"] == "%.2f" % own[("post-filter", "k'=100")]["recall10"], "post-filter own-paper recall")
-ok(F["pre_own_ndis"] == str(round(own[("pre-filter + exact", "")]["ndis"])), "pre-filter work, own paper")
 pc = R["port_check"]
 ok(pc["identical_order"] <= pc["lists"] and all(s["queries_identical_top10"] == s["queries"] for s in pc["search"]), "port reproduces hnswlib's top 10 on every query")
 v = R["variants"]["all4"]["variants"]

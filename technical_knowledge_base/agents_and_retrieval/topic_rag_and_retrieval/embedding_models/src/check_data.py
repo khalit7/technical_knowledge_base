@@ -67,15 +67,6 @@ met = D(vec, "metric.json")["metrics"]
 ok("%.3f" % met["cosine"]["ndcg@10"] == "0.767" and "%.3f" % met["dot"]["ndcg@10"] == "0.740" and "0.767 to 0.740" in txt, "gte cosine 0.767 / dot 0.740 (parent metric.json)")
 sw = {x["B"]: x["top1"] for x in D(vec, "contrastive.json")["models"]["bge-small"]["sweep"]}
 ok("%.1f" % (100 * sw[8]) == "97.9" and "%.1f" % (100 * sw[512]) == "82.8" and "97.9%" in txt and "82.8%" in txt, "batch 8 / 512: 97.9% / 82.8% (parent contrastive.json)")
-q = D(vec, "mrl_quant.json")
-def nd(m, dim):
-    return [r["ndcg10"] for r in q[m]["rows"] if r["d"] == dim and r["prec"] == "float32" and r["rescore"] is None][0]
-qf, bf = q["qwen3"]["full"]["ndcg10"], q["bge"]["full"]["ndcg10"]
-ok(round(100 * nd("qwen3", 512) / qf) == 98 and round(100 * nd("qwen3", 256) / qf) == 95, "Qwen3 half 98%, quarter 95% (parent mrl_quant.json)")
-ok(round(100 * nd("bge", 192) / bf) == 94 and round(100 * nd("bge", 96) / bf) == 81, "bge half 94%, quarter 81% (parent mrl_quant.json)")
-ok("%.3f" % nd("gte", 384) == "0.726", "gte at 384 dims 0.726 (parent mrl_quant.json)")
-bin100 = [r["ndcg10"] for r in q["qwen3"]["rows"] if r["d"] == 1024 and r["prec"] == "binary" and r["rescore"] == 100][0]
-ok("%.3f" % bin100 == "0.700", "binary 1,024 rescore 100 = 0.700 (parent mrl_quant.json)")
 rr = D(P, "..", "rerankers_and_late_interaction", "src", "data", "train.json")["runs"]
 mb = lambda v: sum(r["bm25"] for r in rr if r["variant"] == v) / 2
 ok("%.3f" % mb("random") == "0.734" and "%.3f" % round(mb("hard"), 3) == "0.726", "rerankers fine-tune random 0.734 / hard 0.726 (sibling train.json)")

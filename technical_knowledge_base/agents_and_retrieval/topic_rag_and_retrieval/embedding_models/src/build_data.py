@@ -3,7 +3,6 @@ written in the prose as @@key@@, filled in by build.sh), so prose and data canno
 A result whose GPU run has not been made yet is written as a visible "pending run" marker, never guessed; the list of
 pending keys is printed and stored in facts.json under _pending.
 Also reads committed outputs of the parent page: ../../src/vec/out/models.json (cost records of the setup's models) and
-mrl_quant.json (truncation x precision x rescoring on SciFact, drawn in Reading section 7 since 2026-10-24), and
 contrastive.json (its real batch of 8 train claims with bge-small cosines and hard negatives: Fig. 3, the batch stage, since 2026-11-06;
 the Contrastive and self-supervised learning page owns InfoNCE's gradient split).
 usage: python3 build_data.py"""
@@ -282,14 +281,6 @@ else:
                      "(the chart above), which is why this view is for seeing the mechanism and the chart for judging it. <span class=\"meas\">measured here</span></p>") % (
         f3(r0), f3(r1), f3(p0), f3(p1), m0, m1)
 
-# ---------------------------------------------------------------- smaller vectors (parent's mrl_quant.json), Reading section 8
-mq = R("mrl_quant.json")
-def mqrows(m, precs):
-    return [[r["d"], r["prec"], r["rescore"], r["bytes_per_vector"], r["ndcg10"], r["agree10"]] for r in mq[m]["rows"]
-            if r["prec"] in precs and r["rescore"] in (None, 100)]
-EMB["mq"] = dict(asof=mq["asof"], full={m: mq[m]["full"]["ndcg10"] for m in ("qwen3", "bge", "gte")},
-                 dim={m: mq[m]["full_dim"] for m in ("qwen3", "bge", "gte")},
-                 qwen3=mqrows("qwen3", ("float32", "int8", "binary")), bge=mqrows("bge", ("float32",)), gte=mqrows("gte", ("float32",)))
 # ---------------------------------------------------------------- the real batch (parent's contrastive.json), Reading section 3, Fig. 3 (2026-11-06)
 # 8 SciFact train claims drawn by the parent (seed 0), bge-small cosines claim x labelled abstract, and each claim's own dense-mined hard
 # negative (the highest-scoring unlabelled abstract of the corpus). Probabilities and losses are derived here at tau = 0.05 (scale 20),

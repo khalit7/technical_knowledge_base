@@ -1,37 +1,76 @@
 <div class="s3sp"><div class="s3L">
-<section id="vix-s7">
-<h2>7. DiskANN and Vamana: the graph on SSD</h2>
-<p>HNSW wants the full vectors and the links in RAM: hundreds of gigabytes at a billion 128-dimension vectors. <dfn>DiskANN</dfn> (Subramanya et al., <a href="https://proceedings.neurips.cc/paper_files/paper/2019/file/09853c7fb1d3f8ee67a61b6bf4a7f8e6-Paper.pdf" target="_blank" rel="noopener noreferrer">NeurIPS 2019</a>) keeps only small PQ codes in RAM to steer the walk, and stores on SSD, per node, "its full precision vector x_i followed by the identities of its &le; R neighbors" (Section 3.2). Each hop is one random SSD read, and the full vector that arrives re-scores the candidate for free. Its headline: a billion SIFT vectors on one workstation with 64 GB of RAM, "&gt; 5000 queries a second with &lt; 3ms mean latency and 95%+ 1-recall@1" on 16 cores (<span class="pub">published, authors' runs, 2019</span>).</p>
-
-</section>
-</div>
-<div class="s3R"><div class="s3side"><div class="card" id="vix-dk-card"><h4 style="margin:0;font-size:14px">One hop is one SSD read, if a node fits in a sector</h4>
-<div class="seg" id="vix-dk-d"><button data-m="128" class="on">SIFT: 128 dimensions, R 64</button><button data-m="1024">Qwen3-Embedding: 1,024 dimensions, R 32</button></div>
-<div id="vix-dk"></div>
-<p class="small" id="vix-dk-cap"></p></div></div></div></div>
-
-<div class="s3sp"><div class="s3L">
-<div id="vix-s7b">
-<p>The graph is <dfn>Vamana</dfn>: one layer, built in two passes from a random start graph, with one new knob <dfn>&alpha;</dfn> in its pruning rule <dfn>RobustPrune</dfn>: keep the closest remaining candidate p*, drop every p&prime; with &alpha; &middot; d(p*, p&prime;) &le; d(p, p&prime;), repeat (Algorithm 2). At &alpha; = 1 this is HNSW's heuristic; &alpha; &gt; 1 prunes less, keeping edges that cut the distance to the query by a factor &alpha; per hop: fewer hops, which matters when each hop is an SSD read. Search keeps L candidates and expands until all are expanded (Algorithm 1), fetching the W best at once on SSD (beam width 2 to 8).</p>
-<details class="dp"><summary>The paper's words on &alpha; <span class="mute">(provenance)</span></summary><div class="b"><p>"both HNSW and NSG have no tunable parameter alpha and implicitly use alpha = 1" (Section 2.4); with &alpha; &gt; 1 "the distance to the query decrease[s] by a multiplicative factor of &alpha;" at each hop.</p></div></details>
-<p><b>Not run here: the official DiskANN</b> (its Python wheels are Linux x86_64 and Windows only; the current code is Rust). This page implements Vamana from the paper's three algorithms in Python (src/scripts/vamana.py, about 120 lines; not the authors' code) and measures it against HNSW on the same SciFact vectors <span class="meas">measured here</span>:</p>
-
-<ul class="tight">
-<li><b>Hops track L.</b> Vamana expands about L nodes per query: at L = 40, @@vam_a12_l40_hops@@ hops for recall @@vam_a12_l40@@; HNSW at ef 40 walks @@hnsw_cmp_40_hops@@ for @@hnsw_cmp_40@@. The paper's "2 - 3 times fewer hops ... compared to HNSW and NSG" is for large datasets (Section 4.2) and is not tested here.</li>
-<li><b>&alpha; in 1,024 dimensions behaves differently from the paper's 128.</b> &alpha; = 1 keeps on average @@vam_a1_deg@@ of the allowed 32 edges, &alpha; = 1.2 all 32, and the extra edges are <i>short</i> ones. The &alpha; = 1 graph had half the edges for the same recall: half the memory for links on data like this.</li>
-<li><b>Dimension matters on disk in a way it does not in RAM</b> (the diagram above): a node is d &times; 4 + R &times; 4 bytes, 768 for SIFT with R = 64 (several per 4 KB sector; the paper's Section 3.5 notes a degree-128 neighbourhood plus a 128-d vector fits one sector), but 4,224 for Qwen3-Embedding with R = 32, just over one 4,096-byte sector: two reads per hop unless the vector is stored in float16 or the degree lowered.</li>
+<section id="vx-which">
+<h2><span class="num">9</span>Exact, cells or graph: which one, when</h2>
+<p>All three on the same million, one core. How long must one question take to reach a given recall?</p>
+<div class="tw"><table class="vx-t"><thead><tr><th></th><th class="n">exact</th><th class="n">IVF, 4,096 cells</th><th class="n">HNSW, M&nbsp;=&nbsp;16</th></tr></thead><tbody>
+@@cmp_rows@@
+</tbody></table></div>
+<p><b>Who notices the time?</b> For a recall of 0.95 HNSW is about @@hn_vs_ex@@ times as fast as exact search and @@hn_vs_ivf@@ times as fast as these cells. One person notices neither: 30 ms is too short. And while one core also turns the questions into vectors, about 7 ms each, it answers at most 140 a second with any index. The gain counts where a GPU does that part (ours made the million vectors in 78 seconds): then one core searches for about @@hn_qps@@ questions a second instead of @@ex_qps@@.</p>
+<p><b>Why only @@hn_vs_ivf@@ times?</b> HNSW makes @@hn_vs_ivf_c@@ times fewer comparisons than the cells, but each takes longer: a walk jumps about in memory, a cell is read in one go. The memory in the table is all that the running program holds beside the vectors, more than the links alone.</p>
+<p><b>What happens when the library grows?</b> We cut the million into smaller libraries and asked for the same recall, 0.95, each time. Sixteen times as many vectors, from 62,500 to 1,000,000, meant</p>
+<ul>
+<li><b>exact:</b> 16 times the comparisons, @@gt_ex@@ times the time;</li>
+<li><b>IVF,</b> with the best of the sizes we tried: @@gr_ivf@@ and @@gt_ivf@@ times;</li>
+<li><b>HNSW,</b> always with M = 16: @@gr_hnsw@@ and @@gt_hnsw@@ times.</li>
 </ul>
-<details class="dp"><summary>Why &alpha; adds short edges: distance concentration, measured <span class="mute">(depth)</span></summary><div class="b"><p>With &alpha; = 1.2 the median rank of an edge's target among the node's neighbours falls from @@vam_a1_rank@@ to @@vam_a12_rank@@, and the share of edges to nodes outside the 50 nearest from @@vam_a1_far@@ to @@vam_a12_far@@. The reason is <dfn>distance concentration</dfn>: in high dimensions a point's 10th neighbour (median distance @@vam_nn10@@) is nearly as far as its typical graph neighbour (@@vam_a1_len@@), so the &alpha; margin rarely triggers a prune.</p></div></details>
-<p>Deletes on a disk graph (FreshDiskANN) are in section 10; products built on Vamana (Milvus DISKANN, pg_diskann, pgvectorscale, SQL Server 2025, Redis SVS-VAMANA) in the dated table in section 13.</p>
-</div><!--s7b-->
-</div>
-<div class="s3R"><div class="s3side"><div class="card" id="vix-r7-card"><h4 style="margin:0;font-size:14px">At 5,183 vectors Vamana and HNSW are equally good, hop for hop</h4><div class="seg" id="vix-r7-x"><button data-m="hops" class="on">x: hops (= SSD reads)</button><button data-m="ndis">x: distances per query</button></div><div id="vix-r7"></div><p class="small mute" id="vix-r7-cap"></p></div></div></div></div>
-
-
-<section id="vix-s8">
-<h2>8. ScaNN: quantize for ranking, not for reconstruction</h2>
-<p>PQ's codebooks reconstruct each vector as faithfully as possible, but for inner-product search the error along the vector's own direction matters more: it moves its score for every similar query. <dfn>Anisotropic vector quantization</dfn> (Guo et al., <a href="https://arxiv.org/abs/1908.10396" target="_blank" rel="noopener noreferrer">ICML 2020</a>), the core of Google's <dfn>ScaNN</dfn>, weights that parallel residual by a factor &eta; more (&eta; = 4.125 at threshold T = 0.2) and reports better recall than reconstruction loss at the same bit rate on Glove-1.2M (<span class="pub">published, authors' runs</span>). Measured here on SciFact <span class="meas">measured here</span>, it did not beat plain reconstruction at equal code size (@@scann_ani_256@@ against @@scann_iso_256@@ at 256 bytes, @@scann_ani_64@@ against @@scann_iso_64@@ at 64), and with reordering both reached the same recall: measure a published trick on your own vectors before paying for it.</p>
-<details class="dp"><summary>ScaNN's rules of thumb, every configuration, and why it ran in Python 3.9 <span class="mute">(table and depth)</span></summary><div class="b">
-<p>The paper also reports the fastest high-recall results on ann-benchmarks.com at the time; its dataset (Glove-1.2M, 100 dimensions) and recall regime differ from these unit-length 1,024-d vectors, so the two results do not contradict each other. ScaNN's own rules of thumb: brute force below 20,000 points; "score with AH, then rescore" below 100,000; "partition, score with AH, then rescore" above, with about &radic;N leaves and dimensions_per_block 2 (algorithms.md, <span class="pub">vendor docs</span>). Run here in a Linux container (ScaNN 1.4.2 publishes Linux wheels only; recall only, no timing). The partitioned configuration behaved like IVF with rescoring: @@scann_tree16@@ when searching 16 of 72 leaves.</p>
-<div class="seg" id="vix-r8-set"><button data-m="scifact" class="on">SciFact (5,183)</button><button data-m="all4">Four corpora (25,039)</button></div><div class="tw" id="vix-r8"></div><p class="small mute">AH = asymmetric hashing, ScaNN's PQ-like scoring with 16 centres per block (4 bits); dims_per_block 2 gives d/4 bytes per vector. "Tree" partitions into &radic;N leaves like IVF. Reorder 100 = rescore the best 100 exactly. ScaNN 1.4.2's aarch64 wheels tagged for Python 3.12 and 3.13 refuse to import ("module was compiled for Python 3.9"), so it ran in a python:3.9-slim Linux container on this Mac.</p></div></details>
+<p>With a fixed ef the graph's work hardly grows, but its recall falls: ef = 40 found @@ef40_small@@ of the true neighbours among 62,500 vectors and @@ef40_big@@ among a million.</p>
+<p><b>Our advice,</b> from these runs:</p>
+<div class="tw"><table class="vx-t"><thead><tr><th>your case</th><th>start with</th><th>because</th></tr></thead><tbody>
+<tr><td>up to some ten thousand vectors; many more if questions are few or known in advance</td><td><b>exact</b></td><td>nothing missed, nothing to build or set</td></tr>
+<tr><td>many live questions, everything fits in memory</td><td><b>HNSW</b></td><td>by far the quickest at high recall</td></tr>
+<tr><td>rebuilt very often</td><td><b>IVF</b>, few cells</td><td>1,024 cells (64 vectors for each centre): built in about @@b1k_s@@ seconds, @@b1k_ms@@ ms for 0.95. Our quickest graph: @@bq_s@@ seconds, @@bq_ms@@ ms</td></tr>
+<tr><td>the vectors do not fit in memory</td><td><b>IVF</b></td><td>holds little beside them, and a cell can be read from a disk in one go. Smaller vectors, and deleting: lesson 6</td></tr>
+</tbody></table></div>
+<p><b>Two kinds of dials.</b></p>
+<div class="tw"><table class="vx-t"><thead><tr><th></th><th>fixed when you build</th><th>free for each question</th></tr></thead><tbody>
+<tr><td>IVF</td><td>number of cells</td><td><b>nprobe</b></td></tr>
+<tr><td>HNSW</td><td>M, and the length of the list while building (often called efConstruction)</td><td><b>ef</b></td></tr>
+</tbody></table></div>
+<p>Measure on your own questions first with the right-hand column. Rebuild only if that is not enough.</p>
+<div class="vx-why"><details><summary>What do the build dials of the graph buy?</summary><div class="tw"><table class="vx-t"><thead><tr><th>M</th><th class="n">list while building</th><th class="n">building</th><th class="n">links</th><th class="n">comparisons for 0.95</th></tr></thead><tbody>
+@@bd_rows@@
+</tbody></table></div><p>On this million, 16 links instead of 8 save many comparisons; 32 save few more and take twice the memory. A short list builds in a fraction of the time, and every later question pays for it with more than twice the comparisons.</p></details></div>
+<div class="vx-ml"><div class="k">In use</div><p>In production this lesson changes most: a library's default for nprobe or ef decides how much is missed, and no error message tells you. So measure ANN recall once with exact search as the truth, and again when the library has grown. An agent that searches many times per task can lower ef for a first look and raise it for the last one. Vectors inside PostgreSQL use the same two indexes ({{Search in a database: words and vectors|n:3ef5c17b0d0d815eb4caef9b4cd4d732}}).</p></div>
+<div class="vx-chk"><b>Check yourself.</b> After a move to a new index, answers got worse. ANN recall is 0.99. Is the index to blame?<details><summary>Answer</summary><p>Hardly: it returns 99 of 100 vectors that exact search would return. Look at what else changed in the move: the embedding model, how the texts were cut, a filter. With 0.6 instead of 0.99 you would have your answer, and nprobe or ef would be the first thing to turn.</p></details></div>
+<div class="vx-why vx-how"><details><summary>How this was measured</summary><p class="vx-src">Faiss @@faiss@@ (exact, IVF) and hnswlib 0.8.0 (HNSW): two programs, so small differences in time say little about the methods. One thread, one question at a time, median of three passes over 1,000 questions, 200 for exact search and from 256 cells up. Building: @@bd_note@@ The 1,024 cells (64 vectors for each centre) and the quickest graph (M = 16, a list of 40 while building; recall 0.949) were built once. 16,384 cells would need only @@big95@@ ms for 0.95, but @@bd_big@@ to build, longer than the graph. Memory: what the program holds beside the vectors after loading the index; for HNSW that includes a lock and a table entry for each vector. The files are smaller: 14 MB, and 145 MB (137 of links, 8 for the vectors' numbers). At an ANN recall of 0.950 the graph lost @@h95_loss@@ points of the marked paragraphs, the cells @@q256_loss@@ at 0.957; we do not know why. IVF at the sizes tried: at 62,500 and at a million the largest one won, so still more cells could do better. The values for 0.95 and 0.99 are read between two settings. <code>src/large</code>.</p></details></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="vx-ttl">Recall against time, one million paragraphs</div>
+<div class="vx-fig" id="vx-frf"></div>
+<p class="vx-cap">Each dot is one setting of nprobe or ef. Up and to the left is better. The bottom axis is stretched.</p>
+<div class="vx-ttl" style="margin-top:22px">Comparisons for recall 0.95 as the library grows</div>
+<div class="vx-fig" id="vx-grf"></div>
+<p class="vx-cap">Both axes are stretched. Exact search climbs in step with the library; the other two climb more slowly.</p>
+</div></div></div></div>
+
+<section id="vx-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> build a cell index and a graph index, follow one question through each by hand, name the neighbour each will miss, and say when you need neither.</p>
+<p><b>The question, answered.</b> Must we compare with every vector? No. Sort them into cells or link them into a graph in advance, and a question needs only a small part of them. The price is that some of the nearest are missed, and ANN recall says how many.</p>
+<div><b>This lesson's 8 core ideas:</b>
+<div class="tw"><table class="vx-t"><tbody>
+<tr><td><b>1 Exact search</b></td><td>Compare with all, miss nothing. The work grows in step with the library. Right for a few ten thousand vectors.</td></tr>
+<tr><td><b>2 ANN recall@k</b></td><td>The share of the true k nearest that came back. It measures agreement with exact search, not the quality of the results.</td></tr>
+<tr><td><b>3 IVF</b></td><td>k-means puts the vectors into cells, once. A question opens the nearest cells. Misses what lies just over a border.</td></tr>
+<tr><td><b>4 nprobe</b></td><td>How many cells to open. Work: about cells + nprobe × N / cells.</td></tr>
+<tr><td><b>5 Greedy walk</b></td><td>On a graph of neighbours, always go to the nearest linked point. Quick, and gets stuck.</td></tr>
+<tr><td><b>6 Candidate list, ef</b></td><td>Keep the ef nearest so far, open the nearest unopened, stop when all are opened.</td></tr>
+<tr><td><b>7 Neighbour rule</b></td><td>Link to a candidate only if it is nearer to the new point than to any point already linked. Gives links in different directions, so the same recall needs fewer comparisons.</td></tr>
+<tr><td><b>8 HNSW</b></td><td>That graph with a few small layers above it as a way in. From about 32 numbers per vector on, the layers hardly matter.</td></tr>
+</tbody></table></div></div>
+<p class="vx-slogan">Look at fewer, miss a few, and count the misses.</p>
+<p><b>Still open.</b> Both indexes keep every vector in full, 1,536 bytes each here. A hundred million of them need 154 GB of memory. <b>Can a vector be made smaller and still find its neighbours?</b> That is lesson 6, {{Smaller vectors, bigger collections: quantisation, disk and filters|n:4405c17b0d0d81528e35ed12eafd2ad0}}.</p>
+<div class="vx-why"><details><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="vx-t kv"><tbody>
+<tr><td>comparison</td><td>one cosine between the question and one stored vector or centre</td></tr>
+<tr><td>ANN</td><td>approximate nearest neighbour search: may miss some</td></tr>
+<tr><td>index</td><td>what is built in advance so that a search can skip</td></tr>
+<tr><td>k-means, centre, cell</td><td>the method that places the centres; the middle of a group; all that is nearest to one centre</td></tr>
+<tr><td>nlist</td><td>the usual name in libraries for the number of cells</td></tr>
+<tr><td>open a point</td><td>compare the question with everything it links to</td></tr>
+<tr><td>M</td><td>links chosen for a new vector; the bottom layer may hold twice as many</td></tr>
+<tr><td>efConstruction</td><td>the length of the candidate list while building</td></tr>
+<tr><td>hub</td><td>a point that very many others link to</td></tr>
+</tbody></table></div></details></div>
+</section>
+</div>
