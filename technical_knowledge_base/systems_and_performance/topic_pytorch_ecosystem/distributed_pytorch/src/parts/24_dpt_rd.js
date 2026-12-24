@@ -79,47 +79,6 @@
   set('dpt-bf16','<code>'+esc(hk.find(v=>v.name==='bf16_compress_hook').error)+'</code>.');
   const rc=D.race;
   set('dpt-race','ranks 1 and 2 issued '+rc.per_rank[1].map(c=>comma(c[0])+' B ('+c[1]+')').join(', ')+'; rank 3 issued '+rc.per_rank[3].map(c=>comma(c[0])+' B ('+c[1]+')').join(', ')+'; rank 0 had only reached '+rc.per_rank[0].map(c=>comma(c[0])+' B').join(', ')+' when the mismatched sizes met and gloo aborted.');
-  // ---- 4. FSDP2 ----
-  const sumBy=(coll,f)=>coll.filter(f).reduce((a,c)=>a+c[3]*c[4],0),cnt=(coll,f)=>coll.filter(f).reduce((a,c)=>a+c[4],0);
-  const fp32=D.mesh.fsdp4;  // 4 ranks; the 2-rank float32 reference losses are the lab's
-  const mpRow=(name,o)=>{const c=o.coll;const ag=c.filter(x=>x[0]==='all_gather'),ar=c.filter(x=>x[0]==='all_reduce');
-    return [name,ag.length?ag[0][2]+', '+comma(sumBy(c,x=>x[0]==='all_gather'))+' B':'',ar.length?ar[0][2]+', '+comma(sumBy(c,x=>x[0]==='all_reduce'))+' B':'',o.losses.join(', '),U.mb(o.peak,1)]};
-  set('dpt-mp',table(['Policy','All-gathers: dtype, bytes in per step','Gradient reductions: dtype, bytes in per step','Losses, steps 0 to 2','Step peak above persistent state'],[
-    mpRow('float32, no policy (the lab tab\'s run)',D.fsdp2_w2_ref),
-    mpRow('param bfloat16, reduce float32',D.mp),mpRow('param bfloat16, reduce bfloat16',D.mp_bf16reduce)]));
-  set('dpt-raf',D.mesh.raf2.pfm?('<code>'+JSON.stringify(D.mesh.raf2.pfm.mesh)+'</code> (rank 0\'s post-forward group: ranks '+D.mesh.raf2.pfm.shard_group_ranks.join(' and ')+')'):'');
-  const ac=D.accum.variants;const ak=Object.keys(ac);
-  set('dpt-acc',ak.map(k=>'<b>'+esc(k)+'</b>: '+ac[k].n_coll+' collectives ('+Object.keys(ac[k].ops).map(o=>ac[k].ops[o]+' '+o.replace('_','-')+'s').join(', ')+', '+U.mb(ac[k].bytes_in,1)+' in)').join('; ')+'. Gradients equal to '+U.sci(D.accum.diff)+'.');
-  set('dpt-off',D.offload.losses.join(', '));
-  set('dpt-sd0',D.statedict.sharded.n_coll+' collectives and returned '+D.statedict.sharded.n_keys+' entries, all '+D.statedict.sharded.types.join(', ')+'s');
-  set('dpt-sd1',D.statedict.full.n_coll);
-  set('dpt-rootplain',D.dcp.root_plain.map(n=>'<code>'+n+'</code>').join(', '));
-  const f1=D.fsdp1;
-  set('dpt-f1',table(['','FSDP1 (FullyShardedDataParallel)','FSDP2 (fully_shard)'],[
-    ['Unit of sharding','one FlatParameter per wrapped module: '+f1.flat.slice(0,2).map(x=>'<code>'+x[0]+'</code> '+JSON.stringify(x[1])).join(', ')+' per rank','each parameter, as a DTensor Shard(0): block 0 <code>mlp.fc.weight</code> [512, 256] of [1024, 256] per rank'],
-    ['API','a wrapper module, auto-wrap policies','in place on your module (class becomes FSDP&lt;Name&gt;)'],
-    ['Frozen and trainable in one unit',f1.frozen['fsdp1 use_orig_params=False'].ok?'accepted':'<span class="dpt-no">'+esc(f1.frozen['fsdp1 use_orig_params=False'].error.split('. The following')[0])+'</span>',f1.frozen.fsdp2.ok?'<span class="dpt-ok">accepted</span>':'refused'],
-    ['Collectives per step (2 ranks)',f1.ncoll,'14'],
-    ['Losses, steps 0 and 1',f1.losses.map(v=>v.toFixed(6)).join(', '),D.fsdp2_w2_ref_losses.slice(0,2).join(', ')],
-    ['Sharded state dict','needs FSDP state-dict configuration','plain <code>state_dict()</code>: DTensors, 0 collectives'],
-    ['Deprecation warning at 2.14.1',f1.warnings.length?esc(f1.warnings.join('; ')):'none printed','n/a']]));
-  // prefetch chart
-  let pfv='implicit (default)';
-  function drawPF(){
-    const el=$('dpt-pf');if(!el)return;const d=D.prefetch[pfv],w=U.W(el),h=150,L=62,R=10;
-    const tmax=Math.max(d.t[3],...d.coll.map(c=>c[2]))*1.02;const X=t=>L+(w-L-R)*t/tmax;
-    let s='';const st={};d.marks.forEach(m=>{st[m[0]+m[1]]=m[2]});
-    for(let i=0;i<4;i++){const y=14+i*22;s+=RD.t(4,y+12,'block '+i,{fill:'var(--mute)'});
-      if(st['fwd_start'+i]!=null)s+='<rect x="'+X(st['fwd_start'+i])+'" y="'+y+'" width="'+Math.max(2,X(st['fwd_end'+i])-X(st['fwd_start'+i]))+'" height="14" fill="var(--c1)" opacity=".75"><title>forward</title></rect>';
-      if(st['bwd_start'+i]!=null)s+='<rect x="'+X(st['bwd_start'+i])+'" y="'+y+'" width="'+Math.max(2,X(st['bwd_end'+i])-X(st['bwd_start'+i]))+'" height="14" fill="var(--c4)" opacity=".75"><title>backward</title></rect>'}
-    const yc=14+4*22+10;s+=RD.t(4,yc+4,'issued',{fill:'var(--mute)'});
-    d.coll.forEach(c=>{const x=X(c[2]);const col=c[0]==='all_gather'?'var(--c3)':'var(--c2)';s+='<path d="M'+x+' '+(yc-6)+' l5 6 l-5 6 l-5 -6z" fill="'+col+'"><title>'+c[0]+' '+comma(c[1])+' B at '+c[2]+' ms</title></path>'});
-    s+=RD.t(w-R,h-2,tmax.toFixed(0)+' ms',{a:'end',fill:'var(--mute)',fs:10});
-    el.innerHTML=RD.svg(w,h,s,'FSDP2 prefetch timeline')+'<div class="leg"><span style="--sw:var(--c1)">forward</span><span style="--sw:var(--c4)">backward</span><span style="--sw:var(--c3)">all-gather issued</span><span style="--sw:var(--c2)">gradient reduction issued</span></div>';
-    const ag=d.coll.filter(c=>c[0]==='all_gather'),f0=st.fwd_start0;
-    set('dpt-pf-cap','All-gathers issued before block 0\'s forward began: <b>'+ag.filter(c=>c[2]<f0).length+'</b> of '+ag.length+'; before the last block\'s forward ended: <b>'+ag.filter(c=>c[2]<st.fwd_end3).length+'</b>. Step peak above persistent state: '+U.mb(d.peak,1)+'. Earlier gathers keep more gathered weights alive at once: prefetching trades memory for overlap.');
-  }
-  U.seg($('dpt-pf-seg'),m=>{pfv=m;drawPF()});
   // ---- 5. DTensor ----
   const pr=D.dprop.cases;
   set('dpt-prop',table(['Operation','Inputs','Output placement','Collectives inserted','Local output shape','Correct'],pr.map(c=>['<code>'+c[0]+'</code>',c[1].map(p=>p.replace('S0','S(0)').replace('S1','S(1)')).join(' , '),c[2]?c[2].map(U.pl).join(', ').replace('P(sum)','P'):'',c[6]?'<span class="dpt-no">'+esc(c[6])+'</span>':(Object.keys(c[3]).length?Object.keys(c[3]).map(k=>c[3][k]+' '+k.replace(/_/g,'-')).join(', '):'none'),c[4]?'('+c[4].join(', ')+')':'',c[5]?'<span class="dpt-ok">yes</span>':''])));
@@ -141,15 +100,6 @@
   set('dpt-pptbl',table(['Schedule','Stages per rank','Bubble m = 4 (rank 0, rank 1)','Bubble m = 8','Formula m = 4, 8','Step m = 4','Peak m = 4 (rank 0, 1)'],SCH.map(s=>{const a=D.pp[s+'_w2_m4'],b=D.pp[s+'_w2_m8'];
     return [s,a[0].stages.length+(a[0].stages.length>1?' ('+a.map(r=>'['+r.stages.join(',')+']').join(' ')+')':''),a.map(r=>r.bubble.toFixed(2)).join(', '),b.map(r=>r.bubble.toFixed(2)).join(', '),fm(2,4)+', '+fm(2,8),a[0].step.toFixed(0)+' ms',a.map(r=>U.mb(r.mem,0)).join(', ')]})));
   const zr=D.pp['ZBVZeroBubble_w2_m4'][0].tied_ratio;set('dpt-tied',zr.toFixed(2));
-  // ---- 9. DCP ----
-  set('dpt-samepg',esc(D.dcp.samepg.outcome.split(';')[0]));
-  const as=D.dcp.async;const med=U.med;
-  set('dpt-async','control came back after '+(med(as.map(a=>a.async_return_s))*1e3).toFixed(0)+' ms (median over 4 ranks; a blocking <code>dcp.save</code> took '+(med(as.map(a=>a.sync_save_s))*1e3).toFixed(0)+' ms), one forward and backward ran, and the files were committed '+(med(as.map(a=>a.async_committed_s))*1e3).toFixed(0)+' ms after the call. <span class="meas">Measured, 4 CPU processes, bench lock, load average '+as[0].loadavg[0].toFixed(1)+'; a 12.75 MB model, so the absolute times say little.</span>');
-  set('dpt-rs',D.dcp.reshard.max_abs_param_diff);
-  const cv=D.dcp.convert;
-  set('dpt-pt','one '+comma(cv.pt_bytes)+'-byte file (keys '+cv.top_keys.join(' and ')+', '+cv.n_model_keys+' model tensors, identical to the live model: largest difference '+cv.max_abs_diff_vs_live_model+') from the DCP directory of '+cv.dcp_files.map(f=>'<code>'+f[0]+'</code> '+comma(f[1])).join(', ')+' bytes');
-  set('dpt-hf0','<code>'+esc(D.dcp.hf_all.error.split(' A potential')[0])+'</code>');
-  set('dpt-hf1',D.dcp.hf_drop.files.map(f=>'<code>'+f[0]+'</code> '+comma(f[1])+' B').join(', ')+'.');
   // ---- 10. 3-D ----
   const c3=D.c3;
   set('dpt-c3',table(['Rank','(pp, dp, tp)','pp group','dp group','tp group','Local weights','Loss (last stage, micro-batches)','Gradient vs one process'],c3.map((r,i)=>[i,'('+r.coord.pp+', '+r.coord.dp+', '+r.coord.tp+')',r.groups.pp.join(','),r.groups.dp.join(','),r.groups.tp.join(','),comma(r.local)+' B',r.losses.length?r.losses.map(v=>v.toFixed(4)).join(', '):'(first stage)',U.sci(r.gd)])));
@@ -162,7 +112,7 @@
   const e0=fr.torchfrtrace.filter(l=>/Error/.test(l)).slice(-1)[0]||'';
   set('dpt-fr0','<code>'+esc(e0)+'</code>');
   set('dpt-fr1',esc(fr.torchfrtrace_patched_pg_config.filter(l=>!/^\s*(wrapper|barrier) at/.test(l)).join('\n')));
-  function all(){drawElastic();drawCT();drawPF()}
+  function all(){drawElastic();drawCT()}
   RD.onRender(all);RD.onResize(all);all();
   U.wirePredict(document.getElementById('t-adv'));
 })();

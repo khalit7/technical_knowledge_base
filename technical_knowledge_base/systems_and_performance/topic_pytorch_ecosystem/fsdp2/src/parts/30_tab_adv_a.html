@@ -1,0 +1,127 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<h2>Advanced</h2>
+<p>A reference to come back to. Nothing here is needed for the next lessons. Counts are from PyTorch 2.16.0 on four processor ranks with gloo, unless a line says otherwise. Lines marked "2.14.1" are older recordings, made on an Apple M1 Pro. The documentation's words: a shared call is a <i>collective</i>, the outer part is the <i>root module</i>, and a piece that is gathered together is a <i>unit</i> or parameter group.</p>
+<div class="tw"><table class="fs-t"><thead><tr><th>section</th><th>question</th></tr></thead><tbody>
+<tr><td><a href="#fs-a1">A1</a></td><td>What does <code>fully_shard</code> change in a module?</td></tr>
+<tr><td><a href="#fs-a2">A2</a></td><td>How do you build a model that does not fit anywhere whole?</td></tr>
+<tr><td><a href="#fs-a3">A3</a></td><td>How are blocks fetched earlier?</td></tr>
+<tr><td><a href="#fs-a4">A4</a></td><td>Letting go: when, and how far? Batches in pieces</td></tr>
+<tr><td><a href="#fs-a5">A5</a></td><td>Splitting inside a computer, copying between computers (HSDP)</td></tr>
+<tr><td><a href="#fs-a6">A6</a></td><td>What travels in which type?</td></tr>
+<tr><td><a href="#fs-a7">A7</a></td><td>State dicts, and parts kept in the computer's memory</td></tr>
+<tr><td><a href="#fs-a8">A8</a></td><td>Checkpoints: other splits, saving while training, other formats</td></tr>
+<tr><td><a href="#fs-a9">A9</a></td><td>FSDP1 and FSDP2</td></tr>
+</tbody></table></div>
+
+<section id="fs-a1">
+<h2><span class="num">A1</span>What fully_shard changes in a module</h2>
+<p>This extends section 4. FSDP2 (<code>torch.distributed.fsdp.fully_shard</code>) is PyTorch's form of ZeRO stage 3: parameters, slopes and optimiser memory are all split.</p>
+<ul>
+<li><b>Each parameter becomes a DTensor</b> with the placement <code>Shard(0)</code>. On 4 ranks <code>blocks.0.mlp.fc.weight</code> [1024, 256] is [256, 256] on each.</li>
+<li><b>The module gets a new class.</b> <code>GPT</code> becomes <code>FSDPGPT</code>, which inherits from <code>FSDPModule</code> and from <code>GPT</code>; each <code>Block</code> becomes <code>FSDPBlock</code>. That is where <code>model.unshard()</code>, <code>reshard()</code> and <code>set_requires_gradient_sync()</code> come from.</li>
+<li><b>Hooks</b> before and after <code>forward</code>, and in autograd, start the gathers and the reductions. How a tensor type like DTensor is built: {{Tensor subclasses and modes|n:4405c17b0d0d81a6bd4dea99e8660ea4}}.</li>
+<li><b>The split itself sends nothing.</b> Every rank cuts its part out of its own copy. So all ranks must have built the same model, with the same seed. DDP sends rank 0's weights to all; FSDP2 does not check and does not send.</li>
+<li><b>Rows are dealt out as <code>torch.chunk</code> does it</b>: 43 rows on 4 ranks are 11, 11, 11, 10. The memory for the last part is filled up to 11 rows, so that every message has the same size: 28,160 bytes from each rank for the outer part, 789,760 for a block.</li>
+<li><b>On gloo a reduce-scatter is done with an all-reduce underneath</b>, so 25.4 MB leave each of two ranks in a step where 19.1 would do (four ranks: 38.2 and 28.6). DDP's all-reduce sends no more than it must. The flight recorder of 2.16.0 calls the two kinds <code>_all_gather_base</code> and <code>_reduce_scatter_base</code>.</li>
+</ul>
+</section>
+
+<section id="fs-a2">
+<h2><span class="num">A2</span>Building a model that fits nowhere whole: the meta device</h2>
+<p>This extends section 8. A tensor on the device <code>meta</code> has a shape and a type but no numbers and no memory. Build the model there, split it, and only then make room, for the own part alone:</p>
+<pre class="fs-code">with torch.device("meta"):
+    model = GPT(cfg)                       <span class="c"># shapes only</span>
+for block in model.blocks:
+    fully_shard(block, mesh=mesh)
+fully_shard(model, mesh=mesh)
+model.to_empty(device="cpu")               <span class="c"># room for my part, numbers undefined</span>
+optimiser = make_optimizer(model)          <span class="c"># then dcp.load as in section 6</span></pre>
+<p>After <code>to_empty</code> rank 0 held 3,187,200 bytes. The numbers in it are whatever was in that memory, so they must come from a checkpoint or from an initialisation. We loaded section 6's kind of checkpoint, and the next loss was that of the saved model (3.187931 for both). The token table and the output layer, which share one tensor in this model, still shared it.</p>
+</section>
+
+<section id="fs-a3">
+<h2><span class="num">A3</span>Fetching blocks earlier (prefetching)</h2>
+<p>This extends section 3. In the backward pass FSDP2 asks for the next block while the present one calculates. In the forward pass it does not. On a card the request can still be ahead of the calculation, because Python runs ahead of the card (lesson 11). To name the blocks yourself, here two ahead:</p>
+<pre class="fs-code">blocks = list(model.blocks)
+for i, block in enumerate(blocks):
+    block.set_modules_to_forward_prefetch(blocks[i + 1:i + 3])
+    block.set_modules_to_backward_prefetch(blocks[max(0, i - 2):i][::-1])</pre>
+<div class="tw"><table class="fs-t"><thead><tr><th>all-gathers asked for when this block starts, forward</th><th class="n">block 0</th><th class="n">1</th><th class="n">2</th><th class="n">3</th></tr></thead><tbody>
+<tr><td>as FSDP2 does it</td><td class="n">2</td><td class="n">3</td><td class="n">4</td><td class="n">5</td></tr>
+<tr><td>two blocks ahead</td><td class="n">4</td><td class="n">5</td><td class="n">5</td><td class="n">5</td></tr>
+</tbody></table></div>
+<p>(The outer part counts as one.) The number of calls in the step stays 14. Fetching earlier is meant to hide more of the travelling behind calculation (not measured here). Its price is certain: more blocks are whole at once.</p>
+</section>
+
+<section id="fs-a4">
+<h2><span class="num">A4</span>Letting go: when, and how far? And batches in pieces</h2>
+<p>This extends section 5. <code>reshard_after_forward</code> has three kinds of values.</p>
+<ul>
+<li><b><code>True</code></b>, what blocks get if you say nothing: let go after forward, gather again in backward. The outer part gets <code>False</code>.</li>
+<li><b><code>False</code></b>: keep it whole until backward. 5 all-gathers instead of 9.</li>
+<li><b>A number</b>, for example 2 on four ranks: after forward keep a half instead of a quarter. The forward gather goes over all four ranks (789,760 bytes from each for a block), the backward gather only over the pair (1,579,520 bytes from each). With 8 cards in each computer, 8 means that the backward gather does not cross the network between computers. The highest moment above the kept parts rose from 43.8 MB (letting go) to 48.5 MB (keeping a half).</li>
+</ul>
+<p><b>A batch in pieces.</b> <code>model.set_requires_gradient_sync(False)</code> is FSDP2's <code>no_sync</code>. With 4 pieces on two ranks:</p>
+<div class="tw"><table class="fs-t"><thead><tr><th></th><th class="n">all-gathers</th><th class="n">reduce-scatters</th></tr></thead><tbody>
+<tr><td>exchange with every piece</td><td class="n">36</td><td class="n">20</td></tr>
+<tr><td>exchange with the last piece only</td><td class="n">36</td><td class="n">5</td></tr>
+</tbody></table></div>
+<p>The slopes were equal up to 0.00000006. Until the last piece each rank then keeps slopes for the whole model, so the memory for them is not split. <code>set_reshard_after_backward(False)</code> keeps the blocks whole between the pieces; we did not run it.</p>
+</section>
+
+<section id="fs-a5">
+<h2><span class="num">A5</span>HSDP: split inside a computer, copy between computers</h2>
+<p>With many computers the all-gathers of every block would cross the network. HSDP ("hybrid") splits the model over the cards of one computer and keeps a copy in each computer. The call takes a mesh with two directions:</p>
+<pre class="fs-code">mesh = init_device_mesh("cpu", (2, 2), mesh_dim_names=("replicate", "shard"))</pre>
+<div class="tw"><table class="fs-t"><thead><tr><th>4 ranks, one step</th><th class="n">parameters on each rank</th><th class="n">all-gathers</th><th class="n">reduce-scatters</th><th class="n">all-reduces</th><th class="n">calls</th></tr></thead><tbody>
+<tr><td>split over 4</td><td class="n">3,187,200 bytes</td><td class="n">9</td><td class="n">5</td><td class="n">0</td><td class="n">14</td></tr>
+<tr><td>HSDP, 2 × 2</td><td class="n">6,374,400 bytes</td><td class="n">9</td><td class="n">5</td><td class="n">5</td><td class="n">19</td></tr>
+</tbody></table></div>
+<p>The parameters have the placement <code>(Replicate(), Shard(dim=0))</code>. Gathers and reduce-scatters stay inside a pair; only one all-reduce for each piece goes across, with the slopes that this rank keeps. The losses are the same. Take it when the cards of one computer can hold the split model. The {{mesh explorer|n:3c65c17b0d0d815e85aff8decd8f35ab#t-dpt-mesh}} shows the groups rank by rank.</p>
+</section>
+
+<section id="fs-a6">
+<h2><span class="num">A6</span>What travels in which type</h2>
+<p>This extends section 7. Two ranks, one step; "brought in" is what each rank hands to the calls.</p>
+<div class="tw"><table class="fs-t"><thead><tr><th><code>MixedPrecisionPolicy</code></th><th>all-gathers</th><th>reduce-scatters</th><th class="n">brought in, bytes</th></tr></thead><tbody>
+<tr><td>none</td><td><code>float32</code></td><td><code>float32</code></td><td class="n">25,441,280</td></tr>
+<tr><td><code>param_dtype=bfloat16</code></td><td><code>bfloat16</code></td><td><code>float32</code></td><td class="n">19,095,040</td></tr>
+<tr><td>and <code>reduce_dtype=bfloat16</code></td><td><code>bfloat16</code></td><td><code>bfloat16</code></td><td class="n">12,720,640</td></tr>
+</tbody></table></div>
+<p>The kept parts, their slopes and AdamW's memory stay in <code>float32</code> in all three. Until PyTorch 2.14 the second row behaved like the third. torchtitan, PyTorch's reference trainer, sets the second row by name (0.3.0, <code>config/configs.py</code>). Under <code>torch.autocast</code> without a policy the gathers are <code>float32</code> and the scores <code>bfloat16</code>.</p>
+</section>
+
+<section id="fs-a7">
+<h2><span class="num">A7</span>State dicts, and parts kept in the computer's memory</h2>
+<ul>
+<li><b><code>model.state_dict()</code> sends nothing.</b> It returns 53 DTensors (52 parameters, one of them under two names). For whole tensors on rank 0: <code>get_model_state_dict(model, options=StateDictOptions(full_state_dict=True, cpu_offload=True))</code>. That took 53 all-gathers; rank 0 got 53 names, the other ranks an empty dict. It is a shared call.</li>
+<li><b>After a forward without a backward pass</b> the four tensors of the outer part (<code>tok.weight</code>, <code>pos.weight</code>, <code>ln_f.weight</code>, <code>ln_f.bias</code>) are plain whole tensors until <code>model.reshard()</code>.</li>
+<li><b><code>offload_policy=CPUOffloadPolicy()</code></b> keeps the parts, their slopes and the optimiser's memory in the computer's memory and brings them to the card when needed. It wants a card: with none, <code>CPUOffloadPolicy()</code> stops with "No CUDA GPUs are available". With <code>CPUOffloadPolicy(pin_memory=False)</code> it runs on processor ranks, with the same losses. We did not measure it on a card.</li>
+</ul>
+</section>
+
+<section id="fs-a8">
+<h2><span class="num">A8</span>Checkpoints: other splits, saving while training, other formats</h2>
+<p>This extends section 6.</p>
+<ul>
+<li><b>Into another kind of split.</b> A checkpoint of four FSDP2 ranks was loaded into an HSDP model of 2 × 2. The largest difference of a parameter was 0.0.</li>
+<li><b>Versions.</b> A checkpoint that PyTorch 2.15 or later has saved cannot be loaded with 2.14 or earlier: "too many values to unpack (expected 5)". The other direction works. (Release notes of 2.15; not run here.)</li>
+<li><b>Saving while training goes on.</b> <code>dcp.async_save(...)</code> copies the state to the computer's memory, gives control back and writes in the background. It makes shared calls of its own, in another thread, so it needs a group of its own: <code>process_group=dist.new_group(backend="gloo")</code>. Then it works: our four ranks made one more training step while it wrote. Without that group the calls of two threads got mixed up, and two of four ranks aborted (2.14.1). There, control came back after 48 ms, where a plain <code>dcp.save</code> took 125 ms, for a model of 12.75 MB. torchtitan makes a group of its own too.</li>
+<li><b>Back from one file.</b> <code>torch_save_to_dcp</code> turns an ordinary file into a folder.</li>
+<li><b>Hugging Face's safetensors.</b> <code>dcp.save(state, storage_writer=HuggingFaceStorageWriter(path, save_distributed=True, enable_consolidation=True))</code> refused our model: "Some tensors share memory", because the token table and the output layer are one tensor with two names. Without <code>head.weight</code> it worked: one file of 12,752,791 bytes and a small index. The format itself: {{Local inference|n:3c65c17b0d0d81f7a144fe25d799e811}}.</li>
+</ul>
+</section>
+
+<section id="fs-a9">
+<h2><span class="num">A9</span>FSDP1 and FSDP2</h2>
+<p>Older code uses the class <code>FullyShardedDataParallel</code>, now called FSDP1. It still runs in 2.16.0, with the same losses, and printed no warning that it will go. Compared on two ranks:</p>
+<div class="tw"><table class="fs-t"><thead><tr><th></th><th>FSDP1</th><th>FSDP2</th></tr></thead><tbody>
+<tr><td>what is split</td><td>all parameters of a piece joined into one long list, a FlatParameter: <code>blocks.0._flat_param</code>, 394,880 numbers on each rank</td><td>each parameter on its own, as a DTensor</td></tr>
+<tr><td>how you call it</td><td>a wrapper around the model, with a rule for what to wrap</td><td><code>fully_shard</code> changes your module in place</td></tr>
+<tr><td>frozen and learning parameters in one piece</td><td>an error with <code>use_orig_params=False</code></td><td>allowed</td></tr>
+<tr><td>shared calls in a step</td><td>14</td><td>14</td></tr>
+<tr><td>state dict of the parts (2.14.1)</td><td>needs a setting</td><td>plain <code>state_dict()</code></td></tr>
+</tbody></table></div>
+<p>In 2.16.0 a small GPT in FSDP1 shows 5 parameters, one for each piece, where FSDP2 shows 52.</p>
+</section>
+</div>

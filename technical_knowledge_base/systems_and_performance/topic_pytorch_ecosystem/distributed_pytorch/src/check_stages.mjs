@@ -10,7 +10,7 @@ const require = createRequire(path.resolve(here, '../../../../../html_utils/pack
 //  the pipeline schedule explorer, a widget that never plays by itself; the Mesh explorer tab's split)
 const puppeteer = require('puppeteer');
 const file = 'file://' + path.resolve(here, '../index.html'), shots = process.argv[2] || path.resolve(here, '../.shots');
-const STAGES = ['stg-hero', 'stg-ddp', 'stg-fsdp', 'stg-dt', 'stg-dcp'];
+const STAGES = ['stg-hero', 'stg-ddp', 'stg-dt'];
 // [card, controls, {mode: step list}, mode buttons, data attribute]
 const ANIMS = [['dpt-sp-card', 'dpt-sp-ctl', { tp: 'sx-sp-tp', sp: 'sx-sp-sp' }, 'dpt-sp-seg', 'm']];
 // a stage with a mode toggle: [buttons, data attribute, [mode values in order]] (each mode swaps the step list)

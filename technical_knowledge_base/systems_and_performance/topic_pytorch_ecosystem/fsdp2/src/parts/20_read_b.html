@@ -1,0 +1,110 @@
+<div class="s3sp"><div class="s3L">
+<section id="fs-step">
+<h2><span class="num">3</span>Gather, use, let go: what does a rank hold at each moment?</h2>
+<p class="fs-def"><b>Gather, use, let go</b>: a layer's whole parameters are on a rank only while this layer is calculated. Before and after, the rank holds its own part.</p>
+<p>Two layers are not calculated at the same moment. So the ranks can bring together one piece of the model, calculate with it, let go of what they borrowed, and go on to the next. In the small GPT the pieces are its four <b>blocks</b> (a block is a group of layers, attention and a small network, 3.16 MB of parameters) and what is left over, which we call the <b>outer part</b>: the tables for characters and places and the last normalisation, only 0.1 MB.</p>
+<p>One training step on four ranks, seen from rank 0. Its own quarter of everything is there all the time. The list says what comes on top: what is <b>borrowed</b>.</p>
+<ol class="sx" id="fs-sx-b">
+<li><b>At rest.</b> Rank 0 has its quarter, 3.2 MB of parameters, and nothing borrowed.</li>
+<li><b>Forward: the outer part is gathered.</b> It stays until the end of the step, because the backward pass needs it first, and as one piece.</li>
+<li><b>Block 0 is gathered</b>, 3.16 MB, and calculated.</li>
+<li><b>Block 0 goes, block 1 comes.</b> The same for blocks 2 and 3. In the forward pass one block is whole at a time, and the message that brought it lies beside it.</li>
+<li><b>Between the two passes</b> only the outer part is whole. The results that the forward pass kept for the way back are there too, as always.</li>
+<li><b>Backward: block 3 is gathered again.</b> To get slopes a layer needs its parameters again: in y = w × x the slope for x is w (lesson 3). While block 3 calculates, block 2 is already on its way.</li>
+<li><b>Block 2 calculates.</b> Now most is borrowed: block 2, its slopes, block 1 arriving, and the slopes of block 3 leaving. The table below follows this moment.</li>
+<li><b>Down to block 0, and then the outer part.</b> For each, a reduce-scatter leaves rank 0 its own quarter of the mean slopes.</li>
+<li><b>Update.</b> Rank 0's optimiser moves rank 0's quarter. Nothing is borrowed.</li>
+</ol>
+<p>PyTorch's flight recorder (lesson 18) lists the shared calls of this step on rank 0:</p>
+<p class="fs-calc">all-gathers: 1 outer + 4 blocks forward + 4 blocks backward = 9<br>reduce-scatters: 4 blocks + 1 outer = 5</p>
+<p><b>The way back, block by block.</b> How much is borrowed at most? In MB; the outer part, 0.1, is counted in every sum.</p>
+<div class="tw"><table class="fs-t fs-way"><thead><tr><th>moment</th><th class="n">its para&shy;meters</th><th class="n">its slopes</th><th class="n">next block arriving</th><th class="n">last slopes leaving</th><th class="n">bor&shy;rowed</th><th class="n">all in memory</th></tr></thead><tbody>
+@@WAY@@
+</tbody></table></div>
+<p>The row of block 2:</p>
+<ul>
+<li><b>Its parameters</b>, 3.16 MB, were gathered while block 3 calculated. The gathered block is a new copy that holds rank 0's own quarter once more, so the whole block counts as borrowed.</li>
+<li><b>Its slopes</b>, 3.16 MB, are for all rows of the block, but only from rank 0's own examples.</li>
+<li><b>Block 1 arriving</b>, 3.16 MB, is the message with its parameters.</li>
+<li><b>Block 3's slopes leaving</b>, 3.16 MB, are the message of the reduce-scatter. Rank 0's own quarter of the mean slopes, 0.8 MB, comes on top and belongs to its own part.</li>
+</ul>
+<p class="fs-calc">4 × 3.16 + 0.1 = 12.7 MB</p>
+<p><b>At most four blocks' worth is borrowed</b>, and the outer part.</p>
+<p><b>How long does a message take up memory?</b></p>
+<ul>
+<li><b>Forward:</b> while its block calculates, until the next block's message is made. So a block counts twice, once whole and once as its message: 2 × 3.16 + 0.1 = 6.4 MB.</li>
+<li><b>Backward:</b> only until it is copied into the block, just before that block calculates. So a block counts once, and what is "arriving" is the next one.</li>
+<li><b>Slopes:</b> from the end of their block to the end of the next one.</li>
+</ul>
+<p>The reason is the card: Python runs ahead of it (lesson 11), so the memory must not be used again before the copy or the exchange that still reads it is done.</p>
+<p><b>Two different moments.</b> The last column is made of three things: rank 0's own part (parameters, AdamW's two, slopes so far), what is borrowed, and what is kept for backward or just being worked on.</p>
+<p class="fs-calc">block 3 begins:&nbsp; 9.6 + &nbsp;6.4 + 37.4 = 53.4 MB<br>block 2 ends: &nbsp;10.4 + 12.7 + 17.4 = 40.5 MB</p>
+<p>What is kept for backward shrinks with every block that is done. So the total falls while the borrowed part rises: <b>the highest moment is where the way back begins, and most is borrowed later</b>.</p>
+<p>Here four blocks' worth is the whole model. Of a model with 32 blocks it is an eighth. The saving on the own part, a quarter instead of all, is there with any number.</p>
+<details class="fs-why"><summary>Where is it written how long a message stays?</summary><p>In FSDP2's own code, 2.16.0, <code>torch/distributed/fsdp/_fully_shard/_fsdp_param_group.py</code>: forward, lines 580 to 589 (kept) and 513 (let go), with the reason in the note at line 68; backward, 590 to 593; slopes, 847 to 854 (kept) and 745 to 765 (let go). With gloo an exchange is over when the call returns, so there the waiting is not needed; the same code does it anyway. We recorded the same order on processor ranks with gloo and on a card.</p></details>
+<details class="fs-why"><summary>Why is a block fetched early in backward, but not in forward?</summary><p>It is meant to be there when the calculation gets to it. How much waiting that saves we did not measure. In the backward pass FSDP2 knows the order, because it has just seen the forward pass, and asks for the next block while the present one is busy. In the forward pass it asks for a block only when the program enters it; that is what our recording shows. On a card the request can still come early, because Python runs ahead of the card (lesson 11). You can name the blocks to be fetched early yourself ({{Advanced|#t-adv}}, A3).</p></details>
+<details class="fs-why"><summary>Look for yourself: watch.py</summary>
+<p>This program asks, while each block runs, which parameters are whole:</p>
+<pre class="fs-code fs-out">@@OUT watch@@</pre>
+<p>Each line shows one block, although up to four blocks' worth is borrowed: the program sees neither slopes nor messages. In the line "backward, block 2" the other three things of the table are there as well.</p>
+<pre class="fs-code">@@CODE watch@@</pre>
+<p>Start it with <code>torchrun --standalone --nproc_per_node 4 watch.py</code>, with <code>split.py</code> (section 6), <code>model.py</code> and <code>data.txt</code> beside it. A hook is a function of yours that PyTorch calls when a layer runs. A split parameter has the type <code>DTensor</code>, which section 4 explains.</p></details>
+<div class="fs-chk"><b>Check yourself.</b> A model has 32 blocks and an outer part. How many all-gathers and reduce-scatters does one step make?
+<details><summary>Answer</summary><p>1 + 32 + 32 = 65 all-gathers and 32 + 1 = 33 reduce-scatters.</p></details></div>
+<div class="fs-recap"><div class="k">So far</div><p>One block at a time is brought together, used and let go, once forward and once backward. On the way back up to four blocks' worth is borrowed. <b>Next:</b> which lines make PyTorch do this?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="fs-fig-b">
+<div class="fs-ttl">Rank 0 of 4, one step of the small GPT</div>
+<div class="fs-fig" id="fs-dr-b"></div>
+<div class="an-ctl" id="fs-ctl-b"></div>
+<p class="fs-cap">Top: the model, outer part and four blocks. The solid strip in each is rank 0's own quarter. Below: what rank 0 has beside its own quarter, from a recording of FSDP2 2.16.0. Not in the picture: what the forward pass keeps for the way back.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fs-calls">
+<h2><span class="num">4</span>fully_shard: which lines, in which order?</h2>
+<p class="fs-def"><b><code>fully_shard</code></b>: the call that splits a module's parameters and makes the module gather them when it runs. What one call covers is gathered together. (A <i>shard</i> is a part. FSDP stands for "fully sharded data parallel". The 2: older scripts use a first version, the class <code>FullyShardedDataParallel</code>; {{Advanced|#t-adv}}, A9, compares them.)</p>
+<p>A whole training program for the small GPT. It takes a batch of 8 windows, pieces of 64 characters, and gives each rank an equal share:</p>
+<pre class="fs-code">@@CODE train_fsdp@@</pre>
+<pre class="fs-code">torchrun --standalone --nproc_per_node 2 train_fsdp.py</pre>
+<pre class="fs-code fs-out">@@OUT train_fsdp@@</pre>
+<p>The same training in one ordinary process, with all 8 windows, prints the same three lines, and so do four ranks. (The norm is one number for the size of all slopes. <code>clip_grad_norm_(..., 1.0)</code> makes all slopes smaller by one factor if it is above 1.0; section 7 comes back to it. The puzzle's losses were others, because there each rank read 8 windows of its own.) The new lines:</p>
+<ol>
+<li><b><code>init_device_mesh("cpu", (world_size,))</code></b> says which ranks share the model and where they calculate. For graphics cards write <code>"cuda"</code>, and before it choose the card as in lesson 18. Leave the mesh out and FSDP2 takes the cards if the computer has any, even if you meant the processor.</li>
+<li><b><code>fully_shard(block, mesh=mesh)</code></b>, once for each block: each becomes a piece that is gathered on its own.</li>
+<li><b><code>fully_shard(model, mesh=mesh)</code></b>, last: it takes what no block has claimed, the outer part.</li>
+</ol>
+<p>There is no wrapper as with DDP. <code>model</code> stays <code>model</code>, and its names stay as they were. One thing DDP did for you is gone: it sent rank 0's weights to all. <code>fully_shard</code> sends nothing; each rank cuts its part out of its own copy. So all ranks must build the same model, with the same seed (<code>make_model</code> sets one). With different seeds there is no error, only a model glued together from several. The whole model need not fit on a card for this (section 8, the closed box on building).</p>
+<p><b>Why each block, and not only the model?</b> With the last call alone the whole model is one piece. It is gathered at the start and stays whole through the forward and the backward pass. The result is right, but far more is borrowed. On four ranks:</p>
+<div class="tw"><table class="fs-t"><thead><tr><th>small GPT, 8 windows on each rank</th><th class="n">between two steps</th><th class="n">highest moment</th></tr></thead><tbody>
+@@MEM units@@
+</tbody></table></div>
+<p>Between steps the last two rows are the same, the highest moment is not. <b>As one piece</b> it is highest when the forward pass ends. The model is borrowed twice then, whole and as the message that brought it: 2 × 12.748 = 25.5 MB. <b>Block by block</b> it is highest where the way back begins, with 6.4 MB borrowed (section 3). The four blocks' worth come later, when much of what forward kept has gone. That is why even this small model gains.</p>
+<p><b>So: one call for each block. That is what keeps the highest moment low</b>, and the more blocks a model has, the more it saves.</p>
+<p class="small">From PyTorch's memory profiler, on processor ranks. Between steps FSDP2 has 3 × 3.2 = 9.6 MB, since the slopes are cleared.</p>
+<p><b>What does <code>model.parameters()</code> give now?</b> Tensors of the type <b><code>DTensor</code></b>: a tensor that knows the size of the whole and which part of it is here. We ask rank 0 of 4 about one weight, and then add up the sizes of all:</p>
+<pre class="fs-code fs-out">@@OUT part@@</pre>
+<p><code>.shape</code> and <code>.numel()</code> speak of the whole parameter, <code>.to_local()</code> gives this rank's part. <code>Shard(dim=0)</code> means: cut along the rows. So a line that counts the model's parameters still prints 3,186,944, and the number held here is 796,800, a quarter.</p>
+<p><b>Why must the optimiser come after the split?</b> Because the split makes new parameters. An optimiser that was made before holds on to the old ones. Those never get a slope again, and AdamW skips a parameter without a slope. We train four steps on the same batch, once in each order:</p>
+<div class="tw"><table class="fs-t"><thead><tr><th>loss at step</th><th class="n">0</th><th class="n">1</th><th class="n">2</th><th class="n">3</th></tr></thead><tbody>
+@@EARLY@@
+</tbody></table></div>
+<p>Nothing is learned in the first row, and there is no error. If a loss does not move at all, look here first. The order is: <b>build, split, then the optimiser.</b></p>
+<p><b>Every rank must run the model.</b> With DDP rank 0 could measure the validation loss alone, with the inner model. Here a forward pass contains all-gathers, so it is a shared call: evaluate on all ranks, and let one print.</p>
+<details class="fs-why"><summary>What happens if rank 0 evaluates alone?</summary><p>We let it, while rank 1 goes on training, with a time limit of 5 seconds:</p>
+<pre class="fs-code fs-out">rank 0: validation loss 3.8033</pre>
+<pre class="fs-code fs-err">@@ERR alone@@</pre>
+<p>The number 3.8033 is even right, by luck: rank 0's gathers met those of rank 1's training step, which fetch the same rows. Then the calls no longer fit together, and the run ends.</p></details>
+<details class="fs-why"><summary>The programs, early.py, part.py and alone.py</summary>
+<p>All three start with <code>torchrun --standalone --nproc_per_node 2</code> (<code>part.py</code> with 4). <code>early.py</code> takes the word <code>early</code> or <code>late</code>. The other two need <code>split.py</code> from section 6 beside them.</p>
+<pre class="fs-code">@@CODE early@@</pre>
+<pre class="fs-code">@@CODE part@@</pre>
+<pre class="fs-code">@@CODE alone@@</pre></details>
+<details class="fs-why"><summary>Two smaller surprises: after an evaluation, and calling a part of the model</summary><p>After a forward pass without a backward pass, the outer part stays whole, because FSDP2 waits for the backward pass to let it go. <code>model.reshard()</code> does it by hand. Do this before you save or make an optimiser after an evaluation.</p><p>And call <code>model(x)</code>, not a layer of the outer part such as <code>model.tok(x)</code>. The gathering hangs on the module that was given to <code>fully_shard</code>; the inner layer alone would work with its split rows. PyTorch says so with an error: "aten.embedding.default got mixed torch.Tensor and DTensor". A whole block may be called on its own.</p></details>
+<div class="fs-recap"><div class="k">So far</div><p>One call for each block, one for the model, and then the optimiser. All ranks run the model, for evaluation too. <b>Next:</b> what does the saved memory cost?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fs-ttl">Five calls of fully_shard make five pieces</div>
+<div class="fs-fig" id="fs-f-units"></div>
+<p class="fs-cap">Above: one call for each block, then one for the model. Each colour is gathered and let go on its own. Below: only the last call. The whole model is one piece.</p>
+</div></div></div></div>

@@ -977,7 +977,7 @@ for step in range(2):
 <tr><td>bucket</td><td>a block of memory in which DDP collects the slopes of several tensors and sends them at once</td></tr>
 <tr><td>flight recorder</td><td>PyTorch's own list of the last shared calls of each rank</td></tr>
 </tbody></table></div></details>
-<p><b>What is still missing.</b> DDP puts a whole copy of the model, its slopes and the optimiser's memory on every card. If that does not fit, a second card does not help. The next lesson, FSDP2, gives each card only a part of every layer and brings a layer together just before it is used.</p>
+<p><b>What is still missing.</b> DDP puts a whole copy of the model, its slopes and the optimiser's memory on every card. If that does not fit, a second card does not help. The next lesson, <a href="https://app.notion.com/p/4405c17b0d0d81d09b71dc420c3df337" target="_blank" rel="noopener noreferrer">FSDP2: a model split over the cards</a>, gives each card only a part of every layer and brings a layer together just before it is used.</p>
 </section>
 
 <section id="dd-int">
@@ -1168,7 +1168,7 @@ for step in range(2):
 <p>Everything the first version of this page taught, whole, with its own five figures and recordings. It was written for a reader who knows the subject, and measured with PyTorch 2.14.1 on an Apple M1 Pro without a graphics card (October 2026), unless a line says otherwise. Where PyTorch 2.16.0 or a check showed something else, a line marked <b>Correction</b> says so.</p>
 <div class="tw"><table class="rd-tbl"><thead><tr><th>Sections</th><th>Belong to</th></tr></thead><tbody>
 <tr><td>A0 to A3, A11, A12</td><td>this lesson: launching (section 1), the calls (2), DDP (5 and 6), hangs (7)</td></tr>
-<tr><td>A4, A9</td><td>lesson 19, FSDP2: when the model does not fit on one card, and saving it in pieces</td></tr>
+<tr><td>A4, A9</td><td>moved to lesson 19, <a href="https://app.notion.com/p/4405c17b0d0d81d09b71dc420c3df337" target="_blank" rel="noopener noreferrer">FSDP2: a model split over the cards</a>: when the model does not fit on one card, and saving it in pieces</td></tr>
 <tr><td>A5 to A8, A10 and the <a href="#" data-tab="t-dpt-mesh">Mesh explorer</a></td><td>lesson 20, DTensor: splitting a layer, the sequence or the stack of layers</td></tr>
 </tbody></table></div>
 <nav class="nav" id="dpt-nav">
@@ -1338,52 +1338,10 @@ opt.step(); opt.zero_grad(set_to_none=True)</pre>
 <p><b>Two neighbours.</b> <code>gradient_as_bucket_view=True</code> makes each <code>.grad</code> a view into its bucket instead of a copy (the Distributed lab measured it on this model: no change in peak, because the peak comes at the start of backward). Under <code>torch.compile</code>, DDP splits the compiled graph at bucket boundaries so the all-reduces still overlap (<dfn>DDPOptimizer</dfn>: 2, 4 and 13 graphs for 25, 4 and 1 MB buckets on the running example), measured on the <a href="https://app.notion.com/p/3c65c17b0d0d8123a232d75bd7339ecb" target="_blank" rel="noopener noreferrer">torch.compile</a> child.</p>
 </div></details>
 </section>
-<div class="s3sp"><div class="s3R"><div id="stg-fsdp"></div></div><div class="s3L">
 <section id="dpt-s4">
-<h2>A4. FSDP2: fully_shard, one unit gathered at a time<span class="mute" style="font-weight:400"> (for lesson 19, FSDP2)</span></h2>
-<p><dfn>FSDP2</dfn> (<code>torch.distributed.fsdp.fully_shard</code>) is PyTorch's ZeRO stage 3 (the form is on <a href="https://app.notion.com/p/3c65c17b0d0d8103a916c4824abbd82e" target="_blank" rel="noopener noreferrer">Data parallelism and sharding: DDP, ZeRO and FSDP</a>, sections 4 and 5): each rank keeps 1/n of every parameter, gradient and optimizer state, gathers a <dfn>unit</dfn>'s full weights just before using them and reduce-scatters its gradients. You call <code>fully_shard</code> on each block, then on the whole model; each call makes one unit. What it does to a module is concrete:</p>
-<ul>
-<li>every parameter becomes a <b>DTensor</b> (A5) with placement <code>Shard(0)</code>: on 4 ranks block 0's <code>mlp.fc.weight</code> [1024, 256] is [256, 256] per rank;</li>
-<li>the module's class is swapped for a subclass that also inherits <code>FSDPModule</code> (checked: <code>GPT</code> becomes <code>FSDPGPT</code>, bases <code>FSDPModule</code> then <code>GPT</code>; each <code>Block</code> becomes <code>FSDPBlock</code>), so <code>model.unshard()</code>, <code>reshard()</code> and <code>set_requires_gradient_sync()</code> exist;</li>
-<li>forward pre/post hooks and autograd hooks schedule the gathers and reductions (how they sit on the tensor-subclass machinery: <a href="https://app.notion.com/p/4405c17b0d0d81a6bd4dea99e8660ea4" target="_blank" rel="noopener noreferrer">Tensor subclasses and modes</a>, Advanced).</li>
-</ul>
-<p class="sxh">Fig. 3, step by step: one training step on 4 ranks, rank 0's recording</p>
-<ol class="sx" id="sx-fsdp">
-<li><b>At rest, every rank holds a quarter.</b> Each of the 5 units (the root: embeddings, final LayerNorm and the tied head; then blocks 0 to 3) is cut into 4 row shards, one per rank: 3,187,200 B of weights and 6,374,608 B of AdamW state per rank, against DDP's 12,747,776 and 25,495,760.</li>
-<li><b>The root unit is gathered, and kept.</b> Its all-gather brings 28,160 bytes in per rank. It is not freed after forward, because backward needs it first.</li>
-<li><b>Block 0: gathered just before its forward, freed after.</b> Each rank sends its quarter to the others (789,760 bytes in per rank), runs the block on the whole weights, then drops the three borrowed quarters.</li>
-<li><b>Blocks 1 to 3, one at a time.</b> The same gather, compute and free per block, so in forward at most one block (plus the root) is whole. (<b>Correction</b>: in backward it can be two, because the next block is fetched early.) Forward issued 1 + 4 = 5 all-gathers.</li>
-<li><b>Backward: gather again, then reduce-scatter the gradients.</b> Block 3 is gathered a second time to compute its gradients; the full-size gradient is summed across ranks and each keeps the quarter it owns (3,159,040 bytes per block; on gloo an all-reduce of the full gradient, A2).</li>
-<li><b>Down to block 0, then the root.</b> Four backward all-gathers and five reductions (the root's last, 112,640 bytes): 1 + 4 + 4 = 9 all-gathers and 4 + 1 = 5 reductions, 14 collectives per step. Each rank ends with the gradient quarter its optimizer updates.</li>
-</ol>
-<p class="small mute">Rank 0's step in issue order: 9 all-gathers (28,160 bytes in for the root, 789,760 per block) and 5 reductions (3,159,040 bytes per block, 112,640 for the root). The <a href="#" data-tab="t-dist">Distributed lab</a> tab animates this step against DDP's. <span class="meas">Measured, 4 CPU processes, step 1.</span> Sizes on the stage are not to scale.</p>
+<h2>A4. FSDP2</h2>
+<p>FSDP2 has a lesson of its own now, lesson 19: <a href="https://app.notion.com/p/4405c17b0d0d81d09b71dc420c3df337" target="_blank" rel="noopener noreferrer">FSDP2: a model split over the cards</a>. It has what stood here, written for a first reader and run again with PyTorch 2.16.0: <a href="https://app.notion.com/p/4405c17b0d0d81d09b71dc420c3df337#fs-step" target="_blank" rel="noopener noreferrer">one training step gathered block by block</a>, <code>fully_shard</code>, and in its Advanced tab fetching ahead, the mixed-precision policy, HSDP, accumulation, offloading, state dicts, and FSDP1 beside FSDP2.</p>
 </section>
-</div></div>
-<div class="s3sp"><div class="s3L">
-<h3>Prefetching: issue the next gather early</h3>
-<p>In backward FSDP2 fetches early by default: while one block computes, the next block's all-gather has already been issued. <b>Correction</b>: in forward it does not. Each gather is issued when its block is entered, as the recording on the right shows; on a GPU it can still run ahead, because Python is ahead of the card. <code>block.set_modules_to_forward_prefetch([...])</code> and <code>set_modules_to_backward_prefetch([...])</code> name the modules explicitly, here two ahead.</p>
-</div><div class="s3R"><div class="s3side">
-<div class="fig"><h4>Explicit prefetch issues gathers earlier, and holds more gathered weights at once</h4><div class="rd-ctl"><span class="seg" id="dpt-pf-seg"><button class="on" data-m="implicit (default)">Implicit (default)</button><button data-m="explicit, 2 ahead">Explicit, 2 ahead</button></span></div>
-<div class="dpt-svg" id="dpt-pf"></div><div class="small" id="dpt-pf-cap"></div>
-<p class="small mute"><span class="meas">Measured, 2 CPU processes, step 2</span>: bars are each block's forward and backward on rank 0, diamonds the all-gathers and gradient reductions as issued. Gloo on one thread does not overlap communication with compute the way NCCL streams do, so read the order, not the gaps.</p></div>
-</div></div></div>
-<h3>MixedPrecisionPolicy: what travels in which dtype</h3>
-<div class="tw"><table class="rd-tbl" id="dpt-mp"></table></div>
-<p class="small mute"><span class="meas">Measured, 2 CPU processes, step 1.</span> <code>param_dtype=bfloat16</code> casts each gathered weight, so the all-gathers carry half the bytes and forward and backward compute in bfloat16; the sharded master weights and AdamW stay float32 (persistent state is the same in all three rows). <code>reduce_dtype</code> sets the gradient reduction (since PyTorch 2.15, <code>param_dtype</code> alone already reduces in float32). torchtitan's default is exactly the middle row: bfloat16 parameters, float32 reductions (torchtitan 0.3.0 <code>config/configs.py</code> L85 and L93). On this M1 Pro CPU, bfloat16 matrix multiplication has no hardware support (FACTS fst: 2.1 GFLOP/s), so these rows are for bytes and dtypes, not speed.</p>
-<h3>HSDP: shard inside a group, replicate across groups</h3>
-<p>Pass a 2-D mesh, <code>fully_shard(m, mesh=init_device_mesh("cpu", (2, 2), mesh_dim_names=("replicate", "shard")))</code>, and every parameter is placed <code>(Replicate(), Shard(0))</code>: sharded over the 2 ranks of its row, copied in the other row. Per step on 4 processes: all-gathers and gradient reductions within the shard group, plus one all-reduce per unit across the replicate group, 19 collectives in all against FSDP's 14, for half the sharding (6,374,400 bytes of weights per rank against 3,187,200). Losses were identical to FSDP2 and DDP on 4 processes (3.801371, 3.171438, 3.121909). Pick it when one node's worth of shards holds the model: the per-layer all-gathers stay on the node's fast links and only one gradient all-reduce per unit crosses the network. The <a href="#" data-tab="t-dpt-mesh">Mesh explorer</a> shows every rank's groups, shards and collectives.</p>
-<p><b>Gradient accumulation.</b> <code>model.set_requires_gradient_sync(False)</code> is FSDP2's <code>no_sync</code>: over 4 micro-batches it removed reductions only (20 to 5); each micro-batch still gathered the weights (36 all-gathers either way), because its forward and backward need them.</p>
-<details class="dp"><summary>Depth: reshard_after_forward as an integer, accumulation, offload, state dicts, an unsharded root, FSDP1 against FSDP2 <span class="mute">(4 min)</span></summary><div class="b">
-<p><b><code>reshard_after_forward</code> as an integer.</b> After a block's forward, FSDP2 can free the gathered weights (<code>True</code>, gather again in backward), keep them (<code>False</code>, no second gather, more memory), or, given an integer k, keep them sharded over k ranks only. On 4 processes with <code>reshard_after_forward=2</code>, FSDP2 built a second mesh <span id="dpt-raf"></span>: forward all-gathers run over all 4 ranks (789,760 bytes in per block), backward all-gathers only within the pair (1,579,520 bytes in, from the pair's half). The step's peak above persistent state rose from 43.9 MB to 48.6 MB. On GPUs, make the pair the 8 GPUs of one server, so the backward gather never crosses the slower network.</p>
-<p><b>Accumulation, measured</b> (4 micro-batches, 2 processes): <span id="dpt-acc"></span> <code>set_reshard_after_backward(False)</code> keeps weights gathered between micro-batches at the cost of memory (not run here).</p>
-<ul>
-<li><b><code>offload_policy=CPUOffloadPolicy()</code></b> ran here (losses <span id="dpt-off"></span>, the same as plain FSDP2), but means nothing on a CPU: on a GPU it keeps the sharded parameters, gradients and optimizer state in host memory and runs the optimizer step on the CPU. Not measured on a GPU.</li>
-<li><b>Sharded state dicts cost nothing.</b> <code>model.state_dict()</code> issued <span id="dpt-sd0"></span>; <code>get_model_state_dict(model, options=StateDictOptions(full_state_dict=True, cpu_offload=True))</code> issued <span id="dpt-sd1"></span> all-gathers to build full tensors. Save with DCP (A9) and you never pay the second.</li>
-<li><b>After a forward without backward, the root's parameters are plain tensors.</b> The root unit is not resharded after forward, so its parameters are swapped for the unsharded full tensors until backward or <code>reshard()</code>. Recorded in the DCP run: <span id="dpt-rootplain"></span> were not DTensors after an evaluation forward. Call <code>model.reshard()</code> after evaluation if code downstream expects shards.</li>
-</ul>
-<div class="tw"><table class="rd-tbl" id="dpt-f1"></table></div>
-<p class="small mute"><span class="meas">Measured, 2 CPU processes.</span> FSDP1 still runs at 2.14.1 and printed no deprecation warning; the topic root's correction stands (no formal deprecation notice at 2.14, <a href="https://app.notion.com/p/3c65c17b0d0d8150aa65ca44b6ed2fd5" target="_blank" rel="noopener noreferrer">Ecosystem map</a> tab).</p>
-</div></details>
 
 <div class="s3sp"><div class="s3R"><div id="stg-dt"></div></div><div class="s3L">
 <section id="dpt-s5">
@@ -1510,29 +1468,10 @@ def rowscale_strategy(x, s):
 <p class="small" id="dp-foot"></p>
 </div></details>
 
-<div class="s3sp"><div class="s3R"><div id="stg-dcp"></div></div><div class="s3L">
 <section id="dpt-s9">
-<h2>A9. Distributed checkpoints (DCP): every rank writes its own shards<span class="mute" style="font-weight:400"> (for lesson 19, FSDP2)</span></h2>
-<p><dfn>DCP</dfn> (<code>torch.distributed.checkpoint</code>) has every rank write its own shards plus one <code>.metadata</code> file mapping every piece of every tensor to its offsets, so a checkpoint loads into any other layout and nothing is ever gathered on one rank. <code>dcp.save(state, checkpoint_id=dir)</code> and <code>dcp.load(state, checkpoint_id=dir)</code> take the state dict of DTensors that FSDP2 and TP already hold; the Distributed lab saved from 4 FSDP2 ranks and loaded into 2 and into 1.</p>
-<p class="sxh">Fig. 5, step by step: saved from 4 FSDP2 ranks, read back two ways</p>
-<ol class="sx" id="sx-dcp">
-<li><b>Four ranks, four quarters.</b> After training under FSDP2, each rank holds its shard of every parameter and of AdamW's state, as DTensors.</li>
-<li><b><code>dcp.save</code>: every rank writes its own file.</b> Four <code>.distcp</code> files of about 9.8 MB each (model and AdamW state), written in parallel, nothing gathered; one <code>.metadata</code> of 144,171 bytes maps every piece of every tensor to its file and offsets.</li>
-<li><b><code>dcp.load</code> into another layout.</b> A 2 &times; 2 HSDP model (placements <code>(Replicate(), Shard(0))</code>, local block weight 512 &times; 256 instead of 256 &times; 256) asks for its pieces; the map says which files hold them, and each rank reads only those. Largest parameter difference 0.0; the next step's loss was identical on both layouts (3.0912256).</li>
-<li><b>One file for tools that want one.</b> <code>dcp_to_torch_save</code> turned the directory into one 38,343,430-byte <code>.pt</code> with no process group.</li>
-</ol>
-<p class="small mute">File heights are to scale by bytes; the <code>.pt</code> has four times a shard file's footprint, so its volume is to scale. Which file each HSDP rank reads is drawn from the layout (rows 0 to 511 of a block weight are FSDP ranks 0 and 1's quarters); DCP's planner reads them through the map. <span class="meas">Measured, 4 CPU processes.</span></p>
+<h2>A9. Distributed checkpoints (DCP)</h2>
+<p>Every rank writes its own part, and the files can be read back on another number of ranks: lesson 19, <a href="https://app.notion.com/p/4405c17b0d0d81d09b71dc420c3df337#fs-save" target="_blank" rel="noopener noreferrer">FSDP2: a model split over the cards</a>, section 6. Its Advanced tab has saving in the background, one file for other tools, and safetensors.</p>
 </section>
-</div></div>
-<p><b>Async save needs its own process group.</b> <code>dcp.async_save(state, checkpoint_id=...)</code> copies the state to CPU memory, returns a future and writes in a background thread, so training continues; its planning uses collectives. On the default group, while the next forward and backward issued FSDP2's collectives, gloo aborted two of the four processes: two threads issuing collectives on one group in different orders (the rule of A11). With <code>process_group=dist.new_group(backend="gloo")</code>, as torchtitan does (<code>components/checkpointer/dcp.py</code> L189, 0.3.0), it worked: <span id="dpt-async"></span></p>
-<details class="dp"><summary>Depth: the failed run, the files, Hugging Face safetensors <span class="mute">(2 min)</span></summary><div class="b">
-<ul>
-<li>The async save on the default group, from the run's log: <span id="dpt-samepg"></span>.</li>
-<li>Reshard check: largest parameter difference <span id="dpt-rs"></span> after loading the 4-rank FSDP checkpoint into HSDP.</li>
-<li><b>One file for everyone else.</b> <code>dcp_to_torch_save(dcp_dir, "single.pt")</code> wrote <span id="dpt-pt"></span>; <code>torch_save_to_dcp</code> goes back.</li>
-<li><b>Hugging Face safetensors.</b> <code>dcp.save(state, storage_writer=HuggingFaceStorageWriter(path, save_distributed=True, enable_consolidation=True))</code> refused the running example: <span id="dpt-hf0"></span> safetensors will not store two names for one tensor, and the tied <code>tok.weight</code>/<code>head.weight</code> are one. Dropping <code>head.weight</code> (how Hugging Face stores tied embeddings) worked: <span id="dpt-hf1"></span> File formats themselves are on <a href="https://app.notion.com/p/3c65c17b0d0d81f7a144fe25d799e811" target="_blank" rel="noopener noreferrer">Local inference</a>, Advanced A3.</li>
-</ul>
-</div></details>
 
 <div class="s3sp"><div class="s3L">
 <section id="dpt-s10">
@@ -1759,7 +1698,7 @@ def rowscale_strategy(x, s):
 <div class="tw"><table class="dst-tbl" id="dst-sh-t"></table></div>
 <div class="small mute" id="dst-sh-note"></div>
 </div>
-<p>What happens in one step, per unit, in order (drawn in 3D, on 4 ranks, as <a href="#stg-fsdp">Fig. 3</a> of the Advanced tab):</p>
+<p>What happens in one step, per unit, in order (drawn step by step, on 4 ranks, in lesson 19, <a href="https://app.notion.com/p/4405c17b0d0d81d09b71dc420c3df337#fs-step" target="_blank" rel="noopener noreferrer">FSDP2: a model split over the cards</a>):</p>
 <ol>
 <li><b>Forward:</b> just before a block runs, <b>all-gather</b> its shards into full weights (here each rank sends 1.58 MB and receives the other rank's 1.58 MB); run it; then, by default, free the full weights again (<b>reshard after forward</b>), keeping only the activations.</li>
 <li><b>Backward:</b> all-gather the block's weights a second time (they were freed), compute its gradients, then <b>reduce-scatter</b> them: sum across ranks and leave each rank only its own 1/n slice. Free the full weights and full gradient.</li>
@@ -1854,7 +1793,7 @@ def rowscale_strategy(x, s):
 <h2>10. Distributed checkpoints: save on 4 ranks, load on 2, or on 1</h2>
 <div class="s3sp"><div class="s3L"><p>With FSDP2 no rank holds the whole model, so <code>torch.save(model.state_dict())</code> on rank 0 is not an option. <b>Distributed checkpointing</b> (<code>torch.distributed.checkpoint</code>, DCP) lets every rank write its own shards in parallel and records, in a small <code>.metadata</code> file, where every piece of every tensor lives. <code>get_state_dict(model, optimizer)</code> returns the state as DTensors; <code>dcp.save</code> plans, writes and commits; <code>dcp.load</code> reads into whatever sharding the loading job has, so a checkpoint from 4 ranks loads onto 2, or onto one process. Advanced A3 of <a href="https://app.notion.com/p/3c65c17b0d0d81f7a144fe25d799e811" target="_blank" rel="noopener noreferrer">Local inference</a> covers the file formats themselves (pickle, safetensors).</p>
 <p>Recorded (the running example after two FSDP2 steps on 4 ranks, weights and AdamW state): <span id="dst-dcp-sum"></span></p>
-<p class="small">The same checkpoint read back two ways, in 3D: <a href="#stg-dcp">Fig. 5</a> of the Advanced tab.</p>
+<p class="small">How a checkpoint from four ranks is read back on two: lesson 19, <a href="https://app.notion.com/p/4405c17b0d0d81d09b71dc420c3df337#fs-save" target="_blank" rel="noopener noreferrer">FSDP2: a model split over the cards</a>, section 6.</p>
 </div><div class="s3R"><div class="s3side"><div class="card" id="dst-dcp">
 <div class="dst-sel"><label>Tensor <select id="dst-dcp-k"></select></label></div>
 <div id="dst-dcp-svg" class="dst-plot"></div>
@@ -1917,6 +1856,7 @@ def rowscale_strategy(x, s):
 <h2 style="margin-top:16px">Further reading</h2>
 <h3>Best next, for this lesson</h3>
 <ul>
+<li><a href="https://app.notion.com/p/4405c17b0d0d81d09b71dc420c3df337" target="_blank" rel="noopener noreferrer">FSDP2: a model split over the cards</a>: the next lesson, for a model that does not fit on one card. <span class="t">33 min, plus 12 in closed details</span></li>
 <li><a href="https://docs.pytorch.org/docs/2.16/notes/ddp.html" target="_blank" rel="noopener noreferrer">Distributed Data Parallel, the design note</a>: what the wrapper does in each step, by its authors, with a small example. The best source for this lesson. <span class="t">15 min</span></li>
 <li>Li et al., <a href="https://arxiv.org/abs/2006.15704" target="_blank" rel="noopener noreferrer">PyTorch Distributed: Experiences on Accelerating Data Parallel Training</a> (VLDB 2020), sections 3 and 4: why buckets, why no_sync, and how much each brought. <span class="t">45 min</span></li>
 <li><a href="https://app.notion.com/p/3fc5c17b0d0d81b3a8a5c58224bff9fa" target="_blank" rel="noopener noreferrer">Launching distributed training</a>: how the processes find each other on several computers, restarts, and hangs there.</li>
@@ -1924,7 +1864,7 @@ def rowscale_strategy(x, s):
 </ul>
 <h3>On this page</h3>
 <ul>
-<li><a href="#" data-tab="t-adv">Advanced</a>: the reference that this page was before: every shared call and its cost, DDP's hooks, and, until their lessons are there, FSDP2, DTensor, pipelining, checkpoints and composing them.</li>
+<li><a href="#" data-tab="t-adv">Advanced</a>: the reference that this page was before: every shared call and its cost, DDP's hooks, and, until its lesson is there, DTensor, pipelining and composing them.</li>
 <li><a href="#" data-tab="t-dist">Distributed lab</a>: one model trained in several ways on 2 and 4 processes, with what each rank sends and holds, and three hangs.</li>
 <li><a href="#" data-tab="t-dpt-mesh">Mesh explorer</a>: six layouts on 4 and 8 processes, rank by rank. <span class="t">10 min</span></li>
 </ul>
@@ -2328,47 +2268,6 @@ window.DU=(function(){
   set('dpt-bf16','<code>'+esc(hk.find(v=>v.name==='bf16_compress_hook').error)+'</code>.');
   const rc=D.race;
   set('dpt-race','ranks 1 and 2 issued '+rc.per_rank[1].map(c=>comma(c[0])+' B ('+c[1]+')').join(', ')+'; rank 3 issued '+rc.per_rank[3].map(c=>comma(c[0])+' B ('+c[1]+')').join(', ')+'; rank 0 had only reached '+rc.per_rank[0].map(c=>comma(c[0])+' B').join(', ')+' when the mismatched sizes met and gloo aborted.');
-  // ---- 4. FSDP2 ----
-  const sumBy=(coll,f)=>coll.filter(f).reduce((a,c)=>a+c[3]*c[4],0),cnt=(coll,f)=>coll.filter(f).reduce((a,c)=>a+c[4],0);
-  const fp32=D.mesh.fsdp4;  // 4 ranks; the 2-rank float32 reference losses are the lab's
-  const mpRow=(name,o)=>{const c=o.coll;const ag=c.filter(x=>x[0]==='all_gather'),ar=c.filter(x=>x[0]==='all_reduce');
-    return [name,ag.length?ag[0][2]+', '+comma(sumBy(c,x=>x[0]==='all_gather'))+' B':'',ar.length?ar[0][2]+', '+comma(sumBy(c,x=>x[0]==='all_reduce'))+' B':'',o.losses.join(', '),U.mb(o.peak,1)]};
-  set('dpt-mp',table(['Policy','All-gathers: dtype, bytes in per step','Gradient reductions: dtype, bytes in per step','Losses, steps 0 to 2','Step peak above persistent state'],[
-    mpRow('float32, no policy (the lab tab\'s run)',D.fsdp2_w2_ref),
-    mpRow('param bfloat16, reduce float32',D.mp),mpRow('param bfloat16, reduce bfloat16',D.mp_bf16reduce)]));
-  set('dpt-raf',D.mesh.raf2.pfm?('<code>'+JSON.stringify(D.mesh.raf2.pfm.mesh)+'</code> (rank 0\'s post-forward group: ranks '+D.mesh.raf2.pfm.shard_group_ranks.join(' and ')+')'):'');
-  const ac=D.accum.variants;const ak=Object.keys(ac);
-  set('dpt-acc',ak.map(k=>'<b>'+esc(k)+'</b>: '+ac[k].n_coll+' collectives ('+Object.keys(ac[k].ops).map(o=>ac[k].ops[o]+' '+o.replace('_','-')+'s').join(', ')+', '+U.mb(ac[k].bytes_in,1)+' in)').join('; ')+'. Gradients equal to '+U.sci(D.accum.diff)+'.');
-  set('dpt-off',D.offload.losses.join(', '));
-  set('dpt-sd0',D.statedict.sharded.n_coll+' collectives and returned '+D.statedict.sharded.n_keys+' entries, all '+D.statedict.sharded.types.join(', ')+'s');
-  set('dpt-sd1',D.statedict.full.n_coll);
-  set('dpt-rootplain',D.dcp.root_plain.map(n=>'<code>'+n+'</code>').join(', '));
-  const f1=D.fsdp1;
-  set('dpt-f1',table(['','FSDP1 (FullyShardedDataParallel)','FSDP2 (fully_shard)'],[
-    ['Unit of sharding','one FlatParameter per wrapped module: '+f1.flat.slice(0,2).map(x=>'<code>'+x[0]+'</code> '+JSON.stringify(x[1])).join(', ')+' per rank','each parameter, as a DTensor Shard(0): block 0 <code>mlp.fc.weight</code> [512, 256] of [1024, 256] per rank'],
-    ['API','a wrapper module, auto-wrap policies','in place on your module (class becomes FSDP&lt;Name&gt;)'],
-    ['Frozen and trainable in one unit',f1.frozen['fsdp1 use_orig_params=False'].ok?'accepted':'<span class="dpt-no">'+esc(f1.frozen['fsdp1 use_orig_params=False'].error.split('. The following')[0])+'</span>',f1.frozen.fsdp2.ok?'<span class="dpt-ok">accepted</span>':'refused'],
-    ['Collectives per step (2 ranks)',f1.ncoll,'14'],
-    ['Losses, steps 0 and 1',f1.losses.map(v=>v.toFixed(6)).join(', '),D.fsdp2_w2_ref_losses.slice(0,2).join(', ')],
-    ['Sharded state dict','needs FSDP state-dict configuration','plain <code>state_dict()</code>: DTensors, 0 collectives'],
-    ['Deprecation warning at 2.14.1',f1.warnings.length?esc(f1.warnings.join('; ')):'none printed','n/a']]));
-  // prefetch chart
-  let pfv='implicit (default)';
-  function drawPF(){
-    const el=$('dpt-pf');if(!el)return;const d=D.prefetch[pfv],w=U.W(el),h=150,L=62,R=10;
-    const tmax=Math.max(d.t[3],...d.coll.map(c=>c[2]))*1.02;const X=t=>L+(w-L-R)*t/tmax;
-    let s='';const st={};d.marks.forEach(m=>{st[m[0]+m[1]]=m[2]});
-    for(let i=0;i<4;i++){const y=14+i*22;s+=RD.t(4,y+12,'block '+i,{fill:'var(--mute)'});
-      if(st['fwd_start'+i]!=null)s+='<rect x="'+X(st['fwd_start'+i])+'" y="'+y+'" width="'+Math.max(2,X(st['fwd_end'+i])-X(st['fwd_start'+i]))+'" height="14" fill="var(--c1)" opacity=".75"><title>forward</title></rect>';
-      if(st['bwd_start'+i]!=null)s+='<rect x="'+X(st['bwd_start'+i])+'" y="'+y+'" width="'+Math.max(2,X(st['bwd_end'+i])-X(st['bwd_start'+i]))+'" height="14" fill="var(--c4)" opacity=".75"><title>backward</title></rect>'}
-    const yc=14+4*22+10;s+=RD.t(4,yc+4,'issued',{fill:'var(--mute)'});
-    d.coll.forEach(c=>{const x=X(c[2]);const col=c[0]==='all_gather'?'var(--c3)':'var(--c2)';s+='<path d="M'+x+' '+(yc-6)+' l5 6 l-5 6 l-5 -6z" fill="'+col+'"><title>'+c[0]+' '+comma(c[1])+' B at '+c[2]+' ms</title></path>'});
-    s+=RD.t(w-R,h-2,tmax.toFixed(0)+' ms',{a:'end',fill:'var(--mute)',fs:10});
-    el.innerHTML=RD.svg(w,h,s,'FSDP2 prefetch timeline')+'<div class="leg"><span style="--sw:var(--c1)">forward</span><span style="--sw:var(--c4)">backward</span><span style="--sw:var(--c3)">all-gather issued</span><span style="--sw:var(--c2)">gradient reduction issued</span></div>';
-    const ag=d.coll.filter(c=>c[0]==='all_gather'),f0=st.fwd_start0;
-    set('dpt-pf-cap','All-gathers issued before block 0\'s forward began: <b>'+ag.filter(c=>c[2]<f0).length+'</b> of '+ag.length+'; before the last block\'s forward ended: <b>'+ag.filter(c=>c[2]<st.fwd_end3).length+'</b>. Step peak above persistent state: '+U.mb(d.peak,1)+'. Earlier gathers keep more gathered weights alive at once: prefetching trades memory for overlap.');
-  }
-  U.seg($('dpt-pf-seg'),m=>{pfv=m;drawPF()});
   // ---- 5. DTensor ----
   const pr=D.dprop.cases;
   set('dpt-prop',table(['Operation','Inputs','Output placement','Collectives inserted','Local output shape','Correct'],pr.map(c=>['<code>'+c[0]+'</code>',c[1].map(p=>p.replace('S0','S(0)').replace('S1','S(1)')).join(' , '),c[2]?c[2].map(U.pl).join(', ').replace('P(sum)','P'):'',c[6]?'<span class="dpt-no">'+esc(c[6])+'</span>':(Object.keys(c[3]).length?Object.keys(c[3]).map(k=>c[3][k]+' '+k.replace(/_/g,'-')).join(', '):'none'),c[4]?'('+c[4].join(', ')+')':'',c[5]?'<span class="dpt-ok">yes</span>':''])));
@@ -2390,15 +2289,6 @@ window.DU=(function(){
   set('dpt-pptbl',table(['Schedule','Stages per rank','Bubble m = 4 (rank 0, rank 1)','Bubble m = 8','Formula m = 4, 8','Step m = 4','Peak m = 4 (rank 0, 1)'],SCH.map(s=>{const a=D.pp[s+'_w2_m4'],b=D.pp[s+'_w2_m8'];
     return [s,a[0].stages.length+(a[0].stages.length>1?' ('+a.map(r=>'['+r.stages.join(',')+']').join(' ')+')':''),a.map(r=>r.bubble.toFixed(2)).join(', '),b.map(r=>r.bubble.toFixed(2)).join(', '),fm(2,4)+', '+fm(2,8),a[0].step.toFixed(0)+' ms',a.map(r=>U.mb(r.mem,0)).join(', ')]})));
   const zr=D.pp['ZBVZeroBubble_w2_m4'][0].tied_ratio;set('dpt-tied',zr.toFixed(2));
-  // ---- 9. DCP ----
-  set('dpt-samepg',esc(D.dcp.samepg.outcome.split(';')[0]));
-  const as=D.dcp.async;const med=U.med;
-  set('dpt-async','control came back after '+(med(as.map(a=>a.async_return_s))*1e3).toFixed(0)+' ms (median over 4 ranks; a blocking <code>dcp.save</code> took '+(med(as.map(a=>a.sync_save_s))*1e3).toFixed(0)+' ms), one forward and backward ran, and the files were committed '+(med(as.map(a=>a.async_committed_s))*1e3).toFixed(0)+' ms after the call. <span class="meas">Measured, 4 CPU processes, bench lock, load average '+as[0].loadavg[0].toFixed(1)+'; a 12.75 MB model, so the absolute times say little.</span>');
-  set('dpt-rs',D.dcp.reshard.max_abs_param_diff);
-  const cv=D.dcp.convert;
-  set('dpt-pt','one '+comma(cv.pt_bytes)+'-byte file (keys '+cv.top_keys.join(' and ')+', '+cv.n_model_keys+' model tensors, identical to the live model: largest difference '+cv.max_abs_diff_vs_live_model+') from the DCP directory of '+cv.dcp_files.map(f=>'<code>'+f[0]+'</code> '+comma(f[1])).join(', ')+' bytes');
-  set('dpt-hf0','<code>'+esc(D.dcp.hf_all.error.split(' A potential')[0])+'</code>');
-  set('dpt-hf1',D.dcp.hf_drop.files.map(f=>'<code>'+f[0]+'</code> '+comma(f[1])+' B').join(', ')+'.');
   // ---- 10. 3-D ----
   const c3=D.c3;
   set('dpt-c3',table(['Rank','(pp, dp, tp)','pp group','dp group','tp group','Local weights','Loss (last stage, micro-batches)','Gradient vs one process'],c3.map((r,i)=>[i,'('+r.coord.pp+', '+r.coord.dp+', '+r.coord.tp+')',r.groups.pp.join(','),r.groups.dp.join(','),r.groups.tp.join(','),comma(r.local)+' B',r.losses.length?r.losses.map(v=>v.toFixed(4)).join(', '):'(first stage)',U.sci(r.gd)])));
@@ -2411,7 +2301,7 @@ window.DU=(function(){
   const e0=fr.torchfrtrace.filter(l=>/Error/.test(l)).slice(-1)[0]||'';
   set('dpt-fr0','<code>'+esc(e0)+'</code>');
   set('dpt-fr1',esc(fr.torchfrtrace_patched_pg_config.filter(l=>!/^\s*(wrapper|barrier) at/.test(l)).join('\n')));
-  function all(){drawElastic();drawCT();drawPF()}
+  function all(){drawElastic();drawCT()}
   RD.onRender(all);RD.onResize(all);all();
   U.wirePredict(document.getElementById('t-adv'));
 })();
@@ -3480,49 +3370,6 @@ window.DST_DERIVE={srcLocal,dstLocal};
   RD.seg($('dpt-ddp-seg'),m=>{mode=+m;[0,1].forEach(x=>{$('sx-ddp-'+x).hidden=x!==mode});stg.list('sx-ddp-'+m)});
 })();
 </script>
-<script>/* 43_js_sc_fsdp.js */
-// ---- Scene, Fig. 3 (2026-11-12, renderer v2): one FSDP2 training step on 4 ranks. Each rank holds a quarter of every unit (the root unit:
-// embeddings, ln_f and the tied head; then blocks 0 to 3) as Shard(0) DTensors; a unit is all-gathered whole just before it is used and freed after
-// (the root is kept), and its gradients are reduce-scattered back to quarters. Counts and bytes are rank 0's recorded step 1
-// (window.DPT.mesh.fsdp4: 9 all-gathers, 5 reductions) and its memory (DPT.mesh.fsdp4 and ddp4 .state). Slab sizes are not to scale.
-// Steps are #sx-fsdp on the left. ----
-(function(){
-  if(!document.getElementById('stg-fsdp')||!window.S3||!window.DPT)return;const {mix}=S3,D=window.DPT,U=window.DU;
-  const fs=D.mesh.fsdp4.ranks[0],dd=D.mesh.ddp4.ranks[0],C=fs.coll;
-  const agRoot=C.find(c=>c[0]==='all_gather'&&c[4]===1)[3],agBlk=C.find(c=>c[0]==='all_gather'&&c[4]>1)[3];
-  const rsBlk=C.find(c=>c[0]!=='all_gather'&&c[4]>1)[3],rsRoot=C.find(c=>c[0]!=='all_gather'&&c[4]===1)[3];
-  const nAG=C.filter(c=>c[0]==='all_gather').reduce((s,c)=>s+c[4],0),nRS=C.filter(c=>c[0]!=='all_gather').reduce((s,c)=>s+c[4],0);
-  const X=[-2.55,-.85,.85,2.55],TH=[.1,.17,.17,.17,.17],GAP=.06,Y0=.17,SW=1.2,SD=.8,NM=['root unit','block 0','block 1','block 2','block 3'];
-  const YS=[];{let y=Y0;TH.forEach(h=>{YS.push(y);y+=h+GAP})}const TOP=YS[4]+TH[4];
-  // per step: units gathered whole, the unit whose collective runs now, its kind, and the units whose gradients are already reduced to quarters
-  const S=[{whole:[],now:-1},{whole:[0],now:0,kind:'ag'},{whole:[0,1],now:1,kind:'ag'},{whole:[0,4],now:4,kind:'ag'},{whole:[0,4],now:4,kind:'rs',grad:[4]},{whole:[],now:0,kind:'rs',grad:[0,1,2,3,4]}];
-  const CNT=[[0,0],[1,0],[2,0],[5,0],[6,1],[nAG,nRS]];
-  const qx=(x,j)=>x+SW*((j+.5)/4-.5);
-  function draw(R,k,e){const P=R.P,s=S[k];R.grid(-3.6,3.6,-1.3,1.3,.5);
-    X.forEach((x,r)=>{R.box([x,0,0],[1.45,.12,1.05],{fill:P.paper});R.label([x,0,.48],'rank '+r,{mono:true,fs:12,c:P.mute,dy:14});
-      for(let i=0;i<5;i++){const y=YS[i],h=TH[i],whole=s.whole.includes(i),grad=(s.grad||[]).includes(i),fresh=whole&&i===s.now&&s.kind==='ag';
-        for(let j=0;j<4;j++){const mine=j===r,cx=qx(x,j),w=SW/4-.02;
-          if(mine){R.box([cx,y,0],[w,h,SD],{fill:mix(P.paper,grad?P.c2:P.c3,grad?.75:.6),shadow:false})}
-          else if(whole){const a=fresh?Math.min(1,e*1.3):1;R.box([cx,y,0],[w,h,SD],{fill:mix(P.paper,P.c3,.3),a:Math.max(.22,a),shadow:false})}
-          else R.box([cx,y,0],[w,h,SD],{fill:P.paper,a:.2,fa:.3,shadow:false})}
-        if(r===0)R.label([x-SW/2-.15,y+h/2,0],NM[i],{al:'right',dx:-10,fs:12,c:P.mute,grp:'u'})}
-      if(s.now>=0&&k<5)R.glow([x,YS[s.now]+TH[s.now]/2,0],.7,{c:s.kind==='rs'?P.c2:P.c3,a:.35})});
-    // what moves: an all-gather sends each rank's quarter to every other rank; a reduce-scatter sends quarter j of each rank's full gradient to rank j
-    if(s.now>=0&&k<5){const i=s.now,y=YS[i]+TH[i]+.02,c=s.kind==='rs'?P.c2:P.c3;
-      X.forEach((x,r)=>X.forEach((x2,j)=>{if(j===r)return;const from=s.kind==='rs'?qx(x,j):qx(x,r),to=s.kind==='rs'?qx(x2,j):qx(x2,r);
-        R.flowArc([from,y,0],[to,y,0],.26+.07*Math.abs(j-r),{c,a:.9*Math.min(1,e*1.5),r:.045,n:4,speed:1.3})}))}
-    if(k===5){const y=YS[0]+TH[0]+.02;X.forEach((x,r)=>X.forEach((x2,j)=>{if(j!==r)R.flowArc([qx(x,j),y,0],[qx(x2,j),y,0],.2+.05*Math.abs(j-r),{c:P.c2,a:.55,r:.04,n:3,speed:1.2})}))}
-    const T=[['At rest: a quarter of every unit per rank',U.comma(fs.state.params)+' B weights + '+U.comma(fs.state.opt_state)+' B AdamW (DDP: '+U.comma(dd.state.params)+' + '+U.comma(dd.state.opt_state)+')'],
-      ['Root unit gathered, and kept','all-gather · '+U.comma(agRoot)+' B in per rank'],['Block 0 gathered for its forward, then freed','all-gather · '+U.comma(agBlk)+' B in per rank'],
-      ['Blocks 1 to 3, one at a time','each all-gather '+U.comma(agBlk)+' B in · at most one block whole'],['Backward: gather block 3 again, reduce-scatter its gradient',U.comma(rsBlk)+' B per block (gloo: an all-reduce)'],
-      ['Every rank ends with its gradient quarter','root\'s reduction '+U.comma(rsRoot)+' B last · '+nAG+' + '+nRS+' = '+(nAG+nRS)+' collectives']][k];
-    R.label([0,TOP+.75,0],R.W<520?T[0].split(/[:,]/)[0]:T[0],{fs:14.5,b:1,c:k>=4?P.c2:P.ink,dy:-40});R.label([0,TOP+.75,0],R.W<520?T[1].split(' (')[0].split(' · ')[0]:T[1],{fs:12.5,mono:true,c:P.ink,dy:-20});
-    R.label([0,TOP+.75,0],'all-gathers so far '+CNT[k][0]+' · reductions '+CNT[k][1],{fs:12,mono:true,c:P.mute,dy:-2,wide:1})}
-  // bounds three times the view's: they set the camera's distance, so the outer ranks show less of their sides
-  S3.stage({id:'stg-fsdp',list:'sx-fsdp',fig:'Fig. 3 · one FSDP2 step on 4 ranks',cam:[.06,.5],bounds:[[-10.2,0,-2.25],[10.2,5.55,2.25]],view:()=>({bounds:[[-3.4,0,-.75],[3.4,2.35,.75]]}),aspect:.5,dur:1400,hold:5200,draw,
-    margin:w=>w<520?[14,8,14,8]:[16,16,18,56]}); // room on the left for the row names (they touched rank 0's stack)
-})();
-</script>
 <script>/* 44_js_sc_dt.js */
 // ---- Scene, Fig. 4 (2026-11-12, renderer v2): DTensor placements on a 1-D mesh of 2 ranks, and the product rule.
 // Shapes are those of src/exp/dtensor_prop.py as run (A 4 x 6, B 6 x 8); the local shapes and output placements are the recorded cases in
@@ -3564,48 +3411,6 @@ window.DST_DERIVE={srcLocal,dstLocal};
   S3.stage({id:'stg-dt',list:'sx-dt',fig:'Fig. 4 · placements on 2 ranks',cam:full.cam,bounds:full.bounds,aspect:.62,dur:1400,hold:4800,draw,
     margin:w=>w<520?[14,8,14,8]:[16,16,18,16],
     view:k=>k>=4?{cam:[.42,.5],bounds:[[-2.6,0,-.9],[2.6,1.5,.9]]}:full});
-})();
-</script>
-<script>/* 45_js_sc_dcp.js */
-// ---- Scene, Fig. 5 (2026-11-12, renderer v2): a distributed checkpoint saved from 4 FSDP2 ranks and read back two ways.
-// Files and bytes are window.DPT.dcp.convert (the .metadata and four .distcp files as written, the single .pt of dcp_to_torch_save);
-// the HSDP read-back is DPT.dcp.reshard (placements (R, S(0)), local block weight 512 x 256, largest difference 0, next loss equal).
-// Three columns, left to right: the ranks that saved, the checkpoint directory, what reads it. File heights are to scale by bytes; the .pt has
-// four times a shard file's footprint, so its volume is to scale. Which files each HSDP rank reads is drawn from the layouts (shard s of a block
-// weight is FSDP quarters 2s and 2s + 1). Steps are #sx-dcp on the left. ----
-(function(){
-  if(!document.getElementById('stg-dcp')||!window.S3||!window.DPT)return;const {mix}=S3,D=window.DPT,U=window.DU;
-  const cv=D.dcp.convert,rs=D.dcp.reshard,F=cv.dcp_files,meta=F.find(f=>f[0]==='.metadata'),dc=F.filter(f=>f[0]!=='.metadata');
-  const Z=[-1.5,-.5,.5,1.5],XS=-2.7,XF=0,XH=3.1,ZM=-2.8,MAXB=Math.max(...dc.map(f=>f[1])),HF=.55,fh=b=>Math.max(.03,HF*b/MAXB);
-  const ptH=HF*cv.pt_bytes/MAXB/4;
-  function draw(R,k,e){const P=R.P;R.grid(-3.8,5.4,-3.3,2.2,.5);const ein=Math.min(1,e*1.3),TP=[0,0,ZM-.45];
-    // left: the four FSDP2 ranks, each with its quarter
-    Z.forEach((z,r)=>{R.box([XS,0,z],[1,.12,.66],{fill:P.paper});R.glass([XS-.25,.13,z],[.5,0,0],[0,.3,0],{c:P.c3,nu:1,nv:4,th:.03});
-      R.label([XS-.5,.1,z],(R.W<520?'':'FSDP2 ')+'rank '+r,{al:'right',dx:-8,mono:true,fs:12,c:P.c3})});
-    // middle: the checkpoint directory, four shard files and the map
-    if(k>=1){const g=k===1?ein:1;
-      dc.forEach((f,r)=>{const h=fh(f[1])*(k===1?ein:1);R.box([XF,0,Z[r]],[.62,Math.max(.01,h),.5],{fill:mix(P.paper,P.c3,.35)});
-        R.label([XF,fh(f[1]),Z[r]-.25],f[0]+' · '+(f[1]/1e6).toFixed(2)+' MB',{dy:-9,fs:12,mono:true,a:g,wide:1}); // in the gap above the file, clear of the columns either side
-        if(k===1)R.flowArc([XS+.3,.35,Z[r]],[XF-.2,fh(f[1])*.7,Z[r]],.3,{c:P.c3,r:.06,n:8,speed:1.2})});
-      R.box([XF,0,ZM],[.4,fh(meta[1]),.4],{fill:mix(P.paper,P.acc,.6)});R.label([XF+.25,0,ZM],R.W<520?'.metadata':'.metadata · '+U.comma(meta[1])+' B, the map',{al:'left',dx:8,fs:12,mono:true,b:1,c:P.acc,a:g});
-      if(k===1)R.flowArc([XS+.3,.3,Z[0]],[XF-.1,.05,ZM],.25,{c:P.acc,r:.045,n:5,speed:1.1})}
-    // right: read back as 2 x 2 HSDP, each rank reading the files that hold its half (located through the map)
-    if(k===2){const lab=['replica 0 · shard 0','replica 0 · shard 1','replica 1 · shard 0','replica 1 · shard 1'];
-      Z.forEach((z,r)=>{const s=r%2;R.box([XH,0,z],[1,.12,.66],{fill:P.paper,a:ein});R.glass([XH-.3,.13,z],[.6,0,0],[0,.45,0],{c:P.c4,a:ein,nu:1,nv:8,th:.03});
-        R.label([XH+.5,.1,z],lab[r],{al:'left',dx:8,mono:true,fs:12,c:P.c4,a:ein,grp:'h'});
-        [2*s,2*s+1].forEach(f=>R.flowArc([XF+.3,fh(dc[f][1])*.7,Z[f]],[XH-.3,.4,z],.35,{c:P.c4,r:.05,n:6,speed:1.2,a:ein}));
-        R.flowArc([XF+.2,.04,ZM],[XH-.3,.5,z],.2,{c:P.acc,r:.035,n:3,speed:1,a:ein*.7})});
-      R.label(TP,(R.W<520?'HSDP: local ':'HSDP (Replicate(), Shard(0)): local block weight ')+rs.local_shape.join(' × '),{fs:13,b:1,c:P.c4,mono:true,dy:-34});
-      R.label(TP,(R.W<520?'difference ':'largest difference ')+rs.max_abs_param_diff.toFixed(1)+' · next loss '+rs.next_loss_hsdp.toFixed(7)+(R.W<520?'':' on both'),{fs:12.5,mono:true,dy:-16})}
-    // or one plain file
-    if(k===3){const h=ptH*ein;R.box([XH,0,0],[1.24,Math.max(.01,h),1.24],{fill:mix(P.paper,P.c5,.45)});
-      dc.forEach((f,r)=>R.flowArc([XF+.3,fh(f[1])*.7,Z[r]],[XH-.5,h*.8,0],.3,{c:P.c5,r:.05,n:6,speed:1.2}));
-      R.label([XH,0,.75],'one .pt · '+U.comma(cv.pt_bytes)+' B',{fs:13,b:1,mono:true,c:P.c5,dy:18,a:ein});
-      R.label(TP,R.W<520?'dcp_to_torch_save':'dcp_to_torch_save: no process group needed',{fs:13,b:1,mono:true,c:P.c5,dy:-24})}
-    if(k===0)R.label(TP,R.W<520?'each rank holds a quarter':'trained under FSDP2: each rank holds a quarter',{fs:13,b:1,mono:true,c:P.c3,dy:-24});
-    if(k===1)R.label(TP,R.W<520?'dcp.save: one file per rank':'dcp.save: every rank writes its own file, nothing gathered',{fs:13,b:1,mono:true,c:P.c3,dy:-24})}
-  S3.stage({id:'stg-dcp',list:'sx-dcp',fig:'Fig. 5 · a checkpoint from 4 ranks, read two ways',cam:[0,1.12],bounds:[[-3.6,0,-3.25],[5.4,1,1.95]],aspect:.62,dur:1400,hold:5000,draw,
-    margin:w=>w<520?[20,8,12,8]:[24,16,14,16]});
 })();
 </script>
 <script>/* 49_js_adv_off.js */

@@ -1,0 +1,150 @@
+<div class="s3sp"><div class="s3L">
+<section id="fs-sixteen">
+<h2><span class="num">7</span>Clipping and 16 bits: what changes when a rank has only a part?</h2>
+<p class="fs-def"><b>On parts</b>: anything that looks at all slopes together must ask the other ranks. PyTorch's clipping does. Code of your own has to be checked.</p>
+<p><b>Clipping</b> (lesson 5) makes all slopes smaller by the same factor when their <b>norm</b> is too large. The norm: square each slope, add up, take the root. Each of two ranks now has half of the slopes. We let each work out the norm of its own part, and then call PyTorch's function:</p>
+<pre class="fs-code fs-out">@@OUT norm@@</pre>
+<p>Neither part gives the right number. First the squares have to be added up:</p>
+<p class="fs-calc">7.6101² + 8.0850² = 57.91 + 65.37 = 123.28<br>√123.28 = 11.103</p>
+<p><code>torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)</code> does this by itself, with one small all-reduce, because it is given DTensors. 11.1032 is what one process finds too (section 4). So it is a shared call: every rank must make it. If your own code squares <code>p.grad.to_local()</code>, you have to add up over the ranks yourself.</p>
+<p><b>16-bit numbers.</b> Lesson 14, Mixed precision, kept the parameters in 32 bits and calculated in 16, with the type <code>bfloat16</code>. FSDP2 has a setting for this. The parts that a rank keeps stay in 32 bits. Before they are sent they are turned into 16 bits, so the gathered block is half as large, and so is the traffic for it:</p>
+<pre class="fs-code">from torch.distributed.fsdp import MixedPrecisionPolicy
+
+policy = MixedPrecisionPolicy(param_dtype=torch.bfloat16)
+fully_shard(block, mesh=mesh, mp_policy=policy)   # each block
+fully_shard(model, mesh=mesh, mp_policy=policy)</pre>
+<p>What a program with this setting prints:</p>
+<pre class="fs-code fs-out">@@OUT sixteen@@</pre>
+<p><b>The policy or <code>autocast</code>?</b> <code>autocast</code> (lesson 14) works with FSDP2 too, but the parameters then travel in 32 bits. So take the policy. With both, <code>autocast</code> casts on top: on a card softmax and the norms then calculate in 32 bits, but from parameters that were rounded to 16 already.</p>
+<p><b>What the policy changes: everything in the model runs in 16 bits.</b> <code>autocast</code> on a card keeps softmax, the norms and the loss in 32 (lesson 14). The policy does not choose. Is that safe? <b>For softmax and the norms, with <code>bfloat16</code>: yes, it is common practice</b>; torchtitan, PyTorch's own training program, sets this policy. <code>bfloat16</code> reaches as far as 32-bit numbers, so a square or an exp does not overflow sooner. (<code>float16</code> does not reach so far.) We have not compared two long trainings. <b>For the loss: no.</b> <code>bfloat16</code> lacks fine steps, and in the model the loss came out as 3.781250 instead of 3.789775. Calculate it outside, from <code>scores.float()</code>, as torchtitan does.</p>
+<p><b>The slopes are added up in 32 bits</b>, since PyTorch 2.15; until 2.14 the same lines did it in 16. So only the all-gathers become smaller.</p>
+<details class="fs-why"><summary>How much traffic is that?</summary><p>Two ranks, small GPT, received by each in one step. In 32 bits (section 5): two gathers of half a model, 12.7 MB, and half a model of slopes, 6.4, together 19.1. With the policy the gathers are half as large: 6.3 + 6.4 = 12.7 MB, about as much as DDP in 32 bits.</p></details>
+<details class="fs-why"><summary>The programs, norm.py and sixteen.py</summary>
+<p>Both start with <code>torchrun --standalone --nproc_per_node 2</code>; <code>norm.py</code> needs <code>split.py</code> beside it.</p>
+<pre class="fs-code">@@CODE norm@@</pre>
+<pre class="fs-code">@@CODE sixteen@@</pre>
+</details>
+<div class="fs-chk"><b>Check yourself.</b> Two ranks find 3 and 4 as the norms of their own parts. What is the norm of all slopes?
+<details><summary>Answer</summary><p>√(9 + 16) = √25 = 5. Not 7, and not the mean 3.5.</p></details></div>
+<div class="fs-recap"><div class="k">So far</div><p>PyTorch's clipping knows about parts. With <code>MixedPrecisionPolicy</code> blocks travel and calculate in 16 bits, while the kept parts and their slopes stay in 32. <b>Next:</b> all numbers together, before you rent the cards.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fs-ttl">Two parts of one norm</div>
+<div class="fs-fig" id="fs-f-norm"></div>
+<p class="fs-cap">With squares, two parts add up like the two short sides of a triangle with a right angle: the norm of all slopes is the long side.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fs-fit">
+<h2><span class="num">8</span>Will it fit? One calculation before you start</h2>
+<p class="fs-def"><b>Will it fit?</b> Add up, for one card, what it needs at two moments of a step: on the way back, and in the update. Both must fit.</p>
+<p><b>First moment, the way back.</b> Four things:</p>
+<ul>
+<li><b>Its part of the model:</b> four numbers for each parameter (section 1), divided by the number of cards. With DDP five, not divided.</li>
+<li><b>Borrowed:</b> at most four blocks' worth (section 3). With DDP nothing.</li>
+<li><b>Kept for backward:</b> what the rank's own examples need. FSDP2 does not make it smaller.</li>
+<li><b>A place to work</b> for large multiplications on a card, 34 MB whatever the model (lesson 13).</li>
+</ul>
+<p><b>How much is kept for backward?</b> Measure it with a small model and scale it. The GPT of section 5 has 8 blocks and reads 2 windows. We count for smaller ones (the program is below):</p>
+<pre class="fs-code fs-out">@@OUT kept 512 2 1@@
+@@OUT kept 512 4 1@@</pre>
+<p>Two more blocks keep 4.2 MB more, so one block keeps 2.1 MB for one window, and 8 blocks with 2 windows 8 × 2 × 2.1 = 33.6 MB. Counted directly it is 34.1. By hand it is the same: a block of our GPT keeps 16 numbers for each place and each of its 512 numbers of width (lesson 13), 16 × 64 × 512 × 4 bytes = 2.1 MB.</p>
+<p><b>Second moment, the update.</b> Nothing is borrowed or kept now. But on a card AdamW holds one more number for each parameter while it works, if you say nothing (lesson 13; the setting is called <code>foreach</code>). So FSDP2 has five numbers for each parameter, divided by the cards, and DDP six. <code>AdamW(..., fused=True)</code> removes the extra one.</p>
+<p><b>The rule on this GPT.</b> It has 101.1 MB of parameters, a block has 12.6 MB. On four ranks:</p>
+<p class="fs-calc">way back: 4 × 101.1 / 4 + 4 × 12.6 + 34 (kept) + 34 (place to work) = 219.5 MB<br>update: &nbsp; 5 × 101.1 / 4 = 126.4 MB</p>
+<div class="tw"><table class="fs-t"><thead><tr><th>MB, on an RTX 5090</th><th class="n">way back, rule</th><th class="n">measured</th><th class="n">update, rule</th><th class="n">measured</th></tr></thead><tbody>
+@@CARD@@
+</tbody></table></div>
+<p>(The two 34 are alike by chance.) On the way back the rule gives too much, because its things are not all there together: at the beginning there are hardly any slopes, at the end nothing is kept any more. The update took up to about 1% more than the rule. <b>How we measured:</b> one card played rank 0 of 2 or 4. It set aside all memory as in a real run, but nothing was sent. Several cards with real traffic are still <b>open</b>.</p>
+<p><b>Now a model of 3 billion parameters</b> in 32-bit numbers: 12 GB. It is built like our GPT, with 32 blocks of width 2,800, so a block has 12 / 32 = 0.375 GB. Each card has 32 GB and reads one window of 2,048 places. One block keeps 16 × 2,048 × 2,800 × 4 bytes = 0.367 GB, 32 blocks 11.7 GB. </p>
+<div class="tw"><table class="fs-t fs-way"><thead><tr><th>GB on each card</th><th class="n">its part</th><th class="n">bor&shy;rowed</th><th class="n">kept</th><th class="n">way back</th><th class="n">update</th><th class="n">fits in 32?</th></tr></thead><tbody>
+<tr><td>DDP, any number</td><td class="n">60</td><td class="n">0</td><td class="n">11.7</td><td class="n">71.7</td><td class="n">72</td><td class="n">no</td></tr>
+<tr><td>FSDP2, 2 cards</td><td class="n">24</td><td class="n">1.5</td><td class="n">11.7</td><td class="n">37.2</td><td class="n">30</td><td class="n">no</td></tr>
+<tr class="on"><td>FSDP2, 4 cards</td><td class="n">12</td><td class="n">1.5</td><td class="n">11.7</td><td class="n">25.2</td><td class="n">15</td><td class="n"><b>yes</b></td></tr>
+</tbody></table></div>
+<p>The last row in full: 4 × 12 / 4 = 12, borrowed 4 × 0.375 = 1.5, and the update 5 × 12 / 4 = 15.</p>
+<p><b>With 16 bits</b> (section 7) the part stays, and what forward keeps is half: 5.9 GB. Of the borrowed four, three are in 16 bits (the block, its slopes, the block arriving), and only the slopes leaving in 32. That is 2.5 blocks' worth, 0.94 GB. On 2 cards: 24 + 0.94 + 5.9 = 30.8 GB. Does that fit in 32?</p>
+<p><b>Near the limit, try it.</b> In the table above the rule was 5 to 15% too high. But PyTorch also reserves more than its tensors use (lesson 11): for a GPT of 1,612 MB it had reserved 3,009 MB where 2,400 were in use. We call it <b>too tight</b> when less than a tenth of the card is left, here 3.2 GB. That margin is our choice. So 2 cards are too tight here: 30.8 GB leave 1.2, and the update, 30 GB, leaves 2. Then run three steps and look at <code>torch.cuda.max_memory_allocated()</code>.</p>
+<p><b>If it does not fit</b> because of what forward keeps, make each rank's share of the batch smaller, or use lesson 13's checkpointing, which keeps less and calculates again. (Not the saved checkpoints of section 6.) If its part of the model is too large, take more cards.</p>
+<p><b>Where the rule is too simple.</b> With a large vocabulary add the outer part, which stays whole through the step, and the scores, one for each place and word. And the 16 numbers hold for <code>scaled_dot_product_attention</code>: attention written by hand also keeps a table of places × places.</p>
+<details class="fs-why"><summary>Why does section 5 have other numbers for the same GPT?</summary>
+<p>Those runs were on the processor: no place to work, and AdamW updates one tensor after the other, without the extra number for all parameters. The rule without the place to work, against those runs:</p>
+<div class="tw"><table class="fs-t"><thead><tr><th>processor, highest moment</th><th class="n">rule</th><th class="n">measured</th></tr></thead><tbody>
+@@RULE@@
+</tbody></table></div>
+<p>DDP's 518.1 MB came in the update. We tried four GPTs, two of width 256 with 4 and 16 blocks, two of width 512 with 4 and 8. With FSDP2 the rule was 13% to 21% too high, with DDP 4% to 16%. Then we set the two ways of updating by hand, still on the processor, on two ranks. Here a program of our own counted the tensors; it sees 2 to 3 MB less than the profiler:</p>
+<div class="tw"><table class="fs-t"><thead><tr><th>processor, two ranks</th><th class="n">way back</th><th class="n">update with <code>foreach</code></th><th class="n">update with <code>fused=True</code></th></tr></thead><tbody>
+@@UPDATE@@
+</tbody></table></div>
+<p>On the card <code>fused=True</code> gave 205.4 MB in the update for FSDP2 on two ranks and 511.8 for DDP. For the GPT of 1,612 MB on four ranks the rule gives 2,726 MB for the way back, and 2,400 were measured.</p></details>
+<details class="fs-why"><summary>The program, kept.py: count for your own model</summary>
+<p><code>python kept.py 512 4 1</code> stands for width 512, 4 blocks, 1 window; it needs <code>model.py</code> and <code>data.txt</code> beside it and no second process. PyTorch calls <code>note</code> for every tensor that forward keeps. For your own model change the three lines that build it and calculate the loss.</p>
+<pre class="fs-code">@@CODE kept@@</pre></details>
+<details class="fs-why"><summary>Must the whole model fit on the card for a moment, when it is built?</summary><p>No. Build it on the processor, in the computer's memory. <code>fully_shard</code> with a mesh of cards moves each block to the card when it splits it, and keeps only the part. On a card we saw the memory grow by one block, or one part, with each call. But then every process on the computer builds a whole model. For large models there is a way without that: build it without memory, split it, and only then make room and load. {{Advanced|#t-adv}}, A2, has it.</p></details>
+<details class="fs-why"><summary>Can DDP do without its fifth number?</summary><p>Yes: <code>DDP(model, gradient_as_bucket_view=True)</code> lets the slopes lie in the buckets themselves. For the GPT with 101 MB on four ranks the highest moment fell from 518.1 to 443.6 MB. Between two steps it stayed at 404.4, because the buckets stay. Then the way back has four numbers for each parameter instead of five.</p></details>
+<div class="fs-chk"><b>Check yourself.</b> 7 billion parameters, 32 blocks, 32-bit numbers, four cards with 32 GB. Does it fit? And with eight?
+<details><summary>Answer</summary><p>28 GB of parameters, 0.875 GB for a block. Four cards: 4 × 28 / 4 + 4 × 0.875 = 28 + 3.5 = 31.5 GB on the way back, and that is before anything is kept for backward. The update alone needs 5 × 28 / 4 = 35 GB. So no. Eight cards: 14 + 3.5 = 17.5 GB, so 14.5 GB are left for what forward keeps, and the update needs 17.5. With a tenth of the card as a margin, 3.2 GB, that fits if forward keeps no more than about 11 GB.</p></details></div>
+<div class="fs-recap"><div class="k">So far</div><p>Two lines for one card. The way back: four numbers for each parameter, divided by the cards, four blocks, what forward keeps, and a small place to work. The update: five numbers for each parameter, divided by the cards. The larger one must fit, with a margin.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fs-ttl">Try your own model</div>
+<div class="fs-in" id="fs-in">
+<label>billion parameters<input type="number" id="fs-i-n" value="3" min="0.01" step="0.5"></label>
+<label>blocks<input type="number" id="fs-i-b" value="32" min="1" step="1"></label>
+<label>cards<input type="number" id="fs-i-c" value="4" min="1" step="1"></label>
+<label>GB on a card<input type="number" id="fs-i-g" value="32" min="1" step="1"></label>
+<label>GB kept by forward<input type="number" id="fs-i-k" value="11.7" min="0" step="0.5"></label>
+</div>
+<div class="fs-fig" id="fs-f-fit"></div>
+<p class="fs-cap">The two lines of this section, in 32-bit numbers. The bars show the way back: dark the card's part of the model, light the borrowed blocks, lightest what forward keeps. The dashed line is the card's memory. "Too tight" means that less than a tenth of the card is left. The place to work, 0.03 GB, is left out.</p>
+</div></div></div></div>
+
+<section id="fs-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> split a model over several cards, say what a rank holds at each moment, name the price, save and load on any number of ranks, and work out whether a model fits.</p>
+<p><b>The puzzle, answered.</b> While a layer is calculated, its other three quarters are on the rank as well. They were gathered from the other three ranks just before, and they go again right after. Between steps each rank has only its own quarter. The losses are the same because every rank calculates with whole layers, and the slopes are the same mean as with DDP.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<div class="tw"><table class="fs-t"><tbody>
+<tr><td><b>1 What DDP keeps</b></td><td>Four numbers for each parameter on every card: parameter, slope, AdamW's two. 51.0 MB for the small GPT, on 2 cards or on 8. DDP's buckets are a fifth.</td></tr>
+<tr><td><b>2 Split parameters</b></td><td>Each rank keeps some rows of everything. All-gather brings the whole parameter; reduce-scatter leaves each rank the slopes of its own rows.</td></tr>
+<tr><td><b>3 Gather, use, let go</b></td><td>One block whole in forward. In backward up to four blocks' worth: a block, its slopes, the next block arriving, the last block's slopes leaving. With 4 blocks and the outer part: 9 all-gathers, 5 reduce-scatters.</td></tr>
+<tr><td><b>4 <code>fully_shard</code></b></td><td>On each block, then on the model, then make the optimiser. An optimiser made before learns nothing, without an error. Each block, because one call for the whole model borrows all of it at once: 69.9 instead of 53.4 MB. Every rank runs the model, for evaluation too.</td></tr>
+<tr><td><b>5 The bill</b></td><td>At least 1.5 times the traffic of DDP, on two ranks or four; 14 large calls instead of 2 for the small GPT. Its time was not measured here. If the model fits, take DDP.</td></tr>
+<tr><td><b>6 Saving in parts</b></td><td><code>dcp.save</code> on every rank, <code>dcp.load</code> on any number of ranks: the same losses, 3.167831 and 2.940584. The saved step size comes back too. <code>dcp_to_torch_save</code> makes one whole file.</td></tr>
+<tr><td><b>7 Clipping and 16 bits</b></td><td>The norm needs the squares of all ranks: 7.6101 and 8.0850 give 11.1032. <code>param_dtype=torch.bfloat16</code> halves what is gathered, and all of the model runs in 16 bits; calculate the loss outside, from <code>scores.float()</code>.</td></tr>
+<tr><td><b>8 Will it fit?</b></td><td>Way back: 4 × model / cards + 4 blocks + what forward keeps + 0.03 GB. Update on a card: 5 × model / cards, or 4 with <code>fused=True</code>. DDP: 5 and 6 × model. 3 billion parameters on 4 cards: 25.2 and 15 GB.</td></tr>
+</tbody></table></div>
+<p class="fs-slogan">Gather a layer, use it, let it go.</p>
+<p><b>Which one?</b></p>
+<div class="tw"><table class="fs-t"><thead><tr><th>your case</th><th>take</th></tr></thead><tbody>
+<tr><td>5 × model and what forward keeps fit on one card, and so does 6 × model (the update; 5 with <code>fused=True</code>)</td><td>DDP</td></tr>
+<tr><td>only what forward keeps is too much</td><td>a smaller share or checkpointing (lesson 13); FSDP2 does not help with this part</td></tr>
+<tr><td>that does not fit, a card's part does</td><td>FSDP2, <code>fully_shard</code> on each block</td></tr>
+<tr><td>the part does not fit either</td><td>more cards</td></tr>
+</tbody></table></div>
+<details class="fs-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="fs-t"><tbody>
+<tr><td>shard</td><td>a part of a tensor; here, some of its rows</td></tr>
+<tr><td>all-gather</td><td>every rank brings its part, every rank gets all parts</td></tr>
+<tr><td>reduce-scatter</td><td>every rank brings a whole tensor; they are added, and each rank gets its part of the sum</td></tr>
+<tr><td>outer part</td><td>our word for what no block has: tables for characters and places, the last normalisation. In the documentation: the root module</td></tr>
+<tr><td><code>DTensor</code></td><td>a tensor that knows the size of the whole and which part of it is here; <code>to_local()</code> gives the part</td></tr>
+<tr><td>mesh</td><td>says which ranks share the model, and where they calculate</td></tr>
+<tr><td>DCP</td><td>distributed checkpoint: a folder with one file from each rank and one that says where the rows are</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> Each block is still calculated as a whole on every card. If one single layer is too large or too slow for a card, its multiplication itself has to be shared. That is the next lesson, DTensor: splitting a layer, which you can skip on a first reading. The main road goes on with lesson 21, Your own operator.</p>
+<p>The idea behind FSDP is older than PyTorch's version. It is called ZeRO, and comes in stages: first only the optimiser's memory is split, then the slopes, then the parameters. FSDP2 does all three. The stages and what large runs choose are in {{Data parallelism and sharding|n:3c65c17b0d0d8103a916c4824abbd82e}}.</p>
+</section>
+
+<section id="fs-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="fs-qa"><summary>DDP or FSDP?</summary><p>DDP if the model fits. It keeps four numbers for each parameter on every card, five with its buckets, and sends the slopes once. FSDP keeps a part of everything on each card and gathers one block at a time, for about 1.5 times the traffic. I add up for one card: five times the model and what the forward pass keeps, and for the update six times the model, or five with a fused AdamW. If both fit, DDP. If not, FSDP.</p></details>
+<details class="fs-qa"><summary>What does a rank hold between two blocks?</summary><p>In the forward pass: its own part of all parameters and of the optimiser's memory, the outer part of the model whole, and the results kept for the way back. No block is whole, but the last one's message still takes up memory until the next one's is made. In the backward pass the next block is already on its way, and the slopes of the last one are leaving. So up to four blocks' worth is borrowed.</p></details>
+<details class="fs-qa"><summary>Why wrap each block and not only the model?</summary><p>What one call of <code>fully_shard</code> covers is gathered together. With one call for the whole model, all of it is whole on every card from the start of the forward pass to the end of the backward pass. The result is right and the parts are kept small, but the highest moment is larger: 69.9 instead of 53.4 MB for our small GPT, and the difference grows with the number of blocks.</p></details>
+<details class="fs-qa"><summary>Why must the optimiser come after?</summary><p><code>fully_shard</code> replaces the parameters by new ones, DTensors. An optimiser made before holds the old ones, which never get a slope. The loss stands still and there is no error. So: build, split, optimiser.</p></details>
+<details class="fs-qa"><summary>How do you save and load?</summary><p>With <code>torch.distributed.checkpoint</code>. Every rank calls <code>dcp.save</code> and writes its own part; a metadata file says where each row is. To load, I build the model, split it over whatever ranks I have, take its state dict and call <code>dcp.load</code>, which fills it, the optimiser's memory and step size included. The number of ranks may differ. I test it by comparing the loss of the next two steps. For others, <code>dcp_to_torch_save</code> makes one ordinary file. Not <code>if rank == 0</code>: all ranks must call.</p></details>
+<details class="fs-qa"><summary>What does FSDP cost?</summary><p>Traffic: each block's parameters are gathered twice, for the forward and the backward pass, and the slopes are sent once. That is at least 1.5 times DDP's bytes, in many more calls. How much time that takes depends on the cards and the connection; FSDP2 fetches blocks early in the backward pass to hide some of it, but I would measure. And care: every rank has to run the model, also for evaluation, and code that looks at slopes must know that it sees only a part.</p></details>
+<p class="fs-src">Everything here ran on PyTorch 2.16.0 with Python 3.13 on Linux in December 2026, on the processor with gloo, on two or four processes. On a card (RTX 5090) we counted only memory, in section 8, with one card as rank 0 and nothing sent. The table of times in section 5 is lesson 18's, for DDP. Programs, outputs and the scripts that ran them are in <code>src/lesson19/</code> beside this lesson. The memory is what PyTorch's profiler counts for tensors, on rank 0, in the fourth step. How FSDP2 is meant to be used: {{the tutorial|https://docs.pytorch.org/tutorials/intermediate/FSDP_tutorial.html}} and {{fully_shard|https://docs.pytorch.org/docs/2.16/distributed.fsdp.fully_shard.html}}; the design: {{Zhao et al., 2023|https://arxiv.org/abs/2304.11277}}; saving: {{torch.distributed.checkpoint|https://docs.pytorch.org/docs/2.16/distributed.checkpoint.html}}; torchtitan's loss: {{components/loss.py|https://github.com/pytorch/torchtitan}} (0.5.0); the change of the slopes' type: {{release notes of 2.15|https://github.com/pytorch/pytorch/releases/tag/v2.15.0}}.</p>
+</section>
+</div>

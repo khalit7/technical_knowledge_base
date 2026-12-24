@@ -1,0 +1,95 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="fs-nav">
+<a href="#fs-start">Start</a><a href="#fs-ddp">1 What DDP keeps</a><a href="#fs-split">2 Split</a><a href="#fs-step">3 One step</a><a href="#fs-calls">4 The calls</a><a href="#fs-bill">5 The bill</a><a href="#fs-save">6 Saving</a><a href="#fs-sixteen">7 Clipping, 16 bits</a><a href="#fs-fit">8 Will it fit?</a><a href="#fs-end">Summary</a><a href="#fs-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="fs-start">
+<h2>A quarter of the model, and the same losses</h2>
+<p><b>What you need.</b> From lesson 5, {{The training loop|n:4405c17b0d0d81919d21fe2111b1440a}}: one training <b>step</b> is a <b>forward pass</b> (the model turns a batch of examples into scores and one <b>loss</b>, which says how wrong they are), a <b>backward pass</b> (a <b>slope</b> for every <b>parameter</b>: how much the loss changes when this number changes a little) and an <b>update</b> by the optimiser, here AdamW. From lesson 18, {{DDP: one script, several processes|n:3c65c17b0d0d815e85aff8decd8f35ab}}: a <b>rank</b> is one of several processes that run the same file, usually one for each graphics card. A <b>shared call</b> is one that every rank must make, in the same order. DDP puts a copy of the model on every rank and replaces the slopes by their mean. From lesson 13, Fitting in memory: what a step keeps on the card.</p>
+<p>We train the small GPT, the language model of lesson 7, on four ranks. It has 3,186,944 parameters of 4 bytes, so 12,747,776 bytes. The program trains it once with DDP and once with this lesson's tool, <b>FSDP2</b>, and prints how many bytes of the model each rank holds.</p>
+<p><b>The puzzle.</b> With DDP every rank holds all 12,747,776 bytes. With FSDP2 each holds about 3,187,200, a quarter. The losses are the same, digit for digit. But to calculate with a layer, a rank needs all of its numbers.</p>
+<p><b>Where are the other three quarters while a layer is calculated?</b></p>
+<p><b>At the end you can</b> split a model in a few lines, say what a rank holds at every moment of a step, save the model and load it on another number of cards, and work out on paper whether a model fits.</p>
+<nav class="fs-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#fs-ddp">What DDP keeps</a></li><li><a href="#fs-split">Split parameters</a></li><li><a href="#fs-step">Gather, use, let go</a></li><li><a href="#fs-calls">fully_shard</a></li><li><a href="#fs-bill">The bill</a></li><li><a href="#fs-save">Saving in parts</a></li><li><a href="#fs-sixteen">Clipping and 16 bits on parts</a></li><li><a href="#fs-fit">Will it fit?</a></li></ol></nav>
+<p class="small">"Check yourself" and "Why?" boxes are optional. MB is 1,000,000 bytes and GB 1,000,000,000 bytes on this page.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fs-ttl">Four ranks, the same model, trained in two ways</div>
+<div class="fs-runs">
+<div><b>DDP</b><pre>@@OUT puzzle ddp@@</pre></div>
+<div class="ok"><b>FSDP2</b><pre>@@OUT puzzle fsdp@@</pre></div>
+</div>
+<p class="fs-cap">Real output of PyTorch 2.16.0, on the processor. The loss is the mean over the four ranks.</p>
+<details class="fs-why"><summary>The program, puzzle.py</summary>
+<pre class="fs-code">@@CODE puzzle@@</pre>
+<p>Started with <code>torchrun --standalone --nproc_per_node 4 puzzle.py ddp</code>, then with <code>fsdp</code>. <code>model.py</code> is the course's file from lesson 7, <code>src/model/model.py</code> of the topic folder, with its text <code>data.txt</code> beside it. Section 4 explains the lines that split the model.</p></details>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fs-ddp">
+<h2><span class="num">1</span>What DDP keeps: how much on every card?</h2>
+<p class="fs-def"><b>What DDP keeps</b>: on every card a whole copy of the parameters, of the slopes and of the optimiser's memory. More cards do not make any of them smaller.</p>
+<p>Lesson 13 counted what a step keeps. For the small GPT, 12.7 MB of parameters:</p>
+<div class="tw"><table class="fs-t"><thead><tr><th>kind</th><th class="n">numbers for each parameter</th><th class="n">on every card with DDP</th><th class="n">a quarter of it</th></tr></thead><tbody>
+<tr><td>parameters</td><td class="n">1</td><td class="n">12.7 MB</td><td class="n">3.2 MB</td></tr>
+<tr><td>slopes</td><td class="n">1</td><td class="n">12.7 MB</td><td class="n">3.2 MB</td></tr>
+<tr><td>AdamW's memory (two means, lesson 5)</td><td class="n">2</td><td class="n">25.5 MB</td><td class="n">6.4 MB</td></tr>
+<tr class="on"><td>together</td><td class="n">4</td><td class="n">51.0 MB</td><td class="n">12.7 MB</td></tr>
+</tbody></table></div>
+<p>So a model needs four numbers for each parameter on every card, four times its own size, before it has read one character. With 2 cards it is 51.0 MB on each, with 8 cards it is 51.0 MB on each. Every card keeps a copy of the same numbers, and that is the waste: eight cards keep each number eight times. <b>With DDP more cards make a step's work smaller, not the model's memory.</b></p>
+<p><b>Four or five?</b> DDP itself adds a fifth number for each parameter: its <b>buckets</b>, the blocks of memory in which the slopes travel (lesson 18). With them it is 5 × 12.748 = 63.7 MB during a step. After the update the slopes are cleared and the buckets stay: between two steps there are the parameters, AdamW's two and the buckets. FSDP2 has no buckets. The table and the picture leave them out.</p>
+<p><b>What differs from card to card.</b> The forward pass also keeps results for the way back (lesson 13). These results are <b>kept for backward</b>. They belong to the examples that this rank reads, so no other rank has them. Here they are up to 37 MB (section 3). Smaller shares of the batch make them smaller, with DDP too. FSDP2 does nothing about them; it is about the numbers that every card has.</p>
+<p>The last column is the plan: four cards, and each keeps a quarter of everything.</p>
+<div class="fs-recap"><div class="k">So far</div><p>DDP keeps four numbers for every parameter on every card, and a fifth in its buckets, however many cards there are. <b>Next:</b> how do you cut a parameter into parts, and calculate with it all the same?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fs-ttl">What four cards keep for the small GPT</div>
+<div class="fs-fig" id="fs-f-keep"></div>
+<p class="fs-cap">Each square stands for one quarter of the model, 3.2 MB. Above, all four cards keep the same 16 squares. Below, each card keeps four squares, and no two cards keep the same.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fs-split">
+<h2><span class="num">2</span>Split parameters: who holds which rows?</h2>
+<p class="fs-def"><b>Split parameters</b>: each rank keeps some rows of every parameter, and the same rows of its slopes and of the optimiser's memory. The other rows are on other ranks.</p>
+<p>First on lesson 18's smallest model: a table with a row of three numbers for each of the characters 'e', 'h' and 's'. Three rows on two ranks: rank 0 keeps the rows 'e' and 'h', rank 1 keeps row 's'. The slopes below are the ones that lesson 18 worked out.</p>
+<ol class="sx" id="fs-sx-a">
+<li><b>At rest.</b> Rank 0 keeps the rows 'e' and 'h', rank 1 keeps row 's'.</li>
+<li><b>Forward: the whole table, for a moment.</b> Rank 0 reads the characters <code>s e e h</code>. The first is an 's', and row 's' is on rank 1. Rank 1 reads <code>e s e e</code> and needs row 'e' from rank 0. So before anybody calculates, every rank sends its rows to the others. Both calculate with the whole table and then let go of the rows that are not their own.</li>
+<li><b>Backward: own slopes.</b> Each rank finds slopes for all three rows, but only from its own four characters.</li>
+<li><b>The mean, each its own rows.</b> What has to stay is the mean over the ranks (lesson 18), and a rank needs it only for the rows that it keeps.</li>
+</ol>
+<div class="tw"><table class="fs-t"><thead><tr><th>slopes</th><th>from rank 0</th><th>from rank 1</th><th>the mean</th><th>kept by</th></tr></thead><tbody>
+<tr><td>row 'e'</td><td>−0.2, 0.05, 0.15</td><td>−0.175, 0.45, −0.275</td><td>−0.1875, 0.25, −0.0625</td><td>rank 0</td></tr>
+<tr><td>row 'h'</td><td>−0.15, 0.05, 0.1</td><td>0, 0, 0</td><td>−0.075, 0.025, 0.05</td><td>rank 0</td></tr>
+<tr><td>row 's'</td><td>−0.1562, 0.125, 0.0312</td><td>−0.1562, 0.125, 0.0312</td><td>−0.1562, 0.125, 0.0312</td><td>rank 1</td></tr>
+</tbody></table></div>
+<p>'e' after 'e': (−0.2 − 0.175) / 2 = −0.1875. Row 'h' has zeros from rank 1, because rank 1 reads no 'h'.</p>
+<p>FSDP2 on two processes does the same (the program is in the box below):</p>
+<pre class="fs-code fs-out">@@OUT table@@</pre>
+<p>(3, 3) and <code>'Parameter'</code> say that each rank calculated with the whole table, as an ordinary parameter.</p>
+<p>So there are two exchanges, and each has a name.</p>
+<ul>
+<li><b>All-gather</b>: every rank brings its part, and every rank gets all parts, one after the other. Here it brings the parameters together.</li>
+<li><b>Reduce-scatter</b>: every rank brings a whole tensor. The tensors are added, and each rank gets only its own part of the sum. ("Reduce" is the adding, as in lesson 18's all-reduce; "scatter" is the dealing out.) FSDP2 then has the mean, because it divides by the number of ranks.</li>
+</ul>
+<p>Both are shared calls. In plain PyTorch, with two short lists:</p>
+<pre class="fs-code">@@CODE calls@@</pre>
+<pre class="fs-code fs-out">@@OUT calls@@</pre>
+<p>Rank 0 keeps 1 + 10 and 2 + 20, rank 1 keeps 3 + 30 and 4 + 50.</p>
+<p><b>When the rows do not come out even.</b> The small GPT has a table of 43 characters. The rule: divide and round up, and the last rank gets what is left. 43 / 4 = 10.75, so four ranks get 11, 11, 11 and 10 rows. (Three rows on two ranks: 2 and 1. A parameter with one dimension, such as a bias, is cut into runs of its numbers.) That is why rank 3 of the puzzle holds a little less: one row of 256 numbers, 1,024 bytes. The four parts add up to 12,747,776 bytes, one model.</p>
+<details class="fs-why"><summary>The program, table.py</summary>
+<pre class="fs-code">@@CODE table@@</pre>
+<p>Start it with <code>torchrun --standalone --nproc_per_node 2 table.py</code>. <code>to_local()</code> gives the part that this rank holds (section 4). The order of printed lines from two ranks can change; here each waits for its turn.</p></details>
+<div class="fs-chk"><b>Check yourself.</b> Two ranks bring the slopes [2, 0, 4, 6] and [4, 2, 0, 8] to a reduce-scatter, and the sum is divided by 2. What does each rank keep?
+<details><summary>Answer</summary><p>The sum is [6, 2, 4, 14], the mean [3, 1, 2, 7]. Rank 0 keeps [3, 1], rank 1 keeps [2, 7].</p></details></div>
+<div class="fs-recap"><div class="k">So far</div><p>Each rank keeps some rows. An all-gather brings the whole parameter for the calculation, a reduce-scatter leaves each rank the mean slopes of its own rows. <b>Next:</b> if every rank gathers the whole model, nothing is saved. When is it gathered?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="fs-fig-a">
+<div class="fs-ttl">One table on two ranks</div>
+<div class="fs-fig" id="fs-dr-a"></div>
+<div class="an-ctl" id="fs-ctl-a"></div>
+<p class="fs-cap">Blue rows are kept by rank 0, orange rows by rank 1. A dashed row is borrowed. The first two pictures show the table as lesson 18 writes it, before the logarithm: after 'e' the chances are 1, 6 and 3 tenths.</p>
+</div></div></div></div>

@@ -1,0 +1,344 @@
+[
+ {
+  "id": 77,
+  "tab": "t-adv",
+  "section": "Distributed PyTorch (lesson 18, Advanced A4), unit 77",
+  "text": "FSDP2 in depth: policies, HSDP, prefetching, accumulation, state dicts FSDP2 ( torch.distributed.fsdp.fully_shard ) is PyTorch's ZeRO stage 3: each rank keeps 1/n of every parameter, gradient and optimizer state, gathers a unit's full weights just before using them and reduce-scatters the gradients.",
+  "label": "depth",
+  "key": "PyTorch's form of ZeRO stage 3",
+  "where": ""
+ },
+ {
+  "id": 78,
+  "tab": "t-read",
+  "section": "Distributed PyTorch (lesson 18, Advanced A4), unit 78",
+  "text": "The lab tab (sections 4 to 6) records it on the running example: fully_shard on each block, then on the whole model; 14 collectives per step; the root unit not resharded after forward.",
+  "label": "core",
+  "key": "9 all-gathers, 5 reduce-scatters",
+  "where": ""
+ },
+ {
+  "id": 79,
+  "tab": "t-adv",
+  "section": "Distributed PyTorch (lesson 18, Advanced A4), unit 79",
+  "text": "What fully_shard does to a module is concrete: every parameter becomes a DTensor (section 5) with placement Shard(0) , the module's class is swapped for a new subclass that also inherits FSDPModule (checked here: GPT becomes FSDPGPT , whose bases are FSDPModule then GPT ; each Block becomes FSDPBlock ), so model.unshard() , reshard() , set_requires_gradient_sync() exist; and forward pre/post hooks plus autograd hooks schedule the gathers and reductions.",
+  "label": "depth",
+  "key": "FSDPGPT , which inherits from FSDPModule",
+  "where": ""
+ },
+ {
+  "id": 80,
+  "tab": "t-adv",
+  "section": "Distributed PyTorch (lesson 18, Advanced A4), unit 80",
+  "text": "How those hooks sit on the tensor subclass machinery is on the Extending PyTorch child.",
+  "label": "depth",
+  "key": "How a tensor type like DTensor is built",
+  "where": ""
+ },
+ {
+  "id": 82,
+  "tab": "t-adv",
+  "section": "Distributed PyTorch (lesson 18, Advanced A4), unit 82",
+  "text": "MixedPrecisionPolicy: what travels in which dtype Measured, 2 CPU processes, step 1. param_dtype=bfloat16 casts each gathered weight, so the all-gathers carry half the bytes and forward and backward compute in bfloat16; the sharded master weights and AdamW stay float32 (persistent state is the same in all three rows). reduce_dtype sets the gradient reduction. torchtitan's default is exactly the middle row: bfloat16 parameters, float32 reductions (torchtitan 0.3.0 config/configs.py L85 and L93).",
+  "label": "depth",
+  "key": "0.3.0, config/configs.py",
+  "where": ""
+ },
+ {
+  "id": 83,
+  "tab": "t-adv",
+  "section": "Distributed PyTorch (lesson 18, Advanced A4), unit 83",
+  "text": "On this M1 Pro CPU, bfloat16 matrix multiplication has no hardware support (FACTS fst: 2.1 GFLOP/s), so these rows are for bytes and dtypes, not speed. reshard_after_forward as an integer After a block's forward, FSDP2 can free the gathered weights ( True , gather again in backward), keep them ( False , no second gather, more memory), or, given an integer k, keep them sharded over k ranks only. [The M1 Pro has no hardware for bfloat16: only a caveat for that machine]",
+  "label": "fat",
+  "key": "",
+  "where": ""
+ },
+ {
+  "id": 84,
+  "tab": "t-adv",
+  "section": "Distributed PyTorch (lesson 18, Advanced A4), unit 84",
+  "text": "On 4 processes with reshard_after_forward=2 , FSDP2 built a second mesh : forward all-gathers run over all 4 ranks (789,760 bytes in per block), backward all-gathers only within the pair (1,579,520 bytes in, from the pair's half).",
+  "label": "depth",
+  "key": "1,579,520 bytes from each",
+  "where": ""
+ },
+ {
+  "id": 85,
+  "tab": "t-adv",
+  "section": "Distributed PyTorch (lesson 18, Advanced A4), unit 85",
+  "text": "The step's peak above persistent state rose from 43.9 MB to 48.6 MB.",
+  "label": "depth",
+  "key": "from 43.8 MB (letting go) to 48.5 MB",
+  "where": ""
+ },
+ {
+  "id": 86,
+  "tab": "t-adv",
+  "section": "Distributed PyTorch (lesson 18, Advanced A4), unit 86",
+  "text": "The point on GPUs: make the pair the 8 GPUs of one server, so the backward gather never crosses the slower network.",
+  "label": "depth",
+  "key": "does not cross the network between computers",
+  "where": ""
+ },
+ {
+  "id": 87,
+  "tab": "t-adv",
+  "section": "Distributed PyTorch (lesson 18, Advanced A4), unit 87",
+  "text": "HSDP: shard inside a group, replicate across groups Pass a 2-D mesh, fully_shard(m, mesh=init_device_mesh(\"cpu\", (2, 2), mesh_dim_names=(\"replicate\", \"shard\"))) , and every parameter is placed (Replicate(), Shard(0)) : sharded over the 2 ranks of its row, copied in the other row.",
+  "label": "depth",
+  "key": "mesh_dim_names=(\"replicate\", \"shard\")",
+  "where": ""
+ },
+ {
+  "id": 88,
+  "tab": "t-adv",
+  "section": "Distributed PyTorch (lesson 18, Advanced A4), unit 88",
+  "text": "Per step on 4 processes: all-gathers and gradient reductions within the shard group, plus one all-reduce per unit across the replicate group, 19 collectives in all against FSDP's 14, for half the sharding (6,374,400 bytes of weights per rank against 3,187,200).",
+  "label": "depth",
+  "key": "6,374,400 bytes",
+  "where": ""
+ },
+ {
+  "id": 89,
+  "tab": "t-adv",
+  "section": "Distributed PyTorch (lesson 18, Advanced A4), unit 89",
+  "text": "Losses were identical to FSDP2 and DDP on 4 processes (3.801371, 3.171438, 3.121909). [Three losses of an old run; the page has its own]",
+  "label": "fat",
+  "key": "",
+  "where": ""
+ },
+ {
+  "id": 90,
+  "tab": "t-adv",
+  "section": "Distributed PyTorch (lesson 18, Advanced A4), unit 90",
+  "text": "The Mesh explorer lets you click any rank of any layout and see its groups, shards and collectives.",
+  "label": "depth",
+  "key": "shows the groups rank by rank",
+  "where": ""
+ },
+ {
+  "id": 91,
+  "tab": "t-adv",
+  "section": "Distributed PyTorch (lesson 18, Advanced A4), unit 91",
+  "text": "Prefetching: issuing the next gather early By default FSDP2 prefetches implicitly: while block i runs forward it has already issued block i + 1's all-gather; in backward, the next block's. block.set_modules_to_forward_prefetch([...]) and set_modules_to_backward_prefetch([...]) name the modules explicitly, here two ahead.",
+  "label": "depth",
+  "key": "In the backward pass FSDP2 asks for the next block",
+  "where": ""
+ },
+ {
+  "id": 92,
+  "tab": "t-adv",
+  "section": "Distributed PyTorch (lesson 18, Advanced A4), unit 92",
+  "text": "Recorded issue times on rank 0 (2 processes): Implicit (default) Explicit, 2 ahead Measured, 2 CPU processes, step 2 : bars are each block's forward and backward on rank 0, diamonds the all-gathers and gradient reductions as issued.",
+  "label": "depth",
+  "key": "two blocks ahead",
+  "where": ""
+ },
+ {
+  "id": 93,
+  "tab": "t-adv",
+  "section": "Distributed PyTorch (lesson 18, Advanced A4), unit 93",
+  "text": "Gloo on one thread does not overlap communication with compute the way NCCL streams do, so read the order, not the gaps. [The old chart of times is replaced by a count of calls]",
+  "label": "fat",
+  "key": "",
+  "where": ""
+ },
+ {
+  "id": 94,
+  "tab": "t-adv",
+  "section": "Distributed PyTorch (lesson 18, Advanced A4), unit 94",
+  "text": "Gradient accumulation without reducing every micro-batch model.set_requires_gradient_sync(False) is FSDP2's no_sync .",
+  "label": "depth",
+  "key": "is FSDP2's no_sync",
+  "where": ""
+ },
+ {
+  "id": 95,
+  "tab": "t-adv",
+  "section": "Distributed PyTorch (lesson 18, Advanced A4), unit 95",
+  "text": "Over 4 micro-batches on 2 processes: The all-gathers do not go away, because each micro-batch's forward and backward needs full weights again; set_reshard_after_backward(False) keeps them gathered between micro-batches at the cost of memory (not run here).",
+  "label": "depth",
+  "key": "set_reshard_after_backward(False)",
+  "where": ""
+ },
+ {
+  "id": 96,
+  "tab": "t-adv",
+  "section": "Distributed PyTorch (lesson 18, Advanced A4), unit 96",
+  "text": "CPU offload, state dicts, and an unsharded surprise offload_policy=CPUOffloadPolicy() ran here (losses , the same as plain FSDP2), but means nothing on a CPU: on a GPU it keeps the sharded parameters, gradients and optimizer state in host memory and runs the optimizer step on the CPU.",
+  "label": "depth",
+  "key": "CPUOffloadPolicy()",
+  "where": ""
+ },
+ {
+  "id": 97,
+  "tab": "t-adv",
+  "section": "Distributed PyTorch (lesson 18, Advanced A4), unit 97",
+  "text": "Not measured on a GPU.",
+  "label": "depth",
+  "key": "we did not measure it on a card",
+  "where": ""
+ },
+ {
+  "id": 98,
+  "tab": "t-adv",
+  "section": "Distributed PyTorch (lesson 18, Advanced A4), unit 98",
+  "text": "Sharded state dicts cost nothing. model.state_dict() issued ; get_model_state_dict(model, options=StateDictOptions(full_state_dict=True, cpu_offload=True)) issued all-gathers to build full tensors.",
+  "label": "depth",
+  "key": "That took 53 all-gathers",
+  "where": ""
+ },
+ {
+  "id": 99,
+  "tab": "t-read",
+  "section": "Distributed PyTorch (lesson 18, Advanced A4), unit 99",
+  "text": "Save with DCP (section 9) and you never pay the second.",
+  "label": "core",
+  "key": "is a shared call: every rank makes it",
+  "where": ""
+ },
+ {
+  "id": 100,
+  "tab": "t-adv",
+  "section": "Distributed PyTorch (lesson 18, Advanced A4), unit 100",
+  "text": "After a forward without backward, the root's parameters are plain tensors.",
+  "label": "depth",
+  "key": "plain whole tensors until",
+  "where": ""
+ },
+ {
+  "id": 101,
+  "tab": "t-adv",
+  "section": "Distributed PyTorch (lesson 18, Advanced A4), unit 101",
+  "text": "The root unit is not resharded after forward (it is needed first in backward), so its parameters are swapped for the unsharded full tensors until backward or reshard() .",
+  "label": "depth",
+  "key": "the outer part stays whole",
+  "where": ""
+ },
+ {
+  "id": 102,
+  "tab": "t-adv",
+  "section": "Distributed PyTorch (lesson 18, Advanced A4), unit 102",
+  "text": "Recorded in the DCP run: were not DTensors after an evaluation forward.",
+  "label": "depth",
+  "key": "tok.weight , pos.weight , ln_f.weight , ln_f.bias",
+  "where": ""
+ },
+ {
+  "id": 103,
+  "tab": "t-adv",
+  "section": "Distributed PyTorch (lesson 18, Advanced A4), unit 103",
+  "text": "Code that inspects parameters after an eval forward sees full shapes on the root and shards on the blocks.",
+  "label": "depth",
+  "key": "model.reshard() does it by hand",
+  "where": ""
+ },
+ {
+  "id": 104,
+  "tab": "t-adv",
+  "section": "Distributed PyTorch (lesson 18, Advanced A4), unit 104",
+  "text": "FSDP1 against FSDP2, checked Measured, 2 CPU processes.",
+  "label": "depth",
+  "key": "FullyShardedDataParallel , now called FSDP1",
+  "where": ""
+ },
+ {
+  "id": 105,
+  "tab": "t-adv",
+  "section": "Distributed PyTorch (lesson 18, Advanced A4), unit 105",
+  "text": "FSDP1 still runs at 2.14.1 and printed no deprecation warning; the parent page's correction stands (no formal deprecation notice at 2.14, Ecosystem map tab).",
+  "label": "depth",
+  "key": "printed no warning that it will go",
+  "where": ""
+ },
+ {
+  "id": 187,
+  "tab": "t-read",
+  "section": "Distributed PyTorch (lesson 18, Advanced A9), unit 187",
+  "text": "Distributed checkpoints: async saves, resharding, one file, safetensors DCP ( torch.distributed.checkpoint ) has every rank write its own shards plus one .metadata file mapping every piece of every tensor to its offsets, so a checkpoint loads into any other layout.",
+  "label": "core",
+  "key": "which files hold the rows that this rank needs",
+  "where": ""
+ },
+ {
+  "id": 188,
+  "tab": "t-read",
+  "section": "Distributed PyTorch (lesson 18, Advanced A9), unit 188",
+  "text": "The lab tab (section 10) saved from 4 FSDP2 ranks and loaded into 2 and into 1.",
+  "label": "core",
+  "key": "two new ranks, after loading",
+  "where": ""
+ },
+ {
+  "id": 189,
+  "tab": "t-adv",
+  "section": "Distributed PyTorch (lesson 18, Advanced A9), unit 189",
+  "text": "Four more things, run on 4 processes: Async save needs its own process group. dcp.async_save(state, checkpoint_id=...) copies the state to CPU memory, returns a future, and writes in a background thread, so training continues.",
+  "label": "depth",
+  "key": "dcp.async_save(...)",
+  "where": ""
+ },
+ {
+  "id": 190,
+  "tab": "t-adv",
+  "section": "Distributed PyTorch (lesson 18, Advanced A9), unit 190",
+  "text": "Its planning uses collectives.",
+  "label": "depth",
+  "key": "It makes shared calls of its own",
+  "where": ""
+ },
+ {
+  "id": 191,
+  "tab": "t-adv",
+  "section": "Distributed PyTorch (lesson 18, Advanced A9), unit 191",
+  "text": "On the default group, while the next forward and backward issued FSDP2's collectives, gloo aborted two of the four processes ( ): two threads issuing collectives on one group in different orders, the PowerSGD failure of section 3 again.",
+  "label": "depth",
+  "key": "two of four ranks aborted (2.14.1)",
+  "where": ""
+ },
+ {
+  "id": 192,
+  "tab": "t-adv",
+  "section": "Distributed PyTorch (lesson 18, Advanced A9), unit 192",
+  "text": "With process_group=dist.new_group(backend=\"gloo\") , as torchtitan does ( components/checkpointer/dcp.py L189, 0.3.0), it worked: Load into a different layout.",
+  "label": "depth",
+  "key": "torchtitan makes a group of its own too",
+  "where": ""
+ },
+ {
+  "id": 193,
+  "tab": "t-adv",
+  "section": "Distributed PyTorch (lesson 18, Advanced A9), unit 193",
+  "text": "The 4-rank FSDP checkpoint loaded into a 2 × 2 HSDP model (placements (Replicate(), Shard(0)) , local block weight 512 × 256 instead of 256 × 256) with a largest parameter difference of , and the next step's loss was identical on both layouts (3.0912256).",
+  "label": "depth",
+  "key": "loaded into an HSDP model of 2 × 2",
+  "where": ""
+ },
+ {
+  "id": 194,
+  "tab": "t-adv",
+  "section": "Distributed PyTorch (lesson 18, Advanced A9), unit 194",
+  "text": "One file for everyone else. dcp_to_torch_save(dcp_dir, \"single.pt\") (no process group needed) wrote ; torch_save_to_dcp goes back.",
+  "label": "depth",
+  "key": "torch_save_to_dcp",
+  "where": ""
+ },
+ {
+  "id": 195,
+  "tab": "t-adv",
+  "section": "Distributed PyTorch (lesson 18, Advanced A9), unit 195",
+  "text": "Hugging Face safetensors. dcp.save(state, storage_writer=HuggingFaceStorageWriter(path, save_distributed=True, enable_consolidation=True)) refused the running example: safetensors will not store two names for one tensor, and the tied tok.weight / head.weight are one.",
+  "label": "depth",
+  "key": "Some tensors share memory",
+  "where": ""
+ },
+ {
+  "id": 196,
+  "tab": "t-adv",
+  "section": "Distributed PyTorch (lesson 18, Advanced A9), unit 196",
+  "text": "Dropping head.weight (how Hugging Face stores tied embeddings) worked: File formats themselves are on Model formats .",
+  "label": "depth",
+  "key": "12,752,791 bytes",
+  "where": ""
+ }
+]

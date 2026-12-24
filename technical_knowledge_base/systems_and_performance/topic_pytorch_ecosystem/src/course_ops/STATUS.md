@@ -23,12 +23,12 @@ Works in the second worktree (branch topic2). Another session owns RAG, inferenc
 | Lesson 22 | LIVE (e16d657a5, 2026-12-24), 33 min + 5, page 4405c17b0d0d81a6bd4dea99e8660ea4 | brief_l22.txt |
 | Lesson 12 | PUSHED (89b70879f, 2026-12-24), 33 min + 9 | brief_l12.txt |
 | Lesson 21 | LIVE (e16d657a5, 2026-12-24), 33 min + 11 | brief_l21.txt |
-| Lesson 14 | round 1 complete; author on fix_r1 -> text_v2, then round 2; precision_and_memory corrected by the lead | brief_l14.txt |
-| Lesson 13 | round 1 complete; author on fix_r1 -> text_v2, then round 2 | brief_l13.txt |
-| Lesson 15 | being written | brief_l15.txt |
+| Lesson 14 | round 1 fixes done (33 min + 8), round 2: cold read done, expert running, fix_r2 begun | brief_l14.txt |
+| Lesson 13 | round 1 fixes done (29 min + 6), round 2: cold read done (s2 3, s7 3), expert running, fix_r2 begun | brief_l13.txt |
+| Lesson 15 | draft done (24 min + 5), round 1: cold read done, expert running, checker to come; fix_r1 begun | brief_l15.txt |
 | Lesson 16 | draft done (25 min + 3), round 1: cold read and checker done, expert running; fix_r1 written up to C3 | brief_l16.txt |
-| Lesson 19 | round 1 fixes done (33 min + 11), round 2: cold read done (s3 3.5, s8 3), expert running, fix_r2 begun; one-card run done (rule holds); two-card run src/lesson19/speed.sh NOT approved: ask Khalid | brief_l19.txt |
-| Lesson 23 | round 1 fixes done (33 min + 8), round 2: cold read running, then expert | brief_l23.txt |
+| Lesson 19 | LIVE 2026-12-24 (33 min + 12), id 4405c17b0d0d81d09b71dc420c3df337; FSDP2 time "open"; two-card run src/lesson19/speed.sh NOT approved: ask Khalid; add lesson 13 to its prereqs when 13 is live | brief_l19.txt |
+| Lesson 23 | round 2: cold read and expert done, author on fix_r2; then targeted reread, then publish | brief_l23.txt |
 | Lesson 17 | being written (since 20:40) | brief_l17.txt |
 | Lessons 20, 24, 25 | briefs ready, not begun; 25 is written last | brief_lN.txt |
 
