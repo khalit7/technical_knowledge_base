@@ -1,4 +1,4 @@
-// ---- Reading section 3 (autograd); the modules-and-loop tables moved to Making training fast ----
+// ---- Reading section 3 (autograd); the modules-and-loop tables moved to lesson 12's page (Advanced, A7) ----
 (function(){
 const D=window.TDA, A=D.ag, G=D.eng, E=RD.esc, U=window.TDAU, $=id=>document.getElementById(id);
 const fl=a=>'['+a.map(v=>+(+v).toFixed(4)).join(', ')+']';

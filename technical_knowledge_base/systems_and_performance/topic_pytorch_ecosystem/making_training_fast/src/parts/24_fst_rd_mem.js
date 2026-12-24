@@ -9,7 +9,7 @@
   // the step's memory over time is the 3D Fig. 4 (44_js_sc_mem.js)
   const big=get('big','plain');
   const pb=big.peak_by;
-  U.predict('fst-pr-mem',1,'At the peak, activations hold '+U.mb(pb.ACTIVATION)+'; parameters, AdamW state and the gradients so far hold '+U.mb(pb.PARAMETER+pb.OPTIMIZER_STATE+pb.GRADIENT)+'. With context 256 and batch 8, every block saves several (8 &times; 256 &times; 512)-sized tensors and two (8 &times; 256 &times; 2048) ones (section 8 and the {{Memory budget|#t-mem}} tab count them), which outweighs 25.4M parameters. Halve the batch and the activations halve; the 16 bytes per parameter do not move.'.replace(/\{\{([^|]+)\|#(t-[\w-]+)\}\}/g,'<a href="#" data-tab="$2">$1</a>'));
+  U.predict('fst-pr-mem',1,'At the peak, activations hold '+U.mb(pb.ACTIVATION)+'; parameters, AdamW state and the gradients so far hold '+U.mb(pb.PARAMETER+pb.OPTIMIZER_STATE+pb.GRADIENT)+'. With context 256 and batch 8, every block saves several (8 &times; 256 &times; 512)-sized tensors and two (8 &times; 256 &times; 2048) ones (section A8 and the {{Memory budget|#t-mem}} tab count them), which outweighs 25.4M parameters. Halve the batch and the activations halve; the 16 bytes per parameter do not move.'.replace(/\{\{([^|]+)\|#(t-[\w-]+)\}\}/g,'<a href="#" data-tab="$2">$1</a>'));
   RD.tabLinks($('fst-pr-mem'));
   // ---- section 8: checkpointing bars ----
   const TC=D.time_ckpt&&D.time_ckpt.results;

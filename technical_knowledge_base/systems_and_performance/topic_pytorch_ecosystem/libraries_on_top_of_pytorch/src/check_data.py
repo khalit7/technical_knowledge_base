@@ -63,7 +63,7 @@ checks = [
     ("Each token weighs 1/360", 4 * a["tokens_per_micro"][2] == 360),
     ("Each token weighs 1/52, about 4.6 times", 4 * a["tokens_per_micro"][3] == 52 and round(237 / 52, 1) == 4.6),
     ("rows of 64, 60, 4, 6, 50, 40, 8 and 5 tokens", a["tokens_per_row"] == [64, 60, 4, 6, 50, 40, 8, 5]),
-    ("first step\'s call was already seen in setup", emb is not None and any(e[0] == "setup" and e[3].endswith("Adam.step") and "optimizer_step" in e[1] for e in emb["tr"]["lightning"]["key"])),  # FACTS.md, fst key (Making training fast)
+    ("first step\'s call was already seen in setup", emb is not None and any(e[0] == "setup" and e[3].endswith("Adam.step") and "optimizer_step" in e[1] for e in emb["tr"]["lightning"]["key"])),  # FACTS.md, fst key (lesson 12's page, making_training_fast)
 ]
 # the defaults bars in prose: libraries identical
 for k in ["hf_matched", "pl_default", "acc_default"]:

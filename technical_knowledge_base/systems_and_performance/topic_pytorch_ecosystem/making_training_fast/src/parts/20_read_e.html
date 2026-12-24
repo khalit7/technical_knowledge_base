@@ -1,88 +1,46 @@
-<div class="s3sp"><div class="s3R"><div id="stg-mem"></div></div><div class="s3L">
-<section id="fst-s8">
-<h2>8. Memory: what fills it during one step</h2>
-<p>Five things live in memory during training (float32, AdamW, <i>P</i> parameters): <b>parameters</b>, 4 bytes &times; <i>P</i>, always; <b>gradients</b>, 4 bytes &times; <i>P</i>, built layer by layer in backward, freed by <code>zero_grad(set_to_none=True)</code>; <b>optimizer state</b>, 8 bytes &times; <i>P</i> from the first <code>step()</code>; <b>activations</b>, saved by forward for backward, scaling with batch &times; sequence length; and short-lived <b>temporaries</b>. The fixed cost is 16 bytes per parameter (4 + 4 + 8); mixed-precision training with float32 master weights also comes to 16, split differently (2 + 2 + 12 in the ZeRO paper's accounting; {{Precision and memory: what a training step costs|n:4385c17b0d0d8168ae36d083fc7054d8}} owns that arithmetic, {{Data parallelism and sharding: DDP, ZeRO and FSDP|n:3c65c17b0d0d8103a916c4824abbd82e}} how sharding divides it).</p>
-<p class="sxh">Fig. 4, step by step. The peak is a moment: memory by category through one step of the larger variant, plain behind, checkpointed in front</p>
-<ol class="sx" id="sx-mem">
-<li><b>Before forward: 304.5 MB.</b> Before the forward pass, 304.5 MB is already in use: parameters (101.5 MB = 25,373,184 &times; 4 bytes) and AdamW state (203.0 MB), the only things that persist between steps.</li>
-<li><b>Forward: activations pile up.</b> Each op saves what its backward will need, block by block; the faint columns ahead are the moments still to come.</li>
-<li><b>The peak, early in backward: 867.4 MB.</b> Forward has added the activations; the peak comes early in backward, when 537.7 MB of activations are still held and the first backward temporaries (21.1 MB) and gradients (4.2 MB) appear.</li>
-<li><b>Backward: activations out, gradients in.</b> Gradients appear layer by layer and reach their full 101.5 MB only at the end of backward, by which time most activations are gone.</li>
-<li><b>Optimizer step and zero_grad.</b> AdamW reads every gradient and updates the parameters and its two running averages in place; <code>set_to_none</code> frees every gradient tensor, and memory is back to 304.5 MB.</li>
-<li><b>Checkpoint every block (the back row).</b> Forward now saves only each block's input, 42.3 MB instead of 546.4 MB, so the activations nearly vanish; in backward each block first rebuilds its activations.</li>
-<li><b>Its peak moves to the end of backward: 485.3 MB.</b> 44% lower, at the moment where full gradients and the last block's rebuilt activations coexist: gradients 92.5 MB and backward temporaries 84.1 MB on top of the 304.5 MB that never leaves.</li>
+<div class="s3sp"><div class="s3L">
+<section id="pf-line">
+<h2><span class="num">4</span>Reading the timeline: GPU-bound or Python-bound?</h2>
+<p class="pf-def"><b>GPU-bound</b>: the card always has work, and it sets the pace. <b>Python-bound</b>: the card often has nothing to do, because Python does not hand over work in time. You see which it is in the timeline.</p>
+<p><code>prof.export_chrome_trace("step.json")</code> writes every recorded event with its time into a file, the <b>trace</b> (a file of the same name is overwritten). To look at it:</p>
+<ol>
+<li>Open {{ui.perfetto.dev|https://ui.perfetto.dev/}} in the browser, click "Open trace file" on the left and choose <code>step.json</code>.</li>
+<li>Click on the lines "python ..." to unfold them. Now you see <b>lanes</b>, one for each worker: time runs to the right, and a bar is something that worker did. A bar below another one was called inside it.</li>
+<li>The keys W and S zoom in and out, A and D move left and right. A click on a bar shows its name and how long it took.</li>
 </ol>
-<p>So the textbook sum "16 bytes per parameter plus activations" (943.6 MB) overstates this peak: gradients grow while activations shrink, and the peak is the larger of two moments. The {{Memory budget|#t-mem}} tab turns this into a calculator with both moments.</p>
-<details class="src"><summary>Fig. 4 measured on Apple M1 Pro: how</summary><div class="b"><p class="small mute"><span class="meas">measured on Apple M1 Pro</span>, CPU, float32, PyTorch 2.14.1, deterministic (bytes, not time): PyTorch's memory profiler (<code>torch.profiler</code> with <code>profile_memory=True, record_shapes=True, with_stack=True</code>, then <code>prof._memory_profile()</code>, the engine behind <code>export_memory_timeline</code>) follows every tensor from allocation to free and puts it in a category. The second training step (optimizer state exists). Each column is the memory at one moment of the profiled run's own clock (moments placed by phase: before forward, four in forward, six in backward including the run's peak, the optimizer, after zero_grad), so only the heights are exact. src/exp/mem_step.py.</p></div></details>
-<div class="pr" id="fst-pr-mem">
-<div class="q">Predict: in the larger variant (8 blocks, d 512, context 256, batch 8, 25.4M parameters), which is bigger at the peak: parameters plus gradients plus AdamW state, or the saved activations?</div>
-<div class="opts"><button data-a="0">Weights, gradients and optimizer state</button><button data-a="1">Activations</button><button data-a="2">About equal</button></div>
-<div class="ans" hidden></div>
-</div>
-<p><b>On your own job</b>: <code>prof.export_memory_timeline("m.html")</code> draws this chart on any device; on CUDA the memory snapshot ({{memory_viz|https://pytorch.org/memory_viz}}) adds each allocation's stack. On a GPU the bytes per category are the same; the attention kernel decides whether a T &times; T matrix is saved (section 11), and the caching allocator adds cached free blocks, so <code>memory_reserved</code> exceeds this peak ({{Memory allocators|n:3f05c17b0d0d81209ae9d856695dc958}}).</p>
-<details class="dp"><summary>Memory tools by device <span class="mute">(reference)</span></summary><div class="b">
-<div class="tw"><table class="rd-tbl"><thead><tr><th>Device</th><th>Tool</th><th>What it gives you</th></tr></thead><tbody>
-<tr><td>Any (CPU here)</td><td><code>torch.profiler.profile(profile_memory=True, record_shapes=True, with_stack=True)</code>, then <code>prof.export_memory_timeline("m.html")</code></td><td>Live bytes by category (parameter, optimizer state, gradient, activation, autograd detail, temporary, input). It works on CPU, which is how this page measured it.</td></tr>
-<tr><td>CUDA</td><td><code>torch.cuda.memory._record_memory_history(max_entries=100000)</code>, run a few steps, <code>torch.cuda.memory._dump_snapshot("s.pickle")</code>, drop the file on {{pytorch.org/memory_viz|https://pytorch.org/memory_viz}}</td><td>Every allocation and free with the Python stack that made it, plus the caching allocator's segments: fragmentation and reserved-but-unused memory, which the CPU profiler cannot show. Signature at 2.14.1: <code>_record_memory_history(enabled='all', context='all', stacks='all', max_entries=..., device=None, clear_history=False, compile_context=False, global_record_annotations=False, skip_actions=None, record_pinned_host_memory=False, record_cuda=True)</code> <span class="meas">read from the installed wheel</span>. Walkthrough: {{Understanding GPU memory, part 1|https://pytorch.org/blog/understanding-gpu-memory-1/}}. <i>Not run here</i>: no CUDA device.</td></tr>
-<tr><td>CUDA, quick numbers</td><td><code>torch.cuda.max_memory_allocated()</code>, <code>memory_reserved()</code>, <code>memory_summary()</code>; device-agnostic <code>torch.accelerator.max_memory_allocated()</code></td><td>Allocated is what tensors use; reserved is what the caching allocator holds from the driver. The gap is the allocator's cache and fragmentation; {{Memory allocators|n:3f05c17b0d0d81209ae9d856695dc958}} owns how it works and what <code>PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True</code> changes.</td></tr>
-<tr><td>MPS</td><td><code>torch.mps.current_allocated_memory()</code>, <code>driver_allocated_memory()</code>, <code>recommended_max_memory()</code></td><td>Totals only; no per-allocation history at 2.14.1 <span class="meas">checked on the installed wheel</span>.</td></tr>
-</tbody></table></div>
-</div></details>
+<p>The first picture on the right shows our file as it looks then. At first you need only <b>two rows</b>:</p>
+<ul>
+<li><b>Your own labels</b>, load, forward and so on, in the second row of the main thread. They say where in the program you are.</li>
+<li><b>The card</b>. It hides behind the name "python 0", card number 0, as "stream 7": the queue whose work it does (lesson 11). The pieces of work are the thin bars. The wide bars with a name above them, "forward" and "Optimizer.step", are labels again, not work.</li>
+</ul>
+<p>The number after "python" is the one that the computer gave our program when it started. ProfilerStep#7 to #9 are the steps 8 to 10 of section 2, counted from 0. The colourful rows below your labels are the single calls, one inside the other. The second thread is the backward pass of section 3. (The file also holds your computer's name and the path of the file; think of that before you send it to somebody.)</p>
+<p>The two lower pictures show one step each, and only your labels and the card.</p>
+<p><b>The slow program.</b> Look at the card's lane. For the first 16.2 ms it is empty: the loader is busy, and the card has nothing to do. Then come the pieces of work. In all, the card works 7.62 of 25.98 ms:</p>
+<p class="pf-calc">7.62 / 25.98 = 0.29, so the card works 29% of the time</p>
+<div class="pf-why"><b>How does one read 7.62 ms from the picture?</b><details><summary>One does not: a few lines add up the bars</summary><p>The trace is a text file, a long list of bars with a start and a length. <code>busy.py</code> adds up those of the card, from one "load" to the next, so for two of the three steps. In the file, <code>user_annotation</code> marks our labels, <code>gpu_memcpy</code> a copy and <code>gpu_memset</code> the filling of memory with one value; the last two are work of the card too. The second line of the output is the step of the picture:</p><pre class="pf-code">@@CODE busy@@</pre><pre class="pf-code pf-out">@@E D['view']['busy.py']['none']@@</pre></details></div>
+<p>This step is Python-bound. A faster card would not help much. The gap also tells you where to look: go straight up from it to Python's lane, and read what Python does there.</p>
+<p>To read any gap, go through four questions:</p>
+<ol>
+<li><b>Where is the longest gap in the card's lane?</b> Here: from 0 to 16.2 ms.</li>
+<li><b>What does Python do above it?</b> It is inside our label "load".</li>
+<li><b>Does Python work there, or does it wait?</b> It works: it turns letters into numbers. (If it waited, ask for what. While Python waits for the card, the card is busy, and there is no gap, though one may begin when the wait is over, see section 6. If it waits for something else, such as a loader worker, the card stands still.)</li>
+<li><b>Can this work be made shorter, done once, or done while the card is busy?</b> That is the repair to try.</li>
+</ol>
+<p><b>The same step with all repairs of the next section.</b> The card works 7.30 of 7.87 ms, 93%. Its lane is almost full. Now Python is the one that waits, in the darker piece of its lane. (In the browser you know a wait by its name: a long bar <code>cudaStreamSynchronize</code> under your label.) This step is GPU-bound, and Python's waiting is no fault here: it has nothing better to do.</p>
+<p>The card's own work hardly changed, 7.62 ms and 7.30 ms. What went away is the time in which it had nothing to do. (In the lower picture the card is still busy with the step before when Python begins the next one.)</p>
+<div class="pf-why"><b>Is a lane that looks full really full?</b><details><summary>Look closer at the update</summary><p>In the upper picture the card seems to work without a break while Python does the update. But the gaps there are only too short to draw. During the 3.83 recorded ms of the update (the slowest of the three) the card works 2.75 ms, and part of that is still the backward pass. The update's own work takes the card about 0.65 ms (1.94 ms in three steps, in the table of section 3). It comes in hundreds of pieces so small that the card is done with one before Python brings the next. Such a part is Python-bound too, without any single line that is slow. In the browser you see the gaps when you zoom in.</p></details></div>
+<div class="pf-chk"><b>Check yourself.</b> A colleague's card works 35% of the time. He wants to buy a faster one. What do you tell him?<details><summary>Answer</summary><p>That the card already stands still for 65% of the time, and a faster one would stand still for longer. First look at what Python does during the gaps. (And at 60%? There is no border. The other 40% are the most that repairs on Python's side can save.)</p></details></div>
+<div class="pf-recap"><div class="k">So far</div><p>Gaps in the card's lane: Python brings the work too late. A full lane: the card sets the pace. <b>Next:</b> we know the suspects, now the repairs.</p></div>
 </section>
-</div></div>
-<div class="s3sp"><div class="s3L">
-<section id="fst-s9">
-<h2>9. Activation checkpointing as a lever, full and selective</h2>
-<p><dfn>Activation checkpointing</dfn> keeps only each block's <i>input</i> in forward and reruns the block's forward in backward to rebuild what it needs: memory down, compute up by about one extra forward of the checkpointed part. Use <code>checkpoint(block, x, use_reentrant=False)</code>; how it hooks autograd's saved tensors is in {{Storage, strides and views|n:3f85c17b0d0d81138595c1c6cd52f795#rd-s3}}, Advanced, A3.6, the trade in memory and time on {{Precision and memory: what a training step costs|n:4385c17b0d0d8168ae36d083fc7054d8}}, section 6. <dfn>Selective activation checkpointing</dfn> (SAC) lets a <i>policy</i>, called for every ATen op in the region, save some outputs anyway; the usual one saves matmul outputs (expensive to recompute) and recomputes element-wise ops ({{PyTorch blog, 2025|https://pytorch.org/blog/activation-checkpointing-techniques/}}; prototype since 2.5). The six <code>CheckpointPolicy</code> values at 2.14.1: <code>MUST_SAVE</code>, <code>PREFER_SAVE</code>, <code>MUST_RECOMPUTE</code>, <code>PREFER_RECOMPUTE</code>, <code>MUST_CPU_OFFLOAD</code>, <code>PREFER_CPU_OFFLOAD</code> <span class="meas">read from the installed wheel</span>.</p>
-<div class="code">from functools import partial
-from torch.utils.checkpoint import checkpoint, create_selective_checkpoint_contexts, CheckpointPolicy
-aten = torch.ops.aten
-SAVE = {aten.mm.default, aten.addmm.default, aten.bmm.default,
-        aten._scaled_dot_product_flash_attention_for_cpu.default}   <span class="c"># the CPU attention kernel; on CUDA name the flash/efficient ops</span>
-
-def policy(ctx, op, *args, **kwargs):
-    return CheckpointPolicy.MUST_SAVE if op in SAVE else CheckpointPolicy.PREFER_RECOMPUTE
-
-x = checkpoint(block, x, use_reentrant=False,
-               context_fn=partial(create_selective_checkpoint_contexts, policy))</div>
-<p>Full checkpointing cut the peak from 867.4 MB to 485.3 MB (44% less): forward now saves only each block's input, 42.3 MB instead of 546.4 MB. The price: backward runs 1,087 ATen calls instead of 567 (each block's forward again), and the step went from 389 ms to 475 ms on the CPU (+22%) and from 150 ms to 189 ms on MPS. SAC saving matmuls landed in between (724.6 MB, 411 ms on CPU); SAC saving only attention matched full checkpointing's peak (485.3 MB). Saving the matmuls saved little because here most activation bytes <i>are</i> matmul outputs (the MLP's 4d-wide fc and GELU outputs, the 3d-wide qkv projection); SAC pays off when expensive ops have small outputs, or when only some layers save. A policy must name the ops that actually run, and names differ by device (<code>_scaled_dot_product_flash_attention_for_cpu</code> on CPU, <code>_scaled_dot_product_flash_attention</code> or <code>_efficient_attention</code> on CUDA).</p>
-</section>
-</div>
-<div class="s3R"><div class="s3side"><div class="rd-card" id="fst-ckcard">
-<div class="figt">Checkpointing every block cuts the peak by 44% for 22% more step time; saving the matmuls saves little</div>
-<div class="bars" id="fst-ck-bars"></div>
-<div class="seg" id="fst-ck-seg"></div>
-<p class="small mute"><span class="meas">measured on Apple M1 Pro</span>, float32, the same batch and the same loss (3.39147) in all four.</p><details class="src"><summary>Measured on Apple M1 Pro: how</summary><div class="b"><p class="small mute"><span class="meas">measured on Apple M1 Pro</span>, PyTorch 2.14.1, float32, the same batch and the same loss (3.39147) in all four. Memory: CPU memory profiler, deterministic (src/exp/mem_step.py). ATen calls counted with a <code>TorchDispatchMode</code>. Time: median of 3 trials of 10 steps after 3 warm-up steps, CPU 4 threads and MPS, load average 3.5 (src/exp/time_misc.py <code>ckpt</code>, bench lock).</p></div></details>
-</div></div></div></div>
-<div class="s3sp"><div class="s3L">
-<section id="fst-s9b">
-<h3>The same knob inside torch.compile</h3>
-<p>Under <code>torch.compile</code> the partitioner already decides what to save ({{torch.compile from the user's side|n:3c65c17b0d0d8123a232d75bd7339ecb}} owns it); <code>torch._functorch.config.activation_memory_budget</code>, default 1.0, makes it a memory target: in between it "solves a 0-1 knapsack to find the minimum recompute necessary to stay below the activation memory budget" (<code>torch/_functorch/config.py</code> L190 to 202 at 2.14.1). Budget 1.0 saves what eager saves: by default the partitioner optimises runtime, not memory. The PyTorch blog's example spells it <code>torch._dynamo.config.activation_memory_budget</code>; at 2.14.1 it lives in <code>torch._functorch.config</code> <span class="meas">checked on the installed wheel</span>.</p>
-</section>
-</div>
-<div class="s3R"><div class="s3side"><div class="rd-card">
-<div class="figt">torch.compile's memory budget: one knob from "save what eager saves" (1.0) to "recompute everything" (0.0)</div>
-<div class="bars" id="fst-budget-bars"></div>
-<p class="small mute"><span class="meas">measured</span> on the larger variant, CPU, deterministic (src/exp/budget.py): activation bytes saved for backward; at 0.0 backward recomputes the whole forward.</p><details class="src"><summary>The numbers</summary><div class="b"><p class="small mute">Eager saves 546.4 MB; compiled at budget 1.0 546.8 MB, at 0.5 273.0 MB, at 0.2 109.1 MB, and at 0.0 nothing beyond the inputs (0.0 MB); eager checkpointing of every block keeps the block inputs, 42.3 MB. The loss is the same in all (3.81230, freshly initialised model on batch 1).</p></div></details>
-</div></div></div></div>
-<section id="fst-s9c">
-<p><b>When</b>: activations dominate the peak and you would otherwise shrink the batch; not when weights and optimizer state dominate (shard those: FSDP2, the root's {{Distributed lab|n:3c65c17b0d0d8150aa65ca44b6ed2fd5}}). <b>Check</b>: peak and step time before and after, and the same loss on the same batch.</p>
-</section>
-<div class="s3sp"><div class="s3L">
-<section id="fst-s10">
-<h2>10. The logits problem and fused linear cross-entropy</h2>
-<p>The <dfn>logits</dfn>, one score per vocabulary entry per position, are batch &times; sequence &times; V. With a real tokeniser (GPT-2's has 50,257 entries; the running example has 43 characters) the logits, their softmax and their gradient are the largest tensors of the step. To see it, the larger variant was given V = 50,257 (the batches still use only 43 characters, which changes no shapes and therefore no bytes): one logits tensor is 8 &times; 256 &times; 50,257 &times; 4 bytes = <span class="der">411.7 MB</span>.</p>
-<p>A fused <dfn>linear cross-entropy</dfn> processes the positions in chunks: for each chunk it computes that chunk's logits, the loss and the gradient pieces, then frees them, so the full logits tensor never exists. The same idea is behind {{Liger Kernel|https://github.com/linkedin/Liger-Kernel}}'s fused linear cross-entropy and Apple's {{Cut Cross-Entropy|https://arxiv.org/abs/2411.09009}} (2024); PyTorch 2.13 added it to core as <code>nn.LinearCrossEntropyLoss</code> and <code>F.linear_cross_entropy</code> ({{2.13 release notes|https://github.com/pytorch/pytorch/releases/tag/v2.13.0}}, "up to 4x lower peak memory", release-note figure).</p>
-<div class="co warn"><div class="t">The default does not chunk</div>At 2.14.1, <code>F.linear_cross_entropy(x, W, y)</code> with the default <code>options=None</code> runs the <i>reference</i> path, which materialises all logits like the unfused code. The chunked path needs <code>options=LinearCrossEntropyOptions()</code> (from <code>torch.nn.modules.linear_cross_entropy_options</code>; its docstring: "Pass <code>options=None</code> to use the reference path; pass an instance of this class to opt in"). Measured below: the default saves exactly nothing.</div>
-<div class="code">from torch.nn.modules.linear_cross_entropy_options import LinearCrossEntropyOptions
-h = model.ln_f(hidden)                                   <span class="c"># (B*T, d): stop before the head</span>
-loss = F.linear_cross_entropy(h.view(-1, d), model.head.weight, y.view(-1),
-                              options=LinearCrossEntropyOptions())   <span class="c"># without options: no chunking</span></div>
-<p>The unfused step peaks at 2394.2 MB; at that moment the backward temporaries alone hold 823.4 MB, the softmax's gradient and the logits' gradient, two tensors of 411.7 MB each. The chunked loss brings the peak to 1278.8 MB (1.87 times lower), and its saved activations from 957.8 MB to 541.9 MB, about what the 43-character model saves (546.4 MB): the vocabulary no longer costs activation memory. The default call (2394.2 MB) is byte for byte the unfused peak. Against the release notes' "up to 4x", this whole step (weights, AdamW state, block activations included) gains 1.87 times, and pays in time: +69% on the CPU, +84% on MPS. The docstring's rule: chunking "is a win when <code>num_batches &gt;= in_features</code> and <code>num_classes &gt; in_features</code>; below that, the reference path is cheaper". Logits scale with tokens &times; V, not width, so a small model with a big tokenizer is hit hardest. <b>Check</b>: the peak with and without, and the loss to rounding.</p>
-</section>
-</div>
-<div class="s3R"><div class="s3side"><div class="rd-card" id="fst-lcecard">
-<div class="figt">With a 50,257-entry vocabulary the chunked loss nearly halves the peak; the default call changes nothing</div>
-<div class="bars" id="fst-lce-bars"></div>
-<p class="small mute"><span class="meas">measured on Apple M1 Pro</span>, the same loss in every run (8.9544 for all four).</p><details class="src"><summary>Measured on Apple M1 Pro: how</summary><div class="b"><p class="small mute"><span class="meas">measured on Apple M1 Pro</span>, CPU, float32, PyTorch 2.14.1, deterministic (CPU memory profiler, src/exp/mem_step.py); the same loss in every run (8.9544 for all four). Step time, median of 3 trials of 5 steps: unfused 827 ms, chunked 1398 ms on CPU; 491 ms and 900 ms on MPS (load average 3.5; bench lock).</p></div></details>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="pf-ttl">step.json as a viewer shows it: three steps of the slow program</div>
+<div class="pf-fig" id="pf-f-view"></div>
+<p class="pf-cap">Drawn from the recorded file, with the rows and names that Perfetto showed in December 2026. Bars that lie too close together are drawn as one. What you need at first has a frame.</p>
+<a href="img/perfetto.webp" target="_blank" rel="noopener"><img src="img/perfetto.webp" width="1091" height="395" loading="lazy" style="display:block;width:100%;height:auto;margin:12px 0 0;border-radius:6px" alt="The window of Perfetto with the same trace: the main thread with three profiler steps and the labels load, forward, backward, update, report; many small coloured bars below; the second thread; and stream 7 of the card, empty during every load"></a>
+<p class="pf-cap">And this is how it looks when you open it: the same file in Perfetto (a click enlarges it).</p>
+<div class="pf-ttl" style="margin-top:16px">The slow program: 26 ms, the card works 29% of the time</div>
+<div class="pf-fig" id="pf-f-tr-before"></div>
+<div class="pf-ttl" style="margin-top:16px">After all repairs: 7.9 ms, the card works 93% of the time</div>
+<div class="pf-fig" id="pf-f-tr-after"></div>
+<p class="pf-cap">Drawn from the traces, one recorded step each. The scales differ. Blue: the card works. White in the card's lane: it has nothing to do (gaps under 0.02 ms are not drawn). In Python's lane, "fwd" is forward, "back" is backward; darker yellow: Python waits for the card.</p>
 </div></div></div></div>

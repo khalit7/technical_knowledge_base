@@ -1,5 +1,5 @@
-// ---- Scene, Fig. 4 (2026-11-12, renderer v2): memory by category through one training step of the larger variant, plain (front row) and with
-// every block checkpointed (back row). Data: window.FST.mem.runs, configs ('big','plain') and ('big','ckpt'): PyTorch's memory profiler on the
+// ---- Scene, Fig. 4 (2026-11-12, renderer v2): memory by category through one training step of the larger variant, plain (behind) and with
+// every block checkpointed (in front). Data: window.FST.mem.runs, configs ('big','plain') and ('big','ckpt'): PyTorch's memory profiler on the
 // CPU, float32, the second training step; each run's curve is [time ms, MB per category in run.cats order]. Each column is the memory at one
 // moment, placed by phase on the run's own clock (before forward; forward at 25, 50, 75 and 100%; backward at 2, 20, 40, 60, 80 and 98%, the
 // moment nearest the run's peak snapped to the peak itself; mid-optimizer; after zero_grad). Heights to scale (867.4 MB = 2.4 units).
@@ -44,7 +44,7 @@
     if(k===3){[6,8,10].forEach(i=>R.flowArc([X(CP.pk),top(CP,CP.pk,'ACTIVATION')-.1,ZP],[X(i),top(CP,i,'GRADIENT'),ZP],.3,{c:P.c3,r:.05,n:7,speed:1.2,a:Math.min(1,e*1.5)}))}
     if(k===4){R.flowArc([X(10),top(CP,10,'GRADIENT'),ZP],[X(11),top(CP,11,'OPTIMIZER_STATE'),ZP],.35,{c:P.c5,r:.055,n:8,speed:1.1});
       const y=tot(CP.v[12])*MU;R.label([X(12),y,ZP],f1(tot(CP.v[12]))+' MB',{fs:12.5,b:1,mono:true,dy:-12})}
-    // back row: every block checkpointed
+    // in front: every block checkpointed
     if(k>=5){for(let i=0;i<N;i++){const grow=k===5?Math.min(1,Math.max(0,e*N-i)):1,isPk=k===6&&i===CC.pk;
         const [sp,y]=col(R,X(i),ZC,CC.v[i],k===6&&!isPk?.3:1,grow,isPk);
         if(isPk)R.label([X(i),y,ZC],f1(RC.peak/1e6)+' MB · its peak',{fs:13,b:1,mono:true,dy:-14})}

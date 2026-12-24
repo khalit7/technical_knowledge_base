@@ -1,68 +1,100 @@
 <div class="s3sp"><div class="s3L">
-<section id="fst-s4">
-<h2>4. Data loading: keep the next batch ready</h2>
-<p>With <code>DataLoader(num_workers=0)</code> (the default) the main process reads, decodes and collates every sample itself, between steps, so loading time adds straight onto step time. <code>num_workers=n</code> starts n worker processes that build whole batches in the background; <code>prefetch_factor</code> (default 2 when workers are used) is how many batches each keeps ready; <code>persistent_workers=True</code> keeps them alive between epochs instead of paying their start-up each epoch.</p>
-<p>Without workers, every step waited 16.1 ms for its batch (8 samples &times; 2 ms) and took 44.5 ms. One worker builds the next batch while the step runs, and the wait fell to 0.22 ms; with two the step took 27.6 ms, within a millisecond or two of the loop with free data (27.1 ms). More workers or a deeper prefetch changed nothing here, because one worker already kept up; they help when loading is slower than the step, or uneven.</p>
-<p><b>When it matters</b>: decoding images or audio, tokenising on the fly, network storage, heavy augmentation; pre-tokenised data in memory-mapped arrays (as LLM pre-training usually uses) barely needs workers. <b>Check</b>: the <code>data</code> range in a trace (or gaps on the GPU before forward), or time <code>next(iter(loader))</code> alone. On CUDA add <code>pin_memory=True</code> (page-locked host memory) so <code>x.to("cuda", non_blocking=True)</code> copies asynchronously.</p>
-<details class="dp"><summary>Workers, seeds and pin_memory, measured <span class="mute">(absorbed from the older page of Storage, strides and views)</span></summary><div class="b">
-<p>Workers are separate processes: each holds its own copy of the Dataset, so keep it small; on macOS and Windows they start with <code>spawn</code>, so the Dataset must be importable and picklable. On an Apple chip CPU and GPU share one memory, so <code>pin_memory</code> was not measured here (signature at 2.14.1 includes <code>pin_memory_device</code> and <code>in_order</code>, <span class="meas">read from the installed wheel</span>).</p>
-<div id="fst-dl"></div>
-<p class="small">In short: workers on macOS start with <code>spawn</code>; each worker seeds torch, <code>random</code> and NumPy; in the main process <code>torch.manual_seed</code> does not seed Python's <code>random</code> or NumPy. <code>pin_memory=True</code> on MPS warned "'pin_memory' argument is set as true but not supported on MPS now, device pinned memory won't be used." Defaults worth knowing at 2.14.1: <code>prefetch_factor</code> 2 batches per worker when <code>num_workers &gt; 0</code> (dataloader.py L293), workers restarted every epoch unless <code>persistent_workers=True</code>.</p>
-</div></details>
+<section id="pf-prof">
+<h2><span class="num">2</span>The profiler: a clock on everything, for a few steps</h2>
+<p class="pf-def"><b>Profiler</b>: a tool that writes down, while your program runs, each operation, when it began and when it ended. PyTorch's is <code>torch.profiler</code>. It records two things side by side: what the CPU calls, and what the card does.</p>
+<p>A training run repeats the same step thousands of times, so a few steps are enough. Which ones, you say with a <b>schedule</b>:</p>
+<pre class="pf-code">@@CODE table@@</pre>
+<p>Three things are new here:</p>
+<ul>
+<li><b><code>record_function("load")</code></b> puts a label of your own around some lines. The labels appear later beside PyTorch's names, so that you find your way.</li>
+<li><b><code>schedule(wait=5, warmup=2, active=3, repeat=1)</code></b>: skip 5 steps, warm up for 2, record 3, and do this once. Below you will see that only the very first step is slow here; five is a margin that costs a tenth of a second. (<code>wait=5</code> has nothing to do with our <code>wait()</code> of section 1, which waits for the card. Here it means: do nothing yet.)</li>
+<li><b><code>prof.step()</code></b> tells the profiler that a step is over. If you forget it, the schedule never moves on, nothing is recorded, and the table stops with "Profiler must be initialized before getting key averages".</li>
+</ul>
+<p>At the end, <code>key_averages()</code> adds up all calls of the same name, <code>.table(...)</code> prints them, and <code>row_limit=12</code> stops after 12 rows (section 3). <code>export_chrome_trace</code> writes the timeline (section 4).</p>
+<p><b>Why skip steps?</b> We left the schedule out and recorded a fresh program from its first step, three times:</p>
+<div class="tw"><table class="pf-t"><thead><tr><th>ms, three programs</th><th class="n">step 1</th><th class="n">steps 2 to 4</th></tr></thead><tbody>
+<tr class="on"><td>forward</td><td class="n">95 to 113</td><td class="n">1.3 to 1.9</td></tr>
+<tr class="on"><td>backward</td><td class="n">37 to 52</td><td class="n">2.4 to 4.3</td></tr>
+<tr class="on"><td>update</td><td class="n">32 to 44</td><td class="n">2.5 to 2.9</td></tr></tbody></table></div>
+<p>These are the slow first uses of the card that you know from lesson 11. They happen once. In the table of a few steps they would cover everything else.</p>
+<p><b>Why warm up?</b> This is the profiler's own warm-up, not that of the program: starting the recording costs time too. In the warm-up steps the profiler already works, and throws away what it wrote. Without them the loader's first recorded step took 17.1 to 17.3 ms and the three after it 15.7 to 16.7; with two of them the first one no longer stood out. With <code>warmup=0</code> PyTorch 2.16 itself warns that the results can be skewed.</p>
+<p><b>Which clock?</b> Forward took 2.67 ms in section 1, and here 1.3 to 1.9. Neither is wrong. There are four ways to measure a part on this page, and each answers another question:</p>
+<div class="tw"><table class="pf-t"><thead><tr><th>clock</th><th>what it counts</th><th class="n">forward, ms</th><th>good for</th></tr></thead><tbody>
+<tr><td><b>with a wait</b> before each reading</td><td>until the card is done too</td><td class="n">@@E ms(parts()[0]['forward'][0])@@</td><td>how much work is in a part (section 1)</td></tr>
+<tr><td><b>without a wait</b></td><td>only how long Python stands there</td><td class="n">@@E clock_ms('not recorded')@@</td><td>where Python waits (section 6)</td></tr>
+<tr><td><b>recorded</b></td><td>the same, but calls come out a little too long and waits too short (<code>.item()</code> below: 3.79 and 2.71)</td><td class="n">@@E clock_ms('recorded')@@</td><td>which call inside a part (section 3)</td></tr>
+<tr><td><b>the card's own time</b></td><td>only the pieces of work on the card, from the recording (7.26 / 3, section 3)</td><td class="n">@@E ms(card_forward())@@</td><td>what keeps the card busy (sections 3, 4, 7)</td></tr></tbody></table></div>
+<p>What a repair saves is said by none of them, but by a plain clock around 20 whole steps (section 5).</p>
+<p><b>Does the recording change the times?</b> The whole step hardly: 25.28 ms without the profiler and 25.41 with it, and the ranges overlap. Its parts do change. In a second experiment we ran the slow program in turns, with and without the profiler, and read the clock after each part, without a wait:</p>
+<div class="tw"><table class="pf-t"><thead><tr><th>ms that Python spends</th><th class="n">not recorded</th><th class="n">recorded</th></tr></thead><tbody>
+@@E recording_rows()@@</tbody></table></div>
+<p>Every small call takes a little longer, because it is written down. So Python comes to <code>.item()</code> later, the card has less left to do, and the wait there gets shorter. In the whole step the two nearly cancel, and the cost is hidden.</p>
+<p>So the update, which takes about 2 ms (with a wait, in three runs: 1.70, 2.10 and 2.23), looks like 2.3 to 3.8 ms wherever it is recorded, because it consists of hundreds of small calls. <b>Use recorded times to find a part, not to state what it costs.</b></p>
+<p>Three more switches, <code>record_shapes</code>, <code>with_stack</code> and <code>profile_memory</code>, also write down shapes, line numbers and memory. With all three the slow step took 32.80 ms.</p>
+<div class="pf-chk"><b>Check yourself.</b> Why not simply record 1,000 steps, to be sure?<details><summary>Answer</summary><p>The steps are alike, so you learn little more. And the file grows: our three steps alone make 5.8 MB. If the steps are not alike, for example because every 100th step saves a checkpoint, record one of each kind.</p></details></div>
+<div class="pf-recap"><div class="k">So far</div><p>Wait, warm up, record three steps. <b>Next:</b> the first thing you get from it is a table.</p></div>
 </section>
-</div>
-<div class="s3R"><div class="s3side"><div class="rd-card">
-<div class="figt">One worker hides the loading: a loop that needs 20 ms per step, fed by batches that cost 16 ms to build</div>
-<div class="bars" id="fst-data-bars"></div>
-<details class="src"><summary>Measured on Apple M1 Pro: how</summary><div class="b"><p class="small mute" id="fst-data-note"></p></div></details>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="pf-ttl">Ten steps under this schedule</div>
+<div class="pf-fig" id="pf-f-sched"></div>
+<p class="pf-cap">Dashed: the profiler does nothing. Orange: it runs, and its notes are thrown away. Green: these steps are kept.</p>
 </div></div></div></div>
+
 <div class="s3sp"><div class="s3L">
-<section id="fst-s5">
-<h2>5. The optimizer step: one kernel or hundreds</h2>
-<p>AdamW's update is a few element-wise ops per parameter tensor. The <dfn>for-loop</dfn> implementation calls them for each tensor in turn (100 tensors in the larger variant, 52 in the small one), each call with Python and dispatcher overhead and, on a GPU, a launch. <dfn>foreach</dfn> uses <code>torch._foreach_*</code> operators that take a whole list of tensors per call; <dfn>fused</dfn> does the whole update for all parameters in one kernel per device and dtype group (<code>torch.optim.AdamW(..., foreach=True)</code> or <code>fused=True</code>). At 2.14.1 the default is foreach on CUDA-like devices and the for-loop on CPU and MPS; fused is never the default though it runs on CPU, MPS and CUDA (<code>torch/utils/_foreach_utils.py</code> L8 to 23, per the root's {{Inside one step|n:3c65c17b0d0d8150aa65ca44b6ed2fd5}} measurements).</p>
-<p>Larger variant: fused 9.17 ms against 28.5 ms for the for-loop on the CPU (3.1 times), 7.67 ms against 25.0 ms on MPS (3.3 times); foreach within a few percent of the for-loop (26.7 and 24.5 ms), because each foreach op still makes a full pass over every tensor, while fused makes one pass for the whole update. It matters most with many small tensors, or a fast device where launches dominate. On CUDA foreach is already the default; fused is the switch to try (it needs every parameter on a supported device and dtype). What AdamW computes: {{Optimisers|n:3c65c17b0d0d817080bbc90954681d09}}.</p>
+<section id="pf-table">
+<h2><span class="num">3</span>Reading the table: self time and total time</h2>
+<p class="pf-def"><b>Total time</b> of an operation: from the start of the call to its end, with everything that it calls inside. <b>Self time</b>: the total time without the calls inside.</p>
+<p>First one single call, taken apart. In the forward pass the model calls <code>aten::linear</code>, the operation of an <code>nn.Linear</code> layer (<code>aten::</code> stands before the names of PyTorch's own operators). The profiler saw this in one of them, in µs (1 µs is a thousandth of a ms):</p>
+<table class="pf-t"><thead><tr><th>what</th><th class="n">CPU time, µs</th></tr></thead><tbody>
+<tr><td>inside: <code>aten::view</code></td><td class="n">0.65</td></tr>
+<tr><td>inside: <code>aten::t</code> (the table turned on its side)</td><td class="n">2.08</td></tr>
+<tr><td>inside: <code>aten::addmm</code> (matmul, and add the bias)</td><td class="n">12.97</td></tr>
+<tr><td>inside: <code>aten::_unsafe_view</code> (a new shape, like <code>view</code>)</td><td class="n">0.92</td></tr>
+<tr class="on"><td><code>aten::linear</code>, <b>self</b>: its own work</td><td class="n">1.01</td></tr>
+<tr class="on"><td><code>aten::linear</code>, <b>total</b></td><td class="n">17.64</td></tr></tbody></table>
+<p>0.65 + 2.08 + 12.97 + 0.92 + 1.01 = 17.63; the last digit is rounding. If you added the totals of <code>linear</code> and of <code>addmm</code>, you would count the same 12.97 µs twice. Self times you may add: each moment belongs to one operation only (with one exception, the label around <code>backward</code>, see below).</p>
+<p>And the card? For this call it worked 137 µs. Python was done with it after 18 µs: it handed the work over and went on (lesson 11). So there are two pairs of columns, one for the CPU and one for the card, which the table calls <b>CUDA</b>.</p>
+<p>Now the table. It has one row for each name, and <code>sort_by="self_cpu_time_total"</code> puts the largest self CPU time first ("total" in this word only means: added up over all calls). These are the first seven rows, without the columns for percent and average.</p>
+<p class="pf-def"><b>How to read it:</b> all times are recorded, in ms, and are <b>sums over three steps</b>. <b>CUDA</b> in a column's name means the card.</p>
+<div class="tw"><table class="pf-t pf-names"><thead><tr><th>Name</th><th class="n">Self CPU</th><th class="n">CPU total</th><th class="n">Self CUDA</th><th class="n">CUDA total</th><th class="n"># of Calls</th></tr></thead><tbody>
+@@E table_rows()@@</tbody></table></div>
+<p>Row by row, from the top:</p>
+<ol>
+<li><b>The loader</b>: the call that fetches the next batch. 48.56 ms of self time in three steps, 16.2 in each. This is the same answer as in section 1, and now it has a name.</li>
+<li><b><code>backward</code></b>: our own label around <code>loss.backward()</code>. It looks strange twice: 10.29 ms of self time, though a label does nothing itself, and 0.00 for the card. See "The label around backward" below.</li>
+<li><b><code>cudaLaunchKernel</code></b>: the call that hands one piece of work to the card. A piece of work on the card is called a <b>kernel</b>. (In lesson 9 a kernel was the code for one operation and one kind of tensor. The word is the same, the meaning is another.) There were 1,608 such calls, 536 in each step. (Two rarer launch calls have rows of their own; all together are 1,767.)</li>
+<li><b><code>Optimizer.step#AdamW.step</code></b>: the update. 2.57 ms of self time, but 9.57 in total. The other 7.00 ms are in calls inside it, which have rows of their own. We look at them next.</li>
+<li><b><code>cudaStreamSynchronize</code></b>: Python waits here until the card has done what is in the queue. 15 calls, five in each step: the two <code>.to(device)</code> of the batch, one <code>.item()</code>, two <code>.cpu()</code>. Only 1.98 ms in three steps, while section 2 had 2.71 for <code>.item()</code> in <i>one</i>? Those are two recordings. In that one Python needed about 6.0 ms for forward, backward and update, in this one 7.5 to 9.3. So here the card was nearly done when Python came to <code>.item()</code>, and Python waited there only 0.66, 0.01 and 1.24 ms.</li>
+<li><b><code>aten::mm</code></b>: the plain matmul, 1.26 ms of the CPU and 10.58 ms of the card. It is far down only because this table is sorted by the CPU's time. (A layer with a bias uses <code>addmm</code> on the way forward and two <code>mm</code> on the way back, so you find both names.)</li>
+<li><b><code>forward</code></b>: our own label around the model's call. 1.01 ms of self time, 4.75 in total, and the card needed 7.26 ms for what was handed over inside it.</li>
+</ol>
+<p><b>Careful: a row that waits looks like a row that works.</b> The table counts the time that Python stands in a call, whatever the reason. A large time at a synchronize call, <code>.item()</code>, <code>.cpu()</code> or our label <code>backward</code> is mostly waiting. Do not try to make that call faster; ask what Python waits for.</p>
+<p><b>Many small calls, or one large one?</b> Self time and total time together answer that. These are the calls directly inside <code>AdamW.step</code>, again over three steps:</p>
+<table class="pf-t pf-names"><thead><tr><th>inside <code>AdamW.step</code></th><th class="n"># of Calls</th><th class="n">CPU total</th></tr></thead><tbody>
+@@E adam_rows()@@</tbody></table>
+<p>These are the steps of AdamW's formula. <code>lerp_</code> and <code>addcmul_</code> keep the two running averages, of the slope and of its square; <code>sqrt</code> and <code>div</code> make the divisor from the second; <code>addcdiv_</code> changes the weights. The model has 52 tensors, and 52 · 3 = 156: each operation runs once or twice for every tensor in every step.</p>
+<p><b>Which of them go to the card?</b> AdamW also counts its steps, once for each tensor, and keeps these counters <i>on the CPU</i>. The 156 calls of <code>item</code> read them, so they wait for nobody, and 156 of the 312 <code>add_</code> raise them by 1. That leaves 1,560 - 156 - 156 = 1,248 calls, and each of them launches one kernel: 8 for every tensor in every step, 1,248 of the 1,608 launches above. None of these calls is slow. The update is costly because it is cut into so many small pieces. That is what a repair has to change.</p>
+<p><b>The other way to sort.</b> With <code>sort_by="self_cuda_time_total"</code> you ask a different question: what keeps the card busy? Then the two matmuls come first, <code>aten::mm</code> with 10.60 ms and <code>aten::addmm</code> with 6.30, and the loader is not in the list at all. If the card stands still for most of the step anyway, shorter matmuls save little. Section 4 shows how to tell.</p>
+<div class="pf-why"><b>The first five rows of that list</b><details><summary>PyTorch's operators, sorted by the card's time</summary><p>From another recording of three steps:</p><div class="tw"><table class="pf-t pf-names"><thead><tr><th>Name</th><th class="n">Self CUDA, ms</th><th class="n"># of Calls</th><th>what it is</th></tr></thead><tbody>
+<tr class="on"><td><code>aten::mm</code></td><td class="n">10.60</td><td class="n">105</td><td>matmul</td></tr>
+<tr class="on"><td><code>aten::addmm</code></td><td class="n">6.30</td><td class="n">48</td><td>matmul, and add the bias</td></tr>
+<tr><td><code>aten::_efficient_attention_backward</code></td><td class="n">1.04</td><td class="n">12</td><td>attention, on the way back</td></tr>
+<tr><td><code>aten::sum</code></td><td class="n">0.57</td><td class="n">66</td><td>sums</td></tr>
+<tr><td><code>aten::native_layer_norm_backward</code></td><td class="n">0.57</td><td class="n">27</td><td>LayerNorm, on the way back</td></tr></tbody></table></div></details></div>
+<p><b>The label around backward.</b> On the card, PyTorch runs the backward pass in a second <b>thread</b>, a second line of work in the same program. But a label is credited only with what happens in its own thread. That explains both strange numbers:</p>
+<ul>
+<li><b>0.00 for the card.</b> The card does work for the backward pass, 13.43 ms in these three steps. But 369 of the 372 launches came from the second thread (the other three write the 1 with which backward begins, one in each step). You find that time in the rows of the operations, such as <code>aten::mm</code>.</li>
+<li><b>10.29 ms of self time.</b> That is how long our label stood there until the second thread was done. The calls of that thread have rows of their own, with the same milliseconds in them. <b>So this time stands in the table twice.</b> The table's last line shows it: "Self CPU time total: 86.496ms", for steps that took 78.2 ms. If you add up the self times, leave the row <code>backward</code> out.</li>
+</ul>
+<p>On the CPU there is no second thread for it, the label has little time of its own, and nothing counts twice.</p>
+<div class="pf-chk"><b>Check yourself.</b> <code>forward</code>, our own label, has 1.01 ms self and 4.75 ms total CPU time. The card needs 7.26 ms for it. How much could a faster matmul save in the forward pass, at most?<details><summary>Answer</summary><p>Only the card's time can shrink; the 4.75 ms are Python's time for handing the work over. But 7.26 ms are three steps and all kernels of the forward pass. The matmuls of the layers with a bias, <code>aten::addmm</code>, exist only on the way forward: 6.30 ms in the list by the card's time, so 6.30 / 3 = 2.1 ms in a step. That is an upper limit twice over: a matmul in no time does not exist, and the step gets shorter only if it was waiting for the card. In this program the card mostly stands still.</p></details></div>
+<div class="pf-recap"><div class="k">So far</div><p>The table says what costs how much, added up. <b>Next:</b> it does not say when. Did the card work while Python was busy, or did it stand still?</p></div>
 </section>
-</div>
-<div class="s3R"><div class="s3side"><div class="rd-card">
-<div class="figt">Fused AdamW is three times faster than the default; foreach barely helps (<code>opt.step()</code> alone)</div>
-<div class="seg" id="fst-opt-seg"></div>
-<div class="bars" id="fst-opt-bars"></div>
-<details class="src"><summary>Measured on Apple M1 Pro: how</summary><div class="b"><p class="small mute" id="fst-opt-note"></p></div></details>
-</div></div></div></div>
-<div class="s3sp"><div class="s3L">
-<section id="fst-s6">
-<h2>6. Mixed precision in practice: autocast and the GradScaler</h2>
-<p>bfloat16 and float16 use 2 bytes per number against float32's 4: half the memory traffic and, on GPUs with tensor cores, much faster matmuls. <dfn>Automatic mixed precision</dfn> (AMP): inside <code>torch.autocast(device_type, dtype=torch.bfloat16)</code>, ops on autocast's lists (matmuls, linear layers, attention) run in 16 bits, precision-sensitive ops (softmax, normalisation, losses) stay in float32, and the parameters stay float32. On the CPU the running example's step under bfloat16 autocast produced bfloat16 logits, a float32 loss and float32 gradients on float32 parameters <span class="meas">measured</span>: autocast changes the compute, not the weights or the optimizer. The formats themselves belong to {{Precision and memory: what a training step costs|n:4385c17b0d0d8168ae36d083fc7054d8}}.</p>
-<p><b>bfloat16</b> keeps float32's 8 exponent bits: no overflow or underflow beyond float32's, so no loss scaling; the usual choice on recent GPUs. <b>float16</b> has 5 exponent bits: below 2<sup>&minus;14</sup> it loses precision and below 2<sup>&minus;24</sup> it cannot represent a value at all, so small gradients vanish. <code>torch.amp.GradScaler</code> multiplies the loss by a scale (default 2<sup>16</sup> = 65,536) before backward, so every gradient is 65,536 times larger while in float16, then divides it out before the step; if any gradient overflowed to inf or NaN it skips the step and halves the scale, and every 2,000 clean steps it doubles it (defaults <code>init_scale=2.0**16, growth_factor=2.0, backoff_factor=0.5, growth_interval=2000</code>, {{grad_scaler.py L126 to 129 at v2.14.1|https://github.com/pytorch/pytorch/blob/v2.14.1/torch/amp/grad_scaler.py#L126-L129}}).</p>
-<div class="pr" data-pr id="fst-pr-fp16">
-<div class="q">Predict: of the running example's 3,186,944 gradient values at step 0, how many would be flushed to zero if stored in float16 without a scaler?</div>
-<div class="opts"><button data-a="0">None: the gradients are not that small</button><button data-a="1">About 1,600</button><button data-a="2">About 400,000</button></div>
-<div class="ans" hidden></div>
-</div>
-<div class="code">scaler = torch.amp.GradScaler("cuda")          <span class="c"># only for float16</span>
-with torch.autocast("cuda", dtype=torch.float16):
-    _, loss = model(x, y)
-scaler.scale(loss).backward(); scaler.step(opt); scaler.update(); opt.zero_grad(set_to_none=True)</div>
-<p>Four steps of the running example with float16 autocast on the CPU: losses 3.80133, 3.18798, 3.16783, 2.9406, scale 65,536 throughout (no overflow, and far from 2,000 steps) <span class="meas">measured</span>. With clipping, the order matters: section 7.</p>
-</section>
-</div>
-<div class="s3R"><div class="s3side"><div class="rd-card" id="fst-fp16card">
-<div class="figt">The scaler slides the gradients into float16's range: the same step-0 gradients, unscaled and multiplied by 65,536</div>
-<div class="seg" id="fst-fp16-seg"></div>
-<div class="rd-svg" id="fst-fp16-svg"></div>
-<div class="an-cnt" id="fst-fp16-cnt"></div>
-<p class="small mute"><span class="meas">measured</span> on the running example's step-0 float32 gradients (CPU; recorded by the sibling {{Storage, strides and views|n:3f85c17b0d0d81138595c1c6cd52f795}}): 1,636 below 2<sup>&minus;24</sup> would flush, 436,592 below 2<sup>&minus;14</sup> lose precision; scaled, 58 and 1,031, and the largest becomes 33,812, under float16's 65,504. Axis in powers of two; the bar spans the nonzero magnitudes.</p>
-</div></div></div></div>
-<div class="s3sp"><div class="s3L">
-<section id="fst-s6b">
-<h3>bfloat16 on hardware without it</h3>
-<p>A 2,048-square matmul ran at 1,854.3 GFLOP/s in float32 on the CPU and 2.1 in bfloat16; on MPS 4,087.5 against 2,180.1 (float16: 4,276.9). The larger variant's training step with autocast(bfloat16): 44.0 s against 393 ms on the CPU, 216 ms against 149 ms on MPS. Bars are capped at 3 times.</p>
-<div class="co warn"><div class="t">This is the result that does not transfer</div>NVIDIA GPUs since the A100 have bfloat16 tensor cores, where AMP is close to free speed. This M1 Pro's CPU has no bfloat16 instructions (<code>sysctl hw.optional.arm.FEAT_BF16</code> = 0, <code>FEAT_FP16</code> = 1) <span class="meas">read on this machine</span>, so bfloat16 is converted and pays for it; the MPS slowdown points the same way (not checked against Apple documentation). What transfers: check native support for the dtype before expecting a speedup, and measure.</div>
-</section>
-</div>
-<div class="s3R"><div class="s3side"><div class="rd-card">
-<div class="figt">On this machine bfloat16 made everything slower: time relative to float32 for the same work</div>
-<div class="seg" id="fst-amp-seg"></div>
-<div class="bars" id="fst-amp-bars"></div>
-<details class="src"><summary>Measured on Apple M1 Pro: how</summary><div class="b"><p class="small mute" id="fst-amp-note"></p></div></details>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="pf-ttl">One call, and what is inside it</div>
+<div class="pf-fig" id="pf-f-row"></div>
+<p class="pf-cap">The upper bar is the total time of one <code>aten::linear</code> on the CPU. The lower bar is the same time, cut into the calls inside (orange) and the rest, which is its self time (green).</p>
+<div class="pf-ttl" style="margin-top:16px">Why the row "backward" counts time twice</div>
+<div class="pf-fig" id="pf-f-twice"></div>
+<p class="pf-cap">The backward pass of one recorded step. Both bars cover nearly the same milliseconds, and each goes into the table: the upper one as self time of our label, the lower one as self times of the calls.</p>
 </div></div></div></div>

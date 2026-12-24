@@ -1,0 +1,27 @@
+<section id="fst-s2">
+<h2><span class="num">A2</span>torch.profiler: more options</h2>
+<p>A step time says how slow, not where. <dfn>torch.profiler</dfn> records every operator PyTorch runs (start, end, thread; input shapes, Python stack and memory if asked) and, on CUDA, every GPU kernel and copy. Its output is a <dfn>trace</dfn>, a timeline you open in {{Perfetto|https://ui.perfetto.dev/}} or <code>chrome://tracing</code>.</p>
+<div class="code">from torch.profiler import profile, schedule, record_function, ProfilerActivity
+
+with profile(activities=[ProfilerActivity.CPU],          <span class="c"># add ProfilerActivity.CUDA on NVIDIA GPUs</span>
+             schedule=schedule(wait=4, warmup=2, active=2), <span class="c"># skip 4 steps, warm the profiler 2, record 2</span>
+             record_shapes=True,                          <span class="c"># input shapes per op (for "which matmul?")</span>
+             on_trace_ready=lambda p: p.export_chrome_trace("trace.json")) as prof:
+    for step in range(8):
+        with record_function("data"):      x, y = next(it)
+        with record_function("forward"):   _, loss = model(x, y)
+        with record_function("backward"):  loss.backward()
+        with record_function("optimizer"): opt.step(); opt.zero_grad(set_to_none=True)
+        prof.step()                                       <span class="c"># tells the schedule a step ended</span>
+print(prof.key_averages().table(sort_by="self_cpu_time_total", row_limit=10))</div>
+<p>The schedule records a few steps instead of the whole run; <code>record_function</code> ranges are cheap labels worth leaving in a loop for good; <code>key_averages()</code> sums events by name, where <i>total</i> time includes children (<code>aten::linear</code> includes its <code>aten::addmm</code>) and <i>self</i> time excludes them: sort by self time to find the ops doing the work.</p>
+<p><b>What to look for.</b> On a GPU the device lane should be busy end to end. A gap means the GPU waited: for the data loader (gaps before forward), for a CPU launching many tiny kernels (<i>launch-bound</i>), or for a synchronisation such as <code>.item()</code>, <code>.cpu()</code> or <code>print(loss)</code>. In multi-GPU traces: communication that does not overlap compute. On a CPU the bars <i>are</i> the work. Launch-bound fixes: fusion (<code>torch.compile</code>), fused optimizers (section A5) and <b>CUDA graphs</b>, one recorded sequence of launches replayed with one call; <code>torch.compile(mode="reduce-overhead")</code> "reduces the overhead of python with CUDA graphs, useful for small batches", at the cost of memory, CUDA only ({{torch.compile from the user's side|n:3c65c17b0d0d8123a232d75bd7339ecb}}; mechanism: {{Streams, CUDA graphs and multi-GPU|n:3f05c17b0d0d81b19a6acab65c370b75}}). Not measured here: this Mac has no equivalent.</p>
+<details class="dp"><summary>Profiler options in detail <span class="mute">(reference)</span></summary><div class="b">
+<ul class="tight">
+<li><b><code>schedule(wait, warmup, active, repeat)</code></b> skips <i>wait</i> steps, runs the profiler without keeping results for <i>warmup</i> steps (its own start-up cost lands there), then records <i>active</i> steps; <i>repeat</i> cycles it; <code>prof.step()</code> at the end of each step drives it. Signature, the same on 2.16.0: <code>schedule(*, wait, warmup, active, repeat=0, skip_first=0, skip_first_wait=0)</code> <span class="meas">read from the installed wheel</span>.</li>
+<li><b><code>with_stack=True</code></b> links each op to the Python line that called it (larger traces); <code>profile_memory=True</code> records allocations (section A8). On CUDA with compiled code, <code>TORCHINDUCTOR_UNIQUE_KERNEL_NAMES=1</code> gives generated kernels readable names.</li>
+<li><b>Viewers</b>: <code>tensorboard_trace_handler(dir)</code> writes files for TensorBoard; for many ranks at once, {{Holistic Trace Analysis|https://github.com/facebookresearch/HolisticTraceAnalysis}} summarises idle time, communication overlap and stragglers across ranks.</li>
+<li><b>Leave it off for the whole run.</b> With <code>with_stack=True</code> and <code>profile_memory=True</code> traces get large and steps slow; the schedule is what keeps it to a few steps.</li>
+</ul>
+</div></details>
+</section>

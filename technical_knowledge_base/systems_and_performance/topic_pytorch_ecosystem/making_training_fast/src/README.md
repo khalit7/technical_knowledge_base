@@ -1,4 +1,22 @@
-# Making training fast: sources and how to rebuild
+# Source of "The profiler: where does the time go?" (formerly "Making training fast: profiling, memory, attention, torchao")
+
+## Rebuilt as lesson 12 (2026-12-24 course)
+
+- **Lesson** (`t-read`): `10_header`, `20_read_a` to `_h.html`, styles `03_pf_css.html`, figures `51_js_pf_figs.js`. Prefix `pf-`. Plan: `lesson_plan.md`; terms: `terms.json`.
+- **Programs and numbers**: `lesson12/code/*.py` are the programs shown (`timing.py` is lesson 11's, unchanged). `lesson12/variants.py` holds the repairs as changed lines of `code/job.py`; the page prints the same lines. `lesson12/on_card.py <part>` measures, each part under a minute, into `card.json`; `on_cpu.py` runs `parts.py` without a card into `cpu.json`. Parts: programs, each (all 16 ways to switch the four repairs on and off), waits, table, start, cost, more, fills, compare, both, bycard; since review round 1 also recording (what the profiler does to each part), pair (where the gain of the last two repairs comes from), workers (the slow loader with worker processes), names (under which call the wait stands in a recording) and view (needs no card: reads the exported traces for the picture of the whole trace, the rows inside `AdamW.step`, the second thread and `code/busy.py`). It needs `PYTHONPATH` with `../../src/world`, `../../src/model` and `lesson12/code`, and `L12_TMP`, a folder outside the repository for the raw traces.
+- **Build**: `bash build.sh`. `lesson12/facts.py` reads `card.json` for the text and the figures; `lesson12/build_data.py` fills programs, output and changed lines in and writes `parts/50_js_pf_data.js`. `facts.ms` rounds halves up, so every Python prints the same digits (3.785 came out as 3.78 or 3.79 before). `lesson12/time.txt` is the reading time.
+- **Checks**: `python3 -B lesson12/check_numbers.py`, `node lesson12/check_lesson.mjs [folder]`; for the older parts `python3 -B check_data.py`, `node check_page.mjs ../index.html <folder>`, `node check_stages.mjs [folder]`.
+- **Where it ran**: PyTorch 2.16.0, one RTX 5090 with nothing else on it; a second card in the same computer was busy with other work.
+- **Advanced** (`t-adv`): the former Reading, parts `30_tab_adv_a` to `_z` (were `20_read_a` to `_z`), headings A1 to A13, ids kept (`#fst-s...`, `#stg-hero`, `#stg-hunt`, `#stg-trace`, `#stg-mem` are linked from elsewhere). Its scripts sit between `21z_js_adv_on.js` and `49_js_adv_off.js`, which register them for the Advanced tab. Headings name the later lesson that will take a part over. Memory budget stays until lesson 13.
+- **Corrected there**, each marked "Corrected": which small float16 values become 0 (counted again: 1,321 of 1,634); softmax and LayerNorm stay in float32 on CUDA only; checkpoint with saved-tensor hooks in 2.16; the name of the call that writes a memory snapshot; the kernels of attention on a Mac from 2.16; "within the noise" for float8 from one seed; FlexAttention compiles on a Linux CPU with AVX2; the share of the matmul rate is not MFU; the 138.4 MB are a softmax and a mask; why foreach does not help on CPU and MPS; which row Fig. 4 means.
+- **Ledger**: 395 units, depth 362, fat 31, owned 2 (by Inside autograd), problems 0. The former core units are `depth` now; units that were only navigation are `fat`, with a note.
+- **Reading time**: before 38 minutes and 20 in closed blocks; now 33 minutes and 9 in closed blocks; 68 in the other tabs, most of it Advanced.
+
+- **Image**: `../img/perfetto.webp`, the Perfetto window with our own trace, cropped; the computer's name and all paths were taken out of the file first. Source and licence: `../img/CREDITS.md`.
+
+Below: the notes on the older parts, as written then (where they say Reading, read Advanced).
+
+# The older parts: sources and how to rebuild
 
 `build.sh` (the skill template, 2026-11-12; it writes the em-dash it looks for as bytes) assembles `../index.html` from `parts/`: head, `02_split.html`, header, `20_read*.html`, `3*_tab_*.html`, every `*.js` in its own script in byte order, `99_js_tabs.js` last; `{{text|url}}` links expanded.
 

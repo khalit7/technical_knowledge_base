@@ -1,4 +1,9 @@
-# Visual ideas: Making training fast
+# Visual ideas: The profiler (lesson 12)
+
+Built, all 2D, all from recorded numbers: the parts as bars with their spread; ten steps of the schedule; one table row taken apart; the label around backward above the second thread, whose time it counts again; the whole trace as Perfetto lays it out, three steps, with the two rows to read framed; the gap after `.item()`; one real step in two lanes, before and after the repairs (from the exported trace); the repairs as a stepper with before and after; Python's lane with the 4 ms wait at three different lines; what is left on the card.
+Rejected: a 3D stage for the lanes (depth would carry nothing; the older one stays in Advanced); one chart of all 16 combinations of repairs (the text needs five of them). The whole trace stands there twice: a drawing that is readable at half a page and in the dark theme, and below it, small, the real Perfetto window.
+
+# The older parts: Making training fast
 
 The question the page keeps returning to: **where does this step's time and memory go, and which change moves it?** A visual earns its place when it makes that measurable on the running example.
 

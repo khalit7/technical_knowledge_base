@@ -1,53 +1,50 @@
-<section id="fst-dp">
-<h2>Depth: what carries over, mistakes, interview rehearsal</h2>
-<details class="dp"><summary>What carries over to NVIDIA GPUs, technique by technique <span class="mute">(table)</span></summary><div class="b">
-<p>"Likely" means reasoning from how the hardware differs, not a measurement; published GPU figures are quoted where they exist.</p>
-<div class="tw"><table class="rd-tbl"><thead><tr><th>Technique</th><th>Transfers exactly</th><th>Likely different on an H100-class GPU</th></tr></thead><tbody>
-<tr><td>Honest timing, profiler, traces</td><td>The method; <code>record_function</code> ranges; key_averages</td><td>Add <code>ProfilerActivity.CUDA</code> for the GPU lane; Nsight Systems for kernel-level detail ({{Profiling, benchmarking and correctness|n:3c65c17b0d0d813da895ffee55b0457c}})</td></tr>
-<tr><td>DataLoader workers</td><td>The overlap mechanism</td><td>Matters more: a faster GPU leaves less time per step to hide loading; add <code>pin_memory=True</code> with <code>non_blocking=True</code> copies</td></tr>
-<tr><td>Fused optimizer</td><td>Ops per step (one fused kernel against several per tensor)</td><td>foreach is already the CUDA default; fused gains less over foreach than over the for-loop</td></tr>
-<tr><td>bfloat16 autocast</td><td>Which ops autocast casts; memory of 16-bit activations</td><td>Opposite sign: bfloat16 tensor cores make matmuls several times faster than float32</td></tr>
-<tr><td>torch.compile and CUDA graphs</td><td>Graphs, fusion decisions, recompiles (the root's {{Compile lab|n:3c65c17b0d0d8150aa65ca44b6ed2fd5}})</td><td>Triton kernels and CUDA graphs; the PyTorch team measured 43% faster training on average over 163 models on A100 <span class="vend">vendor</span> ({{PyTorch 2.x|https://pytorch.org/get-started/pytorch-2-x/}})</td></tr>
-<tr><td>Loop, accumulation, GradScaler, determinism</td><td>Accumulation and scaler arithmetic; float16 underflow counts (properties of the gradients, not the device)</td><td>Deterministic mode raises on ops without a deterministic kernel; pinned host buffers let host-to-device copies run asynchronously</td></tr>
-<tr><td>Memory categories and peaks</td><td>Bytes per category for the same dtype and kernels; the formulas of the {{Memory budget|#t-mem}} tab</td><td>The caching allocator adds reserved-but-free memory; flash attention saves no T &times; T matrix (as the CPU kernel here)</td></tr>
-<tr><td>Checkpointing, SAC</td><td>Memory saved, ops recomputed</td><td>Relative time cost similar (one extra forward of the checkpointed part); SAC policies must name the CUDA attention ops</td></tr>
-<tr><td>Fused linear cross-entropy</td><td>Peak memory saved</td><td>The same trade; the time cost was not measured on a GPU here</td></tr>
-<tr><td>SDPA</td><td>The API and <code>sdpa_kernel</code></td><td>Real backend choice: flash, efficient, cuDNN (first on Hopper and Blackwell with recent cuDNN), FA3/FA4 plug-ins</td></tr>
-<tr><td>FlexAttention</td><td>score_mod, mask_mod, BlockMask counts, numerics</td><td>Compiled Triton kernels with backward: trainable, near FlashAttention-2 speed <span class="vend">vendor</span></td></tr>
-<tr><td>torchao</td><td>Bytes per format, which configs exist, numerics (emulated float8)</td><td>float8 training needs compute capability 8.9 or newer; MX and NVFP4 need Blackwell; <code>Int4WeightOnlyConfig</code> needs its kernel package (<code>mslk</code> at 0.18.0), not installed here</td></tr>
-</tbody></table></div>
-</div></details>
-<details class="dp"><summary>Common mistakes, each with the section that shows it <span class="mute">(14)</span></summary><div class="b">
-<ul class="tight">
-<li><b>Timing GPU code without a synchronize</b>: you time the queuing, not the work; use <code>torch.utils.benchmark.Timer</code>, which synchronises for you at 2.14.1 (1).</li>
-<li><b>Reading the big <code>.item()</code> bar as the problem</b>: it is where queued work surfaces; removing the <code>.item()</code> moves the wait elsewhere unless the GPU had idle time to overlap. Look at the device lane, or time phases with a synchronize after each (3).</li>
-<li><b>Applying the standard checklist without measuring</b>: bfloat16 autocast and <code>torch.compile</code> made this machine slower; each fix is a hypothesis (3).</li>
-<li><b>Accumulating gradients without dividing the loss</b>: the gradient comes out exactly the number of micro-batches times too large (7).</li>
-<li><b>Clipping before unscaling with a GradScaler</b>: you clip the scaled gradient (65,536 times too large at the default scale) and the threshold means nothing (7).</li>
-<li><b>Assuming <code>torch.manual_seed</code> seeds everything</b>: it does not seed Python's <code>random</code> or NumPy in the main process; DataLoader workers seed all three for you (4, 7).</li>
-<li><b>Ignoring <code>load_state_dict(strict=False)</code>'s return value</b>: missing keys keep their random initialisation silently; and tied weights break safetensors, loading and <code>to_empty</code> (7).</li>
-<li><b>Adding up 16 bytes per parameter and all activations as "the peak"</b>: gradients grow while activations shrink, so the peak is the larger of two moments and the sum overestimates it (8).</li>
-<li><b>A selective-checkpointing policy that names the wrong ops</b>: it saves nothing and silently behaves like full checkpointing (9).</li>
-<li><b>Calling <code>F.linear_cross_entropy</code> without <code>options</code></b>: the reference path saves no memory at 2.14.1 (10).</li>
-<li><b>Expecting <code>sdpa_kernel([FLASH_ATTENTION])</code> to force a kernel everywhere</b>: on MPS it is ignored; on CPU and CUDA it restricts the choice and raises if nothing qualifies (11).</li>
-<li><b>Calling <code>flex_attention</code> without <code>torch.compile</code></b>, or building the BlockMask every step: eager materialises the whole score matrix; build the mask once per shape (11).</li>
-<li><b>Assuming "int4" means 4 bits in memory</b>: <code>IntxWeightOnlyConfig(int4)</code> stored a byte per value and came out larger than int8 (12).</li>
-<li><b>Leaving the profiler on for the whole run</b>: use a schedule (2).</li>
-</ul>
-</div></details>
-<details class="dp"><summary>Interview rehearsal: thirteen questions with short answers <span class="mute">(optional)</span></summary><div class="b">
-<details class="qa"><summary>Your training step got slower after you added <code>torch.cuda.synchronize()</code> for timing. Why, and is the number wrong?</summary><div>It removed CPU and GPU overlap, so the step is a little slower; the number is now honest about one step's latency. For throughput, time many steps between two synchronizes.</div></details>
-<details class="qa"><summary>How do you tell a data-loading bottleneck from a compute one?</summary><div>In the trace: gaps on the GPU before forward and long time inside the DataLoader's <code>__next__</code>. Or time <code>next(iter(loader))</code> alone against the step. Fix with workers, prefetching, pre-processing offline.</div></details>
-<details class="qa"><summary>Your MFU is 30%. Where do you look?</summary><div>The trace's device lane for gaps (data, launches, synchronisations), then the share of non-matmul kernels. Gaps are fixed by workers, fusion, CUDA graphs and removing per-step syncs; a matmul share that is already high means the remaining lever is precision (bfloat16 or float8 tensor cores) or larger matmuls.</div></details>
-<details class="qa"><summary>Where is peak memory usually reached in a training step, and what lowers it?</summary><div>At the start of backward (all activations saved, first gradients appearing). Checkpointing, smaller micro-batch, shorter sequence, fused losses, flash attention. If the peak is at the end of backward, it is gradients and optimizer state: shard them (FSDP2) or use a lighter optimizer.</div></details>
-<details class="qa"><summary>Full checkpointing against selective checkpointing?</summary><div>Full keeps only block inputs and recomputes the block's forward (about one extra forward). SAC saves chosen ops (typically matmuls) and recomputes the rest: less recompute, less saving. Which wins depends on where the bytes are: here the matmul outputs were most of the bytes.</div></details>
-<details class="qa"><summary>Why does a large vocabulary blow up memory, and what fixes it?</summary><div>Logits are batch &times; sequence &times; vocabulary floats, plus their softmax and gradient. A fused linear cross-entropy computes them in chunks and never holds them all (<code>nn.LinearCrossEntropyLoss</code>, PyTorch 2.13+).</div></details>
-<details class="qa"><summary>Why does only float16 need a GradScaler?</summary><div>float16 has 5 exponent bits: gradients below about 6e-8 vanish (1,636 of 3.19 million here) and the maximum is 65,504. bfloat16 has float32's 8 exponent bits, so its range is the same as float32's.</div></details>
-<details class="qa"><summary>Your parameter count from the state_dict is higher than from parameters(). Why?</summary><div>Tied (shared) parameters appear once per name in the state_dict: 3,197,952 against 3,186,944 elements here.</div></details>
-<details class="qa"><summary>What does SDPA do when you pass an arbitrary <code>attn_mask</code> on CUDA?</summary><div>The flash backend only supports <code>is_causal</code>, so it falls to memory-efficient attention (supports additive masks) or math. FlexAttention covers structured masks without a dense mask tensor.</div></details>
-<details class="qa"><summary>What is a BlockMask and why does it matter?</summary><div>A tile-level summary of a mask_mod: per row of tiles, which tiles are fully allowed, partly allowed, or empty. The kernel skips empty tiles entirely, so sparse patterns (sliding window, documents) cost less than causal.</div></details>
-<details class="qa"><summary>Weight-only int8 against dynamic int8 activations: when each?</summary><div>Weight-only when memory-bound (small batch decoding: each weight is read once per token). Quantized activations when compute-bound (large batches, prefill, training), where int8 or float8 matmuls are faster than float ones.</div></details>
-<details class="qa"><summary>Why does float8 training need special hardware, and what does torchao do?</summary><div>Speed needs float8 tensor cores (compute capability 8.9 or newer). torchao's <code>Float8Linear</code> casts inputs, weights and gradients to float8 with per-tensor or per-row scales and keeps master weights in high precision; on other hardware it can only emulate.</div></details>
-<details class="qa"><summary>for-loop, foreach, fused optimizers?</summary><div>Several ops per tensor; a few multi-tensor ops per step; one kernel for all. Fused is fastest where supported; foreach is the CUDA default at 2.14.1.</div></details>
-</div></details>
+<section id="pf-end">
+<h2>Summary for later</h2>
+<p>You can now find the part of a step that costs most, record a few steps with the profiler, read its table and its timeline, and decide with numbers whether a repair stays.</p>
+<p><b>The puzzle, answered.</b> Suspect A, the loader: 16.3 of the 17.7 ms that could be saved. The update cost 0.83 ms. The famous <code>.item()</code>, removed alone, made no clear difference, because the wait moved to the next line; removed together with the copy of the scores it saved 0.57 ms.</p>
+<p class="pf-core"><b>This lesson's 7 core ideas:</b></p>
+<div class="grid">
+<div class="sp"><div class="n">1 Parts first</div><p>Clock readings between load, forward, backward, update and report, with a wait before each. Look at the largest part.</p></div>
+<div class="sp"><div class="n">2 The profiler and its schedule</div><p>It records every operation, on the CPU and on the card. Wait, warm up, record a few steps; call <code>prof.step()</code> after each.</p></div>
+<div class="sp"><div class="n">3 Self time and total time</div><p>Total: from the start of the call to its end. Self: total without the calls inside it. Sort by the CPU's self time to see where Python spends its time, working <i>or waiting</i>; by the card's to see what the card works on.</p></div>
+<div class="sp"><div class="n">4 GPU-bound and Python-bound</div><p>The card's lane is full: the card sets the pace. It has long gaps: Python brings the work too late. Go up from the gap and read what Python does.</p></div>
+<div class="sp"><div class="n">5 One repair at a time</div><p>Change one thing, measure several runs. Keep it if the ranges do not overlap. For a small gain, compare round by round.</p></div>
+<div class="sp"><div class="n">6 The wait moves</div><p>If the card is the slower one, Python waits somewhere. Remove one wait and the next line takes it over. The most you can save is the time in which the card stands still.</p></div>
+<div class="sp"><div class="n">7 When to stop</div><p>When the card works almost all the time and most of its time is the work you want. Then you need a different kind of change.</p></div>
+</div>
+<p class="pf-slogan">Measure, change one thing, measure again.</p>
+<h3>What do you see, and what do you do?</h3>
+<table class="pf-t"><thead><tr><th>you see</th><th>try</th></tr></thead><tbody>
+<tr><td>loading is the largest part</td><td>move work out of <code>__getitem__</code> and do it once; if it must be done for each example, workers ({{Dataset and DataLoader|n:4405c17b0d0d812b905bda14693a8355}})</td></tr>
+<tr><td>gaps in the card's lane while Python computes</td><td>look for the largest self CPU time in that part</td></tr>
+<tr><td>a gap that begins when <code>.item()</code> or <code>.cpu()</code> returns</td><td>keep the numbers on the card, read them every 100 steps; <code>.item()</code> and <code>.cpu()</code> may have to go together</td></tr>
+<tr><td>the update makes hundreds of small calls</td><td>leave out <code>foreach=False</code></td></tr>
+<tr><td>no gaps, forward and backward are most of the step</td><td>stop here; lessons 14, 15 and 16 make that work itself cheaper</td></tr>
+<tr><td>a repair with overlapping ranges</td><td>put it back; if you have a reason to expect a small gain, compare round by round (section 5)</td></tr></tbody></table>
+<details class="pf-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<table class="pf-t"><tbody>
+<tr><td>profiler</td><td>a tool that records what a program does and when</td></tr>
+<tr><td>schedule</td><td>which steps the profiler skips, warms up on, and records</td></tr>
+<tr><td>label (<code>record_function</code>)</td><td>a name of your own around some lines, shown in the table and in the timeline</td></tr>
+<tr><td>trace</td><td>the file with every recorded event and its time</td></tr>
+<tr><td>self time, total time</td><td>without, and with, the calls inside</td></tr>
+<tr><td>lane</td><td>one row of the timeline: one worker, here Python or the card</td></tr>
+<tr><td>GPU-bound, Python-bound</td><td>the card, or Python, sets the pace</td></tr>
+<tr><td>kernel</td><td>here: one piece of work on the card</td></tr>
+<tr><td><code>cudaStreamSynchronize</code></td><td>a call in which Python waits for the card; at <code>.cpu()</code> the wait stands in <code>cudaMemcpyAsync</code></td></tr>
+<tr><td>foreach</td><td>the way of the update that serves many tensors with a few calls</td></tr></tbody></table></details>
+<p><b>Next:</b> lesson 13, Fitting in memory. This lesson asked where the time goes. The next one asks where the memory goes, with the same method.</p>
 </section>
+
+<section id="pf-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="pf-qa"><summary>Your training is slow: what do you do first?</summary><p>Measure the parts: loading, forward, backward, update, and what is done for logging, waiting for the card before each reading. Then look inside the largest part with the profiler. Then one change, several runs, and compare the ranges.</p></details>
+<details class="pf-qa"><summary>Self time or total time?</summary><p>Self time to find what does the work, since each millisecond is counted once. Total time to find which larger piece the work belongs to. Total times of nested calls must not be added: the inner one is contained in the outer one.</p></details>
+<details class="pf-qa"><summary>The GPU shows gaps: what does it mean?</summary><p>The card has nothing to do, so Python does not hand over work in time: Python-bound. Look at what Python does during the gap: it loads data, computes, makes very many small calls, or it has just waited for the card and only now begins to prepare the next work.</p></details>
+<details class="pf-qa"><summary>You removed .item() and nothing got faster: why?</summary><p>If the card is slower than Python, Python has to wait somewhere. Without <code>.item()</code> it waits at the next line that needs the card, for example <code>.cpu()</code> or the plain copy of the next batch. It helps only if Python has other work that can now run while the card is busy.</p></details>
+<details class="pf-qa"><summary>Why does the profiler need warm-up steps?</summary><p>Starting the recording costs time itself, and that would be counted in the first recorded steps. In the warm-up steps the profiler already runs, and throws the results away. The wait steps before them skip the program's own slow first steps.</p></details>
+<details class="pf-qa"><summary>When is a repair real?</summary><p>When it is the only thing that changed, both versions were run several times under the same conditions, and the slowest run with it is faster than the fastest without it. If the ranges overlap, you have seen no clear difference yet. For a small gain, run both in turns and compare round by round: ten wins in ten rounds are hardly chance.</p></details>
+<p class="pf-src">Everything here ran on PyTorch 2.16.0 with Python 3.13 on Linux, on one RTX 5090, in December 2026; a second card in the same computer was busy with other work. Programs, repairs, the measuring script and its record are in <code>src/lesson12/</code> beside this lesson. The schedule and why it warms up: {{PyTorch profiler recipe|https://docs.pytorch.org/tutorials/recipes/recipes/profiler_recipe.html}} and {{torch.profiler|https://docs.pytorch.org/docs/2.16/profiler.html}}. foreach as the default on CUDA, and its extra memory: {{AdamW|https://docs.pytorch.org/docs/2.16/generated/torch.optim.AdamW.html}}.</p>
+</section>
+</div>

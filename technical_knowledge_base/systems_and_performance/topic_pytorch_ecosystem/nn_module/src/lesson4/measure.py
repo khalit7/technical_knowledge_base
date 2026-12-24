@@ -118,7 +118,7 @@ for k, make in KINDS.items():
     seen = {id(p) for p in m.parameters()}; assert len(seen) in (0, len(T)); m.to(torch.float64); T2, _ = inside(m.a); r['tensors'] = len(T); moved = [u.dtype == torch.float64 for u in T2]; assert len(set(moved)) <= 1; r['moves'] = all(moved) if T else None
     m.eval(); r['switched'] = all(not u.training for u in M) if M else None; D['lab'][k] = r
 
-# ---- Advanced: the small GPT (units 107 to 110 of the root's page, 365 to 371 of "Making training fast", 191 to 203 of "Tensors, the dispatcher and autograd")
+# ---- Advanced: the small GPT (units 107 to 110 of the root's page, 365 to 371 of lesson 12's page before the course, "Making training fast", 191 to 203 of "Tensors, the dispatcher and autograd")
 from model import GPT, GPTConfig, make_model, get_batch
 import safetensors, safetensors.torch as st
 m = make_model(); sd = m.state_dict(); G = D['gpt'] = {'parameters': len(list(m.parameters())), 'state_dict': len(sd), 'numbers': sum(p.numel() for p in m.parameters()), 'numbers in state_dict': sum(v.numel() for v in sd.values()), 'modules': len(list(m.modules())), 'bytes': sum(p.nbytes for p in m.parameters()), 'bytes of the entries': sum(v.nbytes for v in sd.values()), 'safetensors': safetensors.__version__}

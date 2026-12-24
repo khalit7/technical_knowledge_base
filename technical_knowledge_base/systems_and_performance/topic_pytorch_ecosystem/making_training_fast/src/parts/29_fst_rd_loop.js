@@ -15,7 +15,7 @@
     function draw(){const w=RD.width(fel),L=6,R=6,h=118,X=v=>L+(w-L-R)*(v-LO)/(HI-LO);const sh=mode==='raw'?0:S;let s='';
       const band=(a,b,c,lab,y)=>{s+='<rect x="'+X(a).toFixed(1)+'" y="18" width="'+(X(b)-X(a)).toFixed(1)+'" height="44" fill="'+c+'" opacity="0.16"/>';
         if(X(b)-X(a)>lab.length*6)s+=RD.t(((X(a)+X(b))/2).toFixed(1),y,lab,{a:'middle',fs:11,fill:'var(--mute)'})};
-      band(LO,-24,'var(--bad)',w<520?'flushed':'flushed to zero',13);band(-24,-14,'var(--c5)',w<520?'':'subnormal',13);band(-14,FMAX,'var(--good)','float16 normal range',13);band(FMAX,HI,'var(--bad)','',13);
+      band(LO,-24,'var(--bad)',w<520?'mostly 0':'mostly rounded to zero',13);band(-24,-14,'var(--c5)',w<520?'':'subnormal',13);band(-14,FMAX,'var(--good)','float16 normal range',13);band(FMAX,HI,'var(--bad)','',13);
       [-24,-14,FMAX].forEach(v=>{s+='<line x1="'+X(v).toFixed(1)+'" x2="'+X(v).toFixed(1)+'" y1="18" y2="66" stroke="var(--mute)" stroke-dasharray="3 3"/>'});
       s+='<rect x="'+X(g0+sh).toFixed(1)+'" y="32" width="'+(X(g1+sh)-X(g0+sh)).toFixed(1)+'" height="16" rx="3" fill="var(--acc)" opacity="0.85"/>';
       const lab=mode==='raw'?'gradient magnitudes, unscaled':'the same gradients &times; 65,536';
@@ -25,12 +25,12 @@
       s+=RD.t(X(FMAX).toFixed(1),104,'max 65,504',{a:'end',fs:11,fill:'var(--mute)'});
       fel.innerHTML=RD.svg(w,h,s,'float16 range against the gradients, unscaled or scaled');
       const raw=mode==='raw';
-      $('fst-fp16-cnt').innerHTML=RD.stat('Flushed (below 2<sup>&minus;24</sup>)',fmt(raw?p.below_fp16_subnormal_unscaled:p.below_fp16_subnormal_scaled_65536),'of '+fmt(p.grad_elems))+
+      $('fst-fp16-cnt').innerHTML=RD.stat('Below 2<sup>&minus;24</sup> (most become 0)',fmt(raw?p.below_fp16_subnormal_unscaled:p.below_fp16_subnormal_scaled_65536),'of '+fmt(p.grad_elems))+
         RD.stat('Imprecise (below 2<sup>&minus;14</sup>)',fmt(raw?p.below_fp16_normal_unscaled:p.below_fp16_normal_scaled_65536))+
         RD.stat('Largest gradient',raw?p.max_abs_grad.toFixed(3):fmt(p.scaled_max_vs_fp16_max),'float16 max 65,504')}
     U.seg($('fst-fp16-seg'),[['raw','Unscaled'],['scaled','Scaled by 65,536']],m=>{mode=m;draw()},'raw');
     RD.onRender(draw);RD.onResize(draw);
-    U.predict('fst-pr-fp16',1,'1,636 of them (measured on the fp32 gradients of step 0) are below 2<sup>&minus;24</sup>, and 436,592 below 2<sup>&minus;14</sup> lose precision. Toggle the figure below to see the scaler move them.');}
+    U.predict('fst-pr-fp16',1,'1,321 become 0 (counted on Linux, 2.16.0): those up to 2<sup>&minus;25</sup>. 1,634 lie below 2<sup>&minus;24</sup>, and 436,592 below 2<sup>&minus;14</sup> lose precision. Toggle the figure below to see the scaler move them.');}
 
   // ---- section 7: the tied weight, one Parameter under two names ----
   const tel=$('fst-tie-svg'),r=M.registered;
@@ -65,8 +65,8 @@
     '    opt.zero_grad(set_to_none=True)                  # free the gradients'];
   const steps=[
     [[0],'model.train()','Flips <code>self.training</code> on every sub-module; dropout and batch norm read it. It does not touch gradients.'],
-    [[1],'A fused optimizer','One kernel for the whole update (section 5). Weight decay and betas sit in the parameter groups.'],
-    [[2],'A scaler only for float16','bfloat16 has float32\'s exponent range and needs none (section 6); with <code>enabled=False</code> every scaler call passes through.'],
+    [[1],'A fused optimizer','One kernel for the whole update (section A5). Weight decay and betas sit in the parameter groups.'],
+    [[2],'A scaler only for float16','bfloat16 has float32\'s exponent range and needs none (section A6); with <code>enabled=False</code> every scaler call passes through.'],
     [[4,5],'Micro-batches, in a fixed order','Batch k is a function of the step and the micro-batch index, so a rerun sees the same data: the basis of determinism. Activations scale with the micro-batch, the gradient with the whole batch.'],
     [[6,7],'Forward under autocast','On the CPU under bfloat16: '+p.bf16_cpu.logits_dtype+' logits, a '+p.bf16_cpu.param_dtype+' loss, '+p.bf16_cpu.grad_dtype+' gradients on '+p.bf16_cpu.param_dtype+' parameters <span class="meas">measured</span>.'],
     [[8],'Backward adds into .grad','Four micro-batches of 2, each loss divided by 4: the same gradient as one batch of 8 (norm '+a.divided.norm.toFixed(4)+' against '+a.full_norm.toFixed(4)+', max difference '+a.divided.max_abs_diff_vs_full.toExponential(1)+'). Without the division: norm '+a.not_divided.norm.toFixed(2)+', exactly '+a.not_divided.ratio.toFixed(2)+' times too large <span class="meas">measured</span>.'],
