@@ -1,0 +1,231 @@
+<section id="dl-rand">
+<h2><span class="num">6</span>Random numbers in workers: why is every epoch the same?</h2>
+<p class="dl-def"><b>Augmentation</b>: changing an item a little, at random, each time it is asked for, so that the model hardly ever sees exactly the same one twice. A picture is cut out a little further to the left, for example.</p>
+<p>With text: page i is read, and a window is cut out of it that begins at a random place from 0 to 99. The random numbers are made by a <b>generator</b>, an object that works out one number after the other from a starting point, the seed. Here the place is drawn twice, from a generator of our own and from PyTorch's, to compare the two:</p>
+<pre class="dl-code">@@CODE crops@@</pre>
+<pre class="dl-code dl-out">@@OUT crops@@</pre>
+<p>(<code>get_worker_info()</code> tells a worker its number, <code>id</code>.)</p>
+<p><b>Read the column "own".</b> 85, 63, 51, 26: four times. Both workers cut their pages at the same places, and page 0 begins at 85 in every epoch. No error says so.</p>
+<p><b>Why?</b> Section 5: the generator is part of the dataset, so each worker gets a copy of it, with the same starting point. And in the next epoch the workers are new, with new copies of the same unused generator.</p>
+<p><b>Read the column "torch".</b> Here all differ. The loader takes care of it. In each epoch it draws a new number from PyTorch's generator in your program, and worker 0 starts PyTorch's generator with this number, worker 1 with this number plus 1. PyTorch 2.16.0 also takes care of the global generators of NumPy (<code>np.random</code>) and of Python (<code>random</code>). (Before version 1.9, NumPy's was left out. Much advice on the web is from that time.)</p>
+<details class="dl-why"><summary>All three, side by side</summary><p>Two epochs, two workers, four numbers below 1,000 in each:</p><div class="tw"><table class="dl-t"><thead><tr><th>epoch, worker</th><th class="n"><code>torch</code></th><th class="n"><code>np.random</code></th><th class="n"><code>random</code></th></tr></thead><tbody>
+@@DRAWS@@</tbody></table></div><p>No row repeats another.</p></details>
+<h3>Two repairs</h3>
+<ul>
+<li><b>Draw from PyTorch's generator</b> in <code>__getitem__</code>, as the second column does. Then there is nothing else to do.</li>
+<li><b>Or give each worker's generator its own seed.</b> <code>worker_init_fn</code> is a function that every worker calls once when it starts:<pre class="dl-code"><span class="c"># in crops.py, above the last block</span>
+def start(worker_id):
+    info = get_worker_info()
+    info.dataset.rng = np.random.default_rng(info.seed)
+
+<span class="c"># and in the call: DataLoader(..., worker_init_fn=start)</span></pre><code>info.dataset</code> is this worker's copy, and <code>info.seed</code> is the seed that the loader chose for this worker in this epoch. The column "own" is then @@OWN 0@@ in epoch 0 and @@OWN 1@@ in epoch 1.</li>
+</ul>
+<details class="dl-why"><summary>Two repairs that do not work: <code>torch.manual_seed</code> in the worker, or in every epoch</summary>
+<ul>
+<li><b><code>torch.manual_seed(worker_id)</code> in each worker.</b> The column "own" stays as it was, because this does not touch NumPy. And now the column "torch" repeats in every epoch too, because the worker's number does.</li>
+<li><b><code>torch.manual_seed(0)</code> at the top of each epoch.</b> The loader then draws the same number each time, and every epoch is the same.</li>
+</ul></details>
+<h3>The same order again</h3>
+<p>For a run that you can repeat, give the loader a generator for the order:</p>
+<pre class="dl-code">import torch
+from torch.utils.data import DataLoader
+from windows import data                   <span class="c"># section 1</span>
+
+gen = torch.Generator().manual_seed(0)
+loader = DataLoader(data, batch_size=2, shuffle=True, generator=gen)</pre>
+<p>The same seed then gives the same order, with any number of workers. Random numbers drawn <i>inside</i> an item are another matter: who draws them, and from which seed, depends on the workers. So to repeat a run exactly, keep the number of workers as well.</p>
+<details class="dl-why"><summary>The same order, other numbers: a table</summary><p>Six items, shuffled, two in a batch. These are the first three that came, with the number that each drew from PyTorch's generator:</p>
+<div class="tw"><table class="dl-t"><thead><tr><th></th><th class="n">item 5 drew</th><th class="n">item 1 drew</th><th class="n">item 0 drew</th></tr></thead><tbody>
+<tr><td>0 workers</td>@@ORDER 0@@</tr>
+<tr><td>1 worker</td>@@ORDER 1@@</tr>
+<tr><td>2 workers</td>@@ORDER 2@@</tr>
+</tbody></table></div>
+<p>The order 5, 1, 0 is the same in each row. With one or two workers, items 5 and 1 are the first batch and go to worker 0, which has the same seed in both runs. Item 0 is in the second batch: with two workers it goes to worker 1, which has another seed. A way that does not depend on the workers: {{Advanced, A2|#t-adv}}.</p></details>
+<div class="dl-recap"><div class="k">So far</div><p>Workers draw different numbers if they use PyTorch's generator, and equal ones if they use a copy of yours. <b>Next:</b> the batch is ready, but in main memory. How does it get to the card?</p></div>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="dl-pin">
+<h2><span class="num">7</span>Pinned memory: must Python wait for the copy?</h2>
+<p class="dl-def">The operating system may move a piece of ordinary memory elsewhere, or out to the disk. <b>Pinned memory</b> is main memory that it has promised to leave in its place. <b><code>non_blocking=True</code></b> in <code>.to(...)</code>: Python does not wait until the copy has ended, if that is possible.</p>
+<p>A batch goes from the disk to a worker and from there to your program, both in the computer's main memory. <code>x.to("cuda")</code> is the last piece, to the memory of the card.</p>
+<p><b>Who waits for whom?</b> When a line of Python uses the card, Python normally only hands over the work and goes on. The card does its jobs one after the other, in the order given (unless you ask for more than one line of work, lesson 11). So a step that was handed over after a copy starts only when the copy is done.</p>
+<p>A large copy from ordinary memory is the exception: Python stays at that line until it is done, and before that the card must finish the last step.</p>
+<p><b>What does a run gain from pinned memory?</b> We gave the card 40 times a large batch, 256 pictures of 224 × 224 points with 3 colours: 256 × 3 × 224 × 224 numbers of 4 bytes, 154 MB. After each copy came 46 ms of work for the card.</p>
+<div class="tw"><table class="dl-t"><thead><tr><th>the batch is in</th><th class="n">one round</th><th class="n">Python stood at the copy line</th></tr></thead><tbody>
+<tr><td>ordinary memory</td><td class="n">@@ROUND ordinary@@ ms</td><td class="n">@@LINE ordinary@@ ms</td></tr>
+<tr class="on"><td>pinned memory, <code>non_blocking=True</code></td><td class="n">@@ROUND pinned@@ ms</td><td class="n">less than 0.1 ms</td></tr>
+</tbody></table></div>
+<p>So there are two gains. The copy is shorter, here by 3 ms a round, because the card can take the bytes directly; from ordinary memory they go through a small fixed area, the driver's own pinned memory, piece by piece. And Python is free while the card works. That shortens a run only if Python has work to do then, and does not wait for the card anyway, for example with <code>loss.item()</code> in every step. One gap stays: each step still waits for its own copy.</p>
+<p>For our batches it hardly matters: 8 windows × 64 characters × 8 bytes, times 2 for <code>x</code> and <code>y</code>, are 8,192 bytes. Do not pin everything: the system cannot use this memory for anything else.</p>
+<p>In a training loop, <code>pin_memory=True</code> makes the loader put every finished batch into pinned memory:</p>
+<pre class="dl-code">from torch.utils.data import DataLoader    <span class="c"># this block needs a graphics card</span>
+from windows import data                   <span class="c"># section 1; any dataset will do</span>
+
+if __name__ == "__main__":
+    loader = DataLoader(data, batch_size=2, num_workers=2, pin_memory=True)
+    for x, y in loader:
+        x = x.to("cuda", non_blocking=True)
+        y = y.to("cuda", non_blocking=True)
+        ...                                <span class="c"># the step</span></pre>
+<p>For large batches you need both. For very small batches (4 kB in our test) <code>non_blocking=True</code> alone was enough.</p>
+<details class="dl-why"><summary>Do you need both? All four ways, tried</summary><p>We copied a tensor <code>x</code> of 64 MB, <code>on_card = x.to("cuda", ...)</code>, while the card was busy with other work. When Python came to the next line, was the copy done?</p>
+<div class="tw"><table class="dl-t"><thead><tr><th>the memory is</th><th><code>non_blocking</code></th><th>copy done when Python went on? (5 tries)</th></tr></thead><tbody>
+<tr><td>ordinary</td><td>False</td><td>@@COPY 0 0@@</td></tr>
+<tr><td>ordinary</td><td>True</td><td>@@COPY 0 1@@</td></tr>
+<tr><td>pinned</td><td>False</td><td>@@COPY 1 0@@</td></tr>
+<tr class="on"><td>pinned</td><td>True</td><td>@@COPY 1 1@@</td></tr>
+</tbody></table></div>
+<p>Only both together let Python go on.</p></details>
+<p><b>What can go wrong.</b> Python can now touch the numbers too early. We copied 64 MB and set <code>x</code> in main memory to zero in the next line. @@TOOEARLY@@ The training loop above is safe: nobody writes into the old <code>x</code>, and PyTorch uses its memory again only when the copy is done.</p>
+<details class="dl-why"><summary>And from the card back to the CPU?</summary><p>There <code>non_blocking=True</code> is enough by itself, because PyTorch takes pinned memory for the result. So after <code>back = on_card.to("cpu", non_blocking=True)</code> Python goes on at once, and may read <code>back</code> before the numbers are there. @@BACK@@ Write <code>.to("cpu")</code> without the argument, unless you know that you will wait.</p></details>
+<div class="dl-recap"><div class="k">So far</div><p>Pinned memory and <code>non_blocking=True</code> belong together, and nobody may touch the numbers before the copy is done. <b>Next:</b> some data has no length and no number i. What then?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dl-ttl">The same three rounds, without and with pinned memory</div>
+<div class="dl-fig" id="dl-f-t0"></div>
+<div class="dl-fig" id="dl-f-t1"></div>
+<p class="dl-cap">Drawn to scale. A round less the 45.5 ms of work leaves @@DRAWN@@, drawn here as the copy. The numbers are the batches. Striped: Python stands at the copy line. Violet: it only hands over (under 0.1 ms, drawn wider so that you can see it). Blue-green: the copy. Blue: the card's step. Empty: free.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="dl-iter">
+<h2><span class="num">8</span>IterableDataset: what if there is no number i?</h2>
+<p class="dl-def"><b>IterableDataset</b>: a dataset that hands out one item after the other, from the first to the last. It need not know how many there are, and nobody can ask it for number i.</p>
+<p>Lines that arrive over a network are like that, or a very large file read from front to back. You write one method, <code>__iter__</code>. (<code>yield</code> hands out one item and goes on from there next time.) Six numbers stand for six lines:</p>
+<pre class="dl-code">@@CODE stream@@</pre>
+<pre class="dl-code dl-out">@@OUT stream@@</pre>
+<p><b>Count the first line.</b> Six items, and twelve came out: each one twice. With a Dataset the loader deals out the numbers. Here there are none to deal out. Each worker has its copy of the stream and reads it from the start.</p>
+<p>No error; the epoch only seems longer. With the @@PARA 0@@ paragraphs of the book, two workers delivered @@PARA 2@@.</p>
+<p><b>The repair</b> is in <code>Shared</code>. A worker knows its number and how many there are, and takes every second item. (Without workers, <code>get_worker_info()</code> gives None: then hand out everything.) If the data is in many files, give each worker its own files instead; then nobody reads what he throws away.</p>
+<p>What a stream does not give you:</p>
+<ul>
+<li><b>No length,</b> unless you write a <code>__len__</code> yourself. <code>len(loader)</code>: "@@MSG stream, len@@".</li>
+<li><b>No shuffling.</b> <code>shuffle=True</code> is refused: a loader cannot mix what it has not seen. People keep a buffer of, say, 1,000 items and pick from it at random.</li>
+<li><b>Several short batches.</b> Each worker fills its own batches. Above, [4] and [5] came as two batches of one.</li>
+</ul>
+<div class="dl-recap"><div class="k">So far</div><p>A stream is read by every worker from the start, unless you share it out. <b>Next:</b> a run stops in the middle of an epoch. Where in the data was it?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dl-ttl">Two workers and one stream of six items</div>
+<div class="dl-fig" id="dl-f-iter"></div>
+<p class="dl-cap">Above: both workers read everything, 12 items come out. Below: each takes every second item, and 6 come out.</p>
+</div></div></div></div>
+
+<section id="dl-place-in">
+<h2><span class="num">9</span>The place in the data: how do you go on in the middle?</h2>
+<p class="dl-def"><b>The place in the data</b>: which items of this epoch the model has already used, and in which order the others come.</p>
+<p class="dl-slogan">To go on in the middle of an epoch, do not use shuffle=True. Make the order yourself, from a seed.</p>
+<p>Lesson 5's rule: save everything the next step reads. It reads a batch, so the place in the data belongs to it.</p>
+<p>The DataLoader of PyTorch 2.16.0 does not save its place: it has no <code>state_dict</code>. But two numbers are enough, the seed of the epoch's order and how many items are used. The argument <code>sampler=</code> takes any list of numbers and uses it as the order. So we make the order ourselves and leave off its beginning:</p>
+<pre class="dl-code">@@CODE place@@</pre>
+<pre class="dl-code dl-out">@@OUT place@@</pre>
+<p>Skipping costs nothing: no item is read. The next epoch gets another seed, for example its number.</p>
+<p>We tested this on the book: 60 steps with two workers, stopped after 25. Every loss was that of a run without a stop. Started from the beginning instead, the next loss was 3.3282 and not 3.3512: another batch.</p>
+<p><b>Count what the model has used, not what the loader has drawn.</b> The loader is ahead of the model, so the state of its generator already belongs to later batches.</p>
+<h3>With dropout: start the loader, then restore</h3>
+<p>Two generators are at work here. <code>gen</code> is ours, for the order. PyTorch's own serves dropout, and lesson 5 saves its state. But starting a loader draws a number for the workers' seeds, even without workers, and unless you write <code>generator=</code>, it draws from PyTorch's own. So the restoring belongs between the start and the first batch. Here is the loader of <code>batches</code> without <code>generator=gen</code> (<code>order</code> and <code>taken</code> as there):</p>
+<pre class="dl-code">loader = DataLoader(data, batch_size=2, sampler=order[taken:])
+going_on = iter(loader)                    <span class="c"># 1 start the loader</span>
+torch.set_rng_state(saved["torch"])        <span class="c"># 2 restore; saved: lesson 5's file</span>
+for x, y in going_on:                      <span class="c"># 3 the first batch</span>
+    ...</pre>
+<p>Ten steps with dropout, stopped after five; the last five compared with a run without a stop:</p>
+<div class="tw"><table class="dl-t"><thead><tr><th>going on</th><th class="n">steps that were equal</th></tr></thead><tbody>
+<tr class="on"><td>restore, then start the loader</td><td class="n">@@EXACT restored first@@ of 5</td></tr>
+<tr><td>start the loader, then restore</td><td class="n">@@EXACT loader started first@@ of 5</td></tr>
+<tr><td>with <code>generator=gen</code>, as in <code>batches</code></td><td class="n">@@EXACT own generator, restored first@@ of 5, in either order</td></tr>
+</tbody></table></div>
+<p><b>With <code>shuffle=True</code> alone this goes wrong without an error.</b> Without workers, such a loader draws its order only at the first batch, so after the restoring: wrong batches. In the same test, @@WAYOUT start, then restore the middle@@ of 5 steps were equal.</p>
+<details class="dl-why"><summary>And if the run already uses <code>shuffle=True</code>?</summary><p>Then you need PyTorch's generator state twice: from before the epoch and from the middle. Set the first, start the loader, take the used batches and throw them away, set the second, go on. All @@WAYOUT way out@@ of 5 steps were equal, with 0 and with 2 workers. But every used batch is made again.</p></details>
+<p><b>The whole list for the file:</b> the parameters, the optimiser's state, the step number, the seed of this epoch's order, the number of items used, and the state of PyTorch's generator. If the items contain random numbers (section 6), these must come again too: {{Advanced, A2|#t-adv}}.</p>
+<details class="dl-why"><summary>What if you save the loader's generator all the same? A count</summary><p>Lesson 5 drew each batch by hand and saved the generator's state. With a loader we did the same after three batches of 8. This loader does not shuffle a list; it draws each number at random, with repetition:</p>
+<pre class="dl-code">import torch
+from torch.utils.data import DataLoader, RandomSampler
+from windows import data
+
+gen = torch.Generator().manual_seed(0)
+draws = RandomSampler(data, replacement=True, num_samples=800, generator=gen)
+loader = DataLoader(data, batch_size=8, sampler=draws)</pre>
+<div class="tw"><table class="dl-t"><thead><tr><th></th><th class="n">should go on with batch</th><th class="n">went on with batch</th></tr></thead><tbody>
+<tr><td>0 workers</td><td class="n">3</td><td class="n">@@AHEAD 0@@</td></tr>
+<tr class="on"><td>2 workers</td><td class="n">3</td><td class="n">@@AHEAD 2@@</td></tr>
+</tbody></table></div>
+<p>(Counted from 0.) The sampler is written so that it draws 32 numbers at a time, enough for four batches of 8. Without workers, 3 batches need 24 numbers; 32 were drawn, so it goes on with batch 32 / 8 = 4. With two workers, 3 batches were used and 4 more were on order: 7 × 8 = 56 numbers, so 64 were drawn, and it goes on with batch 64 / 8 = 8. The batches in between are never seen.</p></details>
+<div class="dl-recap"><div class="k">So far</div><p>Make the order yourself; save its seed and the number of items used. <b>Next:</b> play with the numbers of the puzzle.</p></div>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="dl-try">
+<h2>Try it: will the next batch be ready?</h2>
+<p>Start with 20 ms for a page, 50 ms for a step and 3 workers. Then take a fourth. Then go back to 10 ms and find a step too short for three workers.</p>
+<details class="dl-why"><summary>Answers</summary><p>20 ms, 3 workers: ready 66 times of 100; with 4 workers 99 times. At 10 ms a batch takes 80 ms, so three workers finish one every 80 / 3 = 27 ms on average. A step must be shorter than that: 20 ms on this slider.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="dl-lab">
+<div class="dl-lab-c">
+<label>one page <input type="range" id="dl-r-page" min="2" max="40" step="2" value="10"><b id="dl-v-page"></b></label>
+<label>one step <input type="range" id="dl-r-step" min="10" max="200" step="10" value="50"><b id="dl-v-step"></b></label>
+<label>workers <input type="range" id="dl-r-work" min="0" max="8" step="1" value="1"><b id="dl-v-work"></b></label>
+</div>
+<div class="dl-big" id="dl-lab-out"></div>
+<div class="dl-fig" id="dl-lab-fig"></div>
+<p class="dl-cap">Worked out, not measured: eight pages a batch, <code>prefetch_factor</code> 2, 100 steps, every page takes the same time, and passing a batch on takes none. The lanes show the first batches.</p>
+</div></div></div></div>
+
+<section id="dl-real">
+<h2>In a real training script</h2>
+<div class="dl-ml"><div class="k">Text for a language model: often no loader at all</div><p>nanoGPT, a well-known small training script, has its whole text as numbers in one large file. For each step it cuts windows at random places, pins them and copies them with <code>non_blocking=True</code>. A batch is as cheap as ours, so workers have nothing to do. With pictures and sound, unpacking the files is work.</p></div>
+</section>
+
+<section id="dl-end">
+<h2>Summary for later</h2>
+<p><b>The puzzle, answered.</b> The model waits for somebody to make the next batch: eight pages of 10 ms, and without a worker nobody makes them during the step. Why did one worker seem to do nothing? It had only 4 or 5 of the 8 pages when the model asked, but the wait fell from 80 ms to about 30. Two workers finish a batch every 40 ms, faster than the model uses them.</p>
+<p><b>This lesson's 9 core ideas:</b></p>
+<div class="tw"><table class="dl-t"><tbody>
+<tr><td><b>1 Dataset</b></td><td>Answers two questions: how many items, and which is number i. 9 characters give 5 windows of 4. It works only when asked.</td></tr>
+<tr><td><b>2 DataLoader</b></td><td>Shuffles the numbers, fetches the items, makes a batch. One epoch: every item once. 128,693 items in eights: 16,086 batches and 5 items over, which <code>drop_last=True</code> leaves out.</td></tr>
+<tr><td><b>3 collate</b></td><td>Makes a batch of a list of items. Unequal lengths: fill up, and keep a mask. The filler counted as data gave 1.7328 instead of 1.4478.</td></tr>
+<tr><td><b>4 Workers</b></td><td>Processes that make batches during the step. Number: time for a batch / time of a step, rounded up. <code>prefetch_factor</code>: batches on order for each worker, 2 if you say nothing.</td></tr>
+<tr><td><b>5 Copies</b></td><td>Each worker has its own copy of the dataset. Do not count on seeing its changes: return them with the item. Large data: one tensor, no list of small objects.</td></tr>
+<tr><td><b>6 Random numbers</b></td><td>Your own generator is copied: the same numbers in every worker and every epoch. PyTorch's is seeded anew for each worker and each epoch.</td></tr>
+<tr><td><b>7 Pinned memory</b></td><td><code>pin_memory=True</code> and <code>non_blocking=True</code> together let Python go on during the copy to the card. Do not touch the numbers before it is done.</td></tr>
+<tr><td><b>8 IterableDataset</b></td><td>A stream without a length. Every worker reads all of it unless you share it out.</td></tr>
+<tr><td><b>9 The place in the data</b></td><td>Do not use <code>shuffle=True</code> to go on in the middle of an epoch: make the order yourself from a seed. Save the seed and the number of items used. Give the loader its own generator, or start it first and then restore PyTorch's.</td></tr>
+</tbody></table></div>
+<p class="dl-slogan">Have the next batch ready.</p>
+<p><b>What do I change?</b></p>
+<div class="tw"><table class="dl-t"><thead><tr><th>you see</th><th>do this</th></tr></thead><tbody>
+<tr><td>the model waits at every step</td><td>more workers, up to the number of cores; or make the item cheaper</td></tr>
+<tr><td>it waits regularly, every few steps</td><td>one more worker</td></tr>
+<tr><td>it waits rarely, at a slow item</td><td>a larger <code>prefetch_factor</code></td></tr>
+<tr><td>it waits at the start of each epoch</td><td><code>persistent_workers=True</code></td></tr>
+<tr><td>memory grows with every worker</td><td>large data into one tensor, array or file</td></tr>
+<tr><td>an epoch is twice as long with two workers</td><td>share out the IterableDataset</td></tr>
+</tbody></table></div>
+<details class="dl-why"><summary>Terms of this lesson (a table to come back to)</summary><div class="tw"><table class="dl-t"><tbody>
+<tr><td>item</td><td>one example, what <code>data[i]</code> returns</td></tr>
+<tr><td>epoch</td><td>once through all items</td></tr>
+<tr><td>padding, filler</td><td>filling short rows up; what they are filled with</td></tr>
+<tr><td>mask</td><td>True where something real stands</td></tr>
+<tr><td>process</td><td>a running program with a memory of its own</td></tr>
+<tr><td>queue</td><td>a line: first in, first out</td></tr>
+<tr><td>core</td><td>a part of the processor that runs one program at a time</td></tr>
+<tr><td>copy-on-write</td><td>two processes share memory until one of them writes into it</td></tr>
+<tr><td>augmentation</td><td>small random changes of an item, new each time</td></tr>
+<tr><td>sampler</td><td>what gives the loader the order of the numbers; a list will do</td></tr>
+<tr><td><code>worker_init_fn</code></td><td>a function that each worker calls once when it starts</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> We have a loop, and batches that are ready for it. The model in the loop is still a table that looks at one character. The next lesson, A small GPT, and proof that it is right, puts a real one there, and asks how you would notice if a line of it were wrong.</p>
+</section>
+
+<section id="dl-int">
+<h2>Interview questions</h2>
+<p>Say your answer first, then open it.</p>
+<details class="dl-qa"><summary>Dataset or IterableDataset?</summary><p>A Dataset if you can say how many items there are and fetch number i: the loader can then shuffle, and it deals out the numbers, so workers never do the same item. An IterableDataset for a stream, or for files that are only read from front to back. Then there is no length and no real shuffling, and I must share the stream among the workers myself, or every item comes once for each worker.</p></details>
+<details class="dl-qa"><summary>How many workers?</summary><p>Time to make one batch divided by the time of one step, rounded up. 80 ms and 50 ms: 2. Then I count how often the next batch is ready. More workers than that bring nothing, they cost memory, and if they calculate, there should not be more than the processor has cores. For data that lies in memory as numbers, 0 may be best.</p></details>
+<details class="dl-qa"><summary>GPU use is low: is it the loader? How do you prove it?</summary><p>I train on one batch again and again, without the loader. If that makes many more steps in the same time, the loader is the brake; in our example 80 against 31. If not, the cause is elsewhere. Then I check the repair with a count: is the next batch there when the model asks?</p></details>
+<details class="dl-qa"><summary>Why pin memory?</summary><p>So that the card can fetch the batch by itself. Ordinary memory may be moved by the system, so its copy goes through a fixed area and Python waits. From pinned memory, with <code>non_blocking=True</code>, Python goes on at once and can start the step. Without <code>non_blocking=True</code> it waits all the same. And I must not write into the tensor before the copy is done.</p></details>
+<details class="dl-qa"><summary>Every epoch my augmentation is the same: why?</summary><p>Most likely the dataset holds its own random generator. Each worker gets a copy with the same starting point, and new workers in the next epoch get it again. Or somebody seeds with the worker's number alone, or calls <code>manual_seed</code> at the top of each epoch. Repair: draw from PyTorch's generator, or seed in <code>worker_init_fn</code> with <code>get_worker_info().seed</code>.</p></details>
+<p class="dl-src">Everything here ran on PyTorch 2.16.0 with Python 3.13 on Linux, in December 2026, at most four processes at a time; the card was one RTX 5090. The pauses (10 ms a page, 50 ms a step) are ours. The test with 4 kB in section 7 is lesson 11's. "Ready" means: all eight pages of the batch had their tick just before the program asked. The stand-in program was counted three times: batches ready did not change, pages ready with one worker lay between @@PAGESR@@. The runs on the card were counted twice, with 438 and @@CARDP 1@@ pages. Programs, outputs and the scripts that ran them are in <code>src/lesson6/</code> beside this lesson. What the loader does, its settings and its seeds: {{torch.utils.data|https://docs.pytorch.org/docs/2.16/data.html}} and the {{source of the workers|https://github.com/pytorch/pytorch/blob/v2.16.0/torch/utils/data/_utils/worker.py}}; NumPy's seed since 1.9: {{release notes|https://github.com/pytorch/pytorch/releases/tag/v1.9.0}}; pinned memory: {{PyTorch's guide|https://docs.pytorch.org/tutorials/intermediate/pinmem_nonblock.html}}; nanoGPT: {{train.py|https://github.com/karpathy/nanoGPT/blob/master/train.py}}.</p>
+</section>
+</div>

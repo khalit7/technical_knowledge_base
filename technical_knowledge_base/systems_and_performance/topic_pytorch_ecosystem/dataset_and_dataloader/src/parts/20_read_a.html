@@ -1,0 +1,112 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="dl-nav">
+<a href="#dl-start">Start</a><a href="#dl-set">1 Dataset</a><a href="#dl-load">2 DataLoader</a><a href="#dl-col">3 collate</a><a href="#dl-work">4 Workers</a><a href="#dl-many">The puzzle</a><a href="#dl-copy">5 Copies</a><a href="#dl-rand">6 Random numbers</a><a href="#dl-pin">7 Pinned memory</a><a href="#dl-iter">8 IterableDataset</a><a href="#dl-place-in">9 The place</a><a href="#dl-try">Try it</a><a href="#dl-end">Summary</a><a href="#dl-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="dl-start">
+<h2>Three runs, and a card that stands still</h2>
+<p><b>Where we are.</b> One round of the training loop is a <b>step</b>: take a batch (a few examples at once), work out the loss and its slopes, update the numbers of the model, clear the slopes. In the lessons so far the first of these, "take a batch", cost next to nothing. The whole text lay in memory as numbers, and we cut a few pieces out of it.</p>
+<p>In real training a batch often has to be made first, from files.</p>
+<p><b>The puzzle.</b> We trained a model on a graphics card for 100 steps. (It is a larger copy of the small GPT that lesson 7 builds.) A batch is eight pages of a book. Reading a page takes 10 ms, 10 thousandths of a second, as it might from a slow disk. We put this pause in ourselves. For one step the card needs about 50 ms (the median of the 100 steps was @@STEP@@ ms).</p>
+<p>Before each step we counted: is the next batch ready? In 100 steps it was ready <b>@@CARD ready 0@@ times</b>. Each time the card finished its step and then stood still.</p>
+<p>PyTorch offers help for this: a second program that makes batches while the card works. It is called a worker; you ask for it with <code>num_workers=1</code>. The next batch was ready <b>@@CARD ready 1@@ times</b>. With two workers it was ready <b>@@CARD ready 2@@ times</b> of 100. The model, the pages and the losses were the same in all three runs. They took @@SECONDS@@ seconds.</p>
+<p><b>What does the model wait for? And why did the count show nothing for one helper, although the run was shorter, and almost everything for two?</b></p>
+<p><b>At the end you can</b> feed any data to a model in batches, find out whether the model waits for them, and choose the number of workers.</p>
+<nav class="dl-core" aria-label="This lesson's core ideas"><b>This lesson's 9 core ideas:</b>
+<ol><li><a href="#dl-set">Dataset</a></li><li><a href="#dl-load">DataLoader</a></li><li><a href="#dl-col">collate</a></li><li><a href="#dl-work">Workers</a></li><li><a href="#dl-copy">Copies of the dataset</a></li><li><a href="#dl-rand">Random numbers in workers</a></li><li><a href="#dl-pin">Pinned memory</a></li><li><a href="#dl-iter">IterableDataset</a></li><li><a href="#dl-place-in">The place in the data</a></li></ol></nav>
+<p class="small">You need lesson 5, The training loop. Closed boxes are optional.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dl-ttl">Was the next batch ready? 100 steps in each run</div>
+<div class="dl-fig" id="dl-f-open"></div>
+<p class="dl-cap">The length of a bar is the 100 steps. Blue: the next batch was ready. Orange: it was not, and the card waited. One graphics card (RTX 5090), one argument changed between the runs.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="dl-set">
+<h2><span class="num">1</span>Dataset: how many are there, and which is number i?</h2>
+<p class="dl-def"><b>Dataset</b>: an object that answers two questions. How many are there? And: what is number i? An <b>item</b> is one example for the model.</p>
+<p>Take the small text "see he sees" without its spaces, nine characters. As always, 'e', 'h' and 's' are the numbers 0, 1 and 2. An item shall be a window of 4 characters, <code>x</code>, together with <code>y</code>, the characters one place later. Save this as <code>windows.py</code>; the next programs import it.</p>
+<pre class="dl-code">@@CODE windows@@</pre>
+<p><code>len(data)</code> makes Python call <code>__len__</code>, and <code>data[2]</code> makes it call <code>__getitem__(2)</code>. We ask for everything:</p>
+<pre class="dl-code">@@CODE ask@@</pre>
+<pre class="dl-code dl-out">@@OUT ask@@</pre>
+<p><b>Why 5?</b> A window needs 4 characters, and <code>y</code> needs one more behind them. So with 9 characters a window can start at 0, 1, 2, 3 or 4, and that is 9 − 4 = 5 starts. Our part of the whole book has 128,757 characters. With windows of 64 it gives 128,757 − 64 = 128,693 items.</p>
+<p><b>Nothing is prepared.</b> The dataset holds the text once. A window is cut only when somebody asks for its number. With files, <code>__init__</code> keeps the list of names, and <code>__getitem__</code> opens number i and turns it into numbers.</p>
+<p>A dataset does not deliver batches, and loads nothing in advance. A plain Python list also has a length and gives you number i, so it will do too. Inheriting from <code>Dataset</code> mostly tells the reader what the class is for.</p>
+<div class="dl-chk"><b>Check yourself.</b> Somebody writes <code>return len(self.ids)</code>, so that the dataset claims 9 items. What comes out as number 5?<details><summary>Answer</summary><p><code>x</code> is <code>ids[5:9]</code>, 4 characters, but <code>y</code> is <code>ids[6:10]</code>, and there are only 3 left. A slice that runs over the end is not an error in Python; it is just shorter. The error comes later and elsewhere, when a batch is put together: "@@MSGM length of the text@@". A dataset has to count correctly, because whoever asks will believe it.</p></details></div>
+<div class="dl-recap"><div class="k">So far</div><p>A dataset knows how many items there are and can give you each one. <b>Next:</b> a model wants eight at a time, in a random order. Who does that?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dl-ttl">Nine characters, five windows</div>
+<div class="dl-fig" id="dl-f-win"></div>
+<p class="dl-cap">Top: the text and its places. Each row below is one item. Blue: the four characters of <code>x</code>. Green frame: the character that <code>y</code> has in addition. (<code>y</code> is the four characters from the second blue one to the green one.)</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="card" id="dl-fig-a">
+<div class="dl-ttl">From five numbers to three batches</div>
+<div class="dl-fig" id="dl-dr-a"></div>
+<div class="an-ctl" id="dl-ctl-a"></div>
+</div></div><div class="s3L">
+<section id="dl-load">
+<h2><span class="num">2</span>DataLoader: from numbers to batches</h2>
+<p class="dl-def"><b>DataLoader</b>: goes once through a dataset, in an order that it chooses, and hands you batches. Going once through all items is called an <b>epoch</b>.</p>
+<p>First we do its work ourselves, for batches of 2:</p>
+<pre class="dl-code">@@CODE by_hand@@</pre>
+<pre class="dl-code dl-out">@@OUT by_hand@@</pre>
+<p>(<code>torch.randperm(5)</code> gives the numbers 0 to 4 in a random order. <code>torch.stack</code> puts tensors of the same shape on top of each other, which adds a dimension in front.)</p>
+<ol class="sx" id="dl-sx-a">
+<li><b>The order.</b> The dataset says that it has five items. Their numbers are shuffled: 4, 0, 1, 3, 2. Only numbers so far, no item.</li>
+<li><b>The numbers of one batch.</b> Take the first two: 4 and 0.</li>
+<li><b>The items.</b> Ask the dataset for number 4, then for number 0. Each time an <code>x</code> and a <code>y</code> come back.</li>
+<li><b>One batch.</b> Stack the two <code>x</code>, each (4,), into one tensor of the shape (2, 4). The same with the two <code>y</code>.</li>
+<li><b>And again,</b> until the numbers are used up. Five items make two batches of 2, and one item is left over for a third.</li>
+</ol>
+<p>The DataLoader does these steps for you:</p>
+<pre class="dl-code">@@CODE loader@@</pre>
+<pre class="dl-code dl-out">@@OUT loader@@</pre>
+<p>In each epoch every window comes exactly once, and each epoch has a new order. (Not ours from above: the loader draws in its own way.)</p>
+<p><b>Why shuffle?</b> Windows 0 and 1 are the same text, moved by one character. Eight neighbours in a batch tell the model nearly the same thing. For measuring a model you leave <code>shuffle</code> off: there the order changes nothing, and a fixed one is easier to compare.</p>
+<h3>How many batches?</h3>
+<p>The part of the book has 128,693 windows. With <code>drop_last=True</code> the loader leaves out a last batch that is not full:</p>
+<pre class="dl-code">@@CODE count@@</pre>
+<pre class="dl-code dl-out">@@OUT count@@</pre>
+<p>By hand: 16,086 × 8 = 128,688, and 128,693 − 128,688 = 5 windows are left over. They make one last, smaller batch, the 16,087th.</p>
+<p>Why leave them out? The loss is a mean over the batch. In a batch of 8, a window has 1/8 of the say in the update; in the last batch it has 1/5. For training, use <code>drop_last=True</code>: with a new order in each epoch, other windows are left out each time. For measuring, keep them all, and let every window count the same: multiply each batch's mean by its number of windows, as in lesson 5.</p>
+<div class="dl-recap"><div class="k">So far</div><p>Numbers, items, one batch: a loader is a loop around a dataset. <b>Next:</b> <code>stack</code> wants tensors of the same shape. What if the items have different lengths?</p></div>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="dl-col">
+<h2><span class="num">3</span>collate: how do unequal items become one batch?</h2>
+<p class="dl-def"><b>collate</b>: the part of the loader that makes one batch out of a list of items. The ready-made one stacks tensors of the same shape, and makes a tensor of plain numbers. You may give the loader your own, as <code>collate_fn</code>.</p>
+<p>Now an item is a word: "see", "he" or "sees". The model gets all characters but the last, and has to guess all but the first:</p>
+<pre class="dl-code">@@CODE words@@</pre>
+<pre class="dl-code dl-out dl-err">@@ERR words@@</pre>
+<p>From "see" two characters go in, from "he" only one. A tensor has rows of equal length.</p>
+<p>The usual repair is <b>padding</b>: fill the short rows up to the length of the longest. And because the filler is not data, note where the real characters are. This note is a <b>mask</b>, a tensor of True and False:</p>
+<pre class="dl-code">@@CODE pad 1@@</pre>
+<pre class="dl-code dl-out">@@OUT pad 1@@</pre>
+<ul>
+<li><b><code>collate</code> gets a list of items</b>, here three pairs, and returns whatever you want to have as a batch.</li>
+<li><b><code>pad_sequence</code></b> does the filling. <code>batch_first=True</code> puts the words in the rows.</li>
+<li><b><code>real</code></b> compares the places 0, 1, 2 with each word's length, by broadcasting: (3,) against (3, 1). <code>lengths[:, None]</code> adds the dimension of size 1 (lesson 2). For "he", with length 1, only place 0 is smaller than 1.</li>
+</ul>
+<p><b>Why the mask matters.</b> The filler is 0, and 0 is also the number of 'e'. So at the three filled places the model is asked "what comes after 'e'?", and the answer it is given is 'e'. The same program goes on with the loss at each place, for lesson 0's table of scores:</p>
+<pre class="dl-code">@@CODE pad 2@@</pre>
+<pre class="dl-code dl-out">@@OUT pad 2@@</pre>
+<p><code>F.cross_entropy</code> does softmax and −ln in one call. It wants one row of scores for each guess, so <code>reshape</code> puts the 3 × 3 places one below the other. <code>reduction="none"</code> gives all 9 losses instead of their mean.</p>
+<p><b>One filled place by hand.</b> The scores after 'e' are ln 1, ln 6 and ln 3. The exp in softmax gives 1, 6, 3 back, so 'e' gets 1 / (1 + 6 + 3) = 1/10, and the loss is −ln(1/10) = 2.3026.</p>
+<p class="dl-calc">the six real places: 0.9808 + 2.3026 + 0.9163 + 0.9808 + 2.3026 + 1.2040 = 8.6871<br>8.6871 / 6 = 1.4478<br>with the filler: (8.6871 + 3 × 2.3026) / 9 = 1.7328</p>
+<p>There is no error, only a loss that is partly about nothing.</p>
+<p><b>The short way</b> for the loss: in the <code>pad_sequence</code> for <code>ys</code>, write <code>padding_value=-100</code>. <code>F.cross_entropy</code> leaves out every place whose answer is −100, and gives @@FILL@@ too. But <code>x</code> still contains the filler. A model that looks at several places at once must be given the mask as well (lesson 7).</p>
+<p>Filled places cost work and teach nothing. So texts of similar length are often put together, or many short ones are written into one row: {{The training step|n:4385c17b0d0d817e9dfdc0b66d44be70}} shows that.</p>
+<div class="dl-recap"><div class="k">So far</div><p>A dataset gives items, the loader chooses numbers, collate makes the batch. <b>Next:</b> all this is work. Who does it, and when?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dl-ttl">Three words in one tensor: six real places, three fillers</div>
+<div class="dl-fig" id="dl-f-pad"></div>
+<p class="dl-cap">Upper grid: <code>x</code>, a row for each word. Lower grid: the loss at each place. Orange: filled up. The filler looks exactly like the 'e' beside it, and it has a loss like any other place.</p>
+</div></div></div></div>

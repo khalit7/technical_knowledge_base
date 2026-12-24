@@ -14,15 +14,16 @@ Works in the second worktree (branch topic2). Another session owns RAG, inferenc
 | Lesson 8 | PUBLISHED 2026-12-24, 24 min + 4; links marked [L9] and [L10] in l8/links.txt move when those lessons publish | brief_l8.txt; rebuild in tensors_dispatcher_and_autograd |
 | Lesson 4 | PUBLISHED 2026-12-24, 33 min + 4 | brief_l4.txt; new folder nn_module |
 | Lesson 5 | PUBLISHED 2026-12-24, 33 min + 5 | brief_l5.txt |
-| Lesson 6 | last reread and small expert check running; then wire in and publish | brief_l6.txt |
+| Lesson 6 | PUBLISHED 2026-12-24, 33 min | brief_l6.txt |
 | Lesson 9 | PUBLISHED 2026-12-24, 29 min + 7 | brief_l9.txt |
-| Lesson 7 | round 1 fixes with its author (fix_r1.txt complete); then round 2 | brief_l7.txt |
-| Lesson 10 | round 2 fixes with its author (card run done: l10/gpu_r2.txt); then a reread | brief_l10.txt |
-| Lesson 11 | draft done (28 min + 3), review round 1: cold read running, expert and checker to start | brief_l11.txt |
-| Lesson 18 | being written (independent of 12 to 17) | brief_l18.txt; the two-card timing needs the lead |
+| Lesson 7 | round 2: cold read and expert running (34 min) | brief_l7.txt |
+| Lesson 10 | PASSED (33 min + 7), polished; publish after lesson 6 with lead_scripts/wire10.py; card.py waits for card 0; id 4405c17b0d0d818e9c3ad541154903f9 | brief_l10.txt |
+| Lesson 11 | round 1 fixes with its author (fix_r1.txt complete); then round 2 | brief_l11.txt |
+| Lesson 18 | draft done (27 min + 5), review round 1: cold read and checker done, expert running, fix_r1 items 1 to 11 written; two-card table of section 8 OPEN: speed.sh was refused to the author by the permission system, needs the OK of Khalid | brief_l18.txt; the two-card timing needs the lead |
 | Lesson 22 | being written before lesson 21, its prerequisite; align section 5 (an operator of your own) when 21 exists, publish after 21 | brief_l22.txt |
 | Lesson 12 | being written | brief_l12.txt |
-| Lessons 13 to 17, 19 to 21, 23 to 25 | briefs ready | brief_l12.txt ...; 25 is written last |
+| Lesson 21 | being written | brief_l21.txt |
+| Lessons 13 to 17, 19, 20, 23 to 25 | briefs ready | brief_l12.txt ...; 25 is written last |
 
 Notion link pages made (2026-12-24): lesson 1 4405c17b0d0d81a2bb0af0b37e4bb590; lesson 2 4405c17b0d0d81ceb1dcc73bf09d99f7. In pages.json.
 

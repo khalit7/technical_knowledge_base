@@ -1,0 +1,123 @@
+<div class="s3sp"><div class="s3L">
+<section id="dl-work">
+<h2><span class="num">4</span>Workers: who makes the next batch, and when?</h2>
+<p class="dl-def"><b>Worker</b>: a helper that makes batches for your loader while your program does something else. It is a process of its own; a <b>process</b> is a running program with a memory of its own. <code>num_workers=2</code> starts two of them.</p>
+<p>Without this argument your own program makes each batch, at the moment when the loop asks for it.</p>
+<p>You can watch this without a graphics card, with two pauses. One stands for the slow disk, 10 ms for each page. The other stands for the model's step, 50 ms. (Save it as <code>pages.py</code>. <code>book.txt</code> is our book; any text file with more than 128,000 ASCII characters will do.)</p>
+<pre class="dl-code">@@CODE pages@@</pre>
+<pre class="dl-code dl-out">@@OUT pages@@</pre>
+<p>What is new in it:</p>
+<ul>
+<li><b>The tick list</b> <code>made</code>, a 0 or 1 for each page. <code>share_memory_()</code> puts it where all processes see the same bytes, so a worker can write a tick and our program can read it.</li>
+<li><b>Looking up.</b> The loader does not shuffle here, so batch number <code>step</code> is the eight ticks from 8 × <code>step</code> on.</li>
+<li><b>Counting before asking.</b> <code>iter(loader)</code> and <code>next(batches)</code> are what a <code>for</code> loop does out of sight: start, and give me the next one. Written out, they let us look at the ticks just before <code>next</code>. (<code>**more</code> passes further arguments on to the loader.)</li>
+<li><b><code>if __name__ == "__main__":</code></b> means "only when this file is started, not when it is imported". On Linux with Python 3.13 a worker starts as a copy of your running program. On a Mac, on Windows, and on Linux from Python 3.14, it is a new Python that imports your file; without this line the run ends there with an error.</li>
+</ul>
+<h3>Three runs by hand</h3>
+<p>One batch is 8 pages of 10 ms: <b>80 ms</b>. One step is <b>50 ms</b>.</p>
+<ul>
+<li><b>0 workers.</b> 80 ms making a batch, 50 ms for the step, and so on in turn. Nobody makes pages during the step: 0 batches, 0 pages.</li>
+<li><b>1 worker.</b> It goes on during the step. After 50 ms it has made 5 of the next 8 pages. The batch is not ready, but the model waits only for the last three pages, 30 ms instead of 80. In 99 steps that is 99 × 5 = 495 pages. (The first batch cannot be made ahead.)</li>
+<li><b>2 workers.</b> Each needs 80 ms for a batch, but they work at the same time, on two different batches. Together they finish one every 40 ms on average, and the model takes one every 50.</li>
+<li><b>3 workers.</b> No better: the model takes a batch only every 50 ms.</li>
+</ul>
+<p>So the one helper did help: the wait fell from 80 ms to about 30. Counting pages shows it, counting batches does not. On the card, one worker made @@CARDP 1@@ pages ahead, 4 or 5 of the 8 each time.</p>
+<p><b>How long is one round?</b> Without workers: 80 + 50 = 130 ms. With workers: the larger of the step's time and (time for a batch / workers). One worker: 80 against 50, so 80. Two: 40 against 50, so 50. The seconds of the puzzle follow: 100 × 130 ms = 13 s, 100 × 80 ms = 8 s, and 80 ms for the first batch + 100 × 50 ms = 5.1 s. The runs took @@SECONDS@@.</p>
+<p class="dl-slogan">Have the next batch ready.</p>
+<div class="dl-recap"><div class="k">So far</div><p>A worker makes batches during the step. It is enough when batches are made faster than they are used. <b>Next:</b> how does the loader keep two workers from doing the same batch, and how far ahead do they go?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dl-ttl">The same first steps with 0, 1 and 2 workers</div>
+<div class="dl-fig" id="dl-f-l0"></div>
+<div class="dl-fig" id="dl-f-l1"></div>
+<div class="dl-fig" id="dl-f-l2"></div>
+<p class="dl-cap">Worked out from 10 ms for a page and 50 ms for a step. A lane is one process; time runs to the right, 0 to 450 ms. Blue: the model's steps. Striped: the model waits. The other colour: a batch is being made, with its number.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="card" id="dl-fig-b">
+<div class="dl-ttl">Two workers: ordered, being made, ready, used</div>
+<div class="dl-fig" id="dl-dr-b"></div>
+<div class="an-ctl" id="dl-ctl-b"></div>
+</div></div><div class="s3L">
+<section id="dl-many">
+<h2>The puzzle, answered: how many workers?</h2>
+<p>It is still the loader, in your program, that shuffles the numbers and cuts them into batches. It sends the numbers of batch 0 to the first worker, those of batch 1 to the second, those of batch 2 to the first again, in turn. What is ready waits in a <b>queue</b>, a line in which the first one in is the first one out. The model gets the batches in order, even if batch 1 is finished before batch 0.</p>
+<ol class="sx" id="dl-sx-b">
+<li><b>0 ms: the start.</b> The loader orders four batches at once, two from each worker. Both begin. The model waits.</li>
+<li><b>80 ms: two batches are ready.</b> The model takes batch 0. For each batch that is taken, a new one is ordered: batch 4. The workers begin 2 and 3.</li>
+<li><b>130 ms: the first step is over.</b> Batch 1 is there: no waiting. Batch 5 is ordered.</li>
+<li><b>180 ms: the second step is over.</b> Batches 2 and 3 were finished at 160. The model takes batch 2.</li>
+<li><b>230 ms: batch 3.</b> The workers are busy with 4 and 5, which will be ready at 240, well before the model asks again at 280.</li>
+</ol>
+<p>So a first guess for the number of workers is a division:</p>
+<p class="dl-calc">time to make one batch / time of one step = 80 / 50 = 1.6, &nbsp;rounded up: 2</p>
+<p>Our model's size was chosen for steps of about 50 ms. A smaller one needed @@SMALL step@@ ms: 80 / @@SMALL step@@ = @@SMALL ratio@@, so three. With two workers the next batch was ready only @@SMALL 2@@ times of 100 (66 in an earlier run), with three @@SMALL 3@@ times. Two workers make a batch every 40 ms, only 2 ms too slow, but the lag adds up from step to step.</p>
+<p>In your own script: for a batch, time <code>next()</code> without workers. For a step on a card you need lesson 11's clock, because Python only hands over the work.</p>
+<p>There is a limit. The processor of your computer has several <b>cores</b>, parts that each do the work of one program. A worker that calculates, unpacking pictures for example, keeps one of them busy, so more such workers than cores bring little. (PyTorch warns only above the number of logical processors, as the system counts them: often two for each core.)</p>
+<h3>How far ahead?</h3>
+<p>Why did the loader order four batches at the start? <b><code>prefetch_factor</code></b> is the number of batches that may be on order for each worker. Without a word from you it is 2. So two workers make 2 × 2 = 4 batches ahead, then they stop and wait for us.</p>
+<details class="dl-why"><summary>The program that counts it</summary><pre class="dl-code">@@CODE ahead@@</pre>
+<pre class="dl-code dl-out">@@OUT ahead@@</pre>
+<p>We take one batch and are busy for two seconds. Made in the meantime: workers × prefetch_factor, and the one that was taken.</p></details>
+<p>A longer queue does not make anybody faster. It helps when now and then one page takes very long: a stock of ready batches bridges the gap. The price is memory.</p>
+<p>When an epoch ends, the workers end too, and the next epoch starts new ones and waits for its first batch. <code>persistent_workers=True</code> keeps them.</p>
+<details class="dl-why"><summary>How much does a longer queue help? A count</summary>
+<ol>
+<li>Most pages take 3 ms. But one page in 200 takes 400 ms, as long as eight steps.</li>
+<li>Two workers, 100 steps of 50 ms. Four slow pages come up.</li>
+<li>Count the batches that were ready.</li>
+</ol>
+<div class="tw"><table class="dl-t"><thead><tr><th>prefetch_factor</th><th class="n">batches ahead</th><th class="n">enough for</th><th class="n">ready, of 100</th></tr></thead><tbody>
+<tr><td>1</td><td class="n">2</td><td class="n">2 × 50 = 100 ms</td><td class="n">@@UNEVEN 1@@</td></tr>
+<tr><td>2</td><td class="n">4</td><td class="n">200 ms</td><td class="n">@@UNEVEN 2@@</td></tr>
+<tr class="on"><td>6</td><td class="n">12</td><td class="n">600 ms</td><td class="n">@@UNEVEN 6@@</td></tr>
+</tbody></table></div>
+<p>In our run, with 2 or 4 batches ahead, the model waited at each of the four slow pages and at the start: 95. A queue of 12 lasts longer than the 400 ms. (It missed two: the first batch of all, and the first slow page. That one came in the sixth batch, too early for a stock.)</p></details>
+<h3>When workers do not help</h3>
+<ul>
+<li><b>The batch is cheap.</b> Eight windows of the book are a few cuts in memory. In half a second our program made about 24,000 alone, and got about 3,000 from two workers: passing one on is more work than making it.</li>
+<li><b>The work could be done once.</b> If each epoch unpacks the same files in the same way, store the result.</li>
+</ul>
+<h3>Is it the loader? The proof</h3>
+<p>A graphics card that is used only a little may wait for data, or have other reasons (lesson 12). One test decides: keep a single batch and train on it again and again.</p>
+<pre class="dl-code">x, y = next(iter(loader))                  <span class="c"># one batch, kept in main memory</span>
+for step in range(100):
+    ...                                    <span class="c"># your copy to the card and your step, unchanged</span></pre>
+<p>(Kept on the card, it would take away the copy as well.) Our stand-in:</p>
+<div class="tw"><table class="dl-t"><thead><tr><th>the batches come from</th><th class="n">steps in 4 seconds</th></tr></thead><tbody>
+<tr class="on"><td>the loader without workers</td><td class="n">@@BUSY 0 workers@@</td></tr>
+<tr><td>the loader with 2 workers</td><td class="n">@@BUSY 2 workers@@</td></tr>
+<tr><td>one batch, again and again</td><td class="n">@@BUSY one batch again and again@@</td></tr>
+</tbody></table></div>
+<p>80 is all that the model can do. With 31 the loader is the brake. If your numbers are equal, the cause is elsewhere.</p>
+<div class="dl-chk"><b>Check yourself.</b> The disk gets slower: 20 ms for a page. The step still takes 50 ms. How many workers?<details><summary>Answer</summary><p>One batch takes 8 × 20 = 160 ms. 160 / 50 = 3.2, so 4 workers. With 3 workers three batches are finished every 160 ms, and in this time the model wants 160 / 50 = 3.2. So it has to wait at regular intervals, about every third step. A longer queue does not help there. "Try it" below shows both.</p></details></div>
+<div class="dl-recap"><div class="k">So far</div><p>Divide, round up, then count. <b>Next:</b> workers have a memory of their own, with consequences that no error message tells you about.</p></div>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="dl-copy">
+<h2><span class="num">5</span>Copies of the dataset: what does a worker share with you?</h2>
+<p class="dl-def"><b>Each worker has its own copy of the dataset</b>, as it was at the moment when the worker started. Do not count on seeing what it changes there.</p>
+<p>This dataset counts how often it was asked:</p>
+<pre class="dl-code">@@CODE copies@@</pre>
+<pre class="dl-code dl-out">@@OUT copies@@</pre>
+<p>With two workers, <code>data.asked</code> in your program is still 0. The workers counted in their own copies, four items each.</p>
+<p>So what a worker finds out must travel with the item. Return it, beside <code>x</code> and <code>y</code>. (Our tick list was put into shared memory on purpose.)</p>
+<h3>What the copies cost</h3>
+<p>Is a dataset of 10 GB then in memory three times? On a Mac, on Windows and on Linux from Python 3.14, yes, unless it is in a tensor (box below). Where a worker starts as a copy of your program, not at once. Both then use the same bytes, and a piece of memory is copied only when one of the two writes into it. This is called <b>copy-on-write</b> ({{Virtual memory|n:3f05c17b0d0d81a48892cea154ce950b}}).</p>
+<p>But Python writes even when you only read: every Python object contains a counter of how many names lead to it, and using the object changes the counter. We stored two million whole numbers in two ways and let each of two workers read all of them once:</p>
+<div class="tw"><table class="dl-t"><thead><tr><th>two million numbers in</th><th class="n">your program</th><th class="n">a worker's own memory, before reading</th><th class="n">after reading</th></tr></thead><tbody>
+<tr class="on"><td>a Python list</td><td class="n">@@MEM list@@ MB</td><td class="n">@@MEM list 0@@ MB</td><td class="n">@@MEM list 1@@ MB</td></tr>
+<tr><td>one tensor</td><td class="n">@@MEM tensor@@ MB</td><td class="n">@@MEM tensor 0@@ MB</td><td class="n">@@MEM tensor 1@@ MB</td></tr>
+</tbody></table></div>
+<p>The list has 80 MB because each number is an object of 32 bytes, plus 8 bytes for its place in the list. "Own" means: this memory belongs to the worker alone. A worker that starts as a copy has @@MEM list 0@@ MB before it reads. (On a Mac or on Windows, where it starts as a new Python, it has a few hundred.) Reading the list added 73 − 9 = 64 MB, so most of its 80 MB was copied, in each worker. The tensor was not copied: it is a single Python object around one block of plain numbers. So keep large data in one tensor, NumPy array or file.</p>
+<details class="dl-why"><summary>What do errors in a worker look like?</summary><p>An error in your <code>__getitem__</code> is sent to your program and raised there, with the worker's own lines inside: "KeyError: Caught KeyError in DataLoader worker process 0." Read the last lines first. While you search, set <code>num_workers=0</code>: then everything happens in your program, and a debugger can stop in it.</p><p>"DataLoader worker (pid(s) ...) exited unexpectedly" means that the worker is gone without a Python error. Often the system stopped it because the memory was full.</p><p>And leave the graphics card to your program. After our program had used the card, a worker tried to move a tensor to it. (Forked means started as a copy, spawn is the start as a new Python.) "@@CARD worker@@" Return tensors in main memory, and move the batch.</p></details>
+<details class="dl-why"><summary>What exactly is shared? It depends on how the worker starts</summary><p>A dataset with three counters, a torch tensor, a NumPy array and a plain number. One worker, 8 items. What your program sees afterwards:</p><div class="tw"><table class="dl-t"><thead><tr><th>worker starts as</th><th class="n">tensor</th><th class="n">NumPy array</th><th class="n">number</th></tr></thead><tbody>@@SHARED@@</tbody></table></div><p>When the dataset has to be sent to a new Python, PyTorch puts its tensors into shared memory. Everything else is a copy, each time, and from the start: there a list of 80 MB costs about 80 MB in every worker.</p></details>
+<div class="dl-recap"><div class="k">So far</div><p>A worker works on a copy. <b>Next:</b> what if the dataset draws random numbers? What they are made from is copied too.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dl-ttl">Three copies, and you look at the one that nobody asked</div>
+<div class="dl-fig" id="dl-f-copy"></div>
+<p class="dl-cap">Two workers, eight items. Each worker gets a copy with <code>asked</code> = 0 and counts in it. Only the items come back.</p>
+</div></div></div></div>

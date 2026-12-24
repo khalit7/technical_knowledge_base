@@ -1,0 +1,254 @@
+[
+ {
+  "id": 1,
+  "tab": "t-read",
+  "section": "old page \"Making training fast\": absorbed (unit 50)",
+  "text": "Gaps on it mean the GPU waited for something: the data loader (gaps before forward), the CPU launching many tiny kernels (launch-bound: fix with fusion, torch.compile , CUDA graphs, fused optimizers), or a synchronisation such as .item() , .cpu() or print(loss) (a device-to-host copy).",
+  "label": "core",
+  "key": "gaps on the card's line before each forward",
+  "where": ""
+ },
+ {
+  "id": 2,
+  "tab": "t-read",
+  "section": "old page \"Making training fast\": absorbed (unit 55)",
+  "text": "The running example's larger variant (8 blocks, d 512, 8 heads, context 256, batch 8: 25.4M parameters) trained through a DataLoader , written the way a first version usually is: loader = DataLoader(dataset, batch_size=8) # num_workers=0: batches built in the main process model = make_model(GPTConfig(..., attn=\"manual\")) # attention written out: softmax(QK^T / sqrt(d)) V opt = torch.optim.AdamW(params, lr=6e-4) # default implementation: for-loop on CPU and MPS for x, y in loader: _, loss = model(x.to(dev), y.to(dev)) # float32 everywhere loss.backward(); opt.step(); opt.zero_grad(set_to_none=True) print(loss.item()) # waits for the device every step The dataset spends 2 ms of Python work per sample before returning a window of text illustrative cost : a stand-in for decoding and tokenising raw data, set by hand so that data loading is visible.",
+  "label": "core",
+  "key": "2 ms on each window",
+  "where": ""
+ },
+ {
+  "id": 3,
+  "tab": "t-read",
+  "section": "old page \"Making training fast\": absorbed (unit 59)",
+  "text": "DataLoader workers Fused AdamW bfloat16 autocast torch.compile Step two: apply one fix at a time, keep it only if it helps (median step time) The method, which is the point Time the whole step honestly (section 1), then split it: per-phase timings with a synchronize, and a trace (section 2).",
+  "label": "core",
+  "key": "change one thing at a time",
+  "where": ""
+ },
+ {
+  "id": 4,
+  "tab": "t-read",
+  "section": "old page \"Making training fast\": absorbed (unit 68)",
+  "text": "With DataLoader(num_workers=0) (the default) the main process reads, decodes and collates every sample itself, between steps, so loading time adds straight onto step time.",
+  "label": "core",
+  "key": "your own program makes each batch",
+  "where": ""
+ },
+ {
+  "id": 5,
+  "tab": "t-read",
+  "section": "old page \"Making training fast\": absorbed (unit 69)",
+  "text": "How it works. num_workers=n starts n worker processes that each build whole batches in the background; prefetch_factor (default 2 when workers are used) is how many batches each worker keeps ready ahead; persistent_workers=True keeps them alive between epochs instead of paying their start-up each epoch. pin_memory=True puts batches in page-locked host memory so a CUDA copy can run asynchronously with x.to(\"cuda\", non_blocking=True) ; it is a CUDA mechanism (signature at 2.14.1 includes pin_memory_device and in_order , read from the installed wheel ), and on an Apple chip the CPU and GPU share one memory, so it was not measured here.",
+  "label": "core",
+  "key": "batches that may be on order for each worker",
+  "where": ""
+ },
+ {
+  "id": 6,
+  "tab": "t-read",
+  "section": "old page \"Making training fast\": absorbed (unit 72)",
+  "text": "Pre-tokenised data in memory-mapped arrays (as LLM pre-training usually uses) barely needs workers.",
+  "label": "core",
+  "key": "workers have nothing to do",
+  "where": ""
+ },
+ {
+  "id": 7,
+  "tab": "t-read",
+  "section": "old page \"Making training fast\": absorbed (unit 219)",
+  "text": "Technique Transfers exactly Likely different on an H100-class GPU Honest timing, profiler, traces The method; record_function ranges; key_averages Add ProfilerActivity.CUDA for the GPU lane; Nsight Systems for kernel-level detail ( Profiling, benchmarking and correctness ) DataLoader workers The overlap mechanism Matters more: a faster GPU leaves less time per step to hide loading; add pin_memory=True with non_blocking=True copies Fused optimizer Ops per step (one fused kernel against several per tensor) foreach is already the CUDA default; fused gains less over foreach than over the for-loop bfloat16 autocast Which ops autocast casts; memory of 16-bit activations Opposite sign: bfloat16 tensor cores make matmuls several times faster than float32 torch.compile Graphs, fusion decisions, recompiles (the root's Compile lab ) Triton kernels and CUDA graphs; the PyTorch team measured 43% faster training on average over 163 models on A100 vendor ( PyTorch 2.x ) Memory categories and peaks Bytes per category for the same dtype and kernels; the formulas of the Memory budget tab The caching allocator adds reserved-but-free memory; flash attention saves no T × T matrix (as the CPU kernel here) Checkpointing, SAC Memory saved, ops recomputed Relative time cost similar (one extra forward of the checkpointed part); SAC policies must name the CUDA attention ops Fused linear cross-entropy Peak memory saved The same trade; the time cost was not measured on a GPU here SDPA The API and sdpa_kernel Real backend choice: flash, efficient, cuDNN (first on Hopper and Blackwell with recent cuDNN), FA3/FA4 plug-ins FlexAttention score_mod, mask_mod, BlockMask counts, numerics Compiled Triton kernels with backward: trainable, near FlashAttention-2 speed vendor torchao Bytes per format, which configs exist, numerics (emulated float8) float8 training needs compute capability 8.9 or newer; MX and NVFP4 need Blackwell; Int4WeightOnlyConfig needs its kernel package ( mslk at 0.18.0), not installed here",
+  "label": "depth",
+  "key": "less time to hide the loading",
+  "where": ""
+ },
+ {
+  "id": 8,
+  "tab": "t-read",
+  "section": "old page \"Making training fast\": absorbed (unit 244)",
+  "text": "In the trace: gaps on the GPU before forward and long time inside the DataLoader's __next__ .",
+  "label": "depth",
+  "key": "__next__",
+  "where": ""
+ },
+ {
+  "id": 9,
+  "tab": "t-read",
+  "section": "old page \"Making training fast\": absorbed (unit 246)",
+  "text": "Fix with workers, prefetching, pre-processing offline.",
+  "label": "depth",
+  "key": "unpacks the same files in the same way, store the result",
+  "where": ""
+ },
+ {
+  "id": 10,
+  "tab": "t-read",
+  "section": "old page \"Making training fast\": absorbed (unit 331)",
+  "text": "Performance tuning guide 25 min A checklist of general switches: DataLoader workers, pinned memory, set_to_none, channels_last, fused optimizers.",
+  "label": "core",
+  "key": "Performance tuning guide",
+  "where": ""
+ },
+ {
+  "id": 11,
+  "tab": "t-read",
+  "section": "old page \"Making training fast\": absorbed (unit 333)",
+  "text": "DataLoader reference 25 min workers, prefetch_factor, persistent_workers, pin_memory, samplers.",
+  "label": "core",
+  "key": "torch.utils.data",
+  "where": ""
+ },
+ {
+  "id": 12,
+  "tab": "t-read",
+  "section": "old page \"Making training fast\": absorbed (unit 343)",
+  "text": "On MPS the biggest gains: workers 15.9 ms, compile 9.3 ms, fused optimizer 7.3 ms; CPU attention kernel 32.7 ms; compile 372 against 374 ms.",
+  "label": "core",
+  "key": "15.9 ms a step",
+  "where": ""
+ },
+ {
+  "id": 13,
+  "tab": "t-read",
+  "section": "old page \"Making training fast\": absorbed (unit 347)",
+  "text": "Data loading: waited 16.1 ms and took 44.5 ms without workers; one worker 0.22 ms; two workers 27.6 ms against 27.1 ms free data.",
+  "label": "core",
+  "key": "27.6 ms",
+  "where": ""
+ },
+ {
+  "id": 14,
+  "tab": "t-read",
+  "section": "old page \"Making training fast\": absorbed (unit 381)",
+  "text": "DataLoader workers on macOS start with spawn; each seeds torch, random and NumPy; manual_seed does not seed random or NumPy in the main process; pin_memory warns on MPS.",
+  "label": "depth",
+  "key": "On a Mac and on Windows it is spawn",
+  "where": ""
+ },
+ {
+  "id": 15,
+  "tab": "t-read",
+  "section": "old page \"Making training fast\": absorbed (unit 382)",
+  "text": "prefetch_factor 2 per worker by default (dataloader.py L293); workers restarted every epoch unless persistent_workers.",
+  "label": "depth",
+  "key": "Without a word from you it is 2",
+  "where": ""
+ },
+ {
+  "id": 16,
+  "tab": "t-read",
+  "section": "old page \"Tensors, the dispatcher and autograd\": absorbed (unit 55)",
+  "text": "1.5 Devices, copies between them, and pinned memory A storage lives on one device ( cpu , mps , cuda:0 ), and an operation needs all its tensors on the same device. .to(device) is a copy (an aten::_to_copy call; a no-op if already there).",
+  "label": "depth",
+  "key": "both in the computer's main memory",
+  "where": ""
+ },
+ {
+  "id": 17,
+  "tab": "t-read",
+  "section": "old page \"Tensors, the dispatcher and autograd\": absorbed (unit 56)",
+  "text": "On a GPU that copy crosses a bus, and copying from ordinary (\"pageable\") host memory makes the driver stage it through a pinned buffer first.",
+  "label": "depth",
+  "key": "through a small fixed area",
+  "where": ""
+ },
+ {
+  "id": 18,
+  "tab": "t-read",
+  "section": "old page \"Tensors, the dispatcher and autograd\": absorbed (unit 57)",
+  "text": "Pinned (page-locked) host memory can be read by the GPU's copy engine directly, which is what lets .to(\"cuda\", non_blocking=True) overlap the copy with compute.",
+  "label": "depth",
+  "key": "because the card can take the bytes directly",
+  "where": ""
+ },
+ {
+  "id": 19,
+  "tab": "t-read",
+  "section": "old page \"Tensors, the dispatcher and autograd\": absorbed (unit 58)",
+  "text": "On this Mac, torch.randn(1024).pin_memory() worked and reported is_pinned() == True , but a DataLoader(pin_memory=True) warned and returned unpinned batches measured on Apple M1 Pro .",
+  "label": "depth",
+  "key": "warned and returned ordinary tensors",
+  "where": ""
+ },
+ {
+  "id": 20,
+  "tab": "t-read",
+  "section": "old page \"Tensors, the dispatcher and autograd\": absorbed (unit 206)",
+  "text": "None: the gradients are not that small About 1,600 About 400,000 4.5 Determinism and seeds 4.6 DataLoader workers and pin_memory",
+  "label": "depth",
+  "key": "pinned memory",
+  "where": ""
+ },
+ {
+  "id": 21,
+  "tab": "t-read",
+  "section": "old page \"Tensors, the dispatcher and autograd\": absorbed (unit 215)",
+  "text": "Pinned memory: no effect on this Mac's unified memory Matters: pinned host buffers let host-to-device copies run asynchronously.",
+  "label": "depth",
+  "key": "processor and graphics part share one memory",
+  "where": ""
+ },
+ {
+  "id": 22,
+  "tab": "t-read",
+  "section": "old page \"Tensors, the dispatcher and autograd\": absorbed (unit 230)",
+  "text": "Assuming torch.manual_seed seeds everything It does not seed Python's random or NumPy in the main process (measured in 4.6); DataLoader workers seed all three for you.",
+  "label": "depth",
+  "key": "does not touch Python's random or NumPy",
+  "where": ""
+ },
+ {
+  "id": 23,
+  "tab": "t-read",
+  "section": "old page \"Tensors, the dispatcher and autograd\": absorbed (unit 335)",
+  "text": "30 min Reproducibility (docs 2.14) Seeds, deterministic algorithms, DataLoader workers.",
+  "label": "depth",
+  "key": "Reproducibility",
+  "where": ""
+ },
+ {
+  "id": 24,
+  "tab": "t-read",
+  "section": "old page \"Tensors, the dispatcher and autograd\": absorbed (unit 336)",
+  "text": "15 min torch.utils.data (docs 2.14) Workers, pin_memory, prefetching, samplers.",
+  "label": "depth",
+  "key": "torch.utils.data",
+  "where": ""
+ },
+ {
+  "id": 25,
+  "tab": "t-read",
+  "section": "old page \"Tensors, the dispatcher and autograd\": absorbed (unit 367)",
+  "text": "DataLoader block: spawn, worker seeding quote, two-worker RNG table, main-process seeding, prefetch_factor",
+  "label": "depth",
+  "key": "worker 1 with this number plus 1",
+  "where": ""
+ },
+ {
+  "id": 26,
+  "tab": "t-read",
+  "section": "old root: absorbed (unit 122)",
+  "text": "Seed everything ( torch.manual_seed ), make the data order a function of the step, and turn on torch.use_deterministic_algorithms(True) when you need bit-identical reruns (some GPU kernels are non-deterministic by default).",
+  "label": "depth",
+  "key": "make the data a function of the step",
+  "where": ""
+ },
+ {
+  "id": 27,
+  "tab": "t-read",
+  "section": "old root: absorbed (unit 123)",
+  "text": "The running example's batches are seeded by step number, which is what let the Ecosystem map tab show the same three losses, 3.80137, 3.18793, 3.16783 , from a plain loop, Lightning 2.6.6, the Hugging Face Trainer 5.19.0 and Accelerate 1.15.0 measured on Apple M1 Pro, CPU .",
+  "label": "depth",
+  "key": "3.80137, 3.18793 and 3.16783",
+  "where": ""
+ },
+ {
+  "id": 28,
+  "tab": "t-read",
+  "section": "old root: absorbed (unit 170)",
+  "text": "Symptom Tool Usual fix Out of memory Memory snapshot : torch.cuda.memory._record_memory_history() , run, _dump_snapshot(\"s.pickle\") , open in memory_viz : every allocation over time with the Python line that made it Checkpointing (section 3), smaller micro-batch with accumulation, sharding (section 7), a fused loss Slow, cause unknown torch.profiler.profile(activities=[CPU, CUDA], record_shapes=True, with_stack=True) , trace opened in Perfetto Read the trace: which phase, which kernels, where the GPU idles GPU idle between kernels Profiler trace: gaps on the GPU timeline, CPU busy launching torch.compile , CUDA graphs ( mode=\"reduce-overhead\" ), fused optimizer, bigger batch CPU waits for the GPU every step Profiler: cudaStreamSynchronize or device-to-host copies Remove .item() , .cpu() , printing the loss every step Attention slow or memory-hungry Check which SDPA backend ran (below) Keep inputs eligible for the flash or cuDNN backend, or use FlexAttention Data loading Profiler: gaps before forward DataLoader(num_workers=..., pin_memory=True) , pre-tokenised data Hang across ranks Flight recorder (section 7) Find the rank that called a different collective Attention backends.",
+  "label": "depth",
+  "key": "gaps on the card's line",
+  "where": ""
+ }
+]

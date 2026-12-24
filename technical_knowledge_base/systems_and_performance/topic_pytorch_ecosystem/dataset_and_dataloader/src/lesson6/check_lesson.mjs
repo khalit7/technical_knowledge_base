@@ -1,0 +1,33 @@
+// The lesson's figures in a browser: each animation plays by itself in view, has one list item per step, steps to its end, and stands still under reduced motion; several settings of "Try it" are opened, and its arithmetic gives the counts that real workers gave;
+// no errors, NaN, undefined, empty figures or sideways scroll; text in the drawings at least 11 px, inside the drawing and not overlapping. usage: node lesson6/check_lesson.mjs [folder for screenshots]
+import { createRequire } from 'node:module'; import path from 'node:path'; import fs from 'node:fs'; import { fileURLToPath } from 'node:url';
+const here = path.dirname(fileURLToPath(import.meta.url)), require = createRequire(path.resolve(here, '../../../../../../html_utils/package.json')), puppeteer = require('puppeteer');
+const file = 'file://' + path.resolve(here, '../../index.html'), shots = process.argv[2]; if (shots) fs.mkdirSync(shots, { recursive: true });
+const wait = ms => new Promise(r => setTimeout(r, ms)), problems = [], b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
+for (const [scheme, width, still] of [['light', 1400], ['light', 920], ['dark', 390], ['dark', 390, true]]) {
+  const p = await b.newPage(), tag = `${scheme} ${width}${still ? ' reduced motion' : ''}`, say = t => problems.push(tag + ': ' + t);
+  p.on('pageerror', e => say(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) say(m.text()) });
+  await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: still ? 'reduce' : 'no-preference' }]);
+  await p.goto(file); await wait(400);
+  const audit = async where => { const r = await p.evaluate(() => { const out = [], t = document.getElementById('t-read'); if (/\bNaN\b|\bundefined\b|Infinity/.test(t.innerText + [...t.querySelectorAll('svg')].map(s => s.outerHTML).join(''))) out.push('NaN or undefined'); if (document.documentElement.scrollWidth > innerWidth) out.push('sideways scroll'); if (!document.getElementById('jsErr').hidden) out.push('error box');
+      for (const f of t.querySelectorAll('.dl-fig')) { if (!f.querySelector('svg')) out.push('empty ' + f.id); for (const s of f.querySelectorAll('svg')) { const R = s.getBoundingClientRect(), T = [...s.querySelectorAll('text')].map(x => [x.getBoundingClientRect(), x.textContent, +x.getAttribute('font-size')]);
+        T.forEach(([r, x, z], i) => { if (z < 11) out.push(f.id + ' small text ' + x); if (r.left < R.left - 1 || r.right > R.right + 1 || r.bottom > R.bottom + 2) out.push(f.id + ' text outside: ' + x); T.slice(i + 1).forEach(([q, y]) => { if (Math.min(r.right, q.right) - Math.max(r.left, q.left) > 1 && Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top) > 4) out.push(f.id + ' overlap: ' + x + ' / ' + y) }) }) } }
+      return out }); r.forEach(x => say(where + ': ' + x)) };
+  await audit('at load');
+  if (width === 1400 && (await p.$$eval('#t-read .s3sp', xs => xs.map(x => getComputedStyle(x).display))).some(d => d !== 'grid')) say('a split is not two columns');
+  for (const f of ['a', 'b']) {
+    await p.$eval('#dl-fig-' + f, e => e.scrollIntoView({ block: 'center' })); await wait(700); const t = await p.$eval(`#dl-ctl-${f}-p`, e => e.textContent); if (/Pause/.test(t) === !!still) say(f + (still ? ' moves by itself' : ' did not start'));
+    if (still) continue;
+    const n = await p.$eval(`#dl-ctl-${f}-s`, e => +e.max + 1), li = await p.$$eval(`#dl-sx-${f} li`, e => e.length); if (n !== li) say(`${n} steps, ${li} list items`);
+    for (let i = 0; i < n; i++) { await p.click(`#dl-sx-${f} li:nth-child(${i + 1})`); await wait(450); await audit(f + ' step ' + (i + 1)); if (shots) await (await p.$('#dl-fig-' + f)).screenshot({ path: `${shots}/${f}${i + 1}-${scheme}-${width}.png` }) }
+  }
+  if (!still) {
+    // the loader's scheme: what was counted with real workers, and the exercise's answers
+    const S = await p.evaluate(() => [[0, 10, 50], [1, 10, 50], [2, 10, 50], [3, 10, 50], [3, 20, 50], [4, 20, 50], [3, 10, 20]].map(a => { const r = window.DLS.sim(...a, 100); return [r.ready, r.pages] })), want = [[0, 0], [0, 495], [99, 792], [99, 792]];
+    if (JSON.stringify(S.slice(0, 4)) !== JSON.stringify(want) || S[4][0] > 90 || S[5][0] !== 99 || S[6][0] > 90) say('sim ' + JSON.stringify(S)); if (width === 1400) console.log('sim', JSON.stringify(S));
+    for (const [pg, st, w] of [[2, 200, 8], [40, 10, 8], [40, 10, 0], [20, 50, 3], [10, 20, 3], [10, 50, 1]]) { await p.evaluate((...v) => ['page', 'step', 'work'].forEach((k, i) => { const e = document.getElementById('dl-r-' + k); e.value = v[i]; e.dispatchEvent(new Event('input')) }), pg, st, w); await audit(`try it ${pg} ${st} ${w}`) }
+    if (shots) { await (await p.$('#dl-lab')).screenshot({ path: `${shots}/lab-${scheme}-${width}.png` }); for (const f of await p.$$eval('#t-read .dl-fig', e => e.map(x => x.id).filter(x => !/dl-dr|dl-lab/.test(x)))) await (await p.$('#' + f)).screenshot({ path: `${shots}/${f}-${scheme}-${width}.png` }) }
+  }
+  await p.close();
+}
+await b.close(); [...new Set(problems)].forEach(x => console.log(x)); console.log('problems', new Set(problems).size); process.exit(problems.length ? 1 : 0);

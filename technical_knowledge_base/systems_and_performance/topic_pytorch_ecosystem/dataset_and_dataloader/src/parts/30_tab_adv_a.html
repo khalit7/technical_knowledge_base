@@ -1,0 +1,58 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<h2>Advanced</h2>
+<p>A reference to come back to. Nothing here is needed for the next lesson. Unless a line says otherwise, everything was run or read in the source of PyTorch 2.16.0, with Python 3.13 on Linux.</p>
+<section id="dl-a1">
+<h2><span class="num">A1</span>The settings of DataLoader, in one table</h2>
+<div class="tw"><table class="dl-t"><thead><tr><th>argument</th><th>if you say nothing</th><th>what to know</th></tr></thead><tbody>
+<tr><td><code>batch_size</code></td><td>1</td><td>With <code>None</code> the loader hands out single items, for a dataset that builds whole batches itself.</td></tr>
+<tr><td><code>sampler</code>, <code>batch_sampler</code></td><td>in order, or shuffled</td><td>Your own order of numbers, or of whole lists of numbers. Not together with <code>shuffle=True</code>.</td></tr>
+<tr><td><code>collate_fn</code></td><td>stacks tensors</td><td>The ready-made one also makes a tensor of plain numbers, keeps dicts and tuples and joins what is inside them, and leaves strings as a list.</td></tr>
+<tr><td><code>num_workers</code></td><td>0</td><td>Section 4.</td></tr>
+<tr><td><code>prefetch_factor</code></td><td>2 with workers</td><td>With <code>num_workers=0</code> it is refused with an error.</td></tr>
+<tr><td><code>persistent_workers</code></td><td>False</td><td>Workers live on into the next epoch, and so do their copies of the dataset. They are not seeded again: their generators go on from where they were.</td></tr>
+<tr><td><code>pin_memory</code></td><td>False</td><td>With workers, a thread of your own process does the pinning. (A thread is a second line of work inside one process.) Your own class of batch needs a method <code>pin_memory</code>, or it is passed on as it is. Without a card: "@@PINWARN@@"</td></tr>
+<tr><td><code>timeout</code></td><td>0: wait as long as it takes</td><td>Seconds after which a batch that does not come is an error.</td></tr>
+<tr><td><code>in_order</code></td><td>True</td><td>Batches come in the order in which they were ordered, so one slow batch holds up finished ones behind it. False gives you what is ready first, and an order that differs from run to run.</td></tr>
+<tr><td><code>multiprocessing_context</code></td><td>the system's way</td><td>How workers are started, A3.</td></tr>
+</tbody></table></div>
+</section>
+<section id="dl-a2">
+<h2><span class="num">A2</span>Random numbers that do not depend on the workers</h2>
+<p>This extends sections 6 and 9. If the generator is made from the number of the item, it does not matter who fetches the item, or when:</p>
+<pre class="dl-code">def __getitem__(self, i):
+    gen = torch.Generator().manual_seed(1_000_003 * self.epoch + i)
+    start = torch.randint(100, (), generator=gen).item()
+    ...</pre>
+<p>We ran the shuffled six items of section 6 in this way, with a generator seeded by the item's number. With 0, 1 and 2 workers each item drew the same number. It also makes a run repeatable from the middle: the seed of the order, the epoch and the number of items used say everything. Set <code>epoch</code> before you start the loader, because the workers copy the dataset at that moment. (With <code>persistent_workers=True</code> they would keep the old value.)</p>
+<p><b>Who is seeded with what.</b> At each start of an epoch the loader draws one number (with <code>persistent_workers=True</code> only at the first; so with the same seed the shuffled order is another one from the second epoch on: @@EPOCHS True@@ instead of @@EPOCHS False@@), from <code>generator=</code> if you gave one, otherwise from PyTorch's global generator. Worker k gets PyTorch's and Python's generators seeded with this number plus k, and NumPy's shared one with a number worked out from both. In your own process <code>torch.manual_seed</code> does not touch Python's <code>random</code> or NumPy: seed them yourself.</p>
+</section>
+<section id="dl-a3">
+<h2><span class="num">A3</span>How a worker is started: fork, spawn, forkserver</h2>
+<p>This extends section 5. <b>fork</b> copies the running program, dataset included; that is why the memory is shared at first, and why nothing has to be sent. <b>spawn</b> starts a new Python that imports your file and receives the dataset as bytes (pickled); only torch tensors in it are not copied but put into shared memory. <b>forkserver</b> starts one clean process at the beginning and forks the workers from that.</p>
+<ul>
+<li>On Linux, Python 3.13 uses fork, as we saw here; since Python 3.14 the standard is forkserver. On a Mac and on Windows it is spawn.</li>
+<li>With spawn and forkserver the dataset must be picklable: an open file, a database connection or a lambda in it is an error. Open such things in <code>__getitem__</code> at first use, or in <code>worker_init_fn</code>. With fork, an open file is shared, and so is its reading position, so two workers can disturb each other.</li>
+<li>The counter of section 4 gave the same picture with one spawned worker (0 batches, 495 pages).</li>
+<li>CUDA does not work in a forked process once your program has used the card. The error message names spawn as the way out. The simpler one: leave the card to the main program.</li>
+<li>Each worker sets PyTorch to one thread for calculations, so that many workers do not fight for the cores.</li>
+</ul>
+</section>
+<section id="dl-a4">
+<h2><span class="num">A4</span>Saving the place with a tool</h2>
+<p>Outside PyTorch itself, the package torchdata has a <code>StatefulDataLoader</code> with <code>state_dict()</code> and <code>load_state_dict()</code>, also for streams; there it reads the stream again up to the place, unless the stream has a <code>state_dict</code> of its own. We did not run it; see its {{documentation|https://docs.pytorch.org/data/main/torchdata.stateful_dataloader.html}}.</p>
+<p>Another way needs no saving at all: make the data a function of the step. If the random places of batch k come from a generator seeded with k, any step can be made again by itself. The older pages of this topic did that, and it made one small GPT comparable in a plain loop, Lightning 2.6.6, the Hugging Face Trainer 5.19.0 and Accelerate 1.15.0: all four gave the losses 3.80137, 3.18793 and 3.16783 (Apple M1 Pro, CPU). The price: windows are drawn with repetition, so an "epoch" no longer has a meaning.</p>
+</section>
+<section id="dl-a5">
+<h2><span class="num">A5</span>An older measurement in time, on a Mac</h2>
+<p>From {{Making training fast|n:3c65c17b0d0d810d9e1fdf9ec942c20d}}, with PyTorch 2.14.1 on an Apple M1 Pro. A GPT with 25.4 million parameters, 8 windows a batch, and a dataset that spends 2 ms on each window; so a batch takes at least 16 ms.</p>
+<div class="tw"><table class="dl-t"><thead><tr><th>loader</th><th class="n">waited for the batch</th><th class="n">whole step</th></tr></thead><tbody>
+<tr><td>0 workers</td><td class="n">16.1 ms</td><td class="n">44.5 ms</td></tr>
+<tr><td>1 worker</td><td class="n">0.22 ms</td><td class="n">not noted here</td></tr>
+<tr><td>2 workers</td><td class="n">not noted here</td><td class="n">27.6 ms</td></tr>
+<tr><td>data that costs nothing</td><td class="n">0</td><td class="n">27.1 ms</td></tr>
+</tbody></table></div>
+<p>It agrees with the division of section 4: 16 / 27 is less than 1, so one worker is enough there. Of all the changes tried there, the workers brought the most: 15.9 ms a step, against 9.3 for torch.compile and 7.3 for a fused optimizer. On a faster card a step is shorter, so there is less time to hide the loading behind it, and workers matter more. On that Mac, <code>pin_memory=True</code> had no effect: processor and graphics part share one memory, and the loader warned and returned ordinary tensors.</p>
+<p>The method there is worth keeping: change one thing at a time, measure again, and keep the change only if it helps.</p>
+<p><b>In a trace,</b> the record that a profiler makes of a run (lesson 12), a slow loader looks like this: gaps on the card's line before each forward, and a long <code>__next__</code> of the DataLoader on the processor's line.</p>
+</section>
+</div>
