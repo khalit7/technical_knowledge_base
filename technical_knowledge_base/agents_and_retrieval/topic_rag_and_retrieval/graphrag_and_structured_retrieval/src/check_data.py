@@ -44,7 +44,38 @@ ok(all(r["g"] == e["g"] and r["top"] == [e["top"][k] for k in GR["ba"]["systems"
 # 2. facts
 F = json.load(open(os.path.join(HERE, "facts.json")))
 ok("@@" not in html, "no unfilled @@key@@ in the page")
-missing = [k for k, v in F.items() if k != "pending_runs" and str(v) not in html and "gr-pend" not in str(v)]
+# text-to-SQL moved to lesson 18's Advanced tab (2026-12-24): its numbers must stand there, in these words, with the recorded values
+import html as html_mod  # noqa: E402
+le = open(os.path.join(HERE, "..", "..", "tables_and_text_to_sql", "index.html")).read()
+le = html_mod.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"<(script|style)\b.*?</\1>", " ", le[le.index('id="t-adv"'):le.index('id="t-more"')], flags=re.S)))
+adv = re.sub(r" ([.,:;)?%])", r"\1", re.sub(r"\s+", " ", le))
+R_, S_ = D("sql_runs.json"), D("schema_ret.json")["systems"]
+n_ = lambda x: "{:,}".format(round(x))  # noqa: E731
+at = lambda s, k: " ".join(n_(S_[s][k][q]) for q in ("1", "2", "3", "5", "10"))  # noqa: E731
+one = lambda m, c: "%d (%d) %d" % (R_[m][c]["ex"], R_[m][c]["ex_lenient"], R_[m][c]["runs"])  # noqa: E731
+MOVED = {
+    ("sr_doc",): 'such as "{sr_doc}"',
+    ("sr_bm25_all5",): "by words (BM25) " + at("bm25", "all_gold_at"),
+    ("sr_bgesmall_all5",): "by meaning (bge-small) " + at("bge-small", "all_gold_at"),
+    ("sr_bgesmall_tok5",): "tokens of these tables (bge-small) " + at("bge-small", "tokens_at"),
+    ("sr_bm25_db1", "sr_bgesmall_db1"): "right database for {sr_bm25_db1} questions with BM25 and for {sr_bgesmall_db1} with bge-small",
+    ("sql_all_tok", "sql_own_tok", "sql_tables"): "All {sql_tables} tables took {sql_all_tok} tokens by the count of that time (section 4 counted again: 5,517), the question's own database {sql_own_tok}",
+    ("sql_n", "sql_dbs"): "{sql_n} questions of Spider's development set, five from each of its {sql_dbs} databases",
+    ("sql17b_none", "sql17b_none_runs", "sql4b_none"): "only the question %s " % n_(R_["1.7b"]["none"]["tok_in"]) + one("1.7b", "none") + " " + one("4b", "none"),
+    ("sql17b_all20", "sql17b_all20_tok", "sql4b_all20"): "all 20 databases {sql17b_all20_tok} " + one("1.7b", "all20") + " " + one("4b", "all20"),
+    ("sql17b_retrieved", "sql4b_retrieved"): "found by bge-small %s " % n_(R_["1.7b"]["retrieved"]["tok_in"]) + one("1.7b", "retrieved") + " " + one("4b", "retrieved"),
+    ("sql17b_oracle", "sql4b_oracle"): "own database %s " % n_(R_["1.7b"]["oracle"]["tok_in"]) + one("1.7b", "oracle") + " " + one("4b", "oracle"),
+    ("sql17b_all20_db",): "named the right database for only {sql17b_all20_db} questions, with the five tables for %d; Qwen3-4B for %d and %d" % (R_["1.7b"]["retrieved"]["db_ok"], R_["4b"]["all20"]["db_ok"], R_["4b"]["retrieved"]["db_ok"]),
+    ("sr_bm25_tok5",): "five tables found with BM25 take {sr_bm25_tok5} tokens",
+    ("sql17b_all20_new",): "read only {sql17b_all20_new} new tokens",
+    ("sql_agg", "sql_agg10"): "{sql_agg} of the 100 questions count, add up or the like, and {sql_agg10} of these read more than ten rows",
+}
+lost = [w for w in (t.format(**F) for t in MOVED.values()) if w not in adv]
+ok(not lost, "every text-to-SQL number that moved stands in lesson 18's Advanced tab (%d sentences and rows)" % len(MOVED) + (": missing " + " | ".join(lost) if lost else ""))
+MOVED_KEYS = {k for ks in MOVED for k in ks}
+parts = "".join(open(os.path.join(HERE, "parts", f)).read() for f in sorted(os.listdir(os.path.join(HERE, "parts"))) if f.endswith(".html"))
+MOVED_KEYS -= set(re.findall(r"@@(\w+)@@", parts))  # still quoted here too: checked like every other fact
+missing = [k for k, v in F.items() if k not in MOVED_KEYS and k != "pending_runs" and str(v) not in html and "gr-pend" not in str(v)]
 ok(not missing or all(k.startswith(("pt_", "ptq_", "ent_subset", "sr_bm25_tok", "sr_bm25_all", "sr_bgesmall_tok", "sr_bgesmall_all", "ppr_", "root_", "kz_", "lr_", "nlp_", "sub_", "full_", "sql_", "ex_", "lab_", "ent_", "g17_", "g4_", "x17_", "x4_", "qa", "sql4", "cy4", "lr4", "e40", "e150", "agt_")) for k in missing),
    "facts not quoted in prose are only derived variants (%d unquoted)" % len(missing))
 # 3. independent recomputation

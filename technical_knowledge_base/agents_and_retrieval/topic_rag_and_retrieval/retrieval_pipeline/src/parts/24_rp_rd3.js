@@ -1,4 +1,4 @@
-// ---- Advanced tab, part 3: filters (A6) and the MMR chart (A7)
+// ---- Advanced tab, part 3: filters (A6), the MMR chart (A7) and the place of the evidence (A8)
 (function(){
   const $=id=>document.getElementById(id),D=RP.D,E=RP.esc,f3=RP.f3,pct=RP.pct;
   // 6.2 post-filter arithmetic
@@ -26,7 +26,12 @@
     series.forEach(([n,v,c])=>{b+='<polyline fill="none" stroke="'+c+'" stroke-width="2" points="'+v.map((y,i)=>X(i)+','+Y(y)).join(' ')+'"/>'+v.map((y,i)=>'<circle cx="'+X(i)+'" cy="'+Y(y)+'" r="3" fill="'+c+'"/>').join('')});
     el.innerHTML=RP.svg(w,h,b,'MMR lambda sweep')+'<div class="rp-leg">'+series.map(([n,,c])=>'<span><i style="background:'+c+'"></i>'+n+'</span>').join('')+'</div>'}
   RD.seg($('rp-mmr-ds'),m=>{ms.m=m;mmr()});
-  RD.onRender(()=>{kept();mmr()},'t-adv');RD.onResize(()=>{kept();mmr()},'t-adv');
+  // 8 where the evidence stands in the prompt
+  const PA=(D.prompt_asm||{}).results;
+  function pos(){const el=$('rp-pa-pos');const P=PA&&PA.pos;if(!P)return;
+    const rows=[];[5,10].forEach(k=>['first','middle','last'].forEach(p=>{const v=P['k'+k+'-'+p];if(v)rows.push({name:'k = '+k+', gold '+p,v:v.strict/v.n,color:k===5?'var(--c1)':'var(--c2)'})}));
+    el.innerHTML=RP.bars(rows,1,v=>(100*v).toFixed(1)+'%')+'<p class="small mute">Share strictly right of '+(P['k5-first']||{}).n+' claims; distractors are the reranker\'s highest-ranked non-evidence abstracts. <span class="meas">measured</span></p>'}
+  RD.onRender(()=>{kept();mmr();pos()},'t-adv');RD.onResize(()=>{kept();mmr();pos()},'t-adv');
   // figures inside a closed box are drawn at their real width when the box is opened
   document.querySelectorAll('#t-adv details').forEach(d=>d.addEventListener('toggle',()=>{if(d.open)dispatchEvent(new Event('resize'))}));
 })();

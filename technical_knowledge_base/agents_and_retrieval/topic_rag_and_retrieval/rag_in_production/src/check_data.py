@@ -2,8 +2,9 @@
 usage: python3 check_data.py   (after build_data.py and build.sh)
 1. parts/22_prd_data.js parsed back equals the data files it was made from.
 2. index.html carries that data line verbatim, and no @@key@@ is left unfilled.
-3. Every fact in facts.json appears in the page text, and a sample of facts is recomputed here by separate code.
+3. Every fact in facts.json appears in the page text or, if its section moved to lesson 20, in that lesson's Advanced tab; a sample of facts is recomputed here by separate code.
 4. Privacy patterns are absent from index.html and from every file under src/."""
+import html as html_mod
 import json
 import os
 import re
@@ -52,9 +53,61 @@ ok(F["tt_k5"] == "{:,}".format(round(1000 * 1720 / r["prefill_tps_p50"])), "deri
 ok(emb["f"] == F, "embedded facts equal facts.json")
 ok(line in html, "index.html carries 22_prd_data.js verbatim")
 ok("@@" not in html.replace(line, ""), "no unfilled @@key@@ in index.html")
-text = re.sub(r"<[^>]+>", " ", html.replace(line, ""))
-missing = [k for k, v in F.items() if v not in text]
-ok(not missing, "every fact value appears in the page text (%d facts)" % len(F) + (": missing " + ", ".join(missing) if missing else ""))
+
+
+def plain(h):
+    """visible text: no scripts, no styles, no tags, single spaces, no space before punctuation"""
+    h = html_mod.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"<(script|style)\b.*?</\1>", " ", h, flags=re.S)))
+    return re.sub(r" ([.,:;)?%])", r"\1", re.sub(r"\s+", " ", h))
+
+
+# A7 to A10 and A12 moved to lesson 20's Advanced tab (2026-12-24): a fact that left this page must stand there, in the words below, with the recorded value
+le = open(os.path.join(H, "..", "..", "fast_and_affordable", "index.html")).read()
+adv = plain(le[le.index('id="t-adv"'):le.index('id="t-prdcost"')])
+r1 = lambda span: " to ".join("%.1f" % float(x) for x in span.split(" to "))  # noqa: E731
+r0 = lambda span: " to ".join("%.0f" % float(x) for x in span.split(" to "))  # noqa: E731
+MOVED = {
+    ("e2e_prompt_n", "e2e_ttft_p50"): "reading {e2e_prompt_n} tokens, up to the first word {e2e_ttft_p50} ms",
+    ("e2e_embed_p50", "e2e_search_p50", "e2e_rerank_p50"): "vector of the claim {e2e_embed_p50} ms search by vectors {e2e_search_p50} ms reranking 30 {e2e_rerank_p50} ms",
+    ("e2e_wall_to_first_token_p90", "e2e_gen_total_p50"): "The 90th percentile of the first word was {e2e_wall_to_first_token_p90} ms, and 64 written tokens took {e2e_gen_total_p50} ms",
+    ("tt_k1", "tt_k5", "tt_k10", "tt_k5_n", "tt_k10_n"): "One abstract cost about {tt_k1} ms up to the first word, five ({tt_k5_n} tokens) {tt_k5} ms, ten ({tt_k10_n} tokens) {tt_k10} ms",
+    ("tt17_256", "tt17_8192", "tt17_8192_n", "tt4_256", "tt4_8192"): "after {tt17_256} ms at 256 tokens and after {tt17_8192} ms at {tt17_8192_n}; with Qwen3-4B after {tt4_256} and {tt4_8192} ms",
+    ("e2e_search_p90", "e2e_ttft_p90"): "90th percentiles of {e2e_search_p90} ms for the search and {e2e_ttft_p90} ms for reading",
+    ("pip_answers", "pip_prefill", "pip_decode"): "Over {pip_answers} answers on the same laptop Qwen3-1.7B read {pip_prefill} tokens a second and wrote {pip_decode} (",
+    ("pip_load",): "load average " + r0(F["pip_load"]) + ")",
+    ("dec17", "dec4"): "it wrote {dec17} a second and Qwen3-4B {dec4}",
+    ("e2e_load", "tt_load"): "in the timed requests " + r1(F["e2e_load"]) + ", in the streamed ones " + r1(F["tt_load"]),
+    ("pre_n",): "A prompt of about {pre_n} tokens",
+    ("pre17_first", "pre17_hit"): "waited {pre17_first} ms for the first word, the next four {pre17_hit} ms",
+    ("pre4_first", "pre4_hit"): "With Qwen3-4B it was {pre4_first} and {pre4_hit} ms",
+    ("c_oppshare_90", "c_oppshare_90_mini", "c_oppshare_90_bge", "c_oppshare_90_gte"): "{c_oppshare_90}% with Qwen3-Embedding, {c_oppshare_90_mini}% with MiniLM, {c_oppshare_90_bge}% with bge-small and {c_oppshare_90_gte}% with gte-modernbert",
+    ("c_opp_pairs", "c_same_pairs"): "{c_opp_pairs} pairs with opposite and {c_same_pairs} with equal verdicts",
+    ("rc_ndcg_90", "rc_none"): "was {rc_ndcg_90}, against {rc_none} without a cache",
+    ("rc_hits_90", "rc_worse_90", "rc_better_90"): "{rc_hits_90} were served from it, {rc_worse_90} got a worse list and {rc_better_90} a better one",
+    ("co_month", "co_total"): "That came to {co_total} a question, {co_month} a month",
+    ("co_gen", "co_rerank"): "writing model {co_gen} ({co_gen_share}%), reranking {co_rerank} ({co_rerank_share}%)",
+    ("co_storage_month", "co_init"): "storage {co_storage_month} a month, and {co_init} once",
+    ("rerank_tok", "gen_in_tok", "co_gb"): "the reranker read {rerank_tok} tokens and the writing model {gen_in_tok}; the vectors take {co_gb} GB",
+    ("co_gen_haiku",): "writing would have come to {co_gen_haiku}",
+    ("l4_hour", "l4_month", "be_rerank"): "at {l4_hour} an hour is {l4_month} a month, which at {co_rerank} a question pays off above about {be_rerank} questions",
+    ("dr_sci", "dr_nf", "dr_hp"): "the median was {dr_sci} for SciFact's own claims, {dr_nf} for medical questions from NFCorpus and {dr_hp} for HotpotQA",
+    ("dr_sci_p10", "dr_hp_p90"): "90% of the SciFact claims score above {dr_sci_p10}, 90% of the HotpotQA questions below {dr_hp_p90}",
+    ("ci_base",): "bge-small, nDCG@10 {ci_base}",
+    ("ci_ivf1_ndcg", "ci_ivf1_p10"): "looks into 1 cell {ci_ivf1_ndcg} {ci_ivf1_p10}% of the time with only 10 claims",
+    ("bf_half_new",): "half of the live index {bf_half_new} %.0f%% with only 10 claims" % (100 * D("monitor.json")["ci"]["backfill half done"]["power"]["10"]),
+    ("ci_ivf8_ndcg", "ci_ivf8_p25", "ci_ivf8_p50", "ci_ivf8_p100"): "looks into 8 cells {ci_ivf8_ndcg} {ci_ivf8_p25}% with 25 claims, {ci_ivf8_p50}% with 50, {ci_ivf8_p100}% with 100",
+    ("ci_hnsw16_ndcg", "ci_hnsw16_p300", "ci_hnsw16_changed"): "(efSearch 16) {ci_hnsw16_ndcg} {ci_hnsw16_p300}% with all 300; only {ci_hnsw16_changed} claims",
+    ("ci_nopref_changed", "ci_nopref_ndcg"): "changed {ci_nopref_changed} lists and moved nDCG@10 to {ci_nopref_ndcg}",
+}
+lost = [w for w in (t.format(**F) for t in MOVED.values()) if w not in adv]
+ok(not lost, "every fact that moved stands in lesson 20's Advanced tab (%d sentences)" % len(MOVED) + (": missing " + " | ".join(lost) if lost else ""))
+gone = {k for ks in MOVED for k in ks} | {"tt4_8192_n"}  # the last one: the length of the 4B model's longest prompt, as good as that of the 1.7B model
+parts = "".join(open(os.path.join(H, "parts", f)).read() for f in sorted(os.listdir(os.path.join(H, "parts"))) if f.endswith(".html"))
+used = set(re.findall(r"@@(\w+)@@", parts))
+text = plain(html.replace(line, ""))
+missing = [k for k, v in F.items() if (k in used or k not in gone) and v not in text]
+unused = [k for k in F if k not in used and k not in gone and k not in ("leak_contr_rows", "scan_gbps", "exact_sci_ms")]  # these three are used by the scripts or worded in the text
+ok(not missing and not unused, "every other fact appears in the page text (%d of %d facts)" % (len([k for k in F if k in used or k not in gone]), len(F)) + (": missing " + ", ".join(missing + unused) if missing or unused else ""))
 
 # independent recomputation of a sample of facts
 C = D("cache_scifact.json")["models"]["qwen3-emb-0.6b"]

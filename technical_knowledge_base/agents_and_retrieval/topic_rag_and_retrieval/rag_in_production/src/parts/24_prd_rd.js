@@ -150,4 +150,6 @@ function costBar(){
 }
 const all=()=>{scHist();drift();power();costBar()};
 RD.onRender(all,'t-adv');RD.onResize(all,'t-adv');all();
+// a figure in a closed box has no width until the box opens
+document.querySelectorAll('#t-adv details').forEach(d=>d.addEventListener('toggle',()=>{if(d.open)dispatchEvent(new Event('resize'))}));
 })();

@@ -148,7 +148,7 @@ def rewrite_lab():
 def main():
     D = {"wb": workbench(), "fu": fusion_lab(), "qr": rewrite_lab()}
     # the other files of out/ belong to tables that moved to lessons 9, 11, 12 and 13 (2026-12-24)
-    for name in ("bm25", "bm25_example", "mmr", "qrewrite"):
+    for name in ("bm25", "bm25_example", "parent_child", "mmr", "qrewrite", "prompt_asm"):
         D[name] = rp.load_out(name + ".json")
     for k in ("grid",):
         pass

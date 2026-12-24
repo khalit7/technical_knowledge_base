@@ -20,7 +20,7 @@ html = open(os.path.join(PAGE, "index.html"), encoding="utf-8").read()
 data = open(os.path.join(HERE, "parts", "22_rp_data.js"), encoding="utf-8").read()
 D = json.loads(data[len("window.RPD="):].rstrip().rstrip(";"))
 # 1. embedded = recorded (the dash replacement in make_data.py is the only allowed change)
-for name in ("bm25", "bm25_example", "mmr", "qrewrite"):
+for name in ("bm25", "bm25_example", "parent_child", "mmr", "qrewrite", "prompt_asm"):
     p = os.path.join(HERE, "out", name + ".json")
     if os.path.exists(p):
         rec = json.loads(json.dumps(J(p), ensure_ascii=False).replace("\u2014", "-"))

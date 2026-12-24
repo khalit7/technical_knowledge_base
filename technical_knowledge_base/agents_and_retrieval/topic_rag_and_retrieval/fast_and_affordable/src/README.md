@@ -15,7 +15,7 @@
 - **Against expectation**: reranking six claims together gains nothing; the cascade is slower and no better; a prompt with six solved examples gives fewer right answers (214) than the short prompt (223), which the page does not discuss, since it is not its question.
 - **BANKING77**: 13,083 questions, 60 exact repeats, CC BY 4.0, commit 57ec275d; sha256 of train.csv b06e26ac..., test.csv d12d6e3b.... 100 hits read by the author, an AI model.
 - **Not supported by an independent study**: that live signs (thumbs, asking again, "Unable" rate) predict bad answers. The page says so.
-- **Old material**: sections 7 to 10, 12, part of 1, and three labs of `rag_in_production`, condensed in A1 to A3 and A5 to A7 and the calculator. The latency waterfall and the cache lab are replaced by the figures of sections 1 and 6.
+- **Old material**: sections 7 to 10, 12, part of 1, and three labs of `rag_in_production`, condensed in A1 to A3 and A5 to A7 and the calculator. The latency waterfall and the cache lab are replaced by the figures of sections 1 and 6; both still work in lesson 19's Advanced tab (A7, A8). The rest of the old numbers came to A2, A3, A5 and A6 on 2026-12-24.
 
 ## 2026-12-24, review round 1
 - Added to `count.py`: the range of the long prompt against the short one (section 5), of the contradicted claims with the short answer (section 4), of the 95th percentile when the requests are drawn again (section 2, claims with a shared abstract together), and the time saved by two searches side by side. All other numbers came out as before.

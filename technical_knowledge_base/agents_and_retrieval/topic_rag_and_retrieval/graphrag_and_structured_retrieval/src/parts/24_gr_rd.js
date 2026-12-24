@@ -68,13 +68,10 @@
   (function(){const q=D.qa&&D.qa['1.7b'];if(!q){GRL.pend('gr-qa-pend','Answers from each retriever\'s top 5 with the root agent runs\' single-shot prompt and Qwen3-1.7B (EM and F1 on the 200 questions), next to the root\'s recorded dense single-shot (F1 '+GRL.fmt3(D.agent_root['1.7b']&&D.agent_root['1.7b'].single_k5?D.agent_root['1.7b'].single_k5.f1:NaN)+') and ReAct agent (F1 '+GRL.fmt3(D.agent_root['1.7b']&&D.agent_root['1.7b'].react?D.agent_root['1.7b'].react.f1:NaN)+') runs.','s_qa.py run 1.7b','11 min');return}
     const names={dense:'dense top 5 (root agent runs)',hybrid:'hybrid top 5',expand_title:'expand along title links, top 5',ppr_title_dense:'PPR title links, top 5',ppr_bipartite_pruned:'PPR passages + phrases, top 5',agent:'ReAct agent (root agent runs)'};
     done('gr-qa-pend','<b>Measured</b> <span class="meas">measured</span>, Qwen3-1.7B, 200 questions, HotpotQA official EM and F1:'+tbl(['retrieval','EM','F1','both gold in prompt','prompt tokens'],Object.keys(names).filter(k=>q.agg[k]).map(k=>[names[k],GRL.fmt3(q.agg[k].em),GRL.fmt3(q.agg[k].f1),q.agg[k].both_gold,GRL.fmt(q.agg[k].tok_in)])));})();
-  // text-to-SQL
-  (function(){const s=D.sql_runs;if(!s){GRL.pend('gr-sql-pend','Execution accuracy of Qwen3-1.7B (and 4B) on the 100 questions under four prompts: no schema, all 20 databases dumped, the 5 retrieved tables, and the question\'s own database; with prompt tokens and the share of queries that run at all.','s_sql_run.py run 1.7b','15 min');return}
-    const C={none:'no schema',all20:'all 20 databases',retrieved:'5 retrieved tables',oracle:'own database'};const rows=[];
-    Object.keys(s).forEach(m=>Object.keys(C).forEach(c=>{const r=s[m][c];if(r)rows.push(['Qwen3-'+m.toUpperCase().replace('B','B'),C[c],r.ex+' / '+r.ex_lenient,r.runs,c==='all20'||c==='retrieved'?r.db_ok:'',GRL.fmt(r.tok_in)])}));
-    done('gr-sql-pend','<b>Measured</b> <span class="meas">measured</span>, 100 Spider dev questions:'+tbl(['model','schema in prompt','execution match (strict / columns any order)','queries that ran','right database named','prompt tokens'],rows));})();
   (function(){const c=D.cypher_runs;if(!c){GRL.pend('gr-cy-pend','The 45 concert_singer dev questions answered by the local model as SQL and as Cypher over the same rows in Kùzu: execution accuracy of each.','s_cypher_run.py run 1.7b','3 min');return}
     done('gr-cy-pend','<b>Measured</b> <span class="meas">measured</span>, 45 concert_singer questions:'+tbl(['model','SQL execution match','Cypher execution match','Cypher queries that ran'],Object.keys(c).map(m=>['Qwen3-'+m,c[m].sql.ex+' of 45',c[m].cypher.ex+' of 45',c[m].cypher.runs+' of 45'])));})();
   document.querySelectorAll('#t-adv .gr-pbox').forEach(b=>{if(!b.innerHTML.trim())b.hidden=true});
   RD.tabLinks($('t-adv'));
+  // a figure in a closed box has no width until the box opens
+  document.querySelectorAll('#t-adv details').forEach(d=>d.addEventListener('toggle',()=>{if(d.open)dispatchEvent(new Event('resize'))}));
 })();

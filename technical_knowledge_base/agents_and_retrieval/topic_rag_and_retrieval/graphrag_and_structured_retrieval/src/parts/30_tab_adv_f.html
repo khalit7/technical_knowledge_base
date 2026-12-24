@@ -15,34 +15,10 @@
 </section>
 
 <section id="gr-s10">
-<div class="s3sp"><div class="s3L">
 <h2>A10. Structured retrieval: text-to-SQL</h2>
-<p>When the data is already a table, retrieval should be a query. <dfn>Text-to-SQL</dfn> asks a language model to translate the question into SQL; the database computes the answer exactly, over every row, with joins and aggregates. The model needs the <dfn>schema</dfn> (tables, columns, keys), and <dfn>schema linking</dfn> is where most errors start ("stations" in a question about the <code>stadium</code> table; two databases both with a <code>singer</code> table).</p>
-<p><b>How it is scored.</b> Execution accuracy runs the predicted and the gold query and compares results; <dfn>exact match</dfn> compares the SQL's parsed structure and rejects correct queries written differently. Execution accuracy has the opposite flaw, false positives: a wrong query can return the right rows on a small database by luck. Zhong et al. measured single-database execution accuracy accepting wrong queries 6.5% of the time on average across Spider submissions, up to 9.0%, and proposed test suites of extra databases ({{arXiv 2010.02840, Table 2|https://arxiv.org/abs/2010.02840}}) <span class="pub">published</span>.</p>
-
-</div>
-<div class="s3R"><div class="s3side"><div class="card"><div class="vt">The same method on bigger, messier databases: 86.6% falls to 5.68%</div><div class="rd-svg" id="gr-bench"></div>
-<p class="small mute">DAIL-SQL with GPT-4o, execution accuracy, as re-run by Spider 2.0's authors ({{arXiv 2411.07763 v2, Tables 4 and 5|https://arxiv.org/abs/2411.07763}}) <span class="pub">published</span>. The drop is mostly schema size and dialect, which is a retrieval problem.</p></div></div></div></div>
-<details class="dp"><summary>The benchmarks, dated <span class="mute">(Spider 1.0, BIRD, Spider 2.0, leaderboards)</span></summary><div class="b"><ul class="tight">
-<li><b>Spider 1.0</b> (Yu et al. 2018): 10,181 questions, 5,693 SQL queries over 200 databases in 138 domains; the dev split (used here) is 1,034 questions over 20 databases ({{arXiv 1809.08887 v5|https://arxiv.org/abs/1809.08887}}). The best model at publication reached 12.4% exact match; prompted GPT-4o reaches 85.3 to 86.6% execution accuracy with DIN-SQL or DAIL-SQL in Spider 2.0's re-runs <span class="pub">published</span>. Its databases are small and clean, which is why newer benchmarks moved on.</li>
-<li><b>BIRD</b> (Li et al. 2023): 12,751 questions over 95 databases totalling 33.4 GB, with dirty values and "external knowledge evidence" (a hint such as which column means what). GPT-4 reached 34.88% test execution accuracy without the evidence and 54.89% with it; humans 92.96% ({{arXiv 2305.03111 v3, Table 2|https://arxiv.org/abs/2305.03111}}) <span class="pub">published</span>. The leaderboard's best test score read on 2026-10-14 is 82.95 (GrainSQL, dated 2026-09-26; {{bird-bench.github.io|https://bird-bench.github.io/}}) <span class="pub">leaderboard</span>.</li>
-<li><b>Spider 2.0</b> (Lei et al. 2024): 632 enterprise tasks over BigQuery, Snowflake and local databases with hundreds of columns and dialect details. An o1-preview agent solved 21.36%; DAIL-SQL with GPT-4o, 86.6% on Spider 1.0 and 57.4% on BIRD, solved 5.68% of Spider 2.0-lite <span class="pub">published</span>. The leaderboard's best on Spider 2.0-lite read on 2026-10-14 is 76.23 (dated 2026-07-28; {{spider2-sql.github.io|https://spider2-sql.github.io/}}) <span class="pub">leaderboard</span>.</li>
-</ul></div></details>
-<div class="s3sp"><div class="s3L">
-<h3>Schema retrieval: the retrieval problem inside text-to-SQL</h3>
-<p>A real warehouse has thousands of tables; the prompt holds dozens. So the first step is retrieval again, over table descriptions instead of passages. Measured on @@sql_n@@ Spider dev questions (5 per database, seed 0; <code>s_sql_sample.py</code>), pooling all @@sql_dbs@@ dev databases (@@sql_tables@@ tables) as if the question did not say which: one document per table, "<i>table</i> in <i>database</i>: <i>columns</i>" (e.g. "@@sr_doc@@"), retrieved by BM25 or bge-small (<code>s_schema_ret.py</code>):</p>
-
-<p>At k = 5, bge-small has every needed table for @@sr_bgesmall_all5@@ of 100 questions with @@sr_bgesmall_tok5@@ prompt tokens, against @@sql_all_tok@@ for the full dump; BM25 @@sr_bm25_all5@@ at @@sr_bm25_tok5@@. The top table's database is the right one for @@sr_bm25_db1@@ (BM25) and @@sr_bgesmall_db1@@ (bge-small) of 100. Lexical retrieval is strong here because table and column names are words from the question ("singer", "concert"), the reverse of passage retrieval, where paraphrase favours embeddings.</p>
-</div>
-<div class="s3R"><div class="s3side"><div class="card" id="gr-sr-card"><div class="vt">Five retrieved tables hold everything the query needs for nearly every question</div><div class="gr-chart" id="gr-sr-chart"></div><div class="gr-leg" id="gr-sr-leg"></div>
-<p class="small mute">Questions whose every gold table (parsed from the gold SQL with sqlglot) is in the top k tables, and the CREATE TABLE tokens those k tables add to the prompt <span class="meas">measured</span>. Dumping all 20 databases costs @@sql_all_tok@@ tokens; the question's own database, the standard Spider setting, a median of @@sql_own_tok@@.</p></div></div></div></div>
-<div class="s3sp"><div class="s3L">
-<p><b>Measured end to end</b> with Qwen3-1.7B and Qwen3-4B on the same 100 questions (<code>s_sql_run.py</code>; the result must equal the gold query's rows):</p>
-
-<p>For both models schema retrieval matches the oracle setting (the 4B even gains one) with less than a tenth of the dump's prompt. The dump is cheap to <i>run</i> despite its size: the schema is a shared prefix, so llama-server recomputed only @@sql17b_all20_new@@ tokens per question; the cost of a big schema is accuracy, not time.</p>
-</div>
-<div class="s3R"><div class="s3side"><div class="card"><div class="vt">Retrieved tables match the oracle schema; the full dump is the worst real option</div><div class="rd-svg" id="gr-sqlres"></div>
-<p class="small mute">Correct of 100 by execution, strict column order <span class="meas">measured</span>. Without a schema the model invents table names; with the dump (@@sql17b_all20_tok@@ prompt tokens) the 1.7B named the right database for only @@sql17b_all20_db@@ questions.</p></div></div></div></div>
+<p>When the data is already a table, retrieval should be a query. This subject belongs to lesson 18, {{Text-to-SQL: when the answer is in a table|n:4405c17b0d0d81079535ece4642d39a9}}: how a model writes the query (section 2), what it must be told (3), how the right tables are found (4), repairs and safety (5), queries that run and are wrong (6). This page's measurements on Spider, the history of the public tests, and how often a wrong query passes for right stand in that lesson's Advanced tab, A5, A3 and A1.</p>
+<p>In one line: with five retrieved tables in the prompt Qwen3-1.7B got @@sql17b_retrieved@@ of @@sql_n@@ questions right, with all @@sql_tables@@ tables @@sql17b_all20@@.</p>
+<details class="dp" id="gr-d10"><summary>Try it: one question, four prompts, and the query the model wrote; and three charts <span class="mute">(100 questions of Spider, October 2026)</span></summary><div class="b">
 <div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="sq-card"><div class="vt">One question, four prompts: what the model is shown, and what it wrote</div>
 <div class="ctl"><label>Database <select id="sq-db"></select></label><label>Question <select id="sq-q"></select></label></div>
 <div class="ba-q" id="sq-qt"></div>
@@ -52,14 +28,24 @@
 <div id="sq-body"></div>
 <p class="small mute">100 Spider 1.0 dev questions (5 from each of the 20 dev databases, seed 0). Bars are prompt tokens of schema, to scale; green tables are read by the gold SQL. Below: the gold query and its result.</p>
 <div id="sq-gold"></div></div></div></div><div class="s3L">
-<p>Fig. 5 steps through one question under the four prompts; pick any of the 100 with the two menus.</p>
+<p>Fig. 5 steps through one question under the four prompts; pick any of the @@sql_n@@ with the two menus. <dfn>Schema</dfn>: the tables, their columns and keys. <dfn>Gold SQL</dfn>: the query that people wrote as the answer. A result counts as right when its rows equal those of the gold query.</p>
 <ol class="sx" id="sx-sq">
 <li><b>No schema: the question only.</b> The model must guess every table and column name.</li>
 <li><b>All 20 databases dumped.</b> Everything is there, all @@sql_tables@@ tables, most of them not needed by the question; the model must also pick the database.</li>
 <li><b>5 tables retrieved by bge-small.</b> Only the top 5 of the pooled @@sql_tables@@ tables; green ones are read by the gold SQL. The model must still pick the database.</li>
 <li><b>The question's own database.</b> The standard Spider setting, the oracle: every table of the right database and nothing else.</li>
 </ol>
-<details class="dp"><summary>The measured text-to-SQL table <span class="mute">(both models, four prompts, queries that ran, right database named, prompt tokens)</span></summary><div class="b"><p>1.7B: question alone @@sql17b_none@@ (@@sql17b_none_runs@@ queries even run), all 20 databases @@sql17b_all20@@, 5 retrieved tables @@sql17b_retrieved@@, own database @@sql17b_oracle@@; 4B: @@sql4b_none@@, @@sql4b_all20@@, @@sql4b_retrieved@@ and @@sql4b_oracle@@. Accepting the same rows with columns in another order (Spider's official evaluation does) adds three to five to each.</p><div class="gr-pbox" id="gr-sql-pend"></div></div></details>
-<p><b>Running generated SQL safely.</b> The model writes code that will run against production data: connect with a read-only role, set a statement timeout and a row limit, reject anything but SELECT (parse it; do not regex it), and enforce access with the database's own row-level security rather than with instructions in the prompt ({{Keeping it right|n:3f85c17b0d0d81aa9ba9c0ceac9e28c1}} measures prompt-level access control leaking). How to check SQL a model wrote, as untrusted input, before it runs is on {{SQL: windows, steps and safe writes|n:43f5c17b0d0d81459c1be7dd9b464d7e}}, section 9.</p>
+<p class="small mute">Qwen3-1.7B on an Apple M1 Pro. How many it gets right under each prompt: the last chart below, and lesson 18, A5 in its Advanced tab.</p>
 </div></div>
+<p><b>Chart: one method on three public tests</b> (published in 2024, not run here).</p>
+<div class="card" style="max-width:760px"><div class="vt">The same method on bigger, messier databases: 86.6% falls to 5.68%</div><div class="rd-svg" id="gr-bench"></div>
+<p class="small mute">DAIL-SQL with GPT-4o, execution accuracy, as re-run by Spider 2.0's authors ({{arXiv 2411.07763 v2, Tables 4 and 5|https://arxiv.org/abs/2411.07763}}) <span class="pub">published</span>. The drop is mostly schema size and dialect, which is a retrieval problem.</p></div>
+<p><b>Chart: how often all needed tables are among the first k</b> (October 2026, Apple M1 Pro).</p>
+<div class="card" style="max-width:760px" id="gr-sr-card"><div class="vt">Five retrieved tables hold everything the query needs for nearly every question</div><div class="gr-chart" id="gr-sr-chart"></div><div class="gr-leg" id="gr-sr-leg"></div>
+<p class="small mute">Questions whose every gold table (parsed from the gold SQL with sqlglot) is in the top k tables, and the CREATE TABLE tokens those k tables add to the prompt <span class="meas">measured</span>. Dumping all 20 databases costs @@sql_all_tok@@ tokens; the question's own database, the standard Spider setting, a median of @@sql_own_tok@@.</p></div>
+<p><b>Chart: right queries of 100 under the four prompts, two models</b> (October 2026, Apple M1 Pro).</p>
+<div class="card" style="max-width:760px"><div class="vt">Retrieved tables match the oracle schema; the full dump is the worst real option</div><div class="rd-svg" id="gr-sqlres"></div>
+<p class="small mute">Correct of 100 by execution, strict column order <span class="meas">measured</span>. Without a schema the model invents table names; with the dump (@@sql17b_all20_tok@@ prompt tokens) the 1.7B named the right database for only @@sql17b_all20_db@@ questions.</p></div>
+</div></details>
 </section>
+

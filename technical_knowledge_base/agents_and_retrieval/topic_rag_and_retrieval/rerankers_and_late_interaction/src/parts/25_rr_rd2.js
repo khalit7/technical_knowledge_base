@@ -1,4 +1,4 @@
-// ---- Reading tab (t-adv), part 2: score histograms and reliability, abstention, LLM rerankers, sliding window, PLAID ----
+// ---- Reading tab (t-adv), part 2: score histograms and reliability, abstention, LLM rerankers, sliding window, ColBERT, PLAID ----
 (function(){
   const R=window.RR;if(!R)return;const $=id=>document.getElementById(id),esc=RRL.esc;
   const draws=[];const reg=f=>{draws.push(f);RD.onRender(f,'t-adv')};RD.onResize(()=>draws.forEach(f=>{try{f()}catch(e){window.__jsErr&&window.__jsErr(e.message)}}),'t-adv');
@@ -41,6 +41,13 @@
       s+=RD.t(6,12,st===0?'BM25 order (input)':'after call '+st+' of '+S.windows.length,{fs:12,fill:'var(--ink)'});
       el.innerHTML=RD.svg(W,Hh,s,'sliding window')}
     const a=RD.anim({card:'rr-sw-card',ctl:'rr-sw-ctl',n:steps,ms:4600,draw,list:'sx-sw'});RD.onResize(()=>a.redraw(),'t-adv')})();
+  // ---------- ColBERT as first stage or reranker
+  function cbc(){const el=$('rr-cb-svg'),C=R.colbert_rerank;const col={bm25:'var(--c2)',dense:'var(--c1)',hybrid:'var(--c3)'};
+    const ser=Object.keys(C).map(fs=>({name:'rerank '+RRL.FS[fs],color:col[fs],pts:[[1,C[fs].first_ndcg10,RRL.FS[fs]+' alone']].concat(Object.entries(C[fs].sweep).map(([k,v])=>[+k,v.ndcg10,'MaxSim over '+RRL.FS[fs]+' top '+k+': '+v.ndcg10.toFixed(3)]))}));
+    RRL.chart(el,ser,{xlog:true,x0:1,x1:100,y0:0.66,y1:0.78,xticks:[1,10,20,30,50,100],xfmt:v=>v===1?'alone':String(v),yticks:[0.68,0.7,0.72,0.74,0.76,0.78],yfmt:v=>v.toFixed(2),xlabel:'K (candidates rescored with MaxSim)',ylabel:'nDCG@10',h:240,
+      hlines:[[R.colbert.exhaustive.all32['ndcg@10'],'exhaustive MaxSim '+R.colbert.exhaustive.all32['ndcg@10'].toFixed(3),'var(--c4)']]});
+    el.insertAdjacentHTML('beforeend','<div class="rr-leg">'+ser.map(s=>'<span><i style="background:'+s.color+'"></i>'+s.name+'</span>').join('')+'</div>')}
+  reg(cbc);
   // ---------- PLAID grid
   function plg(){const nb=on('rr-pl-nb'),G=R.plaid[nb];const pr=[...new Set(G.map(g=>g.probe))],fu=[...new Set(G.map(g=>g.full))];
     const cell=(p,f)=>G.find(g=>g.probe===p&&g.full===f);

@@ -1,35 +1,17 @@
 <section id="prd-s8">
 <h2>A8. Caching, and the wrong answers a semantic cache serves</h2>
-<p>Caches can sit at every stage of the read path; the property that matters most is whether a hit can be wrong.</p>
-<div class="tw"><table><thead><tr><th>Cache</th><th>Key</th><th>Saves</th><th>Can a hit be wrong?</th></tr></thead><tbody>
-<tr><td>Query embedding</td><td>model + exact query text</td><td>the embed stage (5.9 to 51 ms per query here)</td><td>no</td></tr>
-<tr><td>Retrieval result</td><td>query (or its vector) + filters + user's groups + index version</td><td>search and reranking</td><td>only if stale, or if the key misses the user's groups</td></tr>
-<tr><td>Answer</td><td>the same, plus the model and prompt version</td><td>everything</td><td>yes when stale; yes if shared across users with different access</td></tr>
-<tr><td>Semantic (answer or result)</td><td>the nearest earlier query above a similarity threshold</td><td>everything, on paraphrases</td><td>yes, by design: it guesses that two different questions deserve the same answer</td></tr>
-<tr><td>Prefix (KV) at the model server</td><td>exact token prefix</td><td>prefill of the shared beginning</td><td>no</td></tr>
-</tbody></table></div>
-<p><b>Invalidation.</b> Put the index version into every result and answer key, so a re-index or model switch invalidates everything at once; tag entries with the source document ids, so a change or deletion (A4) evicts exactly the entries built from it; add a time-to-live so nothing outlives the freshness target. Put the user's access groups (or tenant) into the key: an answer built from HR documents and served to a contractor is a leak through the cache. Semantic caches offered inside model gateways (LiteLLM's Redis, Valkey and Qdrant backends) are configured on {{Gateways and routing|n:3f15c17b0d0d81e4a964c129a3e520ae}}; caches in general and natural false-hit rates on Quora and PAWS pairs on {{Caching|n:3cd5c17b0d0d817ebd6ccadd4750c23a}}, section 12.</p>
+<p>This subject belongs to lesson 20, {{Keeping it fast and affordable|n:4405c17b0d0d816689a2f0b54266bee7}}: storing answers (section 6), the five places for a cache, what belongs into the key, how old entries are thrown out, and this page's replay of October 2026 (A3 in that lesson's Advanced tab). A cache of answers for similar questions is called a <dfn>semantic cache</dfn>. False hits on pairs of questions from Quora and PAWS: {{Caching|n:3cd5c17b0d0d817ebd6ccadd4750c23a}}, section 12. Semantic caches inside gateways: {{Gateways and routing|n:3f15c17b0d0d81e4a964c129a3e520ae}}.</p>
+<p>In one line: of the @@c_hits_95@@ stored answers handed out at a threshold of 0.95, @@c_opp_95@@ had the opposite verdict. A cache of retrieved lists did hardly any harm.</p>
 </section>
-
-<div class="s3sp"><div class="s3L">
 <section id="prd-s8b">
-<p><b>A semantic cache on a RAG workload.</b> SciFact is a hard, realistic test: its annotators wrote many claims in pairs from one cited abstract, one the abstract supports and one it contradicts, often by changing a single word. Among the @@c_n@@ labelled claims (of the 1,109 train and test claims, those whose text matches exactly one query in BEIR's query file; @@rc_n@@ are test claims) there are @@c_opp_pairs@@ opposite-verdict pairs and @@c_same_pairs@@ same-verdict pairs. The claims arrive one by one in id order; each is looked up in a cache holding every earlier claim, keyed on the setup's precomputed query embeddings, and the cached answer is right only if the cached claim has the same verdict on the same abstract <span class="meas">measured here</span>, deterministic.</p>
+<details class="dp" id="prd-d8"><summary>Try it: a semantic cache on SciFact's claims, every threshold and four models <span class="mute">(October 2026)</span></summary><div class="b">
+<div class="s3sp"><div class="s3L">
+<p><b>What is played.</b> The @@c_n@@ claims with a verdict (of 1,109, those whose text matches exactly one query in BEIR's file; @@rc_n@@ are test claims) arrive one by one in the order of their ids. Each is looked up among all earlier claims. If the closest one reaches the threshold, its stored answer is served. That is right only if both claims have the same verdict on the same abstract. The result does not change from run to run.</p>
 <div class="prd"><div class="q">Predict: raise the threshold from 0.90 to 0.95. Does the share of hits that return the opposite verdict fall?</div>
 <div class="opts"><button data-a="0">yes, sharply</button><button data-a="1">a little</button><button data-a="2" data-right>no, it rises</button></div>
 <div class="ans" hidden><span class="verdict"></span>It rises, from @@c_oppshare_90@@% to @@c_oppshare_95@@%: a stricter threshold drops the same-verdict hits, which differ in many words, faster than the near-identical negations (Qwen3-Embedding: same-verdict hits 27 to 9, opposite-verdict 168 to 144). At 0.95, @@c_hits_95@@ of @@c_n@@ claims were served from the cache; @@c_opp_95@@ of those hits returned the opposite verdict and only @@c_same_95@@ the same verdict on the same abstract (the rest cite the same abstract without a verdict, or a different one).</div></div>
-</section>
-</div>
-<div class="s3R"><div class="s3side"><div class="card"><h4>Claims with opposite verdicts are more similar than claims that agree</h4><div id="prd-sc-hist" class="plot"></div><p class="small mute" id="prd-sc-hist-cap"></p>
-<p class="small">Median cosine @@c_opp_med@@ for opposite-verdict pairs, @@c_same_med@@ for same-verdict pairs (Qwen3-Embedding): "positively correlated" and "negatively correlated" differ by one word, two claims with the same verdict usually by many. No threshold separates them.</p></div></div></div></div>
-
-<div class="s3sp"><div class="s3L">
-<section id="prd-s8c">
-<p><b>Kinds of hit</b> in the replay: <b>same verdict</b>: the cached claim shares an evidence abstract with the same label (right); <b>opposite verdict</b>: same abstract, opposite label (wrong); <b>no verdict, same abstract</b>: both cite the same abstract and neither has evidence (arguably right); <b>unrelated</b>: no abstract in common (wrong). At 0.90 the opposite share was @@c_oppshare_90@@% with Qwen3-Embedding, @@c_oppshare_90_mini@@% with MiniLM, @@c_oppshare_90_bge@@% with bge-small, @@c_oppshare_90_gte@@% with gte-modernbert.</p>
-<p><b>Reuse the retrieved list instead of the answer.</b> Same replay, but a hit reuses the cached claim's top 10 abstracts and the generator still reads them (nDCG@10 over the @@rc_n@@ test claims, under the chart).</p>
-<p class="small">At 0.90 the semantic <i>result</i> cache kept nDCG@10 at @@rc_ndcg_90@@ against @@rc_none@@ without a cache (@@rc_hits_90@@ of @@rc_n@@ served from cache; @@rc_worse_90@@ got a worse list, @@rc_better_90@@ a better one): a claim and its negation need the same evidence, and the generator still reads it and decides. A result cache is far safer than an answer cache.</p>
-<details class="dp"><summary>The most similar wrong hits for the selected model <span class="mute">(claims verbatim from SciFact)</span></summary><div class="b" id="prc-ex"></div></details>
-<p class="small mute">SciFact over-represents near-negations because it was built that way; natural traffic has fewer, so the rates are far above what a help desk would see. What transfers: no threshold separates "the same question" from "the same words with the opposite meaning". Script: src/scripts/cache_scifact.py.</p>
-</section>
+<div class="card"><h4>Claims with opposite verdicts are more similar than claims that agree</h4><div id="prd-sc-hist" class="plot"></div><p class="small mute" id="prd-sc-hist-cap"></p>
+<p class="small">Median cosine @@c_opp_med@@ for opposite-verdict pairs, @@c_same_med@@ for same-verdict pairs (Qwen3-Embedding): "positively correlated" and "negatively correlated" differ by one word, two claims with the same verdict usually by many. No threshold separates them.</p></div>
 </div>
 <div class="s3R"><div class="s3side"><div class="card" id="prc-card"><h4>Raising the threshold cuts hits, not the share that is wrong</h4>
 <div class="ctl">
@@ -44,34 +26,26 @@
 <p class="small" style="margin:10px 0 0"><b>Result cache instead:</b> nDCG@10 over the @@rc_n@@ test claims at this threshold</p>
 
 <div class="out" id="prc-rc"></div>
-
-
 </div></div></div></div>
+<section id="prd-s8c">
+<p>Move the threshold and choose the embedding model. The bar and the chart split the hits into <b>four kinds</b>. <b>Same verdict</b>: the cached claim shares an evidence abstract with the same label (right). <b>Opposite verdict</b>: same abstract, opposite label (wrong). <b>No verdict, same abstract</b>: both cite the same abstract and neither has evidence (arguably right). <b>Unrelated</b>: no abstract in common (wrong). The last line of the figure plays the same with a cache that stores the first ten abstracts instead of the answer.</p>
+<details class="dp"><summary>The most similar wrong hits for the selected model <span class="mute">(claims verbatim from SciFact)</span></summary><div class="b" id="prc-ex"></div></details>
+<p class="small mute">Script: src/scripts/cache_scifact.py. SciFact holds many near-negations because it was built that way; a help desk would see far fewer.</p>
+</section>
+</div></details>
+</section>
 
-<div class="s3sp"><div class="s3L">
 <section id="prd-s9">
 <h2>A9. Cost per query</h2>
-<p>A request pays for each stage it uses; the corpus pays once to be embedded, then for what changes, and for storage every month. Spread the monthly costs over the month's queries:</p>
-<div class="fm"><div class="eq">cost = embed + rerank + generate + (re-embedding + storage) &divide; queries</div>
-<dl><dt>embed</dt><dd>query tokens &times; embedding price</dd>
-<dt>rerank</dt><dd>(query tokens &times; K + K &times; chunk tokens) &times; price, Voyage's counting rule (the query is billed once per candidate), or a price per request</dd>
-<dt>generate</dt><dd>uncached input tokens &times; input price + cached prefix tokens &times; cached price + output tokens &times; output price</dd></dl></div>
-<p><b>A worked example</b> (<span class="pub">published</span> list prices, table below): 1 million queries a month over 10 million chunks of 256 tokens; text-embedding-3-small (1,536 dimensions); Voyage rerank-3 on K = 30 candidates (@@rerank_tok@@ tokens per query); gpt-5-mini reading k = 5 chunks plus a cached 300-token system prompt (@@gen_in_tok@@ input tokens, 200 output); vectors at Pinecone's storage price (@@co_gb@@ GB of float32 vectors).</p>
-</section>
-</div>
-<div class="s3R"><div class="s3side"><div class="card"><h4>The hosted reranker costs more than half as much as the model, because it reads 30 passages where the model reads 5</h4>
+<p>This subject belongs to lesson 20, {{Keeping it fast and affordable|n:4405c17b0d0d816689a2f0b54266bee7}}: what stands on the bill (section 3), what can be left out (section 4), and in that lesson's Advanced tab, A5, the whole formula with the library in it, this page's example of October 2026, and when a machine of your own pays.</p>
+<p>In one line: that example came to @@co_total@@ a query, @@co_gen_share@@% for the model that writes and @@co_rerank_share@@% for the reranker, which reads 30 passages where the model reads 5.</p>
+<details class="dp" id="prd-d9"><summary>One chart: what one query costs, part by part <span class="mute">(list prices of 14 October 2026)</span></summary><div class="b">
+<p>The example: a million queries a month over ten million pieces of 256 tokens. The bar is the cost of one query, worked out from the prices, not measured.</p>
+<div class="card" style="max-width:760px"><h4>The hosted reranker costs more than half as much as the model, because it reads 30 passages where the model reads 5</h4>
 <div class="prd-hbar" id="prd-cost-bar"></div><div class="hmleg" id="prd-cost-leg"></div>
-<p class="small">Total <b>@@co_total@@ per query</b>, @@co_month@@ a month: generation @@co_gen@@ (@@co_gen_share@@%), reranking @@co_rerank@@ (@@co_rerank_share@@%), storage @@co_storage_month@@ a month, the first full embedding @@co_init@@ once. The vector database's bill is mostly not in this formula (read units, replicas and minimums are billed separately and depend on the store). Every knob, other models and the self-hosting break-even are in the {{Cost calculator|#t-prdcost}}.</p></div></div></div></div>
-
+<p class="small">Total <b>@@co_total@@ per query</b>, @@co_month@@ a month: generation @@co_gen@@ (@@co_gen_share@@%), reranking @@co_rerank@@ (@@co_rerank_share@@%), storage @@co_storage_month@@ a month, the first full embedding @@co_init@@ once. The vector database's bill is mostly not in this formula (read units, replicas and minimums are billed separately and depend on the store). Every knob, other models and the self-hosting break-even are in the {{Cost calculator|#t-prdcost}}.</p></div>
+</div></details>
+</section>
 <section id="prd-s9b">
-<h4 style="margin:10px 0 0">Prices used, read on 2026-10-14 (vendor list prices; they change)</h4>
-<div class="tw"><table><thead><tr><th>Item</th><th>Price (USD)</th><th>Source</th></tr></thead><tbody>
-<tr><td>OpenAI text-embedding-3-small</td><td>$0.02 per million tokens</td><td><a href="https://developers.openai.com/api/docs/pricing" target="_blank" rel="noopener noreferrer">OpenAI pricing</a></td></tr>
-<tr><td>Voyage rerank-3</td><td>$0.05 per million tokens (query tokens &times; documents + document tokens)</td><td><a href="https://docs.voyageai.com/docs/pricing" target="_blank" rel="noopener noreferrer">Voyage pricing</a></td></tr>
-<tr><td>OpenAI gpt-5-mini</td><td>$0.25 input, $0.025 cached, $2.00 output per million tokens</td><td><a href="https://developers.openai.com/api/docs/pricing" target="_blank" rel="noopener noreferrer">OpenAI pricing</a></td></tr>
-<tr><td>Claude Haiku 5.5 (prompts up to 100k tokens)</td><td>$0.10 input, $0.01 cache hit, $0.50 output per million tokens</td><td><a href="https://platform.claude.com/docs/en/about-claude/pricing" target="_blank" rel="noopener noreferrer">Claude pricing</a></td></tr>
-<tr><td>Pinecone serverless Standard storage</td><td>$0.33 per GB-month ($50 monthly minimum)</td><td><a href="https://www.pinecone.io/pricing/" target="_blank" rel="noopener noreferrer">Pinecone pricing</a></td></tr>
-<tr><td>AWS g6.xlarge (one NVIDIA L4), on demand</td><td>@@l4_hour@@ per hour</td><td><a href="https://instances.vantage.sh/aws/ec2/g6.xlarge" target="_blank" rel="noopener noreferrer">Vantage listing</a></td></tr>
-</tbody></table></div>
-<p><b>Self-host or API.</b> A self-hosted component costs its machines whether or not they are busy; an API costs per call. The break-even is the monthly machine cost divided by the API cost per query. One g6.xlarge is @@l4_month@@ a month; at @@co_rerank@@ per query for the hosted reranker, self-hosting a reranker pays off above about @@be_rerank@@ queries a month, if one L4 can carry the peak load at the latency target (measure it; not run here) and before counting the engineers who run it. For generation the same arithmetic usually favours an API at low volume and a self-hosted open model at high, steady volume; a cheaper hosted model changes the balance too (Claude Haiku 5.5 makes the example's generation @@co_gen_haiku@@).</p>
+<p>Two calculators work with it. The {{Cost calculator|#t-prdcost}} of this page has the list prices of 14 October 2026, with their sources, and starts at that example; lesson 20's has those of 24 December 2026.</p>
 </section>
