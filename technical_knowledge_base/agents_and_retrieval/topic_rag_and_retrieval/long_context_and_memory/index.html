@@ -1,0 +1,804 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Long context and memory: why not put everything into the prompt?</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--ink:#1d2733;--mute:#5f6b7a;--line:#e1e4e9;--soft:#f0f2f5;--acc:#2a62a8;--acc2:#dde8f6;--good:#3f7f56;--bad:#c2703a;--dim:#d3d3d0;--hl:#fff3c4;--open:#1a7f37;--open2:#dcefe0;--closed:#8250df;--closed2:#ece3fb;--c1:#2f6fb5;--c2:#c2703a;--c3:#3f7f56;--c4:#8a5cb8;--c5:#b8983a;--c6:#3a9aa8;--shadow:0 1px 2px rgba(20,35,60,.06),0 8px 24px rgba(20,35,60,.07);--serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif}
+@media (prefers-color-scheme:dark){:root{--bg:#121519;--card:#1a1e24;--ink:#e6e9ee;--mute:#9aa4b2;--line:#2c323b;--soft:#20252c;--acc:#7aaee8;--acc2:#1f334b;--good:#5fae7b;--bad:#e8915c;--dim:#3a3a3a;--hl:#4a4020;--open:#4fbf6a;--open2:#1d3324;--closed:#b48ce0;--closed2:#2e2440;--c1:#6ea8e6;--c2:#e8915c;--c3:#5fae7b;--c4:#b48ce0;--c5:#d9bb5f;--c6:#5fc3d1;--shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.3);color-scheme:dark}}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;font-variant-numeric:tabular-nums}
+.w{max-width:980px;margin:0 auto;padding:28px 20px 56px}
+h1{font-family:var(--serif);font-size:clamp(28px,4.2vw,40px);line-height:1.12;margin:0;letter-spacing:-.005em}.sub{color:var(--mute);font-size:15px;line-height:1.55;max-width:46em;margin:12px 0 18px}
+h2{font-family:var(--serif);font-size:clamp(23px,3vw,29px);margin:64px 0 12px;line-height:1.2}h3{font-size:16px;margin:18px 0 6px}
+p{margin:8px 0}code,.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.88em}sub,sup{line-height:0}
+section>p,section>ul,section>ol{max-width:46em}
+b,strong{font-weight:600}.mute{color:var(--mute)}.small{font-size:12.5px}
+ul,ol{margin:6px 0;padding-left:22px}li{margin:3px 0}
+button,select,input{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:4px 12px}
+button{cursor:pointer}button:hover{border-color:var(--acc)}button.on{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+.an-ctl button,.an-ctl select{border-radius:999px;padding:5px 14px}
+.an-play{background:var(--acc);border-color:var(--acc);color:var(--bg);font-weight:600}
+input[type=range]{padding:0;border:0;background:none;accent-color:var(--acc);width:100%}
+input[type=checkbox]{accent-color:var(--acc)}
+.nav{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom:1px solid var(--line);display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:8px 0;margin:0 0 6px}
+.nav::-webkit-scrollbar{display:none}
+.nav a{font-size:13px;text-decoration:none;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:99px;padding:4px 12px;white-space:nowrap}
+.nav a.cur{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+section{scroll-margin-top:48px}
+.lead{font-size:16px}
+.try{font-size:13px;color:var(--mute);border-left:3px solid var(--acc);padding:2px 0 2px 10px;margin:8px 0 10px}
+.try b{color:var(--ink)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:18px 20px;margin:20px 0;min-width:0}.card h4{font-size:15.5px;line-height:1.35;margin:0 0 8px}
+.co{border-left:4px solid var(--acc);background:var(--acc2);padding:12px 16px;border-radius:0 12px 12px 0;margin:18px 0}
+.co.warn{border-left-color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,var(--bg))}.co.key{border-left-color:var(--good);background:color-mix(in srgb,var(--good) 12%,var(--bg))}
+.co .t{font-weight:600;font-size:14px;margin-bottom:2px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:10px;margin:10px 0}
+.grid>div{min-width:0}
+.sp{border:1px solid var(--line);border-radius:8px;padding:9px 12px;background:var(--bg)}
+.sp .n{font-size:11.5px;color:var(--mute);font-weight:600;letter-spacing:.02em;text-transform:uppercase}
+.sp p{margin:3px 0 0;font-size:13.5px}.sp a{color:var(--acc);text-decoration:none}.sp a:hover{text-decoration:underline}.sp .n a{text-transform:none;font-size:13.5px;letter-spacing:0}.sp .rt{color:var(--mute);font-size:12.5px}#s-more h3{font-size:14px;margin:14px 0 4px}
+.bets{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px}
+.bet{border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--soft)}
+.bet h4{margin:0 0 4px;font-size:14.5px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.chips button{font-size:12.5px;padding:2px 10px;border-radius:99px}
+.band{margin:12px 0 4px;font-size:12px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.03em}
+.labs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr));gap:6px}
+.lab{text-align:left;border-radius:8px;padding:6px 9px;border:1px solid var(--line);background:var(--bg);line-height:1.3;min-width:0}
+.lab .nm{font-weight:600;font-size:13.5px;display:block}.lab .fl{font-size:12px;color:var(--mute);display:block;overflow-wrap:anywhere}
+.lab.o{border-left:4px solid var(--open)}.lab.c{border-left:4px solid var(--closed)}
+.lab.sel{outline:2px solid var(--acc);outline-offset:1px}.lab.dim{opacity:.28}
+.detail{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:10px;background:var(--soft)}
+.detail h3{margin:0 0 2px}.tag{display:inline-block;font-size:11.5px;border-radius:99px;padding:0 8px;margin:2px 4px 2px 0;border:1px solid var(--line);background:var(--bg)}
+.tag.o{color:var(--open);border-color:var(--open)}.tag.c{color:var(--closed);border-color:var(--closed)}
+.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;font-size:13.5px;margin:6px 0}
+.kv dt{color:var(--mute)}.kv dd{margin:0}
+.tw{overflow-x:auto;max-width:100%;margin:8px 0}
+table{border-collapse:collapse;font-size:13px;width:100%}
+th{text-align:left;color:var(--mute);font-weight:500;border-bottom:1px solid var(--line);padding:5px 6px;vertical-align:bottom}
+td{padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+td.num,th.num{text-align:right;white-space:nowrap}
+.fm{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:10px 0;overflow-x:auto}
+.fm .eq{font-family:"Cambria Math","STIX Two Math",Cambria,Georgia,serif;font-size:18px;text-align:center;white-space:nowrap;padding:4px 0 6px}
+.fm dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;margin:4px 0 0;font-size:13px}
+.fm dt{font-family:"Cambria Math",Cambria,Georgia,serif;font-style:italic;text-align:right}.fm dd{margin:0}
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:8px 16px;margin:8px 0}
+.ctl label{font-size:13px;display:block;min-width:0}.ctl label b{font-variant-numeric:tabular-nums}
+.out{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:8px;margin:10px 0}
+.stat{border:0;border-radius:10px;padding:10px 12px;background:var(--soft);min-width:0}
+.stat .k{font-size:12px;color:var(--mute)}.stat .v{font-size:22px;font-weight:600;line-height:1.25;overflow-wrap:anywhere}.stat .d{font-size:12px;color:var(--mute)}
+svg{display:block;max-width:100%;height:auto}
+svg text{font-family:ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}svg text:not([fill]){fill:var(--ink)}
+.ill{font-size:11.5px;color:var(--bad);font-weight:600}
+.bars .row{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,1fr) 5.2em;gap:8px;align-items:center;font-size:12.5px;margin:3px 0}
+.bars .row .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bars .track{height:14px;background:var(--soft);border-radius:3px;position:relative;overflow:hidden}
+.bars .fill{position:absolute;left:0;top:0;bottom:0;border-radius:3px}
+.bars .val{text-align:right;font-variant-numeric:tabular-nums}
+.bars .row.hl .nm{font-weight:600}
+.mist{border:1px solid var(--line);border-radius:8px;margin:6px 0;overflow:hidden}
+.mist summary{cursor:pointer;padding:7px 12px;font-size:14px;list-style:none}
+.mist summary::-webkit-details-marker{display:none}
+.mist summary:before{content:"+";display:inline-block;width:1.2em;color:var(--acc);font-weight:600}
+.mist[open] summary:before{content:"\2212"}
+.mist .b{padding:0 12px 9px 30px;font-size:13.5px}
+.split{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 10px;align-items:center;margin:8px 0;font-size:13px}.sb{display:flex;height:24px;border-radius:4px;overflow:hidden}.sb span{display:flex;align-items:center;padding:0 6px;color:var(--bg);font-size:12.5px;white-space:nowrap;overflow:hidden}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:14px 0 4px;overflow-x:auto;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
+.tabs button{font:inherit;font-size:15px;border-radius:0;background:none;border:0;border-bottom:2px solid transparent;color:var(--mute);padding:9px 14px;cursor:pointer;white-space:nowrap;margin-bottom:-1px}
+.tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--acc);font-weight:600}
+.tabs button:hover{color:var(--ink)}
+.tabs{flex-wrap:wrap}.tabsep{align-self:center;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--mute);border-left:1px solid var(--line);padding:0 4px 0 10px;margin-left:6px}
+.tabs button.deep{font-style:italic}
+.deepnote{border:1px dashed var(--line);border-radius:8px;padding:8px 12px;margin:10px 0;font-size:13px;color:var(--mute)}.deepnote b{color:var(--ink)}
+.tab[hidden]{display:none}
+.seg{display:inline-flex;flex-wrap:wrap;max-width:100%;border:1px solid var(--line);border-radius:20px;background:var(--soft);padding:3px;gap:2px;margin:6px 0}.seg button{font:inherit;font-size:13px;background:transparent;color:var(--mute);border:0;border-radius:999px;padding:5px 13px;cursor:pointer}.seg button.on{background:var(--card);color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(20,35,60,.15)}
+.hmwrap{overflow-x:auto;margin:8px 0;border:1px solid var(--line);border-radius:8px}
+table.hm{border-collapse:collapse;font-size:12.5px;min-width:720px;width:100%}
+table.hm th,table.hm td{border-bottom:1px solid var(--line);padding:5px 6px;text-align:center}
+table.hm thead th{font-weight:600;vertical-align:bottom;background:var(--soft)}table.hm thead th small,table.hm th.mh small{display:block;font-weight:400;color:var(--mute);font-size:11px}
+table.hm th.mh{text-align:left;position:sticky;left:0;background:var(--bg);z-index:1;min-width:9.5em}table.hm thead th.mh{background:var(--soft)}
+table.hm td.v{cursor:pointer;font-variant-numeric:tabular-nums;font-weight:600}table.hm td.v.on{outline:2px solid var(--ink);outline-offset:-2px}
+table.hm td.na{color:var(--dim)}table.hm sup{font-size:9px;margin-left:1px}
+.hmleg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--mute)}
+.q{color:var(--mute);font-size:12.5px}.mute{color:var(--mute)}ul.tight{margin:4px 0;padding-left:20px}ul.tight li{margin:3px 0;font-size:14px}
+.chk{font-size:13px;margin:0 10px 0 4px;white-space:nowrap}.plot{margin:8px 0;overflow:hidden}.small{font-size:13px}.hmleg span{display:inline-flex;align-items:center}.hmleg svg{display:inline-block;margin-right:4px}
+.foot{margin-top:30px;font-size:12.5px;color:var(--mute);border-top:1px solid var(--line);padding-top:10px}
+a{color:var(--acc)}a:visited{color:var(--acc)}
+.an-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:10px 0}.an-ctl input[type=range]{flex:1 1 120px;width:auto;min-width:0}
+.an-cap{background:var(--soft);border-left:4px solid var(--acc);border-radius:0 10px 10px 0;padding:10px 14px;margin:8px 0;font-size:14.5px}
+figure.ph{margin:20px 0}figure.ph img{display:block;width:100%;height:auto;border-radius:10px}figure.ph figcaption{font-size:13px;color:var(--mute);margin-top:8px;line-height:1.5}
+figure.ph.side{float:right;width:min(380px,40%);margin:6px 0 14px 26px}section{display:flow-root}.card,details,.tw,.fm{clear:both}.co{display:flow-root}
+@media (max-width:700px){figure.ph.side{float:none;width:auto;margin:16px 0}}
+/* eased steps: RD.anim adds rd-fwd to the card when the step moves forward; marks drawn with class rd-new ease in, rd-gone fade out, and the caption fades in */
+.rd-fwd .rd-new{animation:rdIn .5s cubic-bezier(.2,.7,.2,1) both;transform-box:fill-box;transform-origin:center}
+.rd-fwd .rd-gone{animation:rdGone .6s ease-out both}
+.rd-fade{animation:rdFade .35s ease-out both}
+@keyframes rdIn{from{opacity:0;transform:translateY(-8px) scale(.85)}}
+@keyframes rdGone{from{opacity:.25}}
+@keyframes rdFade{from{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.rd-fwd .rd-new,.rd-fwd .rd-gone,.rd-fade{animation:none}}
+@media (max-width:520px){body{font-size:15px}h1{font-size:26px}h2{margin-top:48px}.w{padding:20px 14px 40px}.card{padding:14px;border-radius:12px}.seg button{padding:5px 10px}code{overflow-wrap:anywhere}math[display=block]{display:block math;max-width:100%;overflow-x:auto;overflow-y:hidden}.fm .eq{font-size:15px}.bars .row{grid-template-columns:minmax(0,8.6em) minmax(0,1fr) 4.4em;font-size:12px}.bars .row .nm{white-space:normal;line-height:1.2}}
+</style><script id="kb-buddy">
+// ---- AI buddy loader: the small script every page carries (apply_buddy.py writes it as the marked kb-buddy block in the head part) ----
+// It loads the buddy (html_utils/kb_buddy.js, one shared file) on every page once the page has loaded. The buddy's toolbar is all it adds:
+// without a Claude key or a GitHub token, the toolbar's Claude and sync buttons say so and open the field to add it.
+// Where it is: on the site, build_site.py writes data-src (the site root's kb_buddy.js, with a version stamp); opened from the repo,
+// the path to html_utils/kb_buddy.js is worked out from the folder technical_knowledge_base in the page's own address.
+// No literal closing-head or opening-body tag may appear in this file: build_site.py inserts its bar at the first of each.
+(function(){
+  if (window.__kbBuddyLoader) return; window.__kbBuddyLoader = 1;
+  // keep WebGL drawing buffers readable, so the buddy can capture a 3D view between frames; this must run before the page's own scripts
+  try { var gc = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function(t, o){ if (/webgl/i.test(String(t))) o = Object.assign({}, o, {preserveDrawingBuffer:true}); return gc.call(this, t, o) } } catch(e) {}
+  var me = document.currentScript, src = me && me.getAttribute('data-src');
+  if (!src) { var h = location.href.split('#')[0], i = h.lastIndexOf('/technical_knowledge_base/'); src = i < 0 ? null : h.slice(0, i + 1) + 'html_utils/kb_buddy.js' }
+  function load(){ if (!src) return; var tag = document.createElement('script'); tag.src = src; tag.async = true; document.head.appendChild(tag) }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', load); else load();
+})();
+</script><!--/kb-buddy-->
+</head><body><div class="w">
+<style id="kb-split">
+/* The split layout (standing rule, 2026-11-06): a section with a visual is two columns, the explanation on the left and the visual on the right,
+   sticky while its section is read; a section without a visual is full width. Below 1100 px the visual sits at the top of its section
+   (a stage stays under the section nav while its steps are read; a figure card scrolls with the text). Classes are prefixed s3 to avoid page classes. */
+.s3sp{position:relative;margin-top:8px}
+.s3R{display:contents}
+.stg{position:sticky;top:50px;z-index:3;height:min(44vh,330px);min-height:250px;margin:6px 0 16px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);display:flex;flex-direction:column;overflow:hidden}
+.stg-top{display:flex;justify-content:space-between;gap:10px;padding:8px 12px 0;font:11.5px/1.3 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.stg-top span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.stg-top span:last-child{white-space:nowrap}
+.stg-cv{position:relative;flex:1;min-height:0}
+.stg canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:pan-y;cursor:grab}.stg canvas.dr{cursor:grabbing}
+.stg-rv{position:absolute;right:8px;top:4px;font-size:12px;padding:2px 10px;border-radius:999px}
+.stg-hint{position:absolute;right:10px;bottom:4px;font:11px ui-monospace,Menlo,monospace;color:var(--mute);pointer-events:none;letter-spacing:.04em}
+.stg-bar{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;padding:6px 10px 8px;border-top:1px solid var(--line);margin:0}
+.stg .stg-bar.an-ctl{flex-wrap:nowrap}.stg .stg-bar button{padding:4px 11px;font-size:13px;white-space:nowrap}.stg .stg-bar input.stg-r{flex:1 1 40px;min-width:30px}.stg .stg-bar select{font-size:12.5px;padding:3px 6px}
+/* the step list: the explanation of the animation, one item per step; the current step is marked, a click jumps to it */
+ol.sx{list-style:none;counter-reset:sx;padding:0;margin:12px 0 18px;max-width:46em}
+ol.sx>li{counter-increment:sx;position:relative;padding:8px 12px 8px 40px;margin:0 0 4px;border-radius:10px;border-left:3px solid transparent;cursor:pointer;color:var(--mute);transition:background .25s,color .25s,border-color .25s}
+ol.sx>li::before{content:counter(sx);position:absolute;left:10px;top:9px;width:21px;height:21px;border-radius:50%;border:1px solid var(--line);background:var(--card);font:600 12px/19px ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;text-align:center;color:var(--mute)}
+ol.sx>li b{color:var(--ink)}
+ol.sx>li.done{color:var(--ink)}ol.sx>li.done::before{background:var(--soft)}
+ol.sx>li.on{background:var(--card);color:var(--ink);border-left-color:var(--acc);box-shadow:var(--shadow)}ol.sx>li.on::before{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+ol.sx>li:hover{background:var(--soft)}ol.sx>li.on:hover{background:var(--card)}
+ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.sxh{font-size:12px;color:var(--mute);letter-spacing:.06em;text-transform:uppercase;margin:16px 0 0}
+.s3chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 4px}.s3chips button{border-radius:999px;padding:3px 12px;font-size:13.5px}
+.s3chips button.on{background:var(--c2);border-color:var(--c2);color:var(--bg)}
+.s3q{color:var(--c2);font-weight:600}.s3k{color:var(--c6);font-weight:600}.s3v{color:var(--c4);font-weight:600}
+/* a compact 2D animation card (about 320 px tall or less on a phone) that should stay in view while its step list is read: put it first in .s3R with class s3stick */
+@media (max-width:1099px){.s3stick{position:sticky;top:50px;z-index:3}}
+.s3side .card{margin-top:6px}
+@media (min-width:1100px){
+  .w:has(.tab:not([hidden]) .s3sp){max-width:1380px}
+  /* text outside a split keeps a readable line length on the widened page (2026-11-06) */
+  .w:has(.tab:not([hidden]) .s3sp) .tab :is(p,ul,ol,dl,blockquote):not(.s3sp *):not(.card *):not(td *):not(th *):not(li *):not(.stat *){max-width:52em}
+  .s3sp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);column-gap:40px;align-items:stretch}
+  .s3L{grid-column:1;grid-row:1;min-width:0}
+  .s3R{display:block;grid-column:2;grid-row:1;min-width:0}
+  .stg{top:58px;height:min(calc(100vh - 80px),660px);margin:20px 0 0}
+  .s3side{position:sticky;top:58px;margin-top:20px}
+  .s3L section>h2:first-child{margin-top:44px}
+}
+@media (max-width:520px){.stg{top:50px;height:min(52vh,400px);min-height:270px;border-radius:12px}.stg-bar{gap:4px;padding:5px 6px 6px}.stg .stg-bar button{padding:4px 9px}.stg .stg-bar select{padding:3px 4px}.stg-hint{display:none}ol.sx>li{padding:7px 10px 7px 36px}ol.sx>li::before{left:7px}}
+</style>
+<style id="lm-css">
+/* this lesson's own classes: the text boxes are those of the databases course's lesson 4 (sm- in lesson 3) */
+.lm-place{margin:6px 0 0;font-weight:600;color:var(--c1);font-size:15px}
+.w h2 .num{color:var(--mute);font-weight:500;margin-right:6px}
+.lm-def{background:var(--soft);border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:0 10px 10px 0;padding:8px 14px;margin:6px 0 14px;max-width:46em}
+nav.lm-core{margin:10px 0 14px;max-width:46em}nav.lm-core ol{margin:4px 0 0;padding-left:1.6em}nav.lm-core a{color:inherit}
+.lm-chk{border:1px dashed var(--acc);border-radius:10px;padding:8px 14px;margin:14px 0;max-width:46em;font-size:15px}
+.lm-why{border:1px dashed var(--line);border-radius:10px;padding:6px 14px;margin:12px 0;max-width:46em;font-size:15px}
+.lm-chk summary,.lm-why>summary,.lm-qa summary{cursor:pointer;color:var(--acc);font-weight:600;font-size:14px}
+.lm-chk details{margin-top:6px}
+.lm-recap{border-left:4px solid var(--good);background:var(--soft);border-radius:0 10px 10px 0;padding:8px 14px;margin:16px 0;max-width:46em}
+.lm-recap>.k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--good);font-weight:700}.lm-recap p{margin:4px 0}
+.lm-slogan{font-family:var(--serif);font-size:19px;font-style:italic;margin:14px 0;padding:4px 0 4px 14px;border-left:3px solid var(--acc);max-width:40em}
+pre.lm-code{background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px;overflow-x:auto;font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:10px 0;max-width:64em}
+pre.lm-code .c{color:var(--mute)}pre.lm-out{border-left:4px solid var(--good)}
+.lm-src{font-size:12.5px;color:var(--mute);margin:10px 0 0;max-width:52em}
+table.lm-t{font-size:14px;max-width:52em;margin:10px 0}table.lm-t td,table.lm-t th{padding:6px 9px}table.lm-t .n{text-align:right;white-space:nowrap}table.lm-t tr.on td{background:var(--hl)}
+.s3sp .lm-t{max-width:100%}
+.lm-ttl{font-weight:600;font-size:15px;line-height:1.35;margin:0 0 8px}.lm-cap{font-size:13.5px;line-height:1.5;color:var(--mute);margin:10px 0 0}.lm-fig{min-width:0}.lm-fig+.lm-fig{margin-top:12px}.lm-cap+.lm-fig{margin-top:18px}
+.an-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:10px 0 0}.an-ctl input[type=range]{flex:1 1 110px;width:auto;min-width:0}.an-ctl select{padding:3px 6px}.an-play{min-width:6.4em}
+.rd-fwd .rd-new{animation:swIn .5s cubic-bezier(.2,.7,.2,1) both}@keyframes swIn{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.rd-fwd .rd-new{animation:none}}
+@media (max-width:520px){table.lm-t{font-size:13px}table.lm-t td,table.lm-t th{padding:5px 6px}}
+.lm-qa{border-bottom:1px solid var(--line);padding:8px 0;max-width:52em}.lm-qa summary{font-size:15px;color:var(--ink)}
+.lm-t code,li code,p code{overflow-wrap:anywhere}
+.lm-calc{font-size:17px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14.5px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin:10px 0;max-width:46em;line-height:1.7}
+#t-read .seg{margin:0 0 10px}
+.lm-mk{background:color-mix(in srgb,var(--c5) 34%,var(--card));border-radius:3px;padding:0 3px}.lm-nm{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.88em;font-weight:600}
+.lm-wg{display:grid;grid-template-columns:auto minmax(0,1fr) 3.4em;gap:6px 10px;align-items:center;font-size:14px;margin:8px 0}.lm-wg input{width:100%;padding:0}
+table.lm-t td:first-child{min-width:8.5em}table.lm-t th{white-space:normal}table.lm-t.kv td:first-child{min-width:0}
+.lm-ex{border-left:4px solid var(--line);padding:6px 14px;margin:10px 0}.lm-ex p{margin:4px 0}
+.lm-bars{display:grid;gap:7px;font-size:13.5px}.lm-bars>div{display:grid;grid-template-columns:var(--g,96px) minmax(0,1fr) 48px;gap:8px;align-items:center}.lm-bars .t{height:12px;border-radius:6px;background:var(--soft);overflow:hidden}.lm-bars .t i{display:block;height:100%;border-radius:6px;background:var(--c1)}.lm-bars .v{text-align:right;font-variant-numeric:tabular-nums}.lm-bars .wide{grid-template-columns:minmax(0,1fr) 48px}.lm-bars .wide .t{grid-column:1/3}
+.lm-sq{display:flex;flex-wrap:wrap;gap:3px}.lm-sq i{width:11px;height:11px;border-radius:2px;display:block}
+table.lm-t th.n{white-space:normal}
+@media (max-width:520px){table.lm-t td:first-child{min-width:5.5em}}
+</style>
+
+<style>
+.lm-hb{display:grid;gap:6px;font-size:13.5px;margin-top:5px}.lm-hb>div{display:grid;grid-template-columns:var(--g,74px) minmax(0,1fr) 34px auto;gap:8px;align-items:center}.lm-hb .t{height:13px;border-radius:6px;background:var(--soft);overflow:hidden}.lm-hb .t i{display:block;height:100%;border-radius:6px}.lm-hb .v{text-align:right;font-weight:650;font-variant-numeric:tabular-nums}.lm-hb .u{color:var(--mute);font-size:12.5px;min-width:5.6em;text-align:right}
+.lm-ev{background:color-mix(in srgb,var(--good) 24%,var(--card));border-bottom:2px solid var(--good)}
+.lm-txt{font-size:14px;line-height:1.55}.lm-txt p{margin:0;padding:8px 12px;border-left:4px solid var(--c1);background:color-mix(in srgb,var(--c1) 8%,var(--card))}.lm-txt p+p{border-left-color:var(--c5);background:color-mix(in srgb,var(--c5) 10%,var(--card));border-top:3px solid var(--bad)}
+.lm-bd{font:600 12px/1.4 ui-monospace,Menlo,Consolas,monospace;color:var(--mute)}
+.lm-rec{border:1px solid var(--line);border-radius:10px;overflow:hidden;font-size:14px}.lm-rec>div{display:grid;grid-template-columns:104px minmax(0,1fr);gap:10px;padding:8px 12px;border-top:1px solid var(--line)}.lm-rec>div:first-child{border-top:0}.lm-rec .k{color:var(--mute);font-weight:600}
+.lm-nest{border:2px solid var(--c5);border-radius:10px;padding:10px 14px;font-size:14px;line-height:1.55}
+</style>
+<style>
+.lm-hb>div{grid-template-columns:var(--g,74px) minmax(0,1fr) 34px auto}
+.lm-mem{border:1px solid var(--line);border-left:4px solid var(--line);border-radius:8px;padding:7px 11px;margin:7px 0;font-size:14px;line-height:1.5}.lm-mem .k{color:var(--mute);font-size:12.5px;font-weight:600;margin-right:4px}.lm-mem.on{background:var(--soft)}
+.lm-cg{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) 5.4em;gap:6px 10px;align-items:center;font-size:14px;margin:8px 0}.lm-cg output{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+</style>
+<style>#lm-mf{min-height:246px}@media (max-width:520px){#lm-mf{min-height:348px}}</style>
+<style>#lm-mr .lm-hb>div{grid-template-columns:var(--g) minmax(0,1fr) 34px 6.9em}@media (max-width:520px){#lm-mr .lm-hb{--g:112px!important}}</style>
+<h1>Long context and memory: why not put everything into the prompt?</h1>
+<p class="lm-place">Lesson 16 of the course on retrieval and RAG</p>
+<div class="sub">A prompt can now hold whole books. Does that make searching pointless? wren answers the same claims from three passages and from a whole library, and we count right answers, seconds and dollars. Then the other side: a conversation longer than any window, and what an assistant can still find in it. December 2026. Reading: 22 min, plus 3 in closed boxes; Advanced: 8 min. Child of <a href="https://app.notion.com/p/3c65c17b0d0d81b89145c37dfe8a3b0b" target="_blank" rel="noopener noreferrer">Topic: rag-and-retrieval</a>.</div>
+<div class="tabs" role="tablist" id="tabs">
+<button role="tab" data-t="t-read" aria-selected="true">Reading</button><button role="tab" data-t="t-adv" aria-selected="false">Advanced</button><button role="tab" data-t="t-more" aria-selected="false">Further reading</button>
+</div>
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="lm-nav">
+<a href="#lm-start">Start</a><a href="#lm-win">1 The window</a><a href="#lm-need">2 The needle test</a><a href="#lm-pos">3 Position</a><a href="#lm-near">4 Near misses</a><a href="#lm-vs">5 Search or everything</a><a href="#lm-mid">6 The middle way</a><a href="#lm-mem">7 Memory as search</a><a href="#lm-do">Which one when</a><a href="#lm-end">Summary</a>
+</nav>
+<div class="s3sp"><div class="s3L">
+<section id="lm-start">
+<h2>If everything fits into the prompt, why search?</h2>
+<p><b>Where we are.</b> For fifteen lessons a search has picked a few passages, and wren, our language model, has answered from those. Whatever the search missed, wren never saw. In lesson 14 wren could search again; in lesson 15 a model was trained to do it well.</p>
+<p><b>The problem.</b> All of this work exists because a prompt is short. But prompts have grown. The large models of Claude now take 1 million <b>tokens</b> (pieces of words; a page of a book is about 500). wren's whole library, 5,183 abstracts, has 1.7 million. A smaller one would simply fit. So:</p>
+<p class="lm-slogan">Why not put everything into the prompt and drop the search?</p>
+<p>And the question has a second half. An assistant that talks with you for months fills any window in the end. What does it still know about the first week?</p>
+<p><b>At the end you can</b> say for a given library whether to search or to send it whole, work out the bill for both, and explain what an assistant's "memory" is and how it goes wrong.</p>
+<nav class="lm-core" aria-label="This lesson's core ideas"><b>This lesson's 7 core ideas:</b>
+<ol><li><a href="#lm-win">The context window</a></li><li><a href="#lm-need">The needle test</a></li><li><a href="#lm-pos">Position</a></li><li><a href="#lm-near">Near misses</a></li><li><a href="#lm-vs">Search against everything</a></li><li><a href="#lm-mid">The middle way</a></li><li><a href="#lm-mem">Memory as search</a></li></ol></nav>
+<p class="small">You need: <a href="https://app.notion.com/p/3c65c17b0d0d81b89145c37dfe8a3b0b" target="_blank" rel="noopener noreferrer">lesson 0</a> (wren and its library) and <a href="https://app.notion.com/p/3c65c17b0d0d819899fde889e1e8b782" target="_blank" rel="noopener noreferrer">lesson 7</a> (the merged list). Closed boxes are optional.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="lm-ttl">One claim, two prompts</div>
+<div class="lm-fig" id="lm-two"></div>
+<p class="lm-cap">One square is 100 tokens. Above: what a search hands over. Below: a small library, sent whole. Section 1 asks wren both ways.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="lm-win">
+<h2><span class="num">1</span>The context window: what does it hold, and for how long?</h2>
+<p class="lm-def"><b>Context window</b>: the largest number of tokens a model can take in one call, prompt and answer together.</p>
+<p>wren's is 32,768 tokens as we run it. That holds about 90 abstracts, not 5,183. So we make a small library of 80 and check one claim against it, twice:</p>
+<p class="lm-slogan">Obesity is determined solely by environmental factors.</p>
+<p>The library contradicts it: 5 of the 80 abstracts are <b>marked</b> for this claim (the claim's authors cite them), among them studies of twins and of adopted children. The search is lesson 7's merged list, by words and by meaning, without the reranker of <a href="https://app.notion.com/p/3f85c17b0d0d813fba53fc883f8a2c8f" target="_blank" rel="noopener noreferrer">lesson 8</a>: every way in this lesson uses the same kind of list, so the comparison is fair. wren gets its first three.</p>
+<div class="tw"><table class="lm-t"><thead><tr><th></th><th>three passages</th><th>everything: 80 abstracts</th></tr></thead><tbody>
+<tr><td>wren answers</td><td>"<b>Contradicted</b>, based on passage 1. Passage 1 indicates that genetic influences have an important role in determining human fatness in adults ..."</td><td>"<b>Unable to answer</b> based on given passages. The passages discuss genetic and environmental factors contributing to obesity, but do not state that obesity is determined solely by environmental factors."</td></tr>
+<tr><td>tokens in the prompt</td><td>814</td><td>28,286</td></tr>
+<tr><td>seconds for the answer</td><td>0.43</td><td>2.96</td></tr>
+<tr><td>price of the prompt</td><td>$0.0016</td><td>$0.057</td></tr></tbody></table></div>
+<p>Everything cost 35 times as many tokens, and the answer got worse: wren had all five studies in front of it and did not use them. We chose this claim because it goes wrong; sections 2 to 5 count how often.</p>
+<p class="lm-src">Seconds: one request at a time on an RTX 5090, nothing stored, middle of five runs. Price: the prompt in wren's tokens (Claude makes about 1.6 times as many) at $2 a million, the price of Claude Sonnet 5.6 on 24 December 2026; wren itself runs on our own card. The other card of the machine was busy meanwhile, so the times may be a little long.</p>
+<p><b>The window is not a memory.</b> A model keeps nothing between two calls. When you ask a second question, the program sends the library, the first question, the first answer and the new question, all again. What the model "remembers" of a chat is what is sent. So the window's price is paid <b>at every turn</b>:</p>
+<ol class="sx" id="sx-lmt">
+<li><b>Turn 1.</b> The library and question 1 go in. Answer 1 comes out.</li>
+<li><b>Turn 2.</b> The library again, question 1, answer 1, question 2.</li>
+<li><b>Turn 3.</b> The same again, and one more question and answer.</li>
+<li><b>Turn 4.</b> Four turns have sent the library four times.</li>
+<li><b>With a store.</b> The beginning is the same each time. So the server, not the model, keeps the numbers that the model computes for each token as it reads, and uses them again. That is <b>prompt caching</b>. It saves work and leaves the answer as it was, apart from rounding. The repeat becomes cheap, not free.</li>
+</ol>
+<p>The store saves time too. With 80 abstracts read anew, wren's first word came after 2.50 seconds; with their beginning stored, after 0.07 (middle of ten claims, one request at a time, RTX 5090). If something changes partway, all that follows is computed anew; what stands before it can still be used.</p>
+<p class="lm-src">What these numbers are, and how the store works: <a href="https://app.notion.com/p/3c65c17b0d0d819db53bd2c48909e5b2" target="_blank" rel="noopener noreferrer">KV cache and prefix caching</a>; lesson 20 uses it in production. After a change, Claude's store is used up to the last point before it that an earlier call marked for storing; vLLM, which runs wren, uses every whole block of tokens before it. Why the reading itself gets dear with the length: <a href="https://app.notion.com/p/3fd5c17b0d0d81059ee1ce20c0326dc5" target="_blank" rel="noopener noreferrer">long context in the architecture</a>.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="lm-tn">
+<div class="lm-ttl">What is sent at each turn of one conversation</div>
+<div class="lm-fig" id="lm-tf"></div>
+<div class="an-ctl" id="lm-tk"></div>
+<p class="lm-cap">Q: a question. A: an answer. Not to scale: a real library is far longer than a question.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="lm-need">
+<h2><span class="num">2</span>The needle test: does the model find one sentence in a long text?</h2>
+<p class="lm-def"><b>The needle test</b>: hide one sentence in a long text about other things, and ask for it. The sentence is the needle, the text the haystack.</p>
+<p>We made up 200 needles such as</p>
+<p class="lm-slogan">Nadia Thibault's flat is next to the Eiffel Tower.</p>
+<p>and hid each one among abstracts of wren's library, from 1,000 to 30,000 tokens of them: 40 needles each at 10, 30, 50, 70 and 90% of the text. None of these abstracts names the city or the landmark. Then we asked in two ways:</p>
+<ul>
+<li><b>With the words of the sentence:</b> "Whose flat is next to the Eiffel Tower?"</li>
+<li><b>Without them:</b> "Who lives in Paris?" No word of the question stands in the sentence. wren has to know where the Eiffel Tower is.</li>
+</ul>
+<p>wren knows it: given the sentence alone, it answers both questions right for all 200. So whatever goes wrong now comes with the text around it.</p>
+<ul>
+<li><b>With its words</b>, wren finds 200 of 200 up to 16,000 tokens, and 198 at 30,000.</li>
+<li><b>Without them</b>, 200 at 2,000 tokens, 180 at 8,000, and <b>129 at 30,000</b>.</li>
+</ul>
+<p>From 1,000 to 30,000 tokens the second question loses 71 of 200 right answers: 35.5 <b>of a hundred</b>, as we give every difference from here on. The <b>95% range</b> is 26.5 to 45.0: it says how far the number moves when the needles are drawn again by chance. If a range contains 0, we cannot tell whether there is a difference.</p>
+<p><b>The tempting wrong idea: a window of 32,768 tokens means wren can use 32,768 tokens.</b> The window says what the model accepts. What it finds in there depends on the question.</p>
+<p><b>And a large model?</b> We gave the question without shared words to Claude Sonnet 5.6. At 30,000 tokens it was right on 40 of 40; wren had 28 of the same 40. At 150,000 tokens it was right on 20 of 20. (Claude's prompt allowed "unknown" as an answer, wren's did not.) So this is a weakness of a model, not of every model. Still, one sentence is the easiest thing to look for, and 20 out of 20 would not be surprising even if it missed one in ten.</p>
+<details class="lm-why"><summary>What if wren may say "unknown"? The same test with one more sentence in the prompt</summary><p>The prompt above demands a name. Our first prompt ended: "If the text does not say it, answer 'unknown'." Then even the question <i>with</i> the words of the sentence fell with the length: from 195 of 200 at 1,000 tokens to 114 at 30,000. The other 86 answers were "unknown", though the sentence was there. So a long text also makes wren give up sooner. Without shared words it said "unknown" nearly always, even to the sentence alone: the sentence indeed never says who lives in Paris. That is why we changed the prompt. Claude had the first prompt, and named the person every time.</p></details>
+<p class="lm-src">The idea of asking without shared words is NoLiMa's (2025); its results for larger models are in Advanced, A2. Each needle stood at the same place for every length. The 200 needles share 10 texts: with whole texts redrawn, the range of the loss is 29.5 to 41.5. Runs: <code>needles.py</code>, <code>claude_needles.py</code>.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="lm-ttl">Right answers of 200, by the length of the text around the sentence</div>
+<div class="lm-fig" id="lm-nf"></div>
+<p class="lm-cap">Blue: "Whose flat is next to the Eiffel Tower?" Orange: "Who lives in Paris?" Same sentences, same texts, same places. The steps to the right double the length, except the last.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="lm-pos">
+<h2><span class="num">3</span>Position: does it matter where the sentence stands?</h2>
+<p class="lm-def"><b>Position effect</b>: the same sentence in the same text is found more or less often, depending on where in the text it stands.</p>
+<p>In 2023 a paper gave this a famous name, "lost in the middle": with 20 documents, GPT-3.5-Turbo did best when the right one came first, worst when it was in the middle. What does wren do?</p>
+<p>The same 200 needles in 30,000 tokens, now at the very start, in the middle, or at the very end, just before the question. Asked without shared words:</p>
+<div class="tw"><table class="lm-t"><thead><tr><th>the sentence stands</th><th class="n">right, of 200</th></tr></thead><tbody>
+<tr><td>first</td><td class="n">68</td></tr><tr><td>in the middle</td><td class="n">131</td></tr><tr><td>last</td><td class="n">200</td></tr></tbody></table></div>
+<p><b>Of these three, the start is worst.</b> Why, we do not know. The middle beats the start by 31.5 of a hundred (22.5 to 40.0) and loses to the end by 34.5 (27.0 to 42.5). Asked with the words of the sentence, wren finds it at all three places: 200, 198 and 200.</p>
+<p>"Last" means the very last: with the sentence at 90% of the text, section 2's run found 22 of 40, no better than the 21 of 40 at 10% (seen afterwards, not planned).</p>
+<p><b>What follows from it?</b> Not "always put the best passage last". That is wren, at 30,000 tokens, with this kind of question; another model may have another weak place. Test your own model at the length you use: when lesson 13 moved the right abstract among 3, 5 and 10 passages, it could not tell the places apart by the verdicts, and wren named the right abstract more often when it stood first.</p>
+<p class="lm-src">The 2023 paper and its numbers: Advanced, A5. Fixed before the run: middle against first, middle against last. With whole texts redrawn, the ranges are 18.5 to 44.5 and 25.0 to 45.0.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="lm-ttl">Right answers of 200, by the place of the sentence in 30,000 tokens</div>
+<div class="lm-fig" id="lm-pf"></div>
+<p class="lm-cap">First: 30,000 tokens lie between the sentence and the question. Last: none, the question follows directly.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="lm-near">
+<h2><span class="num">4</span>Near misses: is what looks right worse than noise?</h2>
+<p class="lm-def"><b>Near miss</b>: a passage that resembles the right one, or is on the same subject, but does not answer the question. (Lesson 13 calls it a distractor.)</p>
+<p>A search fills the prompt with what looks right.</p>
+<p><b>First, the needles.</b> 8,000 tokens again, but with ten more sentences of the same form: other names, other landmarks, such as "Astrid Nakagawa's flat is next to the Petronas Towers." We ask for Paris, and only one of the eleven is about Paris.</p>
+<ul>
+<li>Asked with the words of the sentence: 200 right without the ten, 195 with them.</li>
+<li>Asked without them: 180 right without the ten, <b>68 with them</b>. That is −56.0 of a hundred (−62.5 to −49.0). In 108 of the others wren named a wrong person, in 24 it said that nobody fits.</li>
+</ul>
+<p>The text hardly got longer (7,861 to 8,015 tokens). It got harder to tell apart.</p>
+<p><b>Then, wren's own claims.</b> Of the 300 test claims, the library settles 188 (it supports or contradicts them); for these, right means the right verdict. For the other 112, right means "Unable". We take <b>the 188</b> and give wren the marked abstracts that hold the evidence. Alone, that makes 147 right. Now we fill up to 10, 30 or 60 abstracts, once with near misses (the highest on the merged list that are not marked), once with random ones. The evidence stands at places drawn at random, the same for both kinds.</p>
+<div class="tw"><table class="lm-t"><thead><tr><th>abstracts in the prompt</th><th class="n">near misses</th><th class="n">random</th><th class="n">near minus random, of 100</th></tr></thead><tbody>
+<tr><td>10</td><td class="n">146</td><td class="n">140</td><td class="n">+3.2 (−2.6 to 9.2)</td></tr>
+<tr><td>30</td><td class="n">131</td><td class="n">136</td><td class="n">−2.7 (−9.7 to 4.3)</td></tr>
+<tr><td>60</td><td class="n">119</td><td class="n">130</td><td class="n">−5.9 (−13.0 to 1.1)</td></tr></tbody></table></div>
+<p>Every range holds 0: <b>on the claims we cannot tell whether near misses are worse than noise.</b> What we can tell is that 60 abstracts are worse than the evidence alone, with both kinds: −14.9 (−21.5 to −8.4) with near misses, −9.0 (−14.8 to −3.2) with random ones.</p>
+<p>One difference to the needles is easy to see: ten look-alike sentences each offer a complete wrong answer. An abstract that is merely on the same subject often offers none.</p>
+<div class="lm-chk"><b>Check yourself.</b> A colleague hides one odd sentence in a novel, the model finds it, and they conclude: "It can read our 40 product manuals in one prompt." What is missing in the test?<details><summary>Answer</summary><p>Near misses, and a question in other words. The manuals describe 40 similar products: "How long does the battery last?" has 40 answers that look alike. In a novel the odd sentence has no rival.</p></details></div>
+<p class="lm-src">Fixed before the run as the main comparison: near against random at 60. Runs: <code>needles.py</code>, <code>claims.py</code>.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="lm-ttl">8,000 tokens, one right sentence: right answers of 200</div>
+<div class="lm-fig" id="lm-af"></div>
+</div><div class="card">
+<div class="lm-ttl">wren's claims: right verdicts of the 188, as abstracts are added to the evidence</div>
+<div class="lm-fig" id="lm-df"></div>
+<p class="lm-cap">Green: the evidence alone. The scale starts at 80.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="lm-vs">
+<h2><span class="num">5</span>Search against everything: more right answers, and at what price?</h2>
+<p class="lm-def"><b>Search against everything</b>: the same questions, answered once from the first few passages of a search and once from the whole library in the prompt.</p>
+<h3>Right answers</h3>
+<p>We built 30 small libraries, each for 10 of our claims, and each at four sizes: every abstract marked for its claims, filled up with random ones to 15, 30, 60 and 80. "Search" is the first three of the merged list, made inside that small library. Right verdicts on the 188:</p>
+<div class="tw"><table class="lm-t"><thead><tr><th>library</th><th class="n">tokens</th><th class="n">everything</th><th class="n">first three</th><th class="n">difference, of 100</th></tr></thead><tbody>
+<tr><td>15 abstracts</td><td class="n">5,556</td><td class="n">141</td><td class="n">147</td><td class="n">−3.2 (−8.9 to 2.6)</td></tr>
+<tr><td>30</td><td class="n">10,379</td><td class="n">132</td><td class="n">143</td><td class="n">−5.9 (−11.3 to −0.5)</td></tr>
+<tr><td>60</td><td class="n">20,425</td><td class="n">119</td><td class="n">140</td><td class="n">−11.2 (−17.7 to −4.6)</td></tr>
+<tr><td>80</td><td class="n">27,048</td><td class="n">117</td><td class="n">148</td><td class="n">−16.5 (−23.8 to −9.1)</td></tr></tbody></table></div>
+<p>With 15 abstracts we cannot tell; with 80, everything loses. Mostly wren overlooks what is there: it said "Unable" for 56 of the 188 when it had everything, for 28 with the first three.</p>
+<p><b>To be fair to "everything":</b> searching a library of 80 is easy. For all 188 claims, a marked abstract was among the first three. In the full library of 5,183 the search has more chances to go wrong, and there wren itself reaches 136, not 148.</p>
+<p><b>And a large model?</b> On 39 claims wren was right with the first three and wrong with all 80. We gave Claude Sonnet 5.6 those 39, with all 80 abstracts: 36 right. We added this test after seeing wren's results and chose the 39 because wren failed on them. Claude got neither the other 149 nor the three passages, so we cannot say which way is better for Claude.</p>
+<h3>The bill</h3>
+<p>We take Claude Sonnet 5.6 again. One million tokens of prompt cost, on 24 December 2026:</p>
+<div class="tw"><table class="lm-t"><tbody>
+<tr><td>new</td><td class="n">$2.00</td></tr>
+<tr><td>new, and stored for the next questions</td><td class="n">$2.50</td></tr>
+<tr><td>read back from the store</td><td class="n">$0.10</td></tr></tbody></table></div>
+<p>Ten questions to a library of 27,000 tokens. A search sends 1,200 each time:</p>
+<div class="lm-calc">search: 10 × 1,200 × $2.00 / 1,000,000 = <b>$0.024</b><br>
+everything, new each time: 10 × 27,000 × $2.00 / 1,000,000 = <b>$0.54</b><br>
+everything, stored: 27,000 × ($2.50 + 9 × $0.10) / 1,000,000 = <b>$0.092</b></div>
+<p>With the store, everything still costs about 4 times as much as searching. <b>The crossover</b> is the size at which the first line and the third are equal. Call <i>S</i> the tokens that one search sends, <i>T</i> the number of questions; the million is on both sides and drops out:</p>
+<div class="lm-calc">search = <i>T</i> × <i>S</i> × $2.00<br>
+everything, stored = size × ($2.50 + (<i>T</i> − 1) × $0.10)<br>
+equal, and divided: size = <i>T</i> × <i>S</i> × $2.00 / ($2.50 + (<i>T</i> − 1) × $0.10)<br>
+10 questions: size = 10 × 1,200 × $2.00 / $3.40 = <b>7,059 tokens</b></div>
+<p>For 100 questions it is 19,355. It never passes 24,000: with very many questions only the reading back counts, and that costs a twentieth of a new token. <b>So at these prices everything is cheaper only for a library under 20 times what one search sends</b>, and only while the store lives. It lives five minutes after its last use; after a longer pause you pay for storing again.</p>
+<div class="lm-chk"><b>Check yourself.</b> A handbook of 10,000 tokens gets 100 questions within an hour, never more than five minutes apart. A search would send 1,200 tokens. Which is cheaper?<details><summary>Answer</summary><p>Everything, stored: 10,000 × ($2.50 + 99 × $0.10) / 1,000,000 = $0.124. Search: 100 × 1,200 × $2.00 / 1,000,000 = $0.24. The handbook is under 20 × 1,200 = 24,000 tokens, and the questions come thick and fast.</p></details></div>
+<p class="lm-src">Differences are everything minus first three. On the 112 claims that nothing settles, 103 against 96 right at 80 abstracts: +6.2 (−0.9 to 14.0), we cannot tell. On the 3 claims Claude missed it named a fitting abstract and found it not enough. Tokens are counted with wren's tokenizer; Claude's made about 1.6 times as many of the same texts, for both ways alike. Answers and the search itself are not in the bill. <a href="https://platform.claude.com/docs/en/about-claude/pricing" target="_blank" rel="noopener noreferrer">Price list</a>.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="lmc">
+<div class="lm-ttl">Your own library: what do all questions together cost?</div>
+<div class="lm-cg"><label for="lmc-n">tokens in the library</label><input type="range" id="lmc-n" min="3" max="7" step="0.01" value="4.43"><output id="lmc-nv"></output>
+<label for="lmc-t">questions, close together</label><input type="range" id="lmc-t" min="1" max="200" step="1" value="10"><output id="lmc-tv"></output>
+<label for="lmc-s">tokens one search sends</label><input type="range" id="lmc-s" min="400" max="20000" step="100" value="1200"><output id="lmc-sv"></output></div>
+<div class="lm-cg" style="grid-template-columns:minmax(0,1fr) minmax(0,1.6fr)"><label for="lmc-p">prices of</label><select id="lmc-p"></select></div>
+<div id="lmc-out"></div>
+<div class="lm-fig" id="lmc-f"></div>
+<p class="lm-cap">Blue: search. Orange: everything, stored. Grey: everything, new each time. Both scales grow by tenfold steps. Prompt only, prices of 24 December 2026.</p>
+<p class="lm-cap" id="lmc-x"></p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="lm-mid">
+<h2><span class="num">6</span>The middle way: read more, or read twice?</h2>
+<p class="lm-def"><b>The middle way</b>: keep the search, but spend more tokens. Either on every question (a longer list), or only where the first reading failed (a <b>second reading</b>).</p>
+<p>Back to the full library of 5,183 abstracts.</p>
+<p><b>A longer list for every claim.</b> The first 3 of the merged list hold a marked abstract with evidence for 166 of the 188, the first 60 for 187. Does wren use them?</p>
+<div class="tw"><table class="lm-t"><thead><tr><th>wren reads</th><th class="n">tokens</th><th class="n">right, of the 188</th><th class="n">right, of the 112</th></tr></thead><tbody>
+<tr><td>first 3</td><td class="n">1,187</td><td class="n">136</td><td class="n">90</td></tr>
+<tr><td>first 10</td><td class="n">3,700</td><td class="n">142</td><td class="n">82</td></tr>
+<tr><td>first 30</td><td class="n">10,849</td><td class="n">136</td><td class="n">79</td></tr>
+<tr><td>first 60</td><td class="n">21,562</td><td class="n">126</td><td class="n">80</td></tr>
+<tr class="on"><td>first 3; after "Unable", first 30</td><td class="n">5,671</td><td class="n">147</td><td class="n">77</td></tr></tbody></table></div>
+<p>On the 112, right means "Unable". On the 188 no longer list beats the first 3 in a way we can show, and the first 60 cost 18 times as many tokens. The evidence comes in, and so do dozens of other abstracts.</p>
+<p><b>A second reading only where it is needed.</b> wren reads 3. If it answers, done. If it says "Unable", it reads the first 30, in a new prompt without its first answer. That happened for 128 of the 300 claims. On the 188 it brings 11 more right answers: <b>+5.9 of a hundred (2.7 to 9.4)</b>.</p>
+<p><b>The catch.</b> On the 112 it takes 13 away: −11.6 (−17.7 to −6.2). Both follow from the rule. The second reading only touches an "Unable". Where an answer exists, "Unable" was wrong, so a second try can only win. Where none exists, "Unable" was right, and a second try can only lose. In all 300 it makes 224 right against 226, −0.7 (−3.8 to 2.5): we cannot tell.</p>
+<p>So the second reading pays when nearly every question has an answer in your library; by these two numbers, gain and loss balance at about two in three. In lesson 14 (section 5, these same 300 claims) wren's loop with the plain rules also lost on the 112, with no gain on the 188 that we could show.</p>
+<details class="lm-why"><summary>Which gaps are more than chance? And what others found</summary><p>Against the first 3, on the 188: first 10, +3.2 (−1.6 to 8.1); first 30, 0.0 (−5.4 to 5.4); first 60, −5.3 (−11.2 to 0.5): we cannot tell for any of them. On the 112: −7.1 (−12.0 to −2.7), −9.8 (−16.2 to −3.6) and −8.9 (−15.9 to −2.6): sure losses. The second reading against 30 for every claim, on the 188: +5.9 (1.6 to 10.3), with about half the tokens.</p><p>Lesson 13 lets wren quote before it decides and counts 150 right with 3 passages and 147 with 10: there too we cannot tell. The second reading is known as Self-Route: with Gemini 1.5 Pro and GPT-4o it came near the whole text or matched it, for 38% and 61% of the tokens (Advanced, A3).</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="lm-ttl">Right verdicts, of the 188, against the tokens wren reads</div>
+<div class="lm-fig" id="lm-gf"></div>
+<p class="lm-cap">The scale starts at 110. Blue: a longer list for every claim. Purple: the first 3, and 30 only after "Unable". Tokens: the mean over all 300 claims.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="lm-mem">
+<h2><span class="num">7</span>Memory as search: what does an assistant still know?</h2>
+<p>Now the second half of the question. A user talks with an assistant for seven weeks: 47 conversations, 105,604 tokens. That does not fit into wren's window. And at the end comes this:</p>
+<p class="lm-slogan">How many free night's stays can I redeem at any Hilton property with my accumulated points?</p>
+<p>The model keeps nothing between calls (section 1). What it knows of those weeks is what a program puts into the prompt.</p>
+<p class="lm-def"><b>Memory as search</b>: what was said is stored outside the model; for a new question a search picks a few pieces, and only those go into the prompt. An assistant's "memory" is a library that grows with every conversation.</p>
+<ol class="sx" id="sx-lmm">
+<li><b>Store.</b> Every <b>round</b> (one message of the user with its reply) goes in with its date. On 29 May the user writes that their points are enough for a single free night. On 30 May they are enough for two.</li>
+<li><b>Find.</b> The question is searched as in lesson 7, by words and by meaning, with the two lists merged. The first 5 rounds are taken. Both versions are among them: the old fact and the new one speak of the same thing, so both match.</li>
+<li><b>Read.</b> The found rounds go into the prompt with their dates, oldest first, then today's date and the question.</li>
+<li><b>Answer.</b> wren says: "Based on the information provided, you can redeem your accumulated points for one free night's stay at any Hilton property." <b>Wrong</b>: it is two. The new fact was in the prompt too, after the old one.</li>
+</ol>
+<p><b>A search finds what fits the question, not what is still true.</b> That is left to wren, and a date is the surest sign it can go by.</p>
+<h3>How often does it go right?</h3>
+<p>The history comes from <b>LongMemEval</b>, a public test set of such conversations, most of them not from real users. We took 136 of its questions: 72 about a fact that changed, 64 about something said once. Each has its own history of 102,000 to 111,000 tokens.</p>
+<p><b>The full history does not fit. What should wren read instead?</b> The newest whole conversations, up to 24,000 tokens (the same limit as for the short history below); or 5 rounds found, as above; or all <b>notes</b>: after each conversation wren wrote down in at most ten lines what it had learnt about the user, not knowing any question.</p>
+<div class="tw"><table class="lm-t"><thead><tr><th>wren reads</th><th class="n">tokens</th><th class="n">right, of 136</th></tr></thead><tbody>
+<tr><td>the newest that fit</td><td class="n">22,542</td><td class="n">34</td></tr>
+<tr class="on"><td>5 rounds found</td><td class="n">2,716</td><td class="n">113</td></tr>
+<tr><td>all notes</td><td class="n">5,339</td><td class="n">74</td></tr></tbody></table></div>
+<ul>
+<li><b>Only the newest</b> forgets: whatever is older than about the last ten conversations is gone. The found rounds beat it by 58.1 of a hundred (50.0 to 66.2).</li>
+<li><b>Notes</b> lose to the found rounds by 28.7 (19.9 to 37.5). Whoever writes a note must guess what will be asked. What is not noted is lost, and wren overlooks some of what is noted. We tried one way of taking notes; another may do better.</li>
+</ul>
+<p><b>And if everything did fit?</b> We cut a short history: the conversations with the evidence, filled up with others.</p>
+<div class="tw"><table class="lm-t"><thead><tr><th>wren reads</th><th class="n">tokens</th><th class="n">right, of 136</th></tr></thead><tbody>
+<tr><td>everything</td><td class="n">23,935</td><td class="n">92</td></tr>
+<tr class="on"><td>5 rounds found</td><td class="n">2,740</td><td class="n">114</td></tr>
+<tr><td>all notes</td><td class="n">1,371</td><td class="n">82</td></tr></tbody></table></div>
+<p>The found rounds win here too: +16.2 (8.8 to 23.5), with a ninth of the tokens. A large model may do better with everything; we did not test it here.</p>
+<p><b>The fact that changed.</b> For 59 of the 72 questions the present value is asked for. We handed over the 5 rounds in two ways. Without dates, in the order of the search: 38 right. With dates, oldest first: 49, <b>+18.6 (6.8 to 30.5)</b>. The order of the search does not tell which version holds: in 25 of the 48 cases where it found both, it ranked the old one above the new one.</p>
+<p>So store the date with every piece and hand the pieces over in order of time.</p>
+<div class="lm-chk"><b>Check yourself.</b> Someone proposes: when a new fact comes in, delete the old one, and the trouble is gone. Which question can the assistant then no longer answer?<details><summary>Answer</summary><p>"How many free nights did I have <i>before</i>?" 13 of the 72 questions ask about the earlier value or compare the two. And if the program takes a plan for a fact, the true one is lost. Keeping both with their dates leaves the decision to the moment of the question.</p></details></div>
+<details class="lm-why"><summary>Would one more sentence in the prompt help? And what do published tests say?</summary><p>For 48 of the 59 questions the search found both versions (we picked these out afterwards). There dates and order raised the right answers from 32 to 43 of 48: +22.9 (10.4 to 35.4). The free nights are one of the 5 that still went wrong. Then we added the rule: "If the user said different things at different times, the latest one counts." 44 instead of 43: +2.1 (−4.2 to 10.4), we cannot tell. Between "without dates" and "with dates" two things changed at once, the dates and the order; we did not take them apart.</p><p>Products called memory layers usually have a model extract short facts and search those. In published tests the whole history, where it fits, answered more questions than the extracted facts, also in the table of one maker of such a product. What the facts buy is time and money (Advanced, A4). Beware of a popular test set, LoCoMo: its conversations have about 26,000 tokens and fit into any large window, so it says little about memory.</p></details>
+<p class="lm-src">Short history, everything against all notes: +7.4 (−2.9 to 17.6), we cannot tell. The comparison of the two ways, on the 59, was fixed before the run. In LongMemEval the conversations with the evidence were written by a model and edited by people; of the others, some are simulated and some come from public collections, among them real chats with ChatGPT. Right means: Claude Sonnet 5.6 found the same fact in wren's answer as in the reference; on 60 answers that we marked by hand beforehand it agreed on 59. In 2 of the 48 the newer round states only a plan, and the test set counts it as the present value; in 1 its answer is the value from earlier the same day. How to thin out a history that grows, and layers of memory: <a href="https://app.notion.com/p/3f15c17b0d0d811292cee46514370431" target="_blank" rel="noopener noreferrer">context engineering</a>. Runs: <code>memory.py</code>, <code>judge.py</code>, <code>changed.py</code>, <code>recount.py</code>.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="lm-mm">
+<div class="lm-ttl">One question to seven weeks of conversations</div>
+<div class="lm-fig" id="lm-mf"></div>
+<div class="an-ctl" id="lm-mk"></div>
+<p class="lm-cap">Orange: the old fact. Yellow: the new one. From LongMemEval, history 7401057b. We picked it because it goes wrong.</p>
+</div>
+<div class="card">
+<div class="lm-ttl">Right answers of 136 questions, by what wren reads</div>
+<div class="lm-fig" id="lm-mr"></div>
+<p class="lm-cap">On the right: tokens in the prompt, on average.</p>
+</div></div></div></div>
+
+<section id="lm-do">
+<h2>Which one when?</h2>
+<div class="tw"><table class="lm-t"><thead><tr><th>your case</th><th>what to try first</th><th>why</th></tr></thead><tbody>
+<tr><td>a small, stable text (a manual, a contract) and many questions close together</td><td>everything, stored, if the answers hold up</td><td>cheaper than search under about 20 times what one search sends; no search can miss anything, though a small model may</td></tr>
+<tr><td>a question about the whole text ("which of these contradict each other?")</td><td>everything, if it fits</td><td>no few passages hold the answer; if it does not fit: lesson 17</td></tr>
+<tr><td>a library beyond the window, or one that changes often</td><td>search</td><td>it does not fit, or the store breaks at every change</td></tr>
+<tr><td>readers who may not all see the same documents</td><td>search with a filter</td><td>what is in the prompt can end up in the answer (lesson 19)</td></tr>
+<tr><td>a small model</td><td>search, few passages</td><td>with all 80 abstracts wren lost 16.5 right verdicts of a hundred</td></tr>
+<tr><td>some answers are "Unable"</td><td>search, and a second reading, if nearly every question has an answer</td><td>it spends tokens only where the first reading failed</td></tr>
+<tr><td>a conversation of weeks</td><td>search in the dated rounds; the conversation that is running stays whole</td><td>the whole does not fit, and dates, with the order of time, help to tell old from new</td></tr></tbody></table></div>
+<p>A large window lets a search hand over 20 passages instead of 3, or whole documents. wren gained nothing we could show from longer lists (section 6); with a larger model, test it.</p>
+<div class="lm-chk"><b>In use.</b> For answering over documents: count your library's tokens before you build a search. Below the crossover, first test whether the answers hold up with everything (wren's got worse at 30 abstracts); only then does the price decide. For an agent the window fills up with its own steps, and each step sends all the earlier ones again: what to drop and what to write down is the subject of <a href="https://app.notion.com/p/3f15c17b0d0d811292cee46514370431" target="_blank" rel="noopener noreferrer">context engineering</a>. In production, log for every answer its tokens and the share that was read from the store.</div>
+</section>
+
+<section id="lm-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> decide for a given library whether to search or to send it whole, work out both bills, and say what an assistant's memory is and why it can answer with an old fact.</p>
+<p><b>The question, answered.</b> <i>Why not put everything into the prompt and drop the search?</i> Because it often does not fit, because every question pays for all of it again (in full or, with a store, about a twentieth at Claude Sonnet 5.6's price), and because a small model overlooks things in it. With all 80 abstracts, a large model was right on 36 of the 39 claims we gave it, all of them claims where wren had failed; whether search serves it better we did not test. Then the bill: everything is cheaper only for a library under about 20 times what one search sends, asked often and without long breaks. <i>And after months of talking?</i> An assistant knows what a search finds in the stored conversations; the program puts it in order of date, and the model reads it.</p>
+<p><b>This lesson's 7 core ideas:</b></p>
+<div class="tw"><table class="lm-t"><tbody>
+<tr><td><b>1 The context window</b></td><td>The most tokens one call can take. Nothing stays between calls, so every turn sends everything again. A stored beginning (prompt caching) makes the repeat cheap, not free.</td></tr>
+<tr><td><b>2 The needle test</b></td><td>One sentence hidden in a long text. Asked with its words: 198 of 200 at 30,000 tokens. Without them: 129. A window says what fits, not what is found.</td></tr>
+<tr><td><b>3 Position</b></td><td>Where the sentence stands can matter. wren at 30,000 tokens: first 68, middle 131, very last 200. Other models differ; test yours.</td></tr>
+<tr><td><b>4 Near misses</b></td><td>Ten look-alike sentences took the question in other words from 180 to 68 of 200. On wren's claims we could not tell near misses from random abstracts; many of either kind hurt.</td></tr>
+<tr><td><b>5 Search against everything</b></td><td>At 80 abstracts wren had 117 right with everything, 148 with the first three. The crossover: with many questions, 20 times what one search sends (prices of December 2026).</td></tr>
+<tr><td><b>6 The middle way</b></td><td>A longer list brought the evidence but no gain we can show. A second reading after "Unable" won 11 of the 188 and lost 13 of the 112.</td></tr>
+<tr><td><b>7 Memory as search</b></td><td>Store the rounds with their dates, find a few, read them in order of time. The search finds the old fact and the new one alike; dates and order together raised the right answers from 38 to 49 of 59.</td></tr>
+</tbody></table></div>
+<p class="lm-slogan">A window is what fits. It is not what is found, and you pay for all of it.</p>
+<details class="lm-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="lm-t"><tbody>
+<tr><td>token</td><td>a piece of a word; prompts are measured and paid in tokens</td></tr>
+<tr><td>prompt caching</td><td>the server keeps the numbers computed for the beginning of a prompt and uses them again while the beginning stays the same</td></tr>
+<tr><td>needle, haystack</td><td>the hidden sentence, and the text around it</td></tr>
+<tr><td>95% range</td><td>how far a difference moves when the questions are drawn again by chance; with 0 inside, we cannot tell</td></tr>
+<tr><td>the 188, the 112</td><td>claims the library settles, and claims it does not; together the 300</td></tr>
+<tr><td>crossover</td><td>the size of a library at which searching and sending everything cost the same</td></tr>
+<tr><td>second reading</td><td>a longer list, only after the first answer was "Unable"; also called Self-Route</td></tr>
+<tr><td>round</td><td>one message of the user with the assistant's reply</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> Every question so far had its answer in one place, or in a few. But "what are the main themes of these 5,183 abstracts?" has it nowhere: no passage says it, and everything does not fit. That is lesson 17, "Graphs".</p>
+</section>
+</div>
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<section id="lm-a0">
+<h2>Advanced: what this tab holds</h2>
+<p>None of it is needed for the lesson. A1 gives all of this lesson's results. A2 to A5 are published tests, with their dates: most of the models in them have been replaced since. A6 says how our runs were made.</p>
+</section>
+
+<section id="lm-a1">
+<h2>A1. Every result of this lesson</h2>
+<p>All differences are in answers of a hundred, with the 95% range. A range that contains 0: we cannot tell. The comparisons named as main in the plan are in bold. With this many rows, a few ranges miss 0 by luck alone.</p><h3>Sections 2 to 4: the needles, right of 200</h3><div class="tw"><table class="lm-t"><thead><tr><th>tokens of other text</th><th class=n>with its words</th><th class=n>without</th><th class=n>first prompt: with</th><th class=n>its "unknown"</th><th class=n>without</th><th class=n>its "unknown"</th></tr></thead><tbody><tr><td>none</td><td class=n>200</td><td class=n>200</td><td class=n>200</td><td class=n>0</td><td class=n>2</td><td class=n>198</td></tr><tr><td>1,000</td><td class=n>200</td><td class=n>200</td><td class=n>195</td><td class=n>5</td><td class=n>12</td><td class=n>188</td></tr><tr><td>2,000</td><td class=n>200</td><td class=n>200</td><td class=n>196</td><td class=n>4</td><td class=n>2</td><td class=n>198</td></tr><tr><td>4,000</td><td class=n>200</td><td class=n>197</td><td class=n>187</td><td class=n>13</td><td class=n>0</td><td class=n>200</td></tr><tr><td>8,000</td><td class=n>200</td><td class=n>180</td><td class=n>186</td><td class=n>14</td><td class=n>0</td><td class=n>200</td></tr><tr><td>16,000</td><td class=n>200</td><td class=n>152</td><td class=n>177</td><td class=n>23</td><td class=n>0</td><td class=n>200</td></tr><tr><td>30,000</td><td class=n>198</td><td class=n>129</td><td class=n>114</td><td class=n>86</td><td class=n>0</td><td class=n>200</td></tr></tbody></table></div><p>The first prompt allowed "unknown" as an answer. The second, used in the lesson, asks for one name.</p><div class="tw"><table class="lm-t"><thead><tr><th>place in 30,000 tokens</th><th class=n>with its words</th><th class=n>without</th></tr></thead><tbody><tr><td>first</td><td class=n>200</td><td class=n>68</td></tr><tr><td>middle</td><td class=n>198</td><td class=n>131</td></tr><tr><td>last</td><td class=n>200</td><td class=n>200</td></tr></tbody></table></div><p>With ten look-alikes in 8,000 tokens: 195 right with its words, 68 without.</p><div class="tw"><table class="lm-t"><thead><tr><th>needles</th><th class=n>difference</th></tr></thead><tbody><tr><td><b>with its words: 30,000 minus 1,000</b></td><td class=n>−1.0 (−2.5 to 0.0)</td></tr><tr><td><b>without its words: 30,000 minus 1,000</b></td><td class=n>−35.5 (−45.0 to −26.5)</td></tr><tr><td><b>the drop without minus the drop with</b></td><td class=n>−34.5 (−44.0 to −25.5)</td></tr><tr><td><b>with its words: middle minus first</b></td><td class=n>−1.0 (−2.5 to 0.0)</td></tr><tr><td><b>with its words: middle minus last</b></td><td class=n>−1.0 (−2.5 to 0.0)</td></tr><tr><td><b>with its words: first minus last</b></td><td class=n>0.0 (0.0 to 0.0)</td></tr><tr><td><b>without its words: middle minus first</b></td><td class=n>+31.5 (+22.5 to +40.0)</td></tr><tr><td><b>without its words: middle minus last</b></td><td class=n>−34.5 (−42.5 to −27.0)</td></tr><tr><td><b>without its words: first minus last</b></td><td class=n>−66.0 (−75.5 to −56.5)</td></tr><tr><td><b>with its words: ten look-alikes added minus none, 8,000</b></td><td class=n>−2.5 (−5.0 to −0.5)</td></tr><tr><td><b>without its words: ten look-alikes added minus none, 8,000</b></td><td class=n>−56.0 (−62.5 to −49.0)</td></tr></tbody></table></div><h3>Section 4: near misses and random passages, right of the 188</h3><div class="tw"><table class="lm-t"><thead><tr><th>abstracts in the prompt</th><th class=n>near</th><th class=n>random</th><th class=n>near minus random</th><th class=n>near minus the marked alone</th><th class=n>random minus the marked alone</th></tr></thead><tbody><tr><td>10</td><td class=n>146</td><td class=n>140</td><td class=n>+3.2 (−2.6 to +9.2)</td><td class=n>−0.5 (−6.2 to +5.3)</td><td class=n>−3.7 (−9.0 to +1.6)</td></tr><tr><td>30</td><td class=n>131</td><td class=n>136</td><td class=n>−2.7 (−9.7 to +4.3)</td><td class=n>−8.5 (−14.6 to −2.6)</td><td class=n>−5.9 (−11.3 to −0.5)</td></tr><tr><td>60</td><td class=n>119</td><td class=n>130</td><td class=n><b>−5.9 (−13.0 to +1.1)</b></td><td class=n>−14.9 (−21.5 to −8.4)</td><td class=n>−9.0 (−14.8 to −3.2)</td></tr></tbody></table></div><p>The marked abstracts with evidence alone: 147.</p><h3>Section 5: everything against the first three</h3><div class="tw"><table class="lm-t"><thead><tr><th>library</th><th class=n>tokens: everything</th><th class=n>search</th><th class=n>the 188: everything</th><th class=n>search</th><th class=n>difference</th><th class=n>the 112: everything</th><th class=n>search</th><th class=n>difference</th></tr></thead><tbody><tr><td>15</td><td class=n>5,556</td><td class=n>1,212</td><td class=n>141</td><td class=n>147</td><td class=n>−3.2 (−8.9 to +2.6)</td><td class=n>97</td><td class=n>100</td><td class=n>−2.7 (−7.2 to +1.8)</td></tr><tr><td>30</td><td class=n>10,379</td><td class=n>1,176</td><td class=n>132</td><td class=n>143</td><td class=n>−5.9 (−11.3 to −0.5)</td><td class=n>99</td><td class=n>100</td><td class=n>−0.9 (−5.6 to +3.6)</td></tr><tr><td>60</td><td class=n>20,425</td><td class=n>1,196</td><td class=n>119</td><td class=n>140</td><td class=n>−11.2 (−17.7 to −4.6)</td><td class=n>99</td><td class=n>96</td><td class=n>+2.7 (−2.8 to +8.7)</td></tr><tr><td>80</td><td class=n>27,048</td><td class=n>1,183</td><td class=n>117</td><td class=n>148</td><td class=n><b>−16.5 (−23.8 to −9.1)</b></td><td class=n>103</td><td class=n>96</td><td class=n><b>+6.2 (−0.9 to +14.0)</b></td></tr></tbody></table></div><p>All 300 claims, at 80 abstracts: 220 against 244, −8.0 (−13.5 to −2.6). Everything, 80 against 15 abstracts, on the 188: −12.8 (−19.7 to −5.8).</p><h3>Section 6: the whole library of 5,183</h3><div class="tw"><table class="lm-t"><thead><tr><th>wren reads</th><th class=n>tokens</th><th class=n>the 188</th><th class=n>against 3</th><th class=n>the 112</th><th class=n>against 3</th><th class=n>the 300</th></tr></thead><tbody><tr><td>the first 3</td><td class=n>1,187</td><td class=n>136</td><td class=n></td><td class=n>90</td><td class=n></td><td class=n>226</td></tr><tr><td>the first 10</td><td class=n>3,700</td><td class=n>142</td><td class=n>+3.2 (−1.6 to +8.1)</td><td class=n>82</td><td class=n>−7.1 (−12.0 to −2.7)</td><td class=n>224</td></tr><tr><td>the first 30</td><td class=n>10,849</td><td class=n>136</td><td class=n><b>0.0 (−5.4 to +5.4)</b></td><td class=n>79</td><td class=n>−9.8 (−16.2 to −3.6)</td><td class=n>215</td></tr><tr><td>the first 60</td><td class=n>21,562</td><td class=n>126</td><td class=n><b>−5.3 (−11.2 to +0.5)</b></td><td class=n>80</td><td class=n>−8.9 (−15.9 to −2.6)</td><td class=n>206</td></tr><tr><td>3, then 30 after "Unable"</td><td class=n>5,671</td><td class=n>147</td><td class=n>+5.9 (+2.7 to +9.4)</td><td class=n>77</td><td class=n>−11.6 (−17.7 to −6.2)</td><td class=n>224</td></tr></tbody></table></div><p>The second reading against 30 for every claim, on the 188: +5.9 (+1.6 to +10.3).</p><h3>Section 7: memory</h3><div class="tw"><table class="lm-t"><thead><tr><th>wren reads</th><th class=n>tokens</th><th class=n>changed, of 72</th><th class=n>said once, of 64</th><th class=n>all, of 136</th><th class=n>changed, asked about now, of 59</th></tr></thead><tbody><tr><td>nothing</td><td class=n>69</td><td class=n>0</td><td class=n>0</td><td class=n>0</td><td class=n>0</td></tr><tr><td>short history: everything</td><td class=n>23,935</td><td class=n>48</td><td class=n>44</td><td class=n>92</td><td class=n>45</td></tr><tr><td>5 rounds found</td><td class=n>2,740</td><td class=n>55</td><td class=n>59</td><td class=n>114</td><td class=n>50</td></tr><tr><td>all notes</td><td class=n>1,371</td><td class=n>46</td><td class=n>36</td><td class=n>82</td><td class=n>40</td></tr><tr><td>full history: the newest that fit</td><td class=n>22,542</td><td class=n>18</td><td class=n>16</td><td class=n>34</td><td class=n>18</td></tr><tr><td>5 rounds found</td><td class=n>2,716</td><td class=n>55</td><td class=n>58</td><td class=n>113</td><td class=n>49</td></tr><tr><td>all notes</td><td class=n>5,339</td><td class=n>40</td><td class=n>34</td><td class=n>74</td><td class=n>35</td></tr><tr><td>5 rounds, by score, no dates</td><td class=n>2,604</td><td class=n>44</td><td class=n>58</td><td class=n>102</td><td class=n>38</td></tr><tr><td>5 rounds, dates and the rule</td><td class=n>2,731</td><td class=n>55</td><td class=n>55</td><td class=n>110</td><td class=n>51</td></tr></tbody></table></div><div class="tw"><table class="lm-t"><thead><tr><th>difference</th><th class=n>changed</th><th class=n>said once</th><th class=n>all</th></tr></thead><tbody><tr><td>short everything minus short pieces</td><td class=n>−9.7 (−19.4 to 0.0)</td><td class=n>−23.4 (−34.4 to −14.1)</td><td class=n>−16.2 (−23.5 to −8.8)</td></tr><tr><td>short everything minus short summaries</td><td class=n>+2.8 (−11.1 to +16.7)</td><td class=n>+12.5 (−3.1 to +28.1)</td><td class=n>+7.4 (−2.9 to +17.6)</td></tr><tr><td>short pieces minus short summaries</td><td class=n>+12.5 (0.0 to +25.0)</td><td class=n>+35.9 (+23.4 to +48.4)</td><td class=n>+23.5 (+14.7 to +32.4)</td></tr><tr><td>full pieces minus full newest</td><td class=n>+51.4 (+40.3 to +62.5)</td><td class=n>+65.6 (+54.7 to +76.6)</td><td class=n>+58.1 (+50.0 to +66.2)</td></tr><tr><td>full pieces minus full summaries</td><td class=n>+20.8 (+8.3 to +33.3)</td><td class=n>+37.5 (+25.0 to +50.0)</td><td class=n>+28.7 (+19.9 to +37.5)</td></tr><tr><td>full summaries minus full newest</td><td class=n>+30.6 (+16.7 to +44.4)</td><td class=n>+28.1 (+12.5 to +43.8)</td><td class=n>+29.4 (+19.1 to +39.7)</td></tr></tbody></table></div><p>changed, asked about now, full pieces minus full pieces, no dates: +18.6 (+6.8 to +30.5).</p><p>changed, asked about now, full pieces, rule minus full pieces: +3.4 (−3.4 to +10.2).</p>
+</section>
+
+<section id="lm-a2">
+<h2>A2. Published needle tests</h2>
+<p><b>NoLiMa</b> (February 2025) hides a sentence such as "Actually, Yuki lives next to the Semper Opera House." in up to 32,000 tokens of book text and asks "Which character has been to Dresden?". Right answers in percent, Table 3:</p>
+<div class="tw"><table class="lm-t"><thead><tr><th>model</th><th class="n">1,000 tokens</th><th class="n">32,000 tokens</th></tr></thead><tbody>
+<tr><td>GPT-4o</td><td class="n">98.1</td><td class="n">69.7</td></tr>
+<tr><td>Gemini 1.5 Pro</td><td class="n">86.4</td><td class="n">48.2</td></tr>
+<tr><td>Llama 3.3 70B</td><td class="n">94.2</td><td class="n">42.7</td></tr>
+<tr><td>Claude 3.5 Sonnet</td><td class="n">85.4</td><td class="n">29.8</td></tr></tbody></table></div>
+<p>Asked directly, with the words of the sentence, Llama 3.3 70B was still right in 98.5% at 32,000 (Table 6). So the length alone was not what broke it.</p>
+<p><b>Newer models.</b> MRCR v2 hides eight similar requests in a long chat and asks for a certain one. At 1 million tokens Claude Opus 4.6 scored 76% and Sonnet 4.5 18.5% (numbers of their maker, Anthropic, February 2026). Much better, and not 100%.</p>
+<p class="lm-src"><a href="https://arxiv.org/abs/2502.05167" target="_blank" rel="noopener noreferrer">NoLiMa</a>; <a href="https://www.anthropic.com/news/claude-opus-4-6" target="_blank" rel="noopener noreferrer">Anthropic on Opus 4.6</a>; both read on 24 December 2026.</p>
+</section>
+
+<section id="lm-a3">
+<h2>A3. Published comparisons: the whole text against search</h2>
+<p><b>Self-Route</b> (2024) compares three ways on nine question sets: the whole text, search, and a second reading of the whole text only when the first reading, of the found pieces, says "unanswerable". Average score, Table 1:</p>
+<div class="tw"><table class="lm-t"><thead><tr><th>model</th><th class="n">whole text</th><th class="n">search</th><th class="n">second reading</th><th class="n">its tokens, of the whole text's</th></tr></thead><tbody>
+<tr><td>Gemini 1.5 Pro</td><td class="n">49.70</td><td class="n">37.33</td><td class="n">46.41</td><td class="n">38%</td></tr>
+<tr><td>GPT-4o</td><td class="n">48.67</td><td class="n">32.60</td><td class="n">48.89</td><td class="n">61%</td></tr>
+<tr><td>GPT-3.5-Turbo (window 16,000)</td><td class="n">32.07</td><td class="n">30.33</td><td class="n">35.32</td><td class="n">39%</td></tr></tbody></table></div>
+<p>For 63% of the questions, search and the whole text gave exactly the same answer.</p>
+<p><b>LaRA</b> (2025) found that it turns with the length. Averaged over its models, the whole text was 2.4 points better at 32,000 tokens, and search 3.68 points better at 128,000. Weaker models gained more from search. The whole text did better on questions that compare several places, search on questions whose answer is not there.</p>
+<p><b>The Token Tax</b> (June 2026): questions about three machine manuals, 972 answers from two small models of OpenAI. The whole manuals: 73.1% right, search 65.4%. The whole manuals sent 247,754 tokens for each question and cost $0.1181, search 8,399 tokens and $0.0045: <b>26 times as much</b>. The paper counts every question at the full price. If the manual stays stored between questions and a stored token costs a tenth, the 247,754 tokens cost about $0.012 instead: still 2.6 times as much as search, not 26. (Our own sum: only the input, at the average of the two models' prices, $0.75 and $0.20 a million, without the first storing.)</p>
+<p class="lm-src"><a href="https://arxiv.org/abs/2407.16833" target="_blank" rel="noopener noreferrer">Self-Route</a>; <a href="https://arxiv.org/abs/2502.09977" target="_blank" rel="noopener noreferrer">LaRA</a>; <a href="https://arxiv.org/abs/2606.20898" target="_blank" rel="noopener noreferrer">Token Tax</a>; read on 24 December 2026.</p>
+</section>
+
+<section id="lm-a4">
+<h2>A4. Published tests of memory</h2>
+<p><b>LongMemEval</b> (2024), the source of our conversations, gave models the whole history of about 115,000 tokens, and then only the conversations with the evidence. GPT-4o was right on 60.6% with the whole history and 87.0% with the evidence alone; Llama 3.1 8B on 45.4% and 71.0%.</p>
+<p><b>Facts instead of the history.</b> A memory product usually has a model extract short facts from each conversation and searches those. An independent paper of March 2026 built this with the open-source tool Mem0 and compared it with the whole history, read by GPT-5-mini. Right answers in percent, Table 3:</p>
+<div class="tw"><table class="lm-t"><thead><tr><th>test set</th><th class="n">extracted facts</th><th class="n">whole history</th></tr></thead><tbody>
+<tr><td>LoCoMo</td><td class="n">57.68</td><td class="n">92.85</td></tr>
+<tr><td>LongMemEval</td><td class="n">49.00</td><td class="n">82.40</td></tr>
+<tr><td>PersonaMem v2</td><td class="n">62.48</td><td class="n">69.75</td></tr></tbody></table></div>
+<p>The facts were 2,909 tokens for a user, the history 101,600. With stored tokens at a tenth of the price, the facts became cheaper from about the tenth question on: before that, writing them had cost more than it saved.</p>
+<p><b>The makers' own table says the same.</b> In Mem0's paper of 2025, on LoCoMo, the whole history got 72.90 and Mem0 66.88. What Mem0 bought was time and tokens: 95% of its answers came within 1.44 seconds instead of 17.12, from 1,764 tokens instead of 26,031.</p>
+<p><b>A warning about LoCoMo.</b> 26,031 tokens fit into every window of today. A test whose whole history fits says little about what happens when it does not.</p>
+<p>So "a memory layer remembers better than the whole history" is not what these tables show. Some systems of late 2026 do report more than the whole history on LoCoMo, by about two points.</p>
+<p class="lm-src"><a href="https://arxiv.org/abs/2410.10813" target="_blank" rel="noopener noreferrer">LongMemEval</a>, Figure 3; <a href="https://arxiv.org/abs/2603.04814" target="_blank" rel="noopener noreferrer">Beyond the Context Window</a>, Tables 3 and 4; <a href="https://arxiv.org/abs/2504.19413" target="_blank" rel="noopener noreferrer">Mem0</a>, Table 2, numbers of its makers; <a href="https://arxiv.org/abs/2611.11929" target="_blank" rel="noopener noreferrer">the late 2026 result</a>, Table 2 (86.30 against 84.22). Read on 24 December 2026.</p>
+</section>
+
+<section id="lm-a5">
+<h2>A5. Lost in the middle, 2023</h2>
+<p>The paper that gave section 3 its question put the right document at each place among 20. GPT-3.5-Turbo was right on 75.8% with it first, 53.8% in the middle and 63.2% last. Without any document it had 56.1%: in the middle, the right document was worth nothing to it. In the same paper Claude 1.3 was almost flat: 59.9, 56.8 and 60.1. So even then it depended on the model.</p>
+<p class="lm-src"><a href="https://arxiv.org/abs/2307.03172" target="_blank" rel="noopener noreferrer">Lost in the Middle</a>.</p>
+</section>
+
+<section id="lm-a6">
+<h2>A6. How the runs were made</h2>
+<ul>
+<li><b>wren</b>: Qwen2.5-7B-Instruct, greedy, bfloat16, in vLLM 0.35.0 on an RTX 5090. Its makers claim 131,072 tokens; its settings file allows 32,768, and beyond that they ask for an extra setting (YaRN) that may cost quality on short texts. We stay below 32,768.</li>
+<li><b>The prompt</b> has the texts first and the question last, so that a stored beginning can be used again. The other lessons have the claim first. That is why some counts differ by a few from theirs.</li>
+<li><b>Ranges</b>: 95%, 10,000 redraws, both ways compared on the same claims. Claims that share a marked abstract are drawn together, and needles that share a landmark.</li>
+<li><b>The conversations</b>: LongMemEval, the cleaned "S" version (MIT licence), 136 of its 500 questions: 72 about something that changed, 64 about something said once. We left out the questions that were made to have no answer. The conversations with the evidence were written by a model and edited by people; of the others, some are simulated and some come from public collections, among them real chats with ChatGPT.</li>
+<li><b>The judge</b> of section 7: Claude Sonnet 5.6. It saw the question, the right answer and wren's answer, not how it was made. Before it ran, we marked 60 of the answers by hand, not knowing which way had made them: it agreed on 59. The one exception named only the month where the reference had the day.</li>
+<li><b>Claude's prices</b> of section 5: <a href="https://platform.claude.com/docs/en/about-claude/pricing" target="_blank" rel="noopener noreferrer">Anthropic's price list</a>, read on 24 December 2026.</li>
+</ul>
+<p>Plan, written before the results, with its changes: <code>src/runs/PLAN.md</code>. Scripts in the same folder.</p>
+</section>
+</div>
+<div class="tab" id="t-more" role="tabpanel" hidden>
+<div id="s-more">
+<h2 style="margin-top:14px">Further reading</h2>
+<h3>In this knowledge base</h3>
+<div class="grid">
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3f15c17b0d0d811292cee46514370431" target="_blank" rel="noopener noreferrer">Context engineering</a></div><p>What to do with a window while an agent works: summing up a long session, notes, layers of memory.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3fd5c17b0d0d81059ee1ce20c0326dc5" target="_blank" rel="noopener noreferrer">Long context in the architecture</a></div><p>Why reading a long prompt is hard and dear for the model itself.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d819db53bd2c48909e5b2" target="_blank" rel="noopener noreferrer">KV cache and prefix caching</a></div><p>How a stored beginning is reused, and when it is thrown away.</p></div>
+<div class="sp"><div class="n">The grounded answer</div><p>Lesson 13: how many passages, in which order, and how to cite them.</p></div>
+</div>
+<h3>Start here</h3>
+<div class="grid">
+<div class="sp"><div class="n"><a href="https://arxiv.org/abs/2307.03172" target="_blank" rel="noopener noreferrer">Lost in the Middle (Liu and others, 2023)</a></div><p>The paper behind section 3. Read its figures by model: not all of them sag.</p></div>
+<div class="sp"><div class="n"><a href="https://arxiv.org/abs/2502.05167" target="_blank" rel="noopener noreferrer">NoLiMa (Modarressi and others, 2025)</a></div><p>The needle test without shared words, on models of 2024 and early 2025.</p></div>
+<div class="sp"><div class="n"><a href="https://arxiv.org/abs/2410.10813" target="_blank" rel="noopener noreferrer">LongMemEval (Wu and others, 2024)</a></div><p>The conversations of section 7, and store, find, read worked out in detail.</p></div>
+</div>
+<h3>Where people disagree</h3>
+<div class="grid">
+<div class="sp"><div class="n"><a href="https://arxiv.org/abs/2407.16833" target="_blank" rel="noopener noreferrer">Self-Route (Li and others, 2024)</a></div><p>The whole text beats search, and asking twice gets most of the way for fewer tokens.</p></div>
+<div class="sp"><div class="n"><a href="https://arxiv.org/abs/2502.09977" target="_blank" rel="noopener noreferrer">LaRA (2025)</a></div><p>Neither wins everywhere: it turns between 32,000 and 128,000 tokens.</p></div>
+<div class="sp"><div class="n"><a href="https://arxiv.org/abs/2603.04814" target="_blank" rel="noopener noreferrer">Beyond the Context Window (2026)</a></div><p>Extracted facts against the whole history, with a bill that includes caching.</p></div>
+<div class="sp"><div class="n"><a href="https://research.trychroma.com/context-rot" target="_blank" rel="noopener noreferrer">Context rot (Chroma, 2025)</a></div><p>18 models get worse with length. The authors sell a search database.</p></div>
+</div>
+</div>
+</div>
+<div id="jsErr" hidden style="margin:12px 0;padding:10px 12px;border:1px solid #c2703a;border-radius:8px;font:13px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap"></div>
+<script>window.__jsErr=function(m){try{var d=document.getElementById("jsErr");d.hidden=false;d.textContent+=(d.textContent?"\n":"Something on this page failed to load. Please send this message:\n")+m}catch(e){}};window.addEventListener("error",function(e){if(/ResizeObserver loop/.test(e.message||""))return;window.__jsErr((e.message||"error")+" (line "+e.lineno+")")});window.addEventListener("unhandledrejection",function(e){window.__jsErr("promise: "+(e.reason&&e.reason.message||e.reason))});</script>
+<script>/* 21_js_rd_common.js */
+// ---- Reading tab: shared helpers and the step-animation controller (play, pause, step, scrub, speed). Copied from the explainer-page skill templates ----
+// Every 2D animation uses RD.anim. It plays by itself once at least half of its card is on screen in the visible tab (2026-11-06),
+// pauses off screen and resumes on return, stops for good when the reader takes a control or it reaches its last step, and never moves by itself under reduced motion.
+window.RD=(function(){
+  const RM=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const stat=(k,v,d)=>'<div class="stat"><div class="k">'+k+'</div><div class="v">'+v+'</div><div class="d">'+(d||'')+'</div></div>';
+  const onRender=(f,tab)=>{tab=tab||'t-read';(window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER[tab]=window.TAB_RENDER[tab]||[]).push(f)};   // tab: the lesson (t-read) unless named; the older figures are on t-adv
+  // o: {card, ctl (element id), n (number of steps), draw(i), ms (time on each step, default 3600 so its caption can be read), label, list (id of the ol.sx step list on the left), auto (false: a widget, never autoplays), start (the step it opens on)}
+  function anim(o){
+    const card=document.getElementById(o.card),ctl=document.getElementById(o.ctl);
+    const st={i:o.start||0,n:o.n,play:false,timer:0,vis:false,started:false,spd:1,user:false,ended:false};
+    const pid=o.ctl+'-';
+    ctl.innerHTML='<button id="'+pid+'b" aria-label="Previous step" title="Previous step">&#9664;&#9664;</button>'+
+      '<button id="'+pid+'p" class="an-play" aria-label="Play">&#9654; Play</button>'+
+      '<button id="'+pid+'f" aria-label="Next step" title="Next step">&#9654;&#9654;</button>'+
+      '<input type="range" id="'+pid+'s" min="0" max="'+(st.n-1)+'" value="0" step="1" aria-label="'+(o.label||'Step')+'">'+
+      '<label class="small">Speed <select id="'+pid+'v"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label>';
+    const $=s=>document.getElementById(pid+s);
+    // fwd: the step moved forward by one, so marks drawn with class rd-new ease in (CSS) and the caption fades in
+    // the step list on the left: one item per step, the current one marked, a click jumps to it (and stops autoplay)
+    function bindList(id){const L=id&&document.getElementById(id);st.lis=L?[...L.children]:[];
+      st.lis.forEach((li,i)=>{li.tabIndex=0;li.setAttribute('role','button');const j=()=>{st.user=true;setPlay(false);st.i=i;show()};li.onclick=j;li.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();j()}}})}
+    function show(fwd){const sc=$('s');sc.max=st.n-1;sc.value=st.i;(st.lis||[]).forEach((li,i)=>{li.classList.toggle('on',i===st.i);li.classList.toggle('done',i<st.i);if(i===st.i)li.setAttribute('aria-current','step');else li.removeAttribute('aria-current')});card.classList.toggle('rd-fwd',!!fwd);o.draw(st.i);
+      if(fwd&&!RM)card.querySelectorAll('.an-cap').forEach(c=>{c.classList.remove('rd-fade');void c.offsetWidth;c.classList.add('rd-fade')})}
+    const live=()=>st.vis&&!document.hidden&&card.offsetParent!==null;
+    function tick(){st.timer=0;if(!st.play||!live())return;
+      if(st.i>=st.n-1){st.ended=true;setPlay(false);return}st.i++;show(true);if(st.i>=st.n-1){st.ended=true;setPlay(false);return}
+      st.timer=setTimeout(tick,(o.ms||3600)/st.spd)}
+    function kick(){if(st.play&&live()&&!st.timer)st.timer=setTimeout(tick,(o.ms||3600)/st.spd);else if(!live()&&st.timer){clearTimeout(st.timer);st.timer=0}}
+    function setPlay(p){st.play=p;$('p').innerHTML=p?'&#10073;&#10073; Pause':'&#9654; Play';$('p').setAttribute('aria-label',p?'Pause':'Play');
+      if(!p&&st.timer){clearTimeout(st.timer);st.timer=0}if(p&&st.i>=st.n-1){st.i=0;show()}kick()}
+    $('p').addEventListener('click',()=>{st.user=true;setPlay(!st.play)});
+    $('f').addEventListener('click',()=>{st.user=true;setPlay(false);const m=st.i<st.n-1;st.i=Math.min(st.n-1,st.i+1);show(m)});
+    $('b').addEventListener('click',()=>{st.user=true;setPlay(false);st.i=Math.max(0,st.i-1);show()});
+    $('s').addEventListener('input',e=>{st.user=true;setPlay(false);st.i=+e.target.value;show()});
+    $('v').addEventListener('change',e=>{st.spd=+e.target.value});
+    // autoplay on view: once at least half the card is visible, unless the reader has taken a control or it has finished
+    // o.auto===false makes it a widget the reader drives (the long-replay rule, case b): it never plays by itself
+    function auto(){if(o.auto!==false&&!RM&&!st.user&&!st.ended&&!st.play&&live())setPlay(true)}
+    if('IntersectionObserver' in window){new IntersectionObserver(es=>{const e=es[es.length-1];st.vis=e.isIntersecting&&(e.intersectionRatio>=.5||e.intersectionRect.height>=innerHeight*.5);
+      if(st.vis)auto();kick()},{threshold:[0,.25,.5,.75]}).observe(card)}else st.vis=true;
+    bindList(o.list);
+    document.addEventListener('visibilitychange',kick);
+    onRender(()=>{show();kick()},(card.closest('.tab')||{}).id);
+    show();
+    return {
+      // restart from step 0 with a new step count (used when a mode toggle changes the sequence)
+      // a mode toggle: restart from step 0 with a new step count (and optionally a new step list) and replay, the one exception to "stops for good"
+      reset(n,list){setPlay(false);st.n=n;st.i=0;st.ended=false;st.user=false;if(list)bindList(list);show();auto()},
+      // jump to a step; pass byCode=true when page code (not the reader) moves it, so autoplay is not switched off
+      go(i,byCode){if(!byCode)st.user=true;setPlay(false);st.i=Math.max(0,Math.min(st.n-1,i));show()},
+      redraw(){card.classList.remove('rd-fwd');o.draw(st.i)},
+      play(){if(!RM)setPlay(true)},
+      get i(){return st.i}, get n(){return st.n}
+    };
+  }
+  // width available inside an element (falls back when the tab is hidden)
+  const width=el=>{const w=el&&el.clientWidth;return w&&w>40?w:Math.max(280,Math.min(860,(document.documentElement.clientWidth||900)-60))};
+  // tab links inside HTML written by a script (99_js_tabs.js only binds the links present at load)
+  function tabLinks(el){el.addEventListener('click',e=>{const a=e.target.closest('a[data-tab]');if(!a)return;e.preventDefault();
+    const b=document.querySelector('#tabs button[data-t="'+a.dataset.tab+'"]');if(b){b.click();document.getElementById('tabs').scrollIntoView({block:'start'})}})}
+  return {RM,esc,stat,anim,onRender,width,tabLinks};
+})();
+RD.onResize=(f,tab)=>{let t=0;addEventListener('resize',()=>{const r=document.getElementById(tab||'t-read');if(!r||r.hidden||r.offsetParent===null)return;clearTimeout(t);t=setTimeout(f,60)})};
+RD.svg=(w,h,body,label)=>'<svg viewBox="0 0 '+w+' '+h+'" width="'+w+'" height="'+h+'" role="img" aria-label="'+(label||'')+'">'+body+'</svg>';
+RD.t=(x,y,s,o)=>{o=o||{};return '<text x="'+x+'" y="'+y+'"'+(o.a?' text-anchor="'+o.a+'"':'')+' font-size="'+(o.fs||12)+'"'+(o.fill?' fill="'+o.fill+'"':'')+(o.w?' font-weight="'+o.w+'"':'')+'>'+s+'</text>'};
+// segmented buttons: el contains <button data-m>; calls f(value)
+RD.seg=(el,f)=>el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;el.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));f(b.dataset.m)});
+// section nav highlight
+['lm-nav','rd-nav'].forEach(id=>{const nav=document.getElementById(id);if(!nav||!('IntersectionObserver' in window))return;
+  const links=[...nav.querySelectorAll('a')];const map={};links.forEach(a=>map[a.getAttribute('href').slice(1)]=a);
+  const io=new IntersectionObserver(es=>{es.forEach(en=>{if(en.isIntersecting){links.forEach(a=>a.classList.remove('cur'));const a=map[en.target.id];if(a){a.classList.add('cur');nav.scrollLeft=Math.max(0,a.offsetLeft-40)}}})},{rootMargin:'-45% 0px -50% 0px'});
+  Object.keys(map).forEach(id=>{const s=document.getElementById(id);if(s)io.observe(s)});});
+
+</script>
+<script>/* 50_js_lm_data.js */
+// written by src/build_lesson.py from src/out/*.json; do not edit by hand
+window.LMD={"one":{"search":{"end":0.431,"low":0.431,"high":0.433,"tokens":814,"written":40},"everything":{"end":2.956,"low":2.945,"high":2.963,"tokens":28286,"written":33}},"len":[0,1000,2000,4000,8000,16000,30000],"needle":{"with":[200,200,200,200,200,200,198],"without":[200,200,200,197,180,152,129]},"place":{"first with":200,"first without":68,"middle with":198,"middle without":131,"last with":200,"last without":200},"near":{"alone":147,"10|near":146,"10|random":140,"30|near":131,"30|random":136,"60|near":119,"60|random":130},"alike":{"with":195,"without":68},"gen":{"right":{"3":136,"10":142,"30":136,"60":126,"route":147},"tokens":{"3":1187,"10":3700,"30":10849,"60":21562,"route":5671}},"mem":{"right":{"nothing":0,"short everything":92,"short pieces":114,"short summaries":82,"full newest":34,"full pieces":113,"full summaries":74,"full pieces, no dates":102,"full pieces, rule":110},"tokens":{"nothing":69,"short everything":23935,"short pieces":2740,"short summaries":1371,"full newest":22542,"full pieces":2716,"full summaries":5339,"full pieces, no dates":2604,"full pieces, rule":2731}},"fact":{"q":"How many free night's stays can I redeem at any Hilton property with my accumulated points?","asked":"2023/06/16 (Fri) 09:50","first":"2023/04/29 (Sat) 09:25","talks":47,"rounds":224,"tokens":105604,"show":[{"d":"29 May 2023","t":"\"... I've accumulated enough points for a single free night's stay at any Hilton property ...\"","c":"--c2","n":2},{"d":"30 May 2023","t":"\"... I've accumulated enough points for two free night's stays at any Hilton property ...\"","c":"--c5","n":4}],"top":[{"d":"29 May 2023","t":"\"... Can you help me understand how many free night's stays I can redeem at any Hilton property ...\"","c":"--dim","n":1},{"d":"29 May 2023","t":"\"... I've accumulated enough points for a single free night's stay at any Hilton property ...\"","c":"--c2","n":2},{"d":"30 May 2023","t":"\"... I've accumulated enough points for two free night's stays at any Hilton property ...\"","c":"--c5","n":4}],"time":[{"d":"29 May 2023","t":"\"... I've accumulated enough points for a single free night's stay at any Hilton property ...\"","c":"--c2","n":2},{"d":"30 May 2023","t":"\"... I've accumulated enough points for two free night's stays at any Hilton property ...\"","c":"--c5","n":4}],"a":"Based on the information provided, you can redeem your accumulated points for one free night's stay at any Hilton property.","right":"Two"}};
+</script>
+<script>/* 53_js_lm_figs.js */
+// ---- lesson 16's figures. Everything drawn comes from LMD (50_js_lm_data.js: the runs) ----
+(function(){
+const $=id=>document.getElementById(id);if(!$('lm-two')||!window.LMD)return;
+const D=LMD,draws=[],draw=f=>{draws.push(f)},f0=v=>Math.round(v).toLocaleString('en-GB');
+const mix=(c,p)=>'color-mix(in srgb,var('+c+') '+p+'%,var(--card))';
+const HOW={with:['with its words','--c1'],without:['without its words','--c2']};
+// section 1: two prompts to scale, one square for 100 tokens
+(function(){const row=(n,c,name)=>'<div class="small" style="margin:10px 0 5px"><b>'+name+'</b></div><div class="lm-sq">'+Array.from({length:Math.round(n/100)},()=>'<i style="background:var('+c+')"></i>').join('')+'</div>';
+  $('lm-two').innerHTML=row(D.one.search.tokens,'--c1','three passages, '+f0(D.one.search.tokens)+' tokens')+row(D.one.everything.tokens,'--c2','everything, 80 abstracts, '+f0(D.one.everything.tokens)+' tokens')})();
+// section 1: every turn sends everything again
+(function(){const T=4,show=i=>{const el=$('lm-tf'),W=RD.width(el),l=52,r=8,h=30,gap=22,y0=24,H=y0+T*(h+gap)+4,lib=.56,q=.055,a=.055,U=(W-l-r);let s='';
+  for(let t=0;t<T;t++){const y=y0+t*(h+gap),on=t<=Math.min(i,3),op=on?1:.16,store=i===4&&t>0;let x=l;s+='<g opacity="'+op+'"'+(t===i?' class="rd-new"':'')+'>'+RD.t(l-8,y+h/2+4,'turn '+(t+1),{a:'end',fill:'var(--mute)'});
+    const box=(w,c,txt,p)=>{s+='<rect x="'+x.toFixed(1)+'" y="'+y+'" width="'+(w*U-2).toFixed(1)+'" height="'+h+'" rx="4" fill="'+mix(c,p)+'" stroke="var('+c+')" stroke-opacity=".5"'+(p<20?' stroke-dasharray="3 3"':'')+'/>'+(txt?RD.t(x+w*U/2-1,y+h/2+4,txt,{a:'middle',fill:'var(--ink)'}):'');x+=w*U};
+    box(lib,'--c2',store?'library, read from the store':'the library',store?10:42);for(let k=0;k<=t;k++){const old=k<t,sv=store&&old;box(q,'--c4',W>420?'Q'+(k+1):'',sv?10:old?38:70);if(k<t)box(a,'--c5',W>420?'A'+(k+1):'',sv?10:38)}s+='</g>'}
+    el.innerHTML=RD.svg(W,H,s,'Four turns of a conversation; every turn sends the library, all earlier questions and answers, and the new question')};
+  let cur=0;RD.anim({card:'lm-tn',ctl:'lm-tk',n:5,ms:4600,list:'sx-lmt',label:'Turns of a conversation',draw:i=>{cur=i;show(i)}});RD.onResize(()=>show(cur))})();
+// lines over a text length: series {k: [[x label, value], ...]}
+function axes(W,H,l,r,t,b,ys,max,Y){let s='';for(const v of ys)s+='<line x1="'+l+'" x2="'+(W-r)+'" y1="'+Y(v)+'" y2="'+Y(v)+'" stroke="var(--line)"/>'+RD.t(l-7,Y(v)+4,v,{a:'end',fill:'var(--mute)'});return s}
+draw(()=>{const el=$('lm-nf'),W=RD.width(el),H=300,l=38,r=14,t=22,b=44,X=k=>l+18+(W-l-r-36)*k/(D.len.length-1),Y=v=>H-b-(H-t-b)*v/200;let s=axes(W,H,l,r,t,b,[0,50,100,150,200],200,Y);
+  D.len.forEach((x,k)=>s+=RD.t(X(k),H-b+18,x===0?'none':x/1000+(W<430?'k':',000'),{a:'middle',fill:'var(--mute)',fs:W<430?11:12}));s+=RD.t((l+W-r)/2,H-6,'tokens of other text',{a:'middle',fill:'var(--mute)'});
+  for(const h of ['with','without']){const c='var('+HOW[h][1]+')',v=D.needle[h];s+='<polyline fill="none" stroke="'+c+'" stroke-width="2.5" points="'+v.map((y,k)=>X(k).toFixed(1)+','+Y(y).toFixed(1)).join(' ')+'"/>'+v.map((y,k)=>'<circle cx="'+X(k)+'" cy="'+Y(y)+'" r="4" fill="'+c+'"/>'+((h==='without'||k===v.length-1||k===0&&0)?RD.t(X(k),Y(y)+(h==='with'?-9:18),y,{a:'middle',fill:c,w:600}):'')).join('');
+    s+=RD.t(l+8,Y(h==='with'?122:104),'asked '+HOW[h][0],{fill:c,w:600})}
+  el.innerHTML=RD.svg(W,H,s,'Right answers of 200 against the length of the text, for the two questions')});
+// section 3: place
+$('lm-pf').innerHTML=['with','without'].map(h=>'<div class="small" style="margin-top:12px"><b>asked '+HOW[h][0]+'</b></div><div class="lm-hb" style="--g:64px">'+['first','middle','last'].map(p=>{const v=D.place[p+' '+h];return '<div><span>'+p+'</span><span class="t"><i style="width:'+v/2+'%;background:var('+HOW[h][1]+')"></i></span><span class="v">'+v+'</span></div>'}).join('')+'</div>').join('');
+// section 4: look-alikes, near misses and noise
+$('lm-af').innerHTML=['with','without'].map(h=>'<div class="small" style="margin-top:12px"><b>asked '+HOW[h][0]+'</b></div><div class="lm-hb" style="--g:128px">'+[['no look-alikes',D.needle[h][4]],['ten look-alikes',D.alike[h]]].map(([n,v])=>'<div><span>'+n+'</span><span class="t"><i style="width:'+v/2+'%;background:var('+HOW[h][1]+')"></i></span><span class="v">'+v+'</span></div>').join('')+'</div>').join('');
+draw(()=>{const el=$('lm-df'),W=RD.width(el),H=280,l=38,r=118,t=16,b=44,lo=80,hi=170,ns=[10,30,60],X=k=>l+20+(W-l-r-40)*k/3,Y=v=>H-b-(H-t-b)*(v-lo)/(hi-lo);let s='';
+  for(const v of [80,100,120,140,160])s+='<line x1="'+l+'" x2="'+(W-r)+'" y1="'+Y(v)+'" y2="'+Y(v)+'" stroke="var(--line)"/>'+RD.t(l-7,Y(v)+4,v,{a:'end',fill:'var(--mute)'});
+  ['alone',10,30,60].forEach((x,k)=>s+=RD.t(X(k),H-b+18,x,{a:'middle',fill:'var(--mute)'}));s+=RD.t((l+W-r)/2,H-6,'abstracts in the prompt',{a:'middle',fill:'var(--mute)'});
+  for(const [h,c,n] of [['random','--c6','random ones'],['near','--c2','near misses']]){const v=[D.near.alone,...ns.map(x=>D.near[x+'|'+h])];s+='<polyline fill="none" stroke="var('+c+')" stroke-width="2.5" points="'+v.map((y,k)=>X(k).toFixed(1)+','+Y(y).toFixed(1)).join(' ')+'"/>'+v.map((y,k)=>k?'<circle cx="'+X(k)+'" cy="'+Y(y)+'" r="4" fill="var('+c+')"/>'+RD.t(X(k),Y(y)+((k===1)===(h==='near')?-9:18),y,{a:'middle',fill:'var('+c+')',w:600}):'').join('')+RD.t(W-r+2,Y(v[3])+4+(h==='near'?6:-4),n,{fill:'var('+c+')',w:600})}
+  s+='<circle cx="'+X(0)+'" cy="'+Y(D.near.alone)+'" r="5" fill="var(--good)"/>'+RD.t(X(0),Y(D.near.alone)-10,D.near.alone,{a:'middle',fill:'var(--good)',w:600});
+  el.innerHTML=RD.svg(W,H,s,'Right verdicts of 188 with near misses or random abstracts added')});
+// section 5: the calculator
+(function(){const P={sonnet:['Claude Sonnet 5.6',2,.10,2.5,10],opus:['Claude Opus 5.6',4,.20,5,20],fable:['Claude Fable 5.2',8,.20,10,40]},g=id=>+$(id).value,usd=v=>'$'+(v<.1?v.toFixed(4):v<100?v.toFixed(2):f0(v)),big=v=>v>=1e6?(v/1e6).toFixed(v<1e7?1:0)+' million':f0(v);
+  const nice=v=>{const p=Math.pow(10,Math.floor(Math.log10(v))-1);return Math.round(v/p)*p};
+  const calc=()=>{const N=nice(Math.pow(10,g('lmc-n'))),S=g('lmc-s'),T=g('lmc-t'),[,pi,pc,pw]=P[$('lmc-p').value];return {N,S,T,pi,pc,pw,search:T*S*pi/1e6,stored:(N*pw+(T-1)*N*pc)/1e6,fresh:T*N*pi/1e6}};
+  const show=()=>{const c=calc();$('lmc-nv').textContent=big(c.N);$('lmc-sv').textContent=f0(c.S);$('lmc-tv').textContent=c.T;
+    const per=(c.pw+(c.T-1)*c.pc)/c.T,x=c.S*c.pi/per;
+    $('lmc-out').innerHTML='<table class="lm-t"><thead><tr><th>all '+c.T+' question'+(c.T>1?'s':'')+'</th><th class="n">tokens sent</th><th class="n">price</th></tr></thead><tbody><tr><td>search</td><td class="n">'+big(c.T*c.S)+'</td><td class="n">'+usd(c.search)+'</td></tr><tr><td>everything, stored</td><td class="n">'+(c.N>1e6?'does not fit':big(c.T*c.N))+'</td><td class="n">'+(c.N>1e6?'':usd(c.stored))+'</td></tr><tr><td>everything, anew each time</td><td class="n">'+(c.N>1e6?'does not fit':big(c.T*c.N))+'</td><td class="n">'+(c.N>1e6?'':usd(c.fresh))+'</td></tr></tbody></table>';
+    $('lmc-x').innerHTML='With these prices and '+c.T+' question'+(c.T>1?'s':'')+', the stored library costs as much as searching when it has <b>'+f0(x)+' tokens</b>, '+(x/c.S).toFixed(1)+' times what one search sends.';
+    const el=$('lmc-f'),W=RD.width(el),H=240,l=46,r=12,t=14,b=42,a0=3,a1=7,X=v=>l+(W-l-r)*(Math.log10(v)-a0)/(a1-a0),ys=[.01,.1,1,10,100],lo=Math.log10(.002),hi=Math.log10(200),Y=v=>H-b-(H-t-b)*(Math.log10(Math.min(200,Math.max(.002,v)))-lo)/(hi-lo);let s='';
+    ys.forEach(v=>s+='<line x1="'+l+'" x2="'+(W-r)+'" y1="'+Y(v)+'" y2="'+Y(v)+'" stroke="var(--line)"/>'+RD.t(l-6,Y(v)+4,'$'+v,{a:'end',fill:'var(--mute)'}));[1e3,1e4,1e5,1e6,1e7].forEach((v,k)=>s+=RD.t(X(v),H-b+17,['1k','10k','100k','1M','10M'][k],{a:k===4?'end':'middle',fill:'var(--mute)'}));s+=RD.t((l+W-r)/2,H-5,'tokens in the library',{a:'middle',fill:'var(--mute)'});
+    s+='<rect x="'+X(1e6)+'" y="'+t+'" width="'+(X(1e7)-X(1e6))+'" height="'+(H-t-b)+'" fill="var(--soft)"/>'+RD.t((X(1e6)+X(1e7))/2,t+16,'does not fit',{a:'middle',fill:'var(--mute)'});
+    const line=(f,c)=>{let p=[];for(let e=3;e<=6.001;e+=.1){const v=f(Math.pow(10,e));if(v>=.002&&v<=200)p.push(X(Math.pow(10,e)).toFixed(1)+','+Y(v).toFixed(1))}return '<polyline fill="none" stroke="var('+c+')" stroke-width="2.5" points="'+p.join(' ')+'"/>'};
+    s+=line(n=>n*c.T*c.pi/1e6,'--mute')+line(n=>(n*c.pw+(c.T-1)*n*c.pc)/1e6,'--c2')+'<line x1="'+X(1e3)+'" x2="'+X(1e7)+'" y1="'+Y(c.search)+'" y2="'+Y(c.search)+'" stroke="var(--c1)" stroke-width="2.5"/>';
+    if(x>=1e3&&x<=1e6)s+='<circle cx="'+X(x)+'" cy="'+Y(c.search)+'" r="6" fill="none" stroke="var(--ink)" stroke-width="2"/>';s+='<line x1="'+X(c.N)+'" x2="'+X(c.N)+'" y1="'+t+'" y2="'+(H-b)+'" stroke="var(--ink)" stroke-dasharray="4 4" opacity=".5"/>';
+    el.innerHTML=RD.svg(W,H,s,'Price of searching and of a stored library against its size')};
+  $('lmc-p').innerHTML=Object.keys(P).map(k=>'<option value="'+k+'">'+P[k][0]+'</option>').join('');['lmc-n','lmc-s','lmc-t','lmc-p'].forEach(i=>$(i).addEventListener('input',show));draw(show)})();
+// section 6: tokens against right answers
+draw(()=>{const el=$('lm-gf'),W=RD.width(el),H=280,l=40,r=20,t=18,b=44,lo=110,hi=170,X=v=>l+(W-l-r)*(Math.log10(v)-2.9)/(4.4-2.9),Y=v=>H-b-(H-t-b)*(v-lo)/(hi-lo),G=D.gen;let s='';
+  for(const v of [110,120,130,140,150,160,170])s+='<line x1="'+l+'" x2="'+(W-r)+'" y1="'+Y(v)+'" y2="'+Y(v)+'" stroke="var(--line)"/>'+RD.t(l-7,Y(v)+4,v,{a:'end',fill:'var(--mute)'});
+  [1000,3000,10000,20000].forEach(v=>s+=RD.t(X(v),H-b+18,f0(v),{a:'middle',fill:'var(--mute)'}));s+=RD.t((l+W-r)/2,H-6,'tokens read for one claim, on average',{a:'middle',fill:'var(--mute)'});
+  const k=['3','10','30','60'];s+='<polyline fill="none" stroke="var(--c1)" stroke-width="2" points="'+k.map(n=>X(G.tokens[n]).toFixed(1)+','+Y(G.right[n]).toFixed(1)).join(' ')+'"/>';
+  k.forEach(n=>s+='<circle cx="'+X(G.tokens[n])+'" cy="'+Y(G.right[n])+'" r="5" fill="var(--c1)"/>'+RD.t(X(G.tokens[n]),Y(G.right[n])+20,'first '+n+': '+G.right[n],{a:n==='3'?'start':n==='60'?'end':'middle',fill:'var(--c1)',w:600}));
+  s+='<circle cx="'+X(G.tokens.route)+'" cy="'+Y(G.right.route)+'" r="6" fill="var(--c4)"/>'+RD.t(X(G.tokens.route),Y(G.right.route)-12,'second reading: '+G.right.route,{a:'middle',fill:'var(--c4)',w:600});el.innerHTML=RD.svg(W,H,s,'Right verdicts of 188 against the tokens read')});
+// section 7: the three steps of a memory, and the results
+(function(){const M=D.fact,card=(x,c,on,extra)=>'<div class="lm-mem'+(on?' on':'')+'" style="border-left-color:var('+c+')"><span class="k">'+x.d+'</span> '+x.t+(extra||'')+'</div>';
+  const show=i=>{let h='';if(i===0)h='<div class="small"><b>The store</b>: '+M.rounds+' rounds from '+M.talks+' conversations</div>'+M.show.map(x=>card(x,'--line',0)).join('');
+    if(i===1)h='<div class="lm-mem" style="border-left-color:var(--c4)"><b>'+M.q+'</b></div><div class="small"><b>Order of the search</b>: 5 rounds; the third and the fifth give no number</div>'+M.top.map(x=>card({d:x.n+'.',t:x.t},x.c,1)).join('');
+    if(i===2)h='<div class="small"><b>What wren reads</b>: 5 rounds, oldest first; here the two that matter</div>'+M.time.map(x=>card(x,x.c,1)).join('');
+    if(i===3)h='<div class="lm-mem" style="border-left-color:var(--c4)"><b>'+M.q+'</b></div><div class="lm-mem on" style="border-left-color:var(--bad)"><b>wren:</b> '+M.a+'</div><div class="small">Right: '+M.right+'</div>';$('lm-mf').innerHTML=h};
+  RD.anim({card:'lm-mm',ctl:'lm-mk',n:4,ms:5400,list:'sx-lmm',label:'Store, find, read',draw:show})})();
+(function(){const B=(t,rows)=>'<div class="small" style="margin-top:12px"><b>'+t+'</b></div><div class="lm-hb" style="--g:136px">'+rows.map(([n,v,k,c])=>'<div><span>'+n+'</span><span class="t"><i style="width:'+(v/1.36).toFixed(1)+'%;background:var('+c+')"></i></span><span class="v">'+v+'</span><span class="u">'+f0(k)+' tokens</span></div>').join('')+'</div>',R=D.mem.right,K=D.mem.tokens;
+  $('lm-mr').innerHTML=B('Full history: it does not fit',[['the newest that fit',R['full newest'],K['full newest'],'--c2'],['5 rounds found',R['full pieces'],K['full pieces'],'--c1'],['all notes',R['full summaries'],K['full summaries'],'--c5']])+B('Short history: it fits',[['everything',R['short everything'],K['short everything'],'--c2'],['5 rounds found',R['short pieces'],K['short pieces'],'--c1'],['all notes',R['short summaries'],K['short summaries'],'--c5']])})();
+const all=()=>draws.forEach(f=>f());RD.onRender(all);RD.onResize(all);all();
+})();
+</script>
+<script>/* 99_js_tabs.js */
+// ---- Tabs ---- (replace lm-tab with the page prefix plus "-tab", e.g. gm-tab, so each page remembers its own last tab)
+(function(){
+  const bar=document.getElementById('tabs');const btns=[...bar.querySelectorAll('button')];
+  const shown={};
+  function show(id,save){
+    btns.forEach(b=>b.setAttribute('aria-selected',b.dataset.t===id?'true':'false'));
+    document.querySelectorAll('.tab').forEach(t=>{t.hidden=t.id!==id});
+    // charts in a newly shown tab measure their width now
+    (window.TAB_RENDER&&window.TAB_RENDER[id]||[]).forEach(f=>{try{f()}catch(e){}});
+    shown[id]=1;dispatchEvent(new Event('resize'));
+    if(save){try{localStorage.setItem('lm-tab',id)}catch(e){}}
+  }
+  btns.forEach(b=>b.addEventListener('click',()=>show(b.dataset.t,true)));
+  bar.addEventListener('keydown',e=>{const i=btns.findIndex(b=>b.getAttribute('aria-selected')==='true');
+    if(e.key==='ArrowRight'||e.key==='ArrowLeft'){const n=btns[(i+(e.key==='ArrowRight'?1:btns.length-1))%btns.length];n.focus();show(n.dataset.t,true)}});
+  // links inside the reading tab that point at other tabs
+  document.querySelectorAll('a[data-tab]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();show(a.dataset.tab,true);const to=a.dataset.to&&document.getElementById(a.dataset.to);(to||bar).scrollIntoView({block:'start'})}));
+  let to=null,start='t-read';try{const v=localStorage.getItem('lm-tab');if(v&&document.getElementById(v))start=v}catch(e){}
+  // a link may name a tab in the address (page/#t-map), or any element inside a tab (page/#rd-s4, page/#map-s-atlas, both in Advanced since the page became lesson 0): open that tab and go there
+  const find=()=>{try{const h=decodeURIComponent(location.hash.slice(1)),e=h&&document.getElementById(h),p=e&&e.closest('.tab');if(p){start=p.id;to=e===p?null:e;return true}}catch(e){}return false};
+  find();
+  show(start,false);if(to)to.scrollIntoView({block:'start'});
+  addEventListener('hashchange',()=>{if(find()&&document.getElementById(start).hidden){show(start,true);if(to)to.scrollIntoView({block:'start'})}});
+})();
+</script>
+</div></body></html>

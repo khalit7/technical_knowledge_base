@@ -1,0 +1,7 @@
+"""Section 7: the questions about the present value for which the search found both versions; right answers with dates in order of time, by score without dates, with dates and the rule. After judge.py. CPU. Writes out/changed.json"""
+import common as C, json
+I = json.load(open(f'{C.BIG}/memory_info.json')); A = C.answers('M'); J = json.load(open(f'{C.BIG}/judged_1.json')); ok = {(x['q'], x['answer']): J[str(x['id'])] == 'yes' for x in json.load(open(f'{C.BIG}/judge_items_1.json'))}
+now = [q for q in I if I[q]['type'] == 'knowledge-update' and I[q]['now']]; both = [q for q in now if len(set(I[q]['found full'])) == 2]; f = lambda q, h: float(ok[q, A[f'{q}|{h}']['answer']]); a, b, c = 'full pieces', 'full pieces, no dates', 'full pieces, rule'
+first = [next(z for z in I[q]['order full'] if z[0] in I[q]['evidence conversations'])[0] for q in both]
+d = lambda Q, x, y: C.ranges([f(q, x) - f(q, y) for q in Q], range(len(Q)))
+C.write('changed', {'asked about now': len(now), 'both found': len(both), 'right of both': {h: int(sum(f(q, h) for q in both)) for h in (a, b, c)}, 'right of now': {h: int(sum(f(q, h) for q in now)) for h in (a, b, c)}, 'both: dates minus none': d(both, a, b), 'both: rule minus dates': d(both, c, a), 'now: dates minus none': d(now, a, b), 'now: rule minus dates': d(now, c, a), 'the old version ranked first': sum(x == I[q]['evidence conversations'][0] for q, x in zip(both, first)), 'hand and judge agree of 60': sum(J[k] == v for k, v in json.load(open('hand_marks.json'))['marks'].items())})
