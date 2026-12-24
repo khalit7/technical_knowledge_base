@@ -1,0 +1,136 @@
+<div class="s3sp"><div class="s3L">
+<section id="sg-p2">
+<h2><span class="num">6</span>Proof 2, no peeking: can a place see the answer?</h2>
+<p class="sg-def"><b>Proof 2</b>: change one character of the input. The scores at all <b>earlier</b> places must stay as they were.</p>
+<p>Why must they? In training, the answer for place 5 is the character at place 6, and that character is in the same window. If place 5 could look at place 6, it would not have to guess. It could copy.</p>
+<p>So we ask the model twice. The second time, one character of the window is another one. Then we look which places got other scores:</p>
+<pre class="sg-code">@@CODE peek@@</pre>
+<pre class="sg-code sg-out">@@OUT peek@@</pre>
+<p>(<code>amax(dim=2)</code> takes the largest change among the 43 scores of a place. <code>nonzero()</code> gives the numbers of the places where it is above the limit. <code>% 43</code> keeps the new character below 43.)</p>
+<p>With place 63 changed, only place 63 moved; with place 60 changed, the places 60 to 63. The loop then changes every place in turn: each time, the first place that moves is the changed one. The test allows 0.00001 for rounding; in this run the earlier scores did not move at all.</p>
+<p>A model that sees <b>too little</b> passes this test. Section 8 has one, and asks the question in the other direction.</p>
+<details class="sg-why"><summary>When does the test pass although the mask is missing?</summary><p>When attention adds nothing yet. In some models its last table starts at 0. We tried it with B: only one place moved. After one training step all 64 did. So test such a model after a step or two.</p></details>
+<p>Now version B. In the figure, choose B and change the last character. All 64 places move.</p>
+<h3>The puzzle, answered</h3>
+<p>This is the line in which the two versions differ:</p>
+<div class="sg-runs">
+<div class="ok"><b>A</b><pre>y = F.scaled_dot_product_attention(q, k, v, is_causal=True)</pre></div>
+<div class="bad"><b>B</b><pre>y = F.scaled_dot_product_attention(q, k, v)</pre></div>
+</div>
+<p>If you do not ask for the mask, you do not get one, and nothing tells you. In B every place sees the whole window, the next character included. So B learned to copy it.</p>
+<p>Its validation loss, place by place, shows it. The last place has nothing to copy, because its answer lies outside the window.</p>
+<div class="tw"><table class="sg-t"><thead><tr><th>mean validation loss at</th><th class="n">A</th><th class="n">B</th></tr></thead><tbody>
+<tr><td>places 0 to 62</td><td class="n">1.875</td><td class="n">0.0034</td></tr>
+<tr class="on"><td>place 63, the last</td><td class="n">1.982</td><td class="n">2.793</td></tr>
+<tr><td>all 64</td><td class="n">1.8765</td><td class="n">0.0470</td></tr>
+</tbody></table></div>
+<p>So B's small number is 63 places of copying and one honest guess: (63 × 0.0034 + 2.793) / 64 = 0.047. And that one guess is bad: lesson 5's small model, a table that sees one character, reaches 2.3565 on this text.</p>
+<p>And writing is worse still. A model that writes guesses at the last place of the text so far, and there is no next character yet. "Alice " has 6 characters, so the first guess is made at place 5. At place 63, B was trained without a next character. At place 5 it always had one. What does it do there without it? We cut the validation windows short and took the loss at their last place:</p>
+<div class="tw"><table class="sg-t"><thead><tr><th>loss at the last place of</th><th class="n">A</th><th class="n">B</th></tr></thead><tbody>
+<tr><td>6 characters</td><td class="n">1.909</td><td class="n">7.464</td></tr>
+<tr><td>32 characters</td><td class="n">1.931</td><td class="n">5.768</td></tr>
+</tbody></table></div>
+<p>Knowing nothing would cost ln 65 = 4.17, because the book has 65 characters. B does much worse: at these places it has only learned to copy. That explains the rubbish.</p>
+<p><b>Why did the validation loss not warn us?</b> The validation text was new to B, but its windows hold their own answers too. A validation loss finds a model that learned its text by heart. It does not find one that can see the answer.</p>
+<p>A second warning is the number itself. If every character cost 0.047, the right one would have the probability e<sup>−0.047</sup> = 0.95 each time. Even people do not guess that well. When a loss is too good to be true, look first for a way in which the answer gets into the input.</p>
+<details class="sg-why"><summary>How well can people guess the next letter?</summary><p>Claude Shannon tested it in 1951, with one person for each test. From the guesses he worked out bounds for the best possible loss: with a hundred letters of text before it, 0.6 to 1.3 bits for each letter. (A loss is in bits when the logarithm is taken to the base 2.) With ln, as in our losses, that is 0.42 to 0.90. He used 26 letters and the space, so the numbers do not fit our 65 characters exactly, but 0.047 is far outside.</p></details>
+<div class="sg-recap"><div class="k">So far</div><p>A place may see itself and what came before. One changed character tests it, before any training. <b>Next:</b> a model can be complete and honest, and still be unable to learn.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="sg-lab">
+<div class="sg-ttl">Change one character. Which scores move?</div>
+<div class="sg-lab-c"><span class="seg" id="sg-ver"><button data-m="right" class="on">A, with the mask</button><button data-m="mask">B, without</button></span></div>
+<div class="sg-lab-c"><label>change place <b id="sg-pl-v">40</b> <input type="range" id="sg-pl" min="0" max="63" value="40" aria-label="the place that is changed"></label></div>
+<div class="sg-fig" id="sg-f-peek"></div>
+<p id="sg-peek-t" class="sg-cap" aria-live="polite"></p>
+<p class="sg-cap">One window of the page, 64 characters, 16 in a row; · is a space. Framed: the character that we change. Coloured: places whose scores moved, darker for a larger change. Blue is allowed, orange is an earlier place that moved. Try place 63 and place 0 with both versions. Recorded from the untrained models.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sg-p3">
+<h2><span class="num">7</span>Proof 3, one batch by heart: can the model learn at all?</h2>
+<p class="sg-def"><b>Proof 3</b>: train on one single batch, again and again. The loss must come close to 0.</p>
+<p>Our model has more than three million numbers, and one batch asks 512 questions. It has room enough to learn the answers by heart. If it does not, something on the way is broken.</p>
+<pre class="sg-code">@@CODE byheart@@</pre>
+<pre class="sg-code sg-out">@@OUT byheart@@</pre>
+<p>From 3.8014 to 0.0033 in 300 steps. That passes. It cannot reach 0 exactly: some windows begin alike and go on differently, and for this batch the least possible loss is 0.0027.</p>
+<p>And here is a mistake that none of the checks before it finds. <code>F.cross_entropy</code> does the softmax itself. A common slip is to do it in the model already, as the last line of <code>forward</code>: <code>return self.head(self.ln_f(h)).softmax(dim=-1)</code>. All checks so far pass, the first loss too (3.7607). But:</p>
+<div class="tw"><table class="sg-t"><thead><tr><th>the same batch</th><th class="n">step 0</th><th class="n">step 50</th><th class="n">step 299</th></tr></thead><tbody>
+<tr><td>right</td><td class="n">3.8014</td><td class="n">0.2467</td><td class="n">0.0033</td></tr>
+<tr class="on"><td>softmax twice</td><td class="n">3.7607</td><td class="n">3.5479</td><td class="n">3.5543</td></tr>
+</tbody></table></div>
+<p>Two things happen. First, there is a floor. What reaches <code>F.cross_entropy</code> are now probabilities, numbers between 0 and 1. The best that the model can hand over is 1 for the right character and 0 for the 42 others. The second softmax makes this of it:</p>
+<div class="sg-calc">e<sup>1</sup> / (e<sup>1</sup> + 42 × e<sup>0</sup>) = 2.718 / 44.718 = 0.0608<br>loss = −ln 0.0608 = 2.80</div>
+<p>So even a perfect guess would cost 2.80, and a wrong one, given with the same certainty, 3.80. Second, this run does not even get near the floor. After 300 steps the model says "space" or "t" at every one of the 512 places, each time with a probability above 0.999, and is right at 126 of them:</p>
+<div class="sg-calc">(126 × 2.80 + 386 × 3.80) / 512 = 3.55</div>
+<p>When one character has nearly everything, a small change of the scores changes next to nothing after softmax. So the slopes are tiny: the largest is 0.00003, and it was 0.012 when this model started. Four other seeds ended at 3.24 to 3.49, just as far from 0.0033.</p>
+<p><b>What it does not show.</b> To learn by heart is not to be right: B gets to 0.0010 on the same batch (below 0.0027, because it sees the answers), and a model whose blocks sit in a Python list to 0.0057: <code>tok</code> and <code>pos</code> learn to use the random blocks as they are. And it is not to know the language. The course's small GPT, trained for 300 steps on the one page, has a loss of 0.5904 on that page and 3.5511 on later pages of the book, hardly better than knowing nothing.</p>
+<div class="sg-chk"><b>Check yourself.</b> You forget <code>optimiser.zero_grad()</code> and run this proof. Is it certain to fail?<details><summary>Answer</summary><p>No. {{Lesson 3|n:4405c17b0d0d81e695cbca2c437ea873}} showed that a loss can fall for a long time while old slopes are added to new ones, and here all slopes come from the same batch, so they agree for longer. The proof looks at the whole way at once. It finds what stops the learning, not every fault on the way.</p></details></div>
+<div class="sg-recap"><div class="k">So far</div><p>Complete, honest, able to learn. <b>Next:</b> could a model pass all of this and still not be the one you meant?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sg-ttl">One batch, 300 steps: one model learns it, one does not</div>
+<div class="sg-fig" id="sg-f-heart"></div>
+<p class="sg-cap">Loss on the same 8 windows, every 10 steps. Blue: the right model, down to 0.0033. Orange: softmax twice, 3.5543 at the end (seed 0). Dashed: 2.80, the least that the orange model could reach.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sg-p4">
+<h2><span class="num">8</span>Proof 4, a trusted copy: is it the model you meant?</h2>
+<p class="sg-def"><b>Proof 4</b>: put the same learned numbers into an implementation that others have tested, give both the same input, and compare the scores. They must be equal up to rounding.</p>
+<p>First a third version, C. It passes everything so far: 3,186,944 numbers, all with slopes; the last character moves only the last place; one batch by heart, down to 0.0158. On the book it is even ahead of A after 600 steps, with all five seeds that we ran (seed 0: 1.8273 against 1.8765).</p>
+<p>And yet C has a mistake.</p>
+<p>Our model has the same plan as GPT-2, a model that OpenAI published in 2019. The library <code>transformers</code> contains it, and many people have tested it. So we take <b>their code</b>, in our size, and put <b>our numbers</b> into it. (Not OpenAI's trained numbers: we compare the calculation.)</p>
+<details class="sg-why"><summary>gpt2.py: an empty GPT-2 in our size</summary><pre class="sg-code">@@CODE gpt2@@</pre></details>
+<pre class="sg-code">@@CODE same@@</pre>
+<pre class="sg-code sg-out">@@OUT same@@</pre>
+<p>Three things in it need a word:</p>
+<ul>
+<li><b>The names differ</b>, and <code>NAMES</code> translates. "All keys matched": none is missing, none left over (lesson 4).</li>
+<li><b>Four tables of each block lie the other way round.</b> GPT-2 has its own layer in place of <code>nn.Linear</code>, called Conv1D, which stores (in, out). So we turn the table with <code>.T</code>. (Forget it for attention's <code>proj</code>, which is 256 × 256, and nothing is refused; only the comparison fails.)</li>
+<li><b>The settings must be equal</b>, in <code>gpt2.py</code>. GPT-2 itself, for example, uses a slightly different formula for gelu.</li>
+</ul>
+<h3>What counts as equal?</h3>
+<p>The largest difference among 512 × 43 scores is 0.00000077, not 0. (<code>7.7e-07</code> means 7.7 with the point moved seven places to the left.) A computer rounds after every operation, and two programs that calculate the same thing need not do it in the same order. In Python, <code>0.1 + 0.2 + 0.3</code> gives 0.6000000000000001, and <code>0.1 + (0.2 + 0.3)</code> gives 0.6.</p>
+<p>But how do you know that a small difference is rounding and not a small mistake? Calculate again in float64, which keeps about nine more digits. <b>Rounding shrinks. A mistake stays.</b></p>
+<div class="tw"><table class="sg-t"><thead><tr><th>our model against the copy</th><th class="n">float32</th><th class="n">float64</th><th>so it is</th></tr></thead><tbody>
+<tr><td>A</td><td class="n">0.00000077</td><td class="n">0.000000000000002</td><td>rounding</td></tr>
+<tr><td>A, the copy with GPT-2's own gelu</td><td class="n">0.00017</td><td class="n">0.00017</td><td>another setting</td></tr>
+<tr><td>B, no mask</td><td class="n">1.28</td><td class="n">1.28</td><td>a mistake</td></tr>
+<tr class="on"><td>C</td><td class="n">1.07</td><td class="n">1.07</td><td>a mistake</td></tr>
+</tbody></table></div>
+<p>The scores themselves go up to 2.1, so 1.07 is not a detail.</p>
+<p class="sg-slogan">Same weights, same input, same numbers.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sg-ttl">Two codes, the same numbers, one comparison</div>
+<div class="sg-fig" id="sg-f-copy"></div>
+<p class="sg-cap">Proof 4. The learned numbers and the input are the same on both sides; only the code differs. So a difference larger than rounding comes from the code.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sg-c">
+<h3>What is wrong with C?</h3>
+<p>Proof 4 says that something is wrong, not what. So ask Proof 2's question the other way round, <b>Proof 2 in reverse</b>: change the <b>first</b> character; all 64 places should move. In A they do. In C only the places 0 to 15 move.</p>
+<p>C is the "repaired" model of section 3: <code>reshape(B, H, T, 64)</code> without <code>transpose</code> on the way in, for q, k and v, and no <code>transpose</code> on the way back. Take the real sizes:</p>
+<div class="sg-calc">a "head": 64 rows of 64 numbers<br>a place: 256 numbers = 4 rows<br>64 rows / 4 = 16 places in a "head"</div>
+<p>So the places 0 to 15 fill the first "head", 16 to 31 the second, and so on. (In section 3's small example a "head" held one and a half places; here it comes out even.) Rows can look only at rows of their own "head". So the scores of place 15 depend on the places 0 to 15, and those of place 16 on place 16 alone.</p>
+<p>Why did Proof 2 see nothing? The rows still lie in the order of the text, and the mask lets a row look only at itself and at earlier rows. So no place sees a later one. And the wrong way back undoes the wrong way in: every place gets its own four rows back. <b>With only one of the two mistakes, Proof 2 finds it:</b> then numbers land at other places, and a change at any place reaches an earlier one (we tried both).</p>
+<h3>And its lower loss?</h3>
+<p>At place 16, C guesses from one character, although 16 more stand before it. How can it be ahead of A? We trained both for longer, with five seeds:</p>
+<div class="tw"><table class="sg-t"><thead><tr><th>validation loss after</th><th class="n">A</th><th class="n">C</th><th class="n">C ahead</th></tr></thead><tbody>
+@@LONGER@@
+</tbody></table></div>
+<p>C leads early, the two are about level at 1,200 steps, and at 3,000 A leads with every seed. A short view seems to help early: <b>correct</b> heads that see only the last 16 places were also ahead of A after 600 steps (three seeds). Why, we do not know. And at most short lengths C is behind even then: at the last place of 6 characters it has 2.268, and A 1.909. The wrong cut depends on the length: with 6 characters a "head" has 6 rows, which is only one and a half places.</p>
+<p>This is the lesson of C: <b>a lower loss after a short training does not show that the code is right.</b></p>
+<div class="sg-recap"><div class="k">So far</div><p>A trusted copy with the same weights finds what no loss shows. <b>Next:</b> A has passed all four proofs. Now it may train, and write.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sg-ttl">What is in a "head": 64 rows of 64 numbers</div>
+<div class="sg-fig" id="sg-f-rows"></div>
+<p class="sg-cap">A: each head has one row from every place, so a row can look back at all earlier places. C: a place fills four rows, and 16 places fill the "head". Arrows: how far the last row can look back.</p>
+</div>
+<div class="card">
+<div class="sg-ttl">Who moves when one character changes: A, B and C</div>
+<div class="sg-fig" id="sg-f-maps"></div>
+<p class="sg-cap">Each small square is one version, untrained. A row is the place that we change, 0 to 63 from top to bottom. A column is a place whose scores we watch. Coloured: they moved. A: the changed place and all later ones. B: all. C: only later places in the same quarter of the window.</p>
+</div></div></div></div>

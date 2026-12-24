@@ -1,0 +1,149 @@
+<div class="s3sp"><div class="s3L">
+<section id="sg-att">
+<h2><span class="num">3</span>Attention in code: which shape after each line?</h2>
+<p class="sg-def"><b>Attention</b>: each place makes a weighted mean of what the places before it, and it itself, have to offer. It does this several times side by side, in <b>heads</b>, so that one place can look for several things at once.</p>
+<p>In a sentence for each word: the <b>query</b> of a place says what it looks for, the <b>key</b> of a place says what it can be found by, and the <b>value</b> is what is brought back. The better a query fits a key, the larger the <b>share</b> of that value in the mean. The shares are worked out anew for every text. What is learned are the two Linear layers below, <code>qkv</code> and <code>proj</code>.</p>
+<p>(Do not mix up these heads with <code>self.head</code>, the last layer of the model.)</p>
+<p>Three operations in the code are new:</p>
+<ul>
+<li><code>split(C, dim=2)</code> cuts dimension 2 into pieces of C numbers.</li>
+<li><code>transpose(1, 2)</code> exchanges dimensions 1 and 2, like lesson 1's <code>permute(0, 2, 1, 3)</code>.</li>
+<li><code>view</code> gives a tensor another shape, with the numbers in the same reading order. So does <code>reshape</code>. The difference: <code>view</code> never copies, and refuses where it would have to; <code>reshape</code> then makes a copy. That is why the way back, after a <code>transpose</code>, uses <code>reshape</code>. {{Lesson 8|n:3f85c17b0d0d81138595c1c6cd52f795}} shows what is behind it.</li>
+</ul>
+<p>And <code>C // self.H</code> is 256 / 4 = 64, the numbers for each head.</p>
+<pre class="sg-code">@@PIECE Attention@@</pre>
+<p>The shapes, for a batch of 2 windows with 10 places:</p>
+<div class="tw"><table class="sg-t"><thead><tr><th>after</th><th>shape</th><th>read as</th></tr></thead><tbody>
+<tr><td><code>self.qkv(x)</code></td><td>(2, 10, 768)</td><td>three times 256 numbers at each place</td></tr>
+<tr><td><code>.split(C, dim=2)</code></td><td>(2, 10, 256)</td><td>q; and k and v of the same shape</td></tr>
+<tr><td><code>.view(B, T, H, 64)</code></td><td>(2, 10, 4, 64)</td><td>at each place, 4 heads of 64 numbers</td></tr>
+<tr class="on"><td><code>.transpose(1, 2)</code></td><td>(2, 4, 10, 64)</td><td>for each head, 10 places of 64 numbers</td></tr>
+<tr><td>the attention call</td><td>(2, 4, 10, 64)</td><td>for each head and place, the weighted mean</td></tr>
+<tr><td><code>.transpose(1, 2)</code></td><td>(2, 10, 4, 64)</td><td>at each place, its 4 results again</td></tr>
+<tr><td><code>.reshape(B, T, C)</code></td><td>(2, 10, 256)</td><td>side by side: 4 × 64 = 256</td></tr>
+<tr><td><code>self.proj(y)</code></td><td>(2, 10, 256)</td><td>the results of the heads, mixed</td></tr>
+</tbody></table></div>
+<p>(In our model two pairs of numbers are equal by coincidence: 4 heads and 4 blocks; 64 numbers for each head and 64 places.)</p>
+<p><b>The one call</b>, <code>F.scaled_dot_product_attention</code>, does three things for every head:</p>
+<ol>
+<li><b>Fits.</b> It multiplies each query with each key and adds up: <code>q @ k.transpose(2, 3)</code>. As in lesson 2, <code>@</code> works on the last two dimensions and carries the others along, here windows and heads. The result is divided by √64 = 8, because a sum of 64 random products has about √64 times the spread of one. Without that, softmax would give nearly all to one place.</li>
+<li><b>Shares.</b> <code>is_causal=True</code> is the <b>mask</b>: it shuts out every place that comes later. Softmax turns what is left of each row into shares that add up to 1.</li>
+<li><b>Mean.</b> It multiplies the values with the shares, and adds up.</li>
+</ol>
+<p><b>One head by hand.</b> Three places, two numbers for each head, so we divide by √2 = 1.414:</p>
+<div class="tw"><table class="sg-t"><thead><tr><th>place</th><th class="n">query</th><th class="n">key</th><th class="n">value</th></tr></thead><tbody>
+<tr><td>0</td><td class="n">2, 0</td><td class="n">1, 0</td><td class="n">10, 0</td></tr>
+<tr class="on"><td>1</td><td class="n">1, 2</td><td class="n">0, 1</td><td class="n">20, 10</td></tr>
+<tr><td>2</td><td class="n">0, 2</td><td class="n">1, 1</td><td class="n">30, 20</td></tr>
+</tbody></table></div>
+<p>Place 1 asks, with its query 1, 2:</p>
+<div class="sg-calc">fit with place 0: (1 × 1 + 2 × 0) / 1.414 = 0.71<br>fit with place 1: (1 × 0 + 2 × 1) / 1.414 = 1.41<br>fit with place 2: (1 × 1 + 2 × 1) / 1.414 = 2.12, masked<br>softmax: e<sup>0.71</sup> = 2.03, e<sup>1.41</sup> = 4.11, sum 6.14<br>shares: 2.03 / 6.14, 4.11 / 6.14, 0 = <b>0.33, 0.67, 0</b><br>mean: 0.33 × (10, 0) + 0.67 × (20, 10) = <b>(16.7, 6.7)</b></div>
+<p>Without the mask the shares would be 0.14, 0.28 and 0.58. Place 1 would take most from place 2, the character that it is supposed to guess.</p>
+<details class="sg-why"><summary>How would you write this call yourself?</summary>
+<p>With a table of True and False that says who may look where. It belongs to the model and is not learned, so it is a Buffer (lesson 4). It can be made again at any time, so it need not be saved.</p>
+<pre class="sg-code">@@CODE byhand@@</pre>
+<pre class="sg-code sg-out">@@OUT byhand@@</pre>
+<p><code>masked_fill</code> writes minus infinity where looking is not allowed; softmax turns that into the share 0. <code>tril</code> keeps the lower triangle of the table, and <code>~</code> turns True into False and back. The largest difference from the one call is 0.0000002, which is rounding. We use the call because it is shorter, and because it can choose faster ways to do the same; lesson 15 looks at them.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sg-ttl">What the mask does to the shares</div>
+<div class="sg-fig" id="sg-f-mask"></div>
+<p class="sg-cap">The example by hand, for all three places. A row is the place that asks, a column the place it looks at. The fits become shares, row by row; darker is more. With the mask, no place looks at a later one. Orange: the shares that a missing mask gives to later places.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="card" id="sg-fig-a">
+<div class="sg-ttl">Three places, four numbers each, two heads: the right cut and the wrong one</div>
+<div class="sg-fig" id="sg-dr-a"></div>
+<div class="an-ctl" id="sg-ctl-a"></div>
+<p class="sg-cap">The numbers are names, not values: the tens are the place. 13 is number 3 of place 1, and 3 is number 3 of place 0. The colour shows the place.</p>
+</div></div><div class="s3L">
+<section id="sg-cut">
+<h3>The step that goes wrong most easily</h3>
+<p>Why the <code>transpose</code>? Could you not write <code>q.view(B, H, T, 64)</code> at once? The shape would be the same. Try it on one window with 3 places, 4 numbers at each, and 2 heads. The numbers are names; the tens are the place:</p>
+<ol class="sx" id="sg-sx-a">
+<li><b>The start.</b> <code>q</code> has a row for each place. Head 0 should get the first two numbers of <b>every</b> place, head 1 the last two.</li>
+<li><b>view(3, 2, 2)</b> cuts each row in two. At every place there are now two heads. Nothing has moved.</li>
+<li><b>transpose</b> puts the heads first. Head 0 has 1 2, 11 12, 21 22: one row from each place. This is right.</li>
+<li><b>view(2, 3, 2) at once</b> cuts the row of twelve numbers into two halves. "Head 0" gets all of place 0 and half of place 1, and nothing of place 2. The shape is the same, and it is wrong.</li>
+<li><b>The way back, wrong as well:</b> <code>reshape(3, 4)</code> without <code>transpose</code> reads the two heads straight on. The second mistake puts the numbers back in their old order: 1 2 3 4 is one row again, and every place gets its own numbers back. From outside nothing looks strange. But place 2 never met place 0: they were in different "heads".</li>
+</ol>
+<details class="sg-why"><summary>The same in PyTorch</summary>
+<pre class="sg-code">@@CODE heads@@</pre>
+<pre class="sg-code sg-out">@@OUT heads@@</pre></details>
+<p>In our model PyTorch happens to stop you:</p>
+<pre class="sg-code sg-err">@@BYVIEW@@</pre>
+<p>Now read the advice at the end of the message. If you follow it and write <code>reshape</code>, the error is gone, and the heads are cut wrongly without a word. Section 8 meets a model that was "repaired" in this way.</p>
+<details class="sg-why"><summary>Why does it refuse here, and not in the small example?</summary><p>In our model <code>q</code> is a slice: <code>split</code> copies nothing, so <code>q</code> still lies inside the larger tensor that <code>qkv</code> made, with k and v between its rows. The right <code>view</code> only cuts rows into pieces. The wrong one runs over the end of a row, and there the next row of <code>q</code> does not follow. {{Lesson 8|n:3f85c17b0d0d81138595c1c6cd52f795}} takes this apart, and the words stride and contiguous with it.</p></details>
+<p>The learned numbers, all in the two Linear layers:</p>
+<div class="sg-calc">qkv: 256 × 768 + 768 = 197,376<br>proj: 256 × 256 + 256 = 65,792</div>
+<div class="sg-chk"><b>Check yourself.</b> You take 8 heads instead of 4. Which shapes in the table change, and does the count of learned numbers change?<details><summary>Answer</summary><p>Each head then has 256 / 8 = 32 numbers: (2, 10, 8, 32) after <code>view</code>, (2, 8, 10, 32) after <code>transpose</code> and after the attention call, and (2, 10, 8, 32) on the way back. The other shapes stay, and so does the count: the two Linear layers do not know how their results are cut.</p></details></div>
+<div class="sg-recap"><div class="k">So far</div><p>One Linear makes q, k and v; <code>view</code> and <code>transpose</code> make heads; one call does the attention; the way back undoes the cut. <b>Next:</b> all parts are there. We put them together and ask for the first loss.</p></div>
+</section>
+</div></div>
+
+<section id="sg-whole">
+<h2><span class="num">4</span>The whole model, and its first loss: what must an untrained model say?</h2>
+<p class="sg-def"><b>The first loss</b>: the loss before any training. You can work it out before you run anything, because a model that knows nothing should find all characters about equally likely.</p>
+<p>Put the three classes above into a file <code>gpt.py</code>, below these three imports, and then the last two pieces:</p>
+<pre class="sg-code">import torch
+import torch.nn as nn
+import torch.nn.functional as F</pre>
+<pre class="sg-code">@@PIECE GPT@@</pre>
+<p>Some lines need a word:</p>
+<ul>
+<li>From lesson 4, {{nn.Module|n:4405c17b0d0d8135a208ca6e63cbd105}}: <code>nn.ModuleList</code>, not a list; and <code>self.head.weight = self.tok.weight</code> ties the two: one table does both jobs.</li>
+<li><code>torch.arange(T, device=x.device)</code> makes the numbers of the places, on the device of <code>x</code>.</li>
+<li><code>self.apply(small_start)</code> calls our function <code>small_start</code> for every module inside. It sets the start of the learned numbers: random, with a spread of 0.02 around 0. (<code>normal_</code> and <code>zeros_</code> end in an underscore because they change the tensor in place.)</li>
+<li>The loop below it gives a smaller start to the tables whose name ends in <code>proj.weight</code>. These are the last layers of the parts, whose results are added to <code>x</code>: 2 × 4 = 8 of them. When 8 random numbers are added, their spread does not grow 8 times but √8 = 2.83 times, because some cancel. So we divide by that: 0.02 / 2.83 = 0.0071.</li>
+</ul>
+<p>The batches come from <code>page.py</code>, which holds nothing new: the page as numbers, one batch for each step, the loss of lesson 2 in PyTorch's own form, <code>F.cross_entropy</code>, which takes scores and does the softmax itself, and {{lesson 5|n:4405c17b0d0d81919d21fe2111b1440a}}'s optimiser, AdamW, the part that moves the numbers.</p>
+<details class="sg-why"><summary>page.py</summary><pre class="sg-code">@@CODE page@@</pre><p><code>alice.txt</code> is the page of lesson 0. The optimiser pulls the numbers in the tables a little towards 0 (<code>weight_decay</code>) and leaves the biases and the norms alone.</p></details>
+<pre class="sg-code">@@CODE first@@</pre>
+<pre class="sg-code sg-out">@@OUT first@@</pre>
+<p><b>Is 3.8014 a good sign?</b> If all 43 characters were equally likely, each would have the probability 1/43. Then the loss is −ln(1/43) = ln 43 = 3.7612 at every place. Ours is a little above it, because the scores are small but not equal.</p>
+<p>A first loss far from ln 43 means that the model claims to know something before it has learned anything. We left <code>small_start</code> and the loop below it out and let PyTorch choose the start, with five seeds:</p>
+<div class="tw"><table class="sg-t"><thead><tr><th>start of the learned numbers</th><th class="n">first loss, five seeds</th></tr></thead><tbody>
+<tr><td>small, spread 0.02</td><td class="n">3.7875 to 3.8606</td></tr>
+<tr class="on"><td>PyTorch's own</td><td class="n">165.6652 to 176.2552</td></tr>
+</tbody></table></div>
+<p>PyTorch fills an Embedding with numbers of spread 1, fifty times as large as ours. Tied, that table also makes the scores, and each score is a sum of 256 products with its numbers. So the scores become huge, and after softmax the model is certain of wrong characters. (Without the tie, PyTorch's start gives 3.8512 to 4.0307.)</p>
+<p><b>How far is too far?</b> In our runs, wrong models included, the first loss was within 0.3 of ln 43, or it was more than 160 above it. So a whole 1 away is worth a look.</p>
+<div class="sg-recap"><div class="k">So far</div><p>The model runs, and its first loss is where it should be. That is a sign, not a proof: version B, built for the 43 characters of the page, starts at 3.7947. <b>Next:</b> four proofs, from the cheapest to the strongest.</p></div>
+<p class="sg-src">The whole of <code>gpt.py</code> is @@LINES@@ lines, @@FULL@@ without the empty ones. With the same seed, all its numbers equal those of the course's shared model to the last bit.</p>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="sg-p1">
+<h2><span class="num">5</span>Proof 1, shapes and count: is everything there?</h2>
+<p class="sg-def"><b>Proof 1</b>: the output has the shape of the plan, the number of learned numbers is the one you worked out by hand, and every one of them gets a slope.</p>
+<p>The count first. We have all its parts:</p>
+<div class="tw"><table class="sg-t"><thead><tr><th>part</th><th>by hand</th><th class="n">numbers</th></tr></thead><tbody>
+<tr><td>one block: two norms</td><td>2 × 512</td><td class="n">1,024</td></tr>
+<tr><td>one block: attention</td><td>197,376 + 65,792</td><td class="n">263,168</td></tr>
+<tr><td>one block: feed-forward</td><td>263,168 + 262,400</td><td class="n">525,568</td></tr>
+<tr><td><b>one block</b></td><td>1,024 + 263,168 + 525,568</td><td class="n">789,760</td></tr>
+<tr><td>four blocks</td><td>4 × 789,760</td><td class="n">3,159,040</td></tr>
+<tr><td><code>tok</code></td><td>43 × 256</td><td class="n">11,008</td></tr>
+<tr><td><code>pos</code></td><td>64 × 256</td><td class="n">16,384</td></tr>
+<tr><td><code>ln_f</code></td><td>2 × 256</td><td class="n">512</td></tr>
+<tr><td><code>head</code></td><td>tied to <code>tok</code>, no bias</td><td class="n">0</td></tr>
+<tr class="on"><td><b>all</b></td><td>3,159,040 + 11,008 + 16,384 + 512</td><td class="n"><b>3,186,944</b></td></tr>
+</tbody></table></div>
+<pre class="sg-code">@@CODE count@@</pre>
+<pre class="sg-code sg-out">@@OUT count@@</pre>
+<p>The number is the same, <code>assert</code> did not stop the program, and the list of parameters without a slope is empty. (A slope of exactly 0 would not show here; <code>None</code> means that there is no way to the loss at all. There are 52 tensors in <code>parameters()</code>, and 53 entries in the <code>state_dict</code>, because the tied table has two names there.)</p>
+<p>What would this proof have caught? We made three common mistakes on purpose, one at a time. None of them gives an error:</p>
+<div class="tw"><table class="sg-t"><thead><tr><th>mistake</th><th class="n">count</th><th>without a slope</th></tr></thead><tbody>
+<tr><td>the blocks in a Python list</td><td class="n">27,904</td><td>none reported</td></tr>
+<tr><td>the tie left out</td><td class="n">3,197,952</td><td>none</td></tr>
+<tr><td><code>pos</code> made, but not added in <code>forward</code></td><td class="n">3,186,944</td><td><code>pos.weight</code></td></tr>
+</tbody></table></div>
+<p>In the first row the four blocks are not registered, so nobody asks about their slopes. In the second, <code>head</code> has a table of its own. In the third the count is right, and only the missing slope tells.</p>
+<p><b>What it does not show.</b> Version B passes this proof. It has the right shapes, the right count, and all slopes. Nothing is missing in B; something is connected that should not be.</p>
+<div class="sg-recap"><div class="k">So far</div><p>All parts are there, and all are used. <b>Next:</b> does each place see only what it may see?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sg-ttl">Nearly all the numbers are in the blocks</div>
+<div class="sg-fig" id="sg-f-count"></div>
+<p class="sg-cap">Top: the whole model, to size. The four blocks have 3,159,040 of 3,186,944 numbers, 99 of 100. Bottom: one block, 789,760 numbers. Two thirds of it is the feed-forward part.</p>
+</div></div></div></div>

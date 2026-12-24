@@ -14,5 +14,13 @@ What the PyTorch lessons leave to CUDA, and links from CUDA pages that need new 
 - From lesson 10: fused optimisers leave the version counter as it is; is that so on a CUDA card too?
 - From lesson 18: streams_graphs_and_multi_gpu, 20_read_h.html lines 20 and 28 use old names; now TORCH_FR_BUFFER_SIZE and TORCH_FR_DUMP_ON_TIMEOUT.
 - From lesson 10: fused=True leaves the version counter as it is, on the CPU and on an RTX 5090 (2.16.0): inside_autograd/src/lesson10/card.json.
-- From lesson 11: "the CPU still waits" (Connecting GPUs in a node) and "cannot run in the background" (CUDA memory hierarchy) hold for LARGE copies from ordinary memory; copies of 4, 32 and 100 kB with non_blocking=True returned at once (l11/copies.log, 2.16.0, RTX 5090).
+- From lesson 11: "the CPU still waits" (Connecting GPUs in a node) and "cannot run in the background" (CUDA memory hierarchy) hold for LARGE copies from ordinary memory; copies up to about 2 MiB with non_blocking=True returned at once (expert_l11/v2_more.log, 2.16.0, RTX 5090).
 - From lesson 18: "DDP did not overlap at all, cause not found" (hardware page, Connecting GPUs in a node) was measured on PyTorch 2.15.0; the 2.16.0 notes say "Stop get_future() on nccl work from blocking the stream, restoring DDP overlap". Measure again.
+From lesson 21 (Your own operator), for the CUDA course:
+- The same operator x -> x*x with a kernel for the card: write it (CUDA C++), register it at the slot CUDA beside the CPU kernel, plug it back into the small GPT; name, schema, rule and fake kernel stay as in lesson 21.
+- Make it fast: lesson 21's C++ kernel is a plain loop on one core and is not measured.
+- Building for the card: load_inline(cuda_sources=...) or CUDAExtension. On this machine nvcc is 11.5 while PyTorch is built for CUDA 13.2: settle the toolchain first (not tried).
+- One kernel for each device can give different results (Advanced A1.6: exact GELU on the CPU, tanh form on Metal): compare each device with one reference.
+- Fast kernels often take only float32 or half precision, so gradcheck does not apply: compare with a slow version made of PyTorch's operators.
+- triton_op, wrap_triton, Helion (Advanced A4.2, A4.3) were read or run on a Mac only: run them on the card.
+- From lesson 18: TORCH_DISTRIBUTED_DEBUG=DETAIL: DDP(...) crashed with a segmentation fault (gloo, CPU, 2.16.0, 3 of 3); not tried with NCCL.

@@ -1,0 +1,126 @@
+<div class="s3sp"><div class="s3L">
+<section id="sg-train">
+<h2><span class="num">9</span>Sampling: how does the model write?</h2>
+<p class="sg-def"><b>Sampling</b>: draw the next character at random, each with the probability that the model gives it; put it at the end of the text; ask again.</p>
+<p>The book has 65 different characters, so we make the model with <code>GPT(V=65)</code>. Only <code>tok</code> grows, by 22 rows of 256, and <code>head</code> with it: 3,192,576 numbers. The training is the loop of {{lesson 5|n:4405c17b0d0d81919d21fe2111b1440a}}. New is the function <code>write</code>:</p>
+<pre class="sg-code">@@CODE write@@</pre>
+<pre class="sg-code sg-out">@@OUT write@@</pre>
+<details class="sg-why"><summary>book.py: the text, the batches and the validation loss of lesson 5</summary><pre class="sg-code">@@CODE book@@</pre><p><code>book.txt</code> is the text of the whole story that lesson 5 fetches.</p></details>
+<p>Follow one round of <code>write</code>, the first:</p>
+<ol>
+<li><b>In</b> goes "Alice ", 6 characters: (1, 6). Out come scores for all 6 places: (1, 6, 65).</li>
+<li><b>Only the last place counts</b>, <code>[:, -1]</code>.</li>
+<li><b>Softmax</b> makes 65 probabilities. The highest is 0.220, for t.</li>
+<li><b>Draw</b> one at random by these probabilities, <code>torch.multinomial(p, 1)</code>. This time it is t.</li>
+<li><b>Append.</b> The text is now "Alice t", and the round starts again with 7 characters. All of them are calculated again each time; real systems keep the keys and values of earlier places instead ({{the KV cache|n:43c5c17b0d0d814783d4fede93e19fc0}}).</li>
+</ol>
+<p>Two details matter:</p>
+<ul>
+<li><b><code>x[:, -64:]</code></b> keeps the last 64 characters. <code>pos</code> has only 64 rows, so a longer window ends in "@@LONG@@" (on the CPU).</li>
+<li><b>Draw, do not take the highest.</b> With the most likely character each time, the same model writes: "@@TEXT highest@@". It goes round in a circle.</li>
+</ul>
+<p>It is no English yet, but it has word lengths, quotation marks and capitals. More training makes it better, and is worth doing now, because the model is right.</p>
+<div class="sg-recap"><div class="k">So far</div><p>A model that passed its proofs, 1.8765 on text that it has not seen, and a loop that writes. <b>Next:</b> which proof finds what, on one page.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sg-ttl">Each draw makes the text one character longer</div>
+@@STEPS@@
+<p class="sg-cap">The first six rounds of <code>write</code>, from the trained model A. "Drawn" is often not the most likely character: in the third round o had 0.082. · is a space.</p>
+</div></div></div></div>
+
+<section id="sg-real">
+<h2>In a real project</h2>
+<div class="sg-ml"><div class="k">Keep the proofs as tests</div>
+<p>Put them into a test file and run it after every change to the model. They need no graphics card. One file with all four is in the Advanced tab, A1.</p></div>
+<div class="sg-ml"><div class="k">This is how published models are carried over</div>
+<p>nanoGPT, a well-known small training script, can load OpenAI's GPT-2 and turns the same four tables. The guide of <code>transformers</code> asks everybody who adds a model to compare its outputs with the original, with a tolerance of 0.001. Untrained, the other gelu of section 8 would pass that with its 0.00017; after 300 training steps the gap is @@GELU@@, and it fails. The second look in float64 finds it at once.</p></div>
+<div class="sg-ml"><div class="k">When there is no trusted copy</div>
+<p>Write the critical part twice, once short and slow, as in section 3's box, and compare. And test what may depend on what, in both directions.</p></div>
+</section>
+
+<section id="sg-end">
+<h2>Summary for later</h2>
+<p><b>The puzzle, answered.</b> <i>Which of the two is right?</i> A. In B the mask was missing, so every place could see the next character and copied it: loss 0.0034 at the 63 places where it could. A model that writes has no next character to copy, and there B is worse than knowing nothing. <i>How could you have known it before the training?</i> Change the last character: in A one place moves, in B all 64.</p>
+<p><b>This lesson's 9 core ideas:</b></p>
+<div class="tw"><table class="sg-t"><tbody>
+<tr><td><b>1 The plan of a GPT</b></td><td>(B, T) characters in, (B, T, C) between, (B, T, V) scores out: (8, 64), (8, 64, 256), (8, 64, 43).</td></tr>
+<tr><td><b>2 The block</b></td><td>Norm, attention, add; norm, feed-forward, add. The shape never changes. 789,760 numbers.</td></tr>
+<tr><td><b>3 Attention in code</b></td><td>One Linear for q, k, v; <code>view</code>, then <code>transpose(1, 2)</code>, to (B, H, T, 64); one call with <code>is_causal=True</code>; the way back; one more Linear.</td></tr>
+<tr><td><b>4 The first loss</b></td><td>Near ln V, because an untrained model should find everything equally likely: 3.8014 against ln 43 = 3.7612.</td></tr>
+<tr><td><b>5 Proof 1: shapes and count</b></td><td>3,186,944 by hand and by <code>numel()</code>; no parameter without a slope.</td></tr>
+<tr><td><b>6 Proof 2: no peeking</b></td><td>Change one character: no earlier score may move. In reverse (section 8): every later one must.</td></tr>
+<tr><td><b>7 Proof 3: one batch by heart</b></td><td>The loss must come near 0. It shows that the model can learn, not that it is right.</td></tr>
+<tr><td><b>8 Proof 4: a trusted copy</b></td><td>Their code, our numbers: 0.00000077 apart in float32, far less in float64. Rounding shrinks, a mistake stays.</td></tr>
+<tr><td><b>9 Sampling</b></td><td>Last place, softmax, draw, append; keep the last 64.</td></tr>
+</tbody></table></div>
+<p class="sg-slogan">Same weights, same input, same numbers.</p>
+<p><b>Which proof finds what?</b> Every cell is a run. "Missed" means: the check passes although the mistake is there.</p>
+<div class="tw"><table class="sg-t sg-mx"><thead><tr><th>mistake</th><th>first loss</th><th>1 count, slopes</th><th>2 earlier places stay</th><th>later places move (section 8)</th><th>3 by heart</th><th>4 trusted copy</th></tr></thead><tbody>
+<tr><td>PyTorch's own start</td><td class="x">found</td><td class="k">missed</td><td class="k">missed</td><td class="k">missed</td><td class="k">missed</td><td class="k">missed</td></tr>
+<tr><td>blocks in a Python list</td><td class="k">missed</td><td class="x">found</td><td class="k">missed</td><td class="k">missed</td><td class="k">missed</td><td class="x">found</td></tr>
+<tr><td>places not added</td><td class="k">missed</td><td class="x">found</td><td class="k">missed</td><td class="k">missed</td><td class="k">missed</td><td class="x">found</td></tr>
+<tr><td>mask left out (B)</td><td class="k">missed</td><td class="k">missed</td><td class="x">found</td><td class="k">missed</td><td class="k">missed</td><td class="x">found</td></tr>
+<tr><td>softmax twice</td><td class="k">missed</td><td class="k">missed</td><td class="k">missed</td><td class="k">missed</td><td class="x">found</td><td class="x">found</td></tr>
+<tr><td>heads cut wrongly (C)</td><td class="k">missed</td><td class="k">missed</td><td class="k">missed</td><td class="x">found</td><td class="k">missed</td><td class="x">found</td></tr>
+<tr><td>the other gelu</td><td class="k">missed</td><td class="k">missed</td><td class="k">missed</td><td class="k">missed</td><td class="k">missed</td><td class="x">found</td></tr>
+</tbody></table></div>
+<p>The first row is about the start, not about the model. Proof 4 cannot see it, because the copy gets your numbers, whatever they are. In the other six rows Proof 4 finds the mistake. Why do the others at all? They need no trusted copy, and they tell you where to look.</p>
+<details class="sg-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="sg-t"><tbody>
+<tr><td>GPT</td><td>a model that guesses the next character (or piece of a word) from those before it, built of blocks with attention</td></tr>
+<tr><td>block</td><td>norm, attention, add; norm, feed-forward, add</td></tr>
+<tr><td>LayerNorm</td><td>subtract the mean of a place's numbers, divide by their spread; then a learned factor and shift</td></tr>
+<tr><td>feed-forward, gelu</td><td>two Linear layers for each place alone; the smooth bend between them</td></tr>
+<tr><td>query, key, value</td><td>what a place looks for; what it is found by; what it hands over</td></tr>
+<tr><td>head, H</td><td>one of several attentions side by side, here 4, each with 64 of the 256 numbers</td></tr>
+<tr><td>mask, causal</td><td>shuts out later places</td></tr>
+<tr><td>validation loss</td><td>the loss on text kept apart from the training</td></tr>
+<tr><td>Conv1D</td><td>GPT-2's own Linear in <code>transformers</code>; stores (in, out)</td></tr>
+</tbody></table></div></details>
+</section>
+
+<section id="sg-part">
+<h2>Part 1, looking back: write a model that learns</h2>
+<div class="tw"><table class="sg-t"><thead><tr><th>lesson</th><th>what to keep</th><th>the silent mistake</th></tr></thead><tbody>
+<tr><td>0 The five pieces</td><td>You write the forward pass; PyTorch does the rest.</td><td>slopes by hand that no longer fit the model</td></tr>
+<tr><td>1 Tensors</td><td>Before the values, check shape, dtype, device.</td><td><code>reshape</code> where <code>permute</code> belongs</td></tr>
+<tr><td>2 Combining</td><td>It stretched, and it did not tell you.</td><td>(8,) minus (8, 1)</td></tr>
+<tr><td>3 Autograd</td><td>backward adds; you clear.</td><td>slopes that are never cleared</td></tr>
+<tr><td>4 nn.Module</td><td>If it is not registered, it does not exist.</td><td>layers in a Python list</td></tr>
+<tr><td>5 The loop</td><td>Save everything the next step reads.</td><td>a resumed run without the optimiser's memory</td></tr>
+<tr><td>6 The loader</td><td>Have the next batch ready.</td><td>a model that waits for its data</td></tr>
+<tr><td>7 A small GPT</td><td>Same weights, same input, same numbers.</td><td>a missing mask, a wrong cut</td></tr>
+</tbody></table></div>
+<p>The right column has one thing in common: no error message. PyTorch checks whether an operation can be done. Whether it is the one you meant, only you can check.</p>
+<details class="sg-why" id="sg-problem"><summary>One problem for the whole part (skip it if you like): a script with four mistakes</summary>
+<p>A colleague trains a small GPT on the book. The script runs without an error. It uses our <code>Block</code> and <code>small_start</code>, which are right; not to tie <code>head</code> is a choice, not a mistake. It prints a validation loss of 4.0258, hardly below ln 65 = 4.1744. Find the four mistakes. Each comes from a lesson of this part.</p>
+<pre class="sg-code">@@CODE problem@@</pre>
+<details class="sg-why"><summary>The four mistakes, and what each repair does</summary>
+<ol>
+<li><b>The blocks are in a Python list</b> (lesson 4). The optimiser never gets them. <code>nn.ModuleList(...)</code>.</li>
+<li><b>Softmax twice</b> (this lesson, section 7). Take it out of <code>forward</code>.</li>
+<li><b>The slopes are never cleared</b> (lesson 3). <code>optimiser.zero_grad()</code> after the step.</li>
+<li><b>The training draws its windows from the whole book</b>, the validation text included (lesson 5). Draw them from the first nine tenths: <code>len(ids) - len(val_ids) - 64</code>.</li>
+</ol>
+<div class="tw"><table class="sg-t"><thead><tr><th>repaired so far</th><th class="n">validation loss, 300 steps</th></tr></thead><tbody>
+<tr><td>nothing</td><td class="n">4.0258</td></tr>
+<tr><td>1</td><td class="n">4.0258</td></tr>
+<tr class="on"><td>1 and 2</td><td class="n">6.67</td></tr>
+<tr><td>1, 2 and 3</td><td class="n">2.2572</td></tr>
+<tr><td>all four</td><td class="n">2.1846</td></tr>
+</tbody></table></div>
+<p>The first repair is right and changes nothing you can see: with softmax twice, the model ends up saying "space" at every place, with or without its blocks. The second is right and makes the number worse: now the model can learn, and the old slopes throw it about. If you judged each repair by the loss, you would have taken both back. That is why the proofs come before the training. The fourth repair hardly changes the number after so short a training. It changes what the number means: only now is it measured on text that the model has not seen.</p></details></details>
+<p><b>What is still open.</b> You can write a model and prove it. But one message of this lesson had words that we left alone: stride, contiguous. Part 2 looks underneath, and begins there: lesson 8, {{Storage, strides and views|n:3f85c17b0d0d81138595c1c6cd52f795}}.</p>
+</section>
+
+<section id="sg-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="sg-qa"><summary>You implemented a model from a paper. How do you prove that it is right?</summary><p>Before training: the first loss is near ln V; the count of parameters is the one I worked out by hand; every parameter gets a slope; if I change an input, no earlier output moves and every later one does; the model learns one batch by heart. Then the strongest: I load the same weights into a trusted implementation and compare the outputs on the same input, in float32 and in float64. Rounding shrinks in float64, a mistake stays. A falling loss proves none of this.</p></details>
+<details class="sg-qa"><summary>Count the parameters of a GPT.</summary><p>For a width C, and a feed-forward part four times as wide: attention has 4C² for its tables (3C² for q, k, v and C² for the output) and the feed-forward part 8C². So a block has about 12C²; biases add 9C (3C, C, 4C and C in the four Linear layers) and the two norms 4C, together 13C. With C = 256: 12 × 65,536 + 13 × 256 = 786,432 + 3,328 = 789,760. Times the number of blocks, plus the table of characters V × C, the table of places T × C, and the last norm, 2C. The last layer adds nothing if it is tied.</p></details>
+<details class="sg-qa"><summary>What is the shape after each step of attention?</summary><p>(B, T, C) in. One Linear gives (B, T, 3C), split into three of (B, T, C). View: (B, T, H, C/H). Transpose: (B, H, T, C/H). Queries times keys: (B, H, T, T). Times the values: (B, H, T, C/H). Transpose and reshape: (B, T, C), and a last Linear keeps that. The transpose before and after is the step that is wrong without an error if you replace it by a reshape. The shapes cannot show it; changing the first input and looking whether all later outputs move does.</p></details>
+<details class="sg-qa"><summary>The loss is far too good. What do you check?</summary><p>Whether the answer gets into the input. First the mask: change the last character and see whether earlier outputs move. Then the data: are x and y shifted by one place, and is the validation text really apart from the training text? A validation loss does not help against a missing mask, because the validation windows hold their answers too. The surest sign is a model that has a tiny loss and writes rubbish.</p></details>
+<details class="sg-qa"><summary>A model learns one batch by heart. What do you know, and what not?</summary><p>I know that the way from the input through the loss and the slopes to the update is not broken, and that the model has room enough. I do not know that it is the right model: one without a mask, or with some layers that are never updated, can learn a batch by heart as well, by using the random layers as they are. And I know nothing about new text.</p></details>
+<p class="sg-src">Everything here ran on PyTorch 2.16.0 and transformers 5.27.1 with Python 3.13 on Linux, on the CPU with 4 threads, in December 2026. The programs, their output and the script that ran them are in <code>src/lesson7/</code> beside this lesson. The default of <code>is_causal</code>: {{scaled_dot_product_attention|https://docs.pytorch.org/docs/2.16/generated/torch.nn.functional.scaled_dot_product_attention.html}}. GPT-2 in transformers: <code>models/gpt2/modeling_gpt2.py</code> and <code>configuration_gpt2.py</code>. nanoGPT: {{model.py|https://github.com/karpathy/nanoGPT/blob/master/model.py}}. The tolerance: {{How to add a model to Transformers, version 4.33|https://huggingface.co/docs/transformers/v4.33.3/en/add_new_model}}. Shannon: {{Prediction and Entropy of Printed English|https://www.princeton.edu/~wbialek/rome/refs/shannon_51.pdf}}, 1951, the table of bounds (its last column, a hundred letters). The page's 0.5904 and 3.5511: the course's <code>src/world/numbers.json</code>.</p>
+</section>
+</div>

@@ -1,0 +1,77 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="sg-nav">
+<a href="#sg-start">Start</a><a href="#sg-plan">1 The plan</a><a href="#sg-block">2 The block</a><a href="#sg-att">3 Attention</a><a href="#sg-whole">4 The whole model</a><a href="#sg-p1">5 Shapes and count</a><a href="#sg-p2">6 No peeking</a><a href="#sg-p3">7 One batch by heart</a><a href="#sg-p4">8 A trusted copy</a><a href="#sg-train">9 Train and write</a><a href="#sg-real">In practice</a><a href="#sg-end">Summary</a><a href="#sg-part">Part 1</a><a href="#sg-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="sg-start">
+<h2>The better model writes rubbish</h2>
+<p><b>Where we are.</b> You have all the pieces of a training script: tensors, a <b>loss</b> (how bad the guesses are; lower is better), <b>slopes</b> (how the loss changes when one learned number rises a little), modules, the loop, the loader. Until now the model behind them was small and saw one character at a time. In this lesson it becomes a small <b>GPT</b>: a model that guesses the next character from all the characters before it. The models behind chat assistants are much larger relatives of it.</p>
+<p><b>The puzzle.</b> We trained two versions of it, A and B, on nine tenths of <i>Alice in Wonderland</i>. Both began with the same random numbers and got the same batches. Then we measured both on the last tenth of the book, which neither had seen. This is the <b>validation loss</b>.</p>
+<p>A ends at 1.8765. B ends at 0.0470, forty times lower. PyTorch reported no error and no warning in either run. By the number, B is the model to keep.</p>
+<p>Then we let both write. After "Alice ", A goes on with words that look like bad English. B begins with a long row of the letters i and l. The two programs differ in one argument of one line.</p>
+<p><b>Which of the two is right, and how could you have known it before the training?</b></p>
+<p><b>At the end you can</b> write a GPT from its parts, count its numbers and name every shape by hand, and prove that a model does what you meant.</p>
+<nav class="sg-core" aria-label="This lesson's core ideas"><b>This lesson's 9 core ideas:</b>
+<ol><li><a href="#sg-plan">The plan of a GPT</a></li><li><a href="#sg-block">The block</a></li><li><a href="#sg-att">Attention in code</a></li><li><a href="#sg-whole">The first loss</a></li><li><a href="#sg-p1">Proof 1: shapes and count</a></li><li><a href="#sg-p2">Proof 2: no peeking</a></li><li><a href="#sg-p3">Proof 3: one batch by heart</a></li><li><a href="#sg-p4">Proof 4: a trusted copy</a></li><li><a href="#sg-train">Sampling</a></li></ol></nav>
+<p class="small">You need lesson 6, {{Dataset and DataLoader|n:4405c17b0d0d812b905bda14693a8355}}. The attention that we use is explained here; {{Attention: what a word looks for and what it brings back|n:3fd5c17b0d0d8174980ddde4a20c7b3c}}, from the architecture course, goes deeper and is good to have read. Here each part gets a sentence of purpose; the subject is writing the parts, and proving them right. "Check yourself" and "Why?" boxes are optional.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sg-ttl">The loss prefers B. The text does not.</div>
+<div class="sg-fig" id="sg-f-open"></div>
+<p class="sg-cap">Validation loss, measured every 100 steps. After 600 steps: A 1.8765, B 0.0470.</p>
+<div class="sg-runs">
+<div class="ok"><b>A</b> writes<pre>@@TEXT right@@</pre></div>
+<div class="bad"><b>B</b> writes<pre>@@TEXT mask@@</pre></div>
+</div>
+<p class="sg-cap">The first 110 characters of each, after the same training and with the same random draws.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sg-plan">
+<h2><span class="num">1</span>The plan of a GPT: what goes in, what comes out?</h2>
+<p class="sg-def"><b>The plan of a model</b>: the shape that goes in, the shape that comes out, and the shape after every part between them. Write it down before the code.</p>
+<p>We build the model for the one page of lesson 0 first, because its numbers are known from there. That page has 43 different characters, and each character is a whole number from 0 to 42. (The whole book has 65; so A and B of the puzzle have 65 scores.)</p>
+<p><b>In</b> goes a batch: 8 <b>windows</b>, each of them 64 characters in a row from the page. Its shape is (B, T) = (8, 64). One spot in a window is a <b>place</b>; the places are numbered 0 to 63.</p>
+<p><b>Out</b> come <b>scores</b>. At every place the model gives 43 of them, one for each character that could come next; higher means more expected. The shape is (B, T, V) = (8, 64, 43). So one batch holds 8 × 64 = 512 guesses, and all are trained at once.</p>
+<p><b>Between them</b>, each place carries 256 numbers. This is the <b>width</b> of the model, C. The parts, in order:</p>
+<div class="tw"><table class="sg-t"><thead><tr><th>part</th><th>what it does</th><th class="n">shape after it</th></tr></thead><tbody>
+<tr><td><code>tok</code>, an Embedding(43, 256)</td><td>(token, here a character) looks up a row of 256 numbers for it</td><td class="n">(8, 64, 256)</td></tr>
+<tr><td><code>pos</code>, an Embedding(64, 256)</td><td>(position) looks up a row for the place, 0 to 63, and adds it, so that the model can tell the places apart</td><td class="n">(8, 64, 256)</td></tr>
+<tr><td>4 <b>blocks</b></td><td>let each place learn from the places before it</td><td class="n">(8, 64, 256)</td></tr>
+<tr><td><code>ln_f</code>, a norm</td><td>(the final norm) brings the numbers of each place to a common size</td><td class="n">(8, 64, 256)</td></tr>
+<tr><td><code>head</code>, a Linear(256, 43)</td><td>the last layer: makes the scores</td><td class="n">(8, 64, 43)</td></tr>
+</tbody></table></div>
+<p>The rows of <code>pos</code> have the shape (64, 256). Broadcasting (lesson 2) adds them to each of the 8 windows.</p>
+<p>Look at where places meet. <code>tok</code>, <code>pos</code>, <code>ln_f</code> and <code>head</code> treat each place alone. Only inside the blocks does one place hear of another.</p>
+<div class="sg-recap"><div class="k">So far</div><p>From (8, 64) to (8, 64, 256) to (8, 64, 43), and only the blocks connect the places. <b>Next:</b> what is in a block?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sg-ttl">One shape in, one shape between, one shape out</div>
+<div class="sg-fig" id="sg-f-plan"></div>
+<p class="sg-cap">The model from top to bottom, with the shape on each arrow. Orange: the four blocks, the only parts in which places meet. The other parts treat each place alone.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sg-block">
+<h2><span class="num">2</span>The block: how can four layers follow one another?</h2>
+<p class="sg-def"><b>A block</b>: norm, attention, add; norm, feed-forward, add. What goes in and what comes out have the same shape, so blocks can be stacked, as many as you like.</p>
+<p>(The norm stands <b>before</b> each part. The first model of this kind, the Transformer of 2017, had it after the add.)</p>
+<p>In code, with <code>x</code> of the shape (B, T, C). <code>H</code> is a number that attention needs, 4 here (section 3); <code>mlp</code> is the second part, below:</p>
+<pre class="sg-code">@@PIECE Block@@</pre>
+<p><b>Attention</b> is section 3. The other three pieces, one after the other:</p>
+<p><b>The norm</b>, <code>nn.LayerNorm(C)</code>, gives each part numbers of a common size to read. <code>x</code> itself is not normed: it may grow from block to block, since every part adds to it. The norm takes the 256 numbers of one place, subtracts their mean, and divides by their spread. By hand, for a place with only three numbers, 2, 4 and 9:</p>
+<div class="sg-calc">mean: (2 + 4 + 9) / 3 = 5<br>distances from it: −3, −1, 4<br>mean of their squares: (9 + 1 + 16) / 3 = 8.667<br>spread, the square root of that: 2.944<br>result: −3 / 2.944, −1 / 2.944, 4 / 2.944 = −1.02, −0.34, 1.36</div>
+<p>Then each of the numbers is multiplied by a learned number and gets another one added. These start at 1 and 0, so at first they change nothing. With a width of 256 that makes 2 × 256 = <b>512 learned numbers</b> in a norm.</p>
+<p><b>The feed-forward part</b> lets each place work on what it has collected. It is two Linear layers with a bend between them. <code>F</code> is <code>torch.nn.functional</code>, PyTorch's functions without learned numbers; its <code>gelu</code> is the bend, a smooth relative of lesson 4's relu (it makes 0.84 of 1 and −0.16 of −1, where relu gives 1 and 0):</p>
+<pre class="sg-code">@@PIECE FeedForward@@</pre>
+<p>It goes from 256 numbers to 1,024 and back. The count follows lesson 4's rule, in × out + out:</p>
+<div class="sg-calc">fc: 256 × 1,024 + 1,024 = 263,168<br>proj: 1,024 × 256 + 256 = 262,400</div>
+<p><b>The add</b>, <code>x = x + ...</code>, means that a part does not replace the numbers of a place. It only says what to add to them. So what earlier parts found is still there for later ones. More about it: {{The residual stream and norms|n:3fd5c17b0d0d8163b50dc5e9d9240e89}}.</p>
+<div class="sg-recap"><div class="k">So far</div><p>A block adds twice to what goes through it, and the shape stays (B, T, C). Norm and feed-forward treat each place alone. <b>Next:</b> attention, the one part that moves something from place to place.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sg-ttl">The straight line is the data; the parts only add to it</div>
+<div class="sg-fig" id="sg-f-block"></div>
+<p class="sg-cap">One block. The line down the left is <code>x</code>, always (B, T, C). Twice a copy goes to the right, through a norm and a part, and the result is added. Orange: attention, where places meet.</p>
+</div></div></div></div>
